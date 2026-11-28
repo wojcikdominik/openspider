@@ -666,4 +666,4 @@ dieser Funktionen schon tragen könnten (gesucht nur nach Beschriftungen und `ra
   Reiter „Konten“ zeigt dieselbe Komponente bzw. verweist dorthin; in INTEG-001 für 1.1 „zehn Einträge“ nachtragen; (b) nur Reiter
   „Konten“, Nachtrag in AI-009 und INTEG-001 („Dialog ab 1.2“).
 - **Empfehlung:** (a). **Paket:** Spec, U03. **Blockiert:** Start von U03.
-- **Entschieden (Orchestrator, 28.11.2026, vierte Runde): (a).** U03 ist nicht mehr aufgehalten. Offen bleibt nur der Nachtrag in 04 INTEG-001 (zehn Einträge in 1.1).
+- **Entschieden (Orchestrator, 28.11.2026, vierte Runde): (a).** U03 ist nicht mehr aufgehalten. Der Nachtrag in 04 INTEG-001 (zehn Einträge in 1.1) ist seit 28.11.2026 eingetragen.
