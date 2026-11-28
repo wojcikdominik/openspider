@@ -307,6 +307,8 @@ pub async fn join_all<F: Future<Output = ()>>(futures: Vec<F>) {
 struct Captured {
     meta: Option<RequestMeta>,
     final_error: Option<FinalError>,
+    /// Angaben des letzten Versuchs aus `execute_detailed` (M4-N01 B11/B12).
+    details: crate::provider::ExecutionDetails,
 }
 
 /// Adapter mit Wiederholungen, Timeout und Schutzschalter über den [`Limiter`] (AI-017) und Protokolldaten je Request
@@ -349,6 +351,19 @@ impl AiProvider for Metered<'_> {
     fn provider_id(&self) -> &str {
         self.inner.provider_id()
     }
+    /// Wie `execute`; reicht die Angaben des letzten Versuchs weiter (M4-N01 B11/B12).
+    fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
+        Box::pin(async move {
+            let result = self.execute(request).await;
+            let details = self
+                .captured
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .details
+                .clone();
+            crate::provider::DetailedResult { result, details }
+        })
+    }
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {
         self.inner.models()
     }
@@ -365,7 +380,14 @@ impl AiProvider for Metered<'_> {
                     &spec,
                     |_| {
                         let request = request.clone();
-                        async move { self.inner.execute(request).await.map_err(attempt_failure) }
+                        async move {
+                            let detailed = self.inner.execute_detailed(request).await;
+                            self.captured
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .details = detailed.details;
+                            detailed.result.map_err(attempt_failure)
+                        }
                     },
                     |response: &Response| {
                         if response.refusal {
@@ -389,6 +411,30 @@ impl AiProvider for Metered<'_> {
             exec.result.map_err(|e| e.error)
         })
     }
+}
+
+/// Ergänzt die Protokolldaten eines Requests um die Angaben aus `execute_detailed` (M4-N01 B11/B12): gemeldete Tokens
+/// einer 2xx-Antwort (auch beim Abbruch an der Ausgabegrenze; die Tokens werden verbucht, AI-020), fehlende Request-ID
+/// und den Refusal-Text, gekürzt auf 500 Zeichen an einer Zeichengrenze (AI-014).
+fn with_details(mut meta: RequestMeta, details: &crate::provider::ExecutionDetails) -> RequestMeta {
+    let success = details.http_status.is_some_and(|s| (200..300).contains(&s));
+    if meta.usage.is_none() && success {
+        if let Some(usage) = &details.usage {
+            meta.usage = Some(usage.clone());
+            meta.response_received = true;
+        }
+    }
+    if meta.provider_request_id.is_none() {
+        meta.provider_request_id = details.provider_request_id.clone();
+    }
+    if let Some(reason) = &details.refusal_reason {
+        let max = os_store::ai::requests::REFUSAL_REASON_MAX_CHARS;
+        meta.refusal_reason = Some(match reason.char_indices().nth(max) {
+            Some((byte, _)) => reason[..byte].to_string(),
+            None => reason.clone(),
+        });
+    }
+    meta
 }
 
 /// Ein Request innerhalb einer Runde.
@@ -755,14 +801,19 @@ impl Engine<'_> {
                     guard::execute(self.switch, self.consent, task, prepared, &metered, request)
                         .await;
                 let captured = metered.take();
+                // Protokollstelle (AI-014, AI-020; M4-N01 B11/B12): Angaben aus `guard::execute` übernehmen – die
+                // gemeldeten Tokens auch beim Abbruch an der Ausgabegrenze, Request-ID und den gekürzten Refusal-Text.
+                let meta = captured
+                    .meta
+                    .map(|meta| with_details(meta, &guarded.details));
                 let sent = Sent {
                     reservation: Some(reservation),
                     amount,
                     estimated_input_tokens,
                     estimated_output_tokens,
                     redactions: guarded.redactions,
-                    sent: guarded.sent && captured.meta.is_some(),
-                    meta: captured.meta,
+                    sent: guarded.sent && meta.is_some(),
+                    meta,
                 };
                 let fail = |status: AiStatus, sent: Sent| RoundFailure {
                     status,

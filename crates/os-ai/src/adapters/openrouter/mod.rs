@@ -972,12 +972,15 @@ impl AiProvider for OpenRouterAdapter {
     }
 
     fn execute(&self, request: Request) -> ProviderFuture<'_, crate::provider::Response> {
+        Box::pin(async move { self.execute_detailed(request).await.result })
+    }
+
+    /// Ein Versuch ohne Limiter mit den Angaben der Antwort (gemeldete Tokens auch beim Abbruch an der Ausgabegrenze,
+    /// Refusal-Text; M4-N01 B11/B12).
+    fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
         Box::pin(async move {
-            let reply = self
-                .send(&request, None)
-                .await
-                .map_err(|failure| failure.error)?;
-            reply.into_response(request.response_schema.as_ref())
+            let reply = self.send(&request, None).await;
+            crate::adapters::shared::detailed_from_reply(reply, request.response_schema.as_ref())
         })
     }
 }

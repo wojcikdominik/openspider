@@ -191,6 +191,41 @@ impl AdapterReply {
     }
 }
 
+/// Ergebnis eines einzelnen Versuchs für [`crate::provider::AiProvider::execute_detailed`] (M4-N01 B11/B12): die
+/// Antwort im gemeinsamen Format plus gemeldete Tokens, Request-ID, HTTP-Status und Refusal-Text – auch dann, wenn die
+/// Antwort an der Ausgabegrenze abbrach (dann `Err(OutputLimitReached)` mit den gemeldeten Tokens in den Angaben).
+pub(crate) fn detailed_from_reply(
+    reply: Result<AdapterReply, AttemptFailure>,
+    schema: Option<&Value>,
+) -> crate::provider::DetailedResult {
+    use crate::provider::{DetailedResult, ExecutionDetails};
+    match reply {
+        Ok(reply) => {
+            let details = ExecutionDetails {
+                usage: Some(reply.usage.clone()),
+                provider_request_id: reply.provider_request_id.clone(),
+                refusal_reason: reply
+                    .is_refusal()
+                    .then(|| reply.refusal_reason.clone())
+                    .flatten(),
+                http_status: Some(reply.http_status),
+            };
+            DetailedResult {
+                result: reply.into_response(schema),
+                details,
+            }
+        }
+        Err(failure) => DetailedResult {
+            details: ExecutionDetails {
+                provider_request_id: failure.provider_request_id.clone(),
+                http_status: failure.http_status,
+                ..ExecutionDetails::default()
+            },
+            result: Err(failure.error),
+        },
+    }
+}
+
 /// Grund, aus dem ein Anbieter für den Rest des Laufs gesperrt ist (endgültige Kontingent- oder Ausgabengrenze).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuotaStop {
