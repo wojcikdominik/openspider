@@ -129,3 +129,45 @@ Dazu (klein, gleiche Datei): Die Vorprüfung `active_questions(&cfg, &args.run.t
 * F1 mit echtem Chromium: der Test nutzt einen Test-Renderer, der das gerenderte DOM der Fixture liefert. Der „gesendete“ `page_text` ist über die an die Warteschlange übergebenen `PageAiFields` geprüft (aus ihnen entstehen gespeicherte und gesendete Eingabe), nicht über das Mock-Log eines App-Crawls im Rendering-Modus.
 * Workspace-weiter `cargo test`, `npm`-Prüfungen: laut Auftrag nach dem Zusammenführen mit Teil 2.
 * MCP (`run_decisions` ist dort ein Stub von M4-C02).
+
+## Teil 3b – fertige Einträge außerhalb des Segments bzw. Geltungsbereichs (Nachauftrag 28.11.2026)
+
+Entscheidungen des Orchestrators zum Bericht oben: Auslegungen 1–8 bestätigt; B1 und `refresh_if_stale` vor
+`ai.decisionsRun` werden nach dem Zusammenführen mit Teil 2 gebaut. „URL verlässt das Segment nach `Success`“ ist keine
+Spec-Lücke, sondern ein Fehler (08 AI-020, Nachtrag 28.11.2026, „Wiederholte Läufe“).
+
+**Änderung** (`crates/os-ai/src/decisions/exec/mod.rs`, nur `build_wave`): Der vorhandene Eintrag des Paares (URL, Frage,
+Version, Parameter) wird jetzt vor der Prüfung des Geltungsbereichs gelesen. Außerhalb des Segments bzw. des
+Geltungsbereichs schreibt `build_wave` `Skipped (segment)` / `Skipped (scope)` nur, wenn keine Zeile besteht oder der
+Eintrag offen ist (`Pending`, `Pending (confirmation)`, `Pending (consent)`, wie `is_open_status`). Jeder andere Status –
+`Success`, `Success (cached)`, `Refusal`, alle `Skipped (…)`, Fehler, `Budget exceeded`, `Quota exceeded` und
+`Pending (batch)` (läuft im Batch) – bleibt mit Antwort, Kosten und Protokollbezug unverändert. Das gilt für jede
+Auswahl (`Open`, `Failed`, `All`): „Neu analysieren“ betrifft nur Einträge im Geltungsbereich. K4-56 (b) bleibt
+unverändert im Laufrahmen (`run::job`, vor dem Lauf `Skipped (segment)` → `Pending` für URLs im Segment).
+
+**Prüfung Punkt 2 (umgekehrte Richtung, `Skipped (scope)`):**
+* `Skipped (scope)` über einem fertigen Eintrag: derselbe Zweig, mit behoben (z. B. eine Seite, die nach einem
+  erfolgreichen Lauf nicht mehr indexierbar ist, behält ihr `Success`).
+* Im Geltungsbereich: Ein fertiger Eintrag wird nur bei `Selection::All` („Neu analysieren“, gewollt) bzw. bei
+  `Selection::Failed` für Fehlerstatus erneut gewählt; die Status aus Routing und Eingabe (`Skipped (no capable model)`,
+  `Skipped (empty input)` …) schreibt `build_wave` erst nach der Auswahl, also nur für gewählte Einträge. Kein weiterer
+  Fehler in `build_wave`.
+* Außerhalb von `build_wave` gefunden: keiner. `items::mark_unavailable`, `items::mark_open` und
+  `job::mark_unavailable_in_segments` schreiben nur über offene bzw. fehlende Einträge; `job::reopen_segment_skips`
+  ändert nur `Skipped (segment)` (K4-56 (b)). Der Bestätigungsweg (`Pending (confirmation)`) betrifft nur gewählte
+  Einträge.
+
+**Test** (`crates/os-ai/tests/run_segments.rs`, `// spec: AI-020 [M4]`):
+`finished_entry_stays_when_the_url_leaves_the_segment` – Lauf mit Segment `/products/` → `/products/1` `Success`;
+Zuordnung auf `/guides/` geändert, neuer Lauf → die Zeile von `/products/1` ist gleich (Status, Antwort, Modell,
+Request-Bezug), alle fünf Produkte bleiben `Success`, das Mock-Log hat genau drei neue Requests (die Ratgeber), keinen
+mit der Adresse von `/products/1`; Endstand 8 `Success`, 14 `Skipped (segment)`, 3 `Skipped (scope)`.
+
+**Bestandstests:** Keiner erwartete das Überschreiben; keiner wurde rot, keiner geändert.
+
+**Lauf** `ai-n01c-t3b.log` (Mac mini, `heavy.lock`): `cargo test -p os-ai --locked --no-fail-fast` grün; dazu
+`cargo test -p os-app --test ai_run_segments` grün; zusammen 1110 bestanden, 0 rot, 74 ignoriert (Bestands-Ignores von
+os-ai). `cargo clippy --workspace --all-targets --locked -- -D warnings` Exit 0 (die Linker-Warnung `__eh_frame` stammt
+vom Linker, nicht von Clippy). `cargo fmt --all --check` grün.
+
+**Geänderte Dateien außerhalb der Freigabe:** keine.
