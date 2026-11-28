@@ -43,3 +43,26 @@ fn low_and_high_are_rounded_half_up_to_whole_micro_usd() {
     assert_eq!(estimate.low, Some(MicroUsd(2)), "2,25 → 2");
     assert_eq!(estimate.high, Some(MicroUsd(4)), "3,75 → 4");
 }
+
+// spec: AI-012 [M4]
+// Kriterium (Nachtrag 26.11.2026): Schwelle 1,00 USD, erwartete Kosten genau 1,000000 USD → Dialog (Bestätigung nötig);
+// 0,999999 USD → kein Dialog. Die 50-%-Regel bleibt echt größer.
+#[test]
+fn confirmation_threshold_is_inclusive_and_half_rule_strict() {
+    use os_ai::cost::confirmation_required;
+    let threshold = MicroUsd(1_000_000);
+    assert!(confirmation_required(MicroUsd(1_000_000), threshold, None));
+    assert!(!confirmation_required(MicroUsd(999_999), threshold, None));
+    // Rest 1,00 USD: genau 50 % (0,50 USD) → nein, 0,500001 USD → ja (Schwelle hier nicht erreicht).
+    let rest = Some(MicroUsd(1_000_000));
+    assert!(!confirmation_required(
+        MicroUsd(500_000),
+        MicroUsd(10_000_000),
+        rest
+    ));
+    assert!(confirmation_required(
+        MicroUsd(500_001),
+        MicroUsd(10_000_000),
+        rest
+    ));
+}

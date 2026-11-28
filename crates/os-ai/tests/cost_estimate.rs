@@ -260,7 +260,8 @@ fn batch_savings_only_for_batch_capable_tasks() {
 fn confirmation_threshold_and_half_of_the_remaining_budget() {
     let usd = MicroUsd::USD;
     // Standard 1,00 USD; Testprofil 0,0001 USD.
-    assert!(!confirmation_required(MicroUsd(usd), MicroUsd(usd), None));
+    // 08 AI-012, Nachtrag 26.11.2026: gleich der Schwelle → bestätigungspflichtig (≥).
+    assert!(confirmation_required(MicroUsd(usd), MicroUsd(usd), None));
     assert!(confirmation_required(
         MicroUsd(usd + 1),
         MicroUsd(usd),
