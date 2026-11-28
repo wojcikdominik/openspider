@@ -44,7 +44,17 @@ pub fn on_window_event<R: Runtime>(
     event: &WindowEvent,
 ) {
     match event {
-        WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+        WindowEvent::Focused(focused) => {
+            report_visibility(app, window);
+            if *focused && is_main_window(window.label()) {
+                // 08 AI-018, Nachtrag 26.11.2026: zuletzt fokussiertes Hauptfenster für das Einstellungsfenster.
+                os_app::commands::ai_consent::note_main_focus(
+                    app,
+                    WindowId(window.label().to_string()),
+                );
+            }
+        }
+        WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
             report_visibility(app, window);
         }
         WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW => {
@@ -58,6 +68,11 @@ pub fn on_window_event<R: Runtime>(
         }
         _ => {}
     }
+}
+
+/// Hauptfenster (Crawl-Fenster): weder das Einstellungsfenster noch ein Visualisierungsfenster (`viz-…`).
+fn is_main_window(label: &str) -> bool {
+    label != os_app::commands::ai_consent::SETTINGS_WINDOW && !label.starts_with("viz")
 }
 
 fn report_visibility<R: Runtime>(app: &App, window: &Window<R>) {
@@ -134,4 +149,20 @@ pub async fn flush_frontend<R: Runtime>(handle: &AppHandle<R>) -> bool {
     };
     handle.unlisten(listener);
     saved
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    // spec: AI-018 [M4]
+    // Nachtrag 26.11.2026: Nur Hauptfenster melden den Fokus; Einstellungs- und Visualisierungsfenster nicht. Das
+    // zuletzt gemeldete Hauptfenster bestimmt die Konfiguration der Übersicht im Einstellungsfenster.
+    #[test]
+    fn only_main_windows_report_their_focus() {
+        assert!(is_main_window(MAIN_WINDOW));
+        assert!(is_main_window("main-2"));
+        assert!(!is_main_window("settings"));
+        assert!(!is_main_window("viz-snap-1"));
+    }
 }
