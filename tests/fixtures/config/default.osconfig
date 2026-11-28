@@ -19,6 +19,8 @@ title = false
 meta = false
 h1 = false
 alt = false
+candidates = 3
+repair_rounds = 2
 
 [ai.suggestions.style]
 brand = ""
@@ -30,6 +32,14 @@ required = []
 casing = "unchanged"
 
 [ai.suggestions.segment_styles]
+
+[ai.suggestions.rules]
+length = true
+pixel_width = true
+duplicates = true
+format = true
+language = true
+style = true
 
 [ai.budget]
 crawl = 5000000

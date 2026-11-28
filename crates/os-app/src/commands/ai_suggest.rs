@@ -280,12 +280,30 @@ pub fn scope_ids(
     Ok(set.into_iter().collect())
 }
 
+/// Optionen der Vorschläge aus dem Profil (08 AI-070, Nachtrag K4-35: `ai.suggestions.candidates`, `repair_rounds`,
+/// `rules`); keine Überschreibung je Lauf. Regel (2) ist im Prüfer nicht abschaltbar und hat dort keinen Schalter.
+pub fn options_from(cfg: &CrawlConfig) -> SuggestOptions {
+    let s = &cfg.ai.suggestions;
+    SuggestOptions {
+        candidates: s.candidates,
+        repair_rounds: s.repair_rounds,
+        rules: RuleSet {
+            length: s.rules.length.get(),
+            duplicates: s.rules.duplicates.get(),
+            format: s.rules.format.get(),
+            language: s.rules.language.get(),
+            style: s.rules.style.get(),
+        },
+        ..SuggestOptions::default()
+    }
+}
+
 /// Prüfer mit den aktuellen Grenzwerten der Konfiguration (Preferences) und der Funktion aus UI-038.
 pub fn checker<'a>(element: Element, cfg: &CrawlConfig, index: &'a SiteIndex) -> Checker<'a> {
     Checker {
         element,
         limits: ElementLimits::from_config(element, cfg),
-        rules: RuleSet::default(),
+        rules: options_from(cfg).rules,
         meter: &ui038,
         index,
         style: &NoStyleRules,
@@ -351,8 +369,6 @@ struct PlanArgs {
     /// Aufgaben wie in `AiRunArgs.tasks` (`suggest-title`, `suggest-meta`).
     tasks: Vec<String>,
     scope: Scope,
-    candidates: Option<u8>,
-    repair_rounds: Option<u8>,
     sample: Option<u32>,
 }
 
@@ -400,13 +416,9 @@ fn plan(
     members: MembersFn<'_>,
     segment: SegmentFn<'_>,
 ) -> Result<(Value, Scopes), CmdError> {
-    let options = SuggestOptions {
-        candidates: args.candidates.unwrap_or(3),
-        repair_rounds: args.repair_rounds.unwrap_or(2),
-        ..SuggestOptions::default()
-    }
-    .validated()
-    .map_err(|e| CmdError::invalid_input("err-suggest-options", "candidates").with_detail(e.0))?;
+    let options = options_from(cfg).validated().map_err(|e| {
+        CmdError::invalid_input("err-suggest-options", "ai.suggestions").with_detail(e.0)
+    })?;
     let redactor = os_ai::policy::Redactor::new(os_ai::policy::RedactionSettings::default());
     let mut elements = Vec::new();
     let mut scopes = Vec::new();

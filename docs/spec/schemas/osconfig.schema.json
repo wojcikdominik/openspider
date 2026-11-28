@@ -116,8 +116,18 @@
           "$ref": "#/$defs/SuggestionConfig",
           "default": {
             "alt": false,
+            "candidates": 3,
             "h1": false,
             "meta": false,
+            "repair_rounds": 2,
+            "rules": {
+              "duplicates": true,
+              "format": true,
+              "language": true,
+              "length": true,
+              "pixel_width": true,
+              "style": true
+            },
             "segment_styles": {},
             "style": {
               "brand": "",
@@ -3537,6 +3547,14 @@
           "default": false,
           "type": "boolean"
         },
+        "candidates": {
+          "default": 3,
+          "description": "Kandidaten je URL und Element (08 AI-070, Nachtrag K4-35): Bereich 1–5, Standard 3.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
         "h1": {
           "default": false,
           "type": "boolean"
@@ -3544,6 +3562,26 @@
         "meta": {
           "default": false,
           "type": "boolean"
+        },
+        "repair_rounds": {
+          "default": 2,
+          "description": "Reparaturrunden der Validierungsschleife (08 AI-075; AI-070, Nachtrag K4-35): Bereich 0–3, Standard 2.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rules": {
+          "$ref": "#/$defs/SuggestionRules",
+          "default": {
+            "duplicates": true,
+            "format": true,
+            "language": true,
+            "length": true,
+            "pixel_width": true,
+            "style": true
+          },
+          "description": "Schalter der Regeln (1)–(6) aus 08 AI-075 (AI-070, Nachtrag K4-35); Regel (2) ist nicht abschaltbar."
         },
         "segment_styles": {
           "additionalProperties": {
@@ -3567,6 +3605,42 @@
         "title": {
           "default": false,
           "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "SuggestionRules": {
+      "description": "Schalter der Regeln aus 08 AI-075, je Regel Standard „an“.",
+      "properties": {
+        "duplicates": {
+          "$ref": "#/$defs/DefaultOn",
+          "default": true,
+          "description": "(3) Dubletten."
+        },
+        "format": {
+          "$ref": "#/$defs/DefaultOn",
+          "default": true,
+          "description": "(4) Platzhalter, Zeilenumbrüche, umschließende Anführungszeichen."
+        },
+        "language": {
+          "$ref": "#/$defs/DefaultOn",
+          "default": true,
+          "description": "(5) Sprache gleich Seitensprache."
+        },
+        "length": {
+          "$ref": "#/$defs/DefaultOn",
+          "default": true,
+          "description": "(1) Zeichenlänge."
+        },
+        "pixel_width": {
+          "$ref": "#/$defs/DefaultOn",
+          "default": true,
+          "description": "(2) Pixelbreite nach UI-038 – nicht abschaltbar; `false` ist ein Speicherfehler."
+        },
+        "style": {
+          "$ref": "#/$defs/DefaultOn",
+          "default": true,
+          "description": "(6) Stil- und Markenregeln (AI-077)."
         }
       },
       "type": "object"
@@ -3860,8 +3934,18 @@
         "store_inputs": true,
         "suggestions": {
           "alt": false,
+          "candidates": 3,
           "h1": false,
           "meta": false,
+          "repair_rounds": 2,
+          "rules": {
+            "duplicates": true,
+            "format": true,
+            "language": true,
+            "length": true,
+            "pixel_width": true,
+            "style": true
+          },
           "segment_styles": {},
           "style": {
             "brand": "",
