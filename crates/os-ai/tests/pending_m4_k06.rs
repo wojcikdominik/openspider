@@ -1,23 +1,50 @@
 //! Platzhalter M4-K06 (Plan M4 E4): Kriterien aus AI-015, AI-017, AI-020 (K4-15) und AI-021, die erst mit späteren
 //! Paketen auf Lauf-, Adapter-, Protokoll- oder Oberflächenebene prüfbar sind. Die Bibliotheksteile sind in
-//! `cache_*.rs`, `limits_*.rs` und `schema_*.rs` geprüft. Aufgelöst durch M4-N01.
+//! `cache_*.rs`, `limits_*.rs` und `schema_*.rs` geprüft.
+//!
+//! Aufgelöst durch M4-N01 (Teil 2, Auflage D3; Regel M4.md E4, Nachtrag 28.11.2026): Platzhalter, deren Verhalten ein
+//! anderer Test mit derselben Spec-ID prüft, sind gelöscht (Ersatztests im Bericht `docs/plan/M4-reports/n01.md`); die
+//! übrigen sind durch echte Tests ersetzt (Läufe über `DecisionRun` gegen ai-mock, Prüfstand der D01-Abnahme). Zwei
+//! Platzhalter warten auf ungebaute Pakete.
+mod acceptance_d01_support;
 
-// spec: AI-015
-// Erster Lauf der Seitentyp-Frage auf der Fixture-Site → 22 Requests (Mock-Log); zweiter Lauf → 0 Requests, 22 ×
-// `Success (cached)`, 3 × `Skipped (scope)`, Kosten 0. Braucht Decision-Ausführung (D01) und Kostenprotokoll (K05).
-#[test]
-#[ignore = "wartet auf M4-D01"]
-fn cache_second_run_of_page_type_question_sends_no_request() {
-    panic!("Lauf der Seitentyp-Frage über os-ai::decisions gegen ai-mock; Bibliotheksteil: cache_results.rs");
-}
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
-// spec: AI-015
-// Nur Schwellwerte geändert → 0 Requests; `instructions` geändert (neue Version nach AI-031) → 22 Requests;
-// Modellwechsel → 22, Rückwechsel → 0. Braucht Fragenversionierung und Ausführung (D01).
-#[test]
-#[ignore = "wartet auf M4-D01"]
-fn cache_threshold_change_is_free_and_new_version_or_model_requests_again() {
-    panic!("Versionierung AI-031 und Lauf gegen ai-mock; Bibliotheksteil: cache_results.rs");
+use acceptance_d01_support as s;
+use os_ai::decisions::exec::{RunOptions, Selection};
+use os_ai::decisions::fallback::{answer_schema, bundle_schema};
+use os_ai::decisions::format::QuestionDef;
+use os_ai::decisions::library::load_dir;
+use os_ai::limits::{BackoffPolicy, Limiter, LimitsConfig, ProviderLimits, TokioClock};
+use os_ai::schema::strict_violations;
+
+// spec: AI-015 [M4]
+// Kriterium: „Erster Lauf der Seitentyp-Frage auf der Fixture-Site → 22 Requests (Mock-Log); zweiter Lauf → 0 Requests,
+// 22 × `Success (cached)`, 3 × `Skipped (scope)`, Kosten 0.“ Fixture-Site wie in der D01-Abnahme nachgebildet.
+#[tokio::test]
+async fn cache_second_run_of_page_type_question_sends_no_request() {
+    let bench = s::Bench::new(&["openai"], 1).await;
+    let items = s::site(|i| format!("Page {i}."));
+    let questions = [s::active(s::page_type(&["title"]))];
+    bench.run(&questions, &items, s::options()).await;
+    assert_eq!(bench.mock.posts(s::DECISIONS).len(), 22, "erster Lauf");
+    assert_eq!(bench.count("page-type", "Success"), 22);
+    let cost_first = bench.logged_cost();
+    let again = RunOptions {
+        selection: Selection::All,
+        ..RunOptions::default()
+    };
+    bench.run(&questions, &items, again).await;
+    assert_eq!(bench.mock.posts(s::DECISIONS).len(), 22, "zweiter Lauf: 0");
+    assert_eq!(bench.count("page-type", "Success (cached)"), 22);
+    assert_eq!(bench.count("page-type", "Skipped (scope)"), 3);
+    assert_eq!(
+        bench.logged_cost(),
+        cost_first,
+        "Kosten des zweiten Laufs 0"
+    );
 }
 
 // spec: AI-015
@@ -29,75 +56,109 @@ fn cache_parameterised_language_question_keeps_one_entry_per_code() {
     panic!("AI-057 gehört M4-D03 (Release 1.2); Bibliotheksteil: cache_results.rs");
 }
 
-// spec: AI-015
-// Recrawl `site-changed/` (3 von 22 Seiten in S mit geändertem Text) mit übernommenem Cache aus
-// `tests/fixtures/ai/crawls/site.ospider` → genau 3 Requests; die übernommene Datei bleibt byte-identisch. Beide
-// Fixtures fehlen noch (Testfixture laut AI-015).
-#[test]
-#[ignore = "wartet auf M4-D01"]
-fn cache_recrawl_with_imported_cache_requests_only_changed_pages() {
-    panic!("Fixtures site-changed/ und crawls/site.ospider fehlen; Bibliotheksteil: cache_results.rs, os-store ai_cache.rs");
+fn limiter_with_timeout(timeout: Duration) -> Limiter {
+    let mut config = LimitsConfig {
+        backoff: BackoffPolicy {
+            base: Duration::from_millis(2),
+            factor: 2.0,
+            cap: Duration::from_millis(20),
+            jitter: 0.0,
+        },
+        ..LimitsConfig::default()
+    };
+    let limits = ProviderLimits {
+        concurrent_requests: 1,
+        timeout,
+    };
+    config.default_provider = limits;
+    for provider in ["openai", "anthropic", "openrouter", "ollama"] {
+        config.providers.insert(provider.into(), limits);
+    }
+    Limiter::new(config, Arc::new(TokioClock::new()))
 }
 
-// spec: AI-017
-// Rate-Limit-Header über HTTP: ai-mock liefert bisher keine `anthropic-ratelimit-*`/`x-ratelimit-*`-Header; die
-// Auswertung im Adapter (Aufruf von `Limiter::observe_headers`) gehört K01 (Anthropic) und K02 (OpenAI).
-#[test]
-#[ignore = "wartet auf M4-K01"]
-fn limits_provider_headers_over_http_pause_the_adapter() {
-    panic!("Header-Szenario im Mock und Adapter-Anbindung; Bibliotheksteil: limits_rates.rs mit Header-Fixture");
-}
-
-// spec: AI-017
-// spec: INTEG-005
-// Szenarien `429x2`, `retry-after-7`, `500-always`, `hang` über die echten Adapter gegen ai-mock mit
-// Mock-Zeitstempeln (`GET /__mock/log`). `os-ai` hat `os-testsite` nicht als Dev-Abhängigkeit (Manifest außerhalb von
-// K06); die Adapter-Pakete prüfen das über `Limiter::run_provider`.
-#[test]
-#[ignore = "wartet auf M4-K01"]
-fn limits_mock_scenarios_through_real_adapters() {
-    panic!("Adapter K01/K02 und os-testsite als Dev-Abhängigkeit; Bibliotheksteil: limits_retry.rs, limits_breaker.rs");
-}
-
-// spec: AI-017
-// Ein Request mit mehreren Decision-Fragen: ein Timeout gilt für alle Fragen dieses Requests (Statusspalten aller
-// Fragen `Error: Timeout nach 30 s`).
-#[test]
-#[ignore = "wartet auf M4-D01"]
-fn limits_multi_question_request_shares_one_timeout() {
-    panic!("Verteilung des Endstatus auf die Fragen in D01; Bibliotheksteil: limits_retry.rs");
+// spec: AI-017 [M4]
+// Kriterium: „Bei einem Request mit mehreren Decision-Fragen gilt ein Timeout für alle Fragen dieses Requests.“ Im Test
+// 1 s statt 30 s (Statuswert `Error: Timeout nach <n> s` wie INTEG-179).
+#[tokio::test]
+async fn limits_multi_question_request_shares_one_timeout() {
+    let mut bench = s::Bench::new(&["openai"], 1).await;
+    bench.limiter = limiter_with_timeout(Duration::from_secs(1));
+    bench.mock.scenario("openai", "hang", 100).await;
+    let questions = [
+        s::active(s::predicate("t-q1", "Timeout Q1", &["title"])),
+        s::active(s::predicate("t-q2", "Timeout Q2", &["title"])),
+        s::active(s::predicate("t-q3", "Timeout Q3", &["title"])),
+    ];
+    bench
+        .run(
+            &questions,
+            &[s::page(1, "Hanging page", "Text.")],
+            s::options(),
+        )
+        .await;
+    let posts = bench.mock.bodies(s::DECISIONS);
+    assert!(!posts.is_empty());
+    for body in &posts {
+        assert_eq!(
+            s::decision_names(body).len(),
+            3,
+            "ein Request für alle Fragen"
+        );
+    }
+    for q in ["t-q1", "t-q2", "t-q3"] {
+        assert_eq!(bench.status(1, q), "Error: Timeout nach 1 s", "{q}");
+    }
+    assert_eq!(
+        bench.log_rows().len(),
+        1,
+        "eine Protokollzeile für den Request"
+    );
 }
 
 // spec: AI-017
 // Hinweis „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“ in der API-Fortschrittsanzeige (INTEG-007).
 #[test]
-#[ignore = "wartet auf M4-U01"]
+#[ignore = "wartet auf M4-D02b: Hinweis „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“ in der API-Fortschrittsanzeige"]
 fn limits_pause_notice_in_progress_display() {
     panic!("Anzeige in der Oberfläche; Bibliotheksteil: Limiter::pauses, limits_rates.rs");
 }
 
-// spec: AI-020
-// Anbieter nicht erreichbar → Protokollzeile (AI-014) mit `HTTP Status` leer, `Error Code = transport/connect`,
-// `Retries = 5`, `Cost = 0`.
-#[test]
-#[ignore = "wartet auf M4-K05"]
-fn connection_failed_log_row() {
-    panic!("Zeile in ai_requests schreibt K05 aus Execution; Bibliotheksteil: limits_network.rs");
+fn library_questions() -> Vec<QuestionDef> {
+    let root = s::repo_root();
+    let mut out = Vec::new();
+    for dir in [
+        "resources/ai/questions",
+        "tests/fixtures/ai/decisions/lib-v1",
+        "tests/fixtures/ai/decisions/lib-v2",
+        "tests/fixtures/ai/decisions/questions/valid",
+    ] {
+        let path = root.join(Path::new(dir));
+        if path.is_dir() {
+            out.extend(load_dir(&path).unwrap_or_else(|e| panic!("{dir}: {e:?}")));
+        }
+    }
+    out
 }
 
-// spec: AI-021
-// `malformed-json` einmalig bzw. `schema-violation` dauerhaft über ai-mock: Protokoll zeigt 2 Requests für den
-// Eintrag bzw. den Validator-Fehler.
+// spec: AI-021 [M4]
+// Kriterium: „Alle Aufgabenschemas sind mit dem strikten Modus der Anbieter verträglich: … Ein CI-Test prüft das für alle
+// Schemas unter `resources/ai/schemas/` und für alle automatisch erzeugten Fallback-Schemas (AI-034) der
+// Fragenbibliothek.“ (Teil `resources/ai/schemas/`: `schema_strict.rs`.) Bibliothek: ausgelieferte Fragen
+// (`resources/ai/questions`) und die Fragen-Fixtures; je Frage das Antwortschema und das Bündelschema aller Fragen.
 #[test]
-#[ignore = "wartet auf M4-K05"]
-fn schema_repair_requests_in_the_request_log() {
-    panic!("Protokollzeilen je Request schreibt K05 aus StructuredRun; Bibliotheksteil: schema_validation.rs");
-}
-
-// spec: AI-021
-// CI-Test „strikt verträglich“ für alle automatisch erzeugten Fallback-Schemas (AI-034) der Fragenbibliothek.
-#[test]
-#[ignore = "wartet auf M4-D01"]
 fn schema_generated_fallback_schemas_are_strict() {
-    panic!("Fallback-Schemas erzeugt D01; Prüfer: os_ai::schema::strict_violations");
+    let questions = library_questions();
+    assert!(!questions.is_empty(), "Fragenbibliothek leer");
+    for q in &questions {
+        let schema = answer_schema(q);
+        let violations = strict_violations(&schema);
+        assert!(violations.is_empty(), "{}: {violations:?}", q.id);
+    }
+    let refs: Vec<&QuestionDef> = questions.iter().collect();
+    for chunk in refs.chunks(10) {
+        let bundle = bundle_schema(chunk);
+        let violations = strict_violations(&bundle);
+        assert!(violations.is_empty(), "Bündel: {violations:?}");
+    }
 }
