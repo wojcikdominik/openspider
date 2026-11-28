@@ -129,28 +129,29 @@ pub fn ensure_registered(app: &App) {
             Arc::new(|cfg: &CrawlConfig| library_fields(cfg)),
         );
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
-        os_ai::run::job::set_segment_gate(Some(Arc::new(pending_segments)));
+        // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
+        // Pfade `segments.<s>.groups.<g>.conditions.<c>`). Der Leser läuft im Laufrahmen auf dessen Datei (Lint 2.3:
+        // die Parameter werden hier nicht benannt).
+        let gate: os_ai::run::job::SegmentGateFn = Arc::new(|file, cfg| {
+            let pending =
+                os_analyze::segments::pending_conditions(file, cfg).map_err(|e| e.to_string())?;
+            let mut names: Vec<String> = pending
+                .iter()
+                .filter_map(|p| {
+                    let index: usize = p
+                        .strip_prefix("segments.")?
+                        .split('.')
+                        .next()?
+                        .parse()
+                        .ok()?;
+                    cfg.segments.list.get(index).map(|s| s.name.clone())
+                })
+                .collect();
+            names.dedup();
+            Ok(names)
+        });
+        os_ai::run::job::set_segment_gate(Some(gate));
     });
-}
-
-/// Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`, Pfade
-/// `segments.<s>.groups.<g>.conditions.<c>`).
-fn pending_segments(file: &os_store::CrawlFile, cfg: &CrawlConfig) -> Result<Vec<String>, String> {
-    let pending = os_analyze::segments::pending_conditions(file, cfg).map_err(|e| e.to_string())?;
-    let mut names: Vec<String> = pending
-        .iter()
-        .filter_map(|p| {
-            let index: usize = p
-                .strip_prefix("segments.")?
-                .split('.')
-                .next()?
-                .parse()
-                .ok()?;
-            cfg.segments.list.get(index).map(|s| s.name.clone())
-        })
-        .collect();
-    names.dedup();
-    Ok(names)
 }
 
 /// Fehler der Segmentzuordnung als Command-Fehler.
