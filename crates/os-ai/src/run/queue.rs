@@ -282,6 +282,27 @@ impl Drop for Worker {
     }
 }
 
+/// Seiten aus der Datei (`existing`) und frisch gemeldete Seiten (`fresh`) zusammenführen: je `url_id` eine Seite, die
+/// frisch gemeldete (die letzte) gewinnt; Reihenfolge der Datei zuerst, dann die frischen.
+fn merge_pages(existing: Vec<PageAiFields>, fresh: Vec<PageAiFields>) -> Vec<PageAiFields> {
+    let mut last: HashMap<i64, usize> = HashMap::new();
+    for (i, p) in fresh.iter().enumerate() {
+        last.insert(p.url_id, i);
+    }
+    let mut out: Vec<PageAiFields> = existing
+        .into_iter()
+        .filter(|p| !last.contains_key(&p.url_id))
+        .collect();
+    out.extend(
+        fresh
+            .into_iter()
+            .enumerate()
+            .filter(|(i, p)| last.get(&p.url_id) == Some(i))
+            .map(|(_, p)| p),
+    );
+    out
+}
+
 /// Zustand einer Sitzung zwischen den Nachrichten.
 #[derive(Default)]
 struct Inbox {
@@ -365,9 +386,11 @@ impl Worker {
             if let (Some(_), Some(loader)) = (&run, &self.start.existing) {
                 match loader(&path, &self.start.config) {
                     Ok(pages) => {
-                        // Bereits gecrawlte Seiten vor denen, die während des Wartens auf das Schloss kamen.
-                        let later = std::mem::replace(&mut inbox.pending, pages);
-                        inbox.pending.extend(later);
+                        // Bereits gecrawlte Seiten vor denen, die während des Wartens auf das Schloss kamen; jede URL
+                        // nur einmal, die frisch gemeldete Seite gewinnt (08 AI-020, Nachtrag 28.11.2026: „Fortsetzen
+                        // legt ihn an und sendet ihn genau einmal“).
+                        let later = std::mem::take(&mut inbox.pending);
+                        inbox.pending = merge_pages(pages, later);
                     }
                     Err(e) => super::note(format!("Seiten zum Fortsetzen nicht gelesen: {}", e)),
                 }
@@ -566,4 +589,41 @@ struct RunState {
     run_id: i64,
     confirmed: bool,
     awaiting_confirmation: bool,
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    fn page(url_id: i64, title: &str) -> PageAiFields {
+        PageAiFields {
+            url_id,
+            title: Some(title.to_string()),
+            ..Default::default()
+        }
+    }
+
+    // spec: AI-020 [M4]
+    // Fortsetzen (Nachtrag 28.11.2026): Seiten aus der Datei und frisch gemeldete Seiten ergeben je URL eine Seite; die
+    // frisch gemeldete gewinnt.
+    #[test]
+    fn resumed_pages_keep_one_page_per_url_and_the_fresh_one_wins() {
+        let merged = merge_pages(
+            vec![page(1, "file 1"), page(2, "file 2"), page(3, "file 3")],
+            vec![page(2, "fresh 2a"), page(4, "fresh 4"), page(2, "fresh 2b")],
+        );
+        let got: Vec<_> = merged
+            .iter()
+            .map(|p| (p.url_id, p.title.clone().unwrap_or_default()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (1, "file 1".to_string()),
+                (3, "file 3".to_string()),
+                (4, "fresh 4".to_string()),
+                (2, "fresh 2b".to_string()),
+            ]
+        );
+    }
 }

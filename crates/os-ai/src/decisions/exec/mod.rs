@@ -22,7 +22,7 @@
 //! der Ledger wird beim Öffnen aus `ai_requests` aufgebaut. Fortsetzen = neuer Aufruf mit [`Selection::Open`]: sendet
 //! genau die offenen Einträge, keine fertigen.
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -590,6 +590,12 @@ impl<'a> DecisionRun<'a> {
         let mut rows = Vec::new();
         let mut bundles: Vec<Bundle> = Vec::new();
         let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        // Je (URL, Frage) höchstens ein Eintrag im Lauf (08 AI-020, Nachtrag 28.11.2026; AI-015): Steht eine URL mehrfach
+        // in den Elementen (z. B. beim Fortsetzen aus der Datei und frisch gemeldet), zählt nur ihr letztes Element.
+        let mut last_item: HashMap<(i64, bool), usize> = HashMap::new();
+        for (ii, item) in self.items.iter().enumerate() {
+            last_item.insert((item.url_id, item.is_image), ii);
+        }
         for (qi, q) in self.questions.iter().enumerate() {
             let uses_page_type = q
                 .def
@@ -602,7 +608,9 @@ impl<'a> DecisionRun<'a> {
             let scope = q.def.scope();
             let image_question = q.def.subject == format::Subject::Image;
             for (ii, item) in self.items.iter().enumerate() {
-                if item.is_image != image_question {
+                if item.is_image != image_question
+                    || last_item.get(&(item.url_id, item.is_image)) != Some(&ii)
+                {
                     continue;
                 }
                 let (instance, params_hash, params_json) = if q.def.is_template() {
@@ -792,6 +800,34 @@ impl<'a> DecisionRun<'a> {
             .expect("bundles only exist for routed questions")
     }
 
+    /// Eingabe-Korrekturfaktor des Modells aus dem Protokoll der Crawl-Datei (AI-012: Median Ist/Schätzung der letzten
+    /// 200 Requests, ab 20; Kern `Calibration::from_samples`). Ein Lesefehler lässt den Voranschlag unkalibriert.
+    fn input_calibration(&self, route: &Route) -> Calibration {
+        os_store::ai::requests::calibration_samples(
+            self.conn,
+            route.provider(),
+            route.model_id(),
+            cost::estimate::CALIBRATION_WINDOW,
+        )
+        .map(Calibration::from_samples)
+        .unwrap_or(Calibration::UNCALIBRATED)
+    }
+
+    /// Ausgabe-Korrekturfaktor je (Anbieter, Modell, Aufgabe, effektive Stufe) aus dem Protokoll (AI-012, Nachträge
+    /// 24.11. und 26.11.2026; wie `cost::output_calibration_from_log`).
+    fn output_calibration(&self, route: &Route) -> Calibration {
+        os_store::ai::requests::output_calibration_samples(
+            self.conn,
+            route.provider(),
+            route.model_id(),
+            route.task.as_str(),
+            Some(route.plan.reasoning.effective.as_str()),
+            cost::estimate::CALIBRATION_WINDOW,
+        )
+        .map(Calibration::from_samples)
+        .unwrap_or(Calibration::UNCALIBRATED)
+    }
+
     fn estimate_bundles(&self, plan: &Plan, bundles: &[Bundle]) -> RunEstimate {
         let cache = ResultCache::new(self.conn, self.options.cache);
         let cached: HashSet<String> = bundles
@@ -860,8 +896,8 @@ impl<'a> DecisionRun<'a> {
                 path,
                 basis: basis.as_ref().map(Basis::as_basis),
                 api_key_present: true,
-                calibration: Calibration::UNCALIBRATED,
-                output_calibration: Calibration::UNCALIBRATED,
+                calibration: self.input_calibration(&route),
+                output_calibration: self.output_calibration(&route),
                 batch_capable: false,
             };
             tasks.push(estimate_requests(&input, &cached));
@@ -1074,14 +1110,9 @@ impl<'a> DecisionRun<'a> {
         }
     }
 
-    /// Vor dem Senden: Cache, Kontingentsperre, Reservierung. `None` = nichts zu senden.
-    fn prepare(
-        &self,
-        plan: &Plan,
-        mut bundle: Bundle,
-        queue: &mut VecDeque<Bundle>,
-    ) -> Result<Option<Prepared<'a>>, StoreError> {
-        let route = self.route_of(plan, &bundle);
+    /// Cache-Treffer eines Bündels schreiben (Status, Antwort, Protokollzeile ohne Request); im Bündel bleiben die
+    /// Einträge ohne Treffer.
+    fn serve_cached(&self, route: &Route, bundle: &mut Bundle) -> Result<(), StoreError> {
         let cache = ResultCache::new(self.conn, self.options.cache);
         let mut remaining = Vec::new();
         for (entry, key) in std::mem::take(&mut bundle.entries) {
@@ -1092,7 +1123,7 @@ impl<'a> DecisionRun<'a> {
                             entries: vec![(entry.clone(), key.clone())],
                             ..bundle.clone()
                         },
-                        &route,
+                        route,
                         0,
                     );
                     let record = cache_hit_record(&ctx, PriceSource::Table, 0);
@@ -1111,13 +1142,11 @@ impl<'a> DecisionRun<'a> {
             }
         }
         bundle.entries = remaining;
-        if bundle.entries.is_empty() {
-            return Ok(None);
-        }
-        if self.quota_blocked(route.provider()) {
-            self.write_status(&bundle.entries, &AiStatus::QuotaExceeded)?;
-            return Ok(None);
-        }
+        Ok(())
+    }
+
+    /// Request eines Bündels mit geschätzten Eingabe- und Ausgabe-Tokens und Bildzahl (Grundlage der Reservierung).
+    fn build_request(&self, route: &Route, bundle: &Bundle) -> (Request, u64, Option<u64>, u64) {
         // Request zusammenstellen.
         let defs: Vec<&QuestionDef> = bundle.entries.iter().map(|(e, _)| &e.instance).collect();
         let decisions = route.path() == ExecutionPath::DecisionsApi;
@@ -1125,7 +1154,7 @@ impl<'a> DecisionRun<'a> {
         let weight = crate::catalog::reasoning::request_weight(&wires);
         let images = bundle.prepared.values.images().len() as u64;
         let text_chars = cost::tokens::char_count(&bundle.prepared.values.text_block());
-        let basis = self.basis(&route);
+        let basis = self.basis(route);
         let image_estimate = basis
             .as_ref()
             .and_then(|b| b.as_basis().estimate_rates(0))
@@ -1185,6 +1214,46 @@ impl<'a> DecisionRun<'a> {
                 )),
             )
         };
+        (
+            request,
+            estimated_input_tokens,
+            estimated_output_tokens,
+            images,
+        )
+    }
+
+    /// Reservierung, die das Bündel vor dem Senden bräuchte (AI-013); `None` bei unbekanntem Preis.
+    fn reservation_amount(&self, route: &Route, bundle: &Bundle) -> Option<MicroUsd> {
+        let (request, estimated_input_tokens, _, images) = self.build_request(route, bundle);
+        let basis = self.basis(route)?;
+        cost::reservation_for(
+            basis.as_basis(),
+            estimated_input_tokens,
+            request.max_tokens.unwrap_or(0),
+            images,
+            false,
+        )
+    }
+
+    /// Vor dem Senden: Cache, Kontingentsperre, Reservierung. `None` = nichts zu senden.
+    fn prepare(
+        &self,
+        plan: &Plan,
+        mut bundle: Bundle,
+        queue: &mut VecDeque<Bundle>,
+    ) -> Result<Option<Prepared<'a>>, StoreError> {
+        let route = self.route_of(plan, &bundle);
+        self.serve_cached(&route, &mut bundle)?;
+        if bundle.entries.is_empty() {
+            return Ok(None);
+        }
+        if self.quota_blocked(route.provider()) {
+            self.write_status(&bundle.entries, &AiStatus::QuotaExceeded)?;
+            return Ok(None);
+        }
+        let (request, estimated_input_tokens, estimated_output_tokens, images) =
+            self.build_request(&route, &bundle);
+        let basis = self.basis(&route);
         // Reservierung unmittelbar vor dem Senden (AI-013).
         let Some(basis) = basis else {
             // Preis unbekannt: nicht ausführbar (AI-012 „Price unknown“; AI-020, Nachtrag 26.11.2026).
@@ -1209,20 +1278,30 @@ impl<'a> DecisionRun<'a> {
             Err(error) => {
                 let status = cost::reserve::status_for(&error).unwrap_or(AiStatus::BudgetExceeded);
                 self.write_status(&bundle.entries, &status)?;
-                if cost::reserve::stops_all_ai_entries(&error) {
-                    // Crawl-Budget, „KI gesamt“ oder Sperre: alle offenen KI-Einträge.
-                    for b in queue.drain(..) {
-                        self.write_status(&b.entries, &status)?;
+                // Crawl-Budget, „KI gesamt“ oder Sperre: alle offenen KI-Einträge; Teilbudget: die der Aufgabe.
+                // Entscheidung K4-60 (a): Cache-Treffer und Einträge mit Reservierung 0 (lokaler Anbieter, Preis 0)
+                // laufen weiter; `Budget exceeded` bekommen nur offene Einträge mit Reservierung > 0.
+                let all = cost::reserve::stops_all_ai_entries(&error);
+                let task = cost::reserve::exhausted_task(&error).map(str::to_string);
+                if all || task.is_some() {
+                    let mut kept = VecDeque::new();
+                    for mut b in queue.drain(..) {
+                        let route = self.route_of(plan, &b);
+                        if !all && task.as_deref() != Some(route.task.as_str()) {
+                            kept.push_back(b);
+                            continue;
+                        }
+                        self.serve_cached(&route, &mut b)?;
+                        if b.entries.is_empty() {
+                            continue;
+                        }
+                        if self.reservation_amount(&route, &b).is_some_and(|m| m.0 > 0) {
+                            self.write_status(&b.entries, &status)?;
+                        } else {
+                            kept.push_back(b);
+                        }
                     }
-                } else if let Some(task) = cost::reserve::exhausted_task(&error) {
-                    let task = task.to_string();
-                    let (same, other): (Vec<Bundle>, Vec<Bundle>) = queue
-                        .drain(..)
-                        .partition(|b| self.route_of(plan, b).task.as_str() == task);
-                    for b in same {
-                        self.write_status(&b.entries, &status)?;
-                    }
-                    queue.extend(other);
+                    *queue = kept;
                 }
                 return Ok(None);
             }
