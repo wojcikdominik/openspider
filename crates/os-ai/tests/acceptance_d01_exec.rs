@@ -893,7 +893,6 @@ async fn ai012_confirmation_threshold_is_inclusive() {
 // spec: AI-020 [M4]
 // acceptance: independent
 #[tokio::test]
-#[ignore = "wartet auf M4-N01: Status `Skipped (price unknown)` (Auflage B8; D01 vergibt bis dahin `Skipped (no capable model)`)"]
 async fn ai020_model_without_prices_is_skipped_price_unknown() {
     let mut bench = s::Bench::new(&["openai"], 1).await;
     bench.prices = s::prices_without_decisions;

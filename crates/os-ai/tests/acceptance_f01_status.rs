@@ -78,7 +78,9 @@ fn table_row(s: &AiStatus) -> usize {
         | AiStatus::SkippedUnsupportedFormat
         | AiStatus::SkippedNoDeclaredLanguage
         // M4-D05 (AI-020, Nachtrag 26.11.2026): Zeile „Skipped (…)“ der Tabelle.
-        | AiStatus::SkippedInputUnavailable => 4,
+        | AiStatus::SkippedInputUnavailable
+        // M4-N01 (AI-020, Nachtrag 26.11.2026): Zeile „Skipped (…)“ der Tabelle.
+        | AiStatus::SkippedPriceUnknown => 4,
         AiStatus::BudgetExceeded => 5,
         AiStatus::QuotaExceeded => 6,
         AiStatus::MissingApiKey => 7,

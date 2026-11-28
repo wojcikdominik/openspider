@@ -1176,8 +1176,8 @@ impl<'a> DecisionRun<'a> {
         };
         // Reservierung unmittelbar vor dem Senden (AI-013).
         let Some(basis) = basis else {
-            // Preis unbekannt: nicht ausführbar (AI-012 „Price unknown“; Status nach Auslegung, Bericht d01).
-            self.write_status(&bundle.entries, &AiStatus::SkippedNoCapableModel)?;
+            // Preis unbekannt: nicht ausführbar (AI-012 „Price unknown“; AI-020, Nachtrag 26.11.2026).
+            self.write_status(&bundle.entries, &AiStatus::SkippedPriceUnknown)?;
             return Ok(None);
         };
         let Some(amount) = cost::reservation_for(
@@ -1187,7 +1187,7 @@ impl<'a> DecisionRun<'a> {
             images,
             false,
         ) else {
-            self.write_status(&bundle.entries, &AiStatus::SkippedNoCapableModel)?;
+            self.write_status(&bundle.entries, &AiStatus::SkippedPriceUnknown)?;
             return Ok(None);
         };
         let reservation = match self
