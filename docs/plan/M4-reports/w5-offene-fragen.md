@@ -28,30 +28,34 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-28 | D05 bricht `acceptance_f02_ai_ipc.rs` (Datei nicht in `owns`) | **entschieden 27.11.: (a)** | D05 | nein mehr (war ja) |
 | K4-29 | Kontingentsperre je KI-Lauf: Adapter-Instanzen | geklärt (Spec) | D05 | nein (Auflage E8) |
 | K4-30 | Platzhalter für 1.1-Kriterien, die auf Welle-6-Pakete warten | **entschieden 27.11.: (a)** | D03, D02, Planer | nein |
-| K4-31 | Bedeutung des Filters `Open` (AI Suggestions) | offen | N01 (C2) | nein |
-| K4-32 | Kennzeichen „vorläufig“ nach Stoppen und anderen Laufenden | offen | N01 (C2) | nein |
-| K4-33 | Umfang des Nachlaufs (Stufe 2): Lauf oder ganze Datei | offen | N01 (C2) | nein |
-| K4-34 | Fehlende Spalten in `0006` für Vorschläge | offen | N01 (nach D05) | nein |
-| K4-35 | Optionen von `SuggestionConfig` (Profil oder Laufargument) | offen | N01 | nein |
+| K4-31 | Bedeutung des Filters `Open` (AI Suggestions) | **entschieden 28.11.: (b)**, Nachtrag eingetragen (08 AI-070) | N01 (C2) | nein |
+| K4-32 | Kennzeichen „vorläufig“ nach Stoppen und anderen Laufenden | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-071) | N01 (C2) | nein |
+| K4-33 | Umfang des Nachlaufs (Stufe 2): Lauf oder ganze Datei | **entschieden 28.11.: (c)**, Nachtrag eingetragen (08 AI-071) | N01 (C2) | nein |
+| K4-34 | Fehlende Spalten in `0006` für Vorschläge | **entschieden 28.11.: (a)**, Auflage freigegeben (N01 B15) | N01 (nach D05) | nein |
+| K4-35 | Optionen von `SuggestionConfig` (Profil oder Laufargument) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-070) | N01 | nein |
 | K4-36 | `usage` wird über `guard::execute` bei Ausgabegrenze nicht verbucht | geklärt (Spec) | N01 | nein (Auflage B11) |
 | K4-37 | `Refusal Reason` leer über `guard::execute` | geklärt (Spec) | N01 | nein (Auflage B12) |
-| K4-38 | Zell-Tooltip der Statuszelle in der generischen Tabelle | offen | N01 oder D02 | nein |
-| K4-39 | Prüfbereich der Vorschläge als eigene React-Wurzel (Tabellenbereich) | offen | N01 | nein |
-| K4-40 | Exportnamen „AI Suggestions: Accepted/All“ kollidieren mit Tab-Exporten | offen | Spec | nein |
-| K4-41 | Pfad der Golden-Dateien von KI-Paketen | offen | N01, D02, D03 | nein |
+| K4-38 | Zell-Tooltip der Statuszelle in der generischen Tabelle | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-020) | N01 oder D02 | nein |
+| K4-39 | Prüfbereich der Vorschläge als eigene React-Wurzel (Tabellenbereich) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-076) | N01 | nein |
+| K4-40 | Exportnamen „AI Suggestions: Accepted/All“ kollidieren mit Tab-Exporten | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-076) | Spec | nein |
+| K4-41 | Pfad der Golden-Dateien von KI-Paketen | **entschieden 28.11.: (a)**, Auflage freigegeben (N01 B17, E9) | N01, D02, D03 | nein |
 | K4-42 | Formelschutz der Vorschlagsexporte immer an | entschieden, Nachtrag eingetragen 27.11. | Spec | nein |
 | K4-43 | AI-075: wie zählen Cache-Treffer der Reparaturrunden | entschieden, Nachtrag eingetragen 27.11. | Spec | nein |
 | K4-44 | Format von `duplicate_of:` (volle Adresse) | entschieden, Nachtrag eingetragen 27.11. | Spec | nein |
-| K4-45 | AI-030: sind `scope` und `thresholds` optional | offen | D03, D04 | nein |
-| K4-46 | Teilbudgets je Aufgabentyp (AI-013) ohne Oberfläche | offen | N01 | nein |
+| K4-45 | AI-030: sind `scope` und `thresholds` optional | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-030) | D03, D04 | nein |
+| K4-46 | Teilbudgets je Aufgabentyp (AI-013) ohne Oberfläche | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-013) | N01 | nein |
 | K4-47 | Antwortschema der Vorschläge liegt im Code statt unter `resources/ai/schemas/` | geklärt (Spec) | N01 | nein (Auflage B13) |
 | K4-48 | Geltungsbereich der Vorschläge nur innerhalb von S | geklärt (Spec) | – | nein |
 | K4-49 | Heartbeat in der Zukunft gilt unbegrenzt als aktuell | geklärt (Spec) | – | nein |
-| K4-50 | Kostenvoranschlag der Vorschläge ohne Reparaturrunden | offen (gering) | N01 (C2) | nein |
-| K4-51 | Antwort mit mehr als n Kandidaten | offen (gering) | – | nein |
-| K4-52 | „Übernehmen“ eines ungültigen Kandidaten | offen (gering) | – | nein |
-| K4-53 | Sammelbestätigung kleiner Bauauslegungen (V01 1, 2, 5, 6; U01 Fragen 4, 5) | offen (gering) | Spec | nein |
+| K4-50 | Kostenvoranschlag der Vorschläge ohne Reparaturrunden | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-012) | N01 (C2) | nein |
+| K4-51 | Antwort mit mehr als n Kandidaten | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-070) | – | nein |
+| K4-52 | „Übernehmen“ eines ungültigen Kandidaten | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-076) | – | nein |
+| K4-53 | Sammelbestätigung kleiner Bauauslegungen (V01 1, 2, 5, 6; U01 Fragen 4, 5) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-011, AI-018, AI-070 … AI-072, AI-075) | Spec | nein |
 | K4-54 | Ungültiger Schlüssel (HTTP 401) beendet den KI-Lauf nicht (nach der Abnahme D05, 28.11.2026) | offen | Spec, N01 (B20) | nein (nach D05) |
+| K4-55 | Nicht dekodierbares Bild mit gemeldeter längster Kante > 2.048 px (nach N01 Teil 1, 28.11.2026) | **vertagt 28.11.: auf 1.2** (mit der Verdrahtung der Bildfragen) | Spec, Paket mit AI-056 (1.2) | nein |
+| K4-56 | Neubewertung von `Skipped (segment)` nach geänderter Segmentzuordnung (zweite Runde, 28.11.2026) | **entschieden 28.11.: (b)**, Nachtrag eingetragen (08 AI-020) | Spec, N01 (F2) | nein |
+| K4-57 | Menü der Ansicht „KI-Protokoll“ („Menü Crawl“ gibt es nicht) (zweite Runde, 28.11.2026) | **entschieden 28.11.: (a)** Menü „Ansicht“, Nachtrag eingetragen (08 AI-014) | Spec, U02 | nein |
+| K4-58 | Ort der KI-Konten in 1.1: Reiter „Konten“ oder Dialog „API-Zugriff“ (dritte Runde, 28.11.2026) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-009); Nachtrag in 04 INTEG-001 offen | Spec, U03 | nein (vor dem Start von U03) |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -63,6 +67,18 @@ K4-53); keine davon blockiert D05.
 
 **Ergänzt 28.11.2026 (Planer, nach der Abnahme von D05 auf `int/w5m`):** K4-54 (Abschnitt F) aus `d05.md` (Nacharbeit
 R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
+
+**Stand nach den Entscheidungen des Orchestrators vom 28.11.2026 (Planer):** K4-31 (b), K4-32 (a), K4-33 (c), K4-34 (a), K4-35 (a), K4-38 (a), K4-39 (a), K4-40 (a), K4-41 (a), K4-45 (a), K4-46 (a), K4-50 (a), K4-51 (a), K4-52 (a), K4-53 (a) entschieden; Nachträge in 08 (Fundstellen in der Tabelle und in den Abschnitten), Zeilen in `M4.md` Abschnitt 7, Auflagen in `n01-auflagen.md` („Ergänzt 28.11.2026, dritter Teil“). Offen bleibt 1 Frage: K4-54 (Entscheidung des Nutzers).
+
+**Folgefragen des Planers (28.11.2026), am selben Tag entschieden:** Pause nur des Crawls (Kriterium in 1.1 nicht anwendbar), vorläufige Einträge nicht reserviert, übernommene URLs außen vor bis `Open`, Nachlauf nach einer Neuprüfung über die ganze Datei, Hinweis-ID vom Kern, Quelle der Seitensprache nach AI-032 (N01 C14), Optionen auf der Konfigurationsseite KI (N01 C15), `duplicate_candidate` und Reservierung bei `Edited` bestätigt. Einzelheiten: `M4.md` Abschnitt 7, Absatz zur Abnahme D05 (Punkt „Folgeentscheidungen des Orchestrators zu den acht Fragen des Planers“) und `n01-auflagen.md`, vierter Teil.
+
+**Ergänzt 28.11.2026 (Planer, nach Teil 1 von N01):** Die offenen Orchestrator-Punkte E17, E18, E19, E23 und E26 aus `n01-auflagen.md` Abschnitt E sind entschieden (Abschnitt G); neu K4-55 (Abschnitt G). Offen damit 2 Fragen: K4-54 (Entscheidung des Nutzers), K4-55. Dazu offen ohne K4-Nummer: E27 (Hinweis bei Segment-Fragen, Besitz des Fragen-Editors) und C16 (Auslegung zu Bildfragen in 1.1, Bestätigung).
+
+**Ergänzt 28.11.2026, zweite Runde (Planer):** E27 und C16 entschieden bzw. bestätigt (neue Pakete M4-D06 und M4-U02, `M4.md`); neu K4-56 und K4-57 (Abschnitt G). Offen damit 4 Fragen: K4-54, K4-55, K4-56, K4-57. Lückensuche für 1.1: Abschnitt H.
+
+**Ergänzt 28.11.2026, dritte Runde (Planer):** K4-56 (b) und K4-57 (a) entschieden, K4-55 vertagt auf 1.2, Abschnitt H entschieden (neues Paket M4-U03); neu K4-58. Offen damit 2 Fragen: K4-54 (Nutzer), K4-58.
+
+**Ergänzt 28.11.2026, vierte Runde (Planer):** K4-58 (a) entschieden; offen bleibt K4-54 (Nutzer). D02 ist in M4-D02a/M4-D02b geteilt – Zuordnungen „D02“ in Abschnitt H gelten nach Thema (Ergebnisse D02a, Laufsteuerung D02b; `M4.md` 4.5).
 
 ---
 
@@ -168,7 +184,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 
 ## C Vorschläge (V01) – Anbindung, Datenhaltung, Oberfläche
 
-### K4-31 Bedeutung des Filters `Open` im Tab „AI Suggestions“
+### K4-31 Bedeutung des Filters `Open` im Tab „AI Suggestions“ — entschieden 28.11.2026: (b), Nachtrag eingetragen (08 AI-070)
 - **Fundstelle:** `v01-tests.md` B2-2 (an Orchestrator/Planer verwiesen); `v01.md` Auslegung 9; 08 AI-070 (Filter
   `Open`), AI-076 (`Review Status` ∈ {`Open`, `Accepted`, `Edited`, `Rejected`}; „URLs mit `No valid suggestion` bleiben
   `Open`“).
@@ -184,8 +200,9 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (b). Der Filter ist die Arbeitsliste der Prüfung; deckt sich mit AI-076 und dem gebauten Stand. Dazu
   festhalten: `Accepted` umfasst `Accepted` und `Edited` (wie der Export „Accepted“).
 - **Paket:** Spec-Nachtrag; Code unverändert (V01). **Blockiert D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (b).** Dazu: Filter `Accepted` umfasst `Accepted` und `Edited`. Code unverändert. Eingetragen: 08 AI-070, Nachtrag 28.11.2026 (K4-31).
 
-### K4-32 Kennzeichen „vorläufig“ nach Stoppen, Budgetende, Abbruch und Pause
+### K4-32 Kennzeichen „vorläufig“ nach Stoppen, Budgetende, Abbruch und Pause — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-071)
 - **Fundstelle:** `v01-tests.md` B2-5; 08 AI-071 („Bis der Nachlauf abgeschlossen ist, sind Status und Kandidat 1 als
   vorläufig gekennzeichnet“, Nachlauf „nach Abschluss des Laufs“); AI-020 Nachtrag K4-13 (Stoppen, Pause, Beenden).
   V01 kennt nur `RunControl::stop` für Pause und Stopp (`v01.md`, Schnittstelle); die Anbindung an den Laufrahmen ist
@@ -201,8 +218,9 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (a). Stopp ist endgültig, der Nutzer erwartet einen festen Stand; der Nachlauf kostet nichts; Pause
   und Abbruch setzen fort bzw. werden neu gesendet, dort bleibt das Kennzeichen zu Recht.
 - **Paket:** N01 (C2), V02 übernimmt. **Blockiert D05:** nein (D05 liefert nur die Ende-Pfade).
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Eingetragen: 08 AI-071, Nachtrag 28.11.2026 (K4-32) mit Kriterien für Stoppen, Pause, Budget und Absturz gegen `tests/fixtures/ai/suggest/` und `mock-answers.d/v01.json`; Umsetzung N01 Auflage C13 (mit C2).
 
-### K4-33 Umfang des Nachlaufs (Stufe 2 der Dublettenprüfung): Lauf oder ganze Datei
+### K4-33 Umfang des Nachlaufs (Stufe 2 der Dublettenprüfung): Lauf oder ganze Datei — entschieden 28.11.2026: (c), Nachtrag eingetragen (08 AI-071)
 - **Fundstelle:** `v01.md` Auslegung 4 („Nachlauf über alle Einträge des Elements in der Datei (nicht nur des Laufs) –
   strenger als ‚desselben Laufs‘“); 08 AI-071: „gegen die Kandidaten anderer URLs **desselben Laufs**“.
 - **Unklar:** Der Bau weicht von der Spec ab. Folgen beider Lesarten: Nach Spec kann ein zweiter Lauf auf andere URLs
@@ -216,8 +234,9 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (c). Keine Dubletten über Läufe und keine nachträgliche Änderung früherer Ergebnisse; bleibt
   deterministisch (AI-071, 20 Wiederholungen).
 - **Paket:** N01 (mit C2), Spec-Nachtrag. **Blockiert D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (c).** Der Bau (V01) weicht ab; N01 Teil 2 stellt mit C2 um (Auflage C13). Eingetragen: 08 AI-071, Nachtrag 28.11.2026 (K4-33), Satz „gegen die Kandidaten anderer URLs desselben Laufs“ als ersetzt gekennzeichnet.
 
-### K4-34 Fehlende Spalten in `0006_ai.sql` für Vorschläge
+### K4-34 Fehlende Spalten in `0006_ai.sql` für Vorschläge — entschieden 28.11.2026: (a), Auflage freigegeben (N01 B15)
 - **Fundstelle:** `v01.md`, „Datenhaltung im vorhandenen Schema“ und „Benötigte Änderungen“ 2;
   `crates/os-store/migrations/0006_ai.sql:87-93` (`ai_suggestions`: nur `value`, `status`, `violations_json`,
   `review_status DEFAULT 'unreviewed'`, `accepted_value`, `model`, `request_id`); 08 AI-071 (Spalten je Kandidat
@@ -235,8 +254,9 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (a), vor dem Release 1.1. Die Gelegenheit ist einmalig (wie B7 `normalized`). Reihenfolge: nach D05,
   das 0006 ebenfalls ändert.
 - **Paket:** N01 (Auflage B15, Entscheidung offen). **Blockiert D05:** nein (nur Reihenfolge an 0006).
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Auflage B15 freigegeben (N01 Teil 1). Kein Spec-Nachtrag nötig (Datenhaltung, kein neues Verhalten).
 
-### K4-35 Welche Optionen hat `SuggestionConfig`?
+### K4-35 Welche Optionen hat `SuggestionConfig`? — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-070)
 - **Fundstelle:** `v01.md`, „Benötigte Änderungen“ 4; `crates/os-model/src/config/ai.rs:46-53` (`title`, `meta`, `h1`,
   `alt`, `style`, `segment_styles`); 08 AI-070 (Kandidatenzahl 1–5, Standard 3; Geltungsbereich; Fokus-Datei), AI-075
   (Reparaturrunden 0–3, Standard 2; Regeln (1)–(6) einzeln abschaltbar außer (2)), AI-074 (Option „H1 darf Title
@@ -252,6 +272,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (a); (c) nur, wenn eine Oberfläche das Überschreiben braucht. Begründung: gleiche Behandlung wie die
   übrigen KI-Einstellungen, AI-022 „Aufgaben … kommen aus dem Konfigurationsprofil“.
 - **Paket:** N01 (Auflage B16, Entscheidung offen; `config/ai.rs` additiv nach D05). **Blockiert D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Auflage B16 freigegeben (N01 Teil 2). Eingetragen: 08 AI-070, Nachtrag 28.11.2026 (K4-35).
 
 ### K4-36 `usage` wird nicht verbucht, wenn die Ausgabegrenze über `guard::execute` greift — geklärt (Spec)
 - **Fundstelle:** `v01.md` Auslegung 11; `v01-tests.md` B1-1 (Entscheidung 27.11.2026: Lücke im Kern, Auflage N01);
@@ -270,7 +291,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
   dem Weg `AiProvider::execute` → `ProviderError::Refusal` (ohne Text, `provider.rs`).
 - **Folge:** Auflage B12. **Paket:** N01. **Blockiert D05:** nein.
 
-### K4-38 Zell-Tooltip der Statuszelle in der generischen Tabelle
+### K4-38 Zell-Tooltip der Statuszelle in der generischen Tabelle — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-020)
 - **Fundstelle:** `v01.md`, „Benötigte Änderungen“ 3; Platzhalter `pending_m4_v01.rs:74`
   `status_cell_tooltip_in_the_table` (`wartet auf M4-N01`); 08 AI-020 (Tooltip der Statuszelle bei `Error: Output limit
   reached`), AI-020 Nachtrag 26.11.2026 und D02-`prompt_notes` (Hinweis zu `Skipped (input unavailable)` „Tooltip bzw.
@@ -284,8 +305,9 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
   - (c) Kein Zell-Tooltip; Hinweis nur im Prüf- bzw. Detailbereich, Spec-Nachtrag zu AI-020.
 - **Empfehlung:** (a). N01 liegt vor D02, ein gemeinsamer Anschluss statt zwei Lösungen.
 - **Paket:** N01 (Auflage C9, Entscheidung offen), D02. **Blockiert D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** N01 baut den Anschluss je Spalte (Text bzw. Zuordnung vom Kern, kein Frontend-Text je Status), D02 nutzt ihn; Auflage C9 freigegeben mit Pfaden. Eingetragen: 08 AI-020, Nachtrag 28.11.2026 (K4-38).
 
-### K4-39 Prüfbereich der Vorschläge als eigene React-Wurzel
+### K4-39 Prüfbereich der Vorschläge als eigene React-Wurzel — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-076)
 - **Fundstelle:** `v01.md` Auslegung 13 und „Benötigte Änderungen“ 3 (`registerTabPanel(tabId, Component)` in
   `features/table/UpperTable.tsx` bzw. `app/mainRegions.ts`); `v01-tests.md`, „Nicht geprüft“ (axe des Prüfbereichs,
   de/en).
@@ -299,8 +321,9 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (a). Kleiner Anschluss, vermeidet eine zweite Wurzel als Muster; axe-Prüfung des Bereichs in N01 mit
   aufnehmen.
 - **Paket:** N01 (Auflage C10, Entscheidung offen). **Blockiert D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Anschluss `registerTabPanel` in der Tabellenregion, Prüfbereich dorthin, axe-Prüfung (auch Bearbeiten, de und en) in N01; Auflage C10 freigegeben mit Pfaden. Eingetragen: 08 AI-076, Nachtrag 28.11.2026 (K4-39).
 
-### K4-40 Exportnamen „AI Suggestions: Accepted“ und „AI Suggestions: All“
+### K4-40 Exportnamen „AI Suggestions: Accepted“ und „AI Suggestions: All“ — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-076)
 - **Fundstelle:** `v01.md` Auslegung 12; 08 AI-076 (Ausgabe), AI-070 (Tab-Filter `Accepted`, dazu `All` je Tab);
   06 OUT-192 (Leerraum um `:` wird ignoriert), OUT-008 (Testfixture: keine Kollision zweier Exporte auf denselben
   Dateinamen).
@@ -316,8 +339,9 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (a). Keine Codeänderung, eindeutig, folgt dem Muster `<Bereich>:<Name>` aus OUT-008 (`Links:All
   Inlinks`). Dieselbe Prüfung vor D02 für Exporte des Tabs „AI Decisions“ (AI-039).
 - **Paket:** Spec-Nachtrag (Planer); Hinweis an D02. **Blockiert D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Hinweis in den `prompt_notes` von D02 (dieselbe Kollisionsprüfung für die Exporte des Tabs „AI Decisions“). Eingetragen: 08 AI-076, Nachtrag 28.11.2026 (K4-40), alte Namen als ersetzt gekennzeichnet; 06 unverändert.
 
-### K4-41 Pfad der Golden-Dateien von KI-Paketen
+### K4-41 Pfad der Golden-Dateien von KI-Paketen — entschieden 28.11.2026: (a), Auflage freigegeben (N01 B17, E9)
 - **Fundstelle:** `v01-tests.md` B3-1; 08 AI-076 (`tests/golden/ai/suggestions-accepted.csv`); gebaut
   `tests/fixtures/ai/suggest/golden/suggestions-accepted.csv` (V01-`owns` enthält `tests/golden/**` nicht). 08 nennt
   `tests/golden/ai/…` noch für AI-039, AI-041, AI-050, AI-051, AI-092, AI-101, AI-107, AI-124; D02- und D03-`owns`
@@ -331,6 +355,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (a). Eine Konvention, wie in M1–M3 (`tests/golden/*`); eine Datei verschieben statt neun Spec-Stellen
   ändern.
 - **Paket:** N01 (Auflage B17, Entscheidung offen), Planer (`owns` D02/D03, E9). **Blockiert D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Auflage B17 freigegeben (N01 Teil 1); Golden-Pfade in den `owns` von D02 und D03 (E9). Spec unverändert.
 
 ### K4-42 Formelschutz der Vorschlagsexporte — entschieden, Nachtrag eingetragen (08 AI-076, 27.11.2026)
 - **Fundstelle:** `v01-tests.md` B1-2, B2-4 und „Entscheidungen 27.11.2026“ („B2-4 entfällt: Der CSV-Formelschutz ist
@@ -366,7 +391,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Geklärt:** 08 Konventionen, „Grundmenge und Geltungsbereich“: S gilt für seitenbezogene KI-Aufgaben; „Abweichungen
   sind je Frage bzw. Aufgabe einstellbar“. Der Bau entspricht dem. Keine Änderung. **D05:** nein.
 
-### K4-50 Kostenvoranschlag der Vorschläge ohne Reparaturrunden (gering)
+### K4-50 Kostenvoranschlag der Vorschläge ohne Reparaturrunden (gering) — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-012)
 - **Fundstelle:** `v01.md` Auslegung 10; 08 AI-012 (Voranschlag je Aufgabe).
 - **Unklar:** Der Voranschlag zählt nur Erstrequests; bei vielen ungültigen Kandidaten liegen die Kosten bis zum
   (1 + R)-fachen darüber.
@@ -374,24 +399,27 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
   × (1 + gelernte Reparaturquote je Aufgabe); (c) obere Schätzung mit 1 + R Requests (widerspricht „hoch = erwartet ×
   1,25“).
 - **Empfehlung:** (a) für 1.1, (b) als Kandidat für die Kalibrierung in Q02. **Paket:** N01 (C2). **D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** (b) als Kandidat für die Kalibrierung in Q02 (`prompt_notes`). Eingetragen: 08 AI-012, Nachtrag 28.11.2026 (K4-50).
 
-### K4-51 Antwort mit mehr als n Kandidaten (gering)
+### K4-51 Antwort mit mehr als n Kandidaten (gering) — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-070)
 - **Fundstelle:** `v01-tests.md` B3-2; 08 AI-070 (Kandidatenzahl n).
 - **Möglichkeiten:** (a) die ersten n speichern, Rest verwerfen (Stand); (b) Schemaverstoß mit Reparaturversuch
   (kostet einen Request); (c) alle speichern.
 - **Empfehlung:** (a). Kein Mehrpreis, deterministisch; als Satz in AI-070 festhalten. **D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Eingetragen: 08 AI-070, Nachtrag 28.11.2026 (K4-51).
 
-### K4-52 „Übernehmen“ eines ungültigen Kandidaten (gering)
+### K4-52 „Übernehmen“ eines ungültigen Kandidaten (gering) — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-076)
 - **Fundstelle:** `v01.md` Auslegung 8; 08 AI-076 („je URL einen Kandidaten übernehmen“, Massenaktion nur gültige).
 - **Möglichkeiten:** (a) nur gültige übernehmbar, ungültige nur über „Bearbeiten“ (dann `Edited` mit Verstoßliste) –
   Stand; (b) jeder Kandidat übernehmbar, ungültige als `Accepted` mit Verstoßliste.
 - **Empfehlung:** (a). Verstöße bleiben sichtbar (AI-076 „keine stille Korrektur“). **D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Eingetragen: 08 AI-076, Nachtrag 28.11.2026 (K4-52).
 
 ---
 
 ## D Decision-Engine und Einstellungen
 
-### K4-45 AI-030: sind `scope` und `thresholds` optional?
+### K4-45 AI-030: sind `scope` und `thresholds` optional? — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-030)
 - **Fundstelle:** `d01-tests.md` B2-1 und Frage 1; 08 AI-030 („`scope` (…), `thresholds` (AI-037), optional `issues`
   und `segment`“). Hinweise in der Spec: AI-030 Nachtrag 26.11.2026 („Ohne Angabe in `scope` gilt eine Bildfrage für
   …“), Konventionen (Standard-Geltungsbereich S), AI-037 (Standardwerte aller Schwellwerte). Schema und Prüfung von D01
@@ -401,8 +429,9 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
     `thresholds` = Standards aus AI-037. Folge: Stand des Baus; Bibliotheksdateien kürzer.
   - (b) Pflicht; Schema und Bibliothek (D03) ergänzen. Folge: jede Frage nennt Werte, die meist den Standards gleichen.
 - **Empfehlung:** (a), als Nachtrag in AI-030. **Paket:** D03 (Bibliothek), D04 (Editor). **D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Eingetragen: 08 AI-030, Nachtrag 28.11.2026 (K4-45), Aufzählung als ersetzt gekennzeichnet; Hinweis in den `prompt_notes` von D03.
 
-### K4-46 Teilbudgets je Aufgabentyp (AI-013) ohne Oberfläche
+### K4-46 Teilbudgets je Aufgabentyp (AI-013) ohne Oberfläche — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-013)
 - **Fundstelle:** `u01.md` Frage 6; `n01-auflagen.md` E5 („Entscheidung offen“); 08 AI-013 (Eingabe „Teilbudgets je
   Aufgabentyp (optional)“, P0-Kriterium „Teilbudget `suggest-title = 0,50 USD` stoppt nur Title-Vorschläge“). Kern
   vorhanden: `crates/os-model/src/budget.rs:64` (`BudgetLimits::tasks`).
@@ -413,6 +442,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** (a). Kleine Oberfläche, Kern fertig, P0-ID bleibt in 1.1. D05 muss beim Laufstart die Teilbudgets aus
   `ai.budget` mitführen (`save_limits`), das gehört zu D05 Schritt (3).
 - **Paket:** N01 (Auflage C11, Entscheidung offen). **D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Auflage C11 freigegeben (ersetzt E5); P0-Kriterium bleibt in 1.1; CLI über das Profil (`prompt_notes` von C01). Eingetragen: 08 AI-013, Nachtrag 28.11.2026 (K4-46).
 
 ### K4-49 Heartbeat in der Zukunft gilt unbegrenzt als aktuell — geklärt (Spec)
 - **Fundstelle:** `k11.md` Hinweis (iv); `n01-auflagen.md` E6.
@@ -420,7 +450,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
   Zukunft → laufend“); 08 AI-020: „Grenze, Uhr und Zukunftsregel wie CRAWL-125“. Das Risiko (vorgehende Uhr eines
   anderen Rechners hält den Crawl belegt) ist Verhalten von 1.0 und bleibt; keine Änderung in 1.1. **D05:** nein.
 
-### K4-53 Sammelbestätigung kleiner Bauauslegungen (gering)
+### K4-53 Sammelbestätigung kleiner Bauauslegungen (gering) — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-011, AI-018, AI-070 … AI-072, AI-075)
 - **Fundstelle und Inhalt:**
   - `v01.md` Auslegung 1: `Suggestion 1` ist der gewählte Kandidat (erster gültiger nach dem Nachlauf), gespeichert wird in
     Antwortreihenfolge.
@@ -438,6 +468,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Möglichkeiten:** (a) alle wie gebaut bestätigen, Nachtrag „bestätigte Auslegungen aus V01/U01“ in 08 (Muster wie bei
   D01); (b) einzeln entscheiden.
 - **Empfehlung:** (a); Auslegung 6 erst nach K4-26. **Paket:** Spec (Planer). **D05:** nein.
+- **Entscheidung (Orchestrator, 28.11.2026): (a).** Alle wie gebaut bestätigt, auch Auslegung 6 (K4-26 mit (a) entschieden). Eingetragen je Nachtrag 28.11.2026 (K4-53): 08 AI-070 (Auslegung 6), AI-071 (1, 2), AI-072 (2, 5), AI-075 (5), AI-011 (U01 Frage 5), AI-018 (U01 Frage 4).
 
 ---
 
@@ -475,3 +506,164 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** keine eigene; die Entscheidung liegt beim Orchestrator. Bei (a) zu klären: ob 403 ohne `refusal` bei
   allen Anbietern eine Kontoablehnung ist (Fehlerfälle je Anbieter in AI-002, AI-003, AI-005).
 - **Paket:** Spec (Planer nach Entscheidung), N01 (B20). **D05:** nein (gebaut und abgenommen).
+
+---
+
+## G Nach Teil 1 von N01 (28.11.2026)
+
+### Entschieden (Orchestrator, 28.11.2026) – offene Punkte aus `n01-auflagen.md` Abschnitt E
+- **E17 Bildfragen im Laufrahmen — entschieden** (dem Nutzer zum Widerspruch gemeldet): In 1.1 laufen Fragen mit
+  `subject = image` nicht; Verdrahtung (Quelle der Bildbytes nach dem Crawl, Einträge je Bild) in 1.2 mit AI-056;
+  `subject = image` in der Oberfläche von 1.1 nicht wählbar; Bildverkleinerung (A1) bleibt gebaut und getestet. Spec 08
+  AI-030, Nachtrag 28.11.2026 (dort auch die Auslegung des Planers zu importierten bzw. per Profil gesetzten Bildfragen,
+  Bestätigung offen; Umsetzung N01 C16 erst danach).
+- **E18 Seitentext im Rendering-Modus — entschieden:** für 1.1 gebaut in N01 Teil 3 (F1). Spec 08 AI-032, Nachtrag
+  28.11.2026 (keine neue Regel, Kriterium).
+- **E19 Fragen mit Segment-Bereich — entschieden** (dem Nutzer zum Widerspruch gemeldet): während des Crawls keine
+  Einträge (auch kein `Skipped (segment)`), Lauf nach dem Crawl – in 1.1 nur der manuell gestartete –, dort
+  `Skipped (segment)` wie spezifiziert. Spec 08 AI-020, Nachtrag 28.11.2026 (ersetzt teilweise „Ein offener Eintrag ist
+  eine Zeile“), Verweise in AI-030, AI-039. Kernteil N01 Teil 3 (F2); Hinweis im Dialog: `n01-auflagen.md` E27 (offen).
+- **E23 Schema-Werkzeug des MCP — entschieden (a):** `crawl_meta` neben `urls` vorn in `bounded_schema`, Unit-Test, N01
+  Teil 1b. Grundproblem (jede weitere Tabelle kann verdrängen) bleibt offen für M5 (M4.md, Absatz „Stand N01 Teil 1 …“).
+- **E26 Aufbewahrung direkt nach Sitzungsende — entschieden:** Test in N01 Teil 3 (F3), Windows-CI.
+
+### K4-55 Nicht dekodierbares Bild, dessen Kopf eine längste Kante > 2.048 px meldet
+- **Fundstelle:** `n01.md` (Zweig `ai/n01`), Teil 1, A1: „nicht dekodierbare Bytes → Original wie bisher“; dazu der
+  D5-Befund (33-Byte-PNG-Kopf ohne Bilddaten wird unverändert gesendet). Spec: 08 AI-032 („Bilder mit längster
+  Kante > 2.048 px werden vor dem Senden auf 2.048 px verkleinert“; Kriterium 3.000 × 2.000 → 2.048 × 1.365); AI-020
+  (`Skipped (unsupported format)`, `Skipped (image too large)`); AI-056 (unterstützte Formate JPEG, PNG, WebP, GIF;
+  SVG → `Skipped (unsupported format)`).
+- **Unklar:** Lässt sich ein Bild nicht dekodieren (beschädigt, abgeschnitten, nur Dateikopf), meldet sein Kopf aber eine
+  längste Kante über 2.048 px, kann die Verkleinerung nicht stattfinden. Heute werden die Originalbytes gesendet: Die
+  Zusage aus AI-032 gilt dann nicht, der Anbieter lehnt das Bild vermutlich ebenfalls ab oder rechnet nach dem Originalmaß
+  ab, und der Request kostet Geld.
+- **Möglichkeiten:**
+  - (a) Wie gebaut: Originalbytes senden; Ergebnis bzw. Fehler kommt vom Anbieter.
+  - (b) Ohne Request `Skipped (unsupported format)` (Bild lässt sich nicht aufbereiten), keine Protokollzeile, keine
+    Kosten; wie bei Formaten außerhalb der unterstützten Liste.
+  - (c) Ohne Request `Skipped (image too large)` – vorhandener Status, aber irreführend, wenn die Datei klein ist.
+- **Empfehlung:** (b) – kein Request mit Bytes, die vermutlich auch der Anbieter nicht verarbeiten kann; vorhandener
+  Statuswert; prüfbar mit dem Fall aus D5 (nur Dateikopf → `Skipped (unsupported format)`, Mock-Log 0).
+- **Paket:** Spec (Planer nach Entscheidung); Umsetzung im Kern (`crates/os-ai/src/decisions/input/**`) mit dem Paket,
+  das AI-056 in 1.2 baut. In 1.1 laufen Bildfragen nicht (E17); die Entscheidung kann bis dahin warten. **D05/N01:** nein
+  (bis zur Entscheidung Verhalten wie gebaut).
+
+### Zweite Runde (28.11.2026) – Antworten des Orchestrators und neue Klärungen
+- **E27 entschieden:** Fragen-Oberfläche als neues 1.1-Paket M4-D06 (Bibliotheksdialog, Fragen-Editor, `ai.questionsList`);
+  dort die Ausblendung von `subject = image` und der Segment-Hinweis. **C16 bestätigt.** **KI-Protokoll:** neues 1.1-Paket
+  M4-U02. **Exportname:** genau `AI:Request Log` (N01 B10b). **E19 präzisiert** (Zuordnung beim Laufstart, ausstehende
+  Bedingungen, Warnzeile der CLI; 08 AI-020). **F1** mit Ableitung aus dem gespeicherten gerenderten DOM (08 AI-032).
+
+### K4-56 Neubewertung von `Skipped (segment)` nach geänderter Segmentzuordnung
+- **Fundstelle:** 08 AI-020, Nachtrag 26.11.2026 („Pause und Fortsetzen“: Fortsetzen sendet „keine fertigen Einträge“;
+  „Gestoppt (endgültig)“: „KI-Analyse starten“ „sendet die offenen Einträge“), Statustabelle (`Skipped (…)` ist fertig);
+  AI-031 („Neu analysieren“ nur beim Versionswechsel einer Frage); CRAWL-134 („Änderung der Segmente nach dem Crawl
+  aktualisiert alle Ansichten ohne Neucrawl“); Nachtrag 28.11.2026 zu AI-020 (N01 E19).
+- **Unklar:** Was aus 08 folgt: Ein späterer Lauf lässt `Skipped (segment)` stehen, auch wenn die URL inzwischen im Segment
+  liegt; die Ansicht zeigt dann eine veraltete Aussage. Wie der Nutzer das auflöst, regelt 08 nicht (Umfang von „Neu
+  analysieren“ außerhalb eines Versionswechsels ist nicht beschrieben).
+- **Möglichkeiten:** (a) bleibt so; „Neu analysieren“ für eine Frage wird in 08 allgemein beschrieben (alle Einträge der
+  Frage neu bewerten, Cache nach AI-015); (b) jeder neue KI-Lauf bewertet bei Fragen mit Segment-Bereich die Einträge
+  `Skipped (segment)` und `Skipped (scope)` gegen die aktuelle Zuordnung neu (im Segment → offen und gesendet).
+- **Empfehlung:** (b) – sonst bleibt nach jeder Änderung eines Segments eine falsche Aussage stehen, und der Lauf bleibt billig
+  (nur bisher übersprungene Einträge). **Paket:** Spec, N01 Teil 3 (F2). **Blockiert:** F2 nur im Teil Neubewertung (ohne
+  Entscheidung nicht bauen).
+
+### K4-57 Menü der Ansicht „KI-Protokoll“
+- **Fundstelle:** 08 AI-014 („Ansicht „KI-Protokoll“ (Menü Crawl)“); `apps/desktop/src/app/baseMenu.ts` (Menüs `app`, `file`,
+  `edit`, `view`, `window`, `help`); in 05 kein Menü „Crawl“ gefunden (Suche nach „Menü „Crawl“/„Menü Crawl“ nur in 08).
+- **Möglichkeiten:** (a) Menü „Ansicht“; (b) Menü „Datei“ bei den Crawl-Einträgen; (c) neues Menü „Crawl“ (Nachtrag in 05).
+- **Empfehlung:** (a), ohne neues Menü. **Paket:** Spec, U02 (vor dem Start).
+
+---
+
+## H Lückensuche für Release 1.1 (28.11.2026, Planer)
+
+Auftrag des Orchestrators vom 28.11.2026 (zweite Runde): vor Welle 6 prüfen, welche 1.1-Teile keinen Besitzer haben. Nur
+gelesen, keine Pakete außer D06 und U02 angelegt. Quellen: `crates/os-app/src/commands/ai_catalog.rs` und die
+`handler`-Funktionen in `ai_{settings,cost,consent,run,suggest}.rs` (Stand `main` = `34540f66`), `M4-packages.json`
+(`owns`, `release_split`), `M4.md` 1.5 (43 IDs für 1.1), 08 (Felder „Eingaben/Konfiguration“ und „Ausgabe“ sowie
+Kriterien), `apps/desktop/src/features/ai/**`, Berichte `u01.md`, `s01.md`. „Lücke“ = zu einer 1.1-ID gehört eine
+Oberfläche bzw. ein Command, den weder ein gemergtes noch ein offenes 1.1-Paket baut.
+
+### (a) Commands mit Rumpf `stub_handler!`
+
+| Command | Katalog-Besitzer | 1.1-ID | Stand | vorgeschlagener Besitzer |
+|---|---|---|---|---|
+| `ai.questionsList` | M4-D01 | AI-030, AI-031 | Stub | **M4-D06** (entschieden 28.11.2026) |
+| `ai.costLog` | M4-K05 | AI-014 | Stub | **M4-U02** (entschieden 28.11.2026) |
+| `ai.searchRun` | M4-S01 | AI-121 (Report „AI Crawler Access“, Internal-Spalten) | Stub; Kern `access_report` gebaut, nicht verdrahtet; M4.md (Gate zu Welle 4, Festlegung 6): „offen für die 1.2-Etappe von S01“ | **Entschieden 28.11.2026 (dritte Runde):** M4-S02 (Report „AI Crawler Access“, Token-Auswahl, Verdrahtung); Internal-Spalten M4-D02; `release_split` geteilt (08 AI-120/AI-121, Nachträge) |
+| `ai.accountsList`, `ai.accountsTest` | M4-P01 (1.2) | AI-009 (1.1, Schlüssel und „Verbinden“) | Stub; Reiter „Konten“ ist Platzhalter „bis M4-P01“ (`settings/AiSettingsSection.tsx`) | **Entschieden 28.11.2026 (dritte Runde):** neues 1.1-Paket **M4-U03** „KI-Konten (1.1-Teil)“, aus P01 herausgelöst; Ort offen (K4-58) |
+| `ai.testerRun` | M4-D04 | – (AI-042 ist 1.2) | Stub | – |
+| `ai.redirectsRun`, `ai.linksRun`, `ai.askRun`, `ai.auditRun`, `ai.promptsList`, `ai.semanticRun` | R01, L01, B01, M01, P02, E01 | – (alle 1.2) | Stub | – |
+
+Umgesetzt (kein Stub): `ai.settingsGet/Set`, `ai.costEstimate`, `ai.costBudget`, `ai.consentStatus/Grant` (U01),
+`ai.decisionsRun` (D05), `ai.suggestRun` (V01, über `REPLACED_IN_MATCH`, N01 C12). Die Commands von D02 (`ai_decisions.rs`)
+stehen noch nicht im Katalog; D02 legt sie an.
+
+### (b) 1.1-IDs mit Oberflächen-Anteil
+
+| ID | Oberfläche / Command | Stand | vorgeschlagener Besitzer |
+|---|---|---|---|
+| AI-001 | Fähigkeitsmatrix im Dialog „KI-Anbieter“ | nicht gebaut (Reiter „Konten“ Platzhalter) | **Entschieden 28.11.2026 (dritte Runde):** M4-U03 |
+| AI-002/AI-011 | Tabelle Aufgabe → Modell, Reasoning, `max_tokens`, Ersatzliste | gebaut (U01, `TaskTable.tsx`) | – |
+| AI-003 | optionaler Organisations-/Projekt-Header | keine Oberfläche gefunden | **Entschieden 28.11.2026 (dritte Runde):** nur Profil in 1.1 (08 AI-003, Nachtrag) |
+| AI-004/AI-033 | „max. Fragen je Request“ (1–10) | keine Oberfläche gefunden (nur Profil) | **Entschieden 28.11.2026 (dritte Runde):** nur Profil in 1.1 (08 AI-004, Nachtrag) |
+| AI-005 | Modellauswahl mit Suche und Preisspalten; Routing-Präferenzen (Datensammlung ausschließen, ZDR, Anbieterreihenfolge, App-Kennung); Kontostand | Modellwahl gebaut (U01), Suche/Preisspalten **nicht geprüft**; Routing-Präferenzen und Kontostand keine Oberfläche gefunden | **Entschieden 28.11.2026 (dritte Runde):** Routing-Präferenzen nur Profil (08 AI-005, Nachtrag); Kontostand M4-U03; Suche/Preisspalten der Modellwahl weiter nicht geprüft |
+| AI-006 | Server-URL von Ollama (INTEG-160, P01 1.2) | `settings.set` für `aiApp.providerEndpoints.<anbieter>` liefert in 1.1 `err-unknown-setting` (N01 E7) | **Entschieden 28.11.2026 (dritte Runde):** Server-URL in M4-U03, `settings.set` nimmt `ollama` an (08 AI-006, Nachtrag; Ausnahme zu N01 E7) |
+| AI-009 | Schlüsselfeld je Anbieter, „Verbinden“, Status | nicht gebaut (siehe (a)) | **Entschieden 28.11.2026 (dritte Runde):** M4-U03 |
+| AI-010 | Dialog „KI-Anbieter › Preise“ (Überschreibungen, „Preise zurücksetzen“, Preistabelle) | keine Oberfläche gefunden | **Entschieden 28.11.2026 (dritte Runde):** M4-U03, in 1.1 Pflicht (AI-010 Kriterium 1: Modelle ohne Preis laufen erst nach Eingabe eines Preises; Modellwahl bietet alle Live-Modelle) |
+| AI-012 | Dialog „Kostenvoranschlag“, Schwelle | gebaut (U01) | – |
+| AI-012 | Option „Token-Zählung über Anbieter-API für Stichprobe“ | keine Oberfläche gefunden | **Entschieden 28.11.2026 (dritte Runde):** nur Profil in 1.1 (08 AI-012, Nachtrag) |
+| AI-013 | Statusleistenfeld, Budget, Teilbudgets | gebaut (U01) bzw. N01 C11 | – |
+| AI-013 | Schaltfläche „Budget erhöhen und fortsetzen“ | Command-Weg gebaut (`ai.settingsSet` mit `raiseBudget`, `settings/api.ts`), **kein Aufrufer in der Oberfläche** gefunden | **Entschieden 28.11.2026 (dritte Runde):** M4-D02 |
+| AI-014 | Ansicht „KI-Protokoll“, Filter, Summenzeile | – | **M4-U02** (entschieden) |
+| AI-015 | „KI-Cache aus anderer Crawl-Datei übernehmen…“, „Cache für Aufgabe/Frage leeren“, „Refusals erneut versuchen“, Option „Cache verwenden“, Cache-Statistik im KI-Protokoll | keine Oberfläche gefunden (N01 C3: „Cache leeren …, sobald es eine Oberfläche dafür gibt“) | **Entschieden 28.11.2026 (dritte Runde):** Statistik, Übernehmen, Leeren, Option → M4-U02; „Refusals erneut versuchen“ → M4-D02 (08 AI-015, Nachtrag) |
+| AI-017 | TPM je Modell, Schutzschalter an/aus | nur „gleichzeitige Anfragen“ gebaut (U01, Reiter „Erweitert“) | **Entschieden 28.11.2026 (dritte Runde):** nur Profil in 1.1, Oberfläche ab 1.2 (08 AI-017, Nachtrag) |
+| AI-017 | Hinweis „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“ in der API-Fortschrittsanzeige (INTEG-007) | keine Oberfläche gefunden | **Entschieden 28.11.2026 (dritte Runde):** M4-D02 |
+| AI-018 | Dialog „Datenfluss bestätigen“, Übersicht, Widerruf, CSV | gebaut (U01; C6 in N01) | – |
+| AI-020 | Kontextmenü „KI → Fehlgeschlagene erneut anfragen“, Filter „Errors“, Zell-Hinweise | D02 (`prompt_notes`), C9 | – |
+| AI-021 | Reparaturversuche (0–2) | keine Oberfläche gefunden | **Entschieden 28.11.2026 (dritte Runde):** nur Profil in 1.1 (08 AI-021, Nachtrag; Reparaturrunden der Vorschläge AI-075 bleiben auf der Konfigurationsseite, N01 C15) |
+| AI-024 | Schwärzung an/aus, Musterliste | gebaut (U01) | – |
+| AI-030, AI-031 | Fragen-Editor, Bibliotheksdialog | – | **M4-D06** (entschieden) |
+| AI-031 | Hinweis „Frage aktualisiert (…) – neu analysieren?“, „Neu analysieren“ | nicht gebaut | D02 (Ergebnisansicht; in den `prompt_notes` von D02 seit 28.11.2026) |
+| AI-032, AI-035 | Feldauswahl und Höchstlänge je Frage; Dropdown „Ausführung“ je Frage | – | M4-D06 (Etappe b, Formular); in Etappe a über die JSON-Ansicht |
+| AI-034 | „Fragen im Fallback bündeln“ | keine Oberfläche gefunden | **Entschieden 28.11.2026 (dritte Runde):** nur Profil in 1.1 (08 AI-034, Nachtrag) |
+| AI-036 … AI-039 | Tab „AI Decisions“, Filter, Schwellwertfelder, Refusals, Detailbereich, „KI-Analyse starten“, Option automatische Ausführung | Platzhalter (`features/ai/decisions/`) | D02 (offen, Welle 6) |
+| AI-050, AI-051, AI-053 … AI-055 | Bibliotheksfragen (Daten) | – | D03; aktivierbar über D06 |
+| AI-070 … AI-076 | Tab „AI Suggestions“, Prüfbereich, Optionen | gebaut (V01); C10, C15 in N01 | – |
+| AI-120 | Katalogansicht, eigene Einträge (Benutzerkatalog) | nicht gebaut (`s01.md` „Nicht verdrahtet“ (d); M4.md: 1.2-Etappe von S01) | **Entschieden 28.11.2026 (dritte Runde):** Katalogansicht und Benutzerkatalog in 1.2 (1.2-Etappe von S01); 1.1 nur mitgelieferter Katalog (08 AI-120, Nachtrag) |
+| AI-121 | Report „AI Crawler Access“, Internal-Spalten `AI … Bots Blocked`, Auswahl der Tokens | Kern gebaut, nicht verdrahtet; Internal-Spalten fehlen (`tabs/internal.rs`, nur KI-Spalten: D02) | **Entschieden 28.11.2026 (dritte Runde):** Report und Token-Auswahl M4-S02, Internal-Spalten M4-D02 (08 AI-121, Nachtrag). Abgrenzbar ohne Katalogansicht: AI-121 wertet „jedes Katalog-Token“ aus, die Ansicht ist nur Eingabe von AI-120 |
+| AI-123 | Tab „AI Search“ › „llms.txt“ | Platzhalter (`features/ai/search/`) | S02 (offen, Welle 6) |
+| AI-008, AI-025 | – (keine Oberfläche in 1.1) | – | – |
+
+### (c) Feature-Gerüste unter `apps/desktop/src/features/ai/**`, die nur Platzhalter sind
+
+Je drei Dateien (`index.tsx`, `i18n/{de,en}.ftl`) mit `AiPlaceholder`: `ask`, `audit`, `links`, `prompts`, `redirects`,
+`semantic`, `tester` (alle 1.2-Pakete: B01, M01, L01, P02, R01, E01, D04 – keine 1.1-Lücke); `decisions` (D02, offen,
+Welle 6); `search` (S02, offen, Welle 6; ohne AI-120/AI-121, siehe oben). Ohne Gerüst, neu: `questions` (D06), `log` (U02).
+Platzhalter innerhalb gebauter Bereiche: Reiter „Konten“ in `settings/AiSettingsSection.tsx` („bis M4-P01“) – Lücke AI-009.
+
+### Zusammenfassung (Stand vor den Entscheidungen; entschieden 28.11.2026, dritte Runde – Zuordnung in den Tabellen oben, Reihenfolge in `M4.md` 4.5)
+
+Schwer (ohne Entscheidung keine benutzbare 1.1): **AI-009/AI-001/AI-010** (Schlüssel, Verbindung, Fähigkeiten, Preise – heute
+nur Umgebungsvariablen). Mittel: AI-120/AI-121 (Teile einer 1.1-ID ohne Teilung in `release_split` nach 1.2 gelegt),
+AI-013 „Budget erhöhen und fortsetzen“, AI-015 Cache-Oberfläche, AI-017 Rate-Limit-Hinweis, AI-005 Routing-Präferenzen,
+AI-006 Ollama-URL. Gering (Einstellungen, die 1.1 auch nur über das Profil anbieten könnte – Entscheidung, ob das für 1.1
+reicht): AI-003 Header, AI-004/AI-033 Fragen je Request, AI-012 Token-Zählung, AI-017 TPM/Schutzschalter, AI-021
+Reparaturversuche, AI-034 Bündeln. **Nicht geprüft:** ob die Modellauswahl Suche und Preisspalten nach AI-005 hat; ob die
+Profilfelder dieser Einstellungen in `os-model` überhaupt bestehen; Oberflächen außerhalb von `features/ai/**`, die eine
+dieser Funktionen schon tragen könnten (gesucht nur nach Beschriftungen und `raiseBudget`).
+
+### K4-58 Ort der KI-Konten in 1.1 (dritte Runde, 28.11.2026)
+- **Fundstelle:** Vorgabe des Orchestrators (U03: „Reiter „Konten““ der KI-Einstellungen, heute Platzhalter in
+  `apps/desktop/src/features/ai/settings/AiSettingsSection.tsx`); 08 AI-009 (Beschreibung: „nimmt OpenRouter als zusätzlichen
+  Anbieter in den INTEG-001-Dialog auf“; Kriterium 2: „Der Dialog führt unter „KI“ damit fünf Anbieter“); 04 INTEG-001 (Dialog
+  „API-Zugriff“, [M4] elf Einträge einschließlich Gemini). Gemini (AI-007) ist 1.2.
+- **Unklar:** Die Spec verlangt die Konten im Dialog „API-Zugriff“, die Vorgabe nennt den Reiter „Konten“; außerdem kann die Zahl
+  „elf“ in 1.1 nicht erreicht werden.
+- **Möglichkeiten:** (a) Einträge im Dialog „API-Zugriff“ unter „KI“ (vier 1.1-Anbieter, gemeinsamer Zustandsautomat mit 04), der
+  Reiter „Konten“ zeigt dieselbe Komponente bzw. verweist dorthin; in INTEG-001 für 1.1 „zehn Einträge“ nachtragen; (b) nur Reiter
+  „Konten“, Nachtrag in AI-009 und INTEG-001 („Dialog ab 1.2“).
+- **Empfehlung:** (a). **Paket:** Spec, U03. **Blockiert:** Start von U03.
+- **Entschieden (Orchestrator, 28.11.2026, vierte Runde): (a).** U03 ist nicht mehr aufgehalten. Offen bleibt nur der Nachtrag in 04 INTEG-001 (zehn Einträge in 1.1).
