@@ -409,9 +409,7 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     // M4-N01 B16 (AI-070, Nachtrag K4-35): Optionen der Vorschläge im Profil.
     c.ai.suggestions.candidates = 2;
     c.ai.suggestions.repair_rounds = 0;
-    // Regel (2) ist nicht abschaltbar (AI-075); der Wert wird hier nur für die Rundreise geändert – die Bereichsprüfung
-    // in `validate` fehlt noch (Blocker N01 B16).
-    c.ai.suggestions.rules.pixel_width = os_model::config::DefaultOn(false);
+    // Regel (2) `pixel_width` ist nicht abschaltbar (AI-075): `false` ist ein Speicherfehler, bleibt hier also „an“.
     c.ai.suggestions.rules.length = os_model::config::DefaultOn(false);
     c.ai.suggestions.rules.duplicates = os_model::config::DefaultOn(false);
     c.ai.suggestions.rules.format = os_model::config::DefaultOn(false);

@@ -330,7 +330,10 @@ fn every_schema_leaf_is_covered_by_the_all_fields_changed_config() {
         ]
         .iter()
         .any(|p| leaf == p.trim_end_matches('.') || leaf.starts_with(p));
-        if is_m1 || m1_in_v2_struct {
+        // Blätter, deren einziger gültiger Wert der Standard ist: Regel (2) der Vorschläge ist nicht abschaltbar
+        // (08 AI-075; `validate` meldet `false` als Fehler, M4-N01 B16).
+        let fixed = ["ai.suggestions.rules.pixel_width"].contains(&leaf.as_str());
+        if is_m1 || m1_in_v2_struct || fixed {
             continue;
         }
         if at(&def, leaf) == at(&chg, leaf) {

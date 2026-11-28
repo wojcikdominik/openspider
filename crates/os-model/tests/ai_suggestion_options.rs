@@ -83,3 +83,35 @@ fn out_of_range_options_report_the_field() {
         assert!(profile(c, r, true).ai.suggestions.issues().is_empty());
     }
 }
+
+// spec: AI-070 [M4]
+// Kriterium 2 beim Speichern (M4-N01 B16): `validate` der Konfiguration meldet dieselben Felder als Fehler – ein Profil
+// mit Kandidatenzahl 6, Reparaturrunden 4 oder Regel (2) aus wird nicht gespeichert; gültige Grenzen bleiben fehlerfrei.
+#[test]
+fn saving_rejects_out_of_range_options_with_the_field() {
+    let errors = |text: &str| {
+        let loaded = CrawlConfig::load_str(text).unwrap();
+        loaded
+            .validate()
+            .errors
+            .into_iter()
+            .map(|e| e.path)
+            .filter(|p| p.starts_with("ai.suggestions"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        errors("[ai.suggestions]\ncandidates = 6\n"),
+        ["ai.suggestions.candidates"]
+    );
+    assert_eq!(
+        errors("[ai.suggestions]\nrepair_rounds = 4\n"),
+        ["ai.suggestions.repair_rounds"]
+    );
+    assert_eq!(
+        errors("[ai.suggestions.rules]\npixel_width = false\n"),
+        ["ai.suggestions.rules.pixel_width"]
+    );
+    let ok = CrawlConfig::load_str("[ai.suggestions]\ncandidates = 5\nrepair_rounds = 3\n").unwrap();
+    assert!(ok.validate().is_ok(), "{:?}", ok.validate().errors);
+    assert!(profile(1, 0, false).validate().is_ok());
+}
