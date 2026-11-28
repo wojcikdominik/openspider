@@ -1,6 +1,6 @@
-/* Prüfbereich der KI-Vorschläge (M4-V01): rechts unten über der Tabelle, einklappbar. */
-.os-ai-sugg { position:fixed; right:var(--os-size-16); bottom:var(--os-size-40); z-index:20; width:var(--os-size-420); max-height:70vh; overflow:auto; background:var(--os-bg-surface); color:var(--os-text); border:var(--os-line) solid var(--os-border-strong); border-radius:var(--os-radius-card); box-shadow:var(--os-shadow-strong); padding:var(--os-size-12); }
-.os-ai-sugg[data-open="false"] { width:auto; }
+/* Prüfbereich der KI-Vorschläge (M4-V01): rechts neben der Tabelle (tab-eigener Bereich, M4-N01 C10), einklappbar. */
+.os-ai-sugg { flex:0 0 var(--os-size-420); min-width:0; height:100%; box-sizing:border-box; overflow:auto; background:var(--os-bg-surface); color:var(--os-text); border-left:var(--os-line) solid var(--os-border-strong); padding:var(--os-size-12); }
+.os-ai-sugg[data-open="false"] { flex-basis:auto; }
 .os-ai-sugg-head { display:flex; align-items:center; justify-content:space-between; gap:var(--os-size-8); }
 .os-ai-sugg-head h2 { margin:0; font-size:var(--os-font-comfortable); }
 .os-ai-sugg-body { display:flex; flex-direction:column; gap:var(--os-size-8); margin-top:var(--os-size-8); }

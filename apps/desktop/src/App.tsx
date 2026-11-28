@@ -18,13 +18,13 @@ import { useEffect, useState } from "react";
 import { SegmentsDialogHost } from "./features/segments-dialog";
 import { RegionBoundary } from "./app/ErrorBoundary";
 import { useWindowTitle } from "./app/windowTitle";
-import { mainRegions, registerMainRegions } from "./app/mainRegions";
+import { mainRegions, registerMainRegions, registerTabPanel } from "./app/mainRegions";
 import { Providers } from "./app/Providers";
 import { useT } from "./i18n";
 import { app as appApi } from "./ipc/app";
 import { EmptyState } from "./ui/primitives/EmptyState";
 
-export { registerMainRegions };
+export { registerMainRegions, registerTabPanel };
 
 /**
  * Hauptfenster (Gerüst, M2-F04): Landmarks nach M2-ui-concept 1.2 mit leeren Regionen. Die Fachpakete (U01 Layout,

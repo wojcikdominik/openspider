@@ -11,7 +11,9 @@ import { usePrefs } from "../../state/prefs";
 import { groupOf, groupTabs, MANDATORY_TAB, useTabs, type TabGroupId } from "../../state/tabs";
 import { aiPreviewOn, isAiTab } from "./preview";
 // M4-V01 (additiv): Prüfbereich des Tabs „AI Suggestions“.
-import { useSuggestionsReviewHost } from "./suggestions/host";
+import { registerTabPanel } from "../../app/mainRegions";
+import { SuggestionsReviewHost } from "./suggestions/host";
+import { SUGGESTIONS_TAB } from "./suggestions/model";
 
 /** Stimmt der geladene Katalog mit dem Schalter überein? */
 export function catalogMatchesPreview(catalog: readonly { id: string }[], on: boolean): boolean {
@@ -48,7 +50,8 @@ export function pruneStaleAiTabs(): void {
 
 /** Hält die Tab-Leiste mit dem Schalter in Einklang (einmal in der Tab-Leiste eingebunden). */
 export function useAiTabsSync(): void {
-  useSuggestionsReviewHost();
+  // M4-N01 C10 (AI-076, K4-39): Prüfbereich der Vorschläge als tab-eigener Bereich der Tabellenregion.
+  useEffect(() => registerTabPanel(SUGGESTIONS_TAB, SuggestionsReviewHost), []);
   useEffect(() => {
     let running = false;
     let pending = false;
