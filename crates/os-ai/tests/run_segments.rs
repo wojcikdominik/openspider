@@ -375,3 +375,52 @@ async fn image_questions_in_the_profile_run_in_no_ai_run() {
     }
     assert!(err.to_string().contains(IMAGE_QUESTIONS_UNSUPPORTED_DE));
 }
+
+fn answer_of(path: &Path, url_id: i64, id: &str) -> os_store::ai::answers::AnswerRow {
+    let f = os_store::CrawlFile::open(path, os_store::OpenMode::ReadOnly).unwrap();
+    os_store::ai::answers::get(f.conn(), url_id, id, "1.0.0", "")
+        .unwrap()
+        .expect("Eintrag")
+}
+
+// spec: AI-020 [M4]
+// Teil 3b: Ein fertiger Eintrag bleibt fertig („Wiederholte Läufe“, Nachtrag 28.11.2026). URL im Segment → `Success`;
+// Segmentregel geändert, die URL fällt heraus; neuer Lauf → der Eintrag ist unverändert `Success` mit derselben Antwort
+// (und demselben Protokollbezug), kein Request für dieses Paar. Ebenso bleiben die übrigen Erfolge der Produkte stehen.
+#[tokio::test]
+async fn finished_entry_stays_when_the_url_leaves_the_segment() {
+    let mock = Mock::start().await;
+    let dir = tmp("n01c-seg-leave");
+    let pages = site_pages("site");
+    let path = crawl_file(&dir.0, &pages);
+    assign(&path, PRODUCTS, Some("completed"), "");
+    let cfg = config(&[segment_question()], 5_000_000);
+    let env = env(&mock, &["openai"], NO_CONFIRMATION);
+    run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed))
+        .await
+        .unwrap();
+    let before = answer_of(&path, 5, QUESTION);
+    assert_eq!(before.status, "Success");
+    assert!(before.answer_json.is_some());
+    let product_url = pages.iter().find(|p| p.url_id == 5).unwrap().url.clone();
+
+    assign(&path, GUIDES, Some("completed"), "");
+    let posts = mock.posts(DECISIONS).len();
+    run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed))
+        .await
+        .unwrap();
+    assert_eq!(answer_of(&path, 5, QUESTION), before, "Eintrag unverändert");
+    for id in PRODUCTS {
+        assert_eq!(status_of(&path, id, QUESTION).as_deref(), Some("Success"));
+    }
+    let new_posts = mock.posts(DECISIONS)[posts..].to_vec();
+    assert_eq!(new_posts.len(), 3, "nur die drei Ratgeber");
+    assert!(
+        new_posts.iter().all(|r| !r.body.contains(&product_url)),
+        "kein Request für /products/1"
+    );
+    let c = counts(&path, QUESTION);
+    assert_eq!(c.get("Success"), Some(&8), "{c:?}");
+    assert_eq!(c.get("Skipped (segment)"), Some(&14), "{c:?}");
+    assert_eq!(c.get("Skipped (scope)"), Some(&3), "{c:?}");
+}

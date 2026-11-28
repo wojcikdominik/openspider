@@ -637,7 +637,25 @@ impl<'a> DecisionRun<'a> {
                     .segment
                     .as_ref()
                     .is_none_or(|s| item.segments.contains(s));
+                let existing = answers::get(
+                    self.conn,
+                    item.url_id,
+                    &entry.instance.id,
+                    &entry.instance.version.to_string(),
+                    &entry.params_hash,
+                )?;
                 if !in_type || !in_segment {
+                    // 08 AI-020, Nachtrag 28.11.2026 („Wiederholte Läufe“): Ein neuer Lauf ändert keinen fertigen
+                    // Eintrag. `Skipped (scope)` bzw. `Skipped (segment)` nur für Paare ohne Zeile bzw. mit offenem
+                    // Eintrag; ein fertiger (`Success`, `Skipped (…)`, Fehler, `Pending (batch)` …) bleibt mit Antwort,
+                    // Kosten und Protokollbezug unverändert. Die Neubewertung von `Skipped (segment)` nach K4-56 (b)
+                    // macht der Laufrahmen vor dem Lauf (`run::job`).
+                    if existing
+                        .as_ref()
+                        .is_some_and(|r| !is_open_status(&r.status))
+                    {
+                        continue;
+                    }
                     let status = if in_type {
                         AiStatus::SkippedSegment
                     } else {
@@ -647,13 +665,6 @@ impl<'a> DecisionRun<'a> {
                     continue;
                 }
                 // Auswahl nach vorhandenem Status.
-                let existing = answers::get(
-                    self.conn,
-                    item.url_id,
-                    &entry.instance.id,
-                    &entry.instance.version.to_string(),
-                    &entry.params_hash,
-                )?;
                 let selected = match (&existing, self.options.selection) {
                     (None, Selection::Open | Selection::All) => true,
                     (None, Selection::Failed) => false,
