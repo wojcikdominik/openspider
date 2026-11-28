@@ -111,7 +111,8 @@ fn saving_rejects_out_of_range_options_with_the_field() {
         errors("[ai.suggestions.rules]\npixel_width = false\n"),
         ["ai.suggestions.rules.pixel_width"]
     );
-    let ok = CrawlConfig::load_str("[ai.suggestions]\ncandidates = 5\nrepair_rounds = 3\n").unwrap();
+    let ok =
+        CrawlConfig::load_str("[ai.suggestions]\ncandidates = 5\nrepair_rounds = 3\n").unwrap();
     assert!(ok.validate().is_ok(), "{:?}", ok.validate().errors);
     assert!(profile(1, 0, false).validate().is_ok());
 }

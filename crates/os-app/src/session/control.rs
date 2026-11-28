@@ -108,14 +108,10 @@ pub async fn replace_allowed(app: &App, ctx: &CallCtx) -> Result<(), CmdError> {
         .ext::<SessionService>()
         .quitting
         .load(std::sync::atomic::Ordering::SeqCst)
-        || app
-            .ops()
-            .active_statuses()
-            .iter()
-            .any(|op| {
-                op.label_key != crate::commands::ai_run::OP_LABEL
-                    && op.label_key != crate::commands::ai_suggest::OP_LABEL
-            })
+        || app.ops().active_statuses().iter().any(|op| {
+            op.label_key != crate::commands::ai_run::OP_LABEL
+                && op.label_key != crate::commands::ai_suggest::OP_LABEL
+        })
     {
         return Err(super::busy());
     }

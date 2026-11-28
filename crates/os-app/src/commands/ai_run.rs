@@ -135,12 +135,8 @@ pub fn ensure_registered(app: &App) {
 
 /// Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`, Pfade
 /// `segments.<s>.groups.<g>.conditions.<c>`).
-fn pending_segments(
-    file: &os_store::CrawlFile,
-    cfg: &CrawlConfig,
-) -> Result<Vec<String>, String> {
-    let pending =
-        os_analyze::segments::pending_conditions(file, cfg).map_err(|e| e.to_string())?;
+fn pending_segments(file: &os_store::CrawlFile, cfg: &CrawlConfig) -> Result<Vec<String>, String> {
+    let pending = os_analyze::segments::pending_conditions(file, cfg).map_err(|e| e.to_string())?;
     let mut names: Vec<String> = pending
         .iter()
         .filter_map(|p| {

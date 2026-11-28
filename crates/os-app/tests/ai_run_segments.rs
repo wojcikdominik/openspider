@@ -373,15 +373,15 @@ async fn image_question_is_reported_in_the_result_and_alone_rejected_with_the_hi
     assert_eq!(notices.len(), 1, "{result}");
     assert_eq!(notices[0]["question"], "alt-fits");
     assert!(
-        notices[0]["de"].as_str().is_some_and(
-            |m| m.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_DE)
-        ),
+        notices[0]["de"]
+            .as_str()
+            .is_some_and(|m| m.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_DE)),
         "{result}"
     );
     assert!(
-        notices[0]["en"].as_str().is_some_and(
-            |m| m.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_EN)
-        ),
+        notices[0]["en"]
+            .as_str()
+            .is_some_and(|m| m.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_EN)),
         "{result}"
     );
     assert!(counts_of(&path, "alt-fits").is_empty());

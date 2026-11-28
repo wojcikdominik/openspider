@@ -125,8 +125,18 @@ async fn budget_exhausted_during_the_run_keeps_free_entries_and_cache_hits() {
         paid_before + 1,
         "genau ein weiterer bezahlter Request"
     );
-    assert_eq!(bench.count(CLOUD, "Budget exceeded"), 1, "{:?}", bench.status_counts(CLOUD));
-    assert_eq!(bench.count(CLOUD, "Success"), 1, "{:?}", bench.status_counts(CLOUD));
+    assert_eq!(
+        bench.count(CLOUD, "Budget exceeded"),
+        1,
+        "{:?}",
+        bench.status_counts(CLOUD)
+    );
+    assert_eq!(
+        bench.count(CLOUD, "Success"),
+        1,
+        "{:?}",
+        bench.status_counts(CLOUD)
+    );
     assert_free_entries_ran(&bench, 3);
 }
 
@@ -141,7 +151,13 @@ async fn halted_budget_keeps_free_entries_and_cache_hits() {
         .ledger
         .reserve(BudgetScope::task(AREA_AI, "decision"), MicroUsd(1))
         .unwrap();
-    assert!(bench.ledger.settle(r.id, MicroUsd(2)).unwrap().over_reservation);
+    assert!(
+        bench
+            .ledger
+            .settle(r.id, MicroUsd(2))
+            .unwrap()
+            .over_reservation
+    );
     let paid_before = bench.mock.posts(s::MESSAGES).len();
     let (cloud, local) = questions();
     bench.run(&[cloud, local], &pages(3), again()).await;
@@ -178,7 +194,11 @@ async fn duplicate_page_in_a_partial_run_is_sent_once() {
         .into_iter()
         .filter(|b| s::decision_input_text(b).contains("Fixture page 1"))
         .collect();
-    assert_eq!(for_page_1.len(), 1, "genau ein Request für die doppelte Seite");
+    assert_eq!(
+        for_page_1.len(),
+        1,
+        "genau ein Request für die doppelte Seite"
+    );
     assert_eq!(bench.mock.posts(s::DECISIONS).len(), 2);
     assert_eq!(bench.status(1, "page-type"), "Success");
     assert_eq!(bench.count("page-type", "Success"), 2);
