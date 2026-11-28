@@ -52,6 +52,7 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-52 | „Übernehmen“ eines ungültigen Kandidaten | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-076) | – | nein |
 | K4-53 | Sammelbestätigung kleiner Bauauslegungen (V01 1, 2, 5, 6; U01 Fragen 4, 5) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-011, AI-018, AI-070 … AI-072, AI-075) | Spec | nein |
 | K4-54 | Ungültiger Schlüssel (HTTP 401) beendet den KI-Lauf nicht (nach der Abnahme D05, 28.11.2026) | offen | Spec, N01 (B20) | nein (nach D05) |
+| K4-55 | Nicht dekodierbares Bild mit gemeldeter längster Kante > 2.048 px (nach N01 Teil 1, 28.11.2026) | offen | Spec, Paket mit AI-056 (1.2) | nein |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -67,6 +68,8 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 **Stand nach den Entscheidungen des Orchestrators vom 28.11.2026 (Planer):** K4-31 (b), K4-32 (a), K4-33 (c), K4-34 (a), K4-35 (a), K4-38 (a), K4-39 (a), K4-40 (a), K4-41 (a), K4-45 (a), K4-46 (a), K4-50 (a), K4-51 (a), K4-52 (a), K4-53 (a) entschieden; Nachträge in 08 (Fundstellen in der Tabelle und in den Abschnitten), Zeilen in `M4.md` Abschnitt 7, Auflagen in `n01-auflagen.md` („Ergänzt 28.11.2026, dritter Teil“). Offen bleibt 1 Frage: K4-54 (Entscheidung des Nutzers).
 
 **Folgefragen des Planers (28.11.2026), am selben Tag entschieden:** Pause nur des Crawls (Kriterium in 1.1 nicht anwendbar), vorläufige Einträge nicht reserviert, übernommene URLs außen vor bis `Open`, Nachlauf nach einer Neuprüfung über die ganze Datei, Hinweis-ID vom Kern, Quelle der Seitensprache nach AI-032 (N01 C14), Optionen auf der Konfigurationsseite KI (N01 C15), `duplicate_candidate` und Reservierung bei `Edited` bestätigt. Einzelheiten: `M4.md` Abschnitt 7, Absatz zur Abnahme D05 (Punkt „Folgeentscheidungen des Orchestrators zu den acht Fragen des Planers“) und `n01-auflagen.md`, vierter Teil.
+
+**Ergänzt 28.11.2026 (Planer, nach Teil 1 von N01):** Die offenen Orchestrator-Punkte E17, E18, E19, E23 und E26 aus `n01-auflagen.md` Abschnitt E sind entschieden (Abschnitt G); neu K4-55 (Abschnitt G). Offen damit 2 Fragen: K4-54 (Entscheidung des Nutzers), K4-55. Dazu offen ohne K4-Nummer: E27 (Hinweis bei Segment-Fragen, Besitz des Fragen-Editors) und C16 (Auslegung zu Bildfragen in 1.1, Bestätigung).
 
 ---
 
@@ -494,3 +497,44 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Empfehlung:** keine eigene; die Entscheidung liegt beim Orchestrator. Bei (a) zu klären: ob 403 ohne `refusal` bei
   allen Anbietern eine Kontoablehnung ist (Fehlerfälle je Anbieter in AI-002, AI-003, AI-005).
 - **Paket:** Spec (Planer nach Entscheidung), N01 (B20). **D05:** nein (gebaut und abgenommen).
+
+---
+
+## G Nach Teil 1 von N01 (28.11.2026)
+
+### Entschieden (Orchestrator, 28.11.2026) – offene Punkte aus `n01-auflagen.md` Abschnitt E
+- **E17 Bildfragen im Laufrahmen — entschieden** (dem Nutzer zum Widerspruch gemeldet): In 1.1 laufen Fragen mit
+  `subject = image` nicht; Verdrahtung (Quelle der Bildbytes nach dem Crawl, Einträge je Bild) in 1.2 mit AI-056;
+  `subject = image` in der Oberfläche von 1.1 nicht wählbar; Bildverkleinerung (A1) bleibt gebaut und getestet. Spec 08
+  AI-030, Nachtrag 28.11.2026 (dort auch die Auslegung des Planers zu importierten bzw. per Profil gesetzten Bildfragen,
+  Bestätigung offen; Umsetzung N01 C16 erst danach).
+- **E18 Seitentext im Rendering-Modus — entschieden:** für 1.1 gebaut in N01 Teil 3 (F1). Spec 08 AI-032, Nachtrag
+  28.11.2026 (keine neue Regel, Kriterium).
+- **E19 Fragen mit Segment-Bereich — entschieden** (dem Nutzer zum Widerspruch gemeldet): während des Crawls keine
+  Einträge (auch kein `Skipped (segment)`), Lauf nach dem Crawl – in 1.1 nur der manuell gestartete –, dort
+  `Skipped (segment)` wie spezifiziert. Spec 08 AI-020, Nachtrag 28.11.2026 (ersetzt teilweise „Ein offener Eintrag ist
+  eine Zeile“), Verweise in AI-030, AI-039. Kernteil N01 Teil 3 (F2); Hinweis im Dialog: `n01-auflagen.md` E27 (offen).
+- **E23 Schema-Werkzeug des MCP — entschieden (a):** `crawl_meta` neben `urls` vorn in `bounded_schema`, Unit-Test, N01
+  Teil 1b. Grundproblem (jede weitere Tabelle kann verdrängen) bleibt offen für M5 (M4.md, Absatz „Stand N01 Teil 1 …“).
+- **E26 Aufbewahrung direkt nach Sitzungsende — entschieden:** Test in N01 Teil 3 (F3), Windows-CI.
+
+### K4-55 Nicht dekodierbares Bild, dessen Kopf eine längste Kante > 2.048 px meldet
+- **Fundstelle:** `n01.md` (Zweig `ai/n01`), Teil 1, A1: „nicht dekodierbare Bytes → Original wie bisher“; dazu der
+  D5-Befund (33-Byte-PNG-Kopf ohne Bilddaten wird unverändert gesendet). Spec: 08 AI-032 („Bilder mit längster Kante
+  > 2.048 px werden vor dem Senden auf 2.048 px verkleinert“; Kriterium 3.000 × 2.000 → 2.048 × 1.365); AI-020
+  (`Skipped (unsupported format)`, `Skipped (image too large)`); AI-056 (unterstützte Formate JPEG, PNG, WebP, GIF;
+  SVG → `Skipped (unsupported format)`).
+- **Unklar:** Lässt sich ein Bild nicht dekodieren (beschädigt, abgeschnitten, nur Dateikopf), meldet sein Kopf aber eine
+  längste Kante über 2.048 px, kann die Verkleinerung nicht stattfinden. Heute werden die Originalbytes gesendet: Die
+  Zusage aus AI-032 gilt dann nicht, der Anbieter lehnt das Bild vermutlich ebenfalls ab oder rechnet nach dem Originalmaß
+  ab, und der Request kostet Geld.
+- **Möglichkeiten:**
+  - (a) Wie gebaut: Originalbytes senden; Ergebnis bzw. Fehler kommt vom Anbieter.
+  - (b) Ohne Request `Skipped (unsupported format)` (Bild lässt sich nicht aufbereiten), keine Protokollzeile, keine
+    Kosten; wie bei Formaten außerhalb der unterstützten Liste.
+  - (c) Ohne Request `Skipped (image too large)` – vorhandener Status, aber irreführend, wenn die Datei klein ist.
+- **Empfehlung:** (b) – kein Request mit Bytes, die vermutlich auch der Anbieter nicht verarbeiten kann; vorhandener
+  Statuswert; prüfbar mit dem Fall aus D5 (nur Dateikopf → `Skipped (unsupported format)`, Mock-Log 0).
+- **Paket:** Spec (Planer nach Entscheidung); Umsetzung im Kern (`crates/os-ai/src/decisions/input/**`) mit dem Paket,
+  das AI-056 in 1.2 baut. In 1.1 laufen Bildfragen nicht (E17); die Entscheidung kann bis dahin warten. **D05/N01:** nein
+  (bis zur Entscheidung Verhalten wie gebaut).
