@@ -53,6 +53,8 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-53 | Sammelbestätigung kleiner Bauauslegungen (V01 1, 2, 5, 6; U01 Fragen 4, 5) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-011, AI-018, AI-070 … AI-072, AI-075) | Spec | nein |
 | K4-54 | Ungültiger Schlüssel (HTTP 401) beendet den KI-Lauf nicht (nach der Abnahme D05, 28.11.2026) | offen | Spec, N01 (B20) | nein (nach D05) |
 | K4-55 | Nicht dekodierbares Bild mit gemeldeter längster Kante > 2.048 px (nach N01 Teil 1, 28.11.2026) | offen | Spec, Paket mit AI-056 (1.2) | nein |
+| K4-56 | Neubewertung von `Skipped (segment)` nach geänderter Segmentzuordnung (zweite Runde, 28.11.2026) | offen | Spec, N01 (F2) | nein |
+| K4-57 | Menü der Ansicht „KI-Protokoll“ („Menü Crawl“ gibt es nicht) (zweite Runde, 28.11.2026) | offen | Spec, U02 | nein |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -70,6 +72,8 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 **Folgefragen des Planers (28.11.2026), am selben Tag entschieden:** Pause nur des Crawls (Kriterium in 1.1 nicht anwendbar), vorläufige Einträge nicht reserviert, übernommene URLs außen vor bis `Open`, Nachlauf nach einer Neuprüfung über die ganze Datei, Hinweis-ID vom Kern, Quelle der Seitensprache nach AI-032 (N01 C14), Optionen auf der Konfigurationsseite KI (N01 C15), `duplicate_candidate` und Reservierung bei `Edited` bestätigt. Einzelheiten: `M4.md` Abschnitt 7, Absatz zur Abnahme D05 (Punkt „Folgeentscheidungen des Orchestrators zu den acht Fragen des Planers“) und `n01-auflagen.md`, vierter Teil.
 
 **Ergänzt 28.11.2026 (Planer, nach Teil 1 von N01):** Die offenen Orchestrator-Punkte E17, E18, E19, E23 und E26 aus `n01-auflagen.md` Abschnitt E sind entschieden (Abschnitt G); neu K4-55 (Abschnitt G). Offen damit 2 Fragen: K4-54 (Entscheidung des Nutzers), K4-55. Dazu offen ohne K4-Nummer: E27 (Hinweis bei Segment-Fragen, Besitz des Fragen-Editors) und C16 (Auslegung zu Bildfragen in 1.1, Bestätigung).
+
+**Ergänzt 28.11.2026, zweite Runde (Planer):** E27 und C16 entschieden bzw. bestätigt (neue Pakete M4-D06 und M4-U02, `M4.md`); neu K4-56 und K4-57 (Abschnitt G). Offen damit 4 Fragen: K4-54, K4-55, K4-56, K4-57. Lückensuche für 1.1: Abschnitt H.
 
 ---
 
@@ -538,3 +542,110 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 - **Paket:** Spec (Planer nach Entscheidung); Umsetzung im Kern (`crates/os-ai/src/decisions/input/**`) mit dem Paket,
   das AI-056 in 1.2 baut. In 1.1 laufen Bildfragen nicht (E17); die Entscheidung kann bis dahin warten. **D05/N01:** nein
   (bis zur Entscheidung Verhalten wie gebaut).
+
+### Zweite Runde (28.11.2026) – Antworten des Orchestrators und neue Klärungen
+- **E27 entschieden:** Fragen-Oberfläche als neues 1.1-Paket M4-D06 (Bibliotheksdialog, Fragen-Editor, `ai.questionsList`);
+  dort die Ausblendung von `subject = image` und der Segment-Hinweis. **C16 bestätigt.** **KI-Protokoll:** neues 1.1-Paket
+  M4-U02. **Exportname:** genau `AI:Request Log` (N01 B10b). **E19 präzisiert** (Zuordnung beim Laufstart, ausstehende
+  Bedingungen, Warnzeile der CLI; 08 AI-020). **F1** mit Ableitung aus dem gespeicherten gerenderten DOM (08 AI-032).
+
+### K4-56 Neubewertung von `Skipped (segment)` nach geänderter Segmentzuordnung
+- **Fundstelle:** 08 AI-020, Nachtrag 26.11.2026 („Pause und Fortsetzen“: Fortsetzen sendet „keine fertigen Einträge“;
+  „Gestoppt (endgültig)“: „KI-Analyse starten“ „sendet die offenen Einträge“), Statustabelle (`Skipped (…)` ist fertig);
+  AI-031 („Neu analysieren“ nur beim Versionswechsel einer Frage); CRAWL-134 („Änderung der Segmente nach dem Crawl
+  aktualisiert alle Ansichten ohne Neucrawl“); Nachtrag 28.11.2026 zu AI-020 (N01 E19).
+- **Unklar:** Was aus 08 folgt: Ein späterer Lauf lässt `Skipped (segment)` stehen, auch wenn die URL inzwischen im Segment
+  liegt; die Ansicht zeigt dann eine veraltete Aussage. Wie der Nutzer das auflöst, regelt 08 nicht (Umfang von „Neu
+  analysieren“ außerhalb eines Versionswechsels ist nicht beschrieben).
+- **Möglichkeiten:** (a) bleibt so; „Neu analysieren“ für eine Frage wird in 08 allgemein beschrieben (alle Einträge der
+  Frage neu bewerten, Cache nach AI-015); (b) jeder neue KI-Lauf bewertet bei Fragen mit Segment-Bereich die Einträge
+  `Skipped (segment)` und `Skipped (scope)` gegen die aktuelle Zuordnung neu (im Segment → offen und gesendet).
+- **Empfehlung:** (b) – sonst bleibt nach jeder Änderung eines Segments eine falsche Aussage stehen, und der Lauf bleibt billig
+  (nur bisher übersprungene Einträge). **Paket:** Spec, N01 Teil 3 (F2). **Blockiert:** F2 nur im Teil Neubewertung (ohne
+  Entscheidung nicht bauen).
+
+### K4-57 Menü der Ansicht „KI-Protokoll“
+- **Fundstelle:** 08 AI-014 („Ansicht „KI-Protokoll“ (Menü Crawl)“); `apps/desktop/src/app/baseMenu.ts` (Menüs `app`, `file`,
+  `edit`, `view`, `window`, `help`); in 05 kein Menü „Crawl“ gefunden (Suche nach „Menü „Crawl“/„Menü Crawl“ nur in 08).
+- **Möglichkeiten:** (a) Menü „Ansicht“; (b) Menü „Datei“ bei den Crawl-Einträgen; (c) neues Menü „Crawl“ (Nachtrag in 05).
+- **Empfehlung:** (a), ohne neues Menü. **Paket:** Spec, U02 (vor dem Start).
+
+---
+
+## H Lückensuche für Release 1.1 (28.11.2026, Planer)
+
+Auftrag des Orchestrators vom 28.11.2026 (zweite Runde): vor Welle 6 prüfen, welche 1.1-Teile keinen Besitzer haben. Nur
+gelesen, keine Pakete außer D06 und U02 angelegt. Quellen: `crates/os-app/src/commands/ai_catalog.rs` und die
+`handler`-Funktionen in `ai_{settings,cost,consent,run,suggest}.rs` (Stand `main` = `34540f66`), `M4-packages.json`
+(`owns`, `release_split`), `M4.md` 1.5 (43 IDs für 1.1), 08 (Felder „Eingaben/Konfiguration“ und „Ausgabe“ sowie
+Kriterien), `apps/desktop/src/features/ai/**`, Berichte `u01.md`, `s01.md`. „Lücke“ = zu einer 1.1-ID gehört eine
+Oberfläche bzw. ein Command, den weder ein gemergtes noch ein offenes 1.1-Paket baut.
+
+### (a) Commands mit Rumpf `stub_handler!`
+
+| Command | Katalog-Besitzer | 1.1-ID | Stand | vorgeschlagener Besitzer |
+|---|---|---|---|---|
+| `ai.questionsList` | M4-D01 | AI-030, AI-031 | Stub | **M4-D06** (entschieden 28.11.2026) |
+| `ai.costLog` | M4-K05 | AI-014 | Stub | **M4-U02** (entschieden 28.11.2026) |
+| `ai.searchRun` | M4-S01 | AI-121 (Report „AI Crawler Access“, Internal-Spalten) | Stub; Kern `access_report` gebaut, nicht verdrahtet; M4.md (Gate zu Welle 4, Festlegung 6): „offen für die 1.2-Etappe von S01“ | **Lücke:** 1.1-ID, Verdrahtung auf 1.2 gelegt, ohne dass AI-121 in `release_split` geteilt ist. Entweder S02 (Welle 6, besitzt `features/ai/search/**` und `ai_search::run`) oder ausdrücklich Teil von AI-121 nach 1.2 (`release_split` von S01) |
+| `ai.accountsList`, `ai.accountsTest` | M4-P01 (1.2) | AI-009 (1.1, Schlüssel und „Verbinden“) | Stub; Reiter „Konten“ ist Platzhalter „bis M4-P01“ (`settings/AiSettingsSection.tsx`) | **Lücke (schwer):** In 1.1 kann man in der App keinen KI-Schlüssel hinterlegen und keine Verbindung prüfen (nur Umgebungsvariablen nach AI-009); Vorschlag: 1.1-Teil von P01 als eigenes Paket bzw. Vorziehen der Schlüsselfelder (Orchestrator) |
+| `ai.testerRun` | M4-D04 | – (AI-042 ist 1.2) | Stub | – |
+| `ai.redirectsRun`, `ai.linksRun`, `ai.askRun`, `ai.auditRun`, `ai.promptsList`, `ai.semanticRun` | R01, L01, B01, M01, P02, E01 | – (alle 1.2) | Stub | – |
+
+Umgesetzt (kein Stub): `ai.settingsGet/Set`, `ai.costEstimate`, `ai.costBudget`, `ai.consentStatus/Grant` (U01),
+`ai.decisionsRun` (D05), `ai.suggestRun` (V01, über `REPLACED_IN_MATCH`, N01 C12). Die Commands von D02 (`ai_decisions.rs`)
+stehen noch nicht im Katalog; D02 legt sie an.
+
+### (b) 1.1-IDs mit Oberflächen-Anteil
+
+| ID | Oberfläche / Command | Stand | vorgeschlagener Besitzer |
+|---|---|---|---|
+| AI-001 | Fähigkeitsmatrix im Dialog „KI-Anbieter“ | nicht gebaut (Reiter „Konten“ Platzhalter) | **Lücke** – mit AI-009 (siehe oben) |
+| AI-002/AI-011 | Tabelle Aufgabe → Modell, Reasoning, `max_tokens`, Ersatzliste | gebaut (U01, `TaskTable.tsx`) | – |
+| AI-003 | optionaler Organisations-/Projekt-Header | keine Oberfläche gefunden | **Lücke (gering)** – mit AI-009 |
+| AI-004/AI-033 | „max. Fragen je Request“ (1–10) | keine Oberfläche gefunden (nur Profil) | **Lücke (gering)** – Vorschlag: N01 Teil 2 wie C15 (Konfigurationsseite KI) oder nur Profil in 1.1 (Entscheidung) |
+| AI-005 | Modellauswahl mit Suche und Preisspalten; Routing-Präferenzen (Datensammlung ausschließen, ZDR, Anbieterreihenfolge, App-Kennung); Kontostand | Modellwahl gebaut (U01), Suche/Preisspalten **nicht geprüft**; Routing-Präferenzen und Kontostand keine Oberfläche gefunden | **Lücke** – Routing-Präferenzen: Konfigurationsseite KI (N01 Teil 2 oder U-Paket); Kontostand: mit AI-009 |
+| AI-006 | Server-URL von Ollama (INTEG-160, P01 1.2) | `settings.set` für `aiApp.providerEndpoints.<anbieter>` liefert in 1.1 `err-unknown-setting` (N01 E7) | **Lücke** – in 1.1 nur Standard-URL; Entscheidung, ob das für 1.1 reicht |
+| AI-009 | Schlüsselfeld je Anbieter, „Verbinden“, Status | nicht gebaut (siehe (a)) | **Lücke (schwer)** |
+| AI-010 | Dialog „KI-Anbieter › Preise“ (Überschreibungen, „Preise zurücksetzen“, Preistabelle) | keine Oberfläche gefunden | **Lücke** – mit AI-009/AI-001 |
+| AI-012 | Dialog „Kostenvoranschlag“, Schwelle | gebaut (U01) | – |
+| AI-012 | Option „Token-Zählung über Anbieter-API für Stichprobe“ | keine Oberfläche gefunden | **Lücke (gering)** – Konfigurationsseite KI |
+| AI-013 | Statusleistenfeld, Budget, Teilbudgets | gebaut (U01) bzw. N01 C11 | – |
+| AI-013 | Schaltfläche „Budget erhöhen und fortsetzen“ | Command-Weg gebaut (`ai.settingsSet` mit `raiseBudget`, `settings/api.ts`), **kein Aufrufer in der Oberfläche** gefunden | **Lücke** – Vorschlag D02 (Ergebnisansicht, zusammen mit „Fehlgeschlagene erneut anfragen“) |
+| AI-014 | Ansicht „KI-Protokoll“, Filter, Summenzeile | – | **M4-U02** (entschieden) |
+| AI-015 | „KI-Cache aus anderer Crawl-Datei übernehmen…“, „Cache für Aufgabe/Frage leeren“, „Refusals erneut versuchen“, Option „Cache verwenden“, Cache-Statistik im KI-Protokoll | keine Oberfläche gefunden (N01 C3: „Cache leeren …, sobald es eine Oberfläche dafür gibt“) | **Lücke** – Statistik und Cache-Aktionen: Vorschlag U02 (Erweiterung, Orchestrator); „Refusals erneut versuchen“: D02 (neben AI-038); Option: Konfigurationsseite KI |
+| AI-017 | TPM je Modell, Schutzschalter an/aus | nur „gleichzeitige Anfragen“ gebaut (U01, Reiter „Erweitert“) | **Lücke (gering)** – Reiter „Erweitert“ (U01-Bereich; N01 Teil 2 oder Profil in 1.1) |
+| AI-017 | Hinweis „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“ in der API-Fortschrittsanzeige (INTEG-007) | keine Oberfläche gefunden | **Lücke** – Vorschlag D02 (Fortschritt „AI Decisions“ in der API-Anzeige, AI-039) |
+| AI-018 | Dialog „Datenfluss bestätigen“, Übersicht, Widerruf, CSV | gebaut (U01; C6 in N01) | – |
+| AI-020 | Kontextmenü „KI → Fehlgeschlagene erneut anfragen“, Filter „Errors“, Zell-Hinweise | D02 (`prompt_notes`), C9 | – |
+| AI-021 | Reparaturversuche (0–2) | keine Oberfläche gefunden | **Lücke (gering)** – Konfigurationsseite KI oder Profil in 1.1 |
+| AI-024 | Schwärzung an/aus, Musterliste | gebaut (U01) | – |
+| AI-030, AI-031 | Fragen-Editor, Bibliotheksdialog | – | **M4-D06** (entschieden) |
+| AI-031 | Hinweis „Frage aktualisiert (…) – neu analysieren?“, „Neu analysieren“ | nicht gebaut | D02 (Ergebnisansicht; in den `prompt_notes` von D02 seit 28.11.2026) |
+| AI-032, AI-035 | Feldauswahl und Höchstlänge je Frage; Dropdown „Ausführung“ je Frage | – | M4-D06 (Etappe b, Formular); in Etappe a über die JSON-Ansicht |
+| AI-034 | „Fragen im Fallback bündeln“ | keine Oberfläche gefunden | **Lücke (gering)** – Konfigurationsseite KI oder Profil in 1.1 |
+| AI-036 … AI-039 | Tab „AI Decisions“, Filter, Schwellwertfelder, Refusals, Detailbereich, „KI-Analyse starten“, Option automatische Ausführung | Platzhalter (`features/ai/decisions/`) | D02 (offen, Welle 6) |
+| AI-050, AI-051, AI-053 … AI-055 | Bibliotheksfragen (Daten) | – | D03; aktivierbar über D06 |
+| AI-070 … AI-076 | Tab „AI Suggestions“, Prüfbereich, Optionen | gebaut (V01); C10, C15 in N01 | – |
+| AI-120 | Katalogansicht, eigene Einträge (Benutzerkatalog) | nicht gebaut (`s01.md` „Nicht verdrahtet“ (d); M4.md: 1.2-Etappe von S01) | **Lücke** – wie `ai.searchRun`: S02 oder ausdrücklich nach 1.2 |
+| AI-121 | Report „AI Crawler Access“, Internal-Spalten `AI … Bots Blocked`, Auswahl der Tokens | Kern gebaut, nicht verdrahtet; Internal-Spalten fehlen (`tabs/internal.rs`, nur KI-Spalten: D02) | **Lücke** – Report und Auswahl: S02 oder 1.2 (siehe oben); Internal-Spalten: D02 (besitzt die KI-Spalten in `internal.rs`) |
+| AI-123 | Tab „AI Search“ › „llms.txt“ | Platzhalter (`features/ai/search/`) | S02 (offen, Welle 6) |
+| AI-008, AI-025 | – (keine Oberfläche in 1.1) | – | – |
+
+### (c) Feature-Gerüste unter `apps/desktop/src/features/ai/**`, die nur Platzhalter sind
+
+Je drei Dateien (`index.tsx`, `i18n/{de,en}.ftl`) mit `AiPlaceholder`: `ask`, `audit`, `links`, `prompts`, `redirects`,
+`semantic`, `tester` (alle 1.2-Pakete: B01, M01, L01, P02, R01, E01, D04 – keine 1.1-Lücke); `decisions` (D02, offen,
+Welle 6); `search` (S02, offen, Welle 6; ohne AI-120/AI-121, siehe oben). Ohne Gerüst, neu: `questions` (D06), `log` (U02).
+Platzhalter innerhalb gebauter Bereiche: Reiter „Konten“ in `settings/AiSettingsSection.tsx` („bis M4-P01“) – Lücke AI-009.
+
+### Zusammenfassung
+
+Schwer (ohne Entscheidung keine benutzbare 1.1): **AI-009/AI-001/AI-010** (Schlüssel, Verbindung, Fähigkeiten, Preise – heute
+nur Umgebungsvariablen). Mittel: AI-120/AI-121 (Teile einer 1.1-ID ohne Teilung in `release_split` nach 1.2 gelegt),
+AI-013 „Budget erhöhen und fortsetzen“, AI-015 Cache-Oberfläche, AI-017 Rate-Limit-Hinweis, AI-005 Routing-Präferenzen,
+AI-006 Ollama-URL. Gering (Einstellungen, die 1.1 auch nur über das Profil anbieten könnte – Entscheidung, ob das für 1.1
+reicht): AI-003 Header, AI-004/AI-033 Fragen je Request, AI-012 Token-Zählung, AI-017 TPM/Schutzschalter, AI-021
+Reparaturversuche, AI-034 Bündeln. **Nicht geprüft:** ob die Modellauswahl Suche und Preisspalten nach AI-005 hat; ob die
+Profilfelder dieser Einstellungen in `os-model` überhaupt bestehen; Oberflächen außerhalb von `features/ai/**`, die eine
+dieser Funktionen schon tragen könnten (gesucht nur nach Beschriftungen und `raiseBudget`).
