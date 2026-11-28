@@ -38,6 +38,9 @@ pub fn cost_snapshot(s: &BudgetSnapshot) -> AiCostSnapshot {
         ai_micro_usd: s.area_spent(AREA_AI).0,
         data_for_seo_micro_usd: s.area_spent(AREA_DATAFORSEO).0,
         reserved_micro_usd: s.reserved.0,
+        // M4-N01 C1: Warnung und Sperre aus dem Ledger (Grenzen der Crawl-Datei), nicht aus der Fensterkonfiguration.
+        warning: s.warning,
+        halted: s.halted,
     }
 }
 

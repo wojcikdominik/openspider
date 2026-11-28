@@ -53,13 +53,16 @@ function CostFieldInner() {
   if (!snapshot) {
     return <span className="os-status-cost" data-testid="ai-cost" title={t("ai-cost-field-tooltip")}>{t("ai-cost-field-placeholder")}</span>;
   }
-  const warning = warningReached(snapshot, warningPercent);
+  // M4-N01 C1: Warnung und Sperre liefert der Ledger der Crawl-Datei (`warning`/`halted`); nur wenn ein Kern sie nicht
+  // meldet (Feld fehlt), rechnet das Feld mit der Warnschwelle der Fensterkonfiguration nach.
+  const warning = snapshot.warning ?? warningReached(snapshot, warningPercent);
   const lines = tooltipLines(t, snapshot, fmt.lang, warning, warningPercent);
   return (
     <span
-      className={warning ? "os-status-cost os-status-cost-warning" : "os-status-cost"}
+      className={warning || snapshot.halted ? "os-status-cost os-status-cost-warning" : "os-status-cost"}
       data-testid="ai-cost"
       data-warning={warning ? "true" : undefined}
+      data-halted={snapshot.halted ? "true" : undefined}
       title={lines.join("\n")}
     >
       {fieldText(t, snapshot, fmt.lang)}
