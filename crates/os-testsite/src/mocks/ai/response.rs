@@ -90,6 +90,17 @@ pub(super) async fn scenario(
             None,
             None,
         ),
+        // Ältere OpenAI-Antwortform (AI-003: `error.code = "insufficient_quota"`, `type` anderer Wert; M4-N01 B6,
+        // Szenarioname OS-Festlegung).
+        "insufficient-quota-legacy" if provider == "openai" => {
+            return Some(
+                (
+                    axum::http::StatusCode::TOO_MANY_REQUESTS,
+                    Json(json!({"error":{"message":"You exceeded your current quota.","type":"requests","param":null,"code":"insufficient_quota"}})),
+                )
+                    .into_response(),
+            )
+        }
         "insufficient-quota" => (429, "insufficient_quota", "Quota exceeded", None, None),
         "spend-limit-user" => (
             400,
@@ -292,7 +303,15 @@ pub(super) fn success(
         return Json(models(provider, host)).into_response();
     }
     if path.ends_with("key") {
-        return Json(json!({"data":{"label":"fixture","limit":100,"limit_remaining":90,"usage":10,"is_free_tier":false,"rate_limit":{"requests":100,"interval":"1m"}}})).into_response();
+        // AI-005 Testfixture „`/key`-Varianten mit periodischem Limit und ohne Limit“ (M4-N01 B6; Szenarionamen
+        // `key-periodic` und `key-unlimited` sind OS-Festlegung, Werte aus dem Kriterium „Kontostand“). Ohne Szenario
+        // unverändert.
+        return Json(match scenario {
+            "key-periodic" => json!({"data":{"label":"fixture","limit":10,"limit_remaining":5.8,"limit_reset":"monthly","usage":42.0,"usage_daily":1.5,"usage_weekly":7.25,"usage_monthly":30.0,"is_free_tier":false}}),
+            "key-unlimited" => json!({"data":{"label":"fixture","limit":null,"limit_remaining":null,"limit_reset":null,"usage":42.0,"usage_daily":1.5,"usage_weekly":7.25,"usage_monthly":30.0,"is_free_tier":false}}),
+            _ => json!({"data":{"label":"fixture","limit":100,"limit_remaining":90,"usage":10,"is_free_tier":false,"rate_limit":{"requests":100,"interval":"1m"}}}),
+        })
+        .into_response();
     }
     let tokens = token_count(input);
     if path.ends_with("count_tokens") {
