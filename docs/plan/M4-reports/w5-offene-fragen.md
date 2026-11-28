@@ -520,8 +520,8 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 
 ### K4-55 Nicht dekodierbares Bild, dessen Kopf eine längste Kante > 2.048 px meldet
 - **Fundstelle:** `n01.md` (Zweig `ai/n01`), Teil 1, A1: „nicht dekodierbare Bytes → Original wie bisher“; dazu der
-  D5-Befund (33-Byte-PNG-Kopf ohne Bilddaten wird unverändert gesendet). Spec: 08 AI-032 („Bilder mit längster Kante
-  > 2.048 px werden vor dem Senden auf 2.048 px verkleinert“; Kriterium 3.000 × 2.000 → 2.048 × 1.365); AI-020
+  D5-Befund (33-Byte-PNG-Kopf ohne Bilddaten wird unverändert gesendet). Spec: 08 AI-032 („Bilder mit längster
+  Kante > 2.048 px werden vor dem Senden auf 2.048 px verkleinert“; Kriterium 3.000 × 2.000 → 2.048 × 1.365); AI-020
   (`Skipped (unsupported format)`, `Skipped (image too large)`); AI-056 (unterstützte Formate JPEG, PNG, WebP, GIF;
   SVG → `Skipped (unsupported format)`).
 - **Unklar:** Lässt sich ein Bild nicht dekodieren (beschädigt, abgeschnitten, nur Dateikopf), meldet sein Kopf aber eine
