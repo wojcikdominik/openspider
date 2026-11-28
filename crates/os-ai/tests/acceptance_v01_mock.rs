@@ -240,7 +240,6 @@ async fn output_limit_row_books_the_reported_tokens() {
 // wird, endet der Prozess ohne Freigabe → danach Eintrag `Pending`, keine Protokollzeile, kein Cache-Eintrag, keine
 // verbuchten Kosten; ein neuer Lauf sendet den Eintrag genau einmal.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "wartet auf M4-D01: ai-mock-Szenario `hold` (POST /__mock/scenario hold, /__mock/release) fehlt auf diesem Zweig"]
 async fn held_request_aborted_leaves_entry_pending_without_trace() {
     let mock = Mock::start().await;
     let status = mock

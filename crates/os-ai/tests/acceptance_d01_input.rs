@@ -271,7 +271,6 @@ fn ai032_image_size_rules() {
 // spec: AI-032 [M4]
 // acceptance: independent
 #[tokio::test]
-#[ignore = "wartet auf M4-N01: Bildbibliothek zur Verkleinerung im Manifest von os-ai (D01 sendet ohne Resizer die Originalbytes; Befund im Bericht d01-tests)"]
 async fn ai032_big_image_is_sent_as_2048x1365() {
     let bench = s::Bench::new(&["openai"], 1).await;
     let q = s::question(json!({
