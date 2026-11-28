@@ -122,10 +122,16 @@ pub(crate) async fn build_reply(state: &AppState, req: &Request) -> Reply {
             }
         };
     };
-    route_reply(route, hit, req, file)
+    route_reply(state, route, hit, req, file)
 }
 
-fn route_reply(route: &Route, hit: u64, req: &Request, file: Option<(String, Vec<u8>)>) -> Reply {
+fn route_reply(
+    state: &AppState,
+    route: &Route,
+    hit: u64,
+    req: &Request,
+    file: Option<(String, Vec<u8>)>,
+) -> Reply {
     let mut status = match (route.status, &route.location) {
         (Some(code), _) => code,
         (None, Some(_)) => 302,
@@ -189,7 +195,8 @@ fn route_reply(route: &Route, hit: u64, req: &Request, file: Option<(String, Vec
         body = png_of_size(size).unwrap_or_default();
     } else if let Some(text) = &route.body {
         content_type = Some("text/html; charset=utf-8".to_string());
-        body = text.clone().into_bytes();
+        // Dieselben Platzhalter wie in statischen Textdateien (eine Regel für beide Wege, M4-N01 Auflage B19).
+        body = fill_placeholders(state, text).into_bytes();
     } else if let Some((ct, bytes)) = file {
         content_type = Some(ct);
         body = bytes;
@@ -362,17 +369,21 @@ async fn read_in(
     let content_type = content_type_for(&full);
     let bytes = if is_text(content_type) {
         match String::from_utf8(bytes) {
-            Ok(text) => text
-                .replace(BASE_URL_PLACEHOLDER, &state.base_url)
-                .replace(PORT2_PLACEHOLDER, &state.port2.to_string())
-                .replace(PORT_PLACEHOLDER, &state.port.to_string())
-                .into_bytes(),
+            Ok(text) => fill_placeholders(state, &text).into_bytes(),
             Err(e) => e.into_bytes(),
         }
     } else {
         bytes
     };
     Some((content_type.to_string(), bytes))
+}
+
+/// Ersetzt `{{BASE_URL}}`, `{{PORT2}}` und `{{PORT}}` – in statischen Textdateien wie im `body` einer Route aus
+/// `scenario.toml`.
+fn fill_placeholders(state: &AppState, text: &str) -> String {
+    text.replace(BASE_URL_PLACEHOLDER, &state.base_url)
+        .replace(PORT2_PLACEHOLDER, &state.port2.to_string())
+        .replace(PORT_PLACEHOLDER, &state.port.to_string())
 }
 
 fn is_text(content_type: &str) -> bool {
