@@ -66,6 +66,8 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 
 **Stand nach den Entscheidungen des Orchestrators vom 28.11.2026 (Planer):** K4-31 (b), K4-32 (a), K4-33 (c), K4-34 (a), K4-35 (a), K4-38 (a), K4-39 (a), K4-40 (a), K4-41 (a), K4-45 (a), K4-46 (a), K4-50 (a), K4-51 (a), K4-52 (a), K4-53 (a) entschieden; Nachträge in 08 (Fundstellen in der Tabelle und in den Abschnitten), Zeilen in `M4.md` Abschnitt 7, Auflagen in `n01-auflagen.md` („Ergänzt 28.11.2026, dritter Teil“). Offen bleibt 1 Frage: K4-54 (Entscheidung des Nutzers).
 
+**Folgefragen des Planers (28.11.2026), am selben Tag entschieden:** Pause nur des Crawls (Kriterium in 1.1 nicht anwendbar), vorläufige Einträge nicht reserviert, übernommene URLs außen vor bis `Open`, Nachlauf nach einer Neuprüfung über die ganze Datei, Hinweis-ID vom Kern, Quelle der Seitensprache nach AI-032 (N01 C14), Optionen auf der Konfigurationsseite KI (N01 C15), `duplicate_candidate` und Reservierung bei `Edited` bestätigt. Einzelheiten: `M4.md` Abschnitt 4 (Gate D05, „Folgeentscheidungen“) und `n01-auflagen.md`, vierter Teil.
+
 ---
 
 ## A Fragen, die D05 blockieren
