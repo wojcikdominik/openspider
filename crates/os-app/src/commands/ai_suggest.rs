@@ -120,9 +120,96 @@ impl SiteContext {
     }
 }
 
-/// Baut Seiten, Seitentext (nur mit gespeichertem HTML), Sprache (`<html lang>`, sonst lokale Erkennung), Seitentyp und
-/// Suchintention (AI-050/051, sofern vorhanden) und Fokus-Begriffe aus den gelesenen Daten (`store::site_data`, im Pool).
+/// Seitensprache (`html_lang`) und Text des Inhaltsbereichs einer Seite nach der Quellenreihenfolge aus 08 AI-032
+/// (Nachtrag „Quelle der Eingabefelder“, berichtigt K4-26): (1) gespeicherte KI-Eingaben (`page_ai_inputs`), (2) aus dem
+/// gespeicherten HTML abgeleitet; fehlt beides, gibt es keins von beiden (08 AI-070, Nachtrag K4-53 „Quelle“).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageSource {
+    pub html_lang: Option<String>,
+    /// Text des Inhaltsbereichs (ONPAGE-140), ungekürzt bzw. wie gespeichert.
+    pub text: Option<String>,
+}
+
+/// [`PageSource`] aus gespeichertem HTML (`charset` = Zeichensatz der Spalte `encoding`): `<html lang>` (wie ONPAGE-153)
+/// und der Text des Inhaltsbereichs mit dem Inhaltsbereich der Konfiguration (wie `os_engine::ai_input::from_page`).
+pub fn derived_source(bytes: &[u8], charset: Option<&str>, cfg: &CrawlConfig) -> PageSource {
+    let content_type = charset.map(|c| format!("text/html; charset={c}"));
+    let html = os_parse::charset::decode(bytes, content_type.as_deref(), &[]).0;
+    let doc = os_parse::dom::Document::parse(&html);
+    let pcfg = os_parse::ParseConfig::from_crawl_config(cfg);
+    let text = os_parse::content::area_text(&doc, &pcfg.content_area);
+    PageSource {
+        html_lang: os_parse::spelling::lang::declared_html(&doc)
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty()),
+        text: (!text.trim().is_empty()).then_some(text),
+    }
+}
+
+/// Gespeichertes HTML einer URL (im Pool: `os_store::queries::stored_html`).
+pub type StoredHtmlFn<'a> =
+    &'a dyn Fn(i64) -> Result<Option<os_store::queries::StoredHtml>, os_store::StoreError>;
+
+/// Seiten, Eingaben und Index einer Crawl-Datei nach AI-032/AI-070: je Seite gespeicherte KI-Eingaben (`stored`, aus
+/// `os_store::ai::inputs::read_all`) zuerst, sonst aus dem gespeicherten HTML abgeleitet ([`derived_source`]), sonst
+/// weder Sprache noch Auszug. Im Pool über `read_context!`.
+pub fn site_context(
+    data: store::SiteData,
+    stored: &BTreeMap<i64, os_store::ai::inputs::StoredInputs>,
+    stored_html: StoredHtmlFn<'_>,
+    cfg: &CrawlConfig,
+) -> Result<SiteContext, os_store::StoreError> {
+    let mut sources = BTreeMap::new();
+    for row in &data.pages {
+        let source = match stored.get(&row.url_id) {
+            Some(s) => PageSource {
+                html_lang: s
+                    .html_lang
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string),
+                text: s.page_text.clone().filter(|t| !t.trim().is_empty()),
+            },
+            None => match stored_html(row.url_id)? {
+                Some(html) => derived_source(&html.bytes, html.charset.as_deref(), cfg),
+                None => PageSource::default(),
+            },
+        };
+        sources.insert(row.url_id, source);
+    }
+    Ok(context_with(data, &sources))
+}
+
+/// [`site_context`] über einer Crawl-Datei des Pools (`$file`), Konfiguration `$cfg`.
+macro_rules! read_context {
+    ($file:expr, $cfg:expr) => {{
+        let file = $file;
+        site_context(
+            store::site_data(file, false)?,
+            &os_store::ai::inputs::read_all(file.conn())?,
+            &|id| os_store::queries::stored_html(file, os_model::UrlId(id)),
+            $cfg,
+        )?
+    }};
+}
+
+/// Baut die Eingaben aus gelesenen Daten (`store::site_data`); Seitensprache und Seitentext-Auszug aus dem gespeicherten
+/// HTML in `data.html` (Inhaltsbereich der Standardkonfiguration). Die Commands lesen über [`site_context`].
 pub fn context_from(data: store::SiteData) -> SiteContext {
+    let cfg = CrawlConfig::default();
+    let sources: BTreeMap<i64, PageSource> = data
+        .html
+        .iter()
+        .map(|(id, h)| (*id, derived_source(&h.bytes, h.charset.as_deref(), &cfg)))
+        .collect();
+    context_with(data, &sources)
+}
+
+/// Baut Seiten, Seitentext-Auszug (Text des Inhaltsbereichs, höchstens [`TEXT_EXCERPT_CHARS`] Zeichen), Seitensprache
+/// (`html_lang`, sonst lokale Erkennung über Auszug bzw. Title, H1 und Meta Description mit Konfidenz ≥ 0,95; AI-070,
+/// Nachtrag K4-53), Seitentyp und Suchintention (AI-050/051, sofern vorhanden) und Fokus-Begriffe.
+pub fn context_with(data: store::SiteData, sources: &BTreeMap<i64, PageSource>) -> SiteContext {
     let by_question = |q: &str| -> BTreeMap<i64, String> {
         data.answers
             .get(q)
@@ -135,18 +222,13 @@ pub fn context_from(data: store::SiteData) -> SiteContext {
     let intents = by_question("search-intent");
     let mut inputs = BTreeMap::new();
     for row in &data.pages {
-        let mut text = None;
-        let mut language = None;
-        if let Some(stored) = data.html.get(&row.url_id) {
-            let content_type = stored
-                .charset
-                .as_ref()
-                .map(|c| format!("text/html; charset={c}"));
-            let html = os_parse::charset::decode(&stored.bytes, content_type.as_deref(), &[]).0;
-            language = html_lang(&html);
-            let visible = excerpt(&crate::source::visible_text(&html));
-            text = (!visible.is_empty()).then_some(visible);
-        }
+        let source = sources.get(&row.url_id).cloned().unwrap_or_default();
+        let text = source
+            .text
+            .as_deref()
+            .map(excerpt)
+            .filter(|t| !t.is_empty());
+        let mut language = source.html_lang;
         if language.is_none() {
             let sample = [
                 text.as_deref(),
@@ -506,7 +588,7 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
         let (plan, scopes) = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
-                let ctx = context_from(store::site_data(file, cfg.extraction.store_html)?);
+                let ctx = read_context!(file, &cfg);
                 Ok(plan(
                     &ctx,
                     &cfg,
@@ -726,10 +808,7 @@ fn suggest_review<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, 
         let context = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
-                Ok(context_from(store::site_data(
-                    file,
-                    ctx_cfg.extraction.store_html,
-                )?))
+                Ok(read_context!(file, &ctx_cfg))
             })
             .await?;
         let result = app
@@ -790,7 +869,7 @@ fn suggest_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let cfg = s.config.clone();
         app.read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
-                let context = context_from(store::site_data(file, cfg.extraction.store_html)?);
+                let context = read_context!(file, &cfg);
                 let lang = context
                     .inputs
                     .get(&a.url_id)
@@ -836,10 +915,7 @@ async fn recheck(
     let context = app
         .read_pool()
         .run_snapshot(key.clone(), move |file, _| {
-            Ok(context_from(store::site_data(
-                file,
-                ctx_cfg.extraction.store_html,
-            )?))
+            Ok(read_context!(file, &ctx_cfg))
         })
         .await?;
     app.write_queue()
