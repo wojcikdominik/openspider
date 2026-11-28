@@ -99,3 +99,18 @@ ai-budget-warning-invalid = Please enter a whole number from 0 to 100.
 ai-store-inputs-title = AI inputs
 ai-store-inputs-label = Store AI inputs
 ai-store-inputs-hint = During the crawl, stores the content area text, all H2 headings, image contexts, the declared language and the structured data types of every HTML page with status 200 in the crawl file. A later AI run then sends the same text without fetching pages again.
+
+## Suggestion options (M4-N01 C15; 08 AI-070, addendum K4-35; rules from AI-075)
+ai-sugg-options-title = Optimization suggestions
+ai-sugg-options-candidates = Candidates per URL and element (1–5)
+ai-sugg-options-repair-rounds = Repair rounds of the validation (0–3)
+ai-sugg-options-range = Please enter a whole number from { $min } to { $max }.
+ai-sugg-options-rules = Validation rules
+ai-sugg-options-rule = ({ $n }) { $name }
+ai-sugg-options-rule-length = Character length
+ai-sugg-options-rule-pixel-width = Pixel width
+ai-sugg-options-rule-duplicates = Duplicates
+ai-sugg-options-rule-format = Placeholders, line breaks and quotation marks
+ai-sugg-options-rule-language = Language matches the page language
+ai-sugg-options-rule-style = Style and brand rules
+ai-sugg-options-rule-fixed = The pixel width check cannot be switched off.

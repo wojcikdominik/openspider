@@ -99,3 +99,18 @@ ai-budget-warning-invalid = Bitte eine ganze Zahl von 0 bis 100 eingeben.
 ai-store-inputs-title = KI-Eingaben
 ai-store-inputs-label = KI-Eingaben speichern
 ai-store-inputs-hint = Speichert während des Crawls je HTML-Seite mit Status 200 den Text des Inhaltsbereichs, alle H2-Überschriften, die Bildkontexte, die Sprachangabe und die Typen strukturierter Daten in der Crawl-Datei. Ein späterer KI-Lauf sendet dann denselben Text, ohne Seiten neu abzurufen.
+
+## Optionen der Vorschläge (M4-N01 C15; 08 AI-070, Nachtrag K4-35; Regeln aus AI-075)
+ai-sugg-options-title = Optimierungsvorschläge
+ai-sugg-options-candidates = Kandidaten je URL und Element (1–5)
+ai-sugg-options-repair-rounds = Reparaturrunden der Validierung (0–3)
+ai-sugg-options-range = Bitte eine ganze Zahl von { $min } bis { $max } eingeben.
+ai-sugg-options-rules = Prüfregeln der Validierung
+ai-sugg-options-rule = ({ $n }) { $name }
+ai-sugg-options-rule-length = Zeichenlänge
+ai-sugg-options-rule-pixel-width = Pixelbreite
+ai-sugg-options-rule-duplicates = Dubletten
+ai-sugg-options-rule-format = Platzhalter, Zeilenumbrüche und Anführungszeichen
+ai-sugg-options-rule-language = Sprache gleich Seitensprache
+ai-sugg-options-rule-style = Stil- und Markenregeln
+ai-sugg-options-rule-fixed = Die Prüfung der Pixelbreite lässt sich nicht abschalten.

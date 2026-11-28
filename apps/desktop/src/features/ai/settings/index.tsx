@@ -7,6 +7,7 @@ import { AiSettingsSection } from "./AiSettingsSection";
 import { AI_019_ENABLED } from "./api";
 import { BudgetSetting, PolicySetting } from "./PolicyBudget";
 import { StoreInputsSetting } from "./StoreInputs";
+import { SuggestionOptions } from "./SuggestionOptions";
 import { TaskTable } from "./TaskTable";
 
 /** KI-Einstellungen der App (M4-U01; Konten folgen mit M4-P01 unter `./accounts`). */
@@ -27,6 +28,7 @@ function AiConfig() {
       {AI_019_ENABLED && <PolicySetting />}
       <BudgetSetting />
       <StoreInputsSetting />
+      <SuggestionOptions />
     </section>
   );
 }
