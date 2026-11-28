@@ -378,11 +378,53 @@ pub fn consent_gate(app: &App) -> Result<ConsentGate, CmdError> {
     Ok(gate)
 }
 
+/// Fensterkennung des Einstellungsfensters (`tauri.conf.json`, `label`).
+pub const SETTINGS_WINDOW: &str = "settings";
+
+/// Zuletzt fokussiertes Hauptfenster (08 AI-018, Nachtrag 26.11.2026).
+#[derive(Default)]
+struct LastMainFocus(Mutex<Option<crate::WindowId>>);
+
+/// Meldet, dass ein Hauptfenster den Fokus erhalten hat (08 AI-018, Nachtrag 26.11.2026). Die Desktop-Hülle ruft das
+/// bei `Focused(true)` eines Hauptfensters auf; das Einstellungsfenster selbst zählt nicht.
+pub fn note_main_focus(app: &App, window: crate::WindowId) {
+    if window.0 == SETTINGS_WINDOW {
+        return;
+    }
+    *app.ext::<LastMainFocus>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = Some(window);
+}
+
+/// Fenster, dessen Konfiguration die Datenflussübersicht zeigt: im Einstellungsfenster das zuletzt fokussierte
+/// Hauptfenster (geöffneter bzw. laufender Crawl, sonst Entwurf, sonst Standardprofil – wie `config.get` dort); ohne
+/// gemeldetes Hauptfenster bleibt es beim Einstellungsfenster, dessen `config.get` das Standardprofil liefert. In einem
+/// Hauptfenster dessen eigene Konfiguration.
+fn flow_ctx(app: &App, ctx: &CallCtx) -> CallCtx {
+    if ctx.window.0 != SETTINGS_WINDOW {
+        return ctx.clone();
+    }
+    let last = app
+        .ext::<LastMainFocus>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    match last {
+        Some(window) => CallCtx {
+            window,
+            cancel: ctx.cancel.clone(),
+        },
+        None => ctx.clone(),
+    }
+}
+
 async fn window_flows(
     app: &App,
     ctx: &CallCtx,
 ) -> Result<(CrawlConfig, Vec<TaskDataFlow>), CmdError> {
-    let config = window_config(app, ctx).await?;
+    let config = window_config(app, &flow_ctx(app, ctx)).await?;
     let settings = app.settings_snapshot().ai_app;
     let mut fields = profile_question_fields(&config);
     let sources: Vec<FlowSource> = app
