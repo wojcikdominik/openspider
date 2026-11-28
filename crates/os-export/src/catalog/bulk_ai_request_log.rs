@@ -4,8 +4,8 @@
 //! `Flags` (`over_reservation`, `confidence_mismatch`, `cost_mismatch`, `normalized`). `normalized` und die interne
 //! Schätzspalte `estimated_output_tokens` sind keine eigenen Exportspalten.
 //!
-//! Kanonischer Name `AI:Request Log` (Gruppe `AI` wie die übrigen KI-Exporte, damit der Schalter „KI (Vorschau)“ ihn
-//! ausblendet); der Name aus der Spec `AI Request Log` ist Alias und Dateiname. Geldbeträge in USD mit Punkt und sechs
+//! Name `AI:Request Log` (Gruppe `AI` wie die übrigen KI-Exporte, damit der Schalter „KI (Vorschau)“ ihn ausblendet;
+//! Entscheidung des Orchestrators 28.11.2026: genau ein Name, kein Zweitname), Datei `ai_request_log.csv`. Geldbeträge in USD mit Punkt und sechs
 //! Nachkommastellen (µUSD, 08 Konventionen), Zahlen ohne Wert bleiben leer (AI-001). Die Summenzeile je Aufgabe und
 //! Modell gehört zur Ansicht „KI-Protokoll“, nicht in diese Datei (Auslegung im Bericht M4-N01).
 use os_analyze::defs::ColumnKind;
@@ -17,10 +17,8 @@ use super::{TableEntry, TableJob};
 use crate::error::ExportError;
 use crate::types::TableWriter;
 
-/// Kanonischer Name.
+/// Kanonischer Name (einziger Name des Exports).
 pub const NAME: &str = "AI:Request Log";
-/// Exportname aus der Spec (Alias und Dateiname).
-pub const SPEC_NAME: &str = "AI Request Log";
 
 /// Katalogeintrag.
 pub fn entries() -> &'static [TableEntry] {
@@ -29,8 +27,8 @@ pub fn entries() -> &'static [TableEntry] {
 
 const ENTRIES: &[TableEntry] = &[TableEntry {
     name: NAME,
-    aliases: &[SPEC_NAME],
-    file_stem: SPEC_NAME,
+    aliases: &[],
+    file_stem: NAME,
     header: &requests::COLUMNS,
     header_fn: None,
     requires: &[],
@@ -259,7 +257,7 @@ mod tests {
         let out = export_bulk(
             &f,
             &CrawlConfig::default(),
-            SPEC_NAME,
+            NAME,
             dir.path(),
             Format::Csv,
         )
@@ -301,17 +299,31 @@ mod tests {
     }
 
     // spec: AI-014 [M4]
-    // Katalog: kanonischer Name in der Gruppe `AI` (ausgeblendet mit Schalter aus), der Spec-Name als Alias.
+    // spec: OUT-008 [M4]
+    // Katalog: genau der kanonische Name `AI:Request Log` (kein Zweitname); kein Filter des Tabs „AI“ heißt
+    // `Request Log`, und der Dateiname `ai_request_log.csv` kollidiert mit keinem anderen Export (OUT-008).
     #[test]
-    fn request_log_is_listed_and_resolves_by_the_spec_name() {
+    fn request_log_is_listed_under_its_single_canonical_name() {
         use crate::catalog::{list, resolve, ExportKind, ExportRef};
-        assert!(list(ExportKind::Bulk).contains(&NAME.to_string()));
-        for name in [NAME, SPEC_NAME, "ai request log"] {
+        let bulk = list(ExportKind::Bulk);
+        assert!(bulk.contains(&NAME.to_string()));
+        for name in [NAME, "ai:request log", "AI: Request  Log"] {
             assert_eq!(
                 resolve(ExportKind::Bulk, name).unwrap(),
                 ExportRef::Bulk(NAME.to_string()),
                 "{name}"
             );
         }
+        assert!(resolve(ExportKind::Bulk, "AI Request Log").is_err());
+        let tabs = list(ExportKind::Tab);
+        assert!(!tabs.iter().any(|t| t.eq_ignore_ascii_case(NAME)), "Tab-Filter AI:Request Log");
+        let clashes = crate::naming::collisions(
+            tabs.iter().chain(bulk.iter()).map(String::as_str),
+        );
+        assert!(
+            !clashes.iter().any(|(file, _)| file == "ai_request_log.csv"),
+            "{clashes:?}"
+        );
+        assert_eq!(ENTRIES[0].file_name("csv"), "ai_request_log.csv");
     }
 }
