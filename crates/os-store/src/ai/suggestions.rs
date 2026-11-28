@@ -1,22 +1,22 @@
 //! Persistenz der Optimierungsvorschläge `ai_suggestions` (M4-V01; 08 AI-070 … AI-076).
 //!
-//! Zeilenaufbau im unveränderten Schema `0006_ai.sql` (eine Zeile je (URL, Element, Kandidat)):
+//! Zeilenaufbau im Schema `0006_ai.sql` (eine Zeile je (URL, Element, Kandidat)):
 //!
 //! * `candidate = 0` – der **Elementeintrag** einer URL: `status` (`Valid`, `No valid suggestion`, `Pending` oder ein
 //!   Status aus AI-020), `review_status` (`open`, `accepted`, `edited`, `rejected`), `accepted_value`, `model`,
-//!   `request_id` (letzter Request). Felder ohne eigene Spalte stehen als JSON-Objekt in `violations_json`
-//!   (Verstöße des sichtbaren Kandidaten, Kennzeichen „vorläufig“, Anzeigereihenfolge, Erzeugungszeitpunkt,
-//!   Fokus-Begriff, Prüfwerte der Übernahme). Der Spaltenbedarf ist im Bericht M4-V01 gemeldet.
+//!   `request_id` (letzter Request), dazu eigene Spalten `provisional`, `generated_at`, `display_order` (JSON-Liste),
+//!   `selected`, `focus`, `rounds`, `run_id` und `accepted_*` (Prüfwerte der Übernahme); `violations_json` enthält nur
+//!   die Verstöße des sichtbaren Kandidaten (M4-N01, Auflage B15, K4-34 a).
 //! * `candidate = k ≥ 1` – der k-te Kandidat in der Reihenfolge der Antworten (alle Runden nacheinander, AI-070):
-//!   `value`, `status` (`valid`/`invalid`), `violations_json` = `{"violations": […], "length": n, "pixel_width": n,
-//!   "round": r}`, `model`, `request_id`.
+//!   `value`, `status` (`valid`/`invalid`), `violations_json` = Liste der Verstöße, `length`, `pixel_width`, `round`,
+//!   `model`, `request_id`.
 //! * Element `focus` mit `candidate = 0` – importierter Fokus-Begriff je URL (CSV `Address,Keyword`, AI-070).
 //!
 //! [`commit`] schreibt Protokollzeilen (`ai_requests`), Cache-Einträge (`ai_cache`) und den Elementeintrag in **einer**
 //! Transaktion (AI-020, Nachtrag 26.11.2026: Verarbeitung einer Antwort ist atomar).
 pub use rusqlite::Connection;
 use rusqlite::{params, OptionalExtension};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::ai::cache::{self, CacheRow};
 use crate::ai::requests::{insert_with_details, RequestDetails, RequestRecord};
@@ -69,7 +69,7 @@ impl ReviewStatus {
         }
     }
 
-    /// Liest die Spalte; der Schema-Standard `unreviewed` gilt als `Open`.
+    /// Liest die Spalte (`CHECK` auf die vier Werte, Standard `open`).
     pub fn parse(text: &str) -> Self {
         match text {
             "accepted" => Self::Accepted,
@@ -199,33 +199,20 @@ impl ElementRecord {
     }
 }
 
-fn accepted_json(a: &AcceptedValue) -> Value {
-    json!({
-        "length": a.length,
-        "pixel_width": a.pixel_width,
-        "violations": a.violations,
-        "origin": a.origin.as_str(),
-        "candidate": a.candidate,
-        "at": a.at,
-    })
+fn strings_json(list: &[String]) -> String {
+    Value::from(list.to_vec()).to_string()
 }
 
-fn record_json(r: &ElementRecord) -> Value {
-    json!({
-        "violations": r.violations,
-        "provisional": r.provisional,
-        "order": r.order,
-        "selected": r.selected,
-        "generated_at": r.generated_at,
-        "focus": r.focus,
-        "rounds": r.rounds,
-        "run_id": r.run_id,
-        "accepted": r.accepted.as_ref().map(accepted_json),
-    })
-}
-
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
+fn strings_of(text: Option<&str>) -> Vec<String> {
+    let value = text
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .unwrap_or(Value::Null);
+    // Bis M4-N01 (B15) stand hier ein Objekt mit `violations`; beides wird gelesen.
+    let list = match &value {
+        Value::Object(map) => map.get("violations").cloned().unwrap_or(Value::Null),
+        other => other.clone(),
+    };
+    list.as_array()
         .map(|a| {
             a.iter()
                 .filter_map(|s| s.as_str().map(str::to_string))
@@ -234,17 +221,8 @@ fn strings(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn u32_of(v: &Value) -> Option<u32> {
-    v.as_u64().and_then(|n| u32::try_from(n).ok())
-}
-
-fn parse_json(text: &str) -> Value {
-    match serde_json::from_str::<Value>(text) {
-        // Ältere bzw. fremde Zeilen mit reiner Verstoßliste.
-        Ok(Value::Array(list)) => json!({ "violations": list }),
-        Ok(v) => v,
-        Err(_) => json!({}),
-    }
+fn u32_col(v: Option<i64>) -> Option<u32> {
+    v.and_then(|n| u32::try_from(n).ok())
 }
 
 /// Meldet geänderte URLs an den Änderungsfeed der Tabellen (wie die SERP-Bearbeitung): `urls.change_seq` der URLs
@@ -268,28 +246,48 @@ pub fn mark_changed(conn: &Connection, url_ids: &[i64]) -> Result<(), StoreError
     Ok(())
 }
 
-/// Löscht und schreibt alle Zeilen eines (URL, Element).
+/// Löscht und schreibt alle Zeilen eines (URL, Element). `violations_json` enthält nur die Verstöße (M4-N01, B15);
+/// alle übrigen Angaben stehen in eigenen Spalten.
 pub fn save(conn: &Connection, r: &ElementRecord) -> Result<(), StoreError> {
     conn.execute(
         "DELETE FROM ai_suggestions WHERE url_id = ?1 AND element = ?2",
         params![r.url_id, r.element],
     )?;
-    let mut insert = conn.prepare_cached(
+    let accepted = r.accepted.as_ref();
+    conn.prepare_cached(
         "INSERT INTO ai_suggestions(url_id, element, candidate, value, status, violations_json, review_status, \
-         accepted_value, model, request_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-    )?;
-    insert.execute(params![
+         accepted_value, model, request_id, provisional, generated_at, display_order, selected, focus, rounds, run_id, \
+         accepted_length, accepted_pixel_width, accepted_violations_json, accepted_origin, accepted_candidate, \
+         accepted_at) \
+         VALUES (?1, ?2, 0, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+    )?
+    .execute(params![
         r.url_id,
         r.element,
-        0,
-        Option::<String>::None,
         r.status,
-        record_json(r).to_string(),
+        strings_json(&r.violations),
         r.review.as_str(),
-        r.accepted.as_ref().map(|a| a.value.clone()),
+        accepted.map(|a| a.value.clone()),
         r.model,
         r.request_id,
+        r.provisional,
+        r.generated_at,
+        Value::from(r.order.clone()).to_string(),
+        r.selected,
+        r.focus,
+        r.rounds,
+        r.run_id,
+        accepted.map(|a| a.length),
+        accepted.and_then(|a| a.pixel_width),
+        accepted.map(|a| strings_json(&a.violations)),
+        accepted.map(|a| a.origin.as_str()),
+        accepted.and_then(|a| a.candidate),
+        accepted.map(|a| a.at.clone()),
     ])?;
+    let mut insert = conn.prepare_cached(
+        "INSERT INTO ai_suggestions(url_id, element, candidate, value, status, violations_json, model, request_id, \
+         length, pixel_width, round) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )?;
     for c in &r.candidates {
         insert.execute(params![
             r.url_id,
@@ -297,91 +295,105 @@ pub fn save(conn: &Connection, r: &ElementRecord) -> Result<(), StoreError> {
             c.index,
             c.value,
             if c.valid { "valid" } else { "invalid" },
-            json!({
-                "violations": c.violations,
-                "length": c.length,
-                "pixel_width": c.pixel_width,
-                "round": c.round,
-            })
-            .to_string(),
-            "open",
-            Option::<String>::None,
+            strings_json(&c.violations),
             r.model,
             r.request_id,
+            c.length,
+            c.pixel_width,
+            c.round,
         ])?;
     }
     Ok(())
 }
 
-type RawRow = (
-    i64,
-    String,
-    i64,
-    Option<String>,
-    String,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<i64>,
-);
+/// Eine gelesene Zeile von `ai_suggestions`.
+struct RawRow {
+    url_id: i64,
+    element: String,
+    candidate: i64,
+    value: Option<String>,
+    status: String,
+    violations: Option<String>,
+    review: String,
+    accepted_value: Option<String>,
+    model: Option<String>,
+    request_id: Option<i64>,
+    length: Option<i64>,
+    pixel_width: Option<i64>,
+    round: Option<i64>,
+    provisional: bool,
+    generated_at: Option<String>,
+    display_order: Option<String>,
+    selected: Option<i64>,
+    focus: Option<String>,
+    rounds: Option<i64>,
+    run_id: Option<i64>,
+    accepted_length: Option<i64>,
+    accepted_pixel_width: Option<i64>,
+    accepted_violations: Option<String>,
+    accepted_origin: Option<String>,
+    accepted_candidate: Option<i64>,
+    accepted_at: Option<String>,
+}
 
 fn assemble(rows: Vec<RawRow>) -> Vec<ElementRecord> {
     let mut out: Vec<ElementRecord> = Vec::new();
-    for (url_id, element, candidate, value, status, json_text, review, accepted, model, request) in
-        rows
-    {
-        let meta = parse_json(&json_text);
-        if candidate == 0 {
-            let accepted = accepted.map(|value| {
-                let a = &meta["accepted"];
-                AcceptedValue {
-                    value,
-                    length: u32_of(&a["length"]).unwrap_or(0),
-                    pixel_width: u32_of(&a["pixel_width"]),
-                    violations: strings(&a["violations"]),
-                    origin: if a["origin"] == "edited" {
-                        Origin::Edited
-                    } else {
-                        Origin::Ai
-                    },
-                    candidate: u32_of(&a["candidate"]),
-                    at: a["at"].as_str().unwrap_or("").to_string(),
-                }
+    for row in rows {
+        if row.candidate == 0 {
+            let accepted = row.accepted_value.clone().map(|value| AcceptedValue {
+                value,
+                length: u32_col(row.accepted_length).unwrap_or(0),
+                pixel_width: u32_col(row.accepted_pixel_width),
+                violations: strings_of(row.accepted_violations.as_deref()),
+                origin: if row.accepted_origin.as_deref() == Some("edited") {
+                    Origin::Edited
+                } else {
+                    Origin::Ai
+                },
+                candidate: u32_col(row.accepted_candidate),
+                at: row.accepted_at.clone().unwrap_or_default(),
             });
+            let order = row
+                .display_order
+                .as_deref()
+                .and_then(|t| serde_json::from_str::<Value>(t).ok())
+                .and_then(|v| v.as_array().cloned())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                        .collect()
+                })
+                .unwrap_or_default();
             out.push(ElementRecord {
-                url_id,
-                element,
-                status,
-                provisional: meta["provisional"].as_bool().unwrap_or(false),
-                violations: strings(&meta["violations"]),
-                order: meta["order"]
-                    .as_array()
-                    .map(|a| a.iter().filter_map(u32_of).collect())
-                    .unwrap_or_default(),
-                selected: u32_of(&meta["selected"]),
+                url_id: row.url_id,
+                element: row.element,
+                status: row.status,
+                provisional: row.provisional,
+                violations: strings_of(row.violations.as_deref()),
+                order,
+                selected: u32_col(row.selected),
                 candidates: Vec::new(),
-                model,
-                request_id: request,
-                generated_at: meta["generated_at"].as_str().map(str::to_string),
-                focus: meta["focus"].as_str().map(str::to_string),
-                rounds: u32_of(&meta["rounds"]).unwrap_or(0),
-                run_id: meta["run_id"].as_i64(),
-                review: ReviewStatus::parse(&review),
+                model: row.model,
+                request_id: row.request_id,
+                generated_at: row.generated_at,
+                focus: row.focus,
+                rounds: u32_col(row.rounds).unwrap_or(0),
+                run_id: row.run_id,
+                review: ReviewStatus::parse(&row.review),
                 accepted,
             });
         } else if let Some(last) = out
             .last_mut()
-            .filter(|r| r.url_id == url_id && r.element == element)
+            .filter(|r| r.url_id == row.url_id && r.element == row.element)
         {
             last.candidates.push(StoredCandidate {
-                index: u32::try_from(candidate).unwrap_or(u32::MAX),
-                value: value.unwrap_or_default(),
-                length: u32_of(&meta["length"]).unwrap_or(0),
-                pixel_width: u32_of(&meta["pixel_width"]),
-                valid: status == "valid",
-                violations: strings(&meta["violations"]),
-                round: u32_of(&meta["round"]).unwrap_or(1),
+                index: u32::try_from(row.candidate).unwrap_or(u32::MAX),
+                value: row.value.unwrap_or_default(),
+                length: u32_col(row.length).unwrap_or(0),
+                pixel_width: u32_col(row.pixel_width),
+                valid: row.status == "valid",
+                violations: strings_of(row.violations.as_deref()),
+                round: u32_col(row.round).unwrap_or(1),
             });
         }
     }
@@ -389,8 +401,10 @@ fn assemble(rows: Vec<RawRow>) -> Vec<ElementRecord> {
 }
 
 const SELECT: &str =
-    "SELECT url_id, element, candidate, value, status, violations_json, review_status, \
-    accepted_value, model, request_id FROM ai_suggestions";
+    "SELECT url_id, element, candidate, value, status, violations_json, review_status, accepted_value, model, \
+    request_id, length, pixel_width, round, provisional, generated_at, display_order, selected, focus, rounds, run_id, \
+    accepted_length, accepted_pixel_width, accepted_violations_json, accepted_origin, accepted_candidate, accepted_at \
+    FROM ai_suggestions";
 
 fn query(
     conn: &Connection,
@@ -400,18 +414,34 @@ fn query(
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt
         .query_map(p, |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-                r.get(6)?,
-                r.get(7)?,
-                r.get(8)?,
-                r.get(9)?,
-            ))
+            Ok(RawRow {
+                url_id: r.get(0)?,
+                element: r.get(1)?,
+                candidate: r.get(2)?,
+                value: r.get(3)?,
+                status: r.get(4)?,
+                violations: r.get(5)?,
+                review: r.get(6)?,
+                accepted_value: r.get(7)?,
+                model: r.get(8)?,
+                request_id: r.get(9)?,
+                length: r.get(10)?,
+                pixel_width: r.get(11)?,
+                round: r.get(12)?,
+                provisional: r.get(13)?,
+                generated_at: r.get(14)?,
+                display_order: r.get(15)?,
+                selected: r.get(16)?,
+                focus: r.get(17)?,
+                rounds: r.get(18)?,
+                run_id: r.get(19)?,
+                accepted_length: r.get(20)?,
+                accepted_pixel_width: r.get(21)?,
+                accepted_violations: r.get(22)?,
+                accepted_origin: r.get(23)?,
+                accepted_candidate: r.get(24)?,
+                accepted_at: r.get(25)?,
+            })
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)

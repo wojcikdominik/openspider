@@ -4,7 +4,7 @@
 //!
 //! Die Daten stehen in `ai_suggestions` (Zeilenaufbau siehe `os_store::ai::suggestions`): `candidate = 0` ist der
 //! Elementeintrag, `candidate ≥ 1` die Kandidaten in Antwortreihenfolge; `Suggestion 1` ist der gewählte bzw. sichtbare
-//! Kandidat (`$.order[0]` im Elementeintrag), danach folgen die übrigen in Antwortreihenfolge. Der Tab ist nur mit
+//! Kandidat (`display_order[0]` im Elementeintrag), danach folgen die übrigen in Antwortreihenfolge. Der Tab ist nur mit
 //! eingeschaltetem Schalter „KI (Vorschau)“ sichtbar (os-app `commands::ai_preview`).
 use std::sync::OnceLock;
 
@@ -52,7 +52,7 @@ fn record(element: &str, expr: &str) -> String {
 /// SQL der Anzeigeposition `slot` (1 …): Position 1 ist `$.order[0]`, danach die übrigen in Antwortreihenfolge.
 fn candidate(element: &str, slot: usize, expr: &str) -> String {
     let first = format!(
-        "(SELECT json_extract(r.violations_json, '$.order[0]') FROM ai_suggestions r \
+        "(SELECT json_extract(r.display_order, '$[0]') FROM ai_suggestions r \
          WHERE r.url_id = u.id AND r.element = '{element}' AND r.candidate = 0)"
     );
     if slot == 1 {
@@ -90,13 +90,13 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
         ));
         columns.push(ColumnDef::dynamic(
             &format!("{p} Suggestion {k} Length"),
-            &candidate(e.id, k, "json_extract(c.violations_json, '$.length')"),
+            &candidate(e.id, k, "c.length"),
             ColumnKind::Int,
             shown,
         ));
         columns.push(ColumnDef::dynamic(
             &format!("{p} Suggestion {k} Pixel Width"),
-            &candidate(e.id, k, "json_extract(c.violations_json, '$.pixel_width')"),
+            &candidate(e.id, k, "c.pixel_width"),
             ColumnKind::Int,
             shown,
         ));
@@ -117,10 +117,7 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
     // AI-071: Status und Kandidat 1 sind bis zum Nachlauf vorläufig.
     columns.push(ColumnDef::dynamic(
         &format!("{p} Suggestion Provisional"),
-        &record(
-            e.id,
-            "COALESCE(json_extract(r.violations_json, '$.provisional'), 0)",
-        ),
+        &record(e.id, "r.provisional"),
         ColumnKind::Bool,
         false,
     ));
@@ -128,7 +125,7 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
         &format!("{p} Suggestion Violations"),
         &record(
             e.id,
-            "(SELECT group_concat(j.value, '; ') FROM json_each(r.violations_json, '$.violations') j)",
+            "(SELECT group_concat(j.value, '; ') FROM json_each(r.violations_json) j)",
         ),
         ColumnKind::Text,
         visible,

@@ -94,9 +94,20 @@ CREATE TABLE ai_suggestions (
  id INTEGER PRIMARY KEY, url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
  element TEXT NOT NULL, candidate INTEGER NOT NULL CHECK(candidate >= 0), value TEXT,
  status TEXT NOT NULL, violations_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(violations_json)),
- review_status TEXT NOT NULL DEFAULT 'unreviewed', accepted_value TEXT, model TEXT,
- request_id INTEGER REFERENCES ai_requests(id), UNIQUE(url_id, element, candidate)
+ review_status TEXT NOT NULL DEFAULT 'open' CHECK(review_status IN ('open','accepted','edited','rejected')),
+ accepted_value TEXT, model TEXT, request_id INTEGER REFERENCES ai_requests(id),
+ length INTEGER CHECK(length >= 0), pixel_width INTEGER CHECK(pixel_width >= 0), round INTEGER CHECK(round >= 1),
+ provisional INTEGER NOT NULL DEFAULT 0 CHECK(provisional IN (0,1)), generated_at TEXT,
+ display_order TEXT CHECK(display_order IS NULL OR json_valid(display_order)), selected INTEGER, focus TEXT,
+ rounds INTEGER NOT NULL DEFAULT 0 CHECK(rounds >= 0), run_id INTEGER REFERENCES ai_runs(id),
+ accepted_length INTEGER CHECK(accepted_length >= 0), accepted_pixel_width INTEGER CHECK(accepted_pixel_width >= 0),
+ accepted_violations_json TEXT CHECK(accepted_violations_json IS NULL OR json_valid(accepted_violations_json)),
+ accepted_origin TEXT CHECK(accepted_origin IS NULL OR accepted_origin IN ('ai','edited')),
+ accepted_candidate INTEGER, accepted_at TEXT,
+ UNIQUE(url_id, element, candidate)
 );
+-- ai_suggestions (AI-070 … AI-076; M4-N01 B15, K4-34 a): candidate = 0 Elementeintrag (provisional … accepted_*),
+-- candidate >= 1 Kandidat (length, pixel_width, round); violations_json nur die Verstöße (JSON-Liste).
 CREATE TABLE ai_redirect_map (
  id INTEGER PRIMARY KEY, source_address TEXT NOT NULL, target_address TEXT, confidence REAL,
  candidates_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(candidates_json)),
