@@ -112,13 +112,17 @@ pub async fn replace_allowed(app: &App, ctx: &CallCtx) -> Result<(), CmdError> {
             .ops()
             .active_statuses()
             .iter()
-            .any(|op| op.label_key != crate::commands::ai_run::OP_LABEL)
+            .any(|op| {
+                op.label_key != crate::commands::ai_run::OP_LABEL
+                    && op.label_key != crate::commands::ai_suggest::OP_LABEL
+            })
     {
         return Err(super::busy());
     }
     // M4-D05 (08 AI-020 [M4], Nachtrag K4-13): Ein laufender KI-Lauf sperrt das Schließen bzw. Ersetzen der Crawl-Datei
     // nicht; `close` bricht seine laufenden Requests ab (Einträge `Pending`, keine Protokollzeile, Reservierung
-    // verfällt). Andere Operationen behalten ihre Sperre.
+    // verfällt). Das gilt für Entscheidungs- und Vorschlagsläufe (M4-N01 Teil 4, C5). Andere Operationen behalten ihre
+    // Sperre.
     if let Some(s) = app.sessions().current(&ctx.window) {
         // Foreign sessions can be detached, but an owned engine must first stop.
         if s.engine
