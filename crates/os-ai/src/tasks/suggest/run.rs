@@ -8,7 +8,7 @@
 //! Cache-Eintrag und Elementeintrag in einer Transaktion ([`SuggestStore::commit`]), danach `BudgetLedger::settle`.
 //! Wiederholungen, Timeouts und der Schutzschalter laufen über [`Limiter::run_classified`] (nur eine Antwort mit Inhalt
 //! setzt zurück, Refusals sind neutral, AI-017 Nachtrag 26.11.2026). Nach Abschluss aller URLs läuft der Nachlauf der
-//! Dublettenprüfung (AI-071 Stufe 2) ohne Request; bis dahin sind die Einträge vorläufig.
+//! Dublettenprüfung (AI-071 Stufe 2) über die Einträge des Laufs ohne Request; bis dahin sind die Einträge vorläufig.
 //!
 //! Lebenszyklus (AI-020, Nachtrag 26.11.2026): Vor dem Senden sind alle Einträge `Pending`. Nach [`RunControl::stop`]
 //! (Pause bzw. „Gestoppt (endgültig)“) geht kein weiterer Request hinaus; laufende werden abgewartet und übernommen,
@@ -29,7 +29,7 @@ use os_store::ai::requests::{RequestDetails, RequestRecord};
 use os_store::ai::suggestions::{ElementRecord, StoredCandidate, SuggestionCommit};
 use serde_json::{json, Value};
 
-use super::dedupe::{post_pass, select, SiteIndex};
+use super::dedupe::{post_pass, post_pass_run, select, SiteIndex};
 use super::element::Element;
 use super::limits::{ElementLimits, SuggestOptions};
 use super::prompt::{self, PromptContext, PROMPT_VERSION};
@@ -255,6 +255,8 @@ pub struct RunSummary {
     /// Endstatus je Eintrag.
     pub statuses: BTreeMap<String, usize>,
     pub stopped: bool,
+    /// URLs des Laufs (Geltungsbereich ohne übernommene URLs), aufsteigend nach Adresse.
+    pub url_ids: Vec<i64>,
 }
 
 /// Fehler, der einen Lauf gar nicht erst starten lässt.
@@ -491,7 +493,13 @@ impl Engine<'_> {
         halt.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
-    /// Führt den Lauf eines Elements aus und schließt mit dem Nachlauf ab.
+    /// Führt den Lauf eines Elements aus und schließt mit dem Nachlauf ab (AI-071, Nachträge K4-32 und K4-33).
+    ///
+    /// URLs, deren Element übernommen ist (`Accepted`/`Edited`), bleiben außen vor: kein Request, kein Eintrag des Laufs,
+    /// alles unverändert. Endet der Lauf regulär (Warteschlange leer, auch nach erreichtem Budget bzw. Kontingentsperre),
+    /// folgt der Nachlauf über die Einträge des Laufs ([`post_pass_run`]). Nach [`RunControl::stop`] folgt hier **kein**
+    /// Nachlauf: Ob das Ende ein Stoppen (Nachlauf über [`finish_run`]) oder eine Pause bzw. ein Abbruch ist (kein
+    /// Nachlauf, Einträge bleiben vorläufig), entscheidet der Laufrahmen an seinem Ende-Pfad.
     pub async fn run(&self, job: &ElementJob<'_>) -> Result<RunSummary, RunError> {
         if !self.switch.is_on() {
             return Err(RunError::PreviewOff);
@@ -500,7 +508,17 @@ impl Engine<'_> {
             .options
             .validated()
             .map_err(|e| RunError::Options(e.to_string()))?;
-        let mut pages: Vec<&PageInput> = job.pages.iter().collect();
+        let existing = self
+            .store
+            .load_all(job.element)
+            .await
+            .map_err(RunError::Store)?;
+        let skipped = super::estimate::taken_over_ids(&existing);
+        let mut pages: Vec<&PageInput> = job
+            .pages
+            .iter()
+            .filter(|p| !skipped.contains(&p.url_id))
+            .collect();
         pages.sort_by(|a, b| a.address.as_bytes().cmp(b.address.as_bytes()));
         pages.dedup_by_key(|p| p.url_id);
         let ids: Vec<i64> = pages.iter().map(|p| p.url_id).collect();
@@ -524,18 +542,22 @@ impl Engine<'_> {
         };
         join_all((0..workers).map(|_| worker()).collect()).await;
         let stopped = self.control.is_stopped();
-        let mut records = self
-            .store
-            .load_all(job.element)
-            .await
-            .map_err(RunError::Store)?;
-        if !stopped {
-            records = post_pass(records, job.index, options.rules.duplicates);
+        let records = if stopped {
             self.store
-                .save_all(records.clone())
+                .load_all(job.element)
                 .await
-                .map_err(RunError::Store)?;
-        }
+                .map_err(RunError::Store)?
+        } else {
+            finish_run(
+                self.store,
+                job.element,
+                &ids,
+                job.index,
+                options.rules.duplicates,
+            )
+            .await
+            .map_err(RunError::Store)?
+        };
         let mut statuses = BTreeMap::new();
         for r in records.iter().filter(|r| ids.contains(&r.url_id)) {
             *statuses.entry(r.status.clone()).or_insert(0) += 1;
@@ -547,6 +569,7 @@ impl Engine<'_> {
             cache_hits,
             statuses,
             stopped,
+            url_ids: ids,
         })
     }
 
@@ -1052,7 +1075,29 @@ impl Engine<'_> {
     }
 }
 
-/// Nachlauf ohne Request (AI-071 Stufe 2) für alle Einträge eines Elements, z. B. nach einer Neuprüfung.
+/// Nachlauf ohne Request (AI-071 Stufe 2) am Ende eines Laufs über dessen Einträge `url_ids` (AI-071, Nachträge
+/// K4-32 und K4-33; [`post_pass_run`]): regulär am Ende von [`Engine::run`], nach dem Stoppen durch den Laufrahmen
+/// (laufende Requests sind übernommen). Schreibt nur die Einträge des Laufs; Rückgabe: alle Einträge des Elements.
+pub async fn finish_run(
+    store: &dyn SuggestStore,
+    element: Element,
+    url_ids: &[i64],
+    index: &SiteIndex,
+    duplicates: bool,
+) -> Result<Vec<ElementRecord>, String> {
+    let run: std::collections::BTreeSet<i64> = url_ids.iter().copied().collect();
+    let records = post_pass_run(store.load_all(element).await?, &run, index, duplicates);
+    let changed: Vec<ElementRecord> = records
+        .iter()
+        .filter(|r| run.contains(&r.url_id) && !super::dedupe::taken_over(r))
+        .cloned()
+        .collect();
+    store.save_all(changed).await?;
+    Ok(records)
+}
+
+/// Nachlauf ohne Request (AI-071 Stufe 2) für alle Einträge eines Elements, z. B. nach einer Neuprüfung (AI-075,
+/// Nachtrag 28.11.2026; übernommene Werte reserviert, ihre Einträge unverändert).
 pub async fn finish(
     store: &dyn SuggestStore,
     element: Element,
