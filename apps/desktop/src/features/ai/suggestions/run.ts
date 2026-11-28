@@ -4,12 +4,7 @@
 // `ai.suggestRun` mit `confirmed: true`. Ohne „Bestätigen“ bzw. „Starten“ geht kein Request hinaus. Meldungen der Ablehnung
 // (unterbrochener bzw. fremd geführter Crawl, Schalter aus) über `runMessage` wie beim KI-Lauf.
 import { client } from "../../../ipc/client";
-import { toCmdError } from "../../../ipc/errors";
-import type { OpHandle } from "../../../ipc/gen/OpHandle";
-import { requestConsent } from "../consent/ConsentDialog";
-import { requestCostConfirmation } from "../cost/EstimateDialog";
-import { runMessage, useAiRunMessage, type AiRunStart } from "../run";
-import { aiApi } from "../settings/api";
+import { startAiRun, type AiRunStart } from "../run";
 import type { ElementId } from "./model";
 
 /** Geltungsbereich eines Vorschlagslaufs (AI-070). */
@@ -28,23 +23,10 @@ export interface SuggestRunArgs {
   sample?: number | null;
 }
 
-/** Startet einen Vorschlagslauf über die Crawl-Datei des Fensters (nach dem Crawl bzw. in der Pause). */
-export async function startSuggestRun(args: SuggestRunArgs = { tasks: ["suggest-title"] }): Promise<AiRunStart> {
-  useAiRunMessage.setState({ message: null, error: null });
-  try {
-    // Meldet die Schätzer im Kern an (Lesezugriff, sendet nichts).
-    await aiApi.budget();
-    await client.invoke("ai.suggestPlan", { tasks: args.tasks, elements: args.elements ?? [], scope: args.scope ?? { kind: "default" } });
-    if (!(await requestConsent())) return { state: "declined", step: "consent" };
-    if (!(await requestCostConfirmation({ tasks: args.tasks, sample: args.sample ?? null, budgetMicroUsd: null }))) {
-      return { state: "declined", step: "confirmation" };
-    }
-    const op = await client.invoke<OpHandle>("ai.suggestRun", { ...args, confirmed: true });
-    return { state: "started", op };
-  } catch (e) {
-    const error = toCmdError(e);
-    const message = runMessage(error);
-    useAiRunMessage.setState({ message, error });
-    return { state: "failed", error, message };
-  }
+/** Startet einen Vorschlagslauf über die Crawl-Datei des Fensters (nach dem Crawl bzw. in der Pause); über
+ * {@link startAiRun} mit `ai.suggestRun`, vorbereitet durch `ai.suggestPlan` (meldet die Schätzer an). */
+export function startSuggestRun(args: SuggestRunArgs = { tasks: ["suggest-title"] }): Promise<AiRunStart> {
+  return startAiRun(args, "ai.suggestRun", {
+    prepare: () => client.invoke("ai.suggestPlan", { tasks: args.tasks, elements: args.elements ?? [], scope: args.scope ?? { kind: "default" } }),
+  });
 }
