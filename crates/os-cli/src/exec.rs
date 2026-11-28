@@ -136,6 +136,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
     // INTEG-017 / OUT-201: credentials are validated against the host's store before any crawl.
     if plan.resume || !matches!(plan.source, Source::Load { .. }) {
         preflight_apis(plan, rep)?;
+        warn_segment_questions(plan, rep);
     }
 
     let crawled = match (&plan.source, plan.resume) {
@@ -405,6 +406,29 @@ fn deps_with_apis(plan: &Plan, id: Option<CrawlId>, hook: FinishedHook) -> Engin
     value.ai_queue = os_ai::run::standalone_queue(&plan.paths.settings, "cli", value.clock.clone());
     value
 }
+/// 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Die CLI hat in 1.1 keinen KI-Lauf nach dem Crawl; aktive Fragen mit
+/// Segment-Bereich bleiben ohne Einträge. Startet ein Crawl mit solchen Fragen (Schalter „KI (Vorschau)“ an), steht eine
+/// Warnzeile auf stderr. Sie zählt nicht für `--strict` (Exit-Code wie ohne die Frage).
+fn warn_segment_questions(plan: &Plan, rep: &Reporter) {
+    let on = os_model::settings::AppSettings::load(&plan.paths.settings)
+        .is_ok_and(|s| os_ai::PreviewSwitch::from_settings(&s).is_on());
+    if !on {
+        return;
+    }
+    let ids: Vec<String> = os_ai::run::items::active_questions(&plan.config, &[])
+        .0
+        .into_iter()
+        .filter(|q| q.def.scope().segment.is_some())
+        .map(|q| q.def.id)
+        .collect();
+    if !ids.is_empty() {
+        rep.info(format!(
+            "Warnung: Fragen mit Segment-Bereich laufen in der CLI in dieser Version nicht und bleiben ohne Einträge: {}",
+            ids.join(", ")
+        ));
+    }
+}
+
 fn preflight_apis(plan: &Plan, rep: &Reporter) -> Result<(), CliError> {
     let ctx = os_integrations::ApiCtx {
         cfg: plan.config.clone(),
