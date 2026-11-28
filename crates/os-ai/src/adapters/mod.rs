@@ -4,3 +4,4 @@ pub mod ollama;
 pub mod openai_decisions;
 pub mod openai_responses;
 pub mod openrouter;
+pub mod shared;

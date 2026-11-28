@@ -17,6 +17,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::adapters::anthropic::reasoning;
+use crate::adapters::shared::elapsed_ms;
 use crate::limits::{AttemptFailure, FinalError, Limiter, RequestSpec};
 use crate::provider::{
     resolve_reasoning_level, AiProvider, Capabilities, CapabilitySource, Input, Model,
@@ -482,7 +483,7 @@ impl AiProvider for OpenAiResponses {
                 usage: reply.usage.unwrap_or_default(),
                 refusal,
                 provider_request_id: reply.provider_request_id,
-                duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                duration_ms: elapsed_ms(started),
             })
         })
     }

@@ -25,6 +25,7 @@ use crate::adapters::openai_responses::image::{
 use crate::adapters::openai_responses::{
     list_models, parse_usage, CapabilityLookup, OpenAiHttp, RequestMeta, PROVIDER_ID,
 };
+use crate::adapters::shared::elapsed_ms;
 use crate::cost::{tokens, Rates, RequestOutcome};
 use crate::limits::{AttemptFailure, Limiter, RequestSpec};
 use crate::provider::{
@@ -551,7 +552,7 @@ impl AiProvider for OpenAiDecisions {
                 usage: combine_usage(usages).unwrap_or_default(),
                 refusal,
                 provider_request_id: request_id,
-                duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                duration_ms: elapsed_ms(started),
             })
         })
     }
