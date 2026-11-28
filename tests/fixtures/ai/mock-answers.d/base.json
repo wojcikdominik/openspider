@@ -8,7 +8,7 @@
     "default": {
       "ok": true
     },
-    "page-type": {
+    "page_type": {
       "type": "choice",
       "choice": "product",
       "probabilities": [

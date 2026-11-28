@@ -83,3 +83,41 @@ async fn openai_legacy_quota_form() {
     assert_eq!(e["type"], "insufficient_quota");
     assert_eq!(e["code"], "credit_balance_exhausted");
 }
+
+// spec: AI-030 [M4]
+// spec: INTEG-019 [M4]
+// M4-N01 B2: Die Seitentyp-Antwort steht in `base.json` unter dem gesendeten Fragennamen `page_type` (AI-030: `-` → `_`);
+// ein Mock nur mit `base.json` liefert sie.
+#[tokio::test]
+async fn base_fragment_alone_answers_page_type_under_the_sent_name() {
+    let dir = std::env::temp_dir().join(format!(
+        "os-testsite-base-only-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        os_testsite::fixtures_root()
+            .join("ai")
+            .join("mock-answers.d")
+            .join("base.json"),
+        dir.join("base.json"),
+    )
+    .unwrap();
+    let mock = AiMock::from_fragments(&dir).unwrap();
+    let s = MockServer::start(mock.registrations()).await.unwrap();
+    let body = json!({"model":"gpt-6-luna","input":"Seite MOCK-ID:product-1",
+        "questions":[{"name":"page_type","type":"choice","instructions":"Which type?",
+            "choices":[{"value":"product","description":"p"},{"value":"other","description":"o"}]}]})
+    .to_string();
+    let r = call(&s, "POST", "/openai/v1/decisions", "ok", &body).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(r.status, 200);
+    let answer = &json_of(&r)["answers"][0];
+    assert_eq!(answer["name"], "page_type");
+    assert_eq!(answer["choice"], "product");
+    assert_eq!(answer["probabilities"][0]["probability"], json!(0.93));
+}

@@ -38,7 +38,7 @@ fn json_of(r: &Resp) -> Value {
 
 fn decisions_body(marker: &str) -> String {
     json!({"model":"gpt-6-luna","input":format!("Page MOCK-ID:{marker}"),
-        "questions":[{"name":"page-type","type":"choice","instructions":"Which type?",
+        "questions":[{"name":"page_type","type":"choice","instructions":"Which type?",
             "choices":[{"value":"product","description":"p"},{"value":"other","description":"o"}]}]})
     .to_string()
 }
