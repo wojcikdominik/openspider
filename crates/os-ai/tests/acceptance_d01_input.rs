@@ -282,7 +282,7 @@ async fn ai032_big_image_is_sent_as_2048x1365() {
         "subject": "image",
         "inputs": ["image", "alt"]
     }));
-    let items = [s::image(1, s::PNG_HEAD_3000X2000.to_vec(), "Big", "")];
+    let items = [s::image(1, s::decodable_image_3000x2000(), "Big", "")];
     bench.run(&[s::active(q)], &items, s::options()).await;
     let bodies = bench.mock.bodies(s::DECISIONS);
     assert_eq!(bodies.len(), 1);
