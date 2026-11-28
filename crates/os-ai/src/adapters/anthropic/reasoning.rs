@@ -1,10 +1,10 @@
 //! Parameterformen der Reasoning-Stufe je Anbieter (AI-002, AI-003, AI-005, Nachtrag 24.11.2026, Q00-H1) – die eine
-//! Stelle, an der die live noch nicht belegten Formen stehen (V-A6, Prüfung in M4-Q00b):
+//! Stelle, an der diese Formen stehen (V-A6, belegt durch Q00b (25.11.2026)):
 //!
 //! - Anthropic `thinking: {"type": "disabled"}` bzw. `{"type": "adaptive"}` (Form nach der öffentlichen Anthropic-Doku
-//!   „Extended thinking“/„Adaptive thinking“ zum Bauzeitpunkt; die Probe Q00 hat `thinking` nie gesendet).
+//!   „Extended thinking“/„Adaptive thinking“; Form belegt durch Q00b (25.11.2026), Wirkung offen bis Q02).
 //! - OpenAI Responses und OpenRouter `reasoning: {"effort": <wert>}` mit `off` → `"none"` (OpenAI-Doku „Reasoning
-//!   models“ zum Bauzeitpunkt; ob die Responses API `"none"` für `gpt-6-luna` annimmt, ist nicht live belegt).
+//!   models“; `"none"` für `gpt-6-luna` belegt durch Q00b (25.11.2026), 0 Reasoning-Tokens).
 //!
 //! Welche Stufen ein Modell hat und welche effektive Stufe gilt, entscheiden die Adapter mit
 //! [`crate::provider::resolve_reasoning_level`]; hier stehen nur die Formen.

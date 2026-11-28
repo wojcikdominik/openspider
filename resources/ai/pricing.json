@@ -37,7 +37,7 @@
         "vision": true,
         "batch": true
       },
-      "note": "Preisseite (Standard, Short/Long context, Batch 50 %): 0,10/0,50, Cached input 0,01, 30m cache write 0,125; Long context (Seite: >272K Eingabe; Schwelle 272.000 nach AI-010, Abweichung um 1 Token im Bericht K4-20) 0,20/0,75/0,02/0,25. Regionalzuschlag 10 % für Modelle ab 05.03.2026 (Wissensstand 18.05.2026 laut Modellseite). reasoning_efforts, max_output_tokens, Fähigkeiten: https://developers.openai.com/api/docs/models/gpt-6-luna."
+      "note": "Preisseite (Standard, Short/Long context, Batch 50 %): 0,10/0,50, Cached input 0,01, 30m cache write 0,125; Long context (Seite: >272K Eingabe; Schwelle 272.000 nach AI-010, Abweichung um 1 Token im Bericht K4-20) 0,20/0,75/0,02/0,25. Regionalzuschlag 10 % für Modelle ab 05.03.2026 (Wissensstand 18.05.2026 laut Modellseite). reasoning_efforts, max_output_tokens, Fähigkeiten: https://developers.openai.com/api/docs/models/gpt-6-luna. reasoning_efforts live bestätigt durch Q00b (25.11.2026)."
     },
     {
       "provider": "openai",
