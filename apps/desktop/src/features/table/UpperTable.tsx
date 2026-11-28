@@ -144,13 +144,19 @@ function RegularUpperTable() {
   // UI-030/UI-012: the detail pane follows the table selection (A01-02). Only explicit URL ids are published;
   // a select-all stays a table concern and the detail pane shows its focus row.
   const selected = controller.selection;
+  // M4-N01 C17: an unchanged table selection (same ids, focus, tab and crawl, e.g. a new but equal selection object) is
+  // not published again, so a selection the detail pane received directly (e.g. from a tab panel) stays.
+  const publishedSelection = useRef<string | undefined>(undefined);
   useEffect(() => {
     const ids = selected.value.kind === "ids" ? selected.value.ids : selected.focus !== undefined ? [selected.focus] : [];
     // fix-sel: the crawl of the rows the selection was made in (the window's crawl for views without that name).
     const selectionCrawl = sourceCrawl ?? crawlId;
+    const key = JSON.stringify([ids, selected.focus ?? null, tabs.active, selectionCrawl ?? null]);
+    if (publishedSelection.current === key) return;
+    publishedSelection.current = key;
     setDetailSelection({ urlIds: ids, ...(selected.focus !== undefined ? { focus: selected.focus } : {}), topTab: tabs.active, ...(selectionCrawl ? { crawlId: selectionCrawl } : {}) });
   }, [selected, tabs.active, crawlId, sourceCrawl]);
-  useEffect(() => () => setDetailSelection({ urlIds: [] }), []);
+  useEffect(() => () => { publishedSelection.current = undefined; setDetailSelection({ urlIds: [] }); }, []);
   useEffect(() => {
     void columnState.load(tabs.active).catch(fail);
   }, [tabs.active, crawlId]);
