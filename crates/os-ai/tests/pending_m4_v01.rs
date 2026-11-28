@@ -30,7 +30,7 @@ fn rule_six_uses_the_style_rules() {
 // „Vorschläge erzeugen“ in der App: Kostenvoranschlag-Dialog mit den Zahlen aus `ai.suggestRun` (Antwort `state =
 // confirmationRequired`, Kern `tasks::suggest::estimate`), „Starten“ sendet den Lauf, „Abbrechen“ nichts.
 #[test]
-#[ignore = "wartet auf M4-U01: Dialog Kostenvoranschlag und Bestätigung vor dem Vorschlagslauf"]
+#[ignore = "wartet auf M4-N01: Dialog Kostenvoranschlag und Bestätigung vor dem Vorschlagslauf (Anbindung an startAiRun)"]
 fn app_run_asks_for_cost_confirmation() {
     unimplemented!("M4-U01");
 }
@@ -40,7 +40,7 @@ fn app_run_asks_for_cost_confirmation() {
 // Vorschlagslauf; ohne Einwilligung `Pending (consent)` (Kern: suggest_mock.rs
 // `without_consent_entries_wait_for_consent_and_nothing_is_sent`).
 #[test]
-#[ignore = "wartet auf M4-U01: Einwilligung aus dem App-Speicher für ai.suggestRun"]
+#[ignore = "wartet auf M4-N01: Einwilligung aus dem App-Speicher für ai.suggestRun (Anbindung an den Laufrahmen)"]
 fn app_run_uses_the_stored_consent() {
     unimplemented!("M4-U01");
 }
@@ -61,7 +61,7 @@ fn app_run_against_the_mock() {
 // Standard-Geltungsbereich mit `Title Not Matching Content (AI)` bzw. `Meta Description Not Matching Content (AI)`
 // aus den Antworten von AI-054/AI-055 (Antwortformat von M4-D01; heute gelesen als `false` bzw. `{"value": false}`).
 #[test]
-#[ignore = "wartet auf M4-N01: Antwortformat der Fragen title-matches-content und meta-description-matches-content"]
+#[ignore = "wartet auf M4-D03: Antwortformat der Fragen title-matches-content und meta-description-matches-content (AI-054/AI-055)"]
 fn default_scope_includes_ai_mismatch_filters() {
     unimplemented!("M4-N01");
 }

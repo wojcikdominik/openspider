@@ -203,6 +203,6 @@ test("Prüfbereich ohne kritische Barrierefreiheitsfehler", async ({ app }) => {
 // Platzhalter (Plan M4 E4) für das Zusammenspiel mit Kostenvoranschlag/Einwilligung (M4-U01) und der Ausführung in der App
 // (M4-N01).
 // spec: AI-070 [M4]
-test.fixme("wartet auf M4-U01: Kostenvoranschlag-Dialog vor dem Vorschlagslauf und Start nach Bestätigung", async () => {});
+test.fixme("wartet auf M4-N01: Kostenvoranschlag-Dialog vor dem Vorschlagslauf und Start nach Bestätigung", async () => {});
 // spec: AI-071 [M4]
 test.fixme("wartet auf M4-N01: Vorschlagslauf aus der App gegen den ai-mock füllt den Tab AI Suggestions", async () => {});
