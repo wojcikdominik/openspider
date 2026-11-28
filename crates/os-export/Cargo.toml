@@ -10,7 +10,7 @@ authors.workspace = true
 
 [dependencies]
 pulldown-cmark.workspace = true
-image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+image.workspace = true
 fancy-regex.workspace = true
 toml.workspace = true
 

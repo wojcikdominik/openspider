@@ -23,6 +23,8 @@ sha2.workspace = true
 whatlang.workspace = true
 # Reproducible sampling in M4-C01.
 rand.workspace = true
+# M4-N01 (A1, AI-032): Verkleinerung großer Bilder vor dem Senden.
+image = { workspace = true, features = ["gif", "webp"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
