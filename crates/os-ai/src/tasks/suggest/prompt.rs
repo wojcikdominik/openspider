@@ -4,24 +4,19 @@ use super::element::Element;
 use super::limits::ElementLimits;
 use super::validate::describe;
 use os_store::ai::suggestions::StoredCandidate;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 /// Version der Vorlage (`definition_version`, AI-015/AI-014).
 pub const PROMPT_VERSION: &str = "1.0.0";
 
+/// Antwortschema als Datei, `resources/ai/schemas/suggest-candidates.schema.json` (CI-Test AI-021 über alle Schemas
+/// unter `resources/ai/schemas/`).
+pub const SCHEMA_JSON: &str =
+    include_str!("../../../../../resources/ai/schemas/suggest-candidates.schema.json");
+
 /// Antwortschema (strikter Modus: alle Properties in `required`, `additionalProperties: false`, AI-021).
 pub fn schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "candidates": {
-                "type": "array",
-                "items": {"type": "string"}
-            }
-        },
-        "required": ["candidates"],
-        "additionalProperties": false
-    })
+    serde_json::from_str(SCHEMA_JSON).expect("suggest-candidates.schema.json ist gültiges JSON")
 }
 
 /// Kontext eines Requests außerhalb der gesendeten Seitenfelder.
@@ -99,6 +94,7 @@ pub fn repair_feedback(previous: &[&StoredCandidate], n: u8) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     // spec: AI-021 [M4]
     // Das Vorschlagsschema ist mit dem strikten Modus der Anbieter verträglich.
@@ -106,6 +102,26 @@ mod tests {
     fn schema_is_strict() {
         assert!(crate::schema::strict_violations(&schema()).is_empty());
         assert!(crate::schema::ResponseSchema::new(schema()).is_ok());
+    }
+
+    // spec: AI-021 [M4]
+    // Das Schema kommt aus der Datei unter `resources/ai/schemas/` und ist inhaltlich das bisherige (Verhalten und
+    // Cache-Schlüssel unverändert).
+    #[test]
+    fn schema_comes_from_the_resource_file_unchanged() {
+        let expected = json!({
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {"type": "string"}
+                }
+            },
+            "required": ["candidates"],
+            "additionalProperties": false
+        });
+        assert_eq!(schema(), expected);
+        assert_eq!(schema().to_string(), expected.to_string());
     }
 
     // spec: AI-070 [M4]
