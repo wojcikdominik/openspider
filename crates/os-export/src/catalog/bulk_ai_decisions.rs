@@ -1,4 +1,4 @@
-//! STUB(M4-D02): AI export entries, replaced by M4-D02.
+//! STUB(M4-D02a): AI export entries, replaced by M4-D02a.
 use super::{stub_run, TableEntry};
 pub fn entries() -> &'static [TableEntry] {
     ENTRIES
@@ -22,6 +22,6 @@ const ENTRIES: &[TableEntry] = &[TableEntry {
     ],
     header_fn: None,
     requires: &[],
-    owner: "M4-D02",
+    owner: "M4-D02a",
     run: stub_run,
 }];
