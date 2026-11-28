@@ -16,8 +16,21 @@ use crate::decisions::input::SubjectData;
 use crate::decisions::routing::RoutingSetting;
 use crate::policy::InputField;
 
+/// Hinweis zu einer Bildfrage (`subject = image`) im Profil, deutsch (08 AI-030, Nachtrag 28.11.2026, N01 E17,
+/// Auslegung (b)): In 1.1 laufen Bildfragen nicht; sie werden nicht abgelehnt, sind aber in keinem KI-Lauf aktiv.
+pub const IMAGE_QUESTIONS_UNSUPPORTED_DE: &str =
+    "Bildfragen werden in dieser Version nicht unterstützt";
+/// Derselbe Hinweis, englisch.
+pub const IMAGE_QUESTIONS_UNSUPPORTED_EN: &str =
+    "Image questions are not supported in this version";
+
 /// Aktive Fragen des Profils in Reihenfolge von `ai.active_questions` (nur bei `ai.enabled`), eingeschränkt auf `only`
 /// (leer = alle). Nicht auflösbare bzw. ungültige Fragen stehen in der zweiten Liste (Kennung: Meldung).
+///
+/// Bildfragen (`subject = image`) sind in 1.1 in keinem Lauf aktiv (08 AI-030, Nachtrag 28.11.2026, N01 E17, (b)):
+/// Sie stehen mit dem Hinweis [`IMAGE_QUESTIONS_UNSUPPORTED_DE`] in der zweiten Liste (`<id>: <Hinweis>`); der Start
+/// eines Laufs meldet sie damit. Das ist die einzige Stelle dieser Abweisung im Laufrahmen (in 1.2 mit AI-056 zu
+/// entfernen).
 pub fn active_questions(cfg: &CrawlConfig, only: &[String]) -> (Vec<ActiveQuestion>, Vec<String>) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
@@ -38,6 +51,9 @@ pub fn active_questions(cfg: &CrawlConfig, only: &[String]) -> (Vec<ActiveQuesti
             continue;
         };
         match format::parse(&json.to_string()) {
+            Ok(def) if def.subject == Subject::Image => {
+                errors.push(format!("{id}: {IMAGE_QUESTIONS_UNSUPPORTED_DE}"));
+            }
             Ok(def) => out.push(ActiveQuestion {
                 def,
                 routing: RoutingSetting::Automatic,
@@ -172,11 +188,15 @@ pub fn mark_unavailable(
 }
 
 /// Eine Zeile je Eintrag (08 AI-020, Nachtrag 28.11.2026 „Ein offener Eintrag ist eine Zeile“): Nach dem geordneten Ende
-/// eines Crawl-Laufs hat jede gecrawlte Seite der Grundmenge G für jede aktive Frage genau einen Eintrag. Für die Paare
-/// ohne Zeile schreibt diese Funktion den Status, den ein Lauf vor dem Senden setzt: `Skipped (scope)` bzw.
-/// `Skipped (segment)` außerhalb des Geltungsbereichs, `Skipped (input unavailable)` ohne Eingabe (siehe
+/// eines Crawl-Laufs hat jede gecrawlte Seite der Grundmenge G für jede aktive Frage ohne Segment-Bereich genau einen
+/// Eintrag. Für die Paare ohne Zeile schreibt diese Funktion den Status, den ein Lauf vor dem Senden setzt:
+/// `Skipped (scope)` außerhalb des Geltungsbereichs, `Skipped (input unavailable)` ohne Eingabe (siehe
 /// [`mark_unavailable`]), sonst `Pending` (offen, ohne Request und ohne Reservierung). Vorhandene Zeilen bleiben
 /// unverändert. Rückgabe: Zahl der neuen Zeilen.
+///
+/// Fragen mit Segment-Bereich (`scope.segment`) erhalten hier keine Zeile – auch kein `Skipped (segment)`: Während des
+/// Crawls ist die Segmentzuordnung nicht endgültig; sie haben Einträge erst nach ihrem ersten KI-Lauf nach dem Crawl
+/// (08 AI-020, Nachtrag 28.11.2026, N01 E19).
 pub fn mark_open(
     conn: &Connection,
     questions: &[ActiveQuestion],
@@ -184,10 +204,9 @@ pub fn mark_open(
 ) -> Result<usize, StoreError> {
     let unavailable = mark_unavailable(conn, questions, pages)?;
     let mut rows = Vec::new();
-    for q in questions
-        .iter()
-        .filter(|q| !q.def.is_template() && q.def.subject != Subject::Image)
-    {
+    for q in questions.iter().filter(|q| {
+        !q.def.is_template() && q.def.subject != Subject::Image && q.def.scope().segment.is_none()
+    }) {
         let version = q.def.version.to_string();
         let scope = q.def.scope();
         for page in pages {
@@ -202,9 +221,6 @@ pub fn mark_open(
                 && (!scope.indexable_only || item.indexable);
             let status = if !in_type {
                 AiStatus::SkippedScope
-            } else if scope.segment.is_some() {
-                // Segmente entstehen erst in der Analyse (Bericht M4-D05): wie der Lauf `Skipped (segment)`.
-                AiStatus::SkippedSegment
             } else {
                 AiStatus::Pending
             };

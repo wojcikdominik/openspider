@@ -132,6 +132,13 @@ impl Drop for EndGuard {
 
 /// Eingabefelder einer abgerufenen URL für die Warteschlange; `None` außerhalb der Grundmenge G (Ressourcen, externe
 /// URLs, Dateien) bzw. ohne Antwort.
+///
+/// `rendered` ist im Rendering-Modus das gerenderte DOM, aus dem `parsed` geparst wurde (08 AI-032, Nachtrag
+/// 28.11.2026, N01 E18): Der Text des Inhaltsbereichs kommt dann aus dem gerenderten HTML – für die gesendeten Felder
+/// wie für die gespeicherten KI-Eingaben, die beide aus diesen Feldern entstehen. Ohne Rendering-Modus bzw. wenn das
+/// Rendern fehlschlug (`parsed` stammt dann aus dem abgerufenen HTML) ist es `None`, und der Text kommt unverändert aus
+/// dem abgerufenen Antwortkörper.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn page_fields(
     sh_cfg: &CrawlConfig,
     pcfg: &os_parse::ParseConfig,
@@ -140,6 +147,7 @@ pub(crate) fn page_fields(
     result: &FetchResult,
     parsed: Option<&os_model::ParsedPage>,
     class: os_model::ContentClass,
+    rendered: Option<&str>,
 ) -> Option<PageAiFields> {
     if item.purpose != Purpose::Page {
         return None;
@@ -154,12 +162,19 @@ pub(crate) fn page_fields(
     let id = item.id.0;
     match parsed {
         Some(page) if class == os_model::ContentClass::Html => {
-            let content_type = resp
-                .headers
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-                .map(|(_, v)| v.as_str());
-            let (html, _) = os_parse::charset::decode(&resp.body, content_type, &resp.headers);
+            let html = match rendered {
+                Some(dom) => std::borrow::Cow::Borrowed(dom),
+                None => {
+                    let content_type = resp
+                        .headers
+                        .iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                        .map(|(_, v)| v.as_str());
+                    std::borrow::Cow::Owned(
+                        os_parse::charset::decode(&resp.body, content_type, &resp.headers).0,
+                    )
+                }
+            };
             Some(crate::ai_input::from_page(
                 id,
                 url,

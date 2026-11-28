@@ -8,7 +8,8 @@
 //!   Elternelements, höchstens 300 Zeichen).
 //! * **Nach dem Crawl** aus der Crawl-Datei ([`load_pages`]): Spalten von `urls` und `hreflang`, dazu (1) die
 //!   gespeicherten KI-Eingaben, sonst (2) aus `page_html` mit derselben Aufbereitung abgeleitet (nichts wird
-//!   nachgespeichert), sonst (3) [`InputSource::Unavailable`] (Fragen mit diesen Feldern: `Skipped (input
+//!   nachgespeichert) – im Rendering-Modus zuerst aus dem gespeicherten gerenderten DOM (OUT-045; 08 AI-032, Nachtrag
+//!   28.11.2026, N01 E18) –, sonst (3) [`InputSource::Unavailable`] (Fragen mit diesen Feldern: `Skipped (input
 //!   unavailable)`). Es wird keine Seite neu abgerufen (INTEG-008).
 //!
 //! Grundmenge G (08 Konventionen): interne Seiten-URLs ohne Ressourcen – HTML-Antworten und Antworten ohne
@@ -274,6 +275,8 @@ pub fn load_pages(path: &Path, cfg: &CrawlConfig) -> Result<Vec<PageAiFields>, S
     let hreflang = hreflang_self(&file)?;
     let pcfg = ParseConfig::from_crawl_config(cfg);
     let sd_enabled = structured_data_enabled(cfg);
+    // Im Rendering-Modus gilt überall der gerenderte Stand (08 AI-032, Nachtrag 28.11.2026, N01 E18).
+    let rendering = cfg.rendering.mode == os_model::RenderingMode::JavaScript;
     let mut out = Vec::new();
     for row in url_rows(&file)? {
         let mut fields = PageAiFields {
@@ -308,8 +311,19 @@ pub fn load_pages(path: &Path, cfg: &CrawlConfig) -> Result<Vec<PageAiFields>, S
                 .collect();
             fields.source = InputSource::Stored;
         } else if html_200 {
-            // (2) Aus gespeichertem HTML abgeleitet (nichts wird nachgespeichert).
-            if let Some(html) = os_store::queries::stored_html(&file, os_model::UrlId(row.id))? {
+            // (2) Aus gespeichertem HTML abgeleitet (nichts wird nachgespeichert); im Rendering-Modus zuerst aus dem
+            // gespeicherten gerenderten DOM (UTF-8), sonst aus `page_html`.
+            let id = os_model::UrlId(row.id);
+            let rendered = if rendering {
+                os_store::queries::stored_rendered_html(&file, id)?
+            } else {
+                None
+            };
+            let html = match rendered {
+                Some(dom) => Some(dom),
+                None => os_store::queries::stored_html(&file, id)?,
+            };
+            if let Some(html) = html {
                 if let Ok(url) = Url::parse(&row.address) {
                     let content_type = html
                         .charset

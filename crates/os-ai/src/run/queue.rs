@@ -180,10 +180,23 @@ impl AiQueueSession for Session {
 impl AiQueue for DecisionQueue {
     fn begin(&self, start: AiQueueStart) -> Option<Arc<dyn AiQueueSession>> {
         let cfg = &start.config;
-        let (questions, errors) = items::active_questions(cfg, &[]);
+        let (mut questions, errors) = items::active_questions(cfg, &[]);
         for e in &errors {
             super::note(format!("KI-Frage nicht ausführbar: {}", e));
         }
+        // Fragen mit Segment-Bereich haben während des Crawls keine Einträge und keinen Request; sie laufen erst in
+        // einem KI-Lauf nach dem Crawl (08 AI-020, Nachtrag 28.11.2026, N01 E19).
+        questions.retain(|q| {
+            let segment = q.def.scope().segment;
+            if segment.is_some() {
+                super::note(format!(
+                    "KI-Frage {} läuft erst nach dem Crawl: {}",
+                    q.def.id,
+                    super::job::SEGMENT_AFTER_CRAWL_DE
+                ));
+            }
+            segment.is_none()
+        });
         let auto = cfg.ai.auto_run.get() && !questions.is_empty();
         let store = cfg.ai.store_inputs.get();
         if !auto && !store {
