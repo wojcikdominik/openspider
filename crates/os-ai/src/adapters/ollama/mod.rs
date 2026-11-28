@@ -34,7 +34,8 @@ pub use crate::adapters::anthropic::shared::{image_input, AdapterReply};
 use crate::cost::{PriceSource, Rates};
 use crate::embeddings::{EmbedFuture, EmbeddingBatchReply, EmbeddingProvider};
 use crate::limits::{
-    AttemptFailure, Execution, FinalError, Limiter, ProviderLimits, RequestSpec, TransportCause,
+    AttemptFailure, BreakerEffect, Execution, FinalError, Limiter, ProviderLimits, RequestSpec,
+    TransportCause,
 };
 use crate::provider::{
     AiProvider, Capabilities, CapabilitySource, Input, Model, ProviderError, ProviderFuture,
@@ -680,10 +681,20 @@ impl OllamaAdapter {
         };
         let sent = AtomicU32::new(0);
         loop {
+            // AI-017 (Nachtrag 26.11.2026): Refusal und Abbruch an der Ausgabegrenze sind für den Schutzschalter
+            // neutral; nur eine andere Antwort setzt die Zählung zurück (wie bei den übrigen Adaptern).
             let mut execution = limiter
-                .run(&spec, |_| {
-                    self.guarded(entry, &sent, self.send(request, repair))
-                })
+                .run_classified(
+                    &spec,
+                    |_| self.guarded(entry, &sent, self.send(request, repair)),
+                    |reply: &AdapterReply| {
+                        if reply.is_refusal() || reply.is_output_limit() {
+                            BreakerEffect::Neutral
+                        } else {
+                            BreakerEffect::Reset
+                        }
+                    },
+                )
                 .await;
             let Err(error) = execution.result else {
                 return execution;
