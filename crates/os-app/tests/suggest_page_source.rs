@@ -9,6 +9,7 @@ mod support;
 use os_ai::tasks::suggest::Element;
 use os_app::commands::ai_suggest::{site_context, TEXT_EXCERPT_CHARS};
 use os_store::{CrawlFile, OpenMode};
+use serde_json::json;
 use support::*;
 
 /// Legt gespeichertes HTML (unkomprimiert) für die URL `path` ab.
@@ -116,25 +117,39 @@ async fn language_and_excerpt_from_stored_html() {
 }
 
 // spec: AI-070 [M4]
-// Nachtrag K4-53, zweites Kriterium (Eingaben je Seite; den Request prüft die Anbindung an den Laufrahmen, Auflage C2):
-// „KI-Eingaben speichern“ an und **ohne** gespeichertes HTML → die Eingaben für `/a/` enthalten die Seitensprache `de` aus
-// `html_lang` und einen Seitentext-Auszug mit `MOCK-ID:v01-a`; ohne
+// Nachtrag K4-53, zweites Kriterium: „KI-Eingaben speichern“ an und **ohne** gespeichertes HTML → der Request für `/a/`
+// enthält die Seitensprache `de` aus `html_lang` und einen Seitentext-Auszug mit `MOCK-ID:v01-a` (Mock-Log); ohne
 // gespeicherte KI-Eingaben und ohne gespeichertes HTML enthält er keinen Auszug, die Seitensprache stammt aus der Erkennung
 // über Title, H1 und Meta Description. Der Auszug ist höchstens 2.000 Zeichen lang; gespeicherte Eingaben haben Vorrang vor
 // gespeichertem HTML. Auslegung: „Crawl von `tests/fixtures/ai/suggest/`“ ist hier die Crawl-Datei mit den Seiten der
 // Fixture und den Eingaben, die der Crawl mit der Option an speichert (`page_ai_inputs`).
 #[tokio::test]
-async fn stored_inputs_come_first() {
+async fn stored_inputs_come_first_and_reach_the_request() {
     for inputs in [Inputs::Stored, Inputs::None] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("inputs.ospider");
         crawl(&path, inputs);
         let ctx = context(&path);
         let a = &ctx.inputs[&id_of("/a/")];
+        let mock = Mock::start().await;
+        let app = app(&dir.path().join("home"), &mock, NO_CONFIRMATION, 1);
+        open_in(&app, &path);
+        grant(&app, &[Element::Title]);
+        let op = call(
+            &app,
+            "ai.suggestRun",
+            json!({"tasks": ["suggest-title"], "scope": {"kind": "selected", "urlIds": [id_of("/a/")]}, "confirmed": true}),
+        )
+        .await
+        .unwrap();
+        result_of(&app, &op).await;
+        let bodies: Vec<String> = mock.responses().iter().map(|r| r.body.clone()).collect();
+        assert!(!bodies.is_empty());
         match inputs {
             Inputs::Stored => {
                 assert_eq!(a.language.as_deref(), Some("de"));
                 assert!(a.text.as_deref().unwrap().starts_with("MOCK-ID:v01-a"));
+                assert!(bodies[0].contains("MOCK-ID:v01-a"), "Auszug im Request");
             }
             Inputs::None => {
                 assert_eq!(a.text, None, "kein Auszug");
@@ -154,6 +169,10 @@ async fn stored_inputs_come_first() {
                         os_ai::tasks::suggest::lang::MIN_CONFIDENCE
                     ),
                     "Sprache aus der Erkennung"
+                );
+                assert!(
+                    bodies.iter().all(|b| !b.contains("MOCK-ID:")),
+                    "kein Auszug im Request"
                 );
             }
         }
