@@ -254,14 +254,7 @@ mod tests {
         mark_last_normalized(&tx).unwrap();
         tx.commit().unwrap();
 
-        let out = export_bulk(
-            &f,
-            &CrawlConfig::default(),
-            NAME,
-            dir.path(),
-            Format::Csv,
-        )
-        .unwrap();
+        let out = export_bulk(&f, &CrawlConfig::default(), NAME, dir.path(), Format::Csv).unwrap();
         assert_eq!(out.len(), 1);
         assert!(
             out[0]
@@ -316,10 +309,11 @@ mod tests {
         }
         assert!(resolve(ExportKind::Bulk, "AI Request Log").is_err());
         let tabs = list(ExportKind::Tab);
-        assert!(!tabs.iter().any(|t| t.eq_ignore_ascii_case(NAME)), "Tab-Filter AI:Request Log");
-        let clashes = crate::naming::collisions(
-            tabs.iter().chain(bulk.iter()).map(String::as_str),
+        assert!(
+            !tabs.iter().any(|t| t.eq_ignore_ascii_case(NAME)),
+            "Tab-Filter AI:Request Log"
         );
+        let clashes = crate::naming::collisions(tabs.iter().chain(bulk.iter()).map(String::as_str));
         assert!(
             !clashes.iter().any(|(file, _)| file == "ai_request_log.csv"),
             "{clashes:?}"
