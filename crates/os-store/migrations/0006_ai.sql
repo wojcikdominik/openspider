@@ -61,10 +61,11 @@ CREATE TABLE ai_requests (
  -- AI-012 (Nachtrag 26.11.2026): Ausgabeschätzung A + E ohne Korrekturfaktor (Kalibrierung Ist/Schätzung je Zeile);
  -- intern wie estimated_input_tokens, keine Exportspalte.
  estimated_output_tokens INTEGER CHECK(estimated_output_tokens >= 0),
- -- AI-033/AI-014 (Nachtrag 26.11.2026): Decisions-Antwort normiert (Summe der probabilities weicht um mehr als 0,01
- -- von 1 ab); Kennzeichen `normalized` an letzter Stelle der Exportspalte Flags.
  normalized INTEGER NOT NULL DEFAULT 0 CHECK(normalized IN (0,1))
 );
+-- ai_requests.normalized (AI-033/AI-014, Nachtrag 26.11.2026): Decisions-Antwort normiert (Summe der probabilities weicht
+-- um mehr als 0,01 von 1 ab); Kennzeichen `normalized` an letzter Stelle der Exportspalte Flags. Kommentar außerhalb von
+-- CREATE TABLE, damit er nicht in sqlite_master steht (Schema-Ausgabe des MCP ist auf 50.000 Zeichen begrenzt, E23).
 CREATE INDEX ai_requests_task ON ai_requests(task, model, timestamp);
 CREATE INDEX ai_requests_run ON ai_requests(run_id);
 CREATE TABLE ai_cache (
