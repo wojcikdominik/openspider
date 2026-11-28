@@ -908,7 +908,6 @@ async fn ai020_model_without_prices_is_skipped_price_unknown() {
 // spec: AI-033 [M4]
 // acceptance: independent
 #[tokio::test]
-#[ignore = "wartet auf M4-N01: Spalte `normalized` in `ai_requests` und Kennzeichen in `Flags` (Auflage B7)"]
 async fn ai033_normalization_is_flagged_in_the_request_log() {
     let bench = s::Bench::new(&["openai"], 1).await;
     let q = s::choice("d01t-norm-q", "Norm Q", &["a", "b", "c"], &["title"]);
