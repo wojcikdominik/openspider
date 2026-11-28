@@ -279,6 +279,9 @@ pub(super) fn success(
             None,
         );
     }
+    if let Some(r) = strict_rejection(provider, host, path, input, custom_models) {
+        return r;
+    }
     if scenario == "empty" {
         return Json(
             json!({"data":[],"models":[],"content":[],"output":[],"answers":[],"choices":[]}),
@@ -533,4 +536,111 @@ pub(super) fn success(
         result.as_object_mut().unwrap().remove("usage");
     }
     Json(result).into_response()
+}
+
+/// Werteliste von `reasoning.effort` je Modell der OpenAI Responses API (Mock; `gpt-6-luna` laut Fehlermeldung der
+/// Live-Probe Q00b vom 25.11.2026, gleich `reasoning_efforts` im Modellkatalog). Modelle ohne Liste prüft der Mock nicht.
+const OPENAI_REASONING_EFFORTS: [(&str, &[&str]); 1] = [(
+    "gpt-6-luna",
+    &["none", "low", "medium", "high", "xhigh", "max"],
+)];
+/// Alle Werte, die die Responses API für `reasoning.effort` überhaupt kennt (Fehlermeldung Q00b zu `off`).
+const OPENAI_KNOWN_EFFORTS: [&str; 7] =
+    ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// Fehlerkörper der OpenAI-API mit `code` und `param` (Form der Live-Probe Q00b).
+fn openai_invalid(code: &str, message: String, param: &str) -> Response {
+    (
+        axum::http::StatusCode::BAD_REQUEST,
+        Json(json!({"error":{"code":code,"message":message,"param":param,"type":"invalid_request_error"}})),
+    )
+        .into_response()
+}
+
+/// Ablehnungen, die die echten APIs liefern und der Mock nachbildet, damit Adapterfehler auffallen (Q00b, „Nötige
+/// Nachträge“, Absatz „Mock“; M4-N01 Auflage B3):
+/// - Anthropic: `thinking.type = "disabled"` für ein Modell, dessen Modellliste `thinking.types.disabled.supported =
+///   false` meldet → 400 `invalid_request_error` mit dem Hinweis auf `adaptive` + `effort`;
+/// - OpenAI Responses: `reasoning.effort` außerhalb der Werteliste des Modells → 400 `unsupported_value`, ein ganz
+///   unbekannter Wert → 400 `invalid_value` (`param = reasoning.effort`);
+/// - OpenAI Decisions: Parameter `store` → 400 `unknown_parameter` (`param = store`).
+fn strict_rejection(
+    provider: &str,
+    host: &str,
+    path: &str,
+    input: &Value,
+    custom_models: Option<&Value>,
+) -> Option<Response> {
+    match (provider, path) {
+        ("anthropic", "/v1/messages") => {
+            if input.pointer("/thinking/type").and_then(Value::as_str) != Some("disabled") {
+                return None;
+            }
+            let model = input.get("model").and_then(Value::as_str)?;
+            let default_catalog;
+            let catalog = match custom_models {
+                Some(catalog) => catalog,
+                None => {
+                    default_catalog = models(provider, host);
+                    &default_catalog
+                }
+            };
+            let entry = catalog
+                .get("data")
+                .and_then(Value::as_array)?
+                .iter()
+                .find(|m| m.get("id").and_then(Value::as_str) == Some(model))?;
+            let disabled = entry.pointer("/capabilities/thinking/types/disabled/supported");
+            (disabled == Some(&Value::Bool(false))).then(|| {
+                error(
+                    provider,
+                    400,
+                    "invalid_request_error",
+                    "\"thinking.type.disabled\" is not supported for this model. Use \"thinking.type.adaptive\" and \"output_config.effort\" to control thinking behavior.",
+                    None,
+                )
+            })
+        }
+        ("openai", "/v1/responses") => {
+            let effort = input.pointer("/reasoning/effort").and_then(Value::as_str)?;
+            let model = input.get("model").and_then(Value::as_str)?;
+            let (_, allowed) = OPENAI_REASONING_EFFORTS
+                .iter()
+                .find(|(id, _)| *id == model)?;
+            let quoted = |values: &[&str]| {
+                let quoted: Vec<_> = values.iter().map(|v| format!("'{v}'")).collect();
+                let (last, rest) = quoted.split_last().expect("nicht leer");
+                format!("{}, and {last}", rest.join(", "))
+            };
+            if !OPENAI_KNOWN_EFFORTS.contains(&effort) {
+                Some(openai_invalid(
+                    "invalid_value",
+                    format!(
+                        "Invalid value: '{effort}'. Supported values are: {}.",
+                        quoted(&OPENAI_KNOWN_EFFORTS)
+                    ),
+                    "reasoning.effort",
+                ))
+            } else if !allowed.contains(&effort) {
+                Some(openai_invalid(
+                    "unsupported_value",
+                    format!(
+                        "Unsupported value: '{effort}' is not supported with the '{model}' model. Supported values are: {}.",
+                        quoted(allowed)
+                    ),
+                    "reasoning.effort",
+                ))
+            } else {
+                None
+            }
+        }
+        ("openai", "/v1/decisions") => input.get("store").map(|_| {
+            openai_invalid(
+                "unknown_parameter",
+                "Unknown parameter: 'store'.".to_string(),
+                "store",
+            )
+        }),
+        _ => None,
+    }
 }
