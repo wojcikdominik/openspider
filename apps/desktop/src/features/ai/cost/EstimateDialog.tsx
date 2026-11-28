@@ -11,6 +11,7 @@ import { Dialog, DialogFooter } from "../../../ui/primitives";
 import { aiApi, type CostEstimateView, type EstimateRow, type EstimateSection, type Totals } from "../settings/api";
 import type { AiRunArgs } from "../../../ipc/gen/AiRunArgs";
 import { usd } from "./format";
+import { currentAiCrawlLock, lockHint, useAiCrawlLock } from "./lock";
 
 /** Kanonische Spalten des Abschnitts „KI“ (AI-012; `Reasoning` zwischen `Model` und `Items`, Nachtrag 24.11.2026). */
 export const AI_ESTIMATE_COLUMNS = [
@@ -44,6 +45,8 @@ export function showCostEstimate(view: CostEstimateView): Promise<boolean> {
  * (Schwelle oder 50 % des Restbudgets), erscheint der Dialog, sonst geht es ohne Dialog weiter.
  */
 export async function requestCostConfirmation(args?: AiRunArgs): Promise<boolean> {
+  // M4-N01 C3 (AI-020): für einen fremd geführten bzw. unterbrochenen Crawl keine Bestätigung (Lauf startet nicht).
+  if (currentAiCrawlLock()) return false;
   const view = await aiApi.estimate(args);
   if (!view.confirmationRequired) return true;
   return showCostEstimate(view);
@@ -155,6 +158,7 @@ export function EstimateBody({ view }: { view: CostEstimateView }) {
 export function CostEstimateDialog() {
   const t = useT();
   const view = useCostEstimateDialog((s) => s.view);
+  const lock = useAiCrawlLock();
   return (
     <Dialog
       title={t("ai-estimate-title")}
@@ -163,9 +167,10 @@ export function CostEstimateDialog() {
         if (!open) finish(false);
       }}
       size="large"
-      footer={<DialogFooter okLabel={t("ai-estimate-start")} cancelLabel={t("ai-estimate-cancel")} onOk={() => finish(true)} onCancel={() => finish(false)} />}
+      footer={<DialogFooter okLabel={t("ai-estimate-start")} cancelLabel={t("ai-estimate-cancel")} onOk={() => !lock && finish(true)} okDisabled={!!lock} onCancel={() => finish(false)} />}
     >
       {view && <EstimateBody view={view} />}
+      {lock && <p className="os-hint" role="note" data-ai-lock={lock.reason}>{lockHint(t, lock)}</p>}
     </Dialog>
   );
 }

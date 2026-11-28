@@ -7,6 +7,7 @@ import type { AiArea } from "../areas";
 import { aiApi } from "../settings/api";
 import { showCostEstimate } from "./EstimateDialog";
 import { fieldText, tooltipLines } from "./format";
+import { lockHint, useAiCrawlLock } from "./lock";
 
 /**
  * KI-Bereich „Kosten und Budget“ (UI-013 [M4], AI-012/AI-013): Stand des `BudgetLedger` für den Crawl des Fensters mit Aufteilung und
@@ -17,6 +18,7 @@ function AiCost() {
   const fmt = useFormat();
   const [snapshot, setSnapshot] = useState<AiCostSnapshot | null>(null);
   const [error, setError] = useState(false);
+  const lock = useAiCrawlLock();
   useEffect(() => {
     const abort = new AbortController();
     aiApi
@@ -35,6 +37,7 @@ function AiCost() {
   return (
     <div className="os-ai-area" data-ai-area="cost">
       <h3 className="os-settings-heading">{t("ai-cost-title")}</h3>
+      {lock && <p className="os-hint" role="note" data-ai-lock={lock.reason}>{lockHint(t, lock)}</p>}
       {snapshot && !error ? (
         <>
           <p data-ai-cost-summary>{fieldText(t, snapshot, fmt.lang)}</p>
