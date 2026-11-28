@@ -248,3 +248,27 @@ it("binds an all-range to the settled view even when a newer version overtakes i
   expect(props.onError).not.toHaveBeenCalled();
   mounted.unmount(); await source.dispose();
 });
+
+// spec: AI-020 [M4]
+// M4-N01 C9 (Nachtrag 28.11.2026, K4-38): Der Hinweis je Zellwert kommt über `cellHint` (in der App aus den Spaltenangaben des
+// Kerns, `ColumnMeta.statusHints`, mit dem Text aus den Katalogen der kanonischen Namen); Zellen ohne Hinweis zeigen den
+// Tooltip wie bisher.
+it("zeigt den Hinweis einer Statuszelle statt des Zellinhalts", async () => {
+  const { props } = setup();
+  const { gridHeaderHeight } = await import("./theme");
+  const { i18n } = await import("../i18n");
+  const hints: Record<string, string> = { "https://fixture.invalid/page/0000001": "status-hint-output-limit-reached" };
+  const cellHint = (column: string, value: unknown) => column === "Address" && typeof value === "string" && hints[value] ? i18n.translate("en", hints[value]!) : undefined;
+  const mounted = render(<DataGrid {...props} cellHint={cellHint} />);
+  const canvas = mounted.container.querySelector("canvas")!;
+  const y = gridHeaderHeight(26) + 13;
+  await waitFor(() => {
+    fireEvent.pointerMove(canvas, { clientX: 200, clientY: y });
+    expect(mounted.getByRole("tooltip")).toHaveTextContent("Output limit reached – raise max_tokens or lower the reasoning level (AI › Model choice)");
+  });
+  expect(i18n.translate("de", "status-hint-output-limit-reached")).toBe("Ausgabegrenze erreicht – max_tokens erhöhen oder Reasoning-Stufe senken (KI › Modellwahl)");
+  expect(i18n.translate("de", "status-hint-input-unavailable")).toBe("Für diese Frage fehlen gespeicherte Seiteninhalte – Seiten erneut crawlen");
+  // Zelle ohne Hinweis (Size (bytes)): Tooltip wie bisher aus `cellTooltip`.
+  fireEvent.pointerMove(canvas, { clientX: 450, clientY: y });
+  expect(mounted.getByRole("tooltip")).toHaveTextContent("KB");
+});

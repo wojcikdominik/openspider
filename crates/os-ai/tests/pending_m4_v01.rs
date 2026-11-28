@@ -40,12 +40,7 @@ fn default_scope_includes_ai_mismatch_filters() {
     unimplemented!("M4-N01");
 }
 
-// spec: AI-020 [M4]
-// Tooltip „Ausgabegrenze erreicht – max_tokens erhöhen oder Reasoning-Stufe senken (KI › Modellwahl)“ an der
-// Statuszelle in der Tabelle des Tabs „AI Suggestions“ (die Prüfansicht zeigt ihn bereits; die Tabelle selbst hat
-// keinen Zell-Tooltip-Anschluss).
-#[test]
-#[ignore = "wartet auf M4-N01: Tooltip der Statuszelle in der generischen Tabelle"]
-fn status_cell_tooltip_in_the_table() {
-    unimplemented!("M4-N01");
-}
+// Aufgelöst durch M4-N01 (Auflage C9, Plan M4 E4 mit Nachtrag 28.11.2026): `status_cell_tooltip_in_the_table` ist ersetzt
+// durch os-analyze `tabs::ai_suggestions::tests::status_columns_carry_the_hint_ids` (Hinweis-IDs an den Statusspalten der
+// Spaltenangaben) und Vitest `grid/DataGrid.test.tsx` „zeigt den Hinweis einer Statuszelle statt des Zellinhalts“ (Tooltip der
+// generischen Tabelle, de und en).

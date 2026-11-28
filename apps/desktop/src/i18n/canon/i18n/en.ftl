@@ -571,3 +571,7 @@ column-wcag-2-2-aa-violations = WCAG 2.2 AA Violations
 column-word-count = Word Count
 column-word-count-change = Word Count Change
 column-x-robots-tag = X-Robots-Tag
+
+## Status cell hints (08 AI-020, addendum 28.11.2026, K4-38): hint IDs from the core's column metadata
+status-hint-output-limit-reached = Output limit reached – raise max_tokens or lower the reasoning level (AI › Model choice)
+status-hint-input-unavailable = Stored page content is missing for this question – crawl the pages again

@@ -51,6 +51,9 @@ pub struct ColumnDef {
     pub search_ops: SearchOps,
     /// Wovon die Spalte abhängt (sonst leer mit Hinweis, UI-016); `None` = immer befüllbar.
     pub needs: Option<Needs>,
+    /// Hinweis je Zellwert (08 AI-020, Nachtrag K4-38): Statuswert → Hinweis-ID. Die Oberfläche zeigt beim Überfahren
+    /// einer Zelle mit diesem Wert den Text zur ID (Kataloge der kanonischen Namen) statt des Zellinhalts; leer = keine.
+    pub status_hints: &'static [(&'static str, &'static str)],
 }
 
 impl ColumnDef {
@@ -66,6 +69,7 @@ impl ColumnDef {
         sortable: true,
         search_ops: SearchOps::NONE,
         needs: None,
+        status_hints: &[],
     };
 
     /// Spalte mit einem SQL-Ausdruck; die Metadaten leiten sich aus der Spaltenart ab.

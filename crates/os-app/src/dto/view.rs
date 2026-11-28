@@ -387,6 +387,11 @@ pub struct ColumnMeta {
     pub extension: bool,
     /// Voraussetzung, die fehlt (dann ist die Spalte leer).
     pub needs: Option<EmptyState>,
+    /// Hinweis je Zellwert (08 AI-020, Nachtrag K4-38): Statuswert → Hinweis-ID (Text in den Katalogen der kanonischen
+    /// Namen der Oberfläche). Fehlt bei Spalten ohne Hinweise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub status_hints: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Code eines Leer-/Voraussetzungszustands (UI-016), in der Rangfolge der Spec.

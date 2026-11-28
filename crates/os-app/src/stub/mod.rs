@@ -86,6 +86,7 @@ pub fn columns() -> Vec<ColumnMeta> {
                 searchable: vec![],
                 extension: false,
                 needs: None,
+                status_hints: None,
             }
         })
         .collect()

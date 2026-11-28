@@ -10,6 +10,20 @@ use std::sync::OnceLock;
 
 use crate::defs::{ColumnDef, ColumnKind, FilterDef, FilterKind, TabDef};
 
+/// Hinweise an den Statuszellen der KI-Tabs (08 AI-020, Nachtrag 28.11.2026, K4-38): Statuswert → Hinweis-ID, keine
+/// Texte. Dieselbe Zuordnung gilt für alle Statusspalten des Bereichs (auch „AI Decisions“, M4-D02); die Texte (de, en)
+/// stehen in den Katalogen der kanonischen Namen der Oberfläche.
+pub const AI_STATUS_HINTS: &[(&str, &str)] = &[
+    (
+        "Error: Output limit reached",
+        "status-hint-output-limit-reached",
+    ),
+    (
+        "Skipped (input unavailable)",
+        "status-hint-input-unavailable",
+    ),
+];
+
 /// Kandidatenspalten je Element (Bereich der Kandidatenzahl 1–5, AI-070).
 pub const MAX_CANDIDATES: usize = 5;
 
@@ -108,12 +122,15 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
             false,
         ));
     }
-    columns.push(ColumnDef::dynamic(
-        &format!("{p} Suggestion Status"),
-        &record(e.id, "r.status"),
-        ColumnKind::Text,
-        visible,
-    ));
+    columns.push(ColumnDef {
+        status_hints: AI_STATUS_HINTS,
+        ..ColumnDef::dynamic(
+            &format!("{p} Suggestion Status"),
+            &record(e.id, "r.status"),
+            ColumnKind::Text,
+            visible,
+        )
+    });
     // AI-071: Status und Kandidat 1 sind bis zum Nachlauf vorläufig.
     columns.push(ColumnDef::dynamic(
         &format!("{p} Suggestion Provisional"),
@@ -300,5 +317,36 @@ mod tests {
         assert!(!titles
             .default_columns
             .contains(&"Meta Description Suggestion 1"));
+    }
+
+    // spec: AI-020 [M4]
+    // Nachtrag 28.11.2026 (K4-38): Die Spaltenangaben des Tabs tragen an den Statusspalten die Zuordnung Statuswert →
+    // Hinweis-ID (`Error: Output limit reached`, `Skipped (input unavailable)`); `Valid` und die übrigen Spalten keine.
+    #[test]
+    fn status_columns_carry_the_hint_ids() {
+        let tab = tab();
+        for c in &tab.columns {
+            let status =
+                c.key == "Title Suggestion Status" || c.key == "Meta Description Suggestion Status";
+            if status {
+                let hints: std::collections::BTreeMap<&str, &str> =
+                    c.status_hints.iter().copied().collect();
+                assert_eq!(
+                    hints.get("Error: Output limit reached"),
+                    Some(&"status-hint-output-limit-reached")
+                );
+                assert_eq!(
+                    hints.get("Skipped (input unavailable)"),
+                    Some(&"status-hint-input-unavailable")
+                );
+                assert_eq!(hints.get("Valid"), None);
+            } else {
+                assert!(
+                    c.status_hints.is_empty(),
+                    "Spalte {} ohne Statushinweise",
+                    c.key
+                );
+            }
+        }
     }
 }

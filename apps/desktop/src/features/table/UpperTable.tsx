@@ -175,6 +175,13 @@ function RegularUpperTable() {
     const color = column === "Segment" ? segmentColor(segments.segments, value) : undefined;
     return color ? { background: color, text: segmentLabelColor(color) } : undefined;
   }, [segments.segments]);
+  // Status hints (08 AI-020, K4-38): the core's column metadata maps a cell value to a hint ID; the text comes from the
+  // canonical-name catalogs. No mapping in the UI.
+  const statusHints = source?.columns;
+  const cellHint = useCallback((column: string, value: unknown) => {
+    const id = typeof value === "string" ? statusHints?.find(c => c.key === column)?.statusHints?.[value] : undefined;
+    return id ? t(id) : undefined;
+  }, [statusHints, t]);
   const setGrid = useCallback((value: GridController | null) => { grid.current = value; }, []);
   // A new view (tab, query, crawl) or a focus request shows the focus row. A silent replacement of the same view
   // (UI-142) is no such event: the selection keeps its rows and anchor, the table its position (UI-012, UI-018).
@@ -366,7 +373,7 @@ function RegularUpperTable() {
         <div hidden={hidden} style={hidden ? undefined : { display: "contents" }}>
         <DataGrid source={source} columns={columns.map(c => ({ ...c, sort: query.sort.find(s => s.column === c.key)?.dir }))}
           selection={controller.selection} onSelectionChange={hidden ? ignoreSelection : controller.setSelection}
-          cellColors={cellColors}
+          cellColors={cellColors} cellHint={cellHint}
           onSortChange={sort => tabs.query({ sort })} onSortGesture={(column, extend) => tabs.query({ sort: cycleSort(query.sort, column, extend) })}
           headerTitle={column => { const index = query.sort.findIndex(s => s.column === column); const title = columnLabel(t, column); return index < 0 ? title : `${title} ${query.sort[index].dir === "asc" ? "↑" : "↓"}${query.sort.length > 1 ? index + 1 : ""}`; }}
           onColumnsChange={next => void columnState.change(tabs.active, next).catch(fail)}
