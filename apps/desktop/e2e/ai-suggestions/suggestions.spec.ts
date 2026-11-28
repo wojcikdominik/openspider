@@ -235,6 +235,9 @@ test.describe("Vorschlagslauf aus der App", () => {
     // Meldet Schätzer und Feldmengen der Vorschläge im Kern an (Lesezugriff, sendet nichts), dann die offenen Anfragen.
     await app.invoke("ai.suggestPlan", { tasks: ["suggest-title"] });
     const pending = await app.invoke<{ requests: unknown[] }>("ai.consentStatus");
+    // Verbrauch der Fixture (Kernlauf, der die Vorschläge erzeugt hat) als Ausgangswert.
+    type Cost = { spentMicroUsd: number; reservedMicroUsd: number };
+    const initial = await app.invoke<Cost>("ai.costBudget");
     const consent = page.getByRole("dialog", { name: "Confirm data flow" });
     const estimate = page.getByRole("dialog", { name: "Cost estimate" });
     const declined = start(page);
@@ -253,8 +256,9 @@ test.describe("Vorschlagslauf aus der App", () => {
     expect(await declined).toEqual({ state: "declined", step: "confirmation" });
     const before = await app.invoke<{ elements: { status: string }[] }>("ai.suggestDetail", { urlId: 1 });
     expect(before.elements[0].status).toBe("Valid");
-    const cost = await app.invoke<{ spentMicroUsd: number; reservedMicroUsd: number }>("ai.costBudget");
-    expect([cost.spentMicroUsd, cost.reservedMicroUsd]).toEqual([0, 0]);
+    // Ohne „Starten“ kein Lauf: kein neuer Verbrauch, keine Reservierung.
+    const cost = await app.invoke<Cost>("ai.costBudget");
+    expect([cost.spentMicroUsd, cost.reservedMicroUsd]).toEqual([initial.spentMicroUsd, 0]);
 
     // Erneut: Einwilligung gilt (kein Dialog), Voranschlag → „Starten“ → Vorschlagslauf als Operation gestartet.
     const started = start(page);
