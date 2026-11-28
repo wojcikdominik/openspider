@@ -342,6 +342,9 @@ fn items_with_segments(
         .collect()
 }
 
+/// Segmentzuordnung beim Start: URL-Kennung → Namen der verwendeten Segmente.
+type Segments = BTreeMap<i64, Vec<String>>;
+
 /// Vorbereitung der Segmente beim Start eines Laufs (siehe Moduldokumentation, Schritt 4): hält Fragen der Ausnahme
 /// zurück, liest die Zuordnung, öffnet bei einem neuen Lauf `Skipped (segment)` im Segment wieder und schreibt
 /// `Skipped (input unavailable)` im Segment.
@@ -349,7 +352,7 @@ fn prepare_segments(
     file: &CrawlFile,
     job: &DecisionsJob,
     questions: &mut Vec<ActiveQuestion>,
-) -> Result<(BTreeMap<i64, Vec<String>>, Vec<RunNotice>, usize), StoreError> {
+) -> Result<(Segments, Vec<RunNotice>, usize), StoreError> {
     let notices = hold_pending(file, &job.config, questions)?;
     let segments = load_segments(file, &job.config, questions)?;
     // „Jeder neue KI-Lauf“: nicht beim Fortsetzen derselben Laufzeile und nicht für „Fehlgeschlagene erneut anfragen“
