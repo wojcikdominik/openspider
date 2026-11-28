@@ -953,10 +953,26 @@ impl<'a> DecisionRun<'a> {
         rows: &[AnswerRow],
         cache: &[CacheRow],
     ) -> Result<Option<i64>, StoreError> {
-        let noop = || Ok(());
-        let hook: &dyn Fn() -> Result<(), StoreError> = match self.before_commit {
-            Some(h) => h,
-            None => &noop,
+        self.commit_marked(requests, rows, cache, false)
+    }
+
+    /// Wie [`Self::commit`]; mit `normalized` wird die (einzige) Protokollzeile in derselben Transaktion als normiert
+    /// vermerkt (AI-033, Spalte `normalized`).
+    fn commit_marked(
+        &self,
+        requests: &[(RequestRecord, RequestDetails)],
+        rows: &[AnswerRow],
+        cache: &[CacheRow],
+        normalized: bool,
+    ) -> Result<Option<i64>, StoreError> {
+        let hook = || {
+            if normalized && !requests.is_empty() {
+                os_store::ai::requests::mark_last_normalized(self.conn)?;
+            }
+            match self.before_commit {
+                Some(h) => h(),
+                None => Ok(()),
+            }
         };
         answers::commit_response(
             self.conn,
@@ -965,7 +981,7 @@ impl<'a> DecisionRun<'a> {
                 answers: rows,
                 cache,
             },
-            hook,
+            &hook,
         )
     }
 
@@ -1267,6 +1283,8 @@ impl<'a> DecisionRun<'a> {
         let images = u32::try_from(done.bundle.prepared.values.images().len()).unwrap_or(u32::MAX);
         let reservation = done.reservation.map_or(MicroUsd(0), |r| r.1);
         let mut rows: Vec<(RequestRecord, RequestDetails)> = Vec::new();
+        // AI-033: eine Antwort des Decisions-Wegs wurde normiert → Spalte `normalized` der Protokollzeile.
+        let mut any_normalized = false;
         let mut answer_rows = Vec::new();
         let mut cache_rows = Vec::new();
         let created = (self.now)();
@@ -1326,6 +1344,7 @@ impl<'a> DecisionRun<'a> {
                                 QuestionResult::Answered(mut a) => {
                                     mismatch |= a.confidence_mismatch();
                                     let normalized = fallback::normalize_decisions(&mut a);
+                                    any_normalized |= normalized;
                                     let raw = a.confidence_raw().or(a.confidence()).or(match &a {
                                         DecisionAnswer::Predicate { probability } => {
                                             Some(*probability)
@@ -1500,7 +1519,7 @@ impl<'a> DecisionRun<'a> {
             acc.checked_add(r.cost).unwrap_or(acc)
         });
         let logged = rows.len() as u64;
-        match self.commit(&rows, &answer_rows, &cache_rows) {
+        match self.commit_marked(&rows, &answer_rows, &cache_rows, any_normalized) {
             Ok(_) => {
                 report.requests_logged += logged;
                 if let Some((id, _)) = done.reservation {
