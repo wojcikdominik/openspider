@@ -94,8 +94,8 @@ Platzhalter)“) und Teil 3 (`n01-teil3.md`)): **neu Teil 4** (Zusammenführung,
 Neuzuordnung vor dem Lauf und `notices`), Blocker 1 – 6 aus Teil 2 und den Fehlerkorrekturen zu Befund 1 (Kalibrierung, AI-012) und
 Befund 2 (Budget 0, AI-013). **F2:** die acht Auslegungen aus Teil 3 bestätigt, Lauf in der Pause = Lauf nach dem Crawl (08 AI-020,
 Nachtrag 28.11.2026). **Teil 3b:** das Überschreiben eines fertigen `Success` durch `Skipped (segment)` war ein Fehler gegen AI-020
-(„fertige bleiben unverändert“), behoben in `195048f6` – keine Spec-Lücke. Befund 3 → M4-D02b; Befund 4 → Klärung K4-59; neu Klärung
-K4-60 (Reichweite von G9). Spec: 08 AI-014, AI-020, AI-070 (Nachträge 28.11.2026).
+(„fertige bleiben unverändert“), behoben in `195048f6` – keine Spec-Lücke. Befund 3 → M4-D02b; Befund 4 → M4-U03 (K4-59,
+entschieden 28.11.2026); K4-60 entschieden (a) – Umfang von G9. Spec: 08 AI-014, AI-020, AI-070 (Nachträge 28.11.2026).
 
 Nicht bei N01 (zur Abgrenzung): Die Verdrahtung des KI-Laufs (automatische Ausführung, `RunControl`, `RunOwner` im Lauf,
 Eingabefelder aus der Crawl-Datei, Kostenbestätigung, Budget aus dem Konfigurationsdialog, Meldung „unterbrochen“ in der
@@ -230,10 +230,10 @@ Fehlerkorrekturen nach der Spec. Teil 4 ändert nur die genannten Dateien (bei g
 | G6 | **Schließen/Ersetzen während eines Vorschlagslaufs** bricht den Lauf ab statt `busy` (`replace_allowed` um `ai_suggest::OP_LABEL`; 08 AI-070, Nachtrag 28.11.2026) | Teil 2, Blocker 5 (C2/C13) | `crates/os-app/src/session/control.rs` |
 | G7 | **`startAiRun` mit Command-Parameter** (`startAiRun(args, command = "ai.decisionsRun")`), `startSuggestRun` entfällt | Teil 2, Blocker 6 | `apps/desktop/src/features/ai/run/index.ts`, `apps/desktop/src/features/ai/suggestions/run.ts` |
 | G8 | **Kalibrierter Voranschlag (Fehlerkorrektur):** nach mindestens 20 protokollierten Requests wirkt der gelernte Korrekturfaktor (08 AI-012 Beschreibung und Kriterium ±5 %); heute fest `Calibration::UNCALIBRATED`; Test `pending_m4_k05::estimate_for_the_page_type_question_is_within_25_then_5_percent_of_logged_cost` grün | Teil 2, Befund 1 | `crates/os-ai/src/decisions/exec/mod.rs` (Kalibrierung, um Z. 852 auf dem Stand von Teil 2) |
-| G9 | **Budget 0 sperrt keine kostenlosen Einträge (Fehlerkorrektur):** eine gescheiterte bezahlte Reservierung markiert nicht mehr alle Einträge; Ollama-Einträge und Cache-Treffer laufen bei Budget 0 weiter (08 AI-013, Kriterium „Bei Budget 0 …“); Test `pending_m4_k05::budget_zero_runs_only_ollama_and_cache_hits_against_ai_mock` grün. **Reichweite über Budget 0 hinaus** (erschöpftes Budget, Teilbudget, Sperre nach überschrittener Reservierung): nach Klärung K4-60 (`M4.md` Abschnitt 7) | Teil 2, Befund 2 | `crates/os-ai/src/decisions/exec/mod.rs` (`stops_all_ai_entries`, um Z. 1199–1204 auf dem Stand von Teil 2) |
+| G9 | **Budget 0 sperrt keine kostenlosen Einträge (Fehlerkorrektur):** eine gescheiterte bezahlte Reservierung markiert nicht mehr alle Einträge; Ollama-Einträge und Cache-Treffer laufen bei Budget 0 weiter (08 AI-013, Kriterium „Bei Budget 0 …“); Test `pending_m4_k05::budget_zero_runs_only_ollama_and_cache_hits_against_ai_mock` grün. **Umfang nach K4-60 (a), entschieden 28.11.2026:** Einträge mit Reservierung 0 (Ollama bzw. jedes Modell mit Preis 0) und Cache-Treffer laufen in allen Fällen weiter – bei Budget 0, bei im Lauf erschöpftem Crawl-Budget, „KI gesamt“ oder Aufgaben-Teilbudget und nach der Sperre wegen überschrittener Reservierung; `Budget exceeded` nur für offene Einträge mit Reservierung > 0; Kriterien aus 08 AI-013, Nachtrag 28.11.2026 (K4-60), getaggt `// spec: AI-013 [M4]` | Teil 2, Befund 2 | `crates/os-ai/src/decisions/exec/mod.rs` (`stops_all_ai_entries`, um Z. 1199–1204 auf dem Stand von Teil 2) |
 
 **Reihenfolge und Überschneidung:** `crates/os-ai/src/decisions/exec/mod.rs` hat Teil 3b geändert (`build_wave`, `195048f6`); G8 und G9
 setzen auf dem zusammengeführten Stand auf. G1 setzt Teil 3 (`set_segment_gate`, `JobOutcome::notices`) voraus. **Nicht in Teil 4:**
 Befund 3 aus Teil 2 („Budget erhöhen und fortsetzen“, Auswahl nur `Budget exceeded`) → M4-D02b (`M4.md` 4.5); Befund 4 (Modellwahl
-OpenRouter, INTEG-160-Meldung, Hinweis „Preis möglicherweise veraltet“) → Klärung K4-59; Befund 6 (`suggestions.spec.ts:106`,
+OpenRouter, INTEG-160-Meldung, Hinweis „Preis möglicherweise veraltet“) → M4-U03 (K4-59, entschieden 28.11.2026; Auflage in `M4.md` Abschnitt 7); Befund 6 (`suggestions.spec.ts:106`,
 einmal rot in 80 Läufen) bleibt benannter Wackler. Die Anzeige der `notices` bauen D02a und D06.
