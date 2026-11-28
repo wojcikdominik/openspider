@@ -979,7 +979,15 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("ai.suggestFocusImport", "JsonValue", "JsonValue"),
 ];
 
-/// Trägt die Commands ein (`ai.suggestRun` steht im KI-Katalog von M4-F02).
+/// Handler der Commands dieses Moduls im KI-Katalog von M4-F02 (`ai_catalog::implemented`, wie `ai_run::handler`).
+pub fn handler(name: &str) -> Option<crate::registry::Handler> {
+    match name {
+        "ai.suggestRun" => Some(suggest_run),
+        _ => None,
+    }
+}
+
+/// Trägt die Commands ein (`ai.suggestRun` steht im KI-Katalog von M4-F02, Handler über [`handler`]).
 pub fn register(r: &mut Registry) {
     for (name, args, ret) in COMMANDS {
         let handler: crate::registry::Handler = match *name {

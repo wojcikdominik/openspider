@@ -109,9 +109,6 @@ stub_handler!(prompts_list, "ai.promptsList");
 stub_handler!(semantic_run, "ai.semanticRun");
 stub_handler!(search_run, "ai.searchRun");
 
-/// Commands, deren Besitzer den Handler im `match` von [`handler`] ersetzt hat (M4-V01).
-const REPLACED_IN_MATCH: [&str; 1] = ["ai.suggestRun"];
-
 /// Umgesetzte Commands der Fachpakete (der Besitzer ersetzt den Stub, Vertrag unverändert).
 fn implemented(name: &str) -> Option<Handler> {
     // M4-U01 (additiv, E3): umgesetzte Commands der Bereiche Einstellungen, Kosten und Einwilligung.
@@ -120,6 +117,8 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_consent::handler(name))
         // M4-D05: KI-Lauf der Decision-Fragen (`ai.decisionsRun`).
         .or_else(|| super::ai_run::handler(name))
+        // M4-V01 (Anbindung M4-N01): Lauf der Optimierungsvorschläge (`ai.suggestRun`).
+        .or_else(|| super::ai_suggest::handler(name))
 }
 
 /// Commands des Katalogs, deren Handler noch der Stub ist (K4-28: der Stub-Test aus F02 prüft genau diese).
@@ -127,7 +126,7 @@ pub fn stub_commands() -> Vec<&'static str> {
     CATALOG
         .iter()
         .map(|c| c.name)
-        .filter(|n| implemented(n).is_none() && !REPLACED_IN_MATCH.contains(n))
+        .filter(|n| implemented(n).is_none())
         .collect()
 }
 
@@ -148,8 +147,6 @@ fn handler(name: &str) -> Handler {
         "ai.decisionsRun" => decisions_run,
         "ai.questionsList" => questions_list,
         "ai.testerRun" => tester_run,
-        // M4-V01: Besitzer ersetzt den Handler (Vertrag unverändert).
-        "ai.suggestRun" => super::ai_suggest::suggest_run,
         "ai.redirectsRun" => redirects_run,
         "ai.linksRun" => links_run,
         "ai.askRun" => ask_run,
