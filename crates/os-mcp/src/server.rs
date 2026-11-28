@@ -388,9 +388,11 @@ fn bounded_schema(mut value: serde_json::Value) -> String {
         .pointer_mut("/latest/schema/objects")
         .and_then(|v| v.as_array_mut())
     {
+        // `urls` zuerst, dann `crawl_meta` (E23, Entscheidung 28.11.2026), dann die `q_*`-Sichten.
         objects.sort_by_key(|o| {
             (
                 o["name"] != "urls",
+                o["name"] != "crawl_meta",
                 !o["name"].as_str().is_some_and(|s| s.starts_with("q_")),
             )
         });
@@ -548,6 +550,30 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["truncated"], true);
         assert_eq!(value["latest"]["schema"]["objects"][0]["name"], "urls");
+    }
+
+    // spec: AGENT-014
+    // E23 (Entscheidung 28.11.2026): In einer gekürzten Ausgabe bleiben `urls` und `crawl_meta` erhalten, auch wenn viele
+    // andere Objekte (z. B. die KI-Tabellen) vor ihnen stehen.
+    #[test]
+    fn truncated_schema_keeps_urls_and_crawl_meta() {
+        let mut objects: Vec<serde_json::Value> = (0..200)
+            .map(|i| json!({"name": format!("ai_table_{i:03}"), "sql": "x".repeat(400)}))
+            .collect();
+        objects.push(json!({"name":"crawl_meta","columns":[{"name":"key"},{"name":"value"}]}));
+        objects.push(json!({"name":"urls","columns":[{"name":"address"}]}));
+        let text = bounded_schema(json!({"latest":{"schema":{"objects":objects}},"crawls":[]}));
+        assert!(text.chars().count() <= 50_000);
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["truncated"], true);
+        let names: Vec<&str> = value["latest"]["schema"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| o["name"].as_str())
+            .collect();
+        assert_eq!(&names[..2], ["urls", "crawl_meta"]);
+        assert!(names.len() < 202, "gekürzt");
     }
 
     // spec: AGENT-004
