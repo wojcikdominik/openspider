@@ -286,6 +286,15 @@ async fn b_fields_are_sent_during_and_after_the_crawl() {
     let during_mock = Mock::start().await;
     let during = home(&during_mock, Opts::default());
     crawled(&during, &cfg).await;
+    let queue_path = crawl_path(&during.app);
+    wait_until("KI-Warteschlange leer", Duration::from_secs(30), || {
+        q_i64(&queue_path, "SELECT COUNT(*) FROM ai_runs") > 0
+            && q_i64(
+                &queue_path,
+                "SELECT COUNT(*) FROM ai_runs WHERE ended_at IS NULL",
+            ) == 0
+    })
+    .await;
     let text = fields_request_text(&during_mock);
     for marker in [
         "MARK-TITLE",
@@ -1322,6 +1331,10 @@ async fn c_resume_shows_no_estimate_dialog_and_keeps_the_run_row() {
     open(&h.app, &path).await;
     call(&h.app, "crawl.resume", Value::Null).await;
     wait_state(&h.app, CrawlState::Completed, Duration::from_secs(120)).await;
+    wait_until("KI-Warteschlange leer", Duration::from_secs(30), || {
+        q_i64(&path, "SELECT COUNT(*) FROM ai_runs WHERE ended_at IS NULL") == 0
+    })
+    .await;
     assert_eq!(
         count_status(&path, "d05-resume", "Success"),
         22,
