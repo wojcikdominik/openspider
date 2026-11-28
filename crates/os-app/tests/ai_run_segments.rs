@@ -3,8 +3,8 @@
 //! KI-Warteschlange der App, Segmentzuordnung durch `os-analyze` (CRAWL-134), danach „KI-Analyse starten“
 //! (`ai.decisionsRun`).
 //!
-//! Der Leser der ausstehenden Segmentbedingungen ([`segment_gate`]) ist hier im Test angemeldet, genau wie ihn der
-//! Diff-Vorschlag im Bericht `docs/plan/M4-reports/n01-teil3.md` (Blocker B1) für `os_app::commands::ai_run` vorsieht.
+//! Den Leser der ausstehenden Segmentbedingungen meldet die App selbst an (`os_app::commands::ai_run::ensure_registered`,
+//! M4-N01 Teil 4, B1); der Test meldet keinen eigenen an.
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
 #[path = "ai_run_support.rs"]
 mod support;
@@ -22,27 +22,6 @@ use support::*;
 
 const SEGMENT: &str = "Produkte";
 const QUESTION: &str = "page-type-products";
-
-/// Vorgeschlagener Leser für `os_ai::run::job::set_segment_gate` (Bericht, Blocker B1): Namen der Segmente mit
-/// ausstehenden Bedingungen nach `os_analyze::segments::pending_conditions` (Pfade `segments.<s>.groups.<g>.…`).
-fn segment_gate() -> os_ai::run::job::SegmentGateFn {
-    Arc::new(|file, cfg| {
-        let pending =
-            os_analyze::segments::pending_conditions(file, cfg).map_err(|e| e.to_string())?;
-        Ok(pending
-            .iter()
-            .filter_map(|p| {
-                let index: usize = p
-                    .strip_prefix("segments.")?
-                    .split('.')
-                    .next()?
-                    .parse()
-                    .ok()?;
-                cfg.segments.list.get(index).map(|s| s.name.clone())
-            })
-            .collect())
-    })
-}
 
 fn deps(app: &App) -> os_engine::EngineDeps {
     let mut d = test_deps();
@@ -142,7 +121,6 @@ async fn start_ai_run(app: &App, tasks: &[&str]) -> Value {
 // wird gesendet, ein `Skipped (scope)` derselben Frage bleibt, das Mock-Log zählt nur die neu offenen Einträge.
 #[tokio::test]
 async fn segment_question_runs_only_after_the_crawl_with_the_assignment_at_start() {
-    os_ai::run::job::set_segment_gate(Some(segment_gate()));
     let mock = Mock::start().await;
     let dir = tempfile::tempdir().unwrap();
     let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
@@ -217,7 +195,6 @@ async fn segment_question_runs_only_after_the_crawl_with_the_assignment_at_start
 // abgeschlossener Analyse erneut → Einträge aller URLs aus G.
 #[tokio::test]
 async fn analysis_dependent_segment_waits_for_the_crawl_analysis() {
-    os_ai::run::job::set_segment_gate(Some(segment_gate()));
     let mock = Mock::start().await;
     let dir = tempfile::tempdir().unwrap();
     let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
@@ -246,6 +223,21 @@ async fn analysis_dependent_segment_waits_for_the_crawl_analysis() {
         counts_of(&path, QUESTION)
     );
     assert_eq!(mock.decisions(), 0, "kein Request");
+    let notices = result["notices"].as_array().cloned().unwrap_or_default();
+    assert_eq!(notices.len(), 1, "{result}");
+    assert_eq!(notices[0]["question"], QUESTION, "{result}");
+    assert!(
+        notices[0]["de"]
+            .as_str()
+            .is_some_and(|m| m.contains(os_ai::run::job::SEGMENT_AFTER_CRAWL_DE)),
+        "{result}"
+    );
+    assert!(
+        notices[0]["en"]
+            .as_str()
+            .is_some_and(|m| m.contains(os_ai::run::job::SEGMENT_AFTER_CRAWL_EN)),
+        "{result}"
+    );
     assert!(
         os_ai::run::notes()
             .iter()
@@ -277,4 +269,143 @@ async fn analysis_dependent_segment_waits_for_the_crawl_analysis() {
     let sent = c.get("Success").copied().unwrap_or_default();
     assert!(sent > 0, "im Segment gesendet: {c:?}");
     assert_eq!(requests_naming(&mock, QUESTION) as u64, sent);
+}
+
+// spec: AI-020 [M4]
+// Entscheidung 28.11.2026: Vor „KI-Analyse starten“ ordnet die App eine veraltete Segmentzuordnung (CRAWL-134) neu zu.
+// Crawl mit einer Frage mit Segment-Bereich, danach keine Zuordnung (weder Analyse noch Speichern der Segmente) →
+// „KI-Analyse starten“ liest dennoch die aktuelle Zuordnung: im Segment gesendet, außerhalb `Skipped (segment)`.
+#[tokio::test]
+async fn stale_segment_assignment_is_refreshed_before_the_run() {
+    let mock = Mock::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    grant(&app, &[segment_question()]);
+    let mut cfg = CrawlConfig::default();
+    with_questions(&mut cfg, &[segment_question()]);
+    cfg.segments.list = vec![segment("Address", SegmentOp::Contains, "/products/")];
+    let path = crawl(&app, dir.path(), &cfg).await;
+    {
+        let f = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+        assert_eq!(
+            f.get_meta("segments.assignment_fingerprint").unwrap(),
+            None,
+            "nach dem Crawl noch keine Zuordnung"
+        );
+    }
+    open_in(&app, &path);
+    let result = start_ai_run(&app, &[QUESTION]).await;
+    assert_eq!(result["end"], "Completed", "{result}");
+    let c = counts_of(&path, QUESTION);
+    assert_eq!(c.get("Success"), Some(&5), "{c:?}");
+    assert_eq!(c.get("Skipped (segment)"), Some(&17), "{c:?}");
+    assert_eq!(c.get("Skipped (scope)"), Some(&3), "{c:?}");
+    assert_eq!(requests_naming(&mock, QUESTION), 5);
+    let f = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+    assert!(
+        f.get_meta("segments.assignment_fingerprint")
+            .unwrap()
+            .is_some(),
+        "Zuordnung vor dem Lauf geschrieben"
+    );
+}
+
+// spec: AI-020 [M4]
+// Segment auf einen Analysewert (Link Score): erster Lauf hält die Frage zurück (Analyse ausstehend); nach der
+// abgeschlossenen Crawl-Analyse ist die gespeicherte Zuordnung veraltet – „KI-Analyse starten“ ordnet ohne eigenes
+// Neuzuordnen neu zu und sendet die URLs des Segments.
+#[tokio::test]
+async fn assignment_after_the_crawl_analysis_is_refreshed_before_the_run() {
+    let mock = Mock::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    grant(&app, &[segment_question()]);
+    let mut cfg = CrawlConfig::default();
+    with_questions(&mut cfg, &[segment_question()]);
+    cfg.segments.list = vec![segment("Link Score", SegmentOp::GreaterThan, "0")];
+    let path = crawl(&app, dir.path(), &cfg).await;
+    open_in(&app, &path);
+    let result = start_ai_run(&app, &[QUESTION]).await;
+    assert_eq!(result["end"], "Completed", "{result}");
+    assert_eq!(mock.decisions(), 0, "zurückgehalten: {result}");
+    assert_eq!(result["notices"][0]["question"], QUESTION, "{result}");
+    {
+        let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+        let outcome =
+            os_analyze::analysis::trigger::run_manual(&f, &cfg, &CancelToken::new(), &|_, _| {})
+                .unwrap();
+        assert!(outcome.complete, "{:?}", outcome.steps);
+        f.checkpoint_and_truncate().unwrap();
+    }
+    open_in(&app, &path);
+    let result = start_ai_run(&app, &[QUESTION]).await;
+    assert_eq!(result["end"], "Completed", "{result}");
+    assert_eq!(result["notices"], json!([]), "{result}");
+    let c = counts_of(&path, QUESTION);
+    assert_eq!(c.values().sum::<u64>(), 25, "{c:?}");
+    let sent = c.get("Success").copied().unwrap_or_default();
+    assert!(sent > 0, "im Segment gesendet: {c:?}");
+    assert_eq!(requests_naming(&mock, QUESTION) as u64, sent);
+}
+
+fn alt_fits() -> Value {
+    question("tests/fixtures/ai/decisions/questions/valid/alt-fits.question.json")
+}
+
+// spec: AI-030 [M4]
+// spec: AI-020 [M4]
+// Bildfrage im Profil (Nachtrag 28.11.2026, C16 (b)): „KI-Analyse starten“ mit Seiten- und Bildfrage liefert die
+// Meldung der Bildfrage in `notices` (de/en), ohne Request für sie; ein Profil nur mit der Bildfrage wird in der
+// Vorprüfung mit dem Hinweis abgewiesen (kein Lauf, kein Request).
+#[tokio::test]
+async fn image_question_is_reported_in_the_result_and_alone_rejected_with_the_hint() {
+    let mock = Mock::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    grant(&app, &[page_type()]);
+    let mut cfg = CrawlConfig::default();
+    with_questions(&mut cfg, &[page_type(), alt_fits()]);
+    let path = crawled(dir.path(), &cfg).await;
+    open_in(&app, &path);
+    let result = start_ai_run(&app, &[]).await;
+    assert_eq!(result["end"], "Completed", "{result}");
+    let notices = result["notices"].as_array().cloned().unwrap_or_default();
+    assert_eq!(notices.len(), 1, "{result}");
+    assert_eq!(notices[0]["question"], "alt-fits");
+    assert!(
+        notices[0]["de"].as_str().is_some_and(
+            |m| m.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_DE)
+        ),
+        "{result}"
+    );
+    assert!(
+        notices[0]["en"].as_str().is_some_and(
+            |m| m.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_EN)
+        ),
+        "{result}"
+    );
+    assert!(counts_of(&path, "alt-fits").is_empty());
+    assert_eq!(requests_naming(&mock, "alt-fits"), 0);
+
+    let dir2 = tempfile::tempdir().unwrap();
+    let mut only = CrawlConfig::default();
+    with_questions(&mut only, &[alt_fits()]);
+    let path2 = crawled(dir2.path(), &only).await;
+    open_in(&app, &path2);
+    let before = mock.decisions();
+    let err = call(
+        &app,
+        "ai.decisionsRun",
+        json!({"tasks": [], "confirmed": true}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.message_key, "err-ai-run-no-questions", "{err:?}");
+    assert!(
+        err.detail
+            .as_deref()
+            .is_some_and(|d| d.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_DE)),
+        "{err:?}"
+    );
+    assert_eq!(mock.decisions(), before, "kein Request");
 }

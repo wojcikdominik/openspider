@@ -128,7 +128,43 @@ pub fn ensure_registered(app: &App) {
             app,
             Arc::new(|cfg: &CrawlConfig| library_fields(cfg)),
         );
+        // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
+        os_ai::run::job::set_segment_gate(Some(Arc::new(pending_segments)));
     });
+}
+
+/// Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`, Pfade
+/// `segments.<s>.groups.<g>.conditions.<c>`).
+fn pending_segments(
+    file: &os_store::CrawlFile,
+    cfg: &CrawlConfig,
+) -> Result<Vec<String>, String> {
+    let pending =
+        os_analyze::segments::pending_conditions(file, cfg).map_err(|e| e.to_string())?;
+    let mut names: Vec<String> = pending
+        .iter()
+        .filter_map(|p| {
+            let index: usize = p
+                .strip_prefix("segments.")?
+                .split('.')
+                .next()?
+                .parse()
+                .ok()?;
+            cfg.segments.list.get(index).map(|s| s.name.clone())
+        })
+        .collect();
+    names.dedup();
+    Ok(names)
+}
+
+/// Fehler der Segmentzuordnung als Command-Fehler.
+fn segment_error(e: os_analyze::segments::SegmentError) -> CmdError {
+    let code = match e {
+        os_analyze::segments::SegmentError::Cancelled => ErrorCode::Cancelled,
+        os_analyze::segments::SegmentError::Invalid(_) => ErrorCode::InvalidInput,
+        _ => ErrorCode::Store,
+    };
+    CmdError::new(code, "err-segment").with_detail(e.to_string())
 }
 
 /// Feldmengen der aktiven Fragen, die nicht im Profil stehen (Bibliotheksfragen, D03); die Profilfragen meldet
@@ -241,7 +277,8 @@ async fn precheck(app: &App, s: &crate::runtime::sessions::SessionInfo) -> Resul
 }
 
 /// `ai.decisionsRun` (AiRunArgs + `confirmed`) → Operation; Ergebnis `{runId, end, requests, statuses, unavailable,
-/// estimate}`.
+/// notices, estimate}` (`notices`: je Meldung des Laufs `question`, `de`, `en`, z. B. Bildfrage oder zurückgehaltene
+/// Segment-Frage).
 fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
@@ -277,16 +314,31 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
             ));
         }
         let cfg = (*s.config).clone();
-        if os_ai::run::items::active_questions(&cfg, &args.run.tasks)
-            .0
-            .is_empty()
-        {
-            return Err(job_error(JobError::NoQuestions(Vec::new())));
+        let (questions, errors) = os_ai::run::items::active_questions(&cfg, &args.run.tasks);
+        if questions.is_empty() {
+            // Der Hinweis bleibt erhalten (z. B. Profil nur mit Bildfragen, 08 AI-030, Nachtrag 28.11.2026).
+            return Err(job_error(JobError::NoQuestions(errors)));
         }
+        let uses_segments = questions.iter().any(|q| q.def.scope().segment.is_some());
         let env = run_env(app, &cfg).map_err(|e| internal("ai run env", e))?;
         let path = s.path.clone();
+        let key = s.key.clone();
+        let app2 = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
             Box::pin(async move {
+                if uses_segments {
+                    // Entscheidung 28.11.2026: Eine veraltete Segmentzuordnung (CRAWL-134) wird vor dem Lauf neu
+                    // zugeordnet; der Lauf liest sie beim Start (08 AI-020, Nachtrag 28.11.2026, N01 E19).
+                    let cancel = token.clone();
+                    app2.write_queue()
+                        .submit_file(&key, move |f| {
+                            let saved =
+                                os_analyze::segments::saved_config(f).map_err(segment_error)?;
+                            os_analyze::segments::refresh_if_stale(f, &saved, &cancel)
+                                .map_err(segment_error)
+                        })
+                        .await?;
+                }
                 let abort_path = path.clone();
                 let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
                 let outcome = tokio::task::spawn_blocking(move || {
@@ -313,6 +365,11 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                     "requests": outcome.requests,
                     "statuses": outcome.statuses,
                     "unavailable": outcome.unavailable,
+                    "notices": outcome.notices.iter().map(|n| json!({
+                        "question": n.question(),
+                        "de": n.message_de(),
+                        "en": n.message_en(),
+                    })).collect::<Vec<_>>(),
                     "estimate": outcome.estimate.map(|e| json!({
                         "expectedMicroUsd": e.totals.expected.0,
                         "tasks": e.tasks.len(),
