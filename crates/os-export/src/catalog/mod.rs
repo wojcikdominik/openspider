@@ -14,6 +14,7 @@ pub mod bulk_ai_decisions;
 pub mod bulk_ai_embeddings;
 pub mod bulk_ai_media;
 pub mod bulk_ai_prompts;
+pub mod bulk_ai_request_log;
 pub mod bulk_ai_suggestions;
 pub mod bulk_canonicals;
 pub mod bulk_content;
@@ -332,9 +333,11 @@ pub fn stub_run(_job: &TableJob<'_>, _writer: &mut dyn TableWriter) -> Result<u6
 
 /// Alle Bulk-Tabelleneinträge der M2-Gruppen in Katalogreihenfolge.
 pub fn bulk_tables() -> Vec<&'static TableEntry> {
-    let groups: [&'static [TableEntry]; 22] = [
+    let groups: [&'static [TableEntry]; 23] = [
         bulk_ai_prompts::entries(),
         bulk_ai_decisions::entries(),
+        // M4-N01 (AI-014, Auflage B10): Export „AI Request Log“.
+        bulk_ai_request_log::entries(),
         bulk_ai_suggestions::entries(),
         bulk_ai_embeddings::entries(),
         bulk_ai_media::entries(),
