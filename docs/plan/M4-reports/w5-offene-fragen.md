@@ -56,6 +56,8 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-56 | Neubewertung von `Skipped (segment)` nach geänderter Segmentzuordnung (zweite Runde, 28.11.2026) | **entschieden 28.11.: (b)**, Nachtrag eingetragen (08 AI-020) | Spec, N01 (F2) | nein |
 | K4-57 | Menü der Ansicht „KI-Protokoll“ („Menü Crawl“ gibt es nicht) (zweite Runde, 28.11.2026) | **entschieden 28.11.: (a)** Menü „Ansicht“, Nachtrag eingetragen (08 AI-014) | Spec, U02 | nein |
 | K4-58 | Ort der KI-Konten in 1.1: Reiter „Konten“ oder Dialog „API-Zugriff“ (dritte Runde, 28.11.2026) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-009); Nachtrag in 04 INTEG-001 offen | Spec, U03 | nein (vor dem Start von U03) |
+| K4-59 | Kein Besitzer: Suche/Preisspalten und `Long Context From` der Modellwahl, Meldung „nicht mehr verfügbar“, Hinweis „Preis möglicherweise veraltet“ (N01 Teil 2, Befund 4; fünfte Runde, 28.11.2026) | offen (Empfehlung: M4-U03) | Plan, U03 | nein (vor dem Start von U03) |
+| K4-60 | Kostenlose Einträge (Reservierung 0, Cache-Treffer) bei im Lauf erreichtem Budget (AI-013; N01 Teil 2, Befund 2; fünfte Runde, 28.11.2026) | offen (Empfehlung: (a) laufen in allen Fällen weiter) | Spec, N01 (Teil 4, G9) | nein |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -79,6 +81,8 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 **Ergänzt 28.11.2026, dritte Runde (Planer):** K4-56 (b) und K4-57 (a) entschieden, K4-55 vertagt auf 1.2, Abschnitt H entschieden (neues Paket M4-U03); neu K4-58. Offen damit 2 Fragen: K4-54 (Nutzer), K4-58.
 
 **Ergänzt 28.11.2026, vierte Runde (Planer):** K4-58 (a) entschieden; offen bleibt K4-54 (Nutzer). D02 ist in M4-D02a/M4-D02b geteilt – Zuordnungen „D02“ in Abschnitt H gelten nach Thema (Ergebnisse D02a, Laufsteuerung D02b; `M4.md` 4.5).
+
+**Ergänzt 28.11.2026, fünfte Runde (Planer, Entscheidungen des Orchestrators zu N01 Teil 2 und Teil 3):** Segment-Fragen (E19) ergänzt und die acht Auslegungen aus Teil 3 bestätigt (08 AI-020), Anzeigename „Anfrageprotokoll“ (08 AI-014), Schließen während eines Vorschlagslaufs (08 AI-070), Blocker und Befunde 1/2 in N01 Teil 4, Befund 3 zu D02b; Einzelheiten Abschnitt I. Neu K4-59 und K4-60 (Abschnitt I). Offen damit 3 Fragen: K4-54 (Nutzer), K4-59, K4-60; K4-55 bleibt vertagt (1.2).
 
 ---
 
@@ -667,3 +671,64 @@ dieser Funktionen schon tragen könnten (gesucht nur nach Beschriftungen und `ra
   „Konten“, Nachtrag in AI-009 und INTEG-001 („Dialog ab 1.2“).
 - **Empfehlung:** (a). **Paket:** Spec, U03. **Blockiert:** Start von U03.
 - **Entschieden (Orchestrator, 28.11.2026, vierte Runde): (a).** U03 ist nicht mehr aufgehalten. Der Nachtrag in 04 INTEG-001 (zehn Einträge in 1.1) ist seit 28.11.2026 eingetragen.
+
+---
+
+## I Nach Teil 2 und Teil 3 von N01 (28.11.2026, fünfte Runde)
+
+Quellen: `n01.md` (Zweig `ai/n01`, Abschnitt „Teil 2 (App und Platzhalter)“: Befunde, Blocker, Auslegungen), `n01-teil3.md` (Zweig
+`ai/n01-teil3`, mit „Teil 3b“), 08 AI-005, AI-010, AI-012, AI-013, AI-020, `M4-packages.json` (nur gelesen).
+
+### Entschieden (Orchestrator, 28.11.2026)
+- **Segment-Fragen (E19, Teil 3):** Lauf in der Crawl-Pause = Lauf nach dem Crawl; die App ordnet eine veraltete Segmentzuordnung vor dem
+  Laufstart neu zu; die acht Auslegungen aus Teil 3 bestätigt; `ai.decisionsRun` liefert `notices` (Anzeige D02a, D06). Spec 08 AI-020,
+  Nachtrag 28.11.2026 (zu N01 Teil 3). Bau: N01 Teil 4, G1.
+- **Teil 3b:** Überschreiben eines fertigen `Success` durch `Skipped (segment)` war ein Fehler gegen AI-020 („fertige bleiben
+  unverändert“), behoben in `195048f6`; keine Spec-Lücke (Plan M4, Abschnitt 7, fünfte Runde).
+- **Blocker:** B1 (Teil 3) und Blocker 1 – 6 (Teil 2) angenommen → N01 Teil 4 (`n01-auflagen.md` Abschnitt G). Befunde 1 und 2 (Teil 2)
+  als Fehlerkorrekturen in Teil 4 (G8, G9); die Reichweite von G9 über Budget 0 hinaus hängt an K4-60.
+- **Exportname:** `AI:Request Log` heißt in der Oberfläche „Anfrageprotokoll“ (de) bzw. „Request Log“ (en). Spec 08 AI-014.
+- **Schließen während eines Vorschlagslaufs:** Regel wie beim Entscheidungslauf (AI-020, K4-13) – kein `busy`, Abbruch. Spec 08 AI-070,
+  Querverweis in AI-020.
+- **Befund 3 (Teil 2):** „Budget erhöhen und fortsetzen“ braucht eine Auswahl nur der `Budget exceeded`-Einträge → M4-D02b (`M4.md` 4.5).
+
+### K4-59 Besitzer der Modellwahl-Teile und der Preishinweise (N01 Teil 2, Befund 4)
+- **Fundstelle:** `n01.md` Teil 2, Befund 4 und Platzhalter `pending_m4_k01::model_picker_shows_price_columns…`,
+  `pending_m4_k09::openrouter_long_context_from_column`, `pending_m4_k04` (INTEG-160) mit Grund U01. Spec: 08 AI-005 („Modell je Aufgabe
+  (Auswahl mit Suche und Preisspalten)“, Ausgabe „Modellauswahl mit `Model`, `Context`, `Input $/1M`, …“; Nachtrag 24.11.2026, Kriterium
+  „die Modellauswahl zeigt für `M-LC` `Long Context From 1000`“); 08 AI-010 (Kriterien „Preis möglicherweise veraltet“ im
+  Kostenvoranschlag und „nicht mehr verfügbar“ wie INTEG-160). Plan: 1.5 (AI-005, AI-010 in 1.1), `extra_spec_ids` von U03 (AI-005,
+  AI-010 u. a.), `owns` von U01 (gebaut; `features/ai/{settings,cost}/**`) und U03 (`settings/accounts/**`, Reiter „Konten“, Dialog
+  „API-Zugriff“ – **ohne** `TaskTable.tsx` und ohne `features/ai/cost/**`).
+- **Unklar:** U01 hat die Modellwahl und den Voranschlag gebaut, aber diese vier Teile nicht; kein offenes 1.1-Paket hat die Dateien in
+  `owns`.
+- **Möglichkeiten:** (a) alles zu M4-U03, `owns` um `apps/desktop/src/features/ai/settings/TaskTable.tsx` (nur Modellwahl) und
+  `apps/desktop/src/features/ai/cost/EstimateDialog.tsx` samt Feld im Voranschlag (`crates/os-app/src/commands/ai_cost.rs`, nur Hinweis)
+  erweitert; (b) Modellwahl und Meldung zu U03, Hinweis „veraltet“ als kleine Auflage in N01 Teil 4; (c) alles 1.2 (P01), in 1.1
+  bekannte Abweichung.
+- **Empfehlung:** (a). Begründung: Kriterien von 1.1-IDs, die U03 schon trägt; alle vier Teile hängen an der Live-Modellliste bzw. den
+  Preisquellen, die U03 mit „Verbinden“ und dem Preisdialog (AI-010; dort ohnehin Spalten `Long Context From` und `Verified At`) baut;
+  die Reihenfolge in `features/ai/settings/**` steht (N01 Teil 2 → U03 → U02). Gegen (c): Modellwahl ohne Preise bei mehreren hundert
+  OpenRouter-Modellen, ein nicht mehr gelistetes Modell endet erst im Lauf mit `Error: 400 …`. Wird U03 zu groß, ist (b) der
+  kleinste Schnitt. **Paket:** Plan (`owns` in `M4-packages.json`, Orchestrator), danach Platzhaltergründe auf U03. **Blockiert:** Start
+  von U03 im Umfang, nicht den Bau der übrigen Teile.
+
+### K4-60 Kostenlose Einträge bei erreichtem Budget (AI-013; N01 Teil 2, Befund 2)
+- **Fundstelle:** `n01.md` Teil 2, Befund 2 (`stops_all_ai_entries` markiert nach einer gescheiterten bezahlten Reservierung alle
+  Einträge, auch kostenlose). 08 AI-013: Beschreibung „Ein Request wird nur gesendet, wenn seine Reservierung in das Crawl-Budget **und**
+  in alle betroffenen Teilbudgets passt“ und „Ist das Crawl-Budget oder das Teilbudget „KI gesamt“ erreicht, erhalten alle offenen
+  KI-Einträge `Budget exceeded`“; Eingabe „0 = keine kostenpflichtigen Aufrufe“; Kriterium „Bei Budget 0 werden ausschließlich
+  Ollama-Aufgaben (Kosten 0) und Cache-Treffer ausgeführt“. Plan M4, Nachträge 24.11.2026 (Welle 2) Punkt 1 (Sperre nach überschrittener
+  Reservierung: „kein weiterer Request“).
+- **Prüfung des Spec-Texts:** Für **Budget 0** ist der Text eindeutig: Ollama-Einträge und Cache-Treffer laufen (Korrektur G9). Nicht
+  eindeutig sind (1) ein im Lauf erschöpftes Budget – nach dem Wortlaut erhalten dann „alle offenen KI-Einträge“ `Budget exceeded`, also
+  auch Ollama-Einträge; (2) ob „Kosten 0“ nur den Anbieter Ollama meint oder jeden Eintrag mit Reservierung 0 (Preis 0 aus API, Tabelle
+  oder Nutzerüberschreibung); (3) ob die Sperre nach überschrittener Reservierung auch kostenlose Requests anhält.
+- **Möglichkeiten:** (a) Einträge mit Reservierung 0 µUSD und Cache-Treffer laufen in allen Fällen weiter (Budget 0, erschöpftes
+  Crawl-Budget, „KI gesamt“, Aufgaben-Teilbudget, Sperre nach überschrittener Reservierung); `Budget exceeded` nur für Einträge mit
+  Reservierung > 0; `Skipped (price unknown)` bleibt; (b) nur bei Budget 0 wie (a), sonst Wortlaut der Beschreibung; (c) wie (a), aber
+  kostenlos nur Ollama.
+- **Empfehlung:** (a) – folgt „0 = keine kostenpflichtigen Aufrufe“ und der Sendebedingung (eine Reservierung von 0 passt immer);
+  vermeidet, dass bei Budget 0 mehr läuft als bei einem kleinen, im Lauf erschöpften Budget. Nachtrag in 08 AI-013 mit Kriterium
+  (z. B. Budget 0,004 USD, ein bezahlter Request erschöpft es, danach laufen die Einträge einer zweiten Aufgabe auf
+  Ollama weiter, Mock-Log der bezahlten Anbieter 1). **Paket:** Spec, N01 Teil 4 (G9). **Blockiert:** nur die Reichweite von G9; G9 für Budget 0 ist frei.
