@@ -89,6 +89,9 @@ ai-budget-unlimited = Unbegrenzt
 ai-budget-unlimited-warning = Ohne Budget gibt es keine Obergrenze für die Kosten dieses Crawls.
 ai-budget-ai-total = Teilbudget „KI gesamt“ (USD, leer = keines)
 ai-budget-ai-total-hint = Begrenzt nur die KI-Aufgaben innerhalb des Crawl-Budgets.
+ai-budget-tasks = Teilbudgets je Aufgabentyp (USD)
+ai-budget-tasks-hint = Leer = kein Teilbudget. Ist das Teilbudget einer Aufgabe erreicht, stoppt nur diese Aufgabe.
+ai-budget-task = Teilbudget { $task } (USD, leer = keines)
 ai-budget-warning = Warnschwelle (% des Crawl-Budgets)
 ai-budget-warning-invalid = Bitte eine ganze Zahl von 0 bis 100 eingeben.
 

@@ -89,6 +89,9 @@ ai-budget-unlimited = Unlimited
 ai-budget-unlimited-warning = Without a budget there is no upper limit for the cost of this crawl.
 ai-budget-ai-total = Sub-budget "AI total" (USD, empty = none)
 ai-budget-ai-total-hint = Limits only the AI tasks within the crawl budget.
+ai-budget-tasks = Sub-budgets per task type (USD)
+ai-budget-tasks-hint = Empty = no sub-budget. Once the sub-budget of a task is reached, only that task stops.
+ai-budget-task = Sub-budget { $task } (USD, empty = none)
 ai-budget-warning = Warning threshold (% of the crawl budget)
 ai-budget-warning-invalid = Please enter a whole number from 0 to 100.
 
