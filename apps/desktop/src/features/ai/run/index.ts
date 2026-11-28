@@ -60,8 +60,9 @@ export interface AiRunOptions {
  * Fortsetzen eines pausierten Crawls braucht diese Funktion nicht: die Engine setzt die KI-Warteschlange mit derselben
  * Laufzeile und deren Bestätigung fort (kein neuer Voranschlag).
  */
-export async function startAiRun<A extends AiRunArgs>(
-  args: A = { tasks: [], sample: null, budgetMicroUsd: null } as A,
+export async function startAiRun(
+  // Weitere Felder (z. B. Geltungsbereich eines Vorschlagslaufs) gehen unverändert an den Command.
+  args: AiRunArgs = { tasks: [], sample: null, budgetMicroUsd: null },
   command: AiRunCommand = "ai.decisionsRun",
   options: AiRunOptions = {},
 ): Promise<AiRunStart> {
