@@ -1,0 +1,13 @@
+{
+  "_comment": "fix ai-preview-stale (UI-004 [M4], AI-070): catalog entry of the tab AI Suggestions as catalog.tabs lists it with the switch on (counts empty), and its counts as catalog.filterCounts reports them with the switch on (12 URLs with suggestions, 7 of them for Titles; same numbers as the e2e crawl fixture).",
+  "aiTab": {
+    "id": "AI Suggestions",
+    "defaultOrder": 33,
+    "filters": [
+      { "id": "All", "labelTemplate": "All", "params": {}, "count": null, "state": { "kind": "ready" } },
+      { "id": "Titles", "labelTemplate": "Titles", "params": {}, "count": null, "state": { "kind": "ready" } }
+    ],
+    "detailCapable": true
+  },
+  "aiCounts": { "All": 12, "Titles": 7 }
+}
