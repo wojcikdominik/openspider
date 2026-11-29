@@ -70,6 +70,9 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-70 | AI-055 „Standardtexte, die auf vielen Seiten gleich sind“ – die Frage sieht keine anderen Seiten (D03 Unklarheit 4) | **entschieden 29.11.: (a)**, Nachtrag eingetragen (08 AI-055) | Spec | nein |
 | K4-71 | Teilkriterien der 1.1-Fragen ohne Besitzer oder mit 1.2-Abhängigkeit (Issue, `Disagrees With Heuristic`, `Title 1`) (D03 „Ungeprüft“) | **entschieden 29.11.: (a)** | Spec, D02a, D01b | ja für die vollständige Abnahme von AI-053/AI-054/AI-055, wenn nichts entschieden wird |
 | K4-72 | Schwellwerte je Frage (AI-037) haben im Profil keinen Ablageort – bei Systemfragen nicht einstellbar (Folge aus K4-61) | **entschieden 29.11.: (a)** | D02a | nein (Teil von D02a) |
+| K4-73 | Seitentyp im Standardprofil: `structured_data_types` ohne Extraktion „nicht vorhanden“ → 22 × `Skipped (input unavailable)`, kein Ergebnis (Abnahme D03, U1) | offen – **Entscheidung Nutzer** (Vorschlag (b)) | Spec 08 AI-032/AI-050, M4-D01b | ja für AI-050 im Standardprofil (A11) |
+| K4-74 | Reihenfolge der Wahrscheinlichkeiten in `<Q> Probabilities` nach der Definition (Abnahme D03, B2) | **festgelegt 29.11.** (Orchestrator), Zusatz D02a | D02a | nein |
+| K4-75 | D03 nicht einzeln mergen; D01b startet von `ai/d03-tests`, gemeinsamer Merge; D01b/V01b in Welle 6a (Abnahme D03, B1) | **festgelegt 29.11.** (Orchestrator) | Plan, D01b | nein |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -96,7 +99,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 
 **Ergänzt 28.11.2026, fünfte Runde (Planer, Entscheidungen des Orchestrators zu N01 Teil 2 und Teil 3):** Segment-Fragen (E19) ergänzt und die acht Auslegungen aus Teil 3 bestätigt (08 AI-020), Anzeigename „Anfrageprotokoll“ (08 AI-014), Schließen während eines Vorschlagslaufs (08 AI-070), Blocker und Befunde 1/2 in N01 Teil 4, Befund 3 zu D02b; Einzelheiten Abschnitt I. Neu K4-59 und K4-60 (Abschnitt I). Offen damit 3 Fragen: K4-54 (Nutzer), K4-59, K4-60; K4-55 bleibt vertagt (1.2). **Noch am 28.11.2026 entschieden:** K4-59 (a) und K4-60 (a) (Abschnitt I); offen bleibt K4-54 (Nutzer), K4-55 vertagt.
 
-**Ergänzt 29.11.2026, sechste Runde (Planer, Meldungen aus M4-D03):** neu K4-61 … K4-72 (Abschnitt J), dazu zwei neue kleine Pakete als Vorschlag (M4-D01b, M4-V01b). Offen damit 12 neue Fragen (davon K4-68 nur zur Bestätigung); K4-54 bleibt beim Nutzer, K4-55 vertagt. **Noch am 29.11.2026 entschieden (Orchestrator):** K4-61 … K4-72 je wie vorgeschlagen (Abschnitt J, „Entschieden“); Spec-Nachträge in 08 eingetragen.
+**Ergänzt 29.11.2026, sechste Runde (Planer, Meldungen aus M4-D03):** neu K4-61 … K4-72 (Abschnitt J), dazu zwei neue kleine Pakete als Vorschlag (M4-D01b, M4-V01b). Offen damit 12 neue Fragen (davon K4-68 nur zur Bestätigung); K4-54 bleibt beim Nutzer, K4-55 vertagt. **Noch am 29.11.2026 entschieden (Orchestrator):** K4-61 … K4-72 je wie vorgeschlagen (Abschnitt J, „Entschieden“); Spec-Nachträge in 08 eingetragen. **Nachtrag 29.11.2026 (unabhängige Abnahme D03):** neu K4-73 (offen, Entscheidung Nutzer), K4-74 und K4-75 (vom Orchestrator festgelegt); Abschnitt J.
 
 ---
 
@@ -940,6 +943,9 @@ URL lesbar vorliegt, und meldet, falls nicht (dann geht `Disagrees With Heuristi
   sind bewusst nicht `product`. Das widerspricht nichts in 08 (12 + 10 = 22).
 - **Einordnung:** kein Handlungsbedarf. **Vorschlag:** als Festlegung des Mocks bestätigen; D02a und Q11 nehmen die Golden-Datei als
   Maßstab. **Paket:** –. **Blockiert:** nichts.
+- **Nachtrag 29.11.2026 (Abnahme D03, U5):** Ob der Gesundheitsratgeber zu „Ratgeber → `informational`“ (AI-051) gehört, lässt die
+  Spec offen; der Mock antwortet `informational`, die Golden-Datei zählt ihn so. Fällt unter diese Festlegung (Mock und Golden sind
+  Maßstab), keine neue Klärung.
 
 ### K4-69 AI-051 „Konsistenztest gegen `prompt-library.json`“ (D03 Unklarheit 3) — entschieden 29.11.2026: (a)
 - **Befund stimmt:** 08 AI-051 Zeile 1292 verlangt den Vergleich mit `prompt-library.json`; die Datei (04 INTEG-168, Zeile 1909:
@@ -985,6 +991,10 @@ URL lesbar vorliegt, und meldet, falls nicht (dann geht `Disagrees With Heuristi
   (Klärung K4-71):** Das Issue (AI-041) kommt mit Release 1.2; in 1.1 ist der Teil „im Issue“ der Kriterien nicht anwendbar.“ Für Q11
   in die `prompt_notes` (unten). **Paket:** Spec; D02a (2, 3); M4-D01b (4). 1.1. **Blockiert:** ohne Entscheidung meldet Q11 AI-053,
   AI-054 und AI-055 als unvollständig.
+- **Hinweis 29.11.2026 (Abnahme D03, „Nicht geprüft“):** Der Testagent schreibt, die Phrasenerkennung aus ONPAGE-147 sei nicht gebaut.
+  Das trifft nicht zu: `crates/os-analyze/src/tabs/content.rs:297` (Filter `Soft 404 Pages`) und `:334` (`SOFT404`, Abgleich von
+  `url_ext.content.soft404_text` mit `content.soft404_phrases`), Test `crates/os-analyze/tests/n08_content.rs:77` (`// spec: ONPAGE-147`).
+  Die Prüfung, die D02a zuerst macht, hat damit einen Ansatzpunkt; der Hinweis steht in den `prompt_notes` von D02a.
 
 ### K4-72 Schwellwerte je Frage haben im Profil keinen Ablageort (Folge aus K4-61) — entschieden 29.11.2026: (a)
 - **Befund:** 08 AI-037 (Zeile 1169): Schwellwerte „je Frage einstellbar, wirken sofort ohne neue Requests und sind Teil von Profil
@@ -999,7 +1009,80 @@ URL lesbar vorliegt, und meldet, falls nicht (dann geht `Disagrees With Heuristi
   Verhalten → Nutzer.
 - **Vorschlag: (a).** **Paket:** D02a (`owns`-/`prompt_notes`-Zusatz unten), 1.1. **Blockiert:** nicht die fünf IDs; AI-037 (D02a).
 
+### Nachtrag 29.11.2026: unabhängige Abnahme von D03
+
+Quelle: `git show ai/d03-tests:docs/plan/M4-reports/d03-tests.md` (Zweig `ai/d03-tests` = `80daa75d`; 25 Tests, 23 grün, 2 rot;
+„ABNAHME MIT BEFUNDEN“). B1 (zwei rote Tests) ist K4-62, U2 ist K4-62, U3 ist K4-66, U4 ist K4-69; U5 fällt unter K4-68 (Nachtrag
+dort); „Nicht geprüft“ geht nicht über K4-67 … K4-71 hinaus, bis auf die Berichtigung zu ONPAGE-147 (Hinweis unter K4-71). Neu:
+
+### K4-73 Seitentyp im Standardprofil: `structured_data_types` nicht erhoben → kein Ergebnis (Abnahme D03, U1)
+- **Befund stimmt** (Test `page_type_without_structured_data_extraction_follows_k4_26` auf `ai/d03-tests`, grün): Im Standardprofil
+  erhält die Bibliotheksfrage Seitentyp auf allen 22 Seiten von S `Skipped (input unavailable)`, kein Request. Wer AI-050 mit
+  Standardeinstellungen aktiviert, bekommt kein Ergebnis – auch nicht für Seiten, deren Typ aus URL, Title, H1 und Text klar ist.
+- **Spec wörtlich:** AI-050 (08 Zeile 1286): Eingaben `url`, `title`, `h1`, `h2`, `structured_data_types`, `page_text`; Kriterium „die
+  Summe aller Wert-Filterzähler ist 22 (= |S|)“ ohne Angabe zur Extraktion. AI-032, Nachtrag K4-24/K4-26 (Zeile 1084): „`structured_data_types`
+  wird nur gefüllt, wenn die Extraktion strukturierter Daten im Crawl eingeschaltet war (… standardmäßig **aus**, die Extraktion ist
+  opt-in). War sie aus, ist das Feld „nicht vorhanden“ (NULL) … Fragen, die das Feld brauchen, erhalten dann `Skipped (input unavailable)`“;
+  Punkt (3) (Zeile 1088): „Einträge, denen ein Feld fehlt, erhalten `Skipped (input unavailable)`“; Kriterium Zeile 1094 (K4-26) ebenso.
+  Spec und Bau sind also widerspruchsfrei – der Widerspruch liegt zwischen AI-050 (Standardfrage der Bibliothek, Kriterium „Summe 22“)
+  und der Opt-in-Extraktion.
+- **Einordnung:** Spec-Lücke mit sichtbarer Folge (eine Bibliotheksfrage wirkt im Standardprofil nicht) → Entscheidung Nutzer.
+- **Möglichkeiten** (Kosten: Fixture-Site 22 Requests je Lauf statt 0; bei n Seiten in S n Requests – das ist der beabsichtigte
+  Normalfall der Frage):
+  (a) **Nicht erhobene Felder ohne Pflicht-Kennzeichen werden weggelassen** – allgemein für alle Felder: `Skipped (input unavailable)`
+  nur noch, wenn ein Pflichtfeld (K4-62) oder alle gewählten Felder nicht vorhanden sind. Passt zum Pflichtfeld aus K4-62. Folge für die
+  Qualität: fehlt `page_text` (Crawl ohne gespeicherte Eingaben und ohne HTML), laufen Fragen still mit Title/H1 – deutlich schwächere
+  Antworten zum vollen Preis ohne Hinweis, außer die Fragen markieren `page_text` als Pflicht (dann wären die D03-Dateien weiter zu
+  ändern). Ersetzt Punkt (3) des Nachtrags K4-24 und das Kriterium Zeile 1094.
+  (b) **wie (a), aber nur für Felder, deren Erhebung eine Opt-in-Einstellung des Crawls ist** (heute nur `structured_data_types`): Ist die
+  Extraktion aus, wird das Feld weggelassen wie ein leeres Feld; mit `required` bleibt `Skipped (input unavailable)`. `page_text`, `h2`,
+  `image_context`, `html_lang` bleiben bei Punkt (3). Qualität: Seitentyp ohne Schema-Typen etwas schwächer (Signal `Product`,
+  `BreadcrumbList` fehlt), sonst unverändert; Voranschlag zeigt dieselben 22 Requests wie mit Extraktion. Ersetzt nur den Teilsatz
+  „Fragen, die das Feld brauchen, erhalten dann `Skipped (input unavailable)`“ für nicht verpflichtende Verwendung.
+  (c) **AI-050 ohne `structured_data_types`:** Bibliotheksfrage ändert ihre Eingaben; verliert das Signal auch bei eingeschalteter
+  Extraktion; das Kriterium „`structured_data_types` als kommagetrennte Liste“ entfällt für AI-050.
+  (d) **Hinweis bzw. Angebot beim Aktivieren** (D06) und im Voranschlag: „Seitentyp nutzt strukturierte Daten; die Extraktion ist aus –
+  einschalten?“ (schaltet JSON-LD im Profil ein). Wirkt erst ab dem nächsten Crawl; vorhandene Crawls bleiben ohne Ergebnis; Crawl
+  etwas langsamer (Extraktion), keine KI-Mehrkosten. Mit (b) kombinierbar.
+  (e) **Verhalten lassen**, Testfixture von AI-050 auf „Extraktion an“ festlegen und das Verhalten im Voranschlag sichtbar machen
+  (22 × `Skipped (input unavailable)`).
+- **Vorschlag: (b)**, optional zusätzlich (d) als Hinweis ohne Automatik. Begründung: Die Frage soll im Standardprofil wirken; (b)
+  ändert nur das eine Feld, dessen Fehlen eine bewusste Crawl-Einstellung ist, und lässt die Schutzregel für fehlenden Seiteninhalt
+  (K4-24) stehen; über `required` bleibt das strenge Verhalten wählbar.
+- **Betroffene getaggte Tests (bei (a) oder (b) falsch, deshalb noch kein Spec-Nachtrag):** `crates/os-ai/tests/run_job.rs:276 ff.`
+  (`// spec: AI-032 [M4]`, `structured_data_types`-Teil), `crates/os-app/tests/acceptance_d05_app.rs:542 ff.`
+  (`k_structured_data_types_are_null_without_extraction`, `// spec: AI-032 [M4]`), auf `ai/d03-tests`
+  `page_type_without_structured_data_extraction_follows_k4_26`. Nach der Entscheidung: Nachtrag in 08 AI-032 (ersetzt den Teilsatz bzw.
+  Punkt (3)) und AI-050; die Tests passt das bauende Paket an (bei (b) M4-D01b, `decisions::input` – `owns`-Zusatz für die drei Tests
+  nötig).
+- **Status:** offen – **Entscheidung Nutzer**. **Paket:** bei (a)/(b) M4-D01b, bei (d) D06, bei (c) D01b (Bibliotheksdatei). 1.1.
+  **Blockiert:** das Kriterium „Summe 22“ von AI-050 im Standardprofil und den Nutzen der Frage in A11.
+
+### K4-74 Reihenfolge in `<Q> Probabilities` (Abnahme D03, B2) — festgelegt vom Orchestrator 29.11.2026
+- **Befund:** `ai_answers.answer_json` übernimmt die Reihenfolge der Anbieterantwort (bei Produktseiten `product` zuerst); nach AI-033
+  zulässig. AI-036 verlangt die Definitionsreihenfolge für die Spalte `<Q> Probabilities` – die baut D02a.
+- **Einordnung:** kein Fehler; Auflage an D02a. **Entschieden:** Zusatz in den `prompt_notes` von D02a (eingetragen auf `int/m4-plan6`,
+  Punkt (4) des Nachtrags 29.11.2026). Blockiert nichts.
+
+### K4-75 D03 nicht einzeln mergen; D01b startet von `ai/d03-tests` (Abnahme D03, B1) — festgelegt vom Orchestrator 29.11.2026
+- **Befund:** B1 = K4-62; die Abnahmetests `title_matches_content_skips_page_without_title` und
+  `meta_description_skips_page_without_description` (`crates/os-app/tests/acceptance_d03_run.rs`) sind rot und werden erst mit M4-D01b grün.
+- **Entschieden:** D03 wird nicht einzeln gemergt. M4-D01b startet vom Zweig `ai/d03-tests` (D03 + Abnahme); beide Tests sind
+  Abnahmekriterium von D01b (ohne Änderung der Testdatei). D03, die Abnahme und D01b gehen gemeinsam nach `main` (Merge-Commit
+  `m4: Merge d03 + d01b`, im Text zusätzlich `m4: Merge d01b`, damit die C1-Suche je Kurz-ID einen Treffer hat). Eingetragen auf
+  `int/m4-plan6` (`start_condition` von D01b, Nachtrag bei D03); Reihenfolge `M4.md` 4.5.
+- **Folge für die Wellen:** Weil `depends_on` nur auf frühere Wellen zeigen darf (`plan-check.py` P2), liegen D01b und V01b in
+  **Welle 6a**; D06 (Reiter „System“) und D02a (Schwellwertquelle in `ai_suggest.rs`) bleiben in Welle 6 und ordnen sich über 4.5 und
+  ihre `prompt_notes` ein, nicht über `depends_on` (Abweichung von den JSON-Vorschlägen oben, die `depends_on`-Zusätze für D06 und D02a
+  nannten).
+
 ### Vorschläge für `M4-packages.json` (nicht geändert; Orchestrator über Integrationszweig)
+
+**Stand 29.11.2026:** eingetragen auf `int/m4-plan6` (`a5ef5398`, nicht gepusht), mit diesen Abweichungen von den Auszügen unten:
+D01b und V01b in Welle **6a** (statt 6), D01b mit `start_condition` nach K4-75 und dem Abnahmekriterium B1; V01b mit
+`start_condition` „nach dem gemeinsamen Merge von D03 und D01b“; **keine** `depends_on`-Zusätze bei D06 (`M4-D01b`) und D02a (`M4-V01b`)
+– P2 erlaubt keine Abhängigkeit auf eine spätere Welle; die Reihenfolge steht in deren `prompt_notes` und in `M4.md` 4.5; D02a zusätzlich
+B2 (K4-74) und der Hinweis auf `os_analyze::tabs::content::SOFT404`; D03 mit Nachtrag zum gemeinsamen Merge.
 
 **Neues Paket M4-D01b** (Kern-Nacharbeit nach D03; ID-Schema wie `M4-Q00b`):
 
@@ -1110,3 +1193,7 @@ D03 (Merge wie gebaut) → parallel **M4-D01b** und **M4-V01b** → D06 (Reiter 
 `resources/ai/questions/library/*.question.json` (D03 → D01b), `crates/os-app/src/commands/ai_suggest.rs` (V01b → D02a),
 `crates/os-ai/tests/pending_m4_k06.rs` (D01b `library_questions`, D02b nur sein Ignore – getrennte Funktionen). D01b und V01b sind
 klein (M, S); mit D03 sind höchstens drei Pakete gleichzeitig in Arbeit (E11).
+
+**Ersetzt am 29.11.2026 (K4-75, Entscheidung des Orchestrators):** D03 wird nicht wie gebaut einzeln gemergt. Neue Reihenfolge:
+**M4-D01b** (Welle 6a) auf Basis `ai/d03-tests` → gemeinsamer Merge D03 + Abnahme + D01b → **M4-V01b** (Welle 6a, Basis `main`) →
+D02a stellt die Schwellwertquelle in `ai_suggest.rs` um; D06 erst mit dem Reiter „System“ nach dem gemeinsamen Merge.
