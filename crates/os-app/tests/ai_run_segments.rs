@@ -409,3 +409,107 @@ async fn image_question_is_reported_in_the_result_and_alone_rejected_with_the_hi
     );
     assert_eq!(mock.decisions(), before, "kein Request");
 }
+
+/// Summe `items` aller Zeilen des Voranschlags (`ai.costEstimate`, AI-012).
+fn estimate_items(view: &Value) -> u64 {
+    view["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|s| s["rows"].as_array().cloned().unwrap_or_default())
+        .map(|r| r["items"].as_u64().unwrap_or(0))
+        .sum()
+}
+
+// spec: AI-012 [M4]
+// spec: AI-020 [M4]
+// M4-N01 Teil 5, Befund A1: Erster Lauf nach dem Crawl, die Frage mit Segment-Bereich hat noch keine Einträge und die
+// Datei noch keine Segmentzuordnung. `ai.costEstimate` zählt die Einträge, die der Lauf sendet (dieselbe Zuordnung,
+// Nachtrag 28.11.2026 (b), (c) 5): 5 Produktseiten; der Voranschlag sendet nichts; der Lauf danach sendet genau 5.
+#[tokio::test]
+async fn estimate_counts_segment_entries_of_the_first_run_after_the_crawl() {
+    let mock = Mock::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    grant(&app, &[segment_question()]);
+    let mut cfg = CrawlConfig::default();
+    with_questions(&mut cfg, &[segment_question()]);
+    cfg.segments.list = vec![segment("Address", SegmentOp::Contains, "/products/")];
+    let path = crawl(&app, dir.path(), &cfg).await;
+    assert!(
+        counts_of(&path, QUESTION).is_empty(),
+        "Vorbedingung: keine Einträge nach dem Crawl"
+    );
+    open_in(&app, &path);
+
+    let estimate = call(&app, "ai.costEstimate", json!({ "tasks": [QUESTION] }))
+        .await
+        .unwrap();
+    assert_eq!(estimate_items(&estimate), 5, "{estimate}");
+    assert_eq!(
+        requests_naming(&mock, QUESTION),
+        0,
+        "Voranschlag sendet nichts"
+    );
+
+    let result = start_ai_run(&app, &[QUESTION]).await;
+    assert_eq!(result["end"], "Completed", "{result}");
+    assert_eq!(requests_naming(&mock, QUESTION), 5);
+    assert_eq!(
+        estimate_items(&estimate),
+        requests_naming(&mock, QUESTION) as u64,
+        "Voranschlag und Lauf zählen dieselben Einträge"
+    );
+    let c = counts_of(&path, QUESTION);
+    assert_eq!(c.get("Success"), Some(&5), "{c:?}");
+    assert_eq!(c.get("Skipped (segment)"), Some(&17), "{c:?}");
+}
+
+// spec: AI-012 [M4]
+// spec: AI-020 [M4]
+// M4-N01 Teil 5, Befunde A1 und B1: Segment auf einen Analysewert (Link Score), Crawl-Analyse nicht abgeschlossen. Der
+// Voranschlag folgt der Ausnahme des Laufs (0 Einträge für die Frage, keine Zeile geschrieben); der Lauf meldet die
+// Frage in `notices` mit `question` = Frage und `de`/`en` = wörtlich dem Hinweis (ohne Frage-ID); die Diagnosezeile
+// der KI-Warteschlange nennt die Frage weiter.
+#[tokio::test]
+async fn estimate_and_notice_follow_the_pending_conditions_exception() {
+    let mock = Mock::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    grant(&app, &[segment_question()]);
+    let mut cfg = CrawlConfig::default();
+    with_questions(&mut cfg, &[segment_question()]);
+    cfg.segments.list = vec![segment("Link Score", SegmentOp::GreaterThan, "0")];
+    let path = crawl(&app, dir.path(), &cfg).await;
+    open_in(&app, &path);
+
+    let estimate = call(&app, "ai.costEstimate", json!({ "tasks": [QUESTION] }))
+        .await
+        .unwrap();
+    assert_eq!(estimate_items(&estimate), 0, "{estimate}");
+    assert!(
+        counts_of(&path, QUESTION).is_empty(),
+        "Voranschlag schreibt für die zurückgehaltene Frage nichts: {:?}",
+        counts_of(&path, QUESTION)
+    );
+
+    let result = start_ai_run(&app, &[QUESTION]).await;
+    assert_eq!(result["end"], "Completed", "{result}");
+    assert_eq!(mock.decisions(), 0, "kein Request");
+    assert_eq!(
+        result["notices"],
+        json!([{
+            "question": QUESTION,
+            "de": os_ai::run::job::SEGMENT_AFTER_CRAWL_DE,
+            "en": os_ai::run::job::SEGMENT_AFTER_CRAWL_EN,
+        }]),
+        "{result}"
+    );
+    assert!(
+        os_ai::run::notes()
+            .iter()
+            .any(|n| n.contains(QUESTION) && n.contains(os_ai::run::job::SEGMENT_AFTER_CRAWL_DE)),
+        "{:?}",
+        os_ai::run::notes()
+    );
+}

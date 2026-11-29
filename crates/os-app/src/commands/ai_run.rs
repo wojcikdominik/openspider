@@ -194,25 +194,37 @@ fn estimate(
             return Ok(Vec::new());
         }
         let cfg = (*s.config).clone();
-        if os_ai::run::items::active_questions(&cfg, &args.tasks)
-            .0
-            .is_empty()
-        {
+        let (active, _) = os_ai::run::items::active_questions(&cfg, &args.tasks);
+        let tasks = if own_crawl_running(&s) {
+            // Während des eigenen Crawls (automatische Ausführung, AI-039) haben Fragen mit Segment-Bereich keine
+            // Einträge (08 AI-020, Nachtrag 28.11.2026, N01 E19); der Voranschlag zählt sie nicht und schreibt für sie
+            // nichts.
+            let plain: Vec<String> = active
+                .iter()
+                .filter(|q| q.def.scope().segment.is_none())
+                .map(|q| q.def.id.clone())
+                .collect();
+            if plain.is_empty() {
+                return Ok(Vec::new());
+            }
+            plain
+        } else if active.is_empty() {
             return Ok(Vec::new());
-        }
+        } else {
+            args.tasks.clone()
+        };
         let env = run_env(&app, &cfg).map_err(|e| internal("ai run env", e))?;
-        let path = s.path.clone();
-        let tasks = args.tasks.clone();
+        // Derselbe Auftrag wie `ai.decisionsRun` (Neuzuordnung einer veralteten Segmentzuordnung eingeschlossen).
+        let job = plan_new_run(
+            &app,
+            &s,
+            cfg,
+            tasks,
+            JobConfirmation::Unconfirmed,
+            os_model::CancelToken::default(),
+        )
+        .await?;
         let estimate = tokio::task::spawn_blocking(move || {
-            let pages = pages(&path, &cfg)?;
-            let job = DecisionsJob {
-                crawl_path: path,
-                config: cfg,
-                questions: tasks,
-                pages,
-                confirmation: JobConfirmation::Unconfirmed,
-                selection: Selection::Open,
-            };
             os_ai::run::estimate_decisions(&env, &job).map_err(job_error)
         })
         .await
@@ -247,6 +259,61 @@ pub fn job_error(e: JobError) -> CmdError {
             CmdError::new(ErrorCode::Store, "err-ai-run").with_detail(detail)
         }
     }
+}
+
+/// Läuft der eigene Crawl der Sitzung (Engine-Handle gesetzt bzw. gespeicherter Zustand `Running`)? Eine Crawl-Pause
+/// zählt nicht (08 AI-020, Nachtrag 28.11.2026, Ergänzung (a)).
+fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
+    let engine_running = s
+        .engine
+        .as_ref()
+        .is_some_and(|e| e.handle.lock().unwrap_or_else(|p| p.into_inner()).is_some());
+    engine_running || s.state == os_model::CrawlState::Running
+}
+
+/// Gemeinsame Planung eines neuen Laufs und seines Voranschlags (AI-012; 08 AI-020, Nachtrag 28.11.2026, (b) „Voranschlag
+/// und Lauf verwenden dieselbe Zuordnung“, (c) 5): Verwendet eine der Fragen einen Segment-Bereich, wird eine veraltete
+/// Segmentzuordnung (CRAWL-134) zuerst neu berechnet (`os_analyze::segments::refresh_if_stale` mit der gespeicherten
+/// Konfiguration der Datei); danach der Auftrag über die Seiten der Grundmenge G. Ausnahme „Analyse nicht
+/// abgeschlossen, ausstehende Bedingungen“, Zuordnung beim Start und Neubewertung von `Skipped (segment)` macht für
+/// Lauf (`run_decisions`) und Voranschlag (`estimate_decisions`) dieselbe Funktion im Laufrahmen
+/// (`os_ai::run::job`, Schritt 4).
+async fn plan_new_run(
+    app: &App,
+    s: &crate::runtime::sessions::SessionInfo,
+    cfg: CrawlConfig,
+    tasks: Vec<String>,
+    confirmation: JobConfirmation,
+    cancel: os_model::CancelToken,
+) -> Result<DecisionsJob, CmdError> {
+    let uses_segments = os_ai::run::items::active_questions(&cfg, &tasks)
+        .0
+        .iter()
+        .any(|q| q.def.scope().segment.is_some());
+    if uses_segments {
+        // Entscheidung 28.11.2026: Eine veraltete Segmentzuordnung wird vor dem Lauf (und dem Voranschlag) neu
+        // zugeordnet; der Lauf liest sie beim Start (08 AI-020, Nachtrag 28.11.2026, N01 E19).
+        app.write_queue()
+            .submit_file(&s.key, move |f| {
+                let saved = os_analyze::segments::saved_config(f).map_err(segment_error)?;
+                os_analyze::segments::refresh_if_stale(f, &saved, &cancel).map_err(segment_error)
+            })
+            .await?;
+    }
+    let path = s.path.clone();
+    tokio::task::spawn_blocking(move || {
+        let pages = pages(&path, &cfg)?;
+        Ok(DecisionsJob {
+            crawl_path: path,
+            config: cfg,
+            questions: tasks,
+            pages,
+            confirmation,
+            selection: Selection::Open,
+        })
+    })
+    .await
+    .map_err(|e| internal("ai plan", e.to_string()))?
 }
 
 /// Vorprüfung ohne Schreibzugriff: unterbrochen → Meldung, fremd geführt → `busy` (die Datei bleibt byte-gleich).
@@ -293,11 +360,7 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         if !s.writable {
             return Err(CmdError::new(ErrorCode::Permission, "err-crawl-readonly"));
         }
-        let engine_running = s
-            .engine
-            .as_ref()
-            .is_some_and(|e| e.handle.lock().unwrap_or_else(|p| p.into_inner()).is_some());
-        if engine_running || s.state == os_model::CrawlState::Running {
+        if own_crawl_running(&s) {
             // 08 AI-020, Nachtrag 28.11.2026 („Start während des eigenen laufenden Crawls“): abgewiesen – kein Request,
             // keine Laufzeile, Zustand unverändert. Einzige Ausnahme: Der KI-Teil dieses Crawls wartet auf die
             // Kostenbestätigung (AI-012, Einträge `Pending (confirmation)`); dann ist der bestätigte Auftrag die Antwort
@@ -316,42 +379,22 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
             // Der Hinweis bleibt erhalten (z. B. Profil nur mit Bildfragen, 08 AI-030, Nachtrag 28.11.2026).
             return Err(job_error(JobError::NoQuestions(errors)));
         }
-        let uses_segments = questions.iter().any(|q| q.def.scope().segment.is_some());
         let env = run_env(app, &cfg).map_err(|e| internal("ai run env", e))?;
         let path = s.path.clone();
-        let key = s.key.clone();
         let app2 = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
             Box::pin(async move {
-                if uses_segments {
-                    // Entscheidung 28.11.2026: Eine veraltete Segmentzuordnung (CRAWL-134) wird vor dem Lauf neu
-                    // zugeordnet; der Lauf liest sie beim Start (08 AI-020, Nachtrag 28.11.2026, N01 E19).
-                    let cancel = token.clone();
-                    app2.write_queue()
-                        .submit_file(&key, move |f| {
-                            let saved =
-                                os_analyze::segments::saved_config(f).map_err(segment_error)?;
-                            os_analyze::segments::refresh_if_stale(f, &saved, &cancel)
-                                .map_err(segment_error)
-                        })
-                        .await?;
-                }
+                let confirmation = if args.confirmed {
+                    JobConfirmation::Confirmed
+                } else {
+                    JobConfirmation::Unconfirmed
+                };
+                // Dieselbe Planung wie der Voranschlag (`estimate`).
+                let job = plan_new_run(&app2, &s, cfg, args.run.tasks, confirmation, token.clone())
+                    .await?;
                 let abort_path = path.clone();
                 let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
                 let outcome = tokio::task::spawn_blocking(move || {
-                    let pages = pages(&path, &cfg)?;
-                    let job = DecisionsJob {
-                        crawl_path: path,
-                        config: cfg,
-                        questions: args.run.tasks,
-                        pages,
-                        confirmation: if args.confirmed {
-                            JobConfirmation::Confirmed
-                        } else {
-                            JobConfirmation::Unconfirmed
-                        },
-                        selection: Selection::Open,
-                    };
                     os_ai::run::run_decisions_blocking(env, job).map_err(job_error)
                 })
                 .await
