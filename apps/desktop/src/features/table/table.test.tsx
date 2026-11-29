@@ -205,7 +205,9 @@ it("cancels removal without mutation, confirms the count, shows operation progre
   fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   await screen.findByText("Crawl analysis outdated");
   expect(fx.core.calls.find(c => c.cmd === "crawl.remove")?.args).toEqual({ selection: { kind: "ids", ids: [1, 2] } });
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  // Der Bestätigungsdialog ist hier schon geschlossen; sein `aria-hidden` am Rest der Seite fällt erst mit dem Aufräumen
+  // des Effekts weg (ein Task später, unter Last sichtbar: Windows-CI 29.11.2026). Deshalb auf den zugänglichen Knopf warten.
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(fx.core.calls.some(c => c.cmd === "op.cancel")).toBe(true));
 });
 
