@@ -54,7 +54,8 @@ pub const SEGMENT_AFTER_CRAWL_DE: &str =
 pub const SEGMENT_AFTER_CRAWL_EN: &str =
     "Questions limited to a segment run after the crawl (Start AI analysis).";
 
-/// Meldung zum Start eines Laufs: eine aktive Frage, die in diesem Lauf keine Einträge erhält.
+/// Meldung zum Start eines Laufs: eine aktive Frage, die in diesem Lauf keine Einträge erhält, bzw. ein nicht
+/// verwendeter Profileintrag einer Systemfrage ([`RunNotice::ProfileEntryShadowed`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunNotice {
     /// Bildfrage im Profil (08 AI-030, Nachtrag 28.11.2026, N01 E17, (b)): in 1.1 in keinem Lauf aktiv.
@@ -62,6 +63,9 @@ pub enum RunNotice {
     /// Frage mit Segment-Bereich, deren Segment ausstehende Bedingungen hat, solange die Crawl-Analyse nicht
     /// abgeschlossen ist (08 AI-020, Nachtrag 28.11.2026, N01 E19, Ausnahme).
     SegmentPending { question: String, segment: String },
+    /// Profileintrag in `ai.questions` mit der `id` einer aktiven Systemfrage (08 AI-031, Nachtrag 29.11.2026, K4-63):
+    /// nicht verwendet, die Systemfrage läuft. Text: [`items::PROFILE_ENTRY_SHADOWED_DE`] bzw. `_EN`.
+    ProfileEntryShadowed { question: String },
     /// Sonst nicht ausführbar (nicht im Profil, ungültig): Meldung von [`items::active_questions`].
     Invalid { message: String },
 }
@@ -70,7 +74,9 @@ impl RunNotice {
     /// Kennung der Frage (bei [`RunNotice::Invalid`] leer).
     pub fn question(&self) -> &str {
         match self {
-            Self::ImageUnsupported { question } | Self::SegmentPending { question, .. } => question,
+            Self::ImageUnsupported { question }
+            | Self::SegmentPending { question, .. }
+            | Self::ProfileEntryShadowed { question } => question,
             Self::Invalid { .. } => "",
         }
     }
@@ -82,6 +88,7 @@ impl RunNotice {
         match self {
             Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_DE.to_string(),
             Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_DE.to_string(),
+            Self::ProfileEntryShadowed { .. } => items::PROFILE_ENTRY_SHADOWED_DE.to_string(),
             Self::Invalid { message } => message.clone(),
         }
     }
@@ -91,6 +98,7 @@ impl RunNotice {
         match self {
             Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_EN.to_string(),
             Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_EN.to_string(),
+            Self::ProfileEntryShadowed { .. } => items::PROFILE_ENTRY_SHADOWED_EN.to_string(),
             Self::Invalid { message } => message.clone(),
         }
     }
@@ -405,7 +413,8 @@ pub struct JobOutcome {
     pub unavailable: usize,
     pub commit_errors: Vec<String>,
     /// Aktive Fragen ohne Einträge in diesem Lauf: Bildfragen (C16 (b)), Fragen mit Segment-Bereich der Ausnahme
-    /// „Analyse nicht abgeschlossen“ (N01 E19) und sonst nicht ausführbare Fragen.
+    /// „Analyse nicht abgeschlossen“ (N01 E19) und sonst nicht ausführbare Fragen; dazu nicht verwendete Profileinträge
+    /// mit der `id` einer Systemfrage (K4-63).
     pub notices: Vec<RunNotice>,
 }
 
@@ -620,11 +629,23 @@ pub fn status_counts(
 /// Führt einen KI-Lauf aus (siehe Moduldokumentation). Braucht eine tokio-Laufzeit (Heartbeat des Besitzes); die
 /// Zukunft ist nicht `Send` (SQLite-Verbindung) – App, CLI und MCP rufen [`run_decisions_blocking`].
 pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome, JobError> {
-    let (mut questions, errors) = items::active_questions(&job.config, &job.questions);
+    let resolved = items::resolve_active_questions(&job.config, &job.questions);
+    let mut questions = resolved.questions;
     if questions.is_empty() {
-        return Err(JobError::NoQuestions(errors));
+        return Err(JobError::NoQuestions(resolved.errors));
     }
-    let mut notices: Vec<RunNotice> = errors.iter().map(|e| RunNotice::from_error(e)).collect();
+    let mut notices: Vec<RunNotice> = resolved
+        .errors
+        .iter()
+        .map(|e| RunNotice::from_error(e))
+        .collect();
+    // Nicht verwendete Profileinträge mit der `id` einer Systemfrage (08 AI-031, Nachtrag 29.11.2026, K4-63).
+    notices.extend(
+        resolved
+            .shadowed
+            .into_iter()
+            .map(|question| RunNotice::ProfileEntryShadowed { question }),
+    );
     // (1) Besitz vor jedem Schreibzugriff: unterbrochen bzw. fremd geführt → ablehnen, Datei unverändert.
     let owner = RunOwner::start(&job.crawl_path, env.owner_kind, env.clock.clone())?;
     let prepared = (|| -> Result<_, StoreError> {
@@ -668,7 +689,11 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
     };
     notices.extend(held);
     for n in &notices {
-        super::note(format!("KI-Lauf ohne Einträge für {}", n.diagnostic_de()));
+        match n {
+            // Die Frage läuft als Systemfrage; nur ihr Profileintrag ist ungenutzt (K4-63).
+            RunNotice::ProfileEntryShadowed { .. } => super::note(n.diagnostic_de()),
+            _ => super::note(format!("KI-Lauf ohne Einträge für {}", n.diagnostic_de())),
+        }
     }
     let run_items = items_with_segments(&job.pages, &segments);
     let tools = Tools::new(env);
