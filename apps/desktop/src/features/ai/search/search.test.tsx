@@ -90,7 +90,7 @@ describe("KI-Suche", () => {
     const gpt = await screen.findByRole("checkbox", { name: "GPTBot" });
     expect(gpt).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /anthropic-ai/ })).not.toBeChecked();
-    expect(screen.getByText("No evaluation yet. Choose tokens and select “Evaluate access”.")).toBeTruthy();
+    expect(screen.getByText("No evaluation yet. The crawl analysis evaluates access in its “AI Search” step; “Evaluate access” evaluates now with the selected tokens.")).toBeTruthy();
     expect(document.querySelectorAll("[data-empty-state='NO_DATA_YET']").length).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Evaluate access" }));
     await waitFor(() => expect(calls().at(-1)).toMatchObject({ tasks: ["robots"], tokens: null }));
@@ -120,6 +120,22 @@ describe("KI-Suche", () => {
     expect(await screen.findByText("Line 7: heading_level (error)")).toBeTruthy();
     expect(screen.getByRole("table", { name: "Linked URLs" })).toBeTruthy();
     expect(screen.getByText(`${H}/fehlt.html`)).toBeTruthy();
+  });
+
+  // spec: AI-121 [M4]
+  // Nachtrag 29.11.2026 (K4-80): Nach dem Ende der Crawl-Analyse liest der Bereich den gespeicherten Stand neu – die
+  // Auswertung des Teilschritts „AI Search“ erscheint ohne „Zugriff auswerten“; die llms.txt bleibt ungeprüft.
+  it("liest nach der Crawl-Analyse den gespeicherten Zugriff ohne Schaltfläche", async () => {
+    useSession.setState({ analysisResult: null });
+    render(<AiSearchPanel />);
+    await screen.findByRole("checkbox", { name: "GPTBot" });
+    expect(document.querySelectorAll("[data-empty-state='NO_DATA_YET']").length).toBe(2);
+    stored = { ...results(true), llms: null };
+    act(() => useSession.setState({ analysisResult: "done" }));
+    expect(await screen.findByRole("table", { name: "AI crawler access" })).toBeTruthy();
+    expect(calls().every((c) => (c.tasks as string[]).includes("results"))).toBe(true);
+    expect(document.querySelectorAll("[data-empty-state='NO_DATA_YET']").length).toBe(1);
+    useSession.setState({ analysisResult: null });
   });
 
   // spec: AI-121 [M4]

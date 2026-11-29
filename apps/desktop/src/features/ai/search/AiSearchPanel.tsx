@@ -1,8 +1,11 @@
 // Bereich „KI-Suche“ (M4-S02): Report „AI Crawler Access“ mit Auswahl der Tokens (08 AI-121) und Bereich „llms.txt“ mit
 // Detailansicht der Befunde (AI-123). Beide Prüfungen laufen über `ai.searchRun`; der gespeicherte Stand wird beim Öffnen
 // gelesen. Leerzustände nach UI-016; alles nur mit Schalter „KI (Vorschau)“ (die Einbindung prüft den Schalter).
+// M4-S02b (08 AI-121, Nachtrag 29.11.2026, K4-80): Die Crawl-Analyse wertet den Zugriff im Teilschritt „AI Search“ aus;
+// nach ihrem Ende liest der Bereich den gespeicherten Stand neu. Die llms.txt prüft in 1.1 nur die Schaltfläche.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useT, type TFn } from "../../../i18n";
+import { useSession } from "../../../state/session";
 import { EmptyState } from "../../../ui/primitives/EmptyState";
 import {
   DEFAULT_SIZE_WARNING_MB,
@@ -181,6 +184,8 @@ export function AiSearchPanel() {
   const [crawlLinks, setCrawlLinks] = useState(true);
   const [sizeMb, setSizeMb] = useState(DEFAULT_SIZE_WARNING_MB);
   const [detail, setDetail] = useState<number | null>(null);
+  // Ende einer Crawl-Analyse: gespeicherten Stand neu lesen (Auswertung aus dem Teilschritt „AI Search“).
+  const analysisResult = useSession((s) => s.analysisResult);
 
   const apply = useCallback((r: SearchResults) => {
     setResults(r);
@@ -206,7 +211,7 @@ export function AiSearchPanel() {
     return () => {
       alive = false;
     };
-  }, [apply, t]);
+  }, [apply, t, analysisResult]);
 
   const catalog = results?.catalog ?? [];
   const defaults = useMemo(() => new Set(catalog.filter((e) => e.defaultSelected).map((e) => e.token)), [catalog]);

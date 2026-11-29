@@ -1,6 +1,7 @@
 // M4-S02: Bereich „KI-Suche“ am Tab „AI Search“ gegen die echte Bridge (Alpha-Fixture, Loopback-Testsite, kein KI-Anbieter).
 // Mit Schalter „KI (Vorschau)“: Bereich neben der Tabelle, Leerzustände, „Zugriff auswerten“ (AI-121; „ohne Request“ prüft crates/os-app/tests/ai_search_s02.rs) füllt den
 // Report „AI Crawler Access“, „llms.txt prüfen“ (AI-123) den Bereich „llms.txt“; axe ohne critical/serious im Bereich.
+// M4-S02b: Crawl-Analyse mit Schalter an füllt den Report ohne Schaltfläche (K4-80).
 // spec: AI-121 [M4]
 // spec: AI-123
 import AxeBuilder from "@axe-core/playwright";
@@ -40,6 +41,27 @@ test("KI-Suche: Zugriff der KI-Crawler und llms.txt im Bereich am Tab „AI Sear
   const llms = region.getByRole("table", { name: "llms.txt" });
   await expect(llms).toBeVisible({ timeout: 20_000 });
   await expect(llms.getByRole("row").filter({ hasText: "llms.txt" }).first()).toBeVisible();
+  expect(await axeSerious(page)).toEqual([]);
+  expect(alpha.consoleErrors).toEqual([]);
+});
+
+// M4-S02b (08 AI-121, Nachtrag 29.11.2026, K4-80): Mit Schalter an wertet die Crawl-Analyse den Zugriff im Teilschritt
+// „AI Search“ aus – der Bereich zeigt den Report ohne „Zugriff auswerten“; die llms.txt bleibt bis zur Schaltfläche leer.
+test("KI-Suche: Crawl-Analyse füllt den Zugriff der KI-Crawler ohne Schaltfläche", async ({ alpha }) => {
+  test.setTimeout(90_000);
+  const { page } = alpha;
+  await alpha.open();
+  await alpha.invoke("settings.set", { patch: { aiApp: { previewEnabled: true } } });
+  await alpha.startFromHeader();
+  await alpha.waitCompleted();
+  await expect.poll(async () => (await alpha.invoke<{ id: string }[]>("catalog.tabs")).some((t) => t.id === "AI Search")).toBe(true);
+  await alpha.selectTab("AI Search");
+  const region = page.getByRole("complementary", { name: "AI search checks" });
+  await expect(region).toBeVisible();
+  const access = region.getByRole("table", { name: "AI crawler access" });
+  await expect(access).toBeVisible({ timeout: 30_000 });
+  await expect(access.getByRole("row").filter({ hasText: "GPTBot" })).toHaveCount(1);
+  await expect(region.locator("[data-empty-state='NO_DATA_YET']")).toHaveCount(1);
   expect(await axeSerious(page)).toEqual([]);
   expect(alpha.consoleErrors).toEqual([]);
 });
