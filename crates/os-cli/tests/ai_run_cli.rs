@@ -64,14 +64,18 @@ fn repo(rel: &str) -> PathBuf {
         .join(rel)
 }
 
+/// Seitentyp-Frage der D01-Fixtures als Profileintrag mit der `id` `t-page-type`: Die `id` `page-type` gehört der
+/// Systemfrage AI-050, die bei gleicher `id` gewinnt (08 AI-031, Nachtrag 29.11.2026, K4-63; Umbenennung M4-D01b).
 fn page_type() -> Value {
-    serde_json::from_str(
+    let mut q: Value = serde_json::from_str(
         &std::fs::read_to_string(repo(
             "tests/fixtures/ai/decisions/questions/valid/page-type.question.json",
         ))
         .unwrap(),
     )
-    .unwrap()
+    .unwrap();
+    q["id"] = Value::from("t-page-type");
+    q
 }
 
 /// Test-Home: Schalter an, OpenAI auf den Mock, eine gleichzeitige Anfrage, Einwilligung für die Seitentyp-Frage.
@@ -104,7 +108,7 @@ fn prepare(env: &Env, mock: &Mock) -> PathBuf {
     let mut cfg = CrawlConfig::default();
     cfg.ai.enabled = true;
     cfg.ai.questions = vec![page_type()];
-    cfg.ai.active_questions = vec!["page-type".into()];
+    cfg.ai.active_questions = vec!["t-page-type".into()];
     cfg.speed.threads = 1;
     let profile = env.work.path().join("ai.osconfig");
     std::fs::write(&profile, cfg.to_osconfig_string().unwrap()).unwrap();
@@ -167,7 +171,7 @@ async fn exit_code(child: Child) -> (i32, String) {
 
 fn counts(path: &Path) -> std::collections::BTreeMap<String, u64> {
     let f = CrawlFile::open(path, OpenMode::ReadOnly).unwrap();
-    os_store::ai::answers::status_counts(f.conn(), "page-type", "1.0.0").unwrap()
+    os_store::ai::answers::status_counts(f.conn(), "t-page-type", "1.0.0").unwrap()
 }
 
 fn logged(path: &Path) -> i64 {
@@ -316,10 +320,10 @@ fn assert_one_row_per_crawled_page(file: &Path) {
             "SELECT \
                (SELECT COUNT(*) FROM urls u WHERE u.is_internal = 1 AND u.status_code IS NOT NULL AND u.status_code > 0 \
                   AND u.content_class IN ('HTML', 'Unknown') ), \
-               (SELECT COUNT(*) FROM ai_answers WHERE question_id = 'page-type'), \
+               (SELECT COUNT(*) FROM ai_answers WHERE question_id = 't-page-type'), \
                (SELECT COUNT(*) FROM urls u WHERE u.is_internal = 1 AND u.status_code IS NOT NULL AND u.status_code > 0 \
                   AND u.content_class = 'HTML' \
-                  AND NOT EXISTS (SELECT 1 FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = 'page-type'))",
+                  AND NOT EXISTS (SELECT 1 FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = 't-page-type'))",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -331,7 +335,7 @@ fn assert_one_row_per_crawled_page(file: &Path) {
     let dup: i64 = f
         .conn()
         .query_row(
-            "SELECT COUNT(*) FROM (SELECT url_id FROM ai_answers WHERE question_id = 'page-type' GROUP BY url_id HAVING COUNT(*) > 1)",
+            "SELECT COUNT(*) FROM (SELECT url_id FROM ai_answers WHERE question_id = 't-page-type' GROUP BY url_id HAVING COUNT(*) > 1)",
             [],
             |r| r.get(0),
         )

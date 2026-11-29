@@ -111,6 +111,14 @@ pub fn question_json(name: &str) -> Value {
     .unwrap()
 }
 
+/// Seitentyp-Frage der D01-Fixtures als Profileintrag mit der `id` `t-page-type`: Die `id` `page-type` gehört der
+/// Systemfrage AI-050, die bei gleicher `id` gewinnt (08 AI-031, Nachtrag 29.11.2026, K4-63; Umbenennung M4-D01b).
+pub fn t_page_type() -> Value {
+    let mut q = question_json("page-type");
+    q["id"] = Value::from("t-page-type");
+    q
+}
+
 /// Frage aus `tests/fixtures/ai/run/questions/<name>.question.json` (eigene Fixtures von M4-D05).
 pub fn run_question(name: &str) -> Value {
     let path = d01::repo_root()

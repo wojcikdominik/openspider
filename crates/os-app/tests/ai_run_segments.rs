@@ -130,7 +130,7 @@ async fn segment_question_runs_only_after_the_crawl_with_the_assignment_at_start
     cfg.segments.list = vec![segment("Address", SegmentOp::Contains, "/products/")];
     let path = crawl(&app, dir.path(), &cfg).await;
 
-    let c = counts_of(&path, "page-type");
+    let c = counts_of(&path, "t-page-type");
     assert_eq!(
         c.get("Success"),
         Some(&22),
