@@ -58,6 +58,18 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-58 | Ort der KI-Konten in 1.1: Reiter „Konten“ oder Dialog „API-Zugriff“ (dritte Runde, 28.11.2026) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-009); Nachtrag in 04 INTEG-001 offen | Spec, U03 | nein (vor dem Start von U03) |
 | K4-59 | Kein Besitzer: Suche/Preisspalten und `Long Context From` der Modellwahl, Meldung „nicht mehr verfügbar“, Hinweis „Preis möglicherweise veraltet“ (N01 Teil 2, Befund 4; fünfte Runde, 28.11.2026) | **entschieden 28.11.: (a)** alles zu M4-U03; `owns`-Änderung als Vorschlag in `M4.md` Abschnitt 7 | Plan, U03 | nein |
 | K4-60 | Kostenlose Einträge (Reservierung 0, Cache-Treffer) bei im Lauf erreichtem Budget (AI-013; N01 Teil 2, Befund 2; fünfte Runde, 28.11.2026) | **entschieden 28.11.: (a)**, Nachtrag eingetragen (08 AI-013) | Spec, N01 (Teil 4, G9) | nein |
+| K4-61 | `answer_false` erkennt die Prädikat-Antworten der Engine nicht: Standard-Geltungsbereich der Vorschläge ohne KI-Filter (D03 M1; sechste Runde, 29.11.2026) | offen – Entscheidung Orchestrator | neu M4-V01b, Spec 08 AI-070/AI-072 | nein (blockiert AI-070 … AI-072 in 1.1) |
+| K4-62 | AI-054/AI-055 „Seite ohne Title/Meta Description → `Skipped (empty input)`“ mit den Spec-Eingaben nicht erreichbar (D03 M2) | offen – Entscheidung Orchestrator (bei (c) Nutzer) | neu M4-D01b, Spec 08 AI-030/AI-032/AI-054/AI-055 | nein (blockiert AI-054/AI-055 in 1.1) |
+| K4-63 | Fragenbibliothek zur Laufzeit nicht eingebunden; KI-Lauf kennt nur Profilfragen (D03 M3) | offen – Entscheidung Orchestrator | neu M4-D01b, D06 | nein (blockiert A11 und den Reiter „System“ von D06) |
+| K4-64 | CI-Test der Fallback-Schemas (AI-021) liest `library/` nicht (D03 M4) | offen – Entscheidung Orchestrator | neu M4-D01b | nein (Lücke in AI-021) |
+| K4-65 | `source_url`/`verified_at` (Plan E8) für Fragendateien (D03 M5) | offen – Entscheidung Orchestrator (Plantext) | Plan | nein |
+| K4-66 | Ablageort der Bibliothek: 08 Abschnitt C gegen Bau (D03 M6) | offen – Entscheidung Orchestrator (Spec-Nachtrag) | Spec | nein |
+| K4-67 | Format der Golden-Dateien `page-type.csv`/`search-intent.csv` (D03 Unklarheit 1) | offen – Entscheidung Orchestrator | D02a | nein (Teil der Filterprüfung durch D02a) |
+| K4-68 | Seitentypen der Fixture-Seiten ohne Vorgabe (D03 Unklarheit 2) | kein Handlungsbedarf – Bestätigung Orchestrator | – | nein |
+| K4-69 | AI-051 „Konsistenztest gegen `prompt-library.json`“ – Datei gibt es erst mit P03 (1.2) (D03 Unklarheit 3) | offen – Entscheidung Orchestrator (Spec-Nachtrag) | Spec, P03 (1.2) | nein, wenn nachgetragen |
+| K4-70 | AI-055 „Standardtexte, die auf vielen Seiten gleich sind“ – die Frage sieht keine anderen Seiten (D03 Unklarheit 4) | offen – Entscheidung Orchestrator (bei (b) Nutzer) | Spec | nein |
+| K4-71 | Teilkriterien der 1.1-Fragen ohne Besitzer oder mit 1.2-Abhängigkeit (Issue, `Disagrees With Heuristic`, `Title 1`) (D03 „Ungeprüft“) | offen – Entscheidung Orchestrator | Spec, D02a, D01b | ja für die vollständige Abnahme von AI-053/AI-054/AI-055, wenn nichts entschieden wird |
+| K4-72 | Schwellwerte je Frage (AI-037) haben im Profil keinen Ablageort – bei Systemfragen nicht einstellbar (Folge aus K4-61) | offen – Entscheidung Orchestrator | D02a | nein (Teil von D02a) |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -83,6 +95,8 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 **Ergänzt 28.11.2026, vierte Runde (Planer):** K4-58 (a) entschieden; offen bleibt K4-54 (Nutzer). D02 ist in M4-D02a/M4-D02b geteilt – Zuordnungen „D02“ in Abschnitt H gelten nach Thema (Ergebnisse D02a, Laufsteuerung D02b; `M4.md` 4.5).
 
 **Ergänzt 28.11.2026, fünfte Runde (Planer, Entscheidungen des Orchestrators zu N01 Teil 2 und Teil 3):** Segment-Fragen (E19) ergänzt und die acht Auslegungen aus Teil 3 bestätigt (08 AI-020), Anzeigename „Anfrageprotokoll“ (08 AI-014), Schließen während eines Vorschlagslaufs (08 AI-070), Blocker und Befunde 1/2 in N01 Teil 4, Befund 3 zu D02b; Einzelheiten Abschnitt I. Neu K4-59 und K4-60 (Abschnitt I). Offen damit 3 Fragen: K4-54 (Nutzer), K4-59, K4-60; K4-55 bleibt vertagt (1.2). **Noch am 28.11.2026 entschieden:** K4-59 (a) und K4-60 (a) (Abschnitt I); offen bleibt K4-54 (Nutzer), K4-55 vertagt.
+
+**Ergänzt 29.11.2026, sechste Runde (Planer, Meldungen aus M4-D03):** neu K4-61 … K4-72 (Abschnitt J), dazu zwei neue kleine Pakete als Vorschlag (M4-D01b, M4-V01b). Offen damit 12 neue Fragen (davon K4-68 nur zur Bestätigung); K4-54 bleibt beim Nutzer, K4-55 vertagt.
 
 ---
 
@@ -737,3 +751,352 @@ Quellen: `n01.md` (Zweig `ai/n01`, Abschnitt „Teil 2 (App und Platzhalter)“:
 - **Entschieden (Orchestrator, 28.11.2026): (a).** Nachtrag in 08 AI-013 mit drei Kriterien; ersetzt den Satz „… erhalten alle offenen
   KI-Einträge `Budget exceeded`“ der Beschreibung (jetzt: nur Einträge mit Reservierung > 0) und präzisiert die Kriterien zur Sperre nach
   überschrittener Reservierung und zu Budget 0. G9 in `n01-auflagen.md` entsprechend gefasst.
+
+## J Sechste Runde (29.11.2026): Meldungen aus M4-D03
+
+Quellen: Bericht `git show ai/d03:docs/plan/M4-reports/d03.md` (Zweig `ai/d03` = `c7ab40fd`, Basis `int/n01` = `e05de3f8`;
+Abschnitte „Meldungen und Blocker“ M1 – M6, „Unklarheiten“ 1 – 4, „Ungeprüft“), `docs/spec/08-ai.md`,
+`docs/spec/04-custom-integrations.md` (INTEG-173), `docs/plan/M4.md` (2, 4.2, 4.4, 4.5, 7), `docs/plan/M4-packages.json` (nur
+gelesen). Zeilenangaben ohne Zweig beziehen sich auf `main` = `5cb15816` (N01 ist seit 29.11.2026 gemergt); Dateien aus dem
+Paket mit `ai/d03:`. Nichts gebaut, nichts getestet.
+
+**Gesamtbild:** Die fünf Fragendateien und ihre Tests sind in Ordnung; das Gate ist grün, und keine Meldung liegt in `owns` von
+D03. **D03 kann unverändert gemergt werden.** Die Meldungen M1 – M4 sind echte Lücken außerhalb des Pakets: Zwei davon (M1 Prädikat-
+Antwort, M3 Bibliothek nicht eingebunden) verhindern, dass die Bibliotheksfragen in der App überhaupt wirken; ohne Fix ist 1.1 nicht
+abnahmefähig. Kein offenes Paket der Welle 6 besitzt die betroffenen Dateien (`ai_suggest.rs` zuletzt N01; `decisions/{format,input,
+library}`, `run/items.rs`, Schema zuletzt D01/N01). Vorschlag: zwei kleine neue 1.1-Pakete **M4-D01b** (Kern: K4-62, K4-63, K4-64,
+Teil von K4-71) und **M4-V01b** (Vorschläge: K4-61), JSON-Auszüge am Ende des Abschnitts.
+
+### K4-61 Standard-Geltungsbereich der Vorschläge erkennt die echten Antworten von AI-054/AI-055 nicht (D03 M1)
+- **Befund stimmt.** `crates/os-app/src/commands/ai_suggest.rs:103-107` (`answer_false`) erkennt nur `false`, `{"value": false}` und
+  `{"answer": false}`; Aufruf im Standard-Geltungsbereich `ai_suggest.rs:352-362`. Die Engine speichert für Prädikate
+  `{"type": "predicate", "probability": p}` (`crates/os-ai/src/adapters/openai_decisions/answer.rs:30-35`, serialisiert in
+  `crates/os-ai/src/decisions/exec/mod.rs:1635-1643` `answer_value`, gelesen über `crates/os-store/src/ai/suggestions.rs:703-717`).
+  Kein Wahrheitswert, also nie ein Treffer: Keine URL kommt über `Title Not Matching Content (AI)` bzw. `Meta Description Not
+  Matching Content (AI)` in den Standard-Geltungsbereich (08 AI-070 Kriterium Zeile 1390, AI-072 Zeile 1441). Die Wahl-Antworten
+  (`answer_text`, `ai_suggest.rs:95-101`, Feld `choice`) passen dagegen zum Format der Engine.
+- **Wirkt es schon auf `main`?** Nur latent, hinter dem Schalter „KI (Vorschau)“: Auf `main` gibt es noch keine Bibliotheksdatei
+  (`resources/ai/questions/` enthält nur `schema/`), und der Lauf kennt nur Profilfragen (K4-63). Treffen kann es heute nur einen
+  Nutzer, der im Profil selbst eine Frage mit der `id` `title-matches-content` anlegt. Sichtbar wird der Fehler, sobald D03 und K4-63
+  gemergt sind – dann fehlt die KI-Menge im Standard-Geltungsbereich ohne Meldung.
+- **Schwellwert:** 08 AI-037 (Zeile 1169): `<Q> = true` bei Wahrscheinlichkeit ≥ `true_at`, Standard 0,5; `false` also bei
+  `p < true_at`. `true_at` steht je Frage in `thresholds` (AI-030, Nachtrag K4-45: optional, fehlt es, gelten die Standards); im Kern
+  `QuestionDef.thresholds: Option<Value>` (`crates/os-ai/src/decisions/format/mod.rs:306`, „ausgewertet von M4-D02“ – `decisions::results`
+  ist Stub). AI-041 (Zeilen 1227/1228) leitet das Issue ebenfalls aus „AI-054 `false`“ ab. **Wichtig:** Die unveränderliche Kopie in
+  `ai_questions` taugt nicht als Quelle, weil eine Schwellwertänderung die Version nicht erhöht (AI-031) – maßgeblich ist die aktive
+  Definition (Profil bzw. Bibliothek). Schwellwerte für Systemfragen ohne Kopie: K4-72.
+- **Welche Tests hätten es merken müssen:** `crates/os-app/tests/ai_suggest_v01.rs:458-462` und
+  `crates/os-app/tests/acceptance_v01_app.rs:752-754` setzen Antworten in Formen ein, die die Engine nie schreibt (`'false'`,
+  `{"value":false}`); V01 und D01 entstanden parallel in Welle 5, ein Vertragstest für `answer_json` fehlt. Der Ersatz des Platzhalters
+  `pending_m4_v01::default_scope_includes_ai_mismatch_filters` (AI-070 [M4]) durch D03 (`ai/d03:crates/os-ai/tests/questions_library.rs:721`)
+  prüft nur den Teil in `os-ai`/`os-store` (Antworten mit `p < 0,5` sind genau die unpassenden Seiten), nicht den Geltungsbereich in
+  `os-app`. Er darf für Q11/G11 **nicht** als Abdeckung des AI-070-Kriteriums zählen; die echte Prüfung bringt M4-V01b.
+- **Einordnung:** Produktfehler (Integrationsfehler zwischen V01 und D01), dazu eine kleine Spec-Lücke: Der Filtername im Kriterium ist
+  der Issue-Name aus AI-041 (1.2); was er in 1.1 ohne Issues bedeutet, sagt die Spec nicht.
+- **Möglichkeiten:** (a) neues kleines Paket **M4-V01b** (S): `answer_false` erkennt `{"type":"predicate","probability":p}` mit
+  `p < true_at` (aktive Definition der Frage, sonst 0,5); Test mit Antworten, die ein `DecisionRun` gegen den ai-mock geschrieben hat;
+  (b) als Auflage in D02a (dort entsteht die Schwellwertlogik; D02a ist aber schon über L und hat `ai_suggest.rs` nicht in `owns`);
+  (c) bis D04 (1.2) liegen lassen – dagegen: AI-070 … AI-072 sind 1.1-IDs, der Fehler bliebe ohne Meldung.
+- **Vorschlag: (a).** Die bisherigen Formen (`false`, `{"value": false}`, `{"answer": false}`) dürfen erkannt bleiben (Tests
+  unverändert). D02a übernimmt danach die Schwellwertquelle (K4-72; `owns`-Zusatz unten), damit es nur eine Auswertung von `true_at` gibt.
+- **Abnahmekriterium für V01b (Vorschlag Spec-Nachtrag 08 AI-070, Wortlaut):** „**Nachtrag 29.11.2026 (Klärung K4-61) – KI-Filter im
+  Standard-Geltungsbereich in 1.1:** Bis zu den Issues aus AI-041 (Release 1.2) enthält `Title Not Matching Content (AI)` im
+  Standard-Geltungsbereich der Title-Vorschläge die URLs, deren Antwort auf die Frage `title-matches-content` (AI-054) den Status
+  `Success` oder `Success (cached)` hat und nach AI-037 `false` ist (Wahrscheinlichkeit < `true_at` der aktiven Frage, Standard 0,5);
+  `Uncertain` ändert daran nichts. Für Meta Descriptions gilt dasselbe mit `meta-description-matches-content` (AI-055) und `Meta
+  Description Not Matching Content (AI)` (AI-072).
+  - [ ] Fixture-Site, Lauf der Bibliotheksfragen AI-054 und AI-055 gegen den ai-mock, danach Title-Vorschläge mit Standard-
+    Geltungsbereich: Die Seite mit unpassendem Title (Wahrscheinlichkeit 0,08) liegt im Geltungsbereich; mit `true_at` = 0,05 nicht
+    mehr, sofern sie in keinem anderen Filter der Vereinigung steht. Dasselbe für die Seite mit unpassender Meta Description.
+  - [ ] Eine Antwort mit Wahrscheinlichkeit 0,50 bei `true_at` 0,5 bringt die URL nicht in den Geltungsbereich, 0,4999 schon.“
+- **Paket:** neu M4-V01b (Welle 6, nach D03), 1.1. **Blockiert:** nicht AI-050/051/053/054/055, aber die Abnahme von AI-070,
+  AI-071, AI-072 (1.1) und A11.
+
+### K4-62 AI-054/AI-055 „Seite ohne Title bzw. ohne Meta Description → `Skipped (empty input)`“ (D03 M2)
+- **Befund stimmt.** `crates/os-ai/src/decisions/input/mod.rs:304-359` (`build_values`): `Skipped (empty input)` nur, wenn **kein**
+  gewähltes Feld einen Wert hat (`any`, Zeilen 355-358); einzige Ausnahme: Bildfragen ohne Bild (Zeilen 352-354 – ein implizites
+  Pflichtfeld gibt es also schon). Schema und `QuestionDef` kennen kein Pflichtfeld (`resources/ai/questions/schema/question.schema.json`,
+  `additionalProperties: false`; `format/mod.rs` `deny_unknown_fields`).
+- **Spec wörtlich:** AI-054 (Zeilen 1322, 1325): Eingaben `title`, `h1`, `page_text` (max. 3.000); Kriterium „Seite ohne Title →
+  `Skipped (empty input)` (kein Request)“. AI-055 (Zeilen 1333, 1336): Eingaben `meta_description`, `title`, `h1`, `page_text`;
+  „Seite ohne Meta Description → `Skipped (empty input)`“. AI-032 (Zeile 1069): „Sind **alle** gewählten Felder einer URL leer (z. B.
+  Title-Frage auf Seite ohne Title), wird nichts gesendet: `Skipped (empty input)` (wie INTEG-173)“. INTEG-173 (04, „Ist die
+  Inhaltseingabe für eine URL leer …“) kennt nur **eine** Inhaltseingabe je Prompt. Mit mehreren Feldern widersprechen sich AI-032
+  (alle leer) und AI-054/AI-055 (ein bestimmtes Feld leer) – das Beispiel in AI-032 setzt eine Frage nur mit `title` voraus.
+- **Einordnung:** Spec-Lücke (Widerspruch innerhalb von 08), mit Kernfolge. Besitzer von Schema und `decisions::{format,input}`: D01
+  (gemergt; `owns` `resources/ai/questions/schema/**`, `decisions/{format,…,input,…}/**`); in Welle 6 besitzt sie niemand.
+- **Möglichkeiten:**
+  (a) **Pflichtfeld am Eingabefeld:** Objektform eines `inputs`-Elements um `"required": true` erweitern (wie `max_chars`, AI-030
+  Nachtrag 26.11.2026); ist ein Pflichtfeld leer → `Skipped (empty input)`, sonst gilt AI-032 unverändert. Vorteil: `required` gehört
+  zu `inputs`, ist damit nach AI-031 ohne Zusatzregel eine inhaltliche Änderung; derselbe Mechanismus deckt in 1.2 AI-056 ab
+  („Bilder mit leerem Alt werden nicht bewertet“), dort heute nur durch die Sonderregel für `image`.
+  (b) eigenes Feld `required_inputs` (Vorschlag des Bauers): gleiche Wirkung, aber Zusatzregeln nötig (muss Teilmenge von `inputs`
+  sein; ob inhaltliche Änderung, ausdrücklich in AI-031 nennen).
+  (c) Spec-Nachtrag: Kriterium gilt nur, wenn Title **und** übrige Eingaben leer sind (Bau bleibt). Folge: Seiten ohne Title werden
+  gefragt (Kosten; das Modell bewertet einen leeren Title), sichtbares Verhalten weicht vom heutigen Spec-Text ab → Nutzerentscheidung.
+  (d) implizit „erstes Feld ist Pflicht“ – verdeckte Regel, trifft Nutzerfragen unerwartet; verworfen.
+- **Vorschlag: (a).** Die D03-Dateien sind noch nicht ausgeliefert: `required` wird in den beiden Dateien bei Version **1.0.0** gesetzt
+  (keine Erhöhung). Spaltenwerte der Fixture-Site ändern sich nicht (keine Fixture-Seite ohne Title oder Meta Description; geprüft
+  per `grep` über `tests/fixtures/ai/site/**/*.html`), die Prüfwerte 22/23/111 bleiben.
+- **Spec-Nachtrag (Textvorschlag, 08 AI-030):** „**Nachtrag 29.11.2026 (Klärung K4-62) – Pflichtfelder:** Ein Element von `inputs`
+  darf als Objekt `{"field": "<feld>", "required": true}` angegeben werden; `required` ist für jedes Feld zulässig, `max_chars` weiter
+  nur für `page_text`, beide zusammen sind erlaubt. Ist ein Pflichtfeld für eine URL (bzw. ein Bild) leer, wird nichts gesendet:
+  `Skipped (empty input)`, auch wenn andere Felder Werte haben. Ohne Pflichtfeld gilt AI-032 unverändert. Bei `subject = image` ist
+  `image` immer Pflichtfeld. Hinzufügen oder Entfernen von `required` ist eine Änderung von `inputs` (AI-031, Minor-Erhöhung).
+  - [ ] Frage mit Eingaben `title` (Pflicht), `h1`, `page_text` auf einer Seite ohne Title mit H1 und Text → `Skipped (empty input)`,
+    Mock-Log 0 Requests; dieselbe Frage ohne `required` → 1 Request.
+  - [ ] `required` mit einem anderen Wert als `true`/`false` oder ein unbekanntes Feld im Objekt → Speicherfehler mit Feldangabe.“
+  In AI-054 „Eingaben `title` (Pflichtfeld), `h1`, `page_text` …“, in AI-055 „`meta_description` (Pflichtfeld), …“; in AI-032 Kriterium
+  Zeile 1069 der Zusatz „bzw. ein Pflichtfeld (AI-030, Nachtrag 29.11.2026)“.
+- **Paket:** neu M4-D01b (Kern, Schema, die zwei Bibliotheksdateien nach dem Merge von D03, Tests „Seite ohne Title/Meta
+  Description“ getaggt `// spec: AI-054` bzw. `AI-055`); D06 Etappe b (Formular) bekommt das Kästchen „Pflichtfeld“ (Zusatz
+  `prompt_notes` unten). 1.1. **Blockiert:** je das erste Kriterium von AI-054 und AI-055.
+
+### K4-63 Bibliothek zur Laufzeit nicht eingebunden; der KI-Lauf kennt nur Profilfragen (D03 M3)
+- **Befund stimmt und reicht weiter als gemeldet.** (1) Kein Code außerhalb der Tests liest `resources/ai/questions/library/`; die
+  übrigen Datendateien sind über `include_str!` eingebettet (`crates/os-ai/src/catalog/pricing.rs:21` `BUNDLED_PRICING`,
+  `catalog/limits.rs:13`, `decisions/format/mod.rs:24` für das Schema). `library::load_dir` (`decisions/library/mod.rs:102-125`) braucht
+  einen Pfad zur Laufzeit. (2) **Zusätzlich:** `crates/os-ai/src/run/items.rs:40-52` (`active_questions`) sucht jede aktive `id` nur in
+  `cfg.ai.questions` (Profil) und meldet sonst „Frage nicht im Profil“ (Zeile 50). Alle Wege laufen hier durch (`run/job.rs:623, 726`,
+  `run/queue.rs:183`, `os-app/src/commands/ai_run.rs:197, 289, 380`, `os-cli/src/exec.rs:418`). Eine aktivierte Systemfrage liefe also
+  auch mit eingebetteter Bibliothek nicht, solange ihre Definition nicht ins Profil kopiert wird – und eine Kopie im Profil verfehlt
+  AI-031 („Bibliotheksfragen werden mit App-Updates aktualisiert“). (3) `ai.questionsList` ist Stub (`crates/os-app/src/commands/ai_catalog.rs:57, 102`,
+  Besitzer noch „M4-D01“).
+- **Liegt es bei D06?** Nein. D06 besitzt nur `os-app`-Commands, DTO und Oberfläche; die `prompt_notes` sagen „Kern … nur aufrufen,
+  nicht ändern – fehlt eine Kernfunktion, abbrechen und melden“ und „Systemfragen aus `resources/ai/questions/library/`“ ohne
+  Ladeweg. D06 würde abbrechen. `library/mod.rs` hatte zuletzt N01 (nur C16), `run/items.rs` N01 Teil 3; beide gemergt, in Welle 6
+  ohne Besitzer.
+- **Einordnung:** Planlücke (Verdrahtung fehlt in allen `owns`).
+- **Möglichkeiten:** (a) neues Kernpaket **M4-D01b**: `library::BUNDLED`/`bundled()` (eingebettet, je Datei geprüft), `active_questions`
+  löst `id`s zuerst gegen die eingebettete Systembibliothek, dann gegen `ai.questions` auf; Test `bundled()` = `load_dir(library)`;
+  D06 hängt für den Reiter „System“ an D01b; (b) D06 um die beiden Kerndateien erweitern (D06 ist schon L; Kernänderung ohne
+  Kern-Tests im Paketzuschnitt); (c) D03 erweitern (D03 ist ein Datenpaket, Gate grün – dann neues Gate).
+- **Vorschlag: (a).** Dazu Regel bei gleicher `id`: Systemfragen sind schreibgeschützt (AI-031), Benutzerkopien tragen `-custom`/`-copy`;
+  ein Profileintrag mit der `id` einer Systemfrage wird nicht verwendet und im Lauf als Hinweis gemeldet (`notices`, 08 AI-020,
+  Nachtrag 28.11.2026 (d)). D06: „Aktivieren“ einer Systemfrage schreibt nur die `id` nach `ai.active_questions`, keine Definition
+  nach `ai.questions`.
+- **Spec:** keine Änderung nötig (AI-031 deckt es); die Gleich-`id`-Regel ist eine Auslegung – Bestätigung durch den Orchestrator,
+  bei Wunsch als Nachtrag in AI-031.
+- **Paket:** neu M4-D01b; Zusatz D06 (`depends_on`, `prompt_notes`). 1.1. **Blockiert:** die Nutzung der fünf Fragen in App, CLI und
+  Zeitplanung (A11) und den Reiter „System“ in D06; die Kerntests von AI-050 … AI-055 (über `load_dir`) nicht.
+
+### K4-64 CI-Test der strikten Fallback-Schemas sieht die Bibliothek nicht (D03 M4)
+- **Befund stimmt.** `crates/os-ai/tests/pending_m4_k06.rs:127-142` (`library_questions`) lädt `resources/ai/questions` (dort nur
+  `schema/`, `load_dir` ist nicht rekursiv) und drei Fixture-Ordner; der Test `schema_generated_fallback_schemas_are_strict`
+  (Zeilen 144-157, `// spec: AI-021 [M4]`) prüft die ausgelieferten Fragen also nicht. Kriterium 08 AI-021 Zeile 940: „… für alle
+  automatisch erzeugten Fallback-Schemas (AI-034) der Fragenbibliothek“. `decisions_library.rs:299-308` liest richtig `library/`.
+- **Einordnung:** Lücke im Test (kein Produktfehler); Datei gehörte N01 (gemergt) bzw. N02 (1.2), D03 nur für Ignores.
+- **Möglichkeiten:** (a) in M4-D01b: `library_questions` lädt die Bibliothek über `library::bundled()` (K4-63) plus die Fixture-Ordner –
+  der Test prüft dann genau das, was ausgeliefert wird; (b) Einzeiler `resources/ai/questions/library` in D03 nachziehen (D03-`owns`
+  erweitern, neues Gate); (c) N02 (1.2) – zu spät für das 1.1-Kriterium.
+- **Vorschlag: (a)**, Fallback (b), falls D01b nicht kommt. **Paket:** M4-D01b, 1.1. **Blockiert:** nur die Vollständigkeit von AI-021.
+
+### K4-65 `source_url`/`verified_at` in Fragendateien (D03 M5)
+- **Befund stimmt:** Schema `additionalProperties: false`, `QuestionDef` mit `deny_unknown_fields` (`format/mod.rs:287-289`). **Die Spec
+  verlangt die Felder für Fragen nicht:** 08 Zeile 7 nennt sie nur für belegte Anbieterwerte in `pricing.json`, `provider-limits.json`,
+  `provider-policies.json`, `ai-crawlers.json`; „Datendateien statt Code“ (Zeile 201) ohne Quellenpflicht. Weiter ist nur Plan E8
+  (`M4.md` Zeile 173: „Preise, Limits, Richtlinien, Fragen, Prompts und der AI-Crawler-Katalog … mit `source_url` und `verified_at`“).
+- **Einordnung:** Planlücke (E8 weiter als die Spec); kein Handlungsbedarf im Bau.
+- **Möglichkeiten:** (a) E8 berichtigen: Quellenpflicht nur für die vier genannten Dateien; Fragen- und Prompttexte sind eigene
+  Formulierungen ohne externe Quelle und tragen beide Felder nicht; (b) Schemafelder ergänzen – ohne Inhalt, nur Formalismus.
+- **Vorschlag: (a).** Textvorschlag für `M4.md` 2, E8: „… Preise, Limits, Richtlinien und der AI-Crawler-Katalog liegen unter
+  `resources/ai/` mit `source_url` und `verified_at` (08, Vorbemerkung); Fragen und Prompts liegen ebenfalls dort, als eigene
+  Formulierungen ohne diese Felder (Klärung K4-65).“ **Paket:** Plan (Orchestrator). **Blockiert:** nichts.
+
+### K4-66 Ablageort der Bibliothek (D03 M6)
+- **Befund stimmt:** 08 Abschnitt C (Zeile 1272) „Alle Fragen liegen als `resources/ai/questions/<id>.question.json` vor“; Bau,
+  `owns` von D03 und `decisions_library.rs:303`: `resources/ai/questions/library/`. AI-031 (Zeile 1045, „unter `resources/ai/questions/`“)
+  passt zu beidem. Vorbild: AI-030 Zeile 1017 „(Pfad an den Bau angepasst, Entscheidung des Orchestrators 26.11.2026)“.
+- **Einordnung:** Spec-Lücke (Pfad), kein Bauthema.
+- **Vorschlag:** Spec-Nachtrag in Abschnitt C, Satz 1: „Alle Fragen liegen als `resources/ai/questions/library/<id>.question.json`
+  vor (Pfad an den Bau angepasst, Klärung K4-66, 29.11.2026); das Schema liegt unter `resources/ai/questions/schema/` (AI-030).“
+  **Hinweis für 1.2:** M4-R01 besitzt `resources/ai/questions/system/redirect-target.json` (interne Vorlage, ohne Endung
+  `.question.json`, nicht Teil des Bibliotheksdialogs) – beim Neuschnitt (K4-18) Endung und Ladeweg (`bundled()` oder eigener) prüfen.
+  **Paket:** Spec (Orchestrator). **Blockiert:** nichts.
+
+### K4-67 Format der Golden-Dateien `page-type.csv` und `search-intent.csv` (D03 Unklarheit 1)
+- **Befund:** 08 AI-050 (Zeile 1281) und AI-051 (Zeile 1293) nennen nur „Filterzähler entsprechen `tests/golden/ai/…`“. D03 hat
+  festgelegt: `Filter,Count`, je Wert `<Q>: <value>` in Definitionsreihenfolge (auch Zähler 0), danach `<Q>: Low Confidence`; die Tests
+  leiten die Zähler aus `ai_answers` ab, weil Filter (AI-037) noch nicht gebaut sind (D02a).
+- **Einordnung:** Spec-Lücke (Format), kein Fehler. Die eigentliche Prüfung „Filterzähler“ kann erst D02a leisten.
+- **Möglichkeiten:** (a) Format von D03 bestätigen; D02a prüft seine Filterzähler (rechte Übersicht) gegen beide Dateien, ohne sie zu
+  ändern, und meldet Abweichungen; (b) D02a legt das Format fest und schreibt die Dateien neu (`owns`-Wechsel).
+- **Vorschlag: (a).** Zusatz `prompt_notes` D02a (unten). **Paket:** D02a, 1.1. **Blockiert:** nichts zusätzlich (die Filterteile der
+  Kriterien hängen ohnehin an D02a).
+
+### K4-68 Seitentypen der Fixture-Seiten ohne Vorgabe (D03 Unklarheit 2)
+- **Befund:** 08 AI-050 legt nur 1 × `homepage`, 3 × `category`, 5 × `product`, 1 × `contact`, 1 × `legal`, 1 × `search-results` fest
+  („u. a.“); Summe 22. Die übrigen acht (`article` × 6, `error` × 2, `other` × 2) setzt der Mock; `/wrong-title` und `/wrong-description`
+  sind bewusst nicht `product`. Das widerspricht nichts in 08 (12 + 10 = 22).
+- **Einordnung:** kein Handlungsbedarf. **Vorschlag:** als Festlegung des Mocks bestätigen; D02a und Q11 nehmen die Golden-Datei als
+  Maßstab. **Paket:** –. **Blockiert:** nichts.
+
+### K4-69 AI-051 „Konsistenztest gegen `prompt-library.json`“ (D03 Unklarheit 3)
+- **Befund stimmt:** 08 AI-051 Zeile 1292 verlangt den Vergleich mit `prompt-library.json`; die Datei (04 INTEG-168, Zeile 1909:
+  `resources/ai/prompt-library.json`) baut M4-P03 (1.2; `spec_ids` mit INTEG-168). D03 vergleicht in 1.1 mit der Wortliste aus dem
+  Text von INTEG-168. **Nebenbefund:** P03 besitzt `resources/ai/prompts/**`, 04 nennt `resources/ai/prompt-library.json` – beim
+  Neuschnitt von P03 (K4-18) klären.
+- **Einordnung:** Spec-Lücke (Kriterium setzt eine 1.2-Datei voraus).
+- **Möglichkeiten:** (a) Spec-Nachtrag: in 1.1 gegen die Wortliste in 04 INTEG-168, ab der Datei gegen die Datei; P03 stellt den Test
+  um; (b) die Wortliste jetzt als Datei vorziehen – greift in den P03-Bereich (1.2) vor.
+- **Vorschlag: (a).** Text 08 AI-051: „**Nachtrag 29.11.2026 (Klärung K4-69):** Bis `resources/ai/prompt-library.json` (INTEG-168,
+  Release 1.2) ausgeliefert wird, prüft der Konsistenztest gegen die Antwort-Wortliste der Vorlage `search-intent` in 04 INTEG-168;
+  danach gegen die Datei.“ Zusatz für P03 (1.2, unten). **Paket:** Spec; P03 (1.2). **Blockiert:** nichts, wenn nachgetragen.
+
+### K4-70 AI-055 „Standardtexte, die auf vielen Seiten gleich sind“ (D03 Unklarheit 4)
+- **Befund:** 08 AI-055 Zeile 1332 nennt als `false` u. a. „Standardtexte, die auf vielen Seiten gleich sind“. Die Frage bekommt nur
+  die Felder **einer** URL (AI-032); ob ein Text auf anderen Seiten steht, kann das Modell nicht sehen. Auf der Fixture-Site sind die
+  Meta Descriptions der Kategorien 1–3, Ratgeber 1–3 und Produkte 1–4 gleich; der Mock antwortet dort `true`, das Kriterium nennt nur
+  die unpassende Seite (Zeile 1337). D03 hat die Anweisung als „stock text that could stand on many pages alike“ gefasst.
+- **Einordnung:** Spec-Lücke (Beschreibung verspricht mehr, als die Eingaben erlauben).
+- **Möglichkeiten:** (a) Spec-Nachtrag: gemeint sind erkennbar allgemeine Texte; seitenübergreifende Dubletten meldet ONPAGE-101 ff.
+  (`Duplicate`), der ohnehin im Standard-Geltungsbereich der Meta-Description-Vorschläge liegt (AI-072); (b) neues Eingabefeld (z. B.
+  Zahl der Seiten mit gleicher Meta Description) – neuer Umfang in AI-032, sichtbares Verhalten → Nutzer.
+- **Vorschlag: (a).** Text 08 AI-055: „**Nachtrag 29.11.2026 (Klärung K4-70):** „Standardtexte, die auf vielen Seiten gleich sind“
+  meint Texte, die erkennbar allgemein sind und auf jede Seite passen könnten; ob derselbe Text auf anderen Seiten steht, sieht die
+  Frage nicht (Eingaben je URL, AI-032). Seitenübergreifend gleiche Meta Descriptions meldet der Filter `Duplicate` (ONPAGE-101 ff.).“
+  **Paket:** Spec. **Blockiert:** nichts.
+
+### K4-71 Teilkriterien der 1.1-Fragen ohne Besitzer oder mit 1.2-Abhängigkeit (D03 „Ungeprüft“)
+- **Befund** (je Punkt Kriterium, Abhängigkeit, Stand):
+  1. „… und im Issue“ (AI-054 Zeile 1326, AI-055 Zeile 1337), Issue `Soft 404 / Placeholder (AI)` (AI-053 Ausgabe): Issues aus
+     Antworten sind AI-041 = M4-D04 (**1.2**); die D03-Dateien haben kein `issues`-Feld (Format legt D04 fest). In 1.1 nicht prüfbar.
+  2. Filter `AI Soft 404: Disagrees With Heuristic` (AI-053 Zeilen 1312 und 1316, Kriterium „enthält die Platzhalterseite“): steht in keinen
+     `prompt_notes`; gehört zu den Filtern des Tabs (D02a), braucht das Ergebnis von ONPAGE-147 je URL.
+  3. Filterzähler `AI Soft 404: True` = 2, `Low Confidence`, Golden-Zähler (AI-050, AI-051, AI-053): D02a (Filter nach AI-037), siehe
+     K4-67; heute nur aus `ai_answers` abgeleitet.
+  4. „Bei mehreren Titles (ONPAGE-098) wird `Title 1` verwendet“ bzw. `Meta Description 1` (AI-054 Zeile 1327, AI-055 Zeile 1338):
+     Verhalten ist gebaut (`crates/os-engine/src/ai_input.rs:199` liest `u.title_1`, `u.meta_desc_1`), aber kein Test trägt das
+     Kriterium (`git grep "spec: AI-05[45]" main` ohne Treffer).
+- **Einordnung:** Planlücke (2, 4) und Spec-Lücke für 1.1 (1, wie die Bildfragen in AI-030, Nachtrag 28.11.2026).
+- **Möglichkeiten:** (a) (1) Spec-Nachtrag „in 1.1 nicht anwendbar, kommt mit AI-041“; (2) und (3) zu D02a; (4) Test in M4-D01b;
+  (b) wie (a), aber (2) nach 1.2 (Nachtrag „in 1.1 nicht anwendbar“) – kleiner für D02a.
+- **Vorschlag: (a);** wird D02a zu groß, (2) nach (b). Text für 08 AI-053, AI-054, AI-055 (je eine Zeile): „**Nachtrag 29.11.2026
+  (Klärung K4-71):** Das Issue (AI-041) kommt mit Release 1.2; in 1.1 ist der Teil „im Issue“ der Kriterien nicht anwendbar.“ Für Q11
+  in die `prompt_notes` (unten). **Paket:** Spec; D02a (2, 3); M4-D01b (4). 1.1. **Blockiert:** ohne Entscheidung meldet Q11 AI-053,
+  AI-054 und AI-055 als unvollständig.
+
+### K4-72 Schwellwerte je Frage haben im Profil keinen Ablageort (Folge aus K4-61)
+- **Befund:** 08 AI-037 (Zeile 1169): Schwellwerte „je Frage einstellbar, wirken sofort ohne neue Requests und sind Teil von Profil
+  und Crawl-Datei“. Heute stehen sie nur in der Fragendefinition (`QuestionDef.thresholds`); `crates/os-model/src/config/ai.rs`
+  (`questions`, `active_questions`, Zeilen 12-13) hat kein Feld dafür. Für Benutzerfragen geht das über die Definition im Profil; für
+  **Systemfragen** (nach K4-63 nicht im Profil, schreibgeschützt nach AI-031) gibt es keinen Ort. D02a baut die Schwellwertfelder,
+  hat `os-model` aber nicht in `owns`.
+- **Einordnung:** Planlücke.
+- **Möglichkeiten:** (a) D02a legt ein Profilfeld der Schwellwerte je Frage-`id` an (Vorrang vor `thresholds` der Definition), Lesefunktion
+  in `decisions::results`, und stellt den Standard-Geltungsbereich der Vorschläge (`ai_suggest.rs`, nach V01b) auf diese Funktion um;
+  (b) Schwellwerte von Systemfragen in 1.1 nicht einstellbar (nur Standard bzw. Benutzerkopie) – Nachtrag in AI-037, sichtbares
+  Verhalten → Nutzer.
+- **Vorschlag: (a).** **Paket:** D02a (`owns`-/`prompt_notes`-Zusatz unten), 1.1. **Blockiert:** nicht die fünf IDs; AI-037 (D02a).
+
+### Vorschläge für `M4-packages.json` (nicht geändert; Orchestrator über Integrationszweig)
+
+**Neues Paket M4-D01b** (Kern-Nacharbeit nach D03; ID-Schema wie `M4-Q00b`):
+
+```json
+{
+  "id": "M4-D01b",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6",
+  "size": "M",
+  "runner": "local-mac",
+  "title": "Decision-Kern nach D03: Pflichtfelder in Fragen, eingebettete Fragenbibliothek, Systemfragen im KI-Lauf",
+  "spec_ids": [],
+  "extra_spec_ids": ["AI-030", "AI-031", "AI-032", "AI-021", "AI-054", "AI-055"],
+  "depends_on": ["M4-D01", "M4-N01", "M4-D03"],
+  "owns": [
+    "crates/os-ai/src/decisions/format/** (nur Feld `required` im Objekt eines Eingabefelds und seine Prüfung; K4-62)",
+    "crates/os-ai/src/decisions/input/mod.rs (nur `build_values`: Pflichtfelder; K4-62)",
+    "resources/ai/questions/schema/question.schema.json (nur `required` im Objekt eines Eingabefelds; K4-62)",
+    "resources/ai/questions/library/{title-matches-content,meta-description-matches-content}.question.json (nur `required` an `title` bzw. `meta_description`, Version bleibt 1.0.0; K4-62)",
+    "crates/os-ai/src/decisions/library/mod.rs (nur eingebettete Systembibliothek `BUNDLED`/`bundled()`; K4-63)",
+    "crates/os-ai/src/run/items.rs (nur `active_questions`: Systemfragen aus `library::bundled()`, Hinweis bei Profileintrag mit der `id` einer Systemfrage; K4-63)",
+    "crates/os-ai/tests/pending_m4_k06.rs (nur `library_questions`: Bibliothek über `library::bundled()`; K4-64)",
+    "crates/os-ai/tests/decisions_required_inputs*.rs (neu)",
+    "crates/os-ai/tests/decisions_bundled_library*.rs (neu)",
+    "crates/os-ai/tests/run_system_questions*.rs (neu)",
+    "crates/os-engine/tests/ai_input_first_title*.rs (neu, nur Test `Title 1`/`Meta Description 1`; K4-71 Punkt 4)",
+    "tests/fixtures/ai/decisions/required/** (neu)"
+  ],
+  "release": "1.1"
+}
+```
+
+`prompt_notes` (Kern): Regelblock wie bei D01. „Klärungen K4-62, K4-63, K4-64, K4-71 Punkt 4 (`w5-offene-fragen.md` Abschnitt J).
+(1) Pflichtfelder nach 08 AI-030, Nachtrag 29.11.2026 (K4-62): Objektform `{"field": …, "required": true}`, Schema und `format::parse`,
+`build_values` gibt `Skipped (empty input)`, wenn ein Pflichtfeld leer ist; `required` zählt für `change_kind`/`next_version` als
+Änderung von `inputs`; in den zwei Bibliotheksdateien `required` setzen (Version 1.0.0 bleibt, noch nicht ausgeliefert). Kriterien
+wörtlich aus dem Nachtrag und aus AI-054/AI-055 („Seite ohne Title → `Skipped (empty input)` (kein Request)“, „Seite ohne Meta
+Description → `Skipped (empty input)`“), Test gegen eine eigene Fixture-Seite (die Fixture-Site bleibt unverändert, Prüfwerte 22/23/111).
+(2) Eingebettete Bibliothek (K4-63): `library::bundled()` über `include_str!` wie `catalog::pricing::BUNDLED_PRICING`, Test `bundled()` =
+`load_dir(resources/ai/questions/library)` (gleiche Fragen, gleiche Reihenfolge); `run::items::active_questions` löst `id`s zuerst
+gegen `bundled()`, dann gegen `ai.questions` auf; ein Profileintrag mit der `id` einer Systemfrage wird nicht verwendet und als Hinweis
+gemeldet; Test: Profil nur mit `ai.active_questions = ["page-type"]` → Einträge für die Systemfrage, kein Fehler „Frage nicht im Profil“.
+(3) `pending_m4_k06::library_questions` liest die Bibliothek über `bundled()` (K4-64), Test `// spec: AI-021 [M4]` bleibt sonst gleich.
+(4) Test „Bei mehreren Titles (ONPAGE-098) wird `Title 1` verwendet“ / „`Meta Description 1`“ (AI-054/AI-055) über die KI-Eingabe
+(`os-engine::ai_input`), ohne Codeänderung; rot = Befund an den Planer.“
+
+**Neues Paket M4-V01b** (Fix M1):
+
+```json
+{
+  "id": "M4-V01b",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6",
+  "size": "S",
+  "runner": "local-mac",
+  "title": "Vorschläge: Standard-Geltungsbereich mit den Prädikat-Antworten von AI-054/AI-055 (Schwellwert nach AI-037)",
+  "spec_ids": [],
+  "extra_spec_ids": ["AI-070", "AI-071", "AI-072", "AI-037"],
+  "depends_on": ["M4-N01", "M4-D03"],
+  "owns": [
+    "crates/os-app/src/commands/ai_suggest.rs (nur `answer_false` und sein Aufruf im Standard-Geltungsbereich; K4-61)",
+    "crates/os-app/tests/ai_suggest_mismatch*.rs (neu)"
+  ],
+  "release": "1.1"
+}
+```
+
+`prompt_notes` (Kern): Regelblock wie bei V01. „Klärung K4-61. `answer_false` erkennt zusätzlich `{"type": "predicate", "probability": p}`
+(Format der Engine, `decisions::exec::answer_value`) und wertet `p < true_at` als `false`; `true_at` aus `thresholds` der **aktiven**
+Definition der Frage (über `os_ai::run::items::active_questions`, nach M4-D01b auch Systemfragen), sonst 0,5 (08 AI-037, AI-030 Nachtrag
+K4-45); nicht aus der Kopie in `ai_questions`. Bisherige Formen bleiben erkannt, vorhandene Tests unverändert. Kriterien wörtlich aus
+08 AI-070, Nachtrag 29.11.2026 (K4-61), getaggt `// spec: AI-070 [M4]` bzw. `AI-072 [M4]`; die Antworten im Test schreibt ein
+`DecisionRun` gegen den ai-mock mit den Bibliotheksfragen und `mock-answers.d/d03.json` (keine von Hand eingesetzten Antworten).“
+
+**Zusätze zu bestehenden Paketen:**
+
+- **M4-D06** – `depends_on` um `"M4-D01b"`; `prompt_notes` anhängen: „Nachtrag 29.11.2026 (K4-63, K4-62): Systemfragen über
+  `os_ai::decisions::library::bundled()` (M4-D01b), nicht über einen Dateipfad. „Aktivieren“ einer Systemfrage schreibt nur ihre `id`
+  nach `ai.active_questions`, keine Definition nach `ai.questions` (sonst wirken Bibliotheks-Updates nach AI-031 nicht). Etappe b:
+  je Eingabefeld ein Kästchen „Pflichtfeld“ (`required`, 08 AI-030, Nachtrag 29.11.2026).“
+- **M4-D02a** – `owns` ergänzen:
+  `"crates/os-model/src/config/ai.rs (nur Feld der Schwellwerte je Frage-id; K4-72)"`,
+  `"crates/os-app/src/commands/ai_suggest.rs (nur Schwellwertquelle des Standard-Geltungsbereichs, nach dem Merge von M4-V01b; K4-72)"`;
+  `depends_on` um `"M4-V01b"` (nur wegen `ai_suggest.rs`);
+  `prompt_notes` anhängen: „Nachtrag 29.11.2026 (K4-67, K4-71, K4-72): (1) Filterzähler AI-050/AI-051 gegen
+  `tests/golden/ai/page-type.csv` und `search-intent.csv` prüfen (Format von D03: `Filter,Count`, je Wert `<Q>: <value>` in
+  Definitionsreihenfolge einschließlich 0, danach `<Q>: Low Confidence`); die Dateien nur lesen, Abweichung melden. (2) Filter
+  `AI Soft 404: Disagrees With Heuristic` (08 AI-053: KI `true` und nicht in ONPAGE-147 oder umgekehrt; Kriterium „enthält die
+  Platzhalterseite“), `// spec: AI-053 [M4]`. (3) Schwellwerte je Frage im Profil (AI-037 „Teil von Profil und Crawl-Datei“), auch für
+  Systemfragen; Vorrang vor `thresholds` der Definition; eine Lesefunktion in `decisions::results`, die auch der Standard-
+  Geltungsbereich der Vorschläge nutzt (Umstellung in `ai_suggest.rs`, nach V01b); Test: `true_at` einer Systemfrage auf 0,05 → die
+  Seite mit Wahrscheinlichkeit 0,08 ist `true` und nicht mehr im KI-Teil des Geltungsbereichs.“
+- **M4-Q11** – `depends_on` um `"M4-D01b"`, `"M4-V01b"`; `prompt_notes` anhängen: „Nachtrag 29.11.2026 (K4-61, K4-71): Der Test
+  `questions_library::default_scope_includes_ai_mismatch_filters` (D03) deckt nur den Kernteil; das AI-070-Kriterium zum
+  Standard-Geltungsbereich gilt erst mit dem Test aus M4-V01b als abgedeckt. „Im Issue“ (AI-053, AI-054, AI-055) ist in 1.1 nicht
+  anwendbar (AI-041, 1.2) – kein Befund.“
+- **M4-P03** (1.2) – `owns` ergänzen: `"crates/os-ai/tests/questions_library.rs (nur Konsistenztest AI-051 auf resources/ai/prompt-library.json umstellen; K4-69)"`;
+  `prompt_notes`: „K4-69: Ablageort der Prompt-Bibliothek mit 04 INTEG-168 abgleichen (`resources/ai/prompt-library.json` gegen
+  `owns` `resources/ai/prompts/**`).“
+- **M4-D03** – keine Änderung; Merge wie gebaut.
+
+### Reihenfolge (für `M4.md` 4.5)
+
+D03 (Merge wie gebaut) → parallel **M4-D01b** und **M4-V01b** → D06 (Reiter „System“ nach D01b; Etappe a kann vorher mit
+`tests/fixtures/ai/questions-ui/` beginnen) und D02a (Schwellwertquelle in `ai_suggest.rs` nach V01b). Gemeinsame Dateien:
+`resources/ai/questions/library/*.question.json` (D03 → D01b), `crates/os-app/src/commands/ai_suggest.rs` (V01b → D02a),
+`crates/os-ai/tests/pending_m4_k06.rs` (D01b `library_questions`, D02b nur sein Ignore – getrennte Funktionen). D01b und V01b sind
+klein (M, S); mit D03 sind höchstens drei Pakete gleichzeitig in Arbeit (E11).
