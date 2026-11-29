@@ -34,29 +34,39 @@ pub const PROFILE_ENTRY_SHADOWED_DE: &str =
 pub const PROFILE_ENTRY_SHADOWED_EN: &str =
     "Profile entry with the id of a system question is not used; the system question applies";
 
+/// Ergebnis der Auflösung aktiver Fragen ([`resolve_active_questions`]).
+#[derive(Debug, Clone, Default)]
+pub struct ActiveQuestions {
+    /// Aktive Fragen in Reihenfolge von `ai.active_questions`.
+    pub questions: Vec<ActiveQuestion>,
+    /// Nicht auflösbare bzw. ungültige Fragen und Bildfragen (`<id>: <Meldung>`).
+    pub errors: Vec<String>,
+    /// Kennungen aktiver Systemfragen, deren Profileintrag in `ai.questions` nicht verwendet wird (08 AI-031, Nachtrag
+    /// 29.11.2026, K4-63); die Frage selbst läuft (als Systemfrage, in [`ActiveQuestions::questions`]).
+    pub shadowed: Vec<String>,
+}
+
 /// Aktive Fragen in Reihenfolge von `ai.active_questions` (nur bei `ai.enabled`), eingeschränkt auf `only` (leer =
-/// alle). Nicht auflösbare bzw. ungültige Fragen stehen in der zweiten Liste (Kennung: Meldung).
+/// alle), mit typisierten Hinweisen.
 ///
 /// Jede `id` wird zuerst gegen die eingebettete Systembibliothek aufgelöst (`library::bundled()`), dann gegen die
 /// Fragen des Profils (`ai.questions`; 08 AI-031, Nachtrag 29.11.2026, K4-63). Bei gleicher `id` gewinnt die
-/// Systemfrage: Ein Profileintrag mit der `id` einer aktiven Systemfrage wird nicht verwendet und steht mit dem
-/// Hinweis [`PROFILE_ENTRY_SHADOWED_DE`] in der zweiten Liste (`<id>: <Hinweis>`); der Lauf meldet ihn damit in
-/// `notices` (08 AI-020, Nachtrag 28.11.2026 (d)).
+/// Systemfrage: Ein Profileintrag mit der `id` einer aktiven Systemfrage wird nicht verwendet; seine Kennung steht in
+/// [`ActiveQuestions::shadowed`], der Lauf meldet ihn in `notices` (08 AI-020, Nachtrag 28.11.2026 (d)).
 ///
 /// Bildfragen (`subject = image`) sind in 1.1 in keinem Lauf aktiv (08 AI-030, Nachtrag 28.11.2026, N01 E17, (b)):
-/// Sie stehen mit dem Hinweis [`IMAGE_QUESTIONS_UNSUPPORTED_DE`] in der zweiten Liste (`<id>: <Hinweis>`); der Start
-/// eines Laufs meldet sie damit. Das ist die einzige Stelle dieser Abweisung im Laufrahmen (in 1.2 mit AI-056 zu
-/// entfernen).
-pub fn active_questions(cfg: &CrawlConfig, only: &[String]) -> (Vec<ActiveQuestion>, Vec<String>) {
-    let mut out = Vec::new();
-    let mut errors = Vec::new();
+/// Sie stehen mit dem Hinweis [`IMAGE_QUESTIONS_UNSUPPORTED_DE`] in [`ActiveQuestions::errors`] (`<id>: <Hinweis>`);
+/// der Start eines Laufs meldet sie damit. Das ist die einzige Stelle dieser Abweisung im Laufrahmen (in 1.2 mit
+/// AI-056 zu entfernen).
+pub fn resolve_active_questions(cfg: &CrawlConfig, only: &[String]) -> ActiveQuestions {
+    let mut out = ActiveQuestions::default();
     if !cfg.ai.enabled {
-        return (out, errors);
+        return out;
     }
     let system = match library::bundled() {
         Ok(system) => system,
         Err(e) => {
-            errors.push(format!("Systembibliothek: {e}"));
+            out.errors.push(format!("Systembibliothek: {e}"));
             Vec::new()
         }
     };
@@ -72,13 +82,13 @@ pub fn active_questions(cfg: &CrawlConfig, only: &[String]) -> (Vec<ActiveQuesti
         let parsed = match system.iter().find(|q| q.id == *id) {
             Some(def) => {
                 if profile_entry.is_some() {
-                    errors.push(format!("{id}: {PROFILE_ENTRY_SHADOWED_DE}"));
+                    out.shadowed.push(id.clone());
                 }
                 Ok(def.clone())
             }
             None => {
                 let Some(json) = profile_entry else {
-                    errors.push(format!("{id}: Frage nicht im Profil"));
+                    out.errors.push(format!("{id}: Frage nicht im Profil"));
                     continue;
                 };
                 format::parse(&json.to_string())
@@ -86,13 +96,14 @@ pub fn active_questions(cfg: &CrawlConfig, only: &[String]) -> (Vec<ActiveQuesti
         };
         match parsed {
             Ok(def) if def.subject == Subject::Image => {
-                errors.push(format!("{id}: {IMAGE_QUESTIONS_UNSUPPORTED_DE}"));
+                out.errors
+                    .push(format!("{id}: {IMAGE_QUESTIONS_UNSUPPORTED_DE}"));
             }
-            Ok(def) => out.push(ActiveQuestion {
+            Ok(def) => out.questions.push(ActiveQuestion {
                 def,
                 routing: RoutingSetting::Automatic,
             }),
-            Err(e) => errors.push(format!(
+            Err(e) => out.errors.push(format!(
                 "{id}: {}",
                 e.iter()
                     .map(ToString::to_string)
@@ -101,7 +112,22 @@ pub fn active_questions(cfg: &CrawlConfig, only: &[String]) -> (Vec<ActiveQuesti
             )),
         }
     }
-    (out, errors)
+    out
+}
+
+/// Wie [`resolve_active_questions`], als Paar (aktive Fragen, Meldungen `<id>: <Meldung>`) für Aufrufer ohne
+/// typisierte Hinweise: Die zweite Liste enthält [`ActiveQuestions::errors`] und je nicht verwendetem Profileintrag
+/// `<id>: `[`PROFILE_ENTRY_SHADOWED_DE`].
+pub fn active_questions(cfg: &CrawlConfig, only: &[String]) -> (Vec<ActiveQuestion>, Vec<String>) {
+    let resolved = resolve_active_questions(cfg, only);
+    let mut errors = resolved.errors;
+    errors.extend(
+        resolved
+            .shadowed
+            .iter()
+            .map(|id| format!("{id}: {PROFILE_ENTRY_SHADOWED_DE}")),
+    );
+    (resolved.questions, errors)
 }
 
 fn truncate(text: &str, max: usize) -> String {

@@ -7,9 +7,15 @@ mod rs;
 
 use os_ai::decisions::format::QuestionDef;
 use os_ai::decisions::library::bundled;
-use os_ai::run::items::{active_questions, PROFILE_ENTRY_SHADOWED_DE, PROFILE_ENTRY_SHADOWED_EN};
-use os_ai::run::{run_decisions, JobConfirmation};
-use os_model::ai::hook::PageAiFields;
+use std::sync::Arc;
+
+use os_ai::run::items::{
+    active_questions, resolve_active_questions, PROFILE_ENTRY_SHADOWED_DE,
+    PROFILE_ENTRY_SHADOWED_EN,
+};
+use os_ai::run::job::RunNotice;
+use os_ai::run::{run_decisions, DecisionQueue, EnvFactory, JobConfirmation};
+use os_model::ai::hook::{AiQueue, AiQueueEnd, AiQueueStart, PageAiFields};
 use os_model::CrawlConfig;
 use rs::*;
 use serde_json::Value;
@@ -133,10 +139,11 @@ async fn deviating_profile_entry_is_not_used_and_reported() {
     let out = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed))
         .await
         .unwrap();
-    assert_eq!(out.notices.len(), 1, "{:?}", out.notices);
     assert_eq!(
-        out.notices[0].diagnostic_de(),
-        format!("{PAGE_TYPE}: {PROFILE_ENTRY_SHADOWED_DE}")
+        out.notices,
+        vec![RunNotice::ProfileEntryShadowed {
+            question: PAGE_TYPE.into()
+        }]
     );
     assert_eq!(counts(&path, PAGE_TYPE).get("Success"), Some(&22));
     let sent = sent_instructions(&mock);
@@ -147,7 +154,6 @@ async fn deviating_profile_entry_is_not_used_and_reported() {
     assert_eq!(stored[0].1, want.canonical_json());
     let stored: Value = serde_json::from_str(&stored[0].1).unwrap();
     assert_eq!(stored["name"], want.name.as_str());
-    assert!(!PROFILE_ENTRY_SHADOWED_EN.is_empty());
 }
 
 // spec: AI-031 [M4]
@@ -186,4 +192,57 @@ fn ids_resolve_against_system_then_profile_in_order() {
     let mut off = cfg.clone();
     off.ai.enabled = false;
     assert!(active_questions(&off, &[]).0.is_empty());
+}
+
+// spec: AI-020 [M4]
+// spec: AI-031 [M4]
+// Nachtrag 28.11.2026 (d) zu AI-020: „je Meldung die Frage und der Text de/en“. Der nicht verwendete Profileintrag
+// (AI-031, Nachtrag 29.11.2026, K4-63) ist eine eigene Meldungsart: Sie trägt die Frage-ID, de und en unterscheiden sich
+// und entsprechen den Konstanten; `resolve_active_questions` liefert ihn typisiert (nicht als Fehlertext); die
+// KI-Warteschlange meldet ihn ohne „nicht ausführbar“, weil die Frage (als Systemfrage) läuft.
+#[tokio::test]
+async fn shadowed_profile_entry_is_its_own_notice_kind() {
+    let notice = RunNotice::ProfileEntryShadowed {
+        question: PAGE_TYPE.into(),
+    };
+    assert_eq!(notice.question(), PAGE_TYPE);
+    assert_eq!(notice.message_de(), PROFILE_ENTRY_SHADOWED_DE);
+    assert_eq!(notice.message_en(), PROFILE_ENTRY_SHADOWED_EN);
+    assert_ne!(notice.message_de(), notice.message_en());
+    assert_eq!(
+        notice.diagnostic_de(),
+        format!("{PAGE_TYPE}: {PROFILE_ENTRY_SHADOWED_DE}")
+    );
+
+    let cfg = config(&[question_json(PAGE_TYPE)], 5_000_000);
+    let resolved = resolve_active_questions(&cfg, &[]);
+    assert_eq!(resolved.shadowed, vec![PAGE_TYPE.to_string()]);
+    assert!(resolved.errors.is_empty(), "{:?}", resolved.errors);
+    assert_eq!(resolved.questions.len(), 1);
+
+    let mock = Mock::start().await;
+    let dir = tmp("d01b-queue-shadowed");
+    let pages = pages();
+    let path = crawl_file(&dir.0, &pages);
+    let env = env(&mock, &["openai"], NO_CONFIRMATION);
+    let factory: EnvFactory = Arc::new(move |_, _| Ok(env.clone()));
+    let start = AiQueueStart {
+        crawl_file: path.clone(),
+        config: cfg.clone(),
+        resumed: false,
+        owner_kind: "app",
+        existing: None,
+    };
+    if let Some(session) = DecisionQueue::new(factory).begin(start) {
+        session.end(AiQueueEnd::Drain).await;
+    }
+    let notes = os_ai::run::notes();
+    let line = format!("{PAGE_TYPE}: {PROFILE_ENTRY_SHADOWED_DE}");
+    assert!(notes.iter().any(|n| *n == line), "{notes:?}");
+    assert!(
+        !notes
+            .iter()
+            .any(|n| n.contains("nicht ausführbar") && n.contains(PROFILE_ENTRY_SHADOWED_DE)),
+        "{notes:?}"
+    );
 }
