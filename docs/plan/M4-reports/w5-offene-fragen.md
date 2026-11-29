@@ -86,14 +86,14 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-86 | D01b M1: Pflichtfeld an `QuestionDef::required_inputs` statt an `InputSpec` | **entschieden 29.11.: (a)** (nach 1.2), Auflage an D06 | D06, N02 | nein |
 | K4-87 | Abnahme S02, Befund B-1: `Blocked %` bei `robots.txt Error` mit „Host als gesperrt behandeln“ ist `0.00`, weil die Grundmenge leer ist; das Kriterium verlangt `100.00` | **entschieden 29.11.** (Orchestrator): `100.00` auch bei leerer Grundmenge, `Blocked URLs = 0`; Nachtrag eingetragen (08 AI-121); S02b behebt es (`ai_search/access.rs` bzw. `commands/ai_search.rs`, beide in owns) | S02b | nein |
 | K4-88 | Voraussetzung des Reports `AI:AI Crawler Access` auf der Kommandozeile an der Crawl-Datei prüfen (S02b Meldung 2; achte Runde) | **entschieden 29.11.** (Orchestrator); Nachtrag 06 OUT-194 als `b19f48ee` auf `ai/s02b` (kommt mit dem Merge S02 + S02b) | S02b | nein |
-| K4-89 | Schalter „KI (Vorschau)“ aus: CLI, MCP, `os-export`-eigene Wege und Vergleich zeigen KI-Tabs und KI-Issues (S02b Nacharbeit, Meldung 1) | offen – Vorschlag (a) neues Paket M4-F02b (Abschnitt L) | neu M4-F02b | nein |
-| K4-90 | Sechs Auslegungen aus der Abnahme S02 (Zeilen der Befunde, `<!DOCTYPE`, `Matched Group`, MB, `Size`, Datei-URL) | offen – Vorschlag: bestätigen, Sammelnachtrag | Spec | nein |
-| K4-91 | Abnahme S02 „nicht geprüft“: mehrere Hosts, Weiterleitung, Rate-Limit | offen – Vorschlag: Auflage S02b-Abnahme bzw. Q11 | S02b-Abnahme, Q11 | nein |
-| K4-92 | D01b U1: doppelte Felder in `inputs` | offen – Vorschlag: Speicherfehler (wie gebaut), Nachtrag AI-030 | Spec, D06 | nein |
-| K4-93 | D01b U2: `required: false` gegenüber fehlendem `required` | offen – Vorschlag: gleichwertig, keine Versionserhöhung | Spec | nein |
-| K4-94 | D01b U3: Hinweis bei nicht aktiver/ausgeschlossener Systemfrage | offen – Vorschlag: kein Hinweis (wie gebaut), Nachtrag AI-031 | Spec | nein |
-| K4-95 | D01b U5: Hinweis in Warteschlange und CLI | offen – Vorschlag (a): 1.1 nur `notices` von `ai.decisionsRun`, CLI ab 1.2 | Spec, D02a, D06, C01 | nein |
-| K4-96 | D01b U6: `Title 1` bei leerem erstem Vorkommen | offen – Vorschlag: erstes Vorkommen, auch leer (wie gebaut) | Spec | nein |
+| K4-89 | Schalter „KI (Vorschau)“ aus: CLI, MCP, `os-export`-eigene Wege und Vergleich zeigen KI-Tabs und KI-Issues (S02b Nacharbeit, Meldung 1) | **entschieden 29.11.: (a)**, neues Paket M4-F02b (Welle 6b), Nachtrag eingetragen (05 UI-004) | neu M4-F02b | nein |
+| K4-90 | Sechs Auslegungen aus der Abnahme S02 (Zeilen der Befunde, `<!DOCTYPE`, `Matched Group`, MB, `Size`, Datei-URL) | **bestätigt 29.11.**, Nachträge eingetragen (08 AI-121, AI-123) | Spec | nein |
+| K4-91 | Abnahme S02 „nicht geprüft“: mehrere Hosts, Weiterleitung, Rate-Limit | **entschieden 29.11.**: Auflage über den Orchestrator, Rest Q11; anderer Origin als Grenze (08 AI-123) | S02b-Abnahme, Q11 | nein |
+| K4-92 | D01b U1: doppelte Felder in `inputs` | **entschieden 29.11.** wie vorgeschlagen, Nachtrag eingetragen | Spec, D06 | nein |
+| K4-93 | D01b U2: `required: false` gegenüber fehlendem `required` | **entschieden 29.11.** wie vorgeschlagen, Nachtrag eingetragen | Spec | nein |
+| K4-94 | D01b U3: Hinweis bei nicht aktiver/ausgeschlossener Systemfrage | **entschieden 29.11.** wie vorgeschlagen, Nachtrag eingetragen | Spec | nein |
+| K4-95 | D01b U5: Hinweis in Warteschlange und CLI | **entschieden 29.11.** wie vorgeschlagen, Nachtrag eingetragen | Spec, D02a, D06, C01 | nein |
+| K4-96 | D01b U6: `Title 1` bei leerem erstem Vorkommen | **entschieden 29.11.** wie vorgeschlagen, Nachtrag eingetragen | Spec | nein |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -124,7 +124,7 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 
 **Ergänzt 29.11.2026, siebte Runde (Planer, Meldungen aus M4-S02):** neu K4-76 … K4-86 (Abschnitt K), dazu das neue Paket M4-S02b und die Abweichung E20 (`M4.md` 2). **Noch am 29.11.2026 entschieden (Orchestrator):** alle wie vorgeschlagen (K4-79 mit Name `AI:AI Crawler Access`); K4-80 nur im AI-121-Teil – der AI-123-Teil ist **offen beim Nutzer** (Arbeitsannahme: nur Schaltfläche). Abweichung zur Reihenfolge: S02b startet vom Stand der Abnahme S02 (`ai/s02-tests`). Spec-Nachträge in 05 UI-064, 06 OUT-194, 08 AI-121, AI-123 (ohne K4-80) und AI-031 (Hinweis aus D01b) eingetragen. Offen beim Nutzer damit: K4-54, K4-73, K4-80 (AI-123-Teil); K4-85 zum Widerspruch gemeldet.
 
-**Ergänzt 29.11.2026, achte Runde (Planer, Abnahmen S02 und D01b, Bau S02b):** K4-88 und die `owns`-Zusätze von S02b eingetragen (Entscheidungen des Orchestrators); neu K4-89 … K4-96 (Abschnitt L), davon K4-89 mit einem neuen Paket als Vorschlag (M4-F02b). Offen damit 8 Vorschläge beim Orchestrator; beim Nutzer unverändert K4-54, K4-73, K4-80 (AI-123-Teil), K4-85 (Widerspruch).
+**Ergänzt 29.11.2026, achte Runde (Planer, Abnahmen S02 und D01b, Bau S02b):** K4-88 und die `owns`-Zusätze von S02b eingetragen (Entscheidungen des Orchestrators); neu K4-89 … K4-96 (Abschnitt L), davon K4-89 mit einem neuen Paket als Vorschlag (M4-F02b). Offen damit 8 Vorschläge beim Orchestrator; beim Nutzer unverändert K4-54, K4-73, K4-80 (AI-123-Teil), K4-85 (Widerspruch). **Noch am 29.11.2026 abends entschieden (Orchestrator):** K4-89 (a) mit neuem Paket M4-F02b (62 Pakete), K4-90 bestätigt, K4-91 über den Orchestrator bzw. Q11, K4-92 … K4-96 wie vorgeschlagen; Nachträge in 05 UI-004 und 08 AI-030, AI-031, AI-054, AI-055, AI-121, AI-123. Offen beim Nutzer: K4-54, K4-73, K4-80 (AI-123-Teil), K4-85 (Widerspruch), Verlegung der n04-live-Messung, macOS-Limit 50 → 65 min (Abschnitt L).
 
 ---
 
@@ -1659,21 +1659,37 @@ jeder Weg, der die Tabs selbst bildet, nimmt die umgesetzten KI-Tabs (seit V01 �
 - **Fix `fix/segment-busy`** (kein Paket): Nachtrag zu 01 CRAWL-134 liegt dort als `26e2c1d3` (gültige Regel zum Aufruf,
   Zuordnung wartet auf die Schreibsperre); behebt den Wackler `acceptance_n01_app` e19; im Plan vermerkt (`M4.md` 7).
 
-| Nr. | Thema | Vorschlag | entscheidet | Paket |
-|---|---|---|---|---|
-| K4-89 | Schalter aus: CLI, MCP und `os-export`-eigene Wege zeigen KI-Tabs und KI-Issues (S02b, Nacharbeit, Meldung 1) | (a) neues kleines 1.1-Paket **M4-F02b** mit einer gemeinsamen Tab-Filterung; Prüftest zuerst | Orchestrator (Auslegung E-2 b; Nutzer nur bei (c)) | neu M4-F02b |
-| K4-90 | Sechs Auslegungen zu AI-121/AI-123 aus der Abnahme S02 (Unklarheiten 2, 3, 6 – 9) | wie gebaut bestätigen, ein Sammelnachtrag | Orchestrator | Spec |
-| K4-91 | Abnahme S02 „nicht geprüft“: mehrere interne Hosts, Weiterleitung der llms.txt, Rate-Limit | Auflage an den laufenden Testagenten von S02b, sonst Q11 | Orchestrator | S02b-Abnahme / Q11 |
-| K4-92 | D01b U1: doppelte Felder in `inputs` | Speicherfehler mit Feldangabe (wie gebaut), Nachtrag AI-030 | Orchestrator | Spec; D06 (Editor) |
-| K4-93 | D01b U2: `required: false` gegenüber fehlendem `required` | gleichwertig, keine Änderung von `inputs`, keine Versionserhöhung | Orchestrator | Spec |
-| K4-94 | D01b U3: Hinweis bei Systemfrage, die nicht aktiv ist oder durch `tasks`/`only` ausgeschlossen ist | kein Hinweis (wie gebaut), Nachtrag AI-031 | Orchestrator | Spec |
-| K4-95 | D01b U5: Hinweis in Warteschlange und CLI | 1.1: nur `notices` von `ai.decisionsRun` (Anzeige D02a, D06), Warteschlange nur Diagnose, CLI ab 1.2 (C01) | Orchestrator | Spec; D02a, D06, C01 |
-| K4-96 | D01b U6: `Title 1` bei leerem erstem Vorkommen | erstes Vorkommen, auch wenn leer (wie gebaut), Nachtrag AI-054/AI-055 | Orchestrator | Spec |
+| Nr. | Thema | Vorschlag | entscheidet | Paket | Stand 29.11.2026 abends |
+|---|---|---|---|---|---|
+| K4-89 | Schalter aus: CLI, MCP und `os-export`-eigene Wege zeigen KI-Tabs und KI-Issues (S02b, Nacharbeit, Meldung 1) | (a) neues kleines 1.1-Paket **M4-F02b** mit einer gemeinsamen Tab-Filterung; Prüftest zuerst | Orchestrator (Auslegung E-2 b; Nutzer nur bei (c)) | neu M4-F02b | **entschieden: (a)**, M4-F02b eingetragen, Nachtrag 05 UI-004 |
+| K4-90 | Sechs Auslegungen zu AI-121/AI-123 aus der Abnahme S02 (Unklarheiten 2, 3, 6 – 9) | wie gebaut bestätigen, ein Sammelnachtrag | Orchestrator | Spec | **bestätigt**, Nachträge 08 AI-121, AI-123 |
+| K4-91 | Abnahme S02 „nicht geprüft“: mehrere interne Hosts, Weiterleitung der llms.txt, Rate-Limit | Auflage an den laufenden Testagenten von S02b, sonst Q11 | Orchestrator | S02b-Abnahme / Q11 | **entschieden**: Auflage über den Orchestrator, Rest Q11; anderer Origin als bekannte Grenze (08 AI-123) |
+| K4-92 | D01b U1: doppelte Felder in `inputs` | Speicherfehler mit Feldangabe (wie gebaut), Nachtrag AI-030 | Orchestrator | Spec; D06 (Editor) | **entschieden**, Nachtrag 08 AI-030, Auflage D06 |
+| K4-93 | D01b U2: `required: false` gegenüber fehlendem `required` | gleichwertig, keine Änderung von `inputs`, keine Versionserhöhung | Orchestrator | Spec | **entschieden**, Nachtrag 08 AI-030 |
+| K4-94 | D01b U3: Hinweis bei Systemfrage, die nicht aktiv ist oder durch `tasks`/`only` ausgeschlossen ist | kein Hinweis (wie gebaut), Nachtrag AI-031 | Orchestrator | Spec | **entschieden**, Nachtrag 08 AI-031 |
+| K4-95 | D01b U5: Hinweis in Warteschlange und CLI | 1.1: nur `notices` von `ai.decisionsRun` (Anzeige D02a, D06), Warteschlange nur Diagnose, CLI ab 1.2 (C01) | Orchestrator | Spec; D02a, D06, C01 | **entschieden: (a)**, Nachtrag 08 AI-031, Auflagen D02a, D06, C01 |
+| K4-96 | D01b U6: `Title 1` bei leerem erstem Vorkommen | erstes Vorkommen, auch wenn leer (wie gebaut), Nachtrag AI-054/AI-055 | Orchestrator | Spec | **entschieden**, Nachtrag 08 AI-054, AI-055 |
 
 D01b U4 (Wortlaut des Hinweises) ist mit dem Nachtrag zu 08 AI-031 vom 29.11.2026 erledigt (die Abnahme lief auf dem Stand davor);
 D01b U7 ist K4-73. S02-Abnahme U1, U4, U5 sind durch OUT-194 (K4-79), AI-123 (K4-77) und AI-121 (K4-87) erledigt.
 
-### K4-89 Schalter „KI (Vorschau)“ aus: Wege außerhalb der App zeigen KI-Tabs und KI-Issues (S02b, Nacharbeit, Meldung 1)
+### Entschieden (Orchestrator, 29.11.2026 abends)
+- **K4-89: (a).** Neues Paket **M4-F02b** (Welle 6b, M, Opus; `depends_on` M4-F02, M4-S02b) nach dem Entwurf unten, eingetragen in
+  `M4-packages.json`. Gemeinsame Filterfunktion über die Tab-Kennung für alle Wege, die die Tab-Liste selbst bilden. Erster Schritt: je
+  Weg ein Test, der gegen den Stand vor dem Fix rot ist (CLI-Crawl-Übersicht und MCP mit Schalter aus ohne KI-Tab); dazu prüfen, ob
+  Zeitreihen-Metriken geplanter Aufgaben bei Schalter aus KI-Werte wählen lassen. Reihenfolge: startet sofort nach dem Merge S02 +
+  S02b, liegt vor der nächsten Beta und **vor D02a auf `main`**. 61 → 62 Pakete. Spec-Grundlage: Nachtrag 05 UI-004 (29.11.2026,
+  K4-89) mit je einem [M4]-Kriterium für CLI und MCP – der Satz fehlte; UI-004 regelte nur die Tab-Leiste, OUT-203 nur Namen,
+  AGENT-030 nur das Werkzeugangebot.
+- **K4-90:** wie gebaut bestätigt; Sammelnachtrag 08 AI-123 und Satz in AI-121 (MB = 2²⁰ Bytes ausdrücklich).
+- **K4-91:** Auflage „mehrere interne Hosts, Weiterleitung der llms.txt“ gibt der Orchestrator selbst an den Testagenten von S02b;
+  was er nicht mehr schafft, geht an Q11 (`prompt_notes` von Q11; Rate-Limit ohne eigenen Test). Weiterleitung auf einen anderen Origin:
+  in 1.1 wie gebaut, als bekannte Grenze in 08 AI-123 vermerkt; Regelung in 1.2 als Auflage an das 1.2-Paket, das den Abruf nach
+  `os-fetch` zieht (Merkposten in den `prompt_notes` von M4-S02, 1.2-Etappe).
+- **K4-92 … K4-96:** jeweils wie vorgeschlagen; Nachträge 08 AI-030 (K4-92, K4-93), AI-031 (K4-94, K4-95), AI-054 und AI-055 (K4-96);
+  Auflagen an D06, D02a, C01 in den `prompt_notes`.
+
+### K4-89 Schalter „KI (Vorschau)“ aus: Wege außerhalb der App zeigen KI-Tabs und KI-Issues (S02b, Nacharbeit, Meldung 1) — entschieden 29.11.2026: (a), neues Paket M4-F02b
 - **Befund des Bauers stimmt, die Reichweite ist größer.** In der App filtern seit F02/V01/S02b `catalog.filterCounts`,
   `sidebar.overview`, `sidebar.issues`, `export.named`/`panel`, `export_summary`, der Vergleich und seine Mail
   (`crates/os-app/src/commands/{catalog.rs:385,sidebar.rs:59,sidebar.rs:129,export.rs:822/866/1043,export_summary.rs:82,compare.rs:615/1167,compare/ui.rs:28}`)
@@ -1714,7 +1730,7 @@ D01b U7 ist K4-73. S02-Abnahme U1, U4, U5 sind durch OUT-194 (K4-79), AI-123 (K4
 - **Wer:** Orchestrator (Auslegung von E-2 b für Wege außerhalb der App); nur (c) braucht den Nutzer. **Paket:** neu M4-F02b
   (Vorschlag unten; nicht in `M4-packages.json` eingetragen).
 
-### K4-90 Sechs Auslegungen aus der Abnahme S02 (Unklarheiten 2, 3, 6 – 9)
+### K4-90 Sechs Auslegungen aus der Abnahme S02 (Unklarheiten 2, 3, 6 – 9) — bestätigt 29.11.2026 (wie gebaut)
 Am Code nachgesehen (`ai/s02b`); je eine Zeile Vorschlag, alle Orchestrator:
 1. **Zeile bei `missing_h1`, `not_utf8`, `h1_not_first`** (U2): gebaut `missing_h1` Zeile 1, `not_utf8` Zeile des ersten ungültigen
    Bytes (Angabe des Byte-Versatzes im Detail), `h1_not_first` Zeile der ersten Überschrift vor der H1
@@ -1740,7 +1756,7 @@ Am Code nachgesehen (`ai/s02b`); je eine Zeile Vorschlag, alle Orchestrator:
   wenn die robots.txt das Token anders schreibt.“
 - **Paket:** keines (Bau entspricht); die Testagenten prüfen künftig wörtlich.
 
-### K4-91 Abnahme S02, „nicht geprüft“: mehrere interne Hosts, Weiterleitung der llms.txt, Rate-Limit
+### K4-91 Abnahme S02, „nicht geprüft“: mehrere interne Hosts, Weiterleitung der llms.txt, Rate-Limit — entschieden 29.11.2026: Auflage über den Orchestrator an die S02b-Abnahme, Rest Q11
 - **Befund:** `s02-tests.md:116-125`. Mehrere Hosts und Weiterleitung sind Kriterien bzw. Auslegungen von 1.1 (AI-123 „Für jeden internen
   Host“, „einmal je Host“; K4-90 (5)); das Rate-Limit ist laut Bericht ohne Zeitsteuerung nicht deterministisch messbar (der Bauer prüft
   grob ≥ 90 ms bei 10/s, `s02.md:42`).
@@ -1748,27 +1764,27 @@ Am Code nachgesehen (`ai/s02b`); je eine Zeile Vorschlag, alle Orchestrator:
   llms.txt mit 301 auf eine andere Datei des Origins); sonst in die `prompt_notes` von Q11. Rate-Limit: kein eigener Test in 1.1 (Kriterium
   „unter Beachtung … Rate-Limit“ über den Fetcher der Crawl-Konfiguration, dessen Rate-Limit 01 schon prüft). **Wer:** Orchestrator.
 
-### K4-92 D01b U1: doppelte Felder in `inputs`
+### K4-92 D01b U1: doppelte Felder in `inputs` — entschieden 29.11.2026: wie vorgeschlagen
 - **Befund:** gebaut als Speicherfehler mit Feldangabe unter `/inputs` (`d01b-tests.md:75-77`, Test
   `duplicate_field_with_required_is_rejected_or_stays_required`). AI-030 regelt doppelte Felder nicht.
 - **Vorschlag:** bestätigen. Nachtrag 08 AI-030: „**Nachtrag 29.11.2026 (Klärung K4-92):** Jedes Feld steht höchstens einmal in `inputs`,
   gleich ob als Name oder als Objekt; ein doppeltes Feld ist ein Speicherfehler mit Feldangabe (`/inputs/<i>`).“ Auflage D06: Der
   Fragen-Editor lässt ein Feld nur einmal wählen. **Wer:** Orchestrator.
 
-### K4-93 D01b U2: `required: false` gegenüber fehlendem `required`
+### K4-93 D01b U2: `required: false` gegenüber fehlendem `required` — entschieden 29.11.2026: wie vorgeschlagen
 - **Befund:** beides kein Pflichtfeld; die Lieferung schreibt `required: false` als bloßen Feldnamen zurück; `change_kind` vergleicht
   `inputs_json()` der gelesenen Definition (`ai/d01b:crates/os-ai/src/decisions/library/mod.rs`, Bericht `d01b.md:15`), ein Wechsel
   `false` ↔ fehlend ändert sie nicht.
 - **Vorschlag:** Nachtrag 08 AI-030: „`required: false` ist gleichbedeutend mit einem fehlenden `required`; der Wechsel zwischen beiden ist
   keine Änderung von `inputs` (keine Versionserhöhung nach AI-031), geschrieben wird der bloße Feldname.“ **Wer:** Orchestrator.
 
-### K4-94 D01b U3: Hinweis „Profileintrag nicht verwendet“ bei nicht aktiver oder ausgeschlossener Systemfrage
+### K4-94 D01b U3: Hinweis „Profileintrag nicht verwendet“ bei nicht aktiver oder ausgeschlossener Systemfrage — entschieden 29.11.2026: wie vorgeschlagen
 - **Befund:** gebaut nur für Systemfragen, die im Lauf enthalten sind (nach `ai.active_questions` und `tasks`/`only`); Nachtrag 08 AI-031
   (29.11.2026) sagt „nur, wenn die Systemfrage im Lauf aktiv ist“, ohne `tasks`/`only` zu nennen.
 - **Vorschlag:** Satz ergänzen: „Aktiv im Lauf heißt: in `ai.active_questions` und nicht durch die Auswahl des Laufs (`tasks`, `only`)
   ausgeschlossen.“ **Wer:** Orchestrator.
 
-### K4-95 D01b U5: Sichtbarkeit des Hinweises in Warteschlange und CLI
+### K4-95 D01b U5: Sichtbarkeit des Hinweises in Warteschlange und CLI — entschieden 29.11.2026: (a)
 - **Befund:** `notices` gibt es nach 08 AI-020 (d) für `ai.decisionsRun`; die Warteschlange während des Crawls schreibt den Hinweis nur als
   Diagnose (`int/d03-d01b:crates/os-ai/src/run/queue.rs:191`, eigene Art `RunNotice::ProfileEntryShadowed`); `os-cli` gibt keine
   `notices` aus (`git grep notices int/d03-d01b -- crates/os-cli/src` ohne Treffer).
@@ -1779,7 +1795,7 @@ Am Code nachgesehen (`ai/s02b`); je eine Zeile Vorschlag, alle Orchestrator:
   während des Crawls nur im Diagnoseprotokoll; auf der Kommandozeile ab Release 1.2 (AI-022).“ **Wer:** Orchestrator. **Paket:** Auflagen
   D02a (Anzeige der `notices` beim Lauf, schon in den `prompt_notes`) und D06 (an der Frage, schon dort); Merkposten C01.
 
-### K4-96 D01b U6: `Title 1` bei leerem erstem Vorkommen
+### K4-96 D01b U6: `Title 1` bei leerem erstem Vorkommen — entschieden 29.11.2026: wie vorgeschlagen
 - **Befund:** gebaut als erstes Vorkommen, auch wenn leer (dann `Skipped (empty input)` bei Pflichtfeld; kein Rückgriff auf `Title 2`);
   Lesart aus 02 ONPAGE-098 („die ersten zwei Vorkommen in Dokumentreihenfolge als eigene Spalten“, zwei leere Titel → Missing).
 - **Vorschlag:** bestätigen; Nachtrag 08 AI-054 und AI-055 (je ein Satz): „`Title 1` (bzw. `Meta Description 1`) ist das erste Vorkommen in
@@ -1797,7 +1813,7 @@ Am Code nachgesehen (`ai/s02b`); je eine Zeile Vorschlag, alle Orchestrator:
 - **Q11:** K4-91, falls der Testagent von S02b es nicht übernimmt; K4-89 als Prüfpunkt („CLI-Crawl-Übersicht und MCP bei Schalter aus
   ohne KI-Tabs“).
 
-### Vorschlag M4-F02b (nicht in `M4-packages.json` eingetragen; nach Entscheidung zu K4-89)
+### Paket M4-F02b (Entwurf; eingetragen 29.11.2026 mit den Abweichungen unter „Entschieden“)
 
 ```json
 {
@@ -1837,8 +1853,12 @@ ist. Kriterien (Vorschlag für die `prompt_notes`): Schalter aus → `--save-rep
 CLI-Vergleich und MCP `list_issues`/`crawl_overview` ohne KI-Tabs und KI-Issues, auch auf einer Datei mit llms.txt-Marken; Schalter an →
 unverändert; `// spec: UI-064 [M4]`, Plan E1 (E-2 b).
 
-### Stand der Nutzerentscheidungen (unverändert offen)
+### Offen beim Nutzer (Stand 29.11.2026 abends)
 - **K4-73** (Seitentyp im Standardprofil ohne strukturierte Daten): offen beim Nutzer; Empfehlung des Planers bleibt (b).
 - **K4-80, AI-123-Teil** (llms.txt nur auf Knopfdruck oder nach jedem Crawl): offen beim Nutzer; Arbeitsannahme (b), gebaut in S02b;
   Empfehlung bleibt (b).
 - **K4-54**: unverändert beim Nutzer. **K4-85**: dem Nutzer zum Widerspruch gemeldet, keine Antwort.
+- **Wackler `e2e/beta/n04-live.spec.ts:17`:** Messung in das Projekt ohne parallele Last verlegen (Empfehlung: ja; Grenze 1.000 ms
+  bleibt).
+- **CI: macOS-Gesamtlimit der Rust-Tests in `ci.yml` 50 → 65 min** (Antrag des Orchestrators; Empfehlung des Planers: keine eigene,
+  die Zeitgrenze ist ein Budget nach K2-63 und gehört zur Entscheidung des Nutzers).
