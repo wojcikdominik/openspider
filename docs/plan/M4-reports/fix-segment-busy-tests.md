@@ -1,0 +1,146 @@
+# fix-segment-busy – Unabhängige Abnahmetests (Bericht)
+
+- **Paket:** Fix `fix-segment-busy` (01 CRAWL-134, Nachtrag 29.11.2026; 08 AI-020 [M4], Nachtrag 28.11.2026, Ergänzung (b))
+- **Zweig:** `fix/segment-busy-tests`, Tests auf dem Lieferstand `26e2c1d3`; Vorher-Stand für die Gegenprobe:
+  `main:crates/os-analyze/src/segments/mod.rs` und `main:crates/os-app/src/commands/segment.rs`.
+- **Vorgehen:** Erwartungen nur aus `docs/spec/01-crawl.md` (CRAWL-134 samt Nachtrag 29.11.2026) und `docs/spec/08-ai.md`
+  (AI-020, Nachtrag 28.11.2026, (b)). Bauer-Bericht und die beiden Bauer-Tests nicht gelesen. Produktcode nur zum
+  Finden der Schnittstellen gelesen.
+- **Läufe:** Mac mini, Baum `wt/ai-d03`, unter `heavy.lock`, `--locked`. Logs in `/Volumes/osbuild/openspider/`:
+  `fix-segment-busy-tests-run1.log`, `-run2.log` (Lieferstand, Entwicklung), `-old1.log`, `-old2.log`, `-old3.log`,
+  `-final-stale.log` (alter Stand), `-final.log` (Endstand: 3 Läufe aller neuen Tests, 10 Läufe `acceptance_n01_app`,
+  fmt, Clippy).
+
+## Neue Dateien
+
+| Datei | Tests |
+|---|---|
+| `crates/os-analyze/tests/acceptance_fix_segment_busy.rs` | 6 |
+| `crates/os-app/tests/acceptance_fix_segment_busy.rs` | 11 |
+| `crates/os-app/tests/acceptance_fix_segment_busy_ai.rs` | 1 |
+| `tests/fixtures/acceptance-fix-segment-busy/shop.sql` | Fixture: Nachbildung von `crawl-shop` (CRAWL-134, „Testfixture“): 62 interne URLs (Start, 40 `/produkt/` davon 3 × 404, 10 `/kategorie/`, 10 `/blog/`, `/fehler` mit 500), 2 externe |
+
+Der KI-Test nutzt die vorhandene Fixture-Site `tests/fixtures/ai/site/` und den ai-mock (unverändert).
+
+**Schreibsperre deterministisch:** Eine zweite Verbindung hält `BEGIN IMMEDIATE`. Die zuordnende Verbindung bekommt einen
+Busy-Handler (über `sqlite3_busy_handler`, in os-app über `WriteQueue::submit_file` auf der Verbindung der
+Schreibwarteschlange), der meldet, dass sie auf die Sperre wartet; erst daraufhin gibt die zweite Verbindung frei.
+Scheitert die Zuordnung sofort, wird der Handler nie aufgerufen, und die Sperre fällt erst nach dem Ende des Aufrufs.
+Keine Schlafzeit ist Beweis. „Über die Wartezeit hinaus“: echte Wartezeit der Verbindung auf 150 ms gesetzt, die zweite
+Verbindung gibt erst nach dem Aufruf frei. Ausnahme KI-Test: siehe „Hinweise zur Testtechnik“.
+
+**Abbruch deterministisch (os-analyze):** Ein Autorisierer (`sqlite3_set_authorizer`) bricht die Marke ab, sobald die
+Zuordnung `INSERT INTO url_segments` vorbereitet – zu diesem Zeitpunkt hat sie in ihrer Transaktion die bisherige
+Zuordnung bereits gelöscht.
+
+## Ergebnisse
+
+„Alt“ = Gegenprobe mit den beiden Produktdateien aus `main` im Mini-Baum (alle Tests kompilieren gegen den alten Stand;
+keine neue öffentliche Funktion verwendet). Zahlen = Läufe mit diesem Ergebnis / Läufe der jeweiligen Testfassung.
+
+| Test | Spec | Lieferstand | Alt |
+|---|---|---|---|
+| **os-analyze** `current_rules_are_used_after_a_change_in_the_crawl_file_and_stay_in_the_configuration` | CRAWL-134 Nachtrag (1), Krit. 1 | grün 4/4 | grün 4/4 – beweist nichts gegen den alten Stand (`refresh_current` gab es schon); Regressionsschutz |
+| os-analyze `removed_rules_and_swapped_order_are_used_at_the_call` | CRAWL-134 Nachtrag (1); Krit. „Tausch der Reihenfolge“ | grün 4/4 | grün 4/4 – wie oben |
+| os-analyze `assignment_waits_for_a_foreign_write_lock_released_within_the_wait_time` | CRAWL-134 Nachtrag (2), Krit. 3; „Summe … = interne URLs“ | grün 4/4 | **rot 4/4** („database is locked“, Handler nie aufgerufen) |
+| os-analyze `refresh_with_the_current_rules_waits_for_a_foreign_write_lock` | CRAWL-134 Nachtrag (1)+(2) | grün 4/4 | **rot 4/4** |
+| os-analyze `lock_held_beyond_the_wait_time_fails_and_keeps_the_previous_assignment` | CRAWL-134 Nachtrag (2), „erst nach Ablauf der Wartezeit … Fehler“ | grün 4/4 | grün 4/4 (alt scheitert sofort; erwartet, kein Regressionsbeweis) |
+| os-analyze `cancellation_after_the_first_write_keeps_the_previous_assignment_complete` | CRAWL-134 (Auftrag Punkt 4) | grün 4/4 | grün 4/4 (erwartet) |
+| **os-app** `reassign_right_after_a_rule_change_uses_the_new_rule_and_keeps_it` (`config.set`, mehrfacher Aufruf) | CRAWL-134 Nachtrag (1), Krit. 1 | grün 5/5 | rot 2/6 (Rennen mit der Live-Zuordnung der App, siehe unten) |
+| os-app `reassign_right_after_a_change_in_the_crawl_file_uses_the_new_rule` | CRAWL-134 Nachtrag (1), Krit. 1 | grün 5/5 | **rot 6/6** (alte Regel zugeordnet) |
+| os-app `sidebar_right_after_a_rule_change_counts_the_new_rule` (`config.set`, Wiederholung, Rückwechsel) | CRAWL-134 Nachtrag (1), Krit. 2 | grün 3/3 (Fassung mit „Blog“; frühere Fassung 2/2) | **rot 6/6** |
+| os-app `sidebar_right_after_a_change_in_the_crawl_file_counts_the_new_rule` | CRAWL-134 Nachtrag (1), Krit. 2 | grün 3/3 | **rot 6/6** |
+| os-app `swapped_order_and_removed_rules_are_used_at_the_call` | CRAWL-134 Nachtrag (1); Krit. „Tausch der Reihenfolge“; leere Liste | grün 5/5 | **rot 6/6** |
+| os-app `reassign_waits_for_a_foreign_write_lock_released_within_the_wait_time` | CRAWL-134 Nachtrag (2), Krit. 3 | grün 4/4 | **rot 6/6** |
+| os-app `segment_save_waits_for_a_foreign_write_lock_released_within_the_wait_time` | CRAWL-134 Nachtrag (2), Krit. 3 | grün 4/4 | **rot 6/6** |
+| os-app `sidebar_waits_for_a_foreign_write_lock_and_counts_the_new_rule` | CRAWL-134 Nachtrag (1)+(2) | grün 5/5 | rot 3/6 (Rennen mit der Live-Zuordnung) |
+| os-app `lock_held_beyond_the_wait_time_reports_an_error_and_keeps_the_previous_assignment` (`segment.save`) | CRAWL-134 Nachtrag (2) | grün 4/4 | grün 6/6 (erwartet) |
+| os-app `read_only_crawl_file_shows_the_stored_assignment_without_writing` | CRAWL-134 Nachtrag (3) | grün 5/5 | grün 6/6 (erwartet: der alte Stand schrieb hier auch nicht) |
+| os-app `cancelled_sidebar_and_reassign_leave_a_complete_assignment` | CRAWL-134 (Auftrag Punkt 4) | grün 5/5 | grün 6/6 (erwartet) |
+| **os-app KI** `estimate_under_a_foreign_write_lock_waits_and_uses_the_current_rule_like_the_run` | AI-020 [M4] (b); CRAWL-134 Nachtrag (1)+(2) | grün 4/5 (Lauf 1 rot: Testtechnik, siehe unten; danach 4/4 grün) | **rot 4/4** („database is locked“ – das CI-Symptom) |
+
+Endstand (`-final.log`): 3 × (6 + 11 + 1) Tests grün, `cargo fmt --all --check` grün,
+`cargo clippy -p os-analyze -p os-app --all-targets --locked -- -D warnings` grün.
+
+**Punkt 5 – `acceptance_n01_app` 10-mal:** 10/10 grün (je 11 Tests), darunter
+`e19_b_stale_assignment_is_refreshed_before_estimate_and_run` und
+`e19_segment_question_has_no_entries_during_the_crawl_and_runs_after_it` je 10/10 `ok`. Hinweis: Im versehentlich auf dem
+alten Stand gelaufenen Durchgang (`-final-stale.log`, siehe unten) waren beide in mindestens 2 Läufen ebenfalls grün –
+die Wiederholung von N01 allein zeigt den Fehler also nicht zuverlässig; das bestätigt, dass er vom Zeitverhalten
+abhängt (fremder Schreiber zur rechten Zeit).
+
+## Befunde
+
+Keine. Gegen den Lieferstand ist kein Test rot, der aus der Spec folgt.
+
+## Hinweise zur Testtechnik und Beobachtungen
+
+1. **Live-Zuordnung der App (`segment::on_startup`, Takt 250 ms) verdeckt den alten Fehler zeitabhängig.** Nach einer
+   Regeländerung ordnet sie mit der Regel der Datei neu zu; gewinnt sie das Rennen gegen den Command, war der alte Stand
+   „zufällig richtig“. Daher sind zwei Tests gegen den alten Stand nur teilweise rot (2/6, 3/6). Für jeden Punkt gibt es
+   aber einen Test, der gegen den alten Stand in allen Läufen rot war: Kriterium 1 (`reassign_right_after_a_change_in_the_crawl_file…`),
+   Kriterium 2 (beide Seitenleisten-Tests: das Segment heißt nach der Änderung „Blog“, so fällt auch die Mischung alter
+   Namen mit einer inzwischen erneuerten Zuordnung auf), Kriterium 3 (`segment_save_waits…`, `reassign_waits…`, os-analyze).
+   In den Sperr-Tests ändert die zweite Verbindung die Regel unmittelbar vor `BEGIN IMMEDIATE`, damit die Live-Zuordnung
+   kein Zeitfenster vor der Sperre hat.
+2. **Ob der Command selbst oder die Live-Zuordnung gewartet hat**, ist in os-app nicht unterscheidbar (gleiche
+   Schreibwarteschlange). Der eindeutige Nachweis „wartet statt sofort zu scheitern“ steht in os-analyze und im
+   `segment.save`-Test (dort hat die Live-Zuordnung nichts zu tun).
+3. **KI-Test ohne eigenen Busy-Handler:** Im ersten Lauf scheiterte der Voranschlag auch auf dem Lieferstand mit
+   „database is locked“. Ursache war meine Testtechnik: `os_store::view_cache::save` liest `PRAGMA busy_timeout`, setzt 0
+   und stellt den gelesenen Wert wieder her; ein per `sqlite3_busy_handler` gesetzter Handler meldet dort 0 und ist danach
+   entfernt (nach einem Crawl speichert die App View-Caches). Für das Produkt ohne Belang (es nutzt `busy_timeout`, der
+   Wert wird korrekt wiederhergestellt). Der KI-Test hält die Sperre daher mit der echten Wartezeit der App (5 s):
+   Freigabe nach 1,5 s oder bei Rückkehr des Commands; geprüft wird „kein Fehler“ und „Rückkehr nicht vor der Freigabe“
+   (die Zuordnung war zum Aufruf veraltet). Die 1,5 s sind Haltezeit, kein Beweis; alt scheitert der Aufruf sofort.
+4. **Gegenprobe und cargo-Zeitstempel:** `rsync -a` stellt die Lieferdateien mit ihrem älteren mtime wieder her; cargo hielt
+   den mit den alten Dateien gebauten Stand dann für aktuell. Der erste Endlauf lief deshalb noch gegen den alten Stand
+   (`-final-stale.log`, als weitere Gegenprobe gewertet: 3 Durchgänge). Danach beide Produktdateien per `touch` neu
+   markiert, Neubau von os-analyze/os-app im Log sichtbar, Endlauf wiederholt (`-final.log`). Die Läufe `-old2`/`-old3`
+   liefen korrekt auf dem alten Stand (alte Dateien per `scp` mit neuem mtime eingespielt). Der Mini-Baum steht wieder auf
+   dem Lieferstand.
+
+## Unklarheiten der Spec
+
+1. **Wartezeit:** Der Nachtrag nennt „die Wartezeit der Verbindung“ ohne Wert. Getestet: Freigabe innerhalb der Wartezeit
+   → Erfolg; Sperre über eine (im Test auf 150 ms gesetzte) Wartezeit hinaus → Fehler. Der Wert in der App (5 s) ist nicht
+   spezifiziert.
+2. **Leere Segmentliste in der Seitenleiste:** Ob dann eine Zeile „Kein Segment“ (= alle internen URLs) erscheint oder
+   gar keine Zeile, sagt die Spec nicht. Der Test akzeptiert beides, verlangt aber, dass kein Zähler eines entfernten
+   Segments erscheint.
+3. **Abbruch:** Die Spec sagt zum Abbruch der Seitenleiste bzw. von „Segmente neu zuordnen“ nichts Ausdrückliches; geprüft
+   nach Auftrag (alte oder neue Zuordnung vollständig, Definitionen passend, Konfiguration mit der neuen Regel).
+4. **Fremd geschriebene URL ohne Änderungsfeed:** Dass eine Zuordnung, die nach der Freigabe beginnt, eine in der fremden
+   Transaktion angelegte URL mit erfasst, folgt aus „vollständig“; die Spec sagt nicht, ob das auch ohne Erhöhung von
+   `change_seq` gelten muss. Die Tests erwarten es (os-analyze, os-app `reassign_waits…`, `segment_save_waits…`).
+
+## Nicht geprüft
+
+- Zuordnung **während** des Crawls (Live-Zuordnung ≤ 1 s) unter einer fremden Sperre; die Crawl-Analyse als echter
+  Sperrhalter (simuliert durch eine zweite Verbindung).
+- KI-Lauf (`ai.decisionsRun`) **unter** der Sperre; geprüft nur der Voranschlag unter der Sperre und der Lauf danach
+  (gleiche Zuordnung, gleiche Zahl).
+- Abbruch mitten im Schreiben über die Commands (in os-app nur bereits abgebrochene Marke bzw. sofortiges `op.cancel`;
+  der deterministische Abbruch nach dem ersten Schreibschritt nur in os-analyze).
+- Nur lesend geöffnete Datei über Dateirechte des Betriebssystems (geprüft mit nur lesender Sitzung; Datei und `-wal`
+  byte-gleich).
+
+## Gelesene fremde Dateien
+
+| Datei | Zweck |
+|---|---|
+| `CLAUDE.md`, `docs/spec/01-crawl.md` (CRAWL-134), `docs/spec/08-ai.md` (AI-020 mit Nachträgen) | Regeln, Erwartungen |
+| `crates/os-analyze/src/segments/mod.rs`, `stats.rs`, `live.rs`, `rules.rs` (Anfang) | Schnittstelle `segments`, Feldnamen |
+| `crates/os-app/src/commands/segment.rs`, `config.rs` (`config.set`), `ai_run.rs` (`plan_new_run`) | Commands, Ablauf |
+| `crates/os-app/src/write_queue.rs` (`submit_file`, `BUSY_TIMEOUT`), `runtime/mod.rs` (`CallCtx`), `runtime/sessions.rs`, `ops.rs` (Signaturen), `dto/sidebar.rs` (`SegmentRow`), `lib.rs`, `clippy.toml`, `Cargo.toml` | Schnittstellen, Lints |
+| `crates/os-store/src/open.rs`, `writer.rs` (Busy-Handler), `view_cache.rs` (`save`), `migrations/0001_init.sql` (`urls`), `0003_m2.sql` (`url_segments`) | Verbindungen, Schema |
+| `crates/os-model/src/enums_m2.rs` (`SegmentOp`) | Operatoren |
+| rusqlite 0.41.1 `src/busy.rs`, `src/lib.rs` (`handle`), libsqlite3-sys-Bindings | FFI-Signaturen |
+| `crates/os-analyze/tests/framework_common.rs` (benutzt), `segments_rules.rs` (Anfang) | Technik: Crawl-Datei anlegen |
+| `crates/os-app/tests/runtime_common.rs` (benutzt), `acceptance_d05_support/mod.rs` (benutzt), `ai_run_support.rs`, `cmd_segment_commands.rs`, `acceptance_n01_app.rs` (Hilfen und Aufbau von `e19_b`) | Technik: App, Sitzung, KI-Crawl, `config.set` |
+| `tests/fixtures/out-m2-export/crawl.sql` (Anfang) | Form einer SQL-Fixture |
+| `git diff main --stat`, Diff der beiden Produktdateien, Commit-Betreffs des Zweigs | Lieferumfang, Vorher-Stand |
+
+Nicht gelesen: `docs/plan/M4-reports/fix-segment-busy.md`, `crates/os-analyze/tests/fix_segment_busy.rs`,
+`crates/os-app/tests/segment_current_rule.rs`. Bei einer `grep`-Suche nach `unsafe` über alle Testdateien erschien eine
+Zeile aus `fix_segment_busy.rs` (`let rc = unsafe {`); sonst nichts daraus.
