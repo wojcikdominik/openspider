@@ -92,9 +92,13 @@ kind = "live"
 [[tab.filters]]
 id = "Invalid llms.txt"
 kind = "live"
+# M4-S02b (K4-76, E20): Issue nach 08 AI-123.
+issue = true
 [[tab.filters]]
 id = "llms.txt With Broken Links"
 kind = "live"
+# M4-S02b (K4-76, E20): Issue nach 08 AI-123.
+issue = true
 [[tab.filters]]
 id = "llms.txt Links To Non-Indexable"
 kind = "live"
