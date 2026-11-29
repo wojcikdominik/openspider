@@ -74,9 +74,11 @@ fn sent_urls(mock: &Mock, from: usize) -> Vec<String> {
         .collect()
 }
 
-/// Gespeicherte Zuordnung: Adressen im Segment „Wechsel“ (Position 0 der Definitionen).
+/// Gespeicherte Zuordnung: Adressen im Segment „Wechsel“ (Position 0 der Definitionen); Definitionen und Zuordnung aus
+/// einem Schnappschuss (eine Lesetransaktion), damit eine gleichzeitige Live-Zuordnung keine Mischung zweier Stände zeigt.
 fn in_segment(path: &Path) -> BTreeSet<String> {
     let f = ro(path);
+    f.conn().execute_batch("BEGIN DEFERRED").unwrap();
     let saved = os_analyze::segments::saved_config(&f).unwrap();
     assert_eq!(
         saved
@@ -96,6 +98,8 @@ fn in_segment(path: &Path) -> BTreeSet<String> {
         .unwrap()
         .collect::<Result<BTreeSet<_>, _>>()
         .unwrap();
+    drop(stmt);
+    f.conn().execute_batch("ROLLBACK").unwrap();
     rows
 }
 

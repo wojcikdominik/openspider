@@ -172,6 +172,17 @@ fn ro(path: &Path) -> CrawlFile {
     CrawlFile::open(path, OpenMode::ReadOnly).unwrap()
 }
 
+/// Liest mit `read` in **einer** Lesetransaktion (ein Schnappschuss der Datei). Die Live-Zuordnung der App kann jederzeit
+/// eine stimmige neue Zuordnung festschreiben; getrennte Lesezugriffe könnten sonst Zuordnung und Definitionen aus zwei
+/// verschiedenen, je für sich stimmigen Ständen mischen (Linux-CI, siehe Bericht „Nachtrag Linux-CI“).
+fn snapshot<T>(path: &Path, read: impl FnOnce(&CrawlFile) -> T) -> T {
+    let f = ro(path);
+    f.conn().execute_batch("BEGIN DEFERRED").unwrap();
+    let value = read(&f);
+    f.conn().execute_batch("ROLLBACK").unwrap();
+    value
+}
+
 fn rule_list_values(list: &[SegmentConfig]) -> Vec<(String, String)> {
     list.iter()
         .flat_map(|s| {
@@ -197,8 +208,11 @@ fn values(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
 
 /// Gespeicherte Zuordnung der Datei: Segmentname → Adressen.
 fn stored(path: &Path) -> BTreeMap<String, BTreeSet<String>> {
-    let f = ro(path);
-    let names: Vec<String> = os_analyze::segments::saved_config(&f)
+    snapshot(path, stored_in)
+}
+
+fn stored_in(f: &CrawlFile) -> BTreeMap<String, BTreeSet<String>> {
+    let names: Vec<String> = os_analyze::segments::saved_config(f)
         .unwrap()
         .segments
         .list
@@ -227,7 +241,10 @@ fn stored(path: &Path) -> BTreeMap<String, BTreeSet<String>> {
 }
 
 fn internal_containing(path: &Path, needle: &str) -> BTreeSet<String> {
-    let f = ro(path);
+    internal_containing_in(&ro(path), needle)
+}
+
+fn internal_containing_in(f: &CrawlFile, needle: &str) -> BTreeSet<String> {
     let mut stmt = f
         .conn()
         .prepare("SELECT address FROM urls WHERE is_internal = 1 AND instr(address, ?1) > 0")
@@ -769,21 +786,30 @@ async fn read_only_crawl_file_shows_the_stored_assignment_without_writing() {
 /// Die Datei ist stimmig: die gespeicherte Zuordnung ist vollständig die der alten oder der neuen Regel, passend zu
 /// den gespeicherten Definitionen; die Konfiguration enthält weiter die neue Regel.
 fn assert_old_or_new(path: &Path) {
-    let assigned = stored(path);
-    let saved = os_analyze::segments::saved_config(&ro(path)).unwrap();
-    let rule = rule_list_values(&saved.segments.list);
-    let expected = if rule == values(&[("Shop", "/produkt/")]) {
-        internal_containing(path, "/produkt/")
-    } else {
+    snapshot(path, |f| {
+        let assigned = stored_in(f);
+        let saved = os_analyze::segments::saved_config(f).unwrap();
+        let rule = rule_list_values(&saved.segments.list);
+        let expected = if rule == values(&[("Shop", "/produkt/")]) {
+            internal_containing_in(f, "/produkt/")
+        } else {
+            assert_eq!(
+                rule,
+                values(&[("Shop", "/blog/")]),
+                "Definitionen der Zuordnung"
+            );
+            internal_containing_in(f, "/blog/")
+        };
         assert_eq!(
-            rule,
-            values(&[("Shop", "/blog/")]),
-            "Definitionen der Zuordnung"
+            assigned,
+            BTreeMap::from([("Shop".to_string(), expected)]),
+            "Zuordnung passt zu den Definitionen desselben Schnappschusses"
         );
-        internal_containing(path, "/blog/")
-    };
-    assert_eq!(assigned, BTreeMap::from([("Shop".to_string(), expected)]));
-    assert_eq!(rule_values(path), values(&[("Shop", "/blog/")]));
+        assert_eq!(
+            rule_list_values(&f.config().unwrap().segments.list),
+            values(&[("Shop", "/blog/")])
+        );
+    });
 }
 
 // spec: CRAWL-134

@@ -15,7 +15,7 @@
 
 | Datei | Tests |
 |---|---|
-| `crates/os-analyze/tests/acceptance_fix_segment_busy.rs` | 6 |
+| `crates/os-analyze/tests/acceptance_fix_segment_busy.rs` | 7 (seit dem Nachtrag Linux-CI; vorher 6) |
 | `crates/os-app/tests/acceptance_fix_segment_busy.rs` | 11 |
 | `crates/os-app/tests/acceptance_fix_segment_busy_ai.rs` | 1 |
 | `tests/fixtures/acceptance-fix-segment-busy/shop.sql` | Fixture: Nachbildung von `crawl-shop` (CRAWL-134, „Testfixture“): 62 interne URLs (Start, 40 `/produkt/` davon 3 × 404, 10 `/kategorie/`, 10 `/blog/`, `/fehler` mit 500), 2 externe |
@@ -46,6 +46,7 @@ keine neue öffentliche Funktion verwendet). Zahlen = Läufe mit diesem Ergebnis
 | os-analyze `refresh_with_the_current_rules_waits_for_a_foreign_write_lock` | CRAWL-134 Nachtrag (1)+(2) | grün 4/4 | **rot 4/4** |
 | os-analyze `lock_held_beyond_the_wait_time_fails_and_keeps_the_previous_assignment` | CRAWL-134 Nachtrag (2), „erst nach Ablauf der Wartezeit … Fehler“ | grün 4/4 | grün 4/4 (alt scheitert sofort; erwartet, kein Regressionsbeweis) |
 | os-analyze `cancellation_after_the_first_write_keeps_the_previous_assignment_complete` | CRAWL-134 (Auftrag Punkt 4) | grün 4/4 | grün 4/4 (erwartet) |
+| os-analyze `cancellation_between_assignment_and_definitions_keeps_both_old_in_one_snapshot` (Nachtrag Linux-CI) | CRAWL-134 (Auftrag Punkt 4) | grün 1/1 | nicht gelaufen (der alte Stand schrieb ebenfalls in einer Transaktion) |
 | **os-app** `reassign_right_after_a_rule_change_uses_the_new_rule_and_keeps_it` (`config.set`, mehrfacher Aufruf) | CRAWL-134 Nachtrag (1), Krit. 1 | grün 5/5 | rot 2/6 (Rennen mit der Live-Zuordnung der App, siehe unten) |
 | os-app `reassign_right_after_a_change_in_the_crawl_file_uses_the_new_rule` | CRAWL-134 Nachtrag (1), Krit. 1 | grün 5/5 | **rot 6/6** (alte Regel zugeordnet) |
 | os-app `sidebar_right_after_a_rule_change_counts_the_new_rule` (`config.set`, Wiederholung, Rückwechsel) | CRAWL-134 Nachtrag (1), Krit. 2 | grün 3/3 (Fassung mit „Blog“; frühere Fassung 2/2) | **rot 6/6** |
@@ -144,3 +145,69 @@ Keine. Gegen den Lieferstand ist kein Test rot, der aus der Spec folgt.
 Nicht gelesen: `docs/plan/M4-reports/fix-segment-busy.md`, `crates/os-analyze/tests/fix_segment_busy.rs`,
 `crates/os-app/tests/segment_current_rule.rs`. Bei einer `grep`-Suche nach `unsafe` über alle Testdateien erschien eine
 Zeile aus `fix_segment_busy.rs` (`let rc = unsafe {`); sonst nichts daraus.
+
+## Nachtrag Linux-CI (29.11.2026)
+
+**Anlass:** `cancelled_sidebar_and_reassign_leave_a_complete_assignment` war in der GitHub-CI (Job linux-core, Zweig
+`int/fix-segment-busy`) rot, `acceptance_fix_segment_busy.rs:785` in `assert_old_or_new`: gespeicherte Zuordnung = alte
+Regel (40 × `/produkt/`), gespeicherte Definitionen = schon die neue Regel `/blog/`.
+
+**Ergebnis: Testrennen, kein Befund.**
+
+*Beleg aus dem Lieferstand* (`crates/os-analyze/src/segments/mod.rs`): Jede Zuordnung schreibt Zuordnung und Definitionen
+in einer Transaktion. `assign` beginnt sie in Zeile 117 (`AssignmentTransaction::start`, ohne laufende Transaktion
+`BEGIN IMMEDIATE`, Zeile 256). In ihr stehen das Löschen (Zeile 122/125) und Einfügen (Zeile 130) in `url_segments`,
+dann `segments.definitions` (Zeile 140–143), die Konfiguration (Zeile 144–148) und die Folgezähler. Festgeschrieben
+wird in Zeile 162. Jeder Abbruch (Zeile 134, 160) und jeder Fehler endet ohne `commit`; `Drop` rollt zurück
+(Zeile 274–283). `save` (Zeile 299–303) umschließt dasselbe mit einer eigenen Transaktion. Andere Schreiber von
+`url_segments` oder `segments.definitions` gibt es in `crates/*/src` nicht (`grep`).
+
+*Deterministische Nachstellung des Abbruchs zwischen den beiden Schreibschritten* (neuer Test
+`cancellation_between_assignment_and_definitions_keeps_both_old_in_one_snapshot`, os-analyze): Ein Autorisierer bricht
+ab, nachdem die Zuordnung `INSERT INTO url_segments` vorbereitet hat und sobald sie das erste `INSERT INTO crawl_meta`
+vorbereitet (das Schreiben von `segments.definitions`). Danach zeigt eine Lesetransaktion die alte Zuordnung *und* die
+alten Definitionen. Ergebnis: grün.
+
+*Ursache des roten Laufs:* `assert_old_or_new` las Zuordnung und Definitionen in getrennten Lesezugriffen: `stored()`
+liest erst `saved_config`, dann `url_segments`, jeweils ein eigener Schnappschuss; danach liest es `saved_config` noch
+einmal über eine zweite Verbindung. Die automatische Zuordnung der App (`segment::on_startup`, Takt 250 ms) ordnet in
+diesem Test nach der Regeländerung mit `/blog/` neu zu. Schreibt sie zwischen diesen Zugriffen, sieht der Test die alte
+Zuordnung und die neuen Definitionen, obwohl die Datei zu jedem Zeitpunkt stimmig war.
+
+*Nachstellung auf dem Mini* (Log `fix-segment-busy-tests-linux1.log`, Lieferstand, alte Testfassung): Der Test allein
+lief 30/30 grün. Die ganze Datei unter `nice -n 19` mit `--test-threads=8` (Last durch die parallelen Tests; `nice` wie
+in `.github/workflows/release.yml`, nichts installiert) lief 28/30 grün, 2 × rot mit genau derselben Meldung
+(`:785`, alte Zuordnung, neue Definitionen).
+
+**Geändert (nur Tests):**
+- `crates/os-app/tests/acceptance_fix_segment_busy.rs`: neue Hilfe `snapshot` (eine Lesetransaktion `BEGIN DEFERRED` …
+  `ROLLBACK`). `stored()` liest jetzt in einem Schnappschuss. `assert_old_or_new` liest Zuordnung, Definitionen,
+  Erwartungsmenge und Konfiguration in *einem* Schnappschuss und verlangt weiterhin, dass die Zuordnung vollständig zu den
+  Definitionen desselben Stands passt. Das ist keine Lockerung: Ein halber Schreibvorgang wäre auch im Schnappschuss
+  sichtbar.
+- `crates/os-app/tests/acceptance_fix_segment_busy_ai.rs`: `in_segment` liest Definitionen und Zuordnung in einer
+  Lesetransaktion.
+- `crates/os-analyze/tests/acceptance_fix_segment_busy.rs`: der Abbruchpunkt im Autorisierer ist jetzt wählbar, dazu der
+  neue Test oben.
+- *Gleiche Schwäche in den anderen Tests geprüft:* Die os-analyze-Tests haben keinen gleichzeitigen Schreiber.
+  `assert_consistent` (os-app) zählt mit einer einzigen Abfrage, und `internal_count` ändert sich nicht. Die übrigen
+  Vergleiche betreffen eine Regel, die sich zwischen den Lesezugriffen nicht mehr ändert. Alle laufen jetzt ohnehin über
+  den Schnappschuss in `stored()`.
+
+**Zahlen nach der Änderung** (Log `fix-segment-busy-tests-linux2.log`, Lieferstand):
+- os-analyze 7/7 grün, darunter der neue Test.
+- `cancelled_sidebar…` allein 30/30 grün.
+- Ganze os-app-Datei unter `nice -n 19 --test-threads=8` 60/60 grün; vorher 28/30.
+- KI-Test 3/3 grün.
+- `cargo fmt --all --check` und `cargo clippy -p os-analyze -p os-app --all-targets --locked -- -D warnings` grün.
+
+**Beobachtung am Produkt (kein Befund dieses Fixes, zur Einordnung):** `sidebar.segments` liest die Statistik über
+`ReadPool::run_with` (`crates/os-app/src/pool.rs` Zeile 286–317, ohne `BEGIN`; anders als `run_snapshot`, Zeile 224 ff.
+mit `BEGIN DEFERRED`, Zeile 255). `segments::statistics` besteht aus mehreren Anweisungen
+(`crates/os-analyze/src/segments/stats.rs`), jede mit eigenem Schnappschuss. Schreibt eine gleichzeitige Zuordnung
+dazwischen, kann die Seitenleiste Zähler aus zwei Ständen mischen. Das CRAWL-134-Kriterium „Summe der Segmentzähler +
+‚Kein Segment‘ = Anzahl interner URLs“ wäre dann für diesen einen Aufruf verletzt. Dazu passt die Gegenprobe oben: Auf dem
+alten Stand zeigten die Seitenleisten-Tests ohne Namenswechsel die alten Namen mit der inzwischen erneuerten Zuordnung.
+Nicht deterministisch nachgestellt; ein Test dafür bräuchte einen Eingriff zwischen zwei Anweisungen auf der Verbindung
+des Lese-Pools. Empfehlung an den Orchestrator: entscheiden, ob `sidebar.segments` `run_snapshot` verwenden soll.
+
