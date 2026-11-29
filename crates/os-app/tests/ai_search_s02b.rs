@@ -492,3 +492,140 @@ async fn llms_filters_show_one_host_row_within_the_population() {
     );
     assert!(ai_search_issues(&app).await.is_empty());
 }
+
+// spec: UI-064 [M4]
+// Plan M4 E1 (E-2 b): Mit Schalter „KI (Vorschau)“ aus erscheinen die AI-Search-Issues nicht, auch wenn die Crawl-Datei
+// die Marken einer früheren Prüfung enthält.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ai_search_issues_are_hidden_with_the_switch_off() {
+    let site = TestSite::start_dir(fixtures_root().join("ai/llms"), 0)
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let on = app(&dir.path().join("home-on"), true);
+    let path = crawl(&site, "llms-links.test", CrawlConfig::default(), dir.path()).await;
+    open_in(&on, &path);
+    search(&on, json!({"tasks": ["llms"]})).await;
+    let rows = ai_search_issues(&on).await;
+    assert!(
+        rows.iter()
+            .any(|r| r["filter"] == "llms.txt With Broken Links"),
+        "{rows:?}"
+    );
+    drop(on);
+    let off = app(&dir.path().join("home-off"), false);
+    open_in(&off, &path);
+    assert!(!tab_rows(&path, "llms.txt With Broken Links").is_empty());
+    let rows = ai_search_issues(&off).await;
+    assert!(
+        rows.is_empty(),
+        "AI-Search-Issues mit Schalter aus: {rows:?}"
+    );
+}
+
+/// Alle Textinhalte der Dateien unter `dir` (rekursiv), mit ihren Pfaden.
+fn texts_under(dir: &Path) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                out.push((p.clone(), std::fs::read_to_string(&p).unwrap_or_default()));
+            }
+        }
+    }
+    out
+}
+
+/// Prüft llms-links.test mit Schalter an; Rückgabe Pfad der Crawl-Datei (Marke „llms.txt With Broken Links“ gesetzt).
+async fn checked_links_file(site: &TestSite, dir: &Path) -> PathBuf {
+    let on = app(&dir.join("home-on"), true);
+    let path = crawl(site, "llms-links.test", CrawlConfig::default(), dir).await;
+    open_in(&on, &path);
+    search(&on, json!({"tasks": ["llms"]})).await;
+    // Crawl-Analyse, damit der Report „Crawl Overview“ verfügbar ist (OUT-112).
+    analyse(&on).await;
+    assert!(!tab_rows(&path, "llms.txt With Broken Links").is_empty());
+    path
+}
+
+// spec: UI-064 [M4]
+// Plan M4 E1 (E-2 b): Bulk Export › Issues (`Issues:All Issues`) und der Export des Issues-Panels nennen mit Schalter
+// aus keine AI-Search-Issues, mit Schalter an schon.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn issues_exports_hide_ai_search_issues_with_the_switch_off() {
+    let site = TestSite::start_dir(fixtures_root().join("ai/llms"), 0)
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = checked_links_file(&site, dir.path()).await;
+    for on in [true, false] {
+        let app = app(&dir.path().join(format!("home-{on}")), on);
+        open_in(&app, &path);
+        let out = dir.path().join(format!("bulk-{on}"));
+        std::fs::create_dir_all(&out).unwrap();
+        op(
+            &app,
+            "export.bulk",
+            json!({"name": "Issues:All Issues", "dir": out, "format": "csv", "singleWorkbook": false}),
+        )
+        .await
+        .expect("export.bulk");
+        let panel = dir.path().join(format!("panel-{on}.csv"));
+        op(
+            &app,
+            "export.issues",
+            json!({"which": "issues", "path": panel, "format": "csv"}),
+        )
+        .await
+        .expect("export.issues");
+        let mut files = texts_under(&out);
+        files.push((panel.clone(), std::fs::read_to_string(&panel).unwrap()));
+        let hits: Vec<&PathBuf> = files
+            .iter()
+            .filter(|(p, t)| {
+                t.contains("llms.txt With Broken Links") || p.to_string_lossy().contains("llms")
+            })
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(!hits.is_empty(), on, "Schalter {on}: {hits:?}");
+    }
+}
+
+// spec: UI-064 [M4]
+// Plan M4 E1 (E-2 b): Der Report „Crawl Overview“ zählt mit Schalter aus keine Issues der KI-Tabs und nennt keinen
+// KI-Tab; mit Schalter an steht der Tab „AI Search“ darin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn crawl_overview_report_hides_ai_tabs_with_the_switch_off() {
+    let site = TestSite::start_dir(fixtures_root().join("ai/llms"), 0)
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = checked_links_file(&site, dir.path()).await;
+    let mut low_issues = Vec::new();
+    for on in [true, false] {
+        let app = app(&dir.path().join(format!("home-{on}")), on);
+        open_in(&app, &path);
+        let out = dir.path().join(format!("overview-{on}"));
+        std::fs::create_dir_all(&out).unwrap();
+        let result = op(
+            &app,
+            "export.report",
+            json!({"name": "Crawl Overview", "dir": out, "format": "csv", "singleWorkbook": false}),
+        )
+        .await
+        .expect("export.report");
+        let text = std::fs::read_to_string(result["path"].as_str().unwrap()).unwrap();
+        assert_eq!(text.contains("AI Search"), on, "Schalter {on}");
+        let line = text
+            .lines()
+            .find(|l| l.contains("Issues (Low)"))
+            .unwrap_or_else(|| panic!("Zeile Issues (Low): {text}"))
+            .to_string();
+        low_issues.push(line);
+    }
+    assert_ne!(low_issues[0], low_issues[1], "{low_issues:?}");
+}
