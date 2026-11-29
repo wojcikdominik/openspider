@@ -183,3 +183,57 @@ Der Mini kennt die Projekte `chromium` und `webkit` (`--list`).
 - Bridge-stderr ist im Normalbetrieb leer; mehr Kernprotokoll bräuchte eine Log-Einstellung in der CI.
 - Natives Schließen des Einstellungsfensters und Beenden in der echten Tauri-App (macOS/Windows) – nur Mock-Laufzeit
   (`tauri::test`) und Vitest geprüft.
+
+## Nacharbeit 29.11. (Befunde der Abnahme zu C, Nachtrag 05 UI-125 `f86cb796`)
+
+Befunde (aus `fix-e2e-races-tests.md`): (1) Schließen wartete die vollen 3 s, wenn der Listener des
+Einstellungsfensters noch nicht stand oder seine Registrierung gescheitert war (Fehler in `runtime.ts` verschluckt);
+(2) Wiederöffnen während der Wartezeit holte das noch bestehende Fenster nach vorn, die wartende Aufgabe zerstörte es
+kurz danach. Beides gegen K3 („ohne wartende Änderung verzögert sich das Schließen nicht“).
+
+**Änderung** (Vorschlag des Orchestrators umgesetzt):
+- `src-tauri/src/window.rs`:
+  - neuer Zustand `SettingsFlush` (managed: `ready`, Zähler `closing`), `install_settings_flush` (in `lib.rs` `setup`)
+    hört auf `SETTINGS_FLUSH_READY_EVENT` = `os:settings-flush-ready`; `Destroyed` des Einstellungsfensters setzt
+    `ready` zurück.
+  - `flush_settings_if_ready`: ohne Bereit-Meldung sofort `true` (wartende Änderungen gehen über `pagehide`).
+  - `close_settings` (von `CloseRequested` aufgerufen): Fenster sofort `hide()`, dann `flush_settings_if_ready`,
+    danach `destroy` nur, wenn es der letzte Schließvorgang ist und das Fenster noch unsichtbar ist
+    (`settings_close_destroys`); ließ es sich nicht verstecken, wird wie bisher zerstört.
+  - `request_quit` ruft `flush_settings_if_ready` statt `flush_settings` – gleiche Regeln, blockiert nie länger als
+    bisher (höchstens 3 s, ohne Bereit-Meldung gar nicht). Ein verstecktes Einstellungsfenster bleibt für
+    `is_main_window` ein Nicht-Hauptfenster; das Beenden fragt es wie ein sichtbares (sein Listener steht noch).
+- `src/app/settingsFlush.ts` (neu, aus `runtime.ts` herausgezogen): `bindSettingsFlush()` registriert den Listener
+  für `os:flush-settings`, meldet erst danach `os:settings-flush-ready`; scheitert eines, wird der Listener wieder
+  entfernt und der Fehler über `diag.logFrontend` (wie `installGlobalErrorLogging`) protokolliert.
+
+**Tests** (`// spec: UI-125`, rot gegen den vorigen Stand – dort fehlen die Bausteine bzw. das Verhalten):
+- Rust `tests/window_flush.rs` `settings_close_waits_only_after_the_ready_signal`: stummes Fenster ohne Bereit-Meldung →
+  `flush_settings_if_ready` und `close_settings` kehren in < 500 ms zurück; nach der Meldung wartet das Schließen auf
+  die Antwort (300 ms).
+- Rust Unit `window::settings_close_tests`: wieder geöffnet → bleibt; späterer Schließvorgang besitzt das Fenster;
+  noch versteckt → zerstören; Verstecken gescheitert → zerstören. (Die Mock-Laufzeit meldet `is_visible` immer
+  `true` und entfernt zerstörte Fenster nicht aus `get_webview_window`; deshalb ist die Entscheidung als reine Funktion
+  geprüft, nicht über ein Mock-Fenster.)
+- Vitest `src/app/settingsFlush.test.ts` (3): Bereit-Meldung erst nach erfolgreicher Registrierung; gescheiterte
+  Registrierung → keine Meldung, Diagnose-Log; gescheiterte Meldung → Listener entfernt, Diagnose-Log.
+
+**Öffentliche Funktionen (für die Abnahmetests):** `flush_settings`, `SETTINGS_WINDOW`, `FLUSH_SETTINGS_EVENT`,
+`flushPrefs`, `sendUnsentPrefs`, `bindPrefsUnload` unverändert. Neu: `install_settings_flush`, `flush_settings_if_ready`,
+`close_settings`, `SETTINGS_FLUSH_READY_EVENT` (Rust), `bindSettingsFlush`, `FLUSH_SETTINGS_EVENT`/
+`SETTINGS_FLUSH_READY_EVENT` (TS, `src/app/settingsFlush.ts`). **Verhaltensänderung:** `request_quit` fragt das
+Einstellungsfenster nur noch nach dessen Bereit-Meldung. Probelauf der Abnahmetests gegen diesen Stand (nur im
+Mini-Baum, danach entfernt): Vitest `acceptance-fix-e2e-races-prefs.test.tsx` 17/17 grün; Rust
+`acceptance_fix_e2e_races_window` 5/7 – **W5 und W6 rot**, beide an `names == ["settings", "main"]`: Ihr Aufbau ruft
+`request_quit` ohne `install_settings_flush` und ohne Bereit-Meldung, das Einstellungsfenster wird deshalb (gewollt)
+nicht gefragt. Anpassung dort: `install_settings_flush(app.handle())` und `app.emit(SETTINGS_FLUSH_READY_EVENT, true)`
+vor `request_quit`. W1–W4, W7 grün (sie rufen `flush_settings` direkt).
+
+**Läufe (Mini, Sperre):** Typecheck grün; Vitest einzeln 5 Dateien/21 Tests grün; Vitest voll 187 Dateien, 1461 grün,
+2 übersprungen; `cargo fmt --all --check` erst rot (eigene Zeilen), nachformatiert, grün; clippy Desktop-Paket grün;
+`cargo test -p openspider-desktop` alle grün (Lib 9, capabilities 6, no_core_access 2, open_files 6 + 1 ignoriert,
+window_flush 3); Playwright `b4-enter` + `f02-ai-switch`, chromium + webkit: 37 grün, 1 übersprungen (IME unter WebKit).
+
+**Restgrenze / ungeprüft:** Lädt das Einstellungsfenster neu (nur Entwicklung), bleibt `ready` gesetzt, bis die neue
+Seite sich meldet; ein Schließen genau in diesem Moment wartet bis zu 3 s (wartende Änderungen gingen per `pagehide`).
+Echtes Verstecken/Wiederöffnen in WKWebView/WebView2 nicht geprüft (nur Mock-Laufzeit und reine Funktion).
