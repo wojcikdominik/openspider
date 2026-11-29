@@ -171,6 +171,20 @@ pub fn saved_config(file: &CrawlFile) -> Result<CrawlConfig, SegmentError> {
     }
     Ok(cfg)
 }
+/// Weichen die Regeln der Konfiguration der Datei von den Definitionen der letzten Zuordnung ab (etwa direkt nach
+/// `config.set`, bevor die Live-Zuordnung läuft)? Dann liest ein Verbraucher, der die zum Aufruf gespeicherte Regel
+/// zeigen soll, erst nach [`refresh_current`].
+pub fn rules_changed(file: &CrawlFile) -> Result<bool, SegmentError> {
+    let current = file.config()?.segments;
+    Ok(match file.get_meta("segments.definitions")? {
+        Some(json) => {
+            serde_json::from_str::<os_model::config::SegmentsConfig>(&json)
+                .map_err(|e| SegmentError::Evaluation(e.to_string()))?
+                != current
+        }
+        None => !current.list.is_empty(),
+    })
+}
 
 /// `None` is the explicit "No segment" filter; absence of this source means all URLs.
 #[derive(Debug, Clone)]
