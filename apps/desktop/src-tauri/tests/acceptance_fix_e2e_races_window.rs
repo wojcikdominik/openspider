@@ -7,12 +7,19 @@
 //! (`CloseRequestApi` ist nicht konstruierbar); geprüft werden daher die öffentlichen Bausteine `flush_settings` und
 //! `request_quit`. Das Fenster „antwortet“, indem ein Listener am Fenster auf die Anfrage hin die mitgeschickte
 //! Antwort-Ereignisbezeichnung sendet – so wie es das Frontend tut.
+//!
+//! Zweite Runde (Nacharbeit 59f0ee7c): Ein echtes Einstellungsfenster meldet nach dem Registrieren seines Listeners
+//! „bereit“ (`os:settings-flush-ready`, `apps/desktop/src/app/settingsFlush.ts`), und die Hülle installiert beim Start
+//! `install_settings_flush` (`lib.rs`). Der Aufbau `ready_settings_window` bildet beides nach. Die Mock-Laufzeit meldet
+//! jedes Fenster als sichtbar (`is_visible` → `true`) und kennt kein `Destroyed`; ob das Fenster am Ende zerstört
+//! oder gehalten wird, ist hier nicht prüfbar, nur das zeitliche Verhalten von `close_settings` und `request_quit`.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use openspider_desktop_lib::window::{
-    flush_settings, request_quit, Quitting, FLUSH_SETTINGS_EVENT, MAIN_WINDOW, SETTINGS_WINDOW,
+    close_settings, flush_settings, install_settings_flush, request_quit, Quitting,
+    FLUSH_SETTINGS_EVENT, MAIN_WINDOW, SETTINGS_FLUSH_READY_EVENT, SETTINGS_WINDOW,
 };
 use os_app::{App, AppConfig};
 use tauri::{Emitter, Listener};
@@ -27,6 +34,12 @@ fn window(
     tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::default())
         .build()
         .unwrap()
+}
+
+/// Wie das echte Fenster: Listener steht (vom Aufrufer registriert), danach globale Meldung „bereit“.
+async fn report_ready(app: &tauri::App<tauri::test::MockRuntime>) {
+    app.handle().emit(SETTINGS_FLUSH_READY_EVENT, true).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
 }
 
 fn reply_name(payload: &str) -> String {
@@ -175,10 +188,12 @@ async fn wait_for(order: &Arc<Mutex<Vec<(&'static str, Instant)>>>, n: usize, li
 #[tokio::test]
 async fn w5_quit_asks_the_settings_window_before_main() {
     let app = tauri::test::mock_app();
+    install_settings_flush(app.handle());
     let _main = window(&app, MAIN_WINDOW);
     let _settings = window(&app, SETTINGS_WINDOW);
     // Hauptfenster meldet „nicht gespeichert“ → das Beenden bricht danach ab (kein `exit` in der Mock-Laufzeit).
     let order = record_quit_questions(&app, true, false);
+    report_ready(&app).await;
     let (core, dir) = core_app("w5");
     let quitting = Quitting::default();
     request_quit(core, app.handle().clone(), quitting.clone());
@@ -194,9 +209,11 @@ async fn w5_quit_asks_the_settings_window_before_main() {
 #[tokio::test]
 async fn w6_silent_settings_window_does_not_prevent_quitting() {
     let app = tauri::test::mock_app();
+    install_settings_flush(app.handle());
     let _main = window(&app, MAIN_WINDOW);
     let _settings = window(&app, SETTINGS_WINDOW);
     let order = record_quit_questions(&app, false, true);
+    report_ready(&app).await;
     let (core, dir) = core_app("w6");
     let quitting = Quitting::default();
     let start = Instant::now();
@@ -241,4 +258,175 @@ async fn w7_quit_without_settings_window_asks_main_without_delay() {
         at.duration_since(start)
     );
     let _ = std::fs::remove_dir_all(dir);
+}
+
+// ---- Zweite Runde -------------------------------------------------------------------------------------------------
+
+/// Einstellungsfenster wie das echte: Listener, der nach `delay` antwortet (`None` = stumm), dann „bereit“.
+/// Liefert die Zahl der Anfragen an das Fenster.
+async fn ready_settings_window(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    delay: Option<Duration>,
+) -> Arc<Mutex<u32>> {
+    install_settings_flush(app.handle());
+    let settings = window(app, SETTINGS_WINDOW);
+    let asked = Arc::new(Mutex::new(0u32));
+    let (a, h) = (asked.clone(), app.handle().clone());
+    settings.listen(FLUSH_SETTINGS_EVENT, move |event| {
+        *a.lock().unwrap() += 1;
+        if let Some(d) = delay {
+            let reply = reply_name(event.payload());
+            let h = h.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(d);
+                h.emit(&reply, true).unwrap();
+            });
+        }
+    });
+    report_ready(app).await;
+    asked
+}
+
+async fn timed_close(app: &tauri::App<tauri::test::MockRuntime>) -> Duration {
+    let start = Instant::now();
+    let task = close_settings(app.handle()).expect("Einstellungsfenster vorhanden");
+    tokio::time::timeout(UPPER + Duration::from_secs(2), task)
+        .await
+        .expect("Schließen endet")
+        .unwrap();
+    start.elapsed()
+}
+
+// spec: UI-125
+#[tokio::test]
+async fn r1_close_right_after_opening_does_not_wait() {
+    // Fenster offen, Listener noch nicht registriert, kein „bereit“ (Schließen direkt nach dem Öffnen).
+    let app = tauri::test::mock_app();
+    install_settings_flush(app.handle());
+    let _main = window(&app, MAIN_WINDOW);
+    let _settings = window(&app, SETTINGS_WINDOW);
+    let took = timed_close(&app).await;
+    assert!(took < Duration::from_millis(500), "{took:?}");
+}
+
+// spec: UI-125
+#[tokio::test]
+async fn r2_close_without_pending_change_does_not_wait() {
+    let app = tauri::test::mock_app();
+    let asked = ready_settings_window(&app, Some(Duration::ZERO)).await;
+    let took = timed_close(&app).await;
+    assert!(took < Duration::from_millis(1_000), "{took:?}");
+    assert_eq!(*asked.lock().unwrap(), 1);
+}
+
+// spec: UI-125
+// spec: OUT-222
+#[tokio::test]
+async fn r3_close_with_pending_change_waits_for_the_answer() {
+    let app = tauri::test::mock_app();
+    let asked = ready_settings_window(&app, Some(Duration::from_millis(400))).await;
+    let took = timed_close(&app).await;
+    assert!(
+        took >= Duration::from_millis(350),
+        "wartet auf die Bestätigung: {took:?}"
+    );
+    assert!(took < UPPER, "{took:?}");
+    assert_eq!(*asked.lock().unwrap(), 1);
+}
+
+// spec: UI-125
+#[tokio::test]
+async fn r4_close_of_a_silent_ready_window_ends_after_at_most_3_s() {
+    let app = tauri::test::mock_app();
+    let _asked = ready_settings_window(&app, None).await;
+    let took = timed_close(&app).await;
+    assert!(took >= Duration::from_millis(2_000), "{took:?}");
+    assert!(took < UPPER, "Höchstdauer 3 s (mit Toleranz): {took:?}");
+}
+
+// spec: UI-125
+#[tokio::test]
+async fn r5_closing_twice_ends_both_closes_and_the_window_stays_usable() {
+    let app = tauri::test::mock_app();
+    let asked = ready_settings_window(&app, Some(Duration::from_millis(400))).await;
+    let start = Instant::now();
+    let first = close_settings(app.handle()).expect("erstes Schließen");
+    let second = close_settings(app.handle()).expect("zweites Schließen");
+    let limit = UPPER + Duration::from_secs(2);
+    tokio::time::timeout(limit, first).await.unwrap().unwrap();
+    tokio::time::timeout(limit, second).await.unwrap().unwrap();
+    assert!(start.elapsed() < UPPER, "{:?}", start.elapsed());
+    assert!(*asked.lock().unwrap() >= 1);
+    // Die Mock-Laufzeit meldet das Fenster als sichtbar (wie nach einem Wiederöffnen): es muss danach noch da und
+    // weiter schließbar sein.
+    assert!(tauri::Manager::get_webview_window(&app, SETTINGS_WINDOW).is_some());
+    let again = timed_close(&app).await;
+    assert!(again < UPPER, "{again:?}");
+}
+
+// spec: UI-125
+#[tokio::test]
+async fn r6_reopening_during_a_waiting_close_leaves_a_usable_window() {
+    // Wiederöffnen = `show` auf dem noch vorhandenen Fenster (apps/desktop/src/app/windows.ts). In der Mock-Laufzeit ist
+    // das Fenster immer sichtbar; geprüft wird, dass es nach dem wartenden Schließen noch vorhanden ist, auf Anfragen
+    // antwortet und ein späteres Schließen wieder normal (mit Bestätigung, ohne Hänger) abläuft.
+    let app = tauri::test::mock_app();
+    let asked = ready_settings_window(&app, Some(Duration::from_millis(400))).await;
+    let task = close_settings(app.handle()).expect("Schließen");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let w = tauri::Manager::get_webview_window(&app, SETTINGS_WINDOW).expect("noch vorhanden");
+    w.show().unwrap();
+    tokio::time::timeout(UPPER + Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(tauri::Manager::get_webview_window(&app, SETTINGS_WINDOW).is_some());
+    assert!(
+        flush_settings(app.handle()).await,
+        "das gehaltene Fenster antwortet"
+    );
+    let took = timed_close(&app).await;
+    assert!(took < UPPER, "{took:?}");
+    assert!(*asked.lock().unwrap() >= 3);
+}
+
+// spec: UI-125
+// spec: OUT-222
+#[tokio::test]
+async fn r7_closing_settings_while_quitting_does_not_block_quitting() {
+    let app = tauri::test::mock_app();
+    let main = window(&app, MAIN_WINDOW);
+    let asked = ready_settings_window(&app, Some(Duration::from_millis(400))).await;
+    let h = app.handle().clone();
+    main.listen("os:flush-ui-state", move |event| {
+        h.emit(&reply_name(event.payload()), true).unwrap();
+    });
+    let (core, dir) = core_app("r7");
+    let quitting = Quitting::default();
+    let start = Instant::now();
+    request_quit(core, app.handle().clone(), quitting.clone());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let close = close_settings(app.handle()).expect("Schließen");
+    while !quitting.is_set() && start.elapsed() < UPPER + Duration::from_secs(2) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        quitting.is_set(),
+        "Beenden läuft trotz Schließens weiter ({:?})",
+        start.elapsed()
+    );
+    assert!(start.elapsed() < UPPER, "{:?}", start.elapsed());
+    tokio::time::timeout(UPPER, close).await.unwrap().unwrap();
+    assert!(*asked.lock().unwrap() >= 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// spec: UI-125
+#[tokio::test]
+async fn r8_close_without_installed_shell_state_does_not_wait() {
+    // Robustheit: ohne `install_settings_flush` (kein Zustand) wartet das Schließen nicht und hängt nicht.
+    let app = tauri::test::mock_app();
+    let _settings = window(&app, SETTINGS_WINDOW);
+    let took = timed_close(&app).await;
+    assert!(took < Duration::from_millis(500), "{took:?}");
 }

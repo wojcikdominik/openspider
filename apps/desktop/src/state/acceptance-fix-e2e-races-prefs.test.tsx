@@ -18,17 +18,23 @@ import { usePrefs } from "./prefs";
 const shell = vi.hoisted(() => ({
   handlers: new Map<string, (event: { payload: string }) => void>(),
   emitted: [] as [string, unknown][],
+  /** Zweite Runde: `listen` schlägt fehl (z. B. fehlende Berechtigung). */
+  failListen: false,
+  /** Zweite Runde: stand der Listener für `os:flush-settings`, als „bereit“ gesendet wurde? */
+  readyWhileListening: [] as boolean[],
 }));
 
 vi.mock("@tauri-apps/api/event", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   listen: vi.fn(async (name: string, handler: (event: { payload: string }) => void) => {
+    if (shell.failListen) throw new Error("event.listen not allowed");
     shell.handlers.set(name, handler);
     return () => {
       if (shell.handlers.get(name) === handler) shell.handlers.delete(name);
     };
   }),
   emit: vi.fn(async (name: string, payload: unknown) => {
+    if (name === "os:settings-flush-ready") shell.readyWhileListening.push(shell.handlers.has("os:flush-settings"));
     shell.emitted.push([name, payload]);
   }),
 }));
@@ -60,6 +66,8 @@ interface Call {
 class TestCore {
   state: Json;
   calls: Call[] = [];
+  /** Alle übrigen Kommandos mit Argumenten (zweite Runde: Diagnose-Log). */
+  commands: [string, unknown][] = [];
   auto = false;
   rejectWhen: (patch: Json) => boolean = () => false;
   private readonly inner = new MockCore();
@@ -76,6 +84,7 @@ class TestCore {
       invoke: <T,>(cmd: string, args: unknown, signal?: AbortSignal): Promise<T> => {
         if (cmd === "settings.get") return Promise.resolve(structuredClone(this.state) as T);
         if (cmd === "settings.set") return this.set((args as { patch: Json }).patch) as Promise<T>;
+        this.commands.push([cmd, args]);
         return innerT.invoke<T>(cmd, args, signal);
       },
       subscribe: (window: string, onEvent: (e: UiEvent) => void) => innerT.subscribe(window, onEvent),
@@ -151,6 +160,8 @@ afterEach(async () => {
   for (const { rt } of open.splice(0)) rt.dispose();
   shell.handlers.clear();
   shell.emitted.length = 0;
+  shell.failListen = false;
+  shell.readyWhileListening.length = 0;
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
@@ -453,5 +464,45 @@ describe("UI-125/OUT-222: Ablehnung durch den Kern und Rücknahme im Steuereleme
     expect(light()).toBeChecked();
     expect(zebra()).not.toBeChecked();
     expect(core.state.appearance as Json).toMatchObject({ theme: "light", zebra: false });
+  });
+});
+
+describe("Zweite Runde (59f0ee7c): Bereit-Meldung des Einstellungsfensters", () => {
+  // spec: UI-125
+  it("E1: das Einstellungsfenster meldet der Hülle „bereit“ erst, wenn sein Listener steht – genau einmal", async () => {
+    await boot("tauri");
+    await waitFor(() => expect(shell.emitted.some(([n]) => n === "os:settings-flush-ready")).toBe(true), { timeout: 2000 });
+    await settle();
+    expect(shell.readyWhileListening).toEqual([true]);
+  });
+
+  // spec: UI-125
+  it("E2: scheitert die Registrierung, meldet das Fenster nicht „bereit“ und protokolliert den Fehler", async () => {
+    shell.failListen = true;
+    const { core } = await boot("tauri");
+    await waitFor(() => expect(core.commands.some(([c]) => c === "diag.logFrontend")).toBe(true), { timeout: 2000 });
+    const [, args] = core.commands.find(([c]) => c === "diag.logFrontend")!;
+    expect((args as { level?: string }).level).toBe("error");
+    expect(shell.emitted.some(([n]) => n === "os:settings-flush-ready")).toBe(false);
+    // Wartende Änderungen gehen dann weiter über das Verlassen der Seite an den Kern (wie A1).
+    const a = { appearance: { theme: "dark" } };
+    const b = { appearance: { zoomPct: 125 } };
+    void change(a);
+    await settle();
+    void change(b);
+    leavePage();
+    await settle();
+    expect(core.state).toEqual(await expected(a, b));
+  });
+
+  // spec: UI-125
+  it("E3: Haupt- und Viz-Fenster melden kein „bereit“ für das Einstellungsfenster", async () => {
+    const core = new TestCore(await initialSettings());
+    const rt = bootWindow({ kind: "main", transport: core.transport("tauri"), menu: false, shortcuts: false });
+    open.push({ rt, core });
+    await rt.ready;
+    await settle();
+    expect(shell.emitted.some(([n]) => n === "os:settings-flush-ready")).toBe(false);
+    expect(shell.handlers.has("os:flush-settings")).toBe(false);
   });
 });
