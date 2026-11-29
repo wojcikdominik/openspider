@@ -14,6 +14,8 @@ pub mod ai_cost;
 pub mod ai_preview;
 /// KI-Lauf der Decision-Fragen: `ai.decisionsRun`, KI-Warteschlange der App, Schätzer (M4-D05).
 pub mod ai_run;
+/// KI-Suche: robots.txt je AI-Crawler und llms.txt (M4-S02, AI-121/AI-123).
+pub mod ai_search;
 /// KI-Einstellungen: Modellwahl je Aufgabe, Richtlinie, Budget (M4-U01).
 pub mod ai_settings;
 /// Optimierungsvorschläge (M4-V01, AI-070 ff.).
