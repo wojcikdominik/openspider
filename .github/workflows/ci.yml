@@ -485,7 +485,9 @@ jobs:
     name: spec-coverage
     runs-on: macos-15
     # Grüne Läufe brauchen 50–58 min; bei 60 min brach der Job wiederholt ab (int-24/int-25). Nur das Job-Limit, K2-63.
-    timeout-minutes: 90
+    # 29.11.2026: Grüne Läufe brauchen inzwischen 70–82 min, zwei Abbrüche am Limit von 90 min an einem Tag
+    # (int/m4-plan5, int/n01); auf 120 min angehoben (Ja des Nutzers vom 29.11.2026, nur das Job-Limit).
+    timeout-minutes: 120
     # Integration Teil 5: ohne Debuginfo (macOS-arm64: "No space left on device" im Post-Schritt von rust-cache, wie bei build).
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
