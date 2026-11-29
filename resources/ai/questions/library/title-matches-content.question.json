@@ -1,0 +1,13 @@
+{
+  "id": "title-matches-content",
+  "version": "1.0.0",
+  "name": "AI Title Matches Content",
+  "type": "predicate",
+  "instructions": "Answer true if the page title correctly names the main topic of the page, as shown by the main heading and the page text. Answer false if the title is generic (for example \"Home\", \"Start page\" or \"Untitled\"), if it apparently belongs to another page, or if it is about a different topic than the content. Do not rate the wording, the style, the keywords or the length of the title; only decide whether it accurately describes what the page is about.",
+  "subject": "page",
+  "inputs": [
+    "title",
+    "h1",
+    { "field": "page_text", "max_chars": 3000 }
+  ]
+}
