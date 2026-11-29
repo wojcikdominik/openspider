@@ -13,6 +13,7 @@ use os_store::StoreError;
 use crate::decisions::exec::{ActiveQuestion, RunItem};
 use crate::decisions::format::{self, QuestionDef, Subject};
 use crate::decisions::input::SubjectData;
+use crate::decisions::library;
 use crate::decisions::routing::RoutingSetting;
 use crate::policy::InputField;
 
@@ -24,8 +25,23 @@ pub const IMAGE_QUESTIONS_UNSUPPORTED_DE: &str =
 pub const IMAGE_QUESTIONS_UNSUPPORTED_EN: &str =
     "Image questions are not supported in this version";
 
-/// Aktive Fragen des Profils in Reihenfolge von `ai.active_questions` (nur bei `ai.enabled`), eingeschränkt auf `only`
-/// (leer = alle). Nicht auflösbare bzw. ungültige Fragen stehen in der zweiten Liste (Kennung: Meldung).
+/// Hinweis zu einem Profileintrag (`ai.questions`) mit der `id` einer Systemfrage, deutsch (08 AI-031, Nachtrag
+/// 29.11.2026, K4-63): Der Eintrag wird nicht verwendet, es gilt die mitgelieferte Systemfrage. Wortlaut: Auslegung
+/// des Bauers (Bericht d01b), die Spec nennt keinen Text.
+pub const PROFILE_ENTRY_SHADOWED_DE: &str =
+    "Profileintrag mit der Kennung einer Systemfrage wird nicht verwendet; es gilt die Systemfrage";
+/// Derselbe Hinweis, englisch.
+pub const PROFILE_ENTRY_SHADOWED_EN: &str =
+    "Profile entry with the id of a system question is not used; the system question applies";
+
+/// Aktive Fragen in Reihenfolge von `ai.active_questions` (nur bei `ai.enabled`), eingeschränkt auf `only` (leer =
+/// alle). Nicht auflösbare bzw. ungültige Fragen stehen in der zweiten Liste (Kennung: Meldung).
+///
+/// Jede `id` wird zuerst gegen die eingebettete Systembibliothek aufgelöst (`library::bundled()`), dann gegen die
+/// Fragen des Profils (`ai.questions`; 08 AI-031, Nachtrag 29.11.2026, K4-63). Bei gleicher `id` gewinnt die
+/// Systemfrage: Ein Profileintrag mit der `id` einer aktiven Systemfrage wird nicht verwendet und steht mit dem
+/// Hinweis [`PROFILE_ENTRY_SHADOWED_DE`] in der zweiten Liste (`<id>: <Hinweis>`); der Lauf meldet ihn damit in
+/// `notices` (08 AI-020, Nachtrag 28.11.2026 (d)).
 ///
 /// Bildfragen (`subject = image`) sind in 1.1 in keinem Lauf aktiv (08 AI-030, Nachtrag 28.11.2026, N01 E17, (b)):
 /// Sie stehen mit dem Hinweis [`IMAGE_QUESTIONS_UNSUPPORTED_DE`] in der zweiten Liste (`<id>: <Hinweis>`); der Start
@@ -37,20 +53,38 @@ pub fn active_questions(cfg: &CrawlConfig, only: &[String]) -> (Vec<ActiveQuesti
     if !cfg.ai.enabled {
         return (out, errors);
     }
+    let system = match library::bundled() {
+        Ok(system) => system,
+        Err(e) => {
+            errors.push(format!("Systembibliothek: {e}"));
+            Vec::new()
+        }
+    };
     for id in &cfg.ai.active_questions {
         if !only.is_empty() && !only.contains(id) {
             continue;
         }
-        let Some(json) = cfg
+        let profile_entry = cfg
             .ai
             .questions
             .iter()
-            .find(|q| q.get("id").and_then(serde_json::Value::as_str) == Some(id.as_str()))
-        else {
-            errors.push(format!("{id}: Frage nicht im Profil"));
-            continue;
+            .find(|q| q.get("id").and_then(serde_json::Value::as_str) == Some(id.as_str()));
+        let parsed = match system.iter().find(|q| q.id == *id) {
+            Some(def) => {
+                if profile_entry.is_some() {
+                    errors.push(format!("{id}: {PROFILE_ENTRY_SHADOWED_DE}"));
+                }
+                Ok(def.clone())
+            }
+            None => {
+                let Some(json) = profile_entry else {
+                    errors.push(format!("{id}: Frage nicht im Profil"));
+                    continue;
+                };
+                format::parse(&json.to_string())
+            }
         };
-        match format::parse(&json.to_string()) {
+        match parsed {
             Ok(def) if def.subject == Subject::Image => {
                 errors.push(format!("{id}: {IMAGE_QUESTIONS_UNSUPPORTED_DE}"));
             }
