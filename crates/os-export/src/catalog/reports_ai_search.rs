@@ -2,8 +2,10 @@
 //!
 //! * `AI:AI Crawler Access` (AI-121, M4-S02, 1.1): eine Zeile je (Host, Token) aus dem gespeicherten Ergebnis der
 //!   robots.txt-Auswertung je AI-Crawler (`os_analyze::ai_search::access`, geschrieben von `ai.searchRun` mit dem
-//!   Parser des Crawl-Kerns). Ohne Auswertung bleibt die Datei bei der Kopfzeile. Spalten wie AI-121 „Ausgabe“ plus
-//!   `Note` (Kontroll-Tokens, robots.txt nicht abgerufen).
+//!   Parser des Crawl-Kerns; seit M4-S02b auch im Teilschritt „AI Search“ der Crawl-Analyse der App). Ohne Auswertung
+//!   bleibt die Datei bei der Kopfzeile, und die Voraussetzung `AiCrawlerAccessEvaluated` meldet eine Warnung
+//!   (OUT-194, Nachtrag 29.11.2026). Spalten wie AI-121 „Ausgabe“ plus `Note` (Kontroll-Tokens, robots.txt nicht
+//!   abgerufen).
 //! * STUB(M4-S02, 1.2): `AI:AI Crawler Accessibility` (AI-125) und `AI:AI Search Readiness` (AI-127) schreiben nur die
 //!   Kopfzeile.
 use os_analyze::ai_search::access::{self, StoredRow, REPORT_NAME};
@@ -11,6 +13,7 @@ use os_analyze::ai_search::robots::REPORT_COLUMNS;
 use os_analyze::defs::ColumnKind;
 use os_model::Value;
 
+use super::reports::ReportRequirement;
 use super::{stub_run, TableEntry, TableJob};
 use crate::error::ExportError;
 use crate::types::TableWriter;
@@ -26,7 +29,8 @@ const ENTRIES: &[TableEntry] = &[
         file_stem: REPORT_NAME,
         header: &REPORT_COLUMNS,
         header_fn: None,
-        requires: &[],
+        // OUT-194, Nachtrag 29.11.2026 (K4-79): ohne gespeicherte Auswertung Warnung, Datei nur mit Kopfzeile.
+        requires: &[ReportRequirement::AiCrawlerAccessEvaluated],
         owner: "M4-S02",
         run: write_access,
     },

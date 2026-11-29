@@ -122,9 +122,32 @@ pub fn requirement_warnings(
                     out.push(format!("report '{name}' requires JavaScript rendering"));
                 }
             }
+            // Ohne Crawl-Datei nicht prüfbar. Diesen Weg nimmt der Export von `--save-report` auf der Kommandozeile;
+            // dort gilt in Release 1.1 immer die Voraussetzungsregel (OUT-194, Nachtrag 29.11.2026, K4-79). Mit Datei
+            // prüft [`availability_with_pending`] die gespeicherte Auswertung.
+            ReportRequirement::AiCrawlerAccessEvaluated => out.push(ai_crawler_access_warning(name)),
         }
     }
     out
+}
+
+/// Warnung der Voraussetzung [`ReportRequirement::AiCrawlerAccessEvaluated`] (Wortlaut 06 OUT-194, Nachtrag
+/// 29.11.2026).
+pub fn ai_crawler_access_warning(name: &str) -> String {
+    format!(
+        "report '{name}' requires the AI crawler access evaluation (AI Search analysis step in the app)"
+    )
+}
+
+/// Ob die Crawl-Datei eine gespeicherte Auswertung nach 08 AI-121 enthält (`os_analyze::ai_search::access`).
+pub fn ai_crawler_access_evaluated(file: &os_store::CrawlFile) -> bool {
+    file.conn()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM crawl_meta WHERE key = ?1)",
+            [os_analyze::ai_search::access::META_KEY],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
 }
 
 /// Verfügbarkeit einschließlich dateibezogener Voraussetzungen (OUT-057/099).
@@ -158,7 +181,18 @@ pub fn availability_with_pending(
     cfg: &CrawlConfig,
     pending_analysis: &[String],
 ) -> Availability {
-    let mut warnings = requirement_warnings(name, requires, cfg, pending_analysis);
+    // Die Auswertung nach AI-121 prüft diese Funktion an der Datei, nicht `requirement_warnings` (ohne Datei).
+    let without_file: Vec<ReportRequirement> = requires
+        .iter()
+        .copied()
+        .filter(|r| *r != ReportRequirement::AiCrawlerAccessEvaluated)
+        .collect();
+    let mut warnings = requirement_warnings(name, &without_file, cfg, pending_analysis);
+    if requires.contains(&ReportRequirement::AiCrawlerAccessEvaluated)
+        && !ai_crawler_access_evaluated(file)
+    {
+        warnings.push(ai_crawler_access_warning(name));
+    }
     warnings.extend(crate::catalog::bulk_web::availability_warnings(name, file));
     for req in requires {
         let missing = match req {
