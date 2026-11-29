@@ -712,8 +712,8 @@ Quellen: `n01.md` (Zweig `ai/n01`, Abschnitt „Teil 2 (App und Platzhalter)“:
   OpenRouter-Modellen, ein nicht mehr gelistetes Modell endet erst im Lauf mit `Error: 400 …`. Wird U03 zu groß, ist (b) der
   kleinste Schnitt. **Paket:** Plan (`owns` in `M4-packages.json`, Orchestrator), danach Platzhaltergründe auf U03. **Blockiert:** Start
   von U03 im Umfang, nicht den Bau der übrigen Teile.
-- **Entschieden (Orchestrator, 28.11.2026): (a).** `owns`/`prompt_notes` von U03 bleiben Vorschlag in `M4.md` Abschnitt 7 (Orchestrator
-  über Integrationszweig); Auflage an U03: die vier Platzhalter erhalten den Grund U03 statt U01.
+- **Entschieden (Orchestrator, 28.11.2026): (a).** `owns`/`prompt_notes` von U03 sind seit 29.11.2026 in
+  `M4-packages.json` eingetragen (über `int/m4-plan5`, einschließlich der vier Platzhaltertests); Auflage an U03: die vier Platzhalter erhalten den Grund U03 statt U01.
 
 ### K4-60 Kostenlose Einträge bei erreichtem Budget (AI-013; N01 Teil 2, Befund 2) — entschieden 28.11.2026: (a), Nachtrag eingetragen (08 AI-013)
 - **Fundstelle:** `n01.md` Teil 2, Befund 2 (`stops_all_ai_entries` markiert nach einer gescheiterten bezahlten Reservierung alle
