@@ -14,6 +14,8 @@ import { aiPreviewOn, isAiTab } from "./preview";
 import { registerTabPanel } from "../../app/mainRegions";
 import { SuggestionsReviewHost } from "./suggestions/host";
 import { SUGGESTIONS_TAB } from "./suggestions/model";
+// M4-S02 (additiv, E3): Bereich „KI-Suche“ am Tab „AI Search“.
+import { AiSearchHost, SEARCH_TAB } from "./search/host";
 
 /** Stimmt der geladene Katalog mit dem Schalter überein? */
 export function catalogMatchesPreview(catalog: readonly { id: string }[], on: boolean): boolean {
@@ -52,6 +54,7 @@ export function pruneStaleAiTabs(): void {
 export function useAiTabsSync(): void {
   // M4-N01 C10 (AI-076, K4-39): Prüfbereich der Vorschläge als tab-eigener Bereich der Tabellenregion.
   useEffect(() => registerTabPanel(SUGGESTIONS_TAB, SuggestionsReviewHost), []);
+  useEffect(() => registerTabPanel(SEARCH_TAB, AiSearchHost), []);
   useEffect(() => {
     let running = false;
     let pending = false;
