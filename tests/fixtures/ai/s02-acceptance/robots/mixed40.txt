@@ -1,0 +1,16 @@
+# S02-Abnahme AI-121: je Token eine Variante auf 40 HTML-URLs
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /intern/
+
+User-agent: PerplexityBot
+Disallow: /$
+
+User-agent: CCBot
+Allow: /$
+Disallow: /
+
+User-agent: *
+Allow: /

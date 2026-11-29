@@ -1,0 +1,16 @@
+# S02-Abnahme AI-123: hostgebundene Antworten (Soft-404, 60-MB-llms-full.txt).
+
+[[route]]
+host = "l-html.test"
+path = "/llms.txt"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>Seite nicht gefunden</title></head><body><h1>Seite nicht gefunden</h1></body></html>"
+
+[[route]]
+host = "l-big.test"
+path = "/llms-full.txt"
+status = 200
+content_type = "text/plain; charset=utf-8"
+body = "# Groß\n\nVolltext.\n"
+body_size = 62914560

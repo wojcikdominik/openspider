@@ -1,0 +1,16 @@
+# S02 Abnahme-Site
+> Kurzbeschreibung der Abnahme-Site.
+
+Fließtext ohne Überschrift, zwei Sätze. Noch ein Satz.
+
+## Doku
+- [Seite A](https://s2.test/docs/a.html): Beschreibung A
+- [Seite B](https://s2.test/docs/b.html)
+
+## Blog
+- [Beitrag C](https://s2.test/blog/c.html): Beschreibung C
+- [Beitrag D](/blog/d.html)
+
+## Optional
+- [Seite E](https://s2.test/e.html)
+- [Seite F](f.html): verzichtbar

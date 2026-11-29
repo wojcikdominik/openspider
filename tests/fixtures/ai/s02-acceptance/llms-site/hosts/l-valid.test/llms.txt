@@ -1,0 +1,16 @@
+# S02 Gültige Site
+> Kurzbeschreibung der Abnahme-Site.
+
+Fließtext ohne Überschrift.
+
+## Doku
+- [A](docs/a.html): relativ ohne Schrägstrich
+- [B](./docs/b.html)
+- [C](/blog/c.html): absoluter Pfad
+
+## Blog
+- [E](http://l-valid.test/e.html)
+- [Extern](http://extern.s2ext.test/x.html): externer Link
+
+## Optional
+- [F](/f.html)
