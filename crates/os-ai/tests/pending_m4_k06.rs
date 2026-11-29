@@ -126,9 +126,9 @@ fn limits_pause_notice_in_progress_display() {
 
 fn library_questions() -> Vec<QuestionDef> {
     let root = s::repo_root();
-    let mut out = Vec::new();
+    // Ausgelieferte Fragen: die eingebettete Systembibliothek (K4-64, über `library::bundled()`, K4-63).
+    let mut out = os_ai::decisions::library::bundled().expect("eingebettete Systembibliothek");
     for dir in [
-        "resources/ai/questions",
         "tests/fixtures/ai/decisions/lib-v1",
         "tests/fixtures/ai/decisions/lib-v2",
         "tests/fixtures/ai/decisions/questions/valid",

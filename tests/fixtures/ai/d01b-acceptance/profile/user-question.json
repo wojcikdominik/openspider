@@ -1,0 +1,12 @@
+{
+  "id": "d01b-user-question",
+  "version": "1.0.0",
+  "name": "D01b d01b-user-question",
+  "type": "predicate",
+  "instructions": "D01B-USER-MARKER: is the title present?",
+  "subject": "page",
+  "inputs": [
+    "title",
+    "h1"
+  ]
+}

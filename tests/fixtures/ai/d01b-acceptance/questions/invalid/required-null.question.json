@@ -1,0 +1,15 @@
+{
+  "id": "d01b-bad-required-null",
+  "version": "1.0.0",
+  "name": "D01b d01b-bad-required-null",
+  "type": "predicate",
+  "instructions": "Acceptance question d01b-bad-required-null: does the statement apply to the page?",
+  "subject": "page",
+  "inputs": [
+    {
+      "field": "title",
+      "required": null
+    },
+    "h1"
+  ]
+}

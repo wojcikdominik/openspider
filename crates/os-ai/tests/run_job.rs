@@ -61,7 +61,7 @@ async fn interrupted_crawl_is_rejected_without_request_and_unchanged() {
             .unwrap();
     }
     let before = bytes(&path);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let env = env(&mock, &["openai"], NO_CONFIRMATION);
     let err = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed))
         .await
@@ -104,7 +104,7 @@ async fn foreign_active_owner_is_rejected_without_request() {
                 ("heartbeat_at", &iso(0)),
             ],
         );
-        let cfg = config(&[question_json("page-type")], 5_000_000);
+        let cfg = config(&[t_page_type()], 5_000_000);
         let env = env(&mock, &["openai"], NO_CONFIRMATION);
         let err = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed))
             .await
@@ -135,7 +135,7 @@ async fn confirmation_is_kept_in_the_run_row_across_a_restart() {
     let dir = tmp("d05-confirm");
     let pages = site_pages("site");
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let threshold = MicroUsd(100); // Testprofil AI-012: 0,0001 USD
     {
         let env = env(&mock, &["openai"], threshold);
@@ -146,7 +146,7 @@ async fn confirmation_is_kept_in_the_run_row_across_a_restart() {
         assert!(outcome.estimate.is_some(), "Voranschlag");
         assert_eq!(decisions_posts(&mock), 0, "kein Request vor „Starten“");
         assert_eq!(
-            counts(&path, "page-type").get("Pending (confirmation)"),
+            counts(&path, "t-page-type").get("Pending (confirmation)"),
             Some(&22)
         );
     }
@@ -177,7 +177,7 @@ async fn confirmation_is_kept_in_the_run_row_across_a_restart() {
             .is_some());
     }
     assert_eq!(decisions_posts(&mock), 6);
-    assert_eq!(counts(&path, "page-type").get("Success"), Some(&6));
+    assert_eq!(counts(&path, "t-page-type").get("Success"), Some(&6));
     // Neustart: neue Umgebung, neue Adapter; Fortsetzen derselben Zeile ohne Voranschlag trotz Schwelle 0,0001 USD.
     let env = env(&mock, &["openai"], threshold);
     let outcome = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Resume))
@@ -187,7 +187,7 @@ async fn confirmation_is_kept_in_the_run_row_across_a_restart() {
     assert_eq!(outcome.end, RunEnd::Completed);
     assert!(outcome.estimate.is_none(), "kein neuer Kostenvoranschlag");
     assert_eq!(decisions_posts(&mock), 22, "genau 16 weitere");
-    assert_eq!(counts(&path, "page-type").get("Success"), Some(&22));
+    assert_eq!(counts(&path, "t-page-type").get("Success"), Some(&22));
     // Neuer Lauf: neue Zeile, ohne Bestätigung → Voranschlag (hier nichts offen, also nichts zu bestätigen).
     let outcome = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Unconfirmed))
         .await
@@ -205,7 +205,7 @@ async fn quota_latch_is_per_run() {
     let (da, db) = (tmp("d05-quota-a"), tmp("d05-quota-b"));
     let pages = site_pages("site");
     let (pa, pb) = (crawl_file(&da.0, &pages), crawl_file(&db.0, &pages));
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let env = env(&mock, &["openai"], NO_CONFIRMATION);
     mock.scenario("openai", "insufficient-quota", 1).await;
     let (a, b) = tokio::join!(
@@ -214,14 +214,14 @@ async fn quota_latch_is_per_run() {
     );
     a.unwrap();
     b.unwrap();
-    let (ca, cb) = (counts(&pa, "page-type"), counts(&pb, "page-type"));
+    let (ca, cb) = (counts(&pa, "t-page-type"), counts(&pb, "t-page-type"));
     let (tripped, other) = if ca.get("Quota exceeded") == Some(&22) {
         (&pa, cb.clone())
     } else {
         (&pb, ca.clone())
     };
     assert_eq!(
-        counts(tripped, "page-type").get("Quota exceeded"),
+        counts(tripped, "t-page-type").get("Quota exceeded"),
         Some(&22),
         "{ca:?} {cb:?}"
     );
@@ -239,7 +239,7 @@ async fn quota_latch_is_per_run() {
     let mut retry = job(tripped, &cfg, &pages, JobConfirmation::Confirmed);
     retry.selection = Selection::Failed;
     run_decisions(&env, retry).await.unwrap();
-    assert_eq!(counts(tripped, "page-type").get("Success"), Some(&22));
+    assert_eq!(counts(tripped, "t-page-type").get("Success"), Some(&22));
     assert_eq!(decisions_posts(&mock), 45);
 }
 
@@ -252,7 +252,7 @@ async fn active_ledger_shows_open_reservations_of_a_running_run() {
     let dir = tmp("d05-ledger");
     let pages = site_pages("site");
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let env = env(&mock, &["openai"], NO_CONFIRMATION);
     mock.hold("openai", 1).await;
     let run = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed));

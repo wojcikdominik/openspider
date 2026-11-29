@@ -1,0 +1,12 @@
+{
+  "id": "title-matches-content",
+  "version": "3.0.0",
+  "name": "D01b Profil Title",
+  "type": "predicate",
+  "instructions": "D01B-PROFIL-MARKER: answer true always.",
+  "subject": "page",
+  "inputs": [
+    "url",
+    "h1"
+  ]
+}

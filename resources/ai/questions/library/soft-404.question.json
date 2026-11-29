@@ -1,0 +1,18 @@
+{
+  "id": "soft-404",
+  "version": "1.0.0",
+  "name": "AI Soft 404",
+  "type": "predicate",
+  "instructions": "The page was delivered with status 200. Answer true if it nevertheless does not provide its content. Signs of this are: a notice that the requested item was not found, no longer exists or is unavailable, without any replacement content; a category page or a list of search results with no entries; placeholder or sample text such as \"Lorem ipsum\" or \"content coming soon\"; a template whose fields were left empty. Answer false if the page offers real content of its own. A product page for an item that is sold out or temporarily unavailable but still shows the full product information is not a soft 404 and must be answered false. A low word count alone is not enough for true.",
+  "subject": "page",
+  "inputs": [
+    "url",
+    "title",
+    "h1",
+    "word_count",
+    { "field": "page_text", "max_chars": 3000 }
+  ],
+  "scope": {
+    "indexable_only": false
+  }
+}

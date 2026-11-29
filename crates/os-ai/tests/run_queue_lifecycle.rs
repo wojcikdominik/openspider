@@ -74,7 +74,7 @@ async fn pause_waits_for_the_running_request_and_every_page_has_one_row() {
     let dir = tmp("d05-n-pause");
     let pages = parsed(site_pages("site"));
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
         .begin(start(&path, &cfg))
         .unwrap();
@@ -107,11 +107,11 @@ async fn pause_waits_for_the_running_request_and_every_page_has_one_row() {
         "nach der Pause kein weiterer Request"
     );
     assert_eq!(logged(&path), 3, "Request 3 übernommen");
-    let c = counts(&path, "page-type");
+    let c = counts(&path, "t-page-type");
     assert_eq!(c.get("Success"), Some(&3), "{c:?}");
     assert_eq!(c.get("Pending"), Some(&19), "{c:?}");
     assert_eq!(c.get("Skipped (scope)"), Some(&3), "{c:?}");
-    let rows = rows_per_url(&path, "page-type");
+    let rows = rows_per_url(&path, "t-page-type");
     assert_eq!(rows.len(), 25, "jede URL der Grundmenge G hat eine Zeile");
     assert!(rows.iter().all(|(_, n)| *n == 1), "{rows:?}");
 }
@@ -127,7 +127,7 @@ async fn stop_and_abort_leave_one_row_per_page() {
         let dir = tmp("d05-n-stop");
         let pages = parsed(site_pages("site"));
         let path = crawl_file(&dir.0, &pages);
-        let cfg = config(&[question_json("page-type")], 5_000_000);
+        let cfg = config(&[t_page_type()], 5_000_000);
         let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
             .begin(start(&path, &cfg))
             .unwrap();
@@ -144,7 +144,7 @@ async fn stop_and_abort_leave_one_row_per_page() {
         tokio::time::timeout(Duration::from_secs(10), done)
             .await
             .expect("Ende umgesetzt");
-        let c = counts(&path, "page-type");
+        let c = counts(&path, "t-page-type");
         let expected_success = u64::from(end == AiQueueEnd::Stopped);
         assert_eq!(
             c.get("Success").copied().unwrap_or(0),
@@ -159,7 +159,7 @@ async fn stop_and_abort_leave_one_row_per_page() {
         assert_eq!(c.get("Skipped (scope)"), Some(&3), "{end:?}");
         assert_eq!(logged(&path) as u64, expected_success, "{end:?}");
         assert_eq!(decisions_posts(&mock), 1, "{end:?}: kein weiterer Request");
-        let rows = rows_per_url(&path, "page-type");
+        let rows = rows_per_url(&path, "t-page-type");
         assert_eq!(rows.len(), 25, "{end:?}");
         assert!(rows.iter().all(|(_, n)| *n == 1), "{end:?}: {rows:?}");
     }
@@ -179,7 +179,7 @@ async fn confirmation_during_the_crawl_only_while_entries_wait() {
     assert!(!os_ai::run::confirm_running(&path), "keine Sitzung");
 
     // Automatische Ausführung aus: die Sitzung speichert nur Eingaben, nichts wartet.
-    let mut off = config(&[question_json("page-type")], 5_000_000);
+    let mut off = config(&[t_page_type()], 5_000_000);
     off.ai.auto_run = os_model::config::DefaultOn(false);
     let session = queue(env(&mock, &["openai"], os_model::budget::MicroUsd(100)))
         .begin(start(&path, &off))
@@ -195,7 +195,7 @@ async fn confirmation_during_the_crawl_only_while_entries_wait() {
     session.end(AiQueueEnd::Drain).await;
 
     // Unter der Schwelle: es wartet nichts auf eine Bestätigung.
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
         .begin(start(&path, &cfg))
         .unwrap();
@@ -208,7 +208,7 @@ async fn confirmation_during_the_crawl_only_while_entries_wait() {
     assert!(!os_ai::run::confirm_running(&path), "nichts wartet");
     mock.release("openai", 100).await;
     session.end(AiQueueEnd::Drain).await;
-    assert_eq!(counts(&path, "page-type").get("Success"), Some(&22));
+    assert_eq!(counts(&path, "t-page-type").get("Success"), Some(&22));
 
     // Über der Schwelle: die Einträge warten, die Bestätigung wird angenommen.
     let dir = tmp("d05-n-confirm-b");
@@ -221,13 +221,13 @@ async fn confirmation_during_the_crawl_only_while_entries_wait() {
         session.page(p.clone());
     }
     until("Einträge warten auf die Bestätigung", || {
-        counts(&path, "page-type").get("Pending (confirmation)") == Some(&22)
+        counts(&path, "t-page-type").get("Pending (confirmation)") == Some(&22)
     })
     .await;
     assert_eq!(decisions_posts(&mock), before);
     assert!(os_ai::run::confirm_running(&path), "wartende Einträge");
     session.end(AiQueueEnd::Drain).await;
-    assert_eq!(counts(&path, "page-type").get("Success"), Some(&22));
+    assert_eq!(counts(&path, "t-page-type").get("Success"), Some(&22));
     let f = os_store::CrawlFile::open(&path, os_store::OpenMode::ReadOnly).unwrap();
     let runs: i64 = f
         .conn()
@@ -250,7 +250,7 @@ async fn quota_lock_holds_across_page_blocks_of_the_crawl() {
     let dir = tmp("d05-n-quota");
     let pages = parsed(site_pages("site"));
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     mock.scenario("openai", "insufficient-quota", 1).await;
     let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
         .begin(start(&path, &cfg))
@@ -261,7 +261,7 @@ async fn quota_lock_holds_across_page_blocks_of_the_crawl() {
         .expect("Seite im Geltungsbereich");
     session.page(pages[first].clone());
     until("Kontingent-Antwort übernommen", || {
-        counts(&path, "page-type").get("Quota exceeded") == Some(&1)
+        counts(&path, "t-page-type").get("Quota exceeded") == Some(&1)
     })
     .await;
     for (i, p) in pages.iter().enumerate() {
@@ -270,7 +270,7 @@ async fn quota_lock_holds_across_page_blocks_of_the_crawl() {
         }
     }
     session.end(AiQueueEnd::Drain).await;
-    let c = counts(&path, "page-type");
+    let c = counts(&path, "t-page-type");
     assert_eq!(c.get("Quota exceeded"), Some(&22), "{c:?}");
     assert_eq!(decisions_posts(&mock), 1, "ein Request je KI-Lauf");
     assert_eq!(logged(&path), 1, "keine Protokollzeile ohne Request");
@@ -289,7 +289,7 @@ async fn status_401_trips_the_breaker_after_ten_requests_without_retries() {
     let dir = tmp("d05-n-401");
     let pages = site_pages("site");
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     mock.scenario("openai", "401", 1_000).await;
     let env = env(&mock, &["openai"], NO_CONFIRMATION);
     let job = job(&path, &cfg, &pages, os_ai::run::JobConfirmation::Confirmed);
@@ -302,7 +302,7 @@ async fn status_401_trips_the_breaker_after_ten_requests_without_retries() {
         10,
         "Schutzschalter: 5 Minuten nichts"
     );
-    let c = counts(&path, "page-type");
+    let c = counts(&path, "t-page-type");
     let errors: u64 = c
         .iter()
         .filter(|(s, _)| s.starts_with("Error: 401"))

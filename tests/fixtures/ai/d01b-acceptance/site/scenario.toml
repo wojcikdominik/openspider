@@ -1,0 +1,96 @@
+# Unabhängige Abnahme M4-D01b (acceptance: independent): Grenzfälle zu Pflichtfeldern (08 AI-030/AI-032, Nachtrag
+# 29.11.2026, K4-62), zu den Systemfragen AI-054/AI-055 (Pflichtfeld Title bzw. Meta Description) und zu „Title 1“ /
+# „Meta Description 1“ (K4-71 Punkt 4). Host ai.test; alle elf Seiten sind interne, indexierbare HTML-Seiten mit Status
+# 200 (Standard-Geltungsbereich S = G, |G| = 11).
+#
+# Seite                    Title 1            Meta Description 1   H1   Text   MOCK-ID
+# /                        vorhanden          vorhanden            ja   ja     d01b-start
+# /no-title                fehlt              vorhanden            ja   ja     d01b-no-title
+# /blank-title             nur Leerraum       vorhanden            ja   ja     d01b-blank-title
+# /empty-first-title       leer (2. gefüllt)  vorhanden            ja   ja     d01b-empty-first-title
+# /two-titles              „Erster Titel D01b“ vorhanden           ja   ja     d01b-two-titles
+# /no-description          vorhanden          fehlt                ja   ja     d01b-no-description
+# /blank-description       vorhanden          nur Leerraum         ja   ja     d01b-blank-description
+# /empty-first-description vorhanden          leer (2. gefüllt)    ja   ja     d01b-empty-first-description
+# /two-descriptions        vorhanden          „Erste Beschreibung D01b“ ja ja  d01b-two-descriptions
+# /title-only              „Nur Titel D01b“   fehlt                nein nein   –
+# /nothing                 fehlt              fehlt                nein nein   –
+#
+# Die MOCK-ID-Markierungen haben keinen Eintrag in mock-answers.d; der Mock antwortet mit seinem Standardwert.
+
+[[route]]
+host = "ai.test"
+path = "/"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>D01b Abnahme Start</title><meta name="description" content="Startseite der Abnahme D01b."></head><body><nav><a href="/no-title">a</a> <a href="/blank-title">b</a> <a href="/empty-first-title">c</a> <a href="/two-titles">d</a> <a href="/no-description">e</a> <a href="/blank-description">f</a> <a href="/empty-first-description">g</a> <a href="/two-descriptions">h</a> <a href="/title-only">i</a> <a href="/nothing">j</a></nav><main><h1>D01b Abnahme Start</h1><p>Startseite der Abnahme mit Verweisen auf alle Grenzfälle.</p><p>MOCK-ID:d01b-start</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/no-title"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="description" content="Zelte für zwei Personen."></head><body><main><h1>Zelte für zwei Personen</h1><p>Das Zelt wiegt zwei Kilogramm und ist in fünf Minuten aufgebaut.</p><p>MOCK-ID:d01b-no-title</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/blank-title"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>   </title><meta name="description" content="Isomatten für kalte Nächte."></head><body><main><h1>Isomatten</h1><p>Die Isomatte isoliert auch bei Frost zuverlässig.</p><p>MOCK-ID:d01b-blank-title</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/empty-first-title"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title></title><title>Zweiter Titel D01b</title><meta name="description" content="Kocher für unterwegs."></head><body><main><h1>Gaskocher</h1><p>Der Gaskocher bringt einen Liter Wasser in vier Minuten zum Kochen.</p><p>MOCK-ID:d01b-empty-first-title</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/two-titles"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Erster Titel D01b</title><title>Zweiter Titel D01b</title><meta name="description" content="Seite mit zwei Titles."></head><body><main><h1>Kompasse</h1><p>Der Kompass hat eine Spiegelklappe und eine Neigungsanzeige.</p><p>MOCK-ID:d01b-two-titles</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/no-description"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Thermoskannen</title></head><body><main><h1>Thermoskannen</h1><p>Die Thermoskanne hält Getränke zwölf Stunden heiß.</p><p>MOCK-ID:d01b-no-description</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/blank-description"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Sitzkissen</title><meta name="description" content="   "></head><body><main><h1>Sitzkissen</h1><p>Das Sitzkissen ist faltbar und wiegt 80 Gramm.</p><p>MOCK-ID:d01b-blank-description</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/empty-first-description"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Handschuhe</title><meta name="description" content=""><meta name="description" content="Zweite Beschreibung D01b"></head><body><main><h1>Handschuhe</h1><p>Die Handschuhe sind winddicht und touchscreenfähig.</p><p>MOCK-ID:d01b-empty-first-description</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/two-descriptions"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Mützen</title><meta name="description" content="Erste Beschreibung D01b"><meta name="description" content="Zweite Beschreibung D01b"></head><body><main><h1>Mützen</h1><p>Die Mütze ist aus Merinowolle und wärmt auch feucht.</p><p>MOCK-ID:d01b-two-descriptions</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/title-only"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Nur Titel D01b</title></head><body></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/nothing"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"></head><body></body></html>'''

@@ -1,0 +1,22 @@
+{
+  "id": "page-type",
+  "version": "7.3.0",
+  "name": "D01b Profil Seitentyp",
+  "type": "choice",
+  "instructions": "D01B-PROFIL-MARKER: classify the page as shop or blog.",
+  "choices": [
+    {
+      "value": "shop",
+      "description": "D01B-PROFIL-MARKER shop"
+    },
+    {
+      "value": "blog",
+      "description": "D01B-PROFIL-MARKER blog"
+    }
+  ],
+  "subject": "page",
+  "inputs": [
+    "url",
+    "title"
+  ]
+}
