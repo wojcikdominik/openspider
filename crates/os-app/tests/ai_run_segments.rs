@@ -513,3 +513,57 @@ async fn estimate_and_notice_follow_the_pending_conditions_exception() {
         os_ai::run::notes()
     );
 }
+
+// spec: AI-012 [M4]
+// spec: AI-020 [M4]
+// M4-N01 Teil 5b: Zustand direkt nach einer Regeländerung per `config.set`, bevor die Live-Zuordnung läuft – die
+// Konfiguration der Datei hat die neue Regel („/guides/“), Zuordnung und `segments.definitions` noch die alte
+// („/products/“). Voranschlag und Lauf verwenden die zum Aufruf gültige Regel: 3 Einträge, 3 Requests an `/guides/`;
+// die Regel der Datei bleibt die neue.
+#[tokio::test]
+async fn estimate_and_run_use_the_rule_valid_at_the_call() {
+    let mock = Mock::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    grant(&app, &[segment_question()]);
+    let mut cfg = CrawlConfig::default();
+    with_questions(&mut cfg, &[segment_question()]);
+    cfg.segments.list = vec![segment("Address", SegmentOp::Contains, "/products/")];
+    let path = crawl(&app, dir.path(), &cfg).await;
+    reassign(&path, &cfg);
+    let mut changed = cfg.clone();
+    changed.segments.list = vec![segment("Address", SegmentOp::Contains, "/guides/")];
+    {
+        let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+        f.set_config(&changed).unwrap();
+        assert_eq!(
+            os_analyze::segments::saved_config(&f).unwrap().segments,
+            cfg.segments,
+            "Vorbedingung: Zuordnung mit der alten Regel"
+        );
+        f.checkpoint_and_truncate().unwrap();
+    }
+    open_in(&app, &path);
+
+    let estimate = call(&app, "ai.costEstimate", json!({ "tasks": [QUESTION] }))
+        .await
+        .unwrap();
+    let result = start_ai_run(&app, &[QUESTION]).await;
+    assert_eq!(result["end"], "Completed", "{result}");
+    assert_eq!(requests_naming(&mock, QUESTION), 3, "{result}");
+    assert_eq!(estimate_items(&estimate), 3, "{estimate}");
+    assert_eq!(
+        status_of(&path, "http://ai.test/guides/1", QUESTION).as_deref(),
+        Some("Success")
+    );
+    assert_eq!(
+        status_of(&path, "http://ai.test/products/1", QUESTION).as_deref(),
+        Some("Skipped (segment)")
+    );
+    let f = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+    assert_eq!(
+        f.config().unwrap().segments,
+        changed.segments,
+        "Regel der Datei bleibt die neue"
+    );
+}

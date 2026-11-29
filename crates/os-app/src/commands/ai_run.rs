@@ -273,8 +273,8 @@ fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
 
 /// Gemeinsame Planung eines neuen Laufs und seines Voranschlags (AI-012; 08 AI-020, Nachtrag 28.11.2026, (b) „Voranschlag
 /// und Lauf verwenden dieselbe Zuordnung“, (c) 5): Verwendet eine der Fragen einen Segment-Bereich, wird eine veraltete
-/// Segmentzuordnung (CRAWL-134) zuerst neu berechnet (`os_analyze::segments::refresh_if_stale` mit der gespeicherten
-/// Konfiguration der Datei); danach der Auftrag über die Seiten der Grundmenge G. Ausnahme „Analyse nicht
+/// Segmentzuordnung (CRAWL-134) zuerst neu berechnet (`os_analyze::segments::refresh_current`: mit den Regeln der
+/// Konfiguration der Datei zum Aufrufzeitpunkt); danach der Auftrag über die Seiten der Grundmenge G. Ausnahme „Analyse nicht
 /// abgeschlossen, ausstehende Bedingungen“, Zuordnung beim Start und Neubewertung von `Skipped (segment)` macht für
 /// Lauf (`run_decisions`) und Voranschlag (`estimate_decisions`) dieselbe Funktion im Laufrahmen
 /// (`os_ai::run::job`, Schritt 4).
@@ -295,8 +295,11 @@ async fn plan_new_run(
         // zugeordnet; der Lauf liest sie beim Start (08 AI-020, Nachtrag 28.11.2026, N01 E19).
         app.write_queue()
             .submit_file(&s.key, move |f| {
-                let saved = os_analyze::segments::saved_config(f).map_err(segment_error)?;
-                os_analyze::segments::refresh_if_stale(f, &saved, &cancel).map_err(segment_error)
+                // Die Regeln der Konfiguration der Datei zum Aufrufzeitpunkt (nach `config.set` sofort gültig), nicht
+                // die Definitionen der letzten Zuordnung (`saved_config`): sonst ordnet ein Lauf direkt nach einer
+                // Regeländerung – vor der Live-Zuordnung (`segment::on_startup`) – mit der alten Regel zu und schreibt
+                // sie in die Konfiguration zurück (M4-N01 Teil 5b).
+                os_analyze::segments::refresh_current(f, &cancel).map_err(segment_error)
             })
             .await?;
     }
