@@ -51,8 +51,10 @@ test.describe("Deutsch", () => {
     test.setTimeout(90_000);
     const { page } = alpha;
     await alpha.open();
-    await alpha.startFromHeader();
-    await alpha.waitCompleted();
+    const field = page.getByLabel("Start-URL");
+    await field.fill(alpha.startUrl);
+    await field.press("Enter");
+    await expect(page.getByTestId("crawl-phase")).toHaveText(/Completed|Abgeschlossen|Fertig/, { timeout: 30_000 });
     await alpha.invoke("settings.set", { patch: { aiApp: { previewEnabled: true } } });
     await expect.poll(async () => (await alpha.invoke<{ id: string }[]>("catalog.tabs")).some((t) => t.id === "AI Search")).toBe(true);
     const tab = page.getByRole("tablist", { name: /^(Data tabs|Daten-Tabs)$/ }).getByRole("tab", { name: "KI-Suche", exact: true });
