@@ -424,3 +424,31 @@ async fn finished_entry_stays_when_the_url_leaves_the_segment() {
     assert_eq!(c.get("Skipped (segment)"), Some(&14), "{c:?}");
     assert_eq!(c.get("Skipped (scope)"), Some(&3), "{c:?}");
 }
+
+// spec: AI-020 [M4]
+// M4-N01 Teil 5, Befund B1: Text einer Meldung ohne Frage-ID (Nachtrag 28.11.2026, Punkt (d): je Meldung die Frage und
+// der Text de/en); die Diagnosezeile nennt die Frage.
+#[test]
+fn notice_text_is_the_plain_hint_and_the_diagnostic_names_the_question() {
+    let segment = RunNotice::SegmentPending {
+        question: QUESTION.into(),
+        segment: SEGMENT.into(),
+    };
+    assert_eq!(segment.question(), QUESTION);
+    assert_eq!(segment.message_de(), SEGMENT_AFTER_CRAWL_DE);
+    assert_eq!(segment.message_en(), SEGMENT_AFTER_CRAWL_EN);
+    assert_eq!(
+        segment.diagnostic_de(),
+        format!("{QUESTION}: {SEGMENT_AFTER_CRAWL_DE}")
+    );
+    let image = RunNotice::ImageUnsupported {
+        question: "alt-fits".into(),
+    };
+    assert_eq!(image.question(), "alt-fits");
+    assert_eq!(image.message_de(), IMAGE_QUESTIONS_UNSUPPORTED_DE);
+    assert_eq!(image.message_en(), IMAGE_QUESTIONS_UNSUPPORTED_EN);
+    assert_eq!(
+        image.diagnostic_de(),
+        format!("alt-fits: {IMAGE_QUESTIONS_UNSUPPORTED_DE}")
+    );
+}

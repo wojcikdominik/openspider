@@ -75,29 +75,31 @@ impl RunNotice {
         }
     }
 
-    /// Meldung, deutsch.
+    /// Text der Meldung, deutsch – ohne Frage-ID (die steht in [`RunNotice::question`]; 08 AI-020, Nachtrag
+    /// 28.11.2026, Punkt (d) „je Meldung die Frage und der Text de/en“): für Segment-Fragen wörtlich der Hinweis
+    /// [`SEGMENT_AFTER_CRAWL_DE`], für Bildfragen [`items::IMAGE_QUESTIONS_UNSUPPORTED_DE`].
     pub fn message_de(&self) -> String {
         match self {
-            Self::ImageUnsupported { question } => {
-                format!("{question}: {}", items::IMAGE_QUESTIONS_UNSUPPORTED_DE)
-            }
-            Self::SegmentPending { question, .. } => {
-                format!("{question}: {SEGMENT_AFTER_CRAWL_DE}")
-            }
+            Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_DE.to_string(),
+            Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_DE.to_string(),
             Self::Invalid { message } => message.clone(),
         }
     }
 
-    /// Meldung, englisch.
+    /// Text der Meldung, englisch (ohne Frage-ID, siehe [`RunNotice::message_de`]).
     pub fn message_en(&self) -> String {
         match self {
-            Self::ImageUnsupported { question } => {
-                format!("{question}: {}", items::IMAGE_QUESTIONS_UNSUPPORTED_EN)
-            }
-            Self::SegmentPending { question, .. } => {
-                format!("{question}: {SEGMENT_AFTER_CRAWL_EN}")
-            }
+            Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_EN.to_string(),
+            Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_EN.to_string(),
             Self::Invalid { message } => message.clone(),
+        }
+    }
+
+    /// Diagnosezeile (deutsch) mit Frage-ID, z. B. für die Diagnose der KI-Warteschlange.
+    pub fn diagnostic_de(&self) -> String {
+        match self.question() {
+            "" => self.message_de(),
+            question => format!("{question}: {}", self.message_de()),
         }
     }
 
@@ -666,7 +668,7 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
     };
     notices.extend(held);
     for n in &notices {
-        super::note(format!("KI-Lauf ohne Einträge für {}", n.message_de()));
+        super::note(format!("KI-Lauf ohne Einträge für {}", n.diagnostic_de()));
     }
     let run_items = items_with_segments(&job.pages, &segments);
     let tools = Tools::new(env);
