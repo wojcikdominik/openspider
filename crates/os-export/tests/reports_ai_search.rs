@@ -60,7 +60,7 @@ async fn without_evaluation_the_report_warns_and_writes_only_the_header() {
 
 // spec: OUT-194 [M4]
 // Voraussetzung an der Crawl-Datei (Menü der App, Exportstapel): ohne Auswertung nicht verfügbar mit der Warnung, mit
-// gespeicherter Auswertung verfügbar. Ohne Datei (Export auf der Kommandozeile) gilt in 1.1 immer die Regel.
+// gespeicherter Auswertung verfügbar.
 #[tokio::test]
 async fn availability_follows_the_stored_evaluation() {
     let cfg = base_config();
@@ -73,10 +73,43 @@ async fn availability_follows_the_stored_evaluation() {
     assert!(ai_crawler_access_evaluated(&fx.file));
     let after = availability(REPORT_NAME, requires(), &fx.file, &cfg);
     assert!(after.enabled, "{:?}", after.reason);
-    assert_eq!(
-        requirement_warnings(REPORT_NAME, requires(), &cfg, &[]),
-        vec![WARNING.to_string()]
-    );
+    // Ohne Datei ist die Voraussetzung nicht prüfbar und meldet nichts (K4-88).
+    assert!(requirement_warnings(REPORT_NAME, requires(), &cfg, &[]).is_empty());
     // Andere Reports bleiben unberührt.
     assert!(availability("Redirects:All Redirects", &[], &fx.file, &cfg).enabled);
+}
+
+// spec: OUT-194 [M4]
+// Nachtrag 29.11.2026 (K4-88): Datei mit gespeicherter Auswertung → `--save-report` (Aufruf der Kommandozeile) schreibt
+// die Zeilen ohne Warnung.
+#[tokio::test]
+async fn with_a_stored_evaluation_the_report_has_rows_and_no_warning() {
+    let cfg = base_config();
+    let fx = crawl_fixture_from("ai/robots", "http://ai-mixed.test/", cfg.clone()).await;
+    let mut stored = empty_evaluation();
+    stored.rows.push(access::StoredRow {
+        host: "http://ai-mixed.test".into(),
+        token: "GPTBot".into(),
+        operator: "OpenAI".into(),
+        category: os_analyze::ai_search::catalog::Category::Training,
+        matched_group: "GPTBot".into(),
+        homepage_allowed: false,
+        blocked_urls: 3,
+        total_urls: 3,
+        blocked_pct: "100.00".into(),
+        access: "Blocked".into(),
+        matched_rule: "Disallow: /".into(),
+        matched_rule_line: Some(2),
+        note: String::new(),
+        note_kind: String::new(),
+    });
+    access::save(fx.file.conn(), &stored, &[]).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let r = save_report(&fx.file, &cfg, REPORT_NAME, tmp.path(), Format::Csv).unwrap();
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    assert!(r.files[0].warnings.is_empty(), "{:?}", r.files[0].warnings);
+    let t = Table::read(&r.files[0].path);
+    assert_eq!(t.rows.len(), 1);
+    assert_eq!(t.rows[0][t.col("Token")], "GPTBot");
+    assert_eq!(t.rows[0][t.col("Blocked %")], "100.00");
 }
