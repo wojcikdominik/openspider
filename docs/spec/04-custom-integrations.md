@@ -243,6 +243,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Ein gespeichertes Konfigurationsprofil enthält Integrationsoptionen und Metrikauswahl, aber keine Schlüssel/Tokens (Prüfung: Profil-Datei per `grep` auf den Testschlüssel → kein Treffer).
   - [ ] Sind PSI, GA4 und eine KI gleichzeitig verbunden und antwortet jeder Mock mit 2 s Latenz, überlappen sich laut Mock-Zeitstempeln Anfragen verschiedener Integrationen zeitlich (es gibt mindestens ein Intervall, in dem ≥ 2 Integrationen gleichzeitig offene Anfragen haben).
 - **Testfixture:** `fixture-apis` mit Endpunkten, die je nach Header `Authorization: Bearer good` → 200 bzw. `bad` → 401 liefern, plus Szenario `?scenario=hang` (antwortet nie); OpenRouter über `ai-mock` (08), DataForSEO über die Kontoprofile `mock-good`/`mock-bad` des DataForSEO-Mocks (Basic-Auth, 09); UI-Test verbindet nacheinander alle Einträge des jeweiligen Ausbaustands (6, 11 bzw. 12).
+- **Nachtrag 28.11.2026 (Entscheidung des Orchestrators, Klärung K4-58; übernommen aus 08 AI-009, Nachtrag 28.11.2026) – Ausbaustand Release 1.1:** Release 1.1 enthält aus M4 die vier KI-Anbieter Anthropic, OpenAI, OpenRouter und Ollama; Gemini (AI-007) folgt mit 1.2. Der Dialog führt in 1.1 unter „KI" deshalb vier Anbieter und insgesamt zehn Einträge; das Kriterium „fünf Anbieter …, also elf" und die Zahl 11 in der Testfixture gelten ab 1.2. Der UI-Test des Ausbaustands 1.1 verbindet zehn Einträge. Die Einträge unter „KI" und der Reiter „Konten" der KI-Einstellungen zeigen dieselbe Komponente (Paket M4-U03); Statusautomat, Test-Request und Ablageschema (INTEG-002) gelten unverändert.
 
 ### INTEG-002 Sichere Ablage von Zugangsdaten
 - **Priorität:** P0
@@ -1050,8 +1051,9 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 ### INTEG-083 Funktion abschaltbar
 - **Priorität:** P2
 - **Beschreibung:** Die Speicherung der Link-Pfade und die Positionsermittlung können abgeschaltet werden, um Speicher zu sparen und den Crawl zu beschleunigen.
-- **Eingaben/Konfiguration:** Checkbox „Link-Positionen speichern" (Standard: an).
+- **Eingaben/Konfiguration:** Checkbox „Link-Positionen speichern" (Standard: an). Konfigurationsschlüssel `link_positions.store` (bool, Standard `true`; CLI `--set link_positions.store=false`) **(OS-Festlegung)**.
 - **Ausgabe:** Spalten `Link Path`/`Link Position` leer.
+- **Umfang (OS-Festlegung):** betrifft die Linkzeilen (Inlinks/Outlinks und Link-Exporte), nicht die Bild-Instanzen (ONPAGE-172). Für einen ohne Pfade gespeicherten Crawl hat die Neuzuordnung nach INTEG-082 keine Pfade und ändert nichts; Einschalten nach dem Crawl erfordert einen Neucrawl.
 - **Akzeptanzkriterien:**
   - [ ] Bei deaktivierter Option sind beide Spalten leer und der Speicherumfang der Crawl-Datei kleiner als mit Option (Messung auf Fixture mit 1.000 Links).
   - [ ] Filter, die von Link-Positionen abhängen (z. B. „nur Content-Links"), zeigen einen Hinweis.
