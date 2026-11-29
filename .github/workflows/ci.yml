@@ -532,10 +532,28 @@ jobs:
         with:
           key: spec-coverage
 
+      # 29.11.2026: Der Job scheiterte dreimal an einem Tag am Plattenplatz des Runners (int/n01, int/m4-plan6): vier
+      # os-store-Testprogramme rot und danach `target/debug/os-parity: cannot execute binary file`. Die Testprogramme des
+      # Workspace belegen ohne Debuginfo inzwischen rund 81 GiB (841 Programme, os-app-Programme je rund 300 MiB). Wie im
+      # Job `ci` unter macOS laufen die Tests deshalb in zwei Teilen (erst os-app, dann der Rest); dazwischen und danach
+      # werden die Testprogramme gelöscht. Bibliotheken bleiben, es wird nichts doppelt gebaut; Umfang und Erwartungen der
+      # Tests sind unverändert (K2-63), `out.txt` enthält beide Teile hintereinander.
       - name: cargo test (Ausgabe in out.txt)
         run: |
           status=0
-          cargo test --workspace --exclude openspider-desktop --no-fail-fast --locked > out.txt 2>&1 || status=$?
+          free() { df -k /System/Volumes/Data | tail -n 1; }
+          drop_test_binaries() {
+            find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.dylib' ! -name '*.so' -delete || true
+            sleep 20
+            free
+          }
+          free
+          cargo test -p os-app --no-fail-fast --locked > out.txt 2>&1 || status=$?
+          free
+          drop_test_binaries
+          cargo test --workspace --exclude openspider-desktop --exclude os-app --no-fail-fast --locked >> out.txt 2>&1 || status=$?
+          free
+          drop_test_binaries
           tail -n 30 out.txt
           echo "cargo-test-exit=$status" >> "$GITHUB_STEP_SUMMARY"
           exit 0
