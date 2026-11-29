@@ -253,8 +253,18 @@ const META_WRITE: &str =
 
 // --- Abbruch nach dem ersten Schreibschritt -------------------------------------------------------------------------
 
-/// Autorisierer: bricht `cancel` ab, sobald die Zuordnung ihr `INSERT INTO url_segments` vorbereitet – zu diesem
-/// Zeitpunkt hat sie in ihrer Transaktion bereits die bisherige Zuordnung gelöscht.
+/// Wo der Autorisierer abbricht.
+struct CancelPoint {
+    token: CancelToken,
+    /// Erst beim Vorbereiten eines `INSERT` in diese Tabelle abbrechen …
+    table: &'static [u8],
+    /// … und erst, nachdem die Zuordnung ihr `INSERT INTO url_segments` vorbereitet hat (sonst `true` vorbelegt).
+    after_segments: std::sync::atomic::AtomicBool,
+}
+
+/// Autorisierer: bricht `token` ab, sobald die Zuordnung ein `INSERT` in `table` vorbereitet (bei `url_segments`: die
+/// bisherige Zuordnung ist in ihrer Transaktion schon gelöscht; bei `crawl_meta`: die neue Zuordnung ist geschrieben, die
+/// Definitionen `segments.definitions` werden gerade geschrieben).
 unsafe extern "C" fn cancel_on_insert(
     data: *mut c_void,
     action: c_int,
@@ -265,27 +275,40 @@ unsafe extern "C" fn cancel_on_insert(
 ) -> c_int {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if action == rusqlite::ffi::SQLITE_INSERT && !table.is_null() {
+            use std::sync::atomic::Ordering;
             // SAFETY: SQLite übergibt bei SQLITE_INSERT den Tabellennamen als C-Zeichenkette.
-            let table = unsafe { CStr::from_ptr(table) };
-            if table.to_bytes() == b"url_segments" {
-                // SAFETY: `data` ist der Zeiger aus `Box::into_raw` in `cancel_after_first_write`.
-                let token = unsafe { &*(data as *const CancelToken) };
-                token.cancel();
+            let table = unsafe { CStr::from_ptr(table) }.to_bytes();
+            // SAFETY: `data` ist der Zeiger aus `Box::into_raw` in `cancel_on_insert_into`.
+            let point = unsafe { &*(data as *const CancelPoint) };
+            if table == b"url_segments" {
+                point.after_segments.store(true, Ordering::SeqCst);
+            }
+            if table == point.table && point.after_segments.load(Ordering::SeqCst) {
+                point.token.cancel();
             }
         }
     }));
     rusqlite::ffi::SQLITE_OK
 }
 
-fn cancel_after_first_write(file: &CrawlFile) -> CancelToken {
+fn cancel_on_insert_into(file: &CrawlFile, table: &'static [u8]) -> CancelToken {
     let token = CancelToken::new();
-    let data = Box::into_raw(Box::new(token.clone())) as *mut c_void;
+    let point = CancelPoint {
+        token: token.clone(),
+        table,
+        after_segments: std::sync::atomic::AtomicBool::new(table == b"url_segments"),
+    };
+    let data = Box::into_raw(Box::new(point)) as *mut c_void;
     // SAFETY: gültige Verbindung; der Zeiger bleibt bis zum Ende des Prozesses gültig.
     let rc = unsafe {
         rusqlite::ffi::sqlite3_set_authorizer(file.conn().handle(), Some(cancel_on_insert), data)
     };
     assert_eq!(rc, rusqlite::ffi::SQLITE_OK);
     token
+}
+
+fn cancel_after_first_write(file: &CrawlFile) -> CancelToken {
+    cancel_on_insert_into(file, b"url_segments")
 }
 
 fn clear_authorizer(file: &CrawlFile) {
@@ -562,4 +585,49 @@ fn cancellation_after_the_first_write_keeps_the_previous_assignment_complete() {
     segments::refresh_current(&file, &CancelToken::new()).unwrap();
     assert_eq!(stored(&file)["Shop"], internal_containing(&file, "/blog/"));
     assert_consistent(&file);
+}
+
+// spec: CRAWL-134
+#[test]
+fn cancellation_between_assignment_and_definitions_keeps_both_old_in_one_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, file) = shop(dir.path());
+    let produkt = with_rules(&file, vec![segment("Shop", "Address", "/produkt/")]);
+    segments::reassign(&file, &produkt, &CancelToken::new()).unwrap();
+    let before = stored(&file);
+    let definitions = file.get_meta("segments.definitions").unwrap();
+    file.set_config(&with_rules(
+        &file,
+        vec![segment("Shop", "Address", "/blog/")],
+    ))
+    .unwrap();
+    drop(file);
+
+    // Frische Verbindung (keine zwischengespeicherten Anweisungen, der Autorisierer sieht jedes Vorbereiten). Abbruch
+    // genau zwischen den beiden Schreibschritten: neue Zuordnung in `url_segments` geschrieben, Definitionen noch nicht.
+    let writer = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+    let token = cancel_on_insert_into(&writer, b"crawl_meta");
+    let result = segments::refresh_if_stale(&writer, &writer.config().unwrap(), &token);
+    clear_authorizer(&writer);
+    assert!(
+        token.is_cancelled(),
+        "Abbruch nach dem Schreiben der Zuordnung"
+    );
+    assert!(
+        matches!(result, Err(SegmentError::Cancelled)),
+        "abgebrochen: {result:?}"
+    );
+
+    // Eine Lesetransaktion: Zuordnung und Definitionen gehören zum selben (alten) Stand.
+    let reader = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+    reader.conn().execute_batch("BEGIN DEFERRED").unwrap();
+    assert_eq!(stored(&reader), before, "alte Zuordnung vollständig");
+    assert_eq!(
+        reader.get_meta("segments.definitions").unwrap(),
+        definitions,
+        "alte Definitionen"
+    );
+    reader.conn().execute_batch("ROLLBACK").unwrap();
+    assert_consistent(&reader);
+    assert_eq!(config_values(&reader), ["/blog/"]);
 }
