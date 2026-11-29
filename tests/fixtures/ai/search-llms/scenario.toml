@@ -1,0 +1,22 @@
+# Fixture AI-123: llms.txt / llms-full.txt erkennen und prüfen (M4-S02). Spec-Pfad laut 08 AI-123 wäre
+# tests/fixtures/ai/llms/; das Paket besitzt tests/fixtures/ai/search-llms/ (Bericht M4-S02).
+# Virtuelle Hosts unter hosts/<host>/:
+#   llms-valid.test   gültige llms.txt (H1, Blockzitat, 2 H2-Abschnitte, ## Optional, 6 Links), llms-full.txt
+#   llms-links.test   Linkabgleich: gecrawlt, noindex, 404, relativ, nach robots.txt gesperrt, extern
+#   llms-404.test     ohne llms.txt (404)
+#   llms-html.test    llms.txt antwortet 200 mit HTML-Fehlerseite (Route unten)
+#   llms-big.test     llms-full.txt mit 60 MB (Route unten, erzeugt)
+#   llms-invalid-<befundcode>.test  je Befundcode eine llms.txt (Bindestriche statt Unterstriche)
+
+[[route]]
+path = "/llms.txt"
+host = "llms-html.test"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>Nicht gefunden</title></head><body><h1>Seite nicht gefunden</h1></body></html>"
+
+[[route]]
+path = "/llms-full.txt"
+host = "llms-big.test"
+content_type = "text/plain; charset=utf-8"
+body = "# Groß\n\n## Inhalt\n\nText.\n"
+body_size = 62914560

@@ -1,0 +1,20 @@
+# Beispiel-Website
+
+> Eine kleine Testseite für die llms.txt-Prüfung.
+
+Weitere Hinweise stehen in den Abschnitten unten.
+
+## Dokumentation
+
+- [Seite A](/docs/a.html): Einstieg
+- [Seite B](http://llms-valid.test:{{PORT}}/docs/b.html)
+
+## Blog
+
+- [Beitrag C](blog/c.html): relativer Link
+- [Beitrag D](/blog/d.html)
+
+## Optional
+
+- [Seite E](/e.html)
+- [Seite F](/f.html): verzichtbar
