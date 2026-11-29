@@ -20,11 +20,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use os_model::RobotsUnreachablePolicy;
 use os_store::{queries, StoreError};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::catalog::Category;
-use super::robots::{AccessNote, AccessReport, AccessRow, UrlBlocks, REPORT_COLUMNS};
+use super::robots::{Access, AccessNote, AccessReport, AccessRow, UrlBlocks, REPORT_COLUMNS};
 
 /// Name des Reports im Exportkatalog (OUT-194, `<Tab>:<Report>`; Name „AI Crawler Access“ aus AI-121).
 pub const REPORT_NAME: &str = "AI:AI Crawler Access";
@@ -80,6 +80,20 @@ pub fn column_sql(category: Category) -> Option<&'static str> {
     Some(INTERNAL_COLUMN_SQL[idx].1)
 }
 
+/// `Blocked %` einer Zeile (zwei Nachkommastellen). 08 AI-121, Nachtrag 29.11.2026 (Klärung K4-87): Bei
+/// `robots.txt Error` mit „Host als gesperrt behandeln“ ist der Host vollständig gesperrt, also immer `100.00` – auch
+/// ohne URL in der Grundmenge (bei dieser Einstellung crawlt der Crawl den Host nicht); `Blocked URLs` bleibt die Zahl
+/// der URLs der Grundmenge. Bei „Alles erlauben“ und in allen anderen Fällen gilt der Anteil der Grundmenge, ohne URL
+/// `0.00`. Unter `robots.txt Error` steht „Host als gesperrt behandeln“ für eine gesperrte Startseite
+/// (`super::robots::evaluate`).
+pub fn blocked_pct_display(row: &AccessRow) -> String {
+    if row.access == Access::RobotsTxtError && !row.homepage_allowed {
+        "100.00".to_string()
+    } else {
+        row.blocked_pct_display()
+    }
+}
+
 /// Eine gespeicherte Zeile des Reports „AI Crawler Access“ (Werte wie im Export).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,7 +137,7 @@ impl StoredRow {
             homepage_allowed: row.homepage_allowed,
             blocked_urls: row.blocked_urls,
             total_urls: row.total_urls,
-            blocked_pct: row.blocked_pct_display(),
+            blocked_pct: blocked_pct_display(row),
             access: row.access.as_str().to_string(),
             matched_rule: row.matched_rule_display(),
             matched_rule_line: row.matched_rule.as_ref().map(|r| r.line_no),
@@ -201,9 +215,11 @@ impl StoredAccess {
     }
 }
 
-/// Speichert Ergebnis und Sperren je URL (ersetzt eine frühere Auswertung vollständig, eine Transaktion).
+/// Speichert Ergebnis und Sperren je URL (ersetzt eine frühere Auswertung vollständig, eine Transaktion
+/// `BEGIN IMMEDIATE`). Nimmt eine geteilte Verbindung, damit auch der Analyse-Teilschritt „AI Search“ (eigene
+/// Verbindung je Schritt, M4-S02b) speichern kann; `conn` darf nicht schon in einer Transaktion sein.
 pub fn save(
-    conn: &mut Connection,
+    conn: &Connection,
     stored: &StoredAccess,
     urls: &[UrlBlocks],
 ) -> Result<(), StoreError> {
@@ -221,7 +237,7 @@ pub fn save(
             }
         }
     }
-    let tx = conn.transaction()?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     let existing = read_flags(&tx)?;
     let mut changed: BTreeSet<i64> = BTreeSet::new();
     {
