@@ -543,6 +543,10 @@ test.describe("B4-ENTER Kopfzeile", () => {
         const w = window as unknown as { __keys: { key: string; composing: boolean; keyCode: number; prevented: boolean }[] };
         w.__keys = [];
         document.addEventListener("keydown", (e) => { const t = e.target; if (t instanceof HTMLInputElement) setTimeout(() => w.__keys.push({ key: e.key, composing: e.isComposing, keyCode: e.keyCode, prevented: e.defaultPrevented })); }, true);
+        // Composition protocol of the field: the commit below must be observed as finished before the next Enter.
+        const c = window as unknown as { __compositions: string[] };
+        c.__compositions = [];
+        for (const type of ["compositionstart", "compositionend"]) document.addEventListener(type, () => c.__compositions.push(type), true);
       });
       const cdp = await page.context().newCDPSession(page);
       const text = `${site.base}/fast/s1`;
@@ -559,8 +563,16 @@ test.describe("B4-ENTER Kopfzeile", () => {
       expect((await snapshot(page)).crawlId).toBeNull();
       await cdp.send("Input.insertText", { text });
       await expect(field).toHaveValue(text);
+      // The field already holds the text since imeSetComposition; the commit is only done once the page saw compositionend.
+      // An Enter before that belongs to the composition and must not start (UI-113), so wait for the observed end.
+      await expect.poll(async () => page.evaluate(() => (window as unknown as { __compositions: string[] }).__compositions.slice(-1)[0]),
+        "the commit ends the composition").toBe("compositionend");
+      const before = (await page.evaluate(() => (window as unknown as { __keys: unknown[] }).__keys)).length;
       await page.keyboard.press("Enter");
-      await expect.poll(async () => pathOf((await snapshot(page)).startUrl)).toBe("/fast/s1");
+      // The log entry of this Enter shows whether a missing start was an IME keystroke (composing/229) or a plain Enter.
+      await expect.poll(async () => page.evaluate((n) => (window as unknown as { __keys: { key: string }[] }).__keys.slice(n).some((k) => k.key === "Enter"), before)).toBe(true);
+      const enter = await page.evaluate((n) => (window as unknown as { __keys: unknown[] }).__keys.slice(n), before);
+      await expect.poll(async () => pathOf((await snapshot(page)).startUrl), `keydown log of the committing Enter: ${JSON.stringify(enter)}`).toBe("/fast/s1");
     } finally { await site.stop(); }
   });
 });
