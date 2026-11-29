@@ -149,3 +149,69 @@ Kein Manifest, kein Lockfile, keine neue Abhängigkeit, `os-store` unverändert.
 - `sidebar.segments` in einer nur lesend geöffneten Sitzung zeigt weiter die gespeicherte Zuordnung (kann nicht
   zuordnen).
 - Voller Workspace-Lauf: über die CI.
+
+## Nacharbeit 29.11.
+
+Befund der unabhängigen Abnahme: `sidebar.segments` las über `ReadPool::run_with` ohne Lesetransaktion. Prüfung
+`rules_changed` (zwei Abfragen) und Statistik (Gesamtzahl, je Segment Bitmap und Gruppierung, „Kein Segment“) liefen auf
+verschiedenen Ständen. Schreibt eine Zuordnung dazwischen, galt „Summe der Segmentzähler + Kein Segment = interne URLs“
+(CRAWL-134) für diesen Aufruf nicht. Außerdem konnte `rules_changed` Regeln und Definitionen aus zwei Ständen sehen und
+grundlos über die Warteschlange neu zuordnen.
+
+### Änderung
+
+- `crates/os-app/src/commands/segment.rs`, `sidebar`: `run_with(key, ctx.cancel, …)` → `run_snapshot(key, …)`. Prüfung und
+  Statistik laufen in einem `BEGIN DEFERRED … ROLLBACK` (`pool.rs` Z. 224 ff.). Der Abbruch wirkt weiter: `dispatch` setzt
+  `ctx.cancel` als Marke des Aufrufs (`runtime/mod.rs` Z. 437–442, `with_cancel`), `run_snapshot` liest sie über
+  `current_cancel()`, prüft sie vor dem Start und registriert den Interrupt der Verbindung.
+- Dieselbe Ein-Zeilen-Umstellung in `segment.rs`, `preview`: Die Regelauswertung der Vorschau besteht ebenfalls aus
+  mehreren Abfragen auf URL-Fakten. Die Marke ist dort das Token der Operation (`Ops::spawn` läuft unter
+  `with_cancel(token)`, `ops.rs` Z. 193–208), also dasselbe, das vorher an `run_with` ging.
+
+### Weitere Segment-Lesewege mit derselben Schwäche (nicht in `segment.rs`, nicht geändert)
+
+- `crates/os-app/src/commands/sidebar_ext.rs` `site_structure` mit Segmentfilter: `run_with` →
+  `aggregates::scoped::collect` (mehrere Abfragen über `SegmentFilter::population_sql`), ohne Lesetransaktion.
+- `crates/os-export/src/segment.rs` (Exporte je Segment, OUT-011/OUT-130) und `os-export/src/reports/sidebar.rs`: keine
+  eigene Lesetransaktion in den Funktionen. Ob die Aufrufer (App-Export, CLI) eine öffnen, habe ich nicht geprüft.
+- Nicht betroffen: `os-analyze/src/graph/load.rs` liest in einer Transaktion (`tx.prepare`). Die Tabellenansichten
+  (`os-app/src/views`) arbeiten mit versionierten Sitzungen; das habe ich nicht vertieft geprüft.
+
+### Test
+
+`crates/os-app/tests/segment_sidebar_snapshot.rs::sidebar_counts_come_from_one_assignment_while_another_connection_reassigns`
+(`// spec: CRAWL-134`, Fixture `tests/fixtures/ai/site/`). Deterministisch geht es ohne Eingriff in fremde Dateien nicht.
+Ein Haken zwischen zwei Abfragen der Statistik bräuchte eine Stelle im Lese-Pool (`pool.rs`) oder in
+`os_analyze::segments::statistics`, an die der Test nicht herankommt. Gebaut ist der bestmögliche Test:
+
+- Eine zweite Verbindung ordnet ununterbrochen abwechselnd mit vertauschten Regeln zu. Einmal ist A = `/products/` und
+  B = `/guides/`, einmal umgekehrt. Jeder Stand hat dieselbe Summe 33, die Mischung zweier Stände nicht (5 + 5 oder
+  3 + 3).
+- Währenddessen wird die Seitenleiste 200-mal abgefragt.
+- Fehlbefund sind gemischte Summen und gescheiterte Aufrufe.
+
+Mit Schnappschuss ist ein gemischter Aufruf ausgeschlossen, die Richtung „grün“ ist also deterministisch. Ohne
+Schnappschuss ist ein Fehlbefund sehr wahrscheinlich, aber nicht garantiert.
+
+Rot gegen `a8044056`, 3 von 3 Läufen:
+
+| Lauf | gescheiterte Aufrufe | gemischte Summen | Beispiel |
+|---|---|---|---|
+| 1 | 7 | 1 | `[("A", 5), ("B", 5), (null, 25)]` |
+| 2 | 9 | 4 | `[("A", 3), ("B", 3), (null, 25)]` |
+| 3 | 13 | 1 | – |
+
+Die gescheiterten Aufrufe melden `err-db-busy`, „database is locked“: `rules_changed` sah Regeln und Definitionen aus zwei
+Ständen und ordnete grundlos über die Warteschlange neu zu. Diese Neuzuordnung scheiterte am Dauerschreiber nach 5 s.
+
+Grün mit der Änderung: 5 von 5 Läufen (dazu 3 weitere im ersten Durchgang).
+
+### Läufe (Mac mini, `--locked`)
+
+| Lauf | Ergebnis |
+|---|---|
+| `cargo fmt --all --check` | 0 |
+| `cargo clippy -p os-analyze -p os-app --all-targets --locked -- -D warnings` | 0 |
+| `cargo test -p os-app --locked --no-fail-fast` (vollständig) | 970 passed, 0 failed, 7 ignored |
+
+Bestehende Tests unverändert.
