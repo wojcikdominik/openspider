@@ -238,7 +238,7 @@ async fn shadowed_profile_entry_is_its_own_notice_kind() {
     }
     let notes = os_ai::run::notes();
     let line = format!("{PAGE_TYPE}: {PROFILE_ENTRY_SHADOWED_DE}");
-    assert!(notes.iter().any(|n| *n == line), "{notes:?}");
+    assert!(notes.contains(&line), "{notes:?}");
     assert!(
         !notes
             .iter()
