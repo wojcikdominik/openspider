@@ -315,8 +315,9 @@ fn every_tab_is_a_real_definition_or_a_marked_stub() {
     // Alle 15 neuen Tabs sind in M2-F02 Stubs; die 16 Tabs von M1 sind echte Definitionen.
     // M2-D01 implements Meta Keywords; M2-D05 Pagination, M2-D14 Custom Search, M2-I03 Search Console, M2-I04 PageSpeed, M2-I02 Analytics.
     // M2-I05 ersetzt den Link-Metrics-Stub (K2-60, INTEG-151). M4-V01 setzt AI Suggestions um.
+    // M4-S02b (K4-77, E20): AI Search ist kein Stub-Tab mehr (3 → 2: AI, AI Decisions).
     assert_eq!(
-        stubs, 3,
+        stubs, 2,
         "Stub-Tabs (Structured Data: M2-D09, Validation: M2-D10, Custom Extraction: M2-D15)"
     );
 }
@@ -346,7 +347,8 @@ fn stub_filters_are_marked_by_predicate_zero_and_never_all() {
         .filter(|(_, id, ..)| !id.eq_ignore_ascii_case("All"))
         .count();
     // M4-V01: die neun Filter von AI Suggestions außer `All` sind umgesetzt (27 − 9 = 18 M4-Stubs).
-    assert_eq!(stub_filters + real_new, m2_without_all + 18);
+    // M4-S02b (K4-77, E20): die vier llms.txt-Filter von AI Search sind umgesetzt (18 − 4 = 14 M4-Stubs).
+    assert_eq!(stub_filters + real_new, m2_without_all + 14);
     assert!(stub_filters > 0);
 }
 

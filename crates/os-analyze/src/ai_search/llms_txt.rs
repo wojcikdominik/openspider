@@ -51,7 +51,7 @@ pub const AREA_COLUMNS: [&str; 14] = [
 ];
 
 /// Filter des Tabs „AI Search“ zu llms.txt mit ihrer Marke in `url_flags` (an der Host-Zeile, siehe [`host_row`]) und
-/// dem SQL-Prädikat über `u`. Die Prädikate sind fertig, im Tab aber noch Platzhalter (Bericht M4-S02, Meldung 1).
+/// dem SQL-Prädikat über `u`; der Tab (`tabs::ai_search`) verwendet sie (M4-S02b, Klärung K4-77).
 pub const LLMS_FILTERS: [(&str, &str, &str); 4] = [
     (
         "Missing llms.txt",
@@ -792,12 +792,18 @@ pub fn internal_origins(conn: &Connection) -> Result<Vec<String>, StoreError> {
         .map_err(StoreError::from)
 }
 
-/// Host-Zeile eines Origins für die llms.txt-Filter: die Startseite `<origin>/`, sonst die erste gecrawlte interne
-/// HTML-URL des Origins (kleinste Kennung); `None` ohne beides.
+/// Host-Zeile eines Origins für die llms.txt-Filter (08 AI-123, Nachtrag 29.11.2026, Klärung K4-77): die Startseite
+/// `<origin>/`, wenn sie zur Grundmenge des Tabs „AI Search“ gehört (`tabs::ai_search::POPULATION`, gecrawlte interne
+/// HTML-URLs), sonst die URL der Grundmenge dieses Origins mit der kleinsten Kennung; `None` ohne solche URL (der Host
+/// erscheint dann nur im Bereich „llms.txt“).
 pub fn host_row(conn: &Connection, origin: &str) -> Result<Option<i64>, StoreError> {
+    let population = crate::tabs::ai_search::POPULATION;
     let root: Option<i64> = conn
         .query_row(
-            "SELECT id FROM urls WHERE url = ?1 OR url = ?2 ORDER BY id LIMIT 1",
+            &format!(
+                "SELECT u.id FROM urls u WHERE (u.url = ?1 OR u.url = ?2) AND {population} \
+                 ORDER BY u.id LIMIT 1"
+            ),
             params![format!("{origin}/"), origin],
             |r| r.get(0),
         )
@@ -807,8 +813,9 @@ pub fn host_row(conn: &Connection, origin: &str) -> Result<Option<i64>, StoreErr
     }
     Ok(conn
         .query_row(
-            "SELECT id FROM urls WHERE origin = ?1 AND is_internal = 1 AND content_class = 'HTML' \
-             ORDER BY id LIMIT 1",
+            &format!(
+                "SELECT u.id FROM urls u WHERE u.origin = ?1 AND {population} ORDER BY u.id LIMIT 1"
+            ),
             params![origin],
             |r| r.get(0),
         )
