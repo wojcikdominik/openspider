@@ -81,6 +81,9 @@ export function useAiTabsSync(): void {
     // Jede Änderung der Tab-Leiste (auch ein Laden aus anderem Anlass) darf keine verwaisten KI-Tabs hinterlassen.
     const offTabs = useTabs.subscribe((s, prev) => {
       if (s.catalog !== prev.catalog || s.order !== prev.order || s.active !== prev.active) pruneStaleAiTabs();
+      // fix ai-preview-stale: Wechselt der Schalter, bevor die Tab-Leiste geladen ist, überspringt `sync` das Laden; das erste
+      // Laden kann den Katalog von vor dem Schalter liefern. Nach dem ersten Laden deshalb einmal gegen den Schalter prüfen.
+      if (s.loaded && !prev.loaded) void sync();
     });
     pruneStaleAiTabs();
     return () => {

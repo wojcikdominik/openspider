@@ -239,7 +239,9 @@ jobs:
         # Erst nach belegter Laufzeit < 15 min auf allen Zielplattformen auf 15 zurücksetzen. Einschließlich Doctests.
         # macOS: zwei Teile mit 10 und 40 min (zusammen unverändert 50 min). Erster Lauf mit der Aufteilung (27.11., 5b9a4e74):
         # os-app 6 min; der Rest lief bei 25 min ohne roten Test in die damalige Grenze von 25 min (os-mcp noch offen).
-        timeout-minutes: ${{ runner.os == 'macOS' && 10 || 50 }}
+        # 29.11.2026: Aufteilung 14 und 36 min (Summe unverändert 50 min). Nach dem Merge von N01 lief os-app auf main
+        # (acd0db47) ohne roten Test in die 10 min (28.11.: 8,7 min); Teil 2 braucht 32–33 min.
+        timeout-minutes: ${{ runner.os == 'macOS' && 14 || 50 }}
         # --no-fail-fast: Ein roter Test verdeckt sonst alle Testbinaries dahinter (10.11.: Windows).
         # 27.11.2026: Unter Windows liegt die reine Testausführung der ganzen Suite bei 44–50 min (26.11.: 2 900 s Summe der
         # Testprogramme) und lief zweimal in die Grenze, ohne dass ein Test hing. Die Grenze bleibt; die Windows-Tests sind
@@ -269,7 +271,7 @@ jobs:
 
       - name: "Rust tests, Teil 2 (macOS)"
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        timeout-minutes: 40
+        timeout-minutes: 36
         run: cargo test --workspace --locked --no-fail-fast --exclude os-app
 
       - name: "Plattenplatz: Tiefststand bis nach den Rust-Tests (macOS, Diagnose)"
