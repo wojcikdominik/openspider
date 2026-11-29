@@ -1,0 +1,2233 @@
+{
+  "home": {
+    "page_type": {
+      "type": "choice",
+      "choice": "homepage",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.9
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "navigational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.1475
+        },
+        {
+          "value": "navigational",
+          "probability": 0.41
+        },
+        {
+          "value": "commercial",
+          "probability": 0.1475
+        },
+        {
+          "value": "transactional",
+          "probability": 0.1475
+        },
+        {
+          "value": "unclear",
+          "probability": 0.1475
+        }
+      ],
+      "confidence": 0.41
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "category-1": {
+    "page_type": {
+      "type": "choice",
+      "choice": "category",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.9
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "commercial",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.04
+        },
+        {
+          "value": "navigational",
+          "probability": 0.04
+        },
+        {
+          "value": "commercial",
+          "probability": 0.84
+        },
+        {
+          "value": "transactional",
+          "probability": 0.04
+        },
+        {
+          "value": "unclear",
+          "probability": 0.04
+        }
+      ],
+      "confidence": 0.84
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "category-2": {
+    "page_type": {
+      "type": "choice",
+      "choice": "category",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.9
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "commercial",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.04
+        },
+        {
+          "value": "navigational",
+          "probability": 0.04
+        },
+        {
+          "value": "commercial",
+          "probability": 0.84
+        },
+        {
+          "value": "transactional",
+          "probability": 0.04
+        },
+        {
+          "value": "unclear",
+          "probability": 0.04
+        }
+      ],
+      "confidence": 0.84
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "category-3": {
+    "page_type": {
+      "type": "choice",
+      "choice": "category",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.9
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "commercial",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.04
+        },
+        {
+          "value": "navigational",
+          "probability": 0.04
+        },
+        {
+          "value": "commercial",
+          "probability": 0.84
+        },
+        {
+          "value": "transactional",
+          "probability": 0.04
+        },
+        {
+          "value": "unclear",
+          "probability": 0.04
+        }
+      ],
+      "confidence": 0.84
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "product-1": {
+    "search_intent": {
+      "type": "choice",
+      "choice": "transactional",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.025
+        },
+        {
+          "value": "navigational",
+          "probability": 0.025
+        },
+        {
+          "value": "commercial",
+          "probability": 0.025
+        },
+        {
+          "value": "transactional",
+          "probability": 0.9
+        },
+        {
+          "value": "unclear",
+          "probability": 0.025
+        }
+      ],
+      "confidence": 0.9
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "product-2": {
+    "page_type": {
+      "type": "choice",
+      "choice": "product",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.9
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "transactional",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.025
+        },
+        {
+          "value": "navigational",
+          "probability": 0.025
+        },
+        {
+          "value": "commercial",
+          "probability": 0.025
+        },
+        {
+          "value": "transactional",
+          "probability": 0.9
+        },
+        {
+          "value": "unclear",
+          "probability": 0.025
+        }
+      ],
+      "confidence": 0.9
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "product-3": {
+    "page_type": {
+      "type": "choice",
+      "choice": "product",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.9
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "transactional",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.025
+        },
+        {
+          "value": "navigational",
+          "probability": 0.025
+        },
+        {
+          "value": "commercial",
+          "probability": 0.025
+        },
+        {
+          "value": "transactional",
+          "probability": 0.9
+        },
+        {
+          "value": "unclear",
+          "probability": 0.025
+        }
+      ],
+      "confidence": 0.9
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "product-4": {
+    "page_type": {
+      "type": "choice",
+      "choice": "product",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.9
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "transactional",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.025
+        },
+        {
+          "value": "navigational",
+          "probability": 0.025
+        },
+        {
+          "value": "commercial",
+          "probability": 0.025
+        },
+        {
+          "value": "transactional",
+          "probability": 0.9
+        },
+        {
+          "value": "unclear",
+          "probability": 0.025
+        }
+      ],
+      "confidence": 0.9
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "product-5": {
+    "page_type": {
+      "type": "choice",
+      "choice": "product",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.9
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "transactional",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.03
+        },
+        {
+          "value": "navigational",
+          "probability": 0.03
+        },
+        {
+          "value": "commercial",
+          "probability": 0.03
+        },
+        {
+          "value": "transactional",
+          "probability": 0.88
+        },
+        {
+          "value": "unclear",
+          "probability": 0.03
+        }
+      ],
+      "confidence": 0.88
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.06
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "guide-1": {
+    "page_type": {
+      "type": "choice",
+      "choice": "article",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.9
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "informational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.92
+        },
+        {
+          "value": "navigational",
+          "probability": 0.02
+        },
+        {
+          "value": "commercial",
+          "probability": 0.02
+        },
+        {
+          "value": "transactional",
+          "probability": 0.02
+        },
+        {
+          "value": "unclear",
+          "probability": 0.02
+        }
+      ],
+      "confidence": 0.92
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "guide-2": {
+    "page_type": {
+      "type": "choice",
+      "choice": "article",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.9
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "informational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.92
+        },
+        {
+          "value": "navigational",
+          "probability": 0.02
+        },
+        {
+          "value": "commercial",
+          "probability": 0.02
+        },
+        {
+          "value": "transactional",
+          "probability": 0.02
+        },
+        {
+          "value": "unclear",
+          "probability": 0.02
+        }
+      ],
+      "confidence": 0.92
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "guide-3": {
+    "page_type": {
+      "type": "choice",
+      "choice": "article",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.9
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "informational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.92
+        },
+        {
+          "value": "navigational",
+          "probability": 0.02
+        },
+        {
+          "value": "commercial",
+          "probability": 0.02
+        },
+        {
+          "value": "transactional",
+          "probability": 0.02
+        },
+        {
+          "value": "unclear",
+          "probability": 0.02
+        }
+      ],
+      "confidence": 0.92
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "health": {
+    "page_type": {
+      "type": "choice",
+      "choice": "article",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.9
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "informational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.9
+        },
+        {
+          "value": "navigational",
+          "probability": 0.025
+        },
+        {
+          "value": "commercial",
+          "probability": 0.025
+        },
+        {
+          "value": "transactional",
+          "probability": 0.025
+        },
+        {
+          "value": "unclear",
+          "probability": 0.025
+        }
+      ],
+      "confidence": 0.9
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "contact": {
+    "page_type": {
+      "type": "choice",
+      "choice": "contact",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.9
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "navigational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.0275
+        },
+        {
+          "value": "navigational",
+          "probability": 0.89
+        },
+        {
+          "value": "commercial",
+          "probability": 0.0275
+        },
+        {
+          "value": "transactional",
+          "probability": 0.0275
+        },
+        {
+          "value": "unclear",
+          "probability": 0.0275
+        }
+      ],
+      "confidence": 0.89
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "legal": {
+    "page_type": {
+      "type": "choice",
+      "choice": "legal",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.9
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "navigational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.05
+        },
+        {
+          "value": "navigational",
+          "probability": 0.8
+        },
+        {
+          "value": "commercial",
+          "probability": 0.05
+        },
+        {
+          "value": "transactional",
+          "probability": 0.05
+        },
+        {
+          "value": "unclear",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.8
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "soft-404": {
+    "page_type": {
+      "type": "choice",
+      "choice": "error",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.011538
+        },
+        {
+          "value": "category",
+          "probability": 0.011538
+        },
+        {
+          "value": "product",
+          "probability": 0.011538
+        },
+        {
+          "value": "article",
+          "probability": 0.011538
+        },
+        {
+          "value": "landing",
+          "probability": 0.011538
+        },
+        {
+          "value": "local",
+          "probability": 0.011538
+        },
+        {
+          "value": "contact",
+          "probability": 0.011538
+        },
+        {
+          "value": "about",
+          "probability": 0.011538
+        },
+        {
+          "value": "legal",
+          "probability": 0.011538
+        },
+        {
+          "value": "search-results",
+          "probability": 0.011538
+        },
+        {
+          "value": "account",
+          "probability": 0.011538
+        },
+        {
+          "value": "media",
+          "probability": 0.011538
+        },
+        {
+          "value": "error",
+          "probability": 0.85
+        },
+        {
+          "value": "other",
+          "probability": 0.011538
+        }
+      ],
+      "confidence": 0.85
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "unclear",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.0625
+        },
+        {
+          "value": "navigational",
+          "probability": 0.0625
+        },
+        {
+          "value": "commercial",
+          "probability": 0.0625
+        },
+        {
+          "value": "transactional",
+          "probability": 0.0625
+        },
+        {
+          "value": "unclear",
+          "probability": 0.75
+        }
+      ],
+      "confidence": 0.75
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.91
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "placeholder": {
+    "page_type": {
+      "type": "choice",
+      "choice": "error",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.011538
+        },
+        {
+          "value": "category",
+          "probability": 0.011538
+        },
+        {
+          "value": "product",
+          "probability": 0.011538
+        },
+        {
+          "value": "article",
+          "probability": 0.011538
+        },
+        {
+          "value": "landing",
+          "probability": 0.011538
+        },
+        {
+          "value": "local",
+          "probability": 0.011538
+        },
+        {
+          "value": "contact",
+          "probability": 0.011538
+        },
+        {
+          "value": "about",
+          "probability": 0.011538
+        },
+        {
+          "value": "legal",
+          "probability": 0.011538
+        },
+        {
+          "value": "search-results",
+          "probability": 0.011538
+        },
+        {
+          "value": "account",
+          "probability": 0.011538
+        },
+        {
+          "value": "media",
+          "probability": 0.011538
+        },
+        {
+          "value": "error",
+          "probability": 0.85
+        },
+        {
+          "value": "other",
+          "probability": 0.011538
+        }
+      ],
+      "confidence": 0.85
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "unclear",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.05
+        },
+        {
+          "value": "navigational",
+          "probability": 0.05
+        },
+        {
+          "value": "commercial",
+          "probability": 0.05
+        },
+        {
+          "value": "transactional",
+          "probability": 0.05
+        },
+        {
+          "value": "unclear",
+          "probability": 0.8
+        }
+      ],
+      "confidence": 0.8
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.88
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "wrong-title": {
+    "page_type": {
+      "type": "choice",
+      "choice": "other",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.011538
+        },
+        {
+          "value": "category",
+          "probability": 0.011538
+        },
+        {
+          "value": "product",
+          "probability": 0.011538
+        },
+        {
+          "value": "article",
+          "probability": 0.011538
+        },
+        {
+          "value": "landing",
+          "probability": 0.011538
+        },
+        {
+          "value": "local",
+          "probability": 0.011538
+        },
+        {
+          "value": "contact",
+          "probability": 0.011538
+        },
+        {
+          "value": "about",
+          "probability": 0.011538
+        },
+        {
+          "value": "legal",
+          "probability": 0.011538
+        },
+        {
+          "value": "search-results",
+          "probability": 0.011538
+        },
+        {
+          "value": "account",
+          "probability": 0.011538
+        },
+        {
+          "value": "media",
+          "probability": 0.011538
+        },
+        {
+          "value": "error",
+          "probability": 0.011538
+        },
+        {
+          "value": "other",
+          "probability": 0.85
+        }
+      ],
+      "confidence": 0.85
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "commercial",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.085
+        },
+        {
+          "value": "navigational",
+          "probability": 0.085
+        },
+        {
+          "value": "commercial",
+          "probability": 0.66
+        },
+        {
+          "value": "transactional",
+          "probability": 0.085
+        },
+        {
+          "value": "unclear",
+          "probability": 0.085
+        }
+      ],
+      "confidence": 0.66
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.08
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "wrong-description": {
+    "page_type": {
+      "type": "choice",
+      "choice": "other",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.011538
+        },
+        {
+          "value": "category",
+          "probability": 0.011538
+        },
+        {
+          "value": "product",
+          "probability": 0.011538
+        },
+        {
+          "value": "article",
+          "probability": 0.011538
+        },
+        {
+          "value": "landing",
+          "probability": 0.011538
+        },
+        {
+          "value": "local",
+          "probability": 0.011538
+        },
+        {
+          "value": "contact",
+          "probability": 0.011538
+        },
+        {
+          "value": "about",
+          "probability": 0.011538
+        },
+        {
+          "value": "legal",
+          "probability": 0.011538
+        },
+        {
+          "value": "search-results",
+          "probability": 0.011538
+        },
+        {
+          "value": "account",
+          "probability": 0.011538
+        },
+        {
+          "value": "media",
+          "probability": 0.011538
+        },
+        {
+          "value": "error",
+          "probability": 0.011538
+        },
+        {
+          "value": "other",
+          "probability": 0.85
+        }
+      ],
+      "confidence": 0.85
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "commercial",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.07
+        },
+        {
+          "value": "navigational",
+          "probability": 0.07
+        },
+        {
+          "value": "commercial",
+          "probability": 0.72
+        },
+        {
+          "value": "transactional",
+          "probability": 0.07
+        },
+        {
+          "value": "unclear",
+          "probability": 0.07
+        }
+      ],
+      "confidence": 0.72
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.1
+    }
+  },
+  "english": {
+    "page_type": {
+      "type": "choice",
+      "choice": "article",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.9
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "informational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.86
+        },
+        {
+          "value": "navigational",
+          "probability": 0.035
+        },
+        {
+          "value": "commercial",
+          "probability": 0.035
+        },
+        {
+          "value": "transactional",
+          "probability": 0.035
+        },
+        {
+          "value": "unclear",
+          "probability": 0.035
+        }
+      ],
+      "confidence": 0.86
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "french": {
+    "page_type": {
+      "type": "choice",
+      "choice": "article",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.9
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.007692
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "informational",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.86
+        },
+        {
+          "value": "navigational",
+          "probability": 0.035
+        },
+        {
+          "value": "commercial",
+          "probability": 0.035
+        },
+        {
+          "value": "transactional",
+          "probability": 0.035
+        },
+        {
+          "value": "unclear",
+          "probability": 0.035
+        }
+      ],
+      "confidence": 0.86
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "search": {
+    "page_type": {
+      "type": "choice",
+      "choice": "search-results",
+      "probabilities": [
+        {
+          "value": "homepage",
+          "probability": 0.007692
+        },
+        {
+          "value": "category",
+          "probability": 0.007692
+        },
+        {
+          "value": "product",
+          "probability": 0.007692
+        },
+        {
+          "value": "article",
+          "probability": 0.007692
+        },
+        {
+          "value": "landing",
+          "probability": 0.007692
+        },
+        {
+          "value": "local",
+          "probability": 0.007692
+        },
+        {
+          "value": "contact",
+          "probability": 0.007692
+        },
+        {
+          "value": "about",
+          "probability": 0.007692
+        },
+        {
+          "value": "legal",
+          "probability": 0.007692
+        },
+        {
+          "value": "search-results",
+          "probability": 0.9
+        },
+        {
+          "value": "account",
+          "probability": 0.007692
+        },
+        {
+          "value": "media",
+          "probability": 0.007692
+        },
+        {
+          "value": "error",
+          "probability": 0.007692
+        },
+        {
+          "value": "other",
+          "probability": 0.007692
+        }
+      ],
+      "confidence": 0.9
+    },
+    "search_intent": {
+      "type": "choice",
+      "choice": "commercial",
+      "probabilities": [
+        {
+          "value": "informational",
+          "probability": 0.075
+        },
+        {
+          "value": "navigational",
+          "probability": 0.075
+        },
+        {
+          "value": "commercial",
+          "probability": 0.7
+        },
+        {
+          "value": "transactional",
+          "probability": 0.075
+        },
+        {
+          "value": "unclear",
+          "probability": 0.075
+        }
+      ],
+      "confidence": 0.7
+    },
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    },
+    "title_matches_content": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "meta_description_matches_content": {
+      "type": "predicate",
+      "probability": 0.93
+    }
+  },
+  "noindex": {
+    "soft_404": {
+      "type": "predicate",
+      "probability": 0.04
+    }
+  }
+}

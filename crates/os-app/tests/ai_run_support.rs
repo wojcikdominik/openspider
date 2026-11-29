@@ -101,8 +101,12 @@ pub fn question(rel: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(repo(rel)).unwrap()).unwrap()
 }
 
+/// Seitentyp-Frage der D01-Fixtures als Profileintrag mit der `id` `t-page-type`: Die `id` `page-type` gehört der
+/// Systemfrage AI-050, die bei gleicher `id` gewinnt (08 AI-031, Nachtrag 29.11.2026, K4-63; Umbenennung M4-D01b).
 pub fn page_type() -> Value {
-    question("tests/fixtures/ai/decisions/questions/valid/page-type.question.json")
+    let mut q = question("tests/fixtures/ai/decisions/questions/valid/page-type.question.json");
+    q["id"] = Value::from("t-page-type");
+    q
 }
 
 pub fn with_questions(cfg: &mut CrawlConfig, questions: &[Value]) {
@@ -210,7 +214,7 @@ pub fn iso(offset_ms: i64) -> String {
 
 pub fn counts(path: &Path) -> std::collections::BTreeMap<String, u64> {
     let f = CrawlFile::open(path, OpenMode::ReadOnly).unwrap();
-    os_store::ai::answers::status_counts(f.conn(), "page-type", "1.0.0").unwrap()
+    os_store::ai::answers::status_counts(f.conn(), "t-page-type", "1.0.0").unwrap()
 }
 
 pub fn logged(path: &Path) -> i64 {

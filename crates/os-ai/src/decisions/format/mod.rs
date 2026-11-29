@@ -189,6 +189,9 @@ impl InputSpec {
     }
 }
 
+/// Form eines Elements von `inputs` in der Datei: Feldname oder Objekt mit `field`, optional `max_chars` (nur
+/// `page_text`) und `required` (Pflichtfeld; 08 AI-030, Nachtrag 29.11.2026, K4-62). Objekte ohne `max_chars` und
+/// ohne `required: true` werden als Feldname geschrieben.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum InputSpecRepr {
@@ -197,28 +200,47 @@ enum InputSpecRepr {
         field: InputField,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_chars: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        required: bool,
     },
 }
 
+impl InputSpecRepr {
+    fn new(spec: InputSpec, required: bool) -> Self {
+        if spec.max_chars.is_none() && !required {
+            Self::Name(spec.field)
+        } else {
+            Self::Object {
+                field: spec.field,
+                max_chars: spec.max_chars,
+                required,
+            }
+        }
+    }
+
+    fn into_parts(self) -> (InputSpec, bool) {
+        match self {
+            Self::Name(field) => (InputSpec::field(field), false),
+            Self::Object {
+                field,
+                max_chars,
+                required,
+            } => (InputSpec { field, max_chars }, required),
+        }
+    }
+}
+
+/// Einzeln (ohne Frage) geschrieben bzw. gelesen kennt ein [`InputSpec`] kein Pflichtfeld; das trägt
+/// [`QuestionDef::required_inputs`]. In der Fragendatei steht `required` am Element von `inputs`.
 impl Serialize for InputSpec {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        match self.max_chars {
-            None => InputSpecRepr::Name(self.field),
-            Some(max) => InputSpecRepr::Object {
-                field: self.field,
-                max_chars: Some(max),
-            },
-        }
-        .serialize(s)
+        InputSpecRepr::new(*self, false).serialize(s)
     }
 }
 
 impl<'de> Deserialize<'de> for InputSpec {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Ok(match InputSpecRepr::deserialize(d)? {
-            InputSpecRepr::Name(field) => Self::field(field),
-            InputSpecRepr::Object { field, max_chars } => Self { field, max_chars },
-        })
+        Ok(InputSpecRepr::deserialize(d)?.into_parts().0)
     }
 }
 
@@ -284,35 +306,118 @@ pub struct ParamDef {
 }
 
 /// Eine Frage (AI-030).
+///
+/// Gelesen und geschrieben über die Dateiform [`QuestionFile`]; dort steht ein Pflichtfeld als `required: true` am
+/// Element von `inputs` (08 AI-030, Nachtrag 29.11.2026, K4-62), hier in [`QuestionDef::required_inputs`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "QuestionFile", into = "QuestionFile")]
 pub struct QuestionDef {
     pub id: String,
     pub version: Version,
     pub name: String,
-    #[serde(rename = "type")]
     pub kind: QuestionType,
     pub instructions: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choices: Option<Vec<ChoiceDef>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub levels: Option<Vec<LevelDef>>,
     pub subject: Subject,
     pub inputs: Vec<InputSpec>,
-    #[serde(default, skip_serializing_if = "is_default_scope")]
+    /// Pflichtfelder (K4-62): Ist eines davon für einen Eintrag leer, wird nichts gesendet (`Skipped (empty input)`).
+    /// Es zählen nur Felder, die auch in [`QuestionDef::inputs`] stehen.
+    pub required_inputs: BTreeSet<InputField>,
     pub scope: ScopeDef,
     /// Schwellwerte (AI-037, ausgewertet von M4-D02); keine inhaltliche Änderung (AI-031).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<Value>,
     /// Issue-Definitionen (AI-041, M4-D04).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issues: Option<Value>,
     /// Segment-Definition (AI-040, M4-D04).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub segment: Option<Value>,
     /// Parameter einer Vorlage; leer = keine Vorlage.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<ParamDef>,
+}
+
+/// Dateiform einer Frage (`*.question.json`, Schema [`SCHEMA_JSON`]).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuestionFile {
+    id: String,
+    version: Version,
+    name: String,
+    #[serde(rename = "type")]
+    kind: QuestionType,
+    instructions: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    choices: Option<Vec<ChoiceDef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    levels: Option<Vec<LevelDef>>,
+    subject: Subject,
+    inputs: Vec<InputSpecRepr>,
+    #[serde(default, skip_serializing_if = "is_default_scope")]
+    scope: ScopeDef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thresholds: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    issues: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    segment: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    params: Vec<ParamDef>,
+}
+
+impl From<QuestionFile> for QuestionDef {
+    fn from(f: QuestionFile) -> Self {
+        let mut inputs = Vec::with_capacity(f.inputs.len());
+        let mut required_inputs = BTreeSet::new();
+        for repr in f.inputs {
+            let (spec, required) = repr.into_parts();
+            if required {
+                required_inputs.insert(spec.field);
+            }
+            inputs.push(spec);
+        }
+        Self {
+            id: f.id,
+            version: f.version,
+            name: f.name,
+            kind: f.kind,
+            instructions: f.instructions,
+            choices: f.choices,
+            levels: f.levels,
+            subject: f.subject,
+            inputs,
+            required_inputs,
+            scope: f.scope,
+            thresholds: f.thresholds,
+            issues: f.issues,
+            segment: f.segment,
+            params: f.params,
+        }
+    }
+}
+
+impl From<QuestionDef> for QuestionFile {
+    fn from(q: QuestionDef) -> Self {
+        let inputs = q
+            .inputs
+            .iter()
+            .map(|spec| InputSpecRepr::new(*spec, q.required_inputs.contains(&spec.field)))
+            .collect();
+        Self {
+            id: q.id,
+            version: q.version,
+            name: q.name,
+            kind: q.kind,
+            instructions: q.instructions,
+            choices: q.choices,
+            levels: q.levels,
+            subject: q.subject,
+            inputs,
+            scope: q.scope,
+            thresholds: q.thresholds,
+            issues: q.issues,
+            segment: q.segment,
+            params: q.params,
+        }
+    }
 }
 
 fn is_default_scope(scope: &ScopeDef) -> bool {
@@ -320,6 +425,20 @@ fn is_default_scope(scope: &ScopeDef) -> bool {
 }
 
 impl QuestionDef {
+    /// Ist `field` ein Pflichtfeld dieser Frage (gewählt und als `required` markiert; K4-62)?
+    pub fn is_required(&self, field: InputField) -> bool {
+        self.required_inputs.contains(&field) && self.inputs.iter().any(|i| i.field == field)
+    }
+    /// `inputs` in der Dateiform, mit `required` (für den Vergleich inhaltlicher Änderungen, AI-031: Hinzufügen oder
+    /// Entfernen von `required` ist eine Änderung von `inputs`).
+    pub fn inputs_json(&self) -> Value {
+        let inputs: Vec<InputSpecRepr> = self
+            .inputs
+            .iter()
+            .map(|spec| InputSpecRepr::new(*spec, self.required_inputs.contains(&spec.field)))
+            .collect();
+        serde_json::to_value(inputs).unwrap_or(Value::Null)
+    }
     /// An Anbieter gesendeter Fragenname.
     pub fn wire_name(&self) -> String {
         wire_name(&self.id)

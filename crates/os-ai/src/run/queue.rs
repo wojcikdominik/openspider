@@ -180,9 +180,15 @@ impl AiQueueSession for Session {
 impl AiQueue for DecisionQueue {
     fn begin(&self, start: AiQueueStart) -> Option<Arc<dyn AiQueueSession>> {
         let cfg = &start.config;
-        let (mut questions, errors) = items::active_questions(cfg, &[]);
-        for e in &errors {
+        let resolved = items::resolve_active_questions(cfg, &[]);
+        let mut questions = resolved.questions;
+        for e in &resolved.errors {
             super::note(format!("KI-Frage nicht ausführbar: {}", e));
+        }
+        // Profileintrag mit der `id` einer Systemfrage: Die Frage läuft (als Systemfrage), daher ohne „nicht
+        // ausführbar“ (08 AI-031, Nachtrag 29.11.2026, K4-63).
+        for question in resolved.shadowed {
+            super::note(super::job::RunNotice::ProfileEntryShadowed { question }.diagnostic_de());
         }
         // Fragen mit Segment-Bereich haben während des Crawls keine Einträge und keinen Request; sie laufen erst in
         // einem KI-Lauf nach dem Crawl (08 AI-020, Nachtrag 28.11.2026, N01 E19).

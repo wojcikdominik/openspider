@@ -1,0 +1,19 @@
+{
+  "id": "d01b-required-two",
+  "version": "1.0.0",
+  "name": "D01b d01b-required-two",
+  "type": "predicate",
+  "instructions": "Acceptance question d01b-required-two: does the statement apply to the page?",
+  "subject": "page",
+  "inputs": [
+    {
+      "field": "title",
+      "required": true
+    },
+    {
+      "field": "meta_description",
+      "required": true
+    },
+    "h1"
+  ]
+}

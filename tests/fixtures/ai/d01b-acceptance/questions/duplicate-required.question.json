@@ -1,0 +1,16 @@
+{
+  "id": "d01b-duplicate-required",
+  "version": "1.0.0",
+  "name": "D01b d01b-duplicate-required",
+  "type": "predicate",
+  "instructions": "Acceptance question d01b-duplicate-required: does the statement apply to the page?",
+  "subject": "page",
+  "inputs": [
+    "title",
+    {
+      "field": "title",
+      "required": true
+    },
+    "h1"
+  ]
+}
