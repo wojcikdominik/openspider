@@ -499,3 +499,48 @@ fn reassign_one_million_urls_within_spec_budget() {
     eprintln!("CRAWL-134: 1000000 URLs, reassignment {elapsed:?}, budget <60s");
     assert!(elapsed.as_secs_f64() < 60.0, "{elapsed:?}");
 }
+
+// spec: CRAWL-134
+// spec: AI-020 [M4]
+// M4-N01 Teil 5b: Regel nach der Zuordnung nur in der Konfiguration der Datei geändert (wie `config.set`, bevor die
+// Live-Zuordnung läuft). `refresh_current` ordnet mit der geänderten Regel zu und lässt sie in der Konfiguration stehen;
+// `saved_config` liefert in diesem Zustand noch die Regel der letzten Zuordnung.
+#[test]
+fn refresh_current_uses_the_rules_stored_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, file) = fixture::create(dir.path(), "current.ospider", 14);
+    setup(&file);
+    let mut old = CrawlConfig::default();
+    old.segments.list = vec![segment(
+        "Wechsel",
+        vec![cond("Address", SegmentOp::Contains, "/blog/")],
+    )];
+    file.set_config(&old).unwrap();
+    segments::reassign(&file, &old, &Default::default()).unwrap();
+    let before = SegmentFilter::new("Wechsel").bitmap(&file).unwrap();
+    assert!(before.contains(1) && !before.contains(3), "{before:?}");
+
+    let mut new = old.clone();
+    new.segments.list = vec![segment(
+        "Wechsel",
+        vec![cond("Address", SegmentOp::Contains, "/shop/")],
+    )];
+    file.set_config(&new).unwrap();
+    assert_eq!(
+        segments::saved_config(&file).unwrap().segments,
+        old.segments,
+        "Vorbedingung: Definitionen der letzten Zuordnung sind die alten"
+    );
+    segments::refresh_current(&file, &Default::default()).unwrap();
+    let after = SegmentFilter::new("Wechsel").bitmap(&file).unwrap();
+    assert_eq!(after.iter().collect::<Vec<_>>(), [3]);
+    assert_eq!(
+        file.config().unwrap().segments,
+        new.segments,
+        "Regel bleibt"
+    );
+    assert_eq!(
+        segments::saved_config(&file).unwrap().segments,
+        new.segments
+    );
+}
