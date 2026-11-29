@@ -85,6 +85,15 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-85 | „verlinkte URLs mitgecrawlt“ – gebaut als Einzelabruf (Fund des Planers) | **entschieden 29.11.: (a)**, Nachtrag eingetragen (08 AI-123), dem Nutzer zum Widerspruch gemeldet | Spec | nein |
 | K4-86 | D01b M1: Pflichtfeld an `QuestionDef::required_inputs` statt an `InputSpec` | **entschieden 29.11.: (a)** (nach 1.2), Auflage an D06 | D06, N02 | nein |
 | K4-87 | Abnahme S02, Befund B-1: `Blocked %` bei `robots.txt Error` mit „Host als gesperrt behandeln“ ist `0.00`, weil die Grundmenge leer ist; das Kriterium verlangt `100.00` | **entschieden 29.11.** (Orchestrator): `100.00` auch bei leerer Grundmenge, `Blocked URLs = 0`; Nachtrag eingetragen (08 AI-121); S02b behebt es (`ai_search/access.rs` bzw. `commands/ai_search.rs`, beide in owns) | S02b | nein |
+| K4-88 | Voraussetzung des Reports `AI:AI Crawler Access` auf der Kommandozeile an der Crawl-Datei prüfen (S02b Meldung 2; achte Runde) | **entschieden 29.11.** (Orchestrator); Nachtrag 06 OUT-194 als `b19f48ee` auf `ai/s02b` (kommt mit dem Merge S02 + S02b) | S02b | nein |
+| K4-89 | Schalter „KI (Vorschau)“ aus: CLI, MCP, `os-export`-eigene Wege und Vergleich zeigen KI-Tabs und KI-Issues (S02b Nacharbeit, Meldung 1) | offen – Vorschlag (a) neues Paket M4-F02b (Abschnitt L) | neu M4-F02b | nein |
+| K4-90 | Sechs Auslegungen aus der Abnahme S02 (Zeilen der Befunde, `<!DOCTYPE`, `Matched Group`, MB, `Size`, Datei-URL) | offen – Vorschlag: bestätigen, Sammelnachtrag | Spec | nein |
+| K4-91 | Abnahme S02 „nicht geprüft“: mehrere Hosts, Weiterleitung, Rate-Limit | offen – Vorschlag: Auflage S02b-Abnahme bzw. Q11 | S02b-Abnahme, Q11 | nein |
+| K4-92 | D01b U1: doppelte Felder in `inputs` | offen – Vorschlag: Speicherfehler (wie gebaut), Nachtrag AI-030 | Spec, D06 | nein |
+| K4-93 | D01b U2: `required: false` gegenüber fehlendem `required` | offen – Vorschlag: gleichwertig, keine Versionserhöhung | Spec | nein |
+| K4-94 | D01b U3: Hinweis bei nicht aktiver/ausgeschlossener Systemfrage | offen – Vorschlag: kein Hinweis (wie gebaut), Nachtrag AI-031 | Spec | nein |
+| K4-95 | D01b U5: Hinweis in Warteschlange und CLI | offen – Vorschlag (a): 1.1 nur `notices` von `ai.decisionsRun`, CLI ab 1.2 | Spec, D02a, D06, C01 | nein |
+| K4-96 | D01b U6: `Title 1` bei leerem erstem Vorkommen | offen – Vorschlag: erstes Vorkommen, auch leer (wie gebaut) | Spec | nein |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -114,6 +123,8 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 **Ergänzt 29.11.2026, sechste Runde (Planer, Meldungen aus M4-D03):** neu K4-61 … K4-72 (Abschnitt J), dazu zwei neue kleine Pakete als Vorschlag (M4-D01b, M4-V01b). Offen damit 12 neue Fragen (davon K4-68 nur zur Bestätigung); K4-54 bleibt beim Nutzer, K4-55 vertagt. **Noch am 29.11.2026 entschieden (Orchestrator):** K4-61 … K4-72 je wie vorgeschlagen (Abschnitt J, „Entschieden“); Spec-Nachträge in 08 eingetragen. **Nachtrag 29.11.2026 (unabhängige Abnahme D03):** neu K4-73 (offen, Entscheidung Nutzer), K4-74 und K4-75 (vom Orchestrator festgelegt); Abschnitt J.
 
 **Ergänzt 29.11.2026, siebte Runde (Planer, Meldungen aus M4-S02):** neu K4-76 … K4-86 (Abschnitt K), dazu das neue Paket M4-S02b und die Abweichung E20 (`M4.md` 2). **Noch am 29.11.2026 entschieden (Orchestrator):** alle wie vorgeschlagen (K4-79 mit Name `AI:AI Crawler Access`); K4-80 nur im AI-121-Teil – der AI-123-Teil ist **offen beim Nutzer** (Arbeitsannahme: nur Schaltfläche). Abweichung zur Reihenfolge: S02b startet vom Stand der Abnahme S02 (`ai/s02-tests`). Spec-Nachträge in 05 UI-064, 06 OUT-194, 08 AI-121, AI-123 (ohne K4-80) und AI-031 (Hinweis aus D01b) eingetragen. Offen beim Nutzer damit: K4-54, K4-73, K4-80 (AI-123-Teil); K4-85 zum Widerspruch gemeldet.
+
+**Ergänzt 29.11.2026, achte Runde (Planer, Abnahmen S02 und D01b, Bau S02b):** K4-88 und die `owns`-Zusätze von S02b eingetragen (Entscheidungen des Orchestrators); neu K4-89 … K4-96 (Abschnitt L), davon K4-89 mit einem neuen Paket als Vorschlag (M4-F02b). Offen damit 8 Vorschläge beim Orchestrator; beim Nutzer unverändert K4-54, K4-73, K4-80 (AI-123-Teil), K4-85 (Widerspruch).
 
 ---
 
@@ -1619,3 +1630,215 @@ zählt für E11 (höchstens drei Pakete gleichzeitig in Arbeit); der Stand der �
 - Ob der Menüeintrag „AI Crawler Access“ in der App bei fehlender Voraussetzung nach OUT-112 ausgegraut wird, sobald die Variante
   existiert (`prereq.rs:164` deutet auf einen zweiten Prüfweg) – nicht geprüft.
 - Ob die Internal-Spalten von D02a feste Listen und Goldens außerhalb von D02a treffen (Auflage (3) an D02a).
+
+---
+
+## L Achte Runde (29.11.2026 abends): Abnahmen S02 und D01b, Bau S02b
+
+Quellen: `ai/s02-tests:docs/plan/M4-reports/s02-tests.md` (Spec-Unklarheiten 1 – 9, Zeilen 94 – 114; „Nicht geprüft“ 116 – 125),
+`ai/d01b-tests:docs/plan/M4-reports/d01b-tests.md` (Unklarheiten 1 – 7, Zeilen 73 – 95), `ai/s02b:docs/plan/M4-reports/s02b.md`
+(„Meldungen“ 179 – 225, „Nacharbeit 29.11.“ 273 – 404). Code gelesen auf `ai/s02b` (= `b19f48ee`) und `int/d03-d01b` (= `11675d0e`);
+Plan und Spec auf `int/m4-plan8` (Basis `main` = `2da3079c`). Nichts gebaut, nichts getestet. Klärungen ab K4-89 sind Vorschläge;
+K4-88 und die `owns`-Zusätze von S02b sind vom Orchestrator schon entschieden und hier nur eingetragen.
+
+**Gesamtbild:** Beide Abnahmen ohne offenen Befund (S02: B-1 = K4-87, B-2/B-3 durch S02b grün; D01b: 33/33). S02b ist mit
+Nacharbeit gebaut. Offen ist eine echte Lücke: Mit Schalter „KI (Vorschau)“ aus zeigen die Wege **außerhalb der App** KI-Tabs und
+KI-Issues (K4-89). Nach dem Code ist sie größer, als der S02b-Bericht sagt: Sie hängt nicht nur an Marken einer früheren Prüfung –
+jeder Weg, der die Tabs selbst bildet, nimmt die umgesetzten KI-Tabs (seit V01 „AI Suggestions“, seit S02b „AI Search“) mit. Die
+übrigen Unklarheiten sind Auslegungen, die der Bau schon schlüssig beantwortet (Vorschlag: bestätigen, kurze Nachträge).
+
+### Eingetragen (Entscheidungen des Orchestrators, 29.11.2026)
+- **K4-88:** Die Voraussetzung des Reports `AI:AI Crawler Access` wird an der Crawl-Datei geprüft, auch auf der Kommandozeile
+  (S02b Meldung 2, `crates/os-export/src/catalog/mod.rs`, `export_table_with_options`; `prereq::file_requirement_warnings`). Der
+  Spec-Nachtrag zu 06 OUT-194 liegt als `b19f48ee` auf `ai/s02b` und kommt mit dem Merge S02 + S02b; hier nicht doppelt geschrieben.
+- **`owns`-Zusätze M4-S02b (Nacharbeit, gebaut):** `crates/os-app/src/commands/sidebar.rs` (nur `issues`),
+  `crates/os-app/src/commands/export.rs` (nur `named` und `panel`), `crates/os-export/src/catalog/mod.rs` (nur
+  `export_table_with_options`), `crates/os-export/src/reports/prereq.rs` (`file_requirement_warnings`),
+  `crates/os-cli/tests/ai_search_report_cli.rs` (neu), `crates/os-app/tests/ai_search_s02b.rs`. S02b-Meldung 4 (Systemuhr für
+  `evaluatedAt`) und Meldung 5 (Grundmenge des Tabs mit `in_tables = 1`, S01 unverändert) angenommen wie gebaut.
+- **Fix `fix/segment-busy`** (kein Paket): Nachtrag zu 01 CRAWL-134 liegt dort als `26e2c1d3` (gültige Regel zum Aufruf,
+  Zuordnung wartet auf die Schreibsperre); behebt den Wackler `acceptance_n01_app` e19; im Plan vermerkt (`M4.md` 7).
+
+| Nr. | Thema | Vorschlag | entscheidet | Paket |
+|---|---|---|---|---|
+| K4-89 | Schalter aus: CLI, MCP und `os-export`-eigene Wege zeigen KI-Tabs und KI-Issues (S02b, Nacharbeit, Meldung 1) | (a) neues kleines 1.1-Paket **M4-F02b** mit einer gemeinsamen Tab-Filterung; Prüftest zuerst | Orchestrator (Auslegung E-2 b; Nutzer nur bei (c)) | neu M4-F02b |
+| K4-90 | Sechs Auslegungen zu AI-121/AI-123 aus der Abnahme S02 (Unklarheiten 2, 3, 6 – 9) | wie gebaut bestätigen, ein Sammelnachtrag | Orchestrator | Spec |
+| K4-91 | Abnahme S02 „nicht geprüft“: mehrere interne Hosts, Weiterleitung der llms.txt, Rate-Limit | Auflage an den laufenden Testagenten von S02b, sonst Q11 | Orchestrator | S02b-Abnahme / Q11 |
+| K4-92 | D01b U1: doppelte Felder in `inputs` | Speicherfehler mit Feldangabe (wie gebaut), Nachtrag AI-030 | Orchestrator | Spec; D06 (Editor) |
+| K4-93 | D01b U2: `required: false` gegenüber fehlendem `required` | gleichwertig, keine Änderung von `inputs`, keine Versionserhöhung | Orchestrator | Spec |
+| K4-94 | D01b U3: Hinweis bei Systemfrage, die nicht aktiv ist oder durch `tasks`/`only` ausgeschlossen ist | kein Hinweis (wie gebaut), Nachtrag AI-031 | Orchestrator | Spec |
+| K4-95 | D01b U5: Hinweis in Warteschlange und CLI | 1.1: nur `notices` von `ai.decisionsRun` (Anzeige D02a, D06), Warteschlange nur Diagnose, CLI ab 1.2 (C01) | Orchestrator | Spec; D02a, D06, C01 |
+| K4-96 | D01b U6: `Title 1` bei leerem erstem Vorkommen | erstes Vorkommen, auch wenn leer (wie gebaut), Nachtrag AI-054/AI-055 | Orchestrator | Spec |
+
+D01b U4 (Wortlaut des Hinweises) ist mit dem Nachtrag zu 08 AI-031 vom 29.11.2026 erledigt (die Abnahme lief auf dem Stand davor);
+D01b U7 ist K4-73. S02-Abnahme U1, U4, U5 sind durch OUT-194 (K4-79), AI-123 (K4-77) und AI-121 (K4-87) erledigt.
+
+### K4-89 Schalter „KI (Vorschau)“ aus: Wege außerhalb der App zeigen KI-Tabs und KI-Issues (S02b, Nacharbeit, Meldung 1)
+- **Befund des Bauers stimmt, die Reichweite ist größer.** In der App filtern seit F02/V01/S02b `catalog.filterCounts`,
+  `sidebar.overview`, `sidebar.issues`, `export.named`/`panel`, `export_summary`, der Vergleich und seine Mail
+  (`crates/os-app/src/commands/{catalog.rs:385,sidebar.rs:59,sidebar.rs:129,export.rs:822/866/1043,export_summary.rs:82,compare.rs:615/1167,compare/ui.rs:28}`)
+  über `ai_preview::visible_tabs`/`shows_name`. Außerhalb der App bilden die Tabs ohne Schalter selbst
+  (`tabs::configured_for_file`, `ai/s02b`):
+  - `os-export`: `catalog/bulk_issues.rs:142` (Issues-Export), `reports/mod.rs:70` (Reports, darunter „Crawl Overview“ –
+    `reports/overview.rs:122-134` listet die Filterzähler **aller** übergebenen Tabs), `compare.rs:213` (Vergleich),
+    `pipeline.rs:458/640/830/1239/1296/1323` (Stapel, Presets, geplante Exporte), `tab_export.rs`, `segment.rs`.
+  - `os-cli`: ruft diese Funktionen direkt (`exec.rs:1228`, `:1313`, `:1458-1462`); den Schalter nutzt es nur für Namen und die
+    Laufkopie (`registry.rs:121-161`, `exec.rs:530`); Zeitreihe der Aufgaben `run_task.rs:128`.
+  - `os-analyze`: Vergleich und Änderungsbenachrichtigung der geplanten Läufe (`compare/mod.rs:144`, `compare/change/auto.rs:129`,
+    `compare/change/notification.rs:144`; Mail über `run_task.rs:44-46`).
+  - `os-mcp` (STDIO-Server und In-App-MCP): filtert nur das Werkzeugangebot und `list_catalog` (`tools/mod.rs:41-47`); `list_issues.rs:105`,
+    `crawl_overview.rs:58`, `query_urls.rs:92`, `url_details.rs:155/603` bilden die Tabs ohne Schalter.
+- **Folge (nach dem Code, nicht gelaufen):** Mit Schalter aus nennen `--bulk-export "Issues:All Issues"`, `--save-report "Crawl Overview"`,
+  ein Vergleich auf der CLI, die Benachrichtigung geplanter Läufe und die MCP-Werkzeuge `list_issues`/`crawl_overview` die Tabs „AI
+  Suggestions“ und „AI Search“ samt Zählern; AI-Search-Issues erscheinen, sobald die Datei Marken einer Prüfung in der App trägt. Da die
+  Grundmenge des Tabs „AI Search“ seit S02b nicht mehr leer ist, steht der Abschnitt „AI Search“ in jeder Crawl-Übersicht der CLI – also
+  bei **jedem** Nutzer von 1.1, Schalter Standard aus. Mit D02a kommt „AI Decisions“ dazu. Keine Golden-Datei der CLI fängt das (kein
+  Treffer für „AI Search“/„AI Suggestions“ unter `tests/golden`).
+- **Regel:** `M4.md` E1 (E-2 b): „mit Schalter aus erscheint keine KI-Oberfläche“; F02-Nachtrag (3): KI-Exportnamen sind auf der
+  Kommandozeile bei Schalter aus unbekannt (OUT-203); 05 UI-064 [M4]: „Ohne … die jeweilige Prüfung erscheinen sie nicht im Issues-Tab“.
+  Die Spec sagt nichts zu Exporten und MCP bei Schalter aus; die Absicht von E-2 b (KI-Teile in 1.x verborgen) deckt sie.
+- **Möglichkeiten:**
+  (a) **Neues kleines 1.1-Paket M4-F02b** „Schalter KI (Vorschau) in `os-export`, CLI und MCP“: eine Filterfunktion in `os-analyze`
+  (`tabs::without_ai(tabs)` über `compare::is_ai_task_tab`, `compare/mod.rs:48`), eine Option „KI-Tabs ausblenden“ in den
+  Optionsstrukturen von `os-export` (Stapel `BatchOptions`, Report-/Bulk-Optionen), gesetzt von `os-cli` aus `registry::preview_in`, im
+  Vergleich und in der Änderungsbenachrichtigung über denselben Schalter, in `os-mcp` als Feld des `ToolContext` (gesetzt in
+  `os-mcp/src/cli.rs:79` und in `os-app/src/mcp`). Erster Schritt: ein CLI-Test „`--save-report "Crawl Overview"` mit Schalter aus
+  enthält keinen KI-Tab“ (rot erwartet); ist er grün, schrumpft das Paket auf die Issues-Wege. Größe M.
+  (b) wie (a), aber nach 1.2 (N02); in 1.1 als bekannte Abweichung in den Release-Notizen. Dagegen: betrifft jede CLI-Crawl-Übersicht
+  von 1.1, nicht nur App-geprüfte Dateien.
+  (c) KI-Tabs in Exporten und MCP bei Schalter aus zulassen und E-2 b auf „Oberfläche der App“ einschränken – sichtbares Verhalten,
+  Änderung einer Nutzerentscheidung → **Nutzer**.
+- **Vorschlag: (a).** Gemeinsame Filterfunktion statt einer Stelle je Weg (V01 und S02b haben in der App bisher je Stelle nachgezogen).
+  Reihenfolge: nach dem gemeinsamen Merge S02 + S02b; vor Q11; unabhängig von D02a (Filter über die Tab-Kennung, gilt für „AI Decisions“
+  mit). Überschneidung nur mit der In-App-MCP-Anbindung (`os-app/src/mcp`, F01/N01 gemergt) und `os-cli/src/exec.rs` (D05/N01 gemergt).
+- **Wer:** Orchestrator (Auslegung von E-2 b für Wege außerhalb der App); nur (c) braucht den Nutzer. **Paket:** neu M4-F02b
+  (Vorschlag unten; nicht in `M4-packages.json` eingetragen).
+
+### K4-90 Sechs Auslegungen aus der Abnahme S02 (Unklarheiten 2, 3, 6 – 9)
+Am Code nachgesehen (`ai/s02b`); je eine Zeile Vorschlag, alle Orchestrator:
+1. **Zeile bei `missing_h1`, `not_utf8`, `h1_not_first`** (U2): gebaut `missing_h1` Zeile 1, `not_utf8` Zeile des ersten ungültigen
+   Bytes (Angabe des Byte-Versatzes im Detail), `h1_not_first` Zeile der ersten Überschrift vor der H1
+   (`crates/os-analyze/src/ai_search/llms_txt.rs:238-249`, `:437-443`) – **bestätigen**.
+2. **`<!doctype`/`<html` ohne Beachtung der Groß-/Kleinschreibung, nach führendem Leerraum** (U3): gebaut so (`llms_txt.rs:255-267`) –
+   **bestätigen**.
+3. **Schreibweise von `Matched Group`** (U6): Schreibweise des Katalogs (`crates/os-analyze/src/ai_search/robots.rs:153-170`, „Gruppe des
+   Tokens (Schreibweise des Katalogs)“), unabhängig von der Schreibweise in der robots.txt – **bestätigen**.
+4. **„MB“** (U7): gebaut als 2²⁰ Bytes (`llms_txt.rs:31`, `:33`, 50·2²⁰ und 10·2²⁰) – **bestätigen**, Anzeige bleibt „MB“.
+5. **`Size` bei abgeschnittenem Lesen** (U8): gebaut als Größe der Datei (unbeschnittene Länge bzw. `Content-Length`, sonst die gelesenen
+   Bytes; `crates/os-app/src/commands/ai_search.rs:392-396`, Doku `llms_txt.rs:451`) – **bestätigen**; die Größenwarnung richtet sich
+   danach.
+6. **„Datei-URL“ nach Weiterleitung** (U9): gebaut als URL am Ende der Kette (bis 5 Weiterleitungen, `ai_search.rs:420-440`); Spalte
+   `File` und Auflösung relativer Links nutzen sie – **bestätigen**. Nicht geklärt (keine Fundstelle in der Spec, nicht vorgeschlagen):
+   Weiterleitung auf einen anderen Origin (heute geprüft wie eine eigene Datei, robots.txt nur am Ausgangs-Origin).
+- **Spec-Sammelnachtrag 08 AI-123** (Wortlaut, Vorschlag): „**Nachtrag 29.11.2026 (Klärung K4-90) – weitere Auslegungen:** (1) Zeilen:
+  `missing_h1` steht an Zeile 1, `not_utf8` an der Zeile des ersten ungültigen Bytes, `h1_not_first` an der ersten Überschrift vor
+  der H1. (2) `html_instead_of_markdown` erkennt `<!doctype` und `<html` ohne Beachtung der Groß-/Kleinschreibung nach führendem
+  Leerraum. (3) „MB“ bedeutet 2²⁰ Bytes (10 MB = 10 485 760 Bytes, 50 MB = 52 428 800 Bytes). (4) `Size` ist die Größe der Datei laut
+  Antwort, auch wenn nur bis 50 MB gelesen wurde; ohne Größenangabe die gelesenen Bytes. (5) Folgt die llms.txt einer Weiterleitung
+  (höchstens fünf), ist die URL am Ende der Kette die Datei-URL: Sie steht in `File`, gegen sie werden relative Links aufgelöst.“ Und
+  08 AI-121: „**Nachtrag 29.11.2026 (Klärung K4-90):** `Matched Group` nennt eine Token-Gruppe in der Schreibweise des Katalogs, auch
+  wenn die robots.txt das Token anders schreibt.“
+- **Paket:** keines (Bau entspricht); die Testagenten prüfen künftig wörtlich.
+
+### K4-91 Abnahme S02, „nicht geprüft“: mehrere interne Hosts, Weiterleitung der llms.txt, Rate-Limit
+- **Befund:** `s02-tests.md:116-125`. Mehrere Hosts und Weiterleitung sind Kriterien bzw. Auslegungen von 1.1 (AI-123 „Für jeden internen
+  Host“, „einmal je Host“; K4-90 (5)); das Rate-Limit ist laut Bericht ohne Zeitsteuerung nicht deterministisch messbar (der Bauer prüft
+  grob ≥ 90 ms bei 10/s, `s02.md:42`).
+- **Vorschlag:** Auflage an den laufenden Testagenten von S02b, falls er noch nicht abgegeben hat (zwei interne Hosts in einem Crawl,
+  llms.txt mit 301 auf eine andere Datei des Origins); sonst in die `prompt_notes` von Q11. Rate-Limit: kein eigener Test in 1.1 (Kriterium
+  „unter Beachtung … Rate-Limit“ über den Fetcher der Crawl-Konfiguration, dessen Rate-Limit 01 schon prüft). **Wer:** Orchestrator.
+
+### K4-92 D01b U1: doppelte Felder in `inputs`
+- **Befund:** gebaut als Speicherfehler mit Feldangabe unter `/inputs` (`d01b-tests.md:75-77`, Test
+  `duplicate_field_with_required_is_rejected_or_stays_required`). AI-030 regelt doppelte Felder nicht.
+- **Vorschlag:** bestätigen. Nachtrag 08 AI-030: „**Nachtrag 29.11.2026 (Klärung K4-92):** Jedes Feld steht höchstens einmal in `inputs`,
+  gleich ob als Name oder als Objekt; ein doppeltes Feld ist ein Speicherfehler mit Feldangabe (`/inputs/<i>`).“ Auflage D06: Der
+  Fragen-Editor lässt ein Feld nur einmal wählen. **Wer:** Orchestrator.
+
+### K4-93 D01b U2: `required: false` gegenüber fehlendem `required`
+- **Befund:** beides kein Pflichtfeld; die Lieferung schreibt `required: false` als bloßen Feldnamen zurück; `change_kind` vergleicht
+  `inputs_json()` der gelesenen Definition (`ai/d01b:crates/os-ai/src/decisions/library/mod.rs`, Bericht `d01b.md:15`), ein Wechsel
+  `false` ↔ fehlend ändert sie nicht.
+- **Vorschlag:** Nachtrag 08 AI-030: „`required: false` ist gleichbedeutend mit einem fehlenden `required`; der Wechsel zwischen beiden ist
+  keine Änderung von `inputs` (keine Versionserhöhung nach AI-031), geschrieben wird der bloße Feldname.“ **Wer:** Orchestrator.
+
+### K4-94 D01b U3: Hinweis „Profileintrag nicht verwendet“ bei nicht aktiver oder ausgeschlossener Systemfrage
+- **Befund:** gebaut nur für Systemfragen, die im Lauf enthalten sind (nach `ai.active_questions` und `tasks`/`only`); Nachtrag 08 AI-031
+  (29.11.2026) sagt „nur, wenn die Systemfrage im Lauf aktiv ist“, ohne `tasks`/`only` zu nennen.
+- **Vorschlag:** Satz ergänzen: „Aktiv im Lauf heißt: in `ai.active_questions` und nicht durch die Auswahl des Laufs (`tasks`, `only`)
+  ausgeschlossen.“ **Wer:** Orchestrator.
+
+### K4-95 D01b U5: Sichtbarkeit des Hinweises in Warteschlange und CLI
+- **Befund:** `notices` gibt es nach 08 AI-020 (d) für `ai.decisionsRun`; die Warteschlange während des Crawls schreibt den Hinweis nur als
+  Diagnose (`int/d03-d01b:crates/os-ai/src/run/queue.rs:191`, eigene Art `RunNotice::ProfileEntryShadowed`); `os-cli` gibt keine
+  `notices` aus (`git grep notices int/d03-d01b -- crates/os-cli/src` ohne Treffer).
+- **Möglichkeiten:** (a) 1.1 so lassen: sichtbar beim manuell gestarteten Lauf (D02a) und an der Frage (D06); Warteschlange nur Diagnose;
+  CLI ab 1.2 mit C01 (Zusammenfassung am Ende nach AI-022); (b) jetzt auch auf stderr der CLI (Warnung ohne Exit-Code-Folge) – braucht einen
+  Besitzer für `os-cli/src/exec.rs` (D05/N01 gemergt).
+- **Vorschlag: (a)**, Nachtrag 08 AI-031: „In Release 1.1 erscheint der Hinweis in den `notices` von „KI-Analyse starten“ und an der Frage;
+  während des Crawls nur im Diagnoseprotokoll; auf der Kommandozeile ab Release 1.2 (AI-022).“ **Wer:** Orchestrator. **Paket:** Auflagen
+  D02a (Anzeige der `notices` beim Lauf, schon in den `prompt_notes`) und D06 (an der Frage, schon dort); Merkposten C01.
+
+### K4-96 D01b U6: `Title 1` bei leerem erstem Vorkommen
+- **Befund:** gebaut als erstes Vorkommen, auch wenn leer (dann `Skipped (empty input)` bei Pflichtfeld; kein Rückgriff auf `Title 2`);
+  Lesart aus 02 ONPAGE-098 („die ersten zwei Vorkommen in Dokumentreihenfolge als eigene Spalten“, zwei leere Titel → Missing).
+- **Vorschlag:** bestätigen; Nachtrag 08 AI-054 und AI-055 (je ein Satz): „`Title 1` (bzw. `Meta Description 1`) ist das erste Vorkommen in
+  Dokumentreihenfolge, auch wenn es leer ist; ein zweites Vorkommen ersetzt es nicht.“ **Wer:** Orchestrator.
+
+### Auflagen an die Folgepakete (aus den Abnahmen und S02b)
+- **D06:** Hinweis „Profileintrag nicht verwendet“ (`RunNotice::ProfileEntryShadowed`, Wortlaut 08 AI-031) an der Frage anzeigen
+  (`notices` von `ai.decisionsRun`, schon Auflage); Editor lässt ein Feld nur einmal wählen (K4-92); Pflichtfeld nur über Dateiform bzw.
+  `is_required` (K4-86).
+- **D02a:** Internal-Spalten über `access::INTERNAL_COLUMN_SQL` (Marken in `url_flags` für die Grundmenge von AI-121 ohne `in_tables`);
+  Internal zeigt nur `in_tables = 1` – Abweichung nur bei „gecrawlt, nicht gespeichert“ (S02b Meldung 5); keine weitere Regel nötig.
+  Zählwerte nach E20 (Stub-Tabs 2 → 1, M4-Stub-Filter 14 → 10). K4-89 gilt für „AI Decisions“ mit; D02a muss dafür nichts bauen,
+  wenn M4-F02b über die Tab-Kennung filtert.
+- **V01b, U03, U02, D02b:** keine neuen Auflagen aus diesen Berichten.
+- **Q11:** K4-91, falls der Testagent von S02b es nicht übernimmt; K4-89 als Prüfpunkt („CLI-Crawl-Übersicht und MCP bei Schalter aus
+  ohne KI-Tabs“).
+
+### Vorschlag M4-F02b (nicht in `M4-packages.json` eingetragen; nach Entscheidung zu K4-89)
+
+```json
+{
+  "id": "M4-F02b",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6b",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Schalter „KI (Vorschau)“ in os-export, CLI, MCP und Vergleich: KI-Tabs und KI-Issues ausblenden",
+  "spec_ids": [],
+  "extra_spec_ids": ["UI-064", "OUT-203"],
+  "depends_on": ["M4-F02", "M4-S02b"],
+  "start_condition": "Nach dem gemeinsamen Merge S02 + S02b (Basis `main`)",
+  "owns": [
+    "crates/os-analyze/src/tabs/mod.rs (nur neue Funktion `without_ai`; K4-89)",
+    "crates/os-export/src/pipeline.rs (nur Option „KI-Tabs ausblenden“ und ihre Anwendung; K4-89)",
+    "crates/os-export/src/catalog/bulk_issues.rs (nur Tab-Liste; K4-89)",
+    "crates/os-export/src/reports/mod.rs (nur Tab-Liste; K4-89)",
+    "crates/os-export/src/compare.rs (nur `tabs_of`; K4-89)",
+    "crates/os-analyze/src/compare/change/{auto,notification}.rs (nur Tab-Liste; K4-89)",
+    "crates/os-cli/src/exec.rs (nur Weitergabe des Schalters an os-export; K4-89)",
+    "crates/os-cli/src/run_task.rs (nur Tab-Liste der Zeitreihe und der Benachrichtigung; K4-89)",
+    "crates/os-mcp/src/tool.rs (nur Feld des Schalters im `ToolContext`; K4-89)",
+    "crates/os-mcp/src/cli.rs (nur Setzen des Feldes; K4-89)",
+    "crates/os-mcp/src/tools/{list_issues,crawl_overview,query_urls,url_details}.rs (nur Tab-Liste; K4-89)",
+    "crates/os-app/src/mcp/** (nur Setzen des Feldes im In-App-MCP; K4-89)",
+    "crates/os-cli/tests/ai_preview_exports*.rs (neu)",
+    "crates/os-mcp/tests/ai_preview_tools*.rs (neu)"
+  ],
+  "release": "1.1"
+}
+```
+
+Welle 6b (nicht 6a), damit die P4-Prüfung keine Überschneidung mit D01b (`crates/*/tests/*.rs`) meldet und `depends_on` S02b (6a) zulässig
+ist. Kriterien (Vorschlag für die `prompt_notes`): Schalter aus → `--save-report "Crawl Overview"`, `--bulk-export "Issues:All Issues"`,
+CLI-Vergleich und MCP `list_issues`/`crawl_overview` ohne KI-Tabs und KI-Issues, auch auf einer Datei mit llms.txt-Marken; Schalter an →
+unverändert; `// spec: UI-064 [M4]`, Plan E1 (E-2 b).
+
+### Stand der Nutzerentscheidungen (unverändert offen)
+- **K4-73** (Seitentyp im Standardprofil ohne strukturierte Daten): offen beim Nutzer; Empfehlung des Planers bleibt (b).
+- **K4-80, AI-123-Teil** (llms.txt nur auf Knopfdruck oder nach jedem Crawl): offen beim Nutzer; Arbeitsannahme (b), gebaut in S02b;
+  Empfehlung bleibt (b).
+- **K4-54**: unverändert beim Nutzer. **K4-85**: dem Nutzer zum Widerspruch gemeldet, keine Antwort.
