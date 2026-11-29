@@ -73,6 +73,17 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-73 | Seitentyp im Standardprofil: `structured_data_types` ohne Extraktion „nicht vorhanden“ → 22 × `Skipped (input unavailable)`, kein Ergebnis (Abnahme D03, U1) | offen – **Entscheidung Nutzer** (Vorschlag (b)) | Spec 08 AI-032/AI-050, M4-D01b | ja für AI-050 im Standardprofil (A11) |
 | K4-74 | Reihenfolge der Wahrscheinlichkeiten in `<Q> Probabilities` nach der Definition (Abnahme D03, B2) | **festgelegt 29.11.** (Orchestrator), Zusatz D02a | D02a | nein |
 | K4-75 | D03 nicht einzeln mergen; D01b startet von `ai/d03-tests`, gemeinsamer Merge; D01b/V01b in Welle 6a (Abnahme D03, B1) | **festgelegt 29.11.** (Orchestrator) | Plan, D01b | nein |
+| K4-76 | Issues der Kategorie „AI Search“ (AI-123) nicht im Katalog; Katalogtests lesen `M4-filters.toml` nicht (S02 M1; siebte Runde, 29.11.2026) | **entschieden 29.11.: (a)**, Nachtrag eingetragen (05 UI-064) | neu M4-S02b | nein |
+| K4-77 | Filter des Tabs „AI Search“ Platzhalter; feste Zählwerte der Registertests (S02 M2) | **entschieden 29.11.: (a)** mit E20, Nachtrag eingetragen (08 AI-123) | M4-S02b, D02a | nein |
+| K4-78 | Fixture-Pfad `search-llms` statt Spec-Pfad `llms` (S02 M3) | **entschieden 29.11.: (a)** | M4-S02b | nein |
+| K4-79 | Report „AI Crawler Access“ ohne Auswertung still leer, CLI-Weg, Name nicht in OUT-194 (S02 M4, U7) | **entschieden 29.11.: (a)**, Name bleibt, Nachtrag eingetragen (06 OUT-194) | M4-S02b | nein |
+| K4-80 | Zeitpunkt der Auswertung von AI-121/AI-123 (S02 M5) | AI-121: **entschieden 29.11.: (b)**, Nachtrag eingetragen (08 AI-121); AI-123: offen – **Entscheidung Nutzer** (Arbeitsannahme (b), Nachtrag noch nicht eingetragen) | M4-S02b | nein |
+| K4-81 | Konfiguration von AI-121/AI-123 nicht im Profil (S02 M6) | **entschieden 29.11.: (a)** | – (1.2) | nein |
+| K4-82 | Lesen über `ai.searchRun` mit `tasks: ["results"]` (S02 M7) | **bestätigt 29.11.** | – | nein |
+| K4-83 | Dateien außerhalb von `owns` von S02; `os-fetch/src/llms_txt.rs` nicht angelegt | **bestätigt 29.11.**, `owns` von S02 nachgetragen | Plan | nein |
+| K4-84 | Auslegungen 1 – 6 des Bauers von S02 (AI-123) | **bestätigt 29.11.** (alle sechs), Nachtrag eingetragen (08 AI-123) | Spec | nein |
+| K4-85 | „verlinkte URLs mitgecrawlt“ – gebaut als Einzelabruf (Fund des Planers) | **entschieden 29.11.: (a)**, Nachtrag eingetragen (08 AI-123), dem Nutzer zum Widerspruch gemeldet | Spec | nein |
+| K4-86 | D01b M1: Pflichtfeld an `QuestionDef::required_inputs` statt an `InputSpec` | **entschieden 29.11.: (a)** (nach 1.2), Auflage an D06 | D06, N02 | nein |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
@@ -100,6 +111,8 @@ R3) und `d05-tests.md` (R3, Runde 2). Offen damit 16 Fragen.
 **Ergänzt 28.11.2026, fünfte Runde (Planer, Entscheidungen des Orchestrators zu N01 Teil 2 und Teil 3):** Segment-Fragen (E19) ergänzt und die acht Auslegungen aus Teil 3 bestätigt (08 AI-020), Anzeigename „Anfrageprotokoll“ (08 AI-014), Schließen während eines Vorschlagslaufs (08 AI-070), Blocker und Befunde 1/2 in N01 Teil 4, Befund 3 zu D02b; Einzelheiten Abschnitt I. Neu K4-59 und K4-60 (Abschnitt I). Offen damit 3 Fragen: K4-54 (Nutzer), K4-59, K4-60; K4-55 bleibt vertagt (1.2). **Noch am 28.11.2026 entschieden:** K4-59 (a) und K4-60 (a) (Abschnitt I); offen bleibt K4-54 (Nutzer), K4-55 vertagt.
 
 **Ergänzt 29.11.2026, sechste Runde (Planer, Meldungen aus M4-D03):** neu K4-61 … K4-72 (Abschnitt J), dazu zwei neue kleine Pakete als Vorschlag (M4-D01b, M4-V01b). Offen damit 12 neue Fragen (davon K4-68 nur zur Bestätigung); K4-54 bleibt beim Nutzer, K4-55 vertagt. **Noch am 29.11.2026 entschieden (Orchestrator):** K4-61 … K4-72 je wie vorgeschlagen (Abschnitt J, „Entschieden“); Spec-Nachträge in 08 eingetragen. **Nachtrag 29.11.2026 (unabhängige Abnahme D03):** neu K4-73 (offen, Entscheidung Nutzer), K4-74 und K4-75 (vom Orchestrator festgelegt); Abschnitt J.
+
+**Ergänzt 29.11.2026, siebte Runde (Planer, Meldungen aus M4-S02):** neu K4-76 … K4-86 (Abschnitt K), dazu das neue Paket M4-S02b und die Abweichung E20 (`M4.md` 2). **Noch am 29.11.2026 entschieden (Orchestrator):** alle wie vorgeschlagen (K4-79 mit Name `AI:AI Crawler Access`); K4-80 nur im AI-121-Teil – der AI-123-Teil ist **offen beim Nutzer** (Arbeitsannahme: nur Schaltfläche). Abweichung zur Reihenfolge: S02b startet vom Stand der Abnahme S02 (`ai/s02-tests`). Spec-Nachträge in 05 UI-064, 06 OUT-194, 08 AI-121, AI-123 (ohne K4-80) und AI-031 (Hinweis aus D01b) eingetragen. Offen beim Nutzer damit: K4-54, K4-73, K4-80 (AI-123-Teil); K4-85 zum Widerspruch gemeldet.
 
 ---
 
@@ -1219,21 +1232,32 @@ mit ändern (K4-77). **Vorschlag:** S02 nicht einzeln mergen; neues kleines Pake
 der unabhängige Testagent über S02 und S02b, gemeinsamer Merge. Eine Regel für feste Zählwerte in den Registertests (E20, K4-77)
 gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1.1 nur auf Knopfdruck oder nach jedem Crawl (K4-80).
 
-| Nr. | Thema | Vorschlag | entscheidet |
-|---|---|---|---|
-| K4-76 | Issues der Kategorie „AI Search“ (AI-123) nicht im Katalog (Meldung 1) | Katalogtests lesen `M4-filters.toml` wie `M2-filters.toml`; S02b trägt die zwei AI-123-Issues ein; Nachtrag UI-064 „1.1 = zwei Einträge“ | Orchestrator |
-| K4-77 | Filter des Tabs „AI Search“ bleiben Platzhalter; feste Zählwerte (Meldung 2) | Tab in S02b echt machen (Grundmenge, Spalten, vier Prädikate); Regel **E20** für Zählwerte, gilt auch für D02a | Orchestrator |
-| K4-78 | Fixture-Pfad `search-llms` statt Spec-Pfad `llms` (Meldung 3) | Umzug nach `tests/fixtures/ai/llms/` in S02b | Orchestrator |
-| K4-79 | Report ohne Auswertung still leer, CLI-Weg fehlt, Name nicht in OUT-194 (Meldung 4, Unklarheit 7) | Voraussetzung mit Warnung in `os-export`; CLI-Auswertung 1.2; Name bleibt, Nachtrag OUT-194 | Orchestrator |
-| K4-80 | Zeitpunkt der Auswertung (Meldung 5) | AI-121 automatisch im Analyse-Teilschritt „AI Search“ der App; AI-123 in 1.1 auf Knopfdruck | AI-121: Orchestrator; AI-123: **Nutzer** |
-| K4-81 | Konfiguration von AI-121/AI-123 nicht im Profil (Meldung 6) | 1.1 Laufargumente, mit dem Ergebnis gespeichert; Profil und CLI 1.2 | Orchestrator |
-| K4-82 | Lesen über `ai.searchRun` mit `tasks: ["results"]` (Meldung 7) | annehmen | Orchestrator |
-| K4-83 | `ai_search/mod.rs`, `features/ai/tabs.ts` außerhalb von `owns`; `os-fetch/src/llms_txt.rs` nicht angelegt | annehmen, `owns` von S02 nachtragen; Abruf nach `os-fetch` erst in der 1.2-Etappe | Orchestrator |
-| K4-84 | Auslegungen 1 – 6 des Bauers (Befundarten, „Missing“, Host-Zeile, Linkprüfung, ATX, `llms-full.txt`) | bestätigen, ein Sammelnachtrag in AI-123 | Orchestrator |
-| K4-85 | „verlinkte URLs mitgecrawlt“: gebaut als Einzelabruf ohne Aufnahme in den Crawl (Fund des Planers) | in 1.1 Einzelabruf, Nachtrag; Mitcrawlen 1.2 | Orchestrator, dem Nutzer zum Widerspruch melden |
-| K4-86 | D01b M1: Pflichtfeld an `QuestionDef::required_inputs` statt an `InputSpec` | Aufräumen nach 1.2; Auflage an D06 | Orchestrator |
+| Nr. | Thema | Vorschlag | entscheidet | Stand 29.11.2026 |
+|---|---|---|---|---|
+| K4-76 | Issues der Kategorie „AI Search“ (AI-123) nicht im Katalog (Meldung 1) | Katalogtests lesen `M4-filters.toml` wie `M2-filters.toml`; S02b trägt die zwei AI-123-Issues ein; Nachtrag UI-064 „1.1 = zwei Einträge“ | Orchestrator | **entschieden: (a)**, Nachtrag 05 UI-064 eingetragen |
+| K4-77 | Filter des Tabs „AI Search“ bleiben Platzhalter; feste Zählwerte (Meldung 2) | Tab in S02b echt machen (Grundmenge, Spalten, vier Prädikate); Regel **E20** für Zählwerte, gilt auch für D02a | Orchestrator | **entschieden: (a)** mit E20, Nachtrag 08 AI-123 eingetragen |
+| K4-78 | Fixture-Pfad `search-llms` statt Spec-Pfad `llms` (Meldung 3) | Umzug nach `tests/fixtures/ai/llms/` in S02b | Orchestrator | **entschieden: (a)** |
+| K4-79 | Report ohne Auswertung still leer, CLI-Weg fehlt, Name nicht in OUT-194 (Meldung 4, Unklarheit 7) | Voraussetzung mit Warnung in `os-export`; CLI-Auswertung 1.2; Name bleibt, Nachtrag OUT-194 | Orchestrator | **entschieden: (a)**, Name `AI:AI Crawler Access` bleibt, Nachtrag 06 OUT-194 eingetragen |
+| K4-80 | Zeitpunkt der Auswertung (Meldung 5) | AI-121 automatisch im Analyse-Teilschritt „AI Search“ der App; AI-123 in 1.1 auf Knopfdruck | AI-121: Orchestrator; AI-123: **Nutzer** | AI-121: **entschieden: (b)**, Nachtrag 08 AI-121 eingetragen. AI-123: **offen – Entscheidung Nutzer**; Arbeitsannahme (b), Nachtrag zu AI-123 **nicht** eingetragen |
+| K4-81 | Konfiguration von AI-121/AI-123 nicht im Profil (Meldung 6) | 1.1 Laufargumente, mit dem Ergebnis gespeichert; Profil und CLI 1.2 | Orchestrator | **entschieden: (a)** |
+| K4-82 | Lesen über `ai.searchRun` mit `tasks: ["results"]` (Meldung 7) | annehmen | Orchestrator | **bestätigt** |
+| K4-83 | `ai_search/mod.rs`, `features/ai/tabs.ts` außerhalb von `owns`; `os-fetch/src/llms_txt.rs` nicht angelegt | annehmen, `owns` von S02 nachtragen; Abruf nach `os-fetch` erst in der 1.2-Etappe | Orchestrator | **bestätigt** |
+| K4-84 | Auslegungen 1 – 6 des Bauers (Befundarten, „Missing“, Host-Zeile, Linkprüfung, ATX, `llms-full.txt`) | bestätigen, ein Sammelnachtrag in AI-123 | Orchestrator | **bestätigt** (alle sechs), Nachtrag 08 AI-123 eingetragen |
+| K4-85 | „verlinkte URLs mitgecrawlt“: gebaut als Einzelabruf ohne Aufnahme in den Crawl (Fund des Planers) | in 1.1 Einzelabruf, Nachtrag; Mitcrawlen 1.2 | Orchestrator, dem Nutzer zum Widerspruch melden | **entschieden: (a)**, Nachtrag 08 AI-123 eingetragen, dem Nutzer zum Widerspruch gemeldet |
+| K4-86 | D01b M1: Pflichtfeld an `QuestionDef::required_inputs` statt an `InputSpec` | Aufräumen nach 1.2; Auflage an D06 | Orchestrator | **entschieden: (a)** mit Auflage an D06 |
 
-### K4-76 Issues der Kategorie „AI Search“ (AI-123) nicht im Katalog (S02 Meldung 1)
+### Entschieden (Orchestrator, 29.11.2026)
+Alle Vorschläge zu K4-76 … K4-86 angenommen: K4-76 (a); K4-77 (a) mit E20 im vorgeschlagenen Wortlaut; K4-78 (a); K4-79 (a), Name
+`AI:AI Crawler Access` bleibt; K4-80 **nur im AI-121-Teil (b)** – der AI-123-Teil (nur Schaltfläche oder automatisch nach jedem Crawl)
+bleibt **Entscheidung des Nutzers**; Arbeitsannahme für den Bau ist (b), der Nachtrag zu AI-123 (Zeitpunkt in 1.1) wird erst nach der
+Entscheidung geschrieben; K4-81 (a); K4-82, K4-83 angenommen; K4-84 alle sechs Auslegungen bestätigt; K4-85 (a), dem Nutzer zum
+Widerspruch gemeldet; K4-86 (a) mit Auflage an D06. Dazu aus M4-D01b (Unklarheiten 1 – 3, Meldung M2): Wortlaut und Art des Hinweises
+„Profileintrag nicht verwendet“ als Nachtrag in 08 AI-031. **Abweichung zur Reihenfolge:** Der unabhängige Testagent für S02 läuft
+bereits auf `ai/s02-tests`; S02b startet deshalb wie bei K4-75 vom Stand der Abnahme S02 (`ai/s02-tests`), darf die Abnahmetests
+`acceptance_s02*` nicht ändern und macht sie grün, soweit sie K4-76 … K4-80 betreffen; ein Testagent prüft danach nur die neuen Teile
+(`ai/s02b-tests`), dann gemeinsamer Merge. Eingetragen in `M4-packages.json` und `M4.md` (2, 1.5, 4.4, 4.5, 7) sowie in 05, 06 und 08.
+
+### K4-76 Issues der Kategorie „AI Search“ (AI-123) nicht im Katalog (S02 Meldung 1) — entschieden 29.11.2026: (a)
 - **Befund stimmt.**
   - Spec: 08 AI-123 Ausgabe (08-ai.md:1877) „Issues `Invalid llms.txt` (Warning, Low, `T-W2`/`P-L1`) und `llms.txt With Broken
     Links` (Issue, Low, `T-I1`/`P-L2`)“, Kriterium „Verlinkte interne URL mit 404 → in `Broken Links` gezählt und im Issue“ (:1882).
@@ -1272,7 +1296,7 @@ gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1
   [M4]-Kriterium gilt in 1.1 für die zwei AI-123-Einträge.“
 - **Wer:** Orchestrator. **Paket:** M4-S02b. **Blockiert:** Abnahme AI-123 und UI-064 [M4] in Q11.
 
-### K4-77 Filter des Tabs „AI Search“ bleiben Platzhalter; feste Zählwerte (S02 Meldung 2)
+### K4-77 Filter des Tabs „AI Search“ bleiben Platzhalter; feste Zählwerte (S02 Meldung 2) — entschieden 29.11.2026: (a), mit E20
 - **Befund stimmt, der Diff-Vorschlag ist unvollständig.**
   - Spec: AI-123 Ausgabe (08-ai.md:1877) Filter `Missing llms.txt`, `Invalid llms.txt`, `llms.txt With Broken Links`, `llms.txt Links To
     Non-Indexable`; Kriterium „Antwort 404 → im Filter `Missing llms.txt`, nicht `Invalid`“ (:1881). Spalten der URL-Liste des Tabs nennt
@@ -1317,7 +1341,7 @@ gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1
     ungültig ist → eine Zeile in `Invalid llms.txt` (nicht die Startseite), Issue `Invalid llms.txt` mit 1 URL.“
 - **Wer:** Orchestrator (E20 und Spalten). **Paket:** S02b; D02a mit E20 (Zusatz in `prompt_notes`). **Blockiert:** Abnahme AI-123.
 
-### K4-78 Fixture-Pfad (S02 Meldung 3)
+### K4-78 Fixture-Pfad (S02 Meldung 3) — entschieden 29.11.2026: (a)
 - **Befund stimmt:** 08 AI-123 Testfixture (08-ai.md:1885) `tests/fixtures/ai/llms/`; `owns` von S02 `tests/fixtures/ai/search-llms/**`
   (`M4-packages.json`, Eintrag M4-S02). Ein Verzeichnis `tests/fixtures/ai/llms/` gibt es nicht. S01 hat seine Fixtures in der Nacharbeit
   auf die Spec-Pfade umgezogen (`s01.md:20`, `:162-163`).
@@ -1325,7 +1349,7 @@ gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1
   K4-76); (b) Spec-Nachtrag auf den Plan-Pfad.
 - **Vorschlag: (a)** – Planfehler in `owns`; Testagent und Q11 suchen nach dem Spec-Pfad. **Wer:** Orchestrator. **Paket:** S02b.
 
-### K4-79 Report ohne Auswertung, CLI-Weg, Name in OUT-194 (S02 Meldung 4, Unklarheit 7)
+### K4-79 Report ohne Auswertung, CLI-Weg, Name in OUT-194 (S02 Meldung 4, Unklarheit 7) — entschieden 29.11.2026: (a), Name bleibt
 - **Befund stimmt.** 06 OUT-194 (06-output-ops.md:1879-1882) nennt [M4] `AI:Action Plan`, `AI:AI Crawler Accessibility`, `AI:AI Search
   Readiness`, nicht `AI:AI Crawler Access`; Kriterium „Report mit unerfüllter Voraussetzung → Warnung, kein Abbruch, Exit-Code 0 (bzw. 4
   mit `--strict`)“ (:1886). `ReportRequirement` (`crates/os-export/src/catalog/reports.rs:15-31`) hat keine passende Variante; Muster mit
@@ -1350,7 +1374,7 @@ gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1
     Exit-Code 0 (4 mit `--strict`).“
 - **Wer:** Orchestrator (AI-121 verlangt keine CLI). **Paket:** S02b (`os-export`: Variante, Prüfung, Test); CLI-Auswertung 1.2.
 
-### K4-80 Zeitpunkt der Auswertung von AI-121 und AI-123 (S02 Meldung 5)
+### K4-80 Zeitpunkt der Auswertung von AI-121 und AI-123 (S02 Meldung 5) — AI-121-Teil entschieden 29.11.2026: (b); AI-123-Teil offen (Entscheidung Nutzer)
 - **Spec:** AI-121 (08-ai.md:1842) „Für jeden internen Host wird die bereits geladene robots.txt … ausgewertet“ – ohne Auslöser; das
   Kriterium „Request-Log der Fixture unverändert gegenüber Crawl ohne Funktion“ (:1851) setzt einen Crawl **mit** der Funktion voraus,
   und die Internal-Spalten (:1844) sind Crawl-Spalten. AI-123 (:1875-1876): „werden `/llms.txt` und `/llms-full.txt` abgerufen
@@ -1401,8 +1425,13 @@ gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1
 - **Auflage (beide Varianten):** Wege über `ensure_analysis` mit der Standard-Registry (z. B. vor analyseabhängigen Exporten,
   `crates/os-analyze/src/analysis/trigger.rs:66`) dürfen eine gespeicherte Auswertung nicht löschen; Test in S02b.
 - **Paket:** S02b. **Blockiert:** Start von S02b nur im Umfang des AI-123-Teils; D02a-Internal-Spalten (Leerzustand) nach dem Merge.
+- **Entschieden (Orchestrator, 29.11.2026) – AI-121-Teil: (b).** Nachtrag in 08 AI-121 im Wortlaut oben eingetragen; Bau in M4-S02b.
+- **OFFEN – AI-123-Teil: Entscheidung des Nutzers** (Frage oben, (b) oder (c)). Arbeitsannahme für den Bau von S02b ist (b), nur
+  Schaltfläche (wie gebaut). Der Nachtrag „Zeitpunkt in 1.1“ zu AI-123 ist **nicht** in die Spec geschrieben; nach der Entscheidung trägt
+  der Planer den Wortlaut für (b) bzw. (c) ein. Wählt der Nutzer (c), erweitert sich S02b um ein Profilfeld „llms.txt prüfen“ (K4-81 (b),
+  `owns`-Zusatz `os-model`, Goldens, Schemas) und die Folgeoperation nach der Crawl-Analyse.
 
-### K4-81 Konfiguration von AI-121/AI-123 nicht im Profil (S02 Meldung 6)
+### K4-81 Konfiguration von AI-121/AI-123 nicht im Profil (S02 Meldung 6) — entschieden 29.11.2026: (a)
 - **Befund stimmt:** `os-model` kennt nur den Teilschritt-Schalter `analysis.ai_search` (`crates/os-model/src/config.rs:1139`), keine
   Token-Auswahl und keine llms.txt-Optionen. Spec: AI-121 „Auswahl der zu prüfenden Tokens (Standard: alle nicht veralteten)“
   (08-ai.md:1843); AI-123 „llms.txt prüfen“ (Standard an), „verlinkte URLs crawlen“ (Standard an), Größenwarnung (Standard 10 MB) (:1876).
@@ -1414,7 +1443,7 @@ gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1
 - **Vorschlag: (a)**; bei K4-80 (c) zusätzlich (b) für das eine Feld. Nachtrag: in den Wortlauten zu K4-80 enthalten („gespeichert mit
   dem Ergebnis“, „im Profil ab 1.2“). **Wer:** Orchestrator. **Paket:** keines in 1.1 (bei K4-80 (c): S02b mit `owns`-Zusatz `os-model`).
 
-### K4-82 Lesen über `ai.searchRun` mit `tasks: ["results"]` (S02 Meldung 7)
+### K4-82 Lesen über `ai.searchRun` mit `tasks: ["results"]` (S02 Meldung 7) — bestätigt 29.11.2026
 - **Befund stimmt:** Feste Command-Liste in `crates/os-app/tests/manifest_contract.rs:257`, `:316`; ein neuer Command `ai.searchResults`
   hätte sie, `apps/desktop/src/ipc/commands.json` und `ipc/gen/**` geändert. Katalogeintrag unverändert (`crates/os-app/src/commands/ai_catalog.rs:74`,
   `AiRunArgs` → `JsonValue`). `tasks: ["results"]` liest nur (`ai_search.rs:183-189`) und geht vor der Prüfung `writable` (`:190`), also
@@ -1422,7 +1451,7 @@ gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1
 - **Vorschlag:** annehmen, kein Nachtrag. Braucht 1.2 (MCP, C02) einen eigenen Lese-Command, dann mit `owns` für `manifest_contract.rs`.
   **Wer:** Orchestrator.
 
-### K4-83 Dateien außerhalb von `owns`, nicht angelegtes `os-fetch/src/llms_txt.rs`
+### K4-83 Dateien außerhalb von `owns`, nicht angelegtes `os-fetch/src/llms_txt.rs` — bestätigt 29.11.2026
 - `crates/os-analyze/src/ai_search/mod.rs`: nur `pub mod access; pub mod llms_txt;` und Doku (`git diff main...ai/s02`); `run` unverändert.
   Gleiches Vorgehen wie S01 (`s01.md:17`, Commit `628857c6`) – **annehmen**, `owns` von S02 nachtragen.
 - `apps/desktop/src/features/ai/tabs.ts`: Import und `registerTabPanel(SEARCH_TAB, AiSearchHost)` neben der Zeile für die Vorschläge
@@ -1433,7 +1462,7 @@ gilt zugleich für D02a und die 1.2-Pakete. Eine Nutzerentscheidung: AI-123 in 1
   oder die Engine den Abruf (K4-79, K4-80/K4-85 in 1.2), zieht er nach `os-fetch` (`lib.rs` additiv).
 - **Wer:** Orchestrator. **Paket:** nur `M4-packages.json` (S02).
 
-### K4-84 Auslegungen 1 – 6 des Bauers (S02 Unklarheiten 1 – 6)
+### K4-84 Auslegungen 1 – 6 des Bauers (S02 Unklarheiten 1 – 6) — bestätigt 29.11.2026 (alle sechs)
 Je eine Zeile; die Spec schweigt jeweils, die Auslegung ist schlüssig. Unklarheit 3 hängt mit K4-77 zusammen, Unklarheit 7 ist K4-79.
 1. Acht Befundcodes = Fehler (`Valid = false`), `large_file` = Warnung – **bestätigen** (08-ai.md:1880 nennt die Codes ohne Art, :1884
    „Warnung `large_file`“).
@@ -1456,7 +1485,7 @@ Je eine Zeile; die Spec schweigt jeweils, die Auslegung ist schlüssig. Unklarhe
   `llms-full.txt`: keine HTML-Seite und mindestens eine H1; die Links werden nicht geprüft.“
 - **Wer:** Orchestrator. **Paket:** keines (Bau entspricht); Tests mit `// spec: AI-123` decken (1), (2), (4) laut Bericht schon.
 
-### K4-85 „Verlinkte URLs werden mitgecrawlt“ – gebaut als Einzelabruf (Fund des Planers)
+### K4-85 „Verlinkte URLs werden mitgecrawlt“ – gebaut als Einzelabruf (Fund des Planers) — entschieden 29.11.2026: (a), dem Nutzer zum Widerspruch gemeldet
 - **Befund:** 08 AI-123 (08-ai.md:1875) „Die verlinkten URLs werden – sofern intern – mitgecrawlt oder mit vorhandenen Crawl-Daten
   abgeglichen“, Option „verlinkte URLs crawlen“ (:1876). Gebaut (s02.md:17): Abgleich mit Crawl-Daten, sonst ein Abruf ohne
   Weiterleitung, nur für die Linkprüfung (`noindex` aus Header/Meta, `ai_search.rs:377-378`); die URLs werden nicht Teil des Crawls (kein
@@ -1469,7 +1498,7 @@ Je eine Zeile; die Spec schweigt jeweils, die Auslegung ist schlüssig. Unklarhe
   abgerufen. Mitcrawlen im Crawl ab Release 1.2.“
 - **Wer:** Orchestrator; als sichtbare Abweichung dem Nutzer zum Widerspruch melden (mit K4-80). **Paket:** keines (Bau entspricht).
 
-### K4-86 D01b M1: Pflichtfeld an `QuestionDef::required_inputs` statt an `InputSpec`
+### K4-86 D01b M1: Pflichtfeld an `QuestionDef::required_inputs` statt an `InputSpec` — entschieden 29.11.2026: (a), Auflage an D06
 - **Befund stimmt:** `ai/d01b:crates/os-ai/src/decisions/format/mod.rs:177` (`InputSpec` ohne `required`), `:326`
   (`required_inputs: BTreeSet<InputField>`), Dateiform über `InputSpecRepr` (`:402`, `:438`), `is_required` (`:430`). Grund:
   `crates/os-ai/tests/decisions_input.rs:22-25` baut `InputSpec { field, max_chars }` als Struct-Literal (außerhalb von `owns`).
@@ -1481,6 +1510,11 @@ Je eine Zeile; die Spec schweigt jeweils, die Auslegung ist schlüssig. Unklarhe
   (`prompt_notes`), Eintrag in die N02-Auflagenliste.
 
 ### Vorschläge für `M4-packages.json` (nicht geändert; Orchestrator über Integrationszweig)
+
+**Stand 29.11.2026:** eingetragen auf `plan/k4-s02` (zweiter Lauf), mit dieser Abweichung von den Auszügen unten: S02b startet vom
+**Stand der Abnahme S02** (`ai/s02-tests`), nicht von `ai/s02`; die Abnahmetests `acceptance_s02*` bleiben unverändert und werden grün,
+soweit sie K4-76 … K4-80 betreffen; ein Testagent prüft danach nur die neuen Teile (`ai/s02b-tests`). Die `owns`-Einträge mit mehreren
+Pfaden sind in einzelne Einträge aufgeteilt (damit die P4-Prüfung jeden Pfad erkennt). Q11 hängt zusätzlich an M4-S02b.
 
 **Neues Paket M4-S02b** (Nacharbeit nach S02; ID-Schema wie `M4-D01b`). Größe M bei K4-80 (b); bei (c) zusätzlich `os-model`
 (K4-81 (b)) und `crates/os-app/src/session/analysis.rs` für die Folgeoperation.
@@ -1567,11 +1601,15 @@ Tests von S02 bleiben unverändert, außer den Pfaden aus (3).“
 
 ### Reihenfolge (für `M4.md` 4.5)
 
-S02 (fertig, nicht mergen) → **M4-S02b** (Welle 6a, Basis `ai/s02`; startet sofort für K4-76 … K4-79 und den AI-121-Teil von K4-80, den
-AI-123-Teil nach der Entscheidung des Nutzers) → unabhängiger Testagent über S02 + S02b (`ai/s02b-tests`; der leere Zweig
-`ai/s02-tests` entfällt) → Fable → gemeinsamer Merge `m4: Merge s02 + s02b` → D02a zieht `main` ein (Internal-Spalten, Zählwerte E20).
-Ohne Überschneidung: D01b, V01b, D02b, D06, U02, U03. S02b zählt für E11 (höchstens drei Pakete gleichzeitig in Arbeit); der Stand der
-übrigen Welle-6-Pakete ist hier nicht geprüft.
+~~S02 (fertig, nicht mergen) → M4-S02b (Basis `ai/s02`) → Testagent über S02 + S02b → gemeinsamer Merge~~ – **ersetzt am 29.11.2026
+(Entscheidung des Orchestrators; der Testagent für S02 lief schon auf `ai/s02-tests`):**
+
+S02 (fertig, nicht einzeln mergen) → unabhängige Abnahme S02 (`ai/s02-tests`, läuft) → **M4-S02b** (Welle 6a, Basis = Stand der
+Abnahme S02 auf `ai/s02-tests`; K4-76 … K4-79 und der AI-121-Teil von K4-80 sofort, der AI-123-Teil nach Arbeitsannahme (b) bzw. nach der
+Entscheidung des Nutzers; `acceptance_s02*` unverändert, grün soweit K4-76 … K4-80 betroffen) → Testagent nur für die neuen Teile
+(`ai/s02b-tests`) → Fable über S02, Abnahme S02, S02b und deren Abnahme → gemeinsamer Merge `m4: Merge s02 + s02b` (im Text zusätzlich
+`m4: Merge s02b`) → D02a zieht `main` ein (Internal-Spalten, Zählwerte E20). Ohne Überschneidung: D01b, V01b, D02b, D06, U02, U03. S02b
+zählt für E11 (höchstens drei Pakete gleichzeitig in Arbeit); der Stand der übrigen Welle-6-Pakete ist hier nicht geprüft.
 
 ### Nicht geklärt
 
