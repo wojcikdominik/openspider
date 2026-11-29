@@ -54,6 +54,7 @@ import { SegmentControls } from "../table-advanced/SegmentControls";
 import { advancedContextEntries } from "../table-advanced/contextEntries";
 import { formatRule } from "../table-advanced/query";
 import { segmentColor, useSearchHistory, useSegments } from "../table-advanced/stores";
+import { isAiTab } from "../ai/preview";
 import "./table.css";
 
 const ignoreSelection = () => undefined;
@@ -177,6 +178,16 @@ function RegularUpperTable() {
     void controller.refreshCounts();
     return eventBus.on("tick", tick => { void controller.tick(tick).catch(fail); });
   }, [controller, crawlId, segmentKey]);
+  // UI-004 [M4], AI-070 (fix ai-preview-stale): the core counts the AI filters only while „KI (Vorschau)“ is on, and the
+  // switch changes neither the crawl nor the counts version. When the catalog gains or loses AI tabs (the core has applied
+  // the switch by then, in every window), the counts are fetched again; otherwise the total of an AI tab stayed „–“.
+  const aiCatalog = useMemo(() => tabs.catalog.filter(tab => isAiTab(tab.id)).map(tab => tab.id).join("\n"), [tabs.catalog]);
+  const countedAiCatalog = useRef(aiCatalog);
+  useEffect(() => {
+    if (countedAiCatalog.current === aiCatalog) return;
+    countedAiCatalog.current = aiCatalog;
+    void controller.refreshCounts().catch(fail);
+  }, [controller, aiCatalog]);
   // Segment label colours (UI-020); stable between renders so the grid does not redraw every cell.
   const cellColors = useCallback((column: string, value: unknown) => {
     const color = column === "Segment" ? segmentColor(segments.segments, value) : undefined;

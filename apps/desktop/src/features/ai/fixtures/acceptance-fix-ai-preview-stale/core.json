@@ -1,0 +1,30 @@
+{
+  "comment": "Unabhängige Abnahme fix-ai-preview-stale: Kern mit Schalter „KI (Vorschau)“. catalog.tabs liefert Filter ohne Zähler (count null); die Zähler kommen nur über catalog.filterCounts, die KI-Tabs und ihre Zähler nur bei eingeschaltetem Schalter (06 OUT-203, 10 AGENT-030: aus = KI-Namen unbekannt). Reihenfolge der KI-Tabs nach UI-004 (nach Link Metrics); Filter von AI Suggestions nach AI-070, „Errors“ je KI-Tab nach AI-020. Alle drei Zeilen der Tabellen-Fixture (u10-contract) sind im Tab AI fehlerhaft, damit N (Zeilen der Ansicht) und der Filterzähler übereinstimmen (UI-014: N = Zahl der Tabellenzeilen).",
+  "plainTabs": [
+    { "id": "Internal", "defaultOrder": 0, "filters": ["All", "Client Error (4xx)"] },
+    { "id": "External", "defaultOrder": 1, "filters": ["All"] },
+    { "id": "Custom Search", "defaultOrder": 25, "filters": ["All"] },
+    { "id": "Link Metrics", "defaultOrder": 30, "filters": ["All"] }
+  ],
+  "aiTabs": [
+    { "id": "AI", "defaultOrder": 31, "filters": ["All", "Errors"] },
+    { "id": "AI Decisions", "defaultOrder": 32, "filters": ["All", "Errors"] },
+    { "id": "AI Suggestions", "defaultOrder": 33, "filters": ["All", "Titles", "Meta Descriptions", "H1", "Alt Text", "No Valid Suggestion", "Accepted", "Open", "Rejected"] },
+    { "id": "AI Search", "defaultOrder": 34, "filters": ["All", "Errors"] }
+  ],
+  "counts": {
+    "Internal": { "All": 3, "Client Error (4xx)": 1 },
+    "External": { "All": 3 },
+    "Custom Search": { "All": 3 },
+    "Link Metrics": { "All": 3 },
+    "AI": { "All": 3, "Errors": 3 },
+    "AI Decisions": { "All": 3, "Errors": 0 },
+    "AI Suggestions": { "All": 3, "Titles": 2, "Meta Descriptions": 1, "H1": 0, "Alt Text": 0, "No Valid Suggestion": 0, "Accepted": 0, "Open": 2, "Rejected": 0 },
+    "AI Search": { "All": 3, "Errors": 0 }
+  },
+  "expected": {
+    "aiTabShownAfterSwitch": "AI",
+    "aiFilterShownAfterSwitch": "Errors",
+    "counter": "Showing: 3 of 3"
+  }
+}
