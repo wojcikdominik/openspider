@@ -162,3 +162,93 @@ async fn a_crawl_comparison_hides_ai_tabs_while_the_switch_is_off() {
     assert!(text.contains("AI Search"), "{text}");
     assert!(text.contains("Invalid llms.txt"), "{text}");
 }
+
+/// Speichert ein Segment „All“ (jede Adresse) in der Crawl-Datei und ordnet die URLs zu (OUT-011).
+fn add_segment(path: &Path) {
+    use os_model::{SegmentCondition, SegmentConfig, SegmentGroup, SegmentOp};
+    let file = os_store::CrawlFile::open(path, os_store::OpenMode::ReadWrite).unwrap();
+    let mut cfg = file.config().unwrap();
+    cfg.segments.list = vec![SegmentConfig {
+        name: "All".into(),
+        color: "#336699".into(),
+        groups: vec![SegmentGroup {
+            conditions: vec![SegmentCondition {
+                field: "Address".into(),
+                op: SegmentOp::Contains,
+                value: "/".into(),
+            }],
+        }],
+    }];
+    file.set_config(&cfg).unwrap();
+    os_analyze::segments::reassign(&file, &cfg, &Default::default()).unwrap();
+}
+
+/// Text aller Blätter aller XLSX-Dateien unter `dir`.
+fn xlsx_text(dir: &Path) -> String {
+    use calamine::{open_workbook, Reader, Xlsx};
+    let mut out = String::new();
+    for name in file_names(dir).into_iter().filter(|n| n.ends_with(".xlsx")) {
+        let mut book: Xlsx<_> = open_workbook(dir.join(&name)).unwrap();
+        for sheet in book.sheet_names().to_vec() {
+            out.push_str(&format!("\n== {name} / {sheet}\n"));
+            for row in book.worksheet_range(&sheet).unwrap().rows() {
+                for cell in row {
+                    out.push_str(&cell.to_string());
+                    out.push('\t');
+                }
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+// spec: UI-004 [M4]
+// spec: OUT-011
+// Nachtrag 29.11.2026 (K4-89), owns-Zusatz 30.11.2026: Exporte mit `--segment` (einzeln und als eine Arbeitsmappe je
+// Segment, `--single-workbook`) ohne KI-Tab bei Schalter aus, mit „AI Search“ bei Schalter an.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn segment_exports_hide_ai_tabs_while_the_switch_is_off() {
+    let site = site("out-basic-site").await;
+    let env = Env::new();
+    let path = crawl(&env, &site, &[]).await;
+    add_segment(&path);
+    mark_invalid_llms(&path);
+    let single = [
+        "--save-report",
+        "Crawl Overview",
+        "--bulk-export",
+        "Issues:All Issues",
+        "--segment",
+        "all",
+    ];
+    let workbook = [
+        "--save-report",
+        "Crawl Overview",
+        "--segment",
+        "all",
+        "--single-workbook",
+        "--export-format",
+        "xlsx",
+    ];
+
+    for on in [false, true] {
+        set_switch(&env, on);
+        let a = env.work.path().join(format!("single-{on}"));
+        let run = env.run_async(export_args(&path, &a, &single)).await;
+        assert_eq!(run.code, 0, "{}", run.dump());
+        let b = env.work.path().join(format!("workbook-{on}"));
+        let run = env.run_async(export_args(&path, &b, &workbook)).await;
+        assert_eq!(run.code, 0, "{}", run.dump());
+        let (text, book) = (texts_under(&a), xlsx_text(&b));
+        assert!(text.contains("segment_all"), "{text}");
+        assert!(book.contains("Internal"), "{book}");
+        if on {
+            assert!(text.contains("AI Search"), "{text}");
+            assert!(book.contains("AI Search"), "{book}");
+        } else {
+            assert_no_ai(&text);
+            assert_no_ai(&book);
+        }
+    }
+}

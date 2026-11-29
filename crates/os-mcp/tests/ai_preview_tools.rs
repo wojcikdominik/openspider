@@ -66,9 +66,15 @@ fn mark_invalid_llms(path: &Path) -> i64 {
 
 /// Startet den Server, ruft die Werkzeuge `calls` auf und liefert die Antworten in Reihenfolge.
 fn session(home: &Path, crawl_dir: &Path, calls: &[(&str, Value)]) -> Vec<Value> {
+    session_with(home, crawl_dir, &[], calls)
+}
+
+/// Wie [`session`] mit weiteren Schaltern des Servers (`--allow write`).
+fn session_with(home: &Path, crawl_dir: &Path, args: &[&str], calls: &[(&str, Value)]) -> Vec<Value> {
     let mut child = Command::new(BIN)
         .arg("--crawl-dir")
         .arg(crawl_dir)
+        .args(args)
         .env("OPENSPIDER_HOME", home)
         .env("OPENSPIDER_SECRET_STORE", "memory")
         .env_remove("OPENSPIDER_LOG")
@@ -216,4 +222,89 @@ async fn mcp_tools_hide_ai_tabs_and_issues_while_the_switch_is_off() {
         "{}",
         text(&on[1])
     );
+}
+
+/// Inhalt der Dateien, die ein Aufruf von `export` gemeldet hat.
+fn exported(answer: &Value) -> String {
+    let envelope: Value = serde_json::from_str(
+        answer["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{answer}")),
+    )
+    .unwrap();
+    let files = envelope["summary"]["files"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{envelope}"));
+    assert!(!files.is_empty(), "{envelope}");
+    files
+        .iter()
+        .map(|f| {
+            let path = f.as_str().unwrap();
+            format!("== {path}\n{}", std::fs::read_to_string(path).unwrap())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+// spec: UI-004 [M4]
+// spec: AGENT-030
+// spec: OUT-203
+// spec: OUT-142
+// Nachtrag 29.11.2026 (K4-89), owns-Zusatz 30.11.2026: Schalter aus → `export` (Crawl Overview, Issues-Export)
+// schreibt keinen KI-Tab und kein KI-Issue, ein KI-Name ist unbekannt; `compare_crawls` nennt keinen KI-Tab (Crawls mit
+// `ai.enabled = true`, Ergebnis einer früheren KI-Auswertung). Schalter an → enthalten bzw. gültig.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_export_and_compare_hide_ai_tabs_while_the_switch_is_off() {
+    let world = World::new();
+    let mut cfg = CrawlConfig::default();
+    cfg.http.retries_network = 0;
+    cfg.robots.retries = 0;
+    cfg.robots.retry_delay_s = 0;
+    cfg.ai.enabled = true;
+    let first = world.add("out-basic-site", "/", cfg.clone(), 1).await;
+    let second = world.add("out-basic-site", "/", cfg, 2).await;
+    for id in [&first.id, &second.id] {
+        mark_invalid_llms(&world.dir.path().join(format!("{id}.ospider")));
+    }
+    let id = second.id.clone();
+    let calls = [
+        (
+            "export",
+            json!({"crawl_id": id, "kind": "report", "name": "Crawl Overview", "format": "csv"}),
+        ),
+        (
+            "export",
+            json!({"crawl_id": id, "kind": "bulk", "name": "Issues:All Issues", "format": "csv"}),
+        ),
+        (
+            "export",
+            json!({"crawl_id": id, "kind": "tab", "name": "AI Search:All", "format": "csv"}),
+        ),
+        ("compare_crawls", json!({"a": second.id, "b": first.id})),
+    ];
+    let home = |on: bool| {
+        let home = home_with(on);
+        let mut s = os_model::settings::AppSettings::load(home.path()).unwrap();
+        s.export.directory = Some(home.path().join("exports").to_string_lossy().into_owned());
+        s.save(home.path()).unwrap();
+        home
+    };
+
+    let off_home = home(false);
+    let off = session_with(off_home.path(), world.dir.path(), &["--allow", "write"], &calls);
+    let overview = exported(&off[0]);
+    assert!(overview.contains("Internal"), "{overview}");
+    assert_no_ai("export Crawl Overview", &overview);
+    assert_no_ai("export Issues", &exported(&off[1]));
+    assert!(is_error(&off[2]), "KI-Tab-Export bei Schalter aus: {}", off[2]);
+    assert!(!is_error(&off[3]), "{}", off[3]);
+    assert!(text(&off[3]).contains("Internal"), "{}", text(&off[3]));
+    assert_no_ai("compare_crawls", &text(&off[3]));
+
+    let on_home = home(true);
+    let on = session_with(on_home.path(), world.dir.path(), &["--allow", "write"], &calls);
+    assert!(exported(&on[0]).contains("AI Search"));
+    assert!(exported(&on[1]).contains("llms.txt"));
+    assert!(!is_error(&on[2]), "{}", on[2]);
+    assert!(text(&on[3]).contains("AI Search"), "{}", text(&on[3]));
 }
