@@ -354,11 +354,13 @@ fn preview<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
         let app2 = app.clone();
         let handle = app
             .ops()
-            .spawn("segment-preview", true, move |cancel, progress| {
+            // Der Operationsrahmen setzt `cancel` als Marke des Aufrufs (`Ops::spawn`, `with_cancel`); `run_snapshot`
+            // bricht darüber ab. Alle Abfragen der Vorschau in einem Schnappschuss (CRAWL-134, eine konsistente Menge).
+            .spawn("segment-preview", true, move |_cancel, progress| {
                 Box::pin(async move {
                     let assignment = app2
                         .read_pool()
-                        .run_with(session.key, cancel, move |f, c| {
+                        .run_snapshot(session.key, move |f, c| {
                             segments::preview(f, &cfg, c).map_err(|e| pool_error(failure(e)))
                         })
                         .await?;
@@ -423,26 +425,22 @@ fn sidebar<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
         // Definitionen der letzten Zuordnung ab (direkt nach `config.set`, vor der Live-Zuordnung), wird zuerst über
         // die Schreibwarteschlange neu zugeordnet (`refresh_current`, wie `ai_run::plan_new_run`). Eine nur lesend
         // geöffnete Sitzung kann nicht zuordnen und zeigt die gespeicherte Zuordnung.
+        // Prüfung und alle Abfragen der Statistik in einem Schnappschuss (`run_snapshot`, Abbruch über die Marke des
+        // Aufrufs): Schreibt die Live-Zuordnung dazwischen, mischt ein Aufruf sonst Zähler aus zwei Ständen, und die
+        // Summe aller Segmente und „Kein Segment“ ergäbe nicht die internen URLs (CRAWL-134).
         let mut check = session.writable;
         let rows = loop {
             let rows = app
                 .read_pool()
-                .run_with(
-                    session.key.clone(),
-                    ctx.cancel.clone(),
-                    move |file, cancel| {
-                        if check
-                            && segments::rules_changed(file).map_err(|e| pool_error(failure(e)))?
-                        {
-                            return Ok(None);
-                        }
-                        let cfg =
-                            segments::saved_config(file).map_err(|e| pool_error(failure(e)))?;
-                        let stats = segments::statistics(file, &cfg, cancel)
-                            .map_err(|e| pool_error(failure(e)))?;
-                        Ok(Some(segment_rows(stats, view)))
-                    },
-                )
+                .run_snapshot(session.key.clone(), move |file, cancel| {
+                    if check && segments::rules_changed(file).map_err(|e| pool_error(failure(e)))? {
+                        return Ok(None);
+                    }
+                    let cfg = segments::saved_config(file).map_err(|e| pool_error(failure(e)))?;
+                    let stats = segments::statistics(file, &cfg, cancel)
+                        .map_err(|e| pool_error(failure(e)))?;
+                    Ok(Some(segment_rows(stats, view)))
+                })
                 .await?;
             if let Some(rows) = rows {
                 break rows;
