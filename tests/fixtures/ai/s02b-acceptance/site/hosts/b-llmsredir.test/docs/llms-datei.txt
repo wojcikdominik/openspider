@@ -1,0 +1,8 @@
+# B LLMS Redirect
+
+> Ziel einer Weiterleitung von /llms.txt.
+
+## Seiten
+
+- [Seite](seite.html): relativ
+- [Start](/): absolut
