@@ -1,6 +1,6 @@
 # Fix ai-preview-stale – Bericht
 
-Zweig `fix/ai-preview-stale` (ab `main` acd0db47). Stand: **offen**, weil die Prüfläufe auf dem Mac mini abgebrochen wurden: Es waren nur noch 51 GB frei, die Grenze liegt bei 60 GB.
+Zweig `fix/ai-preview-stale` (ab `main` acd0db47). Stand: **fertig**. Der erste Prüflauf wurde wegen Platte (51 GB frei, Grenze 60 GB) abgebrochen; nach dem Aufräumen durch den Orchestrator lief der zweite Prüflauf vollständig grün.
 
 ## Bestätigte Ursache
 
@@ -49,16 +49,24 @@ Gegenprobe: dieselben Dateien auf dem Mini gegen die Produktdateien von `main`. 
 
 ## Läufe (Mac mini, `/Volumes/osbuild/openspider/wt/fix-ai-preview-stale`)
 
+Logs unter `/Volumes/osbuild/openspider/`, Präfix `fix-ai-preview-stale-`.
+
 | Lauf | Ergebnis | Log |
 |---|---|---|
 | Vitest, 3 neue Dateien (ohne Sperre) | 3 Dateien, 5 Tests grün | Konsole |
-| Gegenprobe gegen `main` | 3 rot / 2 grün (erwartet) | Konsole |
-| Vitest, 3 neue Dateien + `features/toptabs`, `ai/switch-live`, `table/table`, `table/b4-live-counts` (nach Typfix) | 8 Dateien, 53 Tests grün | Konsole |
-| Gate unter `heavy.lock` (Start 14:49:40) | abgebrochen | `/Volumes/osbuild/openspider/fix-ai-preview-stale-gate.log` |
+| Gegenprobe gegen die Produktdateien von `main` | 3 rot / 2 grün (erwartet) | Konsole |
+| Gate 1 unter `heavy.lock` (14:49) | abgebrochen: Typecheck rot (TS6133 in neuer Testdatei, behoben in dc0754ad), Platte 51 GB | `…-gate.log` |
+| Gate 2 unter `heavy.lock`, 14:53:58 – 15:13:49, Platte durchgehend 152–153 GB frei | siehe unten | `…-gate2.log` |
+| `cargo fmt --all --check` | Exit 0 | `…-fmt.log` |
+| `npm run -w apps/desktop typecheck` | Exit 0 | `…-typecheck.log` |
+| `npm run -w apps/desktop test` (voll) | Exit 0; 183 Dateien grün, 1450 Tests grün, 2 übersprungen | `…-vitest.log` |
+| `cargo build -p os-app --bin os-app-bridge --features e2e-bridge --locked` | Exit 0 (51,4 s; eine Linker-Warnung `__eh_frame section too large`, nicht aus diesem Paket) | `…-bridge.log` |
+| `e2e/ai-suggestions`, WebKit, 1 Worker, 20-mal | **20/20 grün**, je 16 Tests, 0 flaky (45,3–56,4 s); enthält `suggestions.spec.ts:87` | `…-sugg-1.log` … `…-sugg-20.log` |
+| `e2e/ai`, WebKit | Exit 0, 1 bestanden | `…-e2e-ai.log` |
+| `e2e/ai-cost`, WebKit | Exit 0, 11 bestanden, 3 übersprungen | `…-e2e-ai-cost.log` |
+| `e2e/ai-run`, WebKit | Exit 0, 2 bestanden | `…-e2e-ai-run.log` |
 
-Das Gate wurde abgebrochen:
-- **Typecheck rot** (TS6133, ungenutzter Import in der neuen Testdatei). Behoben in dc0754ad, aber nicht erneut geprüft.
-- **Platte:** 51 GB frei, unter der Grenze von 60 GB. Den laufenden Vitest-Vollauf habe ich beendet, nur eigene Prozesse.
+Rust: `git diff acd0db47..HEAD -- crates` ist **leer** (0 Zeilen). Deshalb laufen für den Rust-Teil nur `cargo fmt --all --check`, kein Clippy und kein Workspace-Test (Absprache Orchestrator).
 
 ## Dateien außerhalb des Auftrags
 
@@ -71,8 +79,6 @@ Keine Produktdatei außerhalb des Auftrags.
 
 ## Ungeprüft
 
-- `npm run -w apps/desktop typecheck` nach dem Typfix
-- `npm run -w apps/desktop test`, voller Lauf
-- Bridge-Bau und Playwright: `e2e/ai-suggestions` 20-mal (WebKit) sowie `e2e/ai`, `e2e/ai-cost`, `e2e/ai-run`
-- Linux/WebKit läuft nur in der CI
-- Der Kern ist unverändert, daher keine Cargo-Läufe. Sie sind nicht nötig.
+- Linux/WebKit und Chromium: nur in der CI. Auf dem Mini lief Playwright nur mit WebKit unter macOS.
+- Die 3 übersprungenen Tests in `e2e/ai-cost` und die 2 übersprungenen Vitest-Tests: Gründe nicht untersucht; sie werden schon im bestehenden Code übersprungen.
+- Den vollen Playwright-Lauf macht die CI.
