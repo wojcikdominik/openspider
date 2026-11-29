@@ -1,4 +1,4 @@
-//! llms.txt / llms-full.txt prüfen (AI-123): Inhaltsprüfung gegen die Fixture `tests/fixtures/ai/search-llms/`
+//! llms.txt / llms-full.txt prüfen (AI-123): Inhaltsprüfung gegen die Fixture `tests/fixtures/ai/llms/`
 //! (je Befundcode ein Host `llms-invalid-<code>.test`, gültige Datei `llms-valid.test`). Abruf, Linkabgleich und
 //! Speichern prüft `crates/os-app/tests/ai_search_s02.rs` gegen dieselbe Fixture über die Testsite.
 
@@ -11,7 +11,7 @@ use os_analyze::ai_search::llms_txt::{
 
 fn fixture(host: &str, file: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/ai/search-llms/hosts")
+        .join("../../tests/fixtures/ai/llms/hosts")
         .join(host)
         .join(file);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -70,7 +70,7 @@ fn every_finding_code_has_a_fixture_case_with_its_line() {
 fn soft_404_html_page_is_not_markdown() {
     let scenario: toml::Table = std::fs::read_to_string(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/ai/search-llms/scenario.toml"),
+            .join("../../tests/fixtures/ai/llms/scenario.toml"),
     )
     .unwrap()
     .parse()
@@ -141,21 +141,16 @@ fn area_columns_and_filters_follow_the_spec() {
 }
 
 // spec: UI-064 [M4]
-// Vorgeschlagene Einträge der Kategorie „AI Search“ für AI-123 (Fixture `issues-proposal.toml`): Typ, Priorität und Regelcodes
-// wie 08 AI-123 bzw. UI-064, gültig zusammen mit dem vorhandenen Katalog, Filter im Tab „AI Search“ vorhanden; eine fehlende
-// llms.txt ist kein Issue. Offen bleibt der Snapshot gegen den Katalog selbst (Bericht M4-S02, Meldung 1).
+// Snapshot der Kategorie „AI Search“ gegen den Katalog (Nachtrag 29.11.2026, K4-76: in 1.1 die zwei Einträge aus
+// AI-123): Typ, Priorität und Regelcodes wie 08 AI-123, Filter im Tab „AI Search“ (live, keine Crawl-Analyse nötig);
+// eine fehlende llms.txt ist kein Issue. Ersetzt den Vorschlag `issues-proposal.toml` aus M4-S02.
 #[test]
-fn proposed_ai_search_issues_follow_ai_123_and_validate() {
-    use os_analyze::issues::{catalog, parse_catalog, validate};
+fn ai_search_issues_in_the_catalog_follow_ai_123() {
+    use os_analyze::issues::{catalog, entry_for, validate};
     use os_model::{IssuePriority, IssueType};
-    let text = std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/ai/search-llms/issues-proposal.toml"),
-    )
-    .unwrap();
-    let proposed = parse_catalog(&text).unwrap();
-    let got: Vec<(&str, IssueType, IssuePriority, &str, &str)> = proposed
+    let got: Vec<(&str, IssueType, IssuePriority, &str, &str, bool)> = catalog()
         .iter()
+        .filter(|e| e.tab == "AI Search")
         .map(|e| {
             (
                 e.filter.as_str(),
@@ -163,6 +158,7 @@ fn proposed_ai_search_issues_follow_ai_123_and_validate() {
                 e.priority,
                 e.type_rule.as_str(),
                 e.priority_rule.as_str(),
+                e.needs_crawl_analysis,
             )
         })
         .collect();
@@ -174,24 +170,26 @@ fn proposed_ai_search_issues_follow_ai_123_and_validate() {
                 IssueType::Warning,
                 IssuePriority::Low,
                 "T-W2",
-                "P-L1"
+                "P-L1",
+                false
             ),
             (
                 "llms.txt With Broken Links",
                 IssueType::Issue,
                 IssuePriority::Low,
                 "T-I1",
-                "P-L2"
+                "P-L2",
+                false
             ),
         ]
     );
-    assert!(proposed.iter().all(|e| e.tab == "AI Search"));
-    assert!(!proposed.iter().any(|e| e.filter == "Missing llms.txt"));
-    let mut all = catalog().to_vec();
-    all.extend(proposed.iter().cloned());
-    assert!(validate(&all).is_empty(), "{:?}", validate(&all));
+    assert!(entry_for("AI Search", "Missing llms.txt").is_none());
+    assert!(entry_for("AI Search", "llms.txt Links To Non-Indexable").is_none());
+    assert!(validate(catalog()).is_empty(), "{:?}", validate(catalog()));
     let tab = os_analyze::tabs::ai_search::tab();
-    for e in &proposed {
-        assert!(tab.filters.iter().any(|f| f.id == e.filter), "{}", e.filter);
+    for (filter, ..) in got {
+        let def = tab.filters.iter().find(|f| f.id == filter).unwrap();
+        assert!(!def.is_stub(), "{filter}");
+        assert_eq!(def.kind, os_analyze::FilterKind::Live, "{filter}");
     }
 }

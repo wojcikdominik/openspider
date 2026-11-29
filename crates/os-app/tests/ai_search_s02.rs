@@ -3,7 +3,7 @@
 //! * AI-121: `tests/fixtures/ai/robots/` (sechs Hosts, M4-S01) – Auswertung über den robots.txt-Parser des Crawls
 //!   (Adapter `CrawlRobots`, `RobotsTxt::group_for`), Speichern, Report „AI Crawler Access“, Lesefunktion der Sperren
 //!   je URL, Auswahl der Tokens, keine zusätzlichen Requests (Request-Log der Testsite).
-//! * AI-123: `tests/fixtures/ai/search-llms/` – Abruf von `/llms.txt` und `/llms-full.txt` je Host mit Crawl-User-Agent,
+//! * AI-123: `tests/fixtures/ai/llms/` – Abruf von `/llms.txt` und `/llms-full.txt` je Host mit Crawl-User-Agent,
 //!   robots.txt-Modus und Rate-Limit, Prüfung, Linkabgleich, Marken der llms.txt-Filter.
 //!
 //! Nur lokale Testsites (`*.test` über `network.resolve`), kein KI-Anbieter, kein Schlüsselbund.
@@ -438,7 +438,7 @@ async fn ai_crawler_access_report_is_saved_from_the_stored_result() {
 // Plan M4 E1 (E-2 b): Ohne Schalter „KI (Vorschau)“ läuft nichts und es geht kein Request hinaus.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn switch_off_runs_nothing() {
-    let site = TestSite::start_dir(fixtures_root().join("ai/search-llms"), 0)
+    let site = TestSite::start_dir(fixtures_root().join("ai/llms"), 0)
         .await
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -500,7 +500,7 @@ fn filtered(path: &Path, filter: &str) -> Vec<String> {
 // Rate-Limits abgerufen; relative Links gegen die Datei-URL aufgelöst und mit den Crawl-Daten abgeglichen.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn valid_llms_txt_is_fetched_once_with_the_crawl_identity() {
-    let site = TestSite::start_dir(fixtures_root().join("ai/search-llms"), 0)
+    let site = TestSite::start_dir(fixtures_root().join("ai/llms"), 0)
         .await
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -563,7 +563,7 @@ async fn valid_llms_txt_is_fetched_once_with_the_crawl_identity() {
 // die Datei-URL; externe Ziele werden nicht abgerufen. Ohne „verlinkte URLs crawlen“ bleibt die fehlende URL ungeprüft.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linked_urls_are_matched_or_fetched() {
-    let site = TestSite::start_dir(fixtures_root().join("ai/search-llms"), 0)
+    let site = TestSite::start_dir(fixtures_root().join("ai/llms"), 0)
         .await
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -632,7 +632,7 @@ async fn linked_urls_are_matched_or_fetched() {
 // `Valid = false`; Befunde mit Zeilennummer; im robots.txt-Modus „Respektieren“ gesperrt → nicht abgerufen.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn missing_soft_404_invalid_and_robots_blocked_files() {
-    let site = TestSite::start_dir(fixtures_root().join("ai/search-llms"), 0)
+    let site = TestSite::start_dir(fixtures_root().join("ai/llms"), 0)
         .await
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -705,7 +705,7 @@ async fn missing_soft_404_invalid_and_robots_blocked_files() {
 // `llms-full.txt` über 10 MB → Warnung `large_file`; die Datei wird nur bis 50 MB gelesen (Speicherschutz).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn large_full_file_is_read_up_to_fifty_megabytes() {
-    let site = TestSite::start_dir(fixtures_root().join("ai/search-llms"), 0)
+    let site = TestSite::start_dir(fixtures_root().join("ai/llms"), 0)
         .await
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
