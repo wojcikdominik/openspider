@@ -12,10 +12,11 @@ import { createClient, createBridgeClient, createTauriClient, detectTransport, s
 import { bindVisibility, connectWindowEvents, eventBus } from "../ipc/events";
 import { localStoragePersistence, MockCore } from "../ipc/transport/mock";
 import type { Transport } from "../ipc/transport/types";
-import { bindPrefsUnload, flushPrefs, startPrefsBroadcast, usePrefs } from "../state/prefs";
+import { bindPrefsUnload, startPrefsBroadcast, usePrefs } from "../state/prefs";
 import { attachSession, useSession } from "../state/session";
 import { startAppearanceSync } from "./appearance";
 import { BASE_MENU } from "./baseMenu";
+import { bindSettingsFlush } from "./settingsFlush";
 import { installGlobalErrorLogging } from "./ErrorBoundary";
 import { bindDetailPersistence } from "../features/detail/frame/persistence";
 import { openSettingsWindow, quitApp } from "./windows";
@@ -134,13 +135,11 @@ export function bootWindow(opts: BootOptions): Runtime {
 
   let disposed = false;
   if (opts.kind === "settings" && client.transportName === "tauri") {
-    // The native close of the settings window waits for this answer (src-tauri/src/window.rs, `flush_settings`).
-    void import("@tauri-apps/api/event").then(async ({ listen, emit }) => {
-      const off = await listen<string>("os:flush-settings", (event) => {
-        void flushPrefs().then(() => emit(event.payload, true)).catch(() => undefined);
-      });
+    // The native close of the settings window waits for this answer once it is reported ready (src-tauri/src/window.rs).
+    void bindSettingsFlush().then((off) => {
+      if (!off) return;
       if (disposed) off(); else offs.push(off);
-    }).catch(() => undefined);
+    });
   }
   const ready = usePrefs
     .getState()
