@@ -17,6 +17,11 @@ use tauri::{AppHandle, Emitter, Listener, Manager, Runtime, Window, WindowEvent}
 
 /// Label des Hauptfensters.
 pub const MAIN_WINDOW: &str = "main";
+/// Label des Einstellungsfensters.
+pub const SETTINGS_WINDOW: &str = os_app::commands::ai_consent::SETTINGS_WINDOW;
+/// Fragt das Einstellungsfenster nach dem Absetzen offener Einstellungsänderungen (eigener Name: ein globaler
+/// JS-Listener empfängt jedes Ereignis, auch eines an ein anderes Fenster).
+pub const FLUSH_SETTINGS_EVENT: &str = "os:flush-settings";
 
 /// Merker, dass der Prozess nach `request_quit` kontrolliert beendet wird.
 #[derive(Clone, Default)]
@@ -63,6 +68,18 @@ pub fn on_window_event<R: Runtime>(
                 request_quit(app.clone(), window.app_handle().clone(), quitting.clone());
             }
         }
+        WindowEvent::CloseRequested { api, .. } if window.label() == SETTINGS_WINDOW => {
+            // UI-125/OUT-222 (fix-e2e-races): a setting confirmed in the window may still wait for an earlier write; the
+            // window closes once its writes are answered (at most 3 s, then it closes anyway).
+            api.prevent_close();
+            let handle = window.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                flush_settings(&handle).await;
+                if let Some(w) = handle.get_webview_window(SETTINGS_WINDOW) {
+                    let _ = w.destroy();
+                }
+            });
+        }
         WindowEvent::Destroyed => {
             app.window_closed(&WindowId(window.label().to_string()));
         }
@@ -72,7 +89,7 @@ pub fn on_window_event<R: Runtime>(
 
 /// Hauptfenster (Crawl-Fenster): weder das Einstellungsfenster noch ein Visualisierungsfenster (`viz-…`).
 fn is_main_window(label: &str) -> bool {
-    label != os_app::commands::ai_consent::SETTINGS_WINDOW && !label.starts_with("viz")
+    label != SETTINGS_WINDOW && !label.starts_with("viz")
 }
 
 fn report_visibility<R: Runtime>(app: &App, window: &Window<R>) {
@@ -86,6 +103,8 @@ pub fn request_quit<R: Runtime>(app: App, handle: AppHandle<R>, quitting: Quitti
         return;
     }
     tauri::async_runtime::spawn(async move {
+        // Settings changed just before quitting reach the core first; a silent settings window does not block quitting.
+        flush_settings(&handle).await;
         if !flush_frontend(&handle).await {
             quitting.pending.store(false, Ordering::SeqCst);
             focus_main(&handle);
@@ -123,8 +142,19 @@ pub fn focus_main<R: Runtime>(handle: &AppHandle<R>) {
 /// siehe `build.rs`); die Hülle ruft die Funktion nur in diesem Modul auf.
 #[doc(hidden)]
 pub async fn flush_frontend<R: Runtime>(handle: &AppHandle<R>) -> bool {
+    flush_window(handle, MAIN_WINDOW, "os:flush-ui-state").await
+}
+
+/// UI-125/OUT-222 (fix-e2e-races): the settings window sends its pending setting writes and answers once the core has
+/// confirmed them. `true` without a settings window.
+#[doc(hidden)]
+pub async fn flush_settings<R: Runtime>(handle: &AppHandle<R>) -> bool {
+    flush_window(handle, SETTINGS_WINDOW, FLUSH_SETTINGS_EVENT).await
+}
+
+async fn flush_window<R: Runtime>(handle: &AppHandle<R>, label: &str, event: &str) -> bool {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    if handle.get_webview_window(MAIN_WINDOW).is_none() {
+    if handle.get_webview_window(label).is_none() {
         return true;
     }
     let reply = format!(
@@ -135,9 +165,7 @@ pub async fn flush_frontend<R: Runtime>(handle: &AppHandle<R>) -> bool {
     let listener = handle.once(reply.clone(), move |event| {
         let _ = send.send(event.payload() == "true");
     });
-    let sent = handle
-        .emit_to(MAIN_WINDOW, "os:flush-ui-state", reply)
-        .is_ok();
+    let sent = handle.emit_to(label, event, reply).is_ok();
     let saved = if sent {
         tokio::time::timeout(std::time::Duration::from_secs(3), receive)
             .await

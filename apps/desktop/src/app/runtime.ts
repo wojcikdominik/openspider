@@ -12,7 +12,7 @@ import { createClient, createBridgeClient, createTauriClient, detectTransport, s
 import { bindVisibility, connectWindowEvents, eventBus } from "../ipc/events";
 import { localStoragePersistence, MockCore } from "../ipc/transport/mock";
 import type { Transport } from "../ipc/transport/types";
-import { startPrefsBroadcast, usePrefs } from "../state/prefs";
+import { bindPrefsUnload, flushPrefs, startPrefsBroadcast, usePrefs } from "../state/prefs";
 import { attachSession, useSession } from "../state/session";
 import { startAppearanceSync } from "./appearance";
 import { BASE_MENU } from "./baseMenu";
@@ -84,6 +84,8 @@ export function bootWindow(opts: BootOptions): Runtime {
   const offs: (() => void)[] = [];
   offs.push(installGlobalErrorLogging());
   offs.push(startPrefsBroadcast(new URLSearchParams(search).get("bridge") ?? client.transportName));
+  // UI-125/OUT-222 (fix-e2e-races): a confirmed setting is not lost when the window goes away mid-write.
+  if (typeof window !== "undefined") offs.push(bindPrefsUnload());
   offs.push(connectWindowEvents(client, label, eventBus));
   offs.push(attachSession(eventBus));
   offs.push(eventBus.on("settingsChanged", () => void usePrefs.getState().load()));
@@ -131,6 +133,15 @@ export function bootWindow(opts: BootOptions): Runtime {
   }
 
   let disposed = false;
+  if (opts.kind === "settings" && client.transportName === "tauri") {
+    // The native close of the settings window waits for this answer (src-tauri/src/window.rs, `flush_settings`).
+    void import("@tauri-apps/api/event").then(async ({ listen, emit }) => {
+      const off = await listen<string>("os:flush-settings", (event) => {
+        void flushPrefs().then(() => emit(event.payload, true)).catch(() => undefined);
+      });
+      if (disposed) off(); else offs.push(off);
+    }).catch(() => undefined);
+  }
   const ready = usePrefs
     .getState()
     .load()

@@ -29,3 +29,40 @@ async fn native_close_waits_for_the_frontend_save_acknowledgement() {
     // A missing frontend must not make the native host discard unsaved edits.
     assert!(!flush_frontend(app.handle()).await);
 }
+
+// spec: UI-125
+// spec: OUT-222
+// fix-e2e-races: closing the settings window or quitting first asks the settings window to send its pending setting
+// writes; it answers on its own event (a global JS listener of main would otherwise answer for it).
+#[tokio::test]
+async fn settings_flush_waits_for_the_settings_window_and_is_free_without_one() {
+    use openspider_desktop_lib::window::{flush_settings, FLUSH_SETTINGS_EVENT, SETTINGS_WINDOW};
+    let app = tauri::test::mock_app();
+    assert!(
+        flush_settings(app.handle()).await,
+        "no settings window: nothing to wait for"
+    );
+    let window =
+        tauri::WebviewWindowBuilder::new(&app, SETTINGS_WINDOW, tauri::WebviewUrl::default())
+            .build()
+            .unwrap();
+    let main_asked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = main_asked.clone();
+    let main_listener = app.listen_any("os:flush-ui-state", move |_| {
+        flag.store(true, std::sync::atomic::Ordering::SeqCst)
+    });
+    let reply_handle = app.handle().clone();
+    let listener = window.once(FLUSH_SETTINGS_EVENT, move |event| {
+        let reply: String = serde_json::from_str(event.payload()).unwrap();
+        reply_handle.emit(&reply, true).unwrap();
+    });
+    assert!(flush_settings(app.handle()).await);
+    window.unlisten(listener);
+    app.unlisten(main_listener);
+    assert!(
+        !main_asked.load(std::sync::atomic::Ordering::SeqCst),
+        "the main window's flush event is not used"
+    );
+    // A silent window ends after the timeout with `false`; the caller closes anyway.
+    assert!(!flush_settings(app.handle()).await);
+}

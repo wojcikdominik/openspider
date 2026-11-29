@@ -1,3 +1,4 @@
+import { flushPrefs } from "../../../state/prefs";
 import { updateUiState } from "../../../state/uistate";
 import { isTauri } from "../../../ipc/transport/tauri";
 import type { UiStateJson } from "../../../ipc/gen/UiStateJson";
@@ -56,7 +57,8 @@ export async function bindDetailPersistence(): Promise<() => void> {
   if (isTauri()) {
     const { listen, emit } = await import("@tauri-apps/api/event");
     off = await listen<string>("os:flush-ui-state", event => {
-      void flushDetailState().then(() => emit(event.payload, true), () => emit(event.payload, false)).catch(() => undefined);
+      // fix-e2e-races: setting writes of the main window (e.g. zoom) also reach the core before the native exit.
+      void Promise.all([flushDetailState(), flushPrefs()]).then(() => emit(event.payload, true), () => emit(event.payload, false)).catch(() => undefined);
     });
   }
   return () => { off?.(); window.removeEventListener("beforeunload", flush); window.removeEventListener("pagehide", flush); };
