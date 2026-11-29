@@ -199,6 +199,28 @@ impl RobotsTxt {
             .collect()
     }
 
+    /// Welche Gruppe für das Token greift (AI-121, Spalte `Matched Group`): `Some(<token>)` (Produkt-Token
+    /// kleingeschrieben), wenn mindestens eine Gruppe das Token nennt; sonst `Some("*")`, wenn es eine `*`-Gruppe gibt;
+    /// sonst `None`. Dieselbe Auswahl wie bei [`RobotsTxt::evaluate`].
+    pub fn group_for(&self, token: &str) -> Option<&str> {
+        let token = product_token(token);
+        if !token.is_empty() {
+            if let Some(agent) = self
+                .groups
+                .iter()
+                .flat_map(|g| g.agents.iter())
+                .find(|a| **a == token)
+            {
+                return Some(agent.as_str());
+            }
+        }
+        self.groups
+            .iter()
+            .flat_map(|g| g.agents.iter())
+            .find(|a| a.as_str() == "*")
+            .map(String::as_str)
+    }
+
     /// Bestimmt die maßgebliche Regel für Token und Pfad samt Query; `None` = keine Regel trifft (erlaubt).
     ///
     /// `path_and_query` ist der Pfad mit Query, z. B. `/a/b?x=1`, ohne Fragment.
@@ -552,5 +574,28 @@ mod tests {
         let txt = parse(html);
         assert_eq!(txt.rule_count(), 0);
         assert!(txt.evaluate("x", "/seite").is_none());
+    }
+
+    // spec: AI-121 [M4]
+    // `group_for` wählt wie `evaluate`: eigene Gruppe (auch in einer Gruppe mit mehreren User-agent-Zeilen und über
+    // Groß-/Kleinschreibung), sonst `*`, sonst keine.
+    #[test]
+    fn group_for_names_the_group_that_evaluate_uses() {
+        let txt = parse(
+            "User-agent: GPTBot\nDisallow: /\n\nUser-agent: ClaudeBot\nUser-agent: CCBot/2.0\nDisallow: /intern/\n\n\
+             User-agent: *\nAllow: /\n",
+        );
+        assert_eq!(txt.group_for("GPTBot"), Some("gptbot"));
+        assert_eq!(txt.group_for("claudebot"), Some("claudebot"));
+        assert_eq!(txt.group_for("CCBot"), Some("ccbot"));
+        assert_eq!(txt.group_for("OAI-SearchBot"), Some("*"));
+        assert_eq!(txt.group_for(""), Some("*"));
+        assert!(blocked(&txt, "GPTBot", "/"));
+        assert!(!blocked(&txt, "OAI-SearchBot", "/"));
+
+        let no_star = parse("User-agent: GPTBot\nDisallow: /\n");
+        assert_eq!(no_star.group_for("GPTBot"), Some("gptbot"));
+        assert_eq!(no_star.group_for("ClaudeBot"), None);
+        assert_eq!(parse("").group_for("GPTBot"), None);
     }
 }
