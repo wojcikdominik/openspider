@@ -84,6 +84,7 @@ die Umsetzung; **entschieden, Nachtrag fehlt** = der Orchestrator hat am 27.11.2
 | K4-84 | Auslegungen 1 – 6 des Bauers von S02 (AI-123) | **bestätigt 29.11.** (alle sechs), Nachtrag eingetragen (08 AI-123) | Spec | nein |
 | K4-85 | „verlinkte URLs mitgecrawlt“ – gebaut als Einzelabruf (Fund des Planers) | **entschieden 29.11.: (a)**, Nachtrag eingetragen (08 AI-123), dem Nutzer zum Widerspruch gemeldet | Spec | nein |
 | K4-86 | D01b M1: Pflichtfeld an `QuestionDef::required_inputs` statt an `InputSpec` | **entschieden 29.11.: (a)** (nach 1.2), Auflage an D06 | D06, N02 | nein |
+| K4-87 | Abnahme S02, Befund B-1: `Blocked %` bei `robots.txt Error` mit „Host als gesperrt behandeln“ ist `0.00`, weil die Grundmenge leer ist; das Kriterium verlangt `100.00` | **entschieden 29.11.** (Orchestrator): `100.00` auch bei leerer Grundmenge, `Blocked URLs = 0`; Nachtrag eingetragen (08 AI-121); S02b behebt es (`ai_search/access.rs` bzw. `commands/ai_search.rs`, beide in owns) | S02b | nein |
 
 Zahl (Erststand): 28 Fragen – 19 offen (davon 2 Planfragen: K4-28, K4-30), 6 aus der Spec geklärt, 3 entschieden ohne
 Spec-Nachtrag. D05 blockierten K4-26, K4-27, K4-28.
