@@ -64,6 +64,9 @@ pub struct GuardedOutcome {
     pub redactions: u32,
     /// `true` if the adapter was invoked (a request may have left the machine).
     pub sent: bool,
+    /// Angaben des Versuchs aus [`crate::provider::AiProvider::execute_detailed`] (gemeldete Tokens auch beim Abbruch an
+    /// der Ausgabegrenze, Request-ID, Refusal-Text; M4-N01 B11/B12); leer ohne Request.
+    pub details: crate::provider::ExecutionDetails,
 }
 
 /// Guard order: preview switch (no row), consent (`Pending (consent)`, no request), then routing and adapter.
@@ -81,6 +84,7 @@ pub async fn execute(
             outcome: Outcome::Disabled,
             redactions: 0,
             sent: false,
+            details: Default::default(),
         };
     }
     let key = input.consent_key(&request.model.provider, task);
@@ -89,14 +93,16 @@ pub async fn execute(
             outcome: Outcome::Status(AiStatus::PendingConsent),
             redactions: 0,
             sent: false,
+            details: Default::default(),
         };
     }
     request.input = input.inputs();
     let routable = request.model.provider == provider.provider_id()
         && request.model.capabilities.supports(request.requirements());
-    let outcome = provider::execute(switch, provider, request).await;
+    let (outcome, details) = provider::execute_detailed(switch, provider, request).await;
     GuardedOutcome {
         outcome,
+        details,
         redactions: if routable {
             input.redactions.total()
         } else {

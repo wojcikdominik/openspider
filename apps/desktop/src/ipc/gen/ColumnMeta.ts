@@ -43,4 +43,9 @@ extension: boolean,
 /**
  * Voraussetzung, die fehlt (dann ist die Spalte leer).
  */
-needs?: EmptyState | null, };
+needs?: EmptyState | null, 
+/**
+ * Hinweis je Zellwert (08 AI-020, Nachtrag K4-38): Statuswert → Hinweis-ID (Text in den Katalogen der kanonischen
+ * Namen der Oberfläche). Fehlt bei Spalten ohne Hinweise.
+ */
+statusHints?: { [key in string]: string } | null, };

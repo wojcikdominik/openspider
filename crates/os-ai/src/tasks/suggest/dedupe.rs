@@ -2,16 +2,20 @@
 //!
 //! * **Stufe 1** ([`SiteIndex::duplicate_of`]): je URL sofort gegen die bestehenden Werte aller **anderen
 //!   indexierbaren** URLs des Crawls – unabhängig von der Verarbeitungsreihenfolge; löst Reparaturrunden aus.
-//! * **Stufe 2** ([`post_pass`]): Nachlauf nach Abschluss des Laufs ohne Request: URLs in aufsteigender
-//!   Adressreihenfolge (Bytevergleich), der erste gültige Kandidat wird reserviert, ein identischer Kandidat einer
-//!   späteren URL erhält `duplicate_candidate:<frühere Adresse>`, der nächste gültige rückt nach; bleibt keiner, gilt
-//!   `No valid suggestion`. Das Ergebnis hängt nicht davon ab, welcher Worker zuerst fertig war.
+//! * **Stufe 2** ([`post_pass_run`]): Nachlauf nach dem Ende eines Laufs ohne Request: die URLs des Laufs in
+//!   aufsteigender Adressreihenfolge (Bytevergleich), der erste gültige Kandidat wird reserviert, ein identischer Kandidat
+//!   einer späteren URL bzw. ein vorab reservierter Wert (frühere Ergebnisse außerhalb des Laufs, übernommene Werte;
+//!   AI-071, Nachtrag K4-33) ergibt `duplicate_candidate:<Adresse>`, der nächste gültige rückt nach; bleibt keiner, gilt
+//!   `No valid suggestion`. Das Ergebnis hängt nicht davon ab, welcher Worker zuerst fertig war. Nach einer Neuprüfung
+//!   läuft er über alle Einträge der Datei ([`post_pass`], AI-075).
 //!
 //! Vergleich jeweils case-insensitiv nach Whitespace-Normalisierung ([`normalized`]).
 use super::element::Element;
 use super::validate::{collapse_whitespace, DUPLICATE_CANDIDATE};
-use os_store::ai::suggestions::{ElementRecord, PageRow, STATUS_NO_VALID, STATUS_VALID};
-use std::collections::{BTreeMap, HashMap};
+use os_store::ai::suggestions::{
+    ElementRecord, PageRow, ReviewStatus, STATUS_NO_VALID, STATUS_VALID,
+};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Vergleichsform: Whitespace zusammengefasst, getrimmt, in Kleinbuchstaben.
 pub fn normalized(text: &str) -> String {
@@ -102,27 +106,59 @@ pub fn select(record: &mut ElementRecord, finished: bool) {
     }
 }
 
-/// Stufe 2 über alle Einträge eines Elements (ohne Request). Einträge mit Kandidaten und Status `Valid` bzw.
-/// `No valid suggestion` nehmen teil; Fehler-, Pending- und übersprungene Einträge bleiben unverändert. Am Ende ist
-/// kein Eintrag mehr vorläufig (`provisional = false`). `duplicates = false` (Regel 3 abgeschaltet) entfernt nur
-/// frühere Nachlauf-Verstöße. Rückgabe: Einträge in Adressreihenfolge.
-pub fn post_pass(
-    mut records: Vec<ElementRecord>,
-    index: &SiteIndex,
-    duplicates: bool,
-) -> Vec<ElementRecord> {
+/// Übernommener Wert (`Review Status` `Accepted` oder `Edited`, AI-076): Die URL bleibt bei Läufen außen vor, ihr Eintrag
+/// ändert sich im Nachlauf nie (AI-071, Nachtrag K4-33; AI-075, Nachtrag „Nachlauf nach einer Neuprüfung“).
+pub fn taken_over(record: &ElementRecord) -> bool {
+    matches!(record.review, ReviewStatus::Accepted | ReviewStatus::Edited)
+}
+
+/// Teilnahme am Nachlauf: Einträge mit Kandidaten und Status `Valid` bzw. `No valid suggestion` (AI-071, Nachtrag K4-32:
+/// `Pending`, `Budget exceeded`, `Quota exceeded`, `Error: …` nehmen nicht teil).
+fn has_result(record: &ElementRecord) -> bool {
+    !record.candidates.is_empty()
+        && (record.status == STATUS_VALID || record.status == STATUS_NO_VALID)
+}
+
+/// Kandidat 1 eines Eintrags, sofern gültig (der Wert, den der Nachlauf seines Laufs reserviert hat).
+fn valid_first(record: &ElementRecord) -> Option<&str> {
+    record
+        .selected_candidate()
+        .filter(|c| c.valid)
+        .map(|c| c.value.as_str())
+}
+
+/// Reservierte Werte (normalisiert → Adresse der URL); bei gleichem Wert gilt die kleinere Adresse.
+#[derive(Default)]
+struct Reserved(HashMap<String, String>);
+
+impl Reserved {
+    fn add(&mut self, value: &str, address: &str) {
+        let key = normalized(value);
+        if !key.is_empty() {
+            self.0.entry(key).or_insert_with(|| address.to_string());
+        }
+    }
+}
+
+/// Sortiert nach Adresse (Bytevergleich der normalisierten Adresse, AI-071).
+fn by_address(records: &mut [ElementRecord], index: &SiteIndex) {
     let address = |r: &ElementRecord| index.address(r.url_id).unwrap_or("").to_string();
     records.sort_by(|a, b| address(a).as_bytes().cmp(address(b).as_bytes()));
-    let mut reserved: HashMap<String, String> = HashMap::new();
-    for record in &mut records {
-        // Offene Einträge (`Pending`, z. B. nach Stoppen) nehmen nicht teil und reservieren nichts.
-        let takes_part = !record.candidates.is_empty()
-            && (record.status == STATUS_VALID || record.status == STATUS_NO_VALID);
-        if !takes_part {
-            record.provisional = false;
+}
+
+/// Stufe 2 für die teilnehmenden Einträge in Adressreihenfolge gegen die vorab reservierten Werte.
+fn stage_two(
+    records: &mut [ElementRecord],
+    index: &SiteIndex,
+    duplicates: bool,
+    mut reserved: Reserved,
+    participates: impl Fn(&ElementRecord) -> bool,
+) {
+    for record in records.iter_mut() {
+        if !participates(record) {
             continue;
         }
-        let own = address(record);
+        let own = index.address(record.url_id).unwrap_or("").to_string();
         for c in &mut record.candidates {
             c.violations
                 .retain(|v| !v.starts_with(&format!("{DUPLICATE_CANDIDATE}:")));
@@ -137,14 +173,14 @@ pub fn post_pass(
                     continue;
                 }
                 let key = normalized(&c.value);
-                match reserved.get(&key) {
+                match reserved.0.get(&key) {
                     Some(earlier) => {
                         c.violations
                             .push(format!("{DUPLICATE_CANDIDATE}:{earlier}"));
                         c.valid = false;
                     }
                     None => {
-                        reserved.insert(key, own.clone());
+                        reserved.0.insert(key, own.clone());
                         break;
                     }
                 }
@@ -152,6 +188,69 @@ pub fn post_pass(
         }
         record.provisional = false;
         select(record, true);
+    }
+}
+
+/// Stufe 2 über **alle** Einträge eines Elements in der Crawl-Datei (ohne Request), z. B. nach einer Neuprüfung (AI-075,
+/// Nachtrag 28.11.2026 „Nachlauf nach einer Neuprüfung“): Übernommene Werte (`Accepted`/`Edited`) sind vorab reserviert,
+/// ihre Einträge ändern sich nie; Kandidat 1 der übrigen Einträge darf sich ändern. Teil nehmen Einträge mit Kandidaten und
+/// Status `Valid` bzw. `No valid suggestion`; Fehler-, Pending- und übersprungene Einträge bleiben unverändert (außer dem
+/// Kennzeichen „vorläufig“, das danach bei keinem nicht übernommenen Eintrag mehr gesetzt ist). `duplicates = false`
+/// (Regel 3 abgeschaltet) entfernt nur frühere Nachlauf-Verstöße. Rückgabe: Einträge in Adressreihenfolge.
+pub fn post_pass(
+    mut records: Vec<ElementRecord>,
+    index: &SiteIndex,
+    duplicates: bool,
+) -> Vec<ElementRecord> {
+    by_address(&mut records, index);
+    let mut reserved = Reserved::default();
+    for r in records.iter().filter(|r| taken_over(r)) {
+        if let Some(a) = &r.accepted {
+            reserved.add(&a.value, index.address(r.url_id).unwrap_or(""));
+        }
+    }
+    stage_two(&mut records, index, duplicates, reserved, |r| {
+        !taken_over(r) && has_result(r)
+    });
+    for r in records.iter_mut().filter(|r| !taken_over(r)) {
+        r.provisional = false;
+    }
+    records
+}
+
+/// Stufe 2 nach dem Ende eines Laufs (AI-071, Nachträge 28.11.2026 K4-32 und K4-33), ohne Request: Teil nehmen nur die
+/// Einträge des Laufs (`run`, URL-IDs) mit Ergebnis, in Adressreihenfolge. Vorab reserviert sind (i) der gültige
+/// Kandidat 1 jeder URL außerhalb des Laufs mit nicht vorläufigem Ergebnis und (ii) der übernommene Wert jeder URL mit
+/// `Accepted`/`Edited` (bei ihnen auch ihr gültiger Kandidat 1). Einträge außerhalb des Laufs und übernommene Einträge
+/// ändern sich nie; vorläufige Einträge außerhalb des Laufs bleiben vorläufig und reservieren nichts. Danach ist kein
+/// Eintrag des Laufs mehr vorläufig. Rückgabe: alle Einträge in Adressreihenfolge.
+pub fn post_pass_run(
+    mut records: Vec<ElementRecord>,
+    run: &BTreeSet<i64>,
+    index: &SiteIndex,
+    duplicates: bool,
+) -> Vec<ElementRecord> {
+    by_address(&mut records, index);
+    let in_run = |r: &ElementRecord| run.contains(&r.url_id) && !taken_over(r);
+    let mut reserved = Reserved::default();
+    for r in records.iter().filter(|r| !in_run(r)) {
+        let address = index.address(r.url_id).unwrap_or("");
+        if taken_over(r) {
+            if let Some(a) = &r.accepted {
+                reserved.add(&a.value, address);
+            }
+        }
+        if taken_over(r) || (!r.provisional && has_result(r)) {
+            if let Some(v) = valid_first(r) {
+                reserved.add(v, address);
+            }
+        }
+    }
+    stage_two(&mut records, index, duplicates, reserved, |r| {
+        in_run(r) && has_result(r)
+    });
+    for r in records.iter_mut().filter(|r| in_run(r)) {
+        r.provisional = false;
     }
     records
 }

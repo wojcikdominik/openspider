@@ -8,7 +8,7 @@
 //! Cache-Eintrag und Elementeintrag in einer Transaktion ([`SuggestStore::commit`]), danach `BudgetLedger::settle`.
 //! Wiederholungen, Timeouts und der Schutzschalter laufen über [`Limiter::run_classified`] (nur eine Antwort mit Inhalt
 //! setzt zurück, Refusals sind neutral, AI-017 Nachtrag 26.11.2026). Nach Abschluss aller URLs läuft der Nachlauf der
-//! Dublettenprüfung (AI-071 Stufe 2) ohne Request; bis dahin sind die Einträge vorläufig.
+//! Dublettenprüfung (AI-071 Stufe 2) über die Einträge des Laufs ohne Request; bis dahin sind die Einträge vorläufig.
 //!
 //! Lebenszyklus (AI-020, Nachtrag 26.11.2026): Vor dem Senden sind alle Einträge `Pending`. Nach [`RunControl::stop`]
 //! (Pause bzw. „Gestoppt (endgültig)“) geht kein weiterer Request hinaus; laufende werden abgewartet und übernommen,
@@ -29,7 +29,7 @@ use os_store::ai::requests::{RequestDetails, RequestRecord};
 use os_store::ai::suggestions::{ElementRecord, StoredCandidate, SuggestionCommit};
 use serde_json::{json, Value};
 
-use super::dedupe::{post_pass, select, SiteIndex};
+use super::dedupe::{post_pass, post_pass_run, select, SiteIndex};
 use super::element::Element;
 use super::limits::{ElementLimits, SuggestOptions};
 use super::prompt::{self, PromptContext, PROMPT_VERSION};
@@ -255,6 +255,8 @@ pub struct RunSummary {
     /// Endstatus je Eintrag.
     pub statuses: BTreeMap<String, usize>,
     pub stopped: bool,
+    /// URLs des Laufs (Geltungsbereich ohne übernommene URLs), aufsteigend nach Adresse.
+    pub url_ids: Vec<i64>,
 }
 
 /// Fehler, der einen Lauf gar nicht erst starten lässt.
@@ -307,6 +309,8 @@ pub async fn join_all<F: Future<Output = ()>>(futures: Vec<F>) {
 struct Captured {
     meta: Option<RequestMeta>,
     final_error: Option<FinalError>,
+    /// Angaben des letzten Versuchs aus `execute_detailed` (M4-N01 B11/B12).
+    details: crate::provider::ExecutionDetails,
 }
 
 /// Adapter mit Wiederholungen, Timeout und Schutzschalter über den [`Limiter`] (AI-017) und Protokolldaten je Request
@@ -349,6 +353,19 @@ impl AiProvider for Metered<'_> {
     fn provider_id(&self) -> &str {
         self.inner.provider_id()
     }
+    /// Wie `execute`; reicht die Angaben des letzten Versuchs weiter (M4-N01 B11/B12).
+    fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
+        Box::pin(async move {
+            let result = self.execute(request).await;
+            let details = self
+                .captured
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .details
+                .clone();
+            crate::provider::DetailedResult { result, details }
+        })
+    }
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {
         self.inner.models()
     }
@@ -365,7 +382,14 @@ impl AiProvider for Metered<'_> {
                     &spec,
                     |_| {
                         let request = request.clone();
-                        async move { self.inner.execute(request).await.map_err(attempt_failure) }
+                        async move {
+                            let detailed = self.inner.execute_detailed(request).await;
+                            self.captured
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .details = detailed.details;
+                            detailed.result.map_err(attempt_failure)
+                        }
                     },
                     |response: &Response| {
                         if response.refusal {
@@ -389,6 +413,30 @@ impl AiProvider for Metered<'_> {
             exec.result.map_err(|e| e.error)
         })
     }
+}
+
+/// Ergänzt die Protokolldaten eines Requests um die Angaben aus `execute_detailed` (M4-N01 B11/B12): gemeldete Tokens
+/// einer 2xx-Antwort (auch beim Abbruch an der Ausgabegrenze; die Tokens werden verbucht, AI-020), fehlende Request-ID
+/// und den Refusal-Text, gekürzt auf 500 Zeichen an einer Zeichengrenze (AI-014).
+fn with_details(mut meta: RequestMeta, details: &crate::provider::ExecutionDetails) -> RequestMeta {
+    let success = details.http_status.is_some_and(|s| (200..300).contains(&s));
+    if meta.usage.is_none() && success {
+        if let Some(usage) = &details.usage {
+            meta.usage = Some(usage.clone());
+            meta.response_received = true;
+        }
+    }
+    if meta.provider_request_id.is_none() {
+        meta.provider_request_id = details.provider_request_id.clone();
+    }
+    if let Some(reason) = &details.refusal_reason {
+        let max = os_store::ai::requests::REFUSAL_REASON_MAX_CHARS;
+        meta.refusal_reason = Some(match reason.char_indices().nth(max) {
+            Some((byte, _)) => reason[..byte].to_string(),
+            None => reason.clone(),
+        });
+    }
+    meta
 }
 
 /// Ein Request innerhalb einer Runde.
@@ -445,7 +493,13 @@ impl Engine<'_> {
         halt.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
-    /// Führt den Lauf eines Elements aus und schließt mit dem Nachlauf ab.
+    /// Führt den Lauf eines Elements aus und schließt mit dem Nachlauf ab (AI-071, Nachträge K4-32 und K4-33).
+    ///
+    /// URLs, deren Element übernommen ist (`Accepted`/`Edited`), bleiben außen vor: kein Request, kein Eintrag des Laufs,
+    /// alles unverändert. Endet der Lauf regulär (Warteschlange leer, auch nach erreichtem Budget bzw. Kontingentsperre),
+    /// folgt der Nachlauf über die Einträge des Laufs ([`post_pass_run`]). Nach [`RunControl::stop`] folgt hier **kein**
+    /// Nachlauf: Ob das Ende ein Stoppen (Nachlauf über [`finish_run`]) oder eine Pause bzw. ein Abbruch ist (kein
+    /// Nachlauf, Einträge bleiben vorläufig), entscheidet der Laufrahmen an seinem Ende-Pfad.
     pub async fn run(&self, job: &ElementJob<'_>) -> Result<RunSummary, RunError> {
         if !self.switch.is_on() {
             return Err(RunError::PreviewOff);
@@ -454,7 +508,17 @@ impl Engine<'_> {
             .options
             .validated()
             .map_err(|e| RunError::Options(e.to_string()))?;
-        let mut pages: Vec<&PageInput> = job.pages.iter().collect();
+        let existing = self
+            .store
+            .load_all(job.element)
+            .await
+            .map_err(RunError::Store)?;
+        let skipped = super::estimate::taken_over_ids(&existing);
+        let mut pages: Vec<&PageInput> = job
+            .pages
+            .iter()
+            .filter(|p| !skipped.contains(&p.url_id))
+            .collect();
         pages.sort_by(|a, b| a.address.as_bytes().cmp(b.address.as_bytes()));
         pages.dedup_by_key(|p| p.url_id);
         let ids: Vec<i64> = pages.iter().map(|p| p.url_id).collect();
@@ -478,18 +542,22 @@ impl Engine<'_> {
         };
         join_all((0..workers).map(|_| worker()).collect()).await;
         let stopped = self.control.is_stopped();
-        let mut records = self
-            .store
-            .load_all(job.element)
-            .await
-            .map_err(RunError::Store)?;
-        if !stopped {
-            records = post_pass(records, job.index, options.rules.duplicates);
+        let records = if stopped {
             self.store
-                .save_all(records.clone())
+                .load_all(job.element)
                 .await
-                .map_err(RunError::Store)?;
-        }
+                .map_err(RunError::Store)?
+        } else {
+            finish_run(
+                self.store,
+                job.element,
+                &ids,
+                job.index,
+                options.rules.duplicates,
+            )
+            .await
+            .map_err(RunError::Store)?
+        };
         let mut statuses = BTreeMap::new();
         for r in records.iter().filter(|r| ids.contains(&r.url_id)) {
             *statuses.entry(r.status.clone()).or_insert(0) += 1;
@@ -501,6 +569,7 @@ impl Engine<'_> {
             cache_hits,
             statuses,
             stopped,
+            url_ids: ids,
         })
     }
 
@@ -755,14 +824,19 @@ impl Engine<'_> {
                     guard::execute(self.switch, self.consent, task, prepared, &metered, request)
                         .await;
                 let captured = metered.take();
+                // Protokollstelle (AI-014, AI-020; M4-N01 B11/B12): Angaben aus `guard::execute` übernehmen – die
+                // gemeldeten Tokens auch beim Abbruch an der Ausgabegrenze, Request-ID und den gekürzten Refusal-Text.
+                let meta = captured
+                    .meta
+                    .map(|meta| with_details(meta, &guarded.details));
                 let sent = Sent {
                     reservation: Some(reservation),
                     amount,
                     estimated_input_tokens,
                     estimated_output_tokens,
                     redactions: guarded.redactions,
-                    sent: guarded.sent && captured.meta.is_some(),
-                    meta: captured.meta,
+                    sent: guarded.sent && meta.is_some(),
+                    meta,
                 };
                 let fail = |status: AiStatus, sent: Sent| RoundFailure {
                     status,
@@ -1001,7 +1075,29 @@ impl Engine<'_> {
     }
 }
 
-/// Nachlauf ohne Request (AI-071 Stufe 2) für alle Einträge eines Elements, z. B. nach einer Neuprüfung.
+/// Nachlauf ohne Request (AI-071 Stufe 2) am Ende eines Laufs über dessen Einträge `url_ids` (AI-071, Nachträge
+/// K4-32 und K4-33; [`post_pass_run`]): regulär am Ende von [`Engine::run`], nach dem Stoppen durch den Laufrahmen
+/// (laufende Requests sind übernommen). Schreibt nur die Einträge des Laufs; Rückgabe: alle Einträge des Elements.
+pub async fn finish_run(
+    store: &dyn SuggestStore,
+    element: Element,
+    url_ids: &[i64],
+    index: &SiteIndex,
+    duplicates: bool,
+) -> Result<Vec<ElementRecord>, String> {
+    let run: std::collections::BTreeSet<i64> = url_ids.iter().copied().collect();
+    let records = post_pass_run(store.load_all(element).await?, &run, index, duplicates);
+    let changed: Vec<ElementRecord> = records
+        .iter()
+        .filter(|r| run.contains(&r.url_id) && !super::dedupe::taken_over(r))
+        .cloned()
+        .collect();
+    store.save_all(changed).await?;
+    Ok(records)
+}
+
+/// Nachlauf ohne Request (AI-071 Stufe 2) für alle Einträge eines Elements, z. B. nach einer Neuprüfung (AI-075,
+/// Nachtrag 28.11.2026; übernommene Werte reserviert, ihre Einträge unverändert).
 pub async fn finish(
     store: &dyn SuggestStore,
     element: Element,

@@ -25,53 +25,22 @@ fn rule_six_uses_the_style_rules() {
     unimplemented!("M4-V01 (1.2): AI-077");
 }
 
-// spec: AI-070 [M4]
-// spec: AI-012 [M4]
-// „Vorschläge erzeugen“ in der App: Kostenvoranschlag-Dialog mit den Zahlen aus `ai.suggestRun` (Antwort `state =
-// confirmationRequired`, Kern `tasks::suggest::estimate`), „Starten“ sendet den Lauf, „Abbrechen“ nichts.
-#[test]
-#[ignore = "wartet auf M4-U01: Dialog Kostenvoranschlag und Bestätigung vor dem Vorschlagslauf"]
-fn app_run_asks_for_cost_confirmation() {
-    unimplemented!("M4-U01");
-}
-
-// spec: AI-018 [M4]
-// Einwilligung aus dem Speicher der App (`policy::ConsentStore`, Nutzerentscheidung 24.11.2026 je Installation) für den
-// Vorschlagslauf; ohne Einwilligung `Pending (consent)` (Kern: suggest_mock.rs
-// `without_consent_entries_wait_for_consent_and_nothing_is_sent`).
-#[test]
-#[ignore = "wartet auf M4-U01: Einwilligung aus dem App-Speicher für ai.suggestRun"]
-fn app_run_uses_the_stored_consent() {
-    unimplemented!("M4-U01");
-}
-
-// spec: AI-070 [M4]
-// spec: AI-071 [M4]
-// spec: AI-072 [M4]
-// Ausführung von `ai.suggestRun` in der App gegen den ai-mock (Anbieter und Schlüssel aus der Modellwahl, Basis-URL
-// `OPENSPIDER_API_BASE_OPENAI`): 1 Request je URL und Element, Ergebnisse im Tab „AI Suggestions“ (Kern:
-// suggest_mock.rs).
-#[test]
-#[ignore = "wartet auf M4-N01: Ausführung von ai.suggestRun in der App (Anbieter, Schlüssel, Modellwahl)"]
-fn app_run_against_the_mock() {
-    unimplemented!("M4-N01");
-}
+// Aufgelöst durch M4-N01 (Auflage C8, Plan M4 E4 mit Nachtrag 28.11.2026): `app_run_asks_for_cost_confirmation`,
+// `app_run_uses_the_stored_consent` und `app_run_against_the_mock` sind ersetzt durch os-app `suggest_run_app.rs`
+// (`no_request_before_confirmation_then_the_run`, `consent_comes_from_the_app_store`,
+// `confirmed_run_against_the_mock_fills_the_suggestions`), den Dialog prüfen Vitest `features/ai/suggestions/run.test.tsx`
+// und Playwright `e2e/ai-suggestions/suggestions.spec.ts`.
 
 // spec: AI-070 [M4]
 // Standard-Geltungsbereich mit `Title Not Matching Content (AI)` bzw. `Meta Description Not Matching Content (AI)`
 // aus den Antworten von AI-054/AI-055 (Antwortformat von M4-D01; heute gelesen als `false` bzw. `{"value": false}`).
 #[test]
-#[ignore = "wartet auf M4-N01: Antwortformat der Fragen title-matches-content und meta-description-matches-content"]
+#[ignore = "wartet auf M4-D03: Antwortformat der Fragen title-matches-content und meta-description-matches-content (AI-054/AI-055)"]
 fn default_scope_includes_ai_mismatch_filters() {
     unimplemented!("M4-N01");
 }
 
-// spec: AI-020 [M4]
-// Tooltip „Ausgabegrenze erreicht – max_tokens erhöhen oder Reasoning-Stufe senken (KI › Modellwahl)“ an der
-// Statuszelle in der Tabelle des Tabs „AI Suggestions“ (die Prüfansicht zeigt ihn bereits; die Tabelle selbst hat
-// keinen Zell-Tooltip-Anschluss).
-#[test]
-#[ignore = "wartet auf M4-N01: Tooltip der Statuszelle in der generischen Tabelle"]
-fn status_cell_tooltip_in_the_table() {
-    unimplemented!("M4-N01");
-}
+// Aufgelöst durch M4-N01 (Auflage C9, Plan M4 E4 mit Nachtrag 28.11.2026): `status_cell_tooltip_in_the_table` ist ersetzt
+// durch os-analyze `tabs::ai_suggestions::tests::status_columns_carry_the_hint_ids` (Hinweis-IDs an den Statusspalten der
+// Spaltenangaben) und Vitest `grid/DataGrid.test.tsx` „zeigt den Hinweis einer Statuszelle statt des Zellinhalts“ (Tooltip der
+// generischen Tabelle, de und en).

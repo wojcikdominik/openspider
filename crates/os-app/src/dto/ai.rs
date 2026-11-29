@@ -36,4 +36,14 @@ pub struct AiCostSnapshot {
     pub data_for_seo_micro_usd: u64,
     /// Offene Reservierungen.
     pub reserved_micro_usd: u64,
+    /// Warnschwelle erreicht (Verbrauch + offene Reservierungen ≥ `warning_percent` der Grenzen der Crawl-Datei,
+    /// AI-013). Der Kern liefert es immer; optional nur für ältere Aufrufer (fehlt = nicht erreicht).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub warning: bool,
+    /// Gesperrt nach einer Ist-Antwort über ihrer Reservierung, bis eine Grenze angehoben wird (AI-013). Fehlt = nicht
+    /// gesperrt.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub halted: bool,
 }

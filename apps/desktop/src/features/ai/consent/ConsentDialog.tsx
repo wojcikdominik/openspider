@@ -6,6 +6,7 @@ import { create } from "zustand";
 import { useT } from "../../../i18n";
 import { Dialog, DialogFooter } from "../../../ui/primitives";
 import { aiApi, providerName, type ConsentRequestView, type ConsentView } from "../settings/api";
+import { currentAiCrawlLock, lockHint, useAiCrawlLock } from "../cost/lock";
 import { DataFlowTable, fieldLabel } from "./DataFlowTable";
 
 interface ConsentState {
@@ -27,6 +28,8 @@ export function showConsentDialog(view: ConsentView): Promise<boolean> {
  * Dialog. Ohne Bestätigung sendet der Lauf keinen Request (Einträge `Pending (consent)`, Kern `policy::guard::execute`).
  */
 export async function requestConsent(): Promise<boolean> {
+  // M4-N01 C3 (AI-020): keine Einwilligung für einen fremd geführten bzw. unterbrochenen Crawl (Lauf startet nicht).
+  if (currentAiCrawlLock()) return false;
   const view = await aiApi.consent();
   if (view.requests.length === 0) return true;
   return showConsentDialog(view);
@@ -73,6 +76,7 @@ export function ConsentDialog() {
   const t = useT();
   const view = useConsentDialog((s) => s.view);
   const error = useConsentDialog((s) => s.error);
+  const lock = useAiCrawlLock();
   return (
     <Dialog
       title={t("ai-consent-dialog-title")}
@@ -81,9 +85,10 @@ export function ConsentDialog() {
         if (!open) close(false);
       }}
       size="large"
-      footer={<DialogFooter okLabel={t("ai-consent-confirm")} cancelLabel={t("ai-consent-cancel")} onOk={() => view && void confirm(view.requests)} onCancel={() => close(false)} />}
+      footer={<DialogFooter okLabel={t("ai-consent-confirm")} cancelLabel={t("ai-consent-cancel")} onOk={() => view && !lock && void confirm(view.requests)} okDisabled={!!lock} onCancel={() => close(false)} />}
     >
       {view && <ConsentBody view={view} />}
+      {lock && <p className="os-hint" role="note" data-ai-lock={lock.reason}>{lockHint(t, lock)}</p>}
       {error && <p className="os-field-error" role="alert">{t("ai-consent-error", { detail: error })}</p>}
     </Dialog>
   );

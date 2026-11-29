@@ -308,7 +308,7 @@ async fn scenarios_retries_overrides_logs_and_provider_usage() {
 #[tokio::test]
 async fn answer_selection_refusals_missing_schema_and_models() {
     let (_, s) = server().await;
-    let input = json!({"input":"MOCK-ID:product-1","questions":[{"id":"page-type","type":"choice"},{"id":"other","type":"predicate"}]});
+    let input = json!({"input":"MOCK-ID:product-1","questions":[{"id":"page_type","type":"choice"},{"id":"other","type":"predicate"}]});
     let p = "/openai/v1/decisions";
     let r = call(&s, "x", "POST", p, "ok", &input.to_string()).await;
     assert_eq!(value(&r)["answers"][0]["choice"], "product");
@@ -765,7 +765,7 @@ async fn decisions_use_provider_names_and_typed_probability_entries() {
     .map(|value| json!({"value":value,"description":value}))
     .collect();
     let input = json!({"input":"MOCK-ID:product-1","questions":[
-        {"name":"page-type","type":"choice","instructions":"Classify","choices":choices},
+        {"name":"page_type","type":"choice","instructions":"Classify","choices":choices},
         {"name":"quality","type":"score","instructions":"Rate","levels":[{"label":"a"},{"label":"b"},{"label":"c"}]},
         {"name":"relevant","type":"predicate","instructions":"Relevant?"}
     ]});
@@ -781,7 +781,7 @@ async fn decisions_use_provider_names_and_typed_probability_entries() {
         .await,
     );
     let answers = r["answers"].as_array().unwrap();
-    assert_eq!(answers[0]["name"], "page-type");
+    assert_eq!(answers[0]["name"], "page_type");
     assert_eq!(answers[0]["choice"], "product");
     assert_eq!(
         answers[0]["probabilities"][0],

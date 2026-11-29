@@ -103,9 +103,8 @@ pub struct SubjectData {
     pub image_context: Option<String>,
 }
 
-/// Verkleinert Bilder (Bytes, Medientyp) auf eine Zielgröße; Rückgabe: neue Bytes und Medientyp. Eine Implementierung
-/// mit Bilddekoder fehlt in `os-ai` (keine Abhängigkeit vorhanden, Bericht d01); ohne Resizer wird das Bild unverändert
-/// gesendet.
+/// Verkleinert Bilder (Bytes, Medientyp) auf eine Zielgröße; Rückgabe: neue Bytes und Medientyp, `None` wenn das Bild
+/// nicht verkleinert werden kann. Ohne eigenen Resizer gilt [`DecodingResizer`] (M4-N01, Auflage A1).
 pub trait ImageResizer: Send + Sync {
     fn resize(
         &self,
@@ -114,6 +113,46 @@ pub trait ImageResizer: Send + Sync {
         width: u32,
         height: u32,
     ) -> Option<(Vec<u8>, String)>;
+}
+
+/// Verkleinerung mit dem Bilddekoder `image` (AI-032; M4-N01, Auflage A1): PNG, JPEG, GIF und WebP werden dekodiert und
+/// exakt auf die Zielmaße skaliert. JPEG bleibt JPEG (Qualität 85), alle anderen Formate werden als PNG gesendet
+/// (verlustfrei; bei animiertem GIF nur das erste Bild). Nicht dekodierbare Bytes (z. B. nur ein Dateikopf) ergeben
+/// `None`; dann geht das Bild unverändert hinaus.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DecodingResizer;
+
+impl ImageResizer for DecodingResizer {
+    fn resize(
+        &self,
+        bytes: &[u8],
+        media_type: &str,
+        width: u32,
+        height: u32,
+    ) -> Option<(Vec<u8>, String)> {
+        use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, ImageFormat};
+        let format = match media_type {
+            "image/png" => ImageFormat::Png,
+            "image/jpeg" => ImageFormat::Jpeg,
+            "image/gif" => ImageFormat::Gif,
+            "image/webp" => ImageFormat::WebP,
+            _ => return None,
+        };
+        let decoded = image::load_from_memory_with_format(bytes, format).ok()?;
+        let resized = decoded.resize_exact(width, height, FilterType::Triangle);
+        let mut out = Vec::new();
+        if format == ImageFormat::Jpeg {
+            JpegEncoder::new_with_quality(&mut out, 85)
+                .encode_image(&resized.to_rgb8())
+                .ok()?;
+            Some((out, "image/jpeg".to_string()))
+        } else {
+            resized
+                .write_to(&mut std::io::Cursor::new(&mut out), ImageFormat::Png)
+                .ok()?;
+            Some((out, "image/png".to_string()))
+        }
+    }
 }
 
 /// Zielmaße bei Verkleinerung auf `max` px längste Kante (Seitenverhältnis erhalten, abgerundet): 3.000 × 2.000 →
@@ -206,7 +245,7 @@ pub struct PreparedImage {
     pub bytes: Vec<u8>,
     /// Maße der gesendeten Bytes (laut Dateikopf), falls lesbar.
     pub dimensions: Option<(u32, u32)>,
-    /// Zielmaße nach AI-032; weichen sie von `dimensions` ab, fehlte ein [`ImageResizer`].
+    /// Zielmaße nach AI-032; weichen sie von `dimensions` ab, ließ sich das Bild nicht verkleinern.
     pub target: Option<(u32, u32)>,
 }
 
@@ -223,7 +262,8 @@ pub fn prepare_image(
         .ok_or(AiStatus::SkippedUnsupportedFormat)?;
     let dimensions = image_dimensions(&image.bytes);
     let target = dimensions.map(|(w, h)| resized_dimensions(w, h, MAX_IMAGE_EDGE));
-    if let (Some(dim), Some(tgt), Some(resizer)) = (dimensions, target, resizer) {
+    let resizer = resizer.unwrap_or(&DecodingResizer);
+    if let (Some(dim), Some(tgt)) = (dimensions, target) {
         if dim != tgt {
             if let Some((bytes, media)) = resizer.resize(&image.bytes, &media_type, tgt.0, tgt.1) {
                 return Ok(PreparedImage {

@@ -203,7 +203,12 @@ fn invalid_details_are_rejected() {
 fn flags_cell_lists_set_flags_in_order() {
     assert_eq!(
         FLAGS,
-        ["over_reservation", "confidence_mismatch", "cost_mismatch"]
+        [
+            "over_reservation",
+            "confidence_mismatch",
+            "cost_mismatch",
+            "normalized"
+        ]
     );
     let mut r = row("t", 1, 500, PriceSource::Reported, "Success");
     let mut d = RequestDetails::default();

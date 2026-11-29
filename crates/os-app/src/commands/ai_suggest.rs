@@ -1,9 +1,13 @@
 //! Commands der Optimierungsvorschläge (M4-V01; 08 AI-070 … AI-076), alle hinter dem Schalter „KI (Vorschau)“.
 //!
-//! * `ai.suggestRun` (Katalog M4-F02, lang laufend): Geltungsbereich und Kostenvoranschlag je Element; die Einträge
-//!   warten danach mit `Pending (confirmation)` auf die Bestätigung. Den Dialog und die Bestätigung baut M4-U01, die
-//!   Ausführung in der App (Anbieter, Schlüssel, Einwilligung aus dem App-Speicher) verdrahtet M4-N01; der Kern-Weg
-//!   (`os_ai::tasks::suggest::Engine`) ist gegen den ai-mock getestet (Platzhalter `pending_m4_v01.rs`).
+//! * `ai.suggestRun` (Katalog M4-F02, lang laufend): ohne `confirmed` Geltungsbereich und Kostenvoranschlag je Element,
+//!   die Einträge warten danach mit `Pending (confirmation)` auf die Bestätigung (nichts wird gesendet). Mit
+//!   `confirmed: true` (Oberfläche: Einwilligung → Kostenvoranschlag → Start, wie `startAiRun`) läuft der Vorschlagslauf
+//!   über den Laufrahmen `os_ai::run` (M4-D05; Anbindung M4-N01): Besitz `RunOwner` mit `finish` in jedem Ende-Pfad,
+//!   `RunControl` im Register der Crawl-Datei (Stoppen, Schließen der Datei, Beenden der App), gemeinsamer Ledger,
+//!   Laufzeile `ai_runs` mit `confirmed_at`, eigene Adapter-Instanzen, Einwilligung aus dem App-Speicher. Ein
+//!   unterbrochener Crawl wird mit „Crawl ist unterbrochen – zuerst fortsetzen oder stoppen“ abgelehnt. Nachlauf an den
+//!   Ende-Pfaden nach 08 AI-071 (Nachträge K4-32/K4-33): regulär und nach Stoppen, nicht nach Pause oder Abbruch.
 //! * `ai.suggestPlan`: wie `ai.suggestRun`, ohne etwas zu speichern (Zahlen für den Dialog).
 //! * `ai.suggestDetail`: Prüfansicht einer URL (Kandidaten, Prüfwerte, Status, Review).
 //! * `ai.suggestReview`: Übernehmen, Bearbeiten, Ablehnen, Zurücksetzen, Massenaktion „Kandidat 1 übernehmen“ (AI-076).
@@ -33,10 +37,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::ai_preview;
+use super::ai_run::job_error;
 use super::catalog::session;
 use crate::dto::{CmdError, ErrorCode};
 use crate::registry::{CmdResult, CommandMeta, Registry};
-use crate::runtime::error::{parse_args, store_error};
+use crate::runtime::error::{internal, parse_args, store_error};
 use crate::{App, CallCtx};
 
 /// Höchstlänge des Seitentext-Auszugs im Kontext (Zeichen, Kürzung an Zeichengrenzen wie INTEG-172).
@@ -120,9 +125,96 @@ impl SiteContext {
     }
 }
 
-/// Baut Seiten, Seitentext (nur mit gespeichertem HTML), Sprache (`<html lang>`, sonst lokale Erkennung), Seitentyp und
-/// Suchintention (AI-050/051, sofern vorhanden) und Fokus-Begriffe aus den gelesenen Daten (`store::site_data`, im Pool).
+/// Seitensprache (`html_lang`) und Text des Inhaltsbereichs einer Seite nach der Quellenreihenfolge aus 08 AI-032
+/// (Nachtrag „Quelle der Eingabefelder“, berichtigt K4-26): (1) gespeicherte KI-Eingaben (`page_ai_inputs`), (2) aus dem
+/// gespeicherten HTML abgeleitet; fehlt beides, gibt es keins von beiden (08 AI-070, Nachtrag K4-53 „Quelle“).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageSource {
+    pub html_lang: Option<String>,
+    /// Text des Inhaltsbereichs (ONPAGE-140), ungekürzt bzw. wie gespeichert.
+    pub text: Option<String>,
+}
+
+/// [`PageSource`] aus gespeichertem HTML (`charset` = Zeichensatz der Spalte `encoding`): `<html lang>` (wie ONPAGE-153)
+/// und der Text des Inhaltsbereichs mit dem Inhaltsbereich der Konfiguration (wie `os_engine::ai_input::from_page`).
+pub fn derived_source(bytes: &[u8], charset: Option<&str>, cfg: &CrawlConfig) -> PageSource {
+    let content_type = charset.map(|c| format!("text/html; charset={c}"));
+    let html = os_parse::charset::decode(bytes, content_type.as_deref(), &[]).0;
+    let doc = os_parse::dom::Document::parse(&html);
+    let pcfg = os_parse::ParseConfig::from_crawl_config(cfg);
+    let text = os_parse::content::area_text(&doc, &pcfg.content_area);
+    PageSource {
+        html_lang: os_parse::spelling::lang::declared_html(&doc)
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty()),
+        text: (!text.trim().is_empty()).then_some(text),
+    }
+}
+
+/// Gespeichertes HTML einer URL (im Pool: `os_store::queries::stored_html`).
+pub type StoredHtmlFn<'a> =
+    &'a dyn Fn(i64) -> Result<Option<os_store::queries::StoredHtml>, os_store::StoreError>;
+
+/// Seiten, Eingaben und Index einer Crawl-Datei nach AI-032/AI-070: je Seite gespeicherte KI-Eingaben (`stored`, aus
+/// `os_store::ai::inputs::read_all`) zuerst, sonst aus dem gespeicherten HTML abgeleitet ([`derived_source`]), sonst
+/// weder Sprache noch Auszug. Im Pool über `read_context!`.
+pub fn site_context(
+    data: store::SiteData,
+    stored: &BTreeMap<i64, os_store::ai::inputs::StoredInputs>,
+    stored_html: StoredHtmlFn<'_>,
+    cfg: &CrawlConfig,
+) -> Result<SiteContext, os_store::StoreError> {
+    let mut sources = BTreeMap::new();
+    for row in &data.pages {
+        let source = match stored.get(&row.url_id) {
+            Some(s) => PageSource {
+                html_lang: s
+                    .html_lang
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string),
+                text: s.page_text.clone().filter(|t| !t.trim().is_empty()),
+            },
+            None => match stored_html(row.url_id)? {
+                Some(html) => derived_source(&html.bytes, html.charset.as_deref(), cfg),
+                None => PageSource::default(),
+            },
+        };
+        sources.insert(row.url_id, source);
+    }
+    Ok(context_with(data, &sources))
+}
+
+/// [`site_context`] über einer Crawl-Datei des Pools (`$file`), Konfiguration `$cfg`.
+macro_rules! read_context {
+    ($file:expr, $cfg:expr) => {{
+        let file = $file;
+        site_context(
+            store::site_data(file, false)?,
+            &os_store::ai::inputs::read_all(file.conn())?,
+            &|id| os_store::queries::stored_html(file, os_model::UrlId(id)),
+            $cfg,
+        )?
+    }};
+}
+
+/// Baut die Eingaben aus gelesenen Daten (`store::site_data`); Seitensprache und Seitentext-Auszug aus dem gespeicherten
+/// HTML in `data.html` (Inhaltsbereich der Standardkonfiguration). Die Commands lesen über [`site_context`].
 pub fn context_from(data: store::SiteData) -> SiteContext {
+    let cfg = CrawlConfig::default();
+    let sources: BTreeMap<i64, PageSource> = data
+        .html
+        .iter()
+        .map(|(id, h)| (*id, derived_source(&h.bytes, h.charset.as_deref(), &cfg)))
+        .collect();
+    context_with(data, &sources)
+}
+
+/// Baut Seiten, Seitentext-Auszug (Text des Inhaltsbereichs, höchstens [`TEXT_EXCERPT_CHARS`] Zeichen), Seitensprache
+/// (`html_lang`, sonst lokale Erkennung über Auszug bzw. Title, H1 und Meta Description mit Konfidenz ≥ 0,95; AI-070,
+/// Nachtrag K4-53), Seitentyp und Suchintention (AI-050/051, sofern vorhanden) und Fokus-Begriffe.
+pub fn context_with(data: store::SiteData, sources: &BTreeMap<i64, PageSource>) -> SiteContext {
     let by_question = |q: &str| -> BTreeMap<i64, String> {
         data.answers
             .get(q)
@@ -135,18 +227,13 @@ pub fn context_from(data: store::SiteData) -> SiteContext {
     let intents = by_question("search-intent");
     let mut inputs = BTreeMap::new();
     for row in &data.pages {
-        let mut text = None;
-        let mut language = None;
-        if let Some(stored) = data.html.get(&row.url_id) {
-            let content_type = stored
-                .charset
-                .as_ref()
-                .map(|c| format!("text/html; charset={c}"));
-            let html = os_parse::charset::decode(&stored.bytes, content_type.as_deref(), &[]).0;
-            language = html_lang(&html);
-            let visible = excerpt(&crate::source::visible_text(&html));
-            text = (!visible.is_empty()).then_some(visible);
-        }
+        let source = sources.get(&row.url_id).cloned().unwrap_or_default();
+        let text = source
+            .text
+            .as_deref()
+            .map(excerpt)
+            .filter(|t| !t.is_empty());
+        let mut language = source.html_lang;
         if language.is_none() {
             let sample = [
                 text.as_deref(),
@@ -280,12 +367,30 @@ pub fn scope_ids(
     Ok(set.into_iter().collect())
 }
 
+/// Optionen der Vorschläge aus dem Profil (08 AI-070, Nachtrag K4-35: `ai.suggestions.candidates`, `repair_rounds`,
+/// `rules`); keine Überschreibung je Lauf. Regel (2) ist im Prüfer nicht abschaltbar und hat dort keinen Schalter.
+pub fn options_from(cfg: &CrawlConfig) -> SuggestOptions {
+    let s = &cfg.ai.suggestions;
+    SuggestOptions {
+        candidates: s.candidates,
+        repair_rounds: s.repair_rounds,
+        rules: RuleSet {
+            length: s.rules.length.get(),
+            duplicates: s.rules.duplicates.get(),
+            format: s.rules.format.get(),
+            language: s.rules.language.get(),
+            style: s.rules.style.get(),
+        },
+        ..SuggestOptions::default()
+    }
+}
+
 /// Prüfer mit den aktuellen Grenzwerten der Konfiguration (Preferences) und der Funktion aus UI-038.
 pub fn checker<'a>(element: Element, cfg: &CrawlConfig, index: &'a SiteIndex) -> Checker<'a> {
     Checker {
         element,
         limits: ElementLimits::from_config(element, cfg),
-        rules: RuleSet::default(),
+        rules: options_from(cfg).rules,
         meter: &ui038,
         index,
         style: &NoStyleRules,
@@ -351,8 +456,6 @@ struct PlanArgs {
     /// Aufgaben wie in `AiRunArgs.tasks` (`suggest-title`, `suggest-meta`).
     tasks: Vec<String>,
     scope: Scope,
-    candidates: Option<u8>,
-    repair_rounds: Option<u8>,
     sample: Option<u32>,
 }
 
@@ -390,7 +493,21 @@ fn elements_of(args: &PlanArgs, cfg: &CrawlConfig) -> Result<Vec<Element>, CmdEr
 /// Geltungsbereiche je Element.
 type Scopes = Vec<(Element, Vec<i64>)>;
 
-/// Geltungsbereich und Voranschlag je Element.
+/// URLs je Element, die ein Lauf auslässt (übernommene Werte, AI-071 Nachtrag K4-33).
+type Skipped = BTreeMap<Element, BTreeSet<i64>>;
+
+/// Übernommene URLs je Element aus der Crawl-Datei (lesend).
+fn skipped_in(conn: &os_store::ai::cache::Connection) -> Result<Skipped, os_store::StoreError> {
+    let mut out = BTreeMap::new();
+    for element in Element::ALL {
+        let records = store::load_all(conn, element.id())?;
+        out.insert(element, sg::estimate::taken_over_ids(&records));
+    }
+    Ok(out)
+}
+
+/// Geltungsbereich und Voranschlag je Element; dazu die Zeilen für `ai.costEstimate` (AI-012).
+#[allow(clippy::too_many_arguments)]
 fn plan(
     ctx: &SiteContext,
     cfg: &CrawlConfig,
@@ -399,20 +516,23 @@ fn plan(
     threshold: MicroUsd,
     members: MembersFn<'_>,
     segment: SegmentFn<'_>,
-) -> Result<(Value, Scopes), CmdError> {
-    let options = SuggestOptions {
-        candidates: args.candidates.unwrap_or(3),
-        repair_rounds: args.repair_rounds.unwrap_or(2),
-        ..SuggestOptions::default()
-    }
-    .validated()
-    .map_err(|e| CmdError::invalid_input("err-suggest-options", "candidates").with_detail(e.0))?;
+    skipped: &Skipped,
+) -> Result<(Value, Scopes, Vec<super::ai_cost::EstimateEntry>), CmdError> {
+    let options = options_from(cfg).validated().map_err(|e| {
+        CmdError::invalid_input("err-suggest-options", "ai.suggestions").with_detail(e.0)
+    })?;
     let redactor = os_ai::policy::Redactor::new(os_ai::policy::RedactionSettings::default());
     let mut elements = Vec::new();
     let mut scopes = Vec::new();
+    let mut entries = Vec::new();
     let mut total = 0u64;
     for element in elements_of(args, cfg)? {
         let mut ids = scope_ids(ctx, element, &args.scope, members, segment)?;
+        // AI-071, Nachtrag K4-33 (ergänzt 28.11.2026): übernommene URLs sind kein Eintrag des Laufs, auch nicht im
+        // Voranschlag.
+        if let Some(skip) = skipped.get(&element) {
+            ids.retain(|id| !skip.contains(id));
+        }
         if let Some(n) = args.sample {
             ids.truncate(n as usize);
         }
@@ -439,6 +559,7 @@ fn plan(
                 &NoCache,
             );
             total = total.saturating_add(e.estimate.expected.map_or(0, |m| m.0));
+            entries.push((e.estimate.clone(), e.reasoning, Some(e.requests)));
             json!({
                 "task": e.estimate.task,
                 "model": e.estimate.model,
@@ -475,12 +596,14 @@ fn plan(
             "repairRounds": options.repair_rounds,
         }),
         scopes,
+        entries,
     ))
 }
 
 fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
+        ensure_registered(app);
         let s = session(app, &ctx)?;
         settled(app, &s.key).await;
         let args: PlanArgs = if args.is_null() {
@@ -491,10 +614,11 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
         let cfg = s.config.clone();
         let app2 = app.clone();
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
-        let (plan, scopes) = app
+        let (plan, scopes, _) = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
-                let ctx = context_from(store::site_data(file, cfg.extraction.store_html)?);
+                let ctx = read_context!(file, &cfg);
+                let skipped = skipped_in(file.conn())?;
                 Ok(plan(
                     &ctx,
                     &cfg,
@@ -508,6 +632,7 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                     &|segment| {
                         store::segment_url_ids(file.conn(), segment).map_err(|e| store_error(&e))
                     },
+                    &skipped,
                 ))
             })
             .await??;
@@ -541,15 +666,598 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
     })
 }
 
-/// `ai.suggestRun` (Katalog M4-F02, lang laufend).
+/// Bezeichnung der Operation eines Vorschlagslaufs (`ai.suggestRun`).
+pub const OP_LABEL: &str = "op-ai-suggest";
+
+/// Argumente von `ai.suggestRun`: wie `ai.suggestPlan` (`AiRunArgs`-verträglich: `tasks`, `sample`) plus die erteilte
+/// Kostenbestätigung (AI-012; `confirmed_at` der Laufzeile).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct RunArgs {
+    #[serde(flatten)]
+    plan: PlanArgs,
+    confirmed: bool,
+}
+
+/// `ai.suggestRun` (Katalog M4-F02, lang laufend): ohne `confirmed` nur Voranschlag und `Pending (confirmation)`, mit
+/// `confirmed` der Lauf über den Laufrahmen (siehe Moduldokumentation).
 pub fn suggest_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
+        ensure_registered(app);
+        let parsed: RunArgs = if args.is_null() {
+            RunArgs::default()
+        } else {
+            parse_args(args.clone())?
+        };
+        if parsed.confirmed {
+            return start_run(app, ctx, parsed.plan).await;
+        }
         let owned = app.clone();
-        let handle = app.ops().spawn("op-ai-suggest", true, move |_, _| {
+        let handle = app.ops().spawn(OP_LABEL, true, move |_, _| {
             Box::pin(async move { plan_cmd(&owned, ctx, args, true).await })
         });
         crate::runtime::error::to_json(&handle)
+    })
+}
+
+/// Laufende Vorschlagsläufe je Crawl-Datei (höchstens einer je Datei).
+#[derive(Default)]
+struct RunningRuns(std::sync::Mutex<BTreeSet<std::path::PathBuf>>);
+
+/// Belegung einer Crawl-Datei durch einen Vorschlagslauf; frei beim Verwerfen.
+struct RunningGuard(App, std::path::PathBuf);
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        self.0
+            .ext::<RunningRuns>()
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.1);
+    }
+}
+
+/// Vorprüfung ohne Schreibzugriff (wie `ai.decisionsRun`): unterbrochen → Meldung, fremd geführt → `busy`; die Datei
+/// bleibt byte-gleich, kein Request.
+async fn precheck(app: &App, s: &crate::runtime::sessions::SessionInfo) -> Result<(), CmdError> {
+    let clock = app.config().clock.clone();
+    let (state, occupancy) = app
+        .read_pool()
+        .run(s.key.clone(), move |file, _| {
+            Ok((file.effective_state(&*clock)?, file.occupancy(&*clock)?))
+        })
+        .await?;
+    if state == os_model::CrawlState::Incomplete {
+        return Err(job_error(os_ai::run::JobError::Interrupted));
+    }
+    if occupancy.foreign_led(std::process::id()) {
+        return Err(job_error(os_ai::run::JobError::Occupied {
+            kind: occupancy.owner_kind.unwrap_or_default(),
+            pid: occupancy.owner_pid.unwrap_or_default(),
+        }));
+    }
+    Ok(())
+}
+
+/// Auftrag eines Vorschlagslaufs (aus dem Lesezugriff vorbereitet).
+struct SuggestJob {
+    app: App,
+    key: crate::pool::CrawlKey,
+    path: std::path::PathBuf,
+    config: CrawlConfig,
+    /// Seiten je Element (Geltungsbereich ohne übernommene URLs).
+    scopes: Vec<(Element, Vec<PageInput>)>,
+    index: SiteIndex,
+}
+
+/// Bestätigter Vorschlagslauf: Vorprüfung, Geltungsbereich, Operation `op-ai-suggest` über den Laufrahmen.
+async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
+    let s = app
+        .sessions()
+        .current(&ctx.window)
+        .ok_or_else(|| CmdError::new(ErrorCode::NoCrawl, "err-no-crawl"))?;
+    precheck(app, &s).await?;
+    if !s.writable {
+        return Err(CmdError::new(ErrorCode::Permission, "err-crawl-readonly"));
+    }
+    let engine_running = s
+        .engine
+        .as_ref()
+        .is_some_and(|e| e.handle.lock().unwrap_or_else(|p| p.into_inner()).is_some());
+    if engine_running || s.state == os_model::CrawlState::Running {
+        // 08 AI-071 (Nachtrag K4-32): Vorschläge laufen in 1.1 nicht in der KI-Warteschlange eines laufenden Crawls.
+        return Err(CmdError::new(
+            ErrorCode::CrawlRunning,
+            "err-ai-run-crawl-running",
+        ));
+    }
+    settled(app, &s.key).await;
+    let cfg = (*s.config).clone();
+    let read_cfg = cfg.clone();
+    let app2 = app.clone();
+    let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
+    let (scopes, context) = app
+        .read_pool()
+        .run_snapshot(s.key.clone(), move |file, _| {
+            let ctx = read_context!(file, &read_cfg);
+            let skipped = skipped_in(file.conn())?;
+            let planned = plan(
+                &ctx,
+                &read_cfg,
+                &args,
+                &|p| has_key(&app2, p),
+                threshold,
+                &|tab, ids| {
+                    os_analyze::views::filter_members_in(&[tab], file, &read_cfg, ids)
+                        .map_err(super::catalog::view_error)
+                },
+                &|segment| {
+                    store::segment_url_ids(file.conn(), segment).map_err(|e| store_error(&e))
+                },
+                &skipped,
+            );
+            Ok(planned.map(|(_, scopes, _)| (scopes, ctx)))
+        })
+        .await??;
+    let fresh = {
+        let runs = app.ext::<RunningRuns>();
+        let mut running = runs.0.lock().unwrap_or_else(|p| p.into_inner());
+        running.insert(s.path.clone())
+    };
+    if !fresh {
+        return Err(crate::session::busy());
+    }
+    let guard = RunningGuard(app.clone(), s.path.clone());
+    let env = super::ai_run::run_env(app, &cfg).map_err(|e| internal("ai suggest env", e))?;
+    let job = SuggestJob {
+        app: app.clone(),
+        key: s.key.clone(),
+        path: s.path.clone(),
+        scopes: scopes
+            .into_iter()
+            .map(|(element, ids)| {
+                let pages = ids
+                    .iter()
+                    .filter_map(|id| context.inputs.get(id).cloned())
+                    .collect();
+                (element, pages)
+            })
+            .collect(),
+        index: context.index,
+        config: cfg,
+    };
+    let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
+        Box::pin(async move {
+            let _guard = guard;
+            let abort_path = job.path.clone();
+            let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+            tokio::task::spawn_blocking(move || run_blocking(env, job))
+                .await
+                .map_err(|e| internal("ai suggest run", e.to_string()))?
+        })
+    });
+    crate::runtime::error::to_json(&handle)
+}
+
+/// Wie [`run_job`] auf einem eigenen Thread mit eigener (einfädiger) tokio-Laufzeit (SQLite-Verbindung, Zukunft nicht
+/// `Send`; wie `os_ai::run::run_decisions_blocking`).
+fn run_blocking(env: os_ai::run::RunEnv, job: SuggestJob) -> CmdResult {
+    std::thread::Builder::new()
+        .name("os-ai-suggest".into())
+        .spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| internal("ai suggest runtime", e.to_string()))?;
+            rt.block_on(run_job(&env, job))
+        })
+        .map_err(|e| internal("ai suggest thread", e.to_string()))?
+        .join()
+        .map_err(|_| internal("ai suggest", "Vorschlagslauf abgestürzt".to_string()))?
+}
+
+/// Besitz des Laufs (`RunOwner`, M4-K11) vor dem ersten Schreibzugriff; `finish` in jedem Ende-Pfad (fertig, gestoppt,
+/// Pause, Abbruch, Fehler), nie beim Verwerfen (= Absturz).
+async fn run_job(env: &os_ai::run::RunEnv, job: SuggestJob) -> CmdResult {
+    let owner = os_ai::run_owner::RunOwner::start(&job.path, env.owner_kind, env.clock.clone())
+        .map_err(|e| job_error(e.into()))?;
+    let result = run_owned(env, &job).await;
+    if let Err(e) = owner.finish() {
+        tracing::warn!(error = %e, "Besitz des Vorschlagslaufs nicht freigegeben");
+    }
+    result
+}
+
+/// Adapter der gewählten Modellzuordnung (eigene Instanzen des Laufs, Auflage E8).
+fn adapter_for<'a>(
+    set: &'a os_ai::run::AdapterSet,
+    plan: &TaskPlan,
+) -> Option<&'a dyn os_ai::provider::AiProvider> {
+    use os_ai::catalog::Endpoint;
+    match (plan.model_ref.provider.as_str(), plan.model_ref.endpoint) {
+        ("openai", Endpoint::Responses) => set
+            .responses
+            .as_ref()
+            .map(|a| a as &dyn os_ai::provider::AiProvider),
+        ("anthropic", _) => set
+            .anthropic
+            .as_ref()
+            .map(|a| a as &dyn os_ai::provider::AiProvider),
+        ("openrouter", _) => set
+            .openrouter
+            .as_ref()
+            .map(|a| a as &dyn os_ai::provider::AiProvider),
+        ("ollama", _) => set
+            .ollama
+            .as_ref()
+            .map(|a| a as &dyn os_ai::provider::AiProvider),
+        _ => None,
+    }
+}
+
+/// Ende eines Vorschlagslaufs (08 AI-020; AI-071, Nachtrag K4-32).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SuggestEnd {
+    /// Warteschlange leer (auch nach erreichtem Budget bzw. Kontingentsperre): Nachlauf, Laufzeile abgeschlossen.
+    Completed,
+    /// „Stoppen“: laufende Requests übernommen, Nachlauf über die Einträge des Laufs, Laufzeile abgeschlossen.
+    Stopped,
+    /// Pause des Crawls: kein Nachlauf, Laufzeile offen.
+    Paused,
+    /// Schließen der Crawl-Datei, Beenden der App, Abbruch der Operation: laufende Requests verworfen, kein Nachlauf.
+    Aborted,
+}
+
+/// Speicher eines Vorschlagslaufs über die Schreibwarteschlange der Crawl-Datei (`SuggestStore`; App: alle Schreib- und
+/// Lesezugriffe des Laufs geordnet in der Warteschlange, die Crawl-Datei öffnet nur der Pool).
+struct QueueStore {
+    app: App,
+    key: crate::pool::CrawlKey,
+}
+
+impl QueueStore {
+    fn submit<'a, T: Send + 'static>(
+        &'a self,
+        f: impl FnOnce(&os_store::ai::cache::Connection) -> Result<T, os_store::StoreError>
+            + Send
+            + 'static,
+    ) -> sg::run::StoreFuture<'a, T> {
+        Box::pin(async move {
+            self.app
+                .write_queue()
+                .submit(self.key.clone(), move |conn| f(conn))
+                .await
+                .map_err(|e| format!("{}: {}", e.message_key, e.detail.unwrap_or_default()))
+        })
+    }
+}
+
+impl sg::SuggestStore for QueueStore {
+    fn cached(&self, key: String) -> sg::run::StoreFuture<'_, Option<sg::CachedAnswer>> {
+        self.submit(move |conn| {
+            let row = os_store::ai::cache::get(conn, &key)?;
+            Ok(row.and_then(|row| {
+                if row.status == os_store::ai::cache::STATUS_REFUSAL {
+                    Some(sg::CachedAnswer::Refusal)
+                } else {
+                    serde_json::from_str(&row.result_json)
+                        .ok()
+                        .map(sg::CachedAnswer::Success)
+                }
+            }))
+        })
+    }
+    fn commit(&self, commit: store::SuggestionCommit) -> sg::run::StoreFuture<'_, Vec<i64>> {
+        self.submit(move |conn| store::commit(conn, &commit))
+    }
+    fn load_all(&self, element: Element) -> sg::run::StoreFuture<'_, Vec<store::ElementRecord>> {
+        self.submit(move |conn| store::load_all(conn, element.id()))
+    }
+    fn save_all(&self, records: Vec<store::ElementRecord>) -> sg::run::StoreFuture<'_, ()> {
+        self.submit(move |conn| store::save_all(conn, &records))
+    }
+    fn mark_pending(
+        &self,
+        element: Element,
+        url_ids: Vec<i64>,
+        run_id: i64,
+    ) -> sg::run::StoreFuture<'_, ()> {
+        self.submit(move |conn| store::mark_pending(conn, element.id(), &url_ids, Some(run_id)))
+    }
+}
+
+/// Lauf mit übernommenem Besitz: Laufzeile, Ledger, je Element `tasks::suggest::Engine`, Ende-Pfade.
+async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
+    use os_ai::decisions::exec::ControlState;
+    let control = os_ai::decisions::exec::RunControl::new();
+    let _registered = os_ai::run::controls().register(&job.path, control.clone());
+    let fs = QueueStore {
+        app: job.app.clone(),
+        key: job.key.clone(),
+    };
+    let (path, run_env, config) = (job.path.clone(), env.clone(), job.config.clone());
+    let (ledger, run_id) = fs
+        .submit(move |conn| {
+            let ledger = os_ai::run::job::shared_ledger(&path, conn, &config.ai.budget)?;
+            let run_id = os_ai::run::job::begin_run(conn, &run_env, &config, &*ledger)?;
+            os_ai::run::job::confirmation_for(
+                conn,
+                &run_env,
+                run_id,
+                os_ai::run::JobConfirmation::Confirmed,
+            )?;
+            Ok((ledger, run_id))
+        })
+        .await
+        .map_err(|e| internal("ai suggest run row", e))?;
+    let adapters = env.providers.adapters();
+    let limiter = env.limiter();
+    let redactor = env.redactor();
+    let stop = sg::RunControl::default();
+    let options = options_from(&job.config);
+    let work = async {
+        let mut elements = Vec::new();
+        for (element, pages) in &job.scopes {
+            if stop.is_stopped() {
+                break;
+            }
+            let summary = run_element(
+                env, job, &fs, &*ledger, &adapters, &limiter, &redactor, &stop, run_id, *element,
+                pages, options,
+            )
+            .await?;
+            elements.push((*element, summary));
+        }
+        Ok::<_, CmdError>(elements)
+    };
+    let watch = async {
+        loop {
+            match control.state() {
+                ControlState::Aborted => return,
+                ControlState::Stopped | ControlState::Paused => stop.stop(),
+                ControlState::Running => {}
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    let (end, elements) = tokio::select! {
+        r = work => {
+            let elements = r?;
+            let end = match control.state() {
+                ControlState::Stopped => SuggestEnd::Stopped,
+                ControlState::Paused => SuggestEnd::Paused,
+                ControlState::Aborted => SuggestEnd::Aborted,
+                ControlState::Running => SuggestEnd::Completed,
+            };
+            (end, elements)
+        }
+        () = watch => (SuggestEnd::Aborted, Vec::new()),
+    };
+    if end == SuggestEnd::Stopped {
+        // AI-071, Nachtrag K4-32: Nachlauf nach dem Stoppen über die Einträge des Laufs (laufende Requests sind
+        // übernommen, offene bleiben `Pending`), ohne Request.
+        for (element, summary) in &elements {
+            if summary.stopped {
+                sg::run::finish_run(
+                    &fs,
+                    *element,
+                    &summary.url_ids,
+                    &job.index,
+                    options.rules.duplicates,
+                )
+                .await
+                .map_err(|e| internal("ai suggest post pass", e))?;
+            }
+        }
+    }
+    if matches!(end, SuggestEnd::Completed | SuggestEnd::Stopped) {
+        let ended = env.clock.now().to_db();
+        fs.submit(move |conn| os_store::ai::answers::finish_run(conn, run_id, &ended))
+            .await
+            .map_err(|e| internal("ai suggest run row", e))?;
+    }
+    let requests: usize = elements.iter().map(|(_, s)| s.requests).sum();
+    Ok(json!({
+        "runId": run_id,
+        "end": format!("{end:?}"),
+        "requests": requests,
+        "elements": elements.iter().map(|(e, s)| json!({
+            "element": e.id(),
+            "task": e.task().as_str(),
+            "entries": s.entries,
+            "requests": s.requests,
+            "cacheHits": s.cache_hits,
+            "statuses": s.statuses,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+/// Lauf eines Elements: Modellwahl (AI-011), Preis, Adapter; ohne ausführbare Zuordnung enden die Einträge ohne Request
+/// mit dem Status der Modellwahl (z. B. `Error: Missing API key`).
+#[allow(clippy::too_many_arguments)]
+async fn run_element(
+    env: &os_ai::run::RunEnv,
+    job: &SuggestJob,
+    fs: &QueueStore,
+    ledger: &dyn os_model::budget::BudgetLedger,
+    adapters: &os_ai::run::AdapterSet,
+    limiter: &os_ai::limits::Limiter,
+    redactor: &os_ai::policy::Redactor,
+    stop: &sg::RunControl,
+    run_id: i64,
+    element: Element,
+    pages: &[PageInput],
+    options: SuggestOptions,
+) -> Result<sg::RunSummary, CmdError> {
+    let task = element.task();
+    let settings = env.task_settings.get(&task).cloned().unwrap_or_default();
+    let planned = os_ai::catalog::plan_task(task, &settings, &env.defaults, &env.provider_states);
+    let ready = planned.and_then(|plan| {
+        let rates = env
+            .prices
+            .rates(&plan.model.provider, &plan.model.id, &plan.model.endpoint)
+            .ok_or(os_model::ai::AiStatus::SkippedNoCapableModel)?;
+        adapter_for(adapters, &plan).ok_or(os_model::ai::AiStatus::MissingApiKey)?;
+        Ok((plan, rates))
+    });
+    let (plan, rates) = match ready {
+        Ok(v) => v,
+        Err(status) => {
+            let records = sg::SuggestStore::load_all(fs, element)
+                .await
+                .map_err(|e| internal("ai suggest", e))?;
+            let skip = sg::estimate::taken_over_ids(&records);
+            let open: Vec<PageInput> = pages
+                .iter()
+                .filter(|p| !skip.contains(&p.url_id))
+                .cloned()
+                .collect();
+            sg::finish_without_request(fs, element, &open, &status, run_id)
+                .await
+                .map_err(|e| internal("ai suggest", e))?;
+            return Ok(sg::RunSummary {
+                entries: open.len(),
+                statuses: BTreeMap::from([(status.to_string(), open.len())]),
+                url_ids: open.iter().map(|p| p.url_id).collect(),
+                ..sg::RunSummary::default()
+            });
+        }
+    };
+    let provider = adapter_for(adapters, &plan).expect("geprüft");
+    let base_url = env
+        .providers
+        .base_urls
+        .get(&plan.model.provider)
+        .cloned()
+        .unwrap_or_else(|| super::ai_consent::default_base_url(&plan.model.provider).to_string());
+    let overhead = ProviderLimitsFile::bundled()
+        .map(|l| {
+            l.schema_overhead(
+                &plan.model_ref.provider,
+                plan.model_ref.endpoint,
+                &plan.model_ref.model,
+            )
+        })
+        .unwrap_or(0);
+    let engine = sg::Engine {
+        switch: env.switch,
+        consent: &env.consent,
+        redactor,
+        provider,
+        limiter,
+        ledger,
+        plan: &plan,
+        price: PriceBasis::Rates(&rates),
+        store: fs,
+        meter: &ui038,
+        style: &NoStyleRules,
+        clock: &*env.clock,
+        control: stop,
+        run_id,
+        base_url,
+        cache: os_ai::cache::CacheOptions::default(),
+        schema_overhead_tokens: overhead,
+        workers: env.concurrency.max(1),
+    };
+    engine
+        .run(&sg::ElementJob {
+            element,
+            pages,
+            index: &job.index,
+            limits: ElementLimits::from_config(element, &job.config),
+            options,
+        })
+        .await
+        .map_err(|e| match e {
+            sg::RunError::PreviewOff => CmdError::new(ErrorCode::Unsupported, "err-ai-preview-off"),
+            sg::RunError::Options(d) => {
+                CmdError::invalid_input("err-suggest-options", "ai.suggestions").with_detail(d)
+            }
+            sg::RunError::Store(d) => CmdError::new(ErrorCode::Store, "err-ai-run").with_detail(d),
+        })
+}
+
+/// Meldet einmal je App den Schätzer der Vorschläge (`ai.costEstimate`, AI-012) und die Feldmengen der Vorschläge
+/// (Dialog „Datenfluss bestätigen“, AI-018) an.
+pub fn ensure_registered(app: &App) {
+    #[derive(Default)]
+    struct Registered(std::sync::OnceLock<()>);
+    app.ext::<Registered>().0.get_or_init(|| {
+        super::ai_cost::register_estimator(app, std::sync::Arc::new(estimate_entries));
+        super::ai_consent::register_flow_source(
+            app,
+            std::sync::Arc::new(|cfg: &CrawlConfig| flow_fields(cfg)),
+        );
+    });
+}
+
+/// Feldmengen der im Profil aktiven Vorschlagselemente (`ai.suggestions.title`/`meta`), Seitentext höchstens
+/// [`TEXT_EXCERPT_CHARS`] Zeichen.
+fn flow_fields(cfg: &CrawlConfig) -> Vec<super::ai_consent::TaskFields> {
+    Element::ALL
+        .into_iter()
+        .filter(|e| match e {
+            Element::Title => cfg.ai.suggestions.title,
+            Element::MetaDescription => cfg.ai.suggestions.meta,
+        })
+        .map(|e| super::ai_consent::TaskFields {
+            task: e.task(),
+            fields: e.fields(),
+            max_chars: Some(TEXT_EXCERPT_CHARS as u32),
+        })
+        .collect()
+}
+
+/// Schätzer für `ai.costEstimate`: Zeilen der Vorschlagsaufgaben aus `args.tasks` (`suggest-title`, `suggest-meta`) über
+/// den Standard-Geltungsbereich; ohne Vorschlagsaufgabe keine Zeile (sendet nichts).
+fn estimate_entries(
+    app: App,
+    ctx: CallCtx,
+    args: crate::dto::ai::AiRunArgs,
+) -> BoxFuture<'static, Result<Vec<super::ai_cost::EstimateEntry>, CmdError>> {
+    Box::pin(async move {
+        if !args.tasks.iter().any(|t| t.starts_with("suggest-")) {
+            return Ok(Vec::new());
+        }
+        let Some(s) = app.sessions().current(&ctx.window) else {
+            return Ok(Vec::new());
+        };
+        if !ai_preview::switch(&app).is_on() {
+            return Ok(Vec::new());
+        }
+        let cfg = s.config.clone();
+        let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
+        let plan_args = PlanArgs {
+            tasks: args.tasks.clone(),
+            sample: args.sample,
+            ..PlanArgs::default()
+        };
+        let app2 = app.clone();
+        let (_, _, entries) = app
+            .read_pool()
+            .run_snapshot(s.key.clone(), move |file, _| {
+                let ctx = read_context!(file, &cfg);
+                let skipped = skipped_in(file.conn())?;
+                Ok(plan(
+                    &ctx,
+                    &cfg,
+                    &plan_args,
+                    &|p| has_key(&app2, p),
+                    threshold,
+                    &|tab, ids| {
+                        os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
+                            .map_err(super::catalog::view_error)
+                    },
+                    &|segment| {
+                        store::segment_url_ids(file.conn(), segment).map_err(|e| store_error(&e))
+                    },
+                    &skipped,
+                ))
+            })
+            .await??;
+        Ok(entries)
     })
 }
 
@@ -714,10 +1422,7 @@ fn suggest_review<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, 
         let context = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
-                Ok(context_from(store::site_data(
-                    file,
-                    ctx_cfg.extraction.store_html,
-                )?))
+                Ok(read_context!(file, &ctx_cfg))
             })
             .await?;
         let result = app
@@ -778,7 +1483,7 @@ fn suggest_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let cfg = s.config.clone();
         app.read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
-                let context = context_from(store::site_data(file, cfg.extraction.store_html)?);
+                let context = read_context!(file, &cfg);
                 let lang = context
                     .inputs
                     .get(&a.url_id)
@@ -824,10 +1529,7 @@ async fn recheck(
     let context = app
         .read_pool()
         .run_snapshot(key.clone(), move |file, _| {
-            Ok(context_from(store::site_data(
-                file,
-                ctx_cfg.extraction.store_html,
-            )?))
+            Ok(read_context!(file, &ctx_cfg))
         })
         .await?;
     app.write_queue()
@@ -967,7 +1669,15 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("ai.suggestFocusImport", "JsonValue", "JsonValue"),
 ];
 
-/// Trägt die Commands ein (`ai.suggestRun` steht im KI-Katalog von M4-F02).
+/// Handler der Commands dieses Moduls im KI-Katalog von M4-F02 (`ai_catalog::implemented`, wie `ai_run::handler`).
+pub fn handler(name: &str) -> Option<crate::registry::Handler> {
+    match name {
+        "ai.suggestRun" => Some(suggest_run),
+        _ => None,
+    }
+}
+
+/// Trägt die Commands ein (`ai.suggestRun` steht im KI-Katalog von M4-F02, Handler über [`handler`]).
 pub fn register(r: &mut Registry) {
     for (name, args, ret) in COMMANDS {
         let handler: crate::registry::Handler = match *name {

@@ -55,22 +55,53 @@ pub const COLUMNS: [&str; 31] = [
 /// Kennzeichen, Zellenwert aus [`flags_cell`].
 pub const FLAGS_COLUMN: &str = "Flags";
 
-/// Kennzeichen der Spalte `Flags` in der Reihenfolge von AI-014 (Nachtrag 26.11.2026).
-pub const FLAGS: [&str; 3] = ["over_reservation", "confidence_mismatch", "cost_mismatch"];
+/// Kennzeichen der Spalte `Flags` in der Reihenfolge von AI-014 (Nachträge 26.11.2026; `normalized` nach AI-033).
+pub const FLAGS: [&str; 4] = [
+    "over_reservation",
+    "confidence_mismatch",
+    "cost_mismatch",
+    "normalized",
+];
+
+fn flags_of(set: [bool; 4]) -> String {
+    set.into_iter()
+        .zip(FLAGS)
+        .filter_map(|(set, name)| set.then_some(name))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// Zellenwert `Flags` einer Protokollzeile: die Namen der gesetzten Kennzeichen in der Reihenfolge [`FLAGS`], durch
-/// `, ` getrennt; leer, wenn keines gesetzt ist.
+/// `, ` getrennt; leer, wenn keines gesetzt ist. Ohne `normalized` (das steht nur in der gelesenen Zeile, siehe
+/// [`logged_flags_cell`]).
 pub fn flags_cell(record: &RequestRecord, details: &RequestDetails) -> String {
-    [
+    flags_of([
         record.over_reservation,
         record.confidence_mismatch,
         details.cost_mismatch,
-    ]
-    .into_iter()
-    .zip(FLAGS)
-    .filter_map(|(set, name)| set.then_some(name))
-    .collect::<Vec<_>>()
-    .join(", ")
+        false,
+    ])
+}
+
+/// Zellenwert `Flags` einer gelesenen Protokollzeile mit allen Kennzeichen aus [`FLAGS`], `normalized` an letzter Stelle
+/// (AI-014, Nachtrag 26.11.2026).
+pub fn logged_flags_cell(row: &LoggedRequest) -> String {
+    flags_of([
+        row.record.over_reservation,
+        row.record.confidence_mismatch,
+        row.details.cost_mismatch,
+        row.normalized,
+    ])
+}
+
+/// Vermerkt an der zuletzt geschriebenen Protokollzeile `normalized = 1` (AI-033: Wahrscheinlichkeiten einer
+/// Decisions-Antwort normiert). Für den Aufruf in derselben Transaktion unmittelbar nach dem Schreiben der Zeile.
+pub fn mark_last_normalized(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE ai_requests SET normalized = 1 WHERE id = (SELECT max(id) FROM ai_requests)",
+        [],
+    )?;
+    Ok(())
 }
 
 /// Werte der Spalte `Reasoning Level` (AI-011, Nachtrag 24.11.2026, Q00); dieselben Namen erzwingt die Tabelle per CHECK.
@@ -198,6 +229,8 @@ pub struct LoggedRequest {
     pub record: RequestRecord,
     /// Spalten des Nachtrags Q00; `computed_cost` ist beim Lesen immer gesetzt.
     pub details: RequestDetails,
+    /// Spalte `normalized` (AI-033, Nachtrag 26.11.2026): Wahrscheinlichkeiten der Decisions-Antwort normiert.
+    pub normalized: bool,
 }
 
 /// Summenzeile je Aufgabe und Modell (AI-014).
@@ -400,6 +433,7 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<LoggedRequest> {
             cost_mismatch: row.get("cost_mismatch")?,
             estimated_output_tokens: opt_u64(row, "estimated_output_tokens")?,
         },
+        normalized: row.get("normalized")?,
     })
 }
 

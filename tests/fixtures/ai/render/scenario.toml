@@ -1,0 +1,13 @@
+# M4-N01 Teil 3 (Auflage F1): Seite, deren Inhaltsbereich erst per JavaScript entsteht (08 AI-032, Nachtrag
+# 28.11.2026, N01 E18). Im abgerufenen HTML steht im Inhaltsbereich nur der Platzhalter RAW-PLACEHOLDER; das Skript
+# ersetzt ihn durch den Text mit dem Marker RENDER-TEXT (im Skript zusammengesetzt, damit der Marker nicht im
+# abgerufenen Quelltext steht). Das gerenderte DOM, das der Test-Renderer liefert, steht in dom.html.
+
+[[route]]
+path = "/"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Rendertest</title></head><body><main id="app"><p>RAW-PLACEHOLDER Inhalt wird geladen.</p></main><script>
+document.getElementById('app').innerHTML = '<h2>Gerendert</h2><p>Dieser Absatz entsteht im Browser. ' + 'RENDER' + '-TEXT</p>';
+</script></body></html>
+'''

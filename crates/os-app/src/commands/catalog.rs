@@ -274,6 +274,13 @@ pub(crate) fn column(c: &defs::ColumnDef, name: &str, cfg: &CrawlConfig) -> Colu
         searchable: ops,
         extension: c.extension,
         needs,
+        // M4-N01 C9 (08 AI-020, K4-38): Statuswert → Hinweis-ID aus der Spaltendefinition.
+        status_hints: (!c.status_hints.is_empty()).then(|| {
+            c.status_hints
+                .iter()
+                .map(|(value, hint)| ((*value).to_owned(), (*hint).to_owned()))
+                .collect()
+        }),
     }
 }
 pub(crate) fn expanded_columns(

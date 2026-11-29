@@ -1,5 +1,6 @@
 //! Kostenvoranschlag eines Vorschlagslaufs (AI-012) als Zahlen für den Dialog von M4-U01: je URL ein geplanter
-//! Request (Erstrequest; Reparaturrunden sind nicht eingerechnet, sie entstehen nur bei ungültigen Kandidaten).
+//! Request (Erstrequest; Reparaturrunden sind nicht eingerechnet, sie entstehen nur bei ungültigen Kandidaten). URLs, deren
+//! Element übernommen ist (`Accepted`/`Edited`), sind kein Eintrag des Laufs und fehlen im Voranschlag ([`taken_over_ids`]).
 use super::element::Element;
 use super::limits::{ElementLimits, SuggestOptions};
 use super::prompt::{self, PromptContext};
@@ -12,6 +13,19 @@ use crate::cost::{
     PriceBasis, RequestEstimateInput, RequestTaskEstimate,
 };
 use crate::policy::{PreparedInput, Redactor};
+use os_store::ai::suggestions::ElementRecord;
+use std::collections::BTreeSet;
+
+/// URLs, die ein Lauf auslässt (AI-071, Nachtrag K4-33, ergänzt 28.11.2026): `Review Status` `Accepted` oder `Edited` –
+/// kein Request, kein Eintrag des Laufs, nicht im Voranschlag, bis ihr `Review Status` wieder `Open` ist („Zurücksetzen“,
+/// AI-076).
+pub fn taken_over_ids(records: &[ElementRecord]) -> BTreeSet<i64> {
+    records
+        .iter()
+        .filter(|r| super::dedupe::taken_over(r))
+        .map(|r| r.url_id)
+        .collect()
+}
 
 /// Eingaben des Voranschlags.
 pub struct SuggestEstimate<'a> {

@@ -310,11 +310,44 @@ impl crate::adapters::anthropic::OutputLimitReached {
 }
 pub type ProviderFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
+
+/// Angaben eines Versuchs, die [`Response`] bzw. [`ProviderError`] nicht tragen (AI-014, AI-020; M4-N01 B11/B12): die
+/// gemeldeten Tokens auch bei einem Abbruch an der Ausgabegrenze, die Anbieter-Request-ID und der Refusal-Text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExecutionDetails {
+    /// Gemeldete Tokens der Antwort (`None` ohne Antwort bzw. wenn der Adapter keine Angaben liefert).
+    pub usage: Option<Usage>,
+    pub provider_request_id: Option<String>,
+    /// Refusal-Grund bzw. -Text des Anbieters (ungekürzt; die Protokollzeile kürzt auf 500 Zeichen).
+    pub refusal_reason: Option<String>,
+    /// HTTP-Status der Antwort, falls bekannt.
+    pub http_status: Option<u16>,
+}
+
+/// Ergebnis von [`AiProvider::execute_detailed`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct DetailedResult {
+    pub result: Result<Response, ProviderError>,
+    pub details: ExecutionDetails,
+}
+
+pub type DetailedFuture<'a> = Pin<Box<dyn Future<Output = DetailedResult> + Send + 'a>>;
+
 /// Object-safe async interface; embedding and batch operations are provided by their service modules.
 pub trait AiProvider: Send + Sync {
     fn provider_id(&self) -> &str;
     fn models(&self) -> ProviderFuture<'_, Vec<Model>>;
     fn execute(&self, request: Request) -> ProviderFuture<'_, Response>;
+    /// Wie [`AiProvider::execute`], zusätzlich mit [`ExecutionDetails`] (M4-N01 B11/B12). Der Standardrumpf ruft
+    /// `execute` und liefert keine Zusatzangaben; die Adapter überschreiben ihn und leiten `execute` daraus ab.
+    fn execute_detailed(&self, request: Request) -> DetailedFuture<'_> {
+        Box::pin(async move {
+            DetailedResult {
+                result: self.execute(request).await,
+                details: ExecutionDetails::default(),
+            }
+        })
+    }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -330,15 +363,33 @@ pub async fn execute(
     provider: &dyn AiProvider,
     request: Request,
 ) -> Outcome {
+    execute_detailed(switch, provider, request).await.0
+}
+
+/// Wie [`execute`] über [`AiProvider::execute_detailed`]; liefert zusätzlich die Angaben des Versuchs (leer, wenn kein
+/// Request hinausging).
+pub async fn execute_detailed(
+    switch: PreviewSwitch,
+    provider: &dyn AiProvider,
+    request: Request,
+) -> (Outcome, ExecutionDetails) {
     if !switch.is_on() {
-        return Outcome::Disabled;
+        return (Outcome::Disabled, ExecutionDetails::default());
     }
     if request.model.provider != provider.provider_id()
         || !request.model.capabilities.supports(request.requirements())
     {
-        return Outcome::Status(AiStatus::SkippedNoCapableModel);
+        return (
+            Outcome::Status(AiStatus::SkippedNoCapableModel),
+            ExecutionDetails::default(),
+        );
     }
-    match provider.execute(request).await {
+    let DetailedResult { result, details } = provider.execute_detailed(request).await;
+    (outcome_of(result), details)
+}
+
+fn outcome_of(result: Result<Response, ProviderError>) -> Outcome {
+    match result {
         Ok(response) if response.refusal => Outcome::Status(AiStatus::Refusal),
         Ok(response) => Outcome::Completed(response),
         // A single attempt without HTTP response stays a provider failure: it is transient (INTEG-005), and only

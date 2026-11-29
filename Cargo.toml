@@ -184,3 +184,6 @@ hdbscan = { version = "=0.12.0", default-features = false, features = ["serial",
 ndarray = { version = "0.16", default-features = false, features = ["std"] }
 rand = "0.8"
 rayon = "1"
+# M4-N01 (A1): Bilddekoder als Workspace-Abhängigkeit (bisher nur in os-export); os-ai ergänzt `gif`/`webp` für die
+# Verkleinerung nach AI-032.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }

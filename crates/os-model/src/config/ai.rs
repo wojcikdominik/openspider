@@ -65,7 +65,7 @@ pub enum AiPolicy {
     EuOnly,
     LocalOnly,
 }
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct SuggestionConfig {
     pub title: bool,
@@ -74,6 +74,95 @@ pub struct SuggestionConfig {
     pub alt: bool,
     pub style: StyleRules,
     pub segment_styles: BTreeMap<String, StyleRules>,
+    /// Kandidaten je URL und Element (08 AI-070, Nachtrag K4-35): Bereich 1–5, Standard 3.
+    pub candidates: u8,
+    /// Reparaturrunden der Validierungsschleife (08 AI-075; AI-070, Nachtrag K4-35): Bereich 0–3, Standard 2.
+    pub repair_rounds: u8,
+    /// Schalter der Regeln (1)–(6) aus 08 AI-075 (AI-070, Nachtrag K4-35); Regel (2) ist nicht abschaltbar.
+    pub rules: SuggestionRules,
+}
+
+impl Default for SuggestionConfig {
+    fn default() -> Self {
+        Self {
+            title: false,
+            meta: false,
+            h1: false,
+            alt: false,
+            style: StyleRules::default(),
+            segment_styles: BTreeMap::new(),
+            candidates: Self::CANDIDATES_DEFAULT,
+            repair_rounds: Self::REPAIR_ROUNDS_DEFAULT,
+            rules: SuggestionRules::default(),
+        }
+    }
+}
+
+impl SuggestionConfig {
+    /// Bereich der Kandidatenzahl (08 AI-070).
+    pub const CANDIDATES_RANGE: std::ops::RangeInclusive<u8> = 1..=5;
+    /// Standard der Kandidatenzahl (08 AI-070).
+    pub const CANDIDATES_DEFAULT: u8 = 3;
+    /// Bereich der Reparaturrunden (08 AI-075).
+    pub const REPAIR_ROUNDS_RANGE: std::ops::RangeInclusive<u8> = 0..=3;
+    /// Standard der Reparaturrunden (08 AI-075).
+    pub const REPAIR_ROUNDS_DEFAULT: u8 = 2;
+
+    /// Bereichsprüfung der Optionen (08 AI-070, Nachtrag K4-35): je Verstoß Feldpfad und Meldung (deutsch).
+    pub fn issues(&self) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        let (lo, hi) = (
+            *Self::CANDIDATES_RANGE.start(),
+            *Self::CANDIDATES_RANGE.end(),
+        );
+        if !Self::CANDIDATES_RANGE.contains(&self.candidates) {
+            out.push((
+                "ai.suggestions.candidates",
+                format!(
+                    "muss zwischen {lo} und {hi} liegen (ist {})",
+                    self.candidates
+                ),
+            ));
+        }
+        let (lo, hi) = (
+            *Self::REPAIR_ROUNDS_RANGE.start(),
+            *Self::REPAIR_ROUNDS_RANGE.end(),
+        );
+        if !Self::REPAIR_ROUNDS_RANGE.contains(&self.repair_rounds) {
+            out.push((
+                "ai.suggestions.repair_rounds",
+                format!(
+                    "muss zwischen {lo} und {hi} liegen (ist {})",
+                    self.repair_rounds
+                ),
+            ));
+        }
+        if !self.rules.pixel_width.get() {
+            out.push((
+                "ai.suggestions.rules.pixel_width",
+                "Regel (2) Pixelbreite ist nicht abschaltbar".to_string(),
+            ));
+        }
+        out
+    }
+}
+
+/// Schalter der Regeln aus 08 AI-075, je Regel Standard „an“.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SuggestionRules {
+    /// (1) Zeichenlänge.
+    pub length: DefaultOn,
+    /// (2) Pixelbreite nach UI-038 – nicht abschaltbar; `false` ist ein Speicherfehler.
+    pub pixel_width: DefaultOn,
+    /// (3) Dubletten.
+    pub duplicates: DefaultOn,
+    /// (4) Platzhalter, Zeilenumbrüche, umschließende Anführungszeichen.
+    pub format: DefaultOn,
+    /// (5) Sprache gleich Seitensprache.
+    pub language: DefaultOn,
+    /// (6) Stil- und Markenregeln (AI-077).
+    pub style: DefaultOn,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]

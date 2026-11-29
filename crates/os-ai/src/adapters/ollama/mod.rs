@@ -34,7 +34,8 @@ pub use crate::adapters::anthropic::shared::{image_input, AdapterReply};
 use crate::cost::{PriceSource, Rates};
 use crate::embeddings::{EmbedFuture, EmbeddingBatchReply, EmbeddingProvider};
 use crate::limits::{
-    AttemptFailure, Execution, FinalError, Limiter, ProviderLimits, RequestSpec, TransportCause,
+    AttemptFailure, BreakerEffect, Execution, FinalError, Limiter, ProviderLimits, RequestSpec,
+    TransportCause,
 };
 use crate::provider::{
     AiProvider, Capabilities, CapabilitySource, Input, Model, ProviderError, ProviderFuture,
@@ -680,10 +681,20 @@ impl OllamaAdapter {
         };
         let sent = AtomicU32::new(0);
         loop {
+            // AI-017 (Nachtrag 26.11.2026): Refusal und Abbruch an der Ausgabegrenze sind für den Schutzschalter
+            // neutral; nur eine andere Antwort setzt die Zählung zurück (wie bei den übrigen Adaptern).
             let mut execution = limiter
-                .run(&spec, |_| {
-                    self.guarded(entry, &sent, self.send(request, repair))
-                })
+                .run_classified(
+                    &spec,
+                    |_| self.guarded(entry, &sent, self.send(request, repair)),
+                    |reply: &AdapterReply| {
+                        if reply.is_refusal() || reply.is_output_limit() {
+                            BreakerEffect::Neutral
+                        } else {
+                            BreakerEffect::Reset
+                        }
+                    },
+                )
                 .await;
             let Err(error) = execution.result else {
                 return execution;
@@ -865,20 +876,26 @@ impl AiProvider for OllamaAdapter {
     /// Ein Versuch ohne Limiter. Bei bereits erkanntem nicht erreichbarem Server geht kein Request hinaus
     /// (Transportfehler mit der Meldung nach INTEG-160).
     fn execute(&self, request: Request) -> ProviderFuture<'_, crate::provider::Response> {
+        Box::pin(async move { self.execute_detailed(request).await.result })
+    }
+
+    /// Wie `execute`, mit den Angaben der Antwort (M4-N01 B11/B12).
+    fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
         Box::pin(async move {
+            let unreachable = |message| crate::provider::DetailedResult {
+                result: Err(ProviderError::Transport { message }),
+                details: crate::provider::ExecutionDetails::default(),
+            };
             if let Some(message) = self.latch.message() {
-                return Err(ProviderError::Transport { message });
+                return unreachable(message);
             }
             // Ohne Limiter keine Wiederholung: ein zurückgestellter Versuch wartet auf die laufende Prüfung.
             self.latch.settled().await;
             if let Some(message) = self.latch.message() {
-                return Err(ProviderError::Transport { message });
+                return unreachable(message);
             }
-            let reply = self
-                .send(&request, None)
-                .await
-                .map_err(|failure| failure.error)?;
-            reply.into_response(request.response_schema.as_ref())
+            let reply = self.send(&request, None).await;
+            crate::adapters::shared::detailed_from_reply(reply, request.response_schema.as_ref())
         })
     }
 }

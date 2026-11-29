@@ -73,6 +73,13 @@ pub fn refresh_if_stale(
     }
     Ok(())
 }
+/// [`refresh_if_stale`] with the rules stored in the file's crawl configuration now – the rules a consumer must use right
+/// after a configuration change (`config.set` writes the configuration, the live observer reassigns later). Unlike
+/// [`saved_config`], whose segments are the definitions of the last assignment, this never restores older rules.
+pub fn refresh_current(file: &CrawlFile, cancel: &CancelToken) -> Result<(), SegmentError> {
+    let cfg = file.config()?;
+    refresh_if_stale(file, &cfg, cancel)
+}
 /// Idempotent reassignment for `segment.reassign` (additive, K2-61): recomputes only when URL facts, analysis results or
 /// the definitions changed (see [`refresh_if_stale`]); returns the number of evaluated (internal) URLs.
 pub fn reassign_if_stale(

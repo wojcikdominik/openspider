@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { makeT, setLanguage } from "../../../i18n";
-import { createClient, setClient } from "../../../ipc/client";
+import { client, createClient, setClient } from "../../../ipc/client";
 import { IpcError, localError } from "../../../ipc/errors";
 import { MockCore } from "../../../ipc/transport/mock";
 import { ConfigProvider, type ConfigContextValue } from "../../config/frame/context";
@@ -64,6 +64,21 @@ describe("startAiRun", () => {
     expect(result.state).toBe("started");
     expect(calls).toEqual(["ai.costBudget", "ai.consentStatus", "ai.costEstimate", "ai.decisionsRun"]);
     expect(runArgs[0]).toMatchObject({ tasks: [], confirmed: true });
+  });
+
+  // spec: AI-012 [M4]
+  // spec: AI-070 [M4]
+  it("mit Command ai.suggestRun: gleiche Reihenfolge, Vorbereitung vor der Einwilligung, Lauf über den genannten Command", async () => {
+    const suggested: unknown[] = [];
+    core.handlers.set("ai.suggestPlan", () => { calls.push("ai.suggestPlan"); return {}; });
+    core.handlers.set("ai.suggestRun", (args) => { calls.push("ai.suggestRun"); suggested.push(args); return { opId: "op-2", labelKey: "op-ai-suggest", cancellable: true }; });
+    const result = await startAiRun({ tasks: ["suggest-title"], sample: null }, "ai.suggestRun", {
+      prepare: () => client.invoke("ai.suggestPlan", {}),
+    });
+    expect(result.state).toBe("started");
+    expect(calls).toEqual(["ai.costBudget", "ai.suggestPlan", "ai.consentStatus", "ai.costEstimate", "ai.suggestRun"]);
+    expect(suggested[0]).toMatchObject({ tasks: ["suggest-title"], confirmed: true });
+    expect(runArgs).toHaveLength(0);
   });
 
   // spec: AI-012 [M4]

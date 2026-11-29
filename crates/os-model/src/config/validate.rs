@@ -916,6 +916,10 @@ impl CrawlConfig {
                 );
             }
         }
+        // 08 AI-070, Nachtrag K4-35 (M4-N01 B16): Optionen der Vorschläge – Bereiche und Regel (2) beim Speichern.
+        for (path, msg) in self.ai.suggestions.issues() {
+            bad(rep, path, msg);
+        }
     }
 }
 

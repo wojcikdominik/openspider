@@ -571,3 +571,7 @@ column-wcag-2-2-aa-violations = Verstöße WCAG 2.2 AA
 column-word-count = Wortanzahl
 column-word-count-change = Änderung Wortanzahl
 column-x-robots-tag = X-Robots-Tag
+
+## Hinweise an Statuszellen (08 AI-020, Nachtrag 28.11.2026, K4-38): Hinweis-IDs aus den Spaltenangaben des Kerns
+status-hint-output-limit-reached = Ausgabegrenze erreicht – max_tokens erhöhen oder Reasoning-Stufe senken (KI › Modellwahl)
+status-hint-input-unavailable = Für diese Frage fehlen gespeicherte Seiteninhalte – Seiten erneut crawlen

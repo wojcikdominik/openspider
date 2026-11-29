@@ -205,9 +205,22 @@ async fn listing(app: &App, args: serde_json::Value) -> CmdResult {
                 urls: l.url_count,
                 file_bytes: l.file_bytes,
                 schema_version: l.meta.schema_version,
+                // M4-N01 C4 (K11 Hinweis i, Befund B3-3): Art und PID aus `owner_kind`/`owner_pid` der Crawl-Datei wie in
+                // der geöffneten Sitzung (`session/feed.rs`); ein eigener, gerade angelegter Crawl ohne `owner_pid` meldet
+                // weiter die eigene PID.
                 owner: CrawlOwner {
-                    kind: if own { OwnerKind::App } else { OwnerKind::Cli },
-                    pid: own.then_some(std::process::id()),
+                    kind: match l.meta.owner_kind.as_deref() {
+                        Some("cli") => OwnerKind::Cli,
+                        Some("mcp-stdio") => OwnerKind::Mcp,
+                        Some("scheduler") => OwnerKind::Scheduler,
+                        _ => OwnerKind::App,
+                    },
+                    pid: l
+                        .meta
+                        .owner_pid
+                        .as_deref()
+                        .and_then(|p| p.parse().ok())
+                        .or(own.then_some(std::process::id())),
                     live,
                     controllable: own && !foreign_led,
                 },

@@ -1,8 +1,7 @@
-// Prüfbereich der KI-Vorschläge (M4-V01, AI-076) neben der Tabelle des Tabs „AI Suggestions“. Die Tabellenregion hat keinen
-// Anschluss für tab-eigene Bereiche; der Bereich läuft deshalb als eigene React-Wurzel am Dokument (eingehängt aus
-// `features/ai/tabs.ts`, additive Registrierung) und erscheint nur mit Schalter „KI (Vorschau)“ und aktivem Tab.
-import { useEffect, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
+// Prüfbereich der KI-Vorschläge (M4-V01, AI-076) neben der Tabelle des Tabs „AI Suggestions“. M4-N01 C10 (Nachtrag
+// 28.11.2026, K4-39): der Bereich ist über `registerTabPanel` als tab-eigener Bereich der Tabellenregion registriert
+// (`features/ai/tabs.ts`), keine eigene React-Wurzel; er erscheint nur mit Schalter „KI (Vorschau)“ und aktivem Tab.
+import { useState } from "react";
 import { useT } from "../../../i18n";
 import { useTabs } from "../../../state/tabs";
 import { useDetailSelection } from "../../detail/frame/selection";
@@ -28,30 +27,4 @@ export function SuggestionsReviewHost() {
     </div>
     {open && <ReviewPanel urlId={focus} selected={selection.urlIds} />}
   </aside>;
-}
-
-let mounted: { root: Root; el: HTMLElement; users: number } | undefined;
-
-/** Hängt den Bereich einmal je Fenster ein (aus dem Tab-Abgleich der Tab-Leiste aufgerufen). */
-export function useSuggestionsReviewHost(): void {
-  useEffect(() => {
-    if (!mounted) {
-      const el = document.createElement("div");
-      el.dataset.aiSuggestionsHost = "true";
-      document.body.appendChild(el);
-      const root = createRoot(el);
-      root.render(<SuggestionsReviewHost />);
-      mounted = { root, el, users: 0 };
-    }
-    mounted.users++;
-    return () => {
-      const current = mounted;
-      if (!current) return;
-      current.users--;
-      if (current.users > 0) return;
-      mounted = undefined;
-      // Nicht während eines laufenden Renderns der anderen Wurzel aushängen.
-      queueMicrotask(() => { current.root.unmount(); current.el.remove(); });
-    };
-  }, []);
 }

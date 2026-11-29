@@ -25,6 +25,32 @@ pub fn on_startup(app: &App) {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .previous = Some(app.settings_snapshot());
+    app.settings().add_validator(check_ai_concurrency);
+}
+
+/// Bereichsprüfung der gleichzeitigen Anfragen je KI-Anbieter für jeden Schreibweg über `settings.set` (04 INTEG-005,
+/// Nachtrag 26.11.2026, Befund B2-3 der Abnahme U01): außerhalb des Bereichs der Integration (1–50) → Eingabefehler mit
+/// Feldangabe, nichts gespeichert.
+fn check_ai_concurrency(settings: &AppSettings) -> Result<(), CmdError> {
+    let (lo, hi) = super::ai_settings::CONCURRENCY_RANGE;
+    for (provider, endpoint) in &settings.ai_app.provider_endpoints {
+        if !(lo..=hi).contains(&endpoint.concurrent_requests) {
+            let path = format!("ai_app.provider_endpoints.{provider}.concurrent_requests");
+            return Err(CmdError::invalid_input("err-invalid-setting", path.clone())
+                .with_arg(
+                    "issues",
+                    serde_json::json!([{
+                        "path": path,
+                        "message": format!("muss zwischen {lo} und {hi} liegen"),
+                    }]),
+                )
+                .with_detail(format!(
+                    "muss zwischen {lo} und {hi} liegen (ist {})",
+                    endpoint.concurrent_requests
+                )));
+        }
+    }
+    Ok(())
 }
 
 /// Additive service hook; existing settings.get/set response contracts stay unchanged.

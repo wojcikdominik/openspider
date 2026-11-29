@@ -304,7 +304,9 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     let t = std::time::Instant::now();
     let mut analysis = crate::heap(|| analyze(sh, item, &url, &result)).await;
     diag::add(&diag::STATS.analyze_ns, t);
-    // M4-D05: Eingabefelder nach AI-032 für die KI-Warteschlange, solange die Antwort noch vorliegt.
+    // M4-D05: Eingabefelder nach AI-032 für die KI-Warteschlange, solange die Antwort noch vorliegt; im
+    // Rendering-Modus mit dem gerenderten DOM (N01 E18).
+    let rendered_dom = analysis.rendered_dom.take();
     let ai_page = sh.ai.get().and_then(|_| {
         crate::ai_queue::page_fields(
             cfg,
@@ -314,8 +316,10 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
             &result,
             analysis.parsed.as_ref(),
             analysis.facts.content_class,
+            rendered_dom.as_deref(),
         )
     });
+    drop(rendered_dom);
     if let RobotsDecision::ReportOnly {
         would_block,
         matched_line,
@@ -535,6 +539,9 @@ struct Analysis {
     pdf: Option<PdfMeta>,
     redirect: Option<RedirectTarget>,
     refresh: Vec<os_model::RefreshRef>,
+    /// Gerendertes DOM, aus dem `parsed` im Rendering-Modus stammt – nur mit KI-Warteschlange, nur bis zur Übergabe an
+    /// `ai_queue::page_fields` (08 AI-032, Nachtrag 28.11.2026, N01 E18).
+    rendered_dom: Option<String>,
 }
 
 impl Analysis {
@@ -1062,11 +1069,16 @@ async fn render_page<F: Fetch>(
                 "ok"
             }
             .into();
-            write.html = sh
-                .cfg
-                .extraction
-                .store_rendered_html
-                .then(|| rendered.dom_html.into_bytes());
+            // Text des Inhaltsbereichs für die KI-Warteschlange aus dem gerenderten HTML (08 AI-032, N01 E18).
+            let keep_for_ai = sh.ai.get().is_some();
+            if sh.cfg.extraction.store_rendered_html {
+                if keep_for_ai {
+                    a.rendered_dom = Some(rendered.dom_html.clone());
+                }
+                write.html = Some(rendered.dom_html.into_bytes());
+            } else if keep_for_ai {
+                a.rendered_dom = Some(rendered.dom_html);
+            }
             write.word_count = dom.word_count;
             write.timings = rendered.timings;
             if sh.cfg.rendering.js_error_reporting {
@@ -1423,6 +1435,7 @@ async fn assemble<F: Fetch>(
         pdf,
         mut redirect,
         refresh,
+        rendered_dom: _,
     } = a;
     if let Some(page) = &parsed {
         transport_page(item.id, page, &mut extra);

@@ -10,18 +10,25 @@
 //! 3. Laufzeile (`ai_runs`, K4-27): neuer Lauf = neue Zeile; mit Bestätigung `confirmed_at` = jetzt und
 //!    [`Confirmation::Granted`], ohne Bestätigung [`Confirmation::AskAbove`] (Einträge `Pending (confirmation)`, nichts
 //!    gesendet). Fortsetzen = dieselbe (nicht beendete) Zeile, deren Bestätigung fortgilt – auch nach Neustart.
-//! 4. `Skipped (input unavailable)` für Einträge ohne gespeicherte bzw. ableitbare Eingabe (AI-032, Punkt 3).
-//! 5. [`DecisionRun`] mit eigenen Adapter-Instanzen (Auflage E8) und dem Besitz als [`OwnerLease`] (`finish` in jedem
+//! 4. Segmente (08 AI-020, Nachtrag 28.11.2026, N01 E19, mit K4-56 (b)): Die Segmentzuordnung der Crawl-Datei
+//!    (`url_segments`, CRAWL-134) wird beim Start gelesen und füllt `RunItem::segments`; danach gilt AI-030
+//!    (`Skipped (segment)` bzw. `Skipped (scope)`). Ein neuer Lauf öffnet vorhandene `Skipped (segment)`-Einträge wieder,
+//!    deren URL jetzt im Segment liegt. Ausnahme: Ist die Crawl-Analyse (CRAWL-141) nicht abgeschlossen und hat ein
+//!    verwendetes Segment ausstehende Bedingungen ([`set_segment_gate`]), entstehen für diese Frage in diesem Lauf keine
+//!    Einträge; der Lauf meldet sie ([`RunNotice::SegmentPending`]).
+//! 5. `Skipped (input unavailable)` für Einträge ohne gespeicherte bzw. ableitbare Eingabe (AI-032, Punkt 3).
+//! 6. [`DecisionRun`] mit eigenen Adapter-Instanzen (Auflage E8) und dem Besitz als [`OwnerLease`] (`finish` in jedem
 //!    Ende-Pfad); Pause, Stopp und Abbruch über das Register ([`super::controls`]).
-//! 6. Ende: fertig bzw. gestoppt → `finish_run` (die Zeile ist abgeschlossen); Pause, Abbruch und ausstehende
+//! 7. Ende: fertig bzw. gestoppt → `finish_run` (die Zeile ist abgeschlossen); Pause, Abbruch und ausstehende
 //!    Bestätigung lassen sie offen (Fortsetzen).
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
 
 use os_model::ai::hook::PageAiFields;
 use os_model::budget::{BudgetLedger, BudgetLimits, MicroUsd};
 use os_model::CrawlConfig;
-use os_store::ai::answers;
+use os_store::ai::answers::{self, AnswerRow};
 use os_store::ai::cache::Connection;
 use os_store::{CrawlFile, OpenMode, StoreError};
 
@@ -39,6 +46,325 @@ use crate::run_owner::RunOwner;
 pub const INTERRUPTED_DE: &str = "Crawl ist unterbrochen – zuerst fortsetzen oder stoppen";
 /// Dieselbe Meldung, englisch.
 pub const INTERRUPTED_EN: &str = "Crawl was interrupted – resume or stop it first";
+
+/// Hinweis zu Fragen mit Segment-Bereich, deutsch (08 AI-020, Nachtrag 28.11.2026, N01 E19).
+pub const SEGMENT_AFTER_CRAWL_DE: &str =
+    "Fragen mit Segment-Bereich laufen erst nach dem Crawl (KI-Analyse starten).";
+/// Derselbe Hinweis, englisch.
+pub const SEGMENT_AFTER_CRAWL_EN: &str =
+    "Questions limited to a segment run after the crawl (Start AI analysis).";
+
+/// Meldung zum Start eines Laufs: eine aktive Frage, die in diesem Lauf keine Einträge erhält.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunNotice {
+    /// Bildfrage im Profil (08 AI-030, Nachtrag 28.11.2026, N01 E17, (b)): in 1.1 in keinem Lauf aktiv.
+    ImageUnsupported { question: String },
+    /// Frage mit Segment-Bereich, deren Segment ausstehende Bedingungen hat, solange die Crawl-Analyse nicht
+    /// abgeschlossen ist (08 AI-020, Nachtrag 28.11.2026, N01 E19, Ausnahme).
+    SegmentPending { question: String, segment: String },
+    /// Sonst nicht ausführbar (nicht im Profil, ungültig): Meldung von [`items::active_questions`].
+    Invalid { message: String },
+}
+
+impl RunNotice {
+    /// Kennung der Frage (bei [`RunNotice::Invalid`] leer).
+    pub fn question(&self) -> &str {
+        match self {
+            Self::ImageUnsupported { question } | Self::SegmentPending { question, .. } => question,
+            Self::Invalid { .. } => "",
+        }
+    }
+
+    /// Text der Meldung, deutsch – ohne Frage-ID (die steht in [`RunNotice::question`]; 08 AI-020, Nachtrag
+    /// 28.11.2026, Punkt (d) „je Meldung die Frage und der Text de/en“): für Segment-Fragen wörtlich der Hinweis
+    /// [`SEGMENT_AFTER_CRAWL_DE`], für Bildfragen [`items::IMAGE_QUESTIONS_UNSUPPORTED_DE`].
+    pub fn message_de(&self) -> String {
+        match self {
+            Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_DE.to_string(),
+            Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_DE.to_string(),
+            Self::Invalid { message } => message.clone(),
+        }
+    }
+
+    /// Text der Meldung, englisch (ohne Frage-ID, siehe [`RunNotice::message_de`]).
+    pub fn message_en(&self) -> String {
+        match self {
+            Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_EN.to_string(),
+            Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_EN.to_string(),
+            Self::Invalid { message } => message.clone(),
+        }
+    }
+
+    /// Diagnosezeile (deutsch) mit Frage-ID, z. B. für die Diagnose der KI-Warteschlange.
+    pub fn diagnostic_de(&self) -> String {
+        match self.question() {
+            "" => self.message_de(),
+            question => format!("{question}: {}", self.message_de()),
+        }
+    }
+
+    fn from_error(message: &str) -> Self {
+        match message.split_once(": ") {
+            Some((id, hint)) if hint == items::IMAGE_QUESTIONS_UNSUPPORTED_DE => {
+                Self::ImageUnsupported {
+                    question: id.to_string(),
+                }
+            }
+            _ => Self::Invalid {
+                message: message.to_string(),
+            },
+        }
+    }
+}
+
+/// Liefert die Namen der Segmente mit ausstehenden Bedingungen (Analyse- oder API-Werte, CRAWL-134) einer Crawl-Datei
+/// unter der Konfiguration des Laufs. Die Spalten und ihre Abhängigkeiten kennt `os-analyze`
+/// (`segments::pending_conditions`); `os-ai` hängt nicht daran, deshalb meldet der Aufrufer (App) den Leser an.
+pub type SegmentGateFn =
+    Arc<dyn Fn(&CrawlFile, &CrawlConfig) -> Result<Vec<String>, String> + Send + Sync>;
+
+fn gate_slot() -> &'static RwLock<Option<SegmentGateFn>> {
+    static GATE: std::sync::OnceLock<RwLock<Option<SegmentGateFn>>> = std::sync::OnceLock::new();
+    GATE.get_or_init(Default::default)
+}
+
+/// Meldet den Leser der ausstehenden Segmentbedingungen an (einmal je Prozess; `None` meldet ab). Ohne Leser gilt die
+/// Ausnahme aus 08 AI-020 (Nachtrag 28.11.2026, N01 E19) nicht: Kein Segment gilt als ausstehend.
+pub fn set_segment_gate(gate: Option<SegmentGateFn>) {
+    *gate_slot().write().unwrap_or_else(|p| p.into_inner()) = gate;
+}
+
+/// Ist die Crawl-Analyse (CRAWL-141) abgeschlossen? Gelesen aus `crawl_meta.analysis_state` (`completed`, geschrieben
+/// vom Runner der Crawl-Analyse in `os-analyze`, `analysis::persist::RunState::Completed`).
+fn analysis_completed(file: &CrawlFile) -> Result<bool, StoreError> {
+    Ok(file.get_meta("analysis_state")?.as_deref() == Some("completed"))
+}
+
+/// Segment aus `scope.segment` einer Frage.
+fn segment_of(q: &ActiveQuestion) -> Option<String> {
+    q.def.scope().segment
+}
+
+/// Fragen mit Segment-Bereich, die in diesem Lauf keine Einträge erhalten (Ausnahme „Analyse nicht abgeschlossen,
+/// ausstehende Bedingungen“), entfernt und als Meldung geliefert.
+fn hold_pending(
+    file: &CrawlFile,
+    config: &CrawlConfig,
+    questions: &mut Vec<ActiveQuestion>,
+) -> Result<Vec<RunNotice>, StoreError> {
+    if !questions.iter().any(|q| segment_of(q).is_some()) || analysis_completed(file)? {
+        return Ok(Vec::new());
+    }
+    let gate = gate_slot()
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let Some(gate) = gate else {
+        return Ok(Vec::new());
+    };
+    let pending: BTreeSet<String> = gate(file, config)
+        .map_err(StoreError::InvalidInput)?
+        .into_iter()
+        .collect();
+    let mut notices = Vec::new();
+    questions.retain(|q| match segment_of(q) {
+        Some(segment) if pending.contains(&segment) => {
+            notices.push(RunNotice::SegmentPending {
+                question: q.def.id.clone(),
+                segment,
+            });
+            false
+        }
+        _ => true,
+    });
+    Ok(notices)
+}
+
+/// Namen der Segmente in der Reihenfolge der gespeicherten Zuordnung (`segment_id` = Position): die Definitionen,
+/// mit denen `url_segments` zuletzt geschrieben wurde (`crawl_meta.segments.definitions`), sonst die des Laufs.
+fn segment_names(file: &CrawlFile, config: &CrawlConfig) -> Result<Vec<String>, StoreError> {
+    let list = match file.get_meta("segments.definitions")? {
+        Some(json) => {
+            serde_json::from_str::<os_model::config::SegmentsConfig>(&json)
+                .map_err(|e| StoreError::InvalidInput(format!("segments.definitions: {e}")))?
+                .list
+        }
+        None => config.segments.list.clone(),
+    };
+    Ok(list.into_iter().map(|s| s.name).collect())
+}
+
+/// Segmentzuordnung beim Start des Laufs (CRAWL-134, Tabelle `url_segments`): URL-Kennung → Namen der von den Fragen
+/// verwendeten Segmente.
+fn load_segments(
+    file: &CrawlFile,
+    config: &CrawlConfig,
+    questions: &[ActiveQuestion],
+) -> Result<BTreeMap<i64, Vec<String>>, StoreError> {
+    let used: BTreeSet<String> = questions.iter().filter_map(segment_of).collect();
+    let mut out: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+    if used.is_empty() {
+        return Ok(out);
+    }
+    for (index, name) in segment_names(file, config)?.into_iter().enumerate() {
+        if !used.contains(&name) {
+            continue;
+        }
+        let index = i64::try_from(index).map_err(|e| StoreError::InvalidInput(e.to_string()))?;
+        for id in os_store::ai::suggestions::segment_url_ids(file.conn(), index)? {
+            out.entry(id).or_default().push(name.clone());
+        }
+    }
+    Ok(out)
+}
+
+fn in_segment(segments: &BTreeMap<i64, Vec<String>>, url_id: i64, segment: &str) -> bool {
+    segments
+        .get(&url_id)
+        .is_some_and(|s| s.iter().any(|n| n == segment))
+}
+
+/// K4-56 (b): Ein neuer Lauf bewertet `Skipped (segment)` gegen die Zuordnung bei seinem Start neu – liegt die URL
+/// jetzt im Segment, wird der Eintrag offen (`Pending`) und gesendet; alle anderen `Skipped (…)` bleiben fertig.
+fn reopen_segment_skips(
+    conn: &Connection,
+    questions: &[ActiveQuestion],
+    pages: &[PageAiFields],
+    segments: &BTreeMap<i64, Vec<String>>,
+) -> Result<usize, StoreError> {
+    let skipped = os_model::ai::AiStatus::SkippedSegment.to_string();
+    let pending = os_model::ai::AiStatus::Pending.to_string();
+    let mut rows = Vec::new();
+    for q in questions.iter().filter(|q| !q.def.is_template()) {
+        let Some(segment) = segment_of(q) else {
+            continue;
+        };
+        let version = q.def.version.to_string();
+        for page in pages {
+            if !in_segment(segments, page.url_id, &segment) {
+                continue;
+            }
+            let existing = answers::get(conn, page.url_id, &q.def.id, &version, "")?;
+            if existing.is_some_and(|r| r.status == skipped) {
+                rows.push(AnswerRow::status_only(
+                    page.url_id,
+                    &q.def.id,
+                    &version,
+                    "",
+                    "{}",
+                    &pending,
+                ));
+            }
+        }
+    }
+    if !rows.is_empty() {
+        answers::upsert_all(conn, &rows)?;
+    }
+    Ok(rows.len())
+}
+
+/// `Skipped (input unavailable)` (AI-032, Punkt 3) für Fragen mit Segment-Bereich: [`items::mark_unavailable`] prüft den
+/// Geltungsbereich ohne Segment und lässt diese Fragen aus; hier gelten die Seiten im Segment, die die übrigen
+/// Bedingungen erfüllen. Nur über offene bzw. fehlende Einträge.
+fn mark_unavailable_in_segments(
+    conn: &Connection,
+    questions: &[ActiveQuestion],
+    pages: &[PageAiFields],
+    segments: &BTreeMap<i64, Vec<String>>,
+) -> Result<usize, StoreError> {
+    let status = os_model::ai::AiStatus::SkippedInputUnavailable.to_string();
+    let mut rows = Vec::new();
+    let mut used = Vec::new();
+    for q in questions.iter().filter(|q| !q.def.is_template()) {
+        let Some(segment) = segment_of(q) else {
+            continue;
+        };
+        let scope = q.def.scope();
+        let version = q.def.version.to_string();
+        let before = rows.len();
+        for page in pages {
+            if !in_segment(segments, page.url_id, &segment)
+                || !items::input_unavailable(&q.def, page)
+            {
+                continue;
+            }
+            let in_type = scope.content_types.contains(&page.content_class)
+                && page
+                    .status_code
+                    .is_some_and(|c| scope.status_codes.contains(&c))
+                && (!scope.indexable_only || page.indexable);
+            if !in_type {
+                continue;
+            }
+            let existing = answers::get(conn, page.url_id, &q.def.id, &version, "")?;
+            let open = existing.as_ref().is_none_or(|r| {
+                matches!(
+                    r.status.as_str(),
+                    "Pending" | "Pending (confirmation)" | "Pending (consent)"
+                )
+            });
+            if open {
+                rows.push(AnswerRow::status_only(
+                    page.url_id,
+                    &q.def.id,
+                    &version,
+                    "",
+                    "{}",
+                    &status,
+                ));
+            }
+        }
+        if rows.len() > before {
+            used.push(q);
+        }
+    }
+    if !rows.is_empty() {
+        for q in used {
+            crate::decisions::library::record_used(conn, &q.def)?;
+        }
+        answers::upsert_all(conn, &rows)?;
+    }
+    Ok(rows.len())
+}
+
+/// Einträge des Laufs: Seiten der Grundmenge G mit den Segmenten beim Start.
+fn items_with_segments(
+    pages: &[PageAiFields],
+    segments: &BTreeMap<i64, Vec<String>>,
+) -> Vec<RunItem> {
+    pages
+        .iter()
+        .map(|p| {
+            let mut item = items::run_item(p);
+            if let Some(s) = segments.get(&p.url_id) {
+                item.segments = s.clone();
+            }
+            item
+        })
+        .collect()
+}
+
+/// Segmentzuordnung beim Start: URL-Kennung → Namen der verwendeten Segmente.
+type Segments = BTreeMap<i64, Vec<String>>;
+
+/// Vorbereitung der Segmente beim Start eines Laufs (siehe Moduldokumentation, Schritt 4): hält Fragen der Ausnahme
+/// zurück, liest die Zuordnung, öffnet bei einem neuen Lauf `Skipped (segment)` im Segment wieder und schreibt
+/// `Skipped (input unavailable)` im Segment.
+fn prepare_segments(
+    file: &CrawlFile,
+    job: &DecisionsJob,
+    questions: &mut Vec<ActiveQuestion>,
+) -> Result<(Segments, Vec<RunNotice>, usize), StoreError> {
+    let notices = hold_pending(file, &job.config, questions)?;
+    let segments = load_segments(file, &job.config, questions)?;
+    // „Jeder neue KI-Lauf“: nicht beim Fortsetzen derselben Laufzeile und nicht für „Fehlgeschlagene erneut anfragen“
+    // (diese Auswahl sendet keine offenen Einträge).
+    if job.confirmation != JobConfirmation::Resume && job.selection != Selection::Failed {
+        reopen_segment_skips(file.conn(), questions, &job.pages, &segments)?;
+    }
+    let unavailable = mark_unavailable_in_segments(file.conn(), questions, &job.pages, &segments)?;
+    Ok((segments, notices, unavailable))
+}
 
 /// Kostenbestätigung eines Laufs (AI-012, AI-020 Nachtrag 27.11.2026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +404,9 @@ pub struct JobOutcome {
     /// Einträge mit `Skipped (input unavailable)` aus diesem Lauf.
     pub unavailable: usize,
     pub commit_errors: Vec<String>,
+    /// Aktive Fragen ohne Einträge in diesem Lauf: Bildfragen (C16 (b)), Fragen mit Segment-Bereich der Ausnahme
+    /// „Analyse nicht abgeschlossen“ (N01 E19) und sonst nicht ausführbare Fragen.
+    pub notices: Vec<RunNotice>,
 }
 
 /// Ablehnung bzw. Fehler eines KI-Laufs.
@@ -291,10 +620,11 @@ pub fn status_counts(
 /// Führt einen KI-Lauf aus (siehe Moduldokumentation). Braucht eine tokio-Laufzeit (Heartbeat des Besitzes); die
 /// Zukunft ist nicht `Send` (SQLite-Verbindung) – App, CLI und MCP rufen [`run_decisions_blocking`].
 pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome, JobError> {
-    let (questions, errors) = items::active_questions(&job.config, &job.questions);
+    let (mut questions, errors) = items::active_questions(&job.config, &job.questions);
     if questions.is_empty() {
         return Err(JobError::NoQuestions(errors));
     }
+    let mut notices: Vec<RunNotice> = errors.iter().map(|e| RunNotice::from_error(e)).collect();
     // (1) Besitz vor jedem Schreibzugriff: unterbrochen bzw. fremd geführt → ablehnen, Datei unverändert.
     let owner = RunOwner::start(&job.crawl_path, env.owner_kind, env.clock.clone())?;
     let prepared = (|| -> Result<_, StoreError> {
@@ -324,18 +654,23 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
             _ => begin_run(conn, env, &job.config, &*ledger)?,
         };
         let confirmation = confirmation_for(conn, env, run_id, job.confirmation)?;
-        let unavailable = items::mark_unavailable(conn, &questions, &job.pages)?;
-        Ok::<_, StoreError>((ledger, run_id, confirmation, unavailable))
+        let (segments, held, in_segments) = prepare_segments(&file, &job, &mut questions)?;
+        let unavailable = items::mark_unavailable(conn, &questions, &job.pages)? + in_segments;
+        Ok::<_, StoreError>((ledger, run_id, confirmation, unavailable, segments, held))
     }
     .await;
-    let (ledger, run_id, confirmation, unavailable) = match started {
+    let (ledger, run_id, confirmation, unavailable, segments, held) = match started {
         Ok(v) => v,
         Err(e) => {
             let _ = owner.finish();
             return Err(e.into());
         }
     };
-    let run_items: Vec<RunItem> = job.pages.iter().map(items::run_item).collect();
+    notices.extend(held);
+    for n in &notices {
+        super::note(format!("KI-Lauf ohne Einträge für {}", n.diagnostic_de()));
+    }
+    let run_items = items_with_segments(&job.pages, &segments);
     let tools = Tools::new(env);
     let report = run_chunk(
         env,
@@ -363,6 +698,7 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
         statuses: status_counts(conn, &questions)?,
         unavailable,
         commit_errors: report.commit_errors,
+        notices,
     })
 }
 
@@ -387,7 +723,7 @@ pub fn run_decisions_blocking(env: RunEnv, job: DecisionsJob) -> Result<JobOutco
 /// `DecisionRun::estimate` die Statuszeilen der geplanten Einträge; bei einem fremd geführten bzw. unterbrochenen Crawl
 /// lehnt er wie ein Lauf ab, ohne zu schreiben.
 pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimate, JobError> {
-    let (questions, errors) = items::active_questions(&job.config, &job.questions);
+    let (mut questions, errors) = items::active_questions(&job.config, &job.questions);
     if questions.is_empty() {
         return Err(JobError::NoQuestions(errors));
     }
@@ -406,7 +742,9 @@ pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimat
     let file = CrawlFile::open(&job.crawl_path, OpenMode::ReadWrite)?;
     let conn = file.conn();
     let ledger = os_store::ai::budget::open_ledger(conn, job.config.ai.budget.clone(), &[])?;
-    let run_items: Vec<RunItem> = job.pages.iter().map(items::run_item).collect();
+    // Dieselben Einträge wie der Lauf: Segmente beim Start, Ausnahme und Neubewertung (N01 E19, K4-56 (b)).
+    let (segments, _, _) = prepare_segments(&file, job, &mut questions)?;
+    let run_items = items_with_segments(&job.pages, &segments);
     let tools = Tools::new(env);
     let now = || env.clock.now();
     let run = DecisionRun {

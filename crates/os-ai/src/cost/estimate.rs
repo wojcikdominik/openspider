@@ -274,15 +274,15 @@ impl EstimateTotals {
     }
 }
 
-/// Muss der Lauf bestätigt werden? Erwartete (gemeinsame) Kosten über der Bestätigungsschwelle oder über 50 % des
-/// Restbudgets (`remaining = None`: unbegrenzt, keine 50-%-Regel). Ohne Bestätigung warten KI-Aufträge mit
+/// Muss der Lauf bestätigt werden? Erwartete (gemeinsame) Kosten ab der Bestätigungsschwelle (einschließlich, AI-012
+/// Nachtrag 26.11.2026) oder über 50 % des Restbudgets (`remaining = None`: unbegrenzt, keine 50-%-Regel). Ohne Bestätigung warten KI-Aufträge mit
 /// `Pending (confirmation)`.
 pub fn confirmation_required(
     expected: MicroUsd,
     threshold: MicroUsd,
     remaining: Option<MicroUsd>,
 ) -> bool {
-    expected > threshold || remaining.is_some_and(|r| u128::from(expected.0) * 2 > u128::from(r.0))
+    expected >= threshold || remaining.is_some_and(|r| u128::from(expected.0) * 2 > u128::from(r.0))
 }
 
 /// Ein Eintrag eines geplanten Requests (AI-012, Nachtrag 24.11.2026, Q00): z. B. eine Frage zu einer URL.

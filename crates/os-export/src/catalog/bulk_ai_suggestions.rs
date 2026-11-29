@@ -270,7 +270,7 @@ mod tests {
 
     fn golden_path() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/ai/suggest/golden/suggestions-accepted.csv")
+            .join("../../tests/golden/ai/suggestions-accepted.csv")
     }
 
     fn file(dir: &std::path::Path) -> os_store::CrawlFile {
@@ -384,7 +384,7 @@ mod tests {
 
     // spec: AI-076 [M4]
     // Export „Accepted“ enthält genau die Zeilen mit `Accepted` oder `Edited` (Golden
-    // `tests/fixtures/ai/suggest/golden/suggestions-accepted.csv`); CSV-Injection-Schutz nach OUT-016.
+    // `tests/golden/ai/suggestions-accepted.csv`, 08 AI-076); CSV-Injection-Schutz nach OUT-016.
     #[test]
     fn accepted_export_has_exactly_accepted_and_edited_rows_and_masks_formulas() {
         let dir = tempfile::tempdir().unwrap();

@@ -4,11 +4,25 @@
 //!
 //! Die Daten stehen in `ai_suggestions` (Zeilenaufbau siehe `os_store::ai::suggestions`): `candidate = 0` ist der
 //! Elementeintrag, `candidate ≥ 1` die Kandidaten in Antwortreihenfolge; `Suggestion 1` ist der gewählte bzw. sichtbare
-//! Kandidat (`$.order[0]` im Elementeintrag), danach folgen die übrigen in Antwortreihenfolge. Der Tab ist nur mit
+//! Kandidat (`display_order[0]` im Elementeintrag), danach folgen die übrigen in Antwortreihenfolge. Der Tab ist nur mit
 //! eingeschaltetem Schalter „KI (Vorschau)“ sichtbar (os-app `commands::ai_preview`).
 use std::sync::OnceLock;
 
 use crate::defs::{ColumnDef, ColumnKind, FilterDef, FilterKind, TabDef};
+
+/// Hinweise an den Statuszellen der KI-Tabs (08 AI-020, Nachtrag 28.11.2026, K4-38): Statuswert → Hinweis-ID, keine
+/// Texte. Dieselbe Zuordnung gilt für alle Statusspalten des Bereichs (auch „AI Decisions“, M4-D02); die Texte (de, en)
+/// stehen in den Katalogen der kanonischen Namen der Oberfläche.
+pub const AI_STATUS_HINTS: &[(&str, &str)] = &[
+    (
+        "Error: Output limit reached",
+        "status-hint-output-limit-reached",
+    ),
+    (
+        "Skipped (input unavailable)",
+        "status-hint-input-unavailable",
+    ),
+];
 
 /// Kandidatenspalten je Element (Bereich der Kandidatenzahl 1–5, AI-070).
 pub const MAX_CANDIDATES: usize = 5;
@@ -52,7 +66,7 @@ fn record(element: &str, expr: &str) -> String {
 /// SQL der Anzeigeposition `slot` (1 …): Position 1 ist `$.order[0]`, danach die übrigen in Antwortreihenfolge.
 fn candidate(element: &str, slot: usize, expr: &str) -> String {
     let first = format!(
-        "(SELECT json_extract(r.violations_json, '$.order[0]') FROM ai_suggestions r \
+        "(SELECT json_extract(r.display_order, '$[0]') FROM ai_suggestions r \
          WHERE r.url_id = u.id AND r.element = '{element}' AND r.candidate = 0)"
     );
     if slot == 1 {
@@ -90,13 +104,13 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
         ));
         columns.push(ColumnDef::dynamic(
             &format!("{p} Suggestion {k} Length"),
-            &candidate(e.id, k, "json_extract(c.violations_json, '$.length')"),
+            &candidate(e.id, k, "c.length"),
             ColumnKind::Int,
             shown,
         ));
         columns.push(ColumnDef::dynamic(
             &format!("{p} Suggestion {k} Pixel Width"),
-            &candidate(e.id, k, "json_extract(c.violations_json, '$.pixel_width')"),
+            &candidate(e.id, k, "c.pixel_width"),
             ColumnKind::Int,
             shown,
         ));
@@ -108,19 +122,19 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
             false,
         ));
     }
-    columns.push(ColumnDef::dynamic(
-        &format!("{p} Suggestion Status"),
-        &record(e.id, "r.status"),
-        ColumnKind::Text,
-        visible,
-    ));
+    columns.push(ColumnDef {
+        status_hints: AI_STATUS_HINTS,
+        ..ColumnDef::dynamic(
+            &format!("{p} Suggestion Status"),
+            &record(e.id, "r.status"),
+            ColumnKind::Text,
+            visible,
+        )
+    });
     // AI-071: Status und Kandidat 1 sind bis zum Nachlauf vorläufig.
     columns.push(ColumnDef::dynamic(
         &format!("{p} Suggestion Provisional"),
-        &record(
-            e.id,
-            "COALESCE(json_extract(r.violations_json, '$.provisional'), 0)",
-        ),
+        &record(e.id, "r.provisional"),
         ColumnKind::Bool,
         false,
     ));
@@ -128,7 +142,7 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
         &format!("{p} Suggestion Violations"),
         &record(
             e.id,
-            "(SELECT group_concat(j.value, '; ') FROM json_each(r.violations_json, '$.violations') j)",
+            "(SELECT group_concat(j.value, '; ') FROM json_each(r.violations_json) j)",
         ),
         ColumnKind::Text,
         visible,
@@ -303,5 +317,36 @@ mod tests {
         assert!(!titles
             .default_columns
             .contains(&"Meta Description Suggestion 1"));
+    }
+
+    // spec: AI-020 [M4]
+    // Nachtrag 28.11.2026 (K4-38): Die Spaltenangaben des Tabs tragen an den Statusspalten die Zuordnung Statuswert →
+    // Hinweis-ID (`Error: Output limit reached`, `Skipped (input unavailable)`); `Valid` und die übrigen Spalten keine.
+    #[test]
+    fn status_columns_carry_the_hint_ids() {
+        let tab = tab();
+        for c in &tab.columns {
+            let status =
+                c.key == "Title Suggestion Status" || c.key == "Meta Description Suggestion Status";
+            if status {
+                let hints: std::collections::BTreeMap<&str, &str> =
+                    c.status_hints.iter().copied().collect();
+                assert_eq!(
+                    hints.get("Error: Output limit reached"),
+                    Some(&"status-hint-output-limit-reached")
+                );
+                assert_eq!(
+                    hints.get("Skipped (input unavailable)"),
+                    Some(&"status-hint-input-unavailable")
+                );
+                assert_eq!(hints.get("Valid"), None);
+            } else {
+                assert!(
+                    c.status_hints.is_empty(),
+                    "Spalte {} ohne Statushinweise",
+                    c.key
+                );
+            }
+        }
     }
 }

@@ -58,6 +58,10 @@ pub enum AiStatus {
     /// Nachtrag „Quelle der Eingabefelder“). Übersprungen, kein Request; zählt nicht zum Filter „Errors“.
     #[serde(rename = "Skipped (input unavailable)")]
     SkippedInputUnavailable,
+    /// Für das gewählte Modell ist kein Preis bekannt; ohne Request übersprungen (AI-020, Nachtrag 26.11.2026; der
+    /// Voranschlag zeigt `Price unknown`, AI-012). Zählt nicht zum Filter „Errors“.
+    #[serde(rename = "Skipped (price unknown)")]
+    SkippedPriceUnknown,
     Timeout {
         seconds: u64,
     },
@@ -111,6 +115,7 @@ impl std::fmt::Display for AiStatus {
             Self::ConnectionFailed => f.write_str("Error: Connection failed"),
             Self::OutputLimitReached => f.write_str("Error: Output limit reached"),
             Self::SkippedInputUnavailable => f.write_str("Skipped (input unavailable)"),
+            Self::SkippedPriceUnknown => f.write_str("Skipped (price unknown)"),
             Self::Timeout { seconds } => write!(f, "Error: Timeout nach {seconds} s"),
             Self::HttpError { code, message } => write!(f, "Error: {code} {message}"),
         }

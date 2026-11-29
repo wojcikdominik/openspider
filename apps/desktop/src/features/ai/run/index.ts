@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import { getT, type TFn } from "../../../i18n";
 import { ai } from "../../../ipc/ai";
+import { client } from "../../../ipc/client";
 import { toCmdError, type CmdError } from "../../../ipc/errors";
 import type { AiRunArgs } from "../../../ipc/gen/AiRunArgs";
 import type { OpHandle } from "../../../ipc/gen/OpHandle";
@@ -44,20 +45,37 @@ export function runMessage(error: CmdError, t: TFn = getT()): string {
   }
 }
 
+/** Lang laufende Commands eines KI-Laufs, die {@link startAiRun} startet. */
+export type AiRunCommand = "ai.decisionsRun" | "ai.suggestRun";
+
+/** Zusätze eines Laufstarts. */
+export interface AiRunOptions {
+  /** Vorbereitung nach der Anmeldung der Schätzer und vor der Einwilligung (z. B. `ai.suggestPlan`, liest nur). */
+  prepare?: () => Promise<unknown>;
+}
+
 /**
- * Startet einen KI-Lauf über die aktiven Decision-Fragen der Crawl-Datei des Fensters (nach dem Crawl bzw. in der Pause).
+ * Startet einen KI-Lauf über die Crawl-Datei des Fensters (nach dem Crawl bzw. in der Pause): Standard ist
+ * `ai.decisionsRun` über die aktiven Decision-Fragen; `ai.suggestRun` startet einen Vorschlagslauf (M4-N01 Teil 4, C6).
  * Fortsetzen eines pausierten Crawls braucht diese Funktion nicht: die Engine setzt die KI-Warteschlange mit derselben
  * Laufzeile und deren Bestätigung fort (kein neuer Voranschlag).
  */
-export async function startAiRun(args: AiRunArgs = { tasks: [], sample: null, budgetMicroUsd: null }): Promise<AiRunStart> {
+export async function startAiRun(
+  // Weitere Felder (z. B. Geltungsbereich eines Vorschlagslaufs) gehen unverändert an den Command.
+  args: AiRunArgs = { tasks: [], sample: null, budgetMicroUsd: null },
+  command: AiRunCommand = "ai.decisionsRun",
+  options: AiRunOptions = {},
+): Promise<AiRunStart> {
   useAiRunMessage.setState({ message: null, error: null });
   try {
-    // Meldet den Schätzer der Decision-Fragen im Kern an, bevor der Voranschlag ihn sammelt (Lesezugriff, sendet nichts).
+    // Meldet die Schätzer im Kern an, bevor der Voranschlag sie sammelt (Lesezugriff, sendet nichts).
     await aiApi.budget();
+    await options.prepare?.();
     if (!(await requestConsent())) return { state: "declined", step: "consent" };
-    if (!(await requestCostConfirmation(args))) return { state: "declined", step: "confirmation" };
-    const run: DecisionsRunArgs = { ...args, confirmed: true };
-    const op = await ai.decisionsRun(run);
+    const estimate: AiRunArgs = { tasks: args.tasks, sample: args.sample ?? null, budgetMicroUsd: args.budgetMicroUsd ?? null };
+    if (!(await requestCostConfirmation(estimate))) return { state: "declined", step: "confirmation" };
+    const run = { ...args, confirmed: true };
+    const op = command === "ai.decisionsRun" ? await ai.decisionsRun(run) : await client.invoke<OpHandle>(command, run);
     return { state: "started", op };
   } catch (e) {
     const error = toCmdError(e);

@@ -200,9 +200,71 @@ test("Prüfbereich ohne kritische Barrierefreiheitsfehler", async ({ app }) => {
   expect(findings.map((v) => ({ rule: v.id, nodes: v.nodes.map((n) => n.target) }))).toEqual([]);
 });
 
-// Platzhalter (Plan M4 E4) für das Zusammenspiel mit Kostenvoranschlag/Einwilligung (M4-U01) und der Ausführung in der App
-// (M4-N01).
-// spec: AI-070 [M4]
-test.fixme("wartet auf M4-U01: Kostenvoranschlag-Dialog vor dem Vorschlagslauf und Start nach Bestätigung", async () => {});
-// spec: AI-071 [M4]
-test.fixme("wartet auf M4-N01: Vorschlagslauf aus der App gegen den ai-mock füllt den Tab AI Suggestions", async () => {});
+// M4-N01 (Auflage C8): Start eines Vorschlagslaufs aus der Oberfläche (`startSuggestRun`, Reihenfolge wie `startAiRun`).
+// Ein erfundener Schlüssel nur für die Bridges dieses Blocks (AI-009: Umgebungsvariable vor dem Schlüsselbund); die Basis-URL
+// (`OPENSPIDER_API_BASE_OPENAI`, nur Test-/Debug-Builds) zeigt auf einen geschlossenen lokalen Port – kein Request verlässt den
+// Rechner. Der Platzhalter „Vorschlagslauf aus der App gegen den ai-mock füllt den Tab AI Suggestions“ (AI-071) ist nach
+// Plan M4 E4 ersetzt durch os-app `suggest_run_app.rs` `confirmed_run_against_the_mock_fills_the_suggestions` (der ai-mock
+// läuft nur im Testprozess, nicht neben der Bridge).
+test.describe("Vorschlagslauf aus der App", () => {
+  test.beforeAll(() => {
+    process.env.OPENSPIDER_AI_KEY_OPENAI = "sk-TEST-N01-E2E";
+    process.env.OPENSPIDER_API_BASE_OPENAI = "http://127.0.0.1:9/v1";
+  });
+  test.afterAll(() => {
+    delete process.env.OPENSPIDER_AI_KEY_OPENAI;
+    delete process.env.OPENSPIDER_API_BASE_OPENAI;
+  });
+
+  function start(page: Page): Promise<{ state: string; step?: string; label?: string }> {
+    return page.evaluate(async () => {
+      const path = "/src/features/ai/suggestions/run.ts";
+      const { startSuggestRun } = await import(/* @vite-ignore */ path);
+      const result = await startSuggestRun({ tasks: ["suggest-title"], scope: { kind: "selected", urlIds: [1] } });
+      return { state: result.state as string, step: result.step as string | undefined, label: result.op?.labelKey as string | undefined };
+    });
+  }
+
+  // spec: AI-070 [M4]
+  // spec: AI-012 [M4]
+  // spec: AI-018 [M4]
+  test("Kostenvoranschlag-Dialog vor dem Vorschlagslauf und Start nach Bestätigung", async ({ app }) => {
+    const { page } = app;
+    await app.invoke("settings.set", { patch: { aiApp: { previewEnabled: true, confirmationThreshold: 1 } } });
+    await app.openTab();
+    // Meldet Schätzer und Feldmengen der Vorschläge im Kern an (Lesezugriff, sendet nichts), dann die offenen Anfragen.
+    await app.invoke("ai.suggestPlan", { tasks: ["suggest-title"] });
+    const pending = await app.invoke<{ requests: unknown[] }>("ai.consentStatus");
+    // Verbrauch der Fixture (Kernlauf, der die Vorschläge erzeugt hat) als Ausgangswert.
+    type Cost = { spentMicroUsd: number; reservedMicroUsd: number };
+    const initial = await app.invoke<Cost>("ai.costBudget");
+    const consent = page.getByRole("dialog", { name: "Confirm data flow" });
+    const estimate = page.getByRole("dialog", { name: "Cost estimate" });
+    const declined = start(page);
+    // Einwilligung: offene Anfragen (erste Übertragung) zeigen den Dialog „Datenfluss bestätigen“.
+    if (pending.requests.length > 0) {
+      await expect(consent).toBeVisible();
+      await consent.getByRole("button", { name: "Confirm" }).click();
+    }
+    // Voranschlag über der Schwelle → „Abbrechen“: kein Lauf, der Eintrag von /a/ bleibt unverändert.
+    const early = await Promise.race([declined, estimate.waitFor({ timeout: 15_000 }).then(() => null)]);
+    expect(early, "startSuggestRun endete ohne Kostenvoranschlag").toBeNull();
+    await expect(estimate.locator('tr[data-task="suggest-title"]')).toBeVisible();
+    const result = await new AxeBuilder({ page }).include("[role='dialog']").options({ resultTypes: ["violations"] }).analyze();
+    expect(result.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    await estimate.getByRole("button", { name: "Cancel" }).click();
+    expect(await declined).toEqual({ state: "declined", step: "confirmation" });
+    const before = await app.invoke<{ elements: { status: string }[] }>("ai.suggestDetail", { urlId: 1 });
+    expect(before.elements[0].status).toBe("Valid");
+    // Ohne „Starten“ kein Lauf: kein neuer Verbrauch, keine Reservierung.
+    const cost = await app.invoke<Cost>("ai.costBudget");
+    expect([cost.spentMicroUsd, cost.reservedMicroUsd]).toEqual([initial.spentMicroUsd, 0]);
+
+    // Erneut: Einwilligung gilt (kein Dialog), Voranschlag → „Starten“ → Vorschlagslauf als Operation gestartet.
+    const started = start(page);
+    await expect(estimate).toBeVisible();
+    await expect(consent).toHaveCount(0);
+    await estimate.getByRole("button", { name: "Start" }).click();
+    expect(await started).toEqual({ state: "started", step: undefined, label: "op-ai-suggest" });
+  });
+});

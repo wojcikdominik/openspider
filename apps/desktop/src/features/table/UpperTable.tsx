@@ -36,6 +36,7 @@ import { ColumnsMenu } from "./ColumnsMenu";
 import { confirmsRemoval } from "./RemovalConfirmationSettings";
 import { saveTableState } from "../../state/tabs";
 import { TableController } from "./controller";
+import { tabPanel, tabPanelStore } from "../../app/mainRegions";
 import { crawlBegin } from "../../ipc/begin/crawlBegin";
 import { setDetailSelection } from "../detail/frame/selection";
 import { useSidebarNavigation } from "../sidebar/frame/state";
@@ -143,13 +144,19 @@ function RegularUpperTable() {
   // UI-030/UI-012: the detail pane follows the table selection (A01-02). Only explicit URL ids are published;
   // a select-all stays a table concern and the detail pane shows its focus row.
   const selected = controller.selection;
+  // M4-N01 C17: an unchanged table selection (same ids, focus, tab and crawl, e.g. a new but equal selection object) is
+  // not published again, so a selection the detail pane received directly (e.g. from a tab panel) stays.
+  const publishedSelection = useRef<string | undefined>(undefined);
   useEffect(() => {
     const ids = selected.value.kind === "ids" ? selected.value.ids : selected.focus !== undefined ? [selected.focus] : [];
     // fix-sel: the crawl of the rows the selection was made in (the window's crawl for views without that name).
     const selectionCrawl = sourceCrawl ?? crawlId;
+    const key = JSON.stringify([ids, selected.focus ?? null, tabs.active, selectionCrawl ?? null]);
+    if (publishedSelection.current === key) return;
+    publishedSelection.current = key;
     setDetailSelection({ urlIds: ids, ...(selected.focus !== undefined ? { focus: selected.focus } : {}), topTab: tabs.active, ...(selectionCrawl ? { crawlId: selectionCrawl } : {}) });
   }, [selected, tabs.active, crawlId, sourceCrawl]);
-  useEffect(() => () => setDetailSelection({ urlIds: [] }), []);
+  useEffect(() => () => { publishedSelection.current = undefined; setDetailSelection({ urlIds: [] }); }, []);
   useEffect(() => {
     void columnState.load(tabs.active).catch(fail);
   }, [tabs.active, crawlId]);
@@ -175,7 +182,17 @@ function RegularUpperTable() {
     const color = column === "Segment" ? segmentColor(segments.segments, value) : undefined;
     return color ? { background: color, text: segmentLabelColor(color) } : undefined;
   }, [segments.segments]);
+  // Status hints (08 AI-020, K4-38): the core's column metadata maps a cell value to a hint ID; the text comes from the
+  // canonical-name catalogs. No mapping in the UI.
+  const statusHints = source?.columns;
+  const cellHint = useCallback((column: string, value: unknown) => {
+    const id = typeof value === "string" ? statusHints?.find(c => c.key === column)?.statusHints?.[value] : undefined;
+    return id ? t(id) : undefined;
+  }, [statusHints, t]);
   const setGrid = useCallback((value: GridController | null) => { grid.current = value; }, []);
+  // M4-N01 C10 (AI-076, K4-39): panel registered for the active tab, shown next to the grid.
+  useSyncExternalStore(tabPanelStore.subscribe, tabPanelStore.version);
+  const TabPanel = tabPanel(tabs.active);
   // A new view (tab, query, crawl) or a focus request shows the focus row. A silent replacement of the same view
   // (UI-142) is no such event: the selection keeps its rows and anchor, the table its position (UI-012, UI-018).
   const focused = useRef<{ source?: ViewDataSource; request?: number }>({});
@@ -359,14 +376,14 @@ function RegularUpperTable() {
       <span>{new Intl.NumberFormat(locale).format(status?.done ?? 0)} / {new Intl.NumberFormat(locale).format(status?.total ?? operation.total)}</span>
       {busy && <Button onPress={() => void op.cancel({ opId: operation.id }).catch(fail)}>{t("u10-cancel")}</Button>}
     </div>}
-    <div className="u10-grid-host">
+    <div className="u10-grid-host" data-tab-panel={TabPanel ? tabs.active : undefined}>
       {empty ? <EmptyState state={empty} /> : source && columns.length > 0 ? <>
         {/* While hidden, the table shows the state without a crawl; the grid stays mounted (columns, scroll) but out of reach. */}
         {hidden && <EmptyState state={{ code: "NO_DATA_YET" }} />}
         <div hidden={hidden} style={hidden ? undefined : { display: "contents" }}>
         <DataGrid source={source} columns={columns.map(c => ({ ...c, sort: query.sort.find(s => s.column === c.key)?.dir }))}
           selection={controller.selection} onSelectionChange={hidden ? ignoreSelection : controller.setSelection}
-          cellColors={cellColors}
+          cellColors={cellColors} cellHint={cellHint}
           onSortChange={sort => tabs.query({ sort })} onSortGesture={(column, extend) => tabs.query({ sort: cycleSort(query.sort, column, extend) })}
           headerTitle={column => { const index = query.sort.findIndex(s => s.column === column); const title = columnLabel(t, column); return index < 0 ? title : `${title} ${query.sort[index].dir === "asc" ? "↑" : "↓"}${query.sort.length > 1 ? index + 1 : ""}`; }}
           onColumnsChange={next => void columnState.change(tabs.active, next).catch(fail)}
@@ -377,6 +394,7 @@ function RegularUpperTable() {
             fontFamily: FONT_STACKS[currentPlatform()].ui, fontSize: SIZES.fontTable[appearance.density], zebra: appearance.zebra }} />
         </div></> :
         controller.pending ? <ProgressBar label={t("u04-loading")} /> : <EmptyState state={{ code: "NO_MATCH" }} />}
+      {TabPanel && <TabPanel />}
     </div>
     <LiveViewTotal source={hidden ? undefined : source}>{liveTotal => {
       const shown = empty ? 0 : liveTotal ?? 0;

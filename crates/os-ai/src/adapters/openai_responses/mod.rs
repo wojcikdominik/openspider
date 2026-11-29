@@ -17,6 +17,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::adapters::anthropic::reasoning;
+use crate::adapters::shared::elapsed_ms;
 use crate::limits::{AttemptFailure, FinalError, Limiter, RequestSpec};
 use crate::provider::{
     resolve_reasoning_level, AiProvider, Capabilities, CapabilitySource, Input, Model,
@@ -454,36 +455,57 @@ impl AiProvider for OpenAiResponses {
     /// Ein Versuch: Schema-Aufgaben liefern das geparste JSON (nicht parsebar → `Error: Invalid output`), andere den
     /// Text; Refusals kommen mit `refusal = true` und ohne Inhalt.
     fn execute(&self, request: Request) -> ProviderFuture<'_, Response> {
+        Box::pin(async move { self.execute_detailed(request).await.result })
+    }
+
+    /// Wie `execute`, mit gemeldeten Tokens (auch beim Abbruch an der Ausgabegrenze), Request-ID und Refusal-Text
+    /// (M4-N01 B11/B12).
+    fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
         Box::pin(async move {
+            use crate::provider::{DetailedResult, ExecutionDetails};
             let started = std::time::Instant::now();
-            let reply = self
-                .send(&request, None, self.http.limiter())
-                .await
-                .map_err(|f| f.error)?;
-            let (content, refusal) = match &reply.output {
-                ResponsesOutput::Refusal(_) => (None, true),
-                ResponsesOutput::Text(text) if request.response_schema.is_some() => (
-                    Some(
-                        serde_json::from_str::<Value>(text.trim())
-                            .map_err(|_| ProviderError::InvalidOutput)?,
-                    ),
-                    false,
-                ),
-                ResponsesOutput::Text(text) => (Some(Value::String(text.clone())), false),
-                ResponsesOutput::OutputLimit(reason) => {
-                    return Err(ProviderError::output_limit(reason.clone()))
-                }
-                ResponsesOutput::Incomplete(_) | ResponsesOutput::Unparsable(_) => {
-                    return Err(ProviderError::InvalidOutput)
+            let reply = match self.send(&request, None, self.http.limiter()).await {
+                Ok(reply) => reply,
+                Err(f) => {
+                    return DetailedResult {
+                        details: ExecutionDetails {
+                            provider_request_id: f.provider_request_id.clone(),
+                            http_status: f.http_status,
+                            ..ExecutionDetails::default()
+                        },
+                        result: Err(f.error),
+                    }
                 }
             };
-            Ok(Response {
+            let details = ExecutionDetails {
+                usage: reply.usage.clone(),
+                provider_request_id: reply.provider_request_id.clone(),
+                refusal_reason: reply.refusal_text(),
+                http_status: Some(reply.http_status),
+            };
+            let content = match &reply.output {
+                ResponsesOutput::Refusal(_) => Ok((None, true)),
+                ResponsesOutput::Text(text) if request.response_schema.is_some() => {
+                    serde_json::from_str::<Value>(text.trim())
+                        .map(|v| (Some(v), false))
+                        .map_err(|_| ProviderError::InvalidOutput)
+                }
+                ResponsesOutput::Text(text) => Ok((Some(Value::String(text.clone())), false)),
+                ResponsesOutput::OutputLimit(reason) => {
+                    Err(ProviderError::output_limit(reason.clone()))
+                }
+                ResponsesOutput::Incomplete(_) | ResponsesOutput::Unparsable(_) => {
+                    Err(ProviderError::InvalidOutput)
+                }
+            };
+            let result = content.map(|(content, refusal)| Response {
                 content,
-                usage: reply.usage.unwrap_or_default(),
+                usage: reply.usage.clone().unwrap_or_default(),
                 refusal,
-                provider_request_id: reply.provider_request_id,
-                duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            })
+                provider_request_id: reply.provider_request_id.clone(),
+                duration_ms: elapsed_ms(started),
+            });
+            DetailedResult { result, details }
         })
     }
 }

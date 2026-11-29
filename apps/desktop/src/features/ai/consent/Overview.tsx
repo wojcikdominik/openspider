@@ -6,6 +6,7 @@ import { useT } from "../../../i18n";
 import { Button } from "../../../ui/primitives";
 import { EmptyState } from "../../../ui/primitives/EmptyState";
 import { AI_019_ENABLED, aiApi, providerName, type ConsentView } from "../settings/api";
+import { lockHint, useAiCrawlLock } from "../cost/lock";
 import { DataFlowTable } from "./DataFlowTable";
 
 export const CSV_FILE_NAME = "ai-data-flow.csv";
@@ -15,6 +16,7 @@ export function DataFlowOverview() {
   const [view, setView] = useState<ConsentView | null>(null);
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const lock = useAiCrawlLock();
   const load = useCallback(() => {
     aiApi
       .consent()
@@ -59,8 +61,9 @@ export function DataFlowOverview() {
       </div>
       {view.consentedProviders.length > 0 && (
         <div className="os-ai-actions" data-ai-revoke>
+          {lock && <p className="os-hint" role="note" data-ai-lock={lock.reason}>{lockHint(t, lock)}</p>}
           {view.consentedProviders.map((p) => (
-            <Button key={p} onPress={() => void revoke(p)}>{t("ai-consent-revoke", { provider: providerName(p) })}</Button>
+            <Button key={p} onPress={() => void revoke(p)} isDisabled={!!lock}>{t("ai-consent-revoke", { provider: providerName(p) })}</Button>
           ))}
         </div>
       )}

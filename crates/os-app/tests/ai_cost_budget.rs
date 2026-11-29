@@ -162,7 +162,9 @@ async fn cost_budget_command_reads_the_window_crawl() {
             "budgetMicroUsd": 5_000_000,
             "aiMicroUsd": 3_210_000,
             "dataForSeoMicroUsd": 0,
-            "reservedMicroUsd": 0
+            "reservedMicroUsd": 0,
+            "warning": false,
+            "halted": false
         })
     );
 

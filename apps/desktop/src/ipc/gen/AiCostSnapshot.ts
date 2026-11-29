@@ -24,4 +24,14 @@ dataForSeoMicroUsd: number,
 /**
  * Offene Reservierungen.
  */
-reservedMicroUsd: number, };
+reservedMicroUsd: number, 
+/**
+ * Warnschwelle erreicht (Verbrauch + offene Reservierungen ≥ `warning_percent` der Grenzen der Crawl-Datei,
+ * AI-013). Der Kern liefert es immer; optional nur für ältere Aufrufer (fehlt = nicht erreicht).
+ */
+warning?: boolean, 
+/**
+ * Gesperrt nach einer Ist-Antwort über ihrer Reservierung, bis eine Grenze angehoben wird (AI-013). Fehlt = nicht
+ * gesperrt.
+ */
+halted?: boolean, };

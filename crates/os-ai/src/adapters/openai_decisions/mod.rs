@@ -25,6 +25,7 @@ use crate::adapters::openai_responses::image::{
 use crate::adapters::openai_responses::{
     list_models, parse_usage, CapabilityLookup, OpenAiHttp, RequestMeta, PROVIDER_ID,
 };
+use crate::adapters::shared::elapsed_ms;
 use crate::cost::{tokens, Rates, RequestOutcome};
 use crate::limits::{AttemptFailure, Limiter, RequestSpec};
 use crate::provider::{
@@ -496,7 +497,27 @@ impl AiProvider for OpenAiDecisions {
     /// "detail"}]}`; `refusal` ist gesetzt, wenn alle Fragen verweigert wurden. Eine nicht lesbare Fragendefinition
     /// ergibt `Error: Invalid output` ohne Request.
     fn execute(&self, request: Request) -> ProviderFuture<'_, Response> {
+        Box::pin(async move { self.execute_detailed(request).await.result })
+    }
+
+    /// Wie `execute`, mit Tokens, Request-ID und – wenn alle Fragen verweigert wurden – dem ersten Refusal-Grund
+    /// (M4-N01 B11/B12).
+    fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
         Box::pin(async move {
+            let mut details = crate::provider::ExecutionDetails::default();
+            let result = self.execute_once(&request, &mut details).await;
+            crate::provider::DetailedResult { result, details }
+        })
+    }
+}
+
+impl OpenAiDecisions {
+    async fn execute_once(
+        &self,
+        request: &Request,
+        details: &mut crate::provider::ExecutionDetails,
+    ) -> Result<Response, ProviderError> {
+        {
             let started = std::time::Instant::now();
             let questions: Vec<Question> = request
                 .questions
@@ -531,7 +552,11 @@ impl AiProvider for OpenAiDecisions {
                     let reply = self
                         .send(&request.model.id, &input, chunk, self.http.limiter())
                         .await
-                        .map_err(|f| f.error)?;
+                        .map_err(|f| {
+                            details.provider_request_id = f.provider_request_id.clone();
+                            details.http_status = f.http_status;
+                            f.error
+                        })?;
                     usages.push(reply.usage);
                     request_id = request_id.or(reply.provider_request_id);
                     results.extend(reply.results);
@@ -546,13 +571,22 @@ impl AiProvider for OpenAiDecisions {
                 .zip(&results)
                 .map(|(q, r)| r.to_json(&q.name))
                 .collect();
+            let usage = combine_usage(usages).unwrap_or_default();
+            details.usage = Some(usage.clone());
+            details.provider_request_id = request_id.clone();
+            if refusal {
+                details.refusal_reason = results.iter().find_map(|r| match r {
+                    QuestionResult::Refusal { reason } => reason.clone(),
+                    _ => None,
+                });
+            }
             Ok(Response {
                 content: Some(json!({"answers": answers})),
-                usage: combine_usage(usages).unwrap_or_default(),
+                usage,
                 refusal,
                 provider_request_id: request_id,
-                duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                duration_ms: elapsed_ms(started),
             })
-        })
+        }
     }
 }

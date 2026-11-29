@@ -255,9 +255,10 @@ fn confirmation_rule_threshold_or_half_of_remaining() {
     let t = MicroUsd(1_000_000);
     let big = Some(MicroUsd(5_000_000));
     assert!(!confirmation_required(MicroUsd(999_999), t, big));
+    // 08 AI-012, Nachtrag 26.11.2026: „Bestätigung verlangen ab“ gilt einschließlich (≥).
     assert!(
-        !confirmation_required(MicroUsd(1_000_000), t, big),
-        "„über“ der Schwelle"
+        confirmation_required(MicroUsd(1_000_000), t, big),
+        "gleich der Schwelle"
     );
     assert!(confirmation_required(MicroUsd(1_000_001), t, big));
     // 50 % des Restbudgets (1,00 USD Rest): 0,50 nicht darüber, 0,500001 darüber.

@@ -388,6 +388,19 @@ pub const PNG_HEAD_3000X2000: [u8; 33] = [
     2, 0, 0, 0, 221, 112, 133, 109,
 ];
 
+/// Dekodierbares PNG mit 3.000 × 2.000 px, zur Laufzeit mit `image` erzeugt (M4-N01, D5: `PNG_HEAD_3000X2000` ist nur
+/// der Dateikopf und lässt sich nicht verkleinern).
+pub fn decodable_image_3000x2000() -> Vec<u8> {
+    let img = image::RgbImage::from_fn(3_000, 2_000, |x, y| {
+        image::Rgb([(x / 12) as u8, (y / 8) as u8, 128])
+    });
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
 /// Verschiedene gültige Bilddaten (1 × 1 PNG plus Unterscheidungsbytes nach IEND).
 pub fn png_variant(tag: u8) -> Vec<u8> {
     let mut v = PNG_1X1.to_vec();

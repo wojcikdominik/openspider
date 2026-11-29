@@ -35,6 +35,9 @@ export interface DataGridProps {
   /** Optional feature-specific titles and empty-cell explanations; canonical keys remain unchanged. */
   columnTitles?: Readonly<Record<string, string>>;
   columnHints?: Readonly<Record<string, string>>;
+  /** Optional hint per cell value shown on hover instead of the cell content (08 AI-020, K4-38: status hints from the core's
+   *  column metadata); `undefined` keeps the default tooltip. */
+  cellHint?: (column: string, value: unknown) => string | undefined;
   ariaLabel: string;
   locale: string;
   /** Measurement/navigation API; never exposes renderer types to consumers. */
@@ -447,7 +450,7 @@ export function DataGrid(props: DataGridProps) {
         }
         const h = hit(event.clientX, event.clientY); const meta = h && metadata.get(h.column.key);
         const value = h && meta && h.row >= 0 ? source.getCell(meta.index, h.row) : LOADING;
-        const text = value === LOADING || !meta ? "" : cellTooltip(value, meta.column, props.locale) || props.columnHints?.[meta.column.key] || "";
+        const text = value === LOADING || !meta ? "" : props.cellHint?.(meta.column.key, value) || cellTooltip(value, meta.column, props.locale) || props.columnHints?.[meta.column.key] || "";
         setTooltip(old => old?.text === text ? old : text ? { text, x: event.clientX, y: event.clientY + 18 } : undefined);
         event.currentTarget.style.cursor = h?.row === -1 && h.column.x + h.column.width - h.x < 6 ? "col-resize" : "default";
       }}

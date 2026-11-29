@@ -145,8 +145,9 @@ pub fn check_text(
 
 /// Neuprüfung aller Einträge eines Elements mit den **aktuellen** Grenzwerten und Regeln, ohne Request (AI-075):
 /// Länge, Pixelbreite, Dubletten, Format, Sprache und Stil jedes Kandidaten werden neu bestimmt, danach läuft der
-/// Nachlauf der Dublettenprüfung. Übernommene bzw. bearbeitete Werte erhalten ihre aktuelle Verstoßliste
-/// (`Edited` bleibt `Edited`). Einträge ohne Kandidaten (Fehler, `Pending`) bleiben unverändert.
+/// Nachlauf der Dublettenprüfung über alle Einträge des Elements (AI-075, Nachtrag 28.11.2026: übernommene Werte vorab
+/// reserviert, ihre Einträge ändern sich im Nachlauf nicht; [`post_pass`]). Übernommene bzw. bearbeitete Werte erhalten
+/// ihre aktuelle Verstoßliste (`Edited` bleibt `Edited`). Einträge ohne Kandidaten (Fehler, `Pending`) bleiben unverändert.
 pub fn revalidate(
     records: Vec<ElementRecord>,
     checker: &Checker<'_>,

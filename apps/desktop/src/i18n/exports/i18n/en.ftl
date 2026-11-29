@@ -118,3 +118,5 @@ export-name-all-generated-audio = All Generated Audio
 export-name-action-plan = Action Plan
 export-name-ai-crawler-accessibility = AI Crawler Accessibility
 export-name-ai-search-readiness = AI Search Readiness
+# M4-N01 Teil 4: Anfrageprotokoll der KI (AI-014)
+export-name-request-log = Request Log
