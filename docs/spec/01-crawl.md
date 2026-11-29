@@ -1957,6 +1957,10 @@ Gemeinsame Regeln: Umschreibungen gelten ausschließlich für URLs, die **währe
   - [ ] URLs ohne passendes Segment haben ein leeres Segment und sind über den Filter „Kein Segment“ erreichbar; Summe aller Segmentzähler + „Kein Segment“ = Anzahl interner URLs.
   - [ ] Bedingungen auf Werte der Crawl-Analyse (z. B. Link Score) oder auf API-Daten sind vor Abschluss der Analyse (CRAWL-141) bzw. des API-Abrufs als „ausstehend“ gekennzeichnet und weisen der URL kein Segment zu; danach werden sie automatisch neu ausgewertet (ohne Neucrawl).
 - **Testfixture:** `crawl-shop` (40 Produktseiten, davon 3 mit 404, 10 Kategorieseiten, 10 Blogseiten, 1 Seite mit 500) mit vordefiniertem Segment-Profil `segments.ospiderconfig`.
+- **Nachtrag 29.11.2026 (Festlegung des Orchestrators nach dem Fix `fix-segment-busy`) – gültige Regel und Schreibsperre:** (1) Jede Stelle, die Segmente zuordnet oder ihre Statistik zeigt (Zuordnung während und nach dem Crawl, „Segmente neu zuordnen“, Segment-Bereich der Seitenleiste, Kostenvoranschlag und KI-Lauf nach 08 AI-020), verwendet die zum Aufruf in der Crawl-Datei gespeicherten Segmentregeln; eine ältere Regel wird nie in die Konfiguration zurückgeschrieben. (2) Hält ein anderer Schreiber die Crawl-Datei gesperrt (z. B. die Crawl-Analyse), wartet die Zuordnung auf die Sperre, statt sofort zu scheitern; erst nach Ablauf der Wartezeit der Verbindung meldet sie einen Fehler. (3) Eine nur lesend geöffnete Crawl-Datei zeigt die gespeicherte Zuordnung.
+  - [ ] Regel in der Konfiguration der Crawl-Datei von „/produkt/“ auf „/blog/“ geändert, danach sofort „Segmente neu zuordnen“ → Zuordnung nach „/blog/“, die Konfiguration enthält weiter „/blog/“.
+  - [ ] Dieselbe Änderung, danach sofort der Segment-Bereich der Seitenleiste → Zähler der Regel „/blog/“.
+  - [ ] Zuordnung, während eine zweite Verbindung die Schreibsperre hält und sie innerhalb der Wartezeit freigibt → Zuordnung gelingt ohne Fehlermeldung.
 
 ### CRAWL-135 Kommandozeile / Headless-Betrieb
 - **Priorität:** P0
