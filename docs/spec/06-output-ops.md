@@ -1886,6 +1886,8 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   - [ ] [M5] `--save-report "DataForSEO:Keyword Cannibalization"` gegen den DataForSEO-Mock erzeugt die Datei aus D4S-072.
   - [ ] `--save-report "Crawl Changes"` ist nur mit Vergleich (OUT-202) befüllt; ohne Vergleich gilt die Voraussetzungsregel oben (OUT-154).
 - **Testfixture:** `out-redirects`; [M4] `tests/fixtures/ai/site/` + `ai-mock` (08); [M5] `tests/fixtures/dfs-site/` + DataForSEO-Mock (09).
+- **Nachtrag 29.11.2026 (Klärung K4-79, Entscheidung des Orchestrators: (a); Plan M4, `w5-offene-fragen.md` Abschnitt K):** Zusätzlich registriert [M4] `AI:AI Crawler Access` (AI-121, Datei `ai_ai_crawler_access.csv`). Voraussetzung ist eine gespeicherte Auswertung nach AI-121; fehlt sie, gilt die Voraussetzungsregel (Warnung `report 'AI:AI Crawler Access' requires the AI crawler access evaluation (AI Search analysis step in the app)`, Datei nur mit Kopfzeile). In Release 1.1 wertet nur die App aus (08 AI-121, Nachtrag 29.11.2026); auf der Kommandozeile gilt bis Release 1.2 immer die Voraussetzungsregel.
+  - [ ] [M4] `--save-report "AI:AI Crawler Access"` mit Schalter „KI (Vorschau)“ an und ohne Auswertung → Warnung, Datei mit Kopfzeile, Exit-Code 0 (4 mit `--strict`).
 
 ### OUT-195 `--export-format csv|xls|xlsx|gsheet`
 - **Priorität:** P0

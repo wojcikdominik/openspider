@@ -239,7 +239,9 @@ jobs:
         # Erst nach belegter Laufzeit < 15 min auf allen Zielplattformen auf 15 zurücksetzen. Einschließlich Doctests.
         # macOS: zwei Teile mit 10 und 40 min (zusammen unverändert 50 min). Erster Lauf mit der Aufteilung (27.11., 5b9a4e74):
         # os-app 6 min; der Rest lief bei 25 min ohne roten Test in die damalige Grenze von 25 min (os-mcp noch offen).
-        timeout-minutes: ${{ runner.os == 'macOS' && 10 || 50 }}
+        # 29.11.2026: Aufteilung 14 und 36 min (Summe unverändert 50 min). Nach dem Merge von N01 lief os-app auf main
+        # (acd0db47) ohne roten Test in die 10 min (28.11.: 8,7 min); Teil 2 braucht 32–33 min.
+        timeout-minutes: ${{ runner.os == 'macOS' && 14 || 50 }}
         # --no-fail-fast: Ein roter Test verdeckt sonst alle Testbinaries dahinter (10.11.: Windows).
         # 27.11.2026: Unter Windows liegt die reine Testausführung der ganzen Suite bei 44–50 min (26.11.: 2 900 s Summe der
         # Testprogramme) und lief zweimal in die Grenze, ohne dass ein Test hing. Die Grenze bleibt; die Windows-Tests sind
@@ -269,7 +271,7 @@ jobs:
 
       - name: "Rust tests, Teil 2 (macOS)"
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        timeout-minutes: 40
+        timeout-minutes: 36
         run: cargo test --workspace --locked --no-fail-fast --exclude os-app
 
       - name: "Plattenplatz: Tiefststand bis nach den Rust-Tests (macOS, Diagnose)"
@@ -532,10 +534,28 @@ jobs:
         with:
           key: spec-coverage
 
+      # 29.11.2026: Der Job scheiterte dreimal an einem Tag am Plattenplatz des Runners (int/n01, int/m4-plan6): vier
+      # os-store-Testprogramme rot und danach `target/debug/os-parity: cannot execute binary file`. Die Testprogramme des
+      # Workspace belegen ohne Debuginfo inzwischen rund 81 GiB (841 Programme, os-app-Programme je rund 300 MiB). Wie im
+      # Job `ci` unter macOS laufen die Tests deshalb in zwei Teilen (erst os-app, dann der Rest); dazwischen und danach
+      # werden die Testprogramme gelöscht. Bibliotheken bleiben, es wird nichts doppelt gebaut; Umfang und Erwartungen der
+      # Tests sind unverändert (K2-63), `out.txt` enthält beide Teile hintereinander.
       - name: cargo test (Ausgabe in out.txt)
         run: |
           status=0
-          cargo test --workspace --exclude openspider-desktop --no-fail-fast --locked > out.txt 2>&1 || status=$?
+          free() { df -k /System/Volumes/Data | tail -n 1; }
+          drop_test_binaries() {
+            find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.dylib' ! -name '*.so' -delete || true
+            sleep 20
+            free
+          }
+          free
+          cargo test -p os-app --no-fail-fast --locked > out.txt 2>&1 || status=$?
+          free
+          drop_test_binaries
+          cargo test --workspace --exclude openspider-desktop --exclude os-app --no-fail-fast --locked >> out.txt 2>&1 || status=$?
+          free
+          drop_test_binaries
           tail -n 30 out.txt
           echo "cargo-test-exit=$status" >> "$GITHUB_STEP_SUMMARY"
           exit 0
