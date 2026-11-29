@@ -15,7 +15,7 @@ import { useSession } from "../../state/session";
 import { setLanguage } from "../../i18n";
 import { flushUiState } from "../../state/uistate";
 import { UpperTable } from "./UpperTable";
-import { fixtureColumns, fixtureTabs, tableFixture } from "./fixtures/core";
+import { fixtureColumns, tableFixture } from "./fixtures/core";
 import ai from "./fixtures/ai-preview-stale.json";
 
 const capture = vi.hoisted(() => ({ grid: undefined as DataGridProps | undefined }));
