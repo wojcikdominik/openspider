@@ -8,7 +8,7 @@ import type { Page } from "@playwright/test";
 import { expect, test, type Alpha } from "../alpha/fixture";
 
 const QUESTION = {
-  id: "page-type", version: "1.0.0", name: "Page Type", type: "predicate",
+  id: "t-page-type", version: "1.0.0", name: "Page Type", type: "predicate",
   instructions: "Is this a product page?", subject: "page", inputs: ["url", "title"],
 };
 
@@ -50,7 +50,7 @@ test("KI-Analyse starten: Einwilligung, Kostenvoranschlag über der Schwelle, oh
   await alpha.open();
   // Schalter vor dem Crawl an: ohne ihn läuft der Crawl ohne KI-Schritte (Laufkopie, PreviewSwitch::restrict).
   await aiOn(alpha, 1);
-  await alpha.useProfile("d05-run", { ai: { enabled: true, questions: [QUESTION], active_questions: ["page-type"], auto_run: false } });
+  await alpha.useProfile("d05-run", { ai: { enabled: true, questions: [QUESTION], active_questions: ["t-page-type"], auto_run: false } });
   await alpha.startFromHeader();
   await alpha.waitCompleted();
 
