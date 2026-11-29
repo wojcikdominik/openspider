@@ -89,6 +89,13 @@ let layoutEdits = 0;
  * A load keeps such a choice and saves the view alone (the saved layout stays as it is).
  */
 let unsavedView: TabsState["view"] | null = null;
+/**
+ * UI-004 [M4] (fix ai-preview-stale): only the most recently started `load()` may apply its catalog. Loads overlap (TopTabs
+ * after a new crawl id, the AI tab sync after the switch „KI (Vorschau)“); without this, the answer that arrives last won,
+ * even when it was requested before the switch and lacks the AI tabs. A superseded load waits for the newest one instead.
+ */
+let loadGeneration = 0;
+let latestLoad: Promise<void> = Promise.resolve();
 /** The whole `topTabs` section: layout plus navigation state (K2-77: group and tab survive a restart). */
 function persisted(s: Pick<TabsState, "order" | "hidden" | "active" | "view" | "groupActive">): Record<string, JsonValue> {
   return { topTabs: { order: s.order, hidden: s.hidden, active: s.active, view: s.view, groupActive: s.groupActive as Record<string, string> } };
@@ -110,26 +117,36 @@ export const useTabs = create<TabsState>((set, get) => {
   };
   return {
   catalog: [], order: [], hidden: [], active: "Internal", queries: {}, loaded: false, error: null, focusRequest: 0, view: "tabs", groupActive: {},
-  async load() {
-    try {
-      const edits = layoutEdits;
-      // Local edits are saved with a delay: let them reach the file before it is read, otherwise the stale file wins.
-      await flushUiState().catch(() => undefined);
-      const [tabs, dto] = await Promise.all([catalog.tabs(), uistate.load()]);
-      const defaults = [...tabs].sort((a, b) => a.defaultOrder - b.defaultOrder).map(t => t.id);
-      if (edits !== layoutEdits) { set({ catalog: tabs, order: [...new Set([...get().order, ...defaults])], loaded: true, error: null }); keepUnsavedView(); return; }
-      const saved = object(object(dto.state).topTabs);
-      const order = Array.isArray(saved.order) ? saved.order.filter((v): v is string => typeof v === "string" && defaults.includes(v)) : [];
-      const hidden = Array.isArray(saved.hidden) ? saved.hidden.filter((v): v is string => typeof v === "string" && !isMandatory(v, tabs) && defaults.includes(v)) : [];
-      const groupActive = Object.fromEntries(Object.entries(object(saved.groupActive))
-        .filter(([group, id]) => GROUP_IDS.includes(group) && typeof id === "string" && defaults.includes(id) && !hidden.includes(id))) as Partial<Record<TabGroupId, string>>;
-      // A tab that left the catalog (Change Detection after closing a comparison) falls back to Internal.
-      const fallback = defaults.includes(get().active) ? get().active : defaults.includes(MANDATORY_TAB) ? MANDATORY_TAB : defaults[0] ?? get().active;
-      const active = typeof saved.active === "string" && defaults.includes(saved.active) && !hidden.includes(saved.active) ? saved.active : fallback;
-      set({ catalog: tabs, order: [...new Set([...order, ...defaults])], hidden, loaded: true, error: null, active, groupActive: { ...groupActive, [groupOf(active)]: active },
-        view: unsavedView ?? (saved.view === "overview" ? "overview" : "tabs") });
-      keepUnsavedView();
-    } catch (error) { set({ error }); }
+  load() {
+    const generation = ++loadGeneration;
+    const superseded = () => generation !== loadGeneration;
+    const run = (async (): Promise<void> => {
+      try {
+        const edits = layoutEdits;
+        // Local edits are saved with a delay: let them reach the file before it is read, otherwise the stale file wins.
+        await flushUiState().catch(() => undefined);
+        const [tabs, dto] = await Promise.all([catalog.tabs(), uistate.load()]);
+        if (superseded()) return latestLoad;
+        const defaults = [...tabs].sort((a, b) => a.defaultOrder - b.defaultOrder).map(t => t.id);
+        if (edits !== layoutEdits) { set({ catalog: tabs, order: [...new Set([...get().order, ...defaults])], loaded: true, error: null }); keepUnsavedView(); return; }
+        const saved = object(object(dto.state).topTabs);
+        const order = Array.isArray(saved.order) ? saved.order.filter((v): v is string => typeof v === "string" && defaults.includes(v)) : [];
+        const hidden = Array.isArray(saved.hidden) ? saved.hidden.filter((v): v is string => typeof v === "string" && !isMandatory(v, tabs) && defaults.includes(v)) : [];
+        const groupActive = Object.fromEntries(Object.entries(object(saved.groupActive))
+          .filter(([group, id]) => GROUP_IDS.includes(group) && typeof id === "string" && defaults.includes(id) && !hidden.includes(id))) as Partial<Record<TabGroupId, string>>;
+        // A tab that left the catalog (Change Detection after closing a comparison) falls back to Internal.
+        const fallback = defaults.includes(get().active) ? get().active : defaults.includes(MANDATORY_TAB) ? MANDATORY_TAB : defaults[0] ?? get().active;
+        const active = typeof saved.active === "string" && defaults.includes(saved.active) && !hidden.includes(saved.active) ? saved.active : fallback;
+        set({ catalog: tabs, order: [...new Set([...order, ...defaults])], hidden, loaded: true, error: null, active, groupActive: { ...groupActive, [groupOf(active)]: active },
+          view: unsavedView ?? (saved.view === "overview" ? "overview" : "tabs") });
+        keepUnsavedView();
+      } catch (error) {
+        if (superseded()) return latestLoad;
+        set({ error });
+      }
+    })();
+    latestLoad = run;
+    return run;
   },
   select(id, filter) {
     if (!get().catalog.some(t => t.id === id)) return;
