@@ -16,7 +16,8 @@
 //! **AI-121:** [`CrawlRobots`] ist der Adapter `RobotsRules` für `os_fetch::robots::RobotsTxt` (Parser des Crawls,
 //! Gruppenauswahl über die additive Methode `group_for`). Die Auswertung liest nur die gespeicherten robots.txt-Abrufe
 //! und URLs und sendet **keinen** Request; das Ergebnis speichert `os_analyze::ai_search::access::save` (Report
-//! „AI Crawler Access“, Sperren je URL für die Internal-Spalten).
+//! „AI Crawler Access“, Sperren je URL für die Internal-Spalten). Sie läuft außerdem im Teilschritt „AI Search“ der
+//! Crawl-Analyse der App ([`analysis_registry`], M4-S02b, Klärung K4-80) mit der zuletzt gespeicherten Auswahl.
 //!
 //! **AI-123:** Je internem Host einmal `/llms.txt` und `/llms-full.txt` mit dem Fetcher der Crawl-Konfiguration
 //! (User-Agent, Netzwerk, Rate-Limit) und dem robots.txt-Modus des Crawls („Respektieren“: nach der gespeicherten
@@ -33,11 +34,14 @@ use os_analyze::ai_search::llms_txt::{
     LlmsOptions, StoredLlms, READ_LIMIT_BYTES,
 };
 use os_analyze::ai_search::robots::{
-    access_report, selected_entries, AccessOptions, GroupMatch, RobotsRules, RuleHit, StoredRobots,
-    TokenSelection,
+    access_report, selected_entries, AccessOptions, AccessReport, GroupMatch, RobotsRules, RuleHit,
+    StoredRobots, TokenSelection,
 };
+use os_analyze::analysis::runner::{self, StepFn};
 use os_fetch::http::{Fetch, FetchOutcome, FetchRequest};
-use os_model::{CrawlConfig, RobotsMode, RobotsUnreachablePolicy};
+use os_model::{
+    AnalysisStep, Clock, CrawlConfig, RobotsMode, RobotsUnreachablePolicy, StepState, SystemClock,
+};
 use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -218,13 +222,12 @@ pub fn search_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, 
     })
 }
 
-/// AI-121: Auswertung aus den gespeicherten Abrufen, Speichern des Ergebnisses. Kein Request.
-pub async fn run_robots(
-    app: &App,
-    key: &crate::pool::CrawlKey,
+/// Optionen einer Auswertung AI-121: `tokens = None` = Standardauswahl (alle nicht veralteten Tokens). Rückgabe
+/// Optionen, ausgewertete Tokens in Katalogreihenfolge und ob es die Standardauswahl ist.
+fn access_options(
     cfg: &CrawlConfig,
     tokens: Option<Vec<String>>,
-) -> Result<(), CmdError> {
+) -> (AccessOptions, Vec<String>, bool) {
     let mut opts = AccessOptions::from_config(cfg);
     let default_selection = tokens.is_none();
     if let Some(list) = tokens {
@@ -234,18 +237,46 @@ pub async fn run_robots(
         .into_iter()
         .map(|e| e.token.clone())
         .collect();
-    let policy = opts.unreachable_policy;
+    (opts, selected, default_selection)
+}
+
+/// Gespeichertes Ergebnis einer Auswertung.
+fn stored_access(
+    report: &AccessReport,
+    opts: &AccessOptions,
+    selected: Vec<String>,
+    default_selection: bool,
+    evaluated_at: String,
+) -> StoredAccess {
+    StoredAccess::from_report(
+        report,
+        selected,
+        default_selection,
+        opts.unreachable_policy,
+        evaluated_at,
+    )
+}
+
+/// AI-121: Auswertung aus den gespeicherten Abrufen, Speichern des Ergebnisses. Kein Request.
+pub async fn run_robots(
+    app: &App,
+    key: &crate::pool::CrawlKey,
+    cfg: &CrawlConfig,
+    tokens: Option<Vec<String>>,
+) -> Result<(), CmdError> {
+    let (opts, selected, default_selection) = access_options(cfg, tokens);
+    let stored_opts = opts.clone();
     let report = app
         .read_pool()
         .run(key.clone(), move |file, _| {
             access_report(file, Catalog::builtin(), &parse_robots, &opts)
         })
         .await?;
-    let stored = StoredAccess::from_report(
+    let stored = stored_access(
         &report,
+        &stored_opts,
         selected,
         default_selection,
-        policy,
         app.config().clock.now().to_db(),
     );
     app.write_queue()
@@ -253,6 +284,40 @@ pub async fn run_robots(
             access::save(conn, &stored, &report.urls)
         })
         .await
+}
+
+/// Schrittfunktionen der Crawl-Analyse in der App (`RunOptions.registry`, CRAWL-141): wie
+/// [`runner::default_registry`], nur der Teilschritt „AI Search“ wertet AI-121 aus.
+///
+/// Teilschritt „AI Search“ der App (08 AI-121, Nachtrag 29.11.2026, Klärung K4-80): wertet die robots.txt der
+/// Crawl-Datei für die zuletzt gewählten Tokens aus (gespeichert mit dem Ergebnis; ohne Wahl die Standardauswahl) und
+/// speichert das Ergebnis wie „Zugriff auswerten“. Kein Request. Läuft nur, wenn der Teilschritt eingeschaltet ist;
+/// mit Schalter „KI (Vorschau)“ aus schaltet `ai_preview::restrict` ihn vorher ab. Die llms.txt-Prüfung (AI-123) läuft
+/// hier nicht (1.1 nur über die Schaltfläche, Arbeitsannahme K4-80 (b)). Die Crawl-Datei bekommt der Schritt vom
+/// Runner (eigene Verbindung je Schritt innerhalb von `WriteQueue::submit_file`); die Parametertypen ergeben sich aus
+/// [`StepFn`].
+pub fn analysis_registry(step: AnalysisStep) -> StepFn {
+    match step {
+        AnalysisStep::AiSearch => |file, cfg, cancel| {
+            if cancel.is_cancelled() {
+                return Ok(StepState::Pending);
+            }
+            let tokens = access::load(file.conn())?
+                .filter(|s| !s.default_selection)
+                .map(|s| s.tokens);
+            let (opts, selected, default_selection) = access_options(cfg, tokens);
+            let report = access_report(file, Catalog::builtin(), &parse_robots, &opts)?;
+            if cancel.is_cancelled() {
+                return Ok(StepState::Pending);
+            }
+            // `StepFn` hat keine Uhr der App; Zeitpunkt nach der Systemuhr wie `RunOptions::default`.
+            let at = SystemClock.now().to_db();
+            let stored = stored_access(&report, &opts, selected, default_selection, at);
+            access::save(file.conn(), &stored, &report.urls)?;
+            Ok(StepState::Done)
+        },
+        other => runner::default_registry(other),
+    }
 }
 
 /// Was der Crawl für die llms.txt-Prüfung liefert (ein Lesezugriff).
