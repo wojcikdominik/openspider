@@ -210,7 +210,7 @@ async fn closing_or_replacing_the_crawl_file_aborts_a_suggestion_run_without_bus
     let op = start_suggest(&h.app).await;
     let mut all = false;
     for _ in 0..600 {
-        if responses(&mock).len() >= 1 {
+        if !responses(&mock).is_empty() {
             all = true;
             break;
         }
