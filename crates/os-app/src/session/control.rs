@@ -22,6 +22,46 @@ pub fn engine_error(e: os_engine::EngineError) -> CmdError {
         other => CmdError::new(ErrorCode::InvalidInput, "err-crawl").with_detail(other.to_string()),
     }
 }
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Mit `OS_DIAG_SLOW_MS` meldet ein Crawl-Start, der länger als die
+// Schwelle auf die Mutationssperre wartet oder in `os_engine::start_crawl` steht, eine Zeile
+// `[start] wait_mutation_ms=… start_crawl_ms=…` auf stderr. Ohne die Variable wird nichts gemessen.
+struct StartDiag {
+    threshold: Option<std::time::Duration>,
+    sink: crate::write_queue::DiagSink,
+}
+
+impl StartDiag {
+    fn from_env() -> StartDiag {
+        StartDiag {
+            threshold: os_store::open::slow_threshold(),
+            sink: crate::write_queue::diag_stderr(),
+        }
+    }
+
+    /// Zeitpunkt, nur wenn gemessen wird.
+    fn now(&self) -> Option<std::time::Instant> {
+        self.threshold.map(|_| std::time::Instant::now())
+    }
+
+    fn report(
+        &self,
+        wait_mutation: std::time::Duration,
+        start_crawl_since: Option<std::time::Instant>,
+    ) {
+        let Some(since) = start_crawl_since else {
+            return;
+        };
+        let start_crawl = since.elapsed();
+        if os_store::open::exceeds_slow_threshold(self.threshold, &[wait_mutation, start_crawl]) {
+            (self.sink)(format!(
+                "[start] wait_mutation_ms={} start_crawl_ms={}",
+                wait_mutation.as_millis(),
+                start_crawl.as_millis()
+            ));
+        }
+    }
+}
+
 pub fn deps(app: &App) -> EngineDeps {
     EngineDeps {
         clock: app.config().clock.clone(),
@@ -158,7 +198,10 @@ pub async fn start_with_fetcher<F: os_fetch::Fetch>(
     fetch: Arc<F>,
 ) -> Result<CrawlRef, CmdError> {
     let service = app.ext::<SessionService>();
+    let diag = StartDiag::from_env();
+    let lock_requested = diag.now();
     let _guard = service.mutation.lock().await;
+    let wait_mutation = lock_requested.map(|t| t.elapsed()).unwrap_or_default();
     replace_allowed(app, &ctx).await?;
     // Plan M4 E1 (E-2 b, M4-F02): ohne Schalter „KI (Vorschau)“ läuft der Crawl ohne KI-Schritte (Laufkopie).
     let mut cfg = cfg;
@@ -193,12 +236,15 @@ pub async fn start_with_fetcher<F: os_fetch::Fetch>(
     let mut deps = deps(app);
     deps.ids = Arc::new(FixedId(id));
     let runtime = app.handle();
-    let h = tokio::task::spawn_blocking(move || {
+    let start_crawl_since = diag.now();
+    let started = tokio::task::spawn_blocking(move || {
         runtime.block_on(os_engine::start_crawl(fetch, request, deps))
     })
-    .await
-    .map_err(|e| internal("start crawl", e.to_string()))?
-    .map_err(engine_error)?;
+    .await;
+    diag.report(wait_mutation, start_crawl_since);
+    let h = started
+        .map_err(|e| internal("start crawl", e.to_string()))?
+        .map_err(engine_error)?;
     let key = CrawlKey(h.crawl_id().to_string());
     app.register_crawl(key.clone(), file.clone());
     let (_, cfg, _) = feed::snapshot(app, key.clone()).await?;
@@ -1119,5 +1165,54 @@ mod control_priority_tests {
         // A joined checkpoint is available to the UI without another feed read.
         let tick = app.assemble_tick().unwrap();
         assert_eq!(tick.crawl.unwrap().phase, CrawlPhase::Paused);
+    }
+}
+
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Schwelle und Ziel werden eingesetzt, die Umgebung bleibt unberührt.
+#[cfg(test)]
+mod start_diag_tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    /// Misst wie `start_with_fetcher`: Warten auf eine 50 ms gehaltene Sperre, dann ein 40 ms langer „Start“.
+    async fn slow_start(threshold: Option<Duration>) -> Vec<String> {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink_lines = Arc::clone(&lines);
+        let diag = StartDiag {
+            threshold,
+            sink: Arc::new(move |line| sink_lines.lock().unwrap().push(line)),
+        };
+        let mutation = Arc::new(tokio::sync::Mutex::new(()));
+        let held = Arc::clone(&mutation).lock_owned().await;
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            drop(held);
+        });
+        let lock_requested = diag.now();
+        let _guard = mutation.lock().await;
+        let wait_mutation = lock_requested.map(|t| t.elapsed()).unwrap_or_default();
+        let since = diag.now();
+        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(40)))
+            .await
+            .unwrap();
+        diag.report(wait_mutation, since);
+        release.await.unwrap();
+        let out = lines.lock().unwrap().clone();
+        out
+    }
+
+    // Diagnose (fix-win-start-diag), kein Spec-Verhalten
+    #[tokio::test]
+    async fn slow_start_reports_mutation_wait_and_start_duration() {
+        let lines = slow_start(Some(Duration::from_millis(10))).await;
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let rest = lines[0].strip_prefix("[start] wait_mutation_ms=").unwrap();
+        let (wait, run) = rest.split_once(" start_crawl_ms=").unwrap();
+        let (wait, run): (u64, u64) = (wait.parse().unwrap(), run.parse().unwrap());
+        assert!(wait >= 40 && run >= 40, "{lines:?}");
+
+        assert!(slow_start(None).await.is_empty());
+        assert!(slow_start(Some(Duration::from_secs(60))).await.is_empty());
     }
 }

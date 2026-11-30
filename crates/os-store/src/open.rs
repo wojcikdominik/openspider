@@ -11,15 +11,90 @@ use crate::error::StoreError;
 use crate::profile::{self, StorageProfile};
 use crate::schema::{self, Migration, APPLICATION_ID, MIGRATIONS};
 
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Schwelle für Meldungen langsamer Schritte auf stderr.
+/// Umgebungsvariable mit der Schwelle in Millisekunden; ungesetzt (oder keine Zahl) heißt: keine Messung.
+pub const SLOW_DIAG_ENV: &str = "OS_DIAG_SLOW_MS";
+
+/// Schwelle aus [`SLOW_DIAG_ENV`], einmal je Prozess gelesen und gemerkt. `None`: Diagnose aus.
+pub fn slow_threshold() -> Option<std::time::Duration> {
+    static THRESHOLD: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
+    *THRESHOLD.get_or_init(|| parse_slow_threshold(std::env::var(SLOW_DIAG_ENV).ok().as_deref()))
+}
+
+/// Liest eine Schwelle in Millisekunden (`"500"`); alles andere schaltet die Diagnose aus.
+pub fn parse_slow_threshold(raw: Option<&str>) -> Option<std::time::Duration> {
+    raw?.trim()
+        .parse::<u64>()
+        .ok()
+        .map(std::time::Duration::from_millis)
+}
+
+/// Ob einer der gemessenen Werte die Schwelle überschreitet (ohne Schwelle nie).
+pub fn exceeds_slow_threshold(
+    threshold: Option<std::time::Duration>,
+    values: &[std::time::Duration],
+) -> bool {
+    threshold.is_some_and(|t| values.iter().any(|v| *v > t))
+}
+
+/// Diagnosezeile für ein langsames Öffnen; nur der Dateiname, nie der Pfad. Die Zahl der Busy-Wiederholungen ist hier
+/// nicht messbar (`busy=n/a`): Den Busy-Timeout setzen die Aufrufer erst nach dem Öffnen, und ein eigener Busy-Handler
+/// würde ihn ersetzen.
+fn open_diag_line(
+    path: &Path,
+    elapsed: std::time::Duration,
+    threshold: Option<std::time::Duration>,
+) -> Option<String> {
+    if !exceeds_slow_threshold(threshold, &[elapsed]) {
+        return None;
+    }
+    let name = path
+        .file_name()
+        .map_or_else(|| "?".into(), |n| n.to_string_lossy());
+    Some(format!(
+        "[open] path={name} ms={} busy=n/a",
+        elapsed.as_millis()
+    ))
+}
+
+/// Führt `open` aus und meldet die Dauer über `emit`, wenn sie die Schwelle überschreitet. Ohne Schwelle keine Messung.
+fn timed_open<T>(
+    path: &Path,
+    threshold: Option<std::time::Duration>,
+    emit: impl FnOnce(String),
+    open: impl FnOnce() -> T,
+) -> T {
+    let Some(threshold) = threshold else {
+        return open();
+    };
+    let started = std::time::Instant::now();
+    let result = open();
+    if let Some(line) = open_diag_line(path, started.elapsed(), Some(threshold)) {
+        emit(line);
+    }
+    result
+}
+
+fn emit_stderr(line: String) {
+    eprintln!("{line}");
+}
+
 /// SQLite uses Win32 APIs directly, bypassing Rust's long-path normalization.
 /// Use the bundled long-path VFS and an extended absolute path on Windows.
 pub(crate) fn open_sqlite(
     path: impl AsRef<Path>,
     flags: OpenFlags,
 ) -> rusqlite::Result<Connection> {
+    let path = path.as_ref();
+    timed_open(path, slow_threshold(), emit_stderr, || {
+        open_sqlite_plain(path, flags)
+    })
+}
+
+fn open_sqlite_plain(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
     #[cfg(windows)]
     {
-        Connection::open_with_flags_and_vfs(sqlite_path(path.as_ref()), flags, "win32-longpath")
+        Connection::open_with_flags_and_vfs(sqlite_path(path), flags, "win32-longpath")
     }
     #[cfg(not(windows))]
     {
@@ -201,6 +276,12 @@ fn read_header_plain(path: &Path, head: &mut [u8; HEADER_LEN]) -> std::io::Resul
 /// Öffnet eine Datei nur lesend, ohne Begleitdateien und ohne Sperren (`immutable`): für Dateien ohne `-wal`, `-shm` und
 /// `-journal`, also ohne Schreiber in diesem Augenblick.
 pub(crate) fn open_sqlite_immutable(path: &Path) -> rusqlite::Result<Connection> {
+    timed_open(path, slow_threshold(), emit_stderr, || {
+        open_sqlite_immutable_plain(path)
+    })
+}
+
+fn open_sqlite_immutable_plain(path: &Path) -> rusqlite::Result<Connection> {
     let path = sqlite_path(path);
     #[cfg(unix)]
     let bytes = {
@@ -753,6 +834,75 @@ pub fn merge_wal(path: &Path, cancel: &std::sync::atomic::AtomicBool) -> Result<
             return Ok(true);
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Die Schwelle wird injiziert, die Umgebung bleibt unberührt.
+#[cfg(test)]
+mod slow_diag_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn slow_open(path: &Path, threshold: Option<Duration>) -> Vec<String> {
+        let mut lines = Vec::new();
+        let conn = timed_open(
+            path,
+            threshold,
+            |l| lines.push(l),
+            || {
+                std::thread::sleep(Duration::from_millis(40));
+                open_sqlite_plain(path, OpenFlags::default())
+            },
+        )
+        .unwrap();
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS t(a)")
+            .unwrap();
+        lines
+    }
+
+    // Diagnose (fix-win-start-diag), kein Spec-Verhalten
+    #[test]
+    fn slow_open_reports_file_name_and_duration_only_above_threshold() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("langsam.ospider");
+        let lines = slow_open(&path, Some(Duration::from_millis(5)));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let line = &lines[0];
+        let rest = line
+            .strip_prefix("[open] path=langsam.ospider ms=")
+            .unwrap();
+        let ms: u64 = rest.strip_suffix(" busy=n/a").unwrap().parse().unwrap();
+        assert!(ms >= 40, "{line}");
+        let dir_text = dir.path().to_string_lossy();
+        assert!(!line.contains(dir_text.as_ref()), "{line}");
+
+        assert!(slow_open(&path, None).is_empty());
+        assert!(slow_open(&path, Some(Duration::from_secs(60))).is_empty());
+    }
+
+    // Diagnose (fix-win-start-diag), kein Spec-Verhalten
+    #[test]
+    fn threshold_parses_whole_milliseconds_and_ignores_everything_else() {
+        assert_eq!(
+            parse_slow_threshold(Some("500")),
+            Some(Duration::from_millis(500))
+        );
+        assert_eq!(
+            parse_slow_threshold(Some(" 1 ")),
+            Some(Duration::from_millis(1))
+        );
+        for raw in [None, Some(""), Some("abc"), Some("-5"), Some("1.5")] {
+            assert_eq!(parse_slow_threshold(raw), None, "{raw:?}");
+        }
+        assert!(!exceeds_slow_threshold(None, &[Duration::from_secs(9)]));
+        assert!(exceeds_slow_threshold(
+            Some(Duration::from_millis(10)),
+            &[Duration::ZERO, Duration::from_millis(11)]
+        ));
+        assert!(!exceeds_slow_threshold(
+            Some(Duration::from_millis(10)),
+            &[Duration::from_millis(10)]
+        ));
     }
 }
 
