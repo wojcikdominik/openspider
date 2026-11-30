@@ -881,9 +881,9 @@ async fn export_phase(
         rep.phase("export");
     }
 
-    // CRAWL-134: loading without --resume has no observer; analysis can change membership.
-    if let Err(error) = os_analyze::segments::refresh_if_stale(&file, &cfg, &signals.cancel_token())
-    {
+    // CRAWL-134: loading without --resume has no observer; analysis can change membership. The rules are the file's,
+    // read under the write lock (another process may have changed them since `cfg` was read).
+    if let Err(error) = os_analyze::segments::refresh_current(&file, &signals.cancel_token()) {
         rep.error(format!("Segmentzuordnung fehlgeschlagen: {error}"));
         return ExportEnd::Done {
             failures: 1,
@@ -893,7 +893,7 @@ async fn export_phase(
 
     // Initialize configured segments once; subsequent exports only consume the saved assignment.
     if !cfg.segments.list.is_empty() && matches!(file.get_meta("segments.definitions"), Ok(None)) {
-        if let Err(error) = os_analyze::segments::reassign(&file, &cfg, &signals.cancel_token()) {
+        if let Err(error) = os_analyze::segments::reassign_current(&file, &signals.cancel_token()) {
             rep.error(format!("Segmentzuordnung fehlgeschlagen: {error}"));
             return ExportEnd::Done {
                 failures: 1,
