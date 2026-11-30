@@ -24,7 +24,7 @@ fn ai_config() -> CrawlConfig {
 
 /// Marke `Invalid llms.txt` an der Host-Zeile von `https://site.test`.
 fn mark_invalid_llms(file: &CrawlFile) {
-    let mut conn = os_store::ai::suggestions::Connection::open(file.path()).unwrap();
+    let conn = os_store::ai::suggestions::Connection::open(file.path()).unwrap();
     let parsed = llms_txt::check_llms(b"no heading here\n");
     let stored = StoredLlms {
         schema: llms_txt::SCHEMA,
@@ -41,7 +41,7 @@ fn mark_invalid_llms(file: &CrawlFile) {
             &parsed,
         )],
     };
-    llms_txt::save(&mut conn, &stored).unwrap();
+    llms_txt::save(&conn, &stored).unwrap();
 }
 
 fn tabs_of(c: &mut Comparison) -> Vec<String> {

@@ -50,7 +50,7 @@ pub async fn crawl(env: &Env, site: &os_testsite::TestSite, extra: &[&str]) -> P
 /// Speichert eine llms.txt-Prüfung mit ungültiger Datei je internem Host (Marke `Invalid llms.txt` an der
 /// Host-Zeile), wie sie die App bei eingeschaltetem Schalter hinterlässt.
 pub fn mark_invalid_llms(path: &Path) {
-    let mut conn = os_store::ai::suggestions::Connection::open(path).unwrap();
+    let conn = os_store::ai::suggestions::Connection::open(path).unwrap();
     let origins = llms_txt::internal_origins(&conn).unwrap();
     assert!(!origins.is_empty());
     let parsed = llms_txt::check_llms(b"no heading here\n");
@@ -76,7 +76,7 @@ pub fn mark_invalid_llms(path: &Path) {
         options: LlmsOptions::default(),
         files,
     };
-    llms_txt::save(&mut conn, &stored).unwrap();
+    llms_txt::save(&conn, &stored).unwrap();
 }
 
 /// Text aller Dateien unter `dir` (rekursiv) samt ihrer Namen.

@@ -16,7 +16,6 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use os_analyze::ai_search::llms_txt::{self, FileKind, LlmsFile, LlmsOptions, StoredLlms};
-use os_mcp::Tool;
 use os_model::CrawlConfig;
 use serde_json::{json, Value};
 use support::World;
@@ -35,7 +34,7 @@ fn home_with(on: bool) -> tempfile::TempDir {
 
 /// Marke `Invalid llms.txt` an der Host-Zeile; Rückgabe der Kennung dieser Zeile.
 fn mark_invalid_llms(path: &Path) -> i64 {
-    let mut conn = os_store::ai::suggestions::Connection::open(path).unwrap();
+    let conn = os_store::ai::suggestions::Connection::open(path).unwrap();
     let origins = llms_txt::internal_origins(&conn).unwrap();
     let parsed = llms_txt::check_llms(b"no heading here\n");
     let files = origins
@@ -59,7 +58,7 @@ fn mark_invalid_llms(path: &Path) -> i64 {
         options: LlmsOptions::default(),
         files,
     };
-    llms_txt::save(&mut conn, &stored).unwrap();
+    llms_txt::save(&conn, &stored).unwrap();
     llms_txt::host_row(&conn, &origins[0])
         .unwrap()
         .expect("Host-Zeile")

@@ -44,7 +44,7 @@ fn attach(app: &App, home: &Path) {
         ))
         .unwrap();
     drop(file);
-    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    let conn = rusqlite::Connection::open(&path).unwrap();
     let origins = llms_txt::internal_origins(&conn).unwrap();
     assert!(!origins.is_empty());
     let parsed = llms_txt::check_llms(b"no heading here\n");
@@ -68,7 +68,7 @@ fn attach(app: &App, home: &Path) {
             })
             .collect(),
     };
-    llms_txt::save(&mut conn, &stored).unwrap();
+    llms_txt::save(&conn, &stored).unwrap();
     drop(conn);
     let key = CrawlKey("f02b".into());
     app.register_crawl(key.clone(), &path);
