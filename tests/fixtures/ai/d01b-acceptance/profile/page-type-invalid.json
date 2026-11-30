@@ -1,0 +1,21 @@
+{
+  "id": "page-type",
+  "version": "1.0.0",
+  "name": "D01b kaputt",
+  "type": "predicate",
+  "instructions": "D01B-PROFIL-MARKER invalid",
+  "choices": [
+    {
+      "value": "a",
+      "description": "a"
+    },
+    {
+      "value": "b",
+      "description": "b"
+    }
+  ],
+  "subject": "page",
+  "inputs": [
+    "title"
+  ]
+}

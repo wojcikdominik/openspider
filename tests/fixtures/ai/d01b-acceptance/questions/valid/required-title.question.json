@@ -1,0 +1,19 @@
+{
+  "id": "d01b-required-title",
+  "version": "1.0.0",
+  "name": "D01b d01b-required-title",
+  "type": "predicate",
+  "instructions": "Acceptance question d01b-required-title: does the statement apply to the page?",
+  "subject": "page",
+  "inputs": [
+    {
+      "field": "title",
+      "required": true
+    },
+    "h1",
+    {
+      "field": "page_text",
+      "max_chars": 3000
+    }
+  ]
+}

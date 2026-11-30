@@ -1,0 +1,16 @@
+{
+  "id": "d01b-bad-max-chars-title",
+  "version": "1.0.0",
+  "name": "D01b d01b-bad-max-chars-title",
+  "type": "predicate",
+  "instructions": "Acceptance question d01b-bad-max-chars-title: does the statement apply to the page?",
+  "subject": "page",
+  "inputs": [
+    {
+      "field": "title",
+      "required": true,
+      "max_chars": 10
+    },
+    "h1"
+  ]
+}

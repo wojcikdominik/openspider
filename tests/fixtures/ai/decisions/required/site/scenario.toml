@@ -1,0 +1,20 @@
+# M4-D01b (K4-71 Punkt 4): Seiten mit mehreren Titles bzw. mehreren Meta Descriptions (ONPAGE-098); die KI-Eingabe
+# (os_engine::ai_input) verwendet jeweils die erste Angabe (08 AI-054, AI-055).
+
+[[route]]
+path = "/"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>D01b Start</title><meta name="description" content="Startseite der Pflichtfeld-Fixtures."></head><body><nav><a href="/two-titles">Zwei Titles</a> <a href="/two-descriptions">Zwei Beschreibungen</a></nav><main><h1>D01b Start</h1><p>Startseite mit Verweisen auf die Grenzfälle.</p></main></body></html>'''
+
+[[route]]
+path = "/two-titles"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Erster Title FIRST-TITLE</title><title>Zweiter Title SECOND-TITLE</title><meta name="description" content="Eine Beschreibung."></head><body><main><h1>Zwei Titles</h1><p>Seite mit zwei Title-Elementen.</p></main></body></html>'''
+
+[[route]]
+path = "/two-descriptions"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Zwei Beschreibungen</title><meta name="description" content="Erste Beschreibung FIRST-DESCRIPTION"><meta name="description" content="Zweite Beschreibung SECOND-DESCRIPTION"></head><body><main><h1>Zwei Beschreibungen</h1><p>Seite mit zwei Meta Descriptions.</p></main></body></html>'''

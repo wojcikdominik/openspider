@@ -1,0 +1,15 @@
+{
+  "id": "d01b-bad-unknown-key",
+  "version": "1.0.0",
+  "name": "D01b d01b-bad-unknown-key",
+  "type": "predicate",
+  "instructions": "Acceptance question d01b-bad-unknown-key: does the statement apply to the page?",
+  "subject": "page",
+  "inputs": [
+    {
+      "field": "title",
+      "mandatory": true
+    },
+    "h1"
+  ]
+}

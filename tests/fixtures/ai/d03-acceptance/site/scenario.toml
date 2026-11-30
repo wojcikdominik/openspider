@@ -1,0 +1,46 @@
+# Unabhängige Abnahme M4-D03 (acceptance: independent): Grenzfälle der Fragen AI-050, AI-054, AI-055, die die
+# Fixture-Site tests/fixtures/ai/site/ nicht enthält – Seite ohne Title, ohne Meta Description, mit zwei Titles
+# (ONPAGE-098), mit zwei Meta Descriptions und mit strukturierten Daten (Product, BreadcrumbList). Host ai.test.
+# Die MOCK-ID-Markierungen haben keinen Eintrag in mock-answers.d; der Mock antwortet mit seinem Standardwert.
+
+[[route]]
+host = "ai.test"
+path = "/"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>D03 Abnahme Start</title><meta name="description" content="Startseite der Abnahme D03."></head><body><nav><a href="/no-title">Ohne Title</a> <a href="/no-description">Ohne Beschreibung</a> <a href="/two-titles">Zwei Titles</a> <a href="/two-descriptions">Zwei Beschreibungen</a> <a href="/structured">Strukturiert</a></nav><main><h1>D03 Abnahme Start</h1><p>Startseite der Abnahme mit Verweisen auf alle Grenzfälle.</p><p>MOCK-ID:d03-start</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/no-title"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="description" content="Leichte Wanderstöcke aus Aluminium."></head><body><main><h1>Wanderstöcke aus Aluminium</h1><p>Unsere Wanderstöcke sind leicht und lassen sich in drei Stufen verstellen.</p><p>MOCK-ID:d03-no-title</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/no-description"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Trinkflaschen für Touren</title></head><body><main><h1>Trinkflaschen für Touren</h1><p>Die Trinkflasche fasst einen Liter und ist spülmaschinenfest.</p><p>MOCK-ID:d03-no-description</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/two-titles"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Erster Titel D03</title><title>Zweiter Titel D03</title><meta name="description" content="Seite mit zwei Titles."></head><body><main><h1>Stirnlampen</h1><p>Die Stirnlampe leuchtet bis zu acht Stunden.</p><p>MOCK-ID:d03-two-titles</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/two-descriptions"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Regenjacken</title><meta name="description" content="Erste Beschreibung D03"><meta name="description" content="Zweite Beschreibung D03"></head><body><main><h1>Regenjacken</h1><p>Die Regenjacke ist wasserdicht und atmungsaktiv.</p><p>MOCK-ID:d03-two-descriptions</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/structured"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Schlafsack Daunen</title><meta name="description" content="Daunenschlafsack für drei Jahreszeiten."><script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Schlafsack Daunen"}</script><script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","name":"Pfad"}</script></head><body><main><h1>Schlafsack Daunen</h1><p>Der Schlafsack wiegt 900 Gramm und hält bis minus fünf Grad warm.</p><p>MOCK-ID:d03-structured</p></main></body></html>'''

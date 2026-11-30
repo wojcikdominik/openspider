@@ -31,14 +31,9 @@ fn rule_six_uses_the_style_rules() {
 // `confirmed_run_against_the_mock_fills_the_suggestions`), den Dialog prüfen Vitest `features/ai/suggestions/run.test.tsx`
 // und Playwright `e2e/ai-suggestions/suggestions.spec.ts`.
 
-// spec: AI-070 [M4]
-// Standard-Geltungsbereich mit `Title Not Matching Content (AI)` bzw. `Meta Description Not Matching Content (AI)`
-// aus den Antworten von AI-054/AI-055 (Antwortformat von M4-D01; heute gelesen als `false` bzw. `{"value": false}`).
-#[test]
-#[ignore = "wartet auf M4-D03: Antwortformat der Fragen title-matches-content und meta-description-matches-content (AI-054/AI-055)"]
-fn default_scope_includes_ai_mismatch_filters() {
-    unimplemented!("M4-N01");
-}
+// Aufgelöst durch M4-D03 (Plan M4 E4 mit Nachtrag 28.11.2026): `default_scope_includes_ai_mismatch_filters` ist ersetzt
+// durch `questions_library.rs::default_scope_includes_ai_mismatch_filters` (Lauf der Bibliotheksfragen AI-054/AI-055 auf
+// der Fixture-Site, Antworten über `os_store::ai::suggestions::answers`; Befund zum Leser in `os-app`: Bericht d03).
 
 // Aufgelöst durch M4-N01 (Auflage C9, Plan M4 E4 mit Nachtrag 28.11.2026): `status_cell_tooltip_in_the_table` ist ersetzt
 // durch os-analyze `tabs::ai_suggestions::tests::status_columns_carry_the_hint_ids` (Hinweis-IDs an den Statusspalten der
