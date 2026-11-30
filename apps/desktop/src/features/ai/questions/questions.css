@@ -1,0 +1,19 @@
+/* Bibliotheksdialog und Fragen-Editor (M4-D06). */
+.os-ai-q-library { display:flex; flex-direction:column; gap:var(--os-size-12); min-width:0; }
+.os-ai-q-table { width:100%; border-collapse:collapse; font-size:var(--os-font-small); }
+.os-ai-q-table th, .os-ai-q-table td { text-align:left; vertical-align:top; padding:var(--os-size-4) var(--os-size-8); border-bottom:1px solid var(--os-border); }
+.os-ai-q-table p { margin:var(--os-size-4) 0 0; }
+.os-ai-q-name { font-weight:600; }
+.os-ai-q-actions { display:flex; flex-wrap:wrap; gap:var(--os-size-4); }
+.os-ai-q-footer { display:flex; align-items:center; gap:var(--os-size-8); padding-top:var(--os-size-12); }
+.os-ai-q-spacer { flex:1; }
+.os-ai-q-editor, .os-ai-q-import, .os-ai-q-export, .os-ai-q-diff { display:flex; flex-direction:column; gap:var(--os-size-8); }
+.os-ai-q-label { font-weight:600; }
+.os-ai-q-json { width:100%; box-sizing:border-box; font-family:var(--os-font-mono, monospace); font-size:var(--os-font-small); color:var(--os-text); background:var(--os-bg-surface); border:1px solid var(--os-border); padding:var(--os-size-8); resize:vertical; }
+.os-ai-q-subhead { margin:0; font-size:var(--os-font-body); }
+.os-ai-q-errors { margin:0; padding-left:var(--os-size-16); }
+.os-ai-q-error-head { margin:0; font-weight:600; }
+.os-ai-q-path { display:flex; align-items:flex-end; gap:var(--os-size-8); }
+.os-ai-q-path > :first-child { flex:1; }
+.os-ai-q-value { font-family:var(--os-font-mono, monospace); word-break:break-word; }
+.os-ai-q-active-list { margin:0; padding-left:var(--os-size-16); }
