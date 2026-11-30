@@ -101,6 +101,9 @@ fn execute(args: McpArgs) -> Result<(), McpError> {
 /// # Errors
 /// [`McpError::Usage`] bei widersprüchlichen oder unbekannten Schaltern, [`McpError::Settings`]/[`McpError::Io`]
 /// bei unlesbarer `mcp.toml`.
+///
+/// **Nur für Tests und Einbettungen ohne Schalter:** ohne Schalterquelle zeigen die Werkzeuge alle Tabs; ausgelieferte
+/// Server nutzen [`build_server_with_switch`] (Wächtertest `os-mcp/tests/ai_preview_tools_sources.rs`).
 pub fn build_server(
     args: &McpArgs,
     paths: &AppPaths,
@@ -139,10 +142,9 @@ pub fn build_server_with_switch(
         .crawl_dir
         .clone()
         .unwrap_or_else(|| paths.crawls.clone());
-    let mut ctx = ToolContext::new(crawl_dir);
+    let mut ctx = ToolContext::for_server(crawl_dir, ai_preview);
     ctx.settings_dir = paths.settings.clone();
     ctx.settings = settings;
-    ctx.ai_preview = ai_preview;
     Ok(McpServer::new(tools, permissions, ctx))
 }
 

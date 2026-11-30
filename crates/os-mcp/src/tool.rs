@@ -66,7 +66,21 @@ impl std::fmt::Debug for ToolContext {
 }
 
 impl ToolContext {
-    /// Kontext mit der Standard-Antwortgrenze von 50 000 Zeichen und ohne Sitzung.
+    /// Kontext für einen ausgelieferten Server: wie [`ToolContext::new`], die Quelle des Schalters „KI (Vorschau)“ ist
+    /// Pflichtargument (05 UI-004, Nachtrag 29.11.2026, K4-89). Produktivcode baut Kontexte nur hierüber; der Test
+    /// `os-mcp/tests/ai_preview_tools_sources.rs` wacht darüber.
+    pub fn for_server(
+        crawl_dir: PathBuf,
+        ai_preview: Arc<dyn Fn() -> os_ai::PreviewSwitch + Send + Sync>,
+    ) -> Self {
+        let mut ctx = Self::new(crawl_dir);
+        ctx.ai_preview = ai_preview;
+        ctx
+    }
+
+    /// Kontext mit der Standard-Antwortgrenze von 50 000 Zeichen und ohne Sitzung. **Nur für Tests und Einbettungen
+    /// ohne Schalter:** ohne Schalterquelle zeigt er alle Tabs (`ai_preview` = an); ausgelieferte Server nutzen
+    /// [`ToolContext::for_server`].
     pub fn new(crawl_dir: PathBuf) -> Self {
         ToolContext {
             crawl_dir,
