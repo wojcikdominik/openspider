@@ -45,7 +45,9 @@ test('Workflow-Wächter: kein einzeiliger run-Wert endet auf „:“ oder enthä
 
 const ruby = spawnSync('ruby', ['-e', 'exit 0']);
 test('Workflow-Wächter: jede Workflow-Datei ist gültiges YAML (Ruby/Psych)', { skip: ruby.error ? 'ruby nicht verfügbar – nur das Zeilenmuster geprüft' : false }, () => {
-  const script = 'require "yaml"; bad = ARGV.reject { |f| begin; YAML.load_file(f); true; rescue Psych::SyntaxError => e; warn e.message; false; end }; puts bad; exit(bad.empty? ? 0 : 1)';
+  // Ab Psych 4 (Ruby ≥ 3.1, GitHub-Runner) lädt `YAML.load_file` ohne Aliase und bräche an den Ankern der Pfadlisten
+  // (`&ui-paths`/`*ui-paths`) mit Psych::AliasesNotEnabled ab; `unsafe_load_file` liest sie wie Psych 3 (macOS: Ruby 2.6).
+  const script = 'require "yaml"; bad = ARGV.reject { |f| begin; YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(f) : YAML.load_file(f); true; rescue Psych::Exception => e; warn "#{f}: #{e.message}"; false; end }; puts bad; exit(bad.empty? ? 0 : 1)';
   const result = spawnSync('ruby', ['-e', script, ...workflows.map(name => join(dir, name))], { encoding: 'utf8' });
   assert.equal(result.status, 0, `ungültiges YAML:\n${result.stdout}\n${result.stderr}`);
 });
