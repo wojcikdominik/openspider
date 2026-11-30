@@ -437,6 +437,26 @@ pub fn export_report_with_options(
         )
     })
 }
+/// Wie [`export_report_with_options`] mit der Option „KI-Tabs ausblenden“ ([`AiTabs`]; 05 UI-004, Nachtrag
+/// 29.11.2026, K4-89).
+#[allow(clippy::too_many_arguments)]
+pub fn export_report_with_ai_tabs(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    name: &str,
+    scope: Option<&SegmentFilter>,
+    directory: &Path,
+    format: Format,
+    opts: &crate::types::WriterOptions,
+    ai_tabs: AiTabs,
+) -> Result<ReportResult, ExportError> {
+    crate::pipeline::snapshot(file, || {
+        export_report_snapshot_with_options(
+            file, cfg, name, scope, directory, format, opts, ai_tabs,
+        )
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn export_report_snapshot_with_options(
     file: &CrawlFile,

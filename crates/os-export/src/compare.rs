@@ -792,8 +792,10 @@ pub fn save_report_with_options(
             return save_crawl_changes(comparison, def, None, out_dir, format, cancel, opts);
         }
     }
+    // Übrige Reports für den Current-Crawl, mit dem Schalter des Vergleichs (05 UI-004, Nachtrag 29.11.2026, K4-89).
     let current = comparison.current();
-    crate::reports::save_report_with_options(
+    crate::reports::save_report_in_with_options(
+        &tabs_of(&current.file, &current.config, comparison.hides_ai_tabs()),
         &current.file,
         &current.config,
         name,
@@ -842,7 +844,8 @@ pub fn save_report_in_segment_with_options(
     }
     let current = comparison.current();
     if !report_catalog::resolve(name).is_ok_and(|d| d.kind == ReportKind::CrawlOverview) {
-        return crate::segment::export_report_with_options(
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter des Vergleichs auch für die übrigen Reports im Segment.
+        return crate::segment::export_report_with_ai_tabs(
             &current.file,
             &current.config,
             name,
@@ -850,6 +853,7 @@ pub fn save_report_in_segment_with_options(
             out_dir,
             format,
             opts,
+            crate::pipeline::AiTabs::hidden_if(comparison.hides_ai_tabs()),
         );
     }
     // Filter rows and aggregate summary rows must see the same segment on both sides.
