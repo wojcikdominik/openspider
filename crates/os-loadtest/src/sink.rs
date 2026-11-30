@@ -156,63 +156,69 @@ mod tests {
         }
     }
 
-    // spec: PERF-003
-    #[test]
-    fn every_batch_takes_at_least_the_delay_and_reaches_the_inner_sink() {
-        let inner = Count::default();
-        let seen = Arc::clone(&inner.0);
-        let mut slow = SlowSink::new(Box::new(inner), Duration::from_millis(30));
-        let counter = slow.batch_counter();
-        let started = Instant::now();
-        let before = diag_snapshot();
-        for _ in 0..4 {
-            slow.write(WriteBatch::default()).unwrap();
-        }
-        // DIAG-Zähler: Aufrufe und gewartete Zeit (andere Tests dürfen parallel dazuzählen, daher mindestens)
-        let after = diag_snapshot();
-        assert!(after[1].1 >= before[1].1 + 4, "{before:?} {after:?}");
-        assert!(
-            after[0].1 >= before[0].1 + 4 * 30_000_000,
-            "{before:?} {after:?}"
-        );
-        assert!(
-            started.elapsed() >= Duration::from_millis(120),
-            "{:?}",
-            started.elapsed()
-        );
-        assert_eq!(*seen.lock().unwrap(), 4);
-        assert_eq!(counter.load(Ordering::Relaxed), 4);
-        // Checkpoints sind nicht verlangsamt
-        let t = Instant::now();
-        slow.checkpoint().unwrap();
-        assert!(t.elapsed() < Duration::from_millis(30));
-    }
+    /// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+    /// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+    mod zeitbudget {
+        use super::*;
 
-    // spec: PERF-003
-    #[test]
-    fn the_factory_wraps_the_real_sqlite_sink_and_applies_the_delay() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("f.ospider");
-        crate::engine::create_crawl_file(&path, StorageProfile::Balanced).unwrap();
-        let clock: Arc<dyn Clock> = Arc::new(os_model::SystemClock);
-        let factory =
-            tuned_sink_factory(Some(Duration::from_millis(40)), Some(5_000), clock.clone());
-        let mut sink = factory(&path, StorageProfile::Balanced).unwrap();
-        let t = Instant::now();
-        sink.write(WriteBatch::default()).unwrap();
-        assert!(
-            t.elapsed() >= Duration::from_millis(40),
-            "{:?}",
-            t.elapsed()
-        );
-        sink.checkpoint().unwrap();
-        drop(sink);
-        // ohne Verzögerung und ohne Pragma: der Standard der Engine
-        let mut plain =
-            tuned_sink_factory(None, None, clock)(&path, StorageProfile::Balanced).unwrap();
-        let t = Instant::now();
-        plain.write(WriteBatch::default()).unwrap();
-        assert!(t.elapsed() < Duration::from_millis(40));
+        // spec: PERF-003
+        #[test]
+        fn every_batch_takes_at_least_the_delay_and_reaches_the_inner_sink() {
+            let inner = Count::default();
+            let seen = Arc::clone(&inner.0);
+            let mut slow = SlowSink::new(Box::new(inner), Duration::from_millis(30));
+            let counter = slow.batch_counter();
+            let started = Instant::now();
+            let before = diag_snapshot();
+            for _ in 0..4 {
+                slow.write(WriteBatch::default()).unwrap();
+            }
+            // DIAG-Zähler: Aufrufe und gewartete Zeit (andere Tests dürfen parallel dazuzählen, daher mindestens)
+            let after = diag_snapshot();
+            assert!(after[1].1 >= before[1].1 + 4, "{before:?} {after:?}");
+            assert!(
+                after[0].1 >= before[0].1 + 4 * 30_000_000,
+                "{before:?} {after:?}"
+            );
+            assert!(
+                started.elapsed() >= Duration::from_millis(120),
+                "{:?}",
+                started.elapsed()
+            );
+            assert_eq!(*seen.lock().unwrap(), 4);
+            assert_eq!(counter.load(Ordering::Relaxed), 4);
+            // Checkpoints sind nicht verlangsamt
+            let t = Instant::now();
+            slow.checkpoint().unwrap();
+            assert!(t.elapsed() < Duration::from_millis(30));
+        }
+
+        // spec: PERF-003
+        #[test]
+        fn the_factory_wraps_the_real_sqlite_sink_and_applies_the_delay() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("f.ospider");
+            crate::engine::create_crawl_file(&path, StorageProfile::Balanced).unwrap();
+            let clock: Arc<dyn Clock> = Arc::new(os_model::SystemClock);
+            let factory =
+                tuned_sink_factory(Some(Duration::from_millis(40)), Some(5_000), clock.clone());
+            let mut sink = factory(&path, StorageProfile::Balanced).unwrap();
+            let t = Instant::now();
+            sink.write(WriteBatch::default()).unwrap();
+            assert!(
+                t.elapsed() >= Duration::from_millis(40),
+                "{:?}",
+                t.elapsed()
+            );
+            sink.checkpoint().unwrap();
+            drop(sink);
+            // ohne Verzögerung und ohne Pragma: der Standard der Engine
+            let mut plain =
+                tuned_sink_factory(None, None, clock)(&path, StorageProfile::Balanced).unwrap();
+            let t = Instant::now();
+            plain.write(WriteBatch::default()).unwrap();
+            assert!(t.elapsed() < Duration::from_millis(40));
+        }
     }
 
     #[test]
