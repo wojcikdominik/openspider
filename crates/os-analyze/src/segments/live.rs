@@ -1,5 +1,5 @@
 //! Headless change-feed observer. The app uses its existing read pool/write queue instead.
-use super::{live_snapshot, reassign, reassign_urls, SegmentError};
+use super::{live_snapshot, reassign_current, reassign_urls_current, SegmentError};
 use os_model::CancelToken;
 use os_store::{CrawlFile, OpenMode};
 use std::{
@@ -73,15 +73,15 @@ fn refresh(
     if previous == Some(&(snapshot.fingerprint.clone(), snapshot.sequence)) {
         return Ok(None);
     }
-    let cfg = file.config()?;
+    // Rules are read under the write lock inside the assignment (CRAWL-134, Nachtrag 29.11.2026 (1)).
     let incremental = previous.is_some_and(|(fingerprint, seq)| {
         fingerprint == &snapshot.fingerprint && snapshot.sequence >= *seq
     }) && !snapshot.changed.is_empty()
         && snapshot.changed.len() <= 4096;
     if incremental && os_store::queries::change_seq(file.conn())? == snapshot.sequence {
-        reassign_urls(file, &cfg, &snapshot.changed, cancel)?;
+        reassign_urls_current(file, &snapshot.changed, cancel)?;
     } else {
-        reassign(file, &cfg, cancel)?;
+        reassign_current(file, cancel)?;
     }
     let sequence = file
         .get_meta("segments.assignment_seq")?
