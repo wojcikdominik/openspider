@@ -43,15 +43,10 @@ fn missing_model_is_reported_like_integ_160() {
     panic!("Oberfläche der Modellwahl (AI-010, INTEG-160)");
 }
 
-// spec: AI-011
-// Spalte `<Q> Model` zeigt das tatsächlich verwendete Modell, `<Q> Source = self-reported` im Ersatzweg; die
-// Kostenspalte verwendet den Preis des genutzten Endpunkts (Protokoll `Endpoint = decisions` bzw. `responses`). Daten:
-// `TaskPlan::model_ref`, `uses_decisions_api` (geprüft).
-#[test]
-#[ignore = "wartet auf M4-D02a: Ergebnisspalten <Q> Model und <Q> Source (AI-036)"]
-fn result_columns_show_the_used_model_and_endpoint_price() {
-    panic!("Lauf mit gpt-6-luna in decision und suggest-title gegen ai-mock");
-}
+// Platzhalter zu AI-011 gelöscht von M4-D02a (Plan M4 E4, Rumpf `panic!`): `<Q> Model`/`<Q> Source` und der Endpunkt der Protokollzeile prüft
+// `os-app` `commands::ai_decisions::tests::fixture_site_with_the_five_questions` (Lauf gegen den ai-mock, Tab „AI
+// Decisions“); den Ersatzweg (`self-reported`) prüfen `acceptance_d01_fallback` bzw. die Spalten
+// `os_analyze::tabs::ai_decisions` (Bericht `docs/plan/M4-reports/d02a.md`).
 
 // spec: INTEG-162 [M4]
 // Chat-Prompt über den Anthropic-Mock → `max_tokens = 6144` ohne `thinking`; über OpenAI Responses
