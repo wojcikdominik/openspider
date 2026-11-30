@@ -22,6 +22,30 @@ pub struct AiConfig {
     /// Option „KI-Eingaben speichern“ (08 AI-032, Nachtrag K4-24; M4-D05): Standard an, wirkt nur mit Schalter
     /// „KI (Vorschau)“; die Engine legt dann je interner HTML-Seite mit Status 200 die aufbereiteten Eingaben ab.
     pub store_inputs: DefaultOn,
+    /// Schwellwerte je Frage-`id` (08 AI-037 „Teil von Profil und Crawl-Datei“, Klärung K4-72; M4-D02a): Vorrang vor
+    /// `thresholds` der Definition, auch für Systemfragen (deren Definition nicht im Profil steht). Fehlende Felder
+    /// gelten aus der Definition bzw. den Standardwerten aus AI-037. Leer wird nicht geschrieben.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub thresholds: BTreeMap<String, QuestionThresholds>,
+}
+
+/// Schwellwerte einer Frage im Profil (08 AI-037; M4-D02a). Jedes Feld ist optional; ein fehlendes Feld lässt den Wert
+/// der Definition bzw. den Standardwert gelten.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct QuestionThresholds {
+    /// `predicate`: `<Q> = true` bei Wahrscheinlichkeit ≥ `true_at` (Standard 0,5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub true_at: Option<f64>,
+    /// `predicate`: Unsicherheitsband `[von, bis)` (Standard `[0.35, 0.65]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uncertain: Option<[f64; 2]>,
+    /// `choice` (und `score`): `Low Confidence` bei Konfidenz < Wert (Standard 0,6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub low_confidence_below: Option<f64>,
+    /// `score`: Filter `Below Threshold` bei Score < Wert (ohne Wert kein Filter).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub below: Option<f64>,
 }
 
 /// Wahrheitswert mit Standard „an“ (für additive Profiloptionen, deren Standard nicht `false` ist; M4-D05).
