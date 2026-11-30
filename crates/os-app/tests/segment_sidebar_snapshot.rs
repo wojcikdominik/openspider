@@ -5,10 +5,16 @@
 //!
 //! Nicht deterministisch: Ein Haken zwischen zwei Abfragen der Statistik bräuchte einen Eingriff in den Lese-Pool
 //! (`pool.rs`) oder in `os_analyze::segments::statistics`. Bester Test ohne fremde Dateien: Eine zweite Verbindung
-//! ordnet ununterbrochen abwechselnd mit vertauschten Regeln zu („A“ = `/products/`, „B“ = `/guides/` und umgekehrt; je
-//! Stand gleiche Summe, Mischung zweier Stände nicht), während die Seitenleiste wiederholt abgefragt wird. Mit
-//! Schnappschuss kann keine Abfrage gemischt sein (Richtung „grün“ deterministisch); ohne ist eine Mischung sehr
-//! wahrscheinlich, aber nicht sicher.
+//! ordnet ununterbrochen abwechselnd nach zwei Regelsätzen mit **verschiedenen Segmentnamen** zu („A“/„B“ und „C“/„D“,
+//! je `/products/` und `/guides/`; Regeln, Definitionen und Zuordnung in einem Commit), während die Seitenleiste
+//! abgefragt wird. Ein Aufruf liest die Definitionen (Namen) am Anfang und die Zähler je Name am Ende, dazwischen liegt
+//! die Issue-Zählung, die den größten Teil des Aufrufs ausmacht. Ohne Schnappschuss wechselt der Stand in dieser Zeit
+//! mit hoher Wahrscheinlichkeit (Dauerschreiber, viele Commits je Aufruf): dann zählt der Aufruf die alten Namen gegen
+//! die neue Zuordnung, die Summe stimmt nicht. Mit Schnappschuss kann kein Aufruf gemischt sein (Richtung „grün“
+//! deterministisch).
+//!
+//! Frühere Fassung (Commit f26cfd48): vertauschte Regeln bei gleichen Namen; ein Fehlbefund brauchte einen Commit
+//! genau zwischen zwei Segmentabfragen (Zeitfenster von Millisekunden) und deshalb 200 Aufrufe – in der CI 283–398 s.
 //! Fixture: `tests/fixtures/ai/site/` (Host `ai.test`).
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
 #[path = "ai_run_support.rs"]
@@ -24,8 +30,9 @@ use os_store::{CrawlFile, OpenMode};
 use serde_json::json;
 use support::*;
 
-/// Abfragen der Seitenleiste je Lauf.
-const CALLS: usize = 200;
+/// Abfragen der Seitenleiste je Lauf. Ein Aufruf kostet im Testprofil rund 1,5 s (Mini) bis 2 s (CI); gegen den Stand
+/// ohne Schnappschuss ist etwa jeder zweite Aufruf ein Fehlbefund (Messung im Bericht `fix-sidebar-snapshot-test`).
+const CALLS: usize = 10;
 
 fn segment(name: &str, contains: &str) -> SegmentConfig {
     SegmentConfig {
@@ -40,10 +47,10 @@ fn segment(name: &str, contains: &str) -> SegmentConfig {
         }],
     }
 }
-fn rules(a: &str, b: &str) -> CrawlConfig {
+fn rules(names: [&str; 2], a: &str, b: &str) -> CrawlConfig {
     let mut cfg = CrawlConfig::default();
     cfg.analysis.auto_at_end = false;
-    cfg.segments.list = vec![segment("A", a), segment("B", b)];
+    cfg.segments.list = vec![segment(names[0], a), segment(names[1], b)];
     cfg
 }
 
@@ -62,8 +69,9 @@ fn internal(path: &Path) -> u64 {
 async fn sidebar_counts_come_from_one_assignment_while_another_connection_reassigns() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(&dir.path().join("home"));
-    let first = rules("/products/", "/guides/");
-    let second = rules("/guides/", "/products/");
+    // Zwei Stände mit derselben Summe, aber verschiedenen Namen und vertauschten Regeln.
+    let first = rules(["A", "B"], "/products/", "/guides/");
+    let second = rules(["C", "D"], "/guides/", "/products/");
     let path = crawled(dir.path(), &first).await;
     {
         let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
@@ -73,7 +81,7 @@ async fn sidebar_counts_come_from_one_assignment_while_another_connection_reassi
     let total = internal(&path);
     open_in(&app, &path);
 
-    // Zweite Verbindung: ordnet abwechselnd mit vertauschten Regeln zu (Regeln und Zuordnung in einem Commit).
+    // Zweite Verbindung: ordnet abwechselnd nach beiden Ständen zu (Regeln und Zuordnung in einem Commit).
     let stop = Arc::new(AtomicBool::new(false));
     let commits = Arc::new(AtomicU64::new(0));
     let writer = {
