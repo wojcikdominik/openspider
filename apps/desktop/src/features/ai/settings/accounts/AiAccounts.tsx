@@ -7,15 +7,17 @@ import { useT } from "../../../../i18n";
 import { Button, Dialog, DialogFooter, Tabs } from "../../../../ui/primitives";
 import { useAiPreview } from "../../preview";
 import { AccountPanel } from "./AccountPanel";
-import { PROVIDERS, reloadAccounts, useAccounts, type Provider } from "./api";
+import { PROVIDERS, reloadAccounts, useAccounts, type ModelView, type Provider } from "./api";
 import { CapabilityMatrix } from "./CapabilityMatrix";
 import { PricesTable } from "./PricesTable";
 import { PROVIDER_NAME, statusText } from "./status";
 
+const NO_MODELS: ModelView[] = [];
+
 /** Schaltflächen und Dialoge „Fähigkeiten“ und „Preise“. */
 export function ProviderTools() {
   const t = useT();
-  const models = useAccounts((s) => s.view?.models ?? []);
+  const models = useAccounts((s) => s.view?.models ?? NO_MODELS);
   const [open, setOpen] = useState<"capabilities" | "prices" | null>(null);
   const close = () => setOpen(null);
   return (
