@@ -3,12 +3,15 @@
 //! Regel (1) und (2): Schreibt eine zweite Verbindung, während Voranschlag bzw. Lauf an der Schreibsperre warten, eine
 //! neue Segmentregel fest, verwenden beide diese Regel, und die Konfiguration enthält danach die neue Regel.
 //!
-//! Fixture-Site `tests/fixtures/ai/site/` (Host `ai.test`), ai-mock aus `os-testsite`. Busy-Handler auf der Verbindung
-//! der Schreibwarteschlange (wie `acceptance_fix_segment_busy_rules.rs`), unmittelbar vor dem Aufruf gesetzt.
+//! Fixture-Site `tests/fixtures/ai/site/` (Host `ai.test`), ai-mock aus `os-testsite`. Tor (Busy-Handler) auf der
+//! Verbindung der Schreibwarteschlange über `acceptance_fix_segment_busy_rules_gate`: Entfernt die App das Tor vor dem
+//! Aufruf (Speichern von View-Fakten), ist das nachgewiesen und der Versuch wird mit frischem Crawl wiederholt (höchstens
+//! drei Versuche); ein Fehler bei sitzendem Tor bleibt ein Fehler.
 // acceptance: independent
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
 
 mod acceptance_d05_support;
+mod acceptance_fix_segment_busy_rules_gate;
 #[path = "../../os-analyze/tests/acceptance_fix_segment_busy_rules_support/mod.rs"]
 mod support;
 
@@ -18,11 +21,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use acceptance_d05_support::*;
+use acceptance_fix_segment_busy_rules_gate::{gated, Attempt};
 use os_model::CrawlConfig;
 use serde_json::{json, Value};
-use support::{
-    assert_rules, hold, hold_timed, install_gate, segment, snapshot, write_rules, Gate, Writer,
-};
+use support::{assert_rules, hold_timed, segment, snapshot, write_rules, Gate, Writer};
 
 const QUESTION: &str = "fix-segment-busy-rules";
 
@@ -122,21 +124,8 @@ async fn settled(path: &std::path::Path) {
     }
 }
 
-async fn gate_on_write_queue(h: &Home) -> Arc<Gate> {
-    let key = h.app.sessions().current(&window()).unwrap().key;
-    // Vorher alle Aufträge der Schreibwarteschlange abarbeiten (das Speichern von View-Caches setzt den Busy-Handler der
-    // Verbindung zurück, siehe Bericht erste Runde).
-    h.app
-        .write_queue()
-        .submit_file(&key, |_| Ok(()))
-        .await
-        .unwrap();
-    h.app
-        .write_queue()
-        .submit_file(&key, |f| Ok(install_gate(f.conn())))
-        .await
-        .unwrap()
-}
+/// Höchstzahl der Versuche, falls die App das Tor vor dem Aufruf entfernt (siehe `acceptance_fix_segment_busy_rules_gate`).
+const ATTEMPTS: usize = 3;
 
 async fn join<T: Send + 'static>(handle: std::thread::JoinHandle<T>) -> T {
     tokio::task::spawn_blocking(move || handle.join().unwrap())
@@ -160,29 +149,46 @@ fn guides_in_scope(path: &std::path::Path) -> BTreeSet<String> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn estimate_uses_the_rule_committed_while_it_waited() {
     let _s = serial().await;
-    let mock = Mock::start().await;
-    let (h, path, _site) = crawled(&mock, Questions::Segment).await;
-    assert_rules(&path, &[("Wechsel", "/products/")], "Ausgangslage");
+    for attempt in 1..=ATTEMPTS {
+        let mock = Mock::start().await;
+        let (h, path, _site) = crawled(&mock, Questions::Segment).await;
+        assert_rules(&path, &[("Wechsel", "/products/")], "Ausgangslage");
+        let key = h.app.sessions().current(&window()).unwrap().key;
 
-    let gate = gate_on_write_queue(&h).await;
-    let holder = hold(&path, new_rule(), gate.clone());
-    let estimate = try_call(&h.app, "ai.costEstimate", Value::Null).await;
-    gate.finish();
-    join(holder).await;
-
-    let estimate = estimate.unwrap_or_else(|e| panic!("ai.costEstimate: {e:?}"));
-    assert_rules(
-        &path,
-        &[("Wechsel", "/guides/")],
-        "Voranschlag nach dem Warten",
-    );
-    let expected = guides_in_scope(&path);
-    assert!(!expected.is_empty());
-    assert_eq!(
-        estimate_items(&estimate),
-        expected.len() as u64,
-        "Voranschlag zählt die Seiten des Segments nach der neuen Regel: {estimate}"
-    );
+        let estimate = match gated(
+            &h.app,
+            &key,
+            &path,
+            new_rule(),
+            try_call(&h.app, "ai.costEstimate", Value::Null),
+        )
+        .await
+        {
+            Attempt::GateLost => {
+                println!(
+                    "Versuch {attempt}: Tor vor dem Aufruf von der App entfernt, Versuch ungültig"
+                );
+                continue;
+            }
+            Attempt::Valid(result, _) => {
+                result.unwrap_or_else(|e| panic!("ai.costEstimate: {e:?}"))
+            }
+        };
+        assert_rules(
+            &path,
+            &[("Wechsel", "/guides/")],
+            "Voranschlag nach dem Warten",
+        );
+        let expected = guides_in_scope(&path);
+        assert!(!expected.is_empty());
+        assert_eq!(
+            estimate_items(&estimate),
+            expected.len() as u64,
+            "Voranschlag zählt die Seiten des Segments nach der neuen Regel: {estimate}"
+        );
+        return;
+    }
+    panic!("in {ATTEMPTS} Versuchen hat die App das Tor jedes Mal vor dem Aufruf entfernt");
 }
 
 // spec: AI-020 [M4]
@@ -190,23 +196,32 @@ async fn estimate_uses_the_rule_committed_while_it_waited() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn run_uses_the_rule_committed_while_it_waited() {
     let _s = serial().await;
-    let mock = Mock::start().await;
-    let (h, path, _site) = crawled(&mock, Questions::Segment).await;
+    for attempt in 1..=ATTEMPTS {
+        let mock = Mock::start().await;
+        let (h, path, _site) = crawled(&mock, Questions::Segment).await;
+        let key = h.app.sessions().current(&window()).unwrap().key;
 
-    let before = mock.decisions().len();
-    let gate = gate_on_write_queue(&h).await;
-    let holder = hold(&path, new_rule(), gate.clone());
-    let result = run_ai(&h.app, true).await;
-    gate.finish();
-    join(holder).await;
-
-    result.unwrap_or_else(|e| panic!("ai.decisionsRun: {e:?}"));
-    assert_rules(&path, &[("Wechsel", "/guides/")], "Lauf nach dem Warten");
-    assert_eq!(
-        sent_urls(&mock, before),
-        guides_in_scope(&path),
-        "gesendet werden die Seiten des Segments nach der neuen Regel"
-    );
+        let before = mock.decisions().len();
+        match gated(&h.app, &key, &path, new_rule(), run_ai(&h.app, true)).await {
+            Attempt::GateLost => {
+                println!(
+                    "Versuch {attempt}: Tor vor dem Aufruf von der App entfernt, Versuch ungültig"
+                );
+                continue;
+            }
+            Attempt::Valid(result, _) => {
+                result.unwrap_or_else(|e| panic!("ai.decisionsRun: {e:?}"));
+            }
+        }
+        assert_rules(&path, &[("Wechsel", "/guides/")], "Lauf nach dem Warten");
+        assert_eq!(
+            sent_urls(&mock, before),
+            guides_in_scope(&path),
+            "gesendet werden die Seiten des Segments nach der neuen Regel"
+        );
+        return;
+    }
+    panic!("in {ATTEMPTS} Versuchen hat die App das Tor jedes Mal vor dem Aufruf entfernt");
 }
 
 /// Messung zu Punkt 4 des Auftrags (keine Spec-Erwartung, daher `#[ignore]`): Voranschlag mit einer Frage ohne bzw. mit
