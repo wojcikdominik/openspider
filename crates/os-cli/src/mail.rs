@@ -8,6 +8,8 @@ pub async fn notify_global(dir: &Path, outcome: &Outcome, rep: &Reporter) {
     let Ok(settings) = os_model::settings::AppSettings::load(dir) else {
         return;
     };
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ der App-Einstellungen zum Zeitpunkt des Versands.
+    let hide_ai = !os_ai::PreviewSwitch::from_settings(&settings).is_on();
     let policy = os_sched::mail::Policy {
         on_success: settings.accounts.notify_on_success,
         on_failure: settings.accounts.notify_on_failure,
@@ -40,7 +42,7 @@ pub async fn notify_global(dir: &Path, outcome: &Outcome, rep: &Reporter) {
             outcome
                 .crawl_path
                 .as_ref()
-                .and_then(|p| os_analyze::mail_completion(p, None, false, false).ok())
+                .and_then(|p| os_analyze::mail_completion_with(p, None, false, false, hide_ai).ok())
         })
         .and_then(|v| serde_json::from_value::<os_sched::mail::Completion>(v).ok());
     let mut completion = completion.unwrap_or_default();
@@ -70,5 +72,7 @@ pub fn capture_before_discard(dir: &Path, path: &Path) -> Option<serde_json::Val
     {
         return None;
     }
-    os_analyze::mail_completion(path, None, false, false).ok()
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ der App-Einstellungen.
+    let hide_ai = !os_ai::PreviewSwitch::from_settings(&settings).is_on();
+    os_analyze::mail_completion_with(path, None, false, false, hide_ai).ok()
 }

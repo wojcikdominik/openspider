@@ -1,0 +1,6 @@
+Einleitung ohne H1 (missing_h1, 08 AI-123).
+
+## Seiten
+
+- [Seite](/seite.html): vorhanden
+- [Fehlt](/fehlt.html): 404, nicht im Crawl

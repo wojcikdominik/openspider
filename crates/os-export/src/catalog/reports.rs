@@ -28,6 +28,10 @@ pub enum ReportRequirement {
     OrphanSourceAvailable,
     /// Ein geöffneter Vergleich zweier Crawls (OUT-154); ohne ihn bleibt der Report leer (Kopfzeile, Warnung).
     Comparison,
+    /// Eine gespeicherte Auswertung „Zugriff der KI-Crawler“ (08 AI-121) in der Crawl-Datei; ohne sie bleibt der Report
+    /// `AI:AI Crawler Access` leer (Kopfzeile, Warnung; 06 OUT-194, Nachtrag 29.11.2026, Klärung K4-79). In Release 1.1
+    /// wertet nur die App aus.
+    AiCrawlerAccessEvaluated,
 }
 
 /// Art des Reports (Zuordnung zur Umsetzung).

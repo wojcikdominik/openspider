@@ -41,10 +41,10 @@ pub fn load(app: &App) -> Result<McpSettings, CmdError> {
 }
 pub fn server(app: &App, settings: McpSettings) -> Result<McpServer, CmdError> {
     let permissions = Permissions::resolve(&[], false, &settings).map_err(error)?;
-    let mut ctx = ToolContext::new(crate::runtime::info::effective_crawls_dir(
-        &app.settings_snapshot(),
-        app.config(),
-    ));
+    let mut ctx = ToolContext::for_server(
+        crate::runtime::info::effective_crawls_dir(&app.settings_snapshot(), app.config()),
+        ai_preview(app),
+    );
     if let Ok(exe) = std::env::current_exe() {
         ctx.sql_worker = Some((
             exe.with_file_name(if cfg!(windows) {
@@ -71,6 +71,17 @@ pub fn server(app: &App, settings: McpSettings) -> Result<McpServer, CmdError> {
         permissions,
         ctx,
     ))
+}
+/// Schalterquelle für [`ToolContext::ai_preview`]: Tab-Listen der Werkzeuge nach dem Schalter „KI (Vorschau)“ der
+/// laufenden App zum Zeitpunkt des Aufrufs (dieselbe Quelle wie `commands::ai_preview::switch`; 05 UI-004, Nachtrag
+/// 29.11.2026, K4-89); App beendet: aus.
+fn ai_preview(app: &App) -> std::sync::Arc<dyn Fn() -> os_ai::PreviewSwitch + Send + Sync> {
+    let weak = app.downgrade();
+    std::sync::Arc::new(move || {
+        weak.upgrade().map_or(os_ai::PreviewSwitch::OFF, |app| {
+            os_ai::PreviewSwitch::from_settings(&app.settings_snapshot())
+        })
+    })
 }
 pub fn token(app: &App, state: &mut State) -> Result<TokenStore, CmdError> {
     if let Some(token) = &state.token {
@@ -205,5 +216,32 @@ pub fn enrich_settings(dir: &std::path::Path, dto: &mut AppSettingsDto) {
                     .collect(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod ai_preview_tests {
+    use super::*;
+
+    // spec: UI-004 [M4]
+    // Nachtrag 29.11.2026 (K4-89): Der MCP-Server der App liest den Schalter „KI (Vorschau)“ bei jedem Aufruf aus den
+    // Einstellungen der laufenden App (Standard aus); ein Wechsel über `settings.set` wirkt ohne Neustart des Servers.
+    #[tokio::test]
+    async fn the_in_app_server_follows_the_switch_of_the_running_app() {
+        let home = tempfile::tempdir().unwrap();
+        let app = App::new(crate::AppConfig::new(home.path())).unwrap();
+        let source = ai_preview(&app);
+        assert_eq!(source(), os_ai::PreviewSwitch::OFF);
+        for on in [true, false] {
+            app.dispatch(
+                crate::CallCtx::for_window("main"),
+                "settings.set",
+                serde_json::json!({ "patch": { "aiApp": { "previewEnabled": on } } }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(source().is_on(), on);
+        }
+        assert!(server(&app, McpSettings::default()).is_ok());
     }
 }

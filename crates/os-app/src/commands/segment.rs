@@ -401,12 +401,11 @@ fn reassign<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult
                     let count = app2
                         .write_queue()
                         .submit_file(&session.key, move |f| {
-                            // Die Regeln der Konfiguration der Datei zum Aufrufzeitpunkt (nach `config.set` sofort
-                            // gültig), nicht die Definitionen der letzten Zuordnung (`saved_config`): sonst ordnet der
-                            // Befehl direkt nach einer Regeländerung mit der alten Regel zu und schreibt sie in die
-                            // Konfiguration zurück (wie `ai_run::plan_new_run`, M4-N01 Teil 5b).
-                            let cfg = f.config().map_err(|e| failure(e.into()))?;
-                            segments::reassign_if_stale(f, &cfg, &cancel).map_err(failure)
+                            // Die Regeln der Konfiguration der Datei, gelesen unter der Schreibsperre (CRAWL-134,
+                            // Nachtrag 29.11.2026 (1)), nicht die Definitionen der letzten Zuordnung
+                            // (`saved_config`) und keine vor der Sperre gelesene Regel: sonst ordnete der Befehl mit
+                            // einer älteren Regel zu und schriebe sie in die Konfiguration zurück.
+                            segments::reassign_current_if_stale(f, &cancel).map_err(failure)
                         })
                         .await?;
                     progress.report(count, Some(count));
@@ -429,6 +428,8 @@ fn sidebar<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
         // Aufrufs): Schreibt die Live-Zuordnung dazwischen, mischt ein Aufruf sonst Zähler aus zwei Ständen, und die
         // Summe aller Segmente und „Kein Segment“ ergäbe nicht die internen URLs (CRAWL-134).
         let mut check = session.writable;
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Issue-Zähler nur über die sichtbaren Tabs.
+        let preview = super::ai_preview::switch(app);
         let rows = loop {
             let rows = app
                 .read_pool()
@@ -437,7 +438,8 @@ fn sidebar<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
                         return Ok(None);
                     }
                     let cfg = segments::saved_config(file).map_err(|e| pool_error(failure(e)))?;
-                    let stats = segments::statistics(file, &cfg, cancel)
+                    let visible = |tabs| super::ai_preview::visible_tabs(preview, tabs);
+                    let stats = segments::statistics_with_tabs(file, &cfg, &visible, cancel)
                         .map_err(|e| pool_error(failure(e)))?;
                     Ok(Some(segment_rows(stats, view)))
                 })
@@ -581,9 +583,9 @@ pub fn on_startup(app: &App) {
                 let result = app
                     .write_queue()
                     .submit_file(&key, move |file| {
-                        let cfg = file.config().map_err(|e| failure(e.into()))?;
-                        // A command may have completed assignment since the observer read
-                        // its snapshot. Check the durable completion under the write lock.
+                        // A command may have completed assignment since the observer read its snapshot. This
+                        // check only skips work; the rules and the final freshness verdict are read by `os-analyze`
+                        // under the SQLite write lock (another connection may commit a new rule meanwhile).
                         let current = segments::live_snapshot(file, 0).map_err(failure)?;
                         let fresh = if let Some(current) = current {
                             file.get_meta("segments.assignment_seq")
@@ -603,10 +605,11 @@ pub fn on_startup(app: &App) {
                                 .map_err(|e| failure(e.into()))?
                                 == seq
                         {
-                            segments::reassign_urls(file, &cfg, &ids, &Default::default())
+                            segments::reassign_urls_current(file, &ids, &Default::default())
                                 .map_err(failure)?;
                         } else {
-                            segments::reassign(file, &cfg, &Default::default()).map_err(failure)?;
+                            segments::refresh_current(file, &Default::default())
+                                .map_err(failure)?;
                         }
                         let assigned = file
                             .get_meta("segments.assignment_seq")

@@ -125,7 +125,10 @@ pub fn append_series(
     use os_store::{CrawlFile, OpenMode};
     let file = CrawlFile::open(crawl, OpenMode::ReadOnly).map_err(|e| e.to_string())?;
     let cfg = file.config().map_err(|e| e.to_string())?;
-    let tabs = os_analyze::tabs::configured_for_file(&cfg, &file);
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus misst die Zeitreihe keinen KI-Tab; eine
+    // gewählte KI-Kennzahl bleibt leer und meldet `metric '<Name>' is no longer populated` (OUT-212).
+    let tabs = os_export::pipeline::AiTabs::hidden_if(!crate::registry::preview().is_on())
+        .tabs_for(&cfg, &file);
     let job = os_export::catalog::TableJob {
         entry_name: "summary",
         tabs: &tabs,
@@ -1004,6 +1007,29 @@ pub fn run_with(task_id: &str, args: &RunArgs, hooks: &dyn TaskHooks) -> i32 {
     run.exit.code()
 }
 
+/// Daten der Abschlussmail (`os_analyze::mail_completion`) für den Schalter „KI (Vorschau)“: bei ausgeschaltetem
+/// Schalter ohne die Zeilen `<Tab> / <Filter>` der KI-Tabs in Issue- und Änderungstabelle (05 UI-004, Nachtrag
+/// 29.11.2026, K4-89; Tab-Kennung über `os_analyze::compare::is_ai_task_tab`). Schalter an: unverändert.
+pub fn completion_for(
+    preview: os_ai::PreviewSwitch,
+    mut data: serde_json::Value,
+) -> serde_json::Value {
+    if preview.is_on() {
+        return data;
+    }
+    for key in ["issues", "changes"] {
+        if let Some(rows) = data.get_mut(key).and_then(serde_json::Value::as_array_mut) {
+            rows.retain(|row| {
+                !row["name"]
+                    .as_str()
+                    .and_then(|name| name.split_once(" / "))
+                    .is_some_and(|(tab, _)| os_analyze::compare::is_ai_task_tab(tab))
+            });
+        }
+    }
+    data
+}
+
 // Additive completion hook (OUT-281 / OUT-282, K2-61).
 fn send_completion_mail(ctx: &RunCtx, task: &Task, record: &RunRecord) -> Result<(), String> {
     let dir = ctx.paths.settings.clone();
@@ -1017,6 +1043,7 @@ fn send_completion_mail(ctx: &RunCtx, task: &Task, record: &RunRecord) -> Result
     }
     let secrets = ctx.secrets.clone();
     let clock = ctx.clock.clone();
+    let preview = crate::registry::preview_in(&ctx.paths);
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1046,12 +1073,15 @@ fn send_completion_mail(ctx: &RunCtx, task: &Task, record: &RunRecord) -> Result
             None
         };
         let completion = match current {
-            Some(path) => serde_json::from_value(os_analyze::mail_completion(
-                &path,
-                previous.as_deref(),
-                task.execution.auto_compare,
-                task.export_options.as_ref().is_some_and(|o| o.skip_empty),
-            )?)
+            Some(path) => serde_json::from_value(completion_for(
+                preview,
+                os_analyze::mail_completion(
+                    &path,
+                    previous.as_deref(),
+                    task.execution.auto_compare,
+                    task.export_options.as_ref().is_some_and(|o| o.skip_empty),
+                )?,
+            ))
             .map_err(|_| "Mail-Daten ungültig".to_string())?,
             None => os_sched::mail::Completion::default(),
         };

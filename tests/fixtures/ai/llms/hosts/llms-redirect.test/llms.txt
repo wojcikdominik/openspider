@@ -1,0 +1,9 @@
+# Umgeleitete Website
+
+> Startseite mit Weiterleitung.
+
+## Seiten
+
+- [Start](/start.html)
+
+# Zweite H1

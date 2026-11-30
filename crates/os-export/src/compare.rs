@@ -152,8 +152,17 @@ pub fn crawl_overview(
     let filters = cmp(comparison.overview(cancel))?;
     let cur = comparison.current();
     let prev = comparison.previous();
-    let current = overview::build(&cur.file, &cur.config, &tabs_of(&cur.file, &cur.config))?;
-    let previous = overview::build(&prev.file, &prev.config, &tabs_of(&prev.file, &prev.config))?;
+    let hide_ai = comparison.hides_ai_tabs();
+    let current = overview::build(
+        &cur.file,
+        &cur.config,
+        &tabs_of(&cur.file, &cur.config, hide_ai),
+    )?;
+    let previous = overview::build(
+        &prev.file,
+        &prev.config,
+        &tabs_of(&prev.file, &prev.config, hide_ai),
+    )?;
     let text = |s: &str| Cell::Text(s.to_string());
     let stamp =
         |t: Option<os_model::Timestamp>| t.map_or(Cell::Empty, |t| Cell::Text(t.to_export()));
@@ -209,8 +218,15 @@ pub fn crawl_overview(
     Ok(rows)
 }
 
-fn tabs_of(file: &CrawlFile, cfg: &CrawlConfig) -> Vec<TabDef> {
-    os_analyze::tabs::configured_for_file(cfg, file)
+/// Tabs einer Seite; `hide_ai` (Schalter „KI (Vorschau)“ aus, [`Comparison::hides_ai_tabs`]) ohne die KI-Tabs
+/// (05 UI-004, Nachtrag 29.11.2026, K4-89).
+fn tabs_of(file: &CrawlFile, cfg: &CrawlConfig, hide_ai: bool) -> Vec<TabDef> {
+    let tabs = os_analyze::tabs::configured_for_file(cfg, file);
+    if hide_ai {
+        os_analyze::tabs::without_ai(tabs)
+    } else {
+        tabs
+    }
 }
 
 /// Schreibt den Crawl Overview im Vergleichsmodus; `extra` sind weitere Abschnitte (Change-Detection-Elemente, M2-C02),
@@ -305,7 +321,8 @@ fn rows_by_ids(
     ids: &RoaringBitmap,
     ctx: &ExportCtx<'_>,
 ) -> Result<Vec<IdRow>, ExportError> {
-    let tabs = tabs_of(file, cfg);
+    // Der Tab ist schon über `Comparison::resolve` aufgelöst (dort gilt der Schalter).
+    let tabs = tabs_of(file, cfg, false);
     let names = addresses(file, ids.iter())?;
     let mut sorted: Vec<(String, u32)> = names.into_iter().map(|(id, a)| (a, id)).collect();
     sorted.sort();
@@ -342,7 +359,7 @@ pub fn write_tab(
     let mapped = comparison.has_mapping();
     let cur = comparison.current();
     let prev = comparison.previous();
-    let cur_tabs = tabs_of(&cur.file, &cur.config);
+    let cur_tabs = tabs_of(&cur.file, &cur.config, comparison.hides_ai_tabs());
     let tab_def = cur_tabs.iter().find(|t| t.id == tab);
 
     let mut probe = ViewQuery::new(&tab, &filter);
@@ -775,8 +792,10 @@ pub fn save_report_with_options(
             return save_crawl_changes(comparison, def, None, out_dir, format, cancel, opts);
         }
     }
+    // Übrige Reports für den Current-Crawl, mit dem Schalter des Vergleichs (05 UI-004, Nachtrag 29.11.2026, K4-89).
     let current = comparison.current();
-    crate::reports::save_report_with_options(
+    crate::reports::save_report_in_with_options(
+        &tabs_of(&current.file, &current.config, comparison.hides_ai_tabs()),
         &current.file,
         &current.config,
         name,
@@ -825,7 +844,8 @@ pub fn save_report_in_segment_with_options(
     }
     let current = comparison.current();
     if !report_catalog::resolve(name).is_ok_and(|d| d.kind == ReportKind::CrawlOverview) {
-        return crate::segment::export_report_with_options(
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter des Vergleichs auch für die übrigen Reports im Segment.
+        return crate::segment::export_report_with_ai_tabs(
             &current.file,
             &current.config,
             name,
@@ -833,6 +853,7 @@ pub fn save_report_in_segment_with_options(
             out_dir,
             format,
             opts,
+            crate::pipeline::AiTabs::hidden_if(comparison.hides_ai_tabs()),
         );
     }
     // Filter rows and aggregate summary rows must see the same segment on both sides.

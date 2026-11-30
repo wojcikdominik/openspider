@@ -89,7 +89,17 @@ impl Tool for ListIssues {
             None => 0,
         };
 
-        let counts = views::filter_counts(&crawl.file, &crawl.cfg).map_err(view_error)?;
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus ohne die KI-Tabs.
+        let tab_defs = {
+            let all = tabs::configured_for_file(&crawl.cfg, &crawl.file);
+            if (ctx.ai_preview)().is_on() {
+                all
+            } else {
+                tabs::without_ai(all)
+            }
+        };
+        let counts =
+            views::filter_counts_in(&tab_defs, &crawl.file, &crawl.cfg).map_err(view_error)?;
         let all_rows = issues::issues_from_counts(&counts);
         let rows: Vec<&IssueRow> = all_rows
             .iter()
@@ -102,7 +112,6 @@ impl Tool for ListIssues {
             .min(rows.len());
         let end = start.saturating_add(page.limit as usize).min(rows.len());
 
-        let tab_defs = tabs::configured_for_file(&crawl.cfg, &crawl.file);
         let cfg_json = serde_json::to_value(&crawl.cfg).unwrap_or(Json::Null);
         let mut entries = Vec::with_capacity(end - start);
         let mut examples = Vec::with_capacity(end - start);

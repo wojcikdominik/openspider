@@ -219,6 +219,8 @@ async fn execute(
             let options = runner::RunOptions {
                 clock: clock.as_ref(),
                 only: only.as_deref(),
+                // M4-S02b (08 AI-121, Nachtrag 29.11.2026, K4-80): Teilschritt „AI Search“ wertet AI-121 aus.
+                registry: crate::commands::ai_search::analysis_registry,
                 ..Default::default()
             };
             let total = only.as_ref().map_or(AnalysisStep::ALL.len(), Vec::len) as u64;

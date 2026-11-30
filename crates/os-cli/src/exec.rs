@@ -861,6 +861,8 @@ async fn export_phase(
 
     let mut failures = 0u32;
     let mut files = 0usize;
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ der App-Einstellungen zum Zeitpunkt der Ausgabe.
+    let ai_tabs = ai_tabs_in(plan);
 
     if !plan.exports.is_empty() {
         let pending = !matches!(persist::read_run_state(&file), Ok(RunState::Completed));
@@ -881,9 +883,9 @@ async fn export_phase(
         rep.phase("export");
     }
 
-    // CRAWL-134: loading without --resume has no observer; analysis can change membership.
-    if let Err(error) = os_analyze::segments::refresh_if_stale(&file, &cfg, &signals.cancel_token())
-    {
+    // CRAWL-134: loading without --resume has no observer; analysis can change membership. The rules are the file's,
+    // read under the write lock (another process may have changed them since `cfg` was read).
+    if let Err(error) = os_analyze::segments::refresh_current(&file, &signals.cancel_token()) {
         rep.error(format!("Segmentzuordnung fehlgeschlagen: {error}"));
         return ExportEnd::Done {
             failures: 1,
@@ -893,7 +895,7 @@ async fn export_phase(
 
     // Initialize configured segments once; subsequent exports only consume the saved assignment.
     if !cfg.segments.list.is_empty() && matches!(file.get_meta("segments.definitions"), Ok(None)) {
-        if let Err(error) = os_analyze::segments::reassign(&file, &cfg, &signals.cancel_token()) {
+        if let Err(error) = os_analyze::segments::reassign_current(&file, &signals.cancel_token()) {
             rep.error(format!("Segmentzuordnung fehlgeschlagen: {error}"));
             return ExportEnd::Done {
                 failures: 1,
@@ -914,7 +916,7 @@ async fn export_phase(
     }
     if let (Some(batch), None) = (plan.batch, plan.segment.as_deref()) {
         if !plan.exports.is_empty() {
-            match run_batch(&file, &cfg, plan, batch, out, signals, rep) {
+            match run_batch(&file, &cfg, plan, batch, out, signals, rep, ai_tabs) {
                 Ok(n) => files += n,
                 Err(BatchEnd::Interrupted) => return ExportEnd::Interrupted,
                 Err(BatchEnd::Failed(message)) => {
@@ -935,9 +937,16 @@ async fn export_phase(
             return ExportEnd::Interrupted;
         }
         if plan.compare_with_previous || plan.explicit_previous.is_some() {
-            if let Some(result) =
-                comparison_export(&file, &cfg, item, out, plan, &signals.cancel_token(), rep)
-            {
+            if let Some(result) = comparison_export(
+                &file,
+                &cfg,
+                item,
+                out,
+                plan,
+                &signals.cancel_token(),
+                rep,
+                ai_tabs,
+            ) {
                 match result {
                     Ok(infos) => {
                         for info in infos {
@@ -954,7 +963,7 @@ async fn export_phase(
             }
         }
         if plan.segment.is_some() {
-            match run_segment_export(&file, &cfg, item, out, plan, rep) {
+            match run_segment_export(&file, &cfg, item, out, plan, rep, ai_tabs) {
                 Ok(n) => files += n,
                 Err(message) => {
                     failures += 1;
@@ -974,6 +983,7 @@ async fn export_phase(
             plan.format,
             rep,
             &plan.header_labels,
+            ai_tabs,
         ) {
             Ok(n) => files += n,
             Err(message) => {
@@ -1187,6 +1197,13 @@ fn export_crawl_paths(
     .map_err(|e| e.to_string())
 }
 
+/// Option „KI-Tabs ausblenden“ der Exporte aus dem Schalter „KI (Vorschau)“ der App-Einstellungen
+/// ([`crate::registry::preview_in`]; 05 UI-004, Nachtrag 29.11.2026, K4-89).
+fn ai_tabs_in(plan: &Plan) -> os_export::pipeline::AiTabs {
+    os_export::pipeline::AiTabs::hidden_if(!crate::registry::preview_in(&plan.paths).is_on())
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_export(
     file: &CrawlFile,
     cfg: &CrawlConfig,
@@ -1195,6 +1212,7 @@ fn run_export(
     format: Format,
     rep: &Reporter,
     labels: &std::collections::BTreeMap<String, String>,
+    ai_tabs: os_export::pipeline::AiTabs,
 ) -> Result<usize, String> {
     let opts = labeled_writer_options(cfg, labels);
     match item {
@@ -1224,22 +1242,44 @@ fn run_export(
             }
         }
         Resolved::Bulk(name) => {
-            let infos =
-                os_export::pipeline::export_bulk_with_options(file, cfg, name, out, format, &opts)
-                    .map_err(|e| e.to_string())?;
+            let infos = os_export::pipeline::export_bulk_in_with_options(
+                &ai_tabs.tabs_for(cfg, file),
+                file,
+                cfg,
+                name,
+                out,
+                format,
+                &opts,
+            )
+            .map_err(|e| e.to_string())?;
             infos.iter().for_each(|i| report_file(rep, i));
             Ok(infos.len())
         }
         Resolved::Issues => {
-            let infos = bulk_issues::export_with_options(file, cfg, out, format, &opts)
-                .map_err(|e| e.to_string())?;
+            let infos = bulk_issues::export_in_with_options(
+                &ai_tabs.tabs_for(cfg, file),
+                file,
+                cfg,
+                out,
+                format,
+                &opts,
+            )
+            .map_err(|e| e.to_string())?
+            .files;
             infos.iter().for_each(|i| report_file(rep, i));
             Ok(infos.len())
         }
         Resolved::Report(name) => {
-            let result =
-                os_export::reports::save_report_with_options(file, cfg, name, out, format, &opts)
-                    .map_err(|e| e.to_string())?;
+            let result = os_export::reports::save_report_in_with_options(
+                &ai_tabs.tabs_for(cfg, file),
+                file,
+                cfg,
+                name,
+                out,
+                format,
+                &opts,
+            )
+            .map_err(|e| e.to_string())?;
             result.files.iter().for_each(|i| report_file(rep, i));
             for w in &result.warnings {
                 rep.warn(w);
@@ -1255,6 +1295,7 @@ enum BatchEnd {
 }
 
 /// Geplante Aufgaben: alle Tabellen in einem Stapel gegen denselben Lesestand (OUT-007, OUT-012).
+#[allow(clippy::too_many_arguments)]
 fn run_batch(
     file: &CrawlFile,
     cfg: &CrawlConfig,
@@ -1263,12 +1304,13 @@ fn run_batch(
     out: &Path,
     signals: &Signals,
     rep: &Reporter,
+    ai_tabs: os_export::pipeline::AiTabs,
 ) -> Result<usize, BatchEnd> {
     let opts = labeled_writer_options(cfg, &plan.header_labels);
     if plan.explicit_previous.is_some()
         || (plan.compare_with_previous && file.get_meta("compare.latest").ok().flatten().is_some())
     {
-        return comparison_batch(file, cfg, plan, batch, out, signals, rep);
+        return comparison_batch(file, cfg, plan, batch, out, signals, rep, ai_tabs);
     }
     let selections: Vec<os_export::types::ExportSelection> = plan
         .exports
@@ -1310,13 +1352,14 @@ fn run_batch(
         crawl_name: &crawl_name,
         single_workbook: batch.single_workbook && plan.google.is_none(),
     };
-    match os_export::pipeline::export_batch_with_options(
+    match os_export::pipeline::export_batch_with_ai_tabs(
         file,
         cfg,
         &selections,
         &options,
         &mut ctx,
         &opts,
+        ai_tabs,
     ) {
         Ok(result) => {
             for info in &result.files {
@@ -1360,6 +1403,7 @@ fn run_segment_export(
     out: &Path,
     plan: &Plan,
     rep: &Reporter,
+    ai_tabs: os_export::pipeline::AiTabs,
 ) -> Result<usize, String> {
     let opts = labeled_writer_options(cfg, &plan.header_labels);
     let (kind, name) = match item {
@@ -1382,7 +1426,7 @@ fn run_segment_export(
         .transpose()
         .map_err(|e| e.to_string())?;
     let target = staging.as_ref().map(|s| s.path.as_path()).unwrap_or(out);
-    let files = os_export::segment::export_all_with_options(
+    let files = os_export::segment::export_all_with_ai_tabs(
         file,
         cfg,
         &selection,
@@ -1390,6 +1434,7 @@ fn run_segment_export(
         target,
         plan.format,
         &opts,
+        ai_tabs,
     )
     .map_err(|e| e.to_string())?;
     let mut count = 0;
@@ -1420,6 +1465,7 @@ fn run_segment_export(
 }
 
 /// Vergleichs-Tabellen verwenden die gespeicherte Zuordnung und Ergebnisse (OUT-152).
+#[allow(clippy::too_many_arguments)]
 fn comparison_export(
     file: &CrawlFile,
     cfg: &CrawlConfig,
@@ -1428,6 +1474,7 @@ fn comparison_export(
     plan: &Plan,
     cancel: &os_model::CancelToken,
     rep: &Reporter,
+    ai_tabs: os_export::pipeline::AiTabs,
 ) -> Option<Result<Vec<ExportFileInfo>, String>> {
     let opts = labeled_writer_options(cfg, &plan.header_labels);
     let format = plan.format;
@@ -1453,6 +1500,7 @@ fn comparison_export(
                     explicit_previous,
                     plan.explicit_compare_config.as_ref(),
                     cancel,
+                    ai_tabs,
                 )?;
                 let report = if let Some(scope) = scope {
                     os_export::compare::save_report_in_segment_with_options(
@@ -1483,6 +1531,7 @@ fn comparison_export(
             explicit_previous,
             plan.explicit_compare_config.as_ref(),
             cancel,
+            ai_tabs,
         )?;
         let Some((tab, filter, class)) = item.tab_parts() else {
             unreachable!()
@@ -1559,6 +1608,19 @@ fn load_comparison(
     previous: Option<&Path>,
     override_config: Option<&os_model::CompareConfig>,
     cancel: &os_model::CancelToken,
+    ai_tabs: os_export::pipeline::AiTabs,
+) -> Result<(os_analyze::compare::Comparison, os_model::CompareConfig), String> {
+    let (mut c, config) = open_comparison(file, previous, override_config, cancel)?;
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ aus → keine KI-Tabs im Vergleich.
+    c.hide_ai_tabs(ai_tabs == os_export::pipeline::AiTabs::Hide);
+    Ok((c, config))
+}
+
+fn open_comparison(
+    file: &CrawlFile,
+    previous: Option<&Path>,
+    override_config: Option<&os_model::CompareConfig>,
+    cancel: &os_model::CancelToken,
 ) -> Result<(os_analyze::compare::Comparison, os_model::CompareConfig), String> {
     if let Some(previous) = previous {
         use os_analyze::compare::{change, Comparison, CrawlSide};
@@ -1579,6 +1641,7 @@ fn load_comparison(
 }
 
 /// Scheduling verwendet dieselben Vergleichs-Tabellen auch in Arbeitsmappen (OUT-152).
+#[allow(clippy::too_many_arguments)]
 fn comparison_batch(
     file: &CrawlFile,
     cfg: &CrawlConfig,
@@ -1587,6 +1650,7 @@ fn comparison_batch(
     out: &Path,
     signals: &Signals,
     rep: &Reporter,
+    ai_tabs: os_export::pipeline::AiTabs,
 ) -> Result<usize, BatchEnd> {
     let opts = labeled_writer_options(cfg, &plan.header_labels);
     use os_export::types::TableWriter;
@@ -1597,6 +1661,7 @@ fn comparison_batch(
             plan.explicit_previous.as_deref(),
             plan.explicit_compare_config.as_ref(),
             &token,
+            ai_tabs,
         )?;
         let name = file.meta().map_err(|e| e.to_string())?.name;
         let destination = out.join(os_export::naming::file_name(
@@ -1706,13 +1771,14 @@ fn comparison_batch(
                     crawl_name: &name,
                     single_workbook: false,
                 };
-                let result = os_export::pipeline::export_batch_with_options(
+                let result = os_export::pipeline::export_batch_with_ai_tabs(
                     file,
                     cfg,
                     &[selection],
                     &options,
                     &mut ctx,
                     &opts,
+                    ai_tabs,
                 )
                 .map_err(|e| e.to_string())?;
                 for info in &result.files {

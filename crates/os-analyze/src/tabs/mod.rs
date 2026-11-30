@@ -1120,6 +1120,16 @@ pub fn filter_default_sort(tab_id: &str, filter_id: &str) -> Option<Vec<SortKey>
         })
 }
 
+/// Die Tabs ohne die KI-Tabs (AI, AI Decisions, AI Suggestions, AI Search; erkannt über die Tab-Kennung,
+/// [`crate::compare::is_ai_task_tab`]). Gemeinsame Filterung aller Ausgabewege außerhalb der App bei ausgeschaltetem
+/// Schalter „KI (Vorschau)“ (05 UI-004, Nachtrag 29.11.2026, Klärung K4-89): ohne diese Tabs fehlen auch ihre Filter,
+/// Zähler und Issues. Die Daten in der Crawl-Datei bleiben unverändert; den Schalter kennt der Aufrufer.
+pub fn without_ai(tabs: Vec<TabDef>) -> Vec<TabDef> {
+    tabs.into_iter()
+        .filter(|t| !crate::compare::is_ai_task_tab(t.id))
+        .collect()
+}
+
 /// Registry mit den konfigurierten Spalten und Filtern (OUT-009, INTEG-020).
 pub fn configured(cfg: &os_model::CrawlConfig) -> Vec<TabDef> {
     configure(cfg, None)

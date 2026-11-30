@@ -1,0 +1,8 @@
+# B Valid
+
+> Abnahme S02b, gültige Datei.
+
+## Seiten
+
+- [Start](/): Startseite
+- [A](/a.html): Seite A

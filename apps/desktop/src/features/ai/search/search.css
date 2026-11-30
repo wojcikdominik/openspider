@@ -1,0 +1,21 @@
+/* Bereich „KI-Suche“ (M4-S02): rechts neben der Tabelle des Tabs „AI Search“ (tab-eigener Bereich, wie M4-N01 C10). */
+.os-ai-search-host { flex:0 0 var(--os-size-640); min-width:0; height:100%; box-sizing:border-box; overflow:auto; background:var(--os-bg-surface); color:var(--os-text); border-left:var(--os-line) solid var(--os-border-strong); padding:var(--os-size-12); }
+.os-ai-search-host h2 { margin:0; font-size:var(--os-font-comfortable); }
+.os-ai-search { display:flex; flex-direction:column; gap:var(--os-size-16); margin-top:var(--os-size-8); }
+.os-ai-search h3 { margin:0 0 var(--os-size-4); font-size:var(--os-font-comfortable); }
+.os-ai-search h4 { margin:0 0 var(--os-size-4); }
+.os-ai-search-tokens { border:var(--os-line) solid var(--os-border); border-radius:var(--os-radius); padding:var(--os-size-8); margin:0; display:flex; flex-direction:column; gap:var(--os-size-8); }
+.os-ai-search-token-group { display:flex; flex-wrap:wrap; gap:var(--os-size-4) var(--os-size-12); align-items:center; }
+.os-ai-search-token-group-title { flex-basis:100%; color:var(--os-text-muted); }
+.os-ai-search-token { display:inline-flex; gap:var(--os-size-4); align-items:center; }
+.os-ai-search-actions, .os-ai-search-options { display:flex; flex-wrap:wrap; gap:var(--os-size-8); align-items:center; margin:var(--os-size-8) 0; }
+.os-ai-search-scroll { overflow:auto; max-width:100%; }
+.os-ai-search-table { border-collapse:collapse; width:100%; }
+.os-ai-search-table th, .os-ai-search-table td { border-bottom:var(--os-line) solid var(--os-border); padding:var(--os-size-4) var(--os-size-8); text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+.os-ai-search-table th { color:var(--os-text-muted); }
+.os-ai-search-num { text-align:right; }
+.os-ai-search-table td.os-ai-search-num { text-align:right; }
+.os-ai-search-detail { border:var(--os-line) solid var(--os-border); border-radius:var(--os-radius); padding:var(--os-size-8); }
+.os-ai-search-findings { margin:0 0 var(--os-size-8); padding-left:var(--os-size-16); }
+.os-ai-search-address { margin:0 0 var(--os-size-4); color:var(--os-text-muted); overflow-wrap:anywhere; }
+.os-ai-search-message { margin:0; color:var(--os-text); font-weight:bold; }

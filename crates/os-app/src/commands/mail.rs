@@ -396,8 +396,10 @@ fn queue_ui(app: &App, key: &crate::pool::CrawlKey, failure: Option<String>) {
     let key = key.clone();
     app.handle().spawn(async move {
         app.crawl_events().wait_barriers(&key).await;
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ zum Zeitpunkt des Versands.
+        let hide_ai = !super::ai_preview::switch(&app).is_on();
         let result = tokio::task::spawn_blocking(move || {
-            os_analyze::mail_completion(&path, None, false, false)
+            os_analyze::mail_completion_with(&path, None, false, false, hide_ai)
         })
         .await;
         match result {

@@ -120,6 +120,7 @@ async fn run_summary(
 ) -> CmdResult {
     let state = app.ext::<SummaryState>();
     let _guard = until_cancelled(state.serial.lock(), &cancel).await?;
+    let preview = super::ai_preview::switch(app);
     let cfg = (*session.config).clone();
     let context = ApiCtx {
         cfg: cfg.clone(),
@@ -135,7 +136,11 @@ async fn run_summary(
         .run_with(session.key, cancel.clone(), move |file, _token| {
             Ok(os_export::pipeline::snapshot(file, || {
                 let meta = file.meta()?;
-                let tabs = os_analyze::tabs::configured_for_file(&cfg, file);
+                // 05 UI-004, Nachtrag 29.11.2026 (K4-89): nur die sichtbaren Tabs.
+                let tabs = super::ai_preview::visible_tabs(
+                    preview,
+                    os_analyze::tabs::configured_for_file(&cfg, file),
+                );
                 let measurement = timeseries::measure(&TableJob {
                     entry_name: "Custom Crawl Overview",
                     tabs: &tabs,
@@ -222,6 +227,7 @@ fn sheets<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResul
                 Box::pin(async move {
                     let state = app.ext::<SummaryState>();
                     let _guard = until_cancelled(state.serial.lock(), &cancel).await?;
+                    let preview = super::ai_preview::switch(&app);
                     let context = ApiCtx {
                         cfg: (*session.config).clone(),
                         secrets: super::api::export_credentials(&app),
@@ -256,7 +262,13 @@ fn sheets<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResul
                                     workbook: None,
                                     skipped: Vec::new(),
                                 };
-                                let staged = target_gsheet::stage_batch(
+                                // 05 UI-004, Nachtrag 29.11.2026 (K4-89): nur die sichtbaren Tabs.
+                                let tabs = super::ai_preview::visible_tabs(
+                                    preview,
+                                    os_analyze::tabs::configured_for_file(&session.config, file),
+                                );
+                                let staged = target_gsheet::stage_batch_in(
+                                    &tabs,
                                     file,
                                     &session.config,
                                     &selections,

@@ -399,24 +399,22 @@ async fn set_wait_time(app: &App, wait: Duration) {
 }
 
 fn hold_write_lock(path: &Path, sql: &'static str, gate: Arc<Gate>) -> JoinHandle<bool> {
-    hold_write_lock_after(path, |_| {}, sql, gate)
+    hold_write_lock_with(path, move |f| f.conn().execute_batch(sql).unwrap(), gate)
 }
 
-/// Wie [`hold_write_lock`]; `before_lock` läuft auf der zweiten Verbindung unmittelbar vor `BEGIN IMMEDIATE` (z. B. eine
-/// Regeländerung), damit die Live-Zuordnung der App praktisch kein Zeitfenster hat, vor der Sperre zuzuordnen.
-fn hold_write_lock_after(
+/// Wie [`hold_write_lock`]; `in_lock` läuft auf der zweiten Verbindung innerhalb der gehaltenen Sperre (z. B. eine
+/// Regeländerung, die erst mit der Freigabe festgeschrieben wird).
+fn hold_write_lock_with(
     path: &Path,
-    before_lock: impl FnOnce(&CrawlFile) + Send + 'static,
-    sql: &'static str,
+    in_lock: impl FnOnce(&CrawlFile) + Send + 'static,
     gate: Arc<Gate>,
 ) -> JoinHandle<bool> {
     let (locked, is_locked) = mpsc::channel();
     let path = path.to_path_buf();
     let holder = std::thread::spawn(move || {
         let other = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
-        before_lock(&other);
         other.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
-        other.conn().execute_batch(sql).unwrap();
+        in_lock(&other);
         locked.send(()).unwrap();
         let released_for_waiter = gate.wait_for_waiter_or_end();
         other.conn().execute_batch("COMMIT").unwrap();
@@ -427,11 +425,6 @@ fn hold_write_lock_after(
         .expect("zweite Verbindung hält die Schreibsperre");
     holder
 }
-
-const NEW_BLOG_URL: &str = "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, \
-     folder_depth, url_length, status_code, content_type, content_class, crawl_depth, indexability) VALUES \
-     (100, 'https://shop.test/blog/b11', 'https://shop.test/blog/b11', 'https://shop.test', 1, 'done', 'link', 1, 27, \
-     200, 'text/html; charset=utf-8', 'HTML', 1, 'Indexable')";
 
 const META_WRITE: &str =
     "INSERT OR REPLACE INTO crawl_meta (key, value) VALUES ('acceptance.fix_segment_busy', 'gehalten')";
@@ -603,37 +596,52 @@ async fn reassign_waits_for_a_foreign_write_lock_released_within_the_wait_time()
     let dir = tempfile::tempdir().unwrap();
     let (app, path) = setup(dir.path()).await;
 
-    // Kriterium 3 des Nachtrags: eine zweite Verbindung ändert die Regel in der Datei („/produkt/“ → „/blog/“), hält
-    // gleich danach die Schreibsperre (und schreibt darin eine weitere Blogseite) und gibt sie frei, sobald die
-    // Zuordnung wartet.
+    // Kriterium 3 des Nachtrags: eine zweite Verbindung hält die Schreibsperre, ändert darin die Regel
+    // („/produkt/“ → „/blog/“) und gibt sie frei, sobald die Zuordnung wartet. Die wartende Neuzuordnung verwendet die
+    // mit der Freigabe festgeschriebene Regel (Regel (1), Auslegung des Orchestrators vom 30.11.2026). Bis 30.11. legte
+    // die zweite Verbindung hier eine URL ohne Änderungsfeed an – kein Produktfall (Entscheidung 30.11.2026).
     let gate = install_gate(&app).await;
-    let holder = hold_write_lock_after(
+    let holder = hold_write_lock_with(
         &path,
         |f| {
             let mut cfg = f.config().unwrap();
             cfg.segments.list = vec![rule("Shop", "Address", "/blog/")];
             f.set_config(&cfg).unwrap();
         },
-        NEW_BLOG_URL,
         gate.clone(),
     );
     let result = outcome(&app, "segment.reassign", Value::Null).await;
     gate.finish();
-    // Gewartet hat der Command oder die Live-Zuordnung vor ihm (dieselbe Schreibwarteschlange, nicht unterscheidbar);
-    // den eindeutigen Nachweis führt `segment_save_waits_for_a_foreign_write_lock_released_within_the_wait_time`.
+    // Gewartet hat der Command oder die Live-Zuordnung (dieselbe Schreibwarteschlange, nicht unterscheidbar); den
+    // eindeutigen Nachweis führt `segment_save_waits_for_a_foreign_write_lock_released_within_the_wait_time`.
     let _released_for_waiter = holder.join().unwrap();
 
     let result =
         result.unwrap_or_else(|e| panic!("Zuordnung meldet einen Fehler statt zu warten: {e:?}"));
     assert!(result["count"].as_u64().is_some(), "{result}");
-    assert_eq!(rule_values(&path), values(&[("Shop", "/blog/")]));
-    // Vollständig: die Zuordnung lief nach der Freigabe und kennt die Blogseite der zweiten Verbindung.
-    assert_eq!(
-        stored(&path),
-        BTreeMap::from([("Shop".to_string(), internal_containing(&path, "/blog/"))])
-    );
-    assert_eq!(stored(&path)["Shop"].len(), 11);
+    assert_new_rule_in_one_snapshot(&path);
     assert_consistent(&app, &path).await;
+}
+
+/// Zuordnung, Definitionen und Konfiguration in einem Schnappschuss: alle nach der Regel „Shop“ = `/blog/`.
+fn assert_new_rule_in_one_snapshot(path: &Path) {
+    snapshot(path, |f| {
+        assert_eq!(
+            rule_list_values(&f.config().unwrap().segments.list),
+            values(&[("Shop", "/blog/")]),
+            "Konfiguration"
+        );
+        assert_eq!(
+            rule_list_values(&os_analyze::segments::saved_config(f).unwrap().segments.list),
+            values(&[("Shop", "/blog/")]),
+            "Definitionen der Zuordnung"
+        );
+        assert_eq!(
+            stored_in(f),
+            BTreeMap::from([("Shop".to_string(), internal_containing_in(f, "/blog/"))]),
+            "Zuordnung nach der neuen Regel"
+        );
+    });
 }
 
 // spec: CRAWL-134
@@ -645,7 +653,7 @@ async fn segment_save_waits_for_a_foreign_write_lock_released_within_the_wait_ti
     // Speichern ordnet zu (CRAWL-134); ohne vorherige Regeländerung hat die Live-Zuordnung nichts zu tun, die
     // Schreibstelle unter der Sperre ist also allein die des Commands.
     let gate = install_gate(&app).await;
-    let holder = hold_write_lock(&path, NEW_BLOG_URL, gate.clone());
+    let holder = hold_write_lock(&path, META_WRITE, gate.clone());
     let result = call(
         &app,
         "segment.save",
@@ -662,12 +670,7 @@ async fn segment_save_waits_for_a_foreign_write_lock_released_within_the_wait_ti
         released_for_waiter,
         "die Zuordnung hat auf die Sperre gewartet"
     );
-    assert_eq!(
-        stored(&path),
-        BTreeMap::from([("Shop".to_string(), internal_containing(&path, "/blog/"))])
-    );
-    assert_eq!(stored(&path)["Shop"].len(), 11);
-    assert_eq!(rule_values(&path), values(&[("Shop", "/blog/")]));
+    assert_new_rule_in_one_snapshot(&path);
     assert_consistent(&app, &path).await;
 }
 
@@ -704,7 +707,7 @@ async fn lock_held_beyond_the_wait_time_reports_an_error_and_keeps_the_previous_
     // zuordnen und den Command zu einem Aufruf ohne Schreibzugriff machen.)
     set_wait_time(&app, Duration::from_millis(150)).await;
     let gate = Arc::new(Gate::default());
-    let holder = hold_write_lock(&path, NEW_BLOG_URL, gate.clone());
+    let holder = hold_write_lock(&path, META_WRITE, gate.clone());
     let result = call(&app, "segment.save", blog.clone()).await;
     gate.finish();
     holder.join().unwrap();

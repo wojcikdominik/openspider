@@ -179,6 +179,8 @@ fn multi<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult
                 }
             })
             .transpose()?;
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Tab-Liste wie `export.named`/`panel` nach dem Schalter „KI (Vorschau)“.
+        let preview = super::ai_preview::switch(app);
         let app = app.clone();
         let handle = app
             .clone()
@@ -234,7 +236,12 @@ fn multi<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult
                                         .as_ref()
                                         .map_or(args.single_workbook, |p| p.single_workbook),
                                 };
-                                os_export::pipeline::export_batch(
+                                let tabs = super::ai_preview::visible_tabs(
+                                    preview,
+                                    os_analyze::tabs::configured_for_file(&session.config, file),
+                                );
+                                os_export::pipeline::export_batch_in(
+                                    &tabs,
                                     file,
                                     &session.config,
                                     &items,

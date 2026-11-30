@@ -10,7 +10,7 @@ use roaring::RoaringBitmap;
 use crate::{error::ViewError, search::FilterSource, ColumnDef, ColumnKind};
 pub use live::{observe, Observer};
 pub use rules::{pending_conditions, validate, validate_file, Validation};
-pub use stats::{statistics, SegmentStats};
+pub use stats::{statistics, statistics_with_tabs, SegmentStats};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SegmentError {
@@ -45,40 +45,42 @@ pub fn preview(
     rules::evaluate(file, cfg, cancel)
 }
 
-/// Atomic replacement; cancellation or invalid rules preserve the previous assignment.
+/// Atomic replacement with the rules `cfg` given by the caller (stored as definitions and in the configuration);
+/// cancellation or invalid rules preserve the previous assignment. A caller that means "the rules stored in the file"
+/// uses [`reassign_current`]: rules read before the write lock may be older than the ones committed meanwhile.
 pub fn reassign(
     file: &CrawlFile,
     cfg: &CrawlConfig,
     cancel: &CancelToken,
 ) -> Result<Assignment, SegmentError> {
-    assign(file, cfg, cancel, None)
+    assign(file, Rules::Given(cfg), cancel, None)
+}
+/// [`reassign`] with the rules stored in the file's configuration, read under the write lock (CRAWL-134, Nachtrag
+/// 29.11.2026 (1)): never assigns with, or writes back, a rule older than the one committed when the lock is granted.
+pub fn reassign_current(
+    file: &CrawlFile,
+    cancel: &CancelToken,
+) -> Result<Assignment, SegmentError> {
+    assign(file, Rules::Stored, cancel, None)
 }
 
 /// Refresh the shared assignment after analysis or URL facts changed, before consumers read it.
 /// This also initializes assignments saved before freshness tracking was introduced.
+/// The freshness check runs under the write lock, like the assignment itself.
 pub fn refresh_if_stale(
     file: &CrawlFile,
     cfg: &CrawlConfig,
     cancel: &CancelToken,
 ) -> Result<(), SegmentError> {
-    let Some(snapshot) = live_snapshot(file, 0)? else {
-        return Ok(());
-    };
-    if file.get_meta("segments.assignment_fingerprint")?.as_deref()
-        != Some(snapshot.fingerprint.as_str())
-        || file.get_meta("segments.assignment_seq")?.as_deref()
-            != Some(snapshot.sequence.to_string().as_str())
-    {
-        reassign(file, cfg, cancel)?;
-    }
-    Ok(())
+    refresh(file, Rules::Given(cfg), cancel)
 }
-/// [`refresh_if_stale`] with the rules stored in the file's crawl configuration now – the rules a consumer must use right
+/// [`refresh_if_stale`] with the rules stored in the file's crawl configuration – the rules a consumer must use right
 /// after a configuration change (`config.set` writes the configuration, the live observer reassigns later). Unlike
-/// [`saved_config`], whose segments are the definitions of the last assignment, this never restores older rules.
+/// [`saved_config`], whose segments are the definitions of the last assignment, this never restores older rules. Rules
+/// and freshness are read after the write lock is granted, so a rule committed by another connection while this call
+/// waited is the one used.
 pub fn refresh_current(file: &CrawlFile, cancel: &CancelToken) -> Result<(), SegmentError> {
-    let cfg = file.config()?;
-    refresh_if_stale(file, &cfg, cancel)
+    refresh(file, Rules::Stored, cancel)
 }
 /// Idempotent reassignment for `segment.reassign` (additive, K2-61): recomputes only when URL facts, analysis results or
 /// the definitions changed (see [`refresh_if_stale`]); returns the number of evaluated (internal) URLs.
@@ -88,6 +90,17 @@ pub fn reassign_if_stale(
     cancel: &CancelToken,
 ) -> Result<u64, SegmentError> {
     refresh_if_stale(file, cfg, cancel)?;
+    internal_count(file)
+}
+/// [`reassign_if_stale`] with the rules stored in the file, read under the write lock (see [`refresh_current`]).
+pub fn reassign_current_if_stale(
+    file: &CrawlFile,
+    cancel: &CancelToken,
+) -> Result<u64, SegmentError> {
+    refresh_current(file, cancel)?;
+    internal_count(file)
+}
+fn internal_count(file: &CrawlFile) -> Result<u64, SegmentError> {
     Ok(file
         .conn()
         .query_row("SELECT COUNT(*) FROM urls WHERE is_internal=1", [], |r| {
@@ -102,19 +115,76 @@ pub fn reassign_urls(
     ids: &[os_model::UrlId],
     cancel: &CancelToken,
 ) -> Result<Assignment, SegmentError> {
-    let stored = saved_config(file)?;
-    if stored.segments != cfg.segments || file.get_meta("segments.definitions")?.is_none() {
-        return reassign(file, cfg, cancel);
+    reassign_batch(file, Rules::Given(cfg), ids, cancel)
+}
+/// [`reassign_urls`] with the rules stored in the file, read under the write lock (live observers).
+pub fn reassign_urls_current(
+    file: &CrawlFile,
+    ids: &[os_model::UrlId],
+    cancel: &CancelToken,
+) -> Result<Assignment, SegmentError> {
+    reassign_batch(file, Rules::Stored, ids, cancel)
+}
+
+/// Where the rules of an assignment come from.
+#[derive(Clone, Copy)]
+enum Rules<'a> {
+    /// Chosen by the caller (`segment.save`, explicit `reassign`).
+    Given(&'a CrawlConfig),
+    /// The file's configuration, read inside the write transaction.
+    Stored,
+}
+impl<'a> Rules<'a> {
+    /// Only call under the write lock ([`AssignmentTransaction`]).
+    fn resolve(self, file: &CrawlFile) -> Result<std::borrow::Cow<'a, CrawlConfig>, SegmentError> {
+        Ok(match self {
+            Rules::Given(cfg) => std::borrow::Cow::Borrowed(cfg),
+            Rules::Stored => std::borrow::Cow::Owned(file.config()?),
+        })
     }
-    assign(file, cfg, cancel, Some(ids))
+}
+fn refresh(file: &CrawlFile, rules: Rules<'_>, cancel: &CancelToken) -> Result<(), SegmentError> {
+    // Lock first, then check: a freshness verdict or rules read before the lock could be overtaken by a writer that
+    // commits while this call waits.
+    let tx = AssignmentTransaction::start(file)?;
+    if let Some(snapshot) = live_snapshot(file, 0)? {
+        if file.get_meta("segments.assignment_fingerprint")?.as_deref()
+            != Some(snapshot.fingerprint.as_str())
+            || file.get_meta("segments.assignment_seq")?.as_deref()
+                != Some(snapshot.sequence.to_string().as_str())
+        {
+            assign(file, rules, cancel, None)?;
+        }
+    }
+    tx.commit()
+}
+fn reassign_batch(
+    file: &CrawlFile,
+    rules: Rules<'_>,
+    ids: &[os_model::UrlId],
+    cancel: &CancelToken,
+) -> Result<Assignment, SegmentError> {
+    let tx = AssignmentTransaction::start(file)?;
+    let cfg = rules.resolve(file)?;
+    let stored = saved_config(file)?;
+    let assignment =
+        if stored.segments != cfg.segments || file.get_meta("segments.definitions")?.is_none() {
+            assign(file, Rules::Given(cfg.as_ref()), cancel, None)?
+        } else {
+            assign(file, Rules::Given(cfg.as_ref()), cancel, Some(ids))?
+        };
+    tx.commit()?;
+    Ok(assignment)
 }
 fn assign(
     file: &CrawlFile,
-    cfg: &CrawlConfig,
+    rules: Rules<'_>,
     cancel: &CancelToken,
     ids: Option<&[os_model::UrlId]>,
 ) -> Result<Assignment, SegmentError> {
     let tx = AssignmentTransaction::start(file)?;
+    let cfg = rules.resolve(file)?;
+    let cfg = cfg.as_ref();
     let assignment = rules::evaluate_subset(file, cfg, cancel, ids)?;
     if let Some(ids) = ids {
         for id in ids {

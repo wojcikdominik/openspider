@@ -100,6 +100,8 @@ impl Tool for CompareCrawls {
         if comparison.current().meta.crawl_id.to_string() != a {
             comparison.swap();
         }
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ aus → keine KI-Tabs im Vergleich.
+        comparison.hide_ai_tabs(!(ctx.ai_preview)().is_on());
         if want_changes {
             // OUT-154: same rows as --save-report "Crawl Changes"; independent of the change detection selection.
             let rows = changes::crawl_changes(&comparison, &cancel).map_err(internal)?;

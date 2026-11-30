@@ -215,3 +215,137 @@ Grün mit der Änderung: 5 von 5 Läufen (dazu 3 weitere im ersten Durchgang).
 | `cargo test -p os-app --locked --no-fail-fast` (vollständig) | 970 passed, 0 failed, 7 ignored |
 
 Bestehende Tests unverändert.
+
+## Nacharbeit 2 (30.11.)
+
+Zweig `fix/segment-busy-2` von `main` `9312ae5a`. Befund: Unter Windows war
+`acceptance_fix_segment_busy_ai::estimate_under_a_foreign_write_lock_waits_and_uses_the_current_rule_like_the_run` rot
+(Z. 229). Nach dem Voranschlag stand die Zuordnung auf der alten Regel: fünf `/products/`-URLs statt drei `/guides/`-URLs.
+
+### Ursache (Stand `9312ae5a`)
+
+Regeln und „veraltet“-Prüfung wurden **vor** der Schreibsperre gelesen. Erst `assign` nahm mit `BEGIN IMMEDIATE` die Sperre
+und schrieb danach die mitgegebene Regel als Definitionen **und in die Konfiguration**. Betroffen waren diese Stellen:
+
+| Stelle | Was vor der Sperre gelesen wurde |
+|---|---|
+| `os-analyze/src/segments/mod.rs` Z. 79–81 (`refresh_current`) | `let cfg = file.config()` |
+| `os-analyze/src/segments/mod.rs` Z. 64–71 (`refresh_if_stale`) | `live_snapshot` und Fingerabdruck |
+| `os-analyze/src/segments/mod.rs` Z. 105–106 (`reassign_urls`) | `saved_config`-Vergleich |
+| `os-analyze/src/segments/mod.rs` Z. 117 (`assign`) | — (hier erst die Sperre) |
+| `os-analyze/src/segments/mod.rs` Z. 144–148 (`assign`) | — (schreibt `cfg.segments` in die Konfiguration, wenn sie abweicht) |
+| `os-app/src/commands/segment.rs`, Live-Beobachter der App (`let cfg = file.config()` vor `reassign`/`reassign_urls`) | Regeln |
+| `os-app/src/commands/segment.rs`, `segment.reassign` (`f.config()` vor `reassign_if_stale`) | Regeln |
+| `os-analyze/src/segments/live.rs` Z. 76 (Beobachter der CLI) | Regeln |
+| `os-cli/src/exec.rs` Z. 851/885/896 (`--load-crawl`) | Regeln |
+
+Ablauf im Abnahmetest:
+
+1. Die fremde Verbindung ändert die Regel und hält danach die Sperre.
+2. Der Live-Beobachter der App hatte die Datei kurz vorher als veraltet erkannt (Crawl-Analyse gerade beendet). Sein
+   Auftrag in der Schreibwarteschlange las die **alte** Regel und wartete in `assign` auf die Sperre.
+3. Nach der Freigabe ordnete er mit der alten Regel zu und **überschrieb die neue Regel in der Konfiguration** mit der
+   alten.
+4. `ai.costEstimate` stand dahinter in der Warteschlange. Er fand die Zuordnung „frisch“ und änderte nichts.
+
+Es hängt also an der Reihenfolge Beobachter → Voranschlag; auf schnellen Rechnern ist das selten. Die Konfiguration wurde
+tatsächlich überschrieben, die Nutzeränderung ging also verloren. Das verletzt CRAWL-134, Nachtrag 29.11.2026 (1).
+
+Auch ohne vorherige Veraltung war `refresh_current` falsch. Es stellte vor der Sperre „frisch“ fest (Fingerabdruck mit der
+alten Regel), kehrte ohne Zuordnung zurück und ließ Konfiguration (neu) und Zuordnung (alt) auseinanderlaufen.
+
+### Änderung
+
+- **`os-analyze/src/segments/mod.rs`:** Neu ist die interne Regelquelle `Rules::{Given(cfg), Stored}`. `Stored` wird erst
+  **innerhalb** der Schreibtransaktion aufgelöst (`assign` Z. 185 f., `reassign_batch` Z. 167 f.). Die
+  „veraltet“-Prüfung läuft in `refresh` (Z. 146 ff.) nach `BEGIN IMMEDIATE`, die Zuordnung darin als Savepoint.
+- **Neue öffentliche Funktionen:** `reassign_current`, `reassign_urls_current`, `reassign_current_if_stale`.
+  `refresh_current` nutzt jetzt `Stored`. Nur `reassign`, `reassign_urls`, `refresh_if_stale` und `reassign_if_stale`
+  behalten die vom Aufrufer gegebene Regel; das braucht `segment.save` (neue Regel des Nutzers) und das brauchen
+  bestehende Tests.
+- **Umgestellte Aufrufer auf die Varianten mit der gespeicherten Regel:**
+  - App-Beobachter in `segment.rs`: inkrementell `reassign_urls_current`, sonst `refresh_current`. Damit fällt die
+    endgültige „veraltet“-Entscheidung unter der Sperre.
+  - `segment.reassign` in `segment.rs`: `reassign_current_if_stale`.
+  - CLI-Beobachter in `live.rs`.
+  - `os-cli/src/exec.rs` beim `--load-crawl`: `refresh_current` und `reassign_current`. Das ist ein Pfad außerhalb des
+    üblichen Pakets, ausdrücklich beauftragt: „… und die CLI“.
+- **Nicht nötig:**
+  - `plan_new_run` ruft bereits `refresh_current`.
+  - `sidebar.segments` prüft im Schnappschuss und ruft danach `refresh_current`.
+  - `save` gibt die neue Regel ausdrücklich mit.
+- Kein Schlafen, keine Wiederholschleife. Kosten: `refresh_current` nimmt jetzt auch bei frischer Zuordnung kurz die
+  Schreibsperre (Prüfung unter der Sperre).
+
+### Aufrufer in `os-app`: was vor dem Auftrag gelesen und danach als Wahrheit genommen wird
+
+- **`ai_run.rs` `plan_new_run`:** Die Sitzungskonfiguration `s.config` bestimmt `uses_segments` (Bereich der Fragen,
+  keine Segmentregel) und ist die Konfiguration des Auftrags. Die Zuordnung liest der Lauf beim Start aus `url_segments`
+  und `segments.definitions` (`os-ai/src/run/job.rs` `segment_names`), also aus der Datei. **Hinweis, nicht geändert:**
+  Der Leser der ausstehenden Bedingungen (`ensure_registered`, `pending_conditions(file, cfg)`) nimmt die Segmentnamen
+  aus `cfg.segments`, also der Sitzungskonfiguration. Hat eine fremde Verbindung die Regel geändert, ohne dass die
+  Sitzung davon weiß, können diese Namen von denen der Datei abweichen. Das liegt außerhalb von `segment.rs` und
+  `ai_run::plan_new_run` und ist eine Entscheidung für den Laufrahmen.
+- **`segment.rs` `reassign`:** behoben (siehe oben).
+- **`segment.rs` `sidebar`:** liest Prüfung und Statistik in einem Schnappschuss. Die Neuzuordnung danach liest die Regel
+  unter der Sperre; das zweite Lesen ist wieder ein Schnappschuss. Stimmig.
+- **App-Beobachter:** Die Vorprüfung „frisch“ außerhalb der Sperre spart nur Arbeit. Die Entscheidung trifft jetzt
+  `refresh_current` unter der Sperre.
+
+### Tests
+
+`crates/os-analyze/tests/fix_segment_busy_rules.rs` (`// spec: CRAWL-134`, zwei davon auch `AI-020 [M4]`, Fixture
+`onpage-m2-images`). Der Aufbau ist deterministisch ohne Schlafen:
+
+- Eine zweite Verbindung nimmt `BEGIN IMMEDIATE`, schreibt **darin** die neue Regel in die Konfiguration und schreibt beim
+  ersten Aufruf des Busy-Handlers der prüfenden Verbindung fest.
+- Danach wird in einem Lese-Schnappschuss geprüft: Konfiguration = neue Regel, Definitionen = Konfiguration,
+  Zuordnung = Vorschau der Regel.
+
+| Test | Gegen `9312ae5a` | Mit Änderung |
+|---|---|---|
+| `refresh_current_waiting_for_a_lock_uses_the_rule_committed_meanwhile` (Zuordnung vorher frisch) | **rot**: Zuordnung `[1, 2]` (alte Regel `.html`), Busy-Handler 0-mal, also „frisch“ vor der Sperre festgestellt | grün |
+| `refresh_current_waiting_for_a_lock_never_writes_the_older_rule_back` (Zuordnung vorher veraltet) | **rot**: Konfiguration danach `.html` statt `.png`, die alte Regel wurde **zurückgeschrieben** | grün |
+| `reassign_current_if_stale_waiting_for_a_lock_uses_the_rule_committed_meanwhile` | neue Funktion, nicht rot nachweisbar | grün |
+| `live_assignment_waiting_for_a_lock_uses_the_rule_committed_meanwhile` (`reassign_current`, `reassign_urls_current`) | neue Funktionen, nicht rot nachweisbar | grün |
+
+Den Windows-Fall habe ich auf dem Mini nachgestellt: `acceptance_fix_segment_busy_ai` 30-mal unter
+`nice -n 19 … -- --test-threads=8`, dazu 8 CPU-Lastprozesse (`yes`).
+
+| Stand | Ergebnis |
+|---|---|
+| `9312ae5a` | **5 von 30 rot**, genau der Windows-Befund (Z. 229, fünf `/products/` statt drei `/guides/`) |
+| mit Änderung | 30 von 30 grün |
+
+Die Abnahmetests `acceptance_fix_segment_busy*` sind unverändert.
+
+### Läufe (Mac mini, Baum `wt/ai-s02`, `--locked`)
+
+| Lauf | Ergebnis |
+|---|---|
+| `cargo fmt --all --check` | 0 |
+| `cargo clippy -p os-analyze -p os-app -p os-cli --all-targets --locked -- -D warnings` | 0 |
+| `cargo test -p os-analyze --locked` | 934 passed, 0 failed, 21 ignored |
+| `cargo test -p os-app --locked --no-fail-fast` (vollständig) | 1005 passed, 0 failed, 7 ignored |
+| `cargo test -p os-cli --locked --test segment_load` | 1 passed |
+| `os-analyze` `acceptance_fix_segment_busy`, 20-mal | 20/20 |
+| `os-app` `acceptance_fix_segment_busy`, 20-mal | 20/20 |
+| `os-app` `acceptance_fix_segment_busy_ai`, 20-mal | 20/20 |
+| `os-app` `acceptance_fix_segment_busy_ai`, unter Last 30-mal (s. o.) | 30/30 |
+
+### Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `crates/os-analyze/src/segments/mod.rs` | Regelquelle `Rules`, Prüfung und Regeln unter der Sperre; `reassign_current`, `reassign_urls_current`, `reassign_current_if_stale` |
+| `crates/os-analyze/src/segments/live.rs` | CLI-Beobachter mit der gespeicherten Regel |
+| `crates/os-app/src/commands/segment.rs` | App-Beobachter und `segment.reassign` mit der gespeicherten Regel |
+| `crates/os-cli/src/exec.rs` | `--load-crawl`: `refresh_current`/`reassign_current` |
+| `crates/os-analyze/tests/fix_segment_busy_rules.rs` | neu, 4 Tests |
+
+### Ungeprüft
+
+- Windows selbst: über die CI.
+- `refresh_current` nimmt die Schreibsperre jetzt auch, wenn nichts zu tun ist. Bei Voranschlag/Lauf und Seitenleiste
+  (nur bei geänderter Regel) ist das unkritisch; während eines Crawls neben dem Engine-Schreiber ist es nicht gemessen.
+- Leser der ausstehenden Segmentbedingungen mit der Sitzungskonfiguration (siehe Hinweis oben).

@@ -120,3 +120,5 @@ export-name-ai-crawler-accessibility = AI Crawler Accessibility
 export-name-ai-search-readiness = AI Search Readiness
 # M4-N01 Teil 4: Anfrageprotokoll der KI (AI-014)
 export-name-request-log = Request Log
+# M4-S02: Report „AI Crawler Access“ (AI-121)
+export-name-ai-crawler-access = AI Crawler Access

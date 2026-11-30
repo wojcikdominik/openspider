@@ -20,8 +20,9 @@ mod tests {
         for entry in fixture["tab"].as_array().unwrap() {
             let id = entry["id"].as_str().unwrap();
             let tab = tabs.iter().find(|t| t.id == id).unwrap();
-            // Von Fachpaketen umgesetzte KI-Tabs sind keine Stubs mehr (M4-V01: AI Suggestions).
-            let implemented = ["AI Suggestions"].contains(&id);
+            // Von Fachpaketen umgesetzte KI-Tabs sind keine Stubs mehr (M4-V01: AI Suggestions; M4-S02b: AI Search,
+            // dort nur die vier llms.txt-Filter, die übrigen bleiben Platzhalter).
+            let implemented = ["AI Suggestions", "AI Search"].contains(&id);
             if !implemented {
                 assert_eq!(tab.population, "0");
             }

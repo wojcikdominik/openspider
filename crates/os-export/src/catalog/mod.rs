@@ -412,8 +412,14 @@ pub fn export_table_with_options(
     writer.header(&header)?;
     (entry.run)(job, &mut *writer)?;
     let mut info = writer.finish()?;
-    let warnings =
+    let mut warnings =
         crate::reports::prereq::requirement_warnings(entry.name, entry.requires, job.cfg, &[]);
+    // M4-S02b (OUT-194, K4-88): Voraussetzungen an der Crawl-Datei (Auswertung AI-121 gespeichert).
+    warnings.extend(crate::reports::prereq::file_requirement_warnings(
+        entry.name,
+        entry.requires,
+        job.file,
+    ));
     for w in &warnings {
         tracing::warn!("{w}");
     }
