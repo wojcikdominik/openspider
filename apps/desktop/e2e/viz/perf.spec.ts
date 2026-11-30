@@ -23,12 +23,14 @@ test.afterEach(async () => {
   await bridge.stop();
 });
 
-test.describe("UI-146 Budgets", { tag: "@zeitbudget" }, () => {
+test.describe("UI-146 Budgets", () => {
   // Seriell: parallele Messungen verfälschen sich gegenseitig (CPU).
   test.describe.configure({ timeout: 90_000, mode: "serial" });
 
   // spec: UI-146
-  test("2D-Graph 10 000 Knoten: erstes Bild ≤ 2 s, Layout-Konvergenz im Worker ≤ 10 s, Zoom/Pan ≥ 30 fps, SVG-Export ≤ 5 s und ≤ 20 MB", async ({ page }, info) => {
+  // Tag je Test, nicht an der Gruppe: os-parity coverage (coverage/frontend.rs) erkennt `test.describe(titel, { tag }, …)` nicht als
+  // Gruppe und fände den Titel sonst nicht mehr (fix-budget-lane, Abdeckungsvergleich).
+  test("2D-Graph 10 000 Knoten: erstes Bild ≤ 2 s, Layout-Konvergenz im Worker ≤ 10 s, Zoom/Pan ≥ 30 fps, SVG-Export ≤ 5 s und ≤ 20 MB", { tag: "@zeitbudget" }, async ({ page }, info) => {
     await openViz(page, bridge, "crawlGraph");
     await expect.poll(() => page.evaluate(() => window.__osViz!.firstFrameMs), { timeout: 10_000 }).not.toBeNull();
     const firstFrameMs = (await page.evaluate(() => window.__osViz!.firstFrameMs)) as number;
@@ -92,7 +94,7 @@ test.describe("UI-146 Budgets", { tag: "@zeitbudget" }, () => {
   });
 
   // spec: UI-146
-  test("Baumgraph 10 000 Knoten: Auf- und Zuklappen ≤ 200 ms bis zum gezeichneten Bild", async ({ page }, info) => {
+  test("Baumgraph 10 000 Knoten: Auf- und Zuklappen ≤ 200 ms bis zum gezeichneten Bild", { tag: "@zeitbudget" }, async ({ page }, info) => {
     await openViz(page, bridge, "crawlTree");
     expect(await page.evaluate(() => window.__osViz!.nodes)).toBe(10_000);
     const toggle = () =>

@@ -129,6 +129,13 @@ describe("Zeitbudget-Spur: kein Zeitbudget außerhalb der Spur (fix-budget-lane)
     expect(found, "Zeitbudget außerhalb der Spur: Test mit { tag: \"@zeitbudget\" } kennzeichnen (CLAUDE.md, Zeitbudgets)").toEqual([]);
   });
 
+  it("Playwright: der Tag steht am Test, nicht an einer Gruppe (os-parity coverage findet sonst den Titel nicht)", () => {
+    const grouped = Object.entries(e2e).flatMap(([file, src]) =>
+      [...src.matchAll(/test\.describe(?:\.\w+)*\(\s*["'`][^\n]*@zeitbudget/g)].map((m) => `${file}:${src.slice(0, m.index ?? 0).split("\n").length}`),
+    );
+    expect(grouped).toEqual([]);
+  });
+
   it("Vitest: Zeitvergleiche gegen die Wanduhr nur in *.zeitbudget.test.ts", () => {
     const files = Object.entries(unit).filter(([file]) => !SKIP_FILES.some((s) => s.pattern.test(file)));
     expect(files.length).toBeGreaterThan(50);
