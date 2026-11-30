@@ -3,7 +3,7 @@
 //! Beide Kinder (`os-loadtest crawl-child` und `examples/crawl_child.rs` von os-engine) sprechen dasselbe
 //! Protokoll, siehe [`crate::child`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -65,6 +65,24 @@ pub fn parse_diag(line: &str) -> Vec<(String, u64)> {
             Some((format!("{group}_{name}"), value.parse().ok()?))
         })
         .collect()
+}
+
+/// Zahl der letzten stdout-Zeilen des Kindes, die eine Meldung „Kind endete mit Code …“ mitführt.
+pub const EXIT_TAIL_LINES: usize = 20;
+
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Die Meldung eines gescheiterten Kindes nennt seine letzten Zeilen.
+/// Meldung für ein Kind, das mit `code` endete, samt den zuletzt gelesenen stdout-Zeilen (stderr geht direkt an den
+/// Elternprozess und steht dort im Protokoll).
+pub fn exit_message(code: Option<i32>, tail: &VecDeque<String>) -> String {
+    let mut msg = format!("Kind endete mit Code {code:?}");
+    if !tail.is_empty() {
+        msg.push_str(&format!("; letzte {} Zeilen der Ausgabe:", tail.len()));
+        for line in tail {
+            msg.push_str("\n  ");
+            msg.push_str(line);
+        }
+    }
+    msg
 }
 
 /// `crawled` einer `PROGRESS`-Zeile.
@@ -157,7 +175,12 @@ impl Proc {
         // Ursprung der Stützstellen: READY (die Crawl-Datei existiert, der Crawl läuft); ohne READY der Prozessstart
         let mut origin = self.started;
         let mut samples: Vec<crate::throughput::Sample> = vec![(0.0, 0)];
+        let mut tail = VecDeque::with_capacity(EXIT_TAIL_LINES);
         while let Some((at, line)) = self.next_stamped_line()? {
+            if tail.len() == EXIT_TAIL_LINES {
+                tail.pop_front();
+            }
+            tail.push_back(line.clone());
             self.peak_rss = self.peak_rss.max(crate::rss::sample_child(&self.child));
             if line.starts_with("READY ") {
                 origin = at;
@@ -188,7 +211,7 @@ impl Proc {
         let exit = wait_with_peak_rss(&mut self.child).map_err(|e| format!("warten: {e}"))?;
         let seconds = self.started.elapsed().as_secs_f64();
         if !exit.success {
-            return Err(format!("Kind endete mit Code {:?}", exit.code));
+            return Err(exit_message(exit.code, &tail));
         }
         let (state, end_reason, crawled) = done.ok_or("das Kind hat kein DONE gemeldet")?;
         Ok(RunResult {
@@ -258,5 +281,22 @@ mod tests {
             ]
         );
         assert!(parse_diag("PROGRESS crawled=1").is_empty());
+    }
+
+    // Diagnose (fix-win-start-diag), kein Spec-Verhalten
+    #[test]
+    fn a_failed_child_message_carries_its_last_lines() {
+        assert_eq!(
+            exit_message(Some(1), &VecDeque::new()),
+            "Kind endete mit Code Some(1)"
+        );
+        let tail: VecDeque<String> = ["READY file=x", "PROGRESS crawled=3"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            exit_message(None, &tail),
+            "Kind endete mit Code None; letzte 2 Zeilen der Ausgabe:\n  READY file=x\n  PROGRESS crawled=3"
+        );
     }
 }

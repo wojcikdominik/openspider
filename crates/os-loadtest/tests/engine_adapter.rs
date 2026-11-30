@@ -57,10 +57,24 @@ fn def(
     }
 }
 
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Ist der Crawler gescheitert, nennt der Test dessen Fehlertext statt
+// eines fehlenden Messwerts. Keine Lockerung – der Test bleibt genauso rot.
+fn crawler_failure(rep: &os_loadtest::Report) -> Option<String> {
+    rep.metrics.get("crawler_error").map(|e| {
+        format!(
+            "Crawler gescheitert (crawler_error): {}",
+            e.as_str().map_or_else(|| e.to_string(), str::to_string)
+        )
+    })
+}
+
 fn metric<'a>(rep: &'a os_loadtest::Report, key: &str) -> &'a Value {
     rep.metrics
         .get(key)
-        .unwrap_or_else(|| panic!("Messwert {key} fehlt: {:?}", rep.metrics.keys()))
+        .unwrap_or_else(|| match crawler_failure(rep) {
+            Some(failure) => panic!("{failure}"),
+            None => panic!("Messwert {key} fehlt: {:?}", rep.metrics.keys()),
+        })
 }
 
 // spec: PERF-001
@@ -199,6 +213,9 @@ async fn seeded_hard_kills_leave_a_consistent_file_that_resumes_to_the_reference
     c.kills = Some(3);
     c.seed = 11;
     let rep = runner::run(&d, Size::Small, TINY, &c).await.unwrap();
+    if let Some(failure) = crawler_failure(&rep) {
+        panic!("{failure}");
+    }
     let violations = metric(&rep, "crawler_violations");
     assert!(rep.passed, "{violations} {:?}", rep.metrics);
     assert_eq!(metric(&rep, "crawler_kills_done"), 3);
@@ -378,4 +395,31 @@ async fn n20_slow_fixture_emits_additive_stage_watermarks_and_peak_observation()
     assert_eq!(diag["memory_sample_interval_ms"], 25);
     assert!(diag["memory_sampled_peak_at_ms"].is_u64());
     assert!(diag["memory_mem_writer_backlog_bytes"].is_u64());
+}
+
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Ein gescheiterter Crawler meldet seinen Fehlertext, nicht „Messwert
+// fehlt“.
+#[test]
+fn a_failed_crawler_reports_its_error_text_instead_of_a_missing_metric() {
+    let mut metrics = std::collections::BTreeMap::new();
+    metrics.insert(
+        "crawler_error".to_string(),
+        Value::from("Kind endete mit Code Some(1)"),
+    );
+    let rep = os_loadtest::Report {
+        scenario: "perf-005".into(),
+        size: Size::Small,
+        started_at: String::new(),
+        metrics,
+        passed: false,
+    };
+    let panic = std::panic::catch_unwind(|| {
+        metric(&rep, "crawler_violations");
+    })
+    .unwrap_err();
+    let text = panic.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert_eq!(
+        text,
+        "Crawler gescheitert (crawler_error): Kind endete mit Code Some(1)"
+    );
 }
