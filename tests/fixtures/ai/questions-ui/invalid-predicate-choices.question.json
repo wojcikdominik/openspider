@@ -1,0 +1,13 @@
+{
+  "id": "predicate-choices",
+  "version": "1.0.0",
+  "name": "Predicate With Choices",
+  "type": "predicate",
+  "instructions": "The page presents one single product.",
+  "choices": [
+    { "value": "yes", "description": "Yes." },
+    { "value": "no", "description": "No." }
+  ],
+  "subject": "page",
+  "inputs": ["title"]
+}

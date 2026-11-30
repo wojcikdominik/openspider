@@ -54,7 +54,7 @@ pub const CATALOG: &[AiCommand] = &[
     cmd("ai.consentGrant", "JsonValue", "JsonValue", false, "M4-U01"),
     // ai.decisions.* / ai.questions.* / ai.tester.run – Decision-Engine (AI-030 ff., AI-042)
     cmd("ai.decisionsRun", "AiRunArgs", "JsonValue", true, "M4-D05"),
-    cmd("ai.questionsList", "void", "JsonValue", false, "M4-D01"),
+    cmd("ai.questionsList", "void", "JsonValue", false, "M4-D06"),
     cmd("ai.testerRun", "JsonValue", "JsonValue", true, "M4-D04"),
     // ai.suggest.* – Optimierungsvorschläge (AI-070 ff.)
     cmd("ai.suggestRun", "AiRunArgs", "JsonValue", true, "M4-V01"),
@@ -121,6 +121,8 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_suggest::handler(name))
         // M4-S02: robots.txt je AI-Crawler und llms.txt (`ai.searchRun`).
         .or_else(|| super::ai_search::handler(name))
+        // M4-D06: Fragenbibliothek (`ai.questionsList`).
+        .or_else(|| super::ai_questions::handler(name))
 }
 
 /// Commands des Katalogs, deren Handler noch der Stub ist (K4-28: der Stub-Test aus F02 prüft genau diese).
