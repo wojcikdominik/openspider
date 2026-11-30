@@ -1,0 +1,11 @@
+[
+  {
+    "id": "gamma",
+    "version": "1.0.0",
+    "name": "Gamma",
+    "type": "predicate",
+    "instructions": "The page has a table.",
+    "subject": "page",
+    "inputs": ["url"]
+  }
+]
