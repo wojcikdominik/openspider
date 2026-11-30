@@ -670,6 +670,17 @@ Die Heuristik prüft Testfunktionen außerhalb von `zeitbudget`, ohne `#[ignore 
 | `apps/desktop/e2e/settings/bridge-protocol.spec.ts:42` (Paket A, Playwright) | „Theme-Wechsel im Kern erreicht ein geöffnetes Fenster ohne Neuladen (settingsChanged)“ | 1000 ms | ≤ 200 ms | `docs/spec/05-ui.md:1740` | laxer |
 | `crates/os-engine/tests/perf_backpressure.rs:127` | `a_slow_store_throttles_the_crawl_but_it_continues_loses_nothing_and_ends` | Stillstand < 5 s | nie mehr als 30 s | `docs/spec/07-performance.md:28` | strenger |
 
+UI-Ergänzung aus Paket A (ebenfalls unverändert):
+
+| Datei:Zeile | Test | Testgrenze | Spec-Grenze | Spec-Fundstelle | Richtung |
+|---|---|---|---|---|---|
+| `apps/desktop/e2e/settings/bridge-protocol.spec.ts:43` | „Theme-Wechsel im Kern erreicht ein geöffnetes Fenster ohne Neuladen (settingsChanged)“ | 1000 ms | ≤ 200 ms | `docs/spec/05-ui.md:1740` | laxer (steht schon oben) |
+| `apps/desktop/e2e/alpha/acceptance-overview-end.spec.ts:26` (`PROMPT_MS`) | drei Tests „… without delay“ | < 1500 ms | „wird nicht gewartet“, sonst „längstens 3 s nach dem Endsignal“ | `docs/spec/05-ui.md:485` | Auslegung: strenger als 3 s, die Spec nennt für „ohne Warten“ keine Zahl |
+
+Nicht als Abweichung gezählt sind Grenzen, für die die Spec ausdrücklich eigene Schwellen der E2E-Läufe vorsieht
+(`docs/spec/07-performance.md:5`: Budgets von UI-143/UI-145 gelten im Release-Build auf der Referenzhardware). Dazu gehören
+`n04-live` (1000 ms) und `livedetail-detail` (3 s × Rechnerfaktor); beide sind als Testannahme gekennzeichnet.
+
 Folgepunkt (E-5, nur vermerkt): `crates/os-engine/tests/lifecycle_hook.rs`
 `the_hook_runs_within_a_second_of_the_regular_end_after_the_checkpoint_and_before_wait_returns` sollte auf simulierte Zeit umgestellt
 werden (Regel 8, `docs/plan/M1.md:49`).
@@ -678,3 +689,200 @@ werden (Regel 8, `docs/plan/M1.md:49`).
 
 `b8cb0182` (ci), `9b02ca6b` … `c40fcc2d` (test, je Crate ein Commit, 12 Commits), `35b65687` (docs: Regel und Gate-Patch), dazu der
 Commit mit diesem Bericht.
+
+---
+
+## Phase 2, Paket A (UI) – umgesetzt am 30.11.2026
+
+Basis ist `int/diag-budget` mit Paket B, dem Windows-Diagnosepaket, `main` `2488ca8e` und dem YAML-Fix `5e4573dc`. Die
+Diagnose in `b4-enter`, `e2e/support/bridge.ts` und `e2e/fixtures/app.ts` ist nicht angefasst; `b4-enter` ist ein Wartepunkt und
+bleibt in der Suite.
+
+### A.1 Umbau
+
+**Playwright: 19 Tests in die Spur.** Dazu kommt ein neuer, abgetrennter Test aus `n04-live`. Mit den 2 Tests von UI-146 umfasst die
+Spur je Engine 22 Tests.
+
+| Datei | Tests mit `@zeitbudget` | Herkunft der Grenze |
+|---|---|---|
+| `beta/n04-live.spec.ts` | neuer Test „5000 fixture URLs: the detail tabs show live rows within one second each“; der Haupttest bleibt in der Suite (Tab-Inhalt mit 10 s statt 1000 ms) | Testannahme |
+| `beta/control.spec.ts` | 1 | Testannahme |
+| `beta/overview.spec.ts` | 1 (E-4) | Testannahme (Standardfrist 5 s) |
+| `beta/preferences.spec.ts` | 1 | Theme wörtlich, Sprache Testannahme |
+| `beta/detail-during-crawl.spec.ts` | 1 | Testannahme |
+| `beta/shift-range-live.spec.ts` | 1 | Testannahme |
+| `mcp/bridge.spec.ts` | 2 (Autostart; Status mit 10-min-Ablauf, E-6) | wörtlich OUT-285 |
+| `viz/viz.spec.ts` | 1 | wörtlich UI-090 |
+| `settings/settings.spec.ts` | 1 | wörtlich UI-120 |
+| `settings/bridge-protocol.spec.ts` | 1 | Testannahme (laxer als Spec, B.6) |
+| `sidebar-chart/sidebar-chart.spec.ts`, `sidebar-chart/perf.spec.ts` | je 1 | wörtlich UI-102 |
+| `alpha/acceptance-overview-end.spec.ts` | 3 | Testannahme |
+| `acceptance/livedetail-detail.spec.ts` | 3 (Lag-Test, Auswahlwechsel, Pfeiltaste) | Testannahme |
+| `acceptance/livedetail-live.spec.ts` | 1 (Lag-Test) | wörtlich UI-018 |
+| `viz/perf.spec.ts` | 2 (UI-146, Tag je Test) | wörtlich ×`SLACK` |
+
+- **Kennzeichnung:** Jede Grenze ohne Spec-Zahl hat eine Zeile `// Testannahme: …` an der Grenze bzw. am Test. Keine Grenze ist
+  geändert, kein Test entfernt.
+- **Konfiguration** (`playwright.config.ts`):
+  - Das Hauptprojekt hat `grepInvert: /@zeitbudget/`.
+  - `<engine>-perf` hat `grep: /@zeitbudget/`, `workers: 1` und `dependencies: [engine]` wie bisher.
+  - `PERF`, `LAG`, `LAG_FILES`, `OS_E2E_LAG` und `<engine>-lag` entfallen.
+  - Neuer `globalSetup` `e2e/support/warmup.ts`: Er lädt `/`, `/settings.html` und `/viz.html` einmal vor (auf dem Mini 2,6–4,0 s)
+    und misst nichts.
+- **Der Tag steht immer am Test, nie an `test.describe(…)`.** `os-parity coverage` (`coverage/frontend.rs`) erkennt
+  `test.describe(titel, { tag }, …)` nicht als Gruppe. Im Abdeckungsvergleich verloren die beiden UI-146-Tests dadurch ihre Zuordnung
+  (`no_result`); korrigiert in `32a104b4`. Der Wächter verbietet Gruppen-Tags jetzt. Offener Punkt: Der Parser selbst ist nicht
+  angepasst (os-parity, außerhalb des Pakets).
+
+**Vitest: 3 Tests in die Spur.**
+- `render.zeitbudget.test.ts` (SVG < 5 s), `force.zeitbudget.test.ts` (2 000 Knoten < 10 s) und `force3d.zeitbudget.test.ts`
+  (< 2 s je Schritt, Testannahme) liegen neben den Originalen. Die Tests sind unverändert, die Hilfsfunktionen kopiert.
+- `vitest.config.ts` schließt `*.zeitbudget.test.*` aus. `vitest.zeitbudget.config.ts` hat `fileParallelism: false` und
+  `maxWorkers: 1`; sie ist nicht per `mergeConfig` von der Hauptkonfiguration abgeleitet, weil dabei die `include`-Listen
+  aneinandergehängt würden.
+- Skript `npm run -w apps/desktop test:zeitbudget`.
+
+**Wächter `src/ui/static/zeitbudget.test.ts`** (in `check:static`, 5 Tests):
+- **Was er meldet:** `toBeLessThan…` auf Zeitwerten (`…Ms`, `ms`, `latency`, `elapsed`, `duration`, `median`, `Date.now()`,
+  `performance.now()`, `xAt - y`) und `{ timeout: n }` mit n ≤ 3000 außerhalb eines Tests mit `@zeitbudget`. Für Vitest meldet er
+  Zeitvergleiche gegen die Wanduhr in Dateien ohne Fake-Timer.
+- **Selbsttest:** Er findet die Formen der Bestandsaufnahme und lässt getaggte Tests durch.
+- **Ausnahmen** (jede mit Grund):
+  - übersprungene Dateien: `e2e/perf/**` und `e2e/grid/**` (eigene Konfigurationen), die Nightly-Messung und `*.zeitbudget.test.*`;
+  - Einzelstellen: die Hilfsfunktion `status` in `mcp/bridge.spec.ts` (nur aus getaggten Tests aufgerufen) und zwei 1-s-Fristen
+    innerhalb von `toPass()` (Wartepunkte).
+- **Grenze des Ansatzes:** Indirekte Formen (Frist in einer Hilfsfunktion einer anderen Datei) erkennt er nur über die Hilfsfunktion
+  selbst.
+
+**CI:**
+- **`ui-e2e.yml`:**
+  - Die vier `*-lag`-Jobs heißen jetzt `*-zeitbudget` (macOS-WebKit, Windows-Chromium, Linux-Chromium, Linux-WebKit).
+  - Ihr Schritt „E2E-A Zeitbudgets“ läuft mit `if: ${{ !cancelled() && matrix.budget }}` und
+    `--project=<engine>-perf --no-deps --workers=1`. Er entfällt also nach einem roten früheren Schritt nicht mehr stillschweigend.
+  - Linux-WebKit läuft mit `OS_VIZ_FPS_ADVISORY=1` (E-8). Windows behält `OS_DIAG_SLOW_MS`.
+  - `perf: true` und der Perf-Schritt in den Shards sind entfernt.
+  - Limits: Schritt 45 min, Job 60 min. Gemessen auf dem Mini: knapp 14 min Testzeit je Engine.
+- **`spec-coverage-m2.yml`:**
+  - Ebenfalls vier Zeitbudget-Jobs mit `playwright-m2-perf.xml`, statt des Perf-Schritts nach Shard 1. Dort hätte die längere Spur
+    das Joblimit von 60 min gesprengt.
+  - `OS_DIAG_SLOW_MS: 500` für die Windows-Jobs.
+  - Schritt „vitest-JUnit Zeitbudgets“ (`vitest-zeitbudget-m2.xml`, wird hochgeladen und an `--frontend-junit` übergeben).
+- **Belegzählung** in `spec-coverage-m2.yml` und `spec-coverage.yml`:
+  - vorher 7/3 bzw. 5/1, jetzt 9/4;
+  - Begründung: Die Matrix hat 9 Shard-Jobs mit `playwright-m2.xml` (macOS 3, Windows 2, Linux-Chromium 2, Linux-WebKit 2) und
+    4 Zeitbudget-Jobs mit `playwright-m2-perf.xml`;
+  - schon vor diesem Paket waren es 9 Shards mit 4 Perf-Schritten, die alten Zahlen waren also veraltet;
+  - `spec-coverage.yml` lädt dieselben Artefakte und übergibt jetzt auch `vitest-zeitbudget-m2.xml`.
+- **`ci.yml`:** Schritt „vitest Zeitbudgets“ nach „vitest“ (10 min; auf dem Mini 3 s).
+- **`release-macos.yml`:** `test:zeitbudget` im Schritt `app`.
+- **Nicht angefasst:** `ui-nightly.yml` und `spike-grid.yml`.
+
+**Doku:**
+- `CLAUDE.md`: Regel um Playwright und Vitest ergänzt; die Pflichtbefehle enthalten jetzt `test:zeitbudget`.
+- `docs/plan/M4.md` 7.1:
+  - `n04-live`, `control`, `overview` und `lifecycle_hook` stehen als „durch die Spur erledigt“ (die Zeilen entfallen nach grünem
+    CI-Lauf);
+  - `polish/layout` steht als nicht erledigt (keine Zeitprüfung).
+- Gate-Patch: zusätzlich `step VTBUDGET npm run -w apps/desktop test:zeitbudget`.
+
+### A.2 Workflow-YAML (Befund des Orchestrators zu Paket B)
+
+- **Ursache:** Paket B hatte `ci.yml` ungültig gemacht. Zwei einzeilige `run:`-Werte endeten auf `zeitbudget::`; der Fix `5e4573dc`
+  ist eingemergt.
+- **Prüfung aller Workflows:** Nach allen Änderungen von A und B mit `ruby -ryaml -e 'YAML.load_file(ARGV[0])'` (Haupt-Mac,
+  System-Ruby) – alle 31 Dateien unter `.github/workflows/` parsen. Das Muster „einzeiliges `run:` endet auf `:`“ kommt nicht mehr vor,
+  auch nicht in `spec-coverage-m2.yml`, `release-macos.yml` oder `ui-e2e.yml`.
+- **Dauerhafter Wächter `tests/release/workflows.test.mjs`:**
+  - Teil 1, Zeilenmuster (immer): Ein einzeiliger `run:`-Wert ohne Anführungszeichen darf weder auf `:` enden noch `: ` enthalten.
+    Dazu gibt es einen Selbsttest.
+  - Teil 2, vollständiges Parsen über Ruby/Psych, ohne neue npm-Abhängigkeit. Ein npm-Parser für YAML ist nicht installiert
+    (`yaml` steht nur als optionale Peer-Abhängigkeit von Vite im Lockfile). Ruby ist auf macOS und laut Runner-Image auf
+    `ubuntu-latest` vorinstalliert; fehlt es, wird Teil 2 mit Hinweis übersprungen.
+  - **Ungeprüft:** ob `ruby` auf dem Ubuntu-Runner tatsächlich bereitsteht. Das zeigt der erste CI-Lauf; im Protokoll steht dann
+    entweder „ok“ oder „skip“.
+- **Wo der Wächter läuft:**
+  - `release-scripts.yml`: dort neu im `node --test`-Aufruf. Der Pfadfilter enthält jetzt `.github/workflows/*.yml`, damit jede
+    Workflow-Änderung den leichten Lauf startet.
+  - `release.yml`.
+  - `spec-coverage.yml`, das alle `tests/release/*.test.mjs` ausführt.
+
+### A.3 Nachweise (Mac mini, `wt/ai-d03`)
+
+**(1) Jeder Playwright-Test läuft genau einmal je Engine, in der Suite oder in der Spur.** Grundlage ist `npx playwright test --list
+--no-deps --project=<p>` vorher (`b06105fa`, ohne und mit `OS_E2E_LAG=split`) und nachher. Verglichen wurde nach Datei und Titel.
+
+| | Chromium | WebKit |
+|---|---|---|
+| vorher: Haupt + perf | 811 + 2 = 813 | 811 + 2 = 813 |
+| vorher mit `OS_E2E_LAG=split`: Haupt + lag + perf | 809 + 2 + 2 = 813 (gleiche Menge) | 809 + 2 + 2 = 813 (gleiche Menge) |
+| nachher: Haupt + perf | 792 + 22 = 814 | 792 + 22 = 814 |
+| Schnittmenge Haupt/Spur, Duplikate | 0, 0 | 0, 0 |
+| nur vorher | – | – |
+| nur nachher | der abgetrennte n04-Budget-Test | dto. |
+
+Bei `n04-live` stehen beide Teile in der Liste: der Haupttest in `webkit`/`chromium`, der Budget-Test in `*-perf`. Gegenprobe:
+`viz/perf.spec.ts` im Hauptprojekt meldet „No tests found“.
+
+Vitest:
+- vorher 1 487 bestanden und 2 übersprungen in 189 Dateien;
+- nachher Suite 1 488 bestanden und 2 übersprungen in 190 Dateien (−3 verschobene Tests, +4 Wächtertests, +1 Datei);
+- dazu die Spur mit 3 Tests in 3 Dateien.
+
+**(2) Die Spec-Abdeckung M2–M5 ist unverändert.** `os-parity coverage --milestone M2|M3|M4|M5` lief einmal auf dem Quellstand vorher
+und einmal auf dem Stand nachher, jeweils mit denselben Eingaben:
+- dieselbe Rust-Ausgabe (aus Paket B);
+- dieselbe Playwright-JUnit (WebKit, Suite und Spur nachher), denn Titel und Dateien sind unverändert;
+- Vitest-JUnit vorher bzw. nachher (Suite und Spur).
+
+| | IDs | Status je ID | Testzuordnungen vorher → nachher |
+|---|---|---|---|
+| M2 | 665 (590 + 75 Zusatz): 589 implemented, 1 open | gleich | 6 792 → 6 797: +5 durch den neuen n04-Budget-Test (UI-018/030/032/033/145); drei Vitest-Tests unter neuem Dateinamen (`*.zeitbudget.test.ts`) |
+| M3 | 46 | gleich | 1 116 → 1 116; nur die drei Vitest-Dateinamen |
+| M4 | 155 | gleich | 3 312 → 3 312 |
+| M5 | 77 | gleich | 624 → 624 |
+
+Die „open“-Werte stammen aus fehlenden Belegen dieses Teilvergleichs (nur WebKit, Rust-Stand von Paket B) und sind vorher wie nachher
+gleich.
+
+**(3) Laufzeit der Spur je Engine** (Mini, ein Worker, `CI=true`, also mit Retries 1; es gab keine Wiederholung):
+
+| | WebKit | Chromium |
+|---|---|---|
+| Spur gesamt | 13,9 min (21 bestanden, 1 übersprungen: `sidebar-chart/perf` ohne `OS_V01_LARGE`) | 13,9 min (21 + 1) |
+| MCP-Status mit 10-min-Ablauf | 601 s | 602 s |
+| Lag Inlinks / Lag Tabelle | 84 s / 75 s | 85 s / 75 s |
+| alle übrigen 17 Tests zusammen | etwa 65 s (je 0,8–9,6 s) | etwa 67 s |
+| Vitest-Spur | 3 s (3 Tests) | – |
+
+### A.4 Läufe vor Abgabe (Mini, unter `heavy.lock`)
+
+| Lauf | Ergebnis |
+|---|---|
+| `npm run -w apps/desktop typecheck` | 0 |
+| `npm run -w apps/desktop check:static` (mit Wächter) | 0, 35 Tests |
+| `npm run -w apps/desktop test` | 0: 1 488 bestanden, 2 übersprungen (190 Dateien) |
+| `npm run -w apps/desktop test:zeitbudget` | 0: 3 bestanden |
+| Playwright WebKit Suite (`--project=webkit --workers=1`) | 0: 775 bestanden, 17 übersprungen (38,0 min) |
+| Playwright WebKit Spur (`webkit-perf --no-deps --workers=1`) | 0: 21 bestanden, 1 übersprungen (13,9 min); nach der Tag-Korrektur an UI-146 wiederholt, gleiches Ergebnis |
+| Playwright Chromium Spur | 0: 21 bestanden, 1 übersprungen (13,9 min); lief vor der Tag-Korrektur an UI-146, die Testmenge ist laut Liste gleich |
+| Playwright Chromium, alle 16 geänderten Specs im Hauptprojekt | 0: 49 bestanden (4,1 min) |
+| `node --test tests/release/workflows.test.mjs` | 3/3 (Ruby-Parsen lief) |
+| `node --test tests/release/orchestration.test.mjs` | 34/35. Rot ist nur Nr. 19 (macOS-Kopien in SHA256SUMS), weil `sha256sum` auf dem Mini die BSD-Variante ist; ebenso rot auf dem Ausgangsstand `b06105fa`, also nicht durch dieses Paket |
+
+**Nur die CI kann zeigen (ungeprüft):**
+- Windows-Chromium und Linux (Chromium, WebKit) in Suite und Spur;
+- die neuen Matrix-Jobs `*-zeitbudget` in `ui-e2e.yml` und `spec-coverage-m2.yml`;
+- die Belegzählung 9/4 im Gate-Modus;
+- Ruby auf `ubuntu-latest` für den YAML-Wächter;
+- die Laufzeit der Spur auf GitHub-Runnern;
+- macOS Intel.
+
+### A.5 Offene Punkte
+
+- **Parser `os-parity coverage/frontend.rs`:** Er unterstützt `test.describe(titel, { … }, fn)` nicht. Heute verhindert das der
+  Wächter; eine Korrektur des Parsers wäre ein eigenes kleines Paket.
+- **CI-Limits:** Die Limits der Budget-Jobs (Schritt 45 min) und des Vitest-Schritts (10 min) nach den ersten CI-Läufen an den dort
+  gemessenen Zeiten nachschärfen.
+- **`checkliste-release.md:6`:** Der Befehl (`--project=chromium-perf --project=webkit-perf --no-deps`) gilt weiter. Die Spur umfasst
+  jetzt aber 22 Tests je Engine statt 2; der Strikt-Lauf auf dem Mini dauert deshalb etwa 28 min statt wenige Minuten.
+- **Folgepunkt E-5** (unverändert): `lifecycle_hook` auf simulierte Zeit umstellen.
