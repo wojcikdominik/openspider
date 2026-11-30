@@ -201,6 +201,14 @@ jobs:
         if: runner.os == 'macOS'
         run: defaults write org.webkit.Playwright AppleKeyboardUIMode -int 2
 
+      # Diagnose fix-win-start-diag (b4-enter unter Windows): nur lesen, wie der Echtzeitschutz steht. Es wird nichts
+      # geändert und keine Ausnahme gesetzt; scheitert die Abfrage, läuft der Job weiter.
+      - name: Echtzeitschutz anzeigen (Windows, nur lesend)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+
       # Schritt-Limit unter dem Job-Limit (B3-MACIMG): läuft der Testlauf zu lange, bleibt Zeit für den Upload von Log,
       # Report und test-results (Fehlertexte in */error-context.md und den Traces). Testzeit zuletzt 24–34 min.
       - name: E2E-A
@@ -210,6 +218,9 @@ jobs:
           # Lag-Prüfungen B4-LIVEDETAIL nur im Projekt `<engine>-lag` (Jobs `*-lag`), nicht im Hauptprojekt (siehe playwright.config.ts).
           OS_E2E_LAG: split
           CI: "true"
+          # Diagnose fix-win-start-diag: nur unter Windows meldet die Bridge Schreib-Thread-Aufträge, Datei-Öffnungen und
+          # Crawl-Starts über 500 ms auf stderr ([wq]/[open]/[start]); leer = aus (übrige Plattformen unverändert).
+          OS_DIAG_SLOW_MS: ${{ runner.os == 'Windows' && '500' || '' }}
           # Die Bridge-Binärdatei liegt im Workspace-Zielordner; der Pfad wird von e2e/support/bridge.ts gefunden.
         # Mit Shard nur das Hauptprojekt: `<engine>-perf` hängt davon ab, und Playwright teilt nur Projekte ohne
         # Abhängige auf; die Abhängigkeit liefe sonst ungeteilt in jedem Shard mit. Ohne Shard laufen Haupt- und Perf-Projekt
