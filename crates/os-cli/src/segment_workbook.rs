@@ -18,6 +18,9 @@ pub async fn export(
         opts.header_labels = plan.header_labels.clone();
         opts
     };
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ der App-Einstellungen zum Zeitpunkt der Ausgabe.
+    let ai_tabs =
+        os_export::pipeline::AiTabs::hidden_if(!crate::registry::preview_in(&plan.paths).is_on());
     let token = signals.cancel_token();
     let snapshot = file
         .conn()
@@ -61,7 +64,7 @@ pub async fn export(
                 kind: kind.into(),
                 name,
             };
-            let files = os_export::segment::export_all_with_options(
+            let files = os_export::segment::export_all_with_ai_tabs(
                 file,
                 cfg,
                 &selection,
@@ -69,6 +72,7 @@ pub async fn export(
                 &staging.path,
                 os_export::Format::Csv,
                 &opts,
+                ai_tabs,
             )
             .map_err(|e| e.to_string())?;
             for mut info in files {

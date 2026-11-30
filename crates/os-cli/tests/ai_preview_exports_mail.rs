@@ -9,7 +9,9 @@
 #[path = "ai_preview_exports_support.rs"]
 mod support;
 
+use os_ai::PreviewSwitch;
 use os_analyze::compare::change::notification;
+use os_cli::run_task::completion_for;
 use os_store::{CrawlFile, OpenMode};
 use support::common::Env;
 use support::{crawl, mark_invalid_llms, set_switch, site};
@@ -25,7 +27,7 @@ async fn the_completion_mail_names_no_ai_tab_while_the_switch_is_off() {
     let site = site("out-basic-site").await;
     let env = Env::new();
     let project = ["--project-name", "f02b"];
-    crawl(&env, &site, &project).await;
+    let first = crawl(&env, &site, &project).await;
     let second = crawl(
         &env,
         &site,
@@ -53,4 +55,18 @@ async fn the_completion_mail_names_no_ai_tab_while_the_switch_is_off() {
         "{}",
         on.text
     );
+
+    // Zweiter Mailweg des Aufgabenlaufs (Abschlussmail über `os_sched::mail`, Daten aus `os_analyze::mail_completion`,
+    // OUT-282): ungefiltert enthält er die Zeile; `completion_for` ohne Schalter nicht mehr, mit Schalter unverändert.
+    let raw = os_analyze::mail_completion(&second, Some(&first), true, false).unwrap();
+    assert!(
+        raw.to_string().contains("AI Search / Invalid llms.txt"),
+        "{raw}"
+    );
+    let filtered = completion_for(PreviewSwitch::OFF, raw.clone()).to_string();
+    assert!(filtered.contains("Internal"), "{filtered}");
+    for needle in ["AI Search", "AI Suggestions", "AI Decisions", "llms.txt"] {
+        assert!(!filtered.contains(needle), "{needle:?}: {filtered}");
+    }
+    assert_eq!(completion_for(PreviewSwitch::ON, raw.clone()), raw);
 }
