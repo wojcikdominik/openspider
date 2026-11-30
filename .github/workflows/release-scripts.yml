@@ -17,6 +17,8 @@ on:
       - "CHANGELOG.md"
       - "apps/desktop/scripts/check-licenses.mjs"
       - ".github/workflows/release*.yml"
+      # tests/release/workflows.test.mjs prüft alle Workflow-Dateien (gültiges YAML, keine einzeiligen run-Werte mit „:“).
+      - ".github/workflows/*.yml"
       - ".github/workflows/licenses.yml"
       - "packaging/homebrew/**"
       - ".github/workflows/homebrew.yml"
@@ -45,4 +47,4 @@ jobs:
         with:
           node-version: 22
       - name: Vertragstests der Release-Skripte
-        run: node --test scripts/release/*.test.mjs scripts/release/licenses/generate.test.mjs tests/release/orchestration.test.mjs
+        run: node --test scripts/release/*.test.mjs scripts/release/licenses/generate.test.mjs tests/release/orchestration.test.mjs tests/release/workflows.test.mjs
