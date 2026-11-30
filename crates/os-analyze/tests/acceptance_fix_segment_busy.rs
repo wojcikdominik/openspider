@@ -224,12 +224,21 @@ fn install_gate(file: &CrawlFile) -> Arc<Gate> {
 /// die Zuordnung wartet bzw. der Aufruf beendet ist. Kehrt zurück, wenn die Sperre gehalten wird; das Ergebnis des
 /// Threads sagt, ob die Freigabe durch das Warten der Zuordnung ausgelöst wurde.
 fn hold_write_lock(path: &Path, sql: &'static str, gate: Arc<Gate>) -> JoinHandle<bool> {
+    hold_write_lock_with(path, move |f| f.conn().execute_batch(sql).unwrap(), gate)
+}
+
+/// Wie [`hold_write_lock`] mit beliebigem Schreibschritt `in_lock` innerhalb der gehaltenen Sperre.
+fn hold_write_lock_with(
+    path: &Path,
+    in_lock: impl FnOnce(&CrawlFile) + Send + 'static,
+    gate: Arc<Gate>,
+) -> JoinHandle<bool> {
     let (locked, is_locked) = mpsc::channel();
     let path = path.to_path_buf();
     let holder = std::thread::spawn(move || {
         let other = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
         other.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
-        other.conn().execute_batch(sql).unwrap();
+        in_lock(&other);
         locked.send(()).unwrap();
         let released_for_waiter = gate.wait_for_waiter_or_end();
         other.conn().execute_batch("COMMIT").unwrap();
@@ -240,12 +249,6 @@ fn hold_write_lock(path: &Path, sql: &'static str, gate: Arc<Gate>) -> JoinHandl
         .expect("zweite Verbindung hält die Schreibsperre");
     holder
 }
-
-/// Neue interne Blogseite, die die zweite Verbindung unter der Sperre schreibt.
-const NEW_BLOG_URL: &str = "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, \
-     folder_depth, url_length, status_code, content_type, content_class, crawl_depth, indexability) VALUES \
-     (100, 'https://shop.test/blog/b11', 'https://shop.test/blog/b11', 'https://shop.test', 1, 'done', 'link', 1, 27, \
-     200, 'text/html; charset=utf-8', 'HTML', 1, 'Indexable')";
 
 /// Schreibvorgang der zweiten Verbindung, der die URL-Fakten nicht ändert.
 const META_WRITE: &str =
@@ -440,12 +443,20 @@ fn assignment_waits_for_a_foreign_write_lock_released_within_the_wait_time() {
     let produkt = with_rules(&file, vec![segment("Shop", "Address", "/produkt/")]);
     segments::reassign(&file, &produkt, &CancelToken::new()).unwrap();
 
-    // Zweite Verbindung hält die Schreibsperre und schreibt darin eine weitere Blogseite; die Zuordnung mit der Regel
-    // „/blog/“ beginnt, solange die Sperre gehalten wird.
+    // Zweite Verbindung hält die Schreibsperre und ändert darin die Regel („/produkt/“ → „/blog/“); die Zuordnung mit
+    // den Regeln der Datei beginnt, solange die Sperre gehalten wird, und verwendet die mit der Freigabe festgeschriebene
+    // Regel (Regel (1), Auslegung des Orchestrators vom 30.11.2026). Bis 30.11. legte die zweite Verbindung hier eine URL
+    // ohne Änderungsfeed an – kein Produktfall (Entscheidung 30.11.2026).
     let gate = install_gate(&file);
-    let holder = hold_write_lock(&path, NEW_BLOG_URL, gate.clone());
-    let blog = with_rules(&file, vec![segment("Shop", "Address", "/blog/")]);
-    let result = segments::reassign(&file, &blog, &CancelToken::new());
+    let holder = hold_write_lock_with(
+        &path,
+        |f| {
+            f.set_config(&with_rules(f, vec![segment("Shop", "Address", "/blog/")]))
+                .unwrap()
+        },
+        gate.clone(),
+    );
+    let result = segments::refresh_current(&file, &CancelToken::new());
     gate.finish();
     let released_for_waiter = holder.join().unwrap();
 
@@ -456,16 +467,23 @@ fn assignment_waits_for_a_foreign_write_lock_released_within_the_wait_time() {
         gate.waited() && released_for_waiter,
         "die Zuordnung hat auf die Sperre gewartet"
     );
-    // Vollständig: die Zuordnung begann nach der Freigabe und kennt die Seite der zweiten Verbindung.
-    let expected = internal_containing(&file, "/blog/");
-    assert_eq!(expected.len(), 11);
+    // Zuordnung, Definitionen und Konfiguration in einem Schnappschuss.
+    let reader = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+    reader.conn().execute_batch("BEGIN DEFERRED").unwrap();
+    assert_eq!(config_values(&reader), ["/blog/"], "Konfiguration");
     assert_eq!(
-        stored(&file),
-        BTreeMap::from([("Shop".to_string(), expected)])
+        segments::saved_config(&reader).unwrap().segments.list,
+        vec![segment("Shop", "Address", "/blog/")],
+        "Definitionen der Zuordnung"
     );
-    assert_eq!(internal_count(&file), INTERNAL + 1);
-    assert_consistent(&file);
-    assert_eq!(config_values(&file), ["/blog/"]);
+    assert_eq!(
+        stored(&reader),
+        BTreeMap::from([("Shop".to_string(), internal_containing(&reader, "/blog/"))]),
+        "Zuordnung nach der neuen Regel"
+    );
+    reader.conn().execute_batch("ROLLBACK").unwrap();
+    assert_eq!(internal_count(&reader), INTERNAL);
+    assert_consistent(&reader);
 }
 
 // spec: CRAWL-134
@@ -520,7 +538,7 @@ fn lock_held_beyond_the_wait_time_fails_and_keeps_the_previous_assignment() {
         .busy_timeout(Duration::from_millis(150))
         .unwrap();
     let gate = Arc::new(Gate::default());
-    let holder = hold_write_lock(&path, NEW_BLOG_URL, gate.clone());
+    let holder = hold_write_lock(&path, META_WRITE, gate.clone());
     let blog = with_rules(&file, vec![segment("Shop", "Address", "/blog/")]);
     let result = segments::reassign(&file, &blog, &CancelToken::new());
     gate.finish();

@@ -114,6 +114,9 @@ Keine. Gegen den Lieferstand ist kein Test rot, der aus der Spec folgt.
 4. **Fremd geschriebene URL ohne Änderungsfeed:** Dass eine Zuordnung, die nach der Freigabe beginnt, eine in der fremden
    Transaktion angelegte URL mit erfasst, folgt aus „vollständig“; die Spec sagt nicht, ob das auch ohne Erhöhung von
    `change_seq` gelten muss. Die Tests erwarten es (os-analyze, os-app `reassign_waits…`, `segment_save_waits…`).
+   **Entschieden (Orchestrator, 30.11.2026):** Eine URL ohne Änderungsfeed ist kein Produktfall (URLs schreibt nur die
+   Engine, und sie erhöht `change_seq`); die Spec braucht dazu keine Aussage. Die Tests sind umgestellt, siehe
+   „Nachtrag zur zweiten Runde (30.11.)“.
 
 ## Nicht geprüft
 
@@ -352,3 +355,36 @@ Fremde Verbindung hält die Sperre länger als die Wartezeit; die Zuordnung ist 
 | `crates/os-app/src/commands/ai_run.rs` (`estimate`), `crates/os-app/src/pool.rs` (`run_with`) | Messung Punkt 4 |
 | `crates/os-cli/tests/common/mod.rs`, `crates/os-cli/tests/segment_load.rs`, `crates/os-cli/Cargo.toml` | Technik `--load-crawl` |
 | Commit-Betreffs des Zweigs `int/fix-segment-busy-2` | Lieferumfang |
+
+## Nachtrag zur zweiten Runde (30.11.): fremd angelegte URL entfernt
+
+**Entscheidung des Orchestrators (30.11.2026):** Unklarheit 4 der ersten Runde ist entschieden. Eine URL ohne
+Änderungsfeed ist kein Produktfall: URLs schreibt nur die Engine, und sie erhöht `change_seq`. Die Spec braucht dazu
+keine Aussage. Der Ausreißer `reassign_waits_…` (1 von 50) beruhte auf genau diesem Ablauf.
+
+**Umgestellt:**
+- *Fremde URL war Grundlage der Erwartung, jetzt Regeländerung in der Sperre:*
+  - os-analyze `assignment_waits_…`: Die zweite Verbindung ändert in der gehaltenen Sperre die Regel `/produkt/` →
+    `/blog/`. Der Wartende ist `refresh_current`. Geprüft werden das Warten und die neue Regel in einem Schnappschuss
+    (Konfiguration, Definitionen, Zuordnung).
+  - os-app `reassign_waits_…`: Die zweite Verbindung ändert die Regel jetzt *in* der Sperre statt davor. Geprüft wird
+    die neue Regel in einem Schnappschuss (Hilfe `assert_new_rule_in_one_snapshot`).
+- *Fremde URL war für die Erwartung unnötig, jetzt nur ein Metadaten-Schreibvorgang:*
+  - os-app `segment_save_waits_…` (gespeichert wird die Regel des Nutzers): geprüft wird die Regel in einem Schnappschuss.
+  - os-analyze und os-app `lock_held_beyond_the_wait_time_…`.
+- Die Konstante `NEW_BLOG_URL` ist aus beiden Dateien entfernt. Keine Toleranz „10 oder 11“.
+
+**Zahlen** (Log `fix-segment-busy-tests3.log`, Lieferstand `e556bc18`):
+- Beide geänderten Dateien (`crates/os-analyze/tests/acceptance_fix_segment_busy.rs`, 7 Tests;
+  `crates/os-app/tests/acceptance_fix_segment_busy.rs`, 11 Tests) liefen je 50-mal, davon 20 unter Last
+  (`nice -n 19`, `--test-threads=8`): **100/100 Läufe grün**.
+- `cargo fmt --all --check` und `cargo clippy -p os-analyze -p os-app --all-targets --locked -- -D warnings` grün.
+
+**Gegenprobe gegen `9312ae5a`** (je 3 Läufe; danach Lieferstand wiederhergestellt und per `touch` markiert):
+
+| Test | gegen `9312ae5a` |
+|---|---|
+| os-analyze `assignment_waits_…` | **rot 3/3** (wartet nicht: die Prüfung „veraltet“ vor der Sperre findet nichts zu tun) |
+| os-app `reassign_waits_…` | **rot 3/3** (Definitionen bleiben `/produkt/`) |
+| os-app `segment_save_waits_…` | grün 3/3 – erwartet: prüft Regel (2), die dort schon galt; gegen den Stand vor dem ersten Fix in dieser Fassung nicht erneut gelaufen |
+| os-analyze und os-app `lock_held_beyond_the_wait_time_…` | grün 3/3 – erwartet (Fehler nach Ablauf der Wartezeit, auch alt) |
