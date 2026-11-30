@@ -1,0 +1,15 @@
+{
+  "id": "blog-tone",
+  "version": "1.0.0",
+  "name": "Blog Tone",
+  "type": "choice",
+  "instructions": "Which tone does the main text of the post use?",
+  "choices": [
+    { "value": "formal", "description": "Neutral, factual language." },
+    { "value": "casual", "description": "Personal, conversational language." },
+    { "value": "other", "description": "None of the above." }
+  ],
+  "subject": "page",
+  "inputs": [{ "field": "page_text", "max_chars": 3000 }],
+  "scope": { "segment": "Blog" }
+}
