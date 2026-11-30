@@ -110,7 +110,11 @@ function ServerUrl({ account }: { account: AccountView }) {
   const [url, setUrl] = useState(current);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  useEffect(() => setUrl(current), [current]);
+  const [edited, setEdited] = useState(false);
+  // Neuer Stand aus dem Kern übernimmt das Feld nur, solange der Nutzer nichts eingegeben hat.
+  useEffect(() => {
+    if (!edited) setUrl(current);
+  }, [current, edited]);
   const apply = async () => {
     const trimmed = url.trim();
     const value = trimmed === "" || trimmed === account.defaultServerUrl ? null : trimmed;
@@ -119,6 +123,7 @@ function ServerUrl({ account }: { account: AccountView }) {
       await usePrefs.getState().patch({ aiApp: { providerEndpoints: { ollama: { baseUrl: value } } } });
       setError(null);
       setSaved(true);
+      setEdited(false);
       await reloadAccounts();
     } catch {
       setSaved(false);
@@ -132,6 +137,7 @@ function ServerUrl({ account }: { account: AccountView }) {
         value={url}
         onChange={(v) => {
           setUrl(v);
+          setEdited(true);
           setSaved(false);
         }}
         type="url"
