@@ -33,7 +33,9 @@ pub(crate) async fn overview(app: &App, ctx: CallCtx) -> Result<Json, CmdError> 
             let n = change::ids(&a.comparison, element, true).map_err(compare_error)?.len();
             overview.push(json!({"tab":"Change Detection","filter":element,"label":element,"current":n,"previous":n,"change":n,"classes":null}));
         }
-        let issues = a.comparison.issues(&ctx.cancel).map_err(compare_error)?;
+        let mut issues = a.comparison.issues(&ctx.cancel).map_err(compare_error)?;
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): auch die Issues der KI-Tabs fehlen ohne Schalter.
+        issues.retain(|i| super::super::ai_preview::shows_name(preview, &i.filter.tab));
         let notes: Vec<_> = a.comparison.notes().iter().map(|n| match n {
             os_analyze::compare::CompareNote::DifferentModes { .. } => json!({"kind":"modes"}),
             os_analyze::compare::CompareNote::Migrated { .. } => json!({"kind":"migration"}),
