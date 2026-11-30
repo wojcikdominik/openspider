@@ -97,9 +97,11 @@ jobs:
         run: |
           status=0
           # fix-budget-lane: Hauptlauf ohne die Zeitbudget-Tests, danach die Spur seriell; beide in rust-tests.txt.
-          cargo test --workspace --exclude openspider-desktop --locked --no-fail-fast -- --skip zeitbudget:: > rust-tests.txt 2>&1 || status=$?
-          scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop >> rust-tests.txt 2>&1 || status=$?
-          tail -n 40 rust-tests.txt
+          # 30.11.2026: Ausgabe zusätzlich ins Log (tee). Der Job endete in 5 von 8 main-Läufen am 60-Minuten-Limit
+          # (u. a. 46444475877, 46395876069); weil alles nur in der Datei stand, zeigte das Log nicht, welches
+          # Testprogramm gerade lief. pipefail (Standard bei `shell: bash`) gibt den Exit von cargo weiter.
+          cargo test --workspace --exclude openspider-desktop --locked --no-fail-fast -- --skip zeitbudget:: 2>&1 | tee rust-tests.txt || status=$?
+          scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop 2>&1 | tee -a rust-tests.txt || status=$?
           if [[ "$status" -ne 0 ]]; then
             # Das Ende der Ausgabe nennt nur das rote Testprogramm; hier stehen die roten Tests samt ihrer Ausgabe.
             echo "::group::Rote Tests (Auszug aus rust-tests.txt)"
