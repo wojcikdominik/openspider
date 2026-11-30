@@ -502,3 +502,179 @@ unveränderte Zahlen.
   Paket A.
 - **N-4:** Die Lag-Jobs messen heute mit zwei Workern gleichzeitig (Vermutung über die vCPU-Zahl, siehe Abschnitt 3). Das erledigt
   Paket A über `workers: 1`.
+
+---
+
+## Phase 2, Paket B (Rust) – umgesetzt am 30.11.2026
+
+Freigabe des Orchestrators vom 30.11.2026: Für E-1 bis E-9 gilt jeweils die Empfehlung. Paket A (UI) startet erst nach dem Merge
+von `fix/win-start-diag`.
+
+### B.1 Umbau
+
+- **Verschoben:** 80 Testfunktionen in 48 Dateien. Das sind die 74 Wanduhr-Budgets aus 2.3 und die sechs Grenzfälle mit wörtlicher
+  Spec-Grenze (E-3).
+  - Die sechs Grenzfälle: `segments_rules.rs` `headless_observer_assigns_new_urls_and_finishes_without_polling_feedback`,
+    `cmd_viz_snapshots.rs` `data_changed_notice_arrives_within_two_seconds_and_refresh_rearms_it` und
+    `a_closed_event_channel_can_resubscribe_without_losing_the_changed_hint`, `cmd_config_runtime.rs`
+    `threads_change_reaches_the_running_engine_without_pause`, `cmd_mcp_service.rs`
+    `server_lifecycle_token_rotation_and_autostart` und `occupied_autostart_port_emits_notice_and_stays_off`.
+  - Je Datei liegen die Budget-Tests in einem Modul `mod zeitbudget { use super::*; … }`. In `src/` steht es innerhalb des
+    vorhandenen Testmoduls, in `cli_load.rs` innerhalb von `mod signals`.
+  - Namen, `// spec:`-Tags, Attribute und Testkörper sind unverändert. Kein Test wurde entfernt, keine Grenze geändert und kein
+    `#[ignore]` neu gesetzt.
+  - **Maschinelle Prüfung** gegen `eeac3e03`: Alle 80 Funktionen sind ohne Leerraum zeichengleich, mit einer Ausnahme. In
+    `http_fetch.rs` `response_timeout_aborts_after_the_configured_time` hat rustfmt wegen der tieferen Einrückung einen Match-Arm in
+    `{ … }` gesetzt; das ändert die Bedeutung nicht. Der übrige Inhalt aller 48 Dateien ist ohne Leerraum unverändert, abgesehen
+    vom Modulrahmen.
+
+| Crate | verschoben | davon E-3 |
+|---|---|---|
+| os-app | 32 | 5 |
+| openspider-desktop | 16 | – |
+| os-fetch | 6 | – |
+| os-analyze | 5 | 1 |
+| os-store | 5 | – |
+| os-engine | 4 | – |
+| os-cli | 4 | – |
+| os-export | 3 | – |
+| os-loadtest | 2 | – |
+| os-parse, os-testsite, os-integrations | je 1 | – |
+| **Summe** | **80** | **6** |
+
+- **`scripts/ci/zeitbudget.sh` (neu):**
+  - Das Skript nimmt dieselbe Paketauswahl wie der Hauptlauf (`--workspace [--exclude …]` bzw. `-p …`). Damit bleibt die
+    Feature-Auflösung gleich, und cargo baut nichts neu.
+  - Es wählt nur die Testziele mit `mod zeitbudget` aus (`--test <datei>`, `--lib`) und ruft
+    `cargo test --locked --no-fail-fast … -- zeitbudget:: --test-threads=1` auf.
+  - Mit `--list` gibt es nur die Argumente aus. Auf dem Mini ist das für alle sechs Auswahlformen der CI geprüft; eine Auswahl ohne
+    Budget-Tests endet mit 0.
+- **CI:**
+  - **`ci.yml`:**
+    - Alle Hauptläufe laufen mit `-- --skip zeitbudget::`.
+    - Neuer Schritt „Rust Zeitbudgets“ im Job `ci` (Windows mit den Ausnahmen wie im Hauptlauf; macOS Teil 1 `-p os-app`
+      **vor** „Testprogramme von Teil 1 löschen“).
+    - Neuer Schritt „Rust Zeitbudgets, Teil 2 (macOS)“ direkt nach Teil 2.
+    - Neuer Schritt in `ci-tests-b` (`-p os-analyze -p os-app -p os-export -p os-ai`).
+    - Job `spec-coverage`: Jeder Teil führt Hauptlauf und Spur vor `drop_test_binaries` aus, beide Ausgaben gehen nach `out.txt`.
+    - Die bestehenden Schrittlimits (20/45/50 min, Job 150/120 min) sind unverändert.
+  - **`spec-coverage-m2.yml`:** Hauptlauf plus Spur, beide nach `rust-tests.txt`.
+  - **`spec-coverage.yml`:** Dort laufen keine Rust-Tests; es lädt die Belege aus `spec-coverage-m2`. Unverändert.
+  - **`scripts/ci/linux-core.sh`:** Schritt `test` mit Hauptlauf und Spur (Skip-Liste in beiden). Schritt `golden`
+    (`linux_server` gegen die Release-Binärdatei) führt seinen Budget-Test jetzt ebenfalls einzeln aus.
+  - **`release-macos.yml`** (Schritt `test`, über den Entwurf hinaus): Dort lief `cargo test --workspace` mit allen Budgets
+    parallel. Jetzt Hauptlauf plus Spur; das Limit ist unverändert.
+  - **Weitere Stellen:** `perf-diag.yml:172` ruft `a_closed_loopback_port_is_connection_refused` per Teilzeichenfolge auf und trifft
+    den Test weiter. `scripts/gate/workspace_tests.sh` (M1-N26, Altbestand) und die Benchmark-Skripte sind unverändert.
+- **Limit des Spur-Schritts: 10 min.** Gemessen auf dem Mini (M1): die ganze Spur 142 s, davon os-app 68 s und der Rest 75 s. Das
+  längste Einzelziel ist `beta_n04` mit 19 s. 10 min sind gut das Vierfache der ganzen Spur und sollen langsamere GitHub-Runner
+  (vor allem Windows) abdecken, ohne einen Hänger lange laufen zu lassen. Nach den ersten CI-Läufen kann das Limit an den dort
+  gemessenen Zeiten nachgeschärft werden.
+- **Doku:** `CLAUDE.md` hat eine neue Regel „Zeitbudgets“ (nur Rust; Paket A ergänzt Playwright und Vitest). In
+  `docs/plan/M1.md` ist Regel 8 ergänzt: Wanduhr-Budgets sind auch im Modul `zeitbudget` zulässig.
+- **Mac mini:** `docs/plan/M4-reports/fix-budget-lane-gate.patch` ist ein Diff gegen das heute gelesene `gate.sh`. `WS` läuft mit
+  `--skip zeitbudget::`, neu ist `WSBUDGET scripts/ci/zeitbudget.sh --workspace`. Das Skript auf dem Mini selbst ist nicht geändert.
+
+### B.2 Nachweise (Mac mini, Baum `wt/ai-d03`)
+
+**(1) Jede Testfunktion existiert genau einmal, entweder im Hauptlauf oder in der Spur.** Grundlage ist `cargo test --workspace
+--locked -- --list` vorher (`eeac3e03`) und nachher, jeweils ohne Filter, mit `--skip zeitbudget::` und mit `zeitbudget::`.
+Verglichen wurde je Testprogramm und Testpfad; bei den Pfaden nachher ist das Segment `zeitbudget::` entfernt.
+
+| Liste | Einträge |
+|---|---|
+| vorher, ohne Filter | 6 735 |
+| nachher, ohne Filter | 6 735 (Namen identisch, ohne Duplikate) |
+| nachher, Hauptlauf (`--skip zeitbudget::`) | 6 655 |
+| nachher, Spur (`zeitbudget::`) | 80 |
+| Hauptlauf + Spur | 6 735, Schnittmenge 0 |
+
+**(2) Die Spec-Abdeckung ist unverändert.** `os-parity coverage` lief wie im CI-Job `spec-coverage`, also M1 mit Paritätsbericht,
+Evidenz und `--strict`. Dazu kam `--milestone M4` nur mit der Rust-Ausgabe. Eingabe war vorher der volle Lauf, nachher Hauptlauf und
+Spur aneinandergehängt.
+
+| | vorher | nachher |
+|---|---|---|
+| M1 (Exit 0) | 242 IDs: implemented 239, verified 3, open 0; Zusatz 7 implemented | identisch |
+| M4, nur Rust (Exit 1 wegen fehlender Frontend-Belege, wie vorher) | 128 IDs: implemented 49, deferred 2, open 77; Zusatz 25/2 | identisch |
+| Status je ID (`*-status.json`) | M1 249, M4 155 IDs | alle gleich |
+| Test-Zuordnungen je ID | M1 2 777, M4 3 128 | gleich bis auf das Pfadsegment `zeitbudget::` |
+| `ignored_without_valid_reason` | – | gleich |
+
+**(3) Laufzeit der Spur je Crate** (Mini M1, seriell, aus Zeitstempeln je Testprogramm):
+
+| Crate | Tests | Sekunden |
+|---|---|---|
+| os-app | 32 | 67,5 |
+| os-cli | 4 | 19,5 (davon `cli_basics` 17,9: der Test startet die Binärdatei mehrfach) |
+| openspider-desktop | 16 | 19,0 |
+| os-export | 3 | 4,6 |
+| os-engine | 4 | 4,5 |
+| os-fetch | 6 | 3,3 |
+| os-analyze | 5 | 3,0 |
+| os-store | 5 | 1,6 |
+| os-integrations | 1 | 0,8 |
+| os-loadtest | 2 | 0,4 |
+| os-parse | 1 | 0,2 |
+| os-testsite | 1 | 0,2 |
+| Testprogramme ohne Treffer (`--lib`-Ziele anderer Crates) | – | 0,8 |
+| **Spur gesamt** | **80** | **142** |
+
+Vorher dauerte der volle Lauf 2 036 s. Nachher dauert der Hauptlauf 2 041 s, dazu kommt die Spur mit 143 s. Netto kostet die Spur
+auf dem Mini also rund 2,5 min.
+
+### B.3 Gate (Mini, unter `heavy.lock`, neue Form)
+
+| Schritt | Ergebnis |
+|---|---|
+| `cargo fmt --all --check` | 0 |
+| `cargo deny check` | 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 |
+| vorher: `cargo test --workspace --locked --no-fail-fast` | 6 650 passed, 0 failed, 86 ignored |
+| Hauptlauf: `cargo test --workspace --locked --no-fail-fast -- --skip zeitbudget::` | 6 570 passed, 0 failed, 86 ignored |
+| Spur: `scripts/ci/zeitbudget.sh --workspace` | 80 passed, 0 failed |
+| Summe nachher | 6 650 passed, 0 failed, 86 ignored, also gleich vorher |
+
+`main` war zum Zeitpunkt des Gates unverändert `eeac3e03` (`git fetch`); es war nichts einzumergen.
+
+### B.4 „Folgt nach Merge“
+
+Keiner der 80 Tests liegt in den gesperrten Dateien. Geprüft habe ich außerdem die Köpfe der Zweige `fix/lifecycle-crash-test`,
+`int/fix-segment-busy-2`, `int/s02-s02b` und `fix/win-start-diag` auf neue Wanduhr-Vergleiche. Gefunden habe ich nur Wartepunkte
+(z. B. `lifecycle_crash.rs` `KILL_WINDOW` als Schleifenbedingung, `acceptance_s02*_support` mit 120 s), Hängeschutz (20/30 s) und
+Messproben mit `#[ignore]`, aber kein neues Budget. **Es folgt nichts nach.** Nach jedem dieser Merges ist die Prüfung aus B.5 zu
+wiederholen.
+
+### B.5 Rust-Wächter, Probelauf (E-7, nicht blockierend, nicht eingecheckt)
+
+Die Heuristik prüft Testfunktionen außerhalb von `zeitbudget`, ohne `#[ignore = "Benchmark…"]` und ohne `start_paused`, deren
+`assert!` einen aus `elapsed()`/`Instant` abgeleiteten Wert mit `<`/`<=` vergleicht.
+
+- Nach dem Umbau gibt es 25 Treffer in 21 Tests; drei davon erkennt die Heuristik als Schleife.
+- Alle Treffer sind Wartepunkte bzw. Hängeschutz aus 2.3 und gehören nicht in die Spur, z. B. `acceptance_d05_app.rs` 120 s,
+  `cmd_view_basic.rs` 10 s, `render_integration.rs` 25 s, `acceptance_k10_limits.rs` 1 s/5 s.
+- Budgets, die in Hilfsfunktionen liegen (`runtime_common::eventually`), sieht die Heuristik nicht.
+- Für einen blockierenden Wächter wären also etwa 21 Ausnahmen nötig.
+- Empfehlung: in Paket A oder später als nicht blockierenden Bericht in `spec-coverage` einhängen, wenn gewünscht. Bis dahin prüft
+  das Fable-Review die Regel aus `CLAUDE.md`.
+
+### B.6 Tests, deren Grenze von der Spec abweicht (unverändert; zur Klärung an den Planer)
+
+| Datei:Zeile (nach dem Umbau) | Test | Testgrenze | Spec-Grenze | Spec-Fundstelle | Richtung |
+|---|---|---|---|---|---|
+| `crates/os-app/tests/pause_merge.rs:188` (und `:214`) | `reveal_waits_for_the_merge_only_within_its_budget` | ≤ 3 s (danach < 1 s) | höchstens 2 s | `docs/spec/01-crawl.md:1828` „wartet höchstens 2 s auf die Rückführung“ | laxer |
+| `crates/os-analyze/tests/fix_wal_checkpoint.rs:72` | `final_checkpoint_waits_at_most_briefly_for_a_held_reader` | < 2 s | höchstens 100 ms | `docs/spec/01-crawl.md:2022` „wartet höchstens 100 ms auf laufende Lesezugriffe“ | laxer |
+| `crates/os-store/tests/pause_merge.rs:45` | `a_reader_holding_a_snapshot_delays_the_final_checkpoint_only_briefly` | ≤ 300 ms | höchstens 100 ms | `docs/spec/01-crawl.md:1817` „wartet höchstens 100 ms auf laufende Lesezugriffe“ | laxer |
+| `crates/os-fetch/tests/http_fetch.rs:650` | `throttling_wait_is_not_part_of_the_response_time` | < 400 ms | nicht über 0,100 s | `docs/spec/01-crawl.md:531` | laxer |
+| `crates/os-integrations/tests/ga4_api.rs:978` | `selection_changes_are_debounced_into_one_check` | 450–800 ms | höchstens 500 ms | `docs/spec/04-custom-integrations.md:1241` | laxer |
+| `apps/desktop/e2e/settings/bridge-protocol.spec.ts:42` (Paket A, Playwright) | „Theme-Wechsel im Kern erreicht ein geöffnetes Fenster ohne Neuladen (settingsChanged)“ | 1000 ms | ≤ 200 ms | `docs/spec/05-ui.md:1740` | laxer |
+| `crates/os-engine/tests/perf_backpressure.rs:127` | `a_slow_store_throttles_the_crawl_but_it_continues_loses_nothing_and_ends` | Stillstand < 5 s | nie mehr als 30 s | `docs/spec/07-performance.md:28` | strenger |
+
+Folgepunkt (E-5, nur vermerkt): `crates/os-engine/tests/lifecycle_hook.rs`
+`the_hook_runs_within_a_second_of_the_regular_end_after_the_checkpoint_and_before_wait_returns` sollte auf simulierte Zeit umgestellt
+werden (Regel 8, `docs/plan/M1.md:49`).
+
+### B.7 Commits (Zweig `fix/budget-lane`, nicht gepusht)
+
+`b8cb0182` (ci), `9b02ca6b` … `c40fcc2d` (test, je Crate ein Commit, 12 Commits), `35b65687` (docs: Regel und Gate-Patch), dazu der
+Commit mit diesem Bericht.
