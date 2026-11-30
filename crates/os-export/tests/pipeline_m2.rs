@@ -204,46 +204,52 @@ fn empty_tables_are_omitted_without_creating_a_file_or_sheet() {
     }
 }
 
-// spec: OUT-010
-#[test]
-fn cancellation_removes_partial_files_and_preserves_previous_destination() {
-    for format in [Format::Csv, Format::Xlsx] {
-        let dir = tempfile::tempdir().unwrap();
-        let file = fixture(dir.path());
-        let cancel = CancelToken::new();
-        let progress = |n| {
-            if n >= 2 {
-                cancel.cancel();
-            }
-        };
-        let mut ctx = control(&cancel, &progress, false);
-        let path = dir.path().join(if format == Format::Csv {
-            "internal_all.csv"
-        } else {
-            "demo_export.xlsx"
-        });
-        std::fs::write(&path, b"previous complete export").unwrap();
-        let start = std::time::Instant::now();
-        assert!(export_batch(
-            &file,
-            &CrawlConfig::default(),
-            &selections(),
-            &BatchOptions {
-                format,
-                directory: dir.path(),
-                crawl_name: "demo",
-                single_workbook: format == Format::Xlsx,
-            },
-            &mut ctx
-        )
-        .is_err());
-        assert!(start.elapsed().as_secs_f64() < 2.0);
-        assert_eq!(std::fs::read(&path).unwrap(), b"previous complete export");
-        assert!(!std::fs::read_dir(dir.path()).unwrap().any(|e| e
-            .unwrap()
-            .path()
-            .extension()
-            .is_some_and(|e| e == "part")));
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: OUT-010
+    #[test]
+    fn cancellation_removes_partial_files_and_preserves_previous_destination() {
+        for format in [Format::Csv, Format::Xlsx] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = fixture(dir.path());
+            let cancel = CancelToken::new();
+            let progress = |n| {
+                if n >= 2 {
+                    cancel.cancel();
+                }
+            };
+            let mut ctx = control(&cancel, &progress, false);
+            let path = dir.path().join(if format == Format::Csv {
+                "internal_all.csv"
+            } else {
+                "demo_export.xlsx"
+            });
+            std::fs::write(&path, b"previous complete export").unwrap();
+            let start = std::time::Instant::now();
+            assert!(export_batch(
+                &file,
+                &CrawlConfig::default(),
+                &selections(),
+                &BatchOptions {
+                    format,
+                    directory: dir.path(),
+                    crawl_name: "demo",
+                    single_workbook: format == Format::Xlsx,
+                },
+                &mut ctx
+            )
+            .is_err());
+            assert!(start.elapsed().as_secs_f64() < 2.0);
+            assert_eq!(std::fs::read(&path).unwrap(), b"previous complete export");
+            assert!(!std::fs::read_dir(dir.path()).unwrap().any(|e| e
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|e| e == "part")));
+        }
     }
 }
 

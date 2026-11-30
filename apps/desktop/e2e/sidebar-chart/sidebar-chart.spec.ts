@@ -281,7 +281,7 @@ test("layout collision check at 1024×640: no controls of the chart area overlap
 });
 
 // spec: UI-102
-test("selection to drawn chart: median of 20 selections (indication, server)", async ({ page }) => {
+test("selection to drawn chart: median of 20 selections (indication, server)", { tag: "@zeitbudget" }, async ({ page }) => {
   await open(page);
   const entries = ["Response Codes", "Internal", "Page Titles", "External", "Canonicals"];
   const samples: number[] = [];

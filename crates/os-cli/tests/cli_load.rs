@@ -399,52 +399,58 @@ mod signals {
         assert!(urls.contains(&"/q20.html".to_string()), "{urls:?}");
     }
 
-    // spec: OUT-206
-    // spec: OUT-228
-    // spec: OUT-204, CRAWL-135
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_second_sigint_within_five_seconds_ends_the_process_immediately() {
-        let site = site("out-queue").await;
-        let env = Env::new();
-        // Startseite mit 6 s Antwortzeit: Beim ersten Signal ist der Abruf noch unterwegs.
-        let args = vec![
-            "--crawl".to_string(),
-            "http://site.test/slow.html".into(),
-            "--resolve".into(),
-            resolve(&site),
-            "--set".into(),
-            "robots.retries=0".into(),
-        ];
-        let mut child = spawn(&env, args);
-        wait_until_running(&site, &env, 2).await;
-        if !send_sigint(&child) {
-            eprintln!("Signal nicht zustellbar (keine Konsole) – Test übersprungen");
-            let _ = child.kill();
-            let _ = child.wait();
-            return;
+    /// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+    /// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+    mod zeitbudget {
+        use super::*;
+
+        // spec: OUT-206
+        // spec: OUT-228
+        // spec: OUT-204, CRAWL-135
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn a_second_sigint_within_five_seconds_ends_the_process_immediately() {
+            let site = site("out-queue").await;
+            let env = Env::new();
+            // Startseite mit 6 s Antwortzeit: Beim ersten Signal ist der Abruf noch unterwegs.
+            let args = vec![
+                "--crawl".to_string(),
+                "http://site.test/slow.html".into(),
+                "--resolve".into(),
+                resolve(&site),
+                "--set".into(),
+                "robots.retries=0".into(),
+            ];
+            let mut child = spawn(&env, args);
+            wait_until_running(&site, &env, 2).await;
+            if !send_sigint(&child) {
+                eprintln!("Signal nicht zustellbar (keine Konsole) – Test übersprungen");
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let second = Instant::now();
+            assert!(send_sigint(&child));
+            let out = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+                .await
+                .unwrap();
+            let run = common::Run::from_output(out);
+            assert_eq!(run.code, 130, "{}", run.dump());
+            // Ohne das zweite Signal wartet die Pause noch rund vier Sekunden auf den laufenden Abruf.
+            assert!(
+                second.elapsed() < Duration::from_secs(2),
+                "{:?}",
+                second.elapsed()
+            );
+            // Die Crawl-Datei bleibt öffnenbar und konsistent.
+            let (path, _) = only_crawl(&env);
+            let file = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+            let check: String = file
+                .conn()
+                .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(check, "ok");
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let second = Instant::now();
-        assert!(send_sigint(&child));
-        let out = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
-            .await
-            .unwrap();
-        let run = common::Run::from_output(out);
-        assert_eq!(run.code, 130, "{}", run.dump());
-        // Ohne das zweite Signal wartet die Pause noch rund vier Sekunden auf den laufenden Abruf.
-        assert!(
-            second.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            second.elapsed()
-        );
-        // Die Crawl-Datei bleibt öffnenbar und konsistent.
-        let (path, _) = only_crawl(&env);
-        let file = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
-        let check: String = file
-            .conn()
-            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(check, "ok");
     }
 }
 

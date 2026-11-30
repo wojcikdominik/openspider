@@ -3,7 +3,7 @@ import { startAlphaBridge, startSite } from "../alpha/support";
 
 // spec: UI-003
 // spec: CRAWL-126 [M2]
-test("pause and stop lock immediately and a stopped paused crawl cannot resume", async ({ page }) => {
+test("pause and stop lock immediately and a stopped paused crawl cannot resume", { tag: "@zeitbudget" }, async ({ page }) => {
   test.setTimeout(60_000);
   const site = await startSite(); const bridge = await startAlphaBridge();
   try {
@@ -53,6 +53,7 @@ test("pause and stop lock immediately and a stopped paused crawl cannot resume",
     const ipc = await page.evaluate(() => (globalThis as unknown as { __n03PauseIpc: { requested: number; resolved: number } }).__n03PauseIpc);
     await test.info().attach("pause-ack-ms", { body: JSON.stringify({ latency, ipcMs: ipc.resolved - ipc.requested }), contentType: "application/json" });
     expect(latency).toBeGreaterThan(0);
+    // Testannahme: UI-003 verlangt den gesperrten Zwischenzustand „sofort“ (05-ui.md:246) und nennt keine Zahl; 3000 ms sind die Grenze des Tests.
     expect(latency).toBeLessThanOrEqual(3000);
     await header.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(header.getByRole("button", { name: "Stopping …", exact: true })).toBeDisabled();

@@ -6,6 +6,8 @@ name: Release scripts
 # docs/release/notes/<Version>.md schon am Mittwoch auf und nicht erst im prepare-Job des Release-Laufs.
 # orchestration.test.mjs prüft auch Debuginfo und Speicher-Schritt von linux-core (Läufe 42646892161, 42677181224),
 # deshalb starten Änderungen an scripts/ci/linux-core.sh und linux-core.yml diesen Lauf ebenfalls.
+# tests/release/workflows.test.mjs prüft alle Workflow-Dateien (gültiges YAML, keine einzeiligen run-Werte mit „:“), deshalb
+# startet jede Änderung unter .github/workflows/ diesen Lauf (fix-budget-lane).
 
 on:
   push:
@@ -17,6 +19,7 @@ on:
       - "CHANGELOG.md"
       - "apps/desktop/scripts/check-licenses.mjs"
       - ".github/workflows/release*.yml"
+      - ".github/workflows/*.yml"
       - ".github/workflows/licenses.yml"
       - "packaging/homebrew/**"
       - ".github/workflows/homebrew.yml"
@@ -45,4 +48,4 @@ jobs:
         with:
           node-version: 22
       - name: Vertragstests der Release-Skripte
-        run: node --test scripts/release/*.test.mjs scripts/release/licenses/generate.test.mjs tests/release/orchestration.test.mjs
+        run: node --test scripts/release/*.test.mjs scripts/release/licenses/generate.test.mjs tests/release/orchestration.test.mjs tests/release/workflows.test.mjs

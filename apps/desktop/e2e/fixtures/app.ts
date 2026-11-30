@@ -1,6 +1,6 @@
 // Fixtures für E2E-A: Transport (Bridge oder Mock), Seiten öffnen, Fensterlabel.
 import { test as base, expect, type Page } from "@playwright/test";
-import { startBridge, type Bridge } from "../support/bridge";
+import { bridgeHomeReport, startBridge, type Bridge } from "../support/bridge";
 
 export type TransportMode = "bridge" | "mock";
 
@@ -13,6 +13,8 @@ export interface AppFixture {
   open(page: Page, target: "main" | "settings" | { harness: string; params?: Record<string, string> }, params?: Record<string, string>): Promise<void>;
   /** Bisher gesammelte stderr-Ausgabe der Bridge dieses Tests (leer ohne Bridge); nur für Fehlerdiagnosen. */
   bridgeLog(): string;
+  /** Nur für Fehlerdiagnosen: Crawl-Ordner (Größen, `-wal`/`-shm`) und Logs der Bridge dieses Tests; `null` ohne Bridge. */
+  bridgeFiles(): { crawls: string; logs: string } | null;
 }
 
 interface Worker {
@@ -66,6 +68,7 @@ export const test = base.extend<{ app: AppFixture; freshState: boolean }, { work
     await use({
       mode,
       bridgeLog: () => bridge?.stderr?.() ?? "",
+      bridgeFiles: () => (bridge?.home ? bridgeHomeReport(bridge.home) : null),
       async open(page, target, params) {
         if (target === "main") await page.goto(`/?${query(params)}`);
         else if (target === "settings") await page.goto(`/settings.html?${query(params)}`);

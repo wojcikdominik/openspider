@@ -222,68 +222,92 @@ async fn background_diff_counts_four_visible_words_and_reports_line_changes() {
         ErrorCode::Cancelled
     );
 }
-// spec: UI-041
-// spec: UI-145
-#[tokio::test]
-async fn source_one_mb_and_diff_meet_service_budgets_and_large_documents_page() {
-    let fx = fixture();
-    let source = "<p>one two</p>\n".repeat(75_000);
-    fx.app
-        .write_queue()
-        .submit(os_app::pool::CrawlKey("fx-ui-basic".into()), move |conn| {
-            conn.execute(
-                "UPDATE page_html SET body=?1 WHERE url_id=1",
-                [source.as_bytes()],
-            )?;
-            conn.execute(
-                "UPDATE render_pages SET html=?1 WHERE url_id=1",
-                [source.as_bytes()],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let start = Instant::now();
-    let doc = fx
-        .call(
-            "detail.sourceOpen",
-            json!({"urlId":1,"which":"original","mode":"html","pretty":false}),
-        )
-        .await;
-    assert!(start.elapsed() < Duration::from_millis(300));
-    assert_eq!(doc["lines"], 75001);
-    let start = Instant::now();
-    let result = diff(&fx, "lines").await;
-    assert_eq!(result["added"], 0);
-    assert!(start.elapsed() < Duration::from_secs(1));
-    let big = "x\n".repeat(7_500_000);
-    fx.app
-        .write_queue()
-        .submit(os_app::pool::CrawlKey("fx-ui-basic".into()), move |conn| {
-            conn.execute(
-                "UPDATE page_html SET body=?1 WHERE url_id=1",
-                [big.as_bytes()],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let doc = fx
-        .call(
-            "detail.sourceOpen",
-            json!({"urlId":1,"which":"original","mode":"html","pretty":false}),
-        )
-        .await;
-    assert_eq!(doc["bytes"], 15_000_000);
-    assert_eq!(
-        fx.call(
-            "detail.sourceLines",
-            json!({"docId":doc["docId"],"from":7_499_999,"count":2})
-        )
-        .await,
-        json!(["x", ""])
-    );
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: UI-041
+    // spec: UI-145
+    #[tokio::test]
+    async fn source_one_mb_and_diff_meet_service_budgets_and_large_documents_page() {
+        let fx = fixture();
+        let source = "<p>one two</p>\n".repeat(75_000);
+        fx.app
+            .write_queue()
+            .submit(os_app::pool::CrawlKey("fx-ui-basic".into()), move |conn| {
+                conn.execute(
+                    "UPDATE page_html SET body=?1 WHERE url_id=1",
+                    [source.as_bytes()],
+                )?;
+                conn.execute(
+                    "UPDATE render_pages SET html=?1 WHERE url_id=1",
+                    [source.as_bytes()],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let start = Instant::now();
+        let doc = fx
+            .call(
+                "detail.sourceOpen",
+                json!({"urlId":1,"which":"original","mode":"html","pretty":false}),
+            )
+            .await;
+        assert!(start.elapsed() < Duration::from_millis(300));
+        assert_eq!(doc["lines"], 75001);
+        let start = Instant::now();
+        let result = diff(&fx, "lines").await;
+        assert_eq!(result["added"], 0);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        let big = "x\n".repeat(7_500_000);
+        fx.app
+            .write_queue()
+            .submit(os_app::pool::CrawlKey("fx-ui-basic".into()), move |conn| {
+                conn.execute(
+                    "UPDATE page_html SET body=?1 WHERE url_id=1",
+                    [big.as_bytes()],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let doc = fx
+            .call(
+                "detail.sourceOpen",
+                json!({"urlId":1,"which":"original","mode":"html","pretty":false}),
+            )
+            .await;
+        assert_eq!(doc["bytes"], 15_000_000);
+        assert_eq!(
+            fx.call(
+                "detail.sourceLines",
+                json!({"docId":doc["docId"],"from":7_499_999,"count":2})
+            )
+            .await,
+            json!(["x", ""])
+        );
+    }
+
+    // spec: UI-037
+    // spec: UI-038
+    #[tokio::test]
+    async fn five_hundred_character_measurement_fits_one_frame() {
+        let fx = fixture();
+        let a = json!({"title":"Test title ".repeat(20),"description":"A description ".repeat(20),"device":"desktop","boldTerms":["Test","description"],"prefix":""});
+        fx.call("detail.serpMeasure", a.clone()).await;
+        let mut samples = vec![];
+        for _ in 0..5 {
+            let start = Instant::now();
+            fx.call("detail.serpMeasure", a.clone()).await;
+            samples.push(start.elapsed());
+        }
+        samples.sort();
+        assert!(samples[2] < Duration::from_millis(16), "{samples:?}");
+    }
 }
+
 // spec: UI-039
 // spec: UI-035
 #[tokio::test]
@@ -709,23 +733,6 @@ async fn near_partners_use_analysis_order_rounding_and_current_config() {
         .await
         .is_err());
 }
-// spec: UI-037
-// spec: UI-038
-#[tokio::test]
-async fn five_hundred_character_measurement_fits_one_frame() {
-    let fx = fixture();
-    let a = json!({"title":"Test title ".repeat(20),"description":"A description ".repeat(20),"device":"desktop","boldTerms":["Test","description"],"prefix":""});
-    fx.call("detail.serpMeasure", a.clone()).await;
-    let mut samples = vec![];
-    for _ in 0..5 {
-        let start = Instant::now();
-        fx.call("detail.serpMeasure", a.clone()).await;
-        samples.push(start.elapsed());
-    }
-    samples.sort();
-    assert!(samples[2] < Duration::from_millis(16), "{samples:?}");
-}
-
 // spec: UI-035
 #[tokio::test]
 async fn confirmed_live_preview_fetches_only_the_selected_stored_url() {

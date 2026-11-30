@@ -69,7 +69,7 @@ async function selectHomeWithInlinks(alpha: Alpha, gate: Gate, minCrawled: numbe
 // spec: UI-018
 // spec: UI-145
 // acceptance: independent
-test("Inlinks of the selected URL grow at 3 URL/s with bounded startup and final observation", async ({ alpha }) => {
+test("Inlinks of the selected URL grow at 3 URL/s with bounded startup and final observation", { tag: "@zeitbudget" }, async ({ alpha }) => {
     const kind = "inlinks" as "counters" | "inlinks";
     test.setTimeout(180_000);
     const { page } = alpha;
@@ -140,6 +140,7 @@ test("Inlinks of the selected URL grow at 3 URL/s with bounded startup and final
       expect(finalBeats, "echte Recorder-Takte im ereignisfreien Schlussfenster").toBeGreaterThanOrEqual(5);
       expect(flowingChecked, "Lag-Stichproben noch während des Zuflusses").toBeGreaterThanOrEqual(5);
       expect(finalChecked, "Lag-Stichproben nach letzter URL ohne weiteres Ereignis").toBeGreaterThanOrEqual(5);
+      // Testannahme: Lag-Grenze 3 s × Rechnerfaktor für die Inlinks (UI-145 nennt 150 ms im Release-Build).
       expect.soft(lag, `${kind}: Lag-Grenze während Anlauf, Last und ereignisfreiem Schlussfenster`).toEqual([]);
       expect.soft(chipLag, "aktiver Chip hält dieselbe Lag-Grenze ein").toEqual([]);
       const final = running.at(-1)!;
@@ -170,7 +171,7 @@ test("Inlinks of the selected URL grow at 3 URL/s with bounded startup and final
 // spec: UI-145
 // spec: UI-142
 // acceptance: independent
-test("switching the selection shows the new URL's Inlinks and Outlinks and never rows of the previous URL", async ({ alpha, gate }) => {
+test("switching the selection shows the new URL's Inlinks and Outlinks and never rows of the previous URL", { tag: "@zeitbudget" }, async ({ alpha, gate }) => {
   test.setTimeout(120_000);
   const { page } = alpha;
   const { home, base } = await selectHomeWithInlinks(alpha, gate, 9);
@@ -213,6 +214,7 @@ test("switching the selection shows the new URL's Inlinks and Outlinks and never
   });
   await test.info().attach("arrow-stimulus", { body: JSON.stringify({ stimulusMs, elapsedMs, count: 3 }), contentType: "application/json" });
   console.log(`[livedetail] arrow stimulus: ${stimulusMs.toFixed(1)} ms for 3 keys; including React commits ${elapsedMs.toFixed(1)} ms`);
+  // Testannahme: Vorbedingung 800 ms und die Grenze 3 s × Rechnerfaktor unten stehen nicht in der Spec (UI-145: 150 ms im Release-Build).
   expect(stimulusMs, "Testvorbedingung: nur drei Tastendrücke, ohne Fokus/Markierung/Warten").toBeLessThan(800);
   await expect.poll(() => selectedUpper(page)).toEqual([target3]);
   await expect.poll(async () => (await readDetail(page))?.rowcount, { timeout: 15_000 }).toBe(2);
@@ -264,7 +266,7 @@ test("switching the selection shows the new URL's Inlinks and Outlinks and never
 // spec: UI-145
 // spec: UI-012
 // acceptance: independent
-test("holding an arrow key leads to few detail requests and ends on the focused URL", async ({ alpha, gate }) => {
+test("holding an arrow key leads to few detail requests and ends on the focused URL", { tag: "@zeitbudget" }, async ({ alpha, gate }) => {
   test.setTimeout(120_000);
   const { page } = alpha;
   const { home, base } = await selectHomeWithInlinks(alpha, gate, 12);
@@ -293,6 +295,7 @@ test("holding an arrow key leads to few detail requests and ends on the focused 
   });
   await test.info().attach("arrow-stimulus", { body: JSON.stringify({ stimulusMs, elapsedMs, count: 8 }), contentType: "application/json" });
   console.log(`[livedetail] arrow stimulus: ${stimulusMs.toFixed(1)} ms for 8 keys; including React commits ${elapsedMs.toFixed(1)} ms`);
+  // Testannahme: 800 ms für acht Tastendrücke, abgeleitet aus der Entprellung von 100 ms (05-ui.md:1931).
   expect(stimulusMs, "Testvorbedingung: acht Tastendrücke innerhalb von weniger als 100 ms × 8").toBeLessThan(800);
   const target = `${base}/page-8.html`;
   await expect.poll(() => selectedUpper(page), { message: "acht Pfeiltasten ab der Startseite enden auf page-8" }).toEqual([target]);

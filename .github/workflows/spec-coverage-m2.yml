@@ -54,7 +54,10 @@ jobs:
     runs-on: ubuntu-latest
     # 25.11.2026: 60 statt 45 min. Der Schritt „Rust-Tests“ brauchte zuletzt allein 39–41 min (Läufe 45525004706 grün mit
     # 39 min Jobzeit, 45564571196 und 45566403349 im vitest-Schritt am Job-Limit abgebrochen). Testbudgets bleiben (K2-63).
-    timeout-minutes: 60
+    # 30.11.2026: 90 statt 60 min (Ja des Nutzers). In 5 von 8 main-Läufen endete der Job am Limit (u. a. 46444475877:
+    # 14 min Bau, danach 698 Testprogramme mit 41,6 min und noch nicht fertig, kein roter Test); die Zeitbudget-Spur
+    # hängt einen seriellen Durchgang an. Testbudgets bleiben (K2-63).
+    timeout-minutes: 90
     # 04.11.2026 (Läufe 41807021445, 41826776086): Workspace-Testbau lief trotz line-tables-only voll
     # (ld „Bus error“, „No space left on device“). Wie ci.yml ohne Debuginfo bauen.
     env:
@@ -96,8 +99,12 @@ jobs:
         shell: bash
         run: |
           status=0
-          cargo test --workspace --exclude openspider-desktop --locked --no-fail-fast > rust-tests.txt 2>&1 || status=$?
-          tail -n 40 rust-tests.txt
+          # fix-budget-lane: Hauptlauf ohne die Zeitbudget-Tests, danach die Spur seriell; beide in rust-tests.txt.
+          # 30.11.2026: Ausgabe zusätzlich ins Log (tee). Der Job endete in 5 von 8 main-Läufen am 60-Minuten-Limit
+          # (u. a. 46444475877, 46395876069); weil alles nur in der Datei stand, zeigte das Log nicht, welches
+          # Testprogramm gerade lief. pipefail (Standard bei `shell: bash`) gibt den Exit von cargo weiter.
+          cargo test --workspace --exclude openspider-desktop --locked --no-fail-fast -- --skip zeitbudget:: 2>&1 | tee rust-tests.txt || status=$?
+          scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop 2>&1 | tee -a rust-tests.txt || status=$?
           if [[ "$status" -ne 0 ]]; then
             # Das Ende der Ausgabe nennt nur das rote Testprogramm; hier stehen die roten Tests samt ihrer Ausgabe.
             echo "::group::Rote Tests (Auszug aus rust-tests.txt)"
@@ -115,6 +122,15 @@ jobs:
           status=0
           npm run -w apps/desktop test -- --reporter=default --reporter=junit --outputFile.junit=../../vitest-m2.xml || status=$?
           echo "vitest-Exit: $status" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      # Zeitbudget-Spur für Vitest (fix-budget-lane): nach der Suite, eine Datei nach der anderen; eigene JUnit-Datei.
+      - name: vitest-JUnit Zeitbudgets
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          status=0
+          npm run -w apps/desktop test:zeitbudget -- --reporter=default --reporter=junit --outputFile.junit=../../vitest-zeitbudget-m2.xml || status=$?
+          echo "vitest-Zeitbudgets-Exit: $status" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       # B4-M2CLOSE: Vertragstests von Skill und Plugin (AGENT-041/042, M2-M02, laufen sonst nur in integrations.yml).
       # node:test schreibt die Fälle ohne <testsuite>; os-parity ordnet über Datei bzw. Suite zu, daher eine Suite
@@ -138,6 +154,7 @@ jobs:
           path: |
             rust-tests.txt
             vitest-m2.xml
+            vitest-zeitbudget-m2.xml
             integrations-m2.xml
           if-no-files-found: error
 
@@ -157,7 +174,7 @@ jobs:
       matrix:
         include:
           # macOS-WebKit in zwei Shards wie ui-e2e.yml: ein Job brauchte 47–54 min Testzeit (Läufe 41989485643,
-          # 41999934314) und lief mit Bau und Cache in das 60-min-Limit. Das Perf-Projekt (UI-146) nur im ersten Shard.
+          # 41999934314) und lief mit Bau und Cache in das 60-min-Limit. Das Perf-Projekt läuft seit 30.11.2026 im Job `macos-webkit-zeitbudget`.
           # 25.11.2026: drei statt zwei Shards, der zweite lief nach Welle 5a (M4) in das Schritt-Limit von 50 min
           # (Lauf 45566403349; im Lauf davor, 45564571196, 48 min Jobzeit).
           - name: macos-webkit-1
@@ -165,7 +182,6 @@ jobs:
             projects: webkit
             browsers: webkit
             shard: 1/3
-            perf: true
           - name: macos-webkit-2
             os: macos-15
             projects: webkit
@@ -182,7 +198,6 @@ jobs:
             projects: chromium
             browsers: chromium
             shard: 1/2
-            perf: true
           - name: windows-chromium-2
             os: windows-latest
             projects: chromium
@@ -195,7 +210,6 @@ jobs:
             projects: chromium
             browsers: chromium
             shard: 1/2
-            perf: true
           - name: linux-chromium-2
             os: ubuntu-latest
             projects: chromium
@@ -204,19 +218,41 @@ jobs:
           # UI-146: Der Runner schafft unter WebKit 11–13 fps (Grenze in CI 15). Die fps-Grenze warnt hier nur; die
           # übrigen Budgets bleiben hart, verbindlich ist der strenge Lauf je Kandidat (docs/release/checkliste-release.md).
           # linux-webkit lief ungeteilt mit 701 Tests in das Schritt-Limit von 50 min, deshalb wie macOS zwei Shards
-          # (wie ui-e2e.yml). Das Perf-Projekt, das ungeteilt als Abhängigkeit mitlief, im ersten Shard.
+          # (wie ui-e2e.yml). Das Perf-Projekt läuft seit 30.11.2026 im eigenen Job `linux-webkit-zeitbudget`.
           - name: linux-webkit-1
             os: ubuntu-latest
             projects: webkit
             browsers: webkit
             shard: 1/2
-            perf: true
             fps_advisory: true
           - name: linux-webkit-2
             os: ubuntu-latest
             projects: webkit
             browsers: webkit
             shard: 2/2
+            fps_advisory: true
+          # Zeitbudget-Spur (fix-budget-lane, wie ui-e2e.yml): je Engine und Plattform ein eigener Job mit dem Projekt
+          # `<engine>-perf` (Tag `@zeitbudget`), ein Worker, ohne parallele Last; liefert playwright-m2-perf.xml.
+          - name: macos-webkit-zeitbudget
+            os: macos-15
+            projects: webkit
+            browsers: webkit
+            budget: true
+          - name: windows-chromium-zeitbudget
+            os: windows-latest
+            projects: chromium
+            browsers: chromium
+            budget: true
+          - name: linux-chromium-zeitbudget
+            os: ubuntu-latest
+            projects: chromium
+            browsers: chromium
+            budget: true
+          - name: linux-webkit-zeitbudget
+            os: ubuntu-latest
+            projects: webkit
+            browsers: webkit
+            budget: true
             fps_advisory: true
     env:
       CARGO_TERM_COLOR: always
@@ -268,11 +304,14 @@ jobs:
       # dann in test-results/*/error-context.md und den Traces). Testzeit zuletzt 21–38 min (Lauf 42037881032), Einrichtung
       # bis 10 min (Windows).
       - name: E2E-A mit JUnit
+        if: ${{ !matrix.budget }}
         timeout-minutes: 50
         env:
           OS_E2E_PROJECTS: ${{ matrix.projects }}
           OS_VIZ_FPS_ADVISORY: ${{ matrix.fps_advisory && '1' || '' }}
           CI: 'true'
+          # Wie ui-e2e.yml (fix-win-start-diag): nur unter Windows meldet die Bridge langsame Aufträge über 500 ms auf stderr.
+          OS_DIAG_SLOW_MS: ${{ runner.os == 'Windows' && '500' || '' }}
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ../../playwright-m2.xml
         # Mit Shard nur das Hauptprojekt (wie ui-e2e.yml): `<engine>-perf` hängt davon ab und liefe sonst in jedem
         # Shard ungeteilt mit.
@@ -280,29 +319,30 @@ jobs:
           args=("--reporter=list,html,junit")
           if [ -n "${{ matrix.shard }}" ]; then
             args+=(--project=${{ matrix.projects }} --shard=${{ matrix.shard }})
+          else
+            args+=(--project=${{ matrix.projects }})
           fi
           status=0
           npm run -w apps/desktop e2e -- "${args[@]}" 2>&1 | tee e2e.log || status=$?
           used=$( (grep -h '^\[e2e\] Transport:' e2e.log || true) | sort -u | tr '\n' ' ')
           echo "E2E-A (${{ matrix.name }}): ${used:-kein Lauf}; Exit: $status" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
-      # Laufzeitbudgets (UI-146) wie ui-e2e.yml nach den Tests des Shards, ohne parallele Last und ohne die
-      # Projektabhängigkeit; eigene JUnit-Datei und Ausgabeordner.
-      # Läuft auch nach roten Haupttests, damit die Budget-Belege nicht fehlen.
-      - name: E2E-A Laufzeitbudgets mit JUnit (Shard)
-        if: ${{ !cancelled() && matrix.perf }}
-        timeout-minutes: 10
+      # Zeitbudget-Spur (fix-budget-lane) im eigenen Job `*-zeitbudget`: ohne Projektabhängigkeit, ein Worker, ohne parallele
+      # Last; eigene JUnit-Datei. `!cancelled()`: läuft auch, wenn ein früherer Schritt rot ist, damit die Budget-Belege nicht fehlen.
+      - name: E2E-A Zeitbudgets mit JUnit
+        if: ${{ !cancelled() && matrix.budget }}
+        timeout-minutes: 45
         env:
           OS_E2E_PROJECTS: ${{ matrix.projects }}
           OS_VIZ_FPS_ADVISORY: ${{ matrix.fps_advisory && '1' || '' }}
           CI: 'true'
+          OS_DIAG_SLOW_MS: ${{ runner.os == 'Windows' && '500' || '' }}
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ../../playwright-m2-perf.xml
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-perf
         run: |
           status=0
-          npm run -w apps/desktop e2e -- --reporter=list,html,junit --project=${{ matrix.projects }}-perf --no-deps \
-            --output=test-results-perf 2>&1 | tee -a e2e.log || status=$?
-          echo "E2E-A Laufzeitbudgets (${{ matrix.name }}): Exit: $status" >> "$GITHUB_STEP_SUMMARY"
+          npm run -w apps/desktop e2e -- --reporter=list,html,junit --project=${{ matrix.projects }}-perf --no-deps --workers=1 \
+            2>&1 | tee e2e.log || status=$?
+          echo "E2E-A Zeitbudgets (${{ matrix.name }}): Exit: $status" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -321,8 +361,6 @@ jobs:
             e2e.log
             apps/desktop/playwright-report/
             apps/desktop/test-results/
-            apps/desktop/playwright-report-perf/
-            apps/desktop/test-results-perf/
           retention-days: 14
           if-no-files-found: ignore
 
@@ -367,16 +405,19 @@ jobs:
           git log origin/main --format='%H%x09%s' > main-merges.txt
           args+=(--merged-log main-merges.txt)
           shopt -s nullglob
-          # Sieben Matrix-Jobs (macOS-WebKit, Windows-Chromium und Linux-WebKit je in zwei Shards, Linux-Chromium) mit je
-          # playwright-m2.xml, der jeweils erste Shard zusätzlich mit den Laufzeitbudgets (playwright-m2-perf.xml).
+          # Neun Matrix-Jobs mit playwright-m2.xml (macOS-WebKit in drei, Windows-Chromium, Linux-Chromium und Linux-WebKit je in
+          # zwei Shards) und vier Zeitbudget-Jobs mit playwright-m2-perf.xml (je Engine und Plattform einer). Bis 30.11.2026
+          # stand hier 7 und 3, obwohl die Matrix schon 9 Shards mit 4 Perf-Schritten hatte (fix-budget-lane, Nebenbefund N-1).
           junit_files=(evidence/e2e/*/playwright-m2.xml)
           perf_files=(evidence/e2e/*/playwright-m2-perf.xml)
           # Fehlende Matrix-Belege sind sichtbar und machen nur das manuelle Gate rot.
           missing=0
-          if [[ ${#junit_files[@]} -ne 7 || ${#perf_files[@]} -ne 3 ]]; then missing=1; fi
+          if [[ ${#junit_files[@]} -ne 9 || ${#perf_files[@]} -ne 4 ]]; then missing=1; fi
           for file in "${junit_files[@]}" "${perf_files[@]}"; do args+=(--frontend-junit "$file"); done
           # B4-M2CLOSE: node:test-Verträge AGENT-041/042 aus dem evidence-Job.
           if [[ -f evidence/core/integrations-m2.xml ]]; then args+=(--frontend-junit evidence/core/integrations-m2.xml); fi
+          # Zeitbudget-Spur für Vitest (fix-budget-lane).
+          if [[ -f evidence/core/vitest-zeitbudget-m2.xml ]]; then args+=(--frontend-junit evidence/core/vitest-zeitbudget-m2.xml); fi
           status=0
           cargo run --locked -p os-parity -- coverage --milestone M2 \
             --test-output evidence/core/rust-tests.txt --frontend-junit evidence/core/vitest-m2.xml \
@@ -389,7 +430,7 @@ jobs:
             echo "::warning title=Spec-Abdeckung M2::os-parity coverage Exit $status (Gate: $M2_GATE), Details in coverage-m2.txt"
           fi
           if [[ "$missing" -ne 0 ]]; then
-            echo "::warning title=Spec-Abdeckung M2::Matrix-Belege unvollständig: ${#junit_files[@]} von 7 playwright-m2.xml, ${#perf_files[@]} von 3 playwright-m2-perf.xml"
+            echo "::warning title=Spec-Abdeckung M2::Matrix-Belege unvollständig: ${#junit_files[@]} von 9 playwright-m2.xml, ${#perf_files[@]} von 4 playwright-m2-perf.xml"
           fi
           if [[ "$M2_GATE" == "true" ]]; then
             if [[ "$missing" -ne 0 ]]; then exit 1; fi

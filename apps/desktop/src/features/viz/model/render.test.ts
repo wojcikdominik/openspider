@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { fxUiBasic, fxUiDepth, genUiLarge, selectGraph } from "../fixtures/synthetic";
+import { fxUiBasic, fxUiDepth, selectGraph } from "../fixtures/synthetic";
 import { DEFAULT_STYLE, drawScene, toSvg, type RenderState } from "./render";
-import { buildScene, HitIndex, sceneBounds } from "./scene";
+import { buildScene, HitIndex } from "./scene";
 import { VizTree } from "./tree";
 import { layoutTree, TREE_LAYOUT_DEFAULTS } from "./treeLayout";
 import type { EncodeOptions } from "./encoding";
@@ -65,21 +65,6 @@ describe("SVG-Export", () => {
     expect(Array.from(all.querySelectorAll("text.label")).some((t) => t.textContent === '<a & "b">')).toBe(true);
     const part = checkSvg(toSvg(scene, { ...state(1, false, 300, 100), t: { k: 1, x: 40, y: 50 } }, DEFAULT_STYLE));
     expect(part.querySelectorAll("circle.node").length).toBeLessThan(25);
-  });
-
-  // spec: UI-146
-  it("SVG-Export von 10 000 Knoten ≤ 5 s und ≤ 20 MB (gen-ui-large)", () => {
-    const tree = VizTree.from(selectGraph(genUiLarge(), { budget: 10_000, expandDepth: 3, metric: "crawl_depth" }));
-    const pos = layoutTree(tree, TREE_LAYOUT_DEFAULTS);
-    const scene = buildScene(tree, pos, TREE, "path");
-    const started = performance.now();
-    const b = sceneBounds(scene);
-    const k = 0.05;
-    const view = { ...state(k, false, Math.ceil((b.maxX - b.minX) * k) + 200, Math.ceil((b.maxY - b.minY) * k) + 200), t: { k, x: 100 - b.minX * k, y: 100 - b.minY * k } };
-    const svg = toSvg(scene, view, DEFAULT_STYLE);
-    expect(performance.now() - started).toBeLessThan(5_000);
-    expect(new Blob([svg]).size).toBeLessThan(20 * 1024 * 1024);
-    expect((svg.match(/class="node/g) ?? []).length).toBe(10_000);
   });
 });
 

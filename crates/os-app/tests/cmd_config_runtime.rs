@@ -335,70 +335,77 @@ async fn default_drafts_are_isolated_and_diff_uses_stable_paths() {
     assert_eq!(diff[0]["base"], 60);
 }
 
-// spec: CRAWL-126 [M2]
-#[tokio::test]
-async fn threads_change_reaches_the_running_engine_without_pause() {
-    use os_app::runtime::sessions::EngineControl;
-    use os_engine::{
-        start_crawl,
-        testing::{test_deps, SimFetcher, SimSite},
-        CrawlRequest, CrawlSource,
-    };
-    use std::time::Duration;
-    let dir = tempfile::tempdir().unwrap();
-    let app = common::new_app(dir.path());
-    let mut cfg = CrawlConfig::default();
-    cfg.speed.threads = 1;
-    cfg.speed.max_per_host = Some(8);
-    let path = dir.path().join("live.ospider");
-    let fetcher = SimFetcher::new(SimSite::tree("site.test", 100).delay(Duration::from_millis(15)));
-    let handle = start_crawl(
-        fetcher.clone(),
-        CrawlRequest {
-            config: cfg.clone(),
-            source: CrawlSource::Spider {
-                start_url: "https://site.test/".into(),
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: CRAWL-126 [M2]
+    #[tokio::test]
+    async fn threads_change_reaches_the_running_engine_without_pause() {
+        use os_app::runtime::sessions::EngineControl;
+        use os_engine::{
+            start_crawl,
+            testing::{test_deps, SimFetcher, SimSite},
+            CrawlRequest, CrawlSource,
+        };
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let app = common::new_app(dir.path());
+        let mut cfg = CrawlConfig::default();
+        cfg.speed.threads = 1;
+        cfg.speed.max_per_host = Some(8);
+        let path = dir.path().join("live.ospider");
+        let fetcher =
+            SimFetcher::new(SimSite::tree("site.test", 100).delay(Duration::from_millis(15)));
+        let handle = start_crawl(
+            fetcher.clone(),
+            CrawlRequest {
+                config: cfg.clone(),
+                source: CrawlSource::Spider {
+                    start_url: "https://site.test/".into(),
+                },
+                file: path.clone(),
+                project: "fixture".into(),
+                name: "live threads".into(),
             },
-            file: path.clone(),
-            project: "fixture".into(),
-            name: "live threads".into(),
-        },
-        test_deps(),
-    )
-    .await
-    .unwrap();
-    let engine = Arc::new(EngineControl {
-        handle: Mutex::new(Some(handle)),
-    });
-    let key = CrawlKey("live".into());
-    app.register_crawl(key.clone(), path.clone());
-    app.sessions().set_current(
-        WindowId("main".into()),
-        SessionInfo {
-            key,
-            path,
-            config: Arc::new(cfg.clone()),
-            state: CrawlState::Running,
-            writable: true,
-            engine: Some(engine.clone()),
-        },
-    );
-    assert!(common::eventually(Duration::from_secs(3), || fetcher.requests().len() >= 5).await);
-    assert_eq!(fetcher.max_concurrency(), 1);
-    cfg.speed.threads = 4;
-    // CRAWL-112: within 2 s of the change itself, however long the durable write queues behind other
-    // jobs of the app's write queue (M2-N30). Pausing right after the effect keeps the end state
-    // independent of that write's duration (the crawl would otherwise finish meanwhile).
-    let (result, reached) = tokio::join!(call(&app, "config.set", dto(&cfg)), async {
-        let reached =
-            common::eventually(Duration::from_secs(2), || fetcher.max_concurrency() > 1).await;
-        engine.handle.lock().unwrap().as_ref().unwrap().pause();
-        reached
-    });
-    assert_eq!(result["deferred"], json!([]));
-    assert!(reached);
-    let handle = engine.handle.lock().unwrap().take().unwrap();
-    assert_eq!(handle.wait().await.unwrap().state, CrawlState::Paused);
+            test_deps(),
+        )
+        .await
+        .unwrap();
+        let engine = Arc::new(EngineControl {
+            handle: Mutex::new(Some(handle)),
+        });
+        let key = CrawlKey("live".into());
+        app.register_crawl(key.clone(), path.clone());
+        app.sessions().set_current(
+            WindowId("main".into()),
+            SessionInfo {
+                key,
+                path,
+                config: Arc::new(cfg.clone()),
+                state: CrawlState::Running,
+                writable: true,
+                engine: Some(engine.clone()),
+            },
+        );
+        assert!(common::eventually(Duration::from_secs(3), || fetcher.requests().len() >= 5).await);
+        assert_eq!(fetcher.max_concurrency(), 1);
+        cfg.speed.threads = 4;
+        // CRAWL-112: within 2 s of the change itself, however long the durable write queues behind other
+        // jobs of the app's write queue (M2-N30). Pausing right after the effect keeps the end state
+        // independent of that write's duration (the crawl would otherwise finish meanwhile).
+        let (result, reached) = tokio::join!(call(&app, "config.set", dto(&cfg)), async {
+            let reached =
+                common::eventually(Duration::from_secs(2), || fetcher.max_concurrency() > 1).await;
+            engine.handle.lock().unwrap().as_ref().unwrap().pause();
+            reached
+        });
+        assert_eq!(result["deferred"], json!([]));
+        assert!(reached);
+        let handle = engine.handle.lock().unwrap().take().unwrap();
+        assert_eq!(handle.wait().await.unwrap().state, CrawlState::Paused);
+    }
 }
 
 // spec: CRAWL-112

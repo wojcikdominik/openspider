@@ -56,8 +56,8 @@ jobs:
         include:
           # macos-15 statt macos-14: der für macOS 14 eingefrorene Playwright-WebKit-Build meldet
           # „Page.overrideSetting: Unknown setting: PushAPIEnabled“ und startet keine Seite (Lauf 39024277294).
-          # Zwei Shards statt eines Jobs mit 50–60 min. Das Perf-Projekt (UI-146) läuft nur im ersten, kürzeren Shard
-          # (Lauf 41535769537: Shard 1 20 min, Shard 2 29 min Testzeit).
+          # Zwei Shards statt eines Jobs mit 50–60 min. Das Perf-Projekt lief bis 30.11.2026 im ersten Shard
+          # (Lauf 41535769537: Shard 1 20 min, Shard 2 29 min Testzeit); seitdem im eigenen Job `*-zeitbudget`.
           # 25.11.2026: drei statt zwei Shards. Nach Welle 5a (M4) brauchte der zweite Shard 49 min Jobzeit (Lauf 45564571268)
           # und lief in Spec coverage M2 in das Schritt-Limit von 50 min (Lauf 45566403349).
           - name: macos-webkit-1
@@ -65,7 +65,6 @@ jobs:
             projects: webkit
             browsers: webkit
             shard: 1/3
-            perf: true
             timeout: 60
           - name: macos-webkit-2
             os: macos-15
@@ -80,13 +79,12 @@ jobs:
             shard: 3/3
             timeout: 60
           # windows-chromium überschritt mit 698 Tests das Schritt-Limit von 50 min (Lauf 43225675760: 686 Tests in 50 min),
-          # deshalb wie macOS zwei Shards; das Perf-Projekt läuft im ersten.
+          # deshalb wie macOS zwei Shards.
           - name: windows-chromium-1
             os: windows-latest
             projects: chromium
             browsers: chromium
             shard: 1/2
-            perf: true
             timeout: 60
           - name: windows-chromium-2
             os: windows-latest
@@ -95,14 +93,12 @@ jobs:
             shard: 2/2
             timeout: 60
           # linux-chromium überschritt nach Welle 5a (M4) das Schritt-Limit von 50 min (Lauf 45564571268: Abbruch bei Test 770;
-          # der Lauf davor, 45525004644, brauchte schon 55 min je Job), deshalb wie Windows zwei Shards; das Perf-Projekt
-          # läuft im ersten.
+          # der Lauf davor, 45525004644, brauchte schon 55 min je Job), deshalb wie Windows zwei Shards.
           - name: linux-chromium-1
             os: ubuntu-latest
             projects: chromium
             browsers: chromium
             shard: 1/2
-            perf: true
             timeout: 60
           - name: linux-chromium-2
             os: ubuntu-latest
@@ -123,33 +119,36 @@ jobs:
             browsers: webkit
             shard: 2/2
             timeout: 60
-          # Lag-Prüfungen B4-LIVEDETAIL (UI-018: Zähler/Chip und Inlinks bei 3 URL/s), je Engine und Plattform ein eigener Job: Die beiden
-          # Tests brauchen über eine Minute Zufluss plus Schlussfenster; in den Hauptjobs lagen linux-/windows-chromium schon bei 41–43 min
-          # des 50-min-Schritt-Limits. `OS_E2E_LAG=split` (Schritt E2E-A) verlegt sie aus dem Hauptprojekt in `<engine>-lag`; kein Test entfällt.
-          - name: macos-webkit-lag
+          # Zeitbudget-Spur (fix-budget-lane, Entscheidung des Nutzers vom 30.11.2026): je Engine und Plattform ein eigener Job ohne
+          # parallele Last. Er führt das Projekt `<engine>-perf` aus (alle Tests mit Tag `@zeitbudget`: UI-146, die Lag-Prüfungen
+          # B4-LIVEDETAIL, die übrigen Zeitbudgets der Suite), mit einem Worker und ohne die Projektabhängigkeit. Die Grenzen bleiben
+          # unverändert; die früheren `*-lag`-Jobs gehen darin auf. Linux-WebKit: fps-Grenze von UI-146 nur als Warnung wie in
+          # spec-coverage-m2.yml (geteilte Runner ohne GPU schaffen unter WebKit 11–13 fps).
+          - name: macos-webkit-zeitbudget
             os: macos-15
             projects: webkit
             browsers: webkit
-            lag: true
-            timeout: 30
-          - name: windows-chromium-lag
+            budget: true
+            timeout: 60
+          - name: windows-chromium-zeitbudget
             os: windows-latest
             projects: chromium
             browsers: chromium
-            lag: true
-            timeout: 30
-          - name: linux-chromium-lag
+            budget: true
+            timeout: 60
+          - name: linux-chromium-zeitbudget
             os: ubuntu-latest
             projects: chromium
             browsers: chromium
-            lag: true
-            timeout: 30
-          - name: linux-webkit-lag
+            budget: true
+            timeout: 60
+          - name: linux-webkit-zeitbudget
             os: ubuntu-latest
             projects: webkit
             browsers: webkit
-            lag: true
-            timeout: 30
+            budget: true
+            fps_advisory: true
+            timeout: 60
     defaults:
       run:
         shell: bash
@@ -201,38 +200,47 @@ jobs:
         if: runner.os == 'macOS'
         run: defaults write org.webkit.Playwright AppleKeyboardUIMode -int 2
 
+      # Diagnose fix-win-start-diag (b4-enter unter Windows): nur lesen, wie der Echtzeitschutz steht. Es wird nichts
+      # geändert und keine Ausnahme gesetzt; scheitert die Abfrage, läuft der Job weiter.
+      - name: Echtzeitschutz anzeigen (Windows, nur lesend)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+
       # Schritt-Limit unter dem Job-Limit (B3-MACIMG): läuft der Testlauf zu lange, bleibt Zeit für den Upload von Log,
       # Report und test-results (Fehlertexte in */error-context.md und den Traces). Testzeit zuletzt 24–34 min.
       - name: E2E-A
+        if: ${{ !matrix.budget }}
         timeout-minutes: 50
         env:
           OS_E2E_PROJECTS: ${{ matrix.projects }}
-          # Lag-Prüfungen B4-LIVEDETAIL nur im Projekt `<engine>-lag` (Jobs `*-lag`), nicht im Hauptprojekt (siehe playwright.config.ts).
-          OS_E2E_LAG: split
           CI: "true"
+          # Diagnose fix-win-start-diag: nur unter Windows meldet die Bridge Schreib-Thread-Aufträge, Datei-Öffnungen und
+          # Crawl-Starts über 500 ms auf stderr ([wq]/[open]/[start]); leer = aus (übrige Plattformen unverändert).
+          OS_DIAG_SLOW_MS: ${{ runner.os == 'Windows' && '500' || '' }}
           # Die Bridge-Binärdatei liegt im Workspace-Zielordner; der Pfad wird von e2e/support/bridge.ts gefunden.
-        # Mit Shard nur das Hauptprojekt: `<engine>-perf` hängt davon ab, und Playwright teilt nur Projekte ohne
-        # Abhängige auf; die Abhängigkeit liefe sonst ungeteilt in jedem Shard mit. Ohne Shard laufen Haupt- und Perf-Projekt
-        # (wie zuvor `npm run e2e`), aber nicht `<engine>-lag`: das Projekt gehört dem eigenen Job.
+        # Mit Shard nur das Hauptprojekt (ohne die Tests mit Tag `@zeitbudget`): `<engine>-perf` hängt davon ab, und Playwright teilt
+        # nur Projekte ohne Abhängige auf. Die Zeitbudget-Spur läuft im eigenen Job `*-zeitbudget` (Schritt unten).
         run: |
-          if [ -n "${{ matrix.lag }}" ]; then
-            npm run -w apps/desktop e2e -- --project=${{ matrix.projects }}-lag 2>&1 | tee e2e.log
-          elif [ -n "${{ matrix.shard }}" ]; then
+          if [ -n "${{ matrix.shard }}" ]; then
             npm run -w apps/desktop e2e -- --project=${{ matrix.projects }} --shard=${{ matrix.shard }} 2>&1 | tee e2e.log
           else
-            npm run -w apps/desktop e2e -- --project=${{ matrix.projects }} --project=${{ matrix.projects }}-perf 2>&1 | tee e2e.log
+            npm run -w apps/desktop e2e -- --project=${{ matrix.projects }} 2>&1 | tee e2e.log
           fi
 
-      # Laufzeitbudgets (UI-146) wie bisher nach den übrigen Tests (hier: des Shards) und ohne parallele Last, ohne die
-      # Projektabhängigkeit (--no-deps). Eigene Ausgabeordner, damit Report und Traces des Hauptlaufs erhalten bleiben.
-      - name: E2E-A Laufzeitbudgets (Shard)
-        if: matrix.perf
-        timeout-minutes: 10
+      # Zeitbudget-Spur (fix-budget-lane): nur im Job `*-zeitbudget`, ohne Projektabhängigkeit und mit einem Worker, damit keine
+      # parallele Last die Messungen verfälscht (Grenzen unverändert). Schrittlimit: gemessene Spur auf dem Mini siehe
+      # docs/plan/M4-reports/fix-budget-lane.md (Phase 2, Paket A); Retries wie überall 1.
+      - name: E2E-A Zeitbudgets
+        if: ${{ !cancelled() && matrix.budget }}
+        timeout-minutes: 45
         env:
           OS_E2E_PROJECTS: ${{ matrix.projects }}
           CI: "true"
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-perf
-        run: npm run -w apps/desktop e2e -- --project=${{ matrix.projects }}-perf --no-deps --output=test-results-perf 2>&1 | tee -a e2e.log
+          OS_VIZ_FPS_ADVISORY: ${{ matrix.fps_advisory && '1' || '' }}
+          OS_DIAG_SLOW_MS: ${{ runner.os == 'Windows' && '500' || '' }}
+        run: npm run -w apps/desktop e2e -- --project=${{ matrix.projects }}-perf --no-deps --workers=1 2>&1 | tee e2e.log
 
       # Die Transport-Zeile steht nicht in jedem Log (ein Shard kann ohne sie auskommen); fehlt sie, darf der Schritt
       # nicht scheitern (grep endet sonst mit pipefail auf 1).
@@ -250,6 +258,4 @@ jobs:
             e2e.log
             apps/desktop/playwright-report/
             apps/desktop/test-results/
-            apps/desktop/playwright-report-perf/
-            apps/desktop/test-results-perf/
           if-no-files-found: ignore

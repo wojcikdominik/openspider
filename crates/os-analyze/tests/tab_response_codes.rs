@@ -497,109 +497,117 @@ fn no_response_lists_timeouts_refused_connections_and_dns_failures() {
     );
 }
 
-// spec: ONPAGE-054
-#[test]
-fn a_closed_loopback_port_is_connection_refused() {
-    // Eigener Teilcrawl mit einem frisch freigegebenen Loopback-Port (statt fest Port 1): Das Betriebssystem
-    // lehnt die Verbindung ab. Windows beantwortet ein SYN auf einen geschlossenen Port nicht sofort mit RST,
-    // sondern wiederholt es (~2 s); das Antwort-Timeout von 5 s lässt diesen Verbindungsaufbau nicht als
-    // Timeout enden, deshalb gilt die strenge Prüfung auf allen Plattformen.
-    let port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("freier Loopback-Port");
-        listener.local_addr().expect("Adresse").port()
-        // Listener fällt hier: der Port ist wieder geschlossen
-    };
-    let dir = tempfile::tempdir().expect("temporäres Verzeichnis");
-    let refused = format!("http://127.0.0.1:{port}/");
-    std::fs::write(
-        dir.path().join("index.html"),
-        format!(
-            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Refused</title></head>\
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: ONPAGE-054
+    #[test]
+    fn a_closed_loopback_port_is_connection_refused() {
+        // Eigener Teilcrawl mit einem frisch freigegebenen Loopback-Port (statt fest Port 1): Das Betriebssystem
+        // lehnt die Verbindung ab. Windows beantwortet ein SYN auf einen geschlossenen Port nicht sofort mit RST,
+        // sondern wiederholt es (~2 s); das Antwort-Timeout von 5 s lässt diesen Verbindungsaufbau nicht als
+        // Timeout enden, deshalb gilt die strenge Prüfung auf allen Plattformen.
+        let port = {
+            let listener =
+                std::net::TcpListener::bind("127.0.0.1:0").expect("freier Loopback-Port");
+            listener.local_addr().expect("Adresse").port()
+            // Listener fällt hier: der Port ist wieder geschlossen
+        };
+        let dir = tempfile::tempdir().expect("temporäres Verzeichnis");
+        let refused = format!("http://127.0.0.1:{port}/");
+        std::fs::write(
+            dir.path().join("index.html"),
+            format!(
+                "<!doctype html><html><head><meta charset=\"utf-8\"><title>Refused</title></head>\
              <body><h1>Refused</h1><a href=\"{refused}\">geschlossener Port</a></body></html>"
-        ),
-    )
-    .expect("index.html");
-    let mut cfg = config();
-    cfg.advanced.response_timeout_s = 5;
-    let (addresses, status, code, crawl_time) = std::thread::spawn({
-        let refused = refused.clone();
-        let cfg = cfg.clone();
-        let path = dir.path().to_path_buf();
-        move || {
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .expect("Runtime")
-                .block_on(async move {
-                    // Aufbau (Testsite, Abrufer, Crawl-Datei) zählt nicht zur Zeitgrenze: sie belegt nur, dass
-                    // der abgelehnte Verbindungsaufbau im Crawl nicht auf das Antwort-Timeout wartet.
-                    let site = os_testsite::TestSite::start_dir(&path, 0)
-                        .await
-                        .expect("Testsite");
-                    let deps = os_engine::testing::test_deps();
-                    let fetcher = os_engine::testing::site_fetcher(&site, &cfg, &deps);
-                    let mut crawl_cfg = cfg.clone();
-                    crawl_cfg
-                        .network
-                        .resolve
-                        .push(format!("*.test={}", site.addr()));
-                    let work = tempfile::tempdir().expect("Arbeitsverzeichnis");
-                    let file_path = work.path().join("crawl.ospider");
-                    let request = os_engine::CrawlRequest {
-                        config: crawl_cfg,
-                        source: os_engine::CrawlSource::Spider {
-                            start_url: "http://site.test/".to_string(),
-                        },
-                        file: file_path.clone(),
-                        project: "test".to_string(),
-                        name: "closed-port".to_string(),
-                    };
-                    // Messung: unmittelbar vor dem Start des Crawls bis zu dessen Ende.
-                    let started = std::time::Instant::now();
-                    let handle = os_engine::start_crawl(fetcher, request, deps)
-                        .await
-                        .expect("Crawl startet");
-                    handle.wait().await.expect("Crawl endet");
-                    let crawl_time = started.elapsed();
-                    let file = os_store::CrawlFile::open(&file_path, os_store::OpenMode::ReadWrite)
-                        .expect("Crawl-Datei öffnen");
-                    let mut q = ViewQuery::new(TAB, "External No Response");
-                    q.limit = 50;
-                    q.sort = by_address();
-                    q.columns = ColumnSelection::Named(
-                        ["Address", "Status Code", "Status"]
-                            .map(str::to_string)
-                            .to_vec(),
-                    );
-                    let page = views::query_view(&file, &cfg, &q).expect("Ansicht");
-                    let addresses: Vec<String> = page
-                        .rows
-                        .iter()
-                        .map(|r| text(&r[0]).expect("Address").to_string())
-                        .collect();
-                    let row = page
-                        .rows
-                        .iter()
-                        .find(|r| text(&r[0]) == Some(refused.as_str()))
-                        .expect("geschlossener Port in External No Response");
-                    (
-                        addresses,
-                        text(&row[2]).map(str::to_string),
-                        row[1].clone(),
-                        crawl_time,
-                    )
-                })
-        }
-    })
-    .join()
-    .expect("Crawl-Thread");
-    assert_eq!(addresses, [refused]);
-    assert_eq!(code, Value::Int(0));
-    assert_eq!(status.as_deref(), Some("Connection Refused"));
-    assert!(
-        crawl_time < std::time::Duration::from_secs(10),
-        "kein Warten über 10 s: {crawl_time:?}"
-    );
+            ),
+        )
+        .expect("index.html");
+        let mut cfg = config();
+        cfg.advanced.response_timeout_s = 5;
+        let (addresses, status, code, crawl_time) = std::thread::spawn({
+            let refused = refused.clone();
+            let cfg = cfg.clone();
+            let path = dir.path().to_path_buf();
+            move || {
+                tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()
+                    .expect("Runtime")
+                    .block_on(async move {
+                        // Aufbau (Testsite, Abrufer, Crawl-Datei) zählt nicht zur Zeitgrenze: sie belegt nur, dass
+                        // der abgelehnte Verbindungsaufbau im Crawl nicht auf das Antwort-Timeout wartet.
+                        let site = os_testsite::TestSite::start_dir(&path, 0)
+                            .await
+                            .expect("Testsite");
+                        let deps = os_engine::testing::test_deps();
+                        let fetcher = os_engine::testing::site_fetcher(&site, &cfg, &deps);
+                        let mut crawl_cfg = cfg.clone();
+                        crawl_cfg
+                            .network
+                            .resolve
+                            .push(format!("*.test={}", site.addr()));
+                        let work = tempfile::tempdir().expect("Arbeitsverzeichnis");
+                        let file_path = work.path().join("crawl.ospider");
+                        let request = os_engine::CrawlRequest {
+                            config: crawl_cfg,
+                            source: os_engine::CrawlSource::Spider {
+                                start_url: "http://site.test/".to_string(),
+                            },
+                            file: file_path.clone(),
+                            project: "test".to_string(),
+                            name: "closed-port".to_string(),
+                        };
+                        // Messung: unmittelbar vor dem Start des Crawls bis zu dessen Ende.
+                        let started = std::time::Instant::now();
+                        let handle = os_engine::start_crawl(fetcher, request, deps)
+                            .await
+                            .expect("Crawl startet");
+                        handle.wait().await.expect("Crawl endet");
+                        let crawl_time = started.elapsed();
+                        let file =
+                            os_store::CrawlFile::open(&file_path, os_store::OpenMode::ReadWrite)
+                                .expect("Crawl-Datei öffnen");
+                        let mut q = ViewQuery::new(TAB, "External No Response");
+                        q.limit = 50;
+                        q.sort = by_address();
+                        q.columns = ColumnSelection::Named(
+                            ["Address", "Status Code", "Status"]
+                                .map(str::to_string)
+                                .to_vec(),
+                        );
+                        let page = views::query_view(&file, &cfg, &q).expect("Ansicht");
+                        let addresses: Vec<String> = page
+                            .rows
+                            .iter()
+                            .map(|r| text(&r[0]).expect("Address").to_string())
+                            .collect();
+                        let row = page
+                            .rows
+                            .iter()
+                            .find(|r| text(&r[0]) == Some(refused.as_str()))
+                            .expect("geschlossener Port in External No Response");
+                        (
+                            addresses,
+                            text(&row[2]).map(str::to_string),
+                            row[1].clone(),
+                            crawl_time,
+                        )
+                    })
+            }
+        })
+        .join()
+        .expect("Crawl-Thread");
+        assert_eq!(addresses, [refused]);
+        assert_eq!(code, Value::Int(0));
+        assert_eq!(status.as_deref(), Some("Connection Refused"));
+        assert!(
+            crawl_time < std::time::Duration::from_secs(10),
+            "kein Warten über 10 s: {crawl_time:?}"
+        );
+    }
 }
 
 // spec: ONPAGE-054, CRAWL-101

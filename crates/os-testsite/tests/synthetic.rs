@@ -168,26 +168,32 @@ async fn short_form_spec_starts_site() {
     );
 }
 
-#[tokio::test]
-async fn slow_pages_respect_delay() {
-    let site = TestSite::start_synthetic(
-        SyntheticConfig {
-            pages: 50,
-            delay_ms: 150,
-            slow_share: 1.0,
-            ..Default::default()
-        },
-        SiteOptions::default(),
-    )
-    .await
-    .unwrap();
-    let t = Instant::now();
-    get_once(site.addr(), "/").await.unwrap();
-    assert!(t.elapsed().as_millis() >= 150);
-    // robots.txt ist nie verzögert.
-    let t = Instant::now();
-    get_once(site.addr(), "/robots.txt").await.unwrap();
-    assert!(t.elapsed().as_millis() < 100);
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    #[tokio::test]
+    async fn slow_pages_respect_delay() {
+        let site = TestSite::start_synthetic(
+            SyntheticConfig {
+                pages: 50,
+                delay_ms: 150,
+                slow_share: 1.0,
+                ..Default::default()
+            },
+            SiteOptions::default(),
+        )
+        .await
+        .unwrap();
+        let t = Instant::now();
+        get_once(site.addr(), "/").await.unwrap();
+        assert!(t.elapsed().as_millis() >= 150);
+        // robots.txt ist nie verzögert.
+        let t = Instant::now();
+        get_once(site.addr(), "/robots.txt").await.unwrap();
+        assert!(t.elapsed().as_millis() < 100);
+    }
 }
 
 /// Benchmark: > 5.000 Requests/s lokal. Nur im Release-Build aussagekräftig:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { genUiLarge, fxUiBasic, selectGraph } from "../fixtures/synthetic";
+import { fxUiBasic, selectGraph } from "../fixtures/synthetic";
 import { depthRadius } from "./encoding";
 import { ForceDriver, type ForceInput, type ForceReply } from "./force";
 import { ForceSim3D } from "./force3d";
@@ -15,7 +15,6 @@ function input(tree: VizTree, seed = 1): ForceInput {
   return { parent, radius, params: { repulsion: 60, springLength: 30, seed, allowOverlap: true }, dims: 3 };
 }
 const basic = () => VizTree.from(selectGraph(fxUiBasic(), { budget: 10_000, expandDepth: 1_000_000, metric: "crawl_depth" }));
-const large = (n: number) => VizTree.from(selectGraph(genUiLarge([1, 40, n - 41]), { budget: 100_000, expandDepth: 1_000_000, metric: "crawl_depth" }));
 
 describe("3D-Layout (Octree-Barnes-Hut)", () => {
   // spec: UI-098
@@ -82,20 +81,5 @@ describe("3D-Layout (Octree-Barnes-Hut)", () => {
     runner.start(input(tree));
     runner.fix(2, 1, 2, 3);
     runner.dispose();
-  });
-
-  // spec: UI-098
-  // spec: UI-146 [M3]
-  it("10 000 Knoten: ein Schritt bleibt im Richtwert (Leistungsmessung 100 000 Knoten siehe Bericht v02)", () => {
-    const sim = new ForceSim3D(input(large(10_000)));
-    const start = performance.now();
-    sim.step();
-    sim.step();
-    const perStep = (performance.now() - start) / 2;
-    expect(sim.n).toBe(10_000);
-    expect(Array.from(sim.pos.subarray(0, 30)).every(Number.isFinite)).toBe(true);
-    // Großzügige Grenze (CI-Rauschen); der Wert erscheint im Testprotokoll.
-    console.info(`3D-Layout 10 000 Knoten: ${perStep.toFixed(1)} ms/Schritt`);
-    expect(perStep).toBeLessThan(2_000);
   });
 });

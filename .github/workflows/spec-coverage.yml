@@ -213,15 +213,17 @@ jobs:
           git log "$SHA" --format='%H%x09%s' > main-merges.txt
           args+=(--merged-log main-merges.txt)
           shopt -s nullglob
-          # Wie spec-coverage-m2.yml: fünf Matrix-Jobs mit playwright-m2.xml, einer mit den Laufzeitbudgets.
+          # Wie spec-coverage-m2.yml: neun Matrix-Jobs mit playwright-m2.xml, vier Zeitbudget-Jobs mit playwright-m2-perf.xml.
+          # Bis 30.11.2026 stand hier 5 und 1 (veraltet; fix-budget-lane, Nebenbefund N-1).
           junit_files=(evidence/e2e/*/playwright-m2.xml)
           perf_files=(evidence/e2e/*/playwright-m2-perf.xml)
           missing=0
           core="vorhanden"
           if [[ ! -f evidence/core/rust-tests.txt || ! -f evidence/core/vitest-m2.xml ]]; then missing=1; core="fehlen"; fi
-          if [[ ${#junit_files[@]} -ne 5 || ${#perf_files[@]} -ne 1 ]]; then missing=1; fi
+          if [[ ${#junit_files[@]} -ne 9 || ${#perf_files[@]} -ne 4 ]]; then missing=1; fi
           for file in "${junit_files[@]}" "${perf_files[@]}"; do args+=(--frontend-junit "$file"); done
           if [[ -f evidence/core/vitest-m2.xml ]]; then args+=(--frontend-junit evidence/core/vitest-m2.xml); fi
+          if [[ -f evidence/core/vitest-zeitbudget-m2.xml ]]; then args+=(--frontend-junit evidence/core/vitest-zeitbudget-m2.xml); fi
           if [[ -f evidence/core/integrations-m2.xml ]]; then args+=(--frontend-junit evidence/core/integrations-m2.xml); fi
           if [[ -f evidence/core/rust-tests.txt ]]; then args+=(--test-output evidence/core/rust-tests.txt); fi
           for file in evidence/release/*.xml; do args+=(--frontend-junit "$file"); done
@@ -235,7 +237,7 @@ jobs:
             echo "::warning title=Spec-Abdeckung $MS::os-parity coverage Exit $status (Gate: $GATE), Details in coverage-$MS.txt"
           fi
           if [[ "$missing" -ne 0 ]]; then
-            echo "::warning title=Spec-Abdeckung $MS::Belege unvollständig: ${#junit_files[@]} von 5 playwright-m2.xml, ${#perf_files[@]} von 1 playwright-m2-perf.xml, Rust/vitest $core"
+            echo "::warning title=Spec-Abdeckung $MS::Belege unvollständig: ${#junit_files[@]} von 9 playwright-m2.xml, ${#perf_files[@]} von 4 playwright-m2-perf.xml, Rust/vitest $core"
           fi
           if [[ "$GATE" == "true" ]]; then
             if [[ "$missing" -ne 0 ]]; then exit 1; fi

@@ -125,8 +125,12 @@ async function diagnose(page: Page, what: string): Promise<string> {
   const replaceOpen = await dialog(page).isVisible().catch(() => null);
   const summary = JSON.stringify({ replaceDialogOpen: replaceOpen, ...core });
   const stderr = currentApp?.bridgeLog() ?? "";
-  await test.info().attach(`${what} diagnosis`, { body: `${summary}\n--- bridge stderr (${stderr.length} chars) ---\n${stderr}`, contentType: "text/plain" });
-  return `${summary}\n--- bridge stderr, last 1500 of ${stderr.length} chars ---\n${stderr.slice(-1500)}`;
+  // fix-win-start-diag: Crawl-Ordner (Größen, -wal/-shm) und Logs der Bridge; nur hier im Fehlerfall gelesen.
+  const files = currentApp?.bridgeFiles() ?? null;
+  const crawlsText = files ? files.crawls : "(keine Bridge)";
+  const logsText = files ? files.logs : "(keine Bridge)";
+  await test.info().attach(`${what} diagnosis`, { body: `${summary}\n--- bridge stderr (${stderr.length} chars) ---\n${stderr}\n--- bridge crawls ---\n${crawlsText}\n--- bridge logs ---\n${logsText}`, contentType: "text/plain" });
+  return `${summary}\n--- bridge crawls ---\n${crawlsText.slice(-1000)}\n--- bridge stderr, last 1500 of ${stderr.length} chars ---\n${stderr.slice(-1500)}\n(bridge logs: see attachment)`;
 }
 
 /** Wartet auf die Start-URL wie bisher; schlägt das fehl, kommt die Diagnose in Meldung und Anhang (grüner Pfad unverändert). */
@@ -263,7 +267,7 @@ test.describe("B4-ENTER Kopfzeile", () => {
       await expect(dialog(page)).toBeVisible();
       await page.keyboard.press("Enter");
       await expect(dialog(page)).toHaveCount(0);
-      await expect.poll(async () => pathOf((await snapshot(page)).startUrl)).toBe("/fast/s2");
+      await expectStartPath(page, "/fast/s2");
       await expect(phase(page)).toHaveText("Completed", { timeout: 30_000 });
       expect(site.count("/fast/s2")).toBe(1);
     } finally { await site.stop(); }

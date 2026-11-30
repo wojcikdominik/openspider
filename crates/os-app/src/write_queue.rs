@@ -22,11 +22,12 @@
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
 
 use std::collections::HashMap;
-use std::panic::AssertUnwindSafe;
+use std::future::Future;
+use std::panic::{AssertUnwindSafe, Location};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use os_store::schema::{self, APPLICATION_ID, MIGRATIONS};
 use os_store::StoreError;
@@ -48,6 +49,63 @@ pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 pub const MAINTENANCE_SHUTDOWN_WAIT: Duration = BUSY_TIMEOUT;
 
 type Registry = Arc<Mutex<HashMap<CrawlKey, PathBuf>>>;
+
+/// Ziel einer Diagnosezeile: stderr oder (im Test) eine Sammlung.
+pub(crate) type DiagSink = Arc<dyn Fn(String) + Send + Sync>;
+
+/// Schreibt eine Diagnosezeile auf stderr.
+pub(crate) fn diag_stderr() -> DiagSink {
+    Arc::new(|line| eprintln!("{line}"))
+}
+
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Mit `OS_DIAG_SLOW_MS` meldet jeder Auftrag der Hauptspur, dessen
+// Warte- oder Laufzeit die Schwelle überschreitet, eine Zeile `[wq] caller=<datei:zeile> wait_ms=… run_ms=…` auf stderr.
+// Ohne die Variable wird nichts gemessen (die Schwelle wird einmal je Prozess gelesen).
+#[derive(Clone)]
+struct SlowDiag {
+    threshold: Option<Duration>,
+    sink: DiagSink,
+}
+
+impl SlowDiag {
+    fn from_env() -> SlowDiag {
+        SlowDiag {
+            threshold: os_store::open::slow_threshold(),
+            sink: diag_stderr(),
+        }
+    }
+
+    /// Einreihezeitpunkt, nur wenn gemessen wird.
+    fn queued(&self) -> Option<Instant> {
+        self.threshold.map(|_| Instant::now())
+    }
+
+    /// Misst den Auftrag `run`, der um `queued` eingereiht wurde, und meldet ihn über der Schwelle.
+    fn measure<R>(
+        &self,
+        caller: &'static Location<'static>,
+        queued: Option<Instant>,
+        run: impl FnOnce() -> R,
+    ) -> R {
+        let Some(queued) = queued else {
+            return run();
+        };
+        let started = Instant::now();
+        let result = run();
+        let wait = started.duration_since(queued);
+        let ran = started.elapsed();
+        if os_store::open::exceeds_slow_threshold(self.threshold, &[wait, ran]) {
+            (self.sink)(format!(
+                "[wq] caller={}:{} wait_ms={} run_ms={}",
+                caller.file(),
+                caller.line(),
+                wait.as_millis(),
+                ran.as_millis()
+            ));
+        }
+        result
+    }
+}
 
 enum Msg {
     Job(Box<dyn FnOnce(&mut Worker) + Send>),
@@ -122,6 +180,7 @@ pub struct WriteQueue {
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     paths: Registry,
     maintenance: Lane,
+    diag: SlowDiag,
 }
 
 type Task = Box<dyn FnOnce() + Send>;
@@ -285,6 +344,16 @@ impl WriteQueue {
 
     /// Startet den Schreib-Thread.
     pub fn new() -> WriteQueue {
+        WriteQueue::with_diag(SlowDiag::from_env())
+    }
+
+    /// Wie [`new`](Self::new), mit eingesetzter Diagnose-Schwelle und eigenem Ziel (Test; die Umgebung bleibt unberührt).
+    #[cfg(test)]
+    fn with_slow_diag(threshold: Option<Duration>, sink: DiagSink) -> WriteQueue {
+        WriteQueue::with_diag(SlowDiag { threshold, sink })
+    }
+
+    fn with_diag(diag: SlowDiag) -> WriteQueue {
         let paths: Registry = Arc::new(Mutex::new(HashMap::new()));
         let (tx, rx) = mpsc::channel::<Msg>();
         let mut worker = Worker {
@@ -308,6 +377,7 @@ impl WriteQueue {
             thread: Mutex::new(thread),
             paths,
             maintenance: Lane::start("os-app-maintenance"),
+            diag,
         }
     }
 
@@ -349,14 +419,29 @@ impl WriteQueue {
 
     /// Führt `f` mit der Schreibverbindung des Crawls aus. Aufträge laufen strikt nacheinander in der Reihenfolge des
     /// Einreihens.
-    pub async fn submit<T: Send + 'static>(
+    ///
+    /// Eingereiht wird wie bisher erst beim ersten `poll`; die Aufrufstelle merkt sich nur die Diagnose (fix-win-start-diag).
+    #[track_caller]
+    pub fn submit<'a, T: Send + 'static>(
+        &'a self,
+        crawl: CrawlKey,
+        f: impl FnOnce(&mut rusqlite::Connection) -> Result<T, StoreError> + Send + 'static,
+    ) -> impl Future<Output = Result<T, CmdError>> + Send + 'a {
+        let caller = Location::caller();
+        async move { self.submit_at(caller, crawl, f).await }
+    }
+
+    async fn submit_at<T: Send + 'static>(
         &self,
+        caller: &'static Location<'static>,
         crawl: CrawlKey,
         f: impl FnOnce(&mut rusqlite::Connection) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, CmdError> {
         let (done_tx, done_rx) = tokio::sync::oneshot::channel::<Result<T, CmdError>>();
+        let diag = self.diag.clone();
+        let queued = diag.queued();
         let job = Box::new(move |w: &mut Worker| {
-            let result = match w.connection(&crawl) {
+            let result = diag.measure(caller, queued, || match w.connection(&crawl) {
                 Err(e) => Err(e),
                 Ok(conn) => {
                     match std::panic::catch_unwind(AssertUnwindSafe(|| {
@@ -370,7 +455,7 @@ impl WriteQueue {
                         }
                     }
                 }
-            };
+            });
             let _ = done_tx.send(result);
         });
         if !self.send(Msg::Job(job)) {
@@ -382,14 +467,28 @@ impl WriteQueue {
     }
 
     /// Führt einen Verwaltungsauftrag auf demselben Schreib-Thread aus.
-    pub async fn submit_admin<T: Send + 'static>(
+    #[track_caller]
+    pub fn submit_admin<'a, T: Send + 'static>(
+        &'a self,
+        f: impl FnOnce() -> Result<T, CmdError> + Send + 'static,
+    ) -> impl Future<Output = Result<T, CmdError>> + Send + 'a {
+        let caller = Location::caller();
+        async move { self.submit_admin_at(caller, f).await }
+    }
+
+    async fn submit_admin_at<T: Send + 'static>(
         &self,
+        caller: &'static Location<'static>,
         f: impl FnOnce() -> Result<T, CmdError> + Send + 'static,
     ) -> Result<T, CmdError> {
         let (tx, rx) = tokio::sync::oneshot::channel();
+        let diag = self.diag.clone();
+        let queued = diag.queued();
         if !self.send(Msg::Job(Box::new(move |_| {
-            let result = std::panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|p| {
-                Err(internal("WriteQueue::submit_admin", panic_text(p.as_ref())))
+            let result = diag.measure(caller, queued, || {
+                std::panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|p| {
+                    Err(internal("WriteQueue::submit_admin", panic_text(p.as_ref())))
+                })
             });
             let _ = tx.send(result);
         }))) {
@@ -436,15 +535,28 @@ impl WriteQueue {
     /// Die Closure muss jede selbst eröffnete Transaktion vor der Rückkehr committen oder zurückrollen;
     /// sie darf keine Transaktion offen lassen (auch nicht im Fehlerfall).
     /// Datei-Auftrag, strikt mit SQL- und Verwaltungsaufträgen serialisiert, ohne implizite Migration.
-    pub async fn submit_file<T: Send + 'static>(
-        &self,
+    #[track_caller]
+    pub fn submit_file<'a, T: Send + 'static>(
+        &'a self,
         key: &CrawlKey,
         f: impl FnOnce(&mut os_store::CrawlFile) -> Result<T, CmdError> + Send + 'static,
-    ) -> Result<T, CmdError> {
+    ) -> impl Future<Output = Result<T, CmdError>> + Send + 'a {
+        let caller = Location::caller();
         let key = key.clone();
+        async move { self.submit_file_at(caller, key, f).await }
+    }
+
+    async fn submit_file_at<T: Send + 'static>(
+        &self,
+        caller: &'static Location<'static>,
+        key: CrawlKey,
+        f: impl FnOnce(&mut os_store::CrawlFile) -> Result<T, CmdError> + Send + 'static,
+    ) -> Result<T, CmdError> {
         let (tx, rx) = tokio::sync::oneshot::channel();
+        let diag = self.diag.clone();
+        let queued = diag.queued();
         if !self.send(Msg::Job(Box::new(move |w| {
-            let result = (|| {
+            let result = diag.measure(caller, queued, || {
                 if !w.files.contains_key(&key) {
                     let path = w
                         .paths
@@ -470,7 +582,7 @@ impl WriteQueue {
                         Err(internal("WriteQueue::submit_file", panic_text(p.as_ref())))
                     }
                 }
-            })();
+            });
             let _ = tx.send(result);
         }))) {
             return Err(internal(
@@ -511,5 +623,89 @@ impl WriteQueue {
 impl Drop for WriteQueue {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+// Diagnose (fix-win-start-diag), kein Spec-Verhalten: Schwelle und Ziel werden je Warteschlange eingesetzt, die Umgebung
+// des Testprozesses bleibt unberührt.
+#[cfg(test)]
+mod slow_diag_tests {
+    use super::*;
+
+    fn collecting() -> (DiagSink, Arc<Mutex<Vec<String>>>) {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink_lines = Arc::clone(&lines);
+        let sink: DiagSink = Arc::new(move |line| sink_lines.lock().unwrap().push(line));
+        (sink, lines)
+    }
+
+    /// `[wq] caller=<datei:zeile> wait_ms=<n> run_ms=<n>` → (Datei, Zeile, Warten, Laufen).
+    fn parse(line: &str) -> (String, u32, u64, u64) {
+        let rest = line.strip_prefix("[wq] caller=").expect(line);
+        let mut parts = rest.split(' ');
+        let caller = parts.next().unwrap();
+        let (file, at) = caller.rsplit_once(':').unwrap();
+        let wait = parts.next().unwrap().strip_prefix("wait_ms=").unwrap();
+        let run = parts.next().unwrap().strip_prefix("run_ms=").unwrap();
+        assert!(parts.next().is_none(), "{line}");
+        (
+            file.to_string(),
+            at.parse().unwrap(),
+            wait.parse().unwrap(),
+            run.parse().unwrap(),
+        )
+    }
+
+    async fn slow_then_queued(q: &WriteQueue) -> (u32, u32) {
+        let first = line!();
+        let slow = q.submit_admin(|| {
+            std::thread::sleep(Duration::from_millis(60));
+            Ok(())
+        });
+        let behind = q.submit(CrawlKey("fehlt".into()), |_| Ok(()));
+        let file = q.submit_file(&CrawlKey("fehlt".into()), |_| Ok(()));
+        let last = line!();
+        let (slow, behind, file) = tokio::join!(slow, behind, file);
+        slow.unwrap();
+        // Unbekannter Crawl: die Aufträge scheitern sofort, warten aber hinter dem langsamen.
+        assert!(behind.is_err() && file.is_err());
+        (first, last)
+    }
+
+    // Diagnose (fix-win-start-diag), kein Spec-Verhalten
+    #[tokio::test]
+    async fn slow_jobs_report_caller_wait_and_run_above_threshold() {
+        let (sink, lines) = collecting();
+        let q = WriteQueue::with_slow_diag(Some(Duration::from_millis(20)), sink);
+        let (first, last) = slow_then_queued(&q).await;
+        q.flush().await;
+        let lines = lines.lock().unwrap().clone();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        let parsed: Vec<_> = lines.iter().map(|l| parse(l)).collect();
+        for (file, at, _, _) in &parsed {
+            assert_eq!(file, file!());
+            assert!((first..=last).contains(at), "{lines:?}");
+        }
+        // Der langsame Auftrag läuft lange, die beiden dahinter warten lange.
+        assert!(parsed[0].3 >= 60, "{lines:?}");
+        assert!(parsed[1].2 >= 40 && parsed[2].2 >= 40, "{lines:?}");
+        assert!(parsed[0].1 < parsed[1].1 && parsed[1].1 < parsed[2].1);
+    }
+
+    // Diagnose (fix-win-start-diag), kein Spec-Verhalten
+    #[tokio::test]
+    async fn without_threshold_nothing_is_reported() {
+        let (sink, lines) = collecting();
+        let q = WriteQueue::with_slow_diag(None, sink);
+        slow_then_queued(&q).await;
+        q.flush().await;
+        assert!(lines.lock().unwrap().is_empty());
+
+        // Über der Schwelle liegt nichts: ebenfalls still.
+        let (sink, lines) = collecting();
+        let q = WriteQueue::with_slow_diag(Some(Duration::from_secs(60)), sink);
+        slow_then_queued(&q).await;
+        q.flush().await;
+        assert!(lines.lock().unwrap().is_empty());
     }
 }

@@ -937,43 +937,49 @@ async fn unreachable_check_keeps_selection_free_and_report_400_sets_no_values() 
     h.server.stop().await;
 }
 
-// spec: INTEG-101
-#[tokio::test]
-async fn selection_changes_are_debounced_into_one_check() {
-    let h = Harness::new().await;
-    let ctx = h.ctx(|_| {});
-    let mut checker = h.source.checker(ctx);
-    checker.update(compat_settings(&["sessions"], vec![]));
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    checker.update(compat_settings(&["sessions", "itemRevenue"], vec![]));
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let last_change = tokio::time::Instant::now();
-    checker.update(compat_settings(
-        &["sessions", "itemRevenue", "addToCarts"],
-        vec![],
-    ));
-    let result = tokio::time::timeout(Duration::from_secs(5), checker.changed())
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(result.reachable);
-    let requests: Vec<_> = h
-        .mock
-        .requests()
-        .into_iter()
-        .filter(|r| r.path.ends_with(":checkCompatibility"))
-        .collect();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(
-        metric_names(&requests[0].body),
-        ["sessions", "itemRevenue", "addToCarts"]
-    );
-    let delay = requests[0].at.duration_since(last_change);
-    assert!(
-        delay >= Duration::from_millis(450) && delay <= Duration::from_millis(800),
-        "{delay:?}"
-    );
-    h.server.stop().await;
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: INTEG-101
+    #[tokio::test]
+    async fn selection_changes_are_debounced_into_one_check() {
+        let h = Harness::new().await;
+        let ctx = h.ctx(|_| {});
+        let mut checker = h.source.checker(ctx);
+        checker.update(compat_settings(&["sessions"], vec![]));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        checker.update(compat_settings(&["sessions", "itemRevenue"], vec![]));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let last_change = tokio::time::Instant::now();
+        checker.update(compat_settings(
+            &["sessions", "itemRevenue", "addToCarts"],
+            vec![],
+        ));
+        let result = tokio::time::timeout(Duration::from_secs(5), checker.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(result.reachable);
+        let requests: Vec<_> = h
+            .mock
+            .requests()
+            .into_iter()
+            .filter(|r| r.path.ends_with(":checkCompatibility"))
+            .collect();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            metric_names(&requests[0].body),
+            ["sessions", "itemRevenue", "addToCarts"]
+        );
+        let delay = requests[0].at.duration_since(last_change);
+        assert!(
+            delay >= Duration::from_millis(450) && delay <= Duration::from_millis(800),
+            "{delay:?}"
+        );
+        h.server.stop().await;
+    }
 }
 
 // spec: INTEG-014

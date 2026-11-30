@@ -195,54 +195,60 @@ fn mcp_stdio_answers_initialize_and_tools_list_without_a_session_bus() {
     assert!(!tools.is_empty(), "der Server meldet keine Werkzeuge");
 }
 
-// spec: OUT-273
-#[test]
-fn a_command_that_needs_a_secret_reports_an_error_within_five_seconds() {
-    let env = Env::new();
-    // Basic-Auth verweist auf ein Geheimnis, das es in keinem Speicher gibt (CLAUDE.md/C13: Schlüsselbund nur per Kennung).
-    let secret_ref = format!("linux-server-test-{}-missing", std::process::id());
-    let config = env.work.path().join("secret.osconfig");
-    std::fs::write(
-        &config,
-        format!(
-            "schema_version = 1\n\n[[auth.basic]]\nprefix = \"http://127.0.0.1:1/\"\nusername = \"tester\"\nsecret_ref = \"{secret_ref}\"\n"
-        ),
-    )
-    .unwrap();
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-    // Erster Start des Binaries (Laden, Betriebssystem-Prüfungen) bleibt außerhalb der 5-Sekunden-Messung.
-    let mut warmup = server_command(env.home.path(), env.work.path());
-    let mut warmup = warmup
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("Binary startbar");
-    assert!(
-        wait_for_exit(&mut warmup, SLOW).is_some_and(|s| s.success()),
-        "--version schlägt fehl oder hängt"
-    );
+    // spec: OUT-273
+    #[test]
+    fn a_command_that_needs_a_secret_reports_an_error_within_five_seconds() {
+        let env = Env::new();
+        // Basic-Auth verweist auf ein Geheimnis, das es in keinem Speicher gibt (CLAUDE.md/C13: Schlüsselbund nur per Kennung).
+        let secret_ref = format!("linux-server-test-{}-missing", std::process::id());
+        let config = env.work.path().join("secret.osconfig");
+        std::fs::write(
+            &config,
+            format!(
+                "schema_version = 1\n\n[[auth.basic]]\nprefix = \"http://127.0.0.1:1/\"\nusername = \"tester\"\nsecret_ref = \"{secret_ref}\"\n"
+            ),
+        )
+        .unwrap();
 
-    let mut cmd = server_command(env.home.path(), env.work.path());
-    cmd.args(["--crawl", "http://127.0.0.1:1/", "--config"])
-        .arg(&config)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let start = Instant::now();
-    let mut child = cmd.spawn().expect("Binary startbar");
-    let _stdout = spawn_reader(child.stdout.take().unwrap());
-    let stderr = spawn_reader(child.stderr.take().unwrap());
-    let status = wait_for_exit(&mut child, FAST);
-    let elapsed = start.elapsed();
-    let log = collect_lines(stderr);
+        // Erster Start des Binaries (Laden, Betriebssystem-Prüfungen) bleibt außerhalb der 5-Sekunden-Messung.
+        let mut warmup = server_command(env.home.path(), env.work.path());
+        let mut warmup = warmup
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("Binary startbar");
+        assert!(
+            wait_for_exit(&mut warmup, SLOW).is_some_and(|s| s.success()),
+            "--version schlägt fehl oder hängt"
+        );
 
-    let status = status.unwrap_or_else(|| panic!("hängt statt zu melden ({elapsed:?}): {log}"));
-    assert!(!status.success(), "Fehler erwartet: {log}");
-    assert!(
-        log.contains("nicht verfügbar") && log.contains(&secret_ref),
-        "klare Fehlermeldung zum fehlenden Geheimnis erwartet: {log}"
-    );
-    assert!(elapsed < FAST, "Fehler erst nach {elapsed:?}");
+        let mut cmd = server_command(env.home.path(), env.work.path());
+        cmd.args(["--crawl", "http://127.0.0.1:1/", "--config"])
+            .arg(&config)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let start = Instant::now();
+        let mut child = cmd.spawn().expect("Binary startbar");
+        let _stdout = spawn_reader(child.stdout.take().unwrap());
+        let stderr = spawn_reader(child.stderr.take().unwrap());
+        let status = wait_for_exit(&mut child, FAST);
+        let elapsed = start.elapsed();
+        let log = collect_lines(stderr);
+
+        let status = status.unwrap_or_else(|| panic!("hängt statt zu melden ({elapsed:?}): {log}"));
+        assert!(!status.success(), "Fehler erwartet: {log}");
+        assert!(
+            log.contains("nicht verfügbar") && log.contains(&secret_ref),
+            "klare Fehlermeldung zum fehlenden Geheimnis erwartet: {log}"
+        );
+        assert!(elapsed < FAST, "Fehler erst nach {elapsed:?}");
+    }
 }

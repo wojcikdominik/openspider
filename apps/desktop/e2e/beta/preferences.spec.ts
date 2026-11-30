@@ -35,7 +35,7 @@ test("a delayed settings read cannot undo a live theme and language change", asy
 
 // spec: UI-120
 // spec: UI-121
-test("theme and language reach both open windows within 200 ms", async ({ page, context }) => {
+test("theme and language reach both open windows within 200 ms", { tag: "@zeitbudget" }, async ({ page, context }) => {
   const bridge = await startAlphaBridge(); const settingsPage = await context.newPage();
   try {
     const query = new URLSearchParams({ bridge: bridge.url });
@@ -64,6 +64,7 @@ test("theme and language reach both open windows within 200 ms", async ({ page, 
         await expect(window.locator("html")).toHaveAttribute("data-theme", theme);
         const changedAt = await window.evaluate(() => (globalThis as unknown as { __n03PreferenceSample: { at: number } }).__n03PreferenceSample.at);
         expect(changedAt - started).toBeGreaterThanOrEqual(0);
+        // 200 ms für das Theme wörtlich aus UI-120 (05-ui.md:1740); Testannahme: für die Sprache (UI-121) nennt die Spec keine Zahl.
         expect(changedAt - started).toBeLessThanOrEqual(200);
       }
       await expect(page.getByRole("combobox", { name: language === "de" ? "Bereich" : "Scope", exact: true })).toBeVisible();

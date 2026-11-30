@@ -481,81 +481,87 @@ async fn a_robots_block_and_a_robots_500_are_reported_as_successes_not_failures(
 // UI-019: Dialog zur nicht erreichbaren Start-URL (Zeitrahmen, Ursache)
 // ---------------------------------------------------------------------------------------------------------
 
-// Nicht belegter Port: Die Meldung nennt die Fehlerklasse und erscheint innerhalb von 2 s nach dem Ende des Abrufs. Wie lange
-// das Betriebssystem für die Ablehnung braucht, misst der Test vorab selbst (Linux und macOS lehnen sofort ab, Windows erst nach
-// rund 2 s); dieser Zeitpunkt nach dem Start ist das früheste Ende des Abrufversuchs.
-// spec: UI-019
-// spec: CRAWL-128
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_unreachable_start_url_shows_a_notice_with_the_error_class_within_two_seconds() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = app(dir.path());
-    let port = closed_port();
-    let refusal = refusal_time(port);
-    let (seen, started) = crawl(
-        &app,
-        &format!("http://127.0.0.1:{port}/"),
-        config(RobotsMode::Ignore),
-    )
-    .await;
-    let fetch_end = started + refusal;
-    assert_eq!(seen.state, CrawlState::Failed);
-    let found: Vec<_> = seen
-        .notices
-        .iter()
-        .filter(|(_, n)| mentions(n, &format!("127.0.0.1:{port}")))
-        .collect();
-    assert_eq!(
-        found.len(),
-        1,
-        "genau eine Meldung zur Start-URL: {seen:?}",
-        seen = seen.all()
-    );
-    let (at, notice) = found[0];
-    assert!(
-        matches!(notice.level, NoticeLevel::Error | NoticeLevel::Warning),
-        "{notice:?}"
-    );
-    assert!(has_any(&format!("{notice:?}"), &REFUSED), "{notice:?}");
-    assert!(
-        at.saturating_duration_since(fetch_end) < Duration::from_secs(2),
-        "Meldung {:?} nach dem Ende des Abrufs (Ablehnung dauert hier {refusal:?})",
-        at.saturating_duration_since(fetch_end)
-    );
-}
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-// Server, der nie antwortet (Antwort-Timeout 1 s): Die Meldung erscheint höchstens 2 s nach dem Ende des letzten Abrufversuchs
-// (der Client schließt die Verbindung), nicht erst 2 s nach dem Start des Crawls (OS-Festlegung 09.11.2026).
-// spec: UI-019
-// spec: CRAWL-128
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_timeout_notice_comes_within_two_seconds_of_the_last_fetch_attempt() {
-    let (port, closes) = silent_server();
-    let dir = tempfile::tempdir().unwrap();
-    let app = app(dir.path());
-    let mut c = config(RobotsMode::Ignore);
-    c.advanced.response_timeout_s = 1;
-    let (seen, _) = crawl(&app, &format!("http://127.0.0.1:{port}/"), c).await;
-    assert_eq!(seen.state, CrawlState::Failed);
-    let found: Vec<_> = seen
-        .notices
-        .iter()
-        .filter(|(_, n)| mentions(n, &format!("127.0.0.1:{port}")))
-        .collect();
-    assert_eq!(found.len(), 1, "{:?}", seen.all());
-    let (at, notice) = found[0];
-    assert!(mentions(notice, "timeout"), "{notice:?}");
-    let last_close = *closes
-        .lock()
-        .unwrap()
-        .iter()
-        .max()
-        .expect("der Client hat sich verbunden");
-    assert!(
-        at.saturating_duration_since(last_close) < Duration::from_secs(2),
-        "Meldung {:?} nach dem letzten Abruf",
-        at.saturating_duration_since(last_close)
-    );
+    // Nicht belegter Port: Die Meldung nennt die Fehlerklasse und erscheint innerhalb von 2 s nach dem Ende des Abrufs. Wie lange
+    // das Betriebssystem für die Ablehnung braucht, misst der Test vorab selbst (Linux und macOS lehnen sofort ab, Windows erst nach
+    // rund 2 s); dieser Zeitpunkt nach dem Start ist das früheste Ende des Abrufversuchs.
+    // spec: UI-019
+    // spec: CRAWL-128
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unreachable_start_url_shows_a_notice_with_the_error_class_within_two_seconds() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(dir.path());
+        let port = closed_port();
+        let refusal = refusal_time(port);
+        let (seen, started) = crawl(
+            &app,
+            &format!("http://127.0.0.1:{port}/"),
+            config(RobotsMode::Ignore),
+        )
+        .await;
+        let fetch_end = started + refusal;
+        assert_eq!(seen.state, CrawlState::Failed);
+        let found: Vec<_> = seen
+            .notices
+            .iter()
+            .filter(|(_, n)| mentions(n, &format!("127.0.0.1:{port}")))
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "genau eine Meldung zur Start-URL: {seen:?}",
+            seen = seen.all()
+        );
+        let (at, notice) = found[0];
+        assert!(
+            matches!(notice.level, NoticeLevel::Error | NoticeLevel::Warning),
+            "{notice:?}"
+        );
+        assert!(has_any(&format!("{notice:?}"), &REFUSED), "{notice:?}");
+        assert!(
+            at.saturating_duration_since(fetch_end) < Duration::from_secs(2),
+            "Meldung {:?} nach dem Ende des Abrufs (Ablehnung dauert hier {refusal:?})",
+            at.saturating_duration_since(fetch_end)
+        );
+    }
+
+    // Server, der nie antwortet (Antwort-Timeout 1 s): Die Meldung erscheint höchstens 2 s nach dem Ende des letzten Abrufversuchs
+    // (der Client schließt die Verbindung), nicht erst 2 s nach dem Start des Crawls (OS-Festlegung 09.11.2026).
+    // spec: UI-019
+    // spec: CRAWL-128
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_timeout_notice_comes_within_two_seconds_of_the_last_fetch_attempt() {
+        let (port, closes) = silent_server();
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(dir.path());
+        let mut c = config(RobotsMode::Ignore);
+        c.advanced.response_timeout_s = 1;
+        let (seen, _) = crawl(&app, &format!("http://127.0.0.1:{port}/"), c).await;
+        assert_eq!(seen.state, CrawlState::Failed);
+        let found: Vec<_> = seen
+            .notices
+            .iter()
+            .filter(|(_, n)| mentions(n, &format!("127.0.0.1:{port}")))
+            .collect();
+        assert_eq!(found.len(), 1, "{:?}", seen.all());
+        let (at, notice) = found[0];
+        assert!(mentions(notice, "timeout"), "{notice:?}");
+        let last_close = *closes
+            .lock()
+            .unwrap()
+            .iter()
+            .max()
+            .expect("der Client hat sich verbunden");
+        assert!(
+            at.saturating_duration_since(last_close) < Duration::from_secs(2),
+            "Meldung {:?} nach dem letzten Abruf",
+            at.saturating_duration_since(last_close)
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------

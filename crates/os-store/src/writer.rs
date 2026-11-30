@@ -1775,56 +1775,62 @@ mod bounded_busy_tests {
             .unwrap()
     }
 
-    // Der begrenzte Handler ist aktiv (es wird gewartet), gibt nach der Frist auf statt nach dem Busy-Timeout, und danach
-    // gilt wieder der normale Busy-Timeout von 5 s.
-    // spec: CRAWL-126
-    #[test]
-    fn checkpoint_within_waits_for_the_deadline_then_restores_the_busy_timeout() {
-        let dir = tempfile::tempdir().unwrap();
-        let (owner, reader) = held_reader(dir.path());
-        owner.busy_timeout(Duration::ZERO).unwrap();
-        assert_eq!(busy_timeout_ms(&owner), 0);
-        let wait = Duration::from_millis(300);
-        let t = Instant::now();
-        let busy = checkpoint_within(&owner, wait, "PRAGMA wal_checkpoint(TRUNCATE)", |r| {
-            r.get::<_, i64>(0)
-        })
-        .unwrap();
-        let elapsed = t.elapsed();
-        assert_eq!(busy, 1, "der Leser hält den Checkpoint auf");
-        assert!(elapsed >= wait, "Handler aktiv: {elapsed:?}");
-        assert!(
-            elapsed < Duration::from_secs(3),
-            "Frist statt Busy-Timeout: {elapsed:?}"
-        );
-        assert_eq!(busy_timeout_ms(&owner), 5_000);
-        assert!(BUSY_DEADLINE.with(|d| d.get()).is_none());
-        drop(reader);
-        let busy = checkpoint_within(&owner, wait, "PRAGMA wal_checkpoint(TRUNCATE)", |r| {
-            r.get::<_, i64>(0)
-        })
-        .unwrap();
-        assert_eq!(busy, 0, "ohne Leser läuft der Checkpoint durch");
-    }
+    /// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+    /// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+    mod zeitbudget {
+        use super::*;
 
-    // Ohne Frist gibt der Handler sofort auf: installiert ist wirklich `bounded_busy`, nicht der Busy-Timeout.
-    // spec: CRAWL-126
-    #[test]
-    fn the_bounded_handler_gives_up_at_once_without_a_deadline() {
-        let dir = tempfile::tempdir().unwrap();
-        let (owner, _reader) = held_reader(dir.path());
-        assert_eq!(busy_timeout_ms(&owner), 5_000);
-        set_bounded_busy(&owner).unwrap();
-        // `sqlite3_busy_handler` setzt den Busy-Timeout der Verbindung auf 0.
-        assert_eq!(busy_timeout_ms(&owner), 0);
-        let t = Instant::now();
-        let busy: i64 = owner
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+        // Der begrenzte Handler ist aktiv (es wird gewartet), gibt nach der Frist auf statt nach dem Busy-Timeout, und danach
+        // gilt wieder der normale Busy-Timeout von 5 s.
+        // spec: CRAWL-126
+        #[test]
+        fn checkpoint_within_waits_for_the_deadline_then_restores_the_busy_timeout() {
+            let dir = tempfile::tempdir().unwrap();
+            let (owner, reader) = held_reader(dir.path());
+            owner.busy_timeout(Duration::ZERO).unwrap();
+            assert_eq!(busy_timeout_ms(&owner), 0);
+            let wait = Duration::from_millis(300);
+            let t = Instant::now();
+            let busy = checkpoint_within(&owner, wait, "PRAGMA wal_checkpoint(TRUNCATE)", |r| {
+                r.get::<_, i64>(0)
+            })
             .unwrap();
-        assert_eq!(busy, 1);
-        assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
-        // Der Wiederherstellungsweg von `checkpoint_within` ersetzt den Handler wieder durch 5 s.
-        owner.busy_timeout(BUSY_TIMEOUT).unwrap();
-        assert_eq!(busy_timeout_ms(&owner), 5_000);
+            let elapsed = t.elapsed();
+            assert_eq!(busy, 1, "der Leser hält den Checkpoint auf");
+            assert!(elapsed >= wait, "Handler aktiv: {elapsed:?}");
+            assert!(
+                elapsed < Duration::from_secs(3),
+                "Frist statt Busy-Timeout: {elapsed:?}"
+            );
+            assert_eq!(busy_timeout_ms(&owner), 5_000);
+            assert!(BUSY_DEADLINE.with(|d| d.get()).is_none());
+            drop(reader);
+            let busy = checkpoint_within(&owner, wait, "PRAGMA wal_checkpoint(TRUNCATE)", |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap();
+            assert_eq!(busy, 0, "ohne Leser läuft der Checkpoint durch");
+        }
+
+        // Ohne Frist gibt der Handler sofort auf: installiert ist wirklich `bounded_busy`, nicht der Busy-Timeout.
+        // spec: CRAWL-126
+        #[test]
+        fn the_bounded_handler_gives_up_at_once_without_a_deadline() {
+            let dir = tempfile::tempdir().unwrap();
+            let (owner, _reader) = held_reader(dir.path());
+            assert_eq!(busy_timeout_ms(&owner), 5_000);
+            set_bounded_busy(&owner).unwrap();
+            // `sqlite3_busy_handler` setzt den Busy-Timeout der Verbindung auf 0.
+            assert_eq!(busy_timeout_ms(&owner), 0);
+            let t = Instant::now();
+            let busy: i64 = owner
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(busy, 1);
+            assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+            // Der Wiederherstellungsweg von `checkpoint_within` ersetzt den Handler wieder durch 5 s.
+            owner.busy_timeout(BUSY_TIMEOUT).unwrap();
+            assert_eq!(busy_timeout_ms(&owner), 5_000);
+        }
     }
 }

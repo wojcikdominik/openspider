@@ -140,11 +140,16 @@ jobs:
       - id: test
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 75 || 120 }}
-        run: cargo test --workspace -j 4 --locked
+        # fix-budget-lane: Wanduhr-Zeitbudgets (Modul `zeitbudget`) nach dem Hauptlauf seriell, ohne parallele Last.
+        run: |
+          status=0
+          cargo test --workspace -j 4 --locked -- --skip zeitbudget:: || status=$?
+          scripts/ci/zeitbudget.sh --workspace || status=$?
+          exit "$status"
       - id: app
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 15 || 120 }}
-        run: npm run -w apps/desktop typecheck && npm run -w apps/desktop test && npm run -w apps/desktop check:static
+        run: npm run -w apps/desktop typecheck && npm run -w apps/desktop test && npm run -w apps/desktop test:zeitbudget && npm run -w apps/desktop check:static
       - id: release_py
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         run: python3 -m unittest discover -s tests/release -p 'test_macos_*.py' -v
