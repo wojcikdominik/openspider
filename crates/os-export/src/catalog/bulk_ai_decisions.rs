@@ -165,7 +165,8 @@ pub fn long_rows(
                 continue;
             };
             let Some(a) = pick(q, rows) else { continue };
-            if in_scope_only && matches!(a.status.as_str(), "Skipped (scope)" | "Skipped (segment)") {
+            if in_scope_only && matches!(a.status.as_str(), "Skipped (scope)" | "Skipped (segment)")
+            {
                 continue;
             }
             out.push(long_row(q, address, a));
@@ -177,9 +178,14 @@ pub fn long_rows(
 fn long_row(q: &Question, address: &str, a: &Answer) -> LongRow {
     let ok = matches!(a.status.as_str(), "Success" | "Success (cached)");
     let get = |k: &str| {
-        ok.then(|| a.answer.as_ref().and_then(|v| v.get(k)).and_then(serde_json::Value::as_f64))
-            .flatten()
-            .filter(|f| f.is_finite())
+        ok.then(|| {
+            a.answer
+                .as_ref()
+                .and_then(|v| v.get(k))
+                .and_then(serde_json::Value::as_f64)
+        })
+        .flatten()
+        .filter(|f| f.is_finite())
     };
     let text = |k: &str| {
         ok.then(|| {
@@ -195,7 +201,14 @@ fn long_row(q: &Question, address: &str, a: &Answer) -> LongRow {
         Kind::Predicate => {
             let p = get("probability");
             (
-                p.map(|p| (if p >= q.thresholds.true_at { "true" } else { "false" }).to_string()),
+                p.map(|p| {
+                    (if p >= q.thresholds.true_at {
+                        "true"
+                    } else {
+                        "false"
+                    })
+                    .to_string()
+                }),
                 p,
                 None,
                 None,
@@ -228,7 +241,12 @@ pub fn decimals(f: f64) -> u8 {
 
 fn number(f: Option<f64>) -> (ColumnKind, Value) {
     match f {
-        Some(f) => (ColumnKind::Float { decimals: decimals(f) }, Value::Float(f)),
+        Some(f) => (
+            ColumnKind::Float {
+                decimals: decimals(f),
+            },
+            Value::Float(f),
+        ),
         None => (ColumnKind::Float { decimals: 4 }, Value::Null),
     }
 }
@@ -306,7 +324,12 @@ mod tests {
 
     fn norm(name: &str) -> String {
         name.split(':')
-            .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
+            .map(|p| {
+                p.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .to_lowercase()
+            })
             .collect::<Vec<_>>()
             .join(":")
     }
@@ -318,12 +341,23 @@ mod tests {
     fn export_name_does_not_collide() {
         let cfg = cfg();
         let tabs = list_with(ExportKind::Tab, &cfg);
-        assert!(tabs.iter().any(|t| t.starts_with("AI Decisions:AI Page Type: ")), "{tabs:?}");
+        assert!(
+            tabs.iter()
+                .any(|t| t.starts_with("AI Decisions:AI Page Type: ")),
+            "{tabs:?}"
+        );
         let mine = norm(NAME);
-        assert!(!tabs.iter().any(|t| norm(t) == mine), "kollidiert mit einem Tab-Export");
+        assert!(
+            !tabs.iter().any(|t| norm(t) == mine),
+            "kollidiert mit einem Tab-Export"
+        );
         let file = crate::naming::file_name(NAME, None, "csv");
         let mut others: Vec<String> = tabs;
-        others.extend(list_with(ExportKind::Bulk, &cfg).into_iter().filter(|n| n != NAME));
+        others.extend(
+            list_with(ExportKind::Bulk, &cfg)
+                .into_iter()
+                .filter(|n| n != NAME),
+        );
         others.extend(list_with(ExportKind::Report, &cfg));
         for other in &others {
             assert_ne!(
@@ -343,7 +377,12 @@ mod tests {
         assert_eq!(decimals(0.4999), 4);
         assert_eq!(decimals(0.123456), 6);
         assert_eq!(
-            crate::csv::cell_text(ColumnKind::Float { decimals: decimals(0.91) }, &Value::Float(0.91)),
+            crate::csv::cell_text(
+                ColumnKind::Float {
+                    decimals: decimals(0.91)
+                },
+                &Value::Float(0.91)
+            ),
             "0.9100"
         );
     }

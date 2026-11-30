@@ -52,9 +52,7 @@ const LIBRARY: [&str; 5] = [
     include_str!("../../../../resources/ai/questions/library/page-type.question.json"),
     include_str!("../../../../resources/ai/questions/library/search-intent.question.json"),
     include_str!("../../../../resources/ai/questions/library/soft-404.question.json"),
-    include_str!(
-        "../../../../resources/ai/questions/library/title-matches-content.question.json"
-    ),
+    include_str!("../../../../resources/ai/questions/library/title-matches-content.question.json"),
     include_str!(
         "../../../../resources/ai/questions/library/meta-description-matches-content.question.json"
     ),
@@ -111,10 +109,12 @@ pub fn resolve(profile: Option<&QuestionThresholds>, definition: Option<&Value>)
     let d = Thresholds::default();
     let def = |key: &str| definition.and_then(|t| t.get(key));
     let finite = |v: Option<f64>| v.filter(|f| f.is_finite());
-    let band = def("uncertain").and_then(Value::as_array).and_then(|a| match a.as_slice() {
-        [lo, hi] => Some([number(Some(lo))?, number(Some(hi))?]),
-        _ => None,
-    });
+    let band = def("uncertain")
+        .and_then(Value::as_array)
+        .and_then(|a| match a.as_slice() {
+            [lo, hi] => Some([number(Some(lo))?, number(Some(hi))?]),
+            _ => None,
+        });
     Thresholds {
         true_at: finite(profile.and_then(|p| p.true_at))
             .or_else(|| number(def("true_at")))
@@ -179,7 +179,10 @@ pub fn parse_definition(v: &Value, profile: Option<&QuestionThresholds>) -> Opti
     if v.get("subject").and_then(Value::as_str) != Some("page") {
         return None;
     }
-    if v.get("params").and_then(Value::as_array).is_some_and(|p| !p.is_empty()) {
+    if v.get("params")
+        .and_then(Value::as_array)
+        .is_some_and(|p| !p.is_empty())
+    {
         return None;
     }
     let (kind, values) = match v.get("type")?.as_str()? {
@@ -240,7 +243,10 @@ pub fn active(cfg: &CrawlConfig) -> Vec<Question> {
             continue;
         }
         let by_id = |v: &&Value| v.get("id").and_then(Value::as_str) == Some(id.as_str());
-        let def = system.iter().find(by_id).or_else(|| cfg.ai.questions.iter().find(by_id));
+        let def = system
+            .iter()
+            .find(by_id)
+            .or_else(|| cfg.ai.questions.iter().find(by_id));
         if let Some(q) = def.and_then(|d| parse_definition(d, cfg.ai.thresholds.get(id))) {
             if out.iter().all(|o| o.name != q.name) {
                 out.push(q);
@@ -273,7 +279,7 @@ pub fn active_for_file(cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<Que
             .into_iter()
             .filter(|v| plain(v))
             .collect();
-        versions.sort_by(|a, b| semver_key(b).cmp(&semver_key(a)));
+        versions.sort_by_key(|v| std::cmp::Reverse(semver_key(v)));
         versions.retain(|v| v != &q.version);
         versions.insert(0, q.version.clone());
         q.stored_versions = versions;
@@ -311,7 +317,10 @@ impl Question {
 
     /// Bedingung über die maßgebliche Zeile (`1`, wenn `cond` gilt).
     fn holds(&self, cond: &str) -> String {
-        format!("COALESCE({}, 0) = 1", self.pick(&format!("CASE WHEN {cond} THEN 1 ELSE 0 END")))
+        format!(
+            "COALESCE({}, 0) = 1",
+            self.pick(&format!("CASE WHEN {cond} THEN 1 ELSE 0 END"))
+        )
     }
 
     fn valued(&self, expr: &str) -> String {
@@ -320,7 +329,11 @@ impl Question {
 
     /// `<Q> Probabilities`: kompaktes JSON in Definitionsreihenfolge.
     fn probabilities_expr(&self) -> String {
-        let key = if self.kind == Kind::Score { "label" } else { "value" };
+        let key = if self.kind == Kind::Score {
+            "label"
+        } else {
+            "value"
+        };
         let pairs: Vec<String> = self
             .values
             .iter()
@@ -361,7 +374,12 @@ pub fn question_columns(q: &Question, internal: bool) -> Vec<ColumnDef> {
     let mut out = Vec::new();
     match q.kind {
         Kind::Predicate => {
-            out.push(ColumnDef::dynamic(n, &p(&q.predicate_expr()), ColumnKind::Bool, true));
+            out.push(ColumnDef::dynamic(
+                n,
+                &p(&q.predicate_expr()),
+                ColumnKind::Bool,
+                true,
+            ));
             out.push(float(
                 &format!("{n} Probability"),
                 &p(&q.valued("json_extract(a.answer_json, '$.probability')")),
@@ -414,7 +432,12 @@ pub fn question_columns(q: &Question, internal: bool) -> Vec<ColumnDef> {
     }
     out.push(ColumnDef {
         status_hints: super::ai_suggestions::AI_STATUS_HINTS,
-        ..ColumnDef::dynamic(&format!("{n} Status"), &p("a.status"), ColumnKind::Text, true)
+        ..ColumnDef::dynamic(
+            &format!("{n} Status"),
+            &p("a.status"),
+            ColumnKind::Text,
+            true,
+        )
     });
     out.push(ColumnDef::dynamic(
         &format!("{n} Source"),
@@ -460,11 +483,20 @@ pub fn question_filters(q: &Question) -> Vec<FilterDef> {
     let mut out = Vec::new();
     match q.kind {
         Kind::Predicate => {
-            out.push(filter(&format!("{n}: True"), &q.holds(&format!("{OK} AND {prob} >= {}", t.true_at))));
-            out.push(filter(&format!("{n}: False"), &q.holds(&format!("{OK} AND {prob} < {}", t.true_at))));
+            out.push(filter(
+                &format!("{n}: True"),
+                &q.holds(&format!("{OK} AND {prob} >= {}", t.true_at)),
+            ));
+            out.push(filter(
+                &format!("{n}: False"),
+                &q.holds(&format!("{OK} AND {prob} < {}", t.true_at)),
+            ));
             out.push(filter(
                 &format!("{n}: Uncertain"),
-                &q.holds(&format!("{OK} AND {prob} >= {} AND {prob} < {}", t.uncertain[0], t.uncertain[1])),
+                &q.holds(&format!(
+                    "{OK} AND {prob} >= {} AND {prob} < {}",
+                    t.uncertain[0], t.uncertain[1]
+                )),
             ));
             if q.id == SOFT_404 {
                 // AI-053: KI `true` und nicht in ONPAGE-147 oder umgekehrt (KI `false` und in ONPAGE-147).
@@ -473,7 +505,9 @@ pub fn question_filters(q: &Question) -> Vec<FilterDef> {
                 let heuristic = super::content::SOFT404;
                 out.push(filter(
                     &format!("{n}: Disagrees With Heuristic"),
-                    &format!("(({ai_true}) AND NOT ({heuristic})) OR (({ai_false}) AND ({heuristic}))"),
+                    &format!(
+                        "(({ai_true}) AND NOT ({heuristic})) OR (({ai_false}) AND ({heuristic}))"
+                    ),
                 ));
             }
         }
@@ -481,7 +515,10 @@ pub fn question_filters(q: &Question) -> Vec<FilterDef> {
             for v in &q.values {
                 out.push(filter(
                     &format!("{n}: {v}"),
-                    &q.holds(&format!("{OK} AND json_extract(a.answer_json, '$.choice') = {}", lit(v))),
+                    &q.holds(&format!(
+                        "{OK} AND json_extract(a.answer_json, '$.choice') = {}",
+                        lit(v)
+                    )),
                 ));
             }
             out.push(filter(
@@ -496,13 +533,18 @@ pub fn question_filters(q: &Question) -> Vec<FilterDef> {
             for v in &q.values {
                 out.push(filter(
                     &format!("{n}: {v}"),
-                    &q.holds(&format!("{OK} AND json_extract(a.answer_json, '$.level') = {}", lit(v))),
+                    &q.holds(&format!(
+                        "{OK} AND json_extract(a.answer_json, '$.level') = {}",
+                        lit(v)
+                    )),
                 ));
             }
             if let Some(below) = t.below {
                 out.push(filter(
                     &format!("{n}: Below Threshold"),
-                    &q.holds(&format!("{OK} AND json_extract(a.answer_json, '$.score') < {below}")),
+                    &q.holds(&format!(
+                        "{OK} AND json_extract(a.answer_json, '$.score') < {below}"
+                    )),
                 ));
             }
         }
@@ -671,7 +713,12 @@ mod tests {
         let keys: Vec<&str> = Source.columns(&cfg).iter().map(|c| c.key).collect();
         assert_eq!(
             &keys[..4],
-            ["Q Score Score", "Q Score Level", "Q Score Confidence", "Q Score Probabilities"]
+            [
+                "Q Score Score",
+                "Q Score Level",
+                "Q Score Confidence",
+                "Q Score Probabilities"
+            ]
         );
         assert!(!keys.iter().any(|k| k.starts_with("Q Image")));
         let filters: Vec<&str> = Source.filters(&cfg).iter().map(|f| f.id).collect();
@@ -684,8 +731,10 @@ mod tests {
     #[test]
     fn filters_per_type_and_shared_filters() {
         let mut cfg = cfg_with(&["search-intent", "title-matches-content", "soft-404"]);
-        cfg.ai.questions = vec![json!({"id": "soft-404", "version": "9.0.0", "name": "Other", "type": "predicate",
-            "subject": "page", "instructions": "x", "inputs": ["url"]})];
+        cfg.ai.questions = vec![
+            json!({"id": "soft-404", "version": "9.0.0", "name": "Other", "type": "predicate",
+            "subject": "page", "instructions": "x", "inputs": ["url"]}),
+        ];
         let ids: Vec<&str> = Source.filters(&cfg).iter().map(|f| f.id).collect();
         for id in [
             "Refusals",
@@ -735,10 +784,7 @@ mod tests {
             .find(|f| f.id.ends_with("Uncertain"))
             .unwrap();
         assert!(uncertain.predicate.contains(">= 0.1") && uncertain.predicate.contains("< 0.2"));
-        assert_eq!(
-            resolve(None, Some(&json!({"true_at": 0.7}))).true_at,
-            0.7
-        );
+        assert_eq!(resolve(None, Some(&json!({"true_at": 0.7}))).true_at, 0.7);
     }
 
     // spec: AI-020 [M4]
@@ -747,7 +793,8 @@ mod tests {
     fn status_columns_carry_the_hint_ids() {
         let cfg = cfg_with(&["page-type"]);
         for c in Source.columns(&cfg) {
-            let hints: std::collections::BTreeMap<&str, &str> = c.status_hints.iter().copied().collect();
+            let hints: std::collections::BTreeMap<&str, &str> =
+                c.status_hints.iter().copied().collect();
             if c.key.ends_with(" Status") {
                 assert_eq!(
                     hints.get("Skipped (input unavailable)"),
@@ -829,27 +876,75 @@ mod tests {
             .unwrap();
         };
         for (url, p) in [(1, 0.35), (2, 0.4999), (3, 0.5), (4, 0.6499), (5, 0.65)] {
-            answer(url, "q-pred", "Success", Some(json!({"type": "predicate", "probability": p})), "decisions-api");
+            answer(
+                url,
+                "q-pred",
+                "Success",
+                Some(json!({"type": "predicate", "probability": p})),
+                "decisions-api",
+            );
         }
-        answer(6, "q-pred", "Refusal", Some(json!({"refusal_reason": "policy"})), "decisions-api");
-        answer(7, "q-pred", "Error: 500 Internal Server Error", None, "decisions-api");
+        answer(
+            6,
+            "q-pred",
+            "Refusal",
+            Some(json!({"refusal_reason": "policy"})),
+            "decisions-api",
+        );
+        answer(
+            7,
+            "q-pred",
+            "Error: 500 Internal Server Error",
+            None,
+            "decisions-api",
+        );
         answer(8, "q-pred", "Pending", None, "decisions-api");
         answer(9, "q-pred", "Skipped (scope)", None, "decisions-api");
         answer(10, "q-pred", "Quota exceeded", None, "decisions-api");
         // Antwort in Anbieterreihenfolge (c, b, a), Definitionsreihenfolge a, b, c (Befund B2 der Abnahme D03).
-        answer(1, "q-choice", "Success (cached)", Some(json!({"type": "choice", "choice": "b", "confidence": 0.41,
+        answer(
+            1,
+            "q-choice",
+            "Success (cached)",
+            Some(json!({"type": "choice", "choice": "b", "confidence": 0.41,
             "probabilities": [{"value": "c", "probability": 0.25}, {"value": "b", "probability": 0.41},
-            {"value": "a", "probability": 0.34}]})), "self-reported");
-        answer(2, "q-choice", "Refusal", Some(json!({"refusal_reason": null})), "self-reported");
-        answer(1, "q-score", "Success", Some(json!({"type": "score", "score": 1.49, "level_index": 1, "level": "mid",
+            {"value": "a", "probability": 0.34}]})),
+            "self-reported",
+        );
+        answer(
+            2,
+            "q-choice",
+            "Refusal",
+            Some(json!({"refusal_reason": null})),
+            "self-reported",
+        );
+        answer(
+            1,
+            "q-score",
+            "Success",
+            Some(
+                json!({"type": "score", "score": 1.49, "level_index": 1, "level": "mid",
             "confidence": 0.7, "probabilities": [{"value": 0, "label": "low", "probability": 0.2},
-            {"value": 1, "label": "mid", "probability": 0.7}, {"value": 2, "label": "high", "probability": 0.1}]})),
-            "decisions-api");
-        answer(2, "q-score", "Success", Some(json!({"type": "score", "score": 1.5, "level_index": 2, "level": "high",
+            {"value": 1, "label": "mid", "probability": 0.7}, {"value": 2, "label": "high", "probability": 0.1}]}),
+            ),
+            "decisions-api",
+        );
+        answer(
+            2,
+            "q-score",
+            "Success",
+            Some(
+                json!({"type": "score", "score": 1.5, "level_index": 2, "level": "high",
             "confidence": 0.6, "probabilities": [{"value": 0, "label": "low", "probability": 0.1},
-            {"value": 1, "label": "mid", "probability": 0.3}, {"value": 2, "label": "high", "probability": 0.6}]})),
-            "decisions-api");
-        Synthetic { _dir: dir, file, cfg }
+            {"value": 1, "label": "mid", "probability": 0.3}, {"value": 2, "label": "high", "probability": 0.6}]}),
+            ),
+            "decisions-api",
+        );
+        Synthetic {
+            _dir: dir,
+            file,
+            cfg,
+        }
     }
 
     fn registry(s: &Synthetic) -> Vec<TabDef> {
@@ -858,15 +953,26 @@ mod tests {
 
     fn count(s: &Synthetic, filter: &str) -> u64 {
         let tabs = registry(s);
-        crate::views::query_view_in(&tabs, &s.file, &s.cfg, &crate::views::ViewQuery::new(ID, filter))
-            .unwrap_or_else(|e| panic!("{filter}: {e:?}"))
-            .total
+        crate::views::query_view_in(
+            &tabs,
+            &s.file,
+            &s.cfg,
+            &crate::views::ViewQuery::new(ID, filter),
+        )
+        .unwrap_or_else(|e| panic!("{filter}: {e:?}"))
+        .total
     }
 
-    fn rows(s: &Synthetic, tab: &str, columns: &[&str], sort: Option<&str>) -> Vec<Vec<os_model::Value>> {
+    fn rows(
+        s: &Synthetic,
+        tab: &str,
+        columns: &[&str],
+        sort: Option<&str>,
+    ) -> Vec<Vec<os_model::Value>> {
         let tabs = registry(s);
         let mut q = crate::views::ViewQuery::new(tab, "All");
-        q.columns = crate::views::ColumnSelection::Named(columns.iter().map(|c| c.to_string()).collect());
+        q.columns =
+            crate::views::ColumnSelection::Named(columns.iter().map(|c| c.to_string()).collect());
         q.limit = 500;
         if let Some(col) = sort {
             q.sort = vec![crate::defs::SortKey {
@@ -915,7 +1021,13 @@ mod tests {
         let r = rows(
             &s,
             ID,
-            &["Q Pred", "Q Pred Probability", "Q Pred Status", "Q Pred Refusal Reason", "Q Pred Model"],
+            &[
+                "Q Pred",
+                "Q Pred Probability",
+                "Q Pred Status",
+                "Q Pred Refusal Reason",
+                "Q Pred Model",
+            ],
             None,
         );
         assert_eq!(
@@ -942,7 +1054,12 @@ mod tests {
     #[test]
     fn values_order_sorting_and_internal_parity() {
         let s = synthetic();
-        let r = rows(&s, ID, &["Q Choice", "Q Choice Confidence", "Q Choice Probabilities"], None);
+        let r = rows(
+            &s,
+            ID,
+            &["Q Choice", "Q Choice Confidence", "Q Choice Probabilities"],
+            None,
+        );
         assert_eq!(r[0][0], os_model::Value::Text("b".into()));
         assert_eq!(r[0][1], os_model::Value::Float(0.41));
         let os_model::Value::Text(json) = &r[0][2] else {
@@ -950,15 +1067,34 @@ mod tests {
         };
         assert_eq!(json, r#"{"a":0.34,"b":0.41,"c":0.25}"#);
         let parsed: Value = serde_json::from_str(json).unwrap();
-        assert_eq!(parsed.as_object().unwrap().keys().collect::<Vec<_>>(), ["a", "b", "c"]);
-        assert_eq!(r[1], vec![os_model::Value::Null; 3], "Refusal: Wertespalten leer");
+        assert_eq!(
+            parsed.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert_eq!(
+            r[1],
+            vec![os_model::Value::Null; 3],
+            "Refusal: Wertespalten leer"
+        );
         let sorted = rows(&s, ID, &["Q Pred"], Some("Q Pred"));
         let kinds: Vec<&os_model::Value> = sorted.iter().map(|r| &r[0]).collect();
-        let first_true = kinds.iter().position(|v| **v == os_model::Value::Bool(true)).unwrap();
-        let first_null = kinds.iter().position(|v| **v == os_model::Value::Null).unwrap();
-        assert!(kinds[..first_true].iter().all(|v| **v == os_model::Value::Bool(false)));
-        assert!(kinds[first_true..first_null].iter().all(|v| **v == os_model::Value::Bool(true)));
-        assert!(kinds[first_null..].iter().all(|v| **v == os_model::Value::Null));
+        let first_true = kinds
+            .iter()
+            .position(|v| **v == os_model::Value::Bool(true))
+            .unwrap();
+        let first_null = kinds
+            .iter()
+            .position(|v| **v == os_model::Value::Null)
+            .unwrap();
+        assert!(kinds[..first_true]
+            .iter()
+            .all(|v| **v == os_model::Value::Bool(false)));
+        assert!(kinds[first_true..first_null]
+            .iter()
+            .all(|v| **v == os_model::Value::Bool(true)));
+        assert!(kinds[first_null..]
+            .iter()
+            .all(|v| **v == os_model::Value::Null));
         let all: Vec<&str> = registry(&s)
             .iter()
             .find(|t| t.id == ID)
@@ -1005,10 +1141,9 @@ mod tests {
         assert!(!tabs.iter().any(|t| t.id == ID));
         let internal = tabs.iter().find(|t| t.id == "Internal").unwrap();
         assert!(!internal.columns.iter().any(|c| c.key.starts_with("Q ")));
-        assert!(!internal.columns.iter().any(|c| is_ai_column(c)));
+        assert!(!internal.columns.iter().any(is_ai_column));
         let full = registry(&s);
         let internal = full.iter().find(|t| t.id == "Internal").unwrap();
         assert!(internal.columns.iter().any(|c| c.key == "Q Pred Status"));
     }
-
 }

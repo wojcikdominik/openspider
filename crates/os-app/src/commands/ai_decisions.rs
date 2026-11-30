@@ -215,11 +215,20 @@ mod tests {
         .total
     }
 
-    fn rows(file: &CrawlFile, cfg: &CrawlConfig, tab: &str, columns: &[&str]) -> Vec<Vec<os_model::Value>> {
+    fn rows(
+        file: &CrawlFile,
+        cfg: &CrawlConfig,
+        tab: &str,
+        columns: &[&str],
+    ) -> Vec<Vec<os_model::Value>> {
         let tabs = tabs_of(file, cfg);
         let mut q = os_analyze::views::ViewQuery::new(tab, "All");
         q.columns = os_analyze::views::ColumnSelection::Named(
-            ["Address"].iter().chain(columns).map(|c| c.to_string()).collect(),
+            ["Address"]
+                .iter()
+                .chain(columns)
+                .map(|c| c.to_string())
+                .collect(),
         );
         q.limit = 500;
         os_analyze::views::query_view_in(&tabs, file, cfg, &q)
@@ -259,11 +268,15 @@ mod tests {
         let file = w.file();
         let cfg = &w.cfg;
         let rows_std = os_export::catalog::bulk_ai_decisions::long_rows(&file, cfg, false).unwrap();
-        let rows_scope = os_export::catalog::bulk_ai_decisions::long_rows(&file, cfg, true).unwrap();
+        let rows_scope =
+            os_export::catalog::bulk_ai_decisions::long_rows(&file, cfg, true).unwrap();
         assert_eq!(rows_std.len(), 125);
         assert_eq!(rows_scope.len(), 111);
         assert_eq!(
-            rows_std.iter().filter(|r| r.status == "Skipped (scope)").count(),
+            rows_std
+                .iter()
+                .filter(|r| r.status == "Skipped (scope)")
+                .count(),
             14
         );
         let mut per_question: BTreeMap<&str, usize> = BTreeMap::new();
@@ -284,7 +297,11 @@ mod tests {
             .iter()
             .map(|r| (r.address.as_str(), r.question_id.as_str()))
             .collect();
-        assert_eq!(pairs.len(), rows_std.len(), "höchstens eine Zeile je (URL, Frage)");
+        assert_eq!(
+            pairs.len(),
+            rows_std.len(),
+            "höchstens eine Zeile je (URL, Frage)"
+        );
 
         // Golden des Exports über den Katalog (gleicher Weg wie `--bulk-export`).
         let out = w.home.join("export");
@@ -316,13 +333,28 @@ mod tests {
             "Golden {}",
             golden.display()
         );
-        assert!(produced.contains(",page-type,1.0.0,choice,product,"), "{produced}");
+        assert!(
+            produced.contains(",page-type,1.0.0,choice,product,"),
+            "{produced}"
+        );
 
         golden_counts(&file, cfg, "tests/golden/ai/page-type.csv");
         golden_counts(&file, cfg, "tests/golden/ai/search-intent.csv");
         let values = [
-            "homepage", "category", "product", "article", "landing", "local", "contact", "about", "legal",
-            "search-results", "account", "media", "error", "other",
+            "homepage",
+            "category",
+            "product",
+            "article",
+            "landing",
+            "local",
+            "contact",
+            "about",
+            "legal",
+            "search-results",
+            "account",
+            "media",
+            "error",
+            "other",
         ];
         let sum: u64 = values
             .iter()
@@ -362,11 +394,12 @@ mod tests {
             .map(|c| c.key)
             .collect();
         assert_eq!(columns.len(), 2 * 8 + 3 * 7, "Spalten: {columns:?}");
-        let by_address = |rows: Vec<Vec<os_model::Value>>| -> BTreeMap<String, Vec<os_model::Value>> {
-            rows.into_iter()
-                .map(|r| (format!("{:?}", r[0]), r[1..].to_vec()))
-                .collect()
-        };
+        let by_address =
+            |rows: Vec<Vec<os_model::Value>>| -> BTreeMap<String, Vec<os_model::Value>> {
+                rows.into_iter()
+                    .map(|r| (format!("{:?}", r[0]), r[1..].to_vec()))
+                    .collect()
+            };
         let decisions = by_address(rows(&file, cfg, TAB, &columns));
         let internal = by_address(rows(&file, cfg, "Internal", &columns));
         assert_eq!(decisions.len(), 25);
@@ -379,7 +412,10 @@ mod tests {
         q.columns = os_analyze::views::ColumnSelection::All;
         let info = os_export::export_tab(&file, cfg, &q, &out, os_export::Format::Csv).unwrap();
         let (header, body) = os_export::csv::read_table(&info.path).unwrap();
-        let col = header.iter().position(|h| h == "AI Page Type Probabilities").unwrap();
+        let col = header
+            .iter()
+            .position(|h| h == "AI Page Type Probabilities")
+            .unwrap();
         let mut parsed = 0;
         for row in body {
             let row = row.unwrap();
@@ -397,7 +433,16 @@ mod tests {
         // Ersatz des Platzhalters `pending_m4_k04::result_columns_show_the_used_model_and_endpoint_price` (E4): `<Q> Model`
         // zeigt das tatsächlich verwendete Modell der Protokollzeile, `<Q> Source` den Weg (`decisions-api`); die Kosten
         // der Protokollzeile stammen vom genutzten Endpunkt (`Endpoint = decisions`).
-        let shown = rows(&file, cfg, TAB, &["AI Page Type Model", "AI Page Type Source", "AI Page Type Status"]);
+        let shown = rows(
+            &file,
+            cfg,
+            TAB,
+            &[
+                "AI Page Type Model",
+                "AI Page Type Source",
+                "AI Page Type Status",
+            ],
+        );
         let logged: BTreeMap<String, (String, String)> = file
             .conn()
             .prepare(
@@ -411,13 +456,19 @@ mod tests {
             .unwrap();
         assert_eq!(logged.len(), 22);
         for row in &shown {
-            let os_model::Value::Text(address) = &row[0] else { continue };
+            let os_model::Value::Text(address) = &row[0] else {
+                continue;
+            };
             if row[3] != os_model::Value::Text("Success".into()) {
                 continue;
             }
             let (model, endpoint) = &logged[address];
             assert_eq!(row[1], os_model::Value::Text(model.clone()), "{address}");
-            assert_eq!(row[2], os_model::Value::Text("decisions-api".into()), "{address}");
+            assert_eq!(
+                row[2],
+                os_model::Value::Text("decisions-api".into()),
+                "{address}"
+            );
             assert_eq!(endpoint, "decisions", "{address}");
         }
     }
@@ -563,11 +614,17 @@ mod tests {
         let issues = os_mcp::tools::list_issues::ListIssues;
         let args = json!({"crawl_id": crawl_id});
         let off = mcp(&w, false, &overview, args.clone());
-        assert!(!off.contains("AI Decisions") && !off.contains("AI Page Type"), "MCP aus: {off}");
+        assert!(
+            !off.contains("AI Decisions") && !off.contains("AI Page Type"),
+            "MCP aus: {off}"
+        );
         let on = mcp(&w, true, &overview, args.clone());
         assert!(on.contains("AI Decisions"), "MCP an: {on}");
         let off = mcp(&w, false, &issues, args.clone());
-        assert!(!off.contains("AI Decisions") && !off.contains("AI Page Type"), "MCP aus: {off}");
+        assert!(
+            !off.contains("AI Decisions") && !off.contains("AI Page Type"),
+            "MCP aus: {off}"
+        );
         mcp(&w, true, &issues, args);
 
         let tab_ids = |v: &Value| -> Vec<String> {
@@ -580,11 +637,18 @@ mod tests {
         for on in [false, true, false] {
             w.set_preview(on).await;
             let tabs = tab_ids(&w.call("catalog.tabs", json!(null)).await);
-            assert_eq!(tabs.contains(&TAB.to_string()), on, "catalog.tabs ({on}): {tabs:?}");
+            assert_eq!(
+                tabs.contains(&TAB.to_string()),
+                on,
+                "catalog.tabs ({on}): {tabs:?}"
+            );
             if on {
                 // Mit Schalter aus zeigt das Raster die KI-Spalten in Internal noch (`catalog.columns` läuft nicht über
                 // die gemeinsamen Filter; Meldung im Bericht D02a), die Exporte unten nicht.
-                let columns = w.call("catalog.columns", json!({"tab": "Internal"})).await.to_string();
+                let columns = w
+                    .call("catalog.columns", json!({"tab": "Internal"}))
+                    .await
+                    .to_string();
                 assert!(columns.contains("AI Page Type"), "Spalten Internal");
             }
             let dir = w.home.join(format!("multi-{on}"));
@@ -610,7 +674,11 @@ mod tests {
                 w.app.ops().wait(id).await;
             }
             let text = dir_text(&dir);
-            assert_eq!(text.contains("AI Page Type"), on, "export.multi ({on}): {text}");
+            assert_eq!(
+                text.contains("AI Page Type"),
+                on,
+                "export.multi ({on}): {text}"
+            );
             assert_eq!(text.contains("AI Decisions"), on, "export.multi ({on})");
         }
     }
