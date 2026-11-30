@@ -301,7 +301,7 @@ async fn live_assignment_attempt() -> bool {
 /// Messung zu Punkt 4 des Auftrags (keine Spec-Erwartung, daher `#[ignore]`): Seitenleiste mit aktueller Zuordnung,
 /// während eine fremde Verbindung die Sperre 8 s hält (länger als die Wartezeit von 5 s).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "Messung, keine Spec-Erwartung"]
+#[ignore = "Benchmark: Messung der Wartezeit unter fremder Schreibsperre, keine Spec-Erwartung"]
 async fn probe_sidebar_with_nothing_to_do_under_a_long_foreign_lock() {
     let dir = tempfile::tempdir().unwrap();
     let (app, path) = setup(dir.path()).await;

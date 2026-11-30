@@ -214,7 +214,7 @@ async fn run_uses_the_rule_committed_while_it_waited() {
 /// aktueller Zuordnung, während eine fremde Verbindung die Sperre 8 s hält (länger als die Wartezeit von 5 s).
 // spec: AI-020 [M4]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "Messung, keine Spec-Erwartung"]
+#[ignore = "Benchmark: Messung der Wartezeit unter fremder Schreibsperre, keine Spec-Erwartung"]
 async fn probe_estimate_with_nothing_to_do_under_a_long_foreign_lock() {
     let _s = serial().await;
     for questions in [Questions::Plain, Questions::Segment] {

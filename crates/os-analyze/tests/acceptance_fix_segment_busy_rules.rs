@@ -192,7 +192,7 @@ fn headless_live_assignment_uses_the_rule_committed_while_it_waited() {
 /// Messung zu Punkt 4 des Auftrags (keine Erwartung aus der Spec, daher `#[ignore]`): Ist die Zuordnung aktuell, wie
 /// verhält sich `refresh_current` an einer fremden Sperre, die länger als die Wartezeit (hier 150 ms) gehalten wird?
 #[test]
-#[ignore = "Messung, keine Spec-Erwartung"]
+#[ignore = "Benchmark: Messung der Wartezeit unter fremder Schreibsperre, keine Spec-Erwartung"]
 fn probe_refresh_current_with_nothing_to_do_under_a_long_foreign_lock() {
     let dir = tempfile::tempdir().unwrap();
     let (path, file) = shop(dir.path());
