@@ -1,0 +1,464 @@
+{
+ "v01b-home": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Wanderausrüstung: Ratgeber und Vergleich für Wanderer",
+    "Wanderausrüstung für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Wanderausrüstung für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-low": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.08
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Wanderstöcke: Ratgeber und Vergleich für Wanderer",
+    "Wanderstöcke für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Wanderstöcke für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-edge": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.5
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Stirnlampen: Ratgeber und Vergleich für Wanderer",
+    "Stirnlampen für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Stirnlampen für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-below": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.4999
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Trinkflaschen: Ratgeber und Vergleich für Wanderer",
+    "Trinkflaschen für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Trinkflaschen für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-unsure-false": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.4
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Gamaschen: Ratgeber und Vergleich für Wanderer",
+    "Gamaschen für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Gamaschen für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-unsure-true": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.6
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Sitzkissen: Ratgeber und Vergleich für Wanderer",
+    "Sitzkissen für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Sitzkissen für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-refusal": {
+  "title_matches_content": {
+   "type": "refusal",
+   "refusal": "Fixture refusal"
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Karten: Ratgeber und Vergleich für Wanderer",
+    "Karten für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Karten für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-invalid": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 1.7
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Kompasse: Ratgeber und Vergleich für Wanderer",
+    "Kompasse für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Kompasse für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-long-low": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.08
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Regenhosen: Ratgeber und Vergleich für Wanderer",
+    "Regenhosen für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Regenhosen für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-t-short": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Handschuhe: Ratgeber und Vergleich für Wanderer",
+    "Handschuhe für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Handschuhe für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-m-low": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.08
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Mützen: Ratgeber und Vergleich für Wanderer",
+    "Mützen für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Mützen für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-m-edge": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.5
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Schals: Ratgeber und Vergleich für Wanderer",
+    "Schals für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Schals für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-m-below": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.4999
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Socken: Ratgeber und Vergleich für Wanderer",
+    "Socken für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Socken für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-m-short": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Sonnenbrillen: Ratgeber und Vergleich für Wanderer",
+    "Sonnenbrillen für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Sonnenbrillen für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-c1": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Rucksäcke: Ratgeber und Vergleich für Wanderer",
+    "Rucksäcke für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Rucksäcke für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-c2": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Thermoskannen: Ratgeber und Vergleich für Wanderer",
+    "Thermoskannen für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Thermoskannen für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-c3": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Erste Hilfe: Ratgeber und Vergleich für Wanderer",
+    "Erste Hilfe für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Erste Hilfe für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-c4": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Sitzbänke: Ratgeber und Vergleich für Wanderer",
+    "Sitzbänke für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Sitzbänke für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-c5": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Ferngläser: Ratgeber und Vergleich für Wanderer",
+    "Ferngläser für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Ferngläser für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-c6": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.93
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Taschenmesser: Ratgeber und Vergleich für Wanderer",
+    "Taschenmesser für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Taschenmesser für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-noindex-low": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.08
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.08
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Biwaksäcke: Ratgeber und Vergleich für Wanderer",
+    "Biwaksäcke für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Biwaksäcke für Wanderungen im Überblick"
+   ]
+  }
+ },
+ "v01b-gone": {
+  "title_matches_content": {
+   "type": "predicate",
+   "probability": 0.08
+  },
+  "meta_description_matches_content": {
+   "type": "predicate",
+   "probability": 0.08
+  },
+  "v01b_title_strict": {
+   "type": "predicate",
+   "probability": 0.01
+  },
+  "default": {
+   "candidates": [
+    "Schneeschuhe: Ratgeber und Vergleich für Wanderer",
+    "Schneeschuhe für Touren im Gebirge – Auswahl und Pflege",
+    "Die besten Schneeschuhe für Wanderungen im Überblick"
+   ]
+  }
+ }
+}

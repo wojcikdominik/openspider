@@ -1,0 +1,181 @@
+# Unabhängige Abnahme M4-V01b (acceptance: independent): KI-Filter im Standard-Geltungsbereich der Vorschläge
+# (08 AI-070 Nachtrag 29.11.2026 K4-61, AI-072, AI-037). Host ai.test; erzeugt, Antworten des ai-mock in
+# ../mock-answers/v01b.json (MOCK-ID je Seite). |G| = 22, |S| = 20 (/noindex-low noindex, /gone 404).
+#
+# Seite              title-matches-content   meta-description-matches-content   Problemfilter (ONPAGE)
+# /                  0.95                    0.93                               –
+# /t-low             0.08                    0.93                               –
+# /t-edge            0.5                     0.93                               –
+# /t-below           0.4999                  0.93                               –
+# /t-unsure-false    0.4                     0.93                               –
+# /t-unsure-true     0.6                     0.93                               –
+# /t-refusal         refusal                 0.93                               –
+# /t-invalid         1.7                     0.93                               –
+# /t-long-low        0.08                    0.93                               Title Over 60 Characters
+# /t-short           0.95                    0.93                               Title Below 30 Characters / Pixels
+# /m-low             0.95                    0.08                               –
+# /m-edge            0.95                    0.5                                –
+# /m-below           0.95                    0.4999                             –
+# /m-short           0.95                    0.93                               Meta Below 70 Characters / Pixels
+# /c1                0.95                    0.93                               –
+# /c2                0.95                    0.93                               –
+# /c3                0.95                    0.93                               –
+# /c4                0.95                    0.93                               –
+# /c5                0.95                    0.93                               –
+# /c6                0.95                    0.93                               –
+# /noindex-low       0.08                    0.08                               (nicht in S: noindex)
+# /gone              404 (nicht in S)
+
+[[route]]
+host = "ai.test"
+path = "/"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Wanderausrüstung für Einsteiger und Profis</title><meta name="description" content="Übersicht über Ausrüstung für Tagestouren und Mehrtagestouren mit Ratgebern zu Schuhen, Jacken und Rucksäcken."></head><body><nav><a href="/t-low">Wanderstöcke</a> <a href="/t-edge">Stirnlampen</a> <a href="/t-below">Trinkflaschen</a> <a href="/t-unsure-false">Gamaschen</a> <a href="/t-unsure-true">Sitzkissen</a> <a href="/t-refusal">Karten</a> <a href="/t-invalid">Kompasse</a> <a href="/t-long-low">Regenhosen</a> <a href="/t-short">Handschuhe</a> <a href="/m-low">Mützen</a> <a href="/m-edge">Schals</a> <a href="/m-below">Socken</a> <a href="/m-short">Sonnenbrillen</a> <a href="/c1">Rucksäcke</a> <a href="/c2">Thermoskannen</a> <a href="/c3">Erste Hilfe</a> <a href="/c4">Sitzbänke</a> <a href="/c5">Ferngläser</a> <a href="/c6">Taschenmesser</a> <a href="/noindex-low">Biwaksäcke</a> <a href="/gone">Schneeschuhe</a></nav><main><h1>Wanderausrüstung im Überblick</h1><p>Auf dieser Seite geht es um Wanderausrüstung für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-home</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-low"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Kaffeemaschinen für Büro und Haushalt im Test</title><meta name="description" content="Wanderstöcke aus Carbon und Aluminium im Vergleich: Gewicht, Packmaß und Griffe für lange Touren erklärt."></head><body><main><h1>Wanderstöcke im Überblick</h1><p>Auf dieser Seite geht es um Wanderstöcke für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-low</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-edge"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Stirnlampen für Nachtwanderungen und Zeltplatz</title><meta name="description" content="Stirnlampen mit Rotlicht und langer Laufzeit für Nachtwanderungen, Zeltplatz und Hüttenaufenthalte im Überblick."></head><body><main><h1>Stirnlampen im Überblick</h1><p>Auf dieser Seite geht es um Stirnlampen für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-edge</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-below"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Trinkflaschen aus Edelstahl für jede Wanderung</title><meta name="description" content="Trinkflaschen aus Edelstahl und Kunststoff: Volumen, Gewicht und Dichtigkeit für Tagestouren im direkten Vergleich."></head><body><main><h1>Trinkflaschen im Überblick</h1><p>Auf dieser Seite geht es um Trinkflaschen für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-below</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-unsure-false"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Gamaschen gegen Nässe und Schnee auf Bergtouren</title><meta name="description" content="Gamaschen schützen Schuhe und Hosen vor Nässe, Schlamm und Schnee; hier stehen Materialien und Größen im Vergleich."></head><body><main><h1>Gamaschen im Überblick</h1><p>Auf dieser Seite geht es um Gamaschen für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-unsure-false</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-unsure-true"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Leichte Sitzkissen für die Rast am Wegesrand</title><meta name="description" content="Leichte Sitzkissen aus Schaumstoff halten bei der Rast warm und trocken; Gewicht und Packmaß der Modelle im Überblick."></head><body><main><h1>Sitzkissen im Überblick</h1><p>Auf dieser Seite geht es um Sitzkissen für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-unsure-true</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-refusal"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Wanderkarten im Maßstab eins zu 25.000</title><meta name="description" content="Wanderkarten im Maßstab 1:25.000 zeigen Wege, Höhenlinien und Hütten; so finden Sie die passende Karte für Ihre Region."></head><body><main><h1>Karten im Überblick</h1><p>Auf dieser Seite geht es um Karten für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-refusal</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-invalid"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Kompasse mit Spiegel und Neigungsmesser erklärt</title><meta name="description" content="Kompasse mit Spiegel, Neigungsmesser und Kartenlineal: Bedienung, Genauigkeit und Pflege für Touren abseits der Wege."></head><body><main><h1>Kompasse im Überblick</h1><p>Auf dieser Seite geht es um Kompasse für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-invalid</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-long-low"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Regenhosen für Damen und Herren mit seitlichen Reißverschlüssen im großen Vergleich</title><meta name="description" content="Regenhosen mit seitlichen Reißverschlüssen lassen sich über Schuhe ziehen; Wassersäule und Atmungsaktivität im Überblick."></head><body><main><h1>Regenhosen im Überblick</h1><p>Auf dieser Seite geht es um Regenhosen für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-long-low</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/t-short"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Handschuhe</title><meta name="description" content="Handschuhe für kalte Tage auf dem Berg: Fäustlinge und Fingerhandschuhe mit Wärmeleistung und Griffigkeit im Vergleich."></head><body><main><h1>Handschuhe im Überblick</h1><p>Auf dieser Seite geht es um Handschuhe für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-t-short</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/m-low"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Warme Mützen aus Merinowolle für den Winter</title><meta name="description" content="Hier finden Sie alles rund um unsere Produkte, Angebote und Neuigkeiten aus unserem Shop für jede Gelegenheit."></head><body><main><h1>Mützen im Überblick</h1><p>Auf dieser Seite geht es um Mützen für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-m-low</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/m-edge"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Schlauchschals für Wind und Kälte beim Wandern</title><meta name="description" content="Schlauchschals aus Fleece und Merino schützen Hals und Gesicht vor Wind; Materialien und Pflegehinweise im Überblick."></head><body><main><h1>Schals im Überblick</h1><p>Auf dieser Seite geht es um Schals für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-m-edge</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/m-below"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Wandersocken mit Polsterung für lange Strecken</title><meta name="description" content="Wandersocken mit Polsterung an Ferse und Zehen verhindern Blasen; Wollanteil, Passform und Haltbarkeit im Vergleich."></head><body><main><h1>Socken im Überblick</h1><p>Auf dieser Seite geht es um Socken für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-m-below</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/m-short"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Sonnenbrillen für Gletscher und Hochgebirge</title><meta name="description" content="Sonnenbrillen."></head><body><main><h1>Sonnenbrillen im Überblick</h1><p>Auf dieser Seite geht es um Sonnenbrillen für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-m-short</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/c1"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Tagesrucksäcke mit zwanzig bis dreißig Litern</title><meta name="description" content="Tagesrucksäcke mit 20 bis 30 Litern Volumen: Rückensysteme, Hüftgurte und Regenhüllen für Tagestouren im Vergleich."></head><body><main><h1>Rucksäcke im Überblick</h1><p>Auf dieser Seite geht es um Rucksäcke für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-c1</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/c2"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Thermoskannen, die Tee stundenlang heiß halten</title><meta name="description" content="Thermoskannen aus Edelstahl halten Getränke stundenlang heiß; Volumen, Gewicht und Verschlüsse der Modelle im Überblick."></head><body><main><h1>Thermoskannen im Überblick</h1><p>Auf dieser Seite geht es um Thermoskannen für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-c2</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/c3"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Erste-Hilfe-Sets für Wanderungen und Hüttentouren</title><meta name="description" content="Erste-Hilfe-Sets für Wanderungen enthalten Pflaster, Verbände und Rettungsdecke; so stellen Sie Ihr Set richtig zusammen."></head><body><main><h1>Erste Hilfe im Überblick</h1><p>Auf dieser Seite geht es um Erste Hilfe für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-c3</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/c4"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Faltbare Hocker für Angler, Camper und Wanderer</title><meta name="description" content="Faltbare Hocker wiegen wenig und passen in jeden Rucksack; Tragkraft, Sitzhöhe und Packmaß der Modelle im Vergleich."></head><body><main><h1>Sitzbänke im Überblick</h1><p>Auf dieser Seite geht es um Sitzbänke für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-c4</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/c5"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Kompakte Ferngläser für Vogelbeobachtung am Berg</title><meta name="description" content="Kompakte Ferngläser mit achtfacher Vergrößerung eignen sich für Vogelbeobachtung; Gewicht und Lichtstärke im Überblick."></head><body><main><h1>Ferngläser im Überblick</h1><p>Auf dieser Seite geht es um Ferngläser für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-c5</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/c6"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Taschenmesser mit Säge, Ahle und Dosenöffner</title><meta name="description" content="Taschenmesser mit Säge, Ahle und Dosenöffner sind auf Touren vielseitig; Klingenstahl und Gewicht der Modelle im Vergleich."></head><body><main><h1>Taschenmesser im Überblick</h1><p>Auf dieser Seite geht es um Taschenmesser für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-c6</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/noindex-low"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Biwaksäcke für Notfälle und Übernachtungen im Freien</title><meta name="description" content="Biwaksäcke schützen bei ungeplanten Übernachtungen vor Wind und Nässe; Gewicht und Material der Modelle im Vergleich."><meta name="robots" content="noindex"></head><body><main><h1>Biwaksäcke im Überblick</h1><p>Auf dieser Seite geht es um Biwaksäcke für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-noindex-low</p></main></body></html>'''
+
+[[route]]
+host = "ai.test"
+path = "/gone"
+status = 404
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Schneeschuhe für Winterwanderungen im Tiefschnee</title><meta name="description" content="Schneeschuhe verteilen das Gewicht im Tiefschnee; Bindungen, Größen und Steighilfen der Modelle im Vergleich und Test."></head><body><main><h1>Schneeschuhe im Überblick</h1><p>Auf dieser Seite geht es um Schneeschuhe für Wanderungen: Auswahl, Material, Gewicht und Pflege. Die Hinweise helfen bei der Entscheidung vor dem Kauf.</p><p>MOCK-ID:v01b-gone</p></main></body></html>'''
