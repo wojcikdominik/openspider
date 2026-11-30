@@ -1,0 +1,20 @@
+// Bereich „KI-Entscheidungen“ (M4-D02a) neben der Tabelle des Tabs „AI Decisions“: über `registerTabPanel` als tab-eigener
+// Bereich der Tabellenregion registriert (`features/ai/tabs.ts`, wie M4-S02); nur mit Schalter „KI (Vorschau)“ und aktivem Tab.
+import { useT } from "../../../i18n";
+import { useTabs } from "../../../state/tabs";
+import { useAiPreview } from "../preview";
+import { DecisionsPanel } from "./DecisionsPanel";
+import { DECISIONS_TAB } from "./model";
+
+export { DECISIONS_TAB };
+
+export function DecisionsHost() {
+  const t = useT();
+  const on = useAiPreview();
+  const active = useTabs((s) => s.active);
+  if (!on || active !== DECISIONS_TAB) return null;
+  return <aside className="os-ai-decisions-host" aria-label={t("ai-decisions-region")}>
+    <h2>{t("ai-decisions-title")}</h2>
+    <DecisionsPanel />
+  </aside>;
+}
