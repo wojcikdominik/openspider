@@ -128,7 +128,7 @@ test("OpenRouter: Schlüssel, Verbinden mit genau einem Test-Request, Modellanza
   await expect(dialog.getByText("Key ••••••••-E2E in the keychain")).toBeVisible();
   await expect(dialog.getByText(KEY)).toHaveCount(0);
   const before = hits.filter((h) => h === "/openrouter/api/v1/models").length;
-  await dialog.getByRole("button", { name: "Connect" }).click();
+  await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   const status = dialog.getByTestId("ai-account-status-openrouter");
   await expect(status).toHaveText("Connected (8 models)", { timeout: 15_000 });
   expect(hits.filter((h) => h === "/openrouter/api/v1/models").length - before).toBe(1);
@@ -150,7 +150,7 @@ test("Anthropic mit ungültigem Schlüssel: Fehler: 401 mit Meldung des Anbieter
   await dialog.getByRole("tab", { name: /Anthropic/ }).click();
   await dialog.getByLabel("API key Anthropic").fill(BAD);
   await dialog.getByRole("button", { name: "Save key" }).click();
-  await dialog.getByRole("button", { name: "Connect" }).click();
+  await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   const status = dialog.getByTestId("ai-account-status-anthropic");
   await expect(status).toHaveText(/^Error: 401 .*Invalid fixture credentials/, { timeout: 15_000 });
   await language(page, "de");
@@ -171,7 +171,7 @@ test("Ollama: Server-URL einstellen, nicht erreichbar mit URL, danach verbunden"
   await url.fill("http://127.0.0.1:9");
   await dialog.getByRole("button", { name: "Apply" }).click();
   await expect(dialog.getByText("Saved")).toBeVisible();
-  await dialog.getByRole("button", { name: "Connect" }).click();
+  await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   const status = dialog.getByTestId("ai-account-status-ollama");
   await expect(status).toHaveText("Error: Server not reachable (http://127.0.0.1:9)", { timeout: 15_000 });
   await language(page, "de");
@@ -179,10 +179,12 @@ test("Ollama: Server-URL einstellen, nicht erreichbar mit URL, danach verbunden"
   await language(page, "en");
   await dialog.getByRole("button", { name: "Disconnect" }).click();
   await url.fill(`${base}/ollama`);
+  await expect(url).toHaveValue(`${base}/ollama`);
   await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(dialog.getByText("Saved")).toBeVisible();
   type Settings = { aiApp: { providerEndpoints: Record<string, { baseUrl: string | null }> } };
   await expect.poll(async () => (await alpha.invoke<Settings>("settings.get")).aiApp.providerEndpoints.ollama?.baseUrl).toBe(`${base}/ollama`);
-  await dialog.getByRole("button", { name: "Connect" }).click();
+  await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(status).toHaveText("Connected (2 models)", { timeout: 15_000 });
 });
 
@@ -201,12 +203,12 @@ test("Einstellungen KI › Konten: Preis eingeben und zurücksetzen, Fähigkeits
   await accounts.getByRole("tab", { name: /OpenAI/ }).click();
   await accounts.getByLabel("API key OpenAI").fill(KEY);
   await accounts.getByRole("button", { name: "Save key" }).click();
-  await accounts.getByRole("button", { name: "Connect" }).click();
+  await accounts.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(accounts.getByTestId("ai-account-status-openai")).toHaveText("Connected (2 models)", { timeout: 15_000 });
   await axe(settings, "[data-ai-accounts]");
 
   await accounts.getByRole("button", { name: "Prices …" }).click();
-  const prices = settings.getByRole("dialog", { name: "AI providers › Prices" });
+  const prices = settings.getByRole("dialog", { name: /^(AI providers|KI-Anbieter) › (Prices|Preise)$/ });
   const unpriced = prices.locator('tr[data-model="openai|fx-unpriced|responses"]');
   await expect(unpriced.locator("[data-ai-price-unknown]")).toHaveText("Price unknown");
   await expect(prices.locator('tr[data-model="openai|gpt-6-luna|responses"] [data-col="Price Source"]')).toHaveText("table");
@@ -221,7 +223,7 @@ test("Einstellungen KI › Konten: Preis eingeben und zurücksetzen, Fähigkeits
   await axe(settings, "[role='dialog']");
   await prices.getByRole("button", { name: "Preise zurücksetzen" }).click();
   await expect(unpriced.locator("[data-ai-price-unknown]")).toHaveText("Preis unbekannt");
-  await prices.getByRole("button", { name: "Schließen" }).click();
+  await prices.locator("[data-role='ok']").click();
 
   await accounts.getByRole("button", { name: "Fähigkeiten …" }).click();
   const caps = settings.getByRole("dialog", { name: "KI-Anbieter › Fähigkeiten" });
