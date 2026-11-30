@@ -1,0 +1,126 @@
+﻿Address,Question ID,Question Version,Type,Value,Probability,Score,Confidence,Source,Model,Status
+http://ai.test/,page-type,1.0.0,choice,homepage,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/,search-intent,1.0.0,choice,navigational,,,0.4100,decisions-api,gpt-6-luna,Success
+http://ai.test/,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/1,page-type,1.0.0,choice,category,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/1,search-intent,1.0.0,choice,commercial,,,0.8400,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/1,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/1,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/1,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/2,page-type,1.0.0,choice,category,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/2,search-intent,1.0.0,choice,commercial,,,0.8400,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/2,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/2,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/2,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/3,page-type,1.0.0,choice,category,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/3,search-intent,1.0.0,choice,commercial,,,0.8400,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/3,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/3,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/categories/3,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/1,page-type,1.0.0,choice,product,,,0.9300,decisions-api,gpt-6-luna,Success
+http://ai.test/products/1,search-intent,1.0.0,choice,transactional,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/products/1,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/1,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/1,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/2,page-type,1.0.0,choice,product,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/products/2,search-intent,1.0.0,choice,transactional,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/products/2,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/2,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/2,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/3,page-type,1.0.0,choice,product,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/products/3,search-intent,1.0.0,choice,transactional,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/products/3,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/3,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/3,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/4,page-type,1.0.0,choice,product,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/products/4,search-intent,1.0.0,choice,transactional,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/products/4,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/4,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/4,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/5,page-type,1.0.0,choice,product,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/products/5,search-intent,1.0.0,choice,transactional,,,0.8800,decisions-api,gpt-6-luna,Success
+http://ai.test/products/5,soft-404,1.0.0,predicate,false,0.0600,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/5,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/products/5,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/1,page-type,1.0.0,choice,article,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/1,search-intent,1.0.0,choice,informational,,,0.9200,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/1,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/1,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/1,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/2,page-type,1.0.0,choice,article,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/2,search-intent,1.0.0,choice,informational,,,0.9200,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/2,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/2,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/2,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/3,page-type,1.0.0,choice,article,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/3,search-intent,1.0.0,choice,informational,,,0.9200,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/3,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/3,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/guides/3,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/health,page-type,1.0.0,choice,article,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/health,search-intent,1.0.0,choice,informational,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/health,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/health,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/health,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/contact,page-type,1.0.0,choice,contact,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/contact,search-intent,1.0.0,choice,navigational,,,0.8900,decisions-api,gpt-6-luna,Success
+http://ai.test/contact,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/contact,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/contact,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/legal,page-type,1.0.0,choice,legal,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/legal,search-intent,1.0.0,choice,navigational,,,0.8000,decisions-api,gpt-6-luna,Success
+http://ai.test/legal,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/legal,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/legal,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/gone,page-type,1.0.0,choice,error,,,0.8500,decisions-api,gpt-6-luna,Success
+http://ai.test/gone,search-intent,1.0.0,choice,unclear,,,0.7500,decisions-api,gpt-6-luna,Success
+http://ai.test/gone,soft-404,1.0.0,predicate,true,0.9100,,,decisions-api,gpt-6-luna,Success
+http://ai.test/gone,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/gone,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/placeholder,page-type,1.0.0,choice,error,,,0.8500,decisions-api,gpt-6-luna,Success
+http://ai.test/placeholder,search-intent,1.0.0,choice,unclear,,,0.8000,decisions-api,gpt-6-luna,Success
+http://ai.test/placeholder,soft-404,1.0.0,predicate,true,0.8800,,,decisions-api,gpt-6-luna,Success
+http://ai.test/placeholder,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/placeholder,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-title,page-type,1.0.0,choice,other,,,0.8500,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-title,search-intent,1.0.0,choice,commercial,,,0.6600,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-title,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-title,title-matches-content,1.0.0,predicate,false,0.0800,,,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-title,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-description,page-type,1.0.0,choice,other,,,0.8500,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-description,search-intent,1.0.0,choice,commercial,,,0.7200,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-description,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-description,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/wrong-description,meta-description-matches-content,1.0.0,predicate,false,0.1000,,,decisions-api,gpt-6-luna,Success
+http://ai.test/english,page-type,1.0.0,choice,article,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/english,search-intent,1.0.0,choice,informational,,,0.8600,decisions-api,gpt-6-luna,Success
+http://ai.test/english,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/english,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/english,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/french,page-type,1.0.0,choice,article,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/french,search-intent,1.0.0,choice,informational,,,0.8600,decisions-api,gpt-6-luna,Success
+http://ai.test/french,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/french,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/french,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/search,page-type,1.0.0,choice,search-results,,,0.9000,decisions-api,gpt-6-luna,Success
+http://ai.test/search,search-intent,1.0.0,choice,commercial,,,0.7000,decisions-api,gpt-6-luna,Success
+http://ai.test/search,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/search,title-matches-content,1.0.0,predicate,true,0.9500,,,decisions-api,gpt-6-luna,Success
+http://ai.test/search,meta-description-matches-content,1.0.0,predicate,true,0.9300,,,decisions-api,gpt-6-luna,Success
+http://ai.test/noindex,page-type,1.0.0,choice,,,,,,,Skipped (scope)
+http://ai.test/noindex,search-intent,1.0.0,choice,,,,,,,Skipped (scope)
+http://ai.test/noindex,soft-404,1.0.0,predicate,false,0.0400,,,decisions-api,gpt-6-luna,Success
+http://ai.test/noindex,title-matches-content,1.0.0,predicate,,,,,,,Skipped (scope)
+http://ai.test/noindex,meta-description-matches-content,1.0.0,predicate,,,,,,,Skipped (scope)
+http://ai.test/error,page-type,1.0.0,choice,,,,,,,Skipped (scope)
+http://ai.test/error,search-intent,1.0.0,choice,,,,,,,Skipped (scope)
+http://ai.test/error,soft-404,1.0.0,predicate,,,,,,,Skipped (scope)
+http://ai.test/error,title-matches-content,1.0.0,predicate,,,,,,,Skipped (scope)
+http://ai.test/error,meta-description-matches-content,1.0.0,predicate,,,,,,,Skipped (scope)
+http://ai.test/redirect,page-type,1.0.0,choice,,,,,,,Skipped (scope)
+http://ai.test/redirect,search-intent,1.0.0,choice,,,,,,,Skipped (scope)
+http://ai.test/redirect,soft-404,1.0.0,predicate,,,,,,,Skipped (scope)
+http://ai.test/redirect,title-matches-content,1.0.0,predicate,,,,,,,Skipped (scope)
+http://ai.test/redirect,meta-description-matches-content,1.0.0,predicate,,,,,,,Skipped (scope)
