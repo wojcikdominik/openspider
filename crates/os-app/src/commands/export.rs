@@ -751,6 +751,8 @@ fn named<'a>(
             ExportRef::Bulk(n) | ExportRef::Report(n) => n,
             _ => unreachable!(),
         };
+        // M4-S02b (E-2 b, UI-064 [M4]): ohne Schalter „KI (Vorschau)“ keine KI-Tabs in Issues-Export und Reports.
+        let preview = super::ai_preview::switch(app);
         let worker = app.clone();
         let op = app
             .ops()
@@ -817,8 +819,10 @@ fn named<'a>(
                                 let stage = Stage::new(&dir)?;
                                 if kind == ExportKind::Bulk && name == core::bulk_issues::BULK_NAME
                                 {
-                                    let tabs =
-                                        os_analyze::tabs::configured_for_file(&s.config, file);
+                                    let tabs = super::ai_preview::visible_tabs(
+                                        preview,
+                                        os_analyze::tabs::configured_for_file(&s.config, file),
+                                    );
                                     let result = core::bulk_issues::export_in(
                                         &tabs, file, &s.config, &stage.0, fmt,
                                     )
@@ -859,7 +863,10 @@ fn named<'a>(
                                 let mut out =
                                     writer(&staged, fmt, &s.config, &work_token, &progress, &name)
                                         .map_err(export_error)?;
-                                let tabs = os_analyze::tabs::configured_for_file(&s.config, file);
+                                let tabs = super::ai_preview::visible_tabs(
+                                    preview,
+                                    os_analyze::tabs::configured_for_file(&s.config, file),
+                                );
                                 let job = TableJob {
                                     file,
                                     cfg: &s.config,
@@ -1009,6 +1016,8 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
         let args: ExportPanelArgs = parse_args(args)?;
         let fmt = format(args.format)?;
         let s = catalog::session(app, &ctx)?;
+        // M4-S02b (E-2 b, UI-064 [M4]): wie `sidebar.issues`/`sidebar.overview` ohne KI-Tabs bei Schalter aus.
+        let preview = super::ai_preview::switch(app);
         let worker = app.clone();
         let op = app
             .ops()
@@ -1031,7 +1040,10 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
                                     "Export",
                                 )
                                 .map_err(export_error)?;
-                                let tabs = os_analyze::tabs::configured_for_file(&s.config, file);
+                                let tabs = super::ai_preview::visible_tabs(
+                                    preview,
+                                    os_analyze::tabs::configured_for_file(&s.config, file),
+                                );
                                 let job = TableJob {
                                     file,
                                     cfg: &s.config,

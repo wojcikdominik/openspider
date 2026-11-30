@@ -88,12 +88,19 @@ fn catalog_ids_are_in_registry_and_all_issue_filters_are_in_catalog() {
                     )
                 }),
         );
-    for tab in m2["tab"].as_array().unwrap() {
-        for filter in tab["filters"].as_array().unwrap() {
-            all.insert((
-                tab["id"].as_str().unwrap().to_string(),
-                filter["id"].as_str().unwrap().to_string(),
-            ));
+    // M4-S02b (K4-76): die M4-Register werden wie das M2-Register gelesen.
+    let m4: toml::Table = std::fs::read_to_string(repo_root().join("docs/plan/M4-filters.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    for reg in [&m2, &m4] {
+        for tab in reg["tab"].as_array().unwrap() {
+            for filter in tab["filters"].as_array().unwrap() {
+                all.insert((
+                    tab["id"].as_str().unwrap().to_string(),
+                    filter["id"].as_str().unwrap().to_string(),
+                ));
+            }
         }
     }
     let in_catalog: BTreeSet<(String, String)> = catalog()
@@ -118,14 +125,16 @@ fn catalog_ids_are_in_registry_and_all_issue_filters_are_in_catalog() {
     // Umgekehrt: Katalogeinträge nur für Filter mit issue = true.
     for key in in_catalog.difference(&wanted) {
         assert!(
-            m2["tab"].as_array().unwrap().iter().any(|tab| {
-                tab["id"].as_str() == Some(&key.0)
-                    && tab["filters"].as_array().unwrap().iter().any(|f| {
-                        f["id"].as_str() == Some(&key.1)
-                            && f.get("issue").and_then(toml::Value::as_bool) == Some(true)
-                    })
-            }),
-            "M2-Katalogeintrag ohne Registry-Befund: {key:?}"
+            [&m2, &m4]
+                .iter()
+                .any(|reg| reg["tab"].as_array().unwrap().iter().any(|tab| {
+                    tab["id"].as_str() == Some(&key.0)
+                        && tab["filters"].as_array().unwrap().iter().any(|f| {
+                            f["id"].as_str() == Some(&key.1)
+                                && f.get("issue").and_then(toml::Value::as_bool) == Some(true)
+                        })
+                })),
+            "M2-/M4-Katalogeintrag ohne Registry-Befund: {key:?}"
         );
     }
 }

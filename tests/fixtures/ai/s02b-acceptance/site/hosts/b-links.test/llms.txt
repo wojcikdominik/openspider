@@ -1,0 +1,9 @@
+# B Links
+
+> Abnahme S02b, Linkprüfung.
+
+## Seiten
+
+- [OK](/ok.html): erreichbar
+- [Noindex](/noindex.html): nicht indexierbar
+- [Fehlt](/fehlt.html): 404, nicht im Crawl

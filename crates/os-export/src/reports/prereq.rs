@@ -122,9 +122,48 @@ pub fn requirement_warnings(
                     out.push(format!("report '{name}' requires JavaScript rendering"));
                 }
             }
+            // Nur an der Crawl-Datei prüfbar (K4-88): `catalog::export_table_with_options` und
+            // [`availability_with_pending`] melden sie über [`ai_crawler_access_evaluated`].
+            ReportRequirement::AiCrawlerAccessEvaluated => {}
         }
     }
     out
+}
+
+/// Warnung der Voraussetzung [`ReportRequirement::AiCrawlerAccessEvaluated`] (Wortlaut 06 OUT-194, Nachtrag
+/// 29.11.2026).
+pub fn ai_crawler_access_warning(name: &str) -> String {
+    format!(
+        "report '{name}' requires the AI crawler access evaluation (AI Search analysis step in the app)"
+    )
+}
+
+/// Warnungen der Voraussetzungen, die nur an der Crawl-Datei prüfbar sind (derzeit
+/// [`ReportRequirement::AiCrawlerAccessEvaluated`]; OUT-194, Nachtrag 29.11.2026, K4-88): fehlt die gespeicherte
+/// Auswertung, die Warnung; ist sie da, nichts.
+pub fn file_requirement_warnings(
+    name: &str,
+    requires: &[ReportRequirement],
+    file: &os_store::CrawlFile,
+) -> Vec<String> {
+    if requires.contains(&ReportRequirement::AiCrawlerAccessEvaluated)
+        && !ai_crawler_access_evaluated(file)
+    {
+        vec![ai_crawler_access_warning(name)]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Ob die Crawl-Datei eine gespeicherte Auswertung nach 08 AI-121 enthält (`os_analyze::ai_search::access`).
+pub fn ai_crawler_access_evaluated(file: &os_store::CrawlFile) -> bool {
+    file.conn()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM crawl_meta WHERE key = ?1)",
+            [os_analyze::ai_search::access::META_KEY],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
 }
 
 /// Verfügbarkeit einschließlich dateibezogener Voraussetzungen (OUT-057/099).
@@ -159,6 +198,7 @@ pub fn availability_with_pending(
     pending_analysis: &[String],
 ) -> Availability {
     let mut warnings = requirement_warnings(name, requires, cfg, pending_analysis);
+    warnings.extend(file_requirement_warnings(name, requires, file));
     warnings.extend(crate::catalog::bulk_web::availability_warnings(name, file));
     for req in requires {
         let missing = match req {

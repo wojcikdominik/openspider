@@ -233,6 +233,31 @@ impl Tool for Export {
         let name = req_str(&args, "name")?;
         let resolved =
             catalog::resolve_with(kind, name, &crawl.cfg).map_err(|e| invalid(e.to_string()))?;
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus kennt der Export die KI-Tabs nicht
+        // (Tab-Listen ohne KI-Tabs; ein KI-Name ist unbekannt wie in der CLI, OUT-203).
+        let hide_ai = !(ctx.ai_preview)().is_on();
+        let ai_name = match &resolved {
+            ExportRef::Tab { tab, .. } => os_analyze::compare::is_ai_task_tab(tab),
+            ExportRef::Bulk(n) | ExportRef::Report(n) => os_analyze::compare::is_ai_task_tab(
+                n.split_once(':').map_or(n.as_str(), |(t, _)| t),
+            ),
+        };
+        if hide_ai && ai_name {
+            return Err(invalid(
+                os_analyze::NameError::Unknown {
+                    input: name.to_string(),
+                    suggestions: Vec::new(),
+                }
+                .to_string(),
+            ));
+        }
+        let hidden = |tabs: Vec<os_analyze::TabDef>| {
+            if hide_ai {
+                os_analyze::tabs::without_ai(tabs)
+            } else {
+                tabs
+            }
+        };
         let root = export_root(ctx)?;
         let requested = opt_str(&args, "path")?;
         // Validate an explicit destination before generating anything.
@@ -247,7 +272,7 @@ impl Tool for Export {
         {
             Some(
                 os_export::tab_export::canonical_name(
-                    &os_analyze::tabs::configured(&crawl.cfg),
+                    &hidden(os_analyze::tabs::configured(&crawl.cfg)),
                     &crawl.cfg,
                     tab,
                     filter,
@@ -257,22 +282,45 @@ impl Tool for Export {
         } else {
             None
         };
+        let tab_defs = hidden(os_analyze::tabs::configured_for_file(
+            &crawl.cfg,
+            &crawl.file,
+        ));
         let files = match resolved {
             ExportRef::Tab { tab, filter } => {
                 let q = os_analyze::views::ViewQuery::new(&tab, &filter);
-                vec![
-                    os_export::export_tab(&crawl.file, &crawl.cfg, &q, &staging.0, format)
-                        .map_err(internal)?,
-                ]
+                vec![os_export::pipeline::snapshot(&crawl.file, || {
+                    os_export::tab_export::export_tab_in(
+                        &tab_defs,
+                        &crawl.file,
+                        &crawl.cfg,
+                        &q,
+                        &staging.0,
+                        format,
+                    )
+                })
+                .map_err(internal)?]
             }
-            ExportRef::Bulk(name) => {
-                os_export::export_bulk(&crawl.file, &crawl.cfg, &name, &staging.0, format)
-                    .map_err(internal)?
-            }
+            ExportRef::Bulk(name) => os_export::pipeline::export_bulk_in(
+                &tab_defs,
+                &crawl.file,
+                &crawl.cfg,
+                &name,
+                &staging.0,
+                format,
+            )
+            .map_err(internal)?,
             ExportRef::Report(name) => {
-                os_export::save_report(&crawl.file, &crawl.cfg, &name, &staging.0, format)
-                    .map_err(internal)?
-                    .files
+                os_export::reports::save_report_in(
+                    &tab_defs,
+                    &crawl.file,
+                    &crawl.cfg,
+                    &name,
+                    &staging.0,
+                    format,
+                )
+                .map_err(internal)?
+                .files
             }
         };
         if requested.is_some() && files.len() != 1 {

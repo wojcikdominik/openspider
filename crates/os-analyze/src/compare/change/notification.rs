@@ -105,12 +105,38 @@ pub struct Content {
     pub html: String,
 }
 
-/// Baut Grunddaten, Issue-Tabelle und Auto-Compare-Anhang für den tatsächlichen Versand.
+/// Baut Grunddaten, Issue-Tabelle und Auto-Compare-Anhang für den tatsächlichen Versand. Der Schalter „KI (Vorschau)“
+/// kommt aus den App-Einstellungen des Datenordners zum Zeitpunkt des Versands (wie bei `openspider`:
+/// `OPENSPIDER_HOME` bzw. die Standardorte); bei ausgeschaltetem Schalter fehlen die KI-Tabs ([`content_with`]).
 pub fn content(
     file: &CrawlFile,
     task: &str,
     auto_compare: bool,
     skip_empty: bool,
+) -> Result<Content, CompareError> {
+    content_with(
+        file,
+        task,
+        auto_compare,
+        skip_empty,
+        ai_hidden_in_app_settings(),
+    )
+}
+
+/// Schalter „KI (Vorschau)“ der App-Einstellungen aus (fehlende oder unlesbare Datei: aus, Standard)?
+fn ai_hidden_in_app_settings() -> bool {
+    !os_model::settings::AppSettings::load(&os_store::paths::app_paths().settings)
+        .is_ok_and(|s| s.ai_app.preview_enabled)
+}
+
+/// Wie [`content`] mit ausdrücklichem Schalter: `hide_ai` (Schalter „KI (Vorschau)“ aus) lässt die KI-Tabs samt ihren
+/// Issues in der Issue-Tabelle und in der Änderungstabelle weg (05 UI-004, Nachtrag 29.11.2026, K4-89).
+pub fn content_with(
+    file: &CrawlFile,
+    task: &str,
+    auto_compare: bool,
+    skip_empty: bool,
+    hide_ai: bool,
 ) -> Result<Content, CompareError> {
     let meta = file.meta()?;
     let cfg = file.config()?;
@@ -141,7 +167,10 @@ pub fn content(
         html.push_str(&format!("<pre>{}</pre>", escape(&line)));
         text.push_str(&line);
     }
-    let tabs = crate::tabs::configured_for_file(&cfg, file);
+    let mut tabs = crate::tabs::configured_for_file(&cfg, file);
+    if hide_ai {
+        tabs = crate::tabs::without_ai(tabs);
+    }
     text.push_str("Issue / Filter\tType\tPriority\tURLs\n");
     html.push_str(
         "<table><tr><th>Issue / Filter</th><th>Type</th><th>Priority</th><th>URLs</th></tr>",
@@ -182,6 +211,7 @@ pub fn content(
         if let Some(path) = file.get_meta("compare.latest")? {
             let (mut comparison, config) =
                 super::auto::load(std::path::Path::new(&path), &CancelToken::new())?;
+            comparison.hide_ai_tabs(hide_ai);
             // Das gespeicherte Artefakt kann von einem expliziten CompareConfig stammen.
             super::calculate(&comparison, &config.change_detection, &CancelToken::new())?;
             let table = rows(&mut comparison, &config.change_detection, skip_empty)?;

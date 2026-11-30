@@ -121,7 +121,15 @@ fn issues<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<
         catalog::check_scope(&args.segment, &args.compare)?;
         let s = session(app, &ctx)?;
         let facts = counts::shared_facts(app, &s, &ctx.cancel).await?.facts;
-        to_json(&issue_rows(&facts.counts, &args))
+        // M4-S02b (E-2 b, UI-064 [M4]): ohne Schalter „KI (Vorschau)“ keine Issues der KI-Tabs.
+        let preview = super::ai_preview::switch(app);
+        let counts: Vec<_> = facts
+            .counts
+            .iter()
+            .filter(|c| super::ai_preview::shows_name(preview, &c.tab))
+            .cloned()
+            .collect();
+        to_json(&issue_rows(&counts, &args))
     })
 }
 

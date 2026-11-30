@@ -89,7 +89,15 @@ impl Tool for QueryUrls {
         let tab_arg = req_str(&args, "tab")?;
         let filter_arg = opt_str(&args, "filter")?;
         let crawl = open_crawl(ctx, &args)?;
-        let tab_defs = tabs::configured_for_file(&crawl.cfg, &crawl.file);
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus ohne die KI-Tabs.
+        let tab_defs = {
+            let all = tabs::configured_for_file(&crawl.cfg, &crawl.file);
+            if (ctx.ai_preview)().is_on() {
+                all
+            } else {
+                tabs::without_ai(all)
+            }
+        };
         let (tab, filter) = resolve_view(&tab_defs, tab_arg, filter_arg)?;
         let columns = parse_columns(&args, tab)?;
         let sort = parse_sort(&args, tab)?;

@@ -1,0 +1,12 @@
+# Linkprüfung
+
+> Links auf gecrawlte, fehlende, nicht indexierbare, gesperrte und externe Ziele.
+
+## Ziele
+
+- [OK](/ok.html)
+- [Noindex](noindex.html): relativ, gecrawlt, noindex
+- [Fehlt](/fehlt.html): nicht gecrawlt, 404
+- [Relativ](docs/rel.html): relativ, nicht gecrawlt
+- [Gesperrt](/blocked/x.html)
+- [Extern](https://example.org/seite)

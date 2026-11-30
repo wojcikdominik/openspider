@@ -71,7 +71,7 @@ pub const CATALOG: &[AiCommand] = &[
     // ai.semantic.* – Embedding-Analysen (INTEG-180 ff.)
     cmd("ai.semanticRun", "AiRunArgs", "JsonValue", true, "M4-E01"),
     // ai.search.* – AI-Search-Sichtbarkeit (AI-120 ff.)
-    cmd("ai.searchRun", "AiRunArgs", "JsonValue", true, "M4-S01"),
+    cmd("ai.searchRun", "AiRunArgs", "JsonValue", true, "M4-S02"),
 ];
 
 fn owner_of(name: &str) -> &'static str {
@@ -119,6 +119,8 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_run::handler(name))
         // M4-V01 (Anbindung M4-N01): Lauf der Optimierungsvorschläge (`ai.suggestRun`).
         .or_else(|| super::ai_suggest::handler(name))
+        // M4-S02: robots.txt je AI-Crawler und llms.txt (`ai.searchRun`).
+        .or_else(|| super::ai_search::handler(name))
 }
 
 /// Commands des Katalogs, deren Handler noch der Stub ist (K4-28: der Stub-Test aus F02 prüft genau diese).

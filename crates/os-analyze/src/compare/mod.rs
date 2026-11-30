@@ -226,6 +226,9 @@ pub struct Comparison {
     cache: [HashMap<FilterKey, Arc<FilterSet>>; 2],
     version: u64,
     notes: Vec<CompareNote>,
+    /// Schalter „KI (Vorschau)“ aus beim Aufrufer: KI-Tabs fehlen in Overview, Issues und Auflösung (05 UI-004,
+    /// Nachtrag 29.11.2026, K4-89). Standard `false` (bisheriges Verhalten).
+    hide_ai: bool,
 }
 
 impl Comparison {
@@ -276,7 +279,21 @@ impl Comparison {
             cache: [HashMap::new(), HashMap::new()],
             version: 1,
             notes,
+            hide_ai: false,
         })
+    }
+
+    /// Blendet die KI-Tabs aus (`true`) bzw. wieder ein: Aufrufer außerhalb der App setzen hier den Schalter
+    /// „KI (Vorschau)“ der App-Einstellungen zum Zeitpunkt der Ausgabe (05 UI-004, Nachtrag 29.11.2026, K4-89). Mit
+    /// ausgeblendeten KI-Tabs nennen [`Comparison::overview`] und [`Comparison::issues`] keinen KI-Tab, und
+    /// [`Comparison::resolve`] kennt sie nicht.
+    pub fn hide_ai_tabs(&mut self, hide: bool) {
+        self.hide_ai = hide;
+    }
+
+    /// Sind die KI-Tabs ausgeblendet ([`Comparison::hide_ai_tabs`])?
+    pub fn hides_ai_tabs(&self) -> bool {
+        self.hide_ai
     }
 
     fn index(&self, side: Side) -> usize {
@@ -381,7 +398,10 @@ impl Comparison {
     /// Groß-/Kleinschreibung) und liefert die kanonischen Kennungen.
     pub fn resolve(&self, tab: &str, filter: &str) -> Result<(String, String), CompareError> {
         let cfg = &self.current().config;
-        let tabs = self.current().tabs();
+        let mut tabs = self.current().tabs();
+        if self.hide_ai {
+            tabs = crate::tabs::without_ai(tabs);
+        }
         let t = tabs
             .iter()
             .find(|t| t.id.eq_ignore_ascii_case(tab))
@@ -496,9 +516,12 @@ impl Comparison {
         // Plan M4 E1 (E-2 b): Tabs aus KI-Aufgaben nur, wenn KI im Crawl aktiv ist (Laufkopie bei Schalter „KI (Vorschau)“
         // aus: `ai.enabled = false`); M4-V01.
         let ai = self.current().config.ai.enabled;
-        let tabs: Vec<(String, Vec<String>)> = self
-            .current()
-            .tabs()
+        let mut registry = self.current().tabs();
+        if self.hide_ai {
+            // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ aus beim Aufrufer.
+            registry = crate::tabs::without_ai(registry);
+        }
+        let tabs: Vec<(String, Vec<String>)> = registry
             .iter()
             .filter(|t| !t.is_stub() && t.id != CHANGE_DETECTION_TAB)
             .filter(|t| ai || !is_ai_task_tab(t.id))

@@ -42,5 +42,17 @@ pub fn mail_completion(
     auto_compare: bool,
     skip_empty: bool,
 ) -> Result<serde_json::Value, String> {
-    mail_completion::snapshot(path, previous, auto_compare, skip_empty)
+    mail_completion::snapshot(path, previous, auto_compare, skip_empty, false)
+}
+
+/// Wie [`mail_completion`]; `hide_ai` (Schalter „KI (Vorschau)“ aus) lässt die KI-Tabs samt Issues und Vergleichszeilen
+/// weg (05 UI-004, Nachtrag 29.11.2026, K4-89).
+pub fn mail_completion_with(
+    path: &std::path::Path,
+    previous: Option<&std::path::Path>,
+    auto_compare: bool,
+    skip_empty: bool,
+    hide_ai: bool,
+) -> Result<serde_json::Value, String> {
+    mail_completion::snapshot(path, previous, auto_compare, skip_empty, hide_ai)
 }

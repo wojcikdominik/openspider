@@ -13,6 +13,8 @@ use os_model::CrawlConfig;
 use os_store::CrawlFile;
 use std::path::Path;
 
+use crate::pipeline::AiTabs;
+
 impl SegmentScope for SegmentFilter {
     fn population_sql(&self) -> String {
         SegmentFilter::population_sql(self)
@@ -41,11 +43,17 @@ pub fn selections(
         Some(name) => Err(ExportError::Write(format!("unknown segment: {name}"))),
     }
 }
-fn tabs(file: &CrawlFile, cfg: &CrawlConfig, scope: Option<&SegmentFilter>) -> Vec<TabDef> {
-    match scope {
+/// Tabs des Exports; `ai_tabs` ist die Option „KI-Tabs ausblenden“ (05 UI-004, Nachtrag 29.11.2026, K4-89).
+fn tabs(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    scope: Option<&SegmentFilter>,
+    ai_tabs: AiTabs,
+) -> Vec<TabDef> {
+    ai_tabs.apply(match scope {
         Some(scope) => crate::pipeline::scoped_tabs(file, cfg, scope),
         None => os_analyze::tabs::configured_for_file(cfg, file),
-    }
+    })
 }
 fn suffix(scope: Option<&SegmentFilter>) -> Option<&str> {
     scope
@@ -111,7 +119,30 @@ pub fn export_view_with_options(
     format: Format,
     opts: &crate::types::WriterOptions,
 ) -> Result<ExportFileInfo, ExportError> {
-    let registry = tabs(file, cfg, scope);
+    export_view_ai(
+        file,
+        cfg,
+        query,
+        scope,
+        directory,
+        format,
+        opts,
+        AiTabs::Show,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_view_ai(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    query: &ViewQuery,
+    scope: Option<&SegmentFilter>,
+    directory: &Path,
+    format: Format,
+    opts: &crate::types::WriterOptions,
+    ai_tabs: AiTabs,
+) -> Result<ExportFileInfo, ExportError> {
+    let registry = tabs(file, cfg, scope, ai_tabs);
     let name = crate::tab_export::canonical_name(&registry, cfg, &query.tab, &query.filter)?;
     let path = directory.join(file_name(file, &name, scope, format.extension())?);
     crate::pipeline::export_view_with_options(
@@ -152,7 +183,16 @@ pub fn export_bulk_with_options(
     opts: &crate::types::WriterOptions,
 ) -> Result<Vec<ExportFileInfo>, ExportError> {
     crate::pipeline::snapshot(file, || {
-        export_bulk_snapshot_with_options(file, cfg, name, scope, directory, format, opts)
+        export_bulk_snapshot_with_options(
+            file,
+            cfg,
+            name,
+            scope,
+            directory,
+            format,
+            opts,
+            AiTabs::Show,
+        )
     })
 }
 #[allow(clippy::too_many_arguments)]
@@ -164,8 +204,9 @@ fn export_bulk_snapshot_with_options(
     directory: &Path,
     format: Format,
     opts: &crate::types::WriterOptions,
+    ai_tabs: AiTabs,
 ) -> Result<Vec<ExportFileInfo>, ExportError> {
-    let tabs = tabs(file, cfg, scope);
+    let tabs = tabs(file, cfg, scope, ai_tabs);
     let crate::catalog::ExportRef::Bulk(canonical) =
         crate::catalog::resolve_with(ExportKind::Bulk, name, cfg)?
     else {
@@ -384,9 +425,38 @@ pub fn export_report_with_options(
     opts: &crate::types::WriterOptions,
 ) -> Result<ReportResult, ExportError> {
     crate::pipeline::snapshot(file, || {
-        export_report_snapshot_with_options(file, cfg, name, scope, directory, format, opts)
+        export_report_snapshot_with_options(
+            file,
+            cfg,
+            name,
+            scope,
+            directory,
+            format,
+            opts,
+            AiTabs::Show,
+        )
     })
 }
+/// Wie [`export_report_with_options`] mit der Option „KI-Tabs ausblenden“ ([`AiTabs`]; 05 UI-004, Nachtrag
+/// 29.11.2026, K4-89).
+#[allow(clippy::too_many_arguments)]
+pub fn export_report_with_ai_tabs(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    name: &str,
+    scope: Option<&SegmentFilter>,
+    directory: &Path,
+    format: Format,
+    opts: &crate::types::WriterOptions,
+    ai_tabs: AiTabs,
+) -> Result<ReportResult, ExportError> {
+    crate::pipeline::snapshot(file, || {
+        export_report_snapshot_with_options(
+            file, cfg, name, scope, directory, format, opts, ai_tabs,
+        )
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn export_report_snapshot_with_options(
     file: &CrawlFile,
@@ -396,13 +466,20 @@ fn export_report_snapshot_with_options(
     directory: &Path,
     format: Format,
     opts: &crate::types::WriterOptions,
+    ai_tabs: AiTabs,
 ) -> Result<ReportResult, ExportError> {
     // OUT-154: ohne Vergleich gibt es nur Kopfzeile und Warnung, ein Segment ändert daran nichts.
     let crawl_changes = crate::catalog::reports::resolve(name)
         .is_ok_and(|d| d.kind == crate::catalog::reports::ReportKind::CrawlChanges);
     let Some(scope) = scope.filter(|_| !crawl_changes) else {
-        return crate::pipeline::export_report_with_options(
-            file, cfg, name, directory, format, opts,
+        return crate::pipeline::export_report_in_with_options(
+            &ai_tabs.tabs_for(cfg, file),
+            file,
+            cfg,
+            name,
+            directory,
+            format,
+            opts,
         );
     };
     let crate::catalog::ExportRef::Report(canonical) =
@@ -423,7 +500,7 @@ fn export_report_snapshot_with_options(
     } else {
         let entry = crate::catalog::find_table(&tables, &canonical)
             .ok_or_else(|| ExportError::Unsupported(canonical.clone()))?;
-        let registry = tabs(file, cfg, Some(scope));
+        let registry = tabs(file, cfg, Some(scope), ai_tabs);
         let job = crate::catalog::TableJob {
             entry_name: &canonical,
             tabs: &registry,
@@ -454,7 +531,7 @@ fn export_report_snapshot_with_options(
         let _guard = Population(file);
         let staging = Staging::new(directory)?;
         let mut report = crate::pipeline::export_report_in_with_options(
-            &tabs(file, cfg, Some(scope)),
+            &tabs(file, cfg, Some(scope), ai_tabs),
             file,
             cfg,
             &canonical,
@@ -473,7 +550,7 @@ fn export_report_snapshot_with_options(
             .file_stem
     };
     let path = directory.join(file_name(file, stem, Some(scope), format.extension())?);
-    let scoped = tabs(file, cfg, Some(scope));
+    let scoped = tabs(file, cfg, Some(scope), ai_tabs);
     let job = crate::catalog::TableJob {
         entry_name: &canonical,
         tabs: &scoped,
@@ -583,16 +660,41 @@ pub fn export_all_with_options(
     format: Format,
     opts: &crate::types::WriterOptions,
 ) -> Result<Vec<ExportFileInfo>, ExportError> {
+    export_all_with_ai_tabs(
+        file,
+        cfg,
+        selection,
+        segment,
+        directory,
+        format,
+        opts,
+        AiTabs::Show,
+    )
+}
+
+/// Wie [`export_all_with_options`] mit der Option „KI-Tabs ausblenden“ ([`AiTabs`]; 05 UI-004, Nachtrag 29.11.2026,
+/// K4-89): mit [`AiTabs::Hide`] fehlen die KI-Tabs samt Filtern, Zählern und Issues in jedem Segment.
+#[allow(clippy::too_many_arguments)]
+pub fn export_all_with_ai_tabs(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    selection: &crate::types::ExportSelection,
+    segment: Option<&str>,
+    directory: &Path,
+    format: Format,
+    opts: &crate::types::WriterOptions,
+    ai_tabs: AiTabs,
+) -> Result<Vec<ExportFileInfo>, ExportError> {
     crate::pipeline::snapshot(file, || {
         let mut files = Vec::new();
         for scope in selections(file, segment)? {
             match selection.kind.as_str() {
                 "tab" | "view" => {
                     let (tab, filter) = os_analyze::names::resolve_in(
-                        &os_analyze::tabs::configured_for_file(cfg, file),
+                        &ai_tabs.tabs_for(cfg, file),
                         &selection.name,
                     )?;
-                    files.push(export_view_with_options(
+                    files.push(export_view_ai(
                         file,
                         cfg,
                         &ViewQuery::new(tab, filter),
@@ -600,9 +702,10 @@ pub fn export_all_with_options(
                         directory,
                         format,
                         opts,
+                        ai_tabs,
                     )?);
                 }
-                "bulk" => files.extend(export_bulk_with_options(
+                "bulk" => files.extend(export_bulk_snapshot_with_options(
                     file,
                     cfg,
                     &selection.name,
@@ -610,9 +713,10 @@ pub fn export_all_with_options(
                     directory,
                     format,
                     opts,
+                    ai_tabs,
                 )?),
                 "report" | "reports" => files.extend(
-                    export_report_with_options(
+                    export_report_snapshot_with_options(
                         file,
                         cfg,
                         &selection.name,
@@ -620,6 +724,7 @@ pub fn export_all_with_options(
                         directory,
                         format,
                         opts,
+                        ai_tabs,
                     )?
                     .files,
                 ),

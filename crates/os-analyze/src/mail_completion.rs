@@ -8,6 +8,7 @@ pub fn snapshot(
     previous: Option<&Path>,
     auto_compare: bool,
     skip_empty: bool,
+    hide_ai: bool,
 ) -> Result<Value, String> {
     let file = CrawlFile::open(path, OpenMode::ReadOnly).map_err(|e| e.to_string())?;
     let meta = file.meta().map_err(|e| e.to_string())?;
@@ -20,7 +21,11 @@ pub fn snapshot(
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    let counts = crate::views::filter_counts(&file, &cfg).map_err(|e| e.to_string())?;
+    let mut tabs = crate::tabs::configured_for_file(&cfg, &file);
+    if hide_ai {
+        tabs = crate::tabs::without_ai(tabs);
+    }
+    let counts = crate::views::filter_counts_in(&tabs, &file, &cfg).map_err(|e| e.to_string())?;
     let issues=crate::issues::issues_from_counts(&counts).into_iter().map(|i|json!({"name":format!("{} / {}",i.tab,i.filter),"kind":i.issue_type.to_string(),"priority":i.priority.to_string(),"urls":i.count})).collect::<Vec<_>>();
     let mut changes = None;
     if auto_compare {
@@ -33,6 +38,7 @@ pub fn snapshot(
             let mut cmp =
                 crate::compare::Comparison::open(current, previous, &cfg.compare.mapping, &cancel)
                     .map_err(|e| e.to_string())?;
+            cmp.hide_ai_tabs(hide_ai);
             let mut rows=cmp.overview(&cancel).map_err(|e|e.to_string())?.into_iter().filter_map(|f|Some(json!({"name":format!("{} / {}",f.tab,f.label),"previous":f.previous?,"current":f.current?}))).collect::<Vec<_>>();
             let p = cmp.pairing();
             rows.push(

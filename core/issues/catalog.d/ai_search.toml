@@ -1,2 +1,26 @@
-# STUB(M4-S01): issue category AI Search
+# Kategorie „AI Search“ (05 UI-064 [M4]); Typ, Priorität und Regelcodes nach 08 AI-123 (M4-S02b, Klärung K4-76).
+# Release 1.1 enthält nur die zwei Einträge aus AI-123; AI-122, AI-125 und AI-126 folgen mit Release 1.2.
+# Eine fehlende llms.txt ist kein Issue (08 AI-123), nur der Filter `Missing llms.txt`.
 schema = 1
+
+[[issue]]
+id = "ai-search-invalid-llms-txt"
+tab = "AI Search"
+filter = "Invalid llms.txt"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W2"
+priority_rule = "P-L1"
+needs_crawl_analysis = false
+doc_key = "ai-search-invalid-llms-txt"
+
+[[issue]]
+id = "ai-search-llms-txt-with-broken-links"
+tab = "AI Search"
+filter = "llms.txt With Broken Links"
+type = "Issue"
+priority = "Low"
+type_rule = "T-I1"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "ai-search-llms-txt-with-broken-links"

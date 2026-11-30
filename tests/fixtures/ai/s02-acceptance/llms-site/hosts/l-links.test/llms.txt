@@ -1,0 +1,8 @@
+# Links-Site
+> Linkabgleich.
+
+## Seiten
+- [OK](/ok.html)
+- [Weg im Crawl](/gone-crawled.html)
+- [Weg nur hier](/gone-only.html)
+- [Noindex](/noindex.html)

@@ -1,1 +1,10 @@
-# STUB(M4-S01): localized issue texts (en).
+# Texts of the category "AI Search" (M4-S02b, K4-76).
+[issues.ai-search-invalid-llms-txt]
+what = "The site's llms.txt does not follow the llms.txt format, for example a missing or repeated H1, a heading at the wrong level or a list item without a Markdown link."
+why = "Language models and AI search tools may misread or skip an overview file that does not keep to the expected structure."
+fix = "Correct the findings listed for the file in the llms.txt area of the AI Search tab; each finding names its line."
+
+[issues.ai-search-llms-txt-with-broken-links]
+what = "The site's llms.txt links to internal URLs that answer with an error status or not at all."
+why = "AI systems following the overview reach error pages instead of the content the file promises."
+fix = "Update the affected links to working URLs or remove them from llms.txt."

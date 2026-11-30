@@ -1,0 +1,32 @@
+# S02-Abnahme AI-121 mit CRAWL-098: Gruppenauswahl und Vorrang mit KI-Tokens
+user-agent: gptbot
+disallow: /privat/
+allow: /privat/oeffentlich
+
+User-agent: ClaudeBot
+Disallow: /privat/
+
+User-agent: PerplexityBot
+Sitemap: http://s2-rules.test/sitemap.xml
+User-agent: CCBot
+Disallow: /frei.html
+
+User-agent: Applebot
+Disallow: /seite.html
+Allow: /seite.html
+Disallow: /frei
+
+User-agent: Amazonbot
+Disallow: /*.html$
+
+User-agent: DuckAssistBot
+Disallow: /*?sessionid=
+
+User-agent: YouBot
+Disallow:
+
+User-agent: ClaudeBot
+Disallow: /seite
+
+User-agent: *
+Allow: /

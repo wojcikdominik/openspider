@@ -826,8 +826,80 @@ pub fn export_batch_with_options(
     ctx: &mut crate::types::ExportCtx<'_>,
     opts: &crate::types::WriterOptions,
 ) -> Result<crate::types::BatchResult, ExportError> {
+    export_batch_with_ai_tabs(file, cfg, selections, options, ctx, opts, AiTabs::Show)
+}
+
+/// Option „KI-Tabs ausblenden“ für die Exportwege außerhalb der App (05 UI-004, Nachtrag 29.11.2026, Klärung K4-89):
+/// Bei ausgeschaltetem Schalter „KI (Vorschau)“ der App-Einstellungen setzt der Aufrufer [`AiTabs::Hide`]; dann fehlen
+/// die KI-Tabs samt Filtern, Zählern und Issues in jeder Tab-Liste des Exports ([`os_analyze::tabs::without_ai`]).
+/// [`AiTabs::Show`] ist das bisherige Verhalten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AiTabs {
+    /// Alle Tabs (Schalter an).
+    #[default]
+    Show,
+    /// Ohne die KI-Tabs (Schalter aus).
+    Hide,
+}
+
+impl AiTabs {
+    /// `Hide`, wenn `hide` (Schalter aus), sonst `Show`.
+    pub fn hidden_if(hide: bool) -> AiTabs {
+        if hide {
+            AiTabs::Hide
+        } else {
+            AiTabs::Show
+        }
+    }
+
+    /// Wendet die Option auf eine Tab-Liste an.
+    pub fn apply(self, tabs: Vec<TabDef>) -> Vec<TabDef> {
+        match self {
+            AiTabs::Show => tabs,
+            AiTabs::Hide => os_analyze::tabs::without_ai(tabs),
+        }
+    }
+
+    /// Die konfigurierten Tabs der Crawl-Datei mit dieser Option.
+    pub fn tabs_for(self, cfg: &CrawlConfig, file: &CrawlFile) -> Vec<TabDef> {
+        self.apply(os_analyze::tabs::configured_for_file(cfg, file))
+    }
+}
+
+/// Wie [`export_batch`] gegen eine eigene Tab-Liste (die App übergibt ihre sichtbaren Tabs, 05 UI-004, Nachtrag
+/// 29.11.2026, K4-89).
+pub fn export_batch_in(
+    tabs: &[TabDef],
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    selections: &[crate::types::ExportSelection],
+    options: &BatchOptions<'_>,
+    ctx: &mut crate::types::ExportCtx<'_>,
+) -> Result<crate::types::BatchResult, ExportError> {
+    export_batch_in_with_options(
+        tabs,
+        file,
+        cfg,
+        selections,
+        options,
+        ctx,
+        &crate::pipeline::writer_options(cfg),
+    )
+}
+
+/// Wie [`export_batch_with_options`] mit der Option „KI-Tabs ausblenden“ ([`AiTabs`]).
+#[allow(clippy::too_many_arguments)]
+pub fn export_batch_with_ai_tabs(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    selections: &[crate::types::ExportSelection],
+    options: &BatchOptions<'_>,
+    ctx: &mut crate::types::ExportCtx<'_>,
+    opts: &crate::types::WriterOptions,
+    ai_tabs: AiTabs,
+) -> Result<crate::types::BatchResult, ExportError> {
     snapshot(file, || {
-        let tabs = os_analyze::tabs::configured_for_file(cfg, file);
+        let tabs = ai_tabs.tabs_for(cfg, file);
         export_batch_in_with_options(&tabs, file, cfg, selections, options, ctx, opts)
     })
 }

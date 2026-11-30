@@ -1,0 +1,60 @@
+# Unabhängige Abnahme M4-S02b (eigene Fixture, nur aus der Spec abgeleitet). Virtuelle Hosts unter hosts/<host>/:
+#   b-pop.test        Grundmenge des Tabs „AI Search“: Startseite + 2 HTML-Seiten; nicht in der Grundmenge: /alt.html
+#                     (301), Bild, Textdatei, externer Link. Ohne llms.txt (404) -> „Missing llms.txt“.
+#   b-redir.test      Startseite 301 -> /start.html, llms.txt ohne H1 (ungültig) -> Host-Zeile nicht die Startseite.
+#   b-links.test      llms.txt mit einem 404-Link (nicht im Crawl) und einem noindex-Link.
+#   b-valid.test      gültige llms.txt, alle vier Filter leer.
+#   b-multi.test, sub.b-multi.test  zwei interne Hosts (Bereich „Subdomains“), je llms.txt ungültig;
+#   img.b-multi.test  interner Host nur mit einem Bild (keine HTML-URL, ohne llms.txt).
+#   b-llmsredir.test  /llms.txt 301 -> /docs/llms-datei.txt (gleicher Origin), relativer Link `seite.html`.
+#   b-mixed.test      AI-121: GPTBot gesperrt, ClaudeBot /intern/ (1 von 4 HTML-URLs), sonst erlaubt.
+#   b-5xx.test        robots.txt 503, zwei HTML-Seiten.
+#   b-5xx-leer.test   robots.txt 503, Startseite 404 text/plain (keine HTML-URL).
+#   b-stern.test      User-agent: * / Disallow: / (nichts gecrawlt).
+#   b-ohne-leer.test  keine robots.txt, Startseite 404 text/plain (keine HTML-URL).
+
+[[route]]
+path = "/alt.html"
+host = "b-pop.test"
+status = 301
+location = "/p2.html"
+
+[[route]]
+path = "/"
+host = "b-redir.test"
+status = 301
+location = "/start.html"
+
+[[route]]
+path = "/llms.txt"
+host = "b-llmsredir.test"
+status = 301
+location = "/docs/llms-datei.txt"
+
+[[route]]
+path = "/robots.txt"
+host = "b-5xx.test"
+status = 503
+content_type = "text/plain"
+body = "Service Unavailable"
+
+[[route]]
+path = "/robots.txt"
+host = "b-5xx-leer.test"
+status = 503
+content_type = "text/plain"
+body = "Service Unavailable"
+
+[[route]]
+path = "/"
+host = "b-5xx-leer.test"
+status = 404
+content_type = "text/plain"
+body = "nichts"
+
+[[route]]
+path = "/"
+host = "b-ohne-leer.test"
+status = 404
+content_type = "text/plain"
+body = "nichts"

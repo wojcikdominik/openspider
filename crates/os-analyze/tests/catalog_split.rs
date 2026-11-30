@@ -183,10 +183,10 @@ doc_key = "security-mixed-content"
     assert!(validate(&all).is_empty());
 }
 
-/// (Tab, Filter) aller Filter mit `issue = true` in M1- und M2-Datei, M2-Filter getrennt.
+/// (Tab, Filter) aller Filter mit `issue = true` in M1-, M2- und M4-Datei, je Datei getrennt.
 type FilterKeys = BTreeSet<(String, String)>;
 
-fn issue_filters() -> (FilterKeys, FilterKeys) {
+fn issue_filters() -> (FilterKeys, FilterKeys, FilterKeys) {
     let collect = |file: &str| -> FilterKeys {
         let mut out = BTreeSet::new();
         for tab in registry(file)["tab"].as_array().unwrap() {
@@ -201,12 +201,17 @@ fn issue_filters() -> (FilterKeys, FilterKeys) {
         }
         out
     };
-    (collect("M1-filters.toml"), collect("M2-filters.toml"))
+    // M4-S02b (K4-76): `M4-filters.toml` wird wie `M2-filters.toml` gelesen.
+    (
+        collect("M1-filters.toml"),
+        collect("M2-filters.toml"),
+        collect("M4-filters.toml"),
+    )
 }
 
 #[test]
 fn catalog_and_register_agree_through_issue_true_in_the_filter_files() {
-    let (m1, m2) = issue_filters();
+    let (m1, m2, m4) = issue_filters();
     let in_catalog: BTreeSet<(String, String)> = catalog()
         .iter()
         .map(|e| (e.tab.to_lowercase(), e.filter.to_lowercase()))
@@ -327,6 +332,7 @@ fn catalog_and_register_agree_through_issue_true_in_the_filter_files() {
     let flagged: BTreeSet<(String, String)> = m1
         .union(&m2)
         .cloned()
+        .chain(m4.iter().cloned())
         .chain(
             axe_expected
                 .into_iter()
@@ -356,5 +362,16 @@ fn catalog_and_register_agree_through_issue_true_in_the_filter_files() {
         "{} von {} Befund-Filtern von M2 ohne Katalogeintrag",
         pending.len(),
         m2.len()
+    );
+    // 4. M4 wie M2: jedes Paket liefert die Einträge seiner Befund-Filter; offen sind nur Filter, die M4 ergänzt.
+    let pending_m4: Vec<&(String, String)> =
+        m4.iter().filter(|k| !in_catalog.contains(*k)).collect();
+    for key in &pending_m4 {
+        assert!(!m1.contains(*key) && !m2.contains(*key), "{key:?}");
+    }
+    eprintln!(
+        "{} von {} Befund-Filtern von M4 ohne Katalogeintrag",
+        pending_m4.len(),
+        m4.len()
     );
 }
