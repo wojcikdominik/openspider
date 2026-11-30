@@ -200,6 +200,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run -w apps/desktop test
 
+      # Zeitbudget-Spur für Vitest (fix-budget-lane): Wanduhr-Budgets (`*.zeitbudget.test.ts`) nach der Suite, seriell.
+      # Lokal auf dem Mini (M1) dauert das Ziel unter einer Minute; das Limit fängt nur Hänger ab.
+      - name: vitest Zeitbudgets
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: npm run -w apps/desktop test:zeitbudget
+
       - name: Statische Prüfungen (i18n, Kürzel, Voraussetzungsregister, Token-Kontrast, Lizenzen, Glide-Pin, gen:ipc)
         if: ${{ !cancelled() }}
         run: npm run -w apps/desktop check:static
