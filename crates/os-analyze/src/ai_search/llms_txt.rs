@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use os_store::{queries, StoreError};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 /// Schlüssel in `crawl_meta`.
@@ -824,10 +824,16 @@ pub fn host_row(conn: &Connection, origin: &str) -> Result<Option<i64>, StoreErr
 
 /// Speichert das Ergebnis und setzt die Marken der llms.txt-Filter an den Host-Zeilen (ersetzt eine frühere Prüfung
 /// vollständig, eine Transaktion, Änderungsfeed wie beim Teilschritt „Sitemaps“).
-pub fn save(conn: &mut Connection, stored: &StoredLlms) -> Result<(), StoreError> {
+///
+/// Die Transaktion beginnt mit `BEGIN IMMEDIATE` (wie `access::save`, `analysis/steps/images.rs`): Sie liest zuerst
+/// (Host-Zeilen, vorhandene Marken) und schreibt dann. Eine verzögerte Transaktion bekäme beim Hochstufen sofort
+/// `SQLITE_BUSY` („database is locked“), ohne im Busy-Timeout zu warten, wenn ein anderer Schreiber (Crawl-Analyse,
+/// WAL-Rückführung nach dem Crawl-Ende) die Sperre hält oder seit dem Lesen veröffentlicht hat (M4-S02b, Nacharbeit 3).
+/// `conn` darf nicht schon in einer Transaktion sein.
+pub fn save(conn: &Connection, stored: &StoredLlms) -> Result<(), StoreError> {
     let json = serde_json::to_string(stored)
         .map_err(|e| StoreError::InvalidInput(format!("ai_search.llms_txt: {e}")))?;
-    let tx = conn.transaction()?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     let mut desired: BTreeMap<(i64, &'static str), String> = BTreeMap::new();
     for f in stored.files.iter().filter(|f| f.file == FileKind::Llms) {
         let Some(id) = host_row(&tx, &f.host)? else {
