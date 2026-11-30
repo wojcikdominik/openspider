@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 
 #[path = "common/mod.rs"]
-pub mod common;
+pub(crate) mod common;
 
 use std::path::{Path, PathBuf};
 
