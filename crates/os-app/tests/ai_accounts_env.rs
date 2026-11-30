@@ -49,13 +49,16 @@ async fn environment_key_is_used_shown_as_such_and_never_written() {
     assert_eq!(masked(&list(&app).await), json!("••••••••ENVV"));
     std::env::remove_var(VAR);
     assert_eq!(masked(&list(&app).await), json!("••••••••SESS"));
-    session.remove(os_ai::keys::AiKeyProvider::OpenRouter).unwrap();
+    session
+        .remove(os_ai::keys::AiKeyProvider::OpenRouter)
+        .unwrap();
     keychain.inner.set("ai.openrouter", "sk-TEST-AI-009-KCHN");
     assert_eq!(masked(&list(&app).await), json!("••••••••KCHN"));
 
     // Variable nur aus Leerraum hat keinen Vorrang.
     std::env::set_var(VAR, "   ");
-    let key = &account(&list(&app).await, "openrouter")["key"];
+    let view = list(&app).await;
+    let key = &account(&view, "openrouter")["key"];
     assert_eq!(key["source"], "keychain");
     assert_eq!(key["masked"], "••••••••KCHN");
     std::env::remove_var(VAR);

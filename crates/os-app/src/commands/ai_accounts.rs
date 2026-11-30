@@ -314,8 +314,8 @@ fn store_overrides(
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| internal("ai price overrides", e.to_string()))?;
     }
-    let text =
-        serde_json::to_string_pretty(&list).map_err(|e| internal("ai price overrides", e.to_string()))?;
+    let text = serde_json::to_string_pretty(&list)
+        .map_err(|e| internal("ai price overrides", e.to_string()))?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text).map_err(|e| internal("ai price overrides", e.to_string()))?;
     std::fs::rename(&tmp, &path).map_err(|e| internal("ai price overrides", e.to_string()))?;
@@ -359,14 +359,16 @@ pub fn price_lookup(
     app: &App,
 ) -> Result<Arc<dyn os_ai::decisions::exec::PriceLookup + Send + Sync>, CmdError> {
     let catalog = price_catalog(app)?;
-    Ok(Arc::new(move |provider: &str, model: &str, endpoint: &str| {
-        let endpoint = Endpoint::parse(endpoint)?;
-        catalog
-            .resolve(&PriceKey::new(provider, model, endpoint), None)
-            .ok()
-            .flatten()
-            .map(|p| p.rates)
-    }))
+    Ok(Arc::new(
+        move |provider: &str, model: &str, endpoint: &str| {
+            let endpoint = Endpoint::parse(endpoint)?;
+            catalog
+                .resolve(&PriceKey::new(provider, model, endpoint), None)
+                .ok()
+                .flatten()
+                .map(|p| p.rates)
+        },
+    ))
 }
 
 /// Modelle, deren verwendeter Tabellenpreis „möglicherweise veraltet“ ist (AI-010: `verified_at` älter als 120 Tage),
@@ -670,8 +672,8 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
             })
         }
         "openai" => {
-            let table = PriceTable::load(&|k| std::env::var(k).ok())
-                .map_err(|e| AccountError::Failed {
+            let table =
+                PriceTable::load(&|k| std::env::var(k).ok()).map_err(|e| AccountError::Failed {
                     message: e.to_string(),
                 })?;
             let responses = set
@@ -750,9 +752,9 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
             let url = a.config().base_url.trim_end_matches('/').to_string();
             let list = within(limit, async {
                 a.connect().await.map_err(|e| match e {
-                    ConnectionError::Unreachable { .. } => AccountError::Unreachable {
-                        url: url.clone(),
-                    },
+                    ConnectionError::Unreachable { .. } => {
+                        AccountError::Unreachable { url: url.clone() }
+                    }
                     ConnectionError::Failed { message } => AccountError::Failed { message },
                 })
             })
@@ -915,8 +917,9 @@ fn immediate(app: &App, args: &AccountsTestArgs, action: &str) -> Result<(), Cmd
             // Ein geänderter Schlüssel gilt erst nach erneutem Verbinden: eine bestehende Verbindung wird getrennt.
             disconnect(app, p);
             if let SaveOutcome::SessionFallback { message } = outcome {
-                return Err(CmdError::new(ErrorCode::Io, "err-ai-keychain-session")
-                    .with_detail(message));
+                return Err(
+                    CmdError::new(ErrorCode::Io, "err-ai-keychain-session").with_detail(message)
+                );
             }
             Ok(())
         }
@@ -937,7 +940,8 @@ fn immediate(app: &App, args: &AccountsTestArgs, action: &str) -> Result<(), Cmd
             check
                 .set_override(key.clone(), price.clone())
                 .map_err(|e| {
-                    CmdError::invalid_input("err-ai-price-invalid", "price").with_detail(e.to_string())
+                    CmdError::invalid_input("err-ai-price-invalid", "price")
+                        .with_detail(e.to_string())
                 })?;
             overrides.insert(key, price);
             store_overrides(app, overrides)

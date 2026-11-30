@@ -192,10 +192,20 @@ pub fn model<'a>(view: &'a Value, provider: &str, id: &str, endpoint: &str) -> &
         .unwrap()
         .iter()
         .find(|m| m["provider"] == provider && m["model"] == id && m["endpoint"] == endpoint)
-        .unwrap_or_else(|| panic!("Modell {provider}/{id}/{endpoint} fehlt: {}", view["models"]))
+        .unwrap_or_else(|| {
+            panic!(
+                "Modell {provider}/{id}/{endpoint} fehlt: {}",
+                view["models"]
+            )
+        })
 }
 
-pub async fn save_key(app: &App, provider: &str, key: &str, remember: bool) -> Result<Value, CmdError> {
+pub async fn save_key(
+    app: &App,
+    provider: &str,
+    key: &str,
+    remember: bool,
+) -> Result<Value, CmdError> {
     act(
         app,
         json!({"action": "saveKey", "provider": provider, "key": key, "remember": remember}),

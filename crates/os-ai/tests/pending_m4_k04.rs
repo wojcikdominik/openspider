@@ -64,12 +64,24 @@ fn missing_model_is_reported_like_integ_160() {
     };
     let chosen = ModelRef::new("openrouter", "retired-model-1", Endpoint::ChatCompletions);
     let mut providers = std::collections::BTreeMap::new();
-    providers.insert("openrouter".to_string(), live(&["mock/text", "mock/vision"]));
-    assert_eq!(availability(&chosen, &providers), ModelAvailability::NoLongerAvailable);
+    providers.insert(
+        "openrouter".to_string(),
+        live(&["mock/text", "mock/vision"]),
+    );
+    assert_eq!(
+        availability(&chosen, &providers),
+        ModelAvailability::NoLongerAvailable
+    );
     providers.insert("openrouter".to_string(), live(&["retired-model-1"]));
-    assert_eq!(availability(&chosen, &providers), ModelAvailability::Available);
+    assert_eq!(
+        availability(&chosen, &providers),
+        ModelAvailability::Available
+    );
     providers.insert("openrouter".to_string(), ProviderState::default());
-    assert_eq!(availability(&chosen, &providers), ModelAvailability::ProviderNotConnected);
+    assert_eq!(
+        availability(&chosen, &providers),
+        ModelAvailability::ProviderNotConnected
+    );
 }
 
 // spec: AI-011

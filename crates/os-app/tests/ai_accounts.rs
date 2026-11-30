@@ -7,7 +7,6 @@ mod support;
 
 use std::sync::atomic::Ordering;
 
-use os_ai::decisions::exec::PriceLookup;
 use os_app::ErrorCode;
 use serde_json::{json, Value};
 use support::*;
@@ -73,13 +72,20 @@ async fn keys_are_stored_masked_trimmed_replaced_and_removed() {
     let writes = keychain.writes.load(Ordering::SeqCst);
     let err = save_key(&app, "openai", "   ", true).await.unwrap_err();
     assert_eq!(err.message_key, "err-ai-key-empty");
-    assert_eq!(keychain.writes.load(Ordering::SeqCst), writes, "kein Schreibvorgang");
+    assert_eq!(
+        keychain.writes.load(Ordering::SeqCst),
+        writes,
+        "kein Schreibvorgang"
+    );
     assert_eq!(keychain.get("ai.openai").as_deref(), Some(KEY));
 
     save_key(&app, "openai", "sk-TEST-AI-009-NEU1", true)
         .await
         .unwrap();
-    assert_eq!(keychain.get("ai.openai").as_deref(), Some("sk-TEST-AI-009-NEU1"));
+    assert_eq!(
+        keychain.get("ai.openai").as_deref(),
+        Some("sk-TEST-AI-009-NEU1")
+    );
     assert_eq!(
         account(&list(&app).await, "openai")["key"]["masked"],
         "••••••••NEU1"
@@ -122,7 +128,8 @@ async fn remember_off_and_locked_keychain_keep_the_key_for_the_session_only() {
         .unwrap_err();
     assert_eq!(err.message_key, "err-ai-keychain-session");
     assert!(!format!("{err:?}").contains(KEY));
-    let key = &account(&list(&restarted).await, "openrouter")["key"];
+    let view = list(&restarted).await;
+    let key = &account(&view, "openrouter")["key"];
     assert_eq!(key["status"], "present");
     assert_eq!(key["source"], "session");
     keychain.locked.store(false, Ordering::SeqCst);
@@ -174,7 +181,10 @@ async fn connect_runs_exactly_one_test_request_per_click_for_all_four_entries() 
         assert_eq!(acc["state"], "connected", "{p}: {acc}");
         assert_eq!(acc["modelCount"], models, "{p}");
         let requests: Vec<_> = mock.log().into_iter().skip(before).collect();
-        let tests: Vec<_> = requests.iter().filter(|r| r.path.starts_with(path)).collect();
+        let tests: Vec<_> = requests
+            .iter()
+            .filter(|r| r.path.starts_with(path))
+            .collect();
         assert_eq!(tests.len(), 1, "{p}: genau ein Test-Request");
         let others: Vec<_> = requests
             .iter()
@@ -188,9 +198,13 @@ async fn connect_runs_exactly_one_test_request_per_click_for_all_four_entries() 
             assert!(others.is_empty(), "{p}: {others:?}");
         }
         // Verbinden aus `Verbunden` ist kein erlaubter Übergang.
-        let err = call(&app, "ai.accountsTest", json!({"action": "connect", "provider": p}))
-            .await
-            .unwrap_err();
+        let err = call(
+            &app,
+            "ai.accountsTest",
+            json!({"action": "connect", "provider": p}),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.message_key, "err-ai-account-state");
     }
     // Die Live-Listen erreichen die Modellwahl (AI-011, `ai.settingsGet`).
@@ -198,9 +212,12 @@ async fn connect_runs_exactly_one_test_request_per_click_for_all_four_entries() 
     for p in ["anthropic", "openrouter", "ollama"] {
         assert_eq!(settings["listsLoaded"][p], true, "{p}");
     }
-    let view = act(&app, json!({"action": "disconnect", "provider": "openrouter"}))
-        .await
-        .unwrap();
+    let view = act(
+        &app,
+        json!({"action": "disconnect", "provider": "openrouter"}),
+    )
+    .await
+    .unwrap();
     let acc = account(&view, "openrouter");
     assert_eq!(acc["state"], "disconnected");
     assert_eq!(acc["modelCount"], Value::Null);
@@ -245,10 +262,18 @@ async fn http_401_ends_in_the_error_state_with_code_and_provider_message() {
                 .contains("Invalid fixture credentials"),
             "{p}: {acc}"
         );
-        assert_eq!(mock.count(p) - before, 1, "{p}: genau ein Request, keine Wiederholung");
-        let err = call(&app, "ai.accountsTest", json!({"action": "connect", "provider": p}))
-            .await
-            .unwrap_err();
+        assert_eq!(
+            mock.count(p) - before,
+            1,
+            "{p}: genau ein Request, keine Wiederholung"
+        );
+        let err = call(
+            &app,
+            "ai.accountsTest",
+            json!({"action": "connect", "provider": p}),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.message_key, "err-ai-account-state");
         let view = act(&app, json!({"action": "disconnect", "provider": p}))
             .await
@@ -275,7 +300,10 @@ async fn a_hanging_test_request_times_out_after_30_seconds() {
     )
     .await
     .unwrap();
-    assert_eq!(account(&list(&app).await, "openrouter")["state"], "connecting");
+    assert_eq!(
+        account(&list(&app).await, "openrouter")["state"],
+        "connecting"
+    );
     let id = handle["opId"].as_str().unwrap().to_string();
     let status = app.ops().wait(&id).await.unwrap();
     let acc = account(status.result.as_ref().unwrap(), "openrouter").clone();
@@ -305,9 +333,12 @@ async fn openrouter_balance_shows_limit_remaining_directly_and_unlimited() {
     assert_eq!(b["usageMonth"], "30.00");
     assert_eq!(b["unlimited"], false);
 
-    act(&app, json!({"action": "disconnect", "provider": "openrouter"}))
-        .await
-        .unwrap();
+    act(
+        &app,
+        json!({"action": "disconnect", "provider": "openrouter"}),
+    )
+    .await
+    .unwrap();
     mock.scenario("openrouter", "key-unlimited", 2).await;
     let view = connect(&app, "openrouter").await;
     let b = &account(&view, "openrouter")["balance"];
@@ -440,11 +471,13 @@ async fn user_override_wins_persists_and_reset_removes_it() {
     let luna = model(&view, "openai", "gpt-6-luna", "responses");
     assert_eq!(luna["price"]["source"], "table");
     assert_eq!(luna["price"]["inputPerMillion"], "0.10");
-    assert_eq!(luna["price"]["verifiedAt"], "2026-11-24");
+    assert_eq!(luna["price"]["verifiedAt"], json!(luna_verified_at()));
     let unpriced = model(&view, "openai", "mock-embedding", "responses");
     assert_eq!(unpriced["price"], Value::Null, "Preis unbekannt");
     let lookup = os_app::commands::ai_accounts::price_lookup(&app).unwrap();
-    assert!(lookup.rates("openai", "mock-embedding", "responses").is_none());
+    assert!(lookup
+        .rates("openai", "mock-embedding", "responses")
+        .is_none());
 
     let set = |m: &str, e: &str, provider: &str, input: &str| {
         json!({"action": "setPrice", "provider": provider, "model": m, "endpoint": e,
@@ -453,9 +486,12 @@ async fn user_override_wins_persists_and_reset_removes_it() {
     act(&app, set("gpt-6-luna", "responses", "openai", "9"))
         .await
         .unwrap();
-    act(&app, set("mock/text", "chat-completions", "openrouter", "7.5"))
-        .await
-        .unwrap();
+    act(
+        &app,
+        set("mock/text", "chat-completions", "openrouter", "7.5"),
+    )
+    .await
+    .unwrap();
     let view = act(&app, set("mock-embedding", "responses", "openai", "0.02"))
         .await
         .unwrap();
@@ -463,7 +499,10 @@ async fn user_override_wins_persists_and_reset_removes_it() {
     assert_eq!(luna["price"]["source"], "user");
     assert_eq!(luna["price"]["inputPerMillion"], "9.00");
     assert_eq!(luna["price"]["outputPerMillion"], "2.00");
-    assert_eq!(luna["price"]["cacheReadPerMillion"], "0.01", "nicht überschriebene Felder bleiben");
+    assert_eq!(
+        luna["price"]["cacheReadPerMillion"], "0.01",
+        "nicht überschriebene Felder bleiben"
+    );
     assert_eq!(luna["overridden"], true);
     assert_eq!(
         model(&view, "openai", "gpt-6-luna", "decisions")["price"]["source"],
@@ -477,38 +516,48 @@ async fn user_override_wins_persists_and_reset_removes_it() {
     assert_eq!(unpriced["price"]["inputPerMillion"], "0.02");
     // Die Preise für Voranschlag und Lauf (bereit für `RunEnv::prices`) enthalten die Eingabe.
     let lookup = os_app::commands::ai_accounts::price_lookup(&app).unwrap();
-    let rates = lookup.rates("openai", "mock-embedding", "responses").unwrap();
+    let rates = lookup
+        .rates("openai", "mock-embedding", "responses")
+        .unwrap();
     assert_eq!(rates.input_pico, 20_000);
     assert_eq!(rates.source, os_ai::cost::PriceSource::User);
     assert_eq!(
-        lookup.rates("openai", "gpt-6-luna", "responses").unwrap().input_pico,
+        lookup
+            .rates("openai", "gpt-6-luna", "responses")
+            .unwrap()
+            .input_pico,
         9_000_000
     );
 
     for bad in ["-1", "abc", "1,5"] {
-        let err = call(&app, "ai.accountsTest", set("gpt-6-luna", "responses", "openai", bad))
-            .await
-            .unwrap_err();
+        let err = call(
+            &app,
+            "ai.accountsTest",
+            set("gpt-6-luna", "responses", "openai", bad),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.message_key, "err-ai-price-invalid", "{bad}");
     }
 
     drop(app);
     let app = app_with(home.path(), keychain);
     let view = list(&app).await;
-    assert_eq!(model(&view, "openai", "gpt-6-luna", "responses")["price"]["source"], "user");
+    assert_eq!(
+        model(&view, "openai", "gpt-6-luna", "responses")["price"]["source"],
+        "user"
+    );
 
     let view = act(&app, json!({"action": "resetPrices"})).await.unwrap();
     let luna = model(&view, "openai", "gpt-6-luna", "responses");
     assert_eq!(luna["price"]["source"], "table");
     assert_eq!(luna["price"]["inputPerMillion"], "0.10");
     assert_eq!(luna["overridden"], false);
-    assert!(
-        view["models"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|m| m["overridden"] == false)
-    );
+    assert!(view["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|m| m["overridden"] == false));
     let stored: Value = serde_json::from_str(
         &std::fs::read_to_string(home.path().join("ai-price-overrides.json")).unwrap(),
     )
@@ -526,7 +575,10 @@ async fn ollama_server_url_is_the_shared_setting_and_unreachable_is_reported() {
     let home = tempfile::tempdir().unwrap();
     let (app, _keychain) = app(home.path(), &mock, true);
     let view = list(&app).await;
-    assert_eq!(account(&view, "ollama")["defaultServerUrl"], "http://localhost:11434");
+    assert_eq!(
+        account(&view, "ollama")["defaultServerUrl"],
+        "http://localhost:11434"
+    );
     assert_eq!(account(&view, "ollama")["serverUrl"], Value::Null);
 
     let closed = "http://127.0.0.1:9";
@@ -596,6 +648,20 @@ async fn ollama_server_url_is_the_shared_setting_and_unreachable_is_reported() {
     assert_eq!(err.message_key, "err-unknown-setting");
 }
 
+/// `verified_at` des ausgelieferten Tabelleneintrags (`openai`, `gpt-6-luna`, `responses`).
+fn luna_verified_at() -> String {
+    let doc: Value = serde_json::from_str(os_ai::catalog::pricing::BUNDLED_PRICING).unwrap();
+    doc["prices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["model"] == "gpt-6-luna" && e["endpoint"] == "responses")
+        .unwrap()["verified_at"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
 // spec: AI-009 [M4]
 // Fehlt für eine konfigurierte Aufgabe der Schlüssel: die Aufgaben zeigen `Error: Missing API key`; nach dem Hinterlegen
 // über die Konten nicht mehr, nach dem Entfernen wieder.
@@ -613,7 +679,12 @@ async fn task_rows_follow_the_keys_entered_in_the_accounts() {
             .collect()
     };
     let before = call(&app, "ai.settingsGet", Value::Null).await.unwrap();
-    assert!(statuses(&before).iter().all(|s| s == "Error: Missing API key"), "{before}");
+    assert!(
+        statuses(&before)
+            .iter()
+            .all(|s| s == "Error: Missing API key"),
+        "{before}"
+    );
     save_key(&app, "openai", KEY, true).await.unwrap();
     let with_key = call(&app, "ai.settingsGet", Value::Null).await.unwrap();
     assert!(
@@ -626,7 +697,9 @@ async fn task_rows_follow_the_keys_entered_in_the_accounts() {
         .await
         .unwrap();
     let after = call(&app, "ai.settingsGet", Value::Null).await.unwrap();
-    assert!(statuses(&after).iter().all(|s| s == "Error: Missing API key"));
+    assert!(statuses(&after)
+        .iter()
+        .all(|s| s == "Error: Missing API key"));
 }
 
 // spec: AI-009 [M4]
@@ -660,20 +733,28 @@ async fn no_key_appears_in_any_file_of_the_data_directory() {
     .unwrap();
     drop(app);
     let _restarted = app_with(home.path(), keychain);
-    assert_eq!(files_containing(home.path(), KEY), Vec::<std::path::PathBuf>::new());
+    assert_eq!(
+        files_containing(home.path(), KEY),
+        Vec::<std::path::PathBuf>::new()
+    );
     // Gegenprobe: der Scan findet einen Wert, der tatsächlich in einer Datei steht.
     assert!(!files_containing(home.path(), "mock/text").is_empty());
 }
 
 // spec: AI-010 [M4]
-// Hinweis „Preis möglicherweise veraltet“: Zeilen des Kostenvoranschlags, deren Tabellenpreis (`verified_at` 2026-11-24)
-// älter als 120 Tage ist, tragen `priceStale`; genau 120 Tage gelten noch als aktuell; Zeilen ohne Preis nie.
+// Hinweis „Preis möglicherweise veraltet“: Zeilen des Kostenvoranschlags, deren Tabellenpreis (`verified_at` des
+// ausgelieferten Eintrags) älter als 120 Tage ist, tragen `priceStale`; genau 120 Tage gelten noch als aktuell; Zeilen ohne
+// Preis nie.
 #[tokio::test]
 async fn stale_table_prices_are_marked_in_the_estimate_rows() {
     use os_app::commands::ai_accounts::stale_models;
     use os_app::commands::ai_cost::mark_stale_prices;
     let mock = Mock::start().await;
-    for (date, stale) in [("2027-03-24", false), ("2027-03-25", true)] {
+    let verified =
+        os_model::Timestamp::from_db(&format!("{}T12:00:00.000Z", luna_verified_at())).unwrap();
+    let day = std::time::Duration::from_secs(86_400);
+    for (days, stale) in [(120u32, false), (121, true)] {
+        let date = verified.plus(day * days).to_db()[..10].to_string();
         let home = tempfile::tempdir().unwrap();
         write_settings(home.path(), &mock, true);
         let clock = std::sync::Arc::new(os_model::ManualClock::new(
@@ -686,7 +767,11 @@ async fn stale_table_prices_are_marked_in_the_estimate_rows() {
         )
         .unwrap();
         let models = stale_models(&app);
-        assert_eq!(models.contains(&"gpt-6-luna".to_string()), stale, "{date}: {models:?}");
+        assert_eq!(
+            models.contains(&"gpt-6-luna".to_string()),
+            stale,
+            "{date}: {models:?}"
+        );
         let mut view = json!({"sections": [{"id": "ai", "rows": [
             {"task": "decision", "model": "gpt-6-luna", "expectedMicroUsd": 200},
             {"task": "suggest-title", "model": "gpt-6-luna", "expectedMicroUsd": null},
@@ -695,7 +780,10 @@ async fn stale_table_prices_are_marked_in_the_estimate_rows() {
         mark_stale_prices(&mut view, &models);
         let rows = view["sections"][0]["rows"].as_array().unwrap();
         assert_eq!(rows[0].get("priceStale").is_some(), stale, "{date}");
-        assert!(rows[1].get("priceStale").is_none(), "Preis unbekannt: kein Hinweis");
+        assert!(
+            rows[1].get("priceStale").is_none(),
+            "Preis unbekannt: kein Hinweis"
+        );
         assert!(rows[2].get("priceStale").is_none());
     }
 }
