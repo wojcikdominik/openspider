@@ -41,10 +41,10 @@ pub fn load(app: &App) -> Result<McpSettings, CmdError> {
 }
 pub fn server(app: &App, settings: McpSettings) -> Result<McpServer, CmdError> {
     let permissions = Permissions::resolve(&[], false, &settings).map_err(error)?;
-    let mut ctx = ToolContext::new(crate::runtime::info::effective_crawls_dir(
-        &app.settings_snapshot(),
-        app.config(),
-    ));
+    let mut ctx = ToolContext::for_server(
+        crate::runtime::info::effective_crawls_dir(&app.settings_snapshot(), app.config()),
+        ai_preview(app),
+    );
     if let Ok(exe) = std::env::current_exe() {
         ctx.sql_worker = Some((
             exe.with_file_name(if cfg!(windows) {
@@ -64,7 +64,6 @@ pub fn server(app: &App, settings: McpSettings) -> Result<McpServer, CmdError> {
     });
     ctx.settings = settings;
     ctx.session = Some(std::sync::Arc::new(session::Access(app.downgrade())));
-    ctx.ai_preview = ai_preview(app);
     // Plan M4 E1 (E-2 b): KI-Werkzeuge nur mit eingeschaltetem Schalter „KI (Vorschau)“.
     let preview = os_ai::PreviewSwitch::from_settings(&app.settings_snapshot());
     Ok(McpServer::new(

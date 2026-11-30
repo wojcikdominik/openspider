@@ -349,3 +349,16 @@ async fn mcp_export_and_compare_hide_ai_tabs_while_the_switch_is_off() {
         }
     }
 }
+
+// spec: UI-004 [M4]
+// Die Bauform für Produktivcode übernimmt die Quelle; `new` bleibt die ausdrücklich so dokumentierte Testvariante.
+#[test]
+fn for_server_takes_the_switch_source() {
+    let ctx = os_mcp::ToolContext::for_server(
+        std::path::PathBuf::from("unused-f02b"),
+        std::sync::Arc::new(|| os_ai::PreviewSwitch::OFF),
+    );
+    assert_eq!((ctx.ai_preview)(), os_ai::PreviewSwitch::OFF);
+    let ctx = os_mcp::ToolContext::new(std::path::PathBuf::from("unused-f02b"));
+    assert_eq!((ctx.ai_preview)(), os_ai::PreviewSwitch::ON);
+}
