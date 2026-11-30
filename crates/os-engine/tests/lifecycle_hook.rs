@@ -88,33 +88,39 @@ fn threads(n: u32) -> CrawlConfig {
     cfg
 }
 
-// spec: CRAWL-141
-#[tokio::test]
-async fn the_hook_runs_within_a_second_of_the_regular_end_after_the_checkpoint_and_before_wait_returns(
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let p = probe();
-    let deps = deps_with_hook(dir.path().join("crawl.ospider"), p.clone());
-    let (fetcher, handle) = start(&dir, 30, threads(3), deps, 5).await;
-    let summary = handle.wait().await.unwrap();
-    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
-    assert!(
-        p.hook_finished.load(Ordering::SeqCst),
-        "wait() löst erst nach dem Hook auf"
-    );
-    let calls = p.calls.lock().unwrap().clone();
-    assert_eq!(calls.len(), 1);
-    let (state, wal_len, at) = &calls[0];
-    assert_eq!(
-        state, "Completed",
-        "Zustand steht beim Hook schon in der Datei"
-    );
-    assert_eq!(*wal_len, 0, "abschließender Checkpoint ist gelaufen");
-    let last_end = fetcher.requests().iter().map(|r| r.end).max().unwrap();
-    assert!(
-        *at <= last_end + Duration::from_secs(1),
-        "Hook {at:?}, letzter Abruf endete {last_end:?}"
-    );
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: CRAWL-141
+    #[tokio::test]
+    async fn the_hook_runs_within_a_second_of_the_regular_end_after_the_checkpoint_and_before_wait_returns(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let p = probe();
+        let deps = deps_with_hook(dir.path().join("crawl.ospider"), p.clone());
+        let (fetcher, handle) = start(&dir, 30, threads(3), deps, 5).await;
+        let summary = handle.wait().await.unwrap();
+        assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+        assert!(
+            p.hook_finished.load(Ordering::SeqCst),
+            "wait() löst erst nach dem Hook auf"
+        );
+        let calls = p.calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1);
+        let (state, wal_len, at) = &calls[0];
+        assert_eq!(
+            state, "Completed",
+            "Zustand steht beim Hook schon in der Datei"
+        );
+        assert_eq!(*wal_len, 0, "abschließender Checkpoint ist gelaufen");
+        let last_end = fetcher.requests().iter().map(|r| r.end).max().unwrap();
+        assert!(
+            *at <= last_end + Duration::from_secs(1),
+            "Hook {at:?}, letzter Abruf endete {last_end:?}"
+        );
+    }
 }
 
 // spec: CRAWL-141
