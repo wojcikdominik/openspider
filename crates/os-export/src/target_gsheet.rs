@@ -461,6 +461,26 @@ pub fn stage_batch(
     directory: &std::path::Path,
     ctx: &mut crate::types::ExportCtx<'_>,
 ) -> Result<StagedBatch, ExportError> {
+    stage_batch_in(
+        &os_analyze::tabs::configured_for_file(cfg, file),
+        file,
+        cfg,
+        selections,
+        directory,
+        ctx,
+    )
+}
+
+/// Wie [`stage_batch`] gegen eine eigene Tab-Liste (die App übergibt ihre sichtbaren Tabs; 05 UI-004, Nachtrag
+/// 29.11.2026, K4-89).
+pub fn stage_batch_in(
+    tabs: &[os_analyze::TabDef],
+    file: &os_store::CrawlFile,
+    cfg: &os_model::CrawlConfig,
+    selections: &[crate::types::ExportSelection],
+    directory: &std::path::Path,
+    ctx: &mut crate::types::ExportCtx<'_>,
+) -> Result<StagedBatch, ExportError> {
     use crate::TableWriter;
     let mut workbook = StagingWorkbook {
         directory: directory.into(),
@@ -491,7 +511,8 @@ pub fn stage_batch(
         workbook: Some(&mut workbook),
         skipped: Vec::new(),
     };
-    let outcome = crate::pipeline::export_batch(
+    let outcome = crate::pipeline::export_batch_in(
+        tabs,
         file,
         cfg,
         &filtered,
