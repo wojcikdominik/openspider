@@ -43,7 +43,7 @@ import {
 // spec: UI-006
 // spec: UI-060
 // acceptance: independent
-test("table footer, filter chip and Overview grow at 3 URL/s with bounded startup and final observation", async ({ alpha }) => {
+test("table footer, filter chip and Overview grow at 3 URL/s with bounded startup and final observation", { tag: "@zeitbudget" }, async ({ alpha }) => {
     const kind = "counters" as "counters" | "inlinks";
     test.setTimeout(180_000);
     const { page } = alpha;

@@ -23,7 +23,7 @@ test.afterEach(async () => {
   await bridge.stop();
 });
 
-test.describe("UI-146 Budgets", () => {
+test.describe("UI-146 Budgets", { tag: "@zeitbudget" }, () => {
   // Seriell: parallele Messungen verfälschen sich gegenseitig (CPU).
   test.describe.configure({ timeout: 90_000, mode: "serial" });
 
