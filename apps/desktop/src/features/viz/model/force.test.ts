@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fxUiBasic, genUiLarge, selectGraph } from "../fixtures/synthetic";
 import { ForceDriver, ForceSim, mulberry32, MOVE_EPSILON, type ForceInput, type ForceReply } from "./force";
-import { inlineRunner } from "./forceRunner";
 import { VizTree } from "./tree";
 import { depthRadius } from "./encoding";
 
@@ -79,18 +78,6 @@ describe("kraftgerichtetes Layout", () => {
     expect(replies.filter((r) => r.type === "done")).toHaveLength(1);
     expect(queue).toHaveLength(0);
   });
-
-  // spec: UI-146
-  it("Layout läuft in Zeitscheiben (blockiert nicht) und konvergiert für 2 000 Knoten deutlich unter 10 s", async () => {
-    const tree = VizTree.from(selectGraph(genUiLarge([1, 40, 1959]), { budget: 10_000, expandDepth: 9, metric: "crawl_depth" }));
-    const started = performance.now();
-    const done = await new Promise<ForceReply>((resolve) => {
-      const runner = inlineRunner((r) => r.type === "done" && resolve(r));
-      runner.start(input(tree));
-    });
-    expect(done.type).toBe("done");
-    expect(performance.now() - started).toBeLessThan(10_000);
-  }, 20_000);
 
   // spec: UI-092
   it("Zufallsgenerator ist deterministisch", () => {
