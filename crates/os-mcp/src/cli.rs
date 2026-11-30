@@ -76,10 +76,15 @@ fn execute(args: McpArgs) -> Result<(), McpError> {
     }
     let paths = app_paths();
     // Plan M4 E1 (E-2 b): KI-Werkzeuge nur mit eingeschaltetem Schalter „KI (Vorschau)“ der App-Einstellungen.
-    let preview = os_model::settings::AppSettings::load(&paths.settings)
-        .map(|s| os_ai::PreviewSwitch::from_settings(&s))
-        .unwrap_or(os_ai::PreviewSwitch::OFF);
-    let server = build_server(&args, &paths, tools::offered(preview))?;
+    let preview = preview_in(&paths.settings);
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): die Tab-Listen der Werkzeuge folgen dem Schalter zum Zeitpunkt des Aufrufs.
+    let settings_dir = paths.settings.clone();
+    let server = build_server_with_switch(
+        &args,
+        &paths,
+        tools::offered(preview),
+        std::sync::Arc::new(move || preview_in(&settings_dir)),
+    )?;
     transport::init_logging();
     log_start(&server, &args, &paths);
     run_blocking(
@@ -101,6 +106,32 @@ pub fn build_server(
     paths: &AppPaths,
     tools: Vec<Box<dyn Tool>>,
 ) -> Result<McpServer, McpError> {
+    build_server_with_switch(
+        args,
+        paths,
+        tools,
+        std::sync::Arc::new(|| os_ai::PreviewSwitch::ON),
+    )
+}
+
+/// Schalter „KI (Vorschau)“ aus `settings.toml` im Einstellungsordner; fehlende oder unlesbare Datei: aus.
+fn preview_in(settings_dir: &std::path::Path) -> os_ai::PreviewSwitch {
+    os_model::settings::AppSettings::load(settings_dir)
+        .map(|s| os_ai::PreviewSwitch::from_settings(&s))
+        .unwrap_or(os_ai::PreviewSwitch::OFF)
+}
+
+/// Wie [`build_server`]; `ai_preview` liefert den Schalter „KI (Vorschau)“ für die Tab-Listen der Werkzeuge
+/// ([`ToolContext::ai_preview`]; 05 UI-004, Nachtrag 29.11.2026, K4-89). [`build_server`] setzt „an“.
+///
+/// # Errors
+/// Wie [`build_server`].
+pub fn build_server_with_switch(
+    args: &McpArgs,
+    paths: &AppPaths,
+    tools: Vec<Box<dyn Tool>>,
+    ai_preview: std::sync::Arc<dyn Fn() -> os_ai::PreviewSwitch + Send + Sync>,
+) -> Result<McpServer, McpError> {
     check_switches(args)?;
     let settings = settings::load(&settings::path_in(paths))?;
     let permissions = Permissions::resolve(&args.allow, args.read_only, &settings)?;
@@ -111,6 +142,7 @@ pub fn build_server(
     let mut ctx = ToolContext::new(crawl_dir);
     ctx.settings_dir = paths.settings.clone();
     ctx.settings = settings;
+    ctx.ai_preview = ai_preview;
     Ok(McpServer::new(tools, permissions, ctx))
 }
 

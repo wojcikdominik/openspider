@@ -48,6 +48,12 @@ pub struct ToolContext {
     /// SQL worker executable and arguments for embedded hosts (K17); headless defaults to itself.
     pub api_environment: Option<crate::tools::link_metrics::ApiEnvironment>,
     pub sql_worker: Option<(PathBuf, Vec<String>)>,
+    /// Schalter „KI (Vorschau)“ der App-Einstellungen, gelesen bei jedem Aufruf (maßgeblich ist der Stand zum Zeitpunkt
+    /// der Ausgabe; 05 UI-004, Nachtrag 29.11.2026, K4-89). Aus: `list_issues`, `crawl_overview`, `query_urls` und
+    /// `url_details` kennen die KI-Tabs nicht. Gesetzt vom STDIO-Server (`cli.rs`, App-Einstellungen im Datenordner) und
+    /// vom MCP-Server der App (`os-app`, Einstellungen der laufenden App); [`ToolContext::new`] setzt „an“ (alle Tabs,
+    /// das Verhalten ohne Schalterquelle).
+    pub ai_preview: Arc<dyn Fn() -> os_ai::PreviewSwitch + Send + Sync>,
 }
 
 impl std::fmt::Debug for ToolContext {
@@ -73,6 +79,7 @@ impl ToolContext {
             crawls: Arc::new(crate::crawl_service::CrawlService::default()),
             sql_worker: None,
             api_environment: None,
+            ai_preview: Arc::new(|| os_ai::PreviewSwitch::ON),
         }
     }
 
