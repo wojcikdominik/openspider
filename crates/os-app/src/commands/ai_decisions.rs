@@ -304,7 +304,8 @@ mod tests {
             os_export::Format::Csv,
         )
         .unwrap();
-        let produced = std::fs::read_to_string(&csv).unwrap();
+        // Zeilenenden im Golden als LF (`.gitattributes`: `eol=lf`); der Export schreibt CRLF.
+        let produced = std::fs::read_to_string(&csv).unwrap().replace("\r\n", "\n");
         let golden = repo("tests/golden/ai/decisions-long.csv");
         if std::env::var_os("UPDATE_GOLDEN").is_some() {
             std::fs::write(&golden, &produced).unwrap();
