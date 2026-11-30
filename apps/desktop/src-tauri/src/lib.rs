@@ -128,6 +128,7 @@ pub fn run() {
         ])
         .setup(move |tauri_app| {
             desktop::install(&setup_app, tauri_app.handle(), setup_quitting.clone());
+            window::install_settings_flush(tauri_app.handle());
             // Dateien, die den Start auslösen: Argumente (Windows/Linux) und geöffnete URLs (macOS)
             let args: Vec<String> = std::env::args().collect();
             let cwd = std::env::current_dir().ok();

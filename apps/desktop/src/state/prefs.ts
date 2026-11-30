@@ -97,6 +97,52 @@ const sender = Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)),
 let broadcast: BroadcastChannel | null = null;
 let confirmedDto: AppSettingsDto | null = null;
 let patchTail: Promise<unknown> = Promise.resolve();
+// Own writes waiting behind an earlier one in `patchTail`, not yet handed to the core, and writes still in progress.
+const unsent = new Map<string, Patch>();
+const sentEarly = new Map<string, Promise<AppSettingsDto>>();
+const writes = new Set<Promise<void>>();
+
+/** Composes JSON merge patches in order (later wins); `null` (remove) is kept, unlike `mergeDeep`. */
+function composePatch(first: Patch, next: Patch): Patch {
+  const out: Patch = { ...first };
+  for (const [k, v] of Object.entries(next)) {
+    const prev = out[k];
+    const nested = (x: unknown): x is Patch => typeof x === "object" && x !== null && !Array.isArray(x);
+    out[k] = nested(v) && nested(prev) ? composePatch(prev, v) : v;
+  }
+  return out;
+}
+
+/**
+ * UI-125/OUT-222 (fix-e2e-races): the page is leaving (reload, navigation, closed window) and cannot wait any more. Writes
+ * still queued behind a running one would never be sent, so they go to the core now, composed into one patch (sent
+ * after the running one on the same connection). The core finishes a received `settings.set` without the window.
+ */
+export function sendUnsentPrefs(): void {
+  if (unsent.size === 0) return;
+  const patch = [...unsent.values()].reduce(composePatch, {});
+  const ids = [...unsent.keys()];
+  unsent.clear();
+  let write: Promise<AppSettingsDto>;
+  try {
+    write = settingsApi.set({ patch: patch as never });
+  } catch (e) {
+    write = Promise.reject(e);
+  }
+  write.catch(() => undefined);
+  for (const id of ids) sentEarly.set(id, write);
+}
+
+/** Controlled close (native shell): resolves once every own write has been answered by the core, in order. */
+export async function flushPrefs(): Promise<void> {
+  while (writes.size > 0) await Promise.allSettled([...writes]);
+}
+
+/** Registers `sendUnsentPrefs` for `pagehide`; returns the unbinding. */
+export function bindPrefsUnload(target: Window = window): () => void {
+  target.addEventListener("pagehide", sendUnsentPrefs);
+  return () => target.removeEventListener("pagehide", sendUnsentPrefs);
+}
 
 function publishPrefs() {
   const dto = [...pendingPatches.values()].reduce<AppSettingsDto | null>(
@@ -176,8 +222,18 @@ export const usePrefs = create<PrefsState>((set, get) => ({
     pendingPatches.set(id, patch);
     broadcast?.postMessage({ sender, id, patch });
     publishPrefs();
+    let done!: () => void;
+    const written = new Promise<void>((resolve) => { done = resolve; });
+    writes.add(written);
+    unsent.set(id, patch);
     try {
-      const saving = patchTail.then(() => settingsApi.set({ patch: patch as never }));
+      const saving = patchTail.then(() => {
+        const early = sentEarly.get(id);
+        sentEarly.delete(id);
+        if (early) return early;
+        unsent.delete(id);
+        return settingsApi.set({ patch: patch as never });
+      });
       patchTail = saving.catch(() => undefined);
       const dto = await saving;
       // Even an older successful write advances the baseline for later rollbacks.
@@ -189,6 +245,8 @@ export const usePrefs = create<PrefsState>((set, get) => ({
       pendingPatches.delete(id);
       broadcast?.postMessage({ sender, id, dto: confirmedDto, error: get().error });
       publishPrefs();
+      writes.delete(written);
+      done();
     }
   },
 
