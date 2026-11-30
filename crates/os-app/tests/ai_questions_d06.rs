@@ -652,3 +652,84 @@ async fn shadowed_profile_entry_is_noted_at_the_question_only_while_active() {
         (json!([]), json!(["page-type"]))
     );
 }
+
+/// Einträge der Systemfrage `page-type` 1.0.0 je Status in der Crawl-Datei (nach dem Lauf, Datei geschlossen gelesen).
+#[allow(clippy::disallowed_types, clippy::disallowed_methods)]
+fn page_type_entries(path: &Path) -> std::collections::BTreeMap<String, u64> {
+    let f = os_store::CrawlFile::open(path, os_store::OpenMode::ReadOnly).unwrap();
+    os_store::ai::answers::status_counts(f.conn(), "page-type", "1.0.0").unwrap()
+}
+
+/// Hilfen der KI-Lauf-Tests von M4-D05 (ai-mock, App mit Schlüssel auf den Mock, gecrawlte KI-Fixture-Site).
+#[path = "ai_run_support.rs"]
+mod run_support;
+
+// spec: AI-031 [M4]
+// 08 AI-031, Nachtrag 30.11.2026 (K4-98), Kriterien (a) und (b): Profil mit `ai.enabled = false` und ohne aktive Fragen;
+// `page-type` im Bibliotheksdialog aktivieren → `ai.active_questions = ["page-type"]` und `ai.enabled = true`, ein KI-Lauf
+// legt danach Einträge an und sendet an `/v1/decisions` (ai-mock). Weg: statt eines Crawls mit automatischer Ausführung der
+// kürzeste vorhandene Weg über die gecrawlte KI-Fixture-Site, in der App geöffnet, und „KI-Analyse starten“
+// (`ai.decisionsRun`, dieselbe Auflösung `resolve_active_questions` wie die Warteschlange). Danach deaktivieren → Liste
+// leer, `ai.enabled` bleibt `true`.
+#[tokio::test]
+async fn activating_switches_ai_on_and_the_run_resolves_the_question() {
+    use run_support::*;
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Mock::start().await;
+    let mut cfg = os_model::CrawlConfig::default();
+    cfg.extraction.store_html = true;
+    cfg.extraction.structured_data.json_ld = true;
+    assert!(!cfg.ai.enabled && cfg.ai.active_questions.is_empty());
+    let path = crawled(dir.path(), &cfg).await;
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    open_in(&app, &path);
+    let ai = profile_ai(&app).await;
+    assert_eq!(
+        (ai["enabled"].clone(), ai["active_questions"].clone()),
+        (json!(false), json!([]))
+    );
+
+    let r = ok(
+        &app,
+        "ai.questionsActivate",
+        json!({"id": "page-type", "active": true}),
+    )
+    .await;
+    assert_eq!(r["ok"], json!(true));
+    let ai = profile_ai(&app).await;
+    assert_eq!(ai["active_questions"], json!(["page-type"]));
+    assert_eq!(ai["enabled"], json!(true));
+    assert_eq!(ai["questions"], json!([]), "nur die id (K4-63)");
+
+    let system = os_ai::decisions::library::bundled().unwrap();
+    let page_type = system.iter().find(|q| q.id == "page-type").unwrap();
+    grant(&app, &[serde_json::to_value(page_type).unwrap()]);
+    let op = ok(
+        &app,
+        "ai.decisionsRun",
+        json!({"tasks": [], "confirmed": true}),
+    )
+    .await;
+    let status = wait_op(&app, &op).await;
+    assert_eq!(status.state, os_app::dto::OpState::Done, "{status:?}");
+    assert!(
+        mock.decisions() > 0,
+        "Mock-Log ohne /v1/decisions: {:?}",
+        mock.log()
+    );
+    let entries: u64 = page_type_entries(&path).values().sum();
+    assert!(entries > 0, "keine Einträge für page-type");
+
+    let r = ok(
+        &app,
+        "ai.questionsActivate",
+        json!({"id": "page-type", "active": false}),
+    )
+    .await;
+    assert_eq!(r["ok"], json!(true));
+    let ai = profile_ai(&app).await;
+    assert_eq!(
+        (ai["active_questions"].clone(), ai["enabled"].clone()),
+        (json!([]), json!(true))
+    );
+}

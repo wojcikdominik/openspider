@@ -652,10 +652,12 @@ fn not_found(id: &str) -> CmdError {
     CmdError::new(ErrorCode::NotFound, "err-ai-question-unknown").with_arg("id", id.to_string())
 }
 
-/// `ai.questionsActivate`: ändert nur `ai.active_questions` (08 AI-031, Nachtrag 29.11.2026: eine Systemfrage nur mit
-/// ihrer `id`). Bildfragen sind in 1.1 nicht wählbar (AI-030, Nachtrag 28.11.2026); ungültige Einträge ebenso.
+/// `ai.questionsActivate`: ändert `ai.active_questions` (08 AI-031, Nachtrag 29.11.2026: eine Systemfrage nur mit ihrer
+/// `id`, keine Definition nach `ai.questions`). Aktivieren setzt im selben `config.set` `ai.enabled = true`, falls es aus
+/// ist; Deaktivieren – auch der letzten Frage – lässt `ai.enabled` unverändert (08 AI-031, Nachtrag 30.11.2026, K4-98).
+/// Bildfragen sind in 1.1 nicht wählbar (AI-030, Nachtrag 28.11.2026); ungültige Einträge ebenso.
 async fn activate(app: &App, ctx: &CallCtx, args: ActivateArgs) -> Result<Value, CmdError> {
-    let p = Profile::load(app, ctx).await?;
+    let mut p = Profile::load(app, ctx).await?;
     let lib = Lib::build(&p.questions)?;
     let mut active = p.active.clone();
     if args.active {
@@ -680,7 +682,12 @@ async fn activate(app: &App, ctx: &CallCtx, args: ActivateArgs) -> Result<Value,
     } else {
         active.retain(|id| id != &args.id);
     }
-    if active != p.active {
+    // K4-98: Aktivieren schaltet die KI-Aufgaben des Profils ein (derselbe Speichervorgang).
+    let enable = args.active && p.dto["config"]["ai"]["enabled"] != json!(true);
+    if enable {
+        p.dto["config"]["ai"]["enabled"] = json!(true);
+    }
+    if active != p.active || enable {
         p.store(app, ctx, None, Some(active.clone())).await?;
     }
     Ok(json!({ "ok": true, "errors": [], "active": active }))

@@ -330,9 +330,9 @@ describe("Schalter „KI (Vorschau)“", () => {
   // Nach einer bestätigten Änderung gleicht der Abschnitt `ai.questions`/`ai.active_questions` des Entwurfs ab, damit „OK“ des
   // Konfigurationsdialogs sie nicht mit dem älteren Entwurf überschreibt.
   it("gleicht den Konfigurationsentwurf nach einer Änderung ab", async () => {
-    core.handlers.set("config.get", () => ({ config: { ai: { questions: [{ id: "product-page" }], active_questions: ["page-type", "product-page"] } } }));
+    core.handlers.set("config.get", () => ({ config: { ai: { enabled: true, questions: [{ id: "product-page" }], active_questions: ["page-type", "product-page"] } } }));
     core.handlers.set("ai.questionsActivate", () => ({ ok: true, errors: [], active: ["page-type", "soft-404"] }));
-    const values: Record<string, unknown> = { "ai.questions": [], "ai.active_questions": ["page-type"] };
+    const values: Record<string, unknown> = { "ai.questions": [], "ai.active_questions": ["page-type"], "ai.enabled": false };
     const set = vi.fn((p: string, v: unknown) => void (values[p] = v));
     const draft = { get: (p: string) => values[p], set };
     render(<ConfigProvider value={{ draft } as unknown as ConfigContextValue}><QuestionsSection /></ConfigProvider>);
@@ -342,5 +342,7 @@ describe("Schalter „KI (Vorschau)“", () => {
     fireEvent.click(within(rowOf("soft-404")).getByRole("checkbox", { name: "Soft 404 active" }));
     await waitFor(() => expect(set).toHaveBeenCalledWith("ai.active_questions", ["page-type", "product-page"]));
     expect(set).toHaveBeenCalledWith("ai.questions", [{ id: "product-page" }]);
+    // K4-98 (08 AI-031, Nachtrag 30.11.2026): der Entwurf behält nach dem Aktivieren kein `ai.enabled = false`.
+    expect(set).toHaveBeenCalledWith("ai.enabled", true);
   });
 });
