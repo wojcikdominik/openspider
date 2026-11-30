@@ -100,10 +100,36 @@ fn answer_text(v: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-fn answer_false(v: &Value) -> bool {
+/// Standardwert von `true_at` einer `predicate`-Frage (08 AI-037; AI-030, Nachtrag K4-45: fehlt `thresholds`).
+pub const DEFAULT_TRUE_AT: f64 = 0.5;
+
+/// `true_at` der **aktiven** Definition der Frage `question_id` (Systemfrage bzw. Profilfrage nach
+/// `os_ai::run::items::active_questions`, 08 AI-031 Nachtrag K4-63), sonst [`DEFAULT_TRUE_AT`] – auch, wenn die Frage
+/// nicht aktiv ist oder `thresholds.true_at` fehlt (08 AI-037, AI-030 Nachtrag K4-45). Nicht aus der Kopie in
+/// `ai_questions`: Schwellwertänderungen erhöhen die Version nicht (AI-031; 08 AI-070, Nachtrag 29.11.2026, K4-61).
+/// Die Schwellwertquelle stellt M4-D02a auf seine Lesefunktion um (K4-72).
+pub fn mismatch_true_at(cfg: &CrawlConfig, question_id: &str) -> f64 {
+    let (active, _) = os_ai::run::items::active_questions(cfg, &[question_id.to_string()]);
+    active
+        .iter()
+        .find(|q| q.def.id == question_id)
+        .and_then(|q| q.def.thresholds.as_ref())
+        .and_then(|t| t.get("true_at"))
+        .and_then(Value::as_f64)
+        .unwrap_or(DEFAULT_TRUE_AT)
+}
+
+/// Antwort ist nach AI-037 `false`: Prädikat-Antwort der Engine `{"type": "predicate", "probability": p}`
+/// (`decisions::exec::answer_value`) mit `p < true_at` (08 AI-070, Nachtrag 29.11.2026, K4-61); dazu weiter die Formen
+/// `false`, `{"value": false}` und `{"answer": false}`.
+fn answer_false(v: &Value, true_at: f64) -> bool {
     *v == Value::Bool(false)
         || v.get("value") == Some(&Value::Bool(false))
         || v.get("answer") == Some(&Value::Bool(false))
+        || (v.get("type").and_then(Value::as_str) == Some("predicate")
+            && v.get("probability")
+                .and_then(Value::as_f64)
+                .is_some_and(|p| p < true_at))
 }
 
 /// Seiten, Eingaben und Index eines Crawls (lesend).
@@ -313,13 +339,27 @@ pub type MembersFn<'a> =
 pub type SegmentFn<'a> = &'a dyn Fn(i64) -> Result<Vec<i64>, CmdError>;
 
 /// URL-IDs des Geltungsbereichs, jede höchstens einmal, aufsteigend; immer innerhalb des Standard-Geltungsbereichs S
-/// (interne HTML-200-URLs, indexierbar; 08 Konventionen).
+/// (interne HTML-200-URLs, indexierbar; 08 Konventionen). KI-Filter mit [`DEFAULT_TRUE_AT`]; die Commands rechnen über
+/// [`scope_ids_at`] mit dem Schwellwert der aktiven Frage ([`mismatch_true_at`]).
 pub fn scope_ids(
     ctx: &SiteContext,
     element: Element,
     scope: &Scope,
     members: MembersFn<'_>,
     segment: SegmentFn<'_>,
+) -> Result<Vec<i64>, CmdError> {
+    scope_ids_at(ctx, element, scope, members, segment, DEFAULT_TRUE_AT)
+}
+
+/// Wie [`scope_ids`]; `true_at` gilt für `Title Not Matching Content (AI)` bzw. `Meta Description Not Matching Content
+/// (AI)` im Standard-Geltungsbereich (08 AI-070, Nachtrag 29.11.2026, K4-61).
+pub fn scope_ids_at(
+    ctx: &SiteContext,
+    element: Element,
+    scope: &Scope,
+    members: MembersFn<'_>,
+    segment: SegmentFn<'_>,
+    true_at: f64,
 ) -> Result<Vec<i64>, CmdError> {
     let s: Vec<i64> = ctx
         .rows
@@ -350,14 +390,15 @@ pub fn scope_ids(
                 .filter(|m| wanted.contains(&m.filter.as_str()))
                 .flat_map(|m| m.ids)
                 .collect();
-            // `Title Not Matching Content (AI)` bzw. `Meta Description Not Matching Content (AI)` (AI-054/AI-055).
+            // `Title Not Matching Content (AI)` bzw. `Meta Description Not Matching Content (AI)` (AI-054/AI-055): Antworten
+            // mit Status `Success`/`Success (cached)` (`store::answers`), nach AI-037 `false` (K4-61).
             for (id, v) in ctx
                 .answers
                 .get(element.mismatch_question())
                 .into_iter()
                 .flatten()
             {
-                if answer_false(v) && s.contains(id) {
+                if answer_false(v, true_at) && s.contains(id) {
                     set.insert(*id);
                 }
             }
@@ -527,7 +568,8 @@ fn plan(
     let mut entries = Vec::new();
     let mut total = 0u64;
     for element in elements_of(args, cfg)? {
-        let mut ids = scope_ids(ctx, element, &args.scope, members, segment)?;
+        let true_at = mismatch_true_at(cfg, element.mismatch_question());
+        let mut ids = scope_ids_at(ctx, element, &args.scope, members, segment, true_at)?;
         // AI-071, Nachtrag K4-33 (ergänzt 28.11.2026): übernommene URLs sind kein Eintrag des Laufs, auch nicht im
         // Voranschlag.
         if let Some(skip) = skipped.get(&element) {
