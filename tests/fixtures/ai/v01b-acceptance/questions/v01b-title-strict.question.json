@@ -1,0 +1,14 @@
+{
+  "id": "v01b-title-strict",
+  "version": "1.0.0",
+  "name": "V01b Title Strict",
+  "type": "predicate",
+  "instructions": "Answer true only if the page title is a perfect description of the page. V01b acceptance question with its own id.",
+  "subject": "page",
+  "inputs": [
+    { "field": "title", "required": true },
+    "h1",
+    { "field": "page_text", "max_chars": 3000 }
+  ],
+  "thresholds": { "true_at": 0.05 }
+}

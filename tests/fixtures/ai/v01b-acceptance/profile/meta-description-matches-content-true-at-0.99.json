@@ -1,0 +1,23 @@
+{
+  "id": "meta-description-matches-content",
+  "version": "1.0.1",
+  "name": "AI Meta Description Matches Content",
+  "type": "predicate",
+  "instructions": "Answer true if the meta description gives an accurate summary of what the page actually contains, compared with the title, the main heading and the page text. Answer false if it is a stock text that could stand on many pages alike, if it apparently describes another page, or if it makes statements that the content does not support. Do not rate the wording, the style or the length; only decide whether the description is accurate for this page.",
+  "subject": "page",
+  "inputs": [
+    {
+      "field": "meta_description",
+      "required": true
+    },
+    "title",
+    "h1",
+    {
+      "field": "page_text",
+      "max_chars": 3000
+    }
+  ],
+  "thresholds": {
+    "true_at": 0.99
+  }
+}
