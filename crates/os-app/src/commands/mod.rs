@@ -4,6 +4,8 @@
 //! Die Dateien sind von M2-F01 als Stubs angelegt (`STUB(M2-xx)`): der Besitzer ersetzt die Datei und behält Namen,
 //! Argument-/Rückgabetypen und `long_running` bei.
 
+/// KI-Konten: Schlüssel, Verbindungstest, Fähigkeiten, Preise (M4-U03, AI-009/INTEG-001).
+pub mod ai_accounts;
 /// KI-Command-Katalog (M4-F02, Plan M4 3.3).
 pub mod ai_catalog;
 /// KI-Einwilligung und Datenflussübersicht (M4-U01).

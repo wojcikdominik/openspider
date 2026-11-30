@@ -13,6 +13,8 @@ use ts_rs::TS;
 
 /// KI-Command-Katalog (M4-F02, Registrierung).
 pub mod ai;
+/// KI-Konten (M4-U03): JSON von `ai.accountsList`/`ai.accountsTest` (ohne ts-rs-Export).
+pub mod ai_accounts;
 pub mod api;
 pub mod app;
 pub mod auth;

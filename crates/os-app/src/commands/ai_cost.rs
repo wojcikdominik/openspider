@@ -330,8 +330,41 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let snapshot = window_snapshot(app, &ctx).await?;
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
         let view = estimate_view(&entries, &snapshot, threshold);
-        to_json(&view).map_err(|e| internal("ai.costEstimate", e.message_key))
+        let mut json = to_json(&view).map_err(|e| internal("ai.costEstimate", e.message_key))?;
+        mark_stale_prices(&mut json, &super::ai_accounts::stale_models(app));
+        Ok(json)
     })
+}
+
+/// M4-U03 (K4-59 (a), AI-010): Zeilen des Abschnitts „KI“, deren Modell einen Tabellenpreis mit `verified_at` älter als
+/// 120 Tage verwendet, erhalten `priceStale: true` (Hinweis „Preis möglicherweise veraltet“). Zeilen ohne Hinweis bleiben
+/// unverändert (Form der gemeinsamen Dialog-Fixture).
+pub fn mark_stale_prices(view: &mut Value, stale_models: &[String]) {
+    let Some(sections) = view.get_mut("sections").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for section in sections
+        .iter_mut()
+        .filter(|s| s.get("id").and_then(Value::as_str) == Some(AREA_AI))
+    {
+        for row in section
+            .get_mut("rows")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            let stale = row.get("expectedMicroUsd").is_some_and(|v| !v.is_null())
+                && row
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .is_some_and(|m| stale_models.iter().any(|s| s == m));
+            if stale {
+                if let Some(obj) = row.as_object_mut() {
+                    obj.insert("priceStale".into(), Value::Bool(true));
+                }
+            }
+        }
+    }
 }
 
 /// Handler der U01-Commands dieses Bereichs (Eintrag im Katalog `ai_catalog`, M4-F02).
