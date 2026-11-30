@@ -250,13 +250,30 @@ jobs:
         # stattdessen auf zwei Jobs verteilt: hier alle Crates außer den vier unten, im Job `ci-tests-b` os-analyze, os-app,
         # os-export und os-ai (zusammen rund 43 % der Laufzeit). macOS läuft im selben Job in zwei Teilen (Plattenplatz, siehe
         # oben): hier os-app, weiter unten der Rest.
+        # 30.11.2026 (fix-budget-lane, Entscheidung des Nutzers): Wanduhr-Zeitbudgets stehen im Modul `zeitbudget` und laufen
+        # nicht hier unter paralleler Last, sondern im folgenden Schritt „Rust Zeitbudgets“ seriell (scripts/ci/zeitbudget.sh).
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cargo test --workspace --locked --no-fail-fast --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai
+            cargo test --workspace --locked --no-fail-fast --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai -- --skip zeitbudget::
           elif [ "$RUNNER_OS" = "macOS" ]; then
-            cargo test --locked --no-fail-fast -p os-app
+            cargo test --locked --no-fail-fast -p os-app -- --skip zeitbudget::
           else
-            cargo test --workspace --locked --no-fail-fast
+            cargo test --workspace --locked --no-fail-fast -- --skip zeitbudget::
+          fi
+
+      # Zeitbudget-Spur: dieselbe Paketauswahl wie der Schritt davor, nur die Budget-Tests, einer nach dem anderen und ohne
+      # parallele Last (Grenzen unverändert). macOS: vor dem Löschen der Testprogramme von Teil 1, es wird nichts neu gebaut.
+      # Eigenes Limit gegen Hänger, begründet in docs/plan/M4-reports/fix-budget-lane.md (Phase 2, Paket B).
+      - name: Rust Zeitbudgets
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            scripts/ci/zeitbudget.sh --workspace --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            scripts/ci/zeitbudget.sh -p os-app
+          else
+            scripts/ci/zeitbudget.sh --workspace
           fi
 
       - name: "Testprogramme von Teil 1 löschen (macOS)"
@@ -274,7 +291,12 @@ jobs:
       - name: "Rust tests, Teil 2 (macOS)"
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 45
-        run: cargo test --workspace --locked --no-fail-fast --exclude os-app
+        run: cargo test --workspace --locked --no-fail-fast --exclude os-app -- --skip zeitbudget::
+
+      - name: "Rust Zeitbudgets, Teil 2 (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 10
+        run: scripts/ci/zeitbudget.sh --workspace --exclude os-app
 
       - name: "Plattenplatz: Tiefststand bis nach den Rust-Tests (macOS, Diagnose)"
         if: ${{ always() && runner.os == 'macOS' }}
@@ -428,7 +450,12 @@ jobs:
         run: cargo test --locked --no-run -p os-analyze -p os-app -p os-export -p os-ai
       - name: Rust tests
         timeout-minutes: 50
-        run: cargo test --locked --no-fail-fast -p os-analyze -p os-app -p os-export -p os-ai
+        run: cargo test --locked --no-fail-fast -p os-analyze -p os-app -p os-export -p os-ai -- --skip zeitbudget::
+      # Zeitbudget-Spur wie im Job `ci` (fix-budget-lane): nur die Budget-Tests, seriell, gleiche Paketauswahl.
+      - name: Rust Zeitbudgets
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: scripts/ci/zeitbudget.sh -p os-analyze -p os-app -p os-export -p os-ai
 
   # Crawl-Datei zwischen den Plattformen (A6, OUT-230), Teil 2: alle Plattformen laden die Dateien der anderen, exportieren
   # erneut und vergleichen byte-gleich. Kompiliert nicht: die CLI kommt als Artefakt `cli-bin-<name>` aus dem Job `ci`.
@@ -552,10 +579,14 @@ jobs:
             free
           }
           free
-          cargo test -p os-app --no-fail-fast --locked > out.txt 2>&1 || status=$?
+          # fix-budget-lane: je Teil erst der Hauptlauf ohne, dann die Zeitbudget-Spur (seriell) vor dem Löschen der
+          # Testprogramme; beide Ausgaben gehen in out.txt, damit os-parity coverage jeden Test weiter sieht.
+          cargo test -p os-app --no-fail-fast --locked -- --skip zeitbudget:: > out.txt 2>&1 || status=$?
+          scripts/ci/zeitbudget.sh -p os-app >> out.txt 2>&1 || status=$?
           free
           drop_test_binaries
-          cargo test --workspace --exclude openspider-desktop --exclude os-app --no-fail-fast --locked >> out.txt 2>&1 || status=$?
+          cargo test --workspace --exclude openspider-desktop --exclude os-app --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
+          scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop --exclude os-app >> out.txt 2>&1 || status=$?
           free
           drop_test_binaries
           tail -n 30 out.txt

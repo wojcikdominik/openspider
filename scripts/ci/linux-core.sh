@@ -12,7 +12,8 @@
 #   disk      freier Speicher auf den Laufwerken von Zielordner und TMPDIR; unter LINUX_CORE_MIN_FREE_GIB (Standard 4)
 #             bricht der Schritt mit klarer Meldung ab (CRAWL-124: die Engine pausiert Crawls unter 1 GiB)
 #   test      cargo test --workspace --exclude openspider-desktop --locked, ohne D-Bus/Secret Service,
-#             mit der Skip-Liste scripts/ci/linux-core-skips.txt (Ziel: leer); prüft nach dem Kompilieren `disk`
+#             mit der Skip-Liste scripts/ci/linux-core-skips.txt (Ziel: leer); prüft nach dem Kompilieren `disk`;
+#             die Zeitbudget-Tests (Modul `zeitbudget`) laufen danach seriell über scripts/ci/zeitbudget.sh
 #   release   cargo build --release -p os-cli --locked; Binärdatei nach target/linux-core/openspider
 #   golden    os-cli-Test tests/linux_server.rs gegen die Release-Binärdatei (Crawl von out-basic-site, Golden
 #             Internal:All, MCP-STDIO, Fehler statt Hänger bei fehlendem Geheimnis)
@@ -186,7 +187,14 @@ step_test() {
   # Kompilieren getrennt vom Lauf: Laufzeit der reinen Testausführung bleibt sichtbar (Dauer hängt am Cache).
   cargo test --workspace --exclude openspider-desktop --locked --no-run
   step_disk
-  cargo test --workspace --exclude openspider-desktop --locked --no-fail-fast -- ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"}
+  # Zeitbudget-Spur (fix-budget-lane): Budget-Tests nicht im parallelen Hauptlauf, sondern danach seriell; beide Läufe
+  # werden ausgeführt, ein Fehlschlag im ersten verdeckt den zweiten nicht.
+  local status=0
+  cargo test --workspace --exclude openspider-desktop --locked --no-fail-fast -- --skip zeitbudget:: \
+    ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} || status=$?
+  log "Zeitbudget-Spur (seriell, ohne parallele Last)"
+  scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop -- ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} || status=$?
+  return "$status"
 }
 
 step_release() {
@@ -209,7 +217,12 @@ step_golden() {
   log "CLI-Golden-Smoke mit der Release-Binärdatei"
   local bin="$ROOT/$OUT_DIR/openspider"
   [ -x "$bin" ] || die "Release-Binärdatei fehlt: $bin (Schritt release zuerst)"
-  OPENSPIDER_BIN="$bin" cargo test -p os-cli --test linux_server --locked -- --nocapture
+  # Die Zeitbudget-Tests der Datei (Modul `zeitbudget`) laufen danach einzeln, ohne parallele Last (fix-budget-lane).
+  local status=0
+  OPENSPIDER_BIN="$bin" cargo test -p os-cli --test linux_server --locked -- --nocapture --skip zeitbudget:: || status=$?
+  OPENSPIDER_BIN="$bin" cargo test -p os-cli --test linux_server --locked -- --nocapture --test-threads=1 zeitbudget:: \
+    || status=$?
+  return "$status"
 }
 
 run_all() {
