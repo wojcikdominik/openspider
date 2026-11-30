@@ -16,6 +16,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use os_analyze::ai_search::llms_txt::{self, FileKind, LlmsFile, LlmsOptions, StoredLlms};
+use os_mcp::Tool;
 use os_model::CrawlConfig;
 use serde_json::{json, Value};
 use support::World;
@@ -285,7 +286,6 @@ async fn mcp_export_and_compare_hide_ai_tabs_while_the_switch_is_off() {
             "export",
             json!({"crawl_id": id, "kind": "tab", "name": "AI Search:All", "format": "csv"}),
         ),
-        ("compare_crawls", json!({"a": second.id, "b": first.id})),
     ];
     let home = |on: bool| {
         let home = home_with(on);
@@ -311,9 +311,6 @@ async fn mcp_export_and_compare_hide_ai_tabs_while_the_switch_is_off() {
         "KI-Tab-Export bei Schalter aus: {}",
         off[2]
     );
-    assert!(!is_error(&off[3]), "{}", off[3]);
-    assert!(text(&off[3]).contains("Internal"), "{}", text(&off[3]));
-    assert_no_ai("compare_crawls", &text(&off[3]));
 
     let on_home = home(true);
     let on = session_with(
@@ -325,5 +322,31 @@ async fn mcp_export_and_compare_hide_ai_tabs_while_the_switch_is_off() {
     assert!(exported(&on[0]).contains("AI Search"));
     assert!(exported(&on[1]).contains("llms.txt"));
     assert!(!is_error(&on[2]), "{}", on[2]);
-    assert!(text(&on[3]).contains("AI Search"), "{}", text(&on[3]));
+
+    // `compare_crawls` im Prozess: über STDIO kürzt der Server die Antwort beider Crawls auf 50 000 Zeichen (AGENT-005),
+    // die KI-Tabs stehen am Ende der Filterliste. Schalterquelle wie im Server: `ToolContext::ai_preview`.
+    let tool = os_mcp::tools::all()
+        .into_iter()
+        .find(|t| t.name() == "compare_crawls")
+        .unwrap();
+    for on in [false, true] {
+        let mut ctx = os_mcp::ToolContext::new(world.dir.path().to_path_buf());
+        ctx.ai_preview = std::sync::Arc::new(move || {
+            if on {
+                os_ai::PreviewSwitch::ON
+            } else {
+                os_ai::PreviewSwitch::OFF
+            }
+        });
+        let out = tool
+            .call(&ctx, json!({"a": second.id, "b": first.id}))
+            .unwrap();
+        let body = out.summary.to_string();
+        assert!(body.contains("Internal"), "{body}");
+        if on {
+            assert!(body.contains("AI Search"), "{body}");
+        } else {
+            assert_no_ai("compare_crawls", &body);
+        }
+    }
 }

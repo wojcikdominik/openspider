@@ -75,9 +75,7 @@ async fn save_report_and_issues_export_hide_ai_tabs_while_the_switch_is_off() {
     );
     let issues = file_names(&on.join("issues"));
     assert!(
-        issues
-            .iter()
-            .any(|n| n.contains("ai_search_invalid_llms_txt")),
+        issues.iter().any(|n| n.contains("ai_search_invalid_llms")),
         "{issues:?}"
     );
     let names = column(

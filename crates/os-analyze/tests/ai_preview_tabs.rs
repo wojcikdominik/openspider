@@ -65,7 +65,7 @@ fn without_ai_drops_exactly_the_four_ai_tabs() {
         assert!(ids(&all).contains(&tab), "{tab} im Register");
         assert!(is_ai_task_tab(tab), "{tab}");
     }
-    let without = tabs::without_ai(all.clone());
+    let without = tabs::without_ai(tabs::configured(&CrawlConfig::default()));
     let expected: Vec<&str> = ids(&all)
         .into_iter()
         .filter(|id| !AI_TABS.contains(id))

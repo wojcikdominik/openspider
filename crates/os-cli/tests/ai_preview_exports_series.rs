@@ -18,9 +18,12 @@ use os_sched::tasks::{
 use support::common::Env;
 use support::{crawl, mark_invalid_llms, site};
 
+/// Kopfzeile und Zeilen einer Tabelle.
+type Table = (Vec<String>, Vec<Vec<CellValue>>);
+
 #[derive(Default)]
 struct Memory {
-    rows: Mutex<BTreeMap<String, (Vec<String>, Vec<Vec<CellValue>>)>>,
+    rows: Mutex<BTreeMap<String, Table>>,
 }
 
 impl SeriesSink for Memory {
