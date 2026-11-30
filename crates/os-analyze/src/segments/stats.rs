@@ -45,11 +45,13 @@ pub fn statistics_with_tabs(
                 r.get(0)
             })?;
     let mut issue_maps: BTreeMap<String, RoaringBitmap> = BTreeMap::new();
+    // Hängt nicht vom Katalogeintrag ab: einmal je Aufruf statt je Eintrag (die Tab-Konfiguration liest die Datei und
+    // baut alle Tabs; je Eintrag wiederholt war sie der größte Teil der Laufzeit von `sidebar.segments`).
+    let tabs = visible(crate::tabs::configured_for_file(cfg, file));
     for entry in crate::issues::catalog() {
         if cancel.is_cancelled() {
             return Err(SegmentError::Cancelled);
         }
-        let tabs = visible(crate::tabs::configured_for_file(cfg, file));
         let Some(tab) = tabs.iter().find(|t| t.id == entry.tab) else {
             continue;
         };
