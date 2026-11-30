@@ -152,3 +152,108 @@ fn the_completion_mail_content_hides_ai_tabs_on_request_only() {
         shown.text
     );
 }
+
+/// Eine Crawl-Datei mit genau einer internen HTML-URL (noch nicht abgerufen, daher ohne Issues anderer Tabs), dem
+/// Segment „All“ und der Marke `Invalid llms.txt`: Nur der Tab „AI Search“ trägt ein Issue bei.
+fn only_ai_issue(dir: &std::path::Path) -> CrawlFile {
+    use os_model::{IdSource, SeededIds, SegmentCondition, SegmentConfig, SegmentGroup, SegmentOp};
+    let at = os_model::Timestamp::from_db("2026-11-30T00:00:00.000Z").unwrap();
+    let mut cfg = CrawlConfig::default();
+    cfg.segments.list = vec![SegmentConfig {
+        name: "All".into(),
+        color: "#336699".into(),
+        groups: vec![SegmentGroup {
+            conditions: vec![SegmentCondition {
+                field: "Address".into(),
+                op: SegmentOp::Contains,
+                value: "/".into(),
+            }],
+        }],
+    }];
+    let file = CrawlFile::create(
+        &dir.join("only-ai.ospider"),
+        &os_store::CrawlInit {
+            crawl_id: SeededIds::new(89).new_crawl_id(at),
+            mode: os_model::CrawlMode::Spider,
+            start_url: Some("https://site.test/".into()),
+            list_source: None,
+            project: "f02b".into(),
+            name: "only-ai".into(),
+            config: cfg.clone(),
+            created_at: at,
+        },
+        os_store::StorageProfile::Balanced,
+    )
+    .unwrap();
+    file.conn()
+        .execute(
+            "INSERT INTO urls(id,url,address,origin,is_internal,in_tables,state,discovered_via,folder_depth,url_length,content_class) \
+             VALUES(1,'https://site.test/','https://site.test/','https://site.test',1,1,'queued','link',0,18,'HTML')",
+            [],
+        )
+        .unwrap();
+    os_analyze::segments::reassign(&file, &cfg, &CancelToken::new()).unwrap();
+    mark_invalid_llms(&file);
+    file
+}
+
+// spec: UI-004 [M4]
+// spec: OUT-011
+// Nacharbeit 30.11.2026 (Weg „Segment-Statistik der App“, `sidebar.segments`): Die Issue-Zähler je Klasse zählen nur
+// die übergebenen Tabs. Mit allen Tabs zählt das Issue `Invalid llms.txt` (Warning, Low), ohne die KI-Tabs nicht.
+#[test]
+fn segment_statistics_count_issues_only_of_the_visible_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = only_ai_issue(dir.path());
+    let cfg = file.config().unwrap();
+    let row = |stats: Vec<os_analyze::segments::SegmentStats>| {
+        stats
+            .into_iter()
+            .find(|s| s.name.as_deref() == Some("All"))
+            .expect("Segment All")
+    };
+    let all = row(os_analyze::segments::statistics(&file, &cfg, &CancelToken::new()).unwrap());
+    assert_eq!(all.urls, 1);
+    assert_eq!(all.issues["Warning"], 1, "{:?}", all.issues);
+    assert_eq!(all.issues["Low"], 1, "{:?}", all.issues);
+    let hidden = row(os_analyze::segments::statistics_with_tabs(
+        &file,
+        &cfg,
+        &tabs::without_ai,
+        &CancelToken::new(),
+    )
+    .unwrap());
+    assert_eq!(hidden.urls, 1);
+    assert!(
+        hidden.issues.values().all(|n| *n == 0),
+        "{:?}",
+        hidden.issues
+    );
+}
+
+// spec: UI-004 [M4]
+// spec: OUT-282
+// Nacharbeit 30.11.2026 (Weg „Abschlussmail von CLI- und App-Crawls ohne geplante Aufgabe“, `mail_completion`):
+// ungefiltert enthält die Mail das Issue `AI Search / Invalid llms.txt`, mit `hide_ai` keinen KI-Tab.
+#[test]
+fn the_completion_mail_data_hide_ai_tabs_on_request_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = fixture::fixture(dir.path(), 1, 1, ai_config());
+    let new = fixture::fixture(dir.path(), 2, 2, ai_config());
+    mark_invalid_llms(&new);
+    let shown = os_analyze::mail_completion(new.path(), Some(old.path()), true, false).unwrap();
+    let text = shown.to_string();
+    assert!(text.contains("AI Search / Invalid llms.txt"), "{text}");
+    assert_eq!(
+        os_analyze::mail_completion_with(new.path(), Some(old.path()), true, false, false).unwrap(),
+        shown,
+        "Schalter an: unverändert"
+    );
+    let hidden = os_analyze::mail_completion_with(new.path(), Some(old.path()), true, false, true)
+        .unwrap()
+        .to_string();
+    assert!(hidden.contains("Internal"), "{hidden}");
+    for tab in ["AI Search", "AI Suggestions", "AI Decisions", "llms.txt"] {
+        assert!(!hidden.contains(tab), "{tab}: {hidden}");
+    }
+}
