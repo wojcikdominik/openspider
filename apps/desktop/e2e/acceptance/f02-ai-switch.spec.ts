@@ -120,6 +120,13 @@ async function setSwitch(settings: Page, on: boolean) {
   if ((await sw.isChecked()) !== on) await settings.getByText(SWITCH).click();
   if (on) await expect(sw).toBeChecked();
   else await expect(sw).not.toBeChecked();
+  // The switch flips optimistically before `settings.set` reaches the core; a reload must not overtake the write. Wait
+  // until the core itself reports the new state (`settings.get`).
+  await expect.poll(() => settings.evaluate(async () => {
+    const path = "/src/ipc/settings.ts";
+    const { settings: api } = await import(/* @vite-ignore */ path);
+    return (await api.get()).aiApp?.previewEnabled === true;
+  }), `core reports the switch ${on ? "on" : "off"}`).toBe(on);
 }
 
 // spec: UI-004 [M4]

@@ -12,11 +12,13 @@
 // der Test nicht leer läuft. Crawls sind echt (Bridge `os-app-bridge`, Loopback-Server dieser Datei), kein Mock.
 import { createServer, type Server } from "node:http";
 import type { Page } from "@playwright/test";
-import { test, expect } from "../fixtures/app";
+import { test, expect, type AppFixture } from "../fixtures/app";
 
 test.use({ freshState: true });
+let currentApp: AppFixture | null = null;
 test.beforeEach(({ app }) => {
   expect(app.mode, "echte Crawls brauchen die Bridge (OS_E2E_TRANSPORT=bridge)").toBe("bridge");
+  currentApp = app;
 });
 
 const DIALOG = "Replace the current view?";
@@ -100,6 +102,44 @@ async function snapshot(page: Page) {
 }
 const pathOf = (url: string | null) => url ? new URL(url).pathname : null;
 
+/**
+ * Nur im Fehlerfall (fix-e2e-races D): unterscheidet „Kern antwortet nicht“ von „Start wurde nicht ausgelöst“. Misst einen
+ * direkten `crawls.list`-Aufruf (höchstens 3 s), liest den Sitzungsstand der Oberfläche, prüft die Rückfrage „Replace“ und
+ * hängt die stderr-Ausgabe der Bridge dieses Tests an. Liefert eine Kurzfassung für die Fehlermeldung.
+ */
+async function diagnose(page: Page, what: string): Promise<string> {
+  const core = await page.evaluate(async () => {
+    const { getClient } = await import(/* @vite-ignore */ String("/src/ipc/client.ts"));
+    const { useSession } = await import(/* @vite-ignore */ String("/src/state/session.ts"));
+    const c = useSession.getState().crawl;
+    const session = { crawlId: c?.crawlId ?? null, phase: c?.phase ?? null, startUrl: c?.startUrl ?? null };
+    const started = performance.now();
+    const answer = await Promise.race([
+      (getClient().invoke("crawls.list", { show: "all" }) as Promise<unknown[]>).then(
+        (list) => ({ saved: list.length, newest: JSON.stringify(list.slice(0, 1)).slice(0, 300) }),
+        (e: unknown) => ({ error: JSON.stringify(e).slice(0, 300) })),
+      new Promise((r) => setTimeout(() => r({ noAnswerWithinMs: 3000 }), 3000)),
+    ]);
+    return { session, crawlsList: { ms: Math.round(performance.now() - started), answer } };
+  }).catch((e: unknown) => ({ evaluateFailed: String(e).slice(0, 300) }));
+  const replaceOpen = await dialog(page).isVisible().catch(() => null);
+  const summary = JSON.stringify({ replaceDialogOpen: replaceOpen, ...core });
+  const stderr = currentApp?.bridgeLog() ?? "";
+  await test.info().attach(`${what} diagnosis`, { body: `${summary}\n--- bridge stderr (${stderr.length} chars) ---\n${stderr}`, contentType: "text/plain" });
+  return `${summary}\n--- bridge stderr, last 1500 of ${stderr.length} chars ---\n${stderr.slice(-1500)}`;
+}
+
+/** Wartet auf die Start-URL wie bisher; schlägt das fehl, kommt die Diagnose in Meldung und Anhang (grüner Pfad unverändert). */
+async function expectStartPath(page: Page, path: string, message?: string) {
+  try {
+    await expect.poll(async () => pathOf((await snapshot(page)).startUrl), message).toBe(path);
+  } catch (e) {
+    const d = await diagnose(page, `startUrl ${path}`);
+    if (e instanceof Error) e.message += `\n\nDiagnosis (also attached with bridge stderr): ${d}`;
+    throw e;
+  }
+}
+
 async function suggestions(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll("datalist option")].map((o) => o.getAttribute("value") ?? ""));
 }
@@ -113,7 +153,7 @@ async function crawlFastByEnter(page: Page, site: Site, name: string, confirm = 
     await dialog(page).getByRole("button", { name: "Replace", exact: true }).click();
     await expect(dialog(page)).toHaveCount(0);
   }
-  await expect.poll(async () => pathOf((await snapshot(page)).startUrl)).toBe(`/fast/${name}`);
+  await expectStartPath(page, `/fast/${name}`);
   await expect(phase(page)).toHaveText("Completed", { timeout: 30_000 });
 }
 
@@ -543,6 +583,10 @@ test.describe("B4-ENTER Kopfzeile", () => {
         const w = window as unknown as { __keys: { key: string; composing: boolean; keyCode: number; prevented: boolean }[] };
         w.__keys = [];
         document.addEventListener("keydown", (e) => { const t = e.target; if (t instanceof HTMLInputElement) setTimeout(() => w.__keys.push({ key: e.key, composing: e.isComposing, keyCode: e.keyCode, prevented: e.defaultPrevented })); }, true);
+        // Composition protocol of the field: the commit below must be observed as finished before the next Enter.
+        const c = window as unknown as { __compositions: string[] };
+        c.__compositions = [];
+        for (const type of ["compositionstart", "compositionend"]) document.addEventListener(type, () => c.__compositions.push(type), true);
       });
       const cdp = await page.context().newCDPSession(page);
       const text = `${site.base}/fast/s1`;
@@ -559,8 +603,16 @@ test.describe("B4-ENTER Kopfzeile", () => {
       expect((await snapshot(page)).crawlId).toBeNull();
       await cdp.send("Input.insertText", { text });
       await expect(field).toHaveValue(text);
+      // The field already holds the text since imeSetComposition; the commit is only done once the page saw compositionend.
+      // An Enter before that belongs to the composition and must not start (UI-113), so wait for the observed end.
+      await expect.poll(async () => page.evaluate(() => (window as unknown as { __compositions: string[] }).__compositions.slice(-1)[0]),
+        "the commit ends the composition").toBe("compositionend");
+      const before = (await page.evaluate(() => (window as unknown as { __keys: unknown[] }).__keys)).length;
       await page.keyboard.press("Enter");
-      await expect.poll(async () => pathOf((await snapshot(page)).startUrl)).toBe("/fast/s1");
+      // The log entry of this Enter shows whether a missing start was an IME keystroke (composing/229) or a plain Enter.
+      await expect.poll(async () => page.evaluate((n) => (window as unknown as { __keys: { key: string }[] }).__keys.slice(n).some((k) => k.key === "Enter"), before)).toBe(true);
+      const enter = await page.evaluate((n) => (window as unknown as { __keys: unknown[] }).__keys.slice(n), before);
+      await expectStartPath(page, "/fast/s1", `keydown log of the committing Enter: ${JSON.stringify(enter)}`);
     } finally { await site.stop(); }
   });
 });
