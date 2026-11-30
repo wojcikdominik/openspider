@@ -429,6 +429,8 @@ fn sidebar<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
         // Aufrufs): Schreibt die Live-Zuordnung dazwischen, mischt ein Aufruf sonst Zähler aus zwei Ständen, und die
         // Summe aller Segmente und „Kein Segment“ ergäbe nicht die internen URLs (CRAWL-134).
         let mut check = session.writable;
+        // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Issue-Zähler nur über die sichtbaren Tabs.
+        let preview = super::ai_preview::switch(app);
         let rows = loop {
             let rows = app
                 .read_pool()
@@ -437,7 +439,8 @@ fn sidebar<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
                         return Ok(None);
                     }
                     let cfg = segments::saved_config(file).map_err(|e| pool_error(failure(e)))?;
-                    let stats = segments::statistics(file, &cfg, cancel)
+                    let visible = |tabs| super::ai_preview::visible_tabs(preview, tabs);
+                    let stats = segments::statistics_with_tabs(file, &cfg, &visible, cancel)
                         .map_err(|e| pool_error(failure(e)))?;
                     Ok(Some(segment_rows(stats, view)))
                 })

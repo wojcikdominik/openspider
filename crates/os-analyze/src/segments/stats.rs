@@ -24,6 +24,18 @@ pub fn statistics(
     cfg: &CrawlConfig,
     cancel: &CancelToken,
 ) -> Result<Vec<SegmentStats>, SegmentError> {
+    statistics_with_tabs(file, cfg, &|tabs| tabs, cancel)
+}
+
+/// Wie [`statistics`]; `visible` bildet aus den konfigurierten Tabs die Tabs, deren Issues gezählt werden (die App
+/// übergibt ihre sichtbaren Tabs, ohne Schalter „KI (Vorschau)“ ohne die KI-Tabs; 05 UI-004, Nachtrag 29.11.2026,
+/// K4-89).
+pub fn statistics_with_tabs(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    visible: &dyn Fn(Vec<crate::defs::TabDef>) -> Vec<crate::defs::TabDef>,
+    cancel: &CancelToken,
+) -> Result<Vec<SegmentStats>, SegmentError> {
     if cfg.segments.list.is_empty() {
         return Ok(Vec::new());
     }
@@ -37,7 +49,7 @@ pub fn statistics(
         if cancel.is_cancelled() {
             return Err(SegmentError::Cancelled);
         }
-        let tabs = crate::tabs::configured_for_file(cfg, file);
+        let tabs = visible(crate::tabs::configured_for_file(cfg, file));
         let Some(tab) = tabs.iter().find(|t| t.id == entry.tab) else {
             continue;
         };

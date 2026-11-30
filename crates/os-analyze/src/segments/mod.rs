@@ -10,7 +10,7 @@ use roaring::RoaringBitmap;
 use crate::{error::ViewError, search::FilterSource, ColumnDef, ColumnKind};
 pub use live::{observe, Observer};
 pub use rules::{pending_conditions, validate, validate_file, Validation};
-pub use stats::{statistics, SegmentStats};
+pub use stats::{statistics, statistics_with_tabs, SegmentStats};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SegmentError {
