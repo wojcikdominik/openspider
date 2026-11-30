@@ -149,7 +149,7 @@ jobs:
       - id: app
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 15 || 120 }}
-        run: npm run -w apps/desktop typecheck && npm run -w apps/desktop test && npm run -w apps/desktop check:static
+        run: npm run -w apps/desktop typecheck && npm run -w apps/desktop test && npm run -w apps/desktop test:zeitbudget && npm run -w apps/desktop check:static
       - id: release_py
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         run: python3 -m unittest discover -s tests/release -p 'test_macos_*.py' -v

@@ -32,7 +32,7 @@ async function selections(page: Page, entries: readonly string[], n: number): Pr
 }
 
 // spec: UI-102
-test("gen-ui-large: selection to drawn chart, median of 20 selections", async ({ page }) => {
+test("gen-ui-large: selection to drawn chart, median of 20 selections", { tag: "@zeitbudget" }, async ({ page }) => {
   const fixture = process.env.OS_V01_LARGE;
   test.skip(!fixture, "Benchmark: OS_V01_LARGE=<gen-ui-large .ospider> (reference measurement on the Mac mini, D2/D5)");
   test.setTimeout(30 * 60_000);

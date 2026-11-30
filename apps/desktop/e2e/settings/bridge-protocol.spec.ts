@@ -32,13 +32,14 @@ test.describe("Bridge-Transport im Browser", () => {
   });
 
   // spec: UI-120
-  test("Theme-Wechsel im Kern erreicht ein geöffnetes Fenster ohne Neuladen (settingsChanged)", async ({ page }) => {
+  test("Theme-Wechsel im Kern erreicht ein geöffnetes Fenster ohne Neuladen (settingsChanged)", { tag: "@zeitbudget" }, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(`/${q(bridge)}`);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     // Änderung von außen (z. B. anderes Fenster oder MCP): der Kern meldet sie als Ereignis
     bridge.core.settings = { ...bridge.core.settings, appearance: { ...bridge.core.settings.appearance, theme: "dark" } };
     bridge.core.emit("main", { kind: "settingsChanged", keys: ["appearance.theme"] });
+    // Testannahme: 1000 ms; UI-120 nennt ≤ 200 ms (05-ui.md:1740) – Abweichung zur Klärung an den Planer, hier unverändert.
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark", { timeout: 1000 });
   });
 });

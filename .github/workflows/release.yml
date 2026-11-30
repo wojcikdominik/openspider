@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           node scripts/release/notes.mjs --check "$VERSION"
       - name: Release-Vertragstests
-        run: node --test scripts/release/*.test.mjs tests/release/orchestration.test.mjs
+        run: node --test scripts/release/*.test.mjs tests/release/orchestration.test.mjs tests/release/workflows.test.mjs
 
   macos:
     needs: prepare

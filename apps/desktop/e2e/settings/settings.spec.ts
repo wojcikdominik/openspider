@@ -28,7 +28,7 @@ test.describe("Einstellungsfenster und Erscheinungsbild", () => {
 
   // K2-63: Dichte-Erwartungen nach K2-77 (28/44 px).
   // spec: UI-120
-  test("System folgt dem Betriebssystem-Theme zur Laufzeit", async ({ page, app }) => {
+  test("System folgt dem Betriebssystem-Theme zur Laufzeit", { tag: "@zeitbudget" }, async ({ page, app }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await app.open(page, "main");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
