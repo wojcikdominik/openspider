@@ -354,11 +354,13 @@ fn preview<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
         let app2 = app.clone();
         let handle = app
             .ops()
-            .spawn("segment-preview", true, move |cancel, progress| {
+            // Der Operationsrahmen setzt `cancel` als Marke des Aufrufs (`Ops::spawn`, `with_cancel`); `run_snapshot`
+            // bricht darüber ab. Alle Abfragen der Vorschau in einem Schnappschuss (CRAWL-134, eine konsistente Menge).
+            .spawn("segment-preview", true, move |_cancel, progress| {
                 Box::pin(async move {
                     let assignment = app2
                         .read_pool()
-                        .run_with(session.key, cancel, move |f, c| {
+                        .run_snapshot(session.key, move |f, c| {
                             segments::preview(f, &cfg, c).map_err(|e| pool_error(failure(e)))
                         })
                         .await?;
@@ -399,7 +401,11 @@ fn reassign<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult
                     let count = app2
                         .write_queue()
                         .submit_file(&session.key, move |f| {
-                            let cfg = segments::saved_config(f).map_err(failure)?;
+                            // Die Regeln der Konfiguration der Datei zum Aufrufzeitpunkt (nach `config.set` sofort
+                            // gültig), nicht die Definitionen der letzten Zuordnung (`saved_config`): sonst ordnet der
+                            // Befehl direkt nach einer Regeländerung mit der alten Regel zu und schreibt sie in die
+                            // Konfiguration zurück (wie `ai_run::plan_new_run`, M4-N01 Teil 5b).
+                            let cfg = f.config().map_err(|e| failure(e.into()))?;
                             segments::reassign_if_stale(f, &cfg, &cancel).map_err(failure)
                         })
                         .await?;
@@ -413,48 +419,76 @@ fn reassign<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult
 fn sidebar<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         let args: SegmentsViewArgs = parse_args(args)?;
+        let view = args.view;
         let session = crate::session::current(app, &ctx.window)?;
-        let rows = app
-            .read_pool()
-            .run_with(session.key, ctx.cancel, move |file, cancel| {
-                let cfg = segments::saved_config(file).map_err(|e| pool_error(failure(e)))?;
-                let rows = segments::statistics(file, &cfg, cancel)
-                    .map_err(|e| pool_error(failure(e)))?
-                    .into_iter()
-                    .map(|s| {
-                        let by_class = match args.view {
-                            SiteStructureView::CrawlDepth => s.depths,
-                            SiteStructureView::ResponseCodes => s.response_codes,
-                            SiteStructureView::Indexability => {
-                                // The UI reads the plural spellings (UI-067); the core counts "Issue", "Warning", "Opportunity".
-                                let mut counts = BTreeMap::new();
-                                for (key, n) in s.issues {
-                                    let key = match key.as_str() {
-                                        "Issue" => "Issues".to_owned(),
-                                        "Warning" => "Warnings".to_owned(),
-                                        "Opportunity" => "Opportunities".to_owned(),
-                                        _ => key,
-                                    };
-                                    counts.insert(key, n);
-                                }
-                                counts.insert("Indexable".into(), s.indexable);
-                                counts.insert("Non-Indexable".into(), s.non_indexable);
-                                counts
-                            }
-                        };
-                        SegmentRow {
-                            name: s.name,
-                            color: s.color,
-                            urls: s.urls,
-                            by_class,
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                Ok(rows)
-            })
-            .await?;
+        // Die Statistik gilt für die zum Aufruf gespeicherte Regel: Weicht die Konfiguration der Datei von den
+        // Definitionen der letzten Zuordnung ab (direkt nach `config.set`, vor der Live-Zuordnung), wird zuerst über
+        // die Schreibwarteschlange neu zugeordnet (`refresh_current`, wie `ai_run::plan_new_run`). Eine nur lesend
+        // geöffnete Sitzung kann nicht zuordnen und zeigt die gespeicherte Zuordnung.
+        // Prüfung und alle Abfragen der Statistik in einem Schnappschuss (`run_snapshot`, Abbruch über die Marke des
+        // Aufrufs): Schreibt die Live-Zuordnung dazwischen, mischt ein Aufruf sonst Zähler aus zwei Ständen, und die
+        // Summe aller Segmente und „Kein Segment“ ergäbe nicht die internen URLs (CRAWL-134).
+        let mut check = session.writable;
+        let rows = loop {
+            let rows = app
+                .read_pool()
+                .run_snapshot(session.key.clone(), move |file, cancel| {
+                    if check && segments::rules_changed(file).map_err(|e| pool_error(failure(e)))? {
+                        return Ok(None);
+                    }
+                    let cfg = segments::saved_config(file).map_err(|e| pool_error(failure(e)))?;
+                    let stats = segments::statistics(file, &cfg, cancel)
+                        .map_err(|e| pool_error(failure(e)))?;
+                    Ok(Some(segment_rows(stats, view)))
+                })
+                .await?;
+            if let Some(rows) = rows {
+                break rows;
+            }
+            let cancel = ctx.cancel.clone();
+            app.write_queue()
+                .submit_file(&session.key, move |f| {
+                    segments::refresh_current(f, &cancel).map_err(failure)
+                })
+                .await?;
+            check = false;
+        };
         to_json(&rows)
     })
+}
+/// Zeilen von `sidebar.segments` aus der Statistik der gespeicherten Zuordnung.
+fn segment_rows(stats: Vec<segments::SegmentStats>, view: SiteStructureView) -> Vec<SegmentRow> {
+    stats
+        .into_iter()
+        .map(|s| {
+            let by_class = match view {
+                SiteStructureView::CrawlDepth => s.depths,
+                SiteStructureView::ResponseCodes => s.response_codes,
+                SiteStructureView::Indexability => {
+                    // The UI reads the plural spellings (UI-067); the core counts "Issue", "Warning", "Opportunity".
+                    let mut counts = BTreeMap::new();
+                    for (key, n) in s.issues {
+                        let key = match key.as_str() {
+                            "Issue" => "Issues".to_owned(),
+                            "Warning" => "Warnings".to_owned(),
+                            "Opportunity" => "Opportunities".to_owned(),
+                            _ => key,
+                        };
+                        counts.insert(key, n);
+                    }
+                    counts.insert("Indexable".into(), s.indexable);
+                    counts.insert("Non-Indexable".into(), s.non_indexable);
+                    counts
+                }
+            };
+            SegmentRow {
+                name: s.name,
+                color: s.color,
+                urls: s.urls,
+                by_class,
+            }
+        })
+        .collect()
 }
 pub fn register(r: &mut Registry) {
     for (name, args, ret, long_running, handler) in [
