@@ -428,49 +428,55 @@ async fn cancelled_core_commit_rebuilds_the_published_spec_after_idle_release() 
     }
 }
 
-// spec: UI-141
-// spec: UI-142
-#[tokio::test]
-async fn slow_builds_run_as_cancellable_operations_and_cancel_restores_within_100ms() {
-    let fx = Fx::new();
-    let slow = Arc::new(Slow {
-        ids: vec![2],
-        delay: Duration::from_secs(30),
-        release: AtomicBool::new(false),
-    });
-    os_app::views::set_restrict_provider(&fx.app, Arc::new(Provider(slow.clone())));
-    let h = fx.open(tab(), json!(["Address"])).await;
-    let before = fx.rows(&h, 0, 500, json!([])).await;
-    let building = fx
-        .call(
-            "view.update",
-            json!({"viewId":h["viewId"],"spec":segment_spec()}),
-        )
-        .await;
-    assert_eq!(building["state"], "building");
-    assert!(building["total"].is_null());
-    let op = building["op"].clone();
-    assert_eq!(op["cancellable"], true, "{op}");
-    // Double buffer: the previous version stays readable while the build runs.
-    // The fastest of three reads counts: a single read can be delayed by a loaded machine.
-    let mut reads = Vec::new();
-    for _ in 0..3 {
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: UI-141
+    // spec: UI-142
+    #[tokio::test]
+    async fn slow_builds_run_as_cancellable_operations_and_cancel_restores_within_100ms() {
+        let fx = Fx::new();
+        let slow = Arc::new(Slow {
+            ids: vec![2],
+            delay: Duration::from_secs(30),
+            release: AtomicBool::new(false),
+        });
+        os_app::views::set_restrict_provider(&fx.app, Arc::new(Provider(slow.clone())));
+        let h = fx.open(tab(), json!(["Address"])).await;
+        let before = fx.rows(&h, 0, 500, json!([])).await;
+        let building = fx
+            .call(
+                "view.update",
+                json!({"viewId":h["viewId"],"spec":segment_spec()}),
+            )
+            .await;
+        assert_eq!(building["state"], "building");
+        assert!(building["total"].is_null());
+        let op = building["op"].clone();
+        assert_eq!(op["cancellable"], true, "{op}");
+        // Double buffer: the previous version stays readable while the build runs.
+        // The fastest of three reads counts: a single read can be delayed by a loaded machine.
+        let mut reads = Vec::new();
+        for _ in 0..3 {
+            let t = Instant::now();
+            assert_eq!(fx.rows(&h, 0, 500, json!([])).await, before);
+            reads.push(t.elapsed());
+        }
+        assert!(
+            reads.iter().min().unwrap() < &Duration::from_millis(100),
+            "{reads:?}"
+        );
         let t = Instant::now();
+        fx.call("op.cancel", json!({"opId":op["opId"]})).await;
+        let status = wait_op(&fx, &op).await;
+        let cancelled = t.elapsed();
+        assert_eq!(status.state, OpState::Cancelled, "{status:?}");
         assert_eq!(fx.rows(&h, 0, 500, json!([])).await, before);
-        reads.push(t.elapsed());
+        assert!(cancelled < Duration::from_millis(100), "{cancelled:?}");
+        slow.release.store(true, Ordering::SeqCst);
     }
-    assert!(
-        reads.iter().min().unwrap() < &Duration::from_millis(100),
-        "{reads:?}"
-    );
-    let t = Instant::now();
-    fx.call("op.cancel", json!({"opId":op["opId"]})).await;
-    let status = wait_op(&fx, &op).await;
-    let cancelled = t.elapsed();
-    assert_eq!(status.state, OpState::Cancelled, "{status:?}");
-    assert_eq!(fx.rows(&h, 0, 500, json!([])).await, before);
-    assert!(cancelled < Duration::from_millis(100), "{cancelled:?}");
-    slow.release.store(true, Ordering::SeqCst);
 }
 
 // spec: UI-141

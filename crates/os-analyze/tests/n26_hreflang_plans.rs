@@ -119,35 +119,41 @@ fn hreflang_relationship_filters_look_up_the_target_row_of_each_annotation() {
     }
 }
 
-// spec: UI-147 [P1]
-// spec: UI-145
-#[test]
-fn hreflang_tab_counts_of_a_crawl_without_annotations_scale_with_the_annotations() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = file(dir.path());
-    crawl(&file, 4_000);
-    let cfg = CrawlConfig::default();
-    let tab: Vec<_> = tabs::configured_for_file(&cfg, &file)
-        .into_iter()
-        .filter(|t| t.id == "Hreflang")
-        .collect();
-    let before = Instant::now();
-    let counts = filter_counts_in(&tab, &file, &cfg).unwrap();
-    let elapsed = before.elapsed();
-    let count = |f: &str| counts.iter().find(|c| c.filter == f).and_then(|c| c.count);
-    assert_eq!(count("All"), Some(2_000));
-    assert_eq!(count("Missing"), Some(2_000));
-    for filter in RELATIONSHIP_FILTERS {
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: UI-147 [P1]
+    // spec: UI-145
+    #[test]
+    fn hreflang_tab_counts_of_a_crawl_without_annotations_scale_with_the_annotations() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = file(dir.path());
+        crawl(&file, 4_000);
+        let cfg = CrawlConfig::default();
+        let tab: Vec<_> = tabs::configured_for_file(&cfg, &file)
+            .into_iter()
+            .filter(|t| t.id == "Hreflang")
+            .collect();
+        let before = Instant::now();
+        let counts = filter_counts_in(&tab, &file, &cfg).unwrap();
+        let elapsed = before.elapsed();
+        let count = |f: &str| counts.iter().find(|c| c.filter == f).and_then(|c| c.count);
+        assert_eq!(count("All"), Some(2_000));
+        assert_eq!(count("Missing"), Some(2_000));
+        for filter in RELATIONSHIP_FILTERS {
+            assert!(
+                count(filter).is_none_or(|n| n == 0),
+                "{filter}: {counts:#?}"
+            );
+        }
+        // UI-147: Overview/Issues complete within 5 s for 5 million URLs; one tab of 4 000 URLs must not
+        // cost whole seconds (before M2-N26: one scan of all URLs per page and relationship filter, 32.7 s in a
+        // debug build). The limit leaves room for slow CI runners; the plan test above is the deterministic guard.
         assert!(
-            count(filter).is_none_or(|n| n == 0),
-            "{filter}: {counts:#?}"
+            elapsed < Duration::from_secs(10),
+            "Hreflang-Zähler für 4 000 URLs: {elapsed:?}"
         );
     }
-    // UI-147: Overview/Issues complete within 5 s for 5 million URLs; one tab of 4 000 URLs must not
-    // cost whole seconds (before M2-N26: one scan of all URLs per page and relationship filter, 32.7 s in a
-    // debug build). The limit leaves room for slow CI runners; the plan test above is the deterministic guard.
-    assert!(
-        elapsed < Duration::from_secs(10),
-        "Hreflang-Zähler für 4 000 URLs: {elapsed:?}"
-    );
 }

@@ -135,46 +135,52 @@ async fn idle_connections_are_reused_and_bounded() {
     assert!(app.read_pool().idle_connections(&key("a")) <= 2);
 }
 
-// spec: UI-141
-#[tokio::test]
-async fn cancelling_interrupts_a_running_statement_within_100_ms() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = new_app(dir.path());
-    app.register_crawl(key("a"), make_crawl(dir.path(), "a.ospider"));
-    let mut samples = Vec::new();
-    for _ in 0..5 {
-        let token = CancelToken::new();
-        let pool = app.read_pool().clone();
-        let t2 = token.clone();
-        let job = tokio::spawn(async move {
-            pool.run_with(key("a"), t2, |file, _c| {
-                file.conn()
-                    .query_row(SLOW_SQL, [], |r| r.get::<_, i64>(0))
-                    .map_err(StoreError::from)
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: UI-141
+    #[tokio::test]
+    async fn cancelling_interrupts_a_running_statement_within_100_ms() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = new_app(dir.path());
+        app.register_crawl(key("a"), make_crawl(dir.path(), "a.ospider"));
+        let mut samples = Vec::new();
+        for _ in 0..5 {
+            let token = CancelToken::new();
+            let pool = app.read_pool().clone();
+            let t2 = token.clone();
+            let job = tokio::spawn(async move {
+                pool.run_with(key("a"), t2, |file, _c| {
+                    file.conn()
+                        .query_row(SLOW_SQL, [], |r| r.get::<_, i64>(0))
+                        .map_err(StoreError::from)
+                })
+                .await
+            });
+            // die Anweisung läuft schon
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert!(!job.is_finished(), "die Anweisung muss noch laufen");
+            let started = Instant::now();
+            token.cancel();
+            app.interrupt_hub().poke();
+            let err = job.await.unwrap().unwrap_err();
+            samples.push(started.elapsed());
+            assert_eq!(err.code, ErrorCode::Cancelled);
+        }
+        assert_cancel_latency(samples);
+        // die Verbindung ist danach weiter benutzbar
+        let one: i64 = app
+            .read_pool()
+            .run(key("a"), |f, _c| {
+                Ok(f.conn().query_row("SELECT 1", [], |r| r.get(0))?)
             })
             .await
-        });
-        // die Anweisung läuft schon
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(!job.is_finished(), "die Anweisung muss noch laufen");
-        let started = Instant::now();
-        token.cancel();
-        app.interrupt_hub().poke();
-        let err = job.await.unwrap().unwrap_err();
-        samples.push(started.elapsed());
-        assert_eq!(err.code, ErrorCode::Cancelled);
+            .unwrap();
+        assert_eq!(one, 1);
+        assert_eq!(app.interrupt_hub().active(), 0);
     }
-    assert_cancel_latency(samples);
-    // die Verbindung ist danach weiter benutzbar
-    let one: i64 = app
-        .read_pool()
-        .run(key("a"), |f, _c| {
-            Ok(f.conn().query_row("SELECT 1", [], |r| r.get(0))?)
-        })
-        .await
-        .unwrap();
-    assert_eq!(one, 1);
-    assert_eq!(app.interrupt_hub().active(), 0);
 }
 
 // spec: UI-141

@@ -4,6 +4,7 @@
 - Architektur und Crate-Zuständigkeiten: `docs/ARCHITECTURE.md`. Neue Crates nur nach Absprache mit dem Orchestrator.
 - Jede umgesetzte Funktion referenziert ihre Spec-ID im Test (`// spec: ONPAGE-012`) und hat mindestens einen Test gegen eine Fixture.
 - Vor Abgabe muss grün sein: `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`. Für die App zusätzlich `npm run -w apps/desktop typecheck && npm run -w apps/desktop test`.
+- **Zeitbudgets:** Ein Rust-Test, der eine gemessene Wanduhr-Dauer gegen eine feste Grenze prüft, steht im Modul `zeitbudget` seiner Datei (`mod zeitbudget { use super::*; … }`, Name und Spec-Tag unverändert) oder ist ein `#[ignore = "Benchmark …"]`; er läuft dann nicht im Hauptlauf (`-- --skip zeitbudget::`), sondern seriell ohne parallele Last (`scripts/ci/zeitbudget.sh --workspace`). Wartepunkte („wartet bis zu n, sonst Abbruch“) und Prüfungen in simulierter Zeit bleiben im Hauptlauf.
 - Abhängigkeiten nur mit Apache-2.0/MIT/BSD/ISC/Zlib/MPL-2.0-kompatibler Lizenz.
 - Plattformneutral bleiben: keine hartkodierten Pfadtrenner, `dirs`-Crate für Benutzerpfade, kein Shell-Aufruf.
 - Commits: klein, Präfix mit Bereich (`fetch:`, `parse:`, `ui:` …).

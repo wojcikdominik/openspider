@@ -1,0 +1,13 @@
+--- a/gate.sh	2026-11-30 12:14:51
++++ b/gate.sh	2026-11-30 12:14:51
+@@ -8,7 +8,9 @@
+ step PWINSTALL npx -w apps/desktop playwright install chromium webkit
+ step FMT cargo fmt --all --check
+ step CLIPPY cargo clippy --workspace --all-targets -- -D warnings
+-step WS cargo test --workspace --no-fail-fast
++step WS cargo test --workspace --no-fail-fast -- --skip zeitbudget::
++# Zeitbudget-Spur (fix-budget-lane): Wanduhr-Budgets einzeln, ohne parallele Last; Grenzen unverändert.
++step WSBUDGET scripts/ci/zeitbudget.sh --workspace
+ step TC npm run -w apps/desktop typecheck
+ step VT npm run -w apps/desktop test
+ step BRIDGE cargo build -p os-app --features e2e-bridge --bin os-app-bridge

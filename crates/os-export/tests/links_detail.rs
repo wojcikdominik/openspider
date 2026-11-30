@@ -152,38 +152,44 @@ async fn selection_of_three_urls_with_two_inlinks_each_gives_six_rows_in_list_or
     assert_eq!(again, rows);
 }
 
-// spec: OUT-021
-#[test]
-fn fifty_thousand_urls_are_streamed() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = new_file(dir.path(), "viele.ospider");
-    exec(
-        &file,
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000) \
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: OUT-021
+    #[test]
+    fn fifty_thousand_urls_are_streamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = new_file(dir.path(), "viele.ospider");
+        exec(
+            &file,
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000) \
          INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length, status_code) \
          SELECT i, 'https://site.test/p' || i, 'https://site.test/p' || i, 'https://site.test', 1, 'done', 'link', 0, 20, 200 FROM n",
-    );
-    exec(
-        &file,
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000) \
+        );
+        exec(
+            &file,
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000) \
          INSERT INTO links (id, source_id, target_id, target_raw, link_type, position, follow) \
          SELECT i, 1, i, '/p' || i, 'Hyperlink', i, 1 FROM n",
-    );
-    let urls: Vec<UrlId> = (1..=50_000).map(UrlId).collect();
-    let path = dir.path().join("viele.csv");
-    let t = Instant::now();
-    let info = export_detail(&file, DetailKind::Inlinks, &urls, &path, Format::Csv).unwrap();
-    assert_eq!(info.rows, 50_000);
-    assert!(t.elapsed().as_secs() < 60, "{:?}", t.elapsed());
-    let out = export_detail(
-        &file,
-        DetailKind::Outlinks,
-        &[UrlId(1)],
-        &dir.path().join("o.csv"),
-        Format::Csv,
-    )
-    .unwrap();
-    assert_eq!(out.rows, 50_000, "alle Verweise der Seite 1");
+        );
+        let urls: Vec<UrlId> = (1..=50_000).map(UrlId).collect();
+        let path = dir.path().join("viele.csv");
+        let t = Instant::now();
+        let info = export_detail(&file, DetailKind::Inlinks, &urls, &path, Format::Csv).unwrap();
+        assert_eq!(info.rows, 50_000);
+        assert!(t.elapsed().as_secs() < 60, "{:?}", t.elapsed());
+        let out = export_detail(
+            &file,
+            DetailKind::Outlinks,
+            &[UrlId(1)],
+            &dir.path().join("o.csv"),
+            Format::Csv,
+        )
+        .unwrap();
+        assert_eq!(out.rows, 50_000, "alle Verweise der Seite 1");
+    }
 }
 
 // spec: ONPAGE-192

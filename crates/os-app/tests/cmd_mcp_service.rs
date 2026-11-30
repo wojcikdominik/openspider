@@ -63,37 +63,77 @@ async fn persistent_permissions_and_markdown_share_the_tool_list() {
             .count()
     );
 }
-// spec: AGENT-002 [M2]
-// spec: OUT-285 [P1]
-#[tokio::test]
-async fn server_lifecycle_token_rotation_and_autostart() {
-    let home = tempfile::tempdir().unwrap();
-    let config = AppConfig::new(home.path());
-    let app = App::new(config.clone()).unwrap();
-    let hidden = call(&app, "mcp.token", json!({"reveal":false})).await;
-    assert!(hidden["value"].is_null());
-    let token = call(&app, "mcp.token", json!({"reveal":true})).await;
-    assert_eq!(token["value"].as_str().unwrap().len(), 64);
-    let changed = call(&app, "mcp.regenerateToken", json!({"reveal":true})).await;
-    assert_ne!(token["value"], changed["value"]);
-    let ready = call(&app, "mcp.start", json!({"port":0})).await;
-    assert_eq!(ready["kind"], "ready");
-    call(&app, "mcp.setAutostart", json!({"value":true})).await;
-    call(&app, "mcp.stop", Value::Null).await;
-    drop(app);
-    let app = App::new(config).unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        loop {
-            if call(&app, "mcp.status", Value::Null).await["kind"] == "ready" {
-                break;
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: AGENT-002 [M2]
+    // spec: OUT-285 [P1]
+    #[tokio::test]
+    async fn server_lifecycle_token_rotation_and_autostart() {
+        let home = tempfile::tempdir().unwrap();
+        let config = AppConfig::new(home.path());
+        let app = App::new(config.clone()).unwrap();
+        let hidden = call(&app, "mcp.token", json!({"reveal":false})).await;
+        assert!(hidden["value"].is_null());
+        let token = call(&app, "mcp.token", json!({"reveal":true})).await;
+        assert_eq!(token["value"].as_str().unwrap().len(), 64);
+        let changed = call(&app, "mcp.regenerateToken", json!({"reveal":true})).await;
+        assert_ne!(token["value"], changed["value"]);
+        let ready = call(&app, "mcp.start", json!({"port":0})).await;
+        assert_eq!(ready["kind"], "ready");
+        call(&app, "mcp.setAutostart", json!({"value":true})).await;
+        call(&app, "mcp.stop", Value::Null).await;
+        drop(app);
+        let app = App::new(config).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if call(&app, "mcp.status", Value::Null).await["kind"] == "ready" {
+                    break;
+                }
+                tokio::task::yield_now().await;
             }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
-    call(&app, "mcp.stop", Value::Null).await;
+        })
+        .await
+        .unwrap();
+        call(&app, "mcp.stop", Value::Null).await;
+    }
+
+    // spec: OUT-285 [P1]
+    #[tokio::test]
+    async fn occupied_autostart_port_emits_notice_and_stays_off() {
+        let home = tempfile::tempdir().unwrap();
+        let occupied = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let mut settings = os_mcp::McpSettings::default();
+        settings.http.autostart = true;
+        settings.http.port = Some(occupied.local_addr().unwrap().port());
+        os_mcp::settings::save(&home.path().join("mcp.toml"), &settings).unwrap();
+        let app = App::new(AppConfig::new(home.path())).unwrap();
+        let sink = std::sync::Arc::new(os_app::events::CollectingSink::new());
+        app.subscribe(os_app::WindowId("main".into()), sink.clone());
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let noticed = sink.take().iter().any(|event| match event {
+                    os_app::dto::UiEvent::Tick { tick } => {
+                        tick.notices.iter().any(|n| n.code == "mcp-start-failed")
+                    }
+                    _ => false,
+                });
+                if noticed {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(call(&app, "mcp.status", Value::Null).await["kind"], "off");
+    }
 }
+
 // Client-Konfigurationen (AGENT-043, Verbinden mit einem Klick): `tests/mcp_clients.rs`.
 // spec: AGENT-043 [P1]
 #[tokio::test]
@@ -315,37 +355,4 @@ async fn http_pause_resume_stop_fixture() {
         .await;
     assert_eq!(again.is_error, Some(true));
     assert!(again.structured_content.is_none());
-}
-
-// spec: OUT-285 [P1]
-#[tokio::test]
-async fn occupied_autostart_port_emits_notice_and_stays_off() {
-    let home = tempfile::tempdir().unwrap();
-    let occupied = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap();
-    let mut settings = os_mcp::McpSettings::default();
-    settings.http.autostart = true;
-    settings.http.port = Some(occupied.local_addr().unwrap().port());
-    os_mcp::settings::save(&home.path().join("mcp.toml"), &settings).unwrap();
-    let app = App::new(AppConfig::new(home.path())).unwrap();
-    let sink = std::sync::Arc::new(os_app::events::CollectingSink::new());
-    app.subscribe(os_app::WindowId("main".into()), sink.clone());
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        loop {
-            let noticed = sink.take().iter().any(|event| match event {
-                os_app::dto::UiEvent::Tick { tick } => {
-                    tick.notices.iter().any(|n| n.code == "mcp-start-failed")
-                }
-                _ => false,
-            });
-            if noticed {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(call(&app, "mcp.status", Value::Null).await["kind"], "off");
 }

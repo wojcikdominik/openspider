@@ -194,12 +194,18 @@ mod tests {
         assert!(RateLimiter::new(1000.0, clock).is_ok());
     }
 
-    // spec: CRAWL-113
-    #[tokio::test]
-    async fn first_request_is_not_delayed() {
-        let limiter = RateLimiter::new(0.5, Arc::new(os_model::SystemClock)).unwrap();
-        let t = StdInstant::now();
-        limiter.acquire().await;
-        assert!(t.elapsed() < Duration::from_millis(500));
+    /// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+    /// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+    mod zeitbudget {
+        use super::*;
+
+        // spec: CRAWL-113
+        #[tokio::test]
+        async fn first_request_is_not_delayed() {
+            let limiter = RateLimiter::new(0.5, Arc::new(os_model::SystemClock)).unwrap();
+            let t = StdInstant::now();
+            limiter.acquire().await;
+            assert!(t.elapsed() < Duration::from_millis(500));
+        }
     }
 }

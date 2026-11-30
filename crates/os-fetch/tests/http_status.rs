@@ -220,16 +220,22 @@ async fn last_modified_header_is_passed_through_raw() {
     assert_eq!(header(&invalid, "last-modified"), Some("gestern"));
 }
 
-// spec: CRAWL-022
-#[tokio::test]
-async fn redirect_response_time_covers_only_its_own_request() {
-    let site = TestSite::start("crawl-timing").await.unwrap();
-    let f = fetcher_with(Arc::new(SystemClock), |_| {});
-    // /r301 → /slow-800: die Zeile /r301 misst nur den eigenen Request (< 100 ms), nicht die Kette
-    let resp = expect_response(get(&f, url(&site, "/r301")).await);
-    assert_eq!(resp.status, 301);
-    assert_eq!(header(&resp, "location"), Some("/slow-800"));
-    assert!(resp.response_time_ms < 100, "{} ms", resp.response_time_ms);
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: CRAWL-022
+    #[tokio::test]
+    async fn redirect_response_time_covers_only_its_own_request() {
+        let site = TestSite::start("crawl-timing").await.unwrap();
+        let f = fetcher_with(Arc::new(SystemClock), |_| {});
+        // /r301 → /slow-800: die Zeile /r301 misst nur den eigenen Request (< 100 ms), nicht die Kette
+        let resp = expect_response(get(&f, url(&site, "/r301")).await);
+        assert_eq!(resp.status, 301);
+        assert_eq!(header(&resp, "location"), Some("/slow-800"));
+        assert!(resp.response_time_ms < 100, "{} ms", resp.response_time_ms);
+    }
 }
 
 // spec: CRAWL-022

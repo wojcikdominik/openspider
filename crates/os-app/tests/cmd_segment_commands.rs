@@ -133,50 +133,57 @@ async fn assignment_after(file: &CrawlFile, seq: u64) {
         "automatic segment assignment never completed after change_seq {seq}"
     );
 }
-// spec: UI-067 [P1]
-// spec: UI-020 [P1]
-// spec: CRAWL-134
-#[tokio::test]
-async fn sidebar_and_automatic_new_url_assignment_consume_saved_definitions() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = common::new_app(dir.path());
-    let file = setup(&app, dir.path());
-    call(
-        &app,
-        "segment.save",
-        json!({"segments":[definition("b","B","/b")]}),
-    )
-    .await;
-    let rows = call(&app, "sidebar.segments", json!({"view":"indexability"})).await;
-    assert_eq!(rows[0]["name"], "B");
-    assert_eq!(rows[0]["urls"], 1);
-    assert!(rows[1]["name"].is_null());
-    assert_eq!(rows[1]["urls"], 2);
-    file.conn().execute_batch("INSERT INTO urls(id,url,address,origin,is_internal,state,discovered_via,folder_depth,url_length) VALUES(4,'https://site.test/new/b','https://site.test/new/b','https://site.test',1,'done','link',0,28); UPDATE crawl_meta SET value=CAST(value AS INTEGER)+1 WHERE key='change_seq'").unwrap();
-    let saved = std::time::Instant::now();
-    let seq = change_seq(&file);
-    assignment_after(&file, seq).await;
-    let elapsed = saved.elapsed();
-    assert!(file
-        .conn()
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM url_segments WHERE url_id=4)",
-            [],
-            |r| r.get::<_, bool>(0)
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: UI-067 [P1]
+    // spec: UI-020 [P1]
+    // spec: CRAWL-134
+    #[tokio::test]
+    async fn sidebar_and_automatic_new_url_assignment_consume_saved_definitions() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = common::new_app(dir.path());
+        let file = setup(&app, dir.path());
+        call(
+            &app,
+            "segment.save",
+            json!({"segments":[definition("b","B","/b")]}),
         )
-        .unwrap());
-    // CRAWL-134: a new URL is assigned at most 1 s after it was saved.
-    assert!(
-        elapsed <= Duration::from_secs(1),
-        "automatic assignment took {elapsed:?}"
-    );
-    assert_eq!(
-        file.conn()
-            .query_row("SELECT COUNT(*) FROM urls", [], |r| r.get::<_, u64>(0))
-            .unwrap(),
-        4
-    );
+        .await;
+        let rows = call(&app, "sidebar.segments", json!({"view":"indexability"})).await;
+        assert_eq!(rows[0]["name"], "B");
+        assert_eq!(rows[0]["urls"], 1);
+        assert!(rows[1]["name"].is_null());
+        assert_eq!(rows[1]["urls"], 2);
+        file.conn().execute_batch("INSERT INTO urls(id,url,address,origin,is_internal,state,discovered_via,folder_depth,url_length) VALUES(4,'https://site.test/new/b','https://site.test/new/b','https://site.test',1,'done','link',0,28); UPDATE crawl_meta SET value=CAST(value AS INTEGER)+1 WHERE key='change_seq'").unwrap();
+        let saved = std::time::Instant::now();
+        let seq = change_seq(&file);
+        assignment_after(&file, seq).await;
+        let elapsed = saved.elapsed();
+        assert!(file
+            .conn()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM url_segments WHERE url_id=4)",
+                [],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap());
+        // CRAWL-134: a new URL is assigned at most 1 s after it was saved.
+        assert!(
+            elapsed <= Duration::from_secs(1),
+            "automatic assignment took {elapsed:?}"
+        );
+        assert_eq!(
+            file.conn()
+                .query_row("SELECT COUNT(*) FROM urls", [], |r| r.get::<_, u64>(0))
+                .unwrap(),
+            4
+        );
+    }
 }
+
 // spec: CRAWL-134
 #[tokio::test]
 async fn readonly_sessions_reject_changes_and_crawl_reopen_restores_rules() {

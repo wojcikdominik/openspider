@@ -225,16 +225,49 @@ fn multivalue_conditions_match_any_value_including_negative_operators() {
     let a = segments::preview(&file, &cfg, &Default::default()).unwrap();
     assert!(a.segments[0].contains(1));
 }
-// spec: CRAWL-134
-#[test]
-fn reassign_one_hundred_thousand_urls_within_spec_budget() {
-    let dir = tempfile::tempdir().unwrap();
-    let (_, file) = fixture::create(dir.path(), "budget.ospider", 14);
-    file.conn().execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100000) INSERT INTO urls(id,url,address,origin,is_internal,state,discovered_via,folder_depth,url_length) SELECT i,'https://site.test/blog/'||i,'https://site.test/blog/'||i,'https://site.test',1,'done','hyperlink',0,30 FROM n").unwrap();
-    let start = std::time::Instant::now();
-    let a = segments::reassign(&file, &cfg(), &Default::default()).unwrap();
-    assert_eq!(a.segments[0].len(), 100000);
-    assert!(start.elapsed().as_secs_f64() < 5.0, "{:?}", start.elapsed());
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: CRAWL-134
+    #[test]
+    fn reassign_one_hundred_thousand_urls_within_spec_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, file) = fixture::create(dir.path(), "budget.ospider", 14);
+        file.conn().execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100000) INSERT INTO urls(id,url,address,origin,is_internal,state,discovered_via,folder_depth,url_length) SELECT i,'https://site.test/blog/'||i,'https://site.test/blog/'||i,'https://site.test',1,'done','hyperlink',0,30 FROM n").unwrap();
+        let start = std::time::Instant::now();
+        let a = segments::reassign(&file, &cfg(), &Default::default()).unwrap();
+        assert_eq!(a.segments[0].len(), 100000);
+        assert!(start.elapsed().as_secs_f64() < 5.0, "{:?}", start.elapsed());
+    }
+
+    // spec: CRAWL-134
+    #[test]
+    fn headless_observer_assigns_new_urls_and_finishes_without_polling_feedback() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, file) = fixture::create(dir.path(), "observer.ospider", 14);
+        setup(&file);
+        file.set_config(&cfg()).unwrap();
+        let observer = segments::observe(path, Default::default()).unwrap();
+        let start = std::time::Instant::now();
+        loop {
+            if SegmentFilter::new("Blog").bitmap(&file).unwrap().len() == 2 {
+                break;
+            }
+            assert!(start.elapsed().as_secs_f64() < 1.0);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let first = segments::live_snapshot(&file, 0).unwrap().unwrap().sequence;
+        std::thread::sleep(std::time::Duration::from_millis(550));
+        let next = segments::live_snapshot(&file, 0).unwrap().unwrap().sequence;
+        assert_eq!(first, next);
+        drop(observer);
+        assert_eq!(
+            segments::live_snapshot(&file, 0).unwrap().unwrap().sequence,
+            next
+        );
+    }
 }
 
 // spec: CRAWL-134
@@ -373,33 +406,6 @@ fn issue_metrics_count_distinct_urls_when_multiple_issues_match() {
     assert_eq!(rows[0].issues["Issue"], 1);
     assert_eq!(rows[0].issues["High"], 1);
 }
-// spec: CRAWL-134
-#[test]
-fn headless_observer_assigns_new_urls_and_finishes_without_polling_feedback() {
-    let dir = tempfile::tempdir().unwrap();
-    let (path, file) = fixture::create(dir.path(), "observer.ospider", 14);
-    setup(&file);
-    file.set_config(&cfg()).unwrap();
-    let observer = segments::observe(path, Default::default()).unwrap();
-    let start = std::time::Instant::now();
-    loop {
-        if SegmentFilter::new("Blog").bitmap(&file).unwrap().len() == 2 {
-            break;
-        }
-        assert!(start.elapsed().as_secs_f64() < 1.0);
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let first = segments::live_snapshot(&file, 0).unwrap().unwrap().sequence;
-    std::thread::sleep(std::time::Duration::from_millis(550));
-    let next = segments::live_snapshot(&file, 0).unwrap().unwrap().sequence;
-    assert_eq!(first, next);
-    drop(observer);
-    assert_eq!(
-        segments::live_snapshot(&file, 0).unwrap().unwrap().sequence,
-        next
-    );
-}
-
 // spec: CRAWL-134
 #[test]
 fn readability_columns_bind_config_parameters_for_preview_and_saved_assignment() {

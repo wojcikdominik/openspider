@@ -1209,45 +1209,85 @@ mod tests {
         assert!(log.lock().unwrap().checkpoints >= 1, "Abschluss-Checkpoint");
     }
 
-    // spec: PERF-005
-    // spec: UI-018
-    // B4-LAGFIX2: Auf Anforderung schreibt ein untätiger Writer die gezählten Seiten sofort statt nach
-    // BATCH_MAX_WAIT; bei wartenden Nachrichten wird nichts angefordert, und die schwache Seite hält den
-    // Writer nach `finish` nicht offen.
-    #[tokio::test]
-    async fn an_idle_writer_writes_counted_pages_on_request_and_the_weak_side_keeps_nothing_open() {
-        let (s, log) = sink(Duration::ZERO, None);
-        let w = WriterThread::spawn(s);
-        let tx = w.sender();
-        let weak = tx.downgrade();
-        tx.send(page_batch(1)).await.unwrap();
-        let start = Instant::now();
-        while tx.tx.capacity() < tx.tx.max_capacity() {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-        assert!(weak.flush_if_idle().expect("idle writer").await);
-        assert!(start.elapsed() < BATCH_MAX_WAIT, "{:?}", start.elapsed());
-        assert_eq!(log.lock().unwrap().batches.len(), 1);
-        drop(tx);
-        let stats = w.finish().unwrap();
-        assert_eq!(stats.pages, 1);
-        assert!(weak.flush_if_idle().is_none(), "finished writer");
+    /// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+    /// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+    mod zeitbudget {
+        use super::*;
 
-        let (s, log) = sink(Duration::from_millis(300), None);
-        let w = WriterThread::spawn(s);
-        let tx = w.sender();
-        let weak = tx.downgrade();
-        tx.send(page_batch(BATCH_PAGES)).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        tx.send(page_batch(1)).await.unwrap();
-        assert!(
-            weak.flush_if_idle().is_none(),
-            "a waiting message keeps the group commit"
-        );
-        tx.flush().await.unwrap();
-        assert_eq!(log.lock().unwrap().batches.len(), 2);
-        drop(tx);
-        w.finish().unwrap();
+        // spec: PERF-005
+        // spec: UI-018
+        // B4-LAGFIX2: Auf Anforderung schreibt ein untätiger Writer die gezählten Seiten sofort statt nach
+        // BATCH_MAX_WAIT; bei wartenden Nachrichten wird nichts angefordert, und die schwache Seite hält den
+        // Writer nach `finish` nicht offen.
+        #[tokio::test]
+        async fn an_idle_writer_writes_counted_pages_on_request_and_the_weak_side_keeps_nothing_open(
+        ) {
+            let (s, log) = sink(Duration::ZERO, None);
+            let w = WriterThread::spawn(s);
+            let tx = w.sender();
+            let weak = tx.downgrade();
+            tx.send(page_batch(1)).await.unwrap();
+            let start = Instant::now();
+            while tx.tx.capacity() < tx.tx.max_capacity() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            assert!(weak.flush_if_idle().expect("idle writer").await);
+            assert!(start.elapsed() < BATCH_MAX_WAIT, "{:?}", start.elapsed());
+            assert_eq!(log.lock().unwrap().batches.len(), 1);
+            drop(tx);
+            let stats = w.finish().unwrap();
+            assert_eq!(stats.pages, 1);
+            assert!(weak.flush_if_idle().is_none(), "finished writer");
+
+            let (s, log) = sink(Duration::from_millis(300), None);
+            let w = WriterThread::spawn(s);
+            let tx = w.sender();
+            let weak = tx.downgrade();
+            tx.send(page_batch(BATCH_PAGES)).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            tx.send(page_batch(1)).await.unwrap();
+            assert!(
+                weak.flush_if_idle().is_none(),
+                "a waiting message keeps the group commit"
+            );
+            tx.flush().await.unwrap();
+            assert_eq!(log.lock().unwrap().batches.len(), 2);
+            drop(tx);
+            w.finish().unwrap();
+        }
+
+        // spec: PERF-005
+        #[tokio::test]
+        async fn a_backlog_remainder_is_written_without_flush_after_the_backlog_wait() {
+            let (s, log) = sink(Duration::from_millis(30), None);
+            let w = WriterThread::spawn(s);
+            let tx = w.sender();
+            for i in 0..40 {
+                tx.send(numbered_batch(i * 50 + 1, 50)).await.unwrap(); // 2 000 Seiten
+            }
+            let start = Instant::now();
+            loop {
+                let written: usize = log
+                    .lock()
+                    .unwrap()
+                    .batches
+                    .iter()
+                    .map(|b| b.pages.len())
+                    .sum();
+                if written == 2_000 {
+                    break;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(5),
+                    "nur {written} von 2 000 Seiten geschrieben"
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            // Spätestens nach der Sammelzeit des Gruppen-Commits plus dem Schreiben (mit Reserve für langsame Runner)
+            assert!(start.elapsed() < BATCH_MAX_WAIT_BACKLOG + Duration::from_secs(3));
+            drop(tx);
+            w.finish().unwrap();
+        }
     }
 
     #[tokio::test]
@@ -1315,39 +1355,6 @@ mod tests {
             .flat_map(|b| b.pages.iter().map(|p| p.url_id.0))
             .collect();
         assert_eq!(ids, (1..=total as i64).collect::<Vec<_>>());
-    }
-
-    // spec: PERF-005
-    #[tokio::test]
-    async fn a_backlog_remainder_is_written_without_flush_after_the_backlog_wait() {
-        let (s, log) = sink(Duration::from_millis(30), None);
-        let w = WriterThread::spawn(s);
-        let tx = w.sender();
-        for i in 0..40 {
-            tx.send(numbered_batch(i * 50 + 1, 50)).await.unwrap(); // 2 000 Seiten
-        }
-        let start = Instant::now();
-        loop {
-            let written: usize = log
-                .lock()
-                .unwrap()
-                .batches
-                .iter()
-                .map(|b| b.pages.len())
-                .sum();
-            if written == 2_000 {
-                break;
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(5),
-                "nur {written} von 2 000 Seiten geschrieben"
-            );
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        // Spätestens nach der Sammelzeit des Gruppen-Commits plus dem Schreiben (mit Reserve für langsame Runner)
-        assert!(start.elapsed() < BATCH_MAX_WAIT_BACKLOG + Duration::from_secs(3));
-        drop(tx);
-        w.finish().unwrap();
     }
 
     // Messzähler (M1-P33, Fable-Nacharbeit c), kein Spec-Tag: der größte Batch in Seiten und der Speicher des
