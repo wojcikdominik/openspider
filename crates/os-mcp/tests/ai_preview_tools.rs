@@ -410,7 +410,10 @@ fn list_catalog_follows_the_switch_in_every_kind_and_message() {
         } else {
             assert_no_ai("list_catalog", &all);
             let err = ai_tab.unwrap_err().to_string();
-            assert_no_ai("list_catalog columns", &err.replace("AI Search\"", "<TAB>\""));
+            assert_no_ai(
+                "list_catalog columns",
+                &err.replace("AI Search\"", "<TAB>\""),
+            );
         }
     }
 }

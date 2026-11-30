@@ -104,7 +104,9 @@ async fn the_comparison_sidebar_hides_ai_issues_while_the_switch_is_off() {
         let issues = ai_rows(&v["comparison"]["issues"]);
         if on {
             assert!(
-                issues.iter().any(|r| r.contains("AI Search") && r.contains("Invalid llms.txt")),
+                issues
+                    .iter()
+                    .any(|r| r.contains("AI Search") && r.contains("Invalid llms.txt")),
                 "{issues:?}"
             );
         } else {
