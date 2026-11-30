@@ -54,7 +54,10 @@ jobs:
     runs-on: ubuntu-latest
     # 25.11.2026: 60 statt 45 min. Der Schritt „Rust-Tests“ brauchte zuletzt allein 39–41 min (Läufe 45525004706 grün mit
     # 39 min Jobzeit, 45564571196 und 45566403349 im vitest-Schritt am Job-Limit abgebrochen). Testbudgets bleiben (K2-63).
-    timeout-minutes: 60
+    # 30.11.2026: 90 statt 60 min (Ja des Nutzers). In 5 von 8 main-Läufen endete der Job am Limit (u. a. 46444475877:
+    # 14 min Bau, danach 698 Testprogramme mit 41,6 min und noch nicht fertig, kein roter Test); die Zeitbudget-Spur
+    # hängt einen seriellen Durchgang an. Testbudgets bleiben (K2-63).
+    timeout-minutes: 90
     # 04.11.2026 (Läufe 41807021445, 41826776086): Workspace-Testbau lief trotz line-tables-only voll
     # (ld „Bus error“, „No space left on device“). Wie ci.yml ohne Debuginfo bauen.
     env:
