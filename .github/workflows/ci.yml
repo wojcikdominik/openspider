@@ -291,7 +291,7 @@ jobs:
       - name: "Rust tests, Teil 2 (macOS)"
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 45
-        run: cargo test --workspace --locked --no-fail-fast --exclude os-app -- --skip zeitbudget::
+        run: "cargo test --workspace --locked --no-fail-fast --exclude os-app -- --skip zeitbudget::"
 
       - name: "Rust Zeitbudgets, Teil 2 (macOS)"
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -450,7 +450,7 @@ jobs:
         run: cargo test --locked --no-run -p os-analyze -p os-app -p os-export -p os-ai
       - name: Rust tests
         timeout-minutes: 50
-        run: cargo test --locked --no-fail-fast -p os-analyze -p os-app -p os-export -p os-ai -- --skip zeitbudget::
+        run: "cargo test --locked --no-fail-fast -p os-analyze -p os-app -p os-export -p os-ai -- --skip zeitbudget::"
       # Zeitbudget-Spur wie im Job `ci` (fix-budget-lane): nur die Budget-Tests, seriell, gleiche Paketauswahl.
       - name: Rust Zeitbudgets
         if: ${{ !cancelled() }}
