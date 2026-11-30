@@ -11,6 +11,8 @@ export interface AppFixture {
   mode: TransportMode;
   /** Öffnet ein Fenster der App: `main`, `settings` oder die Harness-Szene. */
   open(page: Page, target: "main" | "settings" | { harness: string; params?: Record<string, string> }, params?: Record<string, string>): Promise<void>;
+  /** Bisher gesammelte stderr-Ausgabe der Bridge dieses Tests (leer ohne Bridge); nur für Fehlerdiagnosen. */
+  bridgeLog(): string;
 }
 
 interface Worker {
@@ -63,6 +65,7 @@ export const test = base.extend<{ app: AppFixture; freshState: boolean }, { work
     };
     await use({
       mode,
+      bridgeLog: () => bridge?.stderr?.() ?? "",
       async open(page, target, params) {
         if (target === "main") await page.goto(`/?${query(params)}`);
         else if (target === "settings") await page.goto(`/settings.html?${query(params)}`);

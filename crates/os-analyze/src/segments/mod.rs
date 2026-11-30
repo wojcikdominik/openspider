@@ -171,6 +171,20 @@ pub fn saved_config(file: &CrawlFile) -> Result<CrawlConfig, SegmentError> {
     }
     Ok(cfg)
 }
+/// Weichen die Regeln der Konfiguration der Datei von den Definitionen der letzten Zuordnung ab (etwa direkt nach
+/// `config.set`, bevor die Live-Zuordnung läuft)? Dann liest ein Verbraucher, der die zum Aufruf gespeicherte Regel
+/// zeigen soll, erst nach [`refresh_current`].
+pub fn rules_changed(file: &CrawlFile) -> Result<bool, SegmentError> {
+    let current = file.config()?.segments;
+    Ok(match file.get_meta("segments.definitions")? {
+        Some(json) => {
+            serde_json::from_str::<os_model::config::SegmentsConfig>(&json)
+                .map_err(|e| SegmentError::Evaluation(e.to_string()))?
+                != current
+        }
+        None => !current.list.is_empty(),
+    })
+}
 
 /// `None` is the explicit "No segment" filter; absence of this source means all URLs.
 #[derive(Debug, Clone)]
@@ -221,24 +235,38 @@ pub fn columns(cfg: &CrawlConfig) -> Vec<ColumnDef> {
     vec![ColumnDef::new("Segment", "(SELECT json_extract(d.value,'$.name') FROM url_segments sg, json_each((SELECT value FROM crawl_meta WHERE key='segments.definitions'),'$.list') d WHERE sg.url_id=u.id AND sg.segment_id=CAST(d.key AS INTEGER) LIMIT 1)", ColumnKind::Text, true)]
 }
 
-/// A savepoint also protects callers that already own a transaction.
+/// Zuordnung liest erst (Regeln auswerten) und schreibt dann. Ohne laufende Transaktion daher `BEGIN IMMEDIATE`: Eine
+/// verzögerte Transaktion (früher ein äußerster `SAVEPOINT`) bekäme beim Hochstufen auf Schreiben sofort `SQLITE_BUSY`
+/// (der Busy-Timeout wirkt dort nicht), solange eine andere Verbindung die Schreibsperre hält – nach dem Crawl etwa die
+/// Analyse-Arbeiter (CRAWL-141) oder die WAL-Rückführung (CRAWL-126) –, und `SQLITE_BUSY_SNAPSHOT`, wenn eine andere
+/// Verbindung seit dem Lesen veröffentlicht hat. So wartet die Schreibstelle im Busy-Timeout ihrer Verbindung.
+/// Besitzt der Aufrufer bereits eine Transaktion (`save`), schützt ein Savepoint darin; sie muss dann selbst
+/// `BEGIN IMMEDIATE` sein oder bereits geschrieben haben.
 struct AssignmentTransaction<'a> {
     file: &'a CrawlFile,
+    savepoint: bool,
     committed: bool,
 }
 impl<'a> AssignmentTransaction<'a> {
     fn start(file: &'a CrawlFile) -> Result<Self, SegmentError> {
-        file.conn()
-            .execute_batch("SAVEPOINT os_segment_assignment")?;
+        let savepoint = !file.conn().is_autocommit();
+        file.conn().execute_batch(if savepoint {
+            "SAVEPOINT os_segment_assignment"
+        } else {
+            "BEGIN IMMEDIATE"
+        })?;
         Ok(Self {
             file,
+            savepoint,
             committed: false,
         })
     }
     fn commit(mut self) -> Result<(), SegmentError> {
-        self.file
-            .conn()
-            .execute_batch("RELEASE os_segment_assignment")?;
+        self.file.conn().execute_batch(if self.savepoint {
+            "RELEASE os_segment_assignment"
+        } else {
+            "COMMIT"
+        })?;
         self.committed = true;
         Ok(())
     }
@@ -246,10 +274,11 @@ impl<'a> AssignmentTransaction<'a> {
 impl Drop for AssignmentTransaction<'_> {
     fn drop(&mut self) {
         if !self.committed {
-            let _ = self
-                .file
-                .conn()
-                .execute_batch("ROLLBACK TO os_segment_assignment; RELEASE os_segment_assignment");
+            let _ = self.file.conn().execute_batch(if self.savepoint {
+                "ROLLBACK TO os_segment_assignment; RELEASE os_segment_assignment"
+            } else {
+                "ROLLBACK"
+            });
         }
     }
 }
