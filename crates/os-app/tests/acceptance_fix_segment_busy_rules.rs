@@ -4,12 +4,14 @@
 //! Regel, und die Konfiguration enthält danach die neue Regel (Auslegung des Orchestrators, 30.11.2026); Zuordnung,
 //! Definitionen und Konfiguration sind in einem Schnappschuss stimmig.
 //!
-//! Fixture `tests/fixtures/acceptance-fix-segment-busy/shop.sql`. Der Busy-Handler sitzt auf der Verbindung der
-//! Schreibwarteschlange der App (über `WriteQueue::submit_file`) und lässt den Wartenden erst wieder versuchen, wenn die
-//! zweite Verbindung alle Schreibschritte festgeschrieben hat.
+//! Fixture `tests/fixtures/acceptance-fix-segment-busy/shop.sql`. Der Busy-Handler (Tor) sitzt auf der Verbindung der
+//! Schreibwarteschlange der App und lässt den Wartenden erst wieder versuchen, wenn die zweite Verbindung alle
+//! Schreibschritte festgeschrieben hat (`acceptance_fix_segment_busy_rules_gate`). Entfernt die App das Tor vor dem
+//! Aufruf (Speichern von View-Fakten), ist das nachgewiesen und der Versuch wird frisch wiederholt (höchstens drei).
 // acceptance: independent
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
 
+mod acceptance_fix_segment_busy_rules_gate;
 #[path = "runtime_common.rs"]
 mod common;
 #[path = "../../os-analyze/tests/acceptance_fix_segment_busy_rules_support/mod.rs"]
@@ -19,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use acceptance_fix_segment_busy_rules_gate as wq;
 use os_app::dto::OpState;
 use os_app::pool::CrawlKey;
 use os_app::runtime::sessions::SessionInfo;
@@ -26,6 +29,10 @@ use os_app::{App, CallCtx, CmdError, WindowId};
 use os_model::{CrawlConfig, CrawlState};
 use serde_json::{json, Value};
 use support::*;
+use wq::{gated, Attempt};
+
+/// Höchstzahl der Versuche, falls die App das Tor vor dem Aufruf entfernt.
+const ATTEMPTS: usize = 3;
 
 const KEY: &str = "fix-segment-busy-rules";
 
@@ -90,30 +97,6 @@ async fn setup(dir: &Path) -> (App, PathBuf) {
     (app, path)
 }
 
-/// Busy-Handler auf der Verbindung der Schreibwarteschlange.
-async fn gate_on_write_queue(app: &App) -> Arc<Gate> {
-    app.write_queue()
-        .submit_file(&key(), |f| Ok(install_gate(f.conn())))
-        .await
-        .unwrap()
-}
-
-async fn sidebar(app: &App) -> std::collections::BTreeMap<Option<String>, u64> {
-    let rows = call(app, "sidebar.segments", json!({ "view": "indexability" }))
-        .await
-        .unwrap_or_else(|e| panic!("sidebar.segments: {e:?}"));
-    rows.as_array()
-        .unwrap()
-        .iter()
-        .map(|r| {
-            (
-                r["name"].as_str().map(String::from),
-                r["urls"].as_u64().unwrap(),
-            )
-        })
-        .collect()
-}
-
 fn counts(pairs: &[(Option<&str>, u64)]) -> std::collections::BTreeMap<Option<String>, u64> {
     pairs
         .iter()
@@ -127,17 +110,27 @@ async fn join<T: Send + 'static>(h: std::thread::JoinHandle<T>) -> T {
         .unwrap()
 }
 
-/// `segment.reassign`, während die zweite Verbindung `writer` ausführt; danach gilt `want`.
-async fn reassign_under(writer: Writer, want: &[(&str, &str)], what: &str) {
-    let dir = tempfile::tempdir().unwrap();
-    let (app, path) = setup(dir.path()).await;
-    let gate = gate_on_write_queue(&app).await;
-    let holder = hold(&path, writer, gate.clone());
-    let result = outcome(&app, "segment.reassign", Value::Null).await;
-    gate.finish();
-    join(holder).await;
-    result.unwrap_or_else(|e| panic!("{what}: segment.reassign: {e:?}"));
-    assert_rules(&path, want, what);
+/// `segment.reassign`, während die zweite Verbindung `writer()` ausführt; danach gilt `want`.
+async fn reassign_under(writer: impl Fn() -> Writer, want: &[(&str, &str)], what: &str) {
+    for attempt in 1..=ATTEMPTS {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, path) = setup(dir.path()).await;
+        let call = outcome(&app, "segment.reassign", Value::Null);
+        match gated(&app, &key(), &path, writer(), call).await {
+            Attempt::GateLost => {
+                println!(
+                    "{what}, Versuch {attempt}: Tor vor dem Aufruf entfernt, Versuch ungültig"
+                );
+                continue;
+            }
+            Attempt::Valid(result, _) => {
+                result.unwrap_or_else(|e| panic!("{what}: segment.reassign: {e:?}"));
+            }
+        }
+        assert_rules(&path, want, what);
+        return;
+    }
+    panic!("{what}: in {ATTEMPTS} Versuchen wurde das Tor jedes Mal vor dem Aufruf entfernt");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -146,7 +139,7 @@ async fn reassign_under(writer: Writer, want: &[(&str, &str)], what: &str) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reassign_uses_the_rule_committed_while_it_waited() {
     reassign_under(
-        Writer::in_lock(|f| write_rules(f, vec![segment("Shop", "/blog/")])),
+        || Writer::in_lock(|f| write_rules(f, vec![segment("Shop", "/blog/")])),
         &[("Shop", "/blog/")],
         "segment.reassign",
     )
@@ -157,7 +150,7 @@ async fn reassign_uses_the_rule_committed_while_it_waited() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reassign_after_the_rule_was_removed_while_it_waited() {
     reassign_under(
-        Writer::in_lock(|f| write_rules(f, Vec::new())),
+        || Writer::in_lock(|f| write_rules(f, Vec::new())),
         &[],
         "Regel entfernt",
     )
@@ -168,7 +161,7 @@ async fn reassign_after_the_rule_was_removed_while_it_waited() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reassign_after_two_changes_while_it_waited_uses_the_last() {
     reassign_under(
-        Writer {
+        || Writer {
             before: Box::new(|_| {}),
             in_lock: Box::new(|f| write_rules(f, vec![segment("Shop", "/kategorie/")])),
             after: Box::new(|f| write_rules(f, vec![segment("Shop", "/blog/")])),
@@ -182,54 +175,75 @@ async fn reassign_after_two_changes_while_it_waited_uses_the_last() {
 // spec: CRAWL-134
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sidebar_stale_at_call_uses_the_rule_committed_while_it_waited() {
-    let dir = tempfile::tempdir().unwrap();
-    let (app, path) = setup(dir.path()).await;
-    // B festgeschrieben (Zuordnung veraltet), unmittelbar danach hält die zweite Verbindung die Sperre und schreibt C.
-    let gate = gate_on_write_queue(&app).await;
-    let holder = hold(
-        &path,
-        Writer {
+    for attempt in 1..=ATTEMPTS {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, path) = setup(dir.path()).await;
+        // B festgeschrieben (Zuordnung veraltet), unmittelbar danach hält die zweite Verbindung die Sperre und schreibt C.
+        let writer = Writer {
             before: Box::new(|f| write_rules(f, vec![segment("Shop", "/kategorie/")])),
             in_lock: Box::new(|f| write_rules(f, vec![segment("Shop", "/blog/")])),
             after: Box::new(|_| {}),
-        },
-        gate.clone(),
-    );
-    let side = sidebar(&app).await;
-    gate.finish();
-    join(holder).await;
-    assert_eq!(
-        side,
-        counts(&[(Some("Shop"), 10), (None, 52)]),
-        "Zähler nach C"
-    );
-    assert_rules(&path, &[("Shop", "/blog/")], "Seitenleiste nach dem Warten");
+        };
+        let call = call(&app, "sidebar.segments", json!({ "view": "indexability" }));
+        let rows = match gated(&app, &key(), &path, writer, call).await {
+            Attempt::GateLost => {
+                println!("Versuch {attempt}: Tor vor dem Aufruf entfernt, Versuch ungültig");
+                continue;
+            }
+            Attempt::Valid(result, _) => {
+                result.unwrap_or_else(|e| panic!("sidebar.segments: {e:?}"))
+            }
+        };
+        let side: std::collections::BTreeMap<Option<String>, u64> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["name"].as_str().map(String::from),
+                    r["urls"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            side,
+            counts(&[(Some("Shop"), 10), (None, 52)]),
+            "Zähler nach C"
+        );
+        assert_rules(&path, &[("Shop", "/blog/")], "Seitenleiste nach dem Warten");
+        return;
+    }
+    panic!("in {ATTEMPTS} Versuchen wurde das Tor jedes Mal vor dem Aufruf entfernt");
 }
 
 // spec: CRAWL-134
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn segment_save_while_another_rule_is_committed_is_consistent() {
-    let dir = tempfile::tempdir().unwrap();
-    let (app, path) = setup(dir.path()).await;
     // Zwei Speicherungen treffen zusammen; die Spec regelt nicht, welche gilt (Bericht, Unklarheit). Geprüft: die
     // Speicherung des Nutzers gelingt nach dem Warten und ist danach in Konfiguration, Definitionen und Zuordnung stimmig.
-    let gate = gate_on_write_queue(&app).await;
-    let holder = hold(
-        &path,
-        Writer::in_lock(|f| write_rules(f, vec![segment("Shop", "/blog/")])),
-        gate.clone(),
-    );
-    let result = call(
-        &app,
-        "segment.save",
-        json!({ "segments": [definition("Shop", "/kategorie/")] }),
-    )
-    .await;
-    gate.finish();
-    let waited = join(holder).await;
-    result.unwrap_or_else(|e| panic!("segment.save: {e:?}"));
-    assert!(waited, "die Speicherung hat gewartet");
-    assert_rules(&path, &[("Shop", "/kategorie/")], "Speicherung des Nutzers");
+    for attempt in 1..=ATTEMPTS {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, path) = setup(dir.path()).await;
+        let writer = Writer::in_lock(|f| write_rules(f, vec![segment("Shop", "/blog/")]));
+        let save = call(
+            &app,
+            "segment.save",
+            json!({ "segments": [definition("Shop", "/kategorie/")] }),
+        );
+        match gated(&app, &key(), &path, writer, save).await {
+            Attempt::GateLost => {
+                println!("Versuch {attempt}: Tor vor dem Aufruf entfernt, Versuch ungültig");
+                continue;
+            }
+            Attempt::Valid(result, waited) => {
+                result.unwrap_or_else(|e| panic!("segment.save: {e:?}"));
+                assert!(waited, "die Speicherung hat gewartet");
+            }
+        }
+        assert_rules(&path, &[("Shop", "/kategorie/")], "Speicherung des Nutzers");
+        return;
+    }
+    panic!("in {ATTEMPTS} Versuchen wurde das Tor jedes Mal vor dem Aufruf entfernt");
 }
 
 // spec: CRAWL-134
@@ -256,8 +270,8 @@ async fn live_assignment_attempt() -> bool {
     let (app, path) = setup(dir.path()).await;
     // B festgeschrieben (die Live-Zuordnung der App wird damit tätig), unmittelbar danach hält die zweite Verbindung die
     // Sperre mit C. Kein Command: der Wartende ist der Auftrag der Live-Zuordnung in der Schreibwarteschlange.
-    let gate = gate_on_write_queue(&app).await;
-    let holder = hold(
+    let gate = wq::install(&app, &key()).await;
+    let holder = wq::hold(
         &path,
         Writer {
             before: Box::new(|f| write_rules(f, vec![segment("Shop", "/kategorie/")])),
@@ -266,7 +280,8 @@ async fn live_assignment_attempt() -> bool {
         },
         gate.clone(),
     );
-    // Wartet die Live-Zuordnung nicht binnen 5 s an der Sperre, gibt die zweite Verbindung frei.
+    // Wartet die Live-Zuordnung nicht binnen 5 s an der Sperre (Auftrag vor der Sperre oder Tor von der App entfernt),
+    // gibt die zweite Verbindung frei; der Versuch zählt dann nicht.
     let guard = gate.clone();
     let watchdog = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(5)).await;
