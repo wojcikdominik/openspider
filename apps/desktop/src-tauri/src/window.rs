@@ -17,6 +17,81 @@ use tauri::{AppHandle, Emitter, Listener, Manager, Runtime, Window, WindowEvent}
 
 /// Label des Hauptfensters.
 pub const MAIN_WINDOW: &str = "main";
+/// Label des Einstellungsfensters.
+pub const SETTINGS_WINDOW: &str = os_app::commands::ai_consent::SETTINGS_WINDOW;
+/// Fragt das Einstellungsfenster nach dem Absetzen offener Einstellungsänderungen (eigener Name: ein globaler
+/// JS-Listener empfängt jedes Ereignis, auch eines an ein anderes Fenster).
+pub const FLUSH_SETTINGS_EVENT: &str = "os:flush-settings";
+/// Meldung des Einstellungsfensters, dass sein Listener für [`FLUSH_SETTINGS_EVENT`] steht.
+pub const SETTINGS_FLUSH_READY_EVENT: &str = "os:settings-flush-ready";
+
+/// UI-125 (Nachtrag 29.11.2026): Zustand des Schließens des Einstellungsfensters.
+#[derive(Default)]
+pub struct SettingsFlush {
+    /// Das aktuelle Einstellungsfenster hat gemeldet, dass sein Listener steht.
+    ready: AtomicBool,
+    /// Zählt Schließvorgänge; nur der letzte darf das (versteckte) Fenster zerstören.
+    closing: AtomicU64,
+}
+
+/// Verwaltet [`SettingsFlush`] und hört auf [`SETTINGS_FLUSH_READY_EVENT`] (einmal beim Start der Hülle).
+pub fn install_settings_flush<R: Runtime>(handle: &AppHandle<R>) {
+    handle.manage(SettingsFlush::default());
+    let state_handle = handle.clone();
+    handle.listen_any(SETTINGS_FLUSH_READY_EVENT, move |_| {
+        if let Some(state) = state_handle.try_state::<SettingsFlush>() {
+            state.ready.store(true, Ordering::SeqCst);
+        }
+    });
+}
+
+fn settings_ready<R: Runtime>(handle: &AppHandle<R>) -> bool {
+    handle
+        .try_state::<SettingsFlush>()
+        .is_some_and(|state| state.ready.load(Ordering::SeqCst))
+}
+
+/// Wie [`flush_settings`], aber nur, wenn das Einstellungsfenster bereit gemeldet hat; sonst sofort `true` (dann gibt es
+/// niemanden, der antworten könnte, und wartende Änderungen gehen über `pagehide` an den Kern).
+#[doc(hidden)]
+pub async fn flush_settings_if_ready<R: Runtime>(handle: &AppHandle<R>) -> bool {
+    if !settings_ready(handle) {
+        return true;
+    }
+    flush_settings(handle).await
+}
+
+/// UI-125: Schließen des Einstellungsfensters. Es wird sofort unsichtbar; nach dem Absetzen offener Änderungen wird es
+/// zerstört, sofern es dann noch unsichtbar ist und kein späteres Schließen läuft (Wiederöffnen hält es am Leben).
+#[doc(hidden)]
+pub fn close_settings<R: Runtime>(
+    handle: &AppHandle<R>,
+) -> Option<tauri::async_runtime::JoinHandle<()>> {
+    let window = handle.get_webview_window(SETTINGS_WINDOW)?;
+    let ticket = handle
+        .try_state::<SettingsFlush>()
+        .map(|state| state.closing.fetch_add(1, Ordering::SeqCst) + 1);
+    // Ohne Verstecken (Fehler der Plattform) wird am Ende ohne Sichtbarkeitsprüfung zerstört.
+    let hidden = window.hide().is_ok();
+    let handle = handle.clone();
+    Some(tauri::async_runtime::spawn(async move {
+        flush_settings_if_ready(&handle).await;
+        let latest = handle
+            .try_state::<SettingsFlush>()
+            .map(|state| state.closing.load(Ordering::SeqCst));
+        if let Some(w) = handle.get_webview_window(SETTINGS_WINDOW) {
+            if settings_close_destroys(latest == ticket, hidden, w.is_visible().unwrap_or(true)) {
+                let _ = w.destroy();
+            }
+        }
+    }))
+}
+
+/// Darf ein Schließvorgang das Einstellungsfenster am Ende zerstören? Nur der letzte Vorgang, und nur, wenn das Fenster
+/// noch unsichtbar ist (wieder geöffnet → bleibt); ließ es sich nicht verstecken, wird ohne Prüfung zerstört.
+fn settings_close_destroys(latest_close: bool, hidden: bool, visible: bool) -> bool {
+    latest_close && (!hidden || !visible)
+}
 
 /// Merker, dass der Prozess nach `request_quit` kontrolliert beendet wird.
 #[derive(Clone, Default)]
@@ -63,7 +138,18 @@ pub fn on_window_event<R: Runtime>(
                 request_quit(app.clone(), window.app_handle().clone(), quitting.clone());
             }
         }
+        WindowEvent::CloseRequested { api, .. } if window.label() == SETTINGS_WINDOW => {
+            // UI-125/OUT-222 (fix-e2e-races): a setting confirmed in the window may still wait for an earlier write; the
+            // window disappears at once and is destroyed once its writes are answered (at most 3 s).
+            api.prevent_close();
+            close_settings(window.app_handle());
+        }
         WindowEvent::Destroyed => {
+            if window.label() == SETTINGS_WINDOW {
+                if let Some(state) = window.app_handle().try_state::<SettingsFlush>() {
+                    state.ready.store(false, Ordering::SeqCst);
+                }
+            }
             app.window_closed(&WindowId(window.label().to_string()));
         }
         _ => {}
@@ -72,7 +158,7 @@ pub fn on_window_event<R: Runtime>(
 
 /// Hauptfenster (Crawl-Fenster): weder das Einstellungsfenster noch ein Visualisierungsfenster (`viz-…`).
 fn is_main_window(label: &str) -> bool {
-    label != os_app::commands::ai_consent::SETTINGS_WINDOW && !label.starts_with("viz")
+    label != SETTINGS_WINDOW && !label.starts_with("viz")
 }
 
 fn report_visibility<R: Runtime>(app: &App, window: &Window<R>) {
@@ -86,6 +172,8 @@ pub fn request_quit<R: Runtime>(app: App, handle: AppHandle<R>, quitting: Quitti
         return;
     }
     tauri::async_runtime::spawn(async move {
+        // Settings changed just before quitting reach the core first; a silent settings window does not block quitting.
+        flush_settings_if_ready(&handle).await;
         if !flush_frontend(&handle).await {
             quitting.pending.store(false, Ordering::SeqCst);
             focus_main(&handle);
@@ -123,8 +211,19 @@ pub fn focus_main<R: Runtime>(handle: &AppHandle<R>) {
 /// siehe `build.rs`); die Hülle ruft die Funktion nur in diesem Modul auf.
 #[doc(hidden)]
 pub async fn flush_frontend<R: Runtime>(handle: &AppHandle<R>) -> bool {
+    flush_window(handle, MAIN_WINDOW, "os:flush-ui-state").await
+}
+
+/// UI-125/OUT-222 (fix-e2e-races): the settings window sends its pending setting writes and answers once the core has
+/// confirmed them. `true` without a settings window.
+#[doc(hidden)]
+pub async fn flush_settings<R: Runtime>(handle: &AppHandle<R>) -> bool {
+    flush_window(handle, SETTINGS_WINDOW, FLUSH_SETTINGS_EVENT).await
+}
+
+async fn flush_window<R: Runtime>(handle: &AppHandle<R>, label: &str, event: &str) -> bool {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    if handle.get_webview_window(MAIN_WINDOW).is_none() {
+    if handle.get_webview_window(label).is_none() {
         return true;
     }
     let reply = format!(
@@ -135,9 +234,7 @@ pub async fn flush_frontend<R: Runtime>(handle: &AppHandle<R>) -> bool {
     let listener = handle.once(reply.clone(), move |event| {
         let _ = send.send(event.payload() == "true");
     });
-    let sent = handle
-        .emit_to(MAIN_WINDOW, "os:flush-ui-state", reply)
-        .is_ok();
+    let sent = handle.emit_to(label, event, reply).is_ok();
     let saved = if sent {
         tokio::time::timeout(std::time::Duration::from_secs(3), receive)
             .await
@@ -149,6 +246,33 @@ pub async fn flush_frontend<R: Runtime>(handle: &AppHandle<R>) -> bool {
     };
     handle.unlisten(listener);
     saved
+}
+
+#[cfg(test)]
+mod settings_close_tests {
+    use super::settings_close_destroys;
+
+    // spec: UI-125
+    // Nachtrag 29.11.2026, Nacharbeit fix-e2e-races: Wiederöffnen während des Wartens lässt das Fenster bestehen.
+    #[test]
+    fn reopening_or_a_later_close_keeps_the_settings_window() {
+        assert!(
+            settings_close_destroys(true, true, false),
+            "still hidden: destroy"
+        );
+        assert!(
+            !settings_close_destroys(true, true, true),
+            "reopened meanwhile: keep"
+        );
+        assert!(
+            !settings_close_destroys(false, true, false),
+            "a later close owns the window"
+        );
+        assert!(
+            settings_close_destroys(true, false, true),
+            "could not hide: close as before"
+        );
+    }
 }
 
 #[cfg(test)]
