@@ -1,7 +1,8 @@
 //! Fragenbibliothek, Benutzerfragen und Versionierung (AI-031).
 //!
-//! * Systemfragen liegen als `*.question.json` unter `resources/ai/questions/` (Inhalte: M4-D03) und sind
-//!   schreibgeschützt; „Bearbeiten“ erzeugt eine Benutzerkopie mit Suffix `-custom` ([`Library::edit_copy`]).
+//! * Systemfragen liegen als `*.question.json` unter `resources/ai/questions/library/` (Inhalte: M4-D03), sind in
+//!   die App eingebettet ([`BUNDLED`], [`bundled`]) und schreibgeschützt; „Bearbeiten“ erzeugt eine Benutzerkopie mit
+//!   Suffix `-custom` ([`Library::edit_copy`]).
 //! * Jede inhaltliche Änderung (`instructions`, `choices`, `levels`, `inputs`, `type`, bei Vorlagen `params`) erhöht
 //!   die Version: Minor (OS-Festlegung), Typwechsel, entfernter `choice`-Wert, entferntes Level oder geänderter
 //!   `subject` Major (Nachtrag 26.11.2026); Anzeige-, Geltungsbereichs- und
@@ -120,6 +121,49 @@ pub fn load_dir(dir: &Path) -> Result<Vec<QuestionDef>, LibraryError> {
                 .map_err(|e| LibraryError::Io(format!("{}: {e}", p.display())))?;
             format::parse(&text).map_err(|errors| LibraryError::Invalid {
                 source: p.display().to_string(),
+                errors,
+            })
+        })
+        .collect()
+}
+
+/// Mitgelieferte Systemfragen (AI-031; Inhalte M4-D03), eingebettet wie die übrigen Ressourcen (z. B.
+/// `catalog::pricing::BUNDLED_PRICING`): Dateiname unter `resources/ai/questions/library/` und Inhalt, sortiert nach
+/// Dateiname wie [`load_dir`] (08 AI-031, Nachtrag 29.11.2026, K4-63).
+pub const BUNDLED: [(&str, &str); 5] = [
+    (
+        "meta-description-matches-content.question.json",
+        include_str!(
+            "../../../../../resources/ai/questions/library/meta-description-matches-content.question.json"
+        ),
+    ),
+    (
+        "page-type.question.json",
+        include_str!("../../../../../resources/ai/questions/library/page-type.question.json"),
+    ),
+    (
+        "search-intent.question.json",
+        include_str!("../../../../../resources/ai/questions/library/search-intent.question.json"),
+    ),
+    (
+        "soft-404.question.json",
+        include_str!("../../../../../resources/ai/questions/library/soft-404.question.json"),
+    ),
+    (
+        "title-matches-content.question.json",
+        include_str!(
+            "../../../../../resources/ai/questions/library/title-matches-content.question.json"
+        ),
+    ),
+];
+
+/// Die eingebetteten Systemfragen ([`BUNDLED`]), jede mit [`format::parse`] geprüft, in Dateinamen-Reihenfolge.
+pub fn bundled() -> Result<Vec<QuestionDef>, LibraryError> {
+    BUNDLED
+        .iter()
+        .map(|(file, text)| {
+            format::parse(text).map_err(|errors| LibraryError::Invalid {
+                source: (*file).to_string(),
                 errors,
             })
         })
@@ -354,7 +398,8 @@ pub fn change_kind(old: &QuestionDef, new: &QuestionDef) -> ChangeKind {
             "instructions": q.instructions,
             "choices": q.choices,
             "levels": q.levels,
-            "inputs": q.inputs,
+            // Dateiform mit `required` (08 AI-030, Nachtrag 29.11.2026, K4-62).
+            "inputs": q.inputs_json(),
             "params": q.params,
         })
     };

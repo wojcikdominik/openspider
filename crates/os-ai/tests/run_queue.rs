@@ -91,7 +91,7 @@ async fn automatic_run_drains_before_the_end_is_reported() {
     let dir = tmp("d05-q-auto");
     let pages = parsed(site_pages("site"));
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
         .begin(start(&path, &cfg, false, None))
         .unwrap();
@@ -109,7 +109,7 @@ async fn automatic_run_drains_before_the_end_is_reported() {
     );
     mock.release("openai", 1).await;
     end.await;
-    let c = counts(&path, "page-type");
+    let c = counts(&path, "t-page-type");
     assert_eq!(c.get("Success"), Some(&22), "{c:?}");
     assert_eq!(c.get("Skipped (scope)"), Some(&3));
     assert_eq!(decisions_posts(&mock), 22);
@@ -124,7 +124,7 @@ async fn automatic_run_off_sends_nothing() {
     let dir = tmp("d05-q-off");
     let pages = parsed(site_pages("site"));
     let path = crawl_file(&dir.0, &pages);
-    let mut cfg = config(&[question_json("page-type")], 5_000_000);
+    let mut cfg = config(&[t_page_type()], 5_000_000);
     cfg.ai.auto_run = os_model::config::DefaultOn(false);
     let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
         .begin(start(&path, &cfg, false, None))
@@ -135,7 +135,7 @@ async fn automatic_run_off_sends_nothing() {
     session.end(AiQueueEnd::Drain).await;
     assert_eq!(mock.log().len(), 0);
     assert_eq!(stored_inputs(&path), 23);
-    assert!(counts(&path, "page-type").is_empty());
+    assert!(counts(&path, "t-page-type").is_empty());
 }
 
 // spec: AI-020 [M4]
@@ -148,7 +148,7 @@ async fn pause_and_resume_send_each_entry_once() {
     let dir = tmp("d05-q-pause");
     let pages = parsed(site_pages("site"));
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let q = queue(env(&mock, &["openai"], NO_CONFIRMATION));
     let session = q.begin(start(&path, &cfg, false, None)).unwrap();
     mock.hold("openai", 6).await;
@@ -180,7 +180,7 @@ async fn pause_and_resume_send_each_entry_once() {
         6,
         "nach der Pause kein weiterer Request"
     );
-    let c = counts(&path, "page-type");
+    let c = counts(&path, "t-page-type");
     assert_eq!(c.get("Success"), Some(&6), "{c:?}");
     let run_id = {
         let f = os_store::CrawlFile::open(&path, os_store::OpenMode::ReadOnly).unwrap();
@@ -195,7 +195,7 @@ async fn pause_and_resume_send_each_entry_once() {
     resumed.end(AiQueueEnd::Drain).await;
     assert_eq!(decisions_posts(&mock), 22, "genau 16 weitere");
     assert_eq!(logged(&path), 22);
-    assert_eq!(counts(&path, "page-type").get("Success"), Some(&22));
+    assert_eq!(counts(&path, "t-page-type").get("Success"), Some(&22));
     let bodies = mock.bodies(DECISIONS);
     let mut ids: Vec<String> = bodies
         .iter()
@@ -233,7 +233,7 @@ async fn abort_discards_the_running_request() {
     let dir = tmp("d05-q-abort");
     let pages = parsed(site_pages("site"));
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
         .begin(start(&path, &cfg, false, None))
         .unwrap();
@@ -251,7 +251,7 @@ async fn abort_discards_the_running_request() {
     }
     assert_eq!(logged(&path), 0);
     assert_eq!(decisions_posts(&mock), 1);
-    assert_eq!(counts(&path, "page-type").get("Success"), None);
+    assert_eq!(counts(&path, "t-page-type").get("Success"), None);
 }
 
 // spec: AI-012 [M4]
@@ -266,7 +266,7 @@ async fn confirmation_during_the_crawl_and_resume_without_a_new_estimate() {
     let dir = tmp("d05-q-confirm");
     let pages = parsed(site_pages("site"));
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let threshold = os_model::budget::MicroUsd(100);
     let q = queue(env(&mock, &["openai"], threshold));
     let session = q.begin(start(&path, &cfg, false, None)).unwrap();
@@ -274,7 +274,7 @@ async fn confirmation_during_the_crawl_and_resume_without_a_new_estimate() {
         session.page(p.clone());
     }
     let waiting = || {
-        counts(&path, "page-type")
+        counts(&path, "t-page-type")
             .get("Pending (confirmation)")
             .copied()
             == Some(22)
@@ -285,7 +285,7 @@ async fn confirmation_during_the_crawl_and_resume_without_a_new_estimate() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(waiting(), "{:?}", counts(&path, "page-type"));
+    assert!(waiting(), "{:?}", counts(&path, "t-page-type"));
     assert_eq!(decisions_posts(&mock), 0, "kein Request vor „Starten“");
     mock.hold("openai", 6).await;
     assert!(os_ai::run::confirm_running(&path));
@@ -322,7 +322,7 @@ async fn confirmation_during_the_crawl_and_resume_without_a_new_estimate() {
         .begin(start(&path, &cfg, true, Some(pages.clone())))
         .unwrap();
     resumed.end(AiQueueEnd::Drain).await;
-    let c = counts(&path, "page-type");
+    let c = counts(&path, "t-page-type");
     assert_eq!(c.get("Success"), Some(&22), "{c:?}");
     assert_eq!(c.get("Pending (confirmation)"), None);
     assert_eq!(decisions_posts(&mock), 22);
@@ -339,7 +339,7 @@ async fn second_session_behind_a_held_request(
     os_model::ai::hook::AiQueueDone,
     Arc<dyn os_model::ai::hook::AiQueueSession>,
 ) {
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let q = queue(env(mock, &["openai"], NO_CONFIRMATION));
     let first = q.begin(start(path, &cfg, false, None)).unwrap();
     mock.hold("openai", 1).await;

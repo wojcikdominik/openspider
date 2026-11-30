@@ -1,0 +1,22 @@
+{
+  "id": "search-intent",
+  "version": "1.0.0",
+  "name": "AI Search Intent",
+  "type": "choice",
+  "instructions": "Estimate which search intent this page primarily serves: what would a person who searches want to achieve if this page were the right result for them? Decide from the address, the title, the meta description, the main heading and the main content. Choose the one intent the page is mainly built for, even if it touches others. Choose \"unclear\" when the page does not serve a recognisable intent or when its content is too thin to tell.",
+  "choices": [
+    { "value": "informational", "description": "The searcher wants to learn something or get an answer, for example from a guide, an explanation or a how-to." },
+    { "value": "navigational", "description": "The searcher wants to reach a particular website, brand, page or point of contact." },
+    { "value": "commercial", "description": "The searcher is researching or comparing options before a purchase, for example through overviews, comparisons or reviews." },
+    { "value": "transactional", "description": "The searcher wants to complete an action now, such as buying, booking or signing up." },
+    { "value": "unclear", "description": "The page does not show a primary search intent." }
+  ],
+  "subject": "page",
+  "inputs": [
+    "url",
+    "title",
+    "meta_description",
+    "h1",
+    { "field": "page_text", "max_chars": 2000 }
+  ]
+}

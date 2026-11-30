@@ -7,7 +7,8 @@
 //!   ([`truncate_chars`], unverändert); ergänzt um die Höchstlänge je Frage (`max_chars`, sonst die INTEG-172-Einstellung
 //!   des Modells, Standard 5.000) und die Satzende-Regel im letzten Zwanzigstel ([`truncate_page_text`],
 //!   OS-Erweiterung).
-//! * Sind alle gewählten Felder leer, wird nichts gesendet: `Skipped (empty input)` (INTEG-173).
+//! * Sind alle gewählten Felder leer, wird nichts gesendet: `Skipped (empty input)` (INTEG-173); ebenso, wenn ein
+//!   Pflichtfeld (`required`, 08 AI-030, Nachtrag 29.11.2026) leer ist.
 //! * Bilder: über 20 MB `Skipped (image too large)`, nicht unterstütztes Format `Skipped (unsupported format)`; längste
 //!   Kante über 2.048 px → Verkleinerung auf 2.048 px ([`resized_dimensions`], [`ImageResizer`]).
 //! * Fragen mit identischer Eingabe und identischem Ausführungsweg werden gebündelt ([`bundle_key`]).
@@ -300,7 +301,8 @@ fn joined(items: &[String]) -> Option<String> {
 
 /// Baut die Feldwerte einer Frage für einen Eintrag (vor der Schwärzung, die `policy::PreparedInput` übernimmt).
 /// `page_type` ist das Ergebnis der Seitentyp-Frage für diese URL (nur wenn die Frage das Feld wählt). Nicht gewählte
-/// Felder kommen nicht vor. Alle gewählten Felder leer → `Skipped (empty input)`; Bildfehler → deren Status.
+/// Felder kommen nicht vor. Alle gewählten Felder leer oder ein Pflichtfeld leer (K4-62) → `Skipped (empty input)`;
+/// Bildfehler → deren Status.
 pub fn build_values(
     question: &QuestionDef,
     data: &SubjectData,
@@ -350,6 +352,15 @@ pub fn build_values(
         }
     }
     if question.subject == Subject::Image && values.get(InputField::Image).is_none() {
+        return Err(AiStatus::SkippedEmptyInput);
+    }
+    // Pflichtfelder (08 AI-030, Nachtrag 29.11.2026, K4-62): Ist eines leer, wird nichts gesendet, auch wenn andere
+    // Felder Werte haben. Ohne Pflichtfeld gilt die Regel „alle gewählten Felder leer“ unten unverändert.
+    if question
+        .inputs
+        .iter()
+        .any(|spec| question.is_required(spec.field) && values.get(spec.field).is_none())
+    {
         return Err(AiStatus::SkippedEmptyInput);
     }
     if any {

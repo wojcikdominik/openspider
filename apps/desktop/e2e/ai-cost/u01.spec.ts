@@ -11,7 +11,7 @@ import { expect, test, type Alpha } from "../alpha/fixture";
 const ESTIMATE = JSON.parse(readFileSync(new URL("./fixtures/estimate.json", import.meta.url), "utf8")) as Record<string, unknown>;
 
 const QUESTION = {
-  id: "page-type", version: "1.0.0", name: "Page Type", type: "predicate",
+  id: "t-page-type", version: "1.0.0", name: "Page Type", type: "predicate",
   instructions: "Is this a product page?", subject: "page", inputs: ["url", "title", "page_text"],
 };
 
@@ -38,7 +38,7 @@ async function setAiTasks(alpha: Alpha) {
   const ai = dto.config.ai ?? {};
   await alpha.invoke("config.set", {
     ...dto,
-    config: { ...dto.config, ai: { ...ai, enabled: true, suggestions: { ...((ai.suggestions as object) ?? {}), title: true }, questions: [QUESTION], active_questions: ["page-type"] } },
+    config: { ...dto.config, ai: { ...ai, enabled: true, suggestions: { ...((ai.suggestions as object) ?? {}), title: true }, questions: [QUESTION], active_questions: ["t-page-type"] } },
   });
 }
 
@@ -111,7 +111,7 @@ test("Datenfluss bestätigen: Stored by Provider, PII-Hinweis bei Schwärzung au
   await setPreview(alpha, true);
   await alpha.invoke("settings.set", { patch: { aiApp: { redactPersonalData: false } } });
   // Standardprofil mit Frage: Hauptfenster (Crawl) und Einstellungsfenster (ohne Crawl) zeigen dieselben Aufgaben.
-  await alpha.useProfile("u01-consent", { ai: { enabled: true, questions: [QUESTION], active_questions: ["page-type"] } });
+  await alpha.useProfile("u01-consent", { ai: { enabled: true, questions: [QUESTION], active_questions: ["t-page-type"] } });
   await alpha.startFromHeader();
   await alpha.waitCompleted();
   const granted = page.evaluate(async () => {

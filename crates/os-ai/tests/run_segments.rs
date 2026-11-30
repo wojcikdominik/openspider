@@ -322,7 +322,7 @@ async fn image_questions_in_the_profile_run_in_no_ai_run() {
     let pages = parsed(site_pages("site"));
     let path = crawl_file(&dir.0, &pages);
     let image = question_json("alt-fits");
-    let cfg = config(&[question_json("page-type"), image.clone()], 5_000_000);
+    let cfg = config(&[t_page_type(), image.clone()], 5_000_000);
     let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
         .begin(crawl_start(&path, &cfg))
         .expect("Sitzung");
@@ -330,7 +330,7 @@ async fn image_questions_in_the_profile_run_in_no_ai_run() {
         session.page(p.clone());
     }
     session.end(AiQueueEnd::Drain).await;
-    assert_eq!(counts(&path, "page-type").get("Success"), Some(&22));
+    assert_eq!(counts(&path, "t-page-type").get("Success"), Some(&22));
     assert_eq!(rows_of(&path, "alt-fits"), 0);
     assert_eq!(requests_naming(&mock, "alt-fits"), 0, "kein Bild-Request");
     assert!(

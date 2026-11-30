@@ -40,7 +40,7 @@ async fn setup(
     let dir = tmp("d05-owner");
     let pages = site_pages("site");
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], budget);
+    let cfg = config(&[t_page_type()], budget);
     (mock, dir, path, cfg, pages)
 }
 
@@ -119,7 +119,7 @@ async fn aborted_run_releases_the_owner_and_leaves_the_entry_pending() {
     let (outcome, ()) = tokio::join!(run, driver);
     assert_eq!(outcome.unwrap().end, RunEnd::Aborted);
     assert_eq!(logged(&path), 0, "keine Protokollzeile");
-    assert_eq!(counts(&path, "page-type").get("Pending"), Some(&22));
+    assert_eq!(counts(&path, "t-page-type").get("Pending"), Some(&22));
     released(&path);
 }
 
@@ -148,7 +148,10 @@ async fn budget_end_releases_the_owner() {
         .await
         .unwrap();
     assert_eq!(outcome.end, RunEnd::Completed);
-    assert_eq!(counts(&path, "page-type").get("Budget exceeded"), Some(&22));
+    assert_eq!(
+        counts(&path, "t-page-type").get("Budget exceeded"),
+        Some(&22)
+    );
     assert_eq!(decisions_posts(&mock), 0);
     released(&path);
 }
@@ -163,7 +166,7 @@ async fn failed_run_releases_the_owner() {
         let f = os_store::CrawlFile::open(&path, os_store::OpenMode::ReadWrite).unwrap();
         f.conn()
             .execute(
-                "INSERT INTO ai_questions VALUES('page-type','1.0.0','{\"id\":\"page-type\",\"other\":true}')",
+                "INSERT INTO ai_questions VALUES('t-page-type','1.0.0','{\"id\":\"t-page-type\",\"other\":true}')",
                 [],
             )
             .unwrap();
@@ -201,7 +204,7 @@ async fn delete_protection_during_an_ai_run_via_the_run_frame() {
     let dir = tmp("d05-delete");
     let pages = site_pages("site");
     let (id, path) = registered(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let env = env(&mock, &["openai"], NO_CONFIRMATION);
     mock.hold("openai", 1).await;
     let run = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed));
@@ -233,7 +236,7 @@ async fn heartbeat_of_an_ai_run_via_the_run_frame() {
     let dir = tmp("d05-heartbeat");
     let pages = site_pages("site");
     let path = crawl_file(&dir.0, &pages);
-    let cfg = config(&[question_json("page-type")], 5_000_000);
+    let cfg = config(&[t_page_type()], 5_000_000);
     let env = env(&mock, &["openai"], NO_CONFIRMATION);
     mock.hold("openai", 1).await;
     let beat = |p: &std::path::Path| {

@@ -1,0 +1,13 @@
+{
+  "id": "d01b-title-required",
+  "version": "1.0.0",
+  "name": "D01b Title Required",
+  "type": "predicate",
+  "instructions": "Answer true if the title names the main topic of the page.",
+  "subject": "page",
+  "inputs": [
+    { "field": "title", "required": true },
+    "h1",
+    { "field": "page_text", "max_chars": 3000 }
+  ]
+}
