@@ -21,70 +21,76 @@ fn reader(path: &std::path::Path) -> Connection {
     conn
 }
 
-// spec: CRAWL-126
-#[test]
-fn a_reader_holding_a_snapshot_delays_the_final_checkpoint_only_briefly() {
-    for profile in [StorageProfile::Balanced, StorageProfile::MaxSpeed] {
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: CRAWL-126
+    #[test]
+    fn a_reader_holding_a_snapshot_delays_the_final_checkpoint_only_briefly() {
+        for profile in [StorageProfile::Balanced, StorageProfile::MaxSpeed] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = new_crawl(dir.path(), "a.ospider", profile);
+            let mut sink = sink(&path, profile);
+            sink.write(batch_with_urls([(1, true)])).unwrap();
+            let held = reader(&path);
+            sink.durable().unwrap();
+            sink.write(batch_with_urls([(2, true), (3, false)]))
+                .unwrap();
+            let t = Instant::now();
+            sink.checkpoint().unwrap();
+            let waited = t.elapsed();
+            assert!(
+                waited <= Duration::from_millis(300),
+                "{profile:?}: checkpoint waited {waited:?} for a reader"
+            );
+            assert!(wal_bytes(&path) > 0, "{profile:?}: frames stay in the WAL");
+
+            // the merge does not succeed while the reader holds its snapshot
+            let cancel = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                let merge = scope.spawn(|| merge_wal(&path, &cancel).unwrap());
+                std::thread::sleep(Duration::from_millis(250));
+                assert!(
+                    !merge.is_finished(),
+                    "{profile:?}: merge waits for the reader"
+                );
+                drop(held);
+                assert!(
+                    merge.join().unwrap(),
+                    "{profile:?}: merged after the reader ended"
+                );
+            });
+            assert_eq!(
+                wal_bytes(&path),
+                0,
+                "{profile:?}: WAL is empty after the merge"
+            );
+            let count: i64 = sink
+                .file()
+                .conn()
+                .query_row("SELECT COUNT(*) FROM urls", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(count, 3);
+        }
+    }
+
+    // spec: CRAWL-126
+    #[test]
+    fn a_cancelled_merge_returns_without_merging() {
         let dir = tempfile::tempdir().unwrap();
-        let path = new_crawl(dir.path(), "a.ospider", profile);
-        let mut sink = sink(&path, profile);
+        let path = new_crawl(dir.path(), "a.ospider", StorageProfile::Balanced);
+        let mut sink = sink(&path, StorageProfile::Balanced);
         sink.write(batch_with_urls([(1, true)])).unwrap();
         let held = reader(&path);
-        sink.durable().unwrap();
-        sink.write(batch_with_urls([(2, true), (3, false)]))
-            .unwrap();
-        let t = Instant::now();
+        sink.write(batch_with_urls([(2, true)])).unwrap();
         sink.checkpoint().unwrap();
-        let waited = t.elapsed();
-        assert!(
-            waited <= Duration::from_millis(300),
-            "{profile:?}: checkpoint waited {waited:?} for a reader"
-        );
-        assert!(wal_bytes(&path) > 0, "{profile:?}: frames stay in the WAL");
-
-        // the merge does not succeed while the reader holds its snapshot
-        let cancel = AtomicBool::new(false);
-        std::thread::scope(|scope| {
-            let merge = scope.spawn(|| merge_wal(&path, &cancel).unwrap());
-            std::thread::sleep(Duration::from_millis(250));
-            assert!(
-                !merge.is_finished(),
-                "{profile:?}: merge waits for the reader"
-            );
-            drop(held);
-            assert!(
-                merge.join().unwrap(),
-                "{profile:?}: merged after the reader ended"
-            );
-        });
-        assert_eq!(
-            wal_bytes(&path),
-            0,
-            "{profile:?}: WAL is empty after the merge"
-        );
-        let count: i64 = sink
-            .file()
-            .conn()
-            .query_row("SELECT COUNT(*) FROM urls", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(count, 3);
+        let cancel = AtomicBool::new(true);
+        let t = Instant::now();
+        assert!(!merge_wal(&path, &cancel).unwrap());
+        assert!(t.elapsed() < Duration::from_millis(300));
+        assert!(wal_bytes(&path) > 0);
+        drop(held);
     }
-}
-
-// spec: CRAWL-126
-#[test]
-fn a_cancelled_merge_returns_without_merging() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = new_crawl(dir.path(), "a.ospider", StorageProfile::Balanced);
-    let mut sink = sink(&path, StorageProfile::Balanced);
-    sink.write(batch_with_urls([(1, true)])).unwrap();
-    let held = reader(&path);
-    sink.write(batch_with_urls([(2, true)])).unwrap();
-    sink.checkpoint().unwrap();
-    let cancel = AtomicBool::new(true);
-    let t = Instant::now();
-    assert!(!merge_wal(&path, &cancel).unwrap());
-    assert!(t.elapsed() < Duration::from_millis(300));
-    assert!(wal_bytes(&path) > 0);
-    drop(held);
 }
