@@ -5,7 +5,9 @@ import { startAlphaBridge, startSite } from "../alpha/support";
 // spec: UI-018
 // spec: UI-061
 // spec: CRAWL-126
-test("overview retains its last response during crawl updates and after resume", async ({ page }) => {
+// Zeitbudget-Spur (E-4): Die Polls nutzen die Standardfrist von 5 s bei 2 URL/s und verlangen damit faktisch eine Rate.
+// Testannahme: Diese Frist steht nicht in der Spec.
+test("overview retains its last response during crawl updates and after resume", { tag: "@zeitbudget" }, async ({ page }) => {
   test.setTimeout(60_000);
   const site = await startSite(); // fx-ui-basic includes 50 ms server delays.
   const bridge = await startAlphaBridge();

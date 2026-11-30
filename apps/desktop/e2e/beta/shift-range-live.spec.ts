@@ -6,7 +6,7 @@ import { startAlphaBridge, toolBinary } from "../alpha/support";
 // spec: UI-018
 // Finding F3 at a rate far above the 2-3 URL/s of the acceptance test: the view version changes with every update while the
 // range is resolved. Every Shift+click and every Shift+arrow key must still extend the selection.
-test("Shift+click and Shift+arrow extend the selection at 300 URL/s", async ({ page }) => {
+test("Shift+click and Shift+arrow extend the selection at 300 URL/s", { tag: "@zeitbudget" }, async ({ page }) => {
   test.setTimeout(120_000);
   const site = spawn(toolBinary("os-testsite"), ["synthetic:n=30000,links=10,seed=7"], { stdio: ["ignore", "pipe", "inherit"] });
   const bridge = await startAlphaBridge();
@@ -47,6 +47,7 @@ test("Shift+click and Shift+arrow extend the selection at 300 URL/s", async ({ p
     const before = await versions();
     for (const row of [3, 6, 2, 9, 5, 12, 7, 14, 4, 10]) {
       await canvas.click({ position: rowAt(row), modifiers: ["Shift"] });
+      // Testannahme: 2000 ms je Shift+Klick bzw. 3000 ms für 12 × Shift+Pfeil stehen nicht in der Spec.
       await expect.poll(selected, { timeout: 2000, message: `Shift+click on row ${row}` }).toBe(row);
       await page.waitForTimeout(150);
     }

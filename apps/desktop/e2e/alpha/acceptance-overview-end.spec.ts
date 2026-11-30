@@ -22,6 +22,7 @@ const pick = (values: Record<string, number> | null, keys: Record<string, number
  * angekündigt, plus ein Render); 1500 ms lassen einem belasteten Rechner ein Vielfaches davon und schlagen sicher an, wenn
  * die Schranke erst über die Obergrenze freigegeben wird.
  */
+// Testannahme: 1500 ms stehen nicht in der Spec (sie sagt „wird nicht gewartet“ bzw. „längstens 3 s“, 05-ui.md:485).
 const PROMPT_MS = 1_500;
 
 interface Snapshot {
@@ -138,7 +139,7 @@ test.describe("acceptance: exact Overview and Issues as soon as Completed appear
   // spec: UI-061
   // spec: UI-062
   // acceptance: independent
-  test("Dashboard open and sidebar Issues active: dashboard numbers and issue counts at the moment of Completed are final, without delay", async ({ alpha }) => {
+  test("Dashboard open and sidebar Issues active: dashboard numbers and issue counts at the moment of Completed are final, without delay", { tag: "@zeitbudget" }, async ({ alpha }) => {
     const { page } = alpha;
     await alpha.open();
     await page.locator(".u34-nav-item[data-group=overview] .u34-nav-button").click();
@@ -158,7 +159,7 @@ test.describe("acceptance: exact Overview and Issues as soon as Completed appear
   // spec: UI-018
   // spec: UI-062
   // acceptance: independent
-  test("sidebar Issues active (Overview not drawn): issue counts final at Completed, which appears without delay", async ({ alpha }) => {
+  test("sidebar Issues active (Overview not drawn): issue counts final at Completed, which appears without delay", { tag: "@zeitbudget" }, async ({ alpha }) => {
     const { page } = alpha;
     await alpha.open();
     await sidebarTab(page, "Issues").click();
@@ -173,7 +174,7 @@ test.describe("acceptance: exact Overview and Issues as soon as Completed appear
   // spec: UI-018
   // spec: UI-061
   // acceptance: independent
-  test("sidebar collapsed: Completed appears without delay and the hidden Overview holds the final summary", async ({ alpha }) => {
+  test("sidebar collapsed: Completed appears without delay and the hidden Overview holds the final summary", { tag: "@zeitbudget" }, async ({ alpha }) => {
     const { page } = alpha;
     await alpha.open();
     const sidebar = page.locator(".os-app-sidebar");

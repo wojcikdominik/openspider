@@ -251,7 +251,7 @@ test.describe("Visualisierungs-Rahmen", () => {
   });
 
   // spec: UI-090
-  test("„Daten geändert – Aktualisieren“ erscheint innerhalb von 2 s; erst der Klick lädt neu, Wurzel und Zoom bleiben", async ({ page }) => {
+  test("„Daten geändert – Aktualisieren“ erscheint innerhalb von 2 s; erst der Klick lädt neu, Wurzel und Zoom bleiben", { tag: "@zeitbudget" }, async ({ page }) => {
     const id = await openViz(page, bridge, "crawlTree");
     await page.evaluate(() => window.__osViz!.setTransform({ k: 2.5, x: -120, y: 90 }));
     const loads = () => bridge.viz.calls.filter((c) => c.cmd === "viz.graph").length;
