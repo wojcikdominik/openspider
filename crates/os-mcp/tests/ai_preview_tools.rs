@@ -70,7 +70,12 @@ fn session(home: &Path, crawl_dir: &Path, calls: &[(&str, Value)]) -> Vec<Value>
 }
 
 /// Wie [`session`] mit weiteren Schaltern des Servers (`--allow write`).
-fn session_with(home: &Path, crawl_dir: &Path, args: &[&str], calls: &[(&str, Value)]) -> Vec<Value> {
+fn session_with(
+    home: &Path,
+    crawl_dir: &Path,
+    args: &[&str],
+    calls: &[(&str, Value)],
+) -> Vec<Value> {
     let mut child = Command::new(BIN)
         .arg("--crawl-dir")
         .arg(crawl_dir)
@@ -291,18 +296,32 @@ async fn mcp_export_and_compare_hide_ai_tabs_while_the_switch_is_off() {
     };
 
     let off_home = home(false);
-    let off = session_with(off_home.path(), world.dir.path(), &["--allow", "write"], &calls);
+    let off = session_with(
+        off_home.path(),
+        world.dir.path(),
+        &["--allow", "write"],
+        &calls,
+    );
     let overview = exported(&off[0]);
     assert!(overview.contains("Internal"), "{overview}");
     assert_no_ai("export Crawl Overview", &overview);
     assert_no_ai("export Issues", &exported(&off[1]));
-    assert!(is_error(&off[2]), "KI-Tab-Export bei Schalter aus: {}", off[2]);
+    assert!(
+        is_error(&off[2]),
+        "KI-Tab-Export bei Schalter aus: {}",
+        off[2]
+    );
     assert!(!is_error(&off[3]), "{}", off[3]);
     assert!(text(&off[3]).contains("Internal"), "{}", text(&off[3]));
     assert_no_ai("compare_crawls", &text(&off[3]));
 
     let on_home = home(true);
-    let on = session_with(on_home.path(), world.dir.path(), &["--allow", "write"], &calls);
+    let on = session_with(
+        on_home.path(),
+        world.dir.path(),
+        &["--allow", "write"],
+        &calls,
+    );
     assert!(exported(&on[0]).contains("AI Search"));
     assert!(exported(&on[1]).contains("llms.txt"));
     assert!(!is_error(&on[2]), "{}", on[2]);
