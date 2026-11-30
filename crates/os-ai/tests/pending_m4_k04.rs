@@ -24,23 +24,52 @@ fn no_key_in_any_file_after_an_ai_run() {
     panic!("Volltextsuche nach sk-TEST-AI-009 im Datenverzeichnis nach einem Lauf");
 }
 
-// spec: AI-010
+// spec: AI-010 [M4]
 // Modell ohne Preis: Kostenschätzung zeigt „Preis unbekannt“, ein Lauf mit Budget startet die Aufgabe erst nach Eingabe
-// eines Preises; Hinweis „Preis möglicherweise veraltet“ im Kostenvoranschlag. Daten: `PriceCatalog::resolve` = `None`,
-// `ResolvedPrice::possibly_stale` (geprüft).
+// eines Preises; Hinweis „Preis möglicherweise veraltet“ im Kostenvoranschlag. M4-U03 (K4-59 (a)) baut Eingabe und
+// Hinweis (os-app `ai_accounts.rs`: `user_override_wins_persists_and_reset_removes_it`,
+// `stale_table_prices_are_marked_in_the_estimate_rows`); der Lauf der App übernimmt die Eingabe erst, wenn
+// `ai_run::run_env` die Preise aus `ai_accounts::price_lookup` nimmt (Datei außerhalb von U03, Bericht M4-U03).
 #[test]
-#[ignore = "wartet auf M4-U03: Eingabe eines Preises im Dialog KI-Anbieter › Preise (AI-010, Nachtrag 28.11.2026)"]
+#[ignore = "wartet auf M4-U03: Lauf der App mit den Preisen aus dem Dialog KI-Anbieter › Preise (ai_run::run_env, Klärung beim Planer)"]
 fn unknown_and_stale_prices_in_the_estimate() {
     panic!("Kostenvoranschlag mit unbekanntem und veraltetem Preis");
 }
 
-// spec: AI-010
-// Ein gewähltes Modell, das in der Live-Liste fehlt, wird wie in INTEG-160 gemeldet („nicht mehr verfügbar“). Daten:
-// `choice::availability` (geprüft).
+// spec: AI-010 [M4]
+// Ein gewähltes Modell, das in der Live-Liste fehlt, wird wie in INTEG-160 gemeldet („nicht mehr verfügbar“). Aufgelöst
+// durch M4-U03 (K4-59 (a)): Entscheidung über `choice::availability` hier; Meldung „Modell <name> ist beim Anbieter nicht
+// mehr verfügbar“ mit Auswahlliste in der Modellwahl: `features/ai/settings/accounts/accounts-u03.test.tsx`.
 #[test]
-#[ignore = "wartet auf M4-U01: Modellwahl mit Meldung nicht mehr verfügbar"]
 fn missing_model_is_reported_like_integ_160() {
-    panic!("Oberfläche der Modellwahl (AI-010, INTEG-160)");
+    use os_ai::catalog::choice::{availability, ModelAvailability};
+    use os_ai::catalog::{AvailableModel, Endpoint, ModelRef, ProviderState};
+    use os_ai::provider::{Capabilities, CapabilitySource, Model};
+    let live = |ids: &[&str]| ProviderState {
+        has_key: true,
+        models: ids
+            .iter()
+            .map(|id| AvailableModel {
+                model: Model {
+                    provider: "openrouter".into(),
+                    id: (*id).into(),
+                    endpoint: "chat-completions".into(),
+                    capabilities: Capabilities::default(),
+                    capability_source: CapabilitySource::OpenRouterModels,
+                    reasoning_levels: Vec::new(),
+                },
+                max_output_tokens: None,
+            })
+            .collect(),
+    };
+    let chosen = ModelRef::new("openrouter", "retired-model-1", Endpoint::ChatCompletions);
+    let mut providers = std::collections::BTreeMap::new();
+    providers.insert("openrouter".to_string(), live(&["mock/text", "mock/vision"]));
+    assert_eq!(availability(&chosen, &providers), ModelAvailability::NoLongerAvailable);
+    providers.insert("openrouter".to_string(), live(&["retired-model-1"]));
+    assert_eq!(availability(&chosen, &providers), ModelAvailability::Available);
+    providers.insert("openrouter".to_string(), ProviderState::default());
+    assert_eq!(availability(&chosen, &providers), ModelAvailability::ProviderNotConnected);
 }
 
 // spec: AI-011

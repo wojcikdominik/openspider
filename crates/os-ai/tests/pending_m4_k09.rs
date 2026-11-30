@@ -20,11 +20,28 @@ fn responses_batch_lines_send_store_false() {
 }
 
 // spec: AI-005 [M4]
-// Die Modellauswahl zeigt für `M-LC` `Long Context From 1000` (Wert: `OpenRouterModel::long_context_from`).
+// Die Modellauswahl zeigt für `M-LC` `Long Context From 1000` (Wert: `OpenRouterModel::long_context_from`). Aufgelöst
+// durch M4-U03 (K4-59 (a)): Datenteil hier (Mock-Liste aus 08 und Fixture `tests/fixtures/ai/accounts`), die Sicht der
+// App in `os-app/tests/ai_accounts.rs` (`long_context_from_of_the_mock_list`), die Spalte der Modellauswahl in
+// `features/ai/settings/accounts/accounts-u03.test.tsx`.
 #[test]
-#[ignore = "wartet auf M4-U01: Spalte Long Context From in der Modellauswahl"]
 fn openrouter_long_context_from_column() {
-    unimplemented!("M4-U01");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/ai/accounts/openrouter-models.json");
+    let list: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let models: Vec<os_ai::adapters::openrouter::OpenRouterModel> = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(os_ai::adapters::openrouter::OpenRouterModel::from_json)
+        .collect();
+    let lc = models.iter().find(|m| m.id == "fx/m-lc").unwrap();
+    assert_eq!(lc.long_context_from(), Some(1000));
+    assert!(models
+        .iter()
+        .filter(|m| m.id != "fx/m-lc")
+        .all(|m| m.long_context_from().is_none()));
 }
 
 const MARKERS: [&str; 3] = ["MOCK-REASONING-TEXT", "MOCK-ENCRYPTED", "MOCK-SIGNATURE"];
