@@ -94,90 +94,96 @@ fn analysis_started(path: &Path) -> bool {
     )
 }
 
-// spec: AI-020 [M4]
-// spec: CRAWL-141
-// spec: UI-018 [M4]
-// Befund A3, Nachtrag 28.11.2026 („Vollständig“ beim Crawl-Ende ohne Stoppen): `limits.max_urls` = 10, alle Requests
-// gehalten. Solange gehalten wird: gespeicherter Zustand `Completed` (`limit_reached`), die Sitzung meldet `Completed`,
-// jede Statusabfrage (`session::poll`) antwortet innerhalb von 500 ms, die automatische Crawl-Analyse hat nicht begonnen.
-// Nach der Freigabe aller Requests: alle Einträge im Geltungsbereich `Success`, danach läuft die Analyse.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn crawl_end_reports_completed_at_once_and_analysis_waits_for_the_queue() {
-    let mock = Mock::start().await;
-    let home = tempfile::tempdir().unwrap();
-    let app = app_with(home.path(), &mock, true, NO_CONFIRMATION);
-    grant(&app, &[page_type()]);
-    let (_dir, site) = site(0).await;
-    let mut cfg = profile(&site);
-    cfg.limits.max_urls = 10;
-    cfg.analysis.auto_at_end = true;
-    mock.hold(1_000).await;
-    start(&app, &cfg).await;
-    let path = path_of(&app);
-    let mut slowest = Duration::ZERO;
-    let t0 = Instant::now();
-    while meta(&path, "state").as_deref() != Some("Completed") {
-        slowest = slowest.max(timed_poll(&app).await);
-        assert!(t0.elapsed() < Duration::from_secs(60), "Crawl endet nicht");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    mock.until("gehaltener Request", |m| m.held() >= 1).await;
-    // Phase „nur noch KI-Warteschlange“.
-    let watch = Instant::now();
-    while watch.elapsed() < Duration::from_millis(1_500) {
-        slowest = slowest.max(timed_poll(&app).await);
-        assert_eq!(meta(&path, "end_reason").as_deref(), Some("limit_reached"));
-        assert!(
-            !analysis_started(&path),
-            "Analyse wartet auf die leere Warteschlange"
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: AI-020 [M4]
+    // spec: CRAWL-141
+    // spec: UI-018 [M4]
+    // Befund A3, Nachtrag 28.11.2026 („Vollständig“ beim Crawl-Ende ohne Stoppen): `limits.max_urls` = 10, alle Requests
+    // gehalten. Solange gehalten wird: gespeicherter Zustand `Completed` (`limit_reached`), die Sitzung meldet `Completed`,
+    // jede Statusabfrage (`session::poll`) antwortet innerhalb von 500 ms, die automatische Crawl-Analyse hat nicht begonnen.
+    // Nach der Freigabe aller Requests: alle Einträge im Geltungsbereich `Success`, danach läuft die Analyse.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn crawl_end_reports_completed_at_once_and_analysis_waits_for_the_queue() {
+        let mock = Mock::start().await;
+        let home = tempfile::tempdir().unwrap();
+        let app = app_with(home.path(), &mock, true, NO_CONFIRMATION);
+        grant(&app, &[page_type()]);
+        let (_dir, site) = site(0).await;
+        let mut cfg = profile(&site);
+        cfg.limits.max_urls = 10;
+        cfg.analysis.auto_at_end = true;
+        mock.hold(1_000).await;
+        start(&app, &cfg).await;
+        let path = path_of(&app);
+        let mut slowest = Duration::ZERO;
+        let t0 = Instant::now();
+        while meta(&path, "state").as_deref() != Some("Completed") {
+            slowest = slowest.max(timed_poll(&app).await);
+            assert!(t0.elapsed() < Duration::from_secs(60), "Crawl endet nicht");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        mock.until("gehaltener Request", |m| m.held() >= 1).await;
+        // Phase „nur noch KI-Warteschlange“.
+        let watch = Instant::now();
+        while watch.elapsed() < Duration::from_millis(1_500) {
+            slowest = slowest.max(timed_poll(&app).await);
+            assert_eq!(meta(&path, "end_reason").as_deref(), Some("limit_reached"));
+            assert!(
+                !analysis_started(&path),
+                "Analyse wartet auf die leere Warteschlange"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(
+            state(&app),
+            Some(CrawlState::Completed),
+            "Sitzung meldet den Endzustand"
         );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(
-        state(&app),
-        Some(CrawlState::Completed),
-        "Sitzung meldet den Endzustand"
-    );
-    assert!(
-        slowest <= Duration::from_millis(500),
-        "Statusabfrage ohne Wartezeit (längste {slowest:?})"
-    );
-    let in_scope = q(
-        &path,
-        "SELECT COUNT(*) FROM urls WHERE is_internal = 1 AND status_code = 200 AND content_class = 'HTML' \
+        assert!(
+            slowest <= Duration::from_millis(500),
+            "Statusabfrage ohne Wartezeit (längste {slowest:?})"
+        );
+        let in_scope = q(
+            &path,
+            "SELECT COUNT(*) FROM urls WHERE is_internal = 1 AND status_code = 200 AND content_class = 'HTML' \
          AND indexability = 'Indexable'",
-    ) as u64;
-    assert!(in_scope >= 1);
-    let t0 = Instant::now();
-    while counts(&path).get("Success").copied().unwrap_or(0) < in_scope {
-        assert!(
-            !analysis_started(&path),
-            "Analyse erst mit leerer Warteschlange"
+        ) as u64;
+        assert!(in_scope >= 1);
+        let t0 = Instant::now();
+        while counts(&path).get("Success").copied().unwrap_or(0) < in_scope {
+            assert!(
+                !analysis_started(&path),
+                "Analyse erst mit leerer Warteschlange"
+            );
+            mock.release(1).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            slowest = slowest.max(timed_poll(&app).await);
+            assert!(
+                t0.elapsed() < Duration::from_secs(90),
+                "Warteschlange wird nicht leer"
+            );
+        }
+        let t0 = Instant::now();
+        while meta(&path, "analysis_state").as_deref() != Some("completed") {
+            let _ = os_app::session::poll(&app).await;
+            assert!(
+                t0.elapsed() < Duration::from_secs(60),
+                "Analyse nach leerer Warteschlange"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(slowest <= Duration::from_millis(500), "längste {slowest:?}");
+        assert_eq!(
+            mock.decisions() as u64,
+            in_scope,
+            "Mock-Log = Einträge im Geltungsbereich"
         );
-        mock.release(1).await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        slowest = slowest.max(timed_poll(&app).await);
-        assert!(
-            t0.elapsed() < Duration::from_secs(90),
-            "Warteschlange wird nicht leer"
-        );
+        assert_eq!(counts(&path).get("Pending"), None);
     }
-    let t0 = Instant::now();
-    while meta(&path, "analysis_state").as_deref() != Some("completed") {
-        let _ = os_app::session::poll(&app).await;
-        assert!(
-            t0.elapsed() < Duration::from_secs(60),
-            "Analyse nach leerer Warteschlange"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(slowest <= Duration::from_millis(500), "längste {slowest:?}");
-    assert_eq!(
-        mock.decisions() as u64,
-        in_scope,
-        "Mock-Log = Einträge im Geltungsbereich"
-    );
-    assert_eq!(counts(&path).get("Pending"), None);
 }
 
 // spec: AI-020 [M4]

@@ -237,89 +237,95 @@ async fn budget_change_in_the_config_dialog_reaches_the_open_crawl_file() {
     assert!(!snapshot.halted, "Erhöhung hebt die Sperre auf");
 }
 
-// spec: AI-020 [M4]
-// spec: CRAWL-126 [M4]
-// Schließen der Crawl-Datei bei gehaltenem Request: der Request wird abgebrochen, nicht abgewartet (Zeitbudget
-// CRAWL-126: 3 s); Eintrag `Pending`, keine Protokollzeile, Reservierung verfallen.
-#[tokio::test]
-async fn closing_the_crawl_file_aborts_a_held_request() {
-    let (_dir, mock, app, path) = setup(NO_CONFIRMATION).await;
-    let op = held_run(&app, &mock).await;
-    let started = Instant::now();
-    os_app::session::close(&app, &WindowId("main".into()), false);
-    let status = wait_op(&app, &op).await;
-    assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(status.result.unwrap()["end"], "Aborted");
-    assert_like_a_crash(&path);
-}
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-// spec: AI-020 [M4]
-// spec: CRAWL-126 [M4]
-// Befund A1 der Abnahme M4-D05: Der Command `crawl.clear` (Schließen der Crawl-Datei des Fensters) wird während eines
-// KI-Laufs nicht mehr mit `busy` abgewiesen, sondern bricht den gehaltenen Request ab (im Zeitbudget von 3 s): Eintrag
-// `Pending`, keine Protokollzeile, Reservierung verfallen, `owner_pid` geleert; ein neuer Lauf sendet den Eintrag genau
-// einmal. Eine andere laufende Operation (nicht KI) behält ihre Sperre (`busy`).
-#[tokio::test]
-async fn crawl_clear_aborts_a_held_request_and_other_operations_keep_their_lock() {
-    let (_dir, mock, app, path) = setup(NO_CONFIRMATION).await;
-    let op = held_run(&app, &mock).await;
-    let started = Instant::now();
-    call(&app, "crawl.clear", Value::Null)
-        .await
-        .expect("Schließen während des KI-Laufs");
-    let status = wait_op(&app, &op).await;
-    assert!(
-        started.elapsed() <= Duration::from_secs(3),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(status.result.unwrap()["end"], "Aborted");
-    mock.until("Mock vermerkt den Abbruch", |m| {
-        m.log().iter().any(|r| r.held && r.aborted)
-    })
-    .await;
-    assert_like_a_crash(&path);
-    let owner = CrawlFile::open(&path, OpenMode::ReadOnly)
-        .unwrap()
-        .get_meta("owner_pid")
-        .unwrap()
-        .unwrap_or_default();
-    assert_eq!(owner, "", "Besitzerangaben geleert");
-    // Neu öffnen: nichts wird gesendet; ein neuer Lauf sendet jeden offenen Eintrag genau einmal.
-    open_in(&app, &path);
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(mock.decisions(), 1, "beim Öffnen 0 Requests");
-    let op = call(
-        &app,
-        "ai.decisionsRun",
-        json!({"tasks": [], "confirmed": true}),
-    )
-    .await
-    .unwrap();
-    wait_op(&app, &op).await;
-    assert_eq!(mock.decisions(), 23, "1 abgebrochener + 22 neue Requests");
-    assert_eq!(logged(&path), 22);
-    assert_eq!(counts(&path).get("Success"), Some(&22));
+    // spec: AI-020 [M4]
+    // spec: CRAWL-126 [M4]
+    // Schließen der Crawl-Datei bei gehaltenem Request: der Request wird abgebrochen, nicht abgewartet (Zeitbudget
+    // CRAWL-126: 3 s); Eintrag `Pending`, keine Protokollzeile, Reservierung verfallen.
+    #[tokio::test]
+    async fn closing_the_crawl_file_aborts_a_held_request() {
+        let (_dir, mock, app, path) = setup(NO_CONFIRMATION).await;
+        let op = held_run(&app, &mock).await;
+        let started = Instant::now();
+        os_app::session::close(&app, &WindowId("main".into()), false);
+        let status = wait_op(&app, &op).await;
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(status.result.unwrap()["end"], "Aborted");
+        assert_like_a_crash(&path);
+    }
 
-    // Andere Operationen (nicht KI) sperren das Schließen weiterhin.
-    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    let blocker = app.ops().spawn("op-test-blocker", true, move |_, _| {
-        Box::pin(async move {
-            let _ = rx.await;
-            Ok(Value::Null)
+    // spec: AI-020 [M4]
+    // spec: CRAWL-126 [M4]
+    // Befund A1 der Abnahme M4-D05: Der Command `crawl.clear` (Schließen der Crawl-Datei des Fensters) wird während eines
+    // KI-Laufs nicht mehr mit `busy` abgewiesen, sondern bricht den gehaltenen Request ab (im Zeitbudget von 3 s): Eintrag
+    // `Pending`, keine Protokollzeile, Reservierung verfallen, `owner_pid` geleert; ein neuer Lauf sendet den Eintrag genau
+    // einmal. Eine andere laufende Operation (nicht KI) behält ihre Sperre (`busy`).
+    #[tokio::test]
+    async fn crawl_clear_aborts_a_held_request_and_other_operations_keep_their_lock() {
+        let (_dir, mock, app, path) = setup(NO_CONFIRMATION).await;
+        let op = held_run(&app, &mock).await;
+        let started = Instant::now();
+        call(&app, "crawl.clear", Value::Null)
+            .await
+            .expect("Schließen während des KI-Laufs");
+        let status = wait_op(&app, &op).await;
+        assert!(
+            started.elapsed() <= Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(status.result.unwrap()["end"], "Aborted");
+        mock.until("Mock vermerkt den Abbruch", |m| {
+            m.log().iter().any(|r| r.held && r.aborted)
         })
-    });
-    let err = call(&app, "crawl.clear", Value::Null)
+        .await;
+        assert_like_a_crash(&path);
+        let owner = CrawlFile::open(&path, OpenMode::ReadOnly)
+            .unwrap()
+            .get_meta("owner_pid")
+            .unwrap()
+            .unwrap_or_default();
+        assert_eq!(owner, "", "Besitzerangaben geleert");
+        // Neu öffnen: nichts wird gesendet; ein neuer Lauf sendet jeden offenen Eintrag genau einmal.
+        open_in(&app, &path);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(mock.decisions(), 1, "beim Öffnen 0 Requests");
+        let op = call(
+            &app,
+            "ai.decisionsRun",
+            json!({"tasks": [], "confirmed": true}),
+        )
         .await
-        .expect_err("andere Operation läuft");
-    assert_eq!(err.code, ErrorCode::Busy);
-    let _ = tx.send(());
-    app.ops().wait(&blocker.op_id).await;
-    call(&app, "crawl.clear", Value::Null)
-        .await
-        .expect("danach frei");
+        .unwrap();
+        wait_op(&app, &op).await;
+        assert_eq!(mock.decisions(), 23, "1 abgebrochener + 22 neue Requests");
+        assert_eq!(logged(&path), 22);
+        assert_eq!(counts(&path).get("Success"), Some(&22));
+
+        // Andere Operationen (nicht KI) sperren das Schließen weiterhin.
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let blocker = app.ops().spawn("op-test-blocker", true, move |_, _| {
+            Box::pin(async move {
+                let _ = rx.await;
+                Ok(Value::Null)
+            })
+        });
+        let err = call(&app, "crawl.clear", Value::Null)
+            .await
+            .expect_err("andere Operation läuft");
+        assert_eq!(err.code, ErrorCode::Busy);
+        let _ = tx.send(());
+        app.ops().wait(&blocker.op_id).await;
+        call(&app, "crawl.clear", Value::Null)
+            .await
+            .expect("danach frei");
+    }
 }

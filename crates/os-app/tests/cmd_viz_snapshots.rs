@@ -123,28 +123,69 @@ async fn four_windows_are_independent_snapshots_refresh_and_close_release_data()
     );
 }
 
-// spec: UI-090
-#[tokio::test]
-async fn data_changed_notice_arrives_within_two_seconds_and_refresh_rearms_it() {
-    let (dir, file) = fx::basic();
-    let (app, _) = app(&file, &dir.path().join("app"));
-    let opened = open(&app).await;
-    let window = WindowId(opened["window"].as_str().unwrap().into());
-    let sink = Arc::new(CollectingSink::new());
-    app.subscribe(window.clone(), sink.clone());
-    for seq in [10, 11] {
-        file.set_meta("change_seq", &seq.to_string()).unwrap();
-        assert!(common::eventually(std::time::Duration::from_secs(2), || !sink.is_empty()).await);
-        let events = sink.take();
-        assert!(events.iter().any(|e| matches!(e,UiEvent::Notice {notice} if notice.code=="viz-data-changed" && notice.args["snapshotId"]==opened["snapshotId"])));
-        call(
-            &app,
-            "viz.open",
-            json!({"kind":"crawlTree","refreshSnapshotId":opened["snapshotId"]}),
-        )
-        .await;
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: UI-090
+    #[tokio::test]
+    async fn data_changed_notice_arrives_within_two_seconds_and_refresh_rearms_it() {
+        let (dir, file) = fx::basic();
+        let (app, _) = app(&file, &dir.path().join("app"));
+        let opened = open(&app).await;
+        let window = WindowId(opened["window"].as_str().unwrap().into());
+        let sink = Arc::new(CollectingSink::new());
+        app.subscribe(window.clone(), sink.clone());
+        for seq in [10, 11] {
+            file.set_meta("change_seq", &seq.to_string()).unwrap();
+            assert!(
+                common::eventually(std::time::Duration::from_secs(2), || !sink.is_empty()).await
+            );
+            let events = sink.take();
+            assert!(events.iter().any(|e| matches!(e,UiEvent::Notice {notice} if notice.code=="viz-data-changed" && notice.args["snapshotId"]==opened["snapshotId"])));
+            call(
+                &app,
+                "viz.open",
+                json!({"kind":"crawlTree","refreshSnapshotId":opened["snapshotId"]}),
+            )
+            .await;
+        }
+        app.window_closed(&window);
     }
-    app.window_closed(&window);
+
+    // spec: UI-090
+    #[tokio::test]
+    async fn a_closed_event_channel_can_resubscribe_without_losing_the_changed_hint() {
+        struct ClosedSink(Arc<AtomicUsize>);
+        impl os_app::events::EventSink for ClosedSink {
+            fn send(&self, _event: UiEvent) -> Result<(), os_app::events::SinkClosed> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Err(os_app::events::SinkClosed)
+            }
+        }
+        let (dir, file) = fx::basic();
+        let (app, _) = app(&file, &dir.path().join("app"));
+        let opened = open(&app).await;
+        let window = WindowId(opened["window"].as_str().unwrap().into());
+        let attempts = Arc::new(AtomicUsize::new(0));
+        app.subscribe(window.clone(), Arc::new(ClosedSink(attempts.clone())));
+        file.set_meta("change_seq", "99").unwrap();
+        assert!(
+            common::eventually(std::time::Duration::from_secs(2), || attempts
+                .load(Ordering::SeqCst)
+                > 0)
+            .await
+        );
+        let sink = Arc::new(CollectingSink::new());
+        app.subscribe(window.clone(), sink.clone());
+        assert!(common::eventually(std::time::Duration::from_secs(2), || !sink.is_empty()).await);
+        assert!(sink
+            .take()
+            .iter()
+            .any(|e| matches!(e,UiEvent::Notice {notice} if notice.code=="viz-data-changed")));
+        app.window_closed(&window);
+    }
 }
 
 // spec: UI-090
@@ -410,39 +451,6 @@ async fn refresh_keeps_the_current_focused_root() {
     assert_eq!(refreshed["nodes"][0]["id"], 2);
     assert_eq!(host.opened.lock().unwrap().len(), 1);
     app.window_closed(&WindowId(opened["window"].as_str().unwrap().into()));
-}
-
-// spec: UI-090
-#[tokio::test]
-async fn a_closed_event_channel_can_resubscribe_without_losing_the_changed_hint() {
-    struct ClosedSink(Arc<AtomicUsize>);
-    impl os_app::events::EventSink for ClosedSink {
-        fn send(&self, _event: UiEvent) -> Result<(), os_app::events::SinkClosed> {
-            self.0.fetch_add(1, Ordering::SeqCst);
-            Err(os_app::events::SinkClosed)
-        }
-    }
-    let (dir, file) = fx::basic();
-    let (app, _) = app(&file, &dir.path().join("app"));
-    let opened = open(&app).await;
-    let window = WindowId(opened["window"].as_str().unwrap().into());
-    let attempts = Arc::new(AtomicUsize::new(0));
-    app.subscribe(window.clone(), Arc::new(ClosedSink(attempts.clone())));
-    file.set_meta("change_seq", "99").unwrap();
-    assert!(
-        common::eventually(std::time::Duration::from_secs(2), || attempts
-            .load(Ordering::SeqCst)
-            > 0)
-        .await
-    );
-    let sink = Arc::new(CollectingSink::new());
-    app.subscribe(window.clone(), sink.clone());
-    assert!(common::eventually(std::time::Duration::from_secs(2), || !sink.is_empty()).await);
-    assert!(sink
-        .take()
-        .iter()
-        .any(|e| matches!(e,UiEvent::Notice {notice} if notice.code=="viz-data-changed")));
-    app.window_closed(&window);
 }
 
 // spec: UI-090

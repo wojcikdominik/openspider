@@ -164,32 +164,38 @@ async fn http_redirect_and_artifact_urls_are_rejected_beta_is_explicit() {
     ));
 }
 
-// spec: OUT-250
-#[tokio::test]
-async fn five_second_timeout_and_offline_attempts_are_throttled() {
-    let (site, _dir, mut ctx) = fixture().await;
-    ctx.endpoint = format!("{}/slow.json", site.https_base_url());
-    let before = tokio::time::Instant::now();
-    assert!(policy::check(&ctx, false).await.is_err());
-    assert!(before.elapsed() >= std::time::Duration::from_secs(4));
-    assert!(before.elapsed() < std::time::Duration::from_secs(7));
-    assert!(matches!(
-        policy::check(&ctx, false).await.unwrap(),
-        Outcome::Throttled
-    ));
-    assert_eq!(site.requests().len(), 1);
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .unwrap();
-    let addr = listener.local_addr().unwrap();
-    drop(listener);
-    ctx.endpoint = format!("https://{addr}/latest.json");
-    ctx.last_attempt = Mutex::new(None);
-    assert!(policy::check(&ctx, false).await.is_err());
-    assert!(matches!(
-        policy::check(&ctx, false).await.unwrap(),
-        Outcome::Throttled
-    ));
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: OUT-250
+    #[tokio::test]
+    async fn five_second_timeout_and_offline_attempts_are_throttled() {
+        let (site, _dir, mut ctx) = fixture().await;
+        ctx.endpoint = format!("{}/slow.json", site.https_base_url());
+        let before = tokio::time::Instant::now();
+        assert!(policy::check(&ctx, false).await.is_err());
+        assert!(before.elapsed() >= std::time::Duration::from_secs(4));
+        assert!(before.elapsed() < std::time::Duration::from_secs(7));
+        assert!(matches!(
+            policy::check(&ctx, false).await.unwrap(),
+            Outcome::Throttled
+        ));
+        assert_eq!(site.requests().len(), 1);
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        ctx.endpoint = format!("https://{addr}/latest.json");
+        ctx.last_attempt = Mutex::new(None);
+        assert!(policy::check(&ctx, false).await.is_err());
+        assert!(matches!(
+            policy::check(&ctx, false).await.unwrap(),
+            Outcome::Throttled
+        ));
+    }
 }
 
 // spec: OUT-250
