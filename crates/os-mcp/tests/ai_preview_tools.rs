@@ -362,3 +362,55 @@ fn for_server_takes_the_switch_source() {
     let ctx = os_mcp::ToolContext::new(std::path::PathBuf::from("unused-f02b"));
     assert_eq!((ctx.ai_preview)(), os_ai::PreviewSwitch::ON);
 }
+
+// spec: UI-004 [M4]
+// spec: AGENT-030
+// Nacharbeit 30.11.2026 (Befund B2 der Abnahme): `list_catalog` folgt dem Schalter beim Aufruf in jeder Art und in
+// jeder Meldung – `kind: tabs`/`reports`/`bulk_exports`, `kind: columns` ohne `tab` (Fehlermeldung mit der Tab-Liste)
+// und mit einem KI-Tab (unbekannter Tab). Schalter an: unverändert mit den KI-Tabs.
+#[test]
+fn list_catalog_follows_the_switch_in_every_kind_and_message() {
+    let tool = os_mcp::tools::all()
+        .into_iter()
+        .find(|t| t.name() == "list_catalog")
+        .unwrap();
+    for on in [false, true] {
+        let ctx = os_mcp::ToolContext::for_server(
+            std::path::PathBuf::from("unused-f02b"),
+            std::sync::Arc::new(move || {
+                if on {
+                    os_ai::PreviewSwitch::ON
+                } else {
+                    os_ai::PreviewSwitch::OFF
+                }
+            }),
+        );
+        let names = |kind: &str| -> String {
+            let out = tool
+                .call(&ctx, json!({"kind": kind, "limit": 500}))
+                .unwrap();
+            out.untrusted.unwrap().to_string()
+        };
+        let missing_tab = tool
+            .call(&ctx, json!({"kind": "columns"}))
+            .unwrap_err()
+            .to_string();
+        let ai_tab = tool.call(&ctx, json!({"kind": "columns", "tab": "AI Search"}));
+        let all = format!(
+            "{}\n{}\n{}\n{missing_tab}",
+            names("tabs"),
+            names("reports"),
+            names("bulk_exports")
+        );
+        assert!(all.contains("Internal"), "{all}");
+        if on {
+            assert!(missing_tab.contains("AI Search"), "{missing_tab}");
+            assert!(names("tabs").contains("AI Search"));
+            assert!(ai_tab.is_ok(), "{ai_tab:?}");
+        } else {
+            assert_no_ai("list_catalog", &all);
+            let err = ai_tab.unwrap_err().to_string();
+            assert_no_ai("list_catalog columns", &err.replace("AI Search\"", "<TAB>\""));
+        }
+    }
+}

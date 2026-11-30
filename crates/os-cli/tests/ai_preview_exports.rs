@@ -250,3 +250,55 @@ async fn segment_exports_hide_ai_tabs_while_the_switch_is_off() {
         }
     }
 }
+
+// spec: UI-004 [M4]
+// spec: OUT-142
+// Nachtrag 29.11.2026 (K4-89), Nacharbeit 30.11.2026 (Befund B1 der Abnahme): Vergleich auf der Kommandozeile mit
+// den Reports „Sidebar:Overview“ und „Sidebar:Issues“, ohne und mit `--segment all` – Schalter aus ohne KI-Tab und
+// KI-Issue, Schalter an mit „AI Search“ und `Invalid llms.txt`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn crawl_comparison_sidebar_reports_hide_ai_tabs_while_the_switch_is_off() {
+    let site = site("out-basic-site").await;
+    let env = Env::new();
+    let first = crawl(&env, &site, &[]).await;
+    let second = crawl(&env, &site, &[]).await;
+    add_segment(&second);
+    for path in [&first, &second] {
+        mark_invalid_llms(path);
+    }
+    let args = |out: &Path, segment: bool| -> Vec<String> {
+        let mut v: Vec<String> = [
+            "--crawl-comparison",
+            first.to_str().unwrap(),
+            second.to_str().unwrap(),
+            "--save-report",
+            "Sidebar:Overview,Sidebar:Issues",
+            "--output-folder",
+            out.to_str().unwrap(),
+            "--overwrite",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        if segment {
+            v.extend(["--segment".to_string(), "all".to_string()]);
+        }
+        v
+    };
+    for on in [false, true] {
+        set_switch(&env, on);
+        for segment in [false, true] {
+            let out = env.work.path().join(format!("cmp-{on}-{segment}"));
+            let run = env.run_async(args(&out, segment)).await;
+            assert_eq!(run.code, 0, "{}", run.dump());
+            let text = texts_under(&out);
+            assert!(text.contains("Internal"), "{text}");
+            if on {
+                assert!(text.contains("AI Search"), "{text}");
+                assert!(text.contains("Invalid llms.txt"), "{text}");
+            } else {
+                assert_no_ai(&text);
+            }
+        }
+    }
+}
