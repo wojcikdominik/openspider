@@ -212,6 +212,7 @@ async fn six_localized_prompts_only_reference_registered_tools_and_publish_param
 // spec: AGENT-021
 // spec: OUT-285 [P1]
 // spec: AGENT-003 [M2]
+// spec: UI-004 [M4]
 #[tokio::test]
 async fn exports_match_core_cli_writers_and_obey_path_and_overwrite_protection() {
     let world = World::new();
@@ -245,8 +246,11 @@ async fn exports_match_core_cli_writers_and_obey_path_and_overwrite_protection()
                 Format::Csv,
             )
             .unwrap()],
+            // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ aus (Datenordner ohne `ai_app`) →
+            // derselbe Stand wie die Kommandozeile bei Schalter aus, ohne KI-Tabs (`tabs::without_ai`).
             ExportKind::Report => {
-                os_export::save_report(
+                os_export::reports::save_report_in(
+                    &without_ai(&stored),
                     &stored.fx.file,
                     &stored.cfg,
                     name,
@@ -256,7 +260,8 @@ async fn exports_match_core_cli_writers_and_obey_path_and_overwrite_protection()
                 .unwrap()
                 .files
             }
-            _ => os_export::export_bulk(
+            _ => os_export::pipeline::export_bulk_in(
+                &without_ai(&stored),
                 &stored.fx.file,
                 &stored.cfg,
                 name,
@@ -368,7 +373,53 @@ async fn exports_match_core_cli_writers_and_obey_path_and_overwrite_protection()
     .await;
     assert!(Path::new(result.summary()["files"][0].as_str().unwrap())
         .starts_with(additional.canonicalize().unwrap()));
+    // K4-89: Schalter an (wirkt je Aufruf, ohne Neustart) → MCP-Export = ungefilterter Stand mit allen Tabs.
+    app.ai_app.preview_enabled = true;
+    app.save(home.path()).unwrap();
+    for (kind, name) in [("report", "Crawl Overview"), ("bulk", "Links:All Inlinks")] {
+        let expected = tempfile::tempdir().unwrap();
+        let files = if kind == "report" {
+            os_export::save_report(
+                &stored.fx.file,
+                &stored.cfg,
+                name,
+                expected.path(),
+                Format::Csv,
+            )
+            .unwrap()
+            .files
+        } else {
+            os_export::export_bulk(
+                &stored.fx.file,
+                &stored.cfg,
+                name,
+                expected.path(),
+                Format::Csv,
+            )
+            .unwrap()
+        };
+        let result = call(
+            &c,
+            "export",
+            json!({"crawl_id":stored.id,"kind":kind,"name":name,"format":"csv"}),
+        )
+        .await;
+        assert!(!result.is_error, "{:?}", result.blocks);
+        assert_eq!(
+            std::fs::read(result.summary()["files"][0].as_str().unwrap()).unwrap(),
+            std::fs::read(&files[0].path).unwrap(),
+            "{kind}:{name} (Schalter an)"
+        );
+    }
     c.cancel().await.unwrap();
+}
+
+/// Tabs der Crawl-Datei ohne KI-Tabs, wie die Kommandozeile bei Schalter „KI (Vorschau)“ aus.
+fn without_ai(stored: &support::Stored) -> Vec<os_analyze::TabDef> {
+    os_analyze::tabs::without_ai(os_analyze::tabs::configured_for_file(
+        &stored.cfg,
+        &stored.fx.file,
+    ))
 }
 
 /// Werkzeugaufruf mit `structuredContent` (Fehlercode `busy`, AGENT-020).
