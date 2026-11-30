@@ -8,6 +8,8 @@ pub async fn notify_global(dir: &Path, outcome: &Outcome, rep: &Reporter) {
     let Ok(settings) = os_model::settings::AppSettings::load(dir) else {
         return;
     };
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ der App-Einstellungen zum Zeitpunkt des Versands.
+    let hide_ai = !os_ai::PreviewSwitch::from_settings(&settings).is_on();
     let policy = os_sched::mail::Policy {
         on_success: settings.accounts.notify_on_success,
         on_failure: settings.accounts.notify_on_failure,
@@ -33,8 +35,6 @@ pub async fn notify_global(dir: &Path, outcome: &Outcome, rep: &Reporter) {
     if !policy.enabled(failed) {
         return;
     }
-    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): Schalter „KI (Vorschau)“ der App-Einstellungen zum Zeitpunkt des Versands.
-    let hide_ai = !os_ai::PreviewSwitch::from_settings(&settings).is_on();
     let completion = outcome
         .mail_completion
         .clone()
