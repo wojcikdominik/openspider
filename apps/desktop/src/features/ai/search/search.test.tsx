@@ -139,8 +139,8 @@ describe("KI-Suche", () => {
   });
 
   // spec: AI-121 [M4]
-  // Ohne geöffneten Crawl: Leerzustand mit Hinweis; Deutsch.
-  it("zeigt ohne Crawl einen Leerzustand, auch auf Deutsch", async () => {
+  // Ohne geöffneten Crawl: nur ein Hinweis, kein zweiter Leerzustand neben dem der Tabelle (UI-016); Deutsch.
+  it("zeigt ohne Crawl nur einen Hinweis ohne eigenen Leerzustand, auch auf Deutsch", async () => {
     core.handlers.set("ai.searchRun", () => {
       throw { code: "NoCrawl", messageKey: "err-no-crawl", args: {}, retryable: false };
     });
@@ -149,7 +149,8 @@ describe("KI-Suche", () => {
     });
     render(<AiSearchPanel />);
     expect(await screen.findByText("Öffnen Sie einen Crawl, um den Zugriff der KI-Crawler und die llms.txt zu prüfen.")).toBeTruthy();
-    expect(document.querySelector("[data-empty-state='NO_DATA_YET']")).toBeTruthy();
+    // UI-016 (M4-S02b, Nacharbeit 2): kein eigener Leerzustand des Bereichs – den leeren Tab erklärt die Tabelle.
+    expect(document.querySelector("[data-empty-state]")).toBeNull();
   });
 
   // spec: AI-121 [M4]

@@ -234,9 +234,10 @@ export function AiSearchPanel() {
     }
   };
 
+  // UI-016: Ohne Crawl erklärt der Leerzustand der Tabelle den leeren Tab (`NO_DATA_YET`); der Bereich zeigt nur einen
+  // Hinweis, keinen zweiten Leerzustand (M4-S02b, Nacharbeit 2). Fachliche Leerzustände nur mit geöffnetem Crawl.
   if (noCrawl) {
     return <div className="os-ai-search" data-ai-area="search">
-      <EmptyState state={{ code: "NO_DATA_YET" }} />
       <p className="os-hint">{t("ai-search-no-crawl")}</p>
     </div>;
   }
