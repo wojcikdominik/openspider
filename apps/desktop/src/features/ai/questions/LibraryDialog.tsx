@@ -138,6 +138,11 @@ function LibraryBody() {
     if (row.origin === "system") {
       try {
         const r = await track(questionsApi.editCopy(row.id));
+        // Namensregel (AI-030): eine Kopie, die zwei aktive Fragen gleichen Namens ergäbe, legt der Kern nicht an.
+        if (r.ok === false) {
+          setMessage({ kind: "error", text: row.name, errors: r.errors ?? [] });
+          return;
+        }
         await changed(r.created ? { kind: "info", text: t("ai-q-custom-created", { id: r.id }) } : null);
         const v = await questionsApi.list();
         if (!alive.current) return;

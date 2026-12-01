@@ -317,6 +317,9 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         } else {
             parse_args(args)?
         };
+        // M4-U03-N5 (Befund O-1, freigegeben 01.12.2026): erst die Schätzer anmelden, dann sammeln – sonst liefert der erste
+        // Aufruf einer frisch gestarteten App keine KI-Zeilen.
+        super::ai_run::ensure_registered(app);
         let estimators: Vec<Estimator> = app
             .ext::<Estimators>()
             .0
@@ -330,8 +333,43 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let snapshot = window_snapshot(app, &ctx).await?;
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
         let view = estimate_view(&entries, &snapshot, threshold);
-        to_json(&view).map_err(|e| internal("ai.costEstimate", e.message_key))
+        let mut json = to_json(&view).map_err(|e| internal("ai.costEstimate", e.message_key))?;
+        // M4-U03-N4: Hinweis nur für den Tabellenpreis, den die Zeile tatsächlich verwendet (Anbieter, Modell, Endpunkt).
+        if let Ok(cfg) = super::ai_settings::window_config(app, &ctx).await {
+            let stale = super::ai_accounts::stale_price_used(app, &cfg);
+            mark_stale_prices(&mut json, &*stale);
+        }
+        Ok(json)
     })
+}
+
+/// M4-U03 (K4-59 (a), AI-010): Zeilen des Abschnitts „KI“, für die `stale(Aufgabe, Modell)` zutrifft (verwendeter
+/// Tabellenpreis mit `verified_at` älter als 120 Tage), erhalten `priceStale: true` (Hinweis „Preis möglicherweise veraltet“). Zeilen ohne Hinweis bleiben
+/// unverändert (Form der gemeinsamen Dialog-Fixture).
+pub fn mark_stale_prices(view: &mut Value, stale: &dyn Fn(&str, &str) -> bool) {
+    let Some(sections) = view.get_mut("sections").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for section in sections
+        .iter_mut()
+        .filter(|s| s.get("id").and_then(Value::as_str) == Some(AREA_AI))
+    {
+        for row in section
+            .get_mut("rows")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            let text = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
+            let marked = row.get("expectedMicroUsd").is_some_and(|v| !v.is_null())
+                && stale(text("task"), text("model"));
+            if marked {
+                if let Some(obj) = row.as_object_mut() {
+                    obj.insert("priceStale".into(), Value::Bool(true));
+                }
+            }
+        }
+    }
 }
 
 /// Handler der U01-Commands dieses Bereichs (Eintrag im Katalog `ai_catalog`, M4-F02).

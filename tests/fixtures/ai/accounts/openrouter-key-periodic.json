@@ -1,0 +1,12 @@
+{
+ "data": {
+  "label": "fixture",
+  "limit": 10,
+  "limit_remaining": 5.8,
+  "limit_reset": "monthly",
+  "usage": 42.0,
+  "usage_daily": 1.5,
+  "usage_weekly": 7.25,
+  "usage_monthly": 30.0
+ }
+}

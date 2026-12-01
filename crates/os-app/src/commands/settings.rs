@@ -26,6 +26,40 @@ pub fn on_startup(app: &App) {
         .unwrap_or_else(|p| p.into_inner())
         .previous = Some(app.settings_snapshot());
     app.settings().add_validator(check_ai_concurrency);
+    app.settings().add_validator(check_ollama_url);
+}
+
+/// Server-URL von Ollama (08 AI-006, Nachtrag 28.11.2026; M4-U03): `settings.set` nimmt
+/// `aiApp.providerEndpoints.ollama.baseUrl` an – gemeinsames Feld für 04 und 08 (INTEG-160). Erlaubt sind eine absolute
+/// `http`-/`https`-URL mit Host oder kein Wert (`null` bzw. leer = Standard `http://localhost:11434`); sonst Eingabefehler
+/// mit Feldangabe, nichts gespeichert. Die übrigen Anbieter bleiben in 1.1 unverändert (Plan M4 N01 E7).
+fn check_ollama_url(settings: &AppSettings) -> Result<(), CmdError> {
+    let Some(url) = settings
+        .ai_app
+        .provider_endpoints
+        .get("ollama")
+        .and_then(|e| e.base_url.as_deref())
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+    else {
+        return Ok(());
+    };
+    let ok = reqwest::Url::parse(url).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty())
+    });
+    if ok {
+        return Ok(());
+    }
+    let path = "ai_app.provider_endpoints.ollama.base_url";
+    Err(CmdError::invalid_input("err-invalid-setting", path)
+        .with_arg(
+            "issues",
+            serde_json::json!([{
+                "path": path,
+                "message": "muss eine http- oder https-URL sein",
+            }]),
+        )
+        .with_detail("muss eine http- oder https-URL sein"))
 }
 
 /// Bereichsprüfung der gleichzeitigen Anfragen je KI-Anbieter für jeden Schreibweg über `settings.set` (04 INTEG-005,

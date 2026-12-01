@@ -78,10 +78,14 @@ function TotalsCell({ totals }: { totals: Totals }) {
   return <><Money micro={totals.lowMicroUsd} /> / <Money micro={totals.expectedMicroUsd} /> / <Money micro={totals.highMicroUsd} /></>;
 }
 
+/** M4-U03 (K4-59 (a), AI-010): Zeile mit Tabellenpreis, dessen `verified_at` älter als 120 Tage ist (Feld des Kerns). */
+const priceStale = (r: EstimateRow): boolean => (r as EstimateRow & { priceStale?: boolean }).priceStale === true;
+
 function AiSection({ section }: SectionProps) {
   const t = useT();
   const fmt = useFormat();
   const rows = section.rows as EstimateRow[];
+  const stale = rows.some(priceStale);
   if (rows.length === 0) return <p className="os-hint" data-ai-estimate-empty>{t("ai-estimate-no-tasks")}</p>;
   return (
     <div className="os-ai-scroll" role="region" aria-label={t("ai-estimate-section-ai")} tabIndex={0}>
@@ -93,7 +97,10 @@ function AiSection({ section }: SectionProps) {
         {rows.map((r) => (
           <tr key={`${r.task}|${r.model}`} data-task={r.task}>
             <td>{r.task}</td>
-            <td>{r.model}</td>
+            <td>
+              {r.model}
+              {priceStale(r) && <span className="os-ai-warning" data-ai-price-stale> ({t("ai-acc-price-stale")})</span>}
+            </td>
             <td data-col="Reasoning">{r.reasoning ?? ""}</td>
             <td>{fmt.integer(r.items)}</td>
             <td>{fmt.integer(r.cached)}</td>
@@ -113,6 +120,7 @@ function AiSection({ section }: SectionProps) {
         </tr>
       </tfoot>
     </table>
+    {stale && <p className="os-hint os-ai-warning" role="note" data-ai-estimate-stale>{t("ai-acc-estimate-stale")}</p>}
     </div>
   );
 }

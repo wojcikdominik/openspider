@@ -1,7 +1,8 @@
 // Einstellungsabschnitt „KI“ (App-Einstellungen, nur mit Schalter „KI (Vorschau)“): Bestätigungsschwelle des Kostenvoranschlags
 // (AI-012), EU-Endpunkte je Anbieter (AI-019), Schwärzung (AI-024), Reiter-Inhalt „Erweitert“ mit den Vorgaben je KI-Anbieter
-// (INTEG-005 [M4]: Ollama Standard 1) und die Übersicht „KI-Datenfluss“ (AI-018). Die Konten (Schlüssel, Verbindungstest) folgen
-// mit M4-P01 in `./accounts`. Modellwahl je Aufgabe, Richtlinie und Crawl-Budget gehören zum Konfigurationsprofil (Seite „KI“).
+// (INTEG-005 [M4]: Ollama Standard 1) und die Übersicht „KI-Datenfluss“ (AI-018). Reiter „Konten“: dieselbe Komponente wie im
+// Dialog „API-Zugriff“ unter „KI“ (M4-U03, K4-58; `./accounts`). Modellwahl je Aufgabe, Richtlinie und Crawl-Budget gehören zum
+// Konfigurationsprofil (Seite „KI“).
 import { useCallback, useEffect, useState } from "react";
 import { useFormat, useT } from "../../../i18n";
 import { toCmdError } from "../../../ipc/errors";
@@ -10,6 +11,7 @@ import { usePrefs } from "../../../state/prefs";
 import { Button, Checkbox, Switch, Tabs, TextField } from "../../../ui/primitives";
 import { EmptyState } from "../../../ui/primitives/EmptyState";
 import { DataFlowOverview } from "../consent/Overview";
+import { AiAccounts } from "./accounts/AiAccounts";
 import { parseUsd, usd } from "../cost/format";
 import { AI_019_ENABLED, aiApi, providerName, type AdvancedRow, type SettingsView } from "./api";
 
@@ -144,17 +146,6 @@ function Advanced({ view, reload }: { view: SettingsView; reload: () => void }) 
   );
 }
 
-/** Platzhalter der Konten bis M4-P01 (Schlüssel, Verbindungstest; `./accounts`). */
-function Accounts() {
-  const t = useT();
-  return (
-    <div data-ai-accounts>
-      <EmptyState state={{ code: "NOT_APPLICABLE" }} />
-      <p className="os-hint">{t("ai-settings-accounts-later")}</p>
-    </div>
-  );
-}
-
 export function AiSettingsSection() {
   const t = useT();
   const [view, setView] = useState<SettingsView | null>(null);
@@ -190,7 +181,7 @@ export function AiSettingsSection() {
           { id: "general", label: t("ai-settings-tab-costs"), content: general },
           { id: "dataflow", label: t("ai-settings-tab-dataflow"), content: <DataFlowOverview /> },
           { id: "advanced", label: t("ai-settings-tab-advanced"), content: view ? <Advanced view={view} reload={reload} /> : <EmptyState state={{ code: "NO_DATA_YET" }} /> },
-          { id: "accounts", label: t("ai-settings-tab-accounts"), content: <Accounts /> },
+          { id: "accounts", label: t("ai-settings-tab-accounts"), content: <AiAccounts /> },
         ]}
       />
     </div>

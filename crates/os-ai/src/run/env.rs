@@ -54,7 +54,14 @@ impl std::fmt::Debug for ProviderSetup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProviderSetup")
             .field("keys", &self.keys.keys().collect::<Vec<_>>())
-            .field("base_urls", &self.base_urls)
+            .field(
+                "base_urls",
+                &self
+                    .base_urls
+                    .iter()
+                    .map(|(p, u)| (p, crate::adapters::shared::strip_userinfo(u)))
+                    .collect::<Vec<_>>(),
+            )
             .field("ollama", &self.ollama)
             .finish()
     }
@@ -166,6 +173,34 @@ impl AdapterSet {
             openrouter: self.openrouter.as_ref(),
             ollama: self.ollama.as_ref(),
         }
+    }
+
+    /// Kontoablehnungen dieses Laufs je Anbieter (K4-54 (a)) für die Meldung an den Nutzer; die Meldung des Anbieters
+    /// ist bereits ohne Schlüssel (K4-102).
+    pub fn rejections(&self) -> Vec<(&'static str, crate::adapters::shared::Rejection)> {
+        let openai = self
+            .decisions
+            .as_ref()
+            .and_then(|d| d.http().account().rejection())
+            .or_else(|| {
+                self.responses
+                    .as_ref()
+                    .and_then(|r| r.http().account().rejection())
+            });
+        [
+            ("openai", openai),
+            (
+                "anthropic",
+                self.anthropic.as_ref().and_then(|a| a.quota().rejection()),
+            ),
+            (
+                "openrouter",
+                self.openrouter.as_ref().and_then(|a| a.quota().rejection()),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(p, r)| r.map(|r| (p, r)))
+        .collect()
     }
 }
 
