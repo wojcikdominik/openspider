@@ -15,6 +15,8 @@ use ts_rs::TS;
 pub mod ai;
 /// Fragen-Oberfläche (M4-D06, additiv nach E3; JSON-Antworten der Commands `ai.questions*`).
 pub mod ai_questions;
+/// KI-Konten (M4-U03): JSON von `ai.accountsList`/`ai.accountsTest` (ohne ts-rs-Export).
+pub mod ai_accounts;
 pub mod api;
 pub mod app;
 pub mod auth;

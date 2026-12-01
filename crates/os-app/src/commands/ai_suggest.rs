@@ -486,7 +486,8 @@ pub fn catalog_plan(element: Element, cfg: &CrawlConfig) -> Option<(TaskPlan, Ra
 
 fn has_key(app: &App, provider: &str) -> bool {
     os_ai::keys::AiKeyProvider::from_id(provider)
-        .is_some_and(|p| os_ai::keys::AiKeyStore::new(app.config().secrets.clone()).has_key(p))
+        // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
+        .is_some_and(|p| super::ai_accounts::key_store(app).has_key(p))
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
