@@ -23,6 +23,8 @@ use os_ai::run::JobError;
 use os_model::Value as Cell;
 use os_store::ai::requests::{self, RequestFilter, RequestTotals};
 use serde_json::Value;
+use time::format_description::well_known::Rfc3339;
+use time::{Date, Duration as TimeDuration, Month, OffsetDateTime, UtcOffset};
 
 use crate::dto::ai_log::{
     CacheClearArgs, CacheClearResult, CacheDefinition, CacheImportArgs, CacheImportResult,
@@ -61,21 +63,73 @@ fn session(app: &App, ctx: &CallCtx) -> Result<SessionInfo, CmdError> {
         .ok_or_else(|| CmdError::new(ErrorCode::NoCrawl, "err-no-crawl"))
 }
 
-/// Ein Tag (`YYYY-MM-DD`) oder ein Zeitpunkt, der mit einem Tag beginnt; leer = kein Filter.
-fn bound(v: Option<String>, field: &str) -> Result<Option<String>, CmdError> {
+/// Welche Grenze des Zeitraums (beide einschließlich).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Lower,
+    Upper,
+}
+
+/// Ein Tag `YYYY-MM-DD` (UTC; Untergrenze 00:00:00.000, Obergrenze 23:59:59.999) oder ein Zeitpunkt nach ISO 8601 /
+/// RFC 3339 mit `Z` oder Offset (06 „Datum/Zeit ISO 8601 mit Zeitzonenoffset“), auf UTC umgerechnet. Die gespeicherten
+/// Zeitstempel haben Millisekunden; feinere Bruchteile einer Grenze werden so auf Millisekunden gebracht, dass die Grenze
+/// nichts einschließt, was außerhalb liegt (Untergrenze aufrunden, Obergrenze abrunden). `None` = nicht lesbar.
+fn instant(v: &str, edge: Edge) -> Option<OffsetDateTime> {
+    if v.len() == 10 {
+        let b = v.as_bytes();
+        if b[4] != b'-' || b[7] != b'-' {
+            return None;
+        }
+        let num = |r: std::ops::Range<usize>| v.get(r)?.parse::<u32>().ok();
+        let digits = v
+            .chars()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+        if !digits {
+            return None;
+        }
+        let year = i32::try_from(num(0..4)?).ok()?;
+        let month = Month::try_from(u8::try_from(num(5..7)?).ok()?).ok()?;
+        let day = Date::from_calendar_date(year, month, u8::try_from(num(8..10)?).ok()?).ok()?;
+        let at = match edge {
+            Edge::Lower => day.with_hms_milli(0, 0, 0, 0),
+            Edge::Upper => day.with_hms_milli(23, 59, 59, 999),
+        };
+        return Some(at.ok()?.assume_utc());
+    }
+    let t = OffsetDateTime::parse(v, &Rfc3339)
+        .ok()?
+        .to_offset(UtcOffset::UTC);
+    let rem = i64::from(t.nanosecond() % 1_000_000);
+    Some(match edge {
+        Edge::Lower if rem > 0 => t + TimeDuration::nanoseconds(1_000_000 - rem),
+        Edge::Upper => t - TimeDuration::nanoseconds(rem),
+        Edge::Lower => t,
+    })
+}
+
+/// Gemeinsame Form der Grenzen für den Store: UTC mit Millisekunden (`…T09:30:00.250Z`), wie die gespeicherten Zeitstempel.
+fn canonical(t: OffsetDateTime) -> String {
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second(),
+        t.millisecond()
+    )
+}
+
+/// Grenze aus der Eingabe; leer = kein Filter, nicht lesbar = Feldfehler `err-ai-log-date` (nie still ignoriert).
+fn bound(v: Option<String>, field: &str, edge: Edge) -> Result<Option<OffsetDateTime>, CmdError> {
     let Some(v) = v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    let b = v.as_bytes();
-    let day = b.len() >= 10
-        && b[..10].iter().enumerate().all(|(i, c)| match i {
-            4 | 7 => *c == b'-',
-            _ => c.is_ascii_digit(),
-        });
-    if !day || (b.len() > 10 && b[10] != b'T') {
-        return Err(CmdError::invalid_input("err-ai-log-date", field).with_arg("value", v));
-    }
-    Ok(Some(v))
+    instant(&v, edge)
+        .map(Some)
+        .ok_or_else(|| CmdError::invalid_input("err-ai-log-date", field).with_arg("value", v))
 }
 
 fn non_empty(v: Option<String>) -> Option<String> {
@@ -83,13 +137,23 @@ fn non_empty(v: Option<String>) -> Option<String> {
 }
 
 /// Filter der Ansicht aus den Argumenten.
+/// Der Zeitraum vergleicht Zeitpunkte (U02-N1); `from` nach `to` ist ein Feldfehler an `to` (`err-ai-log-range`).
 pub fn filter_of(args: CostLogArgs) -> Result<RequestFilter, CmdError> {
+    let from = bound(args.from, "from", Edge::Lower)?;
+    let to = bound(args.to, "to", Edge::Upper)?;
+    if let (Some(f), Some(t)) = (from, to) {
+        if f > t {
+            return Err(CmdError::invalid_input("err-ai-log-range", "to")
+                .with_arg("from", canonical(f))
+                .with_arg("to", canonical(t)));
+        }
+    }
     Ok(RequestFilter {
         task: non_empty(args.task),
         model: non_empty(args.model),
         status: non_empty(args.status),
-        from: bound(args.from, "from")?,
-        to: bound(args.to, "to")?,
+        from: from.map(canonical),
+        to: to.map(canonical),
     })
 }
 
@@ -297,27 +361,75 @@ fn cache_clear<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cmd
 mod tests {
     use super::*;
 
+    fn b(v: &str, edge: Edge) -> Option<String> {
+        instant(v, edge).map(canonical)
+    }
+
     // spec: AI-014 [M4]
-    // Zeitraum: ein Tag oder ein Zeitpunkt; alles andere wird mit Feldangabe abgewiesen.
+    // Zeitraum (U02-N1): Tag (UTC, ganzer Tag) oder Zeitpunkt mit `Z`/Offset, auf UTC und Millisekunden gebracht;
+    // alles andere wird mit Feldangabe abgewiesen.
     #[test]
-    fn date_bounds_accept_days_and_timestamps_only() {
-        assert_eq!(bound(None, "from").unwrap(), None);
-        assert_eq!(bound(Some(" ".into()), "from").unwrap(), None);
+    fn date_bounds_are_instants_with_offset_or_whole_utc_days() {
+        assert_eq!(bound(None, "from", Edge::Lower).unwrap(), None);
+        assert_eq!(bound(Some(" ".into()), "from", Edge::Lower).unwrap(), None);
         assert_eq!(
-            bound(Some("2026-11-24".into()), "from").unwrap().as_deref(),
-            Some("2026-11-24")
+            b("2026-11-24", Edge::Lower).as_deref(),
+            Some("2026-11-24T00:00:00.000Z")
         );
         assert_eq!(
-            bound(Some("2026-11-24T10:00:00Z".into()), "to")
-                .unwrap()
-                .as_deref(),
-            Some("2026-11-24T10:00:00Z")
+            b("2026-11-24", Edge::Upper).as_deref(),
+            Some("2026-11-24T23:59:59.999Z")
         );
-        for bad in ["24.11.2026", "2026-1-24", "2026-11-24 10:00", "x"] {
-            let err = bound(Some(bad.into()), "to").unwrap_err();
+        assert_eq!(
+            b("2026-11-25T10:30:00+01:00", Edge::Lower).as_deref(),
+            Some("2026-11-25T09:30:00.000Z")
+        );
+        assert_eq!(
+            b("2026-11-25T00:00:00-05:00", Edge::Upper).as_deref(),
+            Some("2026-11-25T05:00:00.000Z")
+        );
+        // Bruchteile unter einer Millisekunde: Untergrenze auf-, Obergrenze abgerundet.
+        assert_eq!(
+            b("2026-11-25T09:30:00.2504Z", Edge::Lower).as_deref(),
+            Some("2026-11-25T09:30:00.251Z")
+        );
+        assert_eq!(
+            b("2026-11-25T09:30:00.2504Z", Edge::Upper).as_deref(),
+            Some("2026-11-25T09:30:00.250Z")
+        );
+        for bad in [
+            "24.11.2026",
+            "2026-1-24",
+            "2026-11-24 10:00",
+            "2026-11-25T10:00:00",
+            "2026-11-25T25:00:00Z",
+            "2026-02-30",
+            "yesterday",
+        ] {
+            let err = bound(Some(bad.into()), "to", Edge::Upper).unwrap_err();
             assert_eq!(err.message_key, "err-ai-log-date", "{bad}");
             assert_eq!(err.field.as_deref(), Some("to"));
         }
+    }
+
+    // spec: AI-014 [M4]
+    #[test]
+    fn from_after_to_is_a_field_error() {
+        let err = filter_of(CostLogArgs {
+            from: Some("2026-11-26".into()),
+            to: Some("2026-11-25T23:59:59+01:00".into()),
+            ..CostLogArgs::default()
+        })
+        .unwrap_err();
+        assert_eq!(err.message_key, "err-ai-log-range");
+        assert_eq!(err.field.as_deref(), Some("to"));
+        let same = filter_of(CostLogArgs {
+            from: Some("2026-11-25T10:00:00+01:00".into()),
+            to: Some("2026-11-25T09:00:00Z".into()),
+            ..CostLogArgs::default()
+        })
+        .unwrap();
+        assert_eq!(same.from, same.to, "gleicher Zeitpunkt ist zulässig");
     }
 
     // spec: AI-014 [M4]

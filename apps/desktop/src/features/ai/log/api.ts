@@ -60,10 +60,35 @@ export interface ImportResult {
   keptExisting: number;
 }
 
-/** Argumente für den Kern: leere Felder entfallen. */
-export function filterArgs(f: LogFilter): Record<string, string> {
+/** Offset der Ortszeit in Minuten östlich von UTC für eine Wanduhrzeit (Sommer-/Winterzeit je Tag). */
+export type OffsetFor = (y: number, m: number, d: number, h: number, mi: number, s: number, ms: number) => number;
+export const localOffset: OffsetFor = (y, m, d, h, mi, s, ms) => -new Date(y, m - 1, d, h, mi, s, ms).getTimezoneOffset();
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const p2 = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Grenze des Zeitraums für den Kern (U02-N1). Ein Tag `JJJJ-MM-TT` meint den Tag in **Ortszeit**: „von“ = 00:00:00.000, „bis“ =
+ * 23:59:59.999 (ganzer Tag, einschließlich), jeweils mit dem Offset dieser Wanduhrzeit (ISO 8601). Jede andere Eingabe geht
+ * unverändert an den Kern, der einen Zeitpunkt mit `Z`/Offset annimmt und alles andere mit Feldfehler ablehnt.
+ */
+export function dayBound(text: string, edge: "from" | "to", offsetFor: OffsetFor = localOffset): string {
+  const t = text.trim();
+  const m = DAY.exec(t);
+  if (!m) return t;
+  const [h, mi, s, ms] = edge === "from" ? [0, 0, 0, 0] : [23, 59, 59, 999];
+  const off = offsetFor(Number(m[1]), Number(m[2]), Number(m[3]), h, mi, s, ms);
+  const a = Math.abs(off);
+  return `${m[1]}-${m[2]}-${m[3]}T${p2(h)}:${p2(mi)}:${p2(s)}.${String(ms).padStart(3, "0")}${off < 0 ? "-" : "+"}${p2(Math.floor(a / 60))}:${p2(a % 60)}`;
+}
+
+/** Argumente für den Kern: leere Felder entfallen, Tage werden zu Zeitpunkten in Ortszeit ({@link dayBound}). */
+export function filterArgs(f: LogFilter, offsetFor: OffsetFor = localOffset): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(f)) if (v.trim() !== "") out[k] = v.trim();
+  for (const [k, v] of Object.entries(f) as [keyof LogFilter, string][]) {
+    if (v.trim() === "") continue;
+    out[k] = k === "from" || k === "to" ? dayBound(v, k, offsetFor) : v.trim();
+  }
   return out;
 }
 

@@ -17,7 +17,7 @@ import { useExportDialog } from "../../export/model";
 import { setAiPreview } from "../preview";
 import { AiLogHost, AI_LOG_ACTION, openAiLog, useAiLog } from "./AiLogHost";
 import { LogBody, type LogDesktop } from "./LogView";
-import { filterArgs, NO_FILTER, usd6, type LogTotals, type LogView } from "./api";
+import { dayBound, filterArgs, NO_FILTER, usd6, type LogTotals, type LogView, type OffsetFor } from "./api";
 
 const COLUMNS = [
   "Timestamp", "Run", "Task", "Provider", "Model", "Endpoint", "Reasoning Level", "Address", "Question/Prompt Version",
@@ -141,12 +141,48 @@ describe("Ansicht KI-Protokoll (AI-014)", () => {
     response = (a) => (a.from ? view([row(2)], totals(0, 1)) : THREE);
     const { container } = render(<LogBody />);
     await waitFor(() => expect(container.querySelectorAll("tr[data-ai-log-row]")).toHaveLength(3));
-    fireEvent.change(screen.getByRole("textbox", { name: /From/ }), { target: { value: "2026-11-25" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^From/ }), { target: { value: "2026-11-25" } });
     await waitFor(() => expect(container.querySelectorAll("tr[data-ai-log-row]")).toHaveLength(1));
-    expect(logCalls.at(-1)).toEqual({ from: "2026-11-25" });
+    // Ein Tag meint den Tag in Ortszeit (U02-N1): Untergrenze 00:00 mit dem Offset der Ortszeit.
+    expect(logCalls.at(-1)).toEqual({ from: dayBound("2026-11-25", "from") });
+    expect(logCalls.at(-1)?.from).toMatch(/^2026-11-25T00:00:00\.000[+-]\d{2}:\d{2}$/);
     expect(sumCell(container, "group", "Input Tokens")).toBe("1000");
     expect(sumCell(container, "total", "Cost (USD)")).toBe("0.002000");
     expect(filterArgs({ ...NO_FILTER, task: "decision", model: " ", status: "Success" })).toEqual({ task: "decision", status: "Success" });
+  });
+
+  // spec: AI-014 [M4]
+  // U02-N1: Tage in Ortszeit, Wechsel über Mitternacht und Sommer-/Winterzeit; Zeitpunkte gehen unverändert an den Kern.
+  it("macht aus einem Tag Zeitpunkte in Ortszeit mit Offset (ganzer Tag, einschließlich)", () => {
+    const cet: OffsetFor = () => 60;
+    const ny: OffsetFor = () => -300;
+    expect(dayBound("2026-11-25", "from", cet)).toBe("2026-11-25T00:00:00.000+01:00");
+    expect(dayBound("2026-11-25", "to", cet)).toBe("2026-11-25T23:59:59.999+01:00");
+    expect(dayBound("2026-11-25", "from", ny)).toBe("2026-11-25T00:00:00.000-05:00");
+    expect(dayBound("2026-11-25", "to", () => 330)).toBe("2026-11-25T23:59:59.999+05:30");
+    // Zeitumstellung am 29.03.2026 (MEZ → MESZ): der Offset gilt je Wanduhrzeit.
+    const berlin: OffsetFor = (_y, m, d, h) => (m > 3 || (m === 3 && (d > 29 || (d === 29 && h >= 3))) ? 120 : 60);
+    expect(dayBound("2026-03-29", "from", berlin)).toBe("2026-03-29T00:00:00.000+01:00");
+    expect(dayBound("2026-03-29", "to", berlin)).toBe("2026-03-29T23:59:59.999+02:00");
+    expect(dayBound(" 2026-11-25T10:30:00+01:00 ", "from", cet)).toBe("2026-11-25T10:30:00+01:00");
+    expect(dayBound("gestern", "to", cet)).toBe("gestern");
+    expect(filterArgs({ ...NO_FILTER, from: "2026-11-25", to: "2026-11-25" }, cet)).toEqual({
+      from: "2026-11-25T00:00:00.000+01:00",
+      to: "2026-11-25T23:59:59.999+01:00",
+    });
+  });
+
+  // spec: AI-014 [M4]
+  it("zeigt „Bis vor Von“ als Feldfehler am Feld Bis", async () => {
+    response = (a) => {
+      if (a.from && a.to) throw new IpcError({ ...localError("InvalidInput", "err-ai-log-range", {}), field: "to" });
+      return THREE;
+    };
+    render(<LogBody />);
+    await screen.findAllByRole("row");
+    fireEvent.change(screen.getByRole("textbox", { name: /^To/ }), { target: { value: "2026-11-24" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^From/ }), { target: { value: "2026-11-25" } });
+    await screen.findByText("“To” is before “From”.");
   });
 
   // spec: AI-014 [M4]
@@ -157,14 +193,15 @@ describe("Ansicht KI-Protokoll (AI-014)", () => {
     };
     render(<LogBody />);
     await screen.findByText("Showing the first 3 of 7,000 rows; the totals cover all 7,000.");
-    const to = screen.getByRole("textbox", { name: /To/ });
+    const to = screen.getByRole("textbox", { name: /^To/ });
     // Zwischenstände gehen nicht an den Kern, erst ein vollständiger Tag oder das Verlassen des Felds.
     fireEvent.change(to, { target: { value: "24.11" } });
     expect(logCalls.some((a) => "to" in a)).toBe(false);
     fireEvent.focusOut(to);
-    await screen.findByText('Invalid date "24.11" (expected YYYY-MM-DD).');
+    await screen.findByText('Invalid date "24.11" (expected YYYY-MM-DD or an instant with offset).');
     fireEvent.change(to, { target: { value: "24.11.2026" } });
-    await screen.findByText('Invalid date "24.11.2026" (expected YYYY-MM-DD).');
+    fireEvent.focusOut(to);
+    await screen.findByText('Invalid date "24.11.2026" (expected YYYY-MM-DD or an instant with offset).');
   });
 
   // spec: AI-014 [M4]

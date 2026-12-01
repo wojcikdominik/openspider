@@ -137,7 +137,7 @@ test("KI-Protokoll erscheint nur mit Schalter KI (Vorschau)", async ({ app }) =>
 
 // spec: AI-014 [M4]
 // Kriterien (1) und (4) in der Oberfläche: Summenzeile decision/mock-claude `Input Tokens 3000`, `Output Tokens 600`,
-// `Cost 0.006000`; der Zeitraum 2026-11-25 schränkt Zeilen und Summenzeile gleich ein. axe ohne critical/serious (en, de).
+// `Cost 0.006000`; der Zeitraum 2026-11-25 (Tag in Ortszeit, U02-N1) schränkt Zeilen und Summenzeile gleich ein. axe ohne critical/serious (en, de).
 test("Zeilen, Summenzeile je Aufgabe und Modell, Filter und axe", async ({ app }) => {
   const { page } = app;
   await app.preview(true);
@@ -152,8 +152,8 @@ test("Zeilen, Summenzeile je Aufgabe und Modell, Filter und axe", async ({ app }
   expect(budget.aiMicroUsd).toBe(12_400);
   await axe(page, "[role='dialog']");
 
-  await dialog.getByRole("textbox", { name: "From (UTC)" }).fill("2026-11-25");
-  await dialog.getByRole("textbox", { name: "To (UTC)" }).fill("2026-11-25");
+  await dialog.getByRole("textbox", { name: /^From/ }).fill("2026-11-25");
+  await dialog.getByRole("textbox", { name: /^To/ }).fill("2026-11-25");
   await expect(dialog.locator("tr[data-ai-log-row]")).toHaveCount(3, WAIT);
   await expect(sum(page, "group", "Input Tokens", "decision")).toHaveText("1000");
   await expect(sum(page, "total", "Cost (USD)")).toHaveText("0.008400");

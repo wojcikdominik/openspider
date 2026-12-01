@@ -1,5 +1,5 @@
 {
-  "_comment": "M4-U02 (08 AI-014, AI-015): Protokollzeilen für die Ansicht „KI-Protokoll“. Jede Zeile entspricht einer Antwort des ai-mock mit fester usage (08 Konventionen; mock-claude 1/5 USD je 1 Mio. wie tests/fixtures/ai/pricing-test.json). Die Beträge rechnet der Test mit os_ai::cost::detailed_request_record aus den Preisen unten; die Ansicht summiert nur die protokollierten Zeilen. Szenarien: three = Kriterium (1), reasoning = Kriterium (2), mixed = Filter (4), Budgetabgleich (3), Export (5) und E2E-Crawl-Datei.",
+  "_comment": "M4-U02 (08 AI-014, AI-015): Protokollzeilen für die Ansicht „KI-Protokoll“. Jede Zeile entspricht einer Antwort des ai-mock mit fester usage (08 Konventionen; mock-claude 1/5 USD je 1 Mio. wie tests/fixtures/ai/pricing-test.json). Die Beträge rechnet der Test mit os_ai::cost::detailed_request_record aus den Preisen unten; die Ansicht summiert nur die protokollierten Zeilen. Szenarien: three = Kriterium (1), reasoning = Kriterium (2), mixed = Filter (4), Budgetabgleich (3), Export (5) und E2E-Crawl-Datei; times = Zeitpunkte am Rand (U02-N1: gleiche Sekunde mit Bruchteil, Mitternacht in MEZ = 23:00Z).",
   "prices": {
     "mock-claude": { "input_per_million": "1", "output_per_million": "5" },
     "mock-gpt": { "input_per_million": "2", "output_per_million": "8" }
@@ -20,6 +20,13 @@
       { "timestamp": "2026-11-24T10:00:00Z", "task": "suggest-title", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 1, "version": "title@1", "input": 1000, "output": 200, "reasoning": 120, "level": "low" },
       { "timestamp": "2026-11-24T10:00:01Z", "task": "suggest-title", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 2, "version": "title@1", "input": 1000, "output": 200, "reasoning": 120, "level": "low" },
       { "timestamp": "2026-11-24T10:00:02Z", "task": "suggest-title", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 3, "version": "title@1", "input": 1000, "output": 200, "reasoning": 120, "level": "low" }
+    ],
+    "times": [
+      { "timestamp": "2026-11-24T22:59:59.999Z", "task": "decision", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 1, "version": "t-page-type@1.0.0", "input": 1000, "output": 200 },
+      { "timestamp": "2026-11-24T23:00:00.000Z", "task": "decision", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 2, "version": "t-page-type@1.0.0", "input": 1000, "output": 200 },
+      { "timestamp": "2026-11-25T09:30:00.250Z", "task": "decision", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 3, "version": "t-page-type@1.0.0", "input": 1000, "output": 200 },
+      { "timestamp": "2026-11-25T22:59:59.999Z", "task": "decision", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 4, "version": "t-page-type@1.0.0", "input": 1000, "output": 200 },
+      { "timestamp": "2026-11-25T23:00:00.000Z", "task": "decision", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 1, "version": "t-page-type@1.0.0", "input": 1000, "output": 200 }
     ],
     "mixed": [
       { "timestamp": "2026-11-24T10:00:00Z", "task": "decision", "provider": "anthropic", "model": "mock-claude", "endpoint": "messages", "address": 1, "version": "t-page-type@1.0.0", "input": 1000, "output": 200 },

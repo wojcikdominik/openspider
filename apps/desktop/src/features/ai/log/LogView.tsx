@@ -45,6 +45,7 @@ export function logErrorText(t: TFn, e: CmdError): string {
   const a = e.args as Record<string, unknown>;
   switch (e.messageKey) {
     case "err-ai-log-date": return t("ai-log-err-date", { value: String(a.value ?? "") });
+    case "err-ai-log-range": return t("ai-log-err-range");
     case "err-ai-cache-same-file": return t("ai-log-err-same-file");
     case "err-ai-cache-path": return t("ai-log-err-path");
     case "err-not-a-crawl-file": return t("ai-log-err-not-crawl", { path: String(a.path ?? "") });
@@ -126,13 +127,15 @@ function Filters({ view, filter, onChange, dateError }: { view: View | null; fil
   const opts = (values: string[] | undefined) => [all, ...(values ?? []).map((v) => ({ value: v, label: v }))];
   const set = (k: keyof LogFilter) => (v: string) => onChange({ ...filter, [k]: v === ALL ? "" : v });
   const pick = (v: string) => (v === "" ? ALL : v);
-  // Zeitraum: Entwurf je Feld; an den Kern geht er leer, als vollständiger Tag (10 Zeichen) oder beim Verlassen des Felds –
+  // Zeitraum: Entwurf je Feld; an den Kern geht er leer, als vollständiger Tag bzw. Zeitpunkt oder beim Verlassen des Felds –
   // nicht bei jedem Tastendruck (sonst meldete der Kern Zwischenstände als ungültig).
   const [draft, setDraft] = useState({ from: filter.from, to: filter.to });
   useEffect(() => setDraft({ from: filter.from, to: filter.to }), [filter.from, filter.to]);
   const edit = (k: "from" | "to") => (v: string) => {
     setDraft((d) => ({ ...d, [k]: v }));
-    if (v.trim() === "" || v.trim().length >= 10) onChange({ ...filter, [k]: v });
+    // Sofort nur bei leerem Feld, vollständigem Tag oder vollständigem Zeitpunkt (endet auf `Z` bzw. Offset), sonst beim Verlassen.
+    const x = v.trim();
+    if (x === "" || /^\d{4}-\d{2}-\d{2}$/.test(x) || /T.*(Z|[+-]\d{2}:\d{2})$/.test(x)) onChange({ ...filter, [k]: v });
   };
   const commit = (k: "from" | "to") => () => {
     if (draft[k] !== filter[k]) onChange({ ...filter, [k]: draft[k] });
@@ -275,7 +278,14 @@ export function LogBody({ desktop = nativeLogDesktop }: { desktop?: LogDesktop }
     return () => abort.abort();
   }, [filter, crawlId, tick]);
   const sep = decimalSep(fmt);
-  const dateError = error?.messageKey === "err-ai-log-date" ? { field: error.field ?? "", text: logErrorText(t, error) } : null;
+  // Feldfehler des Zeitraums am Feld, mit der Eingabe des Nutzers (der Kern sieht den Tag schon als Zeitpunkt in Ortszeit).
+  const dateError =
+    error?.messageKey === "err-ai-log-date" || error?.messageKey === "err-ai-log-range"
+      ? {
+          field: error.field ?? "",
+          text: error.messageKey === "err-ai-log-range" ? t("ai-log-err-range") : t("ai-log-err-date", { value: filter[error.field === "to" ? "to" : "from"] }),
+        }
+      : null;
   if (error?.code === "NoCrawl") return <p className="os-hint" data-ai-log-no-crawl>{t("ai-log-no-crawl")}</p>;
   return (
     <div className="os-ai-log" data-ai-log aria-busy={loading}>

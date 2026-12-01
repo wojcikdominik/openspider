@@ -207,6 +207,143 @@ async fn every_filter_restricts_rows_and_sum_rows_alike() {
     assert_eq!(n(&none["total"]["costMicroUsd"]), 0);
 }
 
+/// Zeitstempel der Zeilen einer Ansicht.
+fn stamps(v: &Value) -> Vec<String> {
+    v["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| cell(v, r, "Timestamp").to_string())
+        .collect()
+}
+
+async fn times(app: &App, args: Value) -> Vec<String> {
+    let v = view(app, args).await;
+    assert_rows_match_totals(&v);
+    stamps(&v)
+}
+
+// spec: AI-014 [M4]
+// U02-N1, gleiche Sekunde mit Bruchteil: Die Grenzen vergleichen Zeitpunkte, nicht Zeichenketten. `from=…T09:30:00Z`
+// schließt `…T09:30:00.250Z` ein; `to=…T09:30:00Z` schließt sie aus, `to=…T09:30:00.250Z` wieder ein. Zeilen und
+// Summenzeile gleich (Fixture `times`).
+#[tokio::test]
+async fn time_bounds_compare_instants_including_fractions_of_a_second() {
+    let (_dir, app) = opened("times").await;
+    let c = "2026-11-25T09:30:00.250Z".to_string();
+    let from = times(&app, json!({"from": "2026-11-25T09:30:00Z"})).await;
+    assert_eq!(from.first(), Some(&c), "{from:?}");
+    assert_eq!(from.len(), 3);
+    let to = times(&app, json!({"to": "2026-11-25T09:30:00Z"})).await;
+    assert!(!to.contains(&c), "{to:?}");
+    assert_eq!(to.len(), 2);
+    let to = times(&app, json!({"to": "2026-11-25T09:30:00.250Z"})).await;
+    assert_eq!(to.last(), Some(&c));
+    let exact = times(
+        &app,
+        json!({"from": "2026-11-25T09:30:00.250Z", "to": "2026-11-25T09:30:00.250Z"}),
+    )
+    .await;
+    assert_eq!(exact, vec![c.clone()]);
+    // Unterhalb einer Millisekunde: Untergrenze .2501 liegt nach der Zeile, Obergrenze .2499 davor.
+    assert!(!times(&app, json!({"from": "2026-11-25T09:30:00.2501Z"}))
+        .await
+        .contains(&c));
+    assert!(!times(&app, json!({"to": "2026-11-25T09:30:00.2499Z"}))
+        .await
+        .contains(&c));
+}
+
+// spec: AI-014 [M4]
+// U02-N1, Grenzen mit Zeitzonenoffset: `…T10:30:00+01:00` ist derselbe Zeitpunkt wie `…T09:30:00Z` und liefert dieselben
+// Zeilen; ein negativer Offset ebenso.
+#[tokio::test]
+async fn time_bounds_with_offsets_are_honoured() {
+    let (_dir, app) = opened("times").await;
+    let z = times(&app, json!({"from": "2026-11-25T09:30:00Z"})).await;
+    let cet = times(&app, json!({"from": "2026-11-25T10:30:00+01:00"})).await;
+    let est = times(&app, json!({"from": "2026-11-25T04:30:00-05:00"})).await;
+    assert_eq!(cet, z);
+    assert_eq!(est, z);
+    assert_eq!(z.len(), 3);
+    let upper = times(&app, json!({"to": "2026-11-25T10:30:00.250+01:00"})).await;
+    assert_eq!(upper.len(), 3, "{upper:?}");
+}
+
+// spec: AI-014 [M4]
+// U02-N1, Wechsel über Mitternacht in lokaler Zeit: Die Oberfläche schickt einen Tag in Ortszeit als
+// `T00:00:00.000+01:00` … `T23:59:59.999+01:00`. Für den 25.11. (MEZ) gehören `24.11. 23:00:00.000Z` (00:00 MEZ) bis
+// `25.11. 22:59:59.999Z` (23:59:59.999 MEZ) dazu, nicht `24.11. 22:59:59.999Z` und nicht `25.11. 23:00:00.000Z`. Ein Tag ohne
+// Offset ist der UTC-Tag.
+#[tokio::test]
+async fn a_local_day_crosses_midnight_utc_correctly() {
+    let (_dir, app) = opened("times").await;
+    let local = times(
+        &app,
+        json!({"from": "2026-11-25T00:00:00.000+01:00", "to": "2026-11-25T23:59:59.999+01:00"}),
+    )
+    .await;
+    assert_eq!(
+        local,
+        vec![
+            "2026-11-24T23:00:00.000Z",
+            "2026-11-25T09:30:00.250Z",
+            "2026-11-25T22:59:59.999Z"
+        ]
+    );
+    let utc = times(&app, json!({"from": "2026-11-25", "to": "2026-11-25"})).await;
+    assert_eq!(
+        utc,
+        vec![
+            "2026-11-25T09:30:00.250Z",
+            "2026-11-25T22:59:59.999Z",
+            "2026-11-25T23:00:00.000Z"
+        ]
+    );
+}
+
+// spec: AI-014 [M4]
+// U02-N1: Eine Grenze, die sich nicht als Zeitpunkt lesen lässt, wird mit Feldfehler abgelehnt (auch ohne Offset, mit
+// ungültiger Uhrzeit oder ungültigem Tag); `from` nach `to` ist ein Feldfehler an `to`.
+#[tokio::test]
+async fn unreadable_bounds_and_from_after_to_are_field_errors() {
+    let (_dir, app) = opened("times").await;
+    for (field, value) in [
+        ("from", "2026-11-25T10:00:00"),
+        ("to", "2026-11-25T25:00:00Z"),
+        ("from", "2026-11-25T10:00+01:00"),
+        ("to", "2026-02-30"),
+        ("from", "gestern"),
+    ] {
+        let mut args = serde_json::Map::new();
+        args.insert(field.to_string(), json!(value));
+        let err = call(&app, "ai.costLog", Value::Object(args))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidInput, "{value}");
+        assert_eq!(err.message_key, "err-ai-log-date", "{value}");
+        assert_eq!(err.field.as_deref(), Some(field), "{value}");
+        assert_eq!(err.args.get("value"), Some(&json!(value)));
+    }
+    let err = call(
+        &app,
+        "ai.costLog",
+        json!({"from": "2026-11-25T10:00:00+01:00", "to": "2026-11-25T08:59:59.999Z"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.message_key, "err-ai-log-range");
+    assert_eq!(err.field.as_deref(), Some("to"));
+    // Gleicher Zeitpunkt in zwei Schreibweisen ist kein Fehler.
+    assert!(call(
+        &app,
+        "ai.costLog",
+        json!({"from": "2026-11-25T10:30:00.250+01:00", "to": "2026-11-25T09:30:00.250Z"})
+    )
+    .await
+    .is_ok());
+}
+
 // spec: AI-014 [M4]
 // Ungültiger Zeitraum wird mit Feldangabe abgewiesen; ohne geöffneten Crawl `NoCrawl`.
 #[tokio::test]

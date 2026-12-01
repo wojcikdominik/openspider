@@ -602,12 +602,15 @@ pub fn latest_over_reservation(conn: &Connection) -> Result<Option<u64>, StoreEr
 // Zeilen, Zeilenzahl und Summenzeilen verwenden dieselbe Bedingung ([`VIEW_WHERE`]), damit jeder Filter Zeilen und
 // Summenzeile gleich einschränkt.
 
-/// Bedingung der Ansicht: Aufgabe, Modell und Status exakt; Zeitraum `[from, to]` als Präfixvergleich mit dem
-/// Zeitstempel, damit ein Tag (`2026-11-24`) ebenso wie ein voller Zeitpunkt als einschließende Grenze gilt.
+/// Bedingung der Ansicht: Aufgabe, Modell und Status exakt; Zeitraum `[from, to]` als Vergleich von **Zeitpunkten**
+/// (beide Grenzen einschließlich, U02-N1). `from`/`to` sind ISO-8601-Zeitpunkte mit `Z` oder Offset; SQLite rechnet
+/// Zeitstempel und Grenzen über `julianday` auf UTC um (intern ganzzahlige Millisekunden, Bruchteile zählen also bis
+/// zur Millisekunde, wie die gespeicherte Form `…T09:30:00.250Z`). Die Prüfung und Normalisierung der Eingabe liegt beim
+/// Aufrufer (`os-app`, `ai_log::filter_of`); ein nicht lesbarer Wert ergäbe hier `NULL` und damit keine Zeile.
 const VIEW_WHERE: &str =
     "(?1 IS NULL OR r.task = ?1) AND (?2 IS NULL OR r.model = ?2) AND (?3 IS NULL OR r.status = ?3)
-     AND (?4 IS NULL OR substr(r.timestamp, 1, length(?4)) >= ?4)
-     AND (?5 IS NULL OR substr(r.timestamp, 1, length(?5)) <= ?5)";
+     AND (?4 IS NULL OR julianday(r.timestamp) >= julianday(?4))
+     AND (?5 IS NULL OR julianday(r.timestamp) <= julianday(?5))";
 
 /// Mögliche Werte der Filter der Ansicht (aus den vorhandenen Zeilen, sortiert) und der Zeitraum der Zeilen.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
