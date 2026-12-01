@@ -189,7 +189,9 @@ async fn page_type_with_extraction_sends_structured_data_types() {
 // spec: AI-032 [M4]
 // Kriterium 3 (K4-73): Eigene Frage mit `structured_data_types` als Pflichtfeld im Standardprofil →
 // `Skipped (input unavailable)` für alle Einträge, kein Request. Der Voranschlag vor dem Lauf zählt nichts und schreibt
-// denselben Status (nicht `Skipped (empty input)`), den der Lauf danach behält.
+// nichts in die Crawl-Datei (AI-012, Nachtrag 01.12.2026; vorher prüfte dieser Test, dass der Voranschlag den Status
+// schon schreibt); der Lauf danach vergibt `Skipped (input unavailable)`, nicht `Skipped (empty input)`.
+// spec: AI-012 [M4]
 #[tokio::test]
 async fn required_structured_data_types_stays_input_unavailable() {
     let mock = Mock::start().await;
@@ -207,8 +209,7 @@ async fn required_structured_data_types_stays_input_unavailable() {
         estimate_decisions(&env, &job(&path, &cfg, &pages, JobConfirmation::Confirmed)).unwrap();
     assert_eq!(executable(&estimate).0, 0, "{estimate:?}");
     let c = counts(&path, "k4-73-required");
-    assert_eq!(c.get("Skipped (input unavailable)"), Some(&22), "{c:?}");
-    assert_eq!(c.get("Skipped (empty input)"), None, "{c:?}");
+    assert!(c.is_empty(), "der Voranschlag schreibt nichts: {c:?}");
 
     let out = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed))
         .await
