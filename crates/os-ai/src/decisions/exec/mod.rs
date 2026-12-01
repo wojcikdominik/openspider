@@ -786,7 +786,8 @@ impl<'a> DecisionRun<'a> {
                 path: Some(route.path()),
                 provider: m.provider.clone(),
                 model: m.id.clone(),
-                endpoint: self.endpoint_base(&m.provider),
+                // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
+                endpoint: crate::adapters::shared::strip_userinfo(&self.endpoint_base(&m.provider)),
                 result_params: json!({}),
                 input_hash: input_hash.to_string(),
             },

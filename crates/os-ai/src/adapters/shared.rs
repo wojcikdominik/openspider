@@ -341,6 +341,21 @@ impl QuotaLatch {
     }
 }
 
+/// KEY-N5: Endpunkt-URL als Kennung (Cache-Schlüssel, Protokoll, Ausgaben) ohne Benutzerinfo: `http://user:pass@host/x`
+/// → `http://host/x`. Ohne Benutzerinfo unverändert (bestehende Cache-Schlüssel bleiben gleich). Für die Verbindung gilt
+/// weiter die volle URL.
+pub fn strip_userinfo(url: &str) -> String {
+    let Some(start) = url.find("://").map(|i| i + 3) else {
+        return url.to_string();
+    };
+    let rest = &url[start..];
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest[..end].rfind('@') {
+        Some(at) => format!("{}{}", &url[..start], &rest[at + 1..]),
+        None => url.to_string(),
+    }
+}
+
 /// KEY-N3 (Entscheidung des Orchestrators 01.12.2026): Einträge einer Modellliste, deren ID den gesendeten Schlüssel
 /// oder ein Teilstück ab 8 Zeichen enthält (dieselbe Erkennung wie [`crate::keys::redact_key`], auch URL-kodiert), werden
 /// verworfen – Modell-IDs werden nie maskiert, weil Routing, Preis und Cache an ihnen hängen. Anzeigenamen (`name`) laufen
