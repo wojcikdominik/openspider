@@ -198,3 +198,64 @@ Basis: `git merge origin/main` (ec3e82b1, U03 „KI-Konten“ und Schlüssel-Fix
   - `npm ci` und `typecheck` grün.
   - Vitest `src/features/ai` + `src/features/settings`: 31 Dateien, 221 Tests grün, 2 übersprungen.
   - `check:static` grün (35 Tests).
+
+## 9. Nacharbeit SCHALTER-N2 (Freigaben des Orchestrators vom 01.12.2026)
+
+Basis: Merge `int/w6d-1201` (77c15c07: D02a, D02b, K4-73, Fix der Prüfansicht, PLUGIN-N1).
+- Konflikt in `crates/os-mcp/src/tools/mod.rs` (Testmodul): Ich habe die Fassung aus `int` übernommen. Die Prüfung des Standards entfällt dort, denn mit PLUGIN-N1 hängt die Werkzeugliste nicht mehr vom Schalter ab; den Standard prüft `os-model`.
+
+1. **`os-mcp` `m2_process.rs::exports_match_core_cli_writers_and_obey_path_and_overwrite_protection`:** Der Test setzt den Schalter jetzt ausdrücklich auf „aus“ (alt: `AppSettings::default()` mit stillschweigendem „aus“; neu: zusätzlich `ai_app.preview_enabled = false`). Grün.
+2. **Beiseitegelegte Datei:** Gebaut in `crates/os-model/src/settings.rs`.
+   - `AppSettings::load` gibt im Zweig `NotFound` jetzt `AppSettings::without_file(dir)` zurück: Standardwerte, aber Schalter aus, wenn `settings.toml.broken` daneben liegt (`AppSettings::broken_aside`).
+   - Die App (`settings_store.rs` `missing`) nutzt dieselbe Funktion.
+   - Damit gilt die Regel auf allen Wegen: App, CLI, MCP, KI-Warteschlange und Benachrichtigung.
+   - Tests:
+     - `os-model` `config::ai::tests::a_settings_file_set_aside_as_broken_turns_the_switch_off_until_a_readable_file_names_it`
+     - `os-cli` `ki_schalter_k4_19::a_settings_file_set_aside_as_broken_keeps_the_switch_off_in_the_cli`
+   - Spec-Nachtrag geschrieben: `docs/spec/05-ui.md` UI-004, unter K4-19.
+3. **`scripts/gate/cli_e2e.sh`:** Das Skript legt vor dem Lauf `settings.toml` mit `[ai_app] preview_enabled = false` im frischen `OPENSPIDER_HOME` an; das ist der Weg, über den die CLI den Schalter liest. Golden unverändert. Ergebnis in run5: alle fünf Exporte stimmen mit dem Golden überein, auch `crawl_overview.csv` mit 493 Zeilen.
+4. **Integrationen:** Mit PLUGIN-N1 fehlen die vier KI-Platzhalter in `tools/list` in beiden Schalterstellungen, und `registry()` (`validate.mjs`) berücksichtigt `available`. `node scripts/validate.mjs` und `npm test` in `integrations` (11/11) sind am gemergten Stand grün. `smoke.mjs` braucht ein installiertes Programm und Claude Code und lief nicht. Statisch ist der frühere Befund zu `smoke.mjs:91–93` erledigt: Erwartung und Angebot enthalten die Platzhalter beide nicht. Nichts geändert.
+5. **Neue Pakete gegen den Standard „an“:** Grün sind:
+   - os-ai: `acceptance_d02b_core`
+   - os-analyze: `acceptance_d02a_tab`
+   - os-export: `acceptance_d02a_export`
+   - os-app: `acceptance_d02a_app`, `acceptance_d02b_app`, `acceptance_d02b_suggest`, `ai_cost_budget`, `ai_decisions_run_price`, `fix_k4_73_app`
+   - Vitest: `features/ai/decisions/**` (im Lauf `src/features/ai` enthalten)
+   - Playwright: `ai-decisions/decisions.spec.ts`, `ai-decisions-run/d02b.spec.ts`, `acceptance/d02b-run.spec.ts`
+
+   Keiner dieser Tests musste umgestellt werden.
+   - **Befund, nicht umgebogen:** `os-ai` `tests/fix_k4_73.rs::required_structured_data_types_stays_input_unavailable` ist rot (`fix_k4_73.rs:210`, Statuszählung `Skipped (input unavailable)` ist `None` statt 22).
+     - Der Test liest keine Einstellungen: `RunEnv` aus `run_support.rs:84` mit `switch: PreviewSwitch::ON`. Er hängt also nicht am Standard des Schalters, und meine Änderungen berühren den Pfad nicht.
+     - Ob er auf `int/w6d-1201` selbst rot ist, habe ich nicht geprüft. Die übrigen fünf Tests der Datei und `fix_k4_73_app` sind grün.
+6. **Visuelle Baselines der Szene `settings`:** Nicht angefasst, weiterhin offen (siehe Abschnitt 8).
+
+**Umgestellte Tests in N2:**
+
+| Test | alt | neu |
+|---|---|---|
+| `os-mcp` `m2_process.rs::exports_match_core_cli_writers_and_obey_path_and_overwrite_protection` | Standard-Einstellungen gespeichert (stillschweigend „aus“) | Schalter ausdrücklich „aus“ (Testumgebung, freigegeben) |
+| `os-mcp` `acceptance_f02_ai_switch.rs::switch_on_by_default_lists_the_four_ai_tools_with_cost_allowed` (meine K4-19-Fassung; in `int` hieß er `switch_off_by_default_hides_…`) → `the_default_lists_none_of_the_four_placeholder_tools_even_with_cost_allowed` | Standard: alle vier KI-Werkzeuge in `tools/list` | Standard: keines der vier (PLUGIN-N1, Platzhalter in keiner Stellung) |
+| `os-mcp` `ki_schalter_k4_19.rs::openspider_mcp_follows_the_switch_default_and_a_stored_off` | KI-Werkzeuge folgen dem Schalter | KI-Werkzeuge in keiner Stellung; der Standard wird über `list_catalog` (KI-Tabs) geprüft |
+
+### run5 – `/Volumes/osbuild/openspider/ai-ki-schalter-run5.log` (gültig)
+
+Sperre 11:40:07 bis 12:00:35. `touch` aller eigenen und gemergten `*.rs` unter der Sperre. Jedes gestartete Programm wurde im selben Lauf gebaut: `openspider`/`openspider-mcp` über `cargo test`, Release-`openspider`/`os-testsite` im Gate-Skript, `os-app-bridge`, `os-cli`, `os-testsite` und `os-parity` vor Playwright.
+
+| Schritt | Exit |
+|---|---|
+| fmt (schreiben / prüfen) | 0 / 0 |
+| os-model (lib, F01, settings_update, settings_split) | 0 |
+| os-ai (lib, F01, provider_matrix, d02b_core, fix_k4_73) | **101** (nur `fix_k4_73::required_structured_data_types_stays_input_unavailable`, Befund oben) |
+| os-analyze (`acceptance_d02a_tab`) | 0 |
+| os-export (`acceptance_d02a_export`) | 0 |
+| os-cli (lib, K4-19, F02) | 0 |
+| os-mcp (lib, K4-19, F02, m2_process, tools_process, server_process, ai_preview_tools, agent042) | 0 |
+| os-app (lib, K4-19, F02-IPC, settings_store, d02a, d02b ×2, ai_cost_budget, ai_decisions_run_price, fix_k4_73_app) | 0 |
+| clippy (7 Pakete, all-targets) / clippy Bridge | 0 / 0 |
+| `scripts/gate/cli_e2e.sh` | 0 |
+| integrations: `npm ci` / `validate.mjs` / `npm test` | 0 / 0 / 0 |
+| App: `npm ci` / typecheck / Vitest `features/ai` + `features/settings` (37 Dateien) / `check:static` | 0 / 0 / 0 / 0 |
+| Bridge / Werkzeuge bauen | 0 / 0 |
+| Playwright `--list` / Lauf (K4-19, F02, ai/preview, d02a, d02b ×2; WebKit + Chromium, ein Worker) | 0 / 0 (26/26) |
+
+**Offen:** Befund `fix_k4_73.rs:210`; visuelle Baselines der Szene `settings`; `smoke.mjs` nur statisch geprüft; voller Durchgang in der CI.
