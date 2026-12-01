@@ -297,6 +297,8 @@ async fn external_changes_are_picked_up_by_reload() {
     app.subscribe(WindowId("main".into()), sink.clone());
     let mut s = AppSettings::default();
     s.appearance.zoom_pct = 90;
+    // Testumgebung (05 UI-004, Nachtrag K4-19; SCHALTER-N1, freigegeben 01.12.2026): Schalter „KI“ ausdrücklich aus.
+    s.ai_app.preview_enabled = false;
     s.save(dir.path()).unwrap();
     let changed = app.reload_settings().unwrap();
     assert_eq!(changed, vec!["appearance.zoom_pct".to_string()]);
