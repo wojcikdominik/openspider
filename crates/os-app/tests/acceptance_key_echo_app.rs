@@ -740,6 +740,7 @@ async fn k4_54_ki_analyse_ueber_die_app() {
             error_reply(Flavor::OpenAi, 401, &f)
         }),
     );
+    std::fs::create_dir_all(s.dir.path().join("base")).unwrap();
     let base = run::crawled(&s.dir.path().join("base"), &route_cfg(route)).await;
     let path = fresh_copy(&s.app, &base, &s.dir.path().join("case"));
     let status = run_decisions(&s.app).await;

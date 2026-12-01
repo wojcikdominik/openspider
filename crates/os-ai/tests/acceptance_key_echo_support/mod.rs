@@ -918,14 +918,18 @@ pub fn spec_leak(text: &str, key: &str) -> Option<String> {
 
 /// Wie [`spec_leak`] auf Bytes (Dateien).
 pub fn spec_leak_bytes(bytes: &[u8], key: &str) -> Option<String> {
+    // Ein Durchlauf über die Bytes mit allen 8-Zeichen-Fenstern in einer Tabelle (Dateien sind mehrere MB groß).
+    let mut table: std::collections::HashMap<Vec<u8>, String> = std::collections::HashMap::new();
     for form in [key.to_string(), percent_encode(key)] {
         for w in windows(&form, 8) {
-            if contains(bytes, w.as_bytes()) {
-                return Some(w);
-            }
+            table.insert(w.as_bytes().to_vec(), w);
         }
     }
-    None
+    let n = table.keys().map(Vec::len).min()?;
+    if bytes.len() < n {
+        return None;
+    }
+    bytes.windows(n).find_map(|w| table.get(w).cloned())
 }
 
 pub fn contains(hay: &[u8], needle: &[u8]) -> bool {
