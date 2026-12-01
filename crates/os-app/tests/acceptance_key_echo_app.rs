@@ -524,7 +524,9 @@ async fn k4_102_kein_ausgabeweg_der_app_enthaelt_den_schluessel() {
             let case_dir = s.dir.path().join(format!("case-{}-{i}", route.label));
             let path = fresh_copy(app, &base, &case_dir);
             let before = s.echo.posts(route.post);
+            let started = std::time::Instant::now();
             let status_op = run_decisions(app).await;
+            eprintln!("KEY-ECHO-APP-FALL {label}: Lauf {:?}", started.elapsed());
             cases += 1;
             if s.echo.posts(route.post) == before {
                 failures.push(format!(
@@ -556,6 +558,7 @@ async fn k4_102_kein_ausgabeweg_der_app_enthaelt_den_schluessel() {
                 }
             }
             record(&mut failures, &label, scan_dir(&case_dir));
+            eprintln!("KEY-ECHO-APP-FALL {label}: fertig {:?}", started.elapsed());
             paths.push(path);
         }
         // Command-Antworten nach den Läufen dieses Wegs.
