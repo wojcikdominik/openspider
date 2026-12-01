@@ -114,6 +114,34 @@ fn an_unreadable_settings_file_turns_the_switch_off_in_the_cli() {
     );
 }
 
+// spec: UI-004 [M4]
+// SCHALTER-N2 (Entscheidung des Orchestrators 01.12.2026): Hat die App eine unlesbare Datei beiseitegelegt (nur
+// `settings.toml.broken`, keine `settings.toml`), ist der Schalter auch in der CLI aus; eine wieder lesbare Datei gilt.
+#[test]
+fn a_settings_file_set_aside_as_broken_keeps_the_switch_off_in_the_cli() {
+    let env = env_with_settings(None);
+    std::fs::write(env.home.path().join("settings.toml.broken"), "[ai_app\n").unwrap();
+    let lines = |env: &Env| {
+        let run = env.run(&["--list-exports"]);
+        assert_eq!(run.code, 0, "{}", run.dump());
+        ai_lines(&run.stdout)
+    };
+    let found = lines(&env);
+    assert!(
+        found.is_empty(),
+        "KI-Einträge bei beiseitegelegter Datei: {found:?}"
+    );
+    std::fs::copy(
+        repo("tests/fixtures/ai/k4-19/settings-1.0.x.toml"),
+        env.home.path().join("settings.toml"),
+    )
+    .unwrap();
+    assert!(
+        !lines(&env).is_empty(),
+        "lesbare Datei ohne Schlüssel: Standard an"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Sicherheitsnetz
 

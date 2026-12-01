@@ -487,6 +487,37 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
             "\u{feff}[ai_app]\npreview_enabled = true\n"
         ));
     }
+    // spec: UI-004 [M4]
+    // Nachtrag 01.12.2026 (Entscheidung des Orchestrators, SCHALTER-N2): Liegt neben der fehlenden `settings.toml` eine
+    // beiseitegelegte `settings.toml.broken`, ist der Schalter „KI“ aus (alles andere Standard); sobald wieder eine
+    // lesbare `settings.toml` existiert, gilt deren Wert. Ohne `.broken` gilt der Standard (an).
+    #[test]
+    fn a_settings_file_set_aside_as_broken_turns_the_switch_off_until_a_readable_file_names_it() {
+        use crate::settings::AppSettings;
+        let dir =
+            std::env::temp_dir().join(format!("os-model-k4-19-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(AppSettings::load(&dir).unwrap().ai_app.preview_enabled);
+        std::fs::write(dir.join("settings.toml.broken"), "[ai_app\n").unwrap();
+        let aside = AppSettings::load(&dir).unwrap();
+        assert!(!aside.ai_app.preview_enabled);
+        let mut expected = AppSettings::default();
+        expected.ai_app.preview_enabled = false;
+        assert_eq!(aside, expected, "alles andere Standard");
+        std::fs::write(dir.join("settings.toml"), "[general]\nlanguage = \"de\"\n").unwrap();
+        assert!(
+            AppSettings::load(&dir).unwrap().ai_app.preview_enabled,
+            "lesbare Datei ohne Schlüssel"
+        );
+        std::fs::write(
+            dir.join("settings.toml"),
+            "[ai_app]\npreview_enabled = false\n",
+        )
+        .unwrap();
+        assert!(!AppSettings::load(&dir).unwrap().ai_app.preview_enabled);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     // spec: AI-013
     #[test]
     fn unlimited_is_explicit_and_survives_a_profile_roundtrip() {

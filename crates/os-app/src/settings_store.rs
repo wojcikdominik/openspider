@@ -266,12 +266,12 @@ fn choice_unknown() -> AppSettings {
 }
 
 /// Keine `settings.toml`: Standardwerte – außer eine beiseitegelegte `settings.toml.broken` zeigt, dass die Wahl
-/// unbekannt ist (dann [`choice_unknown`], bis der Nutzer eine Einstellung speichert).
+/// unbekannt ist (dieselbe Regel wie `AppSettings::load`, [`AppSettings::broken_aside`]), bis der Nutzer eine
+/// Einstellung speichert.
 fn missing(path: &Path, ai_switch_if_unset: Option<bool>) -> AppSettings {
-    let mut broken = path.as_os_str().to_owned();
-    broken.push(".broken");
-    if Path::new(&broken).exists() {
-        return choice_unknown();
+    let dir = path.parent().unwrap_or_else(|| Path::new(""));
+    if AppSettings::broken_aside(dir) {
+        return AppSettings::without_file(dir);
     }
     test_ai_switch(AppSettings::default(), None, ai_switch_if_unset)
 }
