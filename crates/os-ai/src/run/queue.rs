@@ -484,6 +484,17 @@ impl Worker {
                 super::note(format!("Offene KI-Einträge nicht geschrieben: {}", e));
             }
         }
+        // K4-54 (a): Kontoablehnung je Anbieter dieser Sitzung als Diagnosemeldung (nennt den Anbieter, nie den
+        // Schlüssel); die Einträge tragen den Status der Ablehnung.
+        for (provider, rejection) in tools.iter().flat_map(|t| t.adapters.rejections()) {
+            super::note(
+                super::job::RunNotice::ProviderRejected {
+                    provider: provider.to_string(),
+                    http_status: rejection.http_status,
+                }
+                .diagnostic_de(),
+            );
+        }
         if let (Some(env), Some(state)) = (&self.env, &run) {
             let stopped = self.control.state() == ControlState::Stopped;
             if completed || stopped {

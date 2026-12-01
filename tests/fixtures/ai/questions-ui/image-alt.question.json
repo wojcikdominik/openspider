@@ -1,0 +1,9 @@
+{
+  "id": "image-alt",
+  "version": "1.0.0",
+  "name": "Alt Text Matches",
+  "type": "predicate",
+  "instructions": "The alt text describes what the image shows.",
+  "subject": "image",
+  "inputs": ["image", "alt"]
+}

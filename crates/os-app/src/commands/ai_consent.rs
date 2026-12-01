@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::{plan_task, ModelRef, TaskDefaults, TaskSettings, TaskType};
-use os_ai::keys::AiKeyStore;
 use os_ai::policy::{
     ConsentBook, ConsentGate, ConsentKey, ConsentStore, DataFlowOverview, DataFlowRow, FieldSet,
     ProviderPolicies, TaskDataFlow, COLUMNS,
@@ -441,7 +440,8 @@ async fn window_flows(
     let pricing =
         os_ai::catalog::PriceTable::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
     let lists = ModelLists::build(&pricing, &live_models(app).all());
-    let (_, has) = key_states(&AiKeyStore::new(app.config().secrets.clone()));
+    // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
+    let (_, has) = key_states(&super::ai_accounts::key_store(app));
     let flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
     Ok((config, flows))
 }

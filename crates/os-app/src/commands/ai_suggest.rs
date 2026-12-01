@@ -478,7 +478,8 @@ pub fn catalog_plan(element: Element, cfg: &CrawlConfig) -> Option<(TaskPlan, Ra
 
 fn has_key(app: &App, provider: &str) -> bool {
     os_ai::keys::AiKeyProvider::from_id(provider)
-        .is_some_and(|p| os_ai::keys::AiKeyStore::new(app.config().secrets.clone()).has_key(p))
+        // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
+        .is_some_and(|p| super::ai_accounts::key_store(app).has_key(p))
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -1095,10 +1096,23 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
             .map_err(|e| internal("ai suggest run row", e))?;
     }
     let requests: usize = elements.iter().map(|(_, s)| s.requests).sum();
+    // 08 AI-020, Nachtrag 01.12.2026 (K4-54, KEY-N1): Kontoablehnung je Anbieter einmal melden (nennt den Anbieter, nie
+    // den Schlüssel); Form wie `notices` von `ai.decisionsRun`.
+    let mut notices: Vec<&os_ai::run::job::RunNotice> = Vec::new();
+    for n in elements.iter().flat_map(|(_, s)| &s.notices) {
+        if !notices.contains(&n) {
+            notices.push(n);
+        }
+    }
     Ok(json!({
         "runId": run_id,
         "end": format!("{end:?}"),
         "requests": requests,
+        "notices": notices.iter().map(|n| json!({
+            "question": n.question(),
+            "de": n.message_de(),
+            "en": n.message_en(),
+        })).collect::<Vec<_>>(),
         "elements": elements.iter().map(|(e, s)| json!({
             "element": e.id(),
             "task": e.task().as_str(),

@@ -257,6 +257,8 @@ pub struct RunSummary {
     pub stopped: bool,
     /// URLs des Laufs (Geltungsbereich ohne übernommene URLs), aufsteigend nach Adresse.
     pub url_ids: Vec<i64>,
+    /// Meldungen des Laufs: Kontoablehnung des Anbieters (08 AI-020, Nachtrag 01.12.2026, K4-54; KEY-N1).
+    pub notices: Vec<crate::run::job::RunNotice>,
 }
 
 /// Fehler, der einen Lauf gar nicht erst starten lässt.
@@ -527,7 +529,9 @@ impl Engine<'_> {
             .await
             .map_err(RunError::Store)?;
         let queue = Mutex::new(pages.into_iter().collect::<VecDeque<_>>());
-        let halt = Mutex::new(None);
+        // K4-54 (KEY-N1): Hat der Anbieter den Schlüssel in diesem Lauf schon abgelehnt (z. B. beim vorigen Element),
+        // geht für dieses Element kein Request hinaus; die Einträge erhalten den Status der Ablehnung.
+        let halt = Mutex::new(self.provider.rejection().map(|r| r.status()));
         let counters = Mutex::new((0usize, 0usize));
         let workers = self.workers.max(1).min(ids.len().max(1));
         let worker = || async {
@@ -563,6 +567,15 @@ impl Engine<'_> {
             *statuses.entry(r.status.clone()).or_insert(0) += 1;
         }
         let (requests, cache_hits) = *counters.lock().unwrap_or_else(|p| p.into_inner());
+        let notices = self
+            .provider
+            .rejection()
+            .map(|r| crate::run::job::RunNotice::ProviderRejected {
+                provider: self.plan.model.provider.clone(),
+                http_status: r.http_status,
+            })
+            .into_iter()
+            .collect();
         Ok(RunSummary {
             entries: ids.len(),
             requests,
@@ -570,6 +583,7 @@ impl Engine<'_> {
             statuses,
             stopped,
             url_ids: ids,
+            notices,
         })
     }
 
@@ -668,7 +682,8 @@ impl Engine<'_> {
             path: Some(ExecutionPath::StructuredOutput),
             provider: self.plan.model.provider.clone(),
             model: self.plan.model.id.clone(),
-            endpoint: self.base_url.clone(),
+            // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
+            endpoint: crate::adapters::shared::strip_userinfo(&self.base_url),
             result_params: json!({}),
             input_hash: input_hash(&prepared.inputs()),
         };
@@ -824,6 +839,13 @@ impl Engine<'_> {
                     guard::execute(self.switch, self.consent, task, prepared, &metered, request)
                         .await;
                 let captured = metered.take();
+                // K4-54 (KEY-N1): Nach einer Kontoablehnung (HTTP 401) geht an diesen Anbieter im Lauf kein weiterer
+                // Request; alle noch nicht gesendeten Einträge erhalten den Status der auslösenden Antwort.
+                if let Some(rejection) = self.provider.rejection() {
+                    halt.lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .get_or_insert(rejection.status());
+                }
                 // Protokollstelle (AI-014, AI-020; M4-N01 B11/B12): Angaben aus `guard::execute` übernehmen – die
                 // gemeldeten Tokens auch beim Abbruch an der Ausgabegrenze, Request-ID und den gekürzten Refusal-Text.
                 let meta = captured

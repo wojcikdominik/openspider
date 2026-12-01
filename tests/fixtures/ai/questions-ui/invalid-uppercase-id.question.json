@@ -1,0 +1,9 @@
+{
+  "id": "Product-Page",
+  "version": "1.0.0",
+  "name": "Uppercase Id",
+  "type": "predicate",
+  "instructions": "The page presents one single product.",
+  "subject": "page",
+  "inputs": ["title"]
+}

@@ -65,7 +65,79 @@ pub const UNREACHABLE_CODE: &str = "transport/connect";
 /// Kanonische Meldung bei nicht erreichbarem Server (englisch, ohne Präfix „Error:“): `Server not reachable (<URL>)`.
 /// Die sprachabhängige Anzeige nach INTEG-160 übernimmt die Oberfläche (i18n) anhand von [`UnreachableNotice::url`].
 pub fn unreachable_message(base_url: &str) -> String {
-    format!("Server not reachable ({})", base_url.trim_end_matches('/'))
+    format!(
+        "Server not reachable ({})",
+        display_url(base_url).trim_end_matches('/')
+    )
+}
+
+/// Maske für den Benutzerinfo-Teil einer Server-URL (`user:pass@`) in Meldungen und Protokoll (KEY-N1 d; Maske nach
+/// INTEG-002 ohne sichtbare Zeichen).
+pub const USERINFO_MASK: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+
+/// Server-URL zum Anzeigen bzw. Protokollieren: `http://user:pass@host` → `http://••••••••@host` (KEY-N1 d). Gespeichert
+/// bleibt die URL unverändert.
+pub fn display_url(url: &str) -> String {
+    match userinfo_of(url) {
+        Some(info) => url.replacen(&format!("{info}@"), &format!("{USERINFO_MASK}@"), 1),
+        None => url.to_string(),
+    }
+}
+
+/// KEY-N5: Zugangsdaten aus `url` in `text` maskieren (siehe [`OllamaAdapter`]).
+pub fn hide_credentials(url: &str, text: &str) -> String {
+    let Some(info) = userinfo_of(url) else {
+        return text.to_string();
+    };
+    let mut out = text.replace(info, USERINFO_MASK);
+    let b64 = crate::adapters::shared::base64_encode(info.as_bytes());
+    out = out.replace(&b64, USERINFO_MASK);
+    // Auch das Base64 der unkodierten Form (die URL kann Prozentkodierung tragen).
+    let decoded = percent_decode(info);
+    if decoded != info {
+        out = out.replace(&decoded, USERINFO_MASK);
+        out = out.replace(
+            &crate::adapters::shared::base64_encode(decoded.as_bytes()),
+            USERINFO_MASK,
+        );
+    }
+    if let Some((_, pass)) = decoded.split_once(':') {
+        if pass.chars().count() >= 8 {
+            out = out.replace(pass, USERINFO_MASK);
+        }
+    }
+    out
+}
+
+/// Prozentdekodierung (ungültige Folgen bleiben stehen).
+fn percent_decode(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Benutzerinfo-Teil einer URL (zwischen `://` und dem letzten `@` der Autorität), sonst `None`.
+fn userinfo_of(url: &str) -> Option<&str> {
+    let start = url.find("://")? + 3;
+    let rest = &url[start..];
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let at = rest[..end].rfind('@')?;
+    Some(&rest[..at]).filter(|info| !info.is_empty())
 }
 
 /// Zusatztext zu `Error: Connection failed`, wenn der Ollama-Server nicht erreichbar ist.
@@ -80,7 +152,7 @@ pub struct UnreachableNotice {
 impl UnreachableNotice {
     fn new(base_url: &str) -> Self {
         Self {
-            url: base_url.trim_end_matches('/').to_string(),
+            url: display_url(base_url.trim_end_matches('/')),
             message: unreachable_message(base_url),
         }
     }
@@ -113,10 +185,19 @@ pub fn default_capabilities() -> Capabilities {
 }
 
 /// Verbindungsdaten. Ollama braucht keinen Schlüssel.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct OllamaConfig {
     /// Server-URL ohne `/api` (Standard [`DEFAULT_BASE_URL`]; im Test `…/ollama`).
     pub base_url: String,
+}
+
+/// KEY-N5: `Debug` ohne Benutzerinfo der Server-URL.
+impl std::fmt::Debug for OllamaConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OllamaConfig")
+            .field("base_url", &display_url(&self.base_url))
+            .finish()
+    }
 }
 
 impl Default for OllamaConfig {
@@ -414,17 +495,17 @@ impl OllamaAdapter {
             .get(self.config.url("/api/tags"))
             .send()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let status = response.status();
         let bytes = response
             .bytes()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
             return Err(http_failure(
                 status.as_u16(),
-                error_message(&body, status),
+                self.hide_credentials(&error_message(&body, status)),
                 None,
             ));
         }
@@ -435,6 +516,21 @@ impl OllamaAdapter {
             .flatten()
             .filter_map(OllamaModel::from_json)
             .collect())
+    }
+
+    /// Transportfehler ohne den Benutzerinfo-Teil der Server-URL (KEY-N1 d; `reqwest` nennt die URL im Text).
+    fn transport_failure(&self, error: &reqwest::Error) -> AttemptFailure {
+        let mut failure = AttemptFailure::from_reqwest(error);
+        if let ProviderError::Transport { message } = &mut failure.error {
+            *message = self.hide_credentials(message);
+        }
+        failure
+    }
+
+    /// KEY-N5: Zugangsdaten der Server-URL in einem Anbietertext (auch von einem Proxy zurückgegeben) durch die Maske
+    /// ersetzen: `user:pass`, `Basic <base64(user:pass)>` bzw. das Base64 allein und das Passwort allein (ab 8 Zeichen).
+    fn hide_credentials(&self, text: &str) -> String {
+        hide_credentials(&self.config.base_url, text)
     }
 
     /// „Verbinden“ (INTEG-160): Modellliste oder Verbindungsstatus. Ein nicht erreichbarer Server ergibt
@@ -515,20 +611,20 @@ impl OllamaAdapter {
             .body(body.to_string())
             .send()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response
             .bytes()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {
             let body = parsed.unwrap_or(Value::Null);
             return Err(http_failure(
                 status.as_u16(),
-                error_message(&body, status),
+                self.hide_credentials(&error_message(&body, status)),
                 None,
             ));
         }
@@ -739,18 +835,18 @@ impl OllamaAdapter {
             .body(self.embed_body(model, texts, dimensions).to_string())
             .send()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response
             .bytes()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
             return Err(http_failure(
                 status.as_u16(),
-                error_message(&body, status),
+                self.hide_credentials(&error_message(&body, status)),
                 None,
             ));
         }

@@ -19,10 +19,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use os_ai::catalog::{PriceTable, TaskDefaults};
 use os_ai::decisions::exec::Selection;
-use os_ai::keys::AiKeyStore;
-use os_ai::run::{
-    DecisionQueue, DecisionsJob, JobConfirmation, JobError, ProviderSetup, RunEnv, TablePrices,
-};
+use os_ai::run::{DecisionQueue, DecisionsJob, JobConfirmation, JobError, ProviderSetup, RunEnv};
 use os_model::ai::hook::AiQueue;
 use os_model::CrawlConfig;
 use serde::Deserialize;
@@ -75,9 +72,10 @@ fn preview_required(app: &App) -> Result<(), CmdError> {
 /// Umgebung eines KI-Laufs der App für die Konfiguration `cfg`.
 pub fn run_env(app: &App, cfg: &CrawlConfig) -> Result<RunEnv, String> {
     let settings = app.settings_snapshot().ai_app;
-    let providers =
-        ProviderSetup::from_store(&AiKeyStore::new(app.config().secrets.clone()), &settings);
-    let prices = TablePrices::load()?;
+    // M4-U03-N1 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009) und die Preise mit den
+    // Überschreibungen der Oberfläche (AI-010, K4-99).
+    let keys_store = super::ai_accounts::key_store(app);
+    let providers = ProviderSetup::from_store(&keys_store, &settings);
     let pricing = PriceTable::load(&|k| std::env::var(k).ok()).map_err(|e| e.to_string())?;
     let lists = super::ai_settings::ModelLists::build(
         &pricing,
@@ -91,7 +89,7 @@ pub fn run_env(app: &App, cfg: &CrawlConfig) -> Result<RunEnv, String> {
     let base = RunEnv::from_settings(
         &settings,
         cfg,
-        &AiKeyStore::new(app.config().secrets.clone()),
+        &keys_store,
         consent,
         app.config().clock.clone(),
         "app",
@@ -99,7 +97,7 @@ pub fn run_env(app: &App, cfg: &CrawlConfig) -> Result<RunEnv, String> {
     Ok(RunEnv {
         provider_states: lists.provider_states(&keys),
         providers,
-        prices: Arc::new(prices),
+        prices: super::ai_accounts::price_lookup(app).map_err(|e| e.message_key)?,
         defaults: TaskDefaults::bundled().map_err(|e| e.to_string())?,
         ..base
     })
