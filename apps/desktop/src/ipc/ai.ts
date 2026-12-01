@@ -19,7 +19,11 @@ export const ai = {
   /** `ai.costBudget` */
   costBudget: (signal?: AbortSignal) => client.invoke<AiCostSnapshot>("ai.costBudget", undefined, signal),
   /** `ai.costLog` */
-  costLog: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.costLog", undefined, signal),
+  costLog: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.costLog", args, signal),
+  /** `ai.cacheImport` */
+  cacheImport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.cacheImport", args, signal),
+  /** `ai.cacheClear` */
+  cacheClear: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.cacheClear", args, signal),
   /** `ai.consentStatus` */
   consentStatus: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.consentStatus", undefined, signal),
   /** `ai.consentGrant` */

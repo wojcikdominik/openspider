@@ -48,7 +48,11 @@ pub const CATALOG: &[AiCommand] = &[
     // ai.cost.estimate|budget|log – Kostenvoranschlag, Budget, Protokoll (AI-012 – AI-014, UI-013 [M4])
     cmd("ai.costEstimate", "AiRunArgs", "JsonValue", false, "M4-U01"),
     cmd("ai.costBudget", "void", "AiCostSnapshot", false, "M4-U01"),
-    cmd("ai.costLog", "void", "JsonValue", false, "M4-K05"),
+    // M4-U02: Filter als JSON (Entscheidung des Orchestrators 01.12.2026, F2).
+    cmd("ai.costLog", "JsonValue", "JsonValue", false, "M4-U02"),
+    // M4-U02 (additiv, E3; F3 (a) 01.12.2026): Cache-Oberfläche aus AI-015 (übernehmen, leeren).
+    cmd("ai.cacheImport", "JsonValue", "JsonValue", false, "M4-U02"),
+    cmd("ai.cacheClear", "JsonValue", "JsonValue", false, "M4-U02"),
     // ai.consent.* – Datenflussübersicht und Einwilligung (AI-018)
     cmd("ai.consentStatus", "void", "JsonValue", false, "M4-U01"),
     cmd("ai.consentGrant", "JsonValue", "JsonValue", false, "M4-U01"),
@@ -123,6 +127,8 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_suggest::handler(name))
         // M4-S02: robots.txt je AI-Crawler und llms.txt (`ai.searchRun`).
         .or_else(|| super::ai_search::handler(name))
+        // M4-U02: Ansicht „KI-Protokoll“ und KI-Cache (`ai.costLog`, `ai.cacheImport`, `ai.cacheClear`).
+        .or_else(|| super::ai_log::handler(name))
         // M4-D06: Fragenbibliothek (`ai.questionsList`).
         .or_else(|| super::ai_questions::handler(name))
         // M4-U03: KI-Konten (`ai.accountsList`, `ai.accountsTest`).

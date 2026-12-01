@@ -206,6 +206,40 @@ fn read_source_rows(conn: &Connection) -> Result<Vec<CacheRow>, StoreError> {
     Ok(rows)
 }
 
+/// Einträge des Caches je Frage-, Prompt- bzw. Aufgabenvorlagen-ID (alle Versionen), sortiert – Auswahl für „Cache für
+/// Aufgabe/Frage leeren“ (AI-015, M4-U02).
+pub fn definitions(conn: &Connection) -> Result<Vec<(String, u64)>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT definition_id, count(*) FROM ai_cache GROUP BY definition_id ORDER BY definition_id",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// „KI-Cache aus anderer Crawl-Datei übernehmen…“ mit Vorprüfung der Quelle (M4-U02): eine Datei, die keine Crawl-Datei
+/// ist, liefert [`StoreError::NotACrawlFile`], eine aus einer neueren Schemaversion [`StoreError::NewerVersion`] – jeweils
+/// bevor etwas übernommen wird. Die Quelle wird dabei wie in [`import_from`] nur gelesen und bleibt byte-identisch.
+pub fn import_checked(conn: &Connection, source: &Path) -> Result<CacheImport, StoreError> {
+    {
+        let probe = crate::files::open_raw_metadata(source)?;
+        let version = crate::schema::user_version(&probe.conn)?;
+        let latest = crate::schema::latest_version(crate::schema::MIGRATIONS);
+        if version > latest {
+            return Err(StoreError::NewerVersion {
+                path: source.to_path_buf(),
+                found: version,
+                supported: latest,
+                generator: "einer neueren OpenSpider-Version".to_string(),
+            });
+        }
+    }
+    import_from(conn, source)
+}
+
 /// „KI-Cache aus anderer Crawl-Datei übernehmen…“ (AI-015): Liest den Cache von `source` und übernimmt alle
 /// Einträge, deren Schlüssel in `conn` noch fehlt. Die Quelle wird **nur gelesen**, ohne Migration, ohne Schreibrechte
 /// und – wenn kein Schreiber aktiv ist – ohne Sperren und ohne Begleitdateien (`immutable`); sie bleibt byte-identisch.
