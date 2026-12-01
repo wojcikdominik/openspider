@@ -178,16 +178,33 @@ export const test = base.extend<{ alpha: Alpha; alphaAiDefault: boolean }, { sit
       },
       async selectTab(name) {
         // M2-U34 (K2-77, K2-72): die Pillen-Leiste zeigt nur die Tabs der aktiven Gruppe; sonst erst die Gruppe wählen.
+        // K4-106-N1: Nach `settings.set` (Schalter „KI“) lädt die Oberfläche den Tab-Katalog asynchron nach; erst zählen,
+        // wenn der Katalog den Tab kennt und React die Änderung gezeichnet hat (zwei Bildwechsel), nach dem Gruppenklick
+        // ebenso erst, wenn die Gruppe aktiv ist. Sonst sah die zweite Zählung unter Last den Tab noch nicht und wartete
+        // im Menü „Tabs konfigurieren“ auf einen Eintrag, den es für einen sichtbaren Tab nicht gibt.
         const tab = page.getByRole("tablist", { name: /^(Data tabs|Daten-Tabs)$/ }).getByRole("tab", { name, exact: true });
-        if (!(await tab.count())) {
-          const group = await page.evaluate(async (name) => {
+        const state = () =>
+          page.evaluate(async (name) => {
             const path = "/src/state/tabs.ts";
-            const { groupOf } = await import(/* @vite-ignore */ path);
-            return groupOf(name) as string;
+            const { useTabs, groupOf } = await import(/* @vite-ignore */ path);
+            const s = useTabs.getState();
+            return {
+              known: s.catalog.some((t: { id: string }) => t.id === name),
+              group: groupOf(name) as string,
+              activeGroup: groupOf(s.active) as string,
+            };
           }, name);
+        const painted = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))));
+        await expect.poll(async () => (await state()).known, { message: `Tab ${name} im Katalog` }).toBe(true);
+        await painted();
+        if (!(await tab.count())) {
+          const { group } = await state();
           await page.locator(`.u34-nav [data-group="${group}"] .u34-nav-button`).click();
+          await expect.poll(async () => (await state()).activeGroup, { message: `Gruppe ${group} aktiv` }).toBe(group);
+          await painted();
         }
         if (!(await tab.count())) {
+          // Tab der aktiven Gruppe, der nicht in die Leiste passt: über das Menü rechts der Leiste.
           await page.getByRole("button", { name: /^(Configure tabs|Tabs konfigurieren)$/ }).click();
           await page.getByRole("menuitem", { name, exact: true }).click();
         } else await tab.click();

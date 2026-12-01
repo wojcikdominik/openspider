@@ -175,12 +175,16 @@ test("Export der Ansicht über AI:Request Log", async ({ app }) => {
   const dialog = await openLog(app);
   await expect(dialog.locator("[data-ai-log-export-hint]")).toContainText("without the filters of this view");
   await dialog.getByRole("button", { name: "Export …" }).click();
-  const request = await page.evaluate(async () => {
-    const p = "/src/features/export/model.ts";
-    const { useExportDialog } = await import(/* @vite-ignore */ p);
-    return useExportDialog.getState().request as unknown;
-  });
-  expect(request).toEqual({ kind: "bulk", name: "AI:Request Log" });
+  // Der Klick setzt den Zustand des Exportdialogs nicht synchron (unter Windows einmal zu früh gelesen): warten, bis er steht.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const p = "/src/features/export/model.ts";
+        const { useExportDialog } = await import(/* @vite-ignore */ p);
+        return useExportDialog.getState().request as unknown;
+      }),
+    )
+    .toEqual({ kind: "bulk", name: "AI:Request Log" });
   await expect(page.getByRole("dialog").filter({ hasText: "Request Log" }).last()).toBeVisible(WAIT);
 });
 
