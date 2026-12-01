@@ -13,6 +13,8 @@ use ts_rs::TS;
 
 /// KI-Command-Katalog (M4-F02, Registrierung).
 pub mod ai;
+/// Ansicht „KI-Protokoll“ und KI-Cache (M4-U02, additiv nach E3; nur JSON, keine TS-Datei).
+pub mod ai_log;
 pub mod api;
 pub mod app;
 pub mod auth;

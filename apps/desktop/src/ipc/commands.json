@@ -1273,7 +1273,19 @@
   },
   {
     "name": "ai.costLog",
-    "args": "void",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.cacheImport",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.cacheClear",
+    "args": "JsonValue",
     "ret": "JsonValue",
     "longRunning": false
   },
