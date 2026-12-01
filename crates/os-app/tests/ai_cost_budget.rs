@@ -101,6 +101,8 @@ fn crawl_with_spend(dir: &Path) -> PathBuf {
         .unwrap();
     insert(f.conn(), &row(1_000_000)).unwrap();
     insert(f.conn(), &row(2_210_000)).unwrap();
+    // Abgeschlossener Crawl: sonst gilt die Datei als unterbrochen, und `raiseBudget` lehnt nach AI-020 ab (D02b-Abnahme B3).
+    f.set_meta("state", "Completed").unwrap();
     drop(f);
     path
 }
