@@ -30,7 +30,7 @@ use os_ai::catalog::{
     ResolvedPrice,
 };
 use os_ai::cost::rates::fraction_to_ppm;
-use os_ai::keys::{AiKeyProvider, AiKeyStore, KeySource, KeyStatus, SaveOutcome};
+use os_ai::keys::{AiKeyProvider, AiKeyStore, ApiKeySecret, KeySource, KeyStatus, SaveOutcome};
 use os_ai::limits::AttemptFailure;
 use os_ai::provider::{Capabilities, Model, ProviderError};
 use os_ai::run::ProviderSetup;
@@ -832,8 +832,14 @@ pub fn begin_connect(app: &App, provider: &str) -> bool {
 
 /// Führt den Test-Request eines mit [`begin_connect`] begonnenen Verbindens aus.
 pub async fn finish_connect(app: &App, provider: &str, limit: Duration) {
+    // M4-U03-N3 (Befund B-1): Jeder Anbietertext dieses Moduls (Fehler des Test-Requests, Fehler von `/key`) geht nur über
+    // diese Stelle in den Zustand und damit in Antworten, `Debug` und Oberfläche – vorher wird jeder Schlüssel maskiert.
+    let scrub = KeyScrubber::for_app(app);
     match run_test(app, provider, limit).await {
-        Ok(t) => {
+        Ok(mut t) => {
+            if let Some(b) = t.balance.as_mut() {
+                b.error = b.error.take().map(|m| scrub.text(&m));
+            }
             set_live(app, provider, Some(&t.models));
             apply(app, provider, ConnEvent::Succeeded, |e| {
                 e.models = Some(t.models);
@@ -841,9 +847,116 @@ pub async fn finish_connect(app: &App, provider: &str, limit: Duration) {
             });
         }
         Err(err) => {
+            let err = scrub.error(err);
             apply(app, provider, ConnEvent::Failed, |e| e.error = Some(err));
         }
     }
+}
+
+/// Mindestlänge eines Teilstücks eines Schlüssels, das in Anbietertexten maskiert wird (länger als die vier sichtbaren
+/// Zeichen der Maske nach INTEG-002, kürzer als jede übliche Schlüssellänge).
+pub const SCRUB_MIN_RUN: usize = 8;
+
+/// Maskiert Schlüssel in Texten des Anbieters (AI-009, INTEG-002: der Schlüssel wird nie angezeigt): den ganzen Schlüssel,
+/// seine URL-kodierte Form und jedes Teilstück ab [`SCRUB_MIN_RUN`] Zeichen werden durch die Maske `••••••••abcd` ersetzt.
+pub struct KeyScrubber {
+    keys: Vec<ApiKeySecret>,
+}
+
+impl std::fmt::Debug for KeyScrubber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeyScrubber")
+            .field("keys", &self.keys.len())
+            .finish()
+    }
+}
+
+/// Prozentkodierung aller Zeichen außer `A-Z a-z 0-9 - . _ ~` (RFC 3986, „unreserved“).
+fn percent_encoded(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+impl KeyScrubber {
+    /// Alle Schlüssel, die die App gerade kennt (Umgebung, Sitzung, Schlüsselbund; je Anbieter).
+    pub fn for_app(app: &App) -> Self {
+        let store = key_store(app);
+        Self::new(
+            AiKeyProvider::ALL
+                .into_iter()
+                .filter_map(|p| store.resolve(p).ok().flatten().map(|k| k.secret))
+                .collect(),
+        )
+    }
+
+    pub fn new(keys: Vec<ApiKeySecret>) -> Self {
+        Self { keys }
+    }
+
+    /// Text ohne Schlüssel.
+    pub fn text(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        for key in &self.keys {
+            let mask = key.masked();
+            let plain = key.expose().to_string();
+            let encoded = percent_encoded(&plain);
+            for form in [plain, encoded] {
+                out = mask_runs(&out, &form, &mask);
+            }
+        }
+        out
+    }
+
+    /// Fehler ohne Schlüssel (Meldung des Anbieters).
+    pub fn error(&self, e: AccountError) -> AccountError {
+        match e {
+            AccountError::Http { status, message } => AccountError::Http {
+                status,
+                message: self.text(&message),
+            },
+            AccountError::Failed { message } => AccountError::Failed {
+                message: self.text(&message),
+            },
+            other => other,
+        }
+    }
+}
+
+/// Ersetzt in `text` jede Folge, die mit einem Teilstück von `secret` aus mindestens [`SCRUB_MIN_RUN`] Zeichen
+/// übereinstimmt (längste zuerst), durch `mask`.
+fn mask_runs(text: &str, secret: &str, mask: &str) -> String {
+    let t: Vec<char> = text.chars().collect();
+    let k: Vec<char> = secret.chars().collect();
+    if k.len() < SCRUB_MIN_RUN {
+        return text.replace(secret, mask);
+    }
+    let mut out = String::new();
+    let mut i = 0;
+    while i < t.len() {
+        let mut best = 0;
+        for j in 0..k.len() {
+            let mut n = 0;
+            while i + n < t.len() && j + n < k.len() && t[i + n] == k[j + n] {
+                n += 1;
+            }
+            best = best.max(n);
+        }
+        if best >= SCRUB_MIN_RUN {
+            out.push_str(mask);
+            i += best;
+        } else {
+            out.push(t[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// „Trennen“: `Verbunden`/`Fehler` → `Nicht verbunden`; die Live-Liste des Anbieters entfällt.
@@ -1032,6 +1145,38 @@ mod tests {
                 (Error, ConnEvent::Disconnect, Disconnected),
             ]
         );
+    }
+
+    // spec: AI-009 [M4]
+    // Maskierung von Schlüsseln in Anbietertexten (Befund B-1): ganz, mit Leerraum, als `Bearer …`, URL-kodiert und als
+    // Teilstück ab acht Zeichen; kürzere Teilstücke (z. B. die vier Zeichen der Maske) bleiben.
+    #[test]
+    fn provider_text_never_contains_the_key() {
+        let key = "sk-TEST-U03N3+/=abcDEF123456789xyz";
+        let s = KeyScrubber::new(vec![ApiKeySecret::new(key).unwrap()]);
+        let mask = ApiKeySecret::new(key).unwrap().masked();
+        let tail12: String = key
+            .chars()
+            .rev()
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        for text in [
+            format!("invalid key {key}"),
+            format!("invalid key   {key}  !"),
+            format!("Authorization: Bearer {key}"),
+            format!("key={}", percent_encoded(key)),
+            format!("…{tail12}"),
+        ] {
+            let out = s.text(&text);
+            assert!(!out.contains(key), "{out}");
+            assert!(!out.contains(&tail12), "{out}");
+            assert!(!out.contains(&percent_encoded(key)), "{out}");
+            assert!(out.contains(&mask), "{out}");
+        }
+        assert_eq!(s.text("no secret here, xyz"), "no secret here, xyz");
     }
 
     // spec: AI-005 [M4]
