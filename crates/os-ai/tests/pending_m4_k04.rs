@@ -3,44 +3,55 @@
 //! ist in `keys.rs`, `catalog_pricing.rs`, `catalog_resources.rs` und `model_choice.rs` geprüft. Aufgelöst durch
 //! M4-N01 (Teil 2, Auflage D3: gelöschte Platzhalter mit Ersatztest im Bericht `docs/plan/M4-reports/n01.md`) bzw.
 //! durch das im Grund genannte Paket.
+//! M4-U03-N1 (01.12.2026): drei Platzhalter mit Grund U03 gelöscht (Dialog, Dateisystem-Scan nach einem Lauf, Preis im
+//! Lauf), Ersatztests im Bericht `docs/plan/M4-reports/u03.md`.
 
-// spec: AI-009
-// Dialog „KI-Anbieter“: OpenRouter läuft durch denselben INTEG-001-Testsatz (fünf KI-Einträge), Anzeige „aus
-// Umgebungsvariable“, nach `Verbunden` Anzahl Modelle und (nur OpenRouter) Kontostand. Daten: `AiKeyStore::status`
-// mit `KeySource::Environment` (geprüft).
+// spec: AI-010 [M4]
+// Ein gewähltes Modell, das in der Live-Liste fehlt, wird wie in INTEG-160 gemeldet („nicht mehr verfügbar“). Aufgelöst
+// durch M4-U03 (K4-59 (a)): Entscheidung über `choice::availability` hier; Meldung „Modell <name> ist beim Anbieter nicht
+// mehr verfügbar“ mit Auswahlliste in der Modellwahl: `features/ai/settings/accounts/accounts-u03.test.tsx`.
 #[test]
-#[ignore = "wartet auf M4-U03: Dialog KI-Anbieter mit Schlüsselfeldern und Verbinden (K4-58)"]
-fn provider_dialog_runs_integ_001_suite_for_openrouter_and_shows_env_source() {
-    panic!("Oberfläche des Dialogs KI-Anbieter (AI-009, INTEG-001)");
-}
-
-// spec: AI-009
-// Dateisystem-Scan nach `sk-TEST-AI-009` über Crawl-Datei, Profil, Protokoll (AI-014), Exporte, Logs und
-// Absturzberichte nach einem KI-Lauf → 0 Treffer. Geprüft sind bisher Debug-Ausgaben, Status, Fehlertexte und das
-// exportierte Aufgabenprofil.
-#[test]
-#[ignore = "wartet auf M4-U03: Schlüssel in der App hinterlegen, danach Dateisystem-Scan nach einem KI-Lauf"]
-fn no_key_in_any_file_after_an_ai_run() {
-    panic!("Volltextsuche nach sk-TEST-AI-009 im Datenverzeichnis nach einem Lauf");
-}
-
-// spec: AI-010
-// Modell ohne Preis: Kostenschätzung zeigt „Preis unbekannt“, ein Lauf mit Budget startet die Aufgabe erst nach Eingabe
-// eines Preises; Hinweis „Preis möglicherweise veraltet“ im Kostenvoranschlag. Daten: `PriceCatalog::resolve` = `None`,
-// `ResolvedPrice::possibly_stale` (geprüft).
-#[test]
-#[ignore = "wartet auf M4-U03: Eingabe eines Preises im Dialog KI-Anbieter › Preise (AI-010, Nachtrag 28.11.2026)"]
-fn unknown_and_stale_prices_in_the_estimate() {
-    panic!("Kostenvoranschlag mit unbekanntem und veraltetem Preis");
-}
-
-// spec: AI-010
-// Ein gewähltes Modell, das in der Live-Liste fehlt, wird wie in INTEG-160 gemeldet („nicht mehr verfügbar“). Daten:
-// `choice::availability` (geprüft).
-#[test]
-#[ignore = "wartet auf M4-U01: Modellwahl mit Meldung nicht mehr verfügbar"]
 fn missing_model_is_reported_like_integ_160() {
-    panic!("Oberfläche der Modellwahl (AI-010, INTEG-160)");
+    use os_ai::catalog::choice::{availability, ModelAvailability};
+    use os_ai::catalog::{AvailableModel, Endpoint, ModelRef, ProviderState};
+    use os_ai::provider::{Capabilities, CapabilitySource, Model};
+    let live = |ids: &[&str]| ProviderState {
+        has_key: true,
+        models: ids
+            .iter()
+            .map(|id| AvailableModel {
+                model: Model {
+                    provider: "openrouter".into(),
+                    id: (*id).into(),
+                    endpoint: "chat-completions".into(),
+                    capabilities: Capabilities::default(),
+                    capability_source: CapabilitySource::OpenRouterModels,
+                    reasoning_levels: Vec::new(),
+                },
+                max_output_tokens: None,
+            })
+            .collect(),
+    };
+    let chosen = ModelRef::new("openrouter", "retired-model-1", Endpoint::ChatCompletions);
+    let mut providers = std::collections::BTreeMap::new();
+    providers.insert(
+        "openrouter".to_string(),
+        live(&["mock/text", "mock/vision"]),
+    );
+    assert_eq!(
+        availability(&chosen, &providers),
+        ModelAvailability::NoLongerAvailable
+    );
+    providers.insert("openrouter".to_string(), live(&["retired-model-1"]));
+    assert_eq!(
+        availability(&chosen, &providers),
+        ModelAvailability::Available
+    );
+    providers.insert("openrouter".to_string(), ProviderState::default());
+    assert_eq!(
+        availability(&chosen, &providers),
+        ModelAvailability::ProviderNotConnected
+    );
 }
 
 // spec: AI-011

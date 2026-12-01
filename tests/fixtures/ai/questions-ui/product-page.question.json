@@ -1,0 +1,13 @@
+{
+  "id": "product-page",
+  "version": "1.2.0",
+  "name": "Product Page",
+  "type": "predicate",
+  "instructions": "The page presents one single product that can be bought.",
+  "subject": "page",
+  "inputs": [
+    "url",
+    { "field": "title", "required": true },
+    "h1"
+  ]
+}

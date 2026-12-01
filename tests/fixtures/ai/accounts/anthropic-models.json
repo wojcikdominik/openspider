@@ -1,0 +1,46 @@
+{
+ "data": [
+  {
+   "id": "fx-claude",
+   "display_name": "Fixture Claude",
+   "max_input_tokens": 200000,
+   "max_tokens": 8192,
+   "capabilities": {
+    "structured_outputs": {
+     "supported": true
+    },
+    "image_input": {
+     "supported": true
+    },
+    "batch": {
+     "supported": true
+    },
+    "effort": {
+     "supported": false
+    }
+   }
+  },
+  {
+   "id": "fx-claude-text",
+   "display_name": "Fixture Claude text",
+   "max_input_tokens": 100000,
+   "max_tokens": 4096,
+   "capabilities": {
+    "structured_outputs": {
+     "supported": false
+    },
+    "image_input": {
+     "supported": false
+    },
+    "batch": {
+     "supported": false
+    }
+   }
+  },
+  {
+   "id": "fx-claude-unknown",
+   "display_name": "Fixture Claude ohne capabilities"
+  }
+ ],
+ "has_more": false
+}

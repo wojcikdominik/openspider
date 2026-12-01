@@ -1,0 +1,9 @@
+{
+  "id": "duplicate-field",
+  "version": "1.0.0",
+  "name": "Duplicate Field",
+  "type": "predicate",
+  "instructions": "The title fits the page.",
+  "subject": "page",
+  "inputs": ["title", { "field": "title", "required": true }]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "beta",
+  "version": "1.0.0",
+  "name": "Alpha Check",
+  "type": "predicate",
+  "instructions": "The page shows a contact form.",
+  "subject": "page",
+  "inputs": ["url", "title"]
+}

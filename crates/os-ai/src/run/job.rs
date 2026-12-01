@@ -68,6 +68,20 @@ pub enum RunNotice {
     ProfileEntryShadowed { question: String },
     /// Sonst nicht ausführbar (nicht im Profil, ungültig): Meldung von [`items::active_questions`].
     Invalid { message: String },
+    /// Der Anbieter hat den Schlüssel abgelehnt (HTTP 401, K4-54 (a)); weitere Einträge dieses Anbieters gingen in diesem
+    /// Lauf nicht hinaus. Die Meldung nennt den Anbieter, nie den Schlüssel.
+    ProviderRejected { provider: String, http_status: u16 },
+}
+
+/// Anzeigename eines KI-Anbieters für Meldungen.
+fn provider_name(id: &str) -> &str {
+    match id {
+        "anthropic" => "Anthropic",
+        "openai" => "OpenAI",
+        "openrouter" => "OpenRouter",
+        "ollama" => "Ollama",
+        other => other,
+    }
 }
 
 impl RunNotice {
@@ -77,7 +91,7 @@ impl RunNotice {
             Self::ImageUnsupported { question }
             | Self::SegmentPending { question, .. }
             | Self::ProfileEntryShadowed { question } => question,
-            Self::Invalid { .. } => "",
+            Self::Invalid { .. } | Self::ProviderRejected { .. } => "",
         }
     }
 
@@ -90,6 +104,13 @@ impl RunNotice {
             Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_DE.to_string(),
             Self::ProfileEntryShadowed { .. } => items::PROFILE_ENTRY_SHADOWED_DE.to_string(),
             Self::Invalid { message } => message.clone(),
+            Self::ProviderRejected {
+                provider,
+                http_status,
+            } => format!(
+                "{} hat den API-Schlüssel abgelehnt (HTTP {http_status}); weitere Einträge dieses Anbieters wurden in diesem Lauf nicht gesendet.",
+                provider_name(provider)
+            ),
         }
     }
 
@@ -100,6 +121,13 @@ impl RunNotice {
             Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_EN.to_string(),
             Self::ProfileEntryShadowed { .. } => items::PROFILE_ENTRY_SHADOWED_EN.to_string(),
             Self::Invalid { message } => message.clone(),
+            Self::ProviderRejected {
+                provider,
+                http_status,
+            } => format!(
+                "{} rejected the API key (HTTP {http_status}); further entries for this provider were not sent in this run.",
+                provider_name(provider)
+            ),
         }
     }
 
@@ -714,6 +742,15 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
     .await?;
     if matches!(report.end, RunEnd::Completed | RunEnd::Stopped) {
         answers::finish_run(conn, run_id, &env.clock.now().to_db())?;
+    }
+    // K4-54 (a): Kontoablehnung je Anbieter als Meldung (nennt den Anbieter, nicht den Schlüssel).
+    for (provider, rejection) in tools.adapters.rejections() {
+        let notice = RunNotice::ProviderRejected {
+            provider: provider.to_string(),
+            http_status: rejection.http_status,
+        };
+        super::note(notice.diagnostic_de());
+        notices.push(notice);
     }
     Ok(JobOutcome {
         run_id,

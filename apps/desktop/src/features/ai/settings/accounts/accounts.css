@@ -1,0 +1,12 @@
+/* KI-Konten, Fähigkeitsmatrix, Preise und Modellauswahl (M4-U03). */
+.os-ai-account { display:grid; gap:var(--os-space-8); }
+.os-ai-acc-status { font-weight:600; margin:0; }
+.os-ai-acc-balance { display:grid; grid-template-columns:repeat(auto-fill, minmax(var(--os-size-160), 1fr)); gap:var(--os-space-4) var(--os-space-12); margin:0; }
+.os-ai-acc-balance div { display:flex; flex-direction:column; }
+.os-ai-acc-balance dt { color:var(--os-text-muted); }
+.os-ai-acc-balance dd { margin:0; font-variant-numeric:tabular-nums; }
+.os-ai-acc-num { text-align:end; font-variant-numeric:tabular-nums; }
+.os-ai-acc-disabled td, .os-ai-acc-disabled th { color:var(--os-text-muted); font-style:italic; }
+.os-ai-acc-group { color:var(--os-text-muted); font-size:var(--os-font-small); display:block; }
+.os-ai-acc-edit { display:grid; grid-template-columns:repeat(auto-fill, minmax(var(--os-size-160), 1fr)); gap:var(--os-space-8); align-items:end; }
+.os-ai-acc-tools { display:flex; gap:var(--os-space-8); align-items:center; flex-wrap:wrap; margin-block:var(--os-space-8); }

@@ -265,6 +265,15 @@ const CATALOG_M4: &[&str] = &[
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
     "ai.cacheImport",
     "ai.cacheClear",
+    // M4-D06 (AI-030/AI-031, additiv): Fragenbibliothek und Fragen-Editor.
+    "ai.questionsSave",
+    "ai.questionsActivate",
+    "ai.questionsCopy",
+    "ai.questionsEditCopy",
+    "ai.questionsDelete",
+    "ai.questionsImport",
+    "ai.questionsExport",
+    "ai.questionsDiff",
 ];
 
 /// `long_running` laut den Tabellen (liefert sofort einen `OpHandle`).

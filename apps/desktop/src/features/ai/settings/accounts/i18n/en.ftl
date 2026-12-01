@@ -1,0 +1,80 @@
+# AI accounts (M4-U03): keys, connect, balance, capability matrix, prices, model picker.
+op-ai-accounts = Checking AI account
+integ-group-ai = AI
+ai-acc-intro = Store a key per provider and test the connection. The same accounts appear in the “API access” dialog under “AI”.
+ai-acc-list = AI providers
+ai-acc-models = { $count ->
+    [one] 1 model
+   *[other] { $count } models
+}
+ai-acc-models-available = { $count ->
+    [one] 1 model available
+   *[other] { $count } models available
+}
+ai-acc-err-timeout = Timed out after { $seconds } s
+ai-acc-err-unreachable = Server not reachable ({ $url })
+ai-acc-err-missing-key = No API key stored
+ai-acc-key-env = Key { $masked } from environment variable ({ $variable })
+ai-acc-key-env-hint = The environment variable { $variable } takes precedence; a key entered here applies only without it.
+ai-acc-key-keychain = Key { $masked } in the keychain
+ai-acc-key-session = Key { $masked } for this session only
+ai-acc-key-missing = No key stored
+ai-acc-key-keychain-unavailable = Keychain not available: { $message }
+ai-acc-key-label = API key { $provider }
+ai-acc-key-hint = The key is never shown; only the last four characters are visible.
+ai-acc-key-save = Save key
+ai-acc-key-change = Change key
+ai-acc-key-remove = Remove key
+ai-acc-key-remember = Remember key
+ai-acc-server-url = Server URL
+ai-acc-server-url-hint = Default: { $url }. Also used by the prompts of custom AI.
+ai-acc-server-url-invalid = Please enter an http or https address.
+ai-acc-saved = Saved
+ai-acc-balance = Account balance
+ai-acc-balance-error = Balance not available: { $message }
+ai-acc-unlimited = unlimited
+ai-acc-capabilities = Capability matrix
+ai-acc-capabilities-open = Capabilities …
+ai-acc-capabilities-title = AI providers › Capabilities
+ai-acc-capabilities-empty = No models known yet. Connect an account to load its model list.
+ai-acc-source = Source
+ai-acc-source-live = Provider model list
+ai-acc-source-catalog = Model catalogue
+ai-acc-yes = yes
+ai-acc-no = no
+ai-acc-unknown = unknown
+ai-acc-prices = Price table
+ai-acc-prices-open = Prices …
+ai-acc-prices-title = AI providers › Prices
+ai-acc-prices-hint = Prices in USD. Your own entry takes precedence over the price table and the provider API and applies per model and endpoint.
+ai-acc-prices-reset = Reset prices
+ai-acc-prices-reset-done = All your own prices have been removed.
+ai-acc-price-unknown = Price unknown
+ai-acc-price-stale = Price possibly outdated
+ai-acc-price-edit = Change price of { $model }
+ai-acc-price-enter = Enter price for { $model }
+ai-acc-price-edit-title = Price for { $model } ({ $endpoint })
+ai-acc-price-save = Save price
+ai-acc-price-remove = Remove own price
+ai-acc-price-invalid = Please enter non-negative decimals with a point, e.g. 0.25.
+ai-acc-search = Search models
+ai-acc-search-clear = Clear search
+ai-acc-actions = Actions
+ai-acc-picker-open = Search models for { $task }
+ai-acc-picker-title = Model selection for { $task }
+ai-acc-picker-blocked = Not selectable – missing: { $missing }
+ai-acc-picker-choose = Choose { $model }
+ai-acc-model-unavailable = Model { $model } is no longer available from the provider
+ai-acc-model-replace = Replacement for { $model }
+ai-acc-model-keep = Leave unchanged
+ai-acc-estimate-stale = Price possibly outdated: at least one table price used was last checked more than 120 days ago.
+err-ai-key-empty = No API key entered.
+err-ai-keychain-session = The keychain is not available. The key applies to this session only.
+err-ai-keychain = The keychain is not available.
+err-ai-account-state = This action is not possible in the current connection state.
+err-ai-account-provider = Unknown AI provider.
+err-ai-account-no-key = This provider needs no key.
+err-ai-account-action = Unknown action.
+err-ai-price-invalid = Invalid price.
+err-ai-price-model = No model given.
+err-ai-price-endpoint = Unknown endpoint.

@@ -13,8 +13,12 @@ use ts_rs::TS;
 
 /// KI-Command-Katalog (M4-F02, Registrierung).
 pub mod ai;
+/// KI-Konten (M4-U03): JSON von `ai.accountsList`/`ai.accountsTest` (ohne ts-rs-Export).
+pub mod ai_accounts;
 /// Ansicht „KI-Protokoll“ und KI-Cache (M4-U02, additiv nach E3; nur JSON, keine TS-Datei).
 pub mod ai_log;
+/// Fragen-Oberfläche (M4-D06, additiv nach E3; JSON-Antworten der Commands `ai.questions*`).
+pub mod ai_questions;
 pub mod api;
 pub mod app;
 pub mod auth;

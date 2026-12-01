@@ -62,4 +62,20 @@ export const ai = {
   suggestRecheck: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestRecheck", undefined, signal),
   /** `ai.suggestFocusImport` */
   suggestFocusImport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestFocusImport", args, signal),
+  /** `ai.questionsSave` */
+  questionsSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsSave", args, signal),
+  /** `ai.questionsActivate` */
+  questionsActivate: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsActivate", args, signal),
+  /** `ai.questionsCopy` */
+  questionsCopy: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsCopy", args, signal),
+  /** `ai.questionsEditCopy` */
+  questionsEditCopy: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsEditCopy", args, signal),
+  /** `ai.questionsDelete` */
+  questionsDelete: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsDelete", args, signal),
+  /** `ai.questionsImport` */
+  questionsImport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsImport", args, signal),
+  /** `ai.questionsExport` */
+  questionsExport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsExport", args, signal),
+  /** `ai.questionsDiff` */
+  questionsDiff: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsDiff", args, signal),
 } as const;
