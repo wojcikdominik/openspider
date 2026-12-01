@@ -1,3 +1,5 @@
+// 05 UI-004, Nachtrag K4-106: Die Registerdateien beschreiben alle registrierten Definitionen, auch die in 1.1 nicht
+// angebotenen KI-Platzhalter; verglichen wird deshalb mit `tabs::all_registered()` (vorher `tabs::all()`).
 //! Aufteilung des Issue-Katalogs je Tab (M2-F02): `core/issues/catalog.d/<tab>.toml` und `texts/{de,en}.d/<tab>.toml`
 //! neben den Dateien von M1; der Loader liest alle. Dazu der Abgleich Katalog ↔ Register über `issue = true` in den
 //! Filterdateien. Infrastrukturtest ohne Spec-Tag (die Fachbedeutung der Einträge prüfen UI-063/UI-064 in
@@ -75,18 +77,24 @@ fn registry(file: &str) -> toml::Table {
 
 #[test]
 fn there_is_one_file_per_tab_in_each_split_folder_and_the_loader_lists_them_all() {
-    let modules: BTreeSet<String> = tabs::all()
+    let modules: BTreeSet<String> = tabs::all_registered()
         .iter()
         .map(|t| module_of(t.id).to_string())
         .collect();
     assert_eq!(modules.len(), 35);
     let listed: BTreeSet<String> = SPLIT_FILES.iter().map(|f| f.module.to_string()).collect();
-    assert_eq!(listed, modules, "SPLIT_FILES = Tabs von tabs::all()");
+    assert_eq!(
+        listed, modules,
+        "SPLIT_FILES = Tabs von tabs::all_registered()"
+    );
     for dir in ["catalog.d", "texts/de.d", "texts/en.d"] {
         assert_eq!(stems(dir), modules, "Ordner core/issues/{dir}");
     }
     // Reihenfolge der Liste = Reihenfolge der Tabs.
-    let order: Vec<&str> = tabs::all().iter().map(|t| module_of(t.id)).collect();
+    let order: Vec<&str> = tabs::all_registered()
+        .iter()
+        .map(|t| module_of(t.id))
+        .collect();
     let in_list: Vec<&str> = SPLIT_FILES.iter().map(|f| f.module).collect();
     assert_eq!(in_list, order);
 }
@@ -218,7 +226,7 @@ fn catalog_and_register_agree_through_issue_true_in_the_filter_files() {
         .collect();
 
     // 1. Jeder Katalogeintrag gehört zu einem Filter der Register (M1 oder M2) …
-    let registered: BTreeSet<(String, String)> = tabs::all()
+    let registered: BTreeSet<(String, String)> = tabs::all_registered()
         .iter()
         .flat_map(|t| {
             t.filters

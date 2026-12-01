@@ -16,7 +16,8 @@ mod tests {
     fn filter_fixture_matches_registered_empty_tabs() {
         let fixture: toml::Value =
             toml::from_str(include_str!("../../../../docs/plan/M4-filters.toml")).unwrap();
-        let tabs = super::super::all();
+        // Registrierte Definitionen einschließlich der in 1.1 nicht angebotenen Platzhalter (K4-106).
+        let tabs = super::super::all_registered();
         for entry in fixture["tab"].as_array().unwrap() {
             let id = entry["id"].as_str().unwrap();
             let tab = tabs.iter().find(|t| t.id == id).unwrap();

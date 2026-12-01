@@ -18,7 +18,8 @@ use os_app::{App, AppConfig, CallCtx};
 use os_model::settings::AppSettings;
 use serde_json::{json, Value};
 
-const AI_TABS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
 
 fn repo(rel: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -122,7 +123,7 @@ async fn a_new_installation_has_the_switch_on_and_shows_the_four_ai_tabs() {
 
     let again = app(&home);
     assert!(switch_of(&again).await, "nach Neustart weiter an");
-    assert_eq!(ai_tabs(&again).await.len(), 4);
+    assert_eq!(ai_tabs(&again).await.len(), 3); // K4-106: drei KI-Tabs (vorher 4)
 }
 
 // spec: UI-004 [M4]
@@ -186,7 +187,7 @@ async fn a_settings_file_from_1_0_x_without_the_key_turns_the_switch_on_and_keep
 
     let first = app(&home);
     assert!(switch_of(&first).await, "App: 1.0.x-Datei → an");
-    assert_eq!(ai_tabs(&first).await.len(), 4);
+    assert_eq!(ai_tabs(&first).await.len(), 3); // K4-106: drei KI-Tabs (vorher 4)
     check_values(&settings(&first).await);
     // Eine andere Einstellung speichern: übrige Werte und der Schalter bleiben.
     set(&first, json!({ "appearance": { "zebra": true } })).await;
@@ -349,7 +350,7 @@ async fn only_a_broken_file_aside_keeps_the_switch_off_until_a_value_is_saved() 
     assert!(!switch_of(&second).await, "Neustart mit nur .broken → aus");
     set(&second, json!({ "aiApp": { "previewEnabled": true } })).await;
     assert!(switch_of(&second).await, "gespeicherter Wert gilt");
-    assert_eq!(ai_tabs(&second).await.len(), 4);
+    assert_eq!(ai_tabs(&second).await.len(), 3); // K4-106: drei KI-Tabs (vorher 4)
     assert_eq!(
         stored_switch(&home),
         Some(true),
@@ -362,7 +363,7 @@ async fn only_a_broken_file_aside_keeps_the_switch_off_until_a_value_is_saved() 
         switch_of(&third).await,
         "nach Neustart gilt der gespeicherte Wert"
     );
-    assert_eq!(ai_tabs(&third).await.len(), 4);
+    assert_eq!(ai_tabs(&third).await.len(), 3); // K4-106: drei KI-Tabs (vorher 4)
     assert!(AppSettings::load(&home).unwrap().ai_app.preview_enabled);
 }
 
@@ -397,5 +398,5 @@ async fn after_saving_another_setting_the_readable_file_decides() {
     std::fs::write(settings_file(&home), "[ai_app]\npreview_enabled = true\n").unwrap();
     let on = app(&home);
     assert!(switch_of(&on).await, "lesbare Datei mit „an“ → an");
-    assert_eq!(ai_tabs(&on).await.len(), 4);
+    assert_eq!(ai_tabs(&on).await.len(), 3); // K4-106: drei KI-Tabs (vorher 4)
 }

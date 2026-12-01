@@ -20,7 +20,8 @@ use os_testsite::mocks::MockServer;
 use os_testsite::{SiteOptions, TestSite};
 use serde_json::Value;
 
-const AI_TABS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
 const TEST_KEY: &str = "sk-TEST-K4-19-0000000000";
 
 fn repo(rel: &str) -> PathBuf {

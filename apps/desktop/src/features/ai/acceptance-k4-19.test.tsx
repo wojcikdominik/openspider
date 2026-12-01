@@ -24,7 +24,8 @@ import { resolvePages } from "../config/frame/registry";
 import { configEntries } from "../toptabs/GroupNav";
 import { useAiTabsSync } from "./tabs";
 
-const AI_TAB_IDS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (der Tab „AI“ ist ein Platzhalter und wird nicht angeboten).
+const AI_TAB_IDS = ["AI Decisions", "AI Suggestions", "AI Search"];
 const PLAIN_TABS = ["Internal", "External", "Response Codes", "Page Titles", "Custom Search"];
 
 const ftl = import.meta.glob<string>("/src/**/i18n/*.ftl", { query: "?raw", import: "default", eager: true });

@@ -21,7 +21,8 @@ const AI_TOOLS: [&str; 4] = [
     "redirect_mapping",
     "internal_link_suggestions",
 ];
-const AI_TABS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

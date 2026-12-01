@@ -13,14 +13,15 @@ use os_analyze::tabs::all;
 #[test]
 fn ai_tabs_are_registered_with_an_errors_filter() {
     let tabs = all();
-    for id in ["AI", "AI Decisions", "AI Suggestions", "AI Search"] {
+    // 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs; der Platzhalter „AI“ (INTEG-174) wird nicht angeboten.
+    for id in ["AI Decisions", "AI Suggestions", "AI Search"] {
         assert_eq!(
             tabs.iter().filter(|t| t.id == id).count(),
             1,
             "Tab {id} genau einmal"
         );
     }
-    for id in ["AI", "AI Decisions", "AI Suggestions"] {
+    for id in ["AI Decisions", "AI Suggestions"] {
         let tab = tabs.iter().find(|t| t.id == id).unwrap();
         assert!(
             tab.filters.iter().any(|f| f.id == "Errors"),

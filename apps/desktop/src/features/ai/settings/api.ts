@@ -71,6 +71,8 @@ export interface TaskRow {
   status: string | null;
   plannedModel: ModelRef | null;
   assignmentError: string[] | null;
+  /** Angeboten in Release 1.1 (05 UI-004, Nachtrag K4-106); `false` = Aufgabe ohne Funktion in 1.1, nicht anzeigen. Fehlt das Feld, gilt angeboten. */
+  offered?: boolean;
 }
 
 export interface BudgetLimits {
@@ -211,3 +213,8 @@ export const aiApi = {
   grant: async (keys: ConsentKeyView[]) => as<ConsentView>(await ai.consentGrant({ grant: keys } as unknown as JsonValue)),
   revoke: async (provider: string) => as<ConsentView>(await ai.consentGrant({ revokeProvider: provider })),
 };
+
+/** Zeilen, die Modellwahl und Teilbudgets in Release 1.1 zeigen (05 UI-004, Nachtrag K4-106: keine Platzhalter). */
+export function offeredRows<T extends { offered?: boolean }>(rows: readonly T[]): T[] {
+  return rows.filter((row) => row.offered !== false);
+}
