@@ -135,10 +135,10 @@ fn set_price() -> Value {
 }
 
 // spec: AI-010 [M4]
-// Nachtrag 01.12.2026 (K4-99), Kriterium 1: Modell ohne Tabellenpreis, Budget gesetzt → der Lauf sendet nichts, Einträge
-// `Skipped (price unknown)`; mit einem im Dialog eingegebenen Preis läuft derselbe Aufruf und das Protokoll rechnet mit `Price Source = user`. Abweichung vom Wortlaut (Bericht U03, Nacharbeit): Der Lauf wird nicht als
-// Ganzes abgelehnt, sondern schreibt den Status je Eintrag; `Skipped (price unknown)` ist ein Endstatus und wird von einem
-// späteren Lauf auf derselben Crawl-Datei nicht neu bewertet – deshalb prüft der zweite Teil eine zweite Crawl-Datei.
+// Nachtrag 01.12.2026 (K4-99), Kriterium 1 in der berichtigten Fassung (Commit 1412e936): Modell ohne Tabellenpreis →
+// „KI-Analyse starten“ sendet nichts, alle Einträge der Aufgabe tragen `Skipped (price unknown)` (AI-020, Nachtrag
+// 26.11.2026); nach Eingabe eines Preises im Dialog läuft die Aufgabe auf einer neuen Crawl-Datei derselben Installation, das
+// Protokoll rechnet mit `Price Source = user`. Die Wiederaufnahme auf derselben Datei (K4-100) baut M4-D02b.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_price_nothing_is_sent_and_an_entered_price_runs_with_source_user() {
     let mock = run::Mock::start().await;
