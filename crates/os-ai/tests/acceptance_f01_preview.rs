@@ -156,8 +156,12 @@ fn ok_response() -> Response {
 // App-Einstellungen standardmäßig an; ein gespeichertes „aus“ bleibt aus.
 #[test]
 fn preview_switch_is_on_by_default() {
-    // Typ-Standard von `PreviewSwitch` (os-ai, nicht die Einstellung) unverändert; gemeldet im Bericht K4-19.
-    assert!(!PreviewSwitch::default().is_on());
+    // SCHALTER-N1: der Typ-Standard von `PreviewSwitch` folgt derselben Quelle (vorher aus).
+    assert!(PreviewSwitch::default().is_on());
+    assert_eq!(
+        PreviewSwitch::default(),
+        PreviewSwitch::from_settings(&AppSettings::default())
+    );
     assert!(PreviewSwitch::from_settings(&AppSettings::default()).is_on());
     assert!(AppSettings::default().ai_app.preview_enabled);
     let mut off = AppSettings::default();
