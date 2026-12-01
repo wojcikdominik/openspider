@@ -262,6 +262,8 @@ const CATALOG_M4: &[&str] = &[
     "ai.suggestCheck",
     "ai.suggestRecheck",
     "ai.suggestFocusImport",
+    // M4-D02b (additiv): Zustand der KI-Läufe (Stoppen, Kostenbestätigung, Rate-Limit-Hinweis).
+    "ai.runStatus",
     // M4-D06 (AI-030/AI-031, additiv): Fragenbibliothek und Fragen-Editor.
     "ai.questionsSave",
     "ai.questionsActivate",

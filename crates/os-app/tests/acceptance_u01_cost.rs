@@ -228,6 +228,14 @@ async fn ui013_grenzen_der_crawl_datei_und_unbegrenzt() {
 async fn ai013_budget_erhoehen_wirkt_auf_die_crawl_datei_und_verlangt_einen_crawl() {
     let home = tempfile::tempdir().unwrap();
     let app = fresh_app(home.path());
+    // K4-89 (Befund B4 der Abnahme M4-D02b): `raiseBudget` braucht den Schalter „KI (Vorschau)“; die Test-App schaltet ihn
+    // ausdrücklich an (freigegeben 01.12.2026). Die Erwartungen bleiben unverändert.
+    call(
+        &app,
+        "settings.set",
+        json!({ "patch": { "aiApp": { "previewEnabled": true } } }),
+    )
+    .await;
     let raise = json!({ "raiseBudget": { "crawl": 8 * USD, "unlimited": false, "areas": {}, "tasks": {}, "warning_percent": 80 } });
     let err = try_call(&app, "ai.settingsSet", raise.clone())
         .await

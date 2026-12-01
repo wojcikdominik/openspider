@@ -1,0 +1,27 @@
+## AI run in the "AI Decisions" tab (M4-D02b): run control (08 AI-013, AI-015, AI-020, AI-031, AI-038, AI-039)
+ai-run-bar-region = AI run
+ai-run-bar-start = Start AI analysis
+ai-run-bar-stop = Stop
+ai-run-bar-stopping = Stopping …
+ai-run-bar-confirm = Confirm cost estimate …
+ai-run-bar-raise = Raise budget and continue …
+ai-run-bar-reanalyse = Analyse again
+ai-run-bar-auto = Run AI questions automatically during the crawl
+ai-run-bar-no-crawl = No crawl open.
+ai-run-bar-busy = An AI run is in progress.
+ai-run-cancel = Cancel
+ai-run-budget-title = Raise budget and continue
+ai-run-budget-help = Only entries with "Budget exceeded" are sent again; successful entries are not requested again.
+ai-run-budget-field = Paid API budget per crawl (USD)
+ai-run-budget-invalid = Enter an amount of 0 or more.
+ai-run-budget-ok = Raise and continue
+ai-run-model-title = Retry refusals with another model
+ai-run-model-help = Only entries with "Refusal" are requested again with the selected model.
+ai-run-model-field = Model
+ai-run-model-loading = Loading models …
+ai-run-model-none = No other model available.
+ai-run-model-ok = Retry
+ai-run-ctx-failed = AI → Retry failed requests
+ai-run-ctx-refusals = AI → Retry refusals
+ai-run-ctx-refusals-model = AI → Retry refusals with another model …
+ai-run-paused = { $provider } paused until { $time } (rate limit)

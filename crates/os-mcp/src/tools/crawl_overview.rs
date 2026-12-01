@@ -56,14 +56,9 @@ impl Tool for CrawlOverview {
         reject_unknown(&args, &["crawl_id"])?;
         let crawl = open_crawl(ctx, &args)?;
         // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus ohne die KI-Tabs.
-        let tab_defs = {
-            let all = tabs::configured_for_file(&crawl.cfg, &crawl.file);
-            if (ctx.ai_preview)().is_on() {
-                all
-            } else {
-                tabs::without_ai(all)
-            }
-        };
+        // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+        let tab_defs =
+            tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), (ctx.ai_preview)().is_on());
         let report = overview::build(&crawl.file, &crawl.cfg, &tab_defs).map_err(internal)?;
         let counts =
             views::filter_counts_in(&tab_defs, &crawl.file, &crawl.cfg).map_err(view_error)?;

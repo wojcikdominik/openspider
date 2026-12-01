@@ -60,7 +60,8 @@ impl Tool for UrlDetails {
          inlinks, outlinks (paginated with limit and a cursor per section: cursor if only one link section \
          is requested, otherwise inlinks_cursor or outlinks_cursor; the summary gives total and next_cursor \
          per section), headers, issues (which catalog issues affect the URL), directives, canonicals, \
-         hreflang, structured_data and rendering (both not collected in M1). Without sections all are \
+         hreflang, structured_data and rendering (both only if the crawl collected them, otherwise status \
+         not_collected). Without sections all are \
          returned. If the URL was not crawled, reason and message give the cause (excluded, robots_txt, \
          url_limit, depth_limit, queued, not_found and others)."
     }
@@ -149,18 +150,14 @@ impl Tool for UrlDetails {
         let mut untrusted = Map::new();
 
         if wants("overview") {
-            untrusted.insert("overview".into(), overview(&crawl, &facts)?);
+            let ai_on = (ctx.ai_preview)().is_on();
+            untrusted.insert("overview".into(), overview(&crawl, &facts, ai_on)?);
         }
 
         // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus ohne die KI-Tabs.
-        let tab_defs = {
-            let all = tabs::configured_for_file(&crawl.cfg, &crawl.file);
-            if (ctx.ai_preview)().is_on() {
-                all
-            } else {
-                tabs::without_ai(all)
-            }
-        };
+        // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+        let tab_defs =
+            tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), (ctx.ai_preview)().is_on());
         let mut list_sections = 0;
         for (name, direction) in [("inlinks", Direction::In), ("outlinks", Direction::Out)] {
             if !wants(name) {
@@ -602,13 +599,14 @@ fn json_query(crawl: &OpenCrawl, sql: &str, id: UrlId) -> Result<Json, ToolError
 
 /// Die Spalten des Tabs Internal bzw. External (alle, Referenzspalten zuerst) mit den SQL-Ausdrücken der
 /// Tab-Ansicht; URLs außerhalb der Tabellen (`in_tables = 0`) zeigen die Kerndaten.
-fn overview(crawl: &OpenCrawl, facts: &UrlFacts) -> Result<Json, ToolError> {
+fn overview(crawl: &OpenCrawl, facts: &UrlFacts, ai_on: bool) -> Result<Json, ToolError> {
     let tab_id = match (facts.in_tables, facts.is_internal) {
         (true, true) => "Internal",
         (true, false) => "External",
         (false, _) => return core_overview(crawl, facts),
     };
-    let tab_defs = tabs::configured_for_file(&crawl.cfg, &crawl.file);
+    // M4-D02a/N2: Spalten des Schalterstands aus der gemeinsamen Stelle (05 UI-004, K4-89).
+    let tab_defs = tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), ai_on);
     let Some(tab) = tab_defs.iter().find(|t| t.id == tab_id) else {
         return core_overview(crawl, facts);
     };

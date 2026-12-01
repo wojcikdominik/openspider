@@ -147,6 +147,13 @@
           },
           "default": {},
           "type": "object"
+        },
+        "thresholds": {
+          "additionalProperties": {
+            "$ref": "#/$defs/QuestionThresholds"
+          },
+          "description": "Schwellwerte je Frage-`id` (08 AI-037 „Teil von Profil und Crawl-Datei“, Klärung K4-72; M4-D02a): Vorrang vor\n`thresholds` der Definition, auch für Systemfragen (deren Definition nicht im Profil steht). Fehlende Felder\ngelten aus der Definition bzw. den Standardwerten aus AI-037. Leer wird nicht geschrieben.",
+          "type": "object"
         }
       },
       "type": "object"
@@ -2362,6 +2369,49 @@
         "desktop"
       ],
       "type": "string"
+    },
+    "QuestionThresholds": {
+      "description": "Schwellwerte einer Frage im Profil (08 AI-037; M4-D02a). Jedes Feld ist optional; ein fehlendes Feld lässt den Wert\nder Definition bzw. den Standardwert gelten.",
+      "properties": {
+        "below": {
+          "description": "`score`: Filter `Below Threshold` bei Score < Wert (ohne Wert kein Filter).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "low_confidence_below": {
+          "description": "`choice` (und `score`): `Low Confidence` bei Konfidenz < Wert (Standard 0,6).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "true_at": {
+          "description": "`predicate`: `<Q> = true` bei Wahrscheinlichkeit ≥ `true_at` (Standard 0,5).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "uncertain": {
+          "description": "`predicate`: Unsicherheitsband `[von, bis)` (Standard `[0.35, 0.65]`).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "ReadabilityConfig": {
       "description": "Lesbarkeit (ONPAGE-149, ONPAGE-152).",

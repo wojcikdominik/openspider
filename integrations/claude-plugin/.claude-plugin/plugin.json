@@ -1,8 +1,14 @@
 {
   "name": "openspider",
-  "version": "1.0.1",
+  "displayName": "OpenSpider",
+  "version": "1.0.2",
   "description": "Technical SEO audits with the local OpenSpider crawler: query saved crawls, prioritize issues, compare crawls and run new crawls through OpenSpider's MCP server.",
   "author": { "name": "OpenSpider contributors" },
+  "homepage": "https://openspider.de",
+  "repository": "https://github.com/wojcikdominik/openspider",
   "license": "Apache-2.0",
-  "keywords": ["seo", "technical-seo", "crawler", "site-audit", "mcp"]
+  "keywords": ["seo", "technical-seo", "crawler", "site-audit", "mcp"],
+  "documentationUrl": "https://github.com/wojcikdominik/openspider/tree/main/integrations/claude-plugin#readme",
+  "supportUrl": "https://github.com/wojcikdominik/openspider/issues",
+  "privacyPolicyUrl": "https://openspider.de/en/privacy/"
 }

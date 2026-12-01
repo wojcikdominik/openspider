@@ -36,7 +36,7 @@ import { ColumnsMenu } from "./ColumnsMenu";
 import { confirmsRemoval } from "./RemovalConfirmationSettings";
 import { saveTableState } from "../../state/tabs";
 import { TableController } from "./controller";
-import { tabPanel, tabPanelStore } from "../../app/mainRegions";
+import { tabContextEntries, tabPanel, tabPanelStore } from "../../app/mainRegions";
 import { crawlBegin } from "../../ipc/begin/crawlBegin";
 import { setDetailSelection } from "../detail/frame/selection";
 import { useSidebarNavigation } from "../sidebar/frame/state";
@@ -317,6 +317,7 @@ function RegularUpperTable() {
       viz: kind => { const id = controller.selection.focus ?? context?.urlId; void viz.open({ kind, rootUrlId: id ?? null }).catch(fail); },
       filterSegment: () => { void filterSegmentOf(context?.urlId ?? controller.selection.focus).catch(fail); },
     }),
+    ...tabContextEntries(tabs.active),
   ];
   const available = count > 0;
   const menuEntries = entries.map(e => ({ ...e, isDisabled: e.isDisabled || (!available && context?.urlId !== undefined),

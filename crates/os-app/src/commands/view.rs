@@ -211,7 +211,9 @@ pub(crate) fn session_spec(
         return Err(CmdError::invalid_input("err-tab-required", "spec"));
     };
     let mut restrict = crate::views::restrictions(app, &s.key, segment.as_ref(), compare.as_ref())?;
-    let q = query_of(spec, columns, 0, 1)?;
+    let mut q = query_of(spec, columns, 0, 1)?;
+    // M4-D02a-N1 (05 UI-004, K4-101): bei Schalter aus keine KI-Spalten im Raster, auch nicht aus gespeichertem Zustand.
+    super::ai_decisions::hide_ai_in_query(super::ai_preview::switch(app), &s.config, &mut q);
     if let Some(search) = os_analyze::search::SearchFilter::new(&q, &s.config, cancel) {
         restrict.push(Arc::new(search));
     }
@@ -646,6 +648,8 @@ async fn page_query(
         return Err(CmdError::invalid_input("err-invalid-limit", "limit"));
     }
     let cfg = s.config.clone();
+    // M4-D02a-N1 (05 UI-004, K4-101): Schalter „KI (Vorschau)“ zum Zeitpunkt der Abfrage.
+    let preview = super::ai_preview::switch(app);
     let lane = if matches!(spec, ViewSpec::Tab { .. }) {
         "table-window"
     } else {
@@ -692,7 +696,12 @@ async fn page_query(
                         if columns.is_empty() {
                             q.columns = views::ColumnSelection::Default;
                         }
-                        let registry = os_analyze::tabs::configured_for_file(&cfg, file);
+                        super::ai_decisions::hide_ai_in_query(preview, &cfg, &mut q);
+                        let registry = os_analyze::tabs::configured_for_switch(
+                            &cfg,
+                            Some(file),
+                            preview.is_on(),
+                        );
                         let p = if let Some(ids) = &selected_ids {
                             views::query_url_ids_in(
                                 &registry,

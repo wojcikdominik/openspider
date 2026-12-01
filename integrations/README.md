@@ -42,7 +42,7 @@ symlink requirements and preserve references when only the plugin directory is c
 Evals are development assets and are not copied into the plugin.
 
 Schemas in `schemas/` describe the subset used here and reject unexpected fields.
-CI also runs the official `claude plugin validate` and marketplace installer. The tool
+CI also runs the official `claude plugin validate --strict` (marketplace and plugin folder; warnings fail) and the marketplace installer. The tool
 catalog check fails on an unknown Rust registration shape so a changed register cannot
 silently leave stale documentation. No reference-product assets or text are used.
 

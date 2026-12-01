@@ -335,6 +335,7 @@ fn suggest<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
             }
         }
         let s = catalog::session(app, &ctx)?;
+        let preview = super::ai_preview::switch(app);
         app.read_pool()
             .run_snapshot(s.key, move |file, _| {
                 let started = file.meta()?.started_at;
@@ -345,7 +346,12 @@ fn suggest<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
                             filter,
                             format: f,
                         } => {
-                            let tabs = os_analyze::tabs::configured_for_file(&s.config, file);
+                            // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+                            let tabs = os_analyze::tabs::configured_for_switch(
+                                &s.config,
+                                Some(file),
+                                preview.is_on(),
+                            );
                             (
                                 os_export::tab_export::canonical_name(
                                     &tabs, &s.config, &tab, &filter,
@@ -394,6 +400,9 @@ fn export_view<'a>(
         if args.all_columns {
             q.columns = views::ColumnSelection::All;
         }
+        // M4-D02a-N2 (B-2): Schalterstand zum Zeitpunkt des Exports; genannte KI-Spalten fallen bei Schalter aus weg.
+        let preview = super::ai_preview::switch(app);
+        super::ai_decisions::hide_ai_in_query(preview, &v.session.config, &mut q);
         let app = app.clone();
         let worker = app.clone();
         let op = app
@@ -412,8 +421,12 @@ fn export_view<'a>(
                                 {
                                     return Err(view::stale());
                                 }
-                                let tabs =
-                                    os_analyze::tabs::configured_for_file(&v.session.config, file);
+                                // M4-D02a-N2 (B-2): Tabs und Spalten des Schalterstands aus der gemeinsamen Stelle.
+                                let tabs = os_analyze::tabs::configured_for_switch(
+                                    &v.session.config,
+                                    Some(file),
+                                    preview.is_on(),
+                                );
                                 let stage = Stage::new(parent(&path))?;
                                 let staged = stage.0.join("view");
                                 let sheet = os_export::tab_export::canonical_name(
@@ -753,6 +766,15 @@ fn named<'a>(
         };
         // M4-S02b (E-2 b, UI-064 [M4]): ohne Schalter „KI (Vorschau)“ keine KI-Tabs in Issues-Export und Reports.
         let preview = super::ai_preview::switch(app);
+        // M4-D02a-N2 (B-4; OUT-203, K4-89): KI-Namen sind bei Schalter aus unbekannt – wie auf der Kommandozeile.
+        if !super::ai_preview::shows_name(preview, &name) {
+            return Err(export_error(ExportError::Name(
+                os_analyze::NameError::Unknown {
+                    input: args.name.clone(),
+                    suggestions: Vec::new(),
+                },
+            )));
+        }
         let worker = app.clone();
         let op = app
             .ops()
@@ -819,10 +841,8 @@ fn named<'a>(
                                 let stage = Stage::new(&dir)?;
                                 if kind == ExportKind::Bulk && name == core::bulk_issues::BULK_NAME
                                 {
-                                    let tabs = super::ai_preview::visible_tabs(
-                                        preview,
-                                        os_analyze::tabs::configured_for_file(&s.config, file),
-                                    );
+                                    let tabs = // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+                                    os_analyze::tabs::configured_for_switch(&s.config, Some(file), preview.is_on());
                                     let result = core::bulk_issues::export_in(
                                         &tabs, file, &s.config, &stage.0, fmt,
                                     )
@@ -863,10 +883,8 @@ fn named<'a>(
                                 let mut out =
                                     writer(&staged, fmt, &s.config, &work_token, &progress, &name)
                                         .map_err(export_error)?;
-                                let tabs = super::ai_preview::visible_tabs(
-                                    preview,
-                                    os_analyze::tabs::configured_for_file(&s.config, file),
-                                );
+                                let tabs = // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+                                    os_analyze::tabs::configured_for_switch(&s.config, Some(file), preview.is_on());
                                 let job = TableJob {
                                     file,
                                     cfg: &s.config,
@@ -1040,10 +1058,8 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
                                     "Export",
                                 )
                                 .map_err(export_error)?;
-                                let tabs = super::ai_preview::visible_tabs(
-                                    preview,
-                                    os_analyze::tabs::configured_for_file(&s.config, file),
-                                );
+                                let tabs = // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+                                    os_analyze::tabs::configured_for_switch(&s.config, Some(file), preview.is_on());
                                 let job = TableJob {
                                     file,
                                     cfg: &s.config,

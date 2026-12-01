@@ -3,6 +3,7 @@
 // `detail.serpMeasure`; Pixelwerte kommen nur aus dem Kern (UI-038).
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createClient, setClient } from "../../../ipc/client";
@@ -110,6 +111,37 @@ describe("Prüfansicht", () => {
     await waitFor(() => expect(calls("ai.suggestReview")).toHaveLength(1));
     expect(calls("ai.suggestReview")[0]).toMatchObject({ urlIds: [2], element: "title", action: "accept", candidate: 2 });
     await waitFor(() => expect(calls("ai.suggestDetail").length).toBeGreaterThan(1), { timeout: 2_000 });
+  });
+
+  // spec: AI-076 [M4]
+  // spec: AI-075 [M4]
+  // Rennen (Windows-CI 30.11./01.12.2026): Eine Auswahl, die nach dem Commit des geladenen Stands, aber vor den passiven
+  // Effekten eintrifft, darf nicht auf den Startkandidaten zurückspringen. Der Profiler-Rückruf läuft im Commit
+  // (Layout-Phase) und wählt dort Kandidat 2 – damit ist die Reihenfolge Commit → Klick → Effekte fest, ohne Zeitannahme.
+  it("behält eine Auswahl, die vor den Effekten des Ladens eintrifft", async () => {
+    let clicked = false;
+    const inCommit = () => {
+      const radio = screen.queryByRole("radio", { name: /Candidate 2/ });
+      if (radio && !clicked) {
+        clicked = true;
+        radio.click();
+      }
+    };
+    render(
+      <Profiler id="ai-sugg-review-race" onRender={inCommit}>
+        <ReviewPanel urlId={2} selected={[2]} />
+      </Profiler>,
+    );
+    expect(await screen.findByText(`Candidate 1: ${LONG}`)).toBeTruthy();
+    expect(clicked).toBe(true);
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Candidate 2/ })).toBeChecked());
+    // Alle ausstehenden Effekte und Folgeaufrufe abwarten: die Auswahl bleibt, „Accept“ bleibt für den ungültigen gesperrt.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByRole("radio", { name: /Candidate 2/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Candidate 1/ })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Accept" })).toBeDisabled();
   });
 
   // spec: AI-076 [M4]

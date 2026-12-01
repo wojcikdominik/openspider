@@ -69,10 +69,15 @@ struct Inner {
 impl McpServer {
     /// Baut den Server aus Werkzeugen (z. B. `tools::all()`), den aufgelösten Freigaben und der
     /// Aufrufumgebung. Nicht freigegebene Werkzeuge bleiben im Server, erscheinen aber weder in `tools/list`
-    /// noch sind sie aufrufbar.
+    /// noch sind sie aufrufbar. Nicht verfügbare Werkzeuge (Platzhalter, [`Tool::available`], PLUGIN-N1) nimmt der
+    /// Server gar nicht auf: Sie fehlen auch im Katalog der Oberfläche, und ein Aufruf gilt als unbekanntes Werkzeug.
     pub fn new(tools: Vec<Box<dyn Tool>>, permissions: Permissions, mut ctx: ToolContext) -> Self {
         ctx.target_policy = permissions.domains().clone();
-        let tools: Vec<Arc<dyn Tool>> = tools.into_iter().map(Arc::from).collect();
+        let tools: Vec<Arc<dyn Tool>> = tools
+            .into_iter()
+            .filter(|t| t.available())
+            .map(Arc::from)
+            .collect();
         for name in permissions.disabled_tools() {
             if !tools.iter().any(|t| t.name() == name) {
                 tracing::warn!(tool = name, "mcp.toml schaltet ein unbekanntes Werkzeug ab");
@@ -283,18 +288,25 @@ fn describe(tool: &dyn Tool) -> McpTool {
 }
 
 /// Annotationen nach AGENT-042: für die eigenen Werkzeuge ausdrücklich aus `tools::HINTS`; fremde Werkzeuge
-/// (Testattrappen) vorsichtig aus der Klasse (nur `read` gilt als lesend, alles andere als zerstörerisch).
+/// (Testattrappen) vorsichtig aus der Klasse (nur `read` gilt als lesend und geschlossen, alles andere als
+/// zerstörerisch und nach außen wirkend).
 fn annotations(tool: &dyn Tool) -> ToolAnnotations {
-    let (title, read_only, destructive) = match crate::tools::hints_for(tool.name()) {
-        Some(h) => (h.title.to_string(), h.read_only, h.destructive),
+    let (title, read_only, destructive, open_world) = match crate::tools::hints_for(tool.name()) {
+        Some(h) => (
+            h.title.to_string(),
+            h.read_only,
+            h.destructive,
+            h.open_world,
+        ),
         None => {
             let read = tool.class() == ToolClass::Read;
-            (tool.name().to_string(), read, !read)
+            (tool.name().to_string(), read, !read, !read)
         }
     };
     ToolAnnotations::with_title(title)
         .read_only(read_only)
         .destructive(destructive)
+        .open_world(open_world)
 }
 
 fn tool_error(message: String) -> CallToolResult {

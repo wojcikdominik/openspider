@@ -72,7 +72,7 @@ export async function startAiRun(
     await aiApi.budget();
     await options.prepare?.();
     if (!(await requestConsent())) return { state: "declined", step: "consent" };
-    const estimate: AiRunArgs = { tasks: args.tasks, sample: args.sample ?? null, budgetMicroUsd: args.budgetMicroUsd ?? null };
+    const estimate: AiRunArgs = { tasks: args.tasks, sample: args.sample ?? null, budgetMicroUsd: args.budgetMicroUsd ?? null, selection: args.selection ?? null, model: args.model ?? null };
     if (!(await requestCostConfirmation(estimate))) return { state: "declined", step: "confirmation" };
     const run = { ...args, confirmed: true };
     const op = command === "ai.decisionsRun" ? await ai.decisionsRun(run) : await client.invoke<OpHandle>(command, run);
