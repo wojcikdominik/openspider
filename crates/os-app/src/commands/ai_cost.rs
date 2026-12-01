@@ -331,15 +331,19 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
         let view = estimate_view(&entries, &snapshot, threshold);
         let mut json = to_json(&view).map_err(|e| internal("ai.costEstimate", e.message_key))?;
-        mark_stale_prices(&mut json, &super::ai_accounts::stale_models(app));
+        // M4-U03-N4: Hinweis nur für den Tabellenpreis, den die Zeile tatsächlich verwendet (Anbieter, Modell, Endpunkt).
+        if let Ok(cfg) = super::ai_settings::window_config(app, &ctx).await {
+            let stale = super::ai_accounts::stale_price_used(app, &cfg);
+            mark_stale_prices(&mut json, &*stale);
+        }
         Ok(json)
     })
 }
 
-/// M4-U03 (K4-59 (a), AI-010): Zeilen des Abschnitts „KI“, deren Modell einen Tabellenpreis mit `verified_at` älter als
-/// 120 Tage verwendet, erhalten `priceStale: true` (Hinweis „Preis möglicherweise veraltet“). Zeilen ohne Hinweis bleiben
+/// M4-U03 (K4-59 (a), AI-010): Zeilen des Abschnitts „KI“, für die `stale(Aufgabe, Modell)` zutrifft (verwendeter
+/// Tabellenpreis mit `verified_at` älter als 120 Tage), erhalten `priceStale: true` (Hinweis „Preis möglicherweise veraltet“). Zeilen ohne Hinweis bleiben
 /// unverändert (Form der gemeinsamen Dialog-Fixture).
-pub fn mark_stale_prices(view: &mut Value, stale_models: &[String]) {
+pub fn mark_stale_prices(view: &mut Value, stale: &dyn Fn(&str, &str) -> bool) {
     let Some(sections) = view.get_mut("sections").and_then(Value::as_array_mut) else {
         return;
     };
@@ -353,12 +357,10 @@ pub fn mark_stale_prices(view: &mut Value, stale_models: &[String]) {
             .into_iter()
             .flatten()
         {
-            let stale = row.get("expectedMicroUsd").is_some_and(|v| !v.is_null())
-                && row
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .is_some_and(|m| stale_models.iter().any(|s| s == m));
-            if stale {
+            let text = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
+            let marked = row.get("expectedMicroUsd").is_some_and(|v| !v.is_null())
+                && stale(text("task"), text("model"));
+            if marked {
                 if let Some(obj) = row.as_object_mut() {
                     obj.insert("priceStale".into(), Value::Bool(true));
                 }

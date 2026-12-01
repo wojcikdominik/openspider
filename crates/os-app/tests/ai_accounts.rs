@@ -777,7 +777,7 @@ async fn stale_table_prices_are_marked_in_the_estimate_rows() {
             {"task": "suggest-title", "model": "gpt-6-luna", "expectedMicroUsd": null},
             {"task": "ask-sql", "model": "mock-claude", "expectedMicroUsd": 10}
         ]}]});
-        mark_stale_prices(&mut view, &models);
+        mark_stale_prices(&mut view, &|_: &str, m: &str| models.iter().any(|s| s == m));
         let rows = view["sections"][0]["rows"].as_array().unwrap();
         assert_eq!(rows[0].get("priceStale").is_some(), stale, "{date}");
         assert!(

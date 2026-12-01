@@ -371,6 +371,47 @@ pub fn price_lookup(
     ))
 }
 
+/// Prädikat (Aufgabe, Modell) → Hinweis „Preis möglicherweise veraltet“.
+pub type StalePredicate = Box<dyn Fn(&str, &str) -> bool>;
+
+/// M4-U03-N4 (Befund B-2): Verwendet die Zeile (Aufgabe, Modell) des Kostenvoranschlags einen Tabellenpreis mit
+/// `verified_at` älter als 120 Tage (AI-010)? Maßgeblich ist der Preisschlüssel (Anbieter, Modell, Endpunkt), über den die
+/// Aufgabe läuft: das Modell, das die Modellwahl (`plan_task`, Profil des Fensters) für die Aufgabe bestimmt, bzw. bei
+/// Aufgaben über die Decisions API der Decisions-Endpunkt. Nie bei Nutzerüberschreibung oder Preis aus der Anbieter-API.
+pub fn stale_price_used(app: &App, cfg: &os_model::CrawlConfig) -> StalePredicate {
+    let never: StalePredicate = Box::new(|_: &str, _: &str| false);
+    let (Some(today), Ok(catalog), Ok(env)) = (
+        today(app),
+        price_catalog(app),
+        super::ai_run::run_env(app, cfg),
+    ) else {
+        return never;
+    };
+    Box::new(move |task: &str, model: &str| {
+        let Some(task) = os_ai::catalog::TaskType::parse(task) else {
+            return false;
+        };
+        let settings = env.task_settings.get(&task).cloned().unwrap_or_default();
+        let used =
+            match os_ai::catalog::plan_task(task, &settings, &env.defaults, &env.provider_states) {
+                Ok(plan) if plan.model_ref.model == model => Some(plan.model_ref),
+                _ if task.may_use_decisions() => Some(os_ai::catalog::ModelRef::new(
+                    "openai",
+                    model,
+                    Endpoint::Decisions,
+                )),
+                _ => None,
+            };
+        used.and_then(|r| {
+            catalog
+                .resolve(&PriceKey::new(&r.provider, &r.model, r.endpoint), None)
+                .ok()
+                .flatten()
+        })
+        .is_some_and(|p| p.possibly_stale(today))
+    })
+}
+
 /// Modelle, deren verwendeter Tabellenpreis „möglicherweise veraltet“ ist (AI-010: `verified_at` älter als 120 Tage),
 /// als Modell-IDs. Die Zeilen des Kostenvoranschlags nennen nur die Modell-ID; ein Modell gilt als veraltet, wenn einer
 /// seiner Preisschlüssel ohne Überschreibung einen veralteten Tabellenpreis hat.
