@@ -391,6 +391,14 @@ impl AnthropicAdapter {
                 _ => break,
             }
         }
+        // KEY-N3: IDs mit Schlüssel verwerfen, Anzeigenamen maskieren.
+        let out = crate::adapters::shared::screen_models(
+            PROVIDER_ID,
+            self.config.api_key.expose(),
+            out,
+            |m| m.id.as_str(),
+            |m| m.display_name.as_mut(),
+        );
         *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
             Some(out.iter().map(|m| (m.id.clone(), m.clone())).collect());
         Ok(out)

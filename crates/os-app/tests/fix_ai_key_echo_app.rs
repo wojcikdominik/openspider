@@ -68,6 +68,8 @@ fn echo_message(key: &str) -> String {
 struct Echo {
     base: String,
     status: Arc<AtomicU16>,
+    /// KEY-N3: Modelllisten mit einem Eintrag, dessen ID den Schlüssel enthält, und einem Namen mit Schlüssel.
+    poison: Arc<std::sync::atomic::AtomicBool>,
     /// Pfade der empfangenen Requests (ohne Query).
     seen: Arc<Mutex<Vec<String>>>,
 }
@@ -80,13 +82,14 @@ impl Echo {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let status = Arc::new(AtomicU16::new(401));
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let (st, log) = (status.clone(), seen.clone());
+        let poison = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (st, log, po) = (status.clone(), seen.clone(), poison.clone());
         tokio::spawn(async move {
             loop {
                 let Ok((mut sock, _)) = listener.accept().await else {
                     return;
                 };
-                let (st, log) = (st.clone(), log.clone());
+                let (st, log, po) = (st.clone(), log.clone(), po.clone());
                 tokio::spawn(async move {
                     let mut buf = Vec::new();
                     let mut chunk = [0u8; 4096];
@@ -151,6 +154,7 @@ impl Echo {
                         _ => None,
                     };
                     let (status, body) = match list {
+                        Some(f) if po.load(Ordering::SeqCst) => (200, poisoned(f, &key)),
                         Some(f) => (200, support::fixture(f)),
                         None => (
                             st.load(Ordering::SeqCst),
@@ -169,7 +173,12 @@ impl Echo {
                 });
             }
         });
-        Self { base, status, seen }
+        Self {
+            base,
+            status,
+            poison,
+            seen,
+        }
     }
 
     fn posts_to(&self, path: &str) -> usize {
@@ -180,6 +189,29 @@ impl Echo {
             .filter(|p| p.as_str() == path)
             .count()
     }
+}
+
+/// KEY-N3: Fixture-Modellliste plus ein Eintrag mit dem Schlüssel in der ID und ein Eintrag mit dem Schlüssel im Namen.
+fn poisoned(fixture: &str, key: &str) -> Value {
+    let mut list = support::fixture(fixture);
+    let extra = match fixture {
+        "anthropic-models.json" => vec![
+            json!({"id": format!("claude-{key}"), "display_name": "Poisoned"}),
+            json!({"id": "clean-named", "display_name": format!("Named {key}")}),
+        ],
+        "openrouter-models.json" => vec![
+            json!({"id": format!("fx/{}", encoded(key)), "name": "Poisoned",
+                   "pricing": {"prompt": "0", "completion": "0"}}),
+            json!({"id": "fx/clean-named", "name": format!("Named {key}"),
+                   "pricing": {"prompt": "0.000001", "completion": "0.000002"}}),
+        ],
+        "openai-models.json" => vec![json!({"id": format!("gpt-{key}"), "object": "model"})],
+        _ => Vec::new(),
+    };
+    if let Some(data) = list["data"].as_array_mut() {
+        data.extend(extra);
+    }
+    list
 }
 
 fn settings(home: &Path, echo: &Echo) {
@@ -405,7 +437,13 @@ async fn decisions_run_echo_never_reaches_any_file() {
             .await
             .unwrap();
             let (ended, result) =
-                finish_or_cancel(&app, &handle, || errors(&status_counts(&path)) >= 2).await;
+                // KEY-N4: Bei 401 endet der Lauf von selbst (K4-54) – auf das Ende warten, nie abbrechen (sonst Rennen
+                // zwischen den 22 Statuszeilen des Laufs und der Abbruchbedingung). Abbrechen nur bei 403/429/500, wo der
+                // Lauf sonst am Schutzschalter lange liefe.
+                finish_or_cancel(&app, &handle, || {
+                    status != 401 && errors(&status_counts(&path)) >= 2
+                })
+                .await;
             let c = status_counts(&path);
             let what = format!("{provider} {status}");
             assert!(errors(&c) >= 1, "{what}: {c:?}");
@@ -498,8 +536,9 @@ async fn suggestion_run_echo_never_reaches_any_file() {
         )
         .await
         .unwrap();
+        // KEY-N4: Bei 401 endet der Lauf von selbst (K4-54); abbrechen nur bei 403/429/500.
         let (_, result) = finish_or_cancel(&app, &handle, || {
-            echo.posts_to("/openai/v1/responses") >= before + 2
+            status != 401 && echo.posts_to("/openai/v1/responses") >= before + 2
         })
         .await;
         let what = format!("suggest {status}");
@@ -648,4 +687,47 @@ async fn ollama_userinfo_never_in_messages_or_diagnostics() {
         Some(base.as_str()),
         "gespeichert unverändert"
     );
+}
+
+// spec: AI-009 [M4]
+// KEY-N3: Verbinden je Anbieter mit einer Modellliste, die einen Eintrag mit dem Schlüssel in der ID und einen mit dem
+// Schlüssel im Anzeigenamen enthält → der vergiftete Eintrag fehlt (Modellzahl = Fixture + sauberer Zusatz), die Liste ist
+// sonst vollständig; der Schlüssel steht in keiner Command-Antwort (`ai.accountsTest`, `ai.accountsList`), nicht im
+// `Debug` der Konto-Ansicht, in keiner Diagnosenotiz und in keiner Datei des Einstellungsordners (Logs, Einstellungen).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn poisoned_model_lists_never_expose_the_key() {
+    let echo = Echo::start().await;
+    echo.poison.store(true, Ordering::SeqCst);
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    settings(&home, &echo);
+    let app = support::app_with(&home, Arc::new(Keychain::default()));
+    for (provider, fixture, extra) in [
+        ("anthropic", "anthropic-models.json", 1),
+        ("openai", "openai-models.json", 0),
+        ("openrouter", "openrouter-models.json", 1),
+    ] {
+        save_key(&app, provider, KEY, true).await.unwrap();
+        let view = connect(&app, provider).await;
+        let acc = account(&view, provider);
+        assert_eq!(acc["state"], "connected", "{acc}");
+        let clean = support::fixture(fixture)["data"].as_array().unwrap().len() as u64;
+        assert_eq!(acc["modelCount"], clean + extra, "{provider}: {acc}");
+        assert_clean_value(&format!("ai.accountsTest {provider}"), &view);
+    }
+    let list = call(&app, "ai.accountsList", Value::Null).await.unwrap();
+    assert_clean_value("ai.accountsList", &list);
+    let debug = format!(
+        "{:?}",
+        os_app::commands::ai_accounts::accounts_view(&app).unwrap()
+    );
+    for f in forms() {
+        assert!(!debug.contains(&f), "Debug enthält {f:?}");
+    }
+    let notes = os_ai::run::notes();
+    for f in forms() {
+        assert!(!notes.iter().any(|n| n.contains(&f)), "Notiz enthält {f:?}");
+    }
+    drop(app);
+    assert_eq!(leaks(dir.path()), Vec::<(String, PathBuf)>::new());
 }

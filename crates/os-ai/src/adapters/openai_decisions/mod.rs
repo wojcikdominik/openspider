@@ -331,12 +331,20 @@ impl OpenAiDecisions {
         debug_assert!(questions.len() <= usize::from(MaxQuestionsPerRequest::LIMIT));
         let body = decisions_body(model, input, questions);
         let reply = self.http.post_json(ENDPOINT, &body, observer).await?;
-        Ok(parse_decisions(
-            &reply.body,
-            questions,
-            reply.request_id,
-            reply.status,
-        ))
+        let mut parsed = parse_decisions(&reply.body, questions, reply.request_id, reply.status);
+        // K4-102 (KEY-N2): Refusal-Grund, Lesefehler (enthält Anbietertext, z. B. den `type`) und Request-ID (auch die
+        // Ersatz-`id` aus dem Körper) ohne Schlüssel; die Antwortwerte selbst sind gegen die Frage geprüft.
+        parsed.provider_request_id = parsed.provider_request_id.map(|id| self.http.redact(&id));
+        for result in &mut parsed.results {
+            match result {
+                QuestionResult::Refusal {
+                    reason: Some(reason),
+                } => *reason = self.http.redact(reason),
+                QuestionResult::InvalidOutput { detail } => *detail = self.http.redact(detail),
+                _ => {}
+            }
+        }
+        Ok(parsed)
     }
 
     /// Stellt alle Fragen zu einer Eingabe: bündelt sie zu Requests mit höchstens `options.max_questions` Fragen

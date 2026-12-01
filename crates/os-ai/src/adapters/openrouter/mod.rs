@@ -600,6 +600,14 @@ impl OpenRouterAdapter {
             .flatten()
             .filter_map(OpenRouterModel::from_json)
             .collect();
+        // KEY-N3: IDs mit Schlüssel verwerfen, Anzeigenamen maskieren.
+        let models = crate::adapters::shared::screen_models(
+            PROVIDER_ID,
+            self.config.api_key.expose(),
+            models,
+            |m| m.id.as_str(),
+            |m| m.name.as_mut(),
+        );
         *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
             Some(models.iter().map(|m| (m.id.clone(), m.clone())).collect());
         Ok(models)
@@ -636,8 +644,12 @@ impl OpenRouterAdapter {
     /// Lädt den Kontostand (`GET /key`) und merkt ihn sich.
     pub async fn key_balance(&self) -> Result<KeyBalance, AttemptFailure> {
         let body = self.get_json("/key").await?;
-        let balance = KeyBalance::from_json(&body)
+        let mut balance = KeyBalance::from_json(&body)
             .ok_or_else(|| AttemptFailure::from(ProviderError::InvalidOutput))?;
+        // K4-102 (KEY-N2): `limit_reset` ist Anbietertext und wird angezeigt.
+        balance.limit_reset = balance
+            .limit_reset
+            .map(|t| crate::keys::redact_key(&t, self.config.api_key.expose()));
         *self.balance.lock().unwrap_or_else(|p| p.into_inner()) = Some(balance.clone());
         Ok(balance)
     }

@@ -73,6 +73,49 @@ enum Mode {
     Truncated,
     /// Antwortet nie (Zeitüberschreitung des Clients).
     Hang,
+    /// HTTP 200 ohne Request-ID-Header; jedes Begleitfeld der Antwort (Refusal, Grund, `id`, Modell, `provider`, …)
+    /// spiegelt den Schlüssel (KEY-N2). Variante 0: Refusal, Variante 1: Abbruch mit Grund.
+    Success(u8),
+}
+
+/// Körper einer 2xx-Antwort je Pfad (KEY-N2).
+fn success_body(path: &str, key: &str, variant: u8) -> serde_json::Value {
+    let echo = echo_message(key);
+    let kind = format!("type-{key}");
+    match path {
+        "/openai/v1/responses" if variant == 1 => json!({
+            "id": key, "model": key, "status": "incomplete",
+            "incomplete_details": {"reason": kind}, "output": []}),
+        "/openai/v1/responses" => json!({
+            "id": key, "model": key, "status": "completed", "system_fingerprint": key,
+            "output": [{"type": "message", "content": [{"type": "refusal", "refusal": echo}]}]}),
+        "/openai/v1/decisions" => json!({
+            "id": key, "model": key,
+            "answers": [{"name": "q_refusal", "type": "refusal", "refusal": echo},
+                        {"name": "q_kind", "type": kind}]}),
+        "/openrouter/api/v1/chat/completions" => json!({
+            "id": key, "model": key, "provider": key, "system_fingerprint": key,
+            "choices": [{"finish_reason": kind, "native_finish_reason": key,
+                         "message": {"role": "assistant", "content": null, "refusal": echo}}]}),
+        "/openrouter/api/v1/key" => {
+            json!({"data": {"label": key, "limit": 10, "limit_remaining": 5,
+                                                     "limit_reset": echo, "usage": 1}})
+        }
+        "/anthropic/v1/messages" => json!({
+            "id": key, "request_id": key, "model": key, "type": "message", "role": "assistant",
+            "stop_reason": "refusal", "stop_details": {"category": echo}, "content": []}),
+        // KEY-N3: Modelllisten mit einem sauberen Eintrag (Name mit Schlüssel) und einem mit Schlüssel in der ID.
+        "/anthropic/v1/models" => json!({"has_more": false, "data": [
+            {"id": "clean-claude", "display_name": format!("Clean {key}")},
+            {"id": format!("claude-{key}"), "display_name": "Poisoned"}]}),
+        "/openrouter/api/v1/models" => json!({"data": [
+            {"id": "fx/clean", "name": format!("Clean {key}"), "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
+            {"id": format!("fx/{}", encoded(key)), "name": "Poisoned", "pricing": {"prompt": "0", "completion": "0"}}]}),
+        "/openai/v1/models" => json!({"object": "list", "data": [
+            {"id": "gpt-clean", "object": "model"},
+            {"id": format!("gpt-{}", &key[key.len() - 9..]), "object": "model"}]}),
+        _ => json!({"id": key, "model": key}),
+    }
 }
 
 struct Echo {
@@ -157,6 +200,22 @@ impl Echo {
                         Mode::Truncated => format!(
                             "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\nrequest-id: {key}\r\nx-request-id: {key}\r\nx-generation-id: {key}\r\nconnection: close\r\n\r\n{{\"id\": \"{key}\", \"output\": [{{\"text\": \"{key}"
                         ),
+                        Mode::Success(variant) => {
+                            let path = head
+                                .lines()
+                                .next()
+                                .and_then(|l| l.split(' ').nth(1))
+                                .unwrap_or("")
+                                .split('?')
+                                .next()
+                                .unwrap_or("")
+                                .to_string();
+                            let body = success_body(&path, &key, variant).to_string();
+                            format!(
+                                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                                body.len()
+                            )
+                        }
                         Mode::Status(_) | Mode::Refusal => {
                             let (status, kind) = match mode {
                                 Mode::Refusal => (403, "refusal".to_string()),
@@ -465,5 +524,134 @@ async fn ollama_userinfo_never_appears_in_messages() {
     ];
     for t in texts {
         assert!(!t.contains(secret) && !t.contains("olluser"), "{t}");
+    }
+}
+
+// spec: AI-009 [M4]
+// KEY-N2 (Vermutung 1 und 3): OpenAI Responses, HTTP 200 ohne `x-request-id` – Refusal-Text, Abbruchgrund und die
+// Ersatz-Request-ID aus der Antwort-`id` tragen den Schlüssel → maskiert (Maske sichtbar, Text nicht verworfen).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn success_openai_responses_never_carry_the_key() {
+    let echo = Echo::start().await;
+    let mask = os_ai::keys::ApiKeySecret::new(KEY).unwrap().masked();
+    for variant in [0u8, 1] {
+        echo.set(Mode::Success(variant));
+        let resp = OpenAiResponses::new(openai_http(&echo));
+        let r = request("openai", "responses");
+        let reply = resp.send(&r, None, None).await.expect("200");
+        assert_eq!(
+            reply.provider_request_id.as_deref(),
+            Some(mask.as_str()),
+            "Ersatz-id"
+        );
+        let text = format!("{reply:?}");
+        assert_clean(&format!("responses {variant}"), &text);
+        let detailed = format!("{:?}", resp.execute_detailed(r).await);
+        assert_clean(&format!("responses detailed {variant}"), &detailed);
+    }
+}
+
+// spec: AI-009 [M4]
+// KEY-N2 (Vermutung 2 und 3): OpenAI Decisions, HTTP 200 ohne `x-request-id` – Refusal-Grund, Lesefehler mit
+// unbekanntem `type` (Anbietertext) und Ersatz-Request-ID tragen den Schlüssel → maskiert.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn success_openai_decisions_never_carry_the_key() {
+    use os_ai::adapters::openai_decisions::{DecisionInput, OpenAiDecisions, Question};
+    let echo = Echo::start().await;
+    let mask = os_ai::keys::ApiKeySecret::new(KEY).unwrap().masked();
+    echo.set(Mode::Success(0));
+    let dec = OpenAiDecisions::new(openai_http(&echo));
+    let reply = dec
+        .send(
+            "gpt-6-luna",
+            &DecisionInput::text("Seite"),
+            &[
+                Question::predicate("q_refusal", "Ist das eine Produktseite?"),
+                Question::predicate("q_kind", "Ist sie lieferbar?"),
+            ],
+            None,
+        )
+        .await
+        .expect("200");
+    assert_eq!(
+        reply.provider_request_id.as_deref(),
+        Some(mask.as_str()),
+        "Ersatz-id"
+    );
+    let text = format!("{reply:?}");
+    assert_clean("decisions", &text);
+    assert!(
+        text.contains("Incorrect API key provided: "),
+        "Grund bleibt lesbar: {text}"
+    );
+}
+
+// spec: AI-009 [M4]
+// KEY-N2 (systematisch): OpenRouter (Refusal, `finish_reason`, Ersatz-`id`, `model`/`provider`/`system_fingerprint`,
+// `limit_reset` und `label` von `/key`) und Anthropic (Refusal-Kategorie, `request_id` im Körper, `model`) bei HTTP 200.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn success_openrouter_and_anthropic_never_carry_the_key() {
+    let echo = Echo::start().await;
+    echo.set(Mode::Success(0));
+    let o = OpenRouterAdapter::new(client(), openrouter_config(&echo));
+    let reply = o
+        .send(&request("openrouter", "chat-completions"), None)
+        .await;
+    assert_clean("openrouter", &format!("{reply:?}"));
+    assert_clean("openrouter key", &format!("{:?}", o.key_balance().await));
+    let a = anthropic(&echo);
+    let reply = a.send(&request("anthropic", "messages"), None).await;
+    assert_clean("anthropic", &format!("{reply:?}"));
+}
+
+// spec: AI-009 [M4]
+// KEY-N3: Modelllisten je Anbieter mit einem sauberen Eintrag (Anzeigename mit Schlüssel) und einem Eintrag, dessen ID den
+// Schlüssel enthält (Anthropic ganz, OpenRouter URL-kodiert, OpenAI als Teilstück aus 9 Zeichen) → sauberer Eintrag da, Name
+// maskiert, vergifteter Eintrag verworfen (auch im Modell-Cache des Adapters); Ergebnisse, `Debug` und Diagnosenotizen
+// ohne Schlüssel.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_lists_drop_ids_with_the_key_and_mask_names() {
+    use os_ai::adapters::openai_decisions::OpenAiDecisions;
+    let echo = Echo::start().await;
+    echo.set(Mode::Success(2));
+    let mask = os_ai::keys::ApiKeySecret::new(KEY).unwrap().masked();
+
+    let a = anthropic(&echo);
+    let models = a.list_models().await.expect("Liste");
+    let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["clean-claude"]);
+    assert_eq!(
+        models[0].display_name.as_deref(),
+        Some(format!("Clean {mask}").as_str())
+    );
+    assert!(a.cached_model(&format!("claude-{KEY}")).is_none());
+    assert_clean("anthropic models", &format!("{models:?} {a:?}"));
+
+    let o = OpenRouterAdapter::new(client(), openrouter_config(&echo));
+    let models = o.list_models().await.expect("Liste");
+    let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["fx/clean"]);
+    assert_eq!(
+        models[0].name.as_deref(),
+        Some(format!("Clean {mask}").as_str())
+    );
+    assert_clean("openrouter models", &format!("{models:?}"));
+
+    let resp = OpenAiResponses::new(openai_http(&echo));
+    let dec = OpenAiDecisions::new(openai_http(&echo));
+    for list in [resp.list_models().await, dec.list_models().await] {
+        let list = list.expect("Liste");
+        let ids: Vec<&str> = list.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["gpt-clean"]);
+    }
+    let notes = os_ai::run::notes();
+    assert_clean("Notizen", &format!("{notes:?}"));
+    for provider in ["anthropic", "openrouter", "openai"] {
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.starts_with(&format!("Modellliste {provider}: 1 "))),
+            "{notes:?}"
+        );
     }
 }

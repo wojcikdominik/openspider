@@ -223,3 +223,121 @@ Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f
 | 16 | `16-n1-final.log` | 05:00:06 – 05:09:12 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; `os-app --lib commands::ai_accounts`; os-app `suggest_run_app`, `acceptance_v01_app`, `acceptance_v01_e2e_fixture`, `acceptance_v01_mail`, `acceptance_v01b_scope`, `ai_suggest_mismatch`, `ai_suggest_mismatch_threshold`, `ai_suggest_v01`, `fix_ai_key_echo_app`, `ai_accounts`, `ai_accounts_env`, `ai_accounts_n2`, `ai_accounts_n3`, `ai_accounts_run`, `acceptance_u03_*` (10), `acceptance_d05_app`; `cargo test -p os-ai --no-fail-fast` vollständig (inkl. `run_queue_lifecycle`) | fmt 0, clippy 0, app-lib 0, os-app 0, os-ai 0 – 165 Testprogramme grün, keiner rot |
 
 `target` des Worktrees nach Lauf 16 gelöscht. Platte vor den Läufen 78–82 GB frei.
+
+## Nacharbeit KEY-N2 (01.12.2026) – Vermutungen der unabhängigen Abnahme, Felder erfolgreicher Antworten
+
+### Vermutungen – alle drei bestätigt und behoben
+
+Beleg: neue Tests in `crates/os-ai/tests/fix_ai_key_echo_adapters.rs` gegen den Echo-Server (Modus `Success`: HTTP 200
+**ohne** Request-ID-Header, jedes Begleitfeld spiegelt den Schlüssel). Ohne den Fix (Quellen von `os-ai/src`
+zurückgestellt) rot – Logs `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/17-n2-before-fix.log` und `18-n2-before-fix.log`; mit dem Fix grün (`19-n2-after-fix.log`).
+
+| Nr. | Vermutung | Ursache (Fundstelle) | Test | vorher | nachher |
+|---|---|---|---|---|---|
+| 1 | Responses: Refusal-Text unmaskiert | `openai_responses/mod.rs` `parse_responses` (`ResponsesOutput::Refusal`); meine HTTP-Schicht maskierte bei 2xx nur die Header-Request-ID | `success_openai_responses_never_carry_the_key` | rot (Log 17: Refusal mit Klartext) | grün |
+| 2 | Decisions: Refusal-Grund unmaskiert | `openai_decisions/answer.rs` `evaluate` (`QuestionResult::Refusal { reason }`); zusätzlich `InvalidOutput { detail }` mit dem unbekannten `type` aus der Antwort | `success_openai_decisions_never_carry_the_key` | rot (Log 18; Code wie bei 1) | grün |
+| 3 | Ersatz-Request-ID aus der Antwort-`id` | `parse_responses` bzw. `parse_decisions` (`.or_else(|| body["id"])`) | beide Tests oben (`provider_request_id` = Maske) | rot (Log 18, beide) | grün |
+
+**Fix** (eine Stelle je Adapter, nach dem Lesen der Antwort): `OpenAiHttp::redact` (Schlüssel des Kontos,
+`redact_key`); `OpenAiResponses::send` maskiert Refusal-Text, Abbruchgrund (`Incomplete`, `OutputLimit`), Lesefehler und
+Request-ID; `OpenAiDecisions::send` maskiert Refusal-Grund, Lesefehler und Request-ID. Der Antworttext (`Text`,
+Antwortwerte) bleibt unverändert. Alle anderen Wege (`run`, `run_structured`, `decide`, `decide_with_images`,
+`execute_detailed`) laufen über diese beiden `send`.
+
+### Systematisch: Felder einer erfolgreichen Antwort (HTTP 200)
+
+| Anbieter | Feld | gelesen / gespeichert bzw. angezeigt | durch `redact_key`? |
+|---|---|---|---|
+| alle | Antwortinhalt des Modells (Antwort, Begründung, `choice`, Vorschlagstext) | ja – siehe unten | **nein** (entschieden) |
+| Anthropic | `request-id`-Header / `request_id` im Körper → `Provider Request ID` | ja (Protokoll, Export) | ja (`redact_reply`, seit K4-102) |
+| Anthropic | `stop_reason`, `stop_details` (Refusal-Kategorie) → `Refusal Reason` | ja | ja (`redact_reply`) |
+| Anthropic | `id` (`msg_…`), `model`, `type`, `role` | nicht gelesen (Request-ID ist nie die `id`) | – |
+| Anthropic | `usage`-Zählwerte | Zahlen (`as_u64`), Text wird nicht übernommen | – |
+| OpenRouter | `x-generation-id` bzw. Ersatz-`id` → `Provider Request ID` | ja | ja (`redact_reply`) |
+| OpenRouter | `finish_reason`, `message.refusal` | ja (Stoppgrund, `Refusal Reason`) | ja (`redact_reply`) |
+| OpenRouter | `model`, `provider`, `system_fingerprint`, `native_finish_reason` | nicht gelesen | – |
+| OpenRouter | `usage.cost` usw. | Zahlen (`ReportedCost`); Text nicht übernommen | – |
+| OpenRouter | `/key`: `limit_reset` (Anzeige Kontostand) | ja (Konto-Ansicht) | **jetzt ja** (KEY-N2, `key_balance`) |
+| OpenRouter | `/key`: `label` | nicht gelesen | – |
+| OpenAI Responses | `x-request-id` | ja | ja (HTTP-Schicht, seit K4-102) |
+| OpenAI Responses | Ersatz-`id`, Refusal-Text, `incomplete_details.reason`, Lesefehler | ja | **jetzt ja** (KEY-N2) |
+| OpenAI Responses | `model`, `system_fingerprint`, `status` | `status` nur verglichen, Rest nicht gelesen | – |
+| OpenAI Decisions | Ersatz-`id`, Refusal-Grund, Lesefehler (`type`) | ja | **jetzt ja** (KEY-N2) |
+| OpenAI Decisions | Antwortwerte (`probability`, `choice`, `score`, `confidence`) | Zahlen bzw. gegen die Optionen der Frage geprüft (gespeichert wird unser Optionswert) | – |
+| OpenAI Embeddings | `x-request-id` | ja | ja (HTTP-Schicht) |
+| OpenRouter Embeddings | Header/Ersatz-`id` | ja | ja (seit K4-102) |
+| Ollama | `model`, `done_reason` | Stoppgrund ja | entfällt (Ollama sendet keinen Schlüssel) |
+| Modelllisten | Anthropic `id`, Fähigkeiten-Namen; OpenAI `id`; OpenRouter `id`, `name`, Preise (Zahlen), `supported_parameters`; Ollama `name`/`model`, `details.family` | Anzeige (Konten, Modellwahl, Preisdialog), die gewählte Modell-ID im Profil (`ai.tasks`), in `ai_answers`/`ai_requests` und Exporten | **nein** – bewusst nicht geändert: Die Modell-ID ist Schlüssel für Routing, Preis und Cache; eine Maskierung würde das Modell unbrauchbar machen. Bitte entscheiden, ob Namen (`name`, Fähigkeiten) maskiert werden sollen oder eine Modell-ID mit Schlüsselteil abgewiesen werden soll. |
+
+**Wo der Antwortinhalt des Modells landet (nicht maskiert, so entschieden):** Decisions-Ergebnisse in `ai_answers`
+(`answer_json`, Wertespalten der Fragen) und im Ergebnis-Cache (AI-015); Vorschläge in der Vorschlagstabelle
+(`os_store::ai::suggestions`, Kandidaten samt Prüfhinweisen) und im Cache; daraus die Tabs/Spalten der Oberfläche, die
+Exporte „AI Decisions:All Answers“ und die Vorschlags-Exporte, die MCP-Werkzeuge (`url_details`, `query_urls`,
+`sql_query`) und CLI-Exporte. Begründungen (Reasoning) werden nicht übernommen (Anthropic `thinking` verworfen,
+`reasoning_tokens` nur als Zahl).
+
+### Läufe KEY-N2
+
+Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/`, Haupt-Mac, gleiche Regeln wie oben (Platte 82 GB frei).
+
+| Nr. | Log | Start – Ende | Inhalt | Ergebnis |
+|---|---|---|---|---|
+| 17 | `17-n2-before-fix.log` | ab 05:38 | neuer Test ohne den Fix (Quellen `os-ai/src` per `git stash` zurückgestellt, danach wiederhergestellt) | rot: Responses-Refusal im Klartext |
+| 18 | `18-n2-before-fix.log` | ab 05:39 | die drei getrennten KEY-N2-Tests ohne den Fix | alle 3 rot (Ersatz-`id` Responses und Decisions, `limit_reset` von `/key`) |
+| 19 | `19-n2-after-fix.log` | ab 05:40 | `os-ai --test fix_ai_key_echo_adapters` mit dem Fix | 7 grün |
+| 20 | `20-n2-final.log` | 05:40:30 – 05:48:59 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; os-app `fix_ai_key_echo_app`, `acceptance_u03_*` (10); `cargo test -p os-ai --no-fail-fast` vollständig | fmt 0, clippy 0, os-app 0, os-ai 0 – 150 Testprogramme grün, keiner rot |
+
+`target` des Worktrees nach Lauf 20 gelöscht.
+
+## Nacharbeit KEY-N3 (01.12.2026) – Modelllisten
+
+Entscheidung des Orchestrators: Anzeigenamen laufen durch `redact_key`; Modell-IDs werden nie maskiert – enthält eine ID
+den gesendeten Schlüssel oder ein Teilstück ab 8 Zeichen (Erkennung wie `redact_key`, auch URL-kodiert), wird der
+Listeneintrag verworfen.
+
+- **Gebaut:** `adapters/shared.rs` `screen_models` (Erkennung: `redact_key(id) != id`, also genau dieselbe Regel;
+  Anzeigenamen maskiert; Diagnosenotiz „Modellliste <anbieter>: <n> Eintrag/Einträge verworfen (Modell-ID enthält den
+  API-Schlüssel)“ in `os_ai::run::notes`, ohne Schlüssel und ohne ID). Angewandt an allen Stellen, an denen Modelllisten
+  gelesen werden: Anthropic `list_models` (nach dem Blättern, vor dem Modell-Cache; `display_name`), OpenRouter
+  `list_models` (vor dem Modell-Cache; `name`), OpenAI gemeinsames `list_models` von Responses und Decisions
+  (`OpenAiHttp::screen_model_ids`; OpenAI liefert keine Namen). Ollama sendet keinen Schlüssel und ist nicht betroffen.
+  Der Verbindungstest (`ai_accounts::run_test`) und die Modellwahl lesen nur diese Listen; die Modellzahl zählt damit die
+  verbleibenden Einträge, ein verworfener Eintrag ist nicht wählbar (auch nicht über den Modell-Cache der Adapter).
+- **Tests** (`// spec: AI-009 [M4]`): `os-ai --test fix_ai_key_echo_adapters
+  model_lists_drop_ids_with_the_key_and_mask_names` – je Anbieter ein sauberer Eintrag mit Schlüssel im Namen und ein
+  Eintrag mit Schlüssel in der ID (Anthropic ganz, OpenRouter URL-kodiert, OpenAI als 9-Zeichen-Teilstück): sauberer
+  Eintrag da, Name maskiert, vergifteter fehlt (auch `cached_model`), Notiz je Anbieter, kein Schlüssel in Ergebnis,
+  `Debug` oder Notizen – grün. `os-app --test fix_ai_key_echo_app poisoned_model_lists_never_expose_the_key` – Verbinden
+  je Anbieter mit vergifteter Liste: `modelCount` = Fixture + sauberer Zusatz, kein Schlüssel in `ai.accountsTest`,
+  `ai.accountsList`, `Debug`, Notizen und keiner Datei des Einstellungsordners (Logs, Einstellungen) – grün. Das Profil
+  enthält nur gewählte Modelle; ein verworfener Eintrag ist nicht wählbar, also nicht im Profil.
+- Testkorrektur unterwegs: Der Echo-Server des os-ai-Tests verglich bei 2xx-Antworten den Pfad samt Query (Anthropic
+  `…/models?limit=1000`); Pfad jetzt ohne Query (Log 21 rot, Log 22 grün).
+
+### Läufe KEY-N3
+
+Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/`, Haupt-Mac, gleiche Regeln wie oben (Platte 82 GB frei).
+
+| Nr. | Log | Start – Ende | Inhalt | Ergebnis |
+|---|---|---|---|---|
+| 21 | `21-n3-new.log` | ab 05:51:08 | clippy `-p os-ai -p os-app --all-targets -D warnings`; `os-ai --test fix_ai_key_echo_adapters`; `os-app --test fix_ai_key_echo_app` | clippy 0; os-ai 7 grün, 1 rot (Testfehler: Pfad mit Query, siehe oben); os-app 5 grün |
+| 22 | `22-n3-ai.log` | ab 05:55:06 | `os-ai --test fix_ai_key_echo_adapters` nach der Testkorrektur | 8 grün |
+| 23 | `23-n3-final.log` | 05:55:24 – 06:02:11 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; os-app `fix_ai_key_echo_app`, `ai_accounts`, `ai_accounts_env`, `ai_accounts_n2`, `ai_accounts_n3`, `ai_accounts_run`, `acceptance_u03_*` (10); `cargo test -p os-ai --no-fail-fast` vollständig | fmt 0, clippy 0, os-app 0, os-ai 0 – 155 Testprogramme grün, keiner rot |
+
+`target` des Worktrees nach Lauf 23 gelöscht.
+
+## Nacharbeit KEY-N4 (01.12.2026) – Testrennen unter Windows
+
+- **Befund (GitHub-CI, Windows, Stand `7e09dc0b`):** `decisions_run_echo_never_reaches_any_file` – „openai 401: der Lauf
+  endet von selbst (K4-54)“. **Ursache im Test, nicht im Produkt:** `finish_or_cancel` brach den Lauf auch bei 401 ab,
+  sobald zwei `Error: …`-Status in der Datei standen. Bei 401 schreibt der Lauf nach der ersten Antwort die übrigen 21
+  Status bündelweise selbst (`decisions/exec` `prepare`, je Bündel ein `upsert`) und endet danach; sieht der Test die
+  ersten zwei vorher, bricht er ab und `ended` ist `false`. Dass der Lauf selbst endet, belegen
+  `fix_ai_key_echo_run::invalid_key_ends_the_run_after_one_request` (ohne Abbruchpfad) und der D05-Test.
+- **Änderung:** Abbruchbedingung nur bei 403/429/500 (`status != 401 && …`), bei 401 Warten auf das Ende (Wartepunkt
+  mit Obergrenze 120 s in `finish_or_cancel`, kein Zeitbudget); ebenso im Vorschlagslauf-Test
+  `suggestion_run_echo_never_reaches_any_file`. Geprüft und unverändert: `suggestion_run_ends_after_a_401` (bricht nie ab),
+  `crates/os-ai/tests/fix_ai_key_echo_run.rs` (beide Tests warten ohne Abbruchpfad). Erwartungen unverändert.
+- **Nachweis:** Log `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/24-n4.log` (06:03:44 – 06:08:44): fmt 0, clippy `-p os-ai -p os-app --all-targets -D warnings` 0,
+  `os-ai --test fix_ai_key_echo_run` 2 grün, `os-app --test fix_ai_key_echo_app` 20-mal hintereinander je 5 grün
+  (3,43–3,51 s), kein Fehlschlag. `target` danach gelöscht.

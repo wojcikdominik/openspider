@@ -258,6 +258,20 @@ pub fn parse_responses(reply: &HttpReply) -> ResponsesReply {
     }
 }
 
+/// K4-102 (KEY-N2): Begleittexte einer 2xx-Antwort ohne Schlüssel – Refusal-Text, Abbruchgrund, Lesefehler und die
+/// Request-ID (auch die Ersatz-`id` aus dem Körper). Der Antworttext des Modells (`Text`) bleibt unverändert.
+fn redact_responses(mut reply: ResponsesReply, http: &OpenAiHttp) -> ResponsesReply {
+    reply.output = match reply.output {
+        ResponsesOutput::Text(text) => ResponsesOutput::Text(text),
+        ResponsesOutput::Refusal(t) => ResponsesOutput::Refusal(http.redact(&t)),
+        ResponsesOutput::Incomplete(t) => ResponsesOutput::Incomplete(http.redact(&t)),
+        ResponsesOutput::OutputLimit(t) => ResponsesOutput::OutputLimit(http.redact(&t)),
+        ResponsesOutput::Unparsable(t) => ResponsesOutput::Unparsable(http.redact(&t)),
+    };
+    reply.provider_request_id = reply.provider_request_id.map(|id| http.redact(&id));
+    reply
+}
+
 /// Adapter OpenAI Responses.
 #[derive(Clone)]
 pub struct OpenAiResponses {
@@ -315,7 +329,7 @@ impl OpenAiResponses {
     ) -> Result<ResponsesReply, AttemptFailure> {
         let body = responses_body(request, &self.schema_name, repair);
         let reply = self.http.post_json(ENDPOINT, &body, observer).await?;
-        Ok(parse_responses(&reply))
+        Ok(redact_responses(parse_responses(&reply), &self.http))
     }
 
     async fn run_once(
@@ -427,11 +441,16 @@ pub(crate) async fn list_models(
     let reply = http.get("models", None).await?;
     let body: Value = serde_json::from_slice(&reply.body)
         .map_err(|_| AttemptFailure::from(ProviderError::InvalidOutput))?;
-    Ok(body["data"]
+    // KEY-N3: IDs mit Schlüssel verwerfen (OpenAI liefert keine Anzeigenamen).
+    let ids: Vec<&str> = body["data"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|m| m["id"].as_str())
+        .collect();
+    let ids = http.screen_model_ids(ids);
+    Ok(ids
+        .into_iter()
         .map(|id| Model {
             provider: PROVIDER_ID.to_string(),
             id: id.to_string(),
