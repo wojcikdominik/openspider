@@ -1,0 +1,9 @@
+{
+  "id": "page-type",
+  "version": "1.0.0",
+  "name": "AI Page Type",
+  "type": "predicate",
+  "instructions": "The page is a product page.",
+  "subject": "page",
+  "inputs": ["url", "title"]
+}
