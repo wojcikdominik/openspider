@@ -653,6 +653,137 @@ async fn shadowed_profile_entry_is_noted_at_the_question_only_while_active() {
     );
 }
 
+/// Benutzerfrage `product-page` (Fixture) mit anderem Namen.
+fn product_named(name: &str) -> Value {
+    let mut q: Value = serde_json::from_str(&fixture("product-page.question.json")).unwrap();
+    q["name"] = json!(name);
+    q
+}
+
+/// Fehler einer Antwort, die nichts geschrieben hat: genau ein Feldfehler `/name` (`name-taken`).
+fn assert_name_taken(r: &Value) {
+    assert_eq!(fields(&r["errors"]), vec!["/name".to_string()], "{r}");
+    assert_eq!(r["errors"][0]["code"], json!("name-taken"), "{r}");
+}
+
+// spec: AI-030 [M4]
+// Abnahme D06, B-1 (Nacharbeit N2): Import „Ersetzen“ einer aktiven Frage durch eine Definition mit dem Namen einer anderen
+// aktiven Frage → Speicherfehler mit Feldangabe `name`, nichts geschrieben.
+#[tokio::test]
+async fn import_replace_checks_the_name_rule() {
+    let home = tempfile::tempdir().unwrap();
+    let app = on_app(home.path()).await;
+    let own = product_named("Product Page");
+    set_profile(&app, |c| {
+        c["ai"]["questions"] = json!([own]);
+        c["ai"]["active_questions"] = json!(["page-type", "product-page"]);
+    })
+    .await;
+    let before = profile_ai(&app).await;
+    let text = product_named("AI Page Type").to_string();
+    let r = ok(&app, "ai.questionsImport", json!({"text": text})).await;
+    assert_eq!(r["state"], json!("conflict"));
+    let r = ok(
+        &app,
+        "ai.questionsImport",
+        json!({"text": text, "choice": "replace"}),
+    )
+    .await;
+    assert_eq!(r["state"], json!("invalid"), "{r}");
+    assert_name_taken(&r);
+    assert_eq!(profile_ai(&app).await, before);
+}
+
+// spec: AI-030 [M4]
+// Nachbarweg Import „als Kopie speichern“: steht die `id` der Kopie schon in `ai.active_questions` und trägt eine andere
+// aktive Frage denselben Namen → Fehler `name`, nichts geschrieben.
+#[tokio::test]
+async fn import_copy_checks_the_name_rule() {
+    let home = tempfile::tempdir().unwrap();
+    let app = on_app(home.path()).await;
+    set_profile(&app, |c| {
+        c["ai"]["questions"] = json!([product_named("Product Page")]);
+        c["ai"]["active_questions"] = json!(["product-page", "product-page-copy"]);
+    })
+    .await;
+    let before = profile_ai(&app).await;
+    let changed = fixture("product-page-changed.question.json");
+    let r = ok(
+        &app,
+        "ai.questionsImport",
+        json!({"text": changed, "choice": "copy"}),
+    )
+    .await;
+    assert_eq!(r["state"], json!("invalid"), "{r}");
+    assert_name_taken(&r);
+    assert_eq!(profile_ai(&app).await, before);
+}
+
+// spec: AI-030 [M4]
+// Nachbarweg „Kopieren“: Kopie `soft-404-copy` steht schon in `ai.active_questions`, die Systemfrage „AI Soft 404“ ist aktiv
+// → Fehler `name`, nichts geschrieben.
+#[tokio::test]
+async fn copy_checks_the_name_rule() {
+    let home = tempfile::tempdir().unwrap();
+    let app = on_app(home.path()).await;
+    set_profile(&app, |c| {
+        c["ai"]["active_questions"] = json!(["soft-404", "soft-404-copy"])
+    })
+    .await;
+    let before = profile_ai(&app).await;
+    let r = ok(&app, "ai.questionsCopy", json!({"id": "soft-404"})).await;
+    assert_eq!(r["ok"], json!(false), "{r}");
+    assert_name_taken(&r);
+    assert_eq!(profile_ai(&app).await, before);
+}
+
+// spec: AI-030 [M4]
+// Nachbarweg „Bearbeiten“: die Benutzerkopie `soft-404-custom` („AI Soft 404 (custom)“) steht schon in
+// `ai.active_questions`, eine andere aktive Frage heißt genauso → Fehler `name`, keine Kopie angelegt.
+#[tokio::test]
+async fn edit_copy_checks_the_name_rule() {
+    let home = tempfile::tempdir().unwrap();
+    let app = on_app(home.path()).await;
+    set_profile(&app, |c| {
+        c["ai"]["questions"] = json!([product_named("AI Soft 404 (custom)")]);
+        c["ai"]["active_questions"] = json!(["product-page", "soft-404-custom"]);
+    })
+    .await;
+    let before = profile_ai(&app).await;
+    let r = ok(&app, "ai.questionsEditCopy", json!({"id": "soft-404"})).await;
+    assert_eq!(
+        (r["ok"].clone(), r["created"].clone()),
+        (json!(false), json!(false)),
+        "{r}"
+    );
+    assert_name_taken(&r);
+    assert_eq!(profile_ai(&app).await, before);
+}
+
+// spec: AI-030 [M4]
+// Nachbarweg „Aktivieren“: eine Frage, deren Name schon unter den aktiven vorkommt, wird nicht aktiviert (Fehler `name`).
+#[tokio::test]
+async fn activate_checks_the_name_rule() {
+    let home = tempfile::tempdir().unwrap();
+    let app = on_app(home.path()).await;
+    set_profile(&app, |c| {
+        c["ai"]["enabled"] = json!(true);
+        c["ai"]["questions"] = json!([product_named("AI Page Type")]);
+        c["ai"]["active_questions"] = json!(["page-type"]);
+    })
+    .await;
+    let before = profile_ai(&app).await;
+    let r = ok(
+        &app,
+        "ai.questionsActivate",
+        json!({"id": "product-page", "active": true}),
+    )
+    .await;
+    assert_eq!(r["ok"], json!(false), "{r}");
+    assert_name_taken(&r);
+    assert_eq!(profile_ai(&app).await, before);
+}
+
 /// Einträge der Systemfrage `page-type` 1.0.0 je Status in der Crawl-Datei (nach dem Lauf, Datei geschlossen gelesen).
 #[allow(clippy::disallowed_types, clippy::disallowed_methods)]
 fn page_type_entries(path: &Path) -> std::collections::BTreeMap<String, u64> {
