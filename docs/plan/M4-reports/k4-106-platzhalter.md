@@ -1,0 +1,121 @@
+# K4-106 Platzhalter ausblenden – Bericht
+
+Zweig `ai/k4-106-stubs` ab `int/w6f-1201` (dd17482b), Worktree `~/Projects/openspider-wt/ai-k4-106-stubs`. Soll: `docs/spec/05-ui.md` UI-004, Nachtrag 01.12.2026 (Klärung K4-106). Den Wortlaut hat der Orchestrator vorgegeben; er steht im ersten Commit 70230fcc.
+
+**PAKET FERTIG.** Alle gezielten Läufe sind grün (run4 und run2). Der volle Durchgang folgt in der CI.
+
+## 1. Gegenprüfung der sieben Befunde
+
+| # | Befund | Ergebnis | Beleg |
+|---|---|---|---|
+| 1 | Tab „AI“ mit `All`, `Errors` ist ein Stub | stimmt | `crates/os-analyze/src/tabs/ai.rs:3-10`: `stub_tab("AI")` mit Grundmenge `0`, beide Filter `FilterDef::placeholder` |
+| 2 | 9 Filter von „AI Search“ sind Stubs, die 4 llms.txt-Filter echt | stimmt | `ai_search.rs:16-31` (`FILTERS`), `filter()` setzt nur für `LLMS_FILTERS` ein Prädikat. Der eigene Test der Datei zählt 9 Stubs. |
+| 3 | Bulk-Exporte Embeddings, Bilder, Audio schreiben nur die Kopfzeile | stimmt | `bulk_ai_embeddings.rs`, `bulk_ai_media.rs`: `run: stub_run` (`catalog/mod.rs`, `Ok(0)`) |
+| 4 | Berichte Maßnahmenplan, Zugänglichkeit, AI-Search-Übersicht schreiben nur die Kopfzeile; „Zugriff der KI-Crawler“ funktioniert | stimmt | `reports_ai_plan.rs` und `reports_ai_search.rs` (`stub_run`); `AI:AI Crawler Access` hat `run: write_access`. Außer diesen sechs nutzt kein Eintrag `stub_run`. |
+| 5 | 11 KI-Optionen unter „KI“ in `--help`, Aufruf endet mit „… noch nicht unterstützt“, interne Kennungen in der Hilfe | stimmt, dazu ein weiterer Fund | `args.rs:43-76`: Die Doku-Kommentare „STUB(M4-C01): …“ sind der Hilfetext. Mit Schalter an waren sie sichtbar, ohne Schalter ausgeblendet. `plan.rs:441-447` lehnt ab. **Zusätzlich:** `--check-update` zeigte in jeder Schalterstellung „(STUB M3-U01)“ (`args.rs:77`). |
+| 6 | Modellwahl und Teilbudgets zeigen 12 Aufgaben, davon 9 ohne Funktion, als rohe Kennung | stimmt | `ai_settings.rs` `task_rows` über `TaskType::ALL`. Die Tabelle zeigt `{row.task}` (`TaskTable.tsx:158`), die Teilbudgets `ai-budget-task { $task }`. |
+| 7 | Regel (6) „Stil- und Markenregeln“ ohne Wirkung | stimmt (Code) | `SuggestionOptions.tsx` `SUGGESTION_RULES` enthält `style`. Wirkungslosigkeit laut Spec AI-077 (1.2); die Laufzeit habe ich nicht geprüft. |
+
+## 2. Umsetzung je Stelle
+
+1. **Tabs und Filter:** Eine Stelle für App, CLI, MCP und Export, in `crates/os-analyze/src/tabs/mod.rs`.
+   - `all()` liefert jetzt `without_ai_placeholders(all_registered())`: Ein KI-Tab, der `TabDef::is_stub()` ist, und KI-Filter mit `FilterDef::is_stub()` fallen weg. Nicht-KI-Tabs bleiben unverändert; der Wächter vergleicht sie mit dem Register.
+   - Dieselbe Funktion läuft am Ende von `configure_sources`, damit auch Filter aus Spaltenquellen erfasst sind.
+   - `all_registered()` liefert das vollständige Register. Die Stubs bleiben im Code; „gebaut“ (Grundmenge bzw. Prädikat ungleich `0`) schaltet sie ohne weitere Änderung wieder ein. `is_stub()` gab es schon.
+   - Die KI-Kennungen liegen in einem `OnceLock`, siehe Abschnitt 5 (Leistung).
+2. **Exporte und Berichte:**
+   - `entries()` von `bulk_ai_embeddings`, `bulk_ai_media` und `reports_ai_plan` liefert `&[]`; die Definitionen stehen in `placeholders()`.
+   - In `reports_ai_search` ist `ENTRIES` aufgeteilt: `AI:AI Crawler Access` bleibt angeboten, die zwei Platzhalter stehen in `PLACEHOLDERS`.
+   - `catalog::placeholder_tables()` und `catalog::is_placeholder()` (Vergleich mit `stub_run` über `std::ptr::fn_addr_eq`) gibt es nur für den Wächter. Nichts ist gelöscht.
+3. **CLI:**
+   - `command_for` blendet die Überschrift „KI“ samt Optionen unabhängig vom Schalter aus. Parsen und Ablehnung (`plan.rs`) sind unverändert.
+   - Der Hilfetext von `--check-update` lautet jetzt „Prüft manuell auf Updates.“ statt „… (STUB M3-U01)“.
+4. **Modellwahl und Teilbudgets:** Benannter Satz `TASKS_1_1` (decision, suggest-title, suggest-meta) in `ai_settings.rs`. **Bewusste Abweichung vom Vorschlag:** `task_rows` liefert weiter alle 12 Zeilen, jede mit dem neuen Feld `offered`, und die Oberfläche zeigt nur angebotene Zeilen (`offeredRows` in `settings/api.ts`, genutzt in `TaskTable.tsx` und `PolicyBudget.tsx`). Gründe:
+   - Ein hartes Kürzen von `task_rows` machte im ersten Lauf 6 unabhängige Abnahmetests (`acceptance_u01_settings`) und 5 Bauertests (`ai_cost_settings`) rot. Sie prüfen das Verhalten von AI-011 an Aufgaben, die in 1.1 ausgeblendet sind (Stufen, Warnungen, ungültige Zuweisungen an `ask-sql`, `suggest-alt` …). Mit einer Anpassung von Zahl oder Liste wären sie nicht zu retten gewesen.
+   - Die Prüfung ungültiger Zuweisungen gilt so weiter für alle Aufgaben, und gespeicherte Werte bleiben erhalten.
+   - Sichtbar ist dasselbe Ergebnis: Die Oberfläche zeigt nur die drei Aufgaben. Wenn du das harte Kürzen willst, ist es eine Zeile, aber dann müssten die genannten Tests neu geschrieben werden.
+5. **Regel (6):** `HIDDEN_SUGGESTION_RULES = ["style"]` in `SuggestionOptions.tsx`. Die Zeile wird nicht gerendert, die Nummern (1)–(5) bleiben, ein gespeicherter Wert bleibt im Profil.
+6. **Wächter** (Kriterium 4):
+   - `os-analyze` `tabs::k4_106_placeholders::no_offered_ai_tab_or_filter_is_a_placeholder_and_the_hidden_ones_still_are`: ausgeblendet sind genau Tab „AI“ und 9 Filter, jeder noch ein Stub.
+   - `os-export` `catalog::m4_tests::no_offered_export_or_report_is_a_placeholder_and_the_hidden_ones_still_are`: genau die sechs Einträge, jeder noch `stub_run`.
+
+Nicht angefasst: Filter `H1` und `Alt Text` in „AI Suggestions“ (sie haben Prädikate und gelten nicht als Stub), Option „Semantisch“, `features/ai/suggestions/**`, `features/ai/run/**`, `features/ai/tabs.ts`, `ai_suggest.rs`. Die Frontend-Konstante `AI_TABS` in `features/ai/preview.ts` nennt weiter vier Kennungen. Sie dient nur dem Erkennen; `catalogMatchesPreview` nutzt `some`, deshalb braucht es keine Änderung.
+
+## 3. Neue Tests (Fixture: Standardprofil `tests/fixtures/config/default.osconfig`; neu `tests/fixtures/ai/k4-106/profile-hidden-tasks.osconfig`)
+
+| Kriterium | Test |
+|---|---|
+| 1 Tab-Leiste: drei KI-Tabs, „AI Search“ nur mit Auswertung | os-analyze Wächter (oben); os-app `ai_preview` Unit-Tests (drei Tabs); Playwright `k4-19-ai-switch.spec.ts`, `f02-ai-switch.spec.ts`, `ai/preview.spec.ts` |
+| 1 Katalog, CLI, MCP ohne die Platzhalter | os-export Wächter; os-cli `k4_106_platzhalter::the_cli_lists_no_ai_placeholder_with_the_switch_on` (`--help bulk-export/save-report/export-tabs`, `--list-reports`, `--list-exports`); os-mcp `k4_106_platzhalter::list_catalog_names_no_ai_placeholder_with_the_switch_on` |
+| 2 Hilfe ohne „KI“ und ohne interne Kennung, `--ai-consent` abgelehnt | os-cli `k4_106_platzhalter::the_help_has_no_ai_heading_and_hidden_options_are_still_rejected`; `args.rs` `preview_tests::ai_options_are_hidden_in_the_help_in_both_switch_positions` |
+| 3 Modellwahl und Teilbudgets nur 1.1-Aufgaben, Profil unverändert | os-app `k4_106_platzhalter::model_choice_and_task_budgets_show_only_1_1_tasks_and_keep_other_values`; Vitest `settings-u01.test.tsx` „zeigt nur Aufgaben, die der Kern in 1.1 anbietet“; Vitest `suggestion-options-n01.test.tsx` „Regel (6) in 1.1“ |
+| 4 Wächter | os-analyze und os-export (oben) |
+
+## 4. Umgestellte Bestandstests (alt → neu)
+
+Abnahmedateien (nur Zahl oder Liste):
+
+| Test | alt | neu |
+|---|---|---|
+| os-analyze `acceptance_f01_ai_tabs::ai_tabs_are_registered_with_an_errors_filter` | 4 KI-Tabs, „Errors“ in AI/AI Decisions/AI Suggestions | 3 KI-Tabs, „Errors“ in AI Decisions/AI Suggestions |
+| os-app `acceptance_k4_19_from_env` (`AI_TABS`, `(true, 4)` ×2) | 4 | 3 |
+| os-app `acceptance_k4_19_settings` (`AI_TABS`, `len() == 4` ×5) | 4 | 3 |
+| os-cli `acceptance_k4_19_cli` (`AI_TABS`) | 4 Kennungen | 3 |
+| os-cli `acceptance_k4_19_mcp` (`AI_TABS`) | 4 Kennungen | 3 |
+| os-cli `acceptance_f02_ai_switch` `AI_TABS`; `switch_on_lists_offer_every_ai_tab` | 4 Tabs | 3 |
+| os-cli `acceptance_f02_ai_switch::switch_on_general_help_names_the_ai_options` | erwartete Liste sichtbarer KI-Optionen bei Schalter an = alle 9 | leer (keine sichtbar) |
+| os-cli `acceptance_f02_ai_switch` `ai_names_per_option` | Beispielname `AI:All` | `AI Decisions:All` (`AI:All` gehört zum ausgeblendeten Tab) |
+| Vitest `acceptance-k4-19.test.tsx` `AI_TAB_IDS` (Katalog des Mock-Kerns) | 4 | 3 |
+| Playwright `acceptance/f02-ai-switch.spec.ts` `AI_TABS`, `AI_TABS_DE`, `toBe(4)` | 4 | 3 (`AI_TABS.length`) |
+
+Weitere Tests:
+
+| Test | alt | neu |
+|---|---|---|
+| os-analyze `filters_registry.rs` (10 Stellen), `catalog_split.rs` (4) | `tabs::all()` gegen die Registerdateien | `tabs::all_registered()`; die Registerdateien beschreiben alle Definitionen |
+| os-analyze `tabs/ai.rs` `filter_fixture_matches_registered_empty_tabs` | `all()` | `all_registered()` |
+| os-analyze `ai_preview_tabs::without_ai_drops_exactly_the_four_ai_tabs` (`AI_TABS`) | 4 | 3 |
+| os-export `catalog::m4_tests::ai_export_fixture_resolves_bulk_and_report_entries` | 6 Platzhalter gelistet und auflösbar | nicht gelistet, nicht auflösbar; Kopfzeile über `placeholders()` |
+| os-export `reports_ai_search::tests::ai_crawler_access_is_registered_without_name_collision` | „AI Crawler Accessibility“ gelistet | nicht gelistet, in `placeholders()` |
+| os-cli `args.rs` `preview_tests` (umbenannt `…_in_both_switch_positions`) | Schalter an zeigt die KI-Optionen | in beiden Stellungen verborgen, kein `STUB` in der Hilfe |
+| os-app `commands/ai_preview.rs` Unit-Tests (3 Stellen) | 4 KI-Tabs | 3 |
+| os-app `ki_schalter_k4_19.rs`, os-cli/os-mcp `ki_schalter_k4_19.rs` (`AI_TABS`) | 4 | 3 |
+| Vitest `suggestion-options-n01.test.tsx` „sechs Regelschalter …“ | 6 Schalter | 5 (Regel (6) ausgeblendet) |
+| Playwright `acceptance/k4-19-ai-switch.spec.ts`, `ai/preview.spec.ts` (`AI_TABS`) | 4 | 3 |
+| Playwright `ai/preview.spec.ts`: leerer KI-Tab nach dem Einschalten | Tab „AI“ | Tab „AI Suggestions“ |
+
+## 5. Befunde und offene Punkte
+
+- **Leistung (gefunden und behoben):**
+  - Die erste Fassung von `without_ai_placeholders` rief für jeden Tab `compare::is_ai_task_tab` auf. Diese Funktion baut bei jedem Aufruf vier Tab-Definitionen neu, und `tabs::all()` liegt auf heißen Pfaden wie Namensauflösung und Vergleich.
+  - Folge in run1 und run2: `os-export compare_exports::a_paused_comparison_export_waits_and_resumes` lief in die Frist von 60 s, und `os-cli` `exec::change_tests` (2 Tests, SMTP-Fixture) lief in die Wartezeit.
+  - Die Basis `int/w6f-1201` war in run3 mit denselben Tests grün.
+  - Seit dem `OnceLock` sind sie grün (run4), und die Läufe sind deutlich schneller: os-export 4 statt 7 min, os-cli 6,5 statt 13 min.
+  - `os-app` `n27_tests::parallel_overview_…` war nur in run2 rot (`Option::unwrap` auf `None`). In run3 lief er mit der damaligen Fassung grün, ebenso auf der Basis; danach nie mehr rot. Ursache nicht geklärt, vermutlich dieselbe Last.
+- **Entscheidung für dich:** Modellwahl über `TaskRow.offered` statt gekürztem `task_rows` (Abschnitt 2, Punkt 4).
+- **Visuelle Baselines:** Nicht neu erzeugt. Betroffen sein dürften Bilder mit der Tab-Leiste der Gruppe „Benutzerdefiniert“ (Harness-Katalog `src/harness/fixtures/fx-ui-basic-catalog.json` ist eine eingefrorene Fixture und bleibt unverändert) und mit der Konfigurationsseite KI. Es gibt nur Linux-Baselines, kein CI-Job prüft sie.
+- **Golden:** `scripts/gate/cli_e2e.sh` ist grün (run2 und run4); „Crawl Overview“ bei Schalter aus ist unverändert gleich dem Golden.
+- Nicht erneut gelaufen nach der letzten Änderung (`OnceLock`, gleiche Semantik):
+  - der volle Lauf von os-analyze (lief in run2 vollständig grün);
+  - Playwright (run2, 30/30) und Vitest (run3).
+
+## 6. Läufe (Mac mini, Quellordner `wt/ai-ki-schalter`, `target-shared`, `heavy.lock`, jedes gestartete Programm im selben Lauf gebaut)
+
+| Lauf | Log | Schritt → Exit |
+|---|---|---|
+| run1 | `/Volumes/osbuild/openspider/k4-106-run1.log` | fmt 0; os-analyze 101, os-export 101, os-cli 101, os-mcp 101 (Bestandstests vor der Umstellung); os-app 1 (Fehler in meiner Testliste); clippy 0; cli_e2e 0; npm ci, typecheck 0; Vitest 1 (Regeltest); check:static 0 |
+| run2 | `…/k4-106-run2.log` | fmt 0; os-analyze 0; os-export 101 (Frist, s. 5); os-cli 101 (SMTP, s. 5); os-mcp 0; os-app 101 (u01/ai_cost bei gekürztem `task_rows`, n27); clippy 0; cli_e2e 0; typecheck 0; Vitest 0; check:static 0; Bridge und Werkzeuge 0; Playwright `--list` 0, Lauf 0 (30/30, WebKit + Chromium, ein Worker: k4-19, f02, ai/preview, alpha/export, ai-decisions) |
+| run3 | `…/k4-106-run3.log` | Basis (`wt/ai-ki-schalter-base` = int/w6f-1201): n27 0, Pause-Export 0, change_tests 0. Eigener Stand: fmt 0; os-export 101 und os-cli 101 (wie run2); os-mcp (k4_106, ki_schalter) 0; os-app (Liste, mit `offered`) 0; clippy 0; typecheck 0; Vitest `features/ai`, `features/settings`, `features/config` 0; check:static 0 |
+| run4 | `…/k4-106-run4.log` | fmt 0; Pause-Export 0; change_tests 0; os-analyze (lib, filters_registry, f01, ai_preview_tabs, catalog_split) 0; os-export vollständig 0; os-cli vollständig 0; os-mcp vollständig 0; os-app (31 Testziele + lib) 0; clippy (5 Pakete) 0; cli_e2e 0 |
+
+## 7. Fremde Dateien (K2-92)
+
+| Datei | Grund |
+|---|---|
+| `crates/os-app/src/commands/ai_settings.rs` | außer `task_rows` auch die Struktur `TaskRow` (Feld `offered`) und `task_row` (setzt es); Folge der Abweichung in Abschnitt 2, Punkt 4 |
+| `crates/os-app/src/commands/ai_preview.rs` | nur Unit-Tests (drei statt vier KI-Tabs) |
+| `crates/os-analyze/tests/filters_registry.rs`, `catalog_split.rs` | Testquelle `all_registered()` |
+| `apps/desktop/src/features/ai/settings/api.ts`, `TaskTable.tsx`, `PolicyBudget.tsx` | `offeredRows`; folgt aus `task_rows` |
+| Abnahmedateien (Abschnitt 4) | nur Zahl oder Liste |
+
+Keine Manifest- oder Lockfile-Änderung, keine neue Abhängigkeit. Nichts gepusht.
