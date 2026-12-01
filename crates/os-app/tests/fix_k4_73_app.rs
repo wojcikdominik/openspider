@@ -12,6 +12,7 @@ use acceptance_d05_support::*;
 use os_model::CrawlConfig;
 use os_testsite::TestSite;
 use serde_json::{json, Value};
+use std::time::Duration;
 
 const PAGE_TYPE: &str = "page-type";
 const LABEL: &str = "Structured Data Types";
@@ -135,6 +136,13 @@ async fn standard_profile_page_type_runs_during_the_crawl() {
     h.profile(&cfg);
     crawl_to_end(&h.app, START).await;
     let path = crawl_path(&h.app);
+    // Die Sitzung meldet `Completed`, sobald der Crawl endet; die Warteschlange der automatischen Ausführung läuft danach
+    // noch leer (AI-020, Nachtrag 28.11.2026). Wartepunkt wie in der D05-Abnahme, kein Zeitbudget.
+    wait_until("KI-Warteschlange leer", Duration::from_secs(60), || {
+        q_i64(&path, "SELECT COUNT(*) FROM ai_runs") > 0
+            && q_i64(&path, "SELECT COUNT(*) FROM ai_runs WHERE ended_at IS NULL") == 0
+    })
+    .await;
     assert_eq!(
         count_status(&path, PAGE_TYPE, "Success"),
         22,
