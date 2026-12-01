@@ -145,6 +145,9 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         AiAppSettingsDto,
         ProviderEndpointDto,
         AiRunArgs,
+        // M4-D02b (additiv, E3): Auswahl und Modell eines KI-Laufs.
+        AiRunSelection,
+        AiRunModel,
         AiCostSnapshot,
         SettingsPatch,
         UiStateJson,
@@ -552,6 +555,9 @@ pub const TYPE_NAMES: &[&str] = &[
     "AiAppSettingsDto",
     "ProviderEndpointDto",
     "AiRunArgs",
+    // M4-D02b (additiv, E3)
+    "AiRunSelection",
+    "AiRunModel",
     "AiCostSnapshot",
     "SettingsPatch",
     "UiStateJson",
