@@ -90,7 +90,9 @@ async fn activating_in_the_dialog_enables_ai_and_the_next_crawl_runs_the_questio
     let site = ai_site().await;
     let mock = Mock::start().await;
     let h = home(&mock, Opts::default());
-    let cfg = profile(&site, &[]);
+    let mut cfg = profile(&site, &[]);
+    // `page-type` liest `structured_data_types`; ohne JSON-LD-Extraktion `Skipped (input unavailable)` (K4-26, K4-73 offen).
+    cfg.extraction.structured_data.json_ld = true;
     assert!(!cfg.ai.enabled && cfg.ai.active_questions.is_empty());
     assert!(
         cfg.ai.auto_run.get(),
@@ -150,6 +152,7 @@ async fn same_profile_set_directly_runs_the_question_during_the_crawl() {
     let mock = Mock::start().await;
     let h = home(&mock, Opts::default());
     let mut cfg = profile(&site, &[]);
+    cfg.extraction.structured_data.json_ld = true;
     cfg.ai.enabled = true;
     cfg.ai.active_questions = vec!["page-type".into()];
     h.profile(&cfg);
