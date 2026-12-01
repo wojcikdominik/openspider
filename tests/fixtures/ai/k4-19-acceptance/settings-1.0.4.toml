@@ -1,0 +1,62 @@
+schema_version = 1
+
+[general]
+language = "de"
+notifications = false
+
+[appearance]
+theme = "dark"
+accent = "#3366cc"
+zoom_pct = 110
+row_density = "normal"
+zebra = false
+live_interval_ms = 1000
+
+[storage]
+performance_profile = "min_memory"
+ram_limit_gb = 6.5
+cache_limit_mb = 1024
+render_process_limit = 3
+
+[retention]
+policy = "custom"
+custom_days = 45
+keep_last = 12
+
+[export]
+directory = "Kundenexporte"
+format = "xlsx"
+
+[network]
+trusted_certificates = []
+
+[network.proxy]
+mode = "manual"
+kind = "socks5"
+host = "proxy.example.test"
+port = 1080
+username = "crawler"
+bypass = ["localhost", "intranet.example.test"]
+
+[accounts]
+mail_accounts = ["work"]
+notify_account = "work"
+notify_to = ["seo@example.test"]
+notify_on_success = true
+notify_on_failure = false
+auto_connect = ["gsc"]
+
+[mcp]
+autostart = true
+
+[updates]
+check = false
+last_check = "2026-11-25T08:00:00Z"
+channel = "stable"
+
+[logging]
+level = "debug"
+retention_days = 14
+
+[crash_reports]
+prompt = false
