@@ -790,7 +790,9 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
             let a = set.ollama.ok_or(AccountError::Failed {
                 message: "Ollama".into(),
             })?;
-            let url = a.config().base_url.trim_end_matches('/').to_string();
+            // KEY-N1 d: Benutzerinfo der Server-URL nie in Meldungen (gespeichert bleibt sie unverändert).
+            let url =
+                os_ai::adapters::ollama::display_url(a.config().base_url.trim_end_matches('/'));
             let list = within(limit, async {
                 a.connect().await.map_err(|e| match e {
                     ConnectionError::Unreachable { .. } => {
