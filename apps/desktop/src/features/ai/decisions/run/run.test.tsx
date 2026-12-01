@@ -168,6 +168,7 @@ describe("Start über startAiRun", () => {
 
     render(<DecisionsRunBar />);
     act(() => entries[2]!.onAction!());
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const dialog = await screen.findByRole("dialog", { name: "Retry refusals with another model" });
     // Nur zuweisbare Modelle außer dem aktuellen.
     await within(dialog).findByRole("radio", { name: "openai · gpt-6-luna (responses)" });

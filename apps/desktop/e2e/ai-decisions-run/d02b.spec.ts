@@ -112,7 +112,11 @@ test("automatische Ausführung, Kontextmenü KI und Schalter aus", async ({ alph
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("menuitem", { name: "AI → Retry failed requests", exact: true })).toBeEnabled();
   await expect(page.getByRole("menuitem", { name: "AI → Retry refusals", exact: true })).toBeEnabled();
-  await page.getByRole("menuitem", { name: "AI → Retry refusals with another model …", exact: true }).click();
+  // Per Tastatur auslösen (das lange Menü verschiebt sich beim Scrollen unter dem Zeiger).
+  const withModel = page.getByRole("menuitem", { name: "AI → Retry refusals with another model …", exact: true });
+  await withModel.focus();
+  await expect(withModel).toBeFocused();
+  await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Retry refusals with another model" });
   await expect(dialog).toBeVisible();
   await axe(page, "[role='dialog']");

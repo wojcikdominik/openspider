@@ -28,7 +28,8 @@ export function decisionsContextEntries(t: TFn = getT()): MenuEntry[] {
   return [
     entry("ai-run-failed", "ai-run-ctx-failed", () => void startSelection("failed"), true),
     entry("ai-run-refusals", "ai-run-ctx-refusals", () => void startSelection("refusals")),
-    entry("ai-run-refusals-model", "ai-run-ctx-refusals-model", () => useRunDialogs.setState({ model: true })),
+    // Erst nach dem Schließen des Menüs öffnen (sonst schließt die Rückgabe des Fokus den Dialog gleich wieder).
+    entry("ai-run-refusals-model", "ai-run-ctx-refusals-model", () => { setTimeout(() => useRunDialogs.setState({ model: true }), 0); }),
   ];
 }
 
