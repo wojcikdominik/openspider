@@ -1,0 +1,515 @@
+//! Fix `fix/ai-key-echo` (K4-102, K4-54 (a)) über die App: Ein Anbieter spiegelt den gesendeten Schlüssel in jeder
+//! Fehlerantwort (Meldung, `error.type`/`code`, Request-ID-Header und -Feld). Nach einem KI-Lauf (`ai.decisionsRun`) bzw.
+//! einem Vorschlagslauf (`ai.suggestRun`) steht der Schlüssel in keiner Form (ganz, URL-kodiert, letzte 12 Zeichen) in
+//! Crawl-Datei samt `-wal`/`-shm`, Einstellungsordner (Profil, Einstellungen, Logs, Einwilligung), den Exporten
+//! `AI:Request Log` und `AI Decisions:All Answers` und im Diagnosepaket (entpackt). Je Anbieter (Anthropic, OpenAI über die
+//! Decisions API, OpenRouter) und HTTP 401, 403, 429, 500. Dazu K4-54 (a) über `ai.decisionsRun`: Bei 401 endet der Lauf
+//! von selbst nach genau einem Request an den Anbieter, alle Einträge tragen `Error: 401 <Meldung>`, die Meldung des Laufs
+//! nennt den Anbieter. Lokaler Echo-Server auf Loopback (der ai-mock spiegelt keine Schlüssel); nur Testwerte `sk-TEST-…`;
+//! Schlüsselbund nur als Ersatz im Speicher.
+#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+#[path = "ai_run_support.rs"]
+mod run;
+#[path = "suggest_support.rs"]
+mod suggest;
+#[path = "ai_accounts_support.rs"]
+mod support;
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use os_app::App;
+use os_model::budget::MicroUsd;
+use os_model::config::{ModelChoice, ProviderEndpoint, TaskModelConfig};
+use os_model::CrawlConfig;
+use serde_json::{json, Value};
+use support::{account, act, call, connect, files_containing, save_key, Keychain};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// Testschlüssel mit Zeichen, die die URL-Kodierung verändert.
+const KEY: &str = "sk-TEST-FIXAPP+/=echo9876543210mnoPQR";
+
+fn encoded(text: &str) -> String {
+    text.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+fn tail12() -> String {
+    let c: Vec<char> = KEY.chars().collect();
+    c[c.len() - 12..].iter().collect()
+}
+
+fn forms() -> Vec<String> {
+    vec![KEY.to_string(), tail12(), encoded(KEY)]
+}
+
+fn echo_message(key: &str) -> String {
+    let c: Vec<char> = key.chars().collect();
+    let tail: String = c[c.len().saturating_sub(12)..].iter().collect();
+    format!(
+        "Incorrect API key provided: {key} |   {key}   | Bearer {key} | {} | …{tail}",
+        encoded(key)
+    )
+}
+
+/// Echo-Server: Modelllisten 200 (Fixtures der Konten), jeder andere Request `status` mit gespiegeltem Schlüssel;
+/// `retry-after: 0`, damit Wiederholungen nach INTEG-005 ohne Wartezeit laufen.
+struct Echo {
+    base: String,
+    status: Arc<AtomicU16>,
+    /// Pfade der empfangenen Requests (ohne Query).
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+impl Echo {
+    async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let status = Arc::new(AtomicU16::new(401));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (st, log) = (status.clone(), seen.clone());
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
+                let (st, log) = (st.clone(), log.clone());
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let head_end = loop {
+                        let Ok(n) = sock.read(&mut chunk).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break p + 4;
+                        }
+                    };
+                    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+                    let len: usize = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    while buf.len() < head_end + len {
+                        let Ok(n) = sock.read(&mut chunk).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                    }
+                    let path = head
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split(' ').nth(1))
+                        .unwrap_or("")
+                        .split('?')
+                        .next()
+                        .unwrap_or("")
+                        .to_string();
+                    log.lock().unwrap().push(path.clone());
+                    let key = head
+                        .lines()
+                        .find_map(|l| {
+                            let lower = l.to_ascii_lowercase();
+                            if lower.starts_with("x-api-key:") {
+                                Some(l[10..].trim().to_string())
+                            } else if lower.starts_with("authorization:") {
+                                Some(l[14..].trim().trim_start_matches("Bearer ").to_string())
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or_default();
+                    let list = match path.as_str() {
+                        "/anthropic/v1/models" => Some("anthropic-models.json"),
+                        "/openai/v1/models" => Some("openai-models.json"),
+                        "/openrouter/api/v1/models" => Some("openrouter-models.json"),
+                        "/openrouter/api/v1/key" => Some("openrouter-key-unlimited.json"),
+                        _ => None,
+                    };
+                    let (status, body) = match list {
+                        Some(f) => (200, support::fixture(f)),
+                        None => (
+                            st.load(Ordering::SeqCst),
+                            json!({"type": "error", "request_id": key, "id": key,
+                                   "error": {"type": format!("type-{key}"), "code": key,
+                                             "message": echo_message(&key)}}),
+                        ),
+                    };
+                    let body = body.to_string();
+                    let reply = format!(
+                        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nretry-after: 0\r\nrequest-id: {key}\r\nx-request-id: {key}\r\nx-generation-id: {key}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        Self { base, status, seen }
+    }
+
+    fn posts_to(&self, path: &str) -> usize {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| p.as_str() == path)
+            .count()
+    }
+}
+
+fn settings(home: &Path, echo: &Echo) {
+    std::fs::create_dir_all(home).unwrap();
+    let mut s = os_model::settings::AppSettings::load(home).unwrap_or_default();
+    s.ai_app.preview_enabled = true;
+    s.ai_app.confirmation_threshold = MicroUsd(run::NO_CONFIRMATION);
+    s.ai_app.redact_personal_data = false;
+    for (p, path) in [
+        ("anthropic", "/anthropic"),
+        ("openai", "/openai/v1"),
+        ("openrouter", "/openrouter/api/v1"),
+    ] {
+        s.ai_app.provider_endpoints.insert(
+            p.into(),
+            ProviderEndpoint {
+                timeout_seconds: 20,
+                concurrent_requests: 1,
+                base_url: Some(format!("{}{path}", echo.base)),
+                ..ProviderEndpoint::default()
+            },
+        );
+    }
+    s.save(home).unwrap();
+}
+
+/// Modell der Aufgabe `decision` je Anbieter (OpenAI: Standard der Aufgabe = Decisions API).
+fn decision_model(provider: &str) -> Option<ModelChoice> {
+    let (model, endpoint) = match provider {
+        "anthropic" => ("fx-claude", "messages"),
+        "openrouter" => ("fx/priced", "chat-completions"),
+        _ => return None,
+    };
+    Some(ModelChoice {
+        provider: provider.into(),
+        model: model.into(),
+        endpoint: endpoint.into(),
+    })
+}
+
+/// Endpunkt der Seitentyp-Frage je Anbieter.
+fn endpoint(provider: &str) -> &'static str {
+    match provider {
+        "anthropic" => "/anthropic/v1/messages",
+        "openrouter" => "/openrouter/api/v1/chat/completions",
+        _ => "/openai/v1/decisions",
+    }
+}
+
+fn profile(provider: &str) -> CrawlConfig {
+    let mut cfg = CrawlConfig::default();
+    cfg.extraction.store_html = true;
+    run::with_questions(&mut cfg, &[run::page_type()]);
+    if let Some(model) = decision_model(provider) {
+        cfg.ai.tasks.insert(
+            "decision".into(),
+            TaskModelConfig {
+                model: Some(model),
+                ..TaskModelConfig::default()
+            },
+        );
+    }
+    cfg
+}
+
+/// App mit Schlüssel, verbundenem Anbieter (Modellliste 200), Einwilligung und – bei Anthropic – Preis des Modells.
+async fn prepared_app(
+    home: &Path,
+    echo: &Echo,
+    provider: &str,
+    task: &str,
+    fields: os_ai::policy::FieldSet,
+) -> App {
+    settings(home, echo);
+    let app = support::app_with(home, Arc::new(Keychain::default()));
+    let gate = os_app::commands::ai_consent::consent_gate(&app).unwrap();
+    gate.grant(
+        os_ai::policy::ConsentKey::new(provider, task, fields),
+        1_764_000_000_000,
+        None,
+    )
+    .unwrap();
+    save_key(&app, provider, KEY, true).await.unwrap();
+    let view = connect(&app, provider).await;
+    assert_eq!(account(&view, provider)["state"], "connected", "{view}");
+    if provider == "anthropic" {
+        act(
+            &app,
+            json!({"action": "setPrice", "provider": "anthropic", "model": "fx-claude", "endpoint": "messages",
+                   "price": {"inputPerMillion": "1", "outputPerMillion": "2"}}),
+        )
+        .await
+        .unwrap();
+    }
+    app
+}
+
+/// Wartet auf das Ende der Operation; endet sie nicht von selbst (429/500: Schutzschalter nach zehn endgültigen
+/// Fehlern), wird sie abgebrochen, sobald `enough` gilt bzw. nach der Obergrenze. Liefert, ob sie von selbst endete,
+/// und ihr Ergebnis. Wartepunkt ohne Zeitbudget.
+async fn finish_or_cancel(app: &App, handle: &Value, enough: impl Fn() -> bool) -> (bool, Value) {
+    let id = handle["opId"].as_str().unwrap().to_string();
+    let wait = app.ops().wait(&id);
+    tokio::pin!(wait);
+    for _ in 0..1_200 {
+        tokio::select! {
+            status = &mut wait => {
+                let status = status.expect("Operation bekannt");
+                return (true, status.result.unwrap_or(Value::Null));
+            }
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                if enough() {
+                    break;
+                }
+            }
+        }
+    }
+    app.ops().cancel(&id);
+    let _ = wait.await;
+    (false, Value::Null)
+}
+
+async fn op(app: &App, name: &str, args: Value) -> Value {
+    let handle = call(app, name, args)
+        .await
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let id = handle["opId"].as_str().expect("OpHandle").to_string();
+    let status = tokio::time::timeout(Duration::from_secs(120), app.ops().wait(&id))
+        .await
+        .expect("Operation endet")
+        .expect("Operation bekannt");
+    assert!(status.error.is_none(), "{name}: {:?}", status.error);
+    status.result.unwrap_or(Value::Null)
+}
+
+/// Exporte `AI:Request Log` und `AI Decisions:All Answers` (CSV) und Diagnosepaket (entpackt) unter `out`.
+async fn exports_and_diagnostics(app: &App, out: &Path, decisions: bool) {
+    let bulk = out.join("exports");
+    std::fs::create_dir_all(&bulk).unwrap();
+    let mut names = vec!["AI:Request Log"];
+    if decisions {
+        names.push("AI Decisions:All Answers");
+    }
+    for name in names {
+        op(
+            app,
+            "export.bulk",
+            json!({"name": name, "dir": bulk, "format": "csv", "singleWorkbook": false}),
+        )
+        .await;
+    }
+    let exported: Vec<PathBuf> = std::fs::read_dir(&bulk)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    assert!(!exported.is_empty(), "Exporte geschrieben");
+    let zip_path = out.join("diagnostics.zip");
+    op(app, "diag.bundle", json!({"dest": zip_path})).await;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+    let unpacked = out.join("diagnostics");
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        let target = unpacked.join(format!("{i}.entry"));
+        std::fs::create_dir_all(&unpacked).unwrap();
+        std::fs::write(target, bytes).unwrap();
+    }
+}
+
+/// Volltextsuche über alle Dateien unter `dir` (Crawl-Datei samt `-wal`/`-shm`, Einstellungsordner mit Logs, Exporte,
+/// entpacktes Diagnosepaket; das gepackte Archiv selbst ist komprimiert und wird entpackt geprüft).
+fn leaks(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for f in forms() {
+        out.extend(
+            files_containing(dir, &f)
+                .into_iter()
+                .filter(|p| p.extension().is_none_or(|e| e != "zip"))
+                .map(|p| (f.clone(), p)),
+        );
+    }
+    out
+}
+
+fn status_counts(path: &Path) -> BTreeMap<String, u64> {
+    run::counts(path)
+}
+
+fn errors(c: &BTreeMap<String, u64>) -> u64 {
+    c.iter()
+        .filter(|(s, _)| s.starts_with("Error: "))
+        .map(|(_, n)| *n)
+        .sum()
+}
+
+// spec: AI-009 [M4]
+// spec: AI-020 [M4]
+// K4-102 im KI-Lauf (`ai.decisionsRun`) je Anbieter und Fehlerstatus: kein Schlüssel in Crawl-Datei, `-wal`/`-shm`,
+// Einstellungsordner, Exporten und Diagnosepaket; die Einträge tragen `Error: <Code> …` mit maskierter Meldung. K4-54 (a)
+// bei 401: Der Lauf endet von selbst, genau 1 Request an den Anbieter, alle Einträge `Error: 401 …`, kein `Pending`, die
+// Meldung des Laufs nennt den Anbieter.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn decisions_run_echo_never_reaches_any_file() {
+    let echo = Echo::start().await;
+    let mask = os_ai::keys::ApiKeySecret::new(KEY).unwrap().masked();
+    let def = os_ai::decisions::format::parse(&run::page_type().to_string()).unwrap();
+    for provider in ["anthropic", "openai", "openrouter"] {
+        for status in [401, 403, 429, 500] {
+            echo.status.store(status, Ordering::SeqCst);
+            let before = echo.posts_to(endpoint(provider));
+            let dir = tempfile::tempdir().unwrap();
+            let path = run::crawled(dir.path(), &profile(provider)).await;
+            let home = dir.path().join("home");
+            let app = prepared_app(&home, &echo, provider, "decision", def.field_set()).await;
+            run::open_in(&app, &path);
+            let handle = call(
+                &app,
+                "ai.decisionsRun",
+                json!({"tasks": [], "confirmed": true}),
+            )
+            .await
+            .unwrap();
+            let (ended, result) =
+                finish_or_cancel(&app, &handle, || errors(&status_counts(&path)) >= 2).await;
+            let c = status_counts(&path);
+            let what = format!("{provider} {status}");
+            assert!(errors(&c) >= 1, "{what}: {c:?}");
+            let code = format!("Error: {status} ");
+            for (s, _) in c.iter().filter(|(s, _)| s.starts_with("Error: ")) {
+                if status != 429 {
+                    assert!(s.starts_with(&code), "{what}: {s}");
+                }
+                assert!(!s.contains(KEY), "{what}: {s}");
+            }
+            if status == 401 || status == 403 {
+                let echoed = c
+                    .keys()
+                    .find(|s| s.starts_with(&code))
+                    .unwrap_or_else(|| panic!("{what}: {c:?}"));
+                assert!(
+                    echoed.contains(&mask),
+                    "{what}: Meldung mit Maske: {echoed}"
+                );
+            }
+            if status == 401 {
+                assert!(ended, "{what}: der Lauf endet von selbst (K4-54)");
+                assert_eq!(result["end"], "Completed", "{what}: {result}");
+                assert_eq!(
+                    echo.posts_to(endpoint(provider)) - before,
+                    1,
+                    "{what}: kein weiterer Request nach 401"
+                );
+                assert_eq!(errors(&c), 22, "{what}: {c:?}");
+                assert_eq!(c.get("Pending"), None, "{what}: {c:?}");
+                assert_eq!(result["requests"], 1, "{what}: {result}");
+                let notices = result["notices"].as_array().unwrap();
+                let name = match provider {
+                    "anthropic" => "Anthropic",
+                    "openai" => "OpenAI",
+                    _ => "OpenRouter",
+                };
+                assert!(
+                    notices
+                        .iter()
+                        .any(|n| n["de"].as_str().is_some_and(|t| t.starts_with(&format!(
+                            "{name} hat den API-Schlüssel abgelehnt (HTTP 401)"
+                        ))) && n["en"].as_str().is_some_and(|t| t.starts_with(name))),
+                    "{what}: {result}"
+                );
+                assert_clean_value(&what, &result);
+            }
+            exports_and_diagnostics(&app, dir.path(), true).await;
+            drop(app);
+            assert_eq!(leaks(dir.path()), Vec::<(String, PathBuf)>::new(), "{what}");
+        }
+    }
+}
+
+fn assert_clean_value(what: &str, v: &Value) {
+    let text = v.to_string();
+    for f in forms() {
+        assert!(!text.contains(&f), "{what} enthält {f:?}: {text}");
+    }
+}
+
+// spec: AI-009 [M4]
+// K4-102 im Vorschlagslauf (`ai.suggestRun`, Title-Vorschläge über OpenAI Responses): Echo bei 401, 403, 429, 500 →
+// kein Schlüssel in Crawl-Datei samt `-wal`/`-shm`, Einstellungsordner, `AI:Request Log` und Diagnosepaket; das Ergebnis
+// der Operation enthält ihn nicht.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn suggestion_run_echo_never_reaches_any_file() {
+    let echo = Echo::start().await;
+    for status in [401, 403, 429, 500] {
+        echo.status.store(status, Ordering::SeqCst);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("suggest.ospider");
+        suggest::crawl(&path, suggest::Inputs::Stored);
+        let home = dir.path().join("home");
+        let element = os_ai::tasks::suggest::Element::Title;
+        let app = prepared_app(
+            &home,
+            &echo,
+            "openai",
+            element.task().as_str(),
+            element.fields(),
+        )
+        .await;
+        suggest::open_in(&app, &path);
+        let before = echo.posts_to("/openai/v1/responses");
+        let handle = call(
+            &app,
+            "ai.suggestRun",
+            json!({"tasks": ["suggest-title"], "confirmed": true}),
+        )
+        .await
+        .unwrap();
+        let (_, result) = finish_or_cancel(&app, &handle, || {
+            echo.posts_to("/openai/v1/responses") >= before + 2
+        })
+        .await;
+        let what = format!("suggest {status}");
+        assert!(
+            echo.posts_to("/openai/v1/responses") > before,
+            "{what}: der Anbieter wurde gefragt"
+        );
+        assert_clean_value(&what, &result);
+        exports_and_diagnostics(&app, dir.path(), false).await;
+        drop(app);
+        assert_eq!(leaks(dir.path()), Vec::<(String, PathBuf)>::new(), "{what}");
+    }
+}
