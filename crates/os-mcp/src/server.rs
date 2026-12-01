@@ -69,10 +69,15 @@ struct Inner {
 impl McpServer {
     /// Baut den Server aus Werkzeugen (z. B. `tools::all()`), den aufgelösten Freigaben und der
     /// Aufrufumgebung. Nicht freigegebene Werkzeuge bleiben im Server, erscheinen aber weder in `tools/list`
-    /// noch sind sie aufrufbar.
+    /// noch sind sie aufrufbar. Nicht verfügbare Werkzeuge (Platzhalter, [`Tool::available`], PLUGIN-N1) nimmt der
+    /// Server gar nicht auf: Sie fehlen auch im Katalog der Oberfläche, und ein Aufruf gilt als unbekanntes Werkzeug.
     pub fn new(tools: Vec<Box<dyn Tool>>, permissions: Permissions, mut ctx: ToolContext) -> Self {
         ctx.target_policy = permissions.domains().clone();
-        let tools: Vec<Arc<dyn Tool>> = tools.into_iter().map(Arc::from).collect();
+        let tools: Vec<Arc<dyn Tool>> = tools
+            .into_iter()
+            .filter(|t| t.available())
+            .map(Arc::from)
+            .collect();
         for name in permissions.disabled_tools() {
             if !tools.iter().any(|t| t.name() == name) {
                 tracing::warn!(tool = name, "mcp.toml schaltet ein unbekanntes Werkzeug ab");

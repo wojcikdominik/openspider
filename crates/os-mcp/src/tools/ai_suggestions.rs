@@ -3,6 +3,10 @@ use crate::{Tool, ToolClass, ToolContext, ToolError, ToolOutput};
 use serde_json::{json, Value};
 pub struct AiTool;
 impl Tool for AiTool {
+    // PLUGIN-N1: Platzhalter bis M4-C02, nicht angeboten; mit dem fertigen Werkzeug auf `true` (Standard) stellen.
+    fn available(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "suggest_metadata"
     }

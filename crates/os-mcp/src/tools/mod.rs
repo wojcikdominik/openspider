@@ -36,11 +36,12 @@ pub const AI_TOOLS: [&str; 4] = [
     "internal_link_suggestions",
 ];
 
-/// Die Werkzeuge, die ein Server anbietet: ohne Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b, Standard aus)
-/// ohne die KI-Werkzeuge, sonst [`all`].
+/// Die Werkzeuge, die ein Server anbietet: nur verfügbare ([`Tool::available`], PLUGIN-N1: keine Platzhalter in
+/// keiner Schalterstellung); ohne Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b) zusätzlich ohne die KI-Werkzeuge.
 pub fn offered(preview: os_ai::PreviewSwitch) -> Vec<Box<dyn Tool>> {
     all()
         .into_iter()
+        .filter(|t| t.available())
         .filter(|t| preview.is_on() || !AI_TOOLS.contains(&t.name()))
         .map(|t| -> Box<dyn Tool> {
             // M4-V01: der Katalog ohne Schalter ohne KI-Tabs und ihre Exporte/Reports.
@@ -242,9 +243,13 @@ mod m4_tests {
     use os_ai::PreviewSwitch;
     use serde_json::json;
     // spec: AGENT-030
-    // Plan M4 E1 (E-2 b): Schalter „KI (Vorschau)“ aus → die vier KI-Werkzeuge werden nicht angeboten.
+    // spec: AGENT-042
+    // spec: UI-004 [M4]
+    // PLUGIN-N1: Die vier KI-Werkzeuge sind Platzhalter (`available() == false`) und werden in keiner
+    // Schalterstellung angeboten; die Werkzeugliste ist in beiden Stellungen dieselbe (17 Werkzeuge wie 1.0.4).
+    // Ohne Schalter fehlen KI-Werkzeuge auch dann, wenn sie verfügbar werden (Plan M4 E1, E-2 b).
     #[test]
-    fn ai_tools_are_offered_only_with_the_preview_switch_on() {
+    fn placeholder_ai_tools_are_offered_in_neither_switch_position() {
         let names = |preview| {
             super::offered(preview)
                 .iter()
@@ -253,11 +258,17 @@ mod m4_tests {
         };
         let off = names(PreviewSwitch::OFF);
         let on = names(PreviewSwitch::ON);
-        assert_eq!(on.len(), super::all().len());
-        assert_eq!(off.len(), on.len() - super::AI_TOOLS.len());
+        assert_eq!(on, off);
+        assert_eq!(on.len(), 17);
         for ai in super::AI_TOOLS {
-            assert!(!off.iter().any(|n| n == ai), "{ai}");
-            assert!(on.iter().any(|n| n == ai), "{ai}");
+            let tool = super::all().into_iter().find(|t| t.name() == ai).unwrap();
+            assert!(!tool.available(), "{ai}");
+            assert!(!on.iter().any(|n| n == ai), "{ai}");
+        }
+        for tool in super::all() {
+            if tool.available() {
+                assert!(on.iter().any(|n| n == tool.name()), "{}", tool.name());
+            }
         }
         assert_eq!(
             PreviewSwitch::from_settings(&os_model::settings::AppSettings::default()),
@@ -284,6 +295,39 @@ mod m4_tests {
                     matches!(result, Err(ToolError::InvalidArguments(message)) if message.contains("STUB(M4-C02)"))
                 );
             }
+        }
+    }
+
+    /// Ob ein Aufruf nur den Platzhalter-Fehler liefert (`STUB(…)`, Muster der nicht gebauten Werkzeuge).
+    fn placeholder_answer(tool: &dyn crate::Tool, ctx: &ToolContext) -> bool {
+        let args = json!({"crawl_id": "00000000-0000-0000-0000-000000000000", "confirm": false});
+        matches!(tool.call(ctx, args), Err(e) if e.to_string().contains("STUB("))
+    }
+
+    // spec: AGENT-042
+    // spec: UI-004 [M4]
+    // PLUGIN-N1: Kein angebotenes Werkzeug ist ein Platzhalter. Wird ein Werkzeug angeboten, dessen Aufruf nur den
+    // Platzhalter-Fehler liefert, wird dieser Test rot; umgekehrt muss jedes als nicht verfügbar markierte Werkzeug
+    // wirklich ein Platzhalter sein (sonst gehört `available` eingeschaltet).
+    #[test]
+    fn no_offered_tool_answers_with_the_placeholder_error() {
+        let dir = std::env::temp_dir().join("openspider-plugin-n1-no-crawls");
+        let ctx = ToolContext::new(dir);
+        for preview in [PreviewSwitch::OFF, PreviewSwitch::ON] {
+            for tool in super::offered(preview) {
+                if matches!(tool.name(), "start_crawl" | "resume_crawl") {
+                    // Nie einen Crawl auslösen; beide sind über ihre eigenen Prozesstests abgedeckt.
+                    continue;
+                }
+                assert!(
+                    !placeholder_answer(tool.as_ref(), &ctx),
+                    "{} wird angeboten, liefert aber nur den Platzhalter-Fehler",
+                    tool.name()
+                );
+            }
+        }
+        for tool in super::all().into_iter().filter(|t| !t.available()) {
+            assert!(placeholder_answer(tool.as_ref(), &ctx), "{}", tool.name());
         }
     }
 
