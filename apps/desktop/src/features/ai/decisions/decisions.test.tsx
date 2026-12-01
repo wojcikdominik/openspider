@@ -80,7 +80,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   setClient(null);
-  useSession.setState({ ops: {} });
+  useSession.setState({ ops: {}, crawl: null });
 });
 
 describe("Modell", () => {
@@ -146,6 +146,7 @@ describe("Bereich KI-Entscheidungen", () => {
   // Der Bereich erscheint nur mit Schalter „KI (Vorschau)“ und aktivem Tab „AI Decisions“.
   it("erscheint nur mit Schalter und aktivem Tab", async () => {
     useTabs.setState({ active: DECISIONS_TAB });
+    useSession.setState({ crawl: { crawlId: "c1" } as never });
     const { container, rerender } = render(<DecisionsHost />);
     expect(container.querySelector("aside")).toBeNull();
     await act(async () => { await setAiPreview(true); });
