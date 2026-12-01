@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 use crate::adapters::anthropic::reasoning;
 use crate::adapters::anthropic::shared::{
     elapsed_ms, error_message, http_failure, opt_u64, quota_failure, rate_limited, raw_from_text,
-    retry_after, wall_millis,
+    redact_attempt, redact_failure, retry_after, wall_millis,
 };
 pub use crate::adapters::anthropic::shared::{
     AdapterReply, ApiKey, OutputLimitReached, QuotaLatch, QuotaStop, ReportedCost,
@@ -559,7 +559,14 @@ impl OpenRouterAdapter {
         }
     }
 
+    /// K4-102: Fehler der GET-Endpunkte (`/models`, `/key`) ohne Schlüssel.
     async fn get_json(&self, path: &str) -> Result<Value, AttemptFailure> {
+        self.get_json_unmasked(path)
+            .await
+            .map_err(|f| redact_failure(f, self.config.api_key.expose()))
+    }
+
+    async fn get_json_unmasked(&self, path: &str) -> Result<Value, AttemptFailure> {
         let response = self
             .headers(self.client.get(self.config.url(path)))
             .send()
@@ -707,7 +714,25 @@ impl OpenRouterAdapter {
 
     /// Ein Versuch (siehe [`crate::adapters::anthropic::AnthropicAdapter::send`]). Beide Refusal-Formen sind `Ok` mit
     /// [`AdapterReply::is_refusal`].
+    ///
+    /// K4-102: Jeder Anbietertext ist ohne Schlüssel (auch der Refusal-Text der Form b); K4-54 (a): Eine Kontoablehnung
+    /// (HTTP 401) sperrt den Anbieter für den Rest des Laufs ([`QuotaLatch::rejection`]).
     pub async fn send(
+        &self,
+        request: &Request,
+        repair: Option<&RepairRequest>,
+    ) -> Result<AdapterReply, AttemptFailure> {
+        let result = redact_attempt(
+            self.send_unmasked(request, repair).await,
+            self.config.api_key.expose(),
+        );
+        if let Err(failure) = &result {
+            self.latch.observe(failure);
+        }
+        result
+    }
+
+    async fn send_unmasked(
         &self,
         request: &Request,
         repair: Option<&RepairRequest>,
@@ -806,7 +831,9 @@ impl OpenRouterAdapter {
         body: &Value,
     ) -> (AttemptFailure, bool) {
         let code = status.as_u16();
-        let message = error_message(body, status);
+        // K4-102: auch der Sperrgrund (`QuotaStop`, sichtbar in `Debug`) ohne Schlüssel.
+        let message =
+            crate::keys::redact_key(&error_message(body, status), self.config.api_key.expose());
         let limit_source = body
             .pointer("/error/metadata/limit_source")
             .and_then(Value::as_str);

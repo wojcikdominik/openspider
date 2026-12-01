@@ -237,44 +237,176 @@ pub struct QuotaStop {
     pub message: String,
 }
 
-/// Kontingent-Sperre eines Adapters für einen Lauf (AI-002, AI-005, AI-020): Nach einer endgültigen Kontingentantwort
-/// erhalten alle weiteren Einträge dieses Anbieters `Quota exceeded`, ohne dass ein weiterer Request hinausgeht. Bei n
+/// Kontoablehnung eines Anbieters in einem KI-Lauf (Klärung K4-54, Vorschlag (a); Fix `fix/ai-key-echo`): Der Anbieter
+/// hat den Schlüssel mit HTTP 401 abgelehnt. Weitere Einträge dieses Anbieters im selben Lauf erhalten ohne Request den
+/// Status derselben Antwort (`Error: 401 <Meldung>`, AI-020); `message` ist bereits nach K4-102 maskiert.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejection {
+    /// HTTP-Status der auslösenden Antwort (401).
+    pub http_status: u16,
+    /// Meldung des Anbieters ohne Schlüssel ([`crate::keys::redact_key`]).
+    pub message: String,
+    /// Fehlercode der Antwort für die Protokollspalte `Error Code`.
+    pub error_code: Option<String>,
+}
+
+impl Rejection {
+    /// HTTP-Status, die als Kontoablehnung gelten (engste Lesart von K4-54 (a): nur 401; 403 offen, Bericht).
+    pub const STATUSES: [u16; 1] = [401];
+
+    /// Kontoablehnung aus einem endgültigen Fehler einer Antwort (`ProviderError::Http` mit Status aus
+    /// [`Rejection::STATUSES`]), sonst `None`.
+    pub(crate) fn from_failure(failure: &AttemptFailure) -> Option<Self> {
+        match &failure.error {
+            ProviderError::Http { status, message } if Self::STATUSES.contains(status) => {
+                Some(Self {
+                    http_status: *status,
+                    message: message.clone(),
+                    error_code: failure.error_code.clone(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Status der Einträge (AI-020, Zeile `Error: <HTTP-Code> <Meldung>`).
+    pub fn status(&self) -> os_model::ai::AiStatus {
+        os_model::ai::AiStatus::HttpError {
+            code: self.http_status,
+            message: self.message.clone(),
+        }
+    }
+
+    /// Fehler eines nicht gesendeten Eintrags: dieselbe Fehlerklasse wie die auslösende Antwort, ohne Request.
+    pub(crate) fn blocked_failure(&self) -> AttemptFailure {
+        let failure = AttemptFailure::from(ProviderError::Http {
+            status: self.http_status,
+            message: self.message.clone(),
+        });
+        match &self.error_code {
+            Some(code) => failure.with_error_code(code),
+            None => failure,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct LatchState {
+    quota: Option<QuotaStop>,
+    rejection: Option<Rejection>,
+}
+
+/// Sperren eines Adapters für einen Lauf. **Kontingent** (AI-002, AI-005, AI-020): Nach einer endgültigen
+/// Kontingentantwort erhalten alle weiteren Einträge dieses Anbieters `Quota exceeded`, ohne dass ein weiterer Request
+/// hinausgeht. **Kontoablehnung** (K4-54 (a), [`Rejection`]): nach HTTP 401 ebenso, mit dem Status der Ablehnung. Bei n
 /// gleichzeitigen Anfragen können höchstens die n bereits gesendeten Requests noch ankommen.
 #[derive(Debug, Default, Clone)]
-pub struct QuotaLatch(Arc<Mutex<Option<QuotaStop>>>);
+pub struct QuotaLatch(Arc<Mutex<LatchState>>);
 
 impl QuotaLatch {
+    fn state(&self) -> std::sync::MutexGuard<'_, LatchState> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     /// Sperrt den Anbieter; ein früherer Grund bleibt erhalten.
     pub fn trip(&self, stop: QuotaStop) {
-        let mut guard = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        guard.get_or_insert(stop);
+        self.state().quota.get_or_insert(stop);
     }
 
-    /// Der Sperrgrund, falls gesperrt.
+    /// Der Sperrgrund (Kontingent), falls gesperrt.
     pub fn stop(&self) -> Option<QuotaStop> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        self.state().quota.clone()
     }
 
-    /// Ob gesperrt.
+    /// Ob wegen Kontingent gesperrt.
     pub fn is_tripped(&self) -> bool {
         self.stop().is_some()
     }
 
-    /// Hebt die Sperre auf (neuer Lauf, z. B. nach Aufladen des Guthabens).
+    /// Hebt beide Sperren auf (neuer Lauf, z. B. nach Aufladen des Guthabens bzw. neuem Schlüssel).
     pub fn reset(&self) {
-        *self.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *self.state() = LatchState::default();
     }
 
-    /// Fehler eines nicht gesendeten Eintrags: `Quota exceeded` ohne HTTP-Status (es ging kein Request hinaus).
+    /// Die Kontoablehnung dieses Laufs (K4-54 (a)), falls eingetreten.
+    pub fn rejection(&self) -> Option<Rejection> {
+        self.state().rejection.clone()
+    }
+
+    /// Merkt eine Kontoablehnung aus dem Fehler einer Antwort; eine frühere bleibt erhalten.
+    pub(crate) fn observe(&self, failure: &AttemptFailure) {
+        if let Some(rejection) = Rejection::from_failure(failure) {
+            self.state().rejection.get_or_insert(rejection);
+        }
+    }
+
+    /// Fehler eines nicht gesendeten Eintrags: `Quota exceeded` ohne HTTP-Status (es ging kein Request hinaus) bzw. der
+    /// Fehler der Kontoablehnung.
     pub(crate) fn blocked_failure(&self) -> Option<AttemptFailure> {
-        self.stop().map(|stop| {
+        let state = self.state();
+        if let Some(stop) = &state.quota {
             let failure = AttemptFailure::from(ProviderError::QuotaExceeded);
-            match stop.error_code {
+            return Some(match stop.error_code.clone() {
                 Some(code) => failure.with_error_code(code),
                 None => failure,
-            }
-        })
+            });
+        }
+        state.rejection.as_ref().map(Rejection::blocked_failure)
     }
+}
+
+/// K4-102: Anbietertext eines Fehlers ohne Schlüssel ([`crate::keys::redact_key`]) – Meldung, Grund, Transporttext.
+pub(crate) fn redact_error(error: ProviderError, key: &str) -> ProviderError {
+    let r = |text: String| crate::keys::redact_key(&text, key);
+    match error {
+        ProviderError::Http { status, message } => ProviderError::Http {
+            status,
+            message: r(message),
+        },
+        ProviderError::Transport { message } => ProviderError::Transport {
+            message: r(message),
+        },
+        ProviderError::OutputLimitReached { reason } => {
+            ProviderError::OutputLimitReached { reason: r(reason) }
+        }
+        other => other,
+    }
+}
+
+/// K4-102: Fehler eines Versuchs ohne Schlüssel – Fehlerklasse, `Error Code` und Anbieter-Request-ID.
+pub(crate) fn redact_failure(mut failure: AttemptFailure, key: &str) -> AttemptFailure {
+    failure.error = redact_error(failure.error, key);
+    failure.error_code = failure.error_code.map(|c| crate::keys::redact_key(&c, key));
+    failure.provider_request_id = failure
+        .provider_request_id
+        .map(|c| crate::keys::redact_key(&c, key));
+    failure
+}
+
+/// K4-102: Antwort eines Versuchs ohne Schlüssel in den Begleittexten (Refusal-Grund, Stoppgrund, Request-ID,
+/// Parse-Fehler). Der Antworttext des Modells selbst bleibt unverändert (Bericht, verwandte Lecks).
+pub(crate) fn redact_reply(mut reply: AdapterReply, key: &str) -> AdapterReply {
+    let r = |text: Option<String>| text.map(|t| crate::keys::redact_key(&t, key));
+    reply.refusal_reason = r(reply.refusal_reason);
+    reply.stop_reason = r(reply.stop_reason);
+    reply.provider_request_id = r(reply.provider_request_id);
+    reply.output_limit = r(reply.output_limit);
+    if let RawAnswer::Unparsable { detail } = reply.raw {
+        reply.raw = RawAnswer::Unparsable {
+            detail: crate::keys::redact_key(&detail, key),
+        };
+    }
+    reply
+}
+
+/// K4-102: Ergebnis eines Versuchs ohne Schlüssel ([`redact_reply`], [`redact_failure`]).
+pub(crate) fn redact_attempt(
+    result: Result<AdapterReply, AttemptFailure>,
+    key: &str,
+) -> Result<AdapterReply, AttemptFailure> {
+    result
+        .map(|reply| redact_reply(reply, key))
+        .map_err(|failure| redact_failure(failure, key))
 }
 
 /// Endgültiger Kontingentfehler einer Antwort: Fehlerklasse `Quota exceeded` mit HTTP-Status und Fehlercode.

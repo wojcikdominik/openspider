@@ -167,6 +167,34 @@ impl AdapterSet {
             ollama: self.ollama.as_ref(),
         }
     }
+
+    /// Kontoablehnungen dieses Laufs je Anbieter (K4-54 (a)) für die Meldung an den Nutzer; die Meldung des Anbieters
+    /// ist bereits ohne Schlüssel (K4-102).
+    pub fn rejections(&self) -> Vec<(&'static str, crate::adapters::shared::Rejection)> {
+        let openai = self
+            .decisions
+            .as_ref()
+            .and_then(|d| d.http().account().rejection())
+            .or_else(|| {
+                self.responses
+                    .as_ref()
+                    .and_then(|r| r.http().account().rejection())
+            });
+        [
+            ("openai", openai),
+            (
+                "anthropic",
+                self.anthropic.as_ref().and_then(|a| a.quota().rejection()),
+            ),
+            (
+                "openrouter",
+                self.openrouter.as_ref().and_then(|a| a.quota().rejection()),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(p, r)| r.map(|r| (p, r)))
+        .collect()
+    }
 }
 
 /// Preise aus der Preistabelle (mitgeliefert bzw. in Test- und Debug-Builds `OPENSPIDER_AI_PRICING_FILE`).

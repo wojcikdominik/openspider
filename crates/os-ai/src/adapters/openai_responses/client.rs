@@ -8,6 +8,7 @@ use os_model::ai::AiStatus;
 use reqwest::header::{HeaderMap, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 
+use crate::adapters::shared::{redact_failure, Rejection};
 use crate::cost::{RequestOutcome, UsageReport};
 use crate::limits::{parse_retry_after, AttemptFailure, Execution, Limiter};
 use crate::provider::{ProviderError, Usage};
@@ -94,10 +95,12 @@ pub struct QuotaStop {
 }
 
 /// Gemeinsamer Zustand eines OpenAI-Kontos über beide Adapter: Nach einem endgültigen Kontingentfehler erhalten alle
-/// offenen OpenAI-Einträge (Responses und Decisions) `Quota exceeded`, ohne dass ein weiterer Request gesendet wird.
+/// offenen OpenAI-Einträge (Responses und Decisions) `Quota exceeded`, ohne dass ein weiterer Request gesendet wird;
+/// nach einer Kontoablehnung (HTTP 401, K4-54 (a)) ebenso mit dem Status der Ablehnung.
 #[derive(Debug, Default)]
 pub struct OpenAiAccount {
     quota: Mutex<Option<QuotaStop>>,
+    rejection: Mutex<Option<Rejection>>,
 }
 
 impl OpenAiAccount {
@@ -108,9 +111,22 @@ impl OpenAiAccount {
     pub fn quota_stop(&self) -> Option<QuotaStop> {
         self.lock().clone()
     }
-    /// Hebt die Sperre auf (z. B. nach Aufladen des Guthabens durch den Nutzer).
+    /// Hebt die Sperren des Laufs auf (Kontingent, z. B. nach Aufladen des Guthabens, und Kontoablehnung).
     pub fn clear_quota_stop(&self) {
         *self.lock() = None;
+        *self.rejection_lock() = None;
+    }
+    /// Die Kontoablehnung dieses Laufs (K4-54 (a)), falls eingetreten.
+    pub fn rejection(&self) -> Option<Rejection> {
+        self.rejection_lock().clone()
+    }
+    fn observe(&self, failure: &AttemptFailure) {
+        if let Some(rejection) = Rejection::from_failure(failure) {
+            self.rejection_lock().get_or_insert(rejection);
+        }
+    }
+    fn rejection_lock(&self) -> std::sync::MutexGuard<'_, Option<Rejection>> {
+        self.rejection.lock().unwrap_or_else(|p| p.into_inner())
     }
     fn stop(&self, stop: QuotaStop) {
         let mut guard = self.lock();
@@ -189,6 +205,9 @@ impl OpenAiHttp {
             failure.error_code = stop.error_code;
             return Err(failure);
         }
+        if let Some(rejection) = self.account.rejection() {
+            return Err(rejection.blocked_failure());
+        }
         Ok(())
     }
 
@@ -235,7 +254,29 @@ impl OpenAiHttp {
             .await
     }
 
+    /// K4-102: Fehler ohne Schlüssel (alle Endpunkte des Kontos: `responses`, `decisions`, `embeddings`, `models`);
+    /// K4-54 (a): Eine Kontoablehnung (HTTP 401) sperrt das Konto für den Rest des Laufs.
     async fn send(
+        &self,
+        builder: reqwest::RequestBuilder,
+        observer: Option<&Limiter>,
+    ) -> Result<HttpReply, AttemptFailure> {
+        let key = self.config.api_key.expose();
+        let result = self
+            .send_unmasked(builder, observer)
+            .await
+            .map(|mut reply| {
+                reply.request_id = reply.request_id.map(|id| crate::keys::redact_key(&id, key));
+                reply
+            })
+            .map_err(|failure| redact_failure(failure, key));
+        if let Err(failure) = &result {
+            self.account.observe(failure);
+        }
+        result
+    }
+
+    async fn send_unmasked(
         &self,
         builder: reqwest::RequestBuilder,
         observer: Option<&Limiter>,
@@ -287,7 +328,11 @@ impl OpenAiHttp {
             let code = error.code.clone().or_else(|| error.kind.clone());
             self.account.stop(QuotaStop {
                 error_code: code.clone(),
-                message: error.message.clone().unwrap_or_default(),
+                // K4-102: Sperrgrund (sichtbar in `Debug`) ohne Schlüssel.
+                message: crate::keys::redact_key(
+                    &error.message.clone().unwrap_or_default(),
+                    self.config.api_key.expose(),
+                ),
             });
             let mut failure = AttemptFailure::from(ProviderError::QuotaExceeded);
             failure.http_status = Some(429);
