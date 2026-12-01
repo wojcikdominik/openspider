@@ -197,3 +197,74 @@ prüft die CI (`integrations.yml`, Job „Skill and marketplace"), jetzt inklusi
 ## Einreichungsmappe
 
 Privat, nicht im Repo: `/Users/dominikwojcik/Projects/codex-local/plugin-einreichung/README.md`.
+
+## Nacharbeit PLUGIN-N1 (01.12.2026): Platzhalter-Werkzeuge nicht anbieten
+
+Entscheidungen des Orchestrators: `plugin.json`-Felder und `openWorldHint` bestätigt; MCP-Prompts bleiben
+zweisprachig; Webhook/Tag und Auto-publish entscheidet der Nutzer (Empfehlungen stehen in der Mappe).
+`origin/main` (ec3e82b1) in den Zweig gemergt (bbaac824, ohne Konflikt).
+
+**Soll:** Die vier KI-Werkzeuge (`run_decisions`, `suggest_metadata`, `redirect_mapping`,
+`internal_link_suggestions`) sind Platzhalter und werden in keiner Stellung des KI-Schalters angeboten; die
+Werkzeugliste ist in beiden Stellungen die der 17 Werkzeuge aus 1.0.4. Der Schalter wirkt weiter nur auf
+KI-Spalten, -Tabs und -Issues in den Daten (K4-89, unverändert).
+
+**Umsetzung (nur Registrierung/Verfügbarkeit, keine Ausführungslogik):**
+- `Tool::available()` (Standard `true`) in `crates/os-mcp/src/tool.rs`; die vier Stubs liefern `false`. Ein
+  fertiges Werkzeug wird durch Entfernen dieser Methode bzw. `true` eingeschaltet; die Dateien, `AI_TOOLS`,
+  `HINTS`-Einträge und die Registrierung in `tools::all()` bleiben.
+- `tools::offered` filtert nicht verfügbare Werkzeuge vor dem Schalterfilter; zusätzlich nimmt
+  `McpServer::new` nicht verfügbare Werkzeuge gar nicht auf (gilt damit auch für Server aus `tools::all()`,
+  den Katalog der Oberfläche und die App). Ein Aufruf eines Platzhalter-Namens erhält die Antwort für ein
+  unbekanntes Werkzeug.
+- Wächtertest `tools::m4_tests::no_offered_tool_answers_with_the_placeholder_error`: rot, sobald ein
+  angebotenes Werkzeug nur den Platzhalter-Fehler (`STUB(…)`) liefert, und ebenso, wenn ein als nicht
+  verfügbar markiertes Werkzeug kein Platzhalter mehr ist.
+- `integrations/scripts/validate.mjs` `registry()` liest `fn available(&self) -> bool { false }` und lässt solche
+  Werkzeuge in beiden Schalterstellungen weg (fail closed bei anderer Form). Skill-Katalog
+  (`references/tools.md`, 17 Zeilen) und Schemas sind unverändert gültig; `validate` prüft den Abgleich, ein
+  `sync` war nicht nötig (kanonischer Skill unverändert).
+- Einordnungstabelle `CLASSIFICATION` auf 17 Zeilen gekürzt; die vier stehen als auskommentierte Zeilen mit
+  ihrer Einordnung (V, A) darunter.
+
+**Umgestellte Bestandstests (Freigabe des Orchestrators):**
+
+| Test | alt | neu |
+| --- | --- | --- |
+| `os-mcp` `tools::m4_tests::ai_tools_are_offered_only_with_the_preview_switch_on` | Schalter an: alle 21, aus: 21 − 4 | umbenannt in `placeholder_ai_tools_are_offered_in_neither_switch_position`: an = aus = 17, die vier `available() == false` und nicht angeboten |
+| `os-mcp/tests/acceptance_f02_ai_switch.rs` `switch_on_lists_all_four_and_off_keeps_every_other_tool` | an: alle vier genau einmal; aus: übrige unverändert | `switch_on_and_off_list_the_same_tools_without_the_four_placeholders`: keiner der vier in an/aus, Liste an = aus, 17 |
+| `os-mcp/tests/acceptance_f02_ai_switch.rs` `switch_on_ai_tools_are_known_tools` | an: Antwort ≠ unbekanntes Werkzeug | `switch_on_rejects_the_placeholder_ai_tools_like_an_unknown_tool`: an: Antwort = unbekanntes Werkzeug |
+| `os-mcp/tests/acceptance_agent042_annotations.rs` `CHANGING` / Prüfpunkt 1 | 10 Werkzeuge inkl. der vier, „alle 21" | 6 Werkzeuge, „alle 17" |
+| `os-mcp/tests/acceptance_agent042_annotations.rs` `permissions_are_unchanged_and_crawl_status_needs_the_crawl_class` | Ablehnung von `run_decisions` mit Hinweis `--allow cost` | Zeile entfernt (Klasse `cost` weiter über `fetch_link_metrics` geprüft) |
+| `os-mcp/tests/agent_042_annotations.rs` `every_tool_in_tools_list_carries_title_read_only_and_destructive_hints`, `tool_and_parameter_descriptions_in_tools_list_are_english` | `listed.len() == tools::all().len()` (21) | `== tools::offered(ON).len()` (17) |
+| `os-cli/tests/acceptance_f02_ai_switch.rs` `openspider_mcp_follows_the_switch_in_tools_list` | an: alle vier; aus: übrige wie an | `openspider_mcp_lists_the_same_tools_in_both_switch_positions`: keiner der vier, an = aus |
+
+Neu: `agent_042_annotations.rs` `placeholder_tools_are_neither_listed_nor_callable_in_both_switch_positions`
+(`tools/list` = die 17 in beiden Stellungen, Platzhalter-Aufruf = Antwort für unbekannten Namen, auch ein Server
+aus `tools::all()` listet 17); `contracts.test.mjs` „PLUGIN-N1: placeholder tools are in the catalog in neither
+switch position". Unverändert gültig: `acceptance_f01_ai_tools.rs` (Registrierung und Klasse `cost` in
+`tools::all()`), `cost_stub_fixture_never_executes_even_with_confirmation`, `tools_m03`
+`registered_tools_expose_no_code_execution_or_free_filesystem_access` (prüft `tools::all()`).
+
+**Fremde Datei (K2-92):** `crates/os-cli/tests/acceptance_f02_ai_switch.rs` gehört zu `os-cli`. Der Test prüft
+`openspider mcp` und wäre mit N1 rot geworden; er fällt unter die freigegebenen F02-Tests, liegt aber in einem
+anderen Crate. Nur dieser eine Test ist umgestellt, keine Produktionsdatei in `os-cli`.
+
+**README/Mappe:** Plugin-README nennt 17 Werkzeuge bei voller Freigabe und beschreibt den KI-Schalter nur noch
+über die Daten; kein Hinweis mehr auf KI-Werkzeuge. Mappe entsprechend nachgezogen.
+
+Hinweis: Die Antwort für unbekannte Werkzeuge ist ein deutscher Laufzeittext („Unbekanntes Werkzeug …").
+Laufzeitmeldungen waren nicht Teil der Übersetzung (Festlegung zu AGENT-042); ein Prüfer sieht ihn nur bei
+einem falschen Werkzeugnamen.
+
+### Läufe PLUGIN-N1
+
+| Lauf | Log | Ergebnis |
+| --- | --- | --- |
+| Lauf 3, 10:58–11:04 (verworfen) | `/Volumes/osbuild/openspider/mcp-plugin-gate3.log` | fmt/clippy grün; 3 rote os-mcp-Tests und 1 roter os-cli-Test. Zwei davon waren eigene Fehler, beide behoben: Im F02-Listentest fehlte die volle Freigabe (11 statt 17), und der Listentest prüfte noch die Standardstellung des Schalters (jetzt nur in `os-model`). Die übrigen (`m2_process` Export-Bytes, os-cli `switch_off_lists_contain_no_ai_entries`, beide ohne Bezug zur Änderung) zeigten Artefakte eines anderen Worktrees im gemeinsamen Zielordner (Schalter-Standard „an“ trotz `false` in den eigenen Quellen) |
+| Lauf 4, 11:11–11:19, gebündelt: alle eigenen `*.rs` angefasst (eigene Quellen erzwingen den Neubau), `cargo fmt --all --check`, `cargo clippy -p os-mcp --all-targets -- -D warnings`, `cargo clippy -p os-cli --tests -- -D warnings`, `cargo build -p os-cli --bins`, `cargo test -p os-mcp --no-fail-fast` (vollständig), `cargo test -p os-cli --test acceptance_f02_ai_switch`, `npm ci`, `validate`, `npm test` (integrations), alles `--locked` | `/Volumes/osbuild/openspider/mcp-plugin-gate4.log` | alle Schritte Exit 0; os-mcp 251 bestanden / 0 rot (30 Testziele); os-cli F02 10/10; validate 0; npm test 11/11 |
+
+Hinweis zum gemeinsamen Zielordner: Cargo benennt die Artefakte von Workspace-Crates unabhängig vom Ordner des
+Worktrees. Ein Lauf kann deshalb Bibliotheken eines anderen Worktrees verwenden, wenn dessen Stand jünger ist.
+Abhilfe in Lauf 4: vor dem Bauen die eigenen Quellen anfassen. Für andere Pakete mit Schalter-Tests nach dem
+Mergen von `ai/ki-schalter` relevant.
