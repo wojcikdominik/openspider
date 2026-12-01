@@ -288,3 +288,40 @@ Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f
 | 20 | `20-n2-final.log` | 05:40:30 – 05:48:59 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; os-app `fix_ai_key_echo_app`, `acceptance_u03_*` (10); `cargo test -p os-ai --no-fail-fast` vollständig | fmt 0, clippy 0, os-app 0, os-ai 0 – 150 Testprogramme grün, keiner rot |
 
 `target` des Worktrees nach Lauf 20 gelöscht.
+
+## Nacharbeit KEY-N3 (01.12.2026) – Modelllisten
+
+Entscheidung des Orchestrators: Anzeigenamen laufen durch `redact_key`; Modell-IDs werden nie maskiert – enthält eine ID
+den gesendeten Schlüssel oder ein Teilstück ab 8 Zeichen (Erkennung wie `redact_key`, auch URL-kodiert), wird der
+Listeneintrag verworfen.
+
+- **Gebaut:** `adapters/shared.rs` `screen_models` (Erkennung: `redact_key(id) != id`, also genau dieselbe Regel;
+  Anzeigenamen maskiert; Diagnosenotiz „Modellliste <anbieter>: <n> Eintrag/Einträge verworfen (Modell-ID enthält den
+  API-Schlüssel)“ in `os_ai::run::notes`, ohne Schlüssel und ohne ID). Angewandt an allen Stellen, an denen Modelllisten
+  gelesen werden: Anthropic `list_models` (nach dem Blättern, vor dem Modell-Cache; `display_name`), OpenRouter
+  `list_models` (vor dem Modell-Cache; `name`), OpenAI gemeinsames `list_models` von Responses und Decisions
+  (`OpenAiHttp::screen_model_ids`; OpenAI liefert keine Namen). Ollama sendet keinen Schlüssel und ist nicht betroffen.
+  Der Verbindungstest (`ai_accounts::run_test`) und die Modellwahl lesen nur diese Listen; die Modellzahl zählt damit die
+  verbleibenden Einträge, ein verworfener Eintrag ist nicht wählbar (auch nicht über den Modell-Cache der Adapter).
+- **Tests** (`// spec: AI-009 [M4]`): `os-ai --test fix_ai_key_echo_adapters
+  model_lists_drop_ids_with_the_key_and_mask_names` – je Anbieter ein sauberer Eintrag mit Schlüssel im Namen und ein
+  Eintrag mit Schlüssel in der ID (Anthropic ganz, OpenRouter URL-kodiert, OpenAI als 9-Zeichen-Teilstück): sauberer
+  Eintrag da, Name maskiert, vergifteter fehlt (auch `cached_model`), Notiz je Anbieter, kein Schlüssel in Ergebnis,
+  `Debug` oder Notizen – grün. `os-app --test fix_ai_key_echo_app poisoned_model_lists_never_expose_the_key` – Verbinden
+  je Anbieter mit vergifteter Liste: `modelCount` = Fixture + sauberer Zusatz, kein Schlüssel in `ai.accountsTest`,
+  `ai.accountsList`, `Debug`, Notizen und keiner Datei des Einstellungsordners (Logs, Einstellungen) – grün. Das Profil
+  enthält nur gewählte Modelle; ein verworfener Eintrag ist nicht wählbar, also nicht im Profil.
+- Testkorrektur unterwegs: Der Echo-Server des os-ai-Tests verglich bei 2xx-Antworten den Pfad samt Query (Anthropic
+  `…/models?limit=1000`); Pfad jetzt ohne Query (Log 21 rot, Log 22 grün).
+
+### Läufe KEY-N3
+
+Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/`, Haupt-Mac, gleiche Regeln wie oben (Platte 82 GB frei).
+
+| Nr. | Log | Start – Ende | Inhalt | Ergebnis |
+|---|---|---|---|---|
+| 21 | `21-n3-new.log` | ab 05:51:08 | clippy `-p os-ai -p os-app --all-targets -D warnings`; `os-ai --test fix_ai_key_echo_adapters`; `os-app --test fix_ai_key_echo_app` | clippy 0; os-ai 7 grün, 1 rot (Testfehler: Pfad mit Query, siehe oben); os-app 5 grün |
+| 22 | `22-n3-ai.log` | ab 05:55:06 | `os-ai --test fix_ai_key_echo_adapters` nach der Testkorrektur | 8 grün |
+| 23 | `23-n3-final.log` | 05:55:24 – 06:02:11 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; os-app `fix_ai_key_echo_app`, `ai_accounts`, `ai_accounts_env`, `ai_accounts_n2`, `ai_accounts_n3`, `ai_accounts_run`, `acceptance_u03_*` (10); `cargo test -p os-ai --no-fail-fast` vollständig | fmt 0, clippy 0, os-app 0, os-ai 0 – 155 Testprogramme grün, keiner rot |
+
+`target` des Worktrees nach Lauf 23 gelöscht.
