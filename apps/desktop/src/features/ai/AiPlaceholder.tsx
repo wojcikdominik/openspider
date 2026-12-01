@@ -4,7 +4,7 @@ import type { EmptyState as EmptyStateDto } from "../../ui/emptyState/codes";
 
 /**
  * Leerzustand eines KI-Bereichs (UI-016, Plan M4 E9) bis zur Umsetzung durch das Fachpaket: Überschrift, Hinweisfläche mit
- * Zustandscode und der Hinweis, dass die Funktion als Vorschau noch folgt.
+ * Zustandscode und der Hinweis, dass die Funktion in einer späteren Version folgt.
  */
 export function AiPlaceholder({ area, titleKey, state = { code: "NO_DATA_YET" }, heading = true }: { area: string; titleKey: string; state?: EmptyStateDto; heading?: boolean }) {
   const t = useT();

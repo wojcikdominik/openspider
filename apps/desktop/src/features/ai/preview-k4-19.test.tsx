@@ -47,6 +47,18 @@ describe("Schalter KI (K4-19)", () => {
         .map((line) => `${file}: ${line}`),
     );
     expect(hits).toEqual([]);
+    // SCHALTER-N1 (Entscheidung des Orchestrators 01.12.2026): kein KI-Text nennt die KI-Funktionen eine Vorschau; erlaubt bleibt
+    // nur die SERP-Vorschau (Darstellung eines Suchergebnisses).
+    const aiPreviewWords = files
+      .filter((file) => file.startsWith("/src/features/ai/"))
+      .flatMap((file) =>
+        FTL[file]
+          .split("\n")
+          .filter((line) => !line.trimStart().startsWith("#") && /(vorschau|preview)/i.test(line.split("=").slice(1).join("=")))
+          .filter((line) => !/SERP[- ](Vorschau|preview)/.test(line))
+          .map((line) => `${file}: ${line}`),
+      );
+    expect(aiPreviewWords).toEqual([]);
 
     await start(true);
     await act(async () => {
