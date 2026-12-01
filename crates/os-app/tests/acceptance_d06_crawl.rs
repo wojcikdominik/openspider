@@ -48,6 +48,27 @@ fn answers(path: &Path, id: &str) -> (i64, i64) {
     )
 }
 
+/// Statusverteilung der Einträge einer Frage (Diagnose bei Fehlschlag).
+fn status_counts(path: &Path, id: &str) -> String {
+    let f = ro(path);
+    let mut stmt = f
+        .conn()
+        .prepare("SELECT status, COUNT(*) FROM ai_answers WHERE question_id = ?1 GROUP BY status")
+        .unwrap();
+    let rows: Vec<String> = stmt
+        .query_map([id], |r| {
+            Ok(format!(
+                "{}={}",
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?
+            ))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    rows.join(", ")
+}
+
 /// Decisions-Requests des Mocks, die die Frage `id` enthalten (Fragenname aus der `id`, `-` → `_`, AI-030).
 fn requests_for(mock: &Mock, id: &str) -> usize {
     let wire = id.replace('-', "_");
@@ -71,7 +92,10 @@ async fn activating_in_the_dialog_enables_ai_and_the_next_crawl_runs_the_questio
     let h = home(&mock, Opts::default());
     let cfg = profile(&site, &[]);
     assert!(!cfg.ai.enabled && cfg.ai.active_questions.is_empty());
-    assert!(cfg.ai.auto_run.get(), "automatische Ausführung (Standard an)");
+    assert!(
+        cfg.ai.auto_run.get(),
+        "automatische Ausführung (Standard an)"
+    );
     h.profile(&cfg);
     let before = ai(&h.app).await;
     assert_eq!(before["enabled"], json!(false));
@@ -93,10 +117,14 @@ async fn activating_in_the_dialog_enables_ai_and_the_next_crawl_runs_the_questio
         all > 0 && pending == 0
     })
     .await;
+    let session_ai = ai(&h.app).await;
     assert!(
         requests_for(&mock, "page-type") > 0,
-        "Mock-Log ohne Request für page-type: {} Decisions-Requests",
-        mock.decisions().len()
+        "Mock-Log ohne Request für page-type: {} Decisions-Requests; Einträge: {}; ai der Sitzung: enabled={} active={}",
+        mock.decisions().len(),
+        status_counts(&path, "page-type"),
+        session_ai["enabled"],
+        session_ai["active_questions"]
     );
 
     call(
@@ -108,6 +136,36 @@ async fn activating_in_the_dialog_enables_ai_and_the_next_crawl_runs_the_questio
     let off = ai(&h.app).await;
     assert_eq!(off["active_questions"], json!([]), "{off}");
     assert_eq!(off["enabled"], json!(true), "K4-98: bleibt an: {off}");
+}
+
+// spec: AI-039
+// acceptance: independent
+// Vergleichsfall zu K4-98 (Kriterium 1, zweiter Teil): dasselbe Profil (`ai.enabled = true`, `page-type` aktiv) direkt als
+// Standardprofil gesetzt, ohne Bibliotheksdialog → der Crawl mit automatischer Ausführung sendet Requests für `page-type`.
+// Zeigt, ob ein Fehlschlag des Tests oben am Weg über den Dialog liegt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn same_profile_set_directly_runs_the_question_during_the_crawl() {
+    let _s = serial().await;
+    let site = ai_site().await;
+    let mock = Mock::start().await;
+    let h = home(&mock, Opts::default());
+    let mut cfg = profile(&site, &[]);
+    cfg.ai.enabled = true;
+    cfg.ai.active_questions = vec!["page-type".into()];
+    h.profile(&cfg);
+    crawl_to_end(&h.app, START).await;
+    let path = crawl_path(&h.app);
+    wait_until("Einträge für page-type", Duration::from_secs(90), || {
+        let (all, pending) = answers(&path, "page-type");
+        all > 0 && pending == 0
+    })
+    .await;
+    assert!(
+        requests_for(&mock, "page-type") > 0,
+        "Mock-Log ohne Request für page-type: {} Decisions-Requests; Einträge: {}",
+        mock.decisions().len(),
+        status_counts(&path, "page-type")
+    );
 }
 
 // spec: AI-031 [M4]
@@ -126,7 +184,11 @@ async fn active_questions_with_ai_disabled_from_elsewhere_do_not_run() {
     h.profile(&cfg);
     crawl_to_end(&h.app, START).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(mock.decisions().len(), 0, "kein Request bei ai.enabled = false");
+    assert_eq!(
+        mock.decisions().len(),
+        0,
+        "kein Request bei ai.enabled = false"
+    );
     assert_eq!(ai(&h.app).await["enabled"], json!(false));
 }
 

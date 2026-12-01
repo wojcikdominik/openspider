@@ -58,7 +58,9 @@ fn read(rel: &str) -> String {
 
 /// Fixture des Pakets (`tests/fixtures/ai/questions-ui/<name>.question.json`).
 fn ui(name: &str) -> String {
-    read(&format!("tests/fixtures/ai/questions-ui/{name}.question.json"))
+    read(&format!(
+        "tests/fixtures/ai/questions-ui/{name}.question.json"
+    ))
 }
 
 /// Eigene Fixture (`tests/fixtures/ai/questions-ui-acceptance/<file>`).
@@ -294,7 +296,10 @@ async fn switch_off_every_question_command_fails_like_other_ai_commands_and_writ
             "ai.questionsSave",
             json!({ "text": own_q("beta-same-name"), "dryRun": true }),
         ),
-        ("ai.questionsSave", json!({ "text": own_q("beta-same-name") })),
+        (
+            "ai.questionsSave",
+            json!({ "text": own_q("beta-same-name") }),
+        ),
         (
             "ai.questionsActivate",
             json!({ "id": "page-type", "active": true }),
@@ -306,7 +311,10 @@ async fn switch_off_every_question_command_fails_like_other_ai_commands_and_writ
         ("ai.questionsCopy", json!({ "id": "alpha" })),
         ("ai.questionsEditCopy", json!({ "id": "page-type" })),
         ("ai.questionsDelete", json!({ "id": "alpha" })),
-        ("ai.questionsImport", json!({ "text": own_q("beta-same-name") })),
+        (
+            "ai.questionsImport",
+            json!({ "text": own_q("beta-same-name") }),
+        ),
         (
             "ai.questionsImport",
             json!({ "text": own_q("alpha-changed"), "choice": "replace" }),
@@ -335,7 +343,10 @@ async fn switch_off_every_question_command_fails_like_other_ai_commands_and_writ
     );
     for (name, args) in calls {
         let err = match t.try_call(name, args.clone()).await {
-            Ok(v) => panic!("{name} {args}: Schalter aus darf nicht gelingen: {v}"),
+            Ok(v) => panic!(
+                "{name} {args}: Schalter aus darf nicht gelingen: {}",
+                v.to_string().chars().take(200).collect::<String>()
+            ),
             Err(e) => e,
         };
         assert_eq!(err.code, reference.code, "{name}: {err:?}");
@@ -369,7 +380,10 @@ async fn list_shows_system_and_user_questions_with_origin_version_and_active() {
         assert_eq!(r["origin"], json!("system"), "{id}");
         assert_eq!(r["version"], system_file(id)["version"], "{id}");
         assert_eq!(r["active"], json!(id == "page-type"), "{id}");
-        assert!(row_opt(&list, "user", id).is_none(), "{id} nicht im Reiter Benutzer");
+        assert!(
+            row_opt(&list, "user", id).is_none(),
+            "{id} nicht im Reiter Benutzer"
+        );
     }
     let alpha = row(&list, "user", "alpha");
     assert_eq!(alpha["origin"], json!("user"));
@@ -489,9 +503,7 @@ async fn live_check_of_valid_question_writes_nothing() {
 async fn saving_changed_instructions_raises_minor_version() {
     let t = start(true).await;
     t.save(&own_q("alpha"), None, false).await;
-    let out = t
-        .save(&own_q("alpha-changed"), Some("alpha"), false)
-        .await;
+    let out = t.save(&own_q("alpha-changed"), Some("alpha"), false).await;
     assert_eq!(out["saved"], json!(true), "{out}");
     assert_eq!(out["version"], json!("1.3.0"));
     let entry = t.profile_entry("alpha").await.unwrap();
@@ -551,9 +563,15 @@ async fn edit_of_system_question_creates_custom_copy() {
     let system = row(&t.list().await, "system", "page-type").clone();
     t.call("ai.questionsEditCopy", json!({ "id": "page-type" }))
         .await;
-    let entry = t.profile_entry("page-type-custom").await.expect("Kopie im Profil");
+    let entry = t
+        .profile_entry("page-type-custom")
+        .await
+        .expect("Kopie im Profil");
     assert_eq!(entry["name"], json!("AI Page Type (custom)"));
-    assert_eq!(entry["instructions"], system_file("page-type")["instructions"]);
+    assert_eq!(
+        entry["instructions"],
+        system_file("page-type")["instructions"]
+    );
     assert_eq!(entry["choices"], system_file("page-type")["choices"]);
     t.call("ai.questionsEditCopy", json!({ "id": "page-type" }))
         .await;
@@ -565,7 +583,10 @@ async fn edit_of_system_question_creates_custom_copy() {
     );
     assert!(!ids.iter().any(|i| i == "page-type"), "{ids:?}");
     let list = t.list().await;
-    assert_eq!(row(&list, "user", "page-type-custom")["origin"], json!("user"));
+    assert_eq!(
+        row(&list, "user", "page-type-custom")["origin"],
+        json!("user")
+    );
     assert_eq!(row(&list, "system", "page-type"), &system);
 
     let mut edited = entry.clone();
@@ -838,7 +859,11 @@ async fn import_of_broken_or_foreign_json_adds_nothing() {
             assert!(!wrote(&out), "{text:?} {choice:?}: {out:?}");
             if let Ok(v) = &out {
                 assert!(
-                    !v["errors"].as_array().cloned().unwrap_or_default().is_empty(),
+                    !v["errors"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .is_empty(),
                     "Fehler erwartet: {v}"
                 );
             }
@@ -962,14 +987,25 @@ async fn shadowed_profile_entry_notice_at_the_question() {
             .iter()
             .map(|r| r["notices"].to_string())
             .collect::<String>();
-        assert_eq!(text.contains(SHADOWED_DE), expect, "active={active}: {list}");
-        assert_eq!(text.contains(SHADOWED_EN), expect, "active={active}: {list}");
+        assert_eq!(
+            text.contains(SHADOWED_DE),
+            expect,
+            "active={active}: {list}"
+        );
+        assert_eq!(
+            text.contains(SHADOWED_EN),
+            expect,
+            "active={active}: {list}"
+        );
         let others = ["system", "user"]
             .iter()
             .flat_map(|tab| list[*tab].as_array().cloned().unwrap_or_default())
             .filter(|r| r["id"] != json!("page-type"))
             .map(|r| r["notices"].to_string())
             .collect::<String>();
-        assert!(!others.contains(SHADOWED_EN), "Hinweis nur an page-type: {list}");
+        assert!(
+            !others.contains(SHADOWED_EN),
+            "Hinweis nur an page-type: {list}"
+        );
     }
 }

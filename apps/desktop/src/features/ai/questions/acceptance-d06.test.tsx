@@ -221,8 +221,11 @@ describe("Bibliotheksdialog (AI-031 [M4])", () => {
     const area = within(editor).getByRole("textbox") as HTMLTextAreaElement;
     expect(area.value).toContain('"page-type-custom"');
     expect(calls("ai.questionsSave").filter((c) => !(c.args as { dryRun?: boolean }).dryRun)).toEqual([]);
+    fireEvent.click(button(editor, "Cancel"));
+    await waitFor(() => expect(document.querySelector("[data-ai-question-editor]")).toBeNull());
     await userTab();
     expect(within(rowOf("alpha")).getByRole("button", { name: "Delete" })).toBeTruthy();
+    expect(within(rowOf("page-type-custom")).getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 
   // spec: AI-031 [M4]
