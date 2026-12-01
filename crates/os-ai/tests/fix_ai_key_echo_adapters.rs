@@ -104,6 +104,16 @@ fn success_body(path: &str, key: &str, variant: u8) -> serde_json::Value {
         "/anthropic/v1/messages" => json!({
             "id": key, "request_id": key, "model": key, "type": "message", "role": "assistant",
             "stop_reason": "refusal", "stop_details": {"category": echo}, "content": []}),
+        // KEY-N3: Modelllisten mit einem sauberen Eintrag (Name mit Schlüssel) und einem mit Schlüssel in der ID.
+        "/anthropic/v1/models" => json!({"has_more": false, "data": [
+            {"id": "clean-claude", "display_name": format!("Clean {key}")},
+            {"id": format!("claude-{key}"), "display_name": "Poisoned"}]}),
+        "/openrouter/api/v1/models" => json!({"data": [
+            {"id": "fx/clean", "name": format!("Clean {key}"), "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
+            {"id": format!("fx/{}", encoded(key)), "name": "Poisoned", "pricing": {"prompt": "0", "completion": "0"}}]}),
+        "/openai/v1/models" => json!({"object": "list", "data": [
+            {"id": "gpt-clean", "object": "model"},
+            {"id": format!("gpt-{}", &key[key.len() - 9..]), "object": "model"}]}),
         _ => json!({"id": key, "model": key}),
     }
 }
@@ -195,6 +205,9 @@ impl Echo {
                                 .lines()
                                 .next()
                                 .and_then(|l| l.split(' ').nth(1))
+                                .unwrap_or("")
+                                .split('?')
+                                .next()
                                 .unwrap_or("")
                                 .to_string();
                             let body = success_body(&path, &key, variant).to_string();
@@ -589,4 +602,56 @@ async fn success_openrouter_and_anthropic_never_carry_the_key() {
     let a = anthropic(&echo);
     let reply = a.send(&request("anthropic", "messages"), None).await;
     assert_clean("anthropic", &format!("{reply:?}"));
+}
+
+// spec: AI-009 [M4]
+// KEY-N3: Modelllisten je Anbieter mit einem sauberen Eintrag (Anzeigename mit Schlüssel) und einem Eintrag, dessen ID den
+// Schlüssel enthält (Anthropic ganz, OpenRouter URL-kodiert, OpenAI als Teilstück aus 9 Zeichen) → sauberer Eintrag da, Name
+// maskiert, vergifteter Eintrag verworfen (auch im Modell-Cache des Adapters); Ergebnisse, `Debug` und Diagnosenotizen
+// ohne Schlüssel.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_lists_drop_ids_with_the_key_and_mask_names() {
+    use os_ai::adapters::openai_decisions::OpenAiDecisions;
+    let echo = Echo::start().await;
+    echo.set(Mode::Success(2));
+    let mask = os_ai::keys::ApiKeySecret::new(KEY).unwrap().masked();
+
+    let a = anthropic(&echo);
+    let models = a.list_models().await.expect("Liste");
+    let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["clean-claude"]);
+    assert_eq!(
+        models[0].display_name.as_deref(),
+        Some(format!("Clean {mask}").as_str())
+    );
+    assert!(a.cached_model(&format!("claude-{KEY}")).is_none());
+    assert_clean("anthropic models", &format!("{models:?} {a:?}"));
+
+    let o = OpenRouterAdapter::new(client(), openrouter_config(&echo));
+    let models = o.list_models().await.expect("Liste");
+    let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["fx/clean"]);
+    assert_eq!(
+        models[0].name.as_deref(),
+        Some(format!("Clean {mask}").as_str())
+    );
+    assert_clean("openrouter models", &format!("{models:?}"));
+
+    let resp = OpenAiResponses::new(openai_http(&echo));
+    let dec = OpenAiDecisions::new(openai_http(&echo));
+    for list in [resp.list_models().await, dec.list_models().await] {
+        let list = list.expect("Liste");
+        let ids: Vec<&str> = list.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["gpt-clean"]);
+    }
+    let notes = os_ai::run::notes();
+    assert_clean("Notizen", &format!("{notes:?}"));
+    for provider in ["anthropic", "openrouter", "openai"] {
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.starts_with(&format!("Modellliste {provider}: 1 "))),
+            "{notes:?}"
+        );
+    }
 }

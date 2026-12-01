@@ -441,11 +441,16 @@ pub(crate) async fn list_models(
     let reply = http.get("models", None).await?;
     let body: Value = serde_json::from_slice(&reply.body)
         .map_err(|_| AttemptFailure::from(ProviderError::InvalidOutput))?;
-    Ok(body["data"]
+    // KEY-N3: IDs mit Schlüssel verwerfen (OpenAI liefert keine Anzeigenamen).
+    let ids: Vec<&str> = body["data"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|m| m["id"].as_str())
+        .collect();
+    let ids = http.screen_model_ids(ids);
+    Ok(ids
+        .into_iter()
         .map(|id| Model {
             provider: PROVIDER_ID.to_string(),
             id: id.to_string(),

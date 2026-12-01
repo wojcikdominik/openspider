@@ -341,6 +341,36 @@ impl QuotaLatch {
     }
 }
 
+/// KEY-N3 (Entscheidung des Orchestrators 01.12.2026): Einträge einer Modellliste, deren ID den gesendeten Schlüssel
+/// oder ein Teilstück ab 8 Zeichen enthält (dieselbe Erkennung wie [`crate::keys::redact_key`], auch URL-kodiert), werden
+/// verworfen – Modell-IDs werden nie maskiert, weil Routing, Preis und Cache an ihnen hängen. Anzeigenamen (`name`) laufen
+/// durch `redact_key`. Eine Diagnosenotiz ohne Schlüssel meldet die Zahl der verworfenen Einträge.
+pub(crate) fn screen_models<T>(
+    provider: &str,
+    key: &str,
+    models: Vec<T>,
+    id: impl Fn(&T) -> &str,
+    name: impl Fn(&mut T) -> Option<&mut String>,
+) -> Vec<T> {
+    let before = models.len();
+    let mut kept: Vec<T> = models
+        .into_iter()
+        .filter(|m| crate::keys::redact_key(id(m), key) == id(m))
+        .collect();
+    for m in &mut kept {
+        if let Some(n) = name(m) {
+            *n = crate::keys::redact_key(n, key);
+        }
+    }
+    let dropped = before - kept.len();
+    if dropped > 0 {
+        crate::run::note(format!(
+            "Modellliste {provider}: {dropped} Eintrag/Einträge verworfen (Modell-ID enthält den API-Schlüssel)"
+        ));
+    }
+    kept
+}
+
 /// K4-102: Anbietertext eines Fehlers ohne Schlüssel ([`crate::keys::redact_key`]) – Meldung, Grund, Transporttext.
 pub(crate) fn redact_error(error: ProviderError, key: &str) -> ProviderError {
     let r = |text: String| crate::keys::redact_key(&text, key);

@@ -600,6 +600,14 @@ impl OpenRouterAdapter {
             .flatten()
             .filter_map(OpenRouterModel::from_json)
             .collect();
+        // KEY-N3: IDs mit Schlüssel verwerfen, Anzeigenamen maskieren.
+        let models = crate::adapters::shared::screen_models(
+            PROVIDER_ID,
+            self.config.api_key.expose(),
+            models,
+            |m| m.id.as_str(),
+            |m| m.name.as_mut(),
+        );
         *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
             Some(models.iter().map(|m| (m.id.clone(), m.clone())).collect());
         Ok(models)
