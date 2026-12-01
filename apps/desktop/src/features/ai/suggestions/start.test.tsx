@@ -221,12 +221,11 @@ describe("Sperren und Schalter", () => {
 
   // spec: AI-070 [M4]
   // V01c-N2: ohne markierte URLs ist der Kontextmenüeintrag ausgegraut (Grund de/en), statt einen leeren Dialog zu öffnen.
-  it("Kontextmenü ohne markierte URLs ausgegraut", () => {
+  // V01c-N3: Der Eintrag hängt nicht an der (verzögert veröffentlichten) Detailauswahl; ohne markierte URLs graut ihn die
+  // Tabelle aus und zeigt seinen Grund (siehe `menu-race.test.tsx`).
+  it("Kontextmenü: Eintrag hängt nicht an der Detailauswahl", () => {
     useDetailSelection.setState({ selection: { urlIds: [] } });
-    expect(suggestContextEntries(makeT("en"))[0]).toMatchObject({ isDisabled: true, disabledReason: "No URLs selected." });
-    expect(suggestContextEntries(makeT("de"))[0]).toMatchObject({ isDisabled: true, disabledReason: "Keine URLs markiert." });
-    useDetailSelection.setState({ selection: { urlIds: [3] } });
-    expect(suggestContextEntries(makeT("en"))[0]!.isDisabled).toBe(false);
+    expect(suggestContextEntries(makeT("en"))[0]).toMatchObject({ isDisabled: false, disabledReason: undefined });
   });
 
   // spec: UI-004 [M4]
