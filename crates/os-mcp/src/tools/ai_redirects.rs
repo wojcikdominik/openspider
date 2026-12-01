@@ -10,7 +10,7 @@ impl Tool for AiTool {
         ToolClass::Cost
     }
     fn description(&self) -> &'static str {
-        "AI task (available with M4-C02). Requires existing data consent and separate cost confirmation."
+        "AI task that is not available in this version: every call returns an error and contacts no service."
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"crawl_id":{"type":"string"},"confirm":{"type":"boolean"}},"required":["crawl_id"],"additionalProperties":false})
