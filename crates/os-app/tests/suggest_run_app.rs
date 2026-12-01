@@ -250,101 +250,107 @@ async fn stop_takes_over_held_requests_and_runs_the_post_pass() {
     assert_eq!(meta(&s.path, "owner_pid"), "", "Besitz frei");
 }
 
-// spec: AI-071 [M4]
-// spec: AI-020 [M4]
-// Nachtrag K4-32 „Absturz“, Variante „die App wird geordnet beendet“ (Schließen der Crawl-Datei bricht den Lauf ab):
-// `hold` mit `count = 1` (ein Request gehalten, der andere beantwortet) → Abbruch in ≤ 3 s, kein Nachlauf: der beantwortete
-// Eintrag hat Kandidaten und ist vorläufig, der andere ist `Pending`, Besitz frei. Ein neuer Lauf mit demselben
-// Geltungsbereich sendet genau 1 Request und endet mit dem Ergebnis des Kriteriums „Stoppen“.
-#[tokio::test]
-async fn closing_the_file_aborts_without_post_pass_and_the_next_run_repeats_it() {
-    let s = setup(NO_CONFIRMATION, 2, true).await;
-    s.mock.hold(1).await;
-    let op = call(&s.app, "ai.suggestRun", a_and_b()).await.unwrap();
-    let answered = || {
-        ["/a/", "/b/"]
-            .iter()
-            .filter(|p| record(&s.path, p, Element::Title).is_some_and(|r| r.status == "Valid"))
-            .count()
-    };
-    until("einer gehalten, einer beantwortet", || {
-        s.mock.held() == 1 && answered() == 1
-    })
-    .await;
-    let started = Instant::now();
-    os_app::session::close(&s.app, &WindowId("main".into()), false);
-    let result = result_of(&s.app, &op).await;
-    assert!(
-        started.elapsed() <= Duration::from_secs(3),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(result["end"], "Aborted", "{result}");
-    let rows: Vec<_> = ["/a/", "/b/"]
-        .iter()
-        .map(|p| record(&s.path, p, Element::Title).unwrap())
-        .collect();
-    let done: Vec<_> = rows.iter().filter(|r| r.status == "Valid").collect();
-    let open: Vec<_> = rows.iter().filter(|r| r.status == "Pending").collect();
-    assert_eq!((done.len(), open.len()), (1, 1), "{rows:?}");
-    assert!(
-        done[0].provisional && !done[0].candidates.is_empty(),
-        "vorläufig"
-    );
-    assert_eq!(meta(&s.path, "owner_pid"), "", "Besitz frei");
-    open_in(&s.app, &s.path);
-    let before = s.mock.responses().len();
-    let op = call(&s.app, "ai.suggestRun", a_and_b()).await.unwrap();
-    let result = result_of(&s.app, &op).await;
-    assert_eq!(result["end"], "Completed");
-    assert_eq!(s.mock.responses().len(), before + 1, "genau 1 Request");
-    assert_stop_result(&s.path);
-}
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-// spec: AI-020 [M4]
-// spec: AI-071 [M4]
-// Nachtrag K4-13 (gleiche Regel wie beim Entscheidungslauf, M4-N01 Teil 4 C5): Der Command `crawl.clear` wird während
-// eines Vorschlagslaufs nicht mit `busy` abgewiesen, sondern bricht ihn ab (≤ 3 s): kein Nachlauf, der gehaltene Eintrag
-// bleibt `Pending`, Besitz frei. Ein neuer Lauf sendet genau den offenen Eintrag.
-#[tokio::test]
-async fn crawl_clear_aborts_a_suggestion_run_instead_of_busy() {
-    let s = setup(NO_CONFIRMATION, 2, true).await;
-    s.mock.hold(1).await;
-    let op = call(&s.app, "ai.suggestRun", a_and_b()).await.unwrap();
-    let answered = || {
-        ["/a/", "/b/"]
+    // spec: AI-071 [M4]
+    // spec: AI-020 [M4]
+    // Nachtrag K4-32 „Absturz“, Variante „die App wird geordnet beendet“ (Schließen der Crawl-Datei bricht den Lauf ab):
+    // `hold` mit `count = 1` (ein Request gehalten, der andere beantwortet) → Abbruch in ≤ 3 s, kein Nachlauf: der beantwortete
+    // Eintrag hat Kandidaten und ist vorläufig, der andere ist `Pending`, Besitz frei. Ein neuer Lauf mit demselben
+    // Geltungsbereich sendet genau 1 Request und endet mit dem Ergebnis des Kriteriums „Stoppen“.
+    #[tokio::test]
+    async fn closing_the_file_aborts_without_post_pass_and_the_next_run_repeats_it() {
+        let s = setup(NO_CONFIRMATION, 2, true).await;
+        s.mock.hold(1).await;
+        let op = call(&s.app, "ai.suggestRun", a_and_b()).await.unwrap();
+        let answered = || {
+            ["/a/", "/b/"]
+                .iter()
+                .filter(|p| record(&s.path, p, Element::Title).is_some_and(|r| r.status == "Valid"))
+                .count()
+        };
+        until("einer gehalten, einer beantwortet", || {
+            s.mock.held() == 1 && answered() == 1
+        })
+        .await;
+        let started = Instant::now();
+        os_app::session::close(&s.app, &WindowId("main".into()), false);
+        let result = result_of(&s.app, &op).await;
+        assert!(
+            started.elapsed() <= Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(result["end"], "Aborted", "{result}");
+        let rows: Vec<_> = ["/a/", "/b/"]
             .iter()
-            .filter(|p| record(&s.path, p, Element::Title).is_some_and(|r| r.status == "Valid"))
-            .count()
-    };
-    until("einer gehalten, einer beantwortet", || {
-        s.mock.held() == 1 && answered() == 1
-    })
-    .await;
-    let started = Instant::now();
-    call(&s.app, "crawl.clear", Value::Null)
-        .await
-        .expect("Schließen während des Vorschlagslaufs");
-    let result = result_of(&s.app, &op).await;
-    assert!(
-        started.elapsed() <= Duration::from_secs(3),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(result["end"], "Aborted", "{result}");
-    let open: Vec<_> = ["/a/", "/b/"]
-        .iter()
-        .map(|p| record(&s.path, p, Element::Title).unwrap())
-        .filter(|r| r.status == "Pending")
-        .collect();
-    assert_eq!(open.len(), 1, "{open:?}");
-    assert_eq!(meta(&s.path, "owner_pid"), "", "Besitz frei");
-    open_in(&s.app, &s.path);
-    let before = s.mock.responses().len();
-    let op = call(&s.app, "ai.suggestRun", a_and_b()).await.unwrap();
-    assert_eq!(result_of(&s.app, &op).await["end"], "Completed");
-    assert_eq!(s.mock.responses().len(), before + 1, "genau 1 Request");
-    assert_stop_result(&s.path);
+            .map(|p| record(&s.path, p, Element::Title).unwrap())
+            .collect();
+        let done: Vec<_> = rows.iter().filter(|r| r.status == "Valid").collect();
+        let open: Vec<_> = rows.iter().filter(|r| r.status == "Pending").collect();
+        assert_eq!((done.len(), open.len()), (1, 1), "{rows:?}");
+        assert!(
+            done[0].provisional && !done[0].candidates.is_empty(),
+            "vorläufig"
+        );
+        assert_eq!(meta(&s.path, "owner_pid"), "", "Besitz frei");
+        open_in(&s.app, &s.path);
+        let before = s.mock.responses().len();
+        let op = call(&s.app, "ai.suggestRun", a_and_b()).await.unwrap();
+        let result = result_of(&s.app, &op).await;
+        assert_eq!(result["end"], "Completed");
+        assert_eq!(s.mock.responses().len(), before + 1, "genau 1 Request");
+        assert_stop_result(&s.path);
+    }
+
+    // spec: AI-020 [M4]
+    // spec: AI-071 [M4]
+    // Nachtrag K4-13 (gleiche Regel wie beim Entscheidungslauf, M4-N01 Teil 4 C5): Der Command `crawl.clear` wird während
+    // eines Vorschlagslaufs nicht mit `busy` abgewiesen, sondern bricht ihn ab (≤ 3 s): kein Nachlauf, der gehaltene Eintrag
+    // bleibt `Pending`, Besitz frei. Ein neuer Lauf sendet genau den offenen Eintrag.
+    #[tokio::test]
+    async fn crawl_clear_aborts_a_suggestion_run_instead_of_busy() {
+        let s = setup(NO_CONFIRMATION, 2, true).await;
+        s.mock.hold(1).await;
+        let op = call(&s.app, "ai.suggestRun", a_and_b()).await.unwrap();
+        let answered = || {
+            ["/a/", "/b/"]
+                .iter()
+                .filter(|p| record(&s.path, p, Element::Title).is_some_and(|r| r.status == "Valid"))
+                .count()
+        };
+        until("einer gehalten, einer beantwortet", || {
+            s.mock.held() == 1 && answered() == 1
+        })
+        .await;
+        let started = Instant::now();
+        call(&s.app, "crawl.clear", Value::Null)
+            .await
+            .expect("Schließen während des Vorschlagslaufs");
+        let result = result_of(&s.app, &op).await;
+        assert!(
+            started.elapsed() <= Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(result["end"], "Aborted", "{result}");
+        let open: Vec<_> = ["/a/", "/b/"]
+            .iter()
+            .map(|p| record(&s.path, p, Element::Title).unwrap())
+            .filter(|r| r.status == "Pending")
+            .collect();
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(meta(&s.path, "owner_pid"), "", "Besitz frei");
+        open_in(&s.app, &s.path);
+        let before = s.mock.responses().len();
+        let op = call(&s.app, "ai.suggestRun", a_and_b()).await.unwrap();
+        assert_eq!(result_of(&s.app, &op).await["end"], "Completed");
+        assert_eq!(s.mock.responses().len(), before + 1, "genau 1 Request");
+        assert_stop_result(&s.path);
+    }
 }
 
 // spec: AI-071 [M4]

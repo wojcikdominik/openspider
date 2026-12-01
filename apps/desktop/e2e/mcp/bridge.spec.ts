@@ -199,7 +199,7 @@ test("HTTP tools/list, UI schemas and saved Markdown agree before and after disa
 
 // spec: OUT-285 [P1]
 // spec: AGENT-002
-test("real HTTP sessions update status within a second, reject unauthorized requests and expire after ten minutes", async ({ page }) => {
+test("real HTTP sessions update status within a second, reject unauthorized requests and expire after ten minutes", { tag: "@zeitbudget" }, async ({ page }) => {
   test.setTimeout(660_000);
   const bridge = await startRealBridge();
   let first: HttpMcpClient | undefined; let second: HttpMcpClient | undefined;
@@ -233,7 +233,7 @@ test("real HTTP sessions update status within a second, reject unauthorized requ
 });
 
 // spec: OUT-285 [P1]
-test("autostart survives a real app restart and a busy port produces a visible failure", async ({ page }) => {
+test("autostart survives a real app restart and a busy port produces a visible failure", { tag: "@zeitbudget" }, async ({ page }) => {
   const home = await mkdtemp(join(tmpdir(), "u25-restart-"));
   let bridge: Awaited<ReturnType<typeof startRealBridge>> | undefined;
   const blocker = createServer();

@@ -91,32 +91,38 @@ fn variants_are_replaced_atomically_and_running_crawls_skip_persistence() {
         .is_some());
 }
 
-// spec: UI-142
-#[test]
-fn busy_writer_never_delays_optional_cache_save_and_timeout_is_restored() {
-    let dir = tempfile::tempdir().unwrap();
-    let (path, file) = completed_fixture(dir.path(), "busy.ospider");
-    let writer = rusqlite::Connection::open(path).unwrap();
-    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let entry = Entry {
-        step_stamp: String::new(),
-        built_seq: 1,
-        data: vec![1],
-    };
-    let before: u64 = file
-        .conn()
-        .pragma_query_value(None, "busy_timeout", |r| r.get(0))
-        .unwrap();
-    let started = std::time::Instant::now();
-    assert!(view_cache::save(&file, "key", "params", &entry).is_err());
-    assert!(started.elapsed() < std::time::Duration::from_millis(250));
-    assert_eq!(
-        file.conn()
-            .pragma_query_value(None, "busy_timeout", |r| r.get::<_, u64>(0))
-            .unwrap(),
-        before
-    );
-    writer.execute_batch("ROLLBACK").unwrap();
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: UI-142
+    #[test]
+    fn busy_writer_never_delays_optional_cache_save_and_timeout_is_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, file) = completed_fixture(dir.path(), "busy.ospider");
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let entry = Entry {
+            step_stamp: String::new(),
+            built_seq: 1,
+            data: vec![1],
+        };
+        let before: u64 = file
+            .conn()
+            .pragma_query_value(None, "busy_timeout", |r| r.get(0))
+            .unwrap();
+        let started = std::time::Instant::now();
+        assert!(view_cache::save(&file, "key", "params", &entry).is_err());
+        assert!(started.elapsed() < std::time::Duration::from_millis(250));
+        assert_eq!(
+            file.conn()
+                .pragma_query_value(None, "busy_timeout", |r| r.get::<_, u64>(0))
+                .unwrap(),
+            before
+        );
+        writer.execute_batch("ROLLBACK").unwrap();
+    }
 }
 
 fn completed_fixture(dir: &std::path::Path, name: &str) -> (std::path::PathBuf, CrawlFile) {

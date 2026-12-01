@@ -558,35 +558,102 @@ async fn unsupported_schemes_are_malformed() {
 // die Laufzeit auf ein Socket-Ereignis wartet). Die exakten Zahlen aus der Spec (2,0 URLs/s über 20
 // Seiten ≥ 9,5 s, Abstand 2 s bei 0,5 URLs/s, 20-s-Timeout) prüfen die Tests ohne Socket in `rate.rs`.
 
-// spec: CRAWL-095, CRAWL-013
-#[tokio::test]
-async fn response_timeout_aborts_after_the_configured_time() {
-    let server = MiniServer::start(|req| match req.path() {
-        "/slow-long" => Reply::After(Duration::from_secs(5), Box::new(ok_text("spät"))),
-        "/slow-short" => Reply::After(Duration::from_millis(150), Box::new(ok_text("rechtzeitig"))),
-        _ => Reply::Hang,
-    })
-    .await;
-    let f = fetcher_with(Arc::new(SystemClock), |c| {
-        c.response_timeout = Duration::from_millis(600)
-    });
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-    // Server antwortet viel später als das Timeout: „Antwort-Timeout“ kurz nach Ablauf
-    let (reason, _, elapsed_ms) = expect_no_response(get(&f, server.url("/slow-long")).await);
-    assert_eq!(reason, NoResponseReason::ResponseTimeout);
-    assert!((600..=1500).contains(&elapsed_ms), "nach {elapsed_ms} ms");
-    // K-04: im Export erscheint beides als „Connection Timeout“, die Ursache bleibt unterscheidbar
-    assert_eq!(reason.status_text(), "Connection Timeout");
-    assert_ne!(reason, NoResponseReason::ConnectionTimeout);
+    // spec: CRAWL-095, CRAWL-013
+    #[tokio::test]
+    async fn response_timeout_aborts_after_the_configured_time() {
+        let server = MiniServer::start(|req| match req.path() {
+            "/slow-long" => Reply::After(Duration::from_secs(5), Box::new(ok_text("spät"))),
+            "/slow-short" => {
+                Reply::After(Duration::from_millis(150), Box::new(ok_text("rechtzeitig")))
+            }
+            _ => Reply::Hang,
+        })
+        .await;
+        let f = fetcher_with(Arc::new(SystemClock), |c| {
+            c.response_timeout = Duration::from_millis(600)
+        });
 
-    // Antwort innerhalb des Timeouts: normaler 200
-    let resp = expect_response(get(&f, server.url("/slow-short")).await);
-    assert_eq!(resp.status, 200);
-    assert!(resp.response_time_ms >= 150, "{} ms", resp.response_time_ms);
+        // Server antwortet viel später als das Timeout: „Antwort-Timeout“ kurz nach Ablauf
+        let (reason, _, elapsed_ms) = expect_no_response(get(&f, server.url("/slow-long")).await);
+        assert_eq!(reason, NoResponseReason::ResponseTimeout);
+        assert!((600..=1500).contains(&elapsed_ms), "nach {elapsed_ms} ms");
+        // K-04: im Export erscheint beides als „Connection Timeout“, die Ursache bleibt unterscheidbar
+        assert_eq!(reason.status_text(), "Connection Timeout");
+        assert_ne!(reason, NoResponseReason::ConnectionTimeout);
 
-    // nie eine Antwort
-    let (reason, _, _) = expect_no_response(get(&f, server.url("/hang")).await);
-    assert_eq!(reason, NoResponseReason::ResponseTimeout);
+        // Antwort innerhalb des Timeouts: normaler 200
+        let resp = expect_response(get(&f, server.url("/slow-short")).await);
+        assert_eq!(resp.status, 200);
+        assert!(resp.response_time_ms >= 150, "{} ms", resp.response_time_ms);
+
+        // nie eine Antwort
+        let (reason, _, _) = expect_no_response(get(&f, server.url("/hang")).await);
+        assert_eq!(reason, NoResponseReason::ResponseTimeout);
+    }
+
+    // spec: CRAWL-095
+    #[tokio::test]
+    async fn trickling_body_is_cut_off_by_the_total_timeout() {
+        let server = MiniServer::start(|_| Reply::Trickle {
+            head: head_only(200, "OK", &[("content-type", "text/html")], 100),
+            body: vec![b'x'; 100],
+            interval: Duration::from_millis(200),
+        })
+        .await;
+        let f = fetcher_with(Arc::new(SystemClock), |c| {
+            c.response_timeout = Duration::from_millis(600)
+        });
+        // Der Kopf kommt sofort, der Body tröpfelt (20 s Gesamtdauer): Der Timeout gilt für die ganze Antwort.
+        let (reason, _, elapsed_ms) = expect_no_response(get(&f, server.url("/trickle")).await);
+        assert_eq!(reason, NoResponseReason::ResponseTimeout);
+        assert!((600..=1500).contains(&elapsed_ms), "nach {elapsed_ms} ms");
+    }
+
+    // spec: CRAWL-022
+    #[tokio::test]
+    async fn response_time_includes_the_server_delay() {
+        let server = MiniServer::start(|req| match req.path() {
+            "/slow" => Reply::After(Duration::from_millis(300), Box::new(ok_text("langsam"))),
+            _ => ok_text("schnell"),
+        })
+        .await;
+        let f = fetcher_with(Arc::new(SystemClock), |_| {});
+        let slow = expect_response(get(&f, server.url("/slow")).await);
+        assert!(
+            (300..=1000).contains(&slow.response_time_ms),
+            "{} ms",
+            slow.response_time_ms
+        );
+        let fast = expect_response(get(&f, server.url("/fast")).await);
+        assert!(fast.response_time_ms < 150, "{} ms", fast.response_time_ms);
+    }
+
+    // spec: CRAWL-022, CRAWL-113
+    #[tokio::test]
+    async fn throttling_wait_is_not_part_of_the_response_time() {
+        let server = MiniServer::start(|_| ok_text("schnell")).await;
+        // 2 URLs/s: der zweite Abruf wartet rund 500 ms auf das Rate-Limit
+        let f = fetcher_with(Arc::new(SystemClock), |c| c.max_urls_per_sec = Some(2.0));
+        let a = expect_response(get(&f, server.url("/fast")).await);
+        let t = std::time::Instant::now();
+        let b = expect_response(get(&f, server.url("/fast")).await);
+        let total = t.elapsed();
+        assert!(
+            total >= Duration::from_millis(450),
+            "Drossel hat gewartet: {total:?}"
+        );
+        assert!(a.response_time_ms < 400);
+        assert!(
+            b.response_time_ms < 400,
+            "Wartezeit ({total:?}) wird nicht mitgemessen: {} ms",
+            b.response_time_ms
+        );
+    }
 }
 
 // spec: CRAWL-095
@@ -618,43 +685,6 @@ async fn timed_out_request_releases_its_connection() {
         .unwrap();
 }
 
-// spec: CRAWL-095
-#[tokio::test]
-async fn trickling_body_is_cut_off_by_the_total_timeout() {
-    let server = MiniServer::start(|_| Reply::Trickle {
-        head: head_only(200, "OK", &[("content-type", "text/html")], 100),
-        body: vec![b'x'; 100],
-        interval: Duration::from_millis(200),
-    })
-    .await;
-    let f = fetcher_with(Arc::new(SystemClock), |c| {
-        c.response_timeout = Duration::from_millis(600)
-    });
-    // Der Kopf kommt sofort, der Body tröpfelt (20 s Gesamtdauer): Der Timeout gilt für die ganze Antwort.
-    let (reason, _, elapsed_ms) = expect_no_response(get(&f, server.url("/trickle")).await);
-    assert_eq!(reason, NoResponseReason::ResponseTimeout);
-    assert!((600..=1500).contains(&elapsed_ms), "nach {elapsed_ms} ms");
-}
-
-// spec: CRAWL-022
-#[tokio::test]
-async fn response_time_includes_the_server_delay() {
-    let server = MiniServer::start(|req| match req.path() {
-        "/slow" => Reply::After(Duration::from_millis(300), Box::new(ok_text("langsam"))),
-        _ => ok_text("schnell"),
-    })
-    .await;
-    let f = fetcher_with(Arc::new(SystemClock), |_| {});
-    let slow = expect_response(get(&f, server.url("/slow")).await);
-    assert!(
-        (300..=1000).contains(&slow.response_time_ms),
-        "{} ms",
-        slow.response_time_ms
-    );
-    let fast = expect_response(get(&f, server.url("/fast")).await);
-    assert!(fast.response_time_ms < 150, "{} ms", fast.response_time_ms);
-}
-
 // spec: CRAWL-022
 #[tokio::test]
 async fn response_time_comes_from_clock_monotonic_not_the_wall_clock() {
@@ -668,28 +698,6 @@ async fn response_time_comes_from_clock_monotonic_not_the_wall_clock() {
     assert_eq!(
         resp.response_time_ms, 37,
         "deterministisch: ein Uhrenschritt"
-    );
-}
-
-// spec: CRAWL-022, CRAWL-113
-#[tokio::test]
-async fn throttling_wait_is_not_part_of_the_response_time() {
-    let server = MiniServer::start(|_| ok_text("schnell")).await;
-    // 2 URLs/s: der zweite Abruf wartet rund 500 ms auf das Rate-Limit
-    let f = fetcher_with(Arc::new(SystemClock), |c| c.max_urls_per_sec = Some(2.0));
-    let a = expect_response(get(&f, server.url("/fast")).await);
-    let t = std::time::Instant::now();
-    let b = expect_response(get(&f, server.url("/fast")).await);
-    let total = t.elapsed();
-    assert!(
-        total >= Duration::from_millis(450),
-        "Drossel hat gewartet: {total:?}"
-    );
-    assert!(a.response_time_ms < 400);
-    assert!(
-        b.response_time_ms < 400,
-        "Wartezeit ({total:?}) wird nicht mitgemessen: {} ms",
-        b.response_time_ms
     );
 }
 

@@ -67,48 +67,54 @@ async fn settings_flush_waits_for_the_settings_window_and_is_free_without_one() 
     assert!(!flush_settings(app.handle()).await);
 }
 
-// spec: UI-125
-// Nachtrag 29.11.2026, Nacharbeit fix-e2e-races: ohne Bereit-Meldung des Einstellungsfensters (Listener nicht
-// registriert oder gescheitert) schließen Fenster und Beenden ohne Wartezeit; nach der Meldung wird gewartet.
-#[tokio::test]
-async fn settings_close_waits_only_after_the_ready_signal() {
-    use openspider_desktop_lib::window::{
-        close_settings, flush_settings_if_ready, install_settings_flush, FLUSH_SETTINGS_EVENT,
-        SETTINGS_FLUSH_READY_EVENT, SETTINGS_WINDOW,
-    };
-    use std::time::{Duration, Instant};
-    let app = tauri::test::mock_app();
-    install_settings_flush(app.handle());
-    let window =
-        tauri::WebviewWindowBuilder::new(&app, SETTINGS_WINDOW, tauri::WebviewUrl::default())
-            .build()
-            .unwrap();
-    // Silent window, no ready signal: nothing to wait for.
-    let started = Instant::now();
-    assert!(flush_settings_if_ready(app.handle()).await);
-    close_settings(app.handle()).unwrap().await.unwrap();
-    assert!(
-        started.elapsed() < Duration::from_millis(500),
-        "closing without ready signal took {:?}",
-        started.elapsed()
-    );
-    // After the ready signal the close waits for the window's answer.
-    app.emit(SETTINGS_FLUSH_READY_EVENT, true).unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let reply_handle = app.handle().clone();
-    let listener = window.once(FLUSH_SETTINGS_EVENT, move |event| {
-        let reply: String = serde_json::from_str(event.payload()).unwrap();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            reply_handle.emit(&reply, true).unwrap();
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: UI-125
+    // Nachtrag 29.11.2026, Nacharbeit fix-e2e-races: ohne Bereit-Meldung des Einstellungsfensters (Listener nicht
+    // registriert oder gescheitert) schließen Fenster und Beenden ohne Wartezeit; nach der Meldung wird gewartet.
+    #[tokio::test]
+    async fn settings_close_waits_only_after_the_ready_signal() {
+        use openspider_desktop_lib::window::{
+            close_settings, flush_settings_if_ready, install_settings_flush, FLUSH_SETTINGS_EVENT,
+            SETTINGS_FLUSH_READY_EVENT, SETTINGS_WINDOW,
+        };
+        use std::time::{Duration, Instant};
+        let app = tauri::test::mock_app();
+        install_settings_flush(app.handle());
+        let window =
+            tauri::WebviewWindowBuilder::new(&app, SETTINGS_WINDOW, tauri::WebviewUrl::default())
+                .build()
+                .unwrap();
+        // Silent window, no ready signal: nothing to wait for.
+        let started = Instant::now();
+        assert!(flush_settings_if_ready(app.handle()).await);
+        close_settings(app.handle()).unwrap().await.unwrap();
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "closing without ready signal took {:?}",
+            started.elapsed()
+        );
+        // After the ready signal the close waits for the window's answer.
+        app.emit(SETTINGS_FLUSH_READY_EVENT, true).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let reply_handle = app.handle().clone();
+        let listener = window.once(FLUSH_SETTINGS_EVENT, move |event| {
+            let reply: String = serde_json::from_str(event.payload()).unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                reply_handle.emit(&reply, true).unwrap();
+            });
         });
-    });
-    let started = Instant::now();
-    close_settings(app.handle()).unwrap().await.unwrap();
-    let waited = started.elapsed();
-    window.unlisten(listener);
-    assert!(
-        waited >= Duration::from_millis(250) && waited < Duration::from_secs(2),
-        "closing after the ready signal waited {waited:?}"
-    );
+        let started = Instant::now();
+        close_settings(app.handle()).unwrap().await.unwrap();
+        let waited = started.elapsed();
+        window.unlisten(listener);
+        assert!(
+            waited >= Duration::from_millis(250) && waited < Duration::from_secs(2),
+            "closing after the ready signal waited {waited:?}"
+        );
+    }
 }

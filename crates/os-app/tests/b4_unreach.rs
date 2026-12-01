@@ -174,87 +174,93 @@ fn start_notice(o: &Outcome) -> &Notice {
     found[0]
 }
 
-// Start-URL auf nicht belegtem Port, robots.txt ignoriert: Ursache aus der Start-URL-Zeile.
-// spec: UI-019
-// spec: CRAWL-128
-#[tokio::test]
-async fn a_closed_port_reports_the_refused_connection_of_the_start_url_within_two_seconds() {
-    let start = format!("http://127.0.0.1:{}/", closed_port());
-    let o = crawl(&start, config(false)).await;
-    assert_eq!(o.state, CrawlState::Failed);
-    let n = start_notice(&o);
-    assert_eq!(n.level, os_app::dto::NoticeLevel::Error);
-    assert_eq!(n.code, "start-connection");
-    assert_eq!(n.args["reason"], "connection_refused");
-    assert_eq!(n.args["robots"], false);
-    assert_eq!(n.args["url"], start.as_str());
-    assert_eq!(n.args["startUrl"], start.as_str());
-    // UI-019: Die 2 s zählen ab dem letzten Abrufversuch, nicht ab dem Start der App (langsame Runner, B4-STARTFIX).
-    assert!(after_fetch(&o) < Duration::from_secs(2), "{:?}", o.elapsed);
-}
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-// robots.txt per Netzfehler nicht erreichbar (Standard „robots.txt beachten“, Regel „Host sperren“): Ursache aus der Hilfszeile.
-// spec: UI-019
-// spec: CRAWL-128
-#[tokio::test]
-async fn an_unreachable_robots_txt_reports_its_own_row_and_url() {
-    let base = format!("http://127.0.0.1:{}", closed_port());
-    let o = crawl(&format!("{base}/"), config(true)).await;
-    assert_eq!(o.state, CrawlState::Failed);
-    let n = start_notice(&o);
-    assert_eq!(n.code, "start-connection");
-    assert_eq!(n.args["reason"], "connection_refused");
-    assert_eq!(n.args["robots"], true);
-    assert_eq!(n.args["url"], format!("{base}/robots.txt").as_str());
-    assert_eq!(n.args["startUrl"], format!("{base}/").as_str());
-    // UI-019: Die 2 s zählen ab dem letzten Abrufversuch, nicht ab dem Start der App (langsame Runner, B4-STARTFIX).
-    assert!(after_fetch(&o) < Duration::from_secs(2), "{:?}", o.elapsed);
-}
-
-// Unbekannte Domain (`.invalid` ist nach RFC 6761 nie auflösbar).
-// spec: UI-019
-// spec: CRAWL-128
-#[tokio::test]
-async fn an_unknown_domain_reports_the_failed_dns_lookup() {
-    for respect in [false, true] {
-        let o = crawl("http://openspider-b4-unreach.invalid/", config(respect)).await;
-        assert_eq!(o.state, CrawlState::Failed, "robots beachten: {respect}");
+    // Start-URL auf nicht belegtem Port, robots.txt ignoriert: Ursache aus der Start-URL-Zeile.
+    // spec: UI-019
+    // spec: CRAWL-128
+    #[tokio::test]
+    async fn a_closed_port_reports_the_refused_connection_of_the_start_url_within_two_seconds() {
+        let start = format!("http://127.0.0.1:{}/", closed_port());
+        let o = crawl(&start, config(false)).await;
+        assert_eq!(o.state, CrawlState::Failed);
         let n = start_notice(&o);
-        assert_eq!(n.code, "start-dns", "robots beachten: {respect}");
-        assert_eq!(n.args["reason"], "dns_lookup_failed");
-        assert_eq!(n.args["robots"], respect);
-        let url = if respect {
-            "http://openspider-b4-unreach.invalid/robots.txt"
-        } else {
-            "http://openspider-b4-unreach.invalid/"
-        };
-        assert_eq!(n.args["url"], url);
+        assert_eq!(n.level, os_app::dto::NoticeLevel::Error);
+        assert_eq!(n.code, "start-connection");
+        assert_eq!(n.args["reason"], "connection_refused");
+        assert_eq!(n.args["robots"], false);
+        assert_eq!(n.args["url"], start.as_str());
+        assert_eq!(n.args["startUrl"], start.as_str());
+        // UI-019: Die 2 s zählen ab dem letzten Abrufversuch, nicht ab dem Start der App (langsame Runner, B4-STARTFIX).
         assert!(after_fetch(&o) < Duration::from_secs(2), "{:?}", o.elapsed);
     }
-}
 
-// Zeitüberschreitung: der Dialog erscheint innerhalb von 2 s nach dem Timeout (Antwort-Timeout 1 s).
-// spec: UI-019
-// spec: CRAWL-128
-#[tokio::test]
-async fn a_timeout_is_reported_within_two_seconds_after_the_timeout() {
-    let start = format!("http://127.0.0.1:{}/", silent_port());
-    let mut c = config(false);
-    c.advanced.response_timeout_s = 1;
-    let o = crawl(&start, c).await;
-    assert_eq!(o.state, CrawlState::Failed);
-    let n = start_notice(&o);
-    assert_eq!(n.code, "start-timeout");
-    assert!(
-        matches!(
-            n.args["reason"].as_str(),
-            Some("response_timeout" | "connection_timeout")
-        ),
-        "{n:?}"
-    );
-    assert_eq!(n.args["robots"], false);
-    // Der Abruf endet erst nach den Wiederholungen des Abrufers mit dem letzten Timeout; ab da zählen die 2 s.
-    assert!(after_fetch(&o) < Duration::from_secs(2), "{:?}", o.elapsed);
+    // robots.txt per Netzfehler nicht erreichbar (Standard „robots.txt beachten“, Regel „Host sperren“): Ursache aus der Hilfszeile.
+    // spec: UI-019
+    // spec: CRAWL-128
+    #[tokio::test]
+    async fn an_unreachable_robots_txt_reports_its_own_row_and_url() {
+        let base = format!("http://127.0.0.1:{}", closed_port());
+        let o = crawl(&format!("{base}/"), config(true)).await;
+        assert_eq!(o.state, CrawlState::Failed);
+        let n = start_notice(&o);
+        assert_eq!(n.code, "start-connection");
+        assert_eq!(n.args["reason"], "connection_refused");
+        assert_eq!(n.args["robots"], true);
+        assert_eq!(n.args["url"], format!("{base}/robots.txt").as_str());
+        assert_eq!(n.args["startUrl"], format!("{base}/").as_str());
+        // UI-019: Die 2 s zählen ab dem letzten Abrufversuch, nicht ab dem Start der App (langsame Runner, B4-STARTFIX).
+        assert!(after_fetch(&o) < Duration::from_secs(2), "{:?}", o.elapsed);
+    }
+
+    // Unbekannte Domain (`.invalid` ist nach RFC 6761 nie auflösbar).
+    // spec: UI-019
+    // spec: CRAWL-128
+    #[tokio::test]
+    async fn an_unknown_domain_reports_the_failed_dns_lookup() {
+        for respect in [false, true] {
+            let o = crawl("http://openspider-b4-unreach.invalid/", config(respect)).await;
+            assert_eq!(o.state, CrawlState::Failed, "robots beachten: {respect}");
+            let n = start_notice(&o);
+            assert_eq!(n.code, "start-dns", "robots beachten: {respect}");
+            assert_eq!(n.args["reason"], "dns_lookup_failed");
+            assert_eq!(n.args["robots"], respect);
+            let url = if respect {
+                "http://openspider-b4-unreach.invalid/robots.txt"
+            } else {
+                "http://openspider-b4-unreach.invalid/"
+            };
+            assert_eq!(n.args["url"], url);
+            assert!(after_fetch(&o) < Duration::from_secs(2), "{:?}", o.elapsed);
+        }
+    }
+
+    // Zeitüberschreitung: der Dialog erscheint innerhalb von 2 s nach dem Timeout (Antwort-Timeout 1 s).
+    // spec: UI-019
+    // spec: CRAWL-128
+    #[tokio::test]
+    async fn a_timeout_is_reported_within_two_seconds_after_the_timeout() {
+        let start = format!("http://127.0.0.1:{}/", silent_port());
+        let mut c = config(false);
+        c.advanced.response_timeout_s = 1;
+        let o = crawl(&start, c).await;
+        assert_eq!(o.state, CrawlState::Failed);
+        let n = start_notice(&o);
+        assert_eq!(n.code, "start-timeout");
+        assert!(
+            matches!(
+                n.args["reason"].as_str(),
+                Some("response_timeout" | "connection_timeout")
+            ),
+            "{n:?}"
+        );
+        assert_eq!(n.args["robots"], false);
+        // Der Abruf endet erst nach den Wiederholungen des Abrufers mit dem letzten Timeout; ab da zählen die 2 s.
+        assert!(after_fetch(&o) < Duration::from_secs(2), "{:?}", o.elapsed);
+    }
 }
 
 // robots.txt mit 500: der Host antwortet – kein Fehlschlag, keine Startfehler-Meldung.

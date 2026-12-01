@@ -188,90 +188,96 @@ fn list_exports_and_list_reports_equal_the_help_topics_and_need_no_network() {
         .any(|n| n == "Links:All Inlinks"));
 }
 
-// spec: OUT-203, CRAWL-135
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn invalid_names_are_rejected_before_any_request_in_under_a_second() {
-    let site = site("out-basic-site").await;
-    let env = Env::new();
-    let resolve = resolve(&site);
-    let base = |extra: &[&str]| -> Vec<String> {
-        let mut v = vec![
-            "--crawl".to_string(),
-            "http://site.test/".to_string(),
-            "--resolve".to_string(),
-            resolve.clone(),
-            "--output-folder".to_string(),
-            env.out().to_string_lossy().into_owned(),
-        ];
-        v.extend(extra.iter().map(|s| s.to_string()));
-        v
-    };
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-    // Aufwärmen: der erste Start eines frisch gebauten Programms kann auf manchen Systemen länger dauern.
-    assert_eq!(env.run(&["--version"]).code, 0);
-    let started = Instant::now();
-    let run = env.run_async(base(&["--export-tabs", "Internal:Al"])).await;
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(run.code, 2, "{}", run.dump());
-    assert!(
-        run.stderr
-            .contains("unknown export 'Internal:Al' – did you mean 'Internal:All'?"),
-        "{}",
-        run.dump()
-    );
+    // spec: OUT-203, CRAWL-135
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn invalid_names_are_rejected_before_any_request_in_under_a_second() {
+        let site = site("out-basic-site").await;
+        let env = Env::new();
+        let resolve = resolve(&site);
+        let base = |extra: &[&str]| -> Vec<String> {
+            let mut v = vec![
+                "--crawl".to_string(),
+                "http://site.test/".to_string(),
+                "--resolve".to_string(),
+                resolve.clone(),
+                "--output-folder".to_string(),
+                env.out().to_string_lossy().into_owned(),
+            ];
+            v.extend(extra.iter().map(|s| s.to_string()));
+            v
+        };
 
-    // Unbekannte Option mit Vorschlag
-    let run = env.run_async(vec!["--crawl-lst", "x"]).await;
-    assert_eq!(run.code, 2);
-    assert!(
-        run.stderr.contains("meinten Sie `--crawl-list`?"),
-        "{}",
-        run.dump()
-    );
-
-    // Unbekannter Report ohne ähnlichen Namen: Meldung plus vollständige Liste (wie --list-reports)
-    let run = env
-        .run_async(base(&["--save-report", "Gibtsnicht Gibtsnicht Gibtsnicht"]))
-        .await;
-    assert_eq!(run.code, 2, "{}", run.dump());
-    let list = env.run(&["--list-reports"]).stdout;
-    for name in list.lines() {
+        // Aufwärmen: der erste Start eines frisch gebauten Programms kann auf manchen Systemen länger dauern.
+        assert_eq!(env.run(&["--version"]).code, 0);
+        let started = Instant::now();
+        let run = env.run_async(base(&["--export-tabs", "Internal:Al"])).await;
         assert!(
-            run.stderr.lines().any(|l| l == name),
-            "{name} fehlt in der Fehlerliste:\n{}",
-            run.stderr
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
         );
+        assert_eq!(run.code, 2, "{}", run.dump());
+        assert!(
+            run.stderr
+                .contains("unknown export 'Internal:Al' – did you mean 'Internal:All'?"),
+            "{}",
+            run.dump()
+        );
+
+        // Unbekannte Option mit Vorschlag
+        let run = env.run_async(vec!["--crawl-lst", "x"]).await;
+        assert_eq!(run.code, 2);
+        assert!(
+            run.stderr.contains("meinten Sie `--crawl-list`?"),
+            "{}",
+            run.dump()
+        );
+
+        // Unbekannter Report ohne ähnlichen Namen: Meldung plus vollständige Liste (wie --list-reports)
+        let run = env
+            .run_async(base(&["--save-report", "Gibtsnicht Gibtsnicht Gibtsnicht"]))
+            .await;
+        assert_eq!(run.code, 2, "{}", run.dump());
+        let list = env.run(&["--list-reports"]).stdout;
+        for name in list.lines() {
+            assert!(
+                run.stderr.lines().any(|l| l == name),
+                "{name} fehlt in der Fehlerliste:\n{}",
+                run.stderr
+            );
+        }
+        // Bulk-Exporte: nur der betroffene Katalog
+        let run = env
+            .run_async(base(&["--bulk-export", "Gibtsnicht Gibtsnicht Gibtsnicht"]))
+            .await;
+        assert_eq!(run.code, 2, "{}", run.dump());
+        assert!(run.stderr.lines().any(|l| l == "Links:All Inlinks"));
+
+        // Formate
+        for (fmt, needle) in [
+            ("gsheet", "--google-drive-account"),
+            ("odt", "csv, xls, xlsx, gsheet"),
+        ] {
+            let run = env.run_async(base(&["--export-format", fmt])).await;
+            assert_eq!(run.code, 2, "{fmt}: {}", run.dump());
+            assert!(run.stderr.contains(needle), "{fmt}: {}", run.dump());
+        }
+
+        // OUT-201 / INTEG-017: eine optionale API ohne Schlüssel warnt; der Crawl läuft.
+        let run = env.run_async(base(&["--use-pagespeed"])).await;
+        assert_eq!(run.code, 0, "{}", run.dump());
+
+        assert!(
+            site.total_requests() > 0,
+            "der gültige Aufruf mit optionaler API muss crawlen"
+        );
+        assert!(!env.out().exists(), "kein Ausgabeordner bei Aufruffehlern");
     }
-    // Bulk-Exporte: nur der betroffene Katalog
-    let run = env
-        .run_async(base(&["--bulk-export", "Gibtsnicht Gibtsnicht Gibtsnicht"]))
-        .await;
-    assert_eq!(run.code, 2, "{}", run.dump());
-    assert!(run.stderr.lines().any(|l| l == "Links:All Inlinks"));
-
-    // Formate
-    for (fmt, needle) in [
-        ("gsheet", "--google-drive-account"),
-        ("odt", "csv, xls, xlsx, gsheet"),
-    ] {
-        let run = env.run_async(base(&["--export-format", fmt])).await;
-        assert_eq!(run.code, 2, "{fmt}: {}", run.dump());
-        assert!(run.stderr.contains(needle), "{fmt}: {}", run.dump());
-    }
-
-    // OUT-201 / INTEG-017: eine optionale API ohne Schlüssel warnt; der Crawl läuft.
-    let run = env.run_async(base(&["--use-pagespeed"])).await;
-    assert_eq!(run.code, 0, "{}", run.dump());
-
-    assert!(
-        site.total_requests() > 0,
-        "der gültige Aufruf mit optionaler API muss crawlen"
-    );
-    assert!(!env.out().exists(), "kein Ausgabeordner bei Aufruffehlern");
 }
 
 // spec: OUT-195

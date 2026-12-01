@@ -950,115 +950,121 @@ fn analysis_started(path: &std::path::Path) -> bool {
     )
 }
 
-// spec: AI-020 [M4]
-// spec: CRAWL-128
-// spec: CRAWL-141
-// spec: UI-018 [M4]
-// acceptance: independent
-// (c) crawl_end_without_stop_drains_the_queue, gefasst nach AI-020 Nachtrag 28.11.2026 („Vollständig“ beim Crawl-Ende ohne
-// Stoppen): `limits.max_urls` = 10, Szenario `hold`. Solange ein Request gehalten wird, ist der gespeicherte Zustand
-// `Completed`, die Statusabfrage der Sitzung antwortet innerhalb von 500 ms, die Crawl-Analyse hat nicht begonnen; nach
-// der Freigabe werden alle offenen Einträge gesendet (Mock-Log = Einträge im Geltungsbereich der 10 URLs), danach läuft
-// die Analyse. Der CLI-Teil (Export) steht in `acceptance_d05_cli.rs`.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn c_crawl_end_without_stop_drains_the_queue() {
-    let _s = serial().await;
-    let mock = Mock::start().await;
-    let site = ai_site().await;
-    let h = home(&mock, Opts::default());
-    let mut cfg = profile(&site, &[question("d05-drain", &["url", "title"])]);
-    cfg.limits.max_urls = 10;
-    cfg.analysis.auto_at_end = true;
-    h.profile(&cfg);
-    mock.hold(1_000).await;
-    start_crawl(&h.app, START).await;
-    let path = crawl_path(&h.app);
-    let mut slowest = Duration::ZERO;
-    // Ende der Abrufe abwarten (keine neue Seite in 1,5 s) bei gehaltenem Request.
-    let mut last = page_fetches(&site);
-    let mut stable_since = Instant::now();
-    let start = Instant::now();
-    loop {
-        slowest = slowest.max(timed_poll(&h.app).await);
-        let now = page_fetches(&site);
-        if now != last {
-            last = now;
-            stable_since = Instant::now();
-        }
-        if mock.held() >= 1 && stable_since.elapsed() > Duration::from_millis(1_500) {
-            break;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(60),
-            "Crawl ruft weiter ab"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    // Phase „nur noch KI-Warteschlange“: 1 s beobachten, ohne freizugeben.
-    let watch = Instant::now();
-    while watch.elapsed() < Duration::from_secs(1) {
-        slowest = slowest.max(timed_poll(&h.app).await);
-        assert_eq!(
-            meta(&path, "state").as_deref(),
-            Some("Completed"),
-            "gespeicherter Endzustand mit dem Ende der Abrufe"
-        );
-        assert_eq!(meta(&path, "end_reason").as_deref(), Some("limit_reached"));
-        assert!(
-            !analysis_started(&path),
-            "Crawl-Analyse wartet auf die leere Warteschlange"
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(
-        state(&h.app),
-        Some(CrawlState::Completed),
-        "Sitzung meldet den Endzustand"
-    );
-    let open_before = q_i64(
-        &path,
-        "SELECT COUNT(*) FROM ai_answers WHERE question_id = 'd05-drain' AND status = 'Pending'",
-    );
-    assert!(open_before >= 1, "offene Einträge, solange gehalten wird");
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-    // Freigabe nacheinander, bis alle Einträge im Geltungsbereich fertig sind.
-    let in_scope = q_i64(&path, IN_SCOPE) as usize;
-    assert!(in_scope >= 1);
-    let start = Instant::now();
-    while (count_status(&path, "d05-drain", "Success") as usize) < in_scope {
-        assert!(
-            !analysis_started(&path),
-            "Analyse beginnt erst mit leerer Warteschlange"
+    // spec: AI-020 [M4]
+    // spec: CRAWL-128
+    // spec: CRAWL-141
+    // spec: UI-018 [M4]
+    // acceptance: independent
+    // (c) crawl_end_without_stop_drains_the_queue, gefasst nach AI-020 Nachtrag 28.11.2026 („Vollständig“ beim Crawl-Ende ohne
+    // Stoppen): `limits.max_urls` = 10, Szenario `hold`. Solange ein Request gehalten wird, ist der gespeicherte Zustand
+    // `Completed`, die Statusabfrage der Sitzung antwortet innerhalb von 500 ms, die Crawl-Analyse hat nicht begonnen; nach
+    // der Freigabe werden alle offenen Einträge gesendet (Mock-Log = Einträge im Geltungsbereich der 10 URLs), danach läuft
+    // die Analyse. Der CLI-Teil (Export) steht in `acceptance_d05_cli.rs`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn c_crawl_end_without_stop_drains_the_queue() {
+        let _s = serial().await;
+        let mock = Mock::start().await;
+        let site = ai_site().await;
+        let h = home(&mock, Opts::default());
+        let mut cfg = profile(&site, &[question("d05-drain", &["url", "title"])]);
+        cfg.limits.max_urls = 10;
+        cfg.analysis.auto_at_end = true;
+        h.profile(&cfg);
+        mock.hold(1_000).await;
+        start_crawl(&h.app, START).await;
+        let path = crawl_path(&h.app);
+        let mut slowest = Duration::ZERO;
+        // Ende der Abrufe abwarten (keine neue Seite in 1,5 s) bei gehaltenem Request.
+        let mut last = page_fetches(&site);
+        let mut stable_since = Instant::now();
+        let start = Instant::now();
+        loop {
+            slowest = slowest.max(timed_poll(&h.app).await);
+            let now = page_fetches(&site);
+            if now != last {
+                last = now;
+                stable_since = Instant::now();
+            }
+            if mock.held() >= 1 && stable_since.elapsed() > Duration::from_millis(1_500) {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "Crawl ruft weiter ab"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // Phase „nur noch KI-Warteschlange“: 1 s beobachten, ohne freizugeben.
+        let watch = Instant::now();
+        while watch.elapsed() < Duration::from_secs(1) {
+            slowest = slowest.max(timed_poll(&h.app).await);
+            assert_eq!(
+                meta(&path, "state").as_deref(),
+                Some("Completed"),
+                "gespeicherter Endzustand mit dem Ende der Abrufe"
+            );
+            assert_eq!(meta(&path, "end_reason").as_deref(), Some("limit_reached"));
+            assert!(
+                !analysis_started(&path),
+                "Crawl-Analyse wartet auf die leere Warteschlange"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(
+            state(&h.app),
+            Some(CrawlState::Completed),
+            "Sitzung meldet den Endzustand"
         );
-        mock.release(Some(1)).await;
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        slowest = slowest.max(timed_poll(&h.app).await);
+        let open_before = q_i64(
+            &path,
+            "SELECT COUNT(*) FROM ai_answers WHERE question_id = 'd05-drain' AND status = 'Pending'",
+        );
+        assert!(open_before >= 1, "offene Einträge, solange gehalten wird");
+
+        // Freigabe nacheinander, bis alle Einträge im Geltungsbereich fertig sind.
+        let in_scope = q_i64(&path, IN_SCOPE) as usize;
+        assert!(in_scope >= 1);
+        let start = Instant::now();
+        while (count_status(&path, "d05-drain", "Success") as usize) < in_scope {
+            assert!(
+                !analysis_started(&path),
+                "Analyse beginnt erst mit leerer Warteschlange"
+            );
+            mock.release(Some(1)).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            slowest = slowest.max(timed_poll(&h.app).await);
+            assert!(
+                start.elapsed() < Duration::from_secs(90),
+                "Warteschlange wird nicht leer (gehalten {}, gesendet {}, Success {})",
+                mock.held(),
+                mock.decisions().len(),
+                count_status(&path, "d05-drain", "Success")
+            );
+        }
+        wait_until(
+            "Crawl-Analyse nach leerer Warteschlange",
+            Duration::from_secs(60),
+            || meta(&path, "analysis_state").as_deref() == Some("completed"),
+        )
+        .await;
+        eprintln!("D05-DRAIN: längste Statusabfrage {slowest:?}");
         assert!(
-            start.elapsed() < Duration::from_secs(90),
-            "Warteschlange wird nicht leer (gehalten {}, gesendet {}, Success {})",
-            mock.held(),
+            slowest <= Duration::from_millis(500),
+            "Statusabfrage antwortet ohne Wartezeit (längste {slowest:?})"
+        );
+        assert_eq!(
             mock.decisions().len(),
-            count_status(&path, "d05-drain", "Success")
+            in_scope,
+            "Mock-Log = Einträge im Geltungsbereich der 10 URLs"
         );
+        assert_eq!(count_status(&path, "d05-drain", "Pending"), 0);
+        assert_no_duplicate_urls(&mock);
     }
-    wait_until(
-        "Crawl-Analyse nach leerer Warteschlange",
-        Duration::from_secs(60),
-        || meta(&path, "analysis_state").as_deref() == Some("completed"),
-    )
-    .await;
-    eprintln!("D05-DRAIN: längste Statusabfrage {slowest:?}");
-    assert!(
-        slowest <= Duration::from_millis(500),
-        "Statusabfrage antwortet ohne Wartezeit (längste {slowest:?})"
-    );
-    assert_eq!(
-        mock.decisions().len(),
-        in_scope,
-        "Mock-Log = Einträge im Geltungsbereich der 10 URLs"
-    );
-    assert_eq!(count_status(&path, "d05-drain", "Pending"), 0);
-    assert_no_duplicate_urls(&mock);
 }
 
 // spec: AI-020 [M4]

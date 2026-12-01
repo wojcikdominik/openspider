@@ -267,25 +267,31 @@ fn regex_counts_nonoverlapping_matches_including_empty_lookarounds_and_flags() {
     assert_eq!(missing[0].error, None);
 }
 
-// spec: INTEG-028
-#[test]
-fn pathological_regex_is_bounded_and_does_not_stop_other_filters() {
-    let started = std::time::Instant::now();
-    let found = hits(
-        REGEX.as_bytes(),
-        "text/html",
-        vec![
-            SearchFilter {
-                kind: SearchKind::Regex,
-                ..filter(SearchScope::Html, r"(?:(a+)\1)+$")
-            },
-            filter(SearchScope::Html, "natural"),
-        ],
-        ContentAreaConfig::default(),
-    );
-    assert_eq!(found[0].error.as_deref(), Some("Regex timeout"));
-    assert!(started.elapsed() < std::time::Duration::from_secs(2));
-    assert_eq!(found[1].count, 2);
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
+
+    // spec: INTEG-028
+    #[test]
+    fn pathological_regex_is_bounded_and_does_not_stop_other_filters() {
+        let started = std::time::Instant::now();
+        let found = hits(
+            REGEX.as_bytes(),
+            "text/html",
+            vec![
+                SearchFilter {
+                    kind: SearchKind::Regex,
+                    ..filter(SearchScope::Html, r"(?:(a+)\1)+$")
+                },
+                filter(SearchScope::Html, "natural"),
+            ],
+            ContentAreaConfig::default(),
+        );
+        assert_eq!(found[0].error.as_deref(), Some("Regex timeout"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert_eq!(found[1].count, 2);
+    }
 }
 
 // spec: INTEG-029

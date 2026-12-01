@@ -76,66 +76,72 @@ async fn prepared(mock: &Mock, question_id: &str) -> (Home, std::path::PathBuf) 
     (h, path)
 }
 
-// spec: AI-020 [M4]
-// spec: CRAWL-126 [M4]
-// acceptance: independent
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn d_closing_the_crawl_file_aborts_the_held_request() {
-    let _s = serial().await;
-    let mock = Mock::start().await;
-    let (h, path) = prepared(&mock, "d05-close").await;
-    mock.hold(1).await;
-    let _op = start_ai(&h.app, true).await;
-    mock.wait_held(1).await;
-    let address = held_address(&mock);
-    let t0 = Instant::now();
-    close_during_run(&h.app, &mock)
-        .await
-        .expect("Schließen der Crawl-Datei während des KI-Laufs (bricht den Request ab)");
-    let took = t0.elapsed();
-    assert!(
-        took <= Duration::from_secs(3),
-        "Schließen ohne Warten auf die Antwort ({took:?})"
-    );
-    wait_until("Mock vermerkt den Abbruch", Duration::from_secs(5), || {
-        mock.decisions().iter().any(|r| r.held && r.aborted)
-    })
-    .await;
-    wait_until("Besitz freigegeben", Duration::from_secs(5), || {
-        meta(&path, "owner_pid").unwrap_or_default().is_empty()
-    })
-    .await;
-    assert_like_a_crash(&path, &address, "d05-close");
-    resend_once(&h, &mock, &path, &address, "d05-close").await;
-}
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-// spec: AI-020 [M4]
-// spec: CRAWL-126 [M4]
-// acceptance: independent
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn d_quitting_the_app_aborts_the_held_request_within_the_budget() {
-    let _s = serial().await;
-    let mock = Mock::start().await;
-    let (h, path) = prepared(&mock, "d05-quit").await;
-    mock.hold(1).await;
-    let _op = start_ai(&h.app, true).await;
-    mock.wait_held(1).await;
-    let address = held_address(&mock);
-    let t0 = Instant::now();
-    tokio::time::timeout(Duration::from_secs(10), os_app::quit::confirm(&h.app, true))
-        .await
-        .expect("Beenden wartet nicht auf die Antwort")
-        .expect("Beenden gelingt");
-    let took = t0.elapsed();
-    assert!(
-        took <= Duration::from_secs(3),
-        "Beenden im Zeitbudget von 3 s ({took:?})"
-    );
-    wait_until("Mock vermerkt den Abbruch", Duration::from_secs(5), || {
-        mock.decisions().iter().any(|r| r.held && r.aborted)
-    })
-    .await;
-    let h = h.restart();
-    assert_like_a_crash(&path, &address, "d05-quit");
-    resend_once(&h, &mock, &path, &address, "d05-quit").await;
+    // spec: AI-020 [M4]
+    // spec: CRAWL-126 [M4]
+    // acceptance: independent
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn d_closing_the_crawl_file_aborts_the_held_request() {
+        let _s = serial().await;
+        let mock = Mock::start().await;
+        let (h, path) = prepared(&mock, "d05-close").await;
+        mock.hold(1).await;
+        let _op = start_ai(&h.app, true).await;
+        mock.wait_held(1).await;
+        let address = held_address(&mock);
+        let t0 = Instant::now();
+        close_during_run(&h.app, &mock)
+            .await
+            .expect("Schließen der Crawl-Datei während des KI-Laufs (bricht den Request ab)");
+        let took = t0.elapsed();
+        assert!(
+            took <= Duration::from_secs(3),
+            "Schließen ohne Warten auf die Antwort ({took:?})"
+        );
+        wait_until("Mock vermerkt den Abbruch", Duration::from_secs(5), || {
+            mock.decisions().iter().any(|r| r.held && r.aborted)
+        })
+        .await;
+        wait_until("Besitz freigegeben", Duration::from_secs(5), || {
+            meta(&path, "owner_pid").unwrap_or_default().is_empty()
+        })
+        .await;
+        assert_like_a_crash(&path, &address, "d05-close");
+        resend_once(&h, &mock, &path, &address, "d05-close").await;
+    }
+
+    // spec: AI-020 [M4]
+    // spec: CRAWL-126 [M4]
+    // acceptance: independent
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn d_quitting_the_app_aborts_the_held_request_within_the_budget() {
+        let _s = serial().await;
+        let mock = Mock::start().await;
+        let (h, path) = prepared(&mock, "d05-quit").await;
+        mock.hold(1).await;
+        let _op = start_ai(&h.app, true).await;
+        mock.wait_held(1).await;
+        let address = held_address(&mock);
+        let t0 = Instant::now();
+        tokio::time::timeout(Duration::from_secs(10), os_app::quit::confirm(&h.app, true))
+            .await
+            .expect("Beenden wartet nicht auf die Antwort")
+            .expect("Beenden gelingt");
+        let took = t0.elapsed();
+        assert!(
+            took <= Duration::from_secs(3),
+            "Beenden im Zeitbudget von 3 s ({took:?})"
+        );
+        wait_until("Mock vermerkt den Abbruch", Duration::from_secs(5), || {
+            mock.decisions().iter().any(|r| r.held && r.aborted)
+        })
+        .await;
+        let h = h.restart();
+        assert_like_a_crash(&path, &address, "d05-quit");
+        resend_once(&h, &mock, &path, &address, "d05-quit").await;
+    }
 }

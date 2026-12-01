@@ -178,38 +178,44 @@ async fn cancel_stops_a_cooperative_operation() {
     assert!(!app.ops().cancel("unbekannt"));
 }
 
-// spec: UI-141
-#[tokio::test]
-async fn a_database_operation_is_cancelled_within_100_ms_by_the_sqlite_interrupt() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = new_app(dir.path());
-    app.register_crawl(key("a"), make_crawl(dir.path(), "a.ospider"));
-    let mut samples = Vec::new();
-    for _ in 0..5 {
-        let pool = app.read_pool().clone();
-        let h = app.ops().spawn("op-sql", true, move |_cancel, _p| {
-            Box::pin(async move {
-                // die Marke der Operation gilt im Pool ohne Weiterreichen (Task-Kontext)
-                let n = pool
-                    .run(key("a"), |file, _c| {
-                        file.conn()
-                            .query_row(SLOW_SQL, [], |r| r.get::<_, i64>(0))
-                            .map_err(StoreError::from)
-                    })
-                    .await?;
-                Ok(json!(n))
-            })
-        });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert_eq!(app.ops().status(&h.op_id).unwrap().state, OpState::Running);
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-        let started = Instant::now();
-        assert!(app.ops().cancel(&h.op_id));
-        let s = app.ops().wait(&h.op_id).await.unwrap();
-        samples.push(started.elapsed());
-        assert_eq!(s.state, OpState::Cancelled);
+    // spec: UI-141
+    #[tokio::test]
+    async fn a_database_operation_is_cancelled_within_100_ms_by_the_sqlite_interrupt() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = new_app(dir.path());
+        app.register_crawl(key("a"), make_crawl(dir.path(), "a.ospider"));
+        let mut samples = Vec::new();
+        for _ in 0..5 {
+            let pool = app.read_pool().clone();
+            let h = app.ops().spawn("op-sql", true, move |_cancel, _p| {
+                Box::pin(async move {
+                    // die Marke der Operation gilt im Pool ohne Weiterreichen (Task-Kontext)
+                    let n = pool
+                        .run(key("a"), |file, _c| {
+                            file.conn()
+                                .query_row(SLOW_SQL, [], |r| r.get::<_, i64>(0))
+                                .map_err(StoreError::from)
+                        })
+                        .await?;
+                    Ok(json!(n))
+                })
+            });
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(app.ops().status(&h.op_id).unwrap().state, OpState::Running);
+
+            let started = Instant::now();
+            assert!(app.ops().cancel(&h.op_id));
+            let s = app.ops().wait(&h.op_id).await.unwrap();
+            samples.push(started.elapsed());
+            assert_eq!(s.state, OpState::Cancelled);
+        }
+        assert_cancel_latency(samples);
     }
-    assert_cancel_latency(samples);
 }
 
 // spec: UI-141

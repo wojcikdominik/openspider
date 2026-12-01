@@ -423,62 +423,68 @@ fn spawn_task(env: &Env, id: &str, run_id: &str) -> std::process::Child {
     cmd.spawn().unwrap()
 }
 
-// spec: OUT-171
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_cancel_marker_aborts_within_ten_seconds_saves_the_crawl_and_skips_the_exports() {
-    let site = site("out-queue").await;
-    let env = Env::new();
-    let out = env.work.path().join("abort");
-    save(
-        &env,
-        &task("long", "Long", &site.base_url(), &out, &TABLES[..1]),
-    );
-    let child = spawn_task(&env, "long", "run-cancel-1");
-    wait_for_requests(&site, &env, 3).await;
-    // Der Lauf ist als laufend sichtbar.
-    let running = history(&env)
-        .get("long", "run-cancel-1")
-        .expect("Lauf in der Historie");
-    assert_eq!(running.result, RunResult::Running);
-    assert!(running.manual, "die App gibt die Laufkennung vor");
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-    let asked = Instant::now();
-    history(&env)
-        .request_cancel("long", "run-cancel-1")
-        .unwrap();
-    let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
-        .await
-        .unwrap();
-    assert!(
-        asked.elapsed() < Duration::from_secs(10),
-        "{:?}",
-        asked.elapsed()
-    );
-    let run = common::Run::from_output(output);
-    assert_eq!(run.code, 130, "{}", run.dump());
+    // spec: OUT-171
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_cancel_marker_aborts_within_ten_seconds_saves_the_crawl_and_skips_the_exports() {
+        let site = site("out-queue").await;
+        let env = Env::new();
+        let out = env.work.path().join("abort");
+        save(
+            &env,
+            &task("long", "Long", &site.base_url(), &out, &TABLES[..1]),
+        );
+        let child = spawn_task(&env, "long", "run-cancel-1");
+        wait_for_requests(&site, &env, 3).await;
+        // Der Lauf ist als laufend sichtbar.
+        let running = history(&env)
+            .get("long", "run-cancel-1")
+            .expect("Lauf in der Historie");
+        assert_eq!(running.result, RunResult::Running);
+        assert!(running.manual, "die App gibt die Laufkennung vor");
 
-    let record = history(&env).get("long", "run-cancel-1").unwrap();
-    assert_eq!(record.result, RunResult::Aborted);
-    assert_eq!(record.exit_code, Some(130));
-    assert!(record.exports.is_empty());
-    // Der Zeitstempel-Ordner entsteht vor dem Crawl (OUT-013); nach einem Abbruch bleibt er leer.
-    assert!(
-        run_folder(&out, "Shop", "Long")
-            .read_dir()
-            .unwrap()
-            .next()
-            .is_none(),
-        "nach einem Abbruch folgen keine Exporte"
-    );
-    // Der Crawl ist gespeichert und fortsetzbar.
-    let crawls = env.crawl_files();
-    assert_eq!(crawls.len(), 1);
-    let file = CrawlFile::open(&crawls[0], OpenMode::ReadOnly).unwrap();
-    assert_eq!(file.meta().unwrap().state.as_str(), "Paused");
-    assert!(
-        !history(&env).cancel_requested("long", "run-cancel-1"),
-        "Marke aufgeräumt"
-    );
+        let asked = Instant::now();
+        history(&env)
+            .request_cancel("long", "run-cancel-1")
+            .unwrap();
+        let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+            .await
+            .unwrap();
+        assert!(
+            asked.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            asked.elapsed()
+        );
+        let run = common::Run::from_output(output);
+        assert_eq!(run.code, 130, "{}", run.dump());
+
+        let record = history(&env).get("long", "run-cancel-1").unwrap();
+        assert_eq!(record.result, RunResult::Aborted);
+        assert_eq!(record.exit_code, Some(130));
+        assert!(record.exports.is_empty());
+        // Der Zeitstempel-Ordner entsteht vor dem Crawl (OUT-013); nach einem Abbruch bleibt er leer.
+        assert!(
+            run_folder(&out, "Shop", "Long")
+                .read_dir()
+                .unwrap()
+                .next()
+                .is_none(),
+            "nach einem Abbruch folgen keine Exporte"
+        );
+        // Der Crawl ist gespeichert und fortsetzbar.
+        let crawls = env.crawl_files();
+        assert_eq!(crawls.len(), 1);
+        let file = CrawlFile::open(&crawls[0], OpenMode::ReadOnly).unwrap();
+        assert_eq!(file.meta().unwrap().state.as_str(), "Paused");
+        assert!(
+            !history(&env).cancel_requested("long", "run-cancel-1"),
+            "Marke aufgeräumt"
+        );
+    }
 }
 
 // spec: OUT-169

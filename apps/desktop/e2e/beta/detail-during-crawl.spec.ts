@@ -9,7 +9,7 @@ import { startAlphaBridge, startSite } from "../alpha/support";
 // spec: UI-145
 // spec: UI-143
 // spec: UI-142
-test("detail pages survive writes between opening and reading; External stays responsive", async ({ page }) => {
+test("detail pages survive writes between opening and reading; External stays responsive", { tag: "@zeitbudget" }, async ({ page }) => {
   test.setTimeout(60_000);
   const site = await startSite();
   const bridge = await startAlphaBridge();
@@ -77,6 +77,7 @@ test("detail pages survive writes between opening and reading; External stays re
     expect(result.phase).toBe("running");
     expect(result.sizes).toHaveLength(4);
     for (const size of result.sizes) expect(size).toBeGreaterThan(0);
+    // Testannahme: 300 ms für „External stays responsive“ stehen nicht in der Spec.
     expect(result.externalMs).toBeLessThan(300);
     await test.info().attach("live-detail-measurements", { body: JSON.stringify(result), contentType: "application/json" });
     const region = page.getByRole("region", { name: "Details", exact: true });

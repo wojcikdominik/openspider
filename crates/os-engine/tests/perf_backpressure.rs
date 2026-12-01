@@ -62,68 +62,74 @@ async fn site() -> TestSite {
         .unwrap()
 }
 
-// spec: PERF-003
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_slow_store_throttles_the_crawl_but_it_continues_loses_nothing_and_ends() {
-    // Referenz ohne Verlangsamung
-    let ref_site = site().await;
-    let ref_work = tempfile::tempdir().unwrap();
-    let ref_path = crawl_file_in(&ref_work, "ref.ospider");
-    let reference =
-        run_to_end(start(config_for(&ref_site, THREADS), &ref_path, deps()).await).await;
-    assert_eq!(reference.end_reason, Some(EndReason::QueueEmpty));
-    assert!(reference.crawled >= 1_400, "{}", reference.crawled);
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
+/// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+mod zeitbudget {
+    use super::*;
 
-    // Mit SlowSink (100 ms je Batch)
-    let site = site().await;
-    let work = tempfile::tempdir().unwrap();
-    let path = crawl_file_in(&work, "slow.ospider");
-    let batches = Arc::new(AtomicU64::new(0));
-    let mut d = deps();
-    d.sink_factory = Some(slow_factory(batches.clone()));
-    let started = Instant::now();
-    let handle = start(config_for(&site, THREADS), &path, d).await;
+    // spec: PERF-003
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_slow_store_throttles_the_crawl_but_it_continues_loses_nothing_and_ends() {
+        // Referenz ohne Verlangsamung
+        let ref_site = site().await;
+        let ref_work = tempfile::tempdir().unwrap();
+        let ref_path = crawl_file_in(&ref_work, "ref.ospider");
+        let reference =
+            run_to_end(start(config_for(&ref_site, THREADS), &ref_path, deps()).await).await;
+        assert_eq!(reference.end_reason, Some(EndReason::QueueEmpty));
+        assert!(reference.crawled >= 1_400, "{}", reference.crawled);
 
-    // Der Crawl kommt laufend voran (kein Stillstand, kein Rückgang), solange der Store langsam ist.
-    let mut last = 0;
-    let mut stalled_since = Instant::now();
-    let mut max_stall = Duration::ZERO;
-    while !matches!(
-        handle.progress().state,
-        CrawlState::Completed | CrawlState::Failed | CrawlState::Paused
-    ) {
-        let crawled = handle.progress().crawled;
-        assert!(crawled >= last, "crawled sinkt: {last} -> {crawled}");
-        if crawled > last {
-            max_stall = max_stall.max(stalled_since.elapsed());
-            stalled_since = Instant::now();
-            last = crawled;
+        // Mit SlowSink (100 ms je Batch)
+        let site = site().await;
+        let work = tempfile::tempdir().unwrap();
+        let path = crawl_file_in(&work, "slow.ospider");
+        let batches = Arc::new(AtomicU64::new(0));
+        let mut d = deps();
+        d.sink_factory = Some(slow_factory(batches.clone()));
+        let started = Instant::now();
+        let handle = start(config_for(&site, THREADS), &path, d).await;
+
+        // Der Crawl kommt laufend voran (kein Stillstand, kein Rückgang), solange der Store langsam ist.
+        let mut last = 0;
+        let mut stalled_since = Instant::now();
+        let mut max_stall = Duration::ZERO;
+        while !matches!(
+            handle.progress().state,
+            CrawlState::Completed | CrawlState::Failed | CrawlState::Paused
+        ) {
+            let crawled = handle.progress().crawled;
+            assert!(crawled >= last, "crawled sinkt: {last} -> {crawled}");
+            if crawled > last {
+                max_stall = max_stall.max(stalled_since.elapsed());
+                stalled_since = Instant::now();
+                last = crawled;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    let summary = run_to_end(handle).await;
-    let elapsed = started.elapsed();
+        let summary = run_to_end(handle).await;
+        let elapsed = started.elapsed();
 
-    assert_eq!(summary.state, CrawlState::Completed);
-    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
-    assert_eq!(summary.crawled, reference.crawled, "nichts geht verloren");
-    assert_eq!(
-        statuses(&path),
-        statuses(&ref_path),
-        "URL-Menge und Status je URL wie ohne Verlangsamung"
-    );
-    let n = batches.load(Ordering::Relaxed);
-    assert!(n >= 2, "{n} Batches");
-    assert!(
-        elapsed >= DELAY * u32::try_from(n).unwrap().saturating_sub(1),
-        "der Store war langsam: {n} Batches in {elapsed:?}"
-    );
-    assert!(
-        max_stall < Duration::from_secs(5),
-        "der Crawl stand {max_stall:?} still"
-    );
-    eprintln!(
-        "perf_backpressure: {} URLs in {elapsed:?}, {n} Batches à 100 ms, längster Stillstand {max_stall:?}",
-        summary.crawled
-    );
+        assert_eq!(summary.state, CrawlState::Completed);
+        assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+        assert_eq!(summary.crawled, reference.crawled, "nichts geht verloren");
+        assert_eq!(
+            statuses(&path),
+            statuses(&ref_path),
+            "URL-Menge und Status je URL wie ohne Verlangsamung"
+        );
+        let n = batches.load(Ordering::Relaxed);
+        assert!(n >= 2, "{n} Batches");
+        assert!(
+            elapsed >= DELAY * u32::try_from(n).unwrap().saturating_sub(1),
+            "der Store war langsam: {n} Batches in {elapsed:?}"
+        );
+        assert!(
+            max_stall < Duration::from_secs(5),
+            "der Crawl stand {max_stall:?} still"
+        );
+        eprintln!(
+            "perf_backpressure: {} URLs in {elapsed:?}, {n} Batches à 100 ms, längster Stillstand {max_stall:?}",
+            summary.crawled
+        );
+    }
 }
