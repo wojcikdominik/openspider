@@ -278,3 +278,16 @@ describe("Sichtbarkeit", () => {
     expect(resolvePages().map((p) => p.id)).toContain("ai");
   });
 });
+
+describe("Modellwahl in 1.1 (K4-106)", () => {
+  // spec: UI-004 [M4]
+  // spec: AI-011 [M4]
+  // 05 UI-004, Nachtrag 01.12.2026 (K4-106): Zeilen des Kerns mit `offered: false` (Aufgaben ohne Funktion in 1.1) erscheinen
+  // nicht in der Tabelle; angebotene und Zeilen ohne das Feld bleiben.
+  it("zeigt nur Aufgaben, die der Kern in 1.1 anbietet", () => {
+    const hidden = taskRow({ task: "suggest-h1", offered: false });
+    const { container } = render(<TaskTableView rows={[{ ...DECISION, offered: true }, hidden, ON_B]} onSetTask={() => undefined} onReset={() => undefined} />);
+    const shown = [...container.querySelectorAll("tr[data-task]")].map((tr) => tr.getAttribute("data-task"));
+    expect(shown).toEqual(["decision", "suggest-title"]);
+  });
+});

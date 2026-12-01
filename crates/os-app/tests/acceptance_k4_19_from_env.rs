@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use os_app::{App, AppConfig, CallCtx};
 use serde_json::Value;
 
-const AI_TABS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -56,14 +57,14 @@ async fn the_shipped_app_configuration_follows_the_default_and_the_stored_value(
 
     assert_eq!(
         state(&home).await,
-        (true, 4),
+        (true, 3), // K4-106: drei KI-Tabs (vorher 4)
         "neue Installation → an, vier KI-Tabs"
     );
 
     std::fs::copy(fixture("settings-1.0.4.toml"), home.join("settings.toml")).unwrap();
     assert_eq!(
         state(&home).await,
-        (true, 4),
+        (true, 3), // K4-106: drei KI-Tabs (vorher 4)
         "1.0.x-Datei ohne Schlüssel → an"
     );
 
