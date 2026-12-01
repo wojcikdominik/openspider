@@ -365,9 +365,10 @@ fn prepare_segments(
 ) -> Result<(Segments, Vec<RunNotice>, usize), StoreError> {
     let notices = hold_pending(file, &job.config, questions)?;
     let segments = load_segments(file, &job.config, questions)?;
-    // „Jeder neue KI-Lauf“: nicht beim Fortsetzen derselben Laufzeile und nicht für „Fehlgeschlagene erneut anfragen“
-    // (diese Auswahl sendet keine offenen Einträge).
-    if job.confirmation != JobConfirmation::Resume && job.selection != Selection::Failed {
+    // „Jeder neue KI-Lauf“: nicht beim Fortsetzen derselben Laufzeile und nicht für „Fehlgeschlagene erneut anfragen“,
+    // „Budget erhöhen und fortsetzen“ und „Refusals erneut versuchen“ (diese Auswahlen senden keine offenen Einträge;
+    // M4-D02b).
+    if job.confirmation != JobConfirmation::Resume && job.selection.sends_open() {
         reopen_segment_skips(file.conn(), questions, &job.pages, &segments)?;
     }
     let unavailable = mark_unavailable_in_segments(file.conn(), questions, &job.pages, &segments)?;
@@ -497,6 +498,15 @@ impl Tools {
     }
 }
 
+/// Cache-Optionen eines Laufs: „Refusals erneut versuchen“ umgeht den Cache nur für Refusals (08 AI-015), in Lauf und
+/// Voranschlag gleich (M4-D02b).
+fn cache_options(selection: Selection) -> crate::cache::CacheOptions {
+    crate::cache::CacheOptions {
+        retry_refusals: selection == Selection::Refusals,
+        ..crate::cache::CacheOptions::default()
+    }
+}
+
 /// Ein Decision-Lauf über `items` (gemeinsam für App, CLI, MCP und die Warteschlange während des Crawls).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_chunk(
@@ -530,6 +540,7 @@ pub(crate) async fn run_chunk(
         control,
         options: RunOptions {
             concurrency: env.concurrency.max(1),
+            cache: cache_options(selection),
             selection,
             confirmation,
             keep_latches,
@@ -787,6 +798,7 @@ pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimat
         prices: &*env.prices,
         control: RunControl::new(),
         options: RunOptions {
+            cache: cache_options(job.selection),
             selection: job.selection,
             confirmation: Confirmation::AskAbove(MicroUsd(u64::MAX)),
             ..RunOptions::default()

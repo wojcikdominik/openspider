@@ -138,6 +138,36 @@ pub enum Selection {
     Failed,
     /// „Neu analysieren“: alle Einträge im Geltungsbereich (erfolgreiche Ergebnisse kommen aus dem Cache).
     All,
+    /// „Budget erhöhen und fortsetzen“: nur `Budget exceeded` (08 AI-013; M4-D02b, N01 Teil 2 Befund 3).
+    BudgetExceeded,
+    /// „Refusals erneut versuchen“ bzw. „… mit anderem Modell“: nur `Refusal` (08 AI-015, AI-038; M4-D02b). Der Lauf
+    /// umgeht dafür den Cache nur für Refusals ([`CacheOptions::retry_refusals`], gesetzt im Laufrahmen).
+    Refusals,
+}
+
+impl Selection {
+    /// Wählt die Auswahl einen Eintrag mit dem gespeicherten Status `existing` (`None` = noch keine Zeile)?
+    pub fn selects(self, existing: Option<&str>) -> bool {
+        match (existing, self) {
+            (None, Self::Open | Self::All) => true,
+            (None, Self::Failed | Self::BudgetExceeded | Self::Refusals) => false,
+            // K4-100 (08 AI-010, 01.12.2026): `Skipped (price unknown)` ist kein Endstatus; ein neuer Lauf nimmt den
+            // Eintrag wieder auf – ohne Preis setzt die Route denselben Status wieder.
+            (Some(status), Self::Open) => {
+                is_open_status(status) || status == "Skipped (price unknown)"
+            }
+            (Some(status), Self::Failed) => is_failed_status(status),
+            (Some(status), Self::BudgetExceeded) => status == "Budget exceeded",
+            (Some(status), Self::Refusals) => status == "Refusal",
+            (Some(status), Self::All) => status != "Pending (batch)",
+        }
+    }
+
+    /// Die Auswahl sendet keine offenen Einträge: keine Neubewertung von `Skipped (segment)` vor dem Lauf
+    /// (08 AI-020, Nachtrag 28.11.2026 (c) 5; wie „Fehlgeschlagene erneut anfragen“).
+    pub fn sends_open(self) -> bool {
+        matches!(self, Self::Open | Self::All)
+    }
 }
 
 /// Kostenbestätigung (AI-012).
@@ -480,10 +510,34 @@ impl<'a> DecisionRun<'a> {
     /// Voranschlag über die Einträge, die dieser Lauf senden würde (AI-012, Nachtrag Q00: Decisions je Frage, Ersatzweg
     /// mit Stufe und Antwortanteil nach W). Schreibt Statuszeilen wie ein Lauf, sendet nichts.
     pub fn estimate(&self) -> Result<RunEstimate, StoreError> {
+        // M4-D02b: Bei Auswahlen fertiger Einträge („Fehlgeschlagene erneut anfragen“, „Budget erhöhen und fortsetzen“,
+        // „Refusals erneut versuchen“) lässt der Voranschlag deren Zeilen unverändert; sonst wären sie danach offen und
+        // der bestätigte Lauf derselben Auswahl fände sie nicht mehr (AI-012: Voranschlag und Lauf zählen dieselben
+        // Einträge).
+        let kept = if self.options.selection.sends_open() {
+            Vec::new()
+        } else {
+            self.selected_rows()?
+        };
         let plan = self.plan();
         let mut bundles = self.build_wave(&plan, false)?;
         bundles.extend(self.build_wave(&plan, true)?);
+        answers::upsert_all(self.conn, &kept)?;
         Ok(self.estimate_bundles(&plan, &bundles))
+    }
+
+    /// Gespeicherte Zeilen der aktiven Fragen, die die Auswahl dieses Laufs wählt.
+    fn selected_rows(&self) -> Result<Vec<answers::AnswerRow>, StoreError> {
+        let mut out = Vec::new();
+        for q in self.questions {
+            let version = q.def.version.to_string();
+            out.extend(
+                answers::list_for_question(self.conn, &q.def.id, Some(&version))?
+                    .into_iter()
+                    .filter(|r| self.options.selection.selects(Some(&r.status))),
+            );
+        }
+        Ok(out)
     }
 
     fn plan(&self) -> Plan {
@@ -673,13 +727,10 @@ impl<'a> DecisionRun<'a> {
                     continue;
                 }
                 // Auswahl nach vorhandenem Status.
-                let selected = match (&existing, self.options.selection) {
-                    (None, Selection::Open | Selection::All) => true,
-                    (None, Selection::Failed) => false,
-                    (Some(row), Selection::Open) => is_open_status(&row.status),
-                    (Some(row), Selection::Failed) => is_failed_status(&row.status),
-                    (Some(row), Selection::All) => row.status != "Pending (batch)",
-                };
+                let selected = self
+                    .options
+                    .selection
+                    .selects(existing.as_ref().map(|r| r.status.as_str()));
                 if !selected {
                     continue;
                 }
