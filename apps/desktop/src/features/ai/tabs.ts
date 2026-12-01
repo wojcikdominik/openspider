@@ -18,6 +18,8 @@ import { SUGGESTIONS_TAB } from "./suggestions/model";
 import { AiSearchHost, SEARCH_TAB } from "./search/host";
 // M4-D02a (additiv, E3): Bereich „KI-Entscheidungen“ am Tab „AI Decisions“.
 import { DecisionsHost, DECISIONS_TAB } from "./decisions/host";
+// M4-D02b (additiv, E3): Kontextmenü „KI → …“ am Tab „AI Decisions“.
+import { registerDecisionsRun } from "./decisions/run";
 
 /** Stimmt der geladene Katalog mit dem Schalter überein? */
 export function catalogMatchesPreview(catalog: readonly { id: string }[], on: boolean): boolean {
@@ -58,6 +60,7 @@ export function useAiTabsSync(): void {
   useEffect(() => registerTabPanel(SUGGESTIONS_TAB, SuggestionsReviewHost), []);
   useEffect(() => registerTabPanel(SEARCH_TAB, AiSearchHost), []);
   useEffect(() => registerTabPanel(DECISIONS_TAB, DecisionsHost), []);
+  useEffect(() => registerDecisionsRun(), []);
   useEffect(() => {
     let running = false;
     let pending = false;

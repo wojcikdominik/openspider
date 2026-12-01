@@ -138,6 +138,59 @@ pub enum Selection {
     Failed,
     /// „Neu analysieren“: alle Einträge im Geltungsbereich (erfolgreiche Ergebnisse kommen aus dem Cache).
     All,
+    /// „Budget erhöhen und fortsetzen“: nur `Budget exceeded` (08 AI-013; M4-D02b, N01 Teil 2 Befund 3).
+    BudgetExceeded,
+    /// „Refusals erneut versuchen“ bzw. „… mit anderem Modell“: nur `Refusal` (08 AI-015, AI-038; M4-D02b). Der Lauf
+    /// umgeht dafür den Cache nur für Refusals ([`CacheOptions::retry_refusals`], gesetzt im Laufrahmen).
+    Refusals,
+}
+
+/// Schlüssel eines Eintrags: URL-Kennung, Frage, Version, Parameter-Hash.
+pub type EntryKey = (i64, String, String, String);
+
+thread_local! {
+    static STATUS_OVERLAY: std::cell::RefCell<Option<HashMap<EntryKey, String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Führt `f` (einen Voranschlag) mit Statuszeilen aus, die der Laufrahmen vor dem Senden schreiben würde (z. B.
+/// `Skipped (input unavailable)`, wieder offene `Skipped (segment)`), ohne sie zu schreiben (M4-D02b-N1, B1/B5: Voranschlag
+/// = Lauf, ohne die Crawl-Datei zu verändern). Gilt nur für den aufrufenden Thread.
+pub fn with_status_overlay<R>(overlay: HashMap<EntryKey, String>, f: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            STATUS_OVERLAY.with(|o| *o.borrow_mut() = None);
+        }
+    }
+    STATUS_OVERLAY.with(|o| *o.borrow_mut() = Some(overlay));
+    let _reset = Reset;
+    f()
+}
+
+impl Selection {
+    /// Wählt die Auswahl einen Eintrag mit dem gespeicherten Status `existing` (`None` = noch keine Zeile)?
+    pub fn selects(self, existing: Option<&str>) -> bool {
+        match (existing, self) {
+            (None, Self::Open | Self::All) => true,
+            (None, Self::Failed | Self::BudgetExceeded | Self::Refusals) => false,
+            // K4-100 (08 AI-010, 01.12.2026): `Skipped (price unknown)` ist kein Endstatus; ein neuer Lauf nimmt den
+            // Eintrag wieder auf – ohne Preis setzt die Route denselben Status wieder.
+            (Some(status), Self::Open) => {
+                is_open_status(status) || status == "Skipped (price unknown)"
+            }
+            (Some(status), Self::Failed) => is_failed_status(status),
+            (Some(status), Self::BudgetExceeded) => status == "Budget exceeded",
+            (Some(status), Self::Refusals) => status == "Refusal",
+            (Some(status), Self::All) => status != "Pending (batch)",
+        }
+    }
+
+    /// Die Auswahl sendet keine offenen Einträge: keine Neubewertung von `Skipped (segment)` vor dem Lauf
+    /// (08 AI-020, Nachtrag 28.11.2026 (c) 5; wie „Fehlgeschlagene erneut anfragen“).
+    pub fn sends_open(self) -> bool {
+        matches!(self, Self::Open | Self::All)
+    }
 }
 
 /// Kostenbestätigung (AI-012).
@@ -478,12 +531,44 @@ impl<'a> DecisionRun<'a> {
     }
 
     /// Voranschlag über die Einträge, die dieser Lauf senden würde (AI-012, Nachtrag Q00: Decisions je Frage, Ersatzweg
-    /// mit Stufe und Antwortanteil nach W). Schreibt Statuszeilen wie ein Lauf, sendet nichts.
+    /// mit Stufe und Antwortanteil nach W). Sendet nichts und schreibt nichts in die Crawl-Datei (M4-D02b-N1, Befund B1
+    /// der Abnahme: ein Voranschlag verändert keinen Status); Statuszeilen, die ein Lauf vor dem Senden setzt, liefert der
+    /// Laufrahmen über [`with_status_overlay`].
     pub fn estimate(&self) -> Result<RunEstimate, StoreError> {
         let plan = self.plan();
-        let mut bundles = self.build_wave(&plan, false)?;
-        bundles.extend(self.build_wave(&plan, true)?);
+        let mut bundles = self.build_wave(&plan, false, false)?;
+        bundles.extend(self.build_wave(&plan, true, false)?);
         Ok(self.estimate_bundles(&plan, &bundles))
+    }
+
+    /// Gespeicherter Eintrag, wie ihn der Lauf sähe: mit den Statuszeilen des Laufrahmens aus [`with_status_overlay`]
+    /// (nur im Voranschlag gesetzt).
+    fn existing(
+        &self,
+        url_id: i64,
+        id: &str,
+        version: &str,
+        params_hash: &str,
+    ) -> Result<Option<AnswerRow>, StoreError> {
+        let row = answers::get(self.conn, url_id, id, version, params_hash)?;
+        let overlaid = STATUS_OVERLAY.with(|o| {
+            o.borrow().as_ref().and_then(|m| {
+                m.get(&(
+                    url_id,
+                    id.to_string(),
+                    version.to_string(),
+                    params_hash.to_string(),
+                ))
+                .cloned()
+            })
+        });
+        Ok(match overlaid {
+            Some(status) => Some(match row {
+                Some(r) => AnswerRow { status, ..r },
+                None => AnswerRow::status_only(url_id, id, version, params_hash, "{}", &status),
+            }),
+            None => row,
+        })
     }
 
     fn plan(&self) -> Plan {
@@ -540,10 +625,10 @@ impl<'a> DecisionRun<'a> {
             library::record_used(self.conn, &q.def)?;
         }
         let plan = self.plan();
-        let wave1 = self.build_wave(&plan, false)?;
+        let wave1 = self.build_wave(&plan, false, true)?;
         if let Confirmation::AskAbove(threshold) = self.options.confirmation {
             let mut all = wave1.clone();
-            all.extend(self.build_wave(&plan, true)?);
+            all.extend(self.build_wave(&plan, true, true)?);
             let estimate = self.estimate_bundles(&plan, &all);
             let remaining = self.ledger.snapshot().ok().and_then(|s| s.remaining);
             // AI-012, Nachtrag 26.11.2026: „Bestätigung verlangen ab“ gilt einschließlich (≥ Schwelle); die Regel
@@ -568,7 +653,7 @@ impl<'a> DecisionRun<'a> {
             return Ok(());
         }
         // Zweite Welle: Fragen mit Eingabefeld `page_type` nach den Antworten der Seitentyp-Frage (AI-032).
-        let wave2 = self.build_wave(&plan, true)?;
+        let wave2 = self.build_wave(&plan, true, true)?;
         report.end = self.dispatch(&plan, wave2, report).await?;
         Ok(())
     }
@@ -586,7 +671,13 @@ impl<'a> DecisionRun<'a> {
 
     /// Plant eine Welle: schreibt `Skipped …`/Routing-/Eingabestatus und `Pending` für zu sendende Einträge und liefert
     /// die gebündelten Requests.
-    fn build_wave(&self, plan: &Plan, page_type_wave: bool) -> Result<Vec<Bundle>, StoreError> {
+    /// `write = false` im Voranschlag: nichts wird geschrieben (M4-D02b-N1, B1).
+    fn build_wave(
+        &self,
+        plan: &Plan,
+        page_type_wave: bool,
+        write: bool,
+    ) -> Result<Vec<Bundle>, StoreError> {
         let mut rows = Vec::new();
         let mut bundles: Vec<Bundle> = Vec::new();
         let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -645,8 +736,7 @@ impl<'a> DecisionRun<'a> {
                     .segment
                     .as_ref()
                     .is_none_or(|s| item.segments.contains(s));
-                let existing = answers::get(
-                    self.conn,
+                let existing = self.existing(
                     item.url_id,
                     &entry.instance.id,
                     &entry.instance.version.to_string(),
@@ -673,13 +763,10 @@ impl<'a> DecisionRun<'a> {
                     continue;
                 }
                 // Auswahl nach vorhandenem Status.
-                let selected = match (&existing, self.options.selection) {
-                    (None, Selection::Open | Selection::All) => true,
-                    (None, Selection::Failed) => false,
-                    (Some(row), Selection::Open) => is_open_status(&row.status),
-                    (Some(row), Selection::Failed) => is_failed_status(&row.status),
-                    (Some(row), Selection::All) => row.status != "Pending (batch)",
-                };
+                let selected = self
+                    .options
+                    .selection
+                    .selects(existing.as_ref().map(|r| r.status.as_str()));
                 if !selected {
                     continue;
                 }
@@ -753,7 +840,9 @@ impl<'a> DecisionRun<'a> {
                 }
             }
         }
-        answers::upsert_all(self.conn, &rows)?;
+        if write {
+            answers::upsert_all(self.conn, &rows)?;
+        }
         Ok(bundles)
     }
 

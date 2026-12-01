@@ -267,7 +267,8 @@ fn reopen_segment_skips(
     questions: &[ActiveQuestion],
     pages: &[PageAiFields],
     segments: &BTreeMap<i64, Vec<String>>,
-) -> Result<usize, StoreError> {
+    write: bool,
+) -> Result<Vec<AnswerRow>, StoreError> {
     let skipped = os_model::ai::AiStatus::SkippedSegment.to_string();
     let pending = os_model::ai::AiStatus::Pending.to_string();
     let mut rows = Vec::new();
@@ -293,10 +294,36 @@ fn reopen_segment_skips(
             }
         }
     }
-    if !rows.is_empty() {
+    if write && !rows.is_empty() {
         answers::upsert_all(conn, &rows)?;
     }
-    Ok(rows.len())
+    Ok(rows)
+}
+
+/// Status eines Eintrags mit den noch nicht geschriebenen Zeilen `pending` (Voranschlag, M4-D02b-N1).
+fn status_with(
+    conn: &Connection,
+    pending: &[AnswerRow],
+    url_id: i64,
+    id: &str,
+    version: &str,
+) -> Result<Option<String>, StoreError> {
+    if let Some(r) = pending.iter().rev().find(|r| {
+        r.url_id == url_id
+            && r.question_id == id
+            && r.question_version == version
+            && r.params_hash.is_empty()
+    }) {
+        return Ok(Some(r.status.clone()));
+    }
+    Ok(answers::get(conn, url_id, id, version, "")?.map(|r| r.status))
+}
+
+fn is_open_status(status: &str) -> bool {
+    matches!(
+        status,
+        "Pending" | "Pending (confirmation)" | "Pending (consent)"
+    )
 }
 
 /// `Skipped (input unavailable)` (AI-032, Punkt 3) für Fragen mit Segment-Bereich: [`items::mark_unavailable`] prüft den
@@ -307,7 +334,9 @@ fn mark_unavailable_in_segments(
     questions: &[ActiveQuestion],
     pages: &[PageAiFields],
     segments: &BTreeMap<i64, Vec<String>>,
-) -> Result<usize, StoreError> {
+    pending: &[AnswerRow],
+    write: bool,
+) -> Result<Vec<AnswerRow>, StoreError> {
     let status = os_model::ai::AiStatus::SkippedInputUnavailable.to_string();
     let mut rows = Vec::new();
     let mut used = Vec::new();
@@ -332,13 +361,8 @@ fn mark_unavailable_in_segments(
             if !in_type {
                 continue;
             }
-            let existing = answers::get(conn, page.url_id, &q.def.id, &version, "")?;
-            let open = existing.as_ref().is_none_or(|r| {
-                matches!(
-                    r.status.as_str(),
-                    "Pending" | "Pending (confirmation)" | "Pending (consent)"
-                )
-            });
+            let existing = status_with(conn, pending, page.url_id, &q.def.id, &version)?;
+            let open = existing.as_deref().is_none_or(is_open_status);
             if open {
                 rows.push(AnswerRow::status_only(
                     page.url_id,
@@ -354,13 +378,48 @@ fn mark_unavailable_in_segments(
             used.push(q);
         }
     }
-    if !rows.is_empty() {
+    if write && !rows.is_empty() {
         for q in used {
             crate::decisions::library::record_used(conn, &q.def)?;
         }
         answers::upsert_all(conn, &rows)?;
     }
-    Ok(rows.len())
+    Ok(rows)
+}
+
+/// `Skipped (input unavailable)` ohne Segment-Bereich wie [`items::mark_unavailable`], aber nur berechnet (Voranschlag,
+/// M4-D02b-N1, Befund B5): Paare im Geltungsbereich ohne Eingabefeld, deren Eintrag offen ist bzw. fehlt.
+fn unavailable_rows(
+    conn: &Connection,
+    questions: &[ActiveQuestion],
+    pages: &[PageAiFields],
+    pending: &[AnswerRow],
+) -> Result<Vec<AnswerRow>, StoreError> {
+    let status = os_model::ai::AiStatus::SkippedInputUnavailable.to_string();
+    let mut rows = Vec::new();
+    for q in questions.iter().filter(|q| !q.def.is_template()) {
+        let version = q.def.version.to_string();
+        for page in pages {
+            if !items::input_unavailable(&q.def, page)
+                || !items::in_scope(&q.def, &items::run_item(page))
+            {
+                continue;
+            }
+            let existing = status_with(conn, pending, page.url_id, &q.def.id, &version)?;
+            if existing.as_deref().is_some_and(|s| !is_open_status(s)) {
+                continue;
+            }
+            rows.push(AnswerRow::status_only(
+                page.url_id,
+                &q.def.id,
+                &version,
+                "",
+                "{}",
+                &status,
+            ));
+        }
+    }
+    Ok(rows)
 }
 
 /// Einträge des Laufs: Seiten der Grundmenge G mit den Segmenten beim Start.
@@ -386,20 +445,27 @@ type Segments = BTreeMap<i64, Vec<String>>;
 /// Vorbereitung der Segmente beim Start eines Laufs (siehe Moduldokumentation, Schritt 4): hält Fragen der Ausnahme
 /// zurück, liest die Zuordnung, öffnet bei einem neuen Lauf `Skipped (segment)` im Segment wieder und schreibt
 /// `Skipped (input unavailable)` im Segment.
+/// `write = false` (Voranschlag, M4-D02b-N1): nichts schreiben, die Zeilen, die der Lauf schriebe, als vierter Wert.
 fn prepare_segments(
     file: &CrawlFile,
     job: &DecisionsJob,
     questions: &mut Vec<ActiveQuestion>,
-) -> Result<(Segments, Vec<RunNotice>, usize), StoreError> {
+    write: bool,
+) -> Result<(Segments, Vec<RunNotice>, usize, Vec<AnswerRow>), StoreError> {
     let notices = hold_pending(file, &job.config, questions)?;
     let segments = load_segments(file, &job.config, questions)?;
-    // „Jeder neue KI-Lauf“: nicht beim Fortsetzen derselben Laufzeile und nicht für „Fehlgeschlagene erneut anfragen“
-    // (diese Auswahl sendet keine offenen Einträge).
-    if job.confirmation != JobConfirmation::Resume && job.selection != Selection::Failed {
-        reopen_segment_skips(file.conn(), questions, &job.pages, &segments)?;
+    let mut rows = Vec::new();
+    // „Jeder neue KI-Lauf“: nicht beim Fortsetzen derselben Laufzeile und nicht für „Fehlgeschlagene erneut anfragen“,
+    // „Budget erhöhen und fortsetzen“ und „Refusals erneut versuchen“ (diese Auswahlen senden keine offenen Einträge;
+    // M4-D02b).
+    if job.confirmation != JobConfirmation::Resume && job.selection.sends_open() {
+        rows = reopen_segment_skips(file.conn(), questions, &job.pages, &segments, write)?;
     }
-    let unavailable = mark_unavailable_in_segments(file.conn(), questions, &job.pages, &segments)?;
-    Ok((segments, notices, unavailable))
+    let unavailable =
+        mark_unavailable_in_segments(file.conn(), questions, &job.pages, &segments, &rows, write)?;
+    let count = unavailable.len();
+    rows.extend(unavailable);
+    Ok((segments, notices, count, rows))
 }
 
 /// Kostenbestätigung eines Laufs (AI-012, AI-020 Nachtrag 27.11.2026).
@@ -511,7 +577,8 @@ pub fn owner_start<'a>(
 /// Werkzeuge eines Laufs (je Lauf neu).
 pub(crate) struct Tools {
     pub adapters: AdapterSet,
-    pub limiter: Limiter,
+    /// Geteilt mit dem Register der Laufsteuerung (Pausen für die Anzeige, M4-D02b).
+    pub limiter: Arc<Limiter>,
     pub redactor: Redactor,
 }
 
@@ -519,9 +586,18 @@ impl Tools {
     pub fn new(env: &RunEnv) -> Self {
         Self {
             adapters: env.providers.adapters(),
-            limiter: env.limiter(),
+            limiter: Arc::new(env.limiter()),
             redactor: env.redactor(),
         }
+    }
+}
+
+/// Cache-Optionen eines Laufs: „Refusals erneut versuchen“ umgeht den Cache nur für Refusals (08 AI-015), in Lauf und
+/// Voranschlag gleich (M4-D02b).
+fn cache_options(selection: Selection) -> crate::cache::CacheOptions {
+    crate::cache::CacheOptions {
+        retry_refusals: selection == Selection::Refusals,
+        ..crate::cache::CacheOptions::default()
     }
 }
 
@@ -558,6 +634,7 @@ pub(crate) async fn run_chunk(
         control,
         options: RunOptions {
             concurrency: env.concurrency.max(1),
+            cache: cache_options(selection),
             selection,
             confirmation,
             keep_latches,
@@ -703,7 +780,7 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
             _ => begin_run(conn, env, &job.config, &*ledger)?,
         };
         let confirmation = confirmation_for(conn, env, run_id, job.confirmation)?;
-        let (segments, held, in_segments) = prepare_segments(&file, &job, &mut questions)?;
+        let (segments, held, in_segments, _) = prepare_segments(&file, &job, &mut questions, true)?;
         let unavailable = items::mark_unavailable(conn, &questions, &job.pages)? + in_segments;
         Ok::<_, StoreError>((ledger, run_id, confirmation, unavailable, segments, held))
     }
@@ -725,6 +802,7 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
     }
     let run_items = items_with_segments(&job.pages, &segments);
     let tools = Tools::new(env);
+    let _limiter = super::controls().register_limiter(&job.crawl_path, tools.limiter.clone());
     let report = run_chunk(
         env,
         &tools,
@@ -781,9 +859,10 @@ pub fn run_decisions_blocking(env: RunEnv, job: DecisionsJob) -> Result<JobOutco
         .map_err(|_| JobError::Store("KI-Lauf abgestürzt".into()))?
 }
 
-/// Kostenvoranschlag eines neuen Laufs (AI-012) über dieselben Einträge, ohne Request und ohne Besitz. Schreibt wie
-/// `DecisionRun::estimate` die Statuszeilen der geplanten Einträge; bei einem fremd geführten bzw. unterbrochenen Crawl
-/// lehnt er wie ein Lauf ab, ohne zu schreiben.
+/// Kostenvoranschlag eines neuen Laufs (AI-012) über dieselben Einträge, ohne Request und ohne Besitz. Schreibt nichts
+/// in die Crawl-Datei (M4-D02b-N1, B1): Statuszeilen, die der Lauf vor dem Senden setzt, gelten nur im Voranschlag
+/// ([`crate::decisions::exec::with_status_overlay`]); bei einem fremd geführten bzw. unterbrochenen Crawl lehnt er wie ein
+/// Lauf ab.
 pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimate, JobError> {
     let (mut questions, errors) = items::active_questions(&job.config, &job.questions);
     if questions.is_empty() {
@@ -800,15 +879,17 @@ pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimat
     if probe.effective_state(&*env.clock)? == os_model::CrawlState::Incomplete {
         return Err(JobError::Interrupted);
     }
-    drop(probe);
-    let file = CrawlFile::open(&job.crawl_path, OpenMode::ReadWrite)?;
+    // Nur lesend (M4-D02b-N1, B1): der Voranschlag schreibt nichts.
+    let file = probe;
     let conn = file.conn();
     let ledger = os_store::ai::budget::open_ledger(conn, job.config.ai.budget.clone(), &[])?;
     // Dieselben Einträge wie der Lauf: Segmente beim Start, Ausnahme und Neubewertung (N01 E19, K4-56 (b)).
-    let (segments, _, _) = prepare_segments(&file, job, &mut questions)?;
-    // Wie der Lauf: `Skipped (input unavailable)` vor der Planung, sonst schriebe die Planung für diese Einträge einen
-    // anderen Status (z. B. `Skipped (empty input)` bei einem Pflichtfeld, AI-032 Nachtrag K4-73), den der Lauf behält.
-    items::mark_unavailable(conn, &questions, &job.pages)?;
+    let (segments, _, _, mut overlay) = prepare_segments(&file, job, &mut questions, false)?;
+    // Wie der Lauf vor dem Senden (`items::mark_unavailable`), aber ohne zu schreiben (M4-D02b-N1, B5): `Skipped (input
+    // unavailable)` steht vor der Planung fest, sonst bekäme der Eintrag dort einen anderen Status (z. B. `Skipped (empty
+    // input)` bei einem Pflichtfeld, AI-032 Nachtrag K4-73), den der Lauf nicht vergibt.
+    let unavailable = unavailable_rows(conn, &questions, &job.pages, &overlay)?;
+    overlay.extend(unavailable);
     let run_items = items_with_segments(&job.pages, &segments);
     let tools = Tools::new(env);
     let now = || env.clock.now();
@@ -827,6 +908,7 @@ pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimat
         prices: &*env.prices,
         control: RunControl::new(),
         options: RunOptions {
+            cache: cache_options(job.selection),
             selection: job.selection,
             confirmation: Confirmation::AskAbove(MicroUsd(u64::MAX)),
             ..RunOptions::default()
@@ -835,5 +917,17 @@ pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimat
         owner: None,
         before_commit: None,
     };
-    Ok(run.estimate()?)
+    let overlay = overlay
+        .into_iter()
+        .map(|r| {
+            (
+                (r.url_id, r.question_id, r.question_version, r.params_hash),
+                r.status,
+            )
+        })
+        .collect();
+    Ok(crate::decisions::exec::with_status_overlay(
+        overlay,
+        || run.estimate(),
+    )?)
 }

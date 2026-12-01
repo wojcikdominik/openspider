@@ -5,6 +5,7 @@ import { useSession } from "../../../state/session";
 import { useTabs } from "../../../state/tabs";
 import { useAiPreview } from "../preview";
 import { DecisionsPanel } from "./DecisionsPanel";
+import { DecisionsRunBar } from "./run"; // M4-D02b: Laufsteuerung (eine Zeile, owns-Zusatz 01.12.2026)
 import { DECISIONS_TAB } from "./model";
 
 export { DECISIONS_TAB };
@@ -18,6 +19,7 @@ export function DecisionsHost() {
   if (!on || active !== DECISIONS_TAB || !crawl) return null;
   return <aside className="os-ai-decisions-host" aria-label={t("ai-decisions-region")}>
     <h2>{t("ai-decisions-title")}</h2>
+    <DecisionsRunBar />
     <DecisionsPanel />
   </aside>;
 }

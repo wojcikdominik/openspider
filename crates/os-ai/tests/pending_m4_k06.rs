@@ -4,8 +4,9 @@
 //!
 //! Aufgelöst durch M4-N01 (Teil 2, Auflage D3; Regel M4.md E4, Nachtrag 28.11.2026): Platzhalter, deren Verhalten ein
 //! anderer Test mit derselben Spec-ID prüft, sind gelöscht (Ersatztests im Bericht `docs/plan/M4-reports/n01.md`); die
-//! übrigen sind durch echte Tests ersetzt (Läufe über `DecisionRun` gegen ai-mock, Prüfstand der D01-Abnahme). Zwei
-//! Platzhalter warten auf ungebaute Pakete.
+//! übrigen sind durch echte Tests ersetzt (Läufe über `DecisionRun` gegen ai-mock, Prüfstand der D01-Abnahme). Ein
+//! Platzhalter wartet auf ein ungebautes Paket; den Rate-Limit-Hinweis (AI-017) prüft M4-D02b in os-app
+//! `ai_decisions_run_status.rs` und `ApiProgress` (Platzhalter nach E4 gelöscht).
 mod acceptance_d01_support;
 
 use std::path::Path;
@@ -114,14 +115,6 @@ async fn limits_multi_question_request_shares_one_timeout() {
         1,
         "eine Protokollzeile für den Request"
     );
-}
-
-// spec: AI-017
-// Hinweis „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“ in der API-Fortschrittsanzeige (INTEG-007).
-#[test]
-#[ignore = "wartet auf M4-D02b: Hinweis „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“ in der API-Fortschrittsanzeige"]
-fn limits_pause_notice_in_progress_display() {
-    panic!("Anzeige in der Oberfläche; Bibliotheksteil: Limiter::pauses, limits_rates.rs");
 }
 
 fn library_questions() -> Vec<QuestionDef> {

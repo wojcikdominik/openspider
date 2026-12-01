@@ -1,0 +1,27 @@
+## KI-Lauf im Tab „AI Decisions“ (M4-D02b): Laufsteuerung (08 AI-013, AI-015, AI-020, AI-031, AI-038, AI-039)
+ai-run-bar-region = KI-Lauf
+ai-run-bar-start = KI-Analyse starten
+ai-run-bar-stop = Stoppen
+ai-run-bar-stopping = Wird gestoppt …
+ai-run-bar-confirm = Kostenvoranschlag bestätigen …
+ai-run-bar-raise = Budget erhöhen und fortsetzen …
+ai-run-bar-reanalyse = Neu analysieren
+ai-run-bar-auto = KI-Fragen automatisch während des Crawls ausführen
+ai-run-bar-no-crawl = Kein Crawl geöffnet.
+ai-run-bar-busy = Ein KI-Lauf läuft gerade.
+ai-run-cancel = Abbrechen
+ai-run-budget-title = Budget erhöhen und fortsetzen
+ai-run-budget-help = Erneut gesendet werden nur Einträge mit „Budget exceeded“; erfolgreiche Einträge werden nicht erneut angefragt.
+ai-run-budget-field = Budget bezahlter APIs je Crawl (USD)
+ai-run-budget-invalid = Bitte einen Betrag ab 0 eingeben.
+ai-run-budget-ok = Erhöhen und fortsetzen
+ai-run-model-title = Refusals mit anderem Modell erneut versuchen
+ai-run-model-help = Nur Einträge mit „Refusal“ werden mit dem gewählten Modell erneut angefragt.
+ai-run-model-field = Modell
+ai-run-model-loading = Modelle werden geladen …
+ai-run-model-none = Kein anderes Modell verfügbar.
+ai-run-model-ok = Erneut versuchen
+ai-run-ctx-failed = KI → Fehlgeschlagene erneut anfragen
+ai-run-ctx-refusals = KI → Refusals erneut versuchen
+ai-run-ctx-refusals-model = KI → Refusals mit anderem Modell erneut versuchen …
+ai-run-paused = { $provider } pausiert bis { $time } (Rate-Limit)

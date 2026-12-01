@@ -72,6 +72,8 @@ pub const CATALOG: &[AiCommand] = &[
     cmd("ai.semanticRun", "AiRunArgs", "JsonValue", true, "M4-E01"),
     // ai.search.* – AI-Search-Sichtbarkeit (AI-120 ff.)
     cmd("ai.searchRun", "AiRunArgs", "JsonValue", true, "M4-S02"),
+    // M4-D02b (additiv, E3): Zustand der KI-Läufe der Crawl-Datei (Stoppen, Kostenbestätigung, Rate-Limit-Hinweis).
+    cmd("ai.runStatus", "void", "JsonValue", false, "M4-D02b"),
 ];
 
 fn owner_of(name: &str) -> &'static str {

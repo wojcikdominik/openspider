@@ -780,9 +780,15 @@ fn settings_set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
             let Some(session) = app.sessions().current(&ctx.window) else {
                 return Err(CmdError::new(ErrorCode::NoCrawl, "err-no-crawl"));
             };
+            // M4-D02b-N1 (B4, owns-Zusatz): ohne Schalter „KI (Vorschau)“ Fehler wie die übrigen KI-Commands (K4-89);
+            // ohne geöffneten Crawl bleibt es bei `NoCrawl` (U01).
+            super::ai_run::preview_required(app)?;
             if !session.writable {
                 return Err(CmdError::new(ErrorCode::Permission, "err-db-read-only"));
             }
+            // M4-D02b-N1 (B3): bei laufendem, unterbrochenem oder fremd geführtem Crawl abgelehnt wie ein KI-Lauf
+            // (08 AI-020), die Datei bleibt unverändert.
+            super::ai_run::guard_ai_action(app, &session).await?;
             let fallback = session.config.ai.budget.clone();
             let lifted = app
                 .write_queue()
