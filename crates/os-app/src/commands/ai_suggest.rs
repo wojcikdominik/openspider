@@ -739,7 +739,17 @@ pub fn suggest_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
             parse_args(args.clone())?
         };
         if parsed.confirmed {
-            return start_run(app, ctx, parsed.plan).await;
+            let window = ctx.window.0.clone();
+            let started = start_run(app, ctx, parsed.plan).await;
+            if started.is_ok() {
+                // M4-V01c-N2: Der Lauf ist gestartet; Übersicht und Einwilligung gelten wieder für das Profil.
+                app.ext::<LastPlan>()
+                    .0
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .remove(&window);
+            }
+            return started;
         }
         let owned = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |_, _| {
@@ -1249,28 +1259,60 @@ pub fn ensure_registered(app: &App) {
     struct Registered(std::sync::OnceLock<()>);
     app.ext::<Registered>().0.get_or_init(|| {
         super::ai_cost::register_estimator(app, std::sync::Arc::new(estimate_entries));
-        super::ai_consent::register_flow_source(
+        // M4-V01c-N2 (B1): Feldmengen je Fenster – die Elemente des dort geplanten Laufs, sonst die des Profils.
+        super::ai_consent::register_window_flow_source(
             app,
-            std::sync::Arc::new(|cfg: &CrawlConfig| flow_fields(cfg)),
+            std::sync::Arc::new(|app: &App, window: &crate::WindowId, cfg: &CrawlConfig| {
+                window_flow_fields(app, window, cfg)
+            }),
         );
     });
+}
+
+/// Feldmengen der Vorschläge für die Einwilligung (AI-018) im Fenster `window`: Plant das Fenster gerade einen Lauf
+/// (`ai.suggestPlan` aus dem Dialog „Vorschläge erzeugen“, bis zum Start), genau dessen Elemente – auch wenn das Profil
+/// sie nicht eingeschaltet hat, und nicht mehr als gewählt (M4-V01c-N2, Befund B1; 08 AI-070, Nachtrag K4-105); sonst
+/// die im Profil aktiven Elemente.
+fn window_flow_fields(
+    app: &App,
+    window: &crate::WindowId,
+    cfg: &CrawlConfig,
+) -> Vec<super::ai_consent::TaskFields> {
+    let planned = app
+        .ext::<LastPlan>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&window.0)
+        .cloned();
+    match planned.and_then(|p| elements_of(&p, cfg).ok()) {
+        Some(elements) => task_fields(elements),
+        None => flow_fields(cfg),
+    }
 }
 
 /// Feldmengen der im Profil aktiven Vorschlagselemente (`ai.suggestions.title`/`meta`), Seitentext höchstens
 /// [`TEXT_EXCERPT_CHARS`] Zeichen.
 fn flow_fields(cfg: &CrawlConfig) -> Vec<super::ai_consent::TaskFields> {
-    Element::ALL
-        .into_iter()
-        .filter(|e| match e {
-            Element::Title => cfg.ai.suggestions.title,
-            Element::MetaDescription => cfg.ai.suggestions.meta,
-        })
-        .map(|e| super::ai_consent::TaskFields {
+    task_fields(Element::ALL.into_iter().filter(|e| match e {
+        Element::Title => cfg.ai.suggestions.title,
+        Element::MetaDescription => cfg.ai.suggestions.meta,
+    }))
+}
+
+fn task_fields(elements: impl IntoIterator<Item = Element>) -> Vec<super::ai_consent::TaskFields> {
+    let mut out: Vec<super::ai_consent::TaskFields> = Vec::new();
+    for e in elements {
+        if out.iter().any(|f| f.task == e.task()) {
+            continue;
+        }
+        out.push(super::ai_consent::TaskFields {
             task: e.task(),
             fields: e.fields(),
             max_chars: Some(TEXT_EXCERPT_CHARS as u32),
-        })
-        .collect()
+        });
+    }
+    out
 }
 
 /// Schätzer für `ai.costEstimate`: Zeilen der Vorschlagsaufgaben aus `args.tasks` (`suggest-title`, `suggest-meta`) über
@@ -1719,7 +1761,14 @@ fn suggest_focus_import<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFutur
             return Err(CmdError::invalid_input("err-suggest-focus", "csv"));
         }
         let entries = parse_focus_csv(&a.csv);
-        app.write_queue()
+        // M4-V01c-N2 (08 AI-070, Nachtrag K4-105): Eine fehlerhafte Datei (keine gültige Zeile `Address,Keyword` bzw.
+        // keine Adresse des Crawls) wird abgelehnt; die bereits übernommenen Fokus-Begriffe bleiben unverändert.
+        if entries.is_empty() {
+            return Err(CmdError::invalid_input("err-suggest-focus", "csv")
+                .with_detail("no line Address,Keyword in the file"));
+        }
+        let result = app
+            .write_queue()
             .submit(s.key.clone(), move |conn| {
                 let mut known = Vec::new();
                 let mut unknown = Vec::new();
@@ -1729,10 +1778,17 @@ fn suggest_focus_import<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFutur
                         None => unknown.push(address),
                     }
                 }
+                if known.is_empty() {
+                    return Ok(None);
+                }
                 store::replace_focus(conn, &known)?;
-                Ok(json!({ "imported": known.len(), "unknown": unknown }))
+                Ok(Some(json!({ "imported": known.len(), "unknown": unknown })))
             })
-            .await
+            .await?;
+        result.ok_or_else(|| {
+            CmdError::invalid_input("err-suggest-focus", "csv")
+                .with_detail("no address of the file is in the crawl")
+        })
     })
 }
 

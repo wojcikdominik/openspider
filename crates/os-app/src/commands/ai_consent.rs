@@ -99,6 +99,26 @@ pub fn register_flow_source(app: &App, source: FlowSource) {
         .push(source);
 }
 
+/// Quelle von Feldmengen, die vom Fenster abhängt (M4-V01c-N2, Befund B1): z. B. die im Dialog „Vorschläge erzeugen“
+/// gewählten Elemente des Laufs, der in diesem Fenster gerade geplant wird – unabhängig davon, ob das Profil sie
+/// eingeschaltet hat (08 AI-018, AI-070 Nachtrag K4-105). Die Übersicht und `ai.consentGrant` kennen nur, was eine Quelle
+/// liefert; eine Aufgabe, die weder eine Profil- noch eine Fensterquelle nennt, bleibt abgelehnt.
+pub type WindowFlowSource =
+    Arc<dyn Fn(&App, &crate::WindowId, &CrawlConfig) -> Vec<TaskFields> + Send + Sync>;
+
+/// Angemeldete Fensterquellen dieser App.
+#[derive(Default)]
+pub struct WindowFlowSources(Mutex<Vec<WindowFlowSource>>);
+
+/// Meldet eine Fensterquelle an (M4-V01c-N2: Vorschläge).
+pub fn register_window_flow_source(app: &App, source: WindowFlowSource) {
+    app.ext::<WindowFlowSources>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .push(source);
+}
+
 /// Feldmengen der aktiven Fragen aus dem Profil (`ai.questions` mit `inputs`, AI-030/AI-032): Seitenfragen →
 /// `decision`, Fragen mit `subject = image` → `decision-vision`. Fragen ohne gültige `inputs` fehlen (ihre Felder kennt
 /// erst die Fragenbibliothek, D01). Nur bei `ai.enabled`.
@@ -423,7 +443,8 @@ async fn window_flows(
     app: &App,
     ctx: &CallCtx,
 ) -> Result<(CrawlConfig, Vec<TaskDataFlow>), CmdError> {
-    let config = window_config(app, &flow_ctx(app, ctx)).await?;
+    let flow_ctx = flow_ctx(app, ctx);
+    let config = window_config(app, &flow_ctx).await?;
     let settings = app.settings_snapshot().ai_app;
     let mut fields = profile_question_fields(&config);
     let sources: Vec<FlowSource> = app
@@ -434,6 +455,16 @@ async fn window_flows(
         .clone();
     for s in sources {
         fields.extend(s(&config));
+    }
+    // M4-V01c-N2: Quellen, die vom Fenster abhängen (gewählte Elemente des geplanten Vorschlagslaufs).
+    let window_sources: Vec<WindowFlowSource> = app
+        .ext::<WindowFlowSources>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    for s in window_sources {
+        fields.extend(s(app, &flow_ctx.window, &config));
     }
     let fields = merge_fields(fields);
     let defaults = TaskDefaults::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
