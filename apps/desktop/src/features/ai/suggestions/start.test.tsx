@@ -68,10 +68,11 @@ beforeEach(async () => {
   track("config.get", () => ({ schemaVersion: 1, generator: "test", config: { ai: { suggestions: { title: true, meta: false } }, segments: { list: [{ name: "Shop" }] } } }));
   track("ai.costBudget", () => ({ spentMicroUsd: 0, budgetMicroUsd: 5_000_000, aiMicroUsd: 0, dataForSeoMicroUsd: 0, reservedMicroUsd: 0 }));
   track("ai.suggestPlan", (args) => {
-    const a = args as { scope: { kind: string; urlIds?: number[] } };
+    const a = args as { elements: string[]; scope: { kind: string; urlIds?: number[] } };
     plans.push(args as Json);
-    const entries = a.scope.kind === "selected" ? a.scope.urlIds!.length : a.scope.kind === "all" ? 12 : 4;
-    return { elements: [{ element: "title", entries }], expectedMicroUsd: 2, confirmationRequired: false, candidates: 3, repairRounds: 2 };
+    const ids = a.scope.kind === "selected" ? a.scope.urlIds! : a.scope.kind === "all" ? [...Array(12).keys()].map((i) => i + 1) : [1, 2, 3, 4];
+    const elements = (a.elements.length ? a.elements : ["title"]).map((element) => ({ element, entries: ids.length, urlIds: ids }));
+    return { elements, expectedMicroUsd: 2, confirmationRequired: false, candidates: 3, repairRounds: 2 };
   });
   track("ai.consentStatus", () => CONSENT(consentOpen));
   track("ai.consentGrant", () => CONSENT(false));
@@ -126,9 +127,9 @@ describe("Schaltfläche und Dialog", () => {
     const dialog = await screen.findByRole("dialog", { name: "Generate suggestions" });
     await waitFor(() => expect(within(dialog).getByRole("checkbox", { name: "Title" })).toBeChecked());
     expect(within(dialog).getByRole("checkbox", { name: "Meta Description" })).not.toBeChecked();
-    await within(dialog).findByText("4 entries");
+    await within(dialog).findByText("4 URLs · 4 entries");
     fireEvent.click(within(dialog).getByRole("radio", { name: "All indexable" }));
-    await within(dialog).findByText("12 entries");
+    await within(dialog).findByText("12 URLs · 12 entries");
     fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
     await waitFor(() => expect(runs).toHaveLength(1));
     expect(runs[0]).toMatchObject({ tasks: ["suggest-title"], elements: ["title"], scope: { kind: "all" }, confirmed: true });
@@ -140,7 +141,7 @@ describe("Schaltfläche und Dialog", () => {
 
   // spec: AI-070 [M4]
   // spec: AI-012 [M4]
-  it("Kontextmenü: „markierte URLs“ vorbelegt, „7 entries“, Lauf nur für diese URLs", async () => {
+  it("Kontextmenü: „markierte URLs“ vorbelegt, „7 URLs · 7 entries“ (14 mit zwei Elementen), Lauf nur für diese URLs", async () => {
     useDetailSelection.setState({ selection: { urlIds: [1, 2, 3, 4, 5, 6, 7], focus: 1 } });
     mount();
     const entry = suggestContextEntries(makeT("en"))[0]!;
@@ -148,7 +149,12 @@ describe("Schaltfläche und Dialog", () => {
     act(() => entry.onAction!());
     const dialog = await screen.findByRole("dialog", { name: "Generate suggestions" });
     expect(within(dialog).getByRole("radio", { name: "Selected URLs (7)" })).toBeChecked();
-    await within(dialog).findByText("7 entries");
+    await within(dialog).findByText("7 URLs · 7 entries");
+    // Mit Title und Meta Description: Einträge = URLs × Elemente (Entscheidung V01c-N1).
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Meta Description" }));
+    await within(dialog).findByText("7 URLs · 14 entries");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Meta Description" }));
+    await within(dialog).findByText("7 URLs · 7 entries");
     fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
     await waitFor(() => expect(runs).toHaveLength(1));
     expect(runs[0]).toMatchObject({ scope: { kind: "selected", urlIds: [1, 2, 3, 4, 5, 6, 7] } });
@@ -161,7 +167,7 @@ describe("Schaltfläche und Dialog", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: "Generate suggestions…" }));
     let dialog = await screen.findByRole("dialog", { name: "Generate suggestions" });
-    await within(dialog).findByText("4 entries");
+    await within(dialog).findByText("4 URLs · 4 entries");
     fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
     const consent = await screen.findByRole("dialog", { name: "Confirm data flow" });
     fireEvent.click(within(consent).getByRole("button", { name: "Cancel" }));
@@ -172,7 +178,7 @@ describe("Schaltfläche und Dialog", () => {
     required = true;
     fireEvent.click(screen.getByRole("button", { name: "Generate suggestions…" }));
     dialog = await screen.findByRole("dialog", { name: "Generate suggestions" });
-    await within(dialog).findByText("4 entries");
+    await within(dialog).findByText("4 URLs · 4 entries");
     fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
     const estimate = await screen.findByRole("dialog", { name: "Cost estimate" });
     fireEvent.click(within(estimate).getByRole("button", { name: "Cancel" }));
@@ -231,7 +237,7 @@ describe("Sperren und Schalter", () => {
     expect(suggestContextEntries(makeT("de"))[0]!.label).toBe("KI → Vorschläge für markierte URLs erzeugen…");
     fireEvent.click(screen.getByRole("button", { name: "Vorschläge erzeugen…" }));
     const dialog = await screen.findByRole("dialog", { name: "Vorschläge erzeugen" });
-    expect(await within(dialog).findByText("4 Einträge")).toBeVisible();
+    expect(await within(dialog).findByText("4 URLs · 4 Einträge")).toBeVisible();
     expect(within(dialog).getByRole("radio", { name: "Alle indexierbaren" })).toBeVisible();
   });
 });

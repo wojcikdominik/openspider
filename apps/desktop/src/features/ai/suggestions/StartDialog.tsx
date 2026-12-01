@@ -12,7 +12,14 @@ import { ELEMENTS, suggestApi, type ElementId } from "./model";
 import { startSuggestRun } from "./run";
 import { closeSuggestStart, profileElements, runArgsOf, scopeOf, segmentsOf, useSuggestStart, type ScopeKind } from "./start";
 
-type Plan = { elements?: { entries?: number }[] };
+type Plan = { elements?: { entries?: number; urlIds?: number[] }[] };
+
+/** URLs (Vereinigung über die Elemente) und Einträge (Summe je Element) einer Planung. */
+export function planCounts(plan: Plan): { urls: number; entries: number } {
+  const els = plan.elements ?? [];
+  const urls = new Set(els.flatMap((e) => e.urlIds ?? []));
+  return { urls: urls.size, entries: els.reduce((n, e) => n + (e.entries ?? 0), 0) };
+}
 
 export function StartDialog() {
   const open = useSuggestStart((s) => s.open);
@@ -26,7 +33,7 @@ function OpenStartDialog() {
   const [segments, setSegments] = useState<{ id: number; name: string }[]>([]);
   const [kind, setKind] = useState<ScopeKind>(preset.scope);
   const [segment, setSegment] = useState<number | null>(null);
-  const [count, setCount] = useState<number | null>(null);
+  const [count, setCount] = useState<{ urls: number; entries: number } | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -44,13 +51,13 @@ function OpenStartDialog() {
 
   // Zahl der betroffenen Einträge: dieselbe Planung wie der Lauf (liest nur).
   useEffect(() => {
-    if (!elements?.length) { setCount(0); return; }
+    if (!elements?.length) { setCount({ urls: 0, entries: 0 }); return; }
     let alive = true;
     setCount(null);
     setPlanError(null);
     void client.invoke<Plan>("ai.suggestPlan", { tasks: args.tasks, elements: args.elements, scope: args.scope }).then(
-      (plan) => { if (alive) setCount((plan.elements ?? []).reduce((n, e) => n + (e.entries ?? 0), 0)); },
-      (e: unknown) => { if (alive) { setCount(0); setPlanError(t(toCmdError(e).messageKey)); } },
+      (plan) => { if (alive) setCount(planCounts(plan)); },
+      (e: unknown) => { if (alive) { setCount({ urls: 0, entries: 0 }); setPlanError(t(toCmdError(e).messageKey)); } },
     );
     return () => { alive = false; };
   }, [args]);
@@ -72,7 +79,7 @@ function OpenStartDialog() {
   };
 
   const next = () => {
-    if (!elements?.length || !count) return;
+    if (!elements?.length || !count?.entries) return;
     closeSuggestStart();
     void startSuggestRun(args);
   };
@@ -86,7 +93,7 @@ function OpenStartDialog() {
 
   return <Dialog title={t("ai-suggestions-start-title")} isOpen onOpenChange={(o) => { if (!o) closeSuggestStart(); }}
     footer={<DialogFooter okLabel={t("ai-suggestions-start-next")} cancelLabel={t("ai-suggestions-start-cancel")} onOk={next}
-      onCancel={closeSuggestStart} okDisabled={!elements?.length || !count} />}>
+      onCancel={closeSuggestStart} okDisabled={!elements?.length || !count?.entries} />}>
     <div className="os-ai-sugg-start" data-ai-suggest-start>
       <fieldset className="os-ai-sugg-start-elements">
         <legend>{t("ai-suggestions-start-elements")}</legend>
@@ -97,8 +104,8 @@ function OpenStartDialog() {
       <RadioGroup label={t("ai-suggestions-start-scope")} value={kind} onChange={(v) => setKind(v as ScopeKind)} options={scopeOptions} />
       {kind === "segment" && segments.length > 0 && <Select label={t("ai-suggestions-start-segment")} value={String(segment ?? segments[0]!.id)}
         onChange={(v) => setSegment(Number(v))} options={segments.map((s) => ({ value: String(s.id), label: s.name }))} />}
-      <p role="status" data-ai-suggest-count={count ?? ""}>
-        {count === null ? t("ai-suggestions-start-counting") : t("ai-suggestions-start-count", { count })}
+      <p role="status" data-ai-suggest-urls={count?.urls ?? ""} data-ai-suggest-entries={count?.entries ?? ""}>
+        {count === null ? t("ai-suggestions-start-counting") : t("ai-suggestions-start-count", { urls: count.urls, entries: count.entries })}
       </p>
       {planError && <p role="alert">{planError}</p>}
       <label className="os-ai-sugg-start-focus">

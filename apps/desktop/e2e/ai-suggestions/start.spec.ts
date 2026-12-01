@@ -99,7 +99,7 @@ test("Vorschläge erzeugen aus dem Tab: Dialog, Einwilligung, Kostenvoranschlag,
     await expect(dialog).toBeVisible();
     await dialog.getByText("All indexable", { exact: true }).click();
     await expect(dialog.getByRole("radio", { name: "All indexable" })).toBeChecked();
-    await expect(dialog.getByRole("status").filter({ hasText: /^\d+ entries$/ })).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole("status").filter({ hasText: /^\d+ URLs · \d+ entries$/ })).toBeVisible({ timeout: 15_000 });
     await axe(page, "[role='dialog']");
     await dialog.getByRole("button", { name: "Next" }).click();
     const consent = page.getByRole("dialog", { name: "Confirm data flow" });
@@ -130,8 +130,9 @@ test("Vorschläge erzeugen aus dem Tab: Dialog, Einwilligung, Kostenvoranschlag,
 // spec: AI-070 [M4]
 // spec: UI-004 [M4]
 // Tab „Page Titles“, sieben markierte URLs `/a/` … `/g/` (erste sieben Zeilen nach Address), Kontextmenü → Dialog im Tab
-// „AI Suggestions“ mit „markierte URLs (7)“ und „7 entries“; Abbrechen startet nichts. Mit Schalter aus kein Eintrag.
-test("Kontextmenü mit markierten URLs: Dialog mit „Selected URLs (7)“ und 7 Einträgen; Schalter aus ohne Eintrag", async ({ app }) => {
+// „AI Suggestions“ mit „markierte URLs (7)“ und „7 URLs · 14 entries“ (Title und Meta Description), nur Title „7 URLs · 7 entries“;
+// Abbrechen startet nichts. Mit Schalter aus kein Eintrag.
+test("Kontextmenü mit markierten URLs: Dialog mit „Selected URLs (7)“, 7 URLs und 7 bzw. 14 Einträgen; Schalter aus ohne Eintrag", async ({ app }) => {
   test.setTimeout(90_000);
   const { page } = app;
   await app.openTab("content", "Page Titles");
@@ -146,15 +147,17 @@ test("Kontextmenü mit markierten URLs: Dialog mit „Selected URLs (7)“ und 7
   const dialog = page.getByRole("dialog", { name: "Generate suggestions" });
   await expect(dialog).toBeVisible({ timeout: 15_000 });
   await expect(dialog.getByRole("radio", { name: "Selected URLs (7)" })).toBeChecked();
-  // Nur Title (das Profil der Fixture hat beide Elemente aktiv): sieben Einträge wie im Kriterium.
+  // Das Profil der Fixture hat Title und Meta Description aktiv: 7 URLs, 14 Einträge (URLs × Elemente); nur Title: 7 Einträge.
   await expect(dialog.getByRole("checkbox", { name: "Title" })).toBeChecked();
   const meta = dialog.getByRole("checkbox", { name: "Meta Description" });
-  if (await meta.isChecked()) await dialog.getByText("Meta Description", { exact: true }).click();
+  await expect(meta).toBeChecked();
+  await expect(dialog.getByText("7 URLs · 14 entries", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await dialog.getByText("Meta Description", { exact: true }).click();
   await expect(meta).not.toBeChecked();
-  await expect(dialog.getByText("7 entries", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(dialog.getByText("7 URLs · 7 entries", { exact: true })).toBeVisible({ timeout: 15_000 });
   await axe(page, "[role='dialog']");
   await language(page, "de");
-  await expect(page.getByRole("dialog", { name: "Vorschläge erzeugen" }).getByText("7 Einträge", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Vorschläge erzeugen" }).getByText("7 URLs · 7 Einträge", { exact: true })).toBeVisible();
   await axe(page, "[role='dialog']");
   await language(page, "en");
   await dialog.getByRole("button", { name: "Cancel" }).click();
