@@ -2,6 +2,7 @@
 //! Mock-Erweiterung prüfbar sind. Die Adapterteile sind in `adapter_anthropic.rs` und `adapter_openrouter.rs` geprüft.
 //! Aufgelöst durch M4-N01 (Teil 2, Auflage D3): gelöschte Platzhalter mit Ersatztest im Bericht
 //! `docs/plan/M4-reports/n01.md`; die übrigen warten auf das genannte Paket bzw. sind dort als Befund gemeldet.
+//! M4-U03-N1 (01.12.2026): Platzhalter des Kontostands gelöscht, Ersatztests im Bericht `docs/plan/M4-reports/u03.md`.
 
 // spec: AI-002
 // Im Batch-Modus (AI-016) laufen Aufgaben mit Modell C synchron. Daten: `AnthropicModel::runs_in_batch` (geprüft);
@@ -53,13 +54,4 @@ fn model_picker_shows_price_columns_and_greys_out_models_without_structured_outp
         .collect();
     assert_eq!(greyed, ["fx/plain-1", "fx/plain-2", "fx/plain-3"]);
     assert_eq!(models.iter().filter(|m| m.vision()).count(), 2);
-}
-
-// spec: AI-005
-// Kontostand im Dialog „KI-Anbieter“: `Limit Remaining 5.80`, `Limit Reset monthly`, Variante `Limit Remaining:
-// unbegrenzt`; nach einem endgültigen Kontingentfehler neu geladen. Daten: `KeyBalance`, `last_balance` (geprüft).
-#[test]
-#[ignore = "wartet auf M4-U03: Anzeige des Kontostands (Dialog API-Zugriff › KI, K4-58)"]
-fn balance_display_shows_limit_remaining_and_unlimited() {
-    panic!("Oberfläche des Kontostands (AI-009)");
 }

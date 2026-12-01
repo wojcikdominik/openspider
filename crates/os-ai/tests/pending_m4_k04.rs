@@ -3,38 +3,8 @@
 //! ist in `keys.rs`, `catalog_pricing.rs`, `catalog_resources.rs` und `model_choice.rs` geprüft. Aufgelöst durch
 //! M4-N01 (Teil 2, Auflage D3: gelöschte Platzhalter mit Ersatztest im Bericht `docs/plan/M4-reports/n01.md`) bzw.
 //! durch das im Grund genannte Paket.
-
-// spec: AI-009
-// Dialog „KI-Anbieter“: OpenRouter läuft durch denselben INTEG-001-Testsatz (fünf KI-Einträge), Anzeige „aus
-// Umgebungsvariable“, nach `Verbunden` Anzahl Modelle und (nur OpenRouter) Kontostand. Daten: `AiKeyStore::status`
-// mit `KeySource::Environment` (geprüft).
-#[test]
-#[ignore = "wartet auf M4-U03: Dialog KI-Anbieter mit Schlüsselfeldern und Verbinden (K4-58)"]
-fn provider_dialog_runs_integ_001_suite_for_openrouter_and_shows_env_source() {
-    panic!("Oberfläche des Dialogs KI-Anbieter (AI-009, INTEG-001)");
-}
-
-// spec: AI-009
-// Dateisystem-Scan nach `sk-TEST-AI-009` über Crawl-Datei, Profil, Protokoll (AI-014), Exporte, Logs und
-// Absturzberichte nach einem KI-Lauf → 0 Treffer. Geprüft sind bisher Debug-Ausgaben, Status, Fehlertexte und das
-// exportierte Aufgabenprofil.
-#[test]
-#[ignore = "wartet auf M4-U03: Schlüssel in der App hinterlegen, danach Dateisystem-Scan nach einem KI-Lauf"]
-fn no_key_in_any_file_after_an_ai_run() {
-    panic!("Volltextsuche nach sk-TEST-AI-009 im Datenverzeichnis nach einem Lauf");
-}
-
-// spec: AI-010 [M4]
-// Modell ohne Preis: Kostenschätzung zeigt „Preis unbekannt“, ein Lauf mit Budget startet die Aufgabe erst nach Eingabe
-// eines Preises; Hinweis „Preis möglicherweise veraltet“ im Kostenvoranschlag. M4-U03 (K4-59 (a)) baut Eingabe und
-// Hinweis (os-app `ai_accounts.rs`: `user_override_wins_persists_and_reset_removes_it`,
-// `stale_table_prices_are_marked_in_the_estimate_rows`); der Lauf der App übernimmt die Eingabe erst, wenn
-// `ai_run::run_env` die Preise aus `ai_accounts::price_lookup` nimmt (Datei außerhalb von U03, Bericht M4-U03).
-#[test]
-#[ignore = "wartet auf M4-U03: Lauf der App mit den Preisen aus dem Dialog KI-Anbieter › Preise (ai_run::run_env, Klärung beim Planer)"]
-fn unknown_and_stale_prices_in_the_estimate() {
-    panic!("Kostenvoranschlag mit unbekanntem und veraltetem Preis");
-}
+//! M4-U03-N1 (01.12.2026): drei Platzhalter mit Grund U03 gelöscht (Dialog, Dateisystem-Scan nach einem Lauf, Preis im
+//! Lauf), Ersatztests im Bericht `docs/plan/M4-reports/u03.md`.
 
 // spec: AI-010 [M4]
 // Ein gewähltes Modell, das in der Live-Liste fehlt, wird wie in INTEG-160 gemeldet („nicht mehr verfügbar“). Aufgelöst
