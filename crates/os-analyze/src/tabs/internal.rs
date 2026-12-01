@@ -388,6 +388,62 @@ pub fn rendering_column_source() -> Option<Box<dyn crate::defs::ColumnSource>> {
     Some(Box::new(RenderingColumns))
 }
 
+/// KI-Spalten des Tabs „Internal“ (M4-D02a): die Spalten der aktiven Seitenfragen (08 AI-036, gleiche Werte wie im Tab
+/// „AI Decisions“) und die Sperren je AI-Crawler-Kategorie (08 AI-121: `AI Search Bots Blocked`, `AI Training Bots
+/// Blocked`, `AI User Fetchers Blocked`, Lesefunktion `ai_search::access::INTERNAL_COLUMN_SQL` aus M4-S02).
+///
+/// Die AI-121-Spalten erscheinen, sobald die Crawl-Datei eine gespeicherte Auswertung trägt oder das Profil KI und den
+/// Teilschritt „AI Search“ der Crawl-Analyse einschaltet; ohne gespeicherte Auswertung bleiben sie leer und zeigen den
+/// Leerzustand des Teilschritts (UI-016). Mit Schalter „KI (Vorschau)“ aus entfernen die gemeinsamen Filter
+/// (`tabs::without_ai`, os-app `ai_preview::visible_tabs`) alle KI-Spalten ([`super::ai_decisions::is_ai_column`]).
+pub fn ai_column_source() -> Option<Box<dyn crate::defs::ColumnSource>> {
+    struct AiColumns;
+    fn blocked(on: bool) -> Vec<ColumnDef> {
+        if !on {
+            return Vec::new();
+        }
+        crate::ai_search::access::INTERNAL_COLUMN_SQL
+            .iter()
+            .map(|(key, sql)| {
+                ColumnDef::new(key, sql, ColumnKind::Text, true).with_needs(
+                    crate::defs::Needs::CrawlAnalysis(os_model::AnalysisStep::AiSearch),
+                )
+            })
+            .collect()
+    }
+    fn profile_on(cfg: &os_model::CrawlConfig) -> bool {
+        cfg.ai.enabled && cfg.analysis.ai_search
+    }
+    impl crate::defs::ColumnSource for AiColumns {
+        fn columns(&self, cfg: &os_model::CrawlConfig) -> Vec<ColumnDef> {
+            let mut out: Vec<ColumnDef> = super::ai_decisions::active(cfg)
+                .iter()
+                .flat_map(|q| super::ai_decisions::question_columns(q, true))
+                .collect();
+            out.extend(blocked(profile_on(cfg)));
+            out
+        }
+        fn columns_for_file(
+            &self,
+            cfg: &os_model::CrawlConfig,
+            file: &os_store::CrawlFile,
+        ) -> Vec<ColumnDef> {
+            let mut out: Vec<ColumnDef> = super::ai_decisions::active_for_file(cfg, file)
+                .iter()
+                .flat_map(|q| super::ai_decisions::question_columns(q, true))
+                .collect();
+            let stored = file
+                .get_meta(crate::ai_search::access::META_KEY)
+                .ok()
+                .flatten()
+                .is_some();
+            out.extend(blocked(stored || profile_on(cfg)));
+            out
+        }
+    }
+    Some(Box::new(AiColumns))
+}
+
 #[cfg(test)]
 mod rendering_tests {
     use crate as os_analyze;

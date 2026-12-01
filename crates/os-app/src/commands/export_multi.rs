@@ -236,9 +236,10 @@ fn multi<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult
                                         .as_ref()
                                         .map_or(args.single_workbook, |p| p.single_workbook),
                                 };
-                                let tabs = super::ai_preview::visible_tabs(
-                                    preview,
-                                    os_analyze::tabs::configured_for_file(&session.config, file),
+                                let tabs = os_analyze::tabs::configured_for_switch(
+                                    &session.config,
+                                    Some(file),
+                                    preview.is_on(),
                                 );
                                 os_export::pipeline::export_batch_in(
                                     &tabs,

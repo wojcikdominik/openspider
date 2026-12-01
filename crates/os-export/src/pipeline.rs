@@ -862,7 +862,8 @@ impl AiTabs {
 
     /// Die konfigurierten Tabs der Crawl-Datei mit dieser Option.
     pub fn tabs_for(self, cfg: &CrawlConfig, file: &CrawlFile) -> Vec<TabDef> {
-        self.apply(os_analyze::tabs::configured_for_file(cfg, file))
+        // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+        os_analyze::tabs::configured_for_switch(cfg, Some(file), self == AiTabs::Show)
     }
 }
 

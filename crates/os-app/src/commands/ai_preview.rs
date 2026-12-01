@@ -57,7 +57,10 @@ pub fn visible_tabs(switch: PreviewSwitch, tabs: Vec<TabDef>) -> Vec<TabDef> {
     if switch.is_on() {
         return tabs;
     }
-    tabs.into_iter().filter(|t| !is_ai_tab(t.id)).collect()
+    let mut tabs: Vec<TabDef> = tabs.into_iter().filter(|t| !is_ai_tab(t.id)).collect();
+    // M4-D02a (additiv, E3): auch die KI-Spalten anderer Tabs (Internal: AI-036, AI-121).
+    os_analyze::tabs::ai_decisions::strip_ai_columns(&mut tabs);
+    tabs
 }
 
 /// Ob ein Name (Tab, Export, Report, Kennzahl) bei diesem Schalter angezeigt wird.

@@ -76,11 +76,8 @@ fn list(ctx: &ToolContext, args: Value, ai: bool) -> Result<ToolOutput, ToolErro
     // 05 UI-004, Nachtrag 29.11.2026 (K4-89): ohne Schalter „KI (Vorschau)“ – beim Start (`ListCatalogWithoutAi`) oder
     // beim Aufruf (`ToolContext::ai_preview`) – kennt das Werkzeug die KI-Tabs nicht, auch nicht in Fehlermeldungen.
     let ai = ai && (ctx.ai_preview)().is_on();
-    let tabs = match &crawl {
-        Some(c) => tabs::configured_for_file(&cfg, &c.file),
-        None => tabs::configured(&cfg),
-    };
-    let tabs = if ai { tabs } else { tabs::without_ai(tabs) };
+    // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+    let tabs = tabs::configured_for_switch(&cfg, crawl.as_ref().map(|c| &c.file), ai);
     let tab_arg = opt_str(&args, "tab")?;
     let tab = tab_arg
         .map(|name| {

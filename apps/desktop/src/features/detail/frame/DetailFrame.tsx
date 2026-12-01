@@ -1,5 +1,6 @@
 import { ComparisonDetail } from "../../compare/ComparisonDetail";
 import { useComparison } from "../../compare/model";
+import { useAiPreview } from "../../ai/preview";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { RegionBoundary } from "../../../app/ErrorBoundary";
 import { config } from "../../../ipc/config";
@@ -30,7 +31,7 @@ import { DetailEmpty, DetailError } from "./Feedback";
 import { useDetailPreferences } from "./preferences";
 import { DETAIL_BACK_EVENT, DETAIL_SHOW_TAB_EVENT, requestNavigation, useDetailSelection } from "./selection";
 import { requestBrowser } from "./browser";
-import { DETAIL_TABS, type DetailActions, type DetailPanelProps, type DetailPlugin, type DetailSelection, type DetailTabId } from "./types";
+import { AI_DETAIL_TABS, ALL_DETAIL_TABS, type DetailActions, type DetailPanelProps, type DetailPlugin, type DetailSelection, type DetailTabId } from "./types";
 import "../../shell/tabbar.css";
 import "./detail.css";
 
@@ -62,6 +63,7 @@ function RegularDetailFrame(props: DetailFrameProps) {
   // Avoid rebuilding all retained grids for every new CrawlStatus object.
   const crawlId = useSession(s => s.crawl?.crawlId);
   const crawlMode = useSession(s => s.crawl?.mode);
+  const aiOn = useAiPreview();
   const [active, setActive] = useState<DetailTabId>("urlDetails"); const [error, setError] = useState<unknown>();
   const [showCrawlPath, setShowCrawlPath] = useState(false);
   const [features, setFeatures] = useState({ rendering: false, htmlStored: false, storeUncrawlable: false, positions: DEFAULT_POSITIONS });
@@ -76,7 +78,7 @@ function RegularDetailFrame(props: DetailFrameProps) {
   useEffect(() => {
     const show = (event: Event) => {
       const tab = (event as CustomEvent<{ tab?: string }>).detail?.tab as DetailTabId | undefined;
-      if (!tab || !DETAIL_TABS.includes(tab)) return;
+      if (!tab || !ALL_DETAIL_TABS.includes(tab)) return;
       setActive(tab); setShowCrawlPath(false);
       if (preferencesRef.current.hidden.includes(tab)) savePreferencesRef.current({ ...preferencesRef.current, hidden: preferencesRef.current.hidden.filter(id => id !== tab) });
     };
@@ -104,7 +106,7 @@ function RegularDetailFrame(props: DetailFrameProps) {
   const panels = { ...PANELS };
   for (const plugin of [...Object.values(extensionModules).flatMap(m => m.detailTab ? [m.detailTab] : []), ...(props.plugins ?? [])]) panels[plugin.id] = plugin.Component;
   if (selection.topTab === "Hreflang") panels.urlDetails = Hreflang;
-  const tab = preferences.hidden.includes(active) ? "urlDetails" : active;
+  const tab = preferences.hidden.includes(active) || (!aiOn && (AI_DETAIL_TABS as readonly string[]).includes(active)) ? "urlDetails" : active;
   // Retain only visited, bounded table panels for the current selection. Changing the
   // selection/crawl releases every old handle. Hidden panels do not poll for updates.
   const retentionKey = JSON.stringify([selection.crawlId ?? crawlId, selection.urlIds, selection.focus, selection.topTab]);
@@ -125,9 +127,11 @@ function RegularDetailFrame(props: DetailFrameProps) {
   const panelProps: DetailPanelProps = useMemo(() => ({ selection: effectiveSelection, actions, rendering, htmlStored, storeUncrawlable, positions, listMode }),
     [effectiveSelection, actions, rendering, htmlStored, storeUncrawlable, positions, listMode]);
   const [configure, setConfigure] = useState(false);
-  const layout = { order: preferences.order, hidden: preferences.hidden, mandatory: "urlDetails" };
+  // M4-D02a (AI-039): KI-Abschnitte nur mit Schalter „KI (Vorschau)“ (E-2 b).
+  const order: DetailTabId[] = aiOn ? [...preferences.order, ...AI_DETAIL_TABS.filter(id => !preferences.order.includes(id))] : preferences.order;
+  const layout = { order, hidden: preferences.hidden, mandatory: "urlDetails" };
   const reset = () => { if (!loaded) return; savePreferences({ order: [], hidden: [] }); setActive("urlDetails"); };
-  const tabs = preferences.order.filter(id => !preferences.hidden.includes(id)).map(id => ({ id, label: t(`detail-tab-${id}`) }));
+  const tabs = order.filter(id => !preferences.hidden.includes(id)).map(id => ({ id, label: t(`detail-tab-${id}`) }));
   const selected = selection.urlIds.length > 0 && selection.related !== false;
   const multiFocus = selection.urlIds.length > 1 && !UNION_TABS.has(tab) && !(tab === "urlDetails" && selection.topTab === "Hreflang");
   return <section className="os-detail" role="region" aria-label={t("detail-region")} onKeyDown={event => {

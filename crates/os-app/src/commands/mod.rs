@@ -12,6 +12,8 @@ pub mod ai_catalog;
 pub mod ai_consent;
 /// KI-Kosten: Statusleistenfeld und Kostenvoranschlag (M4-U01).
 pub mod ai_cost;
+// M4-D02a (additiv, E3): Ergebnisse der Decision-Fragen (Prüfungen über die ganze Kette, Schwellwertregel).
+pub mod ai_decisions;
 /// Schalter „KI (Vorschau)“ in der Service-Schicht (M4-F02).
 pub mod ai_preview;
 /// Fragen-Oberfläche: Bibliotheksdialog und Fragen-Editor (M4-D06, AI-030/AI-031).

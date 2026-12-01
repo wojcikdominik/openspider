@@ -22,6 +22,79 @@ pub struct AiConfig {
     /// Option „KI-Eingaben speichern“ (08 AI-032, Nachtrag K4-24; M4-D05): Standard an, wirkt nur mit Schalter
     /// „KI (Vorschau)“; die Engine legt dann je interner HTML-Seite mit Status 200 die aufbereiteten Eingaben ab.
     pub store_inputs: DefaultOn,
+    /// Schwellwerte je Frage-`id` (08 AI-037 „Teil von Profil und Crawl-Datei“, Klärung K4-72; M4-D02a): Vorrang vor
+    /// `thresholds` der Definition, auch für Systemfragen (deren Definition nicht im Profil steht). Fehlende Felder
+    /// gelten aus der Definition bzw. den Standardwerten aus AI-037. Leer wird nicht geschrieben.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub thresholds: BTreeMap<String, QuestionThresholds>,
+}
+
+/// Schwellwerte einer Frage im Profil (08 AI-037; M4-D02a). Jedes Feld ist optional; ein fehlendes Feld lässt den Wert
+/// der Definition bzw. den Standardwert gelten.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct QuestionThresholds {
+    /// `predicate`: `<Q> = true` bei Wahrscheinlichkeit ≥ `true_at` (Standard 0,5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub true_at: Option<f64>,
+    /// `predicate`: Unsicherheitsband `[von, bis)` (Standard `[0.35, 0.65]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uncertain: Option<[f64; 2]>,
+    /// `choice` (und `score`): `Low Confidence` bei Konfidenz < Wert (Standard 0,6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub low_confidence_below: Option<f64>,
+    /// `score`: Filter `Below Threshold` bei Score < Wert (ohne Wert kein Filter).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub below: Option<f64>,
+}
+
+impl AiConfig {
+    /// Prüfung der Schwellwerte je Frage (08 AI-037; Klärung K4-103, Entscheidung des Orchestrators 01.12.2026; M4-D02a-N2
+    /// B-6): `true_at`, die Grenzen von `uncertain` und `low_confidence_below` sind Zahlen von 0 bis 1 (einschließlich), das
+    /// Band braucht `von ≤ bis`; `below` ist eine Score-Grenze (Level-Index, AI-052 z. B. 1,5) und muss eine endliche Zahl
+    /// ≥ 0 sein. Je Verstoß Feldpfad (`ai.thresholds.<id>.<feld>`) und Meldung (deutsch).
+    pub fn threshold_issues(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let unit = |v: f64| v.is_finite() && (0.0..=1.0).contains(&v);
+        for (id, t) in &self.thresholds {
+            let path = |field: &str| format!("ai.thresholds.{id}.{field}");
+            if let Some(v) = t.true_at {
+                if !unit(v) {
+                    out.push((
+                        path("true_at"),
+                        format!("muss zwischen 0 und 1 liegen (ist {v})"),
+                    ));
+                }
+            }
+            if let Some([lo, hi]) = t.uncertain {
+                if !unit(lo) || !unit(hi) {
+                    out.push((
+                        path("uncertain"),
+                        format!("Grenzen müssen zwischen 0 und 1 liegen (ist [{lo}, {hi}])"),
+                    ));
+                } else if lo > hi {
+                    out.push((
+                        path("uncertain"),
+                        format!("„von“ darf nicht größer als „bis“ sein (ist [{lo}, {hi}])"),
+                    ));
+                }
+            }
+            if let Some(v) = t.low_confidence_below {
+                if !unit(v) {
+                    out.push((
+                        path("low_confidence_below"),
+                        format!("muss zwischen 0 und 1 liegen (ist {v})"),
+                    ));
+                }
+            }
+            if let Some(v) = t.below {
+                if !(v.is_finite() && v >= 0.0) {
+                    out.push((path("below"), format!("muss eine Zahl ≥ 0 sein (ist {v})")));
+                }
+            }
+        }
+        out
+    }
 }
 
 /// Wahrheitswert mit Standard „an“ (für additive Profiloptionen, deren Standard nicht `false` ist; M4-D05).
@@ -371,5 +444,86 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
         assert!(upgraded.contains("[ai]"));
         assert!(upgraded.contains("[embeddings]"));
         assert_eq!(CrawlConfig::load_str(&upgraded).unwrap().config, old);
+    }
+
+    // spec: AI-037 [M4]
+    // K4-103 (M4-D02a-N2): Schwellwerte 0–1 einschließlich, Band „von ≤ bis“; ungültige Werte → Feldfehler am Feld,
+    // gültige Grenzwerte (0, 1, gleiches Band) ohne Fehler.
+    #[test]
+    fn invalid_thresholds_are_field_errors() {
+        let mut cfg = CrawlConfig::default();
+        let set = |cfg: &mut CrawlConfig, t: QuestionThresholds| {
+            cfg.ai.thresholds.insert("q".into(), t);
+        };
+        set(
+            &mut cfg,
+            QuestionThresholds {
+                true_at: Some(1.0),
+                uncertain: Some([0.0, 0.0]),
+                low_confidence_below: Some(0.0),
+                below: Some(1.5),
+            },
+        );
+        assert!(cfg.ai.threshold_issues().is_empty());
+        assert!(!cfg
+            .validate()
+            .errors
+            .iter()
+            .any(|e| e.path.starts_with("ai.thresholds")));
+        for (t, field) in [
+            (
+                QuestionThresholds {
+                    true_at: Some(1.5),
+                    ..Default::default()
+                },
+                "true_at",
+            ),
+            (
+                QuestionThresholds {
+                    true_at: Some(-0.1),
+                    ..Default::default()
+                },
+                "true_at",
+            ),
+            (
+                QuestionThresholds {
+                    uncertain: Some([0.7, 0.3]),
+                    ..Default::default()
+                },
+                "uncertain",
+            ),
+            (
+                QuestionThresholds {
+                    uncertain: Some([0.2, 1.2]),
+                    ..Default::default()
+                },
+                "uncertain",
+            ),
+            (
+                QuestionThresholds {
+                    low_confidence_below: Some(2.0),
+                    ..Default::default()
+                },
+                "low_confidence_below",
+            ),
+            (
+                QuestionThresholds {
+                    below: Some(-1.0),
+                    ..Default::default()
+                },
+                "below",
+            ),
+        ] {
+            set(&mut cfg, t);
+            let report = cfg.validate();
+            assert!(
+                report
+                    .errors
+                    .iter()
+                    .any(|e| e.path == format!("ai.thresholds.q.{field}")),
+                "{field}: {:?}",
+                report.errors
+            );
+        }
     }
 }

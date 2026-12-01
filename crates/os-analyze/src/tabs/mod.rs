@@ -190,6 +190,10 @@ pub fn column_sources() -> Vec<(&'static str, Box<dyn ColumnSource>)> {
     add("Structured Data", structured_data::column_source());
     add("Internal", internal_crawl::column_source());
     add("Internal", internal::rendering_column_source());
+    // M4-D02a (additiv, E3): Fragenspalten und Filter des Tabs „AI Decisions“ (AI-036, AI-037), KI-Spalten in Internal
+    // (AI-036, AI-121).
+    add("AI Decisions", ai_decisions::column_source());
+    add("Internal", internal::ai_column_source());
     add("PageSpeed", pagespeed::column_source());
     add("Mobile", mobile::column_source());
     #[cfg(feature = "testing")]
@@ -1125,9 +1129,30 @@ pub fn filter_default_sort(tab_id: &str, filter_id: &str) -> Option<Vec<SortKey>
 /// Schalter „KI (Vorschau)“ (05 UI-004, Nachtrag 29.11.2026, Klärung K4-89): ohne diese Tabs fehlen auch ihre Filter,
 /// Zähler und Issues. Die Daten in der Crawl-Datei bleiben unverändert; den Schalter kennt der Aufrufer.
 pub fn without_ai(tabs: Vec<TabDef>) -> Vec<TabDef> {
-    tabs.into_iter()
+    let mut tabs: Vec<TabDef> = tabs
+        .into_iter()
         .filter(|t| !crate::compare::is_ai_task_tab(t.id))
-        .collect()
+        .collect();
+    // M4-D02a (additiv, E3): auch die KI-Spalten anderer Tabs (Internal: AI-036, AI-121).
+    ai_decisions::strip_ai_columns(&mut tabs);
+    tabs
+}
+
+/// **Die eine Stelle für „alle Tabs und Spalten bei diesem Schalterstand“** (05 UI-004, K4-89; 08 AI-039 Nachtrag K4-101;
+/// M4-D02a-N2): das konfigurierte Register (mit Datei: auch dateiabhängige Spalten) und bei ausgeschaltetem Schalter
+/// „KI (Vorschau)“ ([`without_ai`]) ohne KI-Tabs und ohne KI-Spalten anderer Tabs. Jeder Ausgabeweg, der Tabs, Spalten,
+/// „alle Spalten“ oder Standardspalten bildet (Raster, Exporte, CLI, MCP, Vergleich), holt sein Register hier.
+pub fn configured_for_switch(
+    cfg: &os_model::CrawlConfig,
+    file: Option<&os_store::CrawlFile>,
+    ai_on: bool,
+) -> Vec<TabDef> {
+    let tabs = configure(cfg, file);
+    if ai_on {
+        tabs
+    } else {
+        without_ai(tabs)
+    }
 }
 
 /// Registry mit den konfigurierten Spalten und Filtern (OUT-009, INTEG-020).

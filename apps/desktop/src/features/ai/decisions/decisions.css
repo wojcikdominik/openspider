@@ -1,0 +1,11 @@
+.os-ai-decisions-host { display:flex; flex-direction:column; gap:var(--os-size-8); padding:var(--os-size-8); overflow:auto; }
+.os-ai-decisions { display:flex; flex-direction:column; gap:var(--os-size-8); }
+.os-ai-decisions-question { border:var(--os-line) solid var(--os-border); border-radius:var(--os-radius); padding:var(--os-size-8); }
+.os-ai-decisions-threshold { display:grid; grid-template-columns:minmax(var(--os-size-120), 1fr) minmax(var(--os-size-96), 2fr) var(--os-size-88); gap:var(--os-size-8); align-items:center; }
+.os-ai-decisions-help { color:var(--os-text-muted); margin:0; }
+.os-ai-decisions-outdated, .os-ai-decisions-notices { margin:0; }
+.os-ai-decisions-bars { display:flex; flex-direction:column; gap:var(--os-size-4); }
+.os-ai-decisions-bar { display:grid; grid-template-columns:minmax(var(--os-size-96), 1fr) 3fr var(--os-size-56); gap:var(--os-size-8); align-items:center; }
+.os-ai-decisions-bar-track { height:var(--os-size-8); background:var(--os-bg-hover); border-radius:var(--os-radius); overflow:hidden; }
+.os-ai-decisions-bar-fill { height:100%; background:var(--os-accent); }
+.os-ai-decisions-field-error { grid-column:1 / -1; margin:0; color:var(--os-badge-danger); }

@@ -1230,9 +1230,13 @@ fn run_export(
                 workbook: None,
                 skipped: Vec::new(),
             };
-            let info = os_export::tab_export::export_tab_with_writer_options(
-                file, cfg, &query, out, format, true, &mut ctx, &opts,
-            )
+            // M4-D02a-N2 (K4-89, K4-101): Tabs und Spalten des Schalterstands aus der gemeinsamen Stelle.
+            let info = os_export::pipeline::snapshot(file, || {
+                let tabs = ai_tabs.tabs_for(cfg, file);
+                os_export::tab_export::export_tab_with_writer_options_in(
+                    &tabs, file, cfg, &query, out, format, true, &mut ctx, &opts,
+                )
+            })
             .map_err(|e| e.to_string())?;
             if let Some(info) = info {
                 report_file(rep, &info);

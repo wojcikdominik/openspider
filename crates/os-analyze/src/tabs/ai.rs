@@ -21,8 +21,8 @@ mod tests {
             let id = entry["id"].as_str().unwrap();
             let tab = tabs.iter().find(|t| t.id == id).unwrap();
             // Von Fachpaketen umgesetzte KI-Tabs sind keine Stubs mehr (M4-V01: AI Suggestions; M4-S02b: AI Search,
-            // dort nur die vier llms.txt-Filter, die übrigen bleiben Platzhalter).
-            let implemented = ["AI Suggestions", "AI Search"].contains(&id);
+            // dort nur die vier llms.txt-Filter, die übrigen bleiben Platzhalter; M4-D02a: AI Decisions, E20).
+            let implemented = ["AI Suggestions", "AI Search", "AI Decisions"].contains(&id);
             if !implemented {
                 assert_eq!(tab.population, "0");
             }

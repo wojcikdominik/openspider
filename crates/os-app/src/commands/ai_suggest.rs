@@ -103,20 +103,12 @@ fn answer_text(v: &Value) -> Option<String> {
 /// Standardwert von `true_at` einer `predicate`-Frage (08 AI-037; AI-030, Nachtrag K4-45: fehlt `thresholds`).
 pub const DEFAULT_TRUE_AT: f64 = 0.5;
 
-/// `true_at` der **aktiven** Definition der Frage `question_id` (Systemfrage bzw. Profilfrage nach
-/// `os_ai::run::items::active_questions`, 08 AI-031 Nachtrag K4-63), sonst [`DEFAULT_TRUE_AT`] – auch, wenn die Frage
-/// nicht aktiv ist oder `thresholds.true_at` fehlt (08 AI-037, AI-030 Nachtrag K4-45). Nicht aus der Kopie in
-/// `ai_questions`: Schwellwertänderungen erhöhen die Version nicht (AI-031; 08 AI-070, Nachtrag 29.11.2026, K4-61).
-/// Die Schwellwertquelle stellt M4-D02a auf seine Lesefunktion um (K4-72).
+/// `true_at` der Frage `question_id` für den Standard-Geltungsbereich (08 AI-070, Nachtrag 29.11.2026, K4-61) aus der
+/// gemeinsamen Lesefunktion der Ergebnisse (`os_ai::decisions::results::true_at`, M4-D02a, K4-72): Profileintrag
+/// `ai.thresholds.<id>` (auch für Systemfragen) vor `thresholds` der **aktiven** Definition vor [`DEFAULT_TRUE_AT`].
+/// Nicht aus der Kopie in `ai_questions`: Schwellwertänderungen erhöhen die Version nicht (AI-031).
 pub fn mismatch_true_at(cfg: &CrawlConfig, question_id: &str) -> f64 {
-    let (active, _) = os_ai::run::items::active_questions(cfg, &[question_id.to_string()]);
-    active
-        .iter()
-        .find(|q| q.def.id == question_id)
-        .and_then(|q| q.def.thresholds.as_ref())
-        .and_then(|t| t.get("true_at"))
-        .and_then(Value::as_f64)
-        .unwrap_or(DEFAULT_TRUE_AT)
+    os_ai::decisions::results::true_at(cfg, question_id)
 }
 
 /// Antwort ist nach AI-037 `false`: Prädikat-Antwort der Engine `{"type": "predicate", "probability": p}`

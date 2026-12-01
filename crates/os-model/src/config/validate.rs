@@ -920,6 +920,10 @@ impl CrawlConfig {
         for (path, msg) in self.ai.suggestions.issues() {
             bad(rep, path, msg);
         }
+        // 08 AI-037, Klärung K4-103 (M4-D02a-N2): Schwellwerte je Frage im Profil.
+        for (path, msg) in self.ai.threshold_issues() {
+            bad(rep, path, msg);
+        }
     }
 }
 
