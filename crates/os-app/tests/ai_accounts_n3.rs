@@ -1,8 +1,8 @@
 //! M4-U03-N3 (Befund B-1 der Abnahme): Ein Anbieter spiegelt den gesendeten Schlüssel in seiner Fehlermeldung zurück. Die
 //! KI-Konten dürfen ihn auf keinem Weg nach außen geben (Antwort von `ai.accountsTest`/`ai.accountsList`, `Debug`, Dateien
-//! und Logs im Einstellungsordner). Dazu: Kann ein gespiegelter Schlüssel im KI-Lauf in der Crawl-Datei landen? (Nur
-//! Befund, keine Änderung am Laufrahmen.) Lokaler Echo-Server auf Loopback statt ai-mock, weil ai-mock keine Schlüssel
-//! spiegelt; nur erkennbare Testwerte (`sk-TEST-…`).
+//! und Logs im Einstellungsordner). Dazu: Ein gespiegelter Schlüssel darf im KI-Lauf nicht in die Crawl-Datei gelangen
+//! (Klärung K4-102, behoben mit `fix/ai-key-echo`). Lokaler Echo-Server auf Loopback statt ai-mock, weil ai-mock keine
+//! Schlüssel spiegelt; nur erkennbare Testwerte (`sk-TEST-…`).
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
 #[path = "ai_run_support.rs"]
 mod run;
@@ -284,12 +284,12 @@ fn profile() -> CrawlConfig {
 }
 
 // spec: AI-009 [M4]
-// Befund B-1, Teil 3 (nur Befund, keine Änderung am Laufrahmen): Im KI-Lauf antwortet der Anbieter auf jeden Request mit 401
-// und spiegelt den Schlüssel. Geprüft wird, ob er in Crawl-Datei (samt WAL: `ai_answers`, Protokoll `ai_requests`, Status
-// der Einträge) oder im Einstellungsordner landet. Ergebnis 01.12.2026: **ja** – der Status der Einträge lautet
-// `Error: 401 <Meldung des Anbieters>` mit dem Schlüssel im Klartext; außerdem endet der Lauf nicht (nach zehn 401 bleiben
-// die übrigen Einträge `Pending`). Bericht M4-U03 (N3). Der Test prüft das Soll und ist bis zur Entscheidung ignoriert;
-// der Lauf wird nach höchstens 60 s abgebrochen (Wartepunkt, kein Zeitbudget).
+// Befund B-1, Teil 3 (Klärung K4-102; 08 AI-020, Nachtrag 01.12.2026): Im KI-Lauf antwortet der Anbieter auf jeden
+// Request mit 401 und spiegelt den Schlüssel. Soll: Er landet weder in der Crawl-Datei (samt WAL: `ai_answers`, Protokoll
+// `ai_requests`, Status der Einträge) noch im Einstellungsordner; der Status lautet `Error: 401 <Meldung des Anbieters>`
+// mit maskiertem Schlüssel. Befund 01.12.2026 vor dem Fix: Schlüssel im Klartext im Status, Lauf endete nicht (K4-54).
+// Behoben mit `fix/ai-key-echo` (Maskierung in den Adaptern, Lauf endet nach der ersten 401-Antwort); Bericht
+// `fix-ai-key-echo.md`. Der Lauf wird nach höchstens 60 s abgebrochen (Wartepunkt, kein Zeitbudget).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_key_echoed_during_an_ai_run_does_not_reach_the_crawl_file() {
     let echo = Echo::start().await;
