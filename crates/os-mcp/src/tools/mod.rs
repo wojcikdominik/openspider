@@ -270,10 +270,8 @@ mod m4_tests {
                 assert!(on.iter().any(|n| n == tool.name()), "{}", tool.name());
             }
         }
-        assert_eq!(
-            PreviewSwitch::from_settings(&os_model::settings::AppSettings::default()),
-            PreviewSwitch::OFF
-        );
+        // Die Standardstellung des Schalters prüft `os-model` (`config::ai`); sie ändert sich mit K4-19 (an) und ist
+        // für die Werkzeugliste nach PLUGIN-N1 ohne Belang.
     }
     // spec: AI-001
     // spec: AGENT-030

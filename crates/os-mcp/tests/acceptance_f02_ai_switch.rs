@@ -139,8 +139,10 @@ fn switch_off_by_default_hides_the_four_ai_tools_even_with_cost_allowed() {
 fn switch_on_and_off_list_the_same_tools_without_the_four_placeholders() {
     let on_home = home_with(Some(true));
     let off_home = home_with(Some(false));
-    let on = tool_names(&session(on_home.path(), &["--allow", "cost"], &[])[&2]);
-    let off = tool_names(&session(off_home.path(), &["--allow", "cost"], &[])[&2]);
+    // Volle Freigabe aller Klassen, damit die ganze Liste sichtbar ist.
+    let all = ["--allow", "crawl,write,cost"];
+    let on = tool_names(&session(on_home.path(), &all, &[])[&2]);
+    let off = tool_names(&session(off_home.path(), &all, &[])[&2]);
     for tool in AI_TOOLS {
         assert!(
             !on.iter().any(|n| n == tool),
