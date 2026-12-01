@@ -7,6 +7,7 @@
 //!   Installation, die Kosten rechnen mit dem eingegebenen Preis (`Price Source = user`).
 //! - AI-009 (Vorrang Sitzung): ein nur für die Sitzung hinterlegter Schlüssel („merken“ aus) erreicht den Lauf.
 //! - AI-009: nach dem Lauf steht der Schlüssel in keiner Datei (Crawl-Datei, Einstellungsordner, Logs).
+//!
 //! K4-100 (erneuter Start auf derselben Datei) gehört nicht zu U03 und wird hier nicht geprüft.
 // acceptance: independent
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
