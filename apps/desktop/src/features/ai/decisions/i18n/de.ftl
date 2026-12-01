@@ -19,3 +19,6 @@ detail-ai-decisions-model = Modell
 detail-ai-decisions-version = Version
 detail-ai-decisions-distribution = Verteilung { $name }
 detail-ai-decisions-empty = Für diese URL liegen keine KI-Entscheidungen vor.
+ai-decisions-invalid-unit = Wert muss zwischen 0 und 1 liegen.
+ai-decisions-invalid-band = „Unsicher von“ darf nicht größer als „unsicher bis unter“ sein.
+ai-decisions-invalid-below = Wert muss eine Zahl ab 0 sein.

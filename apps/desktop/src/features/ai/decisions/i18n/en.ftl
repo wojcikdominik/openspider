@@ -19,3 +19,6 @@ detail-ai-decisions-model = Model
 detail-ai-decisions-version = Version
 detail-ai-decisions-distribution = Distribution { $name }
 detail-ai-decisions-empty = There are no AI decisions for this URL.
+ai-decisions-invalid-unit = Value must be between 0 and 1.
+ai-decisions-invalid-band = “Uncertain from” must not be greater than “uncertain below”.
+ai-decisions-invalid-below = Value must be a number of 0 or more.
