@@ -225,7 +225,7 @@ Then just ask your agent, for example:
 
 > *“List my OpenSpider crawls, show the overview of the latest one and explain the five most important issues with example URLs.”*
 
-Read tools: `list_crawls`, `crawl_overview`, `list_issues`, `query_urls`, `url_details`. With the crawl permission an agent can also use `start_crawl`, `crawl_status`, `pause_crawl`, `resume_crawl` and `stop_crawl`. A Claude Code plugin with slash commands (`/openspider-audit`, `/openspider-compare`, `/openspider-issues`) and a skill follow in the next milestone.
+Read tools: `list_crawls`, `crawl_overview`, `list_issues`, `query_urls`, `url_details`. With the crawl permission an agent can also use `start_crawl`, `crawl_status`, `pause_crawl`, `resume_crawl` and `stop_crawl`. For Claude there is also a plugin with skills for audits, issue triage, crawl comparisons and crawl monitoring plus the slash commands `/openspider:openspider-audit`, `/openspider:openspider-compare` and `/openspider:openspider-issues`; see the [plugin README](integrations/claude-plugin/README.md) for installation and for what the plugin runs, reads and sends.
 
 ## Your crawl is a database
 
