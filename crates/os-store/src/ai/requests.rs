@@ -604,7 +604,8 @@ pub fn latest_over_reservation(conn: &Connection) -> Result<Option<u64>, StoreEr
 
 /// Bedingung der Ansicht: Aufgabe, Modell und Status exakt; Zeitraum `[from, to]` als Präfixvergleich mit dem
 /// Zeitstempel, damit ein Tag (`2026-11-24`) ebenso wie ein voller Zeitpunkt als einschließende Grenze gilt.
-const VIEW_WHERE: &str = "(?1 IS NULL OR r.task = ?1) AND (?2 IS NULL OR r.model = ?2) AND (?3 IS NULL OR r.status = ?3)
+const VIEW_WHERE: &str =
+    "(?1 IS NULL OR r.task = ?1) AND (?2 IS NULL OR r.model = ?2) AND (?3 IS NULL OR r.status = ?3)
      AND (?4 IS NULL OR substr(r.timestamp, 1, length(?4)) >= ?4)
      AND (?5 IS NULL OR substr(r.timestamp, 1, length(?5)) <= ?5)";
 
@@ -719,7 +720,12 @@ pub fn filter_values(conn: &Connection) -> Result<FilterValues, StoreError> {
     let (first, last) = conn.query_row(
         "SELECT min(timestamp), max(timestamp) FROM ai_requests",
         [],
-        |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+        |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+            ))
+        },
     )?;
     Ok(FilterValues {
         tasks: distinct("task")?,

@@ -10,10 +10,10 @@ pub mod ai_catalog;
 pub mod ai_consent;
 /// KI-Kosten: Statusleistenfeld und Kostenvoranschlag (M4-U01).
 pub mod ai_cost;
-/// Schalter „KI (Vorschau)“ in der Service-Schicht (M4-F02).
-pub mod ai_preview;
 /// Ansicht „KI-Protokoll“ und KI-Cache: `ai.costLog`, `ai.cacheImport`, `ai.cacheClear` (M4-U02).
 pub mod ai_log;
+/// Schalter „KI (Vorschau)“ in der Service-Schicht (M4-F02).
+pub mod ai_preview;
 /// KI-Lauf der Decision-Fragen: `ai.decisionsRun`, KI-Warteschlange der App, Schätzer (M4-D05).
 pub mod ai_run;
 /// KI-Suche: robots.txt je AI-Crawler und llms.txt (M4-S02, AI-121/AI-123).

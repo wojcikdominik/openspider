@@ -12,7 +12,10 @@ use serde_json::{json, Value};
 use support::*;
 
 async fn stats(app: &App) -> Value {
-    call(app, "ai.costLog", Value::Null).await.expect("ai.costLog")["cache"].clone()
+    call(app, "ai.costLog", Value::Null)
+        .await
+        .expect("ai.costLog")["cache"]
+        .clone()
 }
 
 fn entries(path: &std::path::Path) -> u64 {
@@ -43,7 +46,11 @@ async fn cache_statistics_are_part_of_the_log_view() {
     open_in(&app, &empty);
     let s = stats(&app).await;
     assert_eq!(
-        (s["hits"].clone(), s["entries"].clone(), s["sizeBytes"].clone()),
+        (
+            s["hits"].clone(),
+            s["entries"].clone(),
+            s["sizeBytes"].clone()
+        ),
         (json!(0), json!(0), json!(0))
     );
 }
@@ -57,9 +64,13 @@ async fn clearing_removes_only_the_entries_of_one_question() {
     let path = crawl(dir.path(), "log.ospider", "mixed", true);
     let app = app(&dir.path().join("home"), true);
     open_in(&app, &path);
-    let r = call(&app, "ai.cacheClear", json!({"definitionId": "t-page-type"}))
-        .await
-        .unwrap();
+    let r = call(
+        &app,
+        "ai.cacheClear",
+        json!({"definitionId": "t-page-type"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(r, json!({"removed": 3}));
     let s = stats(&app).await;
     assert_eq!(s["entries"], json!(2));
@@ -67,9 +78,13 @@ async fn clearing_removes_only_the_entries_of_one_question() {
     // Das Protokoll bleibt unverändert (Leeren betrifft nur den Cache).
     let v = call(&app, "ai.costLog", Value::Null).await.unwrap();
     assert_eq!(v["rows"].as_array().unwrap().len(), 6);
-    let again = call(&app, "ai.cacheClear", json!({"definitionId": "t-page-type"}))
-        .await
-        .unwrap();
+    let again = call(
+        &app,
+        "ai.cacheClear",
+        json!({"definitionId": "t-page-type"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(again, json!({"removed": 0}));
     let err = call(&app, "ai.cacheClear", json!({"definitionId": ""}))
         .await
@@ -92,7 +107,11 @@ async fn importing_reads_the_other_file_only_and_adds_missing_keys() {
         .await
         .unwrap();
     assert_eq!(r, json!({"read": 5, "imported": 5, "keptExisting": 0}));
-    assert_eq!(std::fs::read(&source).unwrap(), before, "Quelle byte-identisch");
+    assert_eq!(
+        std::fs::read(&source).unwrap(),
+        before,
+        "Quelle byte-identisch"
+    );
     for ext in ["-wal", "-shm", "-journal"] {
         assert!(
             !std::path::Path::new(&format!("{}{ext}", source.display())).exists(),
@@ -128,7 +147,8 @@ async fn importing_rejects_foreign_newer_missing_and_own_files() {
     {
         let conn = rusqlite::Connection::open(&newer).unwrap();
         conn.pragma_update(None, "user_version", 99).unwrap();
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
     }
     let newer_bytes = std::fs::read(&newer).unwrap();
     let err = call(&app, "ai.cacheImport", json!({"path": newer}))

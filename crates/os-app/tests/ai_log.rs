@@ -97,7 +97,10 @@ async fn view_sum_matches_the_ai_share_of_the_cost_field() {
         .iter()
         .map(|g| n(&g["costMicroUsd"]))
         .sum();
-    assert!(total.abs_diff(ai) <= 1, "Ansicht {total} µUSD, Tooltip {ai} µUSD");
+    assert!(
+        total.abs_diff(ai) <= 1,
+        "Ansicht {total} µUSD, Tooltip {ai} µUSD"
+    );
     assert_eq!(total, by_groups);
     // 3 × 2.000 µUSD (mock-claude) + 2.000 × 2 + 300 × 8 = 6.400 µUSD (mock-gpt); Fehler und Cache-Treffer kosten 0.
     assert_eq!(total, 12_400);
@@ -190,7 +193,11 @@ async fn every_filter_restricts_rows_and_sum_rows_alike() {
     let day = view(&app, json!({"from": "2026-11-25", "to": "2026-11-25"})).await;
     let g = group(&day, "decision", "mock-claude");
     assert_eq!(
-        (n(&g["requests"]), n(&g["inputTokens"]), n(&g["outputTokens"])),
+        (
+            n(&g["requests"]),
+            n(&g["inputTokens"]),
+            n(&g["outputTokens"])
+        ),
         (1, 1000, 200)
     );
     // Ein Filter ohne Treffer liefert keine Zeile und keine Summenzeile.
@@ -254,7 +261,11 @@ async fn export_of_the_view_is_the_request_log_without_sum_row() {
         COLUMNS.len(),
         "Ansicht und Export haben dieselben Spalten"
     );
-    assert_eq!(lines.len() - 1, v["rows"].as_array().unwrap().len(), "keine Summenzeile");
+    assert_eq!(
+        lines.len() - 1,
+        v["rows"].as_array().unwrap().len(),
+        "keine Summenzeile"
+    );
     for (line, row) in lines[1..].iter().zip(v["rows"].as_array().unwrap()) {
         let cells: Vec<String> = row
             .as_array()
@@ -297,7 +308,13 @@ async fn switch_off_answers_every_log_command_with_preview_off() {
     )
     .await
     .unwrap();
-    assert_eq!(view(&app, Value::Null).await["rows"].as_array().unwrap().len(), 6);
+    assert_eq!(
+        view(&app, Value::Null).await["rows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
 }
 
 // spec: AI-014 [M4]
@@ -321,7 +338,10 @@ async fn rows_carry_the_ai014_columns() {
     assert_eq!(cell(&v, &rows[5], "Status"), "Success (cached)");
     assert_eq!(cell(&v, &rows[5], "Cost (USD)"), "0.000000");
     assert_eq!(cell(&v, &rows[3], "Flags"), "");
-    assert_eq!(n(&v["rowLimit"]), os_app::commands::ai_log::ROW_LIMIT as u64);
+    assert_eq!(
+        n(&v["rowLimit"]),
+        os_app::commands::ai_log::ROW_LIMIT as u64
+    );
     assert_eq!(v["writable"], json!(true));
 }
 

@@ -125,23 +125,21 @@ fn totals_dto(t: &RequestTotals) -> CostLogTotals {
 
 /// Summe aller Summenzeilen (Aufgabe und Modell leer).
 pub fn grand_total(groups: &[CostLogTotals]) -> CostLogTotals {
-    groups
-        .iter()
-        .fold(CostLogTotals::default(), |mut a, g| {
-            a.requests += g.requests;
-            a.input_tokens += g.input_tokens;
-            a.cached_input_tokens += g.cached_input_tokens;
-            a.cache_write_tokens += g.cache_write_tokens;
-            a.output_tokens += g.output_tokens;
-            a.reasoning_tokens += g.reasoning_tokens;
-            a.images += g.images;
-            a.token_cost_micro_usd += g.token_cost_micro_usd;
-            a.fixed_fees_micro_usd += g.fixed_fees_micro_usd;
-            a.regional_uplift_micro_usd += g.regional_uplift_micro_usd;
-            a.cost_micro_usd += g.cost_micro_usd;
-            a.computed_cost_micro_usd += g.computed_cost_micro_usd;
-            a
-        })
+    groups.iter().fold(CostLogTotals::default(), |mut a, g| {
+        a.requests += g.requests;
+        a.input_tokens += g.input_tokens;
+        a.cached_input_tokens += g.cached_input_tokens;
+        a.cache_write_tokens += g.cache_write_tokens;
+        a.output_tokens += g.output_tokens;
+        a.reasoning_tokens += g.reasoning_tokens;
+        a.images += g.images;
+        a.token_cost_micro_usd += g.token_cost_micro_usd;
+        a.fixed_fees_micro_usd += g.fixed_fees_micro_usd;
+        a.regional_uplift_micro_usd += g.regional_uplift_micro_usd;
+        a.cost_micro_usd += g.cost_micro_usd;
+        a.computed_cost_micro_usd += g.computed_cost_micro_usd;
+        a
+    })
 }
 
 /// Liest die Ansicht aus einer Verbindung (auch für Tests ohne App).
@@ -204,7 +202,9 @@ fn cost_log<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRes
         let s = session(app, &ctx)?;
         let mut view = app
             .read_pool()
-            .run(s.key.clone(), move |file, _| read_view(file.conn(), &filter))
+            .run(s.key.clone(), move |file, _| {
+                read_view(file.conn(), &filter)
+            })
             .await?;
         view.writable = s.writable;
         to_json(&view)
