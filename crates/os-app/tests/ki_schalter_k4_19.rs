@@ -334,3 +334,77 @@ async fn an_unreadable_settings_file_turns_the_switch_off_until_the_user_sets_it
     let again = product_app(dir.path(), Arc::new(MemorySecretStore::new()));
     assert_eq!(preview_enabled(&again).await, json!(true), "neu gesetzt");
 }
+
+// spec: UI-004 [M4]
+// SCHALTER-N3 (Befund B1 der Abnahme K4-19; 05 UI-004, K4-89 „zum Zeitpunkt der Ausgabe“): Der MCP-Server der App folgt
+// dem Schalter der laufenden App bei jedem Aufruf von `list_catalog` – Server einmal gebaut, Schalter aus → an → aus.
+#[tokio::test]
+async fn the_in_app_mcp_server_follows_the_switch_aus_an_aus_without_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::copy(
+        repo_file("tests/fixtures/ai/k4-19/settings-stored-off.toml"),
+        dir.path().join("settings.toml"),
+    )
+    .unwrap();
+    let app = product_app(dir.path(), Arc::new(MemorySecretStore::new()));
+    let server = os_app::mcp::server(&app, os_mcp::McpSettings::default()).unwrap();
+    let args = json!({"kind": "tabs", "limit": 500}).as_object().cloned();
+    let mut seen = Vec::new();
+    for on in [false, true, false] {
+        call(
+            &app,
+            "settings.set",
+            json!({ "patch": { "aiApp": { "previewEnabled": on } } }),
+        )
+        .await;
+        let text = serde_json::to_string(&server.call("list_catalog", args.clone()).await).unwrap();
+        let mut tabs: Vec<String> = AI_TABS
+            .iter()
+            .filter(|t| {
+                text.contains(&format!("\\\"{t}\\\"")) || text.contains(&format!("\"{t}\""))
+            })
+            .map(|t| t.to_string())
+            .collect();
+        tabs.sort();
+        seen.push(tabs);
+    }
+    assert_eq!(
+        seen,
+        vec![Vec::<String>::new(), all_ai_tabs(), Vec::new()],
+        "aus → an → aus"
+    );
+}
+
+// spec: UI-004 [M4]
+// Nachtrag 01.12.2026 (SCHALTER-N3, aus der Abnahme U1): Speichert der Nutzer nach einer unlesbaren bzw. beiseitegelegten
+// Datei irgendeine Einstellung, schreibt die neue `settings.toml` den Schalter ausdrücklich als „aus“; er bleibt aus, bis
+// der Nutzer ihn wieder einschaltet. (U2/(b): eine lesbare Datei ohne den Schlüssel neben `.broken` → Standard an, siehe
+// `os-model` `config::ai::tests::a_settings_file_set_aside_as_broken_…`.)
+#[tokio::test]
+async fn saving_another_setting_after_an_unreadable_file_writes_the_switch_as_off() {
+    for set_aside_before_start in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = "[ai_app\npreview_enabled = true\n";
+        if set_aside_before_start {
+            std::fs::write(dir.path().join("settings.toml.broken"), broken).unwrap();
+        } else {
+            std::fs::write(dir.path().join("settings.toml"), broken).unwrap();
+        }
+        let app = product_app(dir.path(), Arc::new(MemorySecretStore::new()));
+        call(
+            &app,
+            "settings.set",
+            json!({ "patch": { "general": { "language": "de" } } }),
+        )
+        .await;
+        let text = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+        let stored = os_model::settings::AppSettings::from_toml_str(&text).unwrap();
+        assert!(
+            text.contains("preview_enabled = false") && !stored.ai_app.preview_enabled,
+            "{set_aside_before_start}: {text}"
+        );
+        drop(app);
+        let again = product_app(dir.path(), Arc::new(MemorySecretStore::new()));
+        assert_eq!(preview_enabled(&again).await, json!(false));
+    }
+}
