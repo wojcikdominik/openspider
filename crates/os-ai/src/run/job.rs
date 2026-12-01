@@ -769,6 +769,9 @@ pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimat
     let ledger = os_store::ai::budget::open_ledger(conn, job.config.ai.budget.clone(), &[])?;
     // Dieselben Einträge wie der Lauf: Segmente beim Start, Ausnahme und Neubewertung (N01 E19, K4-56 (b)).
     let (segments, _, _) = prepare_segments(&file, job, &mut questions)?;
+    // Wie der Lauf: `Skipped (input unavailable)` vor der Planung, sonst schriebe die Planung für diese Einträge einen
+    // anderen Status (z. B. `Skipped (empty input)` bei einem Pflichtfeld, AI-032 Nachtrag K4-73), den der Lauf behält.
+    items::mark_unavailable(conn, &questions, &job.pages)?;
     let run_items = items_with_segments(&job.pages, &segments);
     let tools = Tools::new(env);
     let now = || env.clock.now();
