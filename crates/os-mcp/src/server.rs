@@ -283,18 +283,25 @@ fn describe(tool: &dyn Tool) -> McpTool {
 }
 
 /// Annotationen nach AGENT-042: für die eigenen Werkzeuge ausdrücklich aus `tools::HINTS`; fremde Werkzeuge
-/// (Testattrappen) vorsichtig aus der Klasse (nur `read` gilt als lesend, alles andere als zerstörerisch).
+/// (Testattrappen) vorsichtig aus der Klasse (nur `read` gilt als lesend und geschlossen, alles andere als
+/// zerstörerisch und nach außen wirkend).
 fn annotations(tool: &dyn Tool) -> ToolAnnotations {
-    let (title, read_only, destructive) = match crate::tools::hints_for(tool.name()) {
-        Some(h) => (h.title.to_string(), h.read_only, h.destructive),
+    let (title, read_only, destructive, open_world) = match crate::tools::hints_for(tool.name()) {
+        Some(h) => (
+            h.title.to_string(),
+            h.read_only,
+            h.destructive,
+            h.open_world,
+        ),
         None => {
             let read = tool.class() == ToolClass::Read;
-            (tool.name().to_string(), read, !read)
+            (tool.name().to_string(), read, !read, !read)
         }
     };
     ToolAnnotations::with_title(title)
         .read_only(read_only)
         .destructive(destructive)
+        .open_world(open_world)
 }
 
 fn tool_error(message: String) -> CallToolResult {
