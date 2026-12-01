@@ -258,6 +258,20 @@ pub fn parse_responses(reply: &HttpReply) -> ResponsesReply {
     }
 }
 
+/// K4-102 (KEY-N2): Begleittexte einer 2xx-Antwort ohne Schlüssel – Refusal-Text, Abbruchgrund, Lesefehler und die
+/// Request-ID (auch die Ersatz-`id` aus dem Körper). Der Antworttext des Modells (`Text`) bleibt unverändert.
+fn redact_responses(mut reply: ResponsesReply, http: &OpenAiHttp) -> ResponsesReply {
+    reply.output = match reply.output {
+        ResponsesOutput::Text(text) => ResponsesOutput::Text(text),
+        ResponsesOutput::Refusal(t) => ResponsesOutput::Refusal(http.redact(&t)),
+        ResponsesOutput::Incomplete(t) => ResponsesOutput::Incomplete(http.redact(&t)),
+        ResponsesOutput::OutputLimit(t) => ResponsesOutput::OutputLimit(http.redact(&t)),
+        ResponsesOutput::Unparsable(t) => ResponsesOutput::Unparsable(http.redact(&t)),
+    };
+    reply.provider_request_id = reply.provider_request_id.map(|id| http.redact(&id));
+    reply
+}
+
 /// Adapter OpenAI Responses.
 #[derive(Clone)]
 pub struct OpenAiResponses {
@@ -315,7 +329,7 @@ impl OpenAiResponses {
     ) -> Result<ResponsesReply, AttemptFailure> {
         let body = responses_body(request, &self.schema_name, repair);
         let reply = self.http.post_json(ENDPOINT, &body, observer).await?;
-        Ok(parse_responses(&reply))
+        Ok(redact_responses(parse_responses(&reply), &self.http))
     }
 
     async fn run_once(

@@ -194,6 +194,11 @@ impl OpenAiHttp {
     pub(crate) fn limiter(&self) -> Option<&Limiter> {
         self.limiter.as_deref()
     }
+    /// K4-102 (KEY-N2): Anbietertext einer erfolgreichen Antwort ohne den Schlüssel dieses Kontos
+    /// ([`crate::keys::redact_key`]); für die Begleittexte, die erst die Adapter aus dem Körper lesen.
+    pub(crate) fn redact(&self, text: &str) -> String {
+        crate::keys::redact_key(text, self.config.api_key.expose())
+    }
 
     /// Prüfungen vor jedem Request: Schlüssel vorhanden, Kontingent nicht erschöpft. Ohne Erfolg geht nichts hinaus.
     pub(crate) fn preflight(&self) -> Result<(), AttemptFailure> {
