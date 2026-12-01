@@ -197,10 +197,10 @@ describe("Ansicht KI-Protokoll (AI-014)", () => {
     // Zwischenstände gehen nicht an den Kern, erst ein vollständiger Tag oder das Verlassen des Felds.
     fireEvent.change(to, { target: { value: "24.11" } });
     expect(logCalls.some((a) => "to" in a)).toBe(false);
-    fireEvent.focusOut(to);
+    fireEvent.blur(to);
     await screen.findByText('Invalid date "24.11" (expected YYYY-MM-DD or an instant with offset).');
     fireEvent.change(to, { target: { value: "24.11.2026" } });
-    fireEvent.focusOut(to);
+    fireEvent.blur(to);
     await screen.findByText('Invalid date "24.11.2026" (expected YYYY-MM-DD or an instant with offset).');
   });
 

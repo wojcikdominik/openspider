@@ -6,7 +6,7 @@
 // Alle Zahlen kommen aus dem Kern (`ai.costLog`); die Oberfläche rechnet nichts nach.
 import "../settings/ai.css";
 import "./log.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormat, useT, type TFn } from "../../../i18n";
 import { client } from "../../../ipc/client";
 import { describeError, toCmdError, type CmdError } from "../../../ipc/errors";
@@ -119,6 +119,26 @@ function LogTable({ view, sep }: { view: View; sep: string }) {
   );
 }
 
+/**
+ * Rahmen eines Datumsfelds: meldet das Verlassen des Felds. `blur` steigt nicht auf; deshalb ein nativer Listener in der
+ * Capture-Phase am Rahmen – er hört das `blur` des Eingabefelds selbst (Browser und Testumgebung), genau einmal je Verlassen.
+ */
+function OnLeave({ onLeave, children }: { onLeave: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const latest = useRef(onLeave);
+  latest.current = onLeave;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const handler = (e: Event) => {
+      if (e.target instanceof HTMLInputElement) latest.current();
+    };
+    el.addEventListener("blur", handler, true);
+    return () => el.removeEventListener("blur", handler, true);
+  }, []);
+  return <span ref={ref}>{children}</span>;
+}
+
 function Filters({ view, filter, onChange, dateError }: { view: View | null; filter: LogFilter; onChange(f: LogFilter): void; dateError: { field: string; text: string } | null }) {
   const t = useT();
   // Eintrag „Alle“ mit eigener Kennung (die Auswahlliste braucht einen nicht leeren Schlüssel).
@@ -146,10 +166,10 @@ function Filters({ view, filter, onChange, dateError }: { view: View | null; fil
       <Select label={t("ai-log-filter-task")} value={pick(filter.task)} onChange={set("task")} options={opts(view?.options.tasks)} anchor="ai-log-task" />
       <Select label={t("ai-log-filter-model")} value={pick(filter.model)} onChange={set("model")} options={opts(view?.options.models)} anchor="ai-log-model" />
       <Select label={t("ai-log-filter-status")} value={pick(filter.status)} onChange={set("status")} options={opts(view?.options.statuses)} anchor="ai-log-status" />
-      <span onBlur={commit("from")}><TextField label={t("ai-log-filter-from")} value={draft.from} onChange={edit("from")} placeholder={view?.options.first?.slice(0, 10) ?? "2026-01-01"}
-        description={t("ai-log-filter-date-hint")} error={dateError?.field === "from" ? dateError.text : null} anchor="ai-log-from" /></span>
-      <span onBlur={commit("to")}><TextField label={t("ai-log-filter-to")} value={draft.to} onChange={edit("to")} placeholder={view?.options.last?.slice(0, 10) ?? "2026-12-31"}
-        description={t("ai-log-filter-date-hint")} error={dateError?.field === "to" ? dateError.text : null} anchor="ai-log-to" /></span>
+      <OnLeave onLeave={commit("from")}><TextField label={t("ai-log-filter-from")} value={draft.from} onChange={edit("from")} placeholder={view?.options.first?.slice(0, 10) ?? "2026-01-01"}
+        description={t("ai-log-filter-date-hint")} error={dateError?.field === "from" ? dateError.text : null} anchor="ai-log-from" /></OnLeave>
+      <OnLeave onLeave={commit("to")}><TextField label={t("ai-log-filter-to")} value={draft.to} onChange={edit("to")} placeholder={view?.options.last?.slice(0, 10) ?? "2026-12-31"}
+        description={t("ai-log-filter-date-hint")} error={dateError?.field === "to" ? dateError.text : null} anchor="ai-log-to" /></OnLeave>
       <Button onPress={() => onChange(NO_FILTER)} isDisabled={Object.values(filter).every((v) => v === "")}>{t("ai-log-filter-reset")}</Button>
     </fieldset>
   );

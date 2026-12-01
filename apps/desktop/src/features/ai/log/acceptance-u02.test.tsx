@@ -23,6 +23,7 @@ import { useExportDialog } from "../../export/model";
 import { AiCostField } from "../cost/CostField";
 import { setAiPreview } from "../preview";
 import { AiLogHost, LogBody, useAiLog } from "./index";
+import { dayBound } from "./api";
 
 /** Spalten aus 08 AI-014 (Ausgabe mit den Nachträgen 24.11. und 26.11.2026). */
 const COLUMNS = [
@@ -90,7 +91,8 @@ function mixedView(args: Json | undefined): Json {
   const a = args ?? {};
   const keep = all.filter((r) =>
     (!a.task || r.Task === a.task) && (!a.model || r.Model === a.model) && (!a.status || r.Status === a.status) &&
-    (!a.from || r.Timestamp.slice(0, 10) >= String(a.from)) && (!a.to || r.Timestamp.slice(0, 10) <= String(a.to)));
+    // U02-N2 (Umstellung auf N1): Grenzen sind Zeitpunkte mit Offset (Tag in Ortszeit), Vergleich als Zeitpunkt.
+    (!a.from || Date.parse(r.Timestamp) >= Date.parse(String(a.from))) && (!a.to || Date.parse(r.Timestamp) <= Date.parse(String(a.to))));
   const groups = new Map<string, Json>();
   for (const r of keep) {
     const k = `${r.Task}|${r.Model}`;
@@ -298,10 +300,11 @@ describe("Kriterium (4): Filter", () => {
     const to = document.querySelector('[data-setting-anchor="ai-log-to"] input') as HTMLInputElement;
     fireEvent.change(from, { target: { value: "2026-11-25" } });
     fireEvent.blur(from);
-    await waitFor(() => expect(lastArgs("ai.costLog")).toEqual({ from: "2026-11-25" }));
+    // U02-N2 (Umstellung auf N1): ein Tag geht als Zeitpunkt in Ortszeit mit Offset an den Kern.
+    await waitFor(() => expect(lastArgs("ai.costLog")).toEqual({ from: dayBound("2026-11-25", "from") }));
     fireEvent.change(to, { target: { value: "2026-11-25" } });
     fireEvent.blur(to);
-    await waitFor(() => expect(lastArgs("ai.costLog")).toEqual({ from: "2026-11-25", to: "2026-11-25" }));
+    await waitFor(() => expect(lastArgs("ai.costLog")).toEqual({ from: dayBound("2026-11-25", "from"), to: dayBound("2026-11-25", "to") }));
     await waitFor(() => expect(rowCount()).toBe(2));
     expect(sumCell(sumRow("total"), "Cost (USD)")).toBe("0.006400");
   });
