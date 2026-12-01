@@ -113,18 +113,21 @@ fn normalized(answer: &Value, name: &str) -> String {
 }
 
 // spec: AGENT-030
+// spec: UI-004 [M4]
 // acceptance: independent
-// Schalter aus (keine Einstellungsdatei = Standard): auch mit `--allow cost` nennt `tools/list` keines der vier
-// KI-Werkzeuge.
+// spec: AGENT-042
+// Keine Einstellungsdatei = Standard (seit K4-19 an, 05 UI-004 Nachtrag 01.12.2026). Seit PLUGIN-N1 (K4-104) sind die
+// vier KI-Werkzeuge Platzhalter und werden in keiner Schalterstellung angeboten: auch mit `--allow cost` nennt
+// `tools/list` keines der vier.
 #[test]
-fn switch_off_by_default_hides_the_four_ai_tools_even_with_cost_allowed() {
+fn the_default_lists_none_of_the_four_placeholder_tools_even_with_cost_allowed() {
     let home = home_with(None);
     let answers = session(home.path(), &["--allow", "cost"], &[]);
     let names = tool_names(&answers[&2]);
     for tool in AI_TOOLS {
         assert!(
             !names.iter().any(|n| n == tool),
-            "{tool} in tools/list bei Schalter aus: {names:?}"
+            "{tool} in tools/list beim Standard: {names:?}"
         );
     }
 }

@@ -33,8 +33,13 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Fixture {
+        let home = tempfile::tempdir().unwrap();
+        // Testumgebung (05 UI-004, Nachtrag K4-19): Schalter „KI“ aus, sofern ein Test nichts anderes verlangt.
+        let mut settings = os_model::settings::AppSettings::default();
+        settings.ai_app.preview_enabled = false;
+        settings.save(home.path()).unwrap();
         Fixture {
-            home: tempfile::tempdir().unwrap(),
+            home,
             secrets: Arc::new(MemorySecretStore::new()),
         }
     }

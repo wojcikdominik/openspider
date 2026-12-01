@@ -84,5 +84,5 @@ ai-search-link-source-blocked-by-robots = durch robots.txt gesperrt
 ai-search-link-source-invalid = ungültiger Link
 ai-search-crawl-running = Während eines laufenden Crawls nicht möglich.
 ai-search-read-only = Die Crawl-Datei ist nur lesend geöffnet.
-ai-search-preview-off = KI (Vorschau) ist ausgeschaltet.
+ai-search-preview-off = KI ist ausgeschaltet.
 ai-search-failed = Die Prüfung ist fehlgeschlagen: { $detail }

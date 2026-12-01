@@ -59,6 +59,7 @@ impl Reply {
 impl Server {
     fn start() -> Server {
         let home = TempDir::new("mcp");
+        seed_ai_off(home.path());
         let crawls = home.path().join("crawls");
         std::fs::create_dir_all(&crawls).unwrap();
         let mut child = Command::new(BIN)
@@ -294,5 +295,14 @@ fn list_crawls_keeps_the_stored_state_for_an_active_owner_and_crawl_125_for_file
             Some(state.as_str()),
             "{label}"
         );
+    }
+}
+
+/// Testumgebung (05 UI-004, Nachtrag K4-19): ohne eigene `settings.toml` ist der Schalter „KI“ aus, sofern ein Test
+/// nichts anderes verlangt (der Standard der Einstellung ist ab 1.1 „an“).
+fn seed_ai_off(home: &std::path::Path) {
+    let file = home.join("settings.toml");
+    if !file.exists() {
+        std::fs::write(file, "[ai_app]\npreview_enabled = false\n").unwrap();
     }
 }

@@ -12,6 +12,9 @@ cd "$root" || exit 99
 unset RUSTC_WRAPPER
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$out/target-gate}" CARGO_INCREMENTAL=0
 mkdir -p "$out/cli-e2e"; rm -rf "$out/cli-e2e/out" "$out/cli-e2e/home"; mkdir -p "$out/cli-e2e/out" "$out/cli-e2e/home"
+# Schalter „KI“ ausdrücklich aus (05 UI-004, Nachtrag K4-19: Standard an; SCHALTER-N2): Die CLI liest ihn aus settings.toml im
+# Datenordner (OPENSPIDER_HOME). So entspricht „Crawl Overview“ dem Golden unter tests/golden/out-basic-site (ohne KI-Tabs).
+printf '[ai_app]\npreview_enabled = false\n' > "$out/cli-e2e/home/settings.toml"
 cargo build --release --locked -p os-cli -p os-testsite > "$out/cli-e2e/build.txt" 2>&1 || { tail -n 20 "$out/cli-e2e/build.txt"; exit 97; }
 bin="$CARGO_TARGET_DIR/release"
 "$bin/os-testsite" out-basic-site > "$out/cli-e2e/site.txt" 2>&1 &

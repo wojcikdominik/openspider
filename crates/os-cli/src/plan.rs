@@ -870,8 +870,16 @@ mod tests {
         Reporter::new(false)
     }
 
+    /// Datenordner der Tests; Testumgebung (05 UI-004, Nachtrag K4-19): ohne eigene `settings.toml` mit Schalter „KI“
+    /// aus, sofern ein Test nichts anderes verlangt (der Standard der Einstellung ist ab 1.1 „an“).
     fn paths(dir: &Path) -> AppPaths {
-        os_store::paths::app_paths_with_home(Some(dir.as_os_str()))
+        let paths = os_store::paths::app_paths_with_home(Some(dir.as_os_str()));
+        if !os_model::settings::AppSettings::path_in(&paths.settings).exists() {
+            let mut off = os_model::settings::AppSettings::default();
+            off.ai_app.preview_enabled = false;
+            off.save(&paths.settings).unwrap();
+        }
+        paths
     }
 
     fn args(list: &[&str]) -> RunArgs {

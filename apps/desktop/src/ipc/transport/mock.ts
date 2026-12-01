@@ -7,6 +7,8 @@ import type { Transport } from "./types";
 
 export type MockHandler = (args: unknown, ctx: { window: string; core: MockCore }) => unknown | Promise<unknown>;
 
+// Testumgebung (05 UI-004, Nachtrag K4-19): ohne Abschnitt `aiApp` ist der Schalter „KI“ im Frontend aus (`aiPreviewOn`), sofern
+// ein Test ihn nicht setzt; der Standard „an“ einer neuen Installation kommt im Produkt vom Kern.
 export const DEFAULT_MOCK_SETTINGS: AppSettingsDto = {
   general: { language: "system", notifications: true },
   appearance: { theme: "system", accent: "#2f855a", zoomPct: 100, rowDensity: "compact", zebra: true, liveIntervalMs: 500 },

@@ -314,7 +314,9 @@ pub struct EmbeddingPairRule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct AiAppSettings {
-    /// Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b): Standard aus; aus = kein KI-Request, kein KI-Schritt.
+    /// Schalter „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-19; bis 1.0.x „KI (Vorschau)“, Plan M4 E-2 b): Standard an,
+    /// auch wenn die Datei den Schlüssel nicht nennt; eine gespeicherte Einstellung „aus“ bleibt aus. Aus = nichts von der
+    /// KI sichtbar, kein KI-Request, kein KI-Schritt. Der Name bleibt, damit vorhandene Einstellungsdateien gültig bleiben.
     pub preview_enabled: bool,
     pub confirmation_threshold: MicroUsd,
     pub count_token_sample: bool,
@@ -326,7 +328,7 @@ pub struct AiAppSettings {
 impl Default for AiAppSettings {
     fn default() -> Self {
         Self {
-            preview_enabled: false,
+            preview_enabled: Self::SWITCH_DEFAULT,
             confirmation_threshold: MicroUsd(1_000_000),
             count_token_sample: false,
             redact_personal_data: true,
@@ -341,6 +343,34 @@ impl Default for AiAppSettings {
                 },
             )]),
         }
+    }
+}
+impl AiAppSettings {
+    /// Standard des Schalters „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-19): an. Einzige Quelle des Standards; alle
+    /// Leser (App, CLI, MCP, Benachrichtigung) gehen über [`AiAppSettings::default`] bzw. das Laden der Einstellungen.
+    pub const SWITCH_DEFAULT: bool = true;
+
+    /// Nennt der Text einer `settings.toml` den Schalter ausdrücklich (`[ai_app] preview_enabled`)? Fehlt er, gilt
+    /// [`Self::SWITCH_DEFAULT`]. Unlesbarer Text: `false`. Für Testumgebungen, die den Schalter nur dann ausdrücklich
+    /// auf „aus“ setzen, wenn ein Test ihn nicht selbst gespeichert hat (K4-19).
+    pub fn switch_stored_in(settings_toml: &str) -> bool {
+        #[derive(Deserialize)]
+        struct Probe {
+            ai_app: Option<ProbeAi>,
+        }
+        #[derive(Deserialize)]
+        struct ProbeAi {
+            preview_enabled: Option<bool>,
+        }
+        toml::from_str::<Probe>(
+            settings_toml
+                .strip_prefix('\u{feff}')
+                .unwrap_or(settings_toml),
+        )
+        .ok()
+        .and_then(|p| p.ai_app)
+        .and_then(|a| a.preview_enabled)
+        .is_some()
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -402,24 +432,91 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
         assert!(AiAppSettings::default().redact_personal_data);
     }
     // spec: AI-001
-    // Plan M4 E1 (E-2 b): Schalter „KI (Vorschau)“ ist Standard aus und bleibt beim Speichern erhalten.
+    // spec: UI-004 [M4]
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher Plan M4 E-2 b „Standard aus“): Schalter „KI“ ist Standard an, auch in
+    // einer Datei von 1.0.x ohne den Schlüssel, und bleibt beim Speichern erhalten.
     #[test]
-    fn preview_switch_defaults_off_and_roundtrips_in_app_settings() {
+    fn preview_switch_defaults_on_and_roundtrips_in_app_settings() {
         use crate::settings::AppSettings;
         let defaults = AppSettings::default();
-        assert!(!defaults.ai_app.preview_enabled);
+        assert!(defaults.ai_app.preview_enabled);
         let legacy = AppSettings::from_toml_str("[general]\nlanguage = \"en\"\n").unwrap();
-        assert!(!legacy.ai_app.preview_enabled);
-        let mut on = AppSettings::default();
-        on.ai_app.preview_enabled = true;
-        let text = on.to_toml_string().unwrap();
-        assert!(text.contains("preview_enabled = true"));
+        assert!(legacy.ai_app.preview_enabled);
+        let mut off = AppSettings::default();
+        off.ai_app.preview_enabled = false;
+        let text = off.to_toml_string().unwrap();
+        assert!(text.contains("preview_enabled = false"));
         assert!(
-            AppSettings::from_toml_str(&text)
+            !AppSettings::from_toml_str(&text)
                 .unwrap()
                 .ai_app
                 .preview_enabled
         );
+    }
+    // spec: UI-004 [M4]
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-19), zweites Kriterium: Fixtures `tests/fixtures/ai/k4-19/` – Einstellungsdatei
+    // einer 1.0.x-Installation ohne den Schlüssel → an; Datei mit gespeichertem „aus“ → aus; der interne Name bleibt.
+    #[test]
+    fn a_1_0_settings_file_without_the_key_turns_the_switch_on_and_a_stored_off_stays_off() {
+        use crate::settings::AppSettings;
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ai/k4-19");
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        let legacy = read("settings-1.0.x.toml");
+        let stored_off = read("settings-stored-off.toml");
+        assert!(!legacy.contains("preview_enabled"), "{legacy}");
+        assert!(!AiAppSettings::switch_stored_in(&legacy));
+        let upgraded = AppSettings::from_toml_str(&legacy).unwrap();
+        assert!(upgraded.ai_app.preview_enabled);
+        assert_eq!(upgraded.general.language, crate::UiLanguage::De);
+        assert!(AiAppSettings::switch_stored_in(&stored_off));
+        let off = AppSettings::from_toml_str(&stored_off).unwrap();
+        assert!(!off.ai_app.preview_enabled);
+        // Speichern einer aktualisierten Datei schreibt den Schalter unter demselben Namen; „aus“ bleibt aus.
+        let again = AppSettings::from_toml_str(&off.to_toml_string().unwrap()).unwrap();
+        assert!(!again.ai_app.preview_enabled);
+        assert!(upgraded
+            .to_toml_string()
+            .unwrap()
+            .contains("preview_enabled = true"));
+        assert!(!AiAppSettings::switch_stored_in("das ist [ kein TOML"));
+        assert!(!AiAppSettings::switch_stored_in(
+            "[ai_app]\nsystem_prompt = \"x\"\n"
+        ));
+        assert!(AiAppSettings::switch_stored_in(
+            "\u{feff}[ai_app]\npreview_enabled = true\n"
+        ));
+    }
+    // spec: UI-004 [M4]
+    // Nachtrag 01.12.2026 (Entscheidung des Orchestrators, SCHALTER-N2): Liegt neben der fehlenden `settings.toml` eine
+    // beiseitegelegte `settings.toml.broken`, ist der Schalter „KI“ aus (alles andere Standard); sobald wieder eine
+    // lesbare `settings.toml` existiert, gilt deren Wert. Ohne `.broken` gilt der Standard (an).
+    #[test]
+    fn a_settings_file_set_aside_as_broken_turns_the_switch_off_until_a_readable_file_names_it() {
+        use crate::settings::AppSettings;
+        let dir =
+            std::env::temp_dir().join(format!("os-model-k4-19-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(AppSettings::load(&dir).unwrap().ai_app.preview_enabled);
+        std::fs::write(dir.join("settings.toml.broken"), "[ai_app\n").unwrap();
+        let aside = AppSettings::load(&dir).unwrap();
+        assert!(!aside.ai_app.preview_enabled);
+        let mut expected = AppSettings::default();
+        expected.ai_app.preview_enabled = false;
+        assert_eq!(aside, expected, "alles andere Standard");
+        std::fs::write(dir.join("settings.toml"), "[general]\nlanguage = \"de\"\n").unwrap();
+        assert!(
+            AppSettings::load(&dir).unwrap().ai_app.preview_enabled,
+            "lesbare Datei ohne Schlüssel"
+        );
+        std::fs::write(
+            dir.join("settings.toml"),
+            "[ai_app]\npreview_enabled = false\n",
+        )
+        .unwrap();
+        assert!(!AppSettings::load(&dir).unwrap().ai_app.preview_enabled);
+        let _ = std::fs::remove_dir_all(&dir);
     }
     // spec: AI-013
     #[test]

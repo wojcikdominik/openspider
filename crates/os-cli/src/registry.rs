@@ -154,6 +154,11 @@ pub fn shows_name(preview: os_ai::PreviewSwitch, name: &str) -> bool {
 /// Schalter „KI (Vorschau)“ aus den App-Einstellungen (`settings.toml` im Datenordner); bei fehlender oder
 /// unlesbarer Datei aus.
 pub fn preview() -> os_ai::PreviewSwitch {
+    // Testumgebung der Unit-Tests dieses Crates (05 UI-004, Nachtrag K4-19): nie die Einstellungen des Rechners,
+    // Schalter aus, sofern ein Test nichts anderes verlangt (die Tests mit Schalter nutzen `preview_in`/`names_with`).
+    if cfg!(test) {
+        return os_ai::PreviewSwitch::OFF;
+    }
     preview_in(&os_store::paths::app_paths())
 }
 
@@ -593,15 +598,20 @@ mod preview_tests {
     }
 
     // spec: UI-004 [M4]
-    // Fixture: leerer Datenordner (ohne `settings.toml`) → Schalter aus; `settings.toml` mit `preview_enabled` → an.
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher „Standard aus“): leerer Datenordner (ohne `settings.toml`) →
+    // Schalter an; `settings.toml` einer 1.0.x-Installation ohne den Schlüssel → an; gespeichertes „aus“ → aus.
     #[test]
-    fn the_switch_is_read_from_the_app_settings_and_defaults_to_off() {
+    fn the_switch_is_read_from_the_app_settings_and_defaults_to_on() {
         let home = tempfile::tempdir().unwrap();
         let paths = os_store::paths::app_paths_with_home(Some(home.path().as_os_str()));
-        assert_eq!(preview_in(&paths), PreviewSwitch::OFF);
-        let mut settings = os_model::settings::AppSettings::default();
-        settings.ai_app.preview_enabled = true;
-        settings.save(&paths.settings).unwrap();
         assert_eq!(preview_in(&paths), PreviewSwitch::ON);
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/ai/k4-19/settings-1.0.x.toml");
+        std::fs::copy(&fixture, paths.settings.join("settings.toml")).unwrap();
+        assert_eq!(preview_in(&paths), PreviewSwitch::ON);
+        let mut settings = os_model::settings::AppSettings::default();
+        settings.ai_app.preview_enabled = false;
+        settings.save(&paths.settings).unwrap();
+        assert_eq!(preview_in(&paths), PreviewSwitch::OFF);
     }
 }

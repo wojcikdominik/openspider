@@ -23,11 +23,11 @@ interface Worker {
 }
 
 let announced = false;
-async function launch(): Promise<Worker> {
+async function launch(aiDefault = false): Promise<Worker> {
   let bridge: Bridge | null = null;
   let mode: TransportMode = "mock";
   if (REQUESTED !== "mock") {
-    bridge = await startBridge();
+    bridge = await startBridge({ aiDefault });
     if (bridge) mode = "bridge";
     else if (REQUESTED === "bridge") throw new Error("OS_E2E_TRANSPORT=bridge, aber os-app-bridge startet nicht (cargo build -p os-app --features e2e-bridge --bin os-app-bridge)");
   }
@@ -38,13 +38,18 @@ async function launch(): Promise<Worker> {
   return { bridge, mode };
 }
 
-export const test = base.extend<{ app: AppFixture; freshState: boolean }, { workerBridge: Worker }>({
+export const test = base.extend<{ app: AppFixture; freshState: boolean; aiDefault: boolean }, { workerBridge: Worker }>({
   /**
    * `test.use({ freshState: true })`: eigene Bridge mit leerem Home für jeden Test. Nötig für Specs, die persistierte
    * Einstellungen (Sprache, Theme, Akzent) ändern oder den Ausgangszustand voraussetzen; die Bridge je Worker behält
    * sonst Einstellungen früherer Tests desselben Workers.
    */
   freshState: [false, { option: true }],
+  /**
+   * `test.use({ aiDefault: true })`: eigene Bridge wie eine neue Installation – Schalter „KI“ nach dem Standard der Einstellung
+   * (an). Ohne die Option gilt die Testumgebung: Schalter aus, sofern ein Test ihn nicht setzt (05 UI-004, Nachtrag K4-19).
+   */
+  aiDefault: [false, { option: true }],
 
   workerBridge: [
     async ({}, use) => {
@@ -55,8 +60,8 @@ export const test = base.extend<{ app: AppFixture; freshState: boolean }, { work
     { scope: "worker", auto: true },
   ],
 
-  app: async ({ workerBridge, freshState }, use, testInfo) => {
-    const own = freshState ? await launch() : null;
+  app: async ({ workerBridge, freshState, aiDefault }, use, testInfo) => {
+    const own = freshState || aiDefault ? await launch(aiDefault) : null;
     const { bridge, mode } = own ?? workerBridge;
     testInfo.annotations.push({ type: "transport", description: mode });
     const query = (extra: Record<string, string> = {}) => {

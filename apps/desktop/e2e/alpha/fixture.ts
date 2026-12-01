@@ -56,7 +56,13 @@ export interface Alpha {
 
 const READY = "[data-shell-ready]";
 
-export const test = base.extend<{ alpha: Alpha }, { site: Site }>({
+export const test = base.extend<{ alpha: Alpha; alphaAiDefault: boolean }, { site: Site }>({
+  /**
+   * `test.use({ alphaAiDefault: true })`: Bridge wie eine neue Installation – Schalter „KI“ nach dem Standard der Einstellung (an).
+   * Ohne die Option gilt die Testumgebung: Schalter aus, sofern ein Test ihn nicht setzt (05 UI-004, Nachtrag K4-19).
+   */
+  alphaAiDefault: [false, { option: true }],
+
   site: [
     async ({}, use) => {
       await ensureTools();
@@ -68,8 +74,8 @@ export const test = base.extend<{ alpha: Alpha }, { site: Site }>({
     { scope: "worker", timeout: 30 * 60_000 },
   ],
 
-  alpha: async ({ page, context, site }, use) => {
-    const bridge = await startAlphaBridge();
+  alpha: async ({ page, context, site, alphaAiDefault }, use) => {
+    const bridge = await startAlphaBridge({ aiDefault: alphaAiDefault });
     const consoleErrors: string[] = [];
     const track = (p: Page) => {
       p.on("console", (m) => {

@@ -27,7 +27,6 @@ ai-settings-advanced-hint = Concurrent requests per AI provider. Providers with 
 ai-settings-concurrency = Concurrent requests to { $provider }
 ai-settings-concurrency-hint = Default: { $standard } · range { $min }–{ $max }
 ai-settings-concurrency-invalid = Please enter a whole number from { $min } to { $max }.
-ai-settings-accounts-later = Keys and the connection test of the AI providers follow in a later version of the preview.
 
 ## Configuration page AI: model choice per task (AI-011)
 ai-tasks-title = Model choice per task

@@ -3,7 +3,8 @@ import { Switch } from "../../../ui/primitives";
 import { setAiPreview, useAiPreview } from "../preview";
 
 /**
- * Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b; M4-F02) auf der Seite Allgemein: Standard aus. Eingeschaltet erscheinen die KI-Tabs,
+ * Schalter „KI“ (Plan M4 E1, E-2 b; M4-F02; Beschriftung und Standard „an“ seit 1.1, 05 UI-004 Nachtrag K4-19) auf der Seite
+ * Allgemein; den Standard liefert der Kern. Eingeschaltet erscheinen die KI-Tabs,
  * der Einstellungsabschnitt KI, die KI-Konfigurationsseiten und das Statusleistenfeld Kosten.
  */
 export function AiPreviewSetting() {

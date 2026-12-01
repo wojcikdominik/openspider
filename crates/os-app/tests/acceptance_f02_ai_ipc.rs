@@ -239,17 +239,20 @@ async fn ai_stubs_answer_not_implemented_with_switch_off_and_on() {
 }
 
 // spec: AGENT-030
+// spec: UI-004 [M4]
 // acceptance: independent
-// settings.schema.json: `ai_app.preview_enabled` Standard `false`; über IPC als `aiApp.previewEnabled`.
+// settings.schema.json: `ai_app.preview_enabled` Standard `true` (05 UI-004, Nachtrag 01.12.2026, K4-19; vorher
+// `false`); über IPC als `aiApp.previewEnabled`. Datenordner wie bei einer neuen Installation (ohne die Testumgebung
+// „aus“ von `AppConfig::new`).
 #[tokio::test]
-async fn preview_switch_is_off_by_default_over_ipc() {
+async fn preview_switch_is_on_by_default_over_ipc() {
     let home = tempfile::tempdir().unwrap();
-    let app = app(home.path());
+    let app = App::new(AppConfig::new(home.path()).with_setting_ai_default()).expect("App startet");
     let settings = app
         .dispatch(ctx(), "settings.get", Value::Null)
         .await
         .expect("settings.get");
-    assert_eq!(preview_of(&settings), json!(false), "{settings}");
+    assert_eq!(preview_of(&settings), json!(true), "{settings}");
 }
 
 // spec: AGENT-030

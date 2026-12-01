@@ -1,7 +1,7 @@
 // Hilfen der Alpha-Abnahme (M2-A01): Fixture-Site fx-ui-basic (os-testsite), echte Bridge mit bekanntem Home und die
 // Kommandozeile `openspider` für den Vergleich „UI = CLI“. Alles läuft auf Loopback, ohne externes Netz.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bridgeBinary } from "../support/bridge";
@@ -93,12 +93,18 @@ export interface AlphaBridge {
   stop(): Promise<void>;
 }
 
-/** Wie `startBridge`, aber mit sichtbarem Home: die CLI verwendet es als `OPENSPIDER_HOME`, um dieselbe Crawl-Verwaltung zu sehen. */
-export async function startAlphaBridge(): Promise<AlphaBridge> {
+/**
+ * Wie `startBridge`, aber mit sichtbarem Home: die CLI verwendet es als `OPENSPIDER_HOME`, um dieselbe Crawl-Verwaltung zu sehen.
+ * Testumgebung (05 UI-004, Nachtrag K4-19): Schalter „KI“ aus, sofern ein Test nichts anderes verlangt – für die Bridge über ihre
+ * Testumgebung, für die CLI mit demselben Home über `settings.toml` (siehe {@link seedAiSwitchOff}). `aiDefault` startet wie eine
+ * neue Installation (Standard: an; ohne `settings.toml`).
+ */
+export async function startAlphaBridge(opts: { aiDefault?: boolean } = {}): Promise<AlphaBridge> {
   const bin = bridgeBinary();
   if (!existsSync(bin)) throw new Error(`os-app-bridge fehlt (${bin}); cargo build -p os-app --features e2e-bridge --bin os-app-bridge`);
   const home = mkdtempSync(join(tmpdir(), "os-alpha-"));
-  const child: ChildProcess = spawn(bin, ["--home", home], { stdio: ["ignore", "pipe", "inherit"] });
+  if (!opts.aiDefault) seedAiSwitchOff(home);
+  const child: ChildProcess = spawn(bin, ["--home", home, ...(opts.aiDefault ? ["--ai-default"] : [])], { stdio: ["ignore", "pipe", "inherit"] });
   const cleanup = () => {
     try {
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -138,14 +144,25 @@ export async function startAlphaBridge(): Promise<AlphaBridge> {
   };
 }
 
+/**
+ * Testumgebung (05 UI-004, Nachtrag K4-19): legt in `home` eine `settings.toml` mit ausgeschaltetem Schalter „KI“ an, wenn dort
+ * noch keine liegt (der Standard der Einstellung ist ab 1.1 „an“). Eine vorhandene Datei bleibt unverändert.
+ */
+export function seedAiSwitchOff(home: string): void {
+  const file = join(home, "settings.toml");
+  if (!existsSync(file)) writeFileSync(file, "[ai_app]\npreview_enabled = false\n");
+}
+
 export interface CliResult {
   code: number | null;
   stdout: string;
   stderr: string;
 }
 
-/** Führt `openspider` mit Argumenten aus; `home` setzt `OPENSPIDER_HOME`. */
+/** Führt `openspider` mit Argumenten aus; `home` setzt `OPENSPIDER_HOME` (Testumgebung: Schalter „KI“ aus, {@link seedAiSwitchOff}). */
 export function runCli(args: string[], opts: { home: string; cwd?: string }): Promise<CliResult> {
+  mkdirSync(opts.home, { recursive: true });
+  seedAiSwitchOff(opts.home);
   return new Promise((ok, fail) => {
     const child = spawn(toolBinary("openspider"), args, { cwd: opts.cwd, env: { ...process.env, OPENSPIDER_HOME: opts.home, OPENSPIDER_SECRET_STORE: "memory" }, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
@@ -157,8 +174,10 @@ export function runCli(args: string[], opts: { home: string; cwd?: string }): Pr
   });
 }
 
-/** Startet `openspider` im Hintergrund (für den Fremdprozess-Crawl). */
+/** Startet `openspider` im Hintergrund (für den Fremdprozess-Crawl; Testumgebung wie {@link runCli}). */
 export function spawnCli(args: string[], opts: { home: string }): { child: ChildProcess; done: Promise<CliResult> } {
+  mkdirSync(opts.home, { recursive: true });
+  seedAiSwitchOff(opts.home);
   const child = spawn(toolBinary("openspider"), args, { env: { ...process.env, OPENSPIDER_HOME: opts.home, OPENSPIDER_SECRET_STORE: "memory" }, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";

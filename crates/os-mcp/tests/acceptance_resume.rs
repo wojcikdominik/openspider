@@ -106,6 +106,7 @@ impl Env {
     fn with_config(toml: &str) -> Env {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(home.path().join("mcp.toml"), toml).unwrap();
+        seed_ai_off(home.path());
         let crawls = home.path().join("crawls");
         std::fs::create_dir_all(&crawls).unwrap();
         Env { home, crawls }
@@ -1178,4 +1179,13 @@ async fn stop_crawl_after_a_resume_is_final() {
     assert!(uint(&m, "urls_crawled") < 40, "{m:?}");
     assert_analysis_runs_after_stop(&file);
     assert_resume_refused_for_stopped(&mut mcp, &site, &file, &id);
+}
+
+/// Testumgebung (05 UI-004, Nachtrag K4-19): ohne eigene `settings.toml` ist der Schalter „KI“ aus, sofern ein Test
+/// nichts anderes verlangt (der Standard der Einstellung ist ab 1.1 „an“).
+fn seed_ai_off(home: &std::path::Path) {
+    let file = home.join("settings.toml");
+    if !file.exists() {
+        std::fs::write(file, "[ai_app]\npreview_enabled = false\n").unwrap();
+    }
 }

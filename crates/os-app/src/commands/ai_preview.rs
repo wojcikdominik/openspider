@@ -1,6 +1,8 @@
-//! Schalter „KI (Vorschau)“ in der Service-Schicht (Plan M4 E1, Nutzerentscheidung E-2 b; M4-F02).
+//! Schalter „KI“ (bis 1.0.x „KI (Vorschau)“) in der Service-Schicht (Plan M4 E1, Nutzerentscheidung E-2 b; M4-F02).
+//! Ab 1.1 ist der Schalter standardmäßig an (05 UI-004, Nachtrag 01.12.2026, K4-19); der Standard steht nur in
+//! `os_model::config::AiAppSettings` und kommt hier über [`App::settings_snapshot`] an.
 //!
-//! Mit ausgeschaltetem Schalter (Standard) liefert kein Command KI-Oberfläche an das Frontend: Die Tab-, Filter-,
+//! Mit ausgeschaltetem Schalter liefert kein Command KI-Oberfläche an das Frontend: Die Tab-, Filter-,
 //! Zähler- und Exportlisten lassen die KI-Tabs und ihre Exporte weg ([`visible_tabs`], [`is_ai_name`]), und jeder
 //! Crawl bzw. jede Crawl-Analyse läuft auf einer Laufkopie, in der [`os_ai::PreviewSwitch::restrict`] die KI-Schritte
 //! abgeschaltet hat ([`restrict`]). Das gleiche Muster wie `os_mcp::tools::offered` für die MCP-Werkzeuge.
@@ -91,8 +93,9 @@ mod tests {
     }
 
     // spec: UI-004 [M4]
-    // Plan M4 E1 (E-2 b): `catalog.tabs` über den Command-Weg – Standard-Einstellungen (leerer Datenordner) ohne KI-Tabs,
-    // nach `settings.set` mit `aiApp.previewEnabled` mit allen vier, danach wieder ohne.
+    // Plan M4 E1 (E-2 b): `catalog.tabs` über den Command-Weg – leerer Datenordner in der Testumgebung von
+    // `AppConfig::new` (Schalter aus, K4-19) ohne KI-Tabs, nach `settings.set` mit `aiApp.previewEnabled` mit allen
+    // vier, danach wieder ohne.
     #[tokio::test]
     async fn catalog_tabs_follow_the_switch_in_the_app_settings() {
         let dir = tempfile::tempdir().unwrap();
@@ -158,6 +161,40 @@ mod tests {
             assert!(!is_ai_name(name), "{name}");
             assert!(shows_name(PreviewSwitch::OFF, name), "{name}");
         }
+    }
+
+    // spec: UI-004 [M4]
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-19), erstes Kriterium: neue Installation (leerer Datenordner, App ohne die
+    // Testumgebung „aus“) → `catalog.tabs` mit den vier KI-Tabs, `settings.get` mit `aiApp.previewEnabled = true`.
+    #[tokio::test]
+    async fn a_new_installation_shows_the_four_ai_tabs() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(crate::AppConfig::new(dir.path()).with_setting_ai_default()).unwrap();
+        assert_eq!(switch(&app), PreviewSwitch::ON);
+        let tabs = app
+            .dispatch(
+                crate::CallCtx::for_window("main"),
+                "catalog.tabs",
+                serde_json::Value::Null,
+            )
+            .await
+            .unwrap();
+        let ai = tabs
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["id"].as_str().is_some_and(is_ai_tab))
+            .count();
+        assert_eq!(ai, 4, "{tabs}");
+        let settings = app
+            .dispatch(
+                crate::CallCtx::for_window("main"),
+                "settings.get",
+                serde_json::Value::Null,
+            )
+            .await
+            .unwrap();
+        assert_eq!(settings["aiApp"]["previewEnabled"], serde_json::json!(true));
     }
 
     // spec: AI-001
