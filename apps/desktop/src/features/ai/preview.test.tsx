@@ -54,14 +54,14 @@ describe("Schalter KI (Vorschau)", () => {
       await setLanguage("de");
     });
     render(<SettingsFrame anchor="general" />);
-    const toggle = screen.getByRole("switch", { name: "KI (Vorschau)" });
+    const toggle = screen.getByRole("switch", { name: "KI" });
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
     await waitFor(() => expect(aiPreviewNow()).toBe(true));
     await act(async () => {
       await setLanguage("en");
     });
-    expect(screen.getByRole("switch", { name: "AI (preview)" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "AI" })).toBeChecked();
   });
 });
 

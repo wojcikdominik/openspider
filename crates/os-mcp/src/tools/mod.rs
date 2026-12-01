@@ -231,9 +231,10 @@ mod m4_tests {
             assert!(!off.iter().any(|n| n == ai), "{ai}");
             assert!(on.iter().any(|n| n == ai), "{ai}");
         }
+        // 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher „Standard aus“): Standard der Einstellung ist an.
         assert_eq!(
             PreviewSwitch::from_settings(&os_model::settings::AppSettings::default()),
-            PreviewSwitch::OFF
+            PreviewSwitch::ON
         );
     }
     // spec: AI-001

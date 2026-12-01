@@ -300,10 +300,12 @@ fn version_one_profile_loads_with_ai_off() {
 
 // spec: AI-001
 // acceptance: independent
-// Plan M4 E1 / E-2 b: App-Einstellung „KI (Vorschau)“, Standard aus. Alte Einstellungsdateien (Archiv 1.0 und
-// eigene Fixture ohne `[ai_app]`) laden ohne Fehler mit Schalter aus und behalten ihre übrigen Werte.
+// spec: UI-004 [M4]
+// 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher Plan M4 E-2 b „Standard aus“): App-Einstellung „KI“, Standard an.
+// Alte Einstellungsdateien (Archiv 1.0 und eigene Fixture ohne `[ai_app]`) laden ohne Fehler mit Schalter an und
+// behalten ihre übrigen Werte.
 #[test]
-fn legacy_settings_without_ai_section_load_with_preview_off() {
+fn legacy_settings_without_ai_section_load_with_preview_on() {
     for rel in [
         "migrations/app-v1/settings.toml",
         "ai-acceptance/settings-1.0.toml",
@@ -311,7 +313,7 @@ fn legacy_settings_without_ai_section_load_with_preview_off() {
         let text = std::fs::read_to_string(fixture(rel)).unwrap();
         assert!(!text.contains("ai_app"));
         let s = AppSettings::from_toml_str(&text).unwrap();
-        assert!(!s.ai_app.preview_enabled, "{rel}");
+        assert!(s.ai_app.preview_enabled, "{rel}");
         assert_eq!(s.ai_app, AiAppSettings::default(), "{rel}");
     }
     let s = AppSettings::from_toml_str(
@@ -320,9 +322,9 @@ fn legacy_settings_without_ai_section_load_with_preview_off() {
     .unwrap();
     assert_eq!(s.general.language, os_model::UiLanguage::De);
     assert_eq!(s.appearance.live_interval_ms, 1000);
-    // Ohne Datei gelten die Standardwerte (Schalter aus).
+    // Ohne Datei gelten die Standardwerte (Schalter an).
     let empty = scratch("settings-none");
-    assert!(!AppSettings::load(&empty).unwrap().ai_app.preview_enabled);
+    assert!(AppSettings::load(&empty).unwrap().ai_app.preview_enabled);
     let _ = std::fs::remove_dir_all(empty);
 }
 
@@ -360,7 +362,8 @@ fn preview_switch_roundtrips_through_settings_file() {
 #[test]
 fn ai_app_settings_defaults_follow_the_spec() {
     let s = AiAppSettings::default();
-    assert!(!s.preview_enabled);
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher „Standard aus“): Schalter „KI“ standardmäßig an.
+    assert!(s.preview_enabled);
     assert_eq!(s.confirmation_threshold, MicroUsd(USD));
     assert!(!s.count_token_sample);
     assert!(s.redact_personal_data);

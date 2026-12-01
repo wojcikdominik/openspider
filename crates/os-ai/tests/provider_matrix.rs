@@ -269,7 +269,9 @@ fn resource_schema_fixtures_validate_without_remote_reference_resolution() {
 // Plan M4 E1 (E-2 b): Schalter „KI (Vorschau)“ aus → kein Request an irgendeinen Anbieter.
 #[tokio::test]
 async fn preview_switch_off_sends_no_request_to_any_provider() {
-    let settings = os_model::settings::AppSettings::default();
+    // Testumgebung (05 UI-004, Nachtrag K4-19): Schalter ausdrücklich aus (Standard der Einstellung ist ab 1.1 „an“).
+    let mut settings = os_model::settings::AppSettings::default();
+    settings.ai_app.preview_enabled = false;
     let switch = PreviewSwitch::from_settings(&settings);
     assert_eq!(switch, PreviewSwitch::OFF);
     for model in fixture() {

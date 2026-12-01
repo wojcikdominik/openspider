@@ -113,18 +113,19 @@ fn normalized(answer: &Value, name: &str) -> String {
 }
 
 // spec: AGENT-030
+// spec: UI-004 [M4]
 // acceptance: independent
-// Schalter aus (keine Einstellungsdatei = Standard): auch mit `--allow cost` nennt `tools/list` keines der vier
-// KI-Werkzeuge.
+// 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher „Schalter aus = Standard, keines der vier“): keine Einstellungsdatei
+// = Standard an; mit `--allow cost` nennt `tools/list` alle vier KI-Werkzeuge.
 #[test]
-fn switch_off_by_default_hides_the_four_ai_tools_even_with_cost_allowed() {
+fn switch_on_by_default_lists_the_four_ai_tools_with_cost_allowed() {
     let home = home_with(None);
     let answers = session(home.path(), &["--allow", "cost"], &[]);
     let names = tool_names(&answers[&2]);
     for tool in AI_TOOLS {
         assert!(
-            !names.iter().any(|n| n == tool),
-            "{tool} in tools/list bei Schalter aus: {names:?}"
+            names.iter().any(|n| n == tool),
+            "{tool} fehlt in tools/list beim Standard (an): {names:?}"
         );
     }
 }
