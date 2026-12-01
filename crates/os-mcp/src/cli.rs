@@ -75,14 +75,14 @@ fn execute(args: McpArgs) -> Result<(), McpError> {
         return print_config_command(name, &args);
     }
     let paths = app_paths();
-    // Plan M4 E1 (E-2 b): KI-Werkzeuge nur mit eingeschaltetem Schalter „KI (Vorschau)“ der App-Einstellungen.
-    let preview = preview_in(&paths.settings);
-    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): die Tab-Listen der Werkzeuge folgen dem Schalter zum Zeitpunkt des Aufrufs.
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89): KI-Tabs, -Spalten, -Exporte und -Issues folgen dem Schalter zum Zeitpunkt
+    // des Aufrufs, in beide Richtungen; nichts wird beim Start festgelegt (SCHALTER-N3, Befund B1). Die Werkzeugliste
+    // hängt nicht am Schalter (PLUGIN-N1, K4-104).
     let settings_dir = paths.settings.clone();
     let server = build_server_with_switch(
         &args,
         &paths,
-        tools::offered(preview),
+        tools::offered_live(),
         std::sync::Arc::new(move || preview_in(&settings_dir)),
     )?;
     transport::init_logging();
@@ -117,7 +117,8 @@ pub fn build_server(
     )
 }
 
-/// Schalter „KI (Vorschau)“ aus `settings.toml` im Einstellungsordner; fehlende oder unlesbare Datei: aus.
+/// Schalter „KI“ aus `settings.toml` im Einstellungsordner: fehlende Datei → Standard (an; aus, wenn nur
+/// `settings.toml.broken` daliegt, SCHALTER-N2); unlesbare Datei → aus (SCHALTER-N1).
 fn preview_in(settings_dir: &std::path::Path) -> os_ai::PreviewSwitch {
     os_model::settings::AppSettings::load(settings_dir)
         .map(|s| os_ai::PreviewSwitch::from_settings(&s))

@@ -128,3 +128,62 @@ fn openspider_mcp_follows_the_switch_default_and_a_stored_off() {
         }
     }
 }
+
+/// Tab-Namen aus einer Antwort von `list_catalog` (`kind: tabs`), nur die KI-Tabs.
+fn ai_tabs_in(result: &rmcp::model::CallToolResult) -> Vec<String> {
+    let text = serde_json::to_string(result).unwrap();
+    AI_TABS
+        .iter()
+        .filter(|tab| {
+            text.contains(&format!("\\\"{tab}\\\"")) || text.contains(&format!("\"{tab}\""))
+        })
+        .map(|tab| tab.to_string())
+        .collect()
+}
+
+// spec: UI-004 [M4]
+// SCHALTER-N3 (Befund B1 der Abnahme K4-19; 05 UI-004, K4-89 „zum Zeitpunkt der Ausgabe“): Ein laufender Server mit der
+// Werkzeugliste der ausgelieferten Server (`tools::offered_live`) und einer Schalterquelle folgt dem Schalter bei jedem
+// Aufruf von `list_catalog` – aus → an → aus, ohne Neustart. Die Werkzeugliste bleibt dabei dieselbe.
+#[tokio::test]
+async fn a_running_server_follows_the_switch_aus_an_aus_in_list_catalog() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let on = Arc::new(AtomicBool::new(false));
+    let source = on.clone();
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = os_mcp::ToolContext::for_server(
+        dir.path().to_path_buf(),
+        Arc::new(move || {
+            if source.load(Ordering::SeqCst) {
+                os_ai::PreviewSwitch::ON
+            } else {
+                os_ai::PreviewSwitch::OFF
+            }
+        }),
+    );
+    let permissions =
+        os_mcp::permissions::Permissions::resolve(&[], false, &os_mcp::McpSettings::default())
+            .unwrap();
+    let server = os_mcp::server::McpServer::new(os_mcp::tools::offered_live(), permissions, ctx);
+    let names_before = server.exposed_tool_names();
+    let args = serde_json::json!({"kind": "tabs", "limit": 500})
+        .as_object()
+        .cloned();
+    let mut seen = Vec::new();
+    for state in [false, true, false] {
+        on.store(state, Ordering::SeqCst);
+        seen.push(ai_tabs_in(&server.call("list_catalog", args.clone()).await));
+    }
+    let all: Vec<String> = AI_TABS.iter().map(|t| t.to_string()).collect();
+    assert_eq!(
+        seen,
+        vec![Vec::<String>::new(), all, Vec::new()],
+        "aus → an → aus"
+    );
+    assert_eq!(
+        server.exposed_tool_names(),
+        names_before,
+        "Werkzeugliste unverändert"
+    );
+}

@@ -54,6 +54,14 @@ pub fn offered(preview: os_ai::PreviewSwitch) -> Vec<Box<dyn Tool>> {
         .collect()
 }
 
+/// Die Werkzeuge eines ausgelieferten Servers mit Schalterquelle ([`crate::ToolContext::ai_preview`]): alle verfügbaren
+/// (PLUGIN-N1, K4-104: die Liste hängt nicht am Schalter). Ob KI-Tabs, -Spalten, -Exporte und -Issues erscheinen,
+/// entscheidet jedes Werkzeug bei jedem Aufruf aus dem aktuellen Schalterstand (05 UI-004, K4-89 „zum Zeitpunkt der
+/// Ausgabe“; SCHALTER-N3) – anders als [`offered`], das `list_catalog` beim Start auf den Startzustand festlegt.
+pub fn offered_live() -> Vec<Box<dyn Tool>> {
+    all().into_iter().filter(|t| t.available()).collect()
+}
+
 /// Alle Werkzeuge (nach Freigabe gefiltert durch `permissions`), in der Reihenfolge von `tools/list`.
 pub fn all() -> Vec<Box<dyn Tool>> {
     vec![
