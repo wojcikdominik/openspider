@@ -24,3 +24,4 @@ ai-run-model-ok = Retry
 ai-run-ctx-failed = AI → Retry failed requests
 ai-run-ctx-refusals = AI → Retry refusals
 ai-run-ctx-refusals-model = AI → Retry refusals with another model …
+ai-run-paused = { $provider } paused until { $time } (rate limit)

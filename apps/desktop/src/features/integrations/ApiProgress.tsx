@@ -1,12 +1,16 @@
 // Fortschrittsanzeige „API: 73 %“ neben dem Crawl-Fortschritt (INTEG-007); Tooltip mit Aufschlüsselung je
 // Integration und Fehlerzahl. Ohne verbundene Integration ausgeblendet. Aktualisierung über die Tick-Versionen.
 import { useEffect, useRef, useState } from "react";
-import { useT } from "../../i18n";
+import { useFormat, useT } from "../../i18n";
 import { api } from "../../ipc/api";
 import type { ApiRow } from "../../ipc/gen/ApiRow";
 import { useSession } from "../../state/session";
 import { Button, ProgressBar, Tooltip } from "../../ui/primitives";
-import { apiProgress, progressTooltip } from "./progress";
+import { aiPauseHints, apiProgress, progressTooltip } from "./progress";
+// M4-D02b (owns): Hinweis „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“ der KI-Integrationen (08 AI-017), nur mit Schalter.
+import { useAiPreview } from "../ai/preview";
+import { useRunStatus } from "../ai/decisions/run/status";
+import { providerName } from "../ai/settings/api";
 import { openApiAccess, useIntegrations } from "./store";
 
 const STATUS_INTERVAL_MS = 500;
@@ -48,7 +52,13 @@ export function ApiProgress() {
     };
   }, [sidebarVersion, countsVersion, crawlId, opsVersion, dialogOpen]);
   const progress = apiProgress(rows);
-  if (!progress.visible) return null;
+  const fmt = useFormat();
+  const ai = useRunStatus(useAiPreview());
+  const paused = aiPauseHints(t, ai.pauses, Date.now(), providerName, (ms) => fmt.time(ms));
+  const hints = paused.length > 0 && (
+    <span className="os-integ-ai-paused" role="status" data-testid="ai-rate-limit">{paused.join(" · ")}</span>
+  );
+  if (!progress.visible) return hints ? <div className="os-integ-progress" data-testid="api-progress-ai">{hints}</div> : null;
   const label = t("integ-progress-label", { percent: progress.percent });
   return (
     <div className="os-integ-progress" data-testid="api-progress">
@@ -58,6 +68,7 @@ export function ApiProgress() {
         </Button>
       </Tooltip>
       <ProgressBar label={t("integ-progress-name")} value={progress.percent} max={100} />
+      {hints}
     </div>
   );
 }

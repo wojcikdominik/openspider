@@ -1027,7 +1027,9 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
         .await
         .map_err(|e| internal("ai suggest run row", e))?;
     let adapters = env.providers.adapters();
-    let limiter = env.limiter();
+    // M4-D02b (owns-Zusatz 01.12.2026): Begrenzung im Register der Laufsteuerung (Rate-Limit-Hinweis, 08 AI-017).
+    let limiter = std::sync::Arc::new(env.limiter());
+    let _limiter = os_ai::run::controls().register_limiter(&job.path, limiter.clone());
     let redactor = env.redactor();
     let stop = sg::RunControl::default();
     let options = options_from(&job.config);

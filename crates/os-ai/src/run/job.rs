@@ -484,7 +484,8 @@ pub fn owner_start<'a>(
 /// Werkzeuge eines Laufs (je Lauf neu).
 pub(crate) struct Tools {
     pub adapters: AdapterSet,
-    pub limiter: Limiter,
+    /// Geteilt mit dem Register der Laufsteuerung (Pausen für die Anzeige, M4-D02b).
+    pub limiter: Arc<Limiter>,
     pub redactor: Redactor,
 }
 
@@ -492,7 +493,7 @@ impl Tools {
     pub fn new(env: &RunEnv) -> Self {
         Self {
             adapters: env.providers.adapters(),
-            limiter: env.limiter(),
+            limiter: Arc::new(env.limiter()),
             redactor: env.redactor(),
         }
     }
@@ -708,6 +709,7 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
     }
     let run_items = items_with_segments(&job.pages, &segments);
     let tools = Tools::new(env);
+    let _limiter = super::controls().register_limiter(&job.crawl_path, tools.limiter.clone());
     let report = run_chunk(
         env,
         &tools,

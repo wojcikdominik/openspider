@@ -417,6 +417,10 @@ impl Worker {
         // Adapter-Instanzen je KI-Lauf (E8): ein Satz für alle Teil-Läufe dieser Sitzung, damit eine Kontingentsperre
         // für den ganzen Lauf gilt (AI-020, Nachtrag 26.11.2026).
         let tools = self.env.as_ref().map(Tools::new);
+        // M4-D02b: Pausen der Anbieter für den Hinweis in der API-Fortschrittsanzeige (08 AI-017).
+        let _limiter = tools
+            .as_ref()
+            .map(|t| super::controls().register_limiter(&path, t.limiter.clone()));
         let mut completed = false;
         loop {
             while let Ok(msg) = rx.try_recv() {

@@ -24,3 +24,4 @@ ai-run-model-ok = Erneut versuchen
 ai-run-ctx-failed = KI → Fehlgeschlagene erneut anfragen
 ai-run-ctx-refusals = KI → Refusals erneut versuchen
 ai-run-ctx-refusals-model = KI → Refusals mit anderem Modell erneut versuchen …
+ai-run-paused = { $provider } pausiert bis { $time } (Rate-Limit)

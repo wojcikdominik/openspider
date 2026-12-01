@@ -50,3 +50,21 @@ export function progressTooltip(t: TFn, progress: ApiProgress): string {
     })
     .join(", ");
 }
+
+/** Pause eines KI-Anbieters (`ai.runStatus`, M4-D02b). */
+export interface AiPause {
+  provider: string;
+  reason: string;
+  untilUnixMillis: number;
+}
+
+/**
+ * M4-D02b (08 AI-017, INTEG-007): Hinweise „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“ der KI-Integrationen, je Anbieter
+ * einer; nur Rate-Limit-Pausen, die noch nicht vorbei sind. `name` liefert den Anzeigenamen, `time` formatiert die Uhrzeit
+ * in der UI-Sprache.
+ */
+export function aiPauseHints(t: TFn, pauses: readonly AiPause[], now: number, name: (provider: string) => string, time: (ms: number) => string): string[] {
+  return pauses
+    .filter((p) => p.reason === "rateLimit" && p.untilUnixMillis > now)
+    .map((p) => t("ai-run-paused", { provider: name(p.provider), time: time(p.untilUnixMillis) }));
+}

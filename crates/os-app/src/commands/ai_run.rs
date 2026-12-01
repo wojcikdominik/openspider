@@ -493,6 +493,19 @@ fn run_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResu
 }
 
 /// Laufende Pausen der Anbieter auf der Crawl-Datei (Rate-Limit, Schutzschalter; 08 AI-017).
-fn pauses_json(_path: &std::path::Path) -> Vec<Value> {
-    Vec::new()
+fn pauses_json(path: &std::path::Path) -> Vec<Value> {
+    os_ai::run::controls()
+        .pauses(path)
+        .into_iter()
+        .map(|p| {
+            json!({
+                "provider": p.provider,
+                "reason": match p.reason {
+                    os_ai::limits::PauseReason::RateLimit => "rateLimit",
+                    os_ai::limits::PauseReason::CircuitBreaker => "circuitBreaker",
+                },
+                "untilUnixMillis": p.until_unix_millis,
+            })
+        })
+        .collect()
 }
