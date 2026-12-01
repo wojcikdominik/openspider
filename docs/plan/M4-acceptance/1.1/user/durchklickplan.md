@@ -1,8 +1,8 @@
 # Nutzer-Abnahme 1.1 (M4-A11): Durchklickplan
 
-Termin: Sonntag, 06.12.2026. Dauer: höchstens 45 Minuten (Ollama optional, dann 41 Minuten ohne). Build: siehe `build.md`.
-Grundlage: Umfang von Release 1.1 (`docs/plan/M4.md`, Abschnitt 1.5), Spec 08 und 05 UI-004 (Nachtrag K4-19), 10 AGENT-042
-(Nachtrag K4-104). Die erwarteten Beschriftungen stammen aus den Sprachdateien des Zweigs `int/w6f-1201`.
+Termin: Sonntag, 06.12.2026. Dauer: höchstens 45 Minuten (Ollama optional, dann 42 Minuten ohne). Build: siehe `build.md`.
+Grundlage: Umfang von Release 1.1 (`docs/plan/M4.md`, Abschnitt 1.5), Spec 08 (AI-070, Nachtrag K4-105) und 05 UI-004 (Nachträge K4-19,
+K4-106), 10 AGENT-042 (Nachtrag K4-104). Die erwarteten Beschriftungen stammen aus den Sprachdateien des Zweigs `int/w6h-1201`.
 
 **So den Plan benutzen:** Die Schritte der Reihe nach durchklicken. Jeder Schritt nennt, was zu tun ist, und unter
 **Erwartet**, was passieren soll. Weicht etwas ab oder wirkt es unbrauchbar, in der Zeile **Befund** kurz notieren (wo, was,
@@ -22,14 +22,14 @@ stellt („wirkt das brauchbar?“), ist eine kurze Einschätzung gewünscht, au
 |---|---|---|
 | A Installation bzw. Update, nichts wird gesendet | 1–3 | 5 |
 | B Konto verbinden | 4–5 | 4 |
-| C Modell, Budget, Fragen | 6–8 | 6 |
+| C Modell, Budget, Fragen | 6–8 | 5 |
 | D Crawl, Einwilligung, Kostenvoranschlag | 9–11 | 7 |
-| E Ergebnisse und Schwellwerte im Tab „KI-Entscheidungen“ | 12–15 | 6 |
+| E Ergebnisse und Schwellwerte im Tab „KI-Entscheidungen“ | 12–15 | 5 |
 | F Wiederholen und Budget | 16–17 | 3 |
-| G Title-/Meta-Vorschläge | 18 | 2 |
+| G Title-/Meta-Vorschläge erzeugen, prüfen, übernehmen, exportieren | 18–18a | 6 |
 | H KI-Protokoll | 19 | 2 |
-| I KI-Suche | 20–21 | 3 |
-| J Ollama (optional) | 22 | 4 |
+| I KI-Suche | 20–21 | 2 |
+| J Ollama (optional) | 22 | 3 |
 | K Schalter aus | 23–24 | 2 |
 | L MCP mit Claude | 25 | 1 + Wartezeit |
 | **Summe** | | **45** |
@@ -44,8 +44,9 @@ stellt („wirkt das brauchbar?“), ist eine kurze Einschätzung gewünscht, au
    - **Befund:** A4-__
 2. Einstellungen durchsehen: Bereich „KI“ mit den Reitern „Kosten und Datenschutz“, „KI-Datenfluss“, „Erweitert“, „Konten“.
    Im Hauptfenster in der Navigation „Benutzerdefiniert ▾“ öffnen.
-   - **Erwartet:** Die Tabs „KI“, „KI-Entscheidungen“, „KI-Vorschläge“ und „KI-Suche“ stehen unter „Benutzerdefiniert“. Unter
-     Konfiguration → Spider gibt es die Seite „KI“. Keine Einträge „folgt in einer späteren Version“.
+   - **Erwartet:** Genau drei KI-Tabs stehen unter „Benutzerdefiniert“: „KI-Entscheidungen“, „KI-Vorschläge“ und „KI-Suche“
+     (kein Tab „KI“). Unter Konfiguration → Spider gibt es die Seite „KI“. Es ist kein Platzhalter sichtbar: kein Eintrag
+     „folgt in einer späteren Version“, kein leerer Tab, keine Funktion ohne Wirkung.
    - **Befund:** A4-__
 3. **Nichts wird gesendet:** Ohne Konto einen kurzen Crawl der eigenen Site starten (oder einen gespeicherten Crawl öffnen),
    danach Ansicht → „KI-Protokoll“ öffnen.
@@ -66,13 +67,14 @@ stellt („wirkt das brauchbar?“), ist eine kurze Einschätzung gewünscht, au
    - **Erwartet:** Im Abschnitt „KI“ steht dasselbe Konto mit demselben Zustand.
    - **Befund:** A4-__
 
-## C Modellwahl, Budget, Fragen (6 min)
+## C Modellwahl, Budget, Fragen (5 min)
 
 6. Konfiguration → Spider → KI → „Modellwahl je Aufgabe“: Für die Aufgabe der Entscheidungsfragen prüfen, welches Modell gilt.
    Gehört der Standard nicht zum verbundenen Anbieter, über „Modelle für … durchsuchen“ ein Modell des verbundenen Anbieters
    wählen.
    - **Erwartet:** Die Modellliste zeigt Modelle des verbundenen Kontos mit Preisen; nicht geeignete Modelle sind als „Nicht
-     wählbar – es fehlt: …“ markiert. Verständlich?
+     wählbar – es fehlt: …“ markiert. Die Tabelle „Modellwahl je Aufgabe“ und die Teilbudgets nennen nur Aufgaben, die in 1.1
+     etwas tun (Entscheidungsfragen, Title- und Meta-Vorschläge). Verständlich?
    - **Befund:** A4-__
 7. Auf derselben Seite unter „Crawl-Budget bezahlter APIs“ das „Budget je Crawl (USD)“ auf 1,00 setzen. Danach Einstellungen →
    KI → „Kosten und Datenschutz“: „Bestätigung verlangen ab“ auf 0 setzen und „Übernehmen“; prüfen, dass „Personenbezogene
@@ -105,7 +107,7 @@ stellt („wirkt das brauchbar?“), ist eine kurze Einschätzung gewünscht, au
       „Starten“.
     - **Befund:** A4-__
 
-## E Ergebnisse und Schwellwerte im Tab „KI-Entscheidungen“ (6 min)
+## E Ergebnisse und Schwellwerte im Tab „KI-Entscheidungen“ (5 min)
 
 12. Lauf beobachten, bis er endet.
     - **Erwartet:** Das Feld „Kosten“ steigt; die Einträge wechseln von `Pending (consent)` zu `Success`; Weiterleitungen,
@@ -145,16 +147,27 @@ stellt („wirkt das brauchbar?“), ist eine kurze Einschätzung gewünscht, au
       Refusals mit anderem Modell erneut versuchen …“. Während eines Laufs ist „Stoppen“ bedienbar.
     - **Befund:** A4-__
 
-## G Title-/Meta-Vorschläge prüfen, übernehmen, exportieren (2 min)
+## G Title-/Meta-Vorschläge erzeugen, prüfen, übernehmen, exportieren (6 min)
 
-18. Tab „KI-Vorschläge“ öffnen, eine Zeile wählen; nach einem Weg suchen, Vorschläge für Title bzw. Meta Description zu
-    erzeugen (Tab, Kontextmenü, Konfiguration → Spider → KI → „Optimierungsvorschläge“). Falls Vorschläge entstehen: einen
-    Kandidaten „Übernehmen“, einen „Bearbeiten“ und „Bearbeitet übernehmen“, einen „Ablehnen“, dann den Tab exportieren.
-    - **Erwartet (laut Umfang 1.1):** Vorschläge lassen sich erzeugen, im Bereich „Vorschläge prüfen“ mit SERP-Vorschau
-      prüfen, übernehmen und exportieren.
-    - **Hinweis aus der Textvorbereitung (01.12.2026):** Im Zweig `int/w6f-1201` wurde keine Stelle in Oberfläche, CLI oder MCP
-      gefunden, die einen Vorschlagslauf startet (`startSuggestRun` hat keinen Aufrufer außer Tests). Bestätigt sich das, als
-      Befund mit Schwere „Hoch“ notieren.
+18. **Erzeugen:** Im Tab „Seitentitel“ zwei, drei URLs markieren, Rechtsklick → „KI → Vorschläge für markierte URLs
+    erzeugen…“. Im Dialog „Vorschläge erzeugen“ die Elemente „Seitentitel“ und „Meta-Beschreibung“ ansehen, den
+    Geltungsbereich zwischen „Markierte URLs (n)“, „Standard (Problemfilter)“ und „Alle indexierbaren“ wechseln, dann
+    „Markierte URLs“ lassen und „Weiter“. Danach im Tab „KI-Vorschläge“ zusätzlich die Schaltfläche „Vorschläge erzeugen…“
+    öffnen und wieder „Abbrechen“.
+    - **Erwartet:** Der Eintrag wechselt in den Tab „KI-Vorschläge“ und öffnet den Dialog mit „Markierte URLs“ vorbelegt. Die
+      Anzeige „<n> URLs · <m> Einträge“ ändert sich mit Geltungsbereich und Elementen; „Segment“ erscheint nur, wenn das Profil
+      Segmente hat. Nach „Weiter“ fragt „Datenfluss bestätigen“ nach der Einwilligung für genau die gewählten Elemente (Felder prüfen), danach
+      erscheint der „Kostenvoranschlag“ (Schwelle 0) mit dem Geltungsbereich des Dialogs; nach „Starten“ läuft der Lauf, und
+      „Stoppen“ in der Leiste „KI-Lauf“ (Tab „KI-Entscheidungen“) wäre bedienbar. Ohne Markierung ist der Kontextmenüeintrag
+      ausgegraut („Keine URLs markiert.“); während eines laufenden Crawls sind Eintrag und Schaltfläche ausgegraut.
+    - **Befund:** A4-__
+18a. **Prüfen, übernehmen, exportieren:** Im Tab „KI-Vorschläge“ eine URL wählen. Einen Kandidaten „Übernehmen“, bei einer
+    zweiten URL „Bearbeiten“, den Text ändern und „Bearbeitet übernehmen“, bei einer dritten „Ablehnen“. Danach Bulk-Export →
+    KI-Vorschläge → „Accepted Suggestions“ exportieren und die CSV öffnen.
+    - **Erwartet:** Der Bereich „Vorschläge prüfen“ zeigt „Aktueller Wert“, Kandidaten mit Zeichen und Pixelbreite, „gültig“
+      bzw. „ungültig“ mit Grund und die „SERP-Vorschau des gewählten Kandidaten“; beim Bearbeiten läuft die Prüfung während der
+      Eingabe. Die Filter „Übernommen“ und „Abgelehnt“ zählen mit. Die CSV enthält genau die übernommenen und bearbeiteten
+      Werte mit aktuellem und neuem Wert. Wirken Qualität der Vorschläge und Ablauf brauchbar?
     - **Befund:** A4-__
 
 ## H KI-Protokoll öffnen und filtern (2 min)
@@ -166,21 +179,21 @@ stellt („wirkt das brauchbar?“), ist eine kurze Einschätzung gewünscht, au
       Der KI-Cache zeigt Einträge, Treffer und Größe.
     - **Befund:** A4-__
 
-## I KI-Suche (3 min)
+## I KI-Suche (2 min)
 
 20. Tab „KI-Suche“: Tabelle „Zugriff der KI-Crawler“ ansehen (die Crawl-Analyse hat sie schon gefüllt), dann „Zugriff
     auswerten“.
     - **Erwartet:** Je Host und Token Betreiber, Kategorie, greifende Gruppe und Regel, Zugriff („Erlaubt“, „Teilweise
       gesperrt“, „Gesperrt“ …). Es gehen dabei keine Anfragen hinaus. Berichte → KI → „Zugriff der KI-Crawler“ exportiert die
-      Tabelle. Bitte auch notieren, ob unter Berichte → KI weitere Einträge stehen und was sie liefern.
+      Tabelle. Unter Berichte → KI steht kein Bericht, der nur eine Kopfzeile liefert (kein Platzhalter).
     - **Befund:** A4-__
 21. „llms.txt prüfen“ wählen.
     - **Erwartet:** Je internem Host eine Zeile für `/llms.txt` und `/llms-full.txt` (geprüft, fehlt …); fehlt die Datei, ist das
       kein Fehler. Die Filter „llms.txt fehlt“, „Ungültige llms.txt“, „llms.txt mit defekten Links“ und „llms.txt verlinkt
-      nicht indexierbare Seiten“ zeigen passende Zahlen. Bitte notieren, wie die übrigen Filter des Tabs aussehen (in 1.1 ohne Inhalt).
+      nicht indexierbare Seiten“ zeigen passende Zahlen. Der Tab hat keine weiteren, leeren Filter (kein Platzhalter).
     - **Befund:** A4-__
 
-## J Ollama lokal (optional, 4 min)
+## J Ollama lokal (optional, 3 min)
 
 22. Einstellungen → KI → Konten → Ollama: „Server-URL“ (Standard `http://localhost:11434`), „Verbinden“. Dann in der
     Modellwahl für die Entscheidungsfragen ein Ollama-Modell wählen, einen kleinen Crawl (z. B. 20 URLs) mit einer aktiven
@@ -193,7 +206,7 @@ stellt („wirkt das brauchbar?“), ist eine kurze Einschätzung gewünscht, au
 
 23. Einstellungen → Allgemein → „KI“ ausschalten, ohne Neustart ins Hauptfenster wechseln. Im Crawl aus Block D den Tab
     „Intern“ exportieren und Berichte → „Crawl-Übersicht“ erzeugen.
-    - **Erwartet:** Die vier KI-Tabs, der Bereich „KI“ in den Einstellungen, die Seite „KI“ der Konfiguration, Ansicht →
+    - **Erwartet:** Die drei KI-Tabs, der Bereich „KI“ in den Einstellungen, die Seite „KI“ der Konfiguration, Ansicht →
       „KI-Protokoll“ und das Feld „Kosten“ verschwinden sofort. Der Export von „Intern“ enthält keine KI-Spalte, „Crawl-Übersicht“
       keinen KI-Tab.
     - **Befund:** A4-__
@@ -206,9 +219,9 @@ stellt („wirkt das brauchbar?“), ist eine kurze Einschätzung gewünscht, au
 25. Menü MCP → „Mit Claude Code verbinden…“ bzw. „Mit Claude Desktop verbinden…“, neue Sitzung starten. Claude fragen:
     „Welche OpenSpider-Werkzeuge hast du?“ und „Zeig mir die Übersicht des letzten Crawls“. Dann in der App den Schalter
     „KI“ aus, dieselbe Übersicht erneut abfragen, Schalter wieder an.
-    - **Erwartet:** 17 Werkzeuge wie in 1.0.4, keines davon löst KI-Fragen aus. Mit Schalter an enthält die Übersicht
+    - **Erwartet:** 17 Werkzeuge wie in 1.0.4, keines davon löst KI-Fragen oder Vorschläge aus. Mit Schalter an enthält die Übersicht
       (`crawl_overview`) den Tab „AI Decisions“ (über MCP englisch benannt) mit den Antworten; mit Schalter aus fehlen die KI-Tabs, ohne Neustart des
-      Servers.
+      Servers. Optional: `openspider --help` im Terminal nennt keine KI-Optionen.
     - **Befund:** A4-__
 
 ## Abschluss

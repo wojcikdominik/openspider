@@ -40,6 +40,6 @@ werden unten beschrieben)_.
 | 8 | JSON-Ansicht für eigene Fragen brauchbar? | |
 | 10 | Dialog „Datenfluss bestätigen“ verständlich? | |
 | 13 | Geteilte Breite von Tabelle und Bereich „KI-Entscheidungen“ brauchbar, auch bei 1 024 × 640? | |
-| 18 | Startpunkt für Title-/Meta-Vorschläge gefunden? | |
-| 20/21 | Weitere Einträge unter Berichte → KI und Platzhalter-Filter des Tabs „KI-Suche“: wie sehen sie aus? | |
+| 18/18a | Ablauf und Qualität der Title-/Meta-Vorschläge brauchbar? | |
+| 2, 20, 21 | Ist irgendwo ein Platzhalter sichtbar (leerer Tab, leerer Filter, Bericht nur mit Kopfzeile)? | |
 | Abschluss | Gesamteindruck, Blocker für den 07.12.2026? | |
