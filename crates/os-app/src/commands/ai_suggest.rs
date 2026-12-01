@@ -1304,7 +1304,10 @@ fn estimate_entries(
         let plan_args = PlanArgs {
             tasks: args.tasks.clone(),
             sample: args.sample,
-            elements: last.as_ref().map(|p| p.elements.clone()).unwrap_or_default(),
+            elements: last
+                .as_ref()
+                .map(|p| p.elements.clone())
+                .unwrap_or_default(),
             scope: last.map(|p| p.scope).unwrap_or_default(),
         };
         let app2 = app.clone();

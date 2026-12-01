@@ -28,13 +28,21 @@ fn title_row(view: &Value) -> Value {
 
 /// Planung wie `startSuggestRun` (Vorbereitung), danach der Voranschlag (`ai.costEstimate`).
 async fn estimate_for(app: &os_app::App, scope: Value) -> Value {
-    let plan = call(app, "ai.suggestPlan", json!({"tasks": ["suggest-title"], "elements": [], "scope": scope}))
-        .await
-        .unwrap();
+    let plan = call(
+        app,
+        "ai.suggestPlan",
+        json!({"tasks": ["suggest-title"], "elements": [], "scope": scope}),
+    )
+    .await
+    .unwrap();
     assert!(plan["elements"].is_array(), "{plan}");
-    let view = call(app, "ai.costEstimate", json!({"tasks": ["suggest-title"], "sample": null, "budgetMicroUsd": null}))
-        .await
-        .unwrap();
+    let view = call(
+        app,
+        "ai.costEstimate",
+        json!({"tasks": ["suggest-title"], "sample": null, "budgetMicroUsd": null}),
+    )
+    .await
+    .unwrap();
     title_row(&view)
 }
 
@@ -73,16 +81,30 @@ async fn estimate_uses_the_scope_of_the_run() {
     let before = file_bytes(&path);
     let zero = estimate_for(&app, selected()).await;
     assert_eq!(zero["items"], json!(7), "Items = 7: {zero}");
-    assert_eq!(file_bytes(&path), before, "Voranschlag schreibt nichts in die Crawl-Datei");
+    assert_eq!(
+        file_bytes(&path),
+        before,
+        "Voranschlag schreibt nichts in die Crawl-Datei"
+    );
 
     let all = estimate_for(&app, json!({"kind": "all"})).await;
     let default = estimate_for(&app, json!({"kind": "default"})).await;
     assert_eq!(all["items"], json!(12), "alle indexierbaren: {all}");
-    assert_ne!(all["items"], default["items"], "alle indexierbaren ≠ Standard: {default}");
+    assert_ne!(
+        all["items"], default["items"],
+        "alle indexierbaren ≠ Standard: {default}"
+    );
 
     set_repair_rounds(&app, 3).await;
     let three = estimate_for(&app, selected()).await;
-    for k in ["items", "estInputTokens", "estOutputTokens", "lowMicroUsd", "expectedMicroUsd", "highMicroUsd"] {
+    for k in [
+        "items",
+        "estInputTokens",
+        "estOutputTokens",
+        "lowMicroUsd",
+        "expectedMicroUsd",
+        "highMicroUsd",
+    ] {
         assert_eq!(three[k], zero[k], "{k} mit Reparaturrunden 0 und 3");
     }
     set_repair_rounds(&app, 0).await;
@@ -98,11 +120,21 @@ async fn estimate_uses_the_scope_of_the_run() {
     .unwrap();
     wait_op(&app, &op).await;
     let sent = mock.responses();
-    assert_eq!(Some(sent.len() as u64), est["requests"].as_u64(), "Mock-Zähler = Requests im Voranschlag: {est}");
+    assert_eq!(
+        Some(sent.len() as u64),
+        est["requests"].as_u64(),
+        "Mock-Zähler = Requests im Voranschlag: {est}"
+    );
     for p in ["/m1/", "/m2/", "/m3/", "/m4/", "/m5/", "/noindex/"] {
-        assert!(record(&path, p, Element::Title).is_none_or(|r| r.candidates.is_empty()), "{p} nicht gesendet");
+        assert!(
+            record(&path, p, Element::Title).is_none_or(|r| r.candidates.is_empty()),
+            "{p} nicht gesendet"
+        );
     }
     for p in ABC {
-        assert!(record(&path, p, Element::Title).is_some(), "{p} hat einen Eintrag");
+        assert!(
+            record(&path, p, Element::Title).is_some(),
+            "{p} hat einen Eintrag"
+        );
     }
 }
