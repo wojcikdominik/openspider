@@ -38,7 +38,10 @@ fn models_requests(mock: &Mock, provider: &str) -> usize {
 }
 
 fn state(view: &Value, provider: &str) -> String {
-    account(view, provider)["state"].as_str().unwrap().to_string()
+    account(view, provider)["state"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
 async fn set_ollama_url(app: &App, url: Value) -> Result<Value, os_app::CmdError> {
@@ -73,9 +76,11 @@ async fn switch_off_every_command_and_action_fails_like_the_other_ai_commands() 
     let mock = Mock::start().await;
     let (app, kc) = app(dir.path(), &mock, false);
     seed(&kc, "openai", "sk-TEST-U03-switch-0001");
-    let reference = call(&app, "ai.settingsGet", Value::Null)
+    // Bezug: ein übriger KI-Command, der mit Schalter aus nicht verfügbar ist (`ai.searchRun`; `ai.settingsGet` bleibt
+    // für den Schalter selbst erreichbar).
+    let reference = call(&app, "ai.searchRun", json!({}))
         .await
-        .expect_err("ai.settingsGet mit Schalter aus");
+        .expect_err("ai.searchRun mit Schalter aus");
     let actions = [
         Value::Null,
         json!({}),
@@ -94,7 +99,10 @@ async fn switch_off_every_command_and_action_fails_like_the_other_ai_commands() 
     let e = call(&app, "ai.accountsList", Value::Null)
         .await
         .expect_err("ai.accountsList mit Schalter aus");
-    assert_eq!((e.code, &e.message_key), (reference.code, &reference.message_key));
+    assert_eq!(
+        (e.code, &e.message_key),
+        (reference.code, &reference.message_key)
+    );
     for a in actions {
         let e = call(&app, "ai.accountsTest", a.clone())
             .await
@@ -107,20 +115,41 @@ async fn switch_off_every_command_and_action_fails_like_the_other_ai_commands() 
     }
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(mock.log().len(), 0, "kein Request an einen Anbieter");
-    assert_eq!(kc.writes.load(Ordering::SeqCst), 0, "nichts in den Schlüsselbund geschrieben");
-    assert_eq!(kc.get("ai.openai").as_deref(), Some("sk-TEST-U03-switch-0001"), "nichts entfernt");
-    assert!(!dir.path().join("ai-price-overrides.json").exists(), "keine Preisdatei");
+    assert_eq!(
+        kc.writes.load(Ordering::SeqCst),
+        0,
+        "nichts in den Schlüsselbund geschrieben"
+    );
+    assert_eq!(
+        kc.get("ai.openai").as_deref(),
+        Some("sk-TEST-U03-switch-0001"),
+        "nichts entfernt"
+    );
+    assert!(
+        !dir.path().join("ai-price-overrides.json").exists(),
+        "keine Preisdatei"
+    );
 
     // Einschalten ohne Neustart → die Commands antworten; Ausschalten → wieder der Fehler.
-    call(&app, "settings.set", json!({"patch": {"aiApp": {"previewEnabled": true}}}))
-        .await
-        .unwrap();
+    call(
+        &app,
+        "settings.set",
+        json!({"patch": {"aiApp": {"previewEnabled": true}}}),
+    )
+    .await
+    .unwrap();
     let view = list(&app).await;
     assert_eq!(view["accounts"].as_array().unwrap().len(), 4);
-    call(&app, "settings.set", json!({"patch": {"aiApp": {"previewEnabled": false}}}))
+    call(
+        &app,
+        "settings.set",
+        json!({"patch": {"aiApp": {"previewEnabled": false}}}),
+    )
+    .await
+    .unwrap();
+    let e = call(&app, "ai.accountsList", Value::Null)
         .await
-        .unwrap();
-    let e = call(&app, "ai.accountsList", Value::Null).await.expect_err("wieder aus");
+        .expect_err("wieder aus");
     assert_eq!(e.message_key, reference.message_key);
 }
 
@@ -147,7 +176,10 @@ async fn the_ki_group_holds_exactly_the_four_1_1_providers_not_connected() {
     assert_eq!(providers, ["anthropic", "ollama", "openai", "openrouter"]);
     for p in ["anthropic", "openai", "openrouter", "ollama"] {
         assert_eq!(state(&view, p), "disconnected", "{p}");
-        assert!(account(&view, p)["modelCount"].is_null(), "{p}: keine Modellanzahl ohne Verbindung");
+        assert!(
+            account(&view, p)["modelCount"].is_null(),
+            "{p}: keine Modellanzahl ohne Verbindung"
+        );
     }
     assert!(
         !view.to_string().to_lowercase().contains("gemini"),
@@ -168,14 +200,29 @@ async fn connect_sends_exactly_one_model_list_request_per_click_and_counts_model
     for p in ["anthropic", "openai", "openrouter"] {
         seed(&kc, p, &format!("sk-TEST-U03-{p}-0001"));
     }
-    set_ollama_url(&app, json!(mock.url("/ollama"))).await.unwrap();
-    for (p, n) in [("anthropic", 4u64), ("openai", 2), ("openrouter", 8), ("ollama", 1)] {
+    set_ollama_url(&app, json!(mock.url("/ollama")))
+        .await
+        .unwrap();
+    for (p, n) in [
+        ("anthropic", 4u64),
+        ("openai", 2),
+        ("openrouter", 8),
+        ("ollama", 1),
+    ] {
         let before = models_requests(&mock, p);
         let view = connect_result(&app, p).await;
         assert_eq!(state(&view, p), "connected", "{p}: {view}");
         assert_eq!(account(&view, p)["modelCount"], json!(n), "{p}");
-        assert_eq!(models_requests(&mock, p) - before, 1, "{p}: genau ein Test-Request");
-        assert_eq!(state(&list(&app).await, p), "connected", "{p}: Status bleibt sichtbar");
+        assert_eq!(
+            models_requests(&mock, p) - before,
+            1,
+            "{p}: genau ein Test-Request"
+        );
+        assert_eq!(
+            state(&list(&app).await, p),
+            "connected",
+            "{p}: Status bleibt sichtbar"
+        );
     }
     // OpenRouter: Kontostand als zweiter Request an `/key` (zählt nicht zum Test-Request).
     let key_requests = mock
@@ -184,7 +231,11 @@ async fn connect_sends_exactly_one_model_list_request_per_click_and_counts_model
         .filter(|r| r.path == "/openrouter/api/v1/key")
         .count();
     assert_eq!(key_requests, 1, "OpenRouter: genau ein /key nach Verbunden");
-    assert_eq!(mock.count("openrouter"), 2, "OpenRouter: Modellliste + /key, sonst nichts");
+    assert_eq!(
+        mock.count("openrouter"),
+        2,
+        "OpenRouter: Modellliste + /key, sonst nichts"
+    );
     for p in ["anthropic", "openai", "ollama"] {
         assert_eq!(mock.count(p), 1, "{p}: nur die Modellliste");
     }
@@ -207,7 +258,10 @@ async fn only_the_integ_001_transitions_happen_through_the_commands() {
     connect_result(&app, "openai").await;
     let n = mock.count("openai");
     let again = act(&app, json!({"action": "connect", "provider": "openai"})).await;
-    assert!(again.is_err(), "Verbinden bei `Verbunden` ist kein Übergang");
+    assert!(
+        again.is_err(),
+        "Verbinden bei `Verbunden` ist kein Übergang"
+    );
     assert_eq!(mock.count("openai"), n, "kein weiterer Test-Request");
     assert_eq!(state(&list(&app).await, "openai"), "connected");
 
@@ -246,28 +300,42 @@ async fn http_401_reports_code_and_provider_message_after_one_request() {
             json!({"kind": "http", "status": 401, "message": "Invalid fixture credentials"}),
             "{p}"
         );
-        assert_eq!(models_requests(&mock, p), 1, "{p}: genau ein Request, keine Wiederholung");
+        assert_eq!(
+            models_requests(&mock, p),
+            1,
+            "{p}: genau ein Request, keine Wiederholung"
+        );
         mock.scenario(p, "ok", 0).await;
     }
-    assert_eq!(mock.count("openrouter"), 1, "kein /key nach gescheitertem Test");
+    assert_eq!(
+        mock.count("openrouter"),
+        1,
+        "kein /key nach gescheitertem Test"
+    );
 }
 
 // spec: INTEG-001 [M4]
 // HTTP 403 des Anbieters → `Fehler: 403 <Meldung>`; genau ein Request.
 #[tokio::test]
 async fn http_403_reports_code_and_provider_message_after_one_request() {
+    // Ungültiger Schlüssel mit HTTP 403 (Echo-Server; der ai-mock kennt 403 nur als Kontingent- bzw. Regionsfall).
     let dir = tempfile::tempdir().unwrap();
-    let mock = Mock::start().await;
-    let (app, kc) = app(dir.path(), &mock, true);
-    seed(&kc, "openrouter", "sk-TEST-U03-openrouter-403");
-    mock.scenario("openrouter", "403-guardrail", 5).await;
-    let view = connect_result(&app, "openrouter").await;
-    assert_eq!(state(&view, "openrouter"), "error");
-    assert_eq!(
-        account(&view, "openrouter")["error"],
-        json!({"kind": "http", "status": 403, "message": "Guardrail budget"})
-    );
-    assert_eq!(models_requests(&mock, "openrouter"), 1);
+    let echo = u03::Echo::start().await;
+    u03::write_settings_for(dir.path(), &echo.url(""), None);
+    let kc = std::sync::Arc::new(Keychain::default());
+    let app = app_with(dir.path(), kc.clone());
+    echo.set(u03::Mode::Fail(403));
+    for p in ["anthropic", "openai", "openrouter"] {
+        seed(&kc, p, &format!("sk-TEST-U03-{p}-403"));
+        let view = connect_result(&app, p).await;
+        assert_eq!(state(&view, p), "error", "{p}");
+        assert_eq!(
+            account(&view, p)["error"],
+            json!({"kind": "http", "status": 403, "message": "Incorrect API key provided: (hidden)"}),
+            "{p}"
+        );
+        assert_eq!(echo.keys(p).len(), 1, "{p}: genau ein Request");
+    }
 }
 
 // spec: INTEG-001 [M4]
@@ -283,14 +351,25 @@ async fn server_error_and_broken_answer_still_one_request_per_click() {
     let view = connect_result(&app, "anthropic").await;
     assert_eq!(state(&view, "anthropic"), "error");
     assert_eq!(account(&view, "anthropic")["error"]["status"], json!(500));
-    assert_eq!(models_requests(&mock, "anthropic"), 1, "500: genau ein Request");
+    assert_eq!(
+        models_requests(&mock, "anthropic"),
+        1,
+        "500: genau ein Request"
+    );
 
     seed(&kc, "openai", "sk-TEST-U03-openai-broken");
     mock.scenario("openai", "malformed-json", 10).await;
     let view = connect_result(&app, "openai").await;
     let s = state(&view, "openai");
-    assert!(s == "error" || s == "connected", "genau einer der Zustände: {s}");
-    assert_eq!(models_requests(&mock, "openai"), 1, "kaputte Antwort: genau ein Request");
+    assert!(
+        s == "error" || s == "connected",
+        "genau einer der Zustände: {s}"
+    );
+    assert_eq!(
+        models_requests(&mock, "openai"),
+        1,
+        "kaputte Antwort: genau ein Request"
+    );
 }
 
 // spec: INTEG-001 [M4]
@@ -303,9 +382,13 @@ async fn second_click_while_a_test_runs_sends_no_second_request() {
     let (app, kc) = app(dir.path(), &mock, true);
     seed(&kc, "openai", "sk-TEST-U03-openai-hold");
     mock.scenario("openai", "hold", 1).await;
-    let first = call(&app, "ai.accountsTest", json!({"action": "connect", "provider": "openai"}))
-        .await
-        .expect("erster Klick");
+    let first = call(
+        &app,
+        "ai.accountsTest",
+        json!({"action": "connect", "provider": "openai"}),
+    )
+    .await
+    .expect("erster Klick");
     for _ in 0..500 {
         if models_requests(&mock, "openai") >= 1 {
             break;
@@ -313,11 +396,23 @@ async fn second_click_while_a_test_runs_sends_no_second_request() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(models_requests(&mock, "openai"), 1, "Test-Request gehalten");
-    assert_eq!(state(&list(&app).await, "openai"), "connecting", "`Verbinde…` während des Tests");
+    assert_eq!(
+        state(&list(&app).await, "openai"),
+        "connecting",
+        "`Verbinde…` während des Tests"
+    );
 
     let (a, b) = tokio::join!(
-        call(&app, "ai.accountsTest", json!({"action": "connect", "provider": "openai"})),
-        call(&app, "ai.accountsTest", json!({"action": "connect", "provider": "openai"})),
+        call(
+            &app,
+            "ai.accountsTest",
+            json!({"action": "connect", "provider": "openai"})
+        ),
+        call(
+            &app,
+            "ai.accountsTest",
+            json!({"action": "connect", "provider": "openai"})
+        ),
     );
     for r in [a, b] {
         if let Ok(handle) = r {
@@ -326,10 +421,19 @@ async fn second_click_while_a_test_runs_sends_no_second_request() {
             let _ = tokio::time::timeout(Duration::from_millis(300), app.ops().wait(&id)).await;
         }
     }
-    let d = call(&app, "ai.accountsTest", json!({"action": "disconnect", "provider": "openai"})).await;
+    let d = call(
+        &app,
+        "ai.accountsTest",
+        json!({"action": "disconnect", "provider": "openai"}),
+    )
+    .await;
     assert!(d.is_err(), "Trennen während `Verbinde…` ist kein Übergang");
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(models_requests(&mock, "openai"), 1, "kein zweiter Test-Request");
+    assert_eq!(
+        models_requests(&mock, "openai"),
+        1,
+        "kein zweiter Test-Request"
+    );
 
     reqwest::Client::builder()
         .no_proxy()
@@ -345,7 +449,11 @@ async fn second_click_while_a_test_runs_sends_no_second_request() {
     let status = app.ops().wait(&id).await.unwrap();
     assert!(status.error.is_none(), "{status:?}");
     assert_eq!(state(&list(&app).await, "openai"), "connected");
-    assert_eq!(models_requests(&mock, "openai"), 1, "insgesamt genau ein Test-Request");
+    assert_eq!(
+        models_requests(&mock, "openai"),
+        1,
+        "insgesamt genau ein Test-Request"
+    );
 }
 
 // spec: AI-009 [M4]
@@ -359,8 +467,16 @@ async fn connect_without_key_fails_without_request() {
     for p in ["anthropic", "openai", "openrouter"] {
         let view = connect_result(&app, p).await;
         assert_eq!(state(&view, p), "error", "{p}");
-        assert_eq!(account(&view, p)["error"]["kind"], json!("missing-key"), "{p}");
-        assert_eq!(account(&view, p)["key"]["status"], json!("missing"), "{p}: leerer Eintrag zählt als fehlend");
+        assert_eq!(
+            account(&view, p)["error"]["kind"],
+            json!("missing-key"),
+            "{p}"
+        );
+        assert_eq!(
+            account(&view, p)["key"]["status"],
+            json!("missing"),
+            "{p}: leerer Eintrag zählt als fehlend"
+        );
     }
     assert_eq!(mock.log().len(), 0);
 }
@@ -387,20 +503,33 @@ async fn openrouter_balance_shows_limit_remaining_directly_and_unlimited() {
     assert_eq!(b["unlimited"], json!(false));
     assert_eq!(models_requests(&mock, "openrouter"), 1);
     for other in ["anthropic", "openai", "ollama"] {
-        assert!(account(&view, other)["balance"].is_null(), "Kontostand nur bei OpenRouter");
+        assert!(
+            account(&view, other)["balance"].is_null(),
+            "Kontostand nur bei OpenRouter"
+        );
     }
 
-    act(&app, json!({"action": "disconnect", "provider": "openrouter"}))
-        .await
-        .unwrap();
-    assert!(account(&list(&app).await, "openrouter")["balance"].is_null(), "kein Kontostand ohne Verbindung");
+    act(
+        &app,
+        json!({"action": "disconnect", "provider": "openrouter"}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        account(&list(&app).await, "openrouter")["balance"].is_null(),
+        "kein Kontostand ohne Verbindung"
+    );
 
     mock.scenario("openrouter", "key-unlimited", 2).await;
     let view = connect_result(&app, "openrouter").await;
     let b = &account(&view, "openrouter")["balance"];
     assert_eq!(b["unlimited"], json!(true), "{b}");
     assert!(b["limitRemaining"].is_null() || b["limitRemaining"] == json!("unbegrenzt"));
-    assert_eq!(models_requests(&mock, "openrouter"), 2, "ein Test-Request je Klick");
+    assert_eq!(
+        models_requests(&mock, "openrouter"),
+        2,
+        "ein Test-Request je Klick"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -428,7 +557,9 @@ async fn capability_matrix_reflects_the_sources() {
     for p in ["anthropic", "openai", "openrouter"] {
         seed(&kc, p, &format!("sk-TEST-U03-{p}-caps"));
     }
-    set_ollama_url(&app, json!(mock.url("/ollama"))).await.unwrap();
+    set_ollama_url(&app, json!(mock.url("/ollama")))
+        .await
+        .unwrap();
     for p in ["anthropic", "openai", "openrouter", "ollama"] {
         connect_result(&app, p).await;
     }
@@ -437,11 +568,23 @@ async fn capability_matrix_reflects_the_sources() {
     let a = caps(&view, "anthropic", "mock-claude");
     let c = &a["capabilities"];
     assert_eq!(
-        (c["text"].clone(), c["structuredOutput"].clone(), c["vision"].clone(), c["batch"].clone()),
+        (
+            c["text"].clone(),
+            c["structuredOutput"].clone(),
+            c["vision"].clone(),
+            c["batch"].clone()
+        ),
         (json!(true), json!(true), json!(true), json!(true)),
         "{a}"
     );
-    assert_eq!((c["embeddings"].clone(), c["decisions"].clone(), c["local"].clone()), (json!(false), json!(false), json!(false)));
+    assert_eq!(
+        (
+            c["embeddings"].clone(),
+            c["decisions"].clone(),
+            c["local"].clone()
+        ),
+        (json!(false), json!(false), json!(false))
+    );
     assert_eq!(a["capabilitySource"], json!("live"));
     let ac = caps(&view, "anthropic", "mock-claude-c");
     assert_eq!(ac["capabilities"]["structuredOutput"], json!(false));
@@ -450,7 +593,8 @@ async fn capability_matrix_reflects_the_sources() {
     let ad = caps(&view, "anthropic", "mock-claude-d");
     assert!(
         ad["capabilitiesKnown"] == json!(false)
-            || (ad["capabilities"]["structuredOutput"] == json!(false) && ad["capabilities"]["vision"] == json!(false)),
+            || (ad["capabilities"]["structuredOutput"] == json!(false)
+                && ad["capabilities"]["vision"] == json!(false)),
         "ohne `capabilities` gilt die Fähigkeit als nicht vorhanden: {ad}"
     );
 
@@ -458,9 +602,18 @@ async fn capability_matrix_reflects_the_sources() {
     assert_eq!(text["capabilities"]["structuredOutput"], json!(true));
     assert_eq!(text["capabilities"]["pricesViaApi"], json!(true));
     assert_eq!(text["capabilitySource"], json!("live"));
-    assert_eq!(caps(&view, "openrouter", "mock/vision")["capabilities"]["vision"], json!(true));
-    assert_eq!(caps(&view, "openrouter", "mock/text")["capabilities"]["vision"], json!(false));
-    assert_eq!(caps(&view, "openrouter", "mock/embedding")["capabilities"]["structuredOutput"], json!(false));
+    assert_eq!(
+        caps(&view, "openrouter", "mock/vision")["capabilities"]["vision"],
+        json!(true)
+    );
+    assert_eq!(
+        caps(&view, "openrouter", "mock/text")["capabilities"]["vision"],
+        json!(false)
+    );
+    assert_eq!(
+        caps(&view, "openrouter", "mock/embedding")["capabilities"]["structuredOutput"],
+        json!(false)
+    );
 
     let rows: Vec<&Value> = view["models"]
         .as_array()
@@ -468,21 +621,37 @@ async fn capability_matrix_reflects_the_sources() {
         .iter()
         .filter(|m| m["provider"] == "openai" && m["model"] == "gpt-6-luna")
         .collect();
-    let resp = rows.iter().find(|m| m["endpoint"] == "responses").expect("gpt-6-luna responses");
+    let resp = rows
+        .iter()
+        .find(|m| m["endpoint"] == "responses")
+        .expect("gpt-6-luna responses");
     let rc = &resp["capabilities"];
     assert_eq!(
-        (rc["text"].clone(), rc["structuredOutput"].clone(), rc["vision"].clone(), rc["batch"].clone()),
+        (
+            rc["text"].clone(),
+            rc["structuredOutput"].clone(),
+            rc["vision"].clone(),
+            rc["batch"].clone()
+        ),
         (json!(true), json!(true), json!(true), json!(true)),
         "{resp}"
     );
     assert_eq!(resp["capabilitySource"], json!("catalog"));
-    let dec = rows.iter().find(|m| m["endpoint"] == "decisions").expect("gpt-6-luna decisions");
+    let dec = rows
+        .iter()
+        .find(|m| m["endpoint"] == "decisions")
+        .expect("gpt-6-luna decisions");
     assert_eq!(dec["capabilities"]["decisions"], json!(true), "{dec}");
 
     let o = caps(&view, "ollama", "mock-llama");
     let oc = &o["capabilities"];
     assert_eq!(
-        (oc["text"].clone(), oc["structuredOutput"].clone(), oc["embeddings"].clone(), oc["local"].clone()),
+        (
+            oc["text"].clone(),
+            oc["structuredOutput"].clone(),
+            oc["embeddings"].clone(),
+            oc["local"].clone()
+        ),
         (json!(true), json!(true), json!(true), json!(true)),
         "{o}"
     );
@@ -507,32 +676,61 @@ async fn save_change_remove_key_with_mask_and_whitespace_rules() {
         let view = base::save_key(&app, p, &format!("  {key}{p}  \t"), true)
             .await
             .unwrap();
-        assert_eq!(kc.get(&format!("ai.{p}")).as_deref(), Some(format!("{key}{p}").as_str()), "{p}");
+        assert_eq!(
+            kc.get(&format!("ai.{p}")).as_deref(),
+            Some(format!("{key}{p}").as_str()),
+            "{p}"
+        );
         let k = &account(&view, p)["key"];
-        let tail: String = format!("{key}{p}").chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+        let tail: String = format!("{key}{p}")
+            .chars()
+            .rev()
+            .take(4)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         assert_eq!(k["status"], json!("present"));
         assert_eq!(k["source"], json!("keychain"));
         assert_eq!(k["masked"], json!(format!("{MASK}{tail}")), "{p}");
-        assert!(!view.to_string().contains(key), "{p}: Schlüssel in der Antwort");
+        assert!(
+            !view.to_string().contains(key),
+            "{p}: Schlüssel in der Antwort"
+        );
         assert!(!list(&app).await.to_string().contains(key));
     }
     let writes = kc.writes.load(Ordering::SeqCst);
     assert_eq!(writes, 3);
     // Dienst `OpenSpider` des echten Schlüsselbunds (nur die Konstante; der System-Schlüsselbund wird nie angefasst).
-    assert_eq!(os_fetch::secrets::KeyringSecretStore::DEFAULT_SERVICE, "OpenSpider");
+    assert_eq!(
+        os_fetch::secrets::KeyringSecretStore::DEFAULT_SERVICE,
+        "OpenSpider"
+    );
 
     // Leerraum-Eingabe → abgelehnt, nichts geschrieben, bestehender Schlüssel bleibt.
-    let e = base::save_key(&app, "openai", " \t  ", true).await.expect_err("Leerraum");
+    let e = base::save_key(&app, "openai", " \t  ", true)
+        .await
+        .expect_err("Leerraum");
     assert_eq!(e.code, ErrorCode::InvalidInput);
-    assert_eq!(kc.writes.load(Ordering::SeqCst), writes, "kein Schreibvorgang");
-    assert_eq!(kc.get("ai.openai").as_deref(), Some(format!("{key}openai").as_str()));
+    assert_eq!(
+        kc.writes.load(Ordering::SeqCst),
+        writes,
+        "kein Schreibvorgang"
+    );
+    assert_eq!(
+        kc.get("ai.openai").as_deref(),
+        Some(format!("{key}openai").as_str())
+    );
 
     // Ändern überschreibt denselben Eintrag.
     let view = base::save_key(&app, "openai", "sk-TEST-U03-new-1234", true)
         .await
         .unwrap();
     assert_eq!(kc.get("ai.openai").as_deref(), Some("sk-TEST-U03-new-1234"));
-    assert_eq!(account(&view, "openai")["key"]["masked"], json!(format!("{MASK}1234")));
+    assert_eq!(
+        account(&view, "openai")["key"]["masked"],
+        json!(format!("{MASK}1234"))
+    );
 
     // Entfernen.
     let view = act(&app, json!({"action": "removeKey", "provider": "openai"}))
@@ -541,7 +739,10 @@ async fn save_change_remove_key_with_mask_and_whitespace_rules() {
     assert_eq!(kc.get("ai.openai"), None);
     assert_eq!(account(&view, "openai")["key"]["status"], json!("missing"));
     let view = connect_result(&app, "openai").await;
-    assert_eq!(account(&view, "openai")["error"]["kind"], json!("missing-key"));
+    assert_eq!(
+        account(&view, "openai")["error"]["kind"],
+        json!("missing-key")
+    );
     assert_eq!(mock.count("openai"), 0);
 }
 
@@ -558,8 +759,15 @@ async fn remember_on_survives_restart_remember_off_does_not() {
     let view = base::save_key(&app1, "openrouter", "sk-TEST-U03-sess-0002", false)
         .await
         .unwrap();
-    assert_eq!(account(&view, "openrouter")["key"]["source"], json!("session"));
-    assert_eq!(kc.get("ai.openrouter"), None, "merken aus: nicht im Schlüsselbund");
+    assert_eq!(
+        account(&view, "openrouter")["key"]["source"],
+        json!("session")
+    );
+    assert_eq!(
+        kc.get("ai.openrouter"),
+        None,
+        "merken aus: nicht im Schlüsselbund"
+    );
     // Der Sitzungsschlüssel ist in der Sitzung nutzbar.
     let view = connect_result(&app1, "openrouter").await;
     assert_eq!(state(&view, "openrouter"), "connected");
@@ -567,10 +775,21 @@ async fn remember_on_survives_restart_remember_off_does_not() {
 
     let app2 = app_with(dir.path(), kc.clone());
     let view = list(&app2).await;
-    assert_eq!(account(&view, "anthropic")["key"]["status"], json!("present"));
-    assert_eq!(account(&view, "openrouter")["key"]["status"], json!("missing"), "nach Neustart weg");
+    assert_eq!(
+        account(&view, "anthropic")["key"]["status"],
+        json!("present")
+    );
+    assert_eq!(
+        account(&view, "openrouter")["key"]["status"],
+        json!("missing"),
+        "nach Neustart weg"
+    );
     let view = connect_result(&app2, "anthropic").await;
-    assert_eq!(state(&view, "anthropic"), "connected", "ohne erneute Eingabe nutzbar");
+    assert_eq!(
+        state(&view, "anthropic"),
+        "connected",
+        "ohne erneute Eingabe nutzbar"
+    );
 }
 
 // spec: INTEG-002 [M4]
@@ -583,19 +802,32 @@ async fn locked_keychain_gives_message_and_session_key() {
     let (app, kc) = app(dir.path(), &mock, true);
     kc.locked.store(true, Ordering::SeqCst);
     let view = list(&app).await;
-    assert_eq!(account(&view, "openai")["key"]["status"], json!("keychain-unavailable"));
+    assert_eq!(
+        account(&view, "openai")["key"]["status"],
+        json!("keychain-unavailable")
+    );
     let r = base::save_key(&app, "openai", "sk-TEST-U03-locked-9876", true).await;
     let e = r.expect_err("Meldung bei gesperrtem Schlüsselbund");
-    assert!(!format!("{e:?}").contains("sk-TEST-U03-locked"), "Meldung ohne Schlüssel");
+    assert!(
+        !format!("{e:?}").contains("sk-TEST-U03-locked"),
+        "Meldung ohne Schlüssel"
+    );
     assert!(
         e.detail.as_deref().is_some_and(|d| !d.is_empty()) || !e.message_key.is_empty(),
         "verständliche Meldung"
     );
     let view = list(&app).await;
     assert_eq!(account(&view, "openai")["key"]["source"], json!("session"));
-    assert_eq!(account(&view, "openai")["key"]["masked"], json!(format!("{MASK}9876")));
+    assert_eq!(
+        account(&view, "openai")["key"]["masked"],
+        json!(format!("{MASK}9876"))
+    );
     let view = connect_result(&app, "openai").await;
-    assert_eq!(state(&view, "openai"), "connected", "Sitzungsschlüssel nutzbar");
+    assert_eq!(
+        state(&view, "openai"),
+        "connected",
+        "Sitzungsschlüssel nutzbar"
+    );
 }
 
 // spec: AI-009 [M4]
@@ -614,9 +846,15 @@ async fn session_key_wins_over_keychain_and_reaches_the_test_request() {
     seed(&kc, "openai", "sk-TEST-U03-keychain-BBBB");
     let view = list(&app).await;
     assert_eq!(account(&view, "openai")["key"]["source"], json!("session"));
-    assert_eq!(account(&view, "openai")["key"]["masked"], json!(format!("{MASK}AAAA")));
+    assert_eq!(
+        account(&view, "openai")["key"]["masked"],
+        json!(format!("{MASK}AAAA"))
+    );
     connect_result(&app, "openai").await;
-    assert_eq!(echo.keys("openai"), vec![Some("sk-TEST-U03-session-AAAA".to_string())]);
+    assert_eq!(
+        echo.keys("openai"),
+        vec![Some("sk-TEST-U03-session-AAAA".to_string())]
+    );
 
     act(&app, json!({"action": "removeKey", "provider": "openai"}))
         .await
@@ -625,7 +863,10 @@ async fn session_key_wins_over_keychain_and_reaches_the_test_request() {
     echo.clear();
     let view = connect_result(&app, "openai").await;
     assert_eq!(account(&view, "openai")["key"]["source"], json!("keychain"));
-    assert_eq!(echo.keys("openai"), vec![Some("sk-TEST-U03-keychain-BBBB".to_string())]);
+    assert_eq!(
+        echo.keys("openai"),
+        vec![Some("sk-TEST-U03-keychain-BBBB".to_string())]
+    );
 }
 
 // spec: AI-009 [M4]
@@ -668,7 +909,11 @@ async fn ollama_server_url_default_custom_trailing_slash_unreachable_and_no_sche
         .await
         .unwrap();
     let view = connect_result(&app, "ollama").await;
-    assert_eq!(state(&view, "ollama"), "connected", "mit Schrägstrich am Ende: {view}");
+    assert_eq!(
+        state(&view, "ollama"),
+        "connected",
+        "mit Schrägstrich am Ende: {view}"
+    );
     assert_eq!(account(&view, "ollama")["modelCount"], json!(1));
     assert_eq!(models_requests(&mock, "ollama"), 1);
     act(&app, json!({"action": "disconnect", "provider": "ollama"}))
@@ -699,21 +944,36 @@ async fn ollama_server_url_default_custom_trailing_slash_unreachable_and_no_sche
     match r {
         Err(e) => {
             assert_eq!(e.code, ErrorCode::InvalidInput);
-            assert_eq!(account(&after, "ollama")["serverUrl"], json!(url), "nichts gespeichert");
+            assert_eq!(
+                account(&after, "ollama")["serverUrl"],
+                json!(url),
+                "nichts gespeichert"
+            );
         }
         Ok(_) => {
             // Falls normalisiert wird, muss eine verbindbare http-URL entstehen (kein stilles Speichern von Unsinn).
-            let s = account(&after, "ollama")["serverUrl"].as_str().unwrap_or("").to_string();
-            assert!(s.starts_with("http://") || s.starts_with("https://"), "ohne Schema gespeichert: {s}");
+            let s = account(&after, "ollama")["serverUrl"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            assert!(
+                s.starts_with("http://") || s.starts_with("https://"),
+                "ohne Schema gespeichert: {s}"
+            );
         }
     }
 
     // Neustart: die URL bleibt (gemeinsames Feld der App-Einstellungen).
-    set_ollama_url(&app, json!(mock.url("/ollama"))).await.unwrap();
+    set_ollama_url(&app, json!(mock.url("/ollama")))
+        .await
+        .unwrap();
     drop(app);
     let app2 = app_with(dir.path(), kc);
     let view = list(&app2).await;
-    assert_eq!(account(&view, "ollama")["serverUrl"], json!(mock.url("/ollama")));
+    assert_eq!(
+        account(&view, "ollama")["serverUrl"],
+        json!(mock.url("/ollama"))
+    );
     // Zurück auf Standard (`null`).
     set_ollama_url(&app2, Value::Null).await.unwrap();
     let view = list(&app2).await;

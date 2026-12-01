@@ -33,7 +33,9 @@ async fn answers(dir: &Path, crawl: &Path, mock: &run::Mock, keys: Keys) -> (Val
     let home = dir.join(format!("home-{keys:?}"));
     let kc = Arc::new(Keychain::default());
     let app = runu::app(&home, mock, kc.clone());
-    for p in ["openai", "anthropic", "openrouter"] {
+    // Nur Anthropic bekommt einen Schlüssel; die Aufgabe `decision` steht auf Anthropic mit OpenAI als Ersatz – ohne
+    // nutzbaren Anthropic-Schlüssel greift der Ersatz (AI-011), das unterscheidet die drei Fälle.
+    for p in ["anthropic"] {
         let k = format!("sk-TEST-U03-N2-{p}");
         match keys {
             Keys::Keychain => SecretStoreMut::set(&kc.inner, &format!("ai.{p}"), &k).unwrap(),
@@ -58,16 +60,39 @@ async fn answers(dir: &Path, crawl: &Path, mock: &run::Mock, keys: Keys) -> (Val
 async fn consent_check_and_suggestion_plan_see_the_session_key() {
     let dir = tempfile::tempdir().unwrap();
     let mock = run::Mock::start().await;
-    let crawl = run::crawled(dir.path(), &runu::cfg()).await;
+    let mut cfg = runu::cfg_with_model("anthropic", "claude-haiku-5-5", "messages");
+    if let Some(t) = cfg.ai.tasks.get_mut("decision") {
+        t.fallback = vec![os_model::config::ModelChoice {
+            provider: "openai".into(),
+            model: "gpt-6-luna".into(),
+            endpoint: "decisions".into(),
+        }];
+    }
+    let crawl = run::crawled(dir.path(), &cfg).await;
     let (c_kc, p_kc) = answers(dir.path(), &crawl, &mock, Keys::Keychain).await;
     let (c_s, p_s) = answers(dir.path(), &crawl, &mock, Keys::Session).await;
     let (c_none, p_none) = answers(dir.path(), &crawl, &mock, Keys::None).await;
 
-    assert_ne!(c_kc, c_none, "Probe trennt nicht (Einwilligung ohne Schlüssel gleich): {c_kc}");
-    assert_eq!(c_s, c_kc, "Einwilligungsprüfung mit Sitzungsschlüssel wie mit Schlüsselbund");
-    assert_ne!(p_kc, p_none, "Probe trennt nicht (Vorschlagsplan ohne Schlüssel gleich): {p_kc}");
-    assert_eq!(p_s, p_kc, "Vorschlagsplan mit Sitzungsschlüssel wie mit Schlüsselbund");
+    assert_ne!(
+        c_kc, c_none,
+        "Probe trennt nicht (Einwilligung ohne Schlüssel gleich): {c_kc}"
+    );
+    assert_eq!(
+        c_s, c_kc,
+        "Einwilligungsprüfung mit Sitzungsschlüssel wie mit Schlüsselbund"
+    );
+    assert_ne!(
+        p_kc, p_none,
+        "Probe trennt nicht (Vorschlagsplan ohne Schlüssel gleich): {p_kc}"
+    );
+    assert_eq!(
+        p_s, p_kc,
+        "Vorschlagsplan mit Sitzungsschlüssel wie mit Schlüsselbund"
+    );
     for v in [&c_s, &p_s] {
-        assert!(!v.to_string().contains("sk-TEST-U03-N2"), "kein Schlüssel in der Antwort");
+        assert!(
+            !v.to_string().contains("sk-TEST-U03-N2"),
+            "kein Schlüssel in der Antwort"
+        );
     }
 }

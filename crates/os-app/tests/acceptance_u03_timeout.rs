@@ -30,9 +30,13 @@ async fn timeout_case(provider: &str, models_path: &str) {
     }
     mock.scenario(provider, "hold", 1).await;
     let start = tokio::time::Instant::now();
-    let handle = call(&app, "ai.accountsTest", json!({"action": "connect", "provider": provider}))
-        .await
-        .unwrap();
+    let handle = call(
+        &app,
+        "ai.accountsTest",
+        json!({"action": "connect", "provider": provider}),
+    )
+    .await
+    .unwrap();
     // Warten, bis der Request beim Mock liegt (kurze Schritte der Testuhr, damit die 30 s nicht übersprungen werden).
     for _ in 0..2000 {
         if mock.log().iter().any(|r| r.path.starts_with(models_path)) {
@@ -49,7 +53,11 @@ async fn timeout_case(provider: &str, models_path: &str) {
     };
     let a = account(&view, provider);
     assert_eq!(a["state"], json!("error"), "{provider}: {a}");
-    assert_eq!(a["error"], json!({"kind": "timeout", "seconds": 30}), "{provider}: `Fehler: Zeitüberschreitung nach 30 s`");
+    assert_eq!(
+        a["error"],
+        json!({"kind": "timeout", "seconds": 30}),
+        "{provider}: `Fehler: Zeitüberschreitung nach 30 s`"
+    );
     assert!(
         elapsed >= Duration::from_secs(30) && elapsed < Duration::from_secs(31),
         "{provider}: Frist nach Testuhr {elapsed:?}"
@@ -60,8 +68,14 @@ async fn timeout_case(provider: &str, models_path: &str) {
         .filter(|r| r.path.starts_with(models_path))
         .count();
     assert_eq!(n, 1, "{provider}: genau ein Test-Request");
-    assert!(!view.to_string().contains(&key), "{provider}: kein Schlüssel in der Antwort");
-    assert!(!format!("{status:?}").contains(&key), "{provider}: kein Schlüssel im Debug");
+    assert!(
+        !view.to_string().contains(&key),
+        "{provider}: kein Schlüssel in der Antwort"
+    );
+    assert!(
+        !format!("{status:?}").contains(&key),
+        "{provider}: kein Schlüssel im Debug"
+    );
 }
 
 // spec: INTEG-001 [M4]

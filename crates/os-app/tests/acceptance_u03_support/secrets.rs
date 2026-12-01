@@ -79,7 +79,10 @@ pub async fn run(modes: &[(&str, Mode)]) -> Vec<String> {
     )
     .unwrap();
     out.add("Debug AccountsTestArgs", &args);
-    out.add("Debug AiKeyStore", &os_app::commands::ai_accounts::key_store(&app));
+    out.add(
+        "Debug AiKeyStore",
+        &os_app::commands::ai_accounts::key_store(&app),
+    );
 
     for (label, mode) in modes {
         echo.set(*mode);
@@ -103,12 +106,23 @@ pub async fn run(modes: &[(&str, Mode)]) -> Vec<String> {
         "der Echo-Server hat den Schlüssel empfangen (sonst prüft der Test nichts)"
     );
 
-    out.add("settings.get", &call(&app, "settings.get", Value::Null).await);
-    out.add("ai.settingsGet", &call(&app, "ai.settingsGet", Value::Null).await);
+    out.add(
+        "settings.get",
+        &call(&app, "settings.get", Value::Null).await,
+    );
+    out.add(
+        "ai.settingsGet",
+        &call(&app, "ai.settingsGet", Value::Null).await,
+    );
     let cfg = call(&app, "config.get", Value::Null).await.unwrap();
     out.add(
         "profile.save",
-        &call(&app, "profile.save", json!({"name": "u03-secrets", "config": cfg, "overwrite": true})).await,
+        &call(
+            &app,
+            "profile.save",
+            json!({"name": "u03-secrets", "config": cfg, "overwrite": true}),
+        )
+        .await,
     );
     let profile_out = home.join("Documents").join("u03-secrets.osconfig");
     std::fs::create_dir_all(profile_out.parent().unwrap()).unwrap();
@@ -121,12 +135,22 @@ pub async fn run(modes: &[(&str, Mode)]) -> Vec<String> {
         )
         .await,
     );
-    out.add("diag.debugInfo", &call(&app, "diag.debugInfo", Value::Null).await);
-    out.add("diag.previewBundle", &call(&app, "diag.previewBundle", Value::Null).await);
+    out.add(
+        "diag.debugInfo",
+        &call(&app, "diag.debugInfo", Value::Null).await,
+    );
+    out.add(
+        "diag.previewBundle",
+        &call(&app, "diag.previewBundle", Value::Null).await,
+    );
     let bundle = home.join("Documents").join("u03-diag.zip");
-    let handle = call(&app, "diag.bundle", json!({"dest": bundle.display().to_string()}))
-        .await
-        .expect("diag.bundle");
+    let handle = call(
+        &app,
+        "diag.bundle",
+        json!({"dest": bundle.display().to_string()}),
+    )
+    .await
+    .expect("diag.bundle");
     let status = app
         .ops()
         .wait(handle["opId"].as_str().unwrap())
@@ -136,7 +160,10 @@ pub async fn run(modes: &[(&str, Mode)]) -> Vec<String> {
     assert!(bundle.exists(), "Diagnosepaket geschrieben: {status:?}");
     assert!(profile_out.exists(), "Profil exportiert");
     let log = std::fs::read_to_string(home.join("logs").join("openspider.log")).unwrap_or_default();
-    assert!(log.contains("acceptance u03 secrets start"), "Datei-Log aktiv");
+    assert!(
+        log.contains("acceptance u03 secrets start"),
+        "Datei-Log aktiv"
+    );
 
     let mut leaks = out.leaks();
     for p in PROVIDERS {

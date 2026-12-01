@@ -26,5 +26,10 @@ async fn no_key_anywhere_when_the_provider_reflects_it() {
         ("key-401-spiegel", Mode::ReflectOnKey(401)),
     ])
     .await;
-    assert!(leaks.is_empty(), "Schlüssel gefunden ({}):\n{}", leaks.len(), leaks.join("\n"));
+    assert!(
+        leaks.is_empty(),
+        "Schlüssel gefunden ({}):\n{}",
+        leaks.len(),
+        leaks.join("\n")
+    );
 }

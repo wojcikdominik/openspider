@@ -360,13 +360,18 @@ describe("UI-004 Schalter „KI (Vorschau)“ und INTEG-001 Einträge in 1.1", (
     render(<ApiAccessDialog />);
     act(() => openApiAccess("psi"));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getAllByRole("tab")).toHaveLength(10));
-    const names = within(dialog).getAllByRole("tab").map((t) => t.textContent ?? "");
+    // Nur die Einträge der Liste (Unterreiter eines Eintrags zählen nicht).
+    const entries = (d: HTMLElement) =>
+      within(d)
+        .getAllByRole("tab")
+        .filter((t) => /^(ga4|gsc|psi|majestic|ahrefs|moz|ai-[a-z]+)$/.test(t.getAttribute("data-key") ?? ""));
+    await waitFor(() => expect(entries(dialog)).toHaveLength(10));
+    const names = entries(dialog).map((t) => t.textContent ?? "");
     for (const p of ["Anthropic", "OpenAI", "OpenRouter", "Ollama"]) expect(names.some((n) => n.includes(p))).toBe(true);
     expect(names.some((n) => /Gemini/i.test(n))).toBe(false);
     await act(async () => {
       await setAiPreview(false);
     });
-    await waitFor(() => expect(within(screen.getByRole("dialog")).getAllByRole("tab")).toHaveLength(6));
+    await waitFor(() => expect(entries(screen.getByRole("dialog"))).toHaveLength(6));
   });
 });

@@ -26,5 +26,10 @@ async fn no_key_anywhere_after_ok_401_403_and_broken_answers() {
         ("kaputt", Mode::Broken),
     ])
     .await;
-    assert!(leaks.is_empty(), "Schlüssel gefunden ({}):\n{}", leaks.len(), leaks.join("\n"));
+    assert!(
+        leaks.is_empty(),
+        "Schlüssel gefunden ({}):\n{}",
+        leaks.len(),
+        leaks.join("\n")
+    );
 }

@@ -18,7 +18,11 @@ use serde_json::{json, Value};
 /// Heutiges Datum (UTC) der Systemuhr als (Jahr, Monat, Tag).
 pub fn today() -> (i32, u32, u32) {
     let t = os_model::SystemClock.now().to_db();
-    (t[0..4].parse().unwrap(), t[5..7].parse().unwrap(), t[8..10].parse().unwrap())
+    (
+        t[0..4].parse().unwrap(),
+        t[5..7].parse().unwrap(),
+        t[8..10].parse().unwrap(),
+    )
 }
 
 /// Setzt die Preistabelle des Prozesses einmalig (`OPENSPIDER_AI_PRICING_FILE`).
@@ -39,16 +43,61 @@ pub fn cfg() -> CrawlConfig {
     cfg
 }
 
+/// Wie [`cfg`], Aufgabe `decision` fest auf `provider/model/endpoint` (ohne Ersatzliste).
+pub fn cfg_with_model(provider: &str, model: &str, endpoint: &str) -> CrawlConfig {
+    let mut cfg = cfg();
+    cfg.ai.tasks.insert(
+        "decision".into(),
+        os_model::config::TaskModelConfig {
+            model: Some(os_model::config::ModelChoice {
+                provider: provider.into(),
+                model: model.into(),
+                endpoint: endpoint.into(),
+            }),
+            ..Default::default()
+        },
+    );
+    cfg
+}
+
 /// App unter `home` (Einstellungen wie D05: Schalter an, OpenAI auf den Mock) mit dem Schlüsselbund `kc`.
 pub fn app(home: &Path, mock: &run::Mock, kc: Arc<Keychain>) -> App {
     drop(run::app_with(home, mock, true, run::NO_CONFIRMATION));
+    // Zusätzlich Anthropic auf den Mock (Modell ohne Tabellenpreis aus der Live-Liste).
+    let mut s = os_model::settings::AppSettings::load(home).unwrap_or_default();
+    s.ai_app.provider_endpoints.insert(
+        "anthropic".into(),
+        os_model::config::ProviderEndpoint {
+            timeout_seconds: 20,
+            concurrent_requests: 1,
+            base_url: Some(mock.url("/anthropic")),
+            ..Default::default()
+        },
+    );
+    s.save(home).unwrap();
     App::new(AppConfig::new(home).with_secrets(kc)).expect("App startet")
+}
+
+/// Einwilligung für die Seitentyp-Frage beim Anbieter `provider` (AI-018).
+pub fn grant_for(app: &App, provider: &str) {
+    let gate = os_app::commands::ai_consent::consent_gate(app).unwrap();
+    let def = os_ai::decisions::format::parse(&run::page_type().to_string()).unwrap();
+    gate.grant(
+        os_ai::policy::ConsentKey::new(provider, "decision", def.field_set()),
+        1_764_000_000_000,
+        None,
+    )
+    .unwrap();
 }
 
 /// Neue Crawl-Datei der Fixture-Site unter `dir`, in `app` geöffnet, Einwilligung erteilt.
 pub async fn open_new_crawl(app: &App, dir: &Path) -> PathBuf {
+    open_new_crawl_with(app, dir, &cfg()).await
+}
+
+pub async fn open_new_crawl_with(app: &App, dir: &Path, cfg: &CrawlConfig) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
-    let path = run::crawled(dir, &cfg()).await;
+    let path = run::crawled(dir, cfg).await;
     run::open_in(app, &path);
     run::grant(app, &[run::page_type()]);
     path
@@ -56,9 +105,13 @@ pub async fn open_new_crawl(app: &App, dir: &Path) -> PathBuf {
 
 /// „KI-Analyse starten“ bis zum Ende; Ergebnis bzw. Fehler als Text.
 pub async fn run_decisions(app: &App) -> os_app::dto::OpStatus {
-    let op = run::call(app, "ai.decisionsRun", json!({"tasks": [], "confirmed": true}))
-        .await
-        .expect("ai.decisionsRun angenommen");
+    let op = run::call(
+        app,
+        "ai.decisionsRun",
+        json!({"tasks": [], "confirmed": true}),
+    )
+    .await
+    .expect("ai.decisionsRun angenommen");
     run::wait_op(app, &op).await
 }
 
@@ -104,7 +157,14 @@ pub fn requests(path: &Path) -> Vec<Row> {
     rows
 }
 
-pub async fn set_price(app: &App, provider: &str, model: &str, endpoint: &str, input: &str, output: &str) {
+pub async fn set_price(
+    app: &App,
+    provider: &str,
+    model: &str,
+    endpoint: &str,
+    input: &str,
+    output: &str,
+) {
     crate::base::act(
         app,
         json!({"action": "setPrice", "provider": provider, "model": model, "endpoint": endpoint,
@@ -116,9 +176,13 @@ pub async fn set_price(app: &App, provider: &str, model: &str, endpoint: &str, i
 
 /// Kostenvoranschlag des geöffneten Crawls.
 pub async fn estimate(app: &App) -> Value {
-    run::call(app, "ai.costEstimate", json!({"tasks": [], "sample": null, "budgetMicroUsd": null}))
-        .await
-        .expect("ai.costEstimate")
+    run::call(
+        app,
+        "ai.costEstimate",
+        json!({"tasks": [], "sample": null, "budgetMicroUsd": null}),
+    )
+    .await
+    .expect("ai.costEstimate")
 }
 
 /// Zeilen des Abschnitts „KI“ im Voranschlag mit Modell `model`.

@@ -25,8 +25,24 @@ async fn estimate_marks_a_stale_table_price_and_not_an_overridden_one() {
     runu::pricing_once(|| {
         let (y, m, d) = runu::today();
         json!([
-            u03::price_entry("openai", "gpt-6-luna", "decisions", 0.1, 0.0, &u03::days_before(y, m, d, 121)),
-            u03::price_entry("openai", "gpt-6-luna", "responses", 0.1, 0.5, &u03::days_before(y, m, d, 5)),
+            u03::price_entry_caps(
+                "openai",
+                "gpt-6-luna",
+                "decisions",
+                0.1,
+                0.0,
+                &u03::days_before(y, m, d, 121),
+                u03::openai_caps("decisions"),
+            ),
+            u03::price_entry_caps(
+                "openai",
+                "gpt-6-luna",
+                "responses",
+                0.1,
+                0.5,
+                &u03::days_before(y, m, d, 5),
+                u03::openai_caps("responses"),
+            ),
         ])
     });
     let dir = tempfile::tempdir().unwrap();
@@ -39,11 +55,18 @@ async fn estimate_marks_a_stale_table_price_and_not_an_overridden_one() {
     let est = runu::estimate(&app).await;
     let rows = runu::estimate_rows(&est, "gpt-6-luna");
     assert!(!rows.is_empty(), "{est}");
-    assert!(rows.iter().all(|r| r["priceStale"] == json!(true)), "veraltet: {est}");
+    assert!(
+        rows.iter().all(|r| r["priceStale"] == json!(true)),
+        "veraltet: {est}"
+    );
 
     runu::set_price(&app, "openai", "gpt-6-luna", "decisions", "0.1", "0").await;
     let est = runu::estimate(&app).await;
     for r in runu::estimate_rows(&est, "gpt-6-luna") {
-        assert_ne!(r["priceStale"], json!(true), "Nutzerpreis ist nicht veraltet: {r}");
+        assert_ne!(
+            r["priceStale"],
+            json!(true),
+            "Nutzerpreis ist nicht veraltet: {r}"
+        );
     }
 }

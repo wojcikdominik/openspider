@@ -164,16 +164,20 @@ fn respond(path: &str, key: &str, mode: Mode) -> (u16, String) {
         _ => {}
     }
     let body = match provider {
-        "anthropic" => json!({"data": [{"id": "echo-claude", "display_name": "Echo", "max_input_tokens": 1000, "max_tokens": 100,
+        "anthropic" => {
+            json!({"data": [{"id": "echo-claude", "display_name": "Echo", "max_input_tokens": 1000, "max_tokens": 100,
             "capabilities": {"structured_outputs": {"supported": true}, "image_input": {"supported": false}, "batch": {"supported": false}}}],
-            "has_more": false}),
+            "has_more": false})
+        }
         "openrouter" if is_key => {
             json!({"data": {"limit": null, "limit_remaining": null, "usage": 0}})
         }
         "openrouter" => json!({"data": [{"id": "echo/text", "name": "Echo", "context_length": 1000,
             "supported_parameters": ["response_format", "structured_outputs"],
             "pricing": {"prompt": "0.000001", "completion": "0.000002"}}]}),
-        _ => json!({"object": "list", "data": [{"id": "gpt-6-luna", "object": "model", "owned_by": "openai"}]}),
+        _ => {
+            json!({"object": "list", "data": [{"id": "gpt-6-luna", "object": "model", "owned_by": "openai"}]})
+        }
     };
     (200, body.to_string())
 }
@@ -229,7 +233,8 @@ pub fn leaks(dir: &Path, needle: &str) -> Vec<String> {
                         let mut content = Vec::new();
                         let _ = f.read_to_end(&mut content);
                         if contains(&content, needle) {
-                            out.push(format!("{}!{}", p.display(), f.name()));
+                            let name = f.name().map(|n| n.to_string()).unwrap_or_default();
+                            out.push(format!("{}!{name}", p.display()));
                         }
                     }
                 }
@@ -264,7 +269,14 @@ pub fn pricing_file(dir: &Path, entries: Value) -> PathBuf {
 }
 
 /// Ein Tabelleneintrag (Anbieter, Modell, Endpunkt) mit Eingabe-/Ausgabepreis je 1 Mio. und `verified_at`.
-pub fn price_entry(provider: &str, model: &str, endpoint: &str, input: f64, output: f64, verified_at: &str) -> Value {
+pub fn price_entry(
+    provider: &str,
+    model: &str,
+    endpoint: &str,
+    input: f64,
+    output: f64,
+    verified_at: &str,
+) -> Value {
     json!({
         "provider": provider,
         "model": model,
@@ -294,4 +306,28 @@ pub fn days_before(year: i32, month: u32, day: u32, n: i64) -> String {
     let ms = noon_utc_millis(year, month, day) - n * 86_400_000;
     let ts = os_model::Timestamp::from_unix_millis(ms).to_db();
     ts[..10].to_string()
+}
+
+/// Wie [`price_entry`], mit Fähigkeitsangaben (OpenAI: Fähigkeiten stehen im Katalog, AI-001/AI-010).
+pub fn price_entry_caps(
+    provider: &str,
+    model: &str,
+    endpoint: &str,
+    input: f64,
+    output: f64,
+    verified_at: &str,
+    caps: Value,
+) -> Value {
+    let mut e = price_entry(provider, model, endpoint, input, output, verified_at);
+    e["capabilities"] = caps;
+    e
+}
+
+/// Fähigkeiten der OpenAI-Einträge wie in der mitgelieferten Preistabelle.
+pub fn openai_caps(endpoint: &str) -> Value {
+    if endpoint == "decisions" {
+        json!({"decisions": true})
+    } else {
+        json!({"text": true, "structured_output": true, "vision": true, "batch": true})
+    }
 }
