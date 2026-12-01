@@ -317,6 +317,9 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         } else {
             parse_args(args)?
         };
+        // M4-U03-N5 (Befund O-1, freigegeben 01.12.2026): erst die Schätzer anmelden, dann sammeln – sonst liefert der erste
+        // Aufruf einer frisch gestarteten App keine KI-Zeilen.
+        super::ai_run::ensure_registered(app);
         let estimators: Vec<Estimator> = app
             .ext::<Estimators>()
             .0

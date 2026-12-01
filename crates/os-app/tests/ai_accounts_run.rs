@@ -344,3 +344,24 @@ async fn no_key_in_any_file_after_an_ai_run() {
         );
     }
 }
+
+// spec: AI-012 [M4]
+// M4-U03-N5 (Befund O-1 der Abnahme): Der erste `ai.costEstimate` einer frisch gestarteten App enthält die KI-Zeilen (die
+// Schätzer sind angemeldet, bevor gesammelt wird); mit eingegebenem Preis ist die Zeile ausführbar.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_estimate_of_a_fresh_app_has_the_ai_rows() {
+    let mock = run::Mock::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _path, _keychain) = setup(dir.path(), &mock).await;
+    act(&app, set_price()).await.unwrap();
+    let estimate = call(&app, "ai.costEstimate", json!({"tasks": []}))
+        .await
+        .unwrap();
+    let rows = estimate["sections"][0]["rows"].as_array().unwrap();
+    assert!(!rows.is_empty(), "erster Aufruf: {estimate}");
+    assert!(
+        rows.iter()
+            .any(|r| r["model"] == "mock-claude" && r["executable"] == true),
+        "{estimate}"
+    );
+}
