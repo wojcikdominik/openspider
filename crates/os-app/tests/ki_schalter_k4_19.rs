@@ -299,3 +299,38 @@ async fn with_key_and_consent_the_same_setup_reaches_the_mock() {
     )
     .await;
 }
+
+// spec: UI-004 [M4]
+// SCHALTER-N1 (Entscheidung des Orchestrators 01.12.2026, K4-19): Ist `settings.toml` nicht lesbar, ist die gespeicherte
+// Wahl unbekannt – der Schalter „KI“ ist aus, auch nach einem Neustart (die Datei liegt dann als `settings.toml.broken`
+// beiseite), bis der Nutzer den Schalter neu setzt.
+#[tokio::test]
+async fn an_unreadable_settings_file_turns_the_switch_off_until_the_user_sets_it() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.toml"),
+        "[ai_app\npreview_enabled = false\n",
+    )
+    .unwrap();
+    let app = product_app(dir.path(), Arc::new(MemorySecretStore::new()));
+    assert_eq!(preview_enabled(&app).await, json!(false));
+    assert!(ai_tabs_in_catalog(&app).await.is_empty());
+    assert!(dir.path().join("settings.toml.broken").exists());
+    drop(app);
+    let restarted = product_app(dir.path(), Arc::new(MemorySecretStore::new()));
+    assert_eq!(
+        preview_enabled(&restarted).await,
+        json!(false),
+        "nach Neustart"
+    );
+    call(
+        &restarted,
+        "settings.set",
+        json!({ "patch": { "aiApp": { "previewEnabled": true } } }),
+    )
+    .await;
+    assert_eq!(ai_tabs_in_catalog(&restarted).await, all_ai_tabs());
+    drop(restarted);
+    let again = product_app(dir.path(), Arc::new(MemorySecretStore::new()));
+    assert_eq!(preview_enabled(&again).await, json!(true), "neu gesetzt");
+}

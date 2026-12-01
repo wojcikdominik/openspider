@@ -80,6 +80,8 @@ impl SettingsStore {
     /// Lädt `<dir>/settings.toml`. Der zweite Rückgabewert ist eine Meldung für den ersten Tick, wenn die Datei
     /// unlesbar war: Eine fehlerhafte Datei wird nach `settings.toml.broken` verschoben (`settings-reset`), eine nicht
     /// lesbare bleibt liegen (`settings-unreadable`); in beiden Fällen gelten die Standardwerte, und die App startet.
+    /// Ausnahme Schalter „KI“ (05 UI-004, K4-19, Entscheidung SCHALTER-N1): Die gespeicherte Wahl ist dann unbekannt, er
+    /// ist aus – auch nach einem Neustart, solange nur `settings.toml.broken` und keine neue `settings.toml` daliegt.
     pub fn open(dir: impl Into<PathBuf>) -> (SettingsStore, Option<Notice>) {
         Self::open_with(dir, None)
     }
@@ -105,15 +107,15 @@ impl SettingsStore {
                         Ok(()) => notice_with("settings-reset", &target, &parse.to_string()),
                         Err(e) => notice_with("settings-unreadable", &path, &e.to_string()),
                     });
-                    test_ai_switch(AppSettings::default(), None, ai_switch_if_unset)
+                    choice_unknown()
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                test_ai_switch(AppSettings::default(), None, ai_switch_if_unset)
+                missing(&path, ai_switch_if_unset)
             }
             Err(e) => {
                 notice = Some(notice_with("settings-unreadable", &path, &e.to_string()));
-                test_ai_switch(AppSettings::default(), None, ai_switch_if_unset)
+                choice_unknown()
             }
         };
         (
@@ -242,7 +244,7 @@ impl SettingsStore {
                 test_ai_switch(parsed, Some(&text), self.ai_switch_if_unset)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                test_ai_switch(AppSettings::default(), None, self.ai_switch_if_unset)
+                missing(&path, self.ai_switch_if_unset)
             }
             Err(e) => return Err(io_error(&path, &e)),
         };
@@ -253,6 +255,25 @@ impl SettingsStore {
         }
         Ok(changed)
     }
+}
+
+/// Standardwerte bei unlesbarer Einstellungsdatei: die Wahl des Nutzers ist unbekannt, Schalter „KI“ aus (05 UI-004,
+/// K4-19, SCHALTER-N1) – ein Nutzer, der KI ausgeschaltet hatte, bekommt sie nicht durch eine beschädigte Datei zurück.
+fn choice_unknown() -> AppSettings {
+    let mut settings = AppSettings::default();
+    settings.ai_app.preview_enabled = false;
+    settings
+}
+
+/// Keine `settings.toml`: Standardwerte – außer eine beiseitegelegte `settings.toml.broken` zeigt, dass die Wahl
+/// unbekannt ist (dann [`choice_unknown`], bis der Nutzer eine Einstellung speichert).
+fn missing(path: &Path, ai_switch_if_unset: Option<bool>) -> AppSettings {
+    let mut broken = path.as_os_str().to_owned();
+    broken.push(".broken");
+    if Path::new(&broken).exists() {
+        return choice_unknown();
+    }
+    test_ai_switch(AppSettings::default(), None, ai_switch_if_unset)
 }
 
 /// Testumgebung (K4-19): setzt den Schalter „KI“ auf `if_unset`, wenn `text` (Inhalt von `settings.toml`, `None` = keine

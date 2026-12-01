@@ -86,6 +86,34 @@ fn the_cli_follows_the_switch_default_and_a_stored_off() {
     }
 }
 
+// spec: UI-004 [M4]
+// SCHALTER-N1 (Entscheidung des Orchestrators 01.12.2026, K4-19): unlesbare `settings.toml` → die Wahl ist unbekannt, die
+// CLI behandelt den Schalter als aus (keine KI-Einträge in den Namenslisten und der Gesamthilfe).
+#[test]
+fn an_unreadable_settings_file_turns_the_switch_off_in_the_cli() {
+    let env = env_with_settings(None);
+    std::fs::write(
+        env.home.path().join("settings.toml"),
+        "[ai_app\npreview_enabled = true\n",
+    )
+    .unwrap();
+    let mut all = String::new();
+    for args in [
+        vec!["--list-exports"],
+        vec!["--list-reports"],
+        vec!["--help", "export-tabs"],
+    ] {
+        let run = env.run(&args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.dump());
+        all.push_str(&run.stdout);
+    }
+    let found = ai_lines(&all);
+    assert!(
+        found.is_empty(),
+        "KI-Einträge bei unlesbarer Datei: {found:?}"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Sicherheitsnetz
 
