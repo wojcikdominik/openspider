@@ -482,6 +482,13 @@ fn has_key(app: &App, provider: &str) -> bool {
         .is_some_and(|p| super::ai_accounts::key_store(app).has_key(p))
 }
 
+/// M4-V01c (K4-105, Befund: der Voranschlag plante immer mit dem Standard-Geltungsbereich): Elemente und Geltungsbereich
+/// der letzten Planung (`ai.suggestPlan`) je Fenster. `startSuggestRun` plant unmittelbar vor dem Voranschlag mit den
+/// Argumenten des Laufs; der Schätzer für `ai.costEstimate` (der nur `AiRunArgs` erhält) rechnet damit, sodass Voranschlag
+/// und Lauf dieselben Einträge zählen (AI-012). Ohne vorherige Planung gilt der Standard-Geltungsbereich.
+#[derive(Default)]
+struct LastPlan(std::sync::Mutex<std::collections::HashMap<String, PlanArgs>>);
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct PlanArgs {
@@ -646,6 +653,12 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
         } else {
             parse_args(args)?
         };
+        // M4-V01c: Bereich und Elemente für den folgenden Voranschlag (siehe `LastPlan`).
+        app.ext::<LastPlan>()
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(ctx.window.0.clone(), args.clone());
         let cfg = s.config.clone();
         let app2 = app.clone();
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
@@ -1261,7 +1274,8 @@ fn flow_fields(cfg: &CrawlConfig) -> Vec<super::ai_consent::TaskFields> {
 }
 
 /// Schätzer für `ai.costEstimate`: Zeilen der Vorschlagsaufgaben aus `args.tasks` (`suggest-title`, `suggest-meta`) über
-/// den Standard-Geltungsbereich; ohne Vorschlagsaufgabe keine Zeile (sendet nichts).
+/// den Geltungsbereich der letzten Planung dieses Fensters mit denselben Aufgaben (`LastPlan`, M4-V01c), sonst den
+/// Standard-Geltungsbereich; ohne Vorschlagsaufgabe keine Zeile (sendet nichts, schreibt nichts).
 fn estimate_entries(
     app: App,
     ctx: CallCtx,
@@ -1279,10 +1293,19 @@ fn estimate_entries(
         }
         let cfg = s.config.clone();
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
+        let last = app
+            .ext::<LastPlan>()
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&ctx.window.0)
+            .filter(|p| p.tasks == args.tasks)
+            .cloned();
         let plan_args = PlanArgs {
             tasks: args.tasks.clone(),
             sample: args.sample,
-            ..PlanArgs::default()
+            elements: last.as_ref().map(|p| p.elements.clone()).unwrap_or_default(),
+            scope: last.map(|p| p.scope).unwrap_or_default(),
         };
         let app2 = app.clone();
         let (_, _, entries) = app
