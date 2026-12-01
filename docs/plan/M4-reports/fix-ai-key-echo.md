@@ -341,3 +341,56 @@ Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f
 - **Nachweis:** Log `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/24-n4.log` (06:03:44 – 06:08:44): fmt 0, clippy `-p os-ai -p os-app --all-targets -D warnings` 0,
   `os-ai --test fix_ai_key_echo_run` 2 grün, `os-app --test fix_ai_key_echo_app` 20-mal hintereinander je 5 grün
   (3,43–3,51 s), kein Fehlschlag. `target` danach gelöscht.
+
+## Nacharbeit KEY-N5 (01.12.2026) – Befund B-4, Ollama-Zugangsdaten
+
+### B-4 (OpenAI Responses `status: "incomplete"`) – bestätigt für 7e09dc0b, abgedeckt seit KEY-N2
+
+`run_structured` → `run_once` → `OpenAiResponses::send` (`openai_responses/mod.rs`); dort maskiert seit KEY-N2
+`redact_responses` den Grund in `ResponsesOutput::Incomplete`, aus dem `raw_answer` `response incomplete (<grund>)` bildet.
+Neuer Test `os-ai --test fix_ai_key_echo_ollama incomplete_reason_is_masked_in_run_structured` (Schlüssel im
+`incomplete_details.reason`, Lauf über `run_structured` mit Limiter und Reparatur): Ergebnis enthält nur
+`content_filter ••••••••…` – grün, auch im Gegenlauf ohne die KEY-N5-Änderungen (Log `26-n5-before-fix.log`), weil der
+Weg seit KEY-N2 maskiert ist. Auf 7e09dc0b war er rot (Befund der Abnahme).
+
+### Ollama-Zugangsdaten in der URL – bestätigt und behoben
+
+- **Ursache:** Die volle Basis-URL diente als Kennung: `EmbeddingKey::new` (`provider.endpoint_url()` →
+  `ai_cache.endpoint`), `decisions/exec` `endpoint_base` (Cache-Schlüssel der Decisions), `tasks/suggest/run.rs`
+  `cache_key` (`Engine::base_url`, gesetzt in `os-app` `ai_suggest.rs` aus den Einstellungen), dazu `Debug` von
+  `OllamaConfig`/`OllamaAdapter` und `ProviderSetup` (`base_urls`). Proxy-Texte mit `Basic <base64>` wurden
+  ungeprüft übernommen.
+- **Fix (alles in `os-ai`, vor der Ablage abgefangen; `os-store` unverändert):** `adapters::shared::strip_userinfo`
+  (`http://user:pass@host/x` → `http://host/x`, ohne Benutzerinfo unverändert) für alle drei Cache-Schlüssel und das
+  `Debug` von `ProviderSetup`; `OllamaConfig` mit eigenem `Debug` (`display_url`); `ollama::hide_credentials` in allen
+  Fehlertexten von Ollama (Transport und HTTP-Körper von `/api/tags`, `/api/chat`, `/api/embed`): `user:pass` (roh und
+  prozentdekodiert), `base64(user:pass)` (deckt `Basic <base64>` ab) und das Passwort allein ab 8 Zeichen → `••••••••`.
+  Für die Verbindung gilt weiter die volle URL.
+- **Bestehender Cache:** Ohne Benutzerinfo ist der Schlüssel unverändert (Test: `EmbeddingKey` gleich `endpoint_url`);
+  mit Benutzerinfo ist er jetzt gleich dem ohne – ein Nutzer, der Zugangsdaten nachträgt, behält seinen Cache.
+- **Tests** (`// spec: AI-009 [M4]`): `os-ai --test fix_ai_key_echo_ollama`
+  `ollama_credentials_never_reach_the_crawl_file` (Embeddings mit `StoredEmbeddingCache` in eine Crawl-Datei;
+  Volltextsuche über Datei, `-wal`, `-shm` bei offener und geschlossener Datei; `Debug`; Schlüssel unverändert ohne
+  Benutzerinfo) und `ollama_proxy_echo_never_carries_credentials` (Proxy-Echo bei 401 und 407: Modellliste, Verbinden,
+  Chat, `execute_detailed`, Embeddings, `Debug`) – ohne den Fix rot (Log 26), mit Fix grün; `os-app --test
+  fix_ai_key_echo_app ollama_proxy_echo_never_reaches_answers_or_diagnostics` (Verbinden über die App hinter einem
+  Proxy-Echo: Fehler der Konto-Antwort, `ai.accountsList`, `Debug`, Notizen und entpacktes Diagnosepaket ohne
+  Passwort/`user:pass`/Base64) – grün.
+- **Nicht geprüft:** Ein Decisions- oder Vorschlagslauf über Ollama mit Zugangsdaten bis in die Crawl-Datei und die Exporte
+  (die Testhilfen der Läufe kennen nur Mock-URLs ohne Benutzerinfo); abgedeckt ist der Weg über dieselbe Kennungsfunktion
+  `strip_userinfo` in `decisions/exec` und `tasks/suggest/run.rs`. Offen bleibt wie in KEY-N1 d das Feld `serverUrl` der
+  Konto-Ansicht (Eingabewert der Einstellung, trägt die URL samt Zugangsdaten; der App-Test nimmt ihn ausdrücklich aus).
+- Nicht gebaut (Entscheidung): Base64- oder umgeschriebene Formen des API-Schlüssels bei Anthropic/OpenAI/OpenRouter.
+
+### Läufe KEY-N5
+
+Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/`, Haupt-Mac, gleiche Regeln wie oben (Platte 82 GB frei).
+
+| Nr. | Log | Start – Ende | Inhalt | Ergebnis |
+|---|---|---|---|---|
+| 25 | `25-n5-new.log` | ab 06:16:55 | clippy `-p os-ai -p os-app --all-targets -D warnings`; `os-ai --test fix_ai_key_echo_ollama --test fix_ai_key_echo_adapters` | clippy 0; 3 + 8 grün |
+| 26 | `26-n5-before-fix.log` | ab 06:19:22 | `os-ai --test fix_ai_key_echo_ollama` ohne die KEY-N5-Quellen (`git stash`, danach wiederhergestellt) | 2 rot (Cache-Schlüssel mit `user:pass`, Proxy-Echo mit Passwort/Base64), B-4 grün (seit KEY-N2) |
+| 27 | `27-n5-app.log` | ab 06:19:52 | `os-app --test fix_ai_key_echo_app` | 6 grün |
+| 28 | `28-n5-final.log` | 06:21:31 – 06:28:31 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; os-app `fix_ai_key_echo_app`, `ai_accounts`, `ai_accounts_env`, `ai_accounts_n2`, `ai_accounts_n3`, `ai_accounts_run`, `acceptance_u03_*` (10); `cargo test -p os-ai --no-fail-fast` vollständig | fmt 0, clippy 0, os-app 0, os-ai 0 – 156 Testprogramme grün, keiner rot |
+
+`target` des Worktrees nach Lauf 28 gelöscht.
