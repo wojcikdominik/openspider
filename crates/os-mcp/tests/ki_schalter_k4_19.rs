@@ -1,7 +1,8 @@
 //! K4-19 (05 UI-004, Nachtrag 01.12.2026), viertes Kriterium: `openspider-mcp` ohne Oberfläche folgt derselben
 //! Einstellung und demselben Standard wie die App – Datenordner ohne `settings.toml` (neue Installation) und
 //! Einstellungsdatei einer 1.0.x-Installation ohne den Schlüssel → Schalter an; gespeichertes „aus“ → aus. Geprüft über
-//! den Prozess von außen (JSON-RPC über STDIO): `tools/list` mit `--allow cost` und `list_catalog` (`kind: tabs`).
+//! den Prozess von außen (JSON-RPC über STDIO) an `list_catalog` (`kind: tabs`); `tools/list` enthält seit PLUGIN-N1
+//! die vier KI-Platzhalter in keiner Stellung.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -94,7 +95,7 @@ fn catalog_text(answer: &Value) -> String {
 // spec: UI-004 [M4]
 // spec: AGENT-030
 // Nachtrag 01.12.2026 (K4-19): Standard an ohne Datei und bei einer 1.0.x-Datei ohne den Schlüssel; gespeichertes „aus“
-// bleibt aus – in `tools/list` (die vier KI-Werkzeuge mit `--allow cost`) und in `list_catalog` (die vier KI-Tabs).
+// bleibt aus – in `list_catalog` (die vier KI-Tabs).
 #[test]
 fn openspider_mcp_follows_the_switch_default_and_a_stored_off() {
     for (case, file, on) in [
@@ -107,12 +108,12 @@ fn openspider_mcp_follows_the_switch_default_and_a_stored_off() {
             std::fs::copy(fixture(file), home.path().join("settings.toml")).unwrap();
         }
         let answers = session(home.path());
+        // PLUGIN-N1 (K4-104): die vier KI-Platzhalter stehen in keiner Schalterstellung in `tools/list`.
         let names = tool_names(&answers[&2]);
         for tool in AI_TOOLS {
-            assert_eq!(
-                names.iter().any(|n| n == tool),
-                on,
-                "{case}: {tool} in tools/list: {names:?}"
+            assert!(
+                !names.iter().any(|n| n == tool),
+                "{case}: Platzhalter {tool} in tools/list: {names:?}"
             );
         }
         let catalog = catalog_text(&answers[&3]);

@@ -222,6 +222,8 @@ async fn exports_match_core_cli_writers_and_obey_path_and_overwrite_protection()
     let out = home.path().join("exports");
     let mut app = AppSettings::default();
     app.export.directory = Some(out.to_string_lossy().into_owned());
+    // Testumgebung (05 UI-004, Nachtrag K4-19; SCHALTER-N2, freigegeben 01.12.2026): Schalter „KI“ ausdrücklich aus.
+    app.ai_app.preview_enabled = false;
     app.save(home.path()).unwrap();
     let mut mcp = McpSettings {
         classes: vec![ToolClass::Read, ToolClass::Write],
