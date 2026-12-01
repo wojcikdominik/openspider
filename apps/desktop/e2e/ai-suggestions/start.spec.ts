@@ -39,6 +39,9 @@ const test = base.extend<{ app: App }>({
     await expect(page.locator("[data-shell-ready]")).toHaveAttribute("data-shell-ready", "true");
     await invoke("crawl.open", { kind: "path", path });
     await invoke("settings.set", { patch: { aiApp: { previewEnabled: true, confirmationThreshold: 1 } } });
+    // V01c-N3: Erst wenn die Sitzung den Zustand des geöffneten Crawls kennt, sind Schaltfläche und Kontextmenüeintrag
+    // verfügbar (vorher „Kein Crawl geöffnet.“); das Menü soll nicht geöffnet werden, solange der Eintrag noch ausgegraut ist.
+    await expect(page.getByTestId("crawl-phase")).toHaveText(/Completed|Abgeschlossen/, { timeout: 20_000 });
     const app: App = {
       page,
       invoke,

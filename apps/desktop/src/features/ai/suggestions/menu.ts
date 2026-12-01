@@ -20,13 +20,16 @@ export const START_TABS: readonly string[] = ["Page Titles", "Meta Description",
 export function suggestContextEntries(t: TFn = getT()): MenuEntry[] {
   if (!aiPreviewNow()) return [];
   const { crawl, ops } = useSession.getState();
-  // M4-V01c-N2: ohne markierte URLs ausgegraut (08 AI-070, Nachtrag K4-105).
-  const selected = useDetailSelection.getState().selection.urlIds.length > 0;
-  const reason = startBlocked(crawl, ops, t) ?? (selected ? undefined : t("ai-suggestions-ctx-no-selection"));
+  const blocked = startBlocked(crawl, ops, t) ?? undefined;
+  // V01c-N3: Die Markierung wird hier nicht gelesen. Das Menü entsteht im selben Rendern, in dem die Tabelle die neue
+  // Auswahl übernimmt (ein Rechtsklick markiert die Zeile); die Detailauswahl (`useDetailSelection`) veröffentlicht sie erst
+  // danach in einem Effekt – beim Öffnen stand dort noch die vorige (z. B. leere) Auswahl, der Eintrag war ausgegraut. Ohne
+  // markierte URLs graut die Tabelle alle Zeileneinträge selbst aus (mit ihrem Grund).
   return [{
     id: "ai-suggest-start", label: t("ai-suggestions-ctx-start"), separatorBefore: true,
-    isDisabled: !!reason, disabledReason: reason,
+    isDisabled: !!blocked, disabledReason: blocked,
     onAction: () => {
+      // Beim Auslösen ist die Auswahl des geöffneten Menüs veröffentlicht; sie geht vor dem Tabwechsel in den Dialog.
       const { urlIds } = useDetailSelection.getState().selection;
       if (useTabs.getState().active !== SUGGESTIONS_TAB) useTabs.getState().select(SUGGESTIONS_TAB);
       // Erst nach dem Schließen des Menüs öffnen (sonst schließt die Rückgabe des Fokus den Dialog gleich wieder).
