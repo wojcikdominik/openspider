@@ -119,3 +119,36 @@ Weitere Tests:
 | Abnahmedateien (Abschnitt 4) | nur Zahl oder Liste |
 
 Keine Manifest- oder Lockfile-Änderung, keine neue Abhängigkeit. Nichts gepusht.
+
+## K4-106-N1 – Windows-Befund `e2e/acceptance/d02b-run.spec.ts:45`
+
+Zweig `fix/k4-106-tab-select` ab `int/w6h-1201` (085a5014).
+
+**Ursache: (b) Rennen in der Testhilfe `selectTab`, kein Produktfehler.** Beleg: run1 mit einer Diagnosefassung von `selectTab`. Sie hielt den Zustand unmittelbar nach dem Gruppenklick fest und wartete dann ohne Abbruch weiter; die Fassung war nur auf dem Mini, nicht committet. Chromium, ein Worker, 6 Wiederholungen unter Last (6 × `yes`) und 3 ohne Last.
+
+- In 5 von 9 Durchläufen war der Tab „AI Decisions“ bei der zweiten Zählung noch nicht in der Pillen-Leiste:
+  - 4 ×: Der Tab-Katalog des Frontends enthielt die KI-Tabs noch nicht (`catalogAi: []`). Nach `settings.set` (Schalter an) lädt die Oberfläche den Katalog asynchron nach (`useAiTabsSync`). Er kam 122–142 ms später, ohne Neuladen; danach standen die drei KI-Tabs in der Leiste (`c2: 1`).
+  - 1 ×: Der Katalog enthielt die Tabs schon, React hatte die Pillen aber noch nicht gezeichnet (3 ms später sichtbar).
+- Die Originalfassung von `selectTab` öffnet in diesem Fall „Tabs konfigurieren“ und wartet auf einen `menuitem` mit dem Tabnamen. Den gibt es nur für Tabs, die nicht in die Leiste passen; sichtbare Tabs stehen dort als `menuitemcheckbox`. Der Test hängt deshalb bis zur Frist von 300 s, wie im Windows-Log.
+- Produkt: Die KI-Tabs erscheinen nach dem Einschalten ohne Neuladen, auch unter Last nach rund 0,14 s und auch mit unmittelbar folgendem Crawl-Start. Das entspricht UI-004 (Nachtrag 29.11.2026).
+- K4-106 hat daran nichts geändert: Der Diff `int/w6f-1201..ai/k4-106-stubs` in `tabs/**` betrifft nur, welche Tabs und Filter angeboten werden (der Zwischenspeicher macht `tabs::all()` eher schneller). `catalog.rs` und `views/**` sind unverändert, ebenso der Ablauf `settingsChanged` → `useAiTabsSync` → `catalog.tabs`. Das Rennen bestand vorher schon. Dass es jetzt unter Windows auftritt, passt zu einer geänderten Laufzeit; einen Beleg dafür auf Windows habe ich nicht.
+
+**Änderung (nur `selectTab` in `apps/desktop/e2e/alpha/fixture.ts`, ohne Schlaf):**
+- Vor dem Zählen wartet `selectTab` per `expect.poll` darauf, dass der Katalog im Store den Tab enthält, und dann auf zwei Bildwechsel (`requestAnimationFrame`), bis React gezeichnet hat.
+- Nach dem Gruppenklick wartet es ebenso, bis die Gruppe aktiv ist (`groupOf(active) === group`), und auf zwei Bildwechsel.
+- Erst danach gilt „Tab fehlt in der Leiste“ als Überlauf, mit dem Weg über das Menü wie bisher.
+- Der Abnahmetest ist unverändert.
+
+**Zweiter Windows-Wackler `e2e/ai-log/log.spec.ts:172` („Export der Ansicht über AI:Request Log“): nur eingeordnet, nicht geändert.**
+- Ursache laut Testcode: Direkt nach dem Klick auf „Export …“ liest der Test `useExportDialog.getState().request` einmal per `page.evaluate` und vergleicht mit `toEqual`, ohne Warten. Setzt die Oberfläche den Exportauftrag erst im nächsten Takt (asynchroner Handler bzw. React-Batch), sieht der Test unter Last den alten Stand.
+- Einordnung: Rennen ja, gleiche Art wie oben (Zustand ohne Warten gelesen), aber eine andere Datei; deshalb nicht angefasst.
+- Vorschlag: `await expect.poll(() => page.evaluate(…request…)).toEqual({ kind: "bulk", name: "AI:Request Log" })`.
+
+**Läufe (Mac mini, Quellordner `wt/ai-ki-schalter`, `target-shared`, `heavy.lock`, Bridge und Werkzeuge im selben Lauf gebaut):**
+
+| Lauf | Log | Schritt → Exit |
+|---|---|---|
+| N1-run1 (Diagnose, Stand 085a5014 + Diagnosefassung) | `/Volumes/osbuild/openspider/k4-106-n1-run1.log` | Bridge 0; Werkzeuge 0; `--list` 0; Chromium d02b-run:45 ×6 unter Last 0 (6/6, Diagnose wartet); ×3 ohne Last 0 (3/3) – Zustand je Durchlauf in den Zeilen `DIAG selectTab` |
+| N1-run2 (Änderung) | `…/k4-106-n1-run2.log` | Bridge 0; Werkzeuge 0; typecheck 0; `check:static` 0; `--list` 0; Chromium d02b-run:45 ×6 unter Last 0 (6/6); Chromium + WebKit d02b-run:45 ×5 0 (10/10); Gegenlauf Chromium + WebKit `acceptance/d02b-run.spec.ts`, `acceptance/f02-ai-switch.spec.ts`, `ai-decisions`, `ai-decisions-run` 0 (22/22) |
+
+Windows selbst kann ich auf dem Mini nicht fahren; der CI-Job `e2e-a (windows-chromium-2)` ist die Gegenprobe.
