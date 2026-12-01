@@ -211,3 +211,159 @@ async fn tool_and_parameter_descriptions_in_tools_list_are_english() {
     assert!(german_hits(os_mcp::server::UNTRUSTED_PREAMBLE).is_empty());
     client.cancel().await.unwrap();
 }
+
+/// Einordnung je Werkzeug (AGENT-042, Nachtrag 24.11.2026; Begründung im Bericht
+/// `docs/plan/M4-reports/mcp-plugin-annotations.md`):
+/// (Name, liest nur, verändert Zustand, kann zerstören, wirkt nach außen).
+/// - liest nur: arbeitet ausschließlich auf gespeicherten Crawl-Dateien bzw. dem Katalog (`readOnlyHint = true`);
+/// - verändert Zustand: startet/steuert Crawls, schreibt Dateien oder löst Anbieteraufrufe aus;
+/// - kann zerstören: beendet, löscht oder überschreibt unwiderruflich (`stop_crawl`; `export` überschreibt nie);
+/// - wirkt nach außen: kann Anfragen an fremde Server senden (Crawl, Linkmetrik-/KI-Anbieter) → `openWorldHint`.
+const CLASSIFICATION: [(&str, bool, bool, bool, bool); 21] = [
+    ("list_crawls", true, false, false, false),
+    ("crawl_overview", true, false, false, false),
+    ("query_urls", true, false, false, false),
+    ("url_details", true, false, false, false),
+    ("list_issues", true, false, false, false),
+    ("sql_query", true, false, false, false),
+    ("compare_crawls", true, false, false, false),
+    ("list_catalog", true, false, false, false),
+    ("url_content", true, false, false, false),
+    ("url_screenshot", true, false, false, false),
+    ("crawl_status", true, false, false, false),
+    ("start_crawl", false, true, false, true),
+    ("pause_crawl", false, true, false, false),
+    ("resume_crawl", false, true, false, true),
+    ("stop_crawl", false, true, true, false),
+    ("export", false, true, false, false),
+    ("fetch_link_metrics", false, true, false, true),
+    ("run_decisions", false, true, false, true),
+    ("suggest_metadata", false, true, false, true),
+    ("redirect_mapping", false, true, false, true),
+    ("internal_link_suggestions", false, true, false, true),
+];
+
+/// Server mit allen Klassen und den Werkzeugen, die er bei der Schalterstellung `preview` anbietet.
+fn offered_server(preview: os_ai::PreviewSwitch, dir: &std::path::Path) -> McpServer {
+    let settings = McpSettings {
+        classes: vec![
+            ToolClass::Read,
+            ToolClass::Crawl,
+            ToolClass::Write,
+            ToolClass::Cost,
+        ],
+        ..McpSettings::default()
+    };
+    let permissions = Permissions::resolve(&[], false, &settings).unwrap();
+    McpServer::new(
+        tools::offered(preview),
+        permissions,
+        ToolContext::new(dir.to_path_buf()),
+    )
+}
+
+// spec: AGENT-042
+// spec: AGENT-030
+// In beiden Stellungen des KI-Schalters trägt jedes angebotene Werkzeug `title`, `readOnlyHint`,
+// `destructiveHint` und `openWorldHint` nach der Tabelle [`CLASSIFICATION`]; die Tabelle deckt genau die
+// registrierten Werkzeuge ab. Der Schalter ändert nur, welche Werkzeuge erscheinen, nicht ihre Annotationen.
+#[tokio::test]
+async fn annotations_follow_the_classification_table_in_both_switch_positions() {
+    let mut names: Vec<&str> = CLASSIFICATION.iter().map(|row| row.0).collect();
+    names.sort_unstable();
+    let mut registered: Vec<&str> = tools::all().iter().map(|t| t.name()).collect();
+    registered.sort_unstable();
+    assert_eq!(names, registered, "Tabelle ≠ tools::all()");
+
+    let mut seen = std::collections::BTreeMap::new();
+    for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connect(offered_server(preview, dir.path())).await;
+        let listed = client.list_all_tools().await.unwrap();
+        assert_eq!(listed.len(), tools::offered(preview).len());
+        for tool in &listed {
+            let (_, read_only, changes, destructive, open_world) = CLASSIFICATION
+                .iter()
+                .copied()
+                .find(|row| row.0 == tool.name)
+                .unwrap_or_else(|| panic!("{} nicht eingeordnet", tool.name));
+            assert_ne!(read_only, changes, "{}: Tabelle widersprüchlich", tool.name);
+            let wire = serde_json::to_value(tool).unwrap();
+            let a = &wire["annotations"];
+            let title = a["title"].as_str().unwrap_or_default();
+            assert!(!title.trim().is_empty(), "{}: {a}", tool.name);
+            assert!(german_hits(title).is_empty(), "{}: {title}", tool.name);
+            assert_eq!(a["readOnlyHint"], Value::Bool(read_only), "{}", tool.name);
+            assert_eq!(
+                a["destructiveHint"],
+                Value::Bool(destructive),
+                "{}",
+                tool.name
+            );
+            assert_eq!(a["openWorldHint"], Value::Bool(open_world), "{}", tool.name);
+            if let Some(before) = seen.insert(tool.name.to_string(), a.clone()) {
+                assert_eq!(
+                    &before, a,
+                    "{}: Annotationen hängen vom Schalter ab",
+                    tool.name
+                );
+            }
+        }
+        client.cancel().await.unwrap();
+    }
+    // Schalter an zeigt alle Werkzeuge, also ist jede Zeile der Tabelle über das Protokoll geprüft.
+    assert_eq!(seen.len(), CLASSIFICATION.len());
+}
+
+/// Interne Kennungen (Spec-/Plan-IDs wie `OUT-020`, `M4-C02`) in einem Text.
+fn internal_ids(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter(|w| {
+            let Some((head, tail)) = w.split_once('-') else {
+                return false;
+            };
+            head.len() >= 2
+                && head
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                && head.starts_with(|c: char| c.is_ascii_uppercase())
+                && tail.chars().filter(char::is_ascii_digit).count() >= 2
+                && tail
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+// spec: AGENT-042
+// Werkzeugbeschreibungen, Parameterbeschreibungen und Server-Hinweise in beiden Schalterstellungen: englisch
+// (Wächter über Umlaute/ß und Stichprobe deutscher Wörter) und ohne interne Spec-/Plan-Kennungen, die ein Nutzer
+// oder Prüfer nicht einordnen kann.
+#[tokio::test]
+async fn descriptions_are_english_without_internal_ids_in_both_switch_positions() {
+    assert_eq!(internal_ids("use the OUT-020 filename"), ["OUT-020"]);
+    assert_eq!(internal_ids("available with M4-C02."), ["M4-C02"]);
+    assert!(internal_ids("UTF-8, 4xx, Client Error (4xx), top-left, read-only").is_empty());
+    for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connect(offered_server(preview, dir.path())).await;
+        let mut texts = vec![(
+            "initialize".to_string(),
+            client
+                .peer_info()
+                .and_then(|i| i.instructions.clone())
+                .expect("instructions"),
+        )];
+        for tool in client.list_all_tools().await.unwrap() {
+            let mut own = vec![tool.description.as_deref().unwrap_or_default().to_string()];
+            schema_descriptions(&Value::Object((*tool.input_schema).clone()), &mut own);
+            texts.extend(own.into_iter().map(|t| (tool.name.to_string(), t)));
+        }
+        for (owner, text) in &texts {
+            assert!(german_hits(text).is_empty(), "{owner}: {text}");
+            assert!(internal_ids(text).is_empty(), "{owner}: {text}");
+        }
+        client.cancel().await.unwrap();
+    }
+}
