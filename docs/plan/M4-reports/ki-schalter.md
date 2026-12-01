@@ -125,3 +125,76 @@ Gültigkeit (Hinweis des Orchestrators zu fremden Programmen im gemeinsamen Ziel
 - **run3** – `/Volumes/osbuild/openspider/ai-ki-schalter-run3.log`: K4-19-Spec und `e2e/alpha/export.spec.ts` (CLI = UI mit der Testumgebung der CLI), typecheck, check:static. Sperre 11:04:45, Bridge und Werkzeuge im selben Skript gebaut; alles grün, Playwright 16/16 (WebKit + Chromium, darunter beide K4-19-Tests und 6 Export-Paritätstests CLI = UI).
 
 **Noch offen:** voller Durchgang (fmt, clippy workspace, `cargo test --workspace -- --skip zeitbudget::`, `scripts/ci/zeitbudget.sh --workspace`, App typecheck/test/test:zeitbudget/check:static, Bridge, Playwright vollständig WebKit + Chromium). Angekündigt, wartet auf Zuweisung eines warmen Baums bzw. die GitHub-CI.
+
+## 8. Nacharbeit SCHALTER-N1 (Entscheidungen des Orchestrators vom 01.12.2026)
+
+Basis: `git merge origin/main` (ec3e82b1, U03 „KI-Konten“ und Schlüssel-Fix) ohne Konflikte.
+
+1. **`settings_store.rs::external_changes_are_picked_up_by_reload`:** Der Test setzt den Schalter jetzt ausdrücklich auf „aus“ (Testumgebung); die Erwartung an die gemeldeten Schlüssel ist unverändert. Freigegeben, nur dieser Test.
+2. **Unlesbare `settings.toml` → Schalter aus.**
+   - App, gebaut in `crates/os-app/src/settings_store.rs`: Fehlerhafte oder nicht lesbare Datei → Standardwerte mit Schalter aus (`choice_unknown`). Nach einem Neustart liegt die Datei nur noch als `settings.toml.broken` vor; solange keine neue `settings.toml` existiert, bleibt der Schalter aus (`missing`, auch bei `reload`). Speichert der Nutzer eine Einstellung, gilt deren Wert. Test: `os-app` `tests/ki_schalter_k4_19.rs::an_unreadable_settings_file_turns_the_switch_off_until_the_user_sets_it`.
+   - CLI, MCP, KI-Warteschlange und Benachrichtigung: Bei unlesbarer Datei waren sie schon „aus“ (Fundstellen in Abschnitt 1). Test für die CLI: `os-cli` `tests/ki_schalter_k4_19.rs::an_unreadable_settings_file_turns_the_switch_off_in_the_cli`.
+   - **Offene Lücke, nicht gebaut (fremder Produktcode):** Hat die App die kaputte Datei schon beiseitegelegt (nur `settings.toml.broken`, keine `settings.toml`), lesen CLI und MCP „keine Datei“ und damit den Standard „an“. Die App bleibt in diesem Zustand „aus“. Die zentrale Stelle für alle Nicht-App-Wege wäre `AppSettings::load` in `crates/os-model/src/settings.rs:321` (Zweig `NotFound`): „liegt `settings.toml.broken` daneben, Schalter aus“. Dieselbe Regel steht in der App in `settings_store.rs` `missing`. Sie wirkt auf `os-cli/src/registry.rs:161`, `exec.rs:413`, `mail.rs:8/67`, `os-mcp/src/cli.rs:121`, `os-ai/src/run/mod.rs:67` und `os-analyze/src/compare/change/notification.rs:128`. Bitte freigeben, wenn gewünscht.
+3. **`PreviewSwitch::default()`** (`crates/os-ai/src/preview.rs`) folgt jetzt `AiAppSettings::SWITCH_DEFAULT` statt eines abgeleiteten „aus“. Der Test `os-ai` `acceptance_f01_preview::preview_switch_is_on_by_default` prüft das: alt `!PreviewSwitch::default().is_on()`, neu `is_on()` und gleich `from_settings(&AppSettings::default())`.
+4. **Texte mit „Vorschau“:**
+
+| Schlüssel | de alt → neu | en alt → neu |
+|---|---|---|
+| `ai-placeholder-note` | „Diese KI-Funktion ist Teil der Vorschau und folgt in einer späteren Version.“ → „Diese KI-Funktion folgt in einer späteren Version.“ | „This AI feature is part of the preview and will follow in a later version.“ → „This AI feature will follow in a later version.“ |
+| `ai-settings-accounts-later` | „Schlüssel und Verbindungstest der KI-Anbieter folgen in einer späteren Version der Vorschau.“ → **entfernt** | „Keys and the connection test of the AI providers follow in a later version of the preview.“ → **entfernt** |
+
+   - `ai-settings-accounts-later` wird seit U03 nirgends mehr verwendet und ist deshalb entfernt, nicht umformuliert.
+   - Übrig bleibt nur „SERP-Vorschau“ / „SERP preview“ (`ai-suggestions-serp`, Darstellung eines Suchergebnisses). Das ist kein Produktstatus und bleibt.
+   - Außerhalb `features/ai` gibt es keine KI-bezogenen „Vorschau“/„preview“-Texte; die übrigen Treffer meinen Bild-, Segment- und SERP-Vorschauen.
+   - Kein Bestandstest prüfte den alten Wortlaut. Neu im Vitest `preview-k4-19.test.tsx`: Kein KI-Text (außer SERP-Vorschau) enthält „Vorschau“/„preview“.
+5. **Fremde Dateien:** `os-app` `runtime/mod.rs`, `settings_store.rs`, die Bridge mit `--ai-default` und `os-cli` `registry.rs` `preview()` hat der Orchestrator am 01.12.2026 freigegeben. Ebenso freigegeben: `os-ai/src/preview.rs` (Punkt 3) und der Test `settings_store.rs` (Punkt 1).
+
+### Visuelle Baselines der Szene `settings`
+
+- **Was sich ändert:** Die Szene `settings` (`apps/desktop/src/harness/entry.tsx:160`, `SettingsFrame` ohne Anker = Seite Allgemein, Mock-Kern) zeigt den Schalter mit der neuen Beschriftung „KI“/„AI“. Betroffen sind die Bilder `settings-{de,en}-{light,dark}-{compact,normal}.png`.
+- **Wo sie liegen:** Es gibt sie nur für Linux, unter `apps/desktop/e2e/visual/baselines/linux/{chromium-1,webkit-2}/screenshots.spec.ts/`, 16 Dateien. Das Schema lautet `baselines/{platform}/{projectName}/{testFilePath}/…` (`docs/plan/M2-acceptance/e2e/ausfuehrung.md:37`). Für `darwin` und `win32` sind keine Baselines eingecheckt; laut `e2e/visual/README.md` sind die Linux-Bilder nur Entwicklungsstand.
+- **Neu erzeugen** (`ausfuehrung.md:10/33`):
+  1. Unter Linux `npx playwright test -c apps/desktop/e2e/visual/playwright.config.ts --workers=4 --update-snapshots` ausführen.
+  2. Danach zwingend ohne `--update-snapshots` gegenprüfen und die Bildänderung begründen.
+  - Für macOS sieht `ausfuehrung.md:43–44` dasselbe vor (`--project=webkit-2 --workers=1`) als nativen Erstaufbau nach visueller Prüfung. Weil es noch keine darwin-Baselines gibt und der Erstaufbau eine gesonderte Abnahme ist, habe ich auf dem Mini keine erzeugt.
+- **Was ohne Neuerzeugung rot wird:** `e2e/visual/screenshots.spec.ts` (`toHaveScreenshot` der Szene `settings`) in allen 8 Fällen je Linux-Projekt.
+- **CI:** Kein Workflow unter `.github/workflows/` startet `e2e/visual/playwright.config.ts`; die visuelle Suite läuft nur von Hand bzw. im Abnahmeprotokoll. `e2e/visual/language.spec.ts` läuft im Hauptlauf und macht keine Screenshots, ist also nicht betroffen.
+
+### Smoke- und Gate-Skripte mit frischem `OPENSPIDER_HOME` (nicht geändert)
+
+| Fundstelle | Schritt | Einschätzung |
+|---|---|---|
+| `integrations/scripts/smoke.mjs:91–93` (Workflow `integrations.yml`, Live-Smoke) | `openspider mcp --allow read,crawl,write,cost` mit frischem Home, Vergleich `tools/list` = `registry()` | **Wird rot.** `registry()` (`validate.mjs:21`) zieht ohne `preview` die vier KI-Werkzeuge ab; der Server bietet sie bei Schalter an. Lösung: dort `registry(undefined, { preview: true })` oder im Home den Schalter setzen. |
+| `integrations/scripts/smoke.mjs:64–66` | `tools/list` nur `read` | Unverändert, die KI-Werkzeuge haben die Klasse `cost`. |
+| `scripts/gate/cli_e2e.sh:26–37` | Crawl mit `--save-report "Crawl Overview"`, Zeilenzahl gegen `tests/golden/out-basic-site/crawl_overview.csv` | **Wahrscheinlich rot.** Laut K4-89 enthält „Crawl Overview“ bei Schalter an die KI-Tabs; die Zeilenzahl ändert sich. Die übrigen Exporte (Internal:All, 4xx, All Inlinks, Redirect Chains) sind keine KI-Tabs. |
+| `scripts/release/archive-compat-fixture.mjs:72–77` | `--export-tabs Internal:All` einer Archivdatei gegen Golden | Voraussichtlich unverändert (kein KI-Tab); KI-Spalten in Internal bei Schalter an nicht geprüft. |
+| `scripts/smoke/installed.py` | Exporte prüfen nur Kopfzeile, Spaltenzahl und Sitemap | Unverändert. Die Crawls laufen mit KI-Schritt „AI Search“, der keinen Request sendet. |
+| `scripts/q03/cli-run.py` | Laufzeitmessung `--crawl` | Kein Inhaltsvergleich; der zusätzliche Analyse-Schritt „AI Search“ kann die Messzeit leicht ändern. |
+| `scripts/gate/mcp_e2e.sh` | ruft Rust-Tests auf (`server_process` u. a.) | Unverändert; diese Tests haben jetzt die Testumgebung „aus“. |
+| `scripts/ci/linux-core.sh` Schritt `golden` | `os-cli` `tests/linux_server.rs` über `common::Env` | Unverändert (Testumgebung „aus“). |
+| `.github/workflows/parity.yml` | Paritätslauf gegen `tests/golden/parity/*/ref` | Nicht geprüft, ob er mit frischem Home läuft; bei Reports mit Tab-Liste wäre die Wirkung wie bei `cli_e2e.sh`. |
+
+### Rot ohne Freigabe (SCHALTER-N1)
+
+- **`os-mcp` `tests/m2_process.rs::exports_match_core_cli_writers_and_obey_path_and_overwrite_protection` (rot, nicht angepasst).**
+  - Ursache: Der Test speichert `AppSettings::default()` (Exportordner), also jetzt mit `preview_enabled = true`. Der Kommentar im Test sagt dagegen „Schalter aus (Datenordner ohne `ai_app`)“.
+  - Folge: Der MCP-Report „Crawl Overview“ enthält die KI-Tabs, die Erwartung `without_ai` nicht (`m2_process.rs:285`). Meine Hilfe `seed_ai_off` greift nicht, weil die Datei schon existiert.
+  - Vorschlag wie bei `settings_store.rs`: Im Test `app.ai_app.preview_enabled = false;` (Testumgebung). Bitte freigeben.
+- Die neuen Testprogramme aus main (U03, Schlüssel-Fix, D06) sind mit der Testumgebung grün: `os-app` `acceptance_u03_*` (10), `ai_accounts*` (5), `fix_ai_key_echo_app`, `acceptance_d06_*` (2); `os-ai` `fix_ai_key_echo_*` (3). Vitest `acceptance-u03`, `accounts-u03` und `acceptance-d06` sind ebenfalls grün.
+
+### run4 – `/Volumes/osbuild/openspider/ai-ki-schalter-run4.log` (gültig)
+
+- Sperre 11:21:45, Basis Merge origin/main ec3e82b1.
+- `touch` unter der Sperre. Jedes gestartete Programm (`openspider`, `openspider-mcp`, `os-app-bridge` für Clippy) hat `cargo test` bzw. `cargo clippy` desselben Paketes im selben Skript gebaut.
+  - Der vorgeschaltete Sammel-Build `bins` brach an der Schreibweise ab (`--bins` darf in einem Aufruf nur einmal stehen).
+  - Keiner der Tests startet ein Programm aus einem anderen Paket als dem getesteten.
+- **Rust:**
+  - fmt grün.
+  - os-model, os-ai (lib, F01, provider_matrix, `fix_ai_key_echo_*`), os-cli (lib, K4-19 mit neuem Test unlesbare Datei, F02, `run_task_inproc`, `b4_startfix_mail`) grün.
+  - os-mcp grün bis auf `m2_process` (s. o.); `ki_schalter_k4_19`, F02, `tools_process`, `server_process`, `acceptance_k11_mcp`, `acceptance_resume`, `ai_preview_tools` grün.
+  - os-app grün: lib, K4-19 7/7, `acceptance_f02_ai_ipc`, `settings_store` 15/15, U03-, Konten-, Schlüssel-Fix- und D06-Programme.
+  - clippy der fünf Pakete (`--all-targets -D warnings`) und der Bridge grün.
+- **App:**
+  - `npm ci` und `typecheck` grün.
+  - Vitest `src/features/ai` + `src/features/settings`: 31 Dateien, 221 Tests grün, 2 übersprungen.
+  - `check:static` grün (35 Tests).
