@@ -16,8 +16,8 @@ export function checkSchema(name, value) {
 
 // Fail closed on an unfamiliar registration shape. Changes to tools::all() require
 // updating this small source reader, never silently accepting a stale tool catalog.
-// spec: AGENT-030
-/** Tools a server offers by default: `tools::all()` without `AI_TOOLS`, which need OpenSpider's AI switch (`tools::offered`). With `preview` all tools. */
+// spec: AGENT-030, AGENT-042 (PLUGIN-N1)
+/** Tools a server offers by default (`tools::offered`): registered in `tools::all()`, available (placeholders with `fn available(&self) -> bool { false }` are never offered, in either switch position) and, unless `preview`, without `AI_TOOLS`, which need OpenSpider's AI switch. */
 export function registry(repo = resolve(root, '..'), { preview = false } = {}) {
   const dir = join(repo, 'crates/os-mcp/src/tools');
   const mod = read(join(dir, 'mod.rs'));
@@ -27,14 +27,20 @@ export function registry(repo = resolve(root, '..'), { preview = false } = {}) {
   assert.equal(entries.length, [...body.matchAll(/Box::new/g)].length, 'Unrecognized registration');
   assert(entries.length > 0);
   const tools = {};
+  const registered = new Set();
   for (const [, module, , literal] of entries) {
     const source = read(join(dir, `${module}.rs`));
     const name = literal ?? source.match(/pub const NAME: &str = "([^"]+)"/)?.[1]
       ?? source.match(/fn name\(&self\) -> &'static str\s*\{\s*"([^"]+)"\s*\}/)?.[1];
     const className = source.match(/fn class\(&self\) -> ToolClass\s*\{\s*ToolClass::(\w+)\s*\}/)?.[1]?.toLowerCase();
     assert(name && ['read', 'crawl', 'write', 'cost'].includes(className), `Unknown registration ${module}`);
-    assert(!(name in tools), `Duplicate tool ${name}`);
-    tools[name] = className;
+    assert(!registered.has(name), `Duplicate tool ${name}`);
+    registered.add(name);
+    const available = source.includes('fn available(')
+      ? source.match(/fn available\(&self\) -> bool\s*\{\s*(true|false)\s*\}/)?.[1]
+      : 'true';
+    assert(available, `Unrecognized availability in ${module}`);
+    if (available === 'true') tools[name] = className;
   }
   if (preview) return tools;
   const ai = mod.match(/pub const AI_TOOLS: \[&str; (\d+)\] = \[([\s\S]*?)\];/);
@@ -42,11 +48,12 @@ export function registry(repo = resolve(root, '..'), { preview = false } = {}) {
   const aiNames = [...ai[2].matchAll(/"([^"]+)"/g)].map(([, name]) => name);
   assert.equal(aiNames.length, Number(ai[1]), 'Unrecognized AI_TOOLS entry');
   for (const name of aiNames) {
-    assert(name in tools, `AI tool ${name} is not registered in tools::all()`);
+    assert(registered.has(name), `AI tool ${name} is not registered in tools::all()`);
     delete tools[name];
   }
   return tools;
 }
+
 
 // Quoted identifiers in the MCP server sources: the tool, parameter and result field names it offers.
 export function serverTerms(repo = resolve(root, '..')) {

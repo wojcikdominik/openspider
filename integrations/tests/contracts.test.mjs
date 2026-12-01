@@ -138,3 +138,15 @@ test('plugin manifest carries the directory listing links as https URLs', () => 
   assert.throws(() => checkSchema('plugin', { ...plugin, privacyPolicyUrl: 'http://openspider.de/en/privacy/' }));
   assert.throws(() => checkSchema('plugin', { ...plugin, icon: './logo.png' }));
 });
+
+// spec: AGENT-042, UI-004 [M4]
+test('PLUGIN-N1: placeholder tools are in the catalog in neither switch position', () => {
+  const off = registry();
+  const on = registry(undefined, { preview: true });
+  assert.deepEqual(on, off);
+  assert.equal(Object.keys(on).length, 17);
+  for (const name of ['run_decisions', 'suggest_metadata', 'redirect_mapping', 'internal_link_suggestions']) {
+    assert(!(name in on), name);
+  }
+  assert.equal(on.fetch_link_metrics, 'cost');
+});
