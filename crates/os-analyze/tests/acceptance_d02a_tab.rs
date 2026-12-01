@@ -153,7 +153,10 @@ fn one_row_per_url_of_g_with_base_columns_and_skipped_scope() {
     }
     for p in OUT_OF_SCOPE {
         for (name, values) in [
-            (PRED_NAME, vec![PRED_NAME.to_string(), format!("{PRED_NAME} Probability")]),
+            (
+                PRED_NAME,
+                vec![PRED_NAME.to_string(), format!("{PRED_NAME} Probability")],
+            ),
             (
                 CHOICE_NAME,
                 vec![
@@ -230,7 +233,10 @@ fn exactly_the_columns_of_each_type_and_none_for_inactive_questions() {
     );
     assert_eq!(
         of(SCORE_NAME),
-        expect(SCORE_NAME, &["Score", "Level", "Confidence", "Probabilities"])
+        expect(
+            SCORE_NAME,
+            &["Score", "Level", "Confidence", "Probabilities"]
+        )
     );
     assert_eq!(of(GONE_NAME), Vec::<String>::new(), "deaktivierte Frage");
     let internal = all(&f, &cfg, "Internal");
@@ -321,8 +327,8 @@ fn probabilities_json_follows_the_definition_order() {
     let page = all(&f, &cfg, TAB);
     let keys = |path: &str, column: &str| -> Vec<String> {
         let raw = text(&page.cell(path, column));
-        let v: serde_json::Value =
-            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("{column} kein JSON: {raw} ({e})"));
+        let v: serde_json::Value = serde_json::from_str(&raw)
+            .unwrap_or_else(|e| panic!("{column} kein JSON: {raw} ({e})"));
         assert!(!raw.contains(": ") && !raw.contains(", "), "kompakt: {raw}");
         // Reihenfolge im Text, nicht die einer Map.
         let mut keys: Vec<(usize, String)> = v
@@ -342,9 +348,10 @@ fn probabilities_json_follows_the_definition_order() {
         keys("/", &format!("{SCORE_NAME} Probabilities")),
         ["Poor", "Fair", "Good", "Great"]
     );
-    let v: serde_json::Value =
-        serde_json::from_str(&text(&page.cell("/", &format!("{CHOICE_NAME} Probabilities"))))
-            .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text(
+        &page.cell("/", &format!("{CHOICE_NAME} Probabilities")),
+    ))
+    .unwrap();
     assert!((v["gamma"].as_f64().unwrap() - 0.6).abs() < 1e-9, "{v}");
 }
 
@@ -475,7 +482,11 @@ fn filters_at_the_boundaries_with_default_thresholds() {
     ];
     let shown = counts(&f, &cfg);
     for (filter, paths) in &expected {
-        assert_eq!(filter_rows(&f, &cfg, filter), addresses(paths), "Filter {filter}");
+        assert_eq!(
+            filter_rows(&f, &cfg, filter),
+            addresses(paths),
+            "Filter {filter}"
+        );
         assert_eq!(
             shown.get(filter.as_str()).copied().flatten(),
             Some(paths.len() as u64),
@@ -485,7 +496,10 @@ fn filters_at_the_boundaries_with_default_thresholds() {
     let pending = filter_rows(&f, &cfg, "Pending");
     assert!(pending.contains(&address("/pending")), "{pending:?}");
     for p in ["/refusal", "/error", "/input", "/noindex", "/p0500"] {
-        assert!(!pending.contains(&address(p)), "{p} gehört nicht zu Pending");
+        assert!(
+            !pending.contains(&address(p)),
+            "{p} gehört nicht zu Pending"
+        );
     }
 }
 
@@ -534,7 +548,10 @@ fn profile_thresholds_win_over_definition_and_default_per_field() {
         filter_rows(&f, &cfg, &format!("{PRED_NAME}: Uncertain")),
         addresses(&["/p06499", "/p0650"])
     );
-    assert_eq!(truth(&all(&f, &cfg, TAB).cell("/p0350", PRED_NAME)), Some(true));
+    assert_eq!(
+        truth(&all(&f, &cfg, TAB).cell("/p0350", PRED_NAME)),
+        Some(true)
+    );
     assert_eq!(
         counts(&f, &cfg)
             .get(&format!("{PRED_NAME}: True"))
@@ -803,7 +820,7 @@ fn without_ai_removes_the_tab_and_every_ai_column_of_internal() {
     let cfg = config();
     let (_d, f) = fixture(&cfg);
     let on = os_analyze::tabs::configured_for_file(&cfg, &f);
-    let off = os_analyze::tabs::without_ai(on.clone());
+    let off = os_analyze::tabs::without_ai(os_analyze::tabs::configured_for_file(&cfg, &f));
     assert!(!off.iter().any(|t| t.id == TAB));
     let internal_on = on.iter().find(|t| t.id == "Internal").unwrap();
     let internal_off = off.iter().find(|t| t.id == "Internal").unwrap();
@@ -819,7 +836,10 @@ fn without_ai_removes_the_tab_and_every_ai_column_of_internal() {
             })
             .collect()
     };
-    assert!(!ai_names(internal_on).is_empty(), "Vorbedingung: KI-Spalten bei Schalter an");
+    assert!(
+        !ai_names(internal_on).is_empty(),
+        "Vorbedingung: KI-Spalten bei Schalter an"
+    );
     assert_eq!(ai_names(internal_off), Vec::<String>::new());
     assert_eq!(
         internal_off.columns.len(),

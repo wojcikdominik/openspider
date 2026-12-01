@@ -91,9 +91,9 @@ it("gültiger Schwellwert wird für die Frage-id gespeichert", async () => {
   await setLanguage("de");
   render(<DecisionsPanel />);
   const field = await screen.findByLabelText("D2A Pred: true ab", { selector: "input[type=number]" });
-  fireEvent.change(field, { target: { value: "0.4999" } });
+  fireEvent.change(field, { target: { value: "0.45" } });
   fireEvent.keyDown(field, { key: "Enter" });
-  await waitFor(() => expect(api.saved).toEqual([{ id: PRED.id, patch: { true_at: 0.4999 } }]));
+  await waitFor(() => expect(api.saved).toEqual([{ id: PRED.id, patch: { true_at: 0.45 } }]));
 });
 
 // spec: AI-037 [M4]

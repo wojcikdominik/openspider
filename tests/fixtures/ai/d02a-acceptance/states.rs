@@ -342,7 +342,11 @@ pub fn seed(conn: &os_store::ai::suggestions::Connection) {
         } else {
             let (c, s) = match path {
                 "/" => (
-                    choice_answer("gamma", 0.6, &[("gamma", 0.6), ("alpha", 0.25), ("beta", 0.15)]),
+                    choice_answer(
+                        "gamma",
+                        0.6,
+                        &[("gamma", 0.6), ("alpha", 0.25), ("beta", 0.15)],
+                    ),
                     score_answer(
                         1.49,
                         "Fair",
@@ -351,7 +355,11 @@ pub fn seed(conn: &os_store::ai::suggestions::Connection) {
                     ),
                 ),
                 "/p0350" => (
-                    choice_answer("beta", 0.5999, &[("beta", 0.5999), ("gamma", 0.3001), ("alpha", 0.1)]),
+                    choice_answer(
+                        "beta",
+                        0.5999,
+                        &[("beta", 0.5999), ("gamma", 0.3001), ("alpha", 0.1)],
+                    ),
                     score_answer(
                         1.5,
                         "Good",
@@ -360,31 +368,96 @@ pub fn seed(conn: &os_store::ai::suggestions::Connection) {
                     ),
                 ),
                 _ => (
-                    choice_answer("alpha", 0.9, &[("alpha", 0.9), ("beta", 0.05), ("gamma", 0.05)]),
+                    choice_answer(
+                        "alpha",
+                        0.9,
+                        &[("alpha", 0.9), ("beta", 0.05), ("gamma", 0.05)],
+                    ),
                     score_answer(
                         3.0,
                         "Great",
                         0.9,
-                        &[("Poor", 0.0), ("Fair", 0.05), ("Good", 0.05), ("Great", 0.9)],
+                        &[
+                            ("Poor", 0.0),
+                            ("Fair", 0.05),
+                            ("Good", 0.05),
+                            ("Great", 0.9),
+                        ],
                     ),
                 ),
             };
-            answer(conn, path, CHOICE, "1.0.0", "Success", Some(c), Some("decisions-api"));
-            answer(conn, path, SCORE, "1.0.0", "Success", Some(s), Some("decisions-api"));
+            answer(
+                conn,
+                path,
+                CHOICE,
+                "1.0.0",
+                "Success",
+                Some(c),
+                Some("decisions-api"),
+            );
+            answer(
+                conn,
+                path,
+                SCORE,
+                "1.0.0",
+                "Success",
+                Some(s),
+                Some("decisions-api"),
+            );
         }
         // d2a-ver: `/` in beiden Versionen, `/p0350` nur in 1.0.0, sonst 2.0.0.
         let p = |v: f64| Some(json!({"type": "predicate", "probability": v}));
         match path {
             "/" => {
-                answer(conn, path, VER, "1.0.0", "Success", p(0.9), Some("decisions-api"));
-                answer(conn, path, VER, "2.0.0", "Success", p(0.1), Some("decisions-api"));
+                answer(
+                    conn,
+                    path,
+                    VER,
+                    "1.0.0",
+                    "Success",
+                    p(0.9),
+                    Some("decisions-api"),
+                );
+                answer(
+                    conn,
+                    path,
+                    VER,
+                    "2.0.0",
+                    "Success",
+                    p(0.1),
+                    Some("decisions-api"),
+                );
             }
-            "/p0350" => answer(conn, path, VER, "1.0.0", "Success", p(0.9), Some("decisions-api")),
+            "/p0350" => answer(
+                conn,
+                path,
+                VER,
+                "1.0.0",
+                "Success",
+                p(0.9),
+                Some("decisions-api"),
+            ),
             _ if out => answer(conn, path, VER, "2.0.0", "Skipped (scope)", None, None),
-            _ => answer(conn, path, VER, "2.0.0", "Success", p(0.2), Some("decisions-api")),
+            _ => answer(
+                conn,
+                path,
+                VER,
+                "2.0.0",
+                "Success",
+                p(0.2),
+                Some("decisions-api"),
+            ),
         }
         // d2a-gone: Antworten einer nicht mehr aktiven Frage.
-        answer(conn, path, GONE, "1.0.0", "Success", p(0.9), Some("decisions-api"));
+        answer(
+            conn,
+            path,
+            GONE,
+            "1.0.0",
+            "Success",
+            p(0.9),
+            Some("decisions-api"),
+        );
     }
     // Systemfrage soft-404: nur `/p0080` mit 0,08.
     answer(

@@ -45,7 +45,8 @@ fn long_csv(cfg: &CrawlConfig) -> (String, Vec<Vec<String>>) {
     let dir = tempfile::tempdir().unwrap();
     let f = create(dir.path(), "export.ospider", cfg.clone());
     let out = dir.path().join("out");
-    let files = export_bulk(&f, cfg, LONG, &out, Format::Csv).unwrap_or_else(|e| panic!("{LONG}: {e:?}"));
+    let files =
+        export_bulk(&f, cfg, LONG, &out, Format::Csv).unwrap_or_else(|e| panic!("{LONG}: {e:?}"));
     let path = files.last().expect("eine Datei").path.clone();
     let text = std::fs::read_to_string(path).unwrap();
     let records = csv_records(&text);
@@ -70,7 +71,11 @@ fn find<'a>(rows: &'a [Row], path: &str, question: &str) -> Vec<&'a Row> {
 
 fn one<'a>(rows: &'a [Row], path: &str, question: &str) -> &'a Row {
     let v = find(rows, path, question);
-    assert_eq!(v.len(), 1, "genau eine Zeile für ({path}, {question}): {v:?}");
+    assert_eq!(
+        v.len(),
+        1,
+        "genau eine Zeile für ({path}, {question}): {v:?}"
+    );
     v[0]
 }
 
@@ -87,14 +92,24 @@ fn long_format_header_and_one_row_per_pair() {
     assert_eq!(records[0], HEADER.map(String::from).to_vec());
     let rows = rows(&records);
     let active = [PRED, CHOICE, SCORE, VER];
-    assert_eq!(rows.len(), PAGES.len() * active.len(), "|G| × aktive Fragen");
+    assert_eq!(
+        rows.len(),
+        PAGES.len() * active.len(),
+        "|G| × aktive Fragen"
+    );
     for p in all_paths() {
         for q in active {
             let _ = one(&rows, p, q);
         }
     }
-    assert!(rows.iter().all(|r| r["Question ID"] != GONE), "nicht aktive Frage");
-    let skipped: Vec<&Row> = rows.iter().filter(|r| r["Status"] == "Skipped (scope)").collect();
+    assert!(
+        rows.iter().all(|r| r["Question ID"] != GONE),
+        "nicht aktive Frage"
+    );
+    let skipped: Vec<&Row> = rows
+        .iter()
+        .filter(|r| r["Status"] == "Skipped (scope)")
+        .collect();
     assert_eq!(skipped.len(), OUT_OF_SCOPE.len() * active.len());
     for r in skipped {
         for c in ["Value", "Probability", "Score", "Confidence"] {
@@ -122,9 +137,17 @@ fn long_format_numbers_and_predicate_values() {
     let (_t, records) = long_csv(&cfg);
     let rows = rows(&records);
     let four = |s: &str| {
-        let (int, frac) = s.split_once('.').unwrap_or_else(|| panic!("Dezimalpunkt fehlt: {s:?}"));
-        assert!(int.chars().all(|c| c.is_ascii_digit()) && !int.is_empty(), "{s}");
-        assert!(frac.len() >= 4 && frac.chars().all(|c| c.is_ascii_digit()), "{s}");
+        let (int, frac) = s
+            .split_once('.')
+            .unwrap_or_else(|| panic!("Dezimalpunkt fehlt: {s:?}"));
+        assert!(
+            int.chars().all(|c| c.is_ascii_digit()) && !int.is_empty(),
+            "{s}"
+        );
+        assert!(
+            frac.len() >= 4 && frac.chars().all(|c| c.is_ascii_digit()),
+            "{s}"
+        );
         s.parse::<f64>().unwrap()
     };
     for (path, value, p) in [

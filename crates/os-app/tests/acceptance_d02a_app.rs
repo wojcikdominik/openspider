@@ -31,16 +31,28 @@ const SOFT_404: &str = "AI Soft 404";
 const AI_TABS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
 
 fn library(id: &str) -> Value {
-    let p = repo_file(&format!("resources/ai/questions/library/{id}.question.json"));
+    let p = repo_file(&format!(
+        "resources/ai/questions/library/{id}.question.json"
+    ));
     serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
 
-/// KI-Spalten der beiden Fragen in einem Text (Kopfzeile, Antwort).
+/// KI-Spalten der beiden Fragen bzw. der Tab „AI Decisions“ in einem Text (Felder einer Kopfzeile, Antwort).
 fn ai_columns_in(text: &str) -> Vec<String> {
-    text.lines()
-        .filter(|l| l.contains(PAGE_TYPE) || l.contains(SOFT_404) || l.contains("AI Decisions"))
-        .map(|l| l.chars().take(300).collect())
-        .collect()
+    let mut hits: Vec<String> = text
+        .split([',', ';', '\t', '\n', '[', ']', '{', '}'])
+        .map(|f| {
+            f.trim()
+                .trim_matches(|c: char| c == '"' || c == '\\')
+                .trim()
+                .to_string()
+        })
+        .filter(|f| f.contains(PAGE_TYPE) || f.contains(SOFT_404) || f.contains("AI Decisions"))
+        .map(|f| f.chars().take(120).collect())
+        .collect();
+    hits.sort();
+    hits.dedup();
+    hits
 }
 
 fn names(v: &Value, key: &str) -> Vec<String> {
@@ -56,7 +68,10 @@ async fn tab_ids(app: &os_app::App) -> Vec<String> {
 }
 
 async fn columns(app: &os_app::App, tab: &str) -> Vec<String> {
-    names(&call(app, "catalog.columns", json!({"tab": tab})).await, "key")
+    names(
+        &call(app, "catalog.columns", json!({"tab": tab})).await,
+        "key",
+    )
 }
 
 async fn set_preview(app: &os_app::App, on: bool) {
@@ -125,7 +140,9 @@ fn dir_text(dir: &Path) -> String {
                 out.push_str(&dir_text(&p));
             } else {
                 out.push_str(&format!("== {}\n", p.display()));
-                out.push_str(&String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()));
+                out.push_str(&String::from_utf8_lossy(
+                    &std::fs::read(&p).unwrap_or_default(),
+                ));
                 out.push('\n');
             }
         }
@@ -228,7 +245,10 @@ async fn k4_101_tab_without_active_questions_then_after_activation() {
     drop(f);
     open(&h.app, &path).await;
 
-    assert!(tab_ids(&h.app).await.iter().any(|t| t == "AI Decisions"), "Tab vorhanden");
+    assert!(
+        tab_ids(&h.app).await.iter().any(|t| t == "AI Decisions"),
+        "Tab vorhanden"
+    );
     let before = columns(&h.app, "AI Decisions").await;
     assert!(
         !before.iter().any(|c| c.starts_with("D2A ")),
@@ -237,7 +257,11 @@ async fn k4_101_tab_without_active_questions_then_after_activation() {
     let (_, total) = open_view(&h.app, "AI Decisions", &["Address".into()], json!([]))
         .await
         .expect("Ansicht ohne aktive Frage");
-    assert_eq!(total, states::PAGES.len() as u64, "URL-Liste mit den Grundspalten");
+    assert_eq!(
+        total,
+        states::PAGES.len() as u64,
+        "URL-Liste mit den Grundspalten"
+    );
 
     let mut dto = call(&h.app, "config.get", Value::Null).await;
     dto["config"]["ai"]["active_questions"] = json!([states::PRED]);
@@ -245,7 +269,9 @@ async fn k4_101_tab_without_active_questions_then_after_activation() {
     let after = columns(&h.app, "AI Decisions").await;
     assert!(
         after.iter().any(|c| c == states::PRED_NAME)
-            && after.iter().any(|c| c == &format!("{} Status", states::PRED_NAME)),
+            && after
+                .iter()
+                .any(|c| c == &format!("{} Status", states::PRED_NAME)),
         "Spalten der aktivierten Frage: {after:?}"
     );
     assert!(!after.iter().any(|c| c.starts_with(states::CHOICE_NAME)));
@@ -275,7 +301,11 @@ async fn threshold_change_updates_filter_counts_without_request() {
         call(&h.app, "config.set", dto).await;
         counts.push(filter_count(&h.app, "AI Decisions", &filter).await);
     }
-    assert_eq!(counts[0], Some(success), "true_at 0,0001: alle Ergebnisse true");
+    assert_eq!(
+        counts[0],
+        Some(success),
+        "true_at 0,0001: alle Ergebnisse true"
+    );
     assert!(
         counts[1].unwrap_or(u64::MAX) < success,
         "true_at 0,9999 senkt den Zähler: {counts:?}"
@@ -326,9 +356,16 @@ async fn switch_off_hides_ai_decisions_on_every_output_path() {
     // Tab-Leiste und Spaltenkatalog.
     let tabs = tab_ids(app).await;
     check_into(&mut failures, "catalog.tabs", &tabs.join("\n"));
-    assert!(!tabs.iter().any(|t| AI_TABS.contains(&t.as_str())), "{tabs:?}");
+    assert!(
+        !tabs.iter().any(|t| AI_TABS.contains(&t.as_str())),
+        "{tabs:?}"
+    );
     let off_cols = columns(app, "Internal").await;
-    check_into(&mut failures, "catalog.columns Internal", &off_cols.join("\n"));
+    check_into(
+        &mut failures,
+        "catalog.columns Internal",
+        &off_cols.join("\n"),
+    );
 
     // Raster mit der Spaltenliste des Katalogs.
     match open_view(app, "Internal", &off_cols, json!([])).await {
@@ -347,10 +384,16 @@ async fn switch_off_hides_ai_decisions_on_every_output_path() {
     .await
     {
         Ok((cols, total)) => {
-            check_into(&mut failures, "Raster Internal (gespeicherter Zustand)", &cols.join("\n"));
+            check_into(
+                &mut failures,
+                "Raster Internal (gespeicherter Zustand)",
+                &cols.join("\n"),
+            );
             assert!(total > 0, "Zeilen trotz gespeicherter KI-Spalten");
         }
-        Err(e) => failures.push(format!("gespeicherter Zustand mit KI-Spalte führt zu Fehler: {e}")),
+        Err(e) => failures.push(format!(
+            "gespeicherter Zustand mit KI-Spalte führt zu Fehler: {e}"
+        )),
     }
 
     // Export der Ansicht mit allen Spalten.
@@ -364,7 +407,8 @@ async fn switch_off_hides_ai_decisions_on_every_output_path() {
     )
     .await
     {
-        Ok(_) => check_into(&mut failures, 
+        Ok(_) => check_into(
+            &mut failures,
             "export.view Internal (alle Spalten)",
             &std::fs::read_to_string(&view_csv).unwrap_or_default(),
         ),
@@ -411,18 +455,36 @@ async fn switch_off_hides_ai_decisions_on_every_output_path() {
     let settings = os_app::mcp::load(app).unwrap();
     let server = os_app::mcp::server(app, settings).unwrap();
     let crawls = mcp_call(&server, "list_crawls", json!({})).await;
-    let id = first_crawl_id(&crawls.to_string()).unwrap_or_else(|| panic!("keine Crawl-ID: {crawls}"));
+    let id =
+        first_crawl_id(&crawls.to_string()).unwrap_or_else(|| panic!("keine Crawl-ID: {crawls}"));
     let q = mcp_call(
         &server,
         "query_urls",
         json!({"crawl_id": id, "tab": "Internal", "filter": "All", "columns": "all", "limit": 5}),
     )
     .await;
-    check_into(&mut failures, "MCP query_urls Internal (all)", &q.to_string().replace("\\n", "\n").replace(',', "\n"));
-    let d = mcp_call(&server, "url_details", json!({"crawl_id": id, "url": START})).await;
-    check_into(&mut failures, "MCP url_details", &d.to_string().replace(',', "\n"));
+    check_into(
+        &mut failures,
+        "MCP query_urls Internal (all)",
+        &q.to_string().replace("\\n", "\n").replace(',', "\n"),
+    );
+    let d = mcp_call(
+        &server,
+        "url_details",
+        json!({"crawl_id": id, "url": START}),
+    )
+    .await;
+    check_into(
+        &mut failures,
+        "MCP url_details",
+        &d.to_string().replace(',', "\n"),
+    );
     let c = mcp_call(&server, "list_catalog", json!({"crawl_id": id})).await;
-    check_into(&mut failures, "MCP list_catalog", &c.to_string().replace(',', "\n"));
+    check_into(
+        &mut failures,
+        "MCP list_catalog",
+        &c.to_string().replace(',', "\n"),
+    );
     let t = mcp_call(
         &server,
         "query_urls",
@@ -430,7 +492,9 @@ async fn switch_off_hides_ai_decisions_on_every_output_path() {
     )
     .await;
     if t["isError"] != json!(true) {
-        failures.push(format!("MCP query_urls „AI Decisions“ bei Schalter aus gültig: {t}"));
+        failures.push(format!(
+            "MCP query_urls „AI Decisions“ bei Schalter aus gültig: {t}"
+        ));
     }
 
     // Kommandozeile.
@@ -451,7 +515,11 @@ async fn switch_off_hides_ai_decisions_on_every_output_path() {
     )
     .await;
     assert_eq!(code, 0, "CLI-Exit-Code");
-    check_into(&mut failures, "CLI --export-tabs Internal:All, Crawl Overview", &dir_text(&cli_out));
+    check_into(
+        &mut failures,
+        "CLI --export-tabs Internal:All, Crawl Overview",
+        &dir_text(&cli_out),
+    );
     let code = cli(
         &work.path().join("home_off2"),
         false,
@@ -470,7 +538,13 @@ async fn switch_off_hides_ai_decisions_on_every_output_path() {
     }
 
     // Vergleich (zwei Kopien derselben Datei), Spaltenkatalog und Übersicht.
-    let h2 = home(&mock, Opts { preview: false, ..Opts::default() });
+    let h2 = home(
+        &mock,
+        Opts {
+            preview: false,
+            ..Opts::default()
+        },
+    );
     let other = work.path().join("kopie2.ospider");
     std::fs::copy(&copy, &other).unwrap();
     match outcome(
@@ -485,16 +559,27 @@ async fn switch_off_hides_ai_decisions_on_every_output_path() {
                 &call(&h2.app, "catalog.columns", json!({"tab": "Internal"})).await,
                 "key",
             );
-            check_into(&mut failures, "Vergleich catalog.columns Internal", &cols.join("\n"));
+            check_into(
+                &mut failures,
+                "Vergleich catalog.columns Internal",
+                &cols.join("\n"),
+            );
             let ov = call(&h2.app, "sidebar.overview", json!({"comparison": true})).await;
-            check_into(&mut failures, "Vergleich sidebar.overview", &ov.to_string().replace(',', "\n"));
+            check_into(
+                &mut failures,
+                "Vergleich sidebar.overview",
+                &ov.to_string().replace(',', "\n"),
+            );
         }
         Err(e) => failures.push(format!("compare.open: {e:?}")),
     }
 
     // Gegenprobe: Schalter wieder an → Spalten zurück, Daten unverändert.
     set_preview(app, true).await;
-    assert!(columns(app, "Internal").await.iter().any(|c| c == PAGE_TYPE));
+    assert!(columns(app, "Internal")
+        .await
+        .iter()
+        .any(|c| c == PAGE_TYPE));
     assert!(
         failures.is_empty(),
         "KI-Inhalte bei Schalter aus (05 UI-004, K4-89; 08 AI-039 K4-101):\n{}",
@@ -565,6 +650,9 @@ async fn long_format_app_and_cli_are_identical() {
     pairs.dedup();
     assert_eq!(pairs.len(), 50, "je (URL, Frage) genau eine Zeile");
     // page-type: 3 × Skipped (scope); soft-404 schließt die noindex-Seite ein (AI-039: 23 im Geltungsbereich) → 2.
-    let skipped = lines.iter().filter(|l| l.ends_with(",Skipped (scope)")).count();
+    let skipped = lines
+        .iter()
+        .filter(|l| l.ends_with(",Skipped (scope)"))
+        .count();
     assert_eq!(skipped, 3 + 2, "Zeilen mit Skipped (scope)");
 }
