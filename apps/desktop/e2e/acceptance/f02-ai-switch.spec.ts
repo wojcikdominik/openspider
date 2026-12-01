@@ -11,9 +11,10 @@ import { expect, test, type AppFixture } from "../fixtures/app";
 
 test.use({ freshState: true });
 
-const AI_TABS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"] as const;
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS = ["AI Decisions", "AI Suggestions", "AI Search"] as const;
 // M4.md 3.3 Nachtrag (8, berichtigt): deutsche Anzeigenamen der KI-Tabs.
-const AI_TABS_DE = ["KI", "KI-Entscheidungen", "KI-Vorschläge", "KI-Suche"] as const;
+const AI_TABS_DE = ["KI-Entscheidungen", "KI-Vorschläge", "KI-Suche"] as const;
 // UI-016: abschließende Codes. Ohne Crawl gilt NO_DATA_YET (Rang 8); NO_MATCH (9) und NOT_APPLICABLE (10) haben einen
 // größeren Rang und dürfen dann nicht erscheinen, NO_SELECTION betrifft nur Detail-Tabs.
 const ALLOWED_WITHOUT_CRAWL = new Set([
@@ -293,7 +294,7 @@ test("toggling the switch in the settings window updates the open main window wi
   await openSettings(settings, app);
 
   await setSwitch(settings, true);
-  await expect.poll(async () => { const tabs = await topTabs(page); return AI_TABS.filter((t) => tabs.has(t)).length; }, { timeout: 15_000 }).toBe(4);
+  await expect.poll(async () => { const tabs = await topTabs(page); return AI_TABS.filter((t) => tabs.has(t)).length; }, { timeout: 15_000 }).toBe(AI_TABS.length);
   // Nachtrag (7): ohne aktive KI-Aufgaben kein Feld; nach dem Aktivieren erscheint es ohne Neuladen.
   await expectNoCostField(page, "Schalter an, keine KI-Aufgaben");
   await activateAiTasks(page);

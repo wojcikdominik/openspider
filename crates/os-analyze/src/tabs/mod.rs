@@ -60,7 +60,16 @@ use crate::defs::{
 /// meta_description, meta_keywords, h1, h2, content, images, canonicals, pagination, directives, hreflang, javascript,
 /// links, structured_data, sitemaps, pagespeed, mobile, accessibility, custom_search, custom_extraction, custom_js,
 /// analytics, search_console, validation, link_metrics, change_detection (nur im Vergleichsmodus sichtbar, UI-004).
+///
+/// 05 UI-004, Nachtrag 01.12.2026 (K4-106): ohne die KI-Platzhalter ([`without_ai_placeholders`]); das vollständige
+/// Register steht in [`all_registered`].
 pub fn all() -> Vec<TabDef> {
+    without_ai_placeholders(all_registered())
+}
+
+/// Alle registrierten Tabs einschließlich der KI-Platzhalter, die Release 1.1 nicht anbietet (K4-106). Nur für den
+/// Wächtertest und für das Paket, das einen Platzhalter baut; jeder Ausgabeweg nimmt [`all`].
+pub fn all_registered() -> Vec<TabDef> {
     let mut tabs = vec![
         internal::tab(),
         external::tab(),
@@ -106,6 +115,35 @@ pub fn all() -> Vec<TabDef> {
         apply_meta_defaults(&mut tab.columns);
     }
     tabs
+}
+
+/// 05 UI-004, Nachtrag 01.12.2026 (Klärung K4-106) – in Release 1.1 keine Platzhalter: Ein KI-Tab, der ein Platzhalter
+/// ist ([`TabDef::is_stub`], z. B. „AI“, INTEG-174), und die Platzhalter-Filter der übrigen KI-Tabs
+/// ([`FilterDef::is_stub`], z. B. die neun Filter von „AI Search“ aus AI-122/AI-125/AI-126) werden nicht angeboten. Die
+/// Definitionen bleiben registriert ([`all_registered`]); sobald ein Paket Tab oder Filter baut (Grundmenge bzw.
+/// Prädikat ungleich `0`), erscheinen sie ohne weitere Änderung. Tabs außerhalb der KI bleiben unverändert.
+pub fn without_ai_placeholders(tabs: Vec<TabDef>) -> Vec<TabDef> {
+    // Kennungen der KI-Tabs einmal je Prozess (wie `compare::is_ai_task_tab`, aber ohne die Tabs bei jedem Aufruf von
+    // `all()` neu zu bauen – `all()` liegt auf heißen Pfaden wie Namensauflösung und Vergleich).
+    static AI_IDS: std::sync::OnceLock<[&'static str; 4]> = std::sync::OnceLock::new();
+    let ids = AI_IDS.get_or_init(|| {
+        [
+            ai::tab().id,
+            ai_decisions::tab().id,
+            ai_suggestions::tab().id,
+            ai_search::tab().id,
+        ]
+    });
+    let is_ai = |id: &str| ids.contains(&id);
+    tabs.into_iter()
+        .filter(|t| !(is_ai(t.id) && t.is_stub()))
+        .map(|mut t| {
+            if is_ai(t.id) {
+                t.filters.retain(|f| !f.is_stub());
+            }
+            t
+        })
+        .collect()
 }
 
 /// Leerer Platzhalter für einen Tab, den ein M2-Paket noch nicht umgesetzt hat: Spalte `Address`, Grundmenge `0`
@@ -1201,7 +1239,110 @@ fn configure_sources(
         tab.columns.extend(crate::segments::columns(cfg));
         apply_meta_defaults(&mut tab.columns);
     }
-    tabs
+    // K4-106: auch Filter, die eine Quelle beiträgt, erscheinen in 1.1 nur mit Auswertung.
+    without_ai_placeholders(tabs)
+}
+
+#[cfg(test)]
+mod k4_106_placeholders {
+    use super::*;
+
+    /// In Release 1.1 nicht angebotene KI-Platzhalter (05 UI-004, Nachtrag K4-106): `(Tab, None)` = ganzer Tab,
+    /// `(Tab, Some(Filter))` = einzelner Filter. Baut ein Paket einen davon, wird der Wächter rot und der Eintrag
+    /// fällt hier weg.
+    const HIDDEN: [(&str, Option<&str>); 10] = [
+        ("AI", None),
+        ("AI Search", Some("Blocked For AI Search Bots")),
+        ("AI Search", Some("Blocked For AI User Fetchers")),
+        ("AI Search", Some("Blocked For AI Training Only")),
+        ("AI Search", Some("AI Search Blocked But Training Allowed")),
+        ("AI Search", Some("Blocked For AI Crawlers By Server")),
+        ("AI Search", Some("Low Content Without JavaScript")),
+        ("AI Search", Some("Links Only Via JavaScript")),
+        ("AI Search", Some("Headings Only Via JavaScript")),
+        ("AI Search", Some("Structured Data Only Via JavaScript")),
+    ];
+
+    fn ai_entries(tabs: &[TabDef]) -> Vec<(String, Option<String>, bool)> {
+        let mut out = Vec::new();
+        for t in tabs.iter().filter(|t| crate::compare::is_ai_task_tab(t.id)) {
+            out.push((t.id.to_string(), None, t.is_stub()));
+            for f in &t.filters {
+                out.push((t.id.to_string(), Some(f.id.to_string()), f.is_stub()));
+            }
+        }
+        out
+    }
+
+    // spec: UI-004 [M4]
+    // spec: INTEG-174
+    // spec: AI-122
+    // spec: AI-125
+    // spec: AI-126
+    // Wächter K4-106 (Fixture: Standardprofil `tests/fixtures/config/default.osconfig`): Kein angebotener KI-Tab und kein
+    // angebotener Filter eines KI-Tabs ist ein Platzhalter – weder im Register (`all`) noch im konfigurierten Register
+    // (`configured`, Schalter an); ausgeblendet sind genau die Einträge aus `HIDDEN`, und jeder ist noch ein Platzhalter.
+    // Wird ein Platzhalter angeboten oder ein ausgeblendeter Eintrag gebaut, wird der Test rot.
+    #[test]
+    fn no_offered_ai_tab_or_filter_is_a_placeholder_and_the_hidden_ones_still_are() {
+        let cfg = os_model::CrawlConfig::from_toml_str(include_str!(
+            "../../../../tests/fixtures/config/default.osconfig"
+        ))
+        .unwrap();
+        for (what, offered) in [
+            ("all", all()),
+            ("configured", configured(&cfg)),
+            (
+                "configured_for_switch",
+                configured_for_switch(&cfg, None, true),
+            ),
+        ] {
+            let stubs: Vec<_> = ai_entries(&offered).into_iter().filter(|e| e.2).collect();
+            assert!(stubs.is_empty(), "{what}: angebotene Platzhalter {stubs:?}");
+        }
+        let offered: Vec<_> = ai_entries(&all())
+            .into_iter()
+            .map(|(t, f, _)| (t, f))
+            .collect();
+        let registered = ai_entries(&all_registered());
+        let hidden: Vec<(String, Option<String>)> = registered
+            .iter()
+            .filter(|(t, f, _)| {
+                !offered.contains(&(t.clone(), f.clone()))
+                    && !(f.is_some() && !offered.iter().any(|(o, _)| o == t))
+            })
+            .map(|(t, f, _)| (t.clone(), f.clone()))
+            .collect();
+        let expected: Vec<(String, Option<String>)> = HIDDEN
+            .iter()
+            .map(|(t, f)| (t.to_string(), f.map(str::to_string)))
+            .collect();
+        assert_eq!(hidden, expected, "ausgeblendete KI-Einträge");
+        for (t, f) in &expected {
+            let still_stub = registered
+                .iter()
+                .find(|(rt, rf, _)| rt == t && rf == f)
+                .is_some_and(|e| e.2);
+            assert!(
+                still_stub,
+                "{t} {f:?} ist kein Platzhalter mehr: wieder anbieten"
+            );
+        }
+        // Drei KI-Tabs in 1.1; die übrigen Tabs unverändert gegenüber dem Register.
+        let ai: Vec<&str> = all()
+            .iter()
+            .filter(|t| crate::compare::is_ai_task_tab(t.id))
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(ai, ["AI Decisions", "AI Suggestions", "AI Search"]);
+        let plain = |tabs: Vec<TabDef>| -> Vec<(&'static str, Vec<&'static str>)> {
+            tabs.into_iter()
+                .filter(|t| !crate::compare::is_ai_task_tab(t.id))
+                .map(|t| (t.id, t.filters.iter().map(|f| f.id).collect()))
+                .collect()
+        };
+        assert_eq!(plain(all()), plain(all_registered()));
+    }
 }
 
 #[cfg(test)]

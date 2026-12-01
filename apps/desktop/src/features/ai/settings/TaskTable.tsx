@@ -8,7 +8,7 @@ import { useT, type TFn } from "../../../i18n";
 import { toCmdError } from "../../../ipc/errors";
 import { Button, Select, TextField } from "../../../ui/primitives";
 import { useConfig } from "../../config/frame/context";
-import { aiApi, type Level, type ModelOption, type ModelRef, type TaskRow } from "./api";
+import { aiApi, offeredRows, type Level, type ModelOption, type ModelRef, type TaskRow } from "./api";
 import type { AccountsView } from "./accounts/api";
 import { ModelPicker, UnavailableNotice, useAccountsView } from "./accounts/ModelPicker";
 
@@ -234,7 +234,7 @@ export function TaskTableView({ rows, error, onSetTask, onReset, accounts }: { r
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => <TaskLine key={row.task} row={row} setTask={(c) => onSetTask(row.task, c)} reset={() => onReset(row.task)} accounts={accounts} />)}
+            {offeredRows(rows).map((row) => <TaskLine key={row.task} row={row} setTask={(c) => onSetTask(row.task, c)} reset={() => onReset(row.task)} accounts={accounts} />)}
           </tbody>
         </table>
         </div>

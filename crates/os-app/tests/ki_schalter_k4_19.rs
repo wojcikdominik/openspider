@@ -20,7 +20,8 @@ use os_fetch::secrets::MemorySecretStore;
 use os_model::CrawlConfig;
 use serde_json::{json, Value};
 
-const AI_TABS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
 
 /// App wie im Produkt: der Schalter folgt dem Standard der Einstellung (keine Testumgebung „aus“).
 fn product_app(home: &Path, secrets: Arc<MemorySecretStore>) -> App {

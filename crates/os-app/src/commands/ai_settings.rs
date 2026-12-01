@@ -282,6 +282,9 @@ pub struct TaskRow {
     pub planned_model: Option<ModelRef>,
     /// Fehlende Fähigkeiten des gewählten Modells (Zuweisung ungültig, AI-011).
     pub assignment_error: Option<Vec<&'static str>>,
+    /// Bietet Release 1.1 die Aufgabe in Modellwahl und Teilbudgets an ([`TASKS_1_1`]; 05 UI-004, Nachtrag K4-106)?
+    /// Die Oberfläche zeigt nur angebotene Zeilen; die übrigen bleiben für Prüfung und gespeicherte Profilwerte erhalten.
+    pub offered: bool,
 }
 
 fn uses_no_level(endpoint: Endpoint) -> bool {
@@ -472,10 +475,23 @@ pub fn task_row(
         status,
         planned_model,
         assignment_error,
+        offered: TASKS_1_1.contains(&task),
     }
 }
 
-/// Alle zwölf Aufgaben eines `ai`-Abschnitts; unbekannte Aufgabentypen oder Stufen im Profil sind ein Fehler.
+/// Aufgaben mit Funktion in Release 1.1 (05 UI-004, Nachtrag 01.12.2026, K4-106 – keine Platzhalter): nur sie zeigen
+/// Modellwahl und Teilbudgets ([`TaskRow::offered`]). Die übrigen Aufgaben (`decision-vision`, `suggest-h1`,
+/// `suggest-alt`, `redirect-confirm`, `link-anchor`, `ask-sql`, `audit-summary`, `llms-summary`, `embedding`) folgen mit
+/// späteren Releases; ihre Zeilen werden weiter berechnet und geprüft, gespeicherte Profilwerte bleiben unverändert
+/// erhalten. Mit dem Bau einer Aufgabe kommt sie hier hinzu.
+pub const TASKS_1_1: [TaskType; 3] = [
+    TaskType::Decision,
+    TaskType::SuggestTitle,
+    TaskType::SuggestMeta,
+];
+
+/// Alle zwölf Aufgaben eines `ai`-Abschnitts (je Zeile [`TaskRow::offered`]); unbekannte Aufgabentypen oder Stufen im
+/// Profil sind ein Fehler.
 pub fn task_rows(
     ai: &AiConfig,
     defaults: &TaskDefaults,

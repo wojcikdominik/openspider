@@ -6,7 +6,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type Alpha } from "../alpha/fixture";
 
-const AI_TABS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS = ["AI Decisions", "AI Suggestions", "AI Search"];
 const isAi = (name: string) => AI_TABS.some((tab) => name === tab || name.startsWith(`${tab}:`));
 
 interface ExportCatalog { bulk: { items: { name: string }[] }[]; reports: { items: { name: string }[] }[] }
@@ -123,7 +124,8 @@ test("ohne Schalter KI (Vorschau) erscheint keine KI-Oberfläche, eingeschaltet 
   await setAiTasks(alpha, true);
   await expect(page.getByTestId("ai-cost")).toHaveText("Cost: 0.0000 / 5.0000 USD", { timeout: 10_000 });
   // Ein KI-Tab ist erreichbar und leer (Stub ohne Zeilen bis zum Fachpaket; Leerzustand bzw. Zähler 0, UI-016/UI-014).
-  const aiTab = page.getByRole("tablist", { name: /^(Data tabs|Daten-Tabs)$/ }).getByRole("tab", { name: "AI", exact: true });
+  // K4-106: der Platzhalter-Tab „AI“ wird in 1.1 nicht angeboten; geprüft wird ein angebotener KI-Tab ohne Zeilen.
+  const aiTab = page.getByRole("tablist", { name: /^(Data tabs|Daten-Tabs)$/ }).getByRole("tab", { name: "AI Suggestions", exact: true });
   await aiTab.click();
   await expect(aiTab).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#data-panel .u10-counter").first()).toHaveText(/^Showing: 0 of /);
