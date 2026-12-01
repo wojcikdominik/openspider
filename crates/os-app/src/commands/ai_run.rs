@@ -61,7 +61,7 @@ pub fn handler(name: &str) -> Option<Handler> {
     }
 }
 
-fn preview_required(app: &App) -> Result<(), CmdError> {
+pub(crate) fn preview_required(app: &App) -> Result<(), CmdError> {
     if super::ai_preview::switch(app).is_on() {
         Ok(())
     } else {
@@ -353,6 +353,23 @@ async fn plan_new_run(
     .map_err(|e| internal("ai plan", e.to_string()))?
 }
 
+/// Sperren einer KI-Aktion auf der Crawl-Datei der Sitzung ohne Schreibzugriff (M4-D02b-N1, B3): unterbrochen →
+/// „Crawl ist unterbrochen – zuerst fortsetzen oder stoppen“, fremd geführt → `busy` mit „gestartet von … (PID …)“,
+/// laufender eigener Crawl → `err-ai-run-crawl-running` (08 AI-020). Auch für „Budget erhöhen“ (`ai.settingsSet`).
+pub(crate) async fn guard_ai_action(
+    app: &App,
+    s: &crate::runtime::sessions::SessionInfo,
+) -> Result<(), CmdError> {
+    precheck(app, s).await?;
+    if own_crawl_running(s) {
+        return Err(CmdError::new(
+            ErrorCode::CrawlRunning,
+            "err-ai-run-crawl-running",
+        ));
+    }
+    Ok(())
+}
+
 /// Vorprüfung ohne Schreibzugriff: unterbrochen → Meldung, fremd geführt → `busy` (die Datei bleibt byte-gleich).
 async fn precheck(app: &App, s: &crate::runtime::sessions::SessionInfo) -> Result<(), CmdError> {
     let clock = app.config().clock.clone();
@@ -402,7 +419,11 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
             // keine Laufzeile, Zustand unverändert. Einzige Ausnahme: Der KI-Teil dieses Crawls wartet auf die
             // Kostenbestätigung (AI-012, Einträge `Pending (confirmation)`); dann ist der bestätigte Auftrag die Antwort
             // auf den Voranschlag (`confirmed_at` in die Laufzeile dieses Crawls, die wartenden Einträge gehen hinaus).
-            if args.confirmed && os_ai::run::confirm_running(&s.path) {
+            // M4-D02b-N1 (Befund B2): nur der Auftrag „KI-Analyse starten“ selbst (offene Auswahl, ohne Modell) ist die
+            // Kostenbestätigung; „Fehlgeschlagene“, „Budget erhöhen“, „Refusals“ werden abgewiesen wie jede Aktion.
+            let is_confirmation =
+                selection_of(&args.run) == Selection::Open && args.run.model.is_none();
+            if args.confirmed && is_confirmation && os_ai::run::confirm_running(&s.path) {
                 return Ok(json!({ "end": "Confirmed" }));
             }
             return Err(CmdError::new(
