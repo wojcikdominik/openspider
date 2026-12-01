@@ -2161,13 +2161,274 @@
   "release": "1.1"
  },
  {
+  "id": "M4-T02",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6c",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Zeitbudgets in einer eigenen Spur ohne parallele Last (Rust, Playwright, Vitest; Grenzen unverändert)",
+  "spec_ids": [],
+  "extra_spec_ids": [],
+  "depends_on": [],
+  "start_condition": "Nutzerentscheidung vom 30.11.2026: Tests mit hartem Zeitlimit laufen in einem eigenen Lauf ohne parallele Last, die Grenzen bleiben (Bericht `fix-budget-lane.md`, Kopf); Basis `main` `eeac3e03`",
+  "owns": [
+   "crates/*/{src,tests}/** (nur Modul `zeitbudget` und das Verschieben der Wanduhr-Budget-Tests dorthin, Testkörper, Namen und Tags unverändert; Paket B)",
+   "scripts/ci/zeitbudget.sh",
+   ".github/workflows/{ci,ui-e2e,spec-coverage,spec-coverage-m2,release,release-macos,release-scripts}.yml (nur Zeitbudget-Spur, `--skip zeitbudget::` und Belegdateien)",
+   "apps/desktop/{package.json,playwright.config.ts,tsconfig.json,vitest.config.ts,vitest.zeitbudget.config.ts}",
+   "apps/desktop/src/features/viz/model/*.zeitbudget.test.ts (neu) und die Ursprungsdateien `force.test.ts`, `force3d.test.ts`, `render.test.ts` (nur Herauslösen)",
+   "apps/desktop/src/ui/static/zeitbudget.test.ts (neu, Wächter in `check:static`)",
+   "apps/desktop/e2e/{acceptance/livedetail-*,alpha/acceptance-overview-end,beta/*,mcp/bridge,settings/{bridge-protocol,settings},sidebar-chart/*,viz/{perf,viz}}.spec.ts (nur Tag `@zeitbudget` je Test)",
+   "apps/desktop/e2e/support/warmup.ts",
+   "crates/{os-analyze,os-app}/tests/acceptance_fix_segment_busy_rules*.rs (nur Zeitbudget-Modul)",
+   "tests/release/workflows.test.mjs",
+   "CLAUDE.md (nur Regel „Zeitbudgets“)",
+   "docs/plan/M4-reports/fix-budget-lane{.md,-gate.patch}"
+  ],
+  "merged_via": {
+   "commit": "5ef2d2e28649965104f1370e2a3cdfd25c04060d",
+   "subject": "m4: Merge diag-budget (Windows-Startdiagnose, Zeitbudget-Spur für Rust, Playwright und Vitest, evidence-Job 90 min mit Log-Ausgabe, segment_sidebar_snapshot in 20 s)"
+  },
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler, nachgetragen am 02.12.2026 (Planpflege `plan/w7-nachzuegler`); das Paket war vorher ohne Planeintrag gebaut. Zweig `fix/budget-lane` (Bau-Kurzname `fix-budget-lane`; ID-Vorschlag T02: Testinfrastruktur wie M4-T01, keine Produktfunktion). Inhalt laut Bericht `docs/plan/M4-reports/fix-budget-lane.md`: Phase 1 Bestandsaufnahme (nur gelesen), Phase 2 Paket B (Rust: 80 Testfunktionen in 48 Dateien in Module `zeitbudget`, Hauptlauf mit `--skip zeitbudget::`, serieller Lauf über `scripts/ci/zeitbudget.sh`) und Paket A (UI: Playwright-Tag `@zeitbudget` je Test, Projekt `<engine>-perf` mit einem Worker, Vitest-Budgets in `*.zeitbudget.test.ts`, Wächter `src/ui/static/zeitbudget.test.ts`). Keine Grenze geändert, kein Test entfernt (Bericht). Ohne Verhaltensänderung des Produkts, daher ohne unabhängigen Testagenten (E12). Stand 02.12.2026: **abgeschlossen**, auf `main` über `int/diag-budget` (Merge `5ef2d2e2` „m4: Merge diag-budget …“; Feld `merged_via`). Die Pfade in owns stehen so in den Commits des Zweigs; Paket B steht laut Bericht in 48 Rust-Dateien, die die Commit-Liste des Zweigs nicht einzeln nennt (über `int/diag-budget` gemergt) – Liste offen, für Q11 ohne Belang.",
+  "release": "1.1 (Testinfrastruktur, keine Funktion)"
+ },
+ {
+  "id": "M4-K04b",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6d",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Anbietertexte ohne Schlüssel (K4-102) und abgelehnter Schlüssel (HTTP 401) beendet den Lauf für den Anbieter (K4-54)",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "AI-009",
+   "AI-020"
+  ],
+  "depends_on": [
+   "M4-K04",
+   "M4-K09",
+   "M4-D05",
+   "M4-U03"
+  ],
+  "start_condition": "Basis `main` `9d006193` zusammen mit `ai/u03` (Bericht `fix-ai-key-echo.md`, Kopf); Merge gemeinsam mit M4-U03",
+  "owns": [
+   "crates/os-ai/src/adapters/{anthropic,ollama,openai_decisions,openai_responses,openrouter}/** (nur Bereinigung der Anbietertexte, K4-102)",
+   "crates/os-ai/src/adapters/shared.rs",
+   "crates/os-ai/src/{provider.rs,keys/mod.rs,embeddings/mod.rs,embeddings/openai.rs} (nur Maskierung, K4-102)",
+   "crates/os-ai/src/decisions/exec/mod.rs (nur Abbruch je Anbieter bei 401, K4-54)",
+   "crates/os-ai/src/run/{env,job,queue}.rs (nur Abbruch je Anbieter bei 401 und Meldung, K4-54)",
+   "crates/os-ai/src/tasks/suggest/run.rs (nur K4-54 im Vorschlagslauf)",
+   "crates/os-app/src/commands/{ai_accounts,ai_suggest}.rs (nur Maskierung bzw. K4-54)",
+   "crates/os-app/src/dto/mod.rs (nur Felder für K4-54/K4-102)",
+   "crates/os-ai/tests/fix_ai_key_echo_{adapters,ollama,run}.rs (neu)",
+   "crates/os-ai/tests/run_queue_lifecycle.rs (nur Test zu 401, D05)",
+   "crates/os-app/tests/{fix_ai_key_echo_app,ai_accounts_n3}.rs",
+   "Abnahmetests (Testagent): crates/os-ai/tests/acceptance_key_echo_{adapters,ollama,run}.rs, crates/os-ai/tests/acceptance_key_echo_support/**, crates/os-app/tests/acceptance_key_echo_app.rs",
+   "docs/plan/M4-reports/fix-ai-key-echo{,-tests}.md"
+  ],
+  "merged_via": {
+   "commit": "ec3e82b1e371896dca6769b76fc72669af0614b2",
+   "subject": "m4: Merge u03 + key-echo (KI-Konten; Anbietertexte ohne Schlüssel K4-102, 401 beendet den Lauf K4-54; D06-Nacharbeit N2 mit Abnahmetests)"
+  },
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler, nachgetragen am 02.12.2026 (Planpflege `plan/w7-nachzuegler`); das Paket war vorher ohne Planeintrag gebaut. Zweig `fix/ai-key-echo` (Bau-Kurzname `key-echo`; ID-Vorschlag K04b: Nachtrag zum Schlüssel-Paket M4-K04, AI-009). Kriterien: 08 AI-020, Nachträge 01.12.2026 (Klärung K4-102 – jeder Anbietertext wird beim Eintritt um den gesendeten Schlüssel bereinigt; Klärung K4-54 – HTTP 401 beendet den Lauf für diesen Anbieter, übrige Einträge ohne Request `Error: 401 …`, 403 unverändert), dazu AI-009 und INTEG-002 (Maske); Nacharbeiten KEY-N2 … KEY-N5 (u. a. Ollama-Zugangsdaten nicht in Kennungen, Debug und Anbietertexten) laut Bericht. Stand 02.12.2026: Bau **abgeschlossen**, auf `main` mit U03 (Merge `ec3e82b1`, Feld `merged_via`). Unabhängige Abnahme `fix/ai-key-echo-tests` (Bericht dort `docs/plan/M4-reports/fix-ai-key-echo-tests.md`): „Abgenommen mit Befunden, mit einer Prüflücke“ (Volltextsuche über die Ausgabewege der App nicht abgeschlossen); **der Zweig ist weder auf `main` noch auf `int/w6i-1201`** – Merge der Abnahmetests offen (Frage an den Orchestrator).",
+  "release": "1.1"
+ },
+ {
+  "id": "M4-I01",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6d",
+  "size": "S",
+  "runner": "local-mac+ci",
+  "title": "Claude-Plugin einreichungsfertig: openWorldHint, Verzeichnisfelder im Manifest, Platzhalter-Werkzeuge nicht angeboten (K4-104)",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "UI-004"
+  ],
+  "depends_on": [
+   "M4-F02b"
+  ],
+  "start_condition": "Auftrag des Nutzers vom 01.12.2026 (10 AGENT-042, Nachtrag 01.12.2026); Basis `main` `9d006193`",
+  "owns": [
+   "crates/os-mcp/src/{server,tool}.rs (nur Annotationen und Werkzeugliste)",
+   "crates/os-mcp/src/tools/{mod,export,url_details}.rs (nur Annotationen, Beschreibungen)",
+   "crates/os-mcp/src/tools/ai_{decisions,links,redirects,suggestions}.rs (nur: nicht angeboten, K4-104)",
+   "crates/os-mcp/tests/{agent_042_annotations,acceptance_agent042_annotations,acceptance_f02_ai_switch}.rs",
+   "crates/os-cli/tests/acceptance_f02_ai_switch.rs (nur Erwartung „17 Werkzeuge in beiden Schalterstellungen“, K4-104)",
+   "integrations/{README.md,claude-plugin/**,schemas/plugin.json,scripts/{install-smoke,validate}.mjs,tests/contracts.test.mjs}",
+   "README.md (nur Abschnitt Plugin)",
+   "docs/plan/M4-reports/mcp-plugin-annotations.md"
+  ],
+  "merged_via": {
+   "commit": "a47502b5fac6b0115c199d81ff11a2470a1e03dd",
+   "subject": "m4: Merge mcp-plugin (Plugin-Rest für die Einreichung: openWorldHint, Verzeichnisfelder im Manifest, Platzhalter-Werkzeuge nicht angeboten K4-104, Beschreibungen ohne interne Kennungen)"
+  },
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler, nachgetragen am 02.12.2026 (Planpflege `plan/w7-nachzuegler`); das Paket war vorher ohne Planeintrag gebaut. Zweig `mcp/plugin-annotations` (Bau-Kurzname `mcp-plugin`; ID-Vorschlag I01: erstes Paket „Integrationen/Plugin“ in M4, eigener Buchstabe, weil weder F02 (Oberfläche) noch C02 (MCP-Hüllen KI, 1.2) passt). Kriterien: 10 AGENT-042, Nachtrag 01.12.2026 (openWorldHint, Verzeichnisfelder, Beschreibungen ohne interne Kennungen) und Klärung K4-104 (Werkzeuge, die nur den Platzhalter-Fehler liefern, stehen in keiner Schalterstellung in `tools/list`; `tools/list` nennt mit und ohne Schalter dieselben 17 Werkzeuge; Aufruf wie unbekanntes Werkzeug), 10 AGENT-030 Nachtrag 01.12.2026. AGENT-042 ist kein M4-Eintrag und steht deshalb nicht in extra_spec_ids. Stand 02.12.2026: **abgeschlossen**, auf `main` (Merge `a47502b5`, Feld `merged_via`). Abnahmetests laut Bericht in `acceptance_agent042_annotations.rs` (Erwartungen nach K4-104 umgestellt, Tabelle im Bericht).",
+  "release": "1.1"
+ },
+ {
+  "id": "M4-D01c",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6e",
+  "size": "S",
+  "runner": "local-mac+ci",
+  "title": "Nicht erhobene Opt-in-Felder werden weggelassen, Seitentyp-Frage läuft im Standardprofil (K4-73, Variante b)",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "AI-032",
+   "AI-050",
+   "AI-012"
+  ],
+  "depends_on": [
+   "M4-D01b",
+   "M4-D03",
+   "M4-D05"
+  ],
+  "start_condition": "Nutzerentscheidung K4-73 (b) vom 01.12.2026; Basis `origin/main` `9d006193` plus Spec-Commit `6faf9de2` (Bericht `fix-k4-73.md`)",
+  "owns": [
+   "crates/os-ai/src/run/items.rs (nur `input_unavailable`, K4-73)",
+   "crates/os-ai/src/run/job.rs (nur Weglassen nicht erhobener Opt-in-Felder, K4-73)",
+   "crates/os-ai/tests/fix_k4_73.rs (neu)",
+   "crates/os-app/tests/fix_k4_73_app.rs (neu)",
+   "crates/os-app/tests/{acceptance_d03_run,acceptance_d05_app}.rs (nur die getaggten AI-032-Erwartungen, die K4-73 ändert)",
+   "Abnahmetests (Testagent): crates/os-ai/tests/acceptance_k4_73.rs, crates/os-app/tests/acceptance_k4_73_app.rs",
+   "docs/plan/M4-reports/fix-k4-73{,-tests}.md"
+  ],
+  "merged_via": {
+   "commit": "200315815d428c723395e41a96142b2acc911a50",
+   "subject": "m4: Merge d02a + d02b + u02 + ki-schalter + k4-73 (Ergebnisse und Laufsteuerung der KI-Entscheidungen, KI-Protokoll, Schalter „KI“ standardmäßig an)"
+  },
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler, nachgetragen am 02.12.2026 (Planpflege `plan/w7-nachzuegler`); das Paket war vorher ohne Planeintrag gebaut. Zweig `fix/k4-73`, Abnahme `fix/k4-73-tests` (Bau-Kurzname `k4-73`; ID-Vorschlag D01c: Folgepaket des Decision-Kerns D01/D01b, Eingabeaufbereitung AI-032). Kriterien: 08 AI-032, Nachtrag 01.12.2026 (Klärung K4-73, Nutzerentscheidung Variante (b)): ein Eingabefeld mit Opt-in-Erhebung (heute nur `structured_data_types`) wird weggelassen, wenn die Erhebung im Crawl aus war; mit `required` (K4-62) bleibt `Skipped (input unavailable)`; Voranschlag zählt dieselben Einträge (AI-012); dazu das angepasste K4-26-Kriterium und die „Auslegung aus dem Bau (bestätigt 01.12.2026)“. Stand 02.12.2026: **abgeschlossen**, unabhängige Abnahme „Abgenommen“ (15 Tests, `fix-k4-73-tests.md`), auf `main` (Merge `20031581`, Feld `merged_via`).",
+  "release": "1.1"
+ },
+ {
+  "id": "M4-F01b",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6e",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Schalter „KI“ ab Release 1.1: Beschriftung ohne „(Vorschau)“, standardmäßig an, beiseitegelegte Einstellungsdatei = aus (K4-19, SCHALTER-N1 … N3)",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "UI-004"
+  ],
+  "depends_on": [
+   "M4-F02b",
+   "M4-U02"
+  ],
+  "start_condition": "Nutzerentscheidung K4-19 vom 01.12.2026; Basis `origin/main` `9d006193` plus Spec-Commit `a52a47be` (Bericht `ki-schalter.md`)",
+  "owns": [
+   "crates/os-model/src/config/ai.rs (nur `AiAppSettings::SWITCH_DEFAULT`)",
+   "crates/os-model/src/settings.rs (nur Verhalten bei unlesbarer bzw. beiseitegelegter Datei, SCHALTER-N1/N2)",
+   "crates/os-ai/src/preview.rs",
+   "crates/os-app/src/{settings_store.rs,runtime/mod.rs,bin/os-app-bridge.rs,commands/ai_preview.rs,mcp/mod.rs} (nur Schalterquelle)",
+   "crates/os-cli/src/{plan,registry}.rs (nur Schalterquelle)",
+   "crates/os-mcp/src/{cli.rs,tools/mod.rs} (nur: Schalter wirkt bei jedem Aufruf, SCHALTER-N3)",
+   "apps/desktop/src/features/ai/{AiPlaceholder.tsx,preview.ts,settings/PreviewSetting.tsx}",
+   "apps/desktop/src/ipc/transport/mock.ts (nur Standard des Schalters)",
+   "apps/desktop/src/features/ai/{i18n,questions/i18n,run/i18n,search/i18n,settings/i18n,log/i18n}/{de,en}.ftl (nur Beschriftung „KI“ ohne „Vorschau“)",
+   "docs/spec/schemas/settings.schema.json (neu erzeugt)",
+   "scripts/gate/cli_e2e.sh (nur Schalterstellung)",
+   "tests/fixtures/ai/k4-19/**",
+   "Bestandstests mit geänderter Standardstellung: crates/os-ai/tests/{acceptance_f01_preview,provider_matrix}.rs, crates/os-model/tests/acceptance_f01_ai_config.rs, crates/os-app/tests/{acceptance_f02_ai_ipc,settings_store}.rs, crates/os-cli/tests/{b4_startfix_mail,run_task_inproc,common/mod}.rs, crates/os-mcp/tests/{acceptance_f02_ai_switch,acceptance_k11_mcp,acceptance_resume,m2_process,server_process,tools_process}.rs, apps/desktop/src/features/ai/preview.test.tsx, apps/desktop/e2e/{acceptance/f02-ai-switch,acceptance/k4-19-ai-switch,ai/preview}.spec.ts, apps/desktop/e2e/{alpha/fixture,alpha/support,fixtures/app,support/bridge}.ts",
+   "crates/{os-app,os-cli,os-mcp}/tests/ki_schalter_k4_19.rs (neu), apps/desktop/src/features/ai/preview-k4-19.test.tsx (neu)",
+   "Abnahmetests (Testagent): crates/os-app/tests/acceptance_k4_19_{from_env,no_request,settings}.rs, crates/os-cli/tests/acceptance_k4_19_{cli,mcp}.rs, apps/desktop/src/features/ai/acceptance-k4-19.test.tsx, tests/fixtures/ai/k4-19-acceptance/**",
+   "docs/plan/M4-reports/ki-schalter{,-tests}.md"
+  ],
+  "merged_via": {
+   "commit": "200315815d428c723395e41a96142b2acc911a50",
+   "subject": "m4: Merge d02a + d02b + u02 + ki-schalter + k4-73 (Ergebnisse und Laufsteuerung der KI-Entscheidungen, KI-Protokoll, Schalter „KI“ standardmäßig an)"
+  },
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler, nachgetragen am 02.12.2026 (Planpflege `plan/w7-nachzuegler`); das Paket war vorher ohne Planeintrag gebaut. Zweig `ai/ki-schalter`, Abnahme `ai/ki-schalter-tests` (Bau-Kurzname `ki-schalter`; ID-Vorschlag F01b: F01 hat Einstellung und Sperre des Schalters angelegt, hier ändert sich ihr Standard). Kriterien: 05 UI-004, Nachtrag 01.12.2026 (Klärung K4-19, Nutzerentscheidung): Schalter heißt „KI“ (en „AI“), Standard **an** bei neuen Installationen und bei Einstellungen ohne gespeicherten Wert (Update von 1.0.x), gespeichertes „aus“ bleibt; interner Name `ai_app.preview_enabled` bleibt; Einwilligung (AI-018) und Schlüssel (AI-009) bleiben Voraussetzung jedes Requests. Dazu Nachtrag SCHALTER-N1/N2 (unlesbare bzw. beiseitegelegte `settings.toml` → Schalter aus auf allen Wegen) und SCHALTER-N3 (MCP-Server folgen dem Schalter bei jedem Aufruf). Stand 02.12.2026: **abgeschlossen**, unabhängige Abnahme „Abgenommen mit Befunden“ (B1 am MCP-Server, behoben in SCHALTER-N3, `ki-schalter-tests.md`), auf `main` (Merge `20031581`, Feld `merged_via`). Hinweis: Mehrere Bestandstests und E2E-Hilfen außerhalb des eigenen Bereichs wurden angepasst (Liste in owns aus dem Merge `59497867`; Begründung im Bericht).",
+  "release": "1.1"
+ },
+ {
+  "id": "M4-F02c",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6f",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Platzhalter ausblenden: in Release 1.1 nur gebaute KI-Oberfläche auf allen Ausgabewegen (K4-106)",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "UI-004"
+  ],
+  "depends_on": [
+   "M4-F01b",
+   "M4-F02b",
+   "M4-S02b",
+   "M4-U01"
+  ],
+  "start_condition": "Entscheidung des Orchestrators K4-106 vom 01.12.2026 (dem Nutzer gemeldet); Basis `int/w6f-1201` (`dd17482b`)",
+  "owns": [
+   "crates/os-analyze/src/tabs/mod.rs (nur `all()`/`all_registered()`/`without_ai_placeholders`, Wächter `k4_106_placeholders`)",
+   "crates/os-analyze/src/tabs/ai.rs (nur Modultest: drei KI-Tabs)",
+   "crates/os-analyze/tests/{acceptance_f01_ai_tabs,ai_preview_tabs,catalog_split,filters_registry}.rs (nur Zahl/Liste bzw. Testquelle `all_registered()`)",
+   "crates/os-export/src/catalog/{mod,bulk_ai_embeddings,bulk_ai_media,reports_ai_plan,reports_ai_search}.rs (nur `placeholders()`, `placeholder_tables()`, `is_placeholder()`, Wächter)",
+   "crates/os-cli/src/{args,help}.rs (nur: KI-Optionen in keiner Schalterstellung in der Hilfe; Hilfetext `--check-update`)",
+   "crates/os-app/src/commands/ai_settings.rs (nur `TASKS_1_1`, Feld `TaskRow.offered`)",
+   "crates/os-app/src/commands/ai_preview.rs (nur Unit-Tests: drei KI-Tabs)",
+   "apps/desktop/src/features/ai/settings/{api.ts,TaskTable.tsx,PolicyBudget.tsx,SuggestionOptions.tsx} (nur `offeredRows`, `HIDDEN_SUGGESTION_RULES`)",
+   "apps/desktop/src/features/ai/settings/{settings-u01,suggestion-options-n01}.test.tsx",
+   "crates/{os-app,os-cli,os-mcp}/tests/k4_106_platzhalter.rs (neu), tests/fixtures/ai/k4-106/** (neu)",
+   "Abnahmedateien anderer Pakete (nur Zahl oder Liste, Bericht Abschnitt 4): crates/os-app/tests/{acceptance_k4_19_from_env,acceptance_k4_19_settings,ki_schalter_k4_19}.rs, crates/os-cli/tests/{acceptance_f02_ai_switch,acceptance_k4_19_cli,acceptance_k4_19_mcp,ki_schalter_k4_19}.rs, crates/os-mcp/tests/ki_schalter_k4_19.rs, apps/desktop/src/features/ai/acceptance-k4-19.test.tsx, apps/desktop/e2e/{acceptance/f02-ai-switch,acceptance/k4-19-ai-switch,ai/preview}.spec.ts",
+   "apps/desktop/e2e/alpha/fixture.ts (nur `selectTab`, K4-106-N1), apps/desktop/e2e/ai-log/log.spec.ts (K4-106-N1)",
+   "docs/plan/M4-reports/k4-106-platzhalter.md"
+  ],
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler, nachgetragen am 02.12.2026 (Planpflege `plan/w7-nachzuegler`); das Paket war vorher ohne Planeintrag gebaut. Zweig `ai/k4-106-stubs`, Nacharbeit `fix/k4-106-tab-select` (K4-106-N1). **ID-Vorschlag F02c:** F02 hat die KI-Tabs, Filter-, Export- und CLI-Stubs als Gerüst angelegt, F02b blendet die KI bei Schalter aus auf allen Wegen aus; F02c setzt dieselbe Linie fort und blendet bei Schalter an die Stubs aus, die in 1.1 keinen Inhalt haben (gleicher Besitzbereich `tabs/mod.rs`, `os-export/catalog`, `os-cli/args.rs`), ohne bestehende IDs zu ändern. Kriterien: 05 UI-004, Nachtrag 01.12.2026 (Klärung K4-106): Tab „AI“ (INTEG-174), die neun Filter von „AI Search“ ohne Auswertung in 1.1 (AI-122, AI-125, AI-126), Bulk-Exporte „Embedding-Vektoren“, „Alle erzeugten Bilder“, „Alle erzeugten Audiodateien“, Berichte „Maßnahmenplan“, „Zugänglichkeit für KI-Crawler“, „AI-Search-Übersicht“, KI-Optionen der Kommandozeile in der Hilfe (AI-022, AI-023), Aufgaben ohne Funktion in Modellwahl und Teilbudgets sowie Regel „Stil- und Markenregeln“ (AI-077) werden nicht angeboten; drei statt vier KI-Tabs; gespeicherte Werte bleiben; ausgeblendete CLI-Optionen werden weiter erkannt und abgelehnt; Wächter in os-analyze und os-export. Bewusste Abweichung vom Auftrag (Bericht Abschnitt 2, Punkt 4): `task_rows` liefert weiter alle 12 Zeilen mit Feld `offered`, die Oberfläche zeigt nur angebotene – **Entscheidung des Orchestrators offen**, im Bericht nicht vermerkt. Stand 02.12.2026: gebaut (PAKET FERTIG laut Bericht), K4-106-N1 (Testhilfe `selectTab`, kein Produktfehler) fertig; beides auf `int/w6i-1201` (Merges `a2310d93`, `55bbd7a7`), **noch nicht auf `main`**. **Kein unabhängiger Testagent belegt** (kein Zweig `ai/k4-106-stubs-tests`, kein Bericht) – nach E12 offen (Frage an den Orchestrator). Visuelle Baselines nicht neu erzeugt (Bericht Abschnitt 5).",
+  "release": "1.1"
+ },
+ {
+  "id": "M4-V01c",
+  "kind": "package",
+  "model": "opus",
+  "wave": "6f",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Vorschläge starten: Schaltfläche „Vorschläge erzeugen…“, Kontextmenü „KI → Vorschläge für markierte URLs erzeugen…“, Dialog, Einwilligung und Voranschlag mit dem Geltungsbereich des Laufs (K4-105)",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "AI-070",
+   "AI-071",
+   "AI-012",
+   "AI-018",
+   "AI-020",
+   "UI-004"
+  ],
+  "depends_on": [
+   "M4-V01b",
+   "M4-D02b",
+   "M4-U01",
+   "M4-F01b"
+  ],
+  "start_condition": "Entscheidung des Orchestrators K4-105 vom 01.12.2026 (dem Nutzer gemeldet); Basis `int/w6f-1201` (`dd17482b`)",
+  "owns": [
+   "apps/desktop/src/features/ai/suggestions/{start.ts,StartDialog.tsx,host.tsx,menu.ts,suggestions.css,i18n/**} (Start, Dialog, Kontextmenü)",
+   "apps/desktop/src/features/ai/suggestions/{start,menu-race}.test.tsx (neu)",
+   "apps/desktop/src/features/ai/tabs.ts (nur Anmeldung `registerSuggestStart`)",
+   "crates/os-app/src/commands/ai_suggest.rs (nur `LastPlan`, Schätzer mit dem Geltungsbereich der Planung, Feldmengen je Fenster, Fokus-Datei)",
+   "crates/os-app/src/commands/ai_consent.rs (nur `WindowFlowSource`, `register_window_flow_source`, Abfrage in `window_flows`; V01c-N2, freigegeben)",
+   "crates/os-app/tests/{ai_suggest_estimate_scope,ai_consent_suggest_dialog}.rs (neu)",
+   "apps/desktop/e2e/ai-suggestions/start.spec.ts (neu)",
+   "Abnahmetests (Testagent): crates/os-app/tests/acceptance_v01c.rs, apps/desktop/src/features/ai/suggestions/acceptance-v01c.test.tsx, apps/desktop/e2e/acceptance/v01c-start.spec.ts",
+   "docs/plan/M4-reports/v01c{,-tests}.md"
+  ],
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler, nachgetragen am 02.12.2026 (Planpflege `plan/w7-nachzuegler`); das Paket war vorher ohne Planeintrag gebaut. Zweig `ai/v01c`, Abnahme `ai/v01c-tests`, Nacharbeit N3 `fix/v01c-menu-race` (ID wie im Auftrag des Orchestrators, Schema wie M4-V01b). Kriterien: 08 AI-070, Nachtrag 01.12.2026 (Klärung K4-105, berichtigt 01.12.2026 abends nach V01c-N3): Schaltfläche im Kopf des Prüfbereichs (auch ohne Zeilen), Kontextmenüeintrag in „Page Titles“, „Meta Description“, „AI Suggestions“ (wechselt in den Tab „AI Suggestions“), ein Dialog (Elemente, Geltungsbereich, „n URLs · m Einträge“, Fokus-Begriff-Datei), danach Einwilligung (AI-018, für genau die gewählten Elemente) und Kostenvoranschlag (AI-012) mit dem Geltungsbereich des Laufs; ausgegraut mit Grund bei laufendem, unterbrochenem oder fremd geführtem Crawl und laufender KI-Operation; Schalter aus = weder Schaltfläche noch Eintrag; kein Vorschlagslauf über CLI/MCP in 1.1. Stand 02.12.2026: gebaut mit N1, N2 und N3 (PAKET FERTIG laut Bericht); unabhängige Abnahme (`v01c-tests.md`) war „Nicht abgenommen“ (B1 Einwilligung im Standardprofil, B2 Sperrgrund, B3 rustfmt), behoben in V01c-N2; eine Nachprüfung durch den Testagenten ist im Bericht nicht belegt (offen). Auf `int/w6i-1201` (Merges `195ba955`, `059aa27e`), **noch nicht auf `main`**. Offen laut Bericht: Feld `scope` in `AiRunArgs` statt Kopplung an die letzte Planung des Fensters (Vorschlag 1.2); `ai.costEstimate` bei Schalter aus (Planer).",
+  "release": "1.1"
+ },
+ {
   "id": "M4-Q11",
   "kind": "measurement",
   "model": "opus",
   "wave": "7",
   "size": "M",
   "runner": "local-mac+ci",
-  "title": "Abnahme-Messung Release 1.1 (KI-Kern nach E-1 b): Abdeckung der 1.1-IDs, Mock-Matrix, Schalter KI (Vorschau), E2E/axe, Regression 1.0",
+  "title": "Abnahme-Messung Release 1.1 (KI-Kern nach E-1 b): Abdeckung der 1.1-IDs, Mock-Matrix, Schalter „KI“ (Standard an, K4-19), E2E/axe, Regression 1.0",
   "spec_ids": [],
   "extra_spec_ids": [],
   "depends_on": [
@@ -2182,14 +2443,21 @@
    "M4-D01b",
    "M4-V01b",
    "M4-S02b",
-   "M4-F02b"
+   "M4-F02b",
+   "M4-T02",
+   "M4-K04b",
+   "M4-I01",
+   "M4-D01c",
+   "M4-F01b",
+   "M4-F02c",
+   "M4-V01c"
   ],
   "owns": [
    "docs/plan/M4-acceptance/1.1/coverage/**",
    "docs/plan/M4-acceptance/1.1/e2e/**",
    "docs/plan/M4-acceptance/1.1/checklist.md"
   ],
-  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E13), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). Maßgeblich ist die 1.1-Liste aus M4.md 1.5 (42 IDs: P0 aus 08 plus AI-006, AI-008) und die release_split-Felder; `os-parity coverage --milestone M4` meldet die übrigen IDs dieser Wellen als offen – das ist für 1.1 kein Befund (K4-18). Mock-Matrix der 1.1-Anbieter, Netzwerk-Wächter, Schalter „KI (Vorschau)“ aus = keine KI-Oberfläche und keine Requests (E-2 b), E2E-A der 1.1-Ansichten auf drei Plattformen, axe 0 critical/serious, de/en; Crawl-Dateien von 1.0 öffnen (Migration 0006 mit Backup); 1.0-Funktionen unverändert. Nachtrag 28.11.2026 (zweite Runde): Die neuen 1.1-Pakete M4-D06 (Fragen-Oberfläche) und M4-U02 (KI-Protokoll-Ansicht) gehören zur Messung (E2E-A und axe ihrer Oberflächen, de/en); dazu die Lückenliste für 1.1 in docs/plan/M4-reports/w5-offene-fragen.md Abschnitt H – offene Zeilen ohne Entscheidung als Befund nennen. Nachtrag 28.11.2026 (dritte Runde): zusätzlich M4-U03 (KI-Konten, 1.1-Teil). Nachtrag 28.11.2026 (vierte Runde): (1) D02 ist in M4-D02a und M4-D02b geteilt; beide gehören zur Messung. (2) INTEG-001 gilt in 1.1 mit zehn Einträgen im Dialog „API-Zugriff“ (ohne Gemini; 08 AI-009, Nachtrag 28.11.2026, K4-58) – das Kriterium „elf Einträge“ ist für 1.1 kein Befund; ein Nachtrag in 04 INTEG-001 steht noch aus. (3) **AI-120 und AI-121 – Teilung für die Messung** (08, Nachträge 28.11.2026; `release_split` führt nur ganze IDs): **AI-120 in 1.1:** Inhaltstest der 27 Tokens, CI-Schematest, nächtliche Prüfung der `docs_url` (Warnung), 180-Tage-Warnung im Release-Check, Konsistenz mit CRAWL-114, die Kriterien des Nachtrags 25.11.2026 (Negativfälle, `ua_pattern`, Voreinstellungen bei Schalter aus, `Claude-SearchBot`); „Benutzereintrag mit vorhandenem Token wird abgelehnt“ nur im Kern. **AI-120 in 1.2:** Katalogansicht, Benutzerkatalog in der App (dasselbe Kriterium über die Oberfläche), Katalogtabelle als Ausgabe. **AI-121 in 1.1:** alle Kriterien einschließlich des Nachtrags 25.11.2026, über den Report „AI Crawler Access“ (S02) und die Internal-Spalten (D02a), ausgewertet mit dem mitgelieferten Katalog; nichts von AI-121 in 1.2. Ob die nächtliche `docs_url`-Prüfung und die 180-Tage-Warnung eingehängt sind, prüfen (`s01.md`: „Workflow fehlt“, „Einhängen in den Release-Check fehlt“) – fehlt eines, als Befund nennen. Nachtrag 29.11.2026 (sechste Runde, K4-61, K4-71): Zur Messung gehören zusätzlich M4-D01b und M4-V01b (Welle 6a). Der Test `questions_library::default_scope_includes_ai_mismatch_filters` (D03) deckt nur den Kernteil; das AI-070-Kriterium zum Standard-Geltungsbereich gilt erst mit dem Test aus M4-V01b als abgedeckt. „Im Issue“ (AI-053, AI-054, AI-055) ist in 1.1 nicht anwendbar (AI-041, 1.2; 08, Nachträge 29.11.2026) – kein Befund; ebenso `AI Soft 404: Disagrees With Heuristic`, falls D02a ihn nach 1.2 gemeldet hat. Nachtrag 29.11.2026 (siebte Runde, K4-76 … K4-80): Zur Messung gehört zusätzlich M4-S02b (Welle 6a). AI-123 gilt erst mit S02b als vollständig (Filter, Issues); 05 UI-064 [M4] umfasst in 1.1 die zwei AI-123-Einträge (Nachtrag 29.11.2026); AI-121 mit dem Kriterium „Auswertung mit der Crawl-Analyse ohne Zugriff auswerten“ (Nachtrag 29.11.2026); `AI:AI Crawler Access` auf der Kommandozeile = Voraussetzungswarnung, kein Befund (06 OUT-194, Nachtrag 29.11.2026). Zeitpunkt der llms.txt-Prüfung (AI-123): Entscheidung des Nutzers zu K4-80 abwarten; bis dahin gilt die Schaltfläche als Stand von 1.1. Nachtrag 29.11.2026 abends (achte Runde, K4-89, K4-91): Zur Messung gehört M4-F02b (Welle 6b); Prüfpunkt: CLI-Crawl-Übersicht, Issues-Export und MCP `list_issues`/`crawl_overview` bei Schalter „KI (Vorschau)“ aus ohne KI-Tabs und KI-Issues (05 UI-004, Nachtrag 29.11.2026). Aus der Abnahme S02, soweit der Testagent von S02b es nicht übernommen hat: zwei interne Hosts in einem Crawl (llms.txt je Host einmal abgerufen und geprüft) und llms.txt mit Weiterleitung auf eine andere Datei desselben Origins (Datei-URL am Ende der Kette, 08 AI-123, Nachtrag K4-90); kein eigener Test für das Rate-Limit. Weiterleitung auf einen anderen Origin ist eine bekannte Grenze von 1.1 (08 AI-123, Nachtrag 29.11.2026), kein Befund.",
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E13), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). Maßgeblich ist die 1.1-Liste aus M4.md 1.5 (43 IDs: P0 aus 08 plus AI-006, AI-008 und AI-025; berichtigt 02.12.2026, vorher „42 IDs“ ohne AI-025) und die release_split-Felder; `os-parity coverage --milestone M4` meldet die übrigen IDs dieser Wellen als offen – das ist für 1.1 kein Befund (K4-18). Mock-Matrix der 1.1-Anbieter, Netzwerk-Wächter, Schalter „KI“ (bis 01.12.2026 „KI (Vorschau)“; seit K4-19 standardmäßig an, auch nach Update von 1.0.x) aus = keine KI-Oberfläche und keine Requests (E-2 b), E2E-A der 1.1-Ansichten auf drei Plattformen, axe 0 critical/serious, de/en; Crawl-Dateien von 1.0 öffnen (Migration 0006 mit Backup); 1.0-Funktionen unverändert. Nachtrag 28.11.2026 (zweite Runde): Die neuen 1.1-Pakete M4-D06 (Fragen-Oberfläche) und M4-U02 (KI-Protokoll-Ansicht) gehören zur Messung (E2E-A und axe ihrer Oberflächen, de/en); dazu die Lückenliste für 1.1 in docs/plan/M4-reports/w5-offene-fragen.md Abschnitt H – offene Zeilen ohne Entscheidung als Befund nennen. Nachtrag 28.11.2026 (dritte Runde): zusätzlich M4-U03 (KI-Konten, 1.1-Teil). Nachtrag 28.11.2026 (vierte Runde): (1) D02 ist in M4-D02a und M4-D02b geteilt; beide gehören zur Messung. (2) INTEG-001 gilt in 1.1 mit zehn Einträgen im Dialog „API-Zugriff“ (ohne Gemini; 08 AI-009, Nachtrag 28.11.2026, K4-58) – das Kriterium „elf Einträge“ ist für 1.1 kein Befund; ein Nachtrag in 04 INTEG-001 steht noch aus. (3) **AI-120 und AI-121 – Teilung für die Messung** (08, Nachträge 28.11.2026; `release_split` führt nur ganze IDs): **AI-120 in 1.1:** Inhaltstest der 27 Tokens, CI-Schematest, nächtliche Prüfung der `docs_url` (Warnung), 180-Tage-Warnung im Release-Check, Konsistenz mit CRAWL-114, die Kriterien des Nachtrags 25.11.2026 (Negativfälle, `ua_pattern`, Voreinstellungen bei Schalter aus, `Claude-SearchBot`); „Benutzereintrag mit vorhandenem Token wird abgelehnt“ nur im Kern. **AI-120 in 1.2:** Katalogansicht, Benutzerkatalog in der App (dasselbe Kriterium über die Oberfläche), Katalogtabelle als Ausgabe. **AI-121 in 1.1:** alle Kriterien einschließlich des Nachtrags 25.11.2026, über den Report „AI Crawler Access“ (S02) und die Internal-Spalten (D02a), ausgewertet mit dem mitgelieferten Katalog; nichts von AI-121 in 1.2. Ob die nächtliche `docs_url`-Prüfung und die 180-Tage-Warnung eingehängt sind, prüfen (`s01.md`: „Workflow fehlt“, „Einhängen in den Release-Check fehlt“) – fehlt eines, als Befund nennen. Nachtrag 29.11.2026 (sechste Runde, K4-61, K4-71): Zur Messung gehören zusätzlich M4-D01b und M4-V01b (Welle 6a). Der Test `questions_library::default_scope_includes_ai_mismatch_filters` (D03) deckt nur den Kernteil; das AI-070-Kriterium zum Standard-Geltungsbereich gilt erst mit dem Test aus M4-V01b als abgedeckt. „Im Issue“ (AI-053, AI-054, AI-055) ist in 1.1 nicht anwendbar (AI-041, 1.2; 08, Nachträge 29.11.2026) – kein Befund; ebenso `AI Soft 404: Disagrees With Heuristic`, falls D02a ihn nach 1.2 gemeldet hat. Nachtrag 29.11.2026 (siebte Runde, K4-76 … K4-80): Zur Messung gehört zusätzlich M4-S02b (Welle 6a). AI-123 gilt erst mit S02b als vollständig (Filter, Issues); 05 UI-064 [M4] umfasst in 1.1 die zwei AI-123-Einträge (Nachtrag 29.11.2026); AI-121 mit dem Kriterium „Auswertung mit der Crawl-Analyse ohne Zugriff auswerten“ (Nachtrag 29.11.2026); `AI:AI Crawler Access` auf der Kommandozeile = Voraussetzungswarnung, kein Befund (06 OUT-194, Nachtrag 29.11.2026). Zeitpunkt der llms.txt-Prüfung (AI-123): Entscheidung des Nutzers zu K4-80 abwarten; bis dahin gilt die Schaltfläche als Stand von 1.1. Nachtrag 29.11.2026 abends (achte Runde, K4-89, K4-91): Zur Messung gehört M4-F02b (Welle 6b); Prüfpunkt: CLI-Crawl-Übersicht, Issues-Export und MCP `list_issues`/`crawl_overview` bei Schalter „KI (Vorschau)“ aus ohne KI-Tabs und KI-Issues (05 UI-004, Nachtrag 29.11.2026). Aus der Abnahme S02, soweit der Testagent von S02b es nicht übernommen hat: zwei interne Hosts in einem Crawl (llms.txt je Host einmal abgerufen und geprüft) und llms.txt mit Weiterleitung auf eine andere Datei desselben Origins (Datei-URL am Ende der Kette, 08 AI-123, Nachtrag K4-90); kein eigener Test für das Rate-Limit. Weiterleitung auf einen anderen Origin ist eine bekannte Grenze von 1.1 (08 AI-123, Nachtrag 29.11.2026), kein Befund. Nachtrag 02.12.2026 (Planpflege `plan/w7-nachzuegler`; Stand `int/w6i-1201`): (1) **Schalter:** Wo diese Notizen „KI (Vorschau)“ nennen, gilt der Schalter „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-19, Nutzerentscheidung): Standard an bei neuer Installation und nach Update von 1.0.x, gespeichertes „aus“ bleibt, unlesbare bzw. beiseitegelegte Einstellungsdatei = aus (SCHALTER-N1/N2), MCP-Server folgen dem Schalter je Aufruf (SCHALTER-N3); mit Schalter an und ohne Einwilligung oder Schlüssel geht kein Request hinaus. Prüfpunkt: Update-Fall 1.0.x → 1.1 (Schalter an, kein Request vor Konto und Einwilligung). (2) **Drei KI-Tabs, keine Platzhalter (K4-106, M4-F02c):** In 1.1 gibt es die Tabs „AI Decisions“, „AI Suggestions“ und „AI Search“; Tab „AI“, die neun Filter von „AI Search“ ohne Auswertung, die Bulk-Exporte „Embedding-Vektoren“, „Alle erzeugten Bilder/Audiodateien“, die Berichte „Maßnahmenplan“, „Zugänglichkeit für KI-Crawler“, „AI-Search-Übersicht“, die KI-Optionen der CLI-Hilfe, Aufgaben ohne Funktion in Modellwahl und Teilbudgets und Regel „Stil- und Markenregeln“ werden auf keinem Ausgabeweg angeboten – ein sichtbarer Platzhalter ist ein Befund; MCP `tools/list` nennt in beiden Schalterstellungen dieselben 17 Werkzeuge (K4-104, M4-I01). Kriterien, die „vier KI-Tabs“ nennen, gelten in 1.1 mit drei. (3) **Vorschläge starten (K4-105, M4-V01c):** Start über die Oberfläche (Schaltfläche „Vorschläge erzeugen…“, Kontextmenü „KI → Vorschläge für markierte URLs erzeugen…“, Dialog, Einwilligung, Voranschlag mit dem Geltungsbereich des Laufs) gehört zur Messung (E2E-A und axe, de/en); kein Vorschlagslauf über CLI/MCP in 1.1 ist kein Befund. (4) **Kürzungen für 1.1 (vom Nutzer am 01.12.2026 bestätigt, M4.md 1.5) – kein Befund, aber in der Checkliste je mit Spec-Stelle als „nach 1.1“ nennen:** Option „Cache verwenden“ (AI-015), Formular-Editor für Fragen (D06 Etappe b, Nachzügler „M4-D06b“ ohne Planeintrag; Feldauswahl/Höchstlänge AI-032, Dropdown „Ausführung“ AI-035 nur über die JSON-Ansicht), 2 statt 4 Nachkommastellen in der Tabelle (08 Konventionen; gebaut: 4 in Tabelle und Export, 2 im Detailbereich), Request-Kosten im Detailbereich (AI-039), Exportoption „Nur Einträge im Geltungsbereich“ in der Oberfläche (AI-039; im Kern gebaut), Vorschau betroffener URLs beim Ändern der Schwellwerte samt < 3 s bei 100.000 Zeilen (AI-037), Filter der übersprungenen Einträge „Skipped“ (AI-020 Nachtrag 26.11.2026/AI-037). Für keine dieser Kürzungen steht ein Nachtrag in der Spec; die Kriterien bleiben dort offen – im Bericht so nennen, nicht als `implemented` zählen. (5) **Bekannte Einschränkung (Notes 1.1.0):** Linux und Docker ohne App – dort lässt sich keine Einwilligung erteilen, KI-Fragen bleiben ohne Ergebnis; kein Befund. Schlüssel dort nur über `OPENSPIDER_AI_KEY_*` (E-7 a). (6) **Embeddings:** AI-008 ist in 1.1 nur als Anbieter-Adapter gebaut (K03); eine Embedding-Funktion (Similar, Cluster, Vektor-Export; E01/E02, INTEG-180 ff.) gibt es in 1.1 nicht und darf auf keinem Ausgabeweg erscheinen (Bulk-Export „Embedding-Vektoren“ nach K4-106 ausgeblendet). (7) **Neue Pakete der Messung:** M4-T02, M4-K04b, M4-I01, M4-D01c, M4-F01b, M4-F02c, M4-V01c (Wellen 6c … 6f) sowie die Spec-Nachträge K4-54, K4-73, K4-97 … K4-106 (M4.md Abschnitt 7). Für M4-F02c ist kein unabhängiger Testagent belegt, die Abnahmetests von M4-K04b (`fix/ai-key-echo-tests`) sind nicht gemergt – beides als Lücke nennen, falls bis zur Messung unverändert. (8) **Merge-Erkennung:** Sammel-Merges mit „ + “ im Titel (`m4: Merge s02 + s02b`, `d03 + d01b`, `u03 + key-echo`, `d02a + d02b + u02 + ki-schalter + k4-73`) erkennt `os-parity coverage` nur mit dem ersten Zweig; für die neuen Pakete steht deshalb `merged_via` im Plan, für S02b, D01b, D02b und U02 nicht – Ergebnis der Erkennung prüfen und fehlende Belege melden, nicht den Plan ändern.",
   "release": "1.1"
  },
  {
@@ -2207,12 +2475,15 @@
    "M4-Q11",
    "M4-D06",
    "M4-U02",
-   "M4-U03"
+   "M4-U03",
+   "M4-F01b",
+   "M4-F02c",
+   "M4-V01c"
   ],
   "owns": [
    "docs/plan/M4-acceptance/1.1/user/{build.md,durchklickplan.md,befunde.md}"
   ],
-  "prompt_notes": "Menschliche bzw. Orchestrator-Aufgabe; kein Agent setzt Code um. Veröffentlichen nur nach Go des Nutzers (M3 D12). Build aus main mit eingeschaltetem Schalter „KI (Vorschau)“. Durchklickplan ≤ 45 min: Konto verbinden, Einwilligung, Kostenvoranschlag und Budget, Decisions mit den P0-Bibliotheksfragen, Title-/Meta-Vorschläge übernehmen und exportieren, AI Search (robots.txt, llms.txt), Ollama lokal, Schalter aus = keine KI. Befunde A4-nn; Blocker → N-Paket nach Zuschnitt vor M4-G11. Nachtrag 28.11.2026 (dritte Runde): Die Nutzer-Abnahme setzt voraus, dass ein Schlüssel in der App hinterlegt werden kann (M4-U03); „Konto verbinden“ im Durchklickplan geht über die Oberfläche von U03, nicht über Umgebungsvariablen. Dazu im Plan: Fragen aktivieren im Bibliotheksdialog (M4-D06), KI-Protokoll öffnen (M4-U02).",
+  "prompt_notes": "Menschliche bzw. Orchestrator-Aufgabe; kein Agent setzt Code um. Veröffentlichen nur nach Go des Nutzers (M3 D12). Build aus main; der Schalter „KI“ ist standardmäßig an, auch nach dem Update von 1.0.x (K4-19, berichtigt 02.12.2026; vorher „mit eingeschaltetem Schalter „KI (Vorschau)““). Durchklickplan ≤ 45 min: Konto verbinden, Einwilligung, Kostenvoranschlag und Budget, Decisions mit den P0-Bibliotheksfragen, Title-/Meta-Vorschläge übernehmen und exportieren, AI Search (robots.txt, llms.txt), Ollama lokal, Schalter aus = keine KI. Befunde A4-nn; Blocker → N-Paket nach Zuschnitt vor M4-G11. Nachtrag 28.11.2026 (dritte Runde): Die Nutzer-Abnahme setzt voraus, dass ein Schlüssel in der App hinterlegt werden kann (M4-U03); „Konto verbinden“ im Durchklickplan geht über die Oberfläche von U03, nicht über Umgebungsvariablen. Dazu im Plan: Fragen aktivieren im Bibliotheksdialog (M4-D06), KI-Protokoll öffnen (M4-U02). Nachtrag 02.12.2026 (Planpflege): Termin der Abnahme Sonntag, 06.12.2026, Veröffentlichung geplant am 07.12.2026 (`M4-acceptance/1.1/user/durchklickplan.md`). Der Durchklickplan prüft zusätzlich: Update von 1.0.4 mit Schalter an und ohne Request vor Konto und Einwilligung (M4-F01b), drei KI-Tabs ohne Platzhalter (K4-106, M4-F02c), Title-/Meta-Vorschläge über „Vorschläge erzeugen…“ bzw. das Kontextmenü starten (K4-105, M4-V01c), MCP mit denselben 17 Werkzeugen (K4-104, M4-I01). Nicht Gegenstand (Kürzungen 1.1, M4.md 1.5): Option „Cache verwenden“, Formular-Editor für Fragen, 2 Nachkommastellen in der Tabelle, Request-Kosten im Detailbereich, Exportoption „Nur Einträge im Geltungsbereich“, Vorschau betroffener URLs, Filter „Skipped“; ebenso Embeddings als Funktion und Linux/Docker ohne App (keine Einwilligung möglich, bekannte Einschränkung). Ollama bleibt optional.",
   "release": "1.1"
  },
  {
@@ -2232,7 +2503,7 @@
   "owns": [
    "docs/plan/M4-acceptance/1.1/gate.md"
   ],
-  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E13), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). Prüfung von Q11, A11, Datenschutz-Negativtests (K07), Budget-Lasttest (K05) und Q00; needs_work → N-Paket nach Zuschnitt.",
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E13), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). Prüfung von Q11, A11, Datenschutz-Negativtests (K07), Budget-Lasttest (K05) und Q00; needs_work → N-Paket nach Zuschnitt. Nachtrag 02.12.2026 (Planpflege): Statt „Schalter „KI (Vorschau)““ prüft das Gate den Schalter „KI“ mit Standard an (K4-19; Update 1.0.x → an, kein Request ohne Konto und Einwilligung; gespeichertes „aus“ bleibt). Zusätzlich: keine Platzhalter auf den Ausgabewegen (K4-106, Wächter in os-analyze und os-export; MCP 17 Werkzeuge, K4-104), Start der Vorschläge über die Oberfläche (K4-105). Die Nachzügler M4-T02, M4-K04b, M4-I01, M4-D01c, M4-F01b, M4-F02c, M4-V01c gehören zum Umfang; Lücken bei unabhängigen Abnahmen (F02c ohne Testagent, K04b-Abnahmetests nicht gemergt, Nachprüfung V01c-B1/B2) entscheidet das Gate ausdrücklich. Kürzungen nach M4.md 1.5 (Nachtrag 02.12.2026) und die bekannte Einschränkung Linux/Docker ohne Einwilligung sind kein needs_work, müssen aber in den Notes stehen bzw. dürfen dort nicht als Funktion erscheinen.",
   "release": "1.1"
  },
  {
@@ -2243,7 +2514,7 @@
   "size": "S",
   "runner": "human",
   "human": true,
-  "title": "Release 1.1 (KI-Kern): Schalter „KI (Vorschau)“ freigeben, Version, Notes, Website-Abschnitt KI",
+  "title": "Release 1.1 (KI-Kern): Schalter „KI“ standardmäßig an (K4-19), Version, Notes, Website-Abschnitt KI",
   "spec_ids": [],
   "extra_spec_ids": [],
   "depends_on": [
@@ -2255,7 +2526,7 @@
    "website/site/{funktionen,en/features}/** (nur KI-Abschnitt)",
    "website/site/{handbuch,en/manual}/ki/** (neu)"
   ],
-  "prompt_notes": "Menschliche bzw. Orchestrator-Aufgabe; kein Agent setzt Code um. Veröffentlichen nur nach Go des Nutzers (M3 D12). Ablauf nach docs/release/release-process.md und release-rhythmus.md (Notes-Dokument docs/release/notes/<Version>.md inkl. Abschnitt für den Update-Dialog OUT-251). Inhalt nach E-1 b (M4.md 1.5); Datenschutzabschnitt in Handbuch und Website; Linux/Docker: Schlüssel nur über Umgebungsvariablen (E-7 a). Ob der Schalter mit 1.1 entfällt oder als Einstellung bleibt, legt der Orchestrator vor dem Release fest (K4-19).",
+  "prompt_notes": "Menschliche bzw. Orchestrator-Aufgabe; kein Agent setzt Code um. Veröffentlichen nur nach Go des Nutzers (M3 D12). Ablauf nach docs/release/release-process.md und release-rhythmus.md (Notes-Dokument docs/release/notes/<Version>.md inkl. Abschnitt für den Update-Dialog OUT-251). Inhalt nach E-1 b (M4.md 1.5); Datenschutzabschnitt in Handbuch und Website; Linux/Docker: Schlüssel nur über Umgebungsvariablen (E-7 a). K4-19 ist entschieden (Nutzer, 01.12.2026; berichtigt 02.12.2026, vorher „legt der Orchestrator vor dem Release fest“): Der Schalter bleibt als Einstellung, heißt „KI“ (en „AI“) und ist standardmäßig an, auch nach dem Update von 1.0.x; gebaut in M4-F01b. Nachtrag 02.12.2026 (Planpflege): Notes und Website beschreiben 1.1 so, wie es gebaut ist (Stand `docs/release/notes/1.1.0.md` auf `int/w6i-1201`): drei KI-Tabs („KI-Entscheidungen“, „KI-Vorschläge“, „KI-Suche“), keine Platzhalter (K4-106); Vorschläge nur in der App über „Vorschläge erzeugen…“ bzw. das Kontextmenü (K4-105), nicht über CLI/MCP; MCP mit denselben 17 Werkzeugen wie 1.0.4 (K4-104); Embeddings nicht als Funktion nennen (AI-008 nur Anbieter-Adapter, Funktionen erst 1.2); die Kürzungen aus M4.md 1.5 nicht als Funktion nennen; bekannte Einschränkung „Linux und Docker ohne App: keine Einwilligung möglich, KI-Fragen ohne Ergebnis“ in Notes und Handbuch. Veröffentlichung geplant am 07.12.2026 (Durchklickplan A11), nur nach Go des Nutzers.",
   "release": "1.1"
  }
 ]
