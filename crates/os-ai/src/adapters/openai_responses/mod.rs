@@ -458,6 +458,11 @@ impl AiProvider for OpenAiResponses {
         Box::pin(async move { self.execute_detailed(request).await.result })
     }
 
+    /// Kontoablehnung dieses Laufs (K4-54, KEY-N1).
+    fn rejection(&self) -> Option<crate::adapters::shared::Rejection> {
+        self.http.account().rejection()
+    }
+
     /// Wie `execute`, mit gemeldeten Tokens (auch beim Abbruch an der Ausgabegrenze), Request-ID und Refusal-Text
     /// (M4-N01 B11/B12).
     fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {

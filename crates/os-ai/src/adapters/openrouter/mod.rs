@@ -1004,6 +1004,11 @@ impl AiProvider for OpenRouterAdapter {
         Box::pin(async move { self.execute_detailed(request).await.result })
     }
 
+    /// Kontoablehnung dieses Laufs (K4-54, KEY-N1).
+    fn rejection(&self) -> Option<crate::adapters::shared::Rejection> {
+        self.latch.rejection()
+    }
+
     /// Ein Versuch ohne Limiter mit den Angaben der Antwort (gemeldete Tokens auch beim Abbruch an der Ausgabegrenze,
     /// Refusal-Text; M4-N01 B11/B12).
     fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {

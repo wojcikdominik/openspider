@@ -65,7 +65,32 @@ pub const UNREACHABLE_CODE: &str = "transport/connect";
 /// Kanonische Meldung bei nicht erreichbarem Server (englisch, ohne Präfix „Error:“): `Server not reachable (<URL>)`.
 /// Die sprachabhängige Anzeige nach INTEG-160 übernimmt die Oberfläche (i18n) anhand von [`UnreachableNotice::url`].
 pub fn unreachable_message(base_url: &str) -> String {
-    format!("Server not reachable ({})", base_url.trim_end_matches('/'))
+    format!(
+        "Server not reachable ({})",
+        display_url(base_url).trim_end_matches('/')
+    )
+}
+
+/// Maske für den Benutzerinfo-Teil einer Server-URL (`user:pass@`) in Meldungen und Protokoll (KEY-N1 d; Maske nach
+/// INTEG-002 ohne sichtbare Zeichen).
+pub const USERINFO_MASK: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+
+/// Server-URL zum Anzeigen bzw. Protokollieren: `http://user:pass@host` → `http://••••••••@host` (KEY-N1 d). Gespeichert
+/// bleibt die URL unverändert.
+pub fn display_url(url: &str) -> String {
+    match userinfo_of(url) {
+        Some(info) => url.replacen(&format!("{info}@"), &format!("{USERINFO_MASK}@"), 1),
+        None => url.to_string(),
+    }
+}
+
+/// Benutzerinfo-Teil einer URL (zwischen `://` und dem letzten `@` der Autorität), sonst `None`.
+fn userinfo_of(url: &str) -> Option<&str> {
+    let start = url.find("://")? + 3;
+    let rest = &url[start..];
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let at = rest[..end].rfind('@')?;
+    Some(&rest[..at]).filter(|info| !info.is_empty())
 }
 
 /// Zusatztext zu `Error: Connection failed`, wenn der Ollama-Server nicht erreichbar ist.
@@ -80,7 +105,7 @@ pub struct UnreachableNotice {
 impl UnreachableNotice {
     fn new(base_url: &str) -> Self {
         Self {
-            url: base_url.trim_end_matches('/').to_string(),
+            url: display_url(base_url.trim_end_matches('/')),
             message: unreachable_message(base_url),
         }
     }
@@ -414,12 +439,12 @@ impl OllamaAdapter {
             .get(self.config.url("/api/tags"))
             .send()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let status = response.status();
         let bytes = response
             .bytes()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
             return Err(http_failure(
@@ -435,6 +460,17 @@ impl OllamaAdapter {
             .flatten()
             .filter_map(OllamaModel::from_json)
             .collect())
+    }
+
+    /// Transportfehler ohne den Benutzerinfo-Teil der Server-URL (KEY-N1 d; `reqwest` nennt die URL im Text).
+    fn transport_failure(&self, error: &reqwest::Error) -> AttemptFailure {
+        let mut failure = AttemptFailure::from_reqwest(error);
+        if let (ProviderError::Transport { message }, Some(info)) =
+            (&mut failure.error, userinfo_of(&self.config.base_url))
+        {
+            *message = message.replace(info, USERINFO_MASK);
+        }
+        failure
     }
 
     /// „Verbinden“ (INTEG-160): Modellliste oder Verbindungsstatus. Ein nicht erreichbarer Server ergibt
@@ -515,13 +551,13 @@ impl OllamaAdapter {
             .body(body.to_string())
             .send()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response
             .bytes()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {
@@ -739,13 +775,13 @@ impl OllamaAdapter {
             .body(self.embed_body(model, texts, dimensions).to_string())
             .send()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response
             .bytes()
             .await
-            .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+            .map_err(|e| self.transport_failure(&e))?;
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
             return Err(http_failure(
