@@ -259,7 +259,8 @@ impl EmbeddingKey {
         Self {
             provider: provider.provider_id().to_string(),
             model: settings.model.clone(),
-            endpoint: provider.endpoint_url(),
+            // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
+            endpoint: crate::adapters::shared::strip_userinfo(&provider.endpoint_url()),
             dimensions: settings.dimensions,
             input_hash: input_hash(&[Input::Text {
                 text: text.to_string(),

@@ -731,3 +731,73 @@ async fn poisoned_model_lists_never_expose_the_key() {
     drop(app);
     assert_eq!(leaks(dir.path()), Vec::<(String, PathBuf)>::new());
 }
+
+// spec: AI-009 [M4]
+// KEY-N5: Ollama-Server-URL mit Zugangsdaten hinter einem Proxy, der bei 401 die empfangenen Basic-Zugangsdaten
+// zurückgibt → die Konto-Antworten (`ai.accountsTest`, `ai.accountsList`), `Debug`, Notizen und das entpackte
+// Diagnosepaket enthalten weder Passwort noch `user:pass` noch die Base64-Form; die Einstellung bleibt unverändert.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ollama_proxy_echo_never_reaches_answers_or_diagnostics() {
+    let (user, pass) = ("olluser", "S3cretPw0rd77");
+    let creds = format!("{user}:{pass}");
+    let b64 = os_ai::adapters::shared::base64_encode(creds.as_bytes());
+    let echo = Echo::start().await;
+    echo.status.store(401, Ordering::SeqCst);
+    let host = echo.base.trim_start_matches("http://").to_string();
+    let base = format!("http://{creds}@{host}/ollama");
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut s = os_model::settings::AppSettings::load(&home).unwrap_or_default();
+    s.ai_app.preview_enabled = true;
+    s.ai_app.provider_endpoints.insert(
+        "ollama".into(),
+        ProviderEndpoint {
+            base_url: Some(base.clone()),
+            ..ProviderEndpoint::default()
+        },
+    );
+    s.save(&home).unwrap();
+    let app = support::app_with(&home, Arc::new(Keychain::default()));
+    let view = connect(&app, "ollama").await;
+    assert_eq!(account(&view, "ollama")["state"], "error", "{view}");
+    let error = account(&view, "ollama")["error"].to_string();
+    let list = call(&app, "ai.accountsList", Value::Null).await.unwrap();
+    let debug = format!(
+        "{:?}",
+        os_app::commands::ai_accounts::accounts_view(&app).unwrap()
+    );
+    let zip_path = dir.path().join("diagnostics.zip");
+    op(&app, "diag.bundle", json!({"dest": zip_path})).await;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+    let mut bundle = String::new();
+    for i in 0..zip.len() {
+        let _ = zip.by_index(i).unwrap().read_to_string(&mut bundle);
+    }
+    let notes = os_ai::run::notes().join("\n");
+    for (what, text) in [
+        ("Fehler", error.as_str()),
+        ("Diagnosepaket", bundle.as_str()),
+        ("Notizen", notes.as_str()),
+    ] {
+        for f in [pass, creds.as_str(), b64.as_str()] {
+            assert!(!text.contains(f), "{what} enthält {f:?}: {text}");
+        }
+    }
+    // Antwort und `Debug` der Konto-Ansicht: nur der Eingabewert `serverUrl` trägt die gespeicherte URL (offene Frage
+    // KEY-N1 d); sonst kommen die Zugangsdaten nicht vor.
+    for (what, text) in [("ai.accountsList", list.to_string()), ("Debug", debug)] {
+        let without_setting = text.replace(&base, "");
+        for f in [pass, creds.as_str(), b64.as_str()] {
+            assert!(!without_setting.contains(f), "{what} enthält {f:?}: {text}");
+        }
+    }
+    drop(app);
+    let stored = os_model::settings::AppSettings::load(&home).unwrap();
+    assert_eq!(
+        stored.ai_app.provider_endpoints["ollama"]
+            .base_url
+            .as_deref(),
+        Some(base.as_str())
+    );
+}

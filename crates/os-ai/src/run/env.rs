@@ -54,7 +54,14 @@ impl std::fmt::Debug for ProviderSetup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProviderSetup")
             .field("keys", &self.keys.keys().collect::<Vec<_>>())
-            .field("base_urls", &self.base_urls)
+            .field(
+                "base_urls",
+                &self
+                    .base_urls
+                    .iter()
+                    .map(|(p, u)| (p, crate::adapters::shared::strip_userinfo(u)))
+                    .collect::<Vec<_>>(),
+            )
             .field("ollama", &self.ollama)
             .finish()
     }
