@@ -99,7 +99,7 @@ bzw. `MemorySecretStore`); Anbieter nur ai-mock bzw. lokaler Echo-Server auf Loo
 | Zieltest U03-N3 Teil 3 (Ignore entfernt, Inhalt unverändert) | `os-app --test ai_accounts_n3 a_key_echoed_during_an_ai_run_does_not_reach_the_crawl_file` (AI-009) | grün |
 | CLI-Binary selbst | – (nur über `standalone_queue` → `DecisionQueue`, Test oben; `os-cli`-Tests nicht in meinen Pfaden) | nicht direkt geprüft |
 
-## K4-54 – offene Fragen (engste Lesart gebaut, bitte entscheiden)
+## K4-54 – offene Fragen (engste Lesart gebaut; entschieden am 01.12.2026, siehe KEY-N1)
 
 1. **403:** Gebaut ist nur **401** als Kontoablehnung. 403 ohne Refusal (Anthropic `permission_error`, OpenAI z. B. Region,
    OpenRouter-403 ohne `limit_source`) bleibt ein einzelner endgültiger Fehler je Eintrag mit Schutzschalter. Soll 403 (je
@@ -122,7 +122,7 @@ bzw. `MemorySecretStore`); Anbieter nur ai-mock bzw. lokaler Echo-Server auf Loo
 - `crates/os-ai/tests/run_queue_lifecycle.rs` `status_401_trips_the_breaker_after_ten_requests_without_retries` (D05):
   prüft das alte Verhalten (10 Requests, dann Schutzschalter) und wird mit K4-54 (a) rot – erwartet laut Vorschlag (a)
   („Anpassung des D05-Tests“). Neuer Sollwert: 1 Request, 22 × `Error: 401 …`, Lauf endet; siehe
-  `fix_ai_key_echo_run.rs`. Bitte vom Besitzer anpassen lassen.
+  `fix_ai_key_echo_run.rs`. **Mit KEY-N1 b umgestellt (Freigabe des Orchestrators), siehe unten.**
 
 ## Verwandte Lecks (Punkt 4, nur gemeldet, nicht behoben)
 
@@ -172,3 +172,54 @@ Alle Läufe auf dem Haupt-Mac, Logs unter `/private/tmp/claude-501/-Users-domini
 
 Kein Lauf mit hartem Zeitlimit; volles Gate nicht gefahren (CI auf dem Integrationszweig). Platte vor jedem Lauf
 75–83 GB frei. `target` des Worktrees nach Lauf 12 gelöscht.
+
+## Nacharbeit KEY-N1 (01.12.2026, nach den Entscheidungen des Orchestrators)
+
+Entscheidungen zu K4-54 (Spec: 08 AI-020, zwei Nachträge vom 01.12.2026, Commit `5f64459c`): 403 bleibt wie bisher; Status
+`Error: 401 <maskierte Meldung der auslösenden Antwort>` wie gebaut; Schutzschalter unverändert; K4-54 gilt auch für den
+Vorschlagslauf; Meldungstext de/en bestätigt. Damit sind die Fragen 1–6 oben erledigt; Frage 7 (Spec-Nachtrag) ist mit
+`5f64459c` erledigt.
+
+- **a) Vorschlagslauf** (`tasks/suggest/run.rs`, `provider.rs`, Adapter; Meldung in `os-app/src/commands/ai_suggest.rs`):
+  Neue Trait-Methode `AiProvider::rejection` (Standard `None`; Anthropic, OpenRouter, OpenAI Responses/Decisions liefern
+  die gemerkte Ablehnung ihrer Instanz). `Engine::run` beginnt mit der Ablehnung des Anbieters als Haltegrund (falls ein
+  voriges Element des Laufs schon abgelehnt wurde), `send_round` setzt ihn nach der ersten 401-Antwort; danach geht kein
+  Request mehr hinaus, übrige Einträge erhalten über den vorhandenen Halteweg (wie Budget) den Status der Ablehnung ohne
+  Protokollzeile. `RunSummary::notices` trägt `RunNotice::ProviderRejected`; `ai.suggestRun` liefert sie als `notices`
+  (Form wie `ai.decisionsRun`, je Anbieter einmal). Test: `os-app --test fix_ai_key_echo_app
+  suggestion_run_ends_after_a_401` (Title + Meta Description, OpenAI): 1 Request am Anbieter, `end = Completed`,
+  `requests = 1`, kein `Pending`, Fehlereinträge `Error: 401 …` mit Maske, Meldung nennt OpenAI – grün.
+- **b) D05-Test** `run_queue_lifecycle.rs`: `status_401_trips_the_breaker_after_ten_requests_without_retries` umbenannt in
+  `status_401_ends_the_run_for_the_provider_after_one_request`, neues Soll (1 Request, 22 × `Error: 401 …`, kein `Pending`,
+  1 Protokollzeile, Lauf endet `Completed`), Kommentar mit Verweis auf K4-54 und KEY-N1 – grün. Weitere Tests mit dem
+  alten 401-Verhalten: keiner, der den Lauf betrifft. `acceptance_k01_anthropic.rs` (Z. ~961, „Gegenprobe: 401 zählt“)
+  prüft nur, dass 401 im Limiter für den Schutzschalter zählt – das gilt nach Entscheidung 3 weiter; grün, nicht geändert.
+- **c) Kopfkommentar** von `ai_accounts_n3.rs` (Modulkommentar und Kommentar des Zieltests) auf den behobenen Stand
+  berichtigt; Code unverändert.
+- **d) Ollama-Server-URL mit Benutzerinfo** (`adapters/ollama/mod.rs`, `ai_accounts.rs`): `display_url` ersetzt
+  `user:pass@` durch `••••••••@` (`USERINFO_MASK`, Maske nach INTEG-002 ohne sichtbare Zeichen); verwendet in
+  `unreachable_message`, `UnreachableNotice::url`, in den Transporttexten aller Ollama-Requests (`transport_failure`) und
+  in der Konto-Meldung „Server not reachable (<URL>)“ (`ai_accounts::run_test`). Gespeichert bleibt die URL unverändert.
+  Diagnosepaket: Es bereinigt URLs mit Benutzerinfo bereits selbst (`os-app/src/diag.rs` `redact` → `redact_text` →
+  `os_fetch::redact::text`, Ergebnis `<redacted>@`); keine Änderung nötig. Tests: `os-ai --test fix_ai_key_echo_adapters
+  ollama_userinfo_never_appears_in_messages`, `os-app --test fix_ai_key_echo_app
+  ollama_userinfo_never_in_messages_or_diagnostics` (Konto-Fehler und entpacktes Diagnosepaket ohne Benutzer/Passwort,
+  Einstellung unverändert) – grün. **Offen (melden):** Das Feld `serverUrl` der Konto-Ansicht (`ai_accounts.rs`
+  `account_view`, Wert der Einstellung zum Bearbeiten) zeigt die URL samt Benutzerinfo; es ist keine Meldung, sondern der
+  Eingabewert – maskieren würde beim Zurückschreiben die Einstellung zerstören. Bitte entscheiden, ob die Oberfläche das
+  Passwort im Feld verbergen soll (UI, nicht in meinen Pfaden).
+- Hinweis Commits: Die Ollama-Änderung (d) liegt versehentlich im Commit von a (`857fe2eb`); `2ab20f68` enthält den Teil in
+  `ai_accounts.rs`.
+
+### Läufe KEY-N1
+
+Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/`, Haupt-Mac, gleiche Regeln wie oben.
+
+| Nr. | Log | Start | Inhalt | Ergebnis |
+|---|---|---|---|---|
+| 13 | `13-n1-clippy.log` | 04:55:38 | clippy `-p os-ai -p os-app --all-targets -D warnings` | Kompilierfehler im neuen Test (Formatargument), korrigiert |
+| 14 | `14-n1-clippy.log` | 04:57:27 | clippy wie 13 | EXIT 0 |
+| 15 | `15-n1-new.log` | 04:57:34 | `os-ai --test fix_ai_key_echo_adapters --test fix_ai_key_echo_run --test run_queue_lifecycle`; `os-app --test fix_ai_key_echo_app --test ai_accounts_n3` | 4 + 2 + 5 und 2 + 4 grün |
+| 16 | `16-n1-final.log` | 05:00:06 – 05:09:12 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; `os-app --lib commands::ai_accounts`; os-app `suggest_run_app`, `acceptance_v01_app`, `acceptance_v01_e2e_fixture`, `acceptance_v01_mail`, `acceptance_v01b_scope`, `ai_suggest_mismatch`, `ai_suggest_mismatch_threshold`, `ai_suggest_v01`, `fix_ai_key_echo_app`, `ai_accounts`, `ai_accounts_env`, `ai_accounts_n2`, `ai_accounts_n3`, `ai_accounts_run`, `acceptance_u03_*` (10), `acceptance_d05_app`; `cargo test -p os-ai --no-fail-fast` vollständig (inkl. `run_queue_lifecycle`) | fmt 0, clippy 0, app-lib 0, os-app 0, os-ai 0 – 165 Testprogramme grün, keiner rot |
+
+`target` des Worktrees nach Lauf 16 gelöscht. Platte vor den Läufen 78–82 GB frei.
