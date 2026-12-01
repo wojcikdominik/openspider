@@ -78,8 +78,9 @@ async fn every_tool_in_tools_list_carries_title_read_only_and_destructive_hints(
     ];
     let client = connect(server(all, dir.path())).await;
     let listed = client.list_all_tools().await.unwrap();
-    // Volle Freigabe, Schalter „KI (Vorschau)“ ein (`tools::all`): alle Werkzeuge, auch die KI-Werkzeuge.
-    assert_eq!(listed.len(), tools::all().len());
+    // Volle Freigabe, alle registrierten Werkzeuge (`tools::all`): der Server nimmt nur verfügbare auf, die
+    // Platzhalter (PLUGIN-N1) nicht – also genau die angebotenen bei Schalter an.
+    assert_eq!(listed.len(), tools::offered(os_ai::PreviewSwitch::ON).len());
     for tool in &listed {
         let wire = serde_json::to_value(tool).unwrap();
         let a = &wire["annotations"];
@@ -185,7 +186,7 @@ async fn tool_and_parameter_descriptions_in_tools_list_are_english() {
     ];
     let client = connect(server(all, dir.path())).await;
     let listed = client.list_all_tools().await.unwrap();
-    assert_eq!(listed.len(), tools::all().len());
+    assert_eq!(listed.len(), tools::offered(os_ai::PreviewSwitch::ON).len());
     let mut checked = 0;
     for tool in &listed {
         let description = tool.description.as_deref().unwrap_or_default();
@@ -209,5 +210,249 @@ async fn tool_and_parameter_descriptions_in_tools_list_are_english() {
     assert!(checked > listed.len(), "{checked}");
     // Präambel des Untrusted-Blocks in Werkzeugergebnissen.
     assert!(german_hits(os_mcp::server::UNTRUSTED_PREAMBLE).is_empty());
+    client.cancel().await.unwrap();
+}
+
+/// Einordnung je Werkzeug (AGENT-042, Nachtrag 24.11.2026; Begründung im Bericht
+/// `docs/plan/M4-reports/mcp-plugin-annotations.md`):
+/// (Name, liest nur, verändert Zustand, kann zerstören, wirkt nach außen).
+/// - liest nur: arbeitet ausschließlich auf gespeicherten Crawl-Dateien bzw. dem Katalog (`readOnlyHint = true`);
+/// - verändert Zustand: startet/steuert Crawls, schreibt Dateien oder löst Anbieteraufrufe aus;
+/// - kann zerstören: beendet, löscht oder überschreibt unwiderruflich (`stop_crawl`; `export` überschreibt nie);
+/// - wirkt nach außen: kann Anfragen an fremde Server senden (Crawl, Linkmetrik-/KI-Anbieter) → `openWorldHint`.
+const CLASSIFICATION: [(&str, bool, bool, bool, bool); 17] = [
+    ("list_crawls", true, false, false, false),
+    ("crawl_overview", true, false, false, false),
+    ("query_urls", true, false, false, false),
+    ("url_details", true, false, false, false),
+    ("list_issues", true, false, false, false),
+    ("sql_query", true, false, false, false),
+    ("compare_crawls", true, false, false, false),
+    ("list_catalog", true, false, false, false),
+    ("url_content", true, false, false, false),
+    ("url_screenshot", true, false, false, false),
+    ("crawl_status", true, false, false, false),
+    ("start_crawl", false, true, false, true),
+    ("pause_crawl", false, true, false, false),
+    ("resume_crawl", false, true, false, true),
+    ("stop_crawl", false, true, true, false),
+    ("export", false, true, false, false),
+    ("fetch_link_metrics", false, true, false, true),
+    // PLUGIN-N1: Die vier KI-Werkzeuge sind Platzhalter und werden nicht angeboten. Eingeordnet sind sie wie
+    // `fetch_link_metrics` (V, A; `tools::HINTS`), sobald M4-C02 sie einschaltet, kommen sie hier wieder hinein:
+    // ("run_decisions", false, true, false, true),
+    // ("suggest_metadata", false, true, false, true),
+    // ("redirect_mapping", false, true, false, true),
+    // ("internal_link_suggestions", false, true, false, true),
+];
+
+/// Server mit allen Klassen und den Werkzeugen, die er bei der Schalterstellung `preview` anbietet.
+fn offered_server(preview: os_ai::PreviewSwitch, dir: &std::path::Path) -> McpServer {
+    let settings = McpSettings {
+        classes: vec![
+            ToolClass::Read,
+            ToolClass::Crawl,
+            ToolClass::Write,
+            ToolClass::Cost,
+        ],
+        ..McpSettings::default()
+    };
+    let permissions = Permissions::resolve(&[], false, &settings).unwrap();
+    McpServer::new(
+        tools::offered(preview),
+        permissions,
+        ToolContext::new(dir.to_path_buf()),
+    )
+}
+
+// spec: AGENT-042
+// spec: AGENT-030
+// In beiden Stellungen des KI-Schalters trägt jedes angebotene Werkzeug `title`, `readOnlyHint`,
+// `destructiveHint` und `openWorldHint` nach der Tabelle [`CLASSIFICATION`]; die Tabelle deckt genau die
+// registrierten Werkzeuge ab. Der Schalter ändert nur, welche Werkzeuge erscheinen, nicht ihre Annotationen.
+#[tokio::test]
+async fn annotations_follow_the_classification_table_in_both_switch_positions() {
+    let mut names: Vec<&str> = CLASSIFICATION.iter().map(|row| row.0).collect();
+    names.sort_unstable();
+    let mut registered: Vec<&str> = tools::all()
+        .iter()
+        .filter(|t| t.available())
+        .map(|t| t.name())
+        .collect();
+    registered.sort_unstable();
+    assert_eq!(names, registered, "Tabelle ≠ verfügbare Werkzeuge");
+
+    let mut seen = std::collections::BTreeMap::new();
+    for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connect(offered_server(preview, dir.path())).await;
+        let listed = client.list_all_tools().await.unwrap();
+        assert_eq!(listed.len(), tools::offered(preview).len());
+        for tool in &listed {
+            let (_, read_only, changes, destructive, open_world) = CLASSIFICATION
+                .iter()
+                .copied()
+                .find(|row| row.0 == tool.name)
+                .unwrap_or_else(|| panic!("{} nicht eingeordnet", tool.name));
+            assert_ne!(read_only, changes, "{}: Tabelle widersprüchlich", tool.name);
+            let wire = serde_json::to_value(tool).unwrap();
+            let a = &wire["annotations"];
+            let title = a["title"].as_str().unwrap_or_default();
+            assert!(!title.trim().is_empty(), "{}: {a}", tool.name);
+            assert!(german_hits(title).is_empty(), "{}: {title}", tool.name);
+            assert_eq!(a["readOnlyHint"], Value::Bool(read_only), "{}", tool.name);
+            assert_eq!(
+                a["destructiveHint"],
+                Value::Bool(destructive),
+                "{}",
+                tool.name
+            );
+            assert_eq!(a["openWorldHint"], Value::Bool(open_world), "{}", tool.name);
+            if let Some(before) = seen.insert(tool.name.to_string(), a.clone()) {
+                assert_eq!(
+                    &before, a,
+                    "{}: Annotationen hängen vom Schalter ab",
+                    tool.name
+                );
+            }
+        }
+        client.cancel().await.unwrap();
+    }
+    // Schalter an zeigt alle Werkzeuge, also ist jede Zeile der Tabelle über das Protokoll geprüft.
+    assert_eq!(seen.len(), CLASSIFICATION.len());
+}
+
+/// Interne Kennungen (Spec-/Plan-IDs wie `OUT-020`, `M4-C02`) in einem Text.
+fn internal_ids(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter(|w| {
+            let Some((head, tail)) = w.split_once('-') else {
+                return false;
+            };
+            head.len() >= 2
+                && head
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                && head.starts_with(|c: char| c.is_ascii_uppercase())
+                && tail.chars().filter(char::is_ascii_digit).count() >= 2
+                && tail
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+// spec: AGENT-042
+// Werkzeugbeschreibungen, Parameterbeschreibungen und Server-Hinweise in beiden Schalterstellungen: englisch
+// (Wächter über Umlaute/ß und Stichprobe deutscher Wörter) und ohne interne Spec-/Plan-Kennungen, die ein Nutzer
+// oder Prüfer nicht einordnen kann.
+#[tokio::test]
+async fn descriptions_are_english_without_internal_ids_in_both_switch_positions() {
+    assert_eq!(internal_ids("use the OUT-020 filename"), ["OUT-020"]);
+    assert_eq!(internal_ids("available with M4-C02."), ["M4-C02"]);
+    assert!(internal_ids("UTF-8, 4xx, Client Error (4xx), top-left, read-only").is_empty());
+    for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connect(offered_server(preview, dir.path())).await;
+        let mut texts = vec![(
+            "initialize".to_string(),
+            client
+                .peer_info()
+                .and_then(|i| i.instructions.clone())
+                .expect("instructions"),
+        )];
+        for tool in client.list_all_tools().await.unwrap() {
+            let mut own = vec![tool.description.as_deref().unwrap_or_default().to_string()];
+            schema_descriptions(&Value::Object((*tool.input_schema).clone()), &mut own);
+            texts.extend(own.into_iter().map(|t| (tool.name.to_string(), t)));
+        }
+        for (owner, text) in &texts {
+            assert!(german_hits(text).is_empty(), "{owner}: {text}");
+            assert!(internal_ids(text).is_empty(), "{owner}: {text}");
+        }
+        client.cancel().await.unwrap();
+    }
+}
+
+/// Die 17 angebotenen Werkzeuge (wie OpenSpider 1.0.4), in beiden Stellungen des KI-Schalters.
+const OFFERED: [&str; 17] = [
+    "fetch_link_metrics",
+    "compare_crawls",
+    "list_crawls",
+    "crawl_overview",
+    "query_urls",
+    "url_details",
+    "list_issues",
+    "sql_query",
+    "start_crawl",
+    "crawl_status",
+    "pause_crawl",
+    "stop_crawl",
+    "resume_crawl",
+    "export",
+    "list_catalog",
+    "url_content",
+    "url_screenshot",
+];
+
+/// Antwort auf einen Aufruf als Text, der Werkzeugname durch einen Platzhalter ersetzt.
+async fn normalized_call(client: &RunningService<RoleClient, ()>, name: &str) -> String {
+    let params = rmcp::model::CallToolRequestParams::new(name.to_owned()).with_arguments(
+        serde_json::json!({"crawl_id": "x", "confirm": true})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    match client.call_tool(params).await {
+        Ok(result) => serde_json::to_string(&result).unwrap(),
+        Err(e) => e.to_string(),
+    }
+    .replace(name, "<TOOL>")
+}
+
+// spec: AGENT-042
+// spec: UI-004 [M4]
+// spec: AGENT-030
+// PLUGIN-N1: Bei voller Freigabe ist `tools/list` in beiden Schalterstellungen genau die Liste der 17; ein Aufruf
+// eines Platzhalter-Namens (auch mit `confirm: true`) erhält dieselbe Antwort wie ein Name, den es nie gab.
+#[tokio::test]
+async fn placeholder_tools_are_neither_listed_nor_callable_in_both_switch_positions() {
+    for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connect(offered_server(preview, dir.path())).await;
+        let listed: Vec<String> = client
+            .list_all_tools()
+            .await
+            .unwrap()
+            .iter()
+            .map(|t| t.name.to_string())
+            .collect();
+        assert_eq!(listed, OFFERED, "preview={preview:?}");
+        let unknown = normalized_call(&client, "gibt_es_nicht_n1").await;
+        assert!(unknown.contains("isError"), "{unknown}");
+        for name in tools::AI_TOOLS {
+            assert_eq!(
+                normalized_call(&client, name).await,
+                unknown,
+                "{name} muss wie ein unbekanntes Werkzeug abgelehnt werden"
+            );
+        }
+        client.cancel().await.unwrap();
+    }
+    // Auch ein Server aus allen registrierten Werkzeugen (`tools::all`) nimmt die Platzhalter nicht auf.
+    let dir = tempfile::tempdir().unwrap();
+    let client = connect(server(
+        vec![
+            ToolClass::Read,
+            ToolClass::Crawl,
+            ToolClass::Write,
+            ToolClass::Cost,
+        ],
+        dir.path(),
+    ))
+    .await;
+    let listed = client.list_all_tools().await.unwrap();
+    assert_eq!(listed.len(), OFFERED.len());
     client.cancel().await.unwrap();
 }

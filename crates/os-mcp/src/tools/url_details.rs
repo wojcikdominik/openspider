@@ -60,7 +60,8 @@ impl Tool for UrlDetails {
          inlinks, outlinks (paginated with limit and a cursor per section: cursor if only one link section \
          is requested, otherwise inlinks_cursor or outlinks_cursor; the summary gives total and next_cursor \
          per section), headers, issues (which catalog issues affect the URL), directives, canonicals, \
-         hreflang, structured_data and rendering (both not collected in M1). Without sections all are \
+         hreflang, structured_data and rendering (both only if the crawl collected them, otherwise status \
+         not_collected). Without sections all are \
          returned. If the URL was not crawled, reason and message give the cause (excluded, robots_txt, \
          url_limit, depth_limit, queued, not_found and others)."
     }

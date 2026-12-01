@@ -192,7 +192,7 @@ impl Tool for Export {
         ToolClass::Write
     }
     fn description(&self) -> &'static str {
-        "Export a tab, bulk export or report using canonical CLI names and the core CSV/XLSX writers. kind: tab|bulk|report|page_content_ndjson. page_content_ndjson requires name page_content_ndjson and format ndjson (optional include_html), also available as bulk name page_content_ndjson. Optional path is resolved relative to export.directory and restricted to that directory or configured MCP export_dirs; symlinks outside are rejected. Existing files are preserved with a (2) suffix. Without path use the OUT-020 filename. Returns absolute paths."
+        "Export a tab, bulk export or report using canonical CLI names and the core CSV/XLSX writers. kind: tab|bulk|report|page_content_ndjson. page_content_ndjson requires name page_content_ndjson and format ndjson (optional include_html), also available as bulk name page_content_ndjson. Optional path is resolved relative to export.directory and restricted to that directory or configured MCP export_dirs; symlinks outside are rejected. Existing files are never overwritten: a new file with a (2) suffix is written instead. Without path the default export file name is used. Returns absolute paths."
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"crawl_id":{"type":"string"},"kind":{"type":"string","enum":["tab","bulk","report","page_content_ndjson"]},"name":{"type":"string"},"format":{"type":"string","enum":["csv","xlsx","ndjson"]},"path":{"type":"string"},"include_html":{"type":"boolean","default":false}},"required":["crawl_id","kind","name","format"],"additionalProperties":false})

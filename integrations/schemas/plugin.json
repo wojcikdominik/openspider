@@ -3,13 +3,19 @@
   "title": "OpenSpider supported subset of the Claude Code plugin manifest",
   "type": "object",
   "additionalProperties": false,
-  "required": ["name", "version", "description", "author", "license"],
+  "required": ["name", "version", "description", "author", "license", "repository", "supportUrl", "privacyPolicyUrl"],
   "properties": {
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
+    "displayName": { "type": "string", "minLength": 1 },
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "description": { "type": "string", "minLength": 1 },
     "author": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": { "name": { "type": "string", "minLength": 1 } } },
+    "homepage": { "type": "string", "pattern": "^https://" },
+    "repository": { "type": "string", "pattern": "^https://github\\.com/" },
     "license": { "const": "Apache-2.0" },
-    "keywords": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+    "keywords": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "documentationUrl": { "type": "string", "pattern": "^https://" },
+    "supportUrl": { "type": "string", "pattern": "^https://" },
+    "privacyPolicyUrl": { "type": "string", "pattern": "^https://" }
   }
 }
