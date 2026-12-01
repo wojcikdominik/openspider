@@ -437,7 +437,13 @@ async fn decisions_run_echo_never_reaches_any_file() {
             .await
             .unwrap();
             let (ended, result) =
-                finish_or_cancel(&app, &handle, || errors(&status_counts(&path)) >= 2).await;
+                // KEY-N4: Bei 401 endet der Lauf von selbst (K4-54) – auf das Ende warten, nie abbrechen (sonst Rennen
+                // zwischen den 22 Statuszeilen des Laufs und der Abbruchbedingung). Abbrechen nur bei 403/429/500, wo der
+                // Lauf sonst am Schutzschalter lange liefe.
+                finish_or_cancel(&app, &handle, || {
+                    status != 401 && errors(&status_counts(&path)) >= 2
+                })
+                .await;
             let c = status_counts(&path);
             let what = format!("{provider} {status}");
             assert!(errors(&c) >= 1, "{what}: {c:?}");
@@ -530,8 +536,9 @@ async fn suggestion_run_echo_never_reaches_any_file() {
         )
         .await
         .unwrap();
+        // KEY-N4: Bei 401 endet der Lauf von selbst (K4-54); abbrechen nur bei 403/429/500.
         let (_, result) = finish_or_cancel(&app, &handle, || {
-            echo.posts_to("/openai/v1/responses") >= before + 2
+            status != 401 && echo.posts_to("/openai/v1/responses") >= before + 2
         })
         .await;
         let what = format!("suggest {status}");

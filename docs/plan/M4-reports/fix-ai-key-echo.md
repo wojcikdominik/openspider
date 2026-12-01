@@ -325,3 +325,19 @@ Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f
 | 23 | `23-n3-final.log` | 05:55:24 – 06:02:11 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; os-app `fix_ai_key_echo_app`, `ai_accounts`, `ai_accounts_env`, `ai_accounts_n2`, `ai_accounts_n3`, `ai_accounts_run`, `acceptance_u03_*` (10); `cargo test -p os-ai --no-fail-fast` vollständig | fmt 0, clippy 0, os-app 0, os-ai 0 – 155 Testprogramme grün, keiner rot |
 
 `target` des Worktrees nach Lauf 23 gelöscht.
+
+## Nacharbeit KEY-N4 (01.12.2026) – Testrennen unter Windows
+
+- **Befund (GitHub-CI, Windows, Stand `7e09dc0b`):** `decisions_run_echo_never_reaches_any_file` – „openai 401: der Lauf
+  endet von selbst (K4-54)“. **Ursache im Test, nicht im Produkt:** `finish_or_cancel` brach den Lauf auch bei 401 ab,
+  sobald zwei `Error: …`-Status in der Datei standen. Bei 401 schreibt der Lauf nach der ersten Antwort die übrigen 21
+  Status bündelweise selbst (`decisions/exec` `prepare`, je Bündel ein `upsert`) und endet danach; sieht der Test die
+  ersten zwei vorher, bricht er ab und `ended` ist `false`. Dass der Lauf selbst endet, belegen
+  `fix_ai_key_echo_run::invalid_key_ends_the_run_after_one_request` (ohne Abbruchpfad) und der D05-Test.
+- **Änderung:** Abbruchbedingung nur bei 403/429/500 (`status != 401 && …`), bei 401 Warten auf das Ende (Wartepunkt
+  mit Obergrenze 120 s in `finish_or_cancel`, kein Zeitbudget); ebenso im Vorschlagslauf-Test
+  `suggestion_run_echo_never_reaches_any_file`. Geprüft und unverändert: `suggestion_run_ends_after_a_401` (bricht nie ab),
+  `crates/os-ai/tests/fix_ai_key_echo_run.rs` (beide Tests warten ohne Abbruchpfad). Erwartungen unverändert.
+- **Nachweis:** Log `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/24-n4.log` (06:03:44 – 06:08:44): fmt 0, clippy `-p os-ai -p os-app --all-targets -D warnings` 0,
+  `os-ai --test fix_ai_key_echo_run` 2 grün, `os-app --test fix_ai_key_echo_app` 20-mal hintereinander je 5 grün
+  (3,43–3,51 s), kein Fehlschlag. `target` danach gelöscht.
