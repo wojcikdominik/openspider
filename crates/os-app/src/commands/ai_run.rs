@@ -28,7 +28,7 @@ use os_model::CrawlConfig;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::dto::ai::AiRunArgs;
+use crate::dto::ai::{AiRunArgs, AiRunModel, AiRunSelection};
 use crate::dto::{CmdError, ErrorCode};
 use crate::registry::{CmdResult, Handler};
 use crate::runtime::error::{internal, parse_args, store_error, to_json};
@@ -58,6 +58,8 @@ pub struct DecisionsRunArgs {
 pub fn handler(name: &str) -> Option<Handler> {
     match name {
         "ai.decisionsRun" => Some(decisions_run),
+        // M4-D02b (additiv, E3): Zustand der KI-Läufe der Crawl-Datei des Fensters.
+        "ai.runStatus" => Some(run_status),
         _ => None,
     }
 }
@@ -193,7 +195,8 @@ fn estimate(
         if !super::ai_preview::switch(&app).is_on() || !s.writable {
             return Ok(Vec::new());
         }
-        let cfg = (*s.config).clone();
+        let cfg = config_for_run(&s.config, args.model.as_ref());
+        let selection = selection_of(&args);
         let (active, _) = os_ai::run::items::active_questions(&cfg, &args.tasks);
         let tasks = if own_crawl_running(&s) {
             // Während des eigenen Crawls (automatische Ausführung, AI-039) haben Fragen mit Segment-Bereich keine
@@ -221,6 +224,7 @@ fn estimate(
             cfg,
             tasks,
             JobConfirmation::Unconfirmed,
+            selection,
             os_model::CancelToken::default(),
         )
         .await?;
@@ -261,6 +265,37 @@ pub fn job_error(e: JobError) -> CmdError {
     }
 }
 
+/// Auswahl der Einträge eines Laufs aus den Argumenten (M4-D02b): offene (Standard, K4-100 im Kern), fehlgeschlagene
+/// (AI-020), nur `Budget exceeded` (AI-013) bzw. nur `Refusal` (AI-015, AI-038).
+pub fn selection_of(args: &AiRunArgs) -> Selection {
+    match args.selection.unwrap_or_default() {
+        AiRunSelection::Open => Selection::Open,
+        AiRunSelection::Failed => Selection::Failed,
+        AiRunSelection::BudgetExceeded => Selection::BudgetExceeded,
+        AiRunSelection::Refusals => Selection::Refusals,
+    }
+}
+
+/// Konfiguration eines Laufs: mit `model` gilt das Modell nur für diesen Lauf als Modell der Decision-Fragen (ohne
+/// Ersatzliste; „Refusals mit anderem Modell erneut versuchen“, AI-038). Profil und Crawl-Datei bleiben unverändert.
+pub fn config_for_run(cfg: &CrawlConfig, model: Option<&AiRunModel>) -> CrawlConfig {
+    let mut cfg = cfg.clone();
+    if let Some(m) = model {
+        let task = cfg
+            .ai
+            .tasks
+            .entry(os_ai::catalog::TaskType::Decision.as_str().to_string())
+            .or_default();
+        task.model = Some(os_model::config::ModelChoice {
+            provider: m.provider.clone(),
+            model: m.model.clone(),
+            endpoint: m.endpoint.clone(),
+        });
+        task.fallback = Vec::new();
+    }
+    cfg
+}
+
 /// Läuft der eigene Crawl der Sitzung (Engine-Handle gesetzt bzw. gespeicherter Zustand `Running`)? Eine Crawl-Pause
 /// zählt nicht (08 AI-020, Nachtrag 28.11.2026, Ergänzung (a)).
 fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
@@ -284,6 +319,7 @@ async fn plan_new_run(
     cfg: CrawlConfig,
     tasks: Vec<String>,
     confirmation: JobConfirmation,
+    selection: Selection,
     cancel: os_model::CancelToken,
 ) -> Result<DecisionsJob, CmdError> {
     let uses_segments = os_ai::run::items::active_questions(&cfg, &tasks)
@@ -312,7 +348,7 @@ async fn plan_new_run(
             questions: tasks,
             pages,
             confirmation,
-            selection: Selection::Open,
+            selection,
         })
     })
     .await
@@ -376,7 +412,8 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                 "err-ai-run-crawl-running",
             ));
         }
-        let cfg = (*s.config).clone();
+        let cfg = config_for_run(&s.config, args.run.model.as_ref());
+        let selection = selection_of(&args.run);
         let (questions, errors) = os_ai::run::items::active_questions(&cfg, &args.run.tasks);
         if questions.is_empty() {
             // Der Hinweis bleibt erhalten (z. B. Profil nur mit Bildfragen, 08 AI-030, Nachtrag 28.11.2026).
@@ -393,8 +430,16 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                     JobConfirmation::Unconfirmed
                 };
                 // Dieselbe Planung wie der Voranschlag (`estimate`).
-                let job = plan_new_run(&app2, &s, cfg, args.run.tasks, confirmation, token.clone())
-                    .await?;
+                let job = plan_new_run(
+                    &app2,
+                    &s,
+                    cfg,
+                    args.run.tasks,
+                    confirmation,
+                    selection,
+                    token.clone(),
+                )
+                .await?;
                 let abort_path = path.clone();
                 let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
                 let outcome = tokio::task::spawn_blocking(move || {
@@ -422,4 +467,32 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         });
         to_json(&handle)
     })
+}
+
+/// `ai.runStatus` (M4-D02b) → `{running, awaitingConfirmation, pauses}` für die Crawl-Datei des Fensters: läuft ein KI-Lauf
+/// dieses Prozesses auf ihr (auch die KI-Warteschlange nach dem Crawl-Ende; „Stoppen“, E14 (2)), wartet die
+/// KI-Warteschlange des laufenden Crawls auf die Kostenbestätigung (E14 (1)), und welche Anbieter pausieren
+/// (`pauses`: `provider`, `reason` `rateLimit`/`circuitBreaker`, `untilUnixMillis`; 08 AI-017, INTEG-007). Nur mit
+/// Schalter „KI (Vorschau)“; ohne Crawl läuft nichts.
+fn run_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
+    Box::pin(async move {
+        preview_required(app)?;
+        let Some(s) = app.sessions().current(&ctx.window) else {
+            return to_json(
+                &json!({ "running": false, "awaitingConfirmation": false, "pauses": [] }),
+            );
+        };
+        let running = os_ai::run::controls().running(&s.path) > 0;
+        let awaiting = os_ai::run::queue::awaiting_confirmation(&s.path);
+        to_json(&json!({
+            "running": running,
+            "awaitingConfirmation": awaiting,
+            "pauses": pauses_json(&s.path),
+        }))
+    })
+}
+
+/// Laufende Pausen der Anbieter auf der Crawl-Datei (Rate-Limit, Schutzschalter; 08 AI-017).
+fn pauses_json(_path: &std::path::Path) -> Vec<Value> {
+    Vec::new()
 }

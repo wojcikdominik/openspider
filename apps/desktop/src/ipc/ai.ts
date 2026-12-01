@@ -46,6 +46,8 @@ export const ai = {
   semanticRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.semanticRun", args, signal),
   /** `ai.searchRun` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
   searchRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.searchRun", args, signal),
+  /** `ai.runStatus` */
+  runStatus: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.runStatus", undefined, signal),
   /** `ai.suggestPlan` */
   suggestPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestPlan", args, signal),
   /** `ai.suggestDetail` */

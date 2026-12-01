@@ -262,6 +262,8 @@ const CATALOG_M4: &[&str] = &[
     "ai.suggestCheck",
     "ai.suggestRecheck",
     "ai.suggestFocusImport",
+    // M4-D02b (additiv): Zustand der KI-Läufe (Stoppen, Kostenbestätigung, Rate-Limit-Hinweis).
+    "ai.runStatus",
 ];
 
 /// `long_running` laut den Tabellen (liefert sofort einen `OpHandle`).

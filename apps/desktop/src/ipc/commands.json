@@ -1356,6 +1356,12 @@
     "longRunning": true
   },
   {
+    "name": "ai.runStatus",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
     "name": "ai.suggestPlan",
     "args": "JsonValue",
     "ret": "JsonValue",

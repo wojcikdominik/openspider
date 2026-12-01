@@ -132,6 +132,17 @@ pub fn confirm_running(path: &Path) -> bool {
         })
 }
 
+/// Wartet die KI-Warteschlange des laufenden Crawls `path` auf die Kostenbestätigung (AI-012; Einträge
+/// `Pending (confirmation)`)? Für die Oberfläche (M4-D02b, E14 (1): Bestätigung während des Crawls über
+/// [`confirm_running`]).
+pub fn awaiting_confirmation(path: &Path) -> bool {
+    senders()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&canonical(path))
+        .is_some_and(|(_, _, awaiting)| awaiting.load(Ordering::SeqCst))
+}
+
 struct Session {
     tx: mpsc::UnboundedSender<Msg>,
     /// Option „KI-Eingaben speichern“.
