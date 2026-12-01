@@ -13,6 +13,8 @@ use ts_rs::TS;
 
 /// KI-Command-Katalog (M4-F02, Registrierung).
 pub mod ai;
+/// Fragen-Oberfläche (M4-D06, additiv nach E3; JSON-Antworten der Commands `ai.questions*`).
+pub mod ai_questions;
 pub mod api;
 pub mod app;
 pub mod auth;

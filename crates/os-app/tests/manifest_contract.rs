@@ -262,6 +262,15 @@ const CATALOG_M4: &[&str] = &[
     "ai.suggestCheck",
     "ai.suggestRecheck",
     "ai.suggestFocusImport",
+    // M4-D06 (AI-030/AI-031, additiv): Fragenbibliothek und Fragen-Editor.
+    "ai.questionsSave",
+    "ai.questionsActivate",
+    "ai.questionsCopy",
+    "ai.questionsEditCopy",
+    "ai.questionsDelete",
+    "ai.questionsImport",
+    "ai.questionsExport",
+    "ai.questionsDiff",
 ];
 
 /// `long_running` laut den Tabellen (liefert sofort einen `OpHandle`).
