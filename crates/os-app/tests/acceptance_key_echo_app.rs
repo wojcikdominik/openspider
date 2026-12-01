@@ -53,7 +53,6 @@ const KEYS: [&str; 3] = [KEY_OPENAI, KEY_ANTHROPIC, KEY_OPENROUTER];
 struct AppRoute {
     label: &'static str,
     provider: &'static str,
-    name: &'static str,
     key: &'static str,
     flavor: Flavor,
     endpoint: Endpoint,
@@ -65,7 +64,6 @@ struct AppRoute {
 const DECISIONS: AppRoute = AppRoute {
     label: "openai-decisions",
     provider: "openai",
-    name: "OpenAI",
     key: KEY_OPENAI,
     flavor: Flavor::OpenAi,
     endpoint: Endpoint::Decisions,
@@ -75,7 +73,6 @@ const DECISIONS: AppRoute = AppRoute {
 const RESPONSES: AppRoute = AppRoute {
     label: "openai-responses",
     provider: "openai",
-    name: "OpenAI",
     key: KEY_OPENAI,
     flavor: Flavor::OpenAi,
     endpoint: Endpoint::Responses,
@@ -85,7 +82,6 @@ const RESPONSES: AppRoute = AppRoute {
 const ANTHROPIC: AppRoute = AppRoute {
     label: "anthropic",
     provider: "anthropic",
-    name: "Anthropic",
     key: KEY_ANTHROPIC,
     flavor: Flavor::Anthropic,
     endpoint: Endpoint::Messages,
@@ -95,7 +91,6 @@ const ANTHROPIC: AppRoute = AppRoute {
 const OPENROUTER: AppRoute = AppRoute {
     label: "openrouter",
     provider: "openrouter",
-    name: "OpenRouter",
     key: KEY_OPENROUTER,
     flavor: Flavor::OpenRouter,
     endpoint: Endpoint::ChatCompletions,
