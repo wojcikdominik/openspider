@@ -1,0 +1,80 @@
+# KI-Konten (M4-U03): Schlüssel, Verbinden, Kontostand, Fähigkeitsmatrix, Preise, Modellauswahl.
+op-ai-accounts = KI-Konto wird geprüft
+integ-group-ai = KI
+ai-acc-intro = Schlüssel je Anbieter hinterlegen und die Verbindung prüfen. Dieselben Konten stehen im Dialog „API-Zugriff“ unter „KI“.
+ai-acc-list = KI-Anbieter
+ai-acc-models = { $count ->
+    [one] 1 Modell
+   *[other] { $count } Modelle
+}
+ai-acc-models-available = { $count ->
+    [one] 1 Modell verfügbar
+   *[other] { $count } Modelle verfügbar
+}
+ai-acc-err-timeout = Zeitüberschreitung nach { $seconds } s
+ai-acc-err-unreachable = Server nicht erreichbar ({ $url })
+ai-acc-err-missing-key = Kein API-Schlüssel hinterlegt
+ai-acc-key-env = Schlüssel { $masked } aus Umgebungsvariable ({ $variable })
+ai-acc-key-env-hint = Die Umgebungsvariable { $variable } hat Vorrang; ein hier eingegebener Schlüssel gilt erst ohne sie.
+ai-acc-key-keychain = Schlüssel { $masked } im Schlüsselbund
+ai-acc-key-session = Schlüssel { $masked } nur für diese Sitzung
+ai-acc-key-missing = Kein Schlüssel hinterlegt
+ai-acc-key-keychain-unavailable = Schlüsselbund nicht verfügbar: { $message }
+ai-acc-key-label = API-Schlüssel { $provider }
+ai-acc-key-hint = Der Schlüssel wird nie angezeigt; sichtbar sind nur die letzten vier Zeichen.
+ai-acc-key-save = Schlüssel speichern
+ai-acc-key-change = Schlüssel ändern
+ai-acc-key-remove = Schlüssel entfernen
+ai-acc-key-remember = Schlüssel merken
+ai-acc-server-url = Server-URL
+ai-acc-server-url-hint = Standard: { $url }. Gilt auch für die Prompts der benutzerdefinierten KI.
+ai-acc-server-url-invalid = Bitte eine http- oder https-Adresse eingeben.
+ai-acc-saved = Gespeichert
+ai-acc-balance = Kontostand
+ai-acc-balance-error = Kontostand nicht abrufbar: { $message }
+ai-acc-unlimited = unbegrenzt
+ai-acc-capabilities = Fähigkeitsmatrix
+ai-acc-capabilities-open = Fähigkeiten …
+ai-acc-capabilities-title = KI-Anbieter › Fähigkeiten
+ai-acc-capabilities-empty = Noch keine Modelle bekannt. Ein Konto verbinden, um die Modellliste zu laden.
+ai-acc-source = Quelle
+ai-acc-source-live = Modellliste des Anbieters
+ai-acc-source-catalog = Modellkatalog
+ai-acc-yes = ja
+ai-acc-no = nein
+ai-acc-unknown = unbekannt
+ai-acc-prices = Preistabelle
+ai-acc-prices-open = Preise …
+ai-acc-prices-title = KI-Anbieter › Preise
+ai-acc-prices-hint = Preise in USD. Eine eigene Eingabe hat Vorrang vor Preistabelle und Anbieter-API und gilt je Modell und Endpunkt.
+ai-acc-prices-reset = Preise zurücksetzen
+ai-acc-prices-reset-done = Alle eigenen Preise wurden entfernt.
+ai-acc-price-unknown = Preis unbekannt
+ai-acc-price-stale = Preis möglicherweise veraltet
+ai-acc-price-edit = Preis von { $model } ändern
+ai-acc-price-enter = Preis für { $model } eingeben
+ai-acc-price-edit-title = Preis für { $model } ({ $endpoint })
+ai-acc-price-save = Preis speichern
+ai-acc-price-remove = Eigenen Preis entfernen
+ai-acc-price-invalid = Bitte nichtnegative Dezimalzahlen mit Punkt eingeben, z. B. 0.25.
+ai-acc-search = Modelle suchen
+ai-acc-search-clear = Suche leeren
+ai-acc-actions = Aktionen
+ai-acc-picker-open = Modelle für { $task } durchsuchen
+ai-acc-picker-title = Modellauswahl für { $task }
+ai-acc-picker-blocked = Nicht wählbar – es fehlt: { $missing }
+ai-acc-picker-choose = { $model } wählen
+ai-acc-model-unavailable = Modell { $model } ist beim Anbieter nicht mehr verfügbar
+ai-acc-model-replace = Ersatz für { $model }
+ai-acc-model-keep = Unverändert lassen
+ai-acc-estimate-stale = Preis möglicherweise veraltet: Mindestens ein verwendeter Tabellenpreis wurde vor mehr als 120 Tagen geprüft.
+err-ai-key-empty = Kein API-Schlüssel eingegeben.
+err-ai-keychain-session = Der Schlüsselbund ist nicht verfügbar. Der Schlüssel gilt nur für diese Sitzung.
+err-ai-keychain = Der Schlüsselbund ist nicht verfügbar.
+err-ai-account-state = Diese Aktion ist im aktuellen Verbindungsstatus nicht möglich.
+err-ai-account-provider = Unbekannter KI-Anbieter.
+err-ai-account-no-key = Dieser Anbieter braucht keinen Schlüssel.
+err-ai-account-action = Unbekannte Aktion.
+err-ai-price-invalid = Ungültiger Preis.
+err-ai-price-model = Kein Modell angegeben.
+err-ai-price-endpoint = Unbekannter Endpunkt.

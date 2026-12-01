@@ -9,8 +9,8 @@ use serde_json::{json, Map, Value};
 
 use super::{vector_from_json, EmbedFuture, EmbeddingBatchReply, EmbeddingProvider};
 use crate::adapters::anthropic::shared::{
-    elapsed_ms, error_message, http_failure, opt_u64, quota_failure, rate_limited, retry_after,
-    wall_millis, QuotaLatch, QuotaStop,
+    elapsed_ms, error_message, http_failure, opt_u64, quota_failure, rate_limited, redact_failure,
+    retry_after, wall_millis, QuotaLatch, QuotaStop,
 };
 use crate::adapters::openai_responses::client::OpenAiHttp;
 use crate::adapters::openrouter::{OpenRouterConfig, FINAL_403_SOURCES, IN_FLIGHT_BUDGET};
@@ -193,7 +193,9 @@ impl OpenRouterEmbeddings {
 
     fn classify(&self, status: StatusCode, headers: &HeaderMap, body: &Value) -> AttemptFailure {
         let code = status.as_u16();
-        let message = error_message(body, status);
+        // K4-102: auch der Sperrgrund (`QuotaStop`) ohne Schlüssel.
+        let message =
+            crate::keys::redact_key(&error_message(body, status), self.config.api_key.expose());
         let limit_source = body
             .pointer("/error/metadata/limit_source")
             .and_then(Value::as_str);
@@ -210,7 +212,9 @@ impl OpenRouterEmbeddings {
             let error_code = limit_source.map(str::to_string);
             self.latch.trip(QuotaStop {
                 http_status: code,
-                error_code: error_code.clone(),
+                error_code: error_code
+                    .as_deref()
+                    .map(|c| crate::keys::redact_key(c, self.config.api_key.expose())),
                 message,
             });
             return quota_failure(code, error_code);
@@ -226,7 +230,26 @@ impl OpenRouterEmbeddings {
         }
     }
 
+    /// K4-102: Anbietertext ohne Schlüssel (Fehler und Request-ID).
     async fn embed_once(
+        &self,
+        model: &str,
+        texts: &[String],
+        dimensions: Option<u32>,
+    ) -> Result<EmbeddingBatchReply, AttemptFailure> {
+        let key = self.config.api_key.expose();
+        self.embed_once_unmasked(model, texts, dimensions)
+            .await
+            .map(|mut reply| {
+                reply.provider_request_id = reply
+                    .provider_request_id
+                    .map(|id| crate::keys::redact_key(&id, key));
+                reply
+            })
+            .map_err(|f| redact_failure(f, key))
+    }
+
+    async fn embed_once_unmasked(
         &self,
         model: &str,
         texts: &[String],

@@ -33,7 +33,7 @@ pub use shared::{
 };
 use shared::{
     elapsed_ms, error_message, http_failure, opt_u64, quota_failure, rate_limited, raw_from_text,
-    retry_after, wall_millis,
+    redact_attempt, redact_failure, retry_after, wall_millis,
 };
 
 /// Anbieterkennung (Limiter, Protokoll, Preisschlüssel).
@@ -337,6 +337,13 @@ impl AnthropicAdapter {
     /// Lädt die Modellliste (alle Seiten) und merkt sie sich für die Aufwandsprüfung. Ein erneutes Laden übernimmt
     /// geänderte `capabilities` ohne App-Update.
     pub async fn list_models(&self) -> Result<Vec<AnthropicModel>, AttemptFailure> {
+        // K4-102: Anbietertext ohne Schlüssel, bevor er unsere Typen verlässt.
+        self.list_models_unmasked()
+            .await
+            .map_err(|f| redact_failure(f, self.config.api_key.expose()))
+    }
+
+    async fn list_models_unmasked(&self) -> Result<Vec<AnthropicModel>, AttemptFailure> {
         let mut out = Vec::new();
         let mut after: Option<String> = None;
         loop {
@@ -384,6 +391,14 @@ impl AnthropicAdapter {
                 _ => break,
             }
         }
+        // KEY-N3: IDs mit Schlüssel verwerfen, Anzeigenamen maskieren.
+        let out = crate::adapters::shared::screen_models(
+            PROVIDER_ID,
+            self.config.api_key.expose(),
+            out,
+            |m| m.id.as_str(),
+            |m| m.display_name.as_mut(),
+        );
         *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
             Some(out.iter().map(|m| (m.id.clone(), m.clone())).collect());
         Ok(out)
@@ -480,7 +495,24 @@ impl AnthropicAdapter {
 
     /// Ein Versuch: sendet den Request (sofern der Anbieter nicht wegen Kontingent gesperrt ist) und übersetzt Antwort
     /// bzw. Fehler. Refusals sind `Ok` mit [`AdapterReply::is_refusal`]; sie werden nicht wiederholt.
+    /// K4-102: Jeder Anbietertext ist ohne Schlüssel ([`redact_attempt`]); K4-54 (a): Eine Kontoablehnung (HTTP 401)
+    /// wird für den Laufrahmen gemerkt ([`QuotaLatch::rejection`]).
     pub async fn send(
+        &self,
+        request: &Request,
+        repair: Option<&RepairRequest>,
+    ) -> Result<AdapterReply, AttemptFailure> {
+        let result = redact_attempt(
+            self.send_unmasked(request, repair).await,
+            self.config.api_key.expose(),
+        );
+        if let Err(failure) = &result {
+            self.latch.observe(failure);
+        }
+        result
+    }
+
+    async fn send_unmasked(
         &self,
         request: &Request,
         repair: Option<&RepairRequest>,
@@ -548,6 +580,12 @@ impl AnthropicAdapter {
 
     /// Optional: `POST /v1/messages/count_tokens` für die Kostenschätzung einer Stichprobe (AI-012).
     pub async fn count_tokens(&self, request: &Request) -> Result<u64, AttemptFailure> {
+        self.count_tokens_unmasked(request)
+            .await
+            .map_err(|f| redact_failure(f, self.config.api_key.expose()))
+    }
+
+    async fn count_tokens_unmasked(&self, request: &Request) -> Result<u64, AttemptFailure> {
         let mut body = self.request_body(request, None, None);
         if let Some(object) = body.as_object_mut() {
             object.remove("max_tokens");
@@ -592,7 +630,9 @@ impl AnthropicAdapter {
             .pointer("/error/type")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let message = error_message(body, status);
+        // K4-102: auch der Sperrgrund (`QuotaStop`, sichtbar in `Debug`) ohne Schlüssel.
+        let message =
+            crate::keys::redact_key(&error_message(body, status), self.config.api_key.expose());
         let details_code = body
             .pointer("/error/details/error_code")
             .and_then(Value::as_str);
@@ -617,7 +657,10 @@ impl AnthropicAdapter {
         if let Some(error_code) = quota_code {
             self.latch.trip(QuotaStop {
                 http_status: code,
-                error_code: Some(error_code.clone()),
+                error_code: Some(crate::keys::redact_key(
+                    &error_code,
+                    self.config.api_key.expose(),
+                )),
                 message,
             });
             return quota_failure(code, Some(error_code));
@@ -757,6 +800,11 @@ impl AiProvider for AnthropicAdapter {
 
     fn execute(&self, request: Request) -> ProviderFuture<'_, crate::provider::Response> {
         Box::pin(async move { self.execute_detailed(request).await.result })
+    }
+
+    /// Kontoablehnung dieses Laufs (K4-54, KEY-N1).
+    fn rejection(&self) -> Option<crate::adapters::shared::Rejection> {
+        self.latch.rejection()
     }
 
     /// Ein Versuch ohne Limiter mit den Angaben der Antwort (gemeldete Tokens auch beim Abbruch an der Ausgabegrenze,

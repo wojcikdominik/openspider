@@ -679,7 +679,7 @@ fn settings_get<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdRe
         let crawl_budget = crawl_limits(app, &ctx).await.unwrap_or(None);
         let defaults = TaskDefaults::bundled().map_err(catalog_error)?;
         let lists = lists_for(app)?;
-        let keys = key_states(&AiKeyStore::new(app.config().secrets.clone()));
+        let keys = key_states(&super::ai_accounts::key_store(app));
         let view = settings_view(
             &app.settings_snapshot().ai_app,
             &config,
@@ -761,7 +761,7 @@ fn settings_set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
             check_policy(&ai.policy)?;
             let defaults = TaskDefaults::bundled().map_err(catalog_error)?;
             let lists = lists_for(app)?;
-            let (_, has) = key_states(&AiKeyStore::new(app.config().secrets.clone()));
+            let (_, has) = key_states(&super::ai_accounts::key_store(app));
             let rows = task_rows(&ai, &defaults, &lists, &has)?;
             check_assignments(&rows)?;
             return to_json(&json!({ "tasks": rows }));

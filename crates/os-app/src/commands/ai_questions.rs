@@ -323,6 +323,21 @@ fn active_errors(defs: &[QuestionDef], id: &str) -> Vec<QuestionFieldError> {
         .collect()
 }
 
+/// Namensregel (AI-030: `name` eindeutig unter allen aktiven Fragen) für eine Frage, die in die Benutzerbibliothek
+/// geschrieben werden soll (`lib` enthält sie schon): Fehler mit Feldangabe `/name`, wenn sie aktiv ist bzw. ihre `id`
+/// schon in `ai.active_questions` steht und eine andere aktive Frage denselben Namen trägt. Gilt für jeden schreibenden
+/// Weg (Speichern, Import „Ersetzen“/„als Kopie“, „Kopieren“, „Bearbeiten“), nicht nur für den Editor (Abnahme D06, B-1).
+/// Der Kern prüft das bei `Library::save_user` nicht (er kennt die aktiven Fragen nicht).
+fn name_errors(lib: &Lib, active: &[String], id: &str) -> Vec<QuestionFieldError> {
+    if !active.iter().any(|a| a == id) {
+        return Vec::new();
+    }
+    active_errors(&lib.active_defs(active), id)
+        .into_iter()
+        .filter(|e| e.field == "/name")
+        .collect()
+}
+
 /// Warnung, wenn `scope.segment` keinem Segment des Profils exakt entspricht (Planhinweis M4.md 4.5, exakter
 /// Vergleich nach 08 AI-020, Nachtrag 28.11.2026, Auslegung 3).
 fn segment_warnings(def: &QuestionDef, segments: &[String]) -> Vec<QuestionWarning> {
@@ -707,6 +722,10 @@ async fn copy(app: &App, ctx: &CallCtx, args: IdArgs) -> Result<Value, CmdError>
         Ok(q) => q.clone(),
         Err(e) => return Ok(json!({ "ok": false, "errors": lib_errors(&e) })),
     };
+    let errors = name_errors(&lib, &p.active, &copy.id);
+    if !errors.is_empty() {
+        return Ok(json!({ "ok": false, "errors": errors }));
+    }
     let mut questions = p.questions.clone();
     upsert(&mut questions, &copy);
     p.store(app, ctx, Some(questions), None).await?;
@@ -721,7 +740,7 @@ async fn edit_copy(app: &App, ctx: &CallCtx, args: IdArgs) -> Result<Value, CmdE
     let mut lib = Lib::build(&p.questions)?;
     if !lib.is_system(&args.id) {
         if lib.raw.iter().any(|r| r.id == args.id) {
-            return Ok(json!({ "id": args.id, "created": false }));
+            return Ok(json!({ "ok": true, "id": args.id, "created": false, "errors": [] }));
         }
         return Err(not_found(&args.id));
     }
@@ -732,11 +751,15 @@ async fn edit_copy(app: &App, ctx: &CallCtx, args: IdArgs) -> Result<Value, CmdE
         .map_err(|e| library_error(&e))?
         .clone();
     if !existed {
+        let errors = name_errors(&lib, &p.active, &copy.id);
+        if !errors.is_empty() {
+            return Ok(json!({ "ok": false, "id": copy.id, "created": false, "errors": errors }));
+        }
         let mut questions = p.questions.clone();
         upsert(&mut questions, &copy);
         p.store(app, ctx, Some(questions), None).await?;
     }
-    Ok(json!({ "id": copy.id, "created": !existed }))
+    Ok(json!({ "ok": true, "id": copy.id, "created": !existed, "errors": [] }))
 }
 
 /// Kennung der Kopie „Bearbeiten“ (nur zum Erkennen einer vorhandenen Kopie; die Kopie selbst legt der Kern an).
@@ -888,6 +911,13 @@ async fn import(app: &App, ctx: &CallCtx, args: ImportArgs) -> Result<ImportResu
             },
         },
     };
+    let errors = name_errors(&lib, &p.active, &saved.id);
+    if !errors.is_empty() {
+        return Ok(ImportResult {
+            errors,
+            ..import_result("invalid", Some(saved.id))
+        });
+    }
     let mut questions = p.questions.clone();
     upsert(&mut questions, &saved);
     p.store(app, ctx, Some(questions), None).await?;

@@ -9,6 +9,8 @@ import { toCmdError } from "../../../ipc/errors";
 import { Button, Select, TextField } from "../../../ui/primitives";
 import { useConfig } from "../../config/frame/context";
 import { aiApi, type Level, type ModelOption, type ModelRef, type TaskRow } from "./api";
+import type { AccountsView } from "./accounts/api";
+import { ModelPicker, UnavailableNotice, useAccountsView } from "./accounts/ModelPicker";
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
@@ -140,8 +142,14 @@ function unassignable(row: TaskRow): ModelOption[] {
   return row.models.filter((m) => !m.assignable);
 }
 
-function TaskLine({ row, setTask, reset }: { row: TaskRow; setTask: (change: Json) => void; reset: () => void }) {
+function TaskLine({ row, setTask, reset, accounts }: { row: TaskRow; setTask: (change: Json) => void; reset: () => void; accounts?: AccountsView | null }) {
   const t = useT();
+  // M4-U03 (K4-59 (a)): Modellwahl mit Suche und Preisspalten, Meldung „nicht mehr verfügbar“ (nur mit Konten-Stand).
+  const pick = (ref: ModelRef) => setTask({ model: ref, fallback: row.model ? row.fallback : row.defaultFallback });
+  const replace = (role: "model" | "fallback", from: ModelRef, to: ModelRef) =>
+    role === "model"
+      ? setTask({ model: to, fallback: row.fallback })
+      : setTask({ model: row.effectiveModel, fallback: row.fallback.map((r) => (refKey(r) === refKey(from) ? to : r)) });
   const r = row.reasoning;
   const warning = warningText(t, row);
   const blocked = unassignable(row);
@@ -158,6 +166,8 @@ function TaskLine({ row, setTask, reset }: { row: TaskRow; setTask: (change: Jso
             else setTask({ model: fromKey(k), fallback: row.model ? row.fallback : row.defaultFallback });
           }}
         />
+        {accounts !== undefined && <ModelPicker row={row} view={accounts} onPick={pick} />}
+        {accounts !== undefined && <UnavailableNotice row={row} view={accounts} onReplace={replace} />}
         {blocked.length > 0 && (
           <p className="os-hint" data-ai-unassignable>
             {t("ai-task-unassignable", { models: blocked.map((m) => `${m.model} (${m.missing.join(", ")})`).join("; ") })}
@@ -202,7 +212,7 @@ function TaskLine({ row, setTask, reset }: { row: TaskRow; setTask: (change: Jso
 }
 
 /** Darstellung der Tabelle (ohne Entwurf; Tests rufen sie mit Fixture-Zeilen auf). */
-export function TaskTableView({ rows, error, onSetTask, onReset }: { rows: TaskRow[] | null; error?: string | null; onSetTask: (task: string, change: Json) => void; onReset: (task: string) => void }) {
+export function TaskTableView({ rows, error, onSetTask, onReset, accounts }: { rows: TaskRow[] | null; error?: string | null; onSetTask: (task: string, change: Json) => void; onReset: (task: string) => void; accounts?: AccountsView | null }) {
   const t = useT();
   return (
     <section aria-labelledby="ai-tasks-heading" data-ai-tasks data-setting-anchor="ai.tasks">
@@ -224,7 +234,7 @@ export function TaskTableView({ rows, error, onSetTask, onReset }: { rows: TaskR
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => <TaskLine key={row.task} row={row} setTask={(c) => onSetTask(row.task, c)} reset={() => onReset(row.task)} />)}
+            {rows.map((row) => <TaskLine key={row.task} row={row} setTask={(c) => onSetTask(row.task, c)} reset={() => onReset(row.task)} accounts={accounts} />)}
           </tbody>
         </table>
         </div>
@@ -251,11 +261,13 @@ export function TaskTable() {
   const { draft } = useConfig();
   const draftAi = draft.get<unknown>("ai");
   const { rows, error } = useRows(draftAi);
+  const accounts = useAccountsView();
   const tasks = obj(obj(draftAi).tasks);
   return (
     <TaskTableView
       rows={rows}
       error={error}
+      accounts={accounts}
       onSetTask={(task, change) => draft.set("ai.tasks", patchTasks(tasks, task, change))}
       onReset={(task) => draft.set("ai.tasks", resetTask(tasks, task))}
     />
