@@ -103,21 +103,63 @@ pub fn export_tab_with_writer_options(
 ) -> Result<Option<ExportFileInfo>, ExportError> {
     crate::pipeline::snapshot(file, || {
         let tabs = tabs::configured_for_file(cfg, file);
-        let canonical = canonical_name(&tabs, cfg, &q.tab, &q.filter)?;
-        let path = out_dir.join(naming::file_name(&canonical, None, format.extension()));
-        crate::pipeline::export_view_with_writer_options(
+        export_tab_with_writer_options_in(
             &tabs,
             file,
             cfg,
             q,
-            &path,
+            out_dir,
             format,
-            &canonical.replace(':', " "),
             preserve_upload_order,
             ctx,
             opts,
         )
     })
+}
+
+/// Wie [`export_tab_with_writer_options`] gegen eine eigene Tab-Liste (M4-D02a-N2: die Kommandozeile übergibt das Register
+/// ihres Schalterstands, `os_analyze::tabs::configured_for_switch`). Der Aufrufer hält den Snapshot.
+#[allow(clippy::too_many_arguments)]
+pub fn export_tab_with_writer_options_in(
+    tabs: &[TabDef],
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    q: &ViewQuery,
+    out_dir: &Path,
+    format: Format,
+    preserve_upload_order: bool,
+    ctx: &mut crate::types::ExportCtx<'_>,
+    opts: &crate::types::WriterOptions,
+) -> Result<Option<ExportFileInfo>, ExportError> {
+    let canonical = canonical_name(tabs, cfg, &q.tab, &q.filter)?;
+    let path = out_dir.join(naming::file_name(&canonical, None, format.extension()));
+    let q = export_query(tabs, q);
+    crate::pipeline::export_view_with_writer_options(
+        tabs,
+        file,
+        cfg,
+        &q,
+        &path,
+        format,
+        &canonical.replace(':', " "),
+        preserve_upload_order,
+        ctx,
+        opts,
+    )
+}
+
+/// Standardspalten des Exports: bei `ColumnSelection::Default` gilt für den Tab „AI Decisions“ die Liste aus
+/// `os_analyze::tabs::ai_decisions::default_export_columns` (mit `<Q> Version`, AI-036; M4-D02a-N2 B-5), sonst unverändert.
+fn export_query(tabs: &[TabDef], q: &ViewQuery) -> ViewQuery {
+    let mut q = q.clone();
+    if matches!(q.columns, os_analyze::views::ColumnSelection::Default) {
+        if let Some(cols) = names::find_tab(tabs, &q.tab)
+            .and_then(os_analyze::tabs::ai_decisions::default_export_columns)
+        {
+            q.columns = os_analyze::views::ColumnSelection::Named(cols);
+        }
+    }
+    q
 }
 
 /// Wie [`export_tab`], gegen eine eigene Tab-Liste.
@@ -158,6 +200,7 @@ pub fn export_tab_in_with_options(
     })?;
     let path = out_dir.join(naming::file_name(&canonical, None, format.extension()));
     let sheet = canonical.replacen(':', " ", 1);
+    let q = &export_query(tabs, q);
     // Existing CLI callers retain ordinary view order; L01/K06 opt into the
     // new upload-order contract through `export_tab_with` / `export_view_with`.
     let cancel = os_model::CancelToken::new();

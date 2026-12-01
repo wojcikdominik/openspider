@@ -90,12 +90,12 @@ test("ohne Schalter KI (Vorschau) erscheint keine KI-Oberfläche, eingeschaltet 
   const nav = settings.getByRole("tablist", { name: "Settings sections" });
   await expect(nav.getByRole("tab").first()).toBeVisible();
   await expect(nav.getByRole("tab", { name: "AI", exact: true })).toHaveCount(0);
-  const toggle = settings.getByRole("switch", { name: "AI (preview)" });
+  const toggle = settings.getByRole("switch", { name: "AI", exact: true });
   await expect(toggle).not.toBeChecked();
 
   // Einschalten in den Einstellungen: wirkt ohne Neustart in beiden Fenstern.
   // React Aria: das Eingabeelement ist visuell versteckt; geklickt wird die sichtbare Beschriftung (wie update.spec.ts).
-  const label = settings.getByText("AI (preview)", { exact: true });
+  const label = settings.getByRole("tabpanel", { name: /^(General|Allgemein)$/ }).getByText("AI", { exact: true });
   await label.click();
   await expect(toggle).toBeChecked();
   await expect(nav.getByRole("tab", { name: "AI", exact: true })).toBeVisible();

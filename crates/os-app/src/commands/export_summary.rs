@@ -137,10 +137,8 @@ async fn run_summary(
             Ok(os_export::pipeline::snapshot(file, || {
                 let meta = file.meta()?;
                 // 05 UI-004, Nachtrag 29.11.2026 (K4-89): nur die sichtbaren Tabs.
-                let tabs = super::ai_preview::visible_tabs(
-                    preview,
-                    os_analyze::tabs::configured_for_file(&cfg, file),
-                );
+                let tabs =
+                    os_analyze::tabs::configured_for_switch(&cfg, Some(file), preview.is_on());
                 let measurement = timeseries::measure(&TableJob {
                     entry_name: "Custom Crawl Overview",
                     tabs: &tabs,
@@ -263,9 +261,10 @@ fn sheets<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResul
                                     skipped: Vec::new(),
                                 };
                                 // 05 UI-004, Nachtrag 29.11.2026 (K4-89): nur die sichtbaren Tabs.
-                                let tabs = super::ai_preview::visible_tabs(
-                                    preview,
-                                    os_analyze::tabs::configured_for_file(&session.config, file),
+                                let tabs = os_analyze::tabs::configured_for_switch(
+                                    &session.config,
+                                    Some(file),
+                                    preview.is_on(),
                                 );
                                 let staged = target_gsheet::stage_batch_in(
                                     &tabs,

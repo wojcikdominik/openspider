@@ -41,7 +41,7 @@ ai-q-delete-text = The question "{ $name }" ({ $id }) is removed from the profil
 ai-q-delete-confirm = Delete
 ai-q-cancel = Cancel
 ai-q-error = Action failed: { $detail }
-ai-q-preview-off = The "AI (Preview)" switch is off.
+ai-q-preview-off = The "AI" switch is off.
 ai-q-unknown = Unknown question: { $id }
 ai-q-read-only-error = System questions are read-only.
 ## Editor

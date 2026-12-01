@@ -1,9 +1,15 @@
-import { AiPlaceholder } from "../AiPlaceholder";
+import { useT } from "../../../i18n";
 import type { AiArea } from "../areas";
+import { DecisionsPanel } from "./DecisionsPanel";
 
-/** Gerüst des KI-Bereichs „KI-Entscheidungen“ (Plan M4 3.3): Leerzustand bis zur Umsetzung durch das Fachpaket. */
+/** Bereich „KI-Entscheidungen“ (M4-D02a): Schwellwerte je Frage, Meldungen des letzten Laufs, Hinweis auf ältere Versionen;
+ * ohne aktive Fragen der Leerzustand (UI-016). */
 function AiDecisions() {
-  return <AiPlaceholder area="decisions" titleKey="ai-decisions-title" state={{ code: "NO_DATA_YET" }} />;
+  const t = useT();
+  return <div className="os-ai-decisions-area" data-ai-area="decisions">
+    <h3 className="os-settings-heading">{t("ai-decisions-title")}</h3>
+    <DecisionsPanel />
+  </div>;
 }
 
 export const area: AiArea = { id: "decisions", titleKey: "ai-decisions-title", Component: AiDecisions };

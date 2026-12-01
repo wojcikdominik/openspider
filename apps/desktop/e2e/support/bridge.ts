@@ -79,11 +79,15 @@ export function bridgeAvailable(): boolean {
   return existsSync(bridgeBinary());
 }
 
-/** Startet die Bridge mit leerem Home und (optional) Fixture; `null`, wenn sie nicht startet (z. B. Stub ohne Laufzeit). */
-export async function startBridge(opts: { fixture?: string; timeoutMs?: number } = {}): Promise<Bridge | null> {
+/**
+ * Startet die Bridge mit leerem Home und (optional) Fixture; `null`, wenn sie nicht startet (z. B. Stub ohne Laufzeit).
+ * Testumgebung (05 UI-004, Nachtrag K4-19): Der Schalter „KI“ ist aus, solange `settings.toml` ihn nicht nennt; `aiDefault`
+ * startet die Bridge wie eine neue Installation (Standard der Einstellung: an).
+ */
+export async function startBridge(opts: { fixture?: string; timeoutMs?: number; aiDefault?: boolean } = {}): Promise<Bridge | null> {
   if (!bridgeAvailable()) return null;
   const home = mkdtempSync(join(tmpdir(), "os-bridge-"));
-  const args = ["--home", home, ...(opts.fixture ? ["--fixture", opts.fixture] : [])];
+  const args = ["--home", home, ...(opts.fixture ? ["--fixture", opts.fixture] : []), ...(opts.aiDefault ? ["--ai-default"] : [])];
   const child: ChildProcess = spawn(bridgeBinary(), args, { stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
   child.stderr?.on("data", (d: Buffer) => { stderr = (stderr + d.toString()).slice(-100_000); process.stderr.write(d); });

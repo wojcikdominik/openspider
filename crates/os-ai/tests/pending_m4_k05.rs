@@ -5,7 +5,8 @@
 //! Aufgelöst durch M4-N01 (Teil 2, Auflagen D1, D2/D6, D3; Regel M4.md E4, Nachtrag 28.11.2026): Platzhalter mit Rumpf
 //! `unimplemented!`, deren Verhalten ein anderer Test mit derselben Spec-ID prüft, sind gelöscht (Ersatztests im Bericht
 //! `docs/plan/M4-reports/n01.md`); die übrigen sind durch echte Läufe über `DecisionRun` gegen ai-mock ersetzt
-//! (Prüfstand der D01-Abnahme, `acceptance_d01_support`). Zwei Platzhalter warten auf ungebaute Pakete.
+//! (Prüfstand der D01-Abnahme, `acceptance_d01_support`). Ein Platzhalter wartet auf ein ungebautes Paket; „Budget erhöhen und fortsetzen“ prüft
+//! M4-D02b in `ai_decisions_run_selection.rs` (Platzhalter nach E4 gelöscht).
 mod acceptance_d01_support;
 
 use acceptance_d01_support as s;
@@ -105,17 +106,6 @@ async fn budget_limits_the_mock_counter_to_two_requests() {
     assert_eq!(bench.count("page-type", "Success"), 2);
     assert_eq!(bench.count("page-type", "Budget exceeded"), 8);
     assert!(bench.logged_cost() < 2 * cost + reservation);
-}
-
-// spec: AI-013
-// Ohne Ersatzweg: „Budget erhöhen und fortsetzen“ ist nicht gebaut – `ai.settingsSet {raiseBudget}` (U01) hebt nur die
-// Grenze, `ai.decisionsRun` (D05) sendet nur offene Einträge (`Selection::Open`); die Schaltfläche und der Weg, der nur
-// `Budget exceeded` neu sendet, gehören M4-D02b (prompt_notes, w5-offene-fragen.md Abschnitt H). Befund im Bericht.
-#[test]
-#[ignore = "wartet auf M4-D02b: Schaltfläche „Budget erhöhen und fortsetzen“ sendet nur Budget exceeded neu"]
-fn raising_the_budget_resends_only_budget_exceeded_entries() {
-    // Nur Einträge mit `Budget exceeded` werden erneut angefragt; erfolgreiche nicht (Mock-Zähler).
-    unimplemented!("M4-U01");
 }
 
 // spec: AI-013 [M4]

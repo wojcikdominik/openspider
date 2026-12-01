@@ -18,6 +18,39 @@ pub struct AiRunArgs {
     /// Budget dieses Laufs in Mikro-USD (AI-013); ohne = Crawl-Budget.
     #[serde(default)]
     pub budget_micro_usd: Option<u64>,
+    /// Welche Einträge der Lauf sendet (M4-D02b); ohne = offene Einträge (`open`). Voranschlag und Lauf zählen
+    /// dieselben Einträge (AI-012).
+    #[serde(default)]
+    pub selection: Option<AiRunSelection>,
+    /// Modell der Decision-Fragen nur für diesen Lauf („Refusals mit anderem Modell erneut versuchen“, AI-038); ohne =
+    /// Modellwahl des Profils (AI-011).
+    #[serde(default)]
+    pub model: Option<AiRunModel>,
+}
+
+/// Auswahl der Einträge eines KI-Laufs (M4-D02b; 08 AI-013, AI-015, AI-020, AI-038).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AiRunSelection {
+    /// Offene Einträge und Einträge ohne Zeile („KI-Analyse starten“, „Neu analysieren“).
+    #[default]
+    Open,
+    /// „Fehlgeschlagene erneut anfragen“: `Error: …`, `Quota exceeded`, `Budget exceeded`.
+    Failed,
+    /// „Budget erhöhen und fortsetzen“: nur `Budget exceeded`.
+    BudgetExceeded,
+    /// „Refusals erneut versuchen“ (umgeht den Cache nur für Refusals) bzw. mit anderem Modell: nur `Refusal`.
+    Refusals,
+}
+
+/// Modell eines Laufs (Schreibweise wie `ai.tasks.<task>.model` im Profil).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRunModel {
+    pub provider: String,
+    pub model: String,
+    /// Endpunkt (`messages`, `responses`, `decisions`, `chat-completions` …).
+    pub endpoint: String,
 }
 
 /// Kostenstand des gemeinsamen `BudgetLedger` für das Statusleistenfeld `Kosten` (UI-013 [M4], AI-013); alle

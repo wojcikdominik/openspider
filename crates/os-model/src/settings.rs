@@ -317,14 +317,36 @@ impl AppSettings {
         settings_dir.join(SETTINGS_FILE)
     }
 
-    /// Lädt `<settings_dir>/settings.toml`; ohne Datei die Standardwerte.
+    /// Lädt `<settings_dir>/settings.toml`; ohne Datei die Standardwerte (Ausnahme: [`Self::without_file`]).
     pub fn load(settings_dir: &Path) -> Result<Self, ModelError> {
         let path = Self::path_in(settings_dir);
         match fs::read_to_string(&path) {
             Ok(text) => Self::from_toml_str(&text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Ok(Self::without_file(settings_dir))
+            }
             Err(e) => Err(ModelError::Config(format!("{}: {e}", path.display()))),
         }
+    }
+
+    /// Liegt neben der fehlenden `settings.toml` eine beiseitegelegte `settings.toml.broken` (die App verschiebt eine
+    /// unlesbare Datei dorthin)? Dann ist die gespeicherte Wahl des Schalters „KI“ unbekannt (05 UI-004, Nachtrag
+    /// 01.12.2026, K4-19; Entscheidung SCHALTER-N2).
+    pub fn broken_aside(settings_dir: &Path) -> bool {
+        let mut broken = Self::path_in(settings_dir).into_os_string();
+        broken.push(".broken");
+        Path::new(&broken).exists()
+    }
+
+    /// Einstellungen ohne `settings.toml`: die Standardwerte; liegt `settings.toml.broken` daneben, ist der Schalter „KI“
+    /// aus ([`Self::broken_aside`]), bis eine lesbare `settings.toml` den Wert nennt. Gilt auf allen Wegen, die über
+    /// [`Self::load`] lesen (CLI, MCP, KI-Warteschlange, Benachrichtigung) und in der App.
+    pub fn without_file(settings_dir: &Path) -> Self {
+        let mut settings = Self::default();
+        if Self::broken_aside(settings_dir) {
+            settings.ai_app.preview_enabled = false;
+        }
+        settings
     }
 
     /// Schreibt die Datei atomar (temporäre Datei, dann Umbenennen).

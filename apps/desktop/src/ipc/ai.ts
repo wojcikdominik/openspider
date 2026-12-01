@@ -19,7 +19,11 @@ export const ai = {
   /** `ai.costBudget` */
   costBudget: (signal?: AbortSignal) => client.invoke<AiCostSnapshot>("ai.costBudget", undefined, signal),
   /** `ai.costLog` */
-  costLog: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.costLog", undefined, signal),
+  costLog: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.costLog", args, signal),
+  /** `ai.cacheImport` */
+  cacheImport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.cacheImport", args, signal),
+  /** `ai.cacheClear` */
+  cacheClear: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.cacheClear", args, signal),
   /** `ai.consentStatus` */
   consentStatus: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.consentStatus", undefined, signal),
   /** `ai.consentGrant` */
@@ -46,6 +50,8 @@ export const ai = {
   semanticRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.semanticRun", args, signal),
   /** `ai.searchRun` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
   searchRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.searchRun", args, signal),
+  /** `ai.runStatus` */
+  runStatus: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.runStatus", undefined, signal),
   /** `ai.suggestPlan` */
   suggestPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestPlan", args, signal),
   /** `ai.suggestDetail` */

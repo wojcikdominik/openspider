@@ -64,10 +64,10 @@ pub fn server(app: &App, settings: McpSettings) -> Result<McpServer, CmdError> {
     });
     ctx.settings = settings;
     ctx.session = Some(std::sync::Arc::new(session::Access(app.downgrade())));
-    // Plan M4 E1 (E-2 b): KI-Werkzeuge nur mit eingeschaltetem Schalter „KI (Vorschau)“.
-    let preview = os_ai::PreviewSwitch::from_settings(&app.settings_snapshot());
+    // 05 UI-004, Nachtrag 29.11.2026 (K4-89; SCHALTER-N3): die Werkzeuge entscheiden bei jedem Aufruf über KI-Daten aus
+    // dem aktuellen Schalter der App (`ai_preview`), nicht aus dem Stand beim Start des Servers.
     Ok(McpServer::new(
-        os_mcp::tools::offered(preview),
+        os_mcp::tools::offered_live(),
         permissions,
         ctx,
     ))

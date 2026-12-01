@@ -1,0 +1,17 @@
+{
+  "previewEnabled": true,
+  "confirmationThreshold": 1000000,
+  "countTokenSample": false,
+  "redactPersonalData": true,
+  "redactionPatterns": [],
+  "systemPrompt": "",
+  "providerEndpoints": {
+    "ollama": {
+      "timeoutSeconds": 300,
+      "concurrentRequests": 1,
+      "baseUrl": null,
+      "useEuEndpoint": false,
+      "euAccountConfirmed": false
+    }
+  }
+}

@@ -407,6 +407,16 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     // M4-D05 (AI-039, AI-032): additive Optionen mit Standard „an“.
     c.ai.auto_run = os_model::config::DefaultOn(false);
     c.ai.store_inputs = os_model::config::DefaultOn(false);
+    // M4-D02a (K4-72): Schwellwerte je Frage-id im Profil.
+    c.ai.thresholds.insert(
+        "page-type".into(),
+        os_model::config::QuestionThresholds {
+            true_at: Some(0.7),
+            uncertain: Some([0.3, 0.6]),
+            low_confidence_below: Some(0.5),
+            below: Some(1.5),
+        },
+    );
     // M4-N01 B16 (AI-070, Nachtrag K4-35): Optionen der Vorschläge im Profil.
     c.ai.suggestions.candidates = 2;
     c.ai.suggestions.repair_rounds = 0;

@@ -21,6 +21,7 @@ async fn client(
     crawls: &Path,
     allow: &str,
 ) -> rmcp::service::RunningService<rmcp::RoleClient, ()> {
+    seed_ai_off(home);
     let transport = TokioChildProcess::new(tokio::process::Command::new(BIN).configure(|cmd| {
         cmd.env("OPENSPIDER_HOME", home)
             .env("OPENSPIDER_SECRET_STORE", "memory")
@@ -221,6 +222,8 @@ async fn exports_match_core_cli_writers_and_obey_path_and_overwrite_protection()
     let out = home.path().join("exports");
     let mut app = AppSettings::default();
     app.export.directory = Some(out.to_string_lossy().into_owned());
+    // Testumgebung (05 UI-004, Nachtrag K4-19; SCHALTER-N2, freigegeben 01.12.2026): Schalter „KI“ ausdrücklich aus.
+    app.ai_app.preview_enabled = false;
     app.save(home.path()).unwrap();
     let mut mcp = McpSettings {
         classes: vec![ToolClass::Read, ToolClass::Write],
@@ -798,4 +801,13 @@ async fn headless_crawl_start_status_stop_resume_permissions_and_safe_overrides(
     );
 
     c.cancel().await.unwrap();
+}
+
+/// Testumgebung (05 UI-004, Nachtrag K4-19): ohne eigene `settings.toml` ist der Schalter „KI“ aus, sofern ein Test
+/// nichts anderes verlangt (der Standard der Einstellung ist ab 1.1 „an“).
+fn seed_ai_off(home: &std::path::Path) {
+    let file = home.join("settings.toml");
+    if !file.exists() {
+        std::fs::write(file, "[ai_app]\npreview_enabled = false\n").unwrap();
+    }
 }

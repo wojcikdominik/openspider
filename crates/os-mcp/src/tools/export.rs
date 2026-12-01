@@ -251,13 +251,6 @@ impl Tool for Export {
                 .to_string(),
             ));
         }
-        let hidden = |tabs: Vec<os_analyze::TabDef>| {
-            if hide_ai {
-                os_analyze::tabs::without_ai(tabs)
-            } else {
-                tabs
-            }
-        };
         let root = export_root(ctx)?;
         let requested = opt_str(&args, "path")?;
         // Validate an explicit destination before generating anything.
@@ -272,7 +265,8 @@ impl Tool for Export {
         {
             Some(
                 os_export::tab_export::canonical_name(
-                    &hidden(os_analyze::tabs::configured(&crawl.cfg)),
+                    // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+                    &os_analyze::tabs::configured_for_switch(&crawl.cfg, None, !hide_ai),
                     &crawl.cfg,
                     tab,
                     filter,
@@ -282,10 +276,8 @@ impl Tool for Export {
         } else {
             None
         };
-        let tab_defs = hidden(os_analyze::tabs::configured_for_file(
-            &crawl.cfg,
-            &crawl.file,
-        ));
+        let tab_defs =
+            os_analyze::tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), !hide_ai);
         let files = match resolved {
             ExportRef::Tab { tab, filter } => {
                 let q = os_analyze::views::ViewQuery::new(&tab, &filter);

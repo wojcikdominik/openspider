@@ -14,6 +14,7 @@ use os_model::budget::CrawlBudgetLedger;
 use os_store::StoreError;
 
 use crate::decisions::exec::RunControl;
+use crate::limits::{Limiter, PauseNotice};
 
 fn key(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
@@ -23,6 +24,15 @@ fn key(path: &Path) -> PathBuf {
 struct Entry {
     runs: Vec<(u64, RunControl)>,
     ledger: Option<(Arc<CrawlBudgetLedger>, usize)>,
+    /// Begrenzungen der laufenden KI-Läufe (Pausen für den Hinweis „<Anbieter> pausiert bis <Uhrzeit> (Rate-Limit)“,
+    /// 08 AI-017; M4-D02b).
+    limiters: Vec<(u64, Arc<Limiter>)>,
+}
+
+impl Entry {
+    fn is_empty(&self) -> bool {
+        self.runs.is_empty() && self.ledger.is_none() && self.limiters.is_empty()
+    }
 }
 
 /// Register aller KI-Läufe dieses Prozesses.
@@ -50,7 +60,26 @@ impl Drop for ControlGuard {
         let mut files = controls().files.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(e) = files.get_mut(&self.path) {
             e.runs.retain(|(id, _)| *id != self.id);
-            if e.runs.is_empty() && e.ledger.is_none() {
+            if e.is_empty() {
+                files.remove(&self.path);
+            }
+        }
+    }
+}
+
+/// Abmeldung einer Begrenzung beim Verwerfen.
+#[must_use]
+pub struct LimiterGuard {
+    path: PathBuf,
+    id: u64,
+}
+
+impl Drop for LimiterGuard {
+    fn drop(&mut self) {
+        let mut files = controls().files.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(e) = files.get_mut(&self.path) {
+            e.limiters.retain(|(id, _)| *id != self.id);
+            if e.is_empty() {
                 files.remove(&self.path);
             }
         }
@@ -80,7 +109,7 @@ impl Drop for LedgerGuard {
                     e.ledger = None;
                 }
             }
-            if e.runs.is_empty() && e.ledger.is_none() {
+            if e.is_empty() {
                 files.remove(&self.path);
             }
         }
@@ -144,6 +173,45 @@ impl ControlRegistry {
             .unwrap_or_else(|p| p.into_inner())
             .get(&key(path))
             .map_or(0, |e| e.runs.len())
+    }
+
+    /// Meldet die Begrenzung eines laufenden KI-Laufs auf `path` an (M4-D02b, 08 AI-017).
+    pub fn register_limiter(&self, path: &Path, limiter: Arc<Limiter>) -> LimiterGuard {
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let path = key(path);
+        self.files
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(path.clone())
+            .or_default()
+            .limiters
+            .push((id, limiter));
+        LimiterGuard { path, id }
+    }
+
+    /// Laufende Pausen der Anbieter in den KI-Läufen auf `path` (Rate-Limit und Schutzschalter; je Anbieter und Grund die
+    /// späteste), für die API-Fortschrittsanzeige (INTEG-007). Header-Pausen, die von der Größe des nächsten Requests
+    /// abhängen, zählen erst, wenn sie auch für einen Request ohne Eingabe gälten.
+    pub fn pauses(&self, path: &Path) -> Vec<PauseNotice> {
+        let limiters: Vec<Arc<Limiter>> = self
+            .files
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&key(path))
+            .map(|e| e.limiters.iter().map(|(_, l)| l.clone()).collect())
+            .unwrap_or_default();
+        let mut out: Vec<PauseNotice> = Vec::new();
+        for notice in limiters.iter().flat_map(|l| l.pauses(0)) {
+            match out
+                .iter_mut()
+                .find(|n| n.provider == notice.provider && n.reason == notice.reason)
+            {
+                Some(n) => n.until_unix_millis = n.until_unix_millis.max(notice.until_unix_millis),
+                None => out.push(notice),
+            }
+        }
+        out.sort_by(|a, b| a.provider.cmp(&b.provider));
+        out
     }
 
     /// Zahl aller laufenden KI-Läufe.

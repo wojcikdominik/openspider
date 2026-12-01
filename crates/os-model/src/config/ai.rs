@@ -22,6 +22,79 @@ pub struct AiConfig {
     /// Option „KI-Eingaben speichern“ (08 AI-032, Nachtrag K4-24; M4-D05): Standard an, wirkt nur mit Schalter
     /// „KI (Vorschau)“; die Engine legt dann je interner HTML-Seite mit Status 200 die aufbereiteten Eingaben ab.
     pub store_inputs: DefaultOn,
+    /// Schwellwerte je Frage-`id` (08 AI-037 „Teil von Profil und Crawl-Datei“, Klärung K4-72; M4-D02a): Vorrang vor
+    /// `thresholds` der Definition, auch für Systemfragen (deren Definition nicht im Profil steht). Fehlende Felder
+    /// gelten aus der Definition bzw. den Standardwerten aus AI-037. Leer wird nicht geschrieben.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub thresholds: BTreeMap<String, QuestionThresholds>,
+}
+
+/// Schwellwerte einer Frage im Profil (08 AI-037; M4-D02a). Jedes Feld ist optional; ein fehlendes Feld lässt den Wert
+/// der Definition bzw. den Standardwert gelten.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct QuestionThresholds {
+    /// `predicate`: `<Q> = true` bei Wahrscheinlichkeit ≥ `true_at` (Standard 0,5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub true_at: Option<f64>,
+    /// `predicate`: Unsicherheitsband `[von, bis)` (Standard `[0.35, 0.65]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uncertain: Option<[f64; 2]>,
+    /// `choice` (und `score`): `Low Confidence` bei Konfidenz < Wert (Standard 0,6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub low_confidence_below: Option<f64>,
+    /// `score`: Filter `Below Threshold` bei Score < Wert (ohne Wert kein Filter).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub below: Option<f64>,
+}
+
+impl AiConfig {
+    /// Prüfung der Schwellwerte je Frage (08 AI-037; Klärung K4-103, Entscheidung des Orchestrators 01.12.2026; M4-D02a-N2
+    /// B-6): `true_at`, die Grenzen von `uncertain` und `low_confidence_below` sind Zahlen von 0 bis 1 (einschließlich), das
+    /// Band braucht `von ≤ bis`; `below` ist eine Score-Grenze (Level-Index, AI-052 z. B. 1,5) und muss eine endliche Zahl
+    /// ≥ 0 sein. Je Verstoß Feldpfad (`ai.thresholds.<id>.<feld>`) und Meldung (deutsch).
+    pub fn threshold_issues(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let unit = |v: f64| v.is_finite() && (0.0..=1.0).contains(&v);
+        for (id, t) in &self.thresholds {
+            let path = |field: &str| format!("ai.thresholds.{id}.{field}");
+            if let Some(v) = t.true_at {
+                if !unit(v) {
+                    out.push((
+                        path("true_at"),
+                        format!("muss zwischen 0 und 1 liegen (ist {v})"),
+                    ));
+                }
+            }
+            if let Some([lo, hi]) = t.uncertain {
+                if !unit(lo) || !unit(hi) {
+                    out.push((
+                        path("uncertain"),
+                        format!("Grenzen müssen zwischen 0 und 1 liegen (ist [{lo}, {hi}])"),
+                    ));
+                } else if lo > hi {
+                    out.push((
+                        path("uncertain"),
+                        format!("„von“ darf nicht größer als „bis“ sein (ist [{lo}, {hi}])"),
+                    ));
+                }
+            }
+            if let Some(v) = t.low_confidence_below {
+                if !unit(v) {
+                    out.push((
+                        path("low_confidence_below"),
+                        format!("muss zwischen 0 und 1 liegen (ist {v})"),
+                    ));
+                }
+            }
+            if let Some(v) = t.below {
+                if !(v.is_finite() && v >= 0.0) {
+                    out.push((path("below"), format!("muss eine Zahl ≥ 0 sein (ist {v})")));
+                }
+            }
+        }
+        out
+    }
 }
 
 /// Wahrheitswert mit Standard „an“ (für additive Profiloptionen, deren Standard nicht `false` ist; M4-D05).
@@ -241,7 +314,9 @@ pub struct EmbeddingPairRule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct AiAppSettings {
-    /// Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b): Standard aus; aus = kein KI-Request, kein KI-Schritt.
+    /// Schalter „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-19; bis 1.0.x „KI (Vorschau)“, Plan M4 E-2 b): Standard an,
+    /// auch wenn die Datei den Schlüssel nicht nennt; eine gespeicherte Einstellung „aus“ bleibt aus. Aus = nichts von der
+    /// KI sichtbar, kein KI-Request, kein KI-Schritt. Der Name bleibt, damit vorhandene Einstellungsdateien gültig bleiben.
     pub preview_enabled: bool,
     pub confirmation_threshold: MicroUsd,
     pub count_token_sample: bool,
@@ -253,7 +328,7 @@ pub struct AiAppSettings {
 impl Default for AiAppSettings {
     fn default() -> Self {
         Self {
-            preview_enabled: false,
+            preview_enabled: Self::SWITCH_DEFAULT,
             confirmation_threshold: MicroUsd(1_000_000),
             count_token_sample: false,
             redact_personal_data: true,
@@ -268,6 +343,34 @@ impl Default for AiAppSettings {
                 },
             )]),
         }
+    }
+}
+impl AiAppSettings {
+    /// Standard des Schalters „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-19): an. Einzige Quelle des Standards; alle
+    /// Leser (App, CLI, MCP, Benachrichtigung) gehen über [`AiAppSettings::default`] bzw. das Laden der Einstellungen.
+    pub const SWITCH_DEFAULT: bool = true;
+
+    /// Nennt der Text einer `settings.toml` den Schalter ausdrücklich (`[ai_app] preview_enabled`)? Fehlt er, gilt
+    /// [`Self::SWITCH_DEFAULT`]. Unlesbarer Text: `false`. Für Testumgebungen, die den Schalter nur dann ausdrücklich
+    /// auf „aus“ setzen, wenn ein Test ihn nicht selbst gespeichert hat (K4-19).
+    pub fn switch_stored_in(settings_toml: &str) -> bool {
+        #[derive(Deserialize)]
+        struct Probe {
+            ai_app: Option<ProbeAi>,
+        }
+        #[derive(Deserialize)]
+        struct ProbeAi {
+            preview_enabled: Option<bool>,
+        }
+        toml::from_str::<Probe>(
+            settings_toml
+                .strip_prefix('\u{feff}')
+                .unwrap_or(settings_toml),
+        )
+        .ok()
+        .and_then(|p| p.ai_app)
+        .and_then(|a| a.preview_enabled)
+        .is_some()
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -329,24 +432,91 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
         assert!(AiAppSettings::default().redact_personal_data);
     }
     // spec: AI-001
-    // Plan M4 E1 (E-2 b): Schalter „KI (Vorschau)“ ist Standard aus und bleibt beim Speichern erhalten.
+    // spec: UI-004 [M4]
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher Plan M4 E-2 b „Standard aus“): Schalter „KI“ ist Standard an, auch in
+    // einer Datei von 1.0.x ohne den Schlüssel, und bleibt beim Speichern erhalten.
     #[test]
-    fn preview_switch_defaults_off_and_roundtrips_in_app_settings() {
+    fn preview_switch_defaults_on_and_roundtrips_in_app_settings() {
         use crate::settings::AppSettings;
         let defaults = AppSettings::default();
-        assert!(!defaults.ai_app.preview_enabled);
+        assert!(defaults.ai_app.preview_enabled);
         let legacy = AppSettings::from_toml_str("[general]\nlanguage = \"en\"\n").unwrap();
-        assert!(!legacy.ai_app.preview_enabled);
-        let mut on = AppSettings::default();
-        on.ai_app.preview_enabled = true;
-        let text = on.to_toml_string().unwrap();
-        assert!(text.contains("preview_enabled = true"));
+        assert!(legacy.ai_app.preview_enabled);
+        let mut off = AppSettings::default();
+        off.ai_app.preview_enabled = false;
+        let text = off.to_toml_string().unwrap();
+        assert!(text.contains("preview_enabled = false"));
         assert!(
-            AppSettings::from_toml_str(&text)
+            !AppSettings::from_toml_str(&text)
                 .unwrap()
                 .ai_app
                 .preview_enabled
         );
+    }
+    // spec: UI-004 [M4]
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-19), zweites Kriterium: Fixtures `tests/fixtures/ai/k4-19/` – Einstellungsdatei
+    // einer 1.0.x-Installation ohne den Schlüssel → an; Datei mit gespeichertem „aus“ → aus; der interne Name bleibt.
+    #[test]
+    fn a_1_0_settings_file_without_the_key_turns_the_switch_on_and_a_stored_off_stays_off() {
+        use crate::settings::AppSettings;
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ai/k4-19");
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        let legacy = read("settings-1.0.x.toml");
+        let stored_off = read("settings-stored-off.toml");
+        assert!(!legacy.contains("preview_enabled"), "{legacy}");
+        assert!(!AiAppSettings::switch_stored_in(&legacy));
+        let upgraded = AppSettings::from_toml_str(&legacy).unwrap();
+        assert!(upgraded.ai_app.preview_enabled);
+        assert_eq!(upgraded.general.language, crate::UiLanguage::De);
+        assert!(AiAppSettings::switch_stored_in(&stored_off));
+        let off = AppSettings::from_toml_str(&stored_off).unwrap();
+        assert!(!off.ai_app.preview_enabled);
+        // Speichern einer aktualisierten Datei schreibt den Schalter unter demselben Namen; „aus“ bleibt aus.
+        let again = AppSettings::from_toml_str(&off.to_toml_string().unwrap()).unwrap();
+        assert!(!again.ai_app.preview_enabled);
+        assert!(upgraded
+            .to_toml_string()
+            .unwrap()
+            .contains("preview_enabled = true"));
+        assert!(!AiAppSettings::switch_stored_in("das ist [ kein TOML"));
+        assert!(!AiAppSettings::switch_stored_in(
+            "[ai_app]\nsystem_prompt = \"x\"\n"
+        ));
+        assert!(AiAppSettings::switch_stored_in(
+            "\u{feff}[ai_app]\npreview_enabled = true\n"
+        ));
+    }
+    // spec: UI-004 [M4]
+    // Nachtrag 01.12.2026 (Entscheidung des Orchestrators, SCHALTER-N2): Liegt neben der fehlenden `settings.toml` eine
+    // beiseitegelegte `settings.toml.broken`, ist der Schalter „KI“ aus (alles andere Standard); sobald wieder eine
+    // lesbare `settings.toml` existiert, gilt deren Wert. Ohne `.broken` gilt der Standard (an).
+    #[test]
+    fn a_settings_file_set_aside_as_broken_turns_the_switch_off_until_a_readable_file_names_it() {
+        use crate::settings::AppSettings;
+        let dir =
+            std::env::temp_dir().join(format!("os-model-k4-19-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(AppSettings::load(&dir).unwrap().ai_app.preview_enabled);
+        std::fs::write(dir.join("settings.toml.broken"), "[ai_app\n").unwrap();
+        let aside = AppSettings::load(&dir).unwrap();
+        assert!(!aside.ai_app.preview_enabled);
+        let mut expected = AppSettings::default();
+        expected.ai_app.preview_enabled = false;
+        assert_eq!(aside, expected, "alles andere Standard");
+        std::fs::write(dir.join("settings.toml"), "[general]\nlanguage = \"de\"\n").unwrap();
+        assert!(
+            AppSettings::load(&dir).unwrap().ai_app.preview_enabled,
+            "lesbare Datei ohne Schlüssel"
+        );
+        std::fs::write(
+            dir.join("settings.toml"),
+            "[ai_app]\npreview_enabled = false\n",
+        )
+        .unwrap();
+        assert!(!AppSettings::load(&dir).unwrap().ai_app.preview_enabled);
+        let _ = std::fs::remove_dir_all(&dir);
     }
     // spec: AI-013
     #[test]
@@ -371,5 +541,86 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
         assert!(upgraded.contains("[ai]"));
         assert!(upgraded.contains("[embeddings]"));
         assert_eq!(CrawlConfig::load_str(&upgraded).unwrap().config, old);
+    }
+
+    // spec: AI-037 [M4]
+    // K4-103 (M4-D02a-N2): Schwellwerte 0–1 einschließlich, Band „von ≤ bis“; ungültige Werte → Feldfehler am Feld,
+    // gültige Grenzwerte (0, 1, gleiches Band) ohne Fehler.
+    #[test]
+    fn invalid_thresholds_are_field_errors() {
+        let mut cfg = CrawlConfig::default();
+        let set = |cfg: &mut CrawlConfig, t: QuestionThresholds| {
+            cfg.ai.thresholds.insert("q".into(), t);
+        };
+        set(
+            &mut cfg,
+            QuestionThresholds {
+                true_at: Some(1.0),
+                uncertain: Some([0.0, 0.0]),
+                low_confidence_below: Some(0.0),
+                below: Some(1.5),
+            },
+        );
+        assert!(cfg.ai.threshold_issues().is_empty());
+        assert!(!cfg
+            .validate()
+            .errors
+            .iter()
+            .any(|e| e.path.starts_with("ai.thresholds")));
+        for (t, field) in [
+            (
+                QuestionThresholds {
+                    true_at: Some(1.5),
+                    ..Default::default()
+                },
+                "true_at",
+            ),
+            (
+                QuestionThresholds {
+                    true_at: Some(-0.1),
+                    ..Default::default()
+                },
+                "true_at",
+            ),
+            (
+                QuestionThresholds {
+                    uncertain: Some([0.7, 0.3]),
+                    ..Default::default()
+                },
+                "uncertain",
+            ),
+            (
+                QuestionThresholds {
+                    uncertain: Some([0.2, 1.2]),
+                    ..Default::default()
+                },
+                "uncertain",
+            ),
+            (
+                QuestionThresholds {
+                    low_confidence_below: Some(2.0),
+                    ..Default::default()
+                },
+                "low_confidence_below",
+            ),
+            (
+                QuestionThresholds {
+                    below: Some(-1.0),
+                    ..Default::default()
+                },
+                "below",
+            ),
+        ] {
+            set(&mut cfg, t);
+            let report = cfg.validate();
+            assert!(
+                report
+                    .errors
+                    .iter()
+                    .any(|e| e.path == format!("ai.thresholds.q.{field}")),
+                "{field}: {:?}",
+                report.errors
+            );
+        }
     }
 }

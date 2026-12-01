@@ -230,6 +230,8 @@ impl Planner {
         planner.secrets.set("mail/fixture", "unused");
         let mut settings = os_model::settings::AppSettings::default();
         settings.network.proxy.mode = os_model::ProxyMode::None;
+        // Testumgebung (05 UI-004, Nachtrag K4-19): Schalter „KI“ aus, sofern ein Test nichts anderes verlangt.
+        settings.ai_app.preview_enabled = false;
         settings.save(&planner.ctx().paths.settings).unwrap();
         save_account(&planner.ctx().paths.settings, mock);
         planner

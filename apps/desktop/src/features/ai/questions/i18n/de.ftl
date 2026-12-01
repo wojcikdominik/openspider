@@ -41,7 +41,7 @@ ai-q-delete-text = Die Frage „{ $name }“ ({ $id }) wird aus dem Profil entfe
 ai-q-delete-confirm = Löschen
 ai-q-cancel = Abbrechen
 ai-q-error = Aktion fehlgeschlagen: { $detail }
-ai-q-preview-off = Der Schalter „KI (Vorschau)“ ist aus.
+ai-q-preview-off = Der Schalter „KI“ ist aus.
 ai-q-unknown = Unbekannte Frage: { $id }
 ai-q-read-only-error = Systemfragen sind schreibgeschützt.
 ## Editor
