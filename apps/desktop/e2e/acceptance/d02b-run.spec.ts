@@ -43,6 +43,8 @@ const runBar = (page: Page) => page.getByRole("region", { name: "AI run" });
 // spec: AI-012 [M4]
 // spec: AI-020 [M4]
 test("KI-Analyse starten: während des Crawls gesperrt, danach aktiv; Abbrechen im Kostenvoranschlag startet nichts, Starten startet; Stoppen beendet", async ({ alpha }) => {
+  // Crawl mit 2 URL/s, danach ein KI-Lauf gegen einen geschlossenen Port (Wiederholungen nach INTEG-005): großzügige Obergrenze.
+  test.setTimeout(300_000);
   const { page } = alpha;
   await alpha.open();
   await aiSwitch(alpha, true, 1);
