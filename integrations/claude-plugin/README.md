@@ -16,10 +16,11 @@ The plugin contains:
 
 ## Requirements
 
-- **OpenSpider 1.0 or later**, installed from
+- **OpenSpider 1.0.3 or later**, installed from
   [GitHub Releases](https://github.com/wojcikdominik/openspider/releases/latest) or
   [openspider.de](https://openspider.de): macOS DMG or Homebrew cask, Windows setup or MSI.
-  The plugin does not install OpenSpider and does not download anything.
+  The plugin does not install OpenSpider and does not download anything. OpenSpider is a
+  separate program; the plugin only starts the copy you installed.
 - **Node.js 22 or later** (`node` on PATH) to run the launcher.
 - A Claude app that runs local MCP servers: **Claude Code** (macOS, Windows, Linux with
   the OpenSpider CLI) and **Cowork when the session runs on your computer**. In Claude
@@ -29,7 +30,11 @@ The plugin contains:
 ## Setup
 
 1. Install OpenSpider (no further setup in the app is needed for reading crawls).
-2. Install this plugin and restart Claude (or reload plugins).
+2. Install this plugin, then restart Claude (or run `/reload-plugins` in Claude Code):
+   - from Anthropic's plugin directory: **Customize > Plugins** in Claude, or in Claude Code
+     `/plugin install openspider@claude-plugins-official`;
+   - from a checkout of the OpenSpider repository: `claude plugin marketplace add ./integrations`,
+     then `claude plugin install openspider@openspider-marketplace`.
 3. Ask, for example: "List my OpenSpider crawls", "Audit my latest crawl of
    example.com", "What should I fix first?", "Compare the last two crawls".
 
@@ -55,16 +60,26 @@ decide what Claude may do. Out of the box only **read** tools are enabled. Crawl
 (`start_crawl`, `crawl_status`, `pause_crawl`, `resume_crawl`, `stop_crawl`) appear only
 after you tick "Agent may start crawls" in OpenSpider's MCP menu (or add `crawl` to
 `classes` in OpenSpider's `mcp.toml`). Export (`write`) and paid provider calls (`cost`)
-need their own classes, which the plugin's skills do not use. The plugin never changes
-these settings. Private and local network targets stay blocked unless you allow them
-in OpenSpider.
+need their own classes, which the plugin's skills do not use. With every class enabled the
+server offers 17 tools. OpenSpider's AI switch only decides whether AI columns, tabs and issues
+appear in the crawl data the tools return; it adds no tools. The plugin never changes these
+settings. Private and local network
+targets stay blocked unless you allow them in OpenSpider.
+
+Every tool declares MCP annotations, so Claude can tell what a call does before it runs:
+reading tools (including `crawl_status`) are marked read-only; `stop_crawl` is marked
+destructive because a stopped crawl cannot be resumed. From OpenSpider 1.1, tools that can
+contact other servers (`start_crawl`, `resume_crawl`, paid provider calls) are also marked as
+open-world. `export` writes new files and never overwrites one.
 
 ## What this plugin runs, sends and fetches
 
 - **Runs:** `node scripts/launch.mjs`, which starts the installed program as
   `openspider mcp` (MCP over STDIO, no shell, no extra arguments) and passes its
-  input and output through. The launcher only checks whether files exist at the paths
-  listed above; it opens no network connection and writes no files.
+  input and output through. The launcher is readable JavaScript using only Node.js
+  standard modules; it only checks whether files exist at the paths listed above, opens
+  no network connection and writes no files. The plugin contains no hooks, no
+  executables and no package dependencies.
 - **Reads:** the OpenSpider MCP server reads your saved crawl files (`.ospider`) from
   OpenSpider's data folder and its settings (`mcp.toml`, crawl profiles).
 - **Fetches:** only when crawl tools are enabled and Claude calls `start_crawl` or
