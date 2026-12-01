@@ -1,0 +1,11 @@
+# K4-19 (05 UI-004, Nachtrag 01.12.2026): App-Einstellungen einer 1.0.x-Installation – ohne Abschnitt [ai_app] und
+# ohne den Schlüssel des Schalters „KI“. Nach der Aktualisierung gilt der Standard: an.
+schema_version = 1
+
+[general]
+language = "de"
+notifications = true
+
+[appearance]
+theme = "system"
+zoom_pct = 100

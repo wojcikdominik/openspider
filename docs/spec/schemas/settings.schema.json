@@ -22,7 +22,7 @@
       "default": {
         "confirmation_threshold": 1000000,
         "count_token_sample": false,
-        "preview_enabled": false,
+        "preview_enabled": true,
         "provider_endpoints": {
           "ollama": {
             "base_url": null,
@@ -200,9 +200,9 @@
           "default": false
         },
         "preview_enabled": {
-          "description": "Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b): Standard aus; aus = kein KI-Request, kein KI-Schritt.",
+          "description": "Schalter „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-19; bis 1.0.x „KI (Vorschau)“, Plan M4 E-2 b): Standard an,\nauch wenn die Datei den Schlüssel nicht nennt; eine gespeicherte Einstellung „aus“ bleibt aus. Aus = nichts von der\nKI sichtbar, kein KI-Request, kein KI-Schritt. Der Name bleibt, damit vorhandene Einstellungsdateien gültig bleiben.",
           "type": "boolean",
-          "default": false
+          "default": true
         },
         "provider_endpoints": {
           "type": "object",
