@@ -894,12 +894,14 @@ pub async fn finish_connect(app: &App, provider: &str, limit: Duration) {
     }
 }
 
-/// Mindestlänge eines Teilstücks eines Schlüssels, das in Anbietertexten maskiert wird (länger als die vier sichtbaren
-/// Zeichen der Maske nach INTEG-002, kürzer als jede übliche Schlüssellänge).
-pub const SCRUB_MIN_RUN: usize = 8;
+/// Mindestlänge eines Teilstücks eines Schlüssels, das in Anbietertexten maskiert wird (Kernregel
+/// [`os_ai::keys::REDACT_MIN_RUN`], K4-102).
+pub const SCRUB_MIN_RUN: usize = os_ai::keys::REDACT_MIN_RUN;
 
-/// Maskiert Schlüssel in Texten des Anbieters (AI-009, INTEG-002: der Schlüssel wird nie angezeigt): den ganzen Schlüssel,
-/// seine URL-kodierte Form und jedes Teilstück ab [`SCRUB_MIN_RUN`] Zeichen werden durch die Maske `••••••••abcd` ersetzt.
+/// Maskiert Schlüssel in Texten des Anbieters (AI-009, INTEG-002: der Schlüssel wird nie angezeigt): je bekanntem
+/// Schlüssel über die Kernfunktion [`os_ai::keys::redact_key`] (ganz, URL-kodiert, jedes Teilstück ab
+/// [`SCRUB_MIN_RUN`] Zeichen → Maske `••••••••abcd`). Seit K4-102 maskieren schon die Adapter; diese Stelle bleibt als
+/// zweite Sicherung für alle Schlüssel, die die App kennt.
 pub struct KeyScrubber {
     keys: Vec<ApiKeySecret>,
 }
@@ -912,7 +914,8 @@ impl std::fmt::Debug for KeyScrubber {
     }
 }
 
-/// Prozentkodierung aller Zeichen außer `A-Z a-z 0-9 - . _ ~` (RFC 3986, „unreserved“).
+/// Prozentkodierung aller Zeichen außer `A-Z a-z 0-9 - . _ ~` (RFC 3986, „unreserved“); nur noch für den Modultest.
+#[cfg(test)]
 fn percent_encoded(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
@@ -943,16 +946,9 @@ impl KeyScrubber {
 
     /// Text ohne Schlüssel.
     pub fn text(&self, text: &str) -> String {
-        let mut out = text.to_string();
-        for key in &self.keys {
-            let mask = key.masked();
-            let plain = key.expose().to_string();
-            let encoded = percent_encoded(&plain);
-            for form in [plain, encoded] {
-                out = mask_runs(&out, &form, &mask);
-            }
-        }
-        out
+        self.keys.iter().fold(text.to_string(), |out, key| {
+            os_ai::keys::redact_key(&out, key.expose())
+        })
     }
 
     /// Fehler ohne Schlüssel (Meldung des Anbieters).
@@ -968,36 +964,6 @@ impl KeyScrubber {
             other => other,
         }
     }
-}
-
-/// Ersetzt in `text` jede Folge, die mit einem Teilstück von `secret` aus mindestens [`SCRUB_MIN_RUN`] Zeichen
-/// übereinstimmt (längste zuerst), durch `mask`.
-fn mask_runs(text: &str, secret: &str, mask: &str) -> String {
-    let t: Vec<char> = text.chars().collect();
-    let k: Vec<char> = secret.chars().collect();
-    if k.len() < SCRUB_MIN_RUN {
-        return text.replace(secret, mask);
-    }
-    let mut out = String::new();
-    let mut i = 0;
-    while i < t.len() {
-        let mut best = 0;
-        for j in 0..k.len() {
-            let mut n = 0;
-            while i + n < t.len() && j + n < k.len() && t[i + n] == k[j + n] {
-                n += 1;
-            }
-            best = best.max(n);
-        }
-        if best >= SCRUB_MIN_RUN {
-            out.push_str(mask);
-            i += best;
-        } else {
-            out.push(t[i]);
-            i += 1;
-        }
-    }
-    out
 }
 
 /// „Trennen“: `Verbunden`/`Fehler` → `Nicht verbunden`; die Live-Liste des Anbieters entfällt.
