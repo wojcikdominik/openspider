@@ -1,4 +1,8 @@
-.os-ai-decisions-host { display:flex; flex-direction:column; gap:var(--os-size-8); padding:var(--os-size-8); overflow:auto; }
+/* D02-INT1: tab-eigener Bereich rechts neben dem Raster (wie „KI-Suche“, M4-S02) mit fester Breite und eigenem Scrollen.
+   Ohne Breite nahm der Bereich in der Flex-Zeile seine Inhaltsbreite ein (Leiste „KI-Lauf“, Schwellwerte, Verteilungen)
+   und drückte das Raster bis auf null zusammen – Klicks in die ersten Zeilen landeten im Bereich. Höchstens die Hälfte der
+   Fläche, damit die Tabelle auch in schmalen Fenstern bedienbar bleibt. */
+.os-ai-decisions-host { flex:0 1 var(--os-size-640); max-width:50%; min-width:0; height:100%; box-sizing:border-box; display:flex; flex-direction:column; gap:var(--os-size-8); padding:var(--os-size-8); overflow:auto; border-left:var(--os-line) solid var(--os-border-strong); }
 .os-ai-decisions { display:flex; flex-direction:column; gap:var(--os-size-8); }
 .os-ai-decisions-question { border:var(--os-line) solid var(--os-border); border-radius:var(--os-radius); padding:var(--os-size-8); }
 .os-ai-decisions-threshold { display:grid; grid-template-columns:minmax(var(--os-size-120), 1fr) minmax(var(--os-size-96), 2fr) var(--os-size-88); gap:var(--os-size-8); align-items:center; }
