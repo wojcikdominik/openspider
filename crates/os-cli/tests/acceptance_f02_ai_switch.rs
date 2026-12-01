@@ -230,30 +230,25 @@ fn normalized(answer: &Value, name: &str) -> String {
 
 // spec: AGENT-030
 // acceptance: independent
-// `openspider mcp --allow cost`: Schalter aus → keines der vier KI-Werkzeuge in `tools/list`, übrige Werkzeuge wie
-// bei Schalter an; Schalter an → alle vier.
+// spec: AGENT-042
+// spec: UI-004 [M4]
+// `openspider mcp --allow cost`: PLUGIN-N1 (umgestellt) – die vier KI-Werkzeuge sind Platzhalter und stehen in
+// keiner Schalterstellung in `tools/list`; die Liste ist bei Schalter an und aus dieselbe.
 #[test]
-fn openspider_mcp_follows_the_switch_in_tools_list() {
+fn openspider_mcp_lists_the_same_tools_in_both_switch_positions() {
     let on = tool_names(&mcp_session(&env_with(true), &["--allow", "cost"], &[])[&2]);
     let off = tool_names(&mcp_session(&env_with(false), &["--allow", "cost"], &[])[&2]);
     for tool in AI_TOOLS {
         assert!(
-            on.iter().any(|n| n == tool),
-            "{tool} fehlt bei Schalter an: {on:?}"
+            !on.iter().any(|n| n == tool),
+            "{tool} bei Schalter an: {on:?}"
         );
         assert!(
             !off.iter().any(|n| n == tool),
             "{tool} bei Schalter aus: {off:?}"
         );
     }
-    let mut expected: Vec<String> = on
-        .into_iter()
-        .filter(|n| !AI_TOOLS.contains(&n.as_str()))
-        .collect();
-    let mut got = off;
-    expected.sort();
-    got.sort();
-    assert_eq!(got, expected, "übrige Werkzeuge müssen unverändert bleiben");
+    assert_eq!(on, off, "Werkzeugliste hängt vom Schalter ab");
 }
 
 // spec: AGENT-030

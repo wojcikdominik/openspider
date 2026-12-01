@@ -78,8 +78,9 @@ async fn every_tool_in_tools_list_carries_title_read_only_and_destructive_hints(
     ];
     let client = connect(server(all, dir.path())).await;
     let listed = client.list_all_tools().await.unwrap();
-    // Volle Freigabe, Schalter „KI (Vorschau)“ ein (`tools::all`): alle Werkzeuge, auch die KI-Werkzeuge.
-    assert_eq!(listed.len(), tools::all().len());
+    // Volle Freigabe, alle registrierten Werkzeuge (`tools::all`): der Server nimmt nur verfügbare auf, die
+    // Platzhalter (PLUGIN-N1) nicht – also genau die angebotenen bei Schalter an.
+    assert_eq!(listed.len(), tools::offered(os_ai::PreviewSwitch::ON).len());
     for tool in &listed {
         let wire = serde_json::to_value(tool).unwrap();
         let a = &wire["annotations"];
@@ -185,7 +186,7 @@ async fn tool_and_parameter_descriptions_in_tools_list_are_english() {
     ];
     let client = connect(server(all, dir.path())).await;
     let listed = client.list_all_tools().await.unwrap();
-    assert_eq!(listed.len(), tools::all().len());
+    assert_eq!(listed.len(), tools::offered(os_ai::PreviewSwitch::ON).len());
     let mut checked = 0;
     for tool in &listed {
         let description = tool.description.as_deref().unwrap_or_default();
@@ -219,7 +220,7 @@ async fn tool_and_parameter_descriptions_in_tools_list_are_english() {
 /// - verändert Zustand: startet/steuert Crawls, schreibt Dateien oder löst Anbieteraufrufe aus;
 /// - kann zerstören: beendet, löscht oder überschreibt unwiderruflich (`stop_crawl`; `export` überschreibt nie);
 /// - wirkt nach außen: kann Anfragen an fremde Server senden (Crawl, Linkmetrik-/KI-Anbieter) → `openWorldHint`.
-const CLASSIFICATION: [(&str, bool, bool, bool, bool); 21] = [
+const CLASSIFICATION: [(&str, bool, bool, bool, bool); 17] = [
     ("list_crawls", true, false, false, false),
     ("crawl_overview", true, false, false, false),
     ("query_urls", true, false, false, false),
@@ -237,10 +238,12 @@ const CLASSIFICATION: [(&str, bool, bool, bool, bool); 21] = [
     ("stop_crawl", false, true, true, false),
     ("export", false, true, false, false),
     ("fetch_link_metrics", false, true, false, true),
-    ("run_decisions", false, true, false, true),
-    ("suggest_metadata", false, true, false, true),
-    ("redirect_mapping", false, true, false, true),
-    ("internal_link_suggestions", false, true, false, true),
+    // PLUGIN-N1: Die vier KI-Werkzeuge sind Platzhalter und werden nicht angeboten. Eingeordnet sind sie wie
+    // `fetch_link_metrics` (V, A; `tools::HINTS`), sobald M4-C02 sie einschaltet, kommen sie hier wieder hinein:
+    // ("run_decisions", false, true, false, true),
+    // ("suggest_metadata", false, true, false, true),
+    // ("redirect_mapping", false, true, false, true),
+    // ("internal_link_suggestions", false, true, false, true),
 ];
 
 /// Server mit allen Klassen und den Werkzeugen, die er bei der Schalterstellung `preview` anbietet.
@@ -271,9 +274,13 @@ fn offered_server(preview: os_ai::PreviewSwitch, dir: &std::path::Path) -> McpSe
 async fn annotations_follow_the_classification_table_in_both_switch_positions() {
     let mut names: Vec<&str> = CLASSIFICATION.iter().map(|row| row.0).collect();
     names.sort_unstable();
-    let mut registered: Vec<&str> = tools::all().iter().map(|t| t.name()).collect();
+    let mut registered: Vec<&str> = tools::all()
+        .iter()
+        .filter(|t| t.available())
+        .map(|t| t.name())
+        .collect();
     registered.sort_unstable();
-    assert_eq!(names, registered, "Tabelle ≠ tools::all()");
+    assert_eq!(names, registered, "Tabelle ≠ verfügbare Werkzeuge");
 
     let mut seen = std::collections::BTreeMap::new();
     for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
@@ -366,4 +373,86 @@ async fn descriptions_are_english_without_internal_ids_in_both_switch_positions(
         }
         client.cancel().await.unwrap();
     }
+}
+
+/// Die 17 angebotenen Werkzeuge (wie OpenSpider 1.0.4), in beiden Stellungen des KI-Schalters.
+const OFFERED: [&str; 17] = [
+    "fetch_link_metrics",
+    "compare_crawls",
+    "list_crawls",
+    "crawl_overview",
+    "query_urls",
+    "url_details",
+    "list_issues",
+    "sql_query",
+    "start_crawl",
+    "crawl_status",
+    "pause_crawl",
+    "stop_crawl",
+    "resume_crawl",
+    "export",
+    "list_catalog",
+    "url_content",
+    "url_screenshot",
+];
+
+/// Antwort auf einen Aufruf als Text, der Werkzeugname durch einen Platzhalter ersetzt.
+async fn normalized_call(client: &RunningService<RoleClient, ()>, name: &str) -> String {
+    let params = rmcp::model::CallToolRequestParams::new(name.to_owned()).with_arguments(
+        serde_json::json!({"crawl_id": "x", "confirm": true})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    match client.call_tool(params).await {
+        Ok(result) => serde_json::to_string(&result).unwrap(),
+        Err(e) => e.to_string(),
+    }
+    .replace(name, "<TOOL>")
+}
+
+// spec: AGENT-042
+// spec: UI-004 [M4]
+// spec: AGENT-030
+// PLUGIN-N1: Bei voller Freigabe ist `tools/list` in beiden Schalterstellungen genau die Liste der 17; ein Aufruf
+// eines Platzhalter-Namens (auch mit `confirm: true`) erhält dieselbe Antwort wie ein Name, den es nie gab.
+#[tokio::test]
+async fn placeholder_tools_are_neither_listed_nor_callable_in_both_switch_positions() {
+    for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connect(offered_server(preview, dir.path())).await;
+        let listed: Vec<String> = client
+            .list_all_tools()
+            .await
+            .unwrap()
+            .iter()
+            .map(|t| t.name.to_string())
+            .collect();
+        assert_eq!(listed, OFFERED, "preview={preview:?}");
+        let unknown = normalized_call(&client, "gibt_es_nicht_n1").await;
+        assert!(unknown.contains("isError"), "{unknown}");
+        for name in tools::AI_TOOLS {
+            assert_eq!(
+                normalized_call(&client, name).await,
+                unknown,
+                "{name} muss wie ein unbekanntes Werkzeug abgelehnt werden"
+            );
+        }
+        client.cancel().await.unwrap();
+    }
+    // Auch ein Server aus allen registrierten Werkzeugen (`tools::all`) nimmt die Platzhalter nicht auf.
+    let dir = tempfile::tempdir().unwrap();
+    let client = connect(server(
+        vec![
+            ToolClass::Read,
+            ToolClass::Crawl,
+            ToolClass::Write,
+            ToolClass::Cost,
+        ],
+        dir.path(),
+    ))
+    .await;
+    let listed = client.list_all_tools().await.unwrap();
+    assert_eq!(listed.len(), OFFERED.len());
+    client.cancel().await.unwrap();
 }
