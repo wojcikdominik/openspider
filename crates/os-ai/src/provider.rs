@@ -348,6 +348,11 @@ pub trait AiProvider: Send + Sync {
             }
         })
     }
+    /// Kontoablehnung (HTTP 401) dieser Adapter-Instanz, also dieses KI-Laufs (08 AI-020, Nachtrag 01.12.2026, K4-54);
+    /// Standard: keine (Anbieter ohne Schlüssel).
+    fn rejection(&self) -> Option<crate::adapters::shared::Rejection> {
+        None
+    }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {

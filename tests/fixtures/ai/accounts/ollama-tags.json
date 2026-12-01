@@ -1,0 +1,19 @@
+{
+ "models": [
+  {
+   "name": "fx-llama",
+   "model": "fx-llama",
+   "details": {
+    "family": "llama",
+    "parameter_size": "8B"
+   }
+  },
+  {
+   "name": "fx-mistral",
+   "model": "fx-mistral",
+   "details": {
+    "family": "mistral"
+   }
+  }
+ ]
+}

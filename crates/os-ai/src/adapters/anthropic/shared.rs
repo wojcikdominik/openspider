@@ -6,5 +6,5 @@ pub use crate::adapters::shared::{
 };
 pub(crate) use crate::adapters::shared::{
     elapsed_ms, error_message, http_failure, opt_u64, quota_failure, rate_limited, raw_from_text,
-    retry_after, wall_millis,
+    redact_attempt, redact_failure, retry_after, wall_millis,
 };

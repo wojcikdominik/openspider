@@ -786,7 +786,8 @@ impl<'a> DecisionRun<'a> {
                 path: Some(route.path()),
                 provider: m.provider.clone(),
                 model: m.id.clone(),
-                endpoint: self.endpoint_base(&m.provider),
+                // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
+                endpoint: crate::adapters::shared::strip_userinfo(&self.endpoint_base(&m.provider)),
                 result_params: json!({}),
                 input_hash: input_hash.to_string(),
             },
@@ -1110,6 +1111,25 @@ impl<'a> DecisionRun<'a> {
         }
     }
 
+    /// Kontoablehnung des Anbieters in diesem Lauf (K4-54 (a)); die Sperre liegt wie die Kontingentsperre in den
+    /// Adapter-Instanzen des Laufs und wird mit ihr zurückgesetzt ([`Self::reset_run_latches`]).
+    fn rejection(&self, provider: &str) -> Option<crate::adapters::shared::Rejection> {
+        match provider {
+            "anthropic" => self.adapters.anthropic.and_then(|a| a.quota().rejection()),
+            "openrouter" => self.adapters.openrouter.and_then(|a| a.quota().rejection()),
+            "openai" => self
+                .adapters
+                .decisions
+                .and_then(|d| d.http().account().rejection())
+                .or_else(|| {
+                    self.adapters
+                        .responses
+                        .and_then(|r| r.http().account().rejection())
+                }),
+            _ => None,
+        }
+    }
+
     /// Cache-Treffer eines Bündels schreiben (Status, Antwort, Protokollzeile ohne Request); im Bündel bleiben die
     /// Einträge ohne Treffer.
     fn serve_cached(&self, route: &Route, bundle: &mut Bundle) -> Result<(), StoreError> {
@@ -1249,6 +1269,11 @@ impl<'a> DecisionRun<'a> {
         }
         if self.quota_blocked(route.provider()) {
             self.write_status(&bundle.entries, &AiStatus::QuotaExceeded)?;
+            return Ok(None);
+        }
+        // K4-54 (a): Kontoablehnung (HTTP 401) – wie die Kontingentsperre ohne Request und ohne Protokollzeile.
+        if let Some(rejection) = self.rejection(route.provider()) {
+            self.write_status(&bundle.entries, &rejection.status())?;
             return Ok(None);
         }
         let (request, estimated_input_tokens, estimated_output_tokens, images) =

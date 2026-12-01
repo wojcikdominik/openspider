@@ -1,0 +1,7 @@
+{
+  "ai": {
+    "enabled": true,
+    "questions": [],
+    "active_questions": ["page-type"]
+  }
+}
