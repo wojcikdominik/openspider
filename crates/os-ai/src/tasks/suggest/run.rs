@@ -682,7 +682,8 @@ impl Engine<'_> {
             path: Some(ExecutionPath::StructuredOutput),
             provider: self.plan.model.provider.clone(),
             model: self.plan.model.id.clone(),
-            endpoint: self.base_url.clone(),
+            // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
+            endpoint: crate::adapters::shared::strip_userinfo(&self.base_url),
             result_params: json!({}),
             input_hash: input_hash(&prepared.inputs()),
         };
