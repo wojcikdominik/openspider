@@ -140,6 +140,15 @@ async fn cost_budget_command_reads_the_window_crawl() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let app = app(home.path());
+    // K4-89 (Befund B4 der Abnahme M4-D02b): `ai.settingsSet {raiseBudget}` ist ein KI-Command und braucht den Schalter
+    // „KI (Vorschau)“; die Test-App schaltet ihn ausdrücklich an (freigegeben 01.12.2026).
+    app.dispatch(
+        ctx(),
+        "settings.set",
+        json!({ "patch": { "aiApp": { "previewEnabled": true } } }),
+    )
+    .await
+    .expect("Schalter KI (Vorschau) an");
     let none = app
         .dispatch(ctx(), "ai.costBudget", Value::Null)
         .await
