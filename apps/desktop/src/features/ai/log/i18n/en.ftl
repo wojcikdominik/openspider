@@ -47,5 +47,5 @@ ai-log-err-path = Please choose a crawl file.
 ai-log-err-not-crawl = The file is not an OpenSpider crawl file: { $path }
 ai-log-err-newer = The file comes from a newer OpenSpider version (schema { $found }, supported up to { $supported }).
 ai-log-err-missing = The file was not found: { $path }
-ai-log-err-preview-off = The AI preview is switched off.
+ai-log-err-preview-off = AI is switched off.
 ai-log-err-other = Action failed ({ $code }).
