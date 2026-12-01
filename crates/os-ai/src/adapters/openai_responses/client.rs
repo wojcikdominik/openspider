@@ -95,8 +95,8 @@ pub struct QuotaStop {
 }
 
 /// Gemeinsamer Zustand eines OpenAI-Kontos über beide Adapter: Nach einem endgültigen Kontingentfehler erhalten alle
-/// offenen OpenAI-Einträge (Responses und Decisions) `Quota exceeded`, ohne dass ein weiterer Request gesendet wird;
-/// nach einer Kontoablehnung (HTTP 401, K4-54 (a)) ebenso mit dem Status der Ablehnung.
+/// offenen OpenAI-Einträge (Responses und Decisions) `Quota exceeded`, ohne dass ein weiterer Request gesendet wird.
+/// Eine Kontoablehnung (HTTP 401, K4-54 (a)) wird nur gemerkt; ob weiter gesendet wird, entscheidet der Laufrahmen.
 #[derive(Debug, Default)]
 pub struct OpenAiAccount {
     quota: Mutex<Option<QuotaStop>>,
@@ -205,9 +205,6 @@ impl OpenAiHttp {
             failure.error_code = stop.error_code;
             return Err(failure);
         }
-        if let Some(rejection) = self.account.rejection() {
-            return Err(rejection.blocked_failure());
-        }
         Ok(())
     }
 
@@ -255,7 +252,7 @@ impl OpenAiHttp {
     }
 
     /// K4-102: Fehler ohne Schlüssel (alle Endpunkte des Kontos: `responses`, `decisions`, `embeddings`, `models`);
-    /// K4-54 (a): Eine Kontoablehnung (HTTP 401) sperrt das Konto für den Rest des Laufs.
+    /// K4-54 (a): Eine Kontoablehnung (HTTP 401) wird für den Laufrahmen gemerkt.
     async fn send(
         &self,
         builder: reqwest::RequestBuilder,
@@ -327,7 +324,9 @@ impl OpenAiHttp {
         if status == 429 && error.is_insufficient_quota() {
             let code = error.code.clone().or_else(|| error.kind.clone());
             self.account.stop(QuotaStop {
-                error_code: code.clone(),
+                error_code: code
+                    .as_deref()
+                    .map(|c| crate::keys::redact_key(c, self.config.api_key.expose())),
                 // K4-102: Sperrgrund (sichtbar in `Debug`) ohne Schlüssel.
                 message: crate::keys::redact_key(
                     &error.message.clone().unwrap_or_default(),

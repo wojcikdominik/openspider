@@ -716,7 +716,7 @@ impl OpenRouterAdapter {
     /// [`AdapterReply::is_refusal`].
     ///
     /// K4-102: Jeder Anbietertext ist ohne Schlüssel (auch der Refusal-Text der Form b); K4-54 (a): Eine Kontoablehnung
-    /// (HTTP 401) sperrt den Anbieter für den Rest des Laufs ([`QuotaLatch::rejection`]).
+    /// (HTTP 401) wird für den Laufrahmen gemerkt ([`QuotaLatch::rejection`]).
     pub async fn send(
         &self,
         request: &Request,
@@ -863,7 +863,9 @@ impl OpenRouterAdapter {
             let error_code = limit_source.map(str::to_string);
             self.latch.trip(QuotaStop {
                 http_status: code,
-                error_code: error_code.clone(),
+                error_code: error_code
+                    .as_deref()
+                    .map(|c| crate::keys::redact_key(c, self.config.api_key.expose())),
                 message,
             });
             return (quota_failure(code, error_code), true);

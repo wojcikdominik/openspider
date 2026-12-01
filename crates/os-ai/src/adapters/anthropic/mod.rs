@@ -488,7 +488,7 @@ impl AnthropicAdapter {
     /// Ein Versuch: sendet den Request (sofern der Anbieter nicht wegen Kontingent gesperrt ist) und übersetzt Antwort
     /// bzw. Fehler. Refusals sind `Ok` mit [`AdapterReply::is_refusal`]; sie werden nicht wiederholt.
     /// K4-102: Jeder Anbietertext ist ohne Schlüssel ([`redact_attempt`]); K4-54 (a): Eine Kontoablehnung (HTTP 401)
-    /// sperrt den Anbieter für den Rest des Laufs ([`QuotaLatch::rejection`]).
+    /// wird für den Laufrahmen gemerkt ([`QuotaLatch::rejection`]).
     pub async fn send(
         &self,
         request: &Request,
@@ -649,7 +649,10 @@ impl AnthropicAdapter {
         if let Some(error_code) = quota_code {
             self.latch.trip(QuotaStop {
                 http_status: code,
-                error_code: Some(error_code.clone()),
+                error_code: Some(crate::keys::redact_key(
+                    &error_code,
+                    self.config.api_key.expose(),
+                )),
                 message,
             });
             return quota_failure(code, Some(error_code));

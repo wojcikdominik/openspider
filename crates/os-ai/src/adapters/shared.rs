@@ -238,8 +238,9 @@ pub struct QuotaStop {
 }
 
 /// Kontoablehnung eines Anbieters in einem KI-Lauf (Klärung K4-54, Vorschlag (a); Fix `fix/ai-key-echo`): Der Anbieter
-/// hat den Schlüssel mit HTTP 401 abgelehnt. Weitere Einträge dieses Anbieters im selben Lauf erhalten ohne Request den
-/// Status derselben Antwort (`Error: 401 <Meldung>`, AI-020); `message` ist bereits nach K4-102 maskiert.
+/// hat den Schlüssel mit HTTP 401 abgelehnt. Der Adapter merkt sich die Ablehnung nur; der Laufrahmen
+/// (`decisions::exec`) sendet danach für diesen Anbieter keinen Request mehr und gibt weiteren Einträgen im selben Lauf
+/// den Status derselben Antwort (`Error: 401 <Meldung>`, AI-020). `message` ist bereits nach K4-102 maskiert.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejection {
     /// HTTP-Status der auslösenden Antwort (401).
@@ -276,18 +277,6 @@ impl Rejection {
             message: self.message.clone(),
         }
     }
-
-    /// Fehler eines nicht gesendeten Eintrags: dieselbe Fehlerklasse wie die auslösende Antwort, ohne Request.
-    pub(crate) fn blocked_failure(&self) -> AttemptFailure {
-        let failure = AttemptFailure::from(ProviderError::Http {
-            status: self.http_status,
-            message: self.message.clone(),
-        });
-        match &self.error_code {
-            Some(code) => failure.with_error_code(code),
-            None => failure,
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -298,8 +287,8 @@ struct LatchState {
 
 /// Sperren eines Adapters für einen Lauf. **Kontingent** (AI-002, AI-005, AI-020): Nach einer endgültigen
 /// Kontingentantwort erhalten alle weiteren Einträge dieses Anbieters `Quota exceeded`, ohne dass ein weiterer Request
-/// hinausgeht. **Kontoablehnung** (K4-54 (a), [`Rejection`]): nach HTTP 401 ebenso, mit dem Status der Ablehnung. Bei n
-/// gleichzeitigen Anfragen können höchstens die n bereits gesendeten Requests noch ankommen.
+/// hinausgeht. Bei n gleichzeitigen Anfragen können höchstens die n bereits gesendeten Requests noch ankommen.
+/// **Kontoablehnung** (K4-54 (a), [`Rejection`]): nur gemerkt; ob weiter gesendet wird, entscheidet der Laufrahmen.
 #[derive(Debug, Default, Clone)]
 pub struct QuotaLatch(Arc<Mutex<LatchState>>);
 
@@ -340,18 +329,15 @@ impl QuotaLatch {
         }
     }
 
-    /// Fehler eines nicht gesendeten Eintrags: `Quota exceeded` ohne HTTP-Status (es ging kein Request hinaus) bzw. der
-    /// Fehler der Kontoablehnung.
+    /// Fehler eines nicht gesendeten Eintrags: `Quota exceeded` ohne HTTP-Status (es ging kein Request hinaus).
     pub(crate) fn blocked_failure(&self) -> Option<AttemptFailure> {
-        let state = self.state();
-        if let Some(stop) = &state.quota {
+        self.stop().map(|stop| {
             let failure = AttemptFailure::from(ProviderError::QuotaExceeded);
-            return Some(match stop.error_code.clone() {
+            match stop.error_code {
                 Some(code) => failure.with_error_code(code),
                 None => failure,
-            });
-        }
-        state.rejection.as_ref().map(Rejection::blocked_failure)
+            }
+        })
     }
 }
 
