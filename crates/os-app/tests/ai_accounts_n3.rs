@@ -291,7 +291,6 @@ fn profile() -> CrawlConfig {
 // die übrigen Einträge `Pending`). Bericht M4-U03 (N3). Der Test prüft das Soll und ist bis zur Entscheidung ignoriert;
 // der Lauf wird nach höchstens 60 s abgebrochen (Wartepunkt, kein Zeitbudget).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "Klärung K4-101 (vorgeschlagen, Befund U03-N3 Teil 3): Anbietermeldung mit Schlüssel im Status der Crawl-Datei; Laufrahmen außerhalb U03"]
 async fn a_key_echoed_during_an_ai_run_does_not_reach_the_crawl_file() {
     let echo = Echo::start().await;
     echo.mode.store(MODE_LISTS_OK, Ordering::SeqCst);
