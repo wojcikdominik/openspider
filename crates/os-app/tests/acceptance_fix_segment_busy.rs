@@ -753,10 +753,26 @@ fn bytes(path: &Path) -> Vec<Vec<u8>> {
 async fn read_only_crawl_file_shows_the_stored_assignment_without_writing() {
     let dir = tempfile::tempdir().unwrap();
     let (app, path) = setup(dir.path()).await;
-    // Nur lesend geöffnet; danach die Regel in der Datei geändert (von außen), Zuordnung noch nach „/produkt/“.
+    // Nur lesend geöffnet, so wie die App eine Sitzung ohne Schreibrecht führt (`session::control::open`: `writable =
+    // false` und die Crawl-Datei in der Schreibwarteschlange abgemeldet). Danach die Regel in der Datei geändert (von
+    // außen), Zuordnung noch nach „/produkt/“.
+    //
+    // Bis 01.12.2026 stellte der Test nur `writable` um: Ein Takt der Live-Zuordnung, der die Sitzung noch als schreibbar
+    // gesehen hatte, konnte danach die von außen geänderte Regel zuordnen (Linux-CI, 01.12.2026). Abmelden und die
+    // Sperrmarke unten schließen das aus: Danach nimmt die Schreibwarteschlange für diese Datei keinen Auftrag mehr an,
+    // und alle vorher eingereihten sind abgeschlossen, bevor die Regel geändert wird.
     let mut session = app.sessions().current(&WindowId("main".into())).unwrap();
     session.writable = false;
+    let key = session.key.clone();
     app.sessions().set_current(WindowId("main".into()), session);
+    app.write_queue().unregister(&key);
+    // Sperrmarke: Aufträge laufen strikt in der Reihenfolge des Einreihens; dieser scheitert (Datei abgemeldet), aber erst,
+    // nachdem alle früher eingereihten Aufträge (auch das Schließen der Verbindung) gelaufen sind.
+    let barrier = app.write_queue().submit_file(&key, |_| Ok(())).await;
+    assert!(
+        barrier.is_err(),
+        "Schreibwarteschlange nimmt für die nur lesende Sitzung nichts mehr an"
+    );
     set_rules_in_file(&path, vec![rule("Shop", "Address", "/blog/")]);
     {
         let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
