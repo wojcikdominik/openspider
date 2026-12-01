@@ -259,3 +259,63 @@ Sperre 11:40:07 bis 12:00:35. `touch` aller eigenen und gemergten `*.rs` unter d
 | Playwright `--list` / Lauf (K4-19, F02, ai/preview, d02a, d02b ×2; WebKit + Chromium, ein Worker) | 0 / 0 (26/26) |
 
 **Offen:** Befund `fix_k4_73.rs:210`; visuelle Baselines der Szene `settings`; `smoke.mjs` nur statisch geprüft; voller Durchgang in der CI.
+
+## 10. Nacharbeit SCHALTER-N3 (Befund B1 der unabhängigen Abnahme)
+
+Basis: Merge `int/w6e-1201` (2fd56b7c, mit N2, U02 und Layoutfix), dann `ai/ki-schalter-tests` (67da73af, Abnahmetests und Bericht `ki-schalter-tests.md`); beide ohne Konflikt.
+
+**B1 bestätigt und behoben.**
+- Ursache wie vom Tester genannt: `offered(preview)` in `crates/os-mcp/src/tools/mod.rs` ersetzte `list_catalog` beim Start mit ausgeschaltetem Schalter fest durch `ListCatalogWithoutAi`. `list.rs` prüfte danach `ai && (ctx.ai_preview)()` und konnte den Startzustand deshalb nur einschränken, nie erweitern.
+- Betroffen waren beide ausgelieferten Server: `openspider mcp` / `openspider-mcp` (`os-mcp/src/cli.rs`, Schalter einmal beim Start gelesen) und der In-App-Server (`os-app/src/mcp/mod.rs`, `offered(Schalter beim Bau)`).
+- Lösung: neue Funktion `tools::offered_live()` mit allen verfügbaren Werkzeugen, ohne Festlegung beim Start. Beide Server nutzen sie. Über KI-Daten entscheidet jedes Werkzeug bei jedem Aufruf aus `ToolContext::ai_preview`, der Schalterquelle der Server.
+- `offered(preview)` bleibt für Tests und Einbettungen ohne Schalterquelle unverändert. Die Werkzeugliste hängt weiterhin nicht am Schalter (17 Werkzeuge, K4-104).
+
+**Werkzeuge mit KI-Daten – Befund je Werkzeug:**
+
+| Werkzeug | fror den Startzustand ein? | Grundlage |
+|---|---|---|
+| `list_catalog` | **ja** (behoben) | `offered` → `ListCatalogWithoutAi` |
+| `crawl_overview` | nein | `tabs::configured_for_switch(…, (ctx.ai_preview)())` je Aufruf (`crawl_overview.rs:61`) |
+| `list_issues` | nein | dito (`list_issues.rs:95`) |
+| `query_urls` | nein | dito (`query_urls.rs:95`) |
+| `url_details` | nein | dito (`url_details.rs:153/160`) |
+| `export` | nein | `hide_ai = !(ctx.ai_preview)()` je Aufruf (`export.rs:238`) |
+| `compare_crawls` | nein | `hide_ai_tabs(!(ctx.ai_preview)())` je Aufruf (`compare_crawls.rs:104`) |
+| `sql_query` | nein | liest den Schalter gar nicht und gibt rohes SQL über die Crawl-Datei aus; K4-89 nennt das Werkzeug nicht (Hinweis, kein Befund) |
+| In-App-Server (alle obigen) | **ja**, nur `list_catalog` (behoben) | `offered(preview)` beim Bau des Servers |
+
+Tests „Server läuft, Schalter aus → an → aus“ (`// spec: UI-004 [M4]`) für das eine Werkzeug, das einfror, auf beiden Servern:
+- `os-mcp` `tests/ki_schalter_k4_19.rs::a_running_server_follows_the_switch_aus_an_aus_in_list_catalog`: Server mit `offered_live` und umschaltbarer Quelle; die Werkzeugliste bleibt gleich.
+- `os-app` `tests/ki_schalter_k4_19.rs::the_in_app_mcp_server_follows_the_switch_aus_an_aus_without_restart`: ein Server, Umschalten über `settings.set`.
+- Abnahmetest `os-cli` `acceptance_k4_19_mcp::a_running_server_follows_a_change_of_the_switch_in_both_directions`: jetzt grün.
+
+**Spec-Sätze (a)/(b)** in 05 UI-004 unter SCHALTER-N1/N2 ergänzt (Entscheidung des Orchestrators 01.12.2026, aus U1/U2).
+- (a) Test: `os-app` `ki_schalter_k4_19::saving_another_setting_after_an_unreadable_file_writes_the_switch_as_off`. Geprüft werden die unlesbare Datei und die beiseitegelegte Datei: Die neue Datei enthält `preview_enabled = false`, und nach einem Neustart bleibt der Schalter aus. Der Abnahmetest `after_saving_another_setting_the_readable_file_decides` legt den Wert nicht fest, deshalb dieser eigene Test.
+- (b) ist schon abgedeckt durch `os-model` `config::ai::tests::a_settings_file_set_aside_as_broken_turns_the_switch_off_until_a_readable_file_names_it` (lesbare Datei ohne Schlüssel neben `.broken` → an).
+
+**Text aus U02:** `ai-log-err-preview-off` de „Die KI-Vorschau ist ausgeschaltet.“ → „KI ist ausgeschaltet.“, en „The AI preview is switched off.“ → „AI is switched off.“ Gefunden hat ihn der Vitest-Wächter `preview-k4-19.test.tsx` am gemergten Stand (run6 rot, run7 grün). Kein Test prüfte den alten Wortlaut.
+
+**Abnahmetests:** alle unverändert übernommen und grün.
+- Rust: `acceptance_k4_19_settings` 7/7, `_from_env` 1/1, `_no_request` 3/3, `_cli` 3/3, `_mcp` 4/4.
+- Vitest: `acceptance-k4-19.test.tsx` grün.
+
+Ich halte keinen der Abnahmetests für falsch.
+
+### run6 / run7 (gültig; Sperre, `touch` aller eigenen und gemergten `*.rs`, `openspider` und `openspider-mcp` über `cargo test` im selben Lauf gebaut)
+
+| Lauf / Schritt | Exit |
+|---|---|
+| run6 fmt (schreiben / prüfen) | 0 / 0 |
+| run6 os-model lib | 0 |
+| run6 os-mcp vollständig (alle Ziele, `--skip zeitbudget::`) | 0 |
+| run6 os-cli (lib, ki_schalter_k4_19, acceptance_k4_19_cli, acceptance_k4_19_mcp, acceptance_f02_ai_switch) | 0 |
+| run6 os-app (lib, ki_schalter_k4_19, acceptance_k4_19_settings/_from_env/_no_request, settings_store, acceptance_f02_ai_ipc, acceptance_v01_app, beta_n04) | 0 |
+| run6 clippy os-model/os-mcp/os-cli/os-app (all-targets) | 0 |
+| run6 npm ci / typecheck | 0 / 0 |
+| run6 Vitest (acceptance-k4-19, preview-k4-19, preview) | **1** (Text aus U02, behoben) |
+| run6 check:static | 0 |
+| run7 Vitest `src/features/ai` (33 Dateien) / check:static | 0 / 0 |
+
+Logs: `/Volumes/osbuild/openspider/ai-ki-schalter-run6.log`, `…-run7.log`.
+
+**Offen:** visuelle Baselines der Szene `settings`; Befund `fix_k4_73.rs:210` aus N2 (hier nicht erneut gelaufen); voller Durchgang in der CI.
