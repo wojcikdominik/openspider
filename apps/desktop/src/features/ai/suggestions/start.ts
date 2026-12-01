@@ -34,6 +34,8 @@ export function closeSuggestStart(): void {
 
 /** Grund, aus dem Schaltfläche und Kontextmenüeintrag ausgegraut sind; `null` = verfügbar. */
 export function startBlocked(crawl: CrawlStatus | null | undefined, ops: Record<string, OpStatus>, t: TFn): string | null {
+  // M4-V01c-N2 (B2): Vorschläge laufen nicht in der KI-Warteschlange des Crawls (08 AI-071, K4-32) – eigener Grund.
+  if (crawl?.phase === "running" && crawl.owner?.controllable !== false) return t("ai-suggestions-blocked-running");
   const avail = availability(crawl, t);
   if (!avail.enabled) return avail.reason;
   return aiOpRunning(ops) ? t("ai-run-bar-busy") : null;

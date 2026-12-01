@@ -74,7 +74,9 @@ function OpenStartDialog() {
       setFocus({ text: t("ai-suggestions-start-focus-done", { imported: result.imported }) + unknown, error: false });
     } catch (err) {
       const c = toCmdError(err);
-      setFocus({ text: t("ai-suggestions-start-focus-failed", { detail: c.detail ?? t(c.messageKey) }), error: true });
+      // M4-V01c-N2: abgelehnte Datei mit Meldung am Feld; die bisherigen Fokus-Begriffe bleiben (Kern).
+      const detail = c.messageKey === "err-suggest-focus" ? t("ai-suggestions-start-focus-invalid") : c.detail ?? t(c.messageKey);
+      setFocus({ text: t("ai-suggestions-start-focus-failed", { detail }), error: true });
     }
   };
 

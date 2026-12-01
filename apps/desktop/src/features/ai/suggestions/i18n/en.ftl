@@ -71,3 +71,6 @@ ai-suggestions-start-focus-unknown = { $count } addresses not in the crawl
 ai-suggestions-start-focus-failed = Focus file not imported: { $detail }
 ai-suggestions-start-next = Next
 ai-suggestions-start-cancel = Cancel
+ai-suggestions-blocked-running = Suggestions can be generated after the crawl or while it is paused.
+ai-suggestions-ctx-no-selection = No URLs selected.
+ai-suggestions-start-focus-invalid = The file has no valid "Address,Keyword" line with an address of this crawl; the existing focus terms are kept.

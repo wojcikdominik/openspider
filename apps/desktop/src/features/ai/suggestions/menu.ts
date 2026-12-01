@@ -20,7 +20,9 @@ export const START_TABS: readonly string[] = ["Page Titles", "Meta Description",
 export function suggestContextEntries(t: TFn = getT()): MenuEntry[] {
   if (!aiPreviewNow()) return [];
   const { crawl, ops } = useSession.getState();
-  const reason = startBlocked(crawl, ops, t) ?? undefined;
+  // M4-V01c-N2: ohne markierte URLs ausgegraut (08 AI-070, Nachtrag K4-105).
+  const selected = useDetailSelection.getState().selection.urlIds.length > 0;
+  const reason = startBlocked(crawl, ops, t) ?? (selected ? undefined : t("ai-suggestions-ctx-no-selection"));
   return [{
     id: "ai-suggest-start", label: t("ai-suggestions-ctx-start"), separatorBefore: true,
     isDisabled: !!reason, disabledReason: reason,

@@ -198,7 +198,7 @@ describe("Schaltfläche und Dialog", () => {
     expect(await within(dialog).findByText("5 focus terms imported · 1 addresses not in the crawl")).toBeVisible();
     focusFails = true;
     fireEvent.change(input, { target: { files: [file] } });
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Focus file not imported: line 2: missing Keyword");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Focus file not imported: The file has no valid \"Address,Keyword\" line with an address of this crawl; the existing focus terms are kept.");
   });
 });
 
@@ -209,14 +209,24 @@ describe("Sperren und Schalter", () => {
     useSession.setState({ crawl: crawl("running") });
     mount();
     expect(screen.getByRole("button", { name: "Generate suggestions…" })).toBeDisabled();
-    expect(screen.getByText("While the crawl is running, AI works along automatically.")).toBeVisible();
+    expect(screen.getByText("Suggestions can be generated after the crawl or while it is paused.")).toBeVisible();
     const entry = suggestContextEntries(makeT("en"))[0]!;
-    expect(entry).toMatchObject({ isDisabled: true, disabledReason: "While the crawl is running, AI works along automatically." });
+    expect(entry).toMatchObject({ isDisabled: true, disabledReason: "Suggestions can be generated after the crawl or while it is paused." });
     cleanup();
     useSession.setState({ crawl: crawl("completed"), ops: { o: { opId: "o", labelKey: "op-ai-decisions", done: 0, total: null, state: "running" } } });
     mount();
     expect(screen.getByRole("button", { name: "Generate suggestions…" })).toBeDisabled();
     expect(suggestContextEntries(makeT("en"))[0]).toMatchObject({ isDisabled: true, disabledReason: "An AI run is in progress." });
+  });
+
+  // spec: AI-070 [M4]
+  // V01c-N2: ohne markierte URLs ist der Kontextmenüeintrag ausgegraut (Grund de/en), statt einen leeren Dialog zu öffnen.
+  it("Kontextmenü ohne markierte URLs ausgegraut", () => {
+    useDetailSelection.setState({ selection: { urlIds: [] } });
+    expect(suggestContextEntries(makeT("en"))[0]).toMatchObject({ isDisabled: true, disabledReason: "No URLs selected." });
+    expect(suggestContextEntries(makeT("de"))[0]).toMatchObject({ isDisabled: true, disabledReason: "Keine URLs markiert." });
+    useDetailSelection.setState({ selection: { urlIds: [3] } });
+    expect(suggestContextEntries(makeT("en"))[0]!.isDisabled).toBe(false);
   });
 
   // spec: UI-004 [M4]
