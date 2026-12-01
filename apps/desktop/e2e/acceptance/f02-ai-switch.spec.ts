@@ -11,16 +11,18 @@ import { expect, test, type AppFixture } from "../fixtures/app";
 
 test.use({ freshState: true });
 
-const AI_TABS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"] as const;
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS = ["AI Decisions", "AI Suggestions", "AI Search"] as const;
 // M4.md 3.3 Nachtrag (8, berichtigt): deutsche Anzeigenamen der KI-Tabs.
-const AI_TABS_DE = ["KI", "KI-Entscheidungen", "KI-Vorschläge", "KI-Suche"] as const;
+const AI_TABS_DE = ["KI-Entscheidungen", "KI-Vorschläge", "KI-Suche"] as const;
 // UI-016: abschließende Codes. Ohne Crawl gilt NO_DATA_YET (Rang 8); NO_MATCH (9) und NOT_APPLICABLE (10) haben einen
 // größeren Rang und dürfen dann nicht erscheinen, NO_SELECTION betrifft nur Detail-Tabs.
 const ALLOWED_WITHOUT_CRAWL = new Set([
   "MODE_UNSUPPORTED", "NEEDS_JS_RENDERING", "FEATURE_DISABLED", "HTML_NOT_STORED", "RENDERED_HTML_NOT_STORED",
   "API_NOT_CONNECTED", "NEEDS_CRAWL_ANALYSIS", "NO_DATA_YET",
 ]);
-const SWITCH = /^(KI \(Vorschau\)|AI \(preview\))$/;
+// 05 UI-004, Nachtrag 01.12.2026 (K4-19): Beschriftung „KI“ / „AI“ ohne „(Vorschau)“ / „(preview)“.
+const SWITCH = /^(KI|AI)$/;
 const COST = /^(Kosten|Cost):/;
 
 async function language(page: Page, lang: "de" | "en") {
@@ -117,7 +119,8 @@ async function setSwitch(settings: Page, on: boolean) {
   await settings.getByRole("tab", { name: /^(General|Allgemein)$/ }).click();
   const sw = settings.getByRole("switch", { name: SWITCH });
   await expect(sw).toHaveCount(1);
-  if ((await sw.isChecked()) !== on) await settings.getByText(SWITCH).click();
+  // K4-19: „KI“/„AI“ heißt auch der Einstellungsabschnitt; geklickt wird die Beschriftung im Panel „Allgemein“.
+  if ((await sw.isChecked()) !== on) await settings.getByRole("tabpanel", { name: /^(General|Allgemein)$/ }).getByText(SWITCH).click();
   if (on) await expect(sw).toBeChecked();
   else await expect(sw).not.toBeChecked();
   // The switch flips optimistically before `settings.set` reaches the core; a reload must not overtake the write. Wait
@@ -162,20 +165,24 @@ test("switch off (default): no AI tabs, no cost field, no AI configuration pages
 
 // spec: UI-004 [M4]
 // acceptance: independent
-test("switch off (default): settings have no AI section, the switch „KI (Vorschau)“ is off on General", async ({ page, app }) => {
-  test.setTimeout(60_000);
-  expect(app.mode).toBe("bridge");
-  const frames = recordCommands(page);
-  await openSettings(page, app);
-  await language(page, "de");
-  expect(await settingsTabs(page), "Einstellungsabschnitte").not.toContain("KI");
-  await page.getByRole("tab", { name: "Allgemein", exact: true }).click();
-  const sw = page.getByRole("switch", { name: "KI (Vorschau)", exact: true });
-  await expect(sw).toHaveCount(1);
-  await expect(sw).not.toBeChecked();
-  await language(page, "en");
-  expect(await settingsTabs(page), "Settings sections").not.toContain("AI");
-  expect(aiCommandsIn(frames), "KI-Commands bei Schalter aus").toEqual([]);
+// 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher „switch off (default): no AI section, „KI (Vorschau)“ off“): Bridge wie eine
+// neue Installation (`aiDefault`) – der Schalter „KI“ ist auf der Seite Allgemein an, der Abschnitt „KI“ / „AI“ ist da.
+test.describe("default of a new installation (K4-19)", () => {
+  test.use({ aiDefault: true });
+  test("switch on (default): settings have the AI section, the switch „KI“ is on on General", async ({ page, app }) => {
+    test.setTimeout(60_000);
+    expect(app.mode).toBe("bridge");
+    await openSettings(page, app);
+    await language(page, "de");
+    expect(await settingsTabs(page), "Einstellungsabschnitte").toContain("KI");
+    await page.getByRole("tab", { name: "Allgemein", exact: true }).click();
+    const sw = page.getByRole("switch", { name: "KI", exact: true });
+    await expect(sw).toHaveCount(1);
+    await expect(sw).toBeChecked();
+    await language(page, "en");
+    expect(await settingsTabs(page), "Settings sections").toContain("AI");
+    await expect(page.getByRole("switch", { name: "AI", exact: true })).toBeChecked();
+  });
 });
 
 // spec: UI-004 [M4]
@@ -287,7 +294,7 @@ test("toggling the switch in the settings window updates the open main window wi
   await openSettings(settings, app);
 
   await setSwitch(settings, true);
-  await expect.poll(async () => { const tabs = await topTabs(page); return AI_TABS.filter((t) => tabs.has(t)).length; }, { timeout: 15_000 }).toBe(4);
+  await expect.poll(async () => { const tabs = await topTabs(page); return AI_TABS.filter((t) => tabs.has(t)).length; }, { timeout: 15_000 }).toBe(AI_TABS.length);
   // Nachtrag (7): ohne aktive KI-Aufgaben kein Feld; nach dem Aktivieren erscheint es ohne Neuladen.
   await expectNoCostField(page, "Schalter an, keine KI-Aufgaben");
   await activateAiTasks(page);

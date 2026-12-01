@@ -74,7 +74,7 @@ pub struct RunArgs {
     #[arg(long, help_heading = "KI")]
     pub ai_reuse_cache: Option<PathBuf>,
 
-    /// Prüft manuell auf Updates (STUB M3-U01).
+    /// Prüft manuell auf Updates.
     #[arg(long, conflicts_with_all = ["run_task", "uninstall_cleanup", "crawl", "crawl_list", "load_crawl"])]
     pub check_update: bool,
     /// Installer-Hook: entfernt OS-Aufgabenregistrierungen, erhält Benutzerdaten.
@@ -364,14 +364,12 @@ pub struct RunArgs {
 /// Überschrift der KI-Optionen in der Gesamthilfe.
 pub const AI_HELP_HEADING: &str = "KI";
 
-/// Die Befehlsbeschreibung für die Gesamthilfe: ohne Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b; M4-F02) sind die
-/// KI-Optionen ausgeblendet. Sie bleiben registriert und werden weiter gelesen (bis M4-C01 als „noch nicht
-/// unterstützt“ abgewiesen).
-pub fn command_for(preview: os_ai::PreviewSwitch) -> clap::Command {
+/// Die Befehlsbeschreibung für die Gesamthilfe. Die KI-Optionen (Überschrift „KI“, AI-022/AI-023) sind in Release 1.1
+/// ausgeblendet, unabhängig vom Schalter „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-106: keine Platzhalter). Sie bleiben
+/// registriert, werden weiter gelesen und mit der bisherigen Meldung („… wird in dieser Version noch nicht
+/// unterstützt“) abgelehnt. Mit dem Bau der KI-Optionen (M4-C01) zeigt der eingeschaltete Schalter sie wieder.
+pub fn command_for(_preview: os_ai::PreviewSwitch) -> clap::Command {
     let cmd = Cli::command();
-    if preview.is_on() {
-        return cmd;
-    }
     let ai: Vec<String> = cmd
         .get_arguments()
         .filter(|a| a.get_help_heading() == Some(AI_HELP_HEADING))
@@ -581,10 +579,12 @@ mod preview_tests {
     use super::*;
 
     // spec: AI-022
-    // Plan M4 E1 (E-2 b, M4-F02): ohne Schalter „KI (Vorschau)“ nennt die Gesamthilfe keine KI-Option; registriert
-    // und lesbar bleiben sie (AI-022), mit Schalter erscheinen sie unter „KI“.
+    // spec: UI-004 [M4]
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: mit Schalter erscheinen die Optionen unter „KI“): Die Gesamthilfe
+    // nennt in 1.1 keine KI-Option und keine Überschrift „KI“ – in beiden Schalterstellungen; registriert und lesbar
+    // bleiben sie (AI-022), und die Hilfe enthält keine interne Kennung.
     #[test]
-    fn ai_options_are_hidden_in_the_help_only_while_the_switch_is_off() {
+    fn ai_options_are_hidden_in_the_help_in_both_switch_positions() {
         let ai = [
             "--use-ai",
             "--use-embeddings",
@@ -598,20 +598,16 @@ mod preview_tests {
             "--ai-batch",
             "--ai-reuse-cache",
         ];
-        let off = command_for(os_ai::PreviewSwitch::OFF)
-            .render_long_help()
-            .to_string();
-        let on = command_for(os_ai::PreviewSwitch::ON)
-            .render_long_help()
-            .to_string();
-        for flag in ai {
-            assert!(!off.contains(flag), "{flag} sichtbar:\n{off}");
-            assert!(on.contains(flag), "{flag} fehlt:\n{on}");
-            assert!(long_option_names().contains(&flag.to_string()), "{flag}");
+        for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
+            let help = command_for(preview).render_long_help().to_string();
+            for flag in ai {
+                assert!(!help.contains(flag), "{flag} sichtbar:\n{help}");
+                assert!(long_option_names().contains(&flag.to_string()), "{flag}");
+            }
+            assert!(!help.contains("KI:"), "{help}");
+            assert!(!help.contains("STUB"), "{help}");
+            assert!(help.contains("--crawl"));
         }
-        assert!(!off.contains("KI:"));
-        assert!(on.contains("KI:"));
-        assert!(off.contains("--crawl"));
     }
 }
 

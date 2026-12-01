@@ -1,0 +1,9 @@
+# K4-19 (05 UI-004, Nachtrag 01.12.2026): App-Einstellungen mit gespeichertem „aus“ des Schalters „KI“ (interner Name
+# unverändert `ai_app.preview_enabled`). Bleibt aus: nichts von der KI sichtbar, kein KI-Request.
+schema_version = 1
+
+[general]
+language = "en"
+
+[ai_app]
+preview_enabled = false

@@ -113,47 +113,47 @@ fn normalized(answer: &Value, name: &str) -> String {
 }
 
 // spec: AGENT-030
+// spec: UI-004 [M4]
 // acceptance: independent
-// Schalter aus (keine Einstellungsdatei = Standard): auch mit `--allow cost` nennt `tools/list` keines der vier
-// KI-Werkzeuge.
+// spec: AGENT-042
+// Keine Einstellungsdatei = Standard (seit K4-19 an, 05 UI-004 Nachtrag 01.12.2026). Seit PLUGIN-N1 (K4-104) sind die
+// vier KI-Werkzeuge Platzhalter und werden in keiner Schalterstellung angeboten: auch mit `--allow cost` nennt
+// `tools/list` keines der vier.
 #[test]
-fn switch_off_by_default_hides_the_four_ai_tools_even_with_cost_allowed() {
+fn the_default_lists_none_of_the_four_placeholder_tools_even_with_cost_allowed() {
     let home = home_with(None);
     let answers = session(home.path(), &["--allow", "cost"], &[]);
     let names = tool_names(&answers[&2]);
     for tool in AI_TOOLS {
         assert!(
             !names.iter().any(|n| n == tool),
-            "{tool} in tools/list bei Schalter aus: {names:?}"
+            "{tool} in tools/list beim Standard: {names:?}"
         );
     }
 }
 
 // spec: AGENT-030
 // acceptance: independent
-// Schalter an: `tools/list` enthält alle vier; Schalter aus: alle übrigen Werkzeuge unverändert.
+// spec: AGENT-042
+// spec: UI-004 [M4]
+// PLUGIN-N1 (umgestellt): Die vier KI-Werkzeuge sind Platzhalter und werden in keiner Schalterstellung angeboten;
+// `tools/list` ist bei Schalter an und aus dieselbe Liste (17 Werkzeuge).
 #[test]
-fn switch_on_lists_all_four_and_off_keeps_every_other_tool() {
+fn switch_on_and_off_list_the_same_tools_without_the_four_placeholders() {
     let on_home = home_with(Some(true));
     let off_home = home_with(Some(false));
-    let on = tool_names(&session(on_home.path(), &["--allow", "cost"], &[])[&2]);
-    let off = tool_names(&session(off_home.path(), &["--allow", "cost"], &[])[&2]);
+    // Volle Freigabe aller Klassen, damit die ganze Liste sichtbar ist.
+    let all = ["--allow", "crawl,write,cost"];
+    let on = tool_names(&session(on_home.path(), &all, &[])[&2]);
+    let off = tool_names(&session(off_home.path(), &all, &[])[&2]);
     for tool in AI_TOOLS {
-        assert_eq!(
-            on.iter().filter(|n| *n == tool).count(),
-            1,
-            "{tool} genau einmal bei Schalter an: {on:?}"
+        assert!(
+            !on.iter().any(|n| n == tool),
+            "{tool} bei Schalter an gelistet: {on:?}"
         );
     }
-    let mut expected: Vec<String> = on
-        .iter()
-        .filter(|n| !AI_TOOLS.contains(&n.as_str()))
-        .cloned()
-        .collect();
-    let mut got = off.clone();
-    expected.sort();
-    got.sort();
-    assert_eq!(got, expected, "übrige Werkzeuge müssen unverändert bleiben");
+    assert_eq!(on, off, "Werkzeugliste hängt vom Schalter ab");
+    assert_eq!(on.len(), 17, "{on:?}");
 }
 
 // spec: AGENT-030
@@ -186,10 +186,12 @@ fn switch_off_rejects_ai_tool_calls_like_an_unknown_tool() {
 
 // spec: AGENT-030
 // acceptance: independent
-// Gegenprobe: mit Schalter an ist ein KI-Werkzeug kein unbekanntes Werkzeug mehr (die Antwort unterscheidet sich
-// von der für einen unbekannten Namen).
+// spec: AGENT-042
+// spec: UI-004 [M4]
+// PLUGIN-N1 (umgestellt): Auch mit Schalter an sind die vier KI-Platzhalter keine angebotenen Werkzeuge; ihr
+// Aufruf erhält dieselbe Antwort wie ein Name, den es nie gab.
 #[test]
-fn switch_on_ai_tools_are_known_tools() {
+fn switch_on_rejects_the_placeholder_ai_tools_like_an_unknown_tool() {
     let home = home_with(Some(true));
     let mut calls: Vec<(&str, Value)> = vec![(UNKNOWN, json!({}))];
     for tool in AI_TOOLS {
@@ -199,10 +201,10 @@ fn switch_on_ai_tools_are_known_tools() {
     let reference = normalized(&answers[&10], UNKNOWN);
     for (i, tool) in AI_TOOLS.iter().enumerate() {
         let answer = &answers[&(11 + i as i64)];
-        assert_ne!(
+        assert_eq!(
             normalized(answer, tool),
             reference,
-            "{tool} bei Schalter an wie ein unbekanntes Werkzeug abgelehnt: {answer}"
+            "{tool} bei Schalter an nicht wie ein unbekanntes Werkzeug abgelehnt: {answer}"
         );
     }
 }

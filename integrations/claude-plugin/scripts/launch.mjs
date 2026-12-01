@@ -61,7 +61,7 @@ if (!binary) {
     override
       ? `OpenSpider could not start: OPENSPIDER_BINARY does not point to an executable file (${override}).`
       : 'OpenSpider could not start: the OpenSpider program was not found on this computer.',
-    `Install OpenSpider 1.0 or later from ${download} (macOS DMG or Homebrew cask, Windows setup or MSI) and restart Claude.`,
+    `Install OpenSpider 1.0.3 or later from ${download} (macOS DMG or Homebrew cask, Windows setup or MSI) and restart Claude.`,
     'Already installed elsewhere? Set OPENSPIDER_BINARY to the absolute path of the openspider executable',
     '(on macOS inside OpenSpider.app/Contents/MacOS, on Windows openspider.exe in the install folder).',
     'Building from source instead: in an OpenSpider checkout run cargo install --path crates/os-cli --locked',

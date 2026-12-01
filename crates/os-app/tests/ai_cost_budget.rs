@@ -101,6 +101,8 @@ fn crawl_with_spend(dir: &Path) -> PathBuf {
         .unwrap();
     insert(f.conn(), &row(1_000_000)).unwrap();
     insert(f.conn(), &row(2_210_000)).unwrap();
+    // Abgeschlossener Crawl: sonst gilt die Datei als unterbrochen, und `raiseBudget` lehnt nach AI-020 ab (D02b-Abnahme B3).
+    f.set_meta("state", "Completed").unwrap();
     drop(f);
     path
 }
@@ -140,6 +142,15 @@ async fn cost_budget_command_reads_the_window_crawl() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let app = app(home.path());
+    // K4-89 (Befund B4 der Abnahme M4-D02b): `ai.settingsSet {raiseBudget}` ist ein KI-Command und braucht den Schalter
+    // „KI (Vorschau)“; die Test-App schaltet ihn ausdrücklich an (freigegeben 01.12.2026).
+    app.dispatch(
+        ctx(),
+        "settings.set",
+        json!({ "patch": { "aiApp": { "previewEnabled": true } } }),
+    )
+    .await
+    .expect("Schalter KI (Vorschau) an");
     let none = app
         .dispatch(ctx(), "ai.costBudget", Value::Null)
         .await

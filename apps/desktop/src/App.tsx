@@ -11,6 +11,7 @@ import { Notifications } from "./features/notifications/Notifications";
 import { SidebarMount } from "./features/sidebar/frame/SidebarMount";
 import { IntegrationsHeaderSlot, IntegrationsHost } from "./features/integrations";
 import { TasksHost } from "./features/tasks";
+import { AiLogHost } from "./features/ai/log";
 import { MenuAvailability } from "./features/help/MenuAvailability";
 import { HelpDialogs } from "./features/help/HelpDialogs";
 import { VizHost } from "./features/viz";
@@ -56,6 +57,7 @@ export function App() {
       <McpHost />
       <IntegrationsHost />
       <TasksHost />
+      <AiLogHost />
       <HelpDialogs />
       <UpdateHost />
       <CrashHost />

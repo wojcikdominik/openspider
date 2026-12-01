@@ -27,7 +27,6 @@ ai-settings-advanced-hint = Gleichzeitige Anfragen je KI-Anbieter. Anbieter mit 
 ai-settings-concurrency = Gleichzeitige Anfragen an { $provider }
 ai-settings-concurrency-hint = Standard: { $standard } · Bereich { $min }–{ $max }
 ai-settings-concurrency-invalid = Bitte eine ganze Zahl von { $min } bis { $max } eingeben.
-ai-settings-accounts-later = Schlüssel und Verbindungstest der KI-Anbieter folgen in einer späteren Version der Vorschau.
 
 ## Konfigurationsseite KI: Modellwahl je Aufgabe (AI-011)
 ai-tasks-title = Modellwahl je Aufgabe

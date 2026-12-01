@@ -1,6 +1,6 @@
 //! Von den Eingabefeldern einer Seite ([`PageAiFields`], gelesen bzw. geparst von der Engine) zu den Einträgen eines
 //! Decision-Laufs ([`RunItem`]); aktive Fragen aus dem Profil; `Skipped (input unavailable)` nach 08 AI-032, Nachtrag
-//! „Quelle der Eingabefelder“ (Punkt 3, K4-26).
+//! „Quelle der Eingabefelder“ (Punkt 3, K4-26), für `structured_data_types` nach Nachtrag 01.12.2026 (K4-73).
 use std::collections::BTreeMap;
 
 use os_model::ai::hook::{PageAiFields, IMAGE_CONTEXT_MAX_CHARS};
@@ -175,16 +175,34 @@ pub fn run_item(page: &PageAiFields) -> RunItem {
 
 /// Fehlt der Frage für diese Seite ein Eingabefeld, das weder gespeichert noch ableitbar ist (AI-032, Punkt 3)?
 /// Titel, Meta Description, H1, URL, Status, Wortzahl und `hreflang_self` stehen immer in den Spalten der Crawl-Datei.
+///
+/// Einzige Stelle dieser Entscheidung: Lauf nach dem Crawl ([`mark_unavailable`] in `job`), Warteschlange während des
+/// Crawls (`queue`) und Kostenvoranschlag (`job::estimate_decisions`) rufen sie gleich auf (AI-012).
 pub fn input_unavailable(question: &QuestionDef, page: &PageAiFields) -> bool {
     question.inputs.iter().any(|i| match i.field {
         InputField::PageText | InputField::H2 | InputField::HtmlLang | InputField::ImageContext => {
             !page.has_page_inputs()
         }
-        InputField::StructuredDataTypes => page.structured_data_types.is_none(),
+        InputField::StructuredDataTypes => structured_data_types_unavailable(question, page),
         // Bildbytes speichert die Crawl-Datei nicht; ein KI-Lauf ruft keine Seiten bzw. Bilder neu ab (INTEG-008).
         InputField::Image => question.subject == Subject::Page,
         _ => false,
     })
+}
+
+/// `structured_data_types` nach 08 AI-032, Nachtrag 01.12.2026 (K4-73, Variante (b)): Die Erhebung ist eine
+/// Opt-in-Einstellung des Crawls (Extraktion strukturierter Daten). War sie aus, wird das Feld weggelassen wie ein leeres
+/// Feld – die Frage läuft mit ihren übrigen Feldern (sind alle leer: `Skipped (empty input)`, INTEG-173). Als Pflichtfeld
+/// (`required`, K4-62) bleibt es bei `Skipped (input unavailable)`.
+///
+/// Woran „Erhebung war aus“ erkannt wird (engste Lesart, Bericht fix-k4-73): `None` bei einer Seite, deren Felder aus der
+/// geparsten Seite, den gespeicherten KI-Eingaben oder dem gespeicherten HTML stammen – dort setzt die Engine das Feld
+/// genau dann, wenn die Extraktion an war (leere Liste = extrahiert, nichts gefunden; K4-26). Bei einer Seite ohne
+/// gespeicherte bzw. ableitbare Eingaben ([`os_model::ai::hook::InputSource::Unavailable`]) ist das nicht erkennbar; dort
+/// gilt unverändert Punkt (3) des Nachtrags K4-24.
+fn structured_data_types_unavailable(question: &QuestionDef, page: &PageAiFields) -> bool {
+    page.structured_data_types.is_none()
+        && (question.is_required(InputField::StructuredDataTypes) || !page.has_page_inputs())
 }
 
 /// Liegt die Seite im Geltungsbereich der Frage (08 Konventionen, `scope`, ohne Segment)?

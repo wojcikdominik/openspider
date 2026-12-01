@@ -197,15 +197,6 @@ test("Einstellungen KI: Reiter Erweitert zeigt die Ollama-Vorgabe 1, keine EU-En
   await expect(settings.locator('[data-ai-advanced-row][data-provider="ollama"]')).toContainText("Standard: 1 · Bereich 1–50");
 });
 
-// spec: AI-012 [M4]
-// Lauf mit Bestätigungsschwelle 0,0001 USD: Einträge `Pending (confirmation)`, Mock-Zähler 0, nach „Starten“ gesendet. Der Einstieg
-// des KI-Laufs ruft `requestCostConfirmation` auf (Ausführung und Statusspalten: Decision Engine).
-test.fixme("wartet auf M4-D01: Kostenvoranschlag beim Start eines KI-Laufs mit Pending (confirmation)", async () => {});
-
-// spec: AI-018 [M4]
-// Vor dem ersten Lauf einer KI-Aufgabe erscheint „Datenfluss bestätigen“; ohne Bestätigung `Pending (consent)`, Mock-Zähler 0.
-test.fixme("wartet auf M4-D01: Dialog Datenfluss bestätigen vor dem ersten KI-Lauf mit Pending (consent)", async () => {});
-
 // spec: AI-019
 // Richtlinie „Keine Einschränkung / EU-Verarbeitung erzwingen / Nur lokal“ auf der Konfigurationsseite KI und „EU-Endpunkt verwenden“
 // mit vorbelegter URL in den Einstellungen; Host und Region `EU` in der Datenflussübersicht.

@@ -18,6 +18,7 @@ async fn the_five_reading_tools_work_over_stdio() {
     let world = World::new();
     let stored = world.add("out-basic-site", "/", base_config(), 1).await;
     let home = tempfile::tempdir().unwrap();
+    seed_ai_off(home.path());
     let transport = TokioChildProcess::new(tokio::process::Command::new(BIN).configure(|cmd| {
         cmd.env("OPENSPIDER_HOME", home.path())
             .env_remove("OPENSPIDER_LOG")
@@ -83,4 +84,13 @@ async fn the_five_reading_tools_work_over_stdio() {
         .await;
     assert!(bad.is_error && bad.error_text().contains("Gültige Filter"));
     client.cancel().await;
+}
+
+/// Testumgebung (05 UI-004, Nachtrag K4-19): ohne eigene `settings.toml` ist der Schalter „KI“ aus, sofern ein Test
+/// nichts anderes verlangt (der Standard der Einstellung ist ab 1.1 „an“).
+fn seed_ai_off(home: &std::path::Path) {
+    let file = home.join("settings.toml");
+    if !file.exists() {
+        std::fs::write(file, "[ai_app]\npreview_enabled = false\n").unwrap();
+    }
 }

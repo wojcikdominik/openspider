@@ -23,7 +23,8 @@ use common::Env;
 use serde_json::{json, Value};
 
 /// KI-Tabs nach UI-004 [M4].
-const AI_TABS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
+const AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
 
 /// KI-Optionen nach OUT-201 [M4] / AI-022.
 const AI_FLAGS: [&str; 9] = [
@@ -103,7 +104,7 @@ fn switch_off_lists_contain_no_ai_entries() {
 
 // spec: UI-004 [M4]
 // acceptance: independent
-// Schalter an: jeder der vier KI-Tabs ist als Export-Tab angeboten (`--help export-tabs`, `--list-exports`).
+// Schalter an: jeder KI-Tab (in 1.1 drei, K4-106) ist als Export-Tab angeboten (`--help export-tabs`, `--list-exports`).
 #[test]
 fn switch_on_lists_offer_every_ai_tab() {
     let env = env_with(true);
@@ -141,20 +142,21 @@ fn switch_off_general_help_names_no_ai_option() {
 
 // spec: UI-004 [M4]
 // acceptance: independent
-// Schalter an: die Gesamthilfe nennt die KI-Optionen aus OUT-201/AI-022.
+// 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: mit Schalter an nennt die Gesamthilfe die KI-Optionen aus
+// OUT-201/AI-022): In 1.1 sind die KI-Optionen ohne Funktion und auch mit Schalter an nicht in der Gesamthilfe.
 #[test]
 fn switch_on_general_help_names_the_ai_options() {
     let env = env_with(true);
     let run = env.run(&["--help"]);
     assert_eq!(run.code, 0, "{}", run.dump());
-    let missing: Vec<&str> = AI_FLAGS
+    let shown: Vec<&str> = AI_FLAGS
         .iter()
         .copied()
-        .filter(|f| !mentions_flag(&run.stdout, f))
+        .filter(|f| mentions_flag(&run.stdout, f))
         .collect();
     assert!(
-        missing.is_empty(),
-        "fehlende KI-Optionen in --help bei Schalter an: {missing:?}"
+        shown.is_empty(),
+        "KI-Optionen in --help bei Schalter an (in 1.1 ausgeblendet): {shown:?}"
     );
 }
 
@@ -230,30 +232,25 @@ fn normalized(answer: &Value, name: &str) -> String {
 
 // spec: AGENT-030
 // acceptance: independent
-// `openspider mcp --allow cost`: Schalter aus → keines der vier KI-Werkzeuge in `tools/list`, übrige Werkzeuge wie
-// bei Schalter an; Schalter an → alle vier.
+// spec: AGENT-042
+// spec: UI-004 [M4]
+// `openspider mcp --allow cost`: PLUGIN-N1 (umgestellt) – die vier KI-Werkzeuge sind Platzhalter und stehen in
+// keiner Schalterstellung in `tools/list`; die Liste ist bei Schalter an und aus dieselbe.
 #[test]
-fn openspider_mcp_follows_the_switch_in_tools_list() {
+fn openspider_mcp_lists_the_same_tools_in_both_switch_positions() {
     let on = tool_names(&mcp_session(&env_with(true), &["--allow", "cost"], &[])[&2]);
     let off = tool_names(&mcp_session(&env_with(false), &["--allow", "cost"], &[])[&2]);
     for tool in AI_TOOLS {
         assert!(
-            on.iter().any(|n| n == tool),
-            "{tool} fehlt bei Schalter an: {on:?}"
+            !on.iter().any(|n| n == tool),
+            "{tool} bei Schalter an: {on:?}"
         );
         assert!(
             !off.iter().any(|n| n == tool),
             "{tool} bei Schalter aus: {off:?}"
         );
     }
-    let mut expected: Vec<String> = on
-        .into_iter()
-        .filter(|n| !AI_TOOLS.contains(&n.as_str()))
-        .collect();
-    let mut got = off;
-    expected.sort();
-    got.sort();
-    assert_eq!(got, expected, "übrige Werkzeuge müssen unverändert bleiben");
+    assert_eq!(on, off, "Werkzeugliste hängt vom Schalter ab");
 }
 
 // spec: AGENT-030
@@ -298,7 +295,8 @@ const SUMMARY: [(&str, &str); 1] = [("export-custom-summary", "--export-custom-s
 
 /// Je Thema ein KI-Name aus der Liste bei eingeschaltetem Schalter; dazu `AI:All` (Beispiel der Festlegung).
 fn ai_names_per_option() -> Vec<(&'static str, String)> {
-    let mut out = vec![("--export-tabs", "AI:All".to_string())];
+    // 05 UI-004, Nachtrag K4-106: „AI:All“ gehört zum Platzhalter-Tab „AI“, der in 1.1 nicht angeboten wird.
+    let mut out = vec![("--export-tabs", "AI Decisions:All".to_string())];
     out.extend(ai_names_for(&TOPICS));
     out
 }

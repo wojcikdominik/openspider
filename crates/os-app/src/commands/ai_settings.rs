@@ -282,6 +282,9 @@ pub struct TaskRow {
     pub planned_model: Option<ModelRef>,
     /// Fehlende Fähigkeiten des gewählten Modells (Zuweisung ungültig, AI-011).
     pub assignment_error: Option<Vec<&'static str>>,
+    /// Bietet Release 1.1 die Aufgabe in Modellwahl und Teilbudgets an ([`TASKS_1_1`]; 05 UI-004, Nachtrag K4-106)?
+    /// Die Oberfläche zeigt nur angebotene Zeilen; die übrigen bleiben für Prüfung und gespeicherte Profilwerte erhalten.
+    pub offered: bool,
 }
 
 fn uses_no_level(endpoint: Endpoint) -> bool {
@@ -472,10 +475,23 @@ pub fn task_row(
         status,
         planned_model,
         assignment_error,
+        offered: TASKS_1_1.contains(&task),
     }
 }
 
-/// Alle zwölf Aufgaben eines `ai`-Abschnitts; unbekannte Aufgabentypen oder Stufen im Profil sind ein Fehler.
+/// Aufgaben mit Funktion in Release 1.1 (05 UI-004, Nachtrag 01.12.2026, K4-106 – keine Platzhalter): nur sie zeigen
+/// Modellwahl und Teilbudgets ([`TaskRow::offered`]). Die übrigen Aufgaben (`decision-vision`, `suggest-h1`,
+/// `suggest-alt`, `redirect-confirm`, `link-anchor`, `ask-sql`, `audit-summary`, `llms-summary`, `embedding`) folgen mit
+/// späteren Releases; ihre Zeilen werden weiter berechnet und geprüft, gespeicherte Profilwerte bleiben unverändert
+/// erhalten. Mit dem Bau einer Aufgabe kommt sie hier hinzu.
+pub const TASKS_1_1: [TaskType; 3] = [
+    TaskType::Decision,
+    TaskType::SuggestTitle,
+    TaskType::SuggestMeta,
+];
+
+/// Alle zwölf Aufgaben eines `ai`-Abschnitts (je Zeile [`TaskRow::offered`]); unbekannte Aufgabentypen oder Stufen im
+/// Profil sind ein Fehler.
 pub fn task_rows(
     ai: &AiConfig,
     defaults: &TaskDefaults,
@@ -780,9 +796,15 @@ fn settings_set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
             let Some(session) = app.sessions().current(&ctx.window) else {
                 return Err(CmdError::new(ErrorCode::NoCrawl, "err-no-crawl"));
             };
+            // M4-D02b-N1 (B4, owns-Zusatz): ohne Schalter „KI (Vorschau)“ Fehler wie die übrigen KI-Commands (K4-89);
+            // ohne geöffneten Crawl bleibt es bei `NoCrawl` (U01).
+            super::ai_run::preview_required(app)?;
             if !session.writable {
                 return Err(CmdError::new(ErrorCode::Permission, "err-db-read-only"));
             }
+            // M4-D02b-N1 (B3): bei laufendem, unterbrochenem oder fremd geführtem Crawl abgelehnt wie ein KI-Lauf
+            // (08 AI-020), die Datei bleibt unverändert.
+            super::ai_run::guard_ai_action(app, &session).await?;
             let fallback = session.config.ai.budget.clone();
             let lifted = app
                 .write_queue()

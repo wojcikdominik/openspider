@@ -103,20 +103,12 @@ fn answer_text(v: &Value) -> Option<String> {
 /// Standardwert von `true_at` einer `predicate`-Frage (08 AI-037; AI-030, Nachtrag K4-45: fehlt `thresholds`).
 pub const DEFAULT_TRUE_AT: f64 = 0.5;
 
-/// `true_at` der **aktiven** Definition der Frage `question_id` (Systemfrage bzw. Profilfrage nach
-/// `os_ai::run::items::active_questions`, 08 AI-031 Nachtrag K4-63), sonst [`DEFAULT_TRUE_AT`] – auch, wenn die Frage
-/// nicht aktiv ist oder `thresholds.true_at` fehlt (08 AI-037, AI-030 Nachtrag K4-45). Nicht aus der Kopie in
-/// `ai_questions`: Schwellwertänderungen erhöhen die Version nicht (AI-031; 08 AI-070, Nachtrag 29.11.2026, K4-61).
-/// Die Schwellwertquelle stellt M4-D02a auf seine Lesefunktion um (K4-72).
+/// `true_at` der Frage `question_id` für den Standard-Geltungsbereich (08 AI-070, Nachtrag 29.11.2026, K4-61) aus der
+/// gemeinsamen Lesefunktion der Ergebnisse (`os_ai::decisions::results::true_at`, M4-D02a, K4-72): Profileintrag
+/// `ai.thresholds.<id>` (auch für Systemfragen) vor `thresholds` der **aktiven** Definition vor [`DEFAULT_TRUE_AT`].
+/// Nicht aus der Kopie in `ai_questions`: Schwellwertänderungen erhöhen die Version nicht (AI-031).
 pub fn mismatch_true_at(cfg: &CrawlConfig, question_id: &str) -> f64 {
-    let (active, _) = os_ai::run::items::active_questions(cfg, &[question_id.to_string()]);
-    active
-        .iter()
-        .find(|q| q.def.id == question_id)
-        .and_then(|q| q.def.thresholds.as_ref())
-        .and_then(|t| t.get("true_at"))
-        .and_then(Value::as_f64)
-        .unwrap_or(DEFAULT_TRUE_AT)
+    os_ai::decisions::results::true_at(cfg, question_id)
 }
 
 /// Antwort ist nach AI-037 `false`: Prädikat-Antwort der Engine `{"type": "predicate", "probability": p}`
@@ -490,6 +482,13 @@ fn has_key(app: &App, provider: &str) -> bool {
         .is_some_and(|p| super::ai_accounts::key_store(app).has_key(p))
 }
 
+/// M4-V01c (K4-105, Befund: der Voranschlag plante immer mit dem Standard-Geltungsbereich): Elemente und Geltungsbereich
+/// der letzten Planung (`ai.suggestPlan`) je Fenster. `startSuggestRun` plant unmittelbar vor dem Voranschlag mit den
+/// Argumenten des Laufs; der Schätzer für `ai.costEstimate` (der nur `AiRunArgs` erhält) rechnet damit, sodass Voranschlag
+/// und Lauf dieselben Einträge zählen (AI-012). Ohne vorherige Planung gilt der Standard-Geltungsbereich.
+#[derive(Default)]
+struct LastPlan(std::sync::Mutex<std::collections::HashMap<String, PlanArgs>>);
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct PlanArgs {
@@ -654,6 +653,12 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
         } else {
             parse_args(args)?
         };
+        // M4-V01c: Bereich und Elemente für den folgenden Voranschlag (siehe `LastPlan`).
+        app.ext::<LastPlan>()
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(ctx.window.0.clone(), args.clone());
         let cfg = s.config.clone();
         let app2 = app.clone();
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
@@ -734,7 +739,17 @@ pub fn suggest_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
             parse_args(args.clone())?
         };
         if parsed.confirmed {
-            return start_run(app, ctx, parsed.plan).await;
+            let window = ctx.window.0.clone();
+            let started = start_run(app, ctx, parsed.plan).await;
+            if started.is_ok() {
+                // M4-V01c-N2: Der Lauf ist gestartet; Übersicht und Einwilligung gelten wieder für das Profil.
+                app.ext::<LastPlan>()
+                    .0
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .remove(&window);
+            }
+            return started;
         }
         let owned = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |_, _| {
@@ -1036,7 +1051,9 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
         .await
         .map_err(|e| internal("ai suggest run row", e))?;
     let adapters = env.providers.adapters();
-    let limiter = env.limiter();
+    // M4-D02b (owns-Zusatz 01.12.2026): Begrenzung im Register der Laufsteuerung (Rate-Limit-Hinweis, 08 AI-017).
+    let limiter = std::sync::Arc::new(env.limiter());
+    let _limiter = os_ai::run::controls().register_limiter(&job.path, limiter.clone());
     let redactor = env.redactor();
     let stop = sg::RunControl::default();
     let options = options_from(&job.config);
@@ -1242,32 +1259,65 @@ pub fn ensure_registered(app: &App) {
     struct Registered(std::sync::OnceLock<()>);
     app.ext::<Registered>().0.get_or_init(|| {
         super::ai_cost::register_estimator(app, std::sync::Arc::new(estimate_entries));
-        super::ai_consent::register_flow_source(
+        // M4-V01c-N2 (B1): Feldmengen je Fenster – die Elemente des dort geplanten Laufs, sonst die des Profils.
+        super::ai_consent::register_window_flow_source(
             app,
-            std::sync::Arc::new(|cfg: &CrawlConfig| flow_fields(cfg)),
+            std::sync::Arc::new(|app: &App, window: &crate::WindowId, cfg: &CrawlConfig| {
+                window_flow_fields(app, window, cfg)
+            }),
         );
     });
+}
+
+/// Feldmengen der Vorschläge für die Einwilligung (AI-018) im Fenster `window`: Plant das Fenster gerade einen Lauf
+/// (`ai.suggestPlan` aus dem Dialog „Vorschläge erzeugen“, bis zum Start), genau dessen Elemente – auch wenn das Profil
+/// sie nicht eingeschaltet hat, und nicht mehr als gewählt (M4-V01c-N2, Befund B1; 08 AI-070, Nachtrag K4-105); sonst
+/// die im Profil aktiven Elemente.
+fn window_flow_fields(
+    app: &App,
+    window: &crate::WindowId,
+    cfg: &CrawlConfig,
+) -> Vec<super::ai_consent::TaskFields> {
+    let planned = app
+        .ext::<LastPlan>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&window.0)
+        .cloned();
+    match planned.and_then(|p| elements_of(&p, cfg).ok()) {
+        Some(elements) => task_fields(elements),
+        None => flow_fields(cfg),
+    }
 }
 
 /// Feldmengen der im Profil aktiven Vorschlagselemente (`ai.suggestions.title`/`meta`), Seitentext höchstens
 /// [`TEXT_EXCERPT_CHARS`] Zeichen.
 fn flow_fields(cfg: &CrawlConfig) -> Vec<super::ai_consent::TaskFields> {
-    Element::ALL
-        .into_iter()
-        .filter(|e| match e {
-            Element::Title => cfg.ai.suggestions.title,
-            Element::MetaDescription => cfg.ai.suggestions.meta,
-        })
-        .map(|e| super::ai_consent::TaskFields {
+    task_fields(Element::ALL.into_iter().filter(|e| match e {
+        Element::Title => cfg.ai.suggestions.title,
+        Element::MetaDescription => cfg.ai.suggestions.meta,
+    }))
+}
+
+fn task_fields(elements: impl IntoIterator<Item = Element>) -> Vec<super::ai_consent::TaskFields> {
+    let mut out: Vec<super::ai_consent::TaskFields> = Vec::new();
+    for e in elements {
+        if out.iter().any(|f| f.task == e.task()) {
+            continue;
+        }
+        out.push(super::ai_consent::TaskFields {
             task: e.task(),
             fields: e.fields(),
             max_chars: Some(TEXT_EXCERPT_CHARS as u32),
-        })
-        .collect()
+        });
+    }
+    out
 }
 
 /// Schätzer für `ai.costEstimate`: Zeilen der Vorschlagsaufgaben aus `args.tasks` (`suggest-title`, `suggest-meta`) über
-/// den Standard-Geltungsbereich; ohne Vorschlagsaufgabe keine Zeile (sendet nichts).
+/// den Geltungsbereich der letzten Planung dieses Fensters mit denselben Aufgaben (`LastPlan`, M4-V01c), sonst den
+/// Standard-Geltungsbereich; ohne Vorschlagsaufgabe keine Zeile (sendet nichts, schreibt nichts).
 fn estimate_entries(
     app: App,
     ctx: CallCtx,
@@ -1285,10 +1335,22 @@ fn estimate_entries(
         }
         let cfg = s.config.clone();
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
+        let last = app
+            .ext::<LastPlan>()
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&ctx.window.0)
+            .filter(|p| p.tasks == args.tasks)
+            .cloned();
         let plan_args = PlanArgs {
             tasks: args.tasks.clone(),
             sample: args.sample,
-            ..PlanArgs::default()
+            elements: last
+                .as_ref()
+                .map(|p| p.elements.clone())
+                .unwrap_or_default(),
+            scope: last.map(|p| p.scope).unwrap_or_default(),
         };
         let app2 = app.clone();
         let (_, _, entries) = app
@@ -1699,7 +1761,14 @@ fn suggest_focus_import<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFutur
             return Err(CmdError::invalid_input("err-suggest-focus", "csv"));
         }
         let entries = parse_focus_csv(&a.csv);
-        app.write_queue()
+        // M4-V01c-N2 (08 AI-070, Nachtrag K4-105): Eine fehlerhafte Datei (keine gültige Zeile `Address,Keyword` bzw.
+        // keine Adresse des Crawls) wird abgelehnt; die bereits übernommenen Fokus-Begriffe bleiben unverändert.
+        if entries.is_empty() {
+            return Err(CmdError::invalid_input("err-suggest-focus", "csv")
+                .with_detail("no line Address,Keyword in the file"));
+        }
+        let result = app
+            .write_queue()
             .submit(s.key.clone(), move |conn| {
                 let mut known = Vec::new();
                 let mut unknown = Vec::new();
@@ -1709,10 +1778,17 @@ fn suggest_focus_import<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFutur
                         None => unknown.push(address),
                     }
                 }
+                if known.is_empty() {
+                    return Ok(None);
+                }
                 store::replace_focus(conn, &known)?;
-                Ok(json!({ "imported": known.len(), "unknown": unknown }))
+                Ok(Some(json!({ "imported": known.len(), "unknown": unknown })))
             })
-            .await
+            .await?;
+        result.ok_or_else(|| {
+            CmdError::invalid_input("err-suggest-focus", "csv")
+                .with_detail("no address of the file is in the crawl")
+        })
     })
 }
 

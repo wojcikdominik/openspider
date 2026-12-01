@@ -192,7 +192,7 @@ impl Tool for Export {
         ToolClass::Write
     }
     fn description(&self) -> &'static str {
-        "Export a tab, bulk export or report using canonical CLI names and the core CSV/XLSX writers. kind: tab|bulk|report|page_content_ndjson. page_content_ndjson requires name page_content_ndjson and format ndjson (optional include_html), also available as bulk name page_content_ndjson. Optional path is resolved relative to export.directory and restricted to that directory or configured MCP export_dirs; symlinks outside are rejected. Existing files are preserved with a (2) suffix. Without path use the OUT-020 filename. Returns absolute paths."
+        "Export a tab, bulk export or report using canonical CLI names and the core CSV/XLSX writers. kind: tab|bulk|report|page_content_ndjson. page_content_ndjson requires name page_content_ndjson and format ndjson (optional include_html), also available as bulk name page_content_ndjson. Optional path is resolved relative to export.directory and restricted to that directory or configured MCP export_dirs; symlinks outside are rejected. Existing files are never overwritten: a new file with a (2) suffix is written instead. Without path the default export file name is used. Returns absolute paths."
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"crawl_id":{"type":"string"},"kind":{"type":"string","enum":["tab","bulk","report","page_content_ndjson"]},"name":{"type":"string"},"format":{"type":"string","enum":["csv","xlsx","ndjson"]},"path":{"type":"string"},"include_html":{"type":"boolean","default":false}},"required":["crawl_id","kind","name","format"],"additionalProperties":false})
@@ -251,13 +251,6 @@ impl Tool for Export {
                 .to_string(),
             ));
         }
-        let hidden = |tabs: Vec<os_analyze::TabDef>| {
-            if hide_ai {
-                os_analyze::tabs::without_ai(tabs)
-            } else {
-                tabs
-            }
-        };
         let root = export_root(ctx)?;
         let requested = opt_str(&args, "path")?;
         // Validate an explicit destination before generating anything.
@@ -272,7 +265,8 @@ impl Tool for Export {
         {
             Some(
                 os_export::tab_export::canonical_name(
-                    &hidden(os_analyze::tabs::configured(&crawl.cfg)),
+                    // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+                    &os_analyze::tabs::configured_for_switch(&crawl.cfg, None, !hide_ai),
                     &crawl.cfg,
                     tab,
                     filter,
@@ -282,10 +276,8 @@ impl Tool for Export {
         } else {
             None
         };
-        let tab_defs = hidden(os_analyze::tabs::configured_for_file(
-            &crawl.cfg,
-            &crawl.file,
-        ));
+        let tab_defs =
+            os_analyze::tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), !hide_ai);
         let files = match resolved {
             ExportRef::Tab { tab, filter } => {
                 let q = os_analyze::views::ViewQuery::new(&tab, &filter);

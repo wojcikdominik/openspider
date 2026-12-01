@@ -58,7 +58,10 @@ describe("Optionen der Vorschläge", () => {
   });
 
   // spec: AI-070 [M4]
-  it("sechs Regelschalter in der Reihenfolge aus AI-075; Regel (2) an und nicht bedienbar; Standard ohne Profilwerte", () => {
+  // spec: UI-004 [M4]
+  // 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher sechs Schalter): Regel (6) „Stil- und Markenregeln“ (AI-077, 1.2) ist in 1.1
+  // ausgeblendet; die übrigen fünf behalten ihre Nummer.
+  it("fünf Regelschalter in der Reihenfolge aus AI-075 (Regel (6) in 1.1 ausgeblendet); Regel (2) an und nicht bedienbar; Standard ohne Profilwerte", () => {
     const ctx = draftContext({});
     render(<ConfigProvider value={ctx.value}><SuggestionOptions /></ConfigProvider>);
     const group = screen.getByRole("group", { name: "Validation rules" });
@@ -69,7 +72,6 @@ describe("Optionen der Vorschläge", () => {
       "(3) Duplicates",
       "(4) Placeholders, line breaks and quotation marks",
       "(5) Language matches the page language",
-      "(6) Style and brand rules",
     ]);
     for (const s of switches) expect(s).toBeChecked();
     expect(switches[1]).toBeDisabled();
@@ -77,5 +79,19 @@ describe("Optionen der Vorschläge", () => {
     expect(ctx.set).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "Candidates per URL and element (1–5)" })).toHaveValue("3");
     expect(screen.getByRole("textbox", { name: "Repair rounds of the validation (0–3)" })).toHaveValue("2");
+  });
+});
+
+describe("Regel (6) in 1.1 (K4-106)", () => {
+  // spec: UI-004 [M4]
+  // spec: AI-077
+  // 05 UI-004, Nachtrag 01.12.2026 (K4-106): Regel (6) ist nicht angeboten; ein gespeicherter Wert bleibt im Profil unverändert.
+  it("zeigt Regel (6) nicht und lässt ihren gespeicherten Wert unberührt", () => {
+    const ctx = draftContext({ "ai.suggestions": { ...PROFILE, rules: { ...PROFILE.rules, style: false } } });
+    render(<ConfigProvider value={ctx.value}><SuggestionOptions /></ConfigProvider>);
+    const group = screen.getByRole("group", { name: "Validation rules" });
+    expect(within(group).queryByText(/^\(6\)/)).toBeNull();
+    fireEvent.click(within(group).getAllByRole("switch")[0]!);
+    expect(ctx.set).toHaveBeenCalledWith("ai.suggestions", expect.objectContaining({ rules: expect.objectContaining({ style: false, length: false }) }));
   });
 });

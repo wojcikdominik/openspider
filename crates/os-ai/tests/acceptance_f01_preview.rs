@@ -150,16 +150,23 @@ fn ok_response() -> Response {
 }
 
 // spec: AI-001
+// spec: UI-004 [M4]
 // acceptance: independent
-// Plan M4 E1 / E-2 b: Der Schalter „KI (Vorschau)“ ist in den App-Einstellungen standardmäßig aus.
+// 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher Plan M4 E-2 b „standardmäßig aus“): Der Schalter „KI“ ist in den
+// App-Einstellungen standardmäßig an; ein gespeichertes „aus“ bleibt aus.
 #[test]
-fn preview_switch_is_off_by_default() {
-    assert!(!PreviewSwitch::default().is_on());
-    assert!(!PreviewSwitch::from_settings(&AppSettings::default()).is_on());
-    assert!(!AppSettings::default().ai_app.preview_enabled);
-    let mut on = AppSettings::default();
-    on.ai_app.preview_enabled = true;
-    assert!(PreviewSwitch::from_settings(&on).is_on());
+fn preview_switch_is_on_by_default() {
+    // SCHALTER-N1: der Typ-Standard von `PreviewSwitch` folgt derselben Quelle (vorher aus).
+    assert!(PreviewSwitch::default().is_on());
+    assert_eq!(
+        PreviewSwitch::default(),
+        PreviewSwitch::from_settings(&AppSettings::default())
+    );
+    assert!(PreviewSwitch::from_settings(&AppSettings::default()).is_on());
+    assert!(AppSettings::default().ai_app.preview_enabled);
+    let mut off = AppSettings::default();
+    off.ai_app.preview_enabled = false;
+    assert!(!PreviewSwitch::from_settings(&off).is_on());
 }
 
 // spec: AI-001
@@ -479,16 +486,24 @@ fn restrict_disables_only_ai_parts_of_the_run_copy() {
 }
 
 // spec: AI-001
+// spec: UI-004 [M4]
 // acceptance: independent
-// Profil mit KI-Aufgaben aus einer Datei (Fixture) und Standard-App-Einstellungen: Der Lauf hat keine KI-Teile.
+// Profil mit KI-Aufgaben aus einer Datei (Fixture). 05 UI-004, Nachtrag 01.12.2026 (K4-19; vorher „unter
+// Standard-App-Einstellungen keine KI-Teile“): Mit den Standard-App-Einstellungen (Schalter an) bleibt der Lauf
+// unverändert; mit gespeichertem „aus“ hat der Lauf keine KI-Teile.
 #[test]
 fn profile_fixture_with_ai_tasks_is_restricted_under_default_settings() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/ai-acceptance/profile-ai-full.osconfig");
     let loaded = CrawlConfig::load_file(&path).unwrap();
+    let mut unchanged = loaded.config.clone();
+    PreviewSwitch::from_settings(&AppSettings::default()).restrict(&mut unchanged);
+    assert_eq!(unchanged, loaded.config);
     let mut run = loaded.config.clone();
     assert!(run.ai.enabled && run.embeddings.enabled);
-    PreviewSwitch::from_settings(&AppSettings::default()).restrict(&mut run);
+    let mut stored_off = AppSettings::default();
+    stored_off.ai_app.preview_enabled = false;
+    PreviewSwitch::from_settings(&stored_off).restrict(&mut run);
     assert!(!run.ai.enabled);
     assert!(!run.embeddings.enabled);
     assert!(!run.analysis.embeddings);

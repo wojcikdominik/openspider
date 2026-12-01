@@ -1,10 +1,12 @@
-//! `tabs::all()` stimmt mit `docs/plan/M1-filters.toml` und `docs/plan/M2-filters.toml` überein (Tabs, Filter-Kennungen,
+// 05 UI-004, Nachtrag K4-106: Die Registerdateien beschreiben alle registrierten Definitionen, auch die in 1.1 nicht
+// angebotenen KI-Platzhalter; verglichen wird deshalb mit `tabs::all_registered()` (vorher `tabs::all()`).
+//! `tabs::all_registered()` stimmt mit `docs/plan/M1-filters.toml` und `docs/plan/M2-filters.toml` überein (Tabs, Filter-Kennungen,
 //! Reihenfolge, Art, Voraussetzungen). Der Test bleibt dauerhaft aktiv: Kennungen ändern sich nur mit den Registerdateien.
 //! Infrastrukturtest ohne Spec-Tag.
 //!
 //! Reihenfolge der Tabs: UI-004. Reihenfolge der Filter: erst die Filter von M1, dann die von M2 in der Reihenfolge der
 //! Datei (die Spec legt keine andere Anzeigereihenfolge fest). Dynamische Filter (`<Filtername> …`) stehen nicht im
-//! Register von `tabs::all()`; sie entstehen zur Laufzeit.
+//! Register von `tabs::all_registered()`; sie entstehen zur Laufzeit.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -140,7 +142,7 @@ fn expected_requirements(requires: &[String]) -> (Vec<String>, bool) {
 
 #[test]
 fn tab_ids_follow_the_ui_order_and_cover_both_registry_files() {
-    let ids: Vec<&str> = tabs::all().iter().map(|t| t.id).collect();
+    let ids: Vec<&str> = tabs::all_registered().iter().map(|t| t.id).collect();
     assert_eq!(ids, UI_ORDER, "UI-004");
 
     let mut registry_tabs: BTreeSet<String> = BTreeSet::new();
@@ -170,7 +172,7 @@ fn tab_ids_follow_the_ui_order_and_cover_both_registry_files() {
 
 #[test]
 fn filters_match_the_registry_files_in_id_order_kind_and_requirements() {
-    for tab in tabs::all() {
+    for tab in tabs::all_registered() {
         let expected = expected_filters(tab.id);
         let ids: Vec<&str> = tab.filters.iter().map(|f| f.id).collect();
         let exp_ids: Vec<&str> = expected.iter().map(|e| e.0.as_str()).collect();
@@ -266,7 +268,7 @@ fn the_stub_table_is_the_m2_registry_file() {
 #[test]
 fn every_tab_is_a_real_definition_or_a_marked_stub() {
     let mut stubs = 0;
-    for tab in tabs::all() {
+    for tab in tabs::all_registered() {
         assert_eq!(
             tab.columns.first().map(|c| c.key),
             Some("Address"),
@@ -316,8 +318,9 @@ fn every_tab_is_a_real_definition_or_a_marked_stub() {
     // M2-D01 implements Meta Keywords; M2-D05 Pagination, M2-D14 Custom Search, M2-I03 Search Console, M2-I04 PageSpeed, M2-I02 Analytics.
     // M2-I05 ersetzt den Link-Metrics-Stub (K2-60, INTEG-151). M4-V01 setzt AI Suggestions um.
     // M4-S02b (K4-77, E20): AI Search ist kein Stub-Tab mehr (3 → 2: AI, AI Decisions).
+    // M4-D02a (K4-77, E20): AI Decisions ist kein Stub-Tab mehr (2 → 1: AI).
     assert_eq!(
-        stubs, 2,
+        stubs, 1,
         "Stub-Tabs (Structured Data: M2-D09, Validation: M2-D10, Custom Extraction: M2-D15)"
     );
 }
@@ -326,7 +329,7 @@ fn every_tab_is_a_real_definition_or_a_marked_stub() {
 fn stub_filters_are_marked_by_predicate_zero_and_never_all() {
     let mut stub_filters = 0;
     let mut real_new = 0;
-    for tab in tabs::all() {
+    for tab in tabs::all_registered() {
         for f in &tab.filters {
             if f.is_stub() {
                 stub_filters += 1;
@@ -348,13 +351,14 @@ fn stub_filters_are_marked_by_predicate_zero_and_never_all() {
         .count();
     // M4-V01: die neun Filter von AI Suggestions außer `All` sind umgesetzt (27 − 9 = 18 M4-Stubs).
     // M4-S02b (K4-77, E20): die vier llms.txt-Filter von AI Search sind umgesetzt (18 − 4 = 14 M4-Stubs).
-    assert_eq!(stub_filters + real_new, m2_without_all + 14);
+    // M4-D02a (K4-77, E20): die vier Filter von AI Decisions außer `All` sind umgesetzt (14 − 4 = 10 M4-Stubs).
+    assert_eq!(stub_filters + real_new, m2_without_all + 10);
     assert!(stub_filters > 0);
 }
 
 #[test]
 fn filter_ids_are_unique_per_tab_ignoring_case() {
-    for tab in tabs::all() {
+    for tab in tabs::all_registered() {
         let mut ids: Vec<String> = tab.filters.iter().map(|f| f.id.to_lowercase()).collect();
         let n = ids.len();
         ids.sort_unstable();
@@ -366,7 +370,7 @@ fn filter_ids_are_unique_per_tab_ignoring_case() {
 #[test]
 fn requirement_keys_and_placeholders_resolve_in_the_default_configuration() {
     let json = serde_json::to_value(CrawlConfig::default()).unwrap();
-    for tab in tabs::all() {
+    for tab in tabs::all_registered() {
         for f in &tab.filters {
             for r in &f.requires {
                 if let Requirement::Config(key) = r {
@@ -394,7 +398,7 @@ fn requirement_keys_and_placeholders_resolve_in_the_default_configuration() {
 
 #[test]
 fn every_column_has_ui_metadata_derived_from_its_kind() {
-    for tab in tabs::all() {
+    for tab in tabs::all_registered() {
         for c in &tab.columns {
             assert!(c.default_width > 0, "{}.{}: Breite", tab.id, c.key);
             assert!(!c.search_ops.is_none(), "{}.{}: Operatoren", tab.id, c.key);
@@ -469,10 +473,13 @@ fn dynamic_column_sources_are_registered_per_tab_and_names_are_interned() {
     assert_eq!(
         sources,
         [
+            // M4-D02a (E3): Fragenspalten des Tabs „AI Decisions“ und KI-Spalten in Internal.
+            "AI Decisions",
             "Analytics",
             "Custom Extraction",
             "Custom JavaScript",
             "Custom Search",
+            "Internal",
             "Internal",
             "Internal",
             "Internal",
@@ -497,7 +504,7 @@ fn dynamic_column_sources_are_registered_per_tab_and_names_are_interned() {
 #[test]
 fn analysis_steps_named_by_post_crawl_filters_exist() {
     let steps: BTreeSet<String> = AnalysisStep::ALL.iter().map(|s| format!("{s:?}")).collect();
-    for tab in tabs::all() {
+    for tab in tabs::all_registered() {
         for f in &tab.filters {
             if let FilterKind::PostCrawl(step) = f.kind {
                 assert!(steps.contains(&format!("{step:?}")), "{}:{}", tab.id, f.id);

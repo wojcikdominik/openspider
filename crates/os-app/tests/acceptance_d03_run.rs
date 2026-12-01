@@ -341,25 +341,38 @@ async fn page_type_sends_structured_data_types_as_comma_separated_list() {
 // spec: AI-050 [M4]
 // spec: AI-032 [M4]
 // acceptance: independent
-// Beobachtung zur Spec-Lage (Bericht, Unklarheit): Mit dem Standardprofil (Extraktion strukturierter Daten aus,
-// CRAWL-065) ist `structured_data_types` nach AI-032 (Nachtrag K4-26) „nicht vorhanden“; „Fragen, die das Feld brauchen,
-// erhalten dann `Skipped (input unavailable)`“. Für die Bibliotheksfrage Seitentyp heißt das: 22 × `Skipped (input
-// unavailable)` und kein Request. Der Test prüft die Spec-Regel von K4-26 wörtlich.
+// Mit dem Standardprofil (Extraktion strukturierter Daten aus, CRAWL-065) ist `structured_data_types` nach AI-032
+// (Nachtrag K4-26) „nicht vorhanden“. Umgestellt auf AI-032, Nachtrag 01.12.2026 (K4-73, Variante (b); fix-k4-73): Das
+// nicht erhobene Opt-in-Feld wird weggelassen wie ein leeres Feld, die Seitentyp-Frage läuft mit ihren übrigen Feldern –
+// 22 × `Success`, 22 Requests ohne Zeile „Structured Data Types“ (früher nach K4-26: 22 × `Skipped (input unavailable)`,
+// kein Request).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn page_type_without_structured_data_extraction_follows_k4_26() {
+async fn page_type_without_structured_data_extraction_runs_without_the_field_k4_73() {
     let _s = serial().await;
     let site = ai_site().await;
     let mock = Mock::start().await;
     let h = home(&mock, Opts::default());
     let path = crawl_and_run(&h, &lib_profile(&site, &["page-type"], false)).await;
     assert_eq!(
-        count_status(&path, "page-type", "Skipped (input unavailable)"),
+        count_status(&path, "page-type", "Success"),
         22,
         "{:?}",
         statuses(&path, "page-type")
     );
+    assert_eq!(
+        count_status(&path, "page-type", "Skipped (input unavailable)"),
+        0
+    );
     assert_eq!(count_status(&path, "page-type", "Skipped (scope)"), 3);
-    assert_eq!(requests_with(&mock, "page-type").len(), 0);
+    let sent = requests_with(&mock, "page-type");
+    assert_eq!(sent.len(), 22);
+    for b in &sent {
+        assert!(
+            labelled(&input_text(b), "Structured Data Types").is_none(),
+            "{}",
+            input_text(b)
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

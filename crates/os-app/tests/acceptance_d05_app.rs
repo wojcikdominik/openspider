@@ -541,11 +541,13 @@ async fn b_inputs_are_derived_from_page_html_or_unavailable() {
 
 // spec: AI-032 [M4]
 // acceptance: independent
-// Kriterium (k), K4-26: Extraktion strukturierter Daten aus (Standard) → `structured_data_types` ist für jede Seite NULL,
-// eine Frage mit diesem Feld erhält nach dem Crawl `Skipped (input unavailable)`; mit JSON-LD-Extraktion → Liste der
-// Typen, für eine Seite ohne strukturierte Daten eine leere Liste (nicht NULL), die Frage läuft.
+// Kriterium (k), K4-26: Extraktion strukturierter Daten aus (Standard) → `structured_data_types` ist für jede Seite NULL;
+// mit JSON-LD-Extraktion → Liste der Typen, für eine Seite ohne strukturierte Daten eine leere Liste (nicht NULL), die
+// Frage läuft. Umgestellt auf AI-032, Nachtrag 01.12.2026 (K4-73, Variante (b); fix-k4-73): Ohne Extraktion wird das Feld
+// weggelassen, die Frage (`url`, `structured_data_types`) läuft mit `url` – 22 × `Success`, 22 Requests ohne Zeile
+// „Structured Data Types“ (früher nach K4-26: 22 × `Skipped (input unavailable)`, kein Request).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn k_structured_data_types_are_null_without_extraction() {
+async fn k_structured_data_types_are_null_without_extraction_and_omitted_k4_73() {
     let _s = serial().await;
     let site = ai_site().await;
     let mock = Mock::start().await;
@@ -572,12 +574,20 @@ async fn k_structured_data_types_are_null_without_extraction() {
     );
     run_ai(&h.app, true).await.expect("KI-Lauf");
     assert_eq!(
-        count_status(&path, "d05-sd", "Skipped (input unavailable)"),
+        count_status(&path, "d05-sd", "Success"),
         22,
         "{:?}",
         statuses(&path, "d05-sd")
     );
-    assert_eq!(mock.decisions().len(), 0);
+    assert_eq!(
+        count_status(&path, "d05-sd", "Skipped (input unavailable)"),
+        0
+    );
+    assert_eq!(mock.decisions().len(), 22);
+    for r in mock.decisions() {
+        let text = input_text(&body(&r));
+        assert!(labelled(&text, "Structured Data Types").is_none(), "{text}");
+    }
 
     let dir = tempfile::tempdir().unwrap();
     let fsite = fields_site(dir.path()).await;

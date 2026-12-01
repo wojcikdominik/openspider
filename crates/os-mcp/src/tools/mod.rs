@@ -36,11 +36,12 @@ pub const AI_TOOLS: [&str; 4] = [
     "internal_link_suggestions",
 ];
 
-/// Die Werkzeuge, die ein Server anbietet: ohne Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b, Standard aus)
-/// ohne die KI-Werkzeuge, sonst [`all`].
+/// Die Werkzeuge, die ein Server anbietet: nur verfügbare ([`Tool::available`], PLUGIN-N1: keine Platzhalter in
+/// keiner Schalterstellung); ohne Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b) zusätzlich ohne die KI-Werkzeuge.
 pub fn offered(preview: os_ai::PreviewSwitch) -> Vec<Box<dyn Tool>> {
     all()
         .into_iter()
+        .filter(|t| t.available())
         .filter(|t| preview.is_on() || !AI_TOOLS.contains(&t.name()))
         .map(|t| -> Box<dyn Tool> {
             // M4-V01: der Katalog ohne Schalter ohne KI-Tabs und ihre Exporte/Reports.
@@ -51,6 +52,14 @@ pub fn offered(preview: os_ai::PreviewSwitch) -> Vec<Box<dyn Tool>> {
             }
         })
         .collect()
+}
+
+/// Die Werkzeuge eines ausgelieferten Servers mit Schalterquelle ([`crate::ToolContext::ai_preview`]): alle verfügbaren
+/// (PLUGIN-N1, K4-104: die Liste hängt nicht am Schalter). Ob KI-Tabs, -Spalten, -Exporte und -Issues erscheinen,
+/// entscheidet jedes Werkzeug bei jedem Aufruf aus dem aktuellen Schalterstand (05 UI-004, K4-89 „zum Zeitpunkt der
+/// Ausgabe“; SCHALTER-N3) – anders als [`offered`], das `list_catalog` beim Start auf den Startzustand festlegt.
+pub fn offered_live() -> Vec<Box<dyn Tool>> {
+    all().into_iter().filter(|t| t.available()).collect()
 }
 
 /// Alle Werkzeuge (nach Freigabe gefiltert durch `permissions`), in der Reihenfolge von `tools/list`.
@@ -81,62 +90,90 @@ pub fn all() -> Vec<Box<dyn Tool>> {
 }
 
 /// MCP-Annotationen eines Werkzeugs (AGENT-042, Nachtrag 24.11.2026): englischer Anzeigename, nur lesend,
-/// zerstörerisch. Je Werkzeug ausdrücklich festgelegt, unabhängig von der Freigabeklasse.
+/// zerstörerisch, wirkt nach außen (`openWorldHint` des MCP-Protokolls). Je Werkzeug ausdrücklich festgelegt,
+/// unabhängig von der Freigabeklasse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToolHints {
     pub title: &'static str,
     pub read_only: bool,
     pub destructive: bool,
+    /// Das Werkzeug kann Anfragen an fremde Server senden (Crawl, Anbieter-API); lesende Werkzeuge arbeiten nur auf
+    /// gespeicherten Crawl-Dateien.
+    pub open_world: bool,
 }
 
-const fn hints(title: &'static str, read_only: bool, destructive: bool) -> ToolHints {
+const fn hints(
+    title: &'static str,
+    read_only: bool,
+    destructive: bool,
+    open_world: bool,
+) -> ToolHints {
     ToolHints {
         title,
         read_only,
         destructive,
+        open_world,
     }
 }
 
 /// Annotationen aller Werkzeuge aus [`all`] (auch der KI-Werkzeuge hinter dem Schalter „KI (Vorschau)“).
 /// `destructive` nur, wenn das Werkzeug etwas unwiderruflich beendet, löscht oder überschreibt: `stop_crawl`
 /// beendet endgültig; `export` legt bei vorhandener Zieldatei einen neuen Namen an und überschreibt nie.
+/// `open_world` für Werkzeuge, die fremde Server erreichen können: `start_crawl`/`resume_crawl` (Anfragen an die
+/// gecrawlten Websites), `fetch_link_metrics` (Linkmetrik-Anbieter) und die KI-Werkzeuge (KI-Anbieter; als Stubs
+/// heute ohne Aufruf, die Annotation beschreibt die vorgesehene Wirkung).
 pub const HINTS: [(&str, ToolHints); 21] = [
     (
         "run_decisions",
-        hints("Run AI decision questions", false, false),
+        hints("Run AI decision questions", false, false, true),
     ),
     (
         "suggest_metadata",
-        hints("Suggest metadata (AI)", false, false),
+        hints("Suggest metadata (AI)", false, false, true),
     ),
     (
         "redirect_mapping",
-        hints("Map redirects (AI)", false, false),
+        hints("Map redirects (AI)", false, false, true),
     ),
     (
         "internal_link_suggestions",
-        hints("Suggest internal links (AI)", false, false),
+        hints("Suggest internal links (AI)", false, false, true),
     ),
     (
         "fetch_link_metrics",
-        hints("Fetch link metrics", false, false),
+        hints("Fetch link metrics", false, false, true),
     ),
-    ("compare_crawls", hints("Compare crawls", true, false)),
-    ("list_crawls", hints("List crawls", true, false)),
-    ("crawl_overview", hints("Crawl overview", true, false)),
-    ("query_urls", hints("Query URLs", true, false)),
-    ("url_details", hints("URL details", true, false)),
-    ("list_issues", hints("List issues", true, false)),
-    ("sql_query", hints("Run read-only SQL query", true, false)),
-    ("start_crawl", hints("Start crawl", false, false)),
-    ("crawl_status", hints("Crawl status", true, false)),
-    ("pause_crawl", hints("Pause crawl", false, false)),
-    ("stop_crawl", hints("Stop crawl", false, true)),
-    ("resume_crawl", hints("Resume crawl", false, false)),
-    ("export", hints("Export to file", false, false)),
-    ("list_catalog", hints("List catalog names", true, false)),
-    ("url_content", hints("URL content", true, false)),
-    ("url_screenshot", hints("URL screenshot", true, false)),
+    (
+        "compare_crawls",
+        hints("Compare crawls", true, false, false),
+    ),
+    ("list_crawls", hints("List crawls", true, false, false)),
+    (
+        "crawl_overview",
+        hints("Crawl overview", true, false, false),
+    ),
+    ("query_urls", hints("Query URLs", true, false, false)),
+    ("url_details", hints("URL details", true, false, false)),
+    ("list_issues", hints("List issues", true, false, false)),
+    (
+        "sql_query",
+        hints("Run read-only SQL query", true, false, false),
+    ),
+    ("start_crawl", hints("Start crawl", false, false, true)),
+    ("crawl_status", hints("Crawl status", true, false, false)),
+    ("pause_crawl", hints("Pause crawl", false, false, false)),
+    ("stop_crawl", hints("Stop crawl", false, true, false)),
+    ("resume_crawl", hints("Resume crawl", false, false, true)),
+    ("export", hints("Export to file", false, false, false)),
+    (
+        "list_catalog",
+        hints("List catalog names", true, false, false),
+    ),
+    ("url_content", hints("URL content", true, false, false)),
+    (
+        "url_screenshot",
+        hints("URL screenshot", true, false, false),
+    ),
 ];
 
 /// Annotationen eines Werkzeugs nach [`HINTS`]; `None` für fremde Werkzeuge (z. B. Testattrappen).
@@ -214,9 +251,13 @@ mod m4_tests {
     use os_ai::PreviewSwitch;
     use serde_json::json;
     // spec: AGENT-030
-    // Plan M4 E1 (E-2 b): Schalter „KI (Vorschau)“ aus → die vier KI-Werkzeuge werden nicht angeboten.
+    // spec: AGENT-042
+    // spec: UI-004 [M4]
+    // PLUGIN-N1: Die vier KI-Werkzeuge sind Platzhalter (`available() == false`) und werden in keiner
+    // Schalterstellung angeboten; die Werkzeugliste ist in beiden Stellungen dieselbe (17 Werkzeuge wie 1.0.4).
+    // Ohne Schalter fehlen KI-Werkzeuge auch dann, wenn sie verfügbar werden (Plan M4 E1, E-2 b).
     #[test]
-    fn ai_tools_are_offered_only_with_the_preview_switch_on() {
+    fn placeholder_ai_tools_are_offered_in_neither_switch_position() {
         let names = |preview| {
             super::offered(preview)
                 .iter()
@@ -225,16 +266,20 @@ mod m4_tests {
         };
         let off = names(PreviewSwitch::OFF);
         let on = names(PreviewSwitch::ON);
-        assert_eq!(on.len(), super::all().len());
-        assert_eq!(off.len(), on.len() - super::AI_TOOLS.len());
+        assert_eq!(on, off);
+        assert_eq!(on.len(), 17);
         for ai in super::AI_TOOLS {
-            assert!(!off.iter().any(|n| n == ai), "{ai}");
-            assert!(on.iter().any(|n| n == ai), "{ai}");
+            let tool = super::all().into_iter().find(|t| t.name() == ai).unwrap();
+            assert!(!tool.available(), "{ai}");
+            assert!(!on.iter().any(|n| n == ai), "{ai}");
         }
-        assert_eq!(
-            PreviewSwitch::from_settings(&os_model::settings::AppSettings::default()),
-            PreviewSwitch::OFF
-        );
+        for tool in super::all() {
+            if tool.available() {
+                assert!(on.iter().any(|n| n == tool.name()), "{}", tool.name());
+            }
+        }
+        // Die Standardstellung des Schalters prüft `os-model` (`config::ai`); sie ändert sich mit K4-19 (an) und ist
+        // für die Werkzeugliste nach PLUGIN-N1 ohne Belang.
     }
     // spec: AI-001
     // spec: AGENT-030
@@ -256,6 +301,39 @@ mod m4_tests {
                     matches!(result, Err(ToolError::InvalidArguments(message)) if message.contains("STUB(M4-C02)"))
                 );
             }
+        }
+    }
+
+    /// Ob ein Aufruf nur den Platzhalter-Fehler liefert (`STUB(…)`, Muster der nicht gebauten Werkzeuge).
+    fn placeholder_answer(tool: &dyn crate::Tool, ctx: &ToolContext) -> bool {
+        let args = json!({"crawl_id": "00000000-0000-0000-0000-000000000000", "confirm": false});
+        matches!(tool.call(ctx, args), Err(e) if e.to_string().contains("STUB("))
+    }
+
+    // spec: AGENT-042
+    // spec: UI-004 [M4]
+    // PLUGIN-N1: Kein angebotenes Werkzeug ist ein Platzhalter. Wird ein Werkzeug angeboten, dessen Aufruf nur den
+    // Platzhalter-Fehler liefert, wird dieser Test rot; umgekehrt muss jedes als nicht verfügbar markierte Werkzeug
+    // wirklich ein Platzhalter sein (sonst gehört `available` eingeschaltet).
+    #[test]
+    fn no_offered_tool_answers_with_the_placeholder_error() {
+        let dir = std::env::temp_dir().join("openspider-plugin-n1-no-crawls");
+        let ctx = ToolContext::new(dir);
+        for preview in [PreviewSwitch::OFF, PreviewSwitch::ON] {
+            for tool in super::offered(preview) {
+                if matches!(tool.name(), "start_crawl" | "resume_crawl") {
+                    // Nie einen Crawl auslösen; beide sind über ihre eigenen Prozesstests abgedeckt.
+                    continue;
+                }
+                assert!(
+                    !placeholder_answer(tool.as_ref(), &ctx),
+                    "{} wird angeboten, liefert aber nur den Platzhalter-Fehler",
+                    tool.name()
+                );
+            }
+        }
+        for tool in super::all().into_iter().filter(|t| !t.available()) {
+            assert!(placeholder_answer(tool.as_ref(), &ctx), "{}", tool.name());
         }
     }
 

@@ -132,6 +132,17 @@ pub fn confirm_running(path: &Path) -> bool {
         })
 }
 
+/// Wartet die KI-Warteschlange des laufenden Crawls `path` auf die Kostenbestätigung (AI-012; Einträge
+/// `Pending (confirmation)`)? Für die Oberfläche (M4-D02b, E14 (1): Bestätigung während des Crawls über
+/// [`confirm_running`]).
+pub fn awaiting_confirmation(path: &Path) -> bool {
+    senders()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&canonical(path))
+        .is_some_and(|(_, _, awaiting)| awaiting.load(Ordering::SeqCst))
+}
+
 struct Session {
     tx: mpsc::UnboundedSender<Msg>,
     /// Option „KI-Eingaben speichern“.
@@ -406,6 +417,10 @@ impl Worker {
         // Adapter-Instanzen je KI-Lauf (E8): ein Satz für alle Teil-Läufe dieser Sitzung, damit eine Kontingentsperre
         // für den ganzen Lauf gilt (AI-020, Nachtrag 26.11.2026).
         let tools = self.env.as_ref().map(Tools::new);
+        // M4-D02b: Pausen der Anbieter für den Hinweis in der API-Fortschrittsanzeige (08 AI-017).
+        let _limiter = tools
+            .as_ref()
+            .map(|t| super::controls().register_limiter(&path, t.limiter.clone()));
         let mut completed = false;
         loop {
             while let Ok(msg) = rx.try_recv() {

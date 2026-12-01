@@ -91,12 +91,8 @@ impl Tool for QueryUrls {
         let crawl = open_crawl(ctx, &args)?;
         // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus ohne die KI-Tabs.
         let tab_defs = {
-            let all = tabs::configured_for_file(&crawl.cfg, &crawl.file);
-            if (ctx.ai_preview)().is_on() {
-                all
-            } else {
-                tabs::without_ai(all)
-            }
+            // M4-D02a-N2 (K4-89, K4-101): Tabs und Spalten des Schalterstands aus der gemeinsamen Stelle.
+            tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), (ctx.ai_preview)().is_on())
         };
         let (tab, filter) = resolve_view(&tab_defs, tab_arg, filter_arg)?;
         let columns = parse_columns(&args, tab)?;
@@ -111,9 +107,10 @@ impl Tool for QueryUrls {
             query.start = PageStart::Cursor(cursor);
         }
 
-        let state =
-            views::state_of(&crawl.file, &crawl.cfg, tab.id, filter.id).map_err(view_error)?;
-        let result = views::query_view(&crawl.file, &crawl.cfg, &query).map_err(view_error)?;
+        let state = views::state_of_in(&tab_defs, &crawl.file, &crawl.cfg, tab.id, filter.id)
+            .map_err(view_error)?;
+        let result =
+            views::query_view_in(&tab_defs, &crawl.file, &crawl.cfg, &query).map_err(view_error)?;
         let label = names::label(filter.id, &crawl.cfg);
 
         let mut summary = vec![
