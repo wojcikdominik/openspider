@@ -513,3 +513,139 @@ async fn suggestion_run_echo_never_reaches_any_file() {
         assert_eq!(leaks(dir.path()), Vec::<(String, PathBuf)>::new(), "{what}");
     }
 }
+
+// spec: AI-020 [M4]
+// KEY-N1 a (08 AI-020, Nachtrag 01.12.2026, K4-54): Vorschlagslauf (Title und Meta Description über OpenAI Responses) mit
+// abgelehntem Schlüssel → genau 1 Request am Anbieter über beide Elemente, der Lauf endet von selbst (`Completed`), kein
+// Eintrag bleibt `Pending`, gesendete Einträge tragen `Error: 401 …` mit maskierter Meldung, die Meldung des Laufs nennt
+// den Anbieter.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn suggestion_run_ends_after_a_401() {
+    let echo = Echo::start().await;
+    echo.status.store(401, Ordering::SeqCst);
+    let mask = os_ai::keys::ApiKeySecret::new(KEY).unwrap().masked();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("suggest.ospider");
+    suggest::crawl(&path, suggest::Inputs::Stored);
+    let home = dir.path().join("home");
+    use os_ai::tasks::suggest::Element;
+    let app = prepared_app(
+        &home,
+        &echo,
+        "openai",
+        Element::Title.task().as_str(),
+        Element::Title.fields(),
+    )
+    .await;
+    os_app::commands::ai_consent::consent_gate(&app)
+        .unwrap()
+        .grant(
+            os_ai::policy::ConsentKey::new(
+                "openai",
+                Element::MetaDescription.task().as_str(),
+                Element::MetaDescription.fields(),
+            ),
+            1_764_000_000_000,
+            None,
+        )
+        .unwrap();
+    suggest::open_in(&app, &path);
+    let before = echo.posts_to("/openai/v1/responses");
+    let handle = call(
+        &app,
+        "ai.suggestRun",
+        json!({"tasks": ["suggest-title", "suggest-meta"], "confirmed": true}),
+    )
+    .await
+    .unwrap();
+    let (ended, result) = finish_or_cancel(&app, &handle, || false).await;
+    assert!(ended, "der Lauf endet von selbst");
+    assert_eq!(result["end"], "Completed", "{result}");
+    assert_eq!(
+        echo.posts_to("/openai/v1/responses") - before,
+        1,
+        "kein weiterer Request nach 401: {result}"
+    );
+    assert_eq!(result["requests"], 1, "{result}");
+    let mut rejected = 0;
+    for e in result["elements"].as_array().unwrap() {
+        for (status, n) in e["statuses"].as_object().unwrap() {
+            assert_ne!(status, "Pending", "{result}");
+            if status.starts_with("Error: ") {
+                assert!(status.starts_with("Error: 401 "), "{status}");
+                assert!(status.contains(&mask), "{status}");
+                rejected += n.as_u64().unwrap();
+            }
+        }
+    }
+    assert!(
+        rejected >= 2,
+        "Einträge beider Elemente abgelehnt: {result}"
+    );
+    let notices = result["notices"].as_array().unwrap();
+    assert_eq!(notices.len(), 1, "{result}");
+    assert!(
+        notices[0]["de"]
+            .as_str()
+            .unwrap()
+            .starts_with("OpenAI hat den API-Schlüssel abgelehnt (HTTP 401)"),
+        "{result}"
+    );
+    assert!(notices[0]["en"]
+        .as_str()
+        .unwrap()
+        .starts_with("OpenAI rejected the API key (HTTP 401)"));
+    assert_clean_value("ai.suggestRun", &result);
+}
+
+// spec: AI-009 [M4]
+// KEY-N1 d: Ollama-Server-URL mit Benutzerinfo → die Fehlermeldung von „Verbinden“ (Konto-Antwort) und das Diagnosepaket
+// enthalten weder Benutzer noch Passwort; die Einstellung im Einstellungsordner bleibt unverändert.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ollama_userinfo_never_in_messages_or_diagnostics() {
+    let secret = "S3cretPw0rd77";
+    let base = format!("http://olluser:{secret}@127.0.0.1:1");
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut s = os_model::settings::AppSettings::load(&home).unwrap_or_default();
+    s.ai_app.preview_enabled = true;
+    s.ai_app.provider_endpoints.insert(
+        "ollama".into(),
+        ProviderEndpoint {
+            base_url: Some(base.clone()),
+            ..ProviderEndpoint::default()
+        },
+    );
+    s.save(&home).unwrap();
+    let app = support::app_with(&home, Arc::new(Keychain::default()));
+    let view = connect(&app, "ollama").await;
+    let acc = account(&view, "ollama");
+    assert_eq!(acc["state"], "error", "{acc}");
+    let error = acc["error"].to_string();
+    assert!(
+        !error.contains(secret) && !error.contains("olluser"),
+        "{error}"
+    );
+    let zip_path = dir.path().join("diagnostics.zip");
+    op(&app, "diag.bundle", json!({"dest": zip_path})).await;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut text = String::new();
+        let _ = entry.read_to_string(&mut text);
+        assert!(
+            !text.contains(secret) && !text.contains("olluser:"),
+            "{i}: {text}"
+        );
+    }
+    drop(app);
+    let stored = os_model::settings::AppSettings::load(&home).unwrap();
+    assert_eq!(
+        stored.ai_app.provider_endpoints["ollama"]
+            .base_url
+            .as_deref(),
+        Some(base.as_str()),
+        "gespeichert unverändert"
+    );
+}

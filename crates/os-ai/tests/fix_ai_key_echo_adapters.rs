@@ -429,3 +429,41 @@ async fn a_401_is_recorded_as_account_rejection() {
         );
     }
 }
+
+// spec: AI-009 [M4]
+// KEY-N1 d: Ollama-Server-URL mit Benutzerinfo (`http://user:pass@host`) – Meldung „nicht erreichbar“, Hinweis-URL und
+// Transporttext eines Versuchs enthalten weder Benutzer noch Passwort, sondern die Maske; gespeichert bleibt die URL
+// (Konfiguration) unverändert.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ollama_userinfo_never_appears_in_messages() {
+    use os_ai::adapters::ollama::{
+        display_url, unreachable_message, ConnectionError, OllamaAdapter, OllamaConfig,
+        USERINFO_MASK,
+    };
+    let secret = "S3cretPw0rd77";
+    let base = format!("http://olluser:{secret}@127.0.0.1:1");
+    assert_eq!(
+        display_url(&base),
+        format!("http://{USERINFO_MASK}@127.0.0.1:1")
+    );
+    assert_eq!(
+        display_url("http://127.0.0.1:11434"),
+        "http://127.0.0.1:11434"
+    );
+    assert!(!unreachable_message(&base).contains(secret));
+    let a = OllamaAdapter::new(client(), OllamaConfig::new().with_base_url(base.clone()));
+    assert_eq!(a.config().base_url, base, "gespeichert unverändert");
+    let texts = [
+        match a.connect().await {
+            Err(ConnectionError::Unreachable { message } | ConnectionError::Failed { message }) => {
+                message
+            }
+            Ok(_) => panic!("Port 1 ist nicht erreichbar"),
+        },
+        format!("{:?}", a.send(&request("ollama", "chat"), None).await),
+        a.unreachable_message(),
+    ];
+    for t in texts {
+        assert!(!t.contains(secret) && !t.contains("olluser"), "{t}");
+    }
+}
