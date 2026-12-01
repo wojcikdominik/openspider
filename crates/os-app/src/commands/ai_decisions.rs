@@ -24,6 +24,39 @@ pub fn same_resolution(
         && a.below == b.below
 }
 
+/// Bereinigt eine Tabellenabfrage bei ausgeschaltetem Schalter „KI (Vorschau)“ (05 UI-004, K4-89, Nachtrag K4-101;
+/// M4-D02a-N1): gewählte Spalten und Sortierschlüssel, die eine KI-Spalte nennen (z. B. aus einem gespeicherten
+/// UI-Zustand), fallen weg statt zu einem Fehler zu führen. Bei eingeschaltetem Schalter unverändert.
+pub fn hide_ai_in_query(
+    switch: os_ai::PreviewSwitch,
+    cfg: &os_model::CrawlConfig,
+    q: &mut os_analyze::views::ViewQuery,
+) {
+    if switch.is_on() {
+        return;
+    }
+    let keys = os_analyze::tabs::ai_decisions::ai_column_keys(cfg);
+    let hidden = |name: &str| keys.iter().any(|k| k.eq_ignore_ascii_case(name));
+    if let os_analyze::views::ColumnSelection::Named(names) = &mut q.columns {
+        names.retain(|n| !hidden(n));
+        if names.is_empty() {
+            q.columns = os_analyze::views::ColumnSelection::Default;
+        }
+    }
+    q.sort.retain(|k| !hidden(&k.column));
+}
+
+/// Register ohne KI-Spalten bei ausgeschaltetem Schalter (Raster der App wie Exporte, CLI und MCP; M4-D02a-N1).
+pub fn grid_registry(
+    switch: os_ai::PreviewSwitch,
+    mut registry: Vec<os_analyze::defs::TabDef>,
+) -> Vec<os_analyze::defs::TabDef> {
+    if !switch.is_on() {
+        os_analyze::tabs::ai_decisions::strip_ai_columns(&mut registry);
+    }
+    registry
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -661,15 +694,22 @@ mod tests {
                 on,
                 "catalog.tabs ({on}): {tabs:?}"
             );
-            if on {
-                // Mit Schalter aus zeigt das Raster die KI-Spalten in Internal noch (`catalog.columns` läuft nicht über
-                // die gemeinsamen Filter; Meldung im Bericht D02a), die Exporte unten nicht.
-                let columns = w
-                    .call("catalog.columns", json!({"tab": "Internal"}))
-                    .await
-                    .to_string();
-                assert!(columns.contains("AI Page Type"), "Spalten Internal");
-            }
+            // M4-D02a-N1 (K4-101, zweites Kriterium): das Raster hat dieselbe Sicht wie Exporte, CLI und MCP.
+            let columns = w
+                .call("catalog.columns", json!({"tab": "Internal"}))
+                .await
+                .to_string();
+            assert_eq!(
+                columns.contains("AI Page Type"),
+                on,
+                "Spalten Internal ({on})"
+            );
+            let grid = grid_view(&w).await;
+            assert_eq!(
+                grid.contains("AI Page Type"),
+                on,
+                "Raster Internal ({on}): {grid}"
+            );
             let dir = w.home.join(format!("multi-{on}"));
             std::fs::create_dir_all(&dir).unwrap();
             let op = w
@@ -700,6 +740,63 @@ mod tests {
             );
             assert_eq!(text.contains("AI Decisions"), on, "export.multi ({on})");
         }
+    }
+
+    /// Öffnet das Raster „Internal“ wie die Oberfläche mit einem gespeicherten Zustand, der KI-Spalten nennt (Spalten
+    /// und Sortierung nach `AI Page Type`), und liest die erste Seite; Rückgabe der Spaltennamen beider Antworten.
+    async fn grid_view(w: &World) -> String {
+        let mut handle = w
+            .call(
+                "view.open",
+                json!({"spec": {"kind": "tab", "tab": "Internal", "filter": "All", "search": null,
+                    "sort": [{"column": "AI Page Type", "dir": "asc"}]},
+                    "columns": ["Address", "AI Page Type", "AI Page Type Status", "AI Search Bots Blocked"]}),
+            )
+            .await;
+        if handle["state"] == "building" {
+            let op = w
+                .app
+                .ops()
+                .wait(handle["op"]["opId"].as_str().unwrap())
+                .await;
+            handle = op.unwrap().result.unwrap();
+        }
+        let rows = w
+            .call(
+                "view.rows",
+                json!({"viewId": handle["viewId"], "version": handle["version"], "offset": 0, "limit": 5,
+                    "columns": ["Address", "AI Page Type", "AI Page Type Status"]}),
+            )
+            .await;
+        assert!(
+            rows["cells"].as_array().is_some_and(|c| !c.is_empty()),
+            "{rows}"
+        );
+        format!("{} {}", handle["columns"], rows["columns"])
+    }
+
+    // spec: UI-004 [M4]
+    // M4-D02a-N1 (05 UI-004, K4-89; 08 AI-039 Nachtrag K4-101): Schalter aus, Crawl-Datei mit KI-Ergebnissen → das Raster
+    // „Internal“ zeigt keine KI-Spalte; ein gespeicherter Zustand, der eine jetzt verborgene KI-Spalte als Spalte,
+    // Sortierung oder Seitenspalte nennt, führt zu keinem Fehler; Schalter wieder an → die Spalten sind zurück.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn grid_hides_ai_columns_while_the_switch_is_off() {
+        let w = world(&["page-type"]).await;
+        assert!(grid_view(&w).await.contains("AI Page Type"));
+        w.set_preview(false).await;
+        let off = grid_view(&w).await;
+        assert!(
+            !off.contains("AI Page Type") && !off.contains("AI Search Bots"),
+            "{off}"
+        );
+        assert!(off.contains("Address"), "{off}");
+        let columns = w
+            .call("catalog.columns", json!({"tab": "Internal"}))
+            .await
+            .to_string();
+        assert!(!columns.contains("AI Page Type"), "{columns}");
+        w.set_preview(true).await;
+        assert!(grid_view(&w).await.contains("AI Page Type"));
     }
 
     // spec: AI-037 [M4]

@@ -640,6 +640,23 @@ pub fn is_ai_column(c: &ColumnDef) -> bool {
         if sql.contains("FROM ai_answers a WHERE") || sql.contains("f.flag = 'ai_blocked_"))
 }
 
+/// Namen der KI-Spalten, die das Register für `cfg` in Tabs außerhalb der KI-Tabs führen kann (Fragenspalten der aktiven
+/// Fragen, Sperren je AI-Crawler-Kategorie, AI-121). Für Aufrufer, die gespeicherte Spaltenauswahlen oder Sortierungen
+/// bei ausgeschaltetem Schalter bereinigen (os-app, Raster; 05 UI-004, K4-101).
+pub fn ai_column_keys(cfg: &CrawlConfig) -> Vec<&'static str> {
+    let mut keys: Vec<&'static str> = active(cfg)
+        .iter()
+        .flat_map(|q| question_columns(q, true))
+        .map(|c| c.key)
+        .collect();
+    keys.extend(
+        crate::ai_search::access::INTERNAL_COLUMN_SQL
+            .iter()
+            .map(|(k, _)| *k),
+    );
+    keys
+}
+
 /// Entfernt die KI-Spalten aus allen Tabs (Schalter „KI (Vorschau)“ aus; 05 UI-004, Plan M4 E1 (E-2 b)). Aufgerufen von
 /// den gemeinsamen Filtern (`tabs::without_ai`, os-app `ai_preview::visible_tabs`).
 pub fn strip_ai_columns(tabs: &mut [TabDef]) {
