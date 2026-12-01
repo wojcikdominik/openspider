@@ -402,10 +402,8 @@ impl TabView {
                         },
                     )?;
                     // M4-D02a-N1 (05 UI-004, K4-101): Spaltenangaben bei Schalter aus ohne KI-Spalten.
-                    let registry = crate::commands::ai_decisions::grid_registry(
-                        preview,
-                        os_analyze::tabs::configured_for_file(&cfg, file),
-                    );
+                    let registry =
+                        os_analyze::tabs::configured_for_switch(&cfg, Some(file), preview.is_on());
                     let state =
                         os_analyze::views::state_of_in(&registry, file, &cfg, &tab, &filter)?;
                     let def = os_analyze::names::find_tab(&registry, &tab).expect("validated tab");

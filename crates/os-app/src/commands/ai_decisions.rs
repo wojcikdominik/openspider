@@ -46,17 +46,6 @@ pub fn hide_ai_in_query(
     q.sort.retain(|k| !hidden(&k.column));
 }
 
-/// Register ohne KI-Spalten bei ausgeschaltetem Schalter (Raster der App wie Exporte, CLI und MCP; M4-D02a-N1).
-pub fn grid_registry(
-    switch: os_ai::PreviewSwitch,
-    mut registry: Vec<os_analyze::defs::TabDef>,
-) -> Vec<os_analyze::defs::TabDef> {
-    if !switch.is_on() {
-        os_analyze::tabs::ai_decisions::strip_ai_columns(&mut registry);
-    }
-    registry
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -609,6 +598,8 @@ mod tests {
         let args = os_cli::RunArgs {
             load_crawl: Some(w.path.display().to_string()),
             save_report: vec!["Crawl Overview".into()],
+            // M4-D02a-N2 (B-3): Tab-Export mit den sichtbaren Standardspalten.
+            export_tabs: vec!["Internal:All".into()],
             output_folder: Some(out.clone()),
             ..Default::default()
         };
@@ -658,9 +649,26 @@ mod tests {
         let off = cli_overview(&w, false, "cli-off").await;
         assert!(off.contains("Internal"), "{off}");
         assert!(!off.contains("AI Decisions"), "CLI aus: {off}");
+        assert!(
+            !off.contains("AI Page Type"),
+            "CLI aus, --export-tabs Internal:All (B-3): {off}"
+        );
         let on = cli_overview(&w, true, "cli-on").await;
         assert!(on.contains("AI Decisions"), "CLI an: {on}");
         assert!(on.contains("AI Page Type: product"), "CLI an: {on}");
+        assert!(
+            on.contains("AI Page Type Status"),
+            "CLI an, Internal:All: {on}"
+        );
+
+        // M4-D02a-N2 (B-1): MCP `query_urls` auf Internal mit allen Spalten.
+        let query = os_mcp::tools::query_urls::QueryUrls;
+        let all =
+            json!({"crawl_id": crawl_id, "tab": "Internal", "filter": "All", "columns": "all"});
+        let off = mcp(&w, false, &query, all.clone());
+        assert!(!off.contains("AI Page Type"), "MCP query_urls aus: {off}");
+        let on = mcp(&w, true, &query, all);
+        assert!(on.contains("AI Page Type"), "MCP query_urls an");
 
         let overview = os_mcp::tools::crawl_overview::CrawlOverview;
         let issues = os_mcp::tools::list_issues::ListIssues;
@@ -739,6 +747,25 @@ mod tests {
                 "export.multi ({on}): {text}"
             );
             assert_eq!(text.contains("AI Decisions"), on, "export.multi ({on})");
+
+            // M4-D02a-N2 (B-2): Export der Ansicht „Internal“ mit allen Spalten.
+            let view = view_export(&w, &w.home.join(format!("view-{on}.csv"))).await;
+            assert_eq!(
+                view.contains("AI Page Type"),
+                on,
+                "export.view ({on}): {view}"
+            );
+            // M4-D02a-N2 (B-4): KI-Bulk-Export bei Schalter aus unbekannt, an ausgeführt.
+            let bulk = w
+                .app
+                .dispatch(
+                    ctx(),
+                    "export.bulk",
+                    json!({"name": "AI Decisions:All Answers", "dir": w.home.join(format!("bulk-{on}")),
+                        "format": "csv", "singleWorkbook": false}),
+                )
+                .await;
+            assert_eq!(bulk.is_ok(), on, "export.bulk ({on}): {bulk:?}");
         }
     }
 
@@ -773,6 +800,40 @@ mod tests {
             "{rows}"
         );
         format!("{} {}", handle["columns"], rows["columns"])
+    }
+
+    /// `export.view` der Ansicht „Internal“ mit „alle Spalten“; Rückgabe des Dateiinhalts.
+    async fn view_export(w: &World, path: &Path) -> String {
+        let mut handle = w
+            .call(
+                "view.open",
+                json!({"spec": {"kind": "tab", "tab": "Internal", "filter": "All", "search": null, "sort": []},
+                    "columns": ["Address"]}),
+            )
+            .await;
+        if handle["state"] == "building" {
+            let op = w
+                .app
+                .ops()
+                .wait(handle["op"]["opId"].as_str().unwrap())
+                .await;
+            handle = op.unwrap().result.unwrap();
+        }
+        let op = w
+            .call(
+                "export.view",
+                json!({"viewId": handle["viewId"], "version": handle["version"], "path": path,
+                    "format": "csv", "allColumns": true}),
+            )
+            .await;
+        let status = w
+            .app
+            .ops()
+            .wait(op["opId"].as_str().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(status.state, crate::dto::OpState::Done, "{status:?}");
+        std::fs::read_to_string(path).unwrap()
     }
 
     // spec: UI-004 [M4]

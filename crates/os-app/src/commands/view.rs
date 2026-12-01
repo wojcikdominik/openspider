@@ -697,9 +697,10 @@ async fn page_query(
                             q.columns = views::ColumnSelection::Default;
                         }
                         super::ai_decisions::hide_ai_in_query(preview, &cfg, &mut q);
-                        let registry = super::ai_decisions::grid_registry(
-                            preview,
-                            os_analyze::tabs::configured_for_file(&cfg, file),
+                        let registry = os_analyze::tabs::configured_for_switch(
+                            &cfg,
+                            Some(file),
+                            preview.is_on(),
                         );
                         let p = if let Some(ids) = &selected_ids {
                             views::query_url_ids_in(

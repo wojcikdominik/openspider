@@ -334,10 +334,9 @@ fn columns<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
                     crate::runtime::current_cancel(),
                     move |file, _| {
                         let _snapshot = file.conn().unchecked_transaction()?;
-                        let registry = super::ai_decisions::grid_registry(
-                            preview,
-                            tabs::configured_for_file(&cfg, file),
-                        );
+                        // M4-D02a-N1/N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+                        let registry =
+                            tabs::configured_for_switch(&cfg, Some(file), preview.is_on());
                         let mut q = views::ViewQuery::new(&args.tab, "All");
                         q.columns = views::ColumnSelection::All;
                         Ok(views::column_names_in(&registry, file, &cfg, &q)
@@ -351,7 +350,7 @@ fn columns<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
                 )
                 .await?
         } else {
-            let registry = super::ai_decisions::grid_registry(preview, tabs::configured(&cfg));
+            let registry = tabs::configured_for_switch(&cfg, None, preview.is_on());
             let t = names::find_tab(&registry, &args.tab)
                 .ok_or_else(|| CmdError::invalid_input("err-unknown-tab", "tab"))?;
             to_json(

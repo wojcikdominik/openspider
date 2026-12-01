@@ -657,6 +657,22 @@ pub fn ai_column_keys(cfg: &CrawlConfig) -> Vec<&'static str> {
     keys
 }
 
+/// Standardspalten des **Exports** des Tabs „AI Decisions“ (08 AI-036 „`<Q> Version` (nur Export)“, AI-031; M4-D02a-N2
+/// B-5): die sichtbaren Standardspalten der Ansicht und dazu je Frage `<Q> Version`, in Tab-Reihenfolge. `None` für alle
+/// anderen Tabs (deren Export nimmt unverändert die Standardspalten der Ansicht).
+pub fn default_export_columns(tab: &TabDef) -> Option<Vec<String>> {
+    if tab.id != ID {
+        return None;
+    }
+    Some(
+        tab.columns
+            .iter()
+            .filter(|c| c.default_visible || (is_ai_column(c) && c.key.ends_with(" Version")))
+            .map(|c| c.key.to_string())
+            .collect(),
+    )
+}
+
 /// Entfernt die KI-Spalten aus allen Tabs (Schalter „KI (Vorschau)“ aus; 05 UI-004, Plan M4 E1 (E-2 b)). Aufgerufen von
 /// den gemeinsamen Filtern (`tabs::without_ai`, os-app `ai_preview::visible_tabs`).
 pub fn strip_ai_columns(tabs: &mut [TabDef]) {
@@ -1162,5 +1178,39 @@ mod tests {
         let full = registry(&s);
         let internal = full.iter().find(|t| t.id == "Internal").unwrap();
         assert!(internal.columns.iter().any(|c| c.key == "Q Pred Status"));
+    }
+
+    // spec: AI-036 [M4]
+    // M4-D02a-N2 (B-5): Der Export des Tabs mit Standardspalten enthält `<Q> Version`; die Ansicht nicht.
+    #[test]
+    fn default_export_columns_add_the_version_column() {
+        let s = synthetic();
+        let tabs = registry(&s);
+        let tab = tabs.iter().find(|t| t.id == ID).unwrap();
+        let cols = default_export_columns(tab).unwrap();
+        for q in ["Q Pred", "Q Choice", "Q Score"] {
+            assert!(cols.contains(&format!("{q} Version")), "{cols:?}");
+            assert!(cols.contains(&format!("{q} Status")), "{cols:?}");
+        }
+        assert!(!tab
+            .columns
+            .iter()
+            .any(|c| c.key == "Q Pred Version" && c.default_visible));
+        let internal = tabs.iter().find(|t| t.id == "Internal").unwrap();
+        assert!(default_export_columns(internal).is_none());
+    }
+
+    // spec: UI-004 [M4]
+    // M4-D02a-N2: die gemeinsame Stelle liefert bei Schalter aus keine KI-Tabs und keine KI-Spalten, an das volle Register.
+    #[test]
+    fn configured_for_switch_is_the_single_source() {
+        let s = synthetic();
+        let off = crate::tabs::configured_for_switch(&s.cfg, Some(&s.file), false);
+        assert!(!off.iter().any(|t| t.id == ID));
+        assert!(off.iter().all(|t| !t.columns.iter().any(is_ai_column)));
+        let on = crate::tabs::configured_for_switch(&s.cfg, Some(&s.file), true);
+        let internal = on.iter().find(|t| t.id == "Internal").unwrap();
+        assert!(internal.columns.iter().any(|c| c.key == "Q Pred"));
+        assert!(on.iter().any(|t| t.id == ID));
     }
 }

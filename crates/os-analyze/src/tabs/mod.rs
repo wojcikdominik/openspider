@@ -1138,6 +1138,23 @@ pub fn without_ai(tabs: Vec<TabDef>) -> Vec<TabDef> {
     tabs
 }
 
+/// **Die eine Stelle für „alle Tabs und Spalten bei diesem Schalterstand“** (05 UI-004, K4-89; 08 AI-039 Nachtrag K4-101;
+/// M4-D02a-N2): das konfigurierte Register (mit Datei: auch dateiabhängige Spalten) und bei ausgeschaltetem Schalter
+/// „KI (Vorschau)“ ([`without_ai`]) ohne KI-Tabs und ohne KI-Spalten anderer Tabs. Jeder Ausgabeweg, der Tabs, Spalten,
+/// „alle Spalten“ oder Standardspalten bildet (Raster, Exporte, CLI, MCP, Vergleich), holt sein Register hier.
+pub fn configured_for_switch(
+    cfg: &os_model::CrawlConfig,
+    file: Option<&os_store::CrawlFile>,
+    ai_on: bool,
+) -> Vec<TabDef> {
+    let tabs = configure(cfg, file);
+    if ai_on {
+        tabs
+    } else {
+        without_ai(tabs)
+    }
+}
+
 /// Registry mit den konfigurierten Spalten und Filtern (OUT-009, INTEG-020).
 pub fn configured(cfg: &os_model::CrawlConfig) -> Vec<TabDef> {
     configure(cfg, None)

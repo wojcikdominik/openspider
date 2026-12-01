@@ -154,14 +154,9 @@ impl Tool for UrlDetails {
         }
 
         // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus ohne die KI-Tabs.
-        let tab_defs = {
-            let all = tabs::configured_for_file(&crawl.cfg, &crawl.file);
-            if (ctx.ai_preview)().is_on() {
-                all
-            } else {
-                tabs::without_ai(all)
-            }
-        };
+        // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
+        let tab_defs =
+            tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), (ctx.ai_preview)().is_on());
         let mut list_sections = 0;
         for (name, direction) in [("inlinks", Direction::In), ("outlinks", Direction::Out)] {
             if !wants(name) {
@@ -609,11 +604,8 @@ fn overview(crawl: &OpenCrawl, facts: &UrlFacts, ai_on: bool) -> Result<Json, To
         (true, false) => "External",
         (false, _) => return core_overview(crawl, facts),
     };
-    let mut tab_defs = tabs::configured_for_file(&crawl.cfg, &crawl.file);
-    // M4-D02a (additiv, E3): mit Schalter „KI (Vorschau)“ aus ohne die KI-Spalten von Internal (05 UI-004, K4-89).
-    if !ai_on {
-        tabs::ai_decisions::strip_ai_columns(&mut tab_defs);
-    }
+    // M4-D02a/N2: Spalten des Schalterstands aus der gemeinsamen Stelle (05 UI-004, K4-89).
+    let tab_defs = tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), ai_on);
     let Some(tab) = tab_defs.iter().find(|t| t.id == tab_id) else {
         return core_overview(crawl, facts);
     };
