@@ -597,6 +597,149 @@ pub fn latest_over_reservation(conn: &Connection) -> Result<Option<u64>, StoreEr
     Ok(v.map(|v| u64::try_from(v).unwrap_or(0)))
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Ansicht „KI-Protokoll“ (M4-U02, AI-014 „Eingaben/Konfiguration“): additive Lesefunktionen für Filter und Summen.
+// Zeilen, Zeilenzahl und Summenzeilen verwenden dieselbe Bedingung ([`VIEW_WHERE`]), damit jeder Filter Zeilen und
+// Summenzeile gleich einschränkt.
+
+/// Bedingung der Ansicht: Aufgabe, Modell und Status exakt; Zeitraum `[from, to]` als Präfixvergleich mit dem
+/// Zeitstempel, damit ein Tag (`2026-11-24`) ebenso wie ein voller Zeitpunkt als einschließende Grenze gilt.
+const VIEW_WHERE: &str = "(?1 IS NULL OR r.task = ?1) AND (?2 IS NULL OR r.model = ?2) AND (?3 IS NULL OR r.status = ?3)
+     AND (?4 IS NULL OR substr(r.timestamp, 1, length(?4)) >= ?4)
+     AND (?5 IS NULL OR substr(r.timestamp, 1, length(?5)) <= ?5)";
+
+/// Mögliche Werte der Filter der Ansicht (aus den vorhandenen Zeilen, sortiert) und der Zeitraum der Zeilen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilterValues {
+    pub tasks: Vec<String>,
+    pub models: Vec<String>,
+    pub statuses: Vec<String>,
+    /// Frühester Zeitstempel; `None` ohne Zeilen.
+    pub first: Option<String>,
+    /// Spätester Zeitstempel; `None` ohne Zeilen.
+    pub last: Option<String>,
+}
+
+/// Zeilen der Ansicht in Schreibreihenfolge, gefiltert, höchstens `limit` (die ersten).
+pub fn list_view(
+    conn: &Connection,
+    filter: &RequestFilter,
+    limit: usize,
+) -> Result<Vec<LoggedRequest>, StoreError> {
+    let mut st = conn.prepare(&format!(
+        "SELECT r.*, u.address AS address FROM ai_requests r LEFT JOIN urls u ON u.id = r.url_id
+         WHERE {VIEW_WHERE} ORDER BY r.id LIMIT ?6"
+    ))?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = st.query_map(
+        params![
+            filter.task,
+            filter.model,
+            filter.status,
+            filter.from,
+            filter.to,
+            limit
+        ],
+        read_row,
+    )?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Anzahl der Zeilen der Ansicht unter `filter`.
+pub fn count_view(conn: &Connection, filter: &RequestFilter) -> Result<u64, StoreError> {
+    let n: i64 = conn.query_row(
+        &format!("SELECT count(*) FROM ai_requests r WHERE {VIEW_WHERE}"),
+        params![
+            filter.task,
+            filter.model,
+            filter.status,
+            filter.from,
+            filter.to
+        ],
+        |r| r.get(0),
+    )?;
+    Ok(u64::try_from(n).unwrap_or(0))
+}
+
+/// Summenzeilen je Aufgabe und Modell unter `filter` (sortiert); leere Tokenfelder zählen als 0. Ohne Filter gleich
+/// [`totals_by_task_and_model`].
+pub fn totals_view(
+    conn: &Connection,
+    filter: &RequestFilter,
+) -> Result<Vec<RequestTotals>, StoreError> {
+    let mut st = conn.prepare(&format!(
+        "SELECT r.task, r.model, count(*), coalesce(sum(r.input_tokens),0), coalesce(sum(r.cached_input_tokens),0),
+                coalesce(sum(r.cache_write_tokens),0), coalesce(sum(r.output_tokens),0), coalesce(sum(r.images),0),
+                coalesce(sum(r.token_cost_microusd),0), coalesce(sum(r.fixed_fees_microusd),0),
+                coalesce(sum(r.regional_uplift_microusd),0), coalesce(sum(r.cost_microusd),0),
+                coalesce(sum(r.reasoning_tokens),0),
+                coalesce(sum(coalesce(r.computed_cost_microusd, r.cost_microusd)),0)
+         FROM ai_requests r WHERE {VIEW_WHERE} GROUP BY r.task, r.model ORDER BY r.task, r.model"
+    ))?;
+    let u = |v: i64| u64::try_from(v).unwrap_or(0);
+    let rows = st.query_map(
+        params![
+            filter.task,
+            filter.model,
+            filter.status,
+            filter.from,
+            filter.to
+        ],
+        |r| {
+            Ok(RequestTotals {
+                task: r.get(0)?,
+                model: r.get(1)?,
+                requests: u(r.get(2)?),
+                input_tokens: u(r.get(3)?),
+                cached_input_tokens: u(r.get(4)?),
+                cache_write_tokens: u(r.get(5)?),
+                output_tokens: u(r.get(6)?),
+                images: u(r.get(7)?),
+                token_cost: MicroUsd(u(r.get(8)?)),
+                fixed_fees: MicroUsd(u(r.get(9)?)),
+                regional_uplift: MicroUsd(u(r.get(10)?)),
+                cost: MicroUsd(u(r.get(11)?)),
+                reasoning_tokens: u(r.get(12)?),
+                computed_cost: MicroUsd(u(r.get(13)?)),
+            })
+        },
+    )?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Werte der Filter (Aufgaben, Modelle, Statuswerte) und Zeitraum aller Zeilen.
+pub fn filter_values(conn: &Connection) -> Result<FilterValues, StoreError> {
+    let distinct = |column: &str| -> Result<Vec<String>, StoreError> {
+        let mut st = conn.prepare(&format!(
+            "SELECT DISTINCT {column} FROM ai_requests ORDER BY {column}"
+        ))?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    };
+    let (first, last) = conn.query_row(
+        "SELECT min(timestamp), max(timestamp) FROM ai_requests",
+        [],
+        |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+    )?;
+    Ok(FilterValues {
+        tasks: distinct("task")?,
+        models: distinct("model")?,
+        statuses: distinct("status")?,
+        first,
+        last,
+    })
+}
+
+/// Cache-Treffer laut Protokoll (Zeilen mit `Cache Hit = true`), Kennzahl „Treffer“ der Cache-Statistik (AI-015).
+pub fn cache_hits(conn: &Connection) -> Result<u64, StoreError> {
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM ai_requests WHERE cache_hit = 1",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(u64::try_from(n).unwrap_or(0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
