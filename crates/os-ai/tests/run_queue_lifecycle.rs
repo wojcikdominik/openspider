@@ -278,13 +278,13 @@ async fn quota_lock_holds_across_page_blocks_of_the_crawl() {
 
 // spec: AI-017 [M4]
 // spec: AI-020 [M4]
-// R3 der Abnahme M4-D05 (Szenario `401` für alle Requests, Lauf endet nicht in 60 s): spec-gemäß. 401 wird nach INTEG-005
-// nicht wiederholt (je Eintrag genau 1 Request, `Error: 401 …`), zählt aber als endgültiger Fehler für den Schutzschalter
-// (AI-017: nach 10 aufeinanderfolgenden endgültigen Fehlern sendet der Anbieter 5 Minuten lang nichts; 401 gehört nicht zu
-// den Ausnahmen). Bei 22 Einträgen und einer gleichzeitigen Anfrage: 10 Requests, dann 5 Minuten Pause, 10 Requests, wieder
-// 5 Minuten, 2 Requests – der Lauf endet nach gut 10 Minuten. Geprüft wird der erste Abschnitt; danach Abbruch.
+// R3 der Abnahme M4-D05 (Szenario `401` für alle Requests, Lauf endet nicht in 60 s). Seit der Klärung K4-54 (08 AI-020,
+// Nachtrag 01.12.2026; umgestellt mit KEY-N1, Freigabe des Orchestrators): 401 wird nach INTEG-005 nicht wiederholt, und
+// nach der ersten 401-Antwort geht in diesem Lauf kein weiterer Request an den Anbieter. Bei 22 Einträgen und einer
+// gleichzeitigen Anfrage: genau 1 Request und 1 Protokollzeile, alle 22 Einträge `Error: 401 …`, kein `Pending`; der Lauf
+// endet regulär (früher: 10 Requests, dann 5 Minuten Schutzschalter). Wartepunkt mit großzügiger Obergrenze.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn status_401_trips_the_breaker_after_ten_requests_without_retries() {
+async fn status_401_ends_the_run_for_the_provider_after_one_request() {
     let mock = Mock::start().await;
     let dir = tmp("d05-n-401");
     let pages = site_pages("site");
@@ -294,31 +294,20 @@ async fn status_401_trips_the_breaker_after_ten_requests_without_retries() {
     let env = env(&mock, &["openai"], NO_CONFIRMATION);
     let job = job(&path, &cfg, &pages, os_ai::run::JobConfirmation::Confirmed);
     let run = tokio::task::spawn_blocking(move || os_ai::run::run_decisions_blocking(env, job));
-    mock.until("10 Requests", |_| decisions_posts(&mock) >= 10)
-        .await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(
-        decisions_posts(&mock),
-        10,
-        "Schutzschalter: 5 Minuten nichts"
-    );
+    let outcome = tokio::time::timeout(Duration::from_secs(120), run)
+        .await
+        .expect("der Lauf endet ohne Schutzschalter-Pause")
+        .unwrap()
+        .unwrap();
+    assert_eq!(outcome.end, os_ai::decisions::exec::RunEnd::Completed);
+    assert_eq!(decisions_posts(&mock), 1, "kein weiterer Request nach 401");
     let c = counts(&path, "t-page-type");
     let errors: u64 = c
         .iter()
         .filter(|(s, _)| s.starts_with("Error: 401"))
         .map(|(_, n)| *n)
         .sum();
-    assert_eq!(
-        errors, 10,
-        "je Eintrag 1 Request, keine Wiederholung: {c:?}"
-    );
-    assert_eq!(c.get("Pending"), Some(&12), "{c:?}");
-    assert_eq!(logged(&path), 10);
-    os_ai::run::controls().abort(&path);
-    let outcome = tokio::time::timeout(Duration::from_secs(5), run)
-        .await
-        .expect("Abbruch beendet das Warten auf den Schutzschalter")
-        .unwrap()
-        .unwrap();
-    assert_eq!(outcome.end, os_ai::decisions::exec::RunEnd::Aborted);
+    assert_eq!(errors, 22, "{c:?}");
+    assert_eq!(c.get("Pending"), None, "{c:?}");
+    assert_eq!(logged(&path), 1, "Protokollzeile nur mit Request");
 }
