@@ -9,9 +9,10 @@ export async function installSmoke(temp) {
   const binary = resolve(process.env.OPENSPIDER_CLAUDE_BINARY);
   const config = join(temp, 'claude-config');
   const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
+  // spec: AGENT-042 (addendum 24.11.2026): `claude plugin validate --strict` passes, warnings count as errors.
   for (const args of [
-    ['plugin', 'validate', root],
-    ['plugin', 'validate', join(root, 'claude-plugin')],
+    ['plugin', 'validate', '--strict', root],
+    ['plugin', 'validate', '--strict', join(root, 'claude-plugin')],
     ['plugin', 'marketplace', 'add', root],
     ['plugin', 'install', 'openspider@openspider-marketplace', '--scope', 'user'],
   ]) {

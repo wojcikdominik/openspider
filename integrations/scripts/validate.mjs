@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
@@ -17,7 +17,7 @@ export function checkSchema(name, value) {
 // Fail closed on an unfamiliar registration shape. Changes to tools::all() require
 // updating this small source reader, never silently accepting a stale tool catalog.
 // spec: AGENT-030
-/** Tools a server offers by default: `tools::all()` without `AI_TOOLS`, which need the switch "KI (Vorschau)" (`tools::offered`). With `preview` all tools. */
+/** Tools a server offers by default: `tools::all()` without `AI_TOOLS`, which need OpenSpider's AI switch (`tools::offered`). With `preview` all tools. */
 export function registry(repo = resolve(root, '..'), { preview = false } = {}) {
   const dir = join(repo, 'crates/os-mcp/src/tools');
   const mod = read(join(dir, 'mod.rs'));
@@ -46,6 +46,49 @@ export function registry(repo = resolve(root, '..'), { preview = false } = {}) {
     delete tools[name];
   }
   return tools;
+}
+
+// Quoted identifiers in the MCP server sources: the tool, parameter and result field names it offers.
+export function serverTerms(repo = resolve(root, '..')) {
+  const terms = new Set();
+  for (const file of files(join(repo, 'crates/os-mcp/src')).filter((path) => path.endsWith('.rs'))) {
+    for (const [, term] of read(file).matchAll(/"([A-Za-z0-9_.]+)"/g)) terms.add(term);
+  }
+  assert(terms.size > 100, 'MCP server sources not found');
+  return terms;
+}
+
+// spec: AGENT-042
+// Every backticked snake_case or dotted name in a plugin skill or command must be a tool the server
+// offers by default or a name the server sources define (parameter, result field, override key).
+// A client prefix such as `mcp__plugin_openspider_openspider__list_issues` counts by its last part.
+export function checkServerTerms(file, tools, terms) {
+  for (const [, term] of read(file).matchAll(/`([^`\s]+)`/g)) {
+    const name = term.startsWith('mcp__') ? term.split('__').at(-1) : term;
+    if (!/^[a-z][a-z0-9]*(?:[_.][a-z0-9*]+)+$/.test(name) || name in tools) continue;
+    // A dotted name is an override key (`limits.max_urls`, `limits.*`) or a nested result field
+    // (`query.tab`): the whole key or each of its parts must be defined.
+    const known = name.endsWith('.*')
+      ? [...terms].some((term) => term.startsWith(name.slice(0, -1)))
+      : terms.has(name) || name.split('.').every((part) => terms.has(part));
+    assert(known, `Unknown tool/field reference ${name}: ${file}`);
+  }
+}
+
+// spec: AGENT-042
+// The plugin's skills (Nachtrag 24.11.2026): the general skill plus four task skills, each with valid
+// front matter named like its folder, and each treating crawled content as data, never as instructions.
+export const pluginSkills = ['crawl-comparison', 'crawl-monitoring', 'issue-triage', 'openspider', 'technical-seo-audit'];
+export function checkPluginSkills(pluginDir, tools, terms = serverTerms()) {
+  const skillsDir = join(pluginDir, 'skills');
+  const names = readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  assert.deepEqual(names, pluginSkills, 'Plugin skill folders differ');
+  for (const name of names) {
+    const text = read(join(skillsDir, name, 'SKILL.md'));
+    assert.equal(frontmatter(text).name, name, `Skill name differs from its folder: ${name}`);
+    assert(/untrusted/i.test(text) && /\binstructions?\b/i.test(text), `Skill ${name} must treat crawled content as data, not instructions`);
+    for (const file of files(join(skillsDir, name)).filter((path) => path.endsWith('.md'))) checkServerTerms(file, tools, terms);
+  }
 }
 
 export function frontmatter(text, skill = false) {
@@ -107,12 +150,15 @@ export function validate(base = root) {
       }
     }
   }
+  const terms = serverTerms();
+  checkPluginSkills(pluginDir, tools, terms);
   const commands = files(join(pluginDir, 'commands'));
   assert.deepEqual(commands.map((file) => file.split(sep).at(-1)).sort(), ['openspider-audit.md', 'openspider-compare.md', 'openspider-issues.md']);
   for (const file of commands) {
     frontmatter(read(file));
     assert(read(file).includes('$ARGUMENTS'));
     checkToolReferences(file);
+    checkServerTerms(file, tools, terms);
     for (const [, path] of read(file).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^`\s]+)/g)) {
       assert(realpathSync(join(pluginDir, path)).startsWith(realpathSync(pluginDir) + sep));
     }

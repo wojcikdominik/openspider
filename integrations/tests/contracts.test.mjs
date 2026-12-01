@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkReferences, checkSchema, frontmatter, json, validate } from '../scripts/validate.mjs';
+import { checkReferences, checkSchema, checkServerTerms, frontmatter, json, registry, serverTerms, validate } from '../scripts/validate.mjs';
 import { root, syncSkill } from '../scripts/sync-skill.mjs';
 import { report } from '../scripts/eval-report.mjs';
 import { run } from '../scripts/process.mjs';
@@ -90,4 +90,51 @@ test('optional eval report separates success from completion and does not invent
   assert.equal(result.completion_rate, 2 / tasks.length);
   assert.throws(() => report(tasks, [{ id: tasks[0].id, status: 'pass', evidence: '' }]));
   assert.throws(() => report(tasks, [{ id: 'unknown', status: 'pass', evidence: 'x' }]));
+});
+
+// spec: AGENT-042
+test('plugin skills name only tools and fields the server offers, also with a client prefix', (t) => {
+  const temp = mkdtempSync(join(tmpdir(), 'openspider-terms-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const tools = registry();
+  const terms = serverTerms();
+  const file = join(temp, 'SKILL.md');
+  writeFileSync(file, 'Use `mcp__plugin_openspider_openspider__list_issues`, `start_url`, `query.tab`, `limits.*`, `limits.max_urls` and `openspider mcp`.\n');
+  checkServerTerms(file, tools, terms);
+  for (const bad of ['`invented_field`', '`limits.invented_key`', '`mcp__plugin_openspider_openspider__invented_tool`']) {
+    writeFileSync(file, `Use ${bad}.\n`);
+    assert.throws(() => checkServerTerms(file, tools, terms), /Unknown tool\/field reference/);
+  }
+});
+
+// spec: AGENT-042
+test('an invented field or missing data-not-instructions rule in a task skill fails validation', (t) => {
+  for (const [change, error] of [
+    [(text) => text.replace('`needs_crawl_analysis`', '`needs_magic_analysis`'), /Unknown tool\/field reference needs_magic_analysis/],
+    [(text) => text.replaceAll(/untrusted|instructions?/gi, 'content'), /must treat crawled content as data/],
+  ]) {
+    const temp = mkdtempSync(join(tmpdir(), 'openspider-task-skill-'));
+    t.after(() => rmSync(temp, { recursive: true, force: true }));
+    for (const dir of ['skills', 'claude-plugin', '.claude-plugin']) {
+      cpSync(join(root, dir), join(temp, dir), { recursive: true });
+    }
+    const file = join(temp, 'claude-plugin/skills/technical-seo-audit/SKILL.md');
+    const before = readFileSync(file, 'utf8');
+    const after = change(before);
+    assert.notEqual(after, before);
+    writeFileSync(file, after);
+    assert.throws(() => validate(temp), error);
+  }
+});
+
+// spec: AGENT-042
+test('plugin manifest carries the directory listing links as https URLs', () => {
+  const plugin = json(join(root, 'claude-plugin/.claude-plugin/plugin.json'));
+  checkSchema('plugin', plugin);
+  for (const key of ['repository', 'supportUrl', 'privacyPolicyUrl']) {
+    const { [key]: _, ...without } = plugin;
+    assert.throws(() => checkSchema('plugin', without), Error, `${key} must be required`);
+  }
+  assert.throws(() => checkSchema('plugin', { ...plugin, privacyPolicyUrl: 'http://openspider.de/en/privacy/' }));
+  assert.throws(() => checkSchema('plugin', { ...plugin, icon: './logo.png' }));
 });
