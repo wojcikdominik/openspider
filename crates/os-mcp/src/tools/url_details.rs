@@ -149,7 +149,8 @@ impl Tool for UrlDetails {
         let mut untrusted = Map::new();
 
         if wants("overview") {
-            untrusted.insert("overview".into(), overview(&crawl, &facts)?);
+            let ai_on = (ctx.ai_preview)().is_on();
+            untrusted.insert("overview".into(), overview(&crawl, &facts, ai_on)?);
         }
 
         // 05 UI-004, Nachtrag 29.11.2026 (K4-89): mit Schalter „KI (Vorschau)“ aus ohne die KI-Tabs.
@@ -602,13 +603,17 @@ fn json_query(crawl: &OpenCrawl, sql: &str, id: UrlId) -> Result<Json, ToolError
 
 /// Die Spalten des Tabs Internal bzw. External (alle, Referenzspalten zuerst) mit den SQL-Ausdrücken der
 /// Tab-Ansicht; URLs außerhalb der Tabellen (`in_tables = 0`) zeigen die Kerndaten.
-fn overview(crawl: &OpenCrawl, facts: &UrlFacts) -> Result<Json, ToolError> {
+fn overview(crawl: &OpenCrawl, facts: &UrlFacts, ai_on: bool) -> Result<Json, ToolError> {
     let tab_id = match (facts.in_tables, facts.is_internal) {
         (true, true) => "Internal",
         (true, false) => "External",
         (false, _) => return core_overview(crawl, facts),
     };
-    let tab_defs = tabs::configured_for_file(&crawl.cfg, &crawl.file);
+    let mut tab_defs = tabs::configured_for_file(&crawl.cfg, &crawl.file);
+    // M4-D02a (additiv, E3): mit Schalter „KI (Vorschau)“ aus ohne die KI-Spalten von Internal (05 UI-004, K4-89).
+    if !ai_on {
+        tabs::ai_decisions::strip_ai_columns(&mut tab_defs);
+    }
     let Some(tab) = tab_defs.iter().find(|t| t.id == tab_id) else {
         return core_overview(crawl, facts);
     };
