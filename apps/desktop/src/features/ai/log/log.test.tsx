@@ -156,7 +156,7 @@ describe("Ansicht KI-Protokoll (AI-014)", () => {
       return { ...THREE, rowCount: 7000 };
     };
     render(<LogBody />);
-    await screen.findByText("Showing the first 3 of 7000 rows; the totals cover all 7000.");
+    await screen.findByText("Showing the first 3 of 7,000 rows; the totals cover all 7,000.");
     const to = screen.getByRole("textbox", { name: /To/ });
     // Zwischenstände gehen nicht an den Kern, erst ein vollständiger Tag oder das Verlassen des Felds.
     fireEvent.change(to, { target: { value: "24.11" } });
