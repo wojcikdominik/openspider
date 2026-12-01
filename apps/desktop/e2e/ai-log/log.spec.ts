@@ -52,9 +52,6 @@ const test = base.extend<{ app: App }>({
         const { client } = await import(/* @vite-ignore */ p);
         return client.invoke(cmd, args);
       }, { cmd, args }) as Promise<T>;
-    await page.goto(`/?bridge=${encodeURIComponent(bridge!.url)}`);
-    await expect(page.locator("[data-shell-ready]")).toHaveAttribute("data-shell-ready", "true", WAIT);
-    await invoke("crawl.open", { kind: "path", path });
     const app: App = {
       page,
       dir,
@@ -86,6 +83,10 @@ const test = base.extend<{ app: App }>({
       }),
     };
     try {
+      // Innerhalb von try: Scheitert der Start, wird die Bridge trotzdem beendet (kein verwaister Prozess).
+      await page.goto(`/?bridge=${encodeURIComponent(bridge!.url)}`);
+      await expect(page.locator("[data-shell-ready]")).toHaveAttribute("data-shell-ready", "true", WAIT);
+      await invoke("crawl.open", { kind: "path", path });
       await use(app);
     } finally {
       await page.goto("about:blank");
