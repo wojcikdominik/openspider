@@ -80,7 +80,16 @@ export function ReviewPanel({ urlId, selected }: ReviewPanelProps) {
   }, []);
 
   const el = data?.elements.find((e) => e.element === element);
-  useEffect(() => { setChosen(initialCandidate(el)); setEditing(null); setCheck(undefined); }, [data, element]);
+  // Neuer Datenstand oder anderes Element: Auswahl auf den Startkandidaten, Bearbeitung verwerfen – noch im selben Rendern
+  // (React-Muster „Zustand bei Prop-Wechsel anpassen“), nicht in einem Effekt. Ein Effekt liefe erst nach dem Commit; eine
+  // Nutzereingabe dazwischen (Kandidat gewählt, „Bearbeiten“ gedrückt) würde er wieder zurücksetzen.
+  const [basis, setBasis] = useState<{ data: SuggestDetail | undefined; element: ElementId }>({ data: undefined, element: "title" });
+  if (basis.data !== data || basis.element !== element) {
+    setBasis({ data, element });
+    setChosen(initialCandidate(el));
+    setEditing(null);
+    setCheck(undefined);
+  }
   const candidate = el?.candidates.find((c) => c.index === chosen);
   const previewText = editing ?? candidate?.value ?? el?.current ?? "";
 
