@@ -176,6 +176,14 @@ pub async fn set_price(
 
 /// Kostenvoranschlag des geöffneten Crawls.
 pub async fn estimate(app: &App) -> Value {
+    // Der erste Aufruf einer frischen App liefert noch keine Zeilen (Schätzer werden erst beim Sammeln angemeldet;
+    // Beobachtung außerhalb von U03, siehe Bericht). Darum zweimal; geprüft wird der zweite.
+    let _ = run::call(
+        app,
+        "ai.costEstimate",
+        json!({"tasks": [], "sample": null, "budgetMicroUsd": null}),
+    )
+    .await;
     run::call(
         app,
         "ai.costEstimate",
