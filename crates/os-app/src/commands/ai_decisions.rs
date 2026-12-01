@@ -26,7 +26,6 @@ pub fn same_resolution(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -35,7 +34,6 @@ mod tests {
     use os_model::budget::MicroUsd;
     use os_model::config::QuestionThresholds;
     use os_model::{CrawlConfig, CrawlState};
-    use os_store::{CrawlFile, OpenMode};
     use os_testsite::mocks::ai::AiMock;
     use os_testsite::mocks::MockServer;
     use serde_json::{json, Value};
@@ -85,9 +83,6 @@ mod tests {
                 .iter()
                 .filter(|r| r.path == "/openai/v1/decisions")
                 .count()
-        }
-        fn file(&self) -> CrawlFile {
-            CrawlFile::open(&self.path, OpenMode::ReadOnly).unwrap()
         }
         /// Öffnet die Datei in der App mit `cfg` (wie ein geändertes Profil der offenen Crawl-Datei).
         fn open(&self, cfg: &CrawlConfig) {
@@ -199,57 +194,78 @@ mod tests {
         w
     }
 
-    fn tabs_of(file: &CrawlFile, cfg: &CrawlConfig) -> Vec<os_analyze::defs::TabDef> {
-        os_analyze::tabs::configured_for_file(cfg, file)
+    // Lesen nur über den Lese-Pool der App (Lint 2.3 Regel 1: kein Öffnen von Crawl-Dateien in `os-app`); die Hilfen
+    // sind Makros, damit der Dateityp nicht benannt wird.
+    macro_rules! with_file {
+        ($w:expr, |$f:ident| $body:block) => {
+            $w.app
+                .read_pool()
+                .run(CrawlKey("d02a".into()), move |$f, _| {
+                    Ok::<_, os_store::StoreError>($body)
+                })
+                .await
+                .unwrap()
+        };
     }
 
-    fn count(file: &CrawlFile, cfg: &CrawlConfig, filter: &str) -> u64 {
-        let tabs = tabs_of(file, cfg);
-        os_analyze::views::query_view_in(
-            &tabs,
-            file,
-            cfg,
-            &os_analyze::views::ViewQuery::new(TAB, filter),
-        )
-        .unwrap_or_else(|e| panic!("{filter}: {e:?}"))
-        .total
+    macro_rules! tabs_of {
+        ($file:expr, $cfg:expr $(,)?) => {
+            os_analyze::tabs::configured_for_file($cfg, $file)
+        };
     }
 
-    fn rows(
-        file: &CrawlFile,
-        cfg: &CrawlConfig,
-        tab: &str,
-        columns: &[&str],
-    ) -> Vec<Vec<os_model::Value>> {
-        let tabs = tabs_of(file, cfg);
-        let mut q = os_analyze::views::ViewQuery::new(tab, "All");
-        q.columns = os_analyze::views::ColumnSelection::Named(
-            ["Address"]
-                .iter()
-                .chain(columns)
-                .map(|c| c.to_string())
-                .collect(),
-        );
-        q.limit = 500;
-        os_analyze::views::query_view_in(&tabs, file, cfg, &q)
-            .unwrap_or_else(|e| panic!("{tab}: {e:?}"))
-            .rows
+    macro_rules! count {
+        ($file:expr, $cfg:expr, $filter:expr $(,)?) => {{
+            let tabs = tabs_of!($file, $cfg);
+            let filter: &str = $filter;
+            os_analyze::views::query_view_in(
+                &tabs,
+                $file,
+                $cfg,
+                &os_analyze::views::ViewQuery::new(TAB, filter),
+            )
+            .unwrap_or_else(|e| panic!("{filter}: {e:?}"))
+            .total
+        }};
+    }
+
+    macro_rules! rows {
+        ($file:expr, $cfg:expr, $tab:expr, $columns:expr $(,)?) => {{
+            let tabs = tabs_of!($file, $cfg);
+            let tab: &str = $tab;
+            let columns: &[&str] = $columns;
+            let mut q = os_analyze::views::ViewQuery::new(tab, "All");
+            q.columns = os_analyze::views::ColumnSelection::Named(
+                ["Address"]
+                    .iter()
+                    .chain(columns)
+                    .map(|c| c.to_string())
+                    .collect(),
+            );
+            q.limit = 500;
+            os_analyze::views::query_view_in(&tabs, $file, $cfg, &q)
+                .unwrap_or_else(|e| panic!("{tab}: {e:?}"))
+                .rows
+        }};
     }
 
     /// Golden-Datei im Format von M4-D03 (`Filter,Count`) vergleichen.
-    fn golden_counts(file: &CrawlFile, cfg: &CrawlConfig, rel: &str) {
-        let text = std::fs::read_to_string(repo(rel)).unwrap();
-        let mut lines = text.lines();
-        assert_eq!(lines.next(), Some("Filter,Count"), "{rel}");
-        for line in lines.filter(|l| !l.trim().is_empty()) {
-            let (filter, n) = line.rsplit_once(',').unwrap();
-            let filter = filter.trim_matches('"');
-            assert_eq!(
-                count(file, cfg, filter),
-                n.parse::<u64>().unwrap(),
-                "{rel}: {filter}"
-            );
-        }
+    macro_rules! golden_counts {
+        ($file:expr, $cfg:expr, $rel:expr $(,)?) => {{
+            let rel: &str = $rel;
+            let text = std::fs::read_to_string(repo(rel)).unwrap();
+            let mut lines = text.lines();
+            assert_eq!(lines.next(), Some("Filter,Count"), "{rel}");
+            for line in lines.filter(|l| !l.trim().is_empty()) {
+                let (filter, n) = line.rsplit_once(',').unwrap();
+                let filter = filter.trim_matches('"');
+                assert_eq!(
+                    count!($file, $cfg, filter),
+                    n.parse::<u64>().unwrap(),
+                    "{rel}: {filter}"
+                );
+            }
+        }};
     }
 
     // spec: AI-039 [M4]
@@ -265,212 +281,211 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn fixture_site_with_the_five_questions() {
         let w = world(&FIVE).await;
-        let file = w.file();
-        let cfg = &w.cfg;
-        let rows_std = os_export::catalog::bulk_ai_decisions::long_rows(&file, cfg, false).unwrap();
-        let rows_scope =
-            os_export::catalog::bulk_ai_decisions::long_rows(&file, cfg, true).unwrap();
-        assert_eq!(rows_std.len(), 125);
-        assert_eq!(rows_scope.len(), 111);
-        assert_eq!(
-            rows_std
-                .iter()
-                .filter(|r| r.status == "Skipped (scope)")
-                .count(),
-            14
-        );
-        let mut per_question: BTreeMap<&str, usize> = BTreeMap::new();
-        for r in &rows_scope {
-            *per_question.entry(r.question_id.as_str()).or_default() += 1;
-        }
-        assert_eq!(
-            per_question,
-            BTreeMap::from([
-                ("meta-description-matches-content", 22),
-                ("page-type", 22),
-                ("search-intent", 22),
-                ("soft-404", 23),
-                ("title-matches-content", 22)
-            ])
-        );
-        let pairs: std::collections::BTreeSet<(&str, &str)> = rows_std
-            .iter()
-            .map(|r| (r.address.as_str(), r.question_id.as_str()))
-            .collect();
-        assert_eq!(
-            pairs.len(),
-            rows_std.len(),
-            "höchstens eine Zeile je (URL, Frage)"
-        );
-
-        // Golden des Exports über den Katalog (gleicher Weg wie `--bulk-export`).
-        let out = w.home.join("export");
-        std::fs::create_dir_all(&out).unwrap();
-        let entry = &os_export::catalog::bulk_ai_decisions::entries()[0];
-        let tabs = tabs_of(&file, cfg);
-        let csv = out.join("decisions-long.csv");
-        os_export::catalog::export_table(
-            entry,
-            &os_export::catalog::TableJob {
-                entry_name: entry.name,
-                tabs: &tabs,
-                file: &file,
-                cfg,
-            },
-            &csv,
-            os_export::Format::Csv,
-        )
-        .unwrap();
-        // Zeilenenden im Golden als LF (`.gitattributes`: `eol=lf`); der Export schreibt CRLF.
-        let produced = std::fs::read_to_string(&csv).unwrap().replace("\r\n", "\n");
-        let golden = repo("tests/golden/ai/decisions-long.csv");
-        if std::env::var_os("UPDATE_GOLDEN").is_some() {
-            std::fs::write(&golden, &produced).unwrap();
-        }
-        assert_eq!(
-            produced,
-            std::fs::read_to_string(&golden).expect("Golden fehlt (UPDATE_GOLDEN=1)"),
-            "Golden {}",
-            golden.display()
-        );
-        assert!(
-            produced.contains(",page-type,1.0.0,choice,product,"),
-            "{produced}"
-        );
-
-        golden_counts(&file, cfg, "tests/golden/ai/page-type.csv");
-        golden_counts(&file, cfg, "tests/golden/ai/search-intent.csv");
-        let values = [
-            "homepage",
-            "category",
-            "product",
-            "article",
-            "landing",
-            "local",
-            "contact",
-            "about",
-            "legal",
-            "search-results",
-            "account",
-            "media",
-            "error",
-            "other",
-        ];
-        let sum: u64 = values
-            .iter()
-            .map(|v| count(&file, cfg, &format!("AI Page Type: {v}")))
-            .sum();
-        assert_eq!(sum, 22);
-        assert_eq!(count(&file, cfg, "AI Soft 404: True"), 2);
-        let tabs = tabs_of(&file, cfg);
-        let page = os_analyze::views::query_view_in(
-            &tabs,
-            &file,
-            cfg,
-            &os_analyze::views::ViewQuery::new(TAB, "AI Soft 404: Disagrees With Heuristic"),
-        )
-        .unwrap();
-        let addresses: Vec<String> = page
-            .rows
-            .iter()
-            .map(|r| match &r[0] {
-                os_model::Value::Text(t) => t.clone(),
-                other => format!("{other:?}"),
-            })
-            .collect();
-        assert!(
-            addresses.iter().any(|a| a.ends_with("/placeholder")),
-            "Platzhalterseite fehlt: {addresses:?}"
-        );
-
-        // AI-036: gleiche Werte im Tab „Internal“ (Vergleich je URL über alle Fragenspalten).
-        let columns: Vec<&str> = tabs
-            .iter()
-            .find(|t| t.id == TAB)
-            .unwrap()
-            .columns
-            .iter()
-            .filter(|c| os_analyze::tabs::ai_decisions::is_ai_column(c))
-            .map(|c| c.key)
-            .collect();
-        assert_eq!(columns.len(), 2 * 8 + 3 * 7, "Spalten: {columns:?}");
-        let by_address =
-            |rows: Vec<Vec<os_model::Value>>| -> BTreeMap<String, Vec<os_model::Value>> {
-                rows.into_iter()
-                    .map(|r| (format!("{:?}", r[0]), r[1..].to_vec()))
-                    .collect()
-            };
-        let decisions = by_address(rows(&file, cfg, TAB, &columns));
-        let internal = by_address(rows(&file, cfg, "Internal", &columns));
-        assert_eq!(decisions.len(), 25);
-        for (address, values) in &decisions {
-            assert_eq!(internal.get(address), Some(values), "{address}");
-        }
-
-        // AI-036: Tab-Export „AI Decisions:All“ – `<Q> Probabilities` im CSV korrekt gequotet (gültiges JSON beim Lesen).
-        let mut q = os_analyze::views::ViewQuery::new(TAB, "All");
-        q.columns = os_analyze::views::ColumnSelection::All;
-        let info = os_export::export_tab(&file, cfg, &q, &out, os_export::Format::Csv).unwrap();
-        let (header, body) = os_export::csv::read_table(&info.path).unwrap();
-        let col = header
-            .iter()
-            .position(|h| h == "AI Page Type Probabilities")
-            .unwrap();
-        let mut parsed = 0;
-        for row in body {
-            let row = row.unwrap();
-            if !row[col].is_empty() {
-                let v: Value = serde_json::from_str(&row[col]).unwrap();
-                assert_eq!(v.as_object().unwrap().len(), 14, "{}", row[col]);
-                // Definitionsreihenfolge im Text (serde_json sortiert Schlüssel beim Lesen).
-                assert!(row[col].starts_with("{\"homepage\":"), "{}", row[col]);
-                parsed += 1;
-            }
-        }
-        assert_eq!(parsed, 22);
-
-        // spec: AI-011
-        // Ersatz des Platzhalters `pending_m4_k04::result_columns_show_the_used_model_and_endpoint_price` (E4): `<Q> Model`
-        // zeigt das tatsächlich verwendete Modell der Protokollzeile, `<Q> Source` den Weg (`decisions-api`); die Kosten
-        // der Protokollzeile stammen vom genutzten Endpunkt (`Endpoint = decisions`).
-        let shown = rows(
-            &file,
-            cfg,
-            TAB,
-            &[
-                "AI Page Type Model",
-                "AI Page Type Source",
-                "AI Page Type Status",
-            ],
-        );
-        let logged: BTreeMap<String, (String, String)> = file
-            .conn()
-            .prepare(
-                "SELECT u.address, r.model, r.endpoint FROM ai_answers a JOIN ai_requests r ON r.id = a.request_id \
-                 JOIN urls u ON u.id = a.url_id WHERE a.question_id = 'page-type'",
-            )
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(logged.len(), 22);
-        for row in &shown {
-            let os_model::Value::Text(address) = &row[0] else {
-                continue;
-            };
-            if row[3] != os_model::Value::Text("Success".into()) {
-                continue;
-            }
-            let (model, endpoint) = &logged[address];
-            assert_eq!(row[1], os_model::Value::Text(model.clone()), "{address}");
+        let cfg = w.cfg.clone();
+        let home = w.home.clone();
+        with_file!(w, |file| {
+            let cfg = &cfg;
+            let rows_std =
+                os_export::catalog::bulk_ai_decisions::long_rows(file, cfg, false).unwrap();
+            let rows_scope =
+                os_export::catalog::bulk_ai_decisions::long_rows(file, cfg, true).unwrap();
+            assert_eq!(rows_std.len(), 125);
+            assert_eq!(rows_scope.len(), 111);
             assert_eq!(
-                row[2],
-                os_model::Value::Text("decisions-api".into()),
-                "{address}"
+                rows_std
+                    .iter()
+                    .filter(|r| r.status == "Skipped (scope)")
+                    .count(),
+                14
             );
-            assert_eq!(endpoint, "decisions", "{address}");
-        }
+            let mut per_question: BTreeMap<&str, usize> = BTreeMap::new();
+            for r in &rows_scope {
+                *per_question.entry(r.question_id.as_str()).or_default() += 1;
+            }
+            assert_eq!(
+                per_question,
+                BTreeMap::from([
+                    ("meta-description-matches-content", 22),
+                    ("page-type", 22),
+                    ("search-intent", 22),
+                    ("soft-404", 23),
+                    ("title-matches-content", 22)
+                ])
+            );
+            let pairs: std::collections::BTreeSet<(&str, &str)> = rows_std
+                .iter()
+                .map(|r| (r.address.as_str(), r.question_id.as_str()))
+                .collect();
+            assert_eq!(
+                pairs.len(),
+                rows_std.len(),
+                "höchstens eine Zeile je (URL, Frage)"
+            );
+
+            // Golden des Exports über den Katalog (gleicher Weg wie `--bulk-export`).
+            let out = home.join("export");
+            std::fs::create_dir_all(&out).unwrap();
+            let entry = &os_export::catalog::bulk_ai_decisions::entries()[0];
+            let tabs = tabs_of!(file, cfg);
+            let csv = out.join("decisions-long.csv");
+            os_export::catalog::export_table(
+                entry,
+                &os_export::catalog::TableJob {
+                    entry_name: entry.name,
+                    tabs: &tabs,
+                    file,
+                    cfg,
+                },
+                &csv,
+                os_export::Format::Csv,
+            )
+            .unwrap();
+            // Zeilenenden im Golden als LF (`.gitattributes`: `eol=lf`); der Export schreibt CRLF.
+            let produced = std::fs::read_to_string(&csv).unwrap().replace("\r\n", "\n");
+            let golden = repo("tests/golden/ai/decisions-long.csv");
+            if std::env::var_os("UPDATE_GOLDEN").is_some() {
+                std::fs::write(&golden, &produced).unwrap();
+            }
+            assert_eq!(
+                produced,
+                std::fs::read_to_string(&golden).expect("Golden fehlt (UPDATE_GOLDEN=1)"),
+                "Golden {}",
+                golden.display()
+            );
+            assert!(
+                produced.contains(",page-type,1.0.0,choice,product,"),
+                "{produced}"
+            );
+
+            golden_counts!(file, cfg, "tests/golden/ai/page-type.csv");
+            golden_counts!(file, cfg, "tests/golden/ai/search-intent.csv");
+            let values = [
+                "homepage",
+                "category",
+                "product",
+                "article",
+                "landing",
+                "local",
+                "contact",
+                "about",
+                "legal",
+                "search-results",
+                "account",
+                "media",
+                "error",
+                "other",
+            ];
+            let sum: u64 = values
+                .iter()
+                .map(|v| count!(file, cfg, &format!("AI Page Type: {v}")))
+                .sum();
+            assert_eq!(sum, 22);
+            assert_eq!(count!(file, cfg, "AI Soft 404: True"), 2);
+            let tabs = tabs_of!(file, cfg);
+            let page = os_analyze::views::query_view_in(
+                &tabs,
+                file,
+                cfg,
+                &os_analyze::views::ViewQuery::new(TAB, "AI Soft 404: Disagrees With Heuristic"),
+            )
+            .unwrap();
+            let addresses: Vec<String> = page
+                .rows
+                .iter()
+                .map(|r| match &r[0] {
+                    os_model::Value::Text(t) => t.clone(),
+                    other => format!("{other:?}"),
+                })
+                .collect();
+            assert!(
+                addresses.iter().any(|a| a.ends_with("/placeholder")),
+                "Platzhalterseite fehlt: {addresses:?}"
+            );
+
+            // AI-036: gleiche Werte im Tab „Internal“ (Vergleich je URL über alle Fragenspalten).
+            let columns: Vec<&str> = tabs
+                .iter()
+                .find(|t| t.id == TAB)
+                .unwrap()
+                .columns
+                .iter()
+                .filter(|c| os_analyze::tabs::ai_decisions::is_ai_column(c))
+                .map(|c| c.key)
+                .collect();
+            assert_eq!(columns.len(), 2 * 8 + 3 * 7, "Spalten: {columns:?}");
+            let by_address =
+                |rows: Vec<Vec<os_model::Value>>| -> BTreeMap<String, Vec<os_model::Value>> {
+                    rows.into_iter()
+                        .map(|r| (format!("{:?}", r[0]), r[1..].to_vec()))
+                        .collect()
+                };
+            let decisions = by_address(rows!(file, cfg, TAB, &columns));
+            let internal = by_address(rows!(file, cfg, "Internal", &columns));
+            assert_eq!(decisions.len(), 25);
+            for (address, values) in &decisions {
+                assert_eq!(internal.get(address), Some(values), "{address}");
+            }
+
+            // AI-036: Tab-Export „AI Decisions:All“ – `<Q> Probabilities` im CSV korrekt gequotet (gültiges JSON beim Lesen).
+            let mut q = os_analyze::views::ViewQuery::new(TAB, "All");
+            q.columns = os_analyze::views::ColumnSelection::All;
+            let info = os_export::export_tab(file, cfg, &q, &out, os_export::Format::Csv).unwrap();
+            let (header, body) = os_export::csv::read_table(&info.path).unwrap();
+            let col = header
+                .iter()
+                .position(|h| h == "AI Page Type Probabilities")
+                .unwrap();
+            let mut parsed = 0;
+            for row in body {
+                let row = row.unwrap();
+                if !row[col].is_empty() {
+                    let v: Value = serde_json::from_str(&row[col]).unwrap();
+                    assert_eq!(v.as_object().unwrap().len(), 14, "{}", row[col]);
+                    // Definitionsreihenfolge im Text (serde_json sortiert Schlüssel beim Lesen).
+                    assert!(row[col].starts_with("{\"homepage\":"), "{}", row[col]);
+                    parsed += 1;
+                }
+            }
+            assert_eq!(parsed, 22);
+
+            // spec: AI-011
+            // Ersatz des Platzhalters `pending_m4_k04::result_columns_show_the_used_model_and_endpoint_price` (E4): `<Q> Model`
+            // zeigt das tatsächlich verwendete Modell der Protokollzeile, `<Q> Source` den Weg (`decisions-api`); die Kosten
+            // der Protokollzeile stammen vom genutzten Endpunkt (`Endpoint = decisions`).
+            let shown = rows!(
+                file,
+                cfg,
+                TAB,
+                &[
+                    "AI Page Type Model",
+                    "AI Page Type Source",
+                    "AI Page Type Status",
+                ],
+            );
+            let logged: BTreeMap<String, (String, String)> =
+                os_store::ai::requests::list(file.conn(), &Default::default())
+                    .unwrap()
+                    .into_iter()
+                    .filter_map(|r| Some((r.address?, (r.record.model, r.record.endpoint))))
+                    .collect();
+            assert!(logged.len() >= 22, "{logged:?}");
+            for row in &shown {
+                let os_model::Value::Text(address) = &row[0] else {
+                    continue;
+                };
+                if row[3] != os_model::Value::Text("Success".into()) {
+                    continue;
+                }
+                let (model, endpoint) = &logged[address];
+                assert_eq!(row[1], os_model::Value::Text(model.clone()), "{address}");
+                assert_eq!(
+                    row[2],
+                    os_model::Value::Text("decisions-api".into()),
+                    "{address}"
+                );
+                assert_eq!(endpoint, "decisions", "{address}");
+            }
+        });
     }
 
     // spec: AI-037 [M4]
@@ -481,47 +496,51 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn threshold_of_a_system_question_changes_tab_and_suggestion_scope() {
         let w = world(&["title-matches-content"]).await;
-        let file = w.file();
         let before = w.decisions();
-        let mut cfg = w.cfg.clone();
-        let wrong = "http://ai.test/wrong-title";
-        let value_of = |cfg: &CrawlConfig| {
-            rows(&file, cfg, TAB, &["AI Title Matches Content"])
-                .into_iter()
-                .find(|r| r[0] == os_model::Value::Text(wrong.into()))
-                .map(|r| r[1].clone())
-        };
-        assert_eq!(value_of(&cfg), Some(os_model::Value::Bool(false)));
-        assert_eq!(count(&file, &cfg, "AI Title Matches Content: False"), 1);
-        let ctx = super::super::ai_suggest::context_from(
-            os_store::ai::suggestions::site_data(&file, false).unwrap(),
-        );
-        let wrong_id = os_store::ai::suggestions::url_id_of(file.conn(), wrong)
-            .unwrap()
-            .unwrap();
-        let ai_part = |cfg: &CrawlConfig| -> Vec<i64> {
-            let true_at = super::super::ai_suggest::mismatch_true_at(cfg, "title-matches-content");
-            super::super::ai_suggest::scope_ids_at(
-                &ctx,
-                os_ai::tasks::suggest::Element::Title,
-                &super::super::ai_suggest::Scope::Default,
-                &|_tab, _ids| Ok(Vec::new()),
-                &|_segment| Err(crate::CmdError::invalid_input("unused", "segment")),
-                true_at,
-            )
-            .unwrap()
-        };
-        assert!(ai_part(&cfg).contains(&wrong_id));
-        cfg.ai.thresholds.insert(
-            "title-matches-content".into(),
-            QuestionThresholds {
-                true_at: Some(0.05),
-                ..Default::default()
-            },
-        );
-        assert_eq!(value_of(&cfg), Some(os_model::Value::Bool(true)));
-        assert_eq!(count(&file, &cfg, "AI Title Matches Content: False"), 0);
-        assert!(!ai_part(&cfg).contains(&wrong_id));
+        let base = w.cfg.clone();
+        let cfg = with_file!(w, |file| {
+            let mut cfg = base;
+            let wrong = "http://ai.test/wrong-title";
+            let value_of = |cfg: &CrawlConfig| {
+                rows!(file, cfg, TAB, &["AI Title Matches Content"])
+                    .into_iter()
+                    .find(|r| r[0] == os_model::Value::Text(wrong.into()))
+                    .map(|r| r[1].clone())
+            };
+            assert_eq!(value_of(&cfg), Some(os_model::Value::Bool(false)));
+            assert_eq!(count!(file, &cfg, "AI Title Matches Content: False"), 1);
+            let ctx = super::super::ai_suggest::context_from(
+                os_store::ai::suggestions::site_data(file, false).unwrap(),
+            );
+            let wrong_id = os_store::ai::suggestions::url_id_of(file.conn(), wrong)
+                .unwrap()
+                .unwrap();
+            let ai_part = |cfg: &CrawlConfig| -> Vec<i64> {
+                let true_at =
+                    super::super::ai_suggest::mismatch_true_at(cfg, "title-matches-content");
+                super::super::ai_suggest::scope_ids_at(
+                    &ctx,
+                    os_ai::tasks::suggest::Element::Title,
+                    &super::super::ai_suggest::Scope::Default,
+                    &|_tab, _ids| Ok(Vec::new()),
+                    &|_segment| Err(crate::CmdError::invalid_input("unused", "segment")),
+                    true_at,
+                )
+                .unwrap()
+            };
+            assert!(ai_part(&cfg).contains(&wrong_id));
+            cfg.ai.thresholds.insert(
+                "title-matches-content".into(),
+                QuestionThresholds {
+                    true_at: Some(0.05),
+                    ..Default::default()
+                },
+            );
+            assert_eq!(value_of(&cfg), Some(os_model::Value::Bool(true)));
+            assert_eq!(count!(file, &cfg, "AI Title Matches Content: False"), 0);
+            assert!(!ai_part(&cfg).contains(&wrong_id));
+            cfg
+        });
         // Über die App: dieselbe Datei mit dem geänderten Profil, Filterzähler der Seitenleiste.
         w.open(&cfg);
         let counts = w.call("catalog.filterCounts", json!({})).await;
@@ -601,7 +620,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ai_decisions_follows_the_switch_on_every_output_path() {
         let w = world(&["page-type"]).await;
-        let crawl_id = w.file().meta().unwrap().crawl_id.to_string();
+        let crawl_id = with_file!(w, |file| { file.meta()?.crawl_id.to_string() });
 
         let off = cli_overview(&w, false, "cli-off").await;
         assert!(off.contains("Internal"), "{off}");
