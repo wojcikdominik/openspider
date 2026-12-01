@@ -414,12 +414,10 @@ async fn second_click_while_a_test_runs_sends_no_second_request() {
             json!({"action": "connect", "provider": "openai"})
         ),
     );
-    for r in [a, b] {
-        if let Ok(handle) = r {
-            // Ein angenommener Klick darf keinen zweiten Test-Request auslösen.
-            let id = handle["opId"].as_str().unwrap().to_string();
-            let _ = tokio::time::timeout(Duration::from_millis(300), app.ops().wait(&id)).await;
-        }
+    // Ein angenommener Klick darf keinen zweiten Test-Request auslösen.
+    for handle in [a, b].into_iter().flatten() {
+        let id = handle["opId"].as_str().unwrap().to_string();
+        let _ = tokio::time::timeout(Duration::from_millis(300), app.ops().wait(&id)).await;
     }
     let d = call(
         &app,
