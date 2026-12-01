@@ -16,6 +16,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_openspider-mcp");
 const WAIT: Duration = Duration::from_secs(30);
 
 fn command(home: &Path) -> Command {
+    seed_ai_off(home);
     let mut cmd = Command::new(BIN);
     // Die Einstellungen des Entwicklers dürfen die Tests nie beeinflussen.
     cmd.env("OPENSPIDER_HOME", home)
@@ -307,4 +308,13 @@ async fn rmcp_client_talks_to_the_binary_over_stdio() {
         .unwrap();
     assert_eq!(result.is_error, Some(true));
     client.cancel().await.unwrap();
+}
+
+/// Testumgebung (05 UI-004, Nachtrag K4-19): ohne eigene `settings.toml` ist der Schalter „KI“ aus, sofern ein Test
+/// nichts anderes verlangt (der Standard der Einstellung ist ab 1.1 „an“).
+fn seed_ai_off(home: &std::path::Path) {
+    let file = home.join("settings.toml");
+    if !file.exists() {
+        std::fs::write(file, "[ai_app]\npreview_enabled = false\n").unwrap();
+    }
 }

@@ -50,6 +50,9 @@ impl Env {
         // UI-header tests must not inherit the host's preferred language (OUT-196).
         let mut settings = os_model::settings::AppSettings::default();
         settings.general.language = os_model::UiLanguage::En;
+        // Testumgebung (05 UI-004, Nachtrag K4-19): Schalter „KI“ ausdrücklich aus, sofern ein Test nichts anderes
+        // verlangt (Standard der Einstellung ist ab 1.1 „an“).
+        settings.ai_app.preview_enabled = false;
         settings.save(home.path()).unwrap();
         Env {
             home,

@@ -35,6 +35,9 @@ type SettingsValidator = fn(&AppSettings) -> Result<(), CmdError>;
 
 pub struct SettingsStore {
     validators: Mutex<Vec<SettingsValidator>>,
+    /// Testumgebung (05 UI-004, Nachtrag 01.12.2026, K4-19): Wert des Schalters „KI“, solange die Datei ihn nicht
+    /// ausdrücklich nennt ([`crate::AppConfig::ai_switch_if_unset`]); `None` = Standard der Einstellung.
+    ai_switch_if_unset: Option<bool>,
     dir: PathBuf,
     current: RwLock<AppSettings>,
     write: Mutex<()>,
@@ -78,12 +81,22 @@ impl SettingsStore {
     /// unlesbar war: Eine fehlerhafte Datei wird nach `settings.toml.broken` verschoben (`settings-reset`), eine nicht
     /// lesbare bleibt liegen (`settings-unreadable`); in beiden Fällen gelten die Standardwerte, und die App startet.
     pub fn open(dir: impl Into<PathBuf>) -> (SettingsStore, Option<Notice>) {
+        Self::open_with(dir, None)
+    }
+
+    /// Wie [`SettingsStore::open`]; mit `ai_switch_if_unset` (nur Testumgebung, [`crate::AppConfig::new`]) gilt dieser
+    /// Wert für den Schalter „KI“, solange `settings.toml` ihn nicht ausdrücklich nennt (auch nach [`Self::reload`]).
+    /// Geschrieben wird dadurch nichts.
+    pub fn open_with(
+        dir: impl Into<PathBuf>,
+        ai_switch_if_unset: Option<bool>,
+    ) -> (SettingsStore, Option<Notice>) {
         let dir = dir.into();
         let path = AppSettings::path_in(&dir);
         let mut notice = None;
         let settings = match std::fs::read_to_string(&path) {
             Ok(text) => match AppSettings::from_toml_str(&text) {
-                Ok(s) => s,
+                Ok(s) => test_ai_switch(s, Some(&text), ai_switch_if_unset),
                 Err(parse) => {
                     let mut target = path.clone().into_os_string();
                     target.push(".broken");
@@ -92,18 +105,21 @@ impl SettingsStore {
                         Ok(()) => notice_with("settings-reset", &target, &parse.to_string()),
                         Err(e) => notice_with("settings-unreadable", &path, &e.to_string()),
                     });
-                    AppSettings::default()
+                    test_ai_switch(AppSettings::default(), None, ai_switch_if_unset)
                 }
             },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => AppSettings::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                test_ai_switch(AppSettings::default(), None, ai_switch_if_unset)
+            }
             Err(e) => {
                 notice = Some(notice_with("settings-unreadable", &path, &e.to_string()));
-                AppSettings::default()
+                test_ai_switch(AppSettings::default(), None, ai_switch_if_unset)
             }
         };
         (
             SettingsStore {
                 validators: Mutex::new(Vec::new()),
+                ai_switch_if_unset,
                 dir,
                 current: RwLock::new(settings),
                 write: Mutex::new(()),
@@ -217,12 +233,17 @@ impl SettingsStore {
         let _guard = self.write.lock().unwrap_or_else(|p| p.into_inner());
         let path = self.path();
         let new = match std::fs::read_to_string(&path) {
-            Ok(text) => AppSettings::from_toml_str(&text).map_err(|e| {
-                CmdError::new(ErrorCode::InvalidInput, "err-settings-invalid")
-                    .with_arg("path", path.display().to_string())
-                    .with_detail(e.to_string())
-            })?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => AppSettings::default(),
+            Ok(text) => {
+                let parsed = AppSettings::from_toml_str(&text).map_err(|e| {
+                    CmdError::new(ErrorCode::InvalidInput, "err-settings-invalid")
+                        .with_arg("path", path.display().to_string())
+                        .with_detail(e.to_string())
+                })?;
+                test_ai_switch(parsed, Some(&text), self.ai_switch_if_unset)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                test_ai_switch(AppSettings::default(), None, self.ai_switch_if_unset)
+            }
             Err(e) => return Err(io_error(&path, &e)),
         };
         let old = self.get();
@@ -232,6 +253,21 @@ impl SettingsStore {
         }
         Ok(changed)
     }
+}
+
+/// Testumgebung (K4-19): setzt den Schalter „KI“ auf `if_unset`, wenn `text` (Inhalt von `settings.toml`, `None` = keine
+/// lesbare Datei) ihn nicht ausdrücklich nennt. Ohne `if_unset` unverändert (Standard der Einstellung).
+fn test_ai_switch(
+    mut settings: AppSettings,
+    text: Option<&str>,
+    if_unset: Option<bool>,
+) -> AppSettings {
+    if let Some(value) = if_unset {
+        if !text.is_some_and(os_model::config::AiAppSettings::switch_stored_in) {
+            settings.ai_app.preview_enabled = value;
+        }
+    }
+    settings
 }
 
 fn internal_json(e: serde_json::Error) -> CmdError {
@@ -383,4 +419,44 @@ fn locate_bad_field(old_json: &Value, patch: &Value, err: &serde_json::Error) ->
         }
     }
     CmdError::new(ErrorCode::InvalidInput, "err-invalid-setting").with_detail(err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: UI-004 [M4]
+    // Testumgebung K4-19 (05 UI-004, Nachtrag 01.12.2026): Ohne `ai_switch_if_unset` gilt der Standard der Einstellung
+    // (an); mit `Some(false)` ist der Schalter aus, solange die Datei ihn nicht nennt – auch nach `reload`. Ein in der
+    // Datei gespeicherter Wert gilt immer. Geschrieben wird dadurch nichts.
+    #[test]
+    fn the_test_environment_switch_applies_only_while_the_file_does_not_name_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (product, _) = SettingsStore::open(dir.path());
+        assert!(product.get().ai_app.preview_enabled);
+        let (test, _) = SettingsStore::open_with(dir.path(), Some(false));
+        assert!(!test.get().ai_app.preview_enabled);
+        assert!(!AppSettings::path_in(dir.path()).exists());
+
+        std::fs::write(
+            AppSettings::path_in(dir.path()),
+            "[general]\nlanguage = \"de\"\n",
+        )
+        .unwrap();
+        assert_eq!(test.reload().unwrap(), vec!["general.language".to_string()]);
+        assert!(!test.get().ai_app.preview_enabled);
+
+        std::fs::write(
+            AppSettings::path_in(dir.path()),
+            "[ai_app]\npreview_enabled = true\n",
+        )
+        .unwrap();
+        let (stored, _) = SettingsStore::open_with(dir.path(), Some(false));
+        assert!(stored.get().ai_app.preview_enabled);
+        assert!(test
+            .reload()
+            .unwrap()
+            .contains(&"ai_app.preview_enabled".to_string()));
+        assert!(test.get().ai_app.preview_enabled);
+    }
 }

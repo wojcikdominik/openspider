@@ -124,6 +124,10 @@ pub struct AppConfig {
     pub read_connections: usize,
     /// Automatic update startup hook (off in the test/bridge constructor, on in from_env).
     pub check_updates_on_startup: bool,
+    /// Schalter „KI“, solange `settings.toml` ihn nicht ausdrücklich nennt (05 UI-004, Nachtrag 01.12.2026, K4-19):
+    /// `Some(false)` im Konstruktor für Tests und die Bridge (Testumgebung ohne KI, sofern ein Test nichts anderes
+    /// verlangt), `None` in `from_env` (Standard der Einstellung: an). Siehe [`AppConfig::with_setting_ai_default`].
+    pub ai_switch_if_unset: Option<bool>,
 }
 
 impl std::fmt::Debug for AppConfig {
@@ -156,6 +160,7 @@ impl AppConfig {
             stub_views: false,
             read_connections: DEFAULT_READ_CONNECTIONS,
             check_updates_on_startup: false,
+            ai_switch_if_unset: Some(false),
         }
     }
 
@@ -178,7 +183,15 @@ impl AppConfig {
             stub_views: false,
             read_connections: DEFAULT_READ_CONNECTIONS,
             check_updates_on_startup: true,
+            ai_switch_if_unset: None,
         }
+    }
+
+    /// Testumgebung wie eine neue Installation (K4-19): der Schalter „KI“ folgt dem Standard der Einstellung (an),
+    /// statt ohne gespeicherten Wert aus zu sein.
+    pub fn with_setting_ai_default(mut self) -> AppConfig {
+        self.ai_switch_if_unset = None;
+        self
     }
 
     /// Ersetzt die Uhr.
@@ -297,7 +310,8 @@ impl App {
         let registry = crate::stub::registry(registry, &config);
         let exec = Exec::new()?;
         let hub = Arc::new(InterruptHub::new());
-        let (settings, startup_notice) = SettingsStore::open(config.paths.settings.clone());
+        let (settings, startup_notice) =
+            SettingsStore::open_with(config.paths.settings.clone(), config.ai_switch_if_unset);
         let interval = clamp_interval(settings.get().appearance.live_interval_ms);
         let notices: Vec<Notice> = startup_notice.into_iter().collect();
         let ops = Ops::new(OpsDeps {

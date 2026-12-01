@@ -21,6 +21,7 @@ async fn client(
     crawls: &Path,
     allow: &str,
 ) -> rmcp::service::RunningService<rmcp::RoleClient, ()> {
+    seed_ai_off(home);
     let transport = TokioChildProcess::new(tokio::process::Command::new(BIN).configure(|cmd| {
         cmd.env("OPENSPIDER_HOME", home)
             .env("OPENSPIDER_SECRET_STORE", "memory")
@@ -798,4 +799,13 @@ async fn headless_crawl_start_status_stop_resume_permissions_and_safe_overrides(
     );
 
     c.cancel().await.unwrap();
+}
+
+/// Testumgebung (05 UI-004, Nachtrag K4-19): ohne eigene `settings.toml` ist der Schalter „KI“ aus, sofern ein Test
+/// nichts anderes verlangt (der Standard der Einstellung ist ab 1.1 „an“).
+fn seed_ai_off(home: &std::path::Path) {
+    let file = home.join("settings.toml");
+    if !file.exists() {
+        std::fs::write(file, "[ai_app]\npreview_enabled = false\n").unwrap();
+    }
 }

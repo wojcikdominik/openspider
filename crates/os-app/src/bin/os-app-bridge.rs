@@ -1,8 +1,12 @@
 //! E2E-Bridge (Feature `e2e-bridge`): WebSocket auf Loopback mit Token, Protokoll in `docs/plan/M2.md` 3.6.
 //!
 //! ```text
-//! os-app-bridge --home <ordner> [--fixture fx-ui-basic] [--stub-views]
+//! os-app-bridge --home <ordner> [--fixture fx-ui-basic] [--stub-views] [--ai-default]
 //! ```
+//!
+//! Testumgebung (05 UI-004, Nachtrag K4-19): Wie alle Tests mit [`AppConfig::new`] startet die Bridge mit Schalter „KI“
+//! aus, solange `settings.toml` ihn nicht nennt. `--ai-default` startet sie wie eine neue Installation (Standard der
+//! Einstellung: an).
 //!
 //! Gibt nach dem Start auf stdout eine Zeile `{"port":<n>,"token":"<hex>"}` aus und läuft, bis das Signal zum Beenden
 //! (Strg+C, SIGTERM) kommt. Alle Daten liegen unter `--home`; Geheimnisse liegen immer im Arbeitsspeicher (C13).
@@ -17,12 +21,14 @@ struct Args {
     home: PathBuf,
     fixture: Option<String>,
     stub_views: bool,
+    ai_default: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut home = None;
     let mut fixture = None;
     let mut stub_views = false;
+    let mut ai_default = false;
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -33,11 +39,11 @@ fn parse_args() -> Result<Args, String> {
             }
             "--fixture" => fixture = Some(it.next().ok_or("--fixture braucht einen Namen")?),
             "--stub-views" => stub_views = true,
-            "-h" | "--help" => {
-                return Err(
-                    "os-app-bridge --home <ordner> [--fixture <name>] [--stub-views]".into(),
-                )
-            }
+            "--ai-default" => ai_default = true,
+            "-h" | "--help" => return Err(
+                "os-app-bridge --home <ordner> [--fixture <name>] [--stub-views] [--ai-default]"
+                    .into(),
+            ),
             other => return Err(format!("unbekannte Option {other}")),
         }
     }
@@ -46,6 +52,7 @@ fn parse_args() -> Result<Args, String> {
         home,
         fixture,
         stub_views,
+        ai_default,
     })
 }
 
@@ -88,6 +95,9 @@ async fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let mut config = AppConfig::new(&args.home);
+    if args.ai_default {
+        config = config.with_setting_ai_default();
+    }
     config.stub_views = args.stub_views;
     if let Some(name) = &args.fixture {
         install_fixture(name, &config.paths.crawls);
