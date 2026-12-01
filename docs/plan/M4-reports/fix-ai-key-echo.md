@@ -1,0 +1,174 @@
+# Fix `fix/ai-key-echo` – Schlüssel im Anbietertext (K4-102) und ungültiger Schlüssel beendet den KI-Lauf (K4-54 (a))
+
+Stand: 01.12.2026 · Zweig `fix/ai-key-echo` · Worktree `openspider-wt/fix-ai-key-echo` · Basis `main` `9d006193` + `ai/u03`
+(zusammengeführt, Kopf `7d3e21e8`) · Bauer: Claude Opus 5.5. Gebaut und geprüft auf dem Haupt-Mac im eigenen Worktree,
+jeder Lauf unter `/usr/bin/lockf -k …/.heavy-main.lock`, `CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+--locked`, nur ausdrücklich genannte Ziele. Kein Push, keine Manifeständerung, keine neue Abhängigkeit. Kein Test berührt
+den Schlüsselbund des Systems (os-ai: Schlüssel direkt im Adapter; os-app: `Keychain`-Ersatz aus `ai_accounts_support.rs`
+bzw. `MemorySecretStore`); Anbieter nur ai-mock bzw. lokaler Echo-Server auf Loopback; nur Testwerte `sk-TEST-…`.
+
+`spec_ids`: AI-009 [M4] (Schlüssel erscheint nirgends), AI-020 [M4] (Statuswerte), mitgeprüft INTEG-001/INTEG-002 (Maske
+`••••••••abcd`, Fehlertext `<Code> <Meldung des Anbieters>`).
+
+## Ursache (mit Fundstellen, Stand vor dem Fix)
+
+1. **K4-102.** Der Text einer Fehlerantwort gelangte ungefiltert in unsere Typen:
+   - `adapters/shared.rs` `error_message` (`error.message` des Körpers) → `http_failure` → `ProviderError::Http.message`;
+     ebenso `anthropic/mod.rs` und `openrouter/mod.rs` `classify_error`, `openai_responses/client.rs` `classify_error`
+     (`ErrorBody.message`), `embeddings/openai.rs` `classify`.
+   - Zusätzlich Anbietertext ohne Prüfung: `error.type`/`error.code` → `AttemptFailure.error_code` (Protokollspalte
+     `Error Code`), Request-ID aus Header bzw. Körper → `Provider Request ID`, OpenRouter-Refusal-Text (Form b) →
+     `Refusal Reason`, Sperrgrund `QuotaStop { message, error_code }` (sichtbar im `Debug` der Adapter), Transporttexte von
+     `reqwest` (`AttemptFailure::from_reqwest`, enthalten die URL – bei einer Weiterleitung auch eine fremde URL).
+   - `provider.rs` `ProviderError::status` macht daraus `AiStatus::HttpError { message }` = `Error: <Code> <Meldung>`;
+     `decisions/exec` schreibt den Status in `ai_answers`, das Protokoll (`ai_requests`) schreibt Meldung, Fehlercode und
+     Request-ID. Damit stand ein gespiegelter Schlüssel in der Crawl-Datei (auch im `-wal`), in den Exporten
+     `AI:Request Log`/`AI Decisions:All Answers` und in allem, was diese Zeilen liest (CLI, MCP, Diagnose).
+   - U03 hatte nur die Konto-Commands geschützt (`ai_accounts::finish_connect`, `KeyScrubber`).
+2. **K4-54.** 401 ist nach INTEG-005 endgültig, aber jeder Eintrag war ein eigener Fehler: zehn Requests, dann der
+   Schutzschalter (AI-017, 5 min), dann die nächsten zehn – der Lauf endete bei 22 Einträgen erst nach gut 10 min
+   (`d05.md` R3; Test `run_queue_lifecycle.rs` `status_401_trips_the_breaker_after_ten_requests_without_retries`).
+
+## Was geändert wurde
+
+### K4-102 – genau eine Funktion, angewandt an der Quelle
+
+- **`os_ai::keys::redact_key(text, key) -> String`** (`crates/os-ai/src/keys/mod.rs`), dazu `REDACT_MIN_RUN = 8`: ersetzt
+  jede Stelle, die mit dem Schlüssel oder seiner URL-kodierten Form (RFC 3986) in mindestens 8 aufeinanderfolgenden
+  Zeichen übereinstimmt – ganze Form, mit Leerraum drumherum, nach `Bearer `, URL-kodiert, jedes Teilstück ab 8 Zeichen –
+  durch **eine** Maske je zusammenhängendem Treffer nach INTEG-002 (`ApiKeySecret::masked`, `••••••••abcd`). Schlüssel unter
+  8 Zeichen nur ganz; leerer/nur Leerraum = nichts ersetzen; zeichenbasiert (kein Byte-Index, kein Panik-Pfad), O(|Text|·|Schlüssel|),
+  idempotent (die Maske enthält kein Teilstück ab 8 Zeichen).
+- **Anwendung dort, wo der Anbietertext zuerst in unsere Typen gelangt** (der Adapter kennt den gesendeten Schlüssel):
+  - `adapters/shared.rs`: `redact_error`, `redact_failure` (Fehlerklasse inkl. `Http.message`, `Transport.message`,
+    `OutputLimitReached.reason`, dazu `error_code`, `provider_request_id`), `redact_reply` (Refusal-Text, Stoppgrund,
+    Request-ID, Parse-Fehlertext), `redact_attempt`.
+  - Anthropic (`anthropic/mod.rs`): öffentliche `send`, `list_models`, `count_tokens` sind dünne Hüllen um die bisherigen
+    Rümpfe (`*_unmasked`); `classify_error` maskiert Meldung und Fehlercode des Sperrgrunds.
+  - OpenRouter (`openrouter/mod.rs`): `send` (inkl. Refusal-Text Form b) und `get_json` (`/models`, `/key`) als Hüllen;
+    Sperrgrund maskiert. OpenRouter-Embeddings (`embeddings/openai.rs`): `embed_once` als Hülle, Sperrgrund maskiert.
+  - OpenAI: die gemeinsame HTTP-Schicht `OpenAiHttp::send` (`openai_responses/client.rs`) – damit Responses, Decisions,
+    Embeddings und beide Modelllisten –, Request-ID der 2xx-Antwort maskiert, Sperrgrund (`QuotaStop`) maskiert.
+  - Ollama: Der Adapter von 1.1 sendet **keinen** Schlüssel (kein Feld, kein Header); es gibt nichts zu maskieren
+    (Frage 6 unten).
+  - Weil alle Wege über diese Hüllen laufen, sehen Status des Eintrags, `ai_answers`, `ai_requests` (`Error Message`,
+    `Error Code`, `Provider Request ID`, `Refusal Reason`), Logs/Notizen, Command-Antworten, `Debug`, CLI/MCP, Exporte,
+    Diagnosepaket und Absturzbericht den Schlüssel nicht mehr.
+- **U03 umgestellt:** `ai_accounts::KeyScrubber::text` ruft je bekanntem Schlüssel `os_ai::keys::redact_key`;
+  `mask_runs` entfällt, `SCRUB_MIN_RUN` ist jetzt `os_ai::keys::REDACT_MIN_RUN`. `percent_encoded` bleibt nur
+  `#[cfg(test)]` für den unveränderten Modultest `provider_text_never_contains_the_key`. Wirkung gleich (Abweichung:
+  zusammenhängende Treffer ergeben eine Maske statt mehrerer).
+
+### K4-54 – Vorschlag (a), engste Lesart
+
+- **Merken im Adapter, Sperren im Laufrahmen.** Nach einer Antwort mit HTTP **401** merkt sich der Adapter die
+  Kontoablehnung (`adapters::shared::Rejection { http_status, message (maskiert), error_code }`): Anthropic und OpenRouter
+  in ihrer `QuotaLatch` (jetzt Kontingent **und** Ablehnung, `reset` hebt beide auf), OpenAI im gemeinsamen
+  `OpenAiAccount` (`clear_quota_stop` hebt beide auf). Der Adapter selbst sendet weiter (bestehende Adaptertests senden nach
+  einem 401 erneut, z. B. `acceptance_k09_anthropic::error_and_output_limit_results_carry_the_request_id`).
+- `decisions/exec` (`prepare`, direkt nach der Kontingentsperre; neue Methode `rejection`): Ist der Anbieter im Lauf
+  abgelehnt, erhalten die Einträge des Bündels **ohne Request, ohne Protokollzeile und ohne Reservierung** den Status der
+  Ablehnung `Error: 401 <maskierte Meldung>` (Zeile `Error: <HTTP-Code> <Meldung>` der Tabelle in AI-020). Geltungsbereich
+  wie die Kontingentsperre: je KI-Lauf (Adapter je Lauf, E8; Warteschlange über alle Seitenblöcke einer Sitzung;
+  `reset_run_latches` unverändert, weil die Rücksetzer beide Sperren aufheben). Bei n gleichzeitigen Anfragen können wie
+  beim Kontingent höchstens die n schon gesendeten Requests ankommen.
+- **Meldung an den Nutzer:** neue `RunNotice::ProviderRejected { provider, http_status }` (`run/job.rs`), Texte de
+  „<Anbieter> hat den API-Schlüssel abgelehnt (HTTP 401); weitere Einträge dieses Anbieters wurden in diesem Lauf nicht
+  gesendet.“, en „<Provider> rejected the API key (HTTP 401); further entries for this provider were not sent in this
+  run.“ – nennt den Anbieter, nie den Schlüssel. App: über das vorhandene Feld `notices` des Ergebnisses von
+  `ai.decisionsRun` (keine Änderung an `ai_run.rs` nötig). Warteschlange während des Crawls (App/CLI/MCP): Diagnosenotiz
+  (`os_ai::run::notes`, `run/queue.rs` am Sitzungsende). `run/env.rs` `AdapterSet::rejections` liefert die Ablehnungen.
+
+## Tabelle Weg → Test → Ergebnis
+
+| Weg | Test (`// spec:`) | Ergebnis |
+|---|---|---|
+| Maskierung: ganz, Leerraum, `Bearer `, URL-kodiert, Teilstück | `os-ai --lib keys::tests::redact_key_masks_every_form` (AI-009) | grün |
+| 8-Zeichen-Grenze (7 bleibt, 8 maskiert) | `…redact_key_boundary_is_eight_characters` | grün |
+| mehrere Vorkommen, Idempotenz | `…redact_key_masks_all_occurrences` | grün |
+| Sonderzeichen `+/=`, URL-kodierte Teilstücke | `…redact_key_handles_special_characters_and_url_encoding` | grün |
+| leerer/Leerraum-Schlüssel, kurzer Schlüssel | `…redact_key_empty_and_short_keys` | grün |
+| Mehrbyte-Zeichen, kaputtes UTF-8 (lossy) | `…redact_key_is_safe_at_utf8_boundaries` | grün |
+| Adapter Anthropic/OpenRouter/OpenAI (Responses, Decisions-Modellliste, Embeddings, Modelllisten, `/key`), 401/402/403/429/500 mit Echo in Meldung, `type`, `code`, Request-ID; `Debug` inkl. Sperrgrund | `os-ai --test fix_ai_key_echo_adapters provider_errors_never_carry_the_key` (AI-009) | grün |
+| Refusal-Text (OpenRouter Form b), Weiterleitung auf URL mit Schlüssel, abgebrochene Antwort, Zeitüberschreitung | `…refusal_redirect_truncation_and_timeout_never_carry_the_key` (AI-009) | grün |
+| Kontoablehnung gemerkt (401 ja; 403/429/500 nein; OpenAI gemeinsam; `reset`) | `…a_401_is_recorded_as_account_rejection` (AI-020) | grün |
+| K4-54 Lauf nach dem Crawl je Anbieter (OpenAI Decisions, Anthropic, OpenRouter): endet `Completed`, 1 Request, 1 Protokollzeile, 22 × `Error: 401 …`, 3 × `Skipped (scope)`, kein `Pending`, Meldung nennt Anbieter; neuer Lauf („Fehlgeschlagene erneut“) wieder genau 1 Request | `os-ai --test fix_ai_key_echo_run invalid_key_ends_the_run_after_one_request` (AI-020) | grün |
+| K4-54 Warteschlange während des Crawls (Weg der CLI und App), Seiten in Blöcken | `…invalid_key_ends_the_queue_during_the_crawl` (AI-020) | grün |
+| App `ai.decisionsRun` je Anbieter × 401/403/429/500: Volltextsuche über Crawl-Datei + `-wal`/`-shm`, Einstellungsordner (Profil, Einstellungen, Logs, Einwilligung), Export `AI:Request Log` und `AI Decisions:All Answers`, Diagnosepaket (entpackt) → 0 Treffer in allen Formen; Status mit Maske; bei 401 Lauf endet von selbst, 1 Request, 22 × `Error: 401`, `requests = 1`, `notices` nennt Anbieter | `os-app --test fix_ai_key_echo_app decisions_run_echo_never_reaches_any_file` (AI-009, AI-020) | grün |
+| App `ai.suggestRun` (Title, OpenAI Responses) × 401/403/429/500: dieselbe Volltextsuche (ohne Decisions-Export) | `…suggestion_run_echo_never_reaches_any_file` (AI-009) | grün |
+| Zieltest U03-N3 Teil 3 (Ignore entfernt, Inhalt unverändert) | `os-app --test ai_accounts_n3 a_key_echoed_during_an_ai_run_does_not_reach_the_crawl_file` (AI-009) | grün |
+| CLI-Binary selbst | – (nur über `standalone_queue` → `DecisionQueue`, Test oben; `os-cli`-Tests nicht in meinen Pfaden) | nicht direkt geprüft |
+
+## K4-54 – offene Fragen (engste Lesart gebaut, bitte entscheiden)
+
+1. **403:** Gebaut ist nur **401** als Kontoablehnung. 403 ohne Refusal (Anthropic `permission_error`, OpenAI z. B. Region,
+   OpenRouter-403 ohne `limit_source`) bleibt ein einzelner endgültiger Fehler je Eintrag mit Schutzschalter. Soll 403 (je
+   Anbieter?) ebenfalls den Lauf für den Anbieter beenden? Umstellung: eine Konstante (`Rejection::STATUSES`).
+2. **Status der nicht gesendeten Einträge:** gebaut `Error: 401 <maskierte Meldung der auslösenden Antwort>` (wörtlich aus
+   dem Vorschlag, Zeile der AI-020-Tabelle). Alternative wäre ein eigener Text – dann neuer Statuswert (Spec-Nachtrag).
+3. **Schutzschalter:** unverändert zählt das eine 401 als endgültiger Fehler (danach geht ohnehin nichts mehr hinaus).
+   Soll die Ablehnung wie Spend-Cap-429/OpenRouter-402 „nicht zählen“ (AI-017, Nachtrag 26.11.2026)?
+4. **Ab der wievielten Antwort:** gebaut ab der ersten 401-Antwort.
+5. **Vorschlagslauf (`ai.suggestRun`) und andere Aufgaben:** K4-54 gilt dort **nicht** (eigener Lauf in
+   `tasks/suggest/run.rs`, nicht in meinen Pfaden für K4-54): Jeder Eintrag sendet, 401 → Schutzschalter wie bisher. Die
+   Maskierung gilt dort (Test oben). Auf die Vorschläge ausdehnen?
+6. **Meldungstext** de/en der `RunNotice::ProviderRejected` ist meine Formulierung (bitte bestätigen bzw. ersetzen); in
+   der Warteschlange während des Crawls und in der CLI gibt es nur die Diagnosenotiz, keine Ausgabe auf der Konsole.
+7. **Spec-Nachtrag** in 08 AI-017/AI-020 und Eintrag K4-54/K4-102 in `w5-offene-fragen.md` stehen aus (Planer; nicht in
+   meinen Pfaden).
+
+## Rote Tests anderer Pakete (nicht geändert)
+
+- `crates/os-ai/tests/run_queue_lifecycle.rs` `status_401_trips_the_breaker_after_ten_requests_without_retries` (D05):
+  prüft das alte Verhalten (10 Requests, dann Schutzschalter) und wird mit K4-54 (a) rot – erwartet laut Vorschlag (a)
+  („Anpassung des D05-Tests“). Neuer Sollwert: 1 Request, 22 × `Error: 401 …`, Lauf endet; siehe
+  `fix_ai_key_echo_run.rs`. Bitte vom Besitzer anpassen lassen.
+
+## Verwandte Lecks (Punkt 4, nur gemeldet, nicht behoben)
+
+1. **Antworttext des Modells** (Vorschläge, Decisions-Antworten, OpenAI-Refusal-Text aus 2xx-Körpern
+   `openai_responses/mod.rs`/`openai_decisions`) wird nicht maskiert (der Schlüssel wird dem Modell nie gesendet; ein
+   Proxy könnte ihn trotzdem einfügen). `redact_reply` maskiert nur Begleittexte.
+2. **Integrationen außerhalb der KI** (`crates/os-integrations/src/http.rs` Verbindungstest, Z. ~300): ersetzt nur die
+   exakte Form (`message.replace(token, "[redacted]")`) – keine URL-kodierte Form, keine Teilstücke, nicht die Maske nach
+   INTEG-002. PSI-Ablehnungsgrund (`psi/remote.rs` `error_reason` → `status_line`) ist Anbietertext ohne Prüfung. PSI und
+   Majestic senden den Schlüssel in der Query (`key=`, `app_api_key=`); die Fehlertexte dort sind heute feste Texte, jede
+   künftige Übernahme von `reqwest`-Fehlertexten (enthalten die URL) würde ihn offenlegen. Empfehlung: `redact_key` dort
+   ebenfalls nutzen (eigenes Paket).
+3. **Ollama-Basis-URL mit Zugangsdaten** (`http://user:pass@host`): steht in `unreachable_message`, Transporttexten,
+   Einstellungen und Diagnosepaket. Kein Schlüssel im Sinn von AI-009, aber ein Geheimnis.
+4. **Gemini (1.2)** sendet den Schlüssel laut API in der Query; der Adapter muss beim Bau `redact_key` nutzen.
+5. **Bildabruf** (`openai_responses/image.rs` `load`): Transporttexte enthalten die Bild-URL (z. B. signierte URLs mit
+   Token) – fremde Geheimnisse, nicht unsere Schlüssel.
+6. **Header-Dumps:** keine gefunden (Rate-Limit-Header werden nur ausgewertet, nicht gespeichert).
+
+## Fremde Dateien (K2-92)
+
+Keine Datei außerhalb der erlaubten Pfade geändert. Überschneidung mit D02b (`ai/d02b`, nicht gemergt):
+`decisions/exec/mod.rs` (neue Methode `rejection` nach `quota_blocked`, 5 Zeilen in `prepare` direkt nach der
+Kontingentsperre – nicht an `Selection` und nicht an den Zeilen zu `Skipped (price unknown)`), `run/job.rs` (Enum
+`RunNotice` + 8 Zeilen nach `finish_run`), `run/queue.rs` (Notiz am Sitzungsende); `run/control.rs` unberührt.
+Außerdem geändert (in `os-ai/src/**`): `adapters/shared.rs`, `adapters/anthropic/{mod,shared}.rs`,
+`adapters/openrouter/mod.rs`, `adapters/openai_responses/client.rs`, `embeddings/openai.rs` (HTTP-Schicht der Embeddings),
+`run/env.rs`. Hinweis zum Zieltest `ai_accounts_n3.rs`: Inhalt beschreibt das Ziel richtig; nur sein Kopfkommentar
+(„bis zur Entscheidung ignoriert“, „Ergebnis 01.12.2026: ja“) ist jetzt veraltet (nicht geändert, nur der Ignore-Eintrag).
+
+## Läufe
+
+Alle Läufe auf dem Haupt-Mac, Logs unter `/private/tmp/claude-501/-Users-dominikwojcik-Projects-openspider/82f40e9d-25c7-47b0-ac63-31521cc05f0b/scratchpad/fix-key-echo-logs/` (Scratchpad, nicht im Repo). Zeiten aus `date` in den Logs.
+
+| Nr. | Log | Start – Ende | Inhalt | Ergebnis |
+|---|---|---|---|---|
+| 01 | `01-warmup.log` | 04:24:36 – 04:26:41 | `cargo test -p os-app --test ai_accounts_n3 --no-run` (Abhängigkeiten) | EXIT 0 |
+| 02 | `02-clippy.log` | ab 04:28:16 | clippy `-p os-ai -p os-app --all-targets -D warnings` nach dem Kern | EXIT 0 |
+| 03 | `03-lib-n3.log` | ab 04:29:30 | `os-ai --lib keys::`, `os-app --test ai_accounts_n3` (Ignore entfernt) | 7 + 2 grün |
+| 04 | `04-os-ai-full.log` | 04:30:49 – 04:35:38 | `cargo test -p os-ai --no-fail-fast` (Adapter sperrten noch selbst) | 2 rot: `acceptance_k09_anthropic::error_and_output_limit_results_carry_the_request_id` (→ Umbau „nur merken“), `run_queue_lifecycle::status_401_…` (erwartet) |
+| 05–07 | `05-clippy.log` … `07-clippy.log` | ab 04:36:38 bzw. 04:37:16 | clippy mit den neuen Tests (Lint bzw. Typ korrigiert) | 07: EXIT 0 |
+| 08 | `08-os-ai-new.log` | ab 04:37:31 | neue os-ai-Tests + `acceptance_k09_anthropic` | k09 grün; Leck im Fehlercode des Sperrgrunds gefunden (→ behoben) |
+| 09 | `09-os-ai-new.log` | ab 04:38:05 | `fix_ai_key_echo_adapters`, `fix_ai_key_echo_run` | 3 + 2 grün |
+| 10 | `10-os-app-new.log` | ab 04:38:26 | `os-app --test fix_ai_key_echo_app` | 2 grün |
+| 11 | `11-os-app-required.log` | 04:39:20 – 04:43:49 | os-app: `acceptance_d05_app`, `acceptance_u03_*` (10), `acceptance_v01_app`, `acceptance_v01_e2e_fixture`, `acceptance_v01_mail`, `acceptance_v01b_scope`, `ai_accounts`, `ai_accounts_env`, `ai_accounts_n2`, `ai_accounts_n3`, `ai_accounts_run`, `ai_run_app`, `ai_run_crawl`, `ai_run_quit`, `ai_run_segments`, `ai_run_session`, `suggest_run_app`, `fix_ai_key_echo_app` | 27 Programme grün, EXIT 0 |
+| 12 | `12-final.log` | 04:44:33 – 04:50:28 | `cargo fmt --all --check`; clippy `-p os-ai -p os-app --all-targets -D warnings`; `os-app --lib commands::ai_accounts`; `cargo test -p os-ai --no-fail-fast` (vollständig) | fmt 0, clippy 0, app-lib 0; os-ai: 139 Programme grün, 1 rot = `run_queue_lifecycle::status_401_trips_the_breaker_after_ten_requests_without_retries` (erwartet, siehe oben) |
+
+Kein Lauf mit hartem Zeitlimit; volles Gate nicht gefahren (CI auf dem Integrationszweig). Platte vor jedem Lauf
+75–83 GB frei. `target` des Worktrees nach Lauf 12 gelöscht.
