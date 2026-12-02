@@ -1,5 +1,4 @@
 {
-  "object": "list",
   "data": [
     {
       "id": "gpt-6-luna",
@@ -11,5 +10,6 @@
       "object": "model",
       "owned_by": "openai"
     }
-  ]
+  ],
+  "object": "list"
 }

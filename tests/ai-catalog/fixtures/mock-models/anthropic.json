@@ -1,38 +1,33 @@
 {
   "data": [
     {
-      "id": "mock-claude",
-      "display_name": "A",
-      "max_input_tokens": 200000,
-      "max_tokens": 8192,
-      "retires_at": null,
       "capabilities": {
-        "structured_outputs": {
-          "supported": true
-        },
-        "image_input": {
-          "supported": true
-        },
         "batch": {
           "supported": true
         },
         "effort": {
-          "supported": true,
+          "high": {
+            "supported": true
+          },
           "low": {
+            "supported": true
+          },
+          "max": {
             "supported": true
           },
           "medium": {
             "supported": true
           },
-          "high": {
-            "supported": true
-          },
+          "supported": true,
           "xhigh": {
             "supported": true
-          },
-          "max": {
-            "supported": true
           }
+        },
+        "image_input": {
+          "supported": true
+        },
+        "structured_outputs": {
+          "supported": true
         },
         "thinking": {
           "supported": true,
@@ -48,40 +43,41 @@
             }
           }
         }
-      }
+      },
+      "display_name": "A",
+      "id": "mock-claude",
+      "max_input_tokens": 200000,
+      "max_tokens": 8192,
+      "retires_at": null
     },
     {
-      "id": "mock-claude-b",
-      "display_name": "B",
-      "max_tokens": 4000,
-      "retires_at": "2027-01-01T00:00:00Z",
       "capabilities": {
-        "structured_outputs": {
-          "supported": true
-        },
-        "image_input": {
-          "supported": true
-        },
         "batch": {
           "supported": true
         },
         "effort": {
-          "supported": true,
-          "low": {
-            "supported": true
-          },
-          "medium": {
-            "supported": true
-          },
           "high": {
             "supported": true
           },
-          "xhigh": {
+          "low": {
             "supported": true
           },
           "max": {
             "supported": false
+          },
+          "medium": {
+            "supported": true
+          },
+          "supported": true,
+          "xhigh": {
+            "supported": true
           }
+        },
+        "image_input": {
+          "supported": true
+        },
+        "structured_outputs": {
+          "supported": true
         },
         "thinking": {
           "supported": true,
@@ -97,33 +93,37 @@
             }
           }
         }
-      }
+      },
+      "display_name": "B",
+      "id": "mock-claude-b",
+      "max_tokens": 4000,
+      "retires_at": "2027-01-01T00:00:00Z"
     },
     {
-      "id": "mock-claude-c",
-      "display_name": "C",
-      "retires_at": "2027-06-20T00:00:00Z",
       "capabilities": {
-        "effort": {
+        "batch": {
           "supported": false
         },
-        "structured_outputs": {
+        "effort": {
           "supported": false
         },
         "image_input": {
           "supported": false
         },
-        "batch": {
+        "structured_outputs": {
           "supported": false
         },
         "thinking": {
           "supported": false
         }
-      }
+      },
+      "display_name": "C",
+      "id": "mock-claude-c",
+      "retires_at": "2027-06-20T00:00:00Z"
     },
     {
-      "id": "mock-claude-d",
-      "display_name": "D"
+      "display_name": "D",
+      "id": "mock-claude-d"
     }
   ],
   "has_more": false
