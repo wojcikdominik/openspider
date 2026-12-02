@@ -1,0 +1,98 @@
+name: AI catalog check
+
+# 08 AI-025 (Paket M4-K08): Wöchentlicher Abgleich der Standardmodelle (resources/ai/task-defaults.json) mit den
+# Modelllisten der Anbieter und der Preistabelle (resources/ai/pricing.json) mit den maschinenlesbaren Preisen (nur
+# OpenRouter; Anthropic/OpenAI nur Existenz der Modelle, Plan K4-21 offen), dazu Abschaltdaten ≤ 120 Tage
+# (Nachtrag 24.11.2026). Bei Abweichung öffnet der Job `issue` ein Issue. Die App lädt keinen Katalog nach.
+#
+# Repository-Secrets (legt der Eigentümer an; Lesezugriff auf die Modellliste genügt; nie ausgegeben):
+#   AI_CATALOG_ANTHROPIC_API_KEY   Anthropic   GET /v1/models
+#   AI_CATALOG_OPENAI_API_KEY      OpenAI      GET /v1/models
+#   AI_CATALOG_OPENROUTER_API_KEY  OpenRouter  GET /api/v1/models
+# Ohne Secret wird der Anbieter übersprungen; ohne jedes Secret endet der Lauf grün mit Hinweis und sendet keinen Request.
+#
+# Der Job `tests` prüft Skripte und Release-Check (tests/ai-catalog, tests/release/ai-data-age.test.mjs) bei Änderungen
+# gegen die aufgezeichneten Modelllisten des ai-mock; er sendet keinen Request an einen Anbieter.
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/ai/**"
+      - "scripts/release/ai-data-age.mjs"
+      - "tests/ai-catalog/**"
+      - "tests/release/ai-data-age.test.mjs"
+      - "tests/fixtures/ai/pricing-test.json"
+      - "resources/ai/pricing.json"
+      - "resources/ai/task-defaults.json"
+      - ".github/workflows/ai-catalog-check.yml"
+  pull_request:
+    paths:
+      - "scripts/ai/**"
+      - "scripts/release/ai-data-age.mjs"
+      - "tests/ai-catalog/**"
+      - "tests/release/ai-data-age.test.mjs"
+      - "tests/fixtures/ai/pricing-test.json"
+      - "resources/ai/pricing.json"
+      - "resources/ai/task-defaults.json"
+      - ".github/workflows/ai-catalog-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Tests KI-Katalog-Check und Release-Check (AI-025)
+        run: node --test tests/ai-catalog/catalog-check.test.mjs tests/release/ai-data-age.test.mjs
+
+  check:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      deviations: ${{ steps.check.outputs.deviations }}
+      issue_title: ${{ steps.check.outputs.issue_title }}
+      issue_body: ${{ steps.check.outputs.issue_body }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Standardmodelle und Preise prüfen (AI-025)
+        id: check
+        env:
+          AI_CATALOG_ANTHROPIC_API_KEY: ${{ secrets.AI_CATALOG_ANTHROPIC_API_KEY }}
+          AI_CATALOG_OPENAI_API_KEY: ${{ secrets.AI_CATALOG_OPENAI_API_KEY }}
+          AI_CATALOG_OPENROUTER_API_KEY: ${{ secrets.AI_CATALOG_OPENROUTER_API_KEY }}
+        run: node scripts/ai/catalog-check.mjs
+
+  issue:
+    needs: check
+    if: needs.check.outputs.deviations != '' && needs.check.outputs.deviations != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Issue mit den Abweichungen öffnen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_TITLE: ${{ needs.check.outputs.issue_title }}
+          ISSUE_BODY: ${{ needs.check.outputs.issue_body }}
+        run: gh issue create --title "$ISSUE_TITLE" --body "$ISSUE_BODY"
