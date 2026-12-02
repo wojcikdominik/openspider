@@ -206,7 +206,7 @@ pub fn throttle_pause(last_run: Duration) -> Duration {
 /// path: a busy crawl file (`err-db-busy`) has already waited the connection's busy timeout of 5 s.
 #[derive(Default)]
 struct Throttle {
-    /// Suspended since a run failed; ends with the next successful run.
+    /// Suspended since a run failed; ends with the next successful run or a new query (`TabView::queried_anew`).
     suspended: bool,
     /// No run before this point in time.
     not_before: Option<tokio::time::Instant>,
@@ -293,6 +293,18 @@ struct Pending {
     ids: Vec<UrlId>,
     reset: bool,
 }
+impl Pending {
+    /// A list that is kept instead of applied (first build still running, view suspended or failed run) stays
+    /// bounded like the feed's batch: above `CHANGE_LIMIT` IDs it becomes one rebuild (UI-018, K4-107).
+    fn bound(&mut self) {
+        if self.ids.len() > crate::session::feed::CHANGE_LIMIT as usize {
+            self.reset = true;
+        }
+        if self.reset {
+            self.ids.clear();
+        }
+    }
+}
 
 /// Sitzung einer Tab-View der App.
 pub(crate) struct TabView {
@@ -308,7 +320,9 @@ pub(crate) struct TabView {
     /// Changes received for this view (K4-107).
     arrivals: AtomicU64,
     throttle: Mutex<Throttle>,
-    /// Ends a throttle pause early: the view was closed or dropped.
+    /// Published builds (new queries, K4-107): a failed run of a replaced query does not throttle the new one.
+    queries: AtomicU64,
+    /// Ends a throttle pause early: the view was closed or dropped, or the user queried it anew.
     wake: Arc<tokio::sync::Notify>,
     closed: AtomicBool,
 }
@@ -342,6 +356,7 @@ impl TabView {
             worker: AtomicBool::new(false),
             arrivals: AtomicU64::new(0),
             throttle: Mutex::new(Throttle::default()),
+            queries: AtomicU64::new(0),
             wake: Arc::new(tokio::sync::Notify::new()),
             closed: AtomicBool::new(false),
         });
@@ -513,12 +528,31 @@ impl TabView {
             cache_stamp,
         });
         drop(st);
+        self.queries.fetch_add(1, Ordering::SeqCst);
         let catch_up = queued.is_some();
         drop(queued);
+        self.queried_anew();
         if catch_up {
             self.start_worker(app);
         }
         Ok(built)
+    }
+
+    /// The user queried the view anew (new build published, UI-018 Nachtrag K4-107): a throttle pause of the old
+    /// query ends, changes arriving from now on are maintained without the rest of it; a suspended view is resumed
+    /// (logged once per episode, Entscheidung des Orchestrators 02.12.2026).
+    fn queried_anew(&self) {
+        let resumed = {
+            let mut t = lock(&self.throttle);
+            let resumed = t.suspended;
+            *t = Throttle::default();
+            resumed
+        };
+        if resumed {
+            tracing::info!(view = %*lock(&self.view_id), "Aktualisierung der Ansicht fortgesetzt");
+        }
+        // A worker sleeping in the pause wakes up, finds no pause and applies what is queued.
+        self.wake.notify_waiters();
     }
 
     /// Veröffentlichter Stand mit gültigem Schnappschuss; nach einer Leerlauf-Freigabe lazy neu aufgebaut. Hat sich
@@ -715,6 +749,7 @@ impl TabView {
     /// liest einen Stand, der vor diesen Änderungen liegen kann, und der Änderungsfeed meldet sie kein zweites Mal.
     fn enqueue(self: &Arc<Self>, app: &App, change: &ChangeSet) {
         self.arrivals.fetch_add(1, Ordering::SeqCst);
+        let suspended = lock(&self.throttle).suspended;
         {
             let mut pending = lock(&self.pending);
             let building = lock(&self.state).published.is_none();
@@ -724,10 +759,10 @@ impl TabView {
                 p.ids.clear();
             } else {
                 p.ids.extend_from_slice(&change.ids);
-                // A long first build collects like the feed (`CHANGE_LIMIT`): a larger set becomes one rebuild.
-                if building && p.ids.len() > crate::session::feed::CHANGE_LIMIT as usize {
-                    p.reset = true;
-                    p.ids.clear();
+                // A long first build or a suspended view collects like the feed (`CHANGE_LIMIT`): a larger set
+                // becomes one rebuild.
+                if building || suspended {
+                    p.bound();
                 }
             }
             if building {
@@ -768,6 +803,10 @@ impl TabView {
                         view.worker.store(false, Ordering::SeqCst);
                         break;
                     }
+                    // A new query may have ended the pause before `woken` was enabled (`queried_anew`).
+                    if lock(&view.throttle).not_before != Some(at) {
+                        continue;
+                    }
                     drop((view, app));
                     shared.busy.fetch_sub(1, Ordering::SeqCst);
                     shared.idle.notify_waiters();
@@ -795,11 +834,12 @@ impl TabView {
                     break;
                 };
                 let arrivals = view.arrivals.load(Ordering::SeqCst);
+                let query = view.queries.load(Ordering::SeqCst);
                 let last_try = {
                     let t = lock(&view.throttle);
                     t.suspended && t.seen == arrivals
                 };
-                // Kept for a failed run (at most the feed's batch of `CHANGE_LIMIT` IDs).
+                // Kept for a failed run; together with newer changes bounded by `CHANGE_LIMIT` (`Pending::bound`).
                 let retained = next.clone();
                 let started = view.clock.monotonic();
                 let hook = lock(&shared.hook).clone();
@@ -827,10 +867,13 @@ impl TabView {
                                 merged.reset |= newer.reset;
                                 merged.ids.extend(newer.ids);
                             }
-                            if merged.reset {
-                                merged.ids.clear();
-                            }
+                            merged.bound();
                             *pending = Some(merged);
+                        }
+                        if view.queries.load(Ordering::SeqCst) != query {
+                            // The run belonged to a query the user has replaced meanwhile: no pause for the new one,
+                            // the kept changes are applied to it right away (UI-018, K4-107).
+                            continue;
                         }
                         let mut t = lock(&view.throttle);
                         if !t.suspended {
@@ -843,7 +886,7 @@ impl TabView {
                         let fresh = view.arrivals.load(Ordering::SeqCst) != arrivals;
                         if last_try && !fresh {
                             // The one further attempt after the last change failed too: rest until a change arrives
-                            // (`enqueue` starts the worker again) or the view is queried anew.
+                            // (`enqueue` starts the worker again) or the view is queried anew (`build`).
                             view.worker.store(false, Ordering::SeqCst);
                             if view.arrivals.load(Ordering::SeqCst) != arrivals
                                 && !view.worker.swap(true, Ordering::SeqCst)
@@ -1051,5 +1094,42 @@ impl LinkView {
         let ids = Arc::new(ids);
         *lock(&self.ids) = Some((ids.clone(), now));
         Ok(ids)
+    }
+}
+
+#[cfg(test)]
+mod pending_bound_tests {
+    use super::*;
+    use crate::session::feed::CHANGE_LIMIT;
+
+    fn ids(n: usize, from: i64) -> Vec<UrlId> {
+        (0..n as i64).map(|i| UrlId(from + i)).collect()
+    }
+
+    // spec: UI-018
+    // K4-107 (fix-acc-ai037-k4107-n1): Die nach einem Fehlschlag zurückgelegte Liste (Stapel + neuere Änderungen) und die
+    // Liste einer ausgesetzten Ansicht bleiben begrenzt: bis `CHANGE_LIMIT` IDs bleiben sie Einzeländerungen, darüber
+    // werden sie ein Neuaufbau ohne IDs – wie der Stapel des Änderungsfeeds und der erste Aufbau.
+    #[test]
+    fn kept_changes_above_the_feed_limit_become_one_rebuild() {
+        let limit = CHANGE_LIMIT as usize;
+        let mut kept = Pending {
+            ids: ids(limit, 1),
+            reset: false,
+        };
+        kept.bound();
+        assert!(!kept.reset);
+        assert_eq!(kept.ids.len(), limit);
+
+        // Ein weiterer Fehlschlag legt neuere Änderungen dazu: über der Grenze wird daraus ein Neuaufbau.
+        kept.ids.extend(ids(1, 1_000_000));
+        kept.bound();
+        assert!(kept.reset);
+        assert!(kept.ids.is_empty());
+
+        // Ein Neuaufbau bleibt einer, auch wenn danach Einzeländerungen dazukommen.
+        kept.ids.extend(ids(3, 2_000_000));
+        kept.bound();
+        assert!(kept.reset && kept.ids.is_empty());
     }
 }
