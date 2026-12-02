@@ -56,12 +56,16 @@ async function bridge(home: string, endpoint: string, session = false) {
   };
 }
 
+// Dateiname des Testberichts mit einem Zeitstempel relativ zum Lauf (gestern, UTC): Die App entfernt Berichte nach
+// 30 Tagen; das frühere feste Datum 02.11.2026 fiel am 02.12.2026 unter die Aufbewahrung.
+const REPORT_FILE = `crash-${new Date(Date.now() - 86_400_000).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}-panic.json`;
+
 async function homeWithReport(): Promise<{ home: string; text: string }> {
   const home = await mkdtemp(join(tmpdir(), "os-crash-e2e-"));
   const dir = join(home, "logs", "crashes");
   await mkdir(dir, { recursive: true });
   const text = await readFile(FIXTURE, "utf8");
-  await writeFile(join(dir, "crash-20261102-091500-panic.json"), text);
+  await writeFile(join(dir, REPORT_FILE), text);
   return { home, text };
 }
 
@@ -109,7 +113,7 @@ for (const lang of ["de", "en"] as const) {
       expect(mock.bodies).toHaveLength(1);
       const body = mock.bodies[0]!;
       expect(body.slice('{"report":'.length, body.lastIndexOf(',"note":'))).toBe(shown);
-      const stored = JSON.parse(await readFile(join(home, "logs", "crashes", "crash-20261102-091500-panic.json"), "utf8"));
+      const stored = JSON.parse(await readFile(join(home, "logs", "crashes", REPORT_FILE), "utf8"));
       expect(stored.server_ref).toBe("ABCD2345");
       expect(typeof stored.sent).toBe("string");
     } finally {
