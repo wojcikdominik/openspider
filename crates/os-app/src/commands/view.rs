@@ -1569,6 +1569,10 @@ fn close<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
         }
         let v = entries.remove(&args.view_id).expect("checked owner");
         drop(entries);
+        // K4-107: a throttled maintenance pause ends with the view, even while it stays dormant for reuse.
+        if let Some(tab) = &v.tab {
+            tab.closed();
+        }
         if v.tab
             .as_ref()
             .and_then(|tab| tab.published())

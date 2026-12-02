@@ -1,0 +1,12 @@
+{
+  "currency": "USD",
+  "prices": [
+    { "provider": "openai", "model": "acc-luna", "endpoint": "responses", "input_per_million": 0.1, "output_per_million": 0.5, "source_url": "https://example.invalid/p", "verified_at": "2026-09-07" },
+    { "provider": "openai", "model": "acc-luna", "endpoint": "decisions", "input_per_million": 0.1, "output_per_million": 0, "source_url": "https://example.invalid/p", "verified_at": "2026-10-01" },
+    { "provider": "openai", "model": "acc-embed", "endpoint": "embeddings", "input_per_million": 0.02, "output_per_million": 0, "source_url": "https://example.invalid/p", "verified_at": "2026-12-30" },
+    { "provider": "anthropic", "model": "acc-claude", "endpoint": "messages", "input_per_million": 1, "output_per_million": 5, "source_url": "https://example.invalid/p", "verified_at": "2026-09-07" },
+    { "provider": "openai", "model": "acc-unused-old", "endpoint": "responses", "input_per_million": 9, "output_per_million": 9, "source_url": "https://example.invalid/p", "verified_at": "2020-01-01" },
+    { "provider": "anthropic", "model": "acc-claude-unused", "endpoint": "messages", "input_per_million": 3, "output_per_million": 15, "source_url": "https://example.invalid/p", "verified_at": "2026-09-06" },
+    { "provider": "openai", "model": "acc-luna", "endpoint": "chat-completions", "input_per_million": 0.1, "output_per_million": 0.5, "source_url": "https://example.invalid/p", "verified_at": "2019-05-05" }
+  ]
+}

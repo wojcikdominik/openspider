@@ -1,0 +1,9 @@
+{
+  "data": [
+    { "type": "model", "id": "acc-claude", "display_name": "Acc Claude", "created_at": "2026-01-01T00:00:00Z", "max_input_tokens": 200000, "max_tokens": 8192, "retires_at": null, "deprecated_at": null, "lifecycle": "active", "capabilities": { "structured_outputs": { "supported": true } } },
+    { "type": "model", "id": "acc-claude-other", "display_name": "Other", "created_at": "2026-01-01T00:00:00Z", "retires_at": null }
+  ],
+  "has_more": false,
+  "first_id": "acc-claude",
+  "last_id": "acc-claude-other"
+}

@@ -1,0 +1,9 @@
+{
+  "verified_at": "2027-02-28",
+  "tasks": {
+    "suggest-meta": {
+      "model": { "provider": "openai", "model": "acc-feb", "endpoint": "responses" },
+      "fallback": []
+    }
+  }
+}

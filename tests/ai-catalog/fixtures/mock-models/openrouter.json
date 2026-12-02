@@ -1,0 +1,216 @@
+{
+  "data": [
+    {
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "context_length": 200000,
+      "id": "mock/text",
+      "name": "Mock text",
+      "pricing": {
+        "completion": "0.000005",
+        "image": "0",
+        "prompt": "0.000001",
+        "request": "0"
+      },
+      "supported_parameters": [
+        "response_format",
+        "structured_outputs"
+      ]
+    },
+    {
+      "architecture": {
+        "input_modalities": [
+          "text",
+          "image"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "id": "mock/vision",
+      "name": "Mock vision",
+      "pricing": {
+        "completion": "0.000005",
+        "image": "0.002",
+        "prompt": "0.000001",
+        "request": "0.001"
+      },
+      "supported_parameters": [
+        "response_format",
+        "structured_outputs"
+      ]
+    },
+    {
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "embeddings"
+        ]
+      },
+      "id": "mock/embedding",
+      "pricing": {
+        "completion": "0",
+        "prompt": "0.000001"
+      },
+      "supported_parameters": []
+    },
+    {
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "context_length": 200000,
+      "id": "mock/text-small",
+      "name": "text-small",
+      "pricing": {
+        "completion": "0.000005",
+        "image": "0",
+        "prompt": "0.000001",
+        "request": "0"
+      },
+      "reasoning": {
+        "default_effort": "medium",
+        "default_enabled": true,
+        "mandatory": false,
+        "supported_efforts": [
+          "none",
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "supported_parameters": [
+        "response_format",
+        "structured_outputs",
+        "reasoning"
+      ]
+    },
+    {
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "context_length": 200000,
+      "id": "mock/text-large",
+      "name": "text-large",
+      "pricing": {
+        "completion": "0.000005",
+        "image": "0",
+        "prompt": "0.000001",
+        "request": "0"
+      },
+      "reasoning": {
+        "mandatory": true,
+        "supported_efforts": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "supported_parameters": [
+        "response_format",
+        "structured_outputs",
+        "reasoning"
+      ],
+      "top_provider": {
+        "max_completion_tokens": 4000
+      }
+    },
+    {
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "context_length": 200000,
+      "expiration_date": "2027-01-01",
+      "id": "mock/global-a",
+      "name": "global-a",
+      "pricing": {
+        "completion": "0.000002",
+        "image": "0",
+        "overrides": [
+          {
+            "completion": "0.000004",
+            "min_prompt_tokens": 1000,
+            "prompt": "0.000002"
+          }
+        ],
+        "prompt": "0.000001",
+        "request": "0"
+      },
+      "supported_parameters": [
+        "response_format",
+        "structured_outputs"
+      ]
+    },
+    {
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "context_length": 200000,
+      "expiration_date": "2027-06-20",
+      "id": "mock/global-b",
+      "name": "global-b",
+      "pricing": {
+        "completion": "0.000002",
+        "image": "0",
+        "internal_reasoning": "0.000010",
+        "prompt": "0.000001",
+        "request": "0"
+      },
+      "supported_parameters": [
+        "response_format",
+        "structured_outputs"
+      ]
+    },
+    {
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "context_length": 200000,
+      "expiration_date": null,
+      "id": "mock/global-c",
+      "name": "global-c",
+      "pricing": {
+        "completion": "0.000005",
+        "image": "0",
+        "prompt": "0.000001",
+        "request": "0"
+      },
+      "supported_parameters": [
+        "response_format",
+        "structured_outputs"
+      ]
+    }
+  ]
+}

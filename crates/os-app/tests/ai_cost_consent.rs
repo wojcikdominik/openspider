@@ -235,7 +235,7 @@ fn redaction_state_and_pii_notice_in_the_dialog() {
 // EU-Endpunkt eingeschaltet: Host und Region der Zeile folgen (`eu.api.openai.com`, `EU`); eigene Basis-URL (INTEG-019)
 // geht vor; Anthropic hat keinen EU-Weg.
 #[test]
-#[ignore = "wartet auf M4-K07 (1.2): AI-019 EU-Verarbeitung und Nur lokal werden in 1.1 nicht durchgesetzt"]
+#[ignore = "Klärung K4-18: wartet auf die 1.2-Etappe von M4-K07 – AI-019 EU-Verarbeitung und Nur lokal werden in 1.1 nicht durchgesetzt"]
 fn eu_endpoint_sets_host_and_region() {
     let mut s = AiAppSettings::default();
     let mut e = s
