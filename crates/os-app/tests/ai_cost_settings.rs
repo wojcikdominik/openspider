@@ -335,7 +335,7 @@ fn advanced_tab_shows_the_ollama_default_of_one() {
 // EU-Schalter je Anbieter mit vorbelegter Basis-URL laut Tabelle; zulässig unter „EU erzwingen“ nur mit Schalter und
 // bestätigtem Konto.
 #[test]
-#[ignore = "wartet auf M4-K07 (1.2): AI-019 EU-Verarbeitung und Nur lokal werden in 1.1 nicht durchgesetzt"]
+#[ignore = "Klärung K4-18: wartet auf die 1.2-Etappe von M4-K07 – AI-019 EU-Verarbeitung und Nur lokal werden in 1.1 nicht durchgesetzt"]
 fn eu_rows_carry_prefilled_urls_and_confirmation() {
     let mut s = AiAppSettings::default();
     let rows = eu_rows(&s);
@@ -394,7 +394,7 @@ async fn settings_get_reflects_window_config_and_app_settings() {
 // spec: AI-019
 // Die Richtlinie des Fensters folgt `config.set` (wählbar erst mit der Durchsetzung in 1.2).
 #[tokio::test]
-#[ignore = "wartet auf M4-K07 (1.2): AI-019 Richtlinie wählbar erst mit Durchsetzung"]
+#[ignore = "Klärung K4-18: wartet auf die 1.2-Etappe von M4-K07 – AI-019 Richtlinie wählbar erst mit Durchsetzung"]
 async fn settings_get_follows_the_window_policy() {
     let home = tempfile::tempdir().unwrap();
     let app = app(home.path());

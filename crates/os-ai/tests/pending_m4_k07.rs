@@ -25,7 +25,7 @@ fn cli_ai_consent_switch_end_to_end() {
 // Spalte `Region` und „Richtlinie in Datenflussübersicht“ (EU erzwingen / Nur lokal, „EU nicht freigeschaltet“)
 // setzen AI-019 voraus. Bis dahin bleibt `TaskDataFlow::region` leer, sofern der Aufrufer keine Region festlegt.
 #[test]
-#[ignore = "wartet auf M4-K07 (1.2-Etappe, AI-019): Region und Richtlinie in der Datenflussübersicht"]
+#[ignore = "Klärung K4-18: wartet auf die 1.2-Etappe von M4-K07 (AI-019) – Region und Richtlinie in der Datenflussübersicht"]
 fn dataflow_shows_region_and_policy() {
     panic!("AI-019 gehört zur 1.2-Etappe (K4-18)");
 }
