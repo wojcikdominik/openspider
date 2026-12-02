@@ -52,6 +52,20 @@ fn memory() -> &'static Memory {
     MEMORY.get_or_init(Default::default)
 }
 
+/// Konfiguration in der Signatur der Tab-Stücke: das ganze Profil **ohne** `ai.thresholds` (fix-ai037-zeitbudget; 08 AI-037,
+/// PERF-004). Schwellwerte wirken nur über die Prädikate der Filter des Tabs „AI Decisions“, und die stehen mit ihren Zahlen
+/// in [`tab_signature`]; ändert sich nur ein Schwellwert, bleiben die Stücke aller übrigen Tabs gültig und nur dieser Tab
+/// wird neu gezählt. Jede andere Änderung des Profils ändert diese Zeichenkette und verwirft weiter alle Stücke; ein neuer
+/// Datenstand (`change_seq`, Analyse-Stempel) verwirft sie ohnehin ([`with_entry`], [`stored`]).
+fn signature_config(cfg: &CrawlConfig) -> String {
+    if cfg.ai.thresholds.is_empty() {
+        return serde_json::to_string(cfg).unwrap_or_default();
+    }
+    let mut without = cfg.clone();
+    without.ai.thresholds.clear();
+    serde_json::to_string(&without).unwrap_or_default()
+}
+
 fn tab_signature(tab: &TabDef, cfg: &str) -> String {
     let mut parts: Vec<&str> = vec![
         "counts-v1",
@@ -165,7 +179,7 @@ pub fn overview_progress(
         .transpose()?;
     let v = version(file)?;
     let tabs = crate::tabs::configured_for_file(cfg, file);
-    let cfg_json = serde_json::to_string(cfg).unwrap_or_default();
+    let cfg_json = signature_config(cfg);
     let signatures: Vec<String> = tabs.iter().map(|t| tab_signature(t, &cfg_json)).collect();
     let (has_summary, missing) = with_entry(file, &v, |e| {
         let missing: Vec<usize> = (0..tabs.len())

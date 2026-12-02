@@ -146,6 +146,9 @@ pub struct Question {
     pub thresholds: Thresholds,
     /// Gespeicherte Versionen in der Crawl-Datei, aktuelle zuerst, danach absteigend (leer ohne Datei).
     pub stored_versions: Vec<String>,
+    /// Die Crawl-Datei enthält höchstens eine Version dieser Frage, und es ist die aktuelle (oder keine): Grundlage des
+    /// direkten Lesewegs in [`Question::pick`].
+    pub stored_once: bool,
 }
 
 /// Zeichen einer Version, die unverändert im SQL stehen dürfen (SemVer).
@@ -213,6 +216,7 @@ pub fn parse_definition(v: &Value, profile: Option<&QuestionThresholds>) -> Opti
         values,
         thresholds: resolve(profile, v.get("thresholds")),
         stored_versions: Vec::new(),
+        stored_once: false,
     })
 }
 
@@ -281,6 +285,8 @@ pub fn active_for_file(cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<Que
             .collect();
         versions.sort_by_key(|v| std::cmp::Reverse(semver_key(v)));
         versions.retain(|v| v != &q.version);
+        // Keine andere gespeicherte Version als die aktuelle: direkter Leseweg in `pick`.
+        q.stored_once = versions.is_empty();
         versions.insert(0, q.version.clone());
         q.stored_versions = versions;
     }
@@ -307,7 +313,23 @@ impl Question {
     }
 
     /// SQL des Werts `expr` der maßgeblichen Zeile dieser Frage für die URL `u`.
+    ///
+    /// Liegt in der Crawl-Datei genau eine Version der Frage (`ai_questions`), ist sie die maßgebliche: Jede Zeile in
+    /// `ai_answers` gehört über den Fremdschlüssel zu einer gespeicherten Version, also kann keine andere vorkommen. Dann
+    /// liest die Abfrage direkt über den Primärschlüssel (`url_id, question_id, question_version, params_hash`) statt die
+    /// Zeilen der URL nach Version zu sortieren (fix-ai037-zeitbudget; Ergebnis gleich). Mit mehreren Versionen oder ohne
+    /// Datei gilt die Reihenfolge aus [`Question::rank`].
     pub fn pick(&self, expr: &str) -> String {
+        if let [only] = self.stored_versions.as_slice() {
+            if self.stored_once {
+                return format!(
+                    "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {} \
+                     AND a.question_version = {} ORDER BY a.params_hash LIMIT 1)",
+                    lit(&self.id),
+                    lit(only)
+                );
+            }
+        }
         format!(
             "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {} ORDER BY {} LIMIT 1)",
             lit(&self.id),
@@ -1212,5 +1234,234 @@ mod tests {
         let internal = on.iter().find(|t| t.id == "Internal").unwrap();
         assert!(internal.columns.iter().any(|c| c.key == "Q Pred"));
         assert!(on.iter().any(|t| t.id == ID));
+    }
+
+    /// Werte des Ausdrucks `expr` der maßgeblichen Zeile je URL (aufsteigend nach `urls.id`), über `q.pick`.
+    fn picked(s: &Synthetic, q: &Question, expr: &str) -> Vec<Option<String>> {
+        let sql = format!(
+            "SELECT CAST({} AS TEXT) FROM urls u ORDER BY u.id",
+            q.pick(expr)
+        );
+        let mut stmt = s.file.conn().prepare(&sql).unwrap();
+        let rows = stmt
+            .query_map([], |r| r.get::<_, Option<String>>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        rows
+    }
+
+    // spec: AI-037 [M4]
+    // fix-ai037-zeitbudget (b): Mit genau einer gespeicherten Version liest `pick` direkt über den Primärschlüssel; die Werte
+    // jeder Spalte und jedes Filters sind dieselben wie über die Sortierung nach Version.
+    #[test]
+    fn direct_pick_equals_the_ordered_pick_with_one_version() {
+        let s = synthetic();
+        for q in active_for_file(&s.cfg, &s.file) {
+            assert!(q.stored_once, "{}", q.id);
+            let ordered = Question {
+                stored_once: false,
+                ..q.clone()
+            };
+            assert_ne!(q.pick("a.status"), ordered.pick("a.status"));
+            let mut exprs: Vec<String> = vec!["a.status".into(), "a.answer_json".into()];
+            exprs.push(q.predicate_expr());
+            exprs.push(q.probabilities_expr());
+            for c in question_columns(&q, false) {
+                if let ColumnSql::Expr(sql) = c.sql {
+                    exprs.push(format!("({sql})"));
+                }
+            }
+            for e in &exprs[..4] {
+                assert_eq!(picked(&s, &q, e), picked(&s, &ordered, e), "{} {e}", q.id);
+            }
+            for f in question_filters(&q) {
+                let count = |pred: &str| -> i64 {
+                    s.file
+                        .conn()
+                        .query_row(
+                            &format!("SELECT COUNT(*) FROM urls u WHERE {pred}"),
+                            [],
+                            |r| r.get(0),
+                        )
+                        .unwrap()
+                };
+                let ordered_filter = question_filters(&ordered)
+                    .into_iter()
+                    .find(|o| o.id == f.id)
+                    .unwrap();
+                if f.id.ends_with("Disagrees With Heuristic") {
+                    continue;
+                }
+                assert_eq!(
+                    count(f.predicate),
+                    count(ordered_filter.predicate),
+                    "{}",
+                    f.id
+                );
+            }
+        }
+    }
+
+    // spec: AI-037 [M4]
+    // spec: AI-031 [M4]
+    // fix-ai037-zeitbudget (b): Mit zwei gespeicherten Versionen bleibt der Weg über die Sortierung: die aktuelle Version gilt,
+    // fehlt sie für eine URL, die ältere.
+    #[test]
+    fn two_versions_keep_the_ordered_pick() {
+        let s = synthetic();
+        let c = s.file.conn();
+        let old = json!({"id": "q-choice", "version": "0.9.0", "name": "Q Choice", "type": "choice", "subject": "page",
+            "instructions": "x", "inputs": ["url"], "choices": [{"value": "a", "description": "A"},
+            {"value": "b", "description": "B"}, {"value": "c", "description": "C"}]});
+        c.execute(
+            "INSERT INTO ai_questions(id, version, definition_json) VALUES('q-choice', '0.9.0', ?1)",
+            [old.to_string()],
+        )
+        .unwrap();
+        for url in [1, 3] {
+            c.execute(
+                "INSERT INTO ai_answers(url_id, question_id, question_version, answer_json, source, model, status) \
+                 VALUES(?1, 'q-choice', '0.9.0', ?2, 'decisions-api', 'old-model', 'Success')",
+                rusqlite::params![
+                    url,
+                    json!({"type": "choice", "choice": "c", "confidence": 0.9,
+                           "probabilities": [{"value": "c", "probability": 0.9}]})
+                    .to_string()
+                ],
+            )
+            .unwrap();
+        }
+        let q = active_for_file(&s.cfg, &s.file)
+            .into_iter()
+            .find(|q| q.id == "q-choice")
+            .unwrap();
+        assert!(!q.stored_once);
+        assert_eq!(q.stored_versions, ["1.0.0", "0.9.0"]);
+        let r = rows(
+            &s,
+            ID,
+            &["Q Choice", "Q Choice Model", "Q Choice Version"],
+            None,
+        );
+        assert_eq!(
+            r[0][0],
+            os_model::Value::Text("b".into()),
+            "aktuelle Version gilt"
+        );
+        assert_eq!(
+            r[2][0],
+            os_model::Value::Text("c".into()),
+            "ohne aktuelle Version die ältere"
+        );
+        assert_eq!(r[2][2], os_model::Value::Text("0.9.0".into()));
+        assert_eq!(count(&s, "Q Choice: c"), 1);
+    }
+
+    /// Wie viele Tab-Stücke der Übersicht für `cfg` schon vorliegen (ohne zu zählen).
+    fn pieces(s: &Synthetic, cfg: &CrawlConfig) -> crate::views::OverviewProgress {
+        crate::views::overview_progress(&s.file, cfg, &os_model::CancelToken::new(), 0).unwrap()
+    }
+
+    // spec: AI-037 [M4]
+    // fix-ai037-zeitbudget (a): Nach einer reinen Schwellwertänderung bleiben die gezählten Stücke aller übrigen Tabs gültig,
+    // nur „AI Decisions“ wird neu gezählt; die Zähler sind dieselben wie bei einer vollständigen Neuzählung.
+    #[test]
+    fn threshold_change_recounts_only_the_ai_decisions_tab() {
+        let s = synthetic();
+        let cancel = os_model::CancelToken::new();
+        let (before, _) = crate::views::overview_facts(&s.file, &s.cfg, &cancel).unwrap();
+        assert!(pieces(&s, &s.cfg).complete());
+        let mut changed = s.cfg.clone();
+        changed.ai.thresholds.insert(
+            "q-pred".into(),
+            QuestionThresholds {
+                true_at: Some(0.36),
+                ..Default::default()
+            },
+        );
+        let p = pieces(&s, &changed);
+        assert_eq!(p.done + 1, p.total, "nur ein Tab fehlt: {p:?}");
+        let (after, _) = crate::views::overview_facts(&s.file, &changed, &cancel).unwrap();
+        let full =
+            crate::views::filter_counts_in(&registry_for(&s, &changed), &s.file, &changed).unwrap();
+        let key = |c: &crate::views::FilterCount| (c.tab.clone(), c.filter.clone(), c.count);
+        assert_eq!(
+            after.counts.iter().map(key).collect::<Vec<_>>(),
+            full.iter().map(key).collect::<Vec<_>>(),
+            "gleich einer vollständigen Zählung"
+        );
+        let true_count = |f: &crate::views::OverviewFacts| {
+            f.counts
+                .iter()
+                .find(|c| c.tab == ID && c.filter == "Q Pred: True")
+                .and_then(|c| c.count)
+        };
+        assert_eq!(true_count(&before), Some(3));
+        assert_eq!(true_count(&after), Some(4));
+    }
+
+    // spec: AI-037 [M4]
+    // fix-ai037-zeitbudget (a): Jede andere Änderung des Profils verwirft weiter alle Stücke.
+    #[test]
+    fn any_other_profile_change_still_recounts_every_tab() {
+        let s = synthetic();
+        let cancel = os_model::CancelToken::new();
+        crate::views::overview_facts(&s.file, &s.cfg, &cancel).unwrap();
+        let mut changed = s.cfg.clone();
+        changed.content.low_word_count += 1;
+        assert_eq!(pieces(&s, &changed).done, 0);
+        let mut changed = s.cfg.clone();
+        changed.ai.active_questions.retain(|q| q != "q-score");
+        assert_eq!(pieces(&s, &changed).done, 0);
+    }
+
+    // spec: AI-037 [M4]
+    // fix-ai037-zeitbudget (a): Ein neuer Datenstand der Crawl-Datei (laufender Crawl, neuer KI-Lauf, Segment-Neuzuordnung –
+    // jeder schreibt eine neue Änderungsnummer) verwirft die behaltenen Stücke; die Schwellwertänderung zählt dann alles neu.
+    #[test]
+    fn a_new_data_version_discards_the_kept_counts() {
+        let s = synthetic();
+        let cancel = os_model::CancelToken::new();
+        crate::views::overview_facts(&s.file, &s.cfg, &cancel).unwrap();
+        let seq = os_store::queries::change_seq(s.file.conn()).unwrap() + 1;
+        s.file
+            .conn()
+            .execute(
+                "UPDATE urls SET status_code = 404, change_seq = ?1 WHERE id = 10",
+                [seq as i64],
+            )
+            .unwrap();
+        s.file
+            .conn()
+            .execute(
+                "INSERT OR REPLACE INTO crawl_meta(key, value) VALUES('change_seq', ?1)",
+                [seq.to_string()],
+            )
+            .unwrap();
+        let mut changed = s.cfg.clone();
+        changed.ai.thresholds.insert(
+            "q-pred".into(),
+            QuestionThresholds {
+                true_at: Some(0.36),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            pieces(&s, &changed).done,
+            0,
+            "neuer Datenstand: nichts behalten"
+        );
+        let (after, _) = crate::views::overview_facts(&s.file, &changed, &cancel).unwrap();
+        let ok200 = after
+            .counts
+            .iter()
+            .find(|c| c.tab == "Response Codes" && c.filter == "Client Error (4XX)")
+            .and_then(|c| c.count);
+        assert_eq!(ok200, Some(1), "Zähler aus dem neuen Datenstand");
+    }
+
+    fn registry_for(s: &Synthetic, cfg: &CrawlConfig) -> Vec<TabDef> {
+        crate::tabs::configured_for_file(cfg, &s.file)
     }
 }
