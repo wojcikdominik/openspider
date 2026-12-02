@@ -386,11 +386,20 @@ impl AiProvider for Metered<'_> {
                         let request = request.clone();
                         async move {
                             let detailed = self.inner.execute_detailed(request).await;
+                            // Q11-02 (INTEG-005): `Retry-After` des Adapters geht an den Limiter wie in der KI-Analyse
+                            // (dort erreicht das `AttemptFailure` des Adapters den Limiter unverändert) – auch bei 5xx/529.
+                            let (retry_after, retry_at) =
+                                (detailed.details.retry_after, detailed.details.retry_at);
                             self.captured
                                 .lock()
                                 .unwrap_or_else(|p| p.into_inner())
                                 .details = detailed.details;
-                            detailed.result.map_err(attempt_failure)
+                            detailed.result.map_err(|error| {
+                                let mut failure = attempt_failure(error);
+                                failure.retry_after = retry_after.or(failure.retry_after);
+                                failure.retry_at = retry_at.or(failure.retry_at);
+                                failure
+                            })
                         }
                     },
                     |response: &Response| {

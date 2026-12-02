@@ -209,6 +209,8 @@ pub(crate) fn detailed_from_reply(
                     .then(|| reply.refusal_reason.clone())
                     .flatten(),
                 http_status: Some(reply.http_status),
+                retry_after: None,
+                retry_at: None,
             };
             DetailedResult {
                 result: reply.into_response(schema),
@@ -216,11 +218,7 @@ pub(crate) fn detailed_from_reply(
             }
         }
         Err(failure) => DetailedResult {
-            details: ExecutionDetails {
-                provider_request_id: failure.provider_request_id.clone(),
-                http_status: failure.http_status,
-                ..ExecutionDetails::default()
-            },
+            details: ExecutionDetails::from_failure(&failure),
             result: Err(failure.error),
         },
     }
