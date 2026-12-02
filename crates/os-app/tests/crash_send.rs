@@ -126,6 +126,20 @@ fn crashes(home: &Path) -> PathBuf {
 }
 
 /// Legt die Fixture als Bericht eines früheren Laufs ab (optional mit anderer Kennung und Zeit).
+/// Zeitstempel im Dateinamen eines Testberichts: gestern (UTC) plus `offset` Sekunden, je Testprogramm einmal bestimmt.
+/// Relativ zum Lauf, weil die App Berichte nach 30 Tagen entfernt (`enforce_retention`): Das frühere feste Datum
+/// 02.11.2026 fiel am 02.12.2026 unter die Aufbewahrung, und alle Tests dieser Datei wurden rot.
+fn stamp(offset: i64) -> String {
+    static BASE: std::sync::OnceLock<time::OffsetDateTime> = std::sync::OnceLock::new();
+    let base = *BASE.get_or_init(|| time::OffsetDateTime::now_utc() - time::Duration::days(1));
+    let format =
+        time::format_description::parse_borrowed::<2>("[year][month][day]-[hour][minute][second]")
+            .unwrap();
+    (base + time::Duration::seconds(offset))
+        .format(&format)
+        .unwrap()
+}
+
 fn place(home: &Path, id: &str, stamp: &str) -> PathBuf {
     let dir = crashes(home);
     std::fs::create_dir_all(&dir).unwrap();
@@ -178,7 +192,7 @@ fn raw_report(body: &[u8]) -> String {
 async fn view_shows_byte_for_byte_the_report_that_is_sent_and_success_records_reference() {
     let mock = Mock::start().await;
     let home = tempfile::tempdir().unwrap();
-    place(home.path(), FIXTURE_ID, "20261102-091500");
+    place(home.path(), FIXTURE_ID, &stamp(0));
     let app = start(home.path(), &mock);
     let o = overview(&app).await;
     assert_eq!(o.pending, [FIXTURE_ID]);
@@ -249,7 +263,7 @@ async fn view_shows_byte_for_byte_the_report_that_is_sent_and_success_records_re
 async fn failures_keep_the_report_unsent_and_retry_sends_again() {
     let mock = Mock::start().await;
     let home = tempfile::tempdir().unwrap();
-    place(home.path(), FIXTURE_ID, "20261102-091500");
+    place(home.path(), FIXTURE_ID, &stamp(0));
     let app = start(home.path(), &mock);
     mock.reply(&[
         Reply::Status(500, "server"),
@@ -282,7 +296,7 @@ async fn failures_keep_the_report_unsent_and_retry_sends_again() {
     place(
         home.path(),
         "11111111-2222-4333-8444-555555555555",
-        "20261102-091600",
+        &stamp(60),
     );
     mock.reply(&[Reply::Ok("x y")]);
     let result = send_ids(&app, &["11111111-2222-4333-8444-555555555555"], "", "").await;
@@ -319,7 +333,7 @@ async fn network_capture_no_request_without_send_click_then_one_request_per_repo
         .map(|n| format!("00000000-0000-4000-8000-00000000000{n}"))
         .collect();
     for (n, id) in ids.iter().enumerate() {
-        place(home.path(), id, &format!("20261102-0915{n:02}"));
+        place(home.path(), id, &stamp(n as i64));
     }
     {
         // Start mit Hinweis, Ansehen, „Nicht senden“
@@ -465,7 +479,7 @@ async fn setting_off_hides_the_prompt_and_policy_blocks_prompt_and_every_request
     use PolicyValue::{Missing, Set};
     let mock = Mock::start().await;
     let home = tempfile::tempdir().unwrap();
-    place(home.path(), FIXTURE_ID, "20261102-091500");
+    place(home.path(), FIXTURE_ID, &stamp(0));
     let app = start(home.path(), &mock);
     // Einstellung aus: kein Hinweis, Bericht bleibt in der Liste und ist sendbar.
     call(
@@ -561,7 +575,7 @@ fn environment_variable_disables_crash_reports() {
 async fn invalid_note_or_email_is_rejected_before_any_request() {
     let mock = Mock::start().await;
     let home = tempfile::tempdir().unwrap();
-    place(home.path(), FIXTURE_ID, "20261102-091500");
+    place(home.path(), FIXTURE_ID, &stamp(0));
     let app = start(home.path(), &mock);
     let err = call(
         &app,
@@ -588,7 +602,7 @@ async fn invalid_note_or_email_is_rejected_before_any_request() {
 async fn sending_uses_the_app_wide_proxy() {
     let proxy = Mock::start().await;
     let home = tempfile::tempdir().unwrap();
-    place(home.path(), FIXTURE_ID, "20261102-091500");
+    place(home.path(), FIXTURE_ID, &stamp(0));
     let app = App::new(AppConfig::new(home.path())).unwrap();
     // Nicht auflösbarer Host: ohne Proxy wäre die Anfrage unmöglich.
     os_app::crash::service::set_transport_for_tests(
@@ -629,7 +643,7 @@ async fn sending_runs_off_the_ui_thread_and_leaves_a_running_crawl_alone() {
         .unwrap();
     let mock = Mock::start().await;
     let dir = tempfile::tempdir().unwrap();
-    place(dir.path(), FIXTURE_ID, "20261102-091500");
+    place(dir.path(), FIXTURE_ID, &stamp(0));
     let app = start(dir.path(), &mock);
     common::cfg()
         .save_default(&app.config().paths.settings)
@@ -701,12 +715,12 @@ async fn sending_runs_off_the_ui_thread_and_leaves_a_running_crawl_alone() {
 #[tokio::test]
 async fn diagnostics_bundle_contains_the_stored_reports() {
     let home = tempfile::tempdir().unwrap();
-    place(home.path(), FIXTURE_ID, "20261102-091500");
+    place(home.path(), FIXTURE_ID, &stamp(0));
     let app = App::new(AppConfig::new(home.path())).unwrap();
     let preview = call(&app, "diag.previewBundle", Value::Null).await.unwrap();
     let files: Vec<String> = serde_json::from_value(preview["files"].clone()).unwrap();
     assert!(
-        files.contains(&"crashes/crash-20261102-091500-panic.json".to_string()),
+        files.contains(&format!("crashes/crash-{}-panic.json", stamp(0))),
         "{files:?}"
     );
     let entries = os_app::diag::bundle_entries(
@@ -734,7 +748,7 @@ async fn diagnostics_bundle_contains_the_stored_reports() {
 async fn delete_removes_a_report_and_unknown_ids_are_not_found() {
     let mock = Mock::start().await;
     let home = tempfile::tempdir().unwrap();
-    let path = place(home.path(), FIXTURE_ID, "20261102-091500");
+    let path = place(home.path(), FIXTURE_ID, &stamp(0));
     let app = start(home.path(), &mock);
     call(&app, "crash.dismiss", json!({"ids":[FIXTURE_ID]}))
         .await
@@ -814,7 +828,7 @@ async fn app_log_tail_has_no_page_content_from_foreign_crates() {
 async fn already_sent_reports_are_never_sent_again() {
     let mock = Mock::start().await;
     let home = tempfile::tempdir().unwrap();
-    place(home.path(), FIXTURE_ID, "20261102-091500");
+    place(home.path(), FIXTURE_ID, &stamp(0));
     let app = start(home.path(), &mock);
     let first = send_ids(&app, &[FIXTURE_ID], "", "").await;
     assert_eq!(first.results[0].server_ref.as_deref(), Some("ABCD2345"));
