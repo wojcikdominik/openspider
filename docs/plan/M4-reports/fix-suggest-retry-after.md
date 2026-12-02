@@ -71,4 +71,84 @@ Die Ziele mit `suggest|limit|retry|backoff` im Namen stammen aus `ls crates/os-a
 | `crates/os-testsite/src/mocks/ai/response.rs` | neues Mock-Szenario `<status>-retry-after-<s>` für den roten Test (Abschnitt 3) |
 | `crates/os-ai/src/provider.rs`, `adapters/shared.rs`, `adapters/openai_responses/mod.rs` | Stelle, an der der Kopf verloren ging (gemeinsame Adapter-Schnittstelle) |
 
+## N1 – Ollama wertet `Retry-After` aus; HTTP-Datum im Limiter (Abnahme K08-Retry, Befund B-1)
+
+Anlass: unabhängige Abnahme (`acc/k08-retry`, 80ead1f8): `suggest_honours_retry_after_for_every_provider` rot, 24 Fälle,
+alle Ollama – der Adapter gab `Retry-After` nie weiter (`ollama/mod.rs` in `send`: `http_failure(…, None)`), vorbestehend,
+KI-Analyse und Vorschlagslauf gleich. Entscheidung des Orchestrators (02.12.2026): INTEG-005 gilt für alle Adapter, auch
+für den lokalen Ollama-Server; Variante (b): Das HTTP-Datum wertet der Limiter gegen seine Uhr aus.
+
+**Zwischenstand (Lauf sra-n1-run1):** Nur Ollama mit `retry_after(&headers, wall_millis(None))` – Sekundenfälle grün, die
+12 Datumsfälle rot (≈ 445 235 s Wartezeit: Datum 07.12.2026 der Testuhr gegen die Systemuhr vom 02.12.); dazu
+`suggest_and_analysis_wait_the_same` rot (beide Wege lasen die Systemuhr zu verschiedenen Zeitpunkten). Ollama hat keinen
+Limiter, und im Vorschlagslauf ruft `Metered` den Adapter über `execute_detailed` ohne Uhr auf.
+
+**Änderung:**
+- `limits/backoff.rs`: `parse_retry_after_parts` (Sekunden → Dauer, HTTP-Datum → Zeitpunkt in Unix-Millisekunden, nicht
+  lesbar → keines von beiden) und `wait_until` (Zeitpunkt in der Vergangenheit oder genau jetzt → 0, ohne Überlauf).
+  `parse_retry_after` bleibt unverändert.
+- `limits/mod.rs`: `AttemptFailure::retry_at`; der Limiter nimmt `retry_after`, sonst `wait_until(retry_at, Uhr)`, sonst
+  den Backoff – die Sekundenangabe geht vor, wenn beide gesetzt sind. Danach unverändert (Anbieterpause, Warten).
+- `provider.rs`: `ExecutionDetails::retry_at`, `from_failure` übernimmt es; `tasks/suggest/run.rs` (`Metered`) reicht es
+  wie `retry_after` an den Limiter.
+- `adapters/ollama/mod.rs`, nur `send`: `Retry-After` über `parse_retry_after_parts` – Sekunden als `retry_after`, Datum
+  als `retry_at`.
+- Übrige Adapter (OpenAI Responses, Anthropic, OpenRouter): **unverändert gelassen** (kleinster Eingriff); sie rechnen das
+  Datum schon im Adapter gegen die Uhr ihres Limiters (`wall_millis(limiter)`) bzw. – OpenAI – gegen `now_unix_millis` des
+  HTTP-Clients. Nur die Erfolgs-Literale von `ExecutionDetails` (`shared.rs`, `openai_responses/mod.rs`) tragen das neue
+  Feld (`None`).
+- ai-mock (`os-testsite/src/mocks/ai/response.rs`): Testszenarien `<status>-retry-at-<unix-s>` (Kopf als IMF-fixdate) und
+  `<status>-retry-junk` (nicht lesbarer Kopf), **OS-Festlegung für den Test**.
+- Abnahmedatei unverändert übernommen (eeb9cf72).
+
+**Eigene Tests** (`crates/os-ai/tests/suggest_retry_after.rs`, `// spec: INTEG-005`, Zeit nur über die zählende Testuhr):
+
+| Kriterium | Test |
+|---|---|
+| HTTP-Datum +9 s → genau 9 s, Ollama und Anthropic, 429/503/529, Weg der KI-Analyse und Vorschlagslauf | `http_date_is_waited_on_the_limiter_clock_in_both_paths` |
+| Datum in der Vergangenheit → 0; nicht lesbarer Kopf → Backoff (1 s), beide Wege (Ollama) | `past_date_waits_zero_and_an_unreadable_header_falls_back_to_backoff` |
+| Limiter: `retry_at` gegen die eigene Uhr, Vergangenheit → 0, Sekunden gehen vor | `limiter_waits_until_retry_at_and_seconds_take_precedence` |
+
+**Läufe** (Mac mini, `heavy.lock`, Baum `wt/fix-ai-preview-stale`; Logs `/Volumes/osbuild/openspider/sra-n1-run{1,2,3}.log`,
+`sra-n1-r{1,2,3}-*.log`):
+
+| Lauf | Schritt | Exit | Ergebnis |
+|---|---|---|---|
+| sra-n1-run1 (07:18:54–07:19:51, 103 GB frei) | fmt | 0 | – |
+| sra-n1-run1 | os-ai: `acceptance_retry_after`, `suggest_retry_after`, Ollama-Ziele (Zwischenstand Systemuhr) | 101 | Ollama-Ziele grün; `acceptance_retry_after` 8/10 (Datumsfälle, s. o.) |
+| sra-n1-run1 | clippy os-ai | 0 | – |
+| sra-n1-run2 (07:24:35–07:27:32, 103 GB frei) | fmt | 1 | nur Umbrüche (Test, Mock), übernommen |
+| sra-n1-run2 | os-ai, 28 Ziele (Liste unten) | 0 | alle grün; `acceptance_retry_after` **10/10** (auch `suggest_honours_retry_after_for_every_provider` und `suggest_and_analysis_wait_the_same`), `suggest_retry_after` 6/6 |
+| sra-n1-run2 | os-app `acceptance_d02b_app` | 0 | 17 passed |
+| sra-n1-run2 | `cargo clippy --locked -p os-ai -p os-testsite -p os-app --all-targets -- -D warnings` | 0 | – |
+| sra-n1-run3 (07:28:58–07:29:35, 102 GB frei) | fmt | 0 | – |
+| sra-n1-run3 | os-ai `suggest_retry_after`, `acceptance_retry_after` | 0 | 6 + 10 passed |
+| sra-n1-run3 | clippy os-ai, os-testsite | 0 | – |
+
+Testziele: `grep -l "retry_after\|AttemptFailure\|ExecutionDetails"` in `crates/os-ai/tests` → `acceptance_f01_preview`,
+`acceptance_k01_*` (über `acceptance_k01_support`: `acceptance_k01_anthropic`, `acceptance_k01_openrouter`),
+`acceptance_k06_limits`, `acceptance_k10_limits`, `acceptance_k10_status`, `acceptance_retry_after`,
+`adapter_execute_detailed`, `adapter_ollama_breaker`, `adapter_openrouter`, `cost_q00`, `limits_breaker`,
+`limits_go_durations`, `limits_network`, `limits_rates`, `limits_retry`, `status_values`, `status_values_q00`,
+`suggest_retry_after`; in `crates/os-app/tests` → `acceptance_d02b_app`. Dazu `ls crates/os-ai/tests | grep -i ollama`
+(`acceptance_k03_ollama`, `acceptance_k09_ollama`, `acceptance_key_echo_ollama`, `adapter_ollama`,
+`adapter_ollama_breaker`, `fix_ai_key_echo_ollama`) sowie `adapter_anthropic`, `adapter_openai_responses` (Fehlerwege) und
+`suggest_mock`, `suggest_refusal_n01` (`Metered`).
+
+**Fremde Dateien (K2-92):**
+
+| Datei | Grund |
+|---|---|
+| `crates/os-ai/src/limits/mod.rs`, `limits/backoff.rs` | Auswertung des HTTP-Datums im Limiter (Entscheidung (b)) |
+| `crates/os-ai/src/adapters/ollama/mod.rs` | Befund B-1, nur `send` |
+| `crates/os-testsite/src/mocks/ai/response.rs` | Testszenarien mit HTTP-Datum bzw. nicht lesbarem Kopf |
+| `crates/os-ai/tests/acceptance_retry_after.rs` | Abnahmedatei aus `acc/k08-retry`, unverändert übernommen |
+
+**Offener Punkt für den Planer (nicht gebaut):** Die Spec nennt für `Retry-After` bei KI-Anfragen keine Obergrenze (04
+INTEG-005, 08 AI-017); die Crawl-Spec begrenzt denselben Kopf. Folge ohne Grenze, belegt in Lauf sra-n1-run1: Ein HTTP-Datum,
+das 5 Tage vor der Uhr liegt (dort Testuhr gegen Systemuhr), ergab eine Wartezeit von ≈ 445 235 s; ebenso würde ein Server
+mit falsch gehender Uhr oder ein großer Sekundenwert einen Anbieter tagelang pausieren. Vorschlag: Obergrenze wie beim
+Crawl, nach Release 1.1.
+
 PAKET FERTIG
+
