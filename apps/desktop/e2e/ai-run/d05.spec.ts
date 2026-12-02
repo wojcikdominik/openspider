@@ -31,6 +31,15 @@ async function axe(page: Page, scope: string) {
 
 async function aiOn(alpha: Alpha, threshold: number) {
   await alpha.invoke("settings.set", { patch: { aiApp: { previewEnabled: true, confirmationThreshold: threshold } } });
+  // Der Schalter muss im Fenster angekommen sein, bevor ein Dialog geöffnet wird: Der Konfigurationsdialog legt seine Seiten
+  // beim Öffnen fest; kam das Ereignis `settingsChanged` erst danach (langsamer CI-Runner, int/w6m-1202), fehlte die Seite „KI“.
+  await expect
+    .poll(() => alpha.page.evaluate(async () => {
+      const path = "/src/state/prefs.ts";
+      const prefs = await import(/* @vite-ignore */ path);
+      return prefs.usePrefs.getState().dto?.aiApp?.previewEnabled === true;
+    }), { timeout: 15_000 })
+    .toBe(true);
 }
 
 function start(page: Page): Promise<{ state: string; step?: string; message?: string }> {
