@@ -31,12 +31,23 @@ export function suggestContextEntries(t: TFn = getT()): MenuEntry[] {
     onAction: () => {
       // Beim Auslösen ist die Auswahl des geöffneten Menüs veröffentlicht; sie geht vor dem Tabwechsel in den Dialog.
       const { urlIds } = useDetailSelection.getState().selection;
-      if (useTabs.getState().active !== SUGGESTIONS_TAB) useTabs.getState().select(SUGGESTIONS_TAB);
+      const select = () => { if (useTabs.getState().active !== SUGGESTIONS_TAB) useTabs.getState().select(SUGGESTIONS_TAB); };
       // Erst nach dem Schließen des Menüs öffnen (sonst schließt die Rückgabe des Fokus den Dialog gleich wieder).
-      setTimeout(() => openSuggestStart({ scope: "selected", urlIds: [...urlIds] }), 0);
+      const open = () => setTimeout(() => openSuggestStart({ scope: "selected", urlIds: [...urlIds] }), 0);
+      select();
+      if (useTabs.getState().active === SUGGESTIONS_TAB || hasSuggestionsTab()) {
+        open();
+        return;
+      }
+      // fix ai-tabs-startup: Kurz nach dem Einschalten des Schalters „KI“ kennt die Tab-Leiste den Tab noch nicht (der Katalog
+      // lädt nach, `useAiTabsSync`); `select` ging ins Leere und der Dialog hing in einem nicht gezeigten Bereich. Auf den
+      // neuesten Katalog warten (`load` liefert erst, wenn der zuletzt gestartete Ladevorgang übernommen ist), dann wechseln.
+      void useTabs.getState().load().then(() => { select(); open(); });
     },
   }];
 }
+
+const hasSuggestionsTab = (): boolean => useTabs.getState().catalog.some((t) => t.id === SUGGESTIONS_TAB);
 
 /** Meldet den Eintrag an den drei Tabs an; liefert die Abmeldung. */
 export function registerSuggestStart(): () => void {
