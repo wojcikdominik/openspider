@@ -1250,8 +1250,11 @@ mod k4_106_placeholders {
     /// In Release 1.1 nicht angebotene KI-Platzhalter (05 UI-004, Nachtrag K4-106): `(Tab, None)` = ganzer Tab,
     /// `(Tab, Some(Filter))` = einzelner Filter. Baut ein Paket einen davon, wird der Wächter rot und der Eintrag
     /// fällt hier weg.
-    const HIDDEN: [(&str, Option<&str>); 10] = [
+    const HIDDEN: [(&str, Option<&str>); 12] = [
         ("AI", None),
+        // K4-106-N2: Element-Filter ohne Funktion in 1.1 (`suggest-h1`, `suggest-alt`).
+        ("AI Suggestions", Some("H1")),
+        ("AI Suggestions", Some("Alt Text")),
         ("AI Search", Some("Blocked For AI Search Bots")),
         ("AI Search", Some("Blocked For AI User Fetchers")),
         ("AI Search", Some("Blocked For AI Training Only")),
