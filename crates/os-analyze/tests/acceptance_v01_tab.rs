@@ -1,6 +1,7 @@
 //! Unabhängige Abnahmetests M4-V01 (1.1-Etappe): Tab „AI Suggestions“ – Filter, Spalten, Sortierung, Zähler.
 //!
-//! Erwartungen aus `docs/spec/08-ai.md` AI-070 (Filter `Titles`, `Meta Descriptions`, `H1`, `Alt Text`,
+//! Erwartungen aus `docs/spec/08-ai.md` AI-070 (Filter `Titles`, `Meta Descriptions`; `H1` und `Alt Text` sind in 1.1 nicht
+//! angeboten, 05 UI-004 Nachtrag K4-106;
 //! `No Valid Suggestion`, `Accepted`, `Open`, `Rejected`), AI-071/AI-072 (Spalten, Präfix `Meta Description …`,
 //! Basisspalten), AI-076 (`Review Status` ∈ {Open, Accepted, Edited, Rejected}), AI-020 (Filter „Errors“ = `Error: …`,
 //! `Quota exceeded`, `Budget exceeded`; nicht `Skipped (…)` und `Refusal`) und `docs/spec/05-ui.md` UI-004 [M4].

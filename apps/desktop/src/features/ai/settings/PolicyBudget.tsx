@@ -7,7 +7,7 @@ import { useFormat, useT } from "../../../i18n";
 import { Checkbox, RadioGroup, TextField } from "../../../ui/primitives";
 import { useConfig } from "../../config/frame/context";
 import { parseUsd, usd } from "../cost/format";
-import { aiApi, type BudgetLimits, type Policy, type TaskId } from "./api";
+import { aiApi, offeredRows, type BudgetLimits, type Policy, type TaskId } from "./api";
 
 export const POLICIES: readonly Policy[] = ["unrestricted", "eu-only", "local-only"];
 
@@ -70,7 +70,7 @@ function useTaskIds(draftAi: unknown): TaskId[] {
     let alive = true;
     aiApi
       .evaluate(draftAi)
-      .then((r) => alive && setTasks(r.tasks.map((row) => row.task)))
+      .then((r) => alive && setTasks(offeredRows(r.tasks).map((row) => row.task)))
       .catch(() => undefined);
     return () => {
       alive = false;

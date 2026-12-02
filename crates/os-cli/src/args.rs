@@ -40,54 +40,68 @@ pub enum Sub {
 /// Optionen des Headless-Betriebs.
 #[derive(Debug, Clone, Default, clap::Args)]
 pub struct RunArgs {
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub use_ai: bool,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub use_embeddings: bool,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub ai_tasks: Option<String>,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub ai_questions: Option<String>,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub ai_consent: bool,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub ai_sample: Option<u16>,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub api_budget: Option<String>,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub ai_budget: Option<String>,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub export_query: Option<String>,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI", value_parser = ["auto", "on", "off"])]
     pub ai_batch: Option<String>,
-    /// STUB(M4-C01): KI-Option, Ausführung ab M4-C01.
+    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
+    /// KI-Option (in dieser Version nicht unterstützt).
     #[arg(long, help_heading = "KI")]
     pub ai_reuse_cache: Option<PathBuf>,
 
-    /// Prüft manuell auf Updates (STUB M3-U01).
+    /// Prüft manuell auf Updates.
     #[arg(long, conflicts_with_all = ["run_task", "uninstall_cleanup", "crawl", "crawl_list", "load_crawl"])]
     pub check_update: bool,
     /// Installer-Hook: entfernt OS-Aufgabenregistrierungen, erhält Benutzerdaten.
     #[arg(long, hide = true, conflicts_with_all = ["run_task", "crawl", "crawl_list", "load_crawl"])]
     pub uninstall_cleanup: bool,
 
-    /// Protokollformat (OUT-240).
+    // OUT-240
+    /// Protokollformat.
     #[arg(long, value_parser = ["text", "json"])]
     pub log_format: Option<String>,
-    /// Protokollstufe (OUT-241).
+    // OUT-241
+    /// Protokollstufe.
     #[arg(long, value_parser = ["error", "warn", "info", "debug", "trace"])]
     pub log_level: Option<String>,
-    /// Diagnoseordner (OUT-244).
+    // OUT-244
+    /// Diagnoseordner.
     #[arg(long, value_name = "ORDNER")]
     pub diagnostics: Option<PathBuf>,
 
@@ -103,17 +117,20 @@ pub struct RunArgs {
     pub help: Option<Option<String>>,
 
     // ---- Aufgaben -----------------------------------------------------------------------------
-    /// Führt eine geplante Aufgabe aus (Einstieg des OS-Planers, OUT-209): lädt `schedules/<ID>.ostask`,
+    // OUT-209
+    /// Führt eine geplante Aufgabe aus (Einstieg des OS-Planers): lädt `schedules/<ID>.ostask`,
     /// crawlt, exportiert und schreibt Laufhistorie und Lauf-Log.
     #[arg(long, value_name = "ID", help_heading = "Aufgaben")]
     pub run_task: Option<String>,
 
-    /// [OS-Erweiterung] Trägt alle OpenSpider-Aufgaben beim Betriebssystem-Planer aus (Deinstallation,
-    /// OUT-166); die Aufgabendateien bleiben erhalten.
+    // OUT-166
+    /// [OS-Erweiterung] Trägt alle OpenSpider-Aufgaben beim Betriebssystem-Planer aus (Deinstallation);
+    /// die Aufgabendateien bleiben erhalten.
     #[arg(long, help_heading = "Aufgaben")]
     pub unregister_tasks: bool,
 
-    /// Installiert die stabile Chromium-Komponente für Headless-Rendering (OUT-207).
+    // OUT-207
+    /// Installiert die stabile Chromium-Komponente für Headless-Rendering.
     #[arg(long, help_heading = "Konfiguration")]
     pub install_browser: bool,
 
@@ -228,7 +245,8 @@ pub struct RunArgs {
 
     /// Tab-Exporte `"Tab:Filter,…"` (z. B. `"Internal:All,Response Codes:Client Error (4xx)"`); Kommas im
     /// Namen mit `\,` maskieren. Im Vergleich wählt ein dritter Teil den Unterfilter: `"Internal:HTML:Missing"`
-    /// (Added, New, Removed, Missing; OUT-151).
+    /// (Added, New, Removed, Missing).
+    // OUT-151
     #[arg(long, value_name = "TAB:FILTER,…", help_heading = "Exporte")]
     pub export_tabs: Vec<String>,
 
@@ -316,7 +334,8 @@ pub struct RunArgs {
     #[arg(long, help_heading = "Allgemein")]
     pub quiet: bool,
 
-    /// API-Basis-URLs aus der Umgebung auch im Release freigeben (INTEG-019).
+    // INTEG-019
+    /// API-Basis-URLs aus der Umgebung auch im Release freigeben.
     #[arg(long, help_heading = "APIs")]
     pub allow_api_override: bool,
 
@@ -364,14 +383,12 @@ pub struct RunArgs {
 /// Überschrift der KI-Optionen in der Gesamthilfe.
 pub const AI_HELP_HEADING: &str = "KI";
 
-/// Die Befehlsbeschreibung für die Gesamthilfe: ohne Schalter „KI (Vorschau)“ (Plan M4 E1, E-2 b; M4-F02) sind die
-/// KI-Optionen ausgeblendet. Sie bleiben registriert und werden weiter gelesen (bis M4-C01 als „noch nicht
-/// unterstützt“ abgewiesen).
-pub fn command_for(preview: os_ai::PreviewSwitch) -> clap::Command {
+/// Die Befehlsbeschreibung für die Gesamthilfe. Die KI-Optionen (Überschrift „KI“, AI-022/AI-023) sind in Release 1.1
+/// ausgeblendet, unabhängig vom Schalter „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-106: keine Platzhalter). Sie bleiben
+/// registriert, werden weiter gelesen und mit der bisherigen Meldung („… wird in dieser Version noch nicht
+/// unterstützt“) abgelehnt. Mit dem Bau der KI-Optionen (M4-C01) zeigt der eingeschaltete Schalter sie wieder.
+pub fn command_for(_preview: os_ai::PreviewSwitch) -> clap::Command {
     let cmd = Cli::command();
-    if preview.is_on() {
-        return cmd;
-    }
     let ai: Vec<String> = cmd
         .get_arguments()
         .filter(|a| a.get_help_heading() == Some(AI_HELP_HEADING))
@@ -581,10 +598,12 @@ mod preview_tests {
     use super::*;
 
     // spec: AI-022
-    // Plan M4 E1 (E-2 b, M4-F02): ohne Schalter „KI (Vorschau)“ nennt die Gesamthilfe keine KI-Option; registriert
-    // und lesbar bleiben sie (AI-022), mit Schalter erscheinen sie unter „KI“.
+    // spec: UI-004 [M4]
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: mit Schalter erscheinen die Optionen unter „KI“): Die Gesamthilfe
+    // nennt in 1.1 keine KI-Option und keine Überschrift „KI“ – in beiden Schalterstellungen; registriert und lesbar
+    // bleiben sie (AI-022), und die Hilfe enthält keine interne Kennung.
     #[test]
-    fn ai_options_are_hidden_in_the_help_only_while_the_switch_is_off() {
+    fn ai_options_are_hidden_in_the_help_in_both_switch_positions() {
         let ai = [
             "--use-ai",
             "--use-embeddings",
@@ -598,20 +617,16 @@ mod preview_tests {
             "--ai-batch",
             "--ai-reuse-cache",
         ];
-        let off = command_for(os_ai::PreviewSwitch::OFF)
-            .render_long_help()
-            .to_string();
-        let on = command_for(os_ai::PreviewSwitch::ON)
-            .render_long_help()
-            .to_string();
-        for flag in ai {
-            assert!(!off.contains(flag), "{flag} sichtbar:\n{off}");
-            assert!(on.contains(flag), "{flag} fehlt:\n{on}");
-            assert!(long_option_names().contains(&flag.to_string()), "{flag}");
+        for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
+            let help = command_for(preview).render_long_help().to_string();
+            for flag in ai {
+                assert!(!help.contains(flag), "{flag} sichtbar:\n{help}");
+                assert!(long_option_names().contains(&flag.to_string()), "{flag}");
+            }
+            assert!(!help.contains("KI:"), "{help}");
+            assert!(!help.contains("STUB"), "{help}");
+            assert!(help.contains("--crawl"));
         }
-        assert!(!off.contains("KI:"));
-        assert!(on.contains("KI:"));
-        assert!(off.contains("--crawl"));
     }
 }
 

@@ -282,6 +282,9 @@ pub struct TaskRow {
     pub planned_model: Option<ModelRef>,
     /// Fehlende Fähigkeiten des gewählten Modells (Zuweisung ungültig, AI-011).
     pub assignment_error: Option<Vec<&'static str>>,
+    /// Bietet Release 1.1 die Aufgabe in Modellwahl und Teilbudgets an (`os_model::config::TASKS_OFFERED_1_1`; 05 UI-004, Nachtrag K4-106)?
+    /// Die Oberfläche zeigt nur angebotene Zeilen; die übrigen bleiben für Prüfung und gespeicherte Profilwerte erhalten.
+    pub offered: bool,
 }
 
 fn uses_no_level(endpoint: Endpoint) -> bool {
@@ -472,10 +475,12 @@ pub fn task_row(
         status,
         planned_model,
         assignment_error,
+        offered: os_model::config::task_offered(task.as_str()),
     }
 }
 
-/// Alle zwölf Aufgaben eines `ai`-Abschnitts; unbekannte Aufgabentypen oder Stufen im Profil sind ein Fehler.
+/// Alle zwölf Aufgaben eines `ai`-Abschnitts (je Zeile [`TaskRow::offered`]); unbekannte Aufgabentypen oder Stufen im
+/// Profil sind ein Fehler.
 pub fn task_rows(
     ai: &AiConfig,
     defaults: &TaskDefaults,

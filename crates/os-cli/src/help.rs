@@ -19,7 +19,7 @@ pub const TOPICS: [&str; 5] = [
 
 /// Gesamthilfe (gruppiert nach Quelle, Konfiguration, Vergleich, APIs, Exporte, OS-Erweiterungen).
 pub fn general() -> String {
-    // Plan M4 E1 (E-2 b, M4-F02): KI-Optionen nur mit Schalter „KI (Vorschau)“.
+    // 05 UI-004, Nachtrag K4-106: die KI-Optionen sind in 1.1 in der Gesamthilfe ausgeblendet (`command_for`).
     let mut cmd = crate::args::command_for(registry::preview());
     let mut text = cmd.render_long_help().to_string();
     if !text.ends_with('\n') {

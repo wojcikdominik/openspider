@@ -413,8 +413,8 @@ pub fn expected_filters() -> BTreeMap<&'static str, Vec<&'static str>> {
             ],
         ),
         ("Meta Descriptions", vec!["/valid-open/", "/meta-only/"]),
-        ("H1", vec![]),
-        ("Alt Text", vec![]),
+        // 05 UI-004, Nachtrag K4-106 (Ergänzung 02.12.2026): „H1“ und „Alt Text“ sind in 1.1 Platzhalter und werden nicht
+        // angeboten; bis dahin standen sie hier mit leerer Erwartung.
         ("No Valid Suggestion", vec!["/novalid/"]),
         ("Accepted", vec!["/accepted/", "/edited/", "/formula/"]),
         ("Rejected", vec!["/rejected/"]),

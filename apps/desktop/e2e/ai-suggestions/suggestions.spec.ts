@@ -70,7 +70,8 @@ const test = base.extend<{ app: App }>({
     } finally {
       await page.goto("about:blank");
       await bridge!.stop();
-      rmSync(dir, { recursive: true, force: true });
+      // Unter Windows gibt die beendete Bridge die Crawl-Datei nicht sofort frei (EBUSY, CI main 20031581): wie in b4-cmpui wiederholen.
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
     expect(errors).toEqual([]);
   },

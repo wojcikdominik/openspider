@@ -362,6 +362,27 @@ pub fn bulk_tables() -> Vec<&'static TableEntry> {
     groups.iter().flat_map(|g| g.iter()).collect()
 }
 
+/// Tabellen-Einträge, die Release 1.1 nicht anbietet, weil sie nur die Kopfzeile schreiben (05 UI-004, Nachtrag
+/// 01.12.2026, K4-106): die Bulk-Exporte „Embedding-Vektoren“, „Alle erzeugten Bilder“, „Alle erzeugten Audiodateien“ und
+/// die Berichte „Maßnahmenplan“, „Zugänglichkeit für KI-Crawler“, „AI-Search-Übersicht“. Sie stehen weder in
+/// [`bulk_tables`] noch in `reports::report_tables`; nur für den Wächtertest.
+pub fn placeholder_tables() -> Vec<&'static TableEntry> {
+    [
+        bulk_ai_embeddings::placeholders(),
+        bulk_ai_media::placeholders(),
+        reports_ai_plan::placeholders(),
+        reports_ai_search::placeholders(),
+    ]
+    .iter()
+    .flat_map(|g| g.iter())
+    .collect()
+}
+
+/// Ob ein Eintrag nur die Kopfzeile schreibt ([`stub_run`]).
+pub fn is_placeholder(entry: &TableEntry) -> bool {
+    std::ptr::fn_addr_eq(entry.run, stub_run as TableRun)
+}
+
 /// Sucht einen Eintrag nach Name oder Alias (case-insensitiv, Leerräume um `:` und innerhalb zusammengefasst).
 pub fn find_table<'a>(entries: &[&'a TableEntry], name: &str) -> Option<&'a TableEntry> {
     let wanted = normalize_name(name);
@@ -472,12 +493,17 @@ pub fn dynamic_entries(cfg: &CrawlConfig) -> Vec<DynamicEntry> {
 mod m4_tests {
     use super::*;
     // spec: AI-001
+    // spec: UI-004 [M4]
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: die sechs Platzhalter waren angeboten und auflösbar): Angeboten
+    // und auflösbar ist von den KI-Exporten in 1.1 „AI Decisions:All Answers“; die sechs Platzhalter (nur Kopfzeile)
+    // sind weder gelistet noch auflösbar, ihre Definitionen bleiben erhalten.
     #[test]
     fn ai_export_fixture_resolves_bulk_and_report_entries() {
         assert!(bulk_ai_prompts::entries().is_empty());
         assert!(bulk_ai_suggestions::entries().is_empty());
-        let fixture = [
-            (ExportKind::Bulk, "AI Decisions:All Answers"),
+        assert!(list(ExportKind::Bulk).contains(&"AI Decisions:All Answers".to_owned()));
+        assert!(resolve(ExportKind::Bulk, "ai decisions:all answers").is_ok());
+        let hidden = [
             (ExportKind::Bulk, "AI:Embeddings"),
             (ExportKind::Bulk, "AI:All Generated Images"),
             (ExportKind::Bulk, "AI:All Generated Audio"),
@@ -485,12 +511,12 @@ mod m4_tests {
             (ExportKind::Report, "AI:AI Crawler Accessibility"),
             (ExportKind::Report, "AI:AI Search Readiness"),
         ];
-        for (kind, name) in fixture {
-            assert!(list(kind).contains(&name.to_owned()));
-            assert!(resolve(kind, &name.to_lowercase()).is_ok());
+        for (kind, name) in hidden {
+            assert!(!list(kind).contains(&name.to_owned()), "{name}");
+            assert!(resolve(kind, &name.to_lowercase()).is_err(), "{name}");
         }
         assert_eq!(
-            bulk_ai_embeddings::entries()[0].header,
+            bulk_ai_embeddings::placeholders()[0].header,
             [
                 "Address",
                 "Prompt",
@@ -499,5 +525,49 @@ mod m4_tests {
                 "Embedding"
             ]
         );
+    }
+
+    // spec: UI-004 [M4]
+    // spec: AI-125
+    // spec: AI-127
+    // Wächter K4-106: Kein angebotener Bulk-Export und kein angebotener Bericht ist ein Platzhalter (nur Kopfzeile,
+    // `stub_run`); ausgeblendet sind genau die sechs Einträge des Nachtrags, und jeder ist noch ein Platzhalter. Wird
+    // einer gebaut, gehört er wieder in seine Angebotsliste – dann wird dieser Test rot.
+    #[test]
+    fn no_offered_export_or_report_is_a_placeholder_and_the_hidden_ones_still_are() {
+        let offered: Vec<&TableEntry> = bulk_tables()
+            .into_iter()
+            .chain(crate::reports::report_tables())
+            .collect();
+        let stubs: Vec<&str> = offered
+            .iter()
+            .filter(|e| is_placeholder(e))
+            .map(|e| e.name)
+            .collect();
+        assert!(stubs.is_empty(), "angebotene Platzhalter: {stubs:?}");
+        let hidden: Vec<&str> = placeholder_tables().iter().map(|e| e.name).collect();
+        assert_eq!(
+            hidden,
+            [
+                "AI:Embeddings",
+                "AI:All Generated Images",
+                "AI:All Generated Audio",
+                "AI:Action Plan",
+                "AI:AI Crawler Accessibility",
+                "AI:AI Search Readiness",
+            ]
+        );
+        for entry in placeholder_tables() {
+            assert!(
+                is_placeholder(entry),
+                "{} ist kein Platzhalter mehr: wieder anbieten",
+                entry.name
+            );
+            assert!(
+                !offered.iter().any(|e| e.name == entry.name),
+                "{}",
+                entry.name
+            );
+        }
     }
 }

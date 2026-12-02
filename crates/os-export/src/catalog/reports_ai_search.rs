@@ -22,18 +22,25 @@ pub fn entries() -> &'static [TableEntry] {
     ENTRIES
 }
 
-const ENTRIES: &[TableEntry] = &[
-    TableEntry {
-        name: REPORT_NAME,
-        aliases: &[],
-        file_stem: REPORT_NAME,
-        header: &REPORT_COLUMNS,
-        header_fn: None,
-        // OUT-194, Nachtrag 29.11.2026 (K4-79): ohne gespeicherte Auswertung Warnung, Datei nur mit Kopfzeile.
-        requires: &[ReportRequirement::AiCrawlerAccessEvaluated],
-        owner: "M4-S02",
-        run: write_access,
-    },
+/// Platzhalter (nur Kopfzeile), die Release 1.1 nicht anbietet (05 UI-004, Nachtrag K4-106): `AI:AI Crawler
+/// Accessibility` (AI-125) und `AI:AI Search Readiness` (AI-127). Mit dem Bau kehren sie nach `ENTRIES` zurück.
+pub fn placeholders() -> &'static [TableEntry] {
+    PLACEHOLDERS
+}
+
+const ENTRIES: &[TableEntry] = &[TableEntry {
+    name: REPORT_NAME,
+    aliases: &[],
+    file_stem: REPORT_NAME,
+    header: &REPORT_COLUMNS,
+    header_fn: None,
+    // OUT-194, Nachtrag 29.11.2026 (K4-79): ohne gespeicherte Auswertung Warnung, Datei nur mit Kopfzeile.
+    requires: &[ReportRequirement::AiCrawlerAccessEvaluated],
+    owner: "M4-S02",
+    run: write_access,
+}];
+
+const PLACEHOLDERS: &[TableEntry] = &[
     TableEntry {
         name: "AI:AI Crawler Accessibility",
         aliases: &[],
@@ -123,7 +130,10 @@ mod tests {
         use crate::catalog::{list, resolve, ExportKind};
         let reports = list(ExportKind::Report);
         assert!(reports.contains(&REPORT_NAME.to_owned()));
-        assert!(reports.contains(&"AI:AI Crawler Accessibility".to_owned()));
+        // 05 UI-004, Nachtrag K4-106 (vorher: gelistet): der Platzhalter „AI Crawler Accessibility“ wird in 1.1 nicht
+        // angeboten; der Name kollidiert deshalb auch nicht.
+        assert!(!reports.contains(&"AI:AI Crawler Accessibility".to_owned()));
+        assert_eq!(placeholders()[0].name, "AI:AI Crawler Accessibility");
         let lower: Vec<String> = list(ExportKind::Report)
             .into_iter()
             .chain(list(ExportKind::Bulk))

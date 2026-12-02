@@ -10,6 +10,11 @@ import { useConfig } from "../../config/frame/context";
 /** Regeln aus 08 AI-075 in der Reihenfolge (1)–(6), Schlüssel wie `SuggestionRules` im Profil. */
 export const SUGGESTION_RULES = ["length", "pixel_width", "duplicates", "format", "language", "style"] as const;
 export type SuggestionRule = (typeof SUGGESTION_RULES)[number];
+/**
+ * In Release 1.1 nicht angeboten (05 UI-004, Nachtrag K4-106 – keine Platzhalter): Regel (6) „Stil- und Markenregeln“ (AI-077,
+ * 1.2). Ein gespeicherter Wert bleibt im Profil; mit dem Bau der Regel fällt sie hier weg.
+ */
+export const HIDDEN_SUGGESTION_RULES: readonly SuggestionRule[] = ["style"];
 
 export const CANDIDATES_RANGE = [1, 5] as const;
 export const REPAIR_ROUNDS_RANGE = [0, 3] as const;
@@ -69,6 +74,7 @@ export function SuggestionOptions() {
       <fieldset className="os-ai-fieldset" data-ai-suggestion-rules>
         <legend>{t("ai-sugg-options-rules")}</legend>
         {SUGGESTION_RULES.map((rule, i) => {
+          if (HIDDEN_SUGGESTION_RULES.includes(rule)) return null;
           const fixed = rule === "pixel_width";
           return (
             <Switch

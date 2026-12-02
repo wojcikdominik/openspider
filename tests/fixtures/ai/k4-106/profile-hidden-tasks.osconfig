@@ -1,0 +1,20 @@
+# K4-106 (05 UI-004, Nachtrag 01.12.2026): Profil mit gespeicherten Werten für Aufgaben ohne Funktion in Release 1.1
+# (embedding, suggest-h1, audit-summary) neben einer 1.1-Aufgabe (decision) und Teilbudgets für beide Arten. Die Werte
+# bleiben beim Lesen und Schreiben erhalten; Modellwahl und Teilbudgets zeigen nur decision, suggest-title, suggest-meta.
+schema_version = 2
+
+[ai.tasks.decision]
+max_tokens = 800
+
+[ai.tasks.embedding]
+max_input_chars = 1234
+
+[ai.tasks.suggest-h1]
+max_tokens = 321
+
+[ai.tasks.audit-summary]
+temperature = 0.2
+
+[ai.budget.tasks.ai]
+decision = 1000000
+embedding = 250000

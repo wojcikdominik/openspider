@@ -204,6 +204,17 @@ fn filter(id: &'static str, predicate: &'static str) -> FilterDef {
     }
 }
 
+/// Element-Filter eines Vorschlagstyps: mit Auswertung nur, wenn die zugehörige Vorschlagsaufgabe in Release 1.1 Funktion
+/// hat (`os_model::config::task_offered`; 05 UI-004, Nachtrag K4-106, K4-106-N2). Sonst ist er ein Platzhalter
+/// (Prädikat `0`) und wird nicht angeboten (`tabs::without_ai_placeholders`); registriert bleibt er.
+fn element_filter(id: &'static str, element: &str, task: &str) -> FilterDef {
+    if os_model::config::task_offered(task) {
+        filter(id, exists(&format!("s.element = '{element}'")))
+    } else {
+        FilterDef::placeholder(id, FilterKind::Live, &[])
+    }
+}
+
 /// Definition des Tabs „AI Suggestions“.
 pub fn tab() -> TabDef {
     let mut tab = super::stub_tab("AI Suggestions");
@@ -227,9 +238,9 @@ pub fn tab() -> TabDef {
         FilterDef::placeholder("All", FilterKind::Live, &[]),
         titles,
         metas,
-        // H1 (AI-074) und Alt-Text (AI-073) füllt M4-V02.
-        filter("H1", exists("s.element = 'h1'")),
-        filter("Alt Text", exists("s.element = 'alt'")),
+        // H1 (AI-074) und Alt-Text (AI-073) füllt M4-V02; bis dahin Platzhalter (K4-106-N2).
+        element_filter("H1", "h1", "suggest-h1"),
+        element_filter("Alt Text", "alt", "suggest-alt"),
         filter(
             "No Valid Suggestion",
             exists(&format!("{real} AND s.status = 'No valid suggestion'")),
@@ -311,7 +322,14 @@ mod tests {
                 "Errors"
             ]
         );
-        assert!(tab.filters.iter().all(|f| !f.is_stub()));
+        // K4-106-N2: H1 und Alt Text sind Platzhalter, solange `suggest-h1`/`suggest-alt` in 1.1 keine Funktion haben.
+        let stubs: Vec<&str> = tab
+            .filters
+            .iter()
+            .filter(|f| f.is_stub())
+            .map(|f| f.id)
+            .collect();
+        assert_eq!(stubs, ["H1", "Alt Text"]);
         let titles = tab.filters.iter().find(|f| f.id == "Titles").unwrap();
         assert!(titles.default_columns.contains(&"Title Suggestion 1"));
         assert!(!titles

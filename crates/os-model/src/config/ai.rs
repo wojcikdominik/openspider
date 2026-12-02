@@ -310,6 +310,17 @@ pub struct EmbeddingPairRule {
     pub source_regex: String,
     pub target_regex: String,
 }
+/// Aufgaben (Kennungen wie im Profil `ai.tasks.<aufgabe>`) mit Funktion in Release 1.1 (05 UI-004, Nachtrag 01.12.2026,
+/// K4-106 – keine Platzhalter). **Die eine Stelle** für „Aufgabe in 1.1 angeboten“: Modellwahl und Teilbudgets der App
+/// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
+/// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
+pub const TASKS_OFFERED_1_1: [&str; 3] = ["decision", "suggest-title", "suggest-meta"];
+
+/// Ist die Aufgabe (`decision`, `suggest-h1`, …) in Release 1.1 angeboten ([`TASKS_OFFERED_1_1`])?
+pub fn task_offered(task: &str) -> bool {
+    TASKS_OFFERED_1_1.contains(&task)
+}
+
 /// App-level preferences are deliberately separate from portable crawl profiles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]

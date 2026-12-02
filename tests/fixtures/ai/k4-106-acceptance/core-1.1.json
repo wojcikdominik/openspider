@@ -1,0 +1,35 @@
+{
+  "_comment": "Unabhängige Abnahme K4-106 (05 UI-004, Nachtrag 01.12.2026): KI-Teil der Kernausgaben bei Schalter „KI“ an, Crawl von b-pop.test (tests/fixtures/ai/s02b-acceptance/site). Der Rust-Test crates/os-app/tests/acceptance_k4_106_app.rs prüft, dass der echte Kern genau das liefert; der Vitest apps/desktop/src/features/ai/acceptance-k4-106.test.tsx liefert es über den Mock-Kern an die Oberfläche.",
+  "aiTabs": [
+    {
+      "id": "AI Decisions",
+      "filters": ["All", "Refusals", "Errors", "Pending", "Self-reported Probabilities"]
+    },
+    {
+      "id": "AI Suggestions",
+      "filters": ["All", "Titles", "Meta Descriptions", "No Valid Suggestion", "Accepted", "Open", "Rejected", "Errors"]
+    },
+    {
+      "id": "AI Search",
+      "filters": ["All", "Missing llms.txt", "Invalid llms.txt", "llms.txt With Broken Links", "llms.txt Links To Non-Indexable"]
+    }
+  ],
+  "aiExports": {
+    "bulk": ["AI:Request Log", "AI Decisions:All Answers", "AI Suggestions:Accepted Suggestions", "AI Suggestions:All Suggestions"],
+    "reports": ["AI:AI Crawler Access"]
+  },
+  "tasks": [
+    { "task": "decision", "offered": true },
+    { "task": "decision-vision", "offered": false },
+    { "task": "suggest-title", "offered": true },
+    { "task": "suggest-meta", "offered": true },
+    { "task": "suggest-h1", "offered": false },
+    { "task": "suggest-alt", "offered": false },
+    { "task": "redirect-confirm", "offered": false },
+    { "task": "link-anchor", "offered": false },
+    { "task": "ask-sql", "offered": false },
+    { "task": "audit-summary", "offered": false },
+    { "task": "llms-summary", "offered": false },
+    { "task": "embedding", "offered": false }
+  ]
+}
