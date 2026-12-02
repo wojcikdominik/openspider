@@ -352,7 +352,9 @@ fn stub_filters_are_marked_by_predicate_zero_and_never_all() {
     // M4-V01: die neun Filter von AI Suggestions außer `All` sind umgesetzt (27 − 9 = 18 M4-Stubs).
     // M4-S02b (K4-77, E20): die vier llms.txt-Filter von AI Search sind umgesetzt (18 − 4 = 14 M4-Stubs).
     // M4-D02a (K4-77, E20): die vier Filter von AI Decisions außer `All` sind umgesetzt (14 − 4 = 10 M4-Stubs).
-    assert_eq!(stub_filters + real_new, m2_without_all + 10);
+    // K4-106-N2 (05 UI-004, Nachtrag K4-106): „H1“ und „Alt Text“ von AI Suggestions sind Platzhalter, solange ihre
+    // Aufgaben in 1.1 keine Funktion haben (10 + 2 = 12 M4-Stubs; vorher 10).
+    assert_eq!(stub_filters + real_new, m2_without_all + 12);
     assert!(stub_filters > 0);
 }
 

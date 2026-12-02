@@ -195,11 +195,10 @@ async fn tab_filters_counts_and_exports_follow_the_switch() {
         .iter()
         .map(|f| f["id"].as_str().unwrap_or("").to_string())
         .collect();
+    // 05 UI-004, Nachtrag K4-106 (K4-106-N2): „H1“ und „Alt Text“ sind in 1.1 Platzhalter und nicht angeboten.
     for f in [
         "Titles",
         "Meta Descriptions",
-        "H1",
-        "Alt Text",
         "No Valid Suggestion",
         "Accepted",
         "Open",

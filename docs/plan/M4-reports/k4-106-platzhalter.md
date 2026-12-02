@@ -152,3 +152,56 @@ Zweig `fix/k4-106-tab-select` ab `int/w6h-1201` (085a5014).
 | N1-run2 (Änderung) | `…/k4-106-n1-run2.log` | Bridge 0; Werkzeuge 0; typecheck 0; `check:static` 0; `--list` 0; Chromium d02b-run:45 ×6 unter Last 0 (6/6); Chromium + WebKit d02b-run:45 ×5 0 (10/10); Gegenlauf Chromium + WebKit `acceptance/d02b-run.spec.ts`, `acceptance/f02-ai-switch.spec.ts`, `ai-decisions`, `ai-decisions-run` 0 (22/22) |
 
 Windows selbst kann ich auf dem Mini nicht fahren; der CI-Job `e2e-a (windows-chromium-2)` ist die Gegenprobe.
+
+## K4-106-N2 – Befunde der unabhängigen Abnahme (B1, B2)
+
+Zweig `fix/k4-106-n2` ab `int/w6i-1201` (9dbe5833), darin `ai/k4-106-tests` (e79a8ac7) gemergt. Die Abnahmetests habe ich nur dort geändert, wo der Nachtrag eine Liste oder Zahl ändert (siehe Tabelle).
+
+**B1 – Filter „H1“ und „Alt Text“ von „AI Suggestions“:**
+- Eine Stelle für „Aufgabe in 1.1 angeboten“: `os_model::config::TASKS_OFFERED_1_1` und `task_offered()` in `crates/os-model/src/config/ai.rs`.
+  - Hierher verschoben, weil `os-analyze` weder von `os-app` noch von `os-ai` abhängt (keine Manifeständerung).
+  - Die frühere Liste `TASKS_1_1` in `os-app` ist entfallen; `TaskRow::offered` liest jetzt `task_offered(task.as_str())`.
+- `crates/os-analyze/src/tabs/ai_suggestions.rs`: Die Element-Filter „H1“ (`suggest-h1`) und „Alt Text“ (`suggest-alt`) entstehen über `element_filter`. Hat die Aufgabe in 1.1 keine Funktion, ist der Filter ein Platzhalter (Prädikat `0`).
+  - Damit gilt derselbe Mechanismus wie für die übrigen Platzhalter: `tabs::without_ai_placeholders` nimmt ihn aus dem Angebot, er bleibt registriert.
+  - Kommt die Aufgabe nach `TASKS_OFFERED_1_1`, erscheint der Filter mit Auswertung wieder.
+- Wächter `tabs::k4_106_placeholders`: `HIDDEN` um die beiden Filter erweitert (10 → 12).
+- Direkter Abruf wird wie ein unbekannter Name abgelehnt (Spec-Satz c): Die Namensauflösung nutzt `tabs::all()`. CLI und MCP prüfen das im Abnahmetest.
+
+**B2 – interne Kennungen in der CLI-Hilfe:** In `crates/os-cli/src/args.rs` sind die Kennungen aus den Hilfetexten (`///`) entfernt und stehen als `//`-Kommentar daneben. Die Aussage der Hilfe ist unverändert. Ein Golden des Hilfetexts gibt es nicht (`grep` in `crates/os-cli/tests`, `tests`, `scripts`); die Spec 06 gibt keinen Hilfetext wörtlich vor. `openspider mcp --help` (McpArgs in `os-mcp`) enthielt keine Kennung.
+
+| Option | alt | neu |
+|---|---|---|
+| `--log-format` | Protokollformat (OUT-240). | Protokollformat. |
+| `--log-level` | Protokollstufe (OUT-241). | Protokollstufe. |
+| `--diagnostics` | Diagnoseordner (OUT-244). | Diagnoseordner. |
+| `--run-task` | … (Einstieg des OS-Planers, OUT-209): lädt … | … (Einstieg des OS-Planers): lädt … |
+| `--unregister-tasks` | … (Deinstallation, OUT-166); die Aufgabendateien … | … (Deinstallation); die Aufgabendateien … |
+| `--install-browser` | … für Headless-Rendering (OUT-207). | … für Headless-Rendering. |
+| `--export-tabs` | … (Added, New, Removed, Missing; OUT-151). | … (Added, New, Removed, Missing). |
+| `--allow-api-override` | … im Release freigeben (INTEG-019). | … im Release freigeben. |
+| 11 KI-Optionen (ausgeblendet) | STUB(M4-C01): KI-Option, Ausführung ab M4-C01. | KI-Option (in dieser Version nicht unterstützt). |
+
+**Spec:** Die Sätze (a)–(c) stehen in der Ergänzung vom 02.12.2026 im Nachtrag K4-106; Kriterium 2 ist nach (d) präzisiert (`docs/spec/05-ui.md`).
+
+**Umgestellte Tests und Fixtures (alt → neu):**
+
+| Test/Fixture | alt | neu |
+|---|---|---|
+| `tests/fixtures/ai/k4-106-acceptance/core-1.1.json` (gemeinsame Abnahme-Fixture, Filter „AI Suggestions“) | mit „H1“, „Alt Text“ | ohne beide |
+| os-analyze `acceptance_f01_ai_tabs::ai_suggestions_tab_has_the_spec_filters` | Liste mit „H1“, „Alt Text“ | ohne beide |
+| os-app `acceptance_v01_app` (Filterliste „AI Suggestions“) | mit „H1“, „Alt Text“ | ohne beide |
+| os-analyze `filters_registry::stub_filters_are_marked_by_predicate_zero_and_never_all` | `m2_without_all + 10` | `+ 12` |
+| os-analyze `tabs/ai_suggestions.rs` Unit-Test | kein Filter ist Stub | genau „H1“ und „Alt Text“ sind Stubs |
+| os-analyze Wächter `HIDDEN` | 10 Einträge | 12 |
+| os-cli `k4_106_platzhalter` `HIDDEN` | 17 Namen | 19 (`AI Suggestions:H1`, `AI Suggestions:Alt Text`) |
+| os-mcp `k4_106_platzhalter` | – | prüft zusätzlich, dass „H1“ und „Alt Text“ fehlen |
+
+Kein Abnahmetest irrt nach meiner Prüfung. Playwright: Kein Spec klickt die beiden Filter an (`grep` in `apps/desktop/e2e`), deshalb kein Lauf.
+
+**Läufe (Mac mini, `wt/ai-ki-schalter`, `target-shared`, `heavy.lock`; `openspider` und `openspider-mcp` über `cargo test` bzw. das Gate-Skript im selben Lauf gebaut):**
+
+| Lauf | Log | Schritt → Exit |
+|---|---|---|
+| N2-run1 | `/Volumes/osbuild/openspider/k4-106-n2-run1.log` | fmt 0; os-model lib 0; os-analyze (lib, f01, filters_registry, ai_preview_tabs, catalog_split) 101 (Zahl im Registertest); os-export vollständig 0; os-cli vollständig 0 (darin `acceptance_k4_106_cli`, `acceptance_k4_106_mcp`); os-mcp (k4_106, ki_schalter, F02, ai_preview_tools, lib) 0; os-app (lib + 14 Ziele) 101 (`acceptance_k4_106_app::shared_fixture_matches_the_core`, Fixture); clippy 0; `cli_e2e.sh` 0; `npm ci` 0; typecheck 0; Vitest `src/features/ai` 0; `check:static` 0 |
+| N2-run2 | `…/k4-106-n2-run2.log` | fmt 1 (eine Zeile im eigenen Test, danach umbrochen); os-analyze (lib, filters_registry, f01) 0; os-app (`acceptance_k4_106_app`, `acceptance_v01_app`) 0; clippy os-analyze 0; Vitest `src/features/ai` 0; `check:static` 0 |
+| N2-run3 | `…/k4-106-n2-run3.log` | fmt 0 |

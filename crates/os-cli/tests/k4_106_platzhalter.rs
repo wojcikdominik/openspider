@@ -4,7 +4,7 @@ mod common;
 use common::Env;
 
 /// Die in 1.1 nicht angebotenen KI-Platzhalter (Exporte, Berichte, Tab, Filter).
-const HIDDEN: [&str; 17] = [
+const HIDDEN: [&str; 19] = [
     "AI:Embeddings",
     "AI:All Generated Images",
     "AI:All Generated Audio",
@@ -22,6 +22,9 @@ const HIDDEN: [&str; 17] = [
     "AI Search:Links Only Via JavaScript",
     "AI Search:Headings Only Via JavaScript",
     "AI Search:Structured Data Only Via JavaScript",
+    // K4-106-N2: Element-Filter ohne Funktion in 1.1.
+    "AI Suggestions:H1",
+    "AI Suggestions:Alt Text",
 ];
 
 /// Datenordner mit Schalter „KI“ an (Standard ab 1.1), Sprache Englisch.
