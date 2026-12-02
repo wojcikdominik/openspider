@@ -137,6 +137,24 @@ describe("Dispatcher (Kontextregeln UI-113)", () => {
   });
 
   // spec: UI-113
+  // Absturzbericht UHDATJ3J (1.0.4, Windows): Autofill in WebView2 löst `keydown` ohne `key` aus; das ist keine
+  // Tastenkombination und darf keinen Fehler werfen.
+  it("Tastaturereignis ohne key (Autofill) ist keine Kombination und wirft nicht", () => {
+    const noKey = { ...key("x"), key: undefined } as unknown as KeyLike;
+    expect(eventCombo(noKey, "win")).toBe("");
+    expect(eventCombo(noKey, "mac")).toBe("");
+    expect(resolveShortcut(noKey, ctx())).toBeNull();
+    const calls: string[] = [];
+    const off = installShortcutDispatcher({ platform: "win", onAction: (id) => void calls.push(id) });
+    const ev = new KeyboardEvent("keydown", { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "key", { value: undefined });
+    expect(() => document.body.dispatchEvent(ev)).not.toThrow();
+    expect(calls).toEqual([]);
+    expect(ev.defaultPrevented).toBe(false);
+    off();
+  });
+
+  // spec: UI-113
   it("Zoom: Mod+=, Mod++ und Mod+- und Mod+0", () => {
     expect(resolveShortcut(key("=", { ctrlKey: true }), ctx())?.id).toBe("zoom.in");
     expect(resolveShortcut(key("+", { ctrlKey: true, shiftKey: true }), ctx())?.id).toBe("zoom.in");

@@ -94,7 +94,7 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key?.toLowerCase() !== "f") return;
       const dialog = searchRef.current?.closest('[role="dialog"]');
       if (!dialog || !(e.target instanceof Node) || !dialog.contains(e.target)) return;
       e.preventDefault();
@@ -323,7 +323,7 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
           <ContextMenu label={t("crawls-actions")} entries={actions}>
             <div className="os-crawls-scroll" onKeyDown={e => {
               if (e.key === "Delete" && (!(e.target instanceof HTMLInputElement) || e.target.type === "checkbox") && allowed.delete && !disabled) { e.preventDefault(); setDeletion([...chosen]); }
-              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") { e.preventDefault(); setSelected(new Set(visible.slice(0, 1000).map(r => r.crawl.crawlId))); }
+              if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === "a") { e.preventDefault(); setSelected(new Set(visible.slice(0, 1000).map(r => r.crawl.crawlId))); }
             }}>
               <table aria-label={t("crawls-table")}><thead><tr><th><input type="checkbox" aria-label={t("crawls-select-all")} checked={visible.length > 0 && chosen.length === Math.min(visible.length, 1000)} onChange={e => setSelected(e.target.checked ? new Set(visible.slice(0, 1000).map(r => r.crawl.crawlId)) : new Set())} /></th>
                 {columns.map(c => <th key={c} aria-sort={sort.column === c ? sort.dir === "asc" ? "ascending" : "descending" : "none"}><button onClick={() => { setSort({ column: c, dir: sort.column === c && sort.dir === "asc" ? "desc" : "asc" }); setPage(0); }}>{t(`crawls-col-${c}`)}</button></th>)}

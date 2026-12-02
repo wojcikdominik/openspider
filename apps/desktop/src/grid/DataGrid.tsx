@@ -395,7 +395,7 @@ export function DataGrid(props: DataGridProps) {
     aria-activedescendant={activeVisible ? cellId(activeCol, activeRow) : undefined}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || !visible.length) return;
-      const mod = event.metaKey || event.ctrlKey, key = event.key.toLowerCase();
+      const mod = event.metaKey || event.ctrlKey, key = (event.key ?? "").toLowerCase();
       if (mod && (key === "c" || key === "a")) {
         event.preventDefault(); event.stopPropagation();
         if (key === "a") { selectionRequest.current++; props.onSelectionChange(selection.all(source.viewId, source.version)); }

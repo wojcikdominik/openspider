@@ -27,6 +27,9 @@ export function eventCombo(e: KeyLike, platform: Platform): string {
   let key: string;
   if (e.code && /^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
   else if (e.code && /^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
+  // Ereignisse ohne `key` (Autofill bzw. Passwortmanager in WebView2/Chromium lösen `keydown` ohne Tastenangabe aus) sind
+  // keine Tastenkombination (Absturzbericht UHDATJ3J: „Cannot read properties of undefined (reading 'toLowerCase')“).
+  else if (typeof e.key !== "string") return "";
   else key = normalizeKey(e.key);
   if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return "";
   // „+“ entsteht mit Umschalt: als Taste „+“ ohne zusätzliches Shift behandeln (Zoom).
