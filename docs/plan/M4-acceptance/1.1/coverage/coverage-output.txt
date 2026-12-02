@@ -1,0 +1,241 @@
+=== STEP coverage-M4 05:06:16
+Gemergte M4-Pakete laut Merge-Historie: 30 (davon über merged_via: 10); Reihe B: 33; andere Merge-Zweige: 9
+  kein M4-Paket: M2-N33 (merge: M2-N33 calamine 0.38.0 gegen RUSTSEC-2026-0436, abgefangene Panics beim Tabellen-Import (Fable approved 92; CI 41646398026, linux-core 41646400019 grün))
+  kein M4-Paket: M3-C01 (merge: M3-C01 Absturzberichte (OUT-246/247; Fable approved 92; ci 41699306793, ui-e2e 41699311634, linux-core 41699307928, integrations 41699307912 grün). crash.php/Datenschutzseiten noch nicht ausgerollt.)
+  kein M4-Paket: M3-Q01 (merge: M3-Q01 Spec-Abdeckung M3–M5 (os-parity coverage --milestone, plan-check.py, spec-coverage.yml) – Fable approved 84; Folgepunkte: Manuell:-Format nach D7, Klärungs-Präfix je Meilenstein)
+  kein M4-Paket: M3-Q02 (merge: M3-Q02 Installations- und Update-Matrix (install-test.yml, Mock-Update-Server über Proxy und Test-CA, Ablehnungsfälle OUT-252 über die CLI; Windows-App-Steuerung unbelegt, W-02 Pflicht) – Fable approved 70, Auflagen A1–A3 erfüllt)
+  kein M4-Paket: M3-V01 (merge: M3-V01 Übersicht nach Teilmengen (Fable approved 90; ci 41715512424 Versuch 3 grün, ui-e2e 41715516958 Versuch 2 grün, linux-core 41715515065 grün). Überschneidung mit main nur dto/mod.rs, additiv konfliktfrei.)
+  kein M4-Paket: M3-V02 (merge: M3-V02 Visualisierungen (3D-Graph, Fable approved 92; ui-e2e 41640985892 grün, CI grün bis auf cargo-deny/RUSTSEC-2026-0436 → N33))
+  kein M4-Paket: M3-W02 (merge: M3-W02 Handbuch, Download, FAQ und Beta-Seite auf beta.3/1.0-Stand (DE/EN) – Fable approved 82; vor Deploy Herausgebername und Datenschutzerklärung)
+  kein M4-Paket: diag-budget (m4: Merge diag-budget (Windows-Startdiagnose, Zeitbudget-Spur für Rust, Playwright und Vitest, evidence-Job 90 min mit Log-Ausgabe, segment_sidebar_snapshot in 20 s))
+  kein M4-Paket: mcp-plugin (m4: Merge mcp-plugin (Plugin-Rest für die Einreichung: openWorldHint, Verzeichnisfelder im Manifest, Platzhalter-Werkzeuge nicht angeboten K4-104, Beschreibungen ohne interne Kennungen))
+Pflichtpakete (Entwicklung): 31 von 70; noch nicht gemergt: M4-D01, M4-E01, M4-V01, M4-D06b, M4-B01, M4-P01, M4-P02, M4-U01, M4-M01, M4-K08, M4-K11, M4-D05, M4-E02, M4-R01, M4-L01, M4-P03, M4-C01, M4-V02, M4-D04, M4-C02, M4-X01, M4-Z01, M4-N02, M4-Q01, M4-Q02, M4-A01, M4-N03, M4-Q03, M4-G1, M4-REL, M4-Q00b, M4-K09, M4-K10, M4-F02c, M4-V01c, M4-Q11, M4-A11, M4-G11, M4-R11
+Spec-Abdeckung: 128 IDs – implemented 59, verified 0, deferred 1, open 68
+  open AGENT-060: kein Test mit `// spec:`-Tag gefunden
+  open AGENT-061: kein Test mit `// spec:`-Tag gefunden
+  open AI-040: kein Test mit `// spec:`-Tag gefunden
+  open AI-041: kein Test mit `// spec:`-Tag gefunden
+  open AI-042: kein Test mit `// spec:`-Tag gefunden
+  open AI-043: kein Test mit `// spec:`-Tag gefunden
+  open AI-052: kein Test mit `// spec:`-Tag gefunden
+  open AI-056: kein Test mit `// spec:`-Tag gefunden
+  open AI-057: kein Test mit `// spec:`-Tag gefunden
+  open AI-058: kein Test mit `// spec:`-Tag gefunden
+  open AI-073: kein Test mit `// spec:`-Tag gefunden
+  open AI-074: kein Test mit `// spec:`-Tag gefunden
+  open AI-078: kein Test mit `// spec:`-Tag gefunden
+  open AI-080: kein Test mit `// spec:`-Tag gefunden
+  open AI-081: kein Test mit `// spec:`-Tag gefunden
+  open AI-082: kein Test mit `// spec:`-Tag gefunden
+  open AI-083: kein Test mit `// spec:`-Tag gefunden
+  open AI-084: kein Test mit `// spec:`-Tag gefunden
+  open AI-085: kein Test mit `// spec:`-Tag gefunden
+  open AI-090: kein Test mit `// spec:`-Tag gefunden
+  open AI-091: kein Test mit `// spec:`-Tag gefunden
+  open AI-092: kein Test mit `// spec:`-Tag gefunden
+  open AI-093: kein Test mit `// spec:`-Tag gefunden
+  open AI-100: kein Test mit `// spec:`-Tag gefunden
+  open AI-101: kein Test mit `// spec:`-Tag gefunden
+  open AI-102: kein Test mit `// spec:`-Tag gefunden
+  open AI-103: kein Test mit `// spec:`-Tag gefunden
+  open AI-104: kein Test mit `// spec:`-Tag gefunden
+  open AI-105: kein Test mit `// spec:`-Tag gefunden
+  open AI-106: kein Test mit `// spec:`-Tag gefunden
+  open AI-107: kein Test mit `// spec:`-Tag gefunden
+  open AI-124: kein Test mit `// spec:`-Tag gefunden
+  open AI-200: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-161: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-163: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-164: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-165: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-166: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-167: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-168: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-169: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-170: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-172: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-173: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-175: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-176: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-177: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-178: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-181: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-182: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-183: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-184: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-185: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-186: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-187: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-188: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-189: kein Test mit `// spec:`-Tag gefunden
+  open INTEG-190: kein Test mit `// spec:`-Tag gefunden
+  open ONPAGE-159: kein Test mit `// spec:`-Tag gefunden
+  open ONPAGE-160: kein Test mit `// spec:`-Tag gefunden
+  ... und 8 weitere offene IDs
+Zusatz-IDs (extra, nicht gewertet): 27 – implemented 25, verified 0, deferred 0, open 2
+Ignorierte Tests ohne gültigen Grund: 12
+  apps/desktop/e2e/acceptance/d06-questions.spec.ts:64 K4-98: Aktivieren im Bibliotheksdialog setzt ai.enabled; nach Schließen und „OK“ im Konfigurationsdialog bleibt es im Profil – kein gültiger M4-Ignore-Grund (M3.md D7)
+  apps/desktop/e2e/acceptance/d06-questions.spec.ts:95 K4-98: Deaktivieren der letzten Frage im Bibliotheksdialog lässt ai.enabled an, auch nach „OK“ – kein gültiger M4-Ignore-Grund (M3.md D7)
+  apps/desktop/e2e/ai-cost/u01.spec.ts:203 wartet auf M4-K07 (1.2): AI-019 Richtlinie und EU-Endpunkte sichtbar und durchgesetzt – #[ignore] bzw. test.fixme/skip ohne Grund
+  apps/desktop/src/features/ai/settings/settings-u01.test.tsx:153 Richtlinie und Crawl-Budget im Entwurf > wartet auf M4-K07 (1.2): AI-019 – drei Richtlinien, Standard „Keine Einschränkung“; Auswahl schreibt ai.policy – #[ignore] bzw. test.fixme/skip ohne Grund
+  apps/desktop/src/features/ai/settings/settings-u01.test.tsx:225 App-Einstellungen KI > wartet auf M4-K07 (1.2): AI-019 – EU-Endpunkt je Anbieter mit vorbelegter URL; Schalten schreibt providerEndpoints in die App-Einstellungen – #[ignore] bzw. test.fixme/skip ohne Grund
+  crates/os-ai/tests/pending_m4_k07.rs:29 dataflow_shows_region_and_policy – Platzhalter außerhalb der D7-Orte oder im Gate
+  crates/os-analyze/tests/pending_m4_s01.rs:21 ai_search_tab_has_the_ai_122_filters – Platzhalter außerhalb der D7-Orte oder im Gate
+  crates/os-analyze/tests/pending_m4_s01.rs:43 ai_search_issue_category_matches_ai_122 – Platzhalter außerhalb der D7-Orte oder im Gate
+  crates/os-app/tests/ai_cost_budget.rs:401 json_progress_writes_raw_amounts – Platzhalter außerhalb der D7-Orte oder im Gate
+  crates/os-app/tests/ai_cost_consent.rs:239 eu_endpoint_sets_host_and_region – Platzhalter außerhalb der D7-Orte oder im Gate
+  crates/os-app/tests/ai_cost_settings.rs:339 eu_rows_carry_prefilled_urls_and_confirmation – Platzhalter außerhalb der D7-Orte oder im Gate
+  crates/os-app/tests/ai_cost_settings.rs:398 settings_get_follows_the_window_policy – Platzhalter außerhalb der D7-Orte oder im Gate
+Warnung: 18 Testergebnisse ohne getaggte Quelle bzw. unbekanntes Test-Binär (ohne Wirkung)
+Warnung: Tags mit IDs, die in keiner Paketliste M1–M5 stehen: CRAWL-064, CRAWL-071, CRAWL-139, CRAWL-151, INTEG-083, ONPAGE-152, ONPAGE-158, OUT-016, OUT-154, OUT-254, OUT-257, TECH-309, TECH-310, UI-130, UI-131, UI-150
+Warnung: D7-Platzhalter crates/os-ai/tests/pending_m4_k03.rs:12: wartet auf M4-D01: Zusatztext aus OllamaAdapter::unreachable_notice in Statusspalte/Tooltip übernehmen
+Warnung: D7-Platzhalter crates/os-ai/tests/pending_m4_k03.rs:21: wartet auf M4-U01: Anzeige im Reiter „Erweitert“
+Warnung: D7-Platzhalter crates/os-ai/tests/pending_m4_k03.rs:30: wartet auf M4-E01: Speicherung in ai_embeddings
+Warnung: D7-Platzhalter crates/os-ai/tests/pending_m4_k03.rs:39: wartet auf M4-E01: Embedding-Modellwahl in der Oberfläche
+Warnung: D7-Platzhalter crates/os-ai/tests/pending_m4_k04.rs:68: wartet auf M4-P02: Ausführung der Chat-Prompts aus 04
+Warnung: D7-Platzhalter crates/os-ai/tests/pending_m4_k05.rs:238: wartet auf M4-U02: Summenzeile der Ansicht KI-Protokoll gegen den Tooltip des Statusleistenfelds Kosten
+Warnung: D7-Platzhalter crates/os-ai/tests/pending_m4_k06.rs:56: wartet auf M4-D03
+Warnung: D7-Platzhalter crates/os-ai/tests/pending_m4_k07.rs:18: wartet auf M4-C01: Schalter --ai-consent in os-cli (AI-022)
+Warnung: offene ID AGENT-060: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AGENT-061: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-040: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-041: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-042: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-043: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-073: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-074: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-078: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-080: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-081: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-082: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-083: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-084: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-085: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-090: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-091: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-092: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-093: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-100: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-101: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-102: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-103: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-104: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-105: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-106: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-107: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID AI-200: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-161: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-163: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-164: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-165: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-166: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-167: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-168: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-169: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-170: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-172: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-173: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-175: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-177: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-178: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-181: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-182: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-183: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-184: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-185: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-186: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-187: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-188: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-189: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID INTEG-190: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID ONPAGE-159: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID ONPAGE-160: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID ONPAGE-161: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID ONPAGE-162: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID ONPAGE-163: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID ONPAGE-164: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID OUT-065: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID OUT-069: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID UI-072: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: offene ID UI-101: Besitzer noch nicht gemergt oder D7-Platzhalter (Entwicklung)
+Warnung: Teilkriterium OUT-052 [M4] / M4-E01 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium UI-044 [M4] / M4-E01 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AI-032 [M4] / M4-D06b offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AI-035 [M4] / M4-D06b offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AGENT-014 [M4] / M4-B01 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium OUT-234 [M4] / M4-B01 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium UI-004 [M4] / M4-P02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium OUT-025 [M4] / M4-P02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AI-019 [M4] / M4-U01 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium OUT-194 [M4] / M4-M01 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium CRAWL-125 [M4] / M4-K11 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AGENT-020 [M4] / M4-K11 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AGENT-030 [M4] / M4-K11 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium OUT-228 [M4] / M4-K11 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium OUT-025 [M4] / M4-E02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium OUT-026 [M4] / M4-E02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium INTEG-069 [M4] / M4-P03 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium OUT-201 [M4] / M4-C01 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium INTEG-017 [M4] / M4-C01 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium UI-064 [M4] / M4-D04 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AGENT-003 [M4] / M4-C02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AGENT-040 [M4] / M4-C02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium INTEG-181 [M4] / M4-Q02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium INTEG-186 [M4] / M4-Q02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AI-004 [M4] / M4-Q02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AI-002 [M4] / M4-Q02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+Warnung: Teilkriterium AI-010 [M4] / M4-Q02 offen (Besitzer noch nicht gemergt oder Platzhalter)
+  deferred AI-007: P2: AI-007 Gemini-Adapter nach 1.2 (E-1 b, Orchestrator 24.11.2026)
+Teilkriterien [M4]: 124 (Paket, ID)-Einträge – implemented 90, deferred 0, manual 0, open 34; 7 blockierend
+  M4-B01: AGENT-014 open, OUT-234 open
+  M4-C01: INTEG-017 open, OUT-194 implemented, OUT-201 open
+  M4-C02: AGENT-003 open, AGENT-040 open
+  M4-D01b: AI-021 implemented, AI-030 implemented, AI-031 implemented, AI-032 implemented, AI-054 implemented, AI-055 implemented
+  M4-D01c: AI-012 implemented, AI-032 implemented, AI-050 implemented
+  M4-D02a: AI-031 implemented, AI-121 open (blockierend), OUT-025 open (blockierend), UI-004 implemented
+  M4-D02b: AI-013 implemented, AI-015 implemented, AI-017 implemented, AI-020 implemented, AI-039 implemented, AI-071 implemented
+  M4-D04: UI-064 open
+  M4-D05: AI-012 implemented, AI-013 implemented, AI-020 implemented, AI-032 implemented, AI-039 implemented, CRAWL-126 implemented
+  M4-D06: AI-030 implemented, AI-031 implemented
+  M4-D06b: AI-030 implemented, AI-031 implemented, AI-032 open, AI-035 open
+  M4-E01: OUT-052 open, UI-044 open
+  M4-E02: OUT-025 open, OUT-026 open
+  M4-F01: AI-013 implemented
+  M4-F01b: UI-004 implemented
+  M4-F02: UI-004 implemented, UI-013 implemented
+  M4-F02b: AGENT-030 open (blockierend), OUT-203 open (blockierend), UI-004 implemented, UI-064 open (blockierend)
+  M4-F02c: UI-004 implemented
+  M4-I01: UI-004 implemented
+  M4-K03: INTEG-005 implemented
+  M4-K04: INTEG-002 implemented
+  M4-K04b: AI-009 implemented, AI-020 implemented
+  M4-K09: AI-001 implemented, AI-002 implemented, AI-003 implemented, AI-004 implemented, AI-005 implemented, AI-006 implemented
+  M4-K10: AI-012 implemented, AI-013 implemented, AI-014 implemented, AI-015 implemented, AI-017 implemented, AI-018 implemented, AI-020 implemented, AI-021 implemented
+  M4-K11: AGENT-020 open, AGENT-030 open, AI-020 implemented, CRAWL-125 open, OUT-228 open
+  M4-M01: OUT-194 open
+  M4-P01: INTEG-001 implemented
+  M4-P02: OUT-025 open, UI-004 open
+  M4-P03: INTEG-069 open
+  M4-Q02: AI-002 open, AI-004 open, AI-010 open, INTEG-181 open, INTEG-186 open
+  M4-S01: CRAWL-114 implemented, UI-004 open (blockierend), UI-064 implemented
+  M4-S02: AI-121 implemented, OUT-194 implemented, UI-064 implemented
+  M4-S02b: AI-121 implemented, AI-123 implemented, OUT-194 implemented, UI-064 implemented
+  M4-T01: CRAWL-123 implemented, INTEG-019 implemented
+  M4-U01: AI-011 implemented, AI-012 implemented, AI-018 implemented, AI-019 open, INTEG-005 implemented, UI-013 implemented
+  M4-U02: AI-014 implemented, AI-015 implemented
+  M4-U03: AI-001 implemented, AI-005 implemented, AI-006 implemented, AI-009 implemented, AI-010 implemented, INTEG-001 implemented
+  M4-V01: UI-004 implemented, UI-037 implemented
+  M4-V01b: AI-037 implemented, AI-070 implemented, AI-071 open (blockierend), AI-072 implemented
+  M4-V01c: AI-012 implemented, AI-018 implemented, AI-020 implemented, AI-070 implemented, AI-071 implemented, UI-004 implemented
+Teilkriterien [M4] je ID ohne Besitzprüfung (informativ, nicht gewertet): 62 IDs, offen 16: AGENT-003, AGENT-014, AGENT-020, AGENT-040, INTEG-017, INTEG-069, INTEG-181, INTEG-186, OUT-025, OUT-026, OUT-052, OUT-201, OUT-203, OUT-228, OUT-234, UI-044
+Ignores außerhalb von M4 (Gründe ohne gültiges Präfix, nicht gewertet): 8
+  apps/desktop/e2e/acceptance/b4-enter.spec.ts:578 CDP-Eingabemethode gibt es nur in Chromium; die Engine-übergreifende Prüfung steht im Test davor
+  apps/desktop/e2e/header/enter-restart.spec.ts:21 needs os-app-bridge
+  apps/desktop/e2e/header/enter-restart.spec.ts:96 needs os-app-bridge
+  apps/desktop/e2e/polish/tabbars.spec.ts:73 Skalierungsfaktoren prüft die Abnahme mit Chromium (WebView2)
+  apps/desktop/e2e/viz/v02.spec.ts:133 WebGL 2 in dieser Umgebung nicht verfügbar (Hinweis-Test unten)
+  apps/desktop/e2e/viz/v02.spec.ts:222 WebGL 2 in dieser Umgebung nicht verfügbar
+  apps/desktop/e2e/viz/v02.spec.ts:237 WebGL 2 in dieser Umgebung nicht verfügbar
+  crates/os-app/tests/acceptance_f02b_app.rs:335 erzeugt die Fixture neu
+M4 Entwicklung: 6 blockierende IDs, 7 blockierende Teilkriterien, 12 ungültige Ignores, 0 rote Tests
+EXIT coverage-M4 1 05:06:25
