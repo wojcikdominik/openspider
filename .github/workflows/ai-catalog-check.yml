@@ -11,7 +11,8 @@ name: AI catalog check
 #   AI_CATALOG_OPENROUTER_API_KEY  OpenRouter  GET /api/v1/models
 # Ohne Secret wird der Anbieter übersprungen; ohne jedes Secret endet der Lauf grün mit Hinweis und sendet keinen Request.
 #
-# Der Job `tests` prüft Skripte und Release-Check (tests/ai-catalog, tests/release/ai-data-age.test.mjs) bei Änderungen
+# Der Job `tests` prüft Skripte und Release-Check (tests/ai-catalog, tests/release/ai-data-age.test.mjs, Abnahmetests
+# tests/acceptance/k08-*.test.mjs) bei Änderungen
 # gegen die aufgezeichneten Modelllisten des ai-mock; er sendet keinen Request an einen Anbieter.
 
 on:
@@ -25,6 +26,8 @@ on:
       - "scripts/release/ai-data-age.mjs"
       - "tests/ai-catalog/**"
       - "tests/release/ai-data-age.test.mjs"
+      - "tests/acceptance/k08-*.test.mjs"
+      - "tests/fixtures/ai/k08-acceptance/**"
       - "tests/fixtures/ai/pricing-test.json"
       - "resources/ai/pricing.json"
       - "resources/ai/task-defaults.json"
@@ -35,6 +38,8 @@ on:
       - "scripts/release/ai-data-age.mjs"
       - "tests/ai-catalog/**"
       - "tests/release/ai-data-age.test.mjs"
+      - "tests/acceptance/k08-*.test.mjs"
+      - "tests/fixtures/ai/k08-acceptance/**"
       - "tests/fixtures/ai/pricing-test.json"
       - "resources/ai/pricing.json"
       - "resources/ai/task-defaults.json"
@@ -58,7 +63,7 @@ jobs:
         with:
           node-version: 22
       - name: Tests KI-Katalog-Check und Release-Check (AI-025)
-        run: node --test tests/ai-catalog/catalog-check.test.mjs tests/release/ai-data-age.test.mjs
+        run: node --test tests/ai-catalog/catalog-check.test.mjs tests/release/ai-data-age.test.mjs tests/acceptance/k08-catalog-check.test.mjs tests/acceptance/k08-data-age.test.mjs
 
   check:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -81,9 +86,11 @@ jobs:
           AI_CATALOG_OPENROUTER_API_KEY: ${{ secrets.AI_CATALOG_OPENROUTER_API_KEY }}
         run: node scripts/ai/catalog-check.mjs
 
+  # Auch wenn der Check-Job rot ist (ein Anbieter nicht erreichbar, K08-N1), werden die Abweichungen der übrigen
+  # Anbieter als Issue geöffnet; ohne Abweichungen (auch bei bloßer Störung eines Anbieters) kein Issue.
   issue:
     needs: check
-    if: needs.check.outputs.deviations != '' && needs.check.outputs.deviations != '0'
+    if: ${{ !cancelled() && needs.check.outputs.deviations != '' && needs.check.outputs.deviations != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

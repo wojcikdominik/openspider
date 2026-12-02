@@ -12,7 +12,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareCatalog, expiryDay, fetchModelList, issueText, baseUrl, normalizeModelList, runCheck, PROVIDERS } from '../../scripts/ai/catalog-check.mjs';
+import { compareCatalog, expiryDay, fetchModelList, issueText, baseUrl, normalizeModelList, runCheck, PROVIDERS, ProviderError } from '../../scripts/ai/catalog-check.mjs';
+import { createServer } from 'node:http';
 import { defaultModelRefs, parseDay } from '../../scripts/ai/catalog-data.mjs';
 import { recordedList, recordedOn, startReplay } from './mock-replay.mjs';
 
@@ -298,12 +299,100 @@ test('Abruf: Anthropic-Modellliste seitenweise (has_more/last_id), Kopfzeilen je
 });
 
 // spec: AI-025 [M4]
-test('Abruf: HTTP-Fehler der Modellliste beendet den Lauf mit Fehler (kein stilles Grün, kein Issue)', async () => {
-  const fetchImpl = async () => ({ ok: false, status: 401, json: async () => ({}) });
+test('Abruf (K08-N1): HTTP-Fehler, Timeout und Verbindungsfehler nennen Anbieter, Endpunkt ohne Abfrageparameter und Art des Fehlers', async () => {
+  const env = { AI_CATALOG_BASE_URL_ANTHROPIC: 'http://127.0.0.1:9/anthropic/v1' };
+  const fails = async fetchImpl => {
+    try {
+      await fetchModelList('anthropic', { key: 'k', env, fetchImpl });
+    } catch (error) {
+      return error;
+    }
+    assert.fail('kein Fehler');
+  };
+  const timeout = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+  const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+  const unknownHost = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+  const reset = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+  const cases = [
+    [async () => ({ ok: false, status: 401, json: async () => ({}) }), 'HTTP 401'],
+    [async () => { throw timeout; }, 'Timeout (keine Antwort binnen 30 s)'],
+    [async () => { throw refused; }, 'Verbindung abgelehnt'],
+    [async () => { throw unknownHost; }, 'Host nicht gefunden (ENOTFOUND)'],
+    [async () => { throw reset; }, 'Verbindungsfehler (ECONNRESET)'],
+    [async () => ({ ok: true, status: 200, json: async () => JSON.parse('{kaputt') }), 'Antwort ist kein JSON'],
+  ];
+  for (const [fetchImpl, reason] of cases) {
+    const error = await fails(fetchImpl);
+    assert.ok(error instanceof ProviderError, reason);
+    assert.equal(error.message, `anthropic: Modellliste http://127.0.0.1:9/anthropic/v1/models – ${reason}`);
+    assert.equal(error.endpoint, 'http://127.0.0.1:9/anthropic/v1/models', 'ohne ?limit/after_id');
+    assert.doesNotMatch(error.message, /\bk\b|limit=/);
+  }
+});
+
+// spec: AI-025 [M4]
+test('K08-N1: ein gestörter Anbieter bricht die übrigen nicht ab – deren Abweichungen und Issue kommen, dann Exit 1', async t => {
+  const replay = await withReplay(t);
+  replay.setStatus('openai', 500);
+  const list = recordedList('anthropic');
+  list.data = list.data.filter(m => m.id !== 'mock-claude');
+  replay.setModels('anthropic', list);
+  const dir = tempDir(t);
+  const out = join(dir, 'issue.json');
+  const output = join(dir, 'output');
+  writeFileSync(output, '');
+  const result = await runCli(['--defaults', DEFAULTS, '--pricing', PRICING, '--issue-out', out], { ...KEYS, ...replay.env, GITHUB_ACTIONS: 'true', GITHUB_OUTPUT: output });
+  assert.equal(result.status, 1, 'rot in Actions');
+  // Alle drei Anbieter wurden gefragt, die Prüfung lief nach dem Fehler weiter.
+  assert.deepEqual(replay.log.map(r => r.path), ['/openai/v1/models', '/anthropic/v1/models', '/openrouter/api/v1/models']);
+  const endpoint = `${replay.env.AI_CATALOG_BASE_URL_OPENAI}/models`;
+  assert.match(result.stderr, new RegExp(`^Fehler: openai: Modellliste ${endpoint.replace(/[.]/g, '\\.')} – HTTP 500$`, 'm'));
+  assert.match(result.stdout, new RegExp(`^Nicht geprüft: openai \\(HTTP 500: ${endpoint.replace(/[.]/g, '\\.')}\\)$`, 'm'));
+  assert.match(result.stdout, /^::error title=KI-Katalog-Check::openai: Modellliste .* – HTTP 500$/m);
+  // Abweichungen der übrigen Anbieter wie gewohnt, kein „Modell fehlt“ für die Modelle des gestörten Anbieters.
+  assert.deepEqual(deviationLines(result.stdout), ['Abweichung: anthropic | mock-claude | messages | Modell fehlt | alt: in der Modellliste | neu: fehlt']);
+  // Issue übergeben (Datei und Job-Ausgaben), bevor der Lauf rot endet; es nennt den nicht geprüften Anbieter.
+  const issue = readJson(out);
+  assert.match(issue.body, /\| anthropic \| mock-claude \| messages \| Modell fehlt \|/);
+  assert.match(issue.body, /Geprüfte Modelllisten: anthropic, openrouter\./);
+  assert.match(issue.body, /Nicht geprüft: openai \(HTTP 500: /);
+  const text = readFileSync(output, 'utf8');
+  assert.match(text, /^deviations=1$/m);
+  assert.match(text, /^issue_title=KI-Katalog-Check /m);
+  assert.ok(result.stdout.indexOf('würde öffnen:') < result.stdout.indexOf('::error title=KI-Katalog-Check::'), 'Fehler erst nach der Ausgabe des Issues');
+  assert.doesNotMatch(result.stdout + result.stderr + text, /fixture-key/);
+});
+
+// spec: AI-025 [M4]
+test('K08-N1: nicht erreichbarer Anbieter allein (Verbindung abgelehnt, keine Abweichung) → Exit 1, kein Issue, deviations=0', async t => {
+  const replay = await withReplay(t);
+  const probe = createServer();
+  await new Promise(r => probe.listen(0, '127.0.0.1', r));
+  const dead = `http://127.0.0.1:${probe.address().port}/openrouter/api/v1`;
+  await new Promise(r => probe.close(r));
+  const dir = tempDir(t);
+  const out = join(dir, 'issue.json');
+  const output = join(dir, 'output');
+  writeFileSync(output, '');
+  const result = await runCli(['--defaults', DEFAULTS, '--pricing', PRICING, '--issue-out', out], { ...KEYS, ...replay.env, AI_CATALOG_BASE_URL_OPENROUTER: dead, GITHUB_OUTPUT: output });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, new RegExp(`^Fehler: openrouter: Modellliste ${dead.replace(/[.]/g, '\\.')}/models – Verbindung abgelehnt$`, 'm'));
+  assert.match(result.stdout, /^Nicht geprüft: openrouter \(Verbindung abgelehnt: /m);
+  assert.deepEqual(deviationLines(result.stdout), [], 'kein „Modell fehlt“ für mock/text, mock/global-b, mock/global-c');
+  assert.match(result.stdout, /Keine Abweichung \(Prüftag .*\); kein Issue\./);
+  assert.equal(existsSync(out), false, 'kein Issue bei bloßer Störung');
+  assert.equal(readFileSync(output, 'utf8'), 'deviations=0\n');
+  assert.deepEqual(replay.log.map(r => r.path), ['/openai/v1/models', '/anthropic/v1/models']);
+});
+
+// spec: AI-025 [M4]
+test('K08-N1: Fehler der Konfiguration (Basis-URL) bricht sofort ab, ohne Request', async () => {
+  let calls = 0;
   await assert.rejects(
-    runCheck({ defaults: readJson(DEFAULTS), pricing: readJson(PRICING), today: parseDay(today), env: { ...KEYS, AI_CATALOG_BASE_URL_OPENAI: 'http://127.0.0.1:9/openai/v1', AI_CATALOG_BASE_URL_ANTHROPIC: 'http://127.0.0.1:9/a', AI_CATALOG_BASE_URL_OPENROUTER: 'http://127.0.0.1:9/o' }, fetchImpl, log: () => {} }),
-    /Modellliste http:\/\/127\.0\.0\.1:9\/\S+ antwortet mit HTTP 401/,
+    runCheck({ defaults: readJson(DEFAULTS), pricing: readJson(PRICING), today: parseDay(today), env: { ...KEYS, AI_CATALOG_BASE_URL_OPENAI: 'http://example.com/v1' }, fetchImpl: async () => { calls += 1; }, log: () => {}, logError: () => {} }),
+    /AI_CATALOG_BASE_URL_OPENAI: nur https oder Loopback/,
   );
+  assert.equal(calls, 0);
 });
 
 // spec: AI-025 [M4]
@@ -343,6 +432,8 @@ test('Workflow: wöchentlich geplant plus workflow_dispatch, Rechte minimal, Sec
   // Nur der Job `issue` darf Issues schreiben; er bekommt keine Anbieter-Secrets und checkt nichts aus.
   assert.equal(text.match(/issues: write/g).length, 1);
   assert.match(job('issue'), /\n    needs: check\n/);
+  // K08-N1: Issue auch bei rotem Check-Job (Anbieter gestört), aber nur mit Abweichungen und nicht nach Abbruch.
+  assert.match(job('issue'), /\n    if: \$\{\{ !cancelled\(\) && needs\.check\.outputs\.deviations != '' && needs\.check\.outputs\.deviations != '0' \}\}\n/);
   assert.match(job('issue'), /\n    permissions:\n      issues: write\n/);
   assert.doesNotMatch(job('issue'), /secrets\.|actions\/checkout/);
   assert.match(job('issue'), /run: gh issue create --title "\$ISSUE_TITLE" --body "\$ISSUE_BODY"/);

@@ -25,6 +25,7 @@ export function recordedOn() {
 export async function startReplay() {
   const lists = Object.fromEntries(Object.keys(PATHS).map(p => [p, recordedList(p)]));
   const log = [];
+  const status = {};
   const server = createServer((req, res) => {
     const path = new URL(req.url, 'http://127.0.0.1').pathname;
     if (path === '/__mock/log') {
@@ -38,6 +39,11 @@ export async function startReplay() {
     if (!provider || req.method !== 'GET') {
       res.writeHead(404, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: { type: 'not_found', message: 'Unknown AI endpoint' } }));
+      return;
+    }
+    if (status[provider]) {
+      res.writeHead(status[provider], { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { type: 'mock_error', message: `status ${status[provider]}` } }));
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -56,6 +62,10 @@ export async function startReplay() {
     },
     setModels(provider, body) {
       lists[provider] = body;
+    },
+    /** Antwortet für diesen Anbieter mit dem HTTP-Status (Fehlerszenario). */
+    setStatus(provider, code) {
+      status[provider] = code;
     },
     close: () => new Promise(resolve => server.close(resolve)),
   };

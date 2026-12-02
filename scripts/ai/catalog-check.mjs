@@ -17,6 +17,14 @@
 // Ohne Secret wird der Anbieter übersprungen; ohne jedes Secret endet der Lauf erfolgreich mit Hinweis und sendet keinen
 // Request. Werte werden nie ausgegeben.
 //
+// Fehler eines Anbieters (Festlegung des Orchestrators 02.12.2026, K08-N1): Jede Fehlermeldung nennt Anbieter, Endpunkt
+// (ohne Schlüssel und ohne Abfrageparameter) und die Art des Fehlers (Timeout, Verbindung abgelehnt, sonstiger
+// Verbindungsfehler, HTTP-Status, Antwort ohne JSON). Ein Anbieter, der nicht antwortet, bricht die Prüfung der anderen
+// nicht ab: Er erscheint als „Nicht geprüft: <Anbieter> (<Grund>)“, die Abweichungen der übrigen Anbieter werden wie
+// gewohnt gemeldet und als Issue übergeben. Der Lauf endet dann mit Exit-Code 1, aber erst nach der Ausgabe und nach
+// der Übergabe des Issues. Ein nicht erreichbarer Anbieter allein (ohne Abweichungen) ergibt kein Issue. Für einen
+// gestörten Anbieter wird nie „Modell fehlt“ gemeldet. Fehler der Konfiguration (Basis-URL, Dateien) brechen sofort ab.
+//
 // Aufruf: node scripts/ai/catalog-check.mjs [--today YYYY-MM-DD] [--defaults <datei>] [--pricing <datei>] [--issue-out <datei>]
 // Feste Testuhr: `--today` oder AI_CATALOG_TODAY. Basis-URLs für Tests gegen den ai-mock: AI_CATALOG_BASE_URL_<ANBIETER>
 // (nur https oder Loopback).
@@ -174,7 +182,30 @@ export function baseUrl(provider, env) {
   return override.replace(/\/+$/, '');
 }
 
-/** Lädt die Modellliste eines Anbieters (Anthropic seitenweise). */
+/** Frist je Request an eine Modellliste. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Fehler beim Abruf der Modellliste eines Anbieters: `provider`, `endpoint` (ohne Abfrageparameter), `reason`. */
+export class ProviderError extends Error {
+  constructor(provider, endpoint, reason) {
+    super(`${provider}: Modellliste ${endpoint} – ${reason}`);
+    this.provider = provider;
+    this.endpoint = endpoint;
+    this.reason = reason;
+  }
+}
+
+/** Art eines Netzwerkfehlers von `fetch` in Worten (Node: `TimeoutError`/`AbortError`, `TypeError` mit `cause.code`). */
+export function failureReason(error) {
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return `Timeout (keine Antwort binnen ${REQUEST_TIMEOUT_MS / 1000} s)`;
+  const code = error?.cause?.code ?? error?.code;
+  if (code === 'ECONNREFUSED') return 'Verbindung abgelehnt';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `Host nicht gefunden (${code})`;
+  if (typeof code === 'string') return `Verbindungsfehler (${code})`;
+  return 'Verbindungsfehler';
+}
+
+/** Lädt die Modellliste eines Anbieters (Anthropic seitenweise). Fehler des Anbieters als {@link ProviderError}. */
 export async function fetchModelList(provider, { key, env, fetchImpl = fetch }) {
   const config = PROVIDERS[provider];
   const base = baseUrl(provider, env);
@@ -186,9 +217,20 @@ export async function fetchModelList(provider, { key, env, fetchImpl = fetch }) 
       url.searchParams.set('limit', '1000');
       if (after) url.searchParams.set('after_id', after);
     }
-    const response = await fetchImpl(url, { headers: { accept: 'application/json', ...config.headers(key) }, signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw new Error(`${provider}: Modellliste ${url.origin}${url.pathname} antwortet mit HTTP ${response.status}`);
-    const body = await response.json();
+    const endpoint = `${url.origin}${url.pathname}`;
+    let response;
+    let body;
+    try {
+      response = await fetchImpl(url, { headers: { accept: 'application/json', ...config.headers(key) }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    } catch (error) {
+      throw new ProviderError(provider, endpoint, failureReason(error));
+    }
+    if (!response.ok) throw new ProviderError(provider, endpoint, `HTTP ${response.status}`);
+    try {
+      body = await response.json();
+    } catch (error) {
+      throw new ProviderError(provider, endpoint, error?.name === 'SyntaxError' ? 'Antwort ist kein JSON' : failureReason(error));
+    }
     items.push(...(Array.isArray(body?.data) ? body.data : []));
     if (provider !== 'anthropic' || body?.has_more !== true || typeof body?.last_id !== 'string') break;
     after = body.last_id;
@@ -196,8 +238,11 @@ export async function fetchModelList(provider, { key, env, fetchImpl = fetch }) 
   return normalizeModelList(provider, { data: items });
 }
 
-/** Ein Prüflauf. Ergebnis: `{ deviations, checked, skipped, requests, issue }`; ohne Secrets kein Request. */
-export async function runCheck({ defaults, pricing, today, env, fetchImpl = fetch, log = console.log }) {
+/**
+ * Ein Prüflauf. Ergebnis: `{ deviations, checked, skipped, failed, requests, issue }`; ohne Secrets kein Request.
+ * `failed`: Anbieter, deren Modellliste nicht abrufbar war (`ProviderError`); sie stehen auch in `skipped`.
+ */
+export async function runCheck({ defaults, pricing, today, env, fetchImpl = fetch, log = console.log, logError = console.error }) {
   const refs = defaultModelRefs(defaults);
   const prices = pricing?.prices ?? [];
   const needed = [...new Set([...refs.map(r => r.provider), ...prices.filter(p => PROVIDERS[p.provider]?.prices).map(p => p.provider)])];
@@ -209,7 +254,7 @@ export async function runCheck({ defaults, pricing, today, env, fetchImpl = fetc
   if (withKey.length === 0) {
     const names = Object.values(PROVIDERS).map(p => p.secret).join(', ');
     log(`Hinweis: Keine Secrets für den KI-Katalog-Check gesetzt (${names}); Prüfung übersprungen, kein Request gesendet.`);
-    return { deviations: [], checked: [], skipped, requests: 0, issue: null };
+    return { deviations: [], checked: [], skipped, failed: [], requests: 0, issue: null };
   }
   const lists = new Map();
   let requests = 0;
@@ -217,15 +262,25 @@ export async function runCheck({ defaults, pricing, today, env, fetchImpl = fetc
     requests += 1;
     return fetchImpl(...args);
   };
+  const failed = [];
   for (const provider of withKey) {
-    lists.set(provider, await fetchModelList(provider, { key: env[PROVIDERS[provider].secret], env, fetchImpl: counting }));
-    log(`${provider}: Modellliste mit ${lists.get(provider).size} Modellen geladen.`);
+    baseUrl(provider, env); // Konfigurationsfehler brechen sofort ab
+    try {
+      lists.set(provider, await fetchModelList(provider, { key: env[PROVIDERS[provider].secret], env, fetchImpl: counting }));
+      log(`${provider}: Modellliste mit ${lists.get(provider).size} Modellen geladen.`);
+    } catch (error) {
+      if (!(error instanceof ProviderError)) throw error;
+      failed.push(error);
+      skipped.push(`${provider} (${error.reason}: ${error.endpoint})`);
+      logError(`Fehler: ${error.message}`);
+    }
   }
+  const checked = withKey.filter(p => lists.has(p));
   for (const entry of skipped) log(`Nicht geprüft: ${entry}`);
   const deviations = compareCatalog({ refs, prices, lists, today });
   const runUrl = env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` : undefined;
-  const issue = deviations.length ? issueText({ deviations, today, checked: withKey, skipped, runUrl }) : null;
-  return { deviations, checked: withKey, skipped, requests, issue };
+  const issue = deviations.length ? issueText({ deviations, today, checked, skipped, runUrl }) : null;
+  return { deviations, checked, skipped, failed, requests, issue };
 }
 
 function writeOutputs(file, outputs) {
@@ -252,15 +307,20 @@ async function main(argv, env) {
   if (result.issue) {
     console.log(`würde öffnen: ${result.issue.title}\n${result.issue.body}`);
     if (values['issue-out']) writeFileSync(resolve(values['issue-out']), `${JSON.stringify(result.issue, null, 2)}\n`);
-  } else if (result.checked.length) {
+  } else if (result.checked.length || result.failed.length) {
     console.log(`Keine Abweichung (Prüftag ${formatDay(today)}); kein Issue.`);
   }
   if (env.GITHUB_OUTPUT) {
     writeOutputs(env.GITHUB_OUTPUT, { deviations: result.deviations.length, ...(result.issue ? { issue_title: result.issue.title, issue_body: result.issue.body } : {}) });
   }
   if (env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(env.GITHUB_STEP_SUMMARY, result.issue ? `\n${result.issue.body}` : `\n**KI-Katalog-Check:** ${result.checked.length ? 'keine Abweichung' : 'übersprungen (keine Secrets), kein Request'}\n`);
+    const state = result.checked.length || result.failed.length ? 'keine Abweichung' : 'übersprungen (keine Secrets), kein Request';
+    appendFileSync(env.GITHUB_STEP_SUMMARY, result.issue ? `\n${result.issue.body}` : `\n**KI-Katalog-Check:** ${state}\n`);
+    for (const failure of result.failed) appendFileSync(env.GITHUB_STEP_SUMMARY, `\n**Nicht geprüft:** ${failure.message}\n`);
   }
+  // Erst nach Ausgabe und Übergabe des Issues: ein gestörter Anbieter macht den Lauf rot.
+  for (const failure of result.failed) if (actions) console.log(`::error title=KI-Katalog-Check::${failure.message}`);
+  if (result.failed.length) process.exitCode = 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
