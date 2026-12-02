@@ -2566,7 +2566,9 @@
    "crates/os-ai/src/adapters/shared.rs (nur `detailed_from_reply`)",
    "crates/os-ai/src/adapters/openai_responses/mod.rs (nur Fehlerzweig mit `from_failure`)",
    "crates/os-ai/src/tasks/suggest/run.rs (nur `Metered`: `retry_after` an den Limiter)",
-   "crates/os-testsite/src/mocks/ai/response.rs (nur Szenario `<status>-retry-after-<s>`)",
+   "crates/os-ai/src/limits/{mod,backoff}.rs (nur `retry_at`: HTTP-Datum gegen die Uhr des Limiters, Nacharbeit N1)",
+   "crates/os-ai/src/adapters/ollama/mod.rs (nur `send`: `Retry-After` weiterreichen, Nacharbeit N1)",
+   "crates/os-testsite/src/mocks/ai/response.rs (nur Szenarien `<status>-retry-after-<s>`, `<status>-retry-at-<unix-s>`, `<status>-retry-junk`)",
    "crates/os-ai/tests/suggest_retry_after.rs (neu)",
    "Abnahmetests (Testagent): crates/os-ai/tests/acceptance_retry_after.rs",
    "docs/plan/M4-reports/fix-suggest-retry-after.md"
