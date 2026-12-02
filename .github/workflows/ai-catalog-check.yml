@@ -20,7 +20,8 @@ on:
     - cron: '17 5 * * 1'
   workflow_dispatch:
   push:
-    branches: [main]
+    # int/**: der Job `tests` prüft Integrationsstände vor dem Merge nach main (Entscheidung des Nutzers vom 25.11.2026).
+    branches: [main, "int/**"]
     paths:
       - "scripts/ai/**"
       - "scripts/release/ai-data-age.mjs"
