@@ -82,4 +82,16 @@ fn list_catalog_names_no_ai_placeholder_with_the_switch_on() {
         assert!(!exports.iter().any(|e| e == name), "{name}");
     }
     assert!(exports.iter().any(|e| e == "AI Decisions:All Answers"));
+    // K4-106-N2: Element-Filter „H1“ und „Alt Text“ von „AI Suggestions“ ohne Funktion in 1.1.
+    let suggestions = tabs.iter().find(|t| t["name"] == "AI Suggestions").unwrap();
+    let filters: Vec<&str> = suggestions["filters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
+    for f in ["H1", "Alt Text"] {
+        assert!(!filters.contains(&f), "{f} in {filters:?}");
+    }
+    assert!(filters.contains(&"Titles") && filters.contains(&"Meta Descriptions"));
 }

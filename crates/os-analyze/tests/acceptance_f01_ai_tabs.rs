@@ -38,11 +38,10 @@ fn ai_tabs_are_registered_with_an_errors_filter() {
 fn ai_suggestions_tab_has_the_spec_filters() {
     let tabs = all();
     let tab = tabs.iter().find(|t| t.id == "AI Suggestions").unwrap();
+    // 05 UI-004, Nachtrag K4-106 (K4-106-N2): „H1“ und „Alt Text“ sind in 1.1 Platzhalter und nicht angeboten.
     for f in [
         "Titles",
         "Meta Descriptions",
-        "H1",
-        "Alt Text",
         "No Valid Suggestion",
         "Accepted",
         "Open",

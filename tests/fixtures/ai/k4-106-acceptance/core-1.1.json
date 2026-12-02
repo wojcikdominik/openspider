@@ -7,7 +7,7 @@
     },
     {
       "id": "AI Suggestions",
-      "filters": ["All", "Titles", "Meta Descriptions", "H1", "Alt Text", "No Valid Suggestion", "Accepted", "Open", "Rejected", "Errors"]
+      "filters": ["All", "Titles", "Meta Descriptions", "No Valid Suggestion", "Accepted", "Open", "Rejected", "Errors"]
     },
     {
       "id": "AI Search",
