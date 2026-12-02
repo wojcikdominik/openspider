@@ -1,8 +1,8 @@
 # fix-ai037-zeitbudget – Zeitbudget 08 AI-037 / PERF-004 (Befund Q11-01)
 
 Zweig `fix/ai037-zeitbudget` (Basis `main` `3e6547c7`), Worktree `openspider-wt/fix-ai037-zeitbudget`. Stand: **optimiert,
-App-Weg im Release-Profil 1,07–1,08 s (vorher 4,77–4,82 s)**. Offen: Einhängen des Release-Nachweises in die CI (Abschnitt
-„CI“ – der vorhandene Lasttest-Mechanismus passt nicht ohne Manifeständerung; Alternative zur Entscheidung).
+App-Weg im Release-Profil 1,07–1,08 s (vorher 4,77–4,82 s)**; Nachweis im Release-Profil über `scripts/ci/zeitbudget-release.sh`
+im Mini-Gate (Abschnitt „Nachweis im Mini-Gate“).
 
 ## Test (zuerst)
 
@@ -155,6 +155,28 @@ Lasttest-Schritt. Bitte entscheiden, ob und in welcher Form.
 
 `df -g /Volumes/osbuild`: vor dem Release-Bau 49 GB frei (> 45), `target/release` (3 GB) danach entfernt, 51 GB frei.
 
+## Nachweis im Mini-Gate (Entscheidung des Orchestrators 02.12.2026)
+
+Kein neuer Schritt in `ci.yml`, keine neue Abhängigkeit für `os-loadtest`: Laufzeitbudgets prüft das Gate auf dem Mac mini
+(Referenzhardware, Gate vor jedem Release; Nutzerentscheidung 25.11.2026). Dafür neu `scripts/ci/zeitbudget-release.sh`
+(ausführbar, Kopf und Stil wie `scripts/ci/zeitbudget.sh`, `set -euo pipefail`): führt die Zeitbudgets im Release-Profil aus –
+heute genau `cargo test --release --locked -p os-app --test ai037_zeitbudget -- zeitbudget:: --test-threads=1` –, seriell, Exit-Code
+des Tests als Exit-Code des Skripts; `--list` gibt nur die cargo-Argumente aus; weitere libtest-Argumente nach `--`. Der Kopf
+nennt Mini-Gate statt GitHub-CI und den Grund (07 PERF-004: Release-Build auf der Referenzhardware). Das Einhängen in das
+Gate-Skript des Mini macht der Orchestrator.
+
+**Aufteilung:** Der Nachweis der 3-s-Grenze im Release-Profil läuft im Mini-Gate über dieses Skript. In der GitHub-CI läuft der
+Korrektheitstest (`threshold_change_updates_columns_and_counts_of_100000_rows`) im Hauptlauf, und der Budgettest erscheint in der
+Dev-Zeitbudget-Spur (`scripts/ci/zeitbudget.sh`) als „Benchmark“ ignoriert.
+
+**Wächter geprüft:** `apps/desktop/src/ui/static/zeitbudget.test.ts` (nur Frontend-Testdateien) und `tests/release/workflows.test.mjs`
+(nur `.github/workflows/*.yml`) halten keine Skripte unter `scripts/ci/` fest – nichts nachgezogen.
+
+**Lauf über das Skript** (`ai037-rel`, Mini unter `heavy.lock`, 02.12. 07:04–07:11): vorher `df -g` 47 GB frei (zuvor eigene
+doppelte Debug-Programme mit `prune-dup-exes.py` entfernt, 7,7 GiB; kein cargo im Baum aktiv); `bash -n` 0; `--list` 0 (Ausgabe
+der Argumente); Skript **Exit 0** – Schwellwertänderung **1,079 s** (`config.set` 0,003 s, Spalten + erste Seite 0,069 s,
+Filterzähler 1,006 s), 1 bestanden. `target/release` (3 GB) danach entfernt, 103 GB frei.
+
 ## Läufe (vor der Entscheidung)
 
 | Lauf | Zeit (Mini) | Schritte | Ergebnis |
@@ -172,9 +194,10 @@ Lasttest-Schritt. Bitte entscheiden, ob und in welcher Form.
 | `crates/os-analyze/src/views/facts.rs` | geändert (Signatur der Tab-Stücke ohne `ai.thresholds`) |
 | `crates/os-analyze/src/tabs/ai_decisions.rs` | geändert (direkter Leseweg, `stored_once`; Gleichheitstests) |
 | `docs/spec/08-ai.md` | ein Satz am Kriterium AI-037 (Auftrag des Orchestrators) |
-| `.github/workflows/ci.yml`, `crates/os-loadtest/**`, `scripts/ci/**` | nicht geändert (siehe CI) |
+| `scripts/ci/zeitbudget-release.sh` | neu (Zeitbudgets im Release-Profil, Mini-Gate) |
+| `.github/workflows/ci.yml`, `crates/os-loadtest/**`, übrige `scripts/ci/**` | nicht geändert |
 | `docs/plan/M4-reports/fix-ai037-zeitbudget.md` | neu (Bericht) |
 
-**PAKET OFFEN** – Zeitbudget erfüllt (Release 1,07–1,08 s < 3 s), Gleichheitstests und D02a-Abnahmetests grün; offen ist nur
-das Einhängen des Release-Nachweises in die CI: der Lasttest-Mechanismus passt ohne Manifeständerung nicht, die Alternative
-(Abschnitt „CI“) wartet auf die Entscheidung.
+**PAKET FERTIG** – Zeitbudget AI-037 im Release-Profil erfüllt (1,07–1,08 s, über das Skript 1,079 s, Grenze 3 s unverändert),
+Ergebnisse unverändert (Gleichheitstests, D02a-Tests und -Abnahmetests grün), Nachweis im Mini-Gate über
+`scripts/ci/zeitbudget-release.sh`.
