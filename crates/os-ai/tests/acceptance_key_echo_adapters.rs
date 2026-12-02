@@ -809,25 +809,25 @@ async fn observe(target: Target) {
 
 // Beobachtung (außerhalb der Spec): Base64, Schreibweise, Teilstücke unter 8 Zeichen, zerlegte Stücke; Antworttext.
 #[tokio::test]
-#[ignore = "Beobachtung außerhalb der Spec (K4-102 nennt diese Formen nicht); Lauf mit --ignored"]
+#[ignore = "Klärung K4-102: Beobachtung außerhalb der Spec (diese Formen nennt K4-102 nicht); Lauf mit --ignored"]
 async fn beobachtung_anthropic() {
     observe(Target::Anthropic).await;
 }
 
 #[tokio::test]
-#[ignore = "Beobachtung außerhalb der Spec (K4-102 nennt diese Formen nicht); Lauf mit --ignored"]
+#[ignore = "Klärung K4-102: Beobachtung außerhalb der Spec (diese Formen nennt K4-102 nicht); Lauf mit --ignored"]
 async fn beobachtung_openrouter() {
     observe(Target::OpenRouter).await;
 }
 
 #[tokio::test]
-#[ignore = "Beobachtung außerhalb der Spec (K4-102 nennt diese Formen nicht); Lauf mit --ignored"]
+#[ignore = "Klärung K4-102: Beobachtung außerhalb der Spec (diese Formen nennt K4-102 nicht); Lauf mit --ignored"]
 async fn beobachtung_openai_responses() {
     observe(Target::Responses).await;
 }
 
 #[tokio::test]
-#[ignore = "Beobachtung außerhalb der Spec (K4-102 nennt diese Formen nicht); Lauf mit --ignored"]
+#[ignore = "Klärung K4-102: Beobachtung außerhalb der Spec (diese Formen nennt K4-102 nicht); Lauf mit --ignored"]
 async fn beobachtung_openai_decisions() {
     observe(Target::Decisions).await;
 }

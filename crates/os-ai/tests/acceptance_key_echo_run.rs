@@ -400,7 +400,7 @@ async fn k4_54_403_beendet_den_lauf_nicht() {
 // Kontingent-Kriterium in AI-020 „gleichzeitige Anfragen = 1“). Mit der Standardeinstellung (4 gleichzeitige Anfragen)
 // wird gemessen, wie viele Requests vor dem Ende hinausgehen.
 #[tokio::test]
-#[ignore = "Unklarheit U-2 (gleichzeitige Anfragen bei K4-54); Lauf mit --ignored"]
+#[ignore = "Klärung K4-54: gleichzeitige Anfragen (Unklarheit U-2 der Abnahme); Lauf mit --ignored"]
 async fn beobachtung_k4_54_mit_vier_gleichzeitigen_anfragen() {
     let mock = Mock::start().await;
     let echo = Echo::start().await;
