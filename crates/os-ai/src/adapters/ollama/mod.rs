@@ -34,8 +34,8 @@ pub use crate::adapters::anthropic::shared::{image_input, AdapterReply};
 use crate::cost::{PriceSource, Rates};
 use crate::embeddings::{EmbedFuture, EmbeddingBatchReply, EmbeddingProvider};
 use crate::limits::{
-    AttemptFailure, BreakerEffect, Execution, FinalError, Limiter, ProviderLimits, RequestSpec,
-    TransportCause,
+    parse_retry_after_parts, AttemptFailure, BreakerEffect, Execution, FinalError, Limiter,
+    ProviderLimits, RequestSpec, TransportCause,
 };
 use crate::provider::{
     AiProvider, Capabilities, CapabilitySource, Input, Model, ProviderError, ProviderFuture,
@@ -622,11 +622,19 @@ impl OllamaAdapter {
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {
             let body = parsed.unwrap_or(Value::Null);
-            return Err(http_failure(
+            // INTEG-005 (Entscheidung 02.12.2026, Abnahme K08-Retry B-1): `Retry-After` gilt auch für den lokalen Server;
+            // ein HTTP-Datum rechnet der Limiter gegen seine Uhr um.
+            let (after, at) = headers
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .map_or((None, None), parse_retry_after_parts);
+            let mut failure = http_failure(
                 status.as_u16(),
                 self.hide_credentials(&error_message(&body, status)),
-                None,
-            ));
+                after,
+            );
+            failure.retry_at = at;
+            return Err(failure);
         }
         let body = match parsed {
             Ok(body) => body,

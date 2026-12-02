@@ -325,6 +325,8 @@ pub struct ExecutionDetails {
     /// Vom Adapter gelesener `Retry-After` einer Fehlerantwort (INTEG-005: Vorrang vor dem Backoff, auch bei 5xx und
     /// 529; Q11-02). [`ProviderError`] trägt ihn nur für 429.
     pub retry_after: Option<std::time::Duration>,
+    /// `Retry-After` als HTTP-Datum (Unix-Millisekunden), vom Limiter gegen seine Uhr ausgewertet (K08-Retry N1).
+    pub retry_at: Option<i64>,
 }
 
 impl ExecutionDetails {
@@ -334,6 +336,7 @@ impl ExecutionDetails {
             provider_request_id: failure.provider_request_id.clone(),
             http_status: failure.http_status,
             retry_after: failure.retry_after,
+            retry_at: failure.retry_at,
             ..Self::default()
         }
     }

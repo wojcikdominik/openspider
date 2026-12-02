@@ -210,6 +210,7 @@ pub(crate) fn detailed_from_reply(
                     .flatten(),
                 http_status: Some(reply.http_status),
                 retry_after: None,
+                retry_at: None,
             };
             DetailedResult {
                 result: reply.into_response(schema),

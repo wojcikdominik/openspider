@@ -503,6 +503,7 @@ impl AiProvider for OpenAiResponses {
                 refusal_reason: reply.refusal_text(),
                 http_status: Some(reply.http_status),
                 retry_after: None,
+                retry_at: None,
             };
             let content = match &reply.output {
                 ResponsesOutput::Refusal(_) => Ok((None, true)),

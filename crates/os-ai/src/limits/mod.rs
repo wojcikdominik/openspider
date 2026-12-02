@@ -21,7 +21,8 @@ use os_model::ai::AiStatus;
 use os_model::config::{AiAppSettings, ProviderEndpoint};
 
 pub use backoff::{
-    parse_http_date, parse_retry_after, BackoffPolicy, FixedJitter, JitterSource, RandomJitter,
+    parse_http_date, parse_retry_after, parse_retry_after_parts, wait_until, BackoffPolicy,
+    FixedJitter, JitterSource, RandomJitter,
 };
 pub use clock::{LimitClock, TokioClock};
 pub use headers::{RateLimitSnapshot, TokenRounding};
@@ -124,6 +125,9 @@ pub struct AttemptFailure {
     pub error_code: Option<String>,
     /// `Retry-After` der Antwort; hat Vorrang vor dem Backoff (INTEG-005).
     pub retry_after: Option<Duration>,
+    /// `Retry-After` als HTTP-Datum (Unix-Millisekunden), wenn der Adapter es nicht selbst umrechnet: Der Limiter wartet
+    /// bis dahin nach seiner Uhr (K08-Retry N1). `retry_after` geht vor.
+    pub retry_at: Option<i64>,
     /// Anbieter-Request-ID der Fehlerantwort (AI-001, Nachtrag 24.11.2026, Q00-N2; Supportfälle); `None` ohne Antwort
     /// oder wenn der Anbieter keine meldet (M4-K09, Befund B1).
     pub provider_request_id: Option<String>,
@@ -140,6 +144,7 @@ impl AttemptFailure {
             http_status: None,
             error_code: None,
             retry_after: None,
+            retry_at: None,
             provider_request_id: None,
         }
     }
@@ -219,6 +224,7 @@ impl From<ProviderError> for AttemptFailure {
             http_status: None,
             error_code: None,
             retry_after,
+            retry_at: None,
             provider_request_id: None,
         }
     }
@@ -855,7 +861,12 @@ impl Limiter {
             let timeout_cap_reached =
                 is_timeout && spec.kind == RequestKind::ImageGeneration && timeouts > 1;
             if failure.is_transient() && number <= self.config.max_retries && !timeout_cap_reached {
-                let delay = match failure.retry_after {
+                let header = failure.retry_after.or_else(|| {
+                    failure
+                        .retry_at
+                        .map(|at| wait_until(at, self.clock.wall_unix_millis()))
+                });
+                let delay = match header {
                     Some(retry_after) => {
                         self.set_provider_pause(&spec.provider, retry_after);
                         retry_after
