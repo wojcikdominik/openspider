@@ -184,124 +184,134 @@ fn count(counts: &Value, filter: &str) -> u64 {
         .unwrap_or_else(|| panic!("Zähler {filter}: {counts}"))
 }
 
-/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
-/// (`scripts/ci/zeitbudget.sh -p os-app`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
+/// Ergebnis eines Durchgangs: Dauer vom Absenden von `config.set` bis Spalten, erste Seite und Filterzähler stehen.
+struct Outcome {
+    elapsed: Duration,
+}
+
+/// Fixture, App, Stand vor der Änderung, dann die gemessene Schwellwertänderung samt Prüfung der Ergebnisse (Zähler
+/// 50.000 → 64.000, 100 Zeilen, ai-mock 0 Requests).
+async fn scenario() -> Outcome {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ai037.ospider");
+    let cfg = config();
+    let t = Instant::now();
+    synthetic(&path, &cfg);
+    eprintln!(
+        "AI037 Fixture: {N} URLs, {} Antworten in {:.3} s",
+        3 * N,
+        t.elapsed().as_secs_f64()
+    );
+
+    let mock = AiMock::fixtures().unwrap();
+    let server = MockServer::start(mock.registrations()).await.unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut s = os_model::settings::AppSettings::load(&home).unwrap_or_default();
+    s.ai_app.preview_enabled = true;
+    s.ai_app.provider_endpoints.insert(
+        "openai".into(),
+        os_model::config::ProviderEndpoint {
+            base_url: Some(format!("http://{}/openai/v1", server.addr())),
+            ..Default::default()
+        },
+    );
+    s.save(&home).unwrap();
+    let app = App::new(AppConfig::new(&home)).unwrap();
+    let key = CrawlKey("ai037".into());
+    app.register_crawl(key.clone(), path.clone());
+    app.sessions().set_current(
+        WindowId("main".into()),
+        SessionInfo {
+            key,
+            path: path.clone(),
+            config: Arc::new(cfg.clone()),
+            state: CrawlState::Completed,
+            writable: true,
+            engine: None,
+        },
+    );
+
+    // Stand vor der Änderung (die Oberfläche zeigt den Tab bereits).
+    let t = Instant::now();
+    let (_, before) = refresh(&app).await;
+    eprintln!("AI037 vorher (kalt): {:.3} s", t.elapsed().as_secs_f64());
+    let true_before = count(&before, "Q Pred: True");
+    assert_eq!(true_before, 50_000);
+
+    let dto = call(&app, "config.get", Value::Null).await;
+    let mut changed: CrawlConfig = serde_json::from_value(dto["config"].clone()).unwrap();
+    changed.ai.thresholds.insert(
+        "q-pred".into(),
+        QuestionThresholds {
+            true_at: Some(0.36),
+            ..Default::default()
+        },
+    );
+    let dto = serde_json::to_value(CrawlConfigDto {
+        schema_version: changed.schema_version,
+        generator: changed.generator.clone(),
+        config: serde_json::to_value(&changed).unwrap(),
+    })
+    .unwrap();
+
+    let start = Instant::now();
+    call(&app, "config.set", dto).await;
+    let t_set = start.elapsed();
+    let (rows, after) = refresh(&app).await;
+    let elapsed = start.elapsed();
+    eprintln!(
+        "AI037 Schwellwertänderung: config.set {:.3} s, gesamt bis Spalten + erste Seite + Filterzähler {:.3} s",
+        t_set.as_secs_f64(),
+        elapsed.as_secs_f64()
+    );
+
+    assert_eq!(count(&after, "Q Pred: True"), 64_000, "neuer Stand");
+    assert!(
+        rows["cells"].as_array().is_some_and(|c| c.len() == 100),
+        "{rows}"
+    );
+    assert_eq!(
+        mock.requests()
+            .iter()
+            .filter(|r| !r.path.starts_with("/__mock"))
+            .count(),
+        0,
+        "kein Request"
+    );
+    Outcome { elapsed }
+}
+
+// spec: AI-037 [M4]
+// 08 AI-037: Ergebnis einer Schwellwertänderung bei 100.000 Zeilen über den Weg der App – Spalten und Filterzähler des neuen
+// Stands, kein Request (Mock-Zähler unverändert). Ohne Zeitgrenze; die Grenze prüft das Zeitbudget unten im Release-Profil.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn threshold_change_updates_columns_and_counts_of_100000_rows() {
+    let outcome = scenario().await;
+    eprintln!(
+        "AI037 Ergebnis geprüft ({:.3} s)",
+        outcome.elapsed.as_secs_f64()
+    );
+}
+
+/// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last; der Hauptlauf überspringt sie mit
+/// `--skip zeitbudget::`. Dieses Budget gilt im Release-Profil (07, Vorbemerkung: Zeitbudgets im Release-Build auf der
+/// Referenzhardware; Entscheidung des Orchestrators 02.12.2026) und ist im Dev-Profil ein Benchmark.
 mod zeitbudget {
     use super::*;
 
     // spec: AI-037 [M4]
     // spec: PERF-004
     // 08 AI-037: Eine Schwellwertänderung aktualisiert Spalten und Filterzähler bei 100.000 Zeilen in < 3 s ohne Request
-    // (Mock-Zähler unverändert). Gemessen vom Absenden von `config.set` bis die Oberfläche Spalten, erste Seite und
-    // Filterzähler des neuen Stands hat.
+    // (Mock-Zähler unverändert). Gemessen wird der Weg der App von `config.set` bis zu aktualisierten Spalten der sichtbaren
+    // Seite und allen Filterzählern, im Release-Profil (07 PERF-004).
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "Benchmark: Zeitbudget AI-037 gilt im Release-Profil (07 PERF-004)"
+    )]
     async fn threshold_change_updates_columns_and_counts_of_100000_rows_within_3_s() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("ai037.ospider");
-        let cfg = config();
-        let t = Instant::now();
-        synthetic(&path, &cfg);
-        eprintln!(
-            "AI037 Fixture: {N} URLs, {} Antworten in {:.3} s",
-            3 * N,
-            t.elapsed().as_secs_f64()
-        );
-
-        let mock = AiMock::fixtures().unwrap();
-        let server = MockServer::start(mock.registrations()).await.unwrap();
-        let home = dir.path().join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        let mut s = os_model::settings::AppSettings::load(&home).unwrap_or_default();
-        s.ai_app.preview_enabled = true;
-        s.ai_app.provider_endpoints.insert(
-            "openai".into(),
-            os_model::config::ProviderEndpoint {
-                base_url: Some(format!("http://{}/openai/v1", server.addr())),
-                ..Default::default()
-            },
-        );
-        s.save(&home).unwrap();
-        let app = App::new(AppConfig::new(&home)).unwrap();
-        let key = CrawlKey("ai037".into());
-        app.register_crawl(key.clone(), path.clone());
-        app.sessions().set_current(
-            WindowId("main".into()),
-            SessionInfo {
-                key,
-                path: path.clone(),
-                config: Arc::new(cfg.clone()),
-                state: CrawlState::Completed,
-                writable: true,
-                engine: None,
-            },
-        );
-
-        // Stand vor der Änderung (die Oberfläche zeigt den Tab bereits).
-        let t = Instant::now();
-        let (_, before) = refresh(&app).await;
-        eprintln!("AI037 vorher (kalt): {:.3} s", t.elapsed().as_secs_f64());
-        let true_before = count(&before, "Q Pred: True");
-        assert_eq!(true_before, 50_000);
-
-        let dto = call(&app, "config.get", Value::Null).await;
-        let mut changed: CrawlConfig = serde_json::from_value(dto["config"].clone()).unwrap();
-        changed.ai.thresholds.insert(
-            "q-pred".into(),
-            QuestionThresholds {
-                true_at: Some(0.36),
-                ..Default::default()
-            },
-        );
-        let dto = serde_json::to_value(CrawlConfigDto {
-            schema_version: changed.schema_version,
-            generator: changed.generator.clone(),
-            config: serde_json::to_value(&changed).unwrap(),
-        })
-        .unwrap();
-
-        let start = Instant::now();
-        call(&app, "config.set", dto).await;
-        let t_set = start.elapsed();
-        let (rows, after) = refresh(&app).await;
-        let elapsed = start.elapsed();
-        eprintln!(
-            "AI037 Schwellwertänderung: config.set {:.3} s, gesamt bis Spalten + erste Seite + Filterzähler {:.3} s",
-            t_set.as_secs_f64(),
-            elapsed.as_secs_f64()
-        );
-
-        // Lesart „nur Tab AI Decisions“ (Kern, ohne Oberfläche): Zähler der Filter dieses Tabs und erste Seite.
-        {
-            let file = os_store::CrawlFile::open(&path, os_store::OpenMode::ReadOnly).unwrap();
-            let t = Instant::now();
-            let mut tabs = os_analyze::tabs::configured_for_switch(&changed, Some(&file), true);
-            tabs.retain(|d| d.id == TAB);
-            let n = os_analyze::views::filter_counts_in(&tabs, &file, &changed)
-                .unwrap()
-                .len();
-            let t_counts = t.elapsed();
-            let mut q = os_analyze::views::ViewQuery::new(TAB, "All");
-            q.limit = 100;
-            os_analyze::views::query_view_in(&tabs, &file, &changed, &q).unwrap();
-            eprintln!(
-                "AI037 Lesart nur Tab: {n} Filterzähler {:.3} s, mit erster Seite {:.3} s",
-                t_counts.as_secs_f64(),
-                t.elapsed().as_secs_f64()
-            );
-        }
-        assert_eq!(count(&after, "Q Pred: True"), 64_000, "neuer Stand");
-        assert!(
-            rows["cells"].as_array().is_some_and(|c| c.len() == 100),
-            "{rows}"
-        );
-        assert_eq!(
-            mock.requests()
-                .iter()
-                .filter(|r| !r.path.starts_with("/__mock"))
-                .count(),
-            0,
-            "kein Request"
-        );
+        let Outcome { elapsed } = scenario().await;
         assert!(
             elapsed < BUDGET,
             "Schwellwertänderung bei {N} Zeilen dauerte {:.3} s (Grenze {:.0} s)",
