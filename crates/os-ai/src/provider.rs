@@ -322,6 +322,21 @@ pub struct ExecutionDetails {
     pub refusal_reason: Option<String>,
     /// HTTP-Status der Antwort, falls bekannt.
     pub http_status: Option<u16>,
+    /// Vom Adapter gelesener `Retry-After` einer Fehlerantwort (INTEG-005: Vorrang vor dem Backoff, auch bei 5xx und
+    /// 529; Q11-02). [`ProviderError`] trägt ihn nur für 429.
+    pub retry_after: Option<std::time::Duration>,
+}
+
+impl ExecutionDetails {
+    /// Angaben eines fehlgeschlagenen Versuchs: Request-ID, HTTP-Status und `Retry-After` des Adapters.
+    pub fn from_failure(failure: &crate::limits::AttemptFailure) -> Self {
+        Self {
+            provider_request_id: failure.provider_request_id.clone(),
+            http_status: failure.http_status,
+            retry_after: failure.retry_after,
+            ..Self::default()
+        }
+    }
 }
 
 /// Ergebnis von [`AiProvider::execute_detailed`].
