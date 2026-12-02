@@ -68,6 +68,31 @@ pub(super) async fn scenario(
             .insert("retry-after", seconds.to_string().parse().unwrap());
         return Some(r);
     }
+    // K08-Retry N1 (OS-Festlegung für den Test): `<status>-retry-at-<unix-s>` sendet `retry-after` als HTTP-Datum (IMF-fixdate),
+    // `<status>-retry-junk` einen nicht lesbaren Wert.
+    let dated = scenario.split_once("-retry-at-").and_then(|(code, at)| {
+        Some((
+            code.parse::<u16>().ok()?,
+            imf_fixdate(at.parse::<i64>().ok()?),
+        ))
+    });
+    let junk = scenario
+        .strip_suffix("-retry-junk")
+        .and_then(|code| Some((code.parse::<u16>().ok()?, "soon".to_string())));
+    if let Some((status, value)) = dated
+        .or(junk)
+        .filter(|(code, _)| matches!(code, 429 | 500 | 502 | 503 | 504 | 529))
+    {
+        let kind = match status {
+            429 => "rate_limit_error",
+            529 => "overloaded_error",
+            _ => "api_error",
+        };
+        let mut r = error(provider, status, kind, "Temporary error", None);
+        r.headers_mut()
+            .insert("retry-after", value.parse().unwrap());
+        return Some(r);
+    }
     let (status, kind, message, metadata, retry) = match scenario {
         "401" | "4xx" | "error" => (
             401,
@@ -195,6 +220,34 @@ pub(super) async fn scenario(
     }
     Some(r)
 }
+/// Unix-Sekunden als HTTP-Datum (IMF-fixdate, RFC 9110), z. B. `Mon, 07 Dec 2026 10:00:08 GMT`.
+fn imf_fixdate(unix: i64) -> String {
+    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let days = unix.div_euclid(86_400);
+    let rem = unix.rem_euclid(86_400);
+    // Kalenderdatum aus Tagen seit 1970-01-01 (Algorithmus `civil_from_days`).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{}, {day:02} {} {year} {:02}:{:02}:{:02} GMT",
+        DAYS[days.rem_euclid(7) as usize],
+        MONTHS[(month - 1) as usize],
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
 pub(super) fn models(provider: &str, host: &str) -> Value {
     match provider {
         "anthropic" => {
