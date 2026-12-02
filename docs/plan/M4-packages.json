@@ -952,10 +952,13 @@
    "scripts/release/ai-data-age.mjs (neu)",
    ".github/workflows/release.yml (nur Aufruf des Release-Checks im prepare-Job; Ausnahme zu E2, Nutzerentscheidung E-4 vom 21.11.2026)",
    "tests/release/ai-data-age.test.mjs (neu)",
-   "tests/ai-catalog/** (neu, Tests des CI-Checks gegen ai-mock)"
+   "tests/ai-catalog/** (neu, Tests des CI-Checks gegen ai-mock)",
+   "scripts/ai/catalog-data.mjs (neu; ausdrücklich, schon von `scripts/ai/**` gedeckt)",
+   "Abnahmetests (Testagent): tests/acceptance/k08-*.test.mjs, tests/fixtures/ai/k08-acceptance/**",
+   "docs/plan/M4-reports/{k08,k08-retry-tests}.md"
   ],
   "release": "1.1",
-  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E13), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). AI-025 (Nachtrag 21.11.2026 zu AI-010/AI-011, E-4): (1) wöchentlicher geplanter CI-Lauf prüft jedes Standardmodell aus resources/ai/task-defaults.json gegen die Modellliste des Anbieters und die Preise aus resources/ai/pricing.json gegen die Anbieterangaben, öffnet bei Abweichung ein Issue; API-Schlüssel nur als Repository-Secrets, die der Nutzer anlegt (Namen im Bericht nennen, nie Werte lesen oder ausgeben); ohne Secrets grün mit Hinweis (M3 D14); Tests nur gegen ai-mock. (2) Release-Check im prepare-Job von release.yml: Abbruch bei verified_at älter als 120 Tage. Kein Katalog-Nachladen in der App. Preise von Anbietern ohne maschinenlesbare Preise: nur Existenzprüfung bis Klärung K4-21. Kein Push; die geplante Ausführung wird erst nach dem Merge aktiv."
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E13), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). AI-025 (Nachtrag 21.11.2026 zu AI-010/AI-011, E-4): (1) wöchentlicher geplanter CI-Lauf prüft jedes Standardmodell aus resources/ai/task-defaults.json gegen die Modellliste des Anbieters und die Preise aus resources/ai/pricing.json gegen die Anbieterangaben, öffnet bei Abweichung ein Issue; API-Schlüssel nur als Repository-Secrets, die der Nutzer anlegt (Namen im Bericht nennen, nie Werte lesen oder ausgeben); ohne Secrets grün mit Hinweis (M3 D14); Tests nur gegen ai-mock. (2) Release-Check im prepare-Job von release.yml: Abbruch bei verified_at älter als 120 Tage. Kein Katalog-Nachladen in der App. Preise von Anbietern ohne maschinenlesbare Preise: nur Existenzprüfung bis Klärung K4-21. Kein Push; die geplante Ausführung wird erst nach dem Merge aktiv. Nachtrag 02.12.2026 (Planpflege `plan/w6k`; Befund Q11-03 der Abnahme-Messung): Gebaut im Zweig `ai/k08` (Bericht `docs/plan/M4-reports/k08.md`, PAKET FERTIG, mit Nacharbeit K08-N1: Anbieterfehler mit Anbieter/Endpunkt/Art, gestörter Anbieter bricht die übrigen nicht ab, Issue trotz rotem Check); unabhängige Abnahme `acc/k08-retry` (Bericht `k08-retry-tests.md`, Teil A): „abgenommen mit Befunden“ A-1/A-2 (Meldung ohne Anbieter bei Timeout/Verbindungsfehler; behoben in K08-N1), Abnahmetests übernommen (`06045d31`). Dazu CI: Job `tests` des KI-Katalog-Checks läuft auch auf `int/**` (`3767f9c4`). Stand: in `int/w6k-1202` (Merge `b7771eaf` mit fix/ai037-zeitbudget, fix/view-maintenance-throttle, fix/q11-ignores), noch nicht auf `main`; `merged_via` nach dem Merge nach `main` eintragen. Offen laut Bericht (Abschnitt 8): Auslegungen aus Abschnitt 1 bestätigen; Issue je Prüflauf statt Kommentar an offenes Issue; K4-21; dauerhafter Live-Mock-Test in os-testsite; erster echter Lauf nach dem Anlegen der Secrets per `workflow_dispatch`; Q11-04 (AI-120) nicht gebaut."
  },
  {
   "id": "M4-K11",
@@ -2511,6 +2514,115 @@
   "release": "1.1"
  },
  {
+  "id": "M4-D02c",
+  "kind": "package",
+  "model": "opus",
+  "wave": "7b",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Zeitbudget AI-037: Schwellwertänderung bei 100.000 Zeilen < 3 s (Zählung nur betroffener Tabs, Messung im Release-Profil im Mini-Gate; Q11-01)",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "AI-037"
+  ],
+  "depends_on": [
+   "M4-D02a",
+   "M4-Q11"
+  ],
+  "start_condition": "Befund Q11-01 (blockierend) der Abnahme-Messung; Basis `main` `3e6547c7`",
+  "owns": [
+   "crates/os-analyze/src/views/facts.rs (nur Zählstücke ohne `ai.thresholds` in der Signatur)",
+   "crates/os-analyze/src/tabs/ai_decisions.rs (nur direkter Leseweg bei einer Fragenversion)",
+   "crates/os-app/tests/ai037_zeitbudget.rs (neu; Modul `zeitbudget`)",
+   "scripts/ci/zeitbudget-release.sh (neu; Zeitbudgets im Release-Profil für das Mini-Gate)",
+   "Abnahmetests (Testagent): laut `docs/plan/M4-reports/ai037-k4107-tests.md` (Zweig `acc/ai037-k4107`, läuft)",
+   "docs/plan/M4-reports/fix-ai037-zeitbudget.md"
+  ],
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler aus der Abnahme-Messung M4-Q11 (Bericht `docs/plan/M4-reports/q11.md`, Abschnitt 10), nachgetragen am 02.12.2026 (Planpflege `plan/w6k`); gebaut vor dem Planeintrag. Zweig `fix/ai037-zeitbudget` (ID: Folgepaket von D02a, dem Besitzer des Tabs „AI Decisions“ und von AI-037). Kriterium: 08 AI-037 „Eine Schwellwertänderung aktualisiert Spalten und Filterzähler bei 100.000 Zeilen in < 3 s ohne Request“ mit den Nachträgen 02.12.2026 (gilt für 1.1 unverändert; gemessen wird der Weg der App bis zu aktualisierten Spalten der sichtbaren Seite und allen Filterzählern, im Release-Profil nach 07 PERF-004; Entscheidung des Orchestrators). Stand 02.12.2026 laut Bericht: PAKET FERTIG, App-Weg im Release-Profil 1,07–1,08 s (vorher 4,77–4,82 s), Grenze 3 s unverändert; Nachweis über `scripts/ci/zeitbudget-release.sh` im Mini-Gate. Unabhängige Abnahme `acc/ai037-k4107` (gemeinsam mit M4-U04) läuft. Merge: zusammen mit M4-K08 und den übrigen Nachzüglern dieser Welle über den Integrationszweig `int/w6k-1202` (lokal, nicht gepusht); `merged_via` erst nach dem Merge nach `main` eintragen (Commit und Titel des Sammel-Merges), weil das Format keinen Platzhalter kennt.",
+  "release": "1.1"
+ },
+ {
+  "id": "M4-V01d",
+  "kind": "package",
+  "model": "opus",
+  "wave": "7b",
+  "size": "S",
+  "runner": "local-mac+ci",
+  "title": "Vorschlagslauf beachtet Retry-After bei 5xx/529 wie die KI-Analyse (INTEG-005; Q11-02)",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "AI-002",
+   "AI-017",
+   "AI-071"
+  ],
+  "depends_on": [
+   "M4-V01",
+   "M4-K09",
+   "M4-Q11"
+  ],
+  "start_condition": "Befund Q11-02 der Abnahme-Messung; Basis `main` `3e6547c7`",
+  "owns": [
+   "crates/os-ai/src/provider.rs (nur `ExecutionDetails::retry_after`, `from_failure`)",
+   "crates/os-ai/src/adapters/shared.rs (nur `detailed_from_reply`)",
+   "crates/os-ai/src/adapters/openai_responses/mod.rs (nur Fehlerzweig mit `from_failure`)",
+   "crates/os-ai/src/tasks/suggest/run.rs (nur `Metered`: `retry_after` an den Limiter)",
+   "crates/os-testsite/src/mocks/ai/response.rs (nur Szenario `<status>-retry-after-<s>`)",
+   "crates/os-ai/tests/suggest_retry_after.rs (neu)",
+   "Abnahmetests (Testagent): crates/os-ai/tests/acceptance_retry_after.rs",
+   "docs/plan/M4-reports/fix-suggest-retry-after.md"
+  ],
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler aus der Abnahme-Messung M4-Q11 (Bericht `docs/plan/M4-reports/q11.md`, Abschnitt 10), nachgetragen am 02.12.2026 (Planpflege `plan/w6k`); gebaut vor dem Planeintrag. Zweig `fix/suggest-retry-after` (ID: Folgepaket des Vorschlagslaufs V01 nach V01b/V01c). Kriterien: 04 INTEG-005 („`Retry-After` hat Vorrang vor dem Backoff“, auch bei 500/502/503/504), 08 AI-002 (529 wie 503), AI-017, AI-071. Stand 02.12.2026: PAKET FERTIG laut Bericht; unabhängige Abnahme `acc/k08-retry` (Bericht `k08-retry-tests.md`, Teil B): „abgenommen mit Befunden“ – B-1 (niedrig, vorbestehend): der Ollama-Adapter wertet `Retry-After` gar nicht aus, betrifft KI-Analyse und Vorschlagslauf gleich; Abnahmetest übernommen (`eeb9cf72`). Nacharbeit läuft; der Zweig ist noch nicht in `int/w6k-1202`. Offen nach 1.1: Obergrenze für `Retry-After` bei KI-Anfragen (INTEG-005 nennt für den Kopf keine Obergrenze); Szenario `<status>-retry-after-<s>` in 08 „Konventionen“ ergänzen (Vorschlag im Bericht). Merge: zusammen mit M4-K08 und den übrigen Nachzüglern dieser Welle über den Integrationszweig `int/w6k-1202` (lokal, nicht gepusht); `merged_via` erst nach dem Merge nach `main` eintragen (Commit und Titel des Sammel-Merges), weil das Format keinen Platzhalter kennt.",
+  "release": "1.1"
+ },
+ {
+  "id": "M4-Q11b",
+  "kind": "package",
+  "model": "opus",
+  "wave": "7b",
+  "size": "S",
+  "runner": "local-mac+ci",
+  "title": "Ignore-Gründe in gültige Form nach E7/D7 (12 → 4 ohne gültigen Grund; Q11-06 teilweise)",
+  "spec_ids": [],
+  "extra_spec_ids": [],
+  "depends_on": [
+   "M4-Q11"
+  ],
+  "start_condition": "Befund Q11-06 der Abnahme-Messung; Basis `main` `3e6547c7`",
+  "owns": [
+   "crates/os-ai/tests/pending_m4_k07.rs (nur Ignore-Grund)",
+   "crates/os-analyze/tests/pending_m4_s01.rs (nur Ignore-Gründe)",
+   "crates/os-app/tests/{ai_cost_budget,ai_cost_consent,ai_cost_settings}.rs (nur Ignore-Gründe)",
+   "apps/desktop/e2e/ai-cost/u01.spec.ts (nur Grund im Körper von `test.fixme`)",
+   "docs/plan/M4-reports/fix-q11-ignores.md"
+  ],
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler aus der Abnahme-Messung M4-Q11 (Bericht `docs/plan/M4-reports/q11.md`, Abschnitt 10), nachgetragen am 02.12.2026 (Planpflege `plan/w6k`); gebaut vor dem Planeintrag. Zweig `fix/q11-ignores` (ID: Nacharbeit der Messung Q11, Schema wie Q00b). Nur Ignore-Gründe, Testinhalte, Erwartungen und Zeitgrenzen unverändert; Maßstab `crates/os-parity/src/coverage/mx.rs` (`valid_defer_reason`, `placeholder`). Stand 02.12.2026: fertig laut Bericht, `--strict` zählt 12 → 4 Ignores ohne gültigen Grund. Ohne Verhaltensänderung, daher ohne unabhängigen Testagenten (E12). Offen nach 1.1: die übrigen vier (`settings-u01.test.tsx:153`, `:225` – Vitest kennt keine lesbare Grundform; `e2e/acceptance/d06-questions.spec.ts:64`, `:95` – bedingter Skip der unabhängigen Abnahme) brauchen eine Werkzeug- oder Teständerung; Platzhalter, die auf gemergte Pakete warten (`pending_m4_k05.rs:237`, `pending_m4_k03.rs:11/20`), sollte `mx.rs` mit `merged_via` selbst erkennen (Q11-07). Merge: zusammen mit M4-K08 und den übrigen Nachzüglern dieser Welle über den Integrationszweig `int/w6k-1202` (lokal, nicht gepusht); `merged_via` erst nach dem Merge nach `main` eintragen (Commit und Titel des Sammel-Merges), weil das Format keinen Platzhalter kennt.",
+  "release": "1.1"
+ },
+ {
+  "id": "M4-U04",
+  "kind": "package",
+  "model": "opus",
+  "wave": "7b",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Ansichtspflege gedrosselt nach gescheitertem Versuch: max(2 s, 3 × Dauer), Warnung einmal, genau ein weiterer Versuch nach der letzten Änderung (K4-107)",
+  "spec_ids": [],
+  "extra_spec_ids": [],
+  "depends_on": [
+   "M4-Q11"
+  ],
+  "start_condition": "Absturzbericht RIFCV7GG (1.0.1, Windows) und Klärung K4-107 (Entscheidung des Orchestrators 02.12.2026, 05 UI-018); Basis `main` `3e6547c7`",
+  "owns": [
+   "crates/os-app/src/views/mod.rs (nur Drossel der Ansichtspflege)",
+   "crates/os-app/src/commands/view.rs (nur `view.close` ruft `TabView::closed()`)",
+   "crates/os-app/tests/view_maintenance_throttle.rs (neu)",
+   "Abnahmetests (Testagent): laut `docs/plan/M4-reports/ai037-k4107-tests.md` (Zweig `acc/ai037-k4107`, läuft)",
+   "docs/plan/M4-reports/fix-view-maintenance-throttle.md"
+  ],
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E20), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). B2: je [M4]-Kriterium der extra_spec_ids mindestens ein getaggter Test `// spec: <ID> [M4]` mit Ergebnis ok; übrige extra_spec_ids nur mitprüfen. Nachzügler aus der Abnahme-Messung M4-Q11 (Bericht `docs/plan/M4-reports/q11.md`, Abschnitt 10), nachgetragen am 02.12.2026 (Planpflege `plan/w6k`); gebaut vor dem Planeintrag. Zweig `fix/view-maintenance-throttle` (ID: U04, nächstes Oberflächen-Paket nach U01 … U03; kein KI-Paket, aber Fix für 1.1 aus einem Absturzbericht). Kriterien: 05 UI-018, Nachtrag 02.12.2026 (Klärung K4-107, verallgemeinert auf jede gescheiterte Aktualisierung einer Ansicht, auch Regex-Schrittgrenze), dazu UI-011. Die Tests tragen `// spec: UI-018`/`UI-011` ohne `[M4]` (Einträge von 1.0), daher keine extra_spec_ids. Stand 02.12.2026: PAKET FERTIG laut Bericht; unabhängige Abnahme `acc/ai037-k4107` läuft. Offen nach 1.1: sichtbarer Hinweis in der Tabelle, solange die Pflege ausgesetzt ist; Speicherbegrenzung der liegen gebliebenen Änderungen (Warteliste) während der Drossel. Merge: zusammen mit M4-K08 und den übrigen Nachzüglern dieser Welle über den Integrationszweig `int/w6k-1202` (lokal, nicht gepusht); `merged_via` erst nach dem Merge nach `main` eintragen (Commit und Titel des Sammel-Merges), weil das Format keinen Platzhalter kennt.",
+  "release": "1.1"
+ },
+ {
   "id": "M4-A11",
   "kind": "package",
   "model": "human",
@@ -2533,7 +2645,7 @@
   "owns": [
    "docs/plan/M4-acceptance/1.1/user/{build.md,durchklickplan.md,befunde.md}"
   ],
-  "prompt_notes": "Menschliche bzw. Orchestrator-Aufgabe; kein Agent setzt Code um. Veröffentlichen nur nach Go des Nutzers (M3 D12). Build aus main; der Schalter „KI“ ist standardmäßig an, auch nach dem Update von 1.0.x (K4-19, berichtigt 02.12.2026; vorher „mit eingeschaltetem Schalter „KI (Vorschau)““). Durchklickplan ≤ 45 min: Konto verbinden, Einwilligung, Kostenvoranschlag und Budget, Decisions mit den P0-Bibliotheksfragen, Title-/Meta-Vorschläge übernehmen und exportieren, AI Search (robots.txt, llms.txt), Ollama lokal, Schalter aus = keine KI. Befunde A4-nn; Blocker → N-Paket nach Zuschnitt vor M4-G11. Nachtrag 28.11.2026 (dritte Runde): Die Nutzer-Abnahme setzt voraus, dass ein Schlüssel in der App hinterlegt werden kann (M4-U03); „Konto verbinden“ im Durchklickplan geht über die Oberfläche von U03, nicht über Umgebungsvariablen. Dazu im Plan: Fragen aktivieren im Bibliotheksdialog (M4-D06), KI-Protokoll öffnen (M4-U02). Nachtrag 02.12.2026 (Planpflege): Termin der Abnahme Sonntag, 06.12.2026, Veröffentlichung geplant am 07.12.2026 (`M4-acceptance/1.1/user/durchklickplan.md`). Der Durchklickplan prüft zusätzlich: Update von 1.0.4 mit Schalter an und ohne Request vor Konto und Einwilligung (M4-F01b), drei KI-Tabs ohne Platzhalter (K4-106, M4-F02c), Title-/Meta-Vorschläge über „Vorschläge erzeugen…“ bzw. das Kontextmenü starten (K4-105, M4-V01c), MCP mit denselben 17 Werkzeugen (K4-104, M4-I01). Nicht Gegenstand (Kürzungen 1.1, M4.md 1.5): Option „Cache verwenden“, Formular-Editor für Fragen, 2 Nachkommastellen in der Tabelle, Request-Kosten im Detailbereich, Exportoption „Nur Einträge im Geltungsbereich“, Vorschau betroffener URLs, Filter „Skipped“; ebenso Embeddings als Funktion und Linux/Docker ohne App (keine Einwilligung möglich, bekannte Einschränkung). Ollama bleibt optional.",
+  "prompt_notes": "Menschliche bzw. Orchestrator-Aufgabe; kein Agent setzt Code um. Veröffentlichen nur nach Go des Nutzers (M3 D12). Build aus main; der Schalter „KI“ ist standardmäßig an, auch nach dem Update von 1.0.x (K4-19, berichtigt 02.12.2026; vorher „mit eingeschaltetem Schalter „KI (Vorschau)““). Durchklickplan ≤ 45 min: Konto verbinden, Einwilligung, Kostenvoranschlag und Budget, Decisions mit den P0-Bibliotheksfragen, Title-/Meta-Vorschläge übernehmen und exportieren, AI Search (robots.txt, llms.txt), Ollama lokal, Schalter aus = keine KI. Befunde A4-nn; Blocker → N-Paket nach Zuschnitt vor M4-G11. Nachtrag 28.11.2026 (dritte Runde): Die Nutzer-Abnahme setzt voraus, dass ein Schlüssel in der App hinterlegt werden kann (M4-U03); „Konto verbinden“ im Durchklickplan geht über die Oberfläche von U03, nicht über Umgebungsvariablen. Dazu im Plan: Fragen aktivieren im Bibliotheksdialog (M4-D06), KI-Protokoll öffnen (M4-U02). Nachtrag 02.12.2026 (Planpflege): Termin der Abnahme Sonntag, 06.12.2026, Veröffentlichung geplant am 07.12.2026 (`M4-acceptance/1.1/user/durchklickplan.md`). Der Durchklickplan prüft zusätzlich: Update von 1.0.4 mit Schalter an und ohne Request vor Konto und Einwilligung (M4-F01b), drei KI-Tabs ohne Platzhalter (K4-106, M4-F02c), Title-/Meta-Vorschläge über „Vorschläge erzeugen…“ bzw. das Kontextmenü starten (K4-105, M4-V01c), MCP mit denselben 17 Werkzeugen (K4-104, M4-I01). Nicht Gegenstand (Kürzungen 1.1, M4.md 1.5): Option „Cache verwenden“, Formular-Editor für Fragen, 2 Nachkommastellen in der Tabelle, Request-Kosten im Detailbereich, Exportoption „Nur Einträge im Geltungsbereich“, Vorschau betroffener URLs, Filter „Skipped“; ebenso Embeddings als Funktion und Linux/Docker ohne App (keine Einwilligung möglich, bekannte Einschränkung). Ollama bleibt optional. Nachtrag 02.12.2026 (Planpflege `plan/w6k`): Die Nachzügler aus Q11 (M4-D02c, M4-V01d, M4-Q11b, M4-U04, M4-K08; Welle 7b bzw. 5k) liegen nach der Wellenfolge hinter A11 (7a); der Build für die Abnahme soll sie trotzdem enthalten (`build.md`). Ein `depends_on` ist im Format nicht möglich (Abhängigkeiten nur auf frühere Wellen).",
   "release": "1.1"
  },
  {
@@ -2548,12 +2660,16 @@
   "extra_spec_ids": [],
   "depends_on": [
    "M4-A11",
-   "M4-Q11"
+   "M4-Q11",
+   "M4-D02c",
+   "M4-V01d",
+   "M4-Q11b",
+   "M4-U04"
   ],
   "owns": [
    "docs/plan/M4-acceptance/1.1/gate.md"
   ],
-  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E13), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). Prüfung von Q11, A11, Datenschutz-Negativtests (K07), Budget-Lasttest (K05) und Q00; needs_work → N-Paket nach Zuschnitt. Nachtrag 02.12.2026 (Planpflege): Statt „Schalter „KI (Vorschau)““ prüft das Gate den Schalter „KI“ mit Standard an (K4-19; Update 1.0.x → an, kein Request ohne Konto und Einwilligung; gespeichertes „aus“ bleibt). Zusätzlich: keine Platzhalter auf den Ausgabewegen (K4-106, Wächter in os-analyze und os-export; MCP 17 Werkzeuge, K4-104), Start der Vorschläge über die Oberfläche (K4-105). Die Nachzügler M4-T02, M4-K04b, M4-I01, M4-D01c, M4-F01b, M4-F02c, M4-V01c gehören zum Umfang; Lücken bei unabhängigen Abnahmen (F02c ohne Testagent, K04b-Abnahmetests nicht gemergt, Nachprüfung V01c-B1/B2) entscheidet das Gate ausdrücklich. Kürzungen nach M4.md 1.5 (Nachtrag 02.12.2026) und die bekannte Einschränkung Linux/Docker ohne Einwilligung sind kein needs_work, müssen aber in den Notes stehen bzw. dürfen dort nicht als Funktion erscheinen.",
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2 (Abweichungen E1–E13), docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen ai-mock testen, nie echte Anbieter (E6). Prüfung von Q11, A11, Datenschutz-Negativtests (K07), Budget-Lasttest (K05) und Q00; needs_work → N-Paket nach Zuschnitt. Nachtrag 02.12.2026 (Planpflege): Statt „Schalter „KI (Vorschau)““ prüft das Gate den Schalter „KI“ mit Standard an (K4-19; Update 1.0.x → an, kein Request ohne Konto und Einwilligung; gespeichertes „aus“ bleibt). Zusätzlich: keine Platzhalter auf den Ausgabewegen (K4-106, Wächter in os-analyze und os-export; MCP 17 Werkzeuge, K4-104), Start der Vorschläge über die Oberfläche (K4-105). Die Nachzügler M4-T02, M4-K04b, M4-I01, M4-D01c, M4-F01b, M4-F02c, M4-V01c gehören zum Umfang; Lücken bei unabhängigen Abnahmen (F02c ohne Testagent, K04b-Abnahmetests nicht gemergt, Nachprüfung V01c-B1/B2) entscheidet das Gate ausdrücklich. Kürzungen nach M4.md 1.5 (Nachtrag 02.12.2026) und die bekannte Einschränkung Linux/Docker ohne Einwilligung sind kein needs_work, müssen aber in den Notes stehen bzw. dürfen dort nicht als Funktion erscheinen. Nachtrag 02.12.2026 (Planpflege `plan/w6k`): Zum Gate gehören die Nachzügler aus Q11 (Welle 7b): M4-D02c (Q11-01), M4-V01d (Q11-02), M4-Q11b (Q11-06 teilweise), M4-U04 (K4-107), dazu M4-K08 (Q11-03); die übrigen Q11-Befunde (Q11-04, -05, -07 … -11) und die vier restlichen Ignores sind Punkte nach 1.1 (M4.md 4.6) und kein needs_work, sofern das Gate nichts anderes entscheidet.",
   "release": "1.1"
  },
  {
