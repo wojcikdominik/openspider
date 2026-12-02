@@ -51,6 +51,23 @@ pub(super) async fn scenario(
     {
         tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
     }
+    // Q11-02 (Fix `fix/suggest-retry-after`, OS-Festlegung für den Test): `<status>-retry-after-<s>` antwortet mit einem
+    // vorübergehenden Fehler (429, 500, 502, 503, 504, 529) samt `retry-after: <s>`; über `count` des Szenarios begrenzt.
+    if let Some((status, seconds)) = scenario.split_once("-retry-after-").and_then(|(code, s)| {
+        let code = code.parse::<u16>().ok()?;
+        let s = s.parse::<u64>().ok()?;
+        matches!(code, 429 | 500 | 502 | 503 | 504 | 529).then_some((code, s))
+    }) {
+        let kind = match status {
+            429 => "rate_limit_error",
+            529 => "overloaded_error",
+            _ => "api_error",
+        };
+        let mut r = error(provider, status, kind, "Temporary error", None);
+        r.headers_mut()
+            .insert("retry-after", seconds.to_string().parse().unwrap());
+        return Some(r);
+    }
     let (status, kind, message, metadata, retry) = match scenario {
         "401" | "4xx" | "error" => (
             401,
