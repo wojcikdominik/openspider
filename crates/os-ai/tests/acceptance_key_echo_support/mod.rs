@@ -314,6 +314,8 @@ pub struct Form {
     pub text: String,
     /// Nur in JSON-Zeichenketten sinnvoll: jedes Zeichen als `\uXXXX`.
     pub json_escape: bool,
+    /// Fertiges JSON-Literal (zusammengefasste Formen, [`combined`]); sonst aus `text` gebildet.
+    pub literal: Option<String>,
 }
 
 impl Form {
@@ -323,6 +325,7 @@ impl Form {
             class,
             text: text.into(),
             json_escape: false,
+            literal: None,
         }
     }
     /// Passt in einen HTTP-Header (keine Zeilenumbrüche, kein Tab).
@@ -331,6 +334,9 @@ impl Form {
     }
     /// Die Form als JSON-Zeichenkettenliteral (mit Anführungszeichen).
     pub fn json_literal(&self) -> String {
+        if let Some(l) = &self.literal {
+            return l.clone();
+        }
         if self.json_escape {
             let mut s = String::from("\"");
             for c in self.text.chars() {
@@ -407,6 +413,7 @@ pub fn forms(key: &str) -> Vec<Form> {
         class: Class::Spec,
         text: key.to_string(),
         json_escape: true,
+        literal: None,
     });
     // Außerhalb der Spec.
     out.push(Form::new(
@@ -462,6 +469,35 @@ pub fn outside_forms(key: &str) -> Vec<Form> {
         .into_iter()
         .filter(|f| f.class == Class::Outside)
         .collect()
+}
+
+/// Trenner zwischen zusammengefassten Formen (JSON- und kopfzeilentauglich, kein Zeichen eines Schlüssels).
+pub const SEP: &str = " | ";
+
+/// Alle `forms` in einer Form (eine Antwort prüft alle Formen an derselben Codestelle; Verschlankung 02.12.2026):
+/// Rohtext und JSON-Literal sind die Verkettung der einzelnen Formen mit [`SEP`]; JSON-Escapes bleiben Escapes.
+pub fn combined(name: &str, forms: &[Form]) -> Form {
+    let raw: Vec<String> = forms.iter().map(Form::raw).collect();
+    let inner: Vec<String> = forms
+        .iter()
+        .map(|f| {
+            let l = f.json_literal();
+            l[1..l.len() - 1].to_string()
+        })
+        .collect();
+    Form {
+        name: name.to_string(),
+        class: forms.first().map(|f| f.class).unwrap_or(Class::Spec),
+        text: raw.join(SEP),
+        json_escape: false,
+        literal: Some(format!("\"{}\"", inner.join(SEP))),
+    }
+}
+
+/// Wie [`combined`], nur mit den kopfzeilentauglichen Formen.
+pub fn combined_header(name: &str, forms: &[Form]) -> Form {
+    let safe: Vec<Form> = forms.iter().filter(|f| f.header_safe()).cloned().collect();
+    combined(name, &safe)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

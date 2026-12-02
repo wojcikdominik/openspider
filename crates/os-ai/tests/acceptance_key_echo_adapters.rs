@@ -308,22 +308,35 @@ struct Case {
     form: Form,
 }
 
-/// Fälle eines Ziels mit den Formen `forms`: jeder Status × jede Fehlerstelle, 200 mit kaputtem Inhalt, Weiterleitung,
-/// Kontingent und die Erfolgsstellen. Der riesige Körper nur für zwei Status und zwei Formen (Laufzeit).
+/// Name der zusammengefassten Form für Kopfzeilen (nur kopfzeilentaugliche Formen).
+const HEADER_FORM: &str = "alle-kopfzeile";
+
+/// Die Formen `forms` als zwei zusammengefasste Formen (Verschlankung 02.12.2026): eine mit allen Formen für JSON-Körper,
+/// Text und Weiterleitungsziele, eine mit den kopfzeilentauglichen für Header. Jede Antwort prüft damit alle Formen an
+/// derselben Codestelle.
+fn grouped(name: &str, forms: &[Form]) -> Vec<Form> {
+    vec![
+        echo::combined(name, forms),
+        echo::combined_header(HEADER_FORM, forms),
+    ]
+}
+
+/// Fälle eines Ziels: jeder Status × jede Fehlerstelle, 200 mit kaputtem Inhalt, Weiterleitung, Kontingent und die
+/// Erfolgsstellen. Header-Stellen und das Weiterleitungsziel mit der Kopfzeilen-Form, alle anderen mit der vollen Form.
 fn cases(target: Target, forms: &[Form]) -> Vec<Case> {
     let mut out = Vec::new();
     for form in forms {
+        let header_form = form.name == HEADER_FORM;
         let header_place = |p: Place| {
             matches!(
                 p,
-                Place::RequestIdHeader | Place::OtherHeaders | Place::RetryAfter
+                Place::RequestIdHeader | Place::OtherHeaders | Place::RetryAfter | Place::Redirect
             )
         };
-        let usable = |p: Place| !header_place(p) || form.header_safe();
-        let huge_ok = matches!(form.name.as_str(), "ganz" | "teil8-mid" | "base64");
+        let usable = |p: Place| header_place(p) == header_form;
         for status in STATUSES {
             for place in Place::ERRORS {
-                let huge_case = huge_ok && matches!(status, 401 | 500);
+                let huge_case = matches!(status, 401 | 500);
                 if !usable(place) || (place == Place::Huge && !huge_case) {
                     continue;
                 }
@@ -334,27 +347,18 @@ fn cases(target: Target, forms: &[Form]) -> Vec<Case> {
                 });
             }
         }
-        for place in Place::BROKEN_200 {
-            if usable(place) && (place != Place::Huge || huge_ok) {
+        for place in Place::BROKEN_200
+            .into_iter()
+            .chain([Place::Redirect, Place::Quota])
+            .chain(target.success_places())
+        {
+            if usable(place) {
                 out.push(Case {
                     status: 200,
                     place,
                     form: form.clone(),
                 });
             }
-        }
-        for place in [Place::Redirect, Place::Quota]
-            .into_iter()
-            .chain(target.success_places())
-        {
-            if place == Place::Redirect && form.raw().contains(['\n', '\r']) {
-                continue;
-            }
-            out.push(Case {
-                status: 200,
-                place,
-                form: form.clone(),
-            });
         }
     }
     out
@@ -467,7 +471,12 @@ fn summary(leaks: &[String]) -> String {
 }
 
 async fn assert_spec(target: Target) {
-    let outcome = run_matrix(target, spec_forms(target.key()), None).await;
+    let outcome = run_matrix(
+        target,
+        grouped("alle-K4-102", &spec_forms(target.key())),
+        None,
+    )
+    .await;
     eprintln!(
         "KEY-ECHO-MATRIX {target:?}: {} Fälle (Formen nach K4-102), {} mit Schlüssel",
         outcome.cases,
@@ -576,7 +585,7 @@ async fn k4_102_modelllisten_und_kontostand_geben_den_schluessel_nie_weiter() {
         ("openai-responses", Flavor::OpenAi, KEY_OPENAI),
         ("openai-decisions", Flavor::OpenAi, KEY_OPENAI),
     ] {
-        for form in spec_forms(key) {
+        for form in grouped("alle-K4-102", &spec_forms(key)) {
             let mut places: Vec<(u16, Place)> = Vec::new();
             for status in STATUSES {
                 for place in [
@@ -595,6 +604,11 @@ async fn k4_102_modelllisten_und_kontostand_geben_den_schluessel_nie_weiter() {
             places.push((200, Place::Redirect));
             places.push((200, Place::PlainBody));
             for (status, place) in places {
+                if form.name == HEADER_FORM
+                    && !matches!(place, Place::RequestIdHeader | Place::Redirect)
+                {
+                    continue;
+                }
                 if matches!(place, Place::RequestIdHeader) && !form.header_safe() {
                     continue;
                 }
@@ -697,6 +711,7 @@ async fn ollama_zugangsdaten_der_server_url_erscheinen_in_keiner_meldung() {
         class: echo::Class::Spec,
         text: "upstream failed".into(),
         json_escape: false,
+        literal: None,
     };
     for (status, place) in [
         (500, Place::Message),
@@ -744,9 +759,19 @@ async fn observe(target: Target) {
             .filter(|f| f.name == "ganz"),
     );
     // Formen außerhalb der Spec an allen Stellen.
-    let outside = run_matrix(target, outside_forms(target.key()), None).await;
+    let outside = run_matrix(
+        target,
+        grouped("alle-außerhalb", &outside_forms(target.key())),
+        None,
+    )
+    .await;
     // Regulärer Antworttext des Modells (Antwort, Begründung, `choice`) mit allen Formen.
-    let answers = run_matrix(target, forms, Some(&[Place::Answer])).await;
+    let answers = run_matrix(
+        target,
+        vec![echo::combined("antwort", &forms)],
+        Some(&[Place::Answer]),
+    )
+    .await;
     let mut report = Vec::new();
     for (kind, labels) in &outside.outside {
         report.push(format!(
@@ -807,20 +832,22 @@ async fn beobachtung_openai_decisions() {
     observe(Target::Decisions).await;
 }
 
-// Beobachtung / Unklarheit U-1: Modell-ID und Modellname in der Modellliste mit dem Schlüssel (K4-102 zählt die
-// Modellliste nicht ausdrücklich auf).
+// spec: AI-020 [M4]
+// spec: AI-009 [M4]
+// K4-102 / KEY-N3 (Festlegung des Orchestrators, Unklarheit U-1 geklärt): Eine Modellliste, deren Einträge den Schlüssel in
+// Modell-ID und Anzeigenamen tragen (alle Formen nach K4-102 in einem Eintrag), gibt den Schlüssel nicht weiter – die
+// Einträge werden verworfen.
 #[tokio::test]
-#[ignore = "Unklarheit U-1 (Modellliste nicht ausdrücklich in K4-102); Lauf mit --ignored"]
-async fn beobachtung_modell_id_in_der_modellliste() {
+async fn k4_102_modell_id_mit_schluessel_wird_verworfen() {
     let echo = Echo::start().await;
     let mut hits = Vec::new();
     for (which, key) in [
         ("anthropic", KEY_ANTHROPIC),
         ("openrouter", KEY_OPENROUTER),
         ("openai-responses", KEY_OPENAI),
+        ("openai-decisions", KEY_OPENAI),
     ] {
-        let form = spec_forms(key).into_iter().next().unwrap();
-        let f = form.clone();
+        let f = echo::combined("alle-K4-102", &spec_forms(key));
         echo.set(move |_, _| {
             let body = echo::success_body(Endpoint::Models, &f, Place::ModelId);
             Reply::json(200, &body)
@@ -830,19 +857,18 @@ async fn beobachtung_modell_id_in_der_modellliste() {
             hits.push(which);
         }
     }
-    eprintln!("KEY-ECHO-BEOBACHTUNG Modellliste: Schlüssel als Modell-ID übernommen bei {hits:?}");
     assert!(
         hits.is_empty(),
         "Modell-ID mit Schlüssel übernommen: {hits:?}"
     );
 }
 
-// Beobachtung (außerhalb der Spec): Die Ollama-URL mit Zugangsdaten in `Debug` des Adapters und im Endpunkt der
-// Embeddings (Teil des Cache-Schlüssels, AI-015; Spalte `ai_cache.endpoint` der Crawl-Datei); ein Ollama-Server bzw.
-// Proxy, der die empfangenen Basic-Zugangsdaten in seiner Fehlermeldung zurückgibt.
+// spec: AI-009 [M4]
+// KEY-N5 (Festlegung des Orchestrators 02.12.2026: Ollama-Zugangsdaten sind Soll): `Debug` des Adapters und
+// Fehlermeldungen eines Proxys, der die empfangenen Basic-Zugangsdaten zurückgibt, enthalten weder Benutzer noch
+// Kennwort. `endpoint_url()` selbst ist kein Ausgabeweg (der Cache-Schlüssel wird bereinigt) und wird nur gemeldet.
 #[tokio::test]
-#[ignore = "Beobachtung außerhalb der Spec (Ollama-Zugangsdaten in Debug/Cache-Endpunkt/Echo); Lauf mit --ignored"]
-async fn beobachtung_ollama_zugangsdaten() {
+async fn ollama_zugangsdaten_nicht_in_debug_und_proxy_echo() {
     let echo = Echo::start().await;
     let addr = echo.addr.to_string();
     echo.set(|seen, _| {
@@ -860,13 +886,13 @@ async fn beobachtung_ollama_zugangsdaten() {
     if !creds_in(&format!("{adapter:?}")).is_empty() {
         hits.push("Debug des Adapters");
     }
-    if !creds_in(&adapter.endpoint_url()).is_empty() {
-        hits.push("endpoint_url (Cache-Schlüssel der Embeddings, ai_cache.endpoint)");
-    }
+    eprintln!(
+        "KEY-ECHO-BEOBACHTUNG Ollama: endpoint_url mit Zugangsdaten: {}",
+        !creds_in(&adapter.endpoint_url()).is_empty()
+    );
     let text = ollama_texts(&adapter).await;
     if !creds_in(&text).is_empty() {
         hits.push("Fehlermeldung mit zurückgegebenen Basic-Zugangsdaten");
     }
-    eprintln!("KEY-ECHO-BEOBACHTUNG Ollama: {hits:?}");
     assert!(hits.is_empty(), "Ollama-Zugangsdaten: {hits:?}");
 }

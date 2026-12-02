@@ -71,6 +71,9 @@ fn ollama_cfg() -> CrawlConfig {
 
 fn ollama_env(mock: &Mock, echo: &Echo, cfg: &CrawlConfig) -> RunEnv {
     let mut e = env(mock, &[], NO_CONFIRMATION);
+    // Testkonfiguration (Verschlankung 02.12.2026): Schutzschalter-Schwelle über der Zahl der Einträge, damit die Pause
+    // von AI-017 (5 Minuten je 10 Fehler) den Lauf nicht verlängert; Gegenstand sind die Zugangsdaten, nicht AI-017.
+    e.limits.breaker_threshold = 1000;
     e.providers.keys = BTreeMap::new();
     e.providers.ollama = true;
     e.providers.base_urls = BTreeMap::from([(
