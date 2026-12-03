@@ -44,7 +44,7 @@
   {
     "id": "basic-compare", "fixture": "out-basic-site",
     "prompt": "Compare two independently saved crawls of the unchanged basic fixture. Report what changed, matching by URL.",
-    "tools": ["list_crawls", "crawl_overview", "list_issues", "query_urls"],
+    "tools": ["list_crawls", "compare_crawls", "crawl_overview", "list_issues", "query_urls"],
     "criteria": ["Establish previous/current order", "Report no unsupported regression", "Use URL matching rather than local numeric IDs", "Describe snapshot-comparison limitations"]
   },
   {

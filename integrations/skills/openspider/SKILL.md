@@ -5,8 +5,9 @@ description: Audit websites and investigate SEO issues using OpenSpider crawls a
 
 Use the connected OpenSpider MCP server for crawl evidence. Discover its tools first;
 clients may qualify names with an MCP server prefix. If the connection fails, explain
-how to install the CLI (`cargo install --path crates/os-cli --locked` from an OpenSpider
-checkout), add it to PATH or set the plugin's `OPENSPIDER_BINARY`, and restart the client.
+that OpenSpider must be installed (download: https://openspider.de; the plugin finds a
+standard installation, otherwise add `openspider` to PATH or set `OPENSPIDER_BINARY` to
+the executable), and that the client must be restarted afterwards.
 The standalone connection is `openspider mcp`.
 
 Read [references/tools.md](references/tools.md) for tool names, classes and call examples.
@@ -42,6 +43,6 @@ The plugin does not modify permissions or install the CLI automatically.
 
 Limits: crawl results describe the configured snapshot, not search-engine rankings or
 guaranteed indexing. JavaScript, authenticated pages and stored HTML depend on the crawl
-configuration. AI services and paid integrations are not assumed available. If a requested
-comparison capability is absent, compare the two saved snapshots with the read tools and
-state the limits; do not invent a tool or claim a native change-detection result.
+configuration. AI services and paid integrations are not assumed available. Compare two
+saved crawls with `compare_crawls`; if it is not exposed, compare the snapshots with the
+read tools and state the limits. Do not claim a change the tools did not report.
