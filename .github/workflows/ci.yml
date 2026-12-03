@@ -122,7 +122,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Obergrenze je Plattform-Job (vorher: build 100 min, frontend 30, loadtest-small 40, crawlfile create 40; Windows-Haenger in
     # setup-node ohne Abbruch, Fable-Gate Welle 1). Die Testausführung hat unten eine eigene Grenze.
-    timeout-minutes: 150
+    # 180 statt 150 (03.12.2026): Der macOS-Lauf braucht 123–140 min und lief auf langsamen Runnern zweimal an einem Tag
+    # im letzten Bauschritt in die Grenze (int/w6m-1202, main 58cb6ab8). Keine Testgrenze, nur die Laufgrenze des Jobs.
+    timeout-minutes: 180
     # Integration Teil 4: ohne Debuginfo (macOS-arm64: "No space left on device" beim Tauri-Check, Windows/macOS-x64 am 75-min-Limit).
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"

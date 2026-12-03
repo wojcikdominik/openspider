@@ -29,15 +29,18 @@ return links from an extraction or scope gap.
 ## Two-crawl comparison
 
 Resolve previous and current snapshots with `list_crawls`, confirming their order from
-the request and dates. Read both with `crawl_overview` and all relevant `list_issues`
-pages, then `query_urls` for the same tab/filter and columns on both sides. Match by
-URL, not local numeric URL IDs. A host/path migration requires the user's mapping;
-do not silently match by basename. Report previous/current counts, delta, added/resolved
-examples and configuration/coverage differences. Equal counts can conceal different URLs.
+the request and dates. Use `compare_crawls` for the same tab/filter on both sides; with
+`changes=true` it returns the change report (pages gone, new errors, new redirects and
+chains, changed canonicals, indexability changes), paginated, and `change` selects one
+section. Read `crawl_overview` of both crawls for configuration and coverage differences.
+A host/path migration requires the user's mapping; do not silently match by basename.
+Report previous/current counts, delta, added/resolved examples and configuration/coverage
+differences. Equal counts can conceal different URLs.
 
-The current register offers snapshot reads rather than a dedicated comparison operation.
-State that these are observed differences between snapshots; content changes require
-stored evidence, and incomplete crawls do not establish a regression or resolution.
+If `compare_crawls` is not exposed, read both snapshots with `list_issues` and `query_urls`
+(same tab/filter and columns) and match by URL, not local numeric URL IDs. State that
+these are observed differences between snapshots; content changes require stored
+evidence, and incomplete crawls do not establish a regression or resolution.
 
 ## Requested export
 
