@@ -164,19 +164,26 @@ async fn privacy_no_host_secret_email_or_home_path_in_the_report() {
 }
 
 // spec: OUT-246
+#[cfg(debug_assertions)]
 #[test]
 fn contained_spreadsheet_panic_in_list_import_writes_no_report() {
-    // Defekte `.xls` aus M2-N33: calamine panikt, der Import fängt das ab und meldet einen Fehler der Datei.
+    // Defekte `.xls` aus M2-N33: Der Import meldet einen Fehler der Datei. Bis calamine 0.38 panikte die Bibliothek dabei
+    // und der Import fing das ab; seit 0.39 (RUSTSEC-2026-0628) meldet sie selbst einen Fehler. Den eingedämmten Panic
+    // löst deshalb der Testbefehl aus – über dieselbe Eindämmung, die der Import verwendet.
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/crawl-list-corrupt/no-fat.xls");
     let env = Env::new();
-    let run = env.run(&["--crawl-list", fixture.to_str().unwrap()]);
-    assert_ne!(run.code, 0, "{}", run.dump());
+    let mut cmd = env.command();
+    cmd.env("OPENSPIDER_CRASH_TEST", "contained-panic")
+        .args(["--crawl-list", fixture.to_str().unwrap()]);
+    let output = cmd.output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
     assert!(
-        !run.stderr.contains("Absturzbericht gespeichert"),
-        "{}",
-        run.dump()
+        stderr.contains("nicht lesbar"),
+        "Fehler der Datei wird gemeldet: {stderr}"
     );
+    assert!(!stderr.contains("Absturzbericht gespeichert"), "{stderr}");
     assert!(
         reports(&env).is_empty(),
         "kein Absturzbericht für einen eingedämmten Panic"

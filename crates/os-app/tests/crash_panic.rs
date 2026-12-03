@@ -325,7 +325,7 @@ fn network_capture_over_panic_restart_and_hint_only_send_makes_a_request() {
     );
 }
 
-/// Defekte `.xls` aus M2-N33: calamine panikt (Index), der Import fängt das gezielt ab.
+/// Defekte `.xls` aus M2-N33: Der Import meldet sie als ungültige Eingabe (bis calamine 0.38 über einen abgefangenen Panic).
 fn corrupt_xls() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/crawl-list-corrupt/no-fat.xls")
@@ -342,6 +342,11 @@ fn contained_parser_panic_logs_but_writes_no_report_while_an_internal_panic_stil
             matches!(result, Err(os_engine::EngineError::Invalid(_))),
             "{result:?}"
         );
+        // Bis calamine 0.38 panikte die Bibliothek an dieser Datei; seit 0.39 (RUSTSEC-2026-0628) meldet sie selbst
+        // einen Fehler. Der eingedämmte Panic kommt deshalb direkt über die Eindämmung, die der Import verwendet.
+        let contained =
+            os_model::panic_guard::contained(|| -> () { panic!("foreign data parser broke") });
+        assert!(contained.is_err());
         println!("CONTAINED-DONE");
         // Interner Panic (kein Fremddaten-Parser): weiterhin ein Bericht.
         let _ = std::thread::Builder::new()
@@ -377,8 +382,8 @@ fn contained_parser_panic_logs_but_writes_no_report_while_an_internal_panic_stil
     let log = std::fs::read_to_string(home.path().join("logs/openspider.log")).unwrap();
     assert_eq!(log.matches("ERROR panic:").count(), 2, "{log}");
     assert!(
-        log.contains("calamine"),
-        "Backtrace des abgefangenen Panics fehlt: {log}"
+        log.contains("foreign data parser broke"),
+        "Logzeile des abgefangenen Panics fehlt: {log}"
     );
     // Kein Hinweis beim nächsten Start für den eingedämmten Panic.
     let rt = tokio::runtime::Runtime::new().unwrap();
