@@ -299,7 +299,7 @@ fn read_workbook(path: &Path) -> Result<Vec<String>, EngineError> {
 ///
 /// Hochgeladene Tabellen sind Fremddaten. calamine meldet defekte Dateien in aller Regel als Fehler; für
 /// manipulierte OLE2-/CFB-Strukturen (`.xls`) sind aber Panics bekannt (RUSTSEC-2026-0436, behoben in 0.38;
-/// ein fehlender FAT-Sektor löst auch in 0.38.0 noch einen Indexfehler aus). Der Import liefert dann
+/// RUSTSEC-2026-0628, behoben in 0.39). Die Eindämmung bleibt als Schutz vor weiteren Fällen. Der Import liefert dann
 /// [`EngineError::Invalid`] statt den Aufrufer abzubrechen. Der Panic gilt als eingedämmt
 /// ([`os_model::panic_guard`]): kein Absturzbericht (OUT-246).
 pub(crate) fn read_spreadsheet<T>(
