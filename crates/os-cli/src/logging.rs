@@ -92,6 +92,7 @@ fn install_crash_context(
 }
 
 /// Testbefehl, nur in Debug-Builds (OUT-246): `OPENSPIDER_CRASH_TEST=panic` löst sofort einen Panic aus;
+/// `OPENSPIDER_CRASH_TEST=contained-panic` löst einen eingedämmten Panic aus ([`os_model::panic_guard::contained`]);
 /// `OPENSPIDER_CRASH_TEST=panic-after:<Text>` wartet in einem eigenen Thread, bis `<Text>` im Log dieses Laufs steht,
 /// schreibt eine Logzeile mit E-Mail-Adresse und Heimatpfad und löst dann dort einen Panic aus (der Lauf geht weiter).
 #[cfg(debug_assertions)]
@@ -101,6 +102,13 @@ fn crash_test_trigger(log_path: &std::path::Path) {
     };
     if mode == "panic" {
         panic!("OpenSpider crash test (OPENSPIDER_CRASH_TEST=panic)");
+    }
+    if mode == "contained-panic" {
+        // Eingedämmter Panic wie in einem Fremddaten-Parser (OUT-246): Logzeile, kein Absturzbericht, der Lauf geht weiter.
+        let _ = os_model::panic_guard::contained(|| -> () {
+            panic!("OpenSpider crash test (OPENSPIDER_CRASH_TEST=contained-panic)")
+        });
+        return;
     }
     let Some(needle) = mode.strip_prefix("panic-after:").map(str::to_string) else {
         return;
