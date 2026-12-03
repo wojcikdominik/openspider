@@ -492,11 +492,7 @@ impl AiProvider for OpenAiResponses {
                 Ok(reply) => reply,
                 Err(f) => {
                     return DetailedResult {
-                        details: ExecutionDetails {
-                            provider_request_id: f.provider_request_id.clone(),
-                            http_status: f.http_status,
-                            ..ExecutionDetails::default()
-                        },
+                        details: ExecutionDetails::from_failure(&f),
                         result: Err(f.error),
                     }
                 }
@@ -506,6 +502,8 @@ impl AiProvider for OpenAiResponses {
                 provider_request_id: reply.provider_request_id.clone(),
                 refusal_reason: reply.refusal_text(),
                 http_status: Some(reply.http_status),
+                retry_after: None,
+                retry_at: None,
             };
             let content = match &reply.output {
                 ResponsesOutput::Refusal(_) => Ok((None, true)),

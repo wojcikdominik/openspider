@@ -1,0 +1,9 @@
+{
+  "recorded_on": "2026-12-02",
+  "source": "ai-mock (crates/os-testsite/src/mocks/ai/response.rs, models()), AiMock::fixtures()",
+  "paths": {
+    "anthropic": "/anthropic/v1/models",
+    "openai": "/openai/v1/models",
+    "openrouter": "/openrouter/api/v1/models"
+  }
+}

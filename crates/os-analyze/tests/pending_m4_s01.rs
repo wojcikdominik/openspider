@@ -17,7 +17,7 @@ const AI_SEARCH_FILTERS: [&str; 4] = [
 // spec: AI-122
 // Tab „AI Search“ (AI-122 ff.) mit den Filtern aus AI-122, umgesetzt statt Platzhalter.
 #[test]
-#[ignore = "wartet auf M4-S01 (1.2-Etappe, K4-18): AI-122 Filter im Tab AI Search"]
+#[ignore = "Klärung K4-18: wartet auf die 1.2-Etappe von M4-S01 – AI-122 Filter im Tab AI Search"]
 fn ai_search_tab_has_the_ai_122_filters() {
     let tabs = all();
     let tab = tabs
@@ -39,7 +39,7 @@ fn ai_search_tab_has_the_ai_122_filters() {
 // Kategorie „AI Search“: `Blocked For AI Search Bots` (Warning, Medium, T-W1/P-M1) und `AI Search Blocked But
 // Training Allowed` (Warning, Low, T-W1/P-L1) sind Issues; `Blocked For AI Training Only` ist nur ein Filter.
 #[test]
-#[ignore = "wartet auf M4-S01 (1.2-Etappe, K4-18): AI-122 Issues im Katalog (UI-063/UI-064)"]
+#[ignore = "Klärung K4-18: wartet auf die 1.2-Etappe von M4-S01 – AI-122 Issues im Katalog (UI-063/UI-064)"]
 fn ai_search_issue_category_matches_ai_122() {
     let entries = catalog();
     let find = |filter: &str| {

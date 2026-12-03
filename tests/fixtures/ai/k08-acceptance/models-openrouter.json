@@ -1,0 +1,6 @@
+{
+  "data": [
+    { "id": "acc/router", "name": "Acc router", "context_length": 200000, "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] }, "supported_parameters": ["response_format", "structured_outputs"], "pricing": { "prompt": "0.000001", "completion": "0.000005", "request": "0", "image": "0" }, "expiration_date": null },
+    { "id": "acc/other", "name": "Other", "pricing": { "prompt": "0.000003", "completion": "0.000015" }, "expiration_date": null }
+  ]
+}

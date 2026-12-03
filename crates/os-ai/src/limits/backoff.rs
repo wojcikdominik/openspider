@@ -90,6 +90,23 @@ pub fn parse_retry_after(value: &str, now_unix_millis: i64) -> Option<Duration> 
     Some(Duration::from_millis(u64::try_from(diff).unwrap_or(0)))
 }
 
+/// `Retry-After` nach Form getrennt (K08-Retry N1): Sekunden als Dauer, ein HTTP-Datum als Zeitpunkt in
+/// Unix-Millisekunden, den der Limiter gegen seine eigene Uhr in eine Wartezeit umrechnet (der Adapter braucht dafür keine
+/// Uhr). Nicht lesbar: beides `None` (wie ein fehlender Kopf).
+pub fn parse_retry_after_parts(value: &str) -> (Option<Duration>, Option<i64>) {
+    let value = value.trim();
+    if value.parse::<f64>().is_ok() {
+        return (parse_retry_after(value, 0), None);
+    }
+    (None, parse_http_date(value).map(|s| s.saturating_mul(1000)))
+}
+
+/// Wartezeit bis `at` (Unix-Millisekunden) ab `now_unix_millis`; ein Zeitpunkt in der Vergangenheit oder genau jetzt
+/// ergibt 0 (wie `Retry-After: 0`).
+pub fn wait_until(at: i64, now_unix_millis: i64) -> Duration {
+    Duration::from_millis(u64::try_from(at.saturating_sub(now_unix_millis)).unwrap_or(0))
+}
+
 /// HTTP-Datum im Format IMF-fixdate (RFC 9110, 5.6.7) als Unix-Sekunden.
 pub fn parse_http_date(value: &str) -> Option<i64> {
     // "Sun, 06 Nov 1994 08:49:37 GMT"

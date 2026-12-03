@@ -88,8 +88,26 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AnswerRow> {
     })
 }
 
-/// Schreibt bzw. ersetzt eine Zeile.
+/// Schreibt bzw. ersetzt eine Zeile und meldet die URL an den Änderungsfeed ([`mark_answered`]).
 pub fn upsert(conn: &Connection, row: &AnswerRow) -> Result<(), StoreError> {
+    write_row(conn, row)?;
+    mark_answered(conn, std::slice::from_ref(row))
+}
+
+/// Meldet die URLs geschriebener Antworten an den Änderungsfeed der Tabellen, wie jede andere Datenänderung
+/// (fix-acc-ai037-k4107-n1, Befund A-1; 08 AI-039 „live“, 05 UI-018): `crawl_meta.change_seq` steigt einmal,
+/// `urls.change_seq` der URLs erhält den neuen Wert. Daran hängen die Zähler (Übersicht, Issues, Filterzähler:
+/// `os_analyze::views::facts`, `sidebar.*`), die Pflege offener Ansichten (`queries::changed_since`) und
+/// abgeleitete Stände (Segmente, Exporte). Ohne diese Meldung blieben sie nach Antworten eines KI-Laufs auf dem alten
+/// Stand, während die Zellen schon die neuen Antworten zeigten. Läuft in der Transaktion des Aufrufers.
+fn mark_answered(conn: &Connection, rows: &[AnswerRow]) -> Result<(), StoreError> {
+    let mut ids: Vec<i64> = rows.iter().map(|r| r.url_id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    super::suggestions::mark_changed(conn, &ids)
+}
+
+fn write_row(conn: &Connection, row: &AnswerRow) -> Result<(), StoreError> {
     conn.prepare_cached(&format!(
         "INSERT OR REPLACE INTO ai_answers ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
     ))?
@@ -109,15 +127,16 @@ pub fn upsert(conn: &Connection, row: &AnswerRow) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Schreibt mehrere Zeilen in einer Transaktion.
+/// Schreibt mehrere Zeilen in einer Transaktion; der Änderungsfeed steigt dabei einmal ([`mark_answered`]).
 pub fn upsert_all(conn: &Connection, rows: &[AnswerRow]) -> Result<(), StoreError> {
     if rows.is_empty() {
         return Ok(());
     }
     let tx = conn.unchecked_transaction()?;
     for row in rows {
-        upsert(&tx, row)?;
+        write_row(&tx, row)?;
     }
+    mark_answered(&tx, rows)?;
     tx.commit()?;
     Ok(())
 }
@@ -197,7 +216,8 @@ pub struct ResponseCommit<'a> {
     pub cache: &'a [CacheRow],
 }
 
-/// Schreibt eine verarbeitete Antwort atomar: Protokollzeile, Ergebnisse und Cache-Einträge in einer Transaktion.
+/// Schreibt eine verarbeitete Antwort atomar: Protokollzeile, Ergebnisse (samt Meldung an den Änderungsfeed,
+/// [`mark_answered`]) und Cache-Einträge in einer Transaktion.
 /// `before_commit` läuft unmittelbar vor dem Commit (Test-Hook für die Fehlerinjektion, AI-020 Kriterium
 /// „Atomarität“); liefert er einen Fehler, wird nichts geschrieben. Rückgabe: Kennung der letzten Protokollzeile.
 pub fn commit_response(
@@ -215,8 +235,9 @@ pub fn commit_response(
         if row.request_id.is_none() {
             row.request_id = request_id;
         }
-        upsert(&tx, &row)?;
+        write_row(&tx, &row)?;
     }
+    mark_answered(&tx, commit.answers)?;
     for row in commit.cache {
         cache::put(&tx, row)?;
     }
@@ -282,6 +303,7 @@ mod tests {
     use crate::ai::requests::PriceSource;
     use crate::schema::{migrate, MIGRATIONS};
     use os_model::budget::MicroUsd;
+    use os_model::UrlId;
 
     fn db() -> Connection {
         let mut db = Connection::open_in_memory().unwrap();
@@ -441,5 +463,75 @@ mod tests {
         let counts = status_counts(&db, "page-type", "1.0.0").unwrap();
         assert_eq!(counts["Success"], 10);
         assert_eq!(counts["Pending"], 20);
+    }
+
+    // spec: AI-039 [M4]
+    // spec: UI-018
+    // Befund A-1 (fix-acc-ai037-k4107-n1): Jeder Schreibweg eines KI-Laufs (Einträge anlegen, Antwort übernehmen) meldet
+    // die URLs an den Änderungsfeed – `crawl_meta.change_seq` steigt einmal je Schreibvorgang, `changed_since` liefert
+    // die URL; ein gescheiterter Commit meldet nichts.
+    #[test]
+    fn answer_writes_report_their_urls_to_the_change_feed() {
+        let db = db();
+        db.execute_batch(
+            "INSERT INTO urls(id,url,address,origin,is_internal,state,discovered_via,folder_depth,url_length) \
+             VALUES(2,'https://ai.test/b','https://ai.test/b','https://ai.test',1,'Done','Seed',1,17);",
+        )
+        .unwrap();
+        let seq = |db: &Connection| crate::queries::change_seq(db).unwrap();
+        let s0 = seq(&db);
+        let pending: Vec<AnswerRow> = [1, 2, 2]
+            .iter()
+            .enumerate()
+            .map(|(i, url)| {
+                AnswerRow::status_only(
+                    *url,
+                    "page-type",
+                    "1.0.0",
+                    &format!("h{i}"),
+                    "{}",
+                    "Pending",
+                )
+            })
+            .collect();
+        upsert_all(&db, &pending).unwrap();
+        let s1 = seq(&db);
+        assert_eq!(s1, s0 + 1, "ein Schritt je Schreibvorgang");
+        assert_eq!(
+            crate::queries::changed_since(&db, s0, 10).unwrap(),
+            vec![UrlId(1), UrlId(2)]
+        );
+
+        let run = begin_run(&db, "2026-11-26T10:00:00Z", None, "{}").unwrap();
+        let rows = [(record(run), RequestDetails::default())];
+        let answers = [AnswerRow {
+            url_id: 2,
+            ..answer("Success")
+        }];
+        let commit = ResponseCommit {
+            requests: &rows,
+            answers: &answers,
+            cache: &[],
+        };
+        assert!(commit_response(&db, &commit, &|| {
+            Err(StoreError::InvalidInput("injected".into()))
+        })
+        .is_err());
+        assert_eq!(seq(&db), s1, "gescheiterter Commit meldet nichts");
+        commit_response(&db, &commit, &|| Ok(())).unwrap();
+        let s2 = seq(&db);
+        assert_eq!(s2, s1 + 1);
+        assert_eq!(
+            crate::queries::changed_since(&db, s1, 10).unwrap(),
+            vec![UrlId(2)]
+        );
+
+        upsert(&db, &answer("Skipped (scope)")).unwrap();
+        assert_eq!(
+            crate::queries::changed_since(&db, s2, 10).unwrap(),
+            vec![UrlId(1)]
+        );
+        upsert_all(&db, &[]).unwrap();
+        assert_eq!(seq(&db), s2 + 1, "leere Liste meldet nichts");
     }
 }

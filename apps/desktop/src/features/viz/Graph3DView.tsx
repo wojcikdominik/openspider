@@ -784,7 +784,7 @@ export function Graph3DView({ kind, snapshotId, generation, initialRoot }: Graph
     let next: cam.Camera3D | null = null;
     if (e.key === "+" || e.key === "=") next = cam.zoomAt(c, 1.25, 0, 0, height);
     else if (e.key === "-") next = cam.zoomAt(c, 0.8, 0, 0, height);
-    else if (e.key.startsWith("Arrow")) {
+    else if (e.key?.startsWith("Arrow")) {
       const dx = e.key === "ArrowLeft" ? -40 : e.key === "ArrowRight" ? 40 : 0;
       const dy = e.key === "ArrowUp" ? -40 : e.key === "ArrowDown" ? 40 : 0;
       next = e.shiftKey ? cam.pan(c, -dx, -dy, height) : cam.rotate(c, dx, dy);

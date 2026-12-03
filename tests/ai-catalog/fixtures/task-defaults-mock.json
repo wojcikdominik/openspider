@@ -1,0 +1,38 @@
+{
+  "test_only": true,
+  "models_status": "confirmed",
+  "source_url": "docs/spec/08-ai.md#ai-025-aktualität-von-standardmodellen-und-preistabelle-nachtrag-21112026",
+  "verified_at": "2026-11-25",
+  "note": "Testfixture AI-025: Standardmodelle aus den Modelllisten des ai-mock; alle vorhanden, keines läuft binnen 120 Tagen aus (mock-claude und mock/global-c ohne Datum, mock-claude-c und mock/global-b in 200 Tagen).",
+  "tasks": {
+    "decision": {
+      "reasoning": "off",
+      "answer_tokens": "decision-w",
+      "model": { "provider": "openai", "model": "gpt-6-luna", "endpoint": "decisions" },
+      "fallback": [
+        { "provider": "anthropic", "model": "mock-claude", "endpoint": "messages" },
+        { "provider": "openrouter", "model": "mock/text", "endpoint": "chat-completions" }
+      ]
+    },
+    "suggest-title": {
+      "reasoning": "off",
+      "answer_tokens": 512,
+      "model": { "provider": "openai", "model": "gpt-6-luna", "endpoint": "responses" },
+      "fallback": [
+        { "provider": "anthropic", "model": "mock-claude-c", "endpoint": "messages" }
+      ]
+    },
+    "ask-sql": {
+      "reasoning": "medium",
+      "answer_tokens": 1024,
+      "model": { "provider": "openrouter", "model": "mock/global-b", "endpoint": "chat-completions" },
+      "fallback": [
+        { "provider": "openrouter", "model": "mock/global-c", "endpoint": "chat-completions" }
+      ]
+    },
+    "embedding": {
+      "model": { "provider": "openai", "model": "mock-embedding", "endpoint": "embeddings" },
+      "fallback": []
+    }
+  }
+}

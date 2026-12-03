@@ -1,0 +1,16 @@
+{
+  "verified_at": "2026-12-01",
+  "tasks": {
+    "decision": {
+      "model": { "provider": "openai", "model": "acc-luna", "endpoint": "decisions" },
+      "fallback": [
+        { "provider": "anthropic", "model": "acc-claude", "endpoint": "messages" },
+        { "provider": "openrouter", "model": "acc/router", "endpoint": "chat-completions" }
+      ]
+    },
+    "suggest-title": {
+      "model": { "provider": "openai", "model": "acc-luna", "endpoint": "responses" },
+      "fallback": [ { "provider": "anthropic", "model": "acc-claude", "endpoint": "messages" } ]
+    }
+  }
+}

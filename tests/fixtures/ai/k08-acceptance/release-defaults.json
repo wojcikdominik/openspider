@@ -1,0 +1,26 @@
+{
+  "models_status": "confirmed",
+  "source_url": "docs/spec/08-ai.md#ai-011-modellwahl-je-aufgabe",
+  "verified_at": "2026-09-07",
+  "tasks": {
+    "decision": {
+      "reasoning": "off",
+      "answer_tokens": "decision-w",
+      "model": { "provider": "openai", "model": "acc-luna", "endpoint": "decisions" },
+      "fallback": [
+        { "provider": "anthropic", "model": "acc-claude", "endpoint": "messages" },
+        { "provider": "openrouter", "model": "acc/router", "endpoint": "chat-completions" }
+      ]
+    },
+    "suggest-title": {
+      "reasoning": "off",
+      "answer_tokens": 512,
+      "model": { "provider": "openai", "model": "acc-luna", "endpoint": "responses" },
+      "fallback": [ { "provider": "anthropic", "model": "acc-claude", "endpoint": "messages" } ]
+    },
+    "embedding": {
+      "model": { "provider": "openai", "model": "acc-embed", "endpoint": "embeddings" },
+      "fallback": []
+    }
+  }
+}

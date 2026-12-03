@@ -200,4 +200,6 @@ test("Einstellungen KI: Reiter Erweitert zeigt die Ollama-Vorgabe 1, keine EU-En
 // spec: AI-019
 // Richtlinie „Keine Einschränkung / EU-Verarbeitung erzwingen / Nur lokal“ auf der Konfigurationsseite KI und „EU-Endpunkt verwenden“
 // mit vorbelegter URL in den Einstellungen; Host und Region `EU` in der Datenflussübersicht.
-test.fixme("wartet auf M4-K07 (1.2): AI-019 Richtlinie und EU-Endpunkte sichtbar und durchgesetzt", async () => {});
+test.fixme("wartet auf M4-K07 (1.2): AI-019 Richtlinie und EU-Endpunkte sichtbar und durchgesetzt", async () => {
+  test.fixme(true, "Klärung K4-18: wartet auf die 1.2-Etappe von M4-K07 (AI-019)");
+});

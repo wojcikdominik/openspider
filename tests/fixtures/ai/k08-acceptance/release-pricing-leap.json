@@ -1,0 +1,5 @@
+{
+  "prices": [
+    { "provider": "openai", "model": "acc-leap", "endpoint": "responses", "input_per_million": 1, "output_per_million": 2, "source_url": "https://example.invalid/p", "verified_at": "2028-02-29" }
+  ]
+}
