@@ -76,15 +76,27 @@ jobs:
   # OUT-260: native Release-Tests auf arm64 und Intel; Push-Tests liegen in ci.yml.
   tests:
     if: inputs.run_tests
-    name: Tests (${{ matrix.os }})
+    name: Tests (${{ matrix.os }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     # Intel (OUT-261, nur Warnung): Ein Zeitlimit des Jobs bricht ihn ab und überspringt Bau und Smoke, continue-on-error hilft
     # dann nicht (Trockenlauf beta.3 42290151510). Deshalb Zeitlimits je Schritt, die Summe bleibt unter dem des Jobs.
     timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 180 || 120 }}
     strategy:
       fail-fast: false
+      # 04.12.2026, Trockenlauf 1.1.0 (47374275759): Auf macos-15 (arm64) lief die Platte beim Linken voll ("ld: write() failed,
+      # errno=28", "No space left on device"), bevor ein einziger Test lief. Die Suite hat 957 Testprogramme statt 610 bei
+      # 1.0.4; der Runner verträgt nur rund 88 GiB Zuwachs (Messung in ci.yml, 27.11.2026). ci.yml teilt unter macOS deshalb
+      # schon in zwei Teile. Hier laufen dieselben Tests auf arm64 in drei parallelen Jobs mit je einer Paketgruppe: Das hält
+      # den Plattenbedarf je Job klein und jeden Job unter seiner unveränderten Grenze von 120 min (ein einzelner Job mit
+      # allen Gruppen nacheinander bräuchte ohne Cache rund 150 min). Die Gruppen ergeben zusammen genau `--workspace`.
+      # fmt, clippy, die App-Tests und die Skriptprüfungen laufen einmal, im Teil `ai` (kürzeste Testlaufzeit).
+      # Intel (OUT-261, nur Warnung) bleibt ein Job mit allen Tests wie bisher.
       matrix:
-        os: [macos-15, macos-15-intel]
+        include:
+          - {os: macos-15, part: app, checks: false}
+          - {os: macos-15, part: ai, checks: true}
+          - {os: macos-15, part: rest, checks: false}
+          - {os: macos-15-intel, part: all, checks: true}
     env:
       OPENSPIDER_SECRET_STORE: memory
       CARGO_INCREMENTAL: 0
@@ -130,30 +142,48 @@ jobs:
           cargo build -p os-cli --bin openspider -j 4 --locked
           cp target/debug/openspider "apps/desktop/src-tauri/binaries/openspider-$triple"
       - id: fmt
+        if: matrix.checks
         # OUT-261 (Nutzer 03.11.2026): auf Intel nur Warnung.
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         run: cargo fmt --all --check
       - id: clippy
+        if: matrix.checks
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 40 || 120 }}
         run: cargo clippy --workspace --all-targets -j 4 --locked -- -D warnings
       - id: test
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 75 || 120 }}
+        env:
+          PART: ${{ matrix.part }}
         # fix-budget-lane: Wanduhr-Zeitbudgets (Modul `zeitbudget`) nach dem Hauptlauf seriell, ohne parallele Last.
+        # Paketgruppen je Teil (siehe Matrix): `app` und `ai` sind zusammen die vier Crates, die ci.yml unter Windows in den
+        # Job `ci-tests-b` legt, `rest` ist die Auswahl des Windows-Jobs `ci`. zeitbudget.sh bekommt dieselbe Auswahl und
+        # verwendet die Testprogramme des Hauptlaufs wieder.
         run: |
+          case "$PART" in
+            app) select=(-p os-app) ;;
+            ai) select=(-p os-analyze -p os-export -p os-ai) ;;
+            rest) select=(--workspace --exclude os-app --exclude os-analyze --exclude os-export --exclude os-ai) ;;
+            all) select=(--workspace) ;;
+            *) echo "::error::unbekannter Teil: $PART"; exit 2 ;;
+          esac
           status=0
-          cargo test --workspace -j 4 --locked -- --skip zeitbudget:: || status=$?
-          scripts/ci/zeitbudget.sh --workspace || status=$?
+          cargo test "${select[@]}" -j 4 --locked -- --skip zeitbudget:: || status=$?
+          scripts/ci/zeitbudget.sh "${select[@]}" || status=$?
+          df -k /System/Volumes/Data | tail -n 1 || true
           exit "$status"
       - id: app
+        if: matrix.checks
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 15 || 120 }}
         run: npm run -w apps/desktop typecheck && npm run -w apps/desktop test && npm run -w apps/desktop test:zeitbudget && npm run -w apps/desktop check:static
       - id: release_py
+        if: matrix.checks
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         run: python3 -m unittest discover -s tests/release -p 'test_macos_*.py' -v
       - id: neutral
+        if: matrix.checks
         continue-on-error: ${{ matrix.os == 'macos-15-intel' }}
         run: bash scripts/check-neutral.sh
       - name: Hinweis Intel-Tests (nur Warnung, OUT-261)
