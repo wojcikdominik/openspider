@@ -280,11 +280,16 @@ fn legacy_profile_without_ai_section_loads_cleanly() {
     assert_eq!(c.embeddings, CrawlConfig::default().embeddings);
     // Die Datei selbst wird beim Laden nicht verändert.
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-    // Rundreise des aufgewerteten Profils ist verlustfrei.
+    // Rundreise des aufgewerteten Profils ist verlustfrei. Die `generator`-Zeile trägt beim Schreiben
+    // immer die Version des schreibenden Programms (OUT-221, K-31) und ist deshalb vom Vergleich ausgenommen:
+    // die Fixture nennt die Version, mit der sie erzeugt wurde.
     let back = CrawlConfig::load_str(&c.to_osconfig_string().unwrap())
         .unwrap()
         .config;
-    assert_eq!(back, c);
+    assert_eq!(back.generator, CrawlConfig::default().generator);
+    let mut expected = c.clone();
+    expected.generator = back.generator.clone();
+    assert_eq!(back, expected);
 }
 
 // spec: AI-001
