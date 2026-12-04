@@ -124,6 +124,7 @@ jobs:
     # setup-node ohne Abbruch, Fable-Gate Welle 1). Die Testausführung hat unten eine eigene Grenze.
     # 180 statt 150 (03.12.2026): Der macOS-Lauf braucht 123–140 min und lief auf langsamen Runnern zweimal an einem Tag
     # im letzten Bauschritt in die Grenze (int/w6m-1202, main 58cb6ab8). Keine Testgrenze, nur die Laufgrenze des Jobs.
+    # Vom Nutzer am 04.12.2026 nachträglich bestätigt (nur das Job-Limit, K2-63).
     timeout-minutes: 180
     # Integration Teil 4: ohne Debuginfo (macOS-arm64: "No space left on device" beim Tauri-Check, Windows/macOS-x64 am 75-min-Limit).
     env:
@@ -527,7 +528,9 @@ jobs:
     # Grüne Läufe brauchen 50–58 min; bei 60 min brach der Job wiederholt ab (int-24/int-25). Nur das Job-Limit, K2-63.
     # 29.11.2026: Grüne Läufe brauchen inzwischen 70–82 min, zwei Abbrüche am Limit von 90 min an einem Tag
     # (int/m4-plan5, int/n01); auf 120 min angehoben (Ja des Nutzers vom 29.11.2026, nur das Job-Limit).
-    timeout-minutes: 120
+    # 04.12.2026: Auf einem langsamen macOS-Runner brauchte der Lauf 125 min und brach im Testlauf ab (main a50cd83c);
+    # auf 150 min angehoben (Ja des Nutzers vom 04.12.2026, nur das Job-Limit).
+    timeout-minutes: 150
     # Integration Teil 5: ohne Debuginfo (macOS-arm64: "No space left on device" im Post-Schritt von rust-cache, wie bei build).
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"

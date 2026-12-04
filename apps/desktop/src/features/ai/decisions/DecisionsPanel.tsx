@@ -31,7 +31,13 @@ function Slider({ id, label, value, onCommit, check = unit, max = 1, step = 0.01
   const t = useT();
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setDraft(value), [value]);
+  // Entwurf folgt dem gespeicherten Wert nur, wenn dieser sich ändert – beim Rendern statt in einem Effekt: Ein Effekt lief
+  // auch beim Einhängen und konnte eine Eingabe überschreiben, die vor ihm ankam (fix-decisions-threshold-race).
+  const [shown, setShown] = useState(value);
+  if (!Object.is(shown, value)) {
+    setShown(value);
+    setDraft(value);
+  }
   // Ungültige Werte werden nicht still begrenzt oder gespeichert, sondern am Feld gemeldet (K4-103).
   const commit = (v: number) => {
     const problem = check(v);
