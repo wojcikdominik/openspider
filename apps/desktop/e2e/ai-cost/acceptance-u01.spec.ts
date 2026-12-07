@@ -88,7 +88,8 @@ async function editConfig(core: Probe, f: (cfg: Json) => void) {
 /** Eine aktive Seitenfrage mit Eingabefeldern (AI-030 `inputs`) – macht KI-Aufgaben für den Crawl aktiv (UI-013). */
 function activeQuestion(cfg: Json, inputs = ["url", "title"]) {
   cfg.ai.enabled = true;
-  cfg.ai.questions = [{ id: "u01-q", version: "1.0.0", name: "U01", type: "predicate", instructions: "Abnahme U01", inputs }];
+  // `subject` ist Pflichtfeld (AI-030); seit A4-07 fragt die Einwilligung nur Fragen an, die der Lauf ausführen kann.
+  cfg.ai.questions = [{ id: "u01-q", version: "1.0.0", name: "U01", type: "predicate", instructions: "Abnahme U01", subject: "page", inputs }];
   cfg.ai.active_questions = ["u01-q"];
 }
 
