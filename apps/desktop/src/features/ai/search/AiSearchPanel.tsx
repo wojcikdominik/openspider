@@ -91,7 +91,7 @@ function TokenSelection({ catalog, selected, onChange }: { catalog: CatalogEntry
 
 function AccessTable({ rows }: { rows: AccessRow[] }) {
   const t = useT();
-  return <div className="os-ai-search-scroll">
+  return <div className="os-ai-search-scroll" role="region" aria-label={t("ai-search-access-title")} tabIndex={0}>
     <table className="os-ai-search-table" aria-label={t("ai-search-access-title")}>
       <thead><tr>
         {["host", "token", "operator", "category", "matched-group", "homepage-allowed", "blocked-urls", "blocked-pct", "access", "matched-rule", "note"].map((k) => <th key={k} scope="col">{t(`ai-search-col-${k}`)}</th>)}
@@ -145,7 +145,7 @@ function LlmsDetail({ file }: { file: LlmsFile }) {
 function LlmsTable({ files, onDetail, open }: { files: LlmsFile[]; onDetail: (i: number) => void; open: number | null }) {
   const t = useT();
   const cols = ["host", "file", "status-code", "content-type", "size", "encoding", "valid", "errors", "warnings", "sections", "links", "broken-links", "non-indexable-links", "external-links"];
-  return <div className="os-ai-search-scroll">
+  return <div className="os-ai-search-scroll" role="region" aria-label={t("ai-search-llms-title")} tabIndex={0}>
     <table className="os-ai-search-table" aria-label={t("ai-search-llms-title")}>
       <thead><tr>{cols.map((k) => <th key={k} scope="col">{t(`ai-search-llms-col-${k}`)}</th>)}<th scope="col">{t("ai-search-llms-col-details")}</th></tr></thead>
       <tbody>{files.map((f, i) => {
