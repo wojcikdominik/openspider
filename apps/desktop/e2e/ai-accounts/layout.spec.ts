@@ -211,6 +211,22 @@ test("Konfigurationsseite KI bei 1030 × 700: Modellwahl je Aufgabe ohne Überla
     const label = await box(row.locator(".os-select .os-label").first());
     expect.soft(model.y, `${task}: Auswahlfeld unter seiner Beschriftung`).toBeGreaterThanOrEqual(label.y + label.height - 1);
   }
+  // A4-06: Die Fixtures liefern vier nicht zuweisbare Modelle je Aufgabe; eingeklappt bleibt jede Zeile niedrig, aufgeklappt
+  // steht die Liste in einem höhenbegrenzten, per Tastatur erreichbaren Bereich.
+  for (let r = 0; r < count; r++) {
+    const row = rows.nth(r);
+    await expect.soft(row.locator("[data-ai-unassignable]")).toBeHidden();
+    expect.soft((await box(row)).height, `${(await row.getAttribute("data-task")) ?? r}: Zeilenhöhe eingeklappt`).toBeLessThanOrEqual(300);
+  }
+  const first = rows.first().locator("details[data-ai-unassignable-count]");
+  await first.locator("summary").click();
+  const list = first.getByRole("region");
+  await expect(list.locator("[data-ai-unassignable]")).toContainText("fx/plain-1");
+  expect.soft((await box(list)).height, "aufgeklappte Liste höhenbegrenzt").toBeLessThanOrEqual(160);
+  await list.focus();
+  await expect(list).toBeFocused();
+  await first.locator("summary").click();
+  await expect(list).toBeHidden();
   // Letzte Spalte: Bereich ragt nicht aus dem Fenster, „Auf Standard zurücksetzen“ ist nach dem Rollen im Bereich sichtbar.
   const area = await box(region);
   expect.soft(area.x + area.width, "Bereich bleibt im Fenster").toBeLessThanOrEqual(1030);

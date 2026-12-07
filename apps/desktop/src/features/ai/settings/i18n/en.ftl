@@ -44,6 +44,10 @@ ai-task-model = Model for { $task }
 ai-task-model-default = Default ({ $model })
 ai-task-no-default = no default model
 ai-task-unassignable = Not assignable: { $models }
+ai-task-unassignable-count = { $count ->
+    [one] { $count } model not assignable
+   *[other] { $count } models not assignable
+}
 ai-task-incapable = The model lacks a required capability: { $missing }
 ai-task-reasoning = Reasoning level for { $task }
 ai-task-reasoning-default = Task default ({ $level })

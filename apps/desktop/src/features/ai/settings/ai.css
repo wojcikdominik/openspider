@@ -42,3 +42,8 @@
 .os-ai-tasks .os-btn { flex:none; white-space:nowrap; }
 .os-ai-tasks .os-ai-fallback { min-width:var(--os-size-260); }
 .os-ai-tasks .os-ai-fallback li > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.os-ai-tasks .os-ai-unassignable { max-width:var(--os-size-260); margin-block-start:var(--os-space-4); }
+/* A4-06: Liste der nicht zuweisbaren Modelle eingeklappt, aufgeklappt in der Höhe begrenzt und rollbar. */
+.os-ai-unassignable > summary { cursor:default; }
+.os-ai-unassignable-list { max-height:var(--os-size-160); overflow:auto; margin-block-start:var(--os-space-4); }
+.os-ai-unassignable-list > p { margin:0; overflow-wrap:anywhere; }
