@@ -13,6 +13,11 @@
 .os-ai-search-table { border-collapse:collapse; width:100%; }
 .os-ai-search-table th, .os-ai-search-table td { border-bottom:var(--os-line) solid var(--os-border); padding:var(--os-size-4) var(--os-size-8); text-align:left; vertical-align:top; overflow-wrap:anywhere; }
 .os-ai-search-table th { color:var(--os-text-muted); }
+/* A4-13: Köpfe ohne Umbruch, Zellen brechen nur zwischen Wörtern (lange Werte wie URLs notfalls im Wort); reicht die Breite
+   nicht, rollt die Tabelle waagerecht in `.os-ai-search-scroll`. */
+.os-ai-search-table th { white-space:nowrap; }
+.os-ai-search-table td { overflow-wrap:break-word; }
+.os-ai-search-table td:last-child { min-width:var(--os-size-200); }
 .os-ai-search-num { text-align:right; }
 .os-ai-search-table td.os-ai-search-num { text-align:right; }
 .os-ai-search-detail { border:var(--os-line) solid var(--os-border); border-radius:var(--os-radius); padding:var(--os-size-8); }

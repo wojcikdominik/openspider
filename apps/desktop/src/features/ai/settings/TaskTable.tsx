@@ -169,9 +169,16 @@ function TaskLine({ row, setTask, reset, accounts }: { row: TaskRow; setTask: (c
         {accounts !== undefined && <ModelPicker row={row} view={accounts} onPick={pick} />}
         {accounts !== undefined && <UnavailableNotice row={row} view={accounts} onReplace={replace} />}
         {blocked.length > 0 && (
-          <p className="os-hint" data-ai-unassignable>
-            {t("ai-task-unassignable", { models: blocked.map((m) => `${m.model} (${m.missing.join(", ")})`).join("; ") })}
-          </p>
+          // A4-06: Mit verbundenen Konten sind es oft Hunderte Modelle; die Liste ist eingeklappt und aufgeklappt in der Höhe
+          // begrenzt (rollbar, per Tastatur erreichbar).
+          <details className="os-ai-unassignable" data-ai-unassignable-count={blocked.length}>
+            <summary className="os-hint">{t("ai-task-unassignable-count", { count: blocked.length })}</summary>
+            <div className="os-ai-unassignable-list" role="region" aria-label={t("ai-task-unassignable-count", { count: blocked.length })} tabIndex={0}>
+              <p className="os-hint" data-ai-unassignable>
+                {t("ai-task-unassignable", { models: blocked.map((m) => `${m.model} (${m.missing.join(", ")})`).join("; ") })}
+              </p>
+            </div>
+          </details>
         )}
         {row.assignmentError && <p className="os-field-error" role="alert">{t("ai-task-incapable", { missing: row.assignmentError.join(", ") })}</p>}
       </td>

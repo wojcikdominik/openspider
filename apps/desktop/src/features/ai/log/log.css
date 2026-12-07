@@ -1,6 +1,10 @@
 /* M4-U02: Ansicht „KI-Protokoll“ – nur Anordnung; Farben, Abstände und Schrift aus den Tokens. */
 .os-ai-log { display:flex; flex-direction:column; gap:var(--os-space-8); min-width:0; }
-.os-ai-log-filters { display:flex; flex-wrap:wrap; gap:var(--os-space-8); align-items:flex-end; border:0; padding:0; margin:0; }
+.os-ai-log-filters { display:flex; flex-wrap:wrap; gap:var(--os-space-8); align-items:flex-start; border:0; padding:0; margin:0; }
+/* A4-10: Felder oben bündig (Hinweise unter „Von“/„Bis“ verschieben nichts); „Filter zurücksetzen“ steht auf Höhe der
+   Eingabefelder, also eine Beschriftungszeile (Schrift × Zeilenhöhe des Körpers) plus Abstand des Felds tiefer. */
+.os-ai-log-filters > .os-btn { margin-block-start:calc(var(--os-font-body) * 1.4 + var(--os-size-4)); }
+.os-ai-log-filters .os-field:not(.os-select) { max-width:var(--os-size-240); }
 .os-ai-log-filters legend { font-weight:600; padding:0; margin-bottom:var(--os-space-4); }
 .os-ai-log-toolbar, .os-ai-log-actions, .os-ai-log-confirm { display:flex; flex-wrap:wrap; gap:var(--os-space-8); align-items:center; }
 .os-ai-log-scroll { max-height:50vh; }

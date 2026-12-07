@@ -4,7 +4,8 @@
 .os-ai-q-table th, .os-ai-q-table td { text-align:left; vertical-align:top; padding:var(--os-size-4) var(--os-size-8); border-bottom:var(--os-line) solid var(--os-border); }
 .os-ai-q-table p { margin:var(--os-size-4) 0 0; }
 .os-ai-q-name { font-weight:600; }
-.os-ai-q-actions { display:flex; flex-wrap:wrap; gap:var(--os-size-4); }
+/* A4-10: Aktionen je Zeile als gleichmäßiges Raster aus zwei Spalten (Schaltflächen brechen nicht um, `.os-btn`). */
+.os-ai-q-actions { display:grid; grid-template-columns:repeat(2, max-content); gap:var(--os-size-4); align-content:start; }
 .os-ai-q-footer { display:flex; align-items:center; gap:var(--os-size-8); padding-top:var(--os-size-12); }
 .os-ai-q-spacer { flex:1; }
 .os-ai-q-editor, .os-ai-q-import, .os-ai-q-export, .os-ai-q-diff { display:flex; flex-direction:column; gap:var(--os-size-8); }
