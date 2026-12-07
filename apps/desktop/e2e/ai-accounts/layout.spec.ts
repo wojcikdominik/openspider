@@ -16,6 +16,9 @@ const fixture = (name: string) => readFileSync(new URL(`../../../../tests/fixtur
 const ENV = ["ANTHROPIC", "OPENAI", "OPENROUTER"] as const;
 
 let stub: Server;
+// Kopien der Crawl-Dateien. Gelöscht wird erst in `afterAll`: Im Test hält die Bridge der Fixture die Datei noch offen,
+// unter Windows scheitert das Löschen dann mit EBUSY (CI int/a11-1207, Lauf 47809366619).
+const copies: string[] = [];
 
 test.beforeAll(async () => {
   stub = createServer((req, res) => {
@@ -48,6 +51,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   for (const p of ENV) delete process.env[`OPENSPIDER_API_BASE_${p}`];
   await new Promise<void>((ok) => stub.close(() => ok()));
+  for (const dir of copies.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function language(page: Page, lang: "de" | "en") {
@@ -252,6 +256,7 @@ test("Konfigurationsseite KI bei 1030 × 700: Modellwahl je Aufgabe ohne Überla
 /** Öffnet eine Kopie einer Crawl-Datei aus `tests/fixtures/ai/<name>/e2e/` in der Alpha-Bridge. */
 async function openCrawlCopy(alpha: Alpha, name: string): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "os-a11-layout-"));
+  copies.push(dir);
   const path = join(dir, `${name}.ospider`);
   copyFileSync(resolve(import.meta.dirname, `../../../../tests/fixtures/ai/${name}/e2e/${name}.ospider`), path);
   await alpha.invoke("crawl.open", { kind: "path", path });
@@ -273,7 +278,7 @@ async function previewOn(alpha: Alpha) {
 test("KI-Vorschläge: Schaltflächen im Kopf des Prüfbereichs einzeilig und innerhalb des Bereichs", async ({ alpha }) => {
   const { page } = alpha;
   await alpha.open();
-  const dir = await openCrawlCopy(alpha, "suggest");
+  await openCrawlCopy(alpha, "suggest");
   try {
     await previewOn(alpha);
     await language(page, "de");
@@ -291,7 +296,6 @@ test("KI-Vorschläge: Schaltflächen im Kopf des Prüfbereichs einzeilig und inn
     }
   } finally {
     await page.goto("about:blank");
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -301,7 +305,7 @@ test("KI-Vorschläge: Schaltflächen im Kopf des Prüfbereichs einzeilig und inn
 test("KI-Protokoll: Filter und „Filter zurücksetzen“ auf einer Höhe, Schaltfläche einzeilig", async ({ alpha }) => {
   const { page } = alpha;
   await alpha.open();
-  const dir = await openCrawlCopy(alpha, "log");
+  await openCrawlCopy(alpha, "log");
   try {
     await previewOn(alpha);
     await language(page, "de");
@@ -323,7 +327,6 @@ test("KI-Protokoll: Filter und „Filter zurücksetzen“ auf einer Höhe, Schal
     if (Math.abs(select.y - from.y) < from.height) expect.soft(Math.abs(middle(select) - middle(from)), "Auswahlfeld und „Von“ auf einer Höhe").toBeLessThanOrEqual(2);
   } finally {
     await page.goto("about:blank");
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
