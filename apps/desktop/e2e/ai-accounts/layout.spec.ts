@@ -1,8 +1,11 @@
-// Nutzer-Abnahme 1.1 (A4-01 bis A4-05): Anordnung der KI-Einstellungen im Einstellungsfenster und der Tabelle „Modellwahl je
-// Aufgabe“ auf der Konfigurationsseite KI, geometrisch geprüft (`boundingBox`, Überlauf am Element), in der Sprache der Abnahme
-// (de). Kein echter Anbieter: OpenAI und OpenRouter zeigen auf einen lokalen Stub mit den Fixtures aus `tests/fixtures/ai/accounts`
+// Nutzer-Abnahme 1.1 (A4-01 bis A4-06, A4-10, A4-13): Anordnung der KI-Einstellungen im Einstellungsfenster, der Tabelle
+// „Modellwahl je Aufgabe“ auf der Konfigurationsseite KI, der Kopfzeile des Bereichs „KI-Vorschläge prüfen“, der Filter des
+// KI-Protokolls und der Tabellen im Bereich „KI-Suche“, geometrisch geprüft (`boundingBox`, Überlauf am Element), in der Sprache
+// der Abnahme (de). Crawl-Dateien der KI-Fixtures (`tests/fixtures/ai/suggest|log/e2e`) werden als Kopie geöffnet. Kein echter Anbieter: OpenAI und OpenRouter zeigen auf einen lokalen Stub mit den Fixtures aus `tests/fixtures/ai/accounts`
 // (Loopback, wie `accounts.spec.ts`); Schlüssel nur erfunden. Keine Zeitbudgets, keine Bildvergleiche.
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Locator, Page } from "@playwright/test";
@@ -155,6 +158,14 @@ test("Einstellungen KI › Konten: Status unter dem Namen, Schlüssel speichern 
   expect.soft(Math.abs(b.height - 28), "Schlüssel speichern: 28 px hoch").toBeLessThanOrEqual(0.5);
   await fits(save, "Schlüssel speichern");
   await besideInput(accounts.getByLabel("API-Schlüssel Anthropic"), save, "Schlüssel");
+  // A4-10 (2): mit hinterlegtem Schlüssel heißt die Schaltfläche „Schlüssel ändern“ – ebenso einzeilig.
+  await accounts.getByLabel("API-Schlüssel Anthropic").fill(KEY);
+  await save.click();
+  const change = accounts.getByRole("button", { name: "Schlüssel ändern" });
+  await expect(change).toBeVisible();
+  expect.soft(Math.abs((await box(change)).height - 28), "Schlüssel ändern: 28 px hoch").toBeLessThanOrEqual(0.5);
+  await fits(change, "Schlüssel ändern");
+  await besideInput(accounts.getByLabel("API-Schlüssel Anthropic"), change, "Schlüssel ändern");
 
   await accounts.getByRole("tab", { name: /Ollama/ }).click();
   const server = accounts.locator("[data-ai-server-url]");
@@ -236,4 +247,124 @@ test("Konfigurationsseite KI bei 1030 × 700: Modellwahl je Aufgabe ohne Überla
   const rb = await box(reset);
   expect.soft(rb.x, "letzte Spalte links im Bereich").toBeGreaterThanOrEqual(area.x - 1);
   expect.soft(rb.x + rb.width, "letzte Spalte rechts im Bereich").toBeLessThanOrEqual(area.x + area.width + 1);
+});
+
+/** Öffnet eine Kopie einer Crawl-Datei aus `tests/fixtures/ai/<name>/e2e/` in der Alpha-Bridge. */
+async function openCrawlCopy(alpha: Alpha, name: string): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), "os-a11-layout-"));
+  const path = join(dir, `${name}.ospider`);
+  copyFileSync(resolve(import.meta.dirname, `../../../../tests/fixtures/ai/${name}/e2e/${name}.ospider`), path);
+  await alpha.invoke("crawl.open", { kind: "path", path });
+  return dir;
+}
+
+async function previewOn(alpha: Alpha) {
+  await setPreview(alpha, true);
+  await expect.poll(() => alpha.page.evaluate(async () => {
+    const p = "/src/state/prefs.ts";
+    const prefs = await import(/* @vite-ignore */ p);
+    return prefs.usePrefs.getState().dto?.aiApp?.previewEnabled === true;
+  })).toBe(true);
+}
+
+// spec: AI-076 [M4]
+// spec: UI-004 [M4]
+// A4-10 (1): „Vorschläge erzeugen…“ und „Einklappen“ im Kopf des Bereichs „KI-Vorschläge prüfen“ einzeilig, im Bereich.
+test("KI-Vorschläge: Schaltflächen im Kopf des Prüfbereichs einzeilig und innerhalb des Bereichs", async ({ alpha }) => {
+  const { page } = alpha;
+  await alpha.open();
+  const dir = await openCrawlCopy(alpha, "suggest");
+  try {
+    await previewOn(alpha);
+    await language(page, "de");
+    await page.locator('.u34-nav [data-group="custom"] .u34-nav-button').click();
+    const tab = page.getByRole("tablist", { name: /^(Data tabs|Daten-Tabs)$/ }).getByRole("tab", { name: "KI-Vorschläge", exact: true });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    const aside = page.getByRole("complementary", { name: "KI-Vorschläge prüfen" });
+    const area = await box(aside);
+    for (const button of [aside.locator('[data-ai-suggest="start"]'), aside.getByRole("button", { name: "Einklappen" })]) {
+      const b = await box(button);
+      expect.soft(Math.abs(b.height - 28), `${String(button)}: 28 px hoch`).toBeLessThanOrEqual(0.5);
+      await fits(button, String(button));
+      expect.soft(b.x + b.width, `${String(button)}: rechts im Bereich`).toBeLessThanOrEqual(area.x + area.width + 1);
+    }
+  } finally {
+    await page.goto("about:blank");
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+// spec: AI-014 [M4]
+// spec: UI-004 [M4]
+// A4-10 (4): „Filter zurücksetzen“ steht auf Höhe des Felds „Bis“ (nicht neben dessen Hinweis), alle Filter auf einer Höhe.
+test("KI-Protokoll: Filter und „Filter zurücksetzen“ auf einer Höhe, Schaltfläche einzeilig", async ({ alpha }) => {
+  const { page } = alpha;
+  await alpha.open();
+  const dir = await openCrawlCopy(alpha, "log");
+  try {
+    await previewOn(alpha);
+    await language(page, "de");
+    expect(await page.evaluate(async () => {
+      const p = "/src/ui/actions.ts";
+      const { runAction } = await import(/* @vite-ignore */ p);
+      return runAction("ai.log.open", { source: "menu" }) as boolean;
+    })).toBe(true);
+    const dialog = page.getByRole("dialog", { name: "KI-Protokoll" });
+    await expect(dialog.locator("tr[data-ai-log-row]")).toHaveCount(6, { timeout: 15_000 });
+    const filters = dialog.locator("[data-ai-log-filters]");
+    const to = filters.getByRole("textbox", { name: /^Bis/ });
+    const reset = filters.getByRole("button", { name: "Filter zurücksetzen" });
+    await fits(reset, "Filter zurücksetzen");
+    await besideInput(to, reset, "Filter zurücksetzen");
+    // Beschriftungen oben bündig: „Bis“ und die Auswahlfelder beginnen in ihrer Zeile auf derselben Höhe wie „Von“.
+    const from = await box(filters.getByRole("textbox", { name: /^Von/ }));
+    const select = await box(filters.locator(".os-select-button").first());
+    if (Math.abs(select.y - from.y) < from.height) expect.soft(Math.abs(middle(select) - middle(from)), "Auswahlfeld und „Von“ auf einer Höhe").toBeLessThanOrEqual(2);
+  } finally {
+    await page.goto("about:blank");
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+// spec: AI-121 [M4]
+// spec: UI-004 [M4]
+// A4-13: Tabelle „Zugriff der KI-Crawler“ nach der Crawl-Analyse: Köpfe einzeilig, keine Zelle schmaler als ihr längstes Wort,
+// letzte Spalte über waagerechtes Rollen des (per Tastatur erreichbaren) Bereichs sichtbar.
+test("KI-Suche: Zugriff der KI-Crawler mit einzeiligen Köpfen, letzte Spalte durch Rollen erreichbar", async ({ alpha }) => {
+  test.setTimeout(90_000);
+  const { page } = alpha;
+  await alpha.open();
+  await previewOn(alpha);
+  await alpha.startFromHeader();
+  await alpha.waitCompleted();
+  await expect.poll(async () => (await alpha.invoke<{ id: string }[]>("catalog.tabs")).some((t) => t.id === "AI Search")).toBe(true);
+  await alpha.selectTab("AI Search");
+  await language(page, "de");
+  const aside = page.getByRole("complementary", { name: "Prüfungen der KI-Suche" });
+  const table = aside.getByRole("table", { name: "Zugriff der KI-Crawler" });
+  await expect(table).toBeVisible({ timeout: 30_000 });
+  const heads = table.locator("thead th");
+  await expect(heads).toHaveCount(11);
+  const first = await box(heads.first());
+  for (let i = 0; i < 11; i++) {
+    const h = heads.nth(i);
+    const hb = await box(h);
+    expect.soft(hb.height, `Kopf ${i} höchstens so hoch wie der erste`).toBeLessThanOrEqual(first.height + 1);
+    const lines = await h.evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size;
+    });
+    expect.soft(lines, `Kopf ${i} einzeilig`).toBe(1);
+  }
+  const scroll = table.locator("xpath=..");
+  await scroll.focus();
+  await expect(scroll).toBeFocused();
+  const area = await box(scroll);
+  expect.soft(area.x + area.width, "Bereich bleibt im Bereich KI-Suche").toBeLessThanOrEqual((await box(aside)).x + (await box(aside)).width + 1);
+  await scroll.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  const last = await box(heads.last());
+  expect.soft(last.x, "letzte Spalte links im Bereich").toBeGreaterThanOrEqual(area.x - 1);
+  expect.soft(last.x + last.width, "letzte Spalte rechts im Bereich").toBeLessThanOrEqual(area.x + area.width + 1);
 });
