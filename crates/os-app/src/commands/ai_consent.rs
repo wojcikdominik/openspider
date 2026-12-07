@@ -12,8 +12,9 @@
 //! - `ai.consentGrant` (JSON → JSON [`ConsentView`]): `{ "grant": [{ "provider", "task", "fields": [..] }] }` bestätigt
 //!   die gezeigten Zeilen (mit der Zeile im Protokoll), `{ "revokeProvider": "<anbieter>" }` widerruft je Anbieter.
 //!
-//! Welche Felder eine Aufgabe sendet, wissen die Fachpakete: Fragen des Profils (`ai.questions`, Feld `inputs`, AI-030)
-//! liest dieses Modul selbst; weitere Aufgaben melden ihre Feldmengen über [`register_flow_source`] an.
+//! Welche Felder eine Aufgabe sendet, wissen die Fachpakete: Die aktiven Decision-Fragen (Systemfragen der Bibliothek
+//! und Profilfragen, AI-030/AI-031) liest dieses Modul selbst über dieselbe Auflösung wie der KI-Lauf
+//! ([`profile_question_fields`]); weitere Aufgaben melden ihre Feldmengen über [`register_flow_source`] an.
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -22,7 +23,7 @@ use futures_util::future::BoxFuture;
 use os_ai::catalog::{plan_task, ModelRef, TaskDefaults, TaskSettings, TaskType};
 use os_ai::policy::{
     ConsentBook, ConsentGate, ConsentKey, ConsentStore, DataFlowOverview, DataFlowRow, FieldSet,
-    ProviderPolicies, TaskDataFlow, COLUMNS,
+    InputField, ProviderPolicies, TaskDataFlow, COLUMNS,
 };
 use os_model::config::{AiAppSettings, AiPolicy, CrawlConfig};
 use serde::{Deserialize, Serialize};
@@ -119,46 +120,39 @@ pub fn register_window_flow_source(app: &App, source: WindowFlowSource) {
         .push(source);
 }
 
-/// Feldmengen der aktiven Fragen aus dem Profil (`ai.questions` mit `inputs`, AI-030/AI-032): Seitenfragen →
-/// `decision`, Fragen mit `subject = image` → `decision-vision`. Fragen ohne gültige `inputs` fehlen (ihre Felder kennt
-/// erst die Fragenbibliothek, D01). Nur bei `ai.enabled`.
+/// Feldmengen der aktiven Fragen (AI-018, AI-030/AI-032) aus **derselben Auflösung wie der KI-Lauf**
+/// (`os_ai::run::items::resolve_active_questions`): Systemfragen der mitgelieferten Bibliothek (nur `id` in
+/// `ai.active_questions`, K4-63), Profilfragen mit `inputs` als Feldname oder Objekt (`{"field", "max_chars",
+/// "required"}`), und bei gleicher `id` gilt die Systemfrage. Je Frage `QuestionDef::field_set()` – genau die Menge, die
+/// der Lauf als Einwilligungsschlüssel prüft (`PreparedInput`, `policy::guard`) – unter ihrer Aufgabe
+/// (`routing::task_of`); `max_chars` ist die Grenze, mit der der Lauf `page_text` kürzt (`input::page_text_limit`).
+/// Bildfragen laufen in 1.1 nicht (AI-030, Nachtrag 28.11.2026) und fehlen deshalb. Nur bei `ai.enabled`.
+/// (Befund A4-07: zuvor las diese Funktion nur `ai.questions` mit Text-`inputs`; Systemfragen fehlten.)
 pub fn profile_question_fields(config: &CrawlConfig) -> Vec<TaskFields> {
-    if !config.ai.enabled {
-        return Vec::new();
-    }
-    let mut by_task: BTreeMap<TaskType, FieldSet> = BTreeMap::new();
-    for q in &config.ai.questions {
-        let Some(id) = q.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        if !config.ai.active_questions.iter().any(|a| a == id) {
-            continue;
-        }
-        let Some(inputs) = q.get("inputs").and_then(Value::as_array) else {
-            continue;
-        };
-        let ids: Vec<&str> = inputs.iter().filter_map(Value::as_str).collect();
-        let Ok(fields) = FieldSet::from_ids(ids) else {
-            continue;
-        };
-        let task = if q.get("subject").and_then(Value::as_str) == Some("image") {
-            TaskType::DecisionVision
-        } else {
-            TaskType::Decision
-        };
-        let set = by_task.entry(task).or_default();
-        for f in fields.iter() {
-            set.insert(f);
-        }
-    }
-    by_task
-        .into_iter()
-        .map(|(task, fields)| TaskFields {
-            task,
-            fields,
-            max_chars: None,
+    let resolved = os_ai::run::items::resolve_active_questions(config, &[]);
+    let settings = os_ai::catalog::choice::settings_from_profile(&config.ai.tasks).ok();
+    let items = resolved
+        .questions
+        .iter()
+        .map(|q| {
+            let task = os_ai::decisions::routing::task_of(&q.def);
+            let fields = q.def.field_set();
+            let max_chars = fields.contains(InputField::PageText).then(|| {
+                let model_setting = settings
+                    .as_ref()
+                    .and_then(|s| s.get(&task))
+                    .and_then(|s| s.max_input_chars);
+                let limit = os_ai::decisions::input::page_text_limit(&q.def, model_setting);
+                u32::try_from(limit).unwrap_or(u32::MAX)
+            });
+            TaskFields {
+                task,
+                fields,
+                max_chars,
+            }
         })
-        .collect()
+        .collect();
+    merge_fields(items)
 }
 
 /// Führt Feldmengen derselben Aufgabe zusammen (Vereinigung, größte Zeichengrenze).
