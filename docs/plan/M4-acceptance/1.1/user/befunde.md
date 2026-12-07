@@ -34,6 +34,20 @@ werden unten beschrieben)_.
 | A4-12 | Kleinigkeiten: Menü „Ansicht“ nennt „Spalten aller Tabellen zurücksetzen“ zweimal; Dateiauswahl „Choose File / no file selected“ englisch | Niedrig | 18, 19 | Menü, Dialog „Vorschläge erzeugen“ | 06 UI-004 |
 | A4-13 | Tabelle „Zugriff der KI-Crawler“: elf Spalten im schmalen Bereich, Spaltenköpfe brechen buchstabenweise um | Mittel | 20 | Tab „KI-Suche“ | 08 AI-120, 06 UI-004 |
 
+## Fix-Stand
+
+Stand 07.12.2026, 21:15 MEZ. Die Fixes liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`). Geprüft sind sie
+bisher automatisch (GitHub-CI, UI-Tests, Mini-Gate); die Nachprüfung am neuen Build (zweite Abnahme) steht aus.
+
+| ID | Stand | Commit |
+|---|---|---|
+| A4-01 bis A4-05 | behoben | `d1a6d652` |
+| A4-06 | behoben (nicht zuweisbare Modelle eingeklappt) | `095135c7` |
+| A4-07 | behoben; Test gegen den Pflicht-Dialog und unabhängige Abnahme | `3164e301`, `63189551`, `d82bc88f` |
+| A4-10 | behoben | `21f303df` |
+| A4-13 | behoben (Tabellen waagerecht rollbar) | `54493f18` |
+| A4-08, A4-09, A4-11, A4-12 | offen; werden bei der zweiten Abnahme neu bewertet, sonst 1.1.x | – |
+
 ## Einzelbefunde
 
 ### A4-01 Schaltfläche „Übernehmen“ sitzt neben dem Hinweistext statt neben dem Eingabefeld
