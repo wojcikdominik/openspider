@@ -33,9 +33,11 @@ fn app(home: &Path) -> App {
     App::new(AppConfig::new(home)).expect("App startet")
 }
 
+/// Profilfrage mit eigener `id`: Die `id` `page-type` gehört der Systemfrage AI-050, die bei gleicher `id` gewinnt
+/// (08 AI-031, Nachtrag 29.11.2026, K4-63) und deren Feldmenge die Einwilligung seit A4-07 anfragt.
 fn question() -> Value {
     json!({
-        "id": "page-type", "version": "1.0.0", "name": "Page Type", "type": "predicate",
+        "id": "t-page-type", "version": "1.0.0", "name": "Page Type", "type": "predicate",
         "instructions": "Is this a product page?", "subject": "page", "inputs": ["url", "title", "page_text"]
     })
 }
@@ -45,7 +47,7 @@ fn config_with_question() -> CrawlConfig {
     let mut cfg = CrawlConfig::default();
     cfg.ai.enabled = true;
     cfg.ai.questions = vec![question()];
-    cfg.ai.active_questions = vec!["page-type".into()];
+    cfg.ai.active_questions = vec!["t-page-type".into()];
     cfg
 }
 
@@ -278,7 +280,7 @@ async fn use_question_profile(app: &App) {
         .unwrap();
     dto["config"]["ai"]["enabled"] = json!(true);
     dto["config"]["ai"]["questions"] = json!([question()]);
-    dto["config"]["ai"]["active_questions"] = json!(["page-type"]);
+    dto["config"]["ai"]["active_questions"] = json!(["t-page-type"]);
     app.dispatch(ctx(), "config.set", dto)
         .await
         .expect("config.set");
