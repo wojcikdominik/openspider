@@ -117,6 +117,9 @@ pub fn with_question(cfg: &mut CrawlConfig, id: &str, inputs: &[&str]) {
         "name": "U01 Abnahme",
         "type": "predicate",
         "instructions": "Abnahmefrage U01",
+        // `subject` ist Pflichtfeld des Fragenformats (AI-030); ohne es ist die Frage ungültig und läuft nicht. Seit
+        // A4-07 fragt die Einwilligung nur, was der Lauf tatsächlich ausführt (dieselbe Auflösung).
+        "subject": "page",
         "inputs": inputs,
     }));
     if !cfg.ai.active_questions.iter().any(|a| a == id) {

@@ -3,6 +3,8 @@
 // Konfigurationsseite KI nur mit Schalter „KI (Vorschau)“ (AI-032, Nachtrag K4-24). Es gibt keinen KI-Anbieter: der erfundene
 // Schlüssel zeigt mit der Basis-URL auf einen geschlossenen lokalen Port, es verlässt kein Request den Rechner. Gewartet wird nur
 // auf Zustände.
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test, type Alpha } from "../alpha/fixture";
@@ -90,6 +92,71 @@ test("KI-Analyse starten: Einwilligung, Kostenvoranschlag über der Schwelle, oh
   await expect(page.getByRole("dialog", { name: "Confirm data flow" })).toHaveCount(0);
   await page.getByRole("dialog", { name: "Cost estimate" }).getByRole("button", { name: "Start" }).click();
   expect((await started).state).toBe("started");
+});
+
+// spec: AI-018 [M4]
+// Befund A4-07 (Nutzer-Abnahme 1.1): Systemfrage der Bibliothek, nur ihre `id` in `ai.active_questions` (AI-031, Nachtrag K4-63).
+// Der Dialog „Datenfluss bestätigen“ muss erscheinen (Feldmenge der Frage samt `page_text`), danach geht ein Request hinaus und
+// kein Eintrag bleibt `Pending (consent)`. Ohne Kostenvoranschlag (Schwelle nie erreicht). Anbieter: lokaler Stub (Loopback), der
+// jeden Request mit 401 ablehnt – der Lauf endet dann ohne weitere Requests dieses Anbieters (K4-54 (a)) und wartet nicht auf
+// Wiederholungen wie beim geschlossenen Port.
+test.describe("Systemfrage", () => {
+  let stub: Server;
+  const sent: string[] = [];
+  test.beforeAll(async () => {
+    stub = createServer((req, res) => {
+      if (req.method === "POST") sent.push(req.url ?? "");
+      req.resume();
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "invalid api key", type: "invalid_request_error", code: "invalid_api_key" } }));
+    });
+    await new Promise<void>((ok) => stub.listen(0, "127.0.0.1", ok));
+    process.env.OPENSPIDER_API_BASE_OPENAI = `http://127.0.0.1:${(stub.address() as AddressInfo).port}/v1`;
+  });
+  test.afterAll(async () => {
+    process.env.OPENSPIDER_API_BASE_OPENAI = "http://127.0.0.1:9/v1";
+    await new Promise<void>((ok) => stub.close(() => ok()));
+  });
+
+  test("KI-Analyse starten mit Systemfrage: Dialog „Datenfluss bestätigen“ erscheint, danach kein Eintrag Pending (consent)", async ({ alpha }) => {
+    test.setTimeout(120_000);
+    const { page } = alpha;
+    await alpha.open();
+    await aiOn(alpha, 1_000_000_000);
+    await alpha.useProfile("d05-system", { ai: { enabled: true, questions: [], active_questions: ["title-matches-content"], auto_run: false } });
+    await alpha.startFromHeader();
+    await alpha.waitCompleted();
+
+    type Key = { provider: string; task: string; fields: string[] };
+    const pending = await alpha.invoke<{ requests: { row: { key: Key } }[] }>("ai.consentStatus");
+    expect(pending.requests.map((r) => r.row.key.task)).toEqual(["decision"]);
+    expect(pending.requests[0].row.key.fields).toContain("page_text");
+
+    const started = page.evaluate(async () => {
+      const path = "/src/features/ai/run/index.ts";
+      const { startAiRun } = await import(/* @vite-ignore */ path);
+      const result = await startAiRun();
+      return { state: result.state as string, opId: (result.op?.opId ?? null) as string | null };
+    });
+    const consent = page.getByRole("dialog", { name: "Confirm data flow" });
+    await expect(consent).toBeVisible();
+    await expect(consent).toContainText("Page Text");
+    await consent.getByRole("button", { name: "Confirm" }).click();
+    const run = await started;
+    expect(run.state).toBe("started");
+    expect((await alpha.invoke<{ requests: unknown[] }>("ai.consentStatus")).requests).toEqual([]);
+
+    const op = (id: string) => page.evaluate(async (opId) => {
+      const { useSession } = await import(/* @vite-ignore */ String("/src/state/session.ts"));
+      const o = useSession.getState().ops[opId];
+      return o ? { state: o.state as string, result: (o.result ?? null) as { statuses?: Record<string, Record<string, number>> } | null } : null;
+    }, id);
+    await expect.poll(async () => (await op(run.opId!))?.state, { timeout: 60_000 }).toBe("done");
+    expect(sent.length, "kein Request an den Anbieter").toBeGreaterThan(0);
+    const statuses = (await op(run.opId!))?.result?.statuses?.["title-matches-content"] ?? {};
+    expect(Object.values(statuses).reduce((a, b) => a + b, 0), JSON.stringify(statuses)).toBeGreaterThan(0);
+    expect(statuses["Pending (consent)"], JSON.stringify(statuses)).toBeUndefined();
+  });
 });
 
 // spec: AI-032 [M4]
