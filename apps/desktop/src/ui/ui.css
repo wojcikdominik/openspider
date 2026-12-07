@@ -57,6 +57,7 @@ body {
   background:var(--os-bg-surface);
   color:var(--os-text);
   font:inherit;
+  white-space:nowrap;
   cursor:default;
 }
 .os-btn[data-hovered], .os-btn:hover { background:var(--os-bg-hover); }

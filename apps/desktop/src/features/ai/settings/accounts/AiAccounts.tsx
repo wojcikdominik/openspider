@@ -1,6 +1,9 @@
 // KI-Konten (M4-U03): die vier Anbieter mit derselben Konto-Komponente wie im Dialog „API-Zugriff“ unter „KI“ (Klärung K4-58),
 // dazu die Dialoge „KI-Anbieter › Fähigkeiten“ (AI-001) und „KI-Anbieter › Preise“ (AI-010). Nur mit Schalter „KI (Vorschau)“.
 import "../ai.css";
+// Anbieterliste mit den Klassen `os-integ-entry*`/`os-integ-layout` des Dialogs „API-Zugriff“: Das Einstellungsfenster ist ein
+// eigener Einstiegspunkt und lädt das Stylesheet der Integrationen sonst nicht (A4-03).
+import "../../../integrations/integrations.css";
 import "./accounts.css";
 import { useEffect, useState } from "react";
 import { useT } from "../../../../i18n";

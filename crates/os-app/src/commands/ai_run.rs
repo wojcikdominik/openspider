@@ -1,6 +1,7 @@
 //! KI-Lauf in der App (M4-D05): Command `ai.decisionsRun` (Katalog M4-F02, Besitzer M4-D05, lang laufend), die
-//! KI-Warteschlange der App für die Engine (`EngineDeps::ai_queue`), der Schätzer für `ai.costEstimate` (AI-012) und die
-//! Feldmengen der aktiven Fragen für den Dialog „Datenfluss bestätigen“ (AI-018).
+//! KI-Warteschlange der App für die Engine (`EngineDeps::ai_queue`) und der Schätzer für `ai.costEstimate` (AI-012). Die
+//! Feldmengen der aktiven Fragen für den Dialog „Datenfluss bestätigen“ (AI-018) liefert
+//! `ai_consent::profile_question_fields`.
 //!
 //! Ablauf eines Laufs aus der Oberfläche (`startAiRun`, `features/ai/run`): `requestConsent()` → `requestCostConfirmation()`
 //! (zeigt den Kostenvoranschlag nur, wenn die Bestätigung nötig ist) → `ai.decisionsRun` mit `confirmed`. Der Command
@@ -118,16 +119,13 @@ pub fn app_queue(app: &App) -> Option<Arc<dyn AiQueue>> {
 #[derive(Default)]
 struct Registered(std::sync::OnceLock<()>);
 
-/// Meldet einmal je App den Schätzer der Decision-Fragen (`ai.costEstimate`) und die Feldmengen der aktiven Fragen
-/// (Dialog „Datenfluss bestätigen“) an.
+/// Meldet einmal je App den Schätzer der Decision-Fragen (`ai.costEstimate`) an. Die Feldmengen der aktiven Fragen
+/// (Dialog „Datenfluss bestätigen“, AI-018) liest `ai_consent::profile_question_fields` selbst, aus derselben Auflösung
+/// wie der Lauf (`os_ai::run::items::resolve_active_questions`, Systemfragen eingeschlossen; Befund A4-07).
 pub fn ensure_registered(app: &App) {
     let once = app.ext::<Registered>();
     once.0.get_or_init(|| {
         super::ai_cost::register_estimator(app, Arc::new(estimate));
-        super::ai_consent::register_flow_source(
-            app,
-            Arc::new(|cfg: &CrawlConfig| library_fields(cfg)),
-        );
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
         // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
         // Pfade `segments.<s>.groups.<g>.conditions.<c>`). Der Leser läuft im Laufrahmen auf dessen Datei (Lint 2.3:
@@ -162,13 +160,6 @@ fn segment_error(e: os_analyze::segments::SegmentError) -> CmdError {
         _ => ErrorCode::Store,
     };
     CmdError::new(code, "err-segment").with_detail(e.to_string())
-}
-
-/// Feldmengen der aktiven Fragen, die nicht im Profil stehen (Bibliotheksfragen, D03); die Profilfragen meldet
-/// `ai_consent::profile_question_fields` selbst.
-fn library_fields(_cfg: &CrawlConfig) -> Vec<super::ai_consent::TaskFields> {
-    // Die mitgelieferte Bibliothek ist bis M4-D03 leer; dann melden ihre Fragen hier ihre Felder.
-    Vec::new()
 }
 
 /// Seiten der Grundmenge G der Crawl-Datei mit ihren Eingabefeldern (AI-032, Nachtrag „Quelle der Eingabefelder“).

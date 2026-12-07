@@ -29,6 +29,7 @@ This version also fixes the following errors:
 - Table refresh during a crawl: a table whose search could not finish in time while a crawl was running retried without a pause and filled the log. It now waits at least 2 seconds between attempts and stops when no further changes arrive.
 - Keyboard: a key event without a key name, as sent by autofill on Windows, no longer causes an error.
 - Security: the library that reads spreadsheet files for list mode (.xls, .xlsb, .ods) is updated to a version that fixes crashes and unbounded memory use with malformed files (RUSTSEC-2026-0628).
+- Security: the library that reads and writes JSON is updated to a version that fixes two reported vulnerabilities. According to the advisory, specially crafted JSON, for example in a crawled page, could crash a program that reads it (RUSTSEC-2026-0650). OpenSpider's own code does not use the function affected by the second one (RUSTSEC-2026-0649).
 
 Known limitations:
 
@@ -59,6 +60,7 @@ Außerdem behebt diese Version folgende Fehler:
 - Aktualisierung von Tabellen während eines Crawls: Eine Tabelle, deren Suche bei laufendem Crawl nicht rechtzeitig fertig wurde, versuchte es ohne Pause erneut und füllte das Protokoll. Sie wartet jetzt mindestens 2 Sekunden zwischen den Versuchen und hört auf, wenn keine Änderungen mehr eintreffen.
 - Tastatur: Ein Tastaturereignis ohne Tastenangabe, wie es die automatische Vervollständigung unter Windows sendet, löst keinen Fehler mehr aus.
 - Sicherheit: Die Bibliothek, die Tabellendateien für den Listenmodus liest (.xls, .xlsb, .ods), ist auf eine Version angehoben, die Abstürze und unbegrenzten Speicherverbrauch bei fehlerhaften Dateien behebt (RUSTSEC-2026-0628).
+- Sicherheit: Die Bibliothek, die JSON liest und schreibt, ist auf eine Version angehoben, die zwei gemeldete Schwachstellen behebt. Laut Meldung konnte speziell präpariertes JSON, zum Beispiel in einer gecrawlten Seite, ein Programm beim Lesen zum Absturz bringen (RUSTSEC-2026-0650). Die von der zweiten Meldung betroffene Funktion verwendet OpenSpiders eigener Code nicht (RUSTSEC-2026-0649).
 
 Bekannte Einschränkungen:
 
