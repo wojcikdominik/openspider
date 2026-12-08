@@ -7,6 +7,7 @@ import { useSession } from "../../../state/session";
 import { useTabs } from "../../../state/tabs";
 import { Button } from "../../../ui/primitives";
 import { useDetailSelection } from "../../detail/frame/selection";
+import { CostHaltedHint } from "../cost/halted";
 import { useAiPreview } from "../preview";
 import { SUGGESTIONS_TAB } from "./model";
 import { ReviewPanel } from "./ReviewPanel";
@@ -37,6 +38,8 @@ export function SuggestionsReviewHost() {
       </button>
     </div>
     {blocked && <p id="os-ai-sugg-start-reason" className="os-ai-sugg-start-reason" role="status">{blocked}</p>}
+    {/* AI-013, Nachtrag 08.12.2026: Hinweis bei Sperre nach überschrittener Reservierung, unter der Kopfzeile mit „Start“. */}
+    <CostHaltedHint on={on} />
     {open && <ReviewPanel urlId={focus} selected={selection.urlIds} />}
     <StartDialog />
   </aside>;

@@ -7,6 +7,7 @@ import { aiApi } from "../settings/api";
 import { useAiPreview } from "../preview";
 import { AiDialogHost } from "./DialogHost";
 import { fieldText, tooltipLines, warningReached } from "./format";
+import { publishCostSnapshot, useCostState } from "./halted";
 import { useAiWindowConfig } from "./tasks";
 
 /**
@@ -31,23 +32,33 @@ function CostFieldInner() {
   const { active, warningPercent, tick } = useAiWindowConfig(true);
   const crawlId = useSession((s) => s.crawl?.crawlId ?? null);
   const [snapshot, setSnapshot] = useState<AiCostSnapshot | null>(null);
+  // AI-013, Nachtrag 08.12.2026: „sofort neu lesen“ (nach „Budget erhöhen und fortsetzen“) für den Hinweis bei Sperre.
+  const refresh = useCostState((s) => s.refresh);
 
   useEffect(() => {
     if (!active) {
       setSnapshot(null);
+      publishCostSnapshot(crawlId, null);
       return;
     }
     const abort = new AbortController();
     aiApi
       .budget(abort.signal)
       .then((s) => {
-        if (!abort.signal.aborted) setSnapshot(s);
+        if (abort.signal.aborted) return;
+        setSnapshot(s);
+        // Derselbe Stand speist den Hinweis bei Sperre in „KI-Entscheidungen“ und „KI-Vorschläge“ (`./halted`).
+        publishCostSnapshot(crawlId, s);
       })
       .catch(() => {
-        if (!abort.signal.aborted) setSnapshot(null);
+        if (abort.signal.aborted) return;
+        setSnapshot(null);
+        publishCostSnapshot(crawlId, null);
       });
     return () => abort.abort();
-  }, [active, crawlId, tick]);
+  }, [active, crawlId, tick, refresh]);
+  // Feld ausgeblendet (Schalter aus): kein Stand mehr für den Hinweis.
+  useEffect(() => () => publishCostSnapshot(null, null), []);
 
   if (!active) return null;
   if (!snapshot) {
