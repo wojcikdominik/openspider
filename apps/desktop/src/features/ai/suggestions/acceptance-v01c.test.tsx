@@ -278,7 +278,11 @@ describe("Schalter „KI“ aus", () => {
 });
 
 describe("Abbrechen", () => {
-  const SENDING = ["ai.suggestRun", "ai.costEstimate", "ai.costBudget", "ai.decisionsRun"];
+  // 08.12.2026 (Ja des Nutzers vom 08.12.2026, K2-63): `ai.costBudget` steht nicht mehr in dieser Liste. Der Bereich liest
+  // damit beim Einhängen den Kostenstand des Ledgers für den Hinweis bei Sperre (AI-013, Nachtrag 08.12.2026, Befund A4-14);
+  // die Abfrage ist lokal, sendet nichts an einen Anbieter und startet keinen Lauf. Lauf, Voranschlag und Einwilligung
+  // bleiben geprüft.
+  const SENDING = ["ai.suggestRun", "ai.costEstimate", "ai.decisionsRun"];
   // spec: AI-070 [M4]
   // spec: AI-012 [M4]
   // acceptance: independent
