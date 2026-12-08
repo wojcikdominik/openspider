@@ -36,8 +36,9 @@ werden unten beschrieben)_.
 
 ## Fix-Stand
 
-Stand 07.12.2026, 21:15 MEZ. Die Fixes liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`). Geprüft sind sie
-bisher automatisch (GitHub-CI, UI-Tests, Mini-Gate); die Nachprüfung am neuen Build (zweite Abnahme) steht aus.
+Stand 08.12.2026, 03:20 MEZ. Die Fixes liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`) und auf `rel/1.1`
+(`6e36656d`). Geprüft sind sie automatisch (GitHub-CI, UI-Tests, Mini-Gate, Release-Trockenlauf) und am Release-Stand in WebKit
+angesehen; das Durchklicken am installierten Build 4237 steht aus (Abschnitt „Zweite Abnahme“).
 
 | ID | Stand | Commit |
 |---|---|---|
@@ -47,6 +48,40 @@ bisher automatisch (GitHub-CI, UI-Tests, Mini-Gate); die Nachprüfung am neuen B
 | A4-10 | behoben | `21f303df` |
 | A4-13 | behoben (Tabellen waagerecht rollbar) | `54493f18` |
 | A4-08, A4-09, A4-11, A4-12 | offen; werden bei der zweiten Abnahme neu bewertet, sonst 1.1.x | – |
+
+## Zweite Abnahme (Build 4237)
+
+Stand 08.12.2026, 03:20 MEZ. Build 1.1.0, Build-Nummer 4237, Commit `6e36656d` (`build.md`), aus dem DMG nach „Programme“ installiert
+(Build 4226 ersetzt). Der Orchestrator sollte die Schritte in der Nacht per Bildschirmsteuerung durchklicken. Die Freigabe dafür war
+verfallen und ließ sich ohne den Nutzer nicht erneuern; **das Durchklicken am installierten Build ist deshalb offen.** Ersatzweise
+geprüft:
+
+1. **Oberfläche am Release-Stand in WebKit.** Auf dem Mac mini (Baum gleich `6e36656d` bis auf das Datum im Changelog) liefen
+   `e2e/ai-accounts/layout.spec.ts` und `e2e/ai-run/d05.spec.ts` gegen die Bridge, 9 von 9 grün; an den geprüften Stellen wurden
+   Bilder geschrieben und angesehen. Das ist dieselbe Oberfläche wie im Build, aber im Test-Browser, mit Test-Anbietern und ohne
+   echte Schlüssel.
+2. **MCP und CLI am installierten Build** (Schritt 25, ohne den Teil „Schalter aus“): `openspider mcp` meldet Version 1.1.0 und mit
+   allen Werkzeugklassen 17 Werkzeuge (mit den Einstellungen des Nutzers 15, mit `--read-only` 10); keines löst KI-Fragen oder
+   Vorschläge aus. `crawl_overview` für den Crawl der ersten Abnahme enthält „AI Decisions“, „AI Suggestions“ und „AI Search“.
+   `openspider --help` nennt keine KI-Optionen.
+
+| ID | Ergebnis | Beleg |
+|---|---|---|
+| A4-01 | behoben: „Übernehmen“ in einer Zeile mit dem Feld, Felder unter „Erweitert“ gleich breit, Hinweis darunter | Bild (WebKit) |
+| A4-02 | behoben laut Layout-Test; nicht im Bild gesehen | Test |
+| A4-03 | behoben: Status in gedämpfter Schrift unter dem Anbieternamen | Bild (WebKit) |
+| A4-04 | behoben: waagerechte Reiterzeile | Bild (WebKit) |
+| A4-05 | behoben bei 1 030 × 700: Auswahlfelder einzeilig mit Auslassungszeichen, keine Überlagerung, letzte Spalte durch Rollen erreichbar | Bilder (WebKit) |
+| A4-06 | behoben: „4 Modelle nicht zuweisbar“ eingeklappt, Liste auf Wunsch aufklappbar | Bild (WebKit) |
+| A4-07 | behoben im Test: Für eine Systemfrage erscheint „Datenfluss bestätigen“ (Aufgabe `decision`, Felder Title, H1, Page Text), danach kein `Pending (consent)`. Der Lauf mit echtem Anbieter am installierten Build ist offen. | Bild (WebKit), Test |
+| A4-10 | behoben laut Layout-Test; nicht im Bild gesehen | Test |
+| A4-13 | behoben: Tabelle „Zugriff der KI-Crawler“ lesbar, einzeilige Köpfe, waagerecht rollbar | Bilder (WebKit) |
+| A4-09 | weiter offen: Im Dialog „Datenfluss bestätigen“ ist die Spalte „Training Use“ rechts abgeschnitten, Spaltenköpfe englisch | Bild (WebKit) |
+| A4-08, A4-11, A4-12 | nicht neu bewertet (nur am installierten Build prüfbar) | – |
+
+Offen für das Durchklicken am installierten Build: Start und Dialog „Neu in OpenSpider 1.1.0“, Schritte 5, 10 bis 17 mit echtem
+Anbieter (Kostengrenze 2 USD gesamt, 1 USD je Crawl), 18a (Bearbeiten, Export), 19, 21, 23 (Exporte bei ausgeschaltetem Schalter),
+25 (Schalter aus), dazu A4-08, A4-11 und A4-12.
 
 ## Einzelbefunde
 
