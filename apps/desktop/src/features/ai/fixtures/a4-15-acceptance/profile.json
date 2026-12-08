@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "generator": "a4-15-acceptance",
+  "config": {
+    "ai": {
+      "enabled": true,
+      "active_questions": ["soft-404"],
+      "budget": {
+        "crawl": 5000000,
+        "unlimited": false,
+        "areas": {},
+        "tasks": {},
+        "warning_percent": 80
+      }
+    }
+  }
+}
