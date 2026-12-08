@@ -1,0 +1,33 @@
+{
+  "_comment": "Befund A4-16 (05 UI-004, Nachtrag 08.12.2026): Exportkatalog und Tab-Liste eines geöffneten Crawls, wie der Kern sie mit Schalter „KI“ an liefert (`on`) und aus (`off`, ohne KI-Tabs, -Exporte und -Berichte; os-app `ai_preview::shows_name`). Die Crawl-Daten sind in beiden Fällen dieselben.",
+  "on": {
+    "bulk": [
+      { "key": "Internal", "labelKey": "Internal", "items": [{ "name": "Internal:All", "labelKey": "Internal:All", "enabled": true, "disabledReason": null }] },
+      { "key": "AI Decisions", "labelKey": "AI Decisions", "items": [{ "name": "AI Decisions:All Answers", "labelKey": "AI Decisions:All Answers", "enabled": true, "disabledReason": null }] },
+      { "key": "AI Suggestions", "labelKey": "AI Suggestions", "items": [{ "name": "AI Suggestions:All Suggestions", "labelKey": "AI Suggestions:All Suggestions", "enabled": true, "disabledReason": null }] }
+    ],
+    "reports": [
+      { "key": "Crawl Overview", "labelKey": "Crawl Overview", "items": [{ "name": "Crawl Overview", "labelKey": "Crawl Overview", "enabled": true, "disabledReason": null }] },
+      { "key": "AI", "labelKey": "AI", "items": [{ "name": "AI:AI Crawler Access", "labelKey": "AI:AI Crawler Access", "enabled": true, "disabledReason": null }] }
+    ],
+    "sitemaps": []
+  },
+  "off": {
+    "bulk": [
+      { "key": "Internal", "labelKey": "Internal", "items": [{ "name": "Internal:All", "labelKey": "Internal:All", "enabled": true, "disabledReason": null }] }
+    ],
+    "reports": [
+      { "key": "Crawl Overview", "labelKey": "Crawl Overview", "items": [{ "name": "Crawl Overview", "labelKey": "Crawl Overview", "enabled": true, "disabledReason": null }] }
+    ],
+    "sitemaps": []
+  },
+  "tabsOn": [
+    { "id": "Internal", "defaultOrder": 0, "detailCapable": true, "filters": [{ "id": "All", "labelTemplate": "All", "params": {}, "state": { "kind": "ready" } }] },
+    { "id": "AI Decisions", "defaultOrder": 90, "detailCapable": true, "filters": [{ "id": "Errors", "labelTemplate": "Errors", "params": {}, "state": { "kind": "ready" } }] }
+  ],
+  "tabsOff": [
+    { "id": "Internal", "defaultOrder": 0, "detailCapable": true, "filters": [{ "id": "All", "labelTemplate": "All", "params": {}, "state": { "kind": "ready" } }] }
+  ],
+  "aiBulk": ["AI Decisions:All Answers", "AI Suggestions:All Suggestions"],
+  "aiReports": ["AI:AI Crawler Access"]
+}

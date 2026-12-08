@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 import { useFormat, useT } from "../../../i18n";
 import type { AiCostSnapshot } from "../../../ipc/gen/AiCostSnapshot";
 import { useSession } from "../../../state/session";
-import { aiApi } from "../settings/api";
 import { useAiPreview } from "../preview";
 import { AiDialogHost } from "./DialogHost";
 import { fieldText, tooltipLines, warningReached } from "./format";
+import { loadCostSnapshot, setFieldCrawl, useCostState } from "./halted";
 import { useAiWindowConfig } from "./tasks";
 
 /**
@@ -31,23 +31,31 @@ function CostFieldInner() {
   const { active, warningPercent, tick } = useAiWindowConfig(true);
   const crawlId = useSession((s) => s.crawl?.crawlId ?? null);
   const [snapshot, setSnapshot] = useState<AiCostSnapshot | null>(null);
+  // AI-013, Nachtrag 08.12.2026: „sofort neu lesen“ (nach „Budget erhöhen und fortsetzen“) für den Hinweis bei Sperre.
+  const refresh = useCostState((s) => s.refresh);
 
   useEffect(() => {
+    // Liest das Feld, liest der Hinweis bei Sperre (`./halted`) nur dessen Stand und fragt nicht selbst.
+    setFieldCrawl(active ? crawlId : null);
     if (!active) {
       setSnapshot(null);
       return;
     }
-    const abort = new AbortController();
-    aiApi
-      .budget(abort.signal)
+    let live = true;
+    // Gemeinsamer Leser mit dem Hinweis bei Sperre: legt den Stand im Store ab, teilt gleichzeitige Abfragen.
+    loadCostSnapshot(crawlId)
       .then((s) => {
-        if (!abort.signal.aborted) setSnapshot(s);
+        if (live) setSnapshot(s);
       })
       .catch(() => {
-        if (!abort.signal.aborted) setSnapshot(null);
+        if (live) setSnapshot(null);
       });
-    return () => abort.abort();
-  }, [active, crawlId, tick]);
+    return () => {
+      live = false;
+    };
+  }, [active, crawlId, tick, refresh]);
+  // Feld ausgehängt: der Hinweis liest wieder selbst.
+  useEffect(() => () => setFieldCrawl(null), []);
 
   if (!active) return null;
   if (!snapshot) {

@@ -17,6 +17,8 @@ import { showHelp, useHelp } from "./state";
 import { client } from "../../ipc/client";
 import { chooseFile } from "./files";
 import { installMenuContexts } from "./menuContexts";
+import { aiPreviewNow } from "../ai/preview";
+import { hasAiExports, onAiSwitchChange } from "../export/ai";
 import { loadRecent, normalizeRecent, onRecentChanged, updateRecent } from "./recent";
 import { openFeedback } from "./feedback";
 
@@ -40,6 +42,7 @@ export function installMainMenus(): () => void {
     const session = useSession.getState();
     state.mcpRunning = !!session.mcp && session.mcp.kind !== "off";
     state.mcpAutostart = usePrefs.getState().dto?.mcp.autostart ?? false;
+    state.aiEnabled = aiPreviewNow();
     removeMenu();
     removeMenu = registerMenuContributions("u04/main", mainMenuContributions(state));
   };
@@ -103,6 +106,7 @@ export function installMainMenus(): () => void {
   on("mcp.markdown", () => file({ kind: "save", extensions: ["md"], defaultPath: "openspider-api.md", title: "u04-mcp-markdown", submit: (path) => mcp.saveToolsMarkdown({ path }) }));
 
   let catalogVersion = 0;
+  let catalogSettled = 0;
   const refreshCatalog = async () => {
     const version = ++catalogVersion;
     try {
@@ -113,6 +117,8 @@ export function installMainMenus(): () => void {
     } catch {
       // Andere Welle-1-Pakete füllen die Katalog-Commands. Das Menü erklärt den Leerzustand.
       if (live && version === catalogVersion) { state.catalog = undefined; rebuild(); }
+    } finally {
+      if (version === catalogVersion) catalogSettled = version;
     }
   };
   const reloadRecent = async () => {
@@ -131,6 +137,9 @@ export function installMainMenus(): () => void {
   // CRAWL-127: the recent labels carry a language-dependent date; rebuild them after a language switch.
   offs.push(onLanguageChanged(() => { void reloadRecent().catch(error); }));
   offs.push(usePrefs.subscribe(rebuild));
+  // 05 UI-004, Nachtrag A4-16: Ein Wechsel des Schalters „KI“ lädt den Katalog ohne Änderung der Crawl-Daten neu; die letzte
+  // Ladung gewinnt (`catalogVersion`). Eine laufende Ladung kann den Kern vor dem Speichern erreicht haben: dann erneut laden.
+  offs.push(onAiSwitchChange(() => catalogSettled !== catalogVersion || !hasAiExports(state.catalog), () => void refreshCatalog()));
   offs.push(onActionRegistryChanged(rebuild));
   offs.push(useMainMode.subscribe((next) => { modeRevision++; state.mode = next.mode; rebuild(); }));
   offs.push(installMenuContexts(rebuild));

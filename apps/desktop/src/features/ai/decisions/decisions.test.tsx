@@ -119,9 +119,10 @@ describe("Bereich KI-Entscheidungen", () => {
   // (auch für eine Systemfrage) und sendet keinen KI-Request.
   it("speichert den Schwellwert einer Systemfrage im Profil", async () => {
     render(<DecisionsPanel />);
-    const field = await screen.findByRole("spinbutton", { name: "AI Title Matches Content: true from" });
+    // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+    const field = await screen.findByRole("textbox", { name: "AI Title Matches Content: true from" });
     expect((field as HTMLInputElement).value).toBe("0.50");
-    expect(screen.getByRole("spinbutton", { name: "AI Page Type: low confidence below" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "AI Page Type: low confidence below" })).toBeTruthy();
     fireEvent.change(field, { target: { value: "0.05" } });
     fireEvent.blur(field);
     await waitFor(() => expect(((config.ai as Json).thresholds as Json)["title-matches-content"]).toEqual({ true_at: 0.05 }));

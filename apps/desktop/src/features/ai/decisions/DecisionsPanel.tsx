@@ -3,7 +3,7 @@
 // „KI-Analyse starten“ (`notices`, u. a. „Profileintrag nicht verwendet“, AI-031 Nachtrag K4-95) und der Hinweis „Frage
 // aktualisiert (…) – neu analysieren?“ (AI-031). Die Schaltflächen des Laufs baut M4-D02b.
 import { useEffect, useMemo, useState } from "react";
-import { useLanguageStore, useT } from "../../../i18n";
+import { useFormat, useLanguageStore, useT } from "../../../i18n";
 import type { CrawlConfigDto } from "../../../ipc/gen/CrawlConfigDto";
 import { useSession } from "../../../state/session";
 import { EmptyState } from "../../../ui/primitives/EmptyState";
@@ -21,41 +21,76 @@ import "./decisions.css";
 
 type Patch = Partial<Record<keyof ProfileThresholds, number | [number, number] | null>>;
 
-const fixed = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
+/** Rundung auf die Anzeige mit zwei Nachkommastellen (Schieberegler, Schritt 0,01). */
+const round2 = (v: number) => Math.round(v * 100) / 100;
 
 /** Prüfung eines Werts (08 AI-037, Klärung K4-103): Fehlerschlüssel oder `null`. */
 type Check = (v: number) => string | null;
 const unit: Check = (v) => (Number.isFinite(v) && v >= 0 && v <= 1 ? null : "ai-decisions-invalid-unit");
 
+/**
+ * Getippter Text → Zahl (08 AI-037, Nachtrag 08.12.2026, A4-15): Komma und Punkt gelten in jeder Oberflächensprache als
+ * Dezimaltrenner; leer, Buchstaben oder mehrere Trenner ergeben `NaN` und damit eine Meldung am Feld statt eines stillen Werts.
+ */
+const parseDraft = (text: string) => {
+  const t = text.trim();
+  return /^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t) ? Number(t.replace(",", ".")) : NaN;
+};
+
 function Slider({ id, label, value, onCommit, check = unit, max = 1, step = 0.01 }: { id: string; label: string; value: number; onCommit: (v: number) => void; check?: Check; max?: number; step?: number }) {
   const t = useT();
+  const fmt = useFormat();
+  // Textfeld statt Zahlenfeld (08 AI-037, Nachtrag 08.12.2026, A4-15): ohne Fokus zwei Nachkommastellen mit dem Trenner der
+  // Oberflächensprache; während der Eingabe steht genau der getippte Text (`text`) im Feld, unabhängig vom WebView.
   const [draft, setDraft] = useState(value);
+  const [text, setText] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Entwurf folgt dem gespeicherten Wert nur, wenn dieser sich ändert – beim Rendern statt in einem Effekt: Ein Effekt lief
-  // auch beim Einhängen und konnte eine Eingabe überschreiben, die vor ihm ankam (fix-decisions-threshold-race).
+  // auch beim Einhängen und konnte eine Eingabe überschreiben, die vor ihm ankam (fix-decisions-threshold-race). Während der
+  // Eingabe bleibt der getippte Text stehen.
   const [shown, setShown] = useState(value);
   if (!Object.is(shown, value)) {
     setShown(value);
-    setDraft(value);
+    if (!focused) {
+      setDraft(value);
+      setText(null);
+      setError(null);
+    }
   }
   // Ungültige Werte werden nicht still begrenzt oder gespeichert, sondern am Feld gemeldet (K4-103).
   const commit = (v: number) => {
     const problem = check(v);
     setError(problem);
     if (!problem && v !== value) onCommit(v);
+    return !problem;
   };
+  const formatted = Number.isFinite(draft) ? fmt.decimal(round2(draft), 2) : "";
+  const display = text ?? formatted;
+  // Unveränderte Anzeige (gerundet) wird nicht als Eingabe übernommen – sonst speicherte Verlassen still den gerundeten Wert.
+  const take = (raw: string) => (raw === formatted && error === null ? null : parseDraft(raw));
+  const typed = text === null ? draft : parseDraft(text);
   const errorId = `${id}-error`;
   return <div className="os-ai-decisions-threshold">
     <label htmlFor={`${id}-range`}>{label}</label>
-    <input id={`${id}-range`} type="range" min={0} max={max} step={step} value={Math.min(max, Math.max(0, Number.isFinite(draft) ? draft : 0))}
-      onChange={(e) => setDraft(Number(e.currentTarget.value))}
+    <input id={`${id}-range`} type="range" min={0} max={max} step={step} value={Math.min(max, Math.max(0, Number.isFinite(typed) ? typed : 0))}
+      onChange={(e) => { setDraft(Number(e.currentTarget.value)); setText(null); }}
       onPointerUp={(e) => commit(Number(e.currentTarget.value))}
       onKeyUp={(e) => commit(Number(e.currentTarget.value))} />
-    <input aria-label={label} type="number" step={step} value={Number.isFinite(draft) ? fixed(draft) : ""}
+    <input aria-label={label} type="text" inputMode="decimal" value={display}
       aria-invalid={error ? "true" : undefined} aria-describedby={error ? errorId : undefined}
-      onChange={(e) => setDraft(Number(e.currentTarget.value))}
-      onBlur={(e) => commit(Number(e.currentTarget.value))}
-      onKeyDown={(e) => { if (e.key === "Enter") commit(Number(e.currentTarget.value)); }} />
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setText(e.currentTarget.value)}
+      onBlur={(e) => {
+        setFocused(false);
+        const v = take(e.currentTarget.value);
+        if (v === null) return setText(null);
+        if (commit(v)) {
+          setDraft(v);
+          setText(null);
+        }
+      }}
+      onKeyDown={(e) => { if (e.key !== "Enter") return; const v = take(e.currentTarget.value); if (v !== null) commit(v); }} />
     {error && <p id={errorId} role="alert" className="os-ai-decisions-field-error">{t(error)}</p>}
   </div>;
 }
