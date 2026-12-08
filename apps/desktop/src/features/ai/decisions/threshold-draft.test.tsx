@@ -71,7 +71,8 @@ it("Eingabe direkt nach dem Erscheinen des Felds (Effekte noch ausstehend) wird 
   // Eingabe im selben Moment, in dem das Feld ins DOM kommt: der MutationObserver meldet sich nach dem Commit, vor der
   // nächsten Scheduler-Aufgabe mit den Effekten.
   const observer = new MutationObserver(() => {
-    const field = document.querySelector<HTMLInputElement>(`input[type=number][aria-label="${label}"]`);
+    // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+    const field = document.querySelector<HTMLInputElement>(`input[type=text][aria-label="${label}"]`);
     if (!field || effectsBeforeInput !== null) return;
     effectsBeforeInput = api.storedCalls;
     fireEvent.change(field, { target: { value: "0.45" } });
@@ -80,7 +81,8 @@ it("Eingabe direkt nach dem Erscheinen des Felds (Effekte noch ausstehend) wird 
   observer.observe(document.body, { childList: true, subtree: true });
   try {
     render(<DecisionsPanel />);
-    const field = await screen.findByLabelText(label, { selector: "input[type=number]" });
+    // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+    const field = await screen.findByRole("textbox", { name: label });
     // Vorbedingung: die Eingabe kam wirklich vor den Effekten des Renderns an.
     expect(effectsBeforeInput).toBe(0);
     await waitFor(() => expect(api.saved).toEqual([{ id: PRED.id, patch: { true_at: 0.45 } }]));
@@ -95,12 +97,14 @@ it("ein neu geladener gespeicherter Wert ersetzt den Entwurf weiterhin", async (
   api.slowRender = false;
   await setLanguage("de");
   render(<DecisionsPanel />);
-  const field = await screen.findByLabelText<HTMLInputElement>("D2A Pred: true ab", { selector: "input[type=number]" });
-  expect(field.value).toBe("0.50");
+  // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+  const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "D2A Pred: true ab" });
+  expect(field.value).toBe("0,50");
   // Die gespeicherte Konfiguration (z. B. aus einem anderen Fenster) enthält einen anderen Wert als den eingegebenen.
   api.config = { ...api.config, ai: { ...(api.config.ai as object), thresholds: { [PRED.id]: { true_at: 0.4 } } } };
   fireEvent.change(field, { target: { value: "0.3" } });
   fireEvent.keyDown(field, { key: "Enter" });
-  await waitFor(() => expect(field.value).toBe("0.40"));
+  // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+  await waitFor(() => expect(field.value).toBe("0,40"));
   expect(api.saved).toEqual([{ id: PRED.id, patch: { true_at: 0.3 } }]);
 });
