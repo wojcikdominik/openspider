@@ -37,29 +37,52 @@ function UsdField({ label, micro, onChange, allowEmpty, hint }: { label: string;
   const shown = micro === null ? "" : usd(micro, fmt.lang);
   const [text, setText] = useState(shown);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setText(shown), [shown]);
+  // 08 AI-037, Nachtrag A4-15 (AI-013): Während der Eingabe steht genau der getippte Text im Feld; ein gültiger Wert geht
+  // sofort in den Entwurf, die übliche Schreibweise (vier Nachkommastellen) erst nach dem Verlassen. Ändert sich der Wert von
+  // außen (Profil geladen), folgt das Feld, sofern es nicht den Fokus hat – beim Rendern statt in einem Effekt, damit keine
+  // Eingabe vor dem Effekt verloren geht (wie fix-decisions-threshold-race). Der Wert, den die eigene Eingabe in den Entwurf
+  // gegeben hat (`own`), ersetzt den getippten Text nie.
+  const [focused, setFocused] = useState(false);
+  const [own, setOwn] = useState<number | null | undefined>(undefined);
+  const [synced, setSynced] = useState(shown);
+  if (synced !== shown) {
+    setSynced(shown);
+    if (!focused && micro !== own) {
+      setText(shown);
+      setError(null);
+    }
+  }
+  const emit = (v: number | null) => {
+    setError(null);
+    setOwn(v);
+    onChange(v);
+  };
   return (
-    <TextField
-      label={label}
-      value={text}
-      inputMode="decimal"
-      description={hint}
-      error={error}
-      onChange={(v) => {
-        setText(v);
-        if (v.trim() === "" && allowEmpty) {
-          setError(null);
-          onChange(null);
-          return;
-        }
-        const parsed = parseUsd(v, fmt.lang);
-        if (parsed === null) setError(t("ai-settings-usd-invalid"));
-        else {
-          setError(null);
-          onChange(parsed);
-        }
+    <div
+      data-ai-usd-field
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        setOwn(undefined);
+        // Gültiger Text → der Wert des Entwurfs in der üblichen Schreibweise; ein ungültiger bleibt mit Meldung stehen.
+        if (error === null) setText(shown);
       }}
-    />
+    >
+      <TextField
+        label={label}
+        value={text}
+        inputMode="decimal"
+        description={hint}
+        error={error}
+        onChange={(v) => {
+          setText(v);
+          if (v.trim() === "" && allowEmpty) return emit(null);
+          const parsed = parseUsd(v, fmt.lang);
+          if (parsed === null) setError(t("ai-settings-usd-invalid"));
+          else emit(parsed);
+        }}
+      />
+    </div>
   );
 }
 

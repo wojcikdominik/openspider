@@ -1,0 +1,5 @@
+{
+  "_comment": "Befund A4-15 (08 AI-037, Nachtrag 08.12.2026): Profil mit der Systemfrage „AI Soft 404“ (soft-404, predicate), ohne Profil-Schwellwerte – das Feld „AI Soft 404: true ab“ zeigt den Standard 0,50.",
+  "config": { "ai": { "enabled": true, "active_questions": ["soft-404"] } },
+  "question": { "id": "soft-404", "label": { "de": "AI Soft 404: true ab", "en": "AI Soft 404: true from" } }
+}
