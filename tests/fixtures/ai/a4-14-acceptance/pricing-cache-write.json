@@ -1,0 +1,54 @@
+{
+  "test_only": true,
+  "source_url": "docs/spec/08-ai.md",
+  "verified_at": "2026-12-08",
+  "currency": "USD",
+  "note": "Unabhängige Abnahme A4-14 (AI-013, Nachtrag 08.12.2026): eigene Testpreise mit Cache-Schreibpreis; pricing-test.json bleibt unverändert.",
+  "prices": [
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "endpoint": "decisions",
+      "input_per_million": 0.1,
+      "output_per_million": 0,
+      "cache_write_per_million": 0.125,
+      "source_url": "docs/spec/08-ai.md#ai-013-hartes-budget-je-crawl",
+      "verified_at": "2026-12-08"
+    },
+    {
+      "provider": "openai",
+      "model": "a4-14-write-low",
+      "endpoint": "decisions",
+      "input_per_million": 0.1,
+      "output_per_million": 0,
+      "cache_write_per_million": 0.05,
+      "source_url": "docs/spec/08-ai.md#ai-013-hartes-budget-je-crawl",
+      "verified_at": "2026-12-08"
+    },
+    {
+      "provider": "openai",
+      "model": "a4-14-write-zero",
+      "endpoint": "decisions",
+      "input_per_million": 0.1,
+      "output_per_million": 0,
+      "cache_write_per_million": 0,
+      "source_url": "docs/spec/08-ai.md#ai-013-hartes-budget-je-crawl",
+      "verified_at": "2026-12-08"
+    },
+    {
+      "provider": "openai",
+      "model": "a4-14-long",
+      "endpoint": "decisions",
+      "input_per_million": 0.1,
+      "output_per_million": 0,
+      "cache_write_per_million": 0.125,
+      "long_context": {
+        "threshold_input_tokens": 272000,
+        "input_factor": 2,
+        "output_factor": 1
+      },
+      "source_url": "docs/spec/08-ai.md#ai-013-hartes-budget-je-crawl",
+      "verified_at": "2026-12-08"
+    }
+  ]
+}

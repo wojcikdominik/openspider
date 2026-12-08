@@ -1,0 +1,50 @@
+{
+  "_comment": "Unabhängige Abnahme A4-14 (AI-013, Nachtrag 08.12.2026; AI-005 Preisfelder): OpenRouter-Modelle mit input_cache_write.",
+  "data": [
+    {
+      "id": "a4-14/cache-write",
+      "pricing": {
+        "prompt": "0.0000001",
+        "completion": "0",
+        "input_cache_write": "0.000000125"
+      },
+      "supported_parameters": ["max_tokens"],
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] }
+    },
+    {
+      "id": "a4-14/no-cache-write",
+      "pricing": {
+        "prompt": "0.0000001",
+        "completion": "0"
+      },
+      "supported_parameters": ["max_tokens"],
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] }
+    },
+    {
+      "id": "a4-14/overrides",
+      "pricing": {
+        "prompt": "0.0000001",
+        "completion": "0",
+        "input_cache_write": "0.000000125",
+        "overrides": [
+          { "min_prompt_tokens": 1000, "prompt": "0.0000002", "input_cache_write": "0.00000025" }
+        ]
+      },
+      "supported_parameters": ["max_tokens"],
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] }
+    },
+    {
+      "id": "a4-14/overrides-prompt-only",
+      "pricing": {
+        "prompt": "0.0000001",
+        "completion": "0",
+        "input_cache_write": "0.0000003",
+        "overrides": [
+          { "min_prompt_tokens": 1000, "prompt": "0.0000002" }
+        ]
+      },
+      "supported_parameters": ["max_tokens"],
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] }
+    }
+  ]
+}
