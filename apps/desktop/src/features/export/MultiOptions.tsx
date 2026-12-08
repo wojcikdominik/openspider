@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useT, i18n, currentLanguage } from "../../i18n";
 import { filterLabel, tabLabel } from "../../i18n/canon";
 import { catalog } from "../../ipc/catalog";
@@ -7,6 +7,8 @@ import type { ExportSel } from "../../ipc/gen/ExportSel";
 import type { ExportPreset } from "../../ipc/gen/ExportPreset";
 import { Button, Checkbox, Select, TextField } from "../../ui/primitives";
 import type { ExportChoices } from "./execute";
+import { isAiTab, useAiPreview } from "../ai/preview";
+import { catalogForSwitch, onAiSwitchChange } from "./ai";
 
 interface Choice extends ExportSel { label: string; enabled: boolean; reason?: string | null }
 interface Group { id: string; label: string; items: Choice[] }
@@ -28,14 +30,27 @@ export function MultiOptions({ value, onChange, onReady, onError, showPresets = 
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState("");
+  // UI-004, Nachtrag A4-16: Die Auswahl folgt dem Schalter „KI“ auch bei geöffnetem Dialog; aus = keine KI-Tabs, -Exporte und
+  // -Berichte. Ein Wechsel lädt beide Quellen neu, eine ältere Ladung verwirft `live`.
+  const aiOn = useAiPreview();
+  // Stand der letzten übernommenen Ladung (KI-Tabs enthalten?) und ob eine Ladung läuft – direkt gesetzt, nicht erst beim Rendern.
+  const aiLoadedRef = useRef(true);
+  const loadingRef = useRef(true);
+  // Eine laufende Ladung kann den Kern vor dem Speichern des Schalters erreicht haben: auch sie gilt dann als veraltet.
+  useEffect(() => onAiSwitchChange(() => loadingRef.current || !aiLoadedRef.current, () => setAttempt(n => n + 1)), []);
   useEffect(() => {
     let live = true;
-    onReady(false); setLoading(true);
+    onReady(false); setLoading(true); loadingRef.current = true;
     const label = (key: string, fallback: string) => i18n.has(currentLanguage(), key) ? t(key) : fallback;
-    void Promise.allSettled([catalog.tabs(), exportApi.catalog()]).then(([tabs, exports]) => {
+    const on = aiOn;
+    void Promise.allSettled([catalog.tabs(), exportApi.catalog()]).then(([tabs, loaded]) => {
       if (!live) return;
+      loadingRef.current = false;
+      const exports = loaded.status === "fulfilled" ? { ...loaded, value: catalogForSwitch(loaded.value, on) } : loaded;
+      const tabList = tabs.status === "fulfilled" ? tabs.value.filter(tab => on || !isAiTab(tab.id)) : [];
+      aiLoadedRef.current = tabs.status === "fulfilled" && tabs.value.some(tab => isAiTab(tab.id));
       setGroups({
-        tabs: tabs.status === "fulfilled" ? tabs.value.map(tab => ({ id: `tab:${tab.id}`, label: tabLabel(t, tab.id), items: tab.filters.map(f => ({ kind: "tab", name: `${tab.id}:${f.id}`, label: filterLabel(t, f), enabled: f.state.kind === "ready", reason: f.state.kind === "ready" ? null : t("export-unavailable") })) })) : [],
+        tabs: tabList.map(tab => ({ id: `tab:${tab.id}`, label: tabLabel(t, tab.id), items: tab.filters.map(f => ({ kind: "tab", name: `${tab.id}:${f.id}`, label: filterLabel(t, f), enabled: f.state.kind === "ready", reason: f.state.kind === "ready" ? null : t("export-unavailable") })) })),
         exports: exports.status === "fulfilled" ? (["bulk", "reports"] as const).flatMap(key => exports.value[key].map(group => ({ id: `${key}:${group.key}`, label: label(group.labelKey, group.key), items: group.items.map(item => ({ kind: key === "reports" ? "report" : "bulk", name: item.name, label: label(item.labelKey, item.name), enabled: item.enabled, reason: item.disabledReason ? label(item.disabledReason, t("export-unavailable")) : null })) }))) : [],
       });
       setFailed({ tabs: tabs.status === "rejected" ? tabs.reason : undefined, exports: exports.status === "rejected" ? exports.reason : undefined });
@@ -45,7 +60,7 @@ export function MultiOptions({ value, onChange, onReady, onError, showPresets = 
       else if (exports.status === "rejected") onError(exports.reason);
     });
     return () => { live = false; };
-  }, [t, onReady, onError, attempt]);
+  }, [t, onReady, onError, attempt, aiOn]);
   const all = [...groups.tabs, ...groups.exports];
   const selected = new Set(value.items.map(id));
   const known = new Map(all.flatMap(g => g.items.map(item => [id(item), { item, group: g }] as const)));

@@ -1,0 +1,5 @@
+{
+  "_comment": "Befund A4-15 (08 AI-037 Nachtrag 08.12.2026, 08 AI-013): Entwurf `ai.budget` der Konfigurationsseite „KI“ mit dem Standard 5,00 USD je Crawl, Teilbudget „KI gesamt“ 2,00 USD und einem Teilbudget je Aufgabentyp.",
+  "budget": { "crawl": 5000000, "unlimited": false, "areas": { "ai": 2000000 }, "tasks": { "ai": { "decision": 1000000 } }, "warning_percent": 80 },
+  "tasks": [{ "task": "decision" }, { "task": "suggest-title" }]
+}

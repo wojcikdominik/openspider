@@ -19,6 +19,8 @@ import { Banner, Button, ProgressBar, ToastRegion } from "../../ui/primitives";
 import { ExportDialog } from "./ExportDialog";
 import type { StartInfo } from "./MultiExportDialog";
 import { openExport, useExportContext, useExportDialog, type ExportRequest } from "./model";
+import { useAiPreview } from "../ai/preview";
+import { catalogForSwitch, hasAiExports, onAiSwitchChange } from "./ai";
 import { nativeExportDesktop, type ExportDesktop } from "./native";
 import "./export.css";
 
@@ -86,6 +88,8 @@ export function ExportHost({ desktop = nativeExportDesktop }: { desktop?: Export
   const latestCounts = useRef(countsVersion);
   latestCounts.current = countsVersion;
   const [exports, setExports] = useState<ExportCatalog | null>(null);
+  // UI-004, Nachtrag A4-16: Die Menüs folgen dem Schalter „KI“ ohne Änderung der Crawl-Daten.
+  const aiOn = useAiPreview();
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const running = !!active && status?.state === "running";
@@ -106,29 +110,37 @@ export function ExportHost({ desktop = nativeExportDesktop }: { desktop?: Export
     openExport(sidebar);
   });
   useAction("export.multi", () => { if (!running) openExport({ kind: "multi" }); });
+  useEffect(() => setExports(null), [crawlId, comparison]);
   useEffect(() => {
     let live = true;
     let pending = false;
     let requested: number | undefined;
-    setExports(null);
+    // A4-16: A switch change asks for a new catalog without a new data version. A load that was already running answers
+    // for the old switch state: its result is dropped and the catalog is loaded again (the last switch state wins).
+    let stale = false;
+    // Last catalog this effect applied (state and refs follow only with the next render).
+    let loaded: ExportCatalog | null = null;
     // Preserve the last catalog while a single refresh catches up. Starting a
     // request on every tick used to fill the core's read pool with obsolete work.
     const refresh = async () => {
-      if (!live || !crawlId || pending || requested === latestCounts.current) return;
-      pending = true; requested = latestCounts.current;
-      try { const value = await exportApi.catalog(); if (live) setExports(previous => JSON.stringify(previous) === JSON.stringify(value) ? previous : value); }
+      if (!live || !crawlId || pending || (requested === latestCounts.current && !stale)) return;
+      pending = true; requested = latestCounts.current; stale = false;
+      try { const value = await exportApi.catalog(); if (live && !stale) { loaded = value; setExports(previous => JSON.stringify(previous) === JSON.stringify(value) ? previous : value); } }
       catch { /* The next version retries; no crawl has no export catalog. */ }
-      finally { pending = false; }
+      finally { pending = false; if (live && stale) void refresh(); }
     };
+    // A load still running may have reached the core before it saved the switch: it counts as stale as well.
+    const offSwitch = onAiSwitchChange(() => pending || !hasAiExports(loaded), () => { stale = true; void refresh(); });
     void refresh();
     const timer = setInterval(() => void refresh(), 500);
-    return () => { live = false; clearInterval(timer); };
+    return () => { live = false; clearInterval(timer); offSwitch(); };
   }, [crawlId, comparison]);
   useEffect(() => {
     const offs: (() => void)[] = [];
     const menu: MenuContribution[] = [{ menu: "bulkExport", group: "multi", order: 0, items: [{ id: "export.multi", action: "export.multi", labelKey: "export-multi", enabled: c => c.hasCrawl === true && !running }] }];
+    const shown = exports && catalogForSwitch(exports, aiOn);
     for (const key of ["bulk", "reports"] as const) {
-      for (const group of exports?.[key] ?? []) {
+      for (const group of shown?.[key] ?? []) {
         const kind = key === "bulk" ? "bulk" : "report";
         const items = group.items.map(item => {
           const action = `export.${kind}.${item.name}`;
@@ -141,7 +153,7 @@ export function ExportHost({ desktop = nativeExportDesktop }: { desktop?: Export
       }
     }
     // Ohne geöffneten Crawl gibt es keinen Katalog; im Vergleichsmodus bleibt „Crawl Changes“ trotzdem erreichbar.
-    if (comparison && !exports?.reports.some(g => g.items.some(i => i.name === CRAWL_CHANGES))) {
+    if (comparison && !shown?.reports.some(g => g.items.some(i => i.name === CRAWL_CHANGES))) {
       const action = `export.report.${CRAWL_CHANGES}`;
       offs.push(registerAction(action, () => { if (!running) openExport({ kind: "report", name: CRAWL_CHANGES }); }));
       menu.push({ menu: "reports", group: `export-${CRAWL_CHANGES}`, order: 10, items: [{ id: action, action, ...menuLabel(CRAWL_CHANGES), enabled: () => !running }] });
@@ -160,7 +172,7 @@ export function ExportHost({ desktop = nativeExportDesktop }: { desktop?: Export
     }
     offs.push(registerMenuContributions("features/export", menu));
     return () => { for (const off of offs.reverse()) off(); };
-  }, [exports, running, t, comparison]);
+  }, [exports, aiOn, running, t, comparison]);
   const close = () => useExportDialog.setState({ request: null });
   return <>
     {request && !running && <ExportDialog key={JSON.stringify(request)} request={request} desktop={desktop} onClose={close} onStarted={(handles, path, info) => { setActive({ handles, path, info }); setCancelling(false); setError(info?.errors.length ? info.errors.join(" ") : null); close(); }} />}

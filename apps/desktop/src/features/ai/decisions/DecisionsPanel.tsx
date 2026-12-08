@@ -27,35 +27,55 @@ const fixed = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 type Check = (v: number) => string | null;
 const unit: Check = (v) => (Number.isFinite(v) && v >= 0 && v <= 1 ? null : "ai-decisions-invalid-unit");
 
+/**
+ * Text des Zahlenfelds → Zahl: Komma und Punkt sind Dezimaltrenner (Befund A4-15); leer oder vom Browser als ungültig gemeldet
+ * (`badInput`, z. B. „0,“ während der Eingabe) ergibt `NaN` und damit eine Meldung statt 0.
+ */
+const parseDraft = (text: string, badInput = false) => (badInput || text.trim() === "" ? NaN : Number(text.trim().replace(",", ".")));
+
 function Slider({ id, label, value, onCommit, check = unit, max = 1, step = 0.01 }: { id: string; label: string; value: number; onCommit: (v: number) => void; check?: Check; max?: number; step?: number }) {
   const t = useT();
-  const [draft, setDraft] = useState(value);
+  // Entwurf als Text (08 AI-037, Nachtrag A4-15): Solange das Feld den Fokus hat, steht genau der getippte Text im Feld; die
+  // übliche Schreibweise (zwei Nachkommastellen) erst nach dem Verlassen.
+  const [draft, setDraft] = useState(() => fixed(value));
+  const [focused, setFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Entwurf folgt dem gespeicherten Wert nur, wenn dieser sich ändert – beim Rendern statt in einem Effekt: Ein Effekt lief
-  // auch beim Einhängen und konnte eine Eingabe überschreiben, die vor ihm ankam (fix-decisions-threshold-race).
+  // auch beim Einhängen und konnte eine Eingabe überschreiben, die vor ihm ankam (fix-decisions-threshold-race). Während der
+  // Eingabe bleibt der getippte Text stehen.
   const [shown, setShown] = useState(value);
   if (!Object.is(shown, value)) {
     setShown(value);
-    setDraft(value);
+    if (!focused) {
+      setDraft(fixed(value));
+      setError(null);
+    }
   }
   // Ungültige Werte werden nicht still begrenzt oder gespeichert, sondern am Feld gemeldet (K4-103).
   const commit = (v: number) => {
     const problem = check(v);
     setError(problem);
     if (!problem && v !== value) onCommit(v);
+    return !problem;
   };
+  const number = parseDraft(draft);
   const errorId = `${id}-error`;
   return <div className="os-ai-decisions-threshold">
     <label htmlFor={`${id}-range`}>{label}</label>
-    <input id={`${id}-range`} type="range" min={0} max={max} step={step} value={Math.min(max, Math.max(0, Number.isFinite(draft) ? draft : 0))}
-      onChange={(e) => setDraft(Number(e.currentTarget.value))}
+    <input id={`${id}-range`} type="range" min={0} max={max} step={step} value={Math.min(max, Math.max(0, Number.isFinite(number) ? number : 0))}
+      onChange={(e) => setDraft(fixed(Number(e.currentTarget.value)))}
       onPointerUp={(e) => commit(Number(e.currentTarget.value))}
       onKeyUp={(e) => commit(Number(e.currentTarget.value))} />
-    <input aria-label={label} type="number" step={step} value={Number.isFinite(draft) ? fixed(draft) : ""}
+    <input aria-label={label} type="number" step={step} value={draft}
       aria-invalid={error ? "true" : undefined} aria-describedby={error ? errorId : undefined}
-      onChange={(e) => setDraft(Number(e.currentTarget.value))}
-      onBlur={(e) => commit(Number(e.currentTarget.value))}
-      onKeyDown={(e) => { if (e.key === "Enter") commit(Number(e.currentTarget.value)); }} />
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setDraft(e.currentTarget.value)}
+      onBlur={(e) => {
+        setFocused(false);
+        const v = parseDraft(e.currentTarget.value, e.currentTarget.validity.badInput);
+        if (commit(v)) setDraft(fixed(v));
+      }}
+      onKeyDown={(e) => { if (e.key === "Enter") commit(parseDraft(e.currentTarget.value, e.currentTarget.validity.badInput)); }} />
     {error && <p id={errorId} role="alert" className="os-ai-decisions-field-error">{t(error)}</p>}
   </div>;
 }
