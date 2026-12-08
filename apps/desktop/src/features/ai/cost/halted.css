@@ -1,0 +1,2 @@
+/* Hinweis bei Sperre (AI-013, Nachtrag 08.12.2026): eigene Zeile unter den Schaltflächen des Laufs, bricht um statt zu verbreitern. */
+.os-ai-cost-halted { margin:0; overflow-wrap:anywhere; }

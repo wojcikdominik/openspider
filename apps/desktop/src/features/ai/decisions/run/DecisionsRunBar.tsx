@@ -1,13 +1,15 @@
 // Leiste „KI-Lauf“ im Bereich des Tabs „AI Decisions“ (M4-D02b): „KI-Analyse starten“ mit deaktivierten Zuständen und
 // Hinweisen (08 AI-039, Nachtrag 26.11.2026; AI-020), Option der automatischen Ausführung (`ai.auto_run`), „Stoppen“,
 // solange ein KI-Lauf auf der Crawl-Datei läuft (E14 (2)), Kostenbestätigung während des Crawls (E14 (1)),
-// „Budget erhöhen und fortsetzen“ (AI-013) und „Neu analysieren“ für aktualisierte Fragen (AI-031). Gestartet wird nur über
+// „Budget erhöhen und fortsetzen“ (AI-013) mit dem Hinweis bei Sperre (AI-013, Nachtrag 08.12.2026, `../../cost/halted`) und
+// „Neu analysieren“ für aktualisierte Fragen (AI-031). Gestartet wird nur über
 // `startAiRun` (M4-D05). Ohne Schalter „KI (Vorschau)“ erscheint nichts.
 import { useEffect, useMemo, useState } from "react";
 import { useLanguageStore, useT } from "../../../../i18n";
 import type { CrawlConfigDto } from "../../../../ipc/gen/CrawlConfigDto";
 import { useSession } from "../../../../state/session";
 import { Button, Checkbox, Dialog, DialogFooter, RadioGroup, TextField } from "../../../../ui/primitives";
+import { CostHaltedHint, refreshCostHalted } from "../../cost/halted";
 import { useAiPreview } from "../../preview";
 import { useAiRunMessage } from "../../run";
 import type { BudgetLimits, ModelRef } from "../../settings/api";
@@ -58,7 +60,8 @@ function BudgetDialog() {
   const confirm = () => {
     if (micro === null || !limits) { setError(t("ai-run-budget-invalid")); return; }
     close();
-    void raiseCrawlBudget(limits, micro).then(() => startSelection("budgetExceeded"), (e: unknown) => {
+    // AI-013, Nachtrag 08.12.2026: nach dem Anheben den Kostenstand neu lesen, damit der Hinweis bei Sperre verschwindet.
+    void raiseCrawlBudget(limits, micro).then(() => { refreshCostHalted(); return startSelection("budgetExceeded"); }, (e: unknown) => {
       useAiRunMessage.setState({ message: t("ai-run-failed", { detail: String((e as { messageKey?: string })?.messageKey ?? e) }), error: null });
     });
   };
@@ -135,6 +138,7 @@ export function DecisionsRunBar() {
         {t("ai-run-bar-reanalyse")}</Button>}
     </div>
     {hint && <p id="os-ai-run-bar-hint" className="os-ai-run-bar-hint" role="status">{hint}</p>}
+    <CostHaltedHint on={on} />
     <Checkbox isSelected={auto} isDisabled={!dto || !crawl || crawl.owner?.controllable === false} onChange={(v) => {
       setSaveError(null);
       void saveAutoRun(v).then(setDto, (e: unknown) => setSaveError(t("ai-run-failed", { detail: String((e as { messageKey?: string })?.messageKey ?? e) })));
