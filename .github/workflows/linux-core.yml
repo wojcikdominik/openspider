@@ -53,7 +53,9 @@ jobs:
     runs-on: ubuntu-latest
     # 28.11.2026: 60 → 90. Auf main (f93ec58d) brauchte der Job 54 min, mit den D05-Tests endeten die Rust-Tests grün
     # nach 54 min und der Release-Bau lief in die Grenze. Die Grenze fängt hängende Läufe ab, sie ist kein Laufzeitbudget.
-    timeout-minutes: 90
+    # 08.12.2026: 90 → 120. Auf rel/1.1 (6e36656d) brauchte ein grüner Lauf 81 min; mit den Tests zu A4-14 bis A4-16
+    # wird es enger (Ja des Nutzers vom 08.12.2026, nur das Job-Limit, K2-63).
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
