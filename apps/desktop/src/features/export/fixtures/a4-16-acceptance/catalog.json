@@ -1,0 +1,36 @@
+{
+  "bulk": [
+    { "key": "AI", "labelKey": "AI", "items": [
+      { "name": "AI:Request Log", "labelKey": "AI:Request Log", "enabled": true },
+      { "name": "AI:Embeddings", "labelKey": "AI:Embeddings", "enabled": true }
+    ] },
+    { "key": "AI Decisions", "labelKey": "AI Decisions", "items": [
+      { "name": "AI Decisions:All Answers", "labelKey": "AI Decisions:All Answers", "enabled": true }
+    ] },
+    { "key": "AI Suggestions", "labelKey": "AI Suggestions", "items": [
+      { "name": "AI Suggestions:All Suggestions", "labelKey": "AI Suggestions:All Suggestions", "enabled": true },
+      { "name": "AI Suggestions:Accepted Suggestions", "labelKey": "AI Suggestions:Accepted Suggestions", "enabled": true }
+    ] },
+    { "key": "Links", "labelKey": "Links", "items": [
+      { "name": "Links:All Inlinks", "labelKey": "Links:All Inlinks", "enabled": true }
+    ] },
+    { "key": "Response Codes", "labelKey": "Response Codes", "items": [
+      { "name": "Response Codes:Client Error (4xx) Inlinks", "labelKey": "Response Codes:Client Error (4xx) Inlinks", "enabled": true }
+    ] }
+  ],
+  "reports": [
+    { "key": "AI", "labelKey": "AI", "items": [
+      { "name": "AI:Action Plan", "labelKey": "AI:Action Plan", "enabled": true }
+    ] },
+    { "key": "Crawl Overview", "labelKey": "Crawl Overview", "items": [
+      { "name": "Crawl Overview", "labelKey": "Crawl Overview", "enabled": true }
+    ] },
+    { "key": "Redirects", "labelKey": "Redirects", "items": [
+      { "name": "Redirects:All Redirects", "labelKey": "Redirects:All Redirects", "enabled": true }
+    ] }
+  ],
+  "sitemaps": [
+    { "name": "pages", "labelKey": "export-sitemap-pages", "enabled": true },
+    { "name": "images", "labelKey": "export-sitemap-images", "enabled": true }
+  ]
+}
