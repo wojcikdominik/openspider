@@ -8,7 +8,7 @@
 //!   max(`completion`, `internal_reasoning`).
 use super::formula::{assemble, token_cost_raw, FeeCounts, Rounding, TokenCounts};
 use super::rates::Rates;
-use super::reserve::reserved_input_tokens;
+use super::reserve::{reservation_rates, reserved_input_tokens};
 use crate::adapters::openrouter::OpenRouterModel;
 use os_model::budget::MicroUsd;
 
@@ -50,6 +50,10 @@ impl<'a> PriceBasis<'a> {
 /// `max_tokens` (nach AI-011, die Reasoning-Reserve ist darin enthalten) × Ausgabepreis + Gebühren, zuzüglich
 /// Regionalzuschlag, alles aufgerundet. Langkontext: bei Tabellenpreisen über die Faktoren, bei OpenRouter über den
 /// `overrides`-Eintrag, sobald ⌈geschätzt × 1,25⌉ dessen `min_prompt_tokens` erreicht. `None` = Preis unbekannt.
+///
+/// Nachtrag 08.12.2026 (A4-14): Als Eingabepreis gilt max(Eingabepreis, Cache-Schreibpreis) der zutreffenden Sätze
+/// ([`reservation_rates`]), bei OpenRouter also max(`prompt`, `input_cache_write`) des `overrides`-Eintrags bzw. der
+/// Grundpreise. [`PriceBasis::estimate_rates`] bleibt unverändert, damit der Voranschlag (AI-012) gleich bleibt.
 pub fn reservation_for(
     basis: PriceBasis<'_>,
     estimated_input_tokens: u64,
@@ -58,7 +62,7 @@ pub fn reservation_for(
     batch: bool,
 ) -> Option<MicroUsd> {
     let reserved_input = reserved_input_tokens(estimated_input_tokens);
-    let rates = basis.estimate_rates(reserved_input)?;
+    let rates = reservation_rates(&basis.estimate_rates(reserved_input)?);
     let tokens = TokenCounts::plain(reserved_input, max_tokens);
     Some(
         assemble(

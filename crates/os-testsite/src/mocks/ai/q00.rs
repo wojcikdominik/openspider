@@ -28,6 +28,16 @@ pub fn reasoning_tokens(scenario: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// Cache-Schreib-Tokens aus dem Szenario `cache-write=<n>` (OpenAI Responses und Decisions,
+/// `usage.input_tokens_details.cache_write_tokens`; 08 Konventionen „`usage`-Felder OpenAI“, Szenarioname OS-Festlegung
+/// für den Test zu AI-013, Nachtrag 08.12.2026): n, höchstens die gemeldeten Eingabe-Tokens; ohne Szenario 0.
+pub fn cache_write_tokens(scenario: &str, input_tokens: u64) -> u64 {
+    scenario
+        .strip_prefix("cache-write=")
+        .and_then(|n| n.parse::<u64>().ok())
+        .map_or(0, |n| n.min(input_tokens))
+}
+
 /// Gesendete Ausgabegrenze: `max_tokens` (Anthropic, OpenRouter) bzw. `max_output_tokens` (OpenAI Responses).
 pub fn sent_limit(provider: &str, path: &str, input: &Value) -> Option<u64> {
     match provider {
@@ -371,5 +381,15 @@ mod tests {
         );
         assert_eq!(abort("ok", None, 10_000, 0), None);
         assert_eq!(truncate("abcdefghij", 2), "abcdefgh");
+    }
+
+    // spec: AI-013 [M4]
+    // Nachtrag 08.12.2026: Szenario `cache-write=<n>` setzt `cache_write_tokens` (höchstens die Eingabe-Tokens).
+    #[test]
+    fn cache_write_scenario_sets_written_tokens() {
+        assert_eq!(cache_write_tokens("ok", 500), 0);
+        assert_eq!(cache_write_tokens("cache-write=120", 500), 120);
+        assert_eq!(cache_write_tokens("cache-write=900", 500), 500);
+        assert_eq!(cache_write_tokens("cache-write=x", 500), 0);
     }
 }
