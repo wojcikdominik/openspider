@@ -595,7 +595,9 @@ pub(super) fn success(
                     a["id"] = json!(name);
                     a
                 }).collect();
-            json!({"answers":answers,"model":input["model"],"usage":{"input_tokens":q00::decisions_input_tokens(input),"output_tokens":0,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}})
+            let input_tokens = q00::decisions_input_tokens(input);
+            let written = q00::cache_write_tokens(scenario, input_tokens);
+            json!({"answers":answers,"model":input["model"],"usage":{"input_tokens":input_tokens,"output_tokens":0,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":written},"output_tokens_details":{"reasoning_tokens":0}}})
         }
         _ => {
             let reasoning_item =
@@ -613,7 +615,7 @@ pub(super) fn success(
                     _ => vec![message(&output)],
                 }
             };
-            let mut body = json!({"id":"resp_mock","object":"response","status":"completed","model":input["model"],"output":items,"usage":{"input_tokens":tokens,"output_tokens":output_tokens,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens_details":{"reasoning_tokens":reasoning}}});
+            let mut body = json!({"id":"resp_mock","object":"response","status":"completed","model":input["model"],"output":items,"usage":{"input_tokens":tokens,"output_tokens":output_tokens,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":q00::cache_write_tokens(scenario, tokens as u64)},"output_tokens_details":{"reasoning_tokens":reasoning}}});
             if abort.is_some() {
                 body["status"] = json!("incomplete");
                 body["incomplete_details"] = json!({"reason":"max_output_tokens"});

@@ -20,3 +20,4 @@
 .os-ai-sugg-start-elements { display:flex; gap:var(--os-size-12); border:none; margin:0; padding:0; }
 .os-ai-sugg-start-focus { display:flex; flex-direction:column; gap:var(--os-size-4); }
 .os-ai-sugg-start-reason { margin:var(--os-size-4) 0 0; color:var(--os-text-muted); }
+.os-ai-sugg > .os-ai-cost-halted { margin-top:var(--os-size-4); }
