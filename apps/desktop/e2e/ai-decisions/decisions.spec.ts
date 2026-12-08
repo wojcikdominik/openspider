@@ -37,7 +37,8 @@ test("Tab AI Decisions, Schwellwertfeld und Detail-Tab nur mit Schalter KI (Vors
   await alpha.selectTab("AI Decisions");
   const region = page.getByRole("complementary", { name: "AI decisions" });
   await expect(region).toBeVisible();
-  const field = region.getByRole("spinbutton", { name: "Product Page: true from" });
+  // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+  const field = region.getByRole("textbox", { name: "Product Page: true from" });
   await expect(field).toHaveValue("0.50");
   await field.fill("0.30");
   await field.press("Enter");
