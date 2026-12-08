@@ -4,6 +4,7 @@ import { shortcutById } from "../../shortcuts";
 import type { ExportCatalog } from "../../../ipc/gen/ExportCatalog";
 import type { MenuContext, MenuContribution, MenuItemSpec, TopMenuId } from "../types";
 import { middleEllipsis } from "../../recentCrawl";
+import { catalogForSwitch } from "../../../features/export/ai";
 
 const idle = (c: MenuContext) => c.crawlRunning !== true;
 const data = (c: MenuContext) => c.hasCrawl === true && c.hasData !== false;
@@ -19,6 +20,8 @@ const group = (menu: TopMenuId, name: string, order: number, items: MenuItemSpec
 export interface RecentEntry { path: string; label?: string; crawlId?: string }
 export interface MainMenuState {
   catalog?: ExportCatalog;
+  /** Schalter „KI“ (05 UI-004, Nachtrag A4-16): `false` = keine KI-Exporte und -Berichte, auch aus einem älteren Katalog. */
+  aiEnabled?: boolean;
   recent: readonly RecentEntry[];
   mode: string;
   mcpRunning: boolean;
@@ -71,13 +74,14 @@ export function mainMenuContributions(state: MainMenuState): MenuContribution[] 
       { ...action("app.about"), id: "help.about", labelKey: "menu-item-about" },
     ]),
   ];
+  const catalog = state.catalog && state.aiEnabled === false ? catalogForSwitch(state.catalog, false) : state.catalog;
   for (const menu of ["bulkExport", "reports", "sitemaps"] as const) {
     const exportItem = (entry: ExportCatalog["sitemaps"][number]): MenuItemSpec => ({
       ...item(`export.${menu === "bulkExport" ? "bulk" : menu === "reports" ? "report" : "sitemap"}.${entry.name}`, entry.labelKey, (c) => ready(c) && entry.enabled),
       label: entry.name, disabledReasonKey: entry.disabledReason ?? "u04-reason-unavailable",
     });
-    const groups = menu === "bulkExport" ? state.catalog?.bulk : menu === "reports" ? state.catalog?.reports : null;
-    result.push(group(menu, "catalog", 10, menu === "sitemaps" && state.catalog ? state.catalog.sitemaps.map(exportItem) : groups ? groups.map((g) => ({
+    const groups = menu === "bulkExport" ? catalog?.bulk : menu === "reports" ? catalog?.reports : null;
+    result.push(group(menu, "catalog", 10, menu === "sitemaps" && catalog ? catalog.sitemaps.map(exportItem) : groups ? groups.map((g) => ({
       id: `export-group-${menu === "bulkExport" ? "bulk" : "reports"}-${g.key}`, labelKey: g.labelKey, label: g.key, items: g.items.map(exportItem),
     })) : [{ id: `${menu}.loading`, labelKey: "u04-catalog-unavailable", enabled: () => false, disabledReasonKey: "u04-catalog-unavailable" }]));
   }
