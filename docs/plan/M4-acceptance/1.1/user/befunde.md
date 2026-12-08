@@ -33,12 +33,15 @@ werden unten beschrieben)_.
 | A4-11 | „KI-Datenfluss“ im Einstellungsfenster zeigt „Noch keine Daten“ trotz geladenem Crawl mit aktiven Fragen | Mittel | 2, 10 | Einstellungen, Seite „KI“ | 08 AI-018 |
 | A4-12 | Kleinigkeiten: Menü „Ansicht“ nennt „Spalten aller Tabellen zurücksetzen“ zweimal; Dateiauswahl „Choose File / no file selected“ englisch | Niedrig | 18, 19 | Menü, Dialog „Vorschläge erzeugen“ | 06 UI-004 |
 | A4-13 | Tabelle „Zugriff der KI-Crawler“: elf Spalten im schmalen Bereich, Spaltenköpfe brechen buchstabenweise um | Mittel | 20 | Tab „KI-Suche“ | 08 AI-120, 06 UI-004 |
+| A4-14 | KI-Lauf bricht nach wenigen Anfragen mit `Budget exceeded` ab: Reservierung rechnet ohne Cache-Schreibpreis, Ist-Kosten liegen darüber, das Ledger sperrt den Crawl; kein Hinweis | **Blocker** | 12, 16, 17 | Tab „KI-Entscheidungen“ | 08 AI-013 |
+| A4-15 | Zahlenfelder formatieren bei jedem Tastendruck um: Schwellwerte und „Budget je Crawl“ lassen sich nicht eintippen | Mittel | 7, 14 | Bereich „KI-Entscheidungen“, Crawl-Konfiguration Seite „KI“ | 08 AI-037, AI-011 |
+| A4-16 | Menüs „Bulk-Export“ und „Berichte“ zeigen die KI-Einträge weiter, wenn der Schalter „KI“ aus ist | Mittel | 23 | Menüleiste, Fenster-Menüs | 05 UI-004 |
 
 ## Fix-Stand
 
-Stand 08.12.2026, 03:20 MEZ. Die Fixes liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`) und auf `rel/1.1`
-(`6e36656d`). Geprüft sind sie automatisch (GitHub-CI, UI-Tests, Mini-Gate, Release-Trockenlauf) und am Release-Stand in WebKit
-angesehen; das Durchklicken am installierten Build 4237 steht aus (Abschnitt „Zweite Abnahme“).
+Stand 08.12.2026, 09:30 MEZ. Die Fixes der ersten Abnahme liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`)
+und auf `rel/1.1` (`6e36656d`). Geprüft sind sie automatisch (GitHub-CI, UI-Tests, Mini-Gate, Release-Trockenlauf) und am
+installierten Build 4237 (Abschnitt „Zweite Abnahme“). Die Fixes für A4-14 bis A4-16 sind in Arbeit.
 
 | ID | Stand | Commit |
 |---|---|---|
@@ -47,41 +50,80 @@ angesehen; das Durchklicken am installierten Build 4237 steht aus (Abschnitt „
 | A4-07 | behoben; Test gegen den Pflicht-Dialog und unabhängige Abnahme | `3164e301`, `63189551`, `d82bc88f` |
 | A4-10 | behoben | `21f303df` |
 | A4-13 | behoben (Tabellen waagerecht rollbar) | `54493f18` |
-| A4-08, A4-09, A4-11, A4-12 | offen; werden bei der zweiten Abnahme neu bewertet, sonst 1.1.x | – |
+| A4-08, A4-09, A4-12 | offen (zweite Abnahme: unverändert), 1.1.x | – |
+| A4-11 | am Build 4237 nicht mehr nachvollziehbar (Tabelle erscheint mit geladenem Crawl) | – |
+| A4-14 | Spec-Nachtrag `2a5188ef` (AI-013); Fix und unabhängiger Test in Arbeit (`fix/a12-reserve`, `fix/a12-reserve-tests`) | – |
+| A4-15, A4-16 | Spec-Nachträge `a1dff0e1` (AI-037, UI-004); Fix und unabhängiger Test in Arbeit (`fix/a12-ui`, `fix/a12-ui-tests`) | – |
 
 ## Zweite Abnahme (Build 4237)
 
-Stand 08.12.2026, 03:20 MEZ. Build 1.1.0, Build-Nummer 4237, Commit `6e36656d` (`build.md`), aus dem DMG nach „Programme“ installiert
-(Build 4226 ersetzt). Der Orchestrator sollte die Schritte in der Nacht per Bildschirmsteuerung durchklicken. Die Freigabe dafür war
-verfallen und ließ sich ohne den Nutzer nicht erneuern; **das Durchklicken am installierten Build ist deshalb offen.** Ersatzweise
-geprüft:
+Stand 08.12.2026, 09:30 MEZ. Build 1.1.0, Build-Nummer 4237, Commit `6e36656d` (`build.md`), aus dem DMG nach „Programme“ installiert
+(Build 4226 ersetzt). Der Orchestrator hat die Schritte am 08.12. ab 08:20 per Bildschirmsteuerung am installierten Build
+durchgeklickt (Freigabe des Nutzers, Hintergrundsteuerung), mit echtem Anbieter (OpenAI, Standardmodell) und zwei Crawls der Site
+des Nutzers (je 150 URLs). Daten der Crawl-Datei wurden über den MCP-Server der App gelesen (`sql_query`, `query_urls`,
+`crawl_overview`).
 
-1. **Oberfläche am Release-Stand in WebKit.** Auf dem Mac mini (Baum gleich `6e36656d` bis auf das Datum im Changelog) liefen
-   `e2e/ai-accounts/layout.spec.ts` und `e2e/ai-run/d05.spec.ts` gegen die Bridge, 9 von 9 grün; an den geprüften Stellen wurden
-   Bilder geschrieben und angesehen. Das ist dieselbe Oberfläche wie im Build, aber im Test-Browser, mit Test-Anbietern und ohne
-   echte Schlüssel.
-2. **MCP und CLI am installierten Build** (Schritt 25, ohne den Teil „Schalter aus“): `openspider mcp` meldet Version 1.1.0 und mit
-   allen Werkzeugklassen 17 Werkzeuge (mit den Einstellungen des Nutzers 15, mit `--read-only` 10); keines löst KI-Fragen oder
-   Vorschläge aus. `crawl_overview` für den Crawl der ersten Abnahme enthält „AI Decisions“, „AI Suggestions“ und „AI Search“.
-   `openspider --help` nennt keine KI-Optionen.
+**Ergebnis: ein neuer Blocker (A4-14) und zwei neue Befunde mittlerer Schwere (A4-15, A4-16). Der Build 4237 ist kein
+Veröffentlichungskandidat.** Die Befunde der ersten Abnahme sind bis auf A4-08, A4-09 und A4-12 behoben.
 
-| ID | Ergebnis | Beleg |
-|---|---|---|
-| A4-01 | behoben: „Übernehmen“ in einer Zeile mit dem Feld, Felder unter „Erweitert“ gleich breit, Hinweis darunter | Bild (WebKit) |
-| A4-02 | behoben laut Layout-Test; nicht im Bild gesehen | Test |
-| A4-03 | behoben: Status in gedämpfter Schrift unter dem Anbieternamen | Bild (WebKit) |
-| A4-04 | behoben: waagerechte Reiterzeile | Bild (WebKit) |
-| A4-05 | behoben bei 1 030 × 700: Auswahlfelder einzeilig mit Auslassungszeichen, keine Überlagerung, letzte Spalte durch Rollen erreichbar | Bilder (WebKit) |
-| A4-06 | behoben: „4 Modelle nicht zuweisbar“ eingeklappt, Liste auf Wunsch aufklappbar | Bild (WebKit) |
-| A4-07 | behoben im Test: Für eine Systemfrage erscheint „Datenfluss bestätigen“ (Aufgabe `decision`, Felder Title, H1, Page Text), danach kein `Pending (consent)`. Der Lauf mit echtem Anbieter am installierten Build ist offen. | Bild (WebKit), Test |
-| A4-10 | behoben laut Layout-Test; nicht im Bild gesehen | Test |
-| A4-13 | behoben: Tabelle „Zugriff der KI-Crawler“ lesbar, einzeilige Köpfe, waagerecht rollbar | Bilder (WebKit) |
-| A4-09 | weiter offen: Im Dialog „Datenfluss bestätigen“ ist die Spalte „Training Use“ rechts abgeschnitten, Spaltenköpfe englisch | Bild (WebKit) |
-| A4-08, A4-11, A4-12 | nicht neu bewertet (nur am installierten Build prüfbar) | – |
+**Kosten:** 0,0152 USD (Crawl 1, Entscheidungsfragen) + 0,0097 USD (Crawl 2, Vorschläge) = 0,0249 USD; mit der ersten Abnahme
+unter 0,04 USD von erlaubten 2 USD.
 
-Offen für das Durchklicken am installierten Build: Start und Dialog „Neu in OpenSpider 1.1.0“, Schritte 5, 10 bis 17 mit echtem
-Anbieter (Kostengrenze 2 USD gesamt, 1 USD je Crawl), 18a (Bearbeiten, Export), 19, 21, 23 (Exporte bei ausgeschaltetem Schalter),
-25 (Schalter aus), dazu A4-08, A4-11 und A4-12.
+### Befunde der ersten Abnahme am Build
+
+| ID | Ergebnis am installierten Build |
+|---|---|
+| A4-01, A4-03, A4-04, A4-05, A4-06, A4-10, A4-13 | behoben |
+| A4-02 | behoben laut Layout-Test; am Build nicht eigens angesehen (Schlüssel waren schon hinterlegt) |
+| A4-07 | behoben: Dialog „Datenfluss bestätigen“ erscheint für die Entscheidungsfragen, danach gehen Anfragen an den Anbieter hinaus |
+| A4-08 | weiter offen: „Übernehmen“ gibt keine Rückmeldung |
+| A4-09 | weiter offen: englische Spaltenköpfe, Tabellen rechts abgeschnitten (auch im Reiter „KI-Datenfluss“) |
+| A4-11 | nicht mehr nachvollziehbar: Die Tabelle erscheint mit geladenem Crawl und erteilter Einwilligung |
+| A4-12 | weiter offen: „Spalten aller Tabellen zurücksetzen“ zweimal im Menü „Ansicht“; „Choose File / no file selected“ englisch |
+
+### Schritte
+
+| Schritt | Ergebnis |
+|---|---|
+| 1 | in Ordnung: Start, Schalter „KI“ an, nirgends „Vorschau“ |
+| 5–9 | in Ordnung (Einstellungen, Modellwahl, Budget, Fragenbibliothek, Feld „Kosten“); Tippen in „Budget je Crawl“ siehe A4-15 |
+| 10–11 | in Ordnung: „Datenfluss bestätigen“ (Aufgabe `decision`), dann „Kostenvoranschlag“ (269 Einträge) |
+| 12 | **Blocker A4-14:** 94 von 269 Anfragen gesendet, 175 Einträge `Budget exceeded` bei 0,0136 von 1,00 USD |
+| 13 | nicht geprüft (Fenstergröße 1 024 × 640 lässt sich im Hintergrund nicht einstellen) |
+| 14 | Schwellwert wirkt sofort auf Spalte und Filter (18 URLs `AI Soft 404: True` bei 0,00, wieder 0 bei 0,50), keine neue Anfrage; Meldung „Wert muss zwischen 0 und 1 liegen.“ erscheint. Tippen ins Feld: **A4-15** |
+| 15 | in Ordnung: Detail-Tab „KI-Entscheidungen“ zeigt je Frage Wert, Status, Quelle, Modell, Version und die Verteilung. Menü „Bulk-Export → KI-Entscheidungen: Alle Antworten“ vorhanden; die Datei selbst nicht geprüft (Dateidialog) |
+| 16–17 | Budgetwert greift sofort; „Budget erhöhen und fortsetzen“ läuft an, wird aber durch A4-14 nach 13 weiteren Anfragen wieder gesperrt |
+| 18 | in Ordnung: Dialog „Vorschläge erzeugen“ (89 URLs), Kostenvoranschlag (0,0232 / 0,0309 / 0,0386 USD), Lauf mit 90 Anfragen, 0,0097 USD, keine Überschreitung der Reservierung; während des Laufs „Ein KI-Lauf läuft gerade.“ und gesperrte Schaltfläche. Der Weg über das Kontextmenü ist nicht geprüft |
+| 18a | in Ordnung: „Übernehmen“ → Prüfstatus „Übernommen“ mit übernommenem Wert; „Bearbeiten“ prüft beim Tippen (Zeichen, Pixel, Verstöße, SERP-Vorschau „gekürzt: ja“); „Bearbeitet übernehmen“ mit Verstößen speichert mit Warnung, Prüfstatus „Bearbeitet“; „Ablehnen“ → „Abgelehnt“. In der Crawl-Datei stehen `accepted` (Herkunft `ai`, Kandidat 1, 54 Zeichen, 491 px), `edited` (99 Zeichen, 894 px, Verstöße `length>60`, `pixel_width>561`) und `rejected`. Export „Accepted Suggestions“ als Datei nicht geprüft (Dateidialog) |
+| 19 | in Ordnung: KI-Protokoll mit einer Zeile je Anfrage; Summe der Protokollkosten gleich dem Feld „Kosten“ (Crawl 1: 15.227 µUSD, Crawl 2: 9.704 µUSD). Filter und Export des Protokolls nicht geprüft |
+| 20–21 | in Ordnung: „Zugriff auswerten“ (lokal), Tabelle lesbar; Bericht „KI: Zugriff der KI-Crawler“; „llms.txt prüfen“ mit zwei Zeilen und Filter „llms.txt fehlt (1)“ |
+| 22 | nicht geprüft (Ollama, optional) |
+| 23 | Schalter aus → KI-Tabs, Feld „Kosten“, Einstellungsseite „KI“ und „Ansicht → KI-Protokoll“ verschwinden sofort; Tab „Internal“ ohne KI-Spalten. **A4-16:** Die KI-Einträge in „Bulk-Export“ und „Berichte“ bleiben |
+| 24 | in Ordnung: Schalter an → alles wieder da, keine neue Anfrage |
+| 25 | in Ordnung: `crawl_overview` zeigt die KI-Abschnitte nur bei eingeschaltetem Schalter; MCP und CLI siehe unten |
+
+MCP und CLI (in der Nacht geprüft): `openspider mcp` meldet Version 1.1.0 und mit allen Werkzeugklassen 17 Werkzeuge (mit den
+Einstellungen des Nutzers 15, mit `--read-only` 10); keines löst KI-Fragen oder Vorschläge aus. `openspider --help` nennt keine
+KI-Optionen.
+
+### Beobachtungen ohne eigene Kennung (Planrunde nach 1.1)
+
+- Im gesperrten Crawl zeigt der Kostenvoranschlag den Sperr-Hinweis, „Starten“ bleibt aber aktiv.
+- Vor „Vorschläge erzeugen“ erschien am 08.12. kein „Datenfluss bestätigen“; vermutlich gilt die Einwilligung vom 07.12. weiter.
+- Detail-Tab „KI-Entscheidungen“: Wahrscheinlichkeiten mit Punkt („0.02“), sehr hohe Liste; bei einer URL ohne Antworten leere
+  Felder statt eines Hinweises.
+- Bereich „Vorschläge prüfen“: Die Plakette „gültig“ steht unter dem Auswahlknopf, „Zurücksetzen“ bricht in eine zweite Zeile;
+  in der Crawl-Datei steht der Status gemischt als `Valid`, `valid` und `invalid`.
+- KI-Protokoll: Zeiten in UTC, Tabelle breiter als der Dialog, „Schließen“ reagierte einmal nicht auf den Klick (Escape ging).
+- KI-Suche: Zeitstempel in UTC/ISO; Leerzustand „Noch keine Daten. Starte einen Crawl oder öffne eine Crawl-Datei.“ trotz
+  geladenem Crawl.
+- Die Sperre nach einer einzigen Überschreitung der Reservierung ist hart (ein Ausreißer stoppt den ganzen Crawl); ob ein
+  Korrekturfaktor je Frage sinnvoll ist, klärt die Planrunde.
+
+### Offen für die Hand des Nutzers
+
+Exportdateien (Bulk-Export „KI-Entscheidungen: Alle Antworten“, „Accepted Suggestions“, KI-Protokoll), die Kontextmenü-Einträge,
+das Layout bei 1 024 × 640 (Schritt 13) und optional Ollama (Schritt 22).
 
 ## Einzelbefunde
 
@@ -187,7 +229,34 @@ Anbieter (Kostengrenze 2 USD gesamt, 1 USD je Crawl), 18a (Bearbeiten, Export), 
 - **Erwartet:** Lesbare Tabelle (Mindestbreiten, waagerechtes Rollen im Bereich), Zeitangabe wie sonst in der Oberfläche.
 - **Funktion:** Die Auswertung selbst ist da (Token-Auswahl, „Zugriff auswerten“, Zeilen je Host und Token); es gehen dabei keine KI-Anfragen hinaus.
 
-### Geprüft und in Ordnung (Orchestrator, Stand 11:10)
+### A4-14 KI-Lauf bricht mit `Budget exceeded` ab (Blocker)
+
+- **Schritt:** 12, 16, 17 (zweite Abnahme, Build 4237)
+- **Beobachtet:** Nach „Datenfluss bestätigen“ und „Starten“ gehen 94 von 269 Anfragen hinaus; die übrigen 175 Einträge stehen auf `Budget exceeded`, obwohl erst 0,0136 von 1,00 USD verbraucht sind. Im Bereich „KI-Entscheidungen“ steht kein Hinweis. Nach „Budget erhöhen und fortsetzen“ läuft der Lauf an und wird nach 13 weiteren Anfragen wieder gesperrt.
+- **Erwartet:** Der Lauf arbeitet alle Einträge ab, solange das Budget reicht; ist der Crawl gesperrt, steht das bei den Schaltflächen des Laufs.
+- **Umgebung:** macOS, de; Crawl mit 91 HTML-Seiten, drei Systemfragen, OpenAI-Standardmodell, Budget 1 USD.
+- **Ursache (Orchestrator, aus der Crawl-Datei und dem Code):** Die Reservierung rechnet die geschätzten Eingabe-Tokens (× 1,25) zum Eingabepreis. Der Anbieter rechnet Tokens, die er in den Prompt-Cache schreibt, zum höheren Cache-Schreibpreis ab (hier 0,125 statt 0,10 USD je 1 Mio. Tokens). Bei Anfragen mit großem Cache-Schreibanteil liegen die Ist-Kosten über der Reservierung (`over_reservation`), und das Ledger sperrt dann den ganzen Crawl (08 AI-013).
+- **Warum kein Test es fing:** Die Testpreise und der Mock-Anbieter kennen keinen Cache-Schreibpreis und melden keine Cache-Schreib-Tokens; der Fall tritt nur mit einem echten Anbieter auf. Die erste Abnahme kam wegen A4-07 nicht bis zu diesem Schritt.
+- **Fix:** Spec-Nachtrag vom 08.12.2026 unter AI-013 (`2a5188ef`): Die Reservierung nimmt das Maximum aus Eingabe- und Cache-Schreibpreis; Voranschlag und Ist-Kosten bleiben; Hinweis bei Sperre in „KI-Entscheidungen“ und „KI-Vorschläge“. Paket `fix/a12-reserve` (Bauer) und unabhängiger Test `fix/a12-reserve-tests` aus der Spec.
+
+### A4-15 Zahlenfelder formatieren bei jedem Tastendruck um
+
+- **Schritt:** 7, 14 (zweite Abnahme)
+- **Beobachtet:** Im Schwellwert-Feld („AI Soft 404: true ab“) wird der Wert nach jedem Tastendruck auf zwei Nachkommastellen gesetzt: „0,2“ endet als 0,00; „1“, „,“, „5“ ergibt 1,00, dann 0,00, dann 0,01. Einstellbar ist der Wert nur über den Schieberegler. Im Feld „Budget je Crawl“ wird aus „1,00“ der Text „1,0000,00“.
+- **Erwartet:** Das Feld zeigt beim Tippen den getippten Text; geprüft, übernommen und formatiert wird beim Verlassen oder mit Enter.
+- **Ursache (Orchestrator):** `Slider` in `features/ai/decisions/DecisionsPanel.tsx` hält den Entwurf als Zahl und rendert ihn formatiert zurück; `UsdField` in `features/ai/settings/PolicyBudget.tsx` setzt den Text nach jeder gültigen Eingabe aus dem formatierten Wert neu.
+- **Warum kein Test es fing:** Die Playwright-Tests setzen den Wert mit `fill()` in einem Zug; zeichenweises Tippen kam nicht vor.
+- **Fix:** Spec-Nachtrag vom 08.12.2026 unter AI-037 (`a1dff0e1`). Paket `fix/a12-ui` und unabhängiger Test `fix/a12-ui-tests`.
+
+### A4-16 KI-Einträge in „Bulk-Export“ und „Berichte“ bleiben bei ausgeschaltetem Schalter
+
+- **Schritt:** 23 (zweite Abnahme)
+- **Beobachtet:** Nach dem Ausschalten des Schalters „KI“ zeigt „Bulk-Export“ weiter die Gruppen „KI“, „KI-Entscheidungen“ und „KI-Vorschläge“ und „Berichte“ weiter „KI“; „KI-Entscheidungen: Alle Antworten“ öffnet den Dialog „Exportoptionen“ (abgebrochen, keine Datei geschrieben).
+- **Erwartet:** Die Menüs folgen dem Schalter sofort, ohne Neustart und ohne Datenänderung (05 UI-004).
+- **Ursache (Orchestrator):** Der Kern filtert den Exportkatalog nach dem Schalter. `features/export/ExportHost.tsx` lädt den Katalog aber nur neu, wenn sich die Zählerstände des Crawls ändern; nach einem Schalterwechsel bleibt der alte Katalog im Menü.
+- **Fix:** Spec-Nachtrag vom 08.12.2026 unter UI-004 (`a1dff0e1`). Paket `fix/a12-ui` und unabhängiger Test `fix/a12-ui-tests`.
+
+### Geprüft und in Ordnung (erste Abnahme, Orchestrator, Stand 07.12. 11:10)
 
 - Schritt 1: Schalter „KI“ unter Einstellungen → Allgemein, eingeschaltet, mit Hinweistext; nirgends „Vorschau“. (Der Dialog „Neu in OpenSpider 1.1.0“ war bei der Installation aus dem DMG nicht zu prüfen.)
 - Schritt 2: Genau drei KI-Tabs unter „Benutzerdefiniert“ („KI-Entscheidungen“, „KI-Vorschläge“, „KI-Suche“).
