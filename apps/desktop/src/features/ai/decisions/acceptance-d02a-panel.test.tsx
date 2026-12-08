@@ -90,7 +90,8 @@ it("gültiger Schwellwert wird für die Frage-id gespeichert", async () => {
   api.config = { ai: { enabled: true, active_questions: [PRED.id], questions: [PRED] } };
   await setLanguage("de");
   render(<DecisionsPanel />);
-  const field = await screen.findByLabelText("D2A Pred: true ab", { selector: "input[type=number]" });
+  // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+  const field = await screen.findByRole("textbox", { name: "D2A Pred: true ab" });
   fireEvent.change(field, { target: { value: "0.45" } });
   fireEvent.keyDown(field, { key: "Enter" });
   await waitFor(() => expect(api.saved).toEqual([{ id: PRED.id, patch: { true_at: 0.45 } }]));
@@ -102,7 +103,8 @@ it("Schwellwert außerhalb von [0, 1] wird nicht (still korrigiert) gespeichert,
   api.config = { ai: { enabled: true, active_questions: [PRED.id], questions: [PRED] } };
   await setLanguage("de");
   render(<DecisionsPanel />);
-  const field = await screen.findByLabelText("D2A Pred: true ab", { selector: "input[type=number]" });
+  // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+  const field = await screen.findByRole("textbox", { name: "D2A Pred: true ab" });
   fireEvent.change(field, { target: { value: "1.5" } });
   fireEvent.keyDown(field, { key: "Enter" });
   await new Promise(r => setTimeout(r, 50));
@@ -116,7 +118,8 @@ it("Unsicherheitsband mit „von > bis“ wird nicht gespeichert, sondern am Fel
   api.config = { ai: { enabled: true, active_questions: [PRED.id], questions: [PRED] } };
   await setLanguage("de");
   render(<DecisionsPanel />);
-  const from = await screen.findByLabelText("D2A Pred: unsicher von", { selector: "input[type=number]" });
+  // AI-037, Nachtrag 08.12.2026 (A4-15): Textfeld statt Zahlenfeld
+  const from = await screen.findByRole("textbox", { name: "D2A Pred: unsicher von" });
   fireEvent.change(from, { target: { value: "0.8" } });
   fireEvent.keyDown(from, { key: "Enter" });
   await new Promise(r => setTimeout(r, 50));
