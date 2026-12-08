@@ -24,7 +24,7 @@ import { SuggestionsReviewHost } from "../suggestions/host";
 import { SUGGESTIONS_TAB } from "../suggestions/model";
 import { closeSuggestStart } from "../suggestions/start";
 import { AiCostField } from "./CostField";
-import { CostHaltedHint, publishCostSnapshot, useCostState } from "./halted";
+import { CostHaltedHint, publishCostSnapshot, setFieldCrawl, useCostState } from "./halted";
 
 type Json = Record<string, unknown>;
 let core: MockCore;
@@ -73,7 +73,7 @@ beforeEach(async () => {
   usePrefs.setState({ loaded: false, dto: null, appearance: DEFAULT_APPEARANCE, language: "en", languageSetting: "system" });
   await usePrefs.getState().load();
   await act(async () => { await setAiPreview(true); await setLanguage("en"); });
-  useCostState.setState({ crawl: null, halted: false, refresh: 0 });
+  useCostState.setState({ crawl: null, halted: false, refresh: 0, fieldCrawl: null });
   useSession.setState({ ops: {}, crawl: crawl() });
   useDetailSelection.setState({ selection: { urlIds: [] } });
 });
@@ -85,7 +85,7 @@ afterEach(async () => {
   useSession.setState({ ops: {}, crawl: null });
   useAiRunMessage.setState({ message: null, error: null });
   useRunDialogs.setState({ budget: false, model: false });
-  useCostState.setState({ crawl: null, halted: false, refresh: 0 });
+  useCostState.setState({ crawl: null, halted: false, refresh: 0, fieldCrawl: null });
 });
 
 const AREAS = [
@@ -169,8 +169,10 @@ describe("Hinweis bei Sperre", () => {
   });
 
   // spec: AI-013 [M4]
-  // Der Hinweis gilt nur für den Crawl, zu dem der Stand gehört, und nur mit Schalter „KI (Vorschau)“.
+  // Der Hinweis gilt nur für den Crawl, zu dem der Stand gehört, und nur mit Schalter „KI (Vorschau)“. Liest das Feld für den Crawl,
+  // fragt der Hinweis nicht selbst (hier simuliert).
   it("gilt nur für den Crawl des Stands und nur mit Schalter", () => {
+    setFieldCrawl("c1");
     publishCostSnapshot("anderer", snapshot(true));
     const { rerender } = render(<CostHaltedHint on />);
     expect(screen.queryByText(EN)).toBeNull();
@@ -181,5 +183,62 @@ describe("Hinweis bei Sperre", () => {
     rerender(<CostHaltedHint on />);
     act(() => publishCostSnapshot("c1", null));
     expect(screen.queryByText(EN)).toBeNull();
+    expect(core.calls.filter((c) => c.cmd === "ai.costBudget")).toHaveLength(0);
+  });
+});
+
+describe("Hinweis bei Sperre ohne Statusleistenfeld", () => {
+  const budgetReads = () => core.calls.filter((c) => c.cmd === "ai.costBudget").length;
+
+  for (const { name, tab, region, Area } of AREAS) {
+    // spec: AI-013 [M4]
+    // Nachtrag 08.12.2026: Bereich allein (ohne Feld `Kosten`), Kostenstand `halted = true` → der Hinweis ist sichtbar.
+    it(`${name} allein: sichtbar mit halted = true`, async () => {
+      halted = true;
+      useTabs.setState({ active: tab });
+      render(<Area />);
+      const area = await screen.findByRole("complementary", { name: region });
+      const note = await within(area).findByText(EN);
+      expect(note).toHaveAttribute("role", "note");
+    });
+
+    // spec: AI-013 [M4]
+    // Nachtrag 08.12.2026: Bereich allein, `halted = false` → kein Hinweis (nach gelesenem Stand).
+    it(`${name} allein: nicht sichtbar mit halted = false`, async () => {
+      halted = false;
+      useTabs.setState({ active: tab });
+      render(<Area />);
+      const area = await screen.findByRole("complementary", { name: region });
+      await waitFor(() => expect(budgetReads()).toBeGreaterThan(0));
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(within(area).queryByText(EN)).toBeNull();
+    });
+  }
+
+  // spec: AI-013 [M4]
+  // Nachtrag 08.12.2026: ohne Feld verschwindet der Hinweis nach „Budget erhöhen und fortsetzen“ ebenfalls.
+  it("verschwindet ohne Feld nach „Budget erhöhen und fortsetzen“", async () => {
+    halted = true;
+    useTabs.setState({ active: DECISIONS_TAB });
+    render(<DecisionsHost />);
+    await screen.findByText(EN);
+    fireEvent.click(await screen.findByRole("button", { name: "Raise budget and continue …" }));
+    const dialog = await screen.findByRole("dialog", { name: "Raise budget and continue" });
+    const field = within(dialog).getByRole("textbox", { name: "Paid API budget per crawl (USD)" });
+    await waitFor(() => expect(field).toHaveValue("5.0000"));
+    fireEvent.change(field, { target: { value: "2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Raise and continue" }));
+    await waitFor(() => expect(raised).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText(EN)).toBeNull());
+  });
+
+  // spec: AI-013 [M4]
+  // Beide Bereiche gleichzeitig eingehängt: eine gemeinsame Abfrage beim Einhängen, keine doppelte.
+  it("teilt gleichzeitige Abfragen", async () => {
+    halted = true;
+    useTabs.setState({ active: DECISIONS_TAB });
+    render(<><CostHaltedHint on /><CostHaltedHint on /></>);
+    expect(await screen.findAllByText(EN)).toHaveLength(2);
+    expect(budgetReads()).toBe(1);
   });
 });
