@@ -139,6 +139,20 @@ test('plugin manifest carries the directory listing links as https URLs', () => 
   assert.throws(() => checkSchema('plugin', { ...plugin, icon: './logo.png' }));
 });
 
+// spec: AGENT-042
+// Nachtrag 08.12.2026: Bild für den Verzeichniseintrag; die Verzeichnisprüfung verlangt ein quadratisches PNG, 512–2048 px, < 2 MB.
+test('plugin folder carries a square PNG icon for the directory listing, identical to the app icon', () => {
+  const icon = readFileSync(join(root, 'claude-plugin/.claude-plugin/icon.png'));
+  assert.deepEqual([...icon.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'PNG signature');
+  assert.equal(icon.subarray(12, 16).toString('latin1'), 'IHDR');
+  const [width, height] = [icon.readUInt32BE(16), icon.readUInt32BE(20)];
+  assert.equal(width, height, 'square');
+  assert.ok(width >= 512 && width <= 2048, `edge ${width}`);
+  assert.ok(icon.length < 2 * 1024 * 1024, `size ${icon.length}`);
+  assert.ok(icon.equals(readFileSync(join(root, '../assets/brand/app-icon-1024.png'))), 'same bytes as the app icon');
+  assert.equal(json(join(root, 'claude-plugin/.claude-plugin/plugin.json')).icon, undefined, 'manifest leaves icon unset');
+});
+
 // spec: AGENT-042, UI-004 [M4]
 test('PLUGIN-N1: placeholder tools are in the catalog in neither switch position', () => {
   const off = registry();
