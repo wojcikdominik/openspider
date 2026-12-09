@@ -108,8 +108,18 @@ describe("Modell", () => {
   // Hinweis bei Ergebnissen aus einer älteren Version; ohne ältere Version keiner.
   it("erkennt Ergebnisse aus einer älteren Version", () => {
     const q = libraryQuestions().find((x) => x.id === "page-type")!;
-    expect(outdated(q, ["1.0.0"])).toBeNull();
-    expect(outdated({ ...q, version: "1.1.0" }, ["1.0.0", "1.1.0"])).toEqual({ from: "1.0.0", to: "1.1.0" });
+    // AI-050, Nachtrag 09.12.2026: die Bibliotheksfrage `page-type` hat Version 1.1.0 (vorher 1.0.0).
+    expect(outdated(q, ["1.1.0"])).toBeNull();
+    expect(outdated({ ...q, version: "1.2.0" }, ["1.1.0", "1.2.0"])).toEqual({ from: "1.1.0", to: "1.2.0" });
+  });
+
+  // spec: AI-050 [M4]
+  // spec: AI-031 [M4]
+  // Nachtrag 09.12.2026 (A4-17): Ergebnisse der Version 1.0.0 gegen die mitgelieferte Bibliotheksfrage 1.1.0.
+  it("nennt für page-type den Wechsel 1.0.0 → 1.1.0", () => {
+    const q = libraryQuestions().find((x) => x.id === "page-type")!;
+    expect(q.version).toBe("1.1.0");
+    expect(outdated(q, ["1.0.0"])).toEqual({ from: "1.0.0", to: "1.1.0" });
   });
 });
 
@@ -141,6 +151,25 @@ describe("Bereich KI-Entscheidungen", () => {
     expect(await screen.findByText("Question updated (0.9.0 → 1.0.0) – analyse again?")).toBeTruthy();
     expect(screen.getByText(/Profile entry with the id of a system question is not used/)).toBeTruthy();
     expect(runNotices(useSession.getState().ops, "de")[0]!.text).toMatch(/^Profileintrag/);
+  });
+
+  // spec: AI-050 [M4]
+  // spec: AI-031 [M4]
+  // Nachtrag 09.12.2026 (A4-17), Kriterium 2: Crawl mit Antworten von `page-type` 1.0.0, App mit Bibliotheksversion 1.1.0
+  // → die alten Ergebnisse bleiben, der Hinweis nennt „1.0.0 → 1.1.0“ (de und en), ohne „Neu analysieren“ kein KI-Lauf.
+  it("zeigt nach dem Update von page-type den Hinweis 1.0.0 → 1.1.0 ohne Lauf", async () => {
+    stored = { "AI Page Type Version": ["1.0.0"], "AI Title Matches Content Version": ["1.0.0"] };
+    render(<DecisionsPanel />);
+    const hint = await screen.findByText("Question updated (1.0.0 → 1.1.0) – analyse again?");
+    expect(hint.closest("[data-outdated]")!.getAttribute("data-outdated")).toBe("page-type");
+    expect(document.querySelectorAll("[data-outdated]")).toHaveLength(1);
+    cleanup();
+    await act(async () => {
+      await setLanguage("de");
+    });
+    render(<DecisionsPanel />);
+    expect(await screen.findByText("Frage aktualisiert (1.0.0 → 1.1.0) – neu analysieren?")).toBeTruthy();
+    expect(core.calls.some((c) => c.cmd.startsWith("ai.decisions"))).toBe(false);
   });
 
   // spec: UI-004 [M4]
