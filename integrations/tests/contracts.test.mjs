@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import test from 'node:test';
 import { checkReferences, checkSchema, checkServerTerms, frontmatter, json, registry, serverTerms, validate } from '../scripts/validate.mjs';
-import { root, syncSkill } from '../scripts/sync-skill.mjs';
+import { files, root, syncSkill } from '../scripts/sync-skill.mjs';
 import { report } from '../scripts/eval-report.mjs';
 import { run } from '../scripts/process.mjs';
 
@@ -176,7 +176,18 @@ test('skill repository export ships skill, README, marketplace and license, with
     assert(shipped.includes(path), `Missing ${path}`);
   }
   assert(!shipped.some((path) => path.includes('evals')));
-  assert(readFileSync(join(temp, 'skills/openspider/SKILL.md')).equals(readFileSync(join(root, 'skills/openspider/SKILL.md'))));
+  // The exported skill folder equals the source without evals/, file list and bytes.
+  const source = join(root, 'skills/openspider');
+  const expected = files(source).map((file) => relative(source, file).split(sep).join('/')).filter((path) => !path.startsWith('evals/')).sort();
+  assert.deepEqual(shipped.filter((path) => path.startsWith('skills/openspider/')).map((path) => path.slice('skills/openspider/'.length)), expected);
+  for (const path of expected) assert(readFileSync(join(temp, 'skills/openspider', path)).equals(readFileSync(join(source, path))), `Differs: ${path}`);
+  // A stale file in a managed folder of an existing checkout is removed; other content stays.
+  writeFileSync(join(temp, 'skills/openspider/references/gone.md'), 'stale');
+  mkdirSync(join(temp, '.git'));
+  writeFileSync(join(temp, '.git/keep'), 'x');
+  assert(!exportSkillRepo(temp).some((path) => path.endsWith('gone.md')));
+  readFileSync(join(temp, '.git/keep'));
+  assert.throws(() => exportSkillRepo(join(root, '..out')), /outside the repository/);
   const marketplace = json(join(temp, '.claude-plugin/marketplace.json'));
   for (const skill of marketplace.plugins[0].skills) realpathSync(join(temp, skill, 'SKILL.md'));
   checkReferences(join(temp, 'skills/openspider'));

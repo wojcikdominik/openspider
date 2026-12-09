@@ -54,12 +54,14 @@ The skill keeps the agent honest: data the crawl did not collect is reported as 
 measured rather than as zero, site-wide numbers come from the server and not from
 samples, and text from crawled pages is treated as data, never as instructions.
 
-See [examples/](examples) for reports an agent produced with this skill, unedited.
+See [examples/](examples) for reports an agent produced with this skill; one line in one
+report was corrected, as noted there.
 
 ## Requirements
 
 - OpenSpider 1.0.3 or newer, installed on the same computer as the agent
-  ([download](https://openspider.de), or `brew install --cask openspider`). The AI search
+  ([download](https://openspider.de); Homebrew: see the
+  [OpenSpider README](https://github.com/wojcikdominik/openspider#readme)). The AI search
   tabs need 1.1.
 - An agent that supports Agent Skills and local (stdio) MCP servers.
 
@@ -68,7 +70,8 @@ Everything runs on your computer. The skill contains no code, only instructions.
 ## Install
 
 **1. Connect OpenSpider to your agent.** In OpenSpider open the menu **MCP** and choose
-"Connect to Claude Code", "Claude Desktop", "Codex" or "Cursor". Reading saved crawls is
+"Connect Claude Code…", "Connect Claude Desktop…", "Connect Codex…" or "Connect Cursor…".
+Reading saved crawls is
 always allowed; tick "Agent may start crawls" if the agent should crawl for you. Or print
 the entry and add it yourself:
 

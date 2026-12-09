@@ -12,7 +12,7 @@ prioritized report in which every number and every claim comes from a tool resul
 
 Tool names may carry a client prefix; match on the last part. If no OpenSpider tool is
 available, say that OpenSpider must be installed (https://openspider.de) and connected
-(in the app: menu MCP, "Connect to ..."; or run `openspider mcp` as a stdio server), and
+(in the app: menu MCP, "Connect Claude Code…" or the entry for the client in use; or run `openspider mcp` as a stdio server), and
 that the client needs a new session afterwards. Do not guess results without the tools.
 
 ## Pick the task
