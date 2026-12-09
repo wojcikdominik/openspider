@@ -290,8 +290,9 @@ fn page_text(max: u32) -> (InputField, Option<u32>) {
 // spec: AI-054
 // spec: AI-055
 // Die Bibliothek der 1.1-Etappe enthält genau die fünf Fragen (Dateiname `<id>.question.json`), alle gültig nach
-// Schema und Regeln (AI-030), Version 1.0.0, Seitenfragen (keine Bildfrage in 1.1, AI-030 Nachtrag 28.11.2026), keine
-// Vorlage; `scope` nur bei AI-053 (Abweichung vom Standard), `thresholds` bei keiner (K4-45).
+// Schema und Regeln (AI-030), Version 1.0.0 (`page-type` 1.1.0, AI-050 Nachtrag 09.12.2026), Seitenfragen (keine
+// Bildfrage in 1.1, AI-030 Nachtrag 28.11.2026), keine Vorlage; `scope` nur bei AI-053 (Abweichung vom Standard),
+// `thresholds` bei keiner (K4-45).
 #[test]
 fn library_holds_the_five_questions_of_release_1_1() {
     let dir = repo_root().join(LIBRARY);
@@ -306,7 +307,13 @@ fn library_holds_the_five_questions_of_release_1_1() {
     let questions = library();
     Library::new(questions.clone(), vec![]).unwrap();
     for q in &questions {
-        assert_eq!(q.version.to_string(), "1.0.0", "{}", q.id);
+        // AI-050, Nachtrag 09.12.2026: `page-type` in Version 1.1.0 (vorher 1.0.0), die übrigen unverändert 1.0.0.
+        let version = if q.id == "page-type" {
+            "1.1.0"
+        } else {
+            "1.0.0"
+        };
+        assert_eq!(q.version.to_string(), version, "{}", q.id);
         assert_eq!(q.subject, Subject::Page, "{}", q.id);
         assert!(!q.is_template(), "{}", q.id);
         assert!(q.thresholds.is_none(), "{}: thresholds", q.id);

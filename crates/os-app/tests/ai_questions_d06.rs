@@ -143,7 +143,8 @@ async fn list_shows_system_and_user_questions_with_origin_version_and_active() {
             pt["version"].clone(),
             pt["active"].clone()
         ),
-        (json!("system"), json!("1.0.0"), json!(false))
+        // AI-050, Nachtrag 09.12.2026: Bibliotheksversion 1.1.0 (vorher 1.0.0).
+        (json!("system"), json!("1.1.0"), json!(false))
     );
     let pp = row(&list, "user", "product-page");
     assert_eq!(
@@ -784,11 +785,12 @@ async fn activate_checks_the_name_rule() {
     assert_eq!(profile_ai(&app).await, before);
 }
 
-/// Einträge der Systemfrage `page-type` 1.0.0 je Status in der Crawl-Datei (nach dem Lauf, Datei geschlossen gelesen).
+/// Einträge der Systemfrage `page-type` 1.1.0 (AI-050, Nachtrag 09.12.2026; vorher 1.0.0) je Status in der Crawl-Datei
+/// (nach dem Lauf, Datei geschlossen gelesen).
 #[allow(clippy::disallowed_types, clippy::disallowed_methods)]
 fn page_type_entries(path: &Path) -> std::collections::BTreeMap<String, u64> {
     let f = os_store::CrawlFile::open(path, os_store::OpenMode::ReadOnly).unwrap();
-    os_store::ai::answers::status_counts(f.conn(), "page-type", "1.0.0").unwrap()
+    os_store::ai::answers::status_counts(f.conn(), "page-type", "1.1.0").unwrap()
 }
 
 /// Hilfen der KI-Lauf-Tests von M4-D05 (ai-mock, App mit Schlüssel auf den Mock, gecrawlte KI-Fixture-Site).
