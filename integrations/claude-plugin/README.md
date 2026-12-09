@@ -31,10 +31,10 @@ The plugin contains:
 
 1. Install OpenSpider (no further setup in the app is needed for reading crawls).
 2. Install this plugin, then restart Claude (or run `/reload-plugins` in Claude Code):
-   - from Anthropic's plugin directory: **Customize > Plugins** in Claude, or in Claude Code
-     `/plugin install openspider@claude-plugins-official`;
    - from a checkout of the OpenSpider repository: `claude plugin marketplace add ./integrations`,
-     then `claude plugin install openspider@openspider-marketplace`.
+     then `claude plugin install openspider@openspider-marketplace`;
+   - once OpenSpider is listed in Anthropic's plugin directory (not yet the case): **Customize >
+     Plugins** in Claude, or in Claude Code `/plugin install openspider@claude-plugins-official`.
 3. Ask, for example: "List my OpenSpider crawls", "Audit my latest crawl of
    example.com", "What should I fix first?", "Compare the last two crawls".
 
