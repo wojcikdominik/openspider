@@ -123,6 +123,10 @@ Prioritäten: **P0** = MVP-Kern, **P1** = für Parität nötig, **P2** = später
   - [ ] Existiert die Zieldatei, fragt das Betriebssystem-Dialogfenster nach Überschreiben; bei Ablehnung wird nichts geschrieben.
   - [ ] Format und Verzeichnis des letzten Exports werden beim nächsten Export vorbelegt (auch nach Neustart).
 - **Testfixture:** UI-E2E-Test mit `out-basic-site`.
+- **Nachtrag 09.12.2026 (Befund des Nutzers vom 09.12.2026 an Release 1.1.0; Entscheidung des Orchestrators, dem Nutzer am 09.12.2026 gemeldet) – Abschlussmeldung des Exports:** Die Meldung nach einem Export (Erfolg, Abbruch, Fehler) zeigt ihren Text, die Aktion („Ordner öffnen“ bzw. „In Google Sheets öffnen“) und die Schaltfläche „Schließen“ vollständig innerhalb der Meldung und des Fensters, auch bei langen Dateipfaden; ein Pfad wird dafür an beliebiger Stelle umbrochen und nicht abgeschnitten. Dasselbe gilt für jede andere Meldung dieser Bauart (Text, Aktion, „Schließen“). Eine Erfolgsmeldung ohne Warnungen schließt sich 10 s nach dem Erscheinen von selbst (**OS-Festlegung**); die Frist ruht, solange der Mauszeiger über der Meldung liegt oder der Tastaturfokus in ihr steht, und beginnt danach neu. Meldungen über Fehler, Abbruch, Warnungen oder übersprungene Exporte bleiben stehen, bis der Nutzer sie schließt.
+  - [ ] Export mit einem Zielpfad von mindestens 120 Zeichen ohne Leerzeichen bei Fensterbreite 1 024 px: „Ordner öffnen“ und „Schließen“ liegen vollständig innerhalb der Meldung und des Fensters; der Pfad ist vollständig lesbar (umbrochen).
+  - [ ] Erfolgsmeldung ohne Warnungen: 10 s nach dem Erscheinen (simulierte Zeit) nicht mehr vorhanden; liegt der Mauszeiger über der Meldung oder steht der Fokus in ihr, bleibt sie und verschwindet 10 s nach dem Verlassen.
+  - [ ] Meldung mit Fehler, Abbruch, Warnung oder übersprungenen Exporten ist nach 60 s (simulierte Zeit) noch vorhanden; „Schließen“ entfernt sie.
 
 ### OUT-007 Konsolidierung mehrerer Exporte in einer Arbeitsmappe
 - **Priorität:** P1

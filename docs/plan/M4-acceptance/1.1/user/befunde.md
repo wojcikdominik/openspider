@@ -123,6 +123,30 @@ Abnahmen unter 0,10 USD von erlaubten 2 USD.
 - „Bestätigung verlangen ab“: Nach dem Verlassen des Felds blieb der getippte Text „0“ stehen; ob „Übernehmen“ ihn formatiert,
   wurde nicht geprüft.
 
+## Befunde des Nutzers nach der Freigabe (09.12.2026, Build 4252)
+
+Der Nutzer hat nach dem Go für 1.1.0 am installierten Build weitergearbeitet und drei Punkte gemeldet. Keiner hält 1.1.0
+auf (Entscheidung des Nutzers vom 09.12.2026: „Fix in 1.1.1“ für A4-17); alle drei gehen in das Fix-Paket für 1.1.1.
+
+| Befund | Beobachtung | Ursache | Festlegung |
+|---|---|---|---|
+| A4-17 | Die Startseite der Test-Site erhält `AI Page Type = category` (0,98) statt `homepage`; unter 89 klassifizierten Seiten kein `homepage` | Wortlaut der Bibliotheksfrage `page-type` 1.0.0: „Judge this page on its own … a page that lists several products or posts is a category page“ | 08 AI-050, Nachtrag 09.12.2026: Startseite hat Vorrang, Frage Version 1.1.0 |
+| A4-18 | Meldung „Export abgeschlossen.“ unten rechts: „Ordner öffnen“ ist rechts abgeschnitten, die Schaltfläche „Schließen“ liegt außerhalb des Fensters; die Meldung schließt sich nicht von selbst | Der Text der Meldung darf nicht schrumpfen (`.os-banner-text` ohne `min-width: 0`), ein langer Pfad ohne Umbruchstelle schiebt Aktion und „Schließen“ aus der Meldung | 06 OUT-006, Nachtrag 09.12.2026: alles innerhalb der Meldung, Pfad umbricht, Erfolgsmeldung schließt nach 10 s |
+| A4-19 | Tab „KI-Vorschläge“: „Einklappen“ blendet nur den Inhalt des Prüfbereichs aus, die Spalte bleibt fast so breit wie vorher; die Breite lässt sich nicht ändern | Eingeklappt bleibt die Kopfzeile mit Überschrift und zwei Schaltflächen stehen (`flex-basis: auto`) | 08 AI-076, Nachtrag 09.12.2026: eingeklappt höchstens 48 px, Zustand gemerkt. Ziehbarer Trenner für die tab-eigenen Bereiche: Planrunde |
+
+**Live-Gegenprobe zu A4-17 (09.12.2026, 10:03–10:10, Ja des Nutzers vom selben Tag):** Der neue Wortlaut lief als
+Benutzerfrage `page-type-probe` über die installierte App (Decisions API, `gpt-6-luna`) auf zwei Crawls, neben der
+Systemfrage 1.0.0.
+
+| Crawl | Seiten | Startseite alt → neu | übrige Seiten |
+|---|---|---|---|
+| Test-Site (Crawl vom 08.12.2026) | 89 | `category` 0,98 → `homepage` 0,91 | 88 von 88 unverändert (49 `product`, 38 `category`, 1 `article`) |
+| openspider.de (Crawl vom 09.12.2026) | 18 | `homepage` 0,95 → `homepage` 1,00; `/en/`: `product` 0,89 → `homepage` 0,97 | 15 von 16 unverändert; `/en/beta/`: `product` 0,94 → `landing` 0,70 |
+
+Kosten: 0,0137 USD (89 Anfragen) und 0,0067 USD (54 Anfragen, darin auch die drei Systemfragen), zusammen 0,0203 USD. Die
+Benutzerfrage steht nur in der Sitzung der App, nicht im Standardprofil. Nebenbeobachtung für die Planrunde: „Neuer Crawl“
+setzt die Sitzung auf das Standardprofil zurück; eine in der Sitzung angelegte Benutzerfrage ist danach ohne Hinweis weg.
+
 ## Zweite Abnahme (Build 4237)
 
 Stand 08.12.2026, 09:30 MEZ. Build 1.1.0, Build-Nummer 4237, Commit `6e36656d` (`build.md`), aus dem DMG nach „Programme“ installiert
