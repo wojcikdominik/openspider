@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -163,4 +163,22 @@ test('PLUGIN-N1: placeholder tools are in the catalog in neither switch position
     assert(!(name in on), name);
   }
   assert.equal(on.fetch_link_metrics, 'cost');
+});
+
+// spec: AGENT-041 (Nachtrag 09.12.2026)
+test('skill repository export ships skill, README, marketplace and license, without evals', async (t) => {
+  const { exportSkillRepo } = await import('../scripts/export-skill-repo.mjs');
+  const temp = mkdtempSync(join(tmpdir(), 'openspider-skill-repo-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const shipped = exportSkillRepo(temp);
+  for (const path of ['LICENSE', 'README.md', '.claude-plugin/marketplace.json', 'skills/openspider/SKILL.md',
+    'skills/openspider/references/audit-report.md', 'skills/openspider/references/ai-search.md']) {
+    assert(shipped.includes(path), `Missing ${path}`);
+  }
+  assert(!shipped.some((path) => path.includes('evals')));
+  assert(readFileSync(join(temp, 'skills/openspider/SKILL.md')).equals(readFileSync(join(root, 'skills/openspider/SKILL.md'))));
+  const marketplace = json(join(temp, '.claude-plugin/marketplace.json'));
+  for (const skill of marketplace.plugins[0].skills) realpathSync(join(temp, skill, 'SKILL.md'));
+  checkReferences(join(temp, 'skills/openspider'));
+  assert.throws(() => exportSkillRepo(join(root, 'skill-repo-out')), /outside the repository/);
 });

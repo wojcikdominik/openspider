@@ -3,6 +3,9 @@
 - `skills/openspider/`: portable Agent Skills entrypoint and references (AGENT-041).
 - `claude-plugin/`: self-contained Claude Code plugin; see its [installation guide](claude-plugin/README.md) (AGENT-042).
 - `.claude-plugin/marketplace.json`: local marketplace; add **this directory**, not the repo root.
+- `skill-repo/`: README, marketplace manifest and example reports of the public skill
+  repository. `npm run --prefix integrations export:skill-repo -- <dir>` writes its complete
+  content (skill without evals, license) into `<dir>`; default `target/integrations/skill-repo`.
 
 For another Agent Skills client, copy `skills/openspider/` into that client's supported
 skill directory and configure the MCP command `openspider mcp` separately. Client
