@@ -39,11 +39,11 @@ werden unten beschrieben)_.
 
 ## Fix-Stand
 
-Stand 09.12.2026, 01:15 MEZ. Die Fixes der ersten Abnahme liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`)
+Stand 09.12.2026, 08:50 MEZ. Die Fixes der ersten Abnahme liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`)
 und auf `rel/1.1` (`6e36656d`). Geprüft sind sie automatisch (GitHub-CI, UI-Tests, Mini-Gate, Release-Trockenlauf) und am
 installierten Build 4237 (Abschnitt „Zweite Abnahme“). Die Fixes der zweiten Abnahme (A4-14 bis A4-16) liegen seit dem
 08.12.2026 auf main (Merge `bfe90db0` von `int/a12-1208`) und auf `rel/1.1` (`40a09709`, dritter Kandidat); Stand der Prüfung im
-Abschnitt „Dritter Kandidat“.
+Abschnitt „Dritter Kandidat“. Am installierten Build 4252 sind sie am 09.12.2026 bestätigt (Abschnitt „Dritte Abnahme“).
 
 | ID | Stand | Commit |
 |---|---|---|
@@ -60,7 +60,7 @@ Abschnitt „Dritter Kandidat“.
 
 ## Dritter Kandidat (`rel/1.1` = `40a09709`)
 
-Stand 09.12.2026, 01:15 MEZ.
+Stand 09.12.2026, 08:50 MEZ.
 
 - **Nacharbeiten aus der unabhängigen Abnahme:** Der Hinweis bei Sperre liest den Kostenstand selbst (`edc97cec`), weil er sonst
   vom Statusleistenfeld „Kosten“ abhing; das Schwellwert-Feld wurde vom Zahlenfeld zum Textfeld (`e2ee7a12`).
@@ -81,8 +81,47 @@ Stand 09.12.2026, 01:15 MEZ.
   Crawls 100 von 100 grün. In der GitHub-CI fällt der Test nicht auf, weil sie rote Tests einmal wiederholt, das Mini-Gate nicht.
 - **Entscheidung des Nutzers vom 09.12.2026:** Der Wackler hält 1.1 nicht auf und wird danach behoben (Wartebedingung in den
   E2E-Tests, die einen Crawl öffnen; Layoutsprung im Kopf). Bis dahin gilt er als benannter Wackler.
-- **Offen:** Installation des Builds und dritte Abnahme am installierten Build mit echtem Anbieter (KI-Lauf ohne Sperre, Hinweis
-  bei Sperre, zeichenweises Tippen in Schwellwert- und Budgetfeld, Menüs bei ausgeschaltetem Schalter), danach die Freigabe.
+- **Dritte Abnahme:** am 09.12.2026 am installierten Build 4252 ohne neuen Befund (nächster Abschnitt). Offen ist die Freigabe
+  des Nutzers.
+
+## Dritte Abnahme (Build 4252)
+
+Stand 09.12.2026, 08:50 MEZ. Build 1.1.0, Build-Nummer 4252, Commit `40a09709` (`build.md`), am 09.12.2026 aus dem DMG nach
+„Programme“ installiert (Build 4237 ersetzt und beiseitegelegt). Der Orchestrator hat die Punkte der Befunde A4-14 bis A4-16
+zwischen 08:40 und 08:46 per Bildschirmsteuerung am installierten Build durchgeklickt (Freigabe des Nutzers,
+Hintergrundsteuerung), mit echtem Anbieter (OpenAI, Standardmodell), einem neuen Crawl der Site des Nutzers (150 URLs,
+90 HTML-Seiten, drei Systemfragen, Budget 1 USD) und dem gesperrten Crawl der zweiten Abnahme. Daten der Crawl-Dateien wurden
+über den MCP-Server der App gelesen (`sql_query`).
+
+**Ergebnis: A4-14, A4-15 und A4-16 sind am Build behoben; kein neuer Befund.** Die übrigen Schritte des Durchklickplans wurden
+nicht wiederholt (Stand der zweiten Abnahme); A4-08, A4-09 und A4-12 bleiben für 1.1.x offen.
+
+**Kosten:** 0,0331 USD (neuer Crawl) + 0,0182 USD (Fortsetzung des gesperrten Crawls) = 0,0513 USD; mit den ersten beiden
+Abnahmen unter 0,10 USD von erlaubten 2 USD.
+
+| Befund | Geprüft | Ergebnis |
+|---|---|---|
+| A4-14 | Neuer Crawl, „KI-Analyse starten“ → „Kostenvoranschlag“ (266 Einträge, erwartet 0,0333 USD) → „Starten“ | in Ordnung: 266 von 266 Anfragen erfolgreich, kein `Budget exceeded`, keine Überschreitung einer Reservierung (0 von 266), obwohl der Anbieter 55 247 Cache-Schreib-Tokens abrechnete; Kosten 0,0331 USD bei 0,0521 USD Reservierung; Feld „Kosten: 0,0331 / 1,0000 USD“ |
+| A4-14 | Gesperrter Crawl der zweiten Abnahme geöffnet | in Ordnung: In „KI-Entscheidungen“ und „KI-Vorschläge“ steht bei den Schaltflächen „Eine Antwort hat ihre Reservierung überschritten. Bezahlte Anfragen starten erst wieder, wenn ein Budget erhöht wird.“ |
+| A4-14 | Derselbe Crawl: „Budget erhöhen und fortsetzen“ mit unverändertem Budget, danach mit erhöhtem Budget (0,60 → 1,00 USD) | in Ordnung: Ohne Erhöhung geht keine Anfrage hinaus, der Hinweis bleibt. Nach der Erhöhung verschwindet der Hinweis, die 162 Einträge `Budget exceeded` laufen durch (162 von 162 erfolgreich, keine Überschreitung einer Reservierung, 0,0182 USD) |
+| A4-15 | „Budget je Crawl“ zeichenweise getippt: leer, „1“, „1,“, „1,0“, „1,00“, Feld verlassen | in Ordnung: Das Feld zeigt jeweils den getippten Text; leer erscheint „Bitte einen Betrag in USD eingeben, z. B. 1,00.“; beim Verlassen steht „1,0000“ |
+| A4-15 | Schwellwert „AI Soft 404: true ab“ zeichenweise getippt: leer, „0“, „0,“, „0,2“, Enter, Feld verlassen | in Ordnung: getippter Text bleibt stehen, der Schieberegler folgt, beim Verlassen steht „0,20“; danach auf 0,50 zurückgestellt; keine neue Anfrage |
+| A4-15 | „Bestätigung verlangen ab“ (Einstellungen) zeichenweise getippt: „0“, „0,“, „0,2“, „0,25“ | in Ordnung: getippter Text bleibt stehen; nicht übernommen, Wert wieder 0 |
+| A4-16 | Schalter „KI“ aus, Menüs gelesen; Schalter an, Menüs gelesen | in Ordnung: Bei ausgeschaltetem Schalter fehlen in „Bulk-Export“ die Gruppen „KI“, „KI-Entscheidungen“, „KI-Vorschläge“ und in „Berichte“ der Eintrag „KI“; KI-Tabs, Feld „Kosten“ und Einstellungsseite „KI“ verschwinden. Nach dem Einschalten ist alles wieder da; keine neue Anfrage (Zahl der Anfragen und Läufe in der Crawl-Datei unverändert) |
+
+### Beobachtungen ohne eigene Kennung (Planrunde nach 1.1)
+
+- Bei der Fortsetzung des gesperrten Crawls lagen die Ist-Kosten (0,0182 USD) über dem oberen Wert des Kostenvoranschlags
+  (0,0144 / 0,0160 / 0,0175 USD). Der Voranschlag rechnet weiter mit dem Eingabepreis (Nachtrag AI-013); die Reservierungen
+  reichten. Beim neuen Crawl traf der Voranschlag (0,0333 erwartet, 0,0331 Ist).
+- „Erhöhen und fortsetzen“ ohne höheren Wert: Der Kostenvoranschlag erscheint mit Sperr-Hinweis, „Starten“ bleibt aktiv und
+  endet ohne Anfrage und ohne eigene Meldung (wie in der zweiten Abnahme).
+- Im gesperrten Crawl zeigte die Crawl-Konfiguration als „Budget je Crawl“ 0,5000 USD, die Statusleiste 1,0000 USD (Budget war
+  in der zweiten Abnahme über den Dialog erhöht worden). Nach „OK“ in der Konfiguration galt der dort stehende Wert.
+- Nach dem Neustart der App stand die Crawl-Konfiguration der Sitzung auf Werkseinstellungen (keine Frage aktiv, Budget
+  5 USD, URL-Grenze 5 000 000); die Einwilligung in den Datenfluss galt weiter, vor dem Lauf erschien nur der Kostenvoranschlag.
+- „Bestätigung verlangen ab“: Nach dem Verlassen des Felds blieb der getippte Text „0“ stehen; ob „Übernehmen“ ihn formatiert,
+  wurde nicht geprüft.
 
 ## Zweite Abnahme (Build 4237)
 
