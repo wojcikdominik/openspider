@@ -180,5 +180,9 @@ test('skill repository export ships skill, README, marketplace and license, with
   const marketplace = json(join(temp, '.claude-plugin/marketplace.json'));
   for (const skill of marketplace.plugins[0].skills) realpathSync(join(temp, skill, 'SKILL.md'));
   checkReferences(join(temp, 'skills/openspider'));
+  // Every local image or link target of the README exists in the export.
+  const readme = readFileSync(join(temp, 'README.md'), 'utf8');
+  const targets = [...readme.matchAll(/(?:src|href)="([^"#]+)"/g), ...readme.matchAll(/\]\(([^)#]+)\)/g)].map(([, target]) => target);
+  for (const target of targets.filter((target) => !/^https?:/.test(target))) realpathSync(join(temp, target));
   assert.throws(() => exportSkillRepo(join(root, 'skill-repo-out')), /outside the repository/);
 });

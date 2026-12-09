@@ -1,8 +1,39 @@
-# OpenSpider skill for AI agents
+<p align="center"><img src="assets/openspider-mark.svg" width="140" alt="OpenSpider logo"></p>
 
-An [Agent Skill](https://agentskills.io) that teaches Claude, Codex, Cursor and other
-agents to audit a website with [OpenSpider](https://openspider.de), the open-source
-desktop SEO crawler, through its local MCP server.
+<h1 align="center">OpenSpider skill for AI agents</h1>
+
+<p align="center"><b>Website audits your agent can back up with data.</b><br>
+An <a href="https://agentskills.io">Agent Skill</a> for Claude, Codex, Cursor and other agents that work with
+<a href="https://github.com/wojcikdominik/openspider">OpenSpider</a>, the open-source crawler for the agentic era.</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/Agent%20Skill-portable-8A2BE2.svg" alt="Agent Skill">
+  <img src="https://img.shields.io/badge/OpenSpider-1.0.3%2B-brightgreen.svg" alt="OpenSpider 1.0.3 or newer">
+</p>
+
+<p align="center">
+  <a href="https://openspider.de">Website</a> ·
+  <a href="https://github.com/wojcikdominik/openspider">OpenSpider repository</a> ·
+  <a href="examples">Example reports</a> ·
+  <a href="#install">Install</a>
+</p>
+
+<p align="center">
+  <img src="assets/hero-light-dark.jpg" width="900" alt="OpenSpider desktop app after crawling a website: overview with crawl totals, status distribution and top issues, shown in light and dark mode">
+</p>
+
+## What this repository is
+
+[OpenSpider](https://github.com/wojcikdominik/openspider) is a desktop website crawler and
+technical SEO auditor. It crawls a site on your computer and exposes the result to AI
+agents through a local MCP server. The tools alone give an agent raw data. This skill
+gives it the method: which crawl to use, where to look first, how to get from an issue
+to the affected URLs and their cause, and how to write a report a site owner can act on.
+
+This repository holds the published copy of the skill, ready to install, plus example
+reports. The crawler itself, its source and its issue tracker live in the
+[OpenSpider repository](https://github.com/wojcikdominik/openspider).
 
 Ask in plain language and get a report in which every number comes from the crawl:
 

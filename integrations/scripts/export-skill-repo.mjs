@@ -26,6 +26,9 @@ export function exportSkillRepo(output, base = root) {
   const template = join(base, 'skill-repo');
   for (const file of files(template)) copy(file, relative(template, file));
   copy(join(repo, 'LICENSE'), 'LICENSE');
+  // Images the README shows; same files as in the main README.
+  copy(join(repo, 'assets/brand/openspider-mark.svg'), 'assets/openspider-mark.svg');
+  copy(join(repo, 'assets/screenshots/hero-light-dark.jpg'), 'assets/hero-light-dark.jpg');
   return files(target).map((file) => relative(target, file).split(sep).join('/')).filter((path) => !path.startsWith('.git/')).sort();
 }
 
