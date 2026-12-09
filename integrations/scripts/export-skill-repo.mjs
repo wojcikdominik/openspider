@@ -2,7 +2,7 @@
 // the portable skill without its evals, the repository README, marketplace manifest,
 // examples and the license. Writes only into the given output directory.
 import { cpSync, mkdirSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { files, root } from './sync-skill.mjs';
 
@@ -11,7 +11,8 @@ export function exportSkillRepo(output, base = root) {
   const target = resolve(output);
   const inside = relative(repo, target);
   // Never write into the working tree except below target/.
-  if (!inside.startsWith('..') && inside.split(sep)[0] !== 'target') {
+  // On Windows a target on another drive yields an absolute relative path: outside as well.
+  if (!inside.startsWith('..') && !isAbsolute(inside) && inside.split(sep)[0] !== 'target') {
     throw new Error(`Output must lie outside the repository or below target/: ${target}`);
   }
   const copy = (from, to) => {
