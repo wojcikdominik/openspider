@@ -4,6 +4,24 @@
 
 - Frühe Beta für SEO-Agenturen in Vorbereitung. Plattform-Smoke, Archiv-Kompatibilität und noch offene M2-Parität bleiben vor der Freigabe zu prüfen.
 
+## [1.1.1] - 2026-12-10
+
+OpenSpider 1.1.1 fixes three things reported right after 1.1.0: the page type of homepages, the message after an export and the review panel of the AI suggestions. Crawling, analysis and exports otherwise work as in 1.1.0.
+
+- AI Page Type: a homepage that mainly lists products, categories or posts was classified as "category". The question "AI Page Type" now treats the entry page of a website as "homepage", including the entry page of a language or country version such as "/en/". The question has version 1.1.0. Existing crawls keep their answers and show the note "Question updated (1.0.0 → 1.1.0) – analyse again?"; only "Analyse again" sends new requests.
+- Message after an export: with a long file path, "Open folder" was cut off and the "Close" button lay outside the window. The path now wraps, and both buttons stay inside the message. This also applies to other messages of this kind.
+- Message after an export closes itself: a message about a successful export without warnings disappears after 10 seconds. It stays as long as the pointer rests on it or the keyboard focus is in it. Messages about errors, cancelled exports, warnings or skipped exports stay until you close them.
+- Review panel in the "AI Suggestions" tab: "Collapse" only hid the content, and the panel kept almost its full width. Collapsed, it is now a narrow strip with the "Expand" button, and the table gets the width. OpenSpider remembers the state after a restart. For selected URLs, "AI → Generate suggestions for selected URLs…" stays available in the context menu of the table.
+
+### Deutsch
+
+OpenSpider 1.1.1 behebt drei Punkte, die direkt nach 1.1.0 gemeldet wurden: den Seitentyp von Startseiten, die Meldung nach einem Export und den Prüfbereich der KI-Vorschläge. Crawlen, Analyse und Exporte arbeiten sonst wie in 1.1.0.
+
+- AI Page Type: Eine Startseite, die vor allem Produkte, Kategorien oder Beiträge auflistet, wurde als „category“ eingeordnet. Die Frage „AI Page Type“ wertet die Einstiegsseite einer Website jetzt als „homepage“, auch die Einstiegsseite einer Sprach- oder Länderversion wie „/en/“. Die Frage hat Version 1.1.0. Vorhandene Crawls behalten ihre Antworten und zeigen den Hinweis „Frage aktualisiert (1.0.0 → 1.1.0) – neu analysieren?“; erst „Neu analysieren“ sendet neue Anfragen.
+- Meldung nach einem Export: Bei einem langen Dateipfad war „Ordner öffnen“ abgeschnitten, und die Schaltfläche „Schließen“ lag außerhalb des Fensters. Der Pfad wird jetzt umbrochen, und beide Schaltflächen bleiben in der Meldung. Das gilt auch für andere Meldungen dieser Art.
+- Meldung nach einem Export schließt sich selbst: Eine Meldung über einen erfolgreichen Export ohne Warnungen verschwindet nach 10 Sekunden. Sie bleibt stehen, solange der Mauszeiger auf ihr liegt oder der Tastaturfokus in ihr steht. Meldungen über Fehler, abgebrochene Exporte, Warnungen oder übersprungene Exporte bleiben, bis Sie sie schließen.
+- Prüfbereich im Tab „KI-Vorschläge“: „Einklappen“ blendete nur den Inhalt aus, der Bereich blieb fast so breit wie vorher. Eingeklappt ist er jetzt ein schmaler Streifen mit der Schaltfläche „Ausklappen“, und die Tabelle erhält die Breite. OpenSpider merkt sich den Zustand über einen Neustart hinweg. Für markierte URLs bleibt „KI → Vorschläge für markierte URLs erzeugen…“ über das Kontextmenü der Tabelle erreichbar.
+
 ## [1.1.0] - 2026-12-09
 
 OpenSpider 1.1 brings the AI core: you connect your own AI provider account, decide which data may be sent, and let AI questions classify the pages of a crawl. Nothing is sent to an AI provider until you have connected an account and given your consent. Crawling, analysis and exports otherwise work as in 1.0.4.

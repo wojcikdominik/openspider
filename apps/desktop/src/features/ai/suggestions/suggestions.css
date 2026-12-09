@@ -1,6 +1,7 @@
 /* Prüfbereich der KI-Vorschläge (M4-V01): rechts neben der Tabelle (tab-eigener Bereich, M4-N01 C10), einklappbar. */
 .os-ai-sugg { flex:0 0 var(--os-size-420); min-width:0; height:100%; box-sizing:border-box; overflow:auto; background:var(--os-bg-surface); color:var(--os-text); border-left:var(--os-line) solid var(--os-border-strong); padding:var(--os-size-12); }
-.os-ai-sugg[data-open="false"] { flex-basis:auto; }
+/* AI-076, Nachtrag 09.12.2026: eingeklappt höchstens 48 px breit, nur „Ausklappen“; die Tabelle erhält die frei werdende Breite. */
+.os-ai-sugg[data-open="false"] { flex:0 0 var(--os-size-40); padding:var(--os-size-8) 0; overflow:visible; display:flex; flex-direction:column; align-items:center; }
 .os-ai-sugg-head { display:flex; align-items:center; justify-content:space-between; gap:var(--os-size-8); }
 .os-ai-sugg-head h2 { margin:0; font-size:var(--os-font-comfortable); }
 .os-ai-sugg-body { display:flex; flex-direction:column; gap:var(--os-size-8); margin-top:var(--os-size-8); }
