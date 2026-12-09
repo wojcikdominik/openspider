@@ -1,6 +1,6 @@
 # Nutzer-Abnahme 1.1 (M4-A11): Build
 
-Stand: 09.12.2026, 08:50 MEZ. Maßgeblich ist der hier eingetragene Build; der Durchklickplan (`durchklickplan.md`) bezieht sich auf ihn.
+Stand: 09.12.2026, 08:47 MEZ. Maßgeblich ist der hier eingetragene Build; der Durchklickplan (`durchklickplan.md`) bezieht sich auf ihn.
 Die erste Abnahme am 07.12.2026 lief mit Build 4226 (`fd4a040f`, Lauf 47462283471), die zweite am 08.12.2026 mit Build 4237
 (`6e36656d`, Lauf 47909135191). Nach den Fixes der Befunde A4-14 bis A4-16 gilt für die dritte Abnahme der folgende Build.
 

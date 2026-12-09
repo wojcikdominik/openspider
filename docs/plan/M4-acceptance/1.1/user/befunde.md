@@ -39,7 +39,7 @@ werden unten beschrieben)_.
 
 ## Fix-Stand
 
-Stand 09.12.2026, 08:50 MEZ. Die Fixes der ersten Abnahme liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`)
+Stand 09.12.2026, 08:47 MEZ. Die Fixes der ersten Abnahme liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`)
 und auf `rel/1.1` (`6e36656d`). Geprüft sind sie automatisch (GitHub-CI, UI-Tests, Mini-Gate, Release-Trockenlauf) und am
 installierten Build 4237 (Abschnitt „Zweite Abnahme“). Die Fixes der zweiten Abnahme (A4-14 bis A4-16) liegen seit dem
 08.12.2026 auf main (Merge `bfe90db0` von `int/a12-1208`) und auf `rel/1.1` (`40a09709`, dritter Kandidat); Stand der Prüfung im
@@ -60,7 +60,7 @@ Abschnitt „Dritter Kandidat“. Am installierten Build 4252 sind sie am 09.12.
 
 ## Dritter Kandidat (`rel/1.1` = `40a09709`)
 
-Stand 09.12.2026, 08:50 MEZ.
+Stand 09.12.2026, 08:47 MEZ.
 
 - **Nacharbeiten aus der unabhängigen Abnahme:** Der Hinweis bei Sperre liest den Kostenstand selbst (`edc97cec`), weil er sonst
   vom Statusleistenfeld „Kosten“ abhing; das Schwellwert-Feld wurde vom Zahlenfeld zum Textfeld (`e2ee7a12`).
@@ -86,7 +86,7 @@ Stand 09.12.2026, 08:50 MEZ.
 
 ## Dritte Abnahme (Build 4252)
 
-Stand 09.12.2026, 08:50 MEZ. Build 1.1.0, Build-Nummer 4252, Commit `40a09709` (`build.md`), am 09.12.2026 aus dem DMG nach
+Stand 09.12.2026, 08:47 MEZ. Build 1.1.0, Build-Nummer 4252, Commit `40a09709` (`build.md`), am 09.12.2026 aus dem DMG nach
 „Programme“ installiert (Build 4237 ersetzt und beiseitegelegt). Der Orchestrator hat die Punkte der Befunde A4-14 bis A4-16
 zwischen 08:40 und 08:46 per Bildschirmsteuerung am installierten Build durchgeklickt (Freigabe des Nutzers,
 Hintergrundsteuerung), mit echtem Anbieter (OpenAI, Standardmodell), einem neuen Crawl der Site des Nutzers (150 URLs,
