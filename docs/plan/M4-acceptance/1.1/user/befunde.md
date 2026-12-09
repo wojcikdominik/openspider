@@ -39,9 +39,11 @@ werden unten beschrieben)_.
 
 ## Fix-Stand
 
-Stand 08.12.2026, 09:30 MEZ. Die Fixes der ersten Abnahme liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`)
+Stand 09.12.2026, 01:15 MEZ. Die Fixes der ersten Abnahme liegen auf main (Merge `46c3821f` von `int/a11-1207`, Stand `cc133b42`)
 und auf `rel/1.1` (`6e36656d`). Geprüft sind sie automatisch (GitHub-CI, UI-Tests, Mini-Gate, Release-Trockenlauf) und am
-installierten Build 4237 (Abschnitt „Zweite Abnahme“). Die Fixes für A4-14 bis A4-16 sind in Arbeit.
+installierten Build 4237 (Abschnitt „Zweite Abnahme“). Die Fixes der zweiten Abnahme (A4-14 bis A4-16) liegen seit dem
+08.12.2026 auf main (Merge `bfe90db0` von `int/a12-1208`) und auf `rel/1.1` (`40a09709`, dritter Kandidat); Stand der Prüfung im
+Abschnitt „Dritter Kandidat“.
 
 | ID | Stand | Commit |
 |---|---|---|
@@ -52,8 +54,35 @@ installierten Build 4237 (Abschnitt „Zweite Abnahme“). Die Fixes für A4-14 
 | A4-13 | behoben (Tabellen waagerecht rollbar) | `54493f18` |
 | A4-08, A4-09, A4-12 | offen (zweite Abnahme: unverändert), 1.1.x | – |
 | A4-11 | am Build 4237 nicht mehr nachvollziehbar (Tabelle erscheint mit geladenem Crawl) | – |
-| A4-14 | Spec-Nachtrag `2a5188ef` (AI-013); Fix und unabhängiger Test in Arbeit (`fix/a12-reserve`, `fix/a12-reserve-tests`) | – |
-| A4-15, A4-16 | Spec-Nachträge `a1dff0e1` (AI-037, UI-004); Fix und unabhängiger Test in Arbeit (`fix/a12-ui`, `fix/a12-ui-tests`) | – |
+| A4-14 | behoben: Reservierung rechnet mit dem höheren Preis aus Eingabe und Cache-Schreiben, Hinweis bei Sperre in „KI-Entscheidungen“ und „KI-Vorschläge“ (Spec-Nachtrag `2a5188ef`, AI-013); unabhängige Abnahme aus der Spec | `0d7ae15e`, `9ea92fab`, `edc97cec`; Tests `3531b274`, `a759cf95` |
+| A4-15 | behoben: Zahlenfelder zeigen beim Tippen den getippten Text, das Schwellwert-Feld ist ein Textfeld mit eigener Formatierung (Spec-Nachtrag `a1dff0e1`, AI-037); unabhängige Abnahme | `704a4eed`, `e2ee7a12`; Test `1392fb55` |
+| A4-16 | behoben: Die Menüs „Bulk-Export“ und „Berichte“ folgen dem Schalter „KI“ (Spec-Nachtrag `a1dff0e1`, UI-004); unabhängige Abnahme | `a17070de`; Test `0ac3da23` |
+
+## Dritter Kandidat (`rel/1.1` = `40a09709`)
+
+Stand 09.12.2026, 01:15 MEZ.
+
+- **Nacharbeiten aus der unabhängigen Abnahme:** Der Hinweis bei Sperre liest den Kostenstand selbst (`edc97cec`), weil er sonst
+  vom Statusleistenfeld „Kosten“ abhing; das Schwellwert-Feld wurde vom Zahlenfeld zum Textfeld (`e2ee7a12`).
+- **Angepasster Test:** Die Abnahme V01c zählte die lokale Leseabfrage `ai.costBudget` als Start eines KI-Laufs. Der Hinweis bei
+  Sperre stellt diese Abfrage jetzt selbst; der Test zählt sie nicht mehr mit (`a246c57a`, Ja des Nutzers vom 08.12.2026, K2-63).
+- **GitHub-CI** des Integrationsstands: grün (ein macOS-Job brauchte einen Neustart, weil GitHub keinen Runner zuteilte).
+- **Release-Trockenlauf** von `rel/1.1`: am 08.12.2026 um 21:26 grün, im vierten Anlauf. Die drei Anläufe davor endeten jeweils
+  an einem macOS-Job, dem GitHub keinen Runner zuteilte; ein Testfehler war nicht dabei. Der Build ist signiert und notarisiert.
+- **Mini-Gate** (08.12.2026, 15:21 bis 19:42): Format, Clippy, Workspace-Tests, Laufzeitbudgets (Dev und Release), Typecheck,
+  Vitest, Bridge und der strenge Lauf der Zeitbudget-Tests grün. Im Playwright-Schritt war ein WebKit-Test rot
+  (`e2e/ai-suggestions/suggestions.spec.ts:135`), 1 652 waren grün; die 22 WebKit-Zeitbudget-Tests, die deshalb in diesem
+  Schritt nicht liefen, deckt der strenge Lauf ab.
+- **Ursache des roten Tests:** Rund 0,6 s nach dem Öffnen eines Crawls trägt der Kopf die Start-URL ins Adressfeld ein. Der
+  Hinweis unter dem leeren Feld (06 UI-003) verschwindet dabei, und alles darunter rückt 27 px nach oben. Klickt der Test in
+  diesem Moment, trifft er die falsche Tabellenzeile oder ein Klick auf eine Schaltfläche bricht ab. Der Sprung besteht so seit
+  1.0; die Fixes haben nur die Zeitlage der Testschritte verschoben. Wiederholungsläufe auf dem Mac mini: 4 von 360 rot mit dem
+  Frontend des zweiten Kandidaten, 7 von 390 mit dem des dritten; mit einer zusätzlichen Wartebedingung nach dem Öffnen des
+  Crawls 100 von 100 grün. In der GitHub-CI fällt der Test nicht auf, weil sie rote Tests einmal wiederholt, das Mini-Gate nicht.
+- **Entscheidung des Nutzers vom 09.12.2026:** Der Wackler hält 1.1 nicht auf und wird danach behoben (Wartebedingung in den
+  E2E-Tests, die einen Crawl öffnen; Layoutsprung im Kopf). Bis dahin gilt er als benannter Wackler.
+- **Offen:** Installation des Builds und dritte Abnahme am installierten Build mit echtem Anbieter (KI-Lauf ohne Sperre, Hinweis
+  bei Sperre, zeichenweises Tippen in Schwellwert- und Budgetfeld, Menüs bei ausgeschaltetem Schalter), danach die Freigabe.
 
 ## Zweite Abnahme (Build 4237)
 
