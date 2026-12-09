@@ -159,7 +159,10 @@ html[data-accent-warn="on"] .os-btn-primary { outline:var(--os-line) solid var(-
 
 /* --- Meldungen, Fortschritt, Badges ---------------------------------------------------------------------------------- */
 .os-banner { display:flex; align-items:center; gap:var(--os-size-8); padding:var(--os-size-8) var(--os-size-12); border-radius:var(--os-radius); border:var(--os-line) solid var(--os-border-strong); background:var(--os-bg-surface); }
-.os-banner-text { flex:1; }
+/* OUT-006, Nachtrag 09.12.2026: Der Text darf schrumpfen und bricht lange Wörter (Pfade) an beliebiger Stelle um; Aktion
+   und „Schließen“ behalten ihre Breite und bleiben innerhalb der Meldung. */
+.os-banner-text { flex:1; min-width:0; overflow-wrap:anywhere; }
+.os-banner > :not(.os-banner-text) { flex-shrink:0; }
 .os-banner-warning { border-left:var(--os-size-4) solid var(--os-status-3xx); }
 .os-banner-error { border-left:var(--os-size-4) solid var(--os-status-4xx); }
 .os-banner-info { border-left:var(--os-size-4) solid var(--os-accent); }
