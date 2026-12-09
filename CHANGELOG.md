@@ -4,7 +4,7 @@
 
 - Frühe Beta für SEO-Agenturen in Vorbereitung. Plattform-Smoke, Archiv-Kompatibilität und noch offene M2-Parität bleiben vor der Freigabe zu prüfen.
 
-## [1.1.0] - 2026-12-08
+## [1.1.0] - 2026-12-09
 
 OpenSpider 1.1 brings the AI core: you connect your own AI provider account, decide which data may be sent, and let AI questions classify the pages of a crawl. Nothing is sent to an AI provider until you have connected an account and given your consent. Crawling, analysis and exports otherwise work as in 1.0.4.
 
