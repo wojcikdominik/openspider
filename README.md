@@ -36,11 +36,11 @@ Open-source website crawler and technical SEO auditor – built for AI agents an
 
 OpenSpider crawls websites the way a search engine does and finds the technical SEO problems that cost rankings: broken links, redirect chains, canonical and hreflang errors, indexability conflicts, duplicates, thin content and much more.
 
-What makes it different: **AI agents are first-class users.** A built-in MCP server lets Claude, Codex, Cursor and other agents start crawls, ask precise questions about the results and run full audits – safely: by default an agent can only read; starting crawls, writing files or using paid services has to be enabled explicitly. And every crawl is an open SQLite file, so your data never gets locked into a proprietary format.
+What makes it different: **AI agents are first-class users.** A built-in MCP server lets Claude, Codex, Cursor and other agents start crawls, ask precise questions about the results and run full audits – safely: by default an agent can only read; starting crawls, writing files or using paid services has to be enabled explicitly. And every crawl is an open SQLite file, so your data never gets locked into a proprietary format. Since 1.1 you can also let an AI model of your choice classify pages and draft titles and meta descriptions – with your own key, your consent and a fixed budget.
 
 ## What's new
 
-**1.0.0** (20 November 2026): the first stable release – PageSpeed with the source "Local" works without an API key and has a field for the Lighthouse path, and on Windows OpenSpider no longer reports a crash that did not happen after an update.
+**1.1.0** (9 December 2026): the AI core – connect your own account for Anthropic, OpenAI or OpenRouter, or a local Ollama server. AI questions classify the pages of a crawl, AI suggestions propose titles and meta descriptions for review, and the new "AI Search" tab checks AI crawler access in robots.txt and your llms.txt. Nothing is sent to a provider without your consent, and a hard budget per crawl limits the cost.
 
 Full list: [openspider.de/en/changelog](https://openspider.de/en/changelog/) · [GitHub Releases](https://github.com/wojcikdominik/openspider/releases)
 
@@ -49,6 +49,7 @@ Full list: [openspider.de/en/changelog](https://openspider.de/en/changelog/) · 
 | | |
 |---|---|
 | 🤖 **Agent-native** | Built-in MCP server (STDIO and authenticated local HTTP). Tools are grouped into `read`, `crawl`, `write` and `cost` classes – only `read` is enabled by default. Crawled content is treated as untrusted data, never as instructions (prompt-injection safe outputs). |
+| 🧠 **AI with your own account** | Anthropic, OpenAI, OpenRouter or a local Ollama server. OpenSpider shows which fields are sent and asks for consent first, replaces e-mail addresses, phone numbers and IBANs, and stops at the budget you set. One switch turns all AI features off. |
 | 🐘 **Built for large sites** | Disk-first storage with constant memory and crash-safe resume. **Measured: 1 million URLs in about 4.5 minutes at ~3,600 URLs/s with under 0.5 GB RAM** (Apple M2, synthetic site with 30 links per page). |
 | 📂 **Open data** | One plain SQLite file per crawl (`.ospider`). Query it with SQL, Python, DuckDB, Excel or any BI tool – no export step needed. |
 | 🔍 **Complete technical SEO** | Status codes, redirects, canonicals, hreflang, directives, robots.txt, sitemaps, duplicates, content, images, links, pagination, security headers, structured data – with filters, issue explanations, reports and exports (CSV/XLSX). |
@@ -130,7 +131,7 @@ Linux x86_64 with glibc supports the core and CLI only; Linux desktop,
 Check a download against `SHA256SUMS` before opening it (commands on the [download page](https://openspider.de/en/download/#sha256)).
 The macOS app is signed and notarized; on first launch Gatekeeper asks once, and Windows SmartScreen may warn while the
 signing certificate is new (see the user guide for what to check).
-Version 1.0.0 was released on 20 November 2026; installations of the public beta received it as a normal update.
+Version 1.1.0 was released on 9 December 2026; installations of 1.0.x receive it as a normal update.
 
 **Packages.** The Homebrew tap `wojcikdominik/homebrew-openspider` provides the cask `openspider` for macOS.
 Homebrew loads casks from third-party taps only after you trust the tap explicitly:
@@ -262,10 +263,10 @@ A Cargo workspace of focused crates (`os-fetch`, `os-parse`, `os-render`, `os-st
 | **M1** | Crawl core, storage, CLI, MCP (read-only), core analyses | ✅ done |
 | **M2** | Desktop app, all analysis tabs, reports, JavaScript rendering, Google APIs | ✅ done |
 | **M3** | Signed installers, auto-update, public beta → **1.0** | ✅ done – 1.0.0 released on 20 November 2026 |
-| **M4** | AI features: page classification, optimization suggestions, “ask your crawl”, AI search visibility (Claude, OpenAI, OpenRouter, Ollama) | 🚧 in progress |
+| **M4** | AI features: page classification, title and meta description suggestions, AI search checks (Anthropic, OpenAI, OpenRouter, Ollama); next: embeddings, more providers | 🚧 in progress – AI core released with 1.1.0 on 9 December 2026 |
 | **M5** | External SEO data (keywords, backlinks, SERP, LLM mentions) | planned |
 
-OpenSpider stays fully usable without any account. AI and external data features will work with your own API keys or local models. More: [roadmap after 1.0](docs/plan/ROADMAP-nach-1.0.md).
+OpenSpider stays fully usable without any account. AI features work with your own API keys or local models; external data features will do the same. More: [roadmap after 1.0](docs/plan/ROADMAP-nach-1.0.md).
 
 ## Contributing
 
