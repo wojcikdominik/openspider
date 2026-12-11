@@ -39,7 +39,8 @@ import { TableController } from "./controller";
 import { tabContextEntries, tabPanel, tabPanelStore } from "../../app/mainRegions";
 import { crawlBegin } from "../../ipc/begin/crawlBegin";
 import { setDetailSelection } from "../detail/frame/selection";
-import { useSidebarNavigation } from "../sidebar/frame/state";
+import { claimNavigation, useSidebarNavigation } from "../sidebar/frame/state";
+import { useSharedFilterCount } from "../sidebar/frame/useSidebarQuery";
 import { openExport as openExportDialog, registerExportContext } from "../export/model";
 import { SelectionModel } from "../../state/selection";
 import { contextSelection, openSelected, launchBrowser } from "./actions";
@@ -112,6 +113,12 @@ function RegularUpperTable() {
     .sort((a, b) => a.id === "All" ? -1 : b.id === "All" ? 1 : 0);
   const activeFilter = filters.find(f => f.id === query.filter);
   const total = filters.find(f => f.id === "All")?.count;
+  // UI-006 (Nachtrag 11.12.2026, ruhige Filterleiste): until the table's count answer holds the active filter, its chip
+  // and list entry show the shared count of the sidebar (UI-061) when that has a value, so the bar does not shift when
+  // the answer arrives late after a tab or filter change. Without such a value the bar behaves as before.
+  const answered = controller.counts.filters.some(row => row.tab === tabs.active && row.filter.id === query.filter);
+  const sharedCount = useSharedFilterCount(tabs.active, query.filter, segments.filter);
+  const earlyCount = answered ? undefined : sharedCount;
   const fail = controller.fail;
   useEffect(() => { controller.activate(); return () => { controller.dispose(); browserResolve.current?.(false); copyResolve.current?.(false); }; }, [controller]);
   // UI-018 (fix-sel): a begin of new content in this window hides the old rows and ends the selection; the first crawl
@@ -125,12 +132,11 @@ function RegularUpperTable() {
     controller.resetCrawl(continues);
   }, [controller, crawlId]);
   // UI-006: a click in Overview/Issues sets tab, filter and search (A01-03). The store keeps the latest request, so a
-  // request made before this table mounted is applied as well; every revision is applied once.
+  // request made before this table mounted is applied as well. UI-060 (Nachtrag 11.12.2026): every target is applied
+  // exactly once, also across a remount (view „Übersicht“ unmounts this table); afterwards the user's choice counts.
   const navigation = useSidebarNavigation(s => s.target);
-  const navigated = useRef(0);
   useEffect(() => {
-    if (!navigation || !tabs.loaded || navigation.revision <= navigated.current) return;
-    navigated.current = navigation.revision;
+    if (!navigation || !tabs.loaded || !claimNavigation(navigation)) return;
     const { spec } = navigation; const store = useTabs.getState();
     if (!store.catalog.some(tab => tab.id === spec.tab)) return;
     if (store.hidden.includes(spec.tab)) void store.show(spec.tab, true).catch(fail);
@@ -332,7 +338,8 @@ function RegularUpperTable() {
   return <section className="u10-table" data-shortcut-scope="table" role="tabpanel" id="data-panel" aria-labelledby={tabs.view === "tabs" ? tabId("data-panel", tabs.active) : undefined} aria-label={tabs.view === "tabs" ? undefined : t("u10-table")}>
     <div className="u10-toolbar" key={tabs.active}>
       <LiveViewTotal source={source} enabled={liveCountEnabled} runningOnly>{liveTotal => {
-        const liveFilters = filters.map(f => liveTotal !== undefined && f.id === query.filter && f.state.kind === "ready" ? { ...f, count: liveTotal } : f);
+        const liveFilters = filters.map(f => liveTotal !== undefined && f.id === query.filter && f.state.kind === "ready" ? { ...f, count: liveTotal }
+          : earlyCount !== undefined && f.id === query.filter ? { ...f, count: earlyCount } : f);
         const liveActive = liveFilters.find(f => f.id === query.filter);
         return <>
           {/* K2-77: the first filters of the tab (and the active one) as chips with counts; all filters stay in the dropdown. */}
