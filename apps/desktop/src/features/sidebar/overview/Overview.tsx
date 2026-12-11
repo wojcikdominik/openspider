@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { filterLabel, tabLabel } from "../../../i18n/canon";
 import { ComparisonNumbers } from "../../compare/ComparisonNumbers";
 import { useComparison } from "../../compare/model";
@@ -43,6 +43,22 @@ function useSelected(entry: EntryRef): boolean {
 const select = (entry: EntryRef) => useOverviewSelection.getState().select(entry);
 
 /**
+ * UI-060 (Nachtrag 11.12.2026): the whole row is the click target, while the name stays the row's one button for keyboard
+ * and assistive technology. A click on a control with its own action (the name, „Crawl-Analyse starten“, a settings link)
+ * is left to that control.
+ */
+function rowClick(activate: () => void) {
+  return (e: MouseEvent<HTMLTableRowElement>) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest("button, a, input, select, textarea, [role='button'], [role='link']")) return;
+    activate();
+  };
+}
+
+/** UI-060 (Nachtrag 11.12.2026): Summary rows that navigate, to tab + filter `All`; the other Summary rows stay plain. */
+const SUMMARY_NAVIGATION: Readonly<Record<string, string>> = { "Total Internal URLs": "Internal", "Total External URLs": "External" };
+
+/**
  * One filter row. UI-145/UI-018 (M2-FIX-LIVE): while a crawl runs, the shared count answers every few seconds, and
  * most answers change only `ageMs` or a few dozen of the ~400 filters. TanStack Query keeps unchanged filter objects
  * (structural sharing), so a row renders again only when its own filter, stale mark or selection changes.
@@ -54,9 +70,12 @@ const FilterRow = memo(function FilterRow({ tab, filter, staleStep, startAnalysi
   const entry: EntryRef = { kind: "filter", tab, filter: filter.id };
   const selected = useSelected(entry);
   const counted = hasCount(filter.state);
-  return <tr className={(filter.state.kind === "stale" || staleStep) ? "os-sidebar-stale" : undefined}>
-    {/* UI-102: a click selects the row and navigates as before (UI-060). */}
-    <th scope="row"><button type="button" data-ovc-entry={entryKey(entry)} aria-current={selected || undefined} onClick={() => { select(entry); navigate(tab, filter.id); }}>{filterLabel(t, filter)}</button>{filter.issue && <IssueBadge badge={filter.issue} />}<FilterStatus state={filter.state} startAnalysis={startAnalysis} />{filter.state.kind !== "stale" && staleStep && <FilterStatus state={STALE} />}</th>
+  // UI-061 (Nachtrag 11.12.2026): type symbol, type and priority only when the filter counts at least one URL.
+  const marked = counted && filter.count != null && filter.count > 0;
+  const activate = () => { select(entry); navigate(tab, filter.id); };
+  return <tr className={["os-ovc-row", (filter.state.kind === "stale" || staleStep) ? "os-sidebar-stale" : ""].filter(Boolean).join(" ")} onClick={rowClick(activate)}>
+    {/* UI-102: a click selects the row and navigates as before (UI-060); so does a click anywhere else in the row. */}
+    <th scope="row"><button type="button" data-ovc-entry={entryKey(entry)} aria-current={selected || undefined} onClick={activate}>{filterLabel(t, filter)}</button>{filter.issue && marked && <IssueBadge badge={filter.issue} />}<FilterStatus state={filter.state} startAnalysis={startAnalysis} />{filter.state.kind !== "stale" && staleStep && <FilterStatus state={STALE} />}</th>
     <td>{counted && filter.count != null ? f.integer(filter.count) : "–"}</td><td>{counted ? percent(f, filter.pct) : "–"}</td>
   </tr>;
 });
@@ -123,6 +142,7 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
   const onToggle = useLatest(toggle);
   const onStartAnalysis = useLatest(startAnalysis);
   const activeComparison = useComparison(s => !!s.session);
+  const navigate = useSidebarNavigation(s => s.navigate);
   const crawl = useSession(s => s.crawl?.crawlId ?? null);
   // UI-102: another crawl (or a cleared one) drops the selection.
   useEffect(() => useOverviewSelection.getState().forCrawl(crawl), [crawl]);
@@ -130,7 +150,12 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
   if (activeComparison) return <ComparisonNumbers />;
   const tree = <div className="os-sidebar-overview" onKeyDown={e => onTreeKey(e, onToggle, collapsed)}>
     <table className="os-sidebar-table"><SummaryCaption /><thead><tr><th>{t("sidebar-name")}</th><th>{t("sidebar-urls")}</th><th>{t("sidebar-percent-total")}</th></tr></thead><tbody>
-      {SUMMARY_KEYS.map((key, i) => { const row = data.summary.find(r => r.key === key); return row ? <tr key={key}><th scope="row">{t(`sidebar-summary-${i}`)}</th><td>{f.integer(row.count)}</td><td>{percent(f, encountered ? row.count / encountered * 100 : 0)}</td></tr> : null; })}
+      {SUMMARY_KEYS.map((key, i) => {
+        const row = data.summary.find(r => r.key === key); if (!row) return null;
+        const tab = SUMMARY_NAVIGATION[key]; const label = t(`sidebar-summary-${i}`);
+        const go = tab ? () => navigate(tab, "All") : undefined;
+        return <tr key={key} className={go ? "os-ovc-row" : undefined} onClick={go && rowClick(go)}><th scope="row">{go ? <button type="button" onClick={go}>{label}</button> : label}</th><td>{f.integer(row.count)}</td><td>{percent(f, encountered ? row.count / encountered * 100 : 0)}</td></tr>;
+      })}
     </tbody></table>
     {data.tabs.map(tab => <TabSection key={tab.tab} tab={tab} collapsed={collapsed.includes(tab.tab)} staleSteps={staleSteps} toggle={onToggle} startAnalysis={onStartAnalysis} />)}
   </div>;
