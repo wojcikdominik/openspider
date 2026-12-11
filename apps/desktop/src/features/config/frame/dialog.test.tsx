@@ -113,6 +113,40 @@ describe("Rahmen: Navigation, Suche, Entwurf", () => {
     expect((fake.config.limits as Record<string, unknown>).max_urls).toBe(1234);
   });
 
+  // spec: OUT-220 (Nachtrag 11.12.2026: Schließen-Schaltfläche)
+  it("„Schließen“ in der Kopfzeile schließt wie „Abbrechen“ und verwirft den Entwurf; Anfangsfokus unverändert", async () => {
+    let dialog = await open();
+    // The initial focus stays where the dialog put it before the button existed (the dialog itself), not on the button.
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    const head = dialog.querySelector("header.os-config-head") as HTMLElement;
+    const close = within(head).getByRole("button", { name: "Close" });
+    // Far right of the head: the last focusable element there, reachable by keyboard (no negative tabindex).
+    expect([...head.querySelectorAll("button")].at(-1)).toBe(close);
+    expect(close.getAttribute("tabindex")).not.toBe("-1");
+    await goPage(dialog, "Limits");
+    type(field(dialog, "Max. URLs"), "1234");
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fake.setCalls).toHaveLength(0);
+    expect(core.calls.some((c) => c.cmd === "config.set")).toBe(false);
+    dialog = await open();
+    await goPage(dialog, "Limits");
+    expect(field(dialog, "Max. URLs").value).toBe("5000000");
+  });
+
+  // spec: OUT-220 (Nachtrag 11.12.2026: übersetzter zugänglicher Name)
+  it("die Schließen-Schaltfläche heißt auf Deutsch „Schließen“", async () => {
+    await setLanguage("de");
+    try {
+      act(() => openConfig({}));
+      const dialog = await screen.findByRole("dialog", { name: "Crawl-Konfiguration" });
+      const head = dialog.querySelector("header.os-config-head") as HTMLElement;
+      expect(within(head).getByRole("button", { name: "Schließen" })).toBeInTheDocument();
+    } finally {
+      await setLanguage("en");
+    }
+  });
+
   // spec: OUT-220
   it("optionale Werte: „Unbegrenzt“ setzt null, ein Wert hebt es auf", async () => {
     const dialog = await open();
@@ -300,7 +334,8 @@ describe("Sperren nach Crawl-Zustand (F-13, F-14, CRAWL-126)", () => {
     await goPage(dialog, "Speed");
     expect(field(dialog, "Max. threads")).toBeDisabled();
     expect(within(dialog).queryByTestId("config-pause-edit")).toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+    // OUT-220 (Nachtrag 11.12.2026): the head now carries a „Close“ button as well; the footer's OK button reads „Close“.
+    expect(dialog.querySelector('.os-dialog-footer [data-role="ok"]')).toHaveTextContent("Close");
   });
 });
 
