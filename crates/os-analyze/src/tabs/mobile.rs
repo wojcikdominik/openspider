@@ -5,7 +5,9 @@ use crate::defs::{
 use os_model::{CrawlConfig, Value};
 
 const ELIGIBLE: &str = super::pagespeed::POPULATION;
-const HAS_ERROR: &str = "EXISTS (SELECT 1 FROM api_errors e WHERE e.source='psi' AND e.url=u.url)";
+// UI-145 (Nachtrag 11.12.2026): unkorrelierte Menge statt korreliertem `EXISTS` (ohne Index ein Lauf je Zeile).
+const HAS_ERROR: &str =
+    "u.url IN (SELECT e.url FROM api_errors e WHERE e.source='psi' AND e.url IS NOT NULL)";
 // E01 already stored Mobile Alternate links before D23 existed. Preserve access to those crawl files.
 const ALTERNATE: &str =
     "COALESCE((SELECT v_text FROM url_ext WHERE url_id=u.id AND key='mobile.alternate'), \
