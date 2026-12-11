@@ -1201,7 +1201,14 @@ pub fn configured_for_file(cfg: &os_model::CrawlConfig, file: &os_store::CrawlFi
     configure(cfg, Some(file))
 }
 fn configure(cfg: &os_model::CrawlConfig, file: Option<&os_store::CrawlFile>) -> Vec<TabDef> {
-    configure_sources(cfg, file, column_sources())
+    let mut tabs = configure_sources(cfg, file, column_sources());
+    // 05 UI-145 (Nachtrag 11.12.2026, Ergänzung): die Form der KI-Grundmenge nach `links_target` der geöffneten Datei.
+    if let Some(file) = file {
+        if let Some(tab) = tabs.iter_mut().find(|t| t.id == ai_decisions::ID) {
+            tab.population = ai_decisions::population(file.conn());
+        }
+    }
+    tabs
 }
 fn configure_sources(
     cfg: &os_model::CrawlConfig,
