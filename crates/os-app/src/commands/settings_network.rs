@@ -84,24 +84,43 @@ pub fn collect_notices(app: &App, parts: &mut crate::events::TickParts) {
         if let Some(engine) = session.engine {
             if let Ok(handle) = engine.handle.try_lock() {
                 if let Some(handle) = handle.as_ref() {
-                    for message in handle.take_network_notices() {
-                        parts.notices.push(crate::dto::Notice {
-                            level: crate::dto::NoticeLevel::Warning,
-                            code: if message.starts_with("Crawl-delay") {
-                                "crawl-delay-capped"
-                            } else {
-                                "network-throttled"
-                            }
-                            .into(),
-                            args: std::collections::BTreeMap::from([(
-                                "message".into(),
-                                message.into(),
-                            )]),
-                        });
+                    for notice in handle.take_network_notices() {
+                        parts.notices.push(network_notice(notice));
                     }
                 }
             }
         }
+    }
+}
+
+/// CRAWL-146 (Nachtrag 11.12.2026): Beginn und Ende der Drosselung je Host als `crawl-throttled` bzw.
+/// `crawl-throttle-cleared` mit dem Argument `host`; die Oberfläche zeigt sie in der Statusleiste, nicht als Dialog.
+fn network_notice(notice: os_engine::host_pace::NetworkNotice) -> crate::dto::Notice {
+    use os_engine::host_pace::NetworkNotice;
+    let (level, code, key, value) = match notice {
+        NetworkNotice::CrawlDelayCapped { host } => (
+            crate::dto::NoticeLevel::Warning,
+            "crawl-delay-capped",
+            "message",
+            format!("Crawl-delay auf 60 s begrenzt: {host}"),
+        ),
+        NetworkNotice::Throttled { host } => (
+            crate::dto::NoticeLevel::Warning,
+            "crawl-throttled",
+            "host",
+            host,
+        ),
+        NetworkNotice::ThrottleCleared { host } => (
+            crate::dto::NoticeLevel::Info,
+            "crawl-throttle-cleared",
+            "host",
+            host,
+        ),
+    };
+    crate::dto::Notice {
+        level,
+        code: code.into(),
+        args: std::collections::BTreeMap::from([(key.into(), value.into())]),
     }
 }
 
