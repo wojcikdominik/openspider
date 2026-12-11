@@ -18,6 +18,7 @@ import { useTabs } from "../../state/tabs";
 import { flushUiState } from "../../state/uistate";
 import { useSegments } from "../table-advanced/stores";
 import { useSidebarNavigation } from "../sidebar/frame/state";
+import { navigateToTable } from "../sidebar/site-structure/navigate";
 import { UpperTable } from "./UpperTable";
 import { fixtureTabs, tableFixture } from "./fixtures/core";
 
@@ -145,4 +146,39 @@ it("a target requested before the table mounts is applied when it mounts, and no
   await screen.findByTestId("grid");
   await waitFor(() => expect(fx.core.calls.filter(c => c.cmd === "view.open").at(-1)?.args).toMatchObject({ spec: { tab: "Internal", filter: "All" } }));
   expect(useTabs.getState().active).toBe("Internal");
+});
+
+// spec: UI-060 (Ergänzung 11.12.2026: Klick bei offener Ansicht „Übersicht“ wirkt sofort)
+it("with „Übersicht“ open a sidebar click shows the table at once with tab, filter and search; afterwards another group shows its own tab", async () => {
+  release();
+  fx.core.handlers.set("sidebar.overview", () => overview());
+  fx.core.handlers.set("sidebar.issues", () => overviewFixture.issues);
+  act(() => useTabs.getState().showOverview());
+  render(<Providers><UpperTable /></Providers>);
+  expect(screen.queryByTestId("grid")).toBeNull();
+  // A click with its own search (e.g. Site Structure, diagram) on a „Technik“ tab.
+  act(() => navigateToTable("AMP", "Client Error (4xx)", { kind: "simple", text: "missing" }));
+  expect(useTabs.getState()).toMatchObject({ view: "tabs", active: "AMP" });
+  await screen.findByTestId("grid");
+  await waitFor(() => expect(fx.core.calls.filter(c => c.cmd === "view.open").at(-1)?.args).toMatchObject({ spec: { tab: "AMP", filter: "Client Error (4xx)", search: { kind: "simple", text: "missing" } } }));
+  expect(screen.getByRole("searchbox", { name: "Search Address" })).toHaveValue("missing");
+  // Then „Übersicht“ and another group: its tab, not the earlier click's.
+  act(() => useTabs.getState().showOverview());
+  await waitFor(() => expect(screen.queryByTestId("grid")).toBeNull());
+  act(() => useTabs.getState().selectGroup("urls"));
+  await screen.findByTestId("grid");
+  await waitFor(() => expect(fx.core.calls.filter(c => c.cmd === "view.open").at(-1)?.args).toMatchObject({ spec: { tab: "Internal" } }));
+  expect(useTabs.getState().active).toBe("Internal");
+  // The same with a plain filter click (Overview, Issues).
+  act(() => useTabs.getState().showOverview());
+  await waitFor(() => expect(screen.queryByTestId("grid")).toBeNull());
+  act(() => useSidebarNavigation.getState().navigate("External", "Client Error (4xx)"));
+  await screen.findByTestId("grid");
+  await waitFor(() => expect(fx.core.calls.filter(c => c.cmd === "view.open").at(-1)?.args).toMatchObject({ spec: { tab: "External", filter: "Client Error (4xx)" } }));
+  act(() => useTabs.getState().showOverview());
+  await waitFor(() => expect(screen.queryByTestId("grid")).toBeNull());
+  act(() => useTabs.getState().selectGroup("technical"));
+  await screen.findByTestId("grid");
+  await waitFor(() => expect(fx.core.calls.filter(c => c.cmd === "view.open").at(-1)?.args).toMatchObject({ spec: { tab: "AMP" } }));
+  expect(useTabs.getState().active).toBe("AMP");
 });
