@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 
 use os_analyze::defs::ColumnKind;
-use os_analyze::tabs::ai_decisions::{self, Kind, Question, POPULATION};
+use os_analyze::tabs::ai_decisions::{self, Kind, Question};
 use os_model::{CrawlConfig, Value};
 use os_store::CrawlFile;
 
@@ -115,9 +115,11 @@ pub fn long_rows(
         return Ok(Vec::new());
     }
     let conn = file.conn();
+    // 05 UI-145: Form der Grundmenge nach `links_target` der Datei.
+    let population = ai_decisions::population(conn);
     let urls: Vec<(i64, String)> = conn
         .prepare(&format!(
-            "SELECT u.id, u.address FROM urls u WHERE {POPULATION} ORDER BY u.id"
+            "SELECT u.id, u.address FROM urls u WHERE {population} ORDER BY u.id"
         ))
         .and_then(|mut s| {
             let rows = s

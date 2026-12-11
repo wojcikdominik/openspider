@@ -359,7 +359,7 @@ fn the_plan_check_catches_the_old_ai_decisions_population() {
     );
     let new_sql = format!(
         "SELECT COUNT(*) FROM urls u WHERE {}",
-        tabs::ai_decisions::POPULATION
+        tabs::ai_decisions::POPULATION_WITHOUT_LINK_INDEX
     );
     let new = explain(file.conn(), &new_sql, &[]);
     assert_eq!(
@@ -434,7 +434,16 @@ fn counts_of_all_tabs_and_filters_are_the_same_with_and_without_the_link_index()
             .collect();
         expected.insert(EXPECTED_ORPHAN.into());
         assert_eq!(old, expected, "Grundmenge vor dem Nachtrag");
-        assert_eq!(ids(file.conn(), tabs::ai_decisions::POPULATION), old);
+        assert_eq!(
+            ids(file.conn(), tabs::ai_decisions::population(file.conn())),
+            old
+        );
+        for form in [
+            tabs::ai_decisions::POPULATION_WITH_LINK_INDEX,
+            tabs::ai_decisions::POPULATION_WITHOUT_LINK_INDEX,
+        ] {
+            assert_eq!(ids(file.conn(), form), old, "{form}");
+        }
         assert_eq!(rows_with_index, old);
         let all = |counts: &[(String, String, Option<u64>)]| {
             counts
@@ -450,7 +459,12 @@ fn counts_of_all_tabs_and_filters_are_the_same_with_and_without_the_link_index()
             with_index,
             "parity_filters = {parity}"
         );
-        assert_eq!(ids(file.conn(), tabs::ai_decisions::POPULATION), old);
+        for form in [
+            tabs::ai_decisions::POPULATION_WITH_LINK_INDEX,
+            tabs::ai_decisions::POPULATION_WITHOUT_LINK_INDEX,
+        ] {
+            assert_eq!(ids(file.conn(), form), old, "{form}");
+        }
         assert_eq!(ids(file.conn(), OLD_AI_DECISIONS_POPULATION), old);
         assert_eq!(ai_decisions_rows(&file, &cfg), old);
     }
@@ -517,4 +531,106 @@ fn the_rewritten_predicates_select_the_same_urls_as_before_also_negated() {
         let mobile = new.replace("e.source = 'psi'", "e.source='psi'");
         assert!(sql.contains(new) || sql.contains(&mobile), "{new}");
     }
+}
+
+/// Name des durchlaufenen Objekts ist `links` (Alias `l`), als Tabelle oder über einen Index.
+fn scans_links(detail: &str) -> bool {
+    scanned(detail) == Some("l")
+}
+
+// spec: UI-145
+// spec: AI-039
+#[test]
+fn ai_decisions_searches_per_url_with_the_link_index_and_passes_links_at_most_once_without() {
+    let cfg = config(true);
+    let mut urls = Vec::new();
+    for with_index in [true, false] {
+        let (_dir, file) = fixture(&cfg);
+        if !with_index {
+            without_link_index(&file);
+        }
+        let registry = tabs::configured_for_file(&cfg, &file);
+        let tab = registry
+            .iter()
+            .find(|t| t.id == tabs::ai_decisions::ID)
+            .unwrap();
+        assert_eq!(
+            tab.population,
+            if with_index {
+                tabs::ai_decisions::POPULATION_WITH_LINK_INDEX
+            } else {
+                tabs::ai_decisions::POPULATION_WITHOUT_LINK_INDEX
+            },
+            "Form nach links_target der Datei (mit Index: {with_index})"
+        );
+        let mut checked = 0;
+        for filter in &tab.filters {
+            let built = build(&registry, &ViewQuery::new(tab.id, filter.id), &cfg).unwrap();
+            let counted = sum_query(
+                &built.plan.population_sql,
+                std::slice::from_ref(&built.plan.filter_sql),
+                built.plan.params.clone(),
+            );
+            let where_view = super::super::build::where_sql(&built.plan);
+            let queries = [
+                ("Zählung", counted.sql.clone()),
+                ("Zählung je URL", counted.members.clone()),
+                (
+                    "Tabelle: Summe",
+                    format!("SELECT COUNT(*) FROM {URLS_FROM} WHERE {where_view}"),
+                ),
+                (
+                    "Tabelle: Seite",
+                    format!(
+                        "SELECT u.id FROM {URLS_FROM} WHERE {where_view} {} LIMIT 501 OFFSET 0",
+                        built.plan.order_by
+                    ),
+                ),
+            ];
+            for (kind, sql) in queries {
+                let plan = explain(file.conn(), &sql, &built.plan.params);
+                let text = render(&plan);
+                let passes = plan.iter().filter(|(_, _, d)| scans_links(d)).count();
+                if with_index {
+                    assert_eq!(
+                        passes, 0,
+                        "{}:{} [{kind}] mit Index: {text}",
+                        tab.id, filter.id
+                    );
+                    assert!(
+                        plan.iter().any(|(_, _, d)| d.starts_with("SEARCH l")
+                            && d.contains("INDEX links_target")),
+                        "{}:{} [{kind}] Suche je URL über links_target: {text}",
+                        tab.id,
+                        filter.id
+                    );
+                } else {
+                    assert!(
+                        passes <= 1,
+                        "{}:{} [{kind}] ohne Index: {text}",
+                        tab.id,
+                        filter.id
+                    );
+                    let tables = FileTables::new(file.conn(), &sql);
+                    assert_eq!(
+                        repeated_full_scan(&plan, &tables),
+                        None,
+                        "{}:{} [{kind}] ohne Index: {text}",
+                        tab.id,
+                        filter.id
+                    );
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked >= 4 * 10, "alle Filter des Tabs: {checked}");
+        urls.push(ai_decisions_rows(&file, &cfg));
+    }
+    assert_eq!(urls[0], urls[1], "dieselben URLs mit und ohne links_target");
+    let mut expected: BTreeSet<String> = EXPECTED_AI_DECISIONS
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    expected.insert(EXPECTED_ORPHAN.into());
+    assert_eq!(urls[0], expected);
 }
