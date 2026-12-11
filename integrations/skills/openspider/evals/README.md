@@ -1,6 +1,6 @@
 # Optional agent evaluation (AGENT-041)
 
-`tasks.json` contains twelve tasks with fixture, prompt, relevant tools and observable
+`tasks.json` contains fourteen tasks with fixture, prompt, relevant tools and observable
 criteria. This is an optional behavioral evaluation, separate from the deterministic
 format/install/protocol gates. Do not count a protocol smoke as agent success.
 
