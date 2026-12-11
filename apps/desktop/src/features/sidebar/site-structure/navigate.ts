@@ -1,5 +1,5 @@
 import type { SearchSpec } from "../../../ipc/gen/SearchSpec";
-import { useSidebarNavigation, type TableNavigation } from "../frame/state";
+import { showTargetTab, useSidebarNavigation, type TableNavigation } from "../frame/state";
 
 /**
  * Sets tab, filter and search of the upper table. `navigate()` of the frame carries no search, so the snapshot is
@@ -14,6 +14,8 @@ export function navigateToTable(tab: string, filter: string, search: SearchSpec,
     revision: (store.getState().target?.revision ?? 0) + 1,
   };
   store.setState({ target });
+  // UI-060: with „Übersicht“ open the click shows the tabs at once (see `showTargetTab`).
+  showTargetTab(tab, filter);
   document.dispatchEvent(new CustomEvent("os:table-navigate", { detail: target }));
   const host = document.querySelector<HTMLElement>('[data-region="table"]');
   host?.scrollTo?.({ top: 0 });

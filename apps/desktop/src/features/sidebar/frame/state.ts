@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ScopeArgs } from "../../../ipc/gen/ScopeArgs";
 import type { ViewSpec } from "../../../ipc/gen/ViewSpec";
+import { useTabs } from "../../../state/tabs";
 
 export interface TableNavigation {
   spec: Extract<ViewSpec, { kind: "tab" }>;
@@ -23,6 +24,17 @@ export function claimNavigation(target: TableNavigation): boolean {
   return true;
 }
 
+/**
+ * UI-060 (Nachtrag 11.12.2026, Ergänzung „Klick bei offener Ansicht Übersicht“): a click on a counting row of the sidebar
+ * takes effect at once. With the view „Übersicht“ open, the main view changes to the tabs with the target's tab and filter;
+ * the table mounting there applies the target (search, segment, scroll). No target is left waiting to override a later
+ * choice of the user. In the tabs view nothing changes here: the mounted table applies the target itself.
+ */
+export function showTargetTab(tab: string, filter: string): void {
+  const tabs = useTabs.getState();
+  if (tabs.view === "overview") tabs.select(tab, filter);
+}
+
 /** Shared navigation contract: the table consumes this snapshot, including navigation before it mounts. */
 export const useSidebarNavigation = create<{
   scope: ScopeArgs;
@@ -35,7 +47,10 @@ export const useSidebarNavigation = create<{
   setScope(scope) {
     const target = get().target;
     set({ scope });
-    if (target) get().navigate(target.spec.tab, target.spec.filter);
+    // A segment choice repeats the last target in the new range for the table on screen. It does not change the view by
+    // itself (UI-060): with „Übersicht“ open there is no table, and a repeated target would only wait there (and later
+    // override the user's choice), so the scope alone changes.
+    if (target && useTabs.getState().view !== "overview") get().navigate(target.spec.tab, target.spec.filter);
   },
   navigate(tab, filter, focus = false) {
     const target: TableNavigation = {
@@ -45,6 +60,7 @@ export const useSidebarNavigation = create<{
       revision: (get().target?.revision ?? 0) + 1,
     };
     set({ target });
+    showTargetTab(tab, filter);
     document.dispatchEvent(new CustomEvent("os:table-navigate", { detail: target }));
     const host = document.querySelector<HTMLElement>('[data-region="table"]');
     host?.scrollTo?.({ top: 0 });

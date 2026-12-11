@@ -114,3 +114,19 @@ test("with the shared count at hand the active chip carries its count from the f
   expect(texts.length).toBeGreaterThan(0);
   expect(texts.filter(text => text !== "All (3)")).toEqual([]);
 });
+
+// spec: UI-060 (Ergänzung 11.12.2026: Klick bei offener Ansicht „Übersicht“ wirkt sofort)
+test("with „Overview“ open a click on an Overview filter row shows the tabs at once; then Overview → another group shows that group's tab", async ({ page }) => {
+  await group(page, "overview").click();
+  await expect(page.locator("[data-dashboard]")).toBeVisible();
+  await overviewRow(page, "AMP", /Client Error/).getByRole("cell").first().click();
+  await expect(page.locator("[data-dashboard]")).toHaveCount(0);
+  await expect(topTab(page, "AMP")).toHaveAttribute("aria-selected", "true");
+  await expect(activeChip(page)).toHaveText(/^Client Error \(4xx\)/i);
+  await group(page, "overview").click();
+  await expect(page.locator("[data-dashboard]")).toBeVisible();
+  await group(page, "urls").click();
+  await expect(topTab(page, "Internal")).toHaveAttribute("aria-selected", "true");
+  await expect(topTab(page, "AMP")).toHaveCount(0);
+  await expect(activeChip(page)).toHaveText(/^All/);
+});
