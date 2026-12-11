@@ -390,12 +390,20 @@ fn status_sql() -> String {
     )
 }
 
-/// `PSI Error`: Code und Meldung; ein erschöpftes Kontingent aus der Warteschlange erhält den Präfix `Quota exceeded:`.
+/// `PSI Error`: Code und Meldung des jüngsten Abruffehlers; ein erschöpftes Kontingent aus der Warteschlange erhält den
+/// Präfix `Quota exceeded:`.
+///
+/// UI-145 (Nachtrag 11.12.2026): Auf `api_errors.url` gibt es keinen Index; ein korreliertes `… WHERE e.url = u.url
+/// ORDER BY e.id DESC LIMIT 1` liefe je Zeile ganz über `api_errors`. Der jüngste Fehler je URL steht deshalb in einem
+/// unkorrelierten, einmal je Abfrage materialisierten Ausdruck (`MAX(e.id)` wählt die übrigen Spalten derselben Zeile),
+/// den SQLite je Zeile über einen automatischen Index nachschlägt.
 fn error_sql() -> String {
     format!(
-        "CASE WHEN {HAS_ERROR} THEN (SELECT CASE WHEN e.message LIKE 'Quota exceeded%' AND e.message NOT LIKE 'Quota exceeded:%' \
+        "CASE WHEN {HAS_ERROR} THEN (WITH psi_latest(url, id, text) AS MATERIALIZED (SELECT e.url, MAX(e.id), \
+         CASE WHEN e.message LIKE 'Quota exceeded%' AND e.message NOT LIKE 'Quota exceeded:%' \
          THEN 'Quota exceeded: Tageskontingent erschöpft' ELSE TRIM(COALESCE(e.code, '') || ' ' || e.message) END \
-         FROM api_errors e WHERE e.source = 'psi' AND e.url = u.url ORDER BY e.id DESC LIMIT 1) ELSE {} END",
+         FROM api_errors e WHERE e.source = 'psi' AND e.url IS NOT NULL GROUP BY e.url) \
+         SELECT psi_latest.text FROM psi_latest WHERE psi_latest.url = u.url) ELSE {} END",
         stored("PSI Error", true)
     )
 }

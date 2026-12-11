@@ -247,6 +247,15 @@ fn repeated_full_scan(plan: &[(i64, i64, String)], tables: &FileTables) -> Optio
             if parent == 0 {
                 return false;
             }
+            // Ein unkorrelierter `WITH … AS MATERIALIZED` wird einmal je Abfrage gefüllt (SQLite: `Once`), auch unterhalb
+            // einer korrelierten Unterabfrage; je Zeile folgt nur die Suche im Ergebnis. Für die PSI-Fehlerspalte zeigt
+            // `psi_error_column_*` das zusätzlich an der Zahl der Durchlaufschritte.
+            if plan
+                .iter()
+                .any(|(i, _, d)| *i == parent && d.starts_with("MATERIALIZE "))
+            {
+                return false;
+            }
             if plan
                 .iter()
                 .any(|(i, _, d)| *i == parent && d.starts_with("CORRELATED"))
@@ -633,4 +642,222 @@ fn ai_decisions_searches_per_url_with_the_link_index_and_passes_links_at_most_on
         .collect();
     expected.insert(EXPECTED_ORPHAN.into());
     assert_eq!(urls[0], expected);
+}
+
+// spec: UI-145
+// spec: UI-018
+#[test]
+fn no_table_view_of_any_tab_or_filter_scans_a_table_per_row_without_the_link_index() {
+    let mut checked = 0;
+    for parity in [true, false] {
+        let cfg = config(parity);
+        let (_dir, file) = fixture(&cfg);
+        without_link_index(&file);
+        let registry = tabs::configured_for_file(&cfg, &file);
+        let mut failures = Vec::new();
+        for tab in &registry {
+            for filter in &tab.filters {
+                let mut q = ViewQuery::new(tab.id, filter.id);
+                q.columns = crate::views::ColumnSelection::All;
+                let built = build(&registry, &q, &cfg)
+                    .unwrap_or_else(|e| panic!("{}:{}: {e:?}", tab.id, filter.id));
+                for (kind, sql) in super::super::exec::view_sqls(file.conn(), &built).unwrap() {
+                    let plan = explain(file.conn(), &sql, &built.plan.params);
+                    let tables = FileTables::new(file.conn(), &sql);
+                    if let Some(scan) = repeated_full_scan(&plan, &tables) {
+                        failures.push(format!(
+                            "{}:{} [{kind}]: {scan} | {}",
+                            tab.id,
+                            filter.id,
+                            render(&plan)
+                        ));
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Tabellen-View durchläuft ohne links_target eine Tabelle je Zeile (parity_filters = {parity}):\n{}",
+            failures.join("\n")
+        );
+    }
+    assert!(
+        checked > 800,
+        "Summe und Seite aller Filter aller Tabs geprüft: {checked}"
+    );
+}
+
+/// Spalte „PSI Error“ der Tabs PageSpeed und Mobile vor dieser Änderung (Wortlaut aus `tabs/pagespeed.rs` und
+/// `tabs/mobile.rs` auf main `533e280f`): je Zeile ein korrelierter Lauf über `api_errors`.
+const OLD_PSI_ERROR: [(&str, &str); 2] = [
+    (
+        "PageSpeed",
+        "CASE WHEN EXISTS (SELECT 1 FROM api_errors e WHERE e.source = 'psi' AND e.url = u.url) THEN \
+         (SELECT CASE WHEN e.message LIKE 'Quota exceeded%' AND e.message NOT LIKE 'Quota exceeded:%' \
+         THEN 'Quota exceeded: Tageskontingent erschöpft' ELSE TRIM(COALESCE(e.code, '') || ' ' || e.message) END \
+         FROM api_errors e WHERE e.source = 'psi' AND e.url = u.url ORDER BY e.id DESC LIMIT 1) \
+         ELSE (SELECT a.v_text FROM api_values a WHERE a.url_id = u.id AND a.source = 'psi' AND a.metric = 'PSI Error' \
+         AND a.level = 'url') END",
+    ),
+    (
+        "Mobile",
+        "CASE WHEN EXISTS (SELECT 1 FROM api_errors e WHERE e.source='psi' AND e.url=u.url) THEN \
+         (SELECT TRIM(COALESCE(e.code,'') || ' ' || e.message) FROM api_errors e WHERE e.source='psi' AND e.url=u.url \
+         ORDER BY e.id DESC LIMIT 1) \
+         ELSE (SELECT a.v_text FROM api_values a WHERE a.url_id=u.id AND a.source='psi' AND a.metric='PSI Error' \
+         AND a.level='url') END",
+    ),
+];
+
+/// PSI-Fehler: mehrere je URL (der jüngste gewinnt, auch vor jüngeren Fehlern anderer Quellen), erschöpftes
+/// Kontingent, leerer Code, nur fremde Fehler, ein gespeicherter Fehler ohne Eintrag in `api_errors`; dazu 100 URLs
+/// mit je drei PSI-Fehlern für die Zahl der Durchlaufschritte.
+const PSI_ERRORS: &str = "
+INSERT INTO api_errors(id,source,url,code,message,at) VALUES
+(10,'psi','https://site.test/','500','Alt','2026-12-11T09:00:00Z'),
+(11,'majestic','https://site.test/','401','Fremd','2026-12-11T09:00:01Z'),
+(12,'psi','https://site.test/','429','Quota exceeded for quota metric','2026-12-11T09:00:02Z'),
+(13,'majestic','https://site.test/','402','Fremd neuer','2026-12-11T09:00:03Z'),
+(14,'psi','https://site.test/blog/a','503','Neuer Fehler','2026-12-11T09:00:04Z'),
+(15,'psi','https://site.test/old','','Ohne Code','2026-12-11T09:00:05Z'),
+(16,'majestic','https://site.test/missing','500','Nur fremd','2026-12-11T09:00:06Z');
+INSERT INTO api_values(url_id,source,metric,level,v_text,fetched_at)
+SELECT id,'psi','PSI Error','url','Gespeichert','2026-12-11T09:00:07Z' FROM urls WHERE url='https://site.test/noindex';
+WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 199)
+INSERT INTO urls(id,url,address,origin,is_internal,in_tables,state,discovered_via,folder_depth,url_length,content_class,status_code,status)
+SELECT i,'https://site.test/psi/' || i,'https://site.test/psi/' || i,'https://site.test',1,1,'done','link',1,30,'HTML',200,'OK' FROM n;
+WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 399)
+INSERT INTO api_errors(id,source,url,code,message,at)
+SELECT i,'psi','https://site.test/psi/' || (100 + i % 100),'500','Fehler ' || i,'2026-12-11T10:00:00Z' FROM n;
+";
+
+fn psi_column(registry: &[TabDef], tab: &str) -> &'static str {
+    let tab = registry.iter().find(|t| t.id == tab).unwrap();
+    let column = tab
+        .columns
+        .iter()
+        .find(|c| c.key == "PSI Error")
+        .unwrap_or_else(|| panic!("{}: Spalte PSI Error", tab.id));
+    match column.sql {
+        crate::defs::ColumnSql::Expr(e) => e,
+        _ => panic!("PSI Error ist ein Ausdruck"),
+    }
+}
+
+/// Werte je URL, Reihenfolge nach der Spalte und Durchlaufschritte eines Spaltenausdrucks.
+type PsiValues = (Vec<(i64, Option<String>)>, Vec<i64>, u64);
+
+fn psi_values(conn: &rusqlite::Connection, expr: &str) -> PsiValues {
+    let mut stmt = conn
+        .prepare(&format!("SELECT u.id, ({expr}) FROM urls u ORDER BY u.id"))
+        .unwrap();
+    let values = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let steps = stmt.get_status(rusqlite::StatementStatus::FullscanStep) as u64;
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT u.id FROM urls u ORDER BY ({expr}) DESC, u.id"
+        ))
+        .unwrap();
+    let order = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    (values, order, steps)
+}
+
+// spec: UI-145
+// spec: INTEG-143
+#[test]
+fn psi_error_column_shows_the_latest_psi_error_as_before_without_a_pass_over_api_errors_per_row() {
+    let cfg = config(true);
+    let (_dir, file) = fixture(&cfg);
+    without_link_index(&file);
+    file.conn().execute_batch(PSI_ERRORS).unwrap();
+    let registry = tabs::configured_for_file(&cfg, &file);
+    let id = |url: &str| -> i64 {
+        file.conn()
+            .query_row("SELECT id FROM urls WHERE url = ?1", [url], |r| r.get(0))
+            .unwrap()
+    };
+    let value = |values: &[(i64, Option<String>)], url: &str| {
+        let id = id(url);
+        values.iter().find(|(i, _)| *i == id).unwrap().1.clone()
+    };
+    for (tab, old) in OLD_PSI_ERROR {
+        let new = psi_column(&registry, tab);
+        let (old_values, old_order, old_steps) = psi_values(file.conn(), old);
+        let (new_values, new_order, new_steps) = psi_values(file.conn(), new);
+        assert_eq!(new_values, old_values, "{tab}: Werte je URL");
+        assert_eq!(new_order, old_order, "{tab}: Sortierung über die Spalte");
+        let root = value(&new_values, "https://site.test/");
+        if tab == "PageSpeed" {
+            assert_eq!(
+                root.as_deref(),
+                Some("Quota exceeded: Tageskontingent erschöpft")
+            );
+        } else {
+            assert_eq!(root.as_deref(), Some("429 Quota exceeded for quota metric"));
+        }
+        assert_eq!(
+            value(&new_values, "https://site.test/blog/a").as_deref(),
+            Some("503 Neuer Fehler")
+        );
+        assert_eq!(
+            value(&new_values, "https://site.test/old").as_deref(),
+            Some("Ohne Code")
+        );
+        assert_eq!(value(&new_values, "https://site.test/missing"), None);
+        assert_eq!(
+            value(&new_values, "https://site.test/noindex").as_deref(),
+            Some("Gespeichert")
+        );
+        assert_eq!(
+            value(&new_values, "https://site.test/psi/150").as_deref(),
+            Some("500 Fehler 350")
+        );
+
+        // Plan: früher je Zeile ein Lauf über `api_errors`, jetzt nicht mehr.
+        let sql = format!("SELECT u.id, ({new}) FROM urls u");
+        let tables = FileTables::new(file.conn(), &sql);
+        let plan = explain(file.conn(), &sql, &[]);
+        assert_eq!(
+            repeated_full_scan(&plan, &tables),
+            None,
+            "{tab}: {}",
+            render(&plan)
+        );
+        let sql_old = format!("SELECT u.id, ({old}) FROM urls u");
+        let plan_old = explain(file.conn(), &sql_old, &[]);
+        assert_eq!(
+            repeated_full_scan(&plan_old, &FileTables::new(file.conn(), &sql_old)).as_deref(),
+            Some("SCAN e"),
+            "{tab} vorher: {}",
+            render(&plan_old)
+        );
+
+        // Ausführung: eine feste Zahl von Durchläufen (Menge der Fehler-URLs, jüngster Fehler je URL, Suche im
+        // Ergebnis), nicht je Zeile.
+        let (urls, errors): (u64, u64) = file
+            .conn()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM urls), (SELECT COUNT(*) FROM api_errors)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert!(
+            new_steps <= urls + 3 * errors,
+            "{tab}: {new_steps} Schritte bei {urls} URLs und {errors} Fehlern"
+        );
+        assert!(
+            old_steps > 10 * new_steps,
+            "{tab}: vorher {old_steps}, jetzt {new_steps}"
+        );
+    }
 }
