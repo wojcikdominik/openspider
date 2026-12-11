@@ -34,11 +34,17 @@ pub const ID: &str = "AI Decisions";
 /// Grundmenge G seitenbezogener KI-Aufgaben (08 Konventionen): interne Seiten-URLs mit Antwort, ohne Ressourcen (robots.txt
 /// und URLs, auf die nur Ressourcenverweise zeigen) – dieselbe Bedingung wie die Eingabefelder der KI-Warteschlange
 /// (`os_engine::ai_input::load_pages`).
+///
+/// „Nur Ressourcenverweise“ (mindestens ein Verweis vom Typ Image/CSS/JavaScript/Media, keiner eines anderen Typs) ist
+/// eine unkorrelierte Gruppierung über `links` (05 UI-145, Nachtrag 11.12.2026): Während eines laufenden oder pausierten
+/// Crawls fehlt der Index `links_target` (K-74); ein korreliertes `EXISTS … l.target_id = u.id` liefe dann je URL einmal
+/// ganz über `links`. Die Gruppierung läuft höchstens einmal je Abfrage über `links` (mit Index über den Index) und
+/// liefert dieselbe Menge: Jede Gruppe hat mindestens einen Verweis, `link_type` ist `NOT NULL`, und `MAX(…) = 0` heißt
+/// „kein Verweis eines anderen Typs“.
 pub const POPULATION: &str = "u.is_internal = 1 AND u.status_code IS NOT NULL \
      AND u.discovered_via <> 'robots_txt' \
-     AND NOT (EXISTS (SELECT 1 FROM links l WHERE l.target_id = u.id AND l.link_type IN ('Image','CSS','JavaScript','Media')) \
-          AND NOT EXISTS (SELECT 1 FROM links l WHERE l.target_id = u.id \
-                          AND l.link_type NOT IN ('Image','CSS','JavaScript','Media'))) \
+     AND u.id NOT IN (SELECT l.target_id FROM links l WHERE l.target_id IS NOT NULL GROUP BY l.target_id \
+                      HAVING MAX(l.link_type NOT IN ('Image','CSS','JavaScript','Media')) = 0) \
      AND NOT EXISTS (SELECT 1 FROM image_instances i WHERE i.image_id = u.id)";
 
 /// Statuswerte mit Ergebnis (AI-036).

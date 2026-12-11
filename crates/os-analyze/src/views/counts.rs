@@ -64,8 +64,7 @@ fn plan_tab<'a>(
     let states: Vec<FilterState> =
         filter_states_for_file(&tab.filters, tab, file, cfg, cfg_json, analysis)?;
     // Ein Plan je zählbarem Filter; Population und Parameter sind für den ganzen Tab gleich.
-    let mut sums: Vec<String> = Vec::new();
-    let mut flags: Vec<String> = Vec::new();
+    let mut predicates: Vec<String> = Vec::new();
     let mut slots: Vec<Option<usize>> = Vec::new();
     let mut population = None;
     let mut params = Vec::new();
@@ -79,41 +78,50 @@ fn plan_tab<'a>(
         if params.is_empty() {
             params = built.plan.params.clone();
         }
-        slots.push(Some(sums.len()));
-        sums.push(format!(
-            "COALESCE(SUM(CASE WHEN {} THEN 1 ELSE 0 END), 0)",
-            built.plan.filter_sql
-        ));
-        flags.push(format!(
-            "CASE WHEN {} THEN 1 ELSE 0 END",
-            built.plan.filter_sql
-        ));
+        slots.push(Some(predicates.len()));
+        predicates.push(built.plan.filter_sql);
     }
-    let query = population.map(|population| {
-        let sums = sums.join(", ");
-        // UI-145: the counter join costs a primary-key probe per URL; only tabs whose
-        // population or filters read `c` need it (conservative textual test).
-        let from = if sums.contains("c.") || population.contains("c.") {
-            URLS_FROM
-        } else {
-            "urls u"
-        };
-        SumQuery {
-            sql: format!("SELECT {sums} FROM {from} WHERE {population}"),
-            // UI-145 incremental path: the same predicates, evaluated only for the given rows.
-            members: format!(
-                "SELECT u.id, {} FROM {from} WHERE u.id IN (SELECT value FROM json_each(:os_member_ids)) AND {population}",
-                flags.join(", ")
-            ),
-            params,
-        }
-    });
+    let query = population.map(|population| sum_query(&population, &predicates, params));
     Ok(TabPlan {
         tab,
         states,
         slots,
         query,
     })
+}
+
+/// The counting SQL of one tab: one `SUM(CASE …)` per filter predicate over the population, and the
+/// same predicates per given row (UI-145 incremental path).
+fn sum_query(
+    population: &str,
+    predicates: &[String],
+    params: Vec<(String, os_model::Value)>,
+) -> SumQuery {
+    let sums = predicates
+        .iter()
+        .map(|p| format!("COALESCE(SUM(CASE WHEN {p} THEN 1 ELSE 0 END), 0)"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let flags = predicates
+        .iter()
+        .map(|p| format!("CASE WHEN {p} THEN 1 ELSE 0 END"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // UI-145: the counter join costs a primary-key probe per URL; only tabs whose
+    // population or filters read `c` need it (conservative textual test).
+    let from = if sums.contains("c.") || population.contains("c.") {
+        URLS_FROM
+    } else {
+        "urls u"
+    };
+    SumQuery {
+        sql: format!("SELECT {sums} FROM {from} WHERE {population}"),
+        // UI-145 incremental path: the same predicates, evaluated only for the given rows.
+        members: format!(
+            "SELECT u.id, {flags} FROM {from} WHERE u.id IN (SELECT value FROM json_each(:os_member_ids)) AND {population}"
+        ),
+        params,
+    }
 }
 
 fn run_sums(conn: &rusqlite::Connection, query: Option<&SumQuery>) -> Result<Vec<i64>, ViewError> {
@@ -367,3 +375,7 @@ pub(super) fn members_in(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "ui145_count_plans_tests.rs"]
+mod ui145_count_plans_tests;
