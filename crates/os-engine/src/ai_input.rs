@@ -192,19 +192,40 @@ struct UrlRow {
     word_count: Option<u64>,
 }
 
-fn url_rows(file: &CrawlFile) -> Result<Vec<UrlRow>, StoreError> {
-    let mut stmt = file.conn().prepare(
-        // Ressourcen gehören nicht zu G: robots.txt sowie URLs, auf die nur Ressourcenverweise zeigen (Bild, CSS,
-        // JavaScript, Medien) – wie `Purpose::Resource` während des Crawls.
+/// Grundmenge G mit Index `links_target` (fertiger Crawl): Suche je URL über den Index. Ressourcen gehören nicht zu G:
+/// robots.txt sowie URLs, auf die nur Ressourcenverweise zeigen (Bild, CSS, JavaScript, Medien) – wie
+/// `Purpose::Resource` während des Crawls. Gleich der Grundmenge des Tabs „AI Decisions“ (os-analyze).
+const PAGES_WITH_LINK_INDEX: &str = "u.is_internal = 1 AND u.status_code IS NOT NULL \
+     AND u.discovered_via <> 'robots_txt' \
+     AND NOT (EXISTS (SELECT 1 FROM links l WHERE l.target_id = u.id AND l.link_type IN ('Image','CSS','JavaScript','Media')) \
+          AND NOT EXISTS (SELECT 1 FROM links l WHERE l.target_id = u.id \
+                          AND l.link_type NOT IN ('Image','CSS','JavaScript','Media'))) \
+     AND NOT EXISTS (SELECT 1 FROM image_instances i WHERE i.image_id = u.id)";
+
+/// Dieselbe Menge ohne `links_target` (pausierter Crawl beim Fortsetzen, K-74; 05 UI-145, Nachtrag 11.12.2026 mit
+/// Ergänzung): „nur Ressourcenverweise“ als unkorrelierte Gruppierung, höchstens ein Durchlauf über `links` je Abfrage
+/// statt eines Laufs je URL. Jede Gruppe hat mindestens einen Verweis, `link_type` ist `NOT NULL`.
+const PAGES_WITHOUT_LINK_INDEX: &str = "u.is_internal = 1 AND u.status_code IS NOT NULL \
+     AND u.discovered_via <> 'robots_txt' \
+     AND u.id NOT IN (SELECT l.target_id FROM links l WHERE l.target_id IS NOT NULL GROUP BY l.target_id \
+                      HAVING MAX(l.link_type NOT IN ('Image','CSS','JavaScript','Media')) = 0) \
+     AND NOT EXISTS (SELECT 1 FROM image_instances i WHERE i.image_id = u.id)";
+
+/// Abfrage der Seiten von G; die Form richtet sich nach `links_target` der geöffneten Datei (scheitert die Prüfung, gilt
+/// die Gruppierung). Verschwindet der Index zwischen Prüfung und Abfrage, bleibt das Ergebnis gleich, nur langsamer.
+fn url_rows_sql(file: &CrawlFile) -> String {
+    let population = match os_store::link_index::present(file.conn()) {
+        Ok(true) => PAGES_WITH_LINK_INDEX,
+        _ => PAGES_WITHOUT_LINK_INDEX,
+    };
+    format!(
         "SELECT u.id, u.address, u.status_code, u.content_class, u.indexability, u.title_1, u.meta_desc_1, u.h1_1, \
-         u.h1_2, u.word_count FROM urls u WHERE u.is_internal = 1 AND u.status_code IS NOT NULL \
-         AND u.discovered_via <> 'robots_txt' \
-         AND NOT (EXISTS (SELECT 1 FROM links l WHERE l.target_id = u.id AND l.link_type IN ('Image','CSS','JavaScript','Media')) \
-              AND NOT EXISTS (SELECT 1 FROM links l WHERE l.target_id = u.id \
-                              AND l.link_type NOT IN ('Image','CSS','JavaScript','Media'))) \
-         AND NOT EXISTS (SELECT 1 FROM image_instances i WHERE i.image_id = u.id) \
-         ORDER BY u.id",
-    )?;
+         u.h1_2, u.word_count FROM urls u WHERE {population} ORDER BY u.id"
+    )
+}
+
+fn url_rows(file: &CrawlFile) -> Result<Vec<UrlRow>, StoreError> {
+    let mut stmt = file.conn().prepare(&url_rows_sql(file))?;
     let rows = stmt
         .query_map([], |r| {
             let class: String = r.get(3)?;
@@ -369,3 +390,7 @@ pub fn page_loader() -> os_model::ai::hook::PageLoader {
         load_pages(path, cfg).map_err(|e| e.to_string())
     })
 }
+
+#[cfg(test)]
+#[path = "ai_input_ui145_tests.rs"]
+mod ui145_tests;
