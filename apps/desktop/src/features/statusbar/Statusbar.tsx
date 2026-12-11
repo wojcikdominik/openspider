@@ -1,10 +1,12 @@
 import { loginStatus } from "../config/pages/auth-forms/session";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { currentLanguage, i18n, useFormat, useT } from "../../i18n";
 import { useSession, type SessionState } from "../../state/session";
 import { McpMenu } from "./McpMenu";
 import { AiCostField } from "../ai/cost/CostField";
 import { ProgressBar } from "../../ui/primitives/Feedback";
+import { Tooltip } from "../../ui/primitives/Tooltip";
+import { Focusable } from "react-aria-components";
 import { useHeader } from "../header/model";
 import { useComparison } from "../compare/model";
 import "./statusbar.css";
@@ -67,6 +69,30 @@ export function delayEntries(delays: SessionState["crawlDelays"]): DelayEntry[] 
   return [...entries.values()];
 }
 
+/** Key of the memory throttle (CRAWL-129) in the shared throttle map; every other key is a host (CRAWL-146). */
+const MEMORY_THROTTLE = "memory";
+/** CRAWL-146 (addendum 11.12.2026): the throttled hosts, sorted, for the tooltip of the status hint. */
+export function throttledHosts(throttled: SessionState["throttled"]): string[] {
+  return Object.keys(throttled).filter(key => key !== MEMORY_THROTTLE).sort();
+}
+
+/**
+ * CRAWL-146 (addendum 11.12.2026), CRAWL-097, UI-013: „Throttled“ while at least one host is throttled; the tooltip
+ * names the hosts and explains in one sentence what happens. Reachable by keyboard (focus opens the tooltip) and, for
+ * assistive technology, described by the same text.
+ */
+function ThrottleHint({ hosts }: { hosts: string[] }) {
+  const t = useT();
+  const id = useId();
+  const text = t("status-throttled-tooltip", { count: hosts.length, hosts: hosts.join(", ") });
+  return <span>
+    <Tooltip text={text}>
+      <Focusable><span role="img" aria-label={t("status-throttled")} aria-describedby={id} className="os-status-warning" data-testid="status-throttled">{t("status-throttled")}</span></Focusable>
+    </Tooltip>
+    <span id={id} className="os-visually-hidden">{text}</span>
+  </span>;
+}
+
 export function Statusbar() {
   const t = useT();
   const f = useFormat();
@@ -101,7 +127,7 @@ export function Statusbar() {
     <span>{t("status-mode", { mode: t(`header-${comparing ? "compare" : c?.mode ?? chosenMode}`) })}</span>
     {sessionLost && <span role="status" className="os-status-warning">{t("form-login-session-lost")}</span>}
     <span data-testid="crawl-phase">{phase}{c?.endReason === "limit_reached" && ` (${t("status-limit")})`}</span>
-    {Object.keys(throttled).length > 0 && <span className="os-status-warning">{t("status-throttled")}</span>}
+    {throttledHosts(throttled).length > 0 ? <ThrottleHint hosts={throttledHosts(throttled)} /> : MEMORY_THROTTLE in throttled && <span className="os-status-warning">{t("status-throttled")}</span>}
     {c?.phase === "running" && delayEntries(crawlDelays).map(entry => <span key={entry.key} title={entry.hosts.join(", ")}>{t(entry.messageKey, { seconds: f.decimal(entry.seconds), effectiveSeconds: f.decimal(entry.effectiveSeconds) })}</span>)}
     <span>{t("status-rate", { value: f.decimal(c?.rate ?? 0) })}</span>
     <span>{t("status-average", { value: f.decimal(c?.avgRate ?? 0) })}</span>

@@ -4,13 +4,13 @@ import { pageSaveBlocked } from "./registry";
 import "./config.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog as RacDialog, Heading, Modal, ModalOverlay } from "react-aria-components";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { useT } from "../../../i18n";
 import { crawl as crawlApi } from "../../../ipc/crawl";
 import { toCmdError } from "../../../ipc/errors";
 import { profile as profileApi } from "../../../ipc/profile";
 import { useSession } from "../../../state/session";
-import { Banner, Button, DialogFooter, SearchField, Select, useTopmostEscape, type BannerKind } from "../../../ui/primitives";
+import { Banner, Button, DialogFooter, IconButton, SearchField, Select, useTopmostEscape, type BannerKind } from "../../../ui/primitives";
 import { ConfigProvider, messageText, useConfig as useConfigContext, type ConfigContextValue } from "./context";
 import { DiffPanel } from "./DiffPanel";
 import { useConfigDraft } from "./draft";
@@ -173,14 +173,18 @@ export function ConfigDialog() {
             <Heading slot="title" className="os-dialog-title">
               {t("config-title")}
             </Heading>
-            <Select
-              className="os-config-profile"
-              label={t("config-profile")}
-              value={profileName ?? ""}
-              onChange={(name) => name !== "" && void loadProfile(name)}
-              isDisabled={runMode === "running" || runMode === "foreign"}
-              options={[{ value: "", label: t("config-profile-session") }, ...profiles.profiles.map((p) => ({ value: p.name, label: p.isDefault ? t("config-profile-default-mark", { name: p.name }) : p.name }))]}
-            />
+            <div className="os-config-head-end">
+              <Select
+                className="os-config-profile"
+                label={t("config-profile")}
+                value={profileName ?? ""}
+                onChange={(name) => name !== "" && void loadProfile(name)}
+                isDisabled={runMode === "running" || runMode === "foreign"}
+                options={[{ value: "", label: t("config-profile-session") }, ...profiles.profiles.map((p) => ({ value: p.name, label: p.isDefault ? t("config-profile-default-mark", { name: p.name }) : p.name }))]}
+              />
+              {/* OUT-220 (Nachtrag 11.12.2026): the close button at the far right of the head acts exactly like „Abbrechen“. */}
+              <IconButton className="os-config-close" label={t("config-close-dialog")} icon={<X size={16} aria-hidden />} onPress={closeConfig} data-testid="config-close" />
+            </div>
           </header>
           <div className="os-config-body">
             <nav className="os-config-nav" aria-label={t("config-nav")}>

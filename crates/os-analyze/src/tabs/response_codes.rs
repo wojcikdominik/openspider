@@ -28,9 +28,10 @@ use crate::defs::{ColumnDef, ColumnKind, ColumnSql, FilterDef, FilterKind, TabDe
 /// Grundmenge: Zeilen mit Antwort- oder Blockierungsstatus, sichtbar in den Tabellen.
 const POPULATION: &str = "u.in_tables = 1 AND u.status_code IS NOT NULL";
 
+// UI-145 (Nachtrag 11.12.2026): unkorrelierte Menge statt korreliertem `EXISTS` (ohne Index ein Lauf je Zeile).
 macro_rules! blocked {
     () => {
-        "u.robots_blocked = 1 AND NOT EXISTS (SELECT 1 FROM render_blocked b WHERE b.url=u.url AND b.reason IN ('robots','error'))"
+        "u.robots_blocked = 1 AND u.url NOT IN (SELECT b.url FROM render_blocked b WHERE b.reason IN ('robots','error'))"
     };
 }
 macro_rules! no_response {

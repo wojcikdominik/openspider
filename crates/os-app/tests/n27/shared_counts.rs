@@ -598,3 +598,116 @@ async fn the_final_count_of_an_ended_crawl_leaves_a_paused_crawl_of_another_wind
     assert_ne!(other_seq, Some(changed));
     assert!(service.flight(&other_key).is_none());
 }
+
+/// Log lines written by the subscriber of the test thread (and by the counts it starts).
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<Vec<u8>>>);
+impl std::io::Write for Logs {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+impl Logs {
+    /// Lines so far (all levels); the buffer is emptied.
+    fn take(&self) -> Vec<String> {
+        let bytes = std::mem::take(&mut *self.0.lock().unwrap());
+        String::from_utf8(bytes)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+// spec: UI-145
+// spec: UI-018
+#[tokio::test]
+async fn a_count_over_10_s_logs_one_warning_with_kind_duration_and_urls_and_a_failed_count_its_error(
+) {
+    let (_dir, app, path) = fixture();
+    let session = running(&opened(&app, &path).await);
+    let service = app.ext::<SharedCounts>();
+    let logs = Logs::default();
+    let writer = logs.clone();
+    let _logging = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::DEBUG)
+            .finish(),
+    );
+    let fake = Arc::new(Fake::default());
+    // Injected durations: exactly 10 s (no warning), then 10.001 s.
+    fake.durations_ms.lock().unwrap().extend([10_000, 10_001]);
+    fake.install(&service);
+    let warnings = |lines: &[String]| -> Vec<String> {
+        lines
+            .iter()
+            .filter(|l| l.contains("WARN"))
+            .cloned()
+            .collect()
+    };
+    let ask = || async {
+        super::shared_facts(&app, &session, &CancelToken::new())
+            .await
+            .map(|a| a.seq - 1_000_000)
+    };
+
+    assert_eq!(ask().await.unwrap(), 1);
+    let lines = logs.take();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("Gemeinsame Zählung gestartet")),
+        "the count logs to the test subscriber: {lines:?}"
+    );
+    assert_eq!(
+        warnings(&lines),
+        Vec::<String>::new(),
+        "10 s is not over 10 s"
+    );
+
+    // Count 1 took 10 s: the next one may start 30 s after it ended.
+    fake.at(40_000);
+    assert_eq!(ask().await.unwrap(), 2);
+    let lines = logs.take();
+    let slow: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.contains("länger als 10 s"))
+        .collect();
+    assert_eq!(slow.len(), 1, "exactly one entry: {lines:?}");
+    assert_eq!(warnings(&lines), vec![slow[0].clone()], "{lines:?}");
+    let line = slow[0];
+    assert!(line.contains("art=Live"), "kind of count: {line}");
+    assert!(line.contains("dauer_ms=10001"), "duration: {line}");
+    assert!(line.contains("urls=2"), "URLs found by the count: {line}");
+
+    // A failed count: one warning with the error.
+    let failing: Arc<Counter> = Arc::new(
+        |_app: App, _session: SessionInfo, _mode: Mode, _token: CancelToken| -> CountFuture {
+            Box::pin(async {
+                Err(crate::runtime::error::internal(
+                    "sidebar.count",
+                    "Zählung im Test gescheitert",
+                ))
+            })
+        },
+    );
+    service.set_counter(failing);
+    fake.at(200_000);
+    assert!(ask().await.is_err());
+    let lines = logs.take();
+    let failed = warnings(&lines);
+    assert_eq!(failed.len(), 1, "exactly one entry: {lines:?}");
+    assert!(
+        failed[0].contains("Gemeinsame Zählung fehlgeschlagen")
+            && failed[0].contains("Zählung im Test gescheitert"),
+        "{}",
+        failed[0]
+    );
+    assert_eq!(super::SLOW_COUNT, Duration::from_secs(10));
+}

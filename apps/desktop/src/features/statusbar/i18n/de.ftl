@@ -10,6 +10,10 @@ status-failed = Fehlgeschlagen
 status-analysis = Analyse läuft
 status-limit = Grenze erreicht
 status-throttled = Gedrosselt
+status-throttled-tooltip = { $count ->
+    [one] Der Server hat Anfragen abgewiesen oder um Wartezeit gebeten (Statuscode 429 oder 503); OpenSpider wartet deshalb zwischen den Anfragen an diesen Host und wird von selbst wieder schneller, sobald der Host normal antwortet. Betroffener Host: { $hosts }
+   *[other] Die Server haben Anfragen abgewiesen oder um Wartezeit gebeten (Statuscode 429 oder 503); OpenSpider wartet deshalb zwischen den Anfragen an diese Hosts und wird von selbst wieder schneller, sobald die Hosts normal antworten. Betroffene Hosts: { $hosts }
+}
 status-rate = Aktuell: { $value } URL/s
 status-average = Durchschnitt: { $value } URL/s
 status-count = Erledigt { $done } von { $total } ({ $percent } %)
