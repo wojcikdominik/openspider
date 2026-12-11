@@ -2122,6 +2122,14 @@ Diese Punkte sind in der öffentlichen Doku nicht eindeutig. Sie werden per Blac
 ### CRAWL-146  adaptive Drosselung je Host
 - **Priorität:** P1
 - **Beschreibung:**  adaptive Drosselung je Host – `speed.adaptive_throttle` (Default an): 429/503 mit `Retry-After` (Sekunden oder HTTP-Datum, gekappt auf 300 s) → Host pausiert mindestens so lange; ohne `Retry-After` verdoppelt sich der Mindestabstand des Hosts (Start 1 s, höchstens 60 s), nach 20 erfolgreichen Antworten halbiert er sich bis 0; Zustand „Gedrosselt“ als Notice im Tick. Hosts, die gar nicht mehr antworten (nur Verbindungsfehler und Zeitüberschreitungen), behandelt CRAWL-149 (Nachtrag 09.11.2026, 1.x).
+- **Nachtrag 11.12.2026 (Fix-Paket 1.1.1, Fehlerbehebung nach Tester-Rückmeldung) – Anzeige der Drosselung:** In 1.1.0 erschien bei einer Drosselung ein Dialog „Crawl-Meldung“ mit einem internen Kürzel als Ursache, und der Hinweis „Gedrosselt“ der Statusleiste (CRAWL-097, UI-013) blieb aus. Festlegung:
+  - Die Drosselung eines Hosts (Mindestabstand größer 0, laufende Pause nach `Retry-After` oder die 60-s-Drosselung nach CRAWL-097) öffnet keinen Dialog.
+  - Solange mindestens ein Host gedrosselt ist, zeigt die Statusleiste den Hinweis „Gedrosselt“. Sein Tooltip nennt die betroffenen Hosts und erklärt in einem Satz, was geschieht: Der Server hat Anfragen abgewiesen oder um Wartezeit gebeten (Statuscode 429 oder 503); OpenSpider wartet deshalb zwischen den Anfragen an diesen Host und wird von selbst wieder schneller, sobald der Host normal antwortet.
+  - Der Kern meldet Beginn und Ende je Host als Notice im Tick: `crawl-throttled` und `crawl-throttle-cleared`, jeweils mit dem Argument `host`. „Ende“ heißt: Mindestabstand 0 und keine laufende Pause oder 60-s-Drosselung mehr.
+  - [ ] Ein Host antwortet mit 429 ohne `Retry-After` → die Statusleiste zeigt „Gedrosselt“, der Tooltip nennt den Host und den erklärenden Satz; es öffnet sich kein Dialog.
+  - [ ] Sobald der Host nicht mehr gedrosselt ist (simulierte Uhr), meldet der Kern `crawl-throttle-cleared` für diesen Host und der Hinweis verschwindet, wenn kein weiterer Host gedrosselt ist.
+  - [ ] Bei zwei gedrosselten Hosts nennt der Tooltip beide; endet die Drosselung des einen, bleibt der Hinweis für den anderen stehen.
+  - [ ] Der Hinweis zum begrenzten Crawl-delay (CRAWL-145, Nachtrag 11.11.2026) bleibt unverändert.
 - **Testfixture:** lokale Host-Antworten mit simulierter Uhr.
 
 ### CRAWL-147  Auto-Tempo
