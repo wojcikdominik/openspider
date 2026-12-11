@@ -85,11 +85,37 @@ impl State {
         }
     }
 }
+impl State {
+    /// CRAWL-146 (Nachtrag 11.12.2026): gedrosselt, solange ein Mindestabstand gilt oder eine Pause nach
+    /// `Retry-After` bzw. die 60-s-Drosselung nach CRAWL-097 läuft.
+    fn throttled(&mut self, clock: &dyn Clock) -> bool {
+        let now = self.now(clock);
+        !self.spacing.is_zero()
+            || self.paused_until.max(self.throttle_until) > now
+            || self
+                .adapter_pause
+                .is_some_and(|t| t > tokio::time::Instant::now())
+    }
+}
 #[derive(Default)]
 struct Host {
+    /// Hostname ohne Port; http und https desselben Hosts werden gemeinsam gemeldet.
+    name: String,
     state: Mutex<State>,
     changed: Notify,
 }
+/// Meldung der Host-Steuerung für den nächsten UI-Tick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetworkNotice {
+    /// Crawl-delay der robots.txt auf 60 s gekappt (CRAWL-145).
+    CrawlDelayCapped { host: String },
+    /// Beginn der Drosselung eines Hosts (CRAWL-146, CRAWL-097).
+    Throttled { host: String },
+    /// Ende der Drosselung eines Hosts (CRAWL-146, Nachtrag 11.12.2026).
+    ThrottleCleared { host: String },
+}
+/// Höchstzahl vorgemerkter Meldungen zwischen zwei Ticks.
+const NOTICE_CAP: usize = 256;
 pub struct HostPermit {
     host: Option<Arc<Host>>,
 }
@@ -124,7 +150,9 @@ impl PaceCancellation {
 }
 pub struct HostPacer {
     cancellation: Arc<PaceCancellation>,
-    notices: Arc<Mutex<Vec<String>>>,
+    notices: Arc<Mutex<Vec<NetworkNotice>>>,
+    /// Hosts, deren Drosselung zuletzt als begonnen gemeldet wurde.
+    reported: Mutex<std::collections::BTreeSet<String>>,
     auto_start: std::sync::atomic::AtomicBool,
     cap: Option<u32>,
     hosts: Mutex<HashMap<String, Arc<Host>>>,
@@ -137,12 +165,13 @@ impl HostPacer {
     pub async fn sleep_unless_cancelled(&self, wait: Duration) {
         tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.cancellation.cancelled() => {} }
     }
-    pub fn notices(&self) -> Arc<Mutex<Vec<String>>> {
+    pub fn notices(&self) -> Arc<Mutex<Vec<NetworkNotice>>> {
         self.notices.clone()
     }
     pub fn new(cap: Option<u32>) -> Self {
         Self {
             notices: Arc::default(),
+            reported: Mutex::default(),
             cancellation: Arc::default(),
             auto_start: std::sync::atomic::AtomicBool::new(false),
             cap: cap.filter(|n| *n > 0),
@@ -167,6 +196,7 @@ impl HostPacer {
             .or_insert_with(|| {
                 let auto_mode = self.auto_start.load(std::sync::atomic::Ordering::SeqCst);
                 Arc::new(Host {
+                    name: url.host_str().unwrap_or("").to_string(),
                     state: Mutex::new(State {
                         auto_mode,
                         limit: if auto_mode {
@@ -223,11 +253,10 @@ impl HostPacer {
                     s.delay_cap_reported = true;
                     tracing::info!(host = url.host_str(), "Crawl-delay auf 60 s begrenzt");
                     let mut notices = self.notices.lock().unwrap_or_else(|p| p.into_inner());
-                    if notices.len() < 256 {
-                        notices.push(format!(
-                            "Crawl-delay auf 60 s begrenzt: {}",
-                            url.host_str().unwrap_or("")
-                        ));
+                    if notices.len() < NOTICE_CAP {
+                        notices.push(NetworkNotice::CrawlDelayCapped {
+                            host: url.host_str().unwrap_or("").to_string(),
+                        });
                     }
                 }
                 if auto(cfg) && !s.auto_mode {
@@ -277,7 +306,6 @@ impl HostPacer {
         let host = self.host(url);
         let mut s = host.state.lock().unwrap_or_else(|p| p.into_inner());
         let now = s.now(clock);
-        let was_throttled = !s.spacing.is_zero() || s.paused_until.max(s.throttle_until) > now;
         let (status, elapsed, timeout, retry) = match &result.outcome {
             FetchOutcome::Response(r) => (
                 r.status,
@@ -363,14 +391,63 @@ impl HostPacer {
                 s.samples.push_back(elapsed);
             }
         }
-        if !was_throttled && (!s.spacing.is_zero() || s.paused_until.max(s.throttle_until) > now) {
-            let mut notices = self.notices.lock().unwrap_or_else(|p| p.into_inner());
-            let message = format!("Gedrosselt: {}", url.host_str().unwrap_or(""));
-            if notices.len() < 256 && !notices.contains(&message) {
-                notices.push(message);
+        drop(s);
+        host.changed.notify_waiters();
+        self.report(Some(&host.name), clock);
+    }
+    /// CRAWL-146 (Nachtrag 11.12.2026): meldet Beginn und Ende der Drosselung je Host, auch wenn eine Pause oder
+    /// die 60-s-Drosselung nur durch Zeitablauf endet. Wird mit jedem Fortschritts-Tick des Kerns aufgerufen.
+    pub fn report_throttle_changes(&self, clock: &dyn Clock) {
+        self.report(None, clock);
+    }
+    /// Meldet zum Laufende das Ende jeder noch gemeldeten Drosselung; ein fortgesetzter Lauf beginnt ungedrosselt.
+    pub fn report_run_end(&self) {
+        let mut reported = self.reported.lock().unwrap_or_else(|p| p.into_inner());
+        let mut notices = self.notices.lock().unwrap_or_else(|p| p.into_inner());
+        while let Some(host) = reported.pop_first() {
+            notices.push(NetworkNotice::ThrottleCleared { host });
+        }
+    }
+    fn report(&self, only: Option<&str>, clock: &dyn Clock) {
+        // Die Sperre gilt für die ganze Auswertung: Tick und Antwort melden nie einen überholten Zustand.
+        let mut reported = self.reported.lock().unwrap_or_else(|p| p.into_inner());
+        let hosts: Vec<Arc<Host>> = self
+            .hosts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .filter(|h| only.is_none_or(|name| h.name == name))
+            .cloned()
+            .collect();
+        // http und https desselben Hosts: gedrosselt, solange einer der beiden gedrosselt ist.
+        let mut states = std::collections::BTreeMap::<String, bool>::new();
+        for host in &hosts {
+            let throttled = host
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .throttled(clock);
+            *states.entry(host.name.clone()).or_default() |= throttled;
+        }
+        let mut notices = self.notices.lock().unwrap_or_else(|p| p.into_inner());
+        for (name, now) in states {
+            if now == reported.contains(&name) {
+                continue;
+            }
+            // Bei voller Warteschlange bleibt der gemeldete Zustand stehen; der nächste Tick holt die Meldung nach.
+            if notices.len() >= NOTICE_CAP {
+                break;
+            }
+            if now {
+                tracing::info!(host = name.as_str(), "Drosselung beginnt");
+                reported.insert(name.clone());
+                notices.push(NetworkNotice::Throttled { host: name });
+            } else {
+                tracing::info!(host = name.as_str(), "Drosselung endet");
+                reported.remove(&name);
+                notices.push(NetworkNotice::ThrottleCleared { host: name });
             }
         }
-        host.changed.notify_waiters();
     }
     /// Clockless adapter for overload responses. Retry-After is a one-shot Tokio
     /// pause (capped at 300 s), never permanent spacing. Without Retry-After only
@@ -394,14 +471,8 @@ impl HostPacer {
     pub fn status(&self, url: &Url, clock: &dyn Clock) -> (usize, bool) {
         let host = self.host(url);
         let mut s = host.state.lock().unwrap_or_else(|p| p.into_inner());
-        let now = s.now(clock);
-        (
-            s.limit,
-            !s.spacing.is_zero()
-                || s.paused_until.max(s.throttle_until) > now
-                || s.adapter_pause
-                    .is_some_and(|t| t > tokio::time::Instant::now()),
-        )
+        let throttled = s.throttled(clock);
+        (s.limit, throttled)
     }
 }
 fn auto(cfg: &CrawlConfig) -> bool {

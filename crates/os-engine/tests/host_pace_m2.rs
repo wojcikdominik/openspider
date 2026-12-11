@@ -1,4 +1,4 @@
-use os_engine::host_pace::HostPacer;
+use os_engine::host_pace::{HostPacer, NetworkNotice};
 use os_fetch::{FetchOutcome, FetchResult, HttpResponse};
 use os_model::{Clock, CrawlConfig, Timestamp};
 use std::time::Duration;
@@ -230,4 +230,158 @@ async fn first_acquisitions_obey_config_before_any_fetch_or_robots() {
             assert!(futures_util::poll!(next.as_mut()).is_pending());
         }
     }
+}
+
+fn take(p: &HostPacer) -> Vec<NetworkNotice> {
+    std::mem::take(&mut *p.notices().lock().unwrap())
+}
+fn throttled(host: &str) -> NetworkNotice {
+    NetworkNotice::Throttled { host: host.into() }
+}
+fn cleared(host: &str) -> NetworkNotice {
+    NetworkNotice::ThrottleCleared { host: host.into() }
+}
+
+// spec: CRAWL-146
+// spec: CRAWL-097
+// Nachtrag 11.12.2026: 429 ohne Retry-After meldet den Beginn mit dem Host; das Ende erst, wenn der Mindestabstand 0
+// ist und die 60-s-Drosselung abgelaufen ist (simulierte Uhr).
+#[tokio::test(start_paused = true)]
+async fn throttle_start_and_end_are_reported_once_per_host() {
+    let clock = TestClock(tokio::time::Instant::now());
+    let cfg = CrawlConfig::default();
+    let p = HostPacer::new(None);
+    let u = "https://site.test/".parse().unwrap();
+    p.before_fetch(&u, None, &cfg, &clock).await;
+    p.on_result(&u, &result(429, 1, None), &cfg, &clock);
+    assert_eq!(take(&p), vec![throttled("site.test")]);
+    p.on_result(&u, &result(429, 1, None), &cfg, &clock);
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![], "no second start while still throttled");
+    for _ in 0..40 {
+        p.on_result(&u, &result(200, 1, None), &cfg, &clock);
+    }
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![], "the 60 s throttle after a 429 still runs");
+    tokio::time::advance(Duration::from_secs(59)).await;
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![]);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![cleared("site.test")]);
+    assert!(!p.status(&u, &clock).1);
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![], "the end is reported once");
+}
+
+// spec: CRAWL-146
+// Nachtrag 11.12.2026: Eine Pause nach Retry-After endet allein durch Zeitablauf; der Tick des Kerns meldet das Ende.
+#[tokio::test(start_paused = true)]
+async fn retry_after_pause_reports_its_end_when_the_time_has_passed() {
+    let clock = TestClock(tokio::time::Instant::now());
+    let cfg = CrawlConfig::default();
+    let p = HostPacer::new(None);
+    let u = "https://site.test/".parse().unwrap();
+    p.on_result(&u, &result(503, 1, Some("5")), &cfg, &clock);
+    assert_eq!(take(&p), vec![throttled("site.test")]);
+    tokio::time::advance(Duration::from_secs(4)).await;
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![]);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![cleared("site.test")]);
+}
+
+// spec: CRAWL-146
+// Nachtrag 11.12.2026: zwei gedrosselte Hosts; endet die Drosselung des einen, bleibt der andere gemeldet.
+#[tokio::test(start_paused = true)]
+async fn two_throttled_hosts_end_independently() {
+    let clock = TestClock(tokio::time::Instant::now());
+    let cfg = CrawlConfig::default();
+    let p = HostPacer::new(None);
+    let a = "https://a.site.test/".parse().unwrap();
+    let b = "https://b.site.test/".parse().unwrap();
+    p.on_result(&a, &result(429, 1, None), &cfg, &clock);
+    p.on_result(&b, &result(429, 1, None), &cfg, &clock);
+    assert_eq!(
+        take(&p),
+        vec![throttled("a.site.test"), throttled("b.site.test")]
+    );
+    for _ in 0..20 {
+        p.on_result(&a, &result(200, 1, None), &cfg, &clock);
+    }
+    tokio::time::advance(Duration::from_secs(60)).await;
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![cleared("a.site.test")]);
+    assert!(p.status(&b, &clock).1, "b keeps its minimum spacing of 1 s");
+    for _ in 0..20 {
+        p.on_result(&b, &result(200, 1, None), &cfg, &clock);
+    }
+    assert_eq!(take(&p), vec![cleared("b.site.test")]);
+}
+
+// spec: CRAWL-146
+// spec: CRAWL-145
+// http und https desselben Hosts werden als ein Host gemeldet: Ende erst, wenn keiner der beiden mehr gedrosselt ist.
+#[tokio::test(start_paused = true)]
+async fn http_and_https_of_one_host_are_reported_as_one_host() {
+    let clock = TestClock(tokio::time::Instant::now());
+    let cfg = CrawlConfig::default();
+    let p = HostPacer::new(None);
+    let http = "http://site.test/".parse().unwrap();
+    let https = "https://site.test/".parse().unwrap();
+    p.on_result(&http, &result(503, 1, Some("10")), &cfg, &clock);
+    p.on_result(&https, &result(503, 1, Some("20")), &cfg, &clock);
+    assert_eq!(take(&p), vec![throttled("site.test")]);
+    tokio::time::advance(Duration::from_secs(10)).await;
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![]);
+    tokio::time::advance(Duration::from_secs(10)).await;
+    p.report_throttle_changes(&clock);
+    assert_eq!(take(&p), vec![cleared("site.test")]);
+}
+
+// spec: CRAWL-146
+// Mit dem Lauf endet jede Drosselung (ein fortgesetzter Lauf beginnt mit neuer Host-Steuerung); nur gemeldete Hosts.
+#[tokio::test(start_paused = true)]
+async fn run_end_clears_every_reported_throttle() {
+    let clock = TestClock(tokio::time::Instant::now());
+    let cfg = CrawlConfig::default();
+    let p = HostPacer::new(None);
+    p.on_result(
+        &"https://a.site.test/".parse().unwrap(),
+        &result(429, 1, None),
+        &cfg,
+        &clock,
+    );
+    p.on_result(
+        &"https://b.site.test/".parse().unwrap(),
+        &result(200, 1, None),
+        &cfg,
+        &clock,
+    );
+    assert_eq!(take(&p), vec![throttled("a.site.test")]);
+    p.report_run_end();
+    assert_eq!(take(&p), vec![cleared("a.site.test")]);
+    p.report_run_end();
+    assert_eq!(take(&p), vec![]);
+}
+
+// spec: CRAWL-145
+// Nachtrag 11.12.2026 zu CRAWL-146: Der Hinweis zum begrenzten Crawl-delay bleibt unverändert (einmal je Host).
+#[tokio::test(start_paused = true)]
+async fn capped_crawl_delay_notice_is_unchanged() {
+    let clock = TestClock(tokio::time::Instant::now());
+    let mut cfg = CrawlConfig::default();
+    cfg.robots.respect_crawl_delay = true;
+    let p = HostPacer::new(None);
+    let u = "https://site.test/".parse().unwrap();
+    p.before_fetch(&u, Some(120.0), &cfg, &clock).await;
+    p.before_fetch(&u, Some(120.0), &cfg, &clock).await;
+    assert_eq!(
+        take(&p),
+        vec![NetworkNotice::CrawlDelayCapped {
+            host: "site.test".into()
+        }]
+    );
 }
