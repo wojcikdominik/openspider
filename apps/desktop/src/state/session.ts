@@ -123,7 +123,10 @@ export const useSession = create<SessionState>((set, get) => ({
       return {
         seq: tick.seq,
         ...reduceOpening(s, tick.notices),
-        throttled: tick.crawl && ["idle", "completed", "failed"].includes(tick.crawl.phase) ? (Object.keys(s.throttled).length ? {} : s.throttled) : reduceThrottle(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.throttled, tick.notices),
+        throttled: tick.crawl && ["idle", "completed", "failed"].includes(tick.crawl.phase) ? (Object.keys(s.throttled).length ? {} : s.throttled)
+          // CRAWL-146 (addendum 11.12.2026): host throttling ends with the run; a resumed run starts unthrottled.
+          : tick.crawl && ["paused", "incomplete"].includes(tick.crawl.phase) ? dropHostThrottles(reduceThrottle(s.throttled, tick.notices))
+          : reduceThrottle(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.throttled, tick.notices),
         crawlDelays: reduceDelays(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.crawlDelays, tick.notices),
         crawl: tick.crawl ?? s.crawl,
         analysis: tick.analysis ?? (tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? null : s.analysis),
@@ -168,6 +171,12 @@ function reduceThrottle(before: Record<string, boolean>, notices: Notice[]): Rec
     if (n.code === "crawl-throttle-cleared") delete next[host];
   }
   return next;
+}
+
+/** Keeps only the memory throttle (CRAWL-129); host entries (CRAWL-146) belong to a running crawl. */
+function dropHostThrottles(before: Record<string, boolean>): Record<string, boolean> {
+  if (Object.keys(before).every(key => key === "memory")) return before;
+  return "memory" in before ? { memory: true } : {};
 }
 
 function reduceDelays(before: SessionState["crawlDelays"], notices: Notice[]): SessionState["crawlDelays"] {
