@@ -6,6 +6,8 @@
 .os-sidebar-table caption { text-align:start; font-weight:600; padding:var(--os-size-8); }
 .os-sidebar-table th, .os-sidebar-table td { border-bottom:var(--os-line) solid var(--os-border); padding:var(--os-size-4) var(--os-size-8); text-align:start; vertical-align:top; }
 .os-sidebar-table tbody th { font-weight:400; }
+/* UI-060 (Nachtrag 11.12.2026): the whole Overview row is the click target. */
+.os-sidebar-table tr.os-ovc-row { cursor:pointer; }
 .os-sidebar-table td { white-space:nowrap; }
 .os-sidebar button { cursor:pointer; color:inherit; }
 .os-sidebar button:focus-visible, .os-sidebar input:focus-visible, .os-sidebar select:focus-visible { outline:var(--os-focus-width) solid var(--os-accent); outline-offset:var(--os-focus-width); }
