@@ -22,9 +22,10 @@ use crate::defs::{
 pub const POPULATION: &str =
     "u.is_internal = 1 AND u.in_tables = 1 AND ((u.content_class = 'HTML' AND u.status_code = 200) OR EXISTS(SELECT 1 FROM crawl_meta WHERE key='source_mode' AND value='apis'))";
 
-/// Die URL hat einen jüngeren Abruffehler in `api_errors`.
+/// Die URL hat einen jüngeren Abruffehler in `api_errors`. UI-145 (Nachtrag 11.12.2026): unkorrelierte Menge statt
+/// korreliertem `EXISTS` (ohne Index auf `api_errors.url` ein Lauf je Zeile).
 const HAS_ERROR: &str =
-    "EXISTS (SELECT 1 FROM api_errors e WHERE e.source = 'psi' AND e.url = u.url)";
+    "u.url IN (SELECT e.url FROM api_errors e WHERE e.source = 'psi' AND e.url IS NOT NULL)";
 
 /// Konfigurationsschlüssel der Anbindung.
 const ENABLED: &str = "api.psi.enabled";
