@@ -27,6 +27,14 @@
 //! Zeile (z. B. Zerlegung der Adresse) und durchlaufen keine Tabelle.
 //! Unkorrelierte Unterabfragen (`LIST SUBQUERY`, `SCALAR SUBQUERY`, `MATERIALIZE`) laufen einmal je Abfrage und sind
 //! erlaubt. Gegenproben: siehe `erkenner_*`.
+//!
+//! **Grenze des Plantexts (Nachlauf 11.12.2026):** Liegt zwischen dem `SCAN` und der korrelierten Unterabfrage ein
+//! `MATERIALIZE`-Knoten, sagt der Plantext nicht, ob SQLite das Zwischenergebnis einmal je Abfrage oder je äußerer Zeile
+//! bildet. Solche Stellen meldet der Erkenner als *ungewiss*; entschieden wird durch Messung der wirklich ausgeführten
+//! Abfrage (`sqlite3_stmt_status`, `SQLITE_STMTSTATUS_FULLSCAN_STEP`) bei wachsender äußerer Menge und wachsender Tabelle:
+//! Wachsen die Durchlaufschritte mit dem Produkt beider Größen, ist es ein Durchlauf je Zeile, sonst nicht
+//! (`messung_*`). Eine ungewisse Stelle gilt nur dann als erfüllt, wenn genau sie gemessen ist; jede andere ungewisse
+//! Stelle bleibt ein Fehler.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -34,7 +42,8 @@ use std::path::Path;
 use os_analyze::defs::TabDef;
 use os_analyze::tabs;
 use os_analyze::views::{
-    filter_counts_in, overview_facts, plan_in, query_view_in, FilterCount, ViewQuery, URLS_FROM,
+    filter_counts_in, overview_facts, plan_in, query_view_in, ColumnSelection, FilterCount,
+    ViewQuery, URLS_FROM,
 };
 use os_model::{CancelToken, CrawlConfig, CrawlMode, Timestamp};
 use os_store::{CrawlFile, CrawlInit, StorageProfile};
@@ -214,6 +223,29 @@ fn tabellen(conn: &Connection) -> BTreeSet<String> {
     out
 }
 
+/// Tabelle der Datei, die `name` in `sql` bezeichnet (Tabellenname oder Alias), klein geschrieben.
+fn tabelle_von(tabellen: &BTreeSet<String>, sql: &str, name: &str) -> Option<String> {
+    let klein = name.to_ascii_lowercase();
+    if tabellen.contains(&klein) {
+        return Some(klein);
+    }
+    let woerter: Vec<&str> = sql
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    woerter.iter().enumerate().find_map(|(i, w)| {
+        if *w != name || i == 0 {
+            return None;
+        }
+        let mut j = i - 1;
+        if woerter[j].eq_ignore_ascii_case("AS") && j > 0 {
+            j -= 1;
+        }
+        let t = woerter[j].to_ascii_lowercase();
+        tabellen.contains(&t).then_some(t)
+    })
+}
+
 /// Bezeichnet `name` in `sql` eine Tabelle der Datei (Tabellenname oder Alias einer Tabelle)? Zwischenergebnisse
 /// (CTE, `(subquery-N)`, Co-Routinen) sind keine Tabellen der Crawl-Datei.
 fn ist_tabelle(tabellen: &BTreeSet<String>, sql: &str, name: &str) -> bool {
@@ -239,22 +271,50 @@ fn ist_tabelle(tabellen: &BTreeSet<String>, sql: &str, name: &str) -> bool {
 /// Vollständige Durchläufe einer Tabelle der Datei, die je Zeile einer äußeren Menge laufen (Fall a oder b, siehe
 /// Kopf).
 fn durchlaeufe_je_zeile(plan: &[Knoten], ist_tabelle: &dyn Fn(&str) -> bool) -> Vec<String> {
+    einordnen(plan, ist_tabelle).0
+}
+
+/// Ungewisse Stellen: `SCAN` einer Tabelle in einem `MATERIALIZE` innerhalb einer korrelierten Unterabfrage (Name des
+/// Durchlaufs, Meldung).
+fn ungewiss_materialisiert(
+    plan: &[Knoten],
+    ist_tabelle: &dyn Fn(&str) -> bool,
+) -> Vec<(String, String)> {
+    einordnen(plan, ist_tabelle).1
+}
+
+#[allow(clippy::type_complexity)]
+fn einordnen(
+    plan: &[Knoten],
+    ist_tabelle: &dyn Fn(&str) -> bool,
+) -> (Vec<String>, Vec<(String, String)>) {
     let mut out = Vec::new();
+    let mut ungewiss = Vec::new();
     for k in plan
         .iter()
         .filter(|k| ist_durchlauf(&k.detail) && ist_tabelle(durchlauf_name(&k.detail)))
     {
         let mut p = k.parent;
         let mut korreliert = None;
+        let mut materialisiert = None;
         while let Some(e) = plan.iter().find(|x| x.id == p) {
             if e.detail.starts_with("CORRELATED ") {
                 korreliert = Some(e.detail.clone());
                 break;
             }
+            if e.detail.starts_with("MATERIALIZE ") {
+                materialisiert = Some(e.detail.clone());
+            }
             p = e.parent;
         }
         if let Some(sub) = korreliert {
-            out.push(format!("„{}“ innerhalb „{sub}“", k.detail));
+            match materialisiert {
+                Some(m) => ungewiss.push((
+                    durchlauf_name(&k.detail).to_string(),
+                    format!("„{}“ in „{m}“ innerhalb „{sub}“", k.detail),
+                )),
+                None => out.push(format!("„{}“ innerhalb „{sub}“", k.detail)),
+            }
             continue;
         }
         let aussen = plan.iter().find(|s| {
@@ -270,7 +330,7 @@ fn durchlaeufe_je_zeile(plan: &[Knoten], ist_tabelle: &dyn Fn(&str) -> bool) -> 
             ));
         }
     }
-    out
+    (out, ungewiss)
 }
 
 /// Namen, unter denen `tabelle` im SQL-Text vorkommt (Alias, sonst der Tabellenname).
@@ -356,8 +416,18 @@ fn kurz(sql: &str) -> String {
     }
 }
 
-/// Prüft jede mitgeschnittene lesende Abfrage; liefert Befunde mit Plan.
+/// Prüft jede mitgeschnittene lesende Abfrage; liefert Befunde mit Plan. Ungewisse Stellen (siehe Kopf) sind Befunde,
+/// außer `gemessen` nennt die durchlaufene Tabelle als durch Messung entschieden.
 fn befunde(conn: &Connection, texte: &[String], wo: &str) -> Vec<String> {
+    befunde_mit(conn, texte, wo, &|_| false)
+}
+
+fn befunde_mit(
+    conn: &Connection,
+    texte: &[String],
+    wo: &str,
+    gemessen: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
     let t = tabellen(conn);
     let mut gesehen = BTreeSet::new();
     let mut out = Vec::new();
@@ -366,7 +436,13 @@ fn befunde(conn: &Connection, texte: &[String], wo: &str) -> Vec<String> {
             continue;
         }
         let plan = abfrageplan(conn, sql);
-        let treffer = durchlaeufe_je_zeile(&plan, &|n| ist_tabelle(&t, sql, n));
+        let (mut treffer, ungewiss) = einordnen(&plan, &|n| ist_tabelle(&t, sql, n));
+        for (name, meldung) in ungewiss {
+            let tabelle = tabelle_von(&t, sql, &name).unwrap_or(name);
+            if !gemessen(&tabelle) {
+                treffer.push(format!("ungewiss, nicht gemessen: {meldung}"));
+            }
+        }
         if !treffer.is_empty() {
             out.push(format!(
                 "[{wo}] {}\nSQL: {}\nPlan:\n{}",
@@ -1050,10 +1126,14 @@ fn tabellen_views_ohne_link_index_haben_keinen_durchlauf_je_zeile() {
                 q.limit = 500;
                 let _ = query_view_in(&tabs, &file, &cfg, &q);
             });
-            alle.extend(befunde(
+            // Gemessen (messung_psi_error_*): die Spalte „PSI Error“ der Tabs PageSpeed und Mobile über `api_errors`.
+            let gemessen =
+                |tabelle: &str| matches!(t.id, "PageSpeed" | "Mobile") && tabelle == "api_errors";
+            alle.extend(befunde_mit(
                 file.conn(),
                 &texte,
                 &format!("{} / {}", t.id, f.id),
+                &gemessen,
             ));
         }
     }
@@ -1381,4 +1461,255 @@ fn ki_warteschlange_mit_link_index_sucht_je_url_ueber_den_index() {
             plan_als_text(&plan)
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Messung ungewisser Stellen: Durchlaufschritte bei wachsender äußerer Menge und wachsender Tabelle
+
+/// Crawl-Datei mit `seiten` internen HTML-Seiten (Status 200), je einem PSI-Fehler in `api_errors` und `polster`
+/// weiteren PSI-Fehlern zu URLs außerhalb des Crawls (wachsende Tabelle ohne wachsende äußere Menge).
+fn psi_datei(dir: &Path, name: &str, seiten: i64, polster: i64) -> CrawlFile {
+    let at = Timestamp::from_db("2026-12-11T08:00:00.000Z").unwrap();
+    let init = CrawlInit {
+        crawl_id: os_model::IdSource::new_crawl_id(&os_model::SeededIds::new(1212), at),
+        mode: CrawlMode::Spider,
+        start_url: Some(format!("{HOST}/")),
+        list_source: None,
+        project: "Abnahme UI-145".into(),
+        name: name.into(),
+        config: profil(),
+        created_at: at,
+    };
+    let file = CrawlFile::create(
+        &dir.join(format!("{name}.ospider")),
+        &init,
+        StorageProfile::Balanced,
+    )
+    .unwrap();
+    let tx = file.conn().unchecked_transaction().unwrap();
+    {
+        let mut url = tx
+            .prepare(
+                "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, \
+                 url_length, status_code, content_type, content_class, in_tables, indexability, crawl_timestamp) \
+                 VALUES (?1, ?2, ?2, ?3, 1, 'done', 'link', 1, 20, 200, 'text/html', 'HTML', 1, 'Indexable', \
+                 '2026-12-11T08:00:00.000Z')",
+            )
+            .unwrap();
+        let mut fehler = tx
+            .prepare(
+                "INSERT INTO api_errors (source, url, code, message, at) \
+                 VALUES ('psi', ?1, '500', 'Unable to process request', '2026-12-11T08:00:00Z')",
+            )
+            .unwrap();
+        for id in 1..=seiten {
+            let a = format!("{HOST}/p{id}");
+            url.execute(rusqlite::params![id, a, HOST]).unwrap();
+            fehler.execute([&a]).unwrap();
+        }
+        for k in 1..=polster {
+            fehler.execute([format!("{HOST}/ausserhalb{k}")]).unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    file.set_meta("state", "Paused").unwrap();
+    os_store::link_index::drop_index(file.conn()).unwrap();
+    file
+}
+
+/// Durchlaufschritte (`SQLITE_STMTSTATUS_FULLSCAN_STEP`) einer vollständig ausgeführten Abfrage.
+fn schritte(conn: &Connection, sql: &str) -> i64 {
+    let mut stmt = conn.prepare(sql).unwrap();
+    {
+        let mut rows = stmt.raw_query();
+        while rows.next().unwrap().is_some() {}
+    }
+    i64::from(stmt.get_status(rusqlite::StatementStatus::FullscanStep))
+}
+
+const KLEIN: i64 = 50;
+const GROSS: i64 = 100;
+const POLSTER: i64 = 2_000;
+
+/// Misst `abfragen` (liefert die auszuführenden SQL-Texte zu einer Datei) auf vier Dateien und gibt die Schritte sowie
+/// den Zuwachs je zusätzlicher äußerer Zeile und zusätzlicher Tabellenzeile zurück: rund 0 bei „Summe“, ≥ 1 bei
+/// „Produkt“ (ein Durchlauf der Tabelle je äußerer Zeile).
+fn messen(
+    name: &str,
+    abfragen: &dyn Fn(&CrawlFile) -> Vec<String>,
+) -> (BTreeMap<(i64, i64), i64>, f64) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = BTreeMap::new();
+    for (n, p) in [(KLEIN, 0), (GROSS, 0), (KLEIN, POLSTER), (GROSS, POLSTER)] {
+        let file = psi_datei(dir.path(), &format!("{name}-{n}-{p}"), n, p);
+        let texte = abfragen(&file);
+        assert!(!texte.is_empty(), "{name}: keine Abfrage zu messen");
+        let summe: i64 = texte.iter().map(|sql| schritte(file.conn(), sql)).sum();
+        s.insert((n, p), summe);
+    }
+    let zuwachs = (s[&(GROSS, POLSTER)] - s[&(KLEIN, POLSTER)]) - (s[&(GROSS, 0)] - s[&(KLEIN, 0)]);
+    let je = zuwachs as f64 / ((GROSS - KLEIN) * POLSTER) as f64;
+    (s, je)
+}
+
+/// Die Abfragen der Tabellen-View `tab`/„All“ über `api_errors`, wie der Kern sie ausführt (Mitschnitt).
+fn view_abfragen(tab: &'static str) -> impl Fn(&CrawlFile) -> Vec<String> {
+    move |file: &CrawlFile| {
+        spur::einrichten();
+        let cfg = profil();
+        let tabs = registry(file, &cfg);
+        let (seite, texte) = spur::mitschneiden(|| {
+            let mut q = ViewQuery::new(tab, "All");
+            q.limit = 500;
+            q.columns = ColumnSelection::All;
+            query_view_in(&tabs, file, &cfg, &q).unwrap()
+        });
+        assert!(seite.total > 0, "{tab}: leere Ansicht");
+        let mut v: Vec<String> = texte
+            .into_iter()
+            .filter(|s| ist_lesende_abfrage(s) && s.contains("api_errors"))
+            .collect();
+        v.dedup();
+        v
+    }
+}
+
+/// Alte, korrelierte Form der Spalte „PSI Error“ (jüngster Fehler je URL), von Hand: Gegenprobe der Messung.
+const PSI_KORRELIERT: &str = "SELECT u.id, (SELECT TRIM(COALESCE(e.code, '') || ' ' || e.message) FROM api_errors e \
+     WHERE e.source = 'psi' AND e.url = u.url ORDER BY e.id DESC LIMIT 1) FROM urls u WHERE u.is_internal = 1";
+/// Korreliertes, materialisiertes Zwischenergebnis (hängt von `u` ab): Gegenprobe für die Messung ungewisser Stellen.
+const PSI_MATERIALISIERT_KORRELIERT: &str = "SELECT u.id, (WITH x AS MATERIALIZED (SELECT e.id FROM api_errors e \
+     WHERE e.source = 'psi' AND e.url = u.url) SELECT COUNT(*) FROM x) FROM urls u WHERE u.is_internal = 1";
+
+// spec: UI-145
+#[test]
+fn messung_gegenprobe_korrelierte_formen_wachsen_mit_dem_produkt() {
+    for sql in [PSI_KORRELIERT, PSI_MATERIALISIERT_KORRELIERT] {
+        let (s, je) = messen("gegenprobe", &|_| vec![sql.to_string()]);
+        eprintln!("Gegenprobe: Schritte {s:?}, je Zeile und Tabellenzeile {je:.4}\n{sql}");
+        assert!(
+            je >= 0.5,
+            "Gegenprobe muss je äußerer Zeile die Tabelle durchlaufen: {je:.3} Schritte je Zeile und Tabellenzeile, {s:?}\n{sql}"
+        );
+    }
+    // Plantext: die alte Form ist sicher gemeldet; die materialisierte Form ist ungewiss oder sicher gemeldet.
+    let dir = tempfile::tempdir().unwrap();
+    let file = psi_datei(dir.path(), "gegenprobe-plan", 3, 3);
+    let t = tabellen(file.conn());
+    let plan = abfrageplan(file.conn(), PSI_KORRELIERT);
+    assert!(
+        !durchlaeufe_je_zeile(&plan, &|n| ist_tabelle(&t, PSI_KORRELIERT, n)).is_empty(),
+        "alte Form nicht gemeldet:\n{}",
+        plan_als_text(&plan)
+    );
+    let plan = abfrageplan(file.conn(), PSI_MATERIALISIERT_KORRELIERT);
+    let ist = |n: &str| ist_tabelle(&t, PSI_MATERIALISIERT_KORRELIERT, n);
+    assert!(
+        !durchlaeufe_je_zeile(&plan, &ist).is_empty()
+            || !ungewiss_materialisiert(&plan, &ist).is_empty(),
+        "korreliertes Zwischenergebnis weder gemeldet noch ungewiss:\n{}",
+        plan_als_text(&plan)
+    );
+}
+
+// spec: UI-145
+#[test]
+fn messung_psi_error_pagespeed_waechst_nur_mit_der_summe() {
+    let (s, je) = messen("pagespeed", &view_abfragen("PageSpeed"));
+    eprintln!("PageSpeed / All: Schritte {s:?}, je Zeile und Tabellenzeile {je:.4}");
+    assert!(
+        je < 0.05,
+        "PageSpeed / All durchläuft `api_errors` je Zeile: {je:.3} Schritte je Zeile und Tabellenzeile, {s:?}"
+    );
+}
+
+// spec: UI-145
+#[test]
+fn messung_psi_error_mobile_waechst_nur_mit_der_summe() {
+    let (s, je) = messen("mobile", &view_abfragen("Mobile"));
+    eprintln!("Mobile / All: Schritte {s:?}, je Zeile und Tabellenzeile {je:.4}");
+    assert!(
+        je < 0.05,
+        "Mobile / All durchläuft `api_errors` je Zeile: {je:.3} Schritte je Zeile und Tabellenzeile, {s:?}"
+    );
+}
+
+/// Wert der Spalte `spalte` je URL-Kennung in der Ansicht `tab`/„All“.
+fn spalte(file: &CrawlFile, tab: &str, spalte: &str) -> BTreeMap<i64, String> {
+    let cfg = profil();
+    let tabs = registry(file, &cfg);
+    let mut q = ViewQuery::new(tab, "All");
+    q.limit = 500;
+    q.columns = ColumnSelection::All;
+    let seite = query_view_in(&tabs, file, &cfg, &q).unwrap();
+    let i = seite
+        .columns
+        .iter()
+        .position(|c| c == spalte)
+        .unwrap_or_else(|| panic!("{tab}: Spalte {spalte} fehlt: {:?}", seite.columns));
+    seite
+        .row_keys
+        .iter()
+        .zip(&seite.rows)
+        .map(|(k, r)| {
+            let v = match &r[i] {
+                os_model::Value::Text(t) => t.clone(),
+                os_model::Value::Null => String::new(),
+                other => format!("{other:?}"),
+            };
+            (k.0, v)
+        })
+        .collect()
+}
+
+// spec: UI-145
+// spec: INTEG-143
+// spec: TECH-230
+#[test]
+fn psi_error_zeigt_code_und_meldung_des_juengsten_fehlers() {
+    // 04 INTEG-143: `PSI Error` = Code und Meldung des Fehlers, der nach allen Wiederholungen besteht (der jüngste);
+    // erschöpftes Kontingent als `Quota exceeded: <Meldung>`; Fehler anderer Quellen gehören nicht dazu.
+    let dir = tempfile::tempdir().unwrap();
+    let file = psi_datei(dir.path(), "psi-wert", 0, 0);
+    file.conn()
+        .execute_batch(&format!(
+            "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length,
+               status_code, content_type, content_class, in_tables, indexability) VALUES
+               (1, '{HOST}/e1', '{HOST}/e1', '{HOST}', 1, 'done', 'link', 1, 20, 200, 'text/html', 'HTML', 1, 'Indexable'),
+               (2, '{HOST}/e2', '{HOST}/e2', '{HOST}', 1, 'done', 'link', 1, 20, 200, 'text/html', 'HTML', 1, 'Indexable'),
+               (3, '{HOST}/ok', '{HOST}/ok', '{HOST}', 1, 'done', 'link', 1, 20, 200, 'text/html', 'HTML', 1, 'Indexable');
+             INSERT INTO api_errors (id, source, url, code, message, at) VALUES
+               (1, 'psi', '{HOST}/e1', '500', 'Alt', '2026-12-11T08:00:00Z'),
+               (2, 'psi', '{HOST}/e2', '500', 'Unable to process request', '2026-12-11T08:00:30Z'),
+               (3, 'psi', '{HOST}/e1', 'ERRORED_DOCUMENT_REQUEST', 'Neu', '2026-12-11T08:01:00Z'),
+               (4, 'psi', '{HOST}/e2', '429', 'Quota exceeded', '2026-12-11T08:02:00Z'),
+               (5, 'gsc', '{HOST}/ok', '500', 'Fremde Quelle', '2026-12-11T08:03:00Z');"
+        ))
+        .unwrap();
+    let ps = spalte(&file, "PageSpeed", "PSI Error");
+    assert_eq!(
+        ps.get(&1).map(String::as_str),
+        Some("ERRORED_DOCUMENT_REQUEST Neu"),
+        "{ps:?}"
+    );
+    assert!(
+        ps.get(&2).is_some_and(|v| v.starts_with("Quota exceeded:")),
+        "Kontingent: {ps:?}"
+    );
+    assert_eq!(
+        ps.get(&3).map(String::as_str),
+        Some(""),
+        "ohne PSI-Fehler leer: {ps:?}"
+    );
+    let mobile = spalte(&file, "Mobile", "PSI Error");
+    assert_eq!(
+        mobile.get(&1).map(String::as_str),
+        Some("ERRORED_DOCUMENT_REQUEST Neu"),
+        "{mobile:?}"
+    );
+    // Ob eine URL ohne Mobile-Daten im Mobile-Tab steht, regelt dessen Grundmenge, nicht diese Spalte: falls ja, leer.
+    assert!(
+        mobile.get(&3).is_none_or(String::is_empty),
+        "ohne PSI-Fehler leer: {mobile:?}"
+    );
 }
