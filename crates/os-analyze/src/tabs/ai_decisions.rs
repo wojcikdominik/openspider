@@ -33,13 +33,36 @@ pub const ID: &str = "AI Decisions";
 
 /// Grundmenge G seitenbezogener KI-Aufgaben (08 Konventionen): interne Seiten-URLs mit Antwort, ohne Ressourcen (robots.txt
 /// und URLs, auf die nur Ressourcenverweise zeigen) – dieselbe Bedingung wie die Eingabefelder der KI-Warteschlange
-/// (`os_engine::ai_input::load_pages`).
-pub const POPULATION: &str = "u.is_internal = 1 AND u.status_code IS NOT NULL \
+/// (`os_engine::ai_input::load_pages`). Zwei gleichwertige Formen (05 UI-145, Nachtrag 11.12.2026 mit Ergänzung); welche
+/// gilt, entscheidet [`population`] nach dem Index `links_target` der geöffneten Datei.
+///
+/// Mit `links_target` (fertiger Crawl): Suche je URL über den Index, wie vor dem Nachtrag.
+pub const POPULATION_WITH_LINK_INDEX: &str = "u.is_internal = 1 AND u.status_code IS NOT NULL \
      AND u.discovered_via <> 'robots_txt' \
      AND NOT (EXISTS (SELECT 1 FROM links l WHERE l.target_id = u.id AND l.link_type IN ('Image','CSS','JavaScript','Media')) \
           AND NOT EXISTS (SELECT 1 FROM links l WHERE l.target_id = u.id \
                           AND l.link_type NOT IN ('Image','CSS','JavaScript','Media'))) \
      AND NOT EXISTS (SELECT 1 FROM image_instances i WHERE i.image_id = u.id)";
+
+/// Ohne `links_target` (laufender oder pausierter Crawl, K-74), auch wenn die Datei unbekannt ist: „nur
+/// Ressourcenverweise“ als unkorrelierte Gruppierung über `links`, höchstens ein Durchlauf je Abfrage statt eines Laufs
+/// je URL. Dieselbe Menge: Jede Gruppe hat mindestens einen Verweis, `link_type` ist `NOT NULL`, und `MAX(…) = 0` heißt
+/// „kein Verweis eines anderen Typs“.
+pub const POPULATION_WITHOUT_LINK_INDEX: &str = "u.is_internal = 1 AND u.status_code IS NOT NULL \
+     AND u.discovered_via <> 'robots_txt' \
+     AND u.id NOT IN (SELECT l.target_id FROM links l WHERE l.target_id IS NOT NULL GROUP BY l.target_id \
+                      HAVING MAX(l.link_type NOT IN ('Image','CSS','JavaScript','Media')) = 0) \
+     AND NOT EXISTS (SELECT 1 FROM image_instances i WHERE i.image_id = u.id)";
+
+/// Die Form der Grundmenge für diese Verbindung: mit `links_target` die Suche je URL, sonst (auch wenn die Prüfung
+/// scheitert) die Gruppierung. Verschwindet der Index danach (ein Writer öffnet die Datei), bleibt das Ergebnis richtig;
+/// die Suche je URL läuft dann langsam, bis die Grundmenge neu bestimmt wird.
+pub fn population(conn: &rusqlite::Connection) -> &'static str {
+    match os_store::link_index::present(conn) {
+        Ok(true) => POPULATION_WITH_LINK_INDEX,
+        _ => POPULATION_WITHOUT_LINK_INDEX,
+    }
+}
 
 /// Statuswerte mit Ergebnis (AI-036).
 const OK: &str = "a.status IN ('Success', 'Success (cached)')";
@@ -607,7 +630,8 @@ fn shared_filters(questions: &[Question]) -> Vec<FilterDef> {
 /// Definition des Tabs (ohne Konfiguration: keine Fragenspalten; die übergreifenden Filter über alle Einträge).
 pub fn tab() -> TabDef {
     let mut tab = super::stub_tab(ID);
-    tab.population = POPULATION;
+    // Ohne Datei die Form, die nie je URL über `links` läuft; `tabs::configured_for_file` setzt [`population`].
+    tab.population = POPULATION_WITHOUT_LINK_INDEX;
     tab.columns.extend([
         ColumnDef::new("Content Type", "u.content_type", ColumnKind::Text, true),
         ColumnDef::new("Status Code", "u.status_code", ColumnKind::Int, true),

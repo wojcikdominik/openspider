@@ -859,8 +859,9 @@ fn url_issues(crawl: &OpenCrawl, tab_defs: &[TabDef], id: UrlId) -> Result<UrlIs
                 not_evaluated += 1;
                 continue;
             }
-            let plan =
-                views::plan(&ViewQuery::new(tab.id, filter.id), &crawl.cfg).map_err(view_error)?;
+            // Die Tabs der Datei (05 UI-145: Form der KI-Grundmenge nach `links_target`).
+            let plan = views::plan_in(tab_defs, &ViewQuery::new(tab.id, filter.id), &crawl.cfg)
+                .map_err(view_error)?;
             let sql = format!(
                 "SELECT EXISTS(SELECT 1 FROM {} WHERE {} AND {} AND u.id = ?1)",
                 views::URLS_FROM,
