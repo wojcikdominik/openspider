@@ -55,7 +55,7 @@ pub const HEARTBEAT_INTERVAL: Duration = os_store::owner::HEARTBEAT_INTERVAL;
 /// Steuerung eines laufenden Crawls.
 pub struct CrawlHandle {
     network_waits: Arc<crate::host_pace::PaceCancellation>,
-    network_notices: Arc<Mutex<Vec<String>>>,
+    network_notices: Arc<Mutex<Vec<crate::host_pace::NetworkNotice>>>,
     crawl_id: CrawlId,
     progress: watch::Receiver<Progress>,
     control: Arc<Control>,
@@ -84,7 +84,7 @@ impl CrawlHandle {
     }
 
     /// Neue Meldungen der Host-Steuerung, einmalig für den nächsten UI-Tick.
-    pub fn take_network_notices(&self) -> Vec<String> {
+    pub fn take_network_notices(&self) -> Vec<crate::host_pace::NetworkNotice> {
         std::mem::take(
             &mut *self
                 .network_notices
@@ -1074,6 +1074,8 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
             }
             _ = progress_tick.tick() => {
                 publish(&sh, &progress_tx);
+                // CRAWL-146 (Nachtrag 11.12.2026): Beginn und Ende der Drosselung je Host, auch nach Zeitablauf.
+                sh.host_pacer.report_throttle_changes(&*sh.clock);
                 let now = clock.monotonic();
                 if now.saturating_sub(last_snapshot) >= Duration::from_secs(1) {
                     last_snapshot = now;
@@ -1123,6 +1125,8 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     }
     // Auch ein beim Pausieren noch laufender Abruf kann eine Wiederholung zurückstellen.
     sh.lock_core().restore_deferred();
+    // CRAWL-146 (Nachtrag 11.12.2026): Mit dem Lauf endet jede Drosselung; ein fortgesetzter Lauf beginnt ungedrosselt.
+    sh.host_pacer.report_run_end();
 
     // Die Hintergrundarbeit hält einen Verweis auf den gemeinsamen Zustand und damit den Writer offen: abwarten.
     while maint.join_next().await.is_some() {}
