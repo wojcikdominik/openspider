@@ -2123,6 +2123,9 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   - [ ] „Standard zurücksetzen“ fragt nach Bestätigung und löscht `default.osconfig`.
   - [ ] Laden einer Konfiguration während eines laufenden Crawls ist gesperrt (Hinweis); im pausierten Zustand nur für Optionen, die sich zur Laufzeit ändern lassen.
   - [ ] Der Konfigurationsdialog verwirft ungespeicherte Änderungen bei „Abbrechen“.
+- **Nachtrag 11.12.2026 (Fix-Paket 1.1.1, Nutzerentscheid 11.12.2026 nach Tester-Rückmeldung) – Schließen-Schaltfläche:** Der Konfigurationsdialog trägt in seiner Kopfzeile ganz rechts eine Schaltfläche mit Schließen-Symbol und dem zugänglichen Namen „Schließen“ (englisch „Close“). Sie wirkt genau wie „Abbrechen“. Der Anfangsfokus beim Öffnen des Dialogs bleibt unverändert.
+  - [ ] Die Schaltfläche „Schließen“ in der Kopfzeile schließt den Dialog und verwirft ungespeicherte Änderungen wie „Abbrechen“.
+  - [ ] Nach dem Öffnen liegt der Fokus auf demselben Element wie vor diesem Nachtrag; die Schaltfläche ist per Tastatur erreichbar und hat einen übersetzten zugänglichen Namen.
 - **Testfixture:** Unit-Rundreise über alle Konfigurationsfelder mit Zufallswerten (Property-Test).
 
 ### OUT-221 Format der Konfigurationsdatei
