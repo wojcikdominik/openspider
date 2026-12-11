@@ -30,6 +30,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use tracing::instrument::WithSubscriber;
 
 /// Shortest pause between two counts of a running crawl.
 pub(crate) const MIN_GAP: Duration = Duration::from_secs(2);
@@ -208,10 +209,11 @@ impl SharedCounts {
         let counter = lock(&self.counter).clone();
         let (service, worker, session, task) =
             (self.clone(), app.clone(), s.clone(), flight.clone());
-        app.handle().spawn(async move {
+        let count = async move {
             let started = service.now();
             let result = counter(worker, session.clone(), mode, task.token.clone()).await;
             let finished = service.now();
+            report(mode, finished.saturating_sub(started), &result);
             let result = result.map(|counted| Snapshot {
                 counted: Arc::new(counted),
                 config: session.config.clone(),
@@ -232,8 +234,46 @@ impl SharedCounts {
                 }
             }
             task.done.send_replace(Some(result));
-        });
+        };
+        // The count logs to the subscriber of the request that started it (the global one in the app).
+        app.handle().spawn(count.with_current_subscriber());
         flight
+    }
+}
+
+/// Counts longer than this are logged as a warning (UI-145, Nachtrag 11.12.2026).
+pub(crate) const SLOW_COUNT: Duration = Duration::from_secs(10);
+
+/// Logs a slow or failed count (UI-145, Nachtrag 11.12.2026): a count over [`SLOW_COUNT`] as one warning with its
+/// kind, duration and number of URLs found (`Total URLs Encountered`); a failed count as one warning with the error.
+/// A cancelled count (the user, a closed crawl) has not failed.
+fn report(mode: Mode, took: Duration, result: &Result<Counted, CmdError>) {
+    let duration_ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+    match result {
+        Ok(counted) if took > SLOW_COUNT => {
+            let urls = counted
+                .facts
+                .summary
+                .iter()
+                .find(|(name, _)| name == "Total URLs Encountered")
+                .map_or(0, |(_, n)| *n);
+            tracing::warn!(
+                art = ?mode,
+                dauer_ms = duration_ms,
+                urls,
+                "Gemeinsame Zählung dauerte länger als 10 s"
+            );
+        }
+        Ok(_) => {}
+        Err(error) if error.code == ErrorCode::Cancelled => {
+            tracing::debug!(art = ?mode, dauer_ms = duration_ms, "Gemeinsame Zählung abgebrochen");
+        }
+        Err(error) => tracing::warn!(
+            art = ?mode,
+            dauer_ms = duration_ms,
+            ?error,
+            "Gemeinsame Zählung fehlgeschlagen"
+        ),
     }
 }
 
