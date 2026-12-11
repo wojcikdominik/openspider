@@ -99,8 +99,14 @@ fn host_arg(n: &Notice) -> Option<&str> {
 
 /// Website mit 200 Seiten; Seite 40 (ein Blatt) antwortet mit 429 ohne `Retry-After`. Danach bleiben weit mehr als
 /// 60 Abrufe übrig, sodass die 60-s-Drosselung nach CRAWL-097 noch während des Laufs endet.
+///
+/// Antwortzeit 100 ms wie im 503-Test: Ohne Antwortzeit laufen die rund 100 Abrufe nach dem Ende der Drosselung im
+/// selben simulierten Augenblick ab; ob der nächste Tick sie noch „Running“ sieht, hinge dann von der echten
+/// Laufzeit ab (CI macOS 11.12.2026: Ende erst bei „Completed“ gesehen).
 fn site_with_one_429() -> SimSite {
-    SimSite::tree("site.test", 200).with("https://site.test/page-40.html", status_page(429, vec![]))
+    SimSite::tree("site.test", 200)
+        .delay(Duration::from_millis(100))
+        .with("https://site.test/page-40.html", status_page(429, vec![]))
 }
 
 fn cfg() -> CrawlConfig {
