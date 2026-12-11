@@ -13,6 +13,7 @@ config-dismiss = Schließen
 config-ok = OK
 config-cancel = Abbrechen
 config-close = Schließen
+config-close-dialog = Schließen
 config-confirm-ok = Bestätigen
 config-deviations = Abweichungen anzeigen ({ $count })
 config-loading = Konfiguration wird geladen …
