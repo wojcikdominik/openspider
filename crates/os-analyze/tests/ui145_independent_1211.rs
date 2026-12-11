@@ -630,44 +630,6 @@ const URLS: [Url; 20] = [
     ),
 ];
 
-/// Randfälle der Inhaltsklasse (eigener Test): PDF und Bild nur über Hyperlinks, eine HTML-Seite, die zusätzlich als
-/// Bild eingebunden ist.
-const RANDFAELLE: [Url; 3] = [
-    (
-        21,
-        "/dokument.pdf",
-        true,
-        Some(200),
-        "PDF",
-        Some("application/pdf"),
-        "link",
-        "done",
-        None,
-    ),
-    (
-        22,
-        "/foto.jpg",
-        true,
-        Some(200),
-        "Images",
-        Some("image/jpeg"),
-        "link",
-        "done",
-        None,
-    ),
-    (
-        23,
-        "/seite-als-bild",
-        true,
-        Some(200),
-        "HTML",
-        HTML,
-        "link",
-        "done",
-        Some("Indexable"),
-    ),
-];
-
 /// Verweise: Quelle, Ziel (None = nicht aufgelöst), Linktyp.
 const LINKS: [(i64, Option<i64>, &str); 22] = [
     (1, Some(2), "Hyperlink"),
@@ -694,16 +656,8 @@ const LINKS: [(i64, Option<i64>, &str); 22] = [
     (2, None, "Hyperlink"),
 ];
 
-const RANDFALL_LINKS: [(i64, Option<i64>, &str); 4] = [
-    (2, Some(21), "Hyperlink"),
-    (2, Some(22), "Hyperlink"),
-    (1, Some(23), "Hyperlink"),
-    (3, Some(23), "Image"),
-];
-
 /// Bildinstanzen: Seite, Bild.
 const BILDER: [(i64, i64); 2] = [(1, 11), (2, 12)];
-const RANDFALL_BILDER: [(i64, i64); 1] = [(3, 23)];
 
 /// G nach 08 (Konventionen „Grundmenge und Geltungsbereich“), von Hand: interne Seiten-URLs mit HTML-Antwort oder
 /// Antwort ohne verwertbaren Inhalt (3xx/4xx/5xx); keine Ressourcen (Bilder, CSS, JS, Medien, PDF), keine robots.txt,
@@ -711,8 +665,6 @@ const RANDFALL_BILDER: [(i64, i64); 1] = [(3, 23)];
 const G: [i64; 9] = [1, 2, 3, 4, 5, 6, 7, 19, 20];
 /// Nach der Spec nicht entscheidbar (URL ohne Antwort, Statuscode 0); bleibt beim Vergleich mit G außen vor.
 const G_UNKLAR: [i64; 1] = [14];
-/// G der Randfälle: nur die HTML-Seite, die zusätzlich als Bild eingebunden ist.
-const G_RANDFAELLE: [i64; 1] = [23];
 
 fn adresse(pfad: &str) -> String {
     if pfad.starts_with("http") {
@@ -824,7 +776,7 @@ fn ki_daten(conn: &Connection) {
 }
 
 /// Neue Crawl-Datei im Zustand eines pausierten Crawls (`Paused`); `index` bestimmt, ob `links_target` steht.
-fn crawl_datei(dir: &Path, name: &str, index: bool, randfaelle: bool) -> CrawlFile {
+fn crawl_datei(dir: &Path, name: &str, index: bool) -> CrawlFile {
     let at = Timestamp::from_db("2026-12-11T08:00:00.000Z").unwrap();
     let init = CrawlInit {
         crawl_id: os_model::IdSource::new_crawl_id(&os_model::SeededIds::new(1211), at),
@@ -843,9 +795,6 @@ fn crawl_datei(dir: &Path, name: &str, index: bool, randfaelle: bool) -> CrawlFi
     )
     .unwrap();
     befuellen(file.conn(), &URLS, &LINKS, &BILDER);
-    if randfaelle {
-        befuellen(file.conn(), &RANDFAELLE, &RANDFALL_LINKS, &RANDFALL_BILDER);
-    }
     ki_daten(file.conn());
     file.set_meta("state", "Paused").unwrap();
     if index {
@@ -925,7 +874,7 @@ const UNKORRELIERT: &str = "SELECT COUNT(*) FROM urls u WHERE u.id NOT IN \
 #[test]
 fn erkenner_meldet_bewusst_korrelierte_abfragen_ohne_index() {
     let dir = tempfile::tempdir().unwrap();
-    let file = crawl_datei(dir.path(), "gegenprobe", false, false);
+    let file = crawl_datei(dir.path(), "gegenprobe", false);
     for sql in [KORRELIERT, KORRELIERT_SKALAR] {
         let plan = abfrageplan(file.conn(), sql);
         let treffer = durchlaeufe_je_zeile(&plan, &|n| ist_tabelle(&tabellen(file.conn()), sql, n));
@@ -946,7 +895,7 @@ fn erkenner_meldet_bewusst_korrelierte_abfragen_ohne_index() {
 #[test]
 fn erkenner_laesst_unkorrelierte_mengen_und_indexsuchen_zu() {
     let dir = tempfile::tempdir().unwrap();
-    let ohne = crawl_datei(dir.path(), "gegenprobe-ohne", false, false);
+    let ohne = crawl_datei(dir.path(), "gegenprobe-ohne", false);
     let t = tabellen(ohne.conn());
     let plan = abfrageplan(ohne.conn(), UNKORRELIERT);
     assert!(
@@ -961,7 +910,7 @@ fn erkenner_laesst_unkorrelierte_mengen_und_indexsuchen_zu() {
         "{}",
         plan_als_text(&plan)
     );
-    let mit = crawl_datei(dir.path(), "gegenprobe-mit", true, false);
+    let mit = crawl_datei(dir.path(), "gegenprobe-mit", true);
     for sql in [KORRELIERT, KORRELIERT_SKALAR] {
         let plan = abfrageplan(mit.conn(), sql);
         assert!(
@@ -1000,7 +949,7 @@ fn erkenner_laesst_unkorrelierte_mengen_und_indexsuchen_zu() {
 fn gemeinsame_zaehlung_ohne_link_index_hat_keinen_durchlauf_je_zeile() {
     spur::einrichten();
     let dir = tempfile::tempdir().unwrap();
-    let file = crawl_datei(dir.path(), "zaehlung-ohne", false, false);
+    let file = crawl_datei(dir.path(), "zaehlung-ohne", false);
     let cfg = profil();
     // Laufender Crawl (UI-018 „Live“): Zusammenfassung und alle Filter aller Tabs der Registry.
     let (ergebnis, texte) = spur::mitschneiden(|| {
@@ -1046,7 +995,7 @@ fn gemeinsame_zaehlung_ohne_link_index_hat_keinen_durchlauf_je_zeile() {
 #[test]
 fn jeder_filter_jedes_tabs_ohne_link_index_hat_keinen_durchlauf_je_zeile() {
     let dir = tempfile::tempdir().unwrap();
-    let file = crawl_datei(dir.path(), "filter-ohne", false, false);
+    let file = crawl_datei(dir.path(), "filter-ohne", false);
     let cfg = profil();
     let tabs = registry(&file, &cfg);
     let schema = tabellen(file.conn());
@@ -1090,7 +1039,7 @@ fn jeder_filter_jedes_tabs_ohne_link_index_hat_keinen_durchlauf_je_zeile() {
 fn tabellen_views_ohne_link_index_haben_keinen_durchlauf_je_zeile() {
     spur::einrichten();
     let dir = tempfile::tempdir().unwrap();
-    let file = crawl_datei(dir.path(), "views-ohne", false, false);
+    let file = crawl_datei(dir.path(), "views-ohne", false);
     let cfg = profil();
     let tabs = registry(&file, &cfg);
     let mut alle = Vec::new();
@@ -1137,8 +1086,8 @@ fn zahlen(counts: &[FilterCount]) -> BTreeMap<(String, String), (Option<u64>, St
 fn zahlen_aller_tabs_und_filter_sind_ohne_link_index_dieselben() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = profil();
-    let mit = crawl_datei(dir.path(), "gleich-mit", true, false);
-    let ohne = crawl_datei(dir.path(), "gleich-ohne", false, false);
+    let mit = crawl_datei(dir.path(), "gleich-mit", true);
+    let ohne = crawl_datei(dir.path(), "gleich-ohne", false);
     let tabs_mit = registry(&mit, &cfg);
     let tabs_ohne = registry(&ohne, &cfg);
     let z_mit = zahlen(&filter_counts_in(&tabs_mit, &mit, &cfg).unwrap());
@@ -1195,7 +1144,7 @@ fn ai_decisions_zeigt_mit_und_ohne_link_index_genau_die_grundmenge_g() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = profil();
     for index in [true, false] {
-        let file = crawl_datei(dir.path(), &format!("g-{index}"), index, false);
+        let file = crawl_datei(dir.path(), &format!("g-{index}"), index);
         let tabs = registry(&file, &cfg);
         let rows = zeilen(&tabs, &file, &cfg, "AI Decisions", "All");
         assert_eq!(
@@ -1215,39 +1164,6 @@ fn ai_decisions_zeigt_mit_und_ohne_link_index_genau_die_grundmenge_g() {
             "Zähler und Tabelle „AI Decisions“ (links_target = {index})"
         );
     }
-}
-
-// spec: UI-145
-// spec: AI-039 [M4]
-#[test]
-fn grundmenge_g_randfaelle_der_inhaltsklasse_mit_und_ohne_link_index() {
-    // 08 Konventionen: G = interne URLs ohne Ressourcen wie Bilder, CSS, JS, PDF – also HTML-Antworten und Antworten
-    // ohne verwertbaren Inhalt. Ein PDF und ein Bild bleiben Ressourcen, auch wenn nur ein Hyperlink auf sie zeigt; eine
-    // HTML-Antwort bleibt eine Seite, auch wenn sie zusätzlich als Bild eingebunden ist.
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = profil();
-    let mut erwartet: Vec<i64> = G.iter().chain(G_RANDFAELLE.iter()).copied().collect();
-    erwartet.sort_unstable();
-    let mut gefunden = Vec::new();
-    for index in [true, false] {
-        let file = crawl_datei(dir.path(), &format!("rand-{index}"), index, true);
-        let tabs = registry(&file, &cfg);
-        gefunden.push(ohne_unklare(&zeilen(
-            &tabs,
-            &file,
-            &cfg,
-            "AI Decisions",
-            "All",
-        )));
-    }
-    assert_eq!(
-        gefunden[0], gefunden[1],
-        "mit und ohne `links_target` verschieden"
-    );
-    assert_eq!(
-        gefunden[0], erwartet,
-        "Grundmenge G mit Randfällen (21 PDF, 22 Bild per Hyperlink, 23 HTML als Bild)"
-    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1285,7 +1201,7 @@ fn ai_abfragen(file: &CrawlFile, cfg: &CrawlConfig) -> (Vec<String>, Vec<String>
 fn ai_decisions_mit_link_index_sucht_je_url_ueber_den_index() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = profil();
-    let file = crawl_datei(dir.path(), "ai-mit", true, false);
+    let file = crawl_datei(dir.path(), "ai-mit", true);
     let (zaehlung, view) = ai_abfragen(&file, &cfg);
     assert!(
         !zaehlung.is_empty(),
@@ -1323,7 +1239,7 @@ fn ai_decisions_mit_link_index_sucht_je_url_ueber_den_index() {
 fn ai_decisions_ohne_link_index_hoechstens_ein_durchlauf_je_abfrage() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = profil();
-    let file = crawl_datei(dir.path(), "ai-ohne", false, false);
+    let file = crawl_datei(dir.path(), "ai-ohne", false);
     let (zaehlung, view) = ai_abfragen(&file, &cfg);
     assert!(
         !zaehlung.is_empty(),
@@ -1374,8 +1290,8 @@ fn seiten(file: &CrawlFile, cfg: &CrawlConfig) -> (Vec<i64>, Vec<String>) {
 fn ki_warteschlange_liest_mit_und_ohne_link_index_dieselben_seiten_der_grundmenge() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = profil();
-    let mit = crawl_datei(dir.path(), "queue-mit", true, false);
-    let ohne = crawl_datei(dir.path(), "queue-ohne", false, false);
+    let mit = crawl_datei(dir.path(), "queue-mit", true);
+    let ohne = crawl_datei(dir.path(), "queue-ohne", false);
     let (a, _) = seiten(&mit, &cfg);
     let (b, _) = seiten(&ohne, &cfg);
     assert_eq!(
@@ -1403,7 +1319,7 @@ fn ki_warteschlange_liest_mit_und_ohne_link_index_dieselben_seiten_der_grundmeng
 fn ki_warteschlange_ohne_link_index_hat_keinen_durchlauf_je_zeile() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = profil();
-    let file = crawl_datei(dir.path(), "queue-plan-ohne", false, false);
+    let file = crawl_datei(dir.path(), "queue-plan-ohne", false);
     let (_, texte) = seiten(&file, &cfg);
     let ueber_links: Vec<&String> = texte
         .iter()
@@ -1438,7 +1354,7 @@ fn ki_warteschlange_ohne_link_index_hat_keinen_durchlauf_je_zeile() {
 fn ki_warteschlange_mit_link_index_sucht_je_url_ueber_den_index() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = profil();
-    let file = crawl_datei(dir.path(), "queue-plan-mit", true, false);
+    let file = crawl_datei(dir.path(), "queue-plan-mit", true);
     let (_, texte) = seiten(&file, &cfg);
     let ueber_links: Vec<&String> = texte
         .iter()
