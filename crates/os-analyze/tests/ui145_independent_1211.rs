@@ -853,6 +853,8 @@ fn ki_daten(conn: &Connection) {
 
 /// Neue Crawl-Datei im Zustand eines pausierten Crawls (`Paused`); `index` bestimmt, ob `links_target` steht.
 fn crawl_datei(dir: &Path, name: &str, index: bool) -> CrawlFile {
+    // Der Mitschnitt hängt nur in Verbindungen, die nach `einrichten` geöffnet werden – also vor dem Anlegen der Datei.
+    spur::einrichten();
     let at = Timestamp::from_db("2026-12-11T08:00:00.000Z").unwrap();
     let init = CrawlInit {
         crawl_id: os_model::IdSource::new_crawl_id(&os_model::SeededIds::new(1211), at),
@@ -1469,6 +1471,8 @@ fn ki_warteschlange_mit_link_index_sucht_je_url_ueber_den_index() {
 /// Crawl-Datei mit `seiten` internen HTML-Seiten (Status 200), je einem PSI-Fehler in `api_errors` und `polster`
 /// weiteren PSI-Fehlern zu URLs außerhalb des Crawls (wachsende Tabelle ohne wachsende äußere Menge).
 fn psi_datei(dir: &Path, name: &str, seiten: i64, polster: i64) -> CrawlFile {
+    // Wie in `crawl_datei`: Mitschnitt vor dem Öffnen der Verbindung einhängen.
+    spur::einrichten();
     let at = Timestamp::from_db("2026-12-11T08:00:00.000Z").unwrap();
     let init = CrawlInit {
         crawl_id: os_model::IdSource::new_crawl_id(&os_model::SeededIds::new(1212), at),
