@@ -2799,6 +2799,8 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   10. **Vorrang bei `::1` und `::`:** Beide liegen formal im Bereich `::/96`. Sie werden nicht nach der Einbettungsregel beurteilt: `::1` ist Loopback (für gelistete Hostnamen erreichbar), `::` ist unspezifiziert (immer gesperrt).
   11. **Grenze der Wiederverwendung:** Eine geprüfte Antwort der Namensauflösung wird wiederverwendet, solange seit der Prüfung weniger als 2 s vergangen sind; ab 2 s wird neu aufgelöst und geprüft.
   12. **Zahlenschreibweisen in der Positivliste:** Ein Eintrag, den ein URL-Parser als IPv4-Adresse liest (etwa `2130706433` oder `0x7f.0.0.1`), ist eine IP-Adresse und damit ungültig.
+  13. **Sitemap-Einträge:** Einträge einer abgerufenen Sitemap, die auf einen anderen Host zeigen, werden wie bisher verworfen, bevor der Schutz sie sieht (kein Abruf, keine Zeile). Das Kriterium „Sitemap-Eintrag … erscheint als Blocked (private target)“ gilt für Einträge, die der Crawl aufnimmt – etwa aus einer Sitemap-Datei als Listenquelle (Befund aus Teilpaket S1b).
+  14. **`--allow-private-host` ohne `block`:** Die Einträge werden trotzdem geprüft (ungültiger Eintrag → Exit-Code 2); gültige Einträge bleiben ohne Wirkung, ein Hinweis steht auf stderr.
 
 ### OUT-276 Lesesichten für Quelltext und Antwort-Header
 - **Priorität:** P1
