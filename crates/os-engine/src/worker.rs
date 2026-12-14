@@ -1022,6 +1022,12 @@ async fn render_page<F: Fetch>(
                     .cloned(),
             );
             crate::render_glue::add_resource_images(&mut dom, &rendered, &sh.cfg, &mut a.origins);
+            crate::render_glue::add_private_target_links(
+                &mut dom,
+                &rendered,
+                &sh.cfg,
+                &mut a.origins,
+            );
             // A document navigation is distinct from a history URL change.
             if let Some(target) = rendered
                 .navigation_url

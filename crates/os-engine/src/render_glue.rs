@@ -64,6 +64,10 @@ pub(crate) fn process_memory_sample() -> crate::memory::Sample {
     sample
 }
 
+/// Reason of a browser request refused by the target protection (`render_blocked.reason`, OUT-275).
+/// Shown as „Private target“ in the page's resource list; not a blocked resource (CRAWL-083, TECH-102).
+pub const PRIVATE_TARGET: &str = "private_target";
+
 pub trait Renderer: Send + Sync {
     fn render<'a>(
         &'a self,
@@ -91,14 +95,124 @@ pub fn tab_limit(cfg: &CrawlConfig, process_limit: u32, free_budget: u64) -> usi
         .max(1) as usize
 }
 
+/// Host rule of a guarded browser: Chromium resolves no target itself (the SOCKS request carries the
+/// host name to the gateway); only the gateway on loopback stays reachable.
+pub const GUARDED_HOST_RULES: &str = "MAP * ~NOTFOUND , EXCLUDE 127.0.0.1";
+
+/// OUT-275, AGENT-020: the launch options of `opts` with every browser connection routed through the
+/// target-protection gateway on `127.0.0.1:port`. Only the network path changes – SOCKS5 proxy to the
+/// gateway, no own name resolution, no paths that bypass a proxy (QUIC, WebRTC UDP, extensions); tabs,
+/// restart and memory limits, cookie lock, language, certificates and the Chromium path stay as they are.
+/// A proxy of the crawl is not used: the protection connects directly to the checked addresses.
+pub fn guarded_launch_opts(mut opts: os_render::LaunchOpts, port: u16) -> os_render::LaunchOpts {
+    opts.protected_network = true;
+    opts.network.proxy = os_model::settings::ProxySettings {
+        mode: os_model::ProxyMode::Manual,
+        kind: os_model::ProxyKind::Socks5,
+        host: "127.0.0.1".into(),
+        port,
+        username: None,
+        bypass: vec![],
+    };
+    opts.proxy_credentials = None;
+    opts.host_resolver_rules = vec![GUARDED_HOST_RULES.into()];
+    opts
+}
+
+/// A browser started behind the gateway of `guard` (OUT-275, AGENT-020).
+pub struct GuardedBrowser {
+    /// The browser; every connection goes through the gateway.
+    pub renderer: os_render::Renderer,
+    gateway: tokio::task::JoinHandle<()>,
+}
+impl GuardedBrowser {
+    /// Starts the gateway of `guard`, then the browser with `opts` behind it ([`guarded_launch_opts`]).
+    /// If the browser does not start, the gateway is stopped again; there is no unguarded fallback.
+    ///
+    /// # Errors
+    /// Gateway or browser cannot be started.
+    pub async fn launch(
+        opts: os_render::LaunchOpts,
+        guard: Arc<os_fetch::guard::TargetGuard>,
+    ) -> Result<Self, RenderError> {
+        let (port, gateway) = os_fetch::guard::gateway::start(guard)
+            .await
+            .map_err(|e| RenderError::Launch(format!("Gateway des Zielschutzes: {e}")))?;
+        match os_render::Renderer::launch(guarded_launch_opts(opts, port)).await {
+            Ok(renderer) => Ok(Self { renderer, gateway }),
+            Err(e) => {
+                gateway.abort();
+                Err(e)
+            }
+        }
+    }
+    /// Closes the browser, then the gateway.
+    pub async fn close(&self) {
+        self.renderer.close().await;
+        self.gateway.abort();
+    }
+}
+impl Drop for GuardedBrowser {
+    fn drop(&mut self) {
+        self.gateway.abort();
+    }
+}
+impl Renderer for GuardedBrowser {
+    fn render<'a>(
+        &'a self,
+        url: &'a str,
+        opts: &'a RenderOpts,
+    ) -> BoxFuture<'a, Result<RenderedPage, RenderError>> {
+        Box::pin(self.renderer.render(url, opts))
+    }
+}
+
+/// How the session's own browser reaches the network.
+enum Network {
+    /// Unprotected fetcher: the normal browser.
+    Direct,
+    /// The fetcher's target protection: every browser connection through its gateway.
+    Guarded(Arc<os_fetch::guard::TargetGuard>),
+    /// The fetcher reports protection but shares no guard: no browser at all.
+    Refused,
+}
+
+enum Browser {
+    Direct(os_render::Renderer),
+    Guarded(GuardedBrowser),
+}
+impl Browser {
+    async fn render(&self, url: &str, opts: &RenderOpts) -> Result<RenderedPage, RenderError> {
+        match self {
+            Browser::Direct(b) => b.render(url, opts).await,
+            Browser::Guarded(b) => b.renderer.render(url, opts).await,
+        }
+    }
+    async fn close(&self) {
+        match self {
+            Browser::Direct(b) => b.close().await,
+            Browser::Guarded(b) => b.close().await,
+        }
+    }
+}
+
 pub(crate) struct Session {
     pub injected: OnceLock<Arc<dyn Renderer>>,
-    browser: tokio::sync::OnceCell<os_render::Renderer>,
+    browser: tokio::sync::OnceCell<Browser>,
     tabs: tokio::sync::Semaphore,
     launch: os_render::LaunchOpts,
+    network: Network,
 }
 impl Session {
-    pub fn new(cfg: &CrawlConfig, fetch: Option<&os_fetch::FetchConfig>) -> Self {
+    /// `protection`/`guard` are the fetcher's ([`os_fetch::Fetch::target_protection`],
+    /// [`os_fetch::Fetch::target_guard`]): with a guard, the browser starts behind its gateway with the
+    /// otherwise unchanged launch options of this session (OUT-275).
+    pub fn new(
+        cfg: &CrawlConfig,
+        fetch: Option<&os_fetch::FetchConfig>,
+        protection: os_fetch::guard::TargetProtection,
+        guard: Option<Arc<os_fetch::guard::TargetGuard>>,
+    ) -> Self {
         // Text crawls allocate no browser resources and must not prime the
         // process-wide memory sample with unrelated browser startup activity.
         let tabs = if cfg.rendering.mode == os_model::RenderingMode::JavaScript {
@@ -140,11 +254,62 @@ impl Session {
                 });
             }
         }
+        let network = match (guard, protection) {
+            (Some(guard), _) => Network::Guarded(guard),
+            (None, os_fetch::guard::TargetProtection::Unprotected) => Network::Direct,
+            (None, os_fetch::guard::TargetProtection::Guarded { .. }) => Network::Refused,
+        };
         Self {
             injected: OnceLock::new(),
             browser: tokio::sync::OnceCell::new(),
             tabs: tokio::sync::Semaphore::new(tabs),
             launch,
+            network,
+        }
+    }
+
+    /// OUT-275: Startprobe vor dem Crawl. Rendert ein Crawl mit Zielschutz, startet der Browser einmal so, wie
+    /// die Sitzung ihn starten wird (hinter dem Gateway, sonst gleiche Optionen), und wird wieder geschlossen.
+    /// Startet er nicht, beginnt der Crawl nicht (`EngineError::Invalid`); ohne Schutz wird nie gerendert.
+    pub(crate) async fn preflight<F: os_fetch::Fetch>(
+        fetcher: &F,
+        cfg: &CrawlConfig,
+    ) -> Result<(), crate::EngineError> {
+        if cfg.rendering.mode != os_model::RenderingMode::JavaScript {
+            return Ok(());
+        }
+        let protection = fetcher.target_protection();
+        if matches!(protection, os_fetch::guard::TargetProtection::Unprotected) {
+            return Ok(());
+        }
+        crate::crawl::check_rendering(cfg)?;
+        let session = Session::new(
+            cfg,
+            fetcher.render_config().as_ref(),
+            protection,
+            fetcher.target_guard(),
+        );
+        let browser = session.start().await.map_err(|e| {
+            crate::EngineError::Invalid(format!(
+                "JavaScript-Rendering mit Zielschutz: Browser nicht startbar ({e}); der Crawl startet nicht ohne Schutz"
+            ))
+        })?;
+        browser.close().await;
+        Ok(())
+    }
+
+    async fn start(&self) -> Result<Browser, RenderError> {
+        match &self.network {
+            Network::Direct => os_render::Renderer::launch(self.launch.clone())
+                .await
+                .map(Browser::Direct),
+            Network::Guarded(guard) => GuardedBrowser::launch(self.launch.clone(), guard.clone())
+                .await
+                .map(Browser::Guarded),
+            Network::Refused => Err(RenderError::Launch(
+                "Zielschutz: der Abruf teilt seinen Schutz nicht mit dem Browser; ohne Schutz wird nicht gerendert"
+                    .into(),
+            )),
         }
     }
     pub async fn render(&self, url: &str, opts: &RenderOpts) -> Result<RenderedPage, RenderError> {
@@ -173,7 +338,7 @@ impl Session {
             unreachable!("bounded retry")
         }
         self.browser
-            .get_or_try_init(|| os_render::Renderer::launch(self.launch.clone()))
+            .get_or_try_init(|| self.start())
             .await?
             .render(url, opts)
             .await
@@ -230,7 +395,8 @@ impl<F: Fetch> os_render::api::ResourcePolicy for Policy<F> {
                 return Some("excluded");
             }
             if sh.fetcher.target_denial(&target).await.is_some() {
-                return Some("excluded");
+                // OUT-275: own reason, not counted as a blocked resource (CRAWL-083, TECH-102).
+                return Some(PRIVATE_TARGET);
             }
             let check = sh.gate.check(&*sh.fetcher, &target).await;
             if let Some((result, write)) = check.robots_fetch {
@@ -720,6 +886,54 @@ pub(crate) fn comparison(raw: &ParsedPage, dom: &ParsedPage) -> Vec<(ExtKey, Val
         ));
     }
     facts
+}
+
+/// OUT-275: a browser request the target protection refused, without a link in the DOM (`fetch`, XHR,
+/// fonts and other loads from scripts or CSS), becomes a resource link `Other` of the page, so it appears
+/// in the page's resource list; its target ends as „Blocked (private target)“ without a request. Requests
+/// with a DOM link (script, image …) already have their resource link.
+pub(crate) fn add_private_target_links(
+    dom: &mut ParsedPage,
+    rendered: &RenderedPage,
+    cfg: &CrawlConfig,
+    origins: &mut HashMap<(LinkType, String), LinkOrigin>,
+) {
+    let key = |url: &str| os_url::compare::compare_key(url).unwrap_or_else(|| url.into());
+    let mut known: HashSet<String> = dom
+        .links
+        .iter()
+        .filter_map(|l| l.resolved.as_deref().map(key))
+        .collect();
+    for blocked in rendered
+        .blocked
+        .iter()
+        .filter(|b| b.reason == PRIVATE_TARGET)
+    {
+        let Ok(target) = Url::parse(&blocked.url) else {
+            continue;
+        };
+        if !matches!(target.scheme(), "http" | "https") || !known.insert(key(&blocked.url)) {
+            continue;
+        }
+        let link = ExtractedLink {
+            link_type: LinkType::Other,
+            href_raw: blocked.url.clone(),
+            resolved: Some(target.to_string()),
+            position: os_parse::link_position::classify(
+                "",
+                os_model::LinkPosition::Content,
+                &cfg.link_positions,
+            ),
+            path_type: os_model::PathType::Absolute,
+            crawlable: true,
+            doc_order: dom.links.len().min(u32::MAX as usize) as u32,
+            ..Default::default()
+        };
+        origins
+            .entry(link_key(&link))
+            .or_insert(LinkOrigin::DynamicallyLoaded);
+        dom.links.push(link);
+    }
 }
 
 /// ONPAGE-170/178: add loaded CSS and markup-free image instances to the normal image path.

@@ -242,6 +242,14 @@ pub async fn start_crawl<F: Fetch>(
     req: CrawlRequest,
     deps: EngineDeps,
 ) -> Result<CrawlHandle, EngineError> {
+    if !matches!(req.source, CrawlSource::Serp { .. }) && deps.renderer.is_none() {
+        // Boxed: keeps the start future small (crawl_future_size).
+        Box::pin(crate::render_glue::Session::preflight(
+            &*fetcher,
+            &req.config,
+        ))
+        .await?;
+    }
     match &req.source {
         CrawlSource::Serp { rows, label } => {
             let (rows, label) = (rows.clone(), label.clone());
@@ -728,8 +736,12 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         stop: AtomicU8::new(STOP_NONE),
         reason: Mutex::new(None),
     });
-    let render_session =
-        crate::render_glue::Session::new(&init.cfg, init.fetcher.render_config().as_ref());
+    let render_session = crate::render_glue::Session::new(
+        &init.cfg,
+        init.fetcher.render_config().as_ref(),
+        init.fetcher.target_protection(),
+        init.fetcher.target_guard(),
+    );
     let sh = Arc::new(Shared {
         render_session,
         sitemap_ingest_lock: Default::default(),

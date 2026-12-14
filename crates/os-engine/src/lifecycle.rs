@@ -427,6 +427,12 @@ pub async fn resume_crawl<F: Fetch>(
         mode,
         first,
     } = prepared;
+    if mode != CrawlMode::Serp && deps.renderer.is_none() {
+        Box::pin(crate::render_glue::Session::preflight(
+            &*fetcher, &setup_cfg,
+        ))
+        .await?;
+    }
 
     // Sitemaps: bereits abgerufene Dateien überspringt der Ingest (`Core::sitemap_keys`); noch fehlende
     // (neu konfigurierte, durch einen Abbruch verlorene) werden jetzt geholt.
