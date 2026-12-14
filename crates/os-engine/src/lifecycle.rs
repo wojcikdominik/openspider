@@ -597,11 +597,25 @@ fn added_batch(
     Ok((summary, batch))
 }
 
-/// Reiht URLs in eine geöffnete, nicht laufende Datei ein. Der Aufrufer setzt sie anschließend fort.
+/// Reiht URLs in eine geöffnete, nicht laufende Datei ein. Der Aufrufer setzt sie anschließend fort. Ohne Abrufer gilt
+/// das Einreihen als ungeschützter Weg (siehe [`add_urls_to_file_for`]).
 pub fn add_urls_to_file(
     file: &mut CrawlFile,
     urls: &[String],
     cfg: &CrawlConfig,
+) -> Result<crate::AddUrlsSummary, EngineError> {
+    add_urls_to_file_for(file, urls, cfg, TargetProtection::Unprotected)
+}
+
+/// Wie [`add_urls_to_file`] für einen Aufrufer, der die eingereihten URLs mit einem Abrufer weiterführt, der
+/// `protection` meldet (06 OUT-275, Klärung 7: die Desktop-App führt einen mit `block` begonnenen Crawl geschützt
+/// weiter). Ein mit `block` begonnener Crawl nimmt URLs nur an, wenn `protection` Schutz mit `block` meldet; das
+/// Fortsetzen prüft den tatsächlichen Abrufer danach noch einmal ([`ensure_protection`]).
+pub fn add_urls_to_file_for(
+    file: &mut CrawlFile,
+    urls: &[String],
+    cfg: &CrawlConfig,
+    protection: TargetProtection,
 ) -> Result<crate::AddUrlsSummary, EngineError> {
     use os_store::CrawlSink;
     let meta = file.meta()?;
@@ -617,8 +631,8 @@ pub fn add_urls_to_file(
         return Err(stopped_error());
     }
     // OUT-275 (Klärung 7): Das Einreihen ohne Abrufer gilt als ungeschützter Weg; einen mit `block` begonnenen Crawl
-    // nehmen nur die laufende Engine dieses Crawls (`CrawlHandle::add_urls`) und ein geschütztes Fortsetzen weiter.
-    ensure_protection(file, RunProtection::default())?;
+    // nehmen nur die laufende Engine dieses Crawls (`CrawlHandle::add_urls`) und ein Aufrufer mit geschütztem Abrufer an.
+    ensure_protection(file, run_protection(protection))?;
     // 08 AI-020 [M4] (Wirkung b, „URLs hinzufügen“): ein anderer Prozess führt den Crawl als aktiver Besitzer.
     let occupancy = file.occupancy(&os_model::SystemClock)?;
     if occupancy.foreign_active_owner(std::process::id()) {
