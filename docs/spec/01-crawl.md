@@ -217,6 +217,9 @@ Jede Funktion unten nennt den Fixture-Namen und die Routen, die das Verhalten pr
 - [CRAWL-149 Host-Pause bei Nichtantwort](#crawl-149-host-pause-bei-nichtantwort) · P1
 - [CRAWL-150 Rendering: Warten auf Netzwerkruhe](#crawl-150-rendering-warten-auf-netzwerkruhe) · P1
 - [CRAWL-151 Getrennte Verbindungen pro Host](#crawl-151-getrennte-verbindungen-pro-host) · P1
+- [CRAWL-152 Musterschlüssel und Musterdeckel (Entwurf)](#crawl-152-musterschlüssel-und-musterdeckel-entwurf) · P1
+- [CRAWL-153 Fallenwächter (Entwurf)](#crawl-153-fallenwächter-entwurf) · P1
+- [CRAWL-154 Abweisungszähler und Einschränkungen im Manifest (Entwurf)](#crawl-154-abweisungszähler-und-einschränkungen-im-manifest-entwurf) · P1
 
 **Q.** [Offene Punkte / zu verifizieren](#q-offene-punkte--zu-verifizieren)
 
@@ -2248,3 +2251,104 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - [x] Ergebnisgleichheit: Derselbe Crawl mit Wert 1 und mit `auto` liefert dieselben URLs mit denselben Statuscodes und Inhalten.
   - [x] CRAWL-113: Bei 2 URLs/s und `auto` bleibt die Rate am Fixture-Server bei höchstens 2 Anfragen je Sekunde.
 - **Testfixture:** `crawl-http2` (h2 + http/1.1) und `crawl-site-100` mit `delay_ms=200`; der Fixture-Server zählt TCP-Verbindungen und gleichzeitige Anfragen je Verbindung und kennt `max_connections_per_client`.
+
+## Nachtrag 14.12.2026: Musterbremse, Fallenwächter und Abweisungszähler (ENTWURF)
+
+**Status:** Entwurf vom 14.12.2026. Anlass ist der Serverbetrieb als Crawl-Arbeiter der Cloud-Variante (`docs/plan/autonomo-abgleich.md`, Zeile A5 und Roadmap R9): Der dortige Crawler hat einen Schutz gegen Crawler-Fallen und eine ehrliche Aussage, ob ein Crawl vollständig ist; beides darf beim Wechsel der Engine nicht verloren gehen. Die Regeln unten beschreiben das Verhalten in eigenen Worten. Noch nicht geprüft, vom Nutzer nicht freigegeben, keinem Meilenstein zugeordnet; erscheint zuerst im Beta-Kanal (OUT-254).
+
+Grundsätze:
+- **Gebremst wird das Muster, nie der Lauf.** Kein Signal beendet einen Crawl.
+- **Alles ist standardmäßig aus.** Ohne die Schalter unten verhalten sich App und CLI wie bisher; bestehende Golden-Dateien ändern sich nicht.
+- **Belege werden beim Crawl festgehalten.** Spätere Auswertungen rechnen nur aus den gespeicherten Belegen, nie aus einem erneuten Durchlauf der Regeln; ein Nachrechnen ergibt dasselbe wie der Lauf.
+- **Schwellen sind Konfigurationswerte,** damit ein Betreiber sie für einen Vergleichsbetrieb auf die Werte eines anderen Crawlers stellen kann.
+
+### CRAWL-152 Musterschlüssel und Musterdeckel (ENTWURF)
+- **Priorität:** P1
+- **Beschreibung:** Jede interne URL bekommt einen **Musterschlüssel**, der URLs derselben Bauart zusammenfasst. Der **Musterdeckel** nimmt je Schlüssel höchstens eine einstellbare Zahl von URLs in die Warteschlange auf. So bleibt ein Crawl in endlosen Listen, Kalendern und Filterkombinationen nicht stecken, ohne dass der Nutzer jedes Muster vorher kennen muss.
+  - **Musterschlüssel:** Ausgangspunkt ist die normalisierte URL (CRAWL-003). Der Schlüssel besteht aus Host, Pfad und den Namen der Query-Parameter. Im Pfad wird ein Segment, das nur aus Ziffern besteht, durch `{n}` ersetzt; ein Segment, das eine UUID oder eine Hexadezimalfolge von mindestens 16 Zeichen ist, durch `{id}`. Von den Parametern zählen nur die Namen, sortiert und ohne Doppelte; Werte bleiben außen vor. Beispiel: `https://site.test/produkte/4711/bilder?groesse=l&farbe=rot` → `site.test/produkte/{n}/bilder?farbe&groesse`.
+  - **Geltung:** interne URLs, die über Links, Weiterleitungen, Canonical-, hreflang- und Paginierungsangaben gefunden werden. Nicht gedeckelt werden die Start-URL, die URLs einer Liste im Listenmodus, URLs aus XML-Sitemaps und Ressourcen einer Seite (Bilder, CSS, JavaScript, Schriften).
+  - **Wirkung:** Eine abgewiesene URL kommt nicht in die Warteschlange und wird nicht abgerufen. Der Link bleibt in den Outlinks der Quellseite erhalten. Das Muster bleibt für den Rest des Crawls gedeckelt, auch nach Pausieren und Fortsetzen.
+- **Eingaben/Konfiguration:** `limits.max_urls_per_pattern` (Ganzzahl; `0` = aus, Standard `0`).
+- **Ausgabe:** Zähler und Belege nach CRAWL-153 und CRAWL-154.
+- **Akzeptanzkriterien:**
+  - [ ] Tabellentest für den Musterschlüssel: Ziffernsegmente, UUID, lange Hexfolge, gemischte Segmente (`seite-12` bleibt unverändert), Parameter in verschiedener Reihenfolge und mit verschiedenen Werten ergeben denselben Schlüssel; unterschiedliche Parameternamen ergeben verschiedene Schlüssel.
+  - [ ] Fixture mit 500 Seiten `/liste/<n>` und Deckel 50: Der Fixture-Server zählt für das Muster `/liste/{n}` genau 50 Requests; alle übrigen Seiten der Website werden vollständig gecrawlt. Welche 50 aufgenommen werden, ist nicht festgelegt; geprüft wird die Anzahl.
+  - [ ] Deckel `0` → alle 500 Seiten werden abgerufen; das Ergebnis ist gleich dem eines Crawls ohne den Schlüssel in der Konfiguration.
+  - [ ] Eine Liste mit 200 URLs desselben Musters im Listenmodus und eine XML-Sitemap mit 200 URLs desselben Musters werden trotz Deckel 50 vollständig abgerufen.
+  - [ ] Ressourcen `/img/<n>.jpg` einer Seite werden nicht gedeckelt.
+  - [ ] Pausieren nach 30 aufgenommenen URLs eines Musters und Fortsetzen: insgesamt werden 50 aufgenommen, nicht 80.
+- **Testfixture:** `crawl-trap`: Bereich `/liste/` mit 500 durchnummerierten Seiten, die aufeinander verlinken, daneben 20 gewöhnliche Seiten.
+
+### CRAWL-153 Fallenwächter (ENTWURF)
+- **Priorität:** P1
+- **Beschreibung:** Der Fallenwächter erkennt typische Crawler-Fallen an sechs Signalen, bremst das betroffene Muster und hält je Muster einen **Beleg** fest. Er baut auf dem Musterschlüssel aus CRAWL-152 auf und arbeitet auch, wenn der Musterdeckel aus ist (Signal `counter` setzt den Deckel voraus).
+
+  | Signal | Erkennung | Folge |
+  |---|---|---|
+  | `repeat` | Im Pfad wiederholt sich ein Block aus 1 bis 3 Segmenten unmittelbar hintereinander: bei Blocklänge 1 ab dem dritten Vorkommen in Folge, bei Blocklänge 2 oder 3 ab dem zweiten. Blöcke nur aus Ziffernsegmenten zählen nicht. Alle Stufen einer solchen Kette gehören zum selben Muster. | Nach dem Verdacht werden noch `evidence_pages` Seiten des Musters aufgenommen, danach keine mehr. |
+  | `depth` | Der Pfad hat mehr als `max_path_segments` Segmente. | Nach dem Verdacht noch `evidence_pages` Seiten je Muster. |
+  | `params` | Unter demselben Pfadstamm (Musterschlüssel ohne Parameter) treten `param_sets` verschiedene Mengen von Parameternamen auf. | Danach werden für diesen Pfadstamm insgesamt noch `param_extra_urls` URLs aufgenommen. |
+  | `counter` | Der Musterdeckel (CRAWL-152) greift bei einem Muster, das einen Zähl- oder Kalendernamen als Parameter trägt (Liste `counter_names`) oder im Pfad zwei `{n}`-Segmente hintereinander hat. | Nur Beleg; die Bremse ist der Musterdeckel. Bei einem Zählnamen für Seiten vermerkt der Beleg, dass die Seiten dahinter nicht gecrawlt wurden. |
+  | `content` | Von mindestens `content_min_pages` abgerufenen Seiten eines Musters haben mindestens `content_share` Prozent denselben Inhalts-Hash (Spalte `hash`). Seiten ohne Inhalt zählen nicht. | Das Muster wird sofort ganz gesperrt. URLs, die schon in der Warteschlange stehen, werden noch abgerufen. |
+  | `level` | Eine Crawl-Tiefe hat mehr als `level_factor`-mal so viele URLs wie die vorige, mindestens `level_min_urls` URLs, und mindestens `level_share` Prozent davon gehören zu einem Muster. | Nur Warnung und Beleg, keine Bremse. |
+
+  Geltung und Ausnahmen wie in CRAWL-152 (Start-URL, Listenmodus, Sitemap-URLs und Ressourcen werden nie abgewiesen). Sitzungskennungen in URLs erkennt der Wächter nicht eigens; sie fallen über Musterschlüssel und Signal `params` auf.
+- **Eingaben/Konfiguration:** `trap_guard.enabled` (Standard `false`) und die Schwellen `trap_guard.evidence_pages` (3), `trap_guard.max_path_segments` (10), `trap_guard.param_sets` (10), `trap_guard.param_extra_urls` (50), `trap_guard.content_min_pages` (20), `trap_guard.content_share` (80), `trap_guard.level_factor` (8), `trap_guard.level_min_urls` (1000), `trap_guard.level_share` (80), `trap_guard.counter_names` (Liste, Standard: `page`, `seite`, `offset`, `start`, `date`, `datum`, `day`, `month`, `monat`, `year`, `jahr`, `week`, `woche`, `calendar`, `kalender`; Vergleich ohne Groß-/Kleinschreibung). Einzelne Signale lassen sich über `trap_guard.signals` (Liste, Standard alle sechs) abschalten.
+- **Ausgabe:**
+  - Je betroffenem Muster ein Beleg in der Crawl-Datei: Signal, Musterschlüssel, die Messwerte, die zum Treffer führten, Zahl der aufgenommenen und der abgewiesenen URLs und bis zu 5 Beispiel-URLs. Ein Muster kann Belege mehrerer Signale haben.
+  - Neue Lesesicht `q_trap_evidence` (additiv nach OUT-234, in `q_columns` beschrieben): `signal`, `pattern`, `braked` (`1`, wenn das Signal das Muster bremst, sonst `0`), `admitted`, `rejected`, `detail` (JSON-Objekt mit den Messwerten des Signals), `examples` (JSON-Liste mit bis zu 5 Adressen), `first_seen_at`.
+  - Im Log je neuem Beleg eine Zeile auf Stufe `warn`; in der Fortschrittsausgabe (OUT-205) keine Änderung.
+  - Eine Anzeige in der App (Hinweis, Issue, Einstellungsseite) ist nicht Teil dieses Eintrags [P2].
+- **Akzeptanzkriterien:**
+  - [ ] `repeat`: Die Fixture verlinkt von `/a/b/` auf `/a/b/a/b/`, von dort auf `/a/b/a/b/a/b/` usw. ohne Ende, ebenso `/x/` → `/x/x/` → `/x/x/x/` …. Der Crawl endet von selbst; für beide Ketten gibt es je einen Beleg `repeat`, nach dem Verdacht wurden genau 3 weitere Seiten abgerufen. `/x/x/` (zweites Vorkommen bei Blocklänge 1) löst noch nichts aus; `/2025/2025/2025/` (nur Ziffern) löst nichts aus.
+  - [ ] `depth`: Kette mit je einem zusätzlichen, jeweils anderen Segment; ab dem elften Segment Verdacht, 3 weitere Seiten je Muster, Beleg mit der gemessenen Tiefe.
+  - [ ] `params`: Seite `/suche` mit Links auf alle Kombinationen aus 6 Parameternamen. Nach der zehnten verschiedenen Namensmenge werden noch genau 50 URLs des Pfadstamms aufgenommen; der Beleg nennt die Zahl der gesehenen Namensmengen.
+  - [ ] `counter`: `/kalender?monat=<n>` ohne Ende mit Deckel 50 → 50 Requests, Beleg `counter` mit `braked = 0`; ein Muster mit Parameter `page` trägt im `detail` den Vermerk, dass die Seiten dahinter nicht gecrawlt wurden. Dasselbe Muster mit einem Parameternamen außerhalb der Liste erzeugt keinen Beleg `counter`.
+  - [ ] `content`: Muster mit 200 Adressen, die alle dieselbe Seite liefern → nach 20 abgerufenen Seiten wird das Muster gesperrt, zuvor eingereihte URLs werden noch abgerufen, danach keine neue mehr; ein Muster mit 200 verschiedenen Seiten wird nicht gesperrt; leere Antworten zählen nicht mit.
+  - [ ] `level`: Tiefe 3 mit 100 URLs, Tiefe 4 mit 1 000 URLs, davon 900 eines Musters → Beleg `level` mit `braked = 0`; alle 1 000 werden abgerufen.
+  - [ ] Kein Signal beendet den Crawl: In jeder Fixture werden die 20 gewöhnlichen Seiten außerhalb der Fallen vollständig abgerufen, `end_reason = queue_empty`.
+  - [ ] `trap_guard.enabled = false` → keine Belege, kein Unterschied zum Crawl ohne den Abschnitt in der Konfiguration (Golden `out-basic-site` unverändert).
+  - [ ] Jede Schwelle ist einstellbar: Derselbe Crawl mit `evidence_pages = 1` ruft nach dem Verdacht genau 1 weitere Seite ab; ungültige Werte (negativ, Anteil über 100) → Exit-Code 2 vor dem Crawl (OUT-186).
+  - [ ] Pausieren und Fortsetzen mitten in einer Falle: Zähler und Sperren gelten weiter, es entsteht kein zweiter Beleg für dasselbe Muster und Signal.
+  - [ ] `q_trap_evidence` liefert für die Fixture die erwarteten Zeilen (Golden nach Normalisierung der Zeiten und der Beispiel-Adressen); `admitted + rejected` je Muster entspricht den am Fixture-Server gezählten Funden; die Sicht ist ohne OpenSpider-Code lesbar (Beispielleser).
+  - [ ] Start-URL, Listen-URLs, Sitemap-URLs und Ressourcen werden von keinem Signal abgewiesen.
+- **Testfixture:** `crawl-trap` mit den Bereichen `repeat`, `depth`, `params`, `calendar`, `same-content`, `level` und 20 gewöhnlichen Seiten; alle Bereiche werden vom Fixture-Server erzeugt und sind ohne Ende verlinkt.
+
+### CRAWL-154 Abweisungszähler und Einschränkungen im Manifest (ENTWURF)
+- **Priorität:** P1
+- **Beschreibung:** Ein Crawl kann die Warteschlange leeren und trotzdem nicht alles gesehen haben, weil eine Grenze URLs gar nicht erst aufgenommen hat. Heute sagt das Manifest (OUT-233) nur, ob der Crawl an der URL-Grenze endete. Dieser Eintrag hält fest, **wie viele interne URLs aus welchem Grund nicht aufgenommen wurden**, und macht daraus eine maschinenlesbare Aussage. Die Werte von `state`, `end_reason` und `completeness` bleiben unverändert.
+- **Ausgabe:** neue Manifest-Schlüssel (additiv nach OUT-233; `NULL` für Dateien, die sie nicht kennen):
+
+  | Schlüssel | Wert |
+  |---|---|
+  | `queue_remaining` | Zahl der internen URLs, die beim Ende des Crawls noch in der Warteschlange standen (`0` bei `queue_empty`) |
+  | `discarded_max_depth` | nicht aufgenommen wegen der Crawl-Tiefe (CRAWL-067) |
+  | `discarded_urls_per_depth` | … wegen der URLs je Tiefe (CRAWL-068) |
+  | `discarded_folder_depth` | … wegen der Ordnertiefe (CRAWL-069) |
+  | `discarded_query_params` | … wegen der Zahl der Query-Parameter (CRAWL-070) |
+  | `discarded_per_subdomain` | … wegen der URLs je Subdomain (CRAWL-071) |
+  | `discarded_url_length` | … wegen der URL-Länge (CRAWL-073) |
+  | `discarded_pattern_cap` | … wegen des Musterdeckels (CRAWL-152) |
+  | `discarded_trap_guard` | … wegen einer Bremse des Fallenwächters (CRAWL-153) |
+  | `blocked_robots` | von der robots.txt gesperrte interne URLs, unabhängig davon, ob sie als Zeilen angezeigt werden (CRAWL-101) |
+  | `trap_patterns` | Zahl der Muster mit mindestens einem Beleg, der bremst (`braked = 1`) |
+  | `restricted` | `1`, wenn `queue_remaining` oder einer der `discarded_`-Zähler größer als 0 ist, sonst `0` |
+
+  Gezählt werden verschiedene URLs (nach CRAWL-003), jede unter dem ersten Grund, der sie abgewiesen hat. Ausschlüsse durch Include/Exclude und den Crawl-Bereich sind gewollt und zählen nicht. Ein Leser liest `completeness = complete` mit `restricted = 1` als „vollständig mit Einschränkung“ und entnimmt den Zählern den Grund. Kommt der Zielschutz (OUT-275) hinzu, bekommt er einen eigenen Zähler `blocked_private_target`.
+- **Akzeptanzkriterien:**
+  - [ ] Crawl ohne jede Grenze, Warteschlange leer → alle Zähler `0`, `restricted = 0`.
+  - [ ] Je Grund ein Test mit einer Fixture, in der eine bekannte Zahl interner URLs an genau dieser Grenze scheitert: Der Zähler nennt diese Zahl, alle anderen sind `0`, `restricted = 1`, `completeness` bleibt nach der Regel aus OUT-233.
+  - [ ] Dieselbe abgewiesene URL, von 100 Seiten verlinkt, zählt einmal.
+  - [ ] Ende an der URL-Grenze (`--max-urls`): `end_reason = limit_reached`, `completeness = limited`, `queue_remaining` gleich der Zahl der wartenden internen URLs laut Warteschlange, `restricted = 1`.
+  - [ ] Pausieren und Fortsetzen ändert die Zähler nicht gegenüber einem Lauf ohne Pause (gleiche Fixture, ein Thread).
+  - [ ] `blocked_robots` stimmt mit der Zahl der Zeilen „Blocked by Robots.txt“ überein, wenn die Anzeige an ist, und hat denselben Wert, wenn sie aus ist.
+  - [ ] `trap_patterns` entspricht `SELECT count(DISTINCT pattern) FROM q_trap_evidence WHERE braked = 1`.
+  - [ ] Eine aus Schema 5 oder 6 migrierte Datei hat alle Schlüssel mit `NULL`.
+- **Testfixture:** `crawl-trap` und je Grenze eine kleine Fixture aus `crawl-limits`.
+
+**Offene Punkte dieses Nachtrags:**
+1. Musterschlüssel: Die Ersetzungsregel (nur Ziffernsegmente und lange Kennungen) ist ein eigener Vorschlag. Für einen Vergleichsbetrieb mit dem bisherigen Crawler der Cloud-Variante muss sie mit dessen Regel abgeglichen werden, sonst unterscheiden sich die Muster.
+2. Zähler für verschiedene URLs brauchen ein Gedächtnis der abgewiesenen URLs; in einer Falle können das Millionen sein. Wie das innerhalb der Speichergrenzen aus CRAWL-129 geht (z. B. exakt bis zu einer Obergrenze, darüber als gekennzeichnete Untergrenze), ist nicht entschieden.
+3. Standard „aus“ für Musterdeckel und Fallenwächter (so im Entwurf) – oder soll der Fallenwächter in der App später standardmäßig an sein?
+4. Welche Grenzen heute schon einen Crawl beenden und welche nur URLs auslassen, ist am Code zu prüfen; danach richtet sich, ob zu `end_reason = limit_reached` ein Schlüssel für die auslösende Grenze nötig ist.
+5. Das dynamische Seitenlimit des bisherigen Crawlers ist nicht Teil dieses Nachtrags: Die Cloud-Seite rechnet die Zahl selbst und gibt sie als feste Grenze mit.
