@@ -34,14 +34,21 @@ pub enum Continuation {
 /// `err-crawl-private-targets` (`Permission`), wenn der Crawl mit `block` und einer Positivliste begonnen wurde;
 /// es wird nichts geändert und nichts abgerufen.
 pub async fn continuation(app: &App, s: &SessionInfo) -> Result<Continuation, CmdError> {
+    // Eigene Leseverbindung „session-meta“ wie die übrigen Sitzungsdaten (`control::resume`, `feed`): Die allgemeinen
+    // Leseverbindungen können mit Auswertungen belegt sein; „Fortsetzen“ darf darauf nicht warten (beta_n04).
     let (protected, exceptions) = app
         .read_pool()
-        .run(s.key.clone(), |f, _| {
-            Ok((
-                f.started_protected()?,
-                f.get_meta(PRIVATE_TARGETS_EXCEPTIONS_KEY)?.as_deref() == Some("1"),
-            ))
-        })
+        .run_cached(
+            s.key.clone(),
+            "session-meta",
+            crate::runtime::current_cancel(),
+            |f, _| {
+                Ok((
+                    f.started_protected()?,
+                    f.get_meta(PRIVATE_TARGETS_EXCEPTIONS_KEY)?.as_deref() == Some("1"),
+                ))
+            },
+        )
         .await?;
     match (protected, exceptions) {
         (false, _) => Ok(Continuation::Unprotected),
