@@ -1,0 +1,7 @@
+<!doctype html>
+<html><head><link rel="icon" href="data:,"><title>raw</title></head><body><p id="probe">pending</p>
+<script>
+// CRAWL-078 (Nacharbeit F2): HTTPS page on loopback whose certificate only the engine accepts.
+document.getElementById("probe").textContent = "tls-page script=ran";
+document.title = "rendered";
+</script></body></html>
