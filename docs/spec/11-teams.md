@@ -5,7 +5,7 @@
 Ziel: Mehrere Personen eines Teams arbeiten mit denselben Crawls, ohne dass OpenSpider selbst crawlt oder Crawl-Server betreibt. Gecrawlt wird weiterhin auf dem Rechner der Nutzer; das Team teilt die Ergebnisse.
 
 Grundsätze:
-- **Crawlen bleibt lokal.** Kein Team-Merkmal startet Crawls auf fremden oder eigenen Servern. Ein Teammitglied kann einen eigenen Rechner (z. B. im Büro) als Crawl-Rechner betreiben; das ist ein normaler OpenSpider mit geplanten Crawls.
+- **Crawlen bleibt lokal** (gilt seit dem Nachtrag vom 14.12.2026 nur noch für Stufe 1, siehe Abschnitt B). Kein Team-Merkmal startet Crawls auf fremden oder eigenen Servern. Ein Teammitglied kann einen eigenen Rechner (z. B. im Büro) als Crawl-Rechner betreiben; das ist ein normaler OpenSpider mit geplanten Crawls.
 - **Geteilt werden unveränderliche Schnappschüsse.** Eine veröffentlichte Version ändert sich nie; eine neue Veröffentlichung ist eine neue Version. Jede Crawl-Datei hat genau einen Besitzer, alle anderen lesen.
 - **Keine Geheimnisse im Team.** Zugangsdaten, Cookies, Header-Werte und Tokens verlassen den Rechner nicht (TEAM-003); Proxy- und Formular-Login-Daten liegen ohnehin nicht in der Crawl-Datei.
 - **Autark bleibt autark.** Ohne Team-Einrichtung ändert sich an OpenSpider nichts; Team-Funktionen sind ausschaltbar und brauchen in Stufe 1 weder Konto noch Netzwerkdienst von OpenSpider.
@@ -182,6 +182,8 @@ Grundsätze:
 ## B. Stufe 2 – OpenSpider Teams (bezahlt, evnxt-Account)
 
 Grundsatz auch hier (Nutzer 09.11.2026): **OpenSpider crawlt nie selbst für Kunden.** Stufe 2 hostet nur die Ablage und die Zusammenarbeit; gecrawlt wird immer auf den Rechnern der Nutzer.
+
+**Nachtrag 14.12.2026 (Nutzerentscheidung):** Team-Accounts und Cloud-Crawling werden zu einem gemeinsamen Angebot mit evnxt zusammengeführt; ein Team ist das evnxt-Konto mit seinen Mitgliedern. Der Grundsatz oben gilt damit nur noch für Stufe 1 (Team-Ordner). Cloud-Crawls führt evnxt aus, nur auf bestätigte Domains und innerhalb der Paketgrößen. Verbindung, Upload, Teams und Cloud-Crawls aus Sicht der App beschreibt `12-evnxt.md` (Entwurf); die Einträge TEAM-050 bis TEAM-055 bleiben als Beschreibung der gehosteten Stufe bestehen und werden dort fortgeführt.
 
 Gemeinsame Regeln: Die Ablage ersetzt den Team-Ordner, die Regeln aus Abschnitt A (Schnappschüsse, Versionsschlüssel, TEAM-003, TEAM-006, TEAM-008 soweit auf Ordner bezogen) gelten unverändert. Daten liegen in der EU, verschlüsselt bei der Übertragung und im Speicher; Auftragsverarbeitungsvertrag für Kunden. OpenSpider funktioniert ohne Anmeldung vollständig weiter. Mischbetrieb Ordner plus Ablage und Abrechnung sind offene Frage (c), die rechtliche Prüfung offene Frage (d).
 
