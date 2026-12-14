@@ -1,0 +1,49 @@
+# Serverbetrieb als Crawl-Arbeiter – Paketschnitt
+
+Stand: 14.12.2026. Führend für den Inhalt ist die Spec (`docs/spec/06-output-ops.md` OUT-275 und OUT-276, `docs/spec/01-crawl.md` CRAWL-152 bis CRAWL-157, `docs/spec/10-agent-interface.md` AGENT-020). Dieses Dokument hält nur Schnitt, Reihenfolge und Entscheidungen fest.
+
+## Anlass
+
+Das Linux-CLI soll auf einem Server als Crawl-Arbeiter der Cloud-Variante laufen und dort den bisherigen Crawler ablösen (`docs/plan/autonomo-abgleich.md`, Zeile A5 und Abschnitt 5). Dabei darf nichts verloren gehen, was der bisherige Crawler kann: Schutz vor internen Zielen, Zugriff auf den unveränderten Quelltext, Schutz vor Crawler-Fallen, eine ehrliche Aussage zur Vollständigkeit und getrennte Grenzen für eigene Seiten, externe Prüfungen und Ressourcen.
+
+## Entscheidungen des Nutzers (14.12.2026)
+
+1. Der Zielschutz im CLI wird vor den übrigen Server-Nachträgen gebaut.
+2. Der Paketschnitt unten gilt; die Nachträge sind als Spec freigegeben. Die Reihenfolge gegenüber den übrigen Vorhaben nach 1.1 (Embeddings und folgende) legt die Planrunde fest.
+3. Der Umbau der Warteschlange ist gewollt und kommt als letztes Paket (S6).
+4. Die strengere Adressprüfung ist für den ausgelieferten Zielschutz der MCP-Crawls eine Fehlerbehebung und kommt mit 1.1.2 in den stabilen Kanal (Paket F1).
+5. Das Docker-Image setzt den Zielschutz als Vorgabe; er lässt sich über die Umgebungsvariable abschalten.
+6. Geplante Läufe bekommen den Schutz im ersten Schnitt nur aus der Umgebung ihres Prozesses.
+7. Zielschutz zusammen mit einem Proxy wird abgelehnt.
+
+## Pakete
+
+| Paket | Inhalt | Spec | Hängt ab von | Kanal |
+|---|---|---|---|---|
+| F1 | Strengere Adressprüfung des Zielschutzes für MCP-Crawls: IPv6-Adressen mit eingebetteter IPv4-Adresse (IPv4-kompatibel, NAT64, 6to4), `0.0.0.0/8`, `192.0.0.0/24`, `fec0::/10`, lokales NAT64-Präfix | AGENT-020 (Verweis), OUT-275 Absatz „Gesperrte Adressen“ und Tabellentest | – | stabil, 1.1.2 |
+| S1 | Zielschutz im CLI: Schalter, Umgebungsvariable, Positivliste, Proxy-Regel, Fortsetzen, Rendering, Manifest-Schlüssel, Vorgabe im Docker-Image, Testschnittstelle für Namensauflösung | OUT-275, Nachträge in OUT-274 | F1 | Beta |
+| S2 | Lesesichten für Quelltext und Antwort-Header | OUT-276 | – | Beta |
+| S3 | Abweisungszähler und Einschränkungen im Manifest | CRAWL-154 | – | Beta |
+| S4 | Musterschlüssel, Musterdeckel und Fallenwächter | CRAWL-152, CRAWL-153 | S3 | Beta |
+| S5 | Budget und Body-Grenze für externe Prüfungen, Grenzen je Ressourcentyp | CRAWL-156 (`limits.*`), CRAWL-157 | S3 | Beta |
+| S6 | Getrennte Warteschlangen mit gespeichertem Zweck, Seitengrenze für interne HTML-Seiten, eigenes Tempo für externe Prüfungen | CRAWL-155, CRAWL-156 (`speed.external_*`) | S5 | Beta |
+
+S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 bis S6 folgen danach; ob sie vor oder nach anderen Vorhaben gebaut werden, entscheidet die Planrunde.
+
+## Ausführungsregeln
+
+- Je Paket ein Bauer und ein unabhängiger Testagent (`docs/plan/unabhaengige-tests.md`); der Testagent arbeitet nur aus der Spec auf dem Zweig `<bau-zweig>-tests`. Die Freigabe für den Merge gibt der Orchestrator.
+- Jedes Paket arbeitet in seinem eigenen Worktree und committet nur eigene Pfade.
+- F1 geht zuerst nach `main` und dann per Cherry-Pick auf die stabile Linie. S1 bis S6 gehen nur nach `main` und erscheinen in Betas.
+- **Schema:** Jede Migration hebt `SCHEMA_VERSION`; `READ_API_VERSION` bleibt 1, weil die Leseschnittstelle nur additiv wächst (OUT-234). Die Nummer einer Migration wird in der Reihenfolge der Merges vergeben, nicht beim Bauen. Vor jeder Auslieferung nennt der Orchestrator der Cloud-Seite die neue Schemaversion.
+- Kein neues Crate und keine neue Abhängigkeit ohne Freigabe des Orchestrators.
+- Die Pakete stehen noch nicht in einer `*-packages.json`; die Abdeckungsprüfung sieht ihre Spec-IDs deshalb nicht. Die Aufnahme folgt mit der Planrunde, wenn die Reihenfolge feststeht.
+
+## Offene Punkte
+
+Sie stehen in der Spec am jeweiligen Eintrag und halten kein Paket auf, weil überall eine geltende Regel genannt ist:
+
+- OUT-275: IP-Adressen als Ziel generell ablehnen (Punkt 5); Zählung von „Blocked By = Private target“ in Befunden und Diagnose (Punkt 7, vorläufig festgelegt).
+- OUT-276: Kennzahlen zu Dateigröße und Tempo (Punkt 2), gerendertes DOM (Punkt 3), Sichtbarkeit für die KI-Abfrage (Punkt 5).
+- CRAWL-152 bis 157: Standard für Musterdeckel und Fallenwächter (Punkt 3), Sitemap-URLs und Anteil je Herkunft (Punkt 4), Grund je URL in `q_urls` (Punkt 6), Zählweise von `urls_crawled` (Punkt 8), robots.txt mit mehr als 5 Weiterleitungen bei fremden Hosts (Punkt 10).
+- Wünsche der Cloud-Seite für eine mögliche Wiedergabe-Bauweise des Importers (Sichten für robots.txt und Sitemap-Dateien, Rohwert des Sitemap-Eintrags) sind nicht Teil von S2, solange die Bauweise dort nicht entschieden ist.

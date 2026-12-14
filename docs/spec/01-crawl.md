@@ -217,12 +217,12 @@ Jede Funktion unten nennt den Fixture-Namen und die Routen, die das Verhalten pr
 - [CRAWL-149 Host-Pause bei Nichtantwort](#crawl-149-host-pause-bei-nichtantwort) · P1
 - [CRAWL-150 Rendering: Warten auf Netzwerkruhe](#crawl-150-rendering-warten-auf-netzwerkruhe) · P1
 - [CRAWL-151 Getrennte Verbindungen pro Host](#crawl-151-getrennte-verbindungen-pro-host) · P1
-- [CRAWL-152 Musterschlüssel und Musterdeckel (Entwurf)](#crawl-152-musterschlüssel-und-musterdeckel-entwurf) · P1
-- [CRAWL-153 Fallenwächter (Entwurf)](#crawl-153-fallenwächter-entwurf) · P1
-- [CRAWL-154 Abweisungszähler und Einschränkungen im Manifest (Entwurf)](#crawl-154-abweisungszähler-und-einschränkungen-im-manifest-entwurf) · P1
-- [CRAWL-155 Seitengrenze für interne HTML-Seiten (Entwurf)](#crawl-155-seitengrenze-für-interne-html-seiten-entwurf) · P1
-- [CRAWL-156 Budget und Tempo für externe Prüfungen (Entwurf)](#crawl-156-budget-und-tempo-für-externe-prüfungen-entwurf) · P1
-- [CRAWL-157 Grenzen für Ressourcen (Entwurf)](#crawl-157-grenzen-für-ressourcen-entwurf) · P1
+- [CRAWL-152 Musterschlüssel und Musterdeckel](#crawl-152-musterschlüssel-und-musterdeckel) · P1
+- [CRAWL-153 Fallenwächter](#crawl-153-fallenwächter) · P1
+- [CRAWL-154 Abweisungszähler und Einschränkungen im Manifest](#crawl-154-abweisungszähler-und-einschränkungen-im-manifest) · P1
+- [CRAWL-155 Seitengrenze für interne HTML-Seiten](#crawl-155-seitengrenze-für-interne-html-seiten) · P1
+- [CRAWL-156 Budget und Tempo für externe Prüfungen](#crawl-156-budget-und-tempo-für-externe-prüfungen) · P1
+- [CRAWL-157 Grenzen für Ressourcen](#crawl-157-grenzen-für-ressourcen) · P1
 
 **Q.** [Offene Punkte / zu verifizieren](#q-offene-punkte--zu-verifizieren)
 
@@ -2255,9 +2255,9 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - [x] CRAWL-113: Bei 2 URLs/s und `auto` bleibt die Rate am Fixture-Server bei höchstens 2 Anfragen je Sekunde.
 - **Testfixture:** `crawl-http2` (h2 + http/1.1) und `crawl-site-100` mit `delay_ms=200`; der Fixture-Server zählt TCP-Verbindungen und gleichzeitige Anfragen je Verbindung und kennt `max_connections_per_client`.
 
-## Nachtrag 14.12.2026: Musterbremse, Fallenwächter, Abweisungszähler und getrennte Grenzen (ENTWURF)
+## Nachtrag 14.12.2026: Musterbremse, Fallenwächter, Abweisungszähler und getrennte Grenzen
 
-**Status:** Entwurf vom 14.12.2026, Rev. 2 nach unabhängiger Prüfung am selben Tag. Anlass ist der Serverbetrieb als Crawl-Arbeiter der Cloud-Variante (`docs/plan/autonomo-abgleich.md`, Zeile A5 und Roadmap R9): Der dortige Crawler hat einen Schutz gegen Crawler-Fallen, eine ehrliche Aussage, ob ein Crawl vollständig ist, und eine Seitengrenze, die nur eigene Seiten zählt; nichts davon darf beim Wechsel der Engine verloren gehen. Alle sechs Einträge sind **OS-Erweiterungen und OS-Festlegungen** ohne Paritätsbezug. Sie gehören zum Meilenstein „1.x (nach 1.0)“ und zu keinem der Meilensteine M1 – M3 (README, Nachtrag 14.12.2026), sind keinem Release zugeordnet und erscheinen zuerst im Beta-Kanal (OUT-254).
+**Status:** Nachtrag vom 14.12.2026, Rev. 2 nach unabhängiger Prüfung am selben Tag; **vom Nutzer am 14.12.2026 freigegeben** (Pakete S3 bis S6, `docs/plan/serverbetrieb.md`; die offenen Punkte am Ende bleiben offen und sind dort einzeln gekennzeichnet). Anlass ist der Serverbetrieb als Crawl-Arbeiter der Cloud-Variante (`docs/plan/autonomo-abgleich.md`, Zeile A5 und Roadmap R9): Der dortige Crawler hat einen Schutz gegen Crawler-Fallen, eine ehrliche Aussage, ob ein Crawl vollständig ist, und eine Seitengrenze, die nur eigene Seiten zählt; nichts davon darf beim Wechsel der Engine verloren gehen. Alle sechs Einträge sind **OS-Erweiterungen und OS-Festlegungen** ohne Paritätsbezug. Sie gehören zum Meilenstein „1.x (nach 1.0)“ und zu keinem der Meilensteine M1 – M3 (README, Nachtrag 14.12.2026), sind noch keinem Release zugeordnet und erscheinen zuerst im Beta-Kanal (OUT-254).
 
 Grundsätze:
 - **Gebremst wird das Muster, nie der Lauf.** Kein Signal beendet einen Crawl.
@@ -2267,7 +2267,7 @@ Grundsätze:
 - **Mehrere Threads:** Welche URLs eines Musters aufgenommen werden, hängt mit mehreren Threads von der Reihenfolge ab. Kriterien, die eine genaue Zahl oder ein Golden prüfen, laufen deshalb mit einem Thread; mit mehreren Threads gelten die Obergrenzen.
 - **Änderungen in der Pause** (CRAWL-126): Geänderte Deckel, Regeln und Schwellen gelten ab dem Fortsetzen für neu gefundene URLs. Bereits abgewiesene URLs werden nicht nachgeholt, bereits geschriebene Belege bleiben.
 
-### CRAWL-152 Musterschlüssel und Musterdeckel (ENTWURF)
+### CRAWL-152 Musterschlüssel und Musterdeckel
 - **Priorität:** P1
 - **Meilenstein:** 1.x (nach 1.0), noch keinem Release zugeordnet
 - **Beschreibung:** Jede interne URL bekommt einen **Musterschlüssel**, der URLs derselben Bauart zusammenfasst. Der **Musterdeckel** nimmt je Schlüssel höchstens eine einstellbare Zahl von URLs in die Warteschlange auf. So bleibt ein Crawl in endlosen Listen, Kalendern und Filterkombinationen nicht stecken, ohne dass der Nutzer jedes Muster vorher kennen muss.
@@ -2302,7 +2302,7 @@ Grundsätze:
   - [ ] Muster `/kalender?monat=<n>` mit Deckel 50 → Beleg `cap` mit `counter_name = "monat"`; `/archiv/<jahr>/<monat>/` → `numeric_pair = true`; derselbe Aufbau mit einem Parameternamen außerhalb der Liste → Beleg `cap` ohne `counter_name`.
 - **Testfixture:** `crawl-trap`: Bereich `/liste/` mit 500 durchnummerierten Seiten, die aufeinander verlinken, Bereiche `calendar`, `filter`, `static`, Weiterleitungs- und Meta-Refresh-Kette, daneben 20 gewöhnliche Seiten.
 
-### CRAWL-153 Fallenwächter (ENTWURF)
+### CRAWL-153 Fallenwächter
 - **Priorität:** P1
 - **Meilenstein:** 1.x (nach 1.0), noch keinem Release zugeordnet
 - **Beschreibung:** Der Fallenwächter erkennt typische Crawler-Fallen an fünf Signalen, bremst das betroffene Muster und hält je Muster einen **Beleg** fest. Zähl- und Kalenderfallen, in denen nur Werte hochlaufen, fängt nicht der Wächter, sondern der Musterdeckel (CRAWL-152, Beleg `cap`); ist der Wächter an und der Deckel aus, steht dazu beim Start ein Hinweis im Log.
@@ -2351,7 +2351,7 @@ Grundsätze:
   - [ ] Start-URL, Listen-URLs, Ressourcen und Ziele von HTTP-Weiterleitungen werden von keinem Signal abgewiesen; Sitemap-URLs nur mit `limits.pattern_exempt_sitemap_urls = true` nicht.
 - **Testfixture:** `crawl-trap` mit den Bereichen `repeat`, `depth`, `params`, `calendar`, `same-content`, `same-404`, `level` und 20 gewöhnlichen Seiten, auf zwei Hosts; alle Bereiche werden vom Fixture-Server erzeugt und sind ohne Ende verlinkt.
 
-### CRAWL-154 Abweisungszähler und Einschränkungen im Manifest (ENTWURF)
+### CRAWL-154 Abweisungszähler und Einschränkungen im Manifest
 - **Priorität:** P1
 - **Meilenstein:** 1.x (nach 1.0), noch keinem Release zugeordnet
 - **Beschreibung:** Ein Crawl kann die Warteschlange leeren und trotzdem nicht alles gesehen haben, weil eine Grenze URLs gar nicht erst aufgenommen hat. Heute sagt das Manifest (OUT-233) nur, ob der Crawl an der URL-Grenze endete. Dieser Eintrag hält fest, **wie viele interne URLs aus welchem Grund nicht abgerufen wurden**, und macht daraus eine maschinenlesbare Aussage. Die Werte von `state`, `end_reason` und `completeness` bleiben unverändert, ebenso `manifest_version` (die Schlüssel sind additiv).
@@ -2399,7 +2399,7 @@ Grundsätze:
   - [ ] Die Zeilen „Durch Limits übersprungen“ der Crawl-Übersicht sind für die Fixtures unverändert (Golden).
 - **Testfixture:** `crawl-trap` und je Grund eine kleine Fixture aus `crawl-limits`.
 
-### CRAWL-155 Seitengrenze für interne HTML-Seiten (ENTWURF)
+### CRAWL-155 Seitengrenze für interne HTML-Seiten
 - **Priorität:** P1
 - **Meilenstein:** 1.x (nach 1.0), noch keinem Release zugeordnet
 - **Voraussetzung im Kern (Umbau, gilt für CRAWL-155 bis 157):** Heute gibt es eine einzige Warteschlange, aus der immer nur der vorderste Eintrag genommen wird, und der Zweck eines Eintrags (Seite, Ressource, externe Prüfung) ist in der Crawl-Datei nicht gespeichert, sondern wird beim Fortsetzen aus den Links abgeleitet. Die drei Einträge verlangen, dass der Kern **Einträge einer Klasse übergehen kann**, während andere Klassen weiterlaufen. Dafür braucht es getrennte Warteschlangen je Klasse (Seitenkandidaten, interne Ressourcen, externe Prüfungen), auch für ausgelagerte Einträge, und den Zweck als gespeichertes Feld der Warteschlange (Migration). Dieser Umbau ist Teil des Pakets und sein größter Posten. Ohne ihn bleibt nur eine schwächere Fassung (offener Punkt 7).
@@ -2425,7 +2425,7 @@ Grundsätze:
   - [ ] Listenmodus: Die Grenze gilt für die Listen-URLs ebenso.
 - **Testfixture:** `crawl-limits` um eine Website mit Seiten, Bildern, externen Links, Weiterleitungskette, PDF, eingebettetem Rahmen und Fehlerseiten erweitert.
 
-### CRAWL-156 Budget und Tempo für externe Prüfungen (ENTWURF)
+### CRAWL-156 Budget und Tempo für externe Prüfungen
 - **Priorität:** P1
 - **Meilenstein:** 1.x (nach 1.0), noch keinem Release zugeordnet
 - **Voraussetzung im Kern:** Budget und Body-Grenze brauchen keinen Umbau. `speed.external_threads` braucht die getrennten Warteschlangen aus CRAWL-155.
@@ -2455,7 +2455,7 @@ Grundsätze:
   - [ ] Pause per Signal während laufender externer Prüfungen: Der Crawl endet sauber (OUT-206), `external_urls_checked` und `external_urls_skipped` nennen den Stand. Ein erschöpftes Budget setzt `restricted` nicht.
 - **Testfixture:** `crawl-scope-basic` um zwei weitere fremde Hosts, eine Seite mit 300 externen Links, ein großes externes Ziel und fremde Hosts mit sperrender bzw. nicht erreichbarer robots.txt erweitert.
 
-### CRAWL-157 Grenzen für Ressourcen (ENTWURF)
+### CRAWL-157 Grenzen für Ressourcen
 - **Priorität:** P1
 - **Meilenstein:** 1.x (nach 1.0), noch keinem Release zugeordnet
 - **Voraussetzung im Kern:** keine; die Grenze greift bei der Aufnahme in die Warteschlange.
@@ -2481,11 +2481,11 @@ Grundsätze:
 **Offene Punkte dieses Nachtrags:**
 1. Geklärt (Abgleich mit der Cloud-Seite, 14.12.2026): Die Regel des Musterschlüssels entspricht der des bisherigen Crawlers bis auf drei gewollte Unterschiede – der Host gehört zum Schlüssel, Vorrangregeln sind Regex nach den Konventionen dieses Kapitels statt Teilzeichenketten, und abgewiesene URLs werden als verschiedene URLs gezählt, nicht je Abweisung.
 2. Geklärt (unabhängige Prüfung, 14.12.2026): Die Zähler brauchen kein eigenes Gedächtnis und keine Untergrenzen; abgewiesene URLs stehen schon in der Datei, und es sind nur so viele, wie die abgerufenen Seiten verlinken.
-3. Standard „aus“ für Musterdeckel und Fallenwächter (so im Entwurf) – oder soll der Fallenwächter in der App später standardmäßig an sein?
-4. Sitemap-URLs mitdeckeln (so im Entwurf, wie beim bisherigen Crawler der Cloud-Seite): Sitemaps werden früh gelesen und belegen dann die Plätze eines Musters vor den verlinkten Seiten. Auskunft der Cloud-Seite (14.12.2026): Das trifft nur Muster mit Ziffern- oder Kennungssegment; dort bestimmt die Sitemap die Stichprobe, und eine veraltete Sitemap verdrängt die aktuell verlinkten Seiten. Zu entscheiden: ein Anteil je Herkunft (z. B. höchstens die Hälfte der Plätze eines Musters aus Sitemaps) als weiterer Schalter. Folgen für die Sitemap-Filter („nicht gecrawlt“, „verwaist“) sind zu prüfen, bevor die Vorgabe feststeht.
+3. Offen: Standard „aus“ für Musterdeckel und Fallenwächter (so festgelegt, bis anders entschieden) – oder soll der Fallenwächter in der App später standardmäßig an sein?
+4. Offen: Sitemap-URLs mitdeckeln (so festgelegt, bis anders entschieden; wie beim bisherigen Crawler der Cloud-Seite): Sitemaps werden früh gelesen und belegen dann die Plätze eines Musters vor den verlinkten Seiten. Auskunft der Cloud-Seite (14.12.2026): Das trifft nur Muster mit Ziffern- oder Kennungssegment; dort bestimmt die Sitemap die Stichprobe, und eine veraltete Sitemap verdrängt die aktuell verlinkten Seiten. Zu entscheiden: ein Anteil je Herkunft (z. B. höchstens die Hälfte der Plätze eines Musters aus Sitemaps) als weiterer Schalter. Folgen für die Sitemap-Filter („nicht gecrawlt“, „verwaist“) sind zu prüfen, bevor die Vorgabe feststeht.
 5. Das dynamische Seitenlimit des bisherigen Crawlers ist nicht Teil dieses Nachtrags: Die Cloud-Seite rechnet die Zahl selbst und gibt sie als feste Grenze mit.
-6. Soll `q_urls` eine Spalte mit dem Grund einer nicht gecrawlten URL bekommen? Die Zähler genügen für die Aussage „eingeschränkt“; der Grund je URL wäre für Leser bequemer, erscheint aber nur für Zeilen, die in den Tabellen geführt werden. Die Cloud-Seite braucht die Trennung „am Musterdeckel“ gegen „am Fallenwächter“ auch für Sitemap-URLs; ohne Grund je URL wären dafür zwei weitere Zähler nötig.
-7. Umbau der Warteschlange (CRAWL-155/156): Ohne getrennte Warteschlangen wäre nur eine schwächere Fassung möglich – die Seitengrenze beendet den Crawl sofort (Ressourcen und externe Ziele der letzten Seiten fehlen dann), und wartende externe Prüfungen bremsen die eigene Website. Zu entscheiden ist, ob der Umbau gewollt ist und ob CRAWL-155 und der Budget-Teil von CRAWL-156 vor dem Tempo-Teil gebaut werden.
-8. `urls_crawled` im Manifest zählt bearbeitete Zeilen einschließlich solcher ohne HTTP-Antwort (beobachtet am 14.12.2026); an der Gesamtgrenze gibt nur eine robots-Sperre ihren Platz zurück, andere Zeilen ohne Antwort verbrauchen ihn. Ob das so bleiben soll, ist nicht entschieden.
-9. Interne Nicht-HTML-Ziele (PDF, Archive) werden bis „Max. Seitengröße“ geladen. Eine eigene Body-Grenze dafür steht nicht im Entwurf, weil Größe und Hash den vollen Body brauchen.
-10. robots.txt mit mehr als 5 Weiterleitungen gilt nach CRAWL-100 wie 404 (alles erlaubt). Für fremde Hosts im Serverbetrieb wäre die strengere Lesart „nicht erreichbar“ denkbar, als weiterer Wert von `robots.unreachable_policy` oder als eigener Fall. Wunsch der Cloud-Seite, kein Muss; nicht Teil dieses Entwurfs.
+6. Offen: Soll `q_urls` eine Spalte mit dem Grund einer nicht gecrawlten URL bekommen? Die Zähler genügen für die Aussage „eingeschränkt“; der Grund je URL wäre für Leser bequemer, erscheint aber nur für Zeilen, die in den Tabellen geführt werden. Die Cloud-Seite braucht die Trennung „am Musterdeckel“ gegen „am Fallenwächter“ auch für Sitemap-URLs; ohne Grund je URL wären dafür zwei weitere Zähler nötig.
+7. Entschieden (Nutzer 14.12.2026): Der Umbau der Warteschlange (CRAWL-155/156) ist gewollt und wird als letztes Paket gebaut (S6: getrennte Warteschlangen, Seitengrenze, eigenes Tempo für externe Prüfungen). Budget und Body-Grenze für externe Prüfungen und die Grenzen je Ressourcentyp kommen davor (S5) und brauchen den Umbau nicht.
+8. Offen: `urls_crawled` im Manifest zählt bearbeitete Zeilen einschließlich solcher ohne HTTP-Antwort (beobachtet am 14.12.2026); an der Gesamtgrenze gibt nur eine robots-Sperre ihren Platz zurück, andere Zeilen ohne Antwort verbrauchen ihn. Ob das so bleiben soll, ist nicht entschieden.
+9. Interne Nicht-HTML-Ziele (PDF, Archive) werden bis „Max. Seitengröße“ geladen. Eine eigene Body-Grenze dafür ist nicht vorgesehen, weil Größe und Hash den vollen Body brauchen.
+10. robots.txt mit mehr als 5 Weiterleitungen gilt nach CRAWL-100 wie 404 (alles erlaubt). Für fremde Hosts im Serverbetrieb wäre die strengere Lesart „nicht erreichbar“ denkbar, als weiterer Wert von `robots.unreachable_policy` oder als eigener Fall. Wunsch der Cloud-Seite, kein Muss; nicht Teil dieses Nachtrags.
