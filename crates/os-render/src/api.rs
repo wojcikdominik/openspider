@@ -226,6 +226,12 @@ pub struct RenderOpts {
     pub credentials: Option<Credentials>,
     pub resource_policy: Option<Arc<dyn ResourcePolicy>>,
     pub main_response: Option<MainResponse>,
+    /// Address from which the engine received `main_response` (CRAWL-078, addendum 14.12.2026).
+    /// A non-public address lets the browser load the main document itself, so that Chromium
+    /// knows the page's address space and allows its subresources on non-public addresses.
+    /// `None` or a public address keeps the replayed response, and with it the browser's
+    /// isolation of public pages. Ignored for protected or manually proxied browsers.
+    pub main_response_address: Option<std::net::IpAddr>,
 }
 impl Default for RenderOpts {
     fn default() -> Self {
@@ -256,7 +262,55 @@ impl Default for RenderOpts {
             credentials: None,
             resource_policy: None,
             main_response: None,
+            main_response_address: None,
         }
+    }
+}
+
+/// Address ranges in which Chromium treats a page as non-public (CRAWL-078, addendum
+/// 14.12.2026): loopback, private IPv4 networks, CGNAT, link-local, ULA and the unspecified
+/// address. Deliberately local to the renderer so that it does not depend on the target
+/// protection of OUT-275 (`os_fetch::guard`); both can be merged later.
+pub fn is_non_public_address(address: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match address {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                // CGNAT 100.64.0.0/10
+                || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_non_public_address(IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                // ULA fc00::/7, link-local fe80::/10
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+impl RenderOpts {
+    /// Whether the browser loads the main document itself instead of receiving the engine's
+    /// response (CRAWL-078, addendum 14.12.2026). Only a page whose main document came from a
+    /// non-public address qualifies. Chromium then classifies the page by its own connection,
+    /// so a public page can never lose the browser's isolation this way: at worst, the page is
+    /// loaded a second time and treated as public. Protected browsers (MCP gateway, OUT-275
+    /// clarification 15) and manual proxies keep the replayed response unchanged.
+    pub(crate) fn browser_loads_main_document(&self, launch: &LaunchOpts) -> bool {
+        self.main_response.is_some()
+            && self
+                .main_response_address
+                .is_some_and(is_non_public_address)
+            && !launch.protected_network
+            && launch.network.proxy.mode != os_model::ProxyMode::Manual
     }
 }
 impl RenderOpts {
@@ -420,6 +474,86 @@ mod document_read_tests {
     #[test]
     fn default_launch_timeout_allows_a_slow_cold_start() {
         assert_eq!(LaunchOpts::default().launch_timeout_ms, 60_000);
+    }
+
+    // Address classes named in the addendum: loopback, private IPv4, CGNAT, link-local, ULA.
+    // spec: CRAWL-078
+    #[test]
+    fn non_public_addresses_follow_the_addendum_ranges() {
+        for address in [
+            "127.0.0.1",
+            "127.255.0.9",
+            "10.1.2.3",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.178.1",
+            "100.64.0.1",
+            "100.127.255.254",
+            "169.254.1.1",
+            "0.0.0.0",
+            "::1",
+            "::",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.0.1",
+        ] {
+            assert!(is_non_public_address(address.parse().unwrap()), "{address}");
+        }
+        for address in [
+            "8.8.8.8",
+            "203.0.113.7",
+            "172.32.0.1",
+            "100.128.0.1",
+            "100.63.255.255",
+            "2001:db8::1",
+            "2606:4700::1111",
+            "::ffff:8.8.8.8",
+        ] {
+            assert!(
+                !is_non_public_address(address.parse().unwrap()),
+                "{address}"
+            );
+        }
+    }
+
+    // Only a page from a non-public address bypasses the replay; protected and proxied
+    // browsers never do, and without an engine response nothing changes.
+    // spec: CRAWL-078
+    #[test]
+    fn only_unprotected_pages_from_non_public_addresses_are_loaded_by_the_browser() {
+        let response = MainResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let opts = |address: Option<&str>, response: Option<MainResponse>| RenderOpts {
+            main_response: response,
+            main_response_address: address.map(|a| a.parse().unwrap()),
+            ..Default::default()
+        };
+        let open = LaunchOpts::default();
+        let private = opts(Some("127.0.0.1"), Some(response.clone()));
+        assert!(private.browser_loads_main_document(&open));
+        assert!(opts(Some("10.0.0.8"), Some(response.clone())).browser_loads_main_document(&open));
+        for public in [
+            opts(None, Some(response.clone())),
+            opts(Some("203.0.113.7"), Some(response.clone())),
+            opts(Some("127.0.0.1"), None),
+        ] {
+            assert!(!public.browser_loads_main_document(&open), "{public:?}");
+        }
+        let protected = LaunchOpts {
+            protected_network: true,
+            ..Default::default()
+        };
+        assert!(!private.browser_loads_main_document(&protected));
+        let mut proxied = LaunchOpts::default();
+        proxied.network.proxy.mode = os_model::ProxyMode::Manual;
+        assert!(!private.browser_loads_main_document(&proxied));
+        proxied.network.proxy.mode = os_model::ProxyMode::None;
+        assert!(private.browser_loads_main_document(&proxied));
     }
 
     #[derive(Debug)]
