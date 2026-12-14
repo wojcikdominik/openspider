@@ -361,18 +361,59 @@ async fn run(
     let start = Instant::now();
     // Page.navigate verwenden: Page.goto wartet auf die Idle-Heuristik von
     // chromiumoxide, statt auf das von CRAWL-080 geforderte load-Ereignis.
-    let navigation = async {
+    let navigate = || async {
         match page.execute(NavigateParams::new(url)).await {
             Ok(nav) => {
                 if let Some(error) = nav.result.error_text {
                     return Err(protocol(error));
                 }
+                Ok(true)
             }
             // CommandFuture in chromiumoxide 0.9 hat eine feste 30-Sekunden-Grenze.
             // Die Navigation läuft in Chrome weiter; unser Antwort-Timeout gilt
             // auch für konfigurierte Werte oberhalb von 30 Sekunden.
-            Err(chromiumoxide::error::CdpError::Timeout) => {}
-            Err(error) => return Err(protocol(error)),
+            Err(chromiumoxide::error::CdpError::Timeout) => Ok(false),
+            Err(error) => Err(protocol(error)),
+        }
+    };
+    let navigation = async {
+        match intercept.main_document() {
+            // CRAWL-078 (addendum 14.12.2026): the browser loads the main document itself. Its
+            // response must arrive within the first half of the response timeout; otherwise the
+            // page is navigated again with the replayed engine response, which needs no network
+            // for the main document, in the remaining half. Both share the one response timeout.
+            Some(main) => {
+                let browser_share = Duration::from_millis(u64::from(opts.response_timeout_ms) / 2);
+                let first = tokio::time::timeout(browser_share, async {
+                    if navigate().await? {
+                        // A committed navigation has had its response: nothing to wait for.
+                        main.committed();
+                    } else {
+                        main.settled().await;
+                    }
+                    Ok::<_, RenderError>(())
+                })
+                .await;
+                match first {
+                    Ok(result) => result?,
+                    Err(_) if main.replay() => {
+                        tracing::info!(url, "browser main document not received in time; rendering the engine response");
+                        // Chromium aborts a second navigation to the same URL while the first is
+                        // pending (net::ERR_ABORTED); stop the first one explicitly. chromiumoxide
+                        // still tracks its own navigation, so the new one uses an own CDP session.
+                        page.execute(StopLoadingParams::default())
+                            .await
+                            .map_err(protocol)?;
+                        capture.restart_navigation();
+                        super::intercept::navigate(ws, page.target_id(), url).await?;
+                    }
+                    // Judged meanwhile: the running navigation continues.
+                    Err(_) => {}
+                }
+            }
+            None => {
+                navigate().await?;
+            }
         }
         load.next()
             .await

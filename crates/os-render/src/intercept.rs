@@ -11,14 +11,134 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU8, Ordering},
+        Arc, Mutex,
+    },
 };
 
-pub struct Intercept(tokio::task::JoinHandle<()>);
+pub struct Intercept {
+    task: tokio::task::JoinHandle<()>,
+    main: Option<Arc<MainDocument>>,
+}
 impl Drop for Intercept {
     fn drop(&mut self) {
-        self.0.abort();
+        self.task.abort();
     }
+}
+
+/// Who supplies the main document of a page that the browser loads itself (CRAWL-078, addendum
+/// 14.12.2026). The browser's own response is judged once, at the Fetch response stage: if it is
+/// not what the engine received (network or certificate error, other status, other media type),
+/// the engine response replaces it in the same request, exactly as before the addendum. If the
+/// browser receives nothing in time, the page asks for a replay; the next main-document request
+/// then gets the engine response at the request stage.
+pub(super) struct MainDocument {
+    state: AtomicU8,
+    settled: tokio::sync::Notify,
+}
+const PENDING: u8 = 0;
+const BROWSER: u8 = 1;
+const ENGINE: u8 = 2;
+const REPLAY: u8 = 3;
+impl MainDocument {
+    fn new() -> Self {
+        Self {
+            state: AtomicU8::new(PENDING),
+            settled: tokio::sync::Notify::new(),
+        }
+    }
+    /// Records the verdict on the browser's response; only the first one counts.
+    fn decide(&self, verdict: u8) -> bool {
+        let decided = self
+            .state
+            .compare_exchange(PENDING, verdict, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok();
+        self.settled.notify_waiters();
+        decided
+    }
+    fn replays(&self) -> bool {
+        self.state.load(Ordering::Acquire) == REPLAY
+    }
+    fn pending(&self) -> bool {
+        self.state.load(Ordering::Acquire) == PENDING
+    }
+    /// Waits until the browser's response for the main document has been judged.
+    pub async fn settled(&self) {
+        loop {
+            let notified = self.settled.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if !self.pending() {
+                return;
+            }
+            notified.await;
+        }
+    }
+    /// The navigation committed with the browser's response before it was judged.
+    pub fn committed(&self) {
+        self.decide(BROWSER);
+    }
+    /// Switches to the replayed engine response if the browser's response is still outstanding.
+    pub fn replay(&self) -> bool {
+        self.decide(REPLAY)
+    }
+}
+
+/// Why the browser's own main document differs from the engine's, or `None` if it may stand
+/// (CRAWL-078, addendum 14.12.2026). The boundary is what decides the crawl result: the engine's
+/// status code and media type. A different body with the same status and type is the normal
+/// case for dynamic pages and stays the browser's.
+fn browser_document_differs(paused: &Value, engine: &super::MainResponse) -> Option<String> {
+    if let Some(error) = paused["responseErrorReason"].as_str() {
+        return Some(format!("network error {error}"));
+    }
+    let status = paused["responseStatusCode"].as_u64()?;
+    if status != u64::from(engine.status) {
+        return Some(format!("status {status} instead of {}", engine.status));
+    }
+    let media = |value: Option<&str>| {
+        value
+            .unwrap_or_default()
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+    };
+    let browser_type = media(
+        paused["responseHeaders"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|h| {
+                h["name"]
+                    .as_str()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("content-type"))
+            })
+            .and_then(|h| h["value"].as_str()),
+    );
+    let engine_type = media(
+        engine
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+            .map(|(_, value)| value.as_str()),
+    );
+    (browser_type != engine_type)
+        .then(|| format!("media type {browser_type:?} instead of {engine_type:?}"))
+}
+
+/// Fetch URL pattern that matches exactly `url` (`*`, `?` and `\` are escaped).
+fn exact_url_pattern(url: &str) -> String {
+    let mut pattern = String::with_capacity(url.len());
+    for c in url.chars() {
+        if matches!(c, '*' | '?' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern
 }
 async fn command(
     conn: &mut Connection<CdpJsonEventMessage>,
@@ -252,27 +372,6 @@ impl Intercept {
             None
         };
         let disable_cookies = opts.disable_cookies;
-        let mut patterns = vec![json!({"urlPattern":"*"})];
-        if disable_cookies || opts.request_identity.is_some() {
-            patterns.push(json!({"urlPattern":"*", "requestStage":"Response"}));
-        }
-        command(
-            &mut conn,
-            Some(session.clone()),
-            "Fetch.enable",
-            json!({"patterns":patterns,"handleAuthRequests":true}),
-        )
-        .await?;
-        let policy = opts.resource_policy.clone();
-        // CRAWL-078 (addendum 14.12.2026): a replayed response has no peer address, so Chromium
-        // treats the page as public and refuses its requests to non-public addresses. A page from
-        // a non-public address is therefore loaded by the browser itself (same request identity
-        // as every other request below); all other pages keep the replayed engine response.
-        let mut response = if opts.browser_loads_main_document(launch) {
-            None
-        } else {
-            opts.main_response.clone()
-        };
         let main_url: String = page
             .evaluate(format!(
                 "(() => {{ const u = new URL({}); u.hash = ''; return u.href; }})()",
@@ -282,6 +381,31 @@ impl Intercept {
             .map_err(protocol)?
             .into_value()
             .map_err(protocol)?;
+        // CRAWL-078 (addendum 14.12.2026): a replayed response has no peer address, so Chromium
+        // treats the page as public and refuses its requests to non-public addresses. A page from
+        // a non-public address is therefore loaded by the browser itself (same request identity
+        // as every other request below); all other pages keep the replayed engine response.
+        // The browser's response is checked at the response stage (only for this URL) and
+        // replaced by the engine response if it is not the same document (see `MainDocument`).
+        let main = opts
+            .browser_loads_main_document(launch)
+            .then(|| Arc::new(MainDocument::new()));
+        let mut patterns = vec![json!({"urlPattern":"*"})];
+        if disable_cookies || opts.request_identity.is_some() {
+            patterns.push(json!({"urlPattern":"*", "requestStage":"Response"}));
+        } else if main.is_some() {
+            patterns.push(json!({"urlPattern":exact_url_pattern(&main_url), "resourceType":"Document", "requestStage":"Response"}));
+        }
+        command(
+            &mut conn,
+            Some(session.clone()),
+            "Fetch.enable",
+            json!({"patterns":patterns,"handleAuthRequests":true}),
+        )
+        .await?;
+        let policy = opts.resource_policy.clone();
+        let mut response = opts.main_response.clone();
+        let main_document = main.clone();
         // Chromium normalisiert den Origin einschließlich Standardports und IDNs.
         let origin: String = page
             .evaluate(format!(
@@ -322,6 +446,52 @@ impl Intercept {
                     }
                 }
                 let id = p["requestId"].clone();
+                // CRAWL-078 (addendum 14.12.2026): judge the browser's own main document once.
+                if let Some(main) = &main_document {
+                    let response_stage =
+                        p["responseStatusCode"].is_number() || p["responseErrorReason"].is_string();
+                    if event.method.as_ref() == "Fetch.requestPaused"
+                        && response_stage
+                        && p["resourceType"] == "Document"
+                        && p["request"]["url"].as_str() == Some(main_url.as_str())
+                    {
+                        let differs = if main.pending() {
+                            response
+                                .as_ref()
+                                .and_then(|engine| browser_document_differs(&p, engine))
+                        } else {
+                            None
+                        };
+                        let command = if let Some(reason) = differs {
+                            main.decide(ENGINE);
+                            tracing::info!(
+                                url = %main_url,
+                                %reason,
+                                "browser main document differs; rendering the engine response"
+                            );
+                            Some(fulfill(
+                                id.clone(),
+                                response.take().expect("engine response"),
+                                disable_cookies,
+                            ))
+                        } else {
+                            main.decide(BROWSER);
+                            // An error after the verdict (e.g. an aborted earlier navigation)
+                            // simply continues; status responses take the regular path below.
+                            (!p["responseStatusCode"].is_number())
+                                .then(|| ("Fetch.continueResponse", json!({"requestId":id})))
+                        };
+                        if let Some((method, params)) = command {
+                            if conn
+                                .submit_command(method.into(), Some(session.clone()), params)
+                                .is_err()
+                            {
+                                break;
+                            }
+                            continue;
+                        }
+                    }
+                }
                 let (method, params) = match event.method.as_ref() {
                     "Fetch.authRequired" => {
                         let source = p["authChallenge"]["source"].as_str().unwrap_or_default();
@@ -439,6 +609,7 @@ impl Intercept {
                         } else if resource_url == main_url
                             && p["resourceType"] == "Document"
                             && response.is_some()
+                            && main_document.as_ref().is_none_or(|main| main.replays())
                         {
                             if disable_cookies {
                                 if let Some(response) = &mut response {
@@ -510,7 +681,12 @@ impl Intercept {
                 }
             }
         });
-        Ok(Self(task))
+        Ok(Self { task, main })
+    }
+
+    /// The main-document state if the browser loads the main document itself (CRAWL-078).
+    pub(super) fn main_document(&self) -> Option<Arc<MainDocument>> {
+        self.main.clone()
     }
 }
 
@@ -538,6 +714,37 @@ fn fulfill(
         "Fetch.fulfillRequest",
         json!({"requestId":id,"responseCode":response.status,"responseHeaders":headers,"body":BASE64_STANDARD.encode(response.body)}),
     )
+}
+
+/// Navigates the target on an own CDP session (CRAWL-078 replay fallback, see `MainDocument`).
+pub async fn navigate(ws: &str, target: &TargetId, url: &str) -> Result<(), RenderError> {
+    let mut conn = Connection::<CdpJsonEventMessage>::connect(ws)
+        .await
+        .map_err(protocol)?;
+    let attached = command(
+        &mut conn,
+        None,
+        "Target.attachToTarget",
+        json!({"targetId": target, "flatten": true}),
+    )
+    .await?;
+    let session = SessionId::from(
+        attached["sessionId"]
+            .as_str()
+            .ok_or_else(|| protocol("CDP ohne Sitzung"))?
+            .to_owned(),
+    );
+    let navigated = command(
+        &mut conn,
+        Some(session),
+        "Page.navigate",
+        json!({"url": url}),
+    )
+    .await?;
+    match navigated["errorText"].as_str() {
+        Some(error) => Err(protocol(error)),
+        None => Ok(()),
+    }
 }
 
 /// Read the complete isolated context via the browser endpoint, including cookies
@@ -602,6 +809,56 @@ pub async fn dispose_context(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The browser's own main document stands only with the engine's status and media type; any
+    // error, other status or other type sends the page back to the engine response.
+    // spec: CRAWL-078
+    #[test]
+    fn browser_document_must_match_the_engine_status_and_media_type() {
+        let engine = crate::api::MainResponse {
+            status: 200,
+            headers: vec![("Content-Type".into(), "text/html; charset=utf-8".into())],
+            body: Vec::new(),
+        };
+        let paused = |status: Option<u16>, error: Option<&str>, content_type: Option<&str>| {
+            json!({
+                "responseStatusCode": status,
+                "responseErrorReason": error,
+                "responseHeaders": content_type
+                    .map(|v| vec![json!({"name":"content-type","value":v})])
+                    .unwrap_or_default(),
+            })
+        };
+        assert_eq!(
+            browser_document_differs(&paused(Some(200), None, Some("Text/HTML")), &engine),
+            None
+        );
+        for (status, error, content_type) in [
+            (None, Some("Failed"), None),
+            (None, Some("ConnectionRefused"), None),
+            (Some(302), None, Some("text/html")),
+            (Some(401), None, Some("text/html")),
+            (Some(503), None, Some("text/html")),
+            (Some(200), None, Some("application/json")),
+            (Some(200), None, None),
+        ] {
+            assert!(
+                browser_document_differs(&paused(status, error, content_type), &engine).is_some(),
+                "{status:?} {error:?} {content_type:?}"
+            );
+        }
+        // A request-stage pause carries neither status nor error and is never judged.
+        assert_eq!(browser_document_differs(&json!({}), &engine), None);
+    }
+
+    // spec: CRAWL-078
+    #[test]
+    fn exact_url_pattern_escapes_fetch_wildcards() {
+        assert_eq!(
+            exact_url_pattern("http://a.test/x?q=*\\"),
+            "http://a.test/x\\?q=\\*\\\\"
+        );
+    }
 
     #[test]
     // spec: CRAWL-078

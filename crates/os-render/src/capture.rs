@@ -93,6 +93,19 @@ impl Data {
     }
 }
 impl Capture {
+    /// Forgets everything recorded for an abandoned navigation (CRAWL-078 replay fallback),
+    /// so the result only contains the navigation that is rendered.
+    pub fn restart_navigation(&self) {
+        let mut data = self.data.lock().expect("capture");
+        data.body_bytes.clear();
+        data.console.clear();
+        data.dropped = 0;
+        data.blocked.clear();
+        data.network.clear();
+        data.requests.clear();
+        drop(data);
+        self.begin_navigation();
+    }
     pub fn begin_navigation(&self) {
         self.data.lock().expect("capture").navigation_epoch_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
