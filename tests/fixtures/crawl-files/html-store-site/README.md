@@ -19,6 +19,13 @@ openspider --crawl http://html.test/ --resolve "*.test=127.0.0.1:18765" \
   --set extraction.store_html=true --set extraction.http_headers=true --set threads=1 --set robots.retries=0
 ```
 
+Herkunft der Programme: Keines wurde für diese Fixture gebaut oder heruntergeladen. Verwendet wurden zwei schon
+vorhandene Stände auf dem Entwickler-Mac (macOS, arm64): 1.1.1 aus der installierten App (`OpenSpider.app`, Binary
+`Contents/MacOS/openspider`), 1.0.0-beta.1 aus dem bereits vorliegenden Installationsabbild
+`OpenSpider_1.0.0-beta.1_aarch64.dmg`, schreibgeschützt eingehängt (Binary `OpenSpider.app/Contents/MacOS/openspider` im
+Abbild) und danach wieder ausgehängt. Beide Crawls und der `http.server` liefen auf demselben Mac, nur auf
+`127.0.0.1`; der Server wurde danach beendet.
+
 Danach `PRAGMA wal_checkpoint(TRUNCATE)` mit Python-`sqlite3`, damit die Datei ohne `-wal` vollständig ist; sonst
 unverändert. Inhalt: drei HTML-Seiten (`/`, `/about.html` in UTF-8, `/latin1.html` mit `<meta charset="iso-8859-1">`,
 gelesen als `windows-1252`) und die 404-Antwort für `/robots.txt`. Die gespeicherten Bodys sind byte-gleich mit den
