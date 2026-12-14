@@ -774,6 +774,10 @@ fn build_impl(
 
     // OUT-275: Mit `block` lehnen Host-Auflösung mit Port, eigene Header `Host`/`X-Forwarded-Host` und ein wirksamer
     // Proxy den Crawl vor dem Start ab (auch beim Fortsetzen). Ein geladener Crawl ohne `--resume` ruft nichts ab.
+    // OUT-275 (Klärung 7): Ein mit `block` begonnener Crawl wird nur mit `block` fortgesetzt (vor jedem Request).
+    if let (Source::Load { path }, true) = (&source, args.resume) {
+        crate::targets::check_resume(&protection, path)?;
+    }
     if !matches!(source, Source::Load { .. }) || args.resume {
         crate::targets::check_before_crawl(&protection, &config, env)?;
     }

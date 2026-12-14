@@ -497,6 +497,10 @@ fn engine_error(e: EngineError, resuming: bool) -> CliError {
             ))
         }
         EngineError::Invalid(msg) => CliError::usage(msg),
+        // OUT-275 (Klärung 7): Rückfall der Engine, falls die Prüfung des Plans die Datei nicht lesen konnte.
+        e @ EngineError::PrivateTargetsRequired => CliError::usage(format!(
+            "{e}: --private-targets block angeben oder OPENSPIDER_PRIVATE_TARGETS=block setzen"
+        )),
         EngineError::Join(msg) => CliError::internal(format!("interner Fehler: {msg}")),
         other => CliError::crawl(format!(
             "Der Crawl konnte nicht durchgeführt werden: {other}"

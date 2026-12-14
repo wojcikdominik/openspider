@@ -247,6 +247,30 @@ pub fn check_before_crawl(
     Ok(())
 }
 
+/// Fortsetzen eines Crawls (OUT-275, Klärung 7): Stand jeder bisherige Lauf unter Zielschutz (`private_targets =
+/// block` in der Datei), setzt das CLI ihn nur mit `block` fort. Die Positivliste gilt aus dem aktuellen Aufruf, die
+/// Prüfungen von [`check_before_crawl`] (Proxy-Regel) gelten wie beim Start. Eine Datei, die sich nicht lesen lässt oder
+/// eine ältere Schemaversion hat (sie kennt den Schutz nicht), lehnt diese Prüfung nicht ab; das übernimmt die übliche
+/// Prüfung des Fortsetzens.
+///
+/// # Errors
+/// Aufruffehler (Exit-Code 2) vor jedem Request, wenn der Crawl mit `block` begonnen wurde und dieser Aufruf `allow` hat.
+pub fn check_resume(protection: &Protection, path: &std::path::Path) -> Result<(), CliError> {
+    if protection.blocks() {
+        return Ok(());
+    }
+    let protected = os_store::CrawlFile::open(path, os_store::OpenMode::ReadOnly)
+        .and_then(|file| file.started_protected())
+        .unwrap_or(false);
+    if protected {
+        return Err(CliError::usage(format!(
+            "Der Crawl wurde mit Zielschutz begonnen (--private-targets block) und lässt sich nur mit Zielschutz \
+             fortsetzen: --private-targets block angeben oder {PRIVATE_TARGETS_ENV}=block setzen"
+        )));
+    }
+    Ok(())
+}
+
 /// Die Quelle eines Proxys, den ein CLI-Crawl ohne Zielschutz benutzen würde, oder `None`.
 ///
 /// Ein CLI-Crawl nutzt die Netzeinstellungen im Modus „System“ (ein in den Einstellungen manuell eingetragener
