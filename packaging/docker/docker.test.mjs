@@ -278,7 +278,8 @@ test('Spec: OUT-274 steht im Abschnitt 13 mit Akzeptanzkriterien, Inhaltsübersi
   for (const phrase of ['nicht root', 'SHA-256-Prüfsumme des Archivs wird vor dem Entpacken geprüft', 'Kein Push in eine Registry ohne ausdrückliche Freigabe', 'Smoke-Test', 'keine Weboberfläche']) {
     assert.ok(entry.toLowerCase().includes(phrase.toLowerCase()), phrase);
   }
-  assert.match(spec, /\| OUT-260 – OUT-274 \|[^\n]*Docker-Image \|/);
+  // Seit dem Server-Nachtrag (14.12.2026) reicht Abschnitt 13 bis OUT-276 (Zielschutz OUT-275, Lesesichten OUT-276).
+  assert.match(spec, /\| OUT-260 – OUT-276 \|[^\n]*Docker-Image \|/);
   assert.equal(spec.match(/^### OUT-274 /gm).length, 1);
 });
 
