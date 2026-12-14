@@ -170,9 +170,9 @@ fn log_columns_follow_the_spec_order() {
 // Werte bleiben leer (`null`), `Computed Cost` ohne Angabe = `Cost`; `Price Source = reported` ist zulässig.
 #[test]
 fn fresh_file_stores_the_new_columns() {
-    // S2 (06 OUT-276): Schema 7 ergänzt die Lesesichten, S1d (06 OUT-275) in Schema 8 das Manifest; die Spalten aus
-    // Schema 6 bleiben.
-    assert_eq!(SCHEMA_VERSION, 8);
+    // S2 (06 OUT-276): Schema 7 ergänzt die Lesesichten, S1d (06 OUT-275) in Schema 8 und S3 (01 CRAWL-154) in
+    // Schema 9 das Manifest; die Spalten aus Schema 6 bleiben.
+    assert_eq!(SCHEMA_VERSION, 9);
     let dir = tempfile::tempdir().unwrap();
     let path = create(dir.path());
     let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();

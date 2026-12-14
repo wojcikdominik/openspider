@@ -4,7 +4,7 @@ A crawl is a SQLite `.ospider` file. The [store](../../../../crates/os-store/src
 
 ## Identity and migration
 
-The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **8**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
+The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **9**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
 
 | Migration | Purpose |
 |---|---|
@@ -16,6 +16,7 @@ The [schema registry](../../../../crates/os-store/src/schema.rs) currently defin
 | [0006](../../../../crates/os-store/migrations/0006_ai.sql) | AI result, cache and input records |
 | [0007](../../../../crates/os-store/migrations/0007_read_views.sql) | Read views `q_page_html` and `q_response_headers`, four manifest keys, `page_html.body_bytes`/`truncated` |
 | [0008](../../../../crates/os-store/migrations/0008_private_targets.sql) | Manifest keys `private_targets` and `private_targets_exceptions` (target protection) |
+| [0009](../../../../crates/os-store/migrations/0009_restrictions.sql) | Manifest keys for rejection counters and `restricted` (CRAWL-154); `url_flags` `body_truncated`/`links_capped` carried over |
 
 Internal tables are implementation details. In particular, do not infer current link counters from legacy columns on `urls`: read [counter code](../../../../crates/os-store/src/counters.rs) and [migration 0002](../../../../crates/os-store/migrations/0002_url_counters.sql).
 
@@ -42,6 +43,15 @@ From schema 8 the manifest has two more keys; `read_api_version` stays 1.
 - `private_targets_exceptions`: `1` if an allow list of private hostnames applied in at least one protected run, otherwise `0`. The hostnames themselves are never stored in the file.
 - Both are written into `crawl_meta` when the file is created and at the start of every further run. A file migrated from an older version has `NULL` until its next run; that earlier run then counts as `allow`.
 - A crawl with `private_targets = block` is only continued under protection: the CLI requires `--private-targets block` (or `OPENSPIDER_PRIVATE_TARGETS=block`) to resume it and otherwise exits with code 2; MCP resumes it protected regardless of `allow_private_targets`; the desktop app refuses "Resume", "Add URLs" and "Recrawl" with a notice. The engine itself rejects these paths when the fetcher does not report protection ([lifecycle.rs](../../../../crates/os-engine/src/lifecycle.rs)).
+
+### Rejection counters (CRAWL-154)
+
+From schema 9 the manifest has seventeen more keys; `read_api_version` and `manifest_version` stay 1.
+
+- `queue_remaining`, `discarded_*`, `blocked_*`, `pages_truncated`, `pages_links_capped`, `hosts_given_up` and `trap_patterns` count distinct internal URLs (or patterns) that a limit, a guard or a block kept out of the crawl; `restricted` is `1` when one of the gap keys is above 0 (`blocked_robots`, `blocked_private_target` and `trap_patterns` do not count).
+- The [store](../../../../crates/os-store/src/restrictions.rs) computes them from the file whenever the state becomes `Paused`, `Completed` or `Failed` and stores them in `crawl_meta`; the next `Running` removes them. `q_manifest` shows them as NULL while a crawl runs, and a file migrated from an older version has NULL until its next end or pause.
+- `hosts_given_up` stays NULL until host give-up (CRAWL-149) exists; `discarded_pattern_cap`, `discarded_trap_guard` and `trap_patterns` are 0 until the pattern cap and trap guard (CRAWL-152/153) exist.
+- Which of the three URL limits rejected a URL with reason `url_limit` is kept in the URL flag `url_limit` (`folder_depth`, `query_params`, `url_length`); truncated bodies and capped links are mirrored from `url_ext` into the flags `body_truncated` and `links_capped`.
 
 [read_api_smoke.py](../../../../scripts/ci/read_api_smoke.py) shows a reader that checks the frame header without a zstd library and decompresses with `compression.zstd` (Python 3.14) or the `zstandard` package.
 

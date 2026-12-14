@@ -82,6 +82,11 @@ fn the_manifest_has_exactly_the_keys_of_the_spec_with_the_expected_values() {
     assert_eq!(get(&m, "private_targets").as_deref(), Some("allow"));
     assert_eq!(get(&m, "private_targets_exceptions").as_deref(), Some("0"));
     assert_eq!(get(&m, "urls_crawled").as_deref(), Some("0"));
+    // spec: CRAWL-154 – ein abgeschlossener Crawl ohne Einschränkung: alle Zähler 0, `hosts_given_up` NULL.
+    for key in os_store::restrictions::KEYS {
+        let expected = (*key != "hosts_given_up").then_some("0");
+        assert_eq!(get(&m, key).as_deref(), expected, "{key}");
+    }
     assert!(get(&m, "crawl_id").is_some_and(|c| c.len() == 36));
     assert!(get(&m, "user_agent").is_some_and(|ua| ua.contains("OpenSpider/")));
     let sha = get(&m, "config_sha256").unwrap();
@@ -284,6 +289,11 @@ fn migrated_files_have_a_complete_manifest_and_unknown_values_are_null() {
             "private_targets",
             "private_targets_exceptions",
         ] {
+            assert_eq!(get(&m, key), None, "{fixture}: {key}");
+        }
+        // spec: CRAWL-154 – Abweisungszähler einer Datei von vor Schema v9: NULL bis zum nächsten Ende oder zur
+        // nächsten Pause.
+        for key in os_store::restrictions::KEYS {
             assert_eq!(get(&m, key), None, "{fixture}: {key}");
         }
     }

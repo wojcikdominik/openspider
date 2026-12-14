@@ -133,12 +133,19 @@ impl CrawlFile {
 }
 
 /// Metadata update on an already validated writer connection (no reopen or writer stamp).
+///
+/// Ein Wechsel von `state` bildet bzw. entfernt die Abweisungszähler des Manifests in derselben Transaktion
+/// (CRAWL-154, [`crate::restrictions::on_state`]); so gilt das für jeden Weg, der den Zustand setzt (Stoppen ohne
+/// Engine in Engine und App).
 pub fn set_meta(conn: &rusqlite::Connection, key: &str, value: &str) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO crawl_meta (key, value) VALUES (?1, ?2) \
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [key, value],
     )?;
+    if key == "state" {
+        crate::restrictions::on_state(conn, value)?;
+    }
     Ok(())
 }
 

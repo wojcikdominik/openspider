@@ -109,6 +109,25 @@ pub const MANIFEST_KEYS: &[&str] = &[
     // sie, in einer migrierten sind sie bis zum nächsten Lauf NULL.
     "private_targets",
     "private_targets_exceptions",
+    // Ab Schema v9 (01 CRAWL-154): Abweisungszähler und Einschränkungen; NULL während `Running`, in einer migrierten
+    // Datei bis zum nächsten Ende oder zur nächsten Pause (Liste: `restrictions::KEYS`).
+    "queue_remaining",
+    "discarded_depth_limit",
+    "discarded_folder_depth",
+    "discarded_query_params",
+    "discarded_url_length",
+    "discarded_redirect_limit",
+    "discarded_pattern_cap",
+    "discarded_trap_guard",
+    "discarded_session_guard",
+    "blocked_robots_unreachable",
+    "pages_truncated",
+    "pages_links_capped",
+    "hosts_given_up",
+    "blocked_robots",
+    "blocked_private_target",
+    "trap_patterns",
+    "restricted",
 ];
 
 /// Eine Zeile der Selbstbeschreibung `q_columns`.

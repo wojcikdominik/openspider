@@ -20,3 +20,7 @@ Nur aus der Spec abgeleitet (05 UI-004, Nachtrag 29.11.2026, K4-89; 08 AI-121, A
   `openspider --load-crawl <datei>` (Migration beim Öffnen: `0008_private_targets.sql`, `PRAGMA user_version = 8`,
   `crawl_meta.schema_version = 8`), sonst unverändert (Vergleich per `iterdump`). Die Schlüssel `private_targets` und
   `private_targets_exceptions` fehlen wie in jeder migrierten Datei (Manifest `NULL`).
+* Nachtrag S3 (14.12.2026, 01 CRAWL-154): Dieselben fünf Crawl-Dateien sind von Schema 8 auf 9 migriert – durch Öffnen
+  mit dem im Worktree gebauten `openspider --load-crawl <datei>` (Migration beim Öffnen: `0009_restrictions.sql`,
+  `PRAGMA user_version = 9`, `crawl_meta.schema_version = 9`), sonst unverändert (Vergleich per `iterdump`: nur
+  `schema_version` und `q_manifest`). Die Abweisungszähler fehlen wie in jeder migrierten Datei (Manifest `NULL`).

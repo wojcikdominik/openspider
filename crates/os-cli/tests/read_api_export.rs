@@ -336,6 +336,10 @@ fn dump_views(file: &CrawlFile) -> String {
                     "openspider_version" | "last_writer_version" => row[1] = "<VERSION>".into(),
                     "config_sha256" => row[1] = "<SHA256>".into(),
                     "user_agent" => row[1] = row[1].replace(env!("CARGO_PKG_VERSION"), "<VERSION>"),
+                    // CRAWL-154: die Zähler prüfen eigene Tests; das Golden hält nur fest, ob ein Wert gesetzt ist.
+                    key if os_store::restrictions::KEYS.contains(&key) && row[1] != "NULL" => {
+                        row[1] = "<CRAWL-154>".into()
+                    }
                     _ => {}
                 }
             }

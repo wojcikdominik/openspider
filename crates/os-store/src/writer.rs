@@ -1594,6 +1594,11 @@ fn write_meta(tx: &rusqlite::Connection, batch: &WriteBatch, seq: i64) -> Result
         for (key, value) in &batch.meta {
             stmt.execute([key, value])?;
         }
+        // CRAWL-154: Ende oder Pause bilden die Abweisungszähler aus dem Stand dieser Transaktion (Warteschlange, Seiten
+        // und Flags des Batches sind schon geschrieben); der Beginn eines Laufs entfernt sie.
+        if let Some((_, state)) = batch.meta.iter().rev().find(|(key, _)| key == "state") {
+            crate::restrictions::on_state(tx, state)?;
+        }
     }
     if let Some(max_id) = batch
         .new_urls
