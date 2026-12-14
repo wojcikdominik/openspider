@@ -78,6 +78,23 @@ const REQUIRED: &[(&str, &[&str])] = &[
         &["sitemap_url", "url_id", "address", "lastmod"],
     ),
     ("q_columns", &["view", "column", "type", "description"]),
+    // 06 OUT-276 (Schema v7)
+    (
+        "q_page_html",
+        &[
+            "url_id",
+            "address",
+            "encoding",
+            "compression",
+            "body_bytes",
+            "truncated",
+            "body",
+        ],
+    ),
+    (
+        "q_response_headers",
+        &["url_id", "address", "position", "name", "value"],
+    ),
 ];
 
 /// Ein Leser ohne OpenSpider-Code: Standard-SQLite, Nur-Lesen, keine registrierte Kollation.
@@ -107,6 +124,7 @@ fn migrated_v2_file(dir: &Path) -> std::path::PathBuf {
 }
 
 // spec: OUT-234
+// spec: OUT-276
 #[test]
 fn every_required_column_exists_in_spec_order_and_is_described() {
     let dir = tempfile::tempdir().unwrap();
@@ -132,7 +150,18 @@ fn every_required_column_exists_in_spec_order_and_is_described() {
     assert_eq!(docs.len(), total, "genau eine Beschreibung je Spalte");
     for d in &docs {
         assert!(!d.description.trim().is_empty(), "{}.{}", d.view, d.column);
-        assert!(matches!(d.sql_type.as_str(), "INTEGER" | "REAL" | "TEXT"));
+        // spec: OUT-276 – Typregel: INTEGER, REAL, TEXT; BLOB genau für q_page_html.body.
+        if (d.view.as_str(), d.column.as_str()) == ("q_page_html", "body") {
+            assert_eq!(d.sql_type, "BLOB", "q_page_html.body");
+        } else {
+            assert!(
+                matches!(d.sql_type.as_str(), "INTEGER" | "REAL" | "TEXT"),
+                "{}.{}: {}",
+                d.view,
+                d.column,
+                d.sql_type
+            );
+        }
     }
 }
 
@@ -428,6 +457,7 @@ fn dump_views(path: &Path) -> String {
 }
 
 // spec: OUT-234
+// spec: OUT-276
 #[test]
 fn the_golden_of_all_views_is_identical_for_a_new_file_and_a_file_migrated_from_schema_v2() {
     let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -438,10 +468,18 @@ fn the_golden_of_all_views_is_identical_for_a_new_file_and_a_file_migrated_from_
 
     let new_dump = dump_views(&new_file);
     let migrated_dump = dump_views(&migrated);
+    // spec: OUT-276 – `html_stored` und `response_headers_stored` sind in einer neu angelegten Datei 1/0 nach der
+    // Konfiguration und in einer migrierten Datei einer älteren Version NULL; alle übrigen Zeilen sind gleich.
+    let as_migrated = new_dump
+        .replace("\nhtml_stored|0\n", "\nhtml_stored|NULL\n")
+        .replace(
+            "\nresponse_headers_stored|0\n",
+            "\nresponse_headers_stored|NULL\n",
+        );
+    assert_ne!(as_migrated, new_dump, "neue Datei nennt beide Schlüssel");
     assert_eq!(
-        new_dump, migrated_dump,
+        as_migrated, migrated_dump,
         "Migrationen dürfen die Leseschnittstelle nicht brechen"
     );
     assert_golden(&golden, &new_dump);
-    assert_golden(&golden, &migrated_dump);
 }

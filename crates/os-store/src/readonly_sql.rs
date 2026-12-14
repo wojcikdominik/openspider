@@ -506,6 +506,52 @@ mod tests {
             json!([[1]])
         );
     }
+    // spec: OUT-276
+    // spec: AI-102
+    #[test]
+    fn the_ai_query_allowlist_rejects_both_raw_content_views() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crawl.ospider");
+        let created = os_model::Timestamp::from_db("2026-12-14T08:00:00.000Z").unwrap();
+        let init = crate::CrawlInit {
+            crawl_id: os_model::time::IdSource::new_crawl_id(
+                &os_model::time::SeededIds::new(1),
+                created,
+            ),
+            mode: os_model::CrawlMode::Spider,
+            start_url: Some("https://site.test/".into()),
+            list_source: None,
+            project: "S2".into(),
+            name: "KI-Abfrage".into(),
+            config: os_model::CrawlConfig::default(),
+            created_at: created,
+        };
+        crate::CrawlFile::create(&path, &init, crate::StorageProfile::Balanced).unwrap();
+        let allow = json!({ "allowed_views": crate::read_api::AI_QUERY_VIEWS });
+        // Ohne Positivliste gibt es beide Sichten (die Datei hat Schema 7) …
+        for view in crate::read_api::RAW_CONTENT_VIEWS {
+            evaluate(&path, &format!("SELECT * FROM {view}"), &json!({})).unwrap();
+        }
+        // … mit der Positivliste der KI-Abfrage wird jede Abfrage darauf abgewiesen, auch versteckt.
+        for sql in [
+            "SELECT body FROM q_page_html",
+            "SELECT name, value FROM q_response_headers",
+            "SELECT u.address FROM q_urls u JOIN q_page_html p ON p.url_id = u.url_id",
+            "SELECT (SELECT count(*) FROM q_response_headers)",
+            "SELECT * FROM page_html",
+            "SELECT * FROM http_headers",
+        ] {
+            let error = evaluate(&path, sql, &allow).unwrap_err();
+            assert!(
+                error.contains("not authorized") || error.contains("prohibited"),
+                "{sql}: {error}"
+            );
+        }
+        assert_eq!(
+            evaluate(&path, "SELECT count(*) FROM q_urls", &allow).unwrap()["rows"],
+            json!([[0]])
+        );
+    }
     // spec: AGENT-014
     #[test]
     fn progress_and_result_limits_return_errors_without_a_panic() {

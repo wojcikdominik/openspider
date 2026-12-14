@@ -214,6 +214,9 @@ fn a_reopened_v3_file_has_all_tables_and_views_and_the_integrity_check_passes() 
             "q_config",
             "q_links",
             "q_manifest",
+            // S2 (06 OUT-276, Schema 7): die beiden Lesesichten für Quelltext und Antwort-Header.
+            "q_page_html",
+            "q_response_headers",
             "q_sitemap_urls",
             "q_urls",
             "url_ext"

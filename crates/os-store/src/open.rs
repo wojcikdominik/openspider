@@ -520,6 +520,7 @@ impl CrawlFile {
             [&osconfig, &init.created_at.to_db()],
         )?;
         crate::meta::stamp_config(&tx, &osconfig)?;
+        crate::meta::stamp_store_flags(&tx, &init.config)?;
         tx.commit()?;
         // Kennung und Schema stehen damit auch ohne WAL-Datei im Dateikopf (z. B. nach einem Absturz).
         conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
@@ -788,6 +789,7 @@ impl CrawlFile {
             [&osconfig, &clock.now().to_db()],
         )?;
         crate::meta::stamp_config(&self.conn, &osconfig)?;
+        crate::meta::stamp_store_flags(&self.conn, c)?;
         Ok(())
     }
 }

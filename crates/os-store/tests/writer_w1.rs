@@ -17,6 +17,7 @@ fn cookies_discoveries_and_compressed_html_roundtrip_and_replace() {
     p.html = Some(PageHtml {
         encoding: Some("utf-8".into()),
         body: body.clone(),
+        truncated: false,
     });
     sink.write(WriteBatch {
         pages: vec![p],
