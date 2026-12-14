@@ -4,7 +4,7 @@ A crawl is a SQLite `.ospider` file. The [store](../../../../crates/os-store/src
 
 ## Identity and migration
 
-The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **5**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
+The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **7**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
 
 | Migration | Purpose |
 |---|---|
@@ -13,12 +13,27 @@ The [schema registry](../../../../crates/os-store/src/schema.rs) currently defin
 | [0003](../../../../crates/os-store/migrations/0003_m2.sql) | M2 records and embedded public `q_*` read views |
 | [0004](../../../../crates/os-store/migrations/0004_w1.sql) | Further M2 records including discovery and analysis data |
 | [0005](../../../../crates/os-store/migrations/0005_compact_ext.sql) | Compact extension-key storage while preserving the `url_ext` SQL view |
+| [0006](../../../../crates/os-store/migrations/0006_ai.sql) | AI result, cache and input records |
+| [0007](../../../../crates/os-store/migrations/0007_read_views.sql) | Read views `q_page_html` and `q_response_headers`, four manifest keys, `page_html.body_bytes`/`truncated` |
 
 Internal tables are implementation details. In particular, do not infer current link counters from legacy columns on `urls`: read [counter code](../../../../crates/os-store/src/counters.rs) and [migration 0002](../../../../crates/os-store/migrations/0002_url_counters.sql).
 
 ## Public read interface
 
 External scripts should use `q_manifest`, `q_config`, `q_urls`, `q_links`, `q_sitemap_urls` and `q_columns`, documented in [read_api.rs](../../../../crates/os-store/src/read_api.rs). These views live in the file and need standard SQLite, without OpenSpider collations or functions. Check `q_manifest` for format, completeness and read API version; use `q_columns` for self-description before selecting fields. Open external consumers read-only. See [OUT-233/234](../../../spec/06-output-ops.md) for the contract and [Linux read-API smoke](../../../../.github/workflows/linux-core.yml) for an independent consumer.
+
+### Stored source and response headers (OUT-276)
+
+From schema 7 two more views exist; a reader recognises them by the manifest key `html_stored` (if it is missing, the file is from an older version and has not been migrated, so both views are missing too). `read_api_version` stays 1.
+
+- `q_page_html` (`url_id`, `address`, `encoding`, `compression`, `body_bytes`, `truncated`, `body`): one row per response with HTML content that was stored with "Store HTML", for any status code, internal or external, including error pages and redirects with an HTML body. `body` is the raw response body after removing the transfer encoding, never the rendered DOM. With `compression = 'zstd'` it is one self-contained standard zstd frame without a dictionary; frames written from schema 7 on name their content size in the frame header, frames from older versions do not, so decompress those as a stream with your own limit. `compression = 'none'` means raw bytes; reject any other value. `body_bytes` (uncompressed length) and `truncated` (`1` = cut at "Max page size") are `NULL` for rows stored by older versions. `encoding` is the WHATWG name OpenSpider used to read the page; it is a comparison value only.
+- `q_response_headers` (`url_id`, `address`, `position`, `name`, `value`): one row per stored response header, names in lower case. Only rows with the same name are guaranteed to be in response order (`position`). Request headers never appear; `set-cookie` and `set-cookie2` are omitted; `authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, `x-auth-token` and `x-access-token` show `<redacted>`.
+- Type rule: view columns are `INTEGER`, `REAL` or `TEXT`; the single exception is `q_page_html.body` with type `BLOB` (as listed in `q_columns.type`).
+- New manifest keys: `html_stored` and `response_headers_stored` (`1`/`0` from the crawl configuration, `NULL` in a file migrated from an older version) tell "not stored" apart from "nothing for this URL"; `start_url_status_code` and `start_url_status` repeat the status of the start URL from `q_urls` (`NULL` in list mode and while the start URL is not processed).
+- In `q_urls`, `crawled = 1` means "finally processed", not "fetched"; `status_code = 0` means "no HTTP response" (the reason is in `status`), `NULL` while the URL is not processed. A URL was really fetched when `crawled = 1 AND status_code > 0`. The older descriptions of these two columns in `q_columns` are unchanged.
+- Source and header values are untrusted content from other websites. Both views are excluded from the schema offered to the AI query, which rejects queries on them.
+
+[read_api_smoke.py](../../../../scripts/ci/read_api_smoke.py) shows a reader that checks the frame header without a zstd library and decompresses with `compression.zstd` (Python 3.14) or the `zstandard` package.
 
 ## Durability and derived data
 

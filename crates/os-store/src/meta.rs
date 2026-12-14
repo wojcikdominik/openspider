@@ -213,6 +213,23 @@ pub(crate) fn stamp_config(conn: &rusqlite::Connection, osconfig: &str) -> Resul
     Ok(())
 }
 
+/// Pflegt die Manifest-Schlüssel `html_stored` und `response_headers_stored` (06 OUT-276): `1`/`0` nach den Schaltern
+/// „HTML speichern“ und „HTTP-Header“ der Konfiguration. Aufgerufen beim Anlegen und bei jeder Änderung der Konfiguration,
+/// **nicht** bei einer Migration: In einer migrierten Datei einer älteren Version bleiben beide unbekannt (`NULL`), weil
+/// deren gespeicherte Quelltexte und Header ohne die neuen Angaben (`body_bytes`, `truncated`) vorliegen.
+pub(crate) fn stamp_store_flags(
+    conn: &rusqlite::Connection,
+    cfg: &os_model::CrawlConfig,
+) -> Result<(), StoreError> {
+    let flag = |on: bool| if on { "1" } else { "0" };
+    put_if_changed(conn, "html_stored", flag(cfg.extraction.store_html))?;
+    put_if_changed(
+        conn,
+        "response_headers_stored",
+        flag(cfg.extraction.http_headers),
+    )
+}
+
 /// Hält `last_writer_version` auf dem Stand dieses Programms (Öffnen zum Schreiben).
 pub(crate) fn stamp_writer(conn: &rusqlite::Connection) -> Result<(), StoreError> {
     put_if_changed(conn, "last_writer_version", OPENSPIDER_VERSION)

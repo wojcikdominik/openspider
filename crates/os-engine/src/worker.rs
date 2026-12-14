@@ -676,6 +676,7 @@ async fn analyze<F: Fetch>(
         a.html = Some(os_model::PageHtml {
             encoding,
             body: resp.body.to_vec(),
+            truncated: resp.truncated,
         });
     }
     if resp.attempts > 1 {
