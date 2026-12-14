@@ -75,3 +75,49 @@ Das CLI-Binary wurde nicht gebraucht.
 - `git log` des Zweigs (drei Commit-Titel, darunter „engine: Adresse der Seite an den Renderer übergeben“) und `git diff main --stat` (Dateinamen und Zeilenzahlen, auch der Bauer-Tests und Fixture-Dateinamen `intra.html`, `page.html`, `public.html`, `public/start.html`, `scenario.toml`). Inhalte seiner Test- und Fixture-Dateien und seinen Bericht habe ich nicht geöffnet.
 - Bei einer `grep`-Suche nach dem Chromium-Suchmuster erschienen je eine Zeile aus `crates/os-render/tests/render_private_address.rs` und `crates/os-engine/tests/render_private_address.rs` (der Text der `expect`-Meldung).
 - Den Produktiv-Diff unter `src/` habe ich gelesen, um die Schnittstelle (`RenderOpts::main_response_address`) zu finden; darin stehen auch zwei Unit-Tests des Bauers in `os-render/src/api.rs`. In der älteren Datei `crates/os-engine/tests/render_chromium.rs` sah ich seine Änderung (Erwartung „2 Abrufe“ für das Hauptdokument auf Loopback). Meine Erwartungen stammen trotzdem nur aus der Spec; die Zahl der Abrufe prüfe ich bewusst nicht (Spec-Unklarheit 1).
+
+## Folgeauftrag: Ergänzung „kein Rückschritt“ (15.12.)
+
+Grundlage: Entwurf des Orchestrators zur Ergänzung des Nachtrags in CRAWL-078 („Kein Rückschritt …“) mit sechs Akzeptanzkriterien. Vorher `fix/rendering-private-adressen` (`dd3da4b1`) per `git merge --no-ff` eingezogen.
+
+Neu in `crates/os-engine/tests/acceptance_f2_rendering_private.rs`: 8 Tests (7 im Hauptlauf, 1 im Modul `zeitbudget`), alle über einen vollen Crawl der Engine mit echtem Chrome. Neue Fixture-Dateien: `tests/fixtures/acceptance-f2-render-private/tls-page.html` und `kein-rueckschritt/{erste,zweite,falsch}.html`.
+
+**Wie die Antworten an Engine und Browser getrennt werden:** Ein kleiner HTTP-Server im Test (`ListServer`, nur 127.0.0.1) beantwortet den n-ten Abruf eines Pfades mit der n-ten Antwort einer festen Liste. Der erste Abruf des Hauptdokuments ist der der Engine (Rohabruf vor dem Rendern), jeder weitere der des Browsers. Die Antworten unterscheiden sich im Inhalt; der vom Skript gesetzte Titel im gerenderten Ergebnis (`erste-antwort`, `zweite-antwort`, `falsch-gerendert`) zeigt, welche Antwort gerendert wurde. Jeder Fall prüft als Vorbedingung, dass der Browser das Hauptdokument tatsächlich ein zweites Mal angefragt hat. Für HTTPS dient `os-testsite` (TLS mit eigener Test-CA, die Chrome nicht kennt).
+
+| Kriterium | Test | Ergebnis |
+|---|---|---|
+| 1 HTTPS auf Loopback, Zertifikat nur vom Abruf akzeptiert (`http.ignore_certificate_errors = true`) | `no_regression_https_page_whose_certificate_only_the_fetch_ignores_is_rendered` | grün (Status 200, Render „ok“, Skript-Titel vorhanden) |
+| 1 dasselbe mit einer nur dem Abruf bekannten Test-CA (`extra_root_certs`) | `no_regression_https_page_with_ca_known_only_to_the_fetch_is_rendered` | grün |
+| 2 weiterer Abruf 503 | `no_regression_second_fetch_with_status_503_renders_the_engine_response` | grün (2 Abrufe, gerendert `erste-antwort`) |
+| 2 weiterer Abruf Weiterleitung 302 → `/falsch.html` | `no_regression_second_fetch_redirecting_renders_the_engine_response` | grün (`/falsch.html` 0-mal abgerufen) |
+| 3 weiterer Abruf ohne Antwort (Wartepunkt: Crawl endet, sonst Abbruch) | `no_regression_silent_second_fetch_renders_the_engine_response` | grün (Renderzeit 4 047 ms bei Antwortzeit 6 s, AJAX 1 s) |
+| 3 Zeitgrenze „Antwortzeit gilt nur einmal“ | `zeitbudget::silent_second_fetch_costs_the_response_time_only_once` | grün (4 044 ms ≤ 7 000 ms) |
+| 4 anderer Medientyp (`application/json`) | `no_regression_second_fetch_with_other_media_type_renders_the_engine_response` | grün |
+| 5 Gegenprobe: 200 `text/html`, anderer Inhalt | `same_status_and_media_type_with_other_content_keeps_the_browser_document` | grün (gerendert `zweite-antwort`; `fetch()` an selben Ursprung und an `beta.test` je 1-mal angefragt) |
+| 6 öffentliche Seiten unverändert | vorhandene Tests `public_page_script_reaches_no_loopback_target_and_page_is_still_rendered`, `mixed_pages_follow_the_address_of_each_page_in_one_browser_session` | grün (Renderer-Ebene, wie in Runde 1) |
+| 6 geschützter Betrieb unverändert | – | **Lücke**: kein `--private-targets` in diesem Zweig, keine Prüfung über die Engine; nicht getestet |
+
+Die sieben Tests aus Runde 1 bleiben grün.
+
+**Grenzen:**
+- Kriterium 1: Dass der Browser das Hauptdokument per HTTPS selbst versuchte und am Zertifikat scheiterte, ist am Server nicht sichtbar (nach dem Handshake kam nur der Abruf der Engine an: 1 vollständige Anfrage). Der Test zeigt das geforderte Ergebnis (gerendert, kein Renderfehler), nicht den Weg dorthin.
+- Kriterium 3: Gemessen wird die gespeicherte Renderzeit (`render_pages.total_ms`) gegen Antwortzeit (`advanced.response_timeout_s`) + AJAX-Wartezeit. Die AJAX-Wartezeit ist eingerechnet, weil CRAWL-080 den Abbruch einer Seite ebenfalls nach „Antwort-Timeout + AJAX-Timeout“ vorsieht. Beobachtet: rund halbe Antwortzeit (3 s) + AJAX (1 s).
+
+**Unklarheiten der Ergänzung:**
+1. „Antwortzeit des Renderings“: Gemeint ist vermutlich `advanced.response_timeout_s` (die Engine reicht diesen Wert an das Rendering weiter); `rendering.page_timeout_s` wäre auch denkbar. Die Spec sollte den Schlüssel nennen.
+2. „innerhalb der Antwortzeit des Renderings gerendert“: zählt die AJAX-Wartezeit dazu oder nicht? Mein Zeittest rechnet sie ein (CRAWL-080).
+3. „Netzfehler“: Ein Verbindungsabbruch mitten in der Antwort oder eine abgeschnittene Antwort ist nicht genannt (vermutlich Netzfehler). Nicht getestet.
+4. Weiterleitung: „anderer Statuscode“ ist eindeutig für 3xx. Offen ist, ob eine Weiterleitung, die der Browser mit Status 200 auf dasselbe Dokument auflöst, als „dasselbe Dokument“ gilt.
+5. Bei Rückfall auf die Antwort der Engine: Gilt für Unterressourcen auf privaten Adressen dann wieder die alte Abschottung („wie vor dem Nachtrag“)? So lese ich es; geprüft wird es nicht.
+
+**Befehle und Exit-Codes (Folgeauftrag):**
+
+| Schritt | Befehl | Exit |
+|---|---|---|
+| Format | `rustfmt --edition 2021 <testdatei>`, dann `cargo fmt --all --check` | 0 |
+| erster Versuch (Fehler in meinem Aufruf: Umgebungsvariable nicht aufgeteilt, `lockf` fand `env …` nicht; nichts gebaut) | Clippy, Tests | 1 / 1 / 1 |
+| Clippy | `cargo clippy -p os-engine --all-targets -- -D warnings` | 0 |
+| Hauptlauf | `cargo test -p os-engine --test acceptance_f2_rendering_private -- --nocapture --test-threads=1 --skip zeitbudget::` | 0 (14 passed, 1 filtered) |
+| Zeitbudget | `cargo test -p os-engine --test acceptance_f2_rendering_private -- --nocapture --test-threads=1 zeitbudget::` | 0 (1 passed) |
+
+**Fremde Dateien im Folgeauftrag gelesen:** keine neuen Inhalte. Durch den Merge sah ich die Liste der geänderten Dateien (`git diff --stat`: u. a. `os-render/src/intercept.rs`, `page.rs`, `capture.rs`, Bauer-Tests, Fixture `render-private-address/tls.html`, Bauer-Bericht). Geöffnet habe ich davon keine. Für die Schnittstellen las ich `crates/os-model/src/config/v2.rs` (`ignore_certificate_errors`), `crates/os-model/src/config.rs` (`response_timeout_s`), `crates/os-engine/src/render_glue.rs` (Zeilen zur Herkunft von `response_timeout_ms`), `crates/os-render/src/api.rs`/`trust.rs` (Suche nach Zertifikatsübergabe an den Browser: keine) und `crates/os-fetch/src/client.rs` (`extra_root_certs`, nur per Suche).
