@@ -377,6 +377,26 @@ pub struct RunArgs {
     /// [OS-Erweiterung] Warnungen führen zu Exit-Code 4.
     #[arg(long, help_heading = "OS-Erweiterungen")]
     pub strict: bool,
+
+    // OUT-275
+    /// [OS-Erweiterung] Zielschutz: `block` lehnt jedes Crawl-Ziel ab, das auf Loopback, ein privates Netz oder
+    /// eine andere gesperrte Adresse auflöst (Status „Blocked (private target)“, keine Verbindung); Standard
+    /// `allow`. Auch über OPENSPIDER_PRIVATE_TARGETS; verlangt eine der beiden Angaben `block`, gilt `block`.
+    /// Nicht zusammen mit einem Proxy.
+    #[arg(
+        long,
+        value_name = "block|allow",
+        value_parser = ["block", "allow"],
+        help_heading = "OS-Erweiterungen"
+    )]
+    pub private_targets: Option<String>,
+
+    // OUT-275
+    /// [OS-Erweiterung] Nimmt mit `--private-targets block` einen Hostnamen aus (`host` erlaubt die Ports 80
+    /// und 443, `host:port` genau diesen Port; keine IP-Adressen, keine Platzhalter); mehrfach angebbar, auch
+    /// über OPENSPIDER_ALLOW_PRIVATE_HOSTS (kommagetrennt).
+    #[arg(long, value_name = "HOST[:PORT]", help_heading = "OS-Erweiterungen")]
+    pub allow_private_host: Vec<String>,
 }
 
 /// Namen aller langen Optionen (für Vorschläge bei Tippfehlern).
@@ -587,6 +607,8 @@ mod tests {
             "--strict",
             "--run-task",
             "--unregister-tasks",
+            "--private-targets",
+            "--allow-private-host",
         ] {
             assert!(names.contains(&flag.to_string()), "{flag} fehlt");
         }

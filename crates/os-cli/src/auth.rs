@@ -1,11 +1,15 @@
 //! Encrypted profile bridge for CLI and scheduling (OUT-187, OUT-223).
 use std::{future::Future, path::Path, pin::Pin, sync::Arc};
 
+use std::sync::Mutex;
+
+use os_fetch::guard::{GuardRule, ProtectedFetcher, TargetGuard, TargetProtection, TestNetwork};
+use os_fetch::http::{FetchOutcome, FetchUrl};
 use os_fetch::{
     BasicAuthEntry, CookieJar, Fetch, FetchConfig, FetchRequest, FetchResult, HttpFetcher,
     SecretStore,
 };
-use os_model::{Clock, CrawlConfig, SystemClock};
+use os_model::{Clock, CrawlConfig, NoResponseReason, SystemClock};
 use os_store::paths::AppPaths;
 use serde_json::Value;
 
@@ -211,33 +215,155 @@ impl AuthSession {
         clock: Arc<dyn Clock>,
         ids: Arc<dyn os_model::IdSource>,
     ) -> Result<Arc<ProfileFetcher>, CliError> {
+        Ok(Arc::new(ProfileFetcher {
+            transport: Transport::Plain(self.http_fetcher(cfg, clock, ids)?),
+            cookies: Arc::clone(&self.cookies),
+            watch: None,
+            watched_denial: Mutex::new(None),
+        }))
+    }
+
+    /// Abruf mit Zielschutz (OUT-275): derselbe Abrufer wie [`AuthSession::fetcher`] (Anmeldung aus Profilen,
+    /// Cookies, Challenge-Anmeldung), geschützt über [`ProtectedFetcher`]. `test` hängt die Testschnittstelle an
+    /// (nur aus Rust-Tests über [`crate::plan::Plan::test_network`]). `watch` ist die Start-URL: Ihre Ablehnung
+    /// (Hostname und Grund) liefert [`ProfileFetcher::watched_denial`] für die Warnung.
+    pub fn protected_fetcher(
+        &self,
+        cfg: &CrawlConfig,
+        clock: Arc<dyn Clock>,
+        rule: GuardRule,
+        test: Option<TestNetwork>,
+        watch: Option<String>,
+    ) -> Result<Arc<ProfileFetcher>, CliError> {
+        let inner = self.http_fetcher(cfg, clock, Arc::new(os_model::RandomIds))?;
+        let protected = match test {
+            Some(test) => ProtectedFetcher::with_test_network(inner, rule, test),
+            None => ProtectedFetcher::from_fetcher(inner, rule),
+        }
+        .map_err(|e| CliError::usage(e.to_string()))?;
+        Ok(Arc::new(ProfileFetcher {
+            transport: Transport::Protected(protected),
+            cookies: Arc::clone(&self.cookies),
+            watch,
+            watched_denial: Mutex::new(None),
+        }))
+    }
+
+    fn http_fetcher(
+        &self,
+        cfg: &CrawlConfig,
+        clock: Arc<dyn Clock>,
+        ids: Arc<dyn os_model::IdSource>,
+    ) -> Result<HttpFetcher, CliError> {
         let mut config = FetchConfig::from_crawl_config(cfg, &self.secrets, clock)
             .map_err(|e| CliError::usage(e.to_string()))?;
         config.basic_auth.extend(self.basic.clone());
-        let fetcher = HttpFetcher::new(config)
+        HttpFetcher::new(config)
             .and_then(|f| f.with_challenge_auth(&self.digest, &self.ntlm))
             .map(|f| f.with_auth_ids(ids))
-            .map_err(|e| CliError::usage(e.to_string()))?;
-        Ok(Arc::new(ProfileFetcher {
-            fetcher,
-            cookies: Arc::clone(&self.cookies),
-        }))
+            .map_err(|e| CliError::usage(e.to_string()))
     }
 }
-pub struct ProfileFetcher {
-    fetcher: HttpFetcher,
-    cookies: Arc<CookieJar>,
+
+/// Transport des Abrufers: normal oder mit Zielschutz.
+enum Transport {
+    Plain(HttpFetcher),
+    Protected(ProtectedFetcher),
 }
+
+impl Transport {
+    fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        match self {
+            Transport::Plain(f) => f.fetch(req),
+            Transport::Protected(f) => f.fetch(req),
+        }
+    }
+}
+
+pub struct ProfileFetcher {
+    transport: Transport,
+    cookies: Arc<CookieJar>,
+    /// Start-URL, deren Ablehnung durch den Zielschutz festgehalten wird.
+    watch: Option<String>,
+    watched_denial: Mutex<Option<String>>,
+}
+
+impl ProfileFetcher {
+    /// Der Schutz des Abrufers (für das Gateway des Browsers), sonst `None`.
+    pub fn guard(&self) -> Option<Arc<TargetGuard>> {
+        match &self.transport {
+            Transport::Plain(_) => None,
+            Transport::Protected(f) => Some(Arc::clone(f.guard())),
+        }
+    }
+
+    /// Erste Ablehnung der Start-URL durch den Zielschutz („Blocked (private target): <host> …“ mit Grund).
+    pub fn watched_denial(&self) -> Option<String> {
+        self.watched_denial
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    fn note(&self, result: &FetchResult) {
+        let Some(watch) = &self.watch else {
+            return;
+        };
+        if let FetchOutcome::NoResponse {
+            reason: NoResponseReason::BlockedPrivateTarget,
+            detail,
+            ..
+        } = &result.outcome
+        {
+            if result.url.as_str() == watch {
+                let mut slot = self
+                    .watched_denial
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                slot.get_or_insert_with(|| detail.clone());
+            }
+        }
+    }
+}
+
 impl Fetch for ProfileFetcher {
     fn render_config(&self) -> Option<FetchConfig> {
-        self.fetcher.render_config()
+        match &self.transport {
+            Transport::Plain(f) => f.render_config(),
+            Transport::Protected(f) => f.render_config(),
+        }
     }
     fn render_cookie_jar(&self, session: Option<Arc<CookieJar>>) -> Option<Arc<CookieJar>> {
-        self.fetcher.render_cookie_jar(if self.cookies.is_empty() {
+        let session = if self.cookies.is_empty() {
             session
         } else {
             Some(self.cookies.clone())
-        })
+        };
+        match &self.transport {
+            Transport::Plain(f) => f.render_cookie_jar(session),
+            Transport::Protected(f) => f.render_cookie_jar(session),
+        }
+    }
+    fn target_protection(&self) -> TargetProtection {
+        match &self.transport {
+            Transport::Plain(f) => f.target_protection(),
+            Transport::Protected(f) => f.target_protection(),
+        }
+    }
+    fn target_denial<'a>(
+        &'a self,
+        url: &'a FetchUrl,
+    ) -> Pin<Box<dyn Future<Output = Option<FetchResult>> + Send + 'a>> {
+        match &self.transport {
+            Transport::Plain(f) => f.target_denial(url),
+            Transport::Protected(f) => Box::pin(async move {
+                let denial = f.target_denial(url).await;
+                if let Some(result) = &denial {
+                    self.note(result);
+                }
+                denial
+            }),
+        }
     }
     fn fetch(
         &self,
@@ -246,6 +372,13 @@ impl Fetch for ProfileFetcher {
         if !self.cookies.is_empty() {
             req.cookies = Some(self.cookies.clone());
         }
-        self.fetcher.fetch(req)
+        match &self.transport {
+            Transport::Plain(_) => self.transport.fetch(req),
+            Transport::Protected(_) => Box::pin(async move {
+                let result = self.transport.fetch(req).await;
+                self.note(&result);
+                result
+            }),
+        }
     }
 }
