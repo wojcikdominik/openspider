@@ -315,12 +315,16 @@ impl CrawlService {
         let fetch_cfg =
             FetchConfig::from_crawl_config(&crawl.cfg, &*deps.secrets, deps.clock.clone())
                 .map_err(invalid)?;
-        let fetcher = ProtectedFetcher::new(
-            fetch_cfg,
-            ctx.target_policy.clone(),
-            ctx.target_policy.allows_private_targets(),
-        )
-        .map_err(invalid)?;
+        // OUT-275 (Klärung 7): Ein mit `block` begonnener Crawl läuft über MCP geschützt weiter, unabhängig von
+        // `allow_private_targets`.
+        let policy = if crawl.file.started_protected().map_err(invalid)? {
+            ctx.target_policy.protecting_private_targets()
+        } else {
+            ctx.target_policy.clone()
+        };
+        let fetcher =
+            ProtectedFetcher::new(fetch_cfg, policy.clone(), policy.allows_private_targets())
+                .map_err(invalid)?;
         let path = crawl.file.path().to_path_buf();
         drop(crawl);
         let handle = tokio::runtime::Handle::current()
