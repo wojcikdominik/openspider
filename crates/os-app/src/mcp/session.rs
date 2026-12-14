@@ -325,12 +325,14 @@ impl SessionAccess for Access {
             .find(|s| s.key.0 == id)
             .ok_or_else(|| SessionError::NotFound(id.into()))?;
         // CRAWL-128, AGENT-020: a stopped crawl is final; same notice as the CLI and the engine.
-        let stopped = app
+        // OUT-275 (Klärung 7): a crawl begun with `block` resumes protected, whatever `allow_private_targets` says.
+        let (meta, protected) = app
             .handle()
-            .block_on(app.read_pool().run(s.key.clone(), |f, _| f.meta()))
-            .map_err(cmd_err)?
-            .end_reason
-            == Some(os_model::EndReason::Stopped);
+            .block_on(app.read_pool().run(s.key.clone(), |f, _| {
+                Ok((f.meta()?, f.started_protected()?))
+            }))
+            .map_err(cmd_err)?;
+        let stopped = meta.end_reason == Some(os_model::EndReason::Stopped);
         if stopped {
             return Err(SessionError::Invalid(format!(
                 "Crawl {id} cannot be resumed: {} (stopped crawls are final; start a new crawl)",
@@ -338,6 +340,11 @@ impl SessionAccess for Access {
             )));
         }
         let config = (*s.config).clone();
+        let policy = if protected {
+            policy.protecting_private_targets()
+        } else {
+            policy
+        };
         app.handle()
             .block_on(heap(|| Self::launch(&app, None, config, policy, Some(s))))
     }

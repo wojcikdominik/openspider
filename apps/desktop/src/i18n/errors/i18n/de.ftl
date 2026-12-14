@@ -7,3 +7,4 @@ err-range-export = Dieser Bereich umfasst mehr als 20.000 Zeilen. Nutzen Sie den
 err-io = Ein Dateivorgang ist fehlgeschlagen.
 err-file-not-found = Die Datei wurde nicht gefunden: { $path }
 err-selection-other-crawl = Die markierten Zeilen gehören zu einem Crawl, der nicht mehr geöffnet ist. Es wurde nichts geändert.
+err-crawl-private-targets = Dieser Crawl wurde mit Zielschutz gestartet (private Ziele blockiert, z. B. über die Kommandozeile mit --private-targets block). Die App kann ihn nicht ohne diesen Schutz fortsetzen, erweitern oder neu crawlen. Führen Sie ihn mit der Kommandozeile und --private-targets block weiter oder starten Sie einen neuen Crawl. Es wurde nichts geändert.

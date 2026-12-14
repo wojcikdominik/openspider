@@ -204,6 +204,10 @@ fn mutate<'a>(
         // rejected before anything is changed; the operation below works on exactly this session.
         ensure_selection_crawl(a.crawl_id.as_deref(), &s.key.0)?;
         control::ensure_idle(app, &s).await?;
+        // OUT-275 (Klärung 7): „Neu crawlen“ ruft ab; ein mit `block` begonnener Crawl wird in der App nicht neu gecrawlt.
+        if !remove {
+            control::ensure_unprotected(app, &s).await?;
+        }
         let app = app.clone();
         let ops = app.ops().clone();
         to_json(&ops.spawn(
