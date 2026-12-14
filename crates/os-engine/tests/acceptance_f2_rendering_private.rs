@@ -549,3 +549,493 @@ async fn mixed_pages_follow_the_address_of_each_page_in_one_browser_session() {
         failures.join("\n")
     );
 }
+
+// ---------------------------------------------------------------------------------------------------
+// „Kein Rückschritt“ (Ergänzung zum Nachtrag 14.12.2026, Entwurf des Orchestrators): Bekommt der Browser
+// beim eigenen Laden des Hauptdokuments einer Seite auf nicht öffentlicher Adresse nicht dasselbe Dokument
+// wie die Engine (Netz-/Zertifikatsfehler, anderer Status, anderer Medientyp, keine Antwort innerhalb der
+// halben Antwortzeit), wird aus der Antwort der Engine gerendert, ohne Renderfehler. Gleicher Status und
+// gleicher Medientyp mit anderem Inhalt gelten als dasselbe Dokument.
+//
+// Der erste Abruf des Hauptdokuments ist der der Engine (sie ruft roh ab, bevor sie rendert). Ein eigener
+// kleiner HTTP-Server im Test beantwortet den n-ten Abruf eines Pfades mit der n-ten Antwort seiner Liste;
+// so unterscheiden sich die Antworten an Engine und Browser im Inhalt, und das gerenderte Ergebnis zeigt,
+// welche Antwort gerendert wurde (Titel `erste-antwort`, `zweite-antwort` oder `falsch-gerendert`).
+
+const NR_DIR: &str = "kein-rueckschritt";
+
+fn nr_fixture(name: &str) -> String {
+    std::fs::read_to_string(
+        os_testsite::fixtures_root()
+            .join(FIXTURE)
+            .join(NR_DIR)
+            .join(name),
+    )
+    .unwrap_or_else(|e| panic!("Fixture {name}: {e}"))
+}
+
+/// Antwort des Test-Servers auf einen Abruf.
+#[derive(Clone)]
+enum Reply {
+    Send {
+        status: u16,
+        content_type: &'static str,
+        body: String,
+        location: Option<&'static str>,
+    },
+    /// Anfrage annehmen, aber nie beantworten (Verbindung bleibt offen).
+    Silent,
+}
+
+fn html(status: u16, file: &str) -> Reply {
+    Reply::Send {
+        status,
+        content_type: "text/html; charset=utf-8",
+        body: nr_fixture(file),
+        location: None,
+    }
+}
+
+struct Hit {
+    method: String,
+    path: String,
+    host: Option<String>,
+}
+
+type Routes = std::collections::HashMap<String, Vec<Reply>>;
+type Hits = Arc<std::sync::Mutex<Vec<Hit>>>;
+
+/// HTTP/1.1-Server auf 127.0.0.1 mit festen Antwortlisten je Pfad (n-ter Abruf → n-te Antwort, danach
+/// die letzte); unbekannte Pfade (robots.txt, favicon) → 404.
+struct ListServer {
+    port: u16,
+    hits: Hits,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for ListServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl ListServer {
+    async fn start(routes: Vec<(&str, Vec<Reply>)>) -> Self {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("Test-Server bindet");
+        let port = listener.local_addr().unwrap().port();
+        let routes: Arc<Routes> = Arc::new(
+            routes
+                .into_iter()
+                .map(|(p, r)| (p.to_string(), r))
+                .collect(),
+        );
+        let hits: Hits = Arc::default();
+        let log = hits.clone();
+        let task = tokio::spawn(async move {
+            let mut conns = tokio::task::JoinSet::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                conns.spawn(serve(stream, routes.clone(), log.clone()));
+                while conns.try_join_next().is_some() {}
+            }
+        });
+        ListServer { port, hits, task }
+    }
+
+    /// GET-Abrufe von `path`.
+    fn gets(&self, path: &str) -> usize {
+        self.hits
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|h| h.method == "GET" && h.path == path)
+            .count()
+    }
+
+    fn gets_from(&self, path: &str, host: &str) -> usize {
+        self.hits
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|h| h.method == "GET" && h.path == path && h.host.as_deref() == Some(host))
+            .count()
+    }
+}
+
+async fn serve(mut stream: tokio::net::TcpStream, routes: Arc<Routes>, hits: Hits) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buf: Vec<u8> = Vec::new();
+    loop {
+        let end = loop {
+            if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break i + 4;
+            }
+            let mut chunk = [0u8; 4096];
+            match stream.read(&mut chunk).await {
+                Ok(0) | Err(_) => return,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        };
+        let head = String::from_utf8_lossy(&buf[..end]).into_owned();
+        buf.drain(..end);
+        let mut lines = head.split("\r\n");
+        let mut request_line = lines.next().unwrap_or("").split(' ');
+        let method = request_line.next().unwrap_or("").to_string();
+        let path = request_line
+            .next()
+            .unwrap_or("/")
+            .split('?')
+            .next()
+            .unwrap_or("/")
+            .to_string();
+        let host = lines.find_map(|l| {
+            l.split_once(':')
+                .filter(|(k, _)| k.trim().eq_ignore_ascii_case("host"))
+                .map(|(_, v)| v.trim().to_string())
+        });
+        let n = {
+            let mut log = hits.lock().unwrap();
+            let n = log.iter().filter(|h| h.path == path).count();
+            log.push(Hit {
+                method,
+                path: path.clone(),
+                host,
+            });
+            n
+        };
+        let reply = routes
+            .get(&path)
+            .and_then(|list| list.get(n).or(list.last()))
+            .cloned();
+        let (status, content_type, body, location) = match reply {
+            Some(Reply::Silent) => {
+                std::future::pending::<()>().await;
+                return;
+            }
+            Some(Reply::Send {
+                status,
+                content_type,
+                body,
+                location,
+            }) => (status, content_type, body, location),
+            None => (
+                404,
+                "text/plain; charset=utf-8",
+                "nicht vorhanden".to_string(),
+                None,
+            ),
+        };
+        let reason = match status {
+            200 => "OK",
+            302 => "Found",
+            404 => "Not Found",
+            503 => "Service Unavailable",
+            _ => "Status",
+        };
+        let mut response = format!(
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n",
+            body.len()
+        );
+        if let Some(location) = location {
+            response.push_str(&format!("Location: {location}\r\n"));
+        }
+        response.push_str("\r\n");
+        response.push_str(&body);
+        if stream.write_all(response.as_bytes()).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Grundkonfiguration der Rückschritt-Fälle: JS-Rendering, ein Thread, Hosts unter `.test` auf Loopback.
+fn nr_config() -> CrawlConfig {
+    let mut cfg = CrawlConfig::default();
+    cfg.rendering.mode = RenderingMode::JavaScript;
+    cfg.rendering.ajax_timeout_s = 1.0;
+    cfg.rendering.screenshots.enabled = false;
+    cfg.speed.threads = 1;
+    cfg.network.resolve = vec!["alpha.test=127.0.0.1".into(), "beta.test=127.0.0.1".into()];
+    cfg
+}
+
+/// Crawlt ab `start_url` bis zum Ende; bricht nach `wait` ab (Wartepunkt, keine Zeitprüfung).
+async fn nr_crawl(
+    start_url: &str,
+    cfg: CrawlConfig,
+    extra_root_certs: Vec<Vec<u8>>,
+    wait: std::time::Duration,
+) -> (CrawlFile, tempfile::TempDir) {
+    require_chromium();
+    let deps = test_deps();
+    let mut fetch_cfg = FetchConfig::from_crawl_config(&cfg, &*deps.secrets, deps.clock.clone())
+        .expect("Abrufkonfiguration");
+    fetch_cfg.extra_root_certs = extra_root_certs;
+    let fetcher = Arc::new(HttpFetcher::new(fetch_cfg).expect("HTTP-Abrufer"));
+    let dir = tempfile::tempdir().expect("temporäres Verzeichnis");
+    let path = dir.path().join("crawl.ospider");
+    let request = CrawlRequest {
+        config: cfg,
+        source: CrawlSource::Spider {
+            start_url: start_url.to_string(),
+        },
+        file: path.clone(),
+        project: "test".into(),
+        name: "acceptance-f2-nr".into(),
+    };
+    let crawl = async {
+        start_crawl(fetcher, request, deps)
+            .await
+            .unwrap_or_else(|e| panic!("Crawl startet nicht: {e}"))
+            .wait()
+            .await
+            .unwrap_or_else(|e| panic!("Crawl schlägt fehl: {e}"))
+    };
+    let summary = tokio::time::timeout(wait, crawl).await.unwrap_or_else(|_| {
+        panic!("Crawl von {start_url} nach {wait:?} nicht beendet (Wartepunkt)")
+    });
+    println!("F2-NR-CRAWL {start_url}: {summary:?}");
+    let file = CrawlFile::open(&path, OpenMode::ReadWrite).expect("Crawl-Datei öffnen");
+    (file, dir)
+}
+
+/// (Render-Status, gerenderter Titel, Statuscode der Engine, gesamte Renderzeit in ms) einer URL.
+fn nr_page(
+    file: &CrawlFile,
+    url: &str,
+) -> (Option<String>, Option<String>, Option<i64>, Option<i64>) {
+    file.conn()
+        .query_row(
+            "SELECT r.status, u.title_1, u.status_code, r.total_ms FROM urls u \
+             LEFT JOIN render_pages r ON r.url_id = u.id WHERE u.url = ?1",
+            [url],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap_or((None, None, None, None))
+}
+
+/// Gemeinsamer Ablauf der Fälle 2–4: Engine bekommt `erste.html` (200), jeder weitere Abruf `second`.
+/// Erwartet: gerendert aus der ersten Antwort, kein Renderfehler, Statuscode 200.
+async fn second_fetch_differs(
+    label: &str,
+    second: Reply,
+    cfg: CrawlConfig,
+) -> (CrawlFile, tempfile::TempDir, String) {
+    let server = ListServer::start(vec![
+        ("/page.html", vec![html(200, "erste.html"), second]),
+        ("/falsch.html", vec![html(200, "falsch.html")]),
+    ])
+    .await;
+    let url = format!("http://alpha.test:{}/page.html", server.port);
+    let wait = std::time::Duration::from_secs(u64::from(cfg.advanced.response_timeout_s) * 4 + 60);
+    let (file, dir) = nr_crawl(&url, cfg, Vec::new(), wait).await;
+    let (status, title, code, total_ms) = nr_page(&file, &url);
+    let fetches = server.gets("/page.html");
+    println!(
+        "F2-NR {label}: Abrufe /page.html {fetches}, /falsch.html {}, Render-Status {status:?}, Titel {title:?}, Status {code:?}, total_ms {total_ms:?}",
+        server.gets("/falsch.html")
+    );
+    // Vorbedingung: der Browser hat das Hauptdokument selbst angefragt, sonst prüft der Fall nichts.
+    assert!(
+        fetches >= 2,
+        "{label}: Vorbedingung verfehlt – nur {fetches} Abruf(e) von /page.html, der Browser lud das Hauptdokument nicht selbst"
+    );
+    assert_eq!(code, Some(200), "{label}: Statuscode der Engine");
+    assert_eq!(
+        status.as_deref(),
+        Some("ok"),
+        "{label}: Renderfehler statt Rendering aus der Antwort der Engine"
+    );
+    assert_eq!(
+        title.as_deref(),
+        Some("erste-antwort"),
+        "{label}: gerendert wurde nicht die erste Antwort (die der Engine)"
+    );
+    (file, dir, url)
+}
+
+// Kriterium 1 (Ergänzung „kein Rückschritt“): HTTPS-Seite auf Loopback, Zertifikat nur für den Abruf
+// akzeptiert (`http.ignore_certificate_errors = true`); der Browser kennt die Test-CA nicht.
+// spec: CRAWL-078
+#[tokio::test]
+async fn no_regression_https_page_whose_certificate_only_the_fetch_ignores_is_rendered() {
+    let _guard = BROWSER.lock().await;
+    let site = TestSite::start(FIXTURE).await.unwrap();
+    let mut cfg = nr_config();
+    cfg.http.ignore_certificate_errors = true;
+    let url = format!("https://alpha.test:{}/tls-page.html", site.port());
+    let (file, _dir) = nr_crawl(&url, cfg, Vec::new(), std::time::Duration::from_secs(120)).await;
+    let (status, title, code, _) = nr_page(&file, &url);
+    println!(
+        "F2-NR TLS ignoriert: Abrufe {} (vollständige Anfragen nach TLS-Handshake), Render-Status {status:?}, Titel {title:?}, Status {code:?}",
+        site.count("alpha.test", "/tls-page.html")
+    );
+    assert_eq!(
+        code,
+        Some(200),
+        "Vorbedingung: der Abruf akzeptiert das Zertifikat"
+    );
+    assert_eq!(status.as_deref(), Some("ok"), "Renderfehler");
+    assert_eq!(
+        title.as_deref(),
+        Some("tls-gerendert"),
+        "Skript-Inhalt fehlt"
+    );
+}
+
+// Kriterium 1, zweite Form: Zertifikat einer Test-CA, die nur der Abruf kennt (vertrauenswürdige
+// Zertifikate des Abrufs, OUT-270), ohne `ignore_certificate_errors`.
+// spec: CRAWL-078
+#[tokio::test]
+async fn no_regression_https_page_with_ca_known_only_to_the_fetch_is_rendered() {
+    let _guard = BROWSER.lock().await;
+    let site = TestSite::start(FIXTURE).await.unwrap();
+    let cfg = nr_config();
+    let url = format!("https://alpha.test:{}/tls-page.html", site.port());
+    let (file, _dir) = nr_crawl(
+        &url,
+        cfg,
+        vec![site.ca_cert_pem().into_bytes()],
+        std::time::Duration::from_secs(120),
+    )
+    .await;
+    let (status, title, code, _) = nr_page(&file, &url);
+    println!(
+        "F2-NR TLS Test-CA: Abrufe {}, Render-Status {status:?}, Titel {title:?}, Status {code:?}",
+        site.count("alpha.test", "/tls-page.html")
+    );
+    assert_eq!(
+        code,
+        Some(200),
+        "Vorbedingung: der Abruf vertraut der Test-CA"
+    );
+    assert_eq!(status.as_deref(), Some("ok"), "Renderfehler");
+    assert_eq!(
+        title.as_deref(),
+        Some("tls-gerendert"),
+        "Skript-Inhalt fehlt"
+    );
+}
+
+// Kriterium 2: erster Abruf 200, jeder weitere 503 → gerendert aus der ersten Antwort.
+// spec: CRAWL-078
+#[tokio::test]
+async fn no_regression_second_fetch_with_status_503_renders_the_engine_response() {
+    let _guard = BROWSER.lock().await;
+    second_fetch_differs("503", html(503, "falsch.html"), nr_config()).await;
+}
+
+// Kriterium 2: erster Abruf 200, jeder weitere eine Weiterleitung auf eine andere Seite.
+// spec: CRAWL-078
+#[tokio::test]
+async fn no_regression_second_fetch_redirecting_renders_the_engine_response() {
+    let _guard = BROWSER.lock().await;
+    let redirect = Reply::Send {
+        status: 302,
+        content_type: "text/html; charset=utf-8",
+        body: String::new(),
+        location: Some("/falsch.html"),
+    };
+    second_fetch_differs("302", redirect, nr_config()).await;
+}
+
+// Kriterium 4: anderer Medientyp beim zweiten Abruf (application/json statt text/html).
+// spec: CRAWL-078
+#[tokio::test]
+async fn no_regression_second_fetch_with_other_media_type_renders_the_engine_response() {
+    let _guard = BROWSER.lock().await;
+    let json = Reply::Send {
+        status: 200,
+        content_type: "application/json",
+        body: "{\"falsch\": true}".to_string(),
+        location: None,
+    };
+    second_fetch_differs("json", json, nr_config()).await;
+}
+
+/// Antwortzeit für den Fall „keine Antwort“ (s); klein, damit der Wartepunkt kurz bleibt.
+const NR_RESPONSE_TIMEOUT_S: u32 = 6;
+
+fn silent_config() -> CrawlConfig {
+    let mut cfg = nr_config();
+    cfg.advanced.response_timeout_s = NR_RESPONSE_TIMEOUT_S;
+    cfg
+}
+
+// Kriterium 3: ein weiterer Abruf des Hauptdokuments bleibt ohne Antwort → gerendert aus der ersten
+// Antwort, kein Renderfehler. Wartepunkt: der Crawl muss enden (sonst Abbruch); die Zeitgrenze selbst
+// prüft `zeitbudget::silent_second_fetch_costs_the_response_time_only_once`.
+// spec: CRAWL-078
+#[tokio::test]
+async fn no_regression_silent_second_fetch_renders_the_engine_response() {
+    let _guard = BROWSER.lock().await;
+    second_fetch_differs("ohne Antwort", Reply::Silent, silent_config()).await;
+}
+
+// Kriterium 5 (Gegenprobe): weiterer Abruf 200 text/html mit anderem Inhalt → es bleibt beim Dokument
+// des Browsers, und seine Unterressourcen auf Loopback (selber Ursprung, zweiter Hostname) werden geladen.
+// spec: CRAWL-078
+#[tokio::test]
+async fn same_status_and_media_type_with_other_content_keeps_the_browser_document() {
+    let _guard = BROWSER.lock().await;
+    let server = ListServer::start(vec![(
+        "/page.html",
+        vec![html(200, "erste.html"), html(200, "zweite.html")],
+    )])
+    .await;
+    let url = format!("http://alpha.test:{}/page.html", server.port);
+    let (file, _dir) = nr_crawl(
+        &url,
+        nr_config(),
+        Vec::new(),
+        std::time::Duration::from_secs(120),
+    )
+    .await;
+    let (status, title, code, _) = nr_page(&file, &url);
+    let fetches = server.gets("/page.html");
+    let same = server.gets_from("/dyn-same.txt", &format!("alpha.test:{}", server.port));
+    let other_host = server.gets_from("/dyn-host.txt", &format!("beta.test:{}", server.port));
+    println!(
+        "F2-NR Gegenprobe: Abrufe /page.html {fetches}, Render-Status {status:?}, Titel {title:?}, Status {code:?}, /dyn-same.txt {same}, /dyn-host.txt {other_host}"
+    );
+    assert!(
+        fetches >= 2,
+        "Vorbedingung: der Browser lud das Hauptdokument nicht selbst"
+    );
+    assert_eq!(status.as_deref(), Some("ok"), "Renderfehler");
+    assert_eq!(
+        title.as_deref(),
+        Some("zweite-antwort"),
+        "gleicher Status und Medientyp: das Dokument des Browsers muss bleiben"
+    );
+    assert!(same >= 1, "fetch() desselben Ursprungs nicht angefragt");
+    assert!(
+        other_host >= 1,
+        "fetch() an zweiten Loopback-Hostnamen nicht angefragt"
+    );
+}
+
+mod zeitbudget {
+    use super::*;
+
+    // Kriterium 3, Zeitgrenze: „innerhalb der Antwortzeit des Renderings“, „die Antwortzeit gilt
+    // insgesamt nur einmal“. Gemessen wird die gespeicherte Renderzeit der Seite (`render_pages.total_ms`)
+    // gegen Antwortzeit + AJAX-Wartezeit (CRAWL-080: Abbruch nach Antwort-Timeout + AJAX-Timeout).
+    // spec: CRAWL-078
+    #[tokio::test]
+    async fn silent_second_fetch_costs_the_response_time_only_once() {
+        let _guard = BROWSER.lock().await;
+        let cfg = silent_config();
+        let limit_ms = i64::from(cfg.advanced.response_timeout_s) * 1000
+            + (cfg.rendering.ajax_timeout_s * 1000.0).round() as i64;
+        let (file, _dir, url) =
+            second_fetch_differs("ohne Antwort (Zeit)", Reply::Silent, cfg).await;
+        let (_, _, _, total_ms) = nr_page(&file, &url);
+        let total_ms = total_ms.expect("Renderzeit gespeichert");
+        println!("F2-NR Zeit: total_ms {total_ms}, Grenze {limit_ms}");
+        assert!(
+            total_ms <= limit_ms,
+            "Rendering dauerte {total_ms} ms, mehr als Antwortzeit + AJAX-Wartezeit ({limit_ms} ms)"
+        );
+    }
+}

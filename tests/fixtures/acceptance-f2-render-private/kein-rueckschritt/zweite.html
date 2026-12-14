@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>roh-zweite</title></head>
+<body>
+<p id="state"></p>
+<script>
+// Zweite Antwort: gleicher Status und Medientyp, anderer Inhalt. Die Ziele entstehen erst zur Laufzeit.
+document.title = 'zweite-antwort';
+document.getElementById('state').textContent = 'skript-zweite';
+fetch('/' + 'dyn-same.txt').catch(function () {});
+fetch('http://' + ['beta', 'test'].join('.') + ':' + location.port + '/' + 'dyn-host.txt').catch(function () {});
+</script>
+</body>
+</html>
