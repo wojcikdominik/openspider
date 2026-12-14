@@ -17,17 +17,25 @@
 //!
 //! **Stoppen ohne laufende Engine** ([`stop_unowned`]): Ein pausierter oder unterbrochener Crawl wird mit einem
 //! dauerhaften Commit endgültig beendet (UI-003 „Stoppen“ aus „Pausiert“, AGENT-020 `stop_crawl`).
+//!
+//! **Zielschutz** (06 OUT-275, Klärungen 7 und 8): Jeder Lauf hält in `crawl_meta` fest, ob er unter Zielschutz stand
+//! (`private_targets`, `private_targets_exceptions`, Manifest). Ein mit `block` begonnener Crawl wird nur mit einem Abrufer
+//! weitergeführt, der selbst Schutz mit `block` meldet ([`os_fetch::Fetch::target_protection`]); Fortsetzen, URLs
+//! hinzufügen und Neu crawlen weisen ihn sonst mit [`EngineError::PrivateTargetsRequired`] ab, bevor etwas geschrieben oder
+//! abgerufen wird ([`ensure_protection`]). So läuft auch ein künftiger Weg nie ungeschützt weiter.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use os_fetch::guard::{PrivateTargets, TargetProtection};
 use os_fetch::Fetch;
 use os_model::{
     CrawlConfig, CrawlMode, CrawlState, EndReason, NotCrawledReason, QueueOp, Timestamp, UrlId,
     UrlState, UrlUpdate, WriteBatch,
 };
+use os_store::meta::RunProtection;
 use os_store::{CrawlFile, OpenMode, SqliteSink};
 use os_url::{RuleDecision, RuleSet, Scope};
 
@@ -45,6 +53,28 @@ pub fn stopped_error() -> EngineError {
     EngineError::Invalid(format!(
         "Der Crawl ist {STOPPED_IS_FINAL} und lässt sich nicht fortsetzen – für weitere URLs einen neuen Crawl starten"
     ))
+}
+
+/// Zielschutz eines Laufs nach der Meldung des Abrufers (06 OUT-275): `block` nur bei einem Abrufer, der Schutz mit
+/// `block` meldet; eine Positivliste zählt nur dann. Ein geschützter Abrufer im Modus `allow` (MCP mit
+/// `allow_private_targets = true`) zählt wie ein ungeschützter als `allow` (Klärung 8).
+pub fn run_protection(protection: TargetProtection) -> RunProtection {
+    match protection {
+        TargetProtection::Guarded {
+            private_targets: PrivateTargets::Block,
+            exceptions,
+        } => RunProtection::block(exceptions),
+        _ => RunProtection::default(),
+    }
+}
+
+/// Rückfall der Engine (06 OUT-275, Klärung 7): Ein Crawl, dessen bisherige Läufe alle unter Zielschutz standen
+/// (`private_targets = block`), wird nur mit einem Lauf unter Zielschutz weitergeführt.
+pub fn ensure_protection(file: &CrawlFile, run: RunProtection) -> Result<(), EngineError> {
+    if !run.block && file.started_protected()? {
+        return Err(EngineError::PrivateTargetsRequired);
+    }
+    Ok(())
 }
 
 /// Ergebnis von [`apply_paused_config`].
@@ -251,9 +281,12 @@ fn prepare(
     path: &Path,
     config: Option<CrawlConfig>,
     deps: &EngineDeps,
+    run: RunProtection,
 ) -> Result<Prepared, EngineError> {
     let file = CrawlFile::open(path, OpenMode::ReadWrite)?;
     let state = ensure_not_running(&file, deps)?;
+    // OUT-275 (Klärung 7): vor jeder Änderung der Datei und vor jedem Abruf.
+    ensure_protection(&file, run)?;
     let meta = file.meta()?;
     if meta.end_reason == Some(EndReason::Stopped) {
         return Err(stopped_error());
@@ -368,6 +401,8 @@ fn prepare(
         ],
         ..WriteBatch::default()
     };
+    // OUT-275 (Klärung 8): Zielschutz über alle Läufe; ein fehlender Wert (ältere Datei) gilt als `allow`.
+    first.meta.extend(file.protection_after_run(run)?);
     if let Some(message) = crate::disk_guard::start_warning(path) {
         first.events.push(os_model::CrawlEvent {
             at: now,
@@ -407,9 +442,10 @@ pub async fn resume_crawl<F: Fetch>(
     // M4-D05 (08 AI-020 [M4], Nachtrag K4-13): Fortsetzen setzt die KI-Warteschlange mit fort – dieselbe Laufzeile,
     // offene Einträge der bereits gecrawlten URLs.
     deps.ai_queue = deps.ai_queue.take().map(crate::ai_queue::resuming);
+    let run = run_protection(fetcher.target_protection());
     let prepared = {
         let (path, deps) = (file.clone(), deps.clone());
-        tokio::task::spawn_blocking(move || prepare(&path, config, &deps))
+        tokio::task::spawn_blocking(move || prepare(&path, config, &deps, run))
             .await
             .map_err(join_err)??
     };
@@ -580,6 +616,9 @@ pub fn add_urls_to_file(
     if meta.end_reason == Some(EndReason::Stopped) {
         return Err(stopped_error());
     }
+    // OUT-275 (Klärung 7): Das Einreihen ohne Abrufer gilt als ungeschützter Weg; einen mit `block` begonnenen Crawl
+    // nehmen nur die laufende Engine dieses Crawls (`CrawlHandle::add_urls`) und ein geschütztes Fortsetzen weiter.
+    ensure_protection(file, RunProtection::default())?;
     // 08 AI-020 [M4] (Wirkung b, „URLs hinzufügen“): ein anderer Prozess führt den Crawl als aktiver Besitzer.
     let occupancy = file.occupancy(&os_model::SystemClock)?;
     if occupancy.foreign_active_owner(std::process::id()) {

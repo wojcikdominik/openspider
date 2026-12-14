@@ -343,7 +343,7 @@ async fn start_spider<F: Fetch>(
         crawl_id,
         now,
     } = prepare_fresh(&req, &deps, CrawlMode::Spider)?;
-    drop(CrawlFile::create(
+    drop(CrawlFile::create_with_protection(
         &req.file,
         &CrawlInit {
             crawl_id,
@@ -356,6 +356,7 @@ async fn start_spider<F: Fetch>(
             created_at: now,
         },
         deps.profile,
+        crate::lifecycle::run_protection(fetcher.target_protection()),
     )?);
     let writer = WriterThread::spawn(open_sink(&deps, &req.file)?);
 
@@ -454,7 +455,7 @@ async fn start_list<F: Fetch>(
         .and_then(|e| e.url.clone())
         .ok_or_else(|| EngineError::Invalid("Die Liste enthält keine gültige URL".to_string()))?;
 
-    let file_handle = CrawlFile::create(
+    let file_handle = CrawlFile::create_with_protection(
         &req.file,
         &CrawlInit {
             crawl_id,
@@ -467,6 +468,7 @@ async fn start_list<F: Fetch>(
             created_at: now,
         },
         deps.profile,
+        crate::lifecycle::run_protection(fetcher.target_protection()),
     )?;
 
     let max_depth = cfg.limits.max_depth.or(Some(0));
@@ -615,7 +617,7 @@ async fn start_serp<F: Fetch>(
         crawl_id,
         now,
     } = prepare_fresh(&req, &deps, CrawlMode::Serp)?;
-    let file = CrawlFile::create(
+    let file = CrawlFile::create_with_protection(
         &req.file,
         &CrawlInit {
             crawl_id,
@@ -628,6 +630,7 @@ async fn start_serp<F: Fetch>(
             created_at: now,
         },
         deps.profile,
+        crate::lifecycle::run_protection(fetcher.target_protection()),
     )?;
     crate::serp_input::seed(&file, &rows)?;
     let mut core = Core::new(0, None);
