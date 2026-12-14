@@ -14,10 +14,12 @@ manifest_version|1
 mode|spider
 name|Pausierter Crawl
 openspider_version|<VERSION>
+private_targets|allow
+private_targets_exceptions|0
 project|Projekt
 read_api_version|1
 response_headers_stored|0
-schema_version|7
+schema_version|8
 start_url|https://site.test/
 start_url_status|NULL
 start_url_status_code|NULL

@@ -475,6 +475,13 @@ fn the_golden_of_all_views_is_identical_for_a_new_file_and_a_file_migrated_from_
         .replace(
             "\nresponse_headers_stored|0\n",
             "\nresponse_headers_stored|NULL\n",
+        )
+        // spec: OUT-275 – der Zielschutz steht in einer neu angelegten Datei (`allow`/`0` ohne Schutz) und ist in einer
+        // migrierten Datei einer älteren Version bis zum nächsten Lauf NULL.
+        .replace("\nprivate_targets|allow\n", "\nprivate_targets|NULL\n")
+        .replace(
+            "\nprivate_targets_exceptions|0\n",
+            "\nprivate_targets_exceptions|NULL\n",
         );
     assert_ne!(as_migrated, new_dump, "neue Datei nennt beide Schlüssel");
     assert_eq!(

@@ -14,10 +14,12 @@ manifest_version|1
 mode|spider
 name|site.test
 openspider_version|<VERSION>
+private_targets|NULL
+private_targets_exceptions|NULL
 project|Default
 read_api_version|1
 response_headers_stored|NULL
-schema_version|7
+schema_version|8
 start_url|http://site.test/
 start_url_status|OK
 start_url_status_code|200

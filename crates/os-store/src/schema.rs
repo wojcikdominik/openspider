@@ -58,10 +58,15 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "read_views",
         sql: include_str!("../migrations/0007_read_views.sql"),
     },
+    Migration {
+        version: 8,
+        name: "private_targets",
+        sql: include_str!("../migrations/0008_private_targets.sql"),
+    },
 ];
 
 /// Aktuelle Schemaversion dieses Programmstands.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 /// Hauptversion der öffentlichen Leseschnittstelle (`q_`-Sichten, OUT-233/OUT-234); Wert von
 /// `q_manifest.read_api_version`. Inkompatible Änderungen der Sichten erhöhen sie.

@@ -105,6 +105,10 @@ pub const MANIFEST_KEYS: &[&str] = &[
     "response_headers_stored",
     "start_url_status_code",
     "start_url_status",
+    // Ab Schema v8 (06 OUT-275): Zielschutz über alle Läufe; in einer nicht migrierten Datei einer älteren Version fehlen
+    // sie, in einer migrierten sind sie bis zum nächsten Lauf NULL.
+    "private_targets",
+    "private_targets_exceptions",
 ];
 
 /// Eine Zeile der Selbstbeschreibung `q_columns`.

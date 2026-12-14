@@ -4,7 +4,7 @@ A crawl is a SQLite `.ospider` file. The [store](../../../../crates/os-store/src
 
 ## Identity and migration
 
-The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **7**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
+The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **8**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
 
 | Migration | Purpose |
 |---|---|
@@ -15,6 +15,7 @@ The [schema registry](../../../../crates/os-store/src/schema.rs) currently defin
 | [0005](../../../../crates/os-store/migrations/0005_compact_ext.sql) | Compact extension-key storage while preserving the `url_ext` SQL view |
 | [0006](../../../../crates/os-store/migrations/0006_ai.sql) | AI result, cache and input records |
 | [0007](../../../../crates/os-store/migrations/0007_read_views.sql) | Read views `q_page_html` and `q_response_headers`, four manifest keys, `page_html.body_bytes`/`truncated` |
+| [0008](../../../../crates/os-store/migrations/0008_private_targets.sql) | Manifest keys `private_targets` and `private_targets_exceptions` (target protection) |
 
 Internal tables are implementation details. In particular, do not infer current link counters from legacy columns on `urls`: read [counter code](../../../../crates/os-store/src/counters.rs) and [migration 0002](../../../../crates/os-store/migrations/0002_url_counters.sql).
 
@@ -32,6 +33,15 @@ From schema 7 two more views exist; a reader recognises them by the manifest key
 - New manifest keys: `html_stored` and `response_headers_stored` (`1`/`0` from the crawl configuration, `NULL` in a file migrated from an older version) tell "not stored" apart from "nothing for this URL"; `start_url_status_code` and `start_url_status` repeat the status of the start URL from `q_urls` (`NULL` in list mode and while the start URL is not processed).
 - In `q_urls`, `crawled = 1` means "finally processed", not "fetched"; `status_code = 0` means "no HTTP response" (the reason is in `status`), `NULL` while the URL is not processed. A URL was really fetched when `crawled = 1 AND status_code > 0`. The older descriptions of these two columns in `q_columns` are unchanged.
 - Source and header values are untrusted content from other websites. Both views are excluded from the schema offered to the AI query, which rejects queries on them.
+
+### Target protection (OUT-275)
+
+From schema 8 the manifest has two more keys; `read_api_version` stays 1.
+
+- `private_targets`: `block` if every run of this crawl (start, resume, add URLs, recrawl; CLI, MCP or app) refused private targets, otherwise `allow`. A run without the protection, or an MCP run with `allow_private_targets = true`, makes it `allow` for good.
+- `private_targets_exceptions`: `1` if an allow list of private hostnames applied in at least one protected run, otherwise `0`. The hostnames themselves are never stored in the file.
+- Both are written into `crawl_meta` when the file is created and at the start of every further run. A file migrated from an older version has `NULL` until its next run; that earlier run then counts as `allow`.
+- A crawl with `private_targets = block` is only continued under protection: the CLI requires `--private-targets block` (or `OPENSPIDER_PRIVATE_TARGETS=block`) to resume it and otherwise exits with code 2; MCP resumes it protected regardless of `allow_private_targets`; the desktop app refuses "Resume", "Add URLs" and "Recrawl" with a notice. The engine itself rejects these paths when the fetcher does not report protection ([lifecycle.rs](../../../../crates/os-engine/src/lifecycle.rs)).
 
 [read_api_smoke.py](../../../../scripts/ci/read_api_smoke.py) shows a reader that checks the frame header without a zstd library and decompresses with `compression.zstd` (Python 3.14) or the `zstandard` package.
 
