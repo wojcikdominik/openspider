@@ -643,6 +643,7 @@ fn page_html_is_stored_with_the_page_and_replaced_or_cleared_on_recrawl() {
     p.html = Some(PageHtml {
         encoding: Some("utf-8".into()),
         body: b"<html>Quelltext</html>".to_vec(),
+        truncated: false,
     });
     sink.write(WriteBatch {
         pages: vec![p],

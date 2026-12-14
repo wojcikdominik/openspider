@@ -77,17 +77,35 @@ pub(crate) fn clear_page_children(tx: &Connection, id: i64) -> Result<(), StoreE
     Ok(())
 }
 
-/// Schreibt den Quelltext einer Seite (`page_html`, CRAWL-063).
+/// Schreibt den Quelltext einer Seite (`page_html`, CRAWL-063): ein abgeschlossener zstd-Frame ohne Wörterbuch, der die
+/// Inhaltsgröße im Frame-Kopf nennt, dazu die unkomprimierte Länge und die Kürzung (`q_page_html`, 06 OUT-276).
 pub(crate) fn write_page_html(
     tx: &Connection,
     id: i64,
     html: &os_model::PageHtml,
 ) -> Result<(), StoreError> {
+    let body_bytes = i64::try_from(html.body.len())
+        .map_err(|_| StoreError::InvalidInput("HTML-Body zu groß".into()))?;
     tx.prepare_cached(
-        "INSERT OR REPLACE INTO page_html (url_id, encoding, body, compression) VALUES (?1, ?2, ?3, 'zstd')",
+        "INSERT OR REPLACE INTO page_html (url_id, encoding, body, compression, body_bytes, truncated) \
+         VALUES (?1, ?2, ?3, 'zstd', ?4, ?5)",
     )?
-    .execute(params![id, html.encoding, compress(&html.body)?])?;
+    .execute(params![
+        id,
+        html.encoding,
+        compress_frame(&html.body)?,
+        body_bytes,
+        i64::from(html.truncated)
+    ])?;
     Ok(())
+}
+
+/// Komprimiert den Quelltext als **einen** Standard-zstd-Frame mit Inhaltsgröße im Frame-Kopf (Einmal-Kompression mit
+/// bekannter Länge; ohne Wörterbuch, ohne Prüfsumme), Stufe 3 wie [`compress`]. Ein fremder Leser prüft seine Obergrenze
+/// damit schon vor dem Dekomprimieren (06 OUT-276).
+pub(crate) fn compress_frame(bytes: &[u8]) -> Result<Vec<u8>, StoreError> {
+    zstd::bulk::compress(bytes, 3)
+        .map_err(|e| StoreError::InvalidInput(format!("HTML-Kompression: {e}")))
 }
 
 /// Sortierte, doppelfreie URL-Kennungen.
