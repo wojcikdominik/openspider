@@ -75,15 +75,22 @@ fn execute(args: McpArgs) -> Result<(), McpError> {
         return print_config_command(name, &args);
     }
     let paths = app_paths();
+    // OUT-275 (Klärung 3): Die Umgebung des Prozesses bindet `openspider mcp`, nicht den MCP-Server der App.
+    let process_env = |name: &str| std::env::var_os(name);
+    let targets = TargetEnv::read(&process_env)?;
+    for hint in &targets.hints {
+        let _ = writeln!(std::io::stderr(), "openspider mcp: Hinweis: {hint}");
+    }
     // 05 UI-004, Nachtrag 29.11.2026 (K4-89): KI-Tabs, -Spalten, -Exporte und -Issues folgen dem Schalter zum Zeitpunkt
     // des Aufrufs, in beide Richtungen; nichts wird beim Start festgelegt (SCHALTER-N3, Befund B1). Die Werkzeugliste
     // hängt nicht am Schalter (PLUGIN-N1, K4-104).
     let settings_dir = paths.settings.clone();
-    let server = build_server_with_switch(
+    let server = build_server_with_targets(
         &args,
         &paths,
         tools::offered_live(),
         std::sync::Arc::new(move || preview_in(&settings_dir)),
+        &targets,
     )?;
     transport::init_logging();
     log_start(&server, &args, &paths);
@@ -136,8 +143,76 @@ pub fn build_server_with_switch(
     tools: Vec<Box<dyn Tool>>,
     ai_preview: std::sync::Arc<dyn Fn() -> os_ai::PreviewSwitch + Send + Sync>,
 ) -> Result<McpServer, McpError> {
+    build_server_with_targets(args, paths, tools, ai_preview, &TargetEnv::default())
+}
+
+/// Zielschutz aus der Umgebung von `openspider mcp` (OUT-275, AGENT-020, Klärung 3).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TargetEnv {
+    /// `OPENSPIDER_PRIVATE_TARGETS`; `None` = nicht gesetzt.
+    pub private_targets: Option<os_fetch::guard::PrivateTargets>,
+    /// Hinweise für stderr beim Start.
+    pub hints: Vec<String>,
+}
+
+impl TargetEnv {
+    /// Liest `OPENSPIDER_PRIVATE_TARGETS` über `env` (Prozessumgebung oder im Test eingespeist).
+    /// `OPENSPIDER_ALLOW_PRIVATE_HOSTS` wertet `openspider mcp` nicht aus; ist sie gesetzt, gibt es einen Hinweis.
+    ///
+    /// # Errors
+    /// [`McpError::Usage`] (Exit-Code 2), wenn die Variable einen anderen Wert als `block` oder `allow` hat
+    /// (auch leer): Ein Schreibfehler schaltet den Schutz nie stillschweigend ab.
+    pub fn read(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Result<Self, McpError> {
+        use os_fetch::guard::{PrivateTargets, ALLOW_PRIVATE_HOSTS_ENV, PRIVATE_TARGETS_ENV};
+        let private_targets = match env(PRIVATE_TARGETS_ENV) {
+            None => None,
+            Some(raw) => Some(
+                raw.to_str()
+                    .and_then(PrivateTargets::parse_exact)
+                    .ok_or_else(|| {
+                        McpError::Usage(format!(
+                            "{PRIVATE_TARGETS_ENV}={:?} ist ungültig – erlaubt sind nur block und allow",
+                            raw.to_string_lossy()
+                        ))
+                    })?,
+            ),
+        };
+        let mut hints = Vec::new();
+        if env(ALLOW_PRIVATE_HOSTS_ENV).is_some() {
+            hints.push(format!(
+                "{ALLOW_PRIVATE_HOSTS_ENV} wird von openspider mcp nicht ausgewertet; MCP-Crawls haben keine \
+                 Positivliste"
+            ));
+        }
+        Ok(TargetEnv {
+            private_targets,
+            hints,
+        })
+    }
+
+    /// Wendet die Umgebung auf die Einstellungen an: `block` erzwingt den Zielschutz unabhängig von
+    /// `allow_private_targets` in `mcp.toml`; `allow` und „nicht gesetzt“ ändern nichts.
+    pub fn apply(&self, settings: &mut McpSettings) {
+        if self.private_targets == Some(os_fetch::guard::PrivateTargets::Block) {
+            settings.allow_private_targets = false;
+        }
+    }
+}
+
+/// Wie [`build_server_with_switch`]; dazu der Zielschutz aus der Umgebung ([`TargetEnv`], nur `openspider mcp`).
+///
+/// # Errors
+/// Wie [`build_server`].
+pub fn build_server_with_targets(
+    args: &McpArgs,
+    paths: &AppPaths,
+    tools: Vec<Box<dyn Tool>>,
+    ai_preview: std::sync::Arc<dyn Fn() -> os_ai::PreviewSwitch + Send + Sync>,
+    targets: &TargetEnv,
+) -> Result<McpServer, McpError> {
     check_switches(args)?;
-    let settings = settings::load(&settings::path_in(paths))?;
+    let mut settings = settings::load(&settings::path_in(paths))?;
+    targets.apply(&mut settings);
     let permissions = Permissions::resolve(&args.allow, args.read_only, &settings)?;
     let crawl_dir = args
         .crawl_dir
@@ -324,6 +399,81 @@ mod tests {
                 "crawl,write"
             ]
         );
+    }
+
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+        let pairs: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |name: &str| pairs.iter().find(|(k, _)| k == name).map(|(_, v)| v.into())
+    }
+
+    // spec: OUT-275
+    // spec: AGENT-020
+    // Klärungen 3 und 4: `OPENSPIDER_PRIVATE_TARGETS` nur `block`/`allow`, sonst Exit-Code 2 beim Start;
+    // `OPENSPIDER_ALLOW_PRIVATE_HOSTS` wird nicht ausgewertet, aber mit Hinweis gemeldet.
+    #[test]
+    fn target_environment_values_and_hint() {
+        use os_fetch::guard::PrivateTargets;
+        let none = TargetEnv::read(&env_of(&[])).unwrap();
+        assert_eq!(none, TargetEnv::default());
+        let block = TargetEnv::read(&env_of(&[("OPENSPIDER_PRIVATE_TARGETS", "block")])).unwrap();
+        assert_eq!(block.private_targets, Some(PrivateTargets::Block));
+        assert!(block.hints.is_empty());
+        let allow = TargetEnv::read(&env_of(&[("OPENSPIDER_PRIVATE_TARGETS", "allow")])).unwrap();
+        assert_eq!(allow.private_targets, Some(PrivateTargets::Allow));
+        for wrong in ["Block", "1", "on", "", "blokc"] {
+            let err =
+                TargetEnv::read(&env_of(&[("OPENSPIDER_PRIVATE_TARGETS", wrong)])).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{wrong:?}");
+            assert!(
+                err.to_string().contains("OPENSPIDER_PRIVATE_TARGETS"),
+                "{err}"
+            );
+        }
+        let hosts =
+            TargetEnv::read(&env_of(&[("OPENSPIDER_ALLOW_PRIVATE_HOSTS", "eigen.test")])).unwrap();
+        assert_eq!(hosts.private_targets, None);
+        assert_eq!(hosts.hints.len(), 1);
+        assert!(hosts.hints[0].contains("OPENSPIDER_ALLOW_PRIVATE_HOSTS"));
+        assert!(!hosts.hints[0].contains("eigen.test"));
+    }
+
+    // spec: OUT-275
+    // spec: AGENT-020
+    // `OPENSPIDER_PRIVATE_TARGETS=block` gilt unabhängig von `allow_private_targets = true` in `mcp.toml`;
+    // `allow` und „nicht gesetzt“ lassen die Einstellung wie sie ist.
+    #[test]
+    fn block_in_the_environment_overrides_allow_private_targets() {
+        let home = tempfile::tempdir().unwrap();
+        let paths = os_store::paths::app_paths_with_home(Some(home.path().as_os_str()));
+        std::fs::create_dir_all(&paths.settings).unwrap();
+        std::fs::write(settings::path_in(&paths), "allow_private_targets = true\n").unwrap();
+        let args = parse(&["--allow", "read,crawl"]);
+        let build = |env: &[(&str, &str)]| {
+            let targets = TargetEnv::read(&env_of(env)).unwrap();
+            build_server_with_targets(
+                &args,
+                &paths,
+                Vec::new(),
+                std::sync::Arc::new(|| os_ai::PreviewSwitch::OFF),
+                &targets,
+            )
+            .unwrap()
+            .permissions()
+            .domains()
+            .allows_private_targets()
+        };
+        assert!(!build(&[("OPENSPIDER_PRIVATE_TARGETS", "block")]));
+        assert!(build(&[("OPENSPIDER_PRIVATE_TARGETS", "allow")]));
+        assert!(build(&[]));
+        // Der Weg ohne Umgebung (Tests, Einbettungen) bleibt unverändert.
+        assert!(build_server(&args, &paths, Vec::new())
+            .unwrap()
+            .permissions()
+            .domains()
+            .allows_private_targets());
     }
 
     // spec: AGENT-001

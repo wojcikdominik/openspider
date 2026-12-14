@@ -27,6 +27,7 @@ pub mod queries;
 pub mod read_api;
 pub mod readonly_sql;
 pub mod registry;
+pub mod restrictions;
 pub mod resume;
 pub mod schema;
 pub mod sink;

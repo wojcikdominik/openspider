@@ -14,9 +14,33 @@ use os_engine::{CrawlHandle, EngineDeps};
 use os_model::{CrawlConfig, CrawlState};
 use std::{path::PathBuf, sync::Arc};
 
+/// Hinweis der App, wenn ein mit Zielschutz begonnener Crawl weitergeführt werden soll (06 OUT-275, Klärung 7).
+pub const ERR_CRAWL_PRIVATE_TARGETS: &str = "err-crawl-private-targets";
+
+/// 06 OUT-275 (Klärung 7): Die App hat keinen Zielschutz. „Fortsetzen“, „URLs hinzufügen“ und „Neu crawlen“ lehnt sie für
+/// einen Crawl ab, dessen bisherige Läufe alle unter Zielschutz standen (`private_targets = block`, z. B. ein CLI-Crawl
+/// mit `--private-targets block`), bevor etwas geschrieben oder abgerufen wird. Die Engine weist denselben Fall als
+/// Rückfall ab ([`os_engine::EngineError::PrivateTargetsRequired`]).
+pub async fn ensure_unprotected(app: &App, s: &SessionInfo) -> Result<(), CmdError> {
+    let protected = app
+        .read_pool()
+        .run(s.key.clone(), |f, _| f.started_protected())
+        .await?;
+    if protected {
+        return Err(private_targets_error());
+    }
+    Ok(())
+}
+
+/// Fehler „mit Zielschutz begonnen“ (`err-crawl-private-targets`).
+pub fn private_targets_error() -> CmdError {
+    CmdError::new(ErrorCode::Permission, ERR_CRAWL_PRIVATE_TARGETS)
+}
+
 pub fn engine_error(e: os_engine::EngineError) -> CmdError {
     match e {
         os_engine::EngineError::Store(e) => crate::runtime::error::store_error(&e),
+        os_engine::EngineError::PrivateTargetsRequired => private_targets_error(),
         os_engine::EngineError::Cancelled => CmdError::new(ErrorCode::Cancelled, "err-cancelled"),
         os_engine::EngineError::NotImplemented(owner) => CmdError::unsupported("crawl", owner),
         other => CmdError::new(ErrorCode::InvalidInput, "err-crawl").with_detail(other.to_string()),
@@ -426,6 +450,8 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
     if app.ops().running() > 0 {
         return Err(super::busy());
     }
+    // OUT-275 (Klärung 7): no unprotected run of a crawl begun with `block`.
+    ensure_unprotected(app, &s).await?;
     // A background WAL merge must not compete with the resumed writer (CRAWL-126).
     super::merge::cancel(app, &s.key).await;
     let cfg = app

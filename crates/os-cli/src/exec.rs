@@ -89,6 +89,8 @@ struct Crawled {
     crawled: u64,
     /// Der Lauf endete regulär als `Failed` (CRAWL-128).
     failed: bool,
+    /// Ablehnung der Start-URL durch den Zielschutz (Hostname und Grund, OUT-275).
+    start_denial: Option<String>,
 }
 
 tokio::task_local! {
@@ -173,7 +175,12 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
     let mut crawl_failed = crawled.failed.then(|| "Crawl fehlgeschlagen".to_string());
     // Start-URL erreichbar? (nur neue Spider-Crawls)
     if let (Source::Spider { start_url }, false) = (&plan.source, plan.resume) {
-        match start_url_problem(&crawled.path, start_url, crawled.failed) {
+        match start_url_problem(
+            &crawled.path,
+            start_url,
+            crawled.failed,
+            crawled.start_denial.as_deref(),
+        ) {
             Some(StartProblem::Unreachable(message)) => {
                 if crawled.failed {
                     crawl_failed = Some(message.clone());
@@ -194,6 +201,12 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
             // `--fail-on-start-error` (OS-Festlegung 09.11.2026).
             Some(StartProblem::Robots(detail)) => rep.warn(format!(
                 "Start-URL {} durch robots.txt gesperrt: {detail}",
+                os_fetch::redact::url(start_url)
+            )),
+            // OUT-275: Eine vom Zielschutz abgelehnte Start-URL ist kein Fehlschlag (CRAWL-128) – Warnung mit Hostname
+            // und Grund, Exit-Code 0 auch mit `--fail-on-start-error`, wie die Sperre per robots.txt.
+            Some(StartProblem::PrivateTarget(detail)) => rep.warn(format!(
+                "Start-URL {} durch den Zielschutz abgelehnt (--private-targets block): {detail}",
                 os_fetch::redact::url(start_url)
             )),
             None => {}
@@ -353,6 +366,7 @@ fn open_only(path: &Path, rep: &Reporter) -> Result<Crawled, CliError> {
         path: path.to_path_buf(),
         crawled: u64::try_from(crawled).unwrap_or(0),
         failed: false,
+        start_denial: None,
     })
 }
 
@@ -483,6 +497,10 @@ fn engine_error(e: EngineError, resuming: bool) -> CliError {
             ))
         }
         EngineError::Invalid(msg) => CliError::usage(msg),
+        // OUT-275 (Klärung 7): Rückfall der Engine, falls die Prüfung des Plans die Datei nicht lesen konnte.
+        e @ EngineError::PrivateTargetsRequired => CliError::usage(format!(
+            "{e}: --private-targets block angeben oder OPENSPIDER_PRIVATE_TARGETS=block setzen"
+        )),
         EngineError::Join(msg) => CliError::internal(format!("interner Fehler: {msg}")),
         other => CliError::crawl(format!(
             "Der Crawl konnte nicht durchgeführt werden: {other}"
@@ -503,7 +521,7 @@ async fn crawl_phase(
     let hook = analysis_hook(rep, signals);
     let clock = execution_clock();
 
-    let (handle, path, id) = match &plan.source {
+    let (handle, path, id, fetcher) = match &plan.source {
         Source::Load { path } => {
             // --resume
             crate::listing::validate_resume(path)?;
@@ -530,13 +548,16 @@ async fn crawl_phase(
                 crate::registry::preview_in(&plan.paths).restrict(&mut run);
                 (run != cfg).then_some(run)
             });
-            let fetcher = plan.auth.fetcher(&cfg, clock.clone())?;
+            let fetcher = crawl_fetcher(plan, &cfg, clock.clone(), None)?;
+            // OUT-275: mit `block` startet die Rendering-Sitzung der Engine den Browser hinter dem Schutz des
+            // Abrufers (`Fetch::target_guard`), sonst wie bisher.
+            let deps = deps_with_apis(plan, None, hook);
             warn_disk(path, rep);
             rep.phase("crawl");
-            let handle = resume_crawl(fetcher, path.clone(), run, deps_with_apis(plan, None, hook))
+            let handle = resume_crawl(fetcher.clone(), path.clone(), run, deps)
                 .await
                 .map_err(|e| engine_error(e, true))?;
-            (handle, path.clone(), meta.crawl_id)
+            (handle, path.clone(), meta.crawl_id, fetcher)
         }
         Source::Spider { .. } | Source::List { .. } => {
             let id = RandomIds.new_crawl_id(clock.now());
@@ -551,7 +572,12 @@ async fn crawl_phase(
                 },
                 Source::Load { .. } => unreachable!("oben behandelt"),
             };
-            let fetcher = plan.auth.fetcher(&plan.config, clock.clone())?;
+            let watch = match &plan.source {
+                Source::Spider { start_url } => Some(start_url.clone()),
+                _ => None,
+            };
+            let fetcher = crawl_fetcher(plan, &plan.config, clock.clone(), watch)?;
+            let deps = deps_with_apis(plan, Some(id), hook);
             warn_disk(&path, rep);
             rep.phase("crawl");
             let mut config = plan.config.clone();
@@ -563,10 +589,10 @@ async fn crawl_phase(
                 project: plan.project.clone(),
                 name: plan.name.clone(),
             };
-            let handle = start_crawl(fetcher, request, deps_with_apis(plan, Some(id), hook))
+            let handle = start_crawl(fetcher.clone(), request, deps)
                 .await
                 .map_err(|e| engine_error(e, false))?;
-            (handle, path, id)
+            (handle, path, id, fetcher)
         }
     };
 
@@ -615,7 +641,29 @@ async fn crawl_phase(
         path,
         crawled: summary.crawled,
         failed: summary.state == CrawlState::Failed,
+        start_denial: fetcher.watched_denial(),
     }))
+}
+
+/// Abrufer des Crawls: mit `--private-targets block` geschützt (OUT-275, jeder Abrufzweck der Engine läuft über
+/// ihn), sonst der bisherige Abrufer. Anmeldung aus Profilen bleibt in beiden Fällen erhalten.
+fn crawl_fetcher(
+    plan: &Plan,
+    cfg: &CrawlConfig,
+    clock: Arc<dyn Clock>,
+    watch: Option<String>,
+) -> Result<Arc<crate::auth::ProfileFetcher>, CliError> {
+    if plan.protection.blocks() {
+        plan.auth.protected_fetcher(
+            cfg,
+            clock,
+            plan.protection.rule(),
+            plan.test_network.clone(),
+            watch,
+        )
+    } else {
+        plan.auth.fetcher(cfg, clock)
+    }
 }
 
 fn warn_disk(path: &Path, rep: &Reporter) {
@@ -725,12 +773,41 @@ enum StartProblem {
     Unreachable(String),
     /// Per robots.txt gesperrt und kein Fehlschlag (CRAWL-128): robots.txt-URL und sperrende Zeile bzw. Grund.
     Robots(String),
+    /// Vom Zielschutz abgelehnt und kein Fehlschlag (OUT-275, CRAWL-128): Hostname und Grund.
+    PrivateTarget(String),
 }
 
 /// Meldet, wenn die Start-URL keine Antwort lieferte (Statuscode 0). Endete der Crawl als `Failed`, nennt die Meldung
 /// Fehlerklasse, betroffene Adresse und Ursache aus der Crawl-Datei (wie App und Planer, OUT-281).
-fn start_url_problem(path: &Path, start_url: &str, failed: bool) -> Option<StartProblem> {
+fn start_url_problem(
+    path: &Path,
+    start_url: &str,
+    failed: bool,
+    denial: Option<&str>,
+) -> Option<StartProblem> {
     let file = CrawlFile::open(path, OpenMode::ReadOnly).ok()?;
+    let private_target = file
+        .conn()
+        .query_row(
+            "SELECT 1 FROM urls WHERE (url = ?1 OR address = ?1) AND status_code = 0 \
+             AND no_response_reason = ?2",
+            [
+                start_url,
+                os_model::NoResponseReason::BlockedPrivateTarget.as_str(),
+            ],
+            |_| Ok(()),
+        )
+        .is_ok();
+    if private_target {
+        let detail = denial.map(str::to_owned).unwrap_or_else(|| {
+            let host = os_url::parse_start_url(start_url)
+                .ok()
+                .and_then(|n| n.url.host_str().map(str::to_owned))
+                .unwrap_or_default();
+            format!("Blocked (private target): {host} löst auf eine gesperrte Adresse auf")
+        });
+        return Some(StartProblem::PrivateTarget(detail));
+    }
     if let Some(block) = os_engine::start_robots_block(&file, start_url) {
         let mut detail = os_fetch::redact::url(&block.robots_url);
         match (block.line_number, block.rule) {

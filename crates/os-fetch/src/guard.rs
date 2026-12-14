@@ -49,12 +49,28 @@ pub enum PrivateTargets {
     Block,
 }
 
+/// Umgebungsvariable des Zielschutzes für CLI und `openspider mcp` (OUT-275): `block` oder `allow`.
+pub const PRIVATE_TARGETS_ENV: &str = "OPENSPIDER_PRIVATE_TARGETS";
+/// Umgebungsvariable der Positivliste für das CLI (OUT-275): Einträge `host` oder `host:port`, kommagetrennt.
+pub const ALLOW_PRIVATE_HOSTS_ENV: &str = "OPENSPIDER_ALLOW_PRIVATE_HOSTS";
+
 impl PrivateTargets {
     /// Wert wie in Schalter, Umgebung und Manifest (`block`, `allow`).
     pub fn as_str(self) -> &'static str {
         match self {
             PrivateTargets::Allow => "allow",
             PrivateTargets::Block => "block",
+        }
+    }
+
+    /// Liest einen Wert aus Schalter oder Umgebung. Gültig sind nur `block` und `allow` in genau dieser
+    /// Schreibweise; alles andere (`Block`, `1`, `on`, leer …) ist `None` und für den Aufrufer ein Fehler, damit
+    /// ein Schreibfehler den Schutz nie stillschweigend abschaltet (OUT-275).
+    pub fn parse_exact(value: &str) -> Option<Self> {
+        match value {
+            "block" => Some(PrivateTargets::Block),
+            "allow" => Some(PrivateTargets::Allow),
+            _ => None,
         }
     }
 }
@@ -434,5 +450,32 @@ impl TargetGuard {
             }
         }
         Ok(addresses)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: OUT-275
+    // Nur `block` und `allow` in genau dieser Schreibweise; jeder andere Wert ist für Schalter und Umgebung ein Fehler.
+    #[test]
+    fn private_targets_values_are_exact() {
+        assert_eq!(
+            PrivateTargets::parse_exact("block"),
+            Some(PrivateTargets::Block)
+        );
+        assert_eq!(
+            PrivateTargets::parse_exact("allow"),
+            Some(PrivateTargets::Allow)
+        );
+        for wrong in [
+            "Block", "BLOCK", "1", "on", "", " block", "block ", "blok", "true",
+        ] {
+            assert_eq!(PrivateTargets::parse_exact(wrong), None, "{wrong:?}");
+        }
+        for value in [PrivateTargets::Block, PrivateTargets::Allow] {
+            assert_eq!(PrivateTargets::parse_exact(value.as_str()), Some(value));
+        }
     }
 }

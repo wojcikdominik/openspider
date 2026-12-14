@@ -371,7 +371,7 @@ pub fn selected_links_by_ids(
     Ok(LinkTablePage { keys, rows, total })
 }
 
-/// UI-036: `Content Type`, `Size` and `Blocked By` (robots.txt, Timeout, Error) of the targets of the given link IDs,
+/// UI-036: `Content Type`, `Size` and `Blocked By` (robots.txt, Timeout, Private target, Error) of the targets of the given link IDs,
 /// in the order of `keys` (additive, K2-61).
 pub fn resource_extras(conn: &Connection, keys: &[i64]) -> Result<Vec<[Value; 3]>, StoreError> {
     let ids = serde_json::to_string(keys).expect("integer IDs");
@@ -388,6 +388,8 @@ pub fn resource_extras(conn: &Connection, keys: &[i64]) -> Result<Vec<[Value; 3]
             } else {
                 match reason.as_deref() {
                     Some("connection_timeout" | "response_timeout") => Value::from("Timeout"),
+                    // OUT-275: refused by the target protection (also requests of the browser).
+                    Some("blocked_private_target") => Value::from("Private target"),
                     Some(_) => Value::from("Error"),
                     None => Value::Null,
                 }

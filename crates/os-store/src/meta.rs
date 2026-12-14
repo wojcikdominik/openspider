@@ -133,12 +133,19 @@ impl CrawlFile {
 }
 
 /// Metadata update on an already validated writer connection (no reopen or writer stamp).
+///
+/// Ein Wechsel von `state` bildet bzw. entfernt die Abweisungszähler des Manifests in derselben Transaktion
+/// (CRAWL-154, [`crate::restrictions::on_state`]); so gilt das für jeden Weg, der den Zustand setzt (Stoppen ohne
+/// Engine in Engine und App).
 pub fn set_meta(conn: &rusqlite::Connection, key: &str, value: &str) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO crawl_meta (key, value) VALUES (?1, ?2) \
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [key, value],
     )?;
+    if key == "state" {
+        crate::restrictions::on_state(conn, value)?;
+    }
     Ok(())
 }
 
@@ -228,6 +235,105 @@ pub(crate) fn stamp_store_flags(
         "response_headers_stored",
         flag(cfg.extraction.http_headers),
     )
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Zielschutz je Crawl (06 OUT-275, Schema v8)
+//
+// Die Einstellung des Zielschutzes steht in `crawl_meta` und erscheint im Manifest als `private_targets` und
+// `private_targets_exceptions`. os-store schreibt beim Anlegen die Werte des ersten Laufs (ohne Angabe `allow`/`0`); die
+// Engine führt sie zu Beginn jedes weiteren Laufs (Fortsetzen, URLs hinzufügen, Neu crawlen) mit [`RunProtection::merged`]
+// fort. Eine Migration setzt nichts: Eine Datei einer älteren Version kennt die Schlüssel nicht (Manifest `NULL`).
+
+/// `crawl_meta`-Schlüssel und Manifest-Schlüssel: `block`, wenn jeder Lauf unter Zielschutz stand, sonst `allow`.
+pub const PRIVATE_TARGETS_KEY: &str = "private_targets";
+/// `crawl_meta`-Schlüssel und Manifest-Schlüssel: `1`, wenn in mindestens einem Lauf eine Positivliste galt, sonst `0`.
+pub const PRIVATE_TARGETS_EXCEPTIONS_KEY: &str = "private_targets_exceptions";
+
+/// Zielschutz eines einzelnen Laufs (06 OUT-275).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RunProtection {
+    /// Private Ziele wurden in diesem Lauf abgelehnt (`block`).
+    pub block: bool,
+    /// In diesem Lauf galt eine Positivliste (nur zusammen mit `block` wirksam).
+    pub exceptions: bool,
+}
+
+impl RunProtection {
+    /// Lauf mit Zielschutz (`block`), mit oder ohne Positivliste.
+    pub fn block(exceptions: bool) -> Self {
+        RunProtection {
+            block: true,
+            exceptions,
+        }
+    }
+
+    /// Werte der beiden Schlüssel nach einem ersten Lauf.
+    pub fn meta(self) -> [(String, String); 2] {
+        [
+            (
+                PRIVATE_TARGETS_KEY.to_string(),
+                if self.block { "block" } else { "allow" }.to_string(),
+            ),
+            (
+                PRIVATE_TARGETS_EXCEPTIONS_KEY.to_string(),
+                if self.block && self.exceptions {
+                    "1"
+                } else {
+                    "0"
+                }
+                .to_string(),
+            ),
+        ]
+    }
+
+    /// Werte der beiden Schlüssel nach einem weiteren Lauf, aus den gespeicherten Werten der früheren Läufe
+    /// (`private_targets`, `private_targets_exceptions`): `block` nur, wenn alle früheren Läufe `block` waren und dieser
+    /// es ist; Ausnahmen als Oder über alle Läufe. Ein fehlender oder unbekannter Wert (Datei von vor Schema v8) gilt als
+    /// `allow` bzw. `0` (Klärung 8).
+    pub fn merged(
+        self,
+        before: Option<&str>,
+        before_exceptions: Option<&str>,
+    ) -> [(String, String); 2] {
+        RunProtection {
+            block: self.block && before == Some("block"),
+            exceptions: (self.block && self.exceptions) || before_exceptions == Some("1"),
+        }
+        .meta_unchecked()
+    }
+
+    /// Wie [`RunProtection::meta`], aber `exceptions` unabhängig von `block` (bereits zusammengeführt).
+    fn meta_unchecked(self) -> [(String, String); 2] {
+        [
+            (
+                PRIVATE_TARGETS_KEY.to_string(),
+                if self.block { "block" } else { "allow" }.to_string(),
+            ),
+            (
+                PRIVATE_TARGETS_EXCEPTIONS_KEY.to_string(),
+                if self.exceptions { "1" } else { "0" }.to_string(),
+            ),
+        ]
+    }
+}
+
+impl CrawlFile {
+    /// Ob der Crawl mit Zielschutz begonnen wurde und bisher jeder Lauf unter Zielschutz stand (`private_targets =
+    /// block`). Ein solcher Crawl wird in jeder Oberfläche nur mit Zielschutz weitergeführt (06 OUT-275, Klärung 7).
+    pub fn started_protected(&self) -> Result<bool, StoreError> {
+        Ok(self.get_meta(PRIVATE_TARGETS_KEY)?.as_deref() == Some("block"))
+    }
+
+    /// Werte der beiden Schlüssel nach einem weiteren Lauf mit dem Schutz `run` (siehe [`RunProtection::merged`]).
+    pub fn protection_after_run(
+        &self,
+        run: RunProtection,
+    ) -> Result<[(String, String); 2], StoreError> {
+        let before = self.get_meta(PRIVATE_TARGETS_KEY)?;
+        let before_exceptions = self.get_meta(PRIVATE_TARGETS_EXCEPTIONS_KEY)?;
+        Ok(run.merged(before.as_deref(), before_exceptions.as_deref()))
+    }
 }
 
 /// Hält `last_writer_version` auf dem Stand dieses Programms (Öffnen zum Schreiben).

@@ -30,6 +30,7 @@ pub mod run_task;
 mod segment_workbook;
 pub mod signals;
 mod staging;
+pub mod targets;
 pub mod uninstall;
 pub mod update;
 pub mod upload;

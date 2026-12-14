@@ -46,17 +46,10 @@ fn invalid(e: impl std::fmt::Display) -> ToolError {
 }
 
 impl CrawlService {
-    fn renderer(
-        cfg: &CrawlConfig,
-        ctx: &ToolContext,
-    ) -> Result<Option<Arc<dyn os_engine::Renderer>>, ToolError> {
-        if cfg.rendering.mode == os_model::RenderingMode::Text {
-            return Ok(None);
-        }
-        tokio::runtime::Handle::current()
-            .block_on(crate::render_guard::launch(cfg, ctx.target_policy.clone()))
-            .map(Some)
-            .map_err(invalid)
+    /// Rendering of MCP crawls runs in the engine's session behind the fetcher's guard (AGENT-020, OUT-275);
+    /// before the crawl only the availability of Chromium is checked.
+    fn check_browser(cfg: &CrawlConfig) -> Result<(), ToolError> {
+        crate::render_guard::check_browser(cfg).map_err(invalid)
     }
 
     fn deps(&self, id: Option<CrawlId>) -> EngineDeps {
@@ -100,8 +93,8 @@ impl CrawlService {
     ) -> Result<Value, ToolError> {
         let id = RandomIds.new_crawl_id(SystemClock.now());
         std::fs::create_dir_all(&ctx.crawl_dir).map_err(invalid)?;
-        let mut deps = self.deps(Some(id));
-        deps.renderer = Self::renderer(&cfg, ctx)?;
+        let deps = self.deps(Some(id));
+        Self::check_browser(&cfg)?;
         let fetch_cfg = FetchConfig::from_crawl_config(&cfg, &*deps.secrets, deps.clock.clone())
             .map_err(invalid)?;
         let fetcher = ProtectedFetcher::new(
@@ -317,17 +310,21 @@ impl CrawlService {
         if matches!(live, Live::Closing(_)) {
             return Err(busy_text(id, "still saving its final state"));
         }
-        let mut deps = self.deps(None);
-        deps.renderer = Self::renderer(&crawl.cfg, ctx)?;
+        let deps = self.deps(None);
+        Self::check_browser(&crawl.cfg)?;
         let fetch_cfg =
             FetchConfig::from_crawl_config(&crawl.cfg, &*deps.secrets, deps.clock.clone())
                 .map_err(invalid)?;
-        let fetcher = ProtectedFetcher::new(
-            fetch_cfg,
-            ctx.target_policy.clone(),
-            ctx.target_policy.allows_private_targets(),
-        )
-        .map_err(invalid)?;
+        // OUT-275 (Klärung 7): Ein mit `block` begonnener Crawl läuft über MCP geschützt weiter, unabhängig von
+        // `allow_private_targets`.
+        let policy = if crawl.file.started_protected().map_err(invalid)? {
+            ctx.target_policy.protecting_private_targets()
+        } else {
+            ctx.target_policy.clone()
+        };
+        let fetcher =
+            ProtectedFetcher::new(fetch_cfg, policy.clone(), policy.allows_private_targets())
+                .map_err(invalid)?;
         let path = crawl.file.path().to_path_buf();
         drop(crawl);
         let handle = tokio::runtime::Handle::current()

@@ -13,7 +13,13 @@ struct AdmissionLocks(
 );
 
 fn engine_error(error: os_engine::EngineError) -> CmdError {
-    CmdError::new(ErrorCode::Engine, "err-engine").with_detail(error.to_string())
+    match error {
+        // OUT-275 (Klärung 7): Rückfall der Engine, derselbe Hinweis wie die Prüfung vor dem Vorgang.
+        os_engine::EngineError::PrivateTargetsRequired => {
+            crate::session::control::private_targets_error()
+        }
+        error => CmdError::new(ErrorCode::Engine, "err-engine").with_detail(error.to_string()),
+    }
 }
 
 fn perform<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
@@ -43,6 +49,9 @@ fn perform<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
         if ctx.cancel.is_cancelled() {
             return Err(CmdError::new(ErrorCode::Cancelled, "err-cancelled"));
         }
+        // OUT-275 (Klärung 7): „URLs hinzufügen“ auf einem mit `block` begonnenen Crawl wird abgelehnt, bevor eine URL
+        // eingereiht oder abgerufen wird (auch nicht an eine laufende Engine dieses Crawls).
+        crate::session::control::ensure_unprotected(app, &session).await?;
         if let Some(engine) = &session.engine {
             if let Some(handle) = engine
                 .handle
