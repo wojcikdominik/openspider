@@ -74,6 +74,10 @@ impl Fetch for ProtectedFetcher {
         self.inner.target_protection()
     }
 
+    fn target_guard(&self) -> Option<Arc<os_fetch::guard::TargetGuard>> {
+        self.inner.target_guard()
+    }
+
     fn target_denial<'a>(
         &'a self,
         url: &'a os_fetch::http::FetchUrl,

@@ -1,90 +1,64 @@
-//! Chromium connects only through a local SOCKS5 gateway. DNS is resolved and checked once,
-//! then the gateway connects to that exact IP. The gateway never implements UDP or BIND.
-//! The gateway itself is the shared one in `os_fetch::guard::gateway` (OUT-275); MCP hooks in its
-//! domain list and the `allow_private_targets` mode.
+//! Rendering of MCP crawls under the target protection (AGENT-020, OUT-275).
+//!
+//! MCP crawls render in the engine's own rendering session: their fetcher ([`crate::target::ProtectedFetcher`])
+//! shares its guard with the browser ([`os_fetch::Fetch::target_guard`]), and the session starts Chromium behind
+//! the guard's SOCKS5 gateway with all other launch options unchanged (tabs, restart and memory limits, cookie
+//! lock, language). This module only keeps
+//!
+//! * [`check_browser`] – the check before an MCP crawl with rendering starts (Chromium missing → error before the
+//!   crawl, as before), and
+//! * [`launch`] – a single guarded browser outside a crawl (same launch path as the engine session,
+//!   [`os_engine::render_glue::GuardedBrowser`]).
 use crate::permissions::DomainPolicy;
 use std::{sync::Arc, time::Duration};
 
-pub struct GuardedRenderer {
-    renderer: os_render::Renderer,
-    gateway: tokio::task::JoinHandle<()>,
-}
-impl Drop for GuardedRenderer {
-    fn drop(&mut self) {
-        self.gateway.abort();
+/// Before an MCP crawl with JavaScript rendering: a Chromium must be available (configured path,
+/// `OPENSPIDER_CHROMIUM`, provided or system Chromium). Text crawls need none.
+///
+/// # Errors
+/// No usable Chromium; the message names the reason.
+pub fn check_browser(cfg: &os_model::CrawlConfig) -> Result<(), String> {
+    if cfg.rendering.mode == os_model::RenderingMode::Text {
+        return Ok(());
     }
+    os_render::provision::resolve(
+        cfg.rendering
+            .chromium_path
+            .as_deref()
+            .map(std::path::Path::new),
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
-impl os_engine::Renderer for GuardedRenderer {
-    fn render<'a>(
-        &'a self,
-        url: &'a str,
-        opts: &'a os_render::RenderOpts,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<
-                    Output = Result<os_render::RenderedPage, os_render::RenderError>,
-                > + Send
-                + 'a,
-        >,
-    > {
-        Box::pin(self.renderer.render(url, opts))
-    }
-}
+
+/// A browser behind the gateway of a guard built from `policy` (domain list as precheck, private targets
+/// per `allow_private_targets`), headless, with the Chromium path of `cfg`.
+///
+/// # Errors
+/// Gateway or browser cannot be started.
 pub async fn launch(
     cfg: &os_model::CrawlConfig,
     policy: DomainPolicy,
 ) -> Result<Arc<dyn os_engine::Renderer>, String> {
-    let (port, gateway) = gateway(policy, &cfg.network.resolve)
-        .await
-        .map_err(|e| e.to_string())?;
-    launch_through(cfg, port, gateway).await
-}
-
-/// Wie [`launch`] mit einem vorhandenen Schutz (OUT-275): CLI-Crawls mit `--private-targets block` teilen
-/// sich den Schutz des geschützten Abrufs (Positivliste, Host-Auflösungen, Wiederverwendung geprüfter
-/// Antworten); der Browser verbindet nur über das Gateway dieses Schutzes.
-///
-/// # Errors
-/// Gateway oder Browser nicht startbar.
-pub async fn launch_with_guard(
-    cfg: &os_model::CrawlConfig,
-    guard: Arc<os_fetch::guard::TargetGuard>,
-) -> Result<Arc<dyn os_engine::Renderer>, String> {
-    let (port, gateway) = os_fetch::guard::gateway::start(guard)
-        .await
-        .map_err(|e| e.to_string())?;
-    launch_through(cfg, port, gateway).await
-}
-
-async fn launch_through(
-    cfg: &os_model::CrawlConfig,
-    port: u16,
-    gateway: tokio::task::JoinHandle<()>,
-) -> Result<Arc<dyn os_engine::Renderer>, String> {
-    let mut opts = os_render::LaunchOpts {
+    let allow_private = policy.allows_private_targets();
+    let guard = os_fetch::guard::TargetGuard::new(
+        crate::target::guard_rule(policy, allow_private),
+        &cfg.network.resolve,
+        Duration::from_secs(10),
+        Arc::new(os_model::SystemClock),
+    )?;
+    let opts = os_render::LaunchOpts {
         chromium_path: cfg.rendering.chromium_path.as_ref().map(Into::into),
         headless: true,
-        protected_network: true,
         ..Default::default()
     };
-    opts.network.proxy = os_model::settings::ProxySettings {
-        mode: os_model::ProxyMode::Manual,
-        kind: os_model::ProxyKind::Socks5,
-        host: "127.0.0.1".into(),
-        port,
-        username: None,
-        bypass: vec![],
-    };
-    // Chromium must not resolve targets itself (SOCKS carries the original host).
-    opts.host_resolver_rules = vec!["MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".into()];
-    match os_render::Renderer::launch(opts).await {
-        Ok(renderer) => Ok(Arc::new(GuardedRenderer { renderer, gateway })),
-        Err(e) => {
-            gateway.abort();
-            Err(e.to_string())
-        }
-    }
+    os_engine::render_glue::GuardedBrowser::launch(opts, Arc::new(guard))
+        .await
+        .map(|browser| Arc::new(browser) as Arc<dyn os_engine::Renderer>)
+        .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
 async fn gateway(
     policy: DomainPolicy,
     rules: &[String],

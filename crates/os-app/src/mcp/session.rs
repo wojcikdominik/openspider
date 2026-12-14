@@ -86,13 +86,9 @@ impl Access {
         let mut config = config;
         preview.restrict(&mut config);
         let mut deps = control::deps(app);
-        if config.rendering.mode != os_model::RenderingMode::Text {
-            deps.renderer = Some(
-                os_mcp::render_guard::launch(&config, policy.clone())
-                    .await
-                    .map_err(err)?,
-            );
-        }
+        // AGENT-020, OUT-275: the engine's rendering session starts Chromium behind the gateway of the fetcher's
+        // guard; before the crawl only the availability of Chromium is checked.
+        os_mcp::render_guard::check_browser(&config).map_err(err)?;
         let runtime = app.handle();
         if let Some(s) = resume {
             control::ensure_idle(app, &s).await.map_err(cmd_err)?;
