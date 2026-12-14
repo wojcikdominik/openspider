@@ -16,7 +16,7 @@
 //! `mcp.toml`; per MCP lässt sie sich nicht ändern.
 
 use std::collections::BTreeSet;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 
 use serde_json::Value;
 
@@ -357,59 +357,10 @@ fn is_private_host(host: &str) -> bool {
 
 /// Gesperrte Adressen des Zielschutzes (AGENT-020, Menge nach OUT-275 „Gesperrte Adressen“).
 ///
-/// Eine IPv6-Adresse ist gesperrt, wenn sie selbst in einem gesperrten IPv6-Bereich liegt oder eine
-/// gesperrte IPv4-Adresse einbettet (IPv4-mapped, IPv4-kompatibel, NAT64, 6to4).
+/// Die Prüfung liegt im gemeinsamen Schutz ([`os_fetch::guard::address`]); MCP kennt keine Positivliste,
+/// gesperrt ist also jede nicht öffentliche Adresse.
 pub(crate) fn is_private_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_private_v4(v4),
-        IpAddr::V6(v6) => is_private_v6(v6) || embedded_v4(v6).is_some_and(is_private_v4),
-    }
-}
-
-/// Loopback, private Netze, Link-local, CGNAT `100.64.0.0/10`, Broadcast, `0.0.0.0/8` (mit der
-/// unspezifizierten Adresse) und `192.0.0.0/24`.
-fn is_private_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, c, _] = ip.octets();
-    ip.is_loopback()
-        || ip.is_private()
-        || ip.is_link_local()
-        || ip.is_unspecified()
-        || ip.is_broadcast()
-        || a == 0 // 0.0.0.0/8
-        || (a == 100 && (64..128).contains(&b)) // 100.64.0.0/10 CGNAT
-        || (a == 192 && b == 0 && c == 0) // 192.0.0.0/24
-}
-
-/// Loopback, unspezifiziert, Unique Local `fc00::/7`, Link-local `fe80::/10`, Site-local `fec0::/10` und
-/// das lokal genutzte NAT64-Präfix `64:ff9b:1::/48` als Ganzes.
-fn is_private_v6(ip: Ipv6Addr) -> bool {
-    let seg = ip.segments();
-    ip.is_loopback()
-        || ip.is_unspecified()
-        || (seg[0] & 0xfe00) == 0xfc00 // fc00::/7 unique local
-        || (seg[0] & 0xffc0) == 0xfe80 // fe80::/10 link local
-        || (seg[0] & 0xffc0) == 0xfec0 // fec0::/10 site local
-        || (seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001) // 64:ff9b:1::/48 lokales NAT64
-}
-
-/// Die in eine IPv6-Adresse eingebettete IPv4-Adresse, nach der sie beurteilt wird: IPv4-mapped
-/// (`::ffff:0:0/96`), IPv4-kompatibel (`::/96`), NAT64 (`64:ff9b::/96`) und 6to4 (`2002::/16`).
-fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
-    let seg = ip.segments();
-    let [.., a, b, c, d] = ip.octets();
-    let low = Ipv4Addr::new(a, b, c, d);
-    match seg {
-        [0, 0, 0, 0, 0, 0xffff, ..] => Some(low), // ::ffff:0:0/96 IPv4-mapped
-        [0, 0, 0, 0, 0, 0, ..] => Some(low),      // ::/96 IPv4-kompatibel
-        [0x0064, 0xff9b, 0, 0, 0, 0, ..] => Some(low), // 64:ff9b::/96 NAT64
-        [0x2002, high, low16, ..] => {
-            // 2002::/16 6to4: die IPv4-Adresse steht in den Bits 16–47
-            let [a, b] = high.to_be_bytes();
-            let [c, d] = low16.to_be_bytes();
-            Some(Ipv4Addr::new(a, b, c, d))
-        }
-        _ => None,
-    }
+    os_fetch::guard::is_blocked(ip)
 }
 
 #[cfg(test)]

@@ -112,7 +112,7 @@ impl std::error::Error for ResolveError {}
 
 /// Ob `host` zur reservierten TLD `invalid` gehört (RFC 6761 6.4, K-51): `invalid` selbst und
 /// `*.invalid`, Groß-/Kleinschreibung und abschließender Punkt egal.
-fn is_reserved_invalid(host: &str) -> bool {
+pub(crate) fn is_reserved_invalid(host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     host == "invalid" || host.ends_with(".invalid")
 }
@@ -189,29 +189,47 @@ impl Resolve for HostResolver {
         }
         let timeout = self.timeout;
         Box::pin(async move {
-            let found = {
-                let lookup = tokio::net::lookup_host((host.clone(), 0));
-                tokio::time::timeout(timeout, lookup).await
-            };
-            match found {
-                Err(_) => Err(Box::new(ResolveError::Timeout { host }) as _),
-                Ok(Err(e)) => Err(Box::new(ResolveError::Failed {
-                    host,
-                    detail: e.to_string(),
-                }) as _),
-                Ok(Ok(found)) => {
-                    let addrs: Vec<SocketAddr> = found.collect();
-                    if addrs.is_empty() {
-                        Err(Box::new(ResolveError::Failed {
-                            host,
-                            detail: "keine Adresse".to_string(),
-                        }) as _)
-                    } else {
-                        Ok(Box::new(addrs.into_iter()) as Addrs)
-                    }
-                }
-            }
+            system_lookup(host, timeout)
+                .await
+                .map(|addrs| Box::new(addrs.into_iter()) as Addrs)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
         })
+    }
+}
+
+impl HostResolver {
+    /// Zeitgrenze der Systemauflösung.
+    pub(crate) fn timeout(&self) -> Duration {
+        self.timeout
+    }
+}
+
+/// Systemauflösung mit Zeitgrenze; Port 0 in den Adressen.
+pub(crate) async fn system_lookup(
+    host: String,
+    timeout: Duration,
+) -> Result<Vec<SocketAddr>, ResolveError> {
+    let found = {
+        let lookup = tokio::net::lookup_host((host.clone(), 0));
+        tokio::time::timeout(timeout, lookup).await
+    };
+    match found {
+        Err(_) => Err(ResolveError::Timeout { host }),
+        Ok(Err(e)) => Err(ResolveError::Failed {
+            host,
+            detail: e.to_string(),
+        }),
+        Ok(Ok(found)) => {
+            let addrs: Vec<SocketAddr> = found.collect();
+            if addrs.is_empty() {
+                Err(ResolveError::Failed {
+                    host,
+                    detail: "keine Adresse".to_string(),
+                })
+            } else {
+                Ok(addrs)
+            }
+        }
     }
 }
 

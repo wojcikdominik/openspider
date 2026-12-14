@@ -39,6 +39,12 @@ pub trait Fetch: Send + Sync + 'static {
         Box::pin(async { None })
     }
 
+    /// Whether and how this fetcher applies the target protection (OUT-275, AGENT-020). Wrappers forward
+    /// it; the engine reads it to refuse running a protected crawl unprotected. Default: no protection.
+    fn target_protection(&self) -> crate::guard::TargetProtection {
+        crate::guard::TargetProtection::Unprotected
+    }
+
     /// Time until the transport's shared rate limit admits the next request start (CRAWL-113).
     /// Callers may wait for it where pause and stop can still cancel the wait (CRAWL-126);
     /// `fetch` itself waits for the slot without cancellation. Default: no limit.

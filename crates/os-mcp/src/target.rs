@@ -1,30 +1,29 @@
-//! Connection-time MCP target protection. Every request (including robots/resources/redirects)
-//! uses a briefly cached, validated DNS answer and connects to those same addresses.
-use std::collections::VecDeque;
+//! Connection-time MCP target protection (AGENT-020). Thin wrapper around the shared protection in
+//! `os_fetch::guard` (OUT-275): every request (including robots/resources/redirects) uses a briefly cached,
+//! validated DNS answer and connects to those same addresses. The MCP domain list (AGENT-003) is hooked in
+//! as URL precheck; MCP has no allow list.
 use std::future::Future;
-use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
-use os_fetch::http::{FetchOutcome, FetchRequest, FetchResult};
-use os_fetch::{Fetch, FetchConfig, HttpFetcher};
-use os_model::{Clock, NoResponseReason, SystemClock};
+use os_fetch::guard::{GuardRule, PrivateTargets, TargetProtection};
+use os_fetch::http::{FetchRequest, FetchResult};
+use os_fetch::{Fetch, FetchConfig};
 
-use crate::permissions::{is_private_ip, DomainPolicy};
-
-const CACHE_CAPACITY: usize = 64;
-const DNS_TTL: Duration = Duration::from_secs(2);
-type AddressResult = Result<Vec<SocketAddr>, (NoResponseReason, String)>;
-type ClientKey = (String, u16, Vec<SocketAddr>);
+use crate::permissions::DomainPolicy;
 
 pub struct ProtectedFetcher {
-    inner: HttpFetcher,
-    resolver: os_fetch::resolve::HostResolver,
-    allow_private: bool,
-    policy: DomainPolicy,
-    addresses: tokio::sync::Mutex<VecDeque<(String, Instant, AddressResult)>>,
-    clients: Mutex<VecDeque<(ClientKey, Arc<HttpFetcher>)>>,
+    inner: os_fetch::guard::ProtectedFetcher,
+}
+
+/// Schutzregel für MCP-Crawls: Modus aus `allow_private_targets`, Domainliste als Vorprüfung.
+pub(crate) fn guard_rule(policy: DomainPolicy, allow_private: bool) -> GuardRule {
+    GuardRule::new(if allow_private {
+        PrivateTargets::Allow
+    } else {
+        PrivateTargets::Block
+    })
+    .with_precheck(Arc::new(move |url: &str| policy.check_url(url)))
 }
 
 impl ProtectedFetcher {
@@ -33,108 +32,21 @@ impl ProtectedFetcher {
         policy: DomainPolicy,
         allow_private: bool,
     ) -> Result<Self, String> {
-        let resolver = os_fetch::resolve::HostResolver::new(&cfg.resolve, cfg.response_timeout)?;
         Ok(Self {
-            inner: HttpFetcher::new(cfg).map_err(|e| e.to_string())?,
-            resolver,
-            allow_private,
-            policy,
-            addresses: Default::default(),
-            clients: Default::default(),
+            inner: os_fetch::guard::ProtectedFetcher::new(cfg, guard_rule(policy, allow_private))
+                .map_err(|e| e.to_string())?,
         })
     }
 
+    #[cfg(test)]
     async fn addresses(
         &self,
         req: &FetchRequest,
-    ) -> Result<Vec<SocketAddr>, (NoResponseReason, String)> {
-        // Share approved answers between policy hooks and fetch without serializing unrelated DNS.
-        let mut cache = self.addresses.lock().await;
-        cache.retain(|(_, at, _)| at.elapsed() < DNS_TTL);
-        let url = req.url.as_str();
-        if let Some(index) = cache.iter().position(|(key, _, _)| key == url) {
-            let entry = cache.remove(index).unwrap();
-            let result = entry.2.clone();
-            cache.push_back(entry);
-            return result;
-        }
-        drop(cache);
-        let result = self.resolve_addresses(req).await;
-        let mut cache = self.addresses.lock().await;
-        cache.retain(|(key, at, _)| key != url && at.elapsed() < DNS_TTL);
-        if cache.len() == CACHE_CAPACITY {
-            cache.pop_front();
-        }
-        cache.push_back((url.to_owned(), Instant::now(), result.clone()));
-        result
-    }
-
-    fn client(
-        &self,
-        req: &FetchRequest,
-        mut addrs: Vec<SocketAddr>,
-    ) -> Result<Arc<HttpFetcher>, String> {
-        addrs.sort_unstable();
-        addrs.dedup();
-        let host = req.url.host_str().unwrap_or("").to_owned();
-        let key = (host, req.url.port_or_known_default().unwrap_or(80), addrs);
-        let mut cache = self.clients.lock().map_err(|e| e.to_string())?;
-        if let Some(index) = cache.iter().position(|(cached, _)| *cached == key) {
-            let entry = cache.remove(index).unwrap();
-            let client = entry.1.clone();
-            cache.push_back(entry);
-            return Ok(client);
-        }
-        let client = Arc::new(
-            self.inner
-                .pinned_client(&key.0, &key.2)
-                .map_err(|e| e.to_string())?,
-        );
-        if cache.len() == CACHE_CAPACITY {
-            cache.pop_front();
-        }
-        cache.push_back((key, client.clone()));
-        Ok(client)
-    }
-
-    async fn resolve_addresses(&self, req: &FetchRequest) -> AddressResult {
-        // Normalized URL comes from the engine, so noncanonical IP spellings are normalized too.
-        self.policy
-            .check_url(req.url.as_str())
-            .map_err(|e| (NoResponseReason::BlockedPrivateTarget, e))?;
-        let host = req.url.host_str().unwrap_or("").trim_matches(['[', ']']);
-        let port = req.url.port_or_known_default().unwrap_or(80);
-        let addrs = if let Ok(ip) = host.parse::<IpAddr>() {
-            vec![SocketAddr::new(ip, port)]
-        } else if let Some(addrs) = self.resolver.lookup_override(host) {
-            addrs
-                .into_iter()
-                .map(|a| {
-                    SocketAddr::new(
-                        a.ip(),
-                        req.url
-                            .port()
-                            .unwrap_or(if a.port() == 0 { port } else { a.port() }),
-                    )
-                })
-                .collect()
-        } else {
-            tokio::time::timeout(
-                Duration::from_secs(10),
-                tokio::net::lookup_host((host, port)),
-            )
+    ) -> Result<Vec<std::net::SocketAddr>, (os_model::NoResponseReason, String)> {
+        self.inner
+            .approved_addresses(&req.url)
             .await
-            .map_err(|_| (NoResponseReason::ConnectionTimeout, "DNS timeout".into()))?
-            .map_err(|e| (NoResponseReason::DnsLookupFailed, e.to_string()))?
-            .collect()
-        };
-        if !self.allow_private && addrs.iter().any(|a| is_private_ip(a.ip())) {
-            return Err((
-                NoResponseReason::BlockedPrivateTarget,
-                "Blocked (private target) after DNS resolution".into(),
-            ));
-        }
-        Ok(addrs)
+            .map_err(|d| (d.reason, d.detail))
     }
 }
 
@@ -150,67 +62,37 @@ impl Fetch for ProtectedFetcher {
         self.inner.render_config()
     }
 
+    fn network_settings(&self) -> Option<os_model::settings::NetworkSettings> {
+        self.inner.network_settings()
+    }
+
     fn start_delay(&self) -> std::time::Duration {
         self.inner.start_delay()
+    }
+
+    fn target_protection(&self) -> TargetProtection {
+        self.inner.target_protection()
     }
 
     fn target_denial<'a>(
         &'a self,
         url: &'a os_fetch::http::FetchUrl,
     ) -> Pin<Box<dyn Future<Output = Option<FetchResult>> + Send + 'a>> {
-        Box::pin(async move {
-            let req = FetchRequest {
-                url: url.clone(),
-                purpose: os_fetch::http::FetchPurpose::Page,
-                cookies: None,
-                max_body_bytes: 0,
-                attempt: 1,
-                body_limit: Default::default(),
-            };
-            match self.addresses(&req).await {
-                Err((NoResponseReason::BlockedPrivateTarget, detail)) => Some(FetchResult {
-                    url: url.clone(),
-                    started_at: SystemClock.now(),
-                    outcome: FetchOutcome::NoResponse {
-                        reason: NoResponseReason::BlockedPrivateTarget,
-                        detail,
-                        elapsed_ms: 0,
-                    },
-                }),
-                _ => None,
-            }
-        })
+        self.inner.target_denial(url)
     }
 
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
-        Box::pin(async move {
-            let started_at = SystemClock.now();
-            let failure = match self.addresses(&req).await {
-                Ok(addrs) => match self.client(&req, addrs) {
-                    Ok(client) => return self.inner.fetch_with_pinned(req, &client).await,
-                    Err(e) => (NoResponseReason::ConnectionError, e.to_string()),
-                },
-                Err(failure) => failure,
-            };
-            FetchResult {
-                url: req.url,
-                started_at,
-                outcome: FetchOutcome::NoResponse {
-                    reason: failure.0,
-                    detail: failure.1,
-                    elapsed_ms: 0,
-                },
-            }
-        })
+        self.inner.fetch(req)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use os_fetch::http::{BodyLimit, FetchPurpose};
+    use os_fetch::http::{BodyLimit, FetchOutcome, FetchPurpose};
     use os_fetch::secrets::MemorySecretStore;
-    use os_model::CrawlConfig;
+    use os_fetch::HttpFetcher;
+    use os_model::{CrawlConfig, NoResponseReason, SystemClock};
     use std::sync::Arc;
     fn request(url: &str, purpose: FetchPurpose) -> FetchRequest {
         FetchRequest {
@@ -229,6 +111,10 @@ mod tests {
         ProtectedFetcher::new(config, DomainPolicy::new(&[], allow_private), allow_private).unwrap()
     }
     // spec: AGENT-020
+    // spec: OUT-275
+    // Der Zwischenspeicher der geprüften Antworten (Schlüssel Host und Port, höchstens 2 s nach der Uhr der
+    // Abrufkonfiguration) ist in `os_fetch::guard` getestet; hier: der MCP-Pfad hält Verbindungen offen und löst
+    // nach Ablauf der 2 s neu auf, ohne den Abruf zu stören.
     #[tokio::test]
     async fn approved_addresses_and_connections_are_reused_but_expire_and_change_safely() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -264,11 +150,12 @@ mod tests {
         });
         let mut cfg = CrawlConfig::default();
         cfg.network.resolve = vec![format!("public.test={addr}")];
-        let guard = protected(&cfg, true);
+        let clock = Arc::new(os_model::ManualClock::new(os_model::Timestamp::UNIX_EPOCH));
+        let config =
+            FetchConfig::from_crawl_config(&cfg, &MemorySecretStore::new(), clock.clone()).unwrap();
+        let guard = ProtectedFetcher::new(config, DomainPolicy::new(&[], true), true).unwrap();
         let req = request("http://public.test/", FetchPurpose::Page);
-        guard.target_denial(&req.url).await;
-        let at = guard.addresses.lock().await[0].1;
-        guard.target_denial(&req.url).await;
+        assert!(guard.target_denial(&req.url).await.is_none());
         for _ in 0..3 {
             assert!(matches!(
                 guard.fetch(req.clone()).await.outcome,
@@ -276,46 +163,28 @@ mod tests {
             ));
         }
         assert_eq!(
-            guard.addresses.lock().await[0].1,
-            at,
-            "hooks and fetch use one lookup"
-        );
-        assert_eq!(
             connections.load(Ordering::SeqCst),
             1,
             "keep-alive reuses the TCP connection"
         );
-        let client = guard.client(&req, vec![addr]).unwrap();
-        assert!(Arc::ptr_eq(
-            &client,
-            &guard.client(&req, vec![addr, addr]).unwrap()
+        clock.advance(std::time::Duration::from_secs(2));
+        assert_eq!(guard.addresses(&req).await.unwrap(), vec![addr]);
+        assert!(matches!(
+            guard.fetch(req.clone()).await.outcome,
+            FetchOutcome::Response(_)
         ));
-        assert!(!Arc::ptr_eq(
-            &client,
-            &guard
-                .client(
-                    &req,
-                    vec![SocketAddr::new(addr.ip(), addr.port().saturating_sub(1))]
-                )
-                .unwrap()
-        ));
-        guard.addresses.lock().await[0].1 = Instant::now() - DNS_TTL;
-        guard.addresses(&req).await.unwrap();
-        assert!(guard.addresses.lock().await[0].1 > at);
-        for port in 1..=70 {
-            guard
-                .client(&req, vec![SocketAddr::new(addr.ip(), port)])
-                .unwrap();
-            guard
-                .addresses(&request(
-                    &format!("http://public.test/{port}"),
-                    FetchPurpose::Page,
-                ))
-                .await
-                .unwrap();
-        }
-        assert_eq!(guard.clients.lock().unwrap().len(), CACHE_CAPACITY);
-        assert_eq!(guard.addresses.lock().await.len(), CACHE_CAPACITY);
+        assert_eq!(
+            connections.load(Ordering::SeqCst),
+            1,
+            "same approved addresses keep the pinned connection"
+        );
+        assert_eq!(
+            guard.target_protection(),
+            TargetProtection::Guarded {
+                private_targets: PrivateTargets::Allow,
+                exceptions: false
+            }
+        );
         server.abort();
     }
 
