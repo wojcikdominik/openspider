@@ -264,7 +264,15 @@ impl Intercept {
         )
         .await?;
         let policy = opts.resource_policy.clone();
-        let mut response = opts.main_response.clone();
+        // CRAWL-078 (addendum 14.12.2026): a replayed response has no peer address, so Chromium
+        // treats the page as public and refuses its requests to non-public addresses. A page from
+        // a non-public address is therefore loaded by the browser itself (same request identity
+        // as every other request below); all other pages keep the replayed engine response.
+        let mut response = if opts.browser_loads_main_document(launch) {
+            None
+        } else {
+            opts.main_response.clone()
+        };
         let main_url: String = page
             .evaluate(format!(
                 "(() => {{ const u = new URL({}); u.hash = ''; return u.href; }})()",
