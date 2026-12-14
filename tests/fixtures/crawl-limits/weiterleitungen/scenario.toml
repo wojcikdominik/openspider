@@ -1,0 +1,28 @@
+# Szenario crawl-limits/weiterleitungen (CRAWL-072, CRAWL-154): / verlinkt /r1; /r1 → /r2 → /r3 → /ziel (301).
+# Mit „Max. Weiterleitungen“ 1 werden /r1 und /r2 abgerufen, /r3 scheitert an der Grenze.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"/r1\">/r1</a></body></html>"
+
+[[route]]
+path = "/r1"
+status = 301
+location = "/r2"
+
+[[route]]
+path = "/r2"
+status = 301
+location = "/r3"
+
+[[route]]
+path = "/r3"
+status = 301
+location = "/ziel"
+
+[[route]]
+path = "/ziel"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ziel</title></head><body><h1>Ziel</h1></body></html>"
+
