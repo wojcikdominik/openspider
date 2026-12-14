@@ -191,33 +191,14 @@ fn heap<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F
     Box::pin(make())
 }
 
-/// The MCP fetcher with the connection-time target policy.
+/// The MCP fetcher with the connection-time target policy: the app's one protected fetcher, shared with the
+/// interface (06 OUT-275, Klärung 7).
 fn protected_fetcher(
     app: &App,
     config: &CrawlConfig,
     policy: &DomainPolicy,
 ) -> Result<Arc<ProtectedFetcher>, SessionError> {
-    let network = app.settings_snapshot().network;
-    let mut fetch_config = os_fetch::FetchConfig::from_crawl_config(
-        config,
-        app.config().secrets.as_ref(),
-        app.config().clock.clone(),
-    )
-    .map_err(err)?
-    .with_network(&network);
-    fetch_config.proxy_password = app
-        .config()
-        .secrets
-        .try_get(os_fetch::net::PROXY_PASSWORD)
-        .map_err(err)?;
-    Ok(Arc::new(
-        ProtectedFetcher::new(
-            fetch_config,
-            policy.clone(),
-            policy.allows_private_targets(),
-        )
-        .map_err(err)?,
-    ))
+    session::protection::protected_fetcher(app, config, policy).map_err(err)
 }
 impl SessionAccess for Access {
     fn current_config(&self) -> Option<CrawlConfig> {

@@ -18,10 +18,12 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::sync::Arc;
 
-use os_engine::lifecycle::add_urls_to_file;
+use os_engine::lifecycle::{add_urls_to_file, add_urls_to_file_for};
 use os_engine::rescan::recrawl_urls;
 use os_engine::{resume_crawl, start_crawl, CrawlRequest, CrawlSource, EngineDeps, EngineError};
-use os_fetch::guard::{AllowList, GuardRule, PrivateTargets, ProtectedFetcher, TestNetwork};
+use os_fetch::guard::{
+    AllowList, GuardRule, PrivateTargets, ProtectedFetcher, TargetProtection, TestNetwork,
+};
 use os_fetch::{Fetch, FetchConfig, HttpFetcher};
 use os_model::{CrawlConfig, EndReason, UrlId};
 use os_store::{CrawlFile, OpenMode};
@@ -362,6 +364,62 @@ async fn adding_urls_without_a_fetcher_keeps_working_for_a_crawl_without_protect
     let cfg = resume_config(&path, &site, |_| {});
     let mut file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
     add_urls_to_file(&mut file, &[url("/page-90.html")], &cfg).unwrap();
+}
+
+// spec: OUT-275
+// S1e (Klärung 7, Fassung vom 14.12.2026): Die Desktop-App reiht URLs in einen mit `block` begonnenen Crawl ein, wenn sie
+// sie mit einem geschützten Abrufer (`block`) weiterführt; meldet der Aufrufer keinen Schutz oder `allow`, weist die Engine
+// das Einreihen ab und ändert nichts. Das anschließende geschützte Fortsetzen ruft die URL ab und lässt den Crawl `block`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adding_urls_to_a_block_crawl_needs_a_protected_caller() {
+    // Eine Adresse, die kein Link der Fixture enthält: Abgerufen wird sie nur, weil sie eingereiht wurde.
+    const ADDED: &str = "/page-90.html?s1e=hinzugefuegt";
+    let (_dir, site, _work, path) = limited_crawl(Run::Block).await;
+    let before = state(&site, &path);
+    for protection in [
+        TargetProtection::Unprotected,
+        TargetProtection::Guarded {
+            private_targets: PrivateTargets::Allow,
+            exceptions: false,
+        },
+    ] {
+        let cfg = resume_config(&path, &site, |_| {});
+        let mut file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+        let err = add_urls_to_file_for(&mut file, &[url(ADDED)], &cfg, protection).unwrap_err();
+        assert!(
+            matches!(err, EngineError::PrivateTargetsRequired),
+            "{protection:?}: {err}"
+        );
+        drop(file);
+        assert_eq!(
+            state(&site, &path).1,
+            before.1,
+            "{protection:?}: keine URL eingereiht"
+        );
+    }
+    let cfg = resume_config(&path, &site, |_| {});
+    {
+        let mut file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+        let added = add_urls_to_file_for(
+            &mut file,
+            &[url(ADDED)],
+            &cfg,
+            TargetProtection::Guarded {
+                private_targets: PrivateTargets::Block,
+                exceptions: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(added.added, 1);
+    }
+    assert_eq!(state(&site, &path).0, before.0, "Einreihen ruft nichts ab");
+    let cfg = resume_config(&path, &site, |c| c.limits.max_urls = 1_000);
+    resume_with(Run::Block, cfg, &path).await.unwrap();
+    assert!(
+        site.count(HOST, ADDED) > 0,
+        "eingereihte URL geschützt abgerufen"
+    );
+    assert_eq!(protection(&path), expected(true, false));
 }
 
 // spec: OUT-275

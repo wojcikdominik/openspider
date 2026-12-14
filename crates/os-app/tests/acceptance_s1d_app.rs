@@ -1,8 +1,15 @@
 // acceptance: independent
 //! Unabhängige Abnahme S1d, Desktop-App (OUT-275 Abschnitt „Fortsetzen“, Klärung 7): Die App lehnt „Fortsetzen“,
-//! „URLs hinzufügen“ und „Neu crawlen“ für einen mit `block` begonnenen Crawl mit einem Hinweis ab und ruft dabei nichts
-//! ab; für einen ohne Schutz begonnenen Crawl bleiben die drei Wege wie bisher. Der Hinweis existiert auf Deutsch und
-//! Englisch.
+//! „URLs hinzufügen“ und „Neu crawlen“ für einen mit `block` **und Positivliste** begonnenen Crawl
+//! (`private_targets_exceptions = 1`) mit einem Hinweis ab und ruft dabei nichts ab; für einen ohne Schutz begonnenen
+//! Crawl bleiben die drei Wege wie bisher. Der Hinweis existiert auf Deutsch und Englisch.
+//!
+//! Stand S1e (Spec-Änderung vom 14.12.2026 abends, Klärung 7 neu gefasst): Geschrieben wurde die Datei gegen die frühere
+//! Fassung („die App lehnt die drei Wege für jeden `block`-Crawl ab“). Nach heutiger Fassung führt die App einen
+//! `block`-Crawl **ohne** Positivliste geschützt weiter; abgelehnt wird nur noch, wenn der Crawl eine Positivliste hatte.
+//! Die Fixture dieser Datei stellt genau diesen Fall her (`--allow-private-host`), deshalb gelten die drei Ablehnungen
+//! unverändert; `cli_crawl` prüft das jetzt ausdrücklich als Voraussetzung. Den Fall `block` ohne Positivliste prüft
+//! `acceptance_s1e_app.rs`.
 //!
 //! Die Crawl-Dateien erzeugt die echte Kommandozeile im Prozess (`os_cli::main_entry`, Dev-Abhängigkeit von os-app) mit
 //! eigenem `OPENSPIDER_HOME`: einmal mit `--private-targets block` und Positivliste `eigen.test:<port>` (Host-Auflösung
@@ -106,6 +113,13 @@ async fn cli_crawl(home: &Path, site: &TestSite, block: bool) -> PathBuf {
         manifest_value(&files[0], "private_targets").as_deref(),
         Some(want),
         "Voraussetzung: Manifest der CLI-Datei"
+    );
+    // S1e: Die Ablehnung nach heutiger Klärung 7 setzt die Positivliste voraus; ohne `block` zählt sie nicht (Klärung 17).
+    let exceptions = if block { "1" } else { "0" };
+    assert_eq!(
+        manifest_value(&files[0], "private_targets_exceptions").as_deref(),
+        Some(exceptions),
+        "Voraussetzung: private_targets_exceptions der CLI-Datei"
     );
     files[0].clone()
 }
@@ -212,9 +226,9 @@ async fn assert_refused(
 ) -> CmdError {
     let rows = url_rows(file);
     let requests = site.total_requests();
-    let err = outcome(app, name, args)
-        .await
-        .expect_err(&format!("{name}: für einen block-Crawl nicht abgelehnt"));
+    let err = outcome(app, name, args).await.expect_err(&format!(
+        "{name}: für einen block-Crawl mit Positivliste nicht abgelehnt"
+    ));
     // Ein später gestarteter Abruf hätte Zeit, die Fixture zu erreichen.
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(
@@ -252,9 +266,11 @@ async fn wait_requests_above(site: &TestSite, before: u64, what: &str) {
 
 // spec: OUT-275
 // acceptance: independent
-// OUT-275 Fortsetzen: „in der App … Kann eine Oberfläche den Schutz nicht anwenden, lehnt sie das Fortsetzen mit einem
-// Hinweis ab“; Klärung 7: „Die Desktop-App lehnt Fortsetzen für einen mit block begonnenen Crawl mit einem Hinweis ab“;
-// Akzeptanz: „nie läuft der Crawl ungeschützt weiter (Fixture-Server zählt 0 Requests an private Ziele)“.
+// OUT-275 Fortsetzen: „Kann eine Oberfläche den Schutz nicht anwenden, lehnt sie das Fortsetzen mit einem Hinweis ab“;
+// Klärung 7 (heutige Fassung): „Hatte der Crawl eine Positivliste (private_targets_exceptions = 1), lehnt die App die
+// drei Wege wie bisher mit einem Hinweis ab und ändert nichts“ – die Fixture hat eine Positivliste. Akzeptanz: „nie läuft
+// der Crawl ungeschützt weiter (Fixture-Server zählt 0 Requests an private Ziele)“. block ohne Positivliste:
+// acceptance_s1e_app.rs, resume_of_a_block_crawl_runs_protected_and_stays_block.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_app_refuses_resume_of_a_block_crawl_with_a_notice() {
     let _g = SERIAL.lock().await;
@@ -269,7 +285,8 @@ async fn the_app_refuses_resume_of_a_block_crawl_with_a_notice() {
 
 // spec: OUT-275
 // acceptance: independent
-// Klärung 7: „… ebenso URLs hinzufügen … auf einem solchen Crawl“.
+// Klärung 7 (heutige Fassung), Crawl mit Positivliste: URLs hinzufügen wird abgelehnt. block ohne Positivliste:
+// acceptance_s1e_app.rs, add_urls_on_a_block_crawl_runs_protected_and_stays_block.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_app_refuses_add_urls_on_a_block_crawl_with_a_notice() {
     let _g = SERIAL.lock().await;
@@ -291,7 +308,8 @@ async fn the_app_refuses_add_urls_on_a_block_crawl_with_a_notice() {
 
 // spec: OUT-275
 // acceptance: independent
-// Klärung 7: „… und Neu crawlen auf einem solchen Crawl“.
+// Klärung 7 (heutige Fassung), Crawl mit Positivliste: Neu crawlen wird abgelehnt. block ohne Positivliste:
+// acceptance_s1e_app.rs, recrawl_on_a_block_crawl_runs_protected_and_stays_block.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_app_refuses_recrawl_on_a_block_crawl_with_a_notice() {
     let _g = SERIAL.lock().await;
