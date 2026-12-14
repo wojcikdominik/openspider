@@ -77,10 +77,13 @@ async fn headless_engine_reuses_response_and_stores_browser_facts() {
         "Non-Indexable"
     );
     let requests = fx.site.requests();
+    // CRAWL-078, addendum 14.12.2026 (F2): the fixture is on loopback, a non-public address, so the
+    // browser loads the main document itself (engine fetch plus exactly one browser load). Response
+    // reuse for public pages is asserted in tests/render_private_address.rs and in os-render.
     assert_eq!(
         requests.iter().filter(|r| r.path_and_query == "/").count(),
-        1,
-        "main response reused"
+        2,
+        "engine fetch plus the browser's own load of a page on loopback"
     );
     assert!(!requests.iter().any(|r| r.path_and_query == "/blocked.js"));
     let image = requests
