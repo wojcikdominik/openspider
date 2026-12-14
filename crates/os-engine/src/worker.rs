@@ -758,8 +758,9 @@ async fn analyze<F: Fetch>(
             ContentClass::Html | ContentClass::Pdf
         )
     {
-        let opts = crate::render_glue::options(sh, item, resp);
+        let mut opts = crate::render_glue::options(sh, item, resp);
         if !opts.snippets.snippets.is_empty() {
+            opts.main_response_address = sh.render_session.page_address(url).await;
             match sh.render_session.render(url.as_str(), &opts).await {
                 Ok(rendered) => {
                     a.extra
@@ -834,7 +835,9 @@ async fn render_page<F: Fetch>(
     raw: ParsedPage,
     a: &mut Analysis,
 ) -> ParsedPage {
-    let opts = crate::render_glue::options(sh, item, resp);
+    let mut opts = crate::render_glue::options(sh, item, resp);
+    // CRAWL-078 (addendum 14.12.2026): pages on non-public addresses are loaded by the browser.
+    opts.main_response_address = sh.render_session.page_address(url).await;
     let mut render_stage = diag::StageGuard::new(
         &diag::STATS.mem_render_entries,
         &diag::STATS.mem_render_bytes,
