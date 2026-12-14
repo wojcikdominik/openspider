@@ -7,6 +7,7 @@ pub mod client;
 pub mod content_type;
 pub mod cookies;
 pub mod error;
+pub mod guard;
 pub mod http;
 pub mod net;
 pub mod rate;
