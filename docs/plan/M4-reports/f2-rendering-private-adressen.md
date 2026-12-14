@@ -198,3 +198,182 @@ und CI unverändert. `os_fetch::guard` wird nicht benutzt.
 3. Mit manuellem Proxy bleibt eine private Seite wie bisher eingeschränkt (Chromium kennt dort nur die
    Proxy-Adresse). Nicht Teil des Nachtrags; ggf. eigene Klärung.
 4. Zusammenführung von `is_non_public_address` mit der Adressmenge von OUT-275 (`os_fetch::guard`).
+
+## 10. Nacharbeit: kein Fall schlechter als vor F2
+
+Anlass: Integrationsprobe mit S1c. Eine HTTPS-Seite auf einem Hostnamen, der auf Loopback zeigt, wird
+mit JavaScript gerendert. Ihrem Zertifikat vertraut nur der Abruf der Engine, nicht der Browser. Vor F2
+wurde sie gerendert (eingespielte Antwort). Mit F2 scheiterte jedes Rendering mit
+`net::ERR_CERT_AUTHORITY_INVALID`.
+
+### 10.1 Befund am echten Browser
+
+Die Probe lief auf dem Build-Rechner mit Google Chrome 159.0.8154.58; die Probe 10.3 lief mit
+159.0.8154.59, das Chrome hat sich zwischendurch selbst aktualisiert. Skripte und Logs liegen unter
+`$B/wt/f2-probe/probe2.mjs`, `probe3.mjs` und `q-*.log`, `r-*.log`.
+
+In der Probe lädt der Browser das Hauptdokument selbst. Zusätzlich hält ein Fetch-Muster das
+Hauptdokument im Antwortstadium an (`requestStage: Response`, `resourceType: Document`). Zwei Wege wurden
+verglichen: die Antwort weitergeben (`continueResponse`) oder die Engine-Antwort einsetzen
+(`fulfillRequest` im Antwortstadium).
+
+| Fall | Anhalten im Antwortstadium | weitergegeben | Engine-Antwort eingesetzt |
+|---|---|---|---|
+| alles gleich (200) | Status 200 | Browser-Dokument, Unterressourcen laden (Loopback) | Engine-Dokument, Unterressourcen blockiert (`InsecureLocalNetwork`) wie vor F2 |
+| Zertifikat nur für Engine gültig (HTTPS) | `responseErrorReason: Failed` | Fehlerseite, Navigation `net::ERR_CERT_AUTHORITY_INVALID` | Engine-Dokument gerendert wie vor F2 |
+| Verbindung abgelehnt | `ConnectionRefused` | Fehlerseite `ERR_CONNECTION_REFUSED` | Engine-Dokument wie vor F2 |
+| Weiterleitung nur für den Browser (302) | Status 302 | Browser folgt nach `/elsewhere.html` | Engine-Dokument, keine Weiterleitung |
+| Digest-Anmeldung, die nur der Abruf beherrscht | erst `Fetch.authRequired` (Digest), nach `CancelAuth` Status 401 | 401-Seite | Engine-Dokument |
+| Serverfehler (503) | Status 503 | 503-Seite | Engine-Dokument |
+| Server antwortet nicht | kein Anhalten | Navigation hängt | – (siehe 10.3) |
+
+Das Einsetzen der Engine-Antwort im Antwortstadium verhält sich also genau wie das Einspielen vor F2:
+keine Gegenstellenadresse, Unterressourcen wie vorher blockiert. Die Fehlerfälle werden damit nicht
+schlechter als vorher, sie bleiben aber auch nicht besser.
+
+### 10.2 Weitere Fälle (aus dem Code belegt)
+
+- **Zertifikate:**
+  - `http.ignore_certificate_errors` ist eine Produkteinstellung. Der Abruf wertet sie aus
+    (`os-fetch/src/client.rs`, `tls_danger_accept_invalid_certs`), der Browser kennt sie nicht. Sie fällt
+    unter den Fall aus 10.1 und ist im Engine-Test geprüft (10.4).
+  - Für zusätzliche vertrauenswürdige Zertifikate (`network.trusted_certificates`) lehnt
+    `os-render/src/trust.rs` das Rendering vor und nach F2 ab. Das ändert sich nicht.
+  - `extra_root_certs` setzen nur Tests und der MCP-Zielschutz (`os-mcp/src/target.rs`). Der MCP-Weg
+    ist geschützt und spielt die Antwort weiter ein.
+- **Anmeldung:** Digest und NTLM beherrscht nur der Abruf (`os-fetch/src/client.rs`,
+  `challenge_digest`, `challenge_ntlm`). Der Browser bekommt dann 401 statt des Status der Engine, und die
+  Engine-Antwort wird eingesetzt (Probe und Test). NTLM wurde nicht eigens geprobt; es landet auf
+  demselben 401-Weg.
+- **Weiterleitungen, Ratenbegrenzung, wechselnde Antworten:**
+  - Ein anderer Status als bei der Engine (3xx, 401, 429, 503) führt zum Rückfall.
+  - Ein anderer Inhalt mit gleichem Status und gleichem Medientyp bleibt beim Browser. Das ist der
+    Normalfall dynamischer Seiten.
+  - Ein anderer Medientyp (Inhaltsaushandlung über `Accept`) führt zum Rückfall (Unit-Test).
+- **Client-Einstellungen:**
+  - Host-Zuordnungen erhält auch der Browser (`render_glue.rs`, `host_resolver_rules`).
+  - Die HTTP-Version handelt der Browser selbst aus.
+  - Client-Zertifikate kennt `os-fetch` nicht.
+  - Ein manueller Proxy behält die eingespielte Antwort (bereits in F2).
+  - Bei einem Systemproxy entscheidet der Browser nach den Systemeinstellungen. Scheitert er, greift der
+    Rückfall. Das ist nicht eigens geprobt.
+- **Hängende Antwort:** siehe 10.3.
+
+### 10.3 Lösung und Grenze
+
+**Grenze:** Das Dokument des Browsers bleibt nur stehen, wenn es denselben Status und denselben Medientyp
+hat wie das der Engine. Diese beiden Werte bestimmen das Crawl-Ergebnis. Ein Inhaltsvergleich würde jede
+dynamische Seite zurückwerfen.
+
+**Rückfall in derselben Anfrage** (`crates/os-render/src/intercept.rs`, `MainDocument`):
+- Nur bei Seiten, die der Browser selbst lädt, wird ein zusätzliches Fetch-Muster gesetzt: genau die
+  Haupt-URL, `Document`, Antwortstadium. Öffentliche Seiten sind davon nicht betroffen.
+- Die erste Antwort im Antwortstadium wird geprüft: Fehler, anderer Status oder anderer Medientyp führen
+  zu `fulfillRequest` mit der Engine-Antwort. Sonst geht die Antwort den bisherigen Weg.
+- Der Rückfall kostet keine Zusatzzeit und keinen weiteren Abruf.
+
+**Ausbleibende Antwort** (`crates/os-render/src/page.rs`):
+- Der Browser hat die erste Hälfte des Antwort-Timeouts, um sein Hauptdokument zu bekommen.
+- Kommt bis dahin nichts, wird die Navigation gestoppt (`Page.stopLoading`). Der Mitschnitt der
+  abgebrochenen Navigation wird verworfen (`Capture::restart_navigation`). Dann wird die Seite noch einmal
+  aufgerufen, und an der Anfragestufe wird die Engine-Antwort eingespielt.
+- Beide Versuche teilen sich das eine Antwort-Timeout. Es kommt kein zweites volles Timeout dazu, und das
+  Seitenbudget bleibt unverändert.
+- Belegt mit `probe3.mjs`: Eine zweite Navigation zur selben URL bricht Chromium bei laufender erster
+  Navigation mit `net::ERR_ABORTED` ab, auch über eine andere CDP-Sitzung. Mit `Page.stopLoading` davor
+  rendert sie.
+- Die zweite Navigation läuft über eine eigene CDP-Sitzung (`intercept::navigate`). Über chromiumoxide
+  lief sie im Test in den Timeout, weil chromiumoxide die erste Navigation noch verfolgt.
+- Folge: Eine Seite, deren Server dem Browser langsamer als in der halben Antwortzeit antwortet, wird aus
+  der Engine-Antwort gerendert. Das ist genau das Verhalten vor F2.
+
+**Abschottung:** Der Rückfall führt nur auf den alten, eingespielten Weg zurück. Er schaltet keine Prüfung
+ab und lässt öffentliche Seiten unberührt. Den Browser Zertifikatsfehler ignorieren zu lassen, ist eine
+eigene Funktion und gehört nicht zu diesem Fix.
+
+### 10.4 Tests (`// spec: CRAWL-078`)
+
+| Fall | Test |
+|---|---|
+| HTTPS, Zertifikat nur für den Abruf gültig; Vergleichslauf auf dem Weg vor F2 (ohne Adresse) liefert dasselbe DOM, der Browser erreicht den Server nicht | `crates/os-render/tests/render_private_address.rs::requires_chromium_https_page_with_certificate_only_the_engine_trusts_is_rendered` |
+| Fall der Integrationsprobe als Crawl: HTTPS-Intranetseite, Abruf über Test-CA (`extra_root_certs`) und über `http.ignore_certificate_errors`; gerendertes DOM gleich dem Weg vor F2 | `crates/os-engine/tests/render_private_address.rs::requires_chromium_https_intranet_page_renders_as_before_the_addendum` |
+| Browser bekommt 503, 302 oder 401 (Digest), die Engine 200: Engine-Dokument, keine Weiterleitung, genau ein Browser-Abruf | `…::requires_chromium_other_status_for_the_browser_renders_the_engine_response` |
+| Server antwortet dem Browser nicht: Rückfall innerhalb des einen Antwort-Timeouts, Laden abgeschlossen, im Mitschnitt nur das gerenderte Hauptdokument | `…::requires_chromium_main_document_without_answer_falls_back_within_the_response_timeout` |
+| Grenze Status und Medientyp; URL-Muster | Unit `intercept::tests::browser_document_must_match_the_engine_status_and_media_type`, `…::exact_url_pattern_escapes_fetch_wildcards` |
+
+Fixture: `tests/fixtures/render-private-address/tls.html`. Neue Routen in `scenario.toml`:
+`/status-503.html`, `/status-302.html` und `/status-401.html` (über `sequence`: der erste Abruf, also die
+Engine, bekommt 200, der zweite, also der Browser, den anderen Status), außerdem `/elsewhere.html` und
+`/hang.html`.
+
+**Vorher/nachher:** Die neuen Tests liefen gegen den Stand vor der Nacharbeit, also `be1646a4` mit den
+neuen Tests und Fixtures in `$B/wt/f2-red`. Ergebnis: Exit 101, die drei neuen os-render-Tests waren rot,
+die drei bisherigen grün. Die Fehler:
+- `Renderfehler: net::ERR_CERT_AUTHORITY_INVALID`, derselbe Fehler wie in der Integrationsprobe;
+- `Timeout("http://site.test:…/hang.html")`;
+- Status 503 statt 200 beim Hauptdokument.
+
+Im Engine-Test (Exit 101) scheiterte der Lauf `ignore_certificate_errors=false` mit
+`net::ERR_CERT_AUTHORITY_INVALID`. Der Vergleichslauf auf dem Weg vor F2 renderte in beiden Tests. Mit der
+Nacharbeit sind alle grün (10.5).
+
+Ein Hinweis zur Durchführung: Der erste Rot-Lauf war grün und damit ungültig. `git archive` setzt die
+Änderungszeiten auf die Commit-Zeit, deshalb hielt cargo die alten Artefakte für aktuell. Nach `touch`
+wurde neu übersetzt. Vor dem Abschlusslauf wurde `$B/target-f2` gelöscht und neu aufgebaut.
+
+### 10.5 Abschlussläufe Nacharbeit
+
+Stand: Commits `26b1d1ce` und `1c38bf79` auf dem Build-Rechner. `$B/target-f2` war vorher gelöscht und wurde neu angelegt. Jeder Schritt lief unter `lockf -k $B/heavy.lock`; die Logs liegen in `$B/wt/f2-ngate-*.log`.
+
+| Befehl | Exit | Ergebnis |
+|---|---|---|
+| `cargo fmt --all --check` | 0 | |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 0 | |
+| `cargo test --no-fail-fast -p os-render -- --skip zeitbudget::` | 0 | 75 bestanden, 0 fehlgeschlagen, 1 ignoriert (vorhandener Benchmark); vorher 70, dazu 3 neue Chromium-Tests und 2 Unit-Tests |
+| `cargo test --no-fail-fast -p os-engine -- --skip zeitbudget::` | 0 | 499 / 0 / 4 ignoriert (vorhandene P28-Benchmarks); vorher 498, dazu 1 neuer Test |
+| `cargo build -p os-cli --bin openspider` | 0 | |
+| `cargo test --no-fail-fast -p os-mcp -- --skip zeitbudget::` | 0 | 267 / 0 / 0 |
+| `cargo test --no-fail-fast -p os-cli -- --skip zeitbudget::` | 0 | 370 / 0 / 0 |
+
+Die Chromium-Tests liefen mit dem echten Browser; keiner wurde übersprungen. Die bisherigen Tests sind unverändert grün, auch `render_chromium.rs` mit der Erwartung aus Abschnitt 7. `$B/target-f2` wurde danach gelöscht.
+
+### 10.6 Cherry-Pick-Probe auf `rel/1.1` (wiederholt)
+
+Ablauf: `git worktree add --detach …/f2-backport-probe2 rel/1.1` (8fa23db8), dann
+`git cherry-pick -n 9b67d06d c8859dff d7bc6641 26b1d1ce 1c38bf79`.
+
+- Ergebnis: Exit 0, ohne Konflikt; `worker.rs` wurde automatisch zusammengeführt.
+- `crates/os-render` und `crates/os-testsite` sind auf `rel/1.1` und auf der Basis `309e150b` gleich.
+- Alles, was die neuen Tests brauchen, ist auf `rel/1.1` vorhanden: `FetchConfig::from_crawl_config`,
+  `http.ignore_certificate_errors`, die Testsite-Routen `sequence` und `hang`, TLS mit SNI-Zertifikaten.
+- Danach `git reset --hard` und `git worktree remove`. `rel/1.1` ist unverändert, nichts wurde gepusht.
+  Auf `rel/1.1` gebaut wurde nicht.
+
+### 10.7 Geänderte Dateien (Nacharbeit)
+
+- `crates/os-render/src/intercept.rs`: `MainDocument`, `browser_document_differs`, `exact_url_pattern`,
+  das Fetch-Muster im Antwortstadium, `navigate`, zwei Unit-Tests
+- `crates/os-render/src/page.rs`: Zeitaufteilung und zweite Navigation
+- `crates/os-render/src/capture.rs`: `restart_navigation`
+- Tests: `crates/os-render/tests/render_private_address.rs` (drei Tests),
+  `crates/os-engine/tests/render_private_address.rs` (ein Test)
+- Fixtures: `scenario.toml`, `tls.html`
+
+Unverändert geblieben:
+- die Erwartung in `render_chromium.rs` (Abschnitt 7, Entscheidung beim Nutzer);
+- keine Datei `acceptance_*`;
+- keine neue Abhängigkeit;
+- Spec und CI.
+
+### 10.8 Offene Punkte (Nacharbeit)
+
+1. Im Rückfall ist die Seite nicht besser dran als vor F2: Unterressourcen auf nicht öffentlichen
+   Adressen bleiben blockiert, etwa bei der HTTPS-Intranetseite mit selbst signiertem Zertifikat. Das
+   behebt nur eine eigene Funktion, bei der der Browser Zertifikatsfehler ignoriert.
+2. Bei einer Seite, die dem Browser langsamer als in der halben Antwortzeit antwortet, entfällt der
+   Nutzen von F2. Sie wird wie vor F2 gerendert.
+3. Die Grenze „gleicher Status und Medientyp“ lässt einen anderen Inhalt mit gleichem Status zu, etwa
+   eine Anmeldeseite mit 200 statt des Inhalts. Die Engine hat in so einem Fall andere Daten als das
+   gerenderte DOM. Das galt schon für F2 ohne Nacharbeit. Eine strengere Grenze, etwa über den Inhalt,
+   würde dynamische Seiten zurückwerfen.
+4. NTLM und der Systemproxy wurden nicht eigens geprobt (siehe 10.2).

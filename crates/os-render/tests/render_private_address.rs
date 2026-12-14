@@ -241,3 +241,189 @@ async fn requires_chromium_manual_proxy_keeps_the_replayed_main_document() {
     renderer.close().await;
     drop(proxy);
 }
+
+// --- Nacharbeit F2: no page may render worse than before the addendum. ---------------------------
+//
+// The browser loads the main document itself only if it gets what the engine got. Otherwise the
+// engine response is rendered exactly as before the addendum (replayed, the page counts as public):
+// on a network or certificate error, a different status (redirect, authentication only the engine
+// masters, server error) or no response within half the response timeout.
+
+/// Renders `url` with the given engine response; the browser's requests are returned as well.
+async fn render_engine_response(
+    renderer: &Renderer,
+    site: &TestSite,
+    url: &str,
+    engine: &MainResponse,
+    address: Option<&str>,
+    response_timeout_ms: u32,
+) -> (
+    Result<RenderedPage, os_render::RenderError>,
+    Vec<RequestRecord>,
+) {
+    site.reset_request_log();
+    let opts = RenderOpts {
+        ajax_timeout_ms: 1_000,
+        response_timeout_ms,
+        screenshots: false,
+        user_agent: Some("OpenSpider-F2".into()),
+        request_identity: Some(Arc::new(FixtureIdentity)),
+        main_response: Some(engine.clone()),
+        main_response_address: address.map(|a| a.parse::<IpAddr>().unwrap()),
+        ..RenderOpts::default()
+    };
+    let rendered = renderer.render(url, &opts).await;
+    (rendered, site.requests())
+}
+
+async fn engine_response(site: &TestSite, path: &str) -> MainResponse {
+    let engine = os_testsite::client::get_once(site.addr(), path)
+        .await
+        .unwrap();
+    assert_eq!(engine.status, 200, "{path}");
+    MainResponse {
+        status: engine.status,
+        headers: engine.headers,
+        body: engine.body,
+    }
+}
+
+fn main_document_status(rendered: &RenderedPage, url: &str) -> Option<u16> {
+    rendered
+        .network
+        .iter()
+        .find(|entry| entry.url == url)
+        .map(|entry| entry.status)
+}
+
+// Case from the integration probe with the target protection (S1c): an HTTPS page on a host name
+// pointing to loopback whose certificate only the engine's fetch accepts (test CA, or the setting
+// "ignore certificate errors"). Before the addendum, the replayed engine response was rendered.
+// The browser's own load fails with ERR_CERT_AUTHORITY_INVALID; the page is then rendered from the
+// engine response, as before. The run without an address takes the pre-addendum path unchanged and
+// gives the same document.
+// spec: CRAWL-078
+#[tokio::test]
+async fn requires_chromium_https_page_with_certificate_only_the_engine_trusts_is_rendered() {
+    let _lock = CHROMIUM.lock().await;
+    let site = TestSite::start("render-private-address").await.unwrap();
+    let renderer = requires_chromium().await;
+    let engine = engine_response(&site, "/tls.html").await;
+    let url = format!("https://site.test:{}/tls.html", site.port());
+    let mut documents = Vec::new();
+    for address in [None, Some("127.0.0.1")] {
+        let (rendered, requests) =
+            render_engine_response(&renderer, &site, &url, &engine, address, 10_000).await;
+        let rendered = rendered.unwrap_or_else(|e| panic!("{address:?}: {e}"));
+        assert!(
+            rendered
+                .dom_html
+                .contains("<p id=\"probe\">tls-page script=ran</p>"),
+            "{address:?}: {}",
+            rendered.dom_html
+        );
+        assert!(rendered.dom_html.contains("<title>rendered</title>"));
+        assert_eq!(rendered.final_url, url);
+        assert!(!rendered.load_timed_out, "{address:?}");
+        assert_eq!(main_document_status(&rendered, &url), Some(200));
+        // The browser never completes a TLS handshake it does not trust: no request reaches the site.
+        assert!(requests.is_empty(), "{address:?}: {requests:?}");
+        documents.push(rendered.dom_html);
+    }
+    assert_eq!(documents[0], documents[1]);
+    renderer.close().await;
+}
+
+// The browser reaches the page but gets another status than the engine did: a redirect the engine
+// did not get, an authentication challenge (Digest) that only the engine's fetch answers, a server
+// error. The page is rendered from the engine response (status 200, no redirect followed); the
+// browser's request for the main document was made exactly once.
+// spec: CRAWL-078
+#[tokio::test]
+async fn requires_chromium_other_status_for_the_browser_renders_the_engine_response() {
+    let _lock = CHROMIUM.lock().await;
+    let site = TestSite::start("render-private-address").await.unwrap();
+    let renderer = requires_chromium().await;
+    for path in ["/status-503.html", "/status-302.html", "/status-401.html"] {
+        let engine = engine_response(&site, path).await;
+        let url = format!("http://site.test:{}{path}", site.port());
+        let (rendered, requests) =
+            render_engine_response(&renderer, &site, &url, &engine, Some("127.0.0.1"), 10_000)
+                .await;
+        let rendered = rendered.unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert!(
+            rendered
+                .dom_html
+                .contains("<p id=\"probe\">status-page</p>")
+                && rendered.dom_html.contains("<title>rendered</title>"),
+            "{path}: {}",
+            rendered.dom_html
+        );
+        assert_eq!(rendered.final_url, url, "{path}");
+        assert_eq!(main_document_status(&rendered, &url), Some(200), "{path}");
+        assert!(
+            !rendered.blocked.iter().any(|b| b.url == url),
+            "{path}: {:?}",
+            rendered.blocked
+        );
+        assert_eq!(
+            count(&requests, "site.test", path),
+            1,
+            "{path}: {requests:?}"
+        );
+        assert_eq!(
+            count(&requests, "site.test", "/elsewhere.html"),
+            0,
+            "{path}: {requests:?}"
+        );
+    }
+    renderer.close().await;
+}
+
+// The browser's request for the main document gets no answer. Its share is half of the response
+// timeout; then the page is navigated again with the replayed engine response, within the same
+// response timeout (no second full timeout). The page renders from the engine response and the
+// load completes; nothing of the abandoned navigation remains in the network capture.
+// spec: CRAWL-078
+#[tokio::test]
+async fn requires_chromium_main_document_without_answer_falls_back_within_the_response_timeout() {
+    let _lock = CHROMIUM.lock().await;
+    let site = TestSite::start("render-private-address").await.unwrap();
+    let renderer = requires_chromium().await;
+    // The engine got the page; the server now leaves every further request unanswered.
+    let engine = MainResponse {
+        status: 200,
+        headers: vec![("Content-Type".into(), "text/html".into())],
+        body: b"<!doctype html><html><head><link rel=\"icon\" href=\"data:,\"><title>raw</title></head><body><p id=\"probe\">engine-copy</p><script>document.title = \"rendered\";</script></body></html>".to_vec(),
+    };
+    let url = format!("http://site.test:{}/hang.html", site.port());
+    let (rendered, requests) =
+        render_engine_response(&renderer, &site, &url, &engine, Some("127.0.0.1"), 4_000).await;
+    let rendered = rendered.unwrap();
+    assert!(
+        rendered
+            .dom_html
+            .contains("<p id=\"probe\">engine-copy</p>")
+            && rendered.dom_html.contains("<title>rendered</title>"),
+        "{}",
+        rendered.dom_html
+    );
+    assert!(!rendered.load_timed_out);
+    assert_eq!(rendered.final_url, url);
+    assert_eq!(
+        rendered
+            .network
+            .iter()
+            .filter(|entry| entry.url == url)
+            .map(|entry| entry.status)
+            .collect::<Vec<_>>(),
+        vec![200]
+    );
+    assert!(rendered.blocked.is_empty(), "{:?}", rendered.blocked);
+    assert_eq!(
+        count(&requests, "site.test", "/hang.html"),
+        1,
+        "{requests:?}"
+    );
+    renderer.close().await;
+}
