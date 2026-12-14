@@ -22,6 +22,8 @@ Das Linux-CLI soll auf einem Server als Crawl-Arbeiter der Cloud-Variante laufen
 |---|---|---|---|---|
 | F1 | Strengere Adressprüfung des Zielschutzes für MCP-Crawls: IPv6-Adressen mit eingebetteter IPv4-Adresse (IPv4-kompatibel, NAT64, 6to4), `0.0.0.0/8`, `192.0.0.0/24`, `fec0::/10`, lokales NAT64-Präfix | AGENT-020 (Verweis), OUT-275 Absatz „Gesperrte Adressen“ und Tabellentest | – | stabil, 1.1.2 |
 | S1 | Zielschutz im CLI: Schalter, Umgebungsvariable, Positivliste, Proxy-Regel, Fortsetzen, Rendering, Manifest-Schlüssel, Vorgabe im Docker-Image, Testschnittstelle für Namensauflösung | OUT-275, Nachträge in OUT-274 | F1 | Beta |
+| S1e | Desktop-App führt einen geschützten Crawl geschützt weiter, statt abzulehnen (Nutzerentscheidung 14.12.2026) | OUT-275 Klärung 7 | S1d | Beta |
+| F2 | Rendering von Seiten auf nicht öffentlichen Adressen lädt Unterressourcen im Browser; öffentliche Seiten bleiben abgeschottet (Altfehler seit Einführung des Renderings, Befund aus S1c) | CRAWL-078 Nachtrag | – | stabil, 1.1.2 |
 | S2 | Lesesichten für Quelltext und Antwort-Header | OUT-276 | – | Beta |
 | S3 | Abweisungszähler und Einschränkungen im Manifest | CRAWL-154 | – | Beta |
 | S4 | Musterschlüssel, Musterdeckel und Fallenwächter | CRAWL-152, CRAWL-153 | S3 | Beta |
@@ -47,7 +49,7 @@ S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 bis S6 folgen dan
 
 - Je Paket ein Bauer und ein unabhängiger Testagent (`docs/plan/unabhaengige-tests.md`); der Testagent arbeitet nur aus der Spec auf dem Zweig `<bau-zweig>-tests`. Die Freigabe für den Merge gibt der Orchestrator.
 - Jedes Paket arbeitet in seinem eigenen Worktree und committet nur eigene Pfade.
-- F1 geht zuerst nach `main` und dann per Cherry-Pick auf die stabile Linie. S1 bis S6 gehen nur nach `main` und erscheinen in Betas.
+- F1 und F2 gehen zuerst nach `main` und dann per Cherry-Pick auf die stabile Linie. S1 bis S6 gehen nur nach `main` und erscheinen in Betas.
 - **Schema:** Jede Migration hebt `SCHEMA_VERSION`; `READ_API_VERSION` bleibt 1, weil die Leseschnittstelle nur additiv wächst (OUT-234). Die Nummer einer Migration wird in der Reihenfolge der Merges vergeben, nicht beim Bauen. Vor jeder Auslieferung nennt der Orchestrator der Cloud-Seite die neue Schemaversion.
 - Kein neues Crate und keine neue Abhängigkeit ohne Freigabe des Orchestrators.
 - Die Pakete stehen noch nicht in einer `*-packages.json`; die Abdeckungsprüfung sieht ihre Spec-IDs deshalb nicht. Die Aufnahme folgt mit der Planrunde, wenn die Reihenfolge feststeht.
