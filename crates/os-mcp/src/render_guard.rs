@@ -37,6 +37,30 @@ pub async fn launch(
     let (port, gateway) = gateway(policy, &cfg.network.resolve)
         .await
         .map_err(|e| e.to_string())?;
+    launch_through(cfg, port, gateway).await
+}
+
+/// Wie [`launch`] mit einem vorhandenen Schutz (OUT-275): CLI-Crawls mit `--private-targets block` teilen
+/// sich den Schutz des geschützten Abrufs (Positivliste, Host-Auflösungen, Wiederverwendung geprüfter
+/// Antworten); der Browser verbindet nur über das Gateway dieses Schutzes.
+///
+/// # Errors
+/// Gateway oder Browser nicht startbar.
+pub async fn launch_with_guard(
+    cfg: &os_model::CrawlConfig,
+    guard: Arc<os_fetch::guard::TargetGuard>,
+) -> Result<Arc<dyn os_engine::Renderer>, String> {
+    let (port, gateway) = os_fetch::guard::gateway::start(guard)
+        .await
+        .map_err(|e| e.to_string())?;
+    launch_through(cfg, port, gateway).await
+}
+
+async fn launch_through(
+    cfg: &os_model::CrawlConfig,
+    port: u16,
+    gateway: tokio::task::JoinHandle<()>,
+) -> Result<Arc<dyn os_engine::Renderer>, String> {
     let mut opts = os_render::LaunchOpts {
         chromium_path: cfg.rendering.chromium_path.as_ref().map(Into::into),
         headless: true,
