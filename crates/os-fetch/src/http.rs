@@ -45,6 +45,15 @@ pub trait Fetch: Send + Sync + 'static {
         crate::guard::TargetProtection::Unprotected
     }
 
+    /// The protection the browser must share when this fetcher's crawl renders pages (OUT-275, AGENT-020):
+    /// the engine's rendering session routes every browser connection through the gateway of exactly this
+    /// guard (allow list, precheck, 2-s reuse, test network). Wrappers forward it together with
+    /// [`Fetch::target_protection`]. A fetcher that reports protection but returns `None` here gets no
+    /// browser at all. Default: `None`.
+    fn target_guard(&self) -> Option<Arc<crate::guard::TargetGuard>> {
+        None
+    }
+
     /// Time until the transport's shared rate limit admits the next request start (CRAWL-113).
     /// Callers may wait for it where pause and stop can still cancel the wait (CRAWL-126);
     /// `fetch` itself waits for the slot without cancellation. Default: no limit.
