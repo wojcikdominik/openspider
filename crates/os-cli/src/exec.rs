@@ -545,8 +545,9 @@ async fn crawl_phase(
                 (run != cfg).then_some(run)
             });
             let fetcher = crawl_fetcher(plan, &cfg, clock.clone(), None)?;
-            let mut deps = deps_with_apis(plan, None, hook);
-            deps.renderer = guarded_renderer(plan, &cfg, &fetcher).await?;
+            // OUT-275: mit `block` startet die Rendering-Sitzung der Engine den Browser hinter dem Schutz des
+            // Abrufers (`Fetch::target_guard`), sonst wie bisher.
+            let deps = deps_with_apis(plan, None, hook);
             warn_disk(path, rep);
             rep.phase("crawl");
             let handle = resume_crawl(fetcher.clone(), path.clone(), run, deps)
@@ -572,8 +573,7 @@ async fn crawl_phase(
                 _ => None,
             };
             let fetcher = crawl_fetcher(plan, &plan.config, clock.clone(), watch)?;
-            let mut deps = deps_with_apis(plan, Some(id), hook);
-            deps.renderer = guarded_renderer(plan, &plan.config, &fetcher).await?;
+            let deps = deps_with_apis(plan, Some(id), hook);
             warn_disk(&path, rep);
             rep.phase("crawl");
             let mut config = plan.config.clone();
@@ -660,32 +660,6 @@ fn crawl_fetcher(
     } else {
         plan.auth.fetcher(cfg, clock)
     }
-}
-
-/// JavaScript-Rendering mit `block` (OUT-275): Bis die Engine-Sitzung den Browser selbst absichert (Teilpaket S1c),
-/// startet der Browser wie bei MCP-Crawls (AGENT-020) über das SOCKS-Gateway des Zielschutzes; Gateway und Abruf
-/// teilen sich einen Schutz (Positivliste, Host-Auflösungen, Testnetz). Ohne `block` oder ohne Rendering: `None`
-/// (die Engine startet ihren Browser wie bisher).
-async fn guarded_renderer(
-    plan: &Plan,
-    cfg: &CrawlConfig,
-    fetcher: &crate::auth::ProfileFetcher,
-) -> Result<Option<Arc<dyn os_engine::Renderer>>, CliError> {
-    if cfg.rendering.mode != os_model::RenderingMode::JavaScript {
-        return Ok(None);
-    }
-    let Some(guard) = fetcher.guard().filter(|_| plan.protection.blocks()) else {
-        return Ok(None);
-    };
-    os_mcp::render_guard::launch_with_guard(cfg, guard)
-        .await
-        .map(Some)
-        .map_err(|e| {
-            CliError::usage(format!(
-                "JavaScript-Rendering mit Zielschutz nicht startbar: {e}; Chromium installieren: \
-                 openspider --install-browser"
-            ))
-        })
 }
 
 fn warn_disk(path: &Path, rep: &Reporter) {

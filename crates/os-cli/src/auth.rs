@@ -289,14 +289,6 @@ pub struct ProfileFetcher {
 }
 
 impl ProfileFetcher {
-    /// Der Schutz des Abrufers (für das Gateway des Browsers), sonst `None`.
-    pub fn guard(&self) -> Option<Arc<TargetGuard>> {
-        match &self.transport {
-            Transport::Plain(_) => None,
-            Transport::Protected(f) => Some(Arc::clone(f.guard())),
-        }
-    }
-
     /// Erste Ablehnung der Start-URL durch den Zielschutz („Blocked (private target): <host> …“ mit Grund).
     pub fn watched_denial(&self) -> Option<String> {
         self.watched_denial
@@ -348,6 +340,12 @@ impl Fetch for ProfileFetcher {
         match &self.transport {
             Transport::Plain(f) => f.target_protection(),
             Transport::Protected(f) => f.target_protection(),
+        }
+    }
+    fn target_guard(&self) -> Option<Arc<TargetGuard>> {
+        match &self.transport {
+            Transport::Plain(f) => f.target_guard(),
+            Transport::Protected(f) => f.target_guard(),
         }
     }
     fn target_denial<'a>(
