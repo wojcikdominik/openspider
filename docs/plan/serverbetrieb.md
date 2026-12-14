@@ -28,6 +28,19 @@ Das Linux-CLI soll auf einem Server als Crawl-Arbeiter der Cloud-Variante laufen
 | S5 | Budget und Body-Grenze für externe Prüfungen, Grenzen je Ressourcentyp | CRAWL-156 (`limits.*`), CRAWL-157 | S3 | Beta |
 | S6 | Getrennte Warteschlangen mit gespeichertem Zweck, Seitengrenze für interne HTML-Seiten, eigenes Tempo für externe Prüfungen | CRAWL-155, CRAWL-156 (`speed.external_*`) | S5 | Beta |
 
+### Teilpakete von S1 (Umsetzungsplan 14.12.2026)
+
+S1 wird in vier Teilpaketen nacheinander gebaut. Der gemeinsame Schutz liegt in `os-fetch` (Modul `guard`), die Absicherung des Browsers in der Rendering-Sitzung der Engine; `os-mcp` behält seine Domainliste und ruft den gemeinsamen Schutz auf.
+
+| Teilpaket | Inhalt | Migration |
+|---|---|---|
+| S1a | Gemeinsamer Schutz in `os-fetch` (Adressklassen, Positivliste, geschützter Abruf, Gateway für den Browser), Testschnittstelle für Namensauflösung und Verbindungsaufbau, gleiches Verhalten des geschützten Abrufs (Anmeldung, HSTS, Zertifikate, HTTP-Version); `os-mcp` darauf umgestellt, noch keine CLI-Oberfläche | nein |
+| S1b | CLI: Schalter, Umgebungsvariablen, Positivliste, Schutz gegen Umwege über die Konfiguration, Proxy-Regel, Start-URL-Fall, Vorrang der Variable für `openspider mcp` | nein |
+| S1c | Rendering über die Engine-Sitzung, „Blocked By = Private target“, Kriterium „Gleiches Verhalten“ | nein |
+| S1d | Fortsetzen in allen Oberflächen, Manifest-Schlüssel, Vorgabe im Docker-Image | ja |
+
+S2 läuft parallel zu S1a (andere Crates) und bekommt die nächste Migrationsnummer; S1d folgt danach.
+
 S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 bis S6 folgen danach; ob sie vor oder nach anderen Vorhaben gebaut werden, entscheidet die Planrunde.
 
 ## Ausführungsregeln
@@ -43,7 +56,8 @@ S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 bis S6 folgen dan
 
 Sie stehen in der Spec am jeweiligen Eintrag und halten kein Paket auf, weil überall eine geltende Regel genannt ist:
 
-- OUT-275: IP-Adressen als Ziel generell ablehnen (Punkt 5); Zählung von „Blocked By = Private target“ in Befunden und Diagnose (Punkt 7, vorläufig festgelegt).
+- OUT-275: IP-Adressen als Ziel generell ablehnen (Punkt 5); „Blocked By = Private target“ zählt nicht in die Befunde (Punkt 7, vorläufig festgelegt). Die Klärungen des Orchestrators vom 14.12.2026 stehen am Eintrag; der Nutzer kann jede davon ändern.
+- Befund aus dem Umsetzungsplan, für die Planrunde: Das CLI wertet einen in den Einstellungen manuell eingetragenen Proxy für Crawls nicht aus (CRAWL-122).
 - OUT-276: Kennzahlen zu Dateigröße und Tempo (Punkt 2), gerendertes DOM (Punkt 3), Sichtbarkeit für die KI-Abfrage (Punkt 5).
 - CRAWL-152 bis 157: Standard für Musterdeckel und Fallenwächter (Punkt 3), Sitemap-URLs und Anteil je Herkunft (Punkt 4), Grund je URL in `q_urls` (Punkt 6), Zählweise von `urls_crawled` (Punkt 8), robots.txt mit mehr als 5 Weiterleitungen bei fremden Hosts (Punkt 10).
 - Wünsche der Cloud-Seite für eine mögliche Wiedergabe-Bauweise des Importers (Sichten für robots.txt und Sitemap-Dateien, Rohwert des Sitemap-Eintrags) sind nicht Teil von S2, solange die Bauweise dort nicht entschieden ist.
