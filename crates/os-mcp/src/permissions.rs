@@ -341,9 +341,9 @@ fn parse_http_host(url: &str) -> Result<String, String> {
     Ok(host)
 }
 
-/// Lokale und private Ziele: `localhost`, `*.localhost` und IP-Adressen aus privaten, Loopback-,
-/// Link-Local-, Unique-Local- oder CGNAT-Bereichen. Unklare Zahlenformen (`2130706433`, `0x7f.1`, `127.1`)
-/// gelten als privat, weil Web-URL-Parser sie als IPv4-Adresse lesen.
+/// Lokale und private Ziele: `localhost`, `*.localhost` und IP-Adressen aus den gesperrten Bereichen
+/// ([`is_private_ip`]). Unklare Zahlenformen (`2130706433`, `0x7f.1`, `127.1`) gelten als privat, weil
+/// Web-URL-Parser sie als IPv4-Adresse lesen.
 fn is_private_host(host: &str) -> bool {
     if host == "localhost" || host.ends_with(".localhost") {
         return true;
@@ -355,34 +355,61 @@ fn is_private_host(host: &str) -> bool {
     last.starts_with("0x") || (!last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Gesperrte Adressen des Zielschutzes (AGENT-020, Menge nach OUT-275 „Gesperrte Adressen“).
+///
+/// Eine IPv6-Adresse ist gesperrt, wenn sie selbst in einem gesperrten IPv6-Bereich liegt oder eine
+/// gesperrte IPv4-Adresse einbettet (IPv4-mapped, IPv4-kompatibel, NAT64, 6to4).
 pub(crate) fn is_private_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_private_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_private_v4(mapped);
-            }
-            is_private_v6(v6)
-        }
+        IpAddr::V6(v6) => is_private_v6(v6) || embedded_v4(v6).is_some_and(is_private_v4),
     }
 }
 
+/// Loopback, private Netze, Link-local, CGNAT `100.64.0.0/10`, Broadcast, `0.0.0.0/8` (mit der
+/// unspezifizierten Adresse) und `192.0.0.0/24`.
 fn is_private_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
+    let [a, b, c, _] = ip.octets();
     ip.is_loopback()
         || ip.is_private()
         || ip.is_link_local()
         || ip.is_unspecified()
         || ip.is_broadcast()
-        || (a == 100 && (64..128).contains(&b))
+        || a == 0 // 0.0.0.0/8
+        || (a == 100 && (64..128).contains(&b)) // 100.64.0.0/10 CGNAT
+        || (a == 192 && b == 0 && c == 0) // 192.0.0.0/24
 }
 
+/// Loopback, unspezifiziert, Unique Local `fc00::/7`, Link-local `fe80::/10`, Site-local `fec0::/10` und
+/// das lokal genutzte NAT64-Präfix `64:ff9b:1::/48` als Ganzes.
 fn is_private_v6(ip: Ipv6Addr) -> bool {
-    let first = ip.segments()[0];
+    let seg = ip.segments();
     ip.is_loopback()
         || ip.is_unspecified()
-        || (first & 0xfe00) == 0xfc00 // fc00::/7 unique local
-        || (first & 0xffc0) == 0xfe80 // fe80::/10 link local
+        || (seg[0] & 0xfe00) == 0xfc00 // fc00::/7 unique local
+        || (seg[0] & 0xffc0) == 0xfe80 // fe80::/10 link local
+        || (seg[0] & 0xffc0) == 0xfec0 // fec0::/10 site local
+        || (seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001) // 64:ff9b:1::/48 lokales NAT64
+}
+
+/// Die in eine IPv6-Adresse eingebettete IPv4-Adresse, nach der sie beurteilt wird: IPv4-mapped
+/// (`::ffff:0:0/96`), IPv4-kompatibel (`::/96`), NAT64 (`64:ff9b::/96`) und 6to4 (`2002::/16`).
+fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    let seg = ip.segments();
+    let [.., a, b, c, d] = ip.octets();
+    let low = Ipv4Addr::new(a, b, c, d);
+    match seg {
+        [0, 0, 0, 0, 0, 0xffff, ..] => Some(low), // ::ffff:0:0/96 IPv4-mapped
+        [0, 0, 0, 0, 0, 0, ..] => Some(low),      // ::/96 IPv4-kompatibel
+        [0x0064, 0xff9b, 0, 0, 0, 0, ..] => Some(low), // 64:ff9b::/96 NAT64
+        [0x2002, high, low16, ..] => {
+            // 2002::/16 6to4: die IPv4-Adresse steht in den Bits 16–47
+            let [a, b] = high.to_be_bytes();
+            let [c, d] = low16.to_be_bytes();
+            Some(Ipv4Addr::new(a, b, c, d))
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -643,6 +670,67 @@ mod tests {
         }
         let open = policy(&[], true);
         assert!(open.check_url("http://127.0.0.1:3000/").is_ok());
+    }
+
+    // spec: AGENT-020
+    // spec: OUT-275
+    // Tabellentest der Adressprüfung (reine Funktion, ohne Netz), Adressen genau nach dem Kriterium in OUT-275.
+    #[test]
+    fn address_table_of_the_target_protection() {
+        for ip in [
+            "127.0.0.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "::127.0.0.1",
+            "64:ff9b::7f00:1",
+            "64:ff9b::a00:5",
+            "64:ff9b:1::a00:5",
+            "2002:7f00:1::",
+            "10.0.0.5",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "100.100.100.200",
+            "0.0.0.0",
+            "0.1.2.3",
+            "192.0.0.1",
+            "fc00::1",
+            "fd00:ec2::254",
+            "fe80::1",
+            "fec0::1",
+        ] {
+            let addr: IpAddr = ip.parse().unwrap();
+            assert!(is_private_ip(addr), "{ip} muss gesperrt sein");
+            assert!(is_private_host(ip), "{ip} muss als Host gesperrt sein");
+        }
+        for ip in ["8.8.8.8", "2606:4700::1111", "64:ff9b::808:808"] {
+            let addr: IpAddr = ip.parse().unwrap();
+            assert!(!is_private_ip(addr), "{ip} muss erlaubt sein");
+            assert!(!is_private_host(ip), "{ip} muss als Host erlaubt sein");
+        }
+    }
+
+    // spec: AGENT-020
+    // spec: OUT-275
+    #[test]
+    fn new_address_forms_are_blocked_in_target_urls() {
+        let strict = policy(&[], false);
+        for url in [
+            "http://[::127.0.0.1]/",
+            "http://[::7f00:1]:8080/",
+            "http://[64:ff9b::a00:5]/",
+            "http://[64:ff9b:1::a00:5]/",
+            "http://[2002:7f00:1::]/",
+            "http://[fec0::1]/",
+            "http://0.1.2.3/",
+            "http://192.0.0.1/",
+        ] {
+            assert!(strict.check_url(url).is_err(), "{url} muss gesperrt sein");
+        }
+        assert!(strict.check_url("http://[64:ff9b::808:808]/").is_ok());
+        let open = policy(&[], true);
+        assert!(open.check_url("http://[64:ff9b::a00:5]/").is_ok());
     }
 
     // spec: AGENT-003
