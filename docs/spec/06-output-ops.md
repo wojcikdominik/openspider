@@ -2796,6 +2796,11 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   7. **Fortsetzen je Oberfläche:** Das CLI setzt nur mit `block` fort (sonst Exit-Code 2). MCP (STDIO und in der App) setzt geschützt fort, unabhängig von `allow_private_targets`. Die Desktop-App lehnt „Fortsetzen“ für einen mit `block` begonnenen Crawl mit einem Hinweis ab, ebenso „URLs hinzufügen“ und „Neu crawlen“ auf einem solchen Crawl. Die Engine weist jeden dieser Wege ab, wenn der Abruf keinen Schutz meldet; damit läuft auch ein künftiger Weg nie ungeschützt weiter.
   8. **Manifest:** Fehlt der Schlüssel in einer Datei von vor diesem Eintrag, gilt der frühere Lauf als `allow`; nach einem Fortsetzen mit `block` steht also `allow`. Ein MCP-Crawl mit `allow_private_targets = true` zählt als `allow`.
   9. **Bekannte Abweichung außerhalb dieses Eintrags:** Das CLI wertet einen in den Einstellungen manuell eingetragenen Proxy für Crawls bisher nicht aus (Befund aus dem Umsetzungsplan, CRAWL-122). Solange das so ist, ist dieser Proxy für CLI-Crawls nicht wirksam.
+  10. **Vorrang bei `::1` und `::`:** Beide liegen formal im Bereich `::/96`. Sie werden nicht nach der Einbettungsregel beurteilt: `::1` ist Loopback (für gelistete Hostnamen erreichbar), `::` ist unspezifiziert (immer gesperrt).
+  11. **Grenze der Wiederverwendung:** Eine geprüfte Antwort der Namensauflösung wird wiederverwendet, solange seit der Prüfung weniger als 2 s vergangen sind; ab 2 s wird neu aufgelöst und geprüft.
+  12. **Zahlenschreibweisen in der Positivliste:** Ein Eintrag, den ein URL-Parser als IPv4-Adresse liest (etwa `2130706433` oder `0x7f.0.0.1`), ist eine IP-Adresse und damit ungültig.
+  13. **Sitemap-Einträge:** Einträge einer abgerufenen Sitemap, die auf einen anderen Host zeigen, werden wie bisher verworfen, bevor der Schutz sie sieht (kein Abruf, keine Zeile). Das Kriterium „Sitemap-Eintrag … erscheint als Blocked (private target)“ gilt für Einträge, die der Crawl aufnimmt – etwa aus einer Sitemap-Datei als Listenquelle (Befund aus Teilpaket S1b).
+  14. **`--allow-private-host` ohne `block`:** Die Einträge werden trotzdem geprüft (ungültiger Eintrag → Exit-Code 2); gültige Einträge bleiben ohne Wirkung, ein Hinweis steht auf stderr.
 
 ### OUT-276 Lesesichten für Quelltext und Antwort-Header
 - **Priorität:** P1
