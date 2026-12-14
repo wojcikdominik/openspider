@@ -220,6 +220,9 @@ Jede Funktion unten nennt den Fixture-Namen und die Routen, die das Verhalten pr
 - [CRAWL-152 Musterschlüssel und Musterdeckel (Entwurf)](#crawl-152-musterschlüssel-und-musterdeckel-entwurf) · P1
 - [CRAWL-153 Fallenwächter (Entwurf)](#crawl-153-fallenwächter-entwurf) · P1
 - [CRAWL-154 Abweisungszähler und Einschränkungen im Manifest (Entwurf)](#crawl-154-abweisungszähler-und-einschränkungen-im-manifest-entwurf) · P1
+- [CRAWL-155 Seitengrenze für interne HTML-Seiten (Entwurf)](#crawl-155-seitengrenze-für-interne-html-seiten-entwurf) · P1
+- [CRAWL-156 Budget und Tempo für externe Prüfungen (Entwurf)](#crawl-156-budget-und-tempo-für-externe-prüfungen-entwurf) · P1
+- [CRAWL-157 Grenzen für Ressourcen (Entwurf)](#crawl-157-grenzen-für-ressourcen-entwurf) · P1
 
 **Q.** [Offene Punkte / zu verifizieren](#q-offene-punkte--zu-verifizieren)
 
@@ -2364,10 +2367,63 @@ Grundsätze:
   - [ ] Eine aus Schema 5 oder 6 migrierte Datei hat alle Schlüssel mit `NULL`.
 - **Testfixture:** `crawl-trap` und je Grenze eine kleine Fixture aus `crawl-limits`.
 
+### CRAWL-155 Seitengrenze für interne HTML-Seiten (ENTWURF)
+- **Priorität:** P1
+- **Beschreibung:** Die Gesamtgrenze (CRAWL-066) zählt jeden Abruf: Seiten, Ressourcen, Weiterleitungsziele und geprüfte externe Ziele. Für ein Kontingent „N Seiten der eigenen Website“ ist das die falsche Zahl – auf linkstarken Websites bleiben deutlich weniger eigene Seiten übrig. Dieser Eintrag ergänzt eine zweite Grenze, die **nur interne HTML-Seiten** zählt. Die Gesamtgrenze bleibt unverändert und dient daneben als Notbremse.
+  - **Gezählt wird** eine interne URL, sobald ihre HTTP-Antwort vorliegt, einen HTML-Inhaltstyp hat (`text/html`, `application/xhtml+xml`) und keine Weiterleitung ist. **Nicht gezählt** werden Weiterleitungen (3xx), Ressourcen (Bilder, CSS, JavaScript, Medien, Schriften), andere Dokumente (z. B. PDF), URLs ohne HTTP-Antwort (Statuscode 0, auch robots-Sperren) und alle externen URLs.
+  - **Genau, nicht ungefähr:** Ein Abruf einer internen URL, die eine Seite sein kann (über Link, Canonical, hreflang, Paginierung, Sitemap, Weiterleitung oder Liste gefunden), reserviert vor dem Start einen Platz. Stellt sich heraus, dass die Antwort nicht zählt, wird der Platz zurückgegeben. Die Zahl der gezählten Seiten überschreitet die Grenze deshalb nie, auch nicht mit vielen Threads.
+  - **Ende:** Ist die Grenze erreicht, werden keine weiteren Seitenkandidaten gestartet. Ressourcen und externe Prüfungen der bereits abgerufenen Seiten werden noch abgearbeitet (im Rahmen von CRAWL-066, CRAWL-156 und CRAWL-157), dann endet der Crawl mit `end_reason = limit_reached` und `completeness = limited` wie bei der Gesamtgrenze.
+- **Eingaben/Konfiguration:** `limits.max_internal_pages` (Ganzzahl; `0` = aus, Standard `0`). Im CLI über `--set limits.max_internal_pages=<n>` bzw. die Konfigurationsdatei (OUT-186); ein eigener Kurzschalter ist nicht Teil dieses Eintrags.
+- **Ausgabe:** neue Manifest-Schlüssel (additiv nach OUT-233): `internal_pages_crawled` (Zahl der gezählten Seiten) und `limit_kind` (`urls`, wenn die Gesamtgrenze den Crawl beendet hat; `internal_pages`, wenn diese Grenze es war; sonst `NULL`). `queue_remaining` (CRAWL-154) nennt die wartenden internen URLs.
+- **Akzeptanzkriterien:**
+  - [ ] Website mit 100 HTML-Seiten, je Seite 5 Bilder und 3 externe Links, Grenze 20, 10 Threads: Der Fixture-Server zählt genau 20 Antworten mit HTML-Inhaltstyp an interne Seiten; `internal_pages_crawled = 20`, `end_reason = limit_reached`, `limit_kind = internal_pages`, `completeness = limited`.
+  - [ ] Im selben Lauf sind die Bilder und die externen Ziele der 20 Seiten abgerufen; keine Ressource und kein externes Ziel einer 21. Seite.
+  - [ ] Eine Kette aus 5 internen Weiterleitungen vor einer Seite verbraucht 1 Platz, nicht 6. Ein verlinktes PDF, ein per `<a>` verlinktes Bild und eine URL mit Statuscode 0 verbrauchen keinen.
+  - [ ] Grenze `0` → Verhalten wie bisher; `limit_kind` ist bei Ende an der Gesamtgrenze `urls`.
+  - [ ] Beide Grenzen gesetzt: Es endet die, die zuerst erreicht ist; `limit_kind` nennt sie.
+  - [ ] Pausieren und Fortsetzen: Die Zählung läuft weiter, insgesamt werden genau 20 Seiten gezählt. Wird die Grenze nach einer Pause erhöht, setzt „Fortsetzen“ den Crawl fort (wie CRAWL-066).
+  - [ ] Listenmodus: Die Grenze gilt für die Listen-URLs ebenso.
+  - [ ] `internal_pages_crawled` entspricht `SELECT count(*) FROM q_urls WHERE is_internal = 1 AND crawled = 1 AND status_code > 0 AND …` mit der Bedingung für HTML und „keine Weiterleitung“; die genaue Abfrage steht als Beispiel in der Beschreibung der Leseschnittstelle.
+- **Testfixture:** `crawl-limits` um eine Website mit Seiten, Bildern, externen Links, Weiterleitungskette und PDF erweitert.
+
+### CRAWL-156 Budget und Tempo für externe Prüfungen (ENTWURF)
+- **Priorität:** P1
+- **Beschreibung:** Externe Ziele werden einmal abgerufen, um ihren Status zu bestimmen (CRAWL-045). Heute gelten dafür dieselben Grenzen und dasselbe Tempo wie für die gecrawlte Website: Ein schnelles Profil für die eigene Website geht mit demselben Tempo auf fremde Server, und auf einer linkstarken Website fressen die externen Prüfungen das Kontingent. Dieser Eintrag gibt den externen Prüfungen ein **eigenes Budget** und ein **eigenes Tempo je fremdem Host**.
+  - **Budget:** eine Obergrenze für die Zahl der geprüften externen URLs je Crawl und eine je fremdem Host. Ist ein Budget erschöpft, werden weitere externe URLs nicht abgerufen; sie bleiben wie bei „Externe Links › Crawlen: aus“ als Zeilen ohne Statuscode erhalten, die Links bleiben gespeichert.
+  - **Tempo:** eine Obergrenze für gleichzeitige externe Anfragen insgesamt, eine je fremdem Host und ein Mindestabstand zwischen zwei Anfragen an denselben fremden Host. Diese Werte gelten zusätzlich zu den allgemeinen Grenzen (CRAWL-112, CRAWL-113); es gilt jeweils die strengere. Die adaptive Drosselung (CRAWL-146) wirkt für fremde Hosts unverändert.
+  - Externe Prüfungen verbrauchen nie die Seitengrenze aus CRAWL-155. Für die Gesamtgrenze (CRAWL-066) ändert sich nichts.
+  - Ein erschöpftes Budget macht den Crawl der eigenen Website nicht unvollständig: `restricted` (CRAWL-154) bleibt davon unberührt.
+- **Eingaben/Konfiguration:** `limits.max_external_urls` und `limits.max_external_urls_per_host` (Ganzzahl; `0` = unbegrenzt, Standard `0`); `speed.external_threads` und `speed.external_max_per_host` (Ganzzahl; `0` = keine eigene Grenze, Standard `0`); `speed.external_delay_ms` (Mindestabstand je fremdem Host in Millisekunden, Standard `0`).
+- **Ausgabe:** Manifest-Schlüssel `external_urls_checked` und `external_urls_skipped` (wegen eines Budgets nicht geprüft).
+- **Akzeptanzkriterien:**
+  - [ ] Website mit Links auf 300 verschiedene externe URLs, verteilt auf 3 fremde Hosts, `max_external_urls = 100`: Die Request-Logs der fremden Hosts enthalten zusammen genau 100 Anfragen (robots.txt-Abrufe nicht mitgezählt); `external_urls_checked = 100`, `external_urls_skipped = 200`; die 200 übrigen stehen ohne Statuscode in der Datei.
+  - [ ] `max_external_urls_per_host = 20` → je fremdem Host höchstens 20 Anfragen.
+  - [ ] `speed.external_max_per_host = 1` bei 10 Threads: Der Fixture-Server eines fremden Hosts sieht nie zwei gleichzeitige Anfragen.
+  - [ ] `speed.external_threads = 4` bei 20 Threads und 10 fremden Hosts: über alle fremden Hosts zusammen nie mehr als 4 gleichzeitige Anfragen (geprüft in simulierter Zeit bzw. über Zähler des Fixture-Servers, keine Wanduhr-Grenze).
+  - [ ] `speed.external_delay_ms = 1000`: Zwischen zwei Anfragen an denselben fremden Host liegen laut simulierter Uhr mindestens 1 000 ms; Anfragen an die gecrawlte Website sind davon nicht gebremst.
+  - [ ] Alle Schlüssel auf Standard → Request-Log und Ergebnis wie ohne diesen Eintrag (Golden unverändert).
+  - [ ] Die Seitengrenze aus CRAWL-155 wird durch externe Prüfungen nicht verbraucht; nach Erreichen der Seitengrenze werden die externen Ziele der bereits abgerufenen Seiten noch im Rahmen des Budgets geprüft.
+  - [ ] Ein erschöpftes Budget setzt `restricted` nicht.
+- **Testfixture:** `crawl-scope-basic` um zwei weitere fremde Hosts und eine Seite mit 300 externen Links erweitert.
+
+### CRAWL-157 Grenzen für Ressourcen (ENTWURF)
+- **Priorität:** P1
+- **Beschreibung:** Ressourcen einer Seite werden abgerufen, um ihren Status und ihre Größe zu kennen. Auf bildreichen Websites sind das ein Vielfaches der Seiten. Dieser Eintrag erlaubt je Ressourcentyp eine Obergrenze für die Zahl der abgerufenen URLs je Crawl. Ist sie erreicht, werden weitere Ressourcen dieses Typs nicht abgerufen; sie bleiben als Zeilen ohne Statuscode erhalten, die Verweise bleiben gespeichert. Ressourcen verbrauchen nie die Seitengrenze aus CRAWL-155.
+- **Eingaben/Konfiguration:** `limits.max_image_urls`, `limits.max_css_urls`, `limits.max_javascript_urls`, `limits.max_media_urls` (Ganzzahl; `0` = unbegrenzt, Standard `0`). Die Zuordnung einer URL zu einem Typ folgt den Schaltern aus CRAWL-039 bis CRAWL-042 (Zuordnung der Linktypen nach CRAWL-038)
+- **Ausgabe:** Manifest-Schlüssel `skipped_images`, `skipped_css`, `skipped_javascript`, `skipped_media`.
+- **Akzeptanzkriterien:**
+  - [ ] Website mit 50 Seiten und 500 verschiedenen Bildern, `max_image_urls = 100`: genau 100 Bild-Anfragen im Request-Log, `skipped_images = 400`; alle 50 Seiten, alle CSS- und JavaScript-Dateien werden abgerufen.
+  - [ ] Dasselbe je Typ für CSS, JavaScript und Medien.
+  - [ ] Ein Bild, das von 100 Seiten eingebunden wird, zählt einmal.
+  - [ ] Grenzen auf Standard → Verhalten wie bisher.
+  - [ ] Eine erschöpfte Ressourcengrenze setzt `restricted` (CRAWL-154) nicht und beendet den Crawl nicht.
+  - [ ] Mit JavaScript-Rendering gilt die Grenze für die Abrufe des Crawlers, nicht für das, was der Browser beim Rendern selbst nachlädt.
+- **Testfixture:** `crawl-limits` (Website mit vielen Bildern, mehreren CSS-, JavaScript- und Mediendateien).
+
 **Offene Punkte dieses Nachtrags:**
 1. Geklärt (Abgleich mit der Cloud-Seite, 14.12.2026): Die Regel des Musterschlüssels entspricht der des bisherigen Crawlers bis auf zwei gewollte Unterschiede – der Host gehört bei OpenSpider zum Schlüssel, und abgewiesene URLs werden als verschiedene URLs gezählt, nicht je Abweisung. Kennungslänge, Vorrangregeln und die Behandlung von Sitemap-URLs sind einstellbar.
 2. Zähler: exakt bis zu einer Obergrenze, darüber gekennzeichnete Untergrenze (so im Entwurf). Die Höhe der Obergrenze ist offen und richtet sich nach CRAWL-129.
 3. Standard „aus“ für Musterdeckel und Fallenwächter (so im Entwurf) – oder soll der Fallenwächter in der App später standardmäßig an sein? Ebenso: Sitemap-URLs standardmäßig mitdeckeln (so im Entwurf) oder ausnehmen?
-4. Welche Grenzen heute schon einen Crawl beenden und welche nur URLs auslassen, ist am Code zu prüfen; danach richtet sich, ob zu `end_reason = limit_reached` ein Schlüssel für die auslösende Grenze nötig ist.
+4. Welche Grenze den Crawl beendet hat, nennt `limit_kind` (CRAWL-155). Welche der übrigen Grenzen heute nur URLs auslassen, ist am Code zu prüfen.
 5. Das dynamische Seitenlimit des bisherigen Crawlers ist nicht Teil dieses Nachtrags: Die Cloud-Seite rechnet die Zahl selbst und gibt sie als feste Grenze mit.
-6. Die Gesamtgrenze (CRAWL-066, `--max-urls`) zählt alle bearbeiteten URLs zusammen: interne Seiten, Ressourcen, Weiterleitungen und geprüfte externe Ziele, nach einem Test vom 14.12.2026 auch Zeilen ohne HTTP-Antwort. Für Kontingente „N eigene Seiten“ ist das zu knapp. Wunsch der Cloud-Seite (14.12.2026), noch nicht als Eintrag ausgearbeitet und nicht entschieden: (a) eine Grenze, die nur interne HTML-Seiten zählt – Weiterleitungen, Ressourcen und Zeilen ohne HTTP-Antwort verbrauchen sie nicht; (b) Prüfungen externer Ziele getrennt begrenzt (Gesamtzahl je Crawl, Zahl je fremdem Host) und mit eigenem, vom Profil der gecrawlten Website unabhängigem Tempo je fremdem Host; (c) Ressourcen getrennt begrenzbar, mindestens Bilder. Zu (b) ist am Code zu prüfen, wie Geschwindigkeitsgrenze und Drosselung heute für fremde Hosts gelten. Übergangsweg ohne Neubau: externe Ziele nicht abrufen (CRAWL-045 aus); die Links bleiben in `q_links`, und der Leser prüft sie selbst.
+6. Getrennte Grenzen (CRAWL-155 bis 157, Nutzerentscheidung 14.12.2026: als Entwurf ausarbeiten): Die Gesamtgrenze zählt alle Abrufe zusammen, für Kontingente „N eigene Seiten“ ist das zu knapp. Offen darin: (a) Zählen interne Fehlerseiten mit HTML-Antwort (4xx, 5xx) gegen die Seitengrenze (so im Entwurf) oder nur 2xx? (b) Soll `urls_crawled` im Manifest weiter alle bearbeiteten Zeilen zählen, auch die ohne HTTP-Antwort (so am 14.12.2026 beobachtet)? Laut Code gibt eine robots-Sperre ihre Reservierung an der Gesamtgrenze zurück; ob das für alle Zeilen ohne Antwort gilt, ist zu prüfen. (c) Vorgabewerte für das Docker-Image bzw. ein Server-Profil. (d) Gegen Ende der Seitengrenze laufen nur noch so viele Seitenabrufe gleichzeitig, wie Plätze frei sind; das ist gewollt, kostet aber Tempo auf den letzten Seiten.
