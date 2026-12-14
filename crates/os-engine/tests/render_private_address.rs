@@ -178,3 +178,133 @@ async fn requires_chromium_scope_per_page_in_mixed_crawls() {
         );
     }
 }
+
+// --- Nacharbeit F2: the case from the integration probe with the target protection (S1c). --------
+
+/// Wraps the real renderer; `pre_addendum` withholds the engine's address, which is exactly the
+/// path before the addendum (replayed engine response) and serves as the comparison run.
+struct Recording {
+    inner: os_render::Renderer,
+    pre_addendum: bool,
+    seen: Mutex<Vec<(String, Result<String, String>)>>,
+}
+impl os_engine::Renderer for Recording {
+    fn render<'a>(
+        &'a self,
+        url: &'a str,
+        opts: &'a RenderOpts,
+    ) -> Pin<Box<dyn Future<Output = Result<RenderedPage, RenderError>> + Send + 'a>> {
+        Box::pin(async move {
+            let mut opts = opts.clone();
+            assert_eq!(
+                opts.main_response_address,
+                Some("127.0.0.1".parse().unwrap()),
+                "{url}"
+            );
+            if self.pre_addendum {
+                opts.main_response_address = None;
+            }
+            let rendered = self.inner.render(url, &opts).await;
+            self.seen.lock().unwrap().push((
+                url.into(),
+                rendered
+                    .as_ref()
+                    .map(|r| r.dom_html.clone())
+                    .map_err(ToString::to_string),
+            ));
+            rendered
+        })
+    }
+}
+
+/// Crawls the HTTPS page `/tls.html` with JavaScript rendering. The engine's fetch accepts the
+/// certificate either through the test CA (`extra_root_certs`, as in the S1c probe) or through the
+/// product setting "ignore certificate errors"; the browser trusts neither.
+async fn crawl_tls(
+    ignore_certificate_errors: bool,
+    pre_addendum: bool,
+) -> Vec<(String, Result<String, String>)> {
+    let site = os_testsite::TestSite::start("render-private-address")
+        .await
+        .unwrap();
+    let mut c = cfg(&site);
+    c.limits.max_depth = Some(0);
+    let inner = os_render::Renderer::launch(os_render::LaunchOpts {
+        host_resolver_rules: vec!["MAP *.test 127.0.0.1".into()],
+        ..Default::default()
+    })
+    .await
+    .expect("requires_chromium: install Chrome or set OPENSPIDER_CHROMIUM");
+    let renderer = Arc::new(Recording {
+        inner,
+        pre_addendum,
+        seen: Mutex::new(Vec::new()),
+    });
+    let mut deps = test_deps();
+    deps.renderer = Some(renderer.clone());
+    let fetcher = if ignore_certificate_errors {
+        c.http.ignore_certificate_errors = true;
+        let fetch_cfg =
+            os_fetch::FetchConfig::from_crawl_config(&c, &*deps.secrets, deps.clock.clone())
+                .unwrap();
+        assert!(fetch_cfg.extra_root_certs.is_empty());
+        Arc::new(os_fetch::HttpFetcher::new(fetch_cfg).unwrap())
+    } else {
+        site_fetcher(&site, &c, &deps)
+    };
+    let dir = tempfile::tempdir().unwrap();
+    os_engine::start_crawl(
+        fetcher,
+        os_engine::CrawlRequest {
+            config: c,
+            source: os_engine::CrawlSource::Spider {
+                start_url: format!("https://site.test:{}/tls.html", site.port()),
+            },
+            file: dir.path().join("f2-tls.ospider"),
+            project: "test".into(),
+            name: "f2-tls".into(),
+        },
+        deps,
+    )
+    .await
+    .unwrap()
+    .wait()
+    .await
+    .unwrap();
+    renderer.inner.close().await;
+    let seen = renderer.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(
+        count(&site.requests(), "site.test", "/tls.html"),
+        1,
+        "only the engine reaches the page"
+    );
+    seen
+}
+
+// Criterion (Nacharbeit): an HTTPS intranet page whose certificate only the engine's fetch accepts,
+// crawled with JavaScript rendering. Before the addendum it was rendered from the replayed engine
+// response. With the addendum alone, rendering failed with ERR_CERT_AUTHORITY_INVALID. Now the
+// browser's failed load falls back to the engine response: the page renders, and the rendered
+// document is the same as on the pre-addendum path.
+// spec: CRAWL-078
+#[tokio::test]
+async fn requires_chromium_https_intranet_page_renders_as_before_the_addendum() {
+    let _guard = BROWSER.lock().await;
+    for ignore_certificate_errors in [false, true] {
+        let before = crawl_tls(ignore_certificate_errors, true).await;
+        let after = crawl_tls(ignore_certificate_errors, false).await;
+        let before = before[0].1.as_ref().expect("pre-addendum path renders");
+        let after = after[0].1.as_ref().unwrap_or_else(|e| {
+            panic!("ignore_certificate_errors={ignore_certificate_errors}: {e}")
+        });
+        assert!(
+            after.contains("<p id=\"probe\">tls-page script=ran</p>"),
+            "{after}"
+        );
+        assert_eq!(
+            before, after,
+            "ignore_certificate_errors={ignore_certificate_errors}"
+        );
+    }
+}

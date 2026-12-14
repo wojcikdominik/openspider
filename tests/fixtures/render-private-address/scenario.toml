@@ -69,3 +69,45 @@ content_type = "text/plain"
 body = "ok"
 [route.headers]
 Access-Control-Allow-Origin = "*"
+
+# Nacharbeit F2: Seiten, deren Hauptdokument der Browser nicht so bekommt wie die Engine.
+# Die Engine (erster Abruf) erhält 200; der Browser (zweiter Abruf) erhält einen anderen Status.
+# `tls.html` wird über HTTPS gerendert; dem Zertifikat der Test-CA vertraut nur der Abruf.
+[[route]]
+path = "/tls.html"
+requires_chromium = true
+
+[[route]]
+path = "/status-503.html"
+sequence = [200, 503]
+content_type = "text/html"
+body = '<!doctype html><html><head><link rel="icon" href="data:,"><title>raw</title></head><body><p id="probe">status-page</p><script>document.title = "rendered";</script></body></html>'
+requires_chromium = true
+
+[[route]]
+path = "/status-302.html"
+sequence = [200, 302]
+location = "/elsewhere.html"
+content_type = "text/html"
+body = '<!doctype html><html><head><link rel="icon" href="data:,"><title>raw</title></head><body><p id="probe">status-page</p><script>document.title = "rendered";</script></body></html>'
+requires_chromium = true
+
+[[route]]
+path = "/status-401.html"
+sequence = [200, 401]
+content_type = "text/html"
+body = '<!doctype html><html><head><link rel="icon" href="data:,"><title>raw</title></head><body><p id="probe">status-page</p><script>document.title = "rendered";</script></body></html>'
+requires_chromium = true
+[route.headers]
+WWW-Authenticate = 'Digest realm="f2", nonce="f2nonce", qop="auth"'
+
+[[route]]
+path = "/elsewhere.html"
+content_type = "text/html"
+body = '<!doctype html><html><head><link rel="icon" href="data:,"><title>elsewhere</title></head><body>elsewhere</body></html>'
+
+# Antwortet nie: Der Browser bekommt sein Hauptdokument nicht rechtzeitig.
+[[route]]
+path = "/hang.html"
+hang = true
+requires_chromium = true
