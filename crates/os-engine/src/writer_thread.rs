@@ -1005,6 +1005,7 @@ mod tests {
             batch.pages[0].html = Some(os_model::PageHtml {
                 encoding: None,
                 body: vec![b'x'; (bytes - overhead) as usize],
+                truncated: false,
             });
             assert_eq!(estimate_bytes(&batch), bytes);
             batch
@@ -1074,6 +1075,7 @@ mod tests {
             batch.pages[0].html = Some(os_model::PageHtml {
                 encoding: None,
                 body: vec![b'x'; (bytes - overhead) as usize],
+                truncated: false,
             });
             assert_eq!(estimate_bytes(&batch), bytes);
             batch

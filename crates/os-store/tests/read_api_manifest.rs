@@ -234,6 +234,7 @@ fn analysis_state_maps_the_internal_states() {
 }
 
 // spec: OUT-233
+// spec: OUT-276
 #[test]
 fn migrated_files_have_a_complete_manifest_and_unknown_values_are_null() {
     for fixture in ["schema-v1.ospider", "schema-v2.ospider"] {
@@ -269,6 +270,16 @@ fn migrated_files_have_a_complete_manifest_and_unknown_values_are_null() {
             "{fixture}: aus der Konfiguration abgeleitet"
         );
         assert!(get(&m, "user_agent").is_some(), "{fixture}");
+        // spec: OUT-276 – die neuen Schlüssel einer migrierten Datei einer älteren Version: Schalter unbekannt (NULL);
+        // die Start-URL `https://site.test/` hat in der Fixture keine Zeile, also ebenfalls NULL.
+        for key in [
+            "html_stored",
+            "response_headers_stored",
+            "start_url_status_code",
+            "start_url_status",
+        ] {
+            assert_eq!(get(&m, key), None, "{fixture}: {key}");
+        }
     }
 }
 

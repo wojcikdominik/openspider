@@ -113,12 +113,20 @@ jobs:
       # M2-F02 (OUT-233/OUT-234): stabile Leseschnittstelle der Crawl-Datei. Der Beispielleser scripts/ci/read_api_smoke.py
       # benutzt nur Python-sqlite3 (mode=ro, ohne OpenSpider-Code): abgeschlossene Datei, Datei neben einem laufenden Crawl,
       # unbekannte Version der Leseschnittstelle. Der Test crawlt out-basic-site/out-queue und ruft den Leser auf.
+      # OUT-276 (S2): Lesesichten für Quelltext und Antwort-Header. Der Beispielleser dekomprimiert die zstd-Frames mit
+      # compression.zstd aus der Standardbibliothek von Python 3.14 (kein zusätzliches Paket); OPENSPIDER_REQUIRE_ZSTD
+      # macht eine fehlende zstd-Bibliothek zum Fehler statt zum Hinweis.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.14'
+
       - name: read-api-smoke (Python sqlite3, ohne OpenSpider-Code)
         env:
           OPENSPIDER_REQUIRE_PYTHON: "1"
+          OPENSPIDER_REQUIRE_ZSTD: "1"
         run: |
           python3 --version
-          cargo test -p os-cli --test read_api_export --locked -- --nocapture
+          cargo test -p os-cli --test read_api_export --test read_views_out276 --locked -- --nocapture
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

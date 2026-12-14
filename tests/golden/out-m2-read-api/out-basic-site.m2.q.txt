@@ -7,6 +7,7 @@ crawl_id|<ID>
 end_reason|queue_empty
 ended_at|<TS>
 format|ospider
+html_stored|0
 last_writer_version|<VERSION>
 list_source|NULL
 manifest_version|1
@@ -15,8 +16,11 @@ name|site.test
 openspider_version|<VERSION>
 project|Default
 read_api_version|1
-schema_version|6
+response_headers_stored|1
+schema_version|7
 start_url|http://site.test/
+start_url_status|OK
+start_url_status_code|200
 started_at|<TS>
 state|Completed
 urls_crawled|21
@@ -203,3 +207,15 @@ q_columns|view|TEXT|Name der Sicht.
 q_columns|column|TEXT|Name der Spalte.
 q_columns|type|TEXT|Typ der Spalte: INTEGER, REAL oder TEXT.
 q_columns|description|TEXT|Bedeutung der Spalte in einem Satz.
+q_page_html|url_id|INTEGER|url_id der URL wie in q_urls.
+q_page_html|address|TEXT|Adresse der URL wie in q_urls.
+q_page_html|encoding|TEXT|Zeichensatz, mit dem OpenSpider die Seite gelesen hat (WHATWG-Name, z. B. UTF-8, windows-1252); nur ein Vergleichswert.
+q_page_html|compression|TEXT|Kompression von body: zstd (ein abgeschlossener Standard-zstd-Frame ohne Wörterbuch) oder none.
+q_page_html|body_bytes|INTEGER|Länge des unkomprimierten Bodys in Byte; NULL für Quelltexte einer älteren Version.
+q_page_html|truncated|INTEGER|1 = der Body wurde an der Grenze Max. Seitengröße abgeschnitten, 0 = vollständig; NULL für ältere Zeilen.
+q_page_html|body|BLOB|Response-Body nach Aufheben der Transportkodierung (roher Quelltext), komprimiert wie in compression angegeben.
+q_response_headers|url_id|INTEGER|url_id der URL, die den Header geliefert hat.
+q_response_headers|address|TEXT|Adresse der URL wie in q_urls.
+q_response_headers|position|INTEGER|Position je URL, eindeutig und aufsteigend, mit möglichen Lücken; festgelegt nur zwischen Zeilen gleichen Namens.
+q_response_headers|name|TEXT|Name des Antwort-Headers in Kleinbuchstaben.
+q_response_headers|value|TEXT|Wert als UTF-8-Text; geheime Header stehen als <redacted>, set-cookie und set-cookie2 fehlen.

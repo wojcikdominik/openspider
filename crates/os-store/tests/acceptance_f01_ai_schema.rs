@@ -134,11 +134,12 @@ fn fresh(dir: &Path) -> PathBuf {
 // Schemaversion 6 mit allen KI-Tabellen in einer neuen Crawl-Datei.
 #[test]
 fn fresh_file_has_schema_6_and_all_ai_tables() {
-    assert_eq!(SCHEMA_VERSION, 6);
+    // S2 (06 OUT-276): Schema 7 ergänzt die Lesesichten; die KI-Tabellen aus Schema 6 bleiben.
+    assert_eq!(SCHEMA_VERSION, 7);
     let dir = tempfile::tempdir().unwrap();
     let path = fresh(dir.path());
     let f = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
-    assert_eq!(user_version(f.conn()), 6);
+    assert_eq!(user_version(f.conn()), 7);
     let names = tables(f.conn());
     for t in AI_TABLES {
         assert!(names.iter().any(|n| n == t), "Tabelle {t} fehlt");
@@ -168,9 +169,10 @@ fn v5_archive_migrates_to_v6_without_losing_data() {
         "Fixture enthält Daten"
     );
 
+    // S2 (06 OUT-276): Die Migration führt bis zum aktuellen Schema 7 (v5 → v6 → v7).
     let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
-    assert_eq!(user_version(f.conn()), 6);
-    assert_eq!(f.get_meta("schema_version").unwrap().as_deref(), Some("6"));
+    assert_eq!(user_version(f.conn()), 7);
+    assert_eq!(f.get_meta("schema_version").unwrap().as_deref(), Some("7"));
     assert_eq!(
         f.get_meta("crawl_id").unwrap().as_deref(),
         Some("0199aaaa-0000-7000-8000-000000000001")
@@ -218,7 +220,7 @@ fn v5_archive_migrates_to_v6_without_losing_data() {
 
     // Zweites Öffnen migriert nicht erneut.
     let again = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
-    assert_eq!(user_version(again.conn()), 6);
+    assert_eq!(user_version(again.conn()), 7);
 }
 
 // spec: AI-013
