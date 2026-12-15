@@ -38,6 +38,29 @@ impl ProtectedFetcher {
         })
     }
 
+    /// Testschnittstelle (06 OUT-275 „Testfixture“): wie [`ProtectedFetcher::new`], dazu das Testnetz des gemeinsamen
+    /// Schutzes (eingespeiste Namensauflösung, Zähler der Verbindungsversuche, „Loopback gilt als öffentlich“). Nur
+    /// über diesen Konstruktor aus Rust erreichbar; kein Schalter, keine Umgebungsvariable, kein Konfigurationsschlüssel.
+    ///
+    /// # Errors
+    /// Ungültige Abruf- oder Host-Auflösungskonfiguration.
+    pub fn with_test_network(
+        cfg: FetchConfig,
+        policy: DomainPolicy,
+        allow_private: bool,
+        test: os_fetch::guard::TestNetwork,
+    ) -> Result<Self, String> {
+        let inner = os_fetch::HttpFetcher::new(cfg).map_err(|e| e.to_string())?;
+        Ok(Self {
+            inner: os_fetch::guard::ProtectedFetcher::with_test_network(
+                inner,
+                guard_rule(policy, allow_private),
+                test,
+            )
+            .map_err(|e| e.to_string())?,
+        })
+    }
+
     #[cfg(test)]
     async fn addresses(
         &self,
@@ -72,6 +95,10 @@ impl Fetch for ProtectedFetcher {
 
     fn target_protection(&self) -> TargetProtection {
         self.inner.target_protection()
+    }
+
+    fn target_guard(&self) -> Option<Arc<os_fetch::guard::TargetGuard>> {
+        self.inner.target_guard()
     }
 
     fn target_denial<'a>(
@@ -110,6 +137,44 @@ mod tests {
                 .unwrap();
         ProtectedFetcher::new(config, DomainPolicy::new(&[], allow_private), allow_private).unwrap()
     }
+    // spec: OUT-275
+    // spec: AGENT-020
+    // Testschnittstelle (S1e): Der MCP-Abrufer mit Testnetz meldet denselben Schutz wie ohne, löst über das Testnetz auf
+    // und lässt nur die als öffentlich eingestufte Loopback-Adresse zu; `::1` bleibt privat.
+    #[tokio::test]
+    async fn the_test_network_constructor_uses_the_shared_guard() {
+        let test = os_fetch::guard::TestNetwork::new();
+        test.treat_as_public(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        test.answer("public.test", ["127.0.0.1".parse().unwrap()]);
+        test.answer("intern.test", ["::1".parse().unwrap()]);
+        let config = FetchConfig::from_crawl_config(
+            &CrawlConfig::default(),
+            &MemorySecretStore::new(),
+            Arc::new(SystemClock),
+        )
+        .unwrap();
+        let guard = ProtectedFetcher::with_test_network(
+            config,
+            DomainPolicy::default(),
+            false,
+            test.clone(),
+        )
+        .unwrap();
+        assert!(guard.target_protection().blocks_private_targets());
+        let public = guard
+            .addresses(&request("http://public.test:8080/", FetchPurpose::Page))
+            .await
+            .unwrap();
+        assert_eq!(public, vec!["127.0.0.1:8080".parse().unwrap()]);
+        let (reason, _) = guard
+            .addresses(&request("http://intern.test:8080/", FetchPurpose::Page))
+            .await
+            .unwrap_err();
+        assert_eq!(reason, NoResponseReason::BlockedPrivateTarget);
+        assert_eq!(test.lookups(), 2);
+        assert_eq!(test.connection_attempts(), 0);
+    }
+
     // spec: AGENT-020
     // spec: OUT-275
     // Der Zwischenspeicher der geprüften Antworten (Schlüssel Host und Port, höchstens 2 s nach der Uhr der

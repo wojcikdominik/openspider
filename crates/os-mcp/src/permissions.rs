@@ -238,6 +238,15 @@ impl DomainPolicy {
         self.allow_private
     }
 
+    /// Dieselben Regeln mit Zielschutz, unabhängig von `allow_private_targets` (06 OUT-275, Klärung 7): So setzt MCP
+    /// einen mit `block` begonnenen Crawl fort.
+    pub fn protecting_private_targets(&self) -> Self {
+        DomainPolicy {
+            allow_private: false,
+            ..self.clone()
+        }
+    }
+
     /// Ist eine Domain-Liste gesetzt?
     pub fn is_restricted(&self) -> bool {
         self.restricted

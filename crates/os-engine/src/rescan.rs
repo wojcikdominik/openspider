@@ -14,6 +14,10 @@
 //! Beide Aktionen machen die Crawl-Analyse **veraltet** (`analysis_stale = 1`, `analysis_state = stale`); sie
 //! startet nicht von selbst (CRAWL-131, CRAWL-141 Punkt 6). Sie verlangen, dass kein Prozess den Crawl gerade
 //! abarbeitet.
+//!
+//! Neu crawlen ist ein Lauf im Sinn des Zielschutzes (06 OUT-275): Ein mit `block` begonnener Crawl wird nur mit einem
+//! Abrufer neu gecrawlt, der Schutz mit `block` meldet, und `private_targets`/`private_targets_exceptions` werden wie beim
+//! Fortsetzen fortgeführt.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -65,9 +69,12 @@ fn prepare_recrawl(
     path: &Path,
     urls: &[UrlId],
     deps: &EngineDeps,
+    run: os_store::meta::RunProtection,
 ) -> Result<RecrawlPrep, EngineError> {
     let file = CrawlFile::open(path, OpenMode::ReadWrite)?;
     ensure_not_running(&file, deps)?;
+    // OUT-275 (Klärung 7): ein mit `block` begonnener Crawl nur mit geschütztem Abrufer, vor jeder Änderung.
+    crate::lifecycle::ensure_protection(&file, run)?;
     let meta = file.meta()?;
     let mut cfg = file.config()?;
     cfg.mode = meta.mode;
@@ -150,6 +157,12 @@ fn prepare_recrawl(
             });
         }
     }
+    // OUT-275 (Klärung 8): Neu crawlen ist ein Lauf; der Zielschutz wird über alle Läufe fortgeführt.
+    if !items.is_empty() {
+        for (key, value) in file.protection_after_run(run)? {
+            file.set_meta(&key, &value)?;
+        }
+    }
     Ok(RecrawlPrep {
         cfg: Arc::new(cfg),
         rules,
@@ -171,9 +184,10 @@ pub async fn recrawl_urls<F: Fetch>(
     if urls.is_empty() {
         return Ok(());
     }
+    let run = crate::lifecycle::run_protection(fetcher.target_protection());
     let prep = {
         let (path, ids, deps) = (file.to_path_buf(), urls.to_vec(), deps.clone());
-        tokio::task::spawn_blocking(move || prepare_recrawl(&path, &ids, &deps))
+        tokio::task::spawn_blocking(move || prepare_recrawl(&path, &ids, &deps, run))
             .await
             .map_err(|e| EngineError::Join(e.to_string()))??
     };

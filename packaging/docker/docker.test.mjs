@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { cell, column, mcpRequests, mcpSummary, normalizeText, parseArgs, parseCsv, summaryTable, testsitePort, versionMatches } from './smoke.mjs';
+import { ALLOW_PRIVATE_TARGETS, BLOCKED_PRIVATE_TARGET, blockedByDefault, cell, column, mcpRequests, mcpSummary, normalizeText, parseArgs, parseCsv, requestTotal, summaryTable, testsitePort, versionMatches } from './smoke.mjs';
 import { checkAttestations, readLayout, sameImage } from './oci.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -325,6 +325,72 @@ test('MCP-Auswertung: Servername und Werkzeuge aus initialize und tools/list', (
   ]);
   assert.deepEqual(summary, { server: 'openspider', tools: ['list_crawls', 'query_urls'] });
   assert.throws(() => mcpSummary([{ id: 1, error: {} }, { id: 2, result: { tools: [] } }]), /initialize ohne Ergebnis/);
+});
+
+// Argumentlisten aller `run('docker', [...])`-Aufrufe in smoke.mjs (Text zwischen den eckigen Klammern).
+function dockerRuns(text) {
+  const runs = [];
+  const marker = "run('docker', [";
+  for (let at = text.indexOf(marker); at >= 0; at = text.indexOf(marker, at + 1)) {
+    let depth = 0;
+    let end = at + marker.length - 1;
+    for (; end < text.length; end += 1) {
+      if (text[end] === '[') depth += 1;
+      else if (text[end] === ']' && --depth === 0) break;
+    }
+    runs.push(text.slice(at + marker.length, end));
+  }
+  return runs;
+}
+
+// spec: OUT-274
+// spec: OUT-275
+test('Zielschutz: Das Image setzt OPENSPIDER_PRIVATE_TARGETS=block als Vorgabe, nur über ENV', () => {
+  const runtime = stages(dockerfile()).at(-1);
+  const env = runtime.steps.filter(s => s.keyword === 'ENV');
+  assert.equal(env.length, 1);
+  assert.match(env[0].text, /(?:^ENV |\s)OPENSPIDER_PRIVATE_TARGETS=block(?:\s|$)/);
+  // Keine zweite Quelle, die die Vorgabe abschwächt (ARG, Einstiegspunkt, Starter).
+  for (const step of instructions(dockerfile()).filter(s => s.keyword !== 'ENV')) assert.doesNotMatch(step.text, /PRIVATE_TARGETS/, step.text);
+  assert.doesNotMatch(read('packaging/docker/openspider-chromium'), /PRIVATE_TARGETS/);
+  assert.deepEqual(ALLOW_PRIVATE_TARGETS, ['-e', 'OPENSPIDER_PRIVATE_TARGETS=allow']);
+});
+
+// spec: OUT-274
+// spec: OUT-275
+test('Smoke: Crawls gegen os-testsite auf Loopback setzen allow ausdrücklich; ein Fall prüft die Vorgabe des Images', () => {
+  const text = read('packaging/docker/smoke.mjs');
+  const crawls = dockerRuns(text).filter(args => args.includes("'--crawl'"));
+  assert.ok(crawls.length >= 5, `${crawls.length} Crawl-Aufrufe`);
+  const withoutAllow = crawls.filter(args => !args.includes('...ALLOW_PRIVATE_TARGETS'));
+  // Einziger Aufruf ohne feste Freigabe: der Fall „Vorgabe des Images“, der seine Umgebung je Lauf übergibt.
+  assert.equal(withoutAllow.length, 1, withoutAllow.join('\n---\n'));
+  assert.match(withoutAllow[0], /^'run', '--rm', \.\.\.extra, /);
+  const check = text.split("await check('Zielschutz: Vorgabe block, Abschalten nur mit OPENSPIDER_PRIVATE_TARGETS=allow'")[1]?.split('\n  });\n')[0];
+  assert.ok(check, 'Smoke-Fall zur Vorgabe des Zielschutzes fehlt');
+  assert.match(check, /startTestsite\(testsite, 'out-basic-site', \['--log-requests'\]\)/);
+  assert.match(check, /crawl\('protect-default', \[\]\)/, 'ohne Angabe');
+  assert.match(check, /crawl\('protect-flag', \[\], \['--private-targets', 'allow'\]\)/, 'nur der Schalter');
+  assert.match(check, /crawl\('protect-allow', ALLOW_PRIVATE_TARGETS\)/, 'mit der Variable');
+  assert.match(check, /stderr\.includes\('OPENSPIDER_PRIVATE_TARGETS=allow'\)/, 'Hinweis nennt die Variable');
+  // MCP über STDIO bleibt unter der Vorgabe (keine Freigabe in den MCP-Aufrufen).
+  assert.doesNotMatch(text.split('const mcpBase = ')[1].split(';')[0], /PRIVATE_TARGETS/);
+});
+
+// spec: OUT-274
+// spec: OUT-275
+test('Smoke-Hilfen: Request-Zähler von os-testsite und Bewertung der Vorgabe des Zielschutzes', () => {
+  assert.equal(requestTotal('{"total":0,"paths":{}}'), 0);
+  assert.equal(requestTotal('{"total":3,"paths":{"/":3}}'), 3);
+  assert.throws(() => requestTotal('{"paths":{}}'), /ohne Gesamtzahl/);
+  const start = 'http://127.0.0.1:41234/';
+  const header = ['Address', 'Content', 'Status Code', 'Status'];
+  const blocked = [header, [start, '', '0', BLOCKED_PRIVATE_TARGET]];
+  assert.deepEqual(blockedByDefault(blocked, start, 0), []);
+  assert.match(blockedByDefault(blocked, start, 1).join(), /zählt 1 Requests/);
+  assert.match(blockedByDefault([header, [start, 'text/html', '200', 'OK']], start, 0).join(), /200 OK statt 0 Blocked \(private target\)/);
+  assert.match(blockedByDefault([header, [start, '', '0', BLOCKED_PRIVATE_TARGET], [`${start}about.html`, '', '0', BLOCKED_PRIVATE_TARGET]], start, 0).join(), /URLs im Export/);
+  assert.match(blockedByDefault([header], start, 0).join(), /keine statt nur/);
 });
 
 // OCI-Layout-Fixture wie aus `docker buildx build --output type=oci` mit SBOM und Provenance.

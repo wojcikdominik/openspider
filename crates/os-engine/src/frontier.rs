@@ -800,6 +800,13 @@ impl Core {
             Some(NotCrawledReason::UrlLimit) => {
                 if let Some(counter) = url_limit_counter(&self.limits, c.norm) {
                     batch.counters.push((counter.into(), 1));
+                    // CRAWL-154: Der Grund `url_limit` fasst drei Grenzen zusammen; welche es war, hält das Flag fest
+                    // (die Manifest-Zähler lesen es, ohne die Regeln erneut anzuwenden).
+                    batch.url_flags.push((
+                        id,
+                        os_model::ext::FLAG_URL_LIMIT.to_string(),
+                        Some(url_limit_kind(counter).to_string()),
+                    ));
                 }
             }
             _ => {}
@@ -983,6 +990,15 @@ fn url_limit_counter(limits: &os_model::LimitsConfig, norm: &NormUrl) -> Option<
         Some("skipped_url_length")
     } else {
         None
+    }
+}
+
+/// Wert des Flags [`os_model::ext::FLAG_URL_LIMIT`] zum Zähler aus [`url_limit_counter`] (CRAWL-154).
+fn url_limit_kind(counter: &str) -> &'static str {
+    match counter {
+        "skipped_folder_depth" => os_model::ext::URL_LIMIT_FOLDER_DEPTH,
+        "skipped_query_params" => os_model::ext::URL_LIMIT_QUERY_PARAMS,
+        _ => os_model::ext::URL_LIMIT_URL_LENGTH,
     }
 }
 

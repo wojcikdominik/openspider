@@ -1,0 +1,38 @@
+# Szenario crawl-limits/linkdeckel (CRAWL-074, CRAWL-154): / verlinkt nur /viele; /viele hat fünf Links. Mit
+# „Max. Links pro URL“ 3 verwirft der Crawl auf /viele zwei Links.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"/viele\">/viele</a></body></html>"
+
+[[route]]
+path = "/viele"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Viele</title></head><body><h1>Viele</h1><a href=\"/v1\">/v1</a><a href=\"/v2\">/v2</a><a href=\"/v3\">/v3</a><a href=\"/v4\">/v4</a><a href=\"/v5\">/v5</a></body></html>"
+
+[[route]]
+path = "/v1"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>V1</title></head><body><h1>V1</h1></body></html>"
+
+[[route]]
+path = "/v2"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>V2</title></head><body><h1>V2</h1></body></html>"
+
+[[route]]
+path = "/v3"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>V3</title></head><body><h1>V3</h1></body></html>"
+
+[[route]]
+path = "/v4"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>V4</title></head><body><h1>V4</h1></body></html>"
+
+[[route]]
+path = "/v5"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>V5</title></head><body><h1>V5</h1></body></html>"
+

@@ -84,6 +84,10 @@ impl<F: Fetch> Fetch for PrimedFetch<F> {
         self.inner.target_protection()
     }
 
+    fn target_guard(&self) -> Option<std::sync::Arc<os_fetch::guard::TargetGuard>> {
+        self.inner.target_guard()
+    }
+
     fn target_denial<'a>(
         &'a self,
         url: &'a url::Url,

@@ -51,8 +51,8 @@ test('R04 dry runs before beta.1 use the same versions as set-version', () => {
 
 // spec: OUT-255
 test('every archived schema seed matches its folder, including v5 as migration source', () => {
-  assert.equal(currentSchemaVersion(), 7);
-  for (const schema of [5, 6, 7]) {
+  assert.equal(currentSchemaVersion(), 9);
+  for (const schema of [5, 6, 7, 8, 9]) {
     const copies = seedCopies(schema);
     assert.equal(copies['crawl.ospider'], `schema-v${schema}/crawl.ospider`);
     const db = new DatabaseSync(join(import.meta.dirname, '..', copies['crawl.ospider']), { readOnly: true });

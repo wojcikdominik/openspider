@@ -14,9 +14,20 @@ use os_engine::{CrawlHandle, EngineDeps};
 use os_model::{CrawlConfig, CrawlState};
 use std::{path::PathBuf, sync::Arc};
 
+/// Hinweis der App, wenn ein mit Zielschutz und Positivliste begonnener Crawl weitergeführt werden soll (06 OUT-275,
+/// Klärung 7).
+pub const ERR_CRAWL_PRIVATE_TARGETS: &str = "err-crawl-private-targets";
+
+/// Fehler „mit Zielschutz und Positivliste begonnen“ (`err-crawl-private-targets`); auch der Rückfall der Engine
+/// ([`os_engine::EngineError::PrivateTargetsRequired`]) meldet ihn.
+pub fn private_targets_error() -> CmdError {
+    CmdError::new(ErrorCode::Permission, ERR_CRAWL_PRIVATE_TARGETS)
+}
+
 pub fn engine_error(e: os_engine::EngineError) -> CmdError {
     match e {
         os_engine::EngineError::Store(e) => crate::runtime::error::store_error(&e),
+        os_engine::EngineError::PrivateTargetsRequired => private_targets_error(),
         os_engine::EngineError::Cancelled => CmdError::new(ErrorCode::Cancelled, "err-cancelled"),
         os_engine::EngineError::NotImplemented(owner) => CmdError::unsupported("crawl", owner),
         other => CmdError::new(ErrorCode::InvalidInput, "err-crawl").with_detail(other.to_string()),
@@ -426,6 +437,9 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
     if app.ops().running() > 0 {
         return Err(super::busy());
     }
+    // OUT-275 (Klärung 7): a crawl begun with `block` resumes protected (same protection as the app's MCP server, no
+    // allow list); one begun with `block` and an allow list is rejected before anything changes.
+    let continuation = super::protection::continuation(app, &s).await?;
     // A background WAL merge must not compete with the resumed writer (CRAWL-126).
     super::merge::cancel(app, &s.key).await;
     let cfg = app
@@ -444,7 +458,6 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
             },
         )
         .await?;
-    let runtime = app.handle();
     let saved = app
         .ext::<CrawlNetworks>()
         .0
@@ -452,8 +465,11 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
         .unwrap_or_else(|p| p.into_inner())
         .get(&s.key)
         .cloned();
-    let fetch = match saved {
-        Some((network, password)) => {
+    let fetch = match (continuation, saved) {
+        (super::protection::Continuation::Protected, _) => {
+            ResumeFetch::Protected(super::protection::ui_fetcher(app, &cfg).await?)
+        }
+        (_, Some((network, password))) => {
             let mut config = os_fetch::FetchConfig::from_crawl_config(
                 &cfg,
                 app.config().secrets.as_ref(),
@@ -462,12 +478,12 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
             .map_err(|e| internal("resume fetch config", e.to_string()))?
             .with_network(&network);
             config.proxy_password = password;
-            Arc::new(
+            ResumeFetch::Plain(Arc::new(
                 os_fetch::HttpFetcher::new(config)
                     .map_err(|e| internal("resume fetcher", e.to_string()))?,
-            )
+            ))
         }
-        None => fetcher(app, &cfg)?,
+        (_, None) => ResumeFetch::Plain(fetcher(app, &cfg)?),
     };
     let path = s.path.clone();
     // M4-D05 (08 AI-020, Nachtrag K4-13): Ein KI-Lauf aus der Pause („KI-Analyse starten“) sendet ab jetzt nichts Neues;
@@ -480,12 +496,10 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
         crate::commands::ai_preview::switch(app),
         &cfg,
     );
-    let h = tokio::task::spawn_blocking(move || {
-        runtime.block_on(os_engine::resume_crawl(fetch, path, run, deps))
-    })
-    .await
-    .map_err(|e| internal("resume crawl", e.to_string()))?
-    .map_err(engine_error)?;
+    let h = match fetch {
+        ResumeFetch::Plain(fetch) => spawn_resume(app, fetch, path, run, deps).await?,
+        ResumeFetch::Protected(fetch) => spawn_resume(app, fetch, path, run, deps).await?,
+    };
     if *s.config != cfg {
         app.sessions().update_config(&s.key, Arc::new(cfg.clone()));
         app.crawl_events().emit(
@@ -507,6 +521,29 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
         CrawlEvent::Resumed(s.key),
     );
     Ok(())
+}
+
+/// Abruf für „Fortsetzen“: wie bisher oder geschützt (06 OUT-275, Klärung 7).
+enum ResumeFetch {
+    Plain(Arc<os_fetch::HttpFetcher>),
+    Protected(Arc<os_mcp::target::ProtectedFetcher>),
+}
+
+/// Setzt den Crawl auf einem eigenen Blocking-Thread fort (derselbe Weg für beide Abrufer).
+async fn spawn_resume<F: os_fetch::Fetch>(
+    app: &App,
+    fetch: Arc<F>,
+    path: PathBuf,
+    run: Option<CrawlConfig>,
+    deps: EngineDeps,
+) -> Result<CrawlHandle, CmdError> {
+    let runtime = app.handle();
+    tokio::task::spawn_blocking(move || {
+        runtime.block_on(os_engine::resume_crawl(fetch, path, run, deps))
+    })
+    .await
+    .map_err(|e| internal("resume crawl", e.to_string()))?
+    .map_err(engine_error)
 }
 
 pub async fn pause_or_stop(app: &App, ctx: CallCtx, stop: bool) -> Result<(), CmdError> {

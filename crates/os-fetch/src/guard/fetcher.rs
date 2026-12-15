@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::client::{ConnectHook, FetchConfig, HttpFetcher};
@@ -27,6 +28,7 @@ pub struct ProtectedFetcher {
     inner: HttpFetcher,
     guard: Arc<TargetGuard>,
     clients: Mutex<VecDeque<(ClientKey, Arc<HttpFetcher>)>>,
+    clients_built: AtomicU64,
 }
 
 impl std::fmt::Debug for ProtectedFetcher {
@@ -92,6 +94,7 @@ impl ProtectedFetcher {
             inner,
             guard,
             clients: Mutex::default(),
+            clients_built: AtomicU64::new(0),
         }
     }
 
@@ -103,6 +106,12 @@ impl ProtectedFetcher {
     /// Der übergeordnete Abrufer.
     pub fn inner(&self) -> &HttpFetcher {
         &self.inner
+    }
+
+    /// Wie viele festgelegte Clients dieser Abrufer bisher gebaut hat (Messhilfe: höchstens 64 werden vorgehalten,
+    /// jeder weitere Aufbau verdrängt den am längsten unbenutzten).
+    pub fn clients_built(&self) -> u64 {
+        self.clients_built.load(Ordering::Relaxed)
     }
 
     /// Vorprüfung und geprüfte Adressen für `url` (dieselbe Prüfung wie vor jedem Abruf).
@@ -138,6 +147,7 @@ impl ProtectedFetcher {
                 .pinned_with(&key.0, &key.2, hook)
                 .map_err(|e| e.to_string())?,
         );
+        self.clients_built.fetch_add(1, Ordering::Relaxed);
         if cache.len() >= CLIENT_CAPACITY {
             cache.pop_front();
         }
@@ -223,6 +233,10 @@ impl Fetch for ProtectedFetcher {
 
     fn target_protection(&self) -> TargetProtection {
         self.guard.protection()
+    }
+
+    fn target_guard(&self) -> Option<Arc<TargetGuard>> {
+        Some(Arc::clone(&self.guard))
     }
 
     fn target_denial<'a>(

@@ -242,6 +242,14 @@ pub async fn start_crawl<F: Fetch>(
     req: CrawlRequest,
     deps: EngineDeps,
 ) -> Result<CrawlHandle, EngineError> {
+    if !matches!(req.source, CrawlSource::Serp { .. }) && deps.renderer.is_none() {
+        // Boxed: keeps the start future small (crawl_future_size).
+        Box::pin(crate::render_glue::Session::preflight(
+            &*fetcher,
+            &req.config,
+        ))
+        .await?;
+    }
     match &req.source {
         CrawlSource::Serp { rows, label } => {
             let (rows, label) = (rows.clone(), label.clone());
@@ -335,7 +343,7 @@ async fn start_spider<F: Fetch>(
         crawl_id,
         now,
     } = prepare_fresh(&req, &deps, CrawlMode::Spider)?;
-    drop(CrawlFile::create(
+    drop(CrawlFile::create_with_protection(
         &req.file,
         &CrawlInit {
             crawl_id,
@@ -348,6 +356,7 @@ async fn start_spider<F: Fetch>(
             created_at: now,
         },
         deps.profile,
+        crate::lifecycle::run_protection(fetcher.target_protection()),
     )?);
     let writer = WriterThread::spawn(open_sink(&deps, &req.file)?);
 
@@ -446,7 +455,7 @@ async fn start_list<F: Fetch>(
         .and_then(|e| e.url.clone())
         .ok_or_else(|| EngineError::Invalid("Die Liste enthält keine gültige URL".to_string()))?;
 
-    let file_handle = CrawlFile::create(
+    let file_handle = CrawlFile::create_with_protection(
         &req.file,
         &CrawlInit {
             crawl_id,
@@ -459,6 +468,7 @@ async fn start_list<F: Fetch>(
             created_at: now,
         },
         deps.profile,
+        crate::lifecycle::run_protection(fetcher.target_protection()),
     )?;
 
     let max_depth = cfg.limits.max_depth.or(Some(0));
@@ -607,7 +617,7 @@ async fn start_serp<F: Fetch>(
         crawl_id,
         now,
     } = prepare_fresh(&req, &deps, CrawlMode::Serp)?;
-    let file = CrawlFile::create(
+    let file = CrawlFile::create_with_protection(
         &req.file,
         &CrawlInit {
             crawl_id,
@@ -620,6 +630,7 @@ async fn start_serp<F: Fetch>(
             created_at: now,
         },
         deps.profile,
+        crate::lifecycle::run_protection(fetcher.target_protection()),
     )?;
     crate::serp_input::seed(&file, &rows)?;
     let mut core = Core::new(0, None);
@@ -728,8 +739,12 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         stop: AtomicU8::new(STOP_NONE),
         reason: Mutex::new(None),
     });
-    let render_session =
-        crate::render_glue::Session::new(&init.cfg, init.fetcher.render_config().as_ref());
+    let render_session = crate::render_glue::Session::new(
+        &init.cfg,
+        init.fetcher.render_config().as_ref(),
+        init.fetcher.target_protection(),
+        init.fetcher.target_guard(),
+    );
     let sh = Arc::new(Shared {
         render_session,
         sitemap_ingest_lock: Default::default(),

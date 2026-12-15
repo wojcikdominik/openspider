@@ -1,0 +1,145 @@
+//! Zielschutz in der App (06 OUT-275, Klärungen 5 und 7; AGENT-020).
+//!
+//! Die App hat genau einen Aufbau des geschützten Abrufs: [`protected_fetcher`]. Ihn nutzen der MCP-Server der App
+//! (Start und Fortsetzen von MCP-Crawls) und die Oberfläche („Fortsetzen“, „URLs hinzufügen“, „Neu crawlen“ für einen
+//! mit `block` begonnenen Crawl). Abrufkonfiguration aus dem Crawl und den Netzwerkeinstellungen der App wie bei MCP;
+//! der Schutz verbindet direkt mit den geprüften Adressen, ein eingestellter Proxy wird dafür nicht benutzt
+//! (Klärung 5). Rendering läuft in der Rendering-Sitzung der Engine hinter dem Gateway desselben Schutzes.
+//!
+//! [`continuation`] entscheidet, wie die Oberfläche einen Crawl weiterführt: ohne Schutz (`allow` oder Schlüssel
+//! fehlt) wie bisher, geschützt (`block` ohne Positivliste) mit demselben Schutz wie ein Crawl des MCP-Servers der
+//! App ohne Positivliste, abgelehnt (`block` mit Positivliste, `private_targets_exceptions = 1`): Die App kennt die
+//! Liste nicht und würde Hosts, die der Crawl bisher erreichte, sonst stillschweigend sperren.
+use std::sync::{Arc, Mutex};
+
+use os_fetch::guard::{PrivateTargets, TargetProtection, TestNetwork};
+use os_mcp::{permissions::DomainPolicy, target::ProtectedFetcher};
+use os_model::CrawlConfig;
+use os_store::meta::PRIVATE_TARGETS_EXCEPTIONS_KEY;
+
+use crate::{dto::ErrorCode, runtime::sessions::SessionInfo, App, CmdError};
+
+/// Wie die Oberfläche einen Crawl weiterführt (06 OUT-275, Klärung 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Continuation {
+    /// Ohne Zielschutz begonnen (`allow` oder Schlüssel fehlt): wie bisher.
+    Unprotected,
+    /// Mit `block` begonnen, ohne Positivliste: geschützt weiter, der Crawl bleibt `block`.
+    Protected,
+}
+
+/// Liest aus der Crawl-Datei, wie „Fortsetzen“, „URLs hinzufügen“ und „Neu crawlen“ laufen.
+///
+/// # Errors
+/// `err-crawl-private-targets` (`Permission`), wenn der Crawl mit `block` und einer Positivliste begonnen wurde;
+/// es wird nichts geändert und nichts abgerufen.
+pub async fn continuation(app: &App, s: &SessionInfo) -> Result<Continuation, CmdError> {
+    // Eigene Leseverbindung „session-meta“ wie die übrigen Sitzungsdaten (`control::resume`, `feed`): Die allgemeinen
+    // Leseverbindungen können mit Auswertungen belegt sein; „Fortsetzen“ darf darauf nicht warten (beta_n04).
+    let (protected, exceptions) = app
+        .read_pool()
+        .run_cached(
+            s.key.clone(),
+            "session-meta",
+            crate::runtime::current_cancel(),
+            |f, _| {
+                Ok((
+                    f.started_protected()?,
+                    f.get_meta(PRIVATE_TARGETS_EXCEPTIONS_KEY)?.as_deref() == Some("1"),
+                ))
+            },
+        )
+        .await?;
+    match (protected, exceptions) {
+        (false, _) => Ok(Continuation::Unprotected),
+        (true, false) => Ok(Continuation::Protected),
+        (true, true) => Err(super::control::private_targets_error()),
+    }
+}
+
+/// Regel der Oberfläche für den geschützten Abruf: keine Domainliste, private Ziele gesperrt, keine Positivliste –
+/// dieselbe Regel wie ein MCP-Crawl der App mit Schutz.
+pub fn ui_policy() -> DomainPolicy {
+    DomainPolicy::default().protecting_private_targets()
+}
+
+/// Was der geschützte Abruf der Oberfläche meldet: `block`, keine Positivliste.
+pub const UI_PROTECTION: TargetProtection = TargetProtection::Guarded {
+    private_targets: PrivateTargets::Block,
+    exceptions: false,
+};
+
+/// Testschnittstelle des Schutzes (06 OUT-275 „Testfixture“), am `App`-Objekt.
+#[derive(Default)]
+struct TestNetworkSlot(Mutex<Option<TestNetwork>>);
+
+/// Testschnittstelle (06 OUT-275 „Testfixture“): Hängt an jeden geschützten Abruf dieser App (Oberfläche und
+/// MCP-Server) das Testnetz des gemeinsamen Schutzes (eingespeiste Namensauflösung, Zähler der Verbindungsversuche,
+/// „Loopback gilt als öffentlich“). Nur aus Rust erreichbar; kein Befehl, kein Schalter, keine Umgebungsvariable und
+/// kein Konfigurationsschlüssel führt hierher.
+#[doc(hidden)]
+pub fn attach_test_network(app: &App, test: TestNetwork) {
+    *app.ext::<TestNetworkSlot>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = Some(test);
+}
+
+/// Der geschützte Abruf der App (MCP-Server und Oberfläche): Abrufkonfiguration aus `config` und den
+/// Netzwerkeinstellungen der App, Schutzregel aus `policy` (Domainliste als Vorprüfung, private Ziele nach
+/// `allow_private_targets`).
+///
+/// # Errors
+/// Ungültige Abrufkonfiguration oder Proxy-Kennwort nicht lesbar (Meldung als Text).
+pub fn protected_fetcher(
+    app: &App,
+    config: &CrawlConfig,
+    policy: &DomainPolicy,
+) -> Result<Arc<ProtectedFetcher>, String> {
+    let network = app.settings_snapshot().network;
+    let mut fetch_config = os_fetch::FetchConfig::from_crawl_config(
+        config,
+        app.config().secrets.as_ref(),
+        app.config().clock.clone(),
+    )
+    .map_err(|e| e.to_string())?
+    .with_network(&network);
+    fetch_config.proxy_password = app
+        .config()
+        .secrets
+        .try_get(os_fetch::net::PROXY_PASSWORD)
+        .map_err(|e| e.to_string())?;
+    let test = app
+        .ext::<TestNetworkSlot>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let allow_private = policy.allows_private_targets();
+    match test {
+        Some(test) => {
+            ProtectedFetcher::with_test_network(fetch_config, policy.clone(), allow_private, test)
+        }
+        None => ProtectedFetcher::new(fetch_config, policy.clone(), allow_private),
+    }
+    .map(Arc::new)
+}
+
+/// Der geschützte Abruf für die Oberfläche (Regel [`ui_policy`]); mit JavaScript-Rendering muss vorher wie bei MCP
+/// ein Chromium verfügbar sein ([`os_mcp::render_guard::check_browser`]).
+///
+/// # Errors
+/// `err-fetch-config` mit der Ursache.
+pub async fn ui_fetcher(
+    app: &App,
+    config: &CrawlConfig,
+) -> Result<Arc<ProtectedFetcher>, CmdError> {
+    let (app, config) = (app.clone(), config.clone());
+    tokio::task::spawn_blocking(move || {
+        os_mcp::render_guard::check_browser(&config)?;
+        protected_fetcher(&app, &config, &ui_policy())
+    })
+    .await
+    .map_err(|e| crate::runtime::error::internal("protected fetcher", e.to_string()))?
+    .map_err(|e| CmdError::new(ErrorCode::InvalidInput, "err-fetch-config").with_detail(e))
+}

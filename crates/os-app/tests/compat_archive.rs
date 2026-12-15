@@ -21,7 +21,7 @@ fn archive() -> PathBuf {
 // spec: OUT-226 [M3]
 #[tokio::test]
 async fn app_opens_every_archived_schema_without_touching_originals() {
-    let mut stands: Vec<_> = (1..=7)
+    let mut stands: Vec<_> = (1..=9)
         .map(|version| archive().join(format!("schema-v{version}")))
         .collect();
     let releases = archive().join("releases");

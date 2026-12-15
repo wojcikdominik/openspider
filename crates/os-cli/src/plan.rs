@@ -18,6 +18,7 @@ use crate::args::RunArgs;
 use crate::exit::CliError;
 use crate::registry::{self as names, Kind, Resolved};
 use crate::reporter::Reporter;
+use crate::targets::TargetEnv;
 
 /// Woher der Lauf seine Daten nimmt.
 #[derive(Debug)]
@@ -110,6 +111,12 @@ pub struct Plan {
     pub name: String,
     /// Speicherorte der Anwendung.
     pub paths: AppPaths,
+    /// Zielschutz des Aufrufs (OUT-275): aus Schalter und Umgebung, nie aus der Konfiguration.
+    pub protection: crate::targets::Protection,
+    /// Testschnittstelle des Zielschutzes (OUT-275 „Testfixture“). [`build`] und alle anderen Bauwege setzen
+    /// `None`; kein Argument, keine Umgebungsvariable und keine Konfigurationsdatei erreicht das Feld. Nur
+    /// Rust-Tests hängen hier ein Testnetz an (Quelltextprüfung in `tests/zielschutz_cli.rs`).
+    pub test_network: Option<os_fetch::guard::TestNetwork>,
 }
 
 fn set_error(e: &SetError) -> CliError {
@@ -339,9 +346,20 @@ fn resolve_exports(
     }
 }
 
-/// Prüft alle Argumente und bereitet den Lauf vor. Kein Netzzugriff.
+/// Prüft alle Argumente und bereitet den Lauf vor. Kein Netzzugriff. Den Zielschutz (OUT-275) liest der Plan
+/// aus der Umgebung des Prozesses.
 pub fn build(args: &RunArgs, paths: AppPaths, rep: &Reporter) -> Result<Plan, CliError> {
-    checked(build_impl(args, paths, rep, None, None, &SystemClock))
+    build_with_env(args, paths, rep, &TargetEnv::process())
+}
+
+/// Wie [`build`] mit eingespeister Umgebung des Zielschutzes (Tests ohne Änderung der Prozessumgebung).
+pub fn build_with_env(
+    args: &RunArgs,
+    paths: AppPaths,
+    rep: &Reporter,
+    env: &TargetEnv,
+) -> Result<Plan, CliError> {
+    checked(build_impl(args, paths, rep, None, None, &SystemClock, env))
 }
 
 /// Vergleichs-Unterfilter (OUT-151) nur mit Vergleich und nicht am Tab „Change Detection“ (OUT-203).
@@ -381,6 +399,7 @@ pub fn build_for_task(
         Some(batch),
         None,
         &SystemClock,
+        &TargetEnv::process(),
     ))
 }
 
@@ -404,6 +423,7 @@ pub fn build_for_task_with_clock(
     secrets: &dyn os_fetch::SecretStore,
     clock: &dyn os_model::Clock,
 ) -> Result<Plan, CliError> {
+    // Geplante Läufe bekommen den Zielschutz nur aus der Umgebung ihres Prozesses (OUT-275, Entscheidung 6).
     checked(build_impl(
         args,
         paths,
@@ -411,6 +431,7 @@ pub fn build_for_task_with_clock(
         Some(batch),
         Some(secrets),
         clock,
+        &TargetEnv::process(),
     ))
 }
 
@@ -421,6 +442,7 @@ fn build_impl(
     batch: Option<BatchSettings>,
     secrets: Option<&dyn os_fetch::SecretStore>,
     clock: &dyn os_model::Clock,
+    env: &TargetEnv,
 ) -> Result<Plan, CliError> {
     if args.use_google_analytics.is_some() {
         return Err(CliError::usage("--use-google-analytics (Universal Analytics) wird nicht mehr unterstützt; --use-google-analytics-4 verwenden"));
@@ -504,11 +526,13 @@ fn build_impl(
         effective.config = None;
         effective.crawl_comparison = None;
         effective.load_crawl = Some(sides[1].2.to_string_lossy().into_owned());
-        let mut plan = build_impl(&effective, paths, rep, batch, secrets, clock)?;
+        let mut plan = build_impl(&effective, paths, rep, batch, secrets, clock, env)?;
         plan.explicit_previous = Some(sides[0].2.clone());
         plan.explicit_compare_config = comparison_config;
         return Ok(plan);
     }
+    // OUT-275: Zielschutz nur aus Schalter und Umgebung dieses Aufrufs (ungültige Werte → Exit-Code 2).
+    let protection = crate::targets::from_invocation(args, env, rep)?;
     let format = parse_format(args)?;
     let xls = args
         .export_format
@@ -748,6 +772,16 @@ fn build_impl(
         })?;
     }
 
+    // OUT-275: Mit `block` lehnen Host-Auflösung mit Port, eigene Header `Host`/`X-Forwarded-Host` und ein wirksamer
+    // Proxy den Crawl vor dem Start ab (auch beim Fortsetzen). Ein geladener Crawl ohne `--resume` ruft nichts ab.
+    // OUT-275 (Klärung 7): Ein mit `block` begonnener Crawl wird nur mit `block` fortgesetzt (vor jedem Request).
+    if let (Source::Load { path }, true) = (&source, args.resume) {
+        crate::targets::check_resume(&protection, path)?;
+    }
+    if !matches!(source, Source::Load { .. }) || args.resume {
+        crate::targets::check_before_crawl(&protection, &config, env)?;
+    }
+
     // Ausgabeordner (nur, wenn Dateien entstehen)
     let output = if !exports.is_empty()
         || !crawl_path_urls.is_empty()
@@ -825,6 +859,8 @@ fn build_impl(
         project,
         name,
         paths,
+        protection,
+        test_network: None,
     })
 }
 
