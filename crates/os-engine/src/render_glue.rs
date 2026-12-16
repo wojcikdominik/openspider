@@ -202,6 +202,10 @@ pub(crate) struct Session {
     tabs: tokio::sync::Semaphore,
     launch: os_render::LaunchOpts,
     network: Network,
+    /// Host overrides of the crawl (CRAWL-123) for [`Session::page_address`].
+    resolver: Option<os_fetch::resolve::HostResolver>,
+    /// Address per host for the crawl's lifetime, so a page costs no extra lookup.
+    addresses: std::sync::Mutex<HashMap<String, Option<std::net::IpAddr>>>,
 }
 impl Session {
     /// `protection`/`guard` are the fetcher's ([`os_fetch::Fetch::target_protection`],
@@ -265,6 +269,12 @@ impl Session {
             tabs: tokio::sync::Semaphore::new(tabs),
             launch,
             network,
+            resolver: os_fetch::resolve::HostResolver::new(
+                &cfg.network.resolve,
+                std::time::Duration::from_secs(5),
+            )
+            .ok(),
+            addresses: std::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -311,6 +321,53 @@ impl Session {
                     .into(),
             )),
         }
+    }
+
+    /// Address the engine reaches `url`'s host at (CRAWL-078, addendum 14.12.2026): an IP literal,
+    /// the crawl's host override (CRAWL-123) or the system resolver, in the fetcher's order.
+    /// The renderer uses it only to choose who loads the main document; Chromium then classifies
+    /// the page by its own connection, so a wrong answer can never weaken the isolation of a
+    /// public page. Unknown (lookup failed or timed out) keeps the replayed engine response.
+    pub async fn page_address(&self, url: &Url) -> Option<std::net::IpAddr> {
+        // OUT-275: a guarded browser always replays the engine's response, so the address is not needed;
+        // no name lookup outside the protection's own resolution.
+        if !matches!(self.network, Network::Direct) {
+            return None;
+        }
+        let host = match url.host()? {
+            url::Host::Ipv4(ip) => return Some(ip.into()),
+            url::Host::Ipv6(ip) => return Some(ip.into()),
+            url::Host::Domain(domain) => domain.trim_end_matches('.').to_ascii_lowercase(),
+        };
+        if let Some(known) = self
+            .addresses
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&host)
+        {
+            return *known;
+        }
+        let address = match self
+            .resolver
+            .as_ref()
+            .and_then(|r| r.lookup_override(&host))
+        {
+            Some(found) => found.first().map(|a| a.ip()),
+            None => tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                tokio::net::lookup_host((host.as_str(), url.port_or_known_default().unwrap_or(80))),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .and_then(|mut found| found.next())
+            .map(|a| a.ip()),
+        };
+        self.addresses
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(host, address);
+        address
     }
     pub async fn render(&self, url: &str, opts: &RenderOpts) -> Result<RenderedPage, RenderError> {
         let _permit = self

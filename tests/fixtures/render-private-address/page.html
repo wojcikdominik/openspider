@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><link rel="icon" href="data:,"><title>raw</title>
+<link rel="stylesheet" href="/style-same.css">
+<link rel="stylesheet" href="http://site.test:{{PORT2}}/style-port.css">
+<link rel="stylesheet" href="http://other.test:{{PORT}}/style-host.css">
+<script src="/ext-same.js"></script>
+<script src="http://site.test:{{PORT2}}/ext-port.js"></script>
+<script src="http://other.test:{{PORT}}/ext-host.js"></script>
+</head><body><p id="probe">pending</p>
+<script>
+// CRAWL-078: fetch() targets have no link on the page; only the browser requests them.
+(async () => {
+  const results = [];
+  for (const [name, url] of [["same", "/fetch-same"], ["port", "http://site.test:{{PORT2}}/fetch-port"], ["host", "http://other.test:{{PORT}}/fetch-host"]]) {
+    try { const r = await fetch(url); results.push(name + "=" + r.status + ":" + (await r.text())); }
+    catch (e) { results.push(name + "=blocked"); }
+  }
+  document.getElementById("probe").textContent = "fetch " + results.join(" ") + " scripts " + (window.loaded || []).sort().join(",");
+  document.title = "rendered";
+})();
+</script></body></html>
