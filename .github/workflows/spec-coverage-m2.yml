@@ -57,7 +57,10 @@ jobs:
     # 30.11.2026: 90 statt 60 min (Ja des Nutzers). In 5 von 8 main-Läufen endete der Job am Limit (u. a. 46444475877:
     # 14 min Bau, danach 698 Testprogramme mit 41,6 min und noch nicht fertig, kein roter Test); die Zeitbudget-Spur
     # hängt einen seriellen Durchgang an. Testbudgets bleiben (K2-63).
-    timeout-minutes: 90
+    # 17.12.2026: 120 statt 90 min (Ja des Nutzers vom 17.12.2026, nur das Job-Limit, K2-63). Der Schritt „Rust-Tests“
+    # braucht je nach Runner 60–87 min; in den letzten sechs main-Läufen endete der Job zweimal ohne roten Test am Limit
+    # (49493025783, 49801267950 Versuch 2), ein grüner Lauf brauchte 87 min (49801267950 Versuch 3).
+    timeout-minutes: 120
     # 04.11.2026 (Läufe 41807021445, 41826776086): Workspace-Testbau lief trotz line-tables-only voll
     # (ld „Bus error“, „No space left on device“). Wie ci.yml ohne Debuginfo bauen.
     env:

@@ -142,7 +142,8 @@ jobs:
       # Integrationsrunde 8: macOS-arm64 lief beim Linken der Testprogramme voll ("ld: write() failed, errno=28"), seit os-engine
       # und os-app viele Chromium-/Render-Tests tragen. Nicht gewählte Xcode-Versionen belegen auf dem Runner mehrere zehn GB und
       # werden hier im Hintergrund gelöscht, während Cache und npm laufen.
-      - name: "Speicherplatz schaffen (macOS, ungenutzte Xcode-Versionen)"
+      - &macos-cleanup
+        name: "Speicherplatz schaffen (macOS, ungenutzte Xcode-Versionen)"
         if: ${{ runner.os == 'macOS' }}
         run: |
           df -h / | tail -n 1
@@ -233,6 +234,10 @@ jobs:
       # zwei Teilen gebaut und ausgeführt; dazwischen werden die Testprogramme des ersten Teils gelöscht (os-app allein
       # stellt mit 148 Testprogrammen zu je rund 285 MiB etwa die Hälfte). Bibliotheken bleiben, es wird nichts doppelt gebaut.
       # Wirkung im ersten Lauf (5b9a4e74): Tiefststand 170 GiB frei in beiden Teilen statt 136 GiB (Zuwachs rund 41 statt 82 GiB).
+      # 17.12.2026: Auf macos-arm64 läuft Teil 2 nicht mehr in diesem Job, sondern im Job `ci-tests-b-macos` (Entscheidung
+      # des Nutzers vom 17.12.2026: Job teilen statt das Job-Limit anzuheben). Auf main brauchte dieser Job am 16.12.
+      # 179 min 14 s von 180 min (b183de83, ohne roten Test); Teil 2 machte davon rund 76 min aus (Bau 25, Tests 48,
+      # Zeitbudgets 2). macOS Intel (nur nächtlich, per Hand und auf Tags) behält beide Teile in diesem Job.
       - name: Rust tests (build)
         if: ${{ !cancelled() }}
         run: |
@@ -262,8 +267,9 @@ jobs:
         # 27.11.2026: Unter Windows liegt die reine Testausführung der ganzen Suite bei 44–50 min (26.11.: 2 900 s Summe der
         # Testprogramme) und lief zweimal in die Grenze, ohne dass ein Test hing. Die Grenze bleibt; die Windows-Tests sind
         # stattdessen auf zwei Jobs verteilt: hier alle Crates außer den vier unten, im Job `ci-tests-b` os-analyze, os-app,
-        # os-export und os-ai (zusammen rund 43 % der Laufzeit). macOS läuft im selben Job in zwei Teilen (Plattenplatz, siehe
-        # oben): hier os-app, weiter unten der Rest.
+        # os-export und os-ai (zusammen rund 43 % der Laufzeit). macOS läuft in zwei Teilen (Plattenplatz, siehe oben):
+        # hier os-app; der Rest unter macOS Intel weiter unten im selben Job, unter macos-arm64 seit 17.12.2026 im Job
+        # `ci-tests-b-macos`.
         # 30.11.2026 (fix-budget-lane, Entscheidung des Nutzers): Wanduhr-Zeitbudgets stehen im Modul `zeitbudget` und laufen
         # nicht hier unter paralleler Last, sondern im folgenden Schritt „Rust Zeitbudgets“ seriell (scripts/ci/zeitbudget.sh).
         run: |
@@ -298,18 +304,19 @@ jobs:
           sleep 20
           df -k /System/Volumes/Data | tail -n 1
 
-      - name: "Rust tests, Teil 2 (build, macOS)"
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+      # Teil 2 nur noch unter macOS Intel in diesem Job; macos-arm64: Job `ci-tests-b-macos` (17.12.2026, siehe oben).
+      - name: "Rust tests, Teil 2 (build, macOS Intel)"
+        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
         run: cargo test --workspace --locked --no-run --exclude os-app
 
-      - name: "Rust tests, Teil 2 (macOS)"
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+      - name: "Rust tests, Teil 2 (macOS Intel)"
+        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
         # 60 statt 45 min seit 16.12.2026 (Ja des Nutzers vom 16.12.2026, K2-63), Begründung beim Schritt „Rust tests“.
         timeout-minutes: 60
         run: "cargo test --workspace --locked --no-fail-fast --exclude os-app -- --skip zeitbudget::"
 
-      - name: "Rust Zeitbudgets, Teil 2 (macOS)"
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+      - name: "Rust Zeitbudgets, Teil 2 (macOS Intel)"
+        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
         timeout-minutes: 10
         run: scripts/ci/zeitbudget.sh --workspace --exclude os-app
 
@@ -471,6 +478,57 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: scripts/ci/zeitbudget.sh -p os-analyze -p os-app -p os-export -p os-ai
+
+  # Zweiter Teil der Rust-Tests unter macos-arm64 (17.12.2026, Entscheidung des Nutzers: Job teilen statt Job-Limit anheben;
+  # s. Schritt "Rust tests (build)" im Job `ci`): alle Crates außer os-app, dieselbe Auswahl und dieselben Grenzen wie vorher
+  # in den Schritten „Teil 2“ des Jobs `ci` (60 min für die reine Testausführung, 10 min für die Zeitbudget-Spur). Umfang und
+  # Erwartungen der Tests sind unverändert (K2-63). Der Job baut die Bibliotheken selbst (eigener Cache `tests-b-macos`);
+  # der Vite-Build steht davor, weil `openspider-desktop` zum Workspace gehört und das gebaute Frontend einbettet.
+  # Job-Limit 150 min: gemessen im Job `ci` am 16.12. (b183de83) Bau 25 min mit vorhandenen Bibliotheken, Tests 48 min,
+  # Zeitbudgets 2 min; hier kommen der Bau der Bibliotheken und die Einrichtung dazu (geschätzt rund 95 min, auf langsamen
+  # Runnern bis zum 1,45-Fachen). Nur die Laufgrenze des Jobs, keine Testgrenze.
+  ci-tests-b-macos:
+    name: ci-tests-b (macos-arm64)
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Gleicher Aufräumschritt wie im Job `ci` (zu Beginn sind auf dem Runner nur rund 44 GB frei).
+      - *macos-cleanup
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: tests-b-macos
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        timeout-minutes: 10
+        with:
+          node-version: 22
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: Vite-Build (Hauptfenster, Einstellungen, Visualisierungen)
+        run: npm run -w apps/desktop build
+      - name: Rust tests, Teil 2 (build)
+        run: cargo test --workspace --locked --no-run --exclude os-app
+      - name: Rust tests, Teil 2
+        # 60 min wie zuvor im Job `ci` (Ja des Nutzers vom 16.12.2026, K2-63).
+        timeout-minutes: 60
+        run: "cargo test --workspace --locked --no-fail-fast --exclude os-app -- --skip zeitbudget::"
+      # Zeitbudget-Spur wie im Job `ci` (fix-budget-lane): nur die Budget-Tests, seriell, gleiche Paketauswahl.
+      - name: Rust Zeitbudgets, Teil 2
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: scripts/ci/zeitbudget.sh --workspace --exclude os-app
+      - name: Plattenplatz am Ende (Diagnose)
+        if: always()
+        run: df -h /System/Volumes/Data | tail -n 1
 
   # Crawl-Datei zwischen den Plattformen (A6, OUT-230), Teil 2: alle Plattformen laden die Dateien der anderen, exportieren
   # erneut und vergleichen byte-gleich. Kompiliert nicht: die CLI kommt als Artefakt `cli-bin-<name>` aus dem Job `ci`.
