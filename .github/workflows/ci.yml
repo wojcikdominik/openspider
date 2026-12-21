@@ -301,8 +301,9 @@ jobs:
         # bleibt, Windows und Linux unverändert.
         # 21.12.2026: Unter macOS ist das hier os-app Hälfte A. Die 30 min gelten für beide Hälften ZUSAMMEN: dieser Schritt
         # schreibt die verbleibenden Minuten (30 minus verbrauchte, aufgerundet; mindestens 1) als Ausgabe `rest`, auch bei
-        # roten Tests; Hälfte B bekommt genau diese Grenze. Wird dieser Schritt an der Grenze abgebrochen, fehlt `rest`, und
-        # Hälfte B bekommt 1 min.
+        # roten Tests; Hälfte B bekommt genau diese Grenze. Ist nichts mehr übrig (unter 1 min) oder wird dieser Schritt an
+        # der Grenze abgebrochen (dann fehlt die Ausgabe), startet Hälfte B ihre Tests nicht und wird sofort rot: die Summe
+        # bleibt so in jedem Fall bei höchstens 30 min (K2-63).
         timeout-minutes: ${{ runner.os == 'macOS' && 30 || 50 }}
         # --no-fail-fast: Ein roter Test verdeckt sonst alle Testbinaries dahinter (10.11.: Windows).
         # 27.11.2026: Unter Windows liegt die reine Testausführung der ganzen Suite bei 44–50 min (26.11.: 2 900 s Summe der
@@ -323,10 +324,11 @@ jobs:
             # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
             cargo test --locked --no-fail-fast -p os-app $OS_APP_A -- --skip zeitbudget:: || status=$?
             used=$(( ( $(date +%s) - start + 59 ) / 60 ))
-            rest=$(( 30 - used ))
+            rest_roh=$(( 30 - used ))
+            rest="$rest_roh"
             if [ "$rest" -lt 1 ]; then rest=1; fi
-            echo "rest=$rest" >> "$GITHUB_OUTPUT"
-            echo "os-app Hälfte A: $used min verbraucht, Grenze für Hälfte B: $rest min"
+            { echo "rest=$rest"; echo "rest_roh=$rest_roh"; } >> "$GITHUB_OUTPUT"
+            echo "os-app Hälfte A: $used min verbraucht, Rest für Hälfte B: $rest_roh min"
             exit "$status"
           else
             cargo test --workspace --locked --no-fail-fast -- --skip zeitbudget::
@@ -370,8 +372,14 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         # Rest des gemeinsamen Budgets von 30 min (Ausgabe `rest` des Schritts „Rust tests“, siehe dort).
         timeout-minutes: ${{ fromJSON(steps.rust_tests.outputs.rest || '1') }}
+        env:
+          REST_ROH: ${{ steps.rust_tests.outputs.rest_roh }}
         run: |
           : "${OS_APP_B:?os-app-Hälften fehlen}"
+          if [ -z "$REST_ROH" ] || [ "$REST_ROH" -lt 1 ]; then
+            echo "::error::os-app Hälfte B nicht gestartet: das gemeinsame Budget von 30 min ist durch Hälfte A verbraucht (Rest: ${REST_ROH:-unbekannt, Hälfte A an der Grenze abgebrochen})"
+            exit 1
+          fi
           status=0
           # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
           cargo test --locked --no-fail-fast -p os-app $OS_APP_B -- --skip zeitbudget:: || status=$?
