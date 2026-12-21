@@ -88,6 +88,8 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       others: ${{ steps.matrix.outputs.others }}
+      # Nur die macOS-Plattformen, für Teil 2 der Rust-Tests im Job `ci-tests-b-macos` (21.12.2026).
+      macos: ${{ steps.matrix.outputs.macos }}
     steps:
       - id: matrix
         env:
@@ -104,13 +106,18 @@ jobs:
           win='{"name":"windows-x64","os":"windows-latest"}'
           if [ "$intel" = "true" ]; then
             matrix="[$arm,$x64,$win]"
+            macos="[$arm,$x64]"
             others=2
           else
             matrix="[$arm,$win]"
+            macos="[$arm]"
             others=1
           fi
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "others=$others" >> "$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            echo "macos=$macos"
+            echo "others=$others"
+          } >> "$GITHUB_OUTPUT"
           echo "Plattformen: $matrix (Ereignis $EVENT, Ref $REF)" >> "$GITHUB_STEP_SUMMARY"
 
   # Ein Job je Plattform, ein Kompilat: Frontend (M2-F04), Clippy, Rust-Tests, Tauri-Check, Crawl-Datei erzeugen
@@ -175,9 +182,14 @@ jobs:
       # "Input/output error" beim Linken, beschädigte Programmdatei). Am Jobende sind über 100 GB frei, zu Beginn aber nur rund
       # 44 GB, und das Löschen oben läuft im Hintergrund. Diese Aufzeichnung belegt den tatsächlichen Tiefststand während des
       # Jobs (alle 20 s freier Platz in KiB und Zahl der noch laufenden Löschprozesse); sie ändert am Ablauf nichts.
-      - name: "Plattenplatz mitschreiben (macOS, Diagnose)"
+      # 21.12.2026: in allen macOS-Jobs (`ci`, `ci-tests-b-macos`, `spec-coverage`) per Anker, ab Jobbeginn; die Startzeit
+      # (`job-start`) nutzt die E/A-Diagnose am Jobende für den Zeitraum der Kernel-Meldungen.
+      - &df-monitor
+        name: "Plattenplatz mitschreiben (macOS, Diagnose)"
         if: ${{ runner.os == 'macOS' }}
+        shell: bash
         run: |
+          date +%s > "$RUNNER_TEMP/job-start"
           nohup sh -c 'while true; do printf "%s %s %s\n" "$(date -u +%H:%M:%S)" "$(df -k /System/Volumes/Data | tail -n 1 | tr -s " " | cut -d " " -f 4)" "$(pgrep -f "[r]m -rf|[s]imctl runtime delete" | wc -l | tr -d " ")"; sleep 20; done' > "$RUNNER_TEMP/df-monitor.log" 2>&1 &
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -237,17 +249,42 @@ jobs:
       # 17.12.2026: Auf macos-arm64 läuft Teil 2 nicht mehr in diesem Job, sondern im Job `ci-tests-b-macos` (Entscheidung
       # des Nutzers vom 17.12.2026: Job teilen statt das Job-Limit anzuheben). Auf main brauchte dieser Job am 16.12.
       # 179 min 14 s von 180 min (b183de83, ohne roten Test); Teil 2 machte davon rund 76 min aus (Bau 25, Tests 48,
-      # Zeitbudgets 2). macOS Intel (nur nächtlich, per Hand und auf Tags) behält beide Teile in diesem Job.
+      # Zeitbudgets 2).
+      # 21.12.2026: Auch unter macOS Intel läuft Teil 2 nicht mehr in diesem Job, sondern im Job `ci-tests-b-macos`
+      # (Entscheidung des Nutzers vom 21.12.2026: „Intel teilen ja“). `ci (macos-x64)` brach vom 16. bis 21.12. sechsmal in
+      # Folge am Job-Limit von 180 min ab, jedes Mal in „Rust tests, Teil 2 (macOS Intel)“; dadurch fehlten die Artefakte
+      # `cli-bin-macos-x64`/`crawlfile-macos-x64`, und alle drei `crawlfile load` wurden rot. Gemessen auf Intel: Bau von
+      # Teil 2 (Bibliotheken vorhanden) 25–40 min, Testausführung Teil 2 56 und 58 min (grün, 18./19.12.) bzw. nach 55–60 min
+      # noch nicht fertig; os-app-Tests 23 min; Job bis einschließlich Löschen der Testprogramme rund 95 min.
+      # 21.12.2026 (Entscheidung des Nutzers vom 21.12.2026: „Fix-Paket bauen ja“): os-app allein hat inzwischen 246
+      # Integrationstest-Ziele (plus lib, 2 bin, 1 bench; lib mit Doctests) zu je rund 285–300 MiB; der Zuwachs im Job
+      # `ci (macos-arm64)` lag wieder bei 73–78 GiB (Spitze 84,6), also an der Grenze von rund 88 GiB. Unter macOS laufen die
+      # os-app-Tests deshalb in zwei Hälften (scripts/ci/os-app-haelften.sh: Ziele aus `cargo metadata`, sortiert und
+      # abwechselnd A/B): Hälfte A (lib, bins, jedes zweite Integrationstest-Ziel) bauen, ausführen, Zeitbudget-Spur,
+      # Testprogramme löschen; dann Hälfte B (übrige Ziele und Doctests) ebenso. Ziel: Zuwachs wieder rund 40–45 GiB.
+      # Jeder Test läuft genau einmal wie vorher; Bibliotheken bleiben, es wird nichts doppelt gebaut.
+      - name: "os-app-Hälften bestimmen und prüfen (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          scripts/ci/os-app-haelften.sh --check
+          a="$(scripts/ci/os-app-haelften.sh --cargo-args A)"
+          b="$(scripts/ci/os-app-haelften.sh --cargo-args B)"
+          { echo "OS_APP_A=$a"; echo "OS_APP_B=$b"; } >> "$GITHUB_ENV"
+
       - name: Rust tests (build)
         if: ${{ !cancelled() }}
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
-            cargo test --locked --no-run -p os-app
+            # os-app, Hälfte A (Hälfte B wird nach dem Löschen der Testprogramme von A gebaut).
+            : "${OS_APP_A:?os-app-Hälften fehlen}"
+            # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+            cargo test --locked --no-run -p os-app $OS_APP_A
           else
             cargo test --workspace --locked --no-run
           fi
 
       - name: Rust tests
+        id: rust_tests
         if: ${{ !cancelled() }}
         # A1-Ziel bleibt < 15 min je Plattform; Limit vorübergehend 50 min (K2-64, 19.10.: Welle-1-Suite ~14,6 min auf macOS),
         # K2-64-Restarbeiten, Besitzer und fehlende Plattformnachweise: docs/plan/M2-reports/n01.md.
@@ -262,41 +299,59 @@ jobs:
         # Teil 1 ohne roten Test bei 17,5 min und lief auf einem langsamen Runner in die 20 min (6c9f91d9, Versuch 2); Teil 2
         # brauchte 40–44 min und lief zweimal ohne roten Test in die 45 min (9c260e30, 81bfb299). Das Job-Limit von 180 min
         # bleibt, Windows und Linux unverändert.
+        # 21.12.2026: Unter macOS ist das hier os-app Hälfte A. Die 30 min gelten für beide Hälften ZUSAMMEN: dieser Schritt
+        # schreibt die verbleibenden Minuten (30 minus verbrauchte, aufgerundet; mindestens 1) als Ausgabe `rest`, auch bei
+        # roten Tests; Hälfte B bekommt genau diese Grenze. Ist nichts mehr übrig (unter 1 min) oder wird dieser Schritt an
+        # der Grenze abgebrochen (dann fehlt die Ausgabe), startet Hälfte B ihre Tests nicht und wird sofort rot: die Summe
+        # bleibt so in jedem Fall bei höchstens 30 min (K2-63).
         timeout-minutes: ${{ runner.os == 'macOS' && 30 || 50 }}
         # --no-fail-fast: Ein roter Test verdeckt sonst alle Testbinaries dahinter (10.11.: Windows).
         # 27.11.2026: Unter Windows liegt die reine Testausführung der ganzen Suite bei 44–50 min (26.11.: 2 900 s Summe der
         # Testprogramme) und lief zweimal in die Grenze, ohne dass ein Test hing. Die Grenze bleibt; die Windows-Tests sind
         # stattdessen auf zwei Jobs verteilt: hier alle Crates außer den vier unten, im Job `ci-tests-b` os-analyze, os-app,
         # os-export und os-ai (zusammen rund 43 % der Laufzeit). macOS läuft in zwei Teilen (Plattenplatz, siehe oben):
-        # hier os-app; der Rest unter macOS Intel weiter unten im selben Job, unter macos-arm64 seit 17.12.2026 im Job
-        # `ci-tests-b-macos`.
+        # hier os-app (in zwei Hälften); der Rest im Job `ci-tests-b-macos` (macos-arm64 seit 17.12.2026, macOS Intel seit
+        # 21.12.2026).
         # 30.11.2026 (fix-budget-lane, Entscheidung des Nutzers): Wanduhr-Zeitbudgets stehen im Modul `zeitbudget` und laufen
         # nicht hier unter paralleler Last, sondern im folgenden Schritt „Rust Zeitbudgets“ seriell (scripts/ci/zeitbudget.sh).
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             cargo test --workspace --locked --no-fail-fast --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai -- --skip zeitbudget::
           elif [ "$RUNNER_OS" = "macOS" ]; then
-            cargo test --locked --no-fail-fast -p os-app -- --skip zeitbudget::
+            : "${OS_APP_A:?os-app-Hälften fehlen}"
+            start="$(date +%s)"
+            status=0
+            # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+            cargo test --locked --no-fail-fast -p os-app $OS_APP_A -- --skip zeitbudget:: || status=$?
+            used=$(( ( $(date +%s) - start + 59 ) / 60 ))
+            rest_roh=$(( 30 - used ))
+            rest="$rest_roh"
+            if [ "$rest" -lt 1 ]; then rest=1; fi
+            { echo "rest=$rest"; echo "rest_roh=$rest_roh"; } >> "$GITHUB_OUTPUT"
+            echo "os-app Hälfte A: $used min verbraucht, Rest für Hälfte B: $rest_roh min"
+            exit "$status"
           else
             cargo test --workspace --locked --no-fail-fast -- --skip zeitbudget::
           fi
 
       # Zeitbudget-Spur: dieselbe Paketauswahl wie der Schritt davor, nur die Budget-Tests, einer nach dem anderen und ohne
-      # parallele Last (Grenzen unverändert). macOS: vor dem Löschen der Testprogramme von Teil 1, es wird nichts neu gebaut.
+      # parallele Last (Grenzen unverändert). macOS: vor dem Löschen der Testprogramme von Hälfte A und nur deren Ziele
+      # (`--nur-ziele`), es wird nichts neu gebaut; 5 min je Hälfte (Summe unverändert 10 min, 21.12.2026).
       # Eigenes Limit gegen Hänger, begründet in docs/plan/M4-reports/fix-budget-lane.md (Phase 2, Paket B).
       - name: Rust Zeitbudgets
         if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        timeout-minutes: ${{ runner.os == 'macOS' && 5 || 10 }}
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             scripts/ci/zeitbudget.sh --workspace --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai
           elif [ "$RUNNER_OS" = "macOS" ]; then
-            scripts/ci/zeitbudget.sh -p os-app
+            : "${OS_APP_A:?os-app-Hälften fehlen}"
+            scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$OS_APP_A"
           else
             scripts/ci/zeitbudget.sh --workspace
           fi
 
-      - name: "Testprogramme von Teil 1 löschen (macOS)"
+      - name: "Testprogramme von os-app Hälfte A löschen (macOS)"
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
           df -k /System/Volumes/Data | tail -n 1
@@ -304,53 +359,51 @@ jobs:
           sleep 20
           df -k /System/Volumes/Data | tail -n 1
 
-      # Teil 2 nur noch unter macOS Intel in diesem Job; macos-arm64: Job `ci-tests-b-macos` (17.12.2026, siehe oben).
-      - name: "Rust tests, Teil 2 (build, macOS Intel)"
-        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
-        run: cargo test --workspace --locked --no-run --exclude os-app
-
-      - name: "Rust tests, Teil 2 (macOS Intel)"
-        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
-        # 60 statt 45 min seit 16.12.2026 (Ja des Nutzers vom 16.12.2026, K2-63), Begründung beim Schritt „Rust tests“.
-        timeout-minutes: 60
-        run: "cargo test --workspace --locked --no-fail-fast --exclude os-app -- --skip zeitbudget::"
-
-      - name: "Rust Zeitbudgets, Teil 2 (macOS Intel)"
-        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
-        timeout-minutes: 10
-        run: scripts/ci/zeitbudget.sh --workspace --exclude os-app
-
-      - name: "Plattenplatz: Tiefststand bis nach den Rust-Tests (macOS, Diagnose)"
-        if: ${{ always() && runner.os == 'macOS' }}
+      # Bauen ohne eigene Grenze wie bei Hälfte A. Mit gebaut werden nur die Programme der os-app-Binärziele, die die
+      # Integrationstests über CARGO_BIN_EXE_* brauchen (vom Löschen oben mit erfasst, klein).
+      - name: "Rust tests, os-app Hälfte B (build, macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
-          f="$RUNNER_TEMP/df-monitor.log"
-          [ -s "$f" ] || { echo "keine Aufzeichnung"; exit 0; }
-          echo "Messpunkte: $(wc -l < "$f" | tr -d ' ')"
-          echo "Tiefststand (Zeit UTC, frei in KiB, laufende Löschprozesse): $(sort -k2,2n "$f" | head -n 1)"
-          echo "Löschprozesse zuletzt aktiv: $(awk '$3 > 0' "$f" | tail -n 1)"
-          echo "Verlauf (jede dritte Minute):"; awk 'NR % 9 == 1' "$f"
-          df -h /System/Volumes/Data | tail -n 1
+          : "${OS_APP_B:?os-app-Hälften fehlen}"
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test --locked --no-run -p os-app $OS_APP_B
 
-      # 27.11.2026: Zweite Fehlerklasse auf macos-15-arm64 (26. und 27.11., jeweils dieselben os-store-Tests: crawl_files.rs:284
-      # "NotACrawlFile" nach fs::copy, link_index.rs:219 "database disk image is malformed", scale_storage "disk I/O error"
-      # = SQLITE_IOERR_FSYNC, schema_open) bei über 120 GB freiem Platz. Dieser Schritt sammelt nur Belege, wenn zuvor etwas rot
-      # war: Systemversion, Dateisystem des Temp-Ordners und Kernel-/APFS-Meldungen der letzten 40 Minuten.
-      - name: "E/A-Diagnose nach roten Tests (macOS)"
-        if: ${{ failure() && runner.os == 'macOS' }}
+      - name: "Rust tests, os-app Hälfte B (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        # Rest des gemeinsamen Budgets von 30 min (Ausgabe `rest` des Schritts „Rust tests“, siehe dort).
+        timeout-minutes: ${{ fromJSON(steps.rust_tests.outputs.rest || '1') }}
+        env:
+          REST_ROH: ${{ steps.rust_tests.outputs.rest_roh }}
         run: |
-          sw_vers || true
-          echo "TMPDIR=$TMPDIR"; df -h "$TMPDIR" | tail -n 1 || true
-          mount | grep -E " / | /System/Volumes/Data " || true
-          diskutil info / 2> /dev/null | grep -E "File System Personality|Solid State|Virtual|Media Name|Protocol" || true
-          echo "--- Kernel/APFS (letzte 40 min, gefiltert) ---"
-          # 27.11.2026: Der erste Fund waren 119 Zeilen `disk2s5: I/O error` aus den letzten Sekunden; wann die Störung
-          # begann, schnitt `tail` ab. Deshalb Zählung je Minute über 90 Minuten sowie die ersten und letzten Zeilen.
-          sudo log show --last 90m --style compact --predicate 'process == "kernel"' 2> /dev/null \
-            | grep -iE "apfs|i/o error|disk[0-9]+.*(error|timeout)|nvme|virtio|EIO|fsync|corrupt" > "$RUNNER_TEMP/kernel-io.txt" || true
-          echo "Zeilen: $(wc -l < "$RUNNER_TEMP/kernel-io.txt" | tr -d ' ')"
-          echo "E/A-Fehler je Minute:"; grep "I/O error" "$RUNNER_TEMP/kernel-io.txt" | cut -c 1-16 | sort | uniq -c || true
-          head -n 30 "$RUNNER_TEMP/kernel-io.txt"; echo "..."; tail -n 30 "$RUNNER_TEMP/kernel-io.txt"
-          echo "--- Ende ---"
+          : "${OS_APP_B:?os-app-Hälften fehlen}"
+          if [ -z "$REST_ROH" ] || [ "$REST_ROH" -lt 1 ]; then
+            echo "::error::os-app Hälfte B nicht gestartet: das gemeinsame Budget von 30 min ist durch Hälfte A verbraucht (Rest: ${REST_ROH:-unbekannt, Hälfte A an der Grenze abgebrochen})"
+            exit 1
+          fi
+          status=0
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test --locked --no-fail-fast -p os-app $OS_APP_B -- --skip zeitbudget:: || status=$?
+          # Doctests der lib (`--doc` lässt sich nicht mit anderen Zielangaben mischen); vorher Teil von `cargo test -p os-app`.
+          cargo test --locked --no-fail-fast -p os-app --doc -- --skip zeitbudget:: || status=$?
+          exit "$status"
+
+      - name: "Rust Zeitbudgets, os-app Hälfte B (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
+        run: |
+          : "${OS_APP_B:?os-app-Hälften fehlen}"
+          scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$OS_APP_B"
+
+      - name: "Testprogramme von os-app Hälfte B löschen (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          df -k /System/Volumes/Data | tail -n 1
+          find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.dylib' ! -name '*.so' -delete || true
+          sleep 20
+          df -k /System/Volumes/Data | tail -n 1
+
+      # Teil 2 (alle Crates außer os-app) läuft unter macOS (arm64 und Intel) im Job `ci-tests-b-macos` (17. bzw. 21.12.2026,
+      # siehe oben).
 
       - name: Tauri build check (debug, no bundle)
         if: ${{ !cancelled() }}
@@ -449,6 +502,64 @@ jobs:
           path: target/loadtest/
           if-no-files-found: warn
 
+      # --- Diagnose am Jobende (macOS), immer, auch bei Grün (21.12.2026, Entscheidung des Nutzers vom 21.12.2026): Tiefststand
+      # des Plattenplatzes über den ganzen Job und Kernel-/APFS-Meldungen seit Jobbeginn. Beide Schritte machen den Job nie
+      # rot (`continue-on-error`) und stehen per Anker auch in `ci-tests-b-macos` und `spec-coverage`. ---
+      - &df-lowpoint
+        name: "Plattenplatz: Tiefststand im Job (macOS, Diagnose)"
+        if: ${{ always() && runner.os == 'macOS' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          f="$RUNNER_TEMP/df-monitor.log"
+          [ -s "$f" ] || { echo "keine Aufzeichnung"; exit 0; }
+          echo "Messpunkte: $(wc -l < "$f" | tr -d ' ')"
+          echo "Tiefststand (Zeit UTC, frei in KiB, laufende Löschprozesse): $(sort -k2,2n "$f" | head -n 1)"
+          echo "Löschprozesse zuletzt aktiv: $(awk '$3 > 0' "$f" | tail -n 1)"
+          echo "Verlauf (jede dritte Minute):"; awk 'NR % 9 == 1' "$f"
+          df -h /System/Volumes/Data | tail -n 1
+
+      # 27.11.2026: Zweite Fehlerklasse auf macos-15-arm64 (26. und 27.11., jeweils dieselben os-store-Tests: crawl_files.rs:284
+      # "NotACrawlFile" nach fs::copy, link_index.rs:219 "database disk image is malformed", scale_storage "disk I/O error"
+      # = SQLITE_IOERR_FSYNC, schema_open) bei über 120 GB freiem Platz. Dieser Schritt sammelt Belege: Kernel-/APFS-Meldungen.
+      # 21.12.2026: immer statt nur nach roten Tests und in allen macOS-Jobs; Zeitraum seit Jobbeginn (Datei `job-start` aus
+      # „Plattenplatz mitschreiben“, sonst 240 min) statt fest 90 min. Bei Grün und ohne Treffer nur Zeilenzahl und Zählung
+      # je Minute; Systemangaben bei rotem Job oder Treffern, die ersten/letzten 30 Zeilen nur bei Treffern. Eigene Grenze
+      # von 5 min gegen Hänger von `log show`.
+      - &io-diagnose
+        name: "E/A-Diagnose (macOS, Kernel-Meldungen seit Jobbeginn)"
+        if: ${{ always() && runner.os == 'macOS' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          minutes=240
+          if [ -s "$RUNNER_TEMP/job-start" ]; then
+            minutes=$(( ( $(date +%s) - $(cat "$RUNNER_TEMP/job-start") ) / 60 + 5 ))
+          fi
+          out="$RUNNER_TEMP/kernel-io.txt"
+          sudo log show --last "${minutes}m" --style compact --predicate 'process == "kernel"' 2> /dev/null \
+            | grep -iE "apfs|i/o error|disk[0-9]+.*(error|timeout)|nvme|virtio|EIO|fsync|corrupt" > "$out" || true
+          lines="$(wc -l < "$out" | tr -d ' ')"
+          echo "--- Kernel/APFS (letzte $minutes min, gefiltert), Jobstatus $JOB_STATUS ---"
+          echo "Zeilen: $lines"
+          # 27.11.2026: Der erste Fund waren 119 Zeilen `disk2s5: I/O error` aus den letzten Sekunden; wann die Störung
+          # begann, schnitt `tail` ab. Deshalb die Zählung je Minute (nach dieser Zeile wird in Logs gesucht).
+          echo "E/A-Fehler je Minute:"; { grep "I/O error" "$out" | cut -c 1-16 | sort | uniq -c; } || true
+          if [ "$JOB_STATUS" != "success" ] || [ "$lines" -gt 0 ]; then
+            sw_vers || true
+            echo "TMPDIR=$TMPDIR"; df -h "$TMPDIR" | tail -n 1 || true
+            mount | grep -E " / | /System/Volumes/Data " || true
+            diskutil info / 2> /dev/null | grep -E "File System Personality|Solid State|Virtual|Media Name|Protocol" || true
+          fi
+          if [ "$lines" -gt 0 ]; then
+            head -n 30 "$out"; echo "..."; tail -n 30 "$out"
+          fi
+          echo "--- Ende ---"
+
   # Zweiter Teil der Rust-Tests unter Windows (27.11.2026, s. Schritt "Rust tests" im Job `ci`): os-analyze, os-app, os-export,
   # os-ai. Gleiche Grenze von 50 min für die reine Testausführung; Kompilieren in einem eigenen Schritt.
   ci-tests-b:
@@ -487,10 +598,24 @@ jobs:
   # Job-Limit 150 min: gemessen im Job `ci` am 16.12. (b183de83) Bau 25 min mit vorhandenen Bibliotheken, Tests 48 min,
   # Zeitbudgets 2 min; hier kommen der Bau der Bibliotheken und die Einrichtung dazu (geschätzt rund 95 min, auf langsamen
   # Runnern bis zum 1,45-Fachen). Nur die Laufgrenze des Jobs, keine Testgrenze.
+  # 21.12.2026 (Entscheidung des Nutzers vom 21.12.2026: „Intel teilen ja“): Matrix der macOS-Plattformen aus `plan`
+  # (macos-arm64 immer, macOS Intel nur nächtlich, per Hand und auf Tags); vorher lief Teil 2 unter Intel im Job `ci` und
+  # brachte ihn vom 16. bis 21.12. sechsmal in Folge an das Job-Limit (Messwerte beim Schritt „Rust tests (build)“ im Job
+  # `ci`). Testschritt 60 min und Zeitbudget-Spur 10 min gelten für beide Plattformen unverändert. Job-Limit: macos-arm64
+  # unverändert 150 min; macOS Intel 180 min, der bisherige Wert des Intel-Jobs `ci` (nicht höher). Geschätzt für Intel:
+  # Einrichtung, Vite-Build und Bau mit Bibliotheken rund 40–55 min, Tests 56–60 min, Zeitbudgets rund 2 min.
+  # Der Rust-Cache bleibt beim Schlüssel `tests-b-macos`: Swatinem/rust-cache hängt Betriebssystem und CPU-Architektur
+  # (`os.type()`, `os.arch()`) selbst an den Schlüssel, und der Hash der rustc-Version enthält den Host; arm64 und Intel
+  # teilen also keinen Cache.
   ci-tests-b-macos:
-    name: ci-tests-b (macos-arm64)
-    runs-on: macos-15
-    timeout-minutes: 150
+    name: ci-tests-b (${{ matrix.name }})
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.name == 'macos-x64' && 180 || 150 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macos) }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
@@ -500,6 +625,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Gleicher Aufräumschritt wie im Job `ci` (zu Beginn sind auf dem Runner nur rund 44 GB frei).
       - *macos-cleanup
+      - *df-monitor
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: "1.99.1"
@@ -526,9 +652,9 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: scripts/ci/zeitbudget.sh --workspace --exclude os-app
-      - name: Plattenplatz am Ende (Diagnose)
-        if: always()
-        run: df -h /System/Volumes/Data | tail -n 1
+      # Diagnose am Jobende wie im Job `ci` (21.12.2026); der Tiefststand-Schritt zeigt auch den Platz am Ende.
+      - *df-lowpoint
+      - *io-diagnose
 
   # Crawl-Datei zwischen den Plattformen (A6, OUT-230), Teil 2: alle Plattformen laden die Dateien der anderen, exportieren
   # erneut und vergleichen byte-gleich. Kompiliert nicht: die CLI kommt als Artefakt `cli-bin-<name>` aus dem Job `ci`.
@@ -601,35 +727,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Runde 10: spec-coverage lief auf macOS-14 mit < 1 GB frei; die Engine pausiert Crawls darunter (Ressourcenschutz) und
-      # Engine-/CLI-/Export-Tests scheitern. Gleicher Aufräumschritt wie im Job ci.
-      - name: "Speicherplatz schaffen (macOS, ungenutzte Xcode-Versionen)"
-        if: ${{ runner.os == 'macOS' }}
-        run: |
-          df -h / | tail -n 1
-          selected="$(xcode-select -p | sed 's|/Contents/Developer$||')"
-          echo "Gewähltes Xcode: $selected"
-          case "$selected" in
-            /Applications/Xcode*.app) ;;
-            *) echo "Kein Xcode.app gewählt, nichts gelöscht"; exit 0 ;;
-          esac
-          selected_real="$(realpath "$selected")"
-          for app in /Applications/Xcode*.app; do
-            [ -L "$app" ] && continue
-            [ "$(realpath "$app")" = "$selected_real" ] && continue
-            echo "Entferne $app"
-            sudo nohup rm -rf "$app" > /dev/null 2>&1 &
-          done
-          sudo nohup rm -rf "$HOME/Library/Android" > /dev/null 2>&1 &
-          # 24.11.2026: Nach den Rust-Tests waren nur noch 13 GB frei; die Speicher-Tests scheiterten mit "disk I/O error"
-          # und SIGBUS. Simulator-Laufzeiten, .NET und nicht genutzte Werkzeuge des Runner-Images braucht dieser Job nicht.
-          xcrun simctl runtime list 2> /dev/null | head -n 20 || true
-          sudo nohup xcrun simctl runtime delete all > /dev/null 2>&1 &
-          for dir in "$HOME/.dotnet" "$HOME/hostedtoolcache/CodeQL" "$HOME/hostedtoolcache/go" \
-                     "$HOME/hostedtoolcache/PyPy" "$HOME/hostedtoolcache/Ruby"; do
-            [ -e "$dir" ] && sudo nohup rm -rf "$dir" > /dev/null 2>&1 &
-          done
-          sleep 1
-
+      # Engine-/CLI-/Export-Tests scheitern. Gleicher Aufräumschritt wie im Job ci (seit 21.12.2026 per Anker statt Kopie;
+      # der Inhalt war gleich).
+      - *macos-cleanup
+      - *df-monitor
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
@@ -644,6 +745,10 @@ jobs:
       # Job `ci` unter macOS laufen die Tests deshalb in zwei Teilen (erst os-app, dann der Rest); dazwischen und danach
       # werden die Testprogramme gelöscht. Bibliotheken bleiben, es wird nichts doppelt gebaut; Umfang und Erwartungen der
       # Tests sind unverändert (K2-63), `out.txt` enthält beide Teile hintereinander.
+      # 21.12.2026 (Entscheidung des Nutzers vom 21.12.2026, Begründung beim Schritt „Rust tests (build)“ im Job `ci`):
+      # os-app selbst läuft in zwei Hälften aus scripts/ci/os-app-haelften.sh (A: lib, bins, jedes zweite
+      # Integrationstest-Ziel; B: die übrigen und die Doctests), je mit eigener Zeitbudget-Spur und anschließendem Löschen.
+      # Zusammen sind das genau die Tests von `cargo test -p os-app`; der Prüfmodus bricht vorher ab, falls nicht.
       - name: cargo test (Ausgabe in out.txt)
         run: |
           status=0
@@ -653,11 +758,21 @@ jobs:
             sleep 20
             free
           }
+          scripts/ci/os-app-haelften.sh --check
+          os_app_a="$(scripts/ci/os-app-haelften.sh --cargo-args A)"
+          os_app_b="$(scripts/ci/os-app-haelften.sh --cargo-args B)"
           free
           # fix-budget-lane: je Teil erst der Hauptlauf ohne, dann die Zeitbudget-Spur (seriell) vor dem Löschen der
-          # Testprogramme; beide Ausgaben gehen in out.txt, damit os-parity coverage jeden Test weiter sieht.
-          cargo test -p os-app --no-fail-fast --locked -- --skip zeitbudget:: > out.txt 2>&1 || status=$?
-          scripts/ci/zeitbudget.sh -p os-app >> out.txt 2>&1 || status=$?
+          # Testprogramme; alle Ausgaben gehen in out.txt, damit os-parity coverage jeden Test weiter sieht.
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test -p os-app $os_app_a --no-fail-fast --locked -- --skip zeitbudget:: > out.txt 2>&1 || status=$?
+          scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$os_app_a" >> out.txt 2>&1 || status=$?
+          free
+          drop_test_binaries
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test -p os-app $os_app_b --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
+          cargo test -p os-app --doc --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
+          scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$os_app_b" >> out.txt 2>&1 || status=$?
           free
           drop_test_binaries
           cargo test --workspace --exclude openspider-desktop --exclude os-app --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
@@ -695,3 +810,7 @@ jobs:
             coverage.txt
             docs/plan/M1-status.json
           if-no-files-found: warn
+
+      # Diagnose am Jobende wie im Job `ci` (21.12.2026).
+      - *df-lowpoint
+      - *io-diagnose
