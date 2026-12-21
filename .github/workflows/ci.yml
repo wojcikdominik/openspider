@@ -182,9 +182,14 @@ jobs:
       # "Input/output error" beim Linken, beschädigte Programmdatei). Am Jobende sind über 100 GB frei, zu Beginn aber nur rund
       # 44 GB, und das Löschen oben läuft im Hintergrund. Diese Aufzeichnung belegt den tatsächlichen Tiefststand während des
       # Jobs (alle 20 s freier Platz in KiB und Zahl der noch laufenden Löschprozesse); sie ändert am Ablauf nichts.
-      - name: "Plattenplatz mitschreiben (macOS, Diagnose)"
+      # 21.12.2026: in allen macOS-Jobs (`ci`, `ci-tests-b-macos`, `spec-coverage`) per Anker, ab Jobbeginn; die Startzeit
+      # (`job-start`) nutzt die E/A-Diagnose am Jobende für den Zeitraum der Kernel-Meldungen.
+      - &df-monitor
+        name: "Plattenplatz mitschreiben (macOS, Diagnose)"
         if: ${{ runner.os == 'macOS' }}
+        shell: bash
         run: |
+          date +%s > "$RUNNER_TEMP/job-start"
           nohup sh -c 'while true; do printf "%s %s %s\n" "$(date -u +%H:%M:%S)" "$(df -k /System/Volumes/Data | tail -n 1 | tr -s " " | cut -d " " -f 4)" "$(pgrep -f "[r]m -rf|[s]imctl runtime delete" | wc -l | tr -d " ")"; sleep 20; done' > "$RUNNER_TEMP/df-monitor.log" 2>&1 &
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -392,38 +397,6 @@ jobs:
       # Teil 2 (alle Crates außer os-app) läuft unter macOS (arm64 und Intel) im Job `ci-tests-b-macos` (17. bzw. 21.12.2026,
       # siehe oben).
 
-      - name: "Plattenplatz: Tiefststand bis nach den Rust-Tests (macOS, Diagnose)"
-        if: ${{ always() && runner.os == 'macOS' }}
-        run: |
-          f="$RUNNER_TEMP/df-monitor.log"
-          [ -s "$f" ] || { echo "keine Aufzeichnung"; exit 0; }
-          echo "Messpunkte: $(wc -l < "$f" | tr -d ' ')"
-          echo "Tiefststand (Zeit UTC, frei in KiB, laufende Löschprozesse): $(sort -k2,2n "$f" | head -n 1)"
-          echo "Löschprozesse zuletzt aktiv: $(awk '$3 > 0' "$f" | tail -n 1)"
-          echo "Verlauf (jede dritte Minute):"; awk 'NR % 9 == 1' "$f"
-          df -h /System/Volumes/Data | tail -n 1
-
-      # 27.11.2026: Zweite Fehlerklasse auf macos-15-arm64 (26. und 27.11., jeweils dieselben os-store-Tests: crawl_files.rs:284
-      # "NotACrawlFile" nach fs::copy, link_index.rs:219 "database disk image is malformed", scale_storage "disk I/O error"
-      # = SQLITE_IOERR_FSYNC, schema_open) bei über 120 GB freiem Platz. Dieser Schritt sammelt nur Belege, wenn zuvor etwas rot
-      # war: Systemversion, Dateisystem des Temp-Ordners und Kernel-/APFS-Meldungen der letzten 40 Minuten.
-      - name: "E/A-Diagnose nach roten Tests (macOS)"
-        if: ${{ failure() && runner.os == 'macOS' }}
-        run: |
-          sw_vers || true
-          echo "TMPDIR=$TMPDIR"; df -h "$TMPDIR" | tail -n 1 || true
-          mount | grep -E " / | /System/Volumes/Data " || true
-          diskutil info / 2> /dev/null | grep -E "File System Personality|Solid State|Virtual|Media Name|Protocol" || true
-          echo "--- Kernel/APFS (letzte 40 min, gefiltert) ---"
-          # 27.11.2026: Der erste Fund waren 119 Zeilen `disk2s5: I/O error` aus den letzten Sekunden; wann die Störung
-          # begann, schnitt `tail` ab. Deshalb Zählung je Minute über 90 Minuten sowie die ersten und letzten Zeilen.
-          sudo log show --last 90m --style compact --predicate 'process == "kernel"' 2> /dev/null \
-            | grep -iE "apfs|i/o error|disk[0-9]+.*(error|timeout)|nvme|virtio|EIO|fsync|corrupt" > "$RUNNER_TEMP/kernel-io.txt" || true
-          echo "Zeilen: $(wc -l < "$RUNNER_TEMP/kernel-io.txt" | tr -d ' ')"
-          echo "E/A-Fehler je Minute:"; grep "I/O error" "$RUNNER_TEMP/kernel-io.txt" | cut -c 1-16 | sort | uniq -c || true
-          head -n 30 "$RUNNER_TEMP/kernel-io.txt"; echo "..."; tail -n 30 "$RUNNER_TEMP/kernel-io.txt"
-          echo "--- Ende ---"
-
       - name: Tauri build check (debug, no bundle)
         if: ${{ !cancelled() }}
         run: npm run -w apps/desktop tauri -- build --debug --no-bundle
@@ -521,6 +494,64 @@ jobs:
           path: target/loadtest/
           if-no-files-found: warn
 
+      # --- Diagnose am Jobende (macOS), immer, auch bei Grün (21.12.2026, Entscheidung des Nutzers vom 21.12.2026): Tiefststand
+      # des Plattenplatzes über den ganzen Job und Kernel-/APFS-Meldungen seit Jobbeginn. Beide Schritte machen den Job nie
+      # rot (`continue-on-error`) und stehen per Anker auch in `ci-tests-b-macos` und `spec-coverage`. ---
+      - &df-lowpoint
+        name: "Plattenplatz: Tiefststand im Job (macOS, Diagnose)"
+        if: ${{ always() && runner.os == 'macOS' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          f="$RUNNER_TEMP/df-monitor.log"
+          [ -s "$f" ] || { echo "keine Aufzeichnung"; exit 0; }
+          echo "Messpunkte: $(wc -l < "$f" | tr -d ' ')"
+          echo "Tiefststand (Zeit UTC, frei in KiB, laufende Löschprozesse): $(sort -k2,2n "$f" | head -n 1)"
+          echo "Löschprozesse zuletzt aktiv: $(awk '$3 > 0' "$f" | tail -n 1)"
+          echo "Verlauf (jede dritte Minute):"; awk 'NR % 9 == 1' "$f"
+          df -h /System/Volumes/Data | tail -n 1
+
+      # 27.11.2026: Zweite Fehlerklasse auf macos-15-arm64 (26. und 27.11., jeweils dieselben os-store-Tests: crawl_files.rs:284
+      # "NotACrawlFile" nach fs::copy, link_index.rs:219 "database disk image is malformed", scale_storage "disk I/O error"
+      # = SQLITE_IOERR_FSYNC, schema_open) bei über 120 GB freiem Platz. Dieser Schritt sammelt Belege: Kernel-/APFS-Meldungen.
+      # 21.12.2026: immer statt nur nach roten Tests und in allen macOS-Jobs; Zeitraum seit Jobbeginn (Datei `job-start` aus
+      # „Plattenplatz mitschreiben“, sonst 240 min) statt fest 90 min. Bei Grün und ohne Treffer nur Zeilenzahl und Zählung
+      # je Minute; Systemangaben bei rotem Job oder Treffern, die ersten/letzten 30 Zeilen nur bei Treffern. Eigene Grenze
+      # von 5 min gegen Hänger von `log show`.
+      - &io-diagnose
+        name: "E/A-Diagnose (macOS, Kernel-Meldungen seit Jobbeginn)"
+        if: ${{ always() && runner.os == 'macOS' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          minutes=240
+          if [ -s "$RUNNER_TEMP/job-start" ]; then
+            minutes=$(( ( $(date +%s) - $(cat "$RUNNER_TEMP/job-start") ) / 60 + 5 ))
+          fi
+          out="$RUNNER_TEMP/kernel-io.txt"
+          sudo log show --last "${minutes}m" --style compact --predicate 'process == "kernel"' 2> /dev/null \
+            | grep -iE "apfs|i/o error|disk[0-9]+.*(error|timeout)|nvme|virtio|EIO|fsync|corrupt" > "$out" || true
+          lines="$(wc -l < "$out" | tr -d ' ')"
+          echo "--- Kernel/APFS (letzte $minutes min, gefiltert), Jobstatus $JOB_STATUS ---"
+          echo "Zeilen: $lines"
+          # 27.11.2026: Der erste Fund waren 119 Zeilen `disk2s5: I/O error` aus den letzten Sekunden; wann die Störung
+          # begann, schnitt `tail` ab. Deshalb die Zählung je Minute (nach dieser Zeile wird in Logs gesucht).
+          echo "E/A-Fehler je Minute:"; { grep "I/O error" "$out" | cut -c 1-16 | sort | uniq -c; } || true
+          if [ "$JOB_STATUS" != "success" ] || [ "$lines" -gt 0 ]; then
+            sw_vers || true
+            echo "TMPDIR=$TMPDIR"; df -h "$TMPDIR" | tail -n 1 || true
+            mount | grep -E " / | /System/Volumes/Data " || true
+            diskutil info / 2> /dev/null | grep -E "File System Personality|Solid State|Virtual|Media Name|Protocol" || true
+          fi
+          if [ "$lines" -gt 0 ]; then
+            head -n 30 "$out"; echo "..."; tail -n 30 "$out"
+          fi
+          echo "--- Ende ---"
+
   # Zweiter Teil der Rust-Tests unter Windows (27.11.2026, s. Schritt "Rust tests" im Job `ci`): os-analyze, os-app, os-export,
   # os-ai. Gleiche Grenze von 50 min für die reine Testausführung; Kompilieren in einem eigenen Schritt.
   ci-tests-b:
@@ -586,6 +617,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Gleicher Aufräumschritt wie im Job `ci` (zu Beginn sind auf dem Runner nur rund 44 GB frei).
       - *macos-cleanup
+      - *df-monitor
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: "1.99.1"
@@ -612,9 +644,9 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: scripts/ci/zeitbudget.sh --workspace --exclude os-app
-      - name: Plattenplatz am Ende (Diagnose)
-        if: always()
-        run: df -h /System/Volumes/Data | tail -n 1
+      # Diagnose am Jobende wie im Job `ci` (21.12.2026); der Tiefststand-Schritt zeigt auch den Platz am Ende.
+      - *df-lowpoint
+      - *io-diagnose
 
   # Crawl-Datei zwischen den Plattformen (A6, OUT-230), Teil 2: alle Plattformen laden die Dateien der anderen, exportieren
   # erneut und vergleichen byte-gleich. Kompiliert nicht: die CLI kommt als Artefakt `cli-bin-<name>` aus dem Job `ci`.
@@ -687,35 +719,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Runde 10: spec-coverage lief auf macOS-14 mit < 1 GB frei; die Engine pausiert Crawls darunter (Ressourcenschutz) und
-      # Engine-/CLI-/Export-Tests scheitern. Gleicher Aufräumschritt wie im Job ci.
-      - name: "Speicherplatz schaffen (macOS, ungenutzte Xcode-Versionen)"
-        if: ${{ runner.os == 'macOS' }}
-        run: |
-          df -h / | tail -n 1
-          selected="$(xcode-select -p | sed 's|/Contents/Developer$||')"
-          echo "Gewähltes Xcode: $selected"
-          case "$selected" in
-            /Applications/Xcode*.app) ;;
-            *) echo "Kein Xcode.app gewählt, nichts gelöscht"; exit 0 ;;
-          esac
-          selected_real="$(realpath "$selected")"
-          for app in /Applications/Xcode*.app; do
-            [ -L "$app" ] && continue
-            [ "$(realpath "$app")" = "$selected_real" ] && continue
-            echo "Entferne $app"
-            sudo nohup rm -rf "$app" > /dev/null 2>&1 &
-          done
-          sudo nohup rm -rf "$HOME/Library/Android" > /dev/null 2>&1 &
-          # 24.11.2026: Nach den Rust-Tests waren nur noch 13 GB frei; die Speicher-Tests scheiterten mit "disk I/O error"
-          # und SIGBUS. Simulator-Laufzeiten, .NET und nicht genutzte Werkzeuge des Runner-Images braucht dieser Job nicht.
-          xcrun simctl runtime list 2> /dev/null | head -n 20 || true
-          sudo nohup xcrun simctl runtime delete all > /dev/null 2>&1 &
-          for dir in "$HOME/.dotnet" "$HOME/hostedtoolcache/CodeQL" "$HOME/hostedtoolcache/go" \
-                     "$HOME/hostedtoolcache/PyPy" "$HOME/hostedtoolcache/Ruby"; do
-            [ -e "$dir" ] && sudo nohup rm -rf "$dir" > /dev/null 2>&1 &
-          done
-          sleep 1
-
+      # Engine-/CLI-/Export-Tests scheitern. Gleicher Aufräumschritt wie im Job ci (seit 21.12.2026 per Anker statt Kopie;
+      # der Inhalt war gleich).
+      - *macos-cleanup
+      - *df-monitor
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
@@ -795,3 +802,7 @@ jobs:
             coverage.txt
             docs/plan/M1-status.json
           if-no-files-found: warn
+
+      # Diagnose am Jobende wie im Job `ci` (21.12.2026).
+      - *df-lowpoint
+      - *io-diagnose
