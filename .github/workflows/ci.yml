@@ -251,16 +251,35 @@ jobs:
       # `cli-bin-macos-x64`/`crawlfile-macos-x64`, und alle drei `crawlfile load` wurden rot. Gemessen auf Intel: Bau von
       # Teil 2 (Bibliotheken vorhanden) 25–40 min, Testausführung Teil 2 56 und 58 min (grün, 18./19.12.) bzw. nach 55–60 min
       # noch nicht fertig; os-app-Tests 23 min; Job bis einschließlich Löschen der Testprogramme rund 95 min.
+      # 21.12.2026 (Entscheidung des Nutzers vom 21.12.2026: „Fix-Paket bauen ja“): os-app allein hat inzwischen 246
+      # Integrationstest-Ziele (plus lib, 2 bin, 1 bench; lib mit Doctests) zu je rund 285–300 MiB; der Zuwachs im Job
+      # `ci (macos-arm64)` lag wieder bei 73–78 GiB (Spitze 84,6), also an der Grenze von rund 88 GiB. Unter macOS laufen die
+      # os-app-Tests deshalb in zwei Hälften (scripts/ci/os-app-haelften.sh: Ziele aus `cargo metadata`, sortiert und
+      # abwechselnd A/B): Hälfte A (lib, bins, jedes zweite Integrationstest-Ziel) bauen, ausführen, Zeitbudget-Spur,
+      # Testprogramme löschen; dann Hälfte B (übrige Ziele und Doctests) ebenso. Ziel: Zuwachs wieder rund 40–45 GiB.
+      # Jeder Test läuft genau einmal wie vorher; Bibliotheken bleiben, es wird nichts doppelt gebaut.
+      - name: "os-app-Hälften bestimmen und prüfen (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          scripts/ci/os-app-haelften.sh --check
+          a="$(scripts/ci/os-app-haelften.sh --cargo-args A)"
+          b="$(scripts/ci/os-app-haelften.sh --cargo-args B)"
+          { echo "OS_APP_A=$a"; echo "OS_APP_B=$b"; } >> "$GITHUB_ENV"
+
       - name: Rust tests (build)
         if: ${{ !cancelled() }}
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
-            cargo test --locked --no-run -p os-app
+            # os-app, Hälfte A (Hälfte B wird nach dem Löschen der Testprogramme von A gebaut).
+            : "${OS_APP_A:?os-app-Hälften fehlen}"
+            # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+            cargo test --locked --no-run -p os-app $OS_APP_A
           else
             cargo test --workspace --locked --no-run
           fi
 
       - name: Rust tests
+        id: rust_tests
         if: ${{ !cancelled() }}
         # A1-Ziel bleibt < 15 min je Plattform; Limit vorübergehend 50 min (K2-64, 19.10.: Welle-1-Suite ~14,6 min auf macOS),
         # K2-64-Restarbeiten, Besitzer und fehlende Plattformnachweise: docs/plan/M2-reports/n01.md.
@@ -275,40 +294,57 @@ jobs:
         # Teil 1 ohne roten Test bei 17,5 min und lief auf einem langsamen Runner in die 20 min (6c9f91d9, Versuch 2); Teil 2
         # brauchte 40–44 min und lief zweimal ohne roten Test in die 45 min (9c260e30, 81bfb299). Das Job-Limit von 180 min
         # bleibt, Windows und Linux unverändert.
+        # 21.12.2026: Unter macOS ist das hier os-app Hälfte A. Die 30 min gelten für beide Hälften ZUSAMMEN: dieser Schritt
+        # schreibt die verbleibenden Minuten (30 minus verbrauchte, aufgerundet; mindestens 1) als Ausgabe `rest`, auch bei
+        # roten Tests; Hälfte B bekommt genau diese Grenze. Wird dieser Schritt an der Grenze abgebrochen, fehlt `rest`, und
+        # Hälfte B bekommt 1 min.
         timeout-minutes: ${{ runner.os == 'macOS' && 30 || 50 }}
         # --no-fail-fast: Ein roter Test verdeckt sonst alle Testbinaries dahinter (10.11.: Windows).
         # 27.11.2026: Unter Windows liegt die reine Testausführung der ganzen Suite bei 44–50 min (26.11.: 2 900 s Summe der
         # Testprogramme) und lief zweimal in die Grenze, ohne dass ein Test hing. Die Grenze bleibt; die Windows-Tests sind
         # stattdessen auf zwei Jobs verteilt: hier alle Crates außer den vier unten, im Job `ci-tests-b` os-analyze, os-app,
         # os-export und os-ai (zusammen rund 43 % der Laufzeit). macOS läuft in zwei Teilen (Plattenplatz, siehe oben):
-        # hier os-app; der Rest im Job `ci-tests-b-macos` (macos-arm64 seit 17.12.2026, macOS Intel seit 21.12.2026).
+        # hier os-app (in zwei Hälften); der Rest im Job `ci-tests-b-macos` (macos-arm64 seit 17.12.2026, macOS Intel seit
+        # 21.12.2026).
         # 30.11.2026 (fix-budget-lane, Entscheidung des Nutzers): Wanduhr-Zeitbudgets stehen im Modul `zeitbudget` und laufen
         # nicht hier unter paralleler Last, sondern im folgenden Schritt „Rust Zeitbudgets“ seriell (scripts/ci/zeitbudget.sh).
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             cargo test --workspace --locked --no-fail-fast --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai -- --skip zeitbudget::
           elif [ "$RUNNER_OS" = "macOS" ]; then
-            cargo test --locked --no-fail-fast -p os-app -- --skip zeitbudget::
+            : "${OS_APP_A:?os-app-Hälften fehlen}"
+            start="$(date +%s)"
+            status=0
+            # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+            cargo test --locked --no-fail-fast -p os-app $OS_APP_A -- --skip zeitbudget:: || status=$?
+            used=$(( ( $(date +%s) - start + 59 ) / 60 ))
+            rest=$(( 30 - used ))
+            if [ "$rest" -lt 1 ]; then rest=1; fi
+            echo "rest=$rest" >> "$GITHUB_OUTPUT"
+            echo "os-app Hälfte A: $used min verbraucht, Grenze für Hälfte B: $rest min"
+            exit "$status"
           else
             cargo test --workspace --locked --no-fail-fast -- --skip zeitbudget::
           fi
 
       # Zeitbudget-Spur: dieselbe Paketauswahl wie der Schritt davor, nur die Budget-Tests, einer nach dem anderen und ohne
-      # parallele Last (Grenzen unverändert). macOS: vor dem Löschen der Testprogramme von Teil 1, es wird nichts neu gebaut.
+      # parallele Last (Grenzen unverändert). macOS: vor dem Löschen der Testprogramme von Hälfte A und nur deren Ziele
+      # (`--nur-ziele`), es wird nichts neu gebaut; 5 min je Hälfte (Summe unverändert 10 min, 21.12.2026).
       # Eigenes Limit gegen Hänger, begründet in docs/plan/M4-reports/fix-budget-lane.md (Phase 2, Paket B).
       - name: Rust Zeitbudgets
         if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        timeout-minutes: ${{ runner.os == 'macOS' && 5 || 10 }}
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             scripts/ci/zeitbudget.sh --workspace --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai
           elif [ "$RUNNER_OS" = "macOS" ]; then
-            scripts/ci/zeitbudget.sh -p os-app
+            : "${OS_APP_A:?os-app-Hälften fehlen}"
+            scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$OS_APP_A"
           else
             scripts/ci/zeitbudget.sh --workspace
           fi
 
-      - name: "Testprogramme von Teil 1 löschen (macOS)"
+      - name: "Testprogramme von os-app Hälfte A löschen (macOS)"
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
           df -k /System/Volumes/Data | tail -n 1
@@ -316,7 +352,45 @@ jobs:
           sleep 20
           df -k /System/Volumes/Data | tail -n 1
 
-      # Teil 2 läuft unter macOS (arm64 und Intel) im Job `ci-tests-b-macos` (17. bzw. 21.12.2026, siehe oben).
+      # Bauen ohne eigene Grenze wie bei Hälfte A. Mit gebaut werden nur die Programme der os-app-Binärziele, die die
+      # Integrationstests über CARGO_BIN_EXE_* brauchen (vom Löschen oben mit erfasst, klein).
+      - name: "Rust tests, os-app Hälfte B (build, macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          : "${OS_APP_B:?os-app-Hälften fehlen}"
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test --locked --no-run -p os-app $OS_APP_B
+
+      - name: "Rust tests, os-app Hälfte B (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        # Rest des gemeinsamen Budgets von 30 min (Ausgabe `rest` des Schritts „Rust tests“, siehe dort).
+        timeout-minutes: ${{ fromJSON(steps.rust_tests.outputs.rest || '1') }}
+        run: |
+          : "${OS_APP_B:?os-app-Hälften fehlen}"
+          status=0
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test --locked --no-fail-fast -p os-app $OS_APP_B -- --skip zeitbudget:: || status=$?
+          # Doctests der lib (`--doc` lässt sich nicht mit anderen Zielangaben mischen); vorher Teil von `cargo test -p os-app`.
+          cargo test --locked --no-fail-fast -p os-app --doc -- --skip zeitbudget:: || status=$?
+          exit "$status"
+
+      - name: "Rust Zeitbudgets, os-app Hälfte B (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
+        run: |
+          : "${OS_APP_B:?os-app-Hälften fehlen}"
+          scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$OS_APP_B"
+
+      - name: "Testprogramme von os-app Hälfte B löschen (macOS)"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          df -k /System/Volumes/Data | tail -n 1
+          find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.dylib' ! -name '*.so' -delete || true
+          sleep 20
+          df -k /System/Volumes/Data | tail -n 1
+
+      # Teil 2 (alle Crates außer os-app) läuft unter macOS (arm64 und Intel) im Job `ci-tests-b-macos` (17. bzw. 21.12.2026,
+      # siehe oben).
 
       - name: "Plattenplatz: Tiefststand bis nach den Rust-Tests (macOS, Diagnose)"
         if: ${{ always() && runner.os == 'macOS' }}
@@ -656,6 +730,10 @@ jobs:
       # Job `ci` unter macOS laufen die Tests deshalb in zwei Teilen (erst os-app, dann der Rest); dazwischen und danach
       # werden die Testprogramme gelöscht. Bibliotheken bleiben, es wird nichts doppelt gebaut; Umfang und Erwartungen der
       # Tests sind unverändert (K2-63), `out.txt` enthält beide Teile hintereinander.
+      # 21.12.2026 (Entscheidung des Nutzers vom 21.12.2026, Begründung beim Schritt „Rust tests (build)“ im Job `ci`):
+      # os-app selbst läuft in zwei Hälften aus scripts/ci/os-app-haelften.sh (A: lib, bins, jedes zweite
+      # Integrationstest-Ziel; B: die übrigen und die Doctests), je mit eigener Zeitbudget-Spur und anschließendem Löschen.
+      # Zusammen sind das genau die Tests von `cargo test -p os-app`; der Prüfmodus bricht vorher ab, falls nicht.
       - name: cargo test (Ausgabe in out.txt)
         run: |
           status=0
@@ -665,11 +743,21 @@ jobs:
             sleep 20
             free
           }
+          scripts/ci/os-app-haelften.sh --check
+          os_app_a="$(scripts/ci/os-app-haelften.sh --cargo-args A)"
+          os_app_b="$(scripts/ci/os-app-haelften.sh --cargo-args B)"
           free
           # fix-budget-lane: je Teil erst der Hauptlauf ohne, dann die Zeitbudget-Spur (seriell) vor dem Löschen der
-          # Testprogramme; beide Ausgaben gehen in out.txt, damit os-parity coverage jeden Test weiter sieht.
-          cargo test -p os-app --no-fail-fast --locked -- --skip zeitbudget:: > out.txt 2>&1 || status=$?
-          scripts/ci/zeitbudget.sh -p os-app >> out.txt 2>&1 || status=$?
+          # Testprogramme; alle Ausgaben gehen in out.txt, damit os-parity coverage jeden Test weiter sieht.
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test -p os-app $os_app_a --no-fail-fast --locked -- --skip zeitbudget:: > out.txt 2>&1 || status=$?
+          scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$os_app_a" >> out.txt 2>&1 || status=$?
+          free
+          drop_test_binaries
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test -p os-app $os_app_b --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
+          cargo test -p os-app --doc --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
+          scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$os_app_b" >> out.txt 2>&1 || status=$?
           free
           drop_test_binaries
           cargo test --workspace --exclude openspider-desktop --exclude os-app --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
