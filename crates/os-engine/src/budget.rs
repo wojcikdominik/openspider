@@ -246,6 +246,7 @@ mod tests {
         let n = os_url::parse_start_url("https://site.test/bilder/a.png").unwrap();
         let mut image = cand(&n, true);
         image.resource_like = true;
+        image.resource = Some(os_model::ResourceKind::Images);
         image.purpose = Purpose::Resource;
         let rules = RuleSet::compile(&[], &[], false).unwrap();
         core.discover(&image, Some(1), 0, 0, &rules, &mut b);
