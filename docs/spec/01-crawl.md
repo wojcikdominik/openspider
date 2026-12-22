@@ -2322,6 +2322,12 @@ Grundsätze:
   5. Trifft eine Vorrangregel, bleibt `detail` im Beleg leer; `counter_name` steht in der Schreibweise der URL.
   6. URLs des eigenen Hosts außerhalb des Startordners sind externe Prüfungen (CRAWL-156) und haben kein Muster.
   7. Ein neuer Beleg schreibt eine `warn`-Zeile ins Log, kein Ereignis in die Crawl-Datei.
+  8. **Fragmente:** `/a`, `/a#x` und `/a#y` belegen zusammen einen Platz und zählen in Beleg und Manifest einmal, auch wenn sie mit „Fragmente crawlen“ mehrere Zeilen haben.
+  9. **Deckel in der Pause gesenkt:** URLs, die schon warten, werden noch abgerufen; abgewiesen werden nur neue Funde.
+  10. **Schlüsselregeln in der Pause geändert:** Beim Fortsetzen wird der Zählerstand nach den neuen Regeln aus der Datei neu gebildet.
+  11. **Vorrangregeln** treffen immer auf die ganze Adresse; `scope.regex_partial_match` gilt für sie nicht.
+  12. **Erst als Ressource, dann als Link gefunden:** Der Platz wird belegt, sobald die URL als Seite eingereiht wird.
+  13. **Mehrere Zählparameter:** `counter_name` nennt den ersten in der Reihenfolge der URL.
 
 ### CRAWL-153 Fallenwächter
 - **Priorität:** P1
@@ -2337,7 +2343,7 @@ Grundsätze:
   | `level` | Am Ende des Crawls: Eine Crawl-Tiefe hat mehr als `level_factor`-mal so viele abgerufene interne HTML-Seiten wie die vorige, mindestens `level_min_urls`, und mindestens `level_share` Prozent davon gehören zu einem Muster. | der Musterschlüssel | Nur Beleg, keine Bremse. Berechnet wird einmal am Ende aus den gespeicherten Daten; die Mindesttiefe einer URL kann sich während des Crawls noch ändern. |
 
   Reihenfolge, Ausnahmen und Zählregel wie in CRAWL-152: Der Wächter prüft nach den bestehenden Grenzen und vor dem Musterdeckel; Start-URL, Listen-URLs, Ressourcen und Ziele von HTTP-Weiterleitungen weist er nie ab; für Sitemap-URLs gilt derselbe Schalter. Trägt eine URL mehrere Signale, gilt das erste der Reihenfolge `repeat`, `depth`, `params`, `content`. Sitzungskennungen in URLs erkennt der Wächter nicht eigens; sie fallen über Musterschlüssel, Musterdeckel und `params` auf.
-- **Eingaben/Konfiguration:** `trap_guard.enabled` (Standard `false`); `trap_guard.signals` (Liste aus `repeat`, `depth`, `params`, `content`, `level`; Standard alle; ein unbekannter Name → Exit-Code 2); `trap_guard.evidence_pages` (0 – 1 000, Standard 3; `0` = ab der ersten URL abweisen); `trap_guard.max_path_segments` (2 – 100, Standard 10); `trap_guard.param_sets` (2 – 1 000, Standard 10); `trap_guard.param_extra_urls` (0 – 100 000, Standard 50); `trap_guard.content_min_pages` (2 – 100 000, Standard 20); `trap_guard.content_share` (1 – 100, Standard 80); `trap_guard.level_factor` (Dezimalzahl > 1, Standard 8); `trap_guard.level_min_urls` (≥ 1, Standard 1 000); `trap_guard.level_share` (1 – 100, Standard 80).
+- **Eingaben/Konfiguration:** `trap_guard.enabled` (Standard `false`); `trap_guard.signals` (Liste aus `repeat`, `depth`, `params`, `content`, `level`; Standard alle; ein unbekannter Name → Exit-Code 2); `trap_guard.evidence_pages` (0 – 1 000, Standard 3; `0` = ab der ersten URL abweisen); `trap_guard.max_path_segments` (2 – 100, Standard 10); `trap_guard.param_sets` (2 – 1 000, Standard 30); `trap_guard.param_extra_urls` (0 – 100 000, Standard 50); `trap_guard.content_min_pages` (2 – 100 000, Standard 20); `trap_guard.content_share` (1 – 100, Standard 80); `trap_guard.level_factor` (Dezimalzahl > 1, Standard 8); `trap_guard.level_min_urls` (≥ 1, Standard 1 000); `trap_guard.level_share` (1 – 100, Standard 80).
 - **Ausgabe:**
   - Je Muster und Signal ein Beleg in der Crawl-Datei. Ein Muster kann Belege mehrerer Signale haben.
   - Neue Lesesicht `q_trap_evidence` (additiv nach OUT-234, in `q_columns` beschrieben), eine Zeile je Beleg:
@@ -2373,9 +2379,11 @@ Grundsätze:
 - **Testfixture:** `crawl-trap` mit den Bereichen `repeat`, `depth`, `params`, `calendar`, `same-content`, `same-404`, `level` und 20 gewöhnlichen Seiten, auf zwei Hosts; alle Bereiche werden vom Fixture-Server erzeugt und sind ohne Ende verlinkt.
 - **Nachtrag 22.12.2026 (Entscheidungen des Orchestrators nach dem Bau von S4b) – keine echten Seiten verlieren:** Der Bau zeigte zwei Fälle, in denen gewöhnliche Websites Seiten verlieren. Es gilt deshalb abweichend von der Tabelle:
   1. **`params` zählt nur Kombinationen:** Vor dem Zählen fallen Namen der Blätterung weg (`page`, `p`, `paged`, `seite`, `pg`, `offset`, `start`, ohne Rücksicht auf Groß- und Kleinschreibung). Eine Namensmenge zählt nur, wenn danach mindestens **zwei** Namen übrig sind. URLs mit keinem oder einem übrigen Namen zählen nicht und werden von `params` nie abgewiesen.
+  Die Schwelle `param_sets` steigt von 10 auf **30**, weil manche Systeme alle Seiten über ein einziges Skript ausliefern (`/index.php?…`) und dabei leicht mehr als zehn Kombinationen benutzen. Das Kriterium oben mit sechs Parameternamen gilt mit 30 statt zehn.
   2. **`content` zählt nur Seiten mit Inhalt:** Seiten mit weniger als 10 Wörtern sichtbarem Text im Quelltext zählen nicht (leere Gerüste, deren Inhalt erst im Browser entsteht). Mit JavaScript-Rendering ist der Hash des sichtbaren Texts nach dem Rendern maßgeblich, nicht der des Quelltexts; der letzte Satz des Kriteriums „Mit Rendering und nachgeladenem … greift das Signal ebenfalls“ entfällt.
   3. Bestätigte Festlegungen aus dem Bau: Von `repeat`, `depth`, `params` entscheidet das erste Signal; `content` merkt sich höchstens 128 Hashes je Muster und sperrt nie zu früh; Fragment-URLs und „Neu crawlen“ zählen für `content` nicht; `level` zählt HTML-Antworten ohne 3xx; die Schlüssel in `detail` stehen im Handbuch.
-  - [ ] Kategorie mit elf einzelnen Filtern und 100 Blätterseiten, dazu jeder Filter mit Blätterung → keine Abweisung. Alle Kombinationen aus sechs Namen → `params` greift ab der zehnten Kombination mit mindestens zwei Namen.
+  - [ ] Kategorie mit elf einzelnen Filtern und 100 Blätterseiten, dazu jeder Filter mit Blätterung → keine Abweisung. Alle Kombinationen aus sechs Namen → `params` greift ab der dreißigsten Kombination mit mindestens zwei Namen (57 sind möglich).
+  - [ ] Shop, dessen Seiten alle unter `/index.php` liegen, mit 15 verschiedenen Kombinationen aus zwei bis vier Namen und 300 Produkten → keine Abweisung.
   - [ ] 60 Produkte mit gleichem, fast leerem Quelltext und verschiedenem Inhalt nach dem Rendern → alle abgerufen, mit und ohne Rendering. 60 Seiten mit gleichem sichtbarem Text → `content` greift.
 
 ### CRAWL-154 Abweisungszähler und Einschränkungen im Manifest
