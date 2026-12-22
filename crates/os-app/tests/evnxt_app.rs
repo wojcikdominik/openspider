@@ -347,7 +347,7 @@ async fn a_read_only_key_cannot_send() {
     f.consent().await;
     let crawl = f.crawl(1);
     let mut order = f.order(&crawl);
-    order["accountId"] = json!("acc-readonly");
+    order["accountId"] = json!(mock::ACCOUNT_READONLY);
     let error = f.call("evnxt.send", order).await.unwrap_err();
     assert_eq!(error.message_key, "err-evnxt-insufficient-scope");
     assert_eq!(f.requests(), 1);

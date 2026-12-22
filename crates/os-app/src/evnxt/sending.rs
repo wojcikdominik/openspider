@@ -464,7 +464,10 @@ impl Shared {
             .await
             .map_err(|e| errors::send(&e))?;
         let website = website_id.clone();
-        with_journal(evnxt, move |journal| journal.remove_wish(&crawl, &website)).await?;
+        with_journal(evnxt, move |journal| {
+            remove_wishes(journal, &crawl, &website)
+        })
+        .await?;
         {
             let mut state = self.state();
             if state
@@ -654,7 +657,7 @@ impl Shared {
                         None => Ok(()),
                     }
                 }
-                _ => journal.remove_wish(&crawl, &website_id),
+                _ => remove_wishes(&journal, &crawl, &website_id),
             }
             .map_err(|e| store_error(&e))
         })
@@ -784,7 +787,7 @@ impl Shared {
                 let id = id.to_string();
                 rows.iter().position(|r| {
                     r.crawl_id == id
-                        && (r.website_id == website || r.website_domain.as_deref() == Some(website))
+                        && is_same_website(website, &r.website_id, r.website_domain.as_deref())
                 })
             };
             for (id, (website, status)) in &running {
@@ -950,6 +953,33 @@ fn find_wish(wishes: &[SendWish], crawl: &CrawlId, website_id: &str) -> Option<S
         .iter()
         .find(|w| w.crawl_id == *crawl && w.website_id == website_id)
         .cloned()
+}
+
+/// Ob ein Vermerk diese Website meint. Die CLI vermerkt ihre Angabe, also auch eine Domain, solange sie die ID nicht kennt.
+fn is_same_website(noted: &str, id: &str, domain: Option<&str>) -> bool {
+    noted == id
+        || domain.is_some_and(|d| rules::host_matches(noted, d) && rules::host_matches(d, noted))
+}
+
+/// Entfernt den Vermerk einer Website, gleich ob er die ID oder die Domain nennt.
+fn remove_wishes(
+    journal: &Journal,
+    crawl: &CrawlId,
+    website_id: &str,
+) -> Result<(), os_store::StoreError> {
+    let domain = journal
+        .for_crawl(crawl)?
+        .into_iter()
+        .find(|e| e.website_id == website_id)
+        .map(|e| e.website_domain);
+    for wish in journal.wishes()? {
+        if wish.crawl_id == *crawl
+            && is_same_website(&wish.website_id, website_id, domain.as_deref())
+        {
+            journal.remove_wish(crawl, &wish.website_id)?;
+        }
+    }
+    Ok(())
 }
 
 fn bare(crawl: &CrawlId, website_id: &str, standing: EvnxtStanding) -> EvnxtUploadDto {
