@@ -536,7 +536,12 @@ async fn cli_names_a_pausing_provider_once_and_sigint_ends_the_wait() {
                 .push_str(&String::from_utf8_lossy(&buf[..n]));
         }
     });
-    let paused = |text: &str| text.matches("OpenAI pausiert bis ").count();
+    // Nur die Meldung selbst; das Lauf-Log schreibt sie wie jeden Hinweis zusätzlich mit Zeitstempel.
+    let paused = |text: &str| {
+        text.lines()
+            .filter(|l| l.starts_with("OpenAI pausiert bis "))
+            .count()
+    };
     wait_until("Hinweis auf stderr", || paused(&stderr.lock().unwrap()) > 0).await;
     wait_until("Crawl `Completed`", || {
         env.crawl_files()
