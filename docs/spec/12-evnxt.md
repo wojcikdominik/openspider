@@ -195,6 +195,7 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Während Bau und Übertragung bleiben Tabellen, Filter und ein laufender Crawl bedienbar (Reaktionszeiten nach UI-143).
   - [ ] Benchmark (kein Hauptlauf): Datei von mindestens 2 GB → Bau, Nachweis und Übertragung laufen, ohne die Datei in den Arbeitsspeicher zu laden; Dauer, Speicherspitze und Größe je 1 000 Seiten stehen im Bericht. Grundlage für `max_bytes`.
 - **Testfixture:** evnxt-Mock mit den Szenarien `drop-after-half`, `lost-create-response`, `lost-complete-response`, `hash-mismatch`, `throttle`, `slow-part`, `stalled-part`, `revoked-midway`, `expired`; synthetische Crawl-Datei von 50 MB, für den Benchmark 2 GB zur Laufzeit erzeugt.
+- **Nachtrag 22.12.2026 (Klarstellung des Orchestrators, Abnahme EV-02) – verlorene Antwort auf den Abschluss:** Bleibt die Antwort auf F5 aus, fragt die App den Zustand ab (F4). Liegt die letzte Abfrage desselben Uploads keine 30 s zurück, wiederholt sie stattdessen F5; das ist erlaubt, weil F5 wiederholbar ist und nie doppelt zählt. Sie überträgt in keinem der beiden Fälle einen Teil erneut.
 
 ### CLOUD-013 Stand eines Uploads
 - **Priorität:** P1
