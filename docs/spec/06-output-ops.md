@@ -1600,6 +1600,7 @@ Menü „Datei → Zeitplanung“. Eine geplante Aufgabe ist eine Beschreibung v
 
 ### OUT-160 Aufgabenverwaltung
 - **Priorität:** P1
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-015 ergänzt im Unterreiter „Lokale Dateien“ den Abschnitt „An die Cloud senden“; Reiter und Unterreiter bleiben gleich. Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** Liste aller Aufgaben mit Spalten `Name`, `Project`, `Next Run`, `Interval`, `Mode`, `Start URL / Source`, `Status` (Valid/Invalid), `Last Run Result`. Aktionen: Hinzufügen, Bearbeiten, Duplizieren, Löschen, Jetzt ausführen, Historie, Export/Import (OUT-170), Abbrechen eines laufenden Laufs (OUT-171); ab 1.x zusätzlich Pausieren/Fortsetzen eines laufenden Laufs (OUT-286, Nachtrag 09.11.2026).
 - **Eingaben/Konfiguration:** Der Aufgabendialog folgt der Reiterstruktur der Referenz, damit Umsteiger Felder an gewohnter Stelle finden (übernommen aus CRAWL-136): **Allgemein** (OUT-161), **Spider** (Modus, Start-URL/Listenquelle, Konfiguration, Auth-Profil, „Mit vorherigem Crawl vergleichen“ – OUT-162/163, OUT-152), **APIs** (OUT-164), **Exporte** mit den Unterreitern in dieser Reihenfolge: Ausgabe-Einstellungen, Tabellen, Lokale Dateien, Looker Studio (OUT-165/210), Vorlagen/Presets (OUT-075), Benachrichtigungen (OUT-281). Ein Schalter „Headless“ existiert nicht (OUT-163).
 - **Ausgabe:** Aufgabendateien + Registrierung beim Betriebssystem (OUT-166).
@@ -1997,6 +1998,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 
 ### OUT-204 Exit-Codes
 - **Priorität:** P0
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-015 legt die Exit-Codes für das Senden an evnxt fest (`2` für Vorprüfungen, `4` für gescheitertes Senden eines gespeicherten Crawls). Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** Eindeutige Rückgabewerte für Automatisierung **(OS-Festlegung)**.
 - **Ausgabe:** `0` Erfolg (auch mit Warnungen, außer `--strict`); `1` unerwarteter interner Fehler; `2` Aufruf-/Konfigurationsfehler (vor dem Crawl erkannt); `3` Crawl konnte nicht durchgeführt werden (z. B. Crawl-Datei nicht schreibbar, Datenträger voll; mit `--fail-on-start-error` auch Start-URL nicht erreichbar); `4` Crawl erfolgreich, aber mindestens ein Export fehlgeschlagen (bzw. Warnungen bei `--strict`); `130` durch Benutzer (SIGINT/Strg+C) abgebrochen.
 - **Akzeptanzkriterien:**
@@ -2006,6 +2008,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 
 ### OUT-205 Fortschritt und maschinenlesbare Ausgabe
 - **Priorität:** P1
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-015 ergänzt die Phase `send` zwischen `export` und `notify`, nur wenn gesendet wird. Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** stdout bleibt für Nutzdaten (z. B. `--list-crawls`, `--help`) reserviert; Fortschritt und Logs gehen nach stderr. Mit `--progress json` (Alias `--json-progress`, übernommen aus CRAWL-135) wird je Sekunde (max.) eine JSON-Zeile mit `{"phase","crawled","queued","errors","elapsed_s","eta_s"}` auf stderr ausgegeben **(OS-Festlegung;** Felder des Crawl-Fortschritts siehe CRAWL-130).
 - **Akzeptanzkriterien:**
   - [ ] Ohne TTY keine Fortschrittsbalken/ANSI-Sequenzen.
@@ -2210,6 +2213,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 
 ### OUT-228 Crawl-Verwaltung
 - **Priorität:** P1
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-010 und CLOUD-013 ergänzen bei verbundenem evnxt-Konto die Aktion „An die Cloud senden…“ und die Spalte `Cloud`. Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** Jeder Crawl wird automatisch fortlaufend gespeichert (auch bei Absturz/Stromausfall bis zum letzten Commit) und erscheint in der Crawl-Verwaltung (Datei → Crawls). Führend für Datei- und Projektverwaltung (CRAWL-128, CRAWL-143 und UI-124 verweisen hierher); führend für die Pause-/Fortsetzungs-Semantik und die Status-Zuordnung bei Abbruch sind CRAWL-128/CRAWL-143 (bzw. CRAWL-125/126).
 - **Eingaben/Konfiguration:** Aktionen (Kontextmenü und Schaltflächen, per Tastatur erreichbar): Öffnen, Umbenennen, in Projekt verschieben, Projekt anlegen/umbenennen/sperren, Duplizieren, Exportieren (`.ospider`), Importieren, Löschen, ID kopieren, Sperren/Entsperren, Zum Vergleich wählen, Im Dateimanager zeigen (OS-Erweiterung), **[P2]** Projekt exportieren (alle Crawls eines Projekts als ZIP, OS-Erweiterung); Mehrfachauswahl für Löschen, Sperren, Verschieben, Exportieren (übernommen aus CRAWL-128/143); Filter „Anzeigen: Crawls / Vergleiche / alle“; Suche (Strg/Cmd+F).
 - **Ausgabe:** Tabelle `Project`, `Name`, `Mode`, `Start URL`, `Started`, `Duration`, `URLs`, `Size on Disk`, `Status` (Running/Paused/Completed/Incomplete/Failed), `Locked`, `ID`.
