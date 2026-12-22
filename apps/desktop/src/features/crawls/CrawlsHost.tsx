@@ -1,6 +1,6 @@
 import { loadRecent, onRecentChanged, updateRecent } from "../help/recent";
 import { openComparison, useComparison } from "../compare/model";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useT, useFormat, i18n, currentLanguage } from "../../i18n";
 import { crawl } from "../../ipc/crawl";
 import { crawls } from "../../ipc/crawls";
@@ -329,14 +329,12 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
               if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === "a") { e.preventDefault(); setSelected(new Set(visible.slice(0, 1000).map(r => r.crawl.crawlId))); }
             }}>
               <table aria-label={t("crawls-table")}><thead><tr><th><input type="checkbox" aria-label={t("crawls-select-all")} checked={visible.length > 0 && chosen.length === Math.min(visible.length, 1000)} onChange={e => setSelected(e.target.checked ? new Set(visible.slice(0, 1000).map(r => r.crawl.crawlId)) : new Set())} /></th>
-                {columns.map(c => <th key={c} aria-sort={sort.column === c ? sort.dir === "asc" ? "ascending" : "descending" : "none"}><button onClick={() => { setSort({ column: c, dir: sort.column === c && sort.dir === "asc" ? "desc" : "asc" }); setPage(0); }}>{t(`crawls-col-${c}`)}</button></th>)}
-                {/* OUT-228, CLOUD-013: only with a connected evnxt account. */}
-                {cloud && <th>Cloud</th>}
+                {/* OUT-228, CLOUD-013: „Cloud“ next to the status, only with a connected evnxt account. */}
+                {columns.map(c => <Fragment key={c}><th aria-sort={sort.column === c ? sort.dir === "asc" ? "ascending" : "descending" : "none"}><button onClick={() => { setSort({ column: c, dir: sort.column === c && sort.dir === "asc" ? "desc" : "asc" }); setPage(0); }}>{t(`crawls-col-${c}`)}</button></th>{cloud && c === "phase" && <th>Cloud</th>}</Fragment>)}
               </tr></thead><tbody>{visible.slice(page * 100, page * 100 + 100).map(row => <tr key={row.crawl.crawlId} aria-selected={selected.has(row.crawl.crawlId)} onDoubleClick={() => !disabled && void attempt(() => requestOpen({ kind: "id", crawlId: row.crawl.crawlId }))}
                 onContextMenu={() => { if (!selected.has(row.crawl.crawlId)) setSelected(new Set([row.crawl.crawlId])); }}>
                 <td><input type="checkbox" aria-label={t("crawls-select", { name: row.crawl.name })} checked={selected.has(row.crawl.crawlId)} onChange={e => toggle(row.crawl.crawlId, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} /></td>
-                {columns.map(c => <td key={c}>{c === "phase" ? t(phaseKey(row)) : c === "locked" ? t(row.locked ? "crawls-yes" : "crawls-no") : displayCell(row, c, fmt)}</td>)}
-                {cloud && <td><CloudCell crawlId={row.crawl.crawlId} /></td>}
+                {columns.map(c => <Fragment key={c}><td>{c === "phase" ? t(phaseKey(row)) : c === "locked" ? t(row.locked ? "crawls-yes" : "crawls-no") : displayCell(row, c, fmt)}</td>{cloud && c === "phase" && <td><CloudCell crawlId={row.crawl.crawlId} /></td>}</Fragment>)}
               </tr>)}</tbody></table>
             </div>
           </ContextMenu>

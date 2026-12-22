@@ -94,6 +94,7 @@ function UploadRow({ upload: u, name, sendable }: { upload: EvnxtUploadDto; name
       </p>
       {u.pending && u.standing !== "pending" && <p className="os-evnxt-text">{t("evnxt-pending-since", { date: dateTimeOf(f, u.pending.requestedAt) })}</p>}
       {reason && <p className="os-evnxt-text">{reason}</p>}
+      {(u.standing === "transferred" || u.standing === "processing") && <p className="os-hint">{t("evnxt-long-processing")}</p>}
       {act.error && <ErrorNote error={act.error} onDismiss={act.clear} />}
       <div className="os-integ-actions">
         {live && <Button onPress={() => { rememberName(crawlId, name); openProgress(crawlId); }}>{t("evnxt-show-progress")}</Button>}

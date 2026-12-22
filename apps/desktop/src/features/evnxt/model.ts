@@ -105,6 +105,12 @@ export function dateTimeOf(f: Formatters, value: unknown): string {
   return f.dateTime(value);
 }
 
+/** Heute reicht die Uhrzeit. */
+export function soonOf(f: Formatters, value: unknown): string {
+  const full = dateTimeOf(f, value);
+  return full && f.date(value as string) === f.date(new Date()) ? f.time(value as string) : full;
+}
+
 export const websiteName = (w: Pick<EvnxtWebsiteDto, "name" | "domain">): string => w.name?.trim() || w.domain;
 /** Name und Domain; ohne eigenen Namen steht die Domain nur einmal da. */
 export const websiteLabel = (w: Pick<EvnxtWebsiteDto, "name" | "domain">): string => (websiteName(w) === w.domain ? w.domain : `${websiteName(w)} (${w.domain})`);

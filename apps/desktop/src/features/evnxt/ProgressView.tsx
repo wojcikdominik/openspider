@@ -4,8 +4,8 @@ import { useFormat, useT } from "../../i18n";
 import { evnxt } from "../../ipc/evnxt";
 import type { EvnxtSendDto } from "../../ipc/gen/EvnxtSendDto";
 import { Button, ProgressBar } from "../../ui/primitives";
-import { byUrgency, dateTimeOf, findingText, percent, PHASES } from "./model";
-import { ErrorNote, OpenAccess, useCommand, useCrawlName, useKeepFocus, useWebsiteName } from "./parts";
+import { byUrgency, findingText, percent, PHASES, soonOf } from "./model";
+import { ErrorNote, OpenAccess, useCommand, useCrawlName, useKeepFocus, useWebsiteDomain } from "./parts";
 import { closeSend, noteAlreadyTransferred, openProgress, useEvnxt } from "./store";
 
 /** Was gerade gilt, in einem Wort; steuert Text und Schaltflächen. */
@@ -81,12 +81,12 @@ function Current({ send, mode, head }: { send: EvnxtSendDto; mode: SendMode; hea
   const f = useFormat();
   const { crawlId, websiteId } = send;
   const crawl = useCrawlName(crawlId);
-  const website = useWebsiteName(crawlId, websiteId);
+  const website = useWebsiteDomain(crawlId, websiteId);
   const upload = useEvnxt((s) => s.uploads.find((u) => u.crawlId === crawlId && u.websiteId === websiteId));
   const act = useCommand();
   const cancel = useCommand();
   const share = percent(send);
-  const until = dateTimeOf(f, send.halted?.until);
+  const until = soonOf(f, send.halted?.until);
   const cancelButton = <Button isDisabled={cancel.busy} onPress={() => void cancel.run(() => evnxt.cancel({ crawlId }))}>{t(cancel.busy ? "evnxt-cancelling" : "evnxt-cancel")}</Button>;
   const discard = (
     <Button isDisabled={act.busy} onPress={() => void act.run(async () => {
@@ -120,6 +120,7 @@ function Current({ send, mode, head }: { send: EvnxtSendDto; mode: SendMode; hea
     {mode === "running" && share === null && <ProgressBar label={t(`evnxt-phase-${send.phase}`)} />}
     <div className={attention ? "os-evnxt-attention" : undefined}>
       <p ref={head} tabIndex={-1} role="status" data-testid="evnxt-send-state">{text[mode]}</p>
+      {mode === "sent" && !upload?.hasReport && <p className="os-hint">{t("evnxt-long-processing")}</p>}
       {mode === "question" && <ul>{send.question.map((x, i) => <li key={i}>{findingText(t, f, x)}</li>)}</ul>}
       {mode === "retrying" && until && <p>{t("evnxt-halt-until", { time: until })}</p>}
       {(mode === "retrying" || mode === "halted") && <p className="os-hint">{t("evnxt-halt-kept")} {t("evnxt-discard-hint")}</p>}

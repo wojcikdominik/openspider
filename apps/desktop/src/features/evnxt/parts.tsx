@@ -96,9 +96,9 @@ export function useCrawlName(crawlId: string): string {
   return name ?? t("evnxt-this-crawl");
 }
 
-/** Bezeichnung einer Website; ohne geladene Liste die Domain aus dem Verlauf. */
-export function useWebsiteName(crawlId: string, websiteId: string): string {
+/** Domain einer Website, aus der geladenen Liste oder dem Verlauf. Der Name in evnxt gleicht oft dem des Crawls. */
+export function useWebsiteDomain(crawlId: string, websiteId: string): string {
   const site = useEvnxt((s) => s.status?.websites?.find((w) => w.id === websiteId));
   const domain = useEvnxt((s) => s.uploads.find((u) => u.crawlId === crawlId && u.websiteId === websiteId)?.websiteDomain);
-  return site ? (site.name?.trim() || site.domain) : (domain ?? websiteId);
+  return site?.domain ?? domain ?? websiteId;
 }

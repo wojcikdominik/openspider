@@ -183,7 +183,7 @@ function Form({ preview, websiteId, onWebsite, confirmed, onConfirm, onCheck, lo
       {preview.confirmations.map((c) => <Checkbox key={c} isSelected={confirmed.has(c)} onChange={(on) => onConfirm(c, on)}>{t(`evnxt-confirm-${c}`)}</Checkbox>)}
     </div>}
     <div role="status" className="os-evnxt-ready" data-testid="evnxt-ready">
-      {blockers.length === 0 ? t("evnxt-ready-to-send") : <>{t("evnxt-still-missing")}<ul>{blockers.map((b) => <li key={b} data-blocker={b}>{t(`evnxt-block-${b}`)}</li>)}</ul></>}
+      {blockers.length === 0 ? t("evnxt-ready-to-send") : preview.notSendable ? <span data-blocker="notSendable">{t("evnxt-block-notSendable")}</span> : <>{t("evnxt-still-missing")}<ul>{blockers.map((b) => <li key={b} data-blocker={b}>{t(`evnxt-block-${b}`)}</li>)}</ul></>}
     </div>
   </>;
 }

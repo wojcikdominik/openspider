@@ -490,6 +490,11 @@ describe("Crawl-Verwaltung (CLOUD-013, OUT-228)", () => {
     expect(items[0]).toHaveTextContent("example.org: Ready");
     expect(items[0]).toHaveTextContent("Account: Muster GmbH");
     expect(items[1]).toHaveTextContent("shop.example.org: Uploaded, waiting for processing");
+    // CLOUD-013, Nachtrag „lange Auswertungen“: nur solange gewartet wird, ohne Fortschrittsbalken und nie als Fehler.
+    expect(items[1]).toHaveTextContent("Large crawls can take several hours; you can close OpenSpider in the meantime.");
+    expect(items[0]).not.toHaveTextContent("several hours");
+    expect(within(panel).queryByRole("progressbar")).toBeNull();
+    expect(within(panel).queryByRole("alert")).toBeNull();
     press("Open in evnxt", items[0]!);
     await waitFor(() => expect(fx.calls("evnxt.openReport")).toEqual([{ crawlId: id(), websiteId: "35" }]));
     press("Open the previous evaluation", items[1]!);
