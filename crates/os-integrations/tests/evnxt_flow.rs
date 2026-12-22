@@ -661,7 +661,7 @@ async fn a_withdrawn_right_halts() {
     s.resume(mock::KEY_GOOD, &crawl).await.unwrap();
 
     let mut readonly = order(&s.crawl(2));
-    readonly.account_id = "acc-readonly".into();
+    readonly.account_id = mock::ACCOUNT_READONLY.into();
     let e = s
         .evnxt
         .send(
@@ -723,11 +723,11 @@ async fn an_expired_or_unknown_upload_starts_again_and_counts_once() {
             && status.done_bytes == 0
             && done.fetch_add(1, Ordering::SeqCst) == 0
         {
-            mock.remove_upload("upl-0001");
+            mock.remove_upload(&mock::upload_id(1));
         }
     });
     let outcome = s.send_with(&s.crawl(1), &control).await.unwrap();
-    assert_eq!(upload_id(&outcome), "upl-0002");
+    assert_eq!(upload_id(&outcome), mock::upload_id(2));
     assert_eq!(s.used(), 4);
 }
 
@@ -748,7 +748,7 @@ async fn a_service_that_was_switched_off_is_not_an_unknown_upload_or_website() {
             }
         });
         let outcome = s.send_with(&s.crawl(1), &control).await.unwrap();
-        assert_eq!(upload_id(&outcome), "upl-0001", "{phase:?}");
+        assert_eq!(upload_id(&outcome), mock::upload_id(1), "{phase:?}");
         assert_eq!(s.mock.uploads().len(), 1);
         assert_eq!(halts.lock().unwrap()[0], HaltReason::ServiceOff);
         assert_eq!(s.clock.slept()[0], secs(60));
@@ -911,7 +911,7 @@ async fn an_abort_without_network_is_reported_at_the_next_contact() {
     s.mock.set_scenario(Scenario::Ok);
     let before = s.mock.requests().len();
     s.evnxt
-        .poll(&s.connect(mock::KEY_OTHER), "acc-other")
+        .poll(&s.connect(mock::KEY_OTHER), mock::ACCOUNT_OTHER)
         .await
         .unwrap();
     assert_eq!(s.mock.requests().len(), before);
@@ -1099,7 +1099,11 @@ async fn discarding_removes_the_copy_and_tells_the_service() {
     let (one, two) = (s.crawl(1), s.crawl(2));
     killed_after(&s, &one, 1).await;
     let connection = s.connect(mock::KEY_GOOD);
-    let result = s.evnxt.discard(Some(&connection), &one.id).await.unwrap();
+    let result = s
+        .evnxt
+        .discard(Some(&connection), &one.id, None)
+        .await
+        .unwrap();
     assert_eq!(result, Discarded::Done);
     assert_eq!(s.mock.uploads()[0].state, "aborted");
     assert_eq!(s.temp_files(), [""; 0]);
@@ -1107,7 +1111,10 @@ async fn discarding_removes_the_copy_and_tells_the_service() {
     // Ohne Verbindung folgt die Meldung mit dem nächsten Senden.
     s.mock.set_scenario(Scenario::RevokedMidway);
     halted(s.send(&two).await);
-    s.evnxt.discard(None, &two.id).await.unwrap();
+    s.evnxt
+        .discard(None, &two.id, Some(mock::SITE_EXAMPLE))
+        .await
+        .unwrap();
     assert_eq!(s.temp_files(), [""; 0]);
     assert_eq!(s.mock.uploads()[1].state, "announced");
     s.evnxt
@@ -1311,7 +1318,7 @@ async fn polling_stops_on_a_revoked_key_and_ignores_other_accounts() {
         .evnxt
         .watch(
             &s.connect(mock::KEY_OTHER),
-            "acc-other",
+            mock::ACCOUNT_OTHER,
             &Control::default(),
             |_| {},
         )
@@ -1409,4 +1416,154 @@ async fn an_older_file_is_sent_in_the_current_schema_and_stays_as_it_is() {
         os_store::SCHEMA_VERSION
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// CLOUD-013: je Crawl und Website
+
+/// Crawl, der zu `example.org` und zu `shop.example.org` passt, und der Auftrag für die zweite Website.
+fn for_two_websites(s: &Setup) -> (Crawl, os_integrations::evnxt::SendOrder) {
+    let crawl = Crawl::new(s.dir.path(), 1, "https://shop.example.org/");
+    let mut shop = order(&crawl);
+    shop.website_id = mock::SITE_SHOP.into();
+    (crawl, shop)
+}
+
+/// Stand und Upload-Kennung einer Website im Verlauf.
+fn in_history(s: &Setup, website: &str) -> (Standing, String) {
+    let history = s.evnxt.journal().history().unwrap();
+    let mut found = history.iter().filter(|h| h.current.website_id == website);
+    let h = found.next().unwrap();
+    assert!(found.next().is_none(), "ein Eintrag je Website");
+    (
+        Standing::of(&h.current, None),
+        h.current.upload_id.clone().unwrap(),
+    )
+}
+
+// spec: CLOUD-013
+// spec: CLOUD-014
+#[tokio::test]
+async fn one_crawl_at_two_websites_has_two_independent_entries() {
+    let s = Setup::new().await;
+    let (crawl, shop) = for_two_websites(&s);
+    let connection = s.connect(mock::KEY_GOOD);
+    let used =
+        || [mock::SITE_EXAMPLE, mock::SITE_SHOP].map(|site| s.mock.used(GOOD, site).unwrap());
+    let a = upload_id(&s.send(&crawl).await.unwrap());
+    let sent = s
+        .evnxt
+        .send(&connection, shop, &Control::default())
+        .await
+        .unwrap();
+    assert!(matches!(&sent, SendOutcome::Sent(_)), "eigener Upload");
+    let b = upload_id(&sent);
+    assert_eq!(used(), [4, 4], "zählt an jeder Website");
+
+    // Beide werden abgefragt, jeder einmal, und beide Auswertungen sind erreichbar.
+    s.ready(&a);
+    s.ready(&b);
+    s.clock.advance(secs(30));
+    let asked = s.mock.count(Endpoint::Status);
+    s.evnxt.poll(&connection, GOOD).await.unwrap();
+    assert_eq!(s.mock.count(Endpoint::Status), asked + 2);
+    assert_eq!(in_history(&s, mock::SITE_EXAMPLE), (Standing::Ready, a));
+    let shop_entry = (Standing::Ready, b);
+    assert_eq!(in_history(&s, mock::SITE_SHOP), shop_entry);
+
+    // Eine neue Fassung an A ändert nur A.
+    crawl.set_html(&noise(99));
+    let newer = upload_id(&s.send(&crawl).await.unwrap());
+    s.ready(&newer);
+    s.clock.advance(secs(30));
+    s.evnxt.poll(&connection, GOOD).await.unwrap();
+    assert_eq!(in_history(&s, mock::SITE_EXAMPLE), (Standing::Ready, newer));
+    assert_eq!(in_history(&s, mock::SITE_SHOP), shop_entry);
+    assert_eq!(used(), [4, 4]);
+}
+
+// spec: CLOUD-013
+#[tokio::test]
+async fn when_every_version_fails_only_that_website_is_uncounted() {
+    let s = Setup::new().await;
+    let (crawl, shop) = for_two_websites(&s);
+    let connection = s.connect(mock::KEY_GOOD);
+    let first = upload_id(&s.send(&crawl).await.unwrap());
+    crawl.set_html(&noise(99));
+    let second = upload_id(&s.send(&crawl).await.unwrap());
+    s.evnxt
+        .send(&connection, shop.clone(), &Control::default())
+        .await
+        .unwrap();
+    let counted = |site: &str| s.evnxt.journal().is_counted(GOOD, site, &crawl.id).unwrap();
+    s.mock.set_failed(&second, "processing_failed", "");
+    s.clock.advance(secs(30));
+    s.evnxt.poll(&connection, GOOD).await.unwrap();
+    assert!(counted(mock::SITE_EXAMPLE), "die erste Fassung zählt noch");
+    s.mock.set_failed(&first, "processing_failed", "");
+    s.clock.advance(secs(30));
+    s.evnxt.poll(&connection, GOOD).await.unwrap();
+    assert!(!counted(mock::SITE_EXAMPLE));
+    assert!(counted(mock::SITE_SHOP));
+    assert_eq!(s.used(), 3, "der Dienst zählt ebenso");
+
+    // Bei verbrauchtem Kontingent sperrt die Vorprüfung jetzt A, aber nicht B.
+    s.mock.edit_account(GOOD, |a| {
+        for site in &mut a.websites {
+            site.quota.as_mut().unwrap().used = 100;
+        }
+    });
+    crawl.set_html(&noise(100));
+    let announced = s.mock.count(Endpoint::Announce);
+    let e = s.send(&crawl).await.unwrap_err();
+    assert_eq!(e.code(), "quota_exhausted");
+    assert_eq!(s.mock.count(Endpoint::Announce), announced);
+    s.evnxt
+        .send(&connection, shop, &Control::default())
+        .await
+        .unwrap();
+}
+
+// spec: CLOUD-013
+// spec: CLOUD-012
+#[tokio::test]
+async fn halted_uploads_to_two_websites_are_resumed_and_discarded_separately() {
+    let s = Setup::new().await;
+    let (crawl, shop) = for_two_websites(&s);
+    let connection = s.connect(mock::KEY_GOOD);
+    let refuse = || {
+        s.mock
+            .fail_next(Endpoint::Part, 401, "unauthenticated", "", json!({}))
+    };
+    refuse();
+    halted(s.send(&crawl).await);
+    refuse();
+    halted(
+        s.evnxt
+            .send(&connection, shop.clone(), &Control::default())
+            .await,
+    );
+    assert_eq!(s.temp_files().len(), 2, "eigene Kopie je Website");
+    assert_eq!(s.restarted().tidy().unwrap().len(), 2);
+
+    // Neu senden an B verwirft nur den angefangenen Upload an B.
+    refuse();
+    halted(s.evnxt.send(&connection, shop, &Control::default()).await);
+    let states: Vec<_> = s.mock.uploads().into_iter().map(|u| u.state).collect();
+    assert_eq!(states, ["announced", "aborted", "announced"]);
+
+    // Fortgesetzt wird der Upload der genannten Website, nicht der jüngste.
+    let outcome = s.resume(mock::KEY_GOOD, &crawl).await.unwrap();
+    assert_eq!(outcome.entry().website_id, mock::SITE_EXAMPLE);
+    assert_eq!(upload_id(&outcome), s.mock.uploads()[0].id);
+    assert_eq!(s.temp_files().len(), 1);
+    assert_eq!(in_history(&s, mock::SITE_SHOP).0, Standing::Halted);
+
+    let discard = |site| s.evnxt.discard(Some(&connection), &crawl.id, Some(site));
+    assert_eq!(discard(mock::SITE_EXAMPLE).await.unwrap(), Discarded::Done);
+    assert_eq!(s.temp_files().len(), 1, "andere Website unberührt");
+    assert_eq!(discard(mock::SITE_SHOP).await.unwrap(), Discarded::Done);
+    assert_eq!(s.temp_files(), [""; 0]);
+    assert_eq!(in_history(&s, mock::SITE_SHOP).0, Standing::Aborted);
+    assert_eq!(in_history(&s, mock::SITE_EXAMPLE).0, Standing::Transferred);
 }

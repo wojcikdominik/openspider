@@ -692,6 +692,10 @@ async fn monitor(
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut error_reader: Option<CrawlFile> = None;
     let mut paused_by_signal = false;
+    // 08 AI-017: Pausen der KI-Anbieter, auch wenn nur noch die KI-Warteschlange läuft.
+    let mut ai_pauses = crate::ai_pauses::AiPauses::default();
+    let mut ai_tick = interval_at(Instant::now(), Duration::from_secs(1));
+    ai_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     if signals.is_interrupted() {
         handle.pause();
@@ -711,6 +715,7 @@ async fn monitor(
                     let errors = count_errors.then(|| error_count(&mut error_reader, path));
                     rep.progress("crawl", &snapshot, errors.flatten());
                 }
+                _ = ai_tick.tick() => ai_pauses.report(path, rep),
                 changed = progress.changed() => {
                     if changed.is_err() || is_terminal(&progress.borrow()) {
                         break;
@@ -735,6 +740,7 @@ async fn monitor(
     loop {
         tokio::select! {
             result = &mut wait => return result,
+            _ = ai_tick.tick() => ai_pauses.report(path, rep),
             changed = first.changed(), if !paused_by_signal => {
                 if changed.is_ok() && *first.borrow() {
                     pause();
