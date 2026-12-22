@@ -37,7 +37,7 @@ use url::Url;
 
 use crate::diag;
 use crate::error::EngineError;
-use crate::frontier::{Cand, Core, CrawlScope, Pop, Purpose};
+use crate::frontier::{Cand, Core, CrawlScope, FoundVia, Pop, Purpose};
 use crate::list_input::{self, ListOutcome};
 use crate::progress::ProgressTracker;
 use crate::sitemaps::SitemapSeed;
@@ -367,6 +367,7 @@ async fn start_spider<F: Fetch>(
         core.sessions[0] = Some(Arc::new(CookieJar::new()));
     }
     crate::session_guard::initialize(&mut core, &cfg, &deps)?;
+    crate::pattern_guard::initialize(&mut core, &cfg, deps.clock.clone())?;
     let scope = CrawlScope::new(Scope::new(&start, &cfg.scope).with_cdns(&cfg.cdns));
 
     // Start-URL und Metadaten. Ist die Start-URL eine Sitemap-Datei, holt sie ausschließlich der Sitemap-Ingest
@@ -380,6 +381,8 @@ async fn start_spider<F: Fetch>(
                 norm: &start,
                 internal: true,
                 kind: DiscoveryKind::Start,
+                via: FoundVia::Start,
+                resource: None,
                 store: true,
                 crawl: true,
                 reason: None,
@@ -480,6 +483,7 @@ async fn start_list<F: Fetch>(
         core.sessions[0] = Some(Arc::new(CookieJar::new()));
     }
     crate::session_guard::initialize(&mut core, &cfg, &deps)?;
+    crate::pattern_guard::initialize(&mut core, &cfg, deps.clock.clone())?;
     let mut scope = CrawlScope::new(Scope::new(&anchor, &cfg.scope).with_cdns(&cfg.cdns));
     for e in &plan.entries {
         if let Some(u) = &e.url {
@@ -514,6 +518,8 @@ async fn start_list<F: Fetch>(
                             norm,
                             internal: true,
                             kind: DiscoveryKind::ListInput,
+                            via: FoundVia::List,
+                            resource: None,
                             store: true,
                             crawl: true,
                             reason: None,
@@ -943,11 +949,20 @@ fn publish<F: Fetch>(sh: &Shared<F>, tx: &watch::Sender<Progress>) {
 }
 
 fn rule_events<F: Fetch>(sh: &Shared<F>, batch: &mut WriteBatch) {
-    for w in sh.rules.take_warnings() {
+    let pattern_rules = {
+        let core = sh.lock_core();
+        core.pattern_guard
+            .as_ref()
+            .map_or_else(Vec::new, |g| g.take_warnings())
+    };
+    let rules = sh.rules.take_warnings().into_iter().map(|w| {
         let list = match w.kind {
             os_url::RuleKind::Include => "Include",
             os_url::RuleKind::Exclude => "Exclude",
         };
+        (list, w)
+    });
+    for (list, w) in rules.chain(pattern_rules.into_iter().map(|w| ("Vorrangregel", w))) {
         batch
             .counters
             .push((format!("regex_too_complex:{}", w.pattern), 1));
@@ -1573,6 +1588,8 @@ async fn initialize_apis<F: Fetch>(
                     norm: &norm,
                     internal: true,
                     kind: DiscoveryKind::Link,
+                    via: FoundVia::Api,
+                    resource: None,
                     store: true,
                     crawl: true,
                     reason: None,

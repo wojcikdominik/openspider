@@ -221,6 +221,7 @@ fn a_reopened_v3_file_has_all_tables_and_views_and_the_integrity_check_passes() 
             "q_robots_files",
             "q_sitemap_urls",
             "q_sitemaps",
+            "q_trap_evidence",
             "q_urls",
             "url_ext"
         ]
