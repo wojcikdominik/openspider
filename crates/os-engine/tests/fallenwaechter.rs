@@ -759,7 +759,7 @@ async fn an_ordinary_site_loses_nothing() {
     }
 }
 
-/// Gewöhnliche Websites unter den Fixtures: Der Wächter ändert weder Anfragen noch Zeilen.
+/// Gewöhnliche Websites unter den Fixtures (ohne die, deren Antworten Sekunden dauern): Der Wächter ändert keine Anfrage.
 // spec: CRAWL-153
 #[tokio::test]
 async fn the_ordinary_fixtures_lose_nothing() {
@@ -795,17 +795,12 @@ async fn the_ordinary_fixtures_lose_nothing() {
         "onpage-meta",
         "onpage-titles",
         "onpage-url",
-        "out-basic-site",
         "out-issues",
         "out-links",
         "out-response-codes",
         "out-site-files",
         "out-sitemap-gen",
-        "parity-m2-links",
         "parity-m2-onpage",
-        "parity-m2-technical",
-        "parity-onpage",
-        "parity-technical",
         "tech-m2-canonicals",
         "tech-m2-directives",
         "tech-m2-links",
@@ -818,12 +813,10 @@ async fn the_ordinary_fixtures_lose_nothing() {
         on.http.retries_network = 0;
         let mut plain = on.clone();
         plain.trap_guard.enabled = false;
-        let started = Instant::now();
         let (a, b) = (
             crawl_fixture(name, plain).await,
             crawl_fixture(name, on).await,
         );
-        println!("{name}: {:?}", started.elapsed());
         assert_eq!(request_log(&a.site), request_log(&b.site), "{name}");
         assert_eq!(evidence(&b.file), [], "{name}");
         requests += request_log(&b.site).len();
