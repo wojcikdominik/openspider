@@ -101,6 +101,16 @@ impl RequestOutcome {
             estimated_input_tokens: None,
         }
     }
+    /// Meldet der Anbieter Ist-Kosten, aber keine Tokenzahlen (OpenRouter `usage.cost`, AI-005), hatte die Antwort
+    /// `usage`: Es gelten die gemeldeten Kosten, nicht die Schätzung.
+    pub fn with_reported_cost(mut self, reported: Option<ReportedCost>) -> Self {
+        let usable = reported.is_some_and(|r| r.usable().is_some());
+        if usable && matches!(self.usage, UsageReport::Missing { .. }) {
+            self.usage = UsageReport::Reported(Usage::default());
+        }
+        self
+    }
+
     /// Mit der Schätzung, die der Reservierung zugrunde lag (Spalte `estimated_input_tokens`).
     pub fn with_estimate(mut self, estimated_input_tokens: u64) -> Self {
         self.estimated_input_tokens = Some(estimated_input_tokens);
@@ -224,7 +234,7 @@ pub fn request_record(
 
 /// Protokollzeile mit den Spalten des Nachtrags 24.11.2026, Q00 (AI-014). `rates` sind die lokalen Preissätze der
 /// Ist-Tokens (bei OpenRouter mit Langkontext: [`super::basis::PriceBasis::actual_rates`]). Liegt eine verwertbare
-/// gemeldete Ist-Kostenangabe einer Antwort vor (auch ohne Tokenzahlen), ist sie `Cost (USD)` mit `Price Source = reported`;
+/// gemeldete Ist-Kostenangabe vor (Antwort mit `usage`), ist sie `Cost (USD)` mit `Price Source = reported`;
 /// `Computed Cost` bleibt die lokale Rechnung, und `over_reservation` vergleicht die Reservierung mit dem gemeldeten
 /// Betrag (AI-013, Nachtrag). Sonst gilt die lokale Rechnung, `Computed Cost` = `Cost`.
 pub fn detailed_request_record(
@@ -239,9 +249,7 @@ pub fn detailed_request_record(
         &outcome.usage,
         details.reported_cost.and_then(|r| r.usable()),
     ) {
-        (UsageReport::Reported(_) | UsageReport::Missing { .. }, Some(micro)) => {
-            Some(MicroUsd(micro))
-        }
+        (UsageReport::Reported(_), Some(micro)) => Some(MicroUsd(micro)),
         _ => None,
     };
     let (c, source, mismatch) = match reported {
