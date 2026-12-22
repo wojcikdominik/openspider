@@ -69,6 +69,8 @@ jobs:
           toolchain: "1.99.1"
           components: rustfmt
       - run: cargo fmt --all --check
+      # Sammelprogramme der Integrationstests: keine Datei darf still herausfallen, keine mit prozessweitem Zustand hinein.
+      - run: scripts/ci/testbuendel.py --check
 
   deny:
     name: cargo-deny (licenses, bans, sources, advisories)
