@@ -3,10 +3,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import fixture from "./sidebar-dto.json" with { type: "json" };
+import catalog from "../../src/harness/fixtures/fx-ui-basic-catalog.json" with { type: "json" };
 import tickFixture from "../../src/ipc/__fixtures__/Tick.json" with { type: "json" };
 
-/** `rows`: fill every tab up to this number of filters (time measurement); 0 = the catalog as it is. */
-async function open(page: Page, { lang = "en", phase = "running", rows = 0 }: { lang?: string; phase?: string; rows?: number } = {}) {
+/** `all`: the canonical catalog of the core with every tab and filter instead of the few tabs of the table fixture. */
+async function open(page: Page, { lang = "en", phase = "running", all = false }: { lang?: string; phase?: string; all?: boolean } = {}) {
   // One platform for the shortcuts on every test machine: the device profile of Chromium reports Windows, also on macOS.
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "platform", { value: "MacIntel" });
@@ -14,13 +15,12 @@ async function open(page: Page, { lang = "en", phase = "running", rows = 0 }: { 
   });
   await page.goto("/src/features/table/fixtures/u10-contract.html");
   await expect(page.getByRole("navigation", { name: "Data views", exact: true }).getByRole("tab", { name: "Internal", exact: true })).toBeVisible();
-  await page.evaluate(async ({ summary, analysis, tick, lang, phase, rows }) => {
+  await page.evaluate(async ({ summary, analysis, tick, lang, phase, catalog }) => {
     const core = window.__osMock!;
     type Tab = { id: string; filters: { id: string; labelTemplate: string; count?: number | null }[] };
-    const tabs = await core.transport().invoke<Tab[]>("catalog.tabs", {});
+    const tabs = catalog as unknown as Tab[] | null ?? await core.transport().invoke<Tab[]>("catalog.tabs", {});
     const state = window as unknown as { overview: { summary: unknown; ageMs: number; tabs: { tab: string; filters: Tab["filters"] }[] }; tick: (seq: number) => void };
-    state.overview = { summary, ageMs: 0, tabs: tabs.map(tab => ({ tab: tab.id, filters: [...tab.filters,
-      ...Array.from({ length: Math.max(0, rows - tab.filters.length) }, (_, i) => ({ ...tab.filters[0]!, id: `Extra ${i}`, labelTemplate: `Extra ${i}` }))] })) };
+    state.overview = { summary, ageMs: 0, tabs: tabs.map(tab => ({ tab: tab.id, filters: tab.filters.map(f => ({ ...f, count: f.count ?? 3, pct: 4, state: { kind: "ready" } })) })) };
     core.handlers.set("sidebar.overview", () => structuredClone(state.overview));
     core.handlers.set("analysis.status", () => analysis);
     const i18n = "/src/i18n/index.ts";
@@ -28,7 +28,7 @@ async function open(page: Page, { lang = "en", phase = "running", rows = 0 }: { 
     await setLanguage(lang);
     state.tick = seq => core.emit("main", { kind: "tick", tick: { ...tick, seq, countsVersion: seq, sidebarVersion: seq, notices: [], crawl: { ...tick.crawl, phase } } } as never);
     state.tick(tick.seq + 1);
-  }, { summary: fixture.overview.summary, analysis: fixture.analysis, tick: tickFixture, lang, phase, rows });
+  }, { summary: fixture.overview.summary, analysis: fixture.analysis, tick: tickFixture, lang, phase, catalog: all ? catalog : null });
   await expect(entry(page, "tab:AMP")).toBeAttached();
 }
 const tree = (page: Page) => page.locator(".os-sidebar-overview");
@@ -105,13 +105,13 @@ test("de: no match shows the hint; clearing restores the tree with its collapsed
 
 // spec: UI-149
 test("shows the result within 50 ms after the last input (all tabs, median of 20 inputs)", { tag: "@zeitbudget" }, async ({ page }) => {
-  await open(page, { phase: "completed", rows: 14 });
+  await open(page, { phase: "completed", all: true });
   const { samples, filters } = await page.evaluate(async () => {
     const input = document.querySelector<HTMLInputElement>(".os-ovc-search input")!;
     const host = document.querySelector(".os-sidebar-overview")!;
     const filters = host.querySelectorAll('[data-ovc-entry^="filter:"]').length;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    const terms = ["e", "extra", "extra 3", "client", "amp", "x", "", "all", "missing", "http"];
+    const terms = ["e", "er", "client", "amp", "x", "", "all", "missing", "http", "dup"];
     const samples: number[] = [];
     for (let i = 0; i < 20; i++) {
       const changed = new Promise<void>(resolve => {
