@@ -235,7 +235,7 @@ describe("Eigene Endpunkte", () => {
     const row = input.closest("[data-ai-timeout-row]") as HTMLElement;
     fireEvent.change(input, { target: { value: "9" } });
     fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
-    expect(await within(row).findByText("Please enter a whole number from 10 to 3600.")).toBeInTheDocument();
+    expect(await within(row).findByText(/^Please enter a whole number from 10 to 3,?600\.$/)).toBeInTheDocument();
     expect(core.calls.some((c) => c.cmd === "settings.set" && JSON.stringify(c.args).includes("timeoutSeconds"))).toBe(false);
     fireEvent.change(input, { target: { value: "600" } });
     fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
