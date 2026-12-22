@@ -514,11 +514,10 @@ async fn a_custom_robots_file_does_not_claim_a_fetch_before_the_crawl() {
     );
 }
 
-// Die Spec nennt den Wert `ignored`, sagt aber nicht, ob im Modus „Ignorieren“ überhaupt Zeilen entstehen („dessen
-// robots.txt der Crawl geprüft hat“). Geprüft wird, was in beiden Lesarten gilt.
+// OUT-277, Nachtrag 22.12.2026: kein Abruf, also keine Zeile; `ignored` bleibt reserviert.
 // spec: OUT-277
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn in_mode_ignore_no_robots_row_claims_a_fetch() {
+async fn in_mode_ignore_there_is_no_robots_row() {
     let c = crawl_with(
         Env::new(),
         &["--crawl", "http://robots.test/"],
@@ -526,11 +525,7 @@ async fn in_mode_ignore_no_robots_row_claims_a_fetch() {
     )
     .await;
     assert_eq!(c.fetched("robots.test", "/robots.txt"), 0);
-    for row in robots_rows(&c.conn()) {
-        assert_eq!(get(&row, "fetch_status"), Some("ignored"), "{row:?}");
-        assert_eq!(get(&row, "status_code"), None, "{row:?}");
-        assert_eq!(get(&row, "body"), None, "{row:?}");
-    }
+    assert_eq!(robots_rows(&c.conn()), Vec::<Row>::new());
 }
 
 // spec: OUT-277
@@ -735,6 +730,8 @@ async fn invalid_entries_are_counted_but_not_listed() {
     let conn = c.conn();
     let row = sitemap_row(&conn, "http://site.test/kind-1.xml");
     assert_eq!(get(&row, "invalid_entries"), Some("1"), "{row:?}");
+    // `entries` zählt alle Einträge der Datei, auch ungültige (Nachtrag 22.12.2026).
+    assert_eq!(get(&row, "entries"), Some("3"), "{row:?}");
     assert_eq!(entry_rows(&conn, "http://site.test/kind-1.xml").len(), 2);
     let clean = sitemap_row(&conn, "http://site.test/werte.xml");
     assert_eq!(get(&clean, "invalid_entries"), Some("0"), "{clean:?}");
@@ -743,14 +740,10 @@ async fn invalid_entries_are_counted_but_not_listed() {
 
 // spec: OUT-277
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_sitemap_on_an_unreachable_host_has_a_row_without_a_real_status_code() {
+async fn a_sitemap_on_an_unreachable_host_has_a_row_without_a_status_code() {
     let c = crawl_sitemaps().await;
     let row = sitemap_row(&c.conn(), "http://tot.test/karte.xml");
-    // Die Spec legt nur für q_robots_files fest, dass „keine HTTP-Antwort“ NULL ist; q_urls benutzt 0.
-    assert!(
-        matches!(get(&row, "status_code"), None | Some("0")),
-        "{row:?}"
-    );
+    assert_eq!(get(&row, "status_code"), None, "{row:?}");
     assert_eq!(get(&row, "entries"), Some("0"));
 }
 
@@ -759,6 +752,7 @@ async fn a_sitemap_on_an_unreachable_host_has_a_row_without_a_real_status_code()
 async fn found_via_tells_robots_txt_configuration_and_start_apart() {
     let c = crawl_sitemaps().await;
     let robots = sitemap_row(&c.conn(), "http://site.test/index.xml");
+    let robots_child = sitemap_row(&c.conn(), "http://site.test/kind-fehlt.xml");
     // Als Start-URL: eine Sitemap ohne crawl_linked-Umweg (TECH-210), Tiefe 0, ohne Eltern.
     let c = crawl_with(
         Env::new(),
@@ -794,6 +788,10 @@ async fn found_via_tells_robots_txt_configuration_and_start_apart() {
         Some("http://site.test/werte.xml")
     );
     assert_eq!(get(&all[0], "found_via"), Some("config"));
+    assert_eq!(get(&start, "found_via"), Some("start"));
+    // Kinder eines Index tragen den Wert des Index.
+    assert_eq!(get(&robots, "found_via"), Some("robots"));
+    assert_eq!(get(&robots_child, "found_via"), Some("robots"));
     let kinds: BTreeSet<_> = [&robots, &start, &all[0]]
         .iter()
         .map(|r| r["found_via"].clone().expect("found_via gesetzt"))
@@ -814,6 +812,8 @@ async fn a_sitemap_as_list_source_fills_both_views() {
     let index = sitemap_row(&conn, "http://site.test/index.xml");
     let child = sitemap_row(&conn, "http://site.test/kind-1.xml");
     assert_eq!(child["parent_sitemap_id"], index["sitemap_id"]);
+    assert_eq!(get(&index, "found_via"), Some("list"));
+    assert_eq!(get(&child, "found_via"), Some("list"));
     let entries = entry_rows(&conn, "http://site.test/kind-1.xml");
     assert_eq!(entries.len(), 2, "{entries:?}");
     assert!(entries
@@ -878,35 +878,23 @@ async fn unusual_changefreq_and_priority_values_are_never_replaced_by_other_valu
     assert_eq!(get(&w5, "changefreq"), Some("vierzehntägig"));
     assert_eq!(number(&w5, "priority"), Some(1.5));
     assert_eq!(number(&page("w-7.html"), "priority"), Some(-1.0));
-    // `&amp;` ist in beiden Lesarten von „wie er in der Datei steht“ zulässig (Lücke der Spec).
-    assert!(
-        matches!(
-            get(&w5, "loc_raw"),
-            Some("http://site.test/w-5.html?b=2&a=1" | "http://site.test/w-5.html?b=2&amp;a=1")
-        ),
-        "{w5:?}"
+    assert_eq!(
+        get(&w5, "loc_raw"),
+        Some("http://site.test/w-5.html?b=2&a=1")
     );
-    // Keine Zahl: NULL oder der Text, nie eine erfundene Zahl.
-    for (n, text) in [
-        ("w-6.html", "hoch"),
-        ("w-8.html", "0,5"),
-        ("w-9.html", "NaN"),
-    ] {
+    // Nicht lesbar (`hoch`, `0,5`, `NaN`): NULL.
+    for n in ["w-6.html", "w-8.html", "w-9.html"] {
         let row = page(n);
-        let value = get(&row, "priority");
-        assert!(value.is_none() || value == Some(text), "{n}: {row:?}");
+        assert_eq!(get(&row, "priority"), None, "{n}: {row:?}");
     }
     assert!(matches!(
         get(&page("w-6.html"), "changefreq"),
         None | Some("")
     ));
-    // Leerraum um die Werte (CRAWL-060: getrimmt).
+    // Ohne Leerraum am Rand.
     let w10 = page("w-10.html");
-    assert_eq!(
-        get(&w10, "loc_raw").map(str::trim),
-        Some("http://site.test/w-10.html")
-    );
-    assert_eq!(get(&w10, "changefreq").map(str::trim), Some("monthly"));
+    assert_eq!(get(&w10, "loc_raw"), Some("http://site.test/w-10.html"));
+    assert_eq!(get(&w10, "changefreq"), Some("monthly"));
     assert_eq!(number(&w10, "priority"), Some(0.25));
 }
 
@@ -953,6 +941,110 @@ async fn sitemap_id_joins_every_entry_with_its_file() {
     assert_eq!(
         count(&conn, "SELECT COUNT(DISTINCT sitemap_id) FROM q_sitemaps"),
         count(&conn, "SELECT COUNT(*) FROM q_sitemaps")
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Festlegungen aus OUT-277, Nachtrag 22.12.2026 (Startpunkt http://grenz.test/)
+
+async fn crawl_limits() -> Crawled {
+    crawl_with(Env::new(), &["--crawl", "http://grenz.test/"], &[]).await
+}
+
+// spec: OUT-277
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn loc_raw_is_the_xml_text_without_outer_whitespace_and_otherwise_unchanged() {
+    let c = crawl_limits().await;
+    let raw: BTreeSet<_> = entry_rows(&c.conn(), "http://grenz.test/roh.xml")
+        .into_iter()
+        .map(|r| r["loc_raw"].clone().unwrap())
+        .collect();
+    let wanted: BTreeSet<String> = [
+        "http://grenz.test/r-1.html?b=2&a=1",
+        "http://grenz.test/r-2.html?b=2&a=1&c=%c3%BC",
+        "http://GRENZ.test/./r-3.html",
+    ]
+    .iter()
+    .map(|s| (*s).to_string())
+    .collect();
+    assert_eq!(raw, wanted);
+}
+
+// spec: OUT-277
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn five_redirects_are_followed_to_the_sitemap() {
+    let c = crawl_limits().await;
+    let row = sitemap_row(&c.conn(), "http://grenz.test/fuenf-0.xml");
+    assert_eq!(
+        get(&row, "final_url"),
+        Some("http://grenz.test/fuenf-5.xml")
+    );
+    assert_eq!(get(&row, "status_code"), Some("200"), "{row:?}");
+    assert_eq!(get(&row, "entries"), Some("1"), "{row:?}");
+}
+
+// Mehr als fünf Weiterleitungen: Abbruch, `final_url` = letzte angefragte Adresse, `status_code` = deren 3xx-Status.
+// spec: OUT-277
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn more_than_five_redirects_stop_at_the_last_requested_address() {
+    let c = crawl_limits().await;
+    let conn = c.conn();
+    let row = sitemap_row(&conn, "http://grenz.test/sieben-0.xml");
+    // Abgerufen sind die Datei und fünf Weiterleitungsziele, das sechste nicht mehr.
+    assert_eq!(c.fetched("grenz.test", "/sieben-5.xml"), 1);
+    assert_eq!(c.fetched("grenz.test", "/sieben-6.xml"), 0);
+    assert_eq!(
+        get(&row, "final_url"),
+        Some("http://grenz.test/sieben-5.xml")
+    );
+    assert_eq!(get(&row, "status_code"), Some("301"), "{row:?}");
+    assert_eq!(get(&row, "entries"), Some("0"), "{row:?}");
+    assert!(entry_rows(&conn, "http://grenz.test/sieben-0.xml").is_empty());
+}
+
+// CRAWL-100: mehr als fünf Weiterleitungen der robots.txt = wie 404.
+// spec: OUT-277
+// spec: CRAWL-100
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn robots_txt_with_more_than_five_redirects_counts_as_not_found() {
+    let c = crawl_limits().await;
+    let row = robots_row(&c.conn(), "http://rlang.test");
+    assert_eq!(get(&row, "fetch_status"), Some("not_found"), "{row:?}");
+    assert_eq!(
+        get(&row, "robots_url"),
+        Some("http://rlang.test/robots.txt")
+    );
+    assert_eq!(c.fetched("rlang.test", "/s.html"), 1, "alles erlaubt");
+}
+
+// Eine Zeile je URL und Sitemap-Datei, nicht je Eintrag; `entries` zählt trotzdem alle Einträge der Datei.
+// spec: OUT-277
+// spec: OUT-234
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_repeated_address_is_one_row_per_file_and_entries_counts_every_entry() {
+    let c = crawl_limits().await;
+    let conn = c.conn();
+    let row = sitemap_row(&conn, "http://grenz.test/doppelt.xml");
+    assert_eq!(get(&row, "entries"), Some("5"), "{row:?}");
+    assert_eq!(get(&row, "invalid_entries"), Some("1"), "{row:?}");
+    let addresses: Vec<_> = entry_rows(&conn, "http://grenz.test/doppelt.xml")
+        .into_iter()
+        .map(|r| r["address"].clone().unwrap())
+        .collect();
+    assert_eq!(
+        addresses,
+        [
+            "http://grenz.test/andere.html",
+            "http://grenz.test/gleich.html"
+        ]
+    );
+    // In einer zweiten Datei ist dieselbe Adresse eine eigene Zeile.
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM q_sitemap_urls WHERE address = 'http://grenz.test/gleich.html'"
+        ),
+        2
     );
 }
 

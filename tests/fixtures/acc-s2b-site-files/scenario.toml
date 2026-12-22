@@ -1,6 +1,7 @@
 # Szenario acc-s2b-site-files: unabhängige Abnahmetests zu OUT-277 (Lesesichten q_robots_files, q_sitemaps und neue
 # Spalten von q_sitemap_urls). Zugriff über --resolve *.test=127.0.0.1:<port>; tot.test zeigt auf einen Port ohne Server.
-# Zwei Startpunkte: http://robots.test/ (robots.txt-Fälle je Host) und http://site.test/ (Sitemap-Fälle).
+# Startpunkte: http://robots.test/ (robots.txt-Fälle je Host), http://site.test/ (Sitemap-Fälle) und
+# http://grenz.test/ (Festlegungen aus OUT-277, Nachtrag 22.12.2026).
 # robots.txt und Sitemaps ohne Platzhalter: Die ausgelieferten Bodys sind byte-gleich mit `body` bzw. gepackt.xml.gz.
 
 # ---------------------------------------------------------------- robots.txt-Fälle
@@ -251,3 +252,197 @@ body = """<?xml version="1.0" encoding="UTF-8"?>
 <url><loc>http://site.test/e-1.html</loc><changefreq>yearly</changefreq></url>
 </urlset>
 """
+
+# ---------------------------------------------------------------- Nachtrag 22.12.2026
+[[route]]
+host = "grenz.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = """<!doctype html><html><head><title>Grenzfälle</title></head><body><a href="http://rlang.test/s.html">lang</a></body></html>"""
+
+[[route]]
+host = "grenz.test"
+path = "/robots.txt"
+content_type = "text/plain"
+body = """User-agent: *
+Allow: /
+Sitemap: http://grenz.test/fuenf-0.xml
+Sitemap: http://grenz.test/sieben-0.xml
+Sitemap: http://grenz.test/doppelt.xml
+Sitemap: http://grenz.test/zweite.xml
+Sitemap: http://grenz.test/roh.xml
+"""
+
+# Dieselbe Adresse dreimal (einmal anders geschrieben), dazu eine zweite und ein ungültiger Eintrag
+[[route]]
+host = "grenz.test"
+path = "/doppelt.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://grenz.test/gleich.html</loc></url>
+<url><loc>http://grenz.test/gleich.html</loc></url>
+<url><loc>HTTP://GRENZ.test:80/gleich.html</loc></url>
+<url><loc>http://grenz.test/andere.html</loc></url>
+<url><loc>keine adresse</loc></url>
+</urlset>
+"""
+
+[[route]]
+host = "grenz.test"
+path = "/zweite.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://grenz.test/gleich.html</loc></url>
+</urlset>
+"""
+
+# loc: aufgelöste Zeichenverweise, kein Leerraum am Rand, sonst unverändert
+[[route]]
+host = "grenz.test"
+path = "/roh.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://grenz.test/r-1.html?b=2&amp;a=1</loc></url>
+<url><loc>http://grenz.test/r-2.html?b=2&#38;a=1&#x26;c=%c3%BC</loc></url>
+<url><loc>
+	 http://GRENZ.test/./r-3.html
+</loc></url>
+</urlset>
+"""
+
+# Weiterleitungsketten: fuenf-0 braucht genau fünf Schritte, sieben-0 mehr als fünf
+[[route]]
+host = "grenz.test"
+path = "/fuenf-0.xml"
+status = 301
+location = "/fuenf-1.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/fuenf-1.xml"
+status = 302
+location = "/fuenf-2.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/fuenf-2.xml"
+status = 303
+location = "/fuenf-3.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/fuenf-3.xml"
+status = 307
+location = "/fuenf-4.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/fuenf-4.xml"
+status = 308
+location = "/fuenf-5.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/fuenf-5.xml"
+content_type = "application/xml"
+body = "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://grenz.test/fuenf.html</loc></url></urlset>"
+
+[[route]]
+host = "grenz.test"
+path = "/sieben-0.xml"
+status = 301
+location = "/sieben-1.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/sieben-1.xml"
+status = 302
+location = "/sieben-2.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/sieben-2.xml"
+status = 303
+location = "/sieben-3.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/sieben-3.xml"
+status = 307
+location = "/sieben-4.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/sieben-4.xml"
+status = 308
+location = "/sieben-5.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/sieben-5.xml"
+status = 301
+location = "/sieben-6.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/sieben-6.xml"
+status = 302
+location = "/sieben-7.xml"
+
+[[route]]
+host = "grenz.test"
+path = "/sieben-7.xml"
+content_type = "application/xml"
+body = "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://grenz.test/sieben.html</loc></url></urlset>"
+
+# robots.txt mit mehr als fünf Weiterleitungen (CRAWL-100: wie 404)
+[[route]]
+host = "rlang.test"
+path = "/robots.txt"
+status = 301
+location = "/r-1.txt"
+
+[[route]]
+host = "rlang.test"
+path = "/r-1.txt"
+status = 301
+location = "/r-2.txt"
+
+[[route]]
+host = "rlang.test"
+path = "/r-2.txt"
+status = 301
+location = "/r-3.txt"
+
+[[route]]
+host = "rlang.test"
+path = "/r-3.txt"
+status = 301
+location = "/r-4.txt"
+
+[[route]]
+host = "rlang.test"
+path = "/r-4.txt"
+status = 301
+location = "/r-5.txt"
+
+[[route]]
+host = "rlang.test"
+path = "/r-5.txt"
+status = 301
+location = "/r-6.txt"
+
+[[route]]
+host = "rlang.test"
+path = "/r-6.txt"
+status = 301
+location = "/r-7.txt"
+
+[[route]]
+host = "rlang.test"
+path = "/r-7.txt"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow: /\n"
