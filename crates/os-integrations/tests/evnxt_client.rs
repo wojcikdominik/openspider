@@ -625,22 +625,62 @@ async fn a_missing_or_shortened_copy_is_a_local_error() {
     assert_eq!(s.mock.count(Endpoint::Part), 0);
 }
 
-// Kennungen des Dienstes gelangen kodiert in den Pfad und treffen nie einen anderen Endpunkt.
+// Eine Kennung, die kein einzelner Pfadabschnitt ist, wird nie gesendet und in keiner Antwort angenommen.
 // spec: CLOUD-012
 #[tokio::test]
 async fn ids_cannot_redirect_a_request_to_another_endpoint() {
     let s = Site::start().await;
     let c = s.client(mock::KEY_GOOD);
-    for id in ["", ".", ".."] {
-        assert_eq!(c.abort(id).await, Err(EvnxtError::InvalidId));
+    let p = s.package("a", 1, 1);
+    let bad = [
+        "",
+        ".",
+        "..",
+        ".\t.",
+        ".\n.",
+        "../account?x=1#y",
+        "%2e%2e",
+        "..\\account",
+    ];
+    for id in bad {
+        let results = [
+            c.status(id).await.map(|_| ()),
+            c.complete(id).await.map(|_| ()),
+            c.abort(id).await.map(|_| ()),
+            send_part(&c, id, &p, 1).await.map(|_| ()),
+            c.announce(id, &IdempotencyKey::new(), &p.request)
+                .await
+                .map(|_| ()),
+        ];
+        for r in results {
+            assert_eq!(r, Err(EvnxtError::InvalidId), "{id:?}");
+        }
     }
     assert!(s.mock.requests().is_empty());
-    let e = c.status("../account?x=1#y").await.unwrap_err();
-    assert_eq!(code(&e), "not_found");
-    assert_eq!(
-        s.mock.requests()[0].path,
-        "/api/v1/crawl-uploads/..%2Faccount%3Fx=1%23y"
-    );
+
+    for (n, id) in bad.into_iter().enumerate() {
+        s.mock.set_next_upload_id(id);
+        let q = s.package(&format!("p{n}"), 1, 10 + n as u64);
+        let r = announce(&c, &q).await;
+        assert_eq!(r, Err(EvnxtError::UnexpectedResponse), "{id:?}");
+        s.mock.expire(id);
+
+        s.mock.fail_next(
+            Endpoint::Announce,
+            409,
+            "already_exists",
+            "Schon da",
+            json!({"upload_id": id, "state": "ready", "report_url": null}),
+        );
+        let EvnxtError::Service(e) = announce(&c, &q).await.unwrap_err() else {
+            panic!()
+        };
+        assert_eq!(e.existing_upload(), None, "{id:?}");
+    }
+
+    s.mock
+        .edit_account("acc-good", |a| a.websites[1].id = ".\t.".into());
+    assert_eq!(c.account().await, Err(EvnxtError::UnexpectedResponse));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -654,17 +694,12 @@ async fn a_new_version_is_accepted_without_quota_and_replaces_only_when_ready() 
     let v1 = upload(&c, &s.package("v1", 1, 1)).await;
     let used = || s.mock.used("acc-klein", mock::SITE_EXAMPLE).unwrap();
     assert_eq!(used(), 10, "Kontingent jetzt verbraucht");
-
-    // Vorige Fassung nie `ready`: Die neue zählt normal, also 402.
-    let e = announce(&c, &s.package("v2", 1, 1)).await.unwrap_err();
-    assert_eq!(code(&e), "quota_exhausted");
-    s.mock.set_state(&v1, "ready");
-    // Anderer Crawl derselben Website: zählt.
+    // Anderer Crawl derselben Website: zählt, also abgelehnt.
     let e = announce(&c, &s.package("x", 1, 2)).await.unwrap_err();
     assert_eq!(code(&e), "quota_exhausted");
 
+    s.mock.set_state(&v1, "ready");
     let v2 = upload(&c, &s.package("v2", 1, 1)).await;
-    assert_eq!(used(), 10);
     s.mock.set_failed(&v2, "processing_failed", "nicht lesbar");
     assert_eq!(used(), 10);
     assert_eq!(c.status(&v1).await.unwrap().state, UploadState::Ready);
@@ -678,13 +713,89 @@ async fn a_new_version_is_accepted_without_quota_and_replaces_only_when_ready() 
     assert_eq!(gone.action(), ErrorAction::UploadUnknown);
     assert_eq!(used(), 10);
 
-    // Gleiche Kennung, anderer Beginn: neuer Upload.
+    // Auswertung gelöscht: derselbe Inhalt wird neu angenommen und nicht gezählt.
+    s.mock.remove_upload(&v3);
+    let again = upload(&c, &s.package("v3", 1, 1)).await;
+    assert_ne!(again, v3);
+    assert_eq!(used(), 10);
+
+    // Gleicher Crawl heißt: Beginn auf die Sekunde gleich.
     let mut p = s.package("v4", 1, 1);
-    p.request.manifest.started_at = now().plus(Duration::from_secs(60));
+    p.request.manifest.started_at = now().plus(Duration::from_millis(999));
+    let id = announce(&c, &p).await.unwrap().upload_id;
+    c.abort(&id).await.unwrap();
+    p.request.manifest.started_at = now().plus(Duration::from_secs(1));
     assert_eq!(
         code(&announce(&c, &p).await.unwrap_err()),
         "quota_exhausted"
     );
+}
+
+// spec: CLOUD-014
+#[tokio::test]
+async fn a_crawl_counts_once_per_website_while_any_version_survives() {
+    let s = Site::start().await;
+    let c = s.client(mock::KEY_KLEIN);
+    let used = |site| s.mock.used("acc-klein", site).unwrap();
+    let v1 = upload(&c, &s.package("v1", 1, 1)).await;
+    s.mock.set_state(&v1, "processing");
+    // Die vorige Fassung wird noch verarbeitet: angenommen trotz verbrauchtem Kontingent, nicht erneut gezählt.
+    let v2 = upload(&c, &s.package("v2", 1, 1)).await;
+    assert_eq!(used(mock::SITE_EXAMPLE), 10);
+    s.mock.set_failed(&v1, "processing_failed", "");
+    assert_eq!(used(mock::SITE_EXAMPLE), 10, "eine Fassung lebt noch");
+    s.mock.set_failed(&v2, "processing_failed", "");
+    assert_eq!(used(mock::SITE_EXAMPLE), 9, "alle gescheitert");
+    upload(&c, &s.package("v3", 1, 1)).await;
+    assert_eq!(used(mock::SITE_EXAMPLE), 10);
+
+    // Derselbe Crawl an einer zweiten Website zählt dort.
+    let mut p = s.package("v3", 1, 1);
+    p.request.manifest.final_url = Some("https://shop.example.org/".into());
+    let id = c
+        .announce(mock::SITE_SHOP, &IdempotencyKey::new(), &p.request)
+        .await
+        .unwrap()
+        .upload_id;
+    send_part(&c, &id, &p, 1).await.unwrap();
+    c.complete(&id).await.unwrap();
+    assert_eq!(used(mock::SITE_SHOP), 10);
+    assert_eq!(used(mock::SITE_EXAMPLE), 10);
+}
+
+// Eine Adresse kommt unverändert an oder gar nicht.
+// spec: CLOUD-013
+#[tokio::test]
+async fn a_report_address_is_never_shortened_or_altered() {
+    let s = Site::start().await;
+    let c = s.client(mock::KEY_GOOD);
+    let p = s.package("a", 1, 1);
+    let id = upload(&c, &p).await;
+    s.mock.set_state(&id, "ready");
+    let long = format!("https://evnxt.de/audits/{}", "a".repeat(1500));
+    let with_key = format!("https://evnxt.de/?k={}", mock::KEY_GOOD);
+    let too_long = format!("https://evnxt.de/{}", "a".repeat(2048));
+    for (address, usable) in [
+        (long.as_str(), true),
+        // Fremder Host: Darüber entscheidet der Ablauf mit einer Meldung.
+        ("https://evnxt.example.test/x", true),
+        (too_long.as_str(), false),
+        (with_key.as_str(), false),
+        ("https://evnxt.de/a b", false),
+        ("kein-url", false),
+        ("", false),
+    ] {
+        s.mock.set_report_url(&id, address);
+        let expected = usable.then_some(address);
+        let status = c.status(&id).await.unwrap();
+        assert_eq!(status.report_url.as_deref(), expected);
+        let EvnxtError::Service(e) = announce(&c, &p).await.unwrap_err() else {
+            panic!()
+        };
+        assert_eq!(e.report_url(), expected);
+        assert_eq!(e.existing_upload(), Some(id.as_str()));
+        assert_no_key(&format!("{status:?} {e:?}"), mock::KEY_GOOD);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -830,6 +941,17 @@ async fn f7_not_found_depends_on_the_endpoint() {
     assert_eq!(code(&e), "not_found");
     assert_eq!(e.action(), ErrorAction::ServiceUnavailable);
     s.mock.set_scenario(Scenario::Ok);
+    let e = c
+        .announce("site-unbekannt", &IdempotencyKey::new(), &p.request)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&e), "not_found");
+    assert_eq!(e.action(), ErrorAction::ReloadWebsites);
+    s.mock.fail_next_plain(Endpoint::Account, 404);
+    assert_eq!(
+        c.account().await.unwrap_err().action(),
+        ErrorAction::ServiceUnavailable
+    );
     for e in [
         send_part(&c, "upl-9", &p, 1).await.unwrap_err(),
         c.status("upl-9").await.unwrap_err(),
@@ -953,6 +1075,18 @@ async fn f7_already_exists() {
     let EvnxtError::Service(e) = e else { panic!() };
     assert_eq!((e.status, e.code.as_str()), (409, "already_exists"));
     assert_eq!(e.existing_upload(), Some(id.as_str()));
+    assert_eq!(e.state(), Some(UploadState::Ready));
+    assert_eq!(
+        e.report_url(),
+        Some(format!("https://evnxt.de/audits/{id}").as_str())
+    );
+    // Noch nicht ausgewertet: `null`.
+    s.mock.set_state(&id, "processing");
+    let EvnxtError::Service(e) = announce(&c, &p).await.unwrap_err() else {
+        panic!()
+    };
+    assert_eq!(e.state(), Some(UploadState::Processing));
+    assert_eq!(e.report_url(), None);
     assert_eq!(s.mock.crawl_bytes(), 0);
     assert_eq!(used(&s), before);
 }

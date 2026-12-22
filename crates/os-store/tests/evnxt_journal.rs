@@ -8,7 +8,7 @@ use os_model::evnxt::{
 use os_model::{CrawlId, CrawlState, Timestamp};
 use os_store::registry::evnxt::{EvnxtJournal, JournalEntry};
 use os_store::registry::{self, Manager};
-use os_store::{CrawlFile, StorageProfile};
+use os_store::{CrawlFile, StorageProfile, StoreError};
 use store_common::*;
 
 fn at(minute: u32) -> Timestamp {
@@ -253,6 +253,24 @@ fn deleting_a_crawl_removes_its_history_but_not_a_running_transfer() {
     j.remove(&other.key).unwrap();
     j.remove(&other.key).unwrap();
     assert!(j.history().unwrap().is_empty());
+}
+
+// spec: CLOUD-012
+#[test]
+fn ids_that_would_leave_the_path_are_not_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut j = EvnxtJournal::open(dir.path()).unwrap();
+    let good = entry(init(1).crawl_id, "a", "c1", 1);
+    j.put(&good).unwrap();
+    for bad in [".\t.", "..", "a/b", ""] {
+        let mut e = good.clone();
+        e.upload_id = Some(bad.into());
+        assert!(matches!(j.put(&e), Err(StoreError::InvalidInput(_))));
+        let mut e = good.clone();
+        e.website_id = bad.into();
+        assert!(matches!(j.put(&e), Err(StoreError::InvalidInput(_))));
+    }
+    assert_eq!(j.get(&good.key).unwrap(), Some(good));
 }
 
 // spec: CLOUD-012

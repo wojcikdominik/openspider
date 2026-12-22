@@ -171,11 +171,10 @@ pub struct MockUpload {
     pub reason: Option<String>,
     pub message: Option<String>,
     pub report_url: Option<String>,
-    /// Ob der Abschluss aufs Kontingent gezählt hat.
+    /// Ob dieser Upload die eine Zählung seines Crawls trägt (älteste abgeschlossene, nicht gescheiterte Fassung).
     pub counted: bool,
     /// Vom Dienst entfernt bzw. durch eine neue Fassung ersetzt: F4 antwortet 404.
     pub removed: bool,
-    replaces: Option<String>,
 }
 
 impl MockUpload {
@@ -194,21 +193,20 @@ impl MockUpload {
             .unwrap_or_default()
     }
 
-    /// Derselbe Crawl nach CLOUD-014: Kennung, Start-URL und Beginn stimmen überein.
-    fn same_crawl(&self, other: &MockUpload) -> bool {
-        self.same_request(&other.account, &other.website, &other.request)
-    }
-
-    fn same_request(&self, account: &str, website: &str, request: &Value) -> bool {
+    /// Derselbe Crawl (Abschnitt F, „Zählung im Einzelnen“): gleiche Website, `crawl_id`, `start_url` und gleicher
+    /// `started_at` auf die Sekunde.
+    fn same_crawl(&self, account: &str, website: &str, request: &Value) -> bool {
         self.account == account
             && self.website == website
-            && [
-                "/manifest/crawl_id",
-                "/manifest/start_url",
-                "/manifest/started_at",
-            ]
-            .iter()
-            .all(|p| self.request.pointer(p) == request.pointer(p))
+            && ["/manifest/crawl_id", "/manifest/start_url"]
+                .iter()
+                .all(|p| self.request.pointer(p) == request.pointer(p))
+            && started_second(&self.request) == started_second(request)
+    }
+
+    /// Abgeschlossen und nicht gescheitert; auch entfernte Auswertungen bleiben gezählt.
+    fn holds_quota(&self) -> bool {
+        matches!(self.state.as_str(), "received" | "processing" | "ready")
     }
 
     fn total_parts(&self) -> u32 {
@@ -229,8 +227,6 @@ struct Fixture {
     keys: BTreeMap<String, String>,
     revoked: BTreeSet<String>,
     uploads: Vec<MockUpload>,
-    /// Kennungen von Uploads, die einmal `ready` waren und gezählt sind (auch nach dem Entfernen).
-    ever_ready: BTreeSet<String>,
     requests: Vec<Request>,
     scenario: Scenario,
     forced: VecDeque<Forced>,
@@ -239,6 +235,7 @@ struct Fixture {
     max_unpacked_bytes: u64,
     part_bytes: u64,
     slow_part: (usize, Duration),
+    next_id: Option<String>,
 }
 
 /// Der Mock; Kopien teilen den Zustand.
@@ -321,7 +318,6 @@ impl Default for EvnxtMock {
             keys,
             revoked: BTreeSet::new(),
             uploads: Vec::new(),
-            ever_ready: BTreeSet::new(),
             requests: Vec::new(),
             scenario: Scenario::Ok,
             forced: VecDeque::new(),
@@ -330,6 +326,7 @@ impl Default for EvnxtMock {
             max_unpacked_bytes: 20_000_000_000,
             part_bytes: 8_000_000,
             slow_part: (64 * 1024, Duration::from_millis(50)),
+            next_id: None,
         })))
     }
 }
@@ -364,6 +361,11 @@ impl EvnxtMock {
     /// Szenario [`Scenario::SlowPart`]: nach je `chunk` gelesenen Bytes Pause von `pause`.
     pub fn set_slow_part(&self, chunk: usize, pause: Duration) {
         self.lock().slow_part = (chunk.max(1), pause);
+    }
+
+    /// Kennung des nächsten angelegten Uploads (präparierte, unzulässige Kennungen).
+    pub fn set_next_upload_id(&self, id: &str) {
+        self.lock().next_id = Some(id.into());
     }
 
     /// Beantwortet die nächste Anfrage an `endpoint` mit diesem Fehler, ohne sie auszuführen.
@@ -480,8 +482,8 @@ impl EvnxtMock {
         id
     }
 
-    /// Setzt den Verarbeitungszustand. `ready` ersetzt die vorige Fassung desselben Crawls; `failed` nimmt die Zählung
-    /// zurück und lässt die vorige bestehen.
+    /// Setzt den Verarbeitungszustand. `ready` ersetzt die vorigen Fassungen desselben Crawls; `failed` lässt sie
+    /// bestehen und gibt das Kontingent zurück, wenn keine Fassung übrig ist.
     pub fn set_state(&self, id: &str, state: &str) {
         self.lock().set_state(id, state, None, None);
     }
@@ -504,7 +506,8 @@ impl EvnxtMock {
         self.lock().set_state(id, "expired", None, None);
     }
 
-    /// Entfernt einen Upload beim Dienst (F4: 404).
+    /// Entfernt einen Upload beim Dienst (F4: 404); derselbe Crawl wird danach neu angenommen und nicht noch einmal
+    /// gezählt.
     pub fn remove_upload(&self, id: &str) {
         if let Some(u) = self.lock().uploads.iter_mut().find(|u| u.id == id) {
             u.removed = true;
@@ -571,6 +574,14 @@ fn error(status: u16, code: &str, message: &str, fields: Value) -> Reply {
 
 fn not_found() -> Reply {
     error(404, "not_found", "Nicht gefunden", json!({}))
+}
+
+/// `started_at` als Unix-Sekunde.
+fn started_second(request: &Value) -> Option<i64> {
+    let text = request.pointer("/manifest/started_at")?.as_str()?;
+    time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+        .ok()
+        .map(|t| t.unix_timestamp())
 }
 
 fn size(request: &Value) -> u64 {
@@ -984,7 +995,7 @@ impl Fixture {
             u.account == account.id
                 && u.website == website
                 && !u.removed
-                && matches!(u.state.as_str(), "received" | "processing" | "ready")
+                && u.holds_quota()
                 && u.request["content_sha256"] == request["content_sha256"]
         }) {
             return error(
@@ -1018,8 +1029,8 @@ impl Fixture {
         }
         let exhausted = self.scenario == Scenario::QuotaExhausted
             || site.quota.as_ref().is_some_and(|q| q.used >= q.limit);
-        // Neue Fassung eines gezählten, schon einmal ausgewerteten Crawls: auch bei verbrauchtem Kontingent.
-        if exhausted && !self.was_ready(&account.id, website, &request) {
+        // Neue Fassung eines gezählten Crawls: auch bei verbrauchtem Kontingent.
+        if exhausted && !self.is_counted(&account.id, website, &request) {
             let renews = site.quota.as_ref().and_then(|q| q.renews_at.clone());
             return error(
                 402,
@@ -1039,11 +1050,35 @@ impl Fixture {
         )
     }
 
-    /// Ob eine Fassung dieses Crawls schon einmal `ready` war.
-    fn was_ready(&self, account: &str, website: &str, request: &Value) -> bool {
+    /// Ob dieser Crawl bei der Website gezählt ist.
+    fn is_counted(&self, account: &str, website: &str, request: &Value) -> bool {
         self.uploads
             .iter()
-            .any(|u| self.ever_ready.contains(&u.id) && u.same_request(account, website, request))
+            .any(|u| u.counted && u.same_crawl(account, website, request))
+    }
+
+    /// Gleicht die Zählung des Crawls von Upload `i` an: genau einmal, solange eine Fassung abgeschlossen und nicht
+    /// gescheitert ist; sonst kommt das Kontingent zurück.
+    fn recount(&mut self, i: usize) {
+        let new = self.uploads[i].clone();
+        let (account, website) = (new.account.as_str(), new.website.as_str());
+        let before = self.is_counted(account, website, &new.request);
+        let mut after = false;
+        for u in &mut self.uploads {
+            if u.same_crawl(account, website, &new.request) {
+                u.counted = !after && u.holds_quota();
+                after |= u.counted;
+            }
+        }
+        if before != after {
+            self.quota(account, website, |used| {
+                if after {
+                    used + 1
+                } else {
+                    used.saturating_sub(1)
+                }
+            });
+        }
     }
 
     fn create(
@@ -1053,7 +1088,10 @@ impl Fixture {
         idempotency: &str,
         request: Value,
     ) -> String {
-        let id = format!("upl-{:04}", self.uploads.len() + 1);
+        let id = self
+            .next_id
+            .take()
+            .unwrap_or_else(|| format!("upl-{:04}", self.uploads.len() + 1));
         self.uploads.push(MockUpload {
             id: id.clone(),
             account: account.into(),
@@ -1068,7 +1106,6 @@ impl Fixture {
             report_url: None,
             counted: false,
             removed: false,
-            replaces: None,
         });
         id
     }
@@ -1170,28 +1207,9 @@ impl Fixture {
         data(StatusCode::OK, self.status_json(i))
     }
 
-    /// Bestätigter Abschluss: Erst hier wird gezählt, eine neue Fassung eines schon ausgewerteten Crawls nicht erneut.
+    /// Bestätigter Abschluss: Erst hier wird gezählt.
     fn complete(&mut self, id: &str) {
-        let i = self
-            .uploads
-            .iter()
-            .position(|u| u.id == id)
-            .expect("Upload");
-        let new = self.uploads[i].clone();
-        let known = self.was_ready(&new.account, &new.website, &new.request);
-        let previous = self
-            .uploads
-            .iter()
-            .rev()
-            .find(|u| u.id != id && !u.removed && u.state == "ready" && u.same_crawl(&new))
-            .map(|u| u.id.clone());
-        if !known {
-            self.quota(&new.account, &new.website, |used| used + 1);
-        }
-        let u = &mut self.uploads[i];
-        u.state = "received".into();
-        u.counted = !known;
-        u.replaces = previous;
+        self.set_state(id, "received", None, None);
     }
 
     fn quota(&mut self, account: &str, website: &str, change: impl FnOnce(u64) -> u64) {
@@ -1207,26 +1225,25 @@ impl Fixture {
     }
 
     fn set_state(&mut self, id: &str, state: &str, reason: Option<&str>, message: Option<&str>) {
-        let Some(u) = self.uploads.iter_mut().find(|u| u.id == id) else {
+        let Some(i) = self.uploads.iter().position(|u| u.id == id) else {
             return;
         };
+        let u = &mut self.uploads[i];
         u.state = state.into();
         u.reason = reason.map(Into::into);
         u.message = message.map(Into::into);
         if state == "ready" {
             u.report_url
                 .get_or_insert_with(|| format!("https://evnxt.de/audits/{id}"));
-            self.ever_ready.insert(id.into());
-            if let Some(old) = u.replaces.take() {
-                if let Some(old) = self.uploads.iter_mut().find(|u| u.id == old) {
+            // Erst jetzt ersetzt die neue Fassung die vorigen.
+            let new = u.clone();
+            for old in &mut self.uploads[..i] {
+                if old.holds_quota() && old.same_crawl(&new.account, &new.website, &new.request) {
                     old.removed = true;
                 }
             }
-        } else if state == "failed" && u.counted {
-            u.counted = false;
-            let (account, website) = (u.account.clone(), u.website.clone());
-            self.quota(&account, &website, |used| used.saturating_sub(1));
         }
+        self.recount(i);
     }
 
     fn abort(&mut self, i: usize) -> Reply {
@@ -1283,7 +1300,7 @@ fn invalid_field(r: &Value) -> Option<&'static str> {
             m.get("final_url")
                 .is_some_and(|v| v.is_null() || v.is_string()),
         ),
-        ("manifest.started_at", text("started_at")),
+        ("manifest.started_at", started_second(r).is_some()),
         ("manifest.finished_at", text("finished_at")),
         ("manifest.url_count", m["url_count"].is_u64()),
         ("manifest.state", text("state")),

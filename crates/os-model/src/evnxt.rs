@@ -21,6 +21,20 @@ pub const UPLOAD_ENCODING: &str = "zstd";
 /// Längste Wartezeit einer Drosselung, die noch als Wiederholung gilt (F7, `rate_limit_exceeded`).
 pub const MAX_RETRY_WAIT: Duration = Duration::from_secs(3600);
 
+/// Längste zulässige Kennung des Dienstes.
+pub const MAX_ID_LEN: usize = 200;
+
+/// Ob eine Kennung des Dienstes (`upload_id`, `website_id`) als ein Pfadabschnitt verwendet werden darf: sichtbares
+/// ASCII ohne `/`, `\`, `?`, `#`, `%`, nicht `.` oder `..`, höchstens [`MAX_ID_LEN`] Zeichen. Kodieren genügt nicht:
+/// URL-Parser entfernen Tabulatoren und Zeilenumbrüche und lösen Punktabschnitte danach auf (`.\t.` wird zu `..`).
+pub fn is_valid_id(id: &str) -> bool {
+    !matches!(id, "" | "." | "..")
+        && id.len() <= MAX_ID_LEN
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b'\\' | b'?' | b'#' | b'%'))
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // F1
 
@@ -540,7 +554,7 @@ pub enum ErrorAction {
     UseExisting,
     /// Kontingent verbraucht: Meldung, keine Wiederholung.
     QuotaExhausted,
-    /// Websites neu laden (CLOUD-010).
+    /// Websites neu laden (CLOUD-010): passt nicht oder ist unbekannt.
     ReloadWebsites,
     /// Endgültige Ablehnung mit Meldung.
     Reject,
@@ -573,11 +587,7 @@ impl ServiceError {
             }
             C::QuotaExhausted => ErrorAction::QuotaExhausted,
             C::RateLimitExceeded => self.throttled(),
-            C::NotFound => match self.endpoint {
-                Endpoint::Account => ErrorAction::ServiceUnavailable,
-                Endpoint::Announce => ErrorAction::Reject,
-                _ => ErrorAction::UploadUnknown,
-            },
+            C::NotFound => self.not_found(),
             C::AlreadyExists => ErrorAction::UseExisting,
             C::DomainMismatch => ErrorAction::ReloadWebsites,
             C::PartChecksumMismatch => ErrorAction::ResendPart,
@@ -601,8 +611,18 @@ impl ServiceError {
             C::Missing => match self.status {
                 401 | 403 => ErrorAction::HaltUntilReconnect,
                 429 => self.throttled(),
+                404 => self.not_found(),
                 _ => ErrorAction::Reject,
             },
+        }
+    }
+
+    /// 404 auf F2 kann auch „Dienst abgeschaltet“ heißen; das Neuladen der Websites (F1) klärt es.
+    fn not_found(&self) -> ErrorAction {
+        match self.endpoint {
+            Endpoint::Account => ErrorAction::ServiceUnavailable,
+            Endpoint::Announce => ErrorAction::ReloadWebsites,
+            _ => ErrorAction::UploadUnknown,
         }
     }
 
@@ -633,7 +653,7 @@ impl ServiceError {
         self.fields.get("expected_bytes").and_then(Value::as_u64)
     }
 
-    /// Tatsächlicher Zustand bei `invalid_state`.
+    /// Zustand bei `invalid_state` bzw. des vorhandenen Uploads bei `already_exists`.
     pub fn state(&self) -> Option<UploadState> {
         self.field_str("state").map(UploadState::from)
     }
@@ -641,6 +661,12 @@ impl ServiceError {
     /// `required_scope` bei `insufficient_scope`.
     pub fn required_scope(&self) -> Option<&str> {
         self.field_str("required_scope")
+    }
+
+    /// Auswertung des vorhandenen Uploads bei `already_exists`; `None`, solange er nicht `ready` ist. Vor dem Öffnen
+    /// nach CLOUD-013 zu prüfen.
+    pub fn report_url(&self) -> Option<&str> {
+        self.field_str("report_url")
     }
 
     /// Verweis auf den vorhandenen Upload bei `already_exists` (Feld `upload_id`).
@@ -692,6 +718,48 @@ mod tests {
         assert_eq!(bare(429), ErrorAction::Retry { after: None });
         assert_eq!(bare(401), ErrorAction::HaltUntilReconnect);
         assert_eq!(bare(400), ErrorAction::Reject);
+        for code in ["", "not_found"] {
+            for (endpoint, action) in [
+                (Endpoint::Account, ErrorAction::ServiceUnavailable),
+                (Endpoint::Announce, ErrorAction::ReloadWebsites),
+                (Endpoint::Part, ErrorAction::UploadUnknown),
+                (Endpoint::Status, ErrorAction::UploadUnknown),
+                (Endpoint::Complete, ErrorAction::UploadUnknown),
+                (Endpoint::Abort, ErrorAction::UploadUnknown),
+            ] {
+                assert_eq!(error(endpoint, 404, code).action(), action);
+            }
+        }
+    }
+
+    // spec: CLOUD-012
+    #[test]
+    fn ids_are_single_harmless_path_segments() {
+        let longest = "a".repeat(MAX_ID_LEN);
+        for ok in ["upl-0001", "a.b", "...", "A_b~c:1", longest.as_str()] {
+            assert!(is_valid_id(ok), "{ok:?}");
+        }
+        let too_long = "a".repeat(MAX_ID_LEN + 1);
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".\t.",
+            ".\n.",
+            "\r..",
+            "a b",
+            "a/b",
+            "a\\b",
+            "a?b",
+            "a#b",
+            "%2e%2e",
+            "ü",
+            "a\u{0}",
+            "a\u{7f}",
+            too_long.as_str(),
+        ] {
+            assert!(!is_valid_id(bad), "{bad:?}");
+        }
     }
 
     // spec: CLOUD-012
