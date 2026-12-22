@@ -169,8 +169,10 @@ pub enum Act {
     Vanish,
 }
 
+type Condition = Box<dyn Fn(usize, &Seen) -> bool + Send>;
+
 struct Fault {
-    when: Box<dyn Fn(usize, &Seen) -> bool + Send>,
+    when: Condition,
     times: usize,
     act: Act,
 }

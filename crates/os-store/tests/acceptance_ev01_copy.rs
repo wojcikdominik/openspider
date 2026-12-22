@@ -253,6 +253,11 @@ fn marked_crawl(config: CrawlConfig) -> Site {
                 "page_html" => vec![
                     ("compression", text("zstd")),
                     (
+                        "body_bytes",
+                        Value::Integer(marker("page_html", "body").len() as i64),
+                    ),
+                    ("truncated", Value::Integer(0)),
+                    (
                         "body",
                         Value::Blob(zstd(marker("page_html", "body").as_bytes())),
                     ),
@@ -374,7 +379,7 @@ fn every_column_of_the_shared_tables_is_classified() {
 #[test]
 fn only_listed_markers_reach_the_copy() {
     let (config, skipped) = marked_config();
-    assert_eq!(skipped, Vec::<String>::new(), "Abschnitte ohne Markierung");
+    assert_eq!(skipped, Vec::<String>::new(), "Felder ohne Markierung");
     let site = marked_crawl(config);
 
     let mut required = BTreeSet::new();
@@ -1403,28 +1408,51 @@ fn older_files_are_copied_in_the_current_schema() {
 // ---------------------------------------------------------------------------------------------------------------
 // Konfiguration mit einer Markierung in jedem Textfeld, aufgebaut aus dem JSON-Schema.
 
-/// Zweiter Wert: Abschnitte, die sich so nicht füllen ließen.
+/// Zweiter Wert: Felder, die sich so nicht füllen ließen.
 fn marked_config() -> (CrawlConfig, Vec<String>) {
     let schema = os_model::json_schema();
     let mut value = serde_json::to_value(CrawlConfig::default()).unwrap();
     let mut skipped = Vec::new();
     for (key, node) in schema["properties"].as_object().unwrap() {
-        if ["schema_version", "mode"].contains(&key.as_str()) {
-            continue;
-        }
-        let mut attempt = value.clone();
-        attempt[key] = sample(schema, node, key, 0);
-        let usable = serde_json::from_value::<CrawlConfig>(attempt.clone())
-            .ok()
-            .and_then(|c| c.to_toml_string().ok())
-            .is_some_and(|t| CrawlConfig::from_toml_str(&t).is_ok());
-        if usable {
-            value = attempt;
-        } else {
-            skipped.push(key.clone());
+        if !["schema_version", "mode"].contains(&key.as_str()) {
+            fill_config(&mut value, schema, node, key, &mut skipped);
         }
     }
     (serde_json::from_value(value).unwrap(), skipped)
+}
+
+/// Füllt ein Feld als Ganzes; nimmt die Konfiguration es so nicht an, dann seine Unterfelder einzeln.
+fn fill_config(
+    value: &mut serde_json::Value,
+    root: &serde_json::Value,
+    node: &serde_json::Value,
+    path: &str,
+    skipped: &mut Vec<String>,
+) {
+    let pointer = format!("/{}", path.replace('.', "/"));
+    let mut attempt = value.clone();
+    let (parent, key) = pointer.rsplit_once('/').unwrap();
+    attempt.pointer_mut(parent).unwrap()[key] = sample(root, node, path, 0);
+    let usable = serde_json::from_value::<CrawlConfig>(attempt.clone())
+        .ok()
+        .and_then(|c| c.to_toml_string().ok())
+        .is_some_and(|t| CrawlConfig::from_toml_str(&t).is_ok());
+    if usable {
+        *value = attempt;
+        return;
+    }
+    let mut node = node;
+    while let Some(reference) = node.get("$ref").and_then(|r| r.as_str()) {
+        node = root.pointer(reference.trim_start_matches('#')).unwrap();
+    }
+    match node.get("properties").and_then(|p| p.as_object()) {
+        Some(properties) => {
+            for (key, child) in properties {
+                fill_config(value, root, child, &format!("{path}.{key}"), skipped);
+            }
+        }
+        None => skipped.push(path.to_string()),
+    }
 }
 
 fn sample(
@@ -1480,7 +1508,8 @@ fn sample(
     if is("array") {
         return match node.get("items").filter(|i| i.is_object()) {
             Some(items) => json!([sample(root, items, &format!("{path}.0"), depth + 1)]),
-            None => json!([]),
+            // Beliebige JSON-Dokumente, z. B. eigene Fragen und Prompts.
+            None => json!([{ "text": marker("cfg", &format!("{path}.0.text")) }]),
         };
     }
     if is("string") {

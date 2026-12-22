@@ -56,7 +56,13 @@ pub fn sha256(bytes: &[u8]) -> String {
 }
 
 pub fn zstd(html: &[u8]) -> Vec<u8> {
-    zstd::stream::encode_all(html, 3).unwrap()
+    // Wie der Writer: Der Frame nennt die Inhaltsgröße.
+    zstd::bulk::compress(html, 3).unwrap()
+}
+
+/// Bezeichner für SQL.
+pub fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
 }
 
 /// Ein abgeschlossener Crawl von `example.org`: zwei Seiten, eine interne Subdomain, eine fremde Seite.
@@ -252,7 +258,7 @@ pub fn contents(conn: &Connection) -> Vec<(String, String, Vec<u8>)> {
     let mut all = Vec::new();
     for table in tables(conn) {
         let columns: Vec<String> = columns(conn, &table).into_iter().map(|c| c.0).collect();
-        for row in dump(conn, &format!("SELECT * FROM \"{table}\"")) {
+        for row in dump(conn, &format!("SELECT * FROM {}", quoted(&table))) {
             for (column, value) in columns.iter().zip(row) {
                 match value {
                     Value::Text(t) => all.push((table.clone(), column.clone(), t.into_bytes())),
@@ -279,7 +285,7 @@ pub fn tables(conn: &Connection) -> Vec<String> {
 
 /// Spalten einer Tabelle mit deklariertem Typ.
 pub fn columns(conn: &Connection, table: &str) -> Vec<(String, String)> {
-    conn.prepare(&format!("PRAGMA table_info(\"{table}\")"))
+    conn.prepare(&format!("PRAGMA table_info({})", quoted(table)))
         .unwrap()
         .query_map([], |r| Ok((r.get(1)?, r.get::<_, String>(2)?)))
         .unwrap()
@@ -314,7 +320,7 @@ pub fn fill_row(conn: &Connection, table: &str, place: &str, fixed: &[(&str, Val
         .collect();
     let marks = vec!["?"; columns.len()].join(",");
     conn.execute(
-        &format!("INSERT OR REPLACE INTO \"{table}\" VALUES ({marks})"),
+        &format!("INSERT OR REPLACE INTO {} VALUES ({marks})", quoted(table)),
         params_from_iter(values),
     )
     .unwrap_or_else(|e| panic!("{table} nicht füllbar: {e}"));
