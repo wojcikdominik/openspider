@@ -456,21 +456,70 @@ async fn at_most_three_announcements_per_website_are_open() {
 // spec: CLOUD-014
 // acceptance: independent
 #[tokio::test]
-async fn unchanged_content_points_to_the_existing_upload_and_its_report() {
+async fn unchanged_content_points_to_the_existing_upload() {
     let m = Mock::start().await;
     let id = m.whole(SITE_EXAMPLE, &uuid(1), &request(1, 'c')).await;
     m.mock.set_state(&id, "ready");
     let a = m.announce(SITE_EXAMPLE, &uuid(2), &request(1, 'c')).await;
-    let fields = a.error(409, "already_exists");
-    assert_eq!(fields["upload_id"], json!(id));
+    assert_eq!(a.error(409, "already_exists")["upload_id"], json!(id));
     assert_eq!(m.used(SITE_EXAMPLE), 4);
-    // F7: `fields` = `upload_id`, `report_url`.
-    assert!(
-        fields["report_url"]
-            .as_str()
-            .is_some_and(|u| u.starts_with("https://")),
-        "report_url fehlt: {fields}"
-    );
+}
+
+// spec: CLOUD-014
+// acceptance: independent
+#[tokio::test]
+async fn already_exists_names_state_and_report() {
+    // F7: `upload_id`, `state`, `report_url` (`null`, solange der vorhandene Upload nicht `ready` ist).
+    let m = Mock::start().await;
+    let id = m.whole(SITE_EXAMPLE, &uuid(1), &request(1, 'c')).await;
+    let a = m.announce(SITE_EXAMPLE, &uuid(2), &request(1, 'c')).await;
+    let fields = a.error(409, "already_exists");
+    assert_eq!(fields["state"], "received");
+    assert_eq!(fields.get("report_url"), Some(&Value::Null));
+    m.mock.set_state(&id, "ready");
+    let a = m.announce(SITE_EXAMPLE, &uuid(3), &request(1, 'c')).await;
+    let fields = a.error(409, "already_exists");
+    assert_eq!(fields["state"], "ready");
+    assert!(fields["report_url"]
+        .as_str()
+        .is_some_and(|u| u.starts_with("https://")));
+}
+
+// spec: CLOUD-014
+// acceptance: independent
+#[tokio::test]
+async fn the_same_crawl_is_recognised_by_id_start_url_and_start_second() {
+    let m = Mock::start().await;
+    let first = m.whole(SITE_EXAMPLE, &uuid(1), &request(1, 'c')).await;
+    m.mock.set_state(&first, "ready");
+    // Derselbe Zeitpunkt auf die Sekunde, andere Schreibweise.
+    let mut same = request(1, 'd');
+    same["manifest"]["started_at"] = json!("2026-12-22T09:00:00.450+01:00");
+    let id = m.whole(SITE_EXAMPLE, &uuid(2), &same).await;
+    m.mock.set_state(&id, "ready");
+    assert_eq!(m.used(SITE_EXAMPLE), 4, "derselbe Crawl");
+    // Andere Start-URL oder anderer Beginn: neuer Upload.
+    let mut other = request(1, 'e');
+    other["manifest"]["start_url"] = json!("https://example.org/anders");
+    m.whole(SITE_EXAMPLE, &uuid(3), &other).await;
+    assert_eq!(m.used(SITE_EXAMPLE), 5);
+    let mut other = request(1, 'f');
+    other["manifest"]["started_at"] = json!("2026-12-22T08:00:01.000Z");
+    m.whole(SITE_EXAMPLE, &uuid(4), &other).await;
+    assert_eq!(m.used(SITE_EXAMPLE), 6);
+}
+
+// spec: CLOUD-014
+// acceptance: independent
+#[tokio::test]
+async fn a_crawl_whose_report_was_deleted_is_accepted_again_without_counting() {
+    let m = Mock::start().await;
+    let first = m.whole(SITE_EXAMPLE, &uuid(1), &request(1, 'c')).await;
+    m.mock.set_state(&first, "ready");
+    m.mock.remove_upload(&first);
+    let again = m.whole(SITE_EXAMPLE, &uuid(2), &request(1, 'c')).await;
+    assert_ne!(first, again);
+    assert_eq!(m.used(SITE_EXAMPLE), 4);
 }
 
 // spec: CLOUD-014

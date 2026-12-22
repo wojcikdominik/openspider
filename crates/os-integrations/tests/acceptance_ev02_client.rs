@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use os_fetch::{
-    KeyringSecretStore, MemorySecretStore, SecretBackend, SecretError, SecretStore, SecretStoreMut,
+    secrets::KeyringSecretStore, MemorySecretStore, SecretBackend, SecretError, SecretStore,
+    SecretStoreMut,
 };
 use os_integrations::evnxt::client::{
     headless_key, service_base, stored_key, FilePart, BASE_ENV, KEY_ENV,
@@ -1035,7 +1036,7 @@ async fn already_exists_names_upload_and_report_unchanged() {
             409,
             "already_exists",
             "Schon vorhanden",
-            json!({"upload_id": "upl_1", "report_url": url}),
+            json!({"upload_id": "upl_1", "state": "ready", "report_url": url}),
         ),
     )
     .await;
@@ -1043,7 +1044,26 @@ async fn already_exists_names_upload_and_report_unchanged() {
         panic!("{e:?}")
     };
     assert_eq!(s.existing_upload(), Some("upl_1"));
+    assert_eq!(s.state(), Some(UploadState::Ready));
     assert_eq!(s.field_str("report_url"), Some(url.as_str()));
+    // `report_url` ist `null`, solange der vorhandene Upload nicht `ready` ist.
+    let e = error_for(
+        Endpoint::Announce,
+        fail(
+            409,
+            "already_exists",
+            "Schon vorhanden",
+            json!({"upload_id": "upl_1", "state": "processing", "report_url": null}),
+        ),
+    )
+    .await;
+    assert_eq!(e.action(), ErrorAction::UseExisting);
+    let EvnxtError::Service(s) = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(s.existing_upload(), Some("upl_1"));
+    assert_eq!(s.state(), Some(UploadState::Processing));
+    assert_eq!(s.field_str("report_url"), None);
 }
 
 // spec: CLOUD-012
