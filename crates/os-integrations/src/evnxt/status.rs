@@ -37,7 +37,8 @@ pub enum Standing {
 }
 
 impl Standing {
-    /// `running` ist die Anzeige eines laufenden Vorgangs dieses Crawls, sofern es einen gibt.
+    /// `running` ist die Anzeige eines laufenden Vorgangs dieses Crawls an diese Website, sofern es einen gibt; ein Vorgang
+    /// an eine andere Website gehört nicht hierher.
     pub fn of(entry: &JournalEntry, running: Option<&SendStatus>) -> Self {
         if let Some(status) = running {
             return match status.halted {
@@ -244,13 +245,20 @@ impl Evnxt {
         let journal = self.journal();
         let mut found = Vec::new();
         for history in journal.history()? {
+            // Der Verlauf führt je Website einen eigenen Eintrag.
+            if history.current.account_id != account_id {
+                continue;
+            }
             found.extend(
                 journal
-                    .for_crawl(&history.current.crawl_id())?
+                    .for_website(
+                        account_id,
+                        &history.current.website_id,
+                        &history.current.crawl_id(),
+                    )?
                     .into_iter()
                     .filter(|e| {
-                        e.account_id == account_id
-                            && !e.gone
+                        !e.gone
                             && e.state
                                 .as_ref()
                                 .is_some_and(|s| s.is_transferred() && state(s))

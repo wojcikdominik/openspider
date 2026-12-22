@@ -1,0 +1,4 @@
+[issues.images-alt-text-not-describing-image-ai]
+what = "Nach Einschätzung des KI-Modells beschreibt der Alternativtext das Bild nicht."
+why = "Wer das Bild nicht sieht, erhält dadurch keine oder eine falsche Information."
+fix = "Prüfe das Bild und beschreibe im Alternativtext kurz Inhalt oder Funktion."

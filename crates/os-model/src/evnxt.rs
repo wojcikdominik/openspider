@@ -35,6 +35,27 @@ pub fn is_valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b'\\' | b'?' | b'#' | b'%'))
 }
 
+/// Kennung aus einer Antwort als Text: Zeichenkette oder nicht negative ganze Zahl (dezimal; `35` und `"35"` sind
+/// dieselbe). Alles andere und jede nach [`is_valid_id`] unzulässige Zeichenkette → `None`.
+pub fn id_from_json(value: &Value) -> Option<String> {
+    let id = match value {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.as_u64()?.to_string(),
+        _ => return None,
+    };
+    is_valid_id(&id).then_some(id)
+}
+
+/// Liest eine Kennung. Eine unzulässige wird zur leeren Zeichenkette, die [`is_valid_id`] ablehnt: So lässt der Client
+/// bei einer Website nur diese aus, statt die ganze Antwort zu verlieren.
+fn lenient_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(id_from_json(&Value::deserialize(d)?).unwrap_or_default())
+}
+
+fn lenient_optional_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    lenient_id(d).map(Some)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // F1
 
@@ -65,7 +86,8 @@ impl AccountInfo {
 /// Konto in evnxt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
-    /// Stabile Kennung.
+    /// Stabile Kennung; beim Dienst eine Zahl, hier Text. Leer, wenn unzulässig (der Client lehnt sie ab).
+    #[serde(default, deserialize_with = "lenient_id")]
     pub id: String,
     /// Anzeigename.
     pub name: String,
@@ -74,9 +96,10 @@ pub struct Account {
 /// Website des Kontos. Paket und Kontingent hängen an ihr, nicht am Konto (CLOUD-003).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Website {
-    /// Kennung.
+    /// Kennung; beim Dienst eine Zahl, hier Text. Leer, wenn unzulässig (der Client lässt die Website aus).
+    #[serde(default, deserialize_with = "lenient_id")]
     pub id: String,
-    /// Name in evnxt.
+    /// Name in evnxt; darf leer sein, siehe [`Website::display_name`].
     #[serde(default)]
     pub name: Option<String>,
     /// Domain.
@@ -94,6 +117,14 @@ fn allowed() -> bool {
 }
 
 impl Website {
+    /// Anzeigename: der Name in evnxt, bei leerem Namen die Domain.
+    pub fn display_name(&self) -> &str {
+        self.name
+            .as_deref()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or(&self.domain)
+    }
+
     /// Ob das gemeldete Kontingent verbraucht ist; ohne vollständige Angabe `false` (die Anmeldung entscheidet).
     pub fn quota_exhausted(&self) -> bool {
         self.quota
@@ -350,9 +381,10 @@ impl UploadState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadStatus {
     /// Kennung des Uploads.
+    #[serde(deserialize_with = "lenient_id")]
     pub upload_id: String,
-    /// Website, zu der er gehört.
-    #[serde(default)]
+    /// Website, zu der er gehört; beim Dienst eine Zahl.
+    #[serde(default, deserialize_with = "lenient_optional_id")]
     pub website_id: Option<String>,
     /// Zustand.
     pub state: UploadState,
@@ -762,6 +794,60 @@ mod tests {
             too_long.as_str(),
         ] {
             assert!(!is_valid_id(bad), "{bad:?}");
+        }
+    }
+
+    // spec: CLOUD-001
+    #[test]
+    fn ids_are_text_or_non_negative_integers() {
+        for (json, id) in [
+            ("35", Some("35")),
+            ("\"35\"", Some("35")),
+            ("0", Some("0")),
+            ("18446744073709551615", Some("18446744073709551615")),
+            ("\"a-1\"", Some("a-1")),
+            ("3.5", None),
+            ("35.0", None),
+            ("1e3", None),
+            ("-1", None),
+            ("18446744073709551616", None),
+            ("null", None),
+            ("true", None),
+            ("[35]", None),
+            ("{}", None),
+            ("\"\"", None),
+            ("\"a/b\"", None),
+        ] {
+            let value: Value = serde_json::from_str(json).unwrap();
+            assert_eq!(id_from_json(&value).as_deref(), id, "{json}");
+            let website: Website =
+                serde_json::from_str(&format!(r#"{{"id":{json},"domain":"example.org"}}"#))
+                    .unwrap();
+            assert_eq!(website.id, id.unwrap_or(""), "{json}");
+            let status: UploadStatus = serde_json::from_str(&format!(
+                r#"{{"upload_id":"u","website_id":{json},"state":"ready"}}"#
+            ))
+            .unwrap();
+            assert_eq!(status.website_id.as_deref(), Some(id.unwrap_or("")));
+        }
+        let missing: UploadStatus =
+            serde_json::from_str(r#"{"upload_id":"u","state":"ready"}"#).unwrap();
+        assert_eq!(missing.website_id, None);
+    }
+
+    // spec: CLOUD-003
+    #[test]
+    fn a_website_without_a_name_is_shown_by_its_domain() {
+        for (name, shown) in [
+            ("", "xn--mller-kva.test"),
+            ("  ", "xn--mller-kva.test"),
+            ("Müller & Söhne", "Müller & Söhne"),
+        ] {
+            let site: Website = serde_json::from_value(
+                serde_json::json!({"id": 35, "name": name, "domain": "xn--mller-kva.test"}),
+            )
+            .unwrap();
+            assert_eq!(site.display_name(), shown);
         }
     }
 
