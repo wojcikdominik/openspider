@@ -363,6 +363,7 @@ Jede Funktion unten nennt den Fixture-Namen und die Routen, die das Verhalten pr
   - [ ] Option aus: `/shop/` wird nicht angefragt und erscheint nicht in den Tabellen; der Link auf `/shop/` erscheint aber in den Outlinks von `/blog/` ohne Statuscode.
   - [ ] Ressourcen (Bilder/CSS/JS) außerhalb des Ordners werden immer geprüft, wenn ihr Ressourcentyp gecrawlt wird.
 - **Testfixture:** `crawl-scope-folder` (wie oben), `/shop/` verlinkt auf `/shop/produkt/`.
+- **Nachtrag 22.12.2026 (Fehlerbehebung, gilt ab 1.1.2):** Eine URL des eigenen Hosts außerhalb des Startordners ist vom Fund bis zum Ende des Crawls eine externe Prüfung: Der Zweck bleibt beim Pausieren, Fortsetzen, beim Auslagern der Warteschlange und bei „Neu crawlen“ erhalten. Bis hierher ging er dabei verloren, und die URL wurde wie eine Seite des Crawls ausgewertet. Die Anzeige im Tab „Intern“ ändert sich nicht. Ressourcen des eigenen Hosts außerhalb des Startordners sind gewöhnliche interne Ressourcen. In der Crawl-Datei hält das URL-Flag `external_check` den Zweck fest (vorhandene Tabelle `url_flags`, keine Migration).
 
 ### CRAWL-011 HTTP-Abruf (Methode, Kompression, Header)
 - **Priorität:** P0
