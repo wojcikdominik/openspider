@@ -1151,6 +1151,79 @@ async fn a_second_crawl_of_the_site_counts() {
     assert_eq!(w.used(), 2);
 }
 
+// spec: CLOUD-013
+// spec: CLOUD-014
+// acceptance: independent
+// Verlauf je Crawl und Website: Derselbe Crawl an zwei Websites steht zweimal darin, mit eigenem Stand und eigener Zählung.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_crawl_at_two_websites_has_two_histories() {
+    const SECOND: &str = "website-2";
+    let w = World::new().await;
+    w.server.book().sites.push(Site {
+        id: SECOND.into(),
+        domain: "www.example.org".into(),
+        allowed: true,
+        quota: Some((0, 1)),
+    });
+    let mut to_second = w.order();
+    to_second.website_id = SECOND.into();
+    let connection = w.connect(KEY);
+    let poll = || async {
+        w.clock.advance(MIN);
+        within(w.evnxt.poll(&connection, ACCOUNT)).await.unwrap();
+    };
+    let states = || {
+        let mut states: Vec<(String, String, Option<UploadState>)> = w
+            .evnxt
+            .journal()
+            .history()
+            .unwrap()
+            .into_iter()
+            .map(|h| h.current)
+            .map(|e| (e.website_id, e.upload_id.unwrap_or_default(), e.state))
+            .collect();
+        states.sort_by(|a, b| a.0.cmp(&b.0));
+        states
+    };
+    let entry = |site: &str, id: &str, state| (site.to_string(), id.to_string(), Some(state));
+
+    w.send().await.unwrap();
+    let outcome = w
+        .send_order(to_second.clone(), &Control::default())
+        .await
+        .unwrap();
+    assert!(
+        matches!(outcome, SendOutcome::Sent(_)),
+        "gleicher Inhalt, andere Website: {outcome:?}"
+    );
+    w.server.set_state("up-1", "ready");
+    w.server.set_state("up-2", "ready");
+    // `set_state` ersetzt nur Fassungen derselben Website.
+    poll().await;
+    assert_eq!(
+        states(),
+        [
+            entry(SITE, "up-1", UploadState::Ready),
+            entry(SECOND, "up-2", UploadState::Ready)
+        ]
+    );
+
+    // Neue Fassung an der ersten Website: Nur ihr Eintrag ändert sich.
+    edit_crawl(&w.file, "UPDATE urls SET title_1='Neu' WHERE id=1;");
+    w.send().await.unwrap();
+    assert_eq!(
+        states(),
+        [
+            entry(SITE, "up-3", UploadState::Received),
+            entry(SECOND, "up-2", UploadState::Ready)
+        ]
+    );
+    let journal = w.evnxt.journal();
+    for site in [SITE, SECOND] {
+        assert!(journal.is_counted(ACCOUNT, site, &w.crawl_id).unwrap());
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Gleichzeitige Vorgänge
 

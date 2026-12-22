@@ -416,8 +416,10 @@ impl Book {
         if state == "ready" {
             self.uploads[i].report_url = Some(format!("https://evnxt.de/auswertung/{id}"));
             let crawl = self.uploads[i].crawl();
+            let website = self.uploads[i].website.clone();
             for (j, other) in self.uploads.iter_mut().enumerate() {
-                if j != i && other.crawl() == crawl && other.transferred() {
+                let same = other.website == website && other.crawl() == crawl;
+                if j != i && same && other.transferred() {
                     other.removed = true;
                 }
             }
@@ -426,10 +428,13 @@ impl Book {
 
     fn status(&self, u: &Upload) -> Value {
         let total = u.total(self.part_bytes);
+        // Wie der Dienst: Nach dem Abschluss sind `confirmed_parts` leer und `next_part` `null`.
+        let open = u.state == "announced";
+        let confirmed: Vec<u32> = u.parts.keys().copied().filter(|_| open).collect();
         json!({
             "upload_id": u.id, "website_id": u.website, "state": u.state, "part_bytes": self.part_bytes,
-            "parts": total, "confirmed_parts": u.parts.keys().collect::<Vec<_>>(),
-            "next_part": (1..=total).find(|n| !u.parts.contains_key(n)),
+            "parts": total, "confirmed_parts": confirmed,
+            "next_part": (1..=total).find(|n| open && !u.parts.contains_key(n)),
             "expires_at": "2026-12-23T12:00:00+00:00",
             "reason": (u.state == "failed").then_some("processing_failed"),
             "message": (u.state == "failed").then_some("Verarbeitung gescheitert"),

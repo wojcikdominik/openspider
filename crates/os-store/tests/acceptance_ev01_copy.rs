@@ -168,6 +168,12 @@ const MANIFEST_SOURCES: &[&str] = &[
     "blocked_private_target",
     "trap_patterns",
     "restricted",
+    "external_urls_checked",
+    "external_urls_skipped",
+    "skipped_images",
+    "skipped_css",
+    "skipped_javascript",
+    "skipped_media",
 ];
 
 /// Header der Kopie: TEAM-003 und die Zusätze aus CLOUD-011, in der Schreibweise der Spec.
