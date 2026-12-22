@@ -304,11 +304,18 @@ async fn an_unavailable_image_is_not_retried_in_the_run_but_in_the_next_one() {
     assert_eq!(k.detail(101, "A"), None);
 }
 
+/// Antwort des Laders, erwarteter Status, erwarteter Detailgrund.
+type LoadCase = (
+    Result<Vec<u8>, ImageLoadError>,
+    &'static str,
+    Option<&'static str>,
+);
+
 // spec: AI-026
 // Jeder Detailgrund aus AI-020 und die eigenen Statuswerte nach dem Laden, je ohne Request.
 #[tokio::test]
 async fn load_errors_and_formats_map_to_their_status_without_a_request() {
-    let cases: Vec<(Result<Vec<u8>, ImageLoadError>, &str, Option<&str>)> = vec![
+    let cases: Vec<LoadCase> = vec![
         (
             Err(ImageLoadError::Robots),
             "Skipped (image unavailable)",
