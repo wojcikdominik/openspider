@@ -1410,6 +1410,24 @@
     "longRunning": false
   },
   {
+    "name": "ai.semanticStatus",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticSelect",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticSearch",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
     "name": "ai.questionsSave",
     "args": "JsonValue",
     "ret": "JsonValue",

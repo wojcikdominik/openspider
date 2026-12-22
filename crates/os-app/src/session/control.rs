@@ -162,6 +162,7 @@ pub async fn replace_allowed(app: &App, ctx: &CallCtx) -> Result<(), CmdError> {
         || app.ops().active_statuses().iter().any(|op| {
             op.label_key != crate::commands::ai_run::OP_LABEL
                 && op.label_key != crate::commands::ai_suggest::OP_LABEL
+                && op.label_key != crate::commands::ai_semantic::OP_LABEL
         })
     {
         return Err(super::busy());

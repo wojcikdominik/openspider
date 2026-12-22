@@ -126,6 +126,7 @@ pub fn ensure_registered(app: &App) {
     let once = app.ext::<Registered>();
     once.0.get_or_init(|| {
         super::ai_cost::register_estimator(app, Arc::new(estimate));
+        super::ai_semantic::register_sources(app);
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
         // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
         // Pfade `segments.<s>.groups.<g>.conditions.<c>`). Der Leser läuft im Laufrahmen auf dessen Datei (Lint 2.3:
@@ -287,7 +288,7 @@ pub fn config_for_run(cfg: &CrawlConfig, model: Option<&AiRunModel>) -> CrawlCon
 
 /// Läuft der eigene Crawl der Sitzung (Engine-Handle gesetzt bzw. gespeicherter Zustand `Running`)? Eine Crawl-Pause
 /// zählt nicht (08 AI-020, Nachtrag 28.11.2026, Ergänzung (a)).
-fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
+pub(crate) fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
     let engine_running = s
         .engine
         .as_ref()
@@ -362,7 +363,10 @@ pub(crate) async fn guard_ai_action(
 }
 
 /// Vorprüfung ohne Schreibzugriff: unterbrochen → Meldung, fremd geführt → `busy` (die Datei bleibt byte-gleich).
-async fn precheck(app: &App, s: &crate::runtime::sessions::SessionInfo) -> Result<(), CmdError> {
+pub(crate) async fn precheck(
+    app: &App,
+    s: &crate::runtime::sessions::SessionInfo,
+) -> Result<(), CmdError> {
     let clock = app.config().clock.clone();
     let checked = app
         .read_pool()
