@@ -34,6 +34,7 @@ pub mod bulk_security;
 pub mod bulk_sitemaps;
 pub mod bulk_web;
 pub mod page_content;
+pub mod prepared;
 pub mod reports;
 pub mod reports_ai_plan;
 pub mod reports_ai_search;
@@ -359,7 +360,11 @@ pub fn bulk_tables() -> Vec<&'static TableEntry> {
         bulk_generic::entries(),
         crate::reports::queued_urls::entries(),
     ];
-    groups.iter().flat_map(|g| g.iter()).collect()
+    groups
+        .iter()
+        .flat_map(|g| g.iter())
+        .chain(prepared::built(prepared::BULK))
+        .collect()
 }
 
 /// Tabellen-Einträge, die Release 1.1 nicht anbietet, weil sie nur die Kopfzeile schreiben (05 UI-004, Nachtrag
