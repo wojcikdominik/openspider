@@ -9,7 +9,7 @@ export type EvnxtAccountDto = {
  */
 id: string, 
 /**
- * Name.
+ * Name; ist er in evnxt leer, die Kennung.
  */
 name: string, 
 /**
