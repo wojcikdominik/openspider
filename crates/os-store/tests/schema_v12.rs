@@ -159,18 +159,12 @@ fn the_migration_keeps_every_row_and_leaves_the_new_places_empty() {
             }
         }
     }
-    let meta = |rows: &[Vec<Value>]| -> Vec<Vec<Value>> {
-        rows.iter()
-            .filter(|r| r[0] != Value::Text("schema_version".into()))
-            .cloned()
-            .collect()
-    };
+    // Öffnen zum Schreiben stempelt weitere Schlüssel; die vorhandenen bleiben bis auf die Schemaversion.
     let now = contents(file.conn());
-    assert_eq!(
-        meta(&now["crawl_meta"].1),
-        meta(&before["crawl_meta"].1),
-        "crawl_meta"
-    );
+    let version = Value::Text("schema_version".into());
+    for row in before["crawl_meta"].1.iter().filter(|r| r[0] != version) {
+        assert!(now["crawl_meta"].1.contains(row), "{row:?}");
+    }
 }
 
 type Row = &'static [(&'static str, &'static str)];

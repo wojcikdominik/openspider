@@ -30,7 +30,7 @@ fn prepared() -> Vec<&'static String> {
 // spec: D4S-050, D4S-051, D4S-052, D4S-053, D4S-054
 #[test]
 fn a_profile_without_the_new_keys_gets_the_planned_defaults_and_keeps_its_values() {
-    let old = CrawlConfig::load_str(&fixture("default.osconfig")).unwrap();
+    let old = CrawlConfig::load_str(&fixture("v1.1/default.osconfig")).unwrap();
     let c = serde_json::to_value(&old.config).unwrap();
     assert_eq!(c["extraction"]["social"], true);
     assert_eq!(c["extraction"]["social_images"], true);
@@ -70,7 +70,7 @@ fn a_profile_without_the_new_keys_gets_the_planned_defaults_and_keeps_its_values
     );
     // Laden und Speichern ändert die vorhandenen Werte nicht.
     let saved: toml::Table = old.config.to_osconfig_string().unwrap().parse().unwrap();
-    let before: toml::Table = fixture("default.osconfig").parse().unwrap();
+    let before: toml::Table = fixture("v1.1/default.osconfig").parse().unwrap();
     fn same(before: &toml::Table, after: &toml::Table, path: &str) {
         for (key, value) in before {
             let path = format!("{path}.{key}");
@@ -106,7 +106,7 @@ fn the_fixture_sets_every_prepared_key_and_survives_a_round_trip() {
 // spec: OUT-186, D4S-041, D4S-032, D4S-051, D4S-053
 #[test]
 fn the_invalid_fixture_names_each_field_with_its_line() {
-    let report = CrawlConfig::load_str(&fixture("r0a-ungueltig.osconfig"))
+    let report = CrawlConfig::load_str(&fixture("invalid/r0a-bereiche.osconfig"))
         .unwrap()
         .validate();
     let mut paths: Vec<&str> = report.errors.iter().map(|e| e.path.as_str()).collect();
