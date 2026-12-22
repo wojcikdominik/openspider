@@ -1,0 +1,26 @@
+# Szenario crawl-external/kette (CRAWL-030, CRAWL-156, Klärung 4 zu S4/S5): / → fremd1.test/a → fremd2.test/b →
+# fremd3.test/c (je 301).
+
+[[route]]
+path = "/"
+host = "site.test"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"http://fremd1.test/a\">x</a></body></html>"
+
+[[route]]
+path = "/a"
+host = "fremd1.test"
+status = 301
+location = "http://fremd2.test/b"
+
+[[route]]
+path = "/b"
+host = "fremd2.test"
+status = 301
+location = "http://fremd3.test/c"
+
+[[route]]
+path = "/c"
+host = "fremd3.test"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>C</title></head><body><h1>C</h1></body></html>"
