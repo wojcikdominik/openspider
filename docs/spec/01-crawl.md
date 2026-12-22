@@ -2322,6 +2322,12 @@ Grundsätze:
   5. Trifft eine Vorrangregel, bleibt `detail` im Beleg leer; `counter_name` steht in der Schreibweise der URL.
   6. URLs des eigenen Hosts außerhalb des Startordners sind externe Prüfungen (CRAWL-156) und haben kein Muster.
   7. Ein neuer Beleg schreibt eine `warn`-Zeile ins Log, kein Ereignis in die Crawl-Datei.
+  8. **Fragmente:** `/a`, `/a#x` und `/a#y` belegen zusammen einen Platz und zählen in Beleg und Manifest einmal, auch wenn sie mit „Fragmente crawlen“ mehrere Zeilen haben.
+  9. **Deckel in der Pause gesenkt:** URLs, die schon warten, werden noch abgerufen; abgewiesen werden nur neue Funde.
+  10. **Schlüsselregeln in der Pause geändert:** Beim Fortsetzen wird der Zählerstand nach den neuen Regeln aus der Datei neu gebildet.
+  11. **Vorrangregeln** treffen immer auf die ganze Adresse; `scope.regex_partial_match` gilt für sie nicht.
+  12. **Erst als Ressource, dann als Link gefunden:** Der Platz wird belegt, sobald die URL als Seite eingereiht wird.
+  13. **Mehrere Zählparameter:** `counter_name` nennt den ersten in der Reihenfolge der URL.
 
 ### CRAWL-153 Fallenwächter
 - **Priorität:** P1
