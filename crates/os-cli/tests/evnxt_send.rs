@@ -821,3 +821,42 @@ async fn the_maximum_runtime_stops_the_sending_but_keeps_crawl_and_exports() {
     assert_eq!(wishes(tasks.home()).len(), 1, "steht weiter aus");
     assert_eq!(leftovers(tasks.home()), [""; 0]);
 }
+
+// spec: CLOUD-011
+// spec: CLOUD-015
+#[tokio::test(flavor = "multi_thread")]
+async fn the_value_of_an_own_header_in_the_source_needs_the_confirmation() {
+    let site = site("out-basic-site").await;
+    let service = Service::start().await;
+    // Kein Hinweis zur privaten Adresse soll den Fund verdecken: Die Start-URL ist öffentlich, die Auflösung lokal.
+    let tasks = Tasks::new();
+    tasks.grant();
+    let mut profile = CrawlConfig::default();
+    profile.http.headers = vec![os_model::HeaderEntry {
+        name: "X-Env".into(),
+        value: "Basic Site".into(),
+        host: None,
+    }];
+    profile.network.resolve = vec![format!("example.org=127.0.0.1:{}", site.port())];
+    profile.save_default(tasks.home()).unwrap();
+    let mut task = task("http://example.org/");
+    let send = task.output.evnxt.as_mut().unwrap();
+    send.website = "example.org".into();
+    send.accept_publish_warning = false;
+    let run = tasks.run(&task, service.base()).await;
+    assert_eq!(run.exit, Exit::Ok, "{}", run.summary);
+    let evnxt = run.record.unwrap().evnxt.unwrap();
+    assert_eq!(evnxt.error.as_deref(), Some("confirmation_missing"));
+    let message = evnxt.message.unwrap();
+    assert!(message.contains("X-Env"), "{message}");
+    assert!(message.contains("--accept-publish-warning"), "{message}");
+    assert!(!message.contains("Basic Site"), "{message}");
+    assert_eq!(service.mock.count(Endpoint::Announce), 0);
+    assert_eq!(leftovers(tasks.home()), [""; 0]);
+
+    task.output.evnxt.as_mut().unwrap().accept_publish_warning = true;
+    let run = tasks.run(&task, service.base()).await;
+    let evnxt = run.record.unwrap().evnxt.unwrap();
+    assert_eq!(evnxt.state, EvnxtRunState::Sent, "{evnxt:?}");
+    assert_eq!(service.mock.uploads().len(), 1);
+}

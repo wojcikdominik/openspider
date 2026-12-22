@@ -393,7 +393,7 @@ pub struct RunArgs {
 
     // CLOUD-015
     /// [OS-Erweiterung] Sendet mit `--send-evnxt` auch einen Crawl, der mit Anmeldung lief, dessen Start-URL eine private
-    /// Adresse hat oder in dessen Quelltext ein Cookie-Wert der Website steht.
+    /// Adresse hat oder in dessen Quelltext ein Cookie-Wert der Website oder der Wert eines eigenen Request-Headers steht.
     #[arg(long, help_heading = "OS-Erweiterungen")]
     pub accept_publish_warning: bool,
 
