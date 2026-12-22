@@ -16,6 +16,8 @@ Das Linux-CLI soll auf einem Server als Crawl-Arbeiter der Cloud-Variante laufen
 6. Geplante Läufe bekommen den Schutz im ersten Schnitt nur aus der Umgebung ihres Prozesses.
 7. Zielschutz zusammen mit einem Proxy wird abgelehnt.
 
+Nachtrag 22.12.2026: S4 und S5 werden jetzt gebaut, parallel zur Anbindung an evnxt, die vor den Embeddings kommt. S6 bleibt das letzte Paket und ist noch nicht gestartet.
+
 ## Pakete
 
 | Paket | Inhalt | Spec | Hängt ab von | Kanal |
@@ -43,7 +45,7 @@ S1 wird in vier Teilpaketen nacheinander gebaut. Der gemeinsame Schutz liegt in 
 
 S2 läuft parallel zu S1a (andere Crates) und bekommt die nächste Migrationsnummer; S1d folgt danach.
 
-S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 bis S6 folgen danach; ob sie vor oder nach anderen Vorhaben gebaut werden, entscheidet die Planrunde.
+S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 und S5 sind seit dem 22.12.2026 zum Bau freigegeben; S6 folgt danach.
 
 ## Ausführungsregeln
 
