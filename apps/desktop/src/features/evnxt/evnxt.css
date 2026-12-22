@@ -23,10 +23,11 @@
 .os-evnxt-send .os-radio { align-items:flex-start; overflow-wrap:anywhere; }
 .os-evnxt-send .os-radio-dot { flex:none; }
 .os-evnxt-attention { display:flex; flex-direction:column; gap:var(--os-size-8); padding:var(--os-size-12); border:var(--os-line) solid var(--os-border-strong); border-left:var(--os-size-4) solid var(--os-status-3xx); border-radius:var(--os-radius); }
-.os-evnxt-ready { padding-top:var(--os-size-8); border-top:var(--os-line) solid var(--os-border); }
+/* What is still missing stays in view next to „Senden“, also while a long form scrolls. */
+.os-evnxt-ready { position:sticky; bottom:0; z-index:1; padding-block:var(--os-size-8); border-top:var(--os-line) solid var(--os-border); background:var(--os-bg-overlay); }
 .os-evnxt-what { font-weight:600; }
-.os-evnxt-progress ol.os-evnxt-steps { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:var(--os-size-8) var(--os-size-16); }
-.os-evnxt-steps > li { display:flex; align-items:center; gap:var(--os-size-4); color:var(--os-text-muted); }
+.os-evnxt-progress ol.os-evnxt-steps { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit, minmax(var(--os-size-60), 1fr)); gap:var(--os-size-8) var(--os-size-4); }
+.os-evnxt-steps > li { display:flex; flex-direction:column; align-items:center; gap:var(--os-size-4); font-size:var(--os-font-small); line-height:1.4; text-align:center; color:var(--os-text-muted); }
 .os-evnxt-steps > li[data-current] { color:var(--os-text); font-weight:600; }
 .os-evnxt-steps > li[data-done] { color:var(--os-text); }
 .os-evnxt-step-mark { display:inline-flex; align-items:center; justify-content:center; width:var(--os-size-20); height:var(--os-size-20); border:var(--os-line) solid var(--os-border-strong); border-radius:50%; font-size:var(--os-font-small); }
@@ -49,3 +50,5 @@
 .os-evnxt-task .os-checkbox { align-items:flex-start; }
 .os-evnxt-task .os-checkbox-box { flex:none; }
 .os-evnxt-task select { max-width:100%; }
+.os-evnxt-footer { flex-wrap:wrap; }
+.os-evnxt-footer .os-dialog-footer-actions { flex-wrap:wrap; justify-content:flex-end; }

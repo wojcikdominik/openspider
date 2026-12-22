@@ -66,6 +66,7 @@ export function codeText(t: TFn, f: Formatters, code: string | null | undefined,
   if (code === "disk_full" && typeof args.needed === "number") return t("err-evnxt-disk-full-sizes", { needed: bytes(args.needed), free: bytes(args.free) });
   if (code === "too_large" && typeof args.limit === "number" && typeof args.size === "number") return t("err-evnxt-too-large-sizes", { size: bytes(args.size), limit: bytes(args.limit) });
   if (code === "secret_unreadable" && text(args.integration)) return t("err-evnxt-secret-unreadable-name", { name: text(args.integration) });
+  if (code === "already_sending" && text(args.website)) return t("err-evnxt-already-sending-to", { website: text(args.website) });
   if (code === "synced_folder" && text(args.service)) return t("err-evnxt-synced-folder-name", { name: text(args.service) });
   return t(`err-evnxt-${kebab(code)}`);
 }
@@ -92,7 +93,8 @@ export const findingsOf = (error: CmdError | null | undefined): EvnxtFinding[] =
 
 export function findingText(t: TFn, f: Formatters, finding: EvnxtFinding): string {
   const place = { place: `${finding.table}.${finding.column}`, count: f.integer(finding.count) };
-  if (finding.kind === "secret" && finding.label) return t("evnxt-finding-secret-name", { ...place, name: finding.label });
+  const kind: string = finding.kind;
+  if ((kind === "secret" || kind === "ownHeader") && finding.label) return t(`evnxt-finding-${kind}-name`, { ...place, name: finding.label });
   return t(`evnxt-finding-${finding.kind}`, place);
 }
 

@@ -150,12 +150,12 @@ test("Schlüssel während der Übertragung widerrufen: angehalten; neuer Schlüs
   await expect(progress.getByTestId("evnxt-bytes")).toBeVisible({ timeout: 30_000 });
   await progress.getByRole("button", { name: "Continue in the background" }).click();
   const status = page.getByTestId("evnxt-status");
-  await expect(status).toContainText("evnxt upload: Transfer");
+  await expect(status).toContainText("evnxt: Upload");
   // Die App bleibt bedienbar.
   await alpha.selectTab("Response Codes");
   mock.revoke(KEY_GOOD);
   mock.release();
-  await expect(status).toHaveText("evnxt upload: on hold");
+  await expect(status).toHaveText("evnxt: on hold");
   await status.click();
   await expect(progress.getByTestId("evnxt-send-state")).toContainText("the key is no longer valid");
   await axe(page);

@@ -11,24 +11,13 @@ import { Banner, Button, Checkbox, Dialog, DialogFooter, ProgressBar, RadioGroup
 import { DataFlow } from "./DataFlow";
 import { dateOf, dateTimeOf, initialWebsite, inService, quotaText, sendBlockers, websiteLabel } from "./model";
 import { ErrorNote, OpenAccess, OpenService, useKeepFocus } from "./parts";
-import { ProgressView } from "./ProgressView";
+import { ProgressDialog } from "./ProgressView";
 import { closeSend, openCloudStart, reloadEvnxt, rememberName, useEvnxt, type SendRequest } from "./store";
 
 export function SendDialog() {
   const request = useEvnxt((s) => s.send);
   if (!request) return null;
   return request.view === "progress" ? <ProgressDialog crawlId={request.crawlId} /> : <FormDialog key={request.crawlId} request={request} />;
-}
-
-function ProgressDialog({ crawlId }: { crawlId: string }) {
-  const t = useT();
-  const running = useEvnxt((s) => s.sends.some((x) => x.crawlId === crawlId && x.state === "running"));
-  return (
-    <Dialog title={t("evnxt-progress-title")} isOpen onOpenChange={(open) => !open && closeSend()}
-      footer={<div className="os-dialog-footer"><div className="os-dialog-footer-actions"><Button onPress={closeSend}>{t(running ? "evnxt-hide" : "ui-dialog-close")}</Button></div></div>}>
-      <ProgressView crawlId={crawlId} />
-    </Dialog>
-  );
 }
 
 function FormDialog({ request }: { request: SendRequest }) {
@@ -108,7 +97,7 @@ function FormDialog({ request }: { request: SendRequest }) {
   return (
     <Dialog title={t(asking ? "evnxt-flow-title" : "evnxt-send-title")} isOpen onOpenChange={(open) => !open && closeSend()} size={asking ? "large" : "medium"} footer={footer}>
       <div ref={head} tabIndex={-1} className="os-evnxt-send" aria-busy={loading}>
-        {error && <ErrorNote error={error} onDismiss={() => setError(null)} />}
+        {error && <ErrorNote error={error} crawlId={crawlId} onDismiss={() => setError(null)} />}
         {!preview && loading && <div role="status"><p>{t("evnxt-preparing")}</p><ProgressBar label={t("evnxt-preparing")} /></div>}
         {!preview && !loading && <Button onPress={checkAgain}>{t("evnxt-check-again")}</Button>}
         {preview && asking && <>
@@ -144,8 +133,8 @@ function Form({ preview, websiteId, onWebsite, confirmed, onConfirm, onCheck, lo
     {preview.account && <p className="os-evnxt-recipient" data-testid="evnxt-recipient">{t("evnxt-recipient", { account: preview.account.name })}</p>}
     <section>
       <h3>{t("evnxt-crawl")}</h3>
-      <p className="os-evnxt-text"><strong>{preview.name}</strong></p>
       <dl className="os-evnxt-facts">
+        <dt>{t("evnxt-crawl-name")}</dt><dd>{preview.name}</dd>
         {preview.startUrl && <><dt>{t("evnxt-crawl-start")}</dt><dd>{preview.startUrl}</dd></>}
         {period && <><dt>{t("evnxt-crawl-period")}</dt><dd>{period}</dd></>}
         <dt>{t("evnxt-crawl-urls")}</dt><dd>{f.integer(preview.urls)}</dd>

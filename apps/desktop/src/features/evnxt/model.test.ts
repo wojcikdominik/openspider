@@ -86,7 +86,7 @@ describe.each(LANGS)("Texte zu Fehlern (%s)", (lang) => {
       ...["connection", "throttled", "serviceError", "serviceOff", "keyInvalid", "scopeMissing"].map((r) => `evnxt-halt-${r}`),
       ...["pending", "transferring", "halted", "transferred", "processing", "ready", "failed", "aborted", "expired", "gone"].map((s) => `evnxt-standing-${s}`),
       ...CONSENT.dataKinds.map((k) => `evnxt-kind-${k}`),
-      ...["login", "privateAddress", "siteCookies"].map((c) => `evnxt-confirm-${c}`),
+      ...["login", "privateAddress", "siteCookies", "ownHeaders"].map((c) => `evnxt-confirm-${c}`),
     ];
     expect(keys.filter((k) => !i18n.has(lang, k))).toEqual([]);
   });

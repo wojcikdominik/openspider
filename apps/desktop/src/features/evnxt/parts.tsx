@@ -11,9 +11,12 @@ import { errorDetail, errorText, findingsOf, findingText, needsAccount } from ".
 import { closeSend, rememberName, useEvnxt } from "./store";
 
 /** Fehler mit eigenem Text, Fundstellen (nie Werten) und dem nächsten Schritt. */
-export function ErrorNote({ error, onDismiss }: { error: CmdError; onDismiss?: () => void }) {
+export function ErrorNote({ error: raw, crawlId, onDismiss }: { error: CmdError; /** Nennt bei `already_sending` die Website, an die gerade gesendet wird. */ crawlId?: string; onDismiss?: () => void }) {
   const t = useT();
   const f = useFormat();
+  const target = useEvnxt((s) => s.sends.find((x) => x.crawlId === crawlId && x.state === "running")?.websiteId);
+  const website = useWebsiteDomain(crawlId ?? "", target ?? "");
+  const error: CmdError = raw.args.code === "already_sending" && website ? { ...raw, args: { ...raw.args, website } } : raw;
   const detail = errorDetail(error);
   return (
     <Banner kind="error" {...(onDismiss ? { onDismiss, dismissLabel: t("ui-dialog-close") } : {})}>

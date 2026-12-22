@@ -220,7 +220,7 @@ describe("Sendedialog (CLOUD-010, CLOUD-017)", () => {
     const box = await openForm();
     expect(await within(box).findByTestId("evnxt-recipient")).toHaveTextContent("Recipient: evnxt, account Muster GmbH");
     for (const text of ["Alpha", "https://example.org/", "1,234", "approx. 12.3 MB"]) expect(box).toHaveTextContent(text);
-    expect(box).toHaveTextContent(/Cookies, credentials, screenshots, AI data .* are not/);
+    expect(box).toHaveTextContent(/Cookies, credentials, screenshots, content of other websites, AI data .* are not/);
     expect(box).toHaveTextContent("This upload counts towards the quota.");
     expect(box).toHaveTextContent("keeps the last two files per website");
     expect(within(box).getByRole("radio", { name: /Website example\.org/ })).toBeChecked();
@@ -232,7 +232,7 @@ describe("Sendedialog (CLOUD-010, CLOUD-017)", () => {
     expect(fx.calls("evnxt.send")).toEqual([{ crawlId: CRAWL, accountId: "7", websiteId: "36", confirmed: [] }]);
     press("Continue in the background", progress);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByTestId("evnxt-status")).toHaveTextContent("evnxt upload: Initial check");
+    expect(screen.getByTestId("evnxt-status")).toHaveTextContent("evnxt: Check");
   });
 
   // spec: CLOUD-017
@@ -336,6 +336,16 @@ describe("Sendedialog (CLOUD-010, CLOUD-017)", () => {
     expect(fx.calls("evnxt.prepare")).toHaveLength(2);
   });
 
+  // spec: CLOUD-012
+  it("läuft das Senden an eine andere Website, nennt der Fehler sie und was danach geht", async () => {
+    const box = await openForm();
+    await waitFor(() => expect(within(box).getByRole("button", { name: "Send" })).toBeEnabled());
+    fx.fail["evnxt.send"] = evnxtError("already_sending");
+    act(() => useEvnxt.setState({ sends: [send({ websiteId: "36" })] }));
+    press("Send", box);
+    expect(await within(box).findByText("This crawl is being sent to shop.example.org right now. After that, you can send it to another website.")).toBeVisible();
+  });
+
   // spec: CLOUD-014
   it("schon gesendet: Hinweis, dass Unverändertes nichts überträgt und nicht noch einmal zählt", async () => {
     const box = await openForm({ uploads: [upload()] });
@@ -364,7 +374,7 @@ describe("Fortschritt (CLOUD-012)", () => {
   // spec: CLOUD-012
   it("zeigt Schritt und Bytes; Abbrechen", async () => {
     const box = await show(send());
-    expect(within(box).getByRole("listitem", { current: "step" })).toHaveTextContent("Transfer");
+    expect(within(box).getByRole("listitem", { current: "step" })).toHaveTextContent("Upload");
     expect(within(box).getByTestId("evnxt-bytes")).toHaveTextContent("25.0 MB of 100 MB (25%)");
     expect(within(box).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
     within(box).getByRole("button", { name: "Cancel sending" }).focus();
@@ -418,6 +428,14 @@ describe("Fortschritt (CLOUD-012)", () => {
     await waitFor(() => expect(fx.calls("evnxt.answer")).toHaveLength(2));
   });
 
+  // spec: CLOUD-011
+  it("Rückfrage zu einem eigenen Header nennt seinen Namen und spricht nicht nur von Cookies", async () => {
+    const box = await show(send({ phase: "copy", question: [{ kind: "ownHeader" as never, label: "X-Env", table: "page_html", column: "html", count: 1 }, { kind: "siteCookie", table: "page_html", column: "html", count: 2 }] }));
+    expect(state(box)).toHaveTextContent("contains values that may be confidential");
+    expect(box).toHaveTextContent("Value of your own header X-Env: 1 in page_html.html");
+    expect(box).toHaveTextContent("Cookie value from the website: 2 in page_html.html");
+  });
+
   // spec: CLOUD-014
   it("Ende: übertragen ohne Zusage zur Dauer, schon vorhanden, gescheitert mit Fundstellen und erneutem Senden", async () => {
     const box = await show(send({ state: "sent", phase: "complete" }));
@@ -438,7 +456,7 @@ describe("Fortschritt (CLOUD-012)", () => {
   it("Statusleiste nur während des Sendens; am Ende eine Meldung mit dem Namen", async () => {
     core.handlers.set("crawls.list", () => [{ ...fixtureRows[0]!, crawl: { ...fixtureRows[0]!.crawl, crawlId: CRAWL, name: "Alpha" } }]);
     await host({ sends: [send(), send({ crawlId: "crawl-9", waiting: true })] });
-    expect(await screen.findByTestId("evnxt-status")).toHaveTextContent("evnxt upload: Transfer, 25% (+1 more)");
+    expect(await screen.findByTestId("evnxt-status")).toHaveTextContent("evnxt: Upload, 25% (+1 more)");
     fx.sends = [send({ state: "sent" })];
     act(() => fx.tick());
     expect(await screen.findByText("“Alpha” was sent to evnxt.")).toBeVisible();
@@ -518,7 +536,7 @@ describe("Crawl-Verwaltung (CLOUD-013, OUT-228)", () => {
     await manage({ uploads: [upload({ crawlId: id(), standing: "halted", hasReport: false, canResume: true, canDiscard: true })] });
     fx.fail["evnxt.resume"] = evnxtError("already_sending");
     press("Resume sending", await screen.findByTestId("evnxt-panel"));
-    expect(await screen.findByText(/already being sent/)).toBeVisible();
+    expect(await screen.findByText(/being sent right now\. After that/)).toBeVisible();
   });
 
   // spec: CLOUD-015
