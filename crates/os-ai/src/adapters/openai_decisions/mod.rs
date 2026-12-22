@@ -80,16 +80,12 @@ impl DecisionInput {
     pub fn from_parts(parts: Vec<InputPart>) -> Self {
         Self { parts }
     }
-    /// Text plus Bilder; Bilder, die keine Data-URL sind, werden geladen und kodiert. Ein Bild über 20 MB ergibt
-    /// [`ImageError::TooLarge`] (`Skipped (image too large)`).
-    pub async fn with_images(
-        client: &reqwest::Client,
-        text: Option<String>,
-        images: Vec<ImageSource>,
-    ) -> Result<Self, ImageError> {
+    /// Text plus Bilder, als Data-URL kodiert. Ein Bild über 20 MB ergibt [`ImageError::TooLarge`]
+    /// (`Skipped (image too large)`). Geladen wird hier nichts (AI-026).
+    pub fn with_images(text: Option<String>, images: Vec<ImageSource>) -> Result<Self, ImageError> {
         let mut parts: Vec<InputPart> = text.into_iter().map(InputPart::Text).collect();
         for source in images {
-            parts.push(InputPart::Image(prepare_image(client, source).await?));
+            parts.push(InputPart::Image(prepare_image(source)?));
         }
         Ok(Self { parts })
     }
@@ -446,7 +442,7 @@ impl OpenAiDecisions {
         questions: &[Question],
         options: &DecideOptions,
     ) -> DecisionsRun {
-        match DecisionInput::with_images(self.http.client(), text, images).await {
+        match DecisionInput::with_images(text, images) {
             Ok(input) => self.decide(limiter, &input, questions, options).await,
             Err(error) => {
                 let status = error.status();

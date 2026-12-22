@@ -24,10 +24,12 @@ pub enum InputField {
     Image,
     Alt,
     ImageContext,
+    /// Bild eines fremden Hosts (AI-018, AI-026): eigenes Feld der Einwilligung, nie Eingabefeld einer Frage.
+    ExternalImage,
 }
 
 impl InputField {
-    pub const ALL: [InputField; 14] = [
+    pub const ALL: [InputField; 15] = [
         Self::Url,
         Self::Title,
         Self::MetaDescription,
@@ -42,6 +44,7 @@ impl InputField {
         Self::Image,
         Self::Alt,
         Self::ImageContext,
+        Self::ExternalImage,
     ];
 
     /// Identifier as used in task definitions (`inputs`) and in the consent key.
@@ -61,6 +64,7 @@ impl InputField {
             Self::Image => "image",
             Self::Alt => "alt",
             Self::ImageContext => "image_context",
+            Self::ExternalImage => "external_image",
         }
     }
 
@@ -85,6 +89,7 @@ impl InputField {
             Self::Image => "Image",
             Self::Alt => "Alt",
             Self::ImageContext => "Image Context",
+            Self::ExternalImage => "External Images",
         }
     }
 

@@ -12,6 +12,8 @@
 //! * Bilder: über 20 MB `Skipped (image too large)`, nicht unterstütztes Format `Skipped (unsupported format)`; längste
 //!   Kante über 2.048 px → Verkleinerung auf 2.048 px ([`resized_dimensions`], [`ImageResizer`]).
 //! * Fragen mit identischer Eingabe und identischem Ausführungsweg werden gebündelt ([`bundle_key`]).
+pub mod images;
+
 use os_model::ai::AiStatus;
 
 use super::format::{QuestionDef, Subject};
@@ -310,6 +312,33 @@ pub fn build_values(
     model_max_input_chars: Option<u64>,
     resizer: Option<&dyn ImageResizer>,
 ) -> Result<FieldValues, AiStatus> {
+    build(
+        question,
+        data,
+        page_type,
+        model_max_input_chars,
+        resizer,
+        false,
+    )
+}
+
+/// Wie [`build_values`] für eine Bildfrage, deren Bild erst unmittelbar vor dem Request geladen wird (AI-026): nur die
+/// Textfelder; das Feld `image` gilt als vorhanden und wird nach dem Laden eingesetzt.
+pub fn build_deferred_values(
+    question: &QuestionDef,
+    data: &SubjectData,
+) -> Result<FieldValues, AiStatus> {
+    build(question, data, None, None, None, true)
+}
+
+fn build(
+    question: &QuestionDef,
+    data: &SubjectData,
+    page_type: Option<&str>,
+    model_max_input_chars: Option<u64>,
+    resizer: Option<&dyn ImageResizer>,
+    image_later: bool,
+) -> Result<FieldValues, AiStatus> {
     let mut values = FieldValues::new();
     let mut any = false;
     for spec in &question.inputs {
@@ -331,6 +360,12 @@ pub fn build_values(
             InputField::Alt => non_empty(data.alt.as_deref()),
             InputField::ImageContext => non_empty(data.image_context.as_deref())
                 .map(|t| truncate_chars(&t, IMAGE_CONTEXT_MAX_CHARS).to_string()),
+            // Kein Eingabefeld (nur Feld der Einwilligung, AI-018); das Fragenformat weist es ab.
+            InputField::ExternalImage => continue,
+            InputField::Image if image_later => {
+                any = true;
+                continue;
+            }
             InputField::Image => {
                 if let Some(image) = &data.image {
                     let prepared = prepare_image(image, resizer)?;
@@ -351,7 +386,8 @@ pub fn build_values(
             values.insert(spec.field, FieldValue::Text(text));
         }
     }
-    if question.subject == Subject::Image && values.get(InputField::Image).is_none() {
+    if !image_later && question.subject == Subject::Image && values.get(InputField::Image).is_none()
+    {
         return Err(AiStatus::SkippedEmptyInput);
     }
     // Pflichtfelder (08 AI-030, Nachtrag 29.11.2026, K4-62): Ist eines leer, wird nichts gesendet, auch wenn andere
@@ -359,6 +395,7 @@ pub fn build_values(
     if question
         .inputs
         .iter()
+        .filter(|spec| !(image_later && spec.field == InputField::Image))
         .any(|spec| question.is_required(spec.field) && values.get(spec.field).is_none())
     {
         return Err(AiStatus::SkippedEmptyInput);
