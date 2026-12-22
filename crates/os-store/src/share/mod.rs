@@ -31,7 +31,7 @@ use os_model::{CancelToken, Clock};
 use rusqlite::{Connection, OpenFlags};
 
 pub use assess::{assess, crawled_with_login, Assessment, NotSendable};
-pub use clean::{shareable_config, RESPONSE_HEADERS, SHARED_TABLES};
+pub use clean::{shareable_config, CLEARED_COLUMNS, RESPONSE_HEADERS, SHARED_TABLES};
 
 use crate::error::StoreError;
 use crate::schema::{self, Migration, MIGRATIONS};

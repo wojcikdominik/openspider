@@ -6,7 +6,9 @@ use rusqlite::types::ValueRef;
 use rusqlite::Connection;
 
 use super::body::{self, MAX_BODY_BYTES};
-use super::clean::{header_list_sql, meta_allowed, meta_cleared, table_names, Origin};
+use super::clean::{
+    header_list_sql, meta_allowed, meta_cleared, table_names, Origin, CLEARED_COLUMNS,
+};
 use super::needles::{Buffers, Builder, Needles, Tag};
 use super::{quoted, Ctx, Finding, FindingKind, Phase, ShareError, SHARED_TABLES};
 
@@ -22,19 +24,9 @@ const COOKIE: Tag = 0;
 /// Platzhalter geschwärzter Header-Werte, kein Geheimnis.
 const REDACTED: &str = "<redacted>";
 
-/// Spalten mit Adressen. Spalten, die ein Schema nicht hat, werden übergangen.
+/// Spalten mit Adressen, soweit sie in der Kopie nicht ohnehin leer sind. Spalten, die ein Schema nicht hat, werden übergangen.
 const ADDRESS_COLUMNS: &[(&str, &[&str])] = &[
-    (
-        "urls",
-        &[
-            "url",
-            "address",
-            "origin",
-            "redirect_url",
-            "canonical_url",
-            "robots_txt_url",
-        ],
-    ),
+    ("urls", &["url", "address", "origin", "redirect_url"]),
     ("links", &["target_raw"]),
     ("canonicals", &["raw", "resolved"]),
     ("sitemaps", &["url", "final_url"]),
@@ -85,11 +77,14 @@ fn structure(conn: &Connection) -> Result<(), ShareError> {
     ))? {
         return fail("http_headers", "Header außerhalb der Liste");
     }
-    if exists(
-        "SELECT 1 FROM robots_files \
-          WHERE note IS NOT NULL OR (fetch_status = 'custom' AND body IS NOT NULL)",
-    )? {
-        return fail("robots_files", "note oder eigene robots.txt nicht geleert");
+    for (table, columns) in CLEARED_COLUMNS {
+        let any: Vec<String> = columns.iter().map(|c| format!("{c} IS NOT NULL")).collect();
+        if exists(&format!("SELECT 1 FROM {table} WHERE {}", any.join(" OR ")))? {
+            return fail(table, "Freitext-Spalte nicht geleert");
+        }
+    }
+    if exists("SELECT 1 FROM robots_files WHERE fetch_status = 'custom' AND body IS NOT NULL")? {
+        return fail("robots_files", "eigene robots.txt nicht geleert");
     }
     let mut stmt = conn.prepare("SELECT key, value FROM crawl_meta")?;
     let mut rows = stmt.query([])?;

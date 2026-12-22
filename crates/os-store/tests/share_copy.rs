@@ -11,8 +11,8 @@ use os_model::config::BasicAuth;
 use os_model::{CancelToken, CrawlConfig, CrawlState, FormLogin, HeaderEntry, SystemClock};
 use os_store::share::{
     assess, build_copy, build_copy_with, Assessment, CopyRequest, Finding, FindingKind,
-    KnownSecret, NotSendable, Phase, PreparedCopy, ShareError, ShareProgress, RESPONSE_HEADERS,
-    SHARED_TABLES,
+    KnownSecret, NotSendable, Phase, PreparedCopy, ShareError, ShareProgress, CLEARED_COLUMNS,
+    RESPONSE_HEADERS, SHARED_TABLES,
 };
 use os_store::{CrawlFile, Migration, OpenMode, StorageProfile, StoreError, MIGRATIONS};
 use rusqlite::types::Value;
@@ -79,6 +79,53 @@ const NOT_SHARED: &[&str] = &[
     "url_flags",
     "url_segments",
     "view_cache",
+];
+
+/// Spalten der Positivlisten-Tabellen, die in der Kopie ihren Wert behalten: von einer `q_`-Sicht gelesen, Schlüssel,
+/// Kennzeichen oder Zahl. Freitext, den keine Sicht liest, gehört nach [`CLEARED_COLUMNS`] (Regel aus CLOUD-011).
+const KEPT_COLUMNS: &[(&str, &str)] = &[
+    (
+        "urls",
+        // Texte, die eine Sicht liest; dann Schlüssel und Kennzeichen; dann Zahlen.
+        "url address content_type content_class status http_version crawl_timestamp last_modified redirect_url \
+         redirect_type hash_md5 title_1 meta_desc_1 h1_1 h2_1 indexability indexability_status state \
+         id origin discovered_via not_crawled_reason no_response_reason redirect_target_id canonical_target_id \
+         is_internal in_tables crawl_depth folder_depth url_length status_code size_bytes transferred_bytes \
+         total_transferred_bytes response_time_ms meta_refresh_delay robots_blocked title_count title_1_len title_1_px \
+         title_1_in_head title_2_len title_2_px title_2_in_head meta_desc_count meta_desc_1_len meta_desc_1_px \
+         meta_desc_1_in_head meta_desc_2_len meta_desc_2_px meta_desc_2_in_head meta_kw_count meta_kw_1_len \
+         meta_kw_2_len h1_count h1_1_len h1_2_len h2_count h2_1_len h2_2_len word_count text_ratio canonical_count \
+         canonical_self effective_index effective_follow has_rel_next has_rel_prev hreflang_count inlinks \
+         unique_inlinks self_inlinks inlinks_all outlinks unique_outlinks self_outlinks external_outlinks \
+         unique_external_outlinks img_inlinks change_seq",
+    ),
+    (
+        "url_counters",
+        "url_id inlinks unique_inlinks self_inlinks inlinks_all img_inlinks outlinks unique_outlinks self_outlinks \
+         external_outlinks unique_external_outlinks html_2xx_sources image_link_inlinks change_seq",
+    ),
+    (
+        "links",
+        "id source_id target_id target_raw link_type anchor alt_text follow rel target_attr path_type link_path \
+         link_position link_origin position in_head crawlable uncrawlable_reason pdf_page",
+    ),
+    ("canonicals", "url_id source position raw resolved target_id in_head"),
+    (
+        "sitemaps",
+        "id url url_id parent_id kind entries invalid_entries size_bytes status_code depth found_via error final_url",
+    ),
+    (
+        "sitemap_entries",
+        "sitemap_id url_id loc_raw lastmod changefreq priority images videos news",
+    ),
+    (
+        "robots_files",
+        "origin robots_url fetch_status status_code attempts body fetched_at",
+    ),
+    ("page_html", "url_id encoding body compression body_bytes truncated"),
+    ("http_headers", "url_id direction position name value"),
+    ("crawl_config", "id osconfig updated_at"),
+    ("crawl_meta", "key value"),
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -277,6 +324,31 @@ fn every_table_of_the_schema_is_classified() {
     }
 }
 
+// spec: CLOUD-011
+#[test]
+fn every_column_of_the_shared_tables_is_classified() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = Connection::open(crawl(dir.path(), "a.ospider", stored())).unwrap();
+    assert_eq!(KEPT_COLUMNS.len(), SHARED_TABLES.len());
+    for (table, kept) in KEPT_COLUMNS {
+        let cleared = CLEARED_COLUMNS
+            .iter()
+            .find(|(t, _)| t == table)
+            .map_or(&[][..], |(_, c)| *c);
+        let columns = strings(
+            &conn,
+            &format!("SELECT name FROM pragma_table_info('{table}')"),
+        );
+        assert!(!columns.is_empty(), "{table}");
+        for column in columns {
+            assert!(
+                kept.split_whitespace().any(|c| c == column) != cleared.contains(&column.as_str()),
+                "Spalte {table}.{column} ist für CLOUD-011 nicht eingestuft"
+            );
+        }
+    }
+}
+
 /// Füllt jede Tabelle mit einer Zeile, in der jede Text- und Blob-Spalte ihre eigene Markierung trägt. Liefert die
 /// Markierungen je Tabelle.
 fn mark_every_table(conn: &Connection) -> BTreeMap<String, Vec<String>> {
@@ -446,10 +518,14 @@ fn only_marks_of_the_positive_list_reach_the_copy() {
     let bytes = std::fs::read(&result.file).unwrap();
     let conn = result.conn();
 
+    let cleared: Vec<String> = CLEARED_COLUMNS
+        .iter()
+        .flat_map(|(t, columns)| columns.iter().map(move |c| format!("mk-{t}-{c}-km")))
+        .collect();
     for (table, marks) in &marks {
         let shared = SHARED_TABLES.contains(&table.as_str());
         for mark in marks {
-            let expected = shared && mark != "mk-robots_files-note-km";
+            let expected = shared && !cleared.contains(mark);
             assert_eq!(contains(&bytes, mark.as_bytes()), expected, "{mark}");
         }
     }
@@ -510,6 +586,10 @@ fn an_own_robots_txt_leaves_no_trace_but_its_row() {
             [&text],
         )
         .unwrap();
+    edit(
+        &path,
+        &format!("UPDATE urls SET robots_matched_line = 'Disallow: /{mark}' WHERE id = 2"),
+    );
     let result = built(&path);
     assert!(!contains(
         &std::fs::read(&result.file).unwrap(),

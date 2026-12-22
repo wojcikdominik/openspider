@@ -26,6 +26,28 @@ pub const SHARED_TABLES: &[&str] = &[
     "crawl_meta",
 ];
 
+/// Freitext-Spalten dieser Tabellen, die keine `q_`-Sicht liest: in der Kopie `NULL`. Kennzeichen (Aufzählungswerte),
+/// Schlüssel und Zahlen bleiben. `robots_files.body` ist zusätzlich bei eigener robots.txt des Nutzers leer.
+pub const CLEARED_COLUMNS: &[(&str, &[&str])] = &[
+    (
+        "urls",
+        &[
+            "last_modified_raw",
+            "charset",
+            "robots_matched_line",
+            "robots_txt_url",
+            "title_2",
+            "meta_desc_2",
+            "meta_kw_1",
+            "meta_kw_2",
+            "h1_2",
+            "h2_2",
+            "canonical_url",
+        ],
+    ),
+    ("robots_files", &["note"]),
+];
+
 /// Antwort-Header der Kopie (Kleinbuchstaben): Liste aus TEAM-003, dann die Zusätze aus CLOUD-011.
 pub const RESPONSE_HEADERS: &[&str] = &[
     "content-type",
@@ -175,9 +197,13 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         ),
         [],
     )?;
+    for (table, columns) in CLEARED_COLUMNS {
+        let set: Vec<String> = columns.iter().map(|c| format!("{c} = NULL")).collect();
+        tx.execute(&format!("UPDATE {table} SET {}", set.join(", ")), [])?;
+    }
     // `custom`: eigene robots.txt aus der Konfiguration, kein Inhalt der Website.
     tx.execute(
-        "UPDATE robots_files SET note = NULL, body = CASE WHEN fetch_status <> 'custom' THEN body END",
+        "UPDATE robots_files SET body = NULL WHERE fetch_status = 'custom'",
         [],
     )?;
     let keys = tx
