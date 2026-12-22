@@ -1,12 +1,12 @@
 // acceptance: independent
 //! Unabhängige Abnahmetests zu OUT-277 (Lesesichten `q_robots_files` und `q_sitemaps`, neue Spalten von
 //! `q_sitemap_urls`), nur aus der Spec geschrieben (OUT-277, OUT-233, OUT-234, OUT-276, CRAWL-058 bis 060, CRAWL-098 bis
-//! 102, CRAWL-148, TECH-210).
+//! 102, TECH-210).
 //!
 //! Jeder Test crawlt gegen `os-testsite` (Fixture `tests/fixtures/acc-s2b-site-files` bzw. ein im Test erzeugtes
 //! Szenario) und liest die Datei danach wie ein fremder Leser: eigene SQLite-Verbindung (`file:<pfad>?mode=ro`, keine
 //! Kollationen, keine Funktionen) bzw. Python `sqlite3`, und nur die `q_`-Sichten. Interne Tabellen benutzt allein der
-//! Aufbau der Dateien älterer Schemata (`old_file_with_rows_of`).
+//! Aufbau von Dateien älterer Schemata.
 
 mod common;
 
@@ -775,7 +775,7 @@ async fn found_via_tells_robots_txt_configuration_and_start_apart() {
     assert_eq!(get(&start, "status_code"), Some("200"));
     assert_eq!(start["final_url"], start["sitemap_url"]);
     assert_eq!(entry_rows(&conn, "http://site.test/kind-1.xml").len(), 2);
-    // Aus der Konfiguration: Herkunft `config` (CRAWL-148).
+    // Aus der Konfiguration (absolute Angabe, CRAWL-059): Herkunft `config` (Name aus CRAWL-148).
     let c = crawl_with(
         Env::new(),
         &["--crawl", "http://site.test/"],
@@ -783,7 +783,7 @@ async fn found_via_tells_robots_txt_configuration_and_start_apart() {
             "--set",
             "sitemaps.auto_discover_robots=false",
             "--set",
-            "sitemaps.urls=[\"/werte.xml\"]",
+            "sitemaps.urls=http://site.test/werte.xml",
         ],
     )
     .await;
@@ -1480,6 +1480,17 @@ async fn the_example_reader_reads_both_views_and_survives_an_older_file() {
     // Eine nicht migrierte Datei der vorigen Version hat die Sichten nicht; der Leser stürzt nicht ab.
     let dir = tempfile::tempdir().unwrap();
     let old = copy_to(&archive(9), dir.path(), "v9.ospider");
+    // Die Archivdatei ist künstlich erzeugt und kennt `config_sha256` nicht (OUT-233); echte Dateien führen ihn.
+    let conn = Connection::open(&old).unwrap();
+    let config = rows(&conn, &["osconfig"], "q_config", "")[0]["osconfig"]
+        .clone()
+        .unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO crawl_meta (key, value) VALUES ('config_sha256', ?1)",
+        [os_store::meta::sha256_hex(&config)],
+    )
+    .unwrap();
+    drop(conn);
     let run = smoke_reader(&python, &old);
     assert_eq!(run.code, 0, "{}", run.dump());
 }
