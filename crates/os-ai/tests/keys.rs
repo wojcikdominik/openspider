@@ -79,7 +79,10 @@ impl SecretStoreMut for RecordingStore {
 fn keys_are_stored_as_plain_text_under_ai_provider_accounts() {
     assert_eq!(KEYCHAIN_SERVICE, "OpenSpider");
     let accounts: Vec<_> = AiKeyProvider::ALL.iter().map(|p| p.account()).collect();
-    assert_eq!(accounts, ["ai.anthropic", "ai.openai", "ai.openrouter"]);
+    assert_eq!(
+        accounts,
+        ["ai.anthropic", "ai.openai", "ai.openrouter", "ai.gemini"]
+    );
     let store = memory();
     let keys = AiKeyStore::with_env(store.clone(), no_env());
     for (i, provider) in AiKeyProvider::ALL.into_iter().enumerate() {
@@ -158,7 +161,8 @@ fn environment_key_wins_and_is_never_written_to_the_keychain() {
         [
             "OPENSPIDER_AI_KEY_ANTHROPIC",
             "OPENSPIDER_AI_KEY_OPENAI",
-            "OPENSPIDER_AI_KEY_OPENROUTER"
+            "OPENSPIDER_AI_KEY_OPENROUTER",
+            "OPENSPIDER_AI_KEY_GEMINI"
         ]
     );
     let store = Arc::new(RecordingStore::default());
