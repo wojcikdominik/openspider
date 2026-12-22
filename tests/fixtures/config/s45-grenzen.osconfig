@@ -1,0 +1,29 @@
+# Alle Schlüssel aus CRAWL-152, CRAWL-153, CRAWL-156 (`limits.*`) und CRAWL-157 mit Werten abseits des Standards.
+schema_version = 2
+
+[limits]
+max_urls_per_pattern = 50
+pattern_rules = ['https?://site\.test/filter/.*', '.*/archiv/\d{4}/.*']
+pattern_id_min_length = 16
+pattern_exempt_sitemap_urls = true
+pattern_counter_names = ["monat", "p"]
+max_external_urls = 100
+max_external_urls_per_host = 20
+external_body_kb = 64
+max_image_urls = 101
+max_css_urls = 102
+max_javascript_urls = 103
+max_media_urls = 104
+
+[trap_guard]
+enabled = true
+signals = ["repeat", "content"]
+evidence_pages = 0
+max_path_segments = 12
+param_sets = 5
+param_extra_urls = 7
+content_min_pages = 30
+content_share = 90
+level_factor = 2.5
+level_min_urls = 200
+level_share = 60
