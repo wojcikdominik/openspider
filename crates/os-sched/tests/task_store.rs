@@ -505,3 +505,40 @@ fn unreadable_files_are_reported_but_do_not_hide_the_others() {
     assert_eq!(errors.len(), 1);
     let _clock: &dyn Clock = &os_model::SystemClock;
 }
+
+// spec: CLOUD-015
+// spec: CLOUD-017
+#[test]
+fn sending_to_evnxt_is_stored_visibly_but_consent_never_travels_with_a_file() {
+    use os_sched::tasks::model::{EvnxtConsent, EvnxtSend};
+    let dir = tempfile::tempdir().unwrap();
+    let store = TaskStore::in_settings(dir.path());
+    assert_eq!(nightly().output.evnxt, None, "ältere Aufgabendatei");
+    let mut task = nightly();
+    task.output.evnxt = Some(EvnxtSend {
+        website: "example.org".into(),
+        accept_publish_warning: true,
+        consent: Some(EvnxtConsent {
+            account_id: "konto-1".into(),
+            content_version: 1,
+        }),
+    });
+    let saved = store.save(task.clone()).unwrap();
+    assert_eq!(saved.output, task.output);
+    assert_eq!(store.get(&saved.id).unwrap().output, task.output);
+
+    let bare = Some(EvnxtSend {
+        website: "example.org".into(),
+        ..EvnxtSend::default()
+    });
+    let exported = bundle::export_text(std::slice::from_ref(&saved)).unwrap();
+    assert_eq!(
+        bundle::import_text(&exported).unwrap()[0].output.evnxt,
+        bare
+    );
+    // Auch eine fremde Datei, die eine Einwilligung enthält, bringt sie nicht mit.
+    let foreign = std::fs::read_to_string(store.path(&saved.id).unwrap()).unwrap();
+    assert!(foreign.contains("konto-1"));
+    let imported = bundle::import_into(&store, &foreign).unwrap();
+    assert_eq!(imported[0].output.evnxt, bare);
+}
