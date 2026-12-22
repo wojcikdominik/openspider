@@ -57,6 +57,7 @@ import { formatRule } from "../table-advanced/query";
 import { segmentColor, useSearchHistory, useSegments } from "../table-advanced/stores";
 import { isAiTab } from "../ai/preview";
 import "./table.css";
+import { SemanticBar } from "../ai/semantic/SemanticBar";
 import { SemanticGuide } from "../ai/semantic/SemanticGuide";
 
 const SEMANTIC_FILTERS: readonly string[] = ["Semantically Similar", "Low Relevance Content"];
@@ -400,6 +401,8 @@ function RegularUpperTable() {
       <span>{new Intl.NumberFormat(locale).format(status?.done ?? 0)} / {new Intl.NumberFormat(locale).format(status?.total ?? operation.total)}</span>
       {busy && <Button onPress={() => void op.cancel({ opId: operation.id }).catch(fail)}>{t("u10-cancel")}</Button>}
     </div>}
+    {/* M4-E01: Leiste der Embeddings über dem Raster des Tabs „Content“; im Leerzustand übernimmt die Anleitung ihre Aufgaben. */}
+    {!semanticMissing && <SemanticBar />}
     <div className="u10-grid-host" data-tab-panel={TabPanel ? tabs.active : undefined}>
       {empty ? semanticMissing ? <SemanticGuide missing={semanticMissing} /> : <EmptyState state={empty} /> : source && columns.length > 0 ? <>
         {/* While hidden, the table shows the state without a crawl; the grid stays mounted (columns, scroll) but out of reach. */}

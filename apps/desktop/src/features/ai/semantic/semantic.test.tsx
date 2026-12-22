@@ -39,13 +39,13 @@ describe("semantic search panel", () => {
     ctx.core.handlers.set("ai.semanticSearch", () => ({ hits, total: 2, searched: 10, model: "openai/text-embedding-3-small", costMicroUsd: 1 }));
     render(<SemanticSearch />); await settle(50);
     expect(screen.getByRole("textbox", { name: "Minimum score" })).toHaveValue("0.5");
-    expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Export table" })).toBeDisabled();
     fireEvent.change(screen.getByRole("textbox", { name: "Search query" }), { target: { value: "shoes" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" })); await settle(50);
     expect(callsOf(ctx.core, "ai.semanticSearch")).toEqual([{ view: "query", query: "shoes", minScore: 0.5, confirmed: false }]);
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(rows.map(r => within(r).getAllByRole("cell").map(c => c.textContent))).toEqual([["https://site.test/a", "0.971", "A"], ["https://site.test/b", "0.500", ""]]);
-    expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Export table" })).toBeEnabled();
     expect(searchCsv({ view: "query", query: '=1+"x"', result: { hits, total: 2, searched: 10, model: "m", costMicroUsd: 0 } }).split("\r\n").slice(0, 2))
       .toEqual(["Query,Rank,Address,Score,Embedding Model", `"'=1+""x""",1,https://site.test/a,0.9712345,m`]);
   });
