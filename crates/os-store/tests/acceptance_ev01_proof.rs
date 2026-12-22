@@ -479,6 +479,71 @@ fn own_headers_refuse_or_ask_depending_on_name_and_value() {
 
 // spec: CLOUD-011
 // acceptance: independent
+// Eigener `Cookie`-Header: Jeder einzelne Wert wird gesucht. Ab 16 Zeichen mit Buchstaben und Ziffern verweigert er das Senden, sonst ab
+// 8 Zeichen verlangt er eine Bestätigung.
+#[test]
+fn every_value_of_an_own_cookie_header_is_searched() {
+    const SID: &str = "a1b2c3d4e5f6a7b8c9d0";
+    const TOKEN: &str = "YWJjMTIzNDU2Nzg5MGRlZg==";
+    #[derive(Debug, PartialEq)]
+    enum Outcome {
+        Refused,
+        Asked,
+        Clean,
+    }
+    use Outcome::{Asked, Clean, Refused};
+    let header = format!(
+        "lang=de; sid={SID};ansicht=dunkelblau; kurz=abc1234; fast=a1b2c3d4e5f6a7b; ziffern=12345678901234567890; tok={TOKEN}; zitat=\"q1w2e3r4t5z6u7i8o9\""
+    );
+    let cases: Vec<(String, Outcome)> = vec![
+        (header.clone(), Refused),
+        (SID.into(), Refused),
+        (base64(SID.as_bytes()), Refused),
+        (TOKEN.into(), Refused),
+        (percent(TOKEN), Refused),
+        ("q1w2e3r4t5z6u7i8o9".into(), Refused),
+        ("dunkelblau".into(), Asked),
+        ("a1b2c3d4e5f6a7b".into(), Asked),
+        ("12345678901234567890".into(), Asked),
+        ("abc1234".into(), Clean),
+        ("de".into(), Clean),
+        ("ansicht".into(), Clean),
+    ];
+    let mut wrong = Vec::new();
+    for name in ["Cookie", "cookie"] {
+        for (value, expected) in &cases {
+            let mut config = CrawlConfig::default();
+            config.http.headers = vec![HeaderEntry {
+                name: name.into(),
+                value: header.clone(),
+                host: None,
+            }];
+            let site = Site::with_config(config);
+            site.edit(|c| set_html(c, 1, format!("<i>{value}</i>").as_bytes()));
+            let found = match site.build() {
+                Err(e @ ShareError::Refused(_)) => {
+                    assert!(!e.to_string().contains(value.as_str()), "{e}");
+                    Refused
+                }
+                Err(other) => panic!("{value}: {other}"),
+                Ok(copy) if copy.needs_confirmation.is_empty() => Clean,
+                Ok(copy) => {
+                    for finding in &copy.needs_confirmation {
+                        assert!(!finding.to_string().contains(value.as_str()), "{finding}");
+                    }
+                    Asked
+                }
+            };
+            if found != *expected {
+                wrong.push(format!("{name}, {value}: {found:?} statt {expected:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// spec: CLOUD-011
+// acceptance: independent
 // Steht ein Geheimnis nur dort, wo die Bereinigung es entfernt, wird gesendet, und die Kopie enthält es in keiner Schreibweise.
 #[test]
 fn secrets_in_removed_places_do_not_block_and_do_not_travel() {

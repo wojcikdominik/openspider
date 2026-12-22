@@ -593,6 +593,217 @@ fn only_listed_response_headers_are_kept() {
     received.assert_absent("MRK_anfrage");
 }
 
+/// Zugangsdaten der Fälle unten; keine davon darf in der Kopie stehen.
+const CREDENTIALS: &[&str] = &[
+    "nutzerxy",
+    "NUTZERXY",
+    "kennwort77",
+    "KENNWORT77",
+    "zweiter88",
+    "geheim99",
+];
+
+/// Baut eine Kopie mit diesen Werten in einem Header und in der robots.txt und vergleicht beide mit dem erwarteten Text.
+fn assert_redacted(cases: &[(&str, &str, &str)]) {
+    let mut wrong = Vec::new();
+    for (header, before, after) in cases {
+        let site = Site::new();
+        site.edit(|c| {
+            add_header(c, 1, "response", 5, header, before);
+            c.execute(
+                "UPDATE robots_files SET body=?1 WHERE origin='https://example.org'",
+                [format!(
+                    "User-agent: *\nSitemap: {before}\nDisallow: /privat\n"
+                )],
+            )
+            .unwrap();
+        });
+        let received = match site.build() {
+            Ok(copy) => Received::unpack(copy, &site.dir.path().join("empfangen")),
+            Err(e) => {
+                wrong.push(format!("{before}: verweigert ({e})"));
+                continue;
+            }
+        };
+        let read = |sql: &str| dump(&received.conn, sql).remove(0).remove(0);
+        let found = read("SELECT value FROM http_headers WHERE url_id=1 AND position=5");
+        if found != text(*after) {
+            wrong.push(format!("{header}: {found:?} statt {after:?}"));
+        }
+        let found = read("SELECT body FROM q_robots_files WHERE origin='https://example.org'");
+        if found
+            != text(format!(
+                "User-agent: *\nSitemap: {after}\nDisallow: /privat\n"
+            ))
+        {
+            wrong.push(format!("robots.txt: {found:?} statt {after:?}"));
+        }
+        for credential in CREDENTIALS {
+            if contains(&received.raw, credential) || received.has(credential) {
+                wrong.push(format!("{before}: {credential} steht in der Kopie"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// spec: CLOUD-011
+// acceptance: independent
+// Zugangsdaten in Adressen in Antwort-Headern und robots.txt: nur sie werden ersetzt, der Rest bleibt Zeichen für Zeichen.
+#[test]
+fn credentials_in_headers_and_robots_are_redacted() {
+    assert_redacted(&[
+        (
+            "Location",
+            "https://nutzerxy:kennwort77@example.org/x?a=1#b",
+            "https://<entfernt>@example.org/x?a=1#b",
+        ),
+        ("Location", "https://nutzerxy@example.org", "https://<entfernt>@example.org"),
+        ("Location", "https://:kennwort77@example.org/", "https://<entfernt>@example.org/"),
+        (
+            "Location",
+            "HTTPS://NUTZERXY:KENNWORT77@Example.org:8443/X",
+            "HTTPS://<entfernt>@Example.org:8443/X",
+        ),
+        (
+            "Location",
+            "ftp://nutzerxy:kennwort77@[::1]:21/datei",
+            "ftp://<entfernt>@[::1]:21/datei",
+        ),
+        (
+            "Location",
+            "https://nutzerxy%40firma.de:kennwort77%3Ageheim99@example.org/",
+            "https://<entfernt>@example.org/",
+        ),
+        (
+            "Location",
+            "https://nutzerxy%3Akennwort77@example.org/",
+            "https://<entfernt>@example.org/",
+        ),
+        (
+            "Location",
+            "https://nutzerxy:kennwort77!$&'()*+,;=:geheim99@example.org/",
+            "https://<entfernt>@example.org/",
+        ),
+        (
+            "Location",
+            "https://nutzerxy:kennwort77@geheim99@example.org/",
+            "https://<entfernt>@example.org/",
+        ),
+        (
+            "Location",
+            "https://nutzerxy:kennwort77ä€ß@bücher.example/",
+            "https://<entfernt>@bücher.example/",
+        ),
+        (
+            "Location",
+            "https://example.org/login?weiter=https://nutzerxy:kennwort77@example.org/x",
+            "https://example.org/login?weiter=https://<entfernt>@example.org/x",
+        ),
+        (
+            "Link",
+            "<https://nutzerxy:kennwort77@example.org/a>; rel=\"canonical\", <https://zweiter88:geheim99@cdn.example.org/b>; rel=preload",
+            "<https://<entfernt>@example.org/a>; rel=\"canonical\", <https://<entfernt>@cdn.example.org/b>; rel=preload",
+        ),
+        (
+            "Refresh",
+            "5; url=https://nutzerxy:kennwort77@example.org/",
+            "5; url=https://<entfernt>@example.org/",
+        ),
+        (
+            "Refresh",
+            "0;URL='https://nutzerxy:kennwort77@example.org/'",
+            "0;URL='https://<entfernt>@example.org/'",
+        ),
+        (
+            "Content-Security-Policy",
+            "default-src 'self' https://nutzerxy:kennwort77@cdn.example.org wss://zweiter88:geheim99@ws.example.org; img-src *",
+            "default-src 'self' https://<entfernt>@cdn.example.org wss://<entfernt>@ws.example.org; img-src *",
+        ),
+        (
+            "Content-Security-Policy-Report-Only",
+            "report-uri https://nutzerxy:kennwort77@example.org/csp",
+            "report-uri https://<entfernt>@example.org/csp",
+        ),
+    ]);
+}
+
+// spec: CLOUD-011
+// acceptance: independent
+// Schemalose Adressen (`//nutzer:kennwort@host`) sind ebenso Adressen mit Zugangsdaten.
+#[test]
+fn credentials_in_schemeless_addresses_are_redacted() {
+    assert_redacted(&[
+        (
+            "Location",
+            "//nutzerxy:kennwort77@example.org/x",
+            "//<entfernt>@example.org/x",
+        ),
+        (
+            "Link",
+            "<//nutzerxy:kennwort77@example.org/a>; rel=preload",
+            "<//<entfernt>@example.org/a>; rel=preload",
+        ),
+    ]);
+}
+
+// spec: CLOUD-011
+// acceptance: independent
+// Ein `@` ohne Zugangsdaten bleibt: im Pfad, in der Query, in E-Mail-Adressen.
+#[test]
+fn an_at_sign_without_credentials_is_left_alone() {
+    let same = [
+        ("Location", "https://example.org/@name/x"),
+        ("Location", "https://example.org/a:b@c"),
+        ("Location", "https://example.org?mail=info@example.org"),
+        ("Location", "https://example.org#name:x@y"),
+        ("Location", "/wege/@name"),
+        ("Link", "</bild@2x.png>; rel=preload; as=image"),
+        ("Link", "<mailto:info@example.org>; rel=author"),
+        ("Refresh", "5; url=https://example.org/ kontakt@example.org"),
+        (
+            "Location",
+            "https://example.org/s.xml # kontakt@example.org",
+        ),
+    ];
+    let cases: Vec<(&str, &str, &str)> = same.iter().map(|(h, v)| (*h, *v, *v)).collect();
+    assert_redacted(&cases);
+}
+
+// spec: CLOUD-011
+// acceptance: independent
+// Die ganze robots.txt bleibt bis auf die Zugangsdaten unverändert, auch Zeilenenden und E-Mail-Adressen; das Original behält sie.
+#[test]
+fn only_the_credentials_of_a_robots_file_change() {
+    let body = "# kontakt@example.org\r\nUser-agent: *\r\nDisallow: /@intern\r\n\
+                Sitemap: https://nutzerxy:kennwort77@example.org/a.xml\r\n\
+                Sitemap:https://zweiter88@example.org/b.xml\n# Ende: hilfe@example.org";
+    let site = Site::new();
+    site.edit(|c| {
+        c.execute(
+            "UPDATE robots_files SET body=?1 WHERE origin='https://example.org'",
+            [body],
+        )
+        .unwrap();
+    });
+    let before = listing(site.file.parent().unwrap());
+    let received = site.copy();
+    assert_eq!(
+        dump(
+            &received.conn,
+            "SELECT body FROM q_robots_files WHERE origin='https://example.org'"
+        ),
+        vec![vec![text(
+            body.replace("nutzerxy:kennwort77", "<entfernt>")
+                .replace("zweiter88", "<entfernt>")
+        )]]
+    );
+    for credential in CREDENTIALS {
+        received.assert_absent(credential);
+    }
+    assert_eq!(listing(site.file.parent().unwrap()), before);
+}
+
 /// Spalten von `urls`, deren Wert aus dem Inhalt der Antwort stammt (CLOUD-011, „Inhalte“).
 const CONTENT_TEXT: &[&str] = &[
     "charset",

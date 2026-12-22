@@ -319,6 +319,36 @@ async fn a_known_secret_in_the_source_stops_the_upload() {
 
 // spec: CLOUD-011
 // acceptance: independent
+// Zugangsdaten in Antwort-Headern und robots.txt verhindern das Senden nicht; der Dienst empfängt sie aber nie.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credentials_served_by_the_site_never_reach_the_service() {
+    let w = World::with(Recipe {
+        sql: "INSERT INTO http_headers VALUES
+                (1,'response',5,'Location','https://nutzerxy:kennwort77@example.org/x'),
+                (1,'response',6,'Link','<HTTPS://nutzerxy:kennwort77@example.org/y>; rel=canonical');
+              INSERT INTO robots_files VALUES ('https://example.org','https://example.org/robots.txt','ok',200,1,
+                '# kontakt@example.org' || char(10) || 'Sitemap: https://nutzerxy:kennwort77@example.org/s.xml',NULL,
+                '2026-12-01T10:00:01.000Z');"
+            .into(),
+        ..Recipe::default()
+    })
+    .await;
+    w.send().await.unwrap();
+    w.assert_delivered_once();
+    let file = w.server.completed()[0].file();
+    let received = os_store::read_api::decode_page_body("zstd", &file, 1 << 30).unwrap();
+    let has = |needle: &str| {
+        received
+            .windows(needle.len())
+            .any(|x| x == needle.as_bytes())
+    };
+    assert!(!has("nutzerxy") && !has("kennwort77"));
+    assert!(has("https://<entfernt>@example.org/x"));
+    assert!(has("# kontakt@example.org"));
+}
+
+// spec: CLOUD-011
+// acceptance: independent
 // Harmloser eigener Header (`X-Env: staging1`): Hinweis mit eigener Bestätigung; ohne Bedienung gilt er als Nein.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_harmless_own_header_asks_before_sending() {
