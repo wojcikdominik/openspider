@@ -164,8 +164,8 @@ async fn connect_runs_exactly_one_test_request_per_click_for_all_four_entries() 
             .iter()
             .map(|a| a["provider"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["anthropic", "openai", "openrouter", "ollama"],
-        "1.1: vier KI-Einträge (ohne Gemini)"
+        ["anthropic", "openai", "openrouter", "ollama", "gemini"],
+        "ab 1.2: fünf KI-Einträge"
     );
     let expected = [
         ("anthropic", "/anthropic/v1/models", 4),
