@@ -9,6 +9,7 @@ use rusqlite::{params, Connection};
 use super::{crawled_with_login, quoted, KnownSecret, ShareError};
 use crate::error::StoreError;
 use crate::meta;
+use crate::read_api::MANIFEST_KEYS;
 use crate::schema::{self, Migration};
 
 /// Tabellen, die in der Kopie Zeilen haben dürfen. Jede andere ist leer, auch jede künftige.
@@ -186,39 +187,15 @@ pub const RESPONSE_HEADERS: &[&str] = &[
     "refresh",
 ];
 
-/// Schlüssel aus `crawl_meta`, die `q_manifest` liest; dazu kommen [`crate::restrictions::KEYS`].
-const META_KEYS: &[&str] = &[
-    "schema_version",
-    "openspider_version",
-    "last_writer_version",
-    "owner_kind",
-    "crawl_id",
-    "name",
-    "project",
-    "mode",
-    "start_url",
-    "list_source",
-    "created_at",
-    "started_at",
-    "ended_at",
-    "heartbeat_at",
-    "state",
-    "end_reason",
-    "user_agent",
-    "config_sha256",
-    "analysis_state",
-    "analysis_auto",
-    "html_stored",
-    "response_headers_stored",
-    meta::PRIVATE_TARGETS_KEY,
-    meta::PRIVATE_TARGETS_EXCEPTIONS_KEY,
-];
+/// Schlüssel aus `crawl_meta`, die `q_manifest` liest, ohne sie unter demselben Namen auszugeben. Alle übrigen kommen aus
+/// [`MANIFEST_KEYS`], der einen Liste der Manifest-Schlüssel: Ein neuer Schlüssel geht damit von selbst mit.
+const META_HELPERS: &[&str] = &["owner_kind", "created_at", "heartbeat_at", "analysis_auto"];
 
 /// Davon in der Kopie geleert (im Manifest `NULL`).
 const META_CLEARED: &[&str] = &["name", "project", "list_source", "heartbeat_at"];
 
 pub(super) fn meta_allowed(key: &str) -> bool {
-    META_KEYS.contains(&key) || crate::restrictions::KEYS.contains(&key)
+    MANIFEST_KEYS.contains(&key) || META_HELPERS.contains(&key)
 }
 
 pub(super) fn meta_cleared(key: &str) -> bool {

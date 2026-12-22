@@ -73,7 +73,6 @@ const NOT_SHARED: &[&str] = &[
     "serp_edits",
     "sitemap_entry_ext",
     "spelling_findings",
-    // Entsteht mit Schema 10 (CRAWL-153); CLOUD-011 nennt sie nicht.
     "trap_evidence",
     "url_ext_data",
     "url_flags",
@@ -868,6 +867,8 @@ fn compare_read_api(source: &Path, result: &Built) {
         let (a, b) = (all_rows(original.conn(), &view), all_rows(&copy, &view));
         match view.as_str() {
             "q_manifest" | "q_config" => {}
+            // Liest `trap_evidence`, nicht auf der Positivliste.
+            "q_trap_evidence" => assert!(b.is_empty(), "{view}"),
             "q_response_headers" => {
                 let kept: Vec<_> = a
                     .into_iter()
@@ -916,17 +917,33 @@ fn the_read_api_deviates_exactly_where_the_spec_says() {
     let dir = tempfile::tempdir().unwrap();
     let path = crawl(dir.path(), "a.ospider", stored());
     {
-        // Jeder Schlüssel, den das Manifest liest, ist belegt; ein vergessener fiele im Vergleich auf.
+        // Jeder Schlüssel aus `crawl_meta`, den die Sicht laut ihrem SQL liest, ist belegt: Ein neuer, den die Bereinigung
+        // vergisst, fiele im Vergleich auf, auch wenn er im Manifest anders heißt.
         let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
-        for (key, value) in file.manifest().unwrap() {
-            if value.is_none()
-                && !["start_url_status", "start_url_status_code"].contains(&key.as_str())
-            {
-                file.set_meta(&key, "1").unwrap();
+        let sql = &strings(
+            file.conn(),
+            "SELECT sql FROM sqlite_schema WHERE name = 'q_manifest'",
+        )[0];
+        let read: BTreeSet<&str> = sql
+            .split("key = '")
+            .skip(1)
+            .map(|rest| rest.split('\'').next().unwrap())
+            .collect();
+        assert!(read.len() > 40, "{read:?}");
+        for key in read {
+            if file.get_meta(key).unwrap().is_none_or(|v| v.is_empty()) {
+                file.set_meta(key, "1").unwrap();
             }
         }
         file.set_meta("analysis_state", "completed").unwrap();
         assert!(file.manifest().unwrap().iter().all(|(_, v)| v.is_some()));
+        file.conn()
+            .execute(
+                "INSERT INTO trap_evidence (signal, pattern, admitted, detail, examples, first_seen_at) \
+                 VALUES ('cap', '/x', 1, '{}', '[]', '2026-10-13T07:35:00.000Z')",
+                [],
+            )
+            .unwrap();
     }
     compare_read_api(&path, &built(&path));
 }
