@@ -21,6 +21,7 @@ mod fingerprint;
 mod needles;
 mod pack;
 mod proof;
+mod userinfo;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -45,7 +46,8 @@ pub const SCOPE: &str = "evnxt";
 /// Version der Bereinigungsregeln; geht in die Inhaltskennung ein (CLOUD-014). Jede Änderung an Positivliste, Header-Liste
 /// oder Konfigurationsregel erhöht sie. 2: keine Inhalte fremder Hosts
 /// (robots.txt, Header außer der Länge, Quelltext, Inhaltsfelder, eigene Links und Canonicals).
-pub const RULES_VERSION: u32 = 2;
+/// 3: Zugangsdaten in Antwort-Headern und robots.txt ersetzt.
+pub const RULES_VERSION: u32 = 3;
 
 /// Seitencache der Arbeitsverbindungen in KiB (negativ = KiB, wie `PRAGMA cache_size`).
 const CACHE_KIB: i64 = -65_536;
@@ -128,7 +130,7 @@ impl fmt::Debug for KnownSecret {
 /// Art eines Funds.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FindingKind {
-    /// Zugangsdaten in einer Adresse (`user@` oder `user:pass@`).
+    /// Zugangsdaten in einer Adresse (`user@` oder `user:pass@`). In Antwort-Headern und robots.txt ersetzt sie die Bereinigung.
     Userinfo,
     /// Ein bekanntes Geheimnis, benannt nach [`KnownSecret::label`].
     Secret {

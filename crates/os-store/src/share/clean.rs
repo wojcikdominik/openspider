@@ -4,8 +4,10 @@ use std::path::Path;
 
 use os_model::{CrawlConfig, RenderingConfig, RobotsConfig};
 use rusqlite::config::DbConfig;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection};
 
+use super::userinfo;
 use super::{crawled_with_login, quoted, KnownSecret, ShareError};
 use crate::error::StoreError;
 use crate::meta;
@@ -291,6 +293,7 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         "UPDATE robots_files SET body = NULL WHERE fetch_status = 'custom'",
         [],
     )?;
+    remove_userinfo(&tx)?;
     let keys = tx
         .prepare("SELECT key FROM crawl_meta")?
         .query_map([], |r| r.get::<_, String>(0))?
@@ -310,6 +313,35 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
     meta::stamp_writer(&tx)?;
     tx.commit()?;
     Ok(origin)
+}
+
+/// Ersetzt Zugangsdaten in den Adressen der Antwort-Header und der robots.txt. Die Website liefert sie selbst aus, deshalb wird
+/// das Senden dafür nicht verweigert.
+fn remove_userinfo(conn: &Connection) -> rusqlite::Result<()> {
+    conn.create_scalar_function(
+        "ohne_zugangsdaten",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |args| {
+            let raw = args
+                .get_raw(0)
+                .as_bytes()
+                .map_err(|e| rusqlite::Error::UserFunctionError(e.into()))?;
+            let text = String::from_utf8_lossy(raw).into_owned();
+            Ok(userinfo::redact(&text, args.get(1)?).unwrap_or(text))
+        },
+    )?;
+    conn.execute(
+        "UPDATE http_headers SET value = ohne_zugangsdaten(value, lower(name) = 'location') \
+          WHERE instr(value, '@') > 0 OR instr(value, '%') > 0",
+        [],
+    )?;
+    conn.execute(
+        "UPDATE robots_files SET body = ohne_zugangsdaten(body, 0) \
+          WHERE instr(body, '@') > 0 OR instr(body, '%') > 0",
+        [],
+    )?;
+    Ok(())
 }
 
 /// Alle Tabellen der Datei, auch die von SQLite angelegten (`sqlite_stat1` kann Inhalte nennen).
@@ -418,6 +450,18 @@ fn own_headers(config: &CrawlConfig) -> (Vec<KnownSecret>, Vec<KnownSecret>) {
             continue;
         }
         let label = format!("Request-Header {}", header.name);
+        if header.name.trim().eq_ignore_ascii_case("cookie") {
+            // Neben dem ganzen Wert jeder einzelne Cookie: Im Quelltext steht meist nur einer.
+            for cookie in value.split(';') {
+                let single = cookie.split_once('=').map_or(cookie, |(_, v)| v);
+                let single = single.trim().trim_matches('"');
+                if looks_like_token(single) {
+                    secrets.push(KnownSecret::new(label.as_str(), single));
+                } else {
+                    plain.push(KnownSecret::new(header.name.as_str(), single));
+                }
+            }
+        }
         secrets.push(KnownSecret::new(label.as_str(), value));
         if let Some(token) = token {
             secrets.push(KnownSecret::new(label, token));
@@ -442,10 +486,14 @@ fn carries_credentials(name: &str, value: &str) -> bool {
         ]
         .iter()
         .any(|part| name.contains(part));
-    by_name
-        || (value.chars().count() >= 16
-            && value.chars().any(char::is_alphabetic)
-            && value.chars().any(|c| c.is_ascii_digit()))
+    by_name || looks_like_token(value)
+}
+
+/// Mindestens 16 Zeichen mit Buchstaben und Ziffern.
+fn looks_like_token(value: &str) -> bool {
+    value.chars().count() >= 16
+        && value.chars().any(char::is_alphabetic)
+        && value.chars().any(|c| c.is_ascii_digit())
 }
 
 /// Cookie-Werte ab 16 Zeichen mit Buchstaben und Ziffern, ohne Doppelte, in eine eigene Datei: Der Nachweis läuft erst nach
