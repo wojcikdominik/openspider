@@ -185,60 +185,10 @@ impl From<SendError> for Problem {
                 "; ohne den Eintrag lässt sich die Kopie nicht prüfen. Rechner ohne Schlüsselbund: \
                  OPENSPIDER_SECRET_STORE=memory setzen",
             ),
-            SendError::Request(e) => message = service_text(e),
-            SendError::Failed {
-                reason: Some(reason),
-                ..
-            } => {
-                if let Some(text) = known_text(reason.as_str()) {
-                    message = format!("In evnxt fehlgeschlagen: {text}");
-                }
-            }
             _ => {}
         }
         Self::new(e.code(), message)
     }
-}
-
-/// Text zu einem Fehler des Clients. Der Dienst antwortet nur auf Englisch; seine Meldung erscheint deshalb nur bei einem
-/// unbekannten Code (Kapitel 12, Abschnitt F).
-fn service_text(error: &EvnxtError) -> String {
-    error
-        .code()
-        .and_then(|code| known_text(code.as_str()))
-        .map_or_else(|| error.to_string(), Into::into)
-}
-
-/// Eigener Text zu jedem bekannten `code` (F7) und `reason` (bei `failed`).
-fn known_text(code: &str) -> Option<&'static str> {
-    Some(match code {
-        "unauthenticated" => "Der Schlüssel ist ungültig",
-        "key_revoked" => "Der Schlüssel wurde widerrufen",
-        "insufficient_scope" => "Der Schlüssel erlaubt kein Senden",
-        "quota_exhausted" => "Kontingent verbraucht",
-        "rate_limit_exceeded" => "Zu viele Anfragen an evnxt",
-        "validation_failed" => "evnxt hat die Angaben zum Crawl nicht angenommen",
-        "not_available" => "Für diese Website in evnxt nicht freigeschaltet",
-        "invalid_state" => "Der Upload lässt sich in seinem Zustand nicht fortsetzen",
-        "temporarily_unavailable" => "evnxt ist vorübergehend nicht verfügbar",
-        "not_found" => "In evnxt nicht gefunden",
-        "too_large" => "Die Datei ist zu groß für evnxt",
-        "already_exists" => "Der Crawl liegt schon in evnxt",
-        "unsupported_file" => "evnxt kann diese Datei noch nicht lesen",
-        "source_not_stored" => "Quelltext oder Antwort-Header der Seiten fehlen",
-        "crawl_not_finished" => "Der Crawl ist nicht abgeschlossen",
-        "domain_mismatch" => "Die Website passt nicht zur Start-URL des Crawls",
-        "idempotency_mismatch" => "Unter dieser Anmeldung liegt in evnxt ein anderer Inhalt",
-        "part_checksum_mismatch" | "checksum_mismatch" => {
-            "Die Datei kam bei evnxt nicht unverändert an"
-        }
-        "parts_missing" => "Bei evnxt fehlen Teile der Datei",
-        "already_completed" => "Der Upload ist schon abgeschlossen",
-        "no_pages" => "Die Datei enthält keine Seiten",
-        "website_not_public" => "Die Website ist nicht öffentlich erreichbar",
-        "processing_failed" => "Die Verarbeitung ist gescheitert",
-        _ => return None,
-    })
 }
 
 fn reason(confirmation: Confirmation) -> &'static str {
@@ -327,13 +277,13 @@ pub(crate) async fn prepare(
         Ok(info) => info,
         Err(e) if e.action() == ErrorAction::HaltUntilReconnect => {
             return Err(CliError::usage(
-                prepared.clean(&format!("evnxt: {}", service_text(&e))),
+                prepared.clean(&format!("evnxt: {}", SendError::from(e))),
             ))
         }
         Err(e) => {
             rep.info(prepared.clean(&format!(
                 "Hinweis: evnxt lässt sich gerade nicht prüfen ({}); gesendet wird trotzdem nach Möglichkeit",
-                service_text(&e)
+                SendError::from(e)
             )));
             return Ok(Some(prepared));
         }
@@ -468,8 +418,8 @@ impl Prepared {
         rep.phase("send");
         let progress = Progress::new(rep.clone());
         let control = Control::new(move |status| progress.show(status));
-        let work = self.attempt(crawl, secrets, paths, rep, &control);
-        tokio::pin!(work);
+        // Auf dem Heap: Der Ablauf ist groß, und Hauptthreads haben unter Windows nur 1 MB Stapel.
+        let mut work = Box::pin(self.attempt(crawl, secrets, paths, rep, &control));
         let result = tokio::select! {
             result = &mut work => result,
             () = interrupted(signals) => {
@@ -1096,46 +1046,6 @@ mod tests {
             let e = store_sources(&mut CrawlConfig::default(), &set, &rep).unwrap_err();
             assert_eq!(e.exit, crate::exit::Exit::Usage);
             assert!(e.message.contains(key), "{e}");
-        }
-    }
-
-    // spec: CLOUD-015
-    #[test]
-    fn every_known_code_and_reason_has_an_own_text() {
-        use os_model::evnxt::{Endpoint, ErrorCode, FailReason, ServiceError};
-        let error = |code: ErrorCode| {
-            EvnxtError::Service(ServiceError {
-                endpoint: Endpoint::Announce,
-                status: 422,
-                code,
-                message: "English message".into(),
-                fields: Default::default(),
-                retry_after: None,
-            })
-        };
-        for code in ErrorCode::KNOWN {
-            let text = service_text(&error(code.clone()));
-            assert!(!text.contains("English"), "{code}: {text}");
-        }
-        let unknown = service_text(&error(ErrorCode::Unknown("neu".into())));
-        assert!(unknown.contains("English message"), "{unknown}");
-        for reason in [
-            "source_not_stored",
-            "domain_mismatch",
-            "crawl_not_finished",
-            "unsupported_file",
-            "too_large",
-            "checksum_mismatch",
-            "no_pages",
-            "website_not_public",
-            "processing_failed",
-        ] {
-            let problem = Problem::from(SendError::Failed {
-                reason: Some(FailReason::from(reason)),
-                message: Some("English message".into()),
-            });
-            assert_eq!(problem.code, reason);
-            assert!(!problem.message.contains("English"), "{}", problem.message);
         }
     }
 

@@ -145,7 +145,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
         warn_segment_questions(plan, rep);
     }
     let secrets = api_secrets(plan);
-    let evnxt = crate::evnxt::prepare(plan, &secrets, rep, signals).await?;
+    let evnxt = Box::pin(crate::evnxt::prepare(plan, &secrets, rep, signals)).await?;
     if signals.is_interrupted() {
         return Ok(before_start());
     }
@@ -283,11 +283,10 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
     }
 
     let sent = match &evnxt {
-        Some(evnxt) => Some(
-            evnxt
-                .send(&crawled.path, &secrets, &plan.paths, rep, signals)
-                .await,
-        ),
+        Some(evnxt) => {
+            let work = evnxt.send(&crawled.path, &secrets, &plan.paths, rep, signals);
+            Some(Box::pin(work).await)
+        }
         None => None,
     };
     // Ein gespeicherter Crawl ohne neuen Crawl: Das Senden war der Auftrag, sein Scheitern ergibt Exit-Code 4.

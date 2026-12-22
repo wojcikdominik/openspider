@@ -573,7 +573,7 @@ impl Tasks {
             Signals::manual(CancelToken::new()),
             Reporter::for_task(false),
         );
-        with_overrides(overrides, work).await
+        with_overrides(overrides, Box::pin(work)).await
     }
 }
 
