@@ -12,7 +12,7 @@ use os_model::{CancelToken, CrawlConfig, CrawlState, FormLogin, HeaderEntry, Sys
 use os_store::share::{
     assess, build_copy, build_copy_with, Assessment, CopyRequest, Finding, FindingKind,
     KnownSecret, NotSendable, Phase, PreparedCopy, ShareError, ShareProgress, CLEARED_COLUMNS,
-    RESPONSE_HEADERS, SHARED_TABLES,
+    CONTENT_COLUMNS, FETCH_COLUMNS, RESPONSE_HEADERS, SHARED_TABLES,
 };
 use os_store::{CrawlFile, Migration, OpenMode, StorageProfile, StoreError, MIGRATIONS};
 use rusqlite::types::Value;
@@ -622,7 +622,23 @@ fn an_own_robots_txt_leaves_no_trace_but_its_row() {
     );
 }
 
-/// Gibt es in `crawl` dazu: 11 eigene Subdomain, 12 Seite eines fremden Hosts im Netz des Nutzers (gelesen wie eine eigene,
+// spec: CLOUD-011
+#[test]
+fn every_column_of_urls_is_fetch_or_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = Connection::open(crawl(dir.path(), "a.ospider", stored())).unwrap();
+    let columns = strings(&conn, "SELECT name FROM pragma_table_info('urls')");
+    for column in &columns {
+        let column = column.as_str();
+        assert!(
+            FETCH_COLUMNS.contains(&column) != CONTENT_COLUMNS.contains(&column),
+            "Spalte urls.{column} ist nicht als Abruf oder Inhalt eingestuft (im Zweifel Inhalt)"
+        );
+    }
+    assert_eq!(columns.len(), FETCH_COLUMNS.len() + CONTENT_COLUMNS.len());
+}
+
+/// Ergänzt `crawl` um 11 eigene Subdomain, 12 Seite eines fremden Hosts im Netz des Nutzers (gelesen wie eine eigene,
 /// etwa als Ziel einer verfolgten Weiterleitung), 13 dessen robots.txt (Hilfsabruf).
 fn add_foreign_host(path: &Path) {
     let conn = Connection::open(path).unwrap();
@@ -1426,6 +1442,20 @@ fn stored_rows_decide_whether_a_crawl_can_be_sent() {
         case(off(), "UPDATE urls SET in_tables = 0"),
         Some(NotSendable::SourceNotStored)
     );
+}
+
+// Nur eine geprüfte externe Seite hat Quelltext: Er ginge nicht mit, die Kopie wäre für das Audit leer.
+// spec: CLOUD-018
+#[test]
+fn source_text_of_foreign_hosts_does_not_make_a_crawl_sendable() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", CrawlConfig::default());
+    add_foreign_host(&path);
+    assert_eq!(reason(&path), None);
+    edit(&path, "DELETE FROM http_headers WHERE url_id < 12");
+    assert_eq!(reason(&path), Some(NotSendable::HeadersNotStored));
+    edit(&path, "DELETE FROM page_html WHERE url_id <> 12");
+    assert_eq!(reason(&path), Some(NotSendable::SourceNotStored));
 }
 
 // spec: CLOUD-018

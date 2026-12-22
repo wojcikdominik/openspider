@@ -7,8 +7,8 @@ use rusqlite::Connection;
 
 use super::body::{self, MAX_BODY_BYTES};
 use super::clean::{
-    foreign_header_sql, meta_allowed, meta_cleared, table_names, Origin, CLEARED_COLUMNS,
-    FOREIGN_ROBOTS_SQL,
+    foreign_content_sql, foreign_rows, meta_allowed, meta_cleared, table_names,
+    unlisted_header_sql, Origin, CLEARED_COLUMNS,
 };
 use super::needles::{Buffers, Builder, Needles, Tag};
 use super::{quoted, Ctx, Finding, FindingKind, Phase, ShareError, SHARED_TABLES};
@@ -74,17 +74,20 @@ fn structure(conn: &Connection) -> Result<(), ShareError> {
     }
     if exists(&format!(
         "SELECT 1 FROM http_headers WHERE {}",
-        foreign_header_sql()
+        unlisted_header_sql()
     ))? {
-        return fail(
-            "http_headers",
-            "Header außerhalb der Liste oder eines fremden Hosts",
-        );
+        return fail("http_headers", "Header außerhalb der Liste");
+    }
+    for (table, foreign) in foreign_rows() {
+        if exists(&format!("SELECT 1 FROM {table} WHERE {foreign}"))? {
+            return fail(table, "Inhalt eines fremden Hosts");
+        }
     }
     if exists(&format!(
-        "SELECT 1 FROM robots_files WHERE {FOREIGN_ROBOTS_SQL}"
+        "SELECT 1 FROM urls WHERE {}",
+        foreign_content_sql(conn)?
     ))? {
-        return fail("robots_files", "robots.txt eines fremden Hosts");
+        return fail("urls", "Inhalt eines fremden Hosts");
     }
     for (table, columns) in CLEARED_COLUMNS {
         let any: Vec<String> = columns.iter().map(|c| format!("{c} IS NOT NULL")).collect();
@@ -386,6 +389,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(table(&conn), "http_headers");
+        conn.execute("DELETE FROM http_headers WHERE url_id = 3", [])
+            .unwrap();
+        for (expected, insert) in [
+            ("page_html", "INSERT INTO page_html (url_id, body) VALUES (3, x'00')"),
+            ("canonicals", "INSERT INTO canonicals VALUES (3, 'html', 0, '/', NULL, NULL, 1)"),
+            (
+                "links",
+                "INSERT INTO links (source_id, target_raw, link_type, position, follow) VALUES (3, '/', 'Hyperlink', 0, 1)",
+            ),
+        ] {
+            conn.execute(insert, []).unwrap();
+            assert_eq!(table(&conn), expected);
+            conn.execute(&format!("DELETE FROM {expected}"), []).unwrap();
+        }
+        for column in super::super::clean::CONTENT_COLUMNS {
+            let read = format!("SELECT {column} FROM urls WHERE id = 3");
+            let empty: rusqlite::types::Value = conn.query_row(&read, [], |r| r.get(0)).unwrap();
+            let set = format!("UPDATE urls SET {column} = ?1 WHERE id = 3");
+            conn.execute(&set, ["7"]).unwrap();
+            assert_eq!(table(&conn), "urls", "{column}");
+            conn.execute(&set, [empty]).unwrap();
+            structure(&conn).unwrap();
+        }
     }
 
     // spec: CLOUD-011

@@ -31,7 +31,10 @@ use os_model::{CancelToken, Clock};
 use rusqlite::{Connection, OpenFlags};
 
 pub use assess::{assess, crawled_with_login, Assessment, NotSendable};
-pub use clean::{shareable_config, CLEARED_COLUMNS, RESPONSE_HEADERS, SHARED_TABLES};
+pub use clean::{
+    shareable_config, CLEARED_COLUMNS, CONTENT_COLUMNS, FETCH_COLUMNS, RESPONSE_HEADERS,
+    SHARED_TABLES,
+};
 
 use crate::error::StoreError;
 use crate::schema::{self, Migration, MIGRATIONS};
@@ -40,7 +43,8 @@ use crate::schema::{self, Migration, MIGRATIONS};
 pub const SCOPE: &str = "evnxt";
 
 /// Version der Bereinigungsregeln; geht in die Inhaltskennung ein (CLOUD-014). Jede Änderung an Positivliste, Header-Liste
-/// oder Konfigurationsregel erhöht sie. 2: robots.txt und Antwort-Header nur noch von internen Hosts.
+/// oder Konfigurationsregel erhöht sie. 2: keine Inhalte fremder Hosts
+/// (robots.txt, Header, Quelltext, Inhaltsfelder, eigene Links und Canonicals).
 pub const RULES_VERSION: u32 = 2;
 
 /// Seitencache der Arbeitsverbindungen in KiB (negativ = KiB, wie `PRAGMA cache_size`).
