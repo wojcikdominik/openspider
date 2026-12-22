@@ -342,3 +342,38 @@ fn a_transferred_upload_fulfils_the_wish_but_not_a_newer_one() {
     j.put(&e).unwrap();
     assert_eq!(j.wishes().unwrap().len(), 1, "Wunsch nach diesem Upload");
 }
+
+// spec: CLOUD-013
+#[test]
+fn the_same_crawl_has_its_own_entry_and_count_per_website() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = crawl(dir.path(), 1);
+    let mut j = EvnxtJournal::open(dir.path()).unwrap();
+    let mut sent = |website: &str, content: &str, minute, state| {
+        let mut e = entry(id, "a", content, minute);
+        e.website_id = website.into();
+        e.package = None;
+        e.state = Some(state);
+        e.counted = true;
+        j.put(&e).unwrap();
+        e
+    };
+    let a = sent("w1", "c1", 1, UploadState::Ready);
+    let b = sent("w2", "c1", 2, UploadState::Ready);
+    let a2 = sent("w1", "c2", 3, UploadState::Failed);
+    let history = j.history().unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!((&history[0].current, &history[1].current), (&a2, &b));
+    assert_eq!(history[0].previous_ready.as_ref(), Some(&a));
+    assert_eq!(history[1].previous_ready, None);
+    assert_eq!(j.for_website("a", "w1", &id).unwrap(), [a2, a.clone()]);
+    assert!(j.for_website("b", "w1", &id).unwrap().is_empty());
+
+    // Scheitern alle Fassungen einer Website, ist der Crawl nur dort nicht mehr gezählt.
+    assert!(j.is_counted("a", "w1", &id).unwrap());
+    let mut failed = a;
+    failed.state = Some(UploadState::Failed);
+    j.put(&failed).unwrap();
+    assert!(!j.is_counted("a", "w1", &id).unwrap());
+    assert!(j.is_counted("a", "w2", &id).unwrap());
+}
