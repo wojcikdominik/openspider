@@ -1,0 +1,3 @@
+# Crawler-Fallen (CRAWL-152, CRAWL-153): Alle Seiten erzeugt der Generator `os_testsite::trap`; dort stehen die Bereiche.
+# Startseite `/` verlinkt alle Bereiche und den zweiten Host, `/start/<bereich>` nur einen.
+trap = true

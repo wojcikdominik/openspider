@@ -133,6 +133,11 @@
 //! delay_ms = 250             # zusammen mit slow_share
 //! slow_share = 0.01
 //! ```
+//!
+//! # Crawler-Fallen
+//!
+//! `trap = true` auf oberster Ebene der `scenario.toml` schaltet den Generator [`trap`] ein (Fixture `crawl-trap`,
+//! CRAWL-152/153); eigene Routen des Szenarios gehen ihm vor.
 
 pub mod client;
 pub mod golden;
@@ -143,6 +148,7 @@ mod respond;
 mod server;
 pub mod synthetic;
 pub mod tls;
+pub mod trap;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
@@ -289,6 +295,9 @@ pub struct Scenario {
     /// Höchstzahl gleichzeitig offener TCP-Verbindungen je Client-Adresse (CRAWL-151); weitere Verbindungen
     /// werden sofort nach der Annahme hart geschlossen (RST) und in [`TestSite::rejected_connections`] gezählt.
     pub max_connections_per_client: Option<usize>,
+    /// Generator für Crawler-Fallen einschalten (siehe [`trap`]).
+    #[serde(default)]
+    pub trap: bool,
 }
 
 impl Scenario {
@@ -354,10 +363,11 @@ pub struct SiteOptions {
     pub log_requests: bool,
 }
 
-/// Verbindungsgrenzen aus der `scenario.toml`.
+/// Verbindungsgrenzen und Generator aus der `scenario.toml`.
 #[derive(Debug, Clone, Copy, Default)]
 struct Limits {
     max_connections_per_client: Option<usize>,
+    trap: bool,
 }
 
 pub(crate) struct AppState {
@@ -370,6 +380,8 @@ pub(crate) struct AppState {
     pub(crate) route_hits: Vec<AtomicU64>,
     pub(crate) host_dirs: HashSet<String>,
     pub(crate) synthetic: Option<SyntheticSite>,
+    /// Generator für Crawler-Fallen ([`trap`]).
+    pub(crate) trap: bool,
     pub(crate) counts: Option<Mutex<HashMap<String, u64>>>,
     pub(crate) detailed_log: bool,
     pub(crate) log: log::LogState,
@@ -468,6 +480,7 @@ impl TestSite {
         let host_dirs = list_host_dirs(&dir);
         let limits = Limits {
             max_connections_per_client: scenario.max_connections_per_client,
+            trap: scenario.trap,
         };
         Self::launch(dir, scenario.routes, host_dirs, synthetic, opts, limits).await
     }
@@ -533,6 +546,7 @@ impl TestSite {
             route_hits,
             host_dirs,
             synthetic,
+            trap: limits.trap,
             counts: opts.log_requests.then(|| Mutex::new(HashMap::new())),
             detailed_log,
             log: log::LogState::default(),

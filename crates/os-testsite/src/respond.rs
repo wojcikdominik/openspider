@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 
 use crate::media::png_of_size;
 use crate::{
-    synthetic, AppState, Echo, Route, BASE_URL_PLACEHOLDER, HOSTS_DIR, PORT2_PLACEHOLDER,
+    synthetic, trap, AppState, Echo, Route, BASE_URL_PLACEHOLDER, HOSTS_DIR, PORT2_PLACEHOLDER,
     PORT_PLACEHOLDER, SCENARIO_FILE,
 };
 
@@ -99,6 +99,19 @@ pub(crate) async fn build_reply(state: &AppState, req: &Request) -> Reply {
 
     if let Some(ms) = route.and_then(|r| r.delay_ms) {
         tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
+
+    if state.trap && route.is_none() {
+        let query = req.target.split_once('?').map(|(_, q)| q);
+        if let Some(trap) = trap::render(&req.host, &req.path, query) {
+            let mut reply = Reply::new(trap.status);
+            reply.header("Content-Type", trap.content_type);
+            if let Some(location) = trap.location {
+                reply.header("Location", location);
+            }
+            reply.body = trap.body.into_bytes();
+            return reply;
+        }
     }
 
     let file = match route {
