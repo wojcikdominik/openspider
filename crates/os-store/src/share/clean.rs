@@ -175,7 +175,11 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         ),
         [],
     )?;
-    tx.execute("UPDATE robots_files SET note = NULL", [])?;
+    // `custom`: eigene robots.txt aus der Konfiguration, kein Inhalt der Website.
+    tx.execute(
+        "UPDATE robots_files SET note = NULL, body = CASE WHEN fetch_status <> 'custom' THEN body END",
+        [],
+    )?;
     let keys = tx
         .prepare("SELECT key FROM crawl_meta")?
         .query_map([], |r| r.get::<_, String>(0))?

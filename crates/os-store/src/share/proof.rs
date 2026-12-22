@@ -85,8 +85,11 @@ fn structure(conn: &Connection) -> Result<(), ShareError> {
     ))? {
         return fail("http_headers", "Header außerhalb der Liste");
     }
-    if exists("SELECT 1 FROM robots_files WHERE note IS NOT NULL")? {
-        return fail("robots_files", "note nicht geleert");
+    if exists(
+        "SELECT 1 FROM robots_files \
+          WHERE note IS NOT NULL OR (fetch_status = 'custom' AND body IS NOT NULL)",
+    )? {
+        return fail("robots_files", "note oder eigene robots.txt nicht geleert");
     }
     let mut stmt = conn.prepare("SELECT key, value FROM crawl_meta")?;
     let mut rows = stmt.query([])?;

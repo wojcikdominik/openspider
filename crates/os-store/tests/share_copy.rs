@@ -492,6 +492,40 @@ fn only_marks_of_the_positive_list_reach_the_copy() {
 
 // spec: CLOUD-011
 #[test]
+fn an_own_robots_txt_leaves_no_trace_but_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let mark = "mk-eigene-robots-km";
+    let text = format!("User-agent: *\nDisallow: /{mark}");
+    let mut config = stored();
+    config
+        .robots
+        .custom_files
+        .insert("eigen.test".into(), text.clone());
+    let path = crawl(dir.path(), "a.ospider", config);
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "INSERT INTO robots_files (origin, robots_url, fetch_status, status_code, attempts, body) \
+             VALUES ('https://eigen.test', 'https://eigen.test/robots.txt', 'custom', 200, 0, ?1)",
+            [&text],
+        )
+        .unwrap();
+    let result = built(&path);
+    assert!(!contains(
+        &std::fs::read(&result.file).unwrap(),
+        mark.as_bytes()
+    ));
+    assert_eq!(
+        strings(
+            &result.conn(),
+            "SELECT fetch_status || ':' || COALESCE(body, 'NULL') FROM robots_files ORDER BY fetch_status"
+        ),
+        ["custom:NULL", "ok:User-agent: *"]
+    );
+}
+
+// spec: CLOUD-011
+#[test]
 fn a_new_filled_table_is_empty_in_the_copy() {
     let dir = tempfile::tempdir().unwrap();
     let path = crawl(dir.path(), "a.ospider", stored());
