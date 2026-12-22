@@ -471,7 +471,7 @@ async fn redirects_are_final_and_reach_no_second_host() {
     assert!(!failure.is_transient());
     assert_eq!(
         failure.error.status().unwrap().to_string(),
-        "Error: 307 Weiterleitung nicht erlaubt"
+        "Error: 307 Redirect not allowed"
     );
     assert_eq!(compat(&mock).len(), 1);
     let asked = names.asked.lock().unwrap();

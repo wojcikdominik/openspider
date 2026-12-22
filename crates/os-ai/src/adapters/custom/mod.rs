@@ -164,6 +164,11 @@ impl CustomAdapter {
         self.unpriced_sent.store(0, Ordering::SeqCst);
     }
 
+    /// Fortgesetzter Lauf: Die schon protokollierten Requests ohne Preis zählen weiter (AI-013).
+    pub fn resume_unpriced(&self, already_sent: u32) {
+        self.unpriced_sent.fetch_max(already_sent, Ordering::SeqCst);
+    }
+
     /// Kennung des Endpunkts im Cache-Schlüssel (Adresse ohne Modell).
     pub fn cache_endpoint(&self) -> String {
         let e = &self.config.endpoint;

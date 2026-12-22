@@ -537,6 +537,22 @@ pub fn has_unknown_price(conn: &Connection) -> Result<bool, StoreError> {
     )?)
 }
 
+/// Gesendete Requests ohne Preis eines KI-Laufs an einen Anbieter, Wiederholungen eingeschlossen (Obergrenze je Lauf,
+/// AI-013; gilt nach dem Fortsetzen derselben Laufzeile weiter).
+pub fn unpriced_requests(
+    conn: &Connection,
+    run_id: i64,
+    provider: &str,
+) -> Result<u32, StoreError> {
+    let n: i64 = conn.query_row(
+        "SELECT coalesce(sum(1 + retries), 0) FROM ai_requests
+         WHERE run_id = ?1 AND provider = ?2 AND price_unknown = 1",
+        params![run_id, provider],
+        |r| r.get(0),
+    )?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
 /// Gesamter KI-Verbrauch (Summe `Cost (USD)`).
 pub fn total_cost(conn: &Connection) -> Result<MicroUsd, StoreError> {
     let v: i64 = conn.query_row(

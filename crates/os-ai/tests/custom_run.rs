@@ -237,8 +237,20 @@ async fn unpriced_runs_ask_always_and_stop_at_the_request_limit() {
     }
     let f = os_store::CrawlFile::open(&b.path, os_store::OpenMode::ReadOnly).unwrap();
     assert!(os_store::ai::requests::has_unknown_price(f.conn()).unwrap());
-    // Wiederholungen zählen mit: 500 verbraucht die Obergrenze in einem Eintrag.
+    // Fortsetzen derselben Laufzeile: Die Obergrenze gilt weiter.
     drop(f);
+    let edit = os_store::CrawlFile::open(&b.path, os_store::OpenMode::ReadWrite).unwrap();
+    edit.conn()
+        .execute_batch(
+            "UPDATE ai_answers SET status = 'Pending' WHERE status = 'Budget exceeded';
+             UPDATE ai_runs SET ended_at = NULL WHERE id = (SELECT max(id) FROM ai_runs);",
+        )
+        .unwrap();
+    drop(edit);
+    b.run_with(&env, &cfg, JobConfirmation::Resume).await;
+    assert_eq!(compat(&b.mock).len(), 3);
+    assert_eq!(b.count("Budget exceeded"), IN_SCOPE - 3);
+    // Wiederholungen zählen mit: 500 verbraucht die Obergrenze in einem Eintrag.
     b.fresh();
     let before = compat(&b.mock).len();
     b.mock.scenario("compat", "500-always", 100).await;
@@ -463,7 +475,7 @@ async fn failures_stay_at_the_endpoint_without_fallback() {
     );
     b.mock.scenario("compat", "redirect-307", 1).await;
     b.run(&run_env, &cfg).await;
-    assert_eq!(b.count("Error: 307 Weiterleitung nicht erlaubt"), 1);
+    assert_eq!(b.count("Error: 307 Redirect not allowed"), 1);
     assert_eq!(compat(&b.mock).len() as u64, IN_SCOPE);
     // 401 beendet den Lauf für diesen Endpunkt.
     b.fresh();

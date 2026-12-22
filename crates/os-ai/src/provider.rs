@@ -261,6 +261,11 @@ pub enum ProviderError {
     },
     /// Obergrenze der Requests ohne Preis erreicht (AI-013, Nachtrag 22.12.2026); nichts gesendet.
     BudgetExceeded,
+    /// Der Lauf wurde pausiert bzw. gestoppt, bevor der Eintrag fertig war (AI-020): kein weiterer Versuch, der Eintrag
+    /// bleibt offen (`Pending`). `last` ist die Fehlerantwort des letzten gelaufenen Versuchs (`None` = nichts gesendet).
+    Interrupted {
+        last: Option<Box<ProviderError>>,
+    },
 }
 impl ProviderError {
     /// Fehlerklasse „Abbruch an der Ausgabegrenze“ mit dem Grund des Anbieters (M4-K10).
@@ -299,6 +304,7 @@ impl ProviderError {
             Self::OutputLimitReached { .. } => AiStatus::OutputLimitReached,
             Self::UnsupportedImageFormat { .. } => AiStatus::SkippedUnsupportedFormat,
             Self::BudgetExceeded => AiStatus::BudgetExceeded,
+            Self::Interrupted { .. } => AiStatus::Pending,
         })
     }
 }
