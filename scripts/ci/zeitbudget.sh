@@ -19,7 +19,8 @@
 #
 # Dieselbe Paketauswahl wie im Hauptlauf hält die Feature-Auflösung gleich: cargo baut nichts neu, die Testprogramme aus dem
 # vorangehenden `--no-run` werden wiederverwendet. Ausgewählt werden die Ziele per `--test <datei>` bzw. `--lib`; Doctests laufen
-# dabei nicht (sie laufen im Hauptlauf). Fehlt in der Auswahl jedes Budget-Ziel, endet das Skript ohne Lauf mit 0.
+# dabei nicht (sie laufen im Hauptlauf). Läuft eine Datei in einem Sammelprogramm (scripts/ci/testbuendel.py), wird dieses
+# ausgewählt, nicht die Datei als eigenes Programm. Fehlt in der Auswahl jedes Budget-Ziel, endet das Skript ohne Lauf mit 0.
 
 set -euo pipefail
 
@@ -63,6 +64,19 @@ package_of() {
   printf '%s\n' "$dir"
 }
 
+# Testziel einer Datei tests/<ziel>.rs: das Sammelprogramm, das sie einbindet, sonst sie selbst.
+target_of() {
+  local dir="$1" stem="$2" main
+  for main in "$dir"/tests/*/main.rs; do
+    [ -f "$main" ] || continue
+    if grep -qxF "#[path = \"../$stem.rs\"]" "$main"; then
+      basename "$(dirname "$main")"
+      return 0
+    fi
+  done
+  printf '%s\n' "$stem"
+}
+
 selected() {
   local pkg="$1" p
   if [ "$workspace" -eq 1 ]; then
@@ -84,7 +98,7 @@ while IFS= read -r file; do
   rel="${file#"$dir"/}"
   case "$rel" in
     tests/*/*) printf '::error::zeitbudget.sh: Modul zeitbudget in %s – nur in tests/<ziel>.rs oder src/ unterstützt\n' "$file" >&2; exit 2 ;;
-    tests/*.rs) t="${rel#tests/}"; t="${t%.rs}"
+    tests/*.rs) t="${rel#tests/}"; t="$(target_of "$dir" "${t%.rs}")"
                 case " ${targets[*]+"${targets[*]}"} " in *" --test $t "*) ;; *) targets+=(--test "$t") ;; esac ;;
     src/*) lib=1 ;;
     *) printf '::error::zeitbudget.sh: Modul zeitbudget in %s – Ort nicht unterstützt\n' "$file" >&2; exit 2 ;;

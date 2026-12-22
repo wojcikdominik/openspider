@@ -1,0 +1,28 @@
+# Integrationstests, die ein eigenes Testprogramm behalten, obwohl kein Marker in scripts/ci/testbuendel.py sie erkennt.
+# Eine Zeile je Datei:   <crate>/<datei ohne .rs> | <Grund>
+os-ai/fix_ai_key_echo_adapters | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-ai/fix_ai_key_echo_run | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-ai/run_segments | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-ai/run_system_questions | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-analyze/bench_duplicates | Benchmark (Laufzeit- und Speichermessung)
+os-analyze/link_score_benchmarks | Benchmark, misst den Speicher des Prozesses
+os-analyze/tab_custom_js | startet Chromium
+os-analyze/tab_javascript | startet Chromium
+os-app/acceptance_k4_19_no_request | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-app/acceptance_k4_19_settings | ändert die prozessweite RAM-Grenze über die Einstellungen
+os-app/ai_run_crawl | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-app/ai_run_segments | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-app/cmd_detail_ext_service | prozessweite Wörterbuchorte (dictionary::configure über das Command)
+os-app/fix_ai_key_echo_app | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-app/rc1_clear_releases_file | zählt offene Dateien des Prozesses
+os-app/runtime_lint | startet cargo als Kindprozess
+os-app/settings_store | ändert die prozessweite RAM-Grenze über die Einstellungen
+os-cli/ai_preview_exports_support | Hilfsdatei ohne Tests; ihr pub use gilt nur als Wurzel des Programms nicht als ungenutzt
+os-cli/linux_server | läuft im Schritt golden (linux-core.sh) einzeln gegen die Release-Binärdatei
+os-cli/run_task_cli | startet Chromium
+os-cli/run_task_inproc | führt den Taskplaner-Lauf im eigenen Prozess aus (prozessweiter Geheimnisspeicher)
+os-engine/core_limits | startet Chromium
+os-export/links_bench | Benchmark, misst den Speicher des Prozesses
+os-export/pipeline_bench | Benchmark, misst den Speicher des Prozesses
+os-export/pipeline_perf | Benchmark, misst den Speicher des Prozesses
+os-mcp/k17_tools | startet Chromium
