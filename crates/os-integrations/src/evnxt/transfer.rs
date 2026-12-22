@@ -236,13 +236,19 @@ impl<'a> Run<'a> {
             })
     }
 
-    /// Wartet, bis keine andere Übertragung dieses Kontos läuft.
+    /// Wartet, bis keine andere Übertragung dieses Kontos läuft; ohne Bedienung höchstens `max_halt` (CLOUD-015).
     pub(super) async fn wait_for_account(&self) -> Result<Held, SendError> {
         let name = format!("konto-{}", os_store::meta::sha256_hex(&self.account_id));
+        let clock = &self.evnxt.0.env.clock;
+        let since = clock.monotonic();
         loop {
             if let Some(held) = self.evnxt.0.locks.try_acquire(&name)? {
                 self.control.update(|s| s.waiting = false);
                 return Ok(held);
+            }
+            let waited = clock.monotonic().saturating_sub(since);
+            if self.max_halt.is_some_and(|max| waited >= max) {
+                return Err(SendError::AccountBusy);
             }
             self.evnxt.wait_step(self.control).await?;
         }

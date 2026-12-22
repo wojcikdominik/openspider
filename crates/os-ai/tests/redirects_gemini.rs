@@ -70,7 +70,7 @@ async fn gemini_does_not_follow_a_redirect() {
             .base_url = Some(format!("{source}/v1beta"));
         let setup = ProviderSetup::from_store(&AiKeyStore::new(secrets), &settings);
         let gemini = setup.adapters().gemini.unwrap();
-        let expected = format!("Error: {status} Weiterleitung nicht erlaubt");
+        let expected = format!("Error: {status} Redirect not allowed");
         let request = Request {
             model: Model {
                 provider: "gemini".into(),

@@ -2494,6 +2494,9 @@ Grundsätze:
   2. Abgeschnittene Antworten externer Prüfungen auf dem eigenen Host zählen nicht in `pages_truncated`.
   3. Eine externe Prüfung bleibt eine: Pausieren, Fortsetzen, Absturz, Auslagern der Warteschlange und „Neu crawlen“ machen aus ihr keine ausgewertete Seite. Dateien älterer Versionen leiten das aus Startordner und erstem Fundweg ab.
   4. **Rahmen (`iframe`, `frame`) sind Seiten, keine Ressourcen:** Liegt ihre Adresse auf dem eigenen Host außerhalb des Startordners, sind sie externe Prüfungen: abgerufen, aber nicht ausgewertet, und ihre Links werden nicht verfolgt. Innerhalb des Startordners werden sie wie bisher als Seiten ausgewertet. Klärung 2 („Ressourcen“) meint Bilder, CSS, JavaScript, Medien und Schriften. Das ändert ab 1.2 das Ergebnis von Unterordner-Crawls mit solchen Rahmen.
+  5. **Wiederholungen:** Für externe Prüfungen gelten die Wiederholungsregeln aus CRAWL-097 unverändert, auch bei 429 mit `Retry-After`. Der Satz, eine abgewiesene URL werde nicht erneut abgerufen, meint die Abweisung am Budget. Eine Wiederholung belegt keinen weiteren Platz und zählt die URL nur einmal.
+  6. **Zähler nach „Neu crawlen“:** `external_urls_checked` und `external_urls_skipped` beschreiben immer den heutigen Stand der Datei: Eine übersprungene URL, die „Neu crawlen“ prüft, wechselt vom zweiten in den ersten Zähler.
+  7. **Statustext:** Für am Budget übersprungene URLs „Not Checked (Budget)“, in beiden Sprachen und allen Tabs gleich.
 
 ### CRAWL-157 Grenzen für Ressourcen
 - **Priorität:** P1

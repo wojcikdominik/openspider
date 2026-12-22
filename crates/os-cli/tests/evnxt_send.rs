@@ -834,7 +834,7 @@ async fn the_value_of_an_own_header_in_the_source_needs_the_confirmation() {
     let mut profile = CrawlConfig::default();
     profile.http.headers = vec![os_model::HeaderEntry {
         name: "X-Env".into(),
-        value: "Basic Site".into(),
+        value: "fixture site".into(),
         host: None,
     }];
     profile.network.resolve = vec![format!("example.org=127.0.0.1:{}", site.port())];
@@ -850,7 +850,7 @@ async fn the_value_of_an_own_header_in_the_source_needs_the_confirmation() {
     let message = evnxt.message.unwrap();
     assert!(message.contains("X-Env"), "{message}");
     assert!(message.contains("--accept-publish-warning"), "{message}");
-    assert!(!message.contains("Basic Site"), "{message}");
+    assert!(!message.contains("fixture site"), "{message}");
     assert_eq!(service.mock.count(Endpoint::Announce), 0);
     assert_eq!(leftovers(tasks.home()), [""; 0]);
 
@@ -859,4 +859,36 @@ async fn the_value_of_an_own_header_in_the_source_needs_the_confirmation() {
     let evnxt = run.record.unwrap().evnxt.unwrap();
     assert_eq!(evnxt.state, EvnxtRunState::Sent, "{evnxt:?}");
     assert_eq!(service.mock.uploads().len(), 1);
+}
+
+// spec: CLOUD-015
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_waits_ten_minutes_for_a_busy_account_and_stays_pending() {
+    let site = site("out-basic-site").await;
+    let service = Service::start().await;
+    let tasks = Tasks::new();
+    tasks.grant();
+    let other = stored_crawl(&tasks.env, &site).await;
+    // Ein anderer Prozess sendet einen anderen Crawl desselben Kontos und kommt nicht voran.
+    service.mock.set_scenario(Scenario::SlowPart);
+    service.mock.set_slow_part(1, Duration::from_secs(3600));
+    let mut args = vec!["--load-crawl", &other, "--send-evnxt", SITE];
+    args.extend(CONSENT);
+    let mut busy = service.spawn(&tasks.env, &args);
+    service.until(Endpoint::Part, 1).await;
+    let run = tasks.run(&task(&site.base_url()), service.base()).await;
+    busy.kill().unwrap();
+    busy.wait().unwrap();
+    assert_eq!(run.exit, Exit::Ok, "{}", run.summary);
+    let record = run.record.unwrap();
+    assert_eq!(record.result, RunResult::CompletedWithWarnings);
+    let evnxt = record.evnxt.unwrap();
+    assert_eq!(evnxt.error.as_deref(), Some("account_busy"));
+    let waited = tasks.clock.monotonic().as_secs();
+    assert_eq!(waited, 600);
+    let id = record.crawl_id.unwrap();
+    let pending = wishes(tasks.home());
+    let own = pending.iter().find(|w| w.crawl_id.to_string() == id);
+    assert_eq!(own.unwrap().error_code.as_deref(), Some("account_busy"));
+    assert_eq!(service.mock.uploads().len(), 1, "nur der andere Vorgang");
 }
