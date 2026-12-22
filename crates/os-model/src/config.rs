@@ -15,6 +15,7 @@ mod ai;
 pub use ai::*;
 mod io;
 mod migrate;
+mod prepared;
 mod schema;
 mod set;
 mod trap_guard;
@@ -24,8 +25,9 @@ mod w1;
 
 pub use io::{ConfigLoadError, LoadedConfig, DEFAULT_PROFILE_FILE};
 pub use migrate::{migrate_toml, MigrationReport};
+pub use prepared::*;
 pub use schema::{json_schema, json_schema_string};
-pub use set::{settable_keys, suggest_key, PresetGroup, SetError, SHORT_KEYS};
+pub use set::{offered_keys, settable_keys, suggest_key, PresetGroup, SetError, SHORT_KEYS};
 pub use trap_guard::TrapGuardConfig;
 pub use v2::*;
 pub use validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
@@ -146,6 +148,12 @@ pub struct CrawlConfig {
     pub images: ImagesConfig,
     /// Als veraltet zu meldende MIME-Typen (ONPAGE-043).
     pub security: SecurityConfig,
+    /// Grenzwerte der Social-Bilder (TECH-323).
+    pub social: SocialConfig,
+    /// Neutrale Linkspalten (D4S-033).
+    pub link_metrics: NeutralLinkMetricsConfig,
+    /// DataForSEO (09).
+    pub dataforseo: DataForSeoConfig,
 }
 
 impl Default for CrawlConfig {
@@ -157,6 +165,9 @@ impl Default for CrawlConfig {
             ui: CrawlUiConfig::default(),
             images: ImagesConfig::default(),
             security: SecurityConfig::default(),
+            social: SocialConfig::default(),
+            link_metrics: NeutralLinkMetricsConfig::default(),
+            dataforseo: DataForSeoConfig::default(),
 
             schema_version: CONFIG_SCHEMA_VERSION,
             generator: format!("openspider {}", env!("CARGO_PKG_VERSION")),
@@ -811,6 +822,10 @@ pub struct ExtractionConfig {
     pub srcset: bool,
     /// Strukturierte Daten (CRAWL-065, ab v2).
     pub structured_data: StructuredDataConfig,
+    /// Social-Metadaten erfassen (TECH-320).
+    pub social: bool,
+    /// Social-Bilder prüfen (TECH-320, TECH-323).
+    pub social_images: bool,
 }
 
 impl Default for ExtractionConfig {
@@ -839,6 +854,8 @@ impl Default for ExtractionConfig {
             x_robots_tag: true,
             srcset: false,
             structured_data: StructuredDataConfig::default(),
+            social: true,
+            social_images: true,
         }
     }
 }

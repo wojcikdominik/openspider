@@ -70,6 +70,9 @@ fn build() -> Value {
     if let Some(node) = property_node_mut(&mut v, "trap_guard.level_factor") {
         node.insert("exclusiveMinimum".into(), json!(1));
     }
+    if let Some(node) = property_node_mut(&mut v, "dataforseo.serp.depth") {
+        node.insert("multipleOf".into(), json!(10));
+    }
     v
 }
 

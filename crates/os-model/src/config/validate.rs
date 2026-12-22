@@ -190,6 +190,44 @@ pub(crate) const INT_RANGES: &[IntRange] = &[
     r("trap_guard.content_share", 1, Some(100)),
     r("trap_guard.level_min_urls", 1, Some(TOML_INT_MAX)),
     r("trap_guard.level_share", 1, Some(100)),
+    // 03 TECH-323; 09 D4S-007, -008, -017, -022, -023, -025, -032, -041, -045, -047, -051, -052
+    r("social.image_min_px", 1, None),
+    r("social.image_recommended_width", 1, None),
+    r("social.image_recommended_height", 1, None),
+    r("social.image_max_bytes", 1, Some(TOML_INT_MAX)),
+    r("dataforseo.market.location_code", 1, Some(u32::MAX as i64)),
+    r("dataforseo.tasks.max_wait_minutes", 5, Some(1_440)),
+    r("dataforseo.labs.scope.max_urls", 1, Some(u32::MAX as i64)),
+    r(
+        "dataforseo.backlinks.scope.max_urls",
+        1,
+        Some(u32::MAX as i64),
+    ),
+    r("dataforseo.serp.scope.max_urls", 1, Some(u32::MAX as i64)),
+    r("dataforseo.llm.scope.max_urls", 1, Some(u32::MAX as i64)),
+    r(
+        "dataforseo.labs.domain_max_keywords",
+        1,
+        Some(u32::MAX as i64),
+    ),
+    r("dataforseo.labs.limit", 1, Some(1_000)),
+    r("dataforseo.labs.max_position", 1, Some(u32::MAX as i64)),
+    r(
+        "dataforseo.labs.relevant_pages_max",
+        1,
+        Some(u32::MAX as i64),
+    ),
+    r("dataforseo.backlinks.new_lost_days", 7, Some(365)),
+    r("dataforseo.serp.depth", 10, Some(200)),
+    r(
+        "dataforseo.serp.location_override",
+        1,
+        Some(u32::MAX as i64),
+    ),
+    r("dataforseo.serp.keywords_per_page", 1, Some(20)),
+    r("dataforseo.llm.max_pages", 100, Some(10_000)),
+    r("dataforseo.llm.top_n", 1, Some(500)),
+    r("dataforseo.llm.results_per_keyword", 1, Some(100)),
     r("rendering.tabs", 1, Some(64)),
     r("rendering.restart_after_pages", 1, Some(1 << 30)),
     r("rendering.restart_memory_mb", 64, Some(1 << 20)),
@@ -942,6 +980,9 @@ impl CrawlConfig {
         }
         // 08 AI-037, Klärung K4-103 (M4-D02a-N2): Schwellwerte je Frage im Profil.
         for (path, msg) in self.ai.threshold_issues() {
+            bad(rep, path, msg);
+        }
+        for (path, msg) in self.dataforseo.issues() {
             bad(rep, path, msg);
         }
     }

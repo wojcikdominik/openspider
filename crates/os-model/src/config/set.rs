@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use serde_json::{Number, Value};
 
+use crate::config::prepared::is_prepared_key;
 use crate::config::schema::{
     deref, enum_values, has_type, integer_bounds, json_schema, object_properties,
 };
@@ -242,6 +243,11 @@ pub fn settable_keys() -> &'static [String] {
     })
 }
 
+/// Die Schlüssel, die Hilfe, Vorschläge und Listen nennen: alle außer den vorbereiteten (K4-106).
+pub fn offered_keys() -> impl Iterator<Item = &'static String> {
+    settable_keys().iter().filter(|k| !is_prepared_key(k))
+}
+
 fn full_key(key: &str) -> &str {
     SHORT_KEYS
         .iter()
@@ -252,9 +258,12 @@ fn full_key(key: &str) -> &str {
 /// Ähnlichster bekannter Schlüssel (Levenshtein-Abstand ≤ 3; Groß-/Kleinschreibung und `-` gleichgesetzt).
 pub fn suggest_key(key: &str) -> Option<String> {
     let norm = key.trim().to_lowercase().replace('-', "_");
+    if let Some(known) = settable_keys().iter().find(|k| **k == norm) {
+        return Some(known.clone());
+    }
     let short = SHORT_KEYS.iter().map(|(s, _)| (*s).to_string());
     let mut best: Option<(usize, String)> = None;
-    for cand in settable_keys().iter().cloned().chain(short) {
+    for cand in offered_keys().cloned().chain(short) {
         let d = strsim::levenshtein(&norm, &cand);
         if d > MAX_SUGGESTION_DISTANCE {
             continue;
@@ -426,6 +435,8 @@ impl CrawlConfig {
                     children: settable_keys()
                         .iter()
                         .filter(|k| k.starts_with(&prefix))
+                        // Vorbereitete Schlüssel nennt nur, wer ihren Abschnitt selbst angibt.
+                        .filter(|k| is_prepared_key(path) || !is_prepared_key(k))
                         .cloned()
                         .collect(),
                 });

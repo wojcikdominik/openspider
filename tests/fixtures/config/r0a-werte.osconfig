@@ -1,0 +1,119 @@
+# Vorbereitete Schlüssel aus docs/plan/M4.md 4.7.1 (M4-R0a) mit Werten abseits des Standards.
+schema_version = 2
+
+[extraction]
+social = false
+social_images = false
+
+[social]
+image_min_px = 100
+image_recommended_width = 1000
+image_recommended_height = 500
+image_max_bytes = 1048576
+
+[ai.images]
+include_external = true
+
+[link_metrics]
+primary_provider = "ahrefs"
+
+[dataforseo]
+sandbox = true
+
+[dataforseo.market]
+location_code = 2276
+language_code = "de"
+
+[dataforseo.send]
+query_strings = "allowed"
+allowed_params = ["page"]
+allow_operators = true
+
+[dataforseo.tasks]
+max_wait_minutes = 5
+
+[dataforseo.cache]
+labs_max_age_days = 0
+backlinks_max_age_days = 1
+serp_max_age_days = 2
+llm_max_age_days = 3
+reuse_from = "none"
+
+[dataforseo.labs]
+enabled = true
+strategy = "domain"
+domain_max_keywords = 5000
+limit = 1000
+max_position = 10
+min_search_volume = 0
+ignore_synonyms = true
+ai_overview_references = true
+lost_keywords = true
+clickstream = true
+bulk_prefilter = false
+relevant_pages = true
+relevant_pages_max = 50
+crawl_new_urls = true
+
+[dataforseo.labs.scope]
+include_non_indexable = true
+include_non_200 = true
+segment = "Shop"
+max_urls = 1
+
+[dataforseo.backlinks]
+enabled = true
+levels = ["subdomain", "domain"]
+rank_scale = "one_thousand"
+exclude_internal = false
+include_indirect = false
+new_lost = true
+new_lost_days = 365
+lost_min = 0
+lost_more_than_gained = false
+
+[dataforseo.backlinks.scope]
+include_non_indexable = true
+include_non_200 = true
+segment = "Shop"
+max_urls = 2
+
+[dataforseo.serp]
+enabled = true
+device = "mobile"
+depth = 200
+async_ai_overview = false
+mode = "priority"
+location_override = 1003854
+coordinate = "52.52,13.40,10"
+os = "ios"
+se_domain = "google.de"
+keywords_per_page = 20
+ai_mode = true
+
+[dataforseo.serp.scope]
+include_non_indexable = true
+include_non_200 = true
+segment = "Shop"
+max_urls = 3
+
+[dataforseo.llm]
+enabled = true
+domain_metrics = false
+sources_only = true
+page_mentions = true
+max_pages = 10000
+co_cited_pages = true
+keyword_analysis = true
+keyword_source = "list"
+top_n = 500
+results_per_keyword = 100
+competitors = ["competitor.test", "rival.test"]
+topic = "widgets"
+history = true
+
+[dataforseo.llm.scope]
+include_non_indexable = true
+include_non_200 = true
+segment = "Shop"
+max_urls = 4
