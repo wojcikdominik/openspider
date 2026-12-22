@@ -503,3 +503,69 @@ async fn crash_by_sigkill() {
     assert_eq!(mock.decisions().len(), before, "beim Öffnen 0 Requests");
     resume_and_check(&env, &mock, &site, &file).await;
 }
+
+// spec: AI-017
+// spec: AI-020 [M4]
+// spec: OUT-206
+// Drosselung mit einer Stunde Wartezeit, während nur noch die KI-Warteschlange läuft: genau eine Zeile auf stderr mit
+// Anbieter und Uhrzeit, keine auf stdout; das erste SIGINT beendet die Wartezeit sofort (Exit-Code 130, keine
+// Wiederholung, alle Einträge `Pending`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_names_a_pausing_provider_once_and_sigint_ends_the_wait() {
+    use std::io::Read;
+    let mock = Mock::start().await;
+    let env = Env::new();
+    let profile = prepare(&env, &mock);
+    let site = TestSite::start_dir(&repo("tests/fixtures/ai/site"), 0)
+        .await
+        .unwrap();
+    mock.control(
+        "/__mock/scenario",
+        json!({"provider": "openai", "scenario": "429-retry-after-3600", "count": 1}),
+    )
+    .await;
+    let mut child = spawn(&env, &drain_args(&env, &site, &profile));
+    let mut pipe = child.stderr.take().unwrap();
+    let stderr = Arc::new(std::sync::Mutex::new(String::new()));
+    let sink = stderr.clone();
+    let reader = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = pipe.read(&mut buf) {
+            sink.lock()
+                .unwrap()
+                .push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+    });
+    let paused = |text: &str| text.matches("OpenAI pausiert bis ").count();
+    wait_until("Hinweis auf stderr", || paused(&stderr.lock().unwrap()) > 0).await;
+    wait_until("Crawl `Completed`", || {
+        env.crawl_files()
+            .first()
+            .is_some_and(|f| state_of(f).as_deref() == Some("Completed"))
+    })
+    .await;
+    let pid = i32::try_from(child.id()).unwrap();
+    // SAFETY: Signal an einen eigenen Kindprozess.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGINT) }, 0);
+    for _ in 0..3_000 {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    if child.try_wait().unwrap().is_none() {
+        child.kill().unwrap();
+        panic!("Prozess wartet nach SIGINT auf das Ende der Pause");
+    }
+    let out = child.wait_with_output().unwrap();
+    reader.join().unwrap();
+    let text = stderr.lock().unwrap().clone();
+    assert_eq!(out.status.code(), Some(130), "{text}");
+    assert_eq!(paused(&text), 1, "{text}");
+    assert!(text.contains("(Rate-Limit)"), "{text}");
+    assert_eq!(paused(&String::from_utf8_lossy(&out.stdout)), 0);
+    assert_eq!(mock.decisions().len(), 1, "keine Wiederholung");
+    let c = counts(&env.crawl_files()[0]);
+    assert_eq!(c.get("Success"), None, "{c:?}");
+    assert!(c.get("Pending").copied().unwrap_or(0) >= 1, "{c:?}");
+}
