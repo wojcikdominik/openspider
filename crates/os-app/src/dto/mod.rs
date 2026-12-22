@@ -33,6 +33,8 @@ pub mod crawls;
 pub mod detail;
 pub mod error;
 pub mod events;
+/// evnxt-Konto und „An die Cloud senden“ (EV-04, additiv).
+pub mod evnxt;
 pub mod export;
 pub mod mail;
 pub mod mcp;
@@ -59,6 +61,7 @@ pub use crawls::*;
 pub use detail::*;
 pub use error::*;
 pub use events::*;
+pub use evnxt::*;
 pub use export::*;
 pub use mail::*;
 pub use mcp::*;
@@ -447,6 +450,40 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         CrashSendOutcome,
         CrashSendResult,
         CrashFrontendArgs,
+        EvnxtConnectArgs,
+        EvnxtConnectionState,
+        EvnxtAccountDto,
+        EvnxtQuotaDto,
+        EvnxtWebsiteDto,
+        EvnxtStatus,
+        EvnxtDataKind,
+        EvnxtConsentStatus,
+        EvnxtConsentArgs,
+        EvnxtConfirmation,
+        EvnxtNotSendable,
+        EvnxtCandidateDto,
+        EvnxtSendPreview,
+        EvnxtCrawlArgs,
+        EvnxtSendArgs,
+        EvnxtResumeArgs,
+        EvnxtAnswerArgs,
+        EvnxtPhase,
+        EvnxtHaltReason,
+        EvnxtHalt,
+        EvnxtFindingKind,
+        EvnxtFinding,
+        EvnxtSendState,
+        EvnxtSendDto,
+        EvnxtStanding,
+        EvnxtPendingDto,
+        EvnxtUploadDto,
+        EvnxtReportArgs,
+        EvnxtDiscardResult,
+        EvnxtTick,
+        CrawlStartArgs,
+        EvnxtCloudCrawlArgs,
+        EvnxtSettingChange,
+        EvnxtCloudCrawlPreview,
     )
 }
 
@@ -858,4 +895,39 @@ pub const TYPE_NAMES: &[&str] = &[
     "CrashSendOutcome",
     "CrashSendResult",
     "CrashFrontendArgs",
+    // EV-04 (additiv): evnxt-Konto und „An die Cloud senden“.
+    "EvnxtConnectArgs",
+    "EvnxtConnectionState",
+    "EvnxtAccountDto",
+    "EvnxtQuotaDto",
+    "EvnxtWebsiteDto",
+    "EvnxtStatus",
+    "EvnxtDataKind",
+    "EvnxtConsentStatus",
+    "EvnxtConsentArgs",
+    "EvnxtConfirmation",
+    "EvnxtNotSendable",
+    "EvnxtCandidateDto",
+    "EvnxtSendPreview",
+    "EvnxtCrawlArgs",
+    "EvnxtSendArgs",
+    "EvnxtResumeArgs",
+    "EvnxtAnswerArgs",
+    "EvnxtPhase",
+    "EvnxtHaltReason",
+    "EvnxtHalt",
+    "EvnxtFindingKind",
+    "EvnxtFinding",
+    "EvnxtSendState",
+    "EvnxtSendDto",
+    "EvnxtStanding",
+    "EvnxtPendingDto",
+    "EvnxtUploadDto",
+    "EvnxtReportArgs",
+    "EvnxtDiscardResult",
+    "EvnxtTick",
+    "CrawlStartArgs",
+    "EvnxtCloudCrawlArgs",
+    "EvnxtSettingChange",
+    "EvnxtCloudCrawlPreview",
 ];
