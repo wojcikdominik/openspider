@@ -233,11 +233,11 @@ fn mcp(env: &Env, tool: &str) -> (Vec<Value>, String) {
         writeln!(stdin, "{message}").unwrap();
     }
     stdin.flush().unwrap();
-    // Eingabe erst schließen, wenn die letzte Antwort da ist.
+    // Eingabe erst schließen, wenn alle drei Antworten da sind (die Reihenfolge ist frei).
     let mut stdout = String::new();
     let mut reader = BufReader::new(child.stdout.take().unwrap());
     let mut answers: Vec<Value> = Vec::new();
-    while !answers.iter().any(|a| a["id"] == 3) {
+    while answers.iter().filter(|a| a["id"].is_i64()).count() < 3 {
         let mut line = String::new();
         if reader.read_line(&mut line).unwrap() == 0 {
             break;
