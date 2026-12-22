@@ -19,6 +19,7 @@ import type { MenuEntry } from "../../ui/primitives/Menu";
 import { Banner, Button, ContextMenu, Dialog, DialogFooter, ProgressBar, Tree } from "../../ui/primitives";
 import { fileName, recentCrawlTitle, splitPath } from "../../ui/recentCrawl";
 import type { RecentEntry } from "../../ui/menu/contributions/main";
+import { CloudCell, CloudPanel, DeleteNote, useConnected, useSendAction } from "../evnxt";
 import { nativeCrawlDesktop, type CrawlDesktop, type RepairResult } from "./desktop";
 import { clearLegacyRecent, columns, displayCell, openCrawls, permissions, phaseKey, readRecent, sortRows, useCrawlsDialog, type Column } from "./model";
 import "./crawls.css";
@@ -237,7 +238,9 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
     ] }])];
     return () => { for (const off of offs.reverse()) off(); };
   }, [disabled, t]);
-  const actions: MenuEntry[] = (Object.keys(allowed) as (keyof typeof allowed)[]).map(action => ({ id: action, label: t(action === "open" ? "crawls-open-selected" : `crawls-${action}`),
+  const cloud = useConnected();
+  const sendAction = useSendAction(chosen, disabled);
+  const actions: MenuEntry[] = [...(Object.keys(allowed) as (keyof typeof allowed)[]).map(action => ({ id: action, label: t(action === "open" ? "crawls-open-selected" : `crawls-${action}`),
     isDisabled: disabled || !allowed[action], disabledReason: chosen.some(r => r.crawl.phase === "running") ? t("crawls-running") : t("crawls-selection-reason"),
     onAction: () => {
       if (!allowed[action] || disabled) return;
@@ -261,7 +264,7 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
         }
       });
     },
-  }));
+  })), ...sendAction];
   const submitForm = () => attempt(async () => {
     if (!form) return;
     const value = form.value.trim();
@@ -327,10 +330,13 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
             }}>
               <table aria-label={t("crawls-table")}><thead><tr><th><input type="checkbox" aria-label={t("crawls-select-all")} checked={visible.length > 0 && chosen.length === Math.min(visible.length, 1000)} onChange={e => setSelected(e.target.checked ? new Set(visible.slice(0, 1000).map(r => r.crawl.crawlId)) : new Set())} /></th>
                 {columns.map(c => <th key={c} aria-sort={sort.column === c ? sort.dir === "asc" ? "ascending" : "descending" : "none"}><button onClick={() => { setSort({ column: c, dir: sort.column === c && sort.dir === "asc" ? "desc" : "asc" }); setPage(0); }}>{t(`crawls-col-${c}`)}</button></th>)}
+                {/* OUT-228, CLOUD-013: only with a connected evnxt account. */}
+                {cloud && <th>Cloud</th>}
               </tr></thead><tbody>{visible.slice(page * 100, page * 100 + 100).map(row => <tr key={row.crawl.crawlId} aria-selected={selected.has(row.crawl.crawlId)} onDoubleClick={() => !disabled && void attempt(() => requestOpen({ kind: "id", crawlId: row.crawl.crawlId }))}
                 onContextMenu={() => { if (!selected.has(row.crawl.crawlId)) setSelected(new Set([row.crawl.crawlId])); }}>
                 <td><input type="checkbox" aria-label={t("crawls-select", { name: row.crawl.name })} checked={selected.has(row.crawl.crawlId)} onChange={e => toggle(row.crawl.crawlId, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} /></td>
                 {columns.map(c => <td key={c}>{c === "phase" ? t(phaseKey(row)) : c === "locked" ? t(row.locked ? "crawls-yes" : "crawls-no") : displayCell(row, c, fmt)}</td>)}
+                {cloud && <td><CloudCell crawlId={row.crawl.crawlId} /></td>}
               </tr>)}</tbody></table>
             </div>
           </ContextMenu>
@@ -340,6 +346,7 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
         <div className="os-crawls-toolbar">{actions.map(a => <span key={a.id} title={a.isDisabled ? a.disabledReason : undefined}><Button isDisabled={a.isDisabled} onPress={a.onAction}>{a.label}</Button></span>)}</div>
         {chosen.length === 1 && <div className="os-crawls-toolbar"><Button isDisabled={disabled || chosen[0]!.crawl.phase === "running"} onPress={() => void attempt(async () => { const path = chosen[0]!.crawl.file; try { await desktop.check(path); setError({ text: t("crawls-integrity-ok"), kind: "info" }); } catch (e) { const err = toCmdError(e); setError({ text: `${path}: ${textError(e)}`, path: err.messageKey === "err-crawl-corrupt" ? path : undefined }); } })}>{t("crawls-check")}</Button>
           <Button isDisabled={disabled || phase === "running"} onPress={() => void attempt(async () => { await config.set(await desktop.configuration(chosen[0]!.crawl.file)); setError({ text: t("crawls-config-applied"), kind: "info" }); })}>{t("crawls-config")}</Button></div>}
+        {chosen.length === 1 && <CloudPanel key={chosen[0]!.crawl.crawlId} row={chosen[0]!} />}
         {recent.length > 0 && <nav aria-label={t("crawls-recent")}><h3>{t("crawls-recent")}</h3><ul className="os-crawls-recent">{recent.map(entry => {
           const { path } = entry;
           const title = recentTitle(entry);
@@ -363,6 +370,7 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
       startOp(await crawls.delete({ ids: deletion.map(r => r.crawl.crawlId) })); setDeletion(null);
     })} />}>
       <p>{t("crawls-delete-confirm", { count: deletion?.length ?? 0, bytes: fmt.bytes(deletion?.reduce((n, r) => n + r.crawl.fileBytes, 0) ?? 0) })}</p>
+      {deletion && <DeleteNote rows={deletion} />}
     </Dialog>
     <Dialog title={t(`crawls-${form?.kind ?? "rename"}`)} isOpen={!!form} onOpenChange={v => !v && setForm(null)} footer={<DialogFooter okLabel={t("crawls-apply")} cancelLabel={t("ui-dialog-cancel")} okDisabled={disabled || (!form?.value.trim() && form?.kind !== "move")} onOk={submitForm} onCancel={() => setForm(null)} />}>
       {form?.error && <Banner kind="error">{form.error}</Banner>}
