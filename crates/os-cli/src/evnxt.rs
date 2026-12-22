@@ -24,8 +24,9 @@ use os_sched::history::{EvnxtRun, EvnxtRunState};
 use os_sched::tasks::model::EvnxtConsent;
 use os_store::paths::AppPaths;
 use os_store::registry::evnxt::{crawl_config, EvnxtJournal, JournalEntry, SendWish, UploadFacts};
-use os_store::share::{crawled_with_login, KnownSecret, NotSendable};
+use os_store::share::{crawled_with_login, Finding, FindingKind, KnownSecret, NotSendable};
 use serde_json::{json, Value};
+use tokio::sync::Notify;
 
 use crate::args::RunArgs;
 use crate::exit::CliError;
@@ -169,10 +170,17 @@ impl Problem {
 
 impl From<SendError> for Problem {
     fn from(e: SendError) -> Self {
+        Self::asked(e, &[])
+    }
+}
+
+impl Problem {
+    /// `questions` sind die Funde, zu denen der Ablauf eine Bestätigung wollte.
+    fn asked(e: SendError, questions: &[Finding]) -> Self {
         let mut message = e.to_string();
         match &e {
             SendError::ConfirmationMissing(missing) => {
-                let reasons: Vec<&str> = missing.iter().map(|c| reason(*c)).collect();
+                let reasons: Vec<String> = missing.iter().map(|c| reason(*c, questions)).collect();
                 message = format!(
                     "Bestätigung fehlt: {}. Zum Bestätigen --accept-publish-warning angeben",
                     reasons.join("; ")
@@ -191,14 +199,30 @@ impl From<SendError> for Problem {
     }
 }
 
-fn reason(confirmation: Confirmation) -> &'static str {
+/// Grund einer fehlenden Bestätigung; eigene Header nennt er mit Namen, nie mit Wert.
+fn reason(confirmation: Confirmation, questions: &[Finding]) -> String {
+    let headers: BTreeSet<&str> = questions
+        .iter()
+        .filter_map(|f| match &f.kind {
+            FindingKind::OwnHeader { name } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
     match confirmation {
+        Confirmation::OwnHeaders => {
+            let names: Vec<&str> = headers.into_iter().collect();
+            return format!(
+                "im Quelltext steht der Wert eines eigenen Request-Headers ({})",
+                names.join(", ")
+            );
+        }
         Confirmation::Login => {
             "der Crawl lief mit Anmeldung, der Quelltext kann nicht öffentliche Inhalte enthalten"
         }
         Confirmation::PrivateAddress => "die Start-URL hat eine private oder lokale Adresse",
         Confirmation::SiteCookies => "im Quelltext steht ein Cookie-Wert der Website",
     }
+    .into()
 }
 
 /// Konto und Website, an die gesendet wird.
@@ -303,7 +327,7 @@ pub(crate) async fn prepare(
         .map_err(|p| CliError::usage(prepared.clean(&format!("evnxt: {}", p.message))))?;
     prepared.target = Some(target);
     if let Source::Spider { start_url } = &plan.source {
-        let missing: Vec<&str> = [
+        let missing: Vec<String> = [
             (crawled_with_login(&plan.config), Confirmation::Login),
             (
                 rules::is_private_address(start_url),
@@ -311,7 +335,7 @@ pub(crate) async fn prepare(
             ),
         ]
         .into_iter()
-        .filter_map(|(needed, c)| needed.then_some(reason(c)))
+        .filter_map(|(needed, c)| needed.then(|| reason(c, &[])))
         .collect();
         if !missing.is_empty() && !prepared.request.accept_publish_warning {
             rep.info(format!(
@@ -416,15 +440,17 @@ impl Prepared {
     ) -> EvnxtRun {
         rep.evnxt(json!({"website": self.clean(&self.request.website), "state": "sending"}));
         rep.phase("send");
-        let progress = Progress::new(rep.clone());
-        let control = Control::new(move |status| progress.show(status));
+        let progress = Arc::new(Progress::new(rep.clone()));
+        let shown = progress.clone();
+        let control = Control::new(move |status| shown.show(status));
         // Auf dem Heap: Der Ablauf ist groß, und Hauptthreads haben unter Windows nur 1 MB Stapel.
-        let mut work = Box::pin(self.attempt(crawl, secrets, paths, rep, &control));
-        let result = tokio::select! {
-            result = &mut work => result,
-            () = interrupted(signals) => {
-                control.cancel();
-                work.await
+        let mut work = Box::pin(self.attempt(crawl, secrets, paths, &progress, &control));
+        let result = loop {
+            tokio::select! {
+                result = &mut work => break result,
+                () = interrupted(signals), if !control.is_cancelled() => control.cancel(),
+                // Ohne Bedienung gilt eine Rückfrage als Nein; die Funde nennt danach die Meldung.
+                () = progress.asked.notified() => control.answer(false),
             }
         };
         let run = self.report(result);
@@ -439,7 +465,7 @@ impl Prepared {
         crawl: &Path,
         secrets: &Arc<dyn SecretStore>,
         paths: &AppPaths,
-        rep: &Reporter,
+        progress: &Progress,
         control: &Control,
     ) -> Result<SendOutcome, Problem> {
         let facts = inspect(crawl).await?.facts;
@@ -479,7 +505,15 @@ impl Prepared {
             },
         };
         let error = match self
-            .transfer(crawl, &facts, target, secrets, paths, rep, control)
+            .transfer(
+                crawl,
+                &facts,
+                target,
+                secrets,
+                paths,
+                &progress.rep,
+                control,
+            )
             .await
         {
             Ok(outcome) => {
@@ -505,7 +539,7 @@ impl Prepared {
             Some(wish) => self.keep_wish(&wish, Some(target)),
             None => self.drop_wish(&id, Some(target)),
         }
-        Err(error.into())
+        Err(Problem::asked(error, &progress.questions()))
     }
 
     /// Holt nach, was vor dem Crawl nicht zu prüfen war; wartet dafür wie das Senden selbst.
@@ -547,6 +581,7 @@ impl Prepared {
                 Confirmation::Login,
                 Confirmation::PrivateAddress,
                 Confirmation::SiteCookies,
+                Confirmation::OwnHeaders,
             ]
             .into()
         } else {
@@ -558,8 +593,8 @@ impl Prepared {
             website_id: target.website.id.clone(),
             secrets: known,
             confirmed,
-            // Ohne Bedienung gilt eine Rückfrage als Nein.
-            ask_about_cookies: false,
+            // Die Antwort ist immer Nein (`send`); gefragt wird nur, um die Fundstellen zu erfahren.
+            ask_about_cookies: true,
             consent: target.consent,
             wait_if_busy: false,
             max_halt: Some(MAX_HALT),
@@ -920,6 +955,9 @@ fn values(raw: &str) -> Vec<String> {
 struct Progress {
     rep: Arc<Reporter>,
     last: Mutex<Option<(Shown, Instant)>>,
+    questions: Mutex<Vec<Finding>>,
+    /// Eine Rückfrage wartet auf Antwort.
+    asked: Notify,
 }
 
 /// Was eine neue Zeile sofort auslöst; Bytes allein warten auf den Abstand.
@@ -930,10 +968,22 @@ impl Progress {
         Self {
             rep,
             last: Mutex::new(None),
+            questions: Mutex::default(),
+            asked: Notify::new(),
         }
     }
 
+    fn questions(&self) -> Vec<Finding> {
+        let questions = self.questions.lock().unwrap_or_else(|p| p.into_inner());
+        questions.clone()
+    }
+
     fn show(&self, status: &SendStatus) {
+        if !status.question.is_empty() {
+            *self.questions.lock().unwrap_or_else(|p| p.into_inner()) = status.question.clone();
+            self.asked.notify_one();
+            return;
+        }
         let shown = (
             status.phase,
             status.halted.map(|h| h.reason),

@@ -177,6 +177,8 @@ pub enum EvnxtConfirmation {
     PrivateAddress,
     /// Cookie-Wert der Website im Quelltext (erst nach dem Bau der Kopie bekannt).
     SiteCookies,
+    /// Wert eines eigenen, harmlosen Request-Headers im Quelltext (erst nach dem Bau der Kopie bekannt).
+    OwnHeaders,
 }
 
 /// Warum ein Crawl nicht sendbar ist.
@@ -373,6 +375,8 @@ pub enum EvnxtFindingKind {
     Secret,
     /// Cookie-Wert der Website.
     SiteCookie,
+    /// Wert eines eigenen Request-Headers; `label` nennt den Header.
+    OwnHeader,
 }
 
 /// Fundstelle; nie der Wert.
@@ -382,7 +386,7 @@ pub enum EvnxtFindingKind {
 pub struct EvnxtFinding {
     /// Art.
     pub kind: EvnxtFindingKind,
-    /// Herkunft des Geheimnisses (Name der Integration bzw. des Profils).
+    /// Herkunft: Name der Integration bzw. des Profils, bei `ownHeader` der Name des Headers.
     pub label: Option<String>,
     /// Tabelle.
     pub table: String,
@@ -431,7 +435,7 @@ pub struct EvnxtSendDto {
     pub halted: Option<EvnxtHalt>,
     /// Wartet auf eine andere Übertragung des Kontos oder eine belegte Crawl-Datei.
     pub waiting: bool,
-    /// Offene Rückfrage zu Cookie-Werten im Quelltext (`evnxt.answer`); leer = keine.
+    /// Offene Rückfrage zu Cookie- und Header-Werten im Quelltext (`evnxt.answer` gilt für alle); leer = keine.
     pub question: Vec<EvnxtFinding>,
     /// Fehler bei `failed` und `halted`.
     pub error: Option<CmdError>,

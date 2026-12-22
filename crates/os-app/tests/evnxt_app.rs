@@ -632,6 +632,44 @@ async fn the_cookie_question_waits_blocks_a_second_send_and_a_no_cancels() {
     assert_eq!(f.ended(&crawl).await["state"], "sent");
 }
 
+// spec: CLOUD-011
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_harmless_own_header_in_the_source_is_asked_about_by_name() {
+    let f = Fixture::connected().await;
+    let crawl = Crawl::with_config(
+        &f.app.config().paths.crawls,
+        1,
+        "https://example.org/",
+        |config| {
+            config.http.headers.push(os_model::HeaderEntry {
+                name: "X-Env".into(),
+                value: "staging1".into(),
+                host: None,
+            })
+        },
+    );
+    crawl.set_html(&format!("<p>staging1{}</p>", flow::noise(3)));
+    f.ok("evnxt.send", f.order(&crawl)).await;
+    let asked = f
+        .when(&crawl, |s| {
+            s["state"] != "running" || !s["question"].as_array().unwrap().is_empty()
+        })
+        .await;
+    let finding = &asked["question"][0];
+    assert_eq!(
+        (&finding["kind"], &finding["label"]),
+        (&json!("ownHeader"), &json!("X-Env")),
+        "{asked}"
+    );
+    assert!(!asked.to_string().contains("staging1"));
+    f.ok(
+        "evnxt.answer",
+        json!({"crawlId": crawl.id.to_string(), "send": true}),
+    )
+    .await;
+    assert_eq!(f.ended(&crawl).await["state"], "sent");
+}
+
 // spec: CLOUD-013
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn deleting_the_crawl_while_it_is_sent_removes_its_history() {

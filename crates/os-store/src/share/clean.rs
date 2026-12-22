@@ -206,8 +206,10 @@ pub(super) fn meta_cleared(key: &str) -> bool {
 pub(super) struct Origin {
     /// Der Crawl lief mit Anmeldung.
     pub(super) with_login: bool,
-    /// Werte der eigenen Request-Header.
+    /// Werte eigener Request-Header, die Zugangsdaten tragen; ein Fund verweigert das Senden.
     pub(super) header_secrets: Vec<KnownSecret>,
+    /// Werte der übrigen eigenen Request-Header, benannt nach dem Header; ein Fund ist ein Hinweis.
+    pub(super) plain_headers: Vec<KnownSecret>,
 }
 
 /// Konfiguration der Kopie: Übernommen wird nur, was CLOUD-011 nennt; alles andere steht auf dem Standardwert.
@@ -255,9 +257,11 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
     let config =
         CrawlConfig::from_toml_str(&meta::raw_config(conn)?.ok_or(ShareError::ConfigUnreadable)?)
             .map_err(|_| ShareError::ConfigUnreadable)?;
+    let (header_secrets, plain_headers) = own_headers(&config);
     let origin = Origin {
         with_login: crawled_with_login(&config),
-        header_secrets: header_secrets(&config),
+        header_secrets,
+        plain_headers,
     };
     collect_cookies(conn, cookies)?;
 
@@ -398,20 +402,50 @@ pub(super) fn unlisted_header_sql() -> String {
     )
 }
 
-/// Werte der eigenen Request-Header; bei `Authorization: <Schema> <Token>` auch das Token allein.
-fn header_secrets(config: &CrawlConfig) -> Vec<KnownSecret> {
-    let mut secrets = Vec::new();
+/// Werte der eigenen Request-Header: zuerst die mit Zugangsdaten, bei `Authorization: <Schema> <Token>` auch das Token
+/// allein, dann die übrigen.
+fn own_headers(config: &CrawlConfig) -> (Vec<KnownSecret>, Vec<KnownSecret>) {
+    let (mut secrets, mut plain) = (Vec::new(), Vec::new());
     for header in &config.http.headers {
-        let label = format!("Request-Header {}", header.name);
         let value = header.value.trim();
+        let token = value.split_once(' ').and_then(|(scheme, token)| {
+            ["bearer", "basic", "token"]
+                .contains(&scheme.to_ascii_lowercase().as_str())
+                .then(|| token.trim())
+        });
+        if token.is_none() && !carries_credentials(&header.name, value) {
+            plain.push(KnownSecret::new(header.name.as_str(), value));
+            continue;
+        }
+        let label = format!("Request-Header {}", header.name);
         secrets.push(KnownSecret::new(label.as_str(), value));
-        if let Some((scheme, token)) = value.split_once(' ') {
-            if ["bearer", "basic", "token"].contains(&scheme.to_ascii_lowercase().as_str()) {
-                secrets.push(KnownSecret::new(label, token.trim()));
-            }
+        if let Some(token) = token {
+            secrets.push(KnownSecret::new(label, token));
         }
     }
-    secrets
+    (secrets, plain)
+}
+
+/// Ob ein eigener Request-Header nach Namen oder Form Zugangsdaten trägt (CLOUD-011, „Eigene Request-Header“).
+fn carries_credentials(name: &str, value: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    // `auth` deckt `Authorization` und `Proxy-Authorization` ab.
+    let by_name = name == "cookie"
+        || [
+            "key",
+            "token",
+            "secret",
+            "auth",
+            "pass",
+            "session",
+            "signature",
+        ]
+        .iter()
+        .any(|part| name.contains(part));
+    by_name
+        || (value.chars().count() >= 16
+            && value.chars().any(char::is_alphabetic)
+            && value.chars().any(|c| c.is_ascii_digit()))
 }
 
 /// Cookie-Werte ab 16 Zeichen mit Buchstaben und Ziffern, ohne Doppelte, in eine eigene Datei: Der Nachweis läuft erst nach
@@ -433,4 +467,39 @@ fn collect_cookies(conn: &Connection, path: &Path) -> Result<(), ShareError> {
          DETACH DATABASE found;",
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: CLOUD-011
+    #[test]
+    fn own_headers_carry_credentials_by_name_or_by_form() {
+        for (name, value) in [
+            ("Authorization", "kurz"),
+            ("proxy-authorization", "kurz"),
+            ("COOKIE", "a=b"),
+            ("X-Api-Key", "staging1"),
+            ("X-CSRF-Token", "staging1"),
+            ("Client-Secret", "staging1"),
+            ("X-Auth-User", "staging1"),
+            ("X-Password", "staging1"),
+            ("X-Session-Id", "staging1"),
+            ("X-Hub-Signature", "staging1"),
+            ("X-Env", "abcdefghijklmno1"),
+        ] {
+            assert!(carries_credentials(name, value), "{name}: {value}");
+        }
+        for (name, value) in [
+            ("X-Env", "staging1"),
+            ("X-Env", "abcdefghijklmn1"),
+            ("X-Env", "abcdefghijklmnopqrstuvwxyz"),
+            ("X-Env", "1234567890123456"),
+            ("X-Cookie-Banner", "disabled"),
+            ("Accept", "text/html"),
+        ] {
+            assert!(!carries_credentials(name, value), "{name}: {value}");
+        }
+    }
 }

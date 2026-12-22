@@ -1159,6 +1159,64 @@ fn values_of_own_request_headers_are_searched_without_the_caller() {
     assert!(findings[0].to_string().contains("Authorization"));
 }
 
+// spec: CLOUD-011
+#[test]
+fn harmless_own_headers_need_confirmation_instead_of_refusing() {
+    let dir = tempfile::tempdir().unwrap();
+    let header = |name: &str, value: &str| HeaderEntry {
+        name: name.into(),
+        value: value.into(),
+        host: None,
+    };
+    let html: &[u8] = b"<body class='staging1'>env=staging1</body>";
+    // Auch mit Anmeldung nur ein Hinweis; anders als bei Cookies hängt das nicht am Crawl.
+    for login in [false, true] {
+        let mut config = stored();
+        config.http.headers = vec![header("X-Env", "staging1")];
+        if login {
+            config.auth.form = vec![FormLogin::default()];
+        }
+        let path = crawl(dir.path(), &format!("{login}.ospider"), config);
+        assert!(build(&path, &[]).unwrap().needs_confirmation.is_empty());
+        set_html(&Connection::open(&path).unwrap(), html);
+        let copy = build(&path, &[]).unwrap();
+        assert_eq!(places(&copy.needs_confirmation), [("page_html", "body", 1)]);
+        let kind = FindingKind::OwnHeader {
+            name: "X-Env".into(),
+        };
+        assert_eq!(copy.needs_confirmation[0].kind, kind);
+        let shown = format!(
+            "{} {:?}",
+            copy.needs_confirmation[0], copy.needs_confirmation
+        );
+        assert!(
+            shown.contains("X-Env") && !shown.contains("staging1"),
+            "{shown}"
+        );
+        // Die Header selbst gehen nie mit.
+        let result = built(&path);
+        assert!(!strings(&result.conn(), "SELECT osconfig FROM q_config")[0].contains("X-Env"));
+    }
+    // Derselbe Wert unter einem Namen für Zugangsdaten verweigert, auch neben einem harmlosen Header.
+    let mut config = stored();
+    config.http.headers = vec![header("X-Env", "staging1"), header("X-Api-Key", "staging1")];
+    let path = crawl(dir.path(), "name.ospider", config);
+    set_html(&Connection::open(&path).unwrap(), html);
+    let findings = refused(build(&path, &[]));
+    assert!(findings
+        .iter()
+        .any(|f| matches!(&f.kind, FindingKind::Secret { label } if label.contains("X-Api-Key"))));
+    // Ebenso ein Wert, der wie ein Token aussieht.
+    let mut config = stored();
+    config.http.headers = vec![header("X-Env", "a1b2c3d4e5f6a7b8")];
+    let path = crawl(dir.path(), "form.ospider", config);
+    set_html(&Connection::open(&path).unwrap(), b"a1b2c3d4e5f6a7b8");
+    assert_eq!(
+        places(&refused(build(&path, &[]))),
+        [("page_html", "body", 1)]
+    );
+}
+
 fn with_cookie(path: &Path, value: &str) {
     Connection::open(path)
         .unwrap()

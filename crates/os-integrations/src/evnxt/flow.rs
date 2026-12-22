@@ -101,7 +101,7 @@ pub struct SendOrder {
     pub secrets: Vec<KnownSecret>,
     /// Gegebene Bestätigungen.
     pub confirmed: BTreeSet<Confirmation>,
-    /// Fehlt nach dem Bau die Bestätigung zu Cookie-Werten: über `SendStatus::question` fragen statt abzulehnen.
+    /// Fehlt nach dem Bau die Bestätigung zu Cookie-Werten oder Werten eigener Header: über `SendStatus::question` fragen statt abzulehnen.
     pub ask_about_cookies: bool,
     /// Einwilligung.
     pub consent: ConsentSource,
@@ -284,7 +284,7 @@ impl Evnxt {
                 });
             }
         }
-        self.confirm_cookies(&order, &copy, control).await?;
+        self.confirm_findings(&order, &copy, control).await?;
 
         control.phase(Phase::Announce);
         if let Some(entry) = run.existing(&website, &copy.content_sha256).await? {
@@ -632,25 +632,32 @@ impl Evnxt {
         }
     }
 
-    async fn confirm_cookies(
+    /// Holt die Bestätigungen ein, die erst die fertige Kopie verlangt: Cookies der Website, harmlose eigene Header.
+    async fn confirm_findings(
         &self,
         order: &SendOrder,
         copy: &PreparedCopy,
         control: &Control,
     ) -> Result<(), SendError> {
-        if copy.needs_confirmation.is_empty()
-            || order.confirmed.contains(&Confirmation::SiteCookies)
-        {
+        let open: Vec<_> = copy
+            .needs_confirmation
+            .iter()
+            .filter(|f| rules::confirmation_for(f).is_none_or(|c| !order.confirmed.contains(&c)))
+            .cloned()
+            .collect();
+        if open.is_empty() {
             return Ok(());
         }
-        let missing = || SendError::ConfirmationMissing(vec![Confirmation::SiteCookies]);
+        let missing = || {
+            SendError::ConfirmationMissing(rules::confirmations_for(&open).into_iter().collect())
+        };
         if !order.ask_about_cookies {
             return Err(missing());
         }
         tokio::select! {
             biased;
             () = control.cancelled() => Err(SendError::Cancelled),
-            yes = control.ask(copy.needs_confirmation.clone()) => yes.then_some(()).ok_or_else(missing),
+            yes = control.ask(open.clone()) => yes.then_some(()).ok_or_else(missing),
         }
     }
 

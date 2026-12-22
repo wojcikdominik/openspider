@@ -10,7 +10,7 @@ export type EvnxtFinding = {
  */
 kind: EvnxtFindingKind, 
 /**
- * Herkunft des Geheimnisses (Name der Integration bzw. des Profils).
+ * Herkunft: Name der Integration bzw. des Profils, bei `ownHeader` der Name des Headers.
  */
 label?: string | null, 
 /**
