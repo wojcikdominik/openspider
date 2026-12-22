@@ -1226,7 +1226,7 @@ async fn watching_asks_every_thirty_seconds_until_the_end_state() {
         ]
     );
     // Zwischen zwei Abfragen liegen mindestens 30 s, schon ab dem Abschluss.
-    let times = times.lock().unwrap();
+    let times = times.lock().unwrap().clone();
     assert_eq!(times[0].1, 0, "nicht sofort nach dem Senden");
     for pair in times.windows(2) {
         assert!(pair[1].1 - pair[0].1 <= 1);
