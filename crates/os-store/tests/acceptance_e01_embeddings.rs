@@ -70,7 +70,7 @@ fn row<'a>(url_id: i64, input_hash: &'a str, vector: &'a [f32]) -> NewEmbedding<
 /// Bitmuster je URL für genau eine Herkunft.
 fn stored(file: &CrawlFile, source: &EmbeddingSource) -> BTreeMap<i64, Vec<u32>> {
     let mut out = BTreeMap::new();
-    for_each(file.conn(), &source.prompt_id, |r| {
+    for_each(file.conn(), source, |r| {
         let same = r.prompt_version == source.prompt_version
             && r.provider == source.provider
             && r.model == source.model
