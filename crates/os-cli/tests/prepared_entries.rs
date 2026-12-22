@@ -102,6 +102,8 @@ async fn a_crawl_with_every_prepared_key_set_leaves_the_new_tables_empty() {
             "dfs_serp_results",
             "dfs_tasks",
             "semantic_pairs",
+            "semantic_results",
+            "semantic_runs",
             "social_images",
             "social_tags",
         ] {

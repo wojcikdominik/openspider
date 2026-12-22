@@ -209,6 +209,20 @@ pub fn input_hashes(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Fingerabdruck der Vektoren dieser Herkunft: SHA-256 (hex) über URL und Text-Hash je Vektor. Er ändert sich, sobald ein Vektor
+/// dazukommt, wegfällt oder aus einem anderen Text stammt.
+pub fn inputs_fingerprint(
+    conn: &Connection,
+    source: &EmbeddingSource,
+) -> Result<String, StoreError> {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for (url_id, hash) in input_hashes(conn, source)? {
+        hasher.update(format!("{url_id} {hash}\n"));
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
 /// Alle Sätze der Datei mit Zahl ihrer Vektoren, sortiert nach Kennung, Stand, Anbieter, Modell, Dimension (INTEG-188).
 pub fn sets(conn: &Connection) -> Result<Vec<StoredSet>, StoreError> {
     let mut stmt = conn.prepare(

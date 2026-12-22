@@ -8,6 +8,8 @@
 //! Anbieterlauf, Tabs, Filter, Issues und Exporte docken hier an. Der Embedding-Prompt (INTEG-166) fehlt noch, deshalb sind
 //! Modell, Dimension und Stand Eingaben, und der Teilschritt [`run`] der Crawl-Analyse bleibt „nicht anwendbar“.
 //!
+//! [`stored`] legt Ergebnisse in der Crawl-Datei ab und liest sie.
+//!
 //! Ergebnisse sind unabhängig von Threadzahl, URL-Kennungen und Reihenfolge der Vektoren in der Datei.
 //!
 //! STUB(M4-E02): Cluster und Dimensionsreduktion; linfa-clustering, bhtsne und hdbscan (K4-09), UMAP als eigene Umsetzung.
@@ -15,6 +17,7 @@ mod ann;
 mod relevance;
 mod rules;
 mod similarity;
+pub mod stored;
 mod vectors;
 
 use std::collections::{BTreeMap, HashMap};
@@ -66,6 +69,9 @@ pub enum SemanticError {
         min: f64,
         max: f64,
     },
+    /// Gespeicherte Konfiguration nicht lesbar.
+    #[error("semantic_runs.config_json: {0}")]
+    Config(#[from] serde_json::Error),
     /// Abgebrochen; es gibt kein Teilergebnis.
     #[error(transparent)]
     Cancelled(#[from] Cancelled),

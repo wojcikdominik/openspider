@@ -107,6 +107,21 @@ ALTER TABLE ai_suggestions ADD COLUMN decorative INTEGER CHECK(decorative IN (0,
 ALTER TABLE ai_requests ADD COLUMN price_unknown INTEGER NOT NULL DEFAULT 0 CHECK(price_unknown IN (0,1));
 ALTER TABLE ai_embeddings ADD COLUMN input_chars INTEGER CHECK(input_chars >= 0);
 ALTER TABLE ai_embeddings ADD COLUMN truncated INTEGER CHECK(truncated IN (0,1));
+-- semantic_runs: letzte Rechnung je Embedding-Satz (INTEG-188). config_json = EmbeddingsConfig der Rechnung (Schwellen,
+-- Regeln), inputs_hash = Fingerabdruck der verglichenen Vektoren; weicht eines davon heute ab, ist das Ergebnis veraltet.
+CREATE TABLE semantic_runs (
+  prompt_id TEXT PRIMARY KEY, prompt_version TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+  dimensions INTEGER NOT NULL CHECK(dimensions > 0), config_json TEXT NOT NULL CHECK(json_valid(config_json)),
+  inputs_hash TEXT NOT NULL, computed_at TEXT NOT NULL
+) WITHOUT ROWID;
+-- semantic_results: Werte je URL (INTEG-181, INTEG-182); NULL = Teilfunktion aus oder kein Wert. similar_count zählt alle
+-- Partner ab der Schwelle, auch wenn semantic_pairs wegen der Obergrenze je URL weniger enthält.
+CREATE TABLE semantic_results (
+  prompt_id TEXT NOT NULL, url_id INTEGER NOT NULL, closest_id INTEGER, score REAL,
+  similar_count INTEGER CHECK(similar_count >= 0), relevance REAL,
+  low_relevance INTEGER NOT NULL DEFAULT 0 CHECK(low_relevance IN (0,1)),
+  PRIMARY KEY (prompt_id, url_id), CHECK((closest_id IS NULL) = (score IS NULL))
+) WITHOUT ROWID;
 -- semantic_pairs: Paare >= Schwelle, je Richtung eine Zeile, wie near_duplicates
 CREATE TABLE semantic_pairs (
   prompt_id TEXT NOT NULL, url_id INTEGER NOT NULL, other_id INTEGER NOT NULL, score REAL NOT NULL,

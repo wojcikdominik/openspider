@@ -72,6 +72,8 @@ pub const ALL_TABLES: &[&str] = &[
     "sd_issues",
     "sd_items",
     "semantic_pairs",
+    "semantic_results",
+    "semantic_runs",
     "serp_edits",
     "sitemap_entries",
     "sitemap_entry_ext",

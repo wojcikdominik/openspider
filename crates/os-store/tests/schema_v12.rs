@@ -11,7 +11,7 @@ use rusqlite::types::Value;
 use rusqlite::Connection;
 use store_common::*;
 
-const NEW_TABLES: [&str; 10] = [
+const NEW_TABLES: [&str; 12] = [
     "dfs_backlinks",
     "dfs_cache",
     "dfs_cost_log",
@@ -20,6 +20,8 @@ const NEW_TABLES: [&str; 10] = [
     "dfs_serp_results",
     "dfs_tasks",
     "semantic_pairs",
+    "semantic_results",
+    "semantic_runs",
     "social_images",
     "social_tags",
 ];
@@ -289,6 +291,28 @@ const ROWS: &[(&str, Row)] = &[
         ],
     ),
     (
+        "semantic_runs",
+        &[
+            ("prompt_id", "'p'"),
+            ("prompt_version", "'1'"),
+            ("provider", "'mock'"),
+            ("model", "'mock'"),
+            ("dimensions", "2"),
+            ("config_json", "'{}'"),
+            ("inputs_hash", "'h'"),
+            ("computed_at", "'2026'"),
+        ],
+    ),
+    (
+        "semantic_results",
+        &[
+            ("prompt_id", "'p'"),
+            ("url_id", "1"),
+            ("closest_id", "2"),
+            ("score", "0.9"),
+        ],
+    ),
+    (
         "image_instances",
         &[
             ("page_id", "1"),
@@ -474,6 +498,11 @@ const CHECKS: &[(&str, &str, &[&str], &str)] = &[
     ("dfs_cost_log", "cost_microusd", &["0"], "-1"),
     ("dfs_cost_log", "source", &["'api'", "'sandbox'"], "'x'"),
     ("dfs_cost_log", "over_reservation", &["0", "1"], "2"),
+    ("semantic_runs", "dimensions", &["1"], "0"),
+    ("semantic_runs", "config_json", &["'{}'"], "'{'"),
+    ("semantic_results", "similar_count", &["NULL", "0"], "-1"),
+    ("semantic_results", "low_relevance", &["0", "1"], "2"),
+    ("semantic_results", "score", &["-0.5"], "NULL"),
     ("social_images", "size_bytes", &["NULL", "0"], "-1"),
     ("social_images", "width", &["NULL", "0"], "-1"),
     ("social_images", "height", &["NULL", "0"], "-1"),
@@ -562,6 +591,8 @@ fn every_key_rejects_a_duplicate_and_accepts_a_different_row() {
         ("social_tags", PK, ("position", "1")),
         ("social_images", PK, ("url", "'https://site.test/b.png'")),
         ("semantic_pairs", PK, ("other_id", "3")),
+        ("semantic_results", PK, ("url_id", "2")),
+        ("semantic_runs", PK, ("prompt_id", "'q'")),
     ] {
         insert(conn, table, None).unwrap_or_else(|e| panic!("{table}: {e}"));
         assert!(is_constraint(insert(conn, table, None), code), "{table}");
