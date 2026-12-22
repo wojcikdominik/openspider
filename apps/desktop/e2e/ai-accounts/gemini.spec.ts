@@ -61,7 +61,7 @@ test("Dialog API-Zugriff: Gemini als elfter Eintrag, ungültiger Schlüssel, Ver
     const path = "/src/features/integrations/store.ts";
     (await import(/* @vite-ignore */ path)).openApiAccess("ga4");
   });
-  const dialog = page.getByRole("dialog", { name: "API access" });
+  const dialog = page.getByRole("dialog", { name: /^(API access|API-Zugriff)$/ });
   const tabs = dialog.getByRole("tablist", { name: "Integrations" }).getByRole("tab");
   await expect(tabs).toHaveCount(11);
   await expect(tabs.nth(10)).toHaveText("AIGeminiNot connected");
