@@ -274,6 +274,7 @@ async fn recrawling_fetches_a_skipped_image_as_an_image() {
     os_engine::recrawl_urls(fetcher, &path, &[os_model::UrlId(id)], deps)
         .await
         .unwrap();
+    assert_eq!(skipped(&open_ro(&path))[0], "0", "nachgeholt");
     // Derselbe `Accept`-Wert wie bei einem Bild des Crawls.
     let accept = |path: &str| {
         let all = site.requests();

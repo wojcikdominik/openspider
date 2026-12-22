@@ -307,6 +307,8 @@ pub async fn recrawl_urls<F: Fetch>(
         ));
     }
     let handle = CrawlFile::open(file, OpenMode::ReadWrite)?;
+    // CRAWL-156 (Nachtrag Punkt 6): Eine nachgeholte URL zählt als geprüft und nicht mehr als übersprungen.
+    os_store::restrictions::refresh_skips(handle.conn())?;
     mark_analysis_stale(&handle)?;
     Ok(())
 }
@@ -453,6 +455,7 @@ pub fn remove_urls(file: &Path, urls: &[UrlId]) -> Result<(), EngineError> {
         }
         handle.set_meta("change_seq", &seq.to_string())?;
         handle.set_meta("reset_seq", &seq.to_string())?;
+        os_store::restrictions::refresh_skips(conn)?;
         mark_analysis_stale(&handle)?;
         Ok(())
     })();
