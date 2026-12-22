@@ -32,3 +32,6 @@ Nur aus der Spec abgeleitet (05 UI-004, Nachtrag 29.11.2026, K4-89; 08 AI-121, A
 * Nachtrag S45-0 (22.12.2026, 01 CRAWL-153): Dieselben fünf Crawl-Dateien sind auf dieselbe Weise von Schema 10 auf 11
   migriert (`0011_trap_evidence.sql`), sonst unverändert (Vergleich aller Tabellen und Schemaobjekte: nur
   `schema_version`, die leere Tabelle `trap_evidence` und die Sichten `q_trap_evidence`, `q_manifest` und `q_columns`).
+* Nachtrag M4-R0a (22.12.2026, docs/plan/M4.md 4.7.1): Dieselben fünf Crawl-Dateien sind auf dieselbe Weise von Schema 11
+  auf 12 migriert (`0012_bundle_1_2.sql`), sonst unverändert (Vergleich aller Tabellen, Sichten, Indizes und Trigger: nur
+  `schema_version`, zehn leere Tabellen mit ihren Indizes und acht neue Spalten, `NULL` bzw. `price_unknown = 0`).
