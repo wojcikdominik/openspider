@@ -243,7 +243,8 @@ pub struct RunEnv {
     pub redaction: RedactionSettings,
     /// „Bestätigung verlangen ab“ (AI-012).
     pub threshold: MicroUsd,
-    /// Höchstzahl gleichzeitig laufender Requests eines Laufs.
+    /// Obergrenze gleichzeitig laufender Requests eines Laufs über alle Anbieter. Was ein Lauf davon nutzt, bestimmen die
+    /// Einstellungen der Anbieter, an die er sendet ([`RunEnv::workers`], `DecisionRun`).
     pub concurrency: usize,
     /// Zeitstempel der Protokollzeilen und der Besitzerangaben.
     pub clock: Arc<dyn Clock>,
@@ -271,6 +272,14 @@ impl RunEnv {
             providers: &self.provider_states,
             policy: self.policy,
         }
+    }
+
+    /// Gleichzeitige Requests eines Laufs, der nur an `provider` sendet (INTEG-005).
+    pub fn workers(&self, provider: &str) -> usize {
+        self.limits
+            .concurrent_requests(provider)
+            .min(self.concurrency)
+            .max(1)
     }
 
     /// Begrenzung eines Laufs (eigene Instanz je Lauf).
@@ -335,13 +344,13 @@ impl RunEnv {
         let providers = ProviderSetup::from_store(keys, settings);
         let prices = TablePrices::load()?;
         let provider_states = Self::catalog_states(&prices.0, &providers);
+        let limits = LimitsConfig::from_app_settings(settings);
         Ok(Self {
             provider_states,
             defaults: TaskDefaults::bundled().map_err(|e| e.to_string())?,
             task_settings: crate::catalog::choice::settings_from_profile(&config.ai.tasks)
                 .map_err(|e| e.to_string())?,
             policy: RoutingPolicy::default(),
-            limits: LimitsConfig::from_app_settings(settings),
             prices: Arc::new(prices),
             consent,
             switch: PreviewSwitch::from_ai_settings(settings),
@@ -356,13 +365,11 @@ impl RunEnv {
                 .unwrap_or_else(|_| RedactionSettings::off())
             }),
             threshold: settings.confirmation_threshold,
-            concurrency: usize::from(
-                settings
-                    .provider_endpoints
-                    .get("openai")
-                    .map_or(4, |e| e.concurrent_requests)
-                    .max(1),
-            ),
+            concurrency: PROVIDERS
+                .iter()
+                .map(|p| limits.concurrent_requests(p))
+                .sum(),
+            limits,
             providers,
             clock,
             owner_kind,
