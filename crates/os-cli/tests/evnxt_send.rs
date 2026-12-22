@@ -834,7 +834,7 @@ async fn the_value_of_an_own_header_in_the_source_needs_the_confirmation() {
     let mut profile = CrawlConfig::default();
     profile.http.headers = vec![os_model::HeaderEntry {
         name: "X-Env".into(),
-        value: "Basic Site".into(),
+        value: "fixture site".into(),
         host: None,
     }];
     profile.network.resolve = vec![format!("example.org=127.0.0.1:{}", site.port())];
@@ -850,7 +850,7 @@ async fn the_value_of_an_own_header_in_the_source_needs_the_confirmation() {
     let message = evnxt.message.unwrap();
     assert!(message.contains("X-Env"), "{message}");
     assert!(message.contains("--accept-publish-warning"), "{message}");
-    assert!(!message.contains("Basic Site"), "{message}");
+    assert!(!message.contains("fixture site"), "{message}");
     assert_eq!(service.mock.count(Endpoint::Announce), 0);
     assert_eq!(leftovers(tasks.home()), [""; 0]);
 
