@@ -327,6 +327,12 @@ impl QuotaLatch {
         }
     }
 
+    /// Merkt eine Kontoablehnung, die der Adapter am Fehlergrund statt am Status 401 erkennt (Gemini: HTTP 400 mit
+    /// `API_KEY_INVALID`); eine frühere bleibt erhalten.
+    pub(crate) fn reject(&self, rejection: Rejection) {
+        self.state().rejection.get_or_insert(rejection);
+    }
+
     /// Fehler eines nicht gesendeten Eintrags: `Quota exceeded` ohne HTTP-Status (es ging kein Request hinaus).
     pub(crate) fn blocked_failure(&self) -> Option<AttemptFailure> {
         self.stop().map(|stop| {

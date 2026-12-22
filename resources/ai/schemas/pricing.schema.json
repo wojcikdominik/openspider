@@ -96,19 +96,19 @@
           }
         },
         {
-          "$comment": "reasoning_efforts und max_output_tokens nur bei OpenAI (AI-010, Nachtrag).",
+          "$comment": "reasoning_efforts und max_output_tokens nur bei OpenAI (AI-010, Nachtrag) und Gemini (AI-007): deren Modelllisten nennen keine Stufen.",
           "if": {
-            "not": { "properties": { "provider": { "const": "openai" } }, "required": ["provider"] }
+            "not": { "properties": { "provider": { "enum": ["openai", "gemini"] } }, "required": ["provider"] }
           },
           "then": {
             "not": { "anyOf": [{ "required": ["reasoning_efforts"] }, { "required": ["max_output_tokens"] }] }
           }
         },
         {
-          "$comment": "Fähigkeitsangaben führt der Katalog nur für OpenAI und Ollama (AI-010).",
+          "$comment": "Fähigkeitsangaben führt der Katalog für OpenAI und Ollama (AI-010) und für Gemini (AI-007): deren Modelllisten nennen weder Bildeingabe noch strukturierte Ausgabe.",
           "if": {
             "not": {
-              "properties": { "provider": { "enum": ["openai", "ollama"] } },
+              "properties": { "provider": { "enum": ["openai", "ollama", "gemini"] } },
               "required": ["provider"]
             }
           },

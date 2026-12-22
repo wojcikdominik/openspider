@@ -10,6 +10,7 @@ export const PROVIDER_NAME: Record<string, string> = {
   openai: "OpenAI",
   openrouter: "OpenRouter",
   ollama: "Ollama",
+  gemini: "Gemini",
 };
 
 /** Meldungsteil von `Fehler: <Meldung>`. */
