@@ -2078,7 +2078,6 @@ async fn an_empty_website_name_shows_the_domain() {
 }
 
 /// Uhr, bei der jede Wartezeit sofort vergangen ist.
-#[derive(Default)]
 struct JumpingClock(Arc<Mutex<Duration>>);
 
 impl os_model::Clock for JumpingClock {
@@ -2100,12 +2099,15 @@ impl FlowClock for JumpingClock {
 }
 
 /// Setzt einen angemeldeten Upload aus zwei Teilen (`abc`, `abc`) fort, von dem lokal kein Teil als bestätigt gilt.
-async fn resume_against(server: &Server) -> Result<SendOutcome, SendError> {
+async fn resume_against(
+    server: &Server,
+    clock: Arc<Mutex<Duration>>,
+) -> Result<SendOutcome, SendError> {
     let dir = tempfile::tempdir().unwrap();
     let package = dir.path().join("kopie.zst");
     std::fs::write(&package, b"abcabc").unwrap();
     let env = Environment {
-        clock: Arc::new(JumpingClock::default()),
+        clock: Arc::new(JumpingClock(clock)),
         ..Environment::default()
     };
     let evnxt = Evnxt::with_environment(dir.path(), env).unwrap();
@@ -2182,7 +2184,7 @@ async fn received_with_no_confirmed_parts_sends_nothing_again() {
                 name
             }))
         });
-        assert_transferred(resume_against(&server).await, state);
+        assert_transferred(resume_against(&server, Arc::default()).await, state);
         assert_eq!(
             count(&server, "PUT", ""),
             0,
@@ -2199,12 +2201,16 @@ async fn after_the_completion_no_part_follows_even_if_the_answer_was_lost() {
     for lost in [false, true] {
         let done = Arc::new(AtomicUsize::new(0));
         let completions = done.clone();
+        let clock: Arc<Mutex<Duration>> = Arc::default();
+        let time = clock.clone();
         let server = Server::start(move |_, r| {
             if r.target().ends_with("/account") {
                 return Reply::Bytes(real("f1_account"));
             }
             if r.target().ends_with("/complete") {
                 let first = completions.fetch_add(1, Ordering::SeqCst) == 0;
+                // Der Abschluss dauert länger als der Mindestabstand zweier Abfragen (30 s), damit F4 sofort zulässig ist.
+                *time.lock().unwrap() += Duration::from_secs(40);
                 return if lost && first {
                     Reply::Close
                 } else {
@@ -2227,7 +2233,7 @@ async fn after_the_completion_no_part_follows_even_if_the_answer_was_lost() {
                 }}),
             ))
         });
-        assert_transferred(resume_against(&server).await, "received");
+        assert_transferred(resume_against(&server, clock).await, "received");
         assert_eq!(count(&server, "PUT", "/parts/1"), 1, "verloren: {lost}");
         assert_eq!(count(&server, "PUT", "/parts/2"), 1, "verloren: {lost}");
         assert_eq!(count(&server, "POST", "/crawl-uploads"), 0);
