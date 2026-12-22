@@ -244,8 +244,9 @@ pub struct AiAppSettingsDto {
     pub system_prompt: String,
     /// Anbieter-Endpunkte je Anbieterkennung.
     pub provider_endpoints: std::collections::BTreeMap<String, ProviderEndpointDto>,
-    /// Eigene KI-Endpunkte (04 INTEG-161), ohne Schlüssel und geheime Werte; Bearbeitung über `ai.accountsTest`.
-    #[serde(default)]
+    /// Eigene KI-Endpunkte (04 INTEG-161), ohne Schlüssel und geheime Werte; Bearbeitung über `ai.accountsTest`. Fehlt ohne
+    /// eigenen Endpunkt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional = nullable)]
     pub custom_endpoints: Vec<serde_json::Value>,
 }

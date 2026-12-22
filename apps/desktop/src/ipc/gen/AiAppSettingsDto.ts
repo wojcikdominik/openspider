@@ -35,6 +35,7 @@ systemPrompt: string,
  */
 providerEndpoints: { [key in string]: ProviderEndpointDto }, 
 /**
- * Eigene KI-Endpunkte (04 INTEG-161), ohne Schlüssel und geheime Werte; Bearbeitung über `ai.accountsTest`.
+ * Eigene KI-Endpunkte (04 INTEG-161), ohne Schlüssel und geheime Werte; Bearbeitung über `ai.accountsTest`. Fehlt ohne
+ * eigenen Endpunkt.
  */
 customEndpoints?: Array<JsonValue>, };

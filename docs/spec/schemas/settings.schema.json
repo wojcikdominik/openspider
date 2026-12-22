@@ -22,7 +22,6 @@
       "default": {
         "confirmation_threshold": 1000000,
         "count_token_sample": false,
-        "custom_endpoints": [],
         "preview_enabled": true,
         "provider_endpoints": {
           "ollama": {
@@ -202,9 +201,8 @@
           "default": false
         },
         "custom_endpoints": {
-          "description": "Eigene Endpunkte (04 INTEG-161), höchstens fünf.",
+          "description": "Eigene Endpunkte (04 INTEG-161), höchstens fünf. Ohne eigenen Endpunkt fehlt der Schlüssel in der Datei.",
           "type": "array",
-          "default": [],
           "items": {
             "$ref": "#/$defs/CustomEndpoint"
           }
