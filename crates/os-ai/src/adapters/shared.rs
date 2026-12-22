@@ -458,12 +458,18 @@ pub(crate) fn rate_limited(retry_after: Option<Duration>, http_status: u16) -> A
     failure
 }
 
-/// Sonstiger HTTP-Fehler (`Error: <HTTP-Code> <Meldung>`); 429/5xx werden vom Limiter wiederholt.
+/// Sonstiger HTTP-Fehler (`Error: <HTTP-Code> <Meldung>`); 429/5xx werden vom Limiter wiederholt. Eine 3xx-Antwort ist
+/// endgültig und trägt statt des Antworttextes [`crate::http::REDIRECT_MESSAGE`] (INTEG-161).
 pub(crate) fn http_failure(
     http_status: u16,
     message: String,
     retry_after: Option<Duration>,
 ) -> AttemptFailure {
+    let message = if (300..400).contains(&http_status) {
+        crate::http::REDIRECT_MESSAGE.to_string()
+    } else {
+        message
+    };
     let mut failure = AttemptFailure::from(ProviderError::Http {
         status: http_status,
         message,

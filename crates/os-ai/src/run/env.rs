@@ -95,10 +95,7 @@ impl ProviderSetup {
             }
         }
         Self {
-            client: reqwest::Client::builder()
-                .no_proxy()
-                .build()
-                .unwrap_or_default(),
+            client: crate::http::client(),
             keys: found,
             ollama: base_urls.contains_key("ollama"),
             base_urls,

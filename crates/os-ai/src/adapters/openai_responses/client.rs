@@ -368,7 +368,7 @@ impl OpenAiHttp {
                     .unwrap_or("")
                     .to_string()
             });
-            AttemptFailure::from(ProviderError::Http { status, message })
+            crate::adapters::shared::http_failure(status, message, None)
         };
         failure.retry_after = retry_after;
         failure.error_code = log_code;
