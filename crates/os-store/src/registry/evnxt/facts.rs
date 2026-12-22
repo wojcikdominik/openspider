@@ -50,14 +50,35 @@ pub fn upload_facts(
     path: &Path,
     sensitive: &dyn Fn(&str) -> bool,
 ) -> Result<UploadFacts, StoreError> {
+    unchanged(path, |conn| read(path, conn, sensitive))
+}
+
+/// Liest die eingebettete Konfiguration einer Datei beliebiger Schemaversion, etwa für die Basic-Kennwörter und
+/// Anmeldeprofile dieses Crawls (CLOUD-011). Sie kann Geheimnisse enthalten (eigene Request-Header).
+pub fn crawl_config(path: &Path) -> Result<CrawlConfig, StoreError> {
+    unchanged(path, config)
+}
+
+/// Der Text eines Konfigurationsfehlers zitiert die Zeile und kann Geheimnisse enthalten; er wird verworfen.
+fn config(conn: &Connection) -> Result<CrawlConfig, StoreError> {
+    crate::meta::raw_config(conn)?
+        .and_then(|text| CrawlConfig::from_toml_str(&text).ok())
+        .ok_or(StoreError::MissingConfig)
+}
+
+/// Liest, ohne die Datei oder ihre Begleitdateien zu verändern.
+fn unchanged<T>(
+    path: &Path,
+    read: impl Fn(&Connection) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
     let source = open_raw_metadata(path)?;
-    let result = read(path, &source.conn, sensitive);
+    let result = read(&source.conn);
     // Ohne Sperren gilt nur ein fehlerfreies Ergebnis, während dessen niemand geschrieben hat (`MetadataConn`).
     if source.is_locked() || (result.is_ok() && source.still_valid(path)) {
         return result;
     }
     drop(source);
-    read(path, &open_raw_readonly(path)?, sensitive)
+    read(&open_raw_readonly(path)?)
 }
 
 fn read(
@@ -73,10 +94,7 @@ fn read(
             |r| r.get(0),
         )
         .optional()?;
-    // Der Text eines Konfigurationsfehlers zitiert die Zeile und kann Geheimnisse enthalten.
-    let config = crate::meta::raw_config(conn)?
-        .and_then(|text| CrawlConfig::from_toml_str(&text).ok())
-        .ok_or(StoreError::MissingConfig)?;
+    let config = config(conn)?;
     let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, u64>(0));
     let mut sensitive_urls = 0;
     let mut stmt =

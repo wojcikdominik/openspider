@@ -4,6 +4,7 @@ import type { CustomSummaryArgs } from "./CustomSummaryArgs";
 import type { ExportMultiArgs } from "./ExportMultiArgs";
 import type { ScheduleDef } from "./ScheduleDef";
 import type { TaskCrawl } from "./TaskCrawl";
+import type { TaskEvnxt } from "./TaskEvnxt";
 import type { TaskExecution } from "./TaskExecution";
 import type { TaskExport } from "./TaskExport";
 import type { TaskNotify } from "./TaskNotify";
@@ -63,4 +64,8 @@ exportPreset?: string | null,
 /**
  * Konfiguration der benutzerdefinierten Zusammenfassung.
  */
-customSummary?: CustomSummaryArgs | null, };
+customSummary?: CustomSummaryArgs | null, 
+/**
+ * Nach dem Lauf „An die Cloud senden“ (CLOUD-015); fehlt oder `null` = nicht senden.
+ */
+evnxt?: TaskEvnxt | null, };

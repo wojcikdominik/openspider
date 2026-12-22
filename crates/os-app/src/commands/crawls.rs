@@ -86,6 +86,14 @@ pub(super) async fn admin<T: Send + 'static>(
         .await
 }
 
+/// Datei eines Crawls, auch außerhalb des Standardordners; `NotFound`, wenn die Verwaltung ihn nicht (mehr) kennt.
+pub(crate) async fn path_of(app: &App, id: CrawlId) -> Result<PathBuf, CmdError> {
+    admin(app, move |m| {
+        m.get(&id).map(|l| l.path).map_err(|e| store_error(&e))
+    })
+    .await
+}
+
 pub(super) async fn management_guard(app: &App) -> tokio::sync::OwnedMutexGuard<()> {
     app.ext::<ManagementState>().gate.clone().lock_owned().await
 }
