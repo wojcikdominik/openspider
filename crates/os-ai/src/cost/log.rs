@@ -44,6 +44,25 @@ pub enum UsageReport {
     NoResponse,
 }
 
+impl UsageReport {
+    /// Angaben einer erhaltenen Antwort: Nennt der Anbieter weder Eingabe- noch Ausgabe-Tokens, gilt die Antwort als
+    /// „ohne `usage`“ (AI-014: Kosten aus der Schätzung). Die Adapter liefern in dem Fall ein leeres [`Usage`].
+    pub fn of_reply(
+        usage: &Usage,
+        estimated_input_tokens: u64,
+        estimated_output_tokens: u64,
+    ) -> Self {
+        if usage.input_tokens.is_none() && usage.output_tokens.is_none() {
+            Self::Missing {
+                estimated_input_tokens,
+                estimated_output_tokens,
+            }
+        } else {
+            Self::Reported(usage.clone())
+        }
+    }
+}
+
 /// Ergebnis eines Requests nach allen Wiederholungen (eine Zeile mit `Retries = n`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestOutcome {
@@ -205,7 +224,7 @@ pub fn request_record(
 
 /// Protokollzeile mit den Spalten des Nachtrags 24.11.2026, Q00 (AI-014). `rates` sind die lokalen Preissätze der
 /// Ist-Tokens (bei OpenRouter mit Langkontext: [`super::basis::PriceBasis::actual_rates`]). Liegt eine verwertbare
-/// gemeldete Ist-Kostenangabe vor (Antwort mit `usage`), ist sie `Cost (USD)` mit `Price Source = reported`;
+/// gemeldete Ist-Kostenangabe einer Antwort vor (auch ohne Tokenzahlen), ist sie `Cost (USD)` mit `Price Source = reported`;
 /// `Computed Cost` bleibt die lokale Rechnung, und `over_reservation` vergleicht die Reservierung mit dem gemeldeten
 /// Betrag (AI-013, Nachtrag). Sonst gilt die lokale Rechnung, `Computed Cost` = `Cost`.
 pub fn detailed_request_record(
@@ -220,7 +239,9 @@ pub fn detailed_request_record(
         &outcome.usage,
         details.reported_cost.and_then(|r| r.usable()),
     ) {
-        (UsageReport::Reported(_), Some(micro)) => Some(MicroUsd(micro)),
+        (UsageReport::Reported(_) | UsageReport::Missing { .. }, Some(micro)) => {
+            Some(MicroUsd(micro))
+        }
         _ => None,
     };
     let (c, source, mismatch) = match reported {
