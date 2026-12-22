@@ -54,6 +54,7 @@ async function confirm(requests: ConsentRequestView[]) {
 export function ConsentBody({ view }: { view: ConsentView }) {
   const t = useT();
   const pii = view.requests.some((r) => r.piiNotice);
+  const asks = (field: string) => view.requests.some((r) => r.row.key.fields.includes(field));
   return (
     <div className="os-ai-consent" data-ai-consent-dialog>
       <p data-ai-redaction={view.redaction ? "on" : "off"}>{t(view.redaction ? "ai-consent-redaction-on" : "ai-consent-redaction-off")}</p>
@@ -67,6 +68,14 @@ export function ConsentBody({ view }: { view: ConsentView }) {
           </li>
         ))}
       </ul>
+      {asks("image") && (
+        <div role="note" data-ai-consent-images>
+          {view.images && <p>{t("ai-consent-images-count", { images: view.images.count, hosts: view.images.hosts })}</p>}
+          <p>{t("ai-consent-images-transient")}</p>
+          <p>{t("ai-consent-images-not-redacted")}</p>
+          {asks("external_image") && <p data-ai-consent-external>{t("ai-consent-images-external")}</p>}
+        </div>
+      )}
       {pii && <p className="os-hint" role="note" data-ai-pii-notice>{t("ai-consent-pii-notice")}</p>}
     </div>
   );

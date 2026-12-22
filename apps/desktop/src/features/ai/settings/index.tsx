@@ -7,6 +7,7 @@ import { QuestionsSection } from "../questions";
 import { AiSettingsSection } from "./AiSettingsSection";
 import { AI_019_ENABLED } from "./api";
 import { BudgetSetting, PolicySetting } from "./PolicyBudget";
+import { ExternalImagesSetting } from "./ExternalImages";
 import { StoreInputsSetting } from "./StoreInputs";
 import { SuggestionOptions } from "./SuggestionOptions";
 import { TaskTable } from "./TaskTable";
@@ -29,6 +30,7 @@ function AiConfig() {
       {AI_019_ENABLED && <PolicySetting />}
       <BudgetSetting />
       <StoreInputsSetting />
+      <ExternalImagesSetting />
       <SuggestionOptions />
       {/* M4-D06 (additiv, E3): Fragenbibliothek und Fragen-Editor (08 AI-030, AI-031). */}
       <QuestionsSection />

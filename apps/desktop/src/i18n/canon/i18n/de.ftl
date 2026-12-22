@@ -574,4 +574,5 @@ column-x-robots-tag = X-Robots-Tag
 
 ## Hinweise an Statuszellen (08 AI-020, Nachtrag 28.11.2026, K4-38): Hinweis-IDs aus den Spaltenangaben des Kerns
 status-hint-output-limit-reached = Ausgabegrenze erreicht – max_tokens erhöhen oder Reasoning-Stufe senken (KI › Modellwahl)
+status-hint-image-unavailable = Bild war beim KI-Lauf nicht abrufbar – Grund in der Spalte „Status Detail“; ein neuer KI-Lauf versucht es wieder
 status-hint-input-unavailable = Für diese Frage fehlen gespeicherte Seiteninhalte – Seiten erneut crawlen

@@ -117,3 +117,8 @@ ai-sugg-options-rule-format = Platzhalter, Zeilenumbrüche und Anführungszeiche
 ai-sugg-options-rule-language = Sprache gleich Seitensprache
 ai-sugg-options-rule-style = Stil- und Markenregeln
 ai-sugg-options-rule-fixed = Die Prüfung der Pixelbreite lässt sich nicht abschalten.
+
+## Bilder für KI-Läufe (AI-026)
+ai-external-images-title = Bilder für KI-Läufe
+ai-external-images-label = Externe Bilder einbeziehen
+ai-external-images-hint = Bildfragen laden nur Bilder der eigenen Website kurz neu. Ist die Option an, werden auch Bilder fremder Hosts geladen und an den KI-Anbieter gesendet, sofern der Crawl sie mit Status 200 geprüft hat.

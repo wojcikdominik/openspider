@@ -24,3 +24,7 @@ ai-estimate-confirm-hint = Die erwarteten Kosten liegen über der Bestätigungss
 ai-estimate-halted = Eine Antwort hat ihre Reservierung überschritten. Bezahlte Anfragen starten erst wieder, wenn ein Budget erhöht wird.
 ai-estimate-start = Starten
 ai-estimate-cancel = Abbrechen
+
+## Bilder (AI-012, AI-026)
+ai-estimate-images = Bilder werden neu geladen: { $images } von { $hosts } Hosts, etwa { $size } MB
+ai-estimate-images-rough = Bild-Tokens grob geschätzt

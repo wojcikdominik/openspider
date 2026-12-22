@@ -167,6 +167,8 @@ export interface CostEstimateView {
   budget: { budgetMicroUsd: number | null; consumedMicroUsd: number; remainingMicroUsd: number | null; warning: boolean; halted: boolean };
   thresholdMicroUsd: number;
   confirmationRequired: boolean;
+  /** Bilder, die der Lauf neu lädt (AI-012, Nachtrag 22.12.2026); fehlt ohne Bildfrage. */
+  images?: { count: number; hosts: number; bytes: number; roughTokens: boolean };
 }
 
 export interface ConsentKeyView {
@@ -197,6 +199,8 @@ export interface ConsentView {
   policy: Policy;
   consentedProviders: string[];
   csv: string;
+  /** Bilder und Hosts, von denen sie neu geladen werden (AI-018, Nachtrag 22.12.2026); fehlt ohne Feld `image`. */
+  images?: { count: number; hosts: number };
 }
 
 const as = <T,>(v: JsonValue): T => v as unknown as T;
