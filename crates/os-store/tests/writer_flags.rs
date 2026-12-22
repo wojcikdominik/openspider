@@ -54,6 +54,7 @@ fn sitemap(id: i64, hreflang: Vec<(UrlId, HreflangRow)>) -> SitemapWrite {
     SitemapWrite {
         id: SitemapId(id),
         url: format!("https://site.test/sitemap{id}.xml"),
+        final_url: None,
         url_id: None,
         parent: None,
         kind: SitemapKind::Urlset,
