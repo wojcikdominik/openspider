@@ -71,6 +71,8 @@ pub const FETCH_COLUMNS: &[&str] = &[
     "content_class",
     "http_version",
     "response_time_ms",
+    // Größe der Datei: evnxt bewertet damit Bilder auf eigenen, nicht mitgecrawlten Subdomains.
+    "size_bytes",
     "redirect_url",
     "redirect_target_id",
     "redirect_type",
@@ -87,7 +89,6 @@ pub const FETCH_COLUMNS: &[&str] = &[
 
 /// Spalten von `urls`, deren Wert aus der Antwort selbst stammt; bei fremden Hosts leer.
 pub const CONTENT_COLUMNS: &[&str] = &[
-    "size_bytes",
     "transferred_bytes",
     "total_transferred_bytes",
     "last_modified_raw",
@@ -345,12 +346,21 @@ const INTERNAL_HOST_URLS: &str =
 /// Zeilen, die Inhalte fremder Hosts tragen und deshalb nicht mitgehen: Tabelle und Bedingung. Links und Canonicals sind dabei
 /// die der fremden Seite selbst; Links **auf** fremde Hosts bleiben.
 pub(super) fn foreign_rows() -> Vec<(&'static str, String)> {
-    let mut rows = vec![(
-        "robots_files",
-        "origin NOT IN (SELECT origin FROM urls WHERE is_internal = 1)".to_string(),
-    )];
+    let mut rows = vec![
+        (
+            "robots_files",
+            "origin NOT IN (SELECT origin FROM urls WHERE is_internal = 1)".to_string(),
+        ),
+        // `Content-Length` als reine Zahl bleibt: Daraus bildet `q_urls` die Größe externer Dateien.
+        (
+            "http_headers",
+            format!(
+                "url_id NOT IN {INTERNAL_HOST_URLS} AND NOT (lower(name) = 'content-length' \
+                 AND value <> '' AND value NOT GLOB '*[^0-9]*')"
+            ),
+        ),
+    ];
     for (table, url) in [
-        ("http_headers", "url_id"),
         ("page_html", "url_id"),
         ("canonicals", "url_id"),
         ("links", "source_id"),

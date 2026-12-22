@@ -44,7 +44,7 @@ pub const SCOPE: &str = "evnxt";
 
 /// Version der Bereinigungsregeln; geht in die Inhaltskennung ein (CLOUD-014). Jede Änderung an Positivliste, Header-Liste
 /// oder Konfigurationsregel erhöht sie. 2: keine Inhalte fremder Hosts
-/// (robots.txt, Header, Quelltext, Inhaltsfelder, eigene Links und Canonicals).
+/// (robots.txt, Header außer der Länge, Quelltext, Inhaltsfelder, eigene Links und Canonicals).
 pub const RULES_VERSION: u32 = 2;
 
 /// Seitencache der Arbeitsverbindungen in KiB (negativ = KiB, wie `PRAGMA cache_size`).

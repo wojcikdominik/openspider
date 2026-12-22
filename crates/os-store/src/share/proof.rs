@@ -391,6 +391,31 @@ mod tests {
         assert_eq!(table(&conn), "http_headers");
         conn.execute("DELETE FROM http_headers WHERE url_id = 3", [])
             .unwrap();
+        // Zu fremden Hosts ist genau `Content-Length` mit einer reinen Zahl erlaubt.
+        for (name, value, allowed) in [
+            ("Content-Length", "4711", true),
+            ("content-length", "0", true),
+            ("content-length", "", false),
+            ("content-length", "12a", false),
+            ("content-length", "-1", false),
+            ("content-length", " 12", false),
+            ("content-length", "12\n", false),
+            ("content-length", "1.5", false),
+            ("content-type", "4711", false),
+        ] {
+            conn.execute(
+                "INSERT INTO http_headers VALUES (3, 'response', 0, ?1, ?2)",
+                [name, value],
+            )
+            .unwrap();
+            if allowed {
+                structure(&conn).unwrap();
+            } else {
+                assert_eq!(table(&conn), "http_headers", "{name}: {value:?}");
+            }
+            conn.execute("DELETE FROM http_headers WHERE url_id = 3", [])
+                .unwrap();
+        }
         for (expected, insert) in [
             ("page_html", "INSERT INTO page_html (url_id, body) VALUES (3, x'00')"),
             ("canonicals", "INSERT INTO canonicals VALUES (3, 'html', 0, '/', NULL, NULL, 1)"),

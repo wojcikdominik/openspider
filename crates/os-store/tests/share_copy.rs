@@ -622,6 +622,56 @@ fn an_own_robots_txt_leaves_no_trace_but_its_row() {
     );
 }
 
+// Bild und PDF auf einer eigenen, nicht mitgecrawlten Subdomain: Die Sicht nimmt die Größe beim Bild aus `urls`, beim PDF aus
+// dem Header. Eine Länge, die keine Zahl ist, bleibt zurück.
+// spec: CLOUD-011
+#[test]
+fn sizes_of_files_on_foreign_hosts_stay_correct() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    edit(
+        &path,
+        "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length,
+                           content_class, content_type, status_code, status, size_bytes)
+         VALUES (21, 'https://img.site.test/a.png', 'https://img.site.test/a.png', 'https://img.site.test', 0, 'done', 'link', 0, 27,
+                 'Images', 'image/png', 200, 'OK', 123456),
+                (22, 'https://img.site.test/a.pdf', 'https://img.site.test/a.pdf', 'https://img.site.test', 0, 'done', 'link', 0, 27,
+                 'PDF', 'application/pdf', 200, 'OK', 5),
+                (23, 'https://img.site.test/b.pdf', 'https://img.site.test/b.pdf', 'https://img.site.test', 0, 'done', 'link', 0, 27,
+                 'PDF', 'application/pdf', 200, 'OK', 5);
+         INSERT INTO http_headers VALUES
+           (21, 'response', 0, 'content-length', '123456'), (21, 'response', 1, 'etag', 'mk-fremd-etag-km'),
+           (22, 'response', 0, 'content-length', '7890'), (22, 'request', 0, 'content-length', '1'),
+           (23, 'response', 0, 'content-length', 'mk-fremd-laenge-km');",
+    );
+    let result = built(&path);
+    let conn = result.conn();
+    let sizes = "SELECT url_id || ' ' || content_type || ' ' || size_bytes FROM q_urls WHERE url_id > 20 ORDER BY url_id";
+    assert_eq!(
+        strings(&conn, sizes),
+        [
+            "21 image/png 123456",
+            "22 application/pdf 7890",
+            "23 application/pdf 0"
+        ]
+    );
+    assert_eq!(
+        strings(&conn, sizes),
+        strings(&Connection::open(&path).unwrap(), sizes)
+    );
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT url_id || ' ' || direction || ' ' || name || ' ' || value FROM http_headers WHERE url_id > 20 ORDER BY url_id"
+        ),
+        ["21 response content-length 123456", "22 response content-length 7890"]
+    );
+    assert!(!contains(
+        &std::fs::read(&result.file).unwrap(),
+        b"mk-fremd-"
+    ));
+}
+
 // spec: CLOUD-011
 #[test]
 fn every_column_of_urls_is_fetch_or_content() {
