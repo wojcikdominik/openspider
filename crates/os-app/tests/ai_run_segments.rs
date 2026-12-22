@@ -425,7 +425,7 @@ async fn image_question_runs_with_a_capable_model_and_is_refused_with_a_reason_o
             .conn()
             .query_row(
                 "SELECT COUNT(*) FROM ai_answers a JOIN urls u ON u.id = a.url_id \
-                 WHERE a.question_id = 'alt-fits' AND u.content_class <> 'Images'",
+                 WHERE a.question_id = 'alt-fits' AND u.url NOT LIKE '%/images/%'",
                 [],
                 |r| r.get(0),
             )
