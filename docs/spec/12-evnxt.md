@@ -217,6 +217,7 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Das Senden ändert die Crawl-Datei nicht (Prüfsumme); der Verlauf übersteht einen Neustart und das Löschen des Metadaten-Index.
   - [ ] Vom Dienst entfernter Upload → „nicht mehr in evnxt“, keine Fehlermeldung.
 - **Testfixture:** evnxt-Mock mit steuerbarem Verarbeitungszustand und präparierten fremden Adressen.
+- **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Befunde aus EV-03):** `received` zeigt die App als „Übertragen, wartet auf Auswertung“ (en „Uploaded, waiting for processing“); „übertragen“ und „Wartet auf Auswertung“ sind derselbe Zustand.
 
 ### CLOUD-014 Erneut senden
 - **Priorität:** P1
@@ -256,6 +257,7 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Frisches Datenverzeichnis ohne App: mit `OPENSPIDER_EVNXT_KEY` und `--evnxt-consent` gelingt das Senden; ohne den Schalter Exit-Code 2. Der Schlüssel erscheint in keiner Ausgabe.
   - [ ] Crawl mit Basic-Anmeldung ohne `--accept-publish-warning` → nichts gesendet, Meldung mit Hinweis.
 - **Testfixture:** geplanter Fixture-Crawl gegen den evnxt-Mock (erreichbar, nicht erreichbar, `quota-exhausted`).
+- **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Befund aus EV-03):** „Senden ausstehend“ gilt auch, wenn schon die Vorprüfung scheiterte und deshalb noch keine Kopie und kein Journaleintrag entstand. Der Wunsch zu senden wird dafür je Crawl in den Verwaltungsdaten vermerkt (Crawl-ID, Website, Zeitpunkt, letzter Fehlercode, kein Schlüssel) und entfällt, sobald gesendet, verworfen oder der Crawl gelöscht wurde.
 
 ### CLOUD-016 MCP (nicht im ersten Schnitt)
 - **Priorität:** P2
