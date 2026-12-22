@@ -5,6 +5,9 @@ name: linux-core
 
 on:
   push:
+    # Paketzweige prüft paket-linux.yml (22.12.2026); `tags` hält die Läufe auf Tags wie bisher.
+    branches-ignore: ["pkg/**"]
+    tags: ["**"]
     # Reine Doku-Commits lösen keinen Lauf aus (K2-67, B3-REL; Muster der Reihe nach, später gewinnt): Markdown, docs/**,
     # website/**, learnings/** und assets bleiben draußen. Ausnahmen, weil Tests oder Jobs diese Dateien lesen: docs/spec,
     # docs/issues (Issue-Katalog-Tests), docs/plan/M2.md (os-parity coverage, Anhang B), docs/plan/*.json und *.toml

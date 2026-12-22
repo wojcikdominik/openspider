@@ -1,0 +1,123 @@
+name: paket-linux
+
+# Paketläufe auf Linux (22.12.2026, Ja des Nutzers): Paketzweige `pkg/**` werden hier vollständig unter Linux geprüft, bevor
+# sie zusammengeführt werden, statt nacheinander auf dem Mac mini. Aufgeteilt nach Crates, damit die Teile parallel laufen.
+# Kein Ersatz für ci.yml: macOS, Windows, Oberflächentests im Browser und Zeitbudgets prüft weiter der Integrationsstand
+# (`int/**`, main) bzw. das Gate auf dem Mac mini. Alle anderen Workflows lassen `pkg/**` aus.
+
+on:
+  push:
+    branches: ["pkg/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Dieselben Werte wie in linux-core.yml: Sie gehen in den Schlüssel des Rust-Caches ein, der von dort mitbenutzt wird.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  OPENSPIDER_SECRET_STORE: memory
+  PLAYWRIGHT_VERSION: "1.56.1"
+
+jobs:
+  # Der Name des Jobs ist absichtlich derselbe wie in linux-core.yml (Teil des Cache-Schlüssels). Gespeichert wird hier
+  # nichts (`save-if: false`), sonst verdrängen viele Paketzweige die Caches von main.
+  linux-core:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "fmt + clippy", kind: lint }
+          - { name: "store, model, fetch, parse, url", kind: test, args: "-p os-model -p os-url -p os-parse -p os-fetch -p os-store" }
+          - { name: "engine, render", kind: test, args: "-p os-engine -p os-render" }
+          - { name: "analyze, parity", kind: test, args: "-p os-analyze -p os-parity" }
+          - { name: "ai, integrations, testsite", kind: test, args: "-p os-ai -p os-integrations -p os-testsite" }
+          - { name: "cli, mcp, export, sched, loadtest", kind: test, args: "-p os-cli -p os-mcp -p os-export -p os-sched -p os-loadtest" }
+          - { name: "app, Hälfte A", kind: app, half: A }
+          - { name: "app, Hälfte B", kind: app, half: B }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Speicherplatz schaffen (ungenutzte SDKs des Runners)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/swift /usr/local/share/boost /usr/local/share/powershell /opt/az /usr/local/julia* /opt/microsoft
+          df -h / | tail -n 1
+
+      - name: Rust-Toolchain
+        run: |
+          rustup toolchain install
+          rustup component add rustfmt clippy
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: linux-core
+          save-if: false
+
+      - name: fmt und clippy
+        if: matrix.kind == 'lint'
+        run: scripts/ci/linux-core.sh fmt clippy
+
+      - name: Chromium headless
+        if: matrix.kind != 'lint'
+        run: scripts/ci/linux-core.sh chromium
+
+      # Einzelne Tests starten die gebauten Programme; im Lauf über den ganzen Workspace entstehen sie nebenbei.
+      - name: Hilfsprogramme bauen
+        if: matrix.kind != 'lint'
+        run: cargo build --locked -p os-cli --bin openspider -p os-testsite --bin os-testsite
+
+      - name: Tests bauen
+        if: matrix.kind == 'test'
+        run: cargo test --locked --no-run ${{ matrix.args }}
+
+      - name: Tests
+        if: matrix.kind == 'test'
+        run: |
+          unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
+          cargo test --locked --no-fail-fast ${{ matrix.args }} -- --skip zeitbudget::
+
+      - name: Tests os-app bauen
+        if: matrix.kind == 'app'
+        run: |
+          args="$(scripts/ci/os-app-haelften.sh --cargo-args ${{ matrix.half }})"
+          echo "OS_APP_ARGS=$args" >> "$GITHUB_ENV"
+          # shellcheck disable=SC2086
+          cargo test --locked --no-run -p os-app $args
+          df -h / | tail -n 1
+
+      - name: Tests os-app
+        if: matrix.kind == 'app'
+        run: |
+          unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
+          # shellcheck disable=SC2086
+          cargo test --locked --no-fail-fast -p os-app $OS_APP_ARGS -- --skip zeitbudget::
+
+  oberflaeche:
+    name: Oberfläche (Typen, Vitest, statische Prüfungen)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run -w apps/desktop typecheck
+      - run: npm run -w apps/desktop test
+      - run: npm run -w apps/desktop check:static
