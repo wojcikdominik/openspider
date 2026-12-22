@@ -48,6 +48,13 @@ fn relevant(cfg: &EmbeddingsConfig) -> EmbeddingsConfig {
     }
 }
 
+struct Pair {
+    url_id: i64,
+    other_id: i64,
+    score: f64,
+    rank: i64,
+}
+
 /// Speichert das Ergebnis von [`super::SemanticAnalysis::run`] und ersetzt das frühere desselben Satzes. `partners` liefert die
 /// Partner einer Zeile wie [`super::SemanticAnalysis::partners`] und wird nur für Zeilen mit Partnern aufgerufen, bevor die Datei
 /// zum Schreiben gesperrt ist. Scheitert etwas, bleibt das frühere Ergebnis.
@@ -59,10 +66,15 @@ pub fn save<'a>(
     mut partners: impl FnMut(&SemanticRow<'_>) -> Result<Vec<Partner<'a>>, SemanticError>,
     computed_at: Timestamp,
 ) -> Result<(), SemanticError> {
-    let mut pairs: Vec<(i64, i64, f64)> = Vec::new();
+    let mut pairs: Vec<Pair> = Vec::new();
     for row in rows.iter().filter(|r| r.similar.is_some_and(|n| n > 0)) {
         let found = partners(row)?.into_iter().take(MAX_PARTNERS);
-        pairs.extend(found.map(|p| (row.url_id, p.url_id, p.score)));
+        pairs.extend((1..).zip(found).map(|(rank, p)| Pair {
+            url_id: row.url_id,
+            other_id: p.url_id,
+            score: p.score,
+            rank,
+        }));
     }
     conn.execute_batch("SAVEPOINT semantic_save")?;
     let result = replace(conn, source, cfg, rows, &pairs, computed_at);
@@ -79,7 +91,7 @@ fn replace(
     source: &EmbeddingSource,
     cfg: &EmbeddingsConfig,
     rows: &[SemanticRow<'_>],
-    pairs: &[(i64, i64, f64)],
+    pairs: &[Pair],
     computed_at: Timestamp,
 ) -> Result<(), SemanticError> {
     let prompt = source.prompt_id.as_str();
@@ -119,10 +131,10 @@ fn replace(
         ])?;
     }
     let mut stmt = conn.prepare(
-        "INSERT INTO semantic_pairs(prompt_id, url_id, other_id, score) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO semantic_pairs(prompt_id, url_id, other_id, score, rank) VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
-    for (url_id, other_id, score) in pairs {
-        stmt.execute(params![prompt, url_id, other_id, score])?;
+    for p in pairs {
+        stmt.execute(params![prompt, p.url_id, p.other_id, p.score, p.rank])?;
     }
     Ok(())
 }
@@ -196,8 +208,7 @@ pub fn for_each_row(
     Ok(())
 }
 
-/// Besucht die gespeicherten Partner einer URL, absteigend nach Wert, bei Gleichstand nach Adresse (INTEG-183); höchstens
-/// [`MAX_PARTNERS`].
+/// Besucht die gespeicherten Partner einer URL in der Reihenfolge der Detailansicht (INTEG-183); höchstens [`MAX_PARTNERS`].
 pub fn for_each_partner(
     conn: &Connection,
     prompt_id: &str,
@@ -206,7 +217,7 @@ pub fn for_each_partner(
 ) -> Result<(), SemanticError> {
     let mut stmt = conn.prepare_cached(
         "SELECT p.other_id, u.address, p.score FROM semantic_pairs p JOIN urls u ON u.id = p.other_id \
-         WHERE p.prompt_id = ?1 AND p.url_id = ?2 ORDER BY p.score DESC, u.address COLLATE BINARY",
+         WHERE p.prompt_id = ?1 AND p.url_id = ?2 ORDER BY p.rank",
     )?;
     let mut rows = stmt.query(params![prompt_id, url_id])?;
     while let Some(row) = rows.next()? {

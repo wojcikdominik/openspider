@@ -135,8 +135,10 @@ CREATE TABLE semantic_results (
   low_relevance INTEGER NOT NULL DEFAULT 0 CHECK(low_relevance IN (0,1)),
   PRIMARY KEY (prompt_id, url_id), CHECK((closest_id IS NULL) = (score IS NULL))
 ) WITHOUT ROWID;
--- semantic_pairs: Paare >= Schwelle, je Richtung eine Zeile, wie near_duplicates
+-- semantic_pairs: Paare >= Schwelle, je Richtung eine Zeile, wie near_duplicates; rank = Platz des Partners in der
+-- Detailansicht (INTEG-181, Nachtrag 22.12.2026: Gleichstände haben einen Rechenspielraum, der Wert allein ordnet nicht)
 CREATE TABLE semantic_pairs (
   prompt_id TEXT NOT NULL, url_id INTEGER NOT NULL, other_id INTEGER NOT NULL, score REAL NOT NULL,
+  rank INTEGER NOT NULL CHECK(rank >= 1),
   PRIMARY KEY (prompt_id, url_id, other_id)
 ) WITHOUT ROWID;

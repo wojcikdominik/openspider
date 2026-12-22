@@ -324,6 +324,7 @@ const ROWS: &[(&str, Row)] = &[
             ("url_id", "1"),
             ("other_id", "2"),
             ("score", "0.9"),
+            ("rank", "1"),
         ],
     ),
     (
@@ -534,6 +535,7 @@ const CHECKS: &[(&str, &str, &[&str], &str)] = &[
     ("dfs_cost_log", "cost_microusd", &["0"], "-1"),
     ("dfs_cost_log", "source", &["'api'", "'sandbox'"], "'x'"),
     ("dfs_cost_log", "over_reservation", &["0", "1"], "2"),
+    ("semantic_pairs", "rank", &["1"], "0"),
     ("semantic_runs", "dimensions", &["1"], "0"),
     ("semantic_runs", "config_json", &["'{}'"], "'{'"),
     ("semantic_results", "similar_count", &["NULL", "0"], "-1"),
