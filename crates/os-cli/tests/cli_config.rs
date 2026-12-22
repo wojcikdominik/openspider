@@ -217,7 +217,7 @@ fn values_outside_the_ranges_of_pattern_cap_and_trap_guard_exit_with_2_before_th
             run.dump()
         );
     }
-    let invalid = fixture("config/s45-ungueltig.osconfig");
+    let invalid = fixture("config/invalid/s45-grenzen.osconfig");
     let run = env.run(&[
         "--crawl",
         "http://127.0.0.1:1/",

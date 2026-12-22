@@ -79,6 +79,8 @@ pub const ALL_TABLES: &[&str] = &[
     "social_images",
     "social_tags",
     "spelling_findings",
+    // 01 CRAWL-153 (Schema v11)
+    "trap_evidence",
     "url_counters",
     "url_ext_data",
     "url_flags",
