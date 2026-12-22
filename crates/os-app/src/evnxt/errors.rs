@@ -94,6 +94,7 @@ pub(super) fn send(e: &SendError) -> CmdError {
         | SendError::QuotaExhausted { .. }
         | SendError::Copy(ShareError::Refused(_)) => C::Permission,
         SendError::AlreadySending
+        | SendError::AccountBusy
         | SendError::NotSendable(NotSendable::Occupied)
         | SendError::Copy(ShareError::Busy) => C::Busy,
         SendError::NothingToResume | SendError::WebsiteUnknown => C::NotFound,
@@ -149,9 +150,10 @@ pub(super) fn send(e: &SendError) -> CmdError {
                 .with_arg("reason", json!(reason.as_ref().map(|r| r.as_str())))
                 .with_arg("message", json!(message))
         }
-        SendError::ChecksumMismatch | SendError::ServiceUnavailable | SendError::AlreadySending => {
-            error.retryable()
-        }
+        SendError::ChecksumMismatch
+        | SendError::ServiceUnavailable
+        | SendError::AccountBusy
+        | SendError::AlreadySending => error.retryable(),
         _ => error,
     };
     error.with_detail(e.to_string())
