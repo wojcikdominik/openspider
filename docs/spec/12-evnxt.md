@@ -285,6 +285,7 @@ Verhältnis zu anderen Kapiteln:
 ### CLOUD-018 Cloud-Crawl starten (erster Schnitt: auf diesem Rechner)
 - **Priorität:** P0 (innerhalb dieses Kapitels)
 - **Beschreibung:** Quelltext und Antwort-Header stehen nur in der Crawl-Datei, wenn „HTML speichern“ (CRAWL-063) und „HTTP-Header“ (CRAWL-062) **vor** dem Crawl an waren; beide sind standardmäßig aus und lassen sich nicht nachholen. Der einfache Weg, einen Crawl gleich passend zu starten, heißt in der Oberfläche **„Cloud-Crawl“**, nicht „evnxt“ (Nutzerentscheidung 22.12.2026).
+- **Schreibweise (Nutzer, 22.12.2026):** Der Name in der App ist **„Cloud Crawl“**, ohne Bindestrich, in beiden Sprachen und in allen Beschriftungen („Als Cloud Crawl neu starten…“). Wo dieses Kapitel „Cloud-Crawl“ schreibt, ist derselbe Begriff gemeint.
 - **Ein Begriff, zwei Orte (Festlegung des Orchestrators, 22.12.2026):** „Cloud-Crawl“ ist der eine Begriff für den Nutzer. Im ersten Schnitt läuft er auf dem eigenen Rechner, speichert Quelltext und Antwort-Header und wird nach dem Ende auf Wunsch gesendet. Mit Abschnitt D kommt die Wahl des Orts hinzu: „Auf diesem Rechner“ oder „In der Cloud“ (CLOUD-052).
 - **Start:** Bei verbundenem Konto bietet der Start eines Crawls im Spider-Modus die Auswahl „Cloud-Crawl“ (Standard: aus). Dann steht im Startdialog der Satz „Der Crawl läuft auf diesem Rechner; er muss bis zum Ende eingeschaltet bleiben.“ und die Folge „Die Crawl-Datei wird größer“. Eine Ortswahl erscheint erst mit Abschnitt D, auch nicht als deaktivierte Option.
 - **Weitere Einstellungen (Festlegung des Orchestrators, 22.12.2026, nach dem Vergleichslauf der Cloud-Seite):** Damit das Audit vollständig ist, setzt „Cloud-Crawl“ zusätzlich `sitemaps.crawl_linked` und `sitemaps.auto_discover_robots` auf an, `robots.show_blocked_internal` auf an, `advanced.always_follow_redirects` auf an und `http.retries_5xx` auf mindestens `2`. Der Startdialog nennt jede Einstellung, die dadurch von der gewählten Konfiguration abweicht. `robots.mode` wird **nicht** geändert; steht es nicht auf „Respektieren“, sagt der Dialog, dass Befunde zu robots.txt im Audit fehlen können. Diese Einstellungen sind keine Voraussetzung für das Senden.
@@ -452,7 +453,7 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 | `insufficient_scope` | 403 | `required_scope` | „Der Schlüssel erlaubt kein Senden“ |
 | `quota_exhausted` | 402 | `renews_at` | Meldung, **keine** Wiederholung |
 | `rate_limit_exceeded` | 429 | Header `Retry-After` | warten und wiederholen; liegt die Wartezeit über einer Stunde (Tageslimit), `angehalten` mit Zeitpunkt |
-| `validation_failed` | 422 | je Feld; bei falscher Teilgröße oder Teilnummer `expected_bytes` | Meldung des Dienstes |
+| `validation_failed` | 422 | je Feld; bei falscher Teilgröße `part` = `size` und `expected_bytes`, bei falscher Teilnummer nur `part` = `range` | eigener Text „Die Angaben wurden nicht angenommen“; die Meldung des Dienstes steht in den Einzelheiten |
 | `not_available` | 403 | – | „Für diese Website in evnxt nicht freigeschaltet“ |
 | `invalid_state` | 409 | `state` | Zustand abfragen (F4) und danach handeln; nach Verfall oder Abbruch neu anmelden |
 | `temporarily_unavailable` | 503 | Header `Retry-After` | warten und wiederholen, `angehalten` |
