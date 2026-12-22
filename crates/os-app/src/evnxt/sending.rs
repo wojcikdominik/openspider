@@ -9,7 +9,7 @@ use os_integrations::evnxt::{
     openable_report, rules, Confirmation, ConsentSource, Control, Discarded, Evnxt, Halt, Phase,
     ResumeOrder, SendError, SendOrder, SendOutcome, SendStatus, Standing, WatchEnd,
 };
-use os_model::evnxt::{FailReason, UploadState};
+use os_model::evnxt::{FailReason, UploadLimits, UploadState};
 use os_model::CrawlId;
 use os_store::registry::evnxt::{crawl_config, JournalEntry, SendWish};
 use os_store::share::{Assessment, KnownSecret};
@@ -160,7 +160,7 @@ impl Shared {
             }
         };
         preview.account = self.state().account.clone();
-        preview.max_bytes = Some(info.uploads.max_bytes);
+        preview.max_bytes = UploadLimits::reported(info.uploads.max_bytes);
         preview.consent_granted = self.consent_granted(info.account.id.clone()).await?;
         let candidates = rules::candidates(&facts, &info.websites);
         preview.preselected = candidates
