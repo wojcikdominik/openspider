@@ -478,6 +478,20 @@ pub const M2_FILTERS: &[M2FilterRow] = &[
         false,
     ),
     (
+        "Content",
+        "Semantically Similar",
+        Some(AnalysisStep::Embeddings),
+        &["embeddings.enabled", "embeddings.similarity_enabled"],
+        false,
+    ),
+    (
+        "Content",
+        "Low Relevance Content",
+        Some(AnalysisStep::Embeddings),
+        &["embeddings.enabled", "embeddings.low_relevance_enabled"],
+        false,
+    ),
+    (
         "Images",
         "Background Images",
         Some(AnalysisStep::Images),
