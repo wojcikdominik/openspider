@@ -60,7 +60,9 @@ Tests sind angeglichen:
 Offen bleibt `kind`: Der Nachtrag nennt die Werte nicht. Umgesetzt sind `urlset`, `index`, `invalid`; TECH-210 sagt
 `sitemapindex`. Der Nachtrag steht außerdem hinter der Überschrift „## 14“ statt im Eintrag OUT-277.
 
-Ergebnis des Laufs mit diesen Tests: steht noch aus (Push nach 23:00 Uhr).
+Ergebnis: Lauf 51159775677 auf `pkg/s2b-tests` (Commit `c66b60a1`): **39 von 39 grün**, Teil „cli, mcp, export, sched,
+loadtest“ 1345 grün, 0 rot. „fmt + clippy“ und „ai, integrations, testsite“ scheiterten in diesem Lauf an einem Fehler aus
+`int/1222` (`acceptance_ev02_client.rs`: fehlendes Feld `website_id`), dort behoben mit `510848b1`.
 
 ## Befund (Stand vor dem Nachtrag)
 
