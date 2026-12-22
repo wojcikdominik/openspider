@@ -35,7 +35,7 @@ fn bundled_files(tests: &Path) -> Vec<String> {
             // Direkt darunter die Moduldeklaration ohne weiteres Attribut (`#[cfg(…)]` nähme die Datei still heraus).
             assert_eq!(
                 lines.peek().copied(),
-                Some(format!("mod {name};").as_str()),
+                Some(format!("pub mod {name};").as_str()),
                 "{}: Modul zu {name}.rs",
                 main.display()
             );

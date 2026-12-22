@@ -1,56 +1,57 @@
 //! Sammelprogramm der Integrationstests, geschrieben von scripts/ci/testbuendel.py --write.
+//! `pub mod`: Wie als eigenes Programm gelten öffentliche Hilfen einer Datei nicht als ungenutzt.
 #![allow(clippy::duplicate_mod)] // Hilfsdateien gehören zu mehreren Testdateien
 
 #[path = "../../../../tests/buendel/waechter.rs"]
 mod buendel_waechter;
 
 #[path = "../acceptance_d01_hold.rs"]
-mod acceptance_d01_hold;
+pub mod acceptance_d01_hold;
 
 #[path = "../ai_mock_contract.rs"]
-mod ai_mock_contract;
+pub mod ai_mock_contract;
 
 #[path = "../ai_mock_hold.rs"]
-mod ai_mock_hold;
+pub mod ai_mock_hold;
 
 #[path = "../ai_mock_q00.rs"]
-mod ai_mock_q00;
+pub mod ai_mock_q00;
 
 #[path = "../ai_mock_strict.rs"]
-mod ai_mock_strict;
+pub mod ai_mock_strict;
 
 #[path = "../ai_mock_variants.rs"]
-mod ai_mock_variants;
+pub mod ai_mock_variants;
 
 #[path = "../golden.rs"]
-mod golden;
+pub mod golden;
 
 #[path = "../hosts.rs"]
-mod hosts;
+pub mod hosts;
 
 #[path = "../informational.rs"]
-mod informational;
+pub mod informational;
 
 #[path = "../request_log.rs"]
-mod request_log;
+pub mod request_log;
 
 #[path = "../route_placeholders.rs"]
-mod route_placeholders;
+pub mod route_placeholders;
 
 #[path = "../routes.rs"]
-mod routes;
+pub mod routes;
 
 #[path = "../serve.rs"]
-mod serve;
+pub mod serve;
 
 #[path = "../synthetic.rs"]
-mod synthetic;
+pub mod synthetic;
 
 #[path = "../tls.rs"]
-mod tls;
+pub mod tls;
 
 #[path = "../tls_m2.rs"]
-mod tls_m2;
+pub mod tls_m2;
 
 #[path = "../wire_log.rs"]
-mod wire_log;
+pub mod wire_log;

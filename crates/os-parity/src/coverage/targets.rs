@@ -424,7 +424,7 @@ mod tests {
         let files = [
             (
                 "crates/a/tests/a_buendel_1/main.rs",
-                "#[path = \"../x.rs\"]\nmod x;\n#[path = \"../y.rs\"]\nmod y;\n",
+                "#[path = \"../x.rs\"]\npub mod x;\n#[path = \"../y.rs\"]\npub mod y;\n",
             ),
             (
                 "crates/a/tests/x.rs",

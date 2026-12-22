@@ -71,7 +71,7 @@ CRATE_MARKERS = {"os-app": [(r"openspider\.log", "liest die Logdatei der ersten 
 MOD = re.compile(
     r'(?:#\[path\s*=\s*"([^"]+)"\]\s*(?:#\[[^\]]*\]\s*)*)?(?:pub(?:\([^)]*\))?\s+)?\bmod\s+(\w+)\s*;')
 ENTRY = re.compile(r'^\s*\{ name = "([^"]+)", test = false \},$', re.M)
-BUNDLED = re.compile(r'^#\[path = "\.\./([^"/]+)\.rs"\]\nmod (\w+);$', re.M)
+BUNDLED = re.compile(r'^#\[path = "\.\./([^"/]+)\.rs"\]\npub mod (\w+);$', re.M)
 LIST = re.compile(r'\A(?:#[^\n]*\n)*test = \[\n.*?^\]\n\n', re.M | re.S)
 
 
@@ -185,9 +185,10 @@ def write(crates, listed):
             main = c.dir / "tests" / name / "main.rs"
             main.parent.mkdir(exist_ok=True)
             text = ("//! Sammelprogramm der Integrationstests, geschrieben von scripts/ci/testbuendel.py --write.\n"
+                    "//! `pub mod`: Wie als eigenes Programm gelten öffentliche Hilfen einer Datei nicht als ungenutzt.\n"
                     "#![allow(clippy::duplicate_mod)] // Hilfsdateien gehören zu mehreren Testdateien\n\n"
                     '#[path = "../../../../tests/buendel/waechter.rs"]\nmod buendel_waechter;\n')
-            text += "".join(f'\n#[path = "../{s}.rs"]\nmod {s};\n' for s in stems)
+            text += "".join(f'\n#[path = "../{s}.rs"]\npub mod {s};\n' for s in stems)
             main.write_text(text, encoding="utf-8")
         entries = "".join(f'  {{ name = "{s}", test = false }},\n' for s in sorted(ok))
         head = ("# Testdateien, die in einem Sammelprogramm (tests/*_buendel_*/main.rs) laufen statt als eigenes Programm; geschrieben\n"
