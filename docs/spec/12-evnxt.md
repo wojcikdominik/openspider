@@ -422,7 +422,7 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 - **Neue Fassung eines vorhandenen Crawls** (gleiche `crawl_id`, CLOUD-014): Sie wird auch bei verbrauchtem Kontingent angenommen, sofern die vorige Fassung schon gezählt wurde; wurde diese nie `ready`, zählt die neue wie ein erster Upload. Sie ersetzt die vorige erst, wenn sie selbst `ready` ist. Scheitert sie, bleibt die alte Auswertung stehen. Nach dem Ersetzen meldet F4 für den alten Upload 404.
 - Antwort 201: `upload_id`, `part_bytes`, `expires_at`, `next_part`. Teile zählen ab 1 **[Forderung]**.
 
-**Zählung im Einzelnen (Festlegung des Orchestrators, 22.12.2026):** Gezählt wird je Website und `crawl_id` höchstens einmal, solange mindestens eine Fassung abgeschlossen und nicht gescheitert ist; das gilt auch, wenn die vorige Fassung noch verarbeitet wird. Scheitern alle Fassungen, kommt das Kontingent zurück. Derselbe Crawl an zwei Websites zählt an jeder.
+**Zählung im Einzelnen (Festlegung des Orchestrators, 22.12.2026):** Gezählt wird je Website und `crawl_id` höchstens einmal, solange mindestens eine Fassung abgeschlossen und nicht gescheitert ist; das gilt auch, wenn die vorige Fassung noch verarbeitet wird. Scheitern alle Fassungen, kommt das Kontingent zurück. Derselbe Crawl an zwei Websites zählt an jeder. Als derselbe Crawl gilt für den Dienst: gleiche `crawl_id`, gleiche `start_url` und gleicher `started_at` (auf die Sekunde). `started_at` ist der Beginn des ersten Laufs und bleibt bei jeder Fassung gleich, auch nach Pause, Fortsetzen und neuer Analyse. Wurde die Auswertung in evnxt gelöscht, wird derselbe Crawl neu angenommen und nicht noch einmal gezählt.
 
 **Zustandsantwort**, gleich für F2 bis F6: `upload_id`, `website_id`, `state`, `part_bytes`, `parts` (Anzahl), `confirmed_parts`, `next_part`, `expires_at`, `reason`, `message`, `report_url`. `final_url` darf im `manifest` oder eine Ebene höher stehen; die App sendet es im `manifest`.
 
@@ -450,7 +450,7 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 | `temporarily_unavailable` | 503 | Header `Retry-After` | warten und wiederholen, `angehalten` |
 | `not_found` | 404 | – | F1: „Dienst nicht verfügbar“; F2: Website unbekannt, Websites neu laden; F3 bis F6: Upload unbekannt |
 | `too_large` | 413 | `max_bytes` | Meldung mit Grenze |
-| `already_exists` | 409 | `upload_id`, `report_url` | CLOUD-014 |
+| `already_exists` | 409 | `upload_id`, `state`, `report_url` (`null`, solange der vorhandene Upload nicht `ready` ist) | CLOUD-014 |
 | `unsupported_file` | 422 | – | Meldung „evnxt kann diese Datei noch nicht lesen“ |
 | `source_not_stored` | 422 | – | CLOUD-018 |
 | `crawl_not_finished` | 422 | – | CLOUD-010 |
