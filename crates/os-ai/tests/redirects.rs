@@ -170,7 +170,7 @@ fn execute<'a>(provider: &'a dyn AiProvider, request: Request) -> Call<'a> {
 // spec: INTEG-161
 // spec: AI-009
 // Jeder Aufruf jedes Anbieters (Lauf, Modellliste bzw. Verbindungstest, Kontostand, Tokenzählung, Embeddings) endet nach
-// genau einem Request mit `Error: <Code> Weiterleitung nicht erlaubt`; der zweite Server erhält nichts.
+// genau einem Request mit `Error: <Code> Redirect not allowed`; der zweite Server erhält nichts.
 #[tokio::test]
 async fn no_provider_call_follows_a_redirect() {
     let texts = vec!["Seitentext".to_string()];
@@ -241,7 +241,7 @@ async fn no_provider_call_follows_a_redirect() {
             }
             assert_eq!(
                 error.and_then(|e| e.status()).map(|s| s.to_string()),
-                Some(format!("Error: {status} Weiterleitung nicht erlaubt")),
+                Some(format!("Error: {status} Redirect not allowed")),
                 "{name}"
             );
         }
@@ -310,7 +310,7 @@ async fn a_run_ends_with_the_message_after_one_request() {
             .query_row("SELECT status FROM ai_answers", [], |r| r.get(0))
             .unwrap();
         assert_eq!(
-            status, "Error: 307 Weiterleitung nicht erlaubt",
+            status, "Error: 307 Redirect not allowed",
             "{provider}"
         );
     }
