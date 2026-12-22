@@ -283,3 +283,94 @@ async fn the_body_limit_ends_external_responses_and_leaves_internal_pages_alone(
     let m: BTreeMap<_, _> = fx.file.manifest().unwrap().into_iter().collect();
     assert_eq!(m["pages_truncated"].as_deref(), Some("0"));
 }
+
+/// Abrufe unter einem Pfad des eigenen Hosts.
+fn under(site: &TestSite, prefix: &str) -> usize {
+    site.requests()
+        .iter()
+        .filter(|r| r.path_and_query.starts_with(prefix))
+        .count()
+}
+
+/// Startet die Fixture `crawl-external/muster` im Unterordner-Modus und pausiert nach der Startseite.
+async fn paused_patterns(path: &Path, f: impl FnOnce(&mut CrawlConfig)) -> TestSite {
+    let site = TestSite::start("crawl-external/muster").await.unwrap();
+    let mut cfg = config_for(&site, 1);
+    cfg.scope.subfolder_only = true;
+    cfg.scope.crawl_outside_start_folder = true;
+    cfg.speed.max_urls_per_sec = Some(20.0);
+    f(&mut cfg);
+    let request = CrawlRequest {
+        config: cfg.clone(),
+        source: CrawlSource::Spider {
+            start_url: url("/blog/"),
+        },
+        file: path.to_path_buf(),
+        project: "muster".to_string(),
+        name: "muster".to_string(),
+    };
+    let handle = start_crawl(http_fetcher(&cfg, &deps()), request, deps())
+        .await
+        .unwrap();
+    until_crawled(&handle, 1).await;
+    handle.pause();
+    assert_eq!(run_to_end(handle).await.state, CrawlState::Paused);
+    site
+}
+
+// spec: CRAWL-152, CRAWL-156, CRAWL-126
+#[tokio::test]
+async fn checks_on_the_own_host_use_the_budget_and_no_pattern_slot() {
+    let work = tempfile::tempdir().unwrap();
+    // (Musterdeckel, Budget) → Abrufe unter /blog/eintrag/ und /shop/ (dort gibt es mit /shop/9 neun URLs)
+    for (cap, budget, entries, checks) in [(3, 5, 3, 5), (3, 0, 3, 9), (0, 5, 6, 5)] {
+        let path = crawl_file_in(&work, &format!("m-{cap}-{budget}.ospider"));
+        let site = paused_patterns(&path, |c| {
+            c.limits.max_urls_per_pattern = cap;
+            c.limits.max_external_urls = budget;
+        })
+        .await;
+        let cfg = resume_config(&path, &site, |c| c.speed.max_urls_per_sec = None);
+        run_to_end(resume(cfg, &path, deps()).await).await;
+        let name = format!("Deckel {cap}, Budget {budget}");
+        assert_eq!(under(&site, "/blog/eintrag/"), entries, "{name}");
+        assert_eq!(under(&site, "/shop/"), checks, "{name}");
+        assert_eq!(site.count(HOST, "/blog/spaeter"), 1, "{name}");
+        let file = open_ro(&path);
+        let restricted = if cap == 0 { "0" } else { "1" };
+        assert_eq!(
+            manifest(&file),
+            [
+                checks.to_string(),
+                (9 - checks).to_string(),
+                restricted.to_string()
+            ],
+            "{name}"
+        );
+        let capped = "SELECT COUNT(*) FROM urls WHERE not_crawled_reason = 'pattern_cap'";
+        assert_eq!(scalar(&file, capped), 6 - entries as i64, "{name}");
+        // Der einzige Beleg gehört den Seiten im Ordner.
+        let foreign =
+            "SELECT COUNT(*) FROM q_trap_evidence WHERE pattern NOT LIKE '%/blog/eintrag/%'";
+        assert_eq!(scalar(&file, foreign), 0, "{name}");
+    }
+}
+
+// spec: CRAWL-156, CRAWL-126
+#[tokio::test]
+async fn a_higher_budget_checks_new_urls_but_not_the_skipped_ones() {
+    let work = tempfile::tempdir().unwrap();
+    for raised in [0, 50] {
+        let path = crawl_file_in(&work, &format!("hoeher-{raised}.ospider"));
+        let site = paused_patterns(&path, |c| c.limits.max_external_urls = 5).await;
+        let cfg = resume_config(&path, &site, |c| {
+            c.speed.max_urls_per_sec = None;
+            c.limits.max_external_urls = raised;
+        });
+        run_to_end(resume(cfg, &path, deps()).await).await;
+        assert_eq!(under(&site, "/shop/"), 6, "Budget {raised}");
+        assert_eq!(site.count(HOST, "/shop/8"), 0);
+        assert_eq!(site.count(HOST, "/shop/9"), 1);
+        assert_eq!(manifest(&open_ro(&path)), ["6", "3", "0"]);
+    }
+}
