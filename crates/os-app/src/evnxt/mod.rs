@@ -25,6 +25,7 @@ use os_integrations::evnxt::{
 use os_integrations::ApiCtx;
 use os_model::evnxt::{AccountInfo, Website};
 use os_model::{Clock, CrawlConfig, CrawlId};
+use os_sched::tasks::TaskStore;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -560,16 +561,39 @@ impl Shared {
 
     pub(crate) async fn consent_status(self: &Arc<Self>) -> Result<EvnxtConsentStatus, CmdError> {
         let account_id = self.state().account.as_ref().map(|a| a.id.clone());
-        let granted = match account_id.clone() {
-            Some(id) => self.consent_granted(id).await?,
-            None => false,
+        let (granted, own_consent_tasks) = match account_id.clone() {
+            Some(id) => (
+                self.consent_granted(id.clone()).await?,
+                self.own_consent_tasks(id).await?,
+            ),
+            None => (false, Vec::new()),
         };
         Ok(EvnxtConsentStatus {
             account_id,
             content_version: CONTENT_VERSION,
             granted,
             data_kinds: SHARED_DATA.iter().map(|(k, _)| data_kind(*k)).collect(),
+            own_consent_tasks,
         })
+    }
+
+    /// Aufgaben, die unabhängig von der Einwilligung der App senden dürfen. Unlesbare Aufgaben bleiben außen vor.
+    async fn own_consent_tasks(&self, account_id: String) -> Result<Vec<String>, CmdError> {
+        let settings = self.settings_dir.clone();
+        blocking(move || {
+            Ok(TaskStore::in_settings(&settings)
+                .list()
+                .into_iter()
+                .filter(|t| {
+                    let consent = t.output.evnxt.as_ref().and_then(|e| e.consent.as_ref());
+                    consent.is_some_and(|c| {
+                        c.account_id == account_id && c.content_version == CONTENT_VERSION
+                    })
+                })
+                .map(|t| t.name)
+                .collect())
+        })
+        .await
     }
 
     async fn consent_granted(self: &Arc<Self>, account_id: String) -> Result<bool, CmdError> {

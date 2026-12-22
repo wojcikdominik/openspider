@@ -152,6 +152,9 @@ pub struct EvnxtConsentStatus {
     pub granted: bool,
     /// Was gesendet wird.
     pub data_kinds: Vec<EvnxtDataKind>,
+    /// Namen der Aufgaben mit eigener, gültiger Einwilligung für dieses Konto, auch ausgeschalteter: Sie senden nach dem
+    /// Zurücknehmen weiter (CLOUD-015, Nachtrag Punkt 7).
+    pub own_consent_tasks: Vec<String>,
 }
 
 /// Argument von `evnxt.consentGrant`: genau das, was die Übersicht gezeigt hat.

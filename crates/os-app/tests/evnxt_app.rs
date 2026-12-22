@@ -741,6 +741,51 @@ async fn withdrawing_the_consent_cancels_the_transfer() {
     assert_eq!(error.message_key, "err-evnxt-consent-missing");
 }
 
+// spec: CLOUD-015
+// spec: CLOUD-017
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tasks_with_their_own_valid_consent_are_named() {
+    use os_sched::tasks::model::{EvnxtConsent, EvnxtSend};
+    use os_sched::tasks::TaskStore;
+    let f = Fixture::connected().await;
+    let status = f.ok("evnxt.consentStatus", Value::Null).await;
+    assert_eq!(status["ownConsentTasks"], json!([]));
+    let version = u32::try_from(status["contentVersion"].as_u64().unwrap()).unwrap();
+    let store = TaskStore::in_settings(&f.app.config().paths.settings);
+    let template = TaskStore::read_file(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/out-m2-tasks/nightly.ostask"),
+    )
+    .unwrap();
+    for (name, enabled, consent) in [
+        ("Gültig", true, Some((flow::GOOD, version))),
+        ("Aus", false, Some((flow::GOOD, version))),
+        ("Anderes Konto", true, Some((mock::ACCOUNT_OTHER, version))),
+        ("Alte Liste", true, Some((flow::GOOD, version + 1))),
+        ("Ohne eigene", true, None),
+    ] {
+        let mut task = template.clone();
+        task.id = String::new();
+        task.name = name.into();
+        task.enabled = enabled;
+        task.output.evnxt = Some(EvnxtSend {
+            website: mock::SITE_EXAMPLE.into(),
+            accept_publish_warning: false,
+            consent: consent.map(|(account, content_version)| EvnxtConsent {
+                account_id: account.into(),
+                content_version,
+            }),
+        });
+        store.save(task).unwrap();
+    }
+    std::fs::write(store.dir().join("kaputt.ostask"), "kein TOML [").unwrap();
+    let status = f.ok("evnxt.consentStatus", Value::Null).await;
+    assert_eq!(status["ownConsentTasks"], json!(["Aus", "Gültig"]));
+    f.ok("evnxt.disconnect", Value::Null).await;
+    let status = f.ok("evnxt.consentStatus", Value::Null).await;
+    assert_eq!(status["ownConsentTasks"], json!([]));
+}
+
 // spec: CLOUD-012
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn quitting_during_the_transfer_keeps_it_resumable_after_the_restart() {
