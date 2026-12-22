@@ -354,6 +354,7 @@ fn map_keys(v: &Value, f: &dyn Fn(&str) -> String) -> Value {
                 .map(|(k, child)| (f(k), map_keys(child, f)))
                 .collect::<Map<String, Value>>(),
         ),
+        Value::Array(items) => Value::Array(items.iter().map(|i| map_keys(i, f)).collect()),
         other => other.clone(),
     }
 }
