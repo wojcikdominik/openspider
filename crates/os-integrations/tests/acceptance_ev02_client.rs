@@ -23,7 +23,8 @@ use os_integrations::evnxt::{
 };
 use os_integrations::ApiCtx;
 use os_model::evnxt::{
-    Endpoint, ErrorAction, ErrorCode, FailReason, IdempotencyKey, UploadRequest, UploadState,
+    AccountInfo, Endpoint, ErrorAction, ErrorCode, FailReason, IdempotencyKey, UploadLimits,
+    UploadRequest, UploadState, Website,
 };
 use os_model::{CrawlConfig, ProxyKind, ProxyMode, Timestamp};
 use serde_json::{json, Value};
@@ -2255,4 +2256,426 @@ async fn after_the_completion_no_part_follows_even_if_the_answer_was_lost() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tolerantes Lesen der Kontoabfrage (Abschnitt F1, „Tolerantes Lesen“)
+
+/// F1 mit geändertem `data`.
+fn account_with(change: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let mut body = account_body();
+    change(&mut body["data"]);
+    reply_json(200, &body)
+}
+
+async fn read_account(reply: Vec<u8>) -> Result<AccountInfo, EvnxtError> {
+    let server = Server::fixed(reply);
+    let info = client(&server).account().await;
+    server.only();
+    info
+}
+
+fn remove(object: &mut Value, field: &str) {
+    object.as_object_mut().unwrap().remove(field).unwrap();
+}
+
+fn ids(info: &AccountInfo) -> Vec<&str> {
+    info.websites.iter().map(|w| w.id.as_str()).collect()
+}
+
+/// Verbrauch und Grenze, falls beide angegeben sind; sonst „Kontingent: keine Angabe“.
+fn stated(w: &Website) -> Option<(u64, u64)> {
+    let q = w.quota.as_ref()?;
+    q.used.zip(q.limit)
+}
+
+// spec: CLOUD-003
+// acceptance: independent
+#[tokio::test]
+async fn an_unreadable_used_or_limit_means_no_statement_and_keeps_the_website() {
+    for field in ["used", "limit"] {
+        for bad in [
+            None,
+            Some(json!(null)),
+            Some(json!("drei")),
+            Some(json!(-1)),
+            Some(json!(3.5)),
+            Some(json!([3])),
+            Some(json!({})),
+        ] {
+            let info = read_account(account_with(|d| {
+                let q = &mut d["websites"][0]["quota"];
+                match bad.clone() {
+                    Some(v) => q[field] = v,
+                    None => remove(q, field),
+                }
+            }))
+            .await
+            .unwrap();
+            assert_eq!(ids(&info), ["w1", "w2", "w3", "w4"], "{field}: {bad:?}");
+            let w = &info.websites[0];
+            assert_eq!(stated(w), None, "{field}: {bad:?}");
+            assert!(w.uploads_allowed && !w.quota_exhausted(), "bleibt wählbar");
+        }
+    }
+    for bad in [json!("viel"), json!(5), json!([]), json!(false)] {
+        let info = read_account(account_with(|d| d["websites"][0]["quota"] = bad.clone()))
+            .await
+            .unwrap();
+        assert_eq!(info.websites.len(), 4, "quota {bad}");
+        assert_eq!(stated(&info.websites[0]), None);
+        assert!(info.websites[0].uploads_allowed);
+    }
+}
+
+// spec: CLOUD-003
+// acceptance: independent
+#[tokio::test]
+async fn an_unreadable_unit_or_renewal_drops_only_this_statement() {
+    for bad in [json!(null), json!(7), json!([]), json!({}), json!(true)] {
+        let info = read_account(account_with(|d| {
+            d["websites"][0]["quota"]["unit"] = bad.clone()
+        }))
+        .await
+        .unwrap();
+        let q = info.websites[0].quota.clone().unwrap();
+        assert_eq!(stated(&info.websites[0]), Some((3, 100)), "unit {bad}");
+        assert_eq!(q.unit, None);
+        assert!(q.renews_at.is_some());
+    }
+    for bad in [
+        json!(null),
+        json!("morgen"),
+        json!("2027-01-01"),
+        json!(1_798_758_000),
+        json!([]),
+    ] {
+        let info = read_account(account_with(|d| {
+            d["websites"][0]["quota"]["renews_at"] = bad.clone()
+        }))
+        .await
+        .unwrap();
+        let q = info.websites[0].quota.clone().unwrap();
+        assert_eq!(stated(&info.websites[0]), Some((3, 100)), "renews_at {bad}");
+        assert_eq!(q.renews_at, None);
+        assert_eq!(q.unit.as_deref(), Some("uploads_per_month"));
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn a_website_with_a_broken_required_field_is_dropped_and_counted() {
+    let broken = |change: &dyn Fn(&mut Value)| {
+        account_with(|d| {
+            change(&mut d["websites"][0]);
+        })
+    };
+    let mut replies = vec![
+        ("id fehlt".to_string(), broken(&|w| remove(w, "id"))),
+        ("domain fehlt".to_string(), broken(&|w| remove(w, "domain"))),
+    ];
+    for bad in [json!(null), json!(5), json!([]), json!({}), json!(true)] {
+        replies.push((
+            format!("domain {bad}"),
+            broken(&|w| w["domain"] = bad.clone()),
+        ));
+        replies.push((format!("Eintrag {bad}"), broken(&|w| *w = bad.clone())));
+    }
+    for bad in [json!("true"), json!(1), json!([]), json!({})] {
+        replies.push((
+            format!("uploads_allowed {bad}"),
+            broken(&|w| w["uploads_allowed"] = bad.clone()),
+        ));
+    }
+    for (what, reply) in replies {
+        let info = read_account(reply).await.unwrap();
+        assert_eq!(ids(&info), ["w2", "w3", "w4"], "{what}");
+        assert_eq!(info.skipped_websites, 1, "{what}");
+        assert_eq!(info.account.id, "ws_17");
+        assert!(info.can_send());
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn without_a_statement_the_announcement_decides_about_uploads() {
+    for missing in [true, false] {
+        let info = read_account(account_with(|d| {
+            // `w2` steht in der Vorlage auf `false`.
+            let w = &mut d["websites"][1];
+            if missing {
+                remove(w, "uploads_allowed");
+            } else {
+                w["uploads_allowed"] = Value::Null;
+            }
+        }))
+        .await
+        .unwrap();
+        assert_eq!(ids(&info), ["w1", "w2", "w3", "w4"]);
+        assert_eq!(info.skipped_websites, 0);
+        assert!(info.websites[1].uploads_allowed, "wählbar, F2 entscheidet");
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn one_good_and_two_broken_websites_leave_the_good_one() {
+    let info = read_account(account_with(|d| {
+        d["websites"] = json!([
+            {"id": 3.5, "name": "A", "domain": "a.test", "uploads_allowed": true},
+            {"id": 7, "domain": "gut.test", "uploads_allowed": true,
+             "quota": {"used": "?", "limit": 4, "unit": 1, "renews_at": "bald"}},
+            {"id": 8, "name": "C", "domain": null, "uploads_allowed": true}
+        ]);
+        remove(d, "scopes");
+        remove(d, "uploads");
+        remove(&mut d["account"], "name");
+    }))
+    .await
+    .unwrap();
+    assert_eq!(ids(&info), ["7"]);
+    assert_eq!(info.skipped_websites, 2);
+    let w = &info.websites[0];
+    assert_eq!(w.display_name(), "gut.test");
+    assert!(w.uploads_allowed && !w.quota_exhausted());
+    assert_eq!(stated(w), None);
+    assert_eq!(info.account.display_name(), "ws_17");
+    assert!(!info.can_send());
+
+    let info = read_account(account_with(|d| d["websites"] = json!([])))
+        .await
+        .unwrap();
+    assert!(info.websites.is_empty() && info.skipped_websites == 0);
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn a_missing_account_name_shows_the_account_id() {
+    for name in [None, Some(json!(null)), Some(json!("")), Some(json!(5))] {
+        let info = read_account(account_with(|d| {
+            d["account"]["id"] = json!(35);
+            match name.clone() {
+                Some(v) => d["account"]["name"] = v,
+                None => remove(&mut d["account"], "name"),
+            }
+        }))
+        .await
+        .unwrap();
+        assert_eq!(info.account.display_name(), "35", "{name:?}");
+        assert_eq!(info.websites.len(), 4);
+    }
+    let info = read_account(account_with(|_| {})).await.unwrap();
+    assert_eq!(info.account.display_name(), "Muster GmbH");
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn missing_scopes_connect_but_do_not_allow_sending() {
+    for scopes in [
+        None,
+        Some(json!(null)),
+        Some(json!([])),
+        Some(json!("crawl:write")),
+        Some(json!({"crawl:write": true})),
+    ] {
+        let change = |d: &mut Value| match scopes.clone() {
+            Some(v) => d["scopes"] = v,
+            None => remove(d, "scopes"),
+        };
+        let info = read_account(account_with(change)).await.unwrap();
+        assert!(!info.can_send(), "{scopes:?}");
+        assert_eq!(info.websites.len(), 4);
+
+        // Ein Vorgang endet mit dem Grund und sendet keine Crawl-Daten.
+        let (_, raw) = template("f1_account");
+        let mut body: Value = serde_json::from_str(&raw).unwrap();
+        change(&mut body["data"]);
+        let server = Server::fixed(reply_json(200, &body));
+        let e = resume_against(&server, Arc::default()).await.unwrap_err();
+        assert!(
+            e.to_string().contains("Der Schlüssel erlaubt kein Senden"),
+            "{scopes:?}: {e}"
+        );
+        assert!(server
+            .seen()
+            .iter()
+            .all(|r| r.target().ends_with("/account")));
+    }
+}
+
+// spec: CLOUD-001, CLOUD-012
+// acceptance: independent
+#[tokio::test]
+async fn an_unreadable_upload_limit_is_not_reported() {
+    let limits = |i: &AccountInfo| {
+        [
+            i.uploads.max_bytes,
+            i.uploads.max_unpacked_bytes,
+            i.uploads.part_bytes,
+        ]
+        .map(UploadLimits::reported)
+    };
+    let all = [Some(2_000_000_000), Some(9_000_000_000), Some(8_000_000)];
+    assert_eq!(
+        limits(&read_account(account_with(|_| {})).await.unwrap()),
+        all
+    );
+    for (i, field) in ["max_bytes", "max_unpacked_bytes", "part_bytes"]
+        .into_iter()
+        .enumerate()
+    {
+        for bad in [
+            None,
+            Some(json!(null)),
+            Some(json!("groß")),
+            Some(json!(-1)),
+            Some(json!(1.5)),
+        ] {
+            let info = read_account(account_with(|d| match bad.clone() {
+                Some(v) => d["uploads"][field] = v,
+                None => remove(&mut d["uploads"], field),
+            }))
+            .await
+            .unwrap();
+            let mut expected = all;
+            expected[i] = None;
+            assert_eq!(limits(&info), expected, "{field}: {bad:?}");
+            assert!(info.can_send());
+        }
+    }
+    for bad in [None, Some(json!(null)), Some(json!([])), Some(json!("x"))] {
+        let info = read_account(account_with(|d| match bad.clone() {
+            Some(v) => d["uploads"] = v,
+            None => remove(d, "uploads"),
+        }))
+        .await
+        .unwrap();
+        assert_eq!(limits(&info), [None; 3], "uploads {bad:?}");
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn only_an_unusable_account_or_list_makes_the_answer_unusable() {
+    let mut replies = vec![
+        account_with(|d| remove(&mut d["account"], "id")),
+        account_with(|d| remove(d, "account")),
+        account_with(|d| remove(d, "websites")),
+        http(200, &[], "<html>Anmeldung</html>"),
+        reply_json(200, &json!({"data": null})),
+        reply_json(200, &json!({"data": []})),
+        reply_json(200, &json!([])),
+    ];
+    for bad in [json!(null), json!(-1), json!(3.5), json!(""), json!("a/b")] {
+        replies.push(account_with(|d| d["account"]["id"] = bad));
+    }
+    for bad in [json!(null), json!({"0": {}}), json!("w1"), json!(1)] {
+        replies.push(account_with(|d| d["websites"] = bad));
+    }
+    for reply in replies {
+        let text = String::from_utf8(reply.clone()).unwrap();
+        let e = read_account(reply).await.expect_err(&text);
+        assert_eq!(e.to_string(), "Unerwartete Antwort von evnxt", "{text}");
+    }
+}
+
+fn no_content() -> Vec<u8> {
+    b"HTTP/1.1 204 No Content\r\n\r\n".to_vec()
+}
+
+// spec: CLOUD-012
+// acceptance: independent
+#[tokio::test]
+async fn an_empty_204_confirms_the_abort_but_never_a_part() {
+    let server = Server::fixed(no_content());
+    let s = client(&server).abort("upl_9").await.unwrap();
+    server.only();
+    assert_eq!(s.state, UploadState::Aborted);
+    assert_eq!(s.upload_id, "upl_9");
+    let p = package();
+    for endpoint in ENDPOINTS {
+        if endpoint == Endpoint::Abort {
+            continue;
+        }
+        let server = Server::fixed(no_content());
+        let r = call(&client(&server), endpoint, &p).await;
+        assert!(r.is_err(), "{endpoint:?}: 204 gilt als Bestätigung: {r:?}");
+        server.only();
+    }
+    // Auch im Ablauf: Ein mit 204 beantworteter Teil führt nie zum Abschluss.
+    let server = Server::start(|_, r| {
+        Reply::Bytes(if r.target().ends_with("/account") {
+            real("f1_account")
+        } else if r.line().starts_with("PUT") || r.line().starts_with("DELETE") {
+            no_content()
+        } else {
+            let mut s = status_body("announced");
+            s["data"]["part_bytes"] = json!(3);
+            s["data"]["confirmed_parts"] = json!([]);
+            reply_json(200, &s)
+        })
+    });
+    assert!(resume_against(&server, Arc::default()).await.is_err());
+    assert!(count(&server, "PUT", "/parts/1") >= 1);
+    assert_eq!(count(&server, "POST", "/complete"), 0);
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn tolerant_reading_writes_no_value_of_the_service_to_the_log() {
+    collect_log();
+    let (text, number) = ("WertDesDienstes", 987_654_321_234u64);
+    let marked = || json!(format!("{text}/x"));
+    let mut replies = vec![
+        account_with(|d| {
+            d["account"]["name"] = marked();
+            d["scopes"] = json!([marked(), number]);
+            d["uploads"] = json!({"max_bytes": marked(), "part_bytes": -(number as i64)});
+            d["websites"] = json!([
+                {"id": 7, "name": marked(), "domain": format!("{text}.test"),
+                 "quota": {"used": marked(), "limit": number, "unit": number, "renews_at": marked()}},
+                {"id": marked(), "name": marked(), "domain": "a.test"},
+                {"id": 8, "name": marked(), "domain": number},
+                {"id": 9, "domain": marked(), "uploads_allowed": marked()},
+                marked(),
+                number
+            ]);
+        }),
+        account_with(|d| d["account"]["id"] = marked()),
+        account_with(|d| d["account"]["id"] = json!(-(number as i64))),
+        account_with(|d| d["websites"] = marked()),
+        http(200, &[], &format!("<html>{text} {number}</html>")),
+    ];
+    let first = read_account(replies.remove(0)).await.unwrap();
+    assert_eq!((ids(&first), first.skipped_websites), (vec!["7"], 5));
+    for reply in replies {
+        let e = read_account(reply).await.unwrap_err();
+        assert!(!all_texts(&e).contains(text) && !all_texts(&e).contains(&number.to_string()));
+    }
+    for endpoint in [Endpoint::Part, Endpoint::Abort] {
+        for reply in [
+            http(200, &[], &format!("{text} {number}")),
+            reply_json(
+                200,
+                &json!({"data": {"upload_id": marked(), "state": number}}),
+            ),
+        ] {
+            assert!(call(&client(&Server::fixed(reply)), endpoint, &package())
+                .await
+                .is_err());
+        }
+    }
+    let log = LOG.get().unwrap().lock().unwrap().clone();
+    assert!(!log.is_empty(), "Sammler ist nicht aktiv");
+    for value in [text, &number.to_string()] {
+        assert!(!log.contains(value), "Wert des Dienstes im Log");
+    }
+    assert!(log.contains("=5 "), "Zahl der ausgelassenen Websites fehlt");
 }

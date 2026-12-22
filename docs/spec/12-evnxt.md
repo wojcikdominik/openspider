@@ -271,6 +271,14 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Crawl mit Basic-Anmeldung ohne `--accept-publish-warning` → nichts gesendet, Meldung mit Hinweis.
 - **Testfixture:** geplanter Fixture-Crawl gegen den evnxt-Mock (erreichbar, nicht erreichbar, `quota-exhausted`).
 - **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Befund aus EV-03):** „Senden ausstehend“ gilt auch, wenn schon die Vorprüfung scheiterte und deshalb noch keine Kopie und kein Journaleintrag entstand. Der Wunsch zu senden wird dafür je Crawl in den Verwaltungsdaten vermerkt (Crawl-ID, Website, Zeitpunkt, letzter Fehlercode, kein Schlüssel) und entfällt, sobald gesendet, verworfen oder der Crawl gelöscht wurde.
+- **Nachtrag 22.12.2026 (Lücken aus dem Bau von EV-05, vom Orchestrator entschieden):**
+  1. Vor einem neuen Crawl zählt nur der Host der Start-URL. Passt er nicht zur Website, endet der Aufruf mit 2, auch wenn die Start-URL dorthin weiterleiten würde.
+  2. Fehlt eine nötige Bestätigung (`--accept-publish-warning`): Ein neuer Crawl läuft durch und wird nicht gesendet, mit Hinweis; beim Senden eines gespeicherten Crawls ist der Exit-Code 4.
+  3. `--no-store` und Vergleiche zusammen mit `--send-evnxt` sind ein Aufruffehler (2).
+  4. Crawls, die nie sendbar werden (etwa ohne Quelltext), bekommen kein „Senden ausstehend“.
+  5. Strg+C beim Senden verwirft den Upload (130); die Höchstlaufzeit einer Aufgabe lässt ihn ausstehend.
+  6. **Belegtes Konto:** Sendet die App oder ein anderer Aufruf gerade für dasselbe Konto, wartet die Kommandozeile höchstens 10 Minuten und nennt den Grund einmal auf stderr. Danach endet sie wie bei einem nicht erreichbaren Dienst: „Senden ausstehend“, `evnxt.error` = `account_busy`.
+  7. Die Einwilligung in einer Aufgabe ist für Rechner ohne App gedacht; das Zurücknehmen in der App wirkt nicht darauf. Die App sagt das beim Zurücknehmen, wenn es solche Aufgaben gibt.
 
 ### CLOUD-016 MCP (nicht im ersten Schnitt)
 - **Priorität:** P2
@@ -431,6 +439,15 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 - `account`: `id`, `name`; `scopes`: Rechte des Schlüssels.
 - `websites`: Liste aus `id`, `name`, `domain`, `uploads_allowed` und `quota` mit `used`, `limit`, `unit` (`uploads_per_month`), `renews_at`; `quota` und jedes Feld darin dürfen fehlen. Trägt eine einzelne Website eine unzulässige `id`, lässt die App nur diese Website aus und nennt im Fehlerprotokoll ihre Zahl, nicht ihren Wert; das Konto bleibt nutzbar (Festlegung des Orchestrators, 22.12.2026). Ein Kontingent oder Paket auf oberster Ebene gibt es nicht.
 - `uploads`: `max_bytes` (gepackt), `max_unpacked_bytes`, `part_bytes`.
+
+**Tolerantes Lesen (Festlegung des Orchestrators, 22.12.2026):** Ein einzelnes fehlendes oder unlesbares Feld in F1 macht das Konto nicht unbrauchbar. Ungültig ist die Antwort nur ohne zulässige `account.id` oder wenn `websites` fehlt bzw. keine Liste ist. Pflichtfelder einer Website sind `id` und `domain`; ein vorhandenes `uploads_allowed` muss ein Wahrheitswert sein, fehlt es oder ist es `null`, entscheidet die Anmeldung. Der Abbruch (F6) gilt auch mit 204 ohne Rumpf als bestätigt, ein Teil (F3) nicht. Eine leere `domain` zählt als fehlerhaftes Pflichtfeld. Enthält `scopes` einzelne unlesbare Einträge, gelten die lesbaren weiter.
+  - [ ] Kontingent ohne lesbares `used` oder `limit` → „Kontingent: keine Angabe“, die Website bleibt wählbar; nur `unit` oder `renews_at` unlesbar → nur diese Angabe entfällt.
+  - [ ] Website mit fehlerhaftem Pflichtfeld → nur sie entfällt und zählt zu den ausgelassenen Websites.
+  - [ ] `account.name` fehlt, ist `null` oder leer → die App zeigt die Konto-ID.
+  - [ ] `scopes` fehlt oder ist `null` → „Der Schlüssel erlaubt kein Senden“, kein Fehler beim Verbinden.
+  - [ ] Upload-Grenze fehlt oder ist unlesbar → gilt als nicht gemeldet und begrenzt nichts; verbindlich bleiben `part_bytes` und die Prüfung aus F2.
+  - [ ] `account.id` fehlt oder ist unzulässig, `websites` ist keine Liste → „Unerwartete Antwort von evnxt“.
+  - [ ] 204 ohne Rumpf auf F6 → abgebrochen; auf F3 → keine Bestätigung des Teils.
 
 **F2 `POST /api/v1/websites/{website}/crawl-uploads`** – anmelden, Scope `crawl:write` (neu).
 - Header `Idempotency-Key`: UUID **[Forderung]**. Gleicher Schlüssel und gleicher Inhalt → dieselbe Antwort und derselbe `upload_id`, auch parallel; gleicher Schlüssel und anderer Inhalt → 409 `idempotency_mismatch`. Gültig mindestens bis zum Verfall des Uploads.
