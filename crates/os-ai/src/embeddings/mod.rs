@@ -1,9 +1,9 @@
 //! Embedding-Anbieter (AI-008): gemeinsame Schnittstelle für OpenAI (`/v1/embeddings`), OpenRouter
-//! (`/api/v1/embeddings`, nur Modelle mit Embeddings-Fähigkeit) und Ollama (`/api/embed`); Gemini folgt mit AI-007
-//! (P2, nach 1.2). Anthropic bietet keine Embeddings an und erscheint nie in der Embedding-Modellwahl.
+//! (`/api/v1/embeddings`, nur Modelle mit Embeddings-Fähigkeit), Ollama (`/api/embed`) und Gemini
+//! (`:batchEmbedContents`, AI-007). Anthropic bietet keine Embeddings an und erscheint nie in der Embedding-Modellwahl.
 //!
 //! * [`EmbeddingProvider`] – ein Versuch eines Anbieters für ein Bündel Texte ([`openai::OpenAiEmbeddings`],
-//!   [`openai::OpenRouterEmbeddings`], [`crate::adapters::ollama::OllamaAdapter`]).
+//!   [`openai::OpenRouterEmbeddings`], [`gemini::GeminiEmbeddings`], [`crate::adapters::ollama::OllamaAdapter`]).
 //! * [`embed_texts`] – Ausführung für viele Texte: Cache-Abfrage (gleicher Inhalts-Hash, gleiches Modell, gleiche
 //!   Dimensionen → kein Request), Bündelung (Standard 64 Texte je Request, höchstens Anbieterlimit), Wiederholungen und
 //!   Drosselung über [`Limiter::run`], L2-Normalisierung, Einzelversuch nach einem Fehler des ganzen Bündels.
@@ -13,6 +13,7 @@
 //!   (AI-014, [`crate::cost::log::request_record`]).
 //!
 //! Vektoren werden als `f32` geliefert (INTEG-180), Speicherung und Anzeige je (URL, Embedding-Satz) gehören M4-E01.
+pub mod gemini;
 pub mod openai;
 
 use std::collections::HashMap;
@@ -37,12 +38,12 @@ pub const TASK: &str = "embedding";
 pub const ENDPOINT: &str = "embeddings";
 /// Standard-Bündelgröße (AI-008).
 pub const DEFAULT_BATCH_SIZE: usize = 64;
-/// Anbieter, die in der Embedding-Modellwahl erscheinen (1.1: ohne Gemini, AI-007 ist P2).
-pub const EMBEDDING_PROVIDERS: [&str; 3] = ["openai", "openrouter", "ollama"];
+/// Anbieter, die in der Embedding-Modellwahl erscheinen.
+pub const EMBEDDING_PROVIDERS: [&str; 4] = ["openai", "openrouter", "ollama", "gemini"];
 /// Toleranz der Einheitslänge (AI-008: L2-Norm 1 ± 1e-6).
 pub const NORM_TOLERANCE: f64 = 1e-6;
 
-/// Ob ein Anbieter Embeddings liefern kann. Anthropic nie (AI-008); Gemini erst mit AI-007.
+/// Ob ein Anbieter Embeddings liefern kann. Anthropic nie (AI-008).
 pub fn provider_offers_embeddings(provider: &str) -> bool {
     EMBEDDING_PROVIDERS.contains(&provider)
 }
@@ -137,7 +138,7 @@ pub type EmbedFuture<'a> =
 
 /// Ein Embedding-Anbieter (ein HTTP-Request je Aufruf, ohne Wiederholung).
 pub trait EmbeddingProvider: Send + Sync {
-    /// Anbieterkennung (`openai`, `openrouter`, `ollama`).
+    /// Anbieterkennung (`openai`, `openrouter`, `ollama`, `gemini`).
     fn provider_id(&self) -> &str;
     /// Endpunkt-URL (Teil des Cache-Schlüssels, AI-015: globaler bzw. EU-Endpunkt).
     fn endpoint_url(&self) -> String;
