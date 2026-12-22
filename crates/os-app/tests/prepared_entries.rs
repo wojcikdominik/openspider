@@ -1,5 +1,9 @@
 //! M4-R0a (docs/plan/M4.md 4.7.1): Die Kataloge der App kennen keinen vorbereiteten Eintrag (05 UI-004, K4-106).
-use os_app::{App, AppConfig, CallCtx};
+#[path = "cmd_catalog_fixture.rs"]
+mod fixture;
+
+use fixture::Fx;
+use os_app::{App, CallCtx};
 use os_export::catalog::prepared::{BULK, REPORTS};
 use serde_json::{json, Value};
 
@@ -10,14 +14,14 @@ async fn call(app: &App, name: &str, args: Value) -> Result<Value, os_app::dto::
 // spec: UI-004 [M4]
 #[tokio::test]
 async fn tabs_and_export_menus_name_no_prepared_entry() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = App::new(AppConfig::new(dir.path())).unwrap();
-    let tabs = call(&app, "catalog.tabs", Value::Null).await.unwrap();
+    let fx = Fx::new();
+    let app = &fx.app;
+    let tabs = call(app, "catalog.tabs", Value::Null).await.unwrap();
     let tabs = tabs.as_array().unwrap();
     assert!(tabs.iter().any(|t| t["id"] == "Images"));
     for id in os_analyze::tabs::prepared::TABS {
         assert!(!tabs.iter().any(|t| t["id"] == id), "{id}");
-        let columns = |tab: &str| call(&app, "catalog.columns", json!({ "tab": tab }));
+        let columns = |tab: &str| call(app, "catalog.columns", json!({ "tab": tab }));
         let (prepared, unknown) = (columns(id).await, columns("Zzzz").await);
         let class = |r: Result<Value, os_app::dto::CmdError>| {
             r.map_err(|e| (format!("{:?}", e.code), e.message_key))
@@ -32,7 +36,7 @@ async fn tabs_and_export_menus_name_no_prepared_entry() {
         });
         assert!(!has, "{tab}:{filter}");
     }
-    let menus = call(&app, "export.catalog", Value::Null).await.unwrap();
+    let menus = call(app, "export.catalog", Value::Null).await.unwrap();
     let names: Vec<&str> = ["bulk", "reports"]
         .iter()
         .flat_map(|k| menus[k].as_array().unwrap())

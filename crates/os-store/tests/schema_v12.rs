@@ -65,7 +65,7 @@ fn contents(conn: &Connection) -> BTreeMap<String, (Vec<String>, Vec<Vec<Value>>
         .into_iter()
         .map(|table| {
             let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
-            let columns: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+            let columns: Vec<String> = stmt.column_names().map(str::to_string).collect();
             let rows = stmt
                 .query_map([], |r| (0..columns.len()).map(|i| r.get(i)).collect())
                 .unwrap()
