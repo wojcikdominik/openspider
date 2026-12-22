@@ -1824,7 +1824,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Als geheim markierte Header-Werte werden im Schlüsselbund gespeichert, nicht im Profil.
   - [ ] „Auf Standard zurücksetzen" stellt die offiziellen Endpunkte wieder her.
 - **Testfixture:** Mock-OpenAI-kompatibler Server unter abweichendem Pfad.
-- **Nachtrag 22.12.2026 (Fehlerbehebung, gilt ab 1.1.2) – Weiterleitungen:** Anfragen an KI-Anbieter folgen keiner Weiterleitung: Jede Antwort 3xx ist `Error: <Code> Weiterleitung nicht erlaubt`, ohne Wiederholung. Schlüssel und Inhalte erreichen so keinen zweiten Host. Das gilt für alle Anbieter, auch für die Server-URL von Ollama.
+- **Nachtrag 22.12.2026 (Fehlerbehebung, gilt ab 1.1.2) – Weiterleitungen:** Anfragen an KI-Anbieter folgen keiner Weiterleitung: Jede Antwort 3xx ist `Error: <Code> Redirect not allowed`, ohne Wiederholung. Schlüssel und Inhalte erreichen so keinen zweiten Host. Das gilt für alle Anbieter, auch für die Server-URL von Ollama.
 
 ### INTEG-162 Prompt-Konfiguration
 - **Priorität:** P1
