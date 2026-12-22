@@ -1880,6 +1880,20 @@
     "LimitsConfig": {
       "description": "Limits (CRAWL-066/067/072/075).",
       "properties": {
+        "external_body_kb": {
+          "default": 0,
+          "description": "Größter gelesener Body externer Ziele in KB; 0 = wie `max_page_kb` (CRAWL-156).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_css_urls": {
+          "default": 0,
+          "description": "Höchstzahl abgerufener interner CSS-Dateien und Schriften; 0 = unbegrenzt (CRAWL-157).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "max_depth": {
           "default": null,
           "description": "Höchste Crawl-Tiefe; nicht gesetzt = unbegrenzt (im Listenmodus wendet die Engine 0 an).",
@@ -1889,6 +1903,20 @@
             "integer",
             "null"
           ]
+        },
+        "max_external_urls": {
+          "default": 0,
+          "description": "Höchstzahl geprüfter externer URLs; 0 = unbegrenzt (CRAWL-156).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_external_urls_per_host": {
+          "default": 0,
+          "description": "Höchstzahl geprüfter externer URLs je Host; 0 = unbegrenzt (CRAWL-156).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
         "max_folder_depth": {
           "default": null,
@@ -1900,11 +1928,32 @@
             "null"
           ]
         },
+        "max_image_urls": {
+          "default": 0,
+          "description": "Höchstzahl abgerufener interner Bilder; 0 = unbegrenzt (CRAWL-157).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_javascript_urls": {
+          "default": 0,
+          "description": "Höchstzahl abgerufener interner JavaScript-Dateien; 0 = unbegrenzt (CRAWL-157).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "max_links_per_url": {
           "default": 10000,
           "description": "Höchstzahl Links je URL (CRAWL-074, ab v2).",
           "format": "uint32",
           "maximum": 1073741824,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_media_urls": {
+          "default": 0,
+          "description": "Höchstzahl abgerufener interner Mediendateien; 0 = unbegrenzt (CRAWL-157).",
+          "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
@@ -1949,6 +1998,13 @@
           "minimum": 1,
           "type": "integer"
         },
+        "max_urls_per_pattern": {
+          "default": 0,
+          "description": "Musterdeckel: Höchstzahl aufgenommener URLs je Muster; 0 = aus (CRAWL-152).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "max_urls_per_subdomain": {
           "default": null,
           "description": "Höchstzahl URLs je Subdomain; nicht gesetzt = unbegrenzt (CRAWL-071, ab v2).",
@@ -1959,6 +2015,51 @@
             "integer",
             "null"
           ]
+        },
+        "pattern_counter_names": {
+          "default": [
+            "page",
+            "seite",
+            "offset",
+            "start",
+            "date",
+            "datum",
+            "day",
+            "month",
+            "monat",
+            "year",
+            "jahr",
+            "week",
+            "woche",
+            "calendar",
+            "kalender"
+          ],
+          "description": "Parameternamen, an denen ein Beleg des Musterdeckels Paginierung und Kalender kenntlich macht (CRAWL-152).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pattern_exempt_sitemap_urls": {
+          "default": false,
+          "description": "Einträge aus XML-Sitemaps von Musterdeckel und Fallenwächter ausnehmen (CRAWL-152).",
+          "type": "boolean"
+        },
+        "pattern_id_min_length": {
+          "default": 20,
+          "description": "Mindestlänge eines hexadezimalen Segments, das im Musterschlüssel als Kennung gilt (CRAWL-152).",
+          "format": "uint32",
+          "maximum": 64,
+          "minimum": 8,
+          "type": "integer"
+        },
+        "pattern_rules": {
+          "default": [],
+          "description": "Vorrangregeln des Musterschlüssels: Regex in Vollübereinstimmung auf der kodierten URL (CRAWL-152).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -3790,6 +3891,112 @@
       },
       "type": "object"
     },
+    "TrapGuardConfig": {
+      "description": "Fallenwächter (CRAWL-153).",
+      "properties": {
+        "content_min_pages": {
+          "default": 20,
+          "description": "`content`: Mindestzahl abgerufener Seiten eines Musters.",
+          "format": "uint32",
+          "maximum": 100000,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "content_share": {
+          "default": 80,
+          "description": "`content`: Anteil gleicher Inhalte in Prozent.",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Fallenwächter einschalten.",
+          "type": "boolean"
+        },
+        "evidence_pages": {
+          "default": 3,
+          "description": "`repeat` und `depth`: so viele URLs je Muster werden noch aufgenommen (0 = ab der ersten abweisen).",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level_factor": {
+          "default": 8.0,
+          "description": "`level`: Faktor gegenüber der vorigen Crawl-Tiefe (größer als 1).",
+          "exclusiveMinimum": 1,
+          "format": "double",
+          "type": "number"
+        },
+        "level_min_urls": {
+          "default": 1000,
+          "description": "`level`: Mindestzahl abgerufener Seiten der Crawl-Tiefe.",
+          "format": "uint64",
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "level_share": {
+          "default": 80,
+          "description": "`level`: Anteil eines Musters an der Crawl-Tiefe in Prozent.",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_path_segments": {
+          "default": 10,
+          "description": "`depth`: Höchstzahl der Pfadsegmente ohne Signal.",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "param_extra_urls": {
+          "default": 50,
+          "description": "`params`: so viele URLs des Pfadstamms werden ab der Schwelle noch aufgenommen.",
+          "format": "uint32",
+          "maximum": 100000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "param_sets": {
+          "default": 10,
+          "description": "`params`: Zahl verschiedener Mengen von Parameternamen je Pfadstamm, ab der das Signal greift.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "signals": {
+          "default": [
+            "repeat",
+            "depth",
+            "params",
+            "content",
+            "level"
+          ],
+          "description": "Wirksame Signale.",
+          "items": {
+            "$ref": "#/$defs/TrapGuardSignal"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "TrapGuardSignal": {
+      "enum": [
+        "repeat",
+        "depth",
+        "params",
+        "content",
+        "level"
+      ],
+      "type": "string"
+    },
     "UrlLimits": {
       "description": "Schwelle für URLs (ONPAGE-081).",
       "properties": {
@@ -4456,15 +4663,43 @@
     "limits": {
       "$ref": "#/$defs/LimitsConfig",
       "default": {
+        "external_body_kb": 0,
+        "max_css_urls": 0,
         "max_depth": null,
+        "max_external_urls": 0,
+        "max_external_urls_per_host": 0,
         "max_folder_depth": null,
+        "max_image_urls": 0,
+        "max_javascript_urls": 0,
         "max_links_per_url": 10000,
+        "max_media_urls": 0,
         "max_page_kb": 51200,
         "max_query_params": null,
         "max_redirects": 10,
         "max_url_length": 10000,
         "max_urls": 5000000,
-        "max_urls_per_subdomain": null
+        "max_urls_per_pattern": 0,
+        "max_urls_per_subdomain": null,
+        "pattern_counter_names": [
+          "page",
+          "seite",
+          "offset",
+          "start",
+          "date",
+          "datum",
+          "day",
+          "month",
+          "monat",
+          "year",
+          "jahr",
+          "week",
+          "woche",
+          "calendar",
+          "kalender"
+        ],
+        "pattern_exempt_sitemap_urls": false,
+        "pattern_id_min_length": 20,
+        "pattern_rules": []
       },
       "description": "Limits."
     },
@@ -4856,6 +5091,29 @@
         "min_px": 200
       },
       "description": "Schwellen für Page Titles."
+    },
+    "trap_guard": {
+      "$ref": "#/$defs/TrapGuardConfig",
+      "default": {
+        "content_min_pages": 20,
+        "content_share": 80,
+        "enabled": false,
+        "evidence_pages": 3,
+        "level_factor": 8.0,
+        "level_min_urls": 1000,
+        "level_share": 80,
+        "max_path_segments": 10,
+        "param_extra_urls": 50,
+        "param_sets": 10,
+        "signals": [
+          "repeat",
+          "depth",
+          "params",
+          "content",
+          "level"
+        ]
+      },
+      "description": "Fallenwächter (CRAWL-153)."
     },
     "ui": {
       "$ref": "#/$defs/CrawlUiConfig",

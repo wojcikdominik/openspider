@@ -109,7 +109,7 @@ fn the_fixture_sets_every_key_and_survives_a_round_trip() {
 // spec: CRAWL-152, CRAWL-153, OUT-186
 #[test]
 fn the_invalid_fixture_names_each_field() {
-    let report = load("s45-ungueltig.osconfig").validate();
+    let report = load("invalid/s45-grenzen.osconfig").validate();
     let mut paths: Vec<&str> = report.errors.iter().map(|e| e.path.as_str()).collect();
     paths.sort_unstable();
     assert_eq!(
