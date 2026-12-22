@@ -616,7 +616,7 @@ impl<'a> Run<'a> {
         let known = self
             .evnxt
             .journal()
-            .for_crawl(&entry.crawl_id())?
+            .for_website(&entry.account_id, &entry.website_id, &entry.crawl_id())?
             .into_iter()
             .find(|e| e.upload_id.as_ref() == Some(&existing.upload_id));
         if let Some(mut known) = known {

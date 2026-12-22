@@ -231,6 +231,7 @@ pub fn order(crawl: &Crawl) -> SendOrder {
 pub fn resume_order(crawl: &Crawl) -> ResumeOrder {
     ResumeOrder {
         crawl_id: crawl.id,
+        website_id: mock::SITE_EXAMPLE.into(),
         consent: ConsentSource::Stored,
         max_halt: None,
         rebuild: None,
