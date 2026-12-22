@@ -425,7 +425,10 @@ struct SentRequest {
     meta: RequestMeta,
     reported_cost: Option<ReportedCost>,
     validator_error: Option<String>,
+    /// Status der Protokollzeile bei einem Fehler.
     final_status: Option<AiStatus>,
+    /// Durch Pause bzw. Stopp beendet: Der Eintrag bleibt offen (AI-020).
+    interrupted: bool,
 }
 
 struct Done {
@@ -1027,8 +1030,11 @@ impl<'a> DecisionRun<'a> {
         let mut inflight: Vec<InFlight<'_>> = Vec::new();
         let reservations: RefCell<Vec<ReservationId>> = RefCell::new(Vec::new());
         let mut control = self.control.subscribe();
+        let _release = ReleaseLimiter(self.limiter);
         loop {
             let state = *control.borrow_and_update();
+            // Pause bzw. Stopp: Wartezeiten enden, Wiederholungen und Reparaturversuche gehen nicht mehr hinaus.
+            self.limiter.set_halted(state != ControlState::Running);
             if state == ControlState::Aborted {
                 // Laufende Requests abbrechen (Verbindung schließen), nicht übernehmen; Reservierungen verfallen.
                 drop(std::mem::take(&mut inflight));
@@ -1069,6 +1075,15 @@ impl<'a> DecisionRun<'a> {
                 _ = control.changed() => {}
             }
         }
+    }
+}
+
+/// Gibt die Begrenzung am Ende einer Welle wieder frei; sie kann einem weiteren Lauf dienen.
+struct ReleaseLimiter<'a>(&'a Limiter);
+
+impl Drop for ReleaseLimiter<'_> {
+    fn drop(&mut self) {
+        self.0.set_halted(false);
     }
 }
 
@@ -1519,6 +1534,11 @@ impl<'a> DecisionRun<'a> {
                               answer: Option<Value>,
                               raw_confidence: Option<f64>| {
             let mut row = self.status_row(entry, &status);
+            if status == AiStatus::Pending {
+                // Durch Pause bzw. Stopp unterbrochen: offen wie ein nicht begonnener Eintrag (AI-020).
+                answer_rows.push(row);
+                return;
+            }
             row.source = Some(source.clone());
             row.model = Some(model.clone());
             row.raw_confidence = raw_confidence;
@@ -1557,7 +1577,7 @@ impl<'a> DecisionRun<'a> {
                 let status = match reply.as_ref() {
                     Ok(r) if r.readable => AiStatus::Success,
                     Ok(_) => AiStatus::InvalidOutput,
-                    Err(e) => e.status.clone(),
+                    Err(e) => e.log_status(),
                 };
                 let mut mismatch = false;
                 match *reply {
@@ -1680,10 +1700,12 @@ impl<'a> DecisionRun<'a> {
                         }
                     }
                     StructuredOutcome::Failed(_) => {
-                        let status = requests
-                            .last()
-                            .and_then(|r| r.final_status.clone())
-                            .unwrap_or(AiStatus::ConnectionFailed);
+                        let status = match requests.last() {
+                            Some(r) if r.interrupted => AiStatus::Pending,
+                            last => last
+                                .and_then(|r| r.final_status.clone())
+                                .unwrap_or(AiStatus::ConnectionFailed),
+                        };
                         for (entry, key) in &done.bundle.entries {
                             add_answer(entry, key, status.clone(), None, None);
                         }
@@ -1904,6 +1926,7 @@ impl WireProvider<'_> {
                     reported_cost: None,
                     validator_error: r.validator_error,
                     final_status: None,
+                    interrupted: false,
                 })
                 .collect();
             let outcome = match run.outcome {
@@ -1912,7 +1935,8 @@ impl WireProvider<'_> {
                         meta: f.meta,
                         reported_cost: None,
                         validator_error: None,
-                        final_status: Some(f.error.status.clone()),
+                        final_status: Some(f.error.log_status()),
+                        interrupted: f.error.is_interrupted(),
                     });
                     StructuredOutcome::Failed(f.error.message)
                 }
@@ -1998,6 +2022,7 @@ impl WireProvider<'_> {
                                     reported_cost,
                                     validator_error: None,
                                     final_status: None,
+                                    interrupted: false,
                                 },
                             )),
                             Err(limit) => Err(StructFail {
@@ -2010,7 +2035,8 @@ impl WireProvider<'_> {
                             meta,
                             reported_cost: None,
                             validator_error: None,
-                            final_status: Some(error.status),
+                            final_status: Some(error.log_status()),
+                            interrupted: error.is_interrupted(),
                         },
                     }),
                 }
@@ -2050,6 +2076,7 @@ fn missing_sent() -> SentRequest {
         reported_cost: None,
         validator_error: None,
         final_status: Some(AiStatus::MissingApiKey),
+        interrupted: false,
     }
 }
 
@@ -2076,6 +2103,7 @@ fn output_limit_sent(
         reported_cost,
         validator_error: None,
         final_status: Some(AiStatus::OutputLimitReached),
+        interrupted: false,
     }
 }
 

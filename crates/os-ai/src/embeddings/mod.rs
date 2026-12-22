@@ -457,7 +457,7 @@ impl EmbeddingRequestLog {
                 outcome
             }
             Err(error) => RequestOutcome {
-                status: error.status.clone(),
+                status: error.log_status(),
                 usage: UsageReport::NoResponse,
                 images: 0,
                 batch: false,
