@@ -6,7 +6,7 @@ use os_model::evnxt::{
     Account, FailReason, IdempotencyKey, UploadManifest, UploadRequest, UploadState, Website,
 };
 use os_model::{CrawlId, CrawlState, Timestamp};
-use os_store::registry::evnxt::{EvnxtJournal, JournalEntry};
+use os_store::registry::evnxt::{EvnxtJournal, JournalEntry, SendWish};
 use os_store::registry::{self, Manager};
 use os_store::{CrawlFile, StorageProfile, StoreError};
 use store_common::*;
@@ -284,4 +284,61 @@ fn part_checksums_are_computed_from_a_range_of_the_file() {
         os_store::meta::sha256_hex("hello")
     );
     assert!(os_store::meta::sha256_range(&path, 2, 6).is_err());
+}
+
+fn wish(crawl_id: CrawlId, minute: u32, error: Option<&str>) -> SendWish {
+    SendWish {
+        crawl_id,
+        website_id: "w1".into(),
+        requested_at: at(minute),
+        error_code: error.map(Into::into),
+    }
+}
+
+// spec: CLOUD-015
+#[test]
+fn a_wish_to_send_needs_no_journal_entry_and_ends_with_the_crawl() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (crawl(dir.path(), 1), crawl(dir.path(), 2));
+    let j = EvnxtJournal::open(dir.path()).unwrap();
+    j.put_wish(&wish(a, 1, None)).unwrap();
+    j.put_wish(&wish(b, 2, Some("quota_exhausted"))).unwrap();
+    j.put_wish(&wish(a, 3, Some("connection_failed"))).unwrap();
+    assert!(j.history().unwrap().is_empty());
+    let reopened = EvnxtJournal::open(dir.path()).unwrap();
+    assert_eq!(
+        reopened.wishes().unwrap(),
+        [
+            wish(a, 3, Some("connection_failed")),
+            wish(b, 2, Some("quota_exhausted"))
+        ]
+    );
+    Manager::open(dir.path())
+        .unwrap()
+        .delete(&a, at(5))
+        .unwrap();
+    assert_eq!(j.wishes().unwrap().len(), 1);
+    j.remove_wish(&b).unwrap();
+    j.remove_wish(&b).unwrap();
+    assert!(j.wishes().unwrap().is_empty());
+}
+
+// spec: CLOUD-015
+#[test]
+fn a_transferred_upload_fulfils_the_wish_but_not_a_newer_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = crawl(dir.path(), 1);
+    let mut j = EvnxtJournal::open(dir.path()).unwrap();
+    j.put_wish(&wish(a, 1, None)).unwrap();
+    let mut e = entry(a, "a", "c1", 2);
+    e.state = Some(UploadState::Announced);
+    j.put(&e).unwrap();
+    assert_eq!(j.wishes().unwrap().len(), 1, "noch nicht übertragen");
+    e.state = Some(UploadState::Received);
+    j.put(&e).unwrap();
+    assert!(j.wishes().unwrap().is_empty());
+    j.put_wish(&wish(a, 3, Some("connection_failed"))).unwrap();
+    e.state = Some(UploadState::Ready);
+    j.put(&e).unwrap();
+    assert_eq!(j.wishes().unwrap().len(), 1, "Wunsch nach diesem Upload");
 }
