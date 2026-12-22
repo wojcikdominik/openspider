@@ -418,6 +418,31 @@ async fn credentials_in_an_address_stop_the_upload() {
 
 // spec: CLOUD-011
 // acceptance: independent
+// Folgt der Crawl einer Weiterleitung auf eine Adresse mit Zugangsdaten, nennt die Verweigerung die weiterleitende Seite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redirect_to_credentials_is_refused_with_its_source() {
+    let message = refused_before_announcing(
+        Recipe {
+            sql: "UPDATE urls SET status_code=301, redirect_type='http',
+                    redirect_url='https://nutzer:geheimwort@example.org/ziel' WHERE id=2;
+                  INSERT INTO urls(id,url,address,origin,is_internal,state,discovered_via,folder_depth,url_length)
+                    VALUES (3,'https://nutzer:geheimwort@example.org/ziel','https://nutzer:geheimwort@example.org/ziel',
+                            'https://example.org',1,'done','redirect',0,42);"
+                .into(),
+            ..Recipe::default()
+        },
+        vec![],
+        "geheimwort",
+    )
+    .await;
+    assert!(
+        message.contains("https://example.org/b"),
+        "die weiterleitende Seite fehlt: {message}"
+    );
+}
+
+// spec: CLOUD-011
+// acceptance: independent
 // Gesperrter Schlüsselbund: Die Meldung nennt die Integration; ein fehlender Eintrag ist kein Fehler.
 #[test]
 fn an_unreadable_keychain_entry_names_the_integration() {

@@ -749,6 +749,45 @@ fn credentials_in_schemeless_addresses_are_redacted() {
 
 // spec: CLOUD-011
 // acceptance: independent
+// „auch prozentkodiert“: eine ganze Adresse mit Zugangsdaten in der Query einer anderen. Die Form des Ersatzes ist offen, die
+// Zugangsdaten dürfen nicht mitgehen, Ziel und Rest bleiben.
+#[test]
+fn credentials_in_percent_encoded_addresses_do_not_travel() {
+    let mut wrong = Vec::new();
+    for value in [
+        "https://example.org/login?weiter=https%3A%2F%2Fnutzerxy%3Akennwort77%40ziel.example%2Fx&a=1",
+        "https://example.org/login?weiter=https%3a%2f%2fnutzerxy%3akennwort77%40ziel.example%2fx&a=1",
+        "https://example.org/login?weiter=https://nutzerxy:kennwort77%40ziel.example/x&a=1",
+    ] {
+        let site = Site::new();
+        site.edit(|c| {
+            add_header(c, 1, "response", 5, "Location", value);
+            c.execute("UPDATE robots_files SET body='Sitemap: '||?1", [value])
+                .unwrap();
+        });
+        match site.build() {
+            Ok(copy) => {
+                let received = Received::unpack(copy, &site.dir.path().join("empfangen"));
+                for credential in ["nutzerxy", "kennwort77"] {
+                    if received.has(credential) || contains(&received.raw, credential) {
+                        wrong.push(format!("{value}: {credential} steht in der Kopie"));
+                    }
+                }
+                let kept = received.has("https://example.org/login?weiter=")
+                    && received.has("ziel.example")
+                    && received.has("&a=1");
+                if !kept {
+                    wrong.push(format!("{value}: der übrige Text fehlt"));
+                }
+            }
+            Err(e) => wrong.push(format!("{value}: verweigert ({e})")),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// spec: CLOUD-011
+// acceptance: independent
 // Ein `@` ohne Zugangsdaten bleibt: im Pfad, in der Query, in E-Mail-Adressen.
 #[test]
 fn an_at_sign_without_credentials_is_left_alone() {
