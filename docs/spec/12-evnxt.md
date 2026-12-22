@@ -452,7 +452,7 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 | `insufficient_scope` | 403 | `required_scope` | „Der Schlüssel erlaubt kein Senden“ |
 | `quota_exhausted` | 402 | `renews_at` | Meldung, **keine** Wiederholung |
 | `rate_limit_exceeded` | 429 | Header `Retry-After` | warten und wiederholen; liegt die Wartezeit über einer Stunde (Tageslimit), `angehalten` mit Zeitpunkt |
-| `validation_failed` | 422 | je Feld; bei falscher Teilgröße oder Teilnummer `expected_bytes` | Meldung des Dienstes |
+| `validation_failed` | 422 | je Feld; bei falscher Teilgröße `part` = `size` und `expected_bytes`, bei falscher Teilnummer nur `part` = `range` | eigener Text „Die Angaben wurden nicht angenommen“; die Meldung des Dienstes steht in den Einzelheiten |
 | `not_available` | 403 | – | „Für diese Website in evnxt nicht freigeschaltet“ |
 | `invalid_state` | 409 | `state` | Zustand abfragen (F4) und danach handeln; nach Verfall oder Abbruch neu anmelden |
 | `temporarily_unavailable` | 503 | Header `Retry-After` | warten und wiederholen, `angehalten` |
