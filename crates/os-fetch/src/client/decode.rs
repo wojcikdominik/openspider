@@ -161,12 +161,22 @@ fn read_limited<R: Read>(reader: R, max_out: u64, label: &str) -> (Vec<u8>, bool
     (out, exceeded, error)
 }
 
+/// Bis zu dieser angekündigten Länge gilt eine komprimierte Antwort als klein.
+pub(super) const SMALL_BODY: u64 = 512 * 1024;
+/// So kurze Antworten kommen mit einem Lesevorgang an; ein Abbruch spart nichts mehr.
+const ONE_READ: u64 = 8 * 1024;
+
 /// Dekompression während des Empfangs. Ein beschränkter Kanal hält höchstens zwei
 /// Netzblöcke; sobald max_out erreicht ist, beendet der Decoder den Empfang.
+///
+/// `read_small_whole`: Komprimierte Antworten mit kleiner angekündigter Länge ganz lesen und danach entpacken; das spart
+/// einen Blocking-Thread, liest aber auch hinter der Grenze weiter. Für externe Prüfungen mit eigener Body-Grenze
+/// (CRAWL-156) ist es aus.
 pub(super) async fn stream(
     response: &mut reqwest::Response,
     encodings: &[Encoding],
     max_out: u64,
+    read_small_whole: bool,
 ) -> Result<(Decoded, u64), reqwest::Error> {
     use std::io;
     struct Input {
@@ -219,7 +229,12 @@ pub(super) async fn stream(
         ));
     }
     // Small, bounded wire bodies do not occupy a blocking worker during I/O.
-    if response.content_length().is_some_and(|n| n < 512 * 1024) {
+    let whole = if read_small_whole {
+        SMALL_BODY
+    } else {
+        ONE_READ
+    };
+    if response.content_length().is_some_and(|n| n < whole) {
         let mut raw = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             raw.extend_from_slice(&chunk);
