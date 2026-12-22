@@ -37,7 +37,7 @@ queue_remaining|<CRAWL-154>
 read_api_version|1
 response_headers_stored|0
 restricted|<CRAWL-154>
-schema_version|11
+schema_version|12
 skipped_css|<CRAWL-156>
 skipped_images|<CRAWL-156>
 skipped_javascript|<CRAWL-156>
