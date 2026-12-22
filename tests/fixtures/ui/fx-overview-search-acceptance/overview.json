@@ -1,0 +1,347 @@
+{
+ "summary": [
+  {
+   "key": "Total URLs Encountered",
+   "count": 29,
+   "pct": 100.0
+  },
+  {
+   "key": "Total URLs Crawled",
+   "count": 25,
+   "pct": 86.20689655172413
+  },
+  {
+   "key": "Total Internal Blocked by robots.txt",
+   "count": 2,
+   "pct": 6.896551724137931
+  },
+  {
+   "key": "Total External Blocked by robots.txt",
+   "count": 0,
+   "pct": 0.0
+  },
+  {
+   "key": "Total URLs Displayed",
+   "count": 27,
+   "pct": 93.10344827586206
+  },
+  {
+   "key": "Total Internal URLs",
+   "count": 25,
+   "pct": 86.20689655172413
+  },
+  {
+   "key": "Total External URLs",
+   "count": 2,
+   "pct": 6.896551724137931
+  },
+  {
+   "key": "Total Internal Indexable URLs",
+   "count": 23,
+   "pct": 79.3103448275862
+  },
+  {
+   "key": "Total Internal Non-Indexable URLs",
+   "count": 1,
+   "pct": 3.4482758620689653
+  }
+ ],
+ "tabs": [
+  {
+   "tab": "Internal",
+   "filters": [
+    {
+     "id": "All",
+     "labelTemplate": "All",
+     "params": {},
+     "count": 25,
+     "pct": 100.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "HTML",
+     "labelTemplate": "HTML",
+     "params": {},
+     "count": 20,
+     "pct": 80.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Images",
+     "labelTemplate": "Images",
+     "params": {},
+     "count": 5,
+     "pct": 20.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    }
+   ]
+  },
+  {
+   "tab": "Response Codes",
+   "filters": [
+    {
+     "id": "All",
+     "labelTemplate": "All",
+     "params": {},
+     "count": 29,
+     "pct": 100.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Blocked by Robots.txt",
+     "labelTemplate": "Blocked by Robots.txt",
+     "params": {},
+     "count": 2,
+     "pct": 6.896551724137931,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Client Error (4XX)",
+     "labelTemplate": "Client Error (4XX)",
+     "params": {},
+     "count": 1,
+     "pct": 3.4482758620689653,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": {
+      "issueType": "issue",
+      "priority": "high"
+     }
+    },
+    {
+     "id": "Server Error (5XX)",
+     "labelTemplate": "Server Error (5XX)",
+     "params": {},
+     "count": 0,
+     "pct": 0.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    }
+   ]
+  },
+  {
+   "tab": "Page Titles",
+   "filters": [
+    {
+     "id": "All",
+     "labelTemplate": "All",
+     "params": {},
+     "count": 25,
+     "pct": 100.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Missing",
+     "labelTemplate": "Missing",
+     "params": {},
+     "count": 1,
+     "pct": 4.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": {
+      "issueType": "issue",
+      "priority": "high"
+     }
+    },
+    {
+     "id": "Duplicate",
+     "labelTemplate": "Duplicate",
+     "params": {},
+     "count": 2,
+     "pct": 8.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": {
+      "issueType": "opportunity",
+      "priority": "medium"
+     }
+    },
+    {
+     "id": "Over 60 Characters",
+     "labelTemplate": "Over {title.max_chars} Characters",
+     "params": {},
+     "count": 3,
+     "pct": 12.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": {
+      "issueType": "opportunity",
+      "priority": "medium"
+     }
+    },
+    {
+     "id": "Outside <head>",
+     "labelTemplate": "Outside <head>",
+     "params": {},
+     "count": 0,
+     "pct": 0.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    }
+   ]
+  },
+  {
+   "tab": "Content",
+   "filters": [
+    {
+     "id": "All",
+     "labelTemplate": "All",
+     "params": {},
+     "count": 25,
+     "pct": 100.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Exact Duplicates",
+     "labelTemplate": "Exact Duplicates",
+     "params": {},
+     "count": 2,
+     "pct": 8.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": {
+      "issueType": "issue",
+      "priority": "high"
+     }
+    },
+    {
+     "id": "Near Duplicates",
+     "labelTemplate": "Near Duplicates",
+     "params": {},
+     "count": null,
+     "pct": null,
+     "state": {
+      "kind": "needsCrawlAnalysis"
+     },
+     "issue": null
+    },
+    {
+     "id": "Low Content Pages",
+     "labelTemplate": "Low Content Pages",
+     "params": {},
+     "count": 3,
+     "pct": 12.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": {
+      "issueType": "opportunity",
+      "priority": "medium"
+     }
+    }
+   ]
+  },
+  {
+   "tab": "Hreflang",
+   "filters": [
+    {
+     "id": "All",
+     "labelTemplate": "All",
+     "params": {},
+     "count": 20,
+     "pct": 80.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Contains Hreflang",
+     "labelTemplate": "Contains Hreflang",
+     "params": {},
+     "count": 4,
+     "pct": 16.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Missing Return Links",
+     "labelTemplate": "Missing Return Links",
+     "params": {},
+     "count": 1,
+     "pct": 4.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": {
+      "issueType": "issue",
+      "priority": "high"
+     }
+    }
+   ]
+  },
+  {
+   "tab": "PageSpeed",
+   "filters": [
+    {
+     "id": "All",
+     "labelTemplate": "All",
+     "params": {},
+     "count": 25,
+     "pct": 100.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Duplicated JavaScript",
+     "labelTemplate": "Duplicated JavaScript",
+     "params": {},
+     "count": 0,
+     "pct": 0.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": null
+    },
+    {
+     "id": "Optimize DOM Size",
+     "labelTemplate": "Optimize DOM Size",
+     "params": {},
+     "count": 2,
+     "pct": 8.0,
+     "state": {
+      "kind": "ready"
+     },
+     "issue": {
+      "issueType": "opportunity",
+      "priority": "medium"
+     }
+    }
+   ]
+  }
+ ]
+}
