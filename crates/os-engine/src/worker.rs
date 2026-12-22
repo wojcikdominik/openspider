@@ -86,6 +86,17 @@ pub(crate) fn page_body_limit(cfg: &CrawlConfig) -> u64 {
     }
 }
 
+/// Body-Grenze eines Abrufs: Von einer externen Prüfung wird nur der Status gebraucht (CRAWL-156,
+/// `limits.external_body_kb`); wird eine externe Seite wegen „immer folgen“ ausgewertet, gilt „Max. Seitengröße“
+/// (Klärung 6). Der kleinere der beiden Werte gewinnt.
+fn body_limit(cfg: &CrawlConfig, purpose: Purpose) -> u64 {
+    let page = page_body_limit(cfg);
+    match cfg.limits.external_body_kb {
+        kb if kb != 0 && purpose == Purpose::External => page.min(kb.saturating_mul(1024)),
+        _ => page,
+    }
+}
+
 /// Zustand, den alle Worker und die Steuerschleife teilen.
 pub(crate) struct Shared<F: Fetch> {
     pub render_session: crate::render_glue::Session,
@@ -257,10 +268,10 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
             url: url.clone(),
             purpose: item.purpose.fetch_purpose(),
             cookies,
-            max_body_bytes: page_body_limit(cfg),
+            max_body_bytes: body_limit(cfg, item.purpose),
             attempt: item.attempt,
             body_limit: os_fetch::BodyLimit {
-                max_decoded_bytes: page_body_limit(cfg),
+                max_decoded_bytes: body_limit(cfg, item.purpose),
                 abort_media_after: Some(64 * 1024),
             },
         })

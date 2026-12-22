@@ -255,6 +255,33 @@ async fn connecting_sends_one_request_and_shows_account_rights_and_quota() {
 
 // spec: CLOUD-001
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_without_a_name_shows_its_id() {
+    let f = Fixture::new().await;
+    f.setup
+        .mock
+        .edit_account(flow::GOOD, |a| a.name = String::new());
+    let status = f.connect(mock::KEY_GOOD).await.unwrap();
+    assert_eq!(status["account"]["name"], mock::ACCOUNT_GOOD);
+}
+
+// spec: CLOUD-010
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_missing_upload_limit_is_no_number_in_the_preview() {
+    let f = Fixture::connected().await;
+    let crawl = f.crawl(1);
+    let id = json!({"crawlId": crawl.id.to_string()});
+    let preview = f.ok("evnxt.prepare", id.clone()).await;
+    assert_eq!(preview["maxBytes"], 100_000_000);
+    // So liest der Client eine Grenze, die der Dienst nicht meldet.
+    f.setup
+        .mock
+        .set_limits(os_model::evnxt::UploadLimits::UNREPORTED, flow::PART);
+    let preview = f.ok("evnxt.prepare", id).await;
+    assert_eq!(preview["maxBytes"], Value::Null);
+}
+
+// spec: CLOUD-001
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rejected_key_is_not_stored_and_the_error_never_shows_it() {
     let f = Fixture::new().await;
     let error = f.connect(mock::KEY_BAD).await.unwrap_err();

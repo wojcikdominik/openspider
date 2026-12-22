@@ -54,7 +54,7 @@ pub enum EvnxtConnectionState {
 pub struct EvnxtAccountDto {
     /// Kennung.
     pub id: String,
-    /// Name.
+    /// Name; ist er in evnxt leer, die Kennung.
     pub name: String,
     /// Rechte des Schlüssels.
     pub scopes: Vec<String>,
@@ -248,7 +248,7 @@ pub struct EvnxtSendPreview {
     pub confirmations: Vec<EvnxtConfirmation>,
     /// Konto aus der gerade geholten Antwort.
     pub account: Option<EvnxtAccountDto>,
-    /// Größte gepackte Datei in Byte laut Dienst.
+    /// Größte gepackte Datei in Byte laut Dienst; `null`, wenn er keine Grenze meldet.
     pub max_bytes: Option<u64>,
     /// Passende Websites, längste Domain zuerst; leer = in evnxt anlegen.
     pub websites: Vec<EvnxtCandidateDto>,

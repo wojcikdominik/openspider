@@ -341,7 +341,7 @@ impl Shared {
     async fn adopt(self: &Arc<Self>, info: AccountInfo, persisted: bool) {
         let account = EvnxtAccountDto {
             id: info.account.id.clone(),
-            name: info.account.name.clone(),
+            name: info.account.display_name().to_string(),
             can_send: info.can_send(),
             scopes: info.scopes.clone(),
         };

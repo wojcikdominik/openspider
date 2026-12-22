@@ -66,7 +66,7 @@ confirmations: Array<EvnxtConfirmation>,
  */
 account?: EvnxtAccountDto | null, 
 /**
- * Größte gepackte Datei in Byte laut Dienst.
+ * Größte gepackte Datei in Byte laut Dienst; `null`, wenn er keine Grenze meldet.
  */
 maxBytes?: number | null, 
 /**
