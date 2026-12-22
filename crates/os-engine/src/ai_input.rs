@@ -332,56 +332,111 @@ pub fn load_pages(path: &Path, cfg: &CrawlConfig) -> Result<Vec<PageAiFields>, S
                 .collect();
             fields.source = InputSource::Stored;
         } else if html_200 {
-            // (2) Aus gespeichertem HTML abgeleitet (nichts wird nachgespeichert); im Rendering-Modus zuerst aus dem
-            // gespeicherten gerenderten DOM (UTF-8), sonst aus `page_html`.
-            let id = os_model::UrlId(row.id);
-            let rendered = if rendering {
-                os_store::queries::stored_rendered_html(&file, id)?
-            } else {
-                None
-            };
-            let html = match rendered {
-                Some(dom) => Some(dom),
-                None => os_store::queries::stored_html(&file, id)?,
-            };
-            if let Some(html) = html {
-                if let Ok(url) = Url::parse(&row.address) {
-                    let content_type = html
-                        .charset
-                        .as_deref()
-                        .map(|c| format!("text/html; charset={c}"));
-                    let page = os_parse::parse_html(&ParseInput {
-                        status: 200,
-                        url: &url,
-                        body: &html.bytes,
-                        content_type: content_type.as_deref(),
-                        headers: &[],
-                        cfg: &pcfg,
-                    });
-                    let (text, _) =
-                        os_parse::charset::decode(&html.bytes, content_type.as_deref(), &[]);
-                    let derived = from_page(
-                        row.id,
-                        &url,
-                        200,
-                        row.indexable,
-                        &text,
-                        &page,
-                        &pcfg,
-                        sd_enabled,
-                    );
-                    fields.page_text = derived.page_text;
-                    fields.h2 = derived.h2;
-                    fields.html_lang = derived.html_lang;
-                    fields.structured_data_types = derived.structured_data_types;
-                    fields.images = derived.images;
-                    fields.source = InputSource::Derived;
-                }
+            // (2) Aus gespeichertem HTML abgeleitet (nichts wird nachgespeichert).
+            if let Some(derived) = derive(
+                &file,
+                row.id,
+                &row.address,
+                row.indexable,
+                &pcfg,
+                sd_enabled,
+                rendering,
+            )? {
+                fields.page_text = derived.page_text;
+                fields.h2 = derived.h2;
+                fields.html_lang = derived.html_lang;
+                fields.structured_data_types = derived.structured_data_types;
+                fields.images = derived.images;
+                fields.source = InputSource::Derived;
             }
         }
         out.push(fields);
     }
     Ok(out)
+}
+
+/// Felder aus gespeichertem HTML; im Rendering-Modus zuerst aus dem gespeicherten gerenderten DOM (UTF-8), sonst aus
+/// `page_html`. `None`, wenn kein HTML gespeichert ist.
+fn derive(
+    file: &CrawlFile,
+    id: i64,
+    address: &str,
+    indexable: bool,
+    pcfg: &ParseConfig,
+    sd_enabled: bool,
+    rendering: bool,
+) -> Result<Option<PageAiFields>, StoreError> {
+    let url_id = os_model::UrlId(id);
+    let rendered = if rendering {
+        os_store::queries::stored_rendered_html(file, url_id)?
+    } else {
+        None
+    };
+    let html = match rendered {
+        Some(dom) => Some(dom),
+        None => os_store::queries::stored_html(file, url_id)?,
+    };
+    let (Some(html), Ok(url)) = (html, Url::parse(address)) else {
+        return Ok(None);
+    };
+    let content_type = html
+        .charset
+        .as_deref()
+        .map(|c| format!("text/html; charset={c}"));
+    let page = os_parse::parse_html(&ParseInput {
+        status: 200,
+        url: &url,
+        body: &html.bytes,
+        content_type: content_type.as_deref(),
+        headers: &[],
+        cfg: pcfg,
+    });
+    let (text, _) = os_parse::charset::decode(&html.bytes, content_type.as_deref(), &[]);
+    Ok(Some(from_page(
+        id, &url, 200, indexable, &text, &page, pcfg, sd_enabled,
+    )))
+}
+
+/// Text des Inhaltsbereichs einzelner Seiten für Embeddings (04 INTEG-180), Quellen wie [`load_pages`]. Je Kennung ein Eintrag;
+/// `None` ohne gespeicherten und ableitbaren Text.
+pub fn page_texts(
+    path: &Path,
+    cfg: &CrawlConfig,
+    ids: &[i64],
+) -> Result<Vec<(i64, Option<String>)>, StoreError> {
+    let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
+    let pcfg = ParseConfig::from_crawl_config(cfg);
+    let rendering = cfg.rendering.mode == os_model::RenderingMode::JavaScript;
+    let mut address = file.conn().prepare(
+        "SELECT address FROM urls WHERE id = ?1 AND content_class = 'HTML' AND status_code = 200",
+    )?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        // Gespeicherte Eingaben ohne Text heißen: Die Seite hat keinen.
+        let text = match os_store::ai::inputs::read(file.conn(), *id)? {
+            Some(stored) => Some(stored.page_text.unwrap_or_default()),
+            None => {
+                let mut rows = address.query([id])?;
+                match rows.next()? {
+                    Some(r) => {
+                        let address: String = r.get(0)?;
+                        derive(&file, *id, &address, true, &pcfg, false, rendering)?
+                            .map(|fields| fields.page_text.unwrap_or_default())
+                    }
+                    None => None,
+                }
+            }
+        };
+        out.push((*id, text));
+    }
+    Ok(out)
+}
+
+/// [`page_texts`] als Leser für den Embedding-Lauf.
+pub fn page_text_reader() -> os_model::ai::hook::PageTextReader {
+    std::sync::Arc::new(|path: &Path, cfg: &CrawlConfig, ids: &[i64]| {
+        page_texts(path, cfg, ids).map_err(|e| e.to_string())
+    })
 }
 
 /// [`load_pages`] als Leser der Warteschlange (`os_model::ai::hook::PageLoader`).
