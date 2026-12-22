@@ -274,7 +274,7 @@ fn benchmark_150k_reaches_the_recall_of_the_spec() {
 
 // spec: INTEG-181
 // acceptance: independent
-// 10.000 URLs mit 768 Dimensionen exakt in höchstens 60 s (Referenzmaschine, 8 Kerne).
+// 10.000 URLs mit 768 Dimensionen exakt in höchstens 60 s auf dem Mac mini mit acht Kernen.
 #[test]
 #[ignore = "Benchmark: Budget der Spec auf der Referenzmaschine, nur im Release-Profil"]
 fn benchmark_10k_with_768_dimensions_stays_within_60_seconds() {
