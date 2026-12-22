@@ -301,6 +301,67 @@ fn check_error(e: &ServiceError, wire: &Value, name: &str) {
     }
 }
 
+// Bestätigung ohne Rumpf: beim Abbruch ein Erfolg, bei einem Teil und überall sonst nicht.
+// spec: CLOUD-012
+#[tokio::test]
+async fn only_an_abort_may_be_confirmed_without_a_body() {
+    let all = recorded();
+    for (name, accepted) in [
+        ("f6_aborted", true),
+        ("f3_part", false),
+        ("f5_received", false),
+        ("f4_ready", false),
+        ("f2_announced", false),
+        ("f1_account", false),
+    ] {
+        let r = all.iter().find(|r| r.name == name).unwrap();
+        let (base, _) = serve(204, String::new()).await;
+        match call(&client(&base), r).await {
+            Ok(Answer::Upload(status)) if accepted => {
+                assert_eq!(status.state, UploadState::Aborted);
+                assert_eq!(status.upload_id, UPLOAD);
+            }
+            Err(EvnxtError::UnexpectedResponse) if !accepted => {}
+            _ => panic!("{name}"),
+        }
+    }
+    // Ein leerer Rumpf mit 200 ist auch beim Abbruch keine Bestätigung.
+    let (base, _) = serve(200, String::new()).await;
+    assert_eq!(
+        client(&base).abort(UPLOAD).await,
+        Err(EvnxtError::UnexpectedResponse)
+    );
+}
+
+// spec: CLOUD-001
+// spec: CLOUD-003
+#[tokio::test]
+async fn an_incomplete_account_stays_usable() {
+    let raw = json!({"data": {
+        "account": {"id": 17},
+        "websites": [
+            {"id": 35, "domain": "example.org", "quota": {"used": "viel"}},
+            {"id": 36, "domain": null}
+        ]
+    }});
+    let (base, _) = serve(200, raw.to_string()).await;
+    let info = client(&base).account().await.unwrap();
+    assert_eq!(info.account.display_name(), "17");
+    assert!(!info.can_send(), "fehlendes Recht, kein unlesbares Konto");
+    assert_eq!((info.websites.len(), info.skipped_websites), (1, 1));
+    assert_eq!(info.websites[0].quota, None);
+    for bad in [
+        json!({"data": {"account": {"name": "Ohne ID"}, "websites": []}}),
+        json!({"data": {"account": {"id": 17}, "websites": {}}}),
+    ] {
+        let (base, _) = serve(200, bad.to_string()).await;
+        assert_eq!(
+            client(&base).account().await,
+            Err(EvnxtError::UnexpectedResponse)
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Mock
 
