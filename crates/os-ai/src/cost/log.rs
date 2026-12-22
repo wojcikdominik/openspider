@@ -113,7 +113,7 @@ impl RequestOutcome {
     /// Ein Abbruch an der Ausgabegrenze hat eine Antwort mit `usage`; dafür gilt [`RequestOutcome::output_limit`].
     pub fn from_final_error(error: &FinalError, attempts: u32, duration_ms: u64) -> Self {
         Self {
-            status: error.status.clone(),
+            status: error.log_status(),
             usage: UsageReport::NoResponse,
             images: 0,
             batch: false,
