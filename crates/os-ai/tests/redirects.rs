@@ -372,8 +372,13 @@ fn every_http_client_states_its_redirect_rule() {
             "ClientBuilder::default(",
             "reqwest::get(",
         ] {
-            if words(code, needle).next().is_some() {
+            for at in words(code, needle) {
                 raw.push(rel.clone());
+                let end = code[at..].find(".build()").map_or(code.len(), |e| at + e);
+                // `net.rs` überlässt die Regel seinen Benutzern (unten geprüft).
+                if rel != "crates/os-fetch/src/net.rs" && !code[at..end].contains(".redirect(") {
+                    open.push(rel.clone());
+                }
             }
         }
         if rel == "crates/os-fetch/src/net.rs" {
@@ -399,7 +404,12 @@ fn every_http_client_states_its_redirect_rule() {
     raw.dedup();
     assert_eq!(
         raw,
-        ["crates/os-ai/src/http.rs", "crates/os-fetch/src/net.rs"],
+        [
+            "crates/os-ai/src/http.rs",
+            // Nur in 1.1: `build_pinned` des Crawl-Abrufers (AGENT-020) baut den Client selbst, mit eigener Regel.
+            "crates/os-fetch/src/client.rs",
+            "crates/os-fetch/src/net.rs"
+        ],
         "HTTP-Client am gemeinsamen Weg vorbei"
     );
     assert!(builders >= 6, "Suche greift nicht mehr: {builders}");
