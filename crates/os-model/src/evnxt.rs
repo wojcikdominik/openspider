@@ -48,6 +48,9 @@ pub struct AccountInfo {
     /// Websites des Kontos.
     #[serde(default)]
     pub websites: Vec<Website>,
+    /// Zahl der Websites, die der Client wegen einer unzulässigen Kennung ausgelassen hat (F1); kein Feld des Dienstes.
+    #[serde(skip)]
+    pub skipped_websites: usize,
     /// Grenzen eines Uploads.
     pub uploads: UploadLimits,
 }
