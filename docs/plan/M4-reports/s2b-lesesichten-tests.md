@@ -4,7 +4,7 @@ Zweig `paket/s2b-tests` ab `2ba5c556`. Grundlage nur die Spec (OUT-277, OUT-233,
 CRAWL-098 bis 102, TECH-210). Tests, Fixtures und Berichte des Bauers wurden nicht gelesen. Der Produktcode wurde für die
 Schnittstellen gelesen, `0010_site_file_views.sql` erst nach dem Schreiben der Tests, um Befunde einzuordnen.
 
-- Tests: `crates/os-cli/tests/acceptance_s2b_site_files.rs` (34 Tests, `// acceptance: independent`)
+- Tests: `crates/os-cli/tests/acceptance_s2b_site_files.rs` (39 Tests nach dem Nachtrag, `// acceptance: independent`)
 - Fixture: `tests/fixtures/acc-s2b-site-files/`; für den laufenden Crawl erzeugt der Test sein Szenario selbst
 - Aufbau: echte Crawls mit dem CLI-Binary gegen `os-testsite`, gelesen mit Standard-SQLite (`mode=ro`) und Python
   `sqlite3`. Nur der Test zu Anmeldedaten crawlt über `os_engine::testing`, weil er einen eigenen Schlüsselspeicher braucht.
@@ -31,7 +31,6 @@ fehlender `config_sha256` in der Archivdatei); keine Erwartung wurde dafür gelo
 | Sitemap auf nicht erreichbarem Host | `a_sitemap_on_an_unreachable_host_has_a_row_without_a_real_status_code` | grün |
 | Sitemap aus robots.txt, Konfiguration, als Start und als Listenquelle | `found_via_tells_…`, `a_sitemap_as_list_source_fills_both_views` | grün |
 | `loc_raw`, `changefreq`, `priority` wie in der Datei | `entries_name_loc_raw_changefreq_and_priority_as_in_the_file`, `unusual_changefreq_and_priority_values_…` | grün |
-| `changefreq` in anderer Schreibweise (`Weekly`) | `changefreq_keeps_the_spelling_of_the_file` | **rot (Befund 1)** |
 | `sitemap_id` verweist auf `q_sitemaps` | `sitemap_id_joins_every_entry_with_its_file` | grün |
 | Spalten in Reihenfolge der Spec, `q_columns` ohne Lücke, Werte im genannten Typ | `the_views_have_the_columns_of_the_spec_…`, `stored_values_have_the_type_named_in_q_columns` | grün |
 | Bisherige Spalten von `q_sitemap_urls` und alle Zeilen von `q_columns` aus Schema 9 unverändert | `the_old_columns_of_q_sitemap_urls_and_their_descriptions_are_unchanged` | grün |
@@ -41,14 +40,36 @@ fehlender `config_sha256` in der Archivdatei); keine Erwartung wurde dafür gelo
 | Kein Kennwort, Basic-Token oder Cookie in einer `q_`-Sicht | `credentials_and_cookies_of_the_crawl_never_appear_in_any_view` | grün |
 | KI-Positivliste ohne `q_robots_files`; `sql_query` liest beide Sichten | `the_ai_query_does_not_offer_the_robots_view`, `the_mcp_tool_sql_query_sees_both_views` | grün |
 
-## Befund
+## Nachtrag 22.12.2026
+
+Der Orchestrator hat Befund 1 und die Lücken in OUT-277 entschieden (Nachtrag 22.12.2026). `int/1222` ist hereingeholt, die
+Tests sind angeglichen:
+
+| Festlegung | Test |
+|---|---|
+| `changefreq` klein, ohne Leerraum, auch bei unbekannten Werten; fehlend `NULL` | `changefreq_is_lowercase_trimmed_and_null_when_missing` (ersetzt den roten Test) |
+| `priority`: nicht lesbar = `NULL`, Bereich ungeprüft | `unusual_changefreq_and_priority_values_…` (verschärft) |
+| `loc_raw`: Zeichenverweise aufgelöst, ohne Leerraum am Rand, sonst unverändert | `loc_raw_is_the_xml_text_without_outer_whitespace_and_otherwise_unchanged` (neu) |
+| Modus „Ignorieren“: keine Zeile | `in_mode_ignore_there_is_no_robots_row` (verschärft) |
+| `q_sitemaps.status_code` ohne Antwort `NULL` | `a_sitemap_on_an_unreachable_host_has_a_row_without_a_status_code` (verschärft) |
+| `entries` mit ungültigen Einträgen | `invalid_entries_are_counted_but_not_listed` (verschärft) |
+| `found_via`-Werte, Kinder erben | `found_via_tells_…`, `a_sitemap_as_list_source_fills_both_views` (verschärft) |
+| Mehr als fünf Weiterleitungen | `more_than_five_redirects_stop_at_the_last_requested_address`, `five_redirects_are_followed_to_the_sitemap`, `robots_txt_with_more_than_five_redirects_counts_as_not_found` (neu) |
+| Doppelte Adresse in einer Datei | `a_repeated_address_is_one_row_per_file_and_entries_counts_every_entry` (neu) |
+
+Offen bleibt `kind`: Der Nachtrag nennt die Werte nicht. Umgesetzt sind `urlset`, `index`, `invalid`; TECH-210 sagt
+`sitemapindex`. Der Nachtrag steht außerdem hinter der Überschrift „## 14“ statt im Eintrag OUT-277.
+
+Ergebnis des Laufs mit diesen Tests: steht noch aus (Push nach 23:00 Uhr).
+
+## Befund (Stand vor dem Nachtrag)
 
 1. **`changefreq` wird kleingeschrieben.** Aus `<changefreq>Weekly</changefreq>` wird `weekly`. OUT-277 verlangt den Wert
    „wie in der Datei“. Ursache: `os-parse/src/sitemap.rs` schreibt den Wert schon beim Lesen klein; `q_columns`
    beschreibt die Spalte mit „in Kleinbuchstaben“. Dieselbe Spec sagt, die Werte stammten aus dem ohnehin Gespeicherten,
    und das ist kleingeschrieben. Zu entscheiden ist also: Parser ändern oder den Satz in OUT-277 anpassen.
 
-## Lücken der Spec
+## Lücken der Spec (Stand vor dem Nachtrag)
 
 1. `priority`: Typ nicht festgelegt. Umgesetzt ist `REAL`; Werte, die keine Zahl sind (`hoch`, `0,5`, `NaN`), werden
    `NULL`, `0.80` und `0.8` sind nicht unterscheidbar. „Wie in der Datei“ passt darauf nicht. Die Tests lassen `NULL` oder
