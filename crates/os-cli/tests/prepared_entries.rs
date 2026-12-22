@@ -83,7 +83,7 @@ async fn a_crawl_with_every_prepared_key_set_leaves_the_new_tables_empty() {
         }
         let run = env.run_async(args).await;
         assert_eq!(run.code, 0, "{}", run.dump());
-        let mut paths: Vec<String> = site.requests().into_iter().map(|r| r.path).collect();
+        let mut paths: Vec<String> = site.requests().into_iter().map(|r| r.path_and_query).collect();
         paths.sort();
         requests.push(paths);
 
