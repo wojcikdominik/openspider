@@ -3,7 +3,7 @@
 //! Die Tabelle liegt in den dauerhaften Verwaltungsdaten, nicht im verwerfbaren Metadaten-Index und nicht in der
 //! Crawl-Datei. Der evnxt-Schlüssel gehört nie hierher; kein Typ dieses Moduls hat ein Feld dafür. Je Anmeldung
 //! (Wiederholungsschlüssel) gibt es eine Zeile: So bleibt die vorige Auswertung erreichbar, wenn die neue Fassung
-//! desselben Crawls scheitert (Abschnitt F, F2). [`EvnxtJournal::history`] fasst sie je Crawl zusammen.
+//! desselben Crawls scheitert (Abschnitt F, F2). [`EvnxtJournal::history`] fasst sie je Crawl und Website zusammen.
 use super::*;
 use std::collections::BTreeSet;
 
@@ -168,7 +168,7 @@ impl JournalEntry {
     }
 }
 
-/// Verlauf eines Crawls: ein Eintrag mit dem neuen Stand (CLOUD-014).
+/// Verlauf eines Crawls bei einer Website: ein Eintrag mit dem neuen Stand (CLOUD-013, CLOUD-014).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrawlHistory {
     /// Jüngster Upload.
@@ -298,19 +298,33 @@ impl EvnxtJournal {
             .pop())
     }
 
-    /// Alle Uploads eines Crawls, jüngster zuerst.
+    /// Alle Uploads eines Crawls an jede Website, jüngster zuerst.
     pub fn for_crawl(&self, crawl: &CrawlId) -> Result<Vec<JournalEntry>, StoreError> {
         self.select("crawl_id=?1", &[&crawl.to_string()])
     }
 
-    /// Verlauf je Crawl, jüngster Upload zuerst.
+    /// Alle Uploads eines Crawls an eine Website, jüngster zuerst.
+    pub fn for_website(
+        &self,
+        account_id: &str,
+        website_id: &str,
+        crawl: &CrawlId,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        self.select(
+            "account_id=?1 AND website_id=?2 AND crawl_id=?3",
+            &[account_id, website_id, &crawl.to_string()],
+        )
+    }
+
+    /// Verlauf je Crawl und Website, jüngster Upload zuerst. Derselbe Crawl an zwei Websites steht zweimal darin.
     pub fn history(&self) -> Result<Vec<CrawlHistory>, StoreError> {
         let mut out: Vec<CrawlHistory> = Vec::new();
         let mut index = HashMap::new();
         for e in self.select("crawl_deleted=0", &[])? {
-            match index.get(&e.crawl_id()) {
+            let target = (e.crawl_id(), e.account_id.clone(), e.website_id.clone());
+            match index.get(&target) {
                 None => {
-                    index.insert(e.crawl_id(), out.len());
+                    index.insert(target, out.len());
                     out.push(CrawlHistory {
                         current: e,
                         previous_ready: None,
@@ -354,7 +368,8 @@ impl EvnxtJournal {
     }
 
     /// Ob dieser Crawl bei dieser Website schon gezählt wurde; dann sperrt die Vorprüfung des Kontingents nicht
-    /// (CLOUD-010). Das Kontingent hängt an der Website (CLOUD-003).
+    /// (CLOUD-010). Das Kontingent hängt an der Website (CLOUD-003). Gescheiterte Fassungen zählen nie, auch wenn ihr Eintrag
+    /// noch als gezählt markiert ist: Scheitern alle, kommt das Kontingent zurück (Abschnitt F).
     pub fn is_counted(
         &self,
         account_id: &str,
@@ -363,7 +378,8 @@ impl EvnxtJournal {
     ) -> Result<bool, StoreError> {
         Ok(self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM evnxt_uploads
-                 WHERE account_id=?1 AND website_id=?2 AND crawl_id=?3 AND counted=1)",
+                 WHERE account_id=?1 AND website_id=?2 AND crawl_id=?3 AND counted=1
+                   AND state IS NOT 'failed')",
             params![account_id, website_id, crawl.to_string()],
             |r| r.get(0),
         )?)

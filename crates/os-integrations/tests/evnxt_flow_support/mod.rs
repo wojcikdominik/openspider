@@ -19,7 +19,7 @@ use os_store::{CrawlFile, CrawlInit, OpenMode, StorageProfile};
 use os_testsite::mocks::evnxt::{self as mock, Endpoint, EvnxtMock};
 use os_testsite::mocks::MockServer;
 
-pub const GOOD: &str = "acc-good";
+pub const GOOD: &str = mock::ACCOUNT_GOOD;
 /// Teilgröße; die Kopie hat damit deutlich mehr als vier Teile.
 pub const PART: u64 = 8_000;
 
@@ -101,7 +101,12 @@ impl Setup {
             ..Environment::default()
         });
         let evnxt = Evnxt::with_environment(dir.path(), env).unwrap();
-        for account in [GOOD, "acc-other", "acc-klein", "acc-readonly"] {
+        for account in [
+            GOOD,
+            mock::ACCOUNT_OTHER,
+            mock::ACCOUNT_KLEIN,
+            mock::ACCOUNT_READONLY,
+        ] {
             evnxt.consent().grant(account, clock.now()).unwrap();
         }
         Self {
@@ -226,6 +231,7 @@ pub fn order(crawl: &Crawl) -> SendOrder {
 pub fn resume_order(crawl: &Crawl) -> ResumeOrder {
     ResumeOrder {
         crawl_id: crawl.id,
+        website_id: mock::SITE_EXAMPLE.into(),
         consent: ConsentSource::Stored,
         max_halt: None,
         rebuild: None,
