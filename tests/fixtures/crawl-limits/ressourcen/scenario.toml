@@ -1,0 +1,19 @@
+# Szenario crawl-limits/ressourcen (CRAWL-157): / bindet je Typ mehr Dateien ein, als die Tests erlauben – drei CSS-Dateien,
+# eine Schrift (preload) und ein <embed> ohne erkennbaren Typ (alle am Schalter CSS), vier Skripte, drei Videos, vier Bilder,
+# zwei Bilder eines fremden Hosts und einen Rahmen. /seite bindet /b/1.png noch einmal ein und verlinkt /b/4.png als Seite.
+# Die Ressourcen antworten mit 404.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Start</title><link rel="stylesheet" href="/css/1.css"><link rel="stylesheet" href="/css/2.css"><link rel="stylesheet" href="/css/3.css"><link rel="preload" as="font" href="/schrift.woff2"><script src="/js/1.js"></script><script src="/js/2.js"></script><script src="/js/3.js"></script><script src="/js/4.js"></script></head><body><h1>Start</h1><img src="/b/1.png" alt="Bild"><img src="/b/2.png" alt="Bild"><img src="/b/3.png" alt="Bild"><img src="/b/4.png" alt="Bild"><img src="http://fremd1.test/1.png" alt="Bild"><img src="http://fremd1.test/2.png" alt="Bild"><video src="/m/1.mp4"></video><video src="/m/2.mp4"></video><video src="/m/3.mp4"></video><embed src="/einbettung"><iframe src="/rahmen"></iframe><a href="/seite">x</a></body></html>'
+
+[[route]]
+path = "/rahmen"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Rahmen</title></head><body><h1>Rahmen</h1></body></html>'
+
+[[route]]
+path = "/seite"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Seite</title></head><body><h1>Seite</h1><img src="/b/1.png" alt="Bild"><a href="/b/4.png">x</a></body></html>'

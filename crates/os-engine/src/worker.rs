@@ -1792,15 +1792,20 @@ async fn assemble<F: Fetch>(
                     url_flags.push((item.id, redirect::FLAG_LIMIT.to_string(), None));
                 }
                 if store || crawl || limit_hit {
+                    // CRAWL-157: Der Typ einer Ressource geht über die ganze Kette mit (nur HTTP-Weiterleitungen, wie die
+                    // Ausnahme in CRAWL-152).
+                    let resource = core.resource_limits.kind_of(item.id).filter(|_| {
+                        matches!(r.kind, RedirectType::Http | RedirectType::HstsPolicy)
+                    });
                     let cand = Cand {
                         norm,
                         internal,
                         kind: DiscoveryKind::Redirect,
                         via: FoundVia::Redirect {
                             kind: r.kind,
-                            from_resource: item.purpose == Purpose::Resource,
+                            from_resource: item.purpose == Purpose::Resource || resource.is_some(),
                         },
-                        resource: None,
+                        resource,
                         store: store && !limit_hit,
                         crawl,
                         reason,

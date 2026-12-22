@@ -302,14 +302,15 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
 /// Bildet die Zähler aus CRAWL-156 und CRAWL-157 aus dem aktuellen Stand der Crawl-Datei.
 ///
 /// Eine URL des eigenen Hosts außerhalb des Startordners ist intern gespeichert, aber eine externe Prüfung (Klärung 1 zu
-/// S4/S5); die Flagge [`os_model::ext::FLAG_EXTERNAL_CHECK`] kennzeichnet sie. Von robots.txt oder vom Zielschutz verhinderte
+/// S4/S5); die Flagge [`os_model::ext::FLAG_EXTERNAL_CHECK`] kennzeichnet sie (mit Wert: Ziel einer weitergeleiteten
+/// Ressource, das nicht als externe Prüfung zählt). Von robots.txt oder vom Zielschutz verhinderte
 /// Abrufe zählen nicht als geprüft (Klärung 3). `external_urls_skipped` geht allein nach dem Grund.
 pub fn compute_skips(conn: &Connection) -> Result<Skips, StoreError> {
     let mut s = Skips {
         external_urls_checked: count(conn.query_row(
             "SELECT COUNT(*) FROM urls \
               WHERE state = 'done' \
-                AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1)) \
+                AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1 AND value IS NULL)) \
                 AND COALESCE(no_response_reason, '') \
                     NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable', 'blocked_private_target') \
                 AND discovered_via <> 'robots_txt' \

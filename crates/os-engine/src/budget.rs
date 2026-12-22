@@ -19,6 +19,7 @@ use url::Url;
 
 use crate::frontier::{Cand, IntakeReject, Purpose};
 use crate::queue::IdSet;
+use crate::resource_limits::ResourceLimits;
 
 /// Stand des Budgets (Teil von [`Core`](crate::frontier::Core)). Ohne Grenzen führt es keine Zähler.
 #[derive(Default)]
@@ -31,9 +32,10 @@ pub(crate) struct ExternalBudget {
     skipped: IdSet,
 }
 
-/// Belegt die URL einen Platz? Der Zweck „extern“ schließt den eigenen Host außerhalb des Startordners ein.
+/// Belegt die URL einen Platz? Der Zweck „extern“ schließt den eigenen Host außerhalb des Startordners ein; Ziele
+/// weitergeleiteter Ressourcen des eigenen Hosts sind dort Ressourcen (CRAWL-157, Klärung 2).
 fn counts(c: &Cand<'_>) -> bool {
-    !c.internal || c.purpose == Purpose::External
+    !c.internal || (c.purpose == Purpose::External && c.resource.is_none())
 }
 
 fn host_of(url: &Url) -> String {
@@ -97,11 +99,12 @@ impl ExternalBudget {
     }
 
     /// Fortsetzen: die Grenzen der (womöglich geänderten) Konfiguration und die belegten Plätze aus der Datei.
-    /// `own_checks` = externe Prüfungen auf dem eigenen Host.
+    /// `own_checks` = externe Prüfungen auf dem eigenen Host; `resources` nennt die Ressourcen darunter.
     pub fn restore(
         file: &CrawlFile,
         limits: &LimitsConfig,
         own_checks: &IdSet,
+        resources: &ResourceLimits,
     ) -> Result<Self, StoreError> {
         let mut budget = ExternalBudget::default();
         budget.configure(limits);
@@ -124,7 +127,8 @@ impl ExternalBudget {
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let (id, internal): (i64, bool) = (row.get(0)?, row.get(2)?);
-            if internal && !own_checks.get(id) {
+            let own_check = own_checks.get(id) && resources.kind_of(UrlId(id)).is_none();
+            if internal && !own_check {
                 continue;
             }
             if let Ok(url) = Url::parse(&row.get::<_, String>(1)?) {
