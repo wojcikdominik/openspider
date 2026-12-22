@@ -466,7 +466,7 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 
 Fehlt `code` ganz (z. B. Antwort eines Zwischenservers), gilt CLOUD-012 nach dem Status. Einen unbekannten `code` behandelt die App nach seinem Status: 5xx wiederholen, alles andere als endgültige Ablehnung mit der Meldung des Dienstes (als reiner Text, gekürzt, ohne Schlüssel).
 
-**Kennungen und Längen (Festlegung des Orchestrators, 22.12.2026, evnxt zur Bestätigung vorgelegt):** Zulässig sind Kennungen aus sichtbaren ASCII-Zeichen ohne `/`, `\`, `?`, `#` und `%`, höchstens 200 Zeichen und nicht nur aus Punkten. Meldungen des Dienstes zeigt die App bis 300 Zeichen; `report_url` darf höchstens 2048 Bytes lang sein, sonst entfällt der Verweis.
+**Kennungen und Längen (Festlegung des Orchestrators, 22.12.2026, evnxt zur Bestätigung vorgelegt):** Zulässig sind Kennungen aus sichtbaren ASCII-Zeichen ohne `/`, `\`, `?`, `#` und `%`, höchstens 200 Zeichen und nicht `.` oder `..`. Meldungen des Dienstes zeigt die App bis 300 Zeichen; `report_url` darf höchstens 2048 Bytes lang sein, sonst entfällt der Verweis.
 
 **Weitere Regeln des Dienstes (evnxt, 22.12.2026):** Teile dürfen in beliebiger Reihenfolge kommen, zählen nicht gegen das Tageslimit und haben ein eigenes Fenster von 600 je Minute. Höchstens drei offene Anmeldungen je Website, sonst `rate_limit_exceeded`. Läuft für die Website gerade ein eigener Crawl in evnxt, bleibt der Upload `received`, bis dieser fertig ist; das kann Stunden dauern. Die App zeigt dafür „Wartet auf Auswertung“ und meldet keinen Fehler. Gescheiterte Uploads geben das Kontingent zurück.
 
