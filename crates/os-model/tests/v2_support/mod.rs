@@ -491,4 +491,16 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     }];
     c.analysis.embeddings = false;
     c.analysis.ai_search = false;
+    // M4-R0a: vorbereitete Schlüssel, Werte aus der gemeinsamen Fixture.
+    let prepared = CrawlConfig::load_str(include_str!(
+        "../../../../tests/fixtures/config/r0a-werte.osconfig"
+    ))
+    .unwrap()
+    .config;
+    c.extraction.social = prepared.extraction.social;
+    c.extraction.social_images = prepared.extraction.social_images;
+    c.ai.images = prepared.ai.images;
+    c.social = prepared.social;
+    c.link_metrics = prepared.link_metrics;
+    c.dataforseo = prepared.dataforseo;
 }
