@@ -135,6 +135,20 @@ const REQUIRED: &[(&str, &[&str])] = &[
             "size_bytes",
         ],
     ),
+    // 01 CRAWL-153 (Schema v11)
+    (
+        "q_trap_evidence",
+        &[
+            "signal",
+            "pattern",
+            "braked",
+            "admitted",
+            "rejected",
+            "detail",
+            "examples",
+            "first_seen_at",
+        ],
+    ),
 ];
 
 /// Ein Leser ohne OpenSpider-Code: Standard-SQLite, Nur-Lesen, keine registrierte Kollation.
@@ -473,6 +487,11 @@ fn dump_views(path: &Path) -> String {
             "q_sitemap_urls (alle Spalten)",
             "SELECT * FROM q_sitemap_urls ORDER BY sitemap_url, url_id",
         ),
+        // spec: CRAWL-153 – eigener Abschnitt am Ende.
+        (
+            "q_trap_evidence",
+            "SELECT * FROM q_trap_evidence ORDER BY signal, pattern",
+        ),
     ];
     let mut out = String::new();
     for (view, sql) in queries {
@@ -497,6 +516,12 @@ fn dump_views(path: &Path) -> String {
                     // CRAWL-154: die Zähler prüfen eigene Tests; das Golden hält nur fest, ob ein Wert gesetzt ist.
                     key if os_store::restrictions::KEYS.contains(&key) && cells[1] != "NULL" => {
                         cells[1] = "<CRAWL-154>".into()
+                    }
+                    // CRAWL-156/157: ebenso.
+                    key if os_store::restrictions::SKIP_KEYS.contains(&key)
+                        && cells[1] != "NULL" =>
+                    {
+                        cells[1] = "<CRAWL-156>".into()
                     }
                     _ => {}
                 }
@@ -545,6 +570,15 @@ fn the_golden_of_all_views_is_identical_for_a_new_file_and_a_file_migrated_from_
         .fold(as_migrated, |dump, key| {
             dump.replace(
                 &format!("\n{key}|<CRAWL-154>\n"),
+                &format!("\n{key}|NULL\n"),
+            )
+        });
+    // spec: CRAWL-156, CRAWL-157 – ebenso die Zähler der externen Prüfungen und der Ressourcengrenzen.
+    let as_migrated = os_store::restrictions::SKIP_KEYS
+        .iter()
+        .fold(as_migrated, |dump, key| {
+            dump.replace(
+                &format!("\n{key}|<CRAWL-156>\n"),
                 &format!("\n{key}|NULL\n"),
             )
         });

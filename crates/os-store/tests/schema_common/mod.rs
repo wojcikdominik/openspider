@@ -68,6 +68,8 @@ pub const ALL_TABLES: &[&str] = &[
     "sitemap_entry_ext",
     "sitemaps",
     "spelling_findings",
+    // 01 CRAWL-153 (Schema v11)
+    "trap_evidence",
     "url_counters",
     "url_ext_data",
     "url_flags",

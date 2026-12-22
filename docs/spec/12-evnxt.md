@@ -452,7 +452,7 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 | `insufficient_scope` | 403 | `required_scope` | „Der Schlüssel erlaubt kein Senden“ |
 | `quota_exhausted` | 402 | `renews_at` | Meldung, **keine** Wiederholung |
 | `rate_limit_exceeded` | 429 | Header `Retry-After` | warten und wiederholen; liegt die Wartezeit über einer Stunde (Tageslimit), `angehalten` mit Zeitpunkt |
-| `validation_failed` | 422 | je Feld; bei falscher Teilgröße oder Teilnummer `expected_bytes` | Meldung des Dienstes |
+| `validation_failed` | 422 | je Feld; bei falscher Teilgröße `part` = `size` und `expected_bytes`, bei falscher Teilnummer nur `part` = `range` | eigener Text „Die Angaben wurden nicht angenommen“; die Meldung des Dienstes steht in den Einzelheiten |
 | `not_available` | 403 | – | „Für diese Website in evnxt nicht freigeschaltet“ |
 | `invalid_state` | 409 | `state` | Zustand abfragen (F4) und danach handeln; nach Verfall oder Abbruch neu anmelden |
 | `temporarily_unavailable` | 503 | Header `Retry-After` | warten und wiederholen, `angehalten` |
@@ -468,6 +468,8 @@ Fehlt `code` ganz (z. B. Antwort eines Zwischenservers), gilt CLOUD-012 nach dem
 
 **Typ der Kennungen (evnxt, 22.12.2026):** `account.id`, `websites[].id` und `website_id` sind beim Dienst **JSON-Zahlen** (z. B. `35`), `upload_id` ist eine UUID als Zeichenkette. Die App nimmt bei jeder Kennung eine Zeichenkette oder eine nicht negative ganze Zahl an, führt sie intern als Text und setzt sie in Adressen dezimal ein; Dezimalbrüche, negative Zahlen, `null` und andere Typen gelten als unzulässige Kennung. Der Mock liefert die Typen des Dienstes. `report_url` ist `null`, solange der Upload nicht `ready` ist. `account.name` und `websites[].name` sind freie Texte mit beliebigen Zeichen; ist der Name einer Website leer, zeigt die App ihre `domain` (bei Umlautdomains in ASCII-Form gemeldet, angezeigt nach den Regeln der App für Hostnamen).
   - [ ] Konto- und Website-Kennung als Zahl → Konto, Anmeldung, Übertragung, Abfrage und Verlauf arbeiten wie mit Text; `35` und `"35"` sind dieselbe Website. `3.5`, `-1`, `null` → unzulässig. Leerer Websitename → Domain in allen Anzeigen.
+
+**Echte Antworten als Vorlage (evnxt, 22.12.2026):** `tests/fixtures/evnxt/antworten.json` enthält unveränderte Antworten des Dienstes zu allen Aufrufen und Fehlern; Client und Mock werden dagegen geprüft. Daraus folgt: `fields` im Fehler darf beliebige JSON-Werte enthalten (Listen von Texten bei F2, einzelne Texte oder Zahlen bei F3). Nach dem Abschluss ist `confirmed_parts` leer und `next_part` `null`, obwohl alle Teile da sind; ab `received` zählt nur `state`, die App überträgt dann keinen Teil erneut. `website_id` steht bei F2 nur in der Adresse. Meldungen des Dienstes kommen derzeit nur auf Englisch: Zu jedem bekannten `code` und `reason` zeigt die App einen eigenen Text (de/en), die Meldung des Dienstes nur bei unbekannten Werten.
 
 **Kennungen und Längen (Festlegung des Orchestrators, 22.12.2026, von evnxt am selben Tag bestätigt):** Zulässig sind Kennungen aus sichtbaren ASCII-Zeichen ohne `/`, `\`, `?`, `#` und `%`, höchstens 200 Zeichen und nicht `.` oder `..`. Meldungen des Dienstes zeigt die App bis 300 Zeichen; `report_url` darf höchstens 2048 Bytes lang sein, sonst entfällt der Verweis.
 

@@ -2897,11 +2897,21 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   - [ ] robots.txt mit 200, 404 und 503 sowie ein nicht erreichbarer Host → je eine Zeile mit dem passenden `fetch_status` und `status_code`; `body` ist bei 200 gleich dem ausgelieferten Text.
   - [ ] Sitemap-Index mit zwei Kindern, davon eines mit 404 → drei Zeilen in `q_sitemaps`; die Kinder nennen den Index in `parent_sitemap_id`, das fehlende trägt `status_code = 404`.
   - [ ] `/sitemap.xml` leitet per 301 auf `/sitemap-1.xml` weiter → eine Zeile mit `sitemap_url` = `/sitemap.xml` und `final_url` = `/sitemap-1.xml`.
-  - [ ] `q_sitemap_urls` nennt `loc_raw`, `changefreq` und `priority` wie in der Datei; `sitemap_id` verweist auf `q_sitemaps`.
+  - [ ] `q_sitemap_urls` nennt `loc_raw`, `changefreq` und `priority` in der Form aus dem Nachtrag vom 22.12.2026; `sitemap_id` verweist auf `q_sitemaps`.
   - [ ] Eine aus älterem Schema migrierte Datei liefert dieselben Zeilen wie eine neue, bis auf `final_url` = `NULL`.
   - [ ] Der Beispielleser `scripts/ci/read_api_smoke.py` liest beide Sichten; das Golden aus OUT-234 ist ergänzt, bestehende Zeilen sind unverändert.
 - **Testfixture:** `out-basic-site`; Sitemap-Fixture mit Index, Weiterleitung und fehlendem Kind; Hosts mit den vier robots.txt-Fällen.
 - **Offen:** Wird eine Kind-Sitemap von zwei Indexdateien genannt, steht sie nur unter der ersten. Ob ein Leser beide Verweise braucht, klärt die Cloud-Seite.
+- **Nachtrag 22.12.2026 (Festlegungen des Orchestrators, Lücken aus der Abnahme):** Die Sichten geben wieder, was der Crawl gespeichert hat; sie ändern am Einlesen nichts.
+  - **`changefreq`:** Text in Kleinschreibung, ohne Leerraum am Rand (`Weekly` → `weekly`), auch bei unbekannten Werten; fehlt die Angabe, `NULL`.
+  - **`priority`:** `REAL`; nicht lesbare Angaben (`hoch`, `0,5`, `NaN`) sind `NULL`. Der Wertebereich wird nicht geprüft.
+  - **`loc_raw`:** der Text des Elements nach dem XML-Lesen, also mit aufgelösten Zeichenverweisen (`&amp;` → `&`) und ohne Leerraum am Rand, sonst unverändert.
+  - **`q_robots_files`:** Im Modus „robots.txt ignorieren“ wird keine robots.txt abgerufen, es gibt keine Zeile; `ignored` bleibt als Wert für künftige Fälle reserviert.
+  - **`q_sitemaps.status_code`:** ohne HTTP-Antwort `NULL`, wie bei `q_robots_files`. **`entries`** zählt alle Einträge der Datei, auch ungültige; `invalid_entries` nennt deren Zahl.
+  - **`found_via`:** `start`, `list`, `config`, `robots`. Kinder eines Index tragen den Wert des Index.
+  - **Mehr als fünf Weiterleitungen:** Abbruch; `final_url` ist die letzte angefragte Adresse, `status_code` deren 3xx-Status, `entries` ist 0.
+  - **Doppelte Adresse in einer Datei:** eine Zeile je URL und Sitemap-Datei, nicht je Eintrag; das präzisiert OUT-234.
+  - **`kind`:** `urlset`, `index`, `invalid` (nicht lesbar oder keine 2xx-Antwort). „sitemapindex“ in TECH-210 meint das XML-Element, nicht den gespeicherten Wert.
 
 ---
 
