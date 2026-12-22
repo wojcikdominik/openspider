@@ -2891,7 +2891,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   - **`q_sitemaps`** – eine Zeile je verarbeiteter Sitemap-Datei: `sitemap_id`, `sitemap_url` (angefragte Adresse), `final_url` (Adresse nach Weiterleitungen; gleich `sitemap_url`, wenn es keine gab; `NULL` in Dateien, die das nicht kennen), `kind`, `parent_sitemap_id`, `depth`, `found_via`, `status_code`, `error`, `entries`, `invalid_entries`, `size_bytes`.
   - **`q_sitemap_urls`** bekommt am Ende die Spalten `sitemap_id`, `loc_raw` (Wert aus `<loc>`, wie er in der Datei steht), `changefreq` und `priority`. Die bisherigen Spalten bleiben unverändert.
   - Die Werte stammen aus dem, was der Crawl ohnehin speichert; neu gespeichert wird nur `final_url`. Der Rohinhalt der Sitemap-Dateien wird weiterhin nicht gespeichert.
-  - `q_robots_files.body` ist Inhalt fremder Websites und für die KI-Abfrage (`sql_query`) gesperrt wie `q_page_html`.
+  - `q_robots_files.body` ist Inhalt fremder Websites; `q_robots_files` steht deshalb wie `q_page_html` nicht auf der Positivliste der KI-Abfrage. Das MCP-Werkzeug `sql_query` (AGENT-014) bleibt unverändert.
 - **Akzeptanzkriterien:**
   - [ ] Alle neuen Spalten stehen in `q_columns` mit Typ und Beschreibung; der Lückentest aus OUT-234 gilt auch für sie.
   - [ ] robots.txt mit 200, 404 und 503 sowie ein nicht erreichbarer Host → je eine Zeile mit dem passenden `fetch_status` und `status_code`; `body` ist bei 200 gleich dem ausgelieferten Text.

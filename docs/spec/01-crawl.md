@@ -2513,7 +2513,7 @@ Grundsätze:
 11. **`params`:** Das Signal tragen nur URLs mit Parametern. Trifft eine Vorrangregel, ist der Pfadstamm trotzdem der des normalen Musterschlüssels. Das `detail` nennt die Zahl der Namensmengen beim Erreichen der Schwelle.
 12. **`content` ohne Hash:** Ist das Speichern des Hash abgeschaltet (`extraction.hash = false`), wirkt das Signal nicht; beim Start steht dazu ein Hinweis im Log. Je Muster merkt sich der Wächter nur eine begrenzte Zahl von Hashes; ob ein Anteil von `content_share` erreicht ist, muss er trotzdem richtig erkennen.
 13. **Anzeige:** Am Musterdeckel und vom Fallenwächter abgewiesene URLs erscheinen wie die an anderen Limits abgewiesenen nicht in den Tabellen. Wegen eines Budgets oder einer Ressourcengrenze übersprungene URLs erscheinen dort als Zeilen ohne Statuscode, mit einem eigenen Statustext.
-14. **`q_trap_evidence`** enthält Adressen fremder Websites und ist für die KI-Abfrage (`sql_query`) zunächst gesperrt.
+14. **`q_trap_evidence`** enthält Adressen fremder Websites und steht deshalb wie `q_page_html` nicht auf der Positivliste der KI-Abfrage; das MCP-Werkzeug `sql_query` (AGENT-014) kann sie wie jede andere Sicht lesen.
 15. **Oberfläche:** Die neuen Einstellungen sind nur über Konfigurationsdatei und `--set` erreichbar.
 
 **Offene Punkte dieses Nachtrags:**
