@@ -367,7 +367,7 @@ pub struct Core {
     pub auxiliary: std::collections::HashSet<UrlId>,
     /// Budget der externen Prüfungen (CRAWL-156).
     pub(crate) external_budget: crate::budget::ExternalBudget,
-    /// Musterdeckel (CRAWL-152); `None`, wenn er aus ist und nie etwas abgewiesen hat.
+    /// Musterdeckel und Fallenwächter (CRAWL-152/153); `None`, wenn beide aus sind und nie etwas abgewiesen haben.
     pub(crate) pattern_guard: Option<Box<crate::pattern_guard::PatternGuard>>,
     /// Ersatz für die Einhängestelle in Unit-Tests: Sie nimmt sonst immer an.
     #[cfg(test)]
@@ -674,9 +674,9 @@ impl Core {
     ///
     /// `known` ist die Kennung einer URL, die schon in der Datei steht.
     ///
-    /// Reihenfolge: zuerst die Grenzen ohne eigenen Zählerschritt prüfen (Budget der externen Prüfungen; ebenso gehören
-    /// Ressourcengrenze, S5b, und Fallenwächter, S4b, hierher), zuletzt der Musterdeckel, der mit der Annahme auch zählt.
-    /// Danach erst vergibt das Budget seinen Platz. So belegt keine URL einen Platz, die eine andere Grenze abweist.
+    /// Reihenfolge: zuerst die Grenzen ohne eigenen Zählerschritt prüfen (Budget der externen Prüfungen; ebenso gehört die
+    /// Ressourcengrenze, S5b, hierher), zuletzt Fallenwächter und Musterdeckel, die mit der Annahme auch zählen. Danach erst
+    /// vergibt das Budget seinen Platz. So belegt keine URL einen Platz, die eine andere Grenze abweist.
     fn intake(
         &mut self,
         c: &Cand<'_>,

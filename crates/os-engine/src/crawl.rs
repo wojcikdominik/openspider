@@ -818,6 +818,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
     tracing::info!(%crawl_id, threads = cfg.speed.threads, "Crawl gestartet");
     // OUT-240 (K2-61): additional, secret-free configuration summary at initialization.
     tracing::info!(%crawl_id, mode = ?cfg.mode, start_url = %os_fetch::redact::url(&start_encoded), limits = ?cfg.limits, rendering = ?cfg.rendering.mode, "Crawl-Konfiguration Start");
+    crate::trap_guard::log_hints(&cfg);
     // RAM-Fenster der Warteschlange (K-78 b); beim Fortsetzen hat `resume::restore` es schon eingeschaltet
     if !core.frontier.spill_enabled() {
         core.frontier
@@ -1214,6 +1215,15 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     }
 
     let mut last = WriteBatch::default();
+    // CRAWL-153: Das Signal `level` entsteht bei jedem Ende durch die Engine, nicht bei Pause oder Fehler.
+    if state == CrawlState::Completed && crate::trap_guard::wants_level(&sh.cfg) {
+        let written = sh.writer.flush().await.is_ok();
+        let evidence =
+            || crate::trap_guard::level_evidence(file.clone(), Arc::clone(&sh.cfg), clock.clone());
+        if written {
+            last.trap_evidence = crate::heap(evidence).await;
+        }
+    }
     last.meta
         .push(("state".to_string(), state.as_str().to_string()));
     last.meta.push((
