@@ -448,3 +448,28 @@ test('Workflow: wöchentlich geplant plus workflow_dispatch, Rechte minimal, Sec
   // Aktionen mit festem Commit-SHA.
   for (const uses of text.match(/uses: \S+/g)) assert.match(uses, /@[0-9a-f]{40}$/, uses);
 });
+
+// spec: INTEG-161
+// `fetch` nimmt bei einem fremden Host nur `authorization` und Cookies weg, nicht `x-api-key`: Der Abgleich folgt deshalb
+// keiner Weiterleitung.
+test('eine Weiterleitung wird nicht verfolgt: der zweite Server erhält keine Anfrage', async t => {
+  const listen = async handler => {
+    const server = createServer(handler);
+    await new Promise(done => server.listen(0, '127.0.0.1', done));
+    t.after(() => server.close());
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  let stolen = 0;
+  const target = await listen((_, res) => { stolen += 1; res.end('{"data":[]}'); });
+  let status = 301;
+  const source = await listen((_, res) => { res.writeHead(status, { location: `${target}/v1/models` }); res.end(); });
+  for (status of [301, 302, 307, 308]) {
+    for (const provider of Object.keys(PROVIDERS)) {
+      await assert.rejects(
+        fetchModelList(provider, { key: 'sk-TEST-REDIRECT', env: { [PROVIDERS[provider].baseEnv]: `${source}/v1` } }),
+        error => error instanceof ProviderError && error.message.includes(`HTTP ${status}`) && !error.message.includes('sk-TEST-REDIRECT'),
+      );
+    }
+  }
+  assert.equal(stolen, 0);
+});
