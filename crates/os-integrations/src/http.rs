@@ -330,6 +330,7 @@ fn build_client(
     secrets: Option<&dyn os_fetch::SecretStore>,
 ) -> Result<reqwest::Client, ApiError> {
     client_builder(network, rules, debug, allow, secrets)?
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|_| ApiError::Transport("API-Netzwerkclient nicht verfügbar".into()))

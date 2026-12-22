@@ -304,6 +304,8 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 - **Testfixture:** `fixture-apis` mit Szenario-Schaltern `?scenario=429x2`, `?scenario=retry-after-7`, `?scenario=retry-after-date`, `?scenario=500-always`, `?scenario=slow-2s`; Zeitstempel-Log des Mock-Servers wird ausgewertet.
 - **Nachtrag 26.11.2026 (Befund B2-3 der Abnahme M4-U01, Entscheidung des Orchestrators):** Der Bereich der gleichzeitigen Anfragen gilt für jeden Schreibweg, nicht nur für den Reiter „Erweitert“: Auch `settings.set` (IPC) lehnt einen Wert außerhalb des Bereichs der Integration (Standard 1–50) mit einem Eingabefehler samt Feldangabe ab und speichert nichts.
   - [ ] `settings.set` mit 51 bzw. 0 gleichzeitigen Anfragen für einen KI-Anbieter → Eingabefehler, Einstellung unverändert; 50 → gespeichert.
+- **Nachtrag 22.12.2026 (Festlegung des Orchestrators, Befund der Abnahme G01) – Wartezeit im Fehlerkörper:** Nennt der Anbieter die Wartezeit im Fehlerkörper statt im Kopf (Gemini: `error.details[]` mit `@type` `type.googleapis.com/google.rpc.RetryInfo`, Feld `retryDelay`, z. B. `"12.5s"`), gilt sie wie `Retry-After`: Vorrang vor dem Backoff und Pause für den ganzen Anbieter. Die Obergrenze von 60 s gilt nur für den Backoff ohne Angabe des Anbieters; eine genannte Wartezeit wird nicht gekürzt. Stehen Kopf und Körper beide da, gilt die längere Wartezeit. Ein nicht lesbarer Wert zählt als fehlend.
+  - [ ] 429 mit `retryDelay` `"12.5s"` ohne `Retry-After` → nächste Anfrage frühestens nach 12,5 s; mit `Retry-After: 20` → nach 20 s, mit `Retry-After: 3` → nach 12,5 s; `retryDelay` `"bald"` → Backoff wie ohne Angabe.
 
 ### INTEG-006 Kontingentzähler und Tageskontingente
 - **Priorität:** P1
@@ -2156,6 +2158,15 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Scores werden in der Oberfläche mit 3 Nachkommastellen angezeigt (Darstellung gemäß UI-044) und im Export ungerundet (mindestens 6 Nachkommastellen) ausgegeben; Werte außerhalb 0,50–1,00 werden im Schwellenfeld mit Fehlermeldung abgelehnt.
   - [ ] Leistung: Bis 50.000 URLs wird exakt (paarweise) gerechnet und auf alle CPU-Kerne verteilt; 10.000 URLs à 768 Dimensionen benötigen auf der Referenzmaschine (8 Kerne) ≤ 60 s. Über 50.000 URLs wird ein approximativer Nachbarschaftsindex (z. B. HNSW) verwendet; auf dem Benchmark-Datensatz `embed-bench-60k` erreicht er für `Closest Semantically Similar Address` eine Übereinstimmung von ≥ 99 % mit der exakten Rechnung, von den 1.000 eingebetteten Paaren ≥ Schwelle werden mindestens 990 gefunden, und auf der 10-Seiten-Fixture sind die Ergebnisse identisch.
 - **Testfixture:** `fixtures/integ/embed/site/` mit vordefinierten Vektoren und erwarteten Scores (`expected-similarity.csv`, inkl. Gleichstand-Paar, Grenzwertpaaren 0,9500 und 0,9499 sowie identischem Vektorpaar); synthetischer Datensatz `fixtures/integ/embed/embed-bench-60k.bin` (60.000 Zufallsvektoren mit eingebetteten Clustern und 1.000 eingebetteten Paaren ≥ 0,95, fester Seed).
+- **Nachtrag 22.12.2026 (Festlegungen des Orchestrators, Lücken aus Bau und Abnahme von E01-Kern):**
+  1. **Fragmente:** Adressen, die sich nur im Fragment unterscheiden, gelten auch gegenüber einer dritten Seite als eine Seite: Sie zählen dort als **ein** Partner; genannt wird die lexikografisch kleinste Adresse.
+  2. **Rechenspielraum:** Vergleiche mit Schwellen und Gleichstände haben einen Spielraum von 2,5·10⁻⁷, weil die Vektoren als `f32` gespeichert sind.
+  3. **Negative Werte:** Die Ähnlichkeit kann rechnerisch zwischen −1 und 1 liegen und wird so gezeigt und exportiert, nicht auf 0 angehoben.
+  4. **Reihenfolge der Partner** (INTEG-183, Export): Ähnlichkeit absteigend, bei Gleichstand Adresse aufsteigend.
+  5. **Schwerpunkt ohne Richtung** (INTEG-182): Heben sich die Vektoren der Vergleichsmenge auf, bleibt der Relevanzwert leer und keine Seite ist „Low Relevance“.
+  6. **Veraltete Vektoren** (Text seit der Berechnung geändert) und Vektoren eines anderen Satzes (Anbieter, Modell, Dimension) nehmen an keiner Rechnung teil; die Seite gilt als Seite ohne Vektor.
+  7. **Näherung über 50.000 URLs:** Der Index ist frei wählbar, solange die Werte aus dem Leistungskriterium gehalten werden. `embed-bench-60k` hat 256 Dimensionen und entsteht im Test aus festem Seed.
+  - [ ] Seiten A, B#x und B#y mit gleichen Vektoren → A hat `No. Semantically Similar = 1` und als Partner die kleinere der beiden Adressen.
 
 ### INTEG-182 Low Relevance Content
 - **Priorität:** P1

@@ -67,6 +67,9 @@ fn build() -> Value {
     if let Some(node) = property_node_mut(&mut v, "speed.max_urls_per_sec") {
         node.insert("exclusiveMinimum".into(), json!(0));
     }
+    if let Some(node) = property_node_mut(&mut v, "trap_guard.level_factor") {
+        node.insert("exclusiveMinimum".into(), json!(1));
+    }
     v
 }
 
