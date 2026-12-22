@@ -156,29 +156,40 @@ fn the_first_signal_decides_and_counts_alone() {
 
 // spec: CRAWL-153
 #[test]
-fn param_sets_count_names_not_values_or_order() {
+fn param_sets_count_combinations_not_values_or_order() {
     let mut rig = Rig::new(0, |c| {
         c.trap_guard.param_sets = 3;
         c.trap_guard.param_extra_urls = 2;
     });
     let base = "http://site.test/suche";
-    // Zwei Mengen, viele Werte, vertauschte Reihenfolge: kein Signal.
+    // Zwei Kombinationen, viele Werte, vertauschte Reihenfolge, mit Blätterung: kein Signal.
     for n in 0..200 {
         assert!(rig.link(&format!("{base}?a={n}&b=1")) && rig.link(&format!("{base}?b={n}&a=x")));
-        assert!(rig.link(&format!("{base}?a={n}")));
+        assert!(rig.link(&format!("{base}?a={n}&c=1&Page=2")));
+    }
+    // Einzelne Namen zählen nicht, auch nicht neben der Blätterung.
+    for name in ["d", "e", "f", "g", "seite", "OFFSET"] {
+        assert!(rig.link(&format!("{base}?{name}=1")));
+        assert!(rig.link(&format!("{base}?{name}=1&page=2&start=20")));
     }
     assert!(rig.link(base));
-    // Die dritte Menge erreicht die Schwelle und belegt den ersten der zwei Plätze.
-    assert!(rig.link(&format!("{base}?c=1")) && rig.link(&format!("{base}?a=neu")));
-    assert!(!rig.link(&format!("{base}?c=2")) && !rig.link(&format!("{base}?d=1")));
+    // Die dritte Kombination erreicht die Schwelle und belegt den ersten der zwei Plätze.
+    assert!(rig.link(&format!("{base}?b=1&c=1")) && rig.link(&format!("{base}?a=neu&b=1")));
+    assert!(!rig.link(&format!("{base}?b=1&c=2")) && !rig.link(&format!("{base}?d=1&e=1")));
+    assert!(!rig.link(&format!("{base}?a=neu&b=1&page=2")));
     assert_eq!(
         rig.evidence(),
         [(TrapSignal::Params, "site.test/suche", 602)]
     );
     assert_eq!(rig.batch.trap_evidence[0].detail["param_sets"], 3);
+    // Blätterung und einzelne Filter gehen auch danach weiter.
+    for query in ["page=7", "a=9", "z=1&paged=3", "p=1&pg=2&seite=3"] {
+        assert!(rig.link(&format!("{base}?{query}")), "{query}");
+    }
     // Ohne Parameter, anderer Pfad, anderer Host: nicht betroffen.
     assert!(rig.link("http://site.test/suche/"));
-    assert!(rig.link("http://site.test/hilfe?c=1") && rig.link("http://b.site.test/suche?c=1"));
+    assert!(rig.link("http://site.test/hilfe?a=1&b=1"));
+    assert!(rig.link("http://b.site.test/suche?a=1&b=1"));
 }
 
 // spec: CRAWL-153, CRAWL-152
@@ -191,8 +202,8 @@ fn a_rule_keeps_the_path_stem_for_params_and_is_the_pattern_for_content() {
         c.trap_guard.param_extra_urls = 0;
         c.trap_guard.content_min_pages = 2;
     });
-    assert!(rig.link("http://site.test/f/1?a=1"));
-    assert!(!rig.link("http://site.test/f/2?b=1"));
+    assert!(rig.link("http://site.test/f/1?a=1&x=1"));
+    assert!(!rig.link("http://site.test/f/2?b=1&x=1"));
     assert_eq!(rig.evidence(), [(TrapSignal::Params, "site.test/f/{n}", 1)]);
     rig.batch = WriteBatch::default();
     rig.fetch("http://site.test/f/rot", 7);
@@ -244,38 +255,11 @@ fn a_share_just_below_the_threshold_does_not_lock() {
     assert!(rig.batch.trap_evidence.is_empty());
 }
 
-// spec: CRAWL-153
-#[test]
-fn only_successful_html_pages_with_a_body_have_a_page_hash() {
-    let md5 = "0123456789abcdef0123456789abcdef";
-    let hash = PageHash::of_page(200, true, Some(md5)).unwrap();
-    assert_eq!(hash.to_hex(), md5);
-    assert!(PageHash::of_page(299, true, Some(md5)).is_some());
-    for (status, html, hash) in [
-        (404, true, Some(md5)),
-        (301, true, Some(md5)),
-        (0, true, Some(md5)),
-        (200, false, Some(md5)),
-        (200, true, None),
-        (200, true, Some(PageHash::EMPTY)),
-        (200, true, Some("kaputt")),
-    ] {
-        assert_eq!(PageHash::of_page(status, html, hash), None);
-    }
-}
+const MD5: &str = "0123456789abcdef0123456789abcdef";
+const TEN_WORDS: &str = "eins zwei drei vier\nfünf sechs sieben acht neun zehn";
 
-// spec: CRAWL-153, CRAWL-131, CRAWL-004
-#[test]
-fn recrawled_pages_and_fragment_urls_are_not_counted_again() {
-    let mut cfg = CrawlConfig::default();
-    cfg.trap_guard.enabled = true;
-    let facts = FetchFacts {
-        status_code: 200,
-        content_class: ContentClass::Html,
-        hash_md5: Some("1".repeat(32)),
-        ..FetchFacts::default()
-    };
-    let item = |url: &str, replace| QueueItem {
+fn item(url: &str, replace: bool) -> QueueItem {
+    QueueItem {
         attempt: 0,
         id: UrlId(1),
         url: url.into(),
@@ -286,12 +270,99 @@ fn recrawled_pages_and_fragment_urls_are_not_counted_again() {
         hops: 0,
         session: 0,
         replace,
+    }
+}
+
+fn facts(status: u16, class: ContentClass, md5: Option<&str>) -> FetchFacts {
+    FetchFacts {
+        status_code: status,
+        content_class: class,
+        hash_md5: md5.map(str::to_string),
+        ..FetchFacts::default()
+    }
+}
+
+fn parsed(text: &str) -> ParsedPage {
+    let key = os_model::ExtKey::from_static("content.text");
+    ParsedPage {
+        ext: vec![(key, os_model::Value::Text(text.to_string()))],
+        ..ParsedPage::default()
+    }
+}
+
+fn guarded() -> CrawlConfig {
+    let mut cfg = CrawlConfig::default();
+    cfg.trap_guard.enabled = true;
+    cfg
+}
+
+// spec: CRAWL-153
+#[test]
+fn only_successful_html_pages_with_ten_words_count() {
+    let html = ContentClass::Html;
+    let hash = |facts: &FetchFacts, page: Option<&ParsedPage>| {
+        let item = item("http://site.test/1", false);
+        content_page(&guarded(), &item, facts, page, None).map(|(_, hash)| hash.to_hex())
     };
-    assert!(content_page(&cfg, &item("http://site.test/1", false), &facts).is_some());
-    assert!(content_page(&cfg, &item("http://site.test/1", true), &facts).is_none());
-    assert!(content_page(&cfg, &item("http://site.test/1#a", false), &facts).is_none());
+    let page = parsed(TEN_WORDS);
+    let good = facts(200, html, Some(MD5));
+    assert_eq!(hash(&good, Some(&page)).as_deref(), Some(MD5));
+    for bad in [
+        facts(404, html, Some(MD5)),
+        facts(301, html, Some(MD5)),
+        facts(0, html, Some(MD5)),
+        facts(200, ContentClass::Pdf, Some(MD5)),
+        facts(200, html, None),
+    ] {
+        assert_eq!(hash(&bad, Some(&page)), None);
+    }
+    let nine = TEN_WORDS.trim_end_matches(" zehn");
+    for text in ["", "  \n ", nine] {
+        assert_eq!(hash(&good, Some(&parsed(text))), None, "{text:?}");
+    }
+    assert_eq!(hash(&good, None), None);
+}
+
+// spec: CRAWL-153, CRAWL-078
+#[test]
+fn with_rendering_the_rendered_text_is_compared() {
+    let mut cfg = guarded();
+    cfg.rendering.mode = RenderingMode::JavaScript;
+    let hash = |md5: &str, text: &str, status: Option<&str>| {
+        let item = item("http://site.test/1", false);
+        let facts = facts(200, ContentClass::Html, Some(md5));
+        content_page(&cfg, &item, &facts, Some(&parsed(text)), status).map(|(_, hash)| hash)
+    };
+    let other = "f".repeat(32);
+    let first = hash(MD5, TEN_WORDS, Some("ok"));
+    assert!(first.is_some());
+    assert_eq!(first, hash(&other, TEN_WORDS, Some("ok")));
+    assert_ne!(first, hash(MD5, &format!("{TEN_WORDS} elf"), Some("ok")));
+    assert_eq!(hash(MD5, "Seite wird geladen", Some("ok")), None);
+    // Ohne gerenderten Inhalt lässt sich nichts vergleichen.
+    for status in [Some("timeout"), Some("crashed"), Some("failed"), None] {
+        assert_eq!(hash(MD5, TEN_WORDS, status), None, "{status:?}");
+    }
+    // Der Wert steht in der Datei: Er darf sich nie ändern (FNV-1a, 128 Bit, Prüfwert von „a“).
+    let a = PageHash::of_text("a").to_hex();
+    assert_eq!(a, "d228cb696f1a8caf78912b704e4a8964");
+    assert_eq!(PageHash::from_hex(&a), Some(PageHash::of_text("a")));
+}
+
+// spec: CRAWL-153, CRAWL-131, CRAWL-004
+#[test]
+fn recrawled_pages_and_fragment_urls_are_not_counted_again() {
+    let mut cfg = guarded();
+    let facts = facts(200, ContentClass::Html, Some(MD5));
+    let page = parsed(TEN_WORDS);
+    let counts = |cfg: &CrawlConfig, url: &str, replace| {
+        content_page(cfg, &item(url, replace), &facts, Some(&page), None).is_some()
+    };
+    assert!(counts(&cfg, "http://site.test/1", false));
+    assert!(!counts(&cfg, "http://site.test/1", true));
+    assert!(!counts(&cfg, "http://site.test/1#a", false));
     cfg.trap_guard.signals = vec![TrapGuardSignal::Repeat];
-    assert!(content_page(&cfg, &item("http://site.test/1", false), &facts).is_none());
+    assert!(!counts(&cfg, "http://site.test/1", false));
 }
 
 // spec: CRAWL-153
@@ -397,23 +468,23 @@ fn guard_and_cap_share_one_order() {
     });
     let base = "http://site.test/suche";
     for n in 1..=5 {
-        assert_eq!(rig.link(&format!("{base}?a={n}")), n <= 2, "{n}");
+        assert_eq!(rig.link(&format!("{base}?a={n}&x=1")), n <= 2, "{n}");
     }
-    assert!(rig.link(&format!("{base}?b=1")));
+    assert!(rig.link(&format!("{base}?b=1&x=1")));
     for n in 6..=9 {
-        assert!(!rig.link(&format!("{base}?a={n}")));
+        assert!(!rig.link(&format!("{base}?a={n}&x=1")));
     }
-    assert!(rig.link(&format!("{base}?c=1")) && !rig.link(&format!("{base}?d=1")));
+    assert!(rig.link(&format!("{base}?c=1&x=1")) && !rig.link(&format!("{base}?d=1&x=1")));
     let signals: Vec<_> = rig.evidence().iter().map(|e| (e.0, e.2)).collect();
     assert_eq!(signals.first(), Some(&(TrapSignal::Cap, 2)));
     assert_eq!(signals.last(), Some(&(TrapSignal::Params, 4)));
 
     // Findet sich eine am Deckel abgewiesene URL wieder, wenn der Wächter ihr Muster gesperrt hat, gilt sein Grund.
     rig.batch = WriteBatch::default();
-    assert!(!rig.link(&format!("{base}?a=3")));
+    assert!(!rig.link(&format!("{base}?a=3&x=1")));
     assert_eq!(rig.batch.trap_rejections[0].signal, TrapSignal::Params);
     rig.batch = WriteBatch::default();
-    assert!(!rig.link(&format!("{base}?a=3")));
+    assert!(!rig.link(&format!("{base}?a=3&x=1")));
     assert_eq!(
         rig.batch,
         WriteBatch::default(),
@@ -446,7 +517,7 @@ fn a_rejected_url_writes_once_and_the_evidence_keeps_five_examples() {
 #[test]
 fn the_order_of_the_finds_changes_which_urls_but_not_how_many() {
     let urls: Vec<String> = (0..200)
-        .map(|n| format!("http://site.test/s?{}={n}", ["a", "b", "c", "d"][n % 4]))
+        .map(|n| format!("http://site.test/s?{}={n}&x=1", ["a", "b", "c", "d"][n % 4]))
         .chain((3..=20).map(|n| format!("http://site.test{}", "/x".repeat(n))))
         .collect();
     let run = |step: usize| {
@@ -501,7 +572,7 @@ fn memory_grows_with_patterns_not_with_urls() {
     let mut rig = Rig::new(0, |_| {});
     for n in 0..20_000 {
         rig.fetch(&format!("http://site.test/p/{n}"), n + 1);
-        rig.link(&format!("http://site.test/suche?a={n}"));
+        rig.link(&format!("http://site.test/suche?a={n}&b=1"));
     }
     let bytes = rig.core.memory().pattern_bytes;
     // 128 Hashes, einige Tabellen und ein Bit je URL (die Wortliste wächst auf das Doppelte).
@@ -579,8 +650,8 @@ fn admission_with_and_without_the_guard() {
         ("je URL ein Muster", |i| {
             format!("https://site.test/artikel-{i}/1")
         }),
-        ("je URL ein Pfadstamm mit Parameter", |i| {
-            format!("https://site.test/artikel-{i}?farbe=rot")
+        ("je URL ein Pfadstamm mit Kombination", |i| {
+            format!("https://site.test/artikel-{i}?farbe=rot&groesse=m")
         }),
     ];
     for (name, address) in shapes {

@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::Arc;
 
-use os_model::ext::FLAG_PATTERN_SLOT;
+use os_model::ext::{FLAG_CONTENT_HASH, FLAG_PATTERN_SLOT};
 use os_model::{
     Clock, CrawlConfig, CrawlMode, LinkType, NotCrawledReason, RedirectType, ResourceKind,
     TrapEvidenceWrite, TrapSignal, UrlId, WriteBatch,
@@ -240,7 +240,8 @@ impl PatternGuard {
     }
 
     /// Meldet eine abgerufene Seite für das Signal `content` (siehe [`crate::trap_guard::content_page`]), bevor ihre Links
-    /// entdeckt werden; ein neuer Beleg gehört in denselben Batch wie die danach gefundenen URLs.
+    /// entdeckt werden; ein neuer Beleg gehört in denselben Batch wie die danach gefundenen URLs. `true`: Sie zählt, und der
+    /// Aufrufer hält ihren Hash mit der Seite fest ([`FLAG_CONTENT_HASH`]).
     pub(crate) fn page_fetched(
         &mut self,
         id: UrlId,
@@ -248,9 +249,9 @@ impl PatternGuard {
         encoded: &str,
         hash: PageHash,
         batch: &mut WriteBatch,
-    ) {
+    ) -> bool {
         let Some(trap) = self.trap.as_mut().filter(|trap| trap.is_member(id)) else {
-            return;
+            return false;
         };
         let key = self.keyer.key(url, encoded);
         let pattern = PatternId::of(&key.text);
@@ -260,6 +261,7 @@ impl PatternGuard {
             admitted: self.admitted.get(&pattern).copied().unwrap_or(0),
         };
         trap.page_fetched(tracked, hash, batch);
+        true
     }
 
     /// Schreibt den Beleg eines Musters mit seinem jetzigen Stand; `rejected` ist die Adresse einer neu abgewiesenen URL.
@@ -487,7 +489,8 @@ pub(crate) struct UrlRow {
     pub status: u16,
     /// Antwort der Kategorie HTML.
     pub html: bool,
-    pub hash: Option<String>,
+    /// Hash, unter dem die Seite für das Signal `content` gezählt ist.
+    pub content_hash: Option<String>,
     depth: Option<u32>,
 }
 
@@ -576,11 +579,15 @@ pub(crate) fn each_url(
     );
     each_row!(
         file,
-        "SELECT id, url, discovered_via, state = 'discovered', address, COALESCE(status_code, 0), \
-                content_class = 'HTML', hash_md5, crawl_depth FROM urls \
+        &format!(
+            "SELECT id, url, discovered_via, state = 'discovered', address, COALESCE(status_code, 0), \
+                content_class = 'HTML', \
+                (SELECT value FROM url_flags WHERE url_id = urls.id AND flag = '{FLAG_CONTENT_HASH}'), \
+                crawl_depth FROM urls \
           WHERE is_internal = 1 AND (state IN ('queued', 'done') \
              OR (state = 'discovered' AND not_crawled_reason IN ('pattern_cap', 'trap_guard'))) \
-          ORDER BY id",
+          ORDER BY id"
+        ),
         |r| {
             let id: i64 = db(r.get(0))?;
             let encoded: String = db(r.get(1))?;
@@ -616,7 +623,7 @@ pub(crate) fn each_url(
                 admitted_late: slot == Some(true),
                 status: db(r.get(5))?,
                 html: db(r.get(6))?,
-                hash: db(r.get(7))?,
+                content_hash: db(r.get(7))?,
                 depth: db(r.get(8))?,
             });
         }

@@ -11,6 +11,7 @@ use super::clean::{
     unlisted_header_sql, Origin, CLEARED_COLUMNS,
 };
 use super::needles::{Buffers, Builder, Needles, Tag};
+use super::userinfo;
 use super::{quoted, Ctx, Finding, FindingKind, Phase, ShareError, SHARED_TABLES};
 
 /// Kürzere Werte kommen zufällig vor und werden nicht gesucht.
@@ -35,7 +36,7 @@ const ADDRESS_COLUMNS: &[(&str, &[&str])] = &[
     ("robots_files", &["origin", "robots_url"]),
 ];
 
-/// Liefert die Cookie-Funde, die der Nutzer bestätigen muss; alles andere ist ein Fehler.
+/// Liefert die Funde, die der Nutzer bestätigen muss (Cookies der Website, harmlose eigene Header); alles andere ist ein Fehler.
 pub(super) fn prove(
     conn: &Connection,
     cookies: &Connection,
@@ -44,9 +45,13 @@ pub(super) fn prove(
 ) -> Result<Vec<Finding>, ShareError> {
     ctx.report(Phase::Verify, 0, None);
     structure(conn)?;
-    let mut findings = userinfo(conn, ctx)?;
+    let mut findings = addresses(conn, ctx)?;
     findings.extend(known_values(conn, cookies, origin, ctx)?);
-    let refuses = |f: &Finding| f.kind != FindingKind::SiteCookie || origin.with_login;
+    let refuses = |f: &Finding| match f.kind {
+        FindingKind::SiteCookie => origin.with_login,
+        FindingKind::OwnHeader { .. } => false,
+        FindingKind::Userinfo | FindingKind::Secret { .. } => true,
+    };
     if findings.iter().any(refuses) {
         return Err(ShareError::Refused(findings));
     }
@@ -118,7 +123,7 @@ fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-fn userinfo(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError> {
+fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError> {
     let mut findings = Vec::new();
     let mut add = |table: &str, column: &str, count: u64| {
         if count > 0 {
@@ -146,6 +151,26 @@ fn userinfo(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError
             }
             add(table, column, count);
         }
+    }
+    // Hier hat die Bereinigung ersetzt; es darf nichts mehr übrig sein.
+    for (table, column, single) in [
+        ("http_headers", "value", "lower(name) = 'location'"),
+        ("robots_files", "body", "0"),
+    ] {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {column}, {single} FROM {table} \
+              WHERE instr({column}, '@') > 0 OR instr({column}, '%') > 0"
+        ))?;
+        let mut rows = stmt.query([])?;
+        let mut count = 0;
+        while let Some(row) = rows.next()? {
+            ctx.check()?;
+            if let ValueRef::Text(t) = row.get_ref(0)? {
+                let text = String::from_utf8_lossy(t);
+                count += u64::from(userinfo::redact(&text, row.get(1)?).is_some());
+            }
+        }
+        add(table, column, count);
     }
     let start: Option<String> = conn.query_row(
         "SELECT MAX(value) FROM crawl_meta WHERE key = 'start_url'",
@@ -215,12 +240,14 @@ fn known_values(
     origin: &Origin,
     ctx: &Ctx<'_>,
 ) -> Result<Vec<Finding>, ShareError> {
-    let secrets: Vec<_> = ctx
+    let mut secrets: Vec<_> = ctx
         .request
         .secrets
         .iter()
         .chain(&origin.header_secrets)
         .collect();
+    let refusing = secrets.len();
+    secrets.extend(&origin.plain_headers);
     let mut builder = Builder::default();
     for (tag, secret) in (COOKIE + 1..).zip(&secrets) {
         if secret.value.chars().count() >= MIN_SECRET_CHARS && secret.value != REDACTED {
@@ -263,9 +290,15 @@ fn known_values(
     for ((tag, table, column), count) in counts {
         let kind = match tag {
             COOKIE => FindingKind::SiteCookie,
-            _ => FindingKind::Secret {
-                label: secrets[tag as usize - 1].label.clone(),
-            },
+            _ => {
+                let index = tag as usize - 1;
+                let label = secrets[index].label.clone();
+                if index < refusing {
+                    FindingKind::Secret { label }
+                } else {
+                    FindingKind::OwnHeader { name: label }
+                }
+            }
         };
         let entry = merged.entry((kind, table, column)).or_default();
         *entry = (*entry).max(count);
