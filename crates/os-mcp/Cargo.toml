@@ -1,3 +1,38 @@
+# Testdateien, die in einem Sammelprogramm (tests/*_buendel_*/main.rs) laufen statt als eigenes Programm; geschrieben
+# von scripts/ci/testbuendel.py --write. Neue Testdateien brauchen hier keinen Eintrag und laufen von selbst.
+test = [
+  { name = "acceptance_agent042_annotations", test = false },
+  { name = "acceptance_f01_ai_tools", test = false },
+  { name = "acceptance_f02_ai_switch", test = false },
+  { name = "acceptance_f02b_mcp", test = false },
+  { name = "acceptance_f02b_mcp_tools", test = false },
+  { name = "acceptance_f1_private_addresses", test = false },
+  { name = "acceptance_k11_mcp", test = false },
+  { name = "acceptance_resume", test = false },
+  { name = "active_owner_mcp", test = false },
+  { name = "agent_042_annotations", test = false },
+  { name = "ai_preview_tools", test = false },
+  { name = "ai_preview_tools_sources", test = false },
+  { name = "audit_parameters", test = false },
+  { name = "b3_diff_tools", test = false },
+  { name = "f1_private_address_forms", test = false },
+  { name = "k17_details", test = false },
+  { name = "k4_106_platzhalter", test = false },
+  { name = "ki_schalter_k4_19", test = false },
+  { name = "m2_http", test = false },
+  { name = "m2_metadata", test = false },
+  { name = "server_print_config", test = false },
+  { name = "server_process", test = false },
+  { name = "server_protocol", test = false },
+  { name = "tools_columns", test = false },
+  { name = "tools_injection", test = false },
+  { name = "tools_m03", test = false },
+  { name = "tools_process", test = false },
+  { name = "tools_read", test = false },
+  { name = "tools_support", test = false },
+  { name = "zielschutz_fortsetzen_mcp", test = false },
+]
+
 [package]
 name = "os-mcp"
 description = "OpenSpider: MCP-Server (STDIO), Werkzeugklassen read/crawl/write/cost"
