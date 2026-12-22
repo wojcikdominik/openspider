@@ -4,6 +4,12 @@
 .os-sidebar:has(.os-ovc-split) > .os-sidebar-panel { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
 .os-ovc-split { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
 .os-ovc-split > .os-sidebar-overview { flex:1 1 auto; min-height:0; overflow:auto; }
+/* UI-149: search above the tree; the field stays in place while the tree scrolls. */
+.os-ovc-search { flex:none; padding:var(--os-size-8); }
+.os-ovc-search .os-input { height:var(--os-toolbar-control); }
+.os-ovc-no-match { display:flex; flex-direction:column; align-items:flex-start; gap:var(--os-size-8); padding:var(--os-size-8); }
+.os-ovc-no-match > p { margin:0; color:var(--os-text-muted); }
+.os-ovc-match { background:var(--os-search-match); color:var(--os-text); font-weight:700; }
 .os-ovc-grip { flex:none; cursor:row-resize; background:var(--os-border); touch-action:none; user-select:none; }
 .os-ovc-grip:hover, .os-ovc-grip[data-dragging] { background:var(--os-accent); }
 .os-ovc-grip:focus-visible { outline:var(--os-focus-width) solid var(--os-focus); outline-offset:calc(var(--os-focus-width) * -1); }
