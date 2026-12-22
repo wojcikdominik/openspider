@@ -708,7 +708,10 @@ fn the_content_id_sees_every_change() {
             "ein Byte Quelltext",
             &b"<html><title>Seite 3</title></html>"[..],
         ),
-        ("ein Byte mehr", b"<html><title>Seite 2</title></html>\n"),
+        (
+            "ein Byte mehr",
+            &b"<html><title>Seite 2</title></html>\n"[..],
+        ),
     ] {
         let site = Site::new();
         site.edit(|c| set_html(c, 2, html));

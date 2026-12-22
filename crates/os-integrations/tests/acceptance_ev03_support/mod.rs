@@ -17,7 +17,7 @@ use os_integrations::evnxt::{
 use os_integrations::{ApiCtx, BoxFuture};
 use os_model::time::{IdSource, SeededIds};
 use os_model::{Clock, CrawlConfig, CrawlId, CrawlMode, Timestamp};
-use os_store::share::build_copy;
+use os_store::share::{build_copy, CopyRequest};
 use os_store::{CrawlFile, CrawlInit, StorageProfile};
 use os_testsite::mocks::evnxt::sha256_hex;
 use serde_json::{json, Value};
@@ -1190,7 +1190,7 @@ pub fn open_evnxt(root: &Path, clock: &SimClock, builds: &Arc<AtomicUsize>, free
         Environment {
             clock: Arc::new(clock.clone()),
             free_space: Arc::new(move |_: &Path| Ok(free)),
-            build: Arc::new(move |request| {
+            build: Arc::new(move |request: &CopyRequest<'_>| {
                 builds.fetch_add(1, Ordering::SeqCst);
                 build_copy(request)
             }),

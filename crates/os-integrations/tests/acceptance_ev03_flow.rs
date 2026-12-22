@@ -5,6 +5,7 @@
 mod acceptance_ev03_support;
 use acceptance_ev03_support::*;
 
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,7 +16,7 @@ use os_integrations::evnxt::{
 };
 use os_model::evnxt::UploadState;
 use os_model::Clock;
-use os_store::share::{build_copy, ShareError};
+use os_store::share::{build_copy, CopyRequest, ShareError};
 use os_testsite::mocks::evnxt::sha256_hex;
 use serde_json::json;
 
@@ -387,8 +388,8 @@ async fn a_full_disk_during_the_build_leaves_nothing_behind() {
         &w.root,
         Environment {
             clock: Arc::new(w.clock.clone()),
-            free_space: Arc::new(|_| Ok(u64::MAX / 4)),
-            build: Arc::new(|request| {
+            free_space: Arc::new(|_: &Path| Ok(u64::MAX / 4)),
+            build: Arc::new(|request: &CopyRequest<'_>| {
                 for suffix in ["", ".part", ".snapshot"] {
                     let mut name = request.dest.as_os_str().to_owned();
                     name.push(suffix);
@@ -1270,7 +1271,7 @@ async fn the_snapshot_is_sent_even_if_the_original_disappears() {
 async fn the_announced_content_id_is_that_of_the_copy() {
     let w = World::new().await;
     w.send().await.unwrap();
-    let copy = build_copy(&os_store::share::CopyRequest {
+    let copy = build_copy(&CopyRequest {
         source: &w.file,
         dest: &w.dir.path().join("vergleich.zst"),
         secrets: &[],
