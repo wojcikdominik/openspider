@@ -29,7 +29,7 @@ async function open(page: Page, { lang = "en", phase = "running", all = false }:
     state.tick = seq => core.emit("main", { kind: "tick", tick: { ...tick, seq, countsVersion: seq, sidebarVersion: seq, notices: [], crawl: { ...tick.crawl, phase } } } as never);
     state.tick(tick.seq + 1);
   }, { summary: fixture.overview.summary, analysis: fixture.analysis, tick: tickFixture, lang, phase, catalog: all ? catalog : null });
-  await expect(entry(page, "tab:AMP")).toBeAttached();
+  await expect(entry(page, all ? "tab:Link Metrics" : "tab:AMP")).toBeAttached();
 }
 const tree = (page: Page) => page.locator(".os-sidebar-overview");
 const entry = (page: Page, key: string) => tree(page).locator(`[data-ovc-entry="${key}"]`);
