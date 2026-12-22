@@ -1,5 +1,7 @@
 // EV-06 gegen die echte Bridge: evnxt-Konto verbinden, zustimmen, senden, anhalten, fortsetzen, Stand ansehen, trennen und einen Cloud
 // Crawl starten (12-evnxt.md). Dienst ist nur der Mock auf Loopback; Geheimnisse der Bridge liegen im Arbeitsspeicher (C13).
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test as base, type Alpha } from "../alpha/fixture";
@@ -35,16 +37,16 @@ async function connect(page: Page, key: string) {
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
 }
-async function axe(page: Page) {
-  const result = await new AxeBuilder({ page }).include("[role='dialog']").analyze();
+async function axe(page: Page, scope = "[role='dialog']") {
+  const result = await new AxeBuilder({ page }).include(scope).analyze();
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 /** Startet einen Cloud Crawl über die Kopfzeile und wartet auf sein Ende. */
-async function cloudCrawl(alpha: Alpha) {
+async function cloudCrawl(alpha: Alpha, url?: string) {
   const { page } = alpha;
   await page.getByText("Cloud Crawl", { exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Cloud Crawl" })).toBeChecked();
-  await alpha.startFromHeader();
+  await alpha.startFromHeader(url);
   const start = page.getByRole("dialog", { name: "Start a Cloud Crawl" });
   await expect(start.getByText("The crawl runs on this computer; keep it switched on until the crawl is finished.")).toBeVisible();
   await expect(start.getByTestId("evnxt-changes")).toContainText("Save the source code of the pages: on");
@@ -212,4 +214,110 @@ test("Schmales Fenster und dunkles Design: Sendedialog ohne waagerechtes Rollen,
   const [box, view] = [await form.boundingBox(), page.viewportSize()!];
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(view.width);
+});
+
+// spec: CLOUD-011
+test("Rückfrage zu Cookies und eigenen Headern: ohne Werte gezeigt, „Nicht senden“ überträgt nichts, „Trotzdem senden“ schon", async ({ alpha, mock }) => {
+  test.setTimeout(90_000);
+  const { page } = alpha;
+  const cookie = "besucher4711abcdef0815";
+  const env = "staging1";
+  const site = createServer((req, res) => {
+    if (req.url !== "/") { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": `visitor=${cookie}; Path=/` });
+    res.end(`<!doctype html><html lang="en"><head><title>Shop</title></head><body><h1>Shop</h1><p data-visitor="${cookie}">Build ${env}</p></body></html>`);
+  });
+  await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
+  try {
+    await alpha.open();
+    await alpha.useProfile("evnxt-question", { extraction: { cookies: true }, http: { headers: [{ name: "X-Env", value: env, host: null }] } });
+    await connect(page, KEY_GOOD);
+    await cloudCrawl(alpha, `http://127.0.0.1:${(site.address() as AddressInfo).port}/`);
+    const { send } = await prepare(page);
+    await send.click();
+    const progress = page.getByRole("dialog", { name: "Sending to evnxt" });
+    const state = progress.getByTestId("evnxt-send-state");
+    await expect(state).toContainText("contains values that may be confidential", { timeout: 30_000 });
+    await expect(progress).toContainText(/Value of your own header X-Env: \d+ in page_html\./);
+    await expect(progress).toContainText(/Cookie value from the website: \d+ in page_html\./);
+    const shown = await progress.innerText();
+    expect(shown).not.toContain(cookie);
+    expect(shown).not.toContain(env);
+    await axe(page);
+    await progress.getByRole("button", { name: "Do not send" }).click();
+    await expect(state).toHaveText("Sending was cancelled.");
+    expect(mock.requests.filter((r) => !r.startsWith("GET"))).toEqual([]);
+
+    await progress.getByRole("button", { name: "Send again…" }).click();
+    const form = page.getByRole("dialog", { name: "Send to the cloud" });
+    await form.getByText(/The start URL is a private or local address/).click();
+    await form.getByRole("button", { name: "Send", exact: true }).click();
+    await progress.getByRole("button", { name: "Send anyway" }).click({ timeout: 30_000 });
+    await expect(state).toContainText("Uploaded.", { timeout: 30_000 });
+    expect(mock.uploads.map((u) => u.state)).toEqual(["received"]);
+  } finally {
+    site.closeAllConnections();
+    await new Promise<void>((ok) => site.close(() => ok()));
+  }
+});
+
+// spec: CLOUD-015
+// spec: CLOUD-017
+test("Aufgabe: Senden einschalten, zustimmen, speichern, wieder öffnen und ausschalten", async ({ alpha, mock }) => {
+  const { page } = alpha;
+  await alpha.open();
+  await connect(page, KEY_GOOD);
+  await page.evaluate(async () => {
+    const path = "/src/ui/actions.ts";
+    (await import(/* @vite-ignore */ path)).runAction("tasks.open");
+  });
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
+  const editor = (name: string) => page.getByRole("dialog", { name, exact: true });
+  const files = async (dialog: ReturnType<typeof editor>) => {
+    await dialog.getByRole("tab", { name: "Exports", exact: true }).click();
+    await dialog.getByRole("tab", { name: "Local files", exact: true }).click();
+    return dialog.getByTestId("evnxt-task");
+  };
+  const add = editor("Add task");
+  await add.getByRole("textbox", { name: "Task name", exact: true }).fill("evnxt nightly");
+  // Ausgeschaltet: Der Test darf keinen Eintrag im Planer des Betriebssystems anlegen.
+  await add.getByText("Enabled", { exact: true }).click();
+  await expect(add.getByRole("checkbox", { name: "Enabled", exact: true })).not.toBeChecked();
+  await add.getByRole("tab", { name: "Spider", exact: true }).click();
+  await add.getByRole("textbox", { name: "Start URL / source", exact: true }).fill("https://www.example.org/");
+  let section = await files(add);
+  await section.getByText("Send finished crawls of this task to evnxt").click();
+  await expect(section.getByRole("combobox")).toHaveValue("35");
+  await expect(section).toContainText("Recipient: evnxt, account Muster GmbH");
+  await axe(page, "[data-testid='evnxt-task']");
+  await section.getByRole("button", { name: "Read and agree…" }).click();
+  const flow = page.getByRole("dialog", { name: "Send crawl data to evnxt" });
+  await expect(flow.getByTestId("evnxt-kinds").getByRole("listitem")).toHaveCount(9);
+  await flow.getByRole("button", { name: "Agree", exact: true }).click();
+  await expect(section.getByRole("button", { name: "Read and agree…" })).toHaveCount(0);
+  await add.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(add).toHaveCount(0);
+
+  const stored = async () => {
+    const [info] = await alpha.invoke<{ id: string }[]>("tasks.list");
+    return { id: info!.id, evnxt: (await alpha.invoke<{ evnxt?: unknown }>("tasks.get", { id: info!.id })).evnxt ?? null };
+  };
+  const { id, evnxt } = await stored();
+  try {
+    expect(evnxt).toEqual({ website: "35", acceptPublishWarning: false });
+    await page.getByRole("checkbox", { name: /evnxt nightly/ }).check();
+    await page.getByRole("button", { name: "Edit task", exact: true }).click();
+    const edit = editor("Edit task");
+    section = await files(edit);
+    const on = section.getByRole("checkbox", { name: "Send finished crawls of this task to evnxt" });
+    await expect(on).toBeChecked();
+    await section.getByText("Send finished crawls of this task to evnxt").click();
+    await expect(on).not.toBeChecked();
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    expect((await stored()).evnxt).toBeNull();
+    expect(mock.requests.filter((r) => !r.startsWith("GET"))).toEqual([]);
+  } finally {
+    await alpha.invoke("tasks.delete", { id });
+  }
 });
