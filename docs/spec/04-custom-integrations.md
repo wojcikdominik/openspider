@@ -2190,6 +2190,8 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Der angezeigte Text ist byte-gleich mit dem gespeicherten Eingabetext des Embeddings; wurde nach INTEG-172 gekürzt, ist das über der Textspalte vermerkt.
   - [ ] Der Bulk-Export nach OUT-052 enthält je Paar und Richtung eine Zeile mit denselben Paaren wie die Detailansicht.
 - **Testfixture:** wie INTEG-181.
+- **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Lücke aus R0a) – Obergrenze der gespeicherten Partner:** Je URL speichert die Crawl-Datei höchstens die **100** ähnlichsten Partner. `No. Semantically Similar` nennt weiter die volle Zahl. Sind es mehr als 100, zeigen Detailansicht (UI-044) und Export die 100 ähnlichsten und die Detailansicht darüber „100 von <Zahl>, die ähnlichsten zuerst“. Grund: Bei Websites mit tausenden fast gleichen Seiten wüchse die Datei sonst mit dem Quadrat der Seitenzahl.
+  - [ ] Seite mit 150 Partnern → `No. Semantically Similar` = 150, 100 Zeilen in der Detailansicht mit Hinweis, 100 Zeilen im Export; Seite mit genau 100 Partnern → 100 Zeilen, kein Hinweis.
 
 ### INTEG-184 Embedding-Filterregeln
 - **Priorität:** P1
