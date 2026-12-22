@@ -475,9 +475,9 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     c.ai.budget.warning_percent = 70;
     c.embeddings.enabled = true;
     c.embeddings.source_prompt = Some("embedding".into());
-    c.embeddings.similarity_enabled = true;
+    c.embeddings.similarity_enabled = false;
     c.embeddings.similarity_threshold = 0.9;
-    c.embeddings.low_relevance_enabled = true;
+    c.embeddings.low_relevance_enabled = false;
     c.embeddings.low_relevance_threshold = 0.3;
     c.embeddings.only_indexable = false;
     c.embeddings.rules = vec![EmbeddingRule {
