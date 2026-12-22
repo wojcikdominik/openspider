@@ -115,7 +115,7 @@ Verhältnis zu anderen Kapiteln:
   | `crawl_config` | Konfiguration nach der Regel unten |
   | `crawl_meta` | nur Schlüssel, die `q_manifest` liest; `name`, `project` und `list_source` geleert, dazu `heartbeat_at` und Prozessangaben außer `owner_kind` |
 
-- **Antwort-Header:** die Liste aus TEAM-003, zusätzlich `Strict-Transport-Security`, `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`, `Cross-Origin-Resource-Policy`, `Access-Control-Allow-Origin`, `Content-Disposition`, `X-Powered-By`, `Alt-Svc`. Alle anderen Zeilen entfallen, insbesondere jede mit Richtung `request`, `Set-Cookie` und `Set-Cookie2`. Braucht evnxt weitere Namen, werden sie hier ergänzt (offener Punkt E4).
+- **Antwort-Header:** die Liste aus TEAM-003, zusätzlich `Strict-Transport-Security`, `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`, `Cross-Origin-Resource-Policy`, `Access-Control-Allow-Origin`, `Content-Disposition`, `X-Powered-By`, `Alt-Svc`, `Refresh`. Alle anderen Zeilen entfallen, insbesondere jede mit Richtung `request`, `Set-Cookie` und `Set-Cookie2`. Braucht evnxt weitere Namen, werden sie hier ergänzt (offener Punkt E4).
 - **Konfiguration:** Übernommen werden nur `schema_version`, `generator`, `mode`, `scope`, `spider`, `limits`, `speed`, `user_agent`, `robots` ohne `custom_files`, `extraction` sowie aus `rendering` nur `mode` und `viewport`. Alles andere steht auf dem Standardwert. Damit entfallen unter anderem eigene Request-Header, Anmeldungen und Profilnamen, Host-Auflösungen, lokale Pfade (Chromium, Lighthouse, Ausgabeordner), API-Konten und Properties, KI-Einstellungen, eigene Skripte, Extraktionen und Segmente.
 - **Leseschnittstelle der Kopie:** `q_urls`, `q_links`, `q_sitemap_urls`, `q_sitemaps`, `q_robots_files`, `q_page_html` und `q_columns` liefern dieselben Werte wie das auf das aktuelle Schema gebrachte Original. Davon weichen genau diese Stellen ab: `q_response_headers` (nur Namen der Liste), `q_config` (Regel oben), im Manifest `config_sha256` (neu berechnet, passend zur Konfiguration der Kopie), `name`, `project` und `list_source` (`NULL`) sowie `last_writer_version`. Neue Manifest-Schlüssel oder eine Migration sind nicht nötig; der Umfang steht in der Anmeldung (F2).
 - **Ältere Crawl-Dateien:** Die Kopie wird auf das aktuelle Schema gebracht (wie OUT-184), das Original bleibt unverändert. `html_stored` und `response_headers_stored` bleiben dabei `NULL` (OUT-276).
@@ -182,7 +182,7 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Freier Platz unter der Mindestmenge (simuliert) → Meldung, keine Datei angelegt; Schreibfehler während des Baus → Zwischendateien entfernt, Original unverändert.
   - [ ] Verfallener Upload → neue Anmeldung, Upload gelingt, einmal gezählt.
   - [ ] Abweichende SHA-256 beim Abschluss → fehlgeschlagen, verständliche Meldung, erneutes Senden möglich.
-  - [ ] Drosselung mit `Retry-After: 2` → die nächste Anfrage folgt frühestens nach 2 s (simulierte Zeit). `quota_exhausted` mit demselben Status 429 → keine Wiederholung.
+  - [ ] Drosselung mit `Retry-After: 2` → die nächste Anfrage folgt frühestens nach 2 s (simulierte Zeit). `quota_exhausted` (402) → keine Wiederholung.
   - [ ] Zweites Senden desselben Crawls aus App und CLI gleichzeitig → genau eine Übertragung; die andere meldet „wird bereits gesendet“. Nach hartem Beenden des ersten Prozesses blockiert seine Sperre nicht.
   - [ ] Ein Teil, der langsam, aber stetig fließt und länger als 30 s dauert, gelingt; 60 s ohne ein Byte → Wiederholung (simulierte Zeit).
   - [ ] Während Bau und Übertragung bleiben Tabellen, Filter und ein laufender Crawl bedienbar (Reaktionszeiten nach UI-143).
@@ -219,11 +219,12 @@ Verhältnis zu anderen Kapiteln:
 - **Priorität:** P1
 - **Beschreibung:** Derselbe Crawl lässt sich erneut senden, etwa nach einer Änderung. Ob sich der Inhalt geändert hat, entscheidet die **Inhaltskennung** `content_sha256`, nicht die SHA-256 der Datei: Zwei Kopien desselben Crawls können sich in Bytes unterscheiden, ohne dass sich der Inhalt ändert (andere App-Version, Ansichts-Caches).
 - **Inhaltskennung:** SHA-256 über Umfang, Version der Bereinigungsregeln und die Zeilen von `q_urls`, `q_links`, `q_sitemap_urls`, `q_page_html`, `q_response_headers`, `q_config` und `q_manifest` der Kopie in fester Reihenfolge und eindeutiger Kodierung; ausgenommen sind die Manifest-Schlüssel `schema_version` und `last_writer_version` sowie `q_config.updated_at`. Der Quelltext geht dekomprimiert ein.
-- **Ablauf:** Liegt für Konto und Website laut Verlauf schon ein Upload mit dieser Kennung vor, verweist die App darauf; verbindlich entscheidet der Dienst bei der Anmeldung (`already_exists`). In beiden Fällen fließen keine Crawl-Daten, und es wird nichts gezählt (Nutzerentscheidung 22.12.2026). Geänderter Inhalt ist ein neuer Upload und zählt.
+- **Ablauf:** Liegt für Konto und Website laut Verlauf schon ein Upload mit dieser Kennung vor, verweist die App darauf; verbindlich entscheidet der Dienst bei der Anmeldung (`already_exists`). In beiden Fällen fließen keine Crawl-Daten, und es wird nichts gezählt (Nutzerentscheidung 22.12.2026). **Derselbe Crawl zählt nie doppelt:** Hat sich sein Inhalt geändert (gleiche `crawl_id`, andere Kennung, z. B. nach einer neuen Analyse oder nach dem Fortsetzen), wird die neue Fassung übertragen, ersetzt in evnxt die vorige und zählt nicht erneut. Die `crawl_id` entsteht beim Anlegen des Crawls und ändert sich danach nicht. Der Dienst prüft zusätzlich Start-URL und Startzeitpunkt; passen sie nicht zum vorhandenen Crawl, behandelt er die Datei als neuen Upload. Ein neuer Crawl derselben Website ist immer ein neuer Upload und zählt.
 - **Akzeptanzkriterien:**
   - [ ] Unveränderter Crawl → 0 Bytes Crawl-Daten übertragen, Verweis auf den vorhandenen Upload, Kontingent unverändert.
   - [ ] Zweimal gebaute Kopie, dazwischen der Crawl geöffnet, sortiert und gefiltert → gleiche Inhaltskennung; ebenso bei anders gesetzter Programmversion.
   - [ ] Eine geänderte Zeile in `q_urls`, ein geändertes Byte im Quelltext, ein geänderter Header-Wert → je eine andere Kennung.
+  - [ ] Derselbe Crawl nach einer Änderung → neue Fassung wird übertragen, Kontingent unverändert, im Verlauf steht ein Eintrag je Crawl mit dem neuen Stand. Ein zweiter Crawl derselben Website → zählt.
   - [ ] Verweis des Dienstes auf einen Upload, den der lokale Verlauf nicht kennt (anderer Rechner) → wird übernommen und angezeigt.
 - **Testfixture:** `out-basic-site`, zweimal gesendet; evnxt-Mock mit vorhandenem Upload.
 
@@ -262,7 +263,7 @@ Verhältnis zu anderen Kapiteln:
 
 ### CLOUD-017 Datenfluss und Einwilligung
 - **Priorität:** P0 (innerhalb dieses Kapitels)
-- **Beschreibung:** Vor dem ersten Upload zeigt die App eine Datenflussübersicht. Sie nennt den Empfänger evnxt ausdrücklich, auch wenn die Aktion „An die Cloud senden…“ heißt. Inhalt: was gesendet wird (Seitendaten, Links, **Quelltext der Seiten**, ausgewählte Antwort-Header, Teile der Konfiguration), was nicht (CLOUD-011), an wen (evnxt, Betreiber und Verarbeitungsort laut dessen Angaben), dass der Quelltext personenbezogene oder urheberrechtlich geschützte Inhalte enthalten kann, dass der Upload aufs Kontingent zählt, wie lange evnxt Dateien behält und dass sich ein Upload in evnxt löschen lässt.
+- **Beschreibung:** Vor dem ersten Upload zeigt die App eine Datenflussübersicht. Sie nennt den Empfänger evnxt ausdrücklich, auch wenn die Aktion „An die Cloud senden…“ heißt. Inhalt: was gesendet wird (Seitendaten, Links, **Quelltext der Seiten**, ausgewählte Antwort-Header, Teile der Konfiguration), was nicht (CLOUD-011), an wen (evnxt, Betreiber und Verarbeitungsort laut dessen Angaben, **einschließlich der KI-Anbieter, an die evnxt Teile weitergibt**), dass der Quelltext personenbezogene oder urheberrechtlich geschützte Inhalte enthalten kann, dass der Upload aufs Kontingent zählt, wie lange evnxt Dateien behält und dass sich ein Upload in evnxt löschen lässt.
 - **Geltung:** Die Einwilligung gilt je Installation, **Konto** und **Version der Inhaltsliste**. Ein anderes Konto oder eine Erweiterung der Positivliste (CLOUD-011) fragt erneut. Sie lässt sich in den Einstellungen zurücknehmen; eine laufende Übertragung wird dann abgebrochen. CLI und geplante Läufe lesen dieselbe Einwilligung oder verlangen `--evnxt-consent` (CLOUD-015), das nur für den einen Aufruf gilt.
 - **Akzeptanzkriterien:**
   - [ ] Erster Upload ohne Einwilligung → Übersicht erscheint; ohne Zustimmung 0 Anfragen mit Crawl-Daten und keine Anmeldung.
@@ -284,10 +285,10 @@ Verhältnis zu anderen Kapiteln:
   | Quelltext | Antwort-Header | Ergebnis |
   |---|---|---|
   | mindestens eine Zeile in `q_page_html` | mindestens eine Zeile in `q_response_headers` | sendbar |
-  | mindestens eine Zeile | keine | sendbar mit Hinweis „Das Audit ist ohne Antwort-Header eingeschränkt“ (offener Punkt E3) |
+  | mindestens eine Zeile | keine | nicht sendbar: Ein `noindex` im Header bliebe unbemerkt, und die Seite stünde im Audit als indexierbar |
   | keine | beliebig | nicht sendbar |
 
-- **Meldung bei „nicht sendbar“:** „Dieser Crawl enthält keinen Quelltext der Seiten. Für die Auswertung in der Cloud wird er gebraucht und lässt sich nur beim Crawlen speichern.“ War `html_stored = 1`, aber es gibt keine Zeile, heißt es stattdessen, dass der Crawl keine HTML-Seite gefunden hat. Dazu die Schaltfläche **„Als Cloud-Crawl neu starten…“**: Sie öffnet den Startdialog mit Start-URL und Konfiguration des alten Crawls und gewähltem „Cloud-Crawl“; gestartet wird erst auf Klick. Der alte Crawl bleibt unverändert.
+- **Meldung bei „nicht sendbar“:** Fehlen nur die Antwort-Header, nennt die Meldung sie statt des Quelltexts. Sonst: „Dieser Crawl enthält keinen Quelltext der Seiten. Für die Auswertung in der Cloud wird er gebraucht und lässt sich nur beim Crawlen speichern.“ War `html_stored = 1`, aber es gibt keine Zeile, heißt es stattdessen, dass der Crawl keine HTML-Seite gefunden hat. Dazu die Schaltfläche **„Als Cloud-Crawl neu starten…“**: Sie öffnet den Startdialog mit Start-URL und Konfiguration des alten Crawls und gewähltem „Cloud-Crawl“; gestartet wird erst auf Klick. Der alte Crawl bleibt unverändert.
 - **Texte (de/en):**
 
   | Stelle | Deutsch | Englisch |
@@ -404,6 +405,8 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 
 **Gemeinsam:** JSON in UTF-8, Zeitpunkte ISO 8601 mit Offset, Größen in Bytes, Prüfsummen SHA-256 hex in Kleinbuchstaben. Der Schlüssel steht im Header `Authorization: Bearer`. Unbekannte Felder ignoriert die App. Unter `/api/v1` sind nur additive Änderungen erlaubt.
 
+**Form nach den Regeln, die `/api/v1` schon hat (evnxt, 22.12.2026):** Erfolgsantworten stehen in `{"data": …}`, optional mit `meta`. Fehler haben die Form `{"error": {"code", "message", "fields"}}`; Zusatzwerte stehen in `error.fields`. Dienstadresse ist `https://evnxt.de`. Ist die Schnittstelle abgeschaltet, antwortet jede Adresse mit 404 `not_found`; ein 404 auf F1 heißt deshalb „Dienst nicht verfügbar“, nicht „Upload unbekannt“. Je Funktion gibt es einen eigenen Scope am selben Schlüssel.
+
 **F1 `GET /api/v1/account`** – für jeden gültigen Schlüssel erlaubt.
 - `account`: `id` **[Forderung]**, `name`; `plan`: `name`; `scopes`: Rechte des Schlüssels **[Forderung]**.
 - `websites`: Liste aus `id` und `domain`.
@@ -427,14 +430,16 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 
 **Zustände:** `announced` → `received` → `processing` → `ready` oder `failed`; vor dem Abschluss auch `aborted` oder `expired`. Ein nicht abgeschlossener Upload verfällt nach 24 h.
 
-**F7 Fehler** – Körper `{"error": {"code", "message", …}}` **[Forderung]**. Die App entscheidet nach `code`, nicht nach dem Status allein: 429 bedeutet sowohl Drosselung als auch `quota_exhausted`.
+**F7 Fehler** – Form siehe oben. Die App entscheidet nach `code`. Bestehende Codes von `/api/v1` bleiben, neu sind nur die Upload-Codes.
 
-| `code` | Status | Zusatz | Verhalten der App |
+| `code` | Status | `fields` | Verhalten der App |
 |---|---|---|---|
-| `unauthorized` | 401 | – | CLOUD-012, `angehalten` |
-| `scope_missing` | 403 | – | „Der Schlüssel erlaubt kein Senden“ |
-| `quota_exhausted` | 429 | `renews_at` | Meldung, **keine** Wiederholung |
-| `rate_limited` **[Forderung]** | 429 | `Retry-After` | warten und wiederholen |
+| `unauthenticated`, `key_revoked` | 401 | – | CLOUD-012, `angehalten` |
+| `insufficient_scope` | 403 | `required_scope` | „Der Schlüssel erlaubt kein Senden“ |
+| `quota_exhausted` | 402 | `renews_at` | Meldung, **keine** Wiederholung |
+| `rate_limit_exceeded` | 429 | Header `Retry-After` | warten und wiederholen; liegt die Wartezeit über einer Stunde (Tageslimit), `angehalten` mit Zeitpunkt |
+| `validation_failed` | 422 | je Feld | Meldung des Dienstes |
+| `not_found` | 404 | – | F1: „Dienst nicht verfügbar“; F3 bis F6: Upload unbekannt |
 | `too_large` | 413 | `max_bytes` | Meldung mit Grenze |
 | `already_exists` | 409 | Verweis auf den Upload | CLOUD-014 |
 | `unsupported_file` | 422 | – | Meldung „evnxt kann diese Datei noch nicht lesen“ |
@@ -502,7 +507,5 @@ In den Punkten 1 bis 4 und 6 meint „Cloud-Crawl“ den Crawl auf der Infrastru
 
 - **E1 Eine Verbindung für alles:** Gilt derselbe Zugang für Upload, KI (AI-200) und DataForSEO (D4S-200), und welcher Scope deckt was?
 - **E2 Vertrag bestätigen:** Abschnitt F mit allen Punkten **[Forderung]**, vor allem Wiederholungsschlüssel, `content_sha256`, Konto-ID und Scopes in F1; dazu Dienstadresse und Einheit des Kontingents.
-- **E3 Fehlende Antwort-Header:** Ist ein Upload mit Quelltext, aber ohne Antwort-Header brauchbar, oder soll er als `source_not_stored` abgelehnt werden?
-- **E4 Header-Liste:** Reicht die Liste aus CLOUD-011 für das Audit?
 - **E5 Aufbewahrung im Einzelnen:** Bleibt die Auswertung bestehen, wenn die Datei entfernt wird? Was gilt für `already_exists`, wenn der frühere Upload schon entfernt ist (Vorschlag: neu annehmen, nicht zählen)? Wie löscht der Nutzer einen Upload?
-- **E6 Betreiber und Verarbeitungsort** als Text für die Datenflussübersicht (CLOUD-017).
+- **E6 Betreiber und Verarbeitungsort:** Text von evnxt liegt vor (22.12.2026): Betreiber, Serverstandort Nürnberg und Object Storage der Hetzner Online GmbH in Deutschland, Weitergabe von Seitentexten, Titeln und Befunden an die KI-Anbieter Anthropic und OpenAI (USA), Verweis auf `evnxt.de/datenschutz`. Offen ist nur der Absatz zu Uploads auf der Datenschutzseite; er muss vor dem ersten Upload mit einem echten Konto stehen.
