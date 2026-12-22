@@ -432,10 +432,9 @@ impl AiProvider for Metered<'_> {
 fn with_details(mut meta: RequestMeta, details: &crate::provider::ExecutionDetails) -> RequestMeta {
     let success = details.http_status.is_some_and(|s| (200..300).contains(&s));
     if meta.usage.is_none() && success {
-        if let Some(usage) = &details.usage {
-            meta.usage = Some(usage.clone());
-            meta.response_received = true;
-        }
+        // Auch ohne `usage` kam eine Antwort: Kosten aus der Schätzung (AI-014).
+        meta.usage = details.usage.clone();
+        meta.response_received = true;
     }
     if meta.provider_request_id.is_none() {
         meta.provider_request_id = details.provider_request_id.clone();

@@ -485,15 +485,21 @@ impl RequestMeta {
         }
     }
 
-    /// `usage` für das Kostenprotokoll: gemeldet → übernommen; Antwort ohne `usage` → Schätzung (`Price Source =
-    /// estimate`, Tokenfelder `null`, AI-004/AI-014); keine Antwort → Kosten 0.
+    /// `usage` für das Kostenprotokoll: gemeldet → übernommen; 2xx-Antwort ohne `usage` ([`UsageReport::of_reply`]) →
+    /// Schätzung (`Price Source = estimate`, Tokenfelder `null`, AI-004/AI-014); keine Antwort → Kosten 0. Eine
+    /// Verweigerung mit HTTP-Fehlerstatus (OpenRouter, AI-005 Form b) wird nicht geschätzt.
     pub fn usage_report(
         &self,
         estimated_input_tokens: u64,
         estimated_output_tokens: u64,
     ) -> UsageReport {
         match (&self.usage, self.response_received) {
-            (Some(usage), true) => UsageReport::Reported(usage.clone()),
+            (Some(usage), true) if self.http_status.is_some_and(|s| s >= 300) => {
+                UsageReport::Reported(usage.clone())
+            }
+            (Some(usage), true) => {
+                UsageReport::of_reply(usage, estimated_input_tokens, estimated_output_tokens)
+            }
             (None, true) => UsageReport::Missing {
                 estimated_input_tokens,
                 estimated_output_tokens,

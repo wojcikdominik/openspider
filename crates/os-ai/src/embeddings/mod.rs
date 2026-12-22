@@ -429,6 +429,8 @@ pub struct EmbeddingRequestLog {
     /// Gesendete Requests (1 + Wiederholungen).
     pub attempts: u32,
     pub duration_ms: u64,
+    /// Geschätzte Eingabe-Tokens (AI-012); Kostengrundlage, wenn der Anbieter keine `usage` liefert (AI-014).
+    pub estimated_input_tokens: u64,
     /// Antwortdaten bzw. endgültiger Fehler.
     pub result: Result<EmbeddingReplyMeta, FinalError>,
 }
@@ -448,6 +450,7 @@ impl EmbeddingRequestLog {
         match &self.result {
             Ok(meta) => {
                 let mut outcome = RequestOutcome::success(meta.usage.clone(), 0, self.duration_ms);
+                outcome.usage = UsageReport::of_reply(&meta.usage, self.estimated_input_tokens, 0);
                 outcome.http_status = Some(meta.http_status);
                 outcome.provider_request_id = meta.provider_request_id.clone();
                 outcome.retries = self.attempts.saturating_sub(1);
@@ -635,10 +638,11 @@ impl Runner<'_> {
             .iter()
             .map(|t| crate::cost::tokens::char_count(t))
             .sum();
+        let estimated_input_tokens = crate::cost::tokens::text_tokens(chars);
         let spec = RequestSpec::new(
             self.provider.provider_id(),
             self.settings.model.clone(),
-            crate::cost::tokens::text_tokens(chars),
+            estimated_input_tokens,
         );
         let provider = self.provider;
         let model = self.settings.model.as_str();
@@ -673,6 +677,7 @@ impl Runner<'_> {
                     single_retry,
                     attempts,
                     duration_ms,
+                    estimated_input_tokens,
                     result: Err(error.clone()),
                 });
                 return Ok(Some((error, Some(self.requests.len() - 1))));
@@ -684,6 +689,7 @@ impl Runner<'_> {
             single_retry,
             attempts,
             duration_ms,
+            estimated_input_tokens,
             result: Ok(EmbeddingReplyMeta {
                 usage: reply.usage.clone(),
                 provider_request_id: reply.provider_request_id.clone(),
