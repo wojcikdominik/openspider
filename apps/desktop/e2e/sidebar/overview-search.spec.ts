@@ -7,6 +7,11 @@ import tickFixture from "../../src/ipc/__fixtures__/Tick.json" with { type: "jso
 
 /** `rows`: fill every tab up to this number of filters (time measurement); 0 = the catalog as it is. */
 async function open(page: Page, { lang = "en", phase = "running", rows = 0 }: { lang?: string; phase?: string; rows?: number } = {}) {
+  // One platform for the shortcuts on every test machine: the device profile of Chromium reports Windows, also on macOS.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    Object.defineProperty(navigator, "userAgentData", { value: { platform: "macOS" } });
+  });
   await page.goto("/src/features/table/fixtures/u10-contract.html");
   await expect(page.getByRole("navigation", { name: "Data views", exact: true }).getByRole("tab", { name: "Internal", exact: true })).toBeVisible();
   await page.evaluate(async ({ summary, analysis, tick, lang, phase, rows }) => {
@@ -39,7 +44,7 @@ test("finds a filter by keyboard during a crawl, navigates to it and leaves the 
   await tableSearch(page).fill("missing");
   // With the focus outside the sidebar Strg/Cmd+F stays with the table.
   await entry(page, "summary").focus();
-  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.press("Meta+f");
   await expect(field(page)).toBeFocused();
   await page.keyboard.type("client error");
   const count = await tree(page).locator('[data-ovc-entry^="filter:"]').count();
@@ -73,7 +78,7 @@ test("finds a filter by keyboard during a crawl, navigates to it and leaves the 
   // Esc clears this field, not the table's, and returns to the selected row.
   await tableSearch(page).fill("missing");
   await entry(page, "tab:AMP").focus();
-  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.press("Meta+f");
   await page.keyboard.press("Escape");
   await expect(field(page)).toHaveValue("");
   await expect(entry(page, "filter:AMP\u001fClient Error (4xx)")).toBeFocused();

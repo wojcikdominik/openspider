@@ -23,6 +23,10 @@ function start(version: string, previous?: string | null) {
 }
 const stored = () => core.calls.filter(c => c.cmd === "settings.set").map(c => c.args);
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 20)));
+const LANGUAGES: [lang: string, title: string | null, text: string][] = [
+  ["de", "Neu in OpenSpider 1.0.0-beta.4", "Ausführlicher"], ["en", "New in OpenSpider 1.0.0-beta.4", "Detailed"],
+  ["es", null, "Detailed"], ["fr", null, "Detailed"], ["it", null, "Detailed"],
+];
 const Page = ({ ready = true, dialog = false }: { ready?: boolean; dialog?: boolean }) => <>
   <span data-shell-ready={ready ? "true" : "false"} />{dialog && <div role="dialog" aria-label="Recovery" />}<WhatsNewHost />
 </>;
@@ -61,7 +65,7 @@ it("beta.2 → beta.4: notes of both skipped versions, newest first, each with i
 });
 
 // spec: OUT-257
-it.each([["de", "Neu in OpenSpider 1.0.0-beta.4", "Ausführlicher"], ["en", "New in OpenSpider 1.0.0-beta.4", "Detailed"], ["es", null, "Detailed"], ["fr", null, "Detailed"], ["it", null, "Detailed"]])("UI language %s shows the matching part, unknown previous version only the current notes", async (lang, title, text) => {
+it.each(LANGUAGES)("UI language %s shows the matching part, unknown previous version only the current notes", async (lang, title, text) => {
   await setLanguage(lang);
   start("1.0.0-beta.4", null);
   render(<Page />);
