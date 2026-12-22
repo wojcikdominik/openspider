@@ -283,6 +283,70 @@ fn addresses_differing_only_in_the_fragment_are_the_same_url() {
 
 // spec: INTEG-181
 // acceptance: independent
+// Nachtrag 22.12.2026, Punkt 1: Seiten A, B#x und B#y mit gleichen Vektoren → A hat einen Partner, genannt wird die kleinere
+// Adresse. Gilt auch für die Detailansicht und die Näherung.
+#[test]
+fn fragment_variants_count_as_one_partner_of_a_third_page() {
+    let v: &[f32] = &[0.6, 0.8];
+    let site = Site::new(&pages(&[("/b#y", v), ("/a", v), ("/b#x", v)]));
+    let cfg = config();
+    assert!(!cfg.advanced.crawl_fragments);
+    for exact_limit in [50_000, 0] {
+        let options = SearchOptions {
+            exact_limit,
+            ..SearchOptions::default()
+        };
+        let analysis = site.load_with(&cfg, &source(2), options);
+        let rows = run(&analysis, &cfg);
+        let a = get(&rows, "/a");
+        assert_eq!(a.closest.as_ref().unwrap().0, "/b#x");
+        assert_eq!(a.similar, Some(1), "exakt bis {exact_limit}");
+        let list = partners(&analysis, &cfg, &site.file, "/a");
+        let names: Vec<_> = list.iter().map(|p| p.0.as_str()).collect();
+        assert_eq!(names, ["/b#x"]);
+        for path in ["/b#x", "/b#y"] {
+            assert_eq!(get(&rows, path).closest.as_ref().unwrap().0, "/a");
+            assert_eq!(get(&rows, path).similar, Some(1));
+        }
+    }
+}
+
+// spec: INTEG-181
+// acceptance: independent
+// Nachtrag 22.12.2026, Punkte 2 und 4: Werte, die höchstens 2,5e-7 auseinanderliegen, sind ein Gleichstand (kleinste Adresse
+// gewinnt, Liste nach Adresse); ein Vorsprung von 1e-6 ist keiner.
+#[test]
+fn values_within_the_rounding_margin_are_a_tie() {
+    for (lead, first) in [(1e-7, "/a"), (1e-6, "/z")] {
+        let vector = |cosine: f64| f32s(&[cosine, (1.0 - cosine * cosine).sqrt()]);
+        let site = Site::new(&[
+            ("/quelle".into(), vec![1.0, 0.0]),
+            ("/a".into(), vector(0.97)),
+            ("/z".into(), vector(0.97 + lead)),
+        ]);
+        let cfg = config();
+        let analysis = site.load(&cfg, &source(2));
+        let rows = run(&analysis, &cfg);
+        let closest = get(&rows, "/quelle").closest.clone().unwrap();
+        assert_eq!(closest.0, first, "Vorsprung {lead}");
+        let list = partners(&analysis, &cfg, &site.file, "/quelle");
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].0, first, "Vorsprung {lead}");
+    }
+}
+
+// spec: INTEG-181
+// acceptance: independent
+// Nachtrag 22.12.2026, Punkt 2: 1e-7 unter der Schwelle liegt im Rechenspielraum, für beide Schwellen.
+#[test]
+fn values_within_the_rounding_margin_reach_the_threshold() {
+    assert_eq!(pair_counts(0.95 - 1e-7, 0.95, 2, 1), [1, 1]);
+    assert!(!is_low_relevance(0.4 - 1e-7, 0.4));
+    assert!(is_low_relevance(0.4 - 1e-6, 0.4));
+}
+
+// spec: INTEG-181
+// acceptance: independent
 // 0,50 bis 1,00 (Ähnlichkeit) und 0 bis 1 (Low Relevance); alles andere wird abgelehnt, auch NaN.
 #[test]
 fn thresholds_outside_the_range_are_rejected() {
@@ -392,18 +456,15 @@ fn the_centroid_uses_normalized_vectors_and_scores_reach_minus_one() {
 
 // spec: INTEG-182
 // acceptance: independent
-// Heben sich alle Vektoren auf, hat der Schwerpunkt keine Richtung: kein NaN, kein Absturz, niemand gilt als Ausreißer mit
-// erfundenem Wert.
+// Heben sich alle Vektoren auf, bleibt der Relevanzwert leer und keine Seite ist „Low Relevance“ (INTEG-181, Nachtrag
+// 22.12.2026, Punkt 5). Eine negative Ähnlichkeit wird so gezeigt, nicht auf 0 angehoben (Punkt 3).
 #[test]
-fn a_centroid_without_direction_yields_no_invalid_number() {
+fn a_centroid_without_direction_yields_no_score() {
     let data = pages(&[("/a", &[1.0, 0.0]), ("/b", &[-1.0, 0.0])]);
     for row in Site::new(&data).rows(&config(), 2) {
-        if let Some(score) = row.relevance {
-            assert!((-1.0..=1.0).contains(&score));
-        } else {
-            assert!(!row.low);
-        }
+        assert_eq!((row.relevance, row.low), (None, false));
         assert_eq!(row.similar, Some(0));
+        close(row.closest.unwrap().1, -1.0);
     }
 }
 
@@ -572,7 +633,11 @@ fn the_detail_list_matches_the_count_and_is_sorted() {
         wanted.sort_by(|a, b| b.1.total_cmp(&a.1));
         let mut names: Vec<&str> = list.iter().map(|p| p.0.as_str()).collect();
         let mut wanted_names: Vec<&str> = wanted.iter().map(|p| p.0).collect();
-        assert!(list.windows(2).all(|w| w[0].1 >= w[1].1), "{}", row.path);
+        assert!(
+            list.windows(2).all(|w| w[0].1 >= w[1].1 - 2.5e-7),
+            "{}",
+            row.path
+        );
         for ((_, score), (_, wanted)) in list.iter().zip(&wanted) {
             close(*score, *wanted);
         }

@@ -5,7 +5,7 @@ Bauers wurden nicht gelesen. Gelesen wurden `os_store::ai::embeddings` sowie aus
 `vectors.rs` und `rules.rs` vollständig (also auch nicht öffentliche Teile) und das Ende von `relevance.rs`; `similarity.rs` und
 `ann.rs` nicht.
 
-Dateien: `crates/os-analyze/tests/acceptance_e01_semantic.rs` (33 Tests), `acceptance_e01_ann.rs` (5 Tests, 3 Benchmarks),
+Dateien: `crates/os-analyze/tests/acceptance_e01_semantic.rs` (36 Tests), `acceptance_e01_ann.rs` (5 Tests, 3 Benchmarks),
 `acceptance_e01_support/mod.rs` (Vergleichsrechnung in f64, Zufall mit festem Seed), `crates/os-store/tests/acceptance_e01_embeddings.rs`
 (5 Tests).
 
@@ -20,7 +20,7 @@ Linux (GitHub-Lauf 51112536270, Stand `06db4e57`): 41 grün, 2 rot. Die Benchmar
 | Gleichstand → kleinste Adresse; auch bei anderer Additionsreihenfolge; kleiner Vorsprung ist kein Gleichstand | `ties_choose_…`, `permuted_vectors_…`, `a_small_lead_…` | grün |
 | Zufällige Mengen gegen die eigene Rechnung über alle Paare | `random_sites_match_the_pairwise_reference` | grün |
 | Identische Vektoren = 1, extreme Beträge, einzelne Seite, nur anderes Fragment | `identical_directions_…`, `extreme_magnitudes_…`, `a_single_page_…`, `addresses_differing_…` | grün |
-| Schwerpunkt aus normalisierten Vektoren, Low Relevance genau auf der Schwelle, Schwerpunkt ohne Richtung | `the_centroid_…`, `the_off_topic_…`, `a_relevance_score_…`, `a_centroid_without_direction_…` | grün |
+| Schwerpunkt aus normalisierten Vektoren, Low Relevance genau auf der Schwelle, Schwerpunkt ohne Richtung | `the_centroid_…`, `the_off_topic_…`, `a_relevance_score_…`, `a_centroid_without_direction_…` (danach verschärft) | grün |
 | URL ohne Vektor, Nullvektor, NaN, unendlich, veralteter Text, Teilfunktionen einzeln | `a_url_without_…`, `unusable_vectors_…` (beide Crates), `a_vector_of_a_changed_text_…`, `both_parts_…` | grün |
 | Detailansicht (INTEG-183) | `the_detail_list_…` (2) | grün |
 | Regeln, Vorrang, gleiche Regel, Paarregeln, Kombination, nicht indexierbar, ungültige Muster (INTEG-184) | 6 Tests im Abschnitt „Regeln“ | grün |
@@ -41,17 +41,32 @@ Linux (GitHub-Lauf 51112536270, Stand `06db4e57`): 41 grün, 2 rot. Die Benchmar
 `system:page-embedding` Version 1 löscht so die Vektoren des früheren Modells. INTEG-180 verlangt nach dem Rückwechsel „Werte des
 früheren Satzes, 0 Requests“. Der Orchestrator hat den Befund bestätigt; behoben wird er in R0a. Bis dahin bleiben beide Tests rot.
 
-## Lücken der Spec
+## Nachtrag nach dem Lauf: Lücken geschlossen (INTEG-181, Nachtrag 22.12.2026, in `int/1222`)
 
-1. Zählen zwei Adressen, die sich nur im Fragment unterscheiden, bei einer dritten Seite als ein oder zwei Partner? Der Code zählt
-   beide (gelesen, nicht getestet); im Normalfall entfernt die Normalisierung Fragmente vorher.
-2. Schwerpunkt ohne Richtung (Vektoren heben sich auf): kein Verhalten festgelegt. Geprüft ist nur, dass kein ungültiger Wert entsteht.
-3. INTEG-181 nennt den Bereich 0–1, der Kosinus kann negativ sein. Offen ist, was bei einem negativen nächsten Partner erscheint.
-4. Rechenspielraum: Die Spec nennt nur 0,9500 und 0,9499. Der Kern lässt 0,00000025 Spielraum; ab wann zwei fast gleiche Werte als
-   Gleichstand gelten, ist nicht festgelegt.
-5. INTEG-183: Reihenfolge bei gleichem Wert fehlt. Der Test erwartet die Adresse, wie die Schnittstelle sie dokumentiert.
-6. `embed-bench-60k`: Dimension und Aufbau der Gruppen fehlen, deshalb ein eigener Datensatz mit 256 Dimensionen.
-7. Veraltete Vektoren: Dass ein Vektor zu geändertem Text aus der Rechnung fällt, steht nur mittelbar in INTEG-180 (Hash des Texts).
+Die folgenden Änderungen sind **noch nicht gelaufen**, auch nicht übersetzt; sie gehen mit dem nächsten nötigen Lauf mit.
+
+| Punkt | Abgleich mit den Tests |
+|---|---|
+| 1 Fragmente | neu: `fragment_variants_count_as_one_partner_of_a_third_page`; erwartet **rot**, Behebung im Paket E01-Anbindung |
+| 2 Rechenspielraum | neu: `values_within_the_rounding_margin_are_a_tie`, `values_within_the_rounding_margin_reach_the_threshold`. Die alten Tests liegen mit 0,000002 außerhalb des Spielraums und passen. Die Sortierprüfung in `the_detail_list_matches_…` lässt jetzt denselben Spielraum zu, weil Gleichstände nach Adresse stehen |
+| 3 Negative Werte | bisher ungeprüft; jetzt in `a_centroid_without_direction_yields_no_score` (Partner mit −1) |
+| 4 Reihenfolge | `ties_choose_the_smallest_address` passt unverändert |
+| 5 Schwerpunkt ohne Richtung | Test ließ bisher auch einen Wert zu; jetzt verschärft: leer und nicht „Low Relevance“ |
+| 6 Veraltete Vektoren, andere Sätze | `a_vector_of_a_changed_text_…`, `vectors_of_different_models_…` passen unverändert |
+| 7 Näherung | Datensatz mit 256 Dimensionen und festem Seed passt |
+
+## Erwartungen und Kenntnis des Codes
+
+Vor dem Lesen des Codes wurde **keine Erwartung schriftlich festgelegt**: Spec und Code wurden kurz hintereinander gelesen, alle Tests
+entstanden danach. Die Tests sind deshalb nicht streng blind.
+
+- Schon durch Auftrag und Akzeptanzkriterien vorgegeben: die Schwerpunkte (Schwellen, Gleichstände, Nullvektor, NaN, Modelle, veraltete
+  Vektoren, Regeln, Indexierbarkeit, Schwerpunkt, Wiederholung, Näherung, erneutes Öffnen), die Beispielwerte, die Regelbeispiele und
+  die Trefferquote. Die Zahlen kommen aus der eigenen Rechnung.
+- Vom Code beeinflusst: Der Abstand 0,000002 für „knapp darunter“ wurde in Kenntnis des Spielraums 2,5e-7 gewählt. Die Reihenfolge bei
+  gleichem Wert und der Umgang mit veralteten Vektoren folgten der Schnittstellenbeschreibung. Die Fälle Fragment, Schwerpunkt ohne
+  Richtung und extreme Beträge wurden auch wegen des gelesenen Codes geprüft.
+- Bei den Fragmenten war das Verhalten gegenüber einer dritten Seite aus dem Code bekannt und wurde als Lücke gemeldet, nicht getestet.
 
 ## Nicht geprüft
 
