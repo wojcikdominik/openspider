@@ -22,6 +22,8 @@ import { AiSearchHost, SEARCH_TAB } from "./search/host";
 import { DecisionsHost, DECISIONS_TAB } from "./decisions/host";
 // M4-D02b (additiv, E3): Kontextmenü „KI → …“ am Tab „AI Decisions“.
 import { registerDecisionsRun } from "./decisions/run";
+// M4-E01 (additiv, E3): Leiste der Embeddings am Tab „Content“ (04 INTEG-180, INTEG-188).
+import { CONTENT_TAB, SemanticBar } from "./semantic";
 
 /** Stimmt der geladene Katalog mit dem Schalter überein? */
 export function catalogMatchesPreview(catalog: readonly { id: string }[], on: boolean): boolean {
@@ -64,6 +66,7 @@ export function useAiTabsSync(): void {
   useEffect(() => registerTabPanel(SEARCH_TAB, AiSearchHost), []);
   useEffect(() => registerTabPanel(DECISIONS_TAB, DecisionsHost), []);
   useEffect(() => registerDecisionsRun(), []);
+  useEffect(() => registerTabPanel(CONTENT_TAB, SemanticBar), []);
   useEffect(() => {
     let running = false;
     let pending = false;

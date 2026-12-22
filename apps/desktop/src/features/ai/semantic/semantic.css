@@ -1,0 +1,11 @@
+.os-semantic-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--os-space-8); padding: var(--os-space-8); }
+.os-semantic-bar .os-hint { margin: 0; }
+.os-semantic-set { display: grid; gap: var(--os-space-4); min-width: 0; max-width: 100%; }
+.os-semantic-set select { max-width: 100%; }
+.os-semantic-steps { margin: 0; padding-inline-start: var(--os-space-24); text-align: start; }
+.os-semantic-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--os-space-8); }
+.os-semantic-search { display: grid; gap: var(--os-space-8); }
+.os-semantic-search form { display: grid; gap: var(--os-space-8); }
+.os-semantic-search table { width: 100%; table-layout: fixed; }
+.os-semantic-search td { overflow-wrap: anywhere; }
+.os-semantic-score { width: var(--os-space-64); text-align: end; font-variant-numeric: tabular-nums; }

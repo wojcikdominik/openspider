@@ -46,7 +46,7 @@ export function runMessage(error: CmdError, t: TFn = getT()): string {
 }
 
 /** Lang laufende Commands eines KI-Laufs, die {@link startAiRun} startet. */
-export type AiRunCommand = "ai.decisionsRun" | "ai.suggestRun";
+export type AiRunCommand = "ai.decisionsRun" | "ai.suggestRun" | "ai.semanticRun";
 
 /** Zusätze eines Laufstarts. */
 export interface AiRunOptions {
