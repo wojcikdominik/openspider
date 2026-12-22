@@ -86,6 +86,7 @@ fn prepare_recrawl(
     )
     .map_err(|e| EngineError::Invalid(e.to_string()))?;
     let mut restored = resume::restore(&file, &cfg, meta.mode, false)?;
+    crate::pattern_guard::restore(&mut restored.core, &file, &cfg, deps.clock.clone())?;
     let (scope, start_encoded) = match meta.mode {
         CrawlMode::Serp => return Err(EngineError::Invalid(
             "SERP-Entwürfe werden offline importiert; für neue Werte die Datei erneut hochladen"
@@ -136,7 +137,7 @@ fn prepare_recrawl(
             let depth: Option<i64> = db(row.get(1))?;
             let internal: i64 = db(row.get(2))?;
             let class: String = db(row.get(3))?;
-            let purpose = if internal == 0 {
+            let purpose = if internal == 0 || restored.own_checks.ids.get(id.0) {
                 Purpose::External
             } else if matches!(class.as_str(), "HTML" | "Unknown" | "PDF" | "XML" | "Other") {
                 Purpose::Page

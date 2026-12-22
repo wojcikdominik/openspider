@@ -380,6 +380,86 @@ string_enum! {
         RedirectLimit => "redirect_limit",
         ExternalNotChecked => "external_not_checked",
         ListModeDepth => "list_mode_depth",
+        /// Musterdeckel (CRAWL-152).
+        PatternCap => "pattern_cap",
+        /// Bremse des Fallenwächters (CRAWL-153).
+        TrapGuard => "trap_guard",
+        /// Budget der externen Prüfungen erschöpft (CRAWL-156).
+        ExternalBudget => "external_budget",
+        /// Grenze des Ressourcentyps erreicht (CRAWL-157); welcher Typ es war, steht im URL-Flag
+        /// [`crate::ext::FLAG_RESOURCE_LIMIT`].
+        ResourceLimit => "resource_limit",
+    }
+}
+
+string_enum! {
+    /// Signal eines Belegs in `trap_evidence` (CRAWL-152/153, Spalte `signal` von `q_trap_evidence`).
+    pub enum TrapSignal {
+        /// Musterdeckel (CRAWL-152).
+        Cap => "cap",
+        Repeat => "repeat",
+        Depth => "depth",
+        Params => "params",
+        Content => "content",
+        /// Nur Beleg, keine Bremse.
+        Level => "level",
+    }
+}
+
+impl TrapSignal {
+    /// Weist das Signal URLs ab (Spalte `braked`)? `level` hält nur fest.
+    pub fn braked(self) -> bool {
+        self != TrapSignal::Level
+    }
+}
+
+string_enum! {
+    /// Einschaltbares Signal des Fallenwächters (`trap_guard.signals`, CRAWL-153). Der Musterdeckel (`cap`) gehört nicht
+    /// dazu; er hängt an `limits.max_urls_per_pattern`.
+    pub enum TrapGuardSignal {
+        Repeat => "repeat",
+        Depth => "depth",
+        Params => "params",
+        Content => "content",
+        Level => "level",
+    }
+}
+
+impl From<TrapGuardSignal> for TrapSignal {
+    fn from(s: TrapGuardSignal) -> Self {
+        match s {
+            TrapGuardSignal::Repeat => TrapSignal::Repeat,
+            TrapGuardSignal::Depth => TrapSignal::Depth,
+            TrapGuardSignal::Params => TrapSignal::Params,
+            TrapGuardSignal::Content => TrapSignal::Content,
+            TrapGuardSignal::Level => TrapSignal::Level,
+        }
+    }
+}
+
+string_enum! {
+    /// Ressourcentyp mit eigener Grenze (CRAWL-157), nach den Schaltern aus CRAWL-038 bis CRAWL-042; Wert des URL-Flags
+    /// [`crate::ext::FLAG_RESOURCE_LIMIT`].
+    pub enum ResourceKind {
+        Images => "images",
+        /// Auch Schriften und alle anderen Ressourcen am Schalter CSS.
+        Css => "css",
+        JavaScript => "javascript",
+        Media => "media",
+    }
+}
+
+impl ResourceKind {
+    /// Ressourcentyp eines Linktyps. Eingebettete Rahmen und alle Verweise auf Seiten gehören zu keinem Typ; `Other`
+    /// (Schriften, `object`/`embed`, `preload`) hängt am Schalter CSS.
+    pub fn of_link(link_type: LinkType) -> Option<ResourceKind> {
+        match link_type {
+            LinkType::Image => Some(ResourceKind::Images),
+            LinkType::Css | LinkType::Other => Some(ResourceKind::Css),
+            LinkType::JavaScript => Some(ResourceKind::JavaScript),
+            LinkType::Media => Some(ResourceKind::Media),
+            _ => None,
+        }
     }
 }
 
