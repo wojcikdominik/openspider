@@ -15,7 +15,7 @@
 //!   [`CANDIDATES`] Hashes im RAM; siehe [`PageHashes`].
 //! * **Speicher:** wächst mit der Zahl der Muster, dazu ein Bit je URL (nur mit `content`).
 //! * **Fortsetzen:** Der Zustand entsteht aus der Crawl-Datei, indem ihre URLs in der Reihenfolge ihrer Kennungen dieselben
-//!   Schritte noch einmal durchlaufen. Gezählte Seiten tragen das URL-Flag [`FLAG_CONTENT_HASH`], Sperren wegen `content`
+//!   Schritte noch einmal durchlaufen. Gezählte Seiten tragen das URL-Flag [`os_model::ext::FLAG_CONTENT_HASH`], Sperren wegen `content`
 //!   stehen im Beleg.
 
 use std::collections::hash_map::Entry;
@@ -23,7 +23,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use os_model::ext::FLAG_CONTENT_HASH;
 use os_model::{
     Clock, ContentClass, CrawlConfig, FetchFacts, ParsedPage, RenderingMode, TrapEvidenceWrite,
     TrapGuardConfig, TrapGuardSignal, TrapSignal, UrlId, WriteBatch,
@@ -105,7 +104,7 @@ fn prefix(url: &Url, segments: &[&str], count: usize) -> String {
 pub(crate) struct PageHash(u64, u64);
 
 impl PageHash {
-    /// Aus 32 Hexziffern (MD5 des Quelltexts, [`FLAG_CONTENT_HASH`]).
+    /// Aus 32 Hexziffern (MD5 des Quelltexts, [`os_model::ext::FLAG_CONTENT_HASH`]).
     fn from_hex(hex: &str) -> Option<Self> {
         let half = |r| hex.get(r).and_then(|h| u64::from_str_radix(h, 16).ok());
         (hex.len() == 32).then_some(PageHash(half(0..16)?, half(16..32)?))
