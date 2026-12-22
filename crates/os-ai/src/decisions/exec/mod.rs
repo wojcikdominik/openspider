@@ -45,6 +45,7 @@ use super::library;
 use super::routing::{self, Route, RoutingContext, RoutingSetting};
 use crate::adapters::anthropic::shared::ReportedCost;
 use crate::adapters::anthropic::{AdapterReply, AnthropicAdapter, OutputLimitReached};
+use crate::adapters::gemini::GeminiAdapter;
 use crate::adapters::ollama::OllamaAdapter;
 use crate::adapters::openai_decisions::{
     decisions_billing_rates, DecisionAnswer, DecisionInput, DecisionsReply, InputPart,
@@ -110,6 +111,7 @@ pub struct Adapters<'a> {
     pub anthropic: Option<&'a AnthropicAdapter>,
     pub openrouter: Option<&'a OpenRouterAdapter>,
     pub ollama: Option<&'a OllamaAdapter>,
+    pub gemini: Option<&'a GeminiAdapter>,
 }
 
 /// Preisgrundlage je (Anbieter, Modell, Endpunkt); OpenRouter zusätzlich über die Modellliste des Adapters.
@@ -524,6 +526,11 @@ impl<'a> DecisionRun<'a> {
             "ollama" => self
                 .adapters
                 .ollama
+                .map(|a| a.config().base_url.clone())
+                .unwrap_or_default(),
+            "gemini" => self
+                .adapters
+                .gemini
                 .map(|a| a.config().base_url.clone())
                 .unwrap_or_default(),
             _ => String::new(),
@@ -1165,6 +1172,9 @@ impl<'a> DecisionRun<'a> {
         if let Some(a) = self.adapters.openrouter {
             a.quota().reset();
         }
+        if let Some(a) = self.adapters.gemini {
+            a.quota().reset();
+        }
         if let Some(a) = self.adapters.ollama {
             a.unreachable().reset();
         }
@@ -1186,6 +1196,7 @@ impl<'a> DecisionRun<'a> {
                 .adapters
                 .openrouter
                 .is_some_and(|a| a.quota().is_tripped()),
+            "gemini" => self.adapters.gemini.is_some_and(|a| a.quota().is_tripped()),
             "openai" => self
                 .adapters
                 .decisions
@@ -1206,6 +1217,7 @@ impl<'a> DecisionRun<'a> {
         match provider {
             "anthropic" => self.adapters.anthropic.and_then(|a| a.quota().rejection()),
             "openrouter" => self.adapters.openrouter.and_then(|a| a.quota().rejection()),
+            "gemini" => self.adapters.gemini.and_then(|a| a.quota().rejection()),
             "openai" => self
                 .adapters
                 .decisions
@@ -1925,6 +1937,22 @@ impl WireProvider<'_> {
                         }
                     },
                     "openrouter" => match a.openrouter {
+                        Some(adapter) => {
+                            limiter
+                                .run_classified(
+                                    &spec,
+                                    |_| adapter.send(&request, repair.as_ref()),
+                                    breaker_effect,
+                                )
+                                .await
+                        }
+                        None => {
+                            return Err(StructFail {
+                                sent: missing_sent(),
+                            })
+                        }
+                    },
+                    "gemini" => match a.gemini {
                         Some(adapter) => {
                             limiter
                                 .run_classified(

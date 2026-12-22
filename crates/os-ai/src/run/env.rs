@@ -12,6 +12,7 @@ use os_model::config::AiAppSettings;
 use os_model::Clock;
 
 use crate::adapters::anthropic::{AnthropicAdapter, AnthropicConfig};
+use crate::adapters::gemini::{GeminiAdapter, GeminiConfig};
 use crate::adapters::ollama::{OllamaAdapter, OllamaConfig};
 use crate::adapters::openai_decisions::OpenAiDecisions;
 use crate::adapters::openai_responses::{OpenAiAccount, OpenAiConfig, OpenAiHttp, OpenAiResponses};
@@ -28,7 +29,7 @@ use crate::policy::{ConsentGate, RedactionSettings, Redactor};
 use crate::PreviewSwitch;
 
 /// Anbieter der KI-Läufe.
-pub const PROVIDERS: [&str; 4] = ["openai", "anthropic", "openrouter", "ollama"];
+pub const PROVIDERS: [&str; 5] = ["openai", "anthropic", "openrouter", "ollama", "gemini"];
 
 /// Umgebungsvariable der Basis-URL eines Anbieters (INTEG-019: `OPENSPIDER_API_BASE_<ANBIETER>`; nur in Test- und
 /// Debug-Builds wirksam, wie die API-Quellen aus 04).
@@ -41,10 +42,10 @@ pub fn base_url_env(provider: &str) -> String {
 #[derive(Clone)]
 pub struct ProviderSetup {
     pub client: reqwest::Client,
-    /// Anbieter → Schlüssel (`openai`, `anthropic`, `openrouter`).
+    /// Anbieter → Schlüssel (`openai`, `anthropic`, `openrouter`, `gemini`).
     pub keys: BTreeMap<String, String>,
-    /// Anbieter → Basis-URL (OpenAI einschließlich `/v1`, OpenRouter einschließlich `/api/v1`, Anthropic und Ollama
-    /// ohne Pfad).
+    /// Anbieter → Basis-URL (OpenAI einschließlich `/v1`, OpenRouter einschließlich `/api/v1`, Gemini einschließlich
+    /// `/v1beta`, Anthropic und Ollama ohne Pfad).
     pub base_urls: BTreeMap<String, String>,
     /// Ollama verwenden (lokal, ohne Schlüssel).
     pub ollama: bool,
@@ -150,6 +151,14 @@ impl ProviderSetup {
                 }
                 OllamaAdapter::new(self.client.clone(), config)
             }),
+            gemini: self.keys.get("gemini").map(|key| {
+                let mut config =
+                    GeminiConfig::new(crate::adapters::gemini::ApiKey::new(key.clone()));
+                if let Some(url) = base("gemini") {
+                    config = config.with_base_url(url);
+                }
+                GeminiAdapter::new(self.client.clone(), config)
+            }),
         }
     }
 }
@@ -161,6 +170,7 @@ pub struct AdapterSet {
     pub anthropic: Option<AnthropicAdapter>,
     pub openrouter: Option<OpenRouterAdapter>,
     pub ollama: Option<OllamaAdapter>,
+    pub gemini: Option<GeminiAdapter>,
 }
 
 impl AdapterSet {
@@ -172,6 +182,7 @@ impl AdapterSet {
             anthropic: self.anthropic.as_ref(),
             openrouter: self.openrouter.as_ref(),
             ollama: self.ollama.as_ref(),
+            gemini: self.gemini.as_ref(),
         }
     }
 
@@ -196,6 +207,10 @@ impl AdapterSet {
             (
                 "openrouter",
                 self.openrouter.as_ref().and_then(|a| a.quota().rejection()),
+            ),
+            (
+                "gemini",
+                self.gemini.as_ref().and_then(|a| a.quota().rejection()),
             ),
         ]
         .into_iter()
