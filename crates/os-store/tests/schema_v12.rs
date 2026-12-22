@@ -117,7 +117,10 @@ fn the_migration_keeps_every_row_and_leaves_the_new_places_empty() {
              INSERT INTO ai_runs(id, started_at, config_json) VALUES (1, '2026-12-22', '{}'); \
              INSERT INTO ai_requests(run_id, timestamp, task, provider, model, endpoint, token_cost_microusd, \
               cost_microusd, price_source, status, duration_ms) \
-              VALUES (1, '2026-12-22', 'decision', 'mock', 'mock', 'decisions', 4, 4, 'estimate', 'Success', 1);",
+              VALUES (1, '2026-12-22', 'decision', 'mock', 'mock', 'decisions', 4, 4, 'estimate', 'Success', 1); \
+             INSERT INTO ai_embeddings(url_id, prompt_id, prompt_version, provider, model, dimensions, input_hash, vector) \
+              VALUES (1, 'satz', '1', 'mock', 'a', 1, 'h1', X'0000803F'), (1, 'satz', '2', 'mock', 'a', 1, 'h2', X'00000040'), \
+              (2, 'satz', '1', 'mock', 'b', 2, 'h3', X'0000803F00000000');",
         )
         .unwrap();
     let before = contents(old.conn());
@@ -136,26 +139,30 @@ fn the_migration_keeps_every_row_and_leaves_the_new_places_empty() {
     );
     for (table, (columns, rows)) in after {
         let (old_columns, old_rows) = &before[&table];
-        let added = &columns[old_columns.len()..];
         let mut planned: Vec<&str> = NEW_COLUMNS
             .iter()
             .filter(|(t, _)| *t == table)
             .map(|(_, c)| *c)
             .collect();
-        let mut names: Vec<&str> = added.iter().map(String::as_str).collect();
+        let mut added: Vec<&str> = columns
+            .iter()
+            .filter(|c| !old_columns.contains(c))
+            .map(String::as_str)
+            .collect();
         planned.sort_unstable();
-        names.sort_unstable();
-        assert_eq!(names, planned, "{table}");
+        added.sort_unstable();
+        assert_eq!(added, planned, "{table}");
+        assert_eq!(columns.len(), old_columns.len() + added.len(), "{table}");
         if table == "crawl_meta" {
             continue; // `schema_version` steigt; die übrigen Schlüssel prüft der Vergleich unten.
         }
         assert_eq!(rows.len(), old_rows.len(), "{table}");
         for (row, old_row) in rows.iter().zip(old_rows) {
-            assert_eq!(&row[..old_row.len()], old_row, "{table}");
-            for (value, column) in row[old_row.len()..].iter().zip(added) {
-                let expected = match column.as_str() {
-                    "price_unknown" => Value::Integer(0),
-                    _ => Value::Null,
+            for (value, column) in row.iter().zip(&columns) {
+                let expected = match old_columns.iter().position(|c| c == column) {
+                    Some(i) => old_row[i].clone(),
+                    None if column == "price_unknown" => Value::Integer(0),
+                    None => Value::Null,
                 };
                 assert_eq!(*value, expected, "{table}.{column}");
             }
@@ -167,6 +174,35 @@ fn the_migration_keeps_every_row_and_leaves_the_new_places_empty() {
     for row in before["crawl_meta"].1.iter().filter(|r| r[0] != version) {
         assert!(now["crawl_meta"].1.contains(row), "{row:?}");
     }
+}
+
+// spec: INTEG-180, INTEG-188
+#[test]
+fn stored_vectors_survive_the_new_key_and_another_model_stands_beside_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v11.ospider");
+    std::fs::copy(archive(11), &path).unwrap();
+    let insert = "INSERT INTO ai_embeddings(url_id, prompt_id, prompt_version, provider, model, dimensions, input_hash, vector) \
+                  VALUES (1, 'satz', '1', 'mock', ?1, 1, 'h', X'0000803F')";
+    let old = CrawlFile::open_with(&path, OpenMode::ReadWrite, &MIGRATIONS[..11]).unwrap();
+    old.conn().execute(insert, ["a"]).unwrap();
+    assert!(
+        old.conn().execute(insert, ["b"]).is_err(),
+        "Schlüssel bis v11"
+    );
+    drop(old);
+
+    let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+    let conn = file.conn();
+    conn.execute(insert, ["b"]).unwrap();
+    assert!(conn.execute(insert, ["a"]).is_err(), "dieselbe Herkunft");
+    let sets = os_store::ai::embeddings::sets(conn).unwrap();
+    let models: Vec<&str> = sets.iter().map(|s| s.source.model.as_str()).collect();
+    assert_eq!(models, ["a", "b"]);
+    // Löschregel wie bisher: mit eingeschalteten Fremdschlüsseln fallen die Vektoren einer URL mit ihr weg.
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    conn.execute("DELETE FROM urls WHERE id = 1", []).unwrap();
+    assert!(os_store::ai::embeddings::sets(conn).unwrap().is_empty());
 }
 
 type Row = &'static [(&'static str, &'static str)];

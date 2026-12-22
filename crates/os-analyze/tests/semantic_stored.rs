@@ -263,6 +263,53 @@ fn a_new_run_replaces_only_its_own_set_and_a_failed_one_keeps_the_old() {
     assert_eq!(run.computed_at, at(22));
 }
 
+// spec: INTEG-180, INTEG-188
+#[test]
+fn switching_the_model_and_back_needs_no_new_vectors_and_marks_the_result_outdated() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, file) = common::create(dir.path(), "semantik.ospider", 0xe01);
+    let first = site(&file);
+    let mut second = first.clone();
+    second.model = "anderes".into();
+    second.dimensions = 2;
+    let cfg = config();
+    compute(&file, &cfg, &first, 20);
+    let original = stored_rows(&file, "satz");
+    let hashes = embeddings::input_hashes(file.conn(), &first).unwrap();
+    let is_current = |source: &EmbeddingSource| {
+        let run = stored::run(file.conn(), "satz").unwrap().unwrap();
+        run.is_current(file.conn(), source, &cfg.embeddings)
+            .unwrap()
+    };
+    // Der andere Satz ist gewählt, aber noch nicht gerechnet: Das gespeicherte Ergebnis gilt nicht für ihn.
+    assert!(is_current(&first) && !is_current(&second));
+    for url_id in [1, 2] {
+        let row = NewEmbedding {
+            url_id,
+            input_hash: HASH,
+            vector: &[1.0, 0.0],
+        };
+        embeddings::put(file.conn(), &second, &[row]).unwrap();
+    }
+    assert!(is_current(&first), "fremde Vektoren ändern den Stand nicht");
+
+    // Der zweite Satz vergleicht nur seine zwei Vektoren; die übrigen Seiten haben einen des ersten.
+    let coverage = compute(&file, &cfg, &second, 21).coverage();
+    assert_eq!((coverage.usable, coverage.missing), (2, 0));
+    assert_eq!(coverage.other_model, original.len() - 2);
+    assert_eq!(stored_rows(&file, "satz").len(), 2);
+    assert!(!is_current(&first) && is_current(&second));
+
+    // Zurück: dieselben Vektoren, dieselben Werte, nichts neu anzufordern.
+    assert_eq!(
+        embeddings::input_hashes(file.conn(), &first).unwrap(),
+        hashes
+    );
+    compute(&file, &cfg, &first, 22);
+    assert_eq!(stored_rows(&file, "satz"), original);
+    assert!(is_current(&first) && !is_current(&second));
+}
+
 // spec: INTEG-181, INTEG-183
 #[test]
 fn stored_partners_are_capped_per_url_and_the_count_stays_complete() {

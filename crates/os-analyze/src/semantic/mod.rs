@@ -105,7 +105,7 @@ pub struct Coverage {
     pub missing: usize,
     /// Vektor eines anderen Stands des Satzes oder zu einem inzwischen geänderten Text.
     pub outdated: usize,
-    /// Vektor eines anderen Anbieters oder Modells oder mit anderer Dimension.
+    /// Nur ein Vektor eines anderen Anbieters oder Modells oder mit anderer Dimension.
     pub other_model: usize,
     /// Vektor ohne Richtung oder mit nicht endlichen Werten.
     pub invalid: usize,
@@ -212,7 +212,6 @@ fn pages(
 /// Eignung des Vektors einer Seite; ein höherer Wert setzt sich durch, wenn mehrere Stände gespeichert sind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fit {
-    OtherModel,
     Outdated,
     Invalid,
     Usable,
@@ -224,12 +223,6 @@ fn fit(
     current_inputs: Option<&BTreeMap<i64, String>>,
     data: &mut Vec<f32>,
 ) -> Fit {
-    if row.provider != source.provider
-        || row.model != source.model
-        || row.dimensions != source.dimensions
-    {
-        return Fit::OtherModel;
-    }
     let current = current_inputs
         .is_none_or(|inputs| inputs.get(&row.url_id).map(String::as_str) == Some(row.input_hash));
     if row.prompt_version != source.prompt_version || !current {
@@ -266,7 +259,7 @@ impl SemanticAnalysis {
         // Kennungen in der Reihenfolge ihrer Vektoren in `data`.
         let mut ids: Vec<i64> = Vec::new();
         let mut cancelled = Ok(());
-        embeddings::for_each(file.conn(), &source.prompt_id, |row| {
+        embeddings::for_each(file.conn(), source, |row| {
             cancelled = cancel.checkpoint();
             if cancelled.is_ok() && pages.contains_key(&row.url_id) {
                 let fit = fit(&row, source, current_inputs, &mut data);
@@ -280,15 +273,25 @@ impl SemanticAnalysis {
         })?;
         cancelled?;
 
+        // Seiten ohne Vektor dieses Satzes, zu denen es einen eines anderen gibt.
+        let other: Vec<i64> = embeddings::urls_in_other_sets(file.conn(), source)?
+            .into_iter()
+            .filter(|id| pages.contains_key(id) && !fits.contains_key(id))
+            .collect();
+
         let count = |fit: Fit| fits.values().filter(|f| **f == fit).count();
         let coverage = Coverage {
             usable: ids.len(),
             missing: pages
                 .iter()
-                .filter(|(id, page)| page.expects_vector && !fits.contains_key(id))
+                .filter(|(id, page)| {
+                    page.expects_vector
+                        && !fits.contains_key(id)
+                        && other.binary_search(id).is_err()
+                })
                 .count(),
             outdated: count(Fit::Outdated),
-            other_model: count(Fit::OtherModel),
+            other_model: other.len(),
             invalid: count(Fit::Invalid),
         };
 

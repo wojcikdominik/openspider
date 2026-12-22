@@ -105,8 +105,21 @@ ALTER TABLE ai_answers ADD COLUMN status_detail TEXT;
 ALTER TABLE ai_suggestions ADD COLUMN status_detail TEXT;
 ALTER TABLE ai_suggestions ADD COLUMN decorative INTEGER CHECK(decorative IN (0,1));
 ALTER TABLE ai_requests ADD COLUMN price_unknown INTEGER NOT NULL DEFAULT 0 CHECK(price_unknown IN (0,1));
-ALTER TABLE ai_embeddings ADD COLUMN input_chars INTEGER CHECK(input_chars >= 0);
-ALTER TABLE ai_embeddings ADD COLUMN truncated INTEGER CHECK(truncated IN (0,1));
+-- ai_embeddings: Anbieter, Modell und Dimension gehören zum Schlüssel, damit ein Modellwechsel den früheren Satz behält
+-- (INTEG-180, INTEG-188). Den Schlüssel ändert nur ein Neuaufbau; der Vektor steht zuletzt, damit die übrigen Spalten ohne
+-- seine Überlaufseiten lesbar sind.
+ALTER TABLE ai_embeddings RENAME TO ai_embeddings_v11;
+CREATE TABLE ai_embeddings (
+  url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
+  prompt_id TEXT NOT NULL, prompt_version TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+  dimensions INTEGER NOT NULL CHECK(dimensions > 0), input_hash TEXT NOT NULL,
+  input_chars INTEGER CHECK(input_chars >= 0), truncated INTEGER CHECK(truncated IN (0,1)),
+  vector BLOB NOT NULL CHECK(length(vector) = dimensions * 4),
+  PRIMARY KEY (url_id, prompt_id, prompt_version, provider, model, dimensions)
+) WITHOUT ROWID;
+INSERT INTO ai_embeddings(url_id, prompt_id, prompt_version, provider, model, dimensions, input_hash, vector)
+  SELECT url_id, prompt_id, prompt_version, provider, model, dimensions, input_hash, vector FROM ai_embeddings_v11;
+DROP TABLE ai_embeddings_v11;
 -- semantic_runs: letzte Rechnung je Embedding-Satz (INTEG-188). config_json = EmbeddingsConfig der Rechnung (Schwellen,
 -- Regeln), inputs_hash = Fingerabdruck der verglichenen Vektoren; weicht eines davon heute ab, ist das Ergebnis veraltet.
 CREATE TABLE semantic_runs (

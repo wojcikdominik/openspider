@@ -1,9 +1,10 @@
-//! Gespeicherte Vektoren `ai_embeddings` (INTEG-180, INTEG-187, INTEG-188): je (URL, Embedding-Satz, Stand) ein Vektor.
+//! Gespeicherte Vektoren `ai_embeddings` (INTEG-180, INTEG-187, INTEG-188): je (URL, Prompt, Stand, Anbieter, Modell, Dimension) ein
+//! Vektor. Ein Modellwechsel lässt den früheren Satz stehen.
 //!
 //! Vektoren liegen als `f32` in Little-Endian-Bytefolge vor, unabhängig von der Plattform. Diese Schicht prüft nur die Form
 //! (Länge, endliche Werte, kein Nullvektor); welcher Vektor zu Modell, Dimension und Stand der Analyse passt, entscheidet
 //! `os_analyze::semantic`. Normalisiert wird beim Anbieter (AI-008) und erneut beim Rechnen (INTEG-187).
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::StoreError;
 
@@ -74,7 +75,7 @@ fn check(source: &EmbeddingSource, row: &NewEmbedding<'_>) -> Result<(), StoreEr
     Ok(())
 }
 
-/// Speichert Vektoren eines Satzes. Eine vorhandene Zeile desselben Satzes und Stands wird ersetzt. Ist eine Zeile ungültig,
+/// Speichert Vektoren eines Satzes. Ersetzt wird nur eine Zeile mit derselben Herkunft; andere Modelle bleiben. Ist eine Zeile ungültig,
 /// wird keine gespeichert. Läuft auch innerhalb einer Transaktion des Aufrufers.
 pub fn put(
     conn: &Connection,
@@ -142,17 +143,24 @@ pub fn decode_into(bytes: &[u8], dimensions: u32, out: &mut Vec<f32>) -> bool {
     valid
 }
 
-/// Besucht alle Zeilen eines Satzes (alle Stände), sortiert nach URL und Stand. Gibt `visit` `false` zurück, endet der Lauf.
+/// Besucht die Zeilen eines Satzes, also mit Prompt, Anbieter, Modell und Dimension von `source`, in allen Ständen, sortiert nach
+/// URL und Stand. Gibt `visit` `false` zurück, endet der Lauf.
 pub fn for_each(
     conn: &Connection,
-    prompt_id: &str,
+    source: &EmbeddingSource,
     mut visit: impl FnMut(EmbeddingRow<'_>) -> bool,
 ) -> Result<(), StoreError> {
     let mut stmt = conn.prepare_cached(
         "SELECT url_id, prompt_version, provider, model, dimensions, input_hash, vector \
-         FROM ai_embeddings WHERE prompt_id = ?1 ORDER BY url_id, prompt_version",
+         FROM ai_embeddings WHERE prompt_id = ?1 AND provider = ?2 AND model = ?3 AND dimensions = ?4 \
+         ORDER BY url_id, prompt_version",
     )?;
-    let mut rows = stmt.query([prompt_id])?;
+    let mut rows = stmt.query(rusqlite::params![
+        source.prompt_id,
+        source.provider,
+        source.model,
+        source.dimensions
+    ])?;
     while let Some(row) = rows.next()? {
         let text = |i: usize| -> Result<&str, StoreError> {
             row.get_ref(i)?
@@ -176,6 +184,25 @@ pub fn for_each(
         }
     }
     Ok(())
+}
+
+/// URLs, die zu diesem Prompt einen Vektor eines anderen Satzes haben (Anbieter, Modell oder Dimension weicht ab).
+pub fn urls_in_other_sets(
+    conn: &Connection,
+    source: &EmbeddingSource,
+) -> Result<BTreeSet<i64>, StoreError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT DISTINCT url_id FROM ai_embeddings \
+         WHERE prompt_id = ?1 AND NOT (provider = ?2 AND model = ?3 AND dimensions = ?4)",
+    )?;
+    let params = rusqlite::params![
+        source.prompt_id,
+        source.provider,
+        source.model,
+        source.dimensions
+    ];
+    let rows = stmt.query_map(params, |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 fn invalid_column(

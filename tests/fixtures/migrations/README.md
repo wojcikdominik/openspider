@@ -31,7 +31,7 @@ Alle folgenden Quellen stammen aus Commit
 | `schema-v10/internal_all.csv` | Kopie von `schema-v9/internal_all.csv` (gleiche Nutzdaten) |
 | `schema-v11/crawl.ospider` | S45-0 (CRAWL-153, CRAWL-156, CRAWL-157): wie v10, zusätzlich `0011_trap_evidence.sql` aus dem ausgecheckten Stand (leere Tabelle `trap_evidence`, Sicht `q_trap_evidence`, sechs weitere Manifest-Schlüssel, in dieser Datei NULL wie nach einer Migration); erzeugt mit `generate.py --only-schema 11`, v1–v10 dabei unverändert |
 | `schema-v11/internal_all.csv` | Kopie von `schema-v10/internal_all.csv` (gleiche Nutzdaten) |
-| `schema-v12/crawl.ospider` | M4-R0a (docs/plan/M4.md 4.7.1): wie v11, zusätzlich `0012_bundle_1_2.sql` aus dem ausgecheckten Stand (zwölf leere Tabellen, acht neue Spalten); erzeugt mit `generate.py --only-schema 12`, v1–v11 dabei unverändert |
+| `schema-v12/crawl.ospider` | M4-R0a (docs/plan/M4.md 4.7.1): wie v11, zusätzlich `0012_bundle_1_2.sql` aus dem ausgecheckten Stand (zwölf leere Tabellen, acht neue Spalten, neuer Schlüssel der leeren Tabelle `ai_embeddings`); erzeugt mit `generate.py --only-schema 12`, v1–v11 dabei unverändert |
 | `schema-v12/internal_all.csv` | Kopie von `schema-v11/internal_all.csv` (gleiche Nutzdaten) |
 | `schema-v*/internal_all.csv` | Einmalig mit aktueller CLI aus obigen Dateien exportiert; Erwartung nach M2-Integration (int-e), K2-63; eingecheckte Sollwerte, Normalisierung gemäß Spec 06 Abschnitt 0 durch `os_testsite::golden::normalize` |
 | `config-v1/profile.osconfig` | Unverändert aus `tests/fixtures/config/v1/default.osconfig` |
