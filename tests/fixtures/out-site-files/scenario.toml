@@ -1,0 +1,124 @@
+# Lesesichten für robots.txt und Sitemap-Dateien (06 OUT-277). Hostgebundene Routen, je Fall ein Host:
+#   site.test      robots.txt 200, verlinkt auf fehlt.test, stoerung.test und tot.test
+#   fehlt.test     robots.txt 404
+#   stoerung.test  robots.txt 503
+#   tot.test       nicht erreichbar (der Test löst den Host auf einen geschlossenen Port auf)
+#   index.test     Sitemap-Index mit zwei Kindern, davon eines mit 404
+#   umzug.test     /sitemap.xml leitet per 301 auf /sitemap-1.xml weiter
+
+# --- site.test ---
+[[route]]
+path = "/"
+host = "site.test"
+body = '<!doctype html><html><head><title>Start</title></head><body><a href="http://fehlt.test/seite">a</a> <a href="http://stoerung.test/seite">b</a> <a href="http://tot.test/seite">c</a></body></html>'
+
+[[route]]
+path = "/robots.txt"
+host = "site.test"
+content_type = "text/plain; charset=utf-8"
+body = "# Größe: klein\nUser-agent: *\nDisallow: /intern/\n\nUser-agent: Beispielbot\nDisallow: /\n"
+
+# --- fehlt.test ---
+[[route]]
+path = "/robots.txt"
+host = "fehlt.test"
+status = 404
+content_type = "text/plain"
+body = "Not Found"
+
+[[route]]
+path = "/seite"
+host = "fehlt.test"
+body = "<!doctype html><html><head><title>fehlt</title></head><body>fehlt</body></html>"
+
+# --- stoerung.test ---
+[[route]]
+path = "/robots.txt"
+host = "stoerung.test"
+status = 503
+content_type = "text/plain"
+body = "Service Unavailable"
+
+[[route]]
+path = "/seite"
+host = "stoerung.test"
+body = "<!doctype html><html><head><title>stoerung</title></head><body>stoerung</body></html>"
+
+# --- index.test ---
+[[route]]
+path = "/"
+host = "index.test"
+body = '<!doctype html><html><head><title>Index</title></head><body><a href="/a">a</a></body></html>'
+
+[[route]]
+path = "/a"
+host = "index.test"
+body = "<!doctype html><html><head><title>a</title></head><body>a</body></html>"
+
+[[route]]
+path = "/b"
+host = "index.test"
+body = "<!doctype html><html><head><title>b</title></head><body>b</body></html>"
+
+[[route]]
+path = "/robots.txt"
+host = "index.test"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow:\n\nSitemap: http://index.test/index.xml\n"
+
+[[route]]
+path = "/index.xml"
+host = "index.test"
+content_type = "application/xml"
+body = '''<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<sitemap><loc>http://index.test/kind-1.xml</loc></sitemap>
+<sitemap><loc>http://index.test/kind-2.xml</loc></sitemap>
+</sitemapindex>
+'''
+
+[[route]]
+path = "/kind-1.xml"
+host = "index.test"
+content_type = "application/xml"
+body = '''<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>HTTP://INDEX.test:80/a</loc><lastmod>2026-12-01</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
+<url><loc>http://index.test/b</loc></url>
+</urlset>
+'''
+
+[[route]]
+path = "/kind-2.xml"
+host = "index.test"
+status = 404
+content_type = "text/plain"
+body = "Not Found"
+
+# --- umzug.test ---
+[[route]]
+path = "/"
+host = "umzug.test"
+body = '<!doctype html><html><head><title>Umzug</title></head><body>Umzug</body></html>'
+
+[[route]]
+path = "/robots.txt"
+host = "umzug.test"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow:\n\nSitemap: http://umzug.test/sitemap.xml\n"
+
+[[route]]
+path = "/sitemap.xml"
+host = "umzug.test"
+status = 301
+location = "/sitemap-1.xml"
+
+[[route]]
+path = "/sitemap-1.xml"
+host = "umzug.test"
+content_type = "application/xml"
+body = '''<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://umzug.test/</loc></url>
+</urlset>
+'''
