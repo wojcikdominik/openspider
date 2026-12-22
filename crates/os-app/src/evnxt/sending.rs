@@ -66,14 +66,14 @@ struct Job {
 }
 
 struct Failure {
-    error: CmdError,
+    error: Box<CmdError>,
     halt: Option<Halt>,
 }
 
 impl From<SendError> for Failure {
     fn from(e: SendError) -> Self {
         Failure {
-            error: errors::send(&e),
+            error: Box::new(errors::send(&e)),
             halt: match e {
                 SendError::Halted(halt) => Some(halt),
                 _ => None,
@@ -84,7 +84,10 @@ impl From<SendError> for Failure {
 
 impl From<CmdError> for Failure {
     fn from(error: CmdError) -> Self {
-        Failure { error, halt: None }
+        Failure {
+            error: Box::new(error),
+            halt: None,
+        }
     }
 }
 
@@ -334,7 +337,7 @@ impl Shared {
                     None => EvnxtSendState::Failed,
                 },
                 halted: halt.as_ref().map(errors::halt),
-                error: Some(error),
+                error: Some(*error),
             },
         };
         if let Some(sending) = self.state().sends.get_mut(&crawl) {
@@ -783,7 +786,7 @@ impl Shared {
                     can_resume: resumable && own,
                     can_discard: resumable,
                     has_report: report(entry),
-                    has_previous_report: item.previous_ready.as_ref().is_some_and(&report),
+                    has_previous_report: item.previous_ready.as_ref().is_some_and(report),
                     pending: None,
                 });
             }
