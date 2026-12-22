@@ -112,7 +112,8 @@ export const websiteLabel = (w: Pick<EvnxtWebsiteDto, "name" | "domain">): strin
 /** Kontingent einer Website, wie der Dienst es meldet (CLOUD-003); die App rechnet nichts aus. */
 export function quotaText(t: TFn, f: Formatters, quota: EvnxtQuotaDto | null | undefined): string {
   if (!quota || (quota.used == null && quota.limit == null)) return t("evnxt-quota-none");
-  const unit = quota.unit === "uploads_per_month" ? t("evnxt-unit-uploads-per-month") : (quota.unit ?? "");
+  const name = quota.unit === "uploads_per_month" ? t("evnxt-unit-uploads-per-month") : quota.unit;
+  const unit = name ? ` (${name})` : "";
   const used = quota.used == null ? "" : f.integer(quota.used);
   const limit = quota.limit == null ? "" : f.integer(quota.limit);
   const amount = used && limit ? t("evnxt-quota-both", { used, limit, unit }) : used ? t("evnxt-quota-used", { used, unit }) : t("evnxt-quota-limit", { limit, unit });
@@ -188,4 +189,18 @@ export const isActive = (s: EvnxtSendDto): boolean => s.state === "running" || s
 export function byUrgency(sends: readonly EvnxtSendDto[]): EvnxtSendDto[] {
   const rank = (s: EvnxtSendDto) => (s.question.length > 0 ? 0 : s.state === "halted" || s.halted ? 1 : s.waiting ? 3 : 2);
   return sends.filter(isActive).sort((a, b) => rank(a) - rank(b));
+}
+
+const host = (url: string): string => {
+  try { return new URL(url.includes("://") ? url : `https://${url}`).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; }
+};
+/** Zuordnung nach CLOUD-010 (gleich oder Subdomain, ohne `www.`); hier nur ein Hinweis, verbindlich prüft der Kern beim Senden. */
+export function matchesDomain(startUrl: string, domain: string): boolean {
+  const a = host(startUrl), b = host(domain);
+  return !!a && !!b && (a === b || a.endsWith(`.${b}`));
+}
+/** Passende Website mit der längsten Domain. */
+export function bestWebsite(websites: readonly EvnxtWebsiteDto[], startUrl: string | null): string | null {
+  const fits = websites.filter((w) => startUrl && matchesDomain(startUrl, w.domain)).sort((a, b) => b.domain.length - a.domain.length);
+  return fits[0]?.id ?? null;
 }

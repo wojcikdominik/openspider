@@ -41,3 +41,6 @@
 .os-evnxt-panel p { margin:0; }
 .os-crawl-header .os-evnxt-choice { flex:none; white-space:nowrap; }
 .os-crawl-header .os-evnxt-choice .os-checkbox { gap:var(--os-space-4); }
+.os-evnxt-task { display:flex; flex-direction:column; gap:var(--os-size-8); margin-top:var(--os-size-12); padding:var(--os-size-12); border:var(--os-line) solid var(--os-border); border-radius:var(--os-radius); min-inline-size:0; }
+.os-evnxt-task p { margin:0; }
+.os-evnxt-task select { max-width:100%; }

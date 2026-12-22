@@ -26,9 +26,9 @@ evnxt-website-locked = Für diese Website in evnxt nicht freigeschaltet
 evnxt-refresh = Aktualisieren
 evnxt-loading = Wird geladen…
 evnxt-unit-uploads-per-month = Uploads pro Monat
-evnxt-quota-both = Kontingent: { $used } von { $limit } verbraucht ({ $unit }).
-evnxt-quota-used = Kontingent: { $used } verbraucht ({ $unit }).
-evnxt-quota-limit = Kontingent: { $limit } verfügbar ({ $unit }).
+evnxt-quota-both = Kontingent: { $used } von { $limit } verbraucht{ $unit }.
+evnxt-quota-used = Kontingent: { $used } verbraucht{ $unit }.
+evnxt-quota-limit = Kontingent: { $limit } verfügbar{ $unit }.
 evnxt-quota-none = Kontingent: keine Angabe
 evnxt-quota-renews = Erneuert sich am { $date }.
 
@@ -234,6 +234,23 @@ evnxt-setting-sitemaps-auto-discover-robots = Sitemaps über robots.txt finden
 evnxt-setting-robots-show-blocked-internal = Durch robots.txt gesperrte Seiten der Website anzeigen
 evnxt-setting-advanced-always-follow-redirects = Weiterleitungen immer folgen
 evnxt-setting-http-retries-5xx = Wiederholungen bei Serverfehlern
+
+## Aufgaben
+evnxt-task-send = Fertige Crawls dieser Aufgabe an evnxt senden
+evnxt-task-note = Gesendet wird nach jedem Lauf, auch wenn OpenSpider nicht geöffnet ist. Jeder Upload zählt auf das Kontingent. Quelltext und Antwort-Header werden dafür immer gespeichert; die Crawl-Dateien werden größer.
+evnxt-task-website = Ziel in evnxt
+evnxt-task-mismatch = Die Start-URL passt nicht zu { $domain }. Gesendet wird nur, wenn sie dorthin weiterleitet.
+evnxt-task-accept = Auch senden, wenn der Crawl mit Anmeldung lief, eine private Adresse hat oder Cookie-Werte im Quelltext stehen
+evnxt-task-consent = Du hast dem Senden an evnxt noch nicht zugestimmt. Ohne Zustimmung startet die Aufgabe nicht.
+evnxt-task-consent-open = Lesen und zustimmen…
+evnxt-task-agree = Zustimmen
+evnxt-run-sent = An evnxt gesendet.
+evnxt-run-alreadySent = Lag unverändert schon in evnxt.
+evnxt-run-failed = Nicht an evnxt gesendet:
+evnxt-run-cancelled = Das Senden an evnxt wurde abgebrochen.
+tasks-issue-evnxt-website-missing = Wähle die Website in evnxt aus, an die gesendet wird.
+tasks-issue-evnxt-list-mode = Crawls aus einer URL-Liste lassen sich nicht an evnxt senden. Wähle den Modus „Spider“.
+tasks-issue-evnxt-source-off = Die Aufgabe schaltet { $key } aus. Zum Senden an evnxt muss es an sein.
 
 ## Gründe, warum die Auswertung in evnxt scheiterte
 evnxt-reason-source-not-stored = evnxt hat in der Datei keinen Quelltext gefunden. Starte die Website als Cloud Crawl neu und sende dann.

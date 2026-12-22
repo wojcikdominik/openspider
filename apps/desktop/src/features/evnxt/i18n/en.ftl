@@ -26,9 +26,9 @@ evnxt-website-locked = Not enabled for this website in evnxt
 evnxt-refresh = Refresh
 evnxt-loading = Loading…
 evnxt-unit-uploads-per-month = uploads per month
-evnxt-quota-both = Quota: { $used } of { $limit } used ({ $unit }).
-evnxt-quota-used = Quota: { $used } used ({ $unit }).
-evnxt-quota-limit = Quota: { $limit } available ({ $unit }).
+evnxt-quota-both = Quota: { $used } of { $limit } used{ $unit }.
+evnxt-quota-used = Quota: { $used } used{ $unit }.
+evnxt-quota-limit = Quota: { $limit } available{ $unit }.
 evnxt-quota-none = Quota: not specified
 evnxt-quota-renews = Renews on { $date }.
 
@@ -234,6 +234,23 @@ evnxt-setting-sitemaps-auto-discover-robots = Find sitemaps via robots.txt
 evnxt-setting-robots-show-blocked-internal = Show pages of the website blocked by robots.txt
 evnxt-setting-advanced-always-follow-redirects = Always follow redirects
 evnxt-setting-http-retries-5xx = Retries after server errors
+
+## Scheduled crawls
+evnxt-task-send = Send finished crawls of this task to evnxt
+evnxt-task-note = Each run is sent when it finishes, even if OpenSpider is not open. Every upload counts towards the quota. Source code and response headers are always saved for this, so the crawl files will be larger.
+evnxt-task-website = Target in evnxt
+evnxt-task-mismatch = The start URL does not match { $domain }. It is only sent if the start URL redirects there.
+evnxt-task-accept = Send even if the crawl was logged in, uses a private address or has cookie values in the source code
+evnxt-task-consent = You have not agreed to sending to evnxt yet. Without your consent the task does not start.
+evnxt-task-consent-open = Read and agree…
+evnxt-task-agree = Agree
+evnxt-run-sent = Sent to evnxt.
+evnxt-run-alreadySent = Was already in evnxt, unchanged.
+evnxt-run-failed = Not sent to evnxt:
+evnxt-run-cancelled = Sending to evnxt was cancelled.
+tasks-issue-evnxt-website-missing = Choose the website in evnxt to send to.
+tasks-issue-evnxt-list-mode = Crawls from a URL list cannot be sent to evnxt. Choose “Spider” mode.
+tasks-issue-evnxt-source-off = The task turns off { $key }. It must be on to send to evnxt.
 
 ## Why the evaluation in evnxt failed
 evnxt-reason-source-not-stored = evnxt found no source code in the file. Restart the website as a Cloud Crawl, then send it.

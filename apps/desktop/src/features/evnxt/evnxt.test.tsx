@@ -367,6 +367,7 @@ describe("Fortschritt (CLOUD-012)", () => {
     expect(within(box).getByRole("listitem", { current: "step" })).toHaveTextContent("Transfer");
     expect(within(box).getByTestId("evnxt-bytes")).toHaveTextContent("25.0 MB of 100 MB (25%)");
     expect(within(box).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+    within(box).getByRole("button", { name: "Cancel sending" }).focus();
     press("Cancel sending", box);
     await waitFor(() => expect(fx.calls("evnxt.cancel")).toEqual([{ crawlId: CRAWL }]));
     fx.sends = [send({ state: "cancelled" })];
@@ -466,7 +467,7 @@ describe("Crawl-Verwaltung (CLOUD-013, OUT-228)", () => {
     if (pick) fireEvent.click(check);
     return check.closest("tr")!;
   }
-  const id = () => fixtureRows.find((r) => r.crawl.name === "Alpha")!.crawl.crawlId;
+  const id = (name = "Alpha") => fixtureRows.find((r) => r.crawl.name === name)!.crawl.crawlId;
 
   // spec: CLOUD-002
   it("ohne Verbindung weder Spalte noch Aktion noch Bereich", async () => {
@@ -517,14 +518,14 @@ describe("Crawl-Verwaltung (CLOUD-013, OUT-228)", () => {
 
   // spec: CLOUD-015
   it("„Senden ausstehend“ nennt den Grund und bietet „Erneut senden…“, auch neben einem früheren Upload", async () => {
-    await manage({ uploads: [upload({ crawlId: id(), canDiscard: true, pending: { requestedAt: "2026-12-22T10:00:00Z", errorCode: "quota_exhausted" } })] });
+    await manage({ uploads: [upload({ crawlId: id("Beta"), canDiscard: true, pending: { requestedAt: "2026-12-22T10:00:00Z", errorCode: "quota_exhausted" } })] }, "Beta");
     const panel = await screen.findByTestId("evnxt-panel");
     expect(panel).toHaveTextContent("example.org: Ready");
     expect(panel).toHaveTextContent("Sending pending since");
     expect(panel).toHaveTextContent("Quota used up.");
     press("Send again…", panel);
     expect(await dialog("Send to the cloud")).toBeVisible();
-    expect(fx.calls("evnxt.prepare")).toEqual([{ crawlId: id() }]);
+    expect(fx.calls("evnxt.prepare")).toEqual([{ crawlId: id("Beta") }]);
   });
 
   // spec: CLOUD-013
