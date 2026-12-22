@@ -1370,12 +1370,38 @@ impl tracing::Subscriber for Collector {
     fn exit(&self, _: &tracing::span::Id) {}
 }
 
+fn collect_log() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        LOG.set(Mutex::default()).unwrap();
+        tracing::subscriber::set_global_default(Collector).unwrap();
+    });
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn one_website_with_an_unusable_id_is_left_out_and_only_counted_in_the_log() {
+    collect_log();
+    let mut body = account_body();
+    let bad = "../fremde-kennung-4711";
+    body["data"]["websites"][1]["id"] = json!(bad);
+    let server = Server::fixed(reply_json(200, &body));
+    let info = client(&server).account().await.unwrap();
+    server.only();
+    assert_eq!(info.account.id, "ws_17", "das Konto bleibt nutzbar");
+    let ids: Vec<&str> = info.websites.iter().map(|w| w.id.as_str()).collect();
+    assert_eq!(ids, ["w1", "w3", "w4"]);
+    let log = LOG.get().unwrap().lock().unwrap().clone();
+    assert!(!log.contains("fremde-kennung-4711"), "Wert im Protokoll");
+    assert!(log.contains("=1 "), "Zahl der ausgelassenen Websites fehlt");
+}
+
 // spec: CLOUD-001, INTEG-002
 // acceptance: independent
 #[tokio::test]
 async fn the_key_is_in_no_log_line_even_at_trace_level() {
-    LOG.set(Mutex::default()).unwrap();
-    tracing::subscriber::set_global_default(Collector).unwrap();
+    collect_log();
     tracing::info!("Probe des Sammlers");
     let p = package();
     for endpoint in ENDPOINTS {

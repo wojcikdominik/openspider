@@ -594,3 +594,23 @@ async fn the_same_crawl_counts_at_each_website_and_a_failed_one_is_returned() {
     m.whole(SITE_SHOP, &uuid(3), &request(2, 'd')).await;
     assert_eq!(m.used(SITE_SHOP), 5);
 }
+
+// spec: CLOUD-014
+// acceptance: independent
+#[tokio::test]
+async fn an_exhausted_quota_does_not_stop_a_counted_crawl_that_is_still_processed() {
+    // F2: „auch bei verbrauchtem Kontingent angenommen, sofern der Crawl für diese Website schon gezählt ist“.
+    let m = Mock::start().await;
+    let first = m.whole(SITE_EXAMPLE, &uuid(1), &request(1, 'c')).await;
+    m.mock.set_state(&first, "processing");
+    m.mock.edit_account("acc-good", |a| {
+        for w in &mut a.websites {
+            w.quota.as_mut().unwrap().limit = 4;
+        }
+    });
+    m.announce(SITE_EXAMPLE, &uuid(2), &request(2, 'd'))
+        .await
+        .error(402, "quota_exhausted");
+    m.whole(SITE_EXAMPLE, &uuid(3), &request(1, 'e')).await;
+    assert_eq!(m.used(SITE_EXAMPLE), 4);
+}
