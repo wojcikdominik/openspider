@@ -151,3 +151,28 @@ impl Encoder<'_> {
             .step(Phase::Fingerprint, self.bytes, &mut self.reported)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Eine neue Sicht der Leseschnittstelle muss in [`VIEWS`] stehen, sonst änderte sich ihr Inhalt unbemerkt.
+    // spec: CLOUD-014
+    #[test]
+    fn every_view_of_the_read_api_is_covered() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::schema::migrate(&mut conn, 0, crate::schema::MIGRATIONS).unwrap();
+        let views: Vec<String> = conn
+            .prepare(
+                "SELECT name FROM sqlite_schema WHERE type = 'view' AND substr(name, 1, 2) = 'q_'",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for view in views.iter().filter(|v| *v != "q_columns") {
+            assert!(VIEWS.iter().any(|(v, _)| v == view), "{view}");
+        }
+    }
+}
