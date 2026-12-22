@@ -149,6 +149,10 @@ pub fn key_allowed_for(package: &str, key: &ExtKey) -> bool {
 
 /// URL-Flag für respektbedingt verborgene Seiten (CRAWL-091/092).
 pub const FLAG_RESPECT_HIDDEN: &str = "respect_hidden";
+/// URL-Flag einer externen Prüfung auf dem eigenen Host: im Unterordner-Modus eine URL außerhalb des Startordners
+/// (CRAWL-010). Die Zeile ist intern (`is_internal = 1`), die URL wird aber nur geprüft, nie
+/// ausgewertet. Gesetzt beim Einreihen, ohne Wert.
+pub const FLAG_EXTERNAL_CHECK: &str = "external_check";
 /// Abrufbezogene Namensräume werden beim Neuabruf ersetzt; Analyse/API-Fakten bleiben erhalten.
 pub fn is_fetch_scoped(namespace: &str) -> bool {
     matches!(
