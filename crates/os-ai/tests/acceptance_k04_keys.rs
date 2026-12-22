@@ -488,6 +488,7 @@ fn no_key_in_debug_display_or_error_texts() {
     keys.save(AiKeyProvider::Anthropic, TEST_KEY, false)
         .unwrap();
     keys.save(AiKeyProvider::OpenAi, TEST_KEY, true).unwrap();
+    keys.save(AiKeyProvider::Gemini, TEST_KEY, true).unwrap();
     let mut outputs = vec![format!("{keys:?}")];
     for p in AiKeyProvider::ALL {
         let resolved = keys.resolve(p).unwrap().unwrap();

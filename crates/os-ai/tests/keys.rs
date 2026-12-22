@@ -261,6 +261,7 @@ fn keys_never_appear_in_debug_output_errors_or_profile() {
     );
     keys.save(AiKeyProvider::Anthropic, KEY, true).unwrap();
     keys.save(AiKeyProvider::OpenAi, KEY, false).unwrap();
+    keys.save(AiKeyProvider::Gemini, KEY, true).unwrap();
     let mut texts = vec![format!("{keys:?}")];
     for p in AiKeyProvider::ALL {
         let resolved = keys.resolve(p).unwrap().unwrap();
