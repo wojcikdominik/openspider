@@ -12,9 +12,11 @@
 //! * Je HTTP-Eintrag eine [`EmbeddingRequestLog`] mit [`EmbeddingRequestLog::outcome`] für das Kostenprotokoll
 //!   (AI-014, [`crate::cost::log::request_record`]).
 //!
-//! Vektoren werden als `f32` geliefert (INTEG-180), Speicherung und Anzeige je (URL, Embedding-Satz) gehören M4-E01.
+//! Vektoren werden als `f32` geliefert (INTEG-180). Der Lauf über die Seiten einer Crawl-Datei mit Budget, Einwilligung,
+//! Protokoll und Speicherung steht in [`run`].
 pub mod gemini;
 pub mod openai;
+pub mod run;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -522,14 +524,48 @@ fn invalid_output(message: String, http_status: Option<u16>) -> FinalError {
     }
 }
 
-/// Embeddings für `texts`. Je Text: leerer Text → `Skipped (empty input)` ohne Request (INTEG-180); Cache-Treffer →
-/// `Success (cached)` ohne Request; sonst gebündelt gesendet. Ein Fehler des ganzen Bündels führt (nach
-/// [`retry_individually`]) zu Einzelversuchen; nur die tatsächlich fehlerhaften Texte erhalten einen Fehlerstatus.
-/// Erfolgreiche Vektoren werden L2-normalisiert und in `cache` abgelegt. `Err` nur bei Fehlern des Caches.
+/// Freigabe je HTTP-Eintrag, unmittelbar vor dem Senden (Budget, AI-013). Ohne Freigabe geht nichts hinaus.
+pub trait RequestGate {
+    /// Reserviert für einen Request mit dieser Schätzung; `Err` = Status der betroffenen Texte (`Budget exceeded`).
+    fn reserve(&self, estimated_input_tokens: u64) -> Result<(), AiStatus>;
+    /// Der zuletzt freigegebene Request wurde gesendet und steht als letzter in [`EmbeddingRun::requests`].
+    fn sent(&self);
+    /// Der zuletzt freigegebene Request wurde nicht gesendet.
+    fn unsent(&self);
+}
+
+/// Freigabe ohne Budget (Prüfungen, Aufrufer mit eigener Abrechnung).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OpenGate;
+
+impl RequestGate for OpenGate {
+    fn reserve(&self, _: u64) -> Result<(), AiStatus> {
+        Ok(())
+    }
+    fn sent(&self) {}
+    fn unsent(&self) {}
+}
+
+/// Wie [`embed_texts_gated`] ohne Budget.
 pub async fn embed_texts(
     provider: &dyn EmbeddingProvider,
     limiter: &Limiter,
     cache: &dyn EmbeddingCache,
+    settings: &EmbeddingSettings,
+    texts: &[String],
+) -> Result<EmbeddingRun, StoreError> {
+    embed_texts_gated(provider, limiter, cache, &OpenGate, settings, texts).await
+}
+
+/// Embeddings für `texts`. Je Text: leerer Text → `Skipped (empty input)` ohne Request (INTEG-180); Cache-Treffer →
+/// `Success (cached)` ohne Request; sonst gebündelt gesendet. Ein Fehler des ganzen Bündels führt (nach
+/// [`retry_individually`]) zu Einzelversuchen; nur die tatsächlich fehlerhaften Texte erhalten einen Fehlerstatus.
+/// Erfolgreiche Vektoren werden L2-normalisiert und in `cache` abgelegt. `Err` nur bei Fehlern des Caches.
+pub async fn embed_texts_gated(
+    provider: &dyn EmbeddingProvider,
+    limiter: &Limiter,
+    cache: &dyn EmbeddingCache,
+    gate: &dyn RequestGate,
     settings: &EmbeddingSettings,
     texts: &[String],
 ) -> Result<EmbeddingRun, StoreError> {
@@ -558,6 +594,7 @@ pub async fn embed_texts(
         provider,
         limiter,
         cache,
+        gate,
         settings,
         texts,
         keys: &keys,
@@ -594,6 +631,7 @@ struct Runner<'a> {
     provider: &'a dyn EmbeddingProvider,
     limiter: &'a Limiter,
     cache: &'a dyn EmbeddingCache,
+    gate: &'a dyn RequestGate,
     settings: &'a EmbeddingSettings,
     texts: &'a [String],
     keys: &'a [Option<EmbeddingKey>],
@@ -645,6 +683,20 @@ impl Runner<'_> {
             self.settings.model.clone(),
             estimated_input_tokens,
         );
+        if let Err(status) = self.gate.reserve(estimated_input_tokens) {
+            return Ok(Some((
+                FinalError {
+                    // Nicht einzeln wiederholen ([`retry_individually`]): Das Budget reicht für kleinere Bündel genauso wenig.
+                    error: ProviderError::QuotaExceeded,
+                    message: status.to_string(),
+                    status,
+                    http_status: None,
+                    error_code: None,
+                    provider_request_id: None,
+                },
+                None,
+            )));
+        }
         let provider = self.provider;
         let model = self.settings.model.as_str();
         let dimensions = self.settings.dimensions;
@@ -671,6 +723,7 @@ impl Runner<'_> {
                 let sent = attempts > 0 && self.provider.was_sent(&error);
                 let error = self.provider.finalize(error);
                 if !sent {
+                    self.gate.unsent();
                     return Ok(Some((error, None)));
                 }
                 self.requests.push(EmbeddingRequestLog {
@@ -681,6 +734,7 @@ impl Runner<'_> {
                     estimated_input_tokens,
                     result: Err(error.clone()),
                 });
+                self.gate.sent();
                 return Ok(Some((error, Some(self.requests.len() - 1))));
             }
         };
@@ -697,6 +751,7 @@ impl Runner<'_> {
                 http_status: reply.http_status,
             }),
         });
+        self.gate.sent();
         if reply.vectors.len() != batch.len() {
             return Ok(Some((
                 invalid_output(
