@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 
 mod ai;
 pub use ai::*;
+mod embeddings;
+pub use embeddings::*;
 mod io;
 mod migrate;
 mod prepared;

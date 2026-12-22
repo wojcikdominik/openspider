@@ -982,6 +982,9 @@ impl CrawlConfig {
         for (path, msg) in self.ai.threshold_issues() {
             bad(rep, path, msg);
         }
+        for (path, msg) in self.embeddings.rule_issues() {
+            bad(rep, path, msg);
+        }
         for (path, msg) in self.dataforseo.issues() {
             bad(rep, path, msg);
         }
@@ -1007,6 +1010,18 @@ impl FloatRange {
     }
 }
 pub(crate) const FLOAT_RANGES: &[FloatRange] = &[
+    FloatRange {
+        path: "embeddings.similarity_threshold",
+        min: 0.5,
+        max: 1.0,
+        multiple: None,
+    },
+    FloatRange {
+        path: "embeddings.low_relevance_threshold",
+        min: 0.0,
+        max: 1.0,
+        multiple: None,
+    },
     FloatRange {
         path: "rendering.ajax_timeout_s",
         min: 0.0,
