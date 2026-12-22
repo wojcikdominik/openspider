@@ -8,6 +8,8 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
+use os_ai::catalog::AvailableModel;
+use os_ai::provider::{Capabilities, CapabilitySource, Model};
 use os_ai::tasks::suggest::Element;
 use os_app::pool::CrawlKey;
 use os_app::runtime::sessions::SessionInfo;
@@ -79,6 +81,30 @@ async fn assert_open_requests(
     secrets.set("ai.openai", "sk-TEST-CONCURRENCY");
     secrets.set("ai.anthropic", "sk-ant-TEST-CONCURRENCY");
     let app = App::new(AppConfig::new(&home).with_secrets(secrets)).unwrap();
+    // Der Katalog nennt für Anthropic keine Fähigkeiten; sie kommen wie in der App aus der Live-Modellliste.
+    os_app::commands::ai_settings::live_models(&app).set(
+        "anthropic",
+        vec![AvailableModel {
+            model: Model {
+                provider: "anthropic".into(),
+                id: "claude-haiku-5-5".into(),
+                endpoint: "messages".into(),
+                capabilities: Capabilities {
+                    text: true,
+                    structured_output: true,
+                    vision: true,
+                    embeddings: false,
+                    decisions: false,
+                    batch: false,
+                    prices_via_api: false,
+                    local: false,
+                },
+                capability_source: CapabilitySource::AnthropicModels,
+                reasoning_levels: Vec::new(),
+            },
+            max_output_tokens: None,
+        }],
+    );
     let element = Element::Title;
     os_app::commands::ai_consent::consent_gate(&app)
         .unwrap()
