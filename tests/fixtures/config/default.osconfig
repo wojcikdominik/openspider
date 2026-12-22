@@ -50,6 +50,9 @@ warning_percent = 80
 
 [ai.budget.tasks]
 
+[ai.images]
+include_external = false
+
 [embeddings]
 enabled = false
 similarity_enabled = false
@@ -269,6 +272,8 @@ cookies = false
 meta_robots = true
 x_robots_tag = true
 srcset = false
+social = true
+social_images = true
 
 [extraction.structured_data]
 json_ld = false
@@ -727,3 +732,99 @@ obsolete_mime_types = [
     "text/javascript",
     "application/x-javascript",
 ]
+
+[social]
+image_min_px = 200
+image_recommended_width = 1200
+image_recommended_height = 630
+image_max_bytes = 5242880
+
+[link_metrics]
+
+[dataforseo]
+sandbox = false
+
+[dataforseo.market]
+
+[dataforseo.send]
+query_strings = "skip"
+allowed_params = []
+allow_operators = false
+
+[dataforseo.tasks]
+max_wait_minutes = 60
+
+[dataforseo.cache]
+labs_max_age_days = 30
+backlinks_max_age_days = 7
+serp_max_age_days = 1
+llm_max_age_days = 30
+reuse_from = "previous"
+
+[dataforseo.labs]
+enabled = false
+strategy = "auto"
+domain_max_keywords = 100000
+limit = 100
+ignore_synonyms = false
+ai_overview_references = false
+lost_keywords = false
+clickstream = false
+bulk_prefilter = true
+relevant_pages = false
+relevant_pages_max = 1000
+crawl_new_urls = false
+
+[dataforseo.labs.scope]
+include_non_indexable = false
+include_non_200 = false
+max_urls = 10000
+
+[dataforseo.backlinks]
+enabled = false
+levels = ["url"]
+rank_scale = "one_hundred"
+exclude_internal = true
+include_indirect = true
+new_lost = false
+new_lost_days = 30
+lost_min = 5
+lost_more_than_gained = true
+
+[dataforseo.backlinks.scope]
+include_non_indexable = false
+include_non_200 = false
+max_urls = 10000
+
+[dataforseo.serp]
+enabled = false
+device = "desktop"
+depth = 20
+async_ai_overview = true
+mode = "auto"
+keywords_per_page = 1
+ai_mode = false
+
+[dataforseo.serp.scope]
+include_non_indexable = false
+include_non_200 = false
+max_urls = 10000
+
+[dataforseo.llm]
+enabled = false
+domain_metrics = true
+sources_only = false
+page_mentions = false
+max_pages = 1000
+co_cited_pages = false
+keyword_analysis = false
+keyword_source = "labs"
+top_n = 20
+results_per_keyword = 10
+competitors = []
+history = false
+
+[dataforseo.llm.scope]
+include_non_indexable = false
+include_non_200 = false
+max_urls = 10000
