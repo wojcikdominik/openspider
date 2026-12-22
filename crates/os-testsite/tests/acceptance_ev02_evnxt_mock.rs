@@ -369,10 +369,14 @@ async fn parts_come_in_any_order_and_are_checked() {
         .await
         .error(422, "part_checksum_mismatch");
     let e = m.part(&id, 1, "de", SHA_DE).await;
-    assert_eq!(e.error(422, "validation_failed")["expected_bytes"], 3);
+    let fields = e.error(422, "validation_failed");
+    assert_eq!(
+        (&fields["part"], &fields["expected_bytes"]),
+        (&json!("size"), &json!(3))
+    );
     for n in [0, 4] {
         let e = m.part(&id, n, "abc", SHA_ABC).await;
-        assert!(e.error(422, "validation_failed")["expected_bytes"].is_u64());
+        assert_eq!(e.error(422, "validation_failed"), &json!({"part": "range"}));
     }
     let d = m.part(&id, 3, "de", SHA_DE).await;
     assert_eq!(d.data()["confirmed_parts"], json!([3]));
