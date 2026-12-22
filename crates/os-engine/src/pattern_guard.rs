@@ -1,4 +1,5 @@
-//! Musterdeckel (CRAWL-152): nimmt je Musterschlüssel höchstens `limits.max_urls_per_pattern` URLs auf.
+//! Musterdeckel (CRAWL-152): nimmt je Musterschlüssel höchstens `limits.max_urls_per_pattern` URLs auf. Vor ihm entscheidet
+//! der Fallenwächter ([`crate::trap_guard`], CRAWL-153), der hier eingehängt ist.
 //!
 //! [`PatternGuard`] hängt an der Einhängestelle der Aufnahme ([`crate::frontier::Core`], `intake`), arbeitet also unter der
 //! Sperre des Kernzustands und sieht nur URLs, die alle anderen Prüfungen bestanden haben.
@@ -28,13 +29,14 @@ use os_url::{PatternKey, PatternKeyer, RuleWarning};
 use crate::error::EngineError;
 use crate::frontier::{Cand, Core, FoundVia, IdentityHasher, IntakeReject, Purpose};
 use crate::queue::IdSet;
+use crate::trap_guard::{PageHash, Tracked, TrapGuard};
 
 /// Hash eines Musterschlüssels (Schlüssel und unabhängiger Fingerabdruck wie im Seen-Set, 96 Bit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PatternId([u32; 3]);
+pub(crate) struct PatternId([u32; 3]);
 
 impl PatternId {
-    fn of(text: &str) -> Self {
+    pub(crate) fn of(text: &str) -> Self {
         let (key, fp) = crate::seen::default_key_fp(text);
         PatternId([(key >> 32) as u32, key as u32, fp])
     }
@@ -46,7 +48,12 @@ impl Hash for PatternId {
     }
 }
 
-type PatternMap<V> = HashMap<PatternId, V, BuildHasherDefault<IdentityHasher>>;
+pub(crate) type PatternMap<V> = HashMap<PatternId, V, BuildHasherDefault<IdentityHasher>>;
+
+/// Belegte Bytes einer Hashtabelle samt Steuerbyte je Platz; `capacity` nennt nur 7/8 der Plätze.
+pub(crate) fn table_bytes(capacity: usize, entry: usize) -> usize {
+    capacity.div_ceil(7) * 8 * (entry + 1)
+}
 
 /// Wie der Deckel einen Kandidaten behandelt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,20 +66,24 @@ enum Way {
     Capped,
 }
 
-/// Zustand des Musterdeckels.
+/// Zustand des Musterdeckels samt Fallenwächter.
 pub(crate) struct PatternGuard {
-    /// Deckel; 0 = aus, dann hält der Wächter nur früher abgewiesene URLs fern.
+    /// Deckel; 0 = aus. Ist auch der Fallenwächter aus, bleiben nur früher abgewiesene URLs fern.
     cap: u64,
+    /// Fallenwächter (CRAWL-153); `None` = aus.
+    trap: Option<TrapGuard>,
     keyer: PatternKeyer,
     exempt_sitemap_urls: bool,
     counter_names: Vec<String>,
     clock: Arc<dyn Clock>,
-    /// Aufgenommene URLs je verfolgtem Muster.
+    /// Aufgenommene URLs je verfolgtem Muster (für den Deckel und das Signal `content`).
     admitted: PatternMap<u32>,
-    /// Muster mit Beleg und ihre Beispieladressen.
+    /// Muster mit Beleg `cap` und ihre Beispieladressen.
     evidence: PatternMap<Vec<String>>,
-    /// Abgewiesene, noch nicht nachgeholte URLs.
+    /// Am Deckel abgewiesene, noch nicht nachgeholte URLs.
     rejected: IdSet,
+    /// Vom Fallenwächter abgewiesene, noch nicht nachgeholte URLs.
+    trapped: IdSet,
 }
 
 impl PatternGuard {
@@ -80,6 +91,7 @@ impl PatternGuard {
         let l = &cfg.limits;
         Ok(PatternGuard {
             cap: l.max_urls_per_pattern,
+            trap: TrapGuard::new(cfg, &clock),
             keyer: PatternKeyer::new(&l.pattern_rules, l.pattern_id_min_length)
                 .map_err(|e| EngineError::Invalid(format!("limits.pattern_rules: {e}")))?,
             exempt_sitemap_urls: l.pattern_exempt_sitemap_urls,
@@ -88,7 +100,18 @@ impl PatternGuard {
             admitted: PatternMap::default(),
             evidence: PatternMap::default(),
             rejected: IdSet::default(),
+            trapped: IdSet::default(),
         })
+    }
+
+    /// Deckel oder Fallenwächter sind eingeschaltet.
+    fn is_active(&self) -> bool {
+        self.cap > 0 || self.trap.is_some()
+    }
+
+    /// Der Zählerstand je Muster wird gebraucht.
+    fn counts_patterns(&self) -> bool {
+        self.cap > 0 || self.trap.as_ref().is_some_and(TrapGuard::counts_patterns)
     }
 
     fn way(&self, c: &Cand<'_>) -> Way {
@@ -132,44 +155,111 @@ impl PatternGuard {
             return None;
         }
         let way = self.way(c);
+        let mut capped_before = false;
         if known {
             if way != Way::Capped {
                 self.rejected.clear(id.0);
+                self.trapped.clear(id.0);
+            } else if self.trapped.get(id.0) {
+                return Some(repeat(NotCrawledReason::TrapGuard));
             } else if self.rejected.get(id.0) {
-                return Some(reject(None));
+                if self.trap.is_none() {
+                    return Some(repeat(NotCrawledReason::PatternCap));
+                }
+                // Der Fallenwächter prüft vor dem Deckel: Greift er inzwischen, gilt sein Grund (Klärung 7 zu S4/S5).
+                capped_before = true;
             }
         }
         let redirected_resource = way == Way::Ignored && matches!(c.via, FoundVia::Redirect { .. });
         let flagged = known || redirected_resource;
-        if self.cap == 0 || (way == Way::Ignored && !flagged) {
+        if !self.is_active() || (way == Way::Ignored && !flagged) {
             return None;
         }
-        let key = self.keyer.key(&c.norm.url, &c.norm.encoded);
-        if !key.tracked {
+        let key = self
+            .counts_patterns()
+            .then(|| self.keyer.key(&c.norm.url, &c.norm.encoded))
+            .filter(|key| key.tracked);
+        if way == Way::Ignored {
+            // Ob die URL etwas zählen würde, ist hier gleich: Sie tut es nicht.
+            if key.is_some() || self.trap.is_some() {
+                push_slot(id, false, batch);
+            }
             return None;
         }
-        if way != Way::Ignored {
-            let pattern = PatternId::of(&key.text);
-            let admitted = self.admitted.entry(pattern).or_insert(0);
-            if way == Way::Capped && u64::from(*admitted) >= self.cap {
-                let admitted = *admitted;
+        let pattern = key.as_ref().map(|key| PatternId::of(&key.text));
+        let admitted = pattern.map_or(0, |p| self.admitted.get(&p).copied().unwrap_or(0));
+        let tracked = |admitted: u32| {
+            key.as_ref().zip(pattern).map(|(key, pattern)| Tracked {
+                pattern,
+                key,
+                admitted,
+            })
+        };
+        let finding = self
+            .trap
+            .as_mut()
+            .map(|trap| trap.inspect(&c.norm.url, &self.keyer));
+        if let (Way::Capped, Some(trap), Some(finding)) = (way, &mut self.trap, &finding) {
+            let tracked = tracked(admitted);
+            if let Some(signal) = trap.rejects(finding, tracked) {
+                let text = trap.reject(signal, finding, tracked, &c.norm.display, batch);
+                self.rejected.clear(id.0);
+                self.trapped.set(id.0);
+                return Some(IntakeReject {
+                    evidence: Some((signal, text)),
+                    ..repeat(NotCrawledReason::TrapGuard)
+                });
+            }
+        }
+        if capped_before {
+            return Some(repeat(NotCrawledReason::PatternCap));
+        }
+        if let (Some(pattern), Some(key)) = (pattern, &key) {
+            if self.cap > 0 && way == Way::Capped && u64::from(admitted) >= self.cap {
                 self.rejected.set(id.0);
-                self.record(pattern, &key, admitted, Some(&c.norm.display), batch);
-                return Some(reject(Some((TrapSignal::Cap, key.text))));
+                self.record(pattern, key, admitted, Some(&c.norm.display), batch);
+                return Some(IntakeReject {
+                    evidence: Some((TrapSignal::Cap, key.text.clone())),
+                    ..repeat(NotCrawledReason::PatternCap)
+                });
             }
-            *admitted = admitted.saturating_add(1);
-            let admitted = *admitted;
+            let admitted = admitted.saturating_add(1);
+            self.admitted.insert(pattern, admitted);
             if self.evidence.contains_key(&pattern) {
-                self.record(pattern, &key, admitted, None, batch);
+                self.record(pattern, key, admitted, None, batch);
             }
         }
-        if flagged {
-            let slot = if way == Way::Ignored { "0" } else { "1" };
-            batch
-                .url_flags
-                .push((id, FLAG_PATTERN_SLOT.to_string(), Some(slot.to_string())));
+        if let (Some(trap), Some(finding)) = (&mut self.trap, &finding) {
+            trap.admit(id, finding, tracked(admitted.saturating_add(1)), batch);
+        }
+        let counted = key.is_some() || finding.is_some_and(|f| f.counts());
+        if flagged && counted {
+            push_slot(id, true, batch);
         }
         None
+    }
+
+    /// Meldet eine abgerufene Seite für das Signal `content` (siehe [`crate::trap_guard::content_page`]), bevor ihre Links
+    /// entdeckt werden; ein neuer Beleg gehört in denselben Batch wie die danach gefundenen URLs.
+    pub(crate) fn page_fetched(
+        &mut self,
+        id: UrlId,
+        url: &url::Url,
+        encoded: &str,
+        hash: PageHash,
+        batch: &mut WriteBatch,
+    ) {
+        let Some(trap) = self.trap.as_mut().filter(|trap| trap.is_member(id)) else {
+            return;
+        };
+        let key = self.keyer.key(url, encoded);
+        let pattern = PatternId::of(&key.text);
+        let tracked = Tracked {
+            pattern,
+            key: &key,
+            admitted: self.admitted.get(&pattern).copied().unwrap_or(0),
+        };
+        trap.page_fetched(tracked, hash, batch);
     }
 
     /// Schreibt den Beleg eines Musters mit seinem jetzigen Stand; `rejected` ist die Adresse einer neu abgewiesenen URL.
@@ -217,9 +307,9 @@ impl PatternGuard {
         }
     }
 
-    /// Der Deckel hat die URL abgewiesen, und sie ist noch nicht nachgeholt.
+    /// Deckel oder Fallenwächter haben die URL abgewiesen, und sie ist noch nicht nachgeholt.
     pub(crate) fn is_rejected(&self, id: UrlId) -> bool {
-        self.rejected.get(id.0)
+        self.rejected.get(id.0) || self.trapped.get(id.0)
     }
 
     /// Vorrangregeln, deren Abgleich zu aufwendig war.
@@ -229,43 +319,57 @@ impl PatternGuard {
 
     /// Verfolgte Muster und geschätzte Bytes (Diagnose, CRAWL-124).
     pub(crate) fn memory(&self) -> (u64, u64) {
-        // Belegte Plätze einer Hashtabelle samt Steuerbyte; `capacity` nennt nur 7/8 davon.
-        let table = |capacity: usize, entry: usize| capacity.div_ceil(7) * 8 * (entry + 1);
         // Ein Beispiel ist eine Adresse: grob ihr Verwaltungskopf plus 64 Byte Text.
         let examples: usize = self.evidence.len() * TrapEvidenceWrite::MAX_EXAMPLES * 88;
-        let bytes = table(
+        let bytes = table_bytes(
             self.admitted.capacity(),
             std::mem::size_of::<(PatternId, u32)>(),
-        ) + table(
+        ) + table_bytes(
             self.evidence.capacity(),
             std::mem::size_of::<(PatternId, Vec<String>)>(),
         ) + examples
-            + self.rejected.bytes();
-        (self.admitted.len() as u64, bytes as u64)
+            + self.rejected.bytes()
+            + self.trapped.bytes();
+        let (entries, trap_bytes) = self.trap.as_ref().map_or((0, 0), TrapGuard::memory);
+        (
+            self.admitted.len() as u64 + entries,
+            bytes as u64 + trap_bytes,
+        )
     }
 }
 
-fn reject(evidence: Option<(TrapSignal, String)>) -> IntakeReject {
+/// Abweisung einer URL, die mit diesem Grund schon in der Datei steht.
+fn repeat(reason: NotCrawledReason) -> IntakeReject {
     IntakeReject {
-        reason: NotCrawledReason::PatternCap,
+        reason,
         in_tables: false,
-        evidence,
+        evidence: None,
     }
 }
 
-/// Schaltet den Musterdeckel für einen neuen Crawl ein, bevor die erste URL aufgenommen wird.
+/// Hält für das Fortsetzen fest, ob die URL einen Platz belegt.
+fn push_slot(id: UrlId, taken: bool, batch: &mut WriteBatch) {
+    let slot = if taken { "1" } else { "0" };
+    batch
+        .url_flags
+        .push((id, FLAG_PATTERN_SLOT.to_string(), Some(slot.to_string())));
+}
+
+/// Schaltet Musterdeckel und Fallenwächter für einen neuen Crawl ein, bevor die erste URL aufgenommen wird.
 pub(crate) fn initialize(
     core: &mut Core,
     cfg: &CrawlConfig,
     clock: Arc<dyn Clock>,
 ) -> Result<(), EngineError> {
-    if cfg.limits.max_urls_per_pattern > 0 {
-        core.pattern_guard = Some(Box::new(PatternGuard::new(cfg, clock)?));
+    if cfg.limits.max_urls_per_pattern > 0 || cfg.trap_guard.enabled {
+        let guard = PatternGuard::new(cfg, clock)?;
+        // Mit `level` allein gibt es beim Crawlen nichts zu prüfen.
+        core.pattern_guard = guard.is_active().then(|| Box::new(guard));
     }
     Ok(())
 }
 
-fn db<T, E: Into<StoreError>>(r: Result<T, E>) -> Result<T, EngineError> {
+pub(crate) fn db<T, E: Into<StoreError>>(r: Result<T, E>) -> Result<T, EngineError> {
     r.map_err(|e| EngineError::Store(e.into()))
 }
 
@@ -278,51 +382,129 @@ macro_rules! each_row {
     }};
 }
 
-/// Baut den Musterdeckel eines begonnenen Crawls aus der Datei auf. Zählerstände entstehen mit den jetzigen Einstellungen;
-/// abgewiesene URLs bleiben abgewiesen, auch wenn der Deckel inzwischen höher oder aus ist.
+/// Baut Musterdeckel und Fallenwächter eines begonnenen Crawls aus der Datei auf. Zählerstände entstehen mit den jetzigen
+/// Einstellungen; abgewiesene URLs bleiben abgewiesen, auch wenn eine Grenze inzwischen höher oder aus ist.
 pub(crate) fn restore(
     core: &mut Core,
     file: &CrawlFile,
     cfg: &CrawlConfig,
     clock: Arc<dyn Clock>,
 ) -> Result<(), EngineError> {
-    let mut evidence: Vec<(String, String)> = Vec::new();
+    let mut evidence: Vec<(TrapSignal, String, Vec<String>, String)> = Vec::new();
     each_row!(
         file,
-        "SELECT pattern, examples FROM trap_evidence WHERE signal = 'cap'",
+        "SELECT signal, pattern, examples, detail FROM trap_evidence WHERE signal <> 'level'",
         |r| {
-            evidence.push((db(r.get(0))?, db(r.get(1))?));
+            let (signal, examples): (String, String) = (db(r.get(0))?, db(r.get(2))?);
+            let Ok(signal) = signal.parse() else {
+                continue;
+            };
+            let examples = serde_json::from_str(&examples).unwrap_or_default();
+            evidence.push((signal, db(r.get(1))?, examples, db(r.get(3))?));
         }
     );
-    if cfg.limits.max_urls_per_pattern == 0 && evidence.is_empty() {
+    if cfg.limits.max_urls_per_pattern == 0 && !cfg.trap_guard.enabled && evidence.is_empty() {
         return Ok(());
     }
     let mut guard = PatternGuard::new(cfg, clock)?;
+    if !guard.is_active() && evidence.is_empty() {
+        return Ok(());
+    }
     if !evidence.is_empty() {
         each_row!(
             file,
-            "SELECT id FROM urls WHERE state = 'discovered' AND not_crawled_reason = 'pattern_cap'",
+            "SELECT id, not_crawled_reason = 'trap_guard' FROM urls \
+             WHERE state = 'discovered' AND not_crawled_reason IN ('pattern_cap', 'trap_guard')",
             |r| {
-                guard.rejected.set(db(r.get(0))?);
+                let id = db(r.get(0))?;
+                if db(r.get(1))? {
+                    guard.trapped.set(id);
+                } else {
+                    guard.rejected.set(id);
+                }
             }
         );
     }
-    if guard.cap > 0 {
-        for (pattern, examples) in evidence {
-            let examples = serde_json::from_str(&examples).unwrap_or_default();
+    for (signal, pattern, examples, detail) in evidence {
+        if signal != TrapSignal::Cap {
+            if let Some(trap) = &mut guard.trap {
+                trap.restore_evidence(signal, &pattern, examples, &detail);
+            }
+        } else if guard.cap > 0 {
             guard.evidence.insert(PatternId::of(&pattern), examples);
         }
-        restore_admitted(&mut guard, file, cfg)?;
+    }
+    if guard.is_active() {
+        // Eine URL, die beim Aufnehmen schon bekannt war, trägt eine ältere Kennung: Sie kommt nach allen anderen, damit der
+        // Wächter nach der Pause nie mehr aufnimmt als ohne sie.
+        let mut late: Vec<UrlRow> = Vec::new();
+        each_url(file, cfg, |row| {
+            if row.admitted_late && guard.trap.is_some() {
+                late.push(row);
+            } else {
+                guard.replay(&row);
+            }
+        })?;
+        for row in &late {
+            guard.replay(row);
+        }
     }
     core.pattern_guard = Some(Box::new(guard));
     Ok(())
 }
 
-/// Zählt die aufgenommenen URLs je Muster: interne Zeilen, die warten oder abgerufen sind und einen Platz belegen.
-fn restore_admitted(
-    guard: &mut PatternGuard,
+impl PatternGuard {
+    /// Vollzieht eine URL aus der Datei nach.
+    fn replay(&mut self, row: &UrlRow) {
+        let pattern = self
+            .counts_patterns()
+            .then(|| self.keyer.key(&row.url, &row.encoded))
+            .filter(|key| key.tracked)
+            .map(|key| PatternId::of(&key.text));
+        if let Some(pattern) = pattern.filter(|_| row.counted) {
+            let n = self.admitted.entry(pattern).or_insert(0);
+            *n = n.saturating_add(1);
+        }
+        if let Some(trap) = &mut self.trap {
+            trap.replay(row, pattern, &self.keyer);
+        }
+    }
+}
+
+/// Eine interne URL aus der Crawl-Datei: aufgenommen (wartet oder ist abgerufen) oder an Deckel oder Wächter abgewiesen.
+pub(crate) struct UrlRow {
+    pub id: i64,
+    pub url: url::Url,
+    /// URL Encoded Address.
+    pub encoded: String,
+    /// Adresse in Anzeigeform.
+    pub address: String,
+    /// Aufgenommen, und die URL belegt einen Platz ihres Musters.
+    pub counted: bool,
+    /// Die URL war schon bekannt, als sie aufgenommen wurde.
+    pub admitted_late: bool,
+    /// Statuscode; 0 ohne Antwort oder Abruf.
+    pub status: u16,
+    /// Antwort der Kategorie HTML.
+    pub html: bool,
+    pub hash: Option<String>,
+    depth: Option<u32>,
+}
+
+impl UrlRow {
+    /// Crawl-Tiefe einer abgerufenen internen HTML-Seite; Weiterleitungen sind keine (gleiche Zählweise wie CRAWL-155).
+    pub(crate) fn page_depth(&self) -> Option<u32> {
+        let page = self.counted && self.html && self.status != 0 && self.status / 100 != 3;
+        self.depth.filter(|_| page)
+    }
+}
+
+/// Führt `visit` für jede URL aus, die Deckel und Wächter beim Crawlen gesehen haben, in der Reihenfolge ihrer Kennungen.
+/// Zeilen mit Fragment ohne eigenen Abruf stehen für ihre Basis und fehlen.
+pub(crate) fn each_url(
     file: &CrawlFile,
     cfg: &CrawlConfig,
+    mut visit: impl FnMut(UrlRow),
 ) -> Result<(), EngineError> {
     let meta = file.meta()?;
     // Ausdrücklich festgehaltene Fälle.
@@ -341,6 +523,14 @@ fn restore_admitted(
         "SELECT url_id FROM sitemaps WHERE url_id IS NOT NULL",
         |r| {
             sitemaps.insert(db(r.get(0))?);
+        }
+    );
+    let mut fragments = IdSet::default();
+    each_row!(
+        file,
+        "SELECT url_id FROM url_ext WHERE key = 'crawl.fragment_base'",
+        |r| {
+            fragments.set(db(r.get(0))?);
         }
     );
     // Ist der Crawl auf den Startordner beschränkt, sind eigene URLs außerhalb externe Prüfungen (Klärung 1 zu S4/S5).
@@ -386,31 +576,49 @@ fn restore_admitted(
     );
     each_row!(
         file,
-        "SELECT id, url, discovered_via FROM urls WHERE is_internal = 1 AND state IN ('queued', 'done')",
+        "SELECT id, url, discovered_via, state = 'discovered', address, COALESCE(status_code, 0), \
+                content_class = 'HTML', hash_md5, crawl_depth FROM urls \
+          WHERE is_internal = 1 AND (state IN ('queued', 'done') \
+             OR (state = 'discovered' AND not_crawled_reason IN ('pattern_cap', 'trap_guard'))) \
+          ORDER BY id",
         |r| {
             let id: i64 = db(r.get(0))?;
-            let address: String = db(r.get(1))?;
+            let encoded: String = db(r.get(1))?;
             let via: String = db(r.get(2))?;
-            let Ok(url) = url::Url::parse(&address) else {
+            let rejected: bool = db(r.get(3))?;
+            let Ok(url) = url::Url::parse(&encoded) else {
                 continue;
             };
-            let counted = slots.get(&id).copied().unwrap_or_else(|| {
-                via != "robots_txt"
-                    // Von Hand hinzugefügt: derselbe gespeicherte Fundweg wie eine Listen-URL.
-                    && (via != "list_input" || meta.mode == CrawlMode::List)
-                    && !sitemaps.contains(&id)
-                    && !resources.get(id)
-                    && (anywhere.get(id)
-                        || folder.as_ref().is_none_or(|f| url.path().starts_with(f)))
-            });
-            if !counted {
+            if fragments.get(id) {
                 continue;
             }
-            let key = guard.keyer.key(&url, &address);
-            if key.tracked {
-                let n = guard.admitted.entry(PatternId::of(&key.text)).or_insert(0);
-                *n = n.saturating_add(1);
+            let slot = slots.get(&id).copied();
+            let counted = !rejected
+                && slot.unwrap_or_else(|| {
+                    via != "robots_txt"
+                        // Von Hand hinzugefügt: derselbe gespeicherte Fundweg wie eine Listen-URL.
+                        && (via != "list_input" || meta.mode == CrawlMode::List)
+                        && !sitemaps.contains(&id)
+                        && !resources.get(id)
+                        && (anywhere.get(id)
+                            || folder.as_ref().is_none_or(|f| url.path().starts_with(f)))
+                });
+            // Ressourcen, externe Prüfungen und von Hand hinzugefügte URLs haben kein Muster.
+            if !counted && !rejected {
+                continue;
             }
+            visit(UrlRow {
+                id,
+                url,
+                encoded,
+                address: db(r.get(4))?,
+                counted,
+                admitted_late: slot == Some(true),
+                status: db(r.get(5))?,
+                html: db(r.get(6))?,
+                hash: db(r.get(7))?,
+                depth: db(r.get(8))?,
+            });
         }
     );
     Ok(())
