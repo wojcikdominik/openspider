@@ -136,7 +136,7 @@ fn prepare_recrawl(
             let depth: Option<i64> = db(row.get(1))?;
             let internal: i64 = db(row.get(2))?;
             let class: String = db(row.get(3))?;
-            let purpose = if internal == 0 {
+            let purpose = if internal == 0 || restored.own_checks.ids.get(id.0) {
                 Purpose::External
             } else if matches!(class.as_str(), "HTML" | "Unknown" | "PDF" | "XML" | "Other") {
                 Purpose::Page

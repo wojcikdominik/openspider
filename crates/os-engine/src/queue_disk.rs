@@ -99,12 +99,28 @@ pub(crate) fn count_rows(file: &CrawlFile) -> Result<u64, String> {
 // -------------------------------------------------------------------------------------------------------
 // Fortsetzen
 
+/// Ziele von Verweisen mit Ressourcen-Linktyp: ein sequenzieller Lauf über `links`, ohne Index (K-74).
+pub(crate) fn resource_targets(file: &CrawlFile) -> Result<IdSet, os_store::StoreError> {
+    let mut resources = IdSet::default();
+    let mut stmt = file.conn().prepare(
+        "SELECT target_id FROM links \
+         WHERE link_type IN ('Image', 'CSS', 'JavaScript', 'Media', 'Iframe', 'Other') \
+         AND target_id IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        resources.set(row.get(0)?);
+    }
+    Ok(resources)
+}
+
 /// Baut die Warteschlange beim Fortsetzen (CRAWL-126): Bei einer großen Warteschlange nur das Fenster (die `window`
 /// Einträge mit den kleinsten Schlüsseln) plus alle nicht auslagerbaren Einträge im RAM, vom Rest nur die Kennungen
 /// in einer Bitmenge (K-78 b). Eine kleine Warteschlange liegt ganz im RAM wie bisher.
 ///
 /// `redirect_targets` = Kennungen der Weiterleitungsziele (ihre `hops` liefert `hops_of`); sie werden nie
-/// ausgelagert.
+/// ausgelagert. `own_checks` = externe Prüfungen auf dem eigenen Host ([`crate::external_checks`]); sie gehen der
+/// Ressourcen-Erkennung vor.
 ///
 /// Die Ressourcen-Erkennung braucht keinen Index auf `links.target_id` (K-74): ein einziger sequenzieller Lauf über
 /// `links`, der nur Zeilen mit Ressourcen-Linktyp betrachtet und deren Ziele in einer Bitmenge merkt.
@@ -113,6 +129,7 @@ pub(crate) fn load_queue(
     core: &mut Core,
     redirect_targets: &HashSet<i64>,
     hops_of: &dyn Fn(i64) -> u32,
+    own_checks: &IdSet,
     window: usize,
 ) -> Result<(), String> {
     let conn = file.conn();
@@ -121,28 +138,9 @@ pub(crate) fn load_queue(
         return Ok(());
     }
     // 1. Ressourcen (ein sequenzieller Lauf über `links`)
-    let mut resources = IdSet::default();
-    {
-        let mut stmt = conn
-            .prepare(
-                "SELECT target_id FROM links \
-                 WHERE link_type IN ('Image', 'CSS', 'JavaScript', 'Media', 'Iframe', 'Other') \
-                 AND target_id IS NOT NULL",
-            )
-            .map_err(sql_err)?;
-        let mut rows = stmt.query([]).map_err(sql_err)?;
-        while let Some(row) = rows.next().map_err(sql_err)? {
-            resources.set(row.get::<_, i64>(0).map_err(sql_err)?);
-        }
-    }
+    let resources = resource_targets(file).map_err(sql_err)?;
     let purpose_of = |row: &DiskRow| {
-        if !row.internal {
-            Purpose::External
-        } else if resources.get(row.id) {
-            Purpose::Resource
-        } else {
-            Purpose::Page
-        }
+        crate::queue::purpose_of(row.internal, own_checks.get(row.id), resources.get(row.id))
     };
     let item_of = |row: DiskRow, purpose: Purpose| QueueItem {
         id: UrlId(row.id),
@@ -207,6 +205,9 @@ pub(crate) fn load_queue(
             disk.set(id);
             if resources.get(id) {
                 core.frontier.mark_resource(id);
+            }
+            if own_checks.get(id) {
+                core.frontier.mark_external(id);
             }
         }
     }

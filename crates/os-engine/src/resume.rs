@@ -10,7 +10,8 @@
 //!   Warteschlange wird nicht ganz geladen: Nur das RAM-Fenster (die kleinsten Schlüssel,
 //!   [`crate::queue::QUEUE_WINDOW`]) und die nicht auslagerbaren Einträge kommen ins RAM, der Rest bleibt in der
 //!   Tabelle und wird beim Crawlen nachgeladen (K-78 b). Zweck (Seite/Ressource/extern) und Weiterleitungszähler
-//!   stehen nicht in der Warteschlange; sie werden aus den eingehenden Links (Ressourcen-Linktypen, **ein**
+//!   stehen nicht in der Warteschlange; sie werden aus den Flaggen der externen Prüfungen auf dem eigenen Host
+//!   ([`crate::external_checks`]), den eingehenden Links (Ressourcen-Linktypen, **ein**
 //!   sequenzieller Lauf über `links`, ohne den Index `links_target`, K-74) bzw. den abgerufenen Weiterleitungen
 //!   abgeleitet.
 //! * **Zähler:** Kennungen und `seq` aus den Metadaten bzw. den größten Werten der Tabellen; „gecrawlt“ und
@@ -149,6 +150,8 @@ pub(crate) struct Restored {
     /// URL, an der der Crawl-Bereich hängt: die Start-URL, im Listenmodus die erste gültige Listen-URL bzw.
     /// Sitemap-Adresse.
     pub anchor: Option<String>,
+    /// Externe Prüfungen auf dem eigenen Host (CRAWL-010).
+    pub own_checks: crate::external_checks::OwnHostChecks,
     /// Adressen von Sitemap-Dateien der Liste (`list_input.outcome = sitemap`).
     pub list_sitemaps: Vec<String>,
 }
@@ -316,10 +319,14 @@ pub(crate) fn restore(
     ))?;
     core.next_seq = core.next_seq.max(discovery_seq.saturating_add(1));
 
+    let own_checks = crate::external_checks::load(file, cfg, mode)?;
+    // Auch für URLs, die ohne laufende Engine hinzukommen (CRAWL-131); der Lauf setzt denselben Wert.
+    core.folder_policy = own_checks.folder.clone().map(|folder| (folder, true));
+
     if load_queue {
         core.frontier
             .enable_spill(crate::queue::queue_window(), file.path().to_path_buf());
-        load_queue_into(file, &mut core, &redirect_edges)?;
+        load_queue_into(file, &mut core, &redirect_edges, &own_checks.ids)?;
     }
 
     // robots.txt
@@ -423,6 +430,7 @@ pub(crate) fn restore(
         primed,
         list_hosts,
         anchor,
+        own_checks,
         list_sitemaps,
     })
 }
@@ -433,6 +441,7 @@ fn load_queue_into(
     file: &CrawlFile,
     core: &mut Core,
     redirect_edges: &[(i64, i64)],
+    own_checks: &crate::queue::IdSet,
 ) -> Result<(), EngineError> {
     // Weiterleitungsketten: Quelle je Ziel
     let mut source_of: HashMap<i64, i64> = HashMap::new();
@@ -452,6 +461,13 @@ fn load_queue_into(
         hops
     };
     let targets: HashSet<i64> = source_of.keys().copied().collect();
-    crate::queue_disk::load_queue(file, core, &targets, &hops_of, crate::queue::queue_window())
-        .map_err(EngineError::Join)
+    crate::queue_disk::load_queue(
+        file,
+        core,
+        &targets,
+        &hops_of,
+        own_checks,
+        crate::queue::queue_window(),
+    )
+    .map_err(EngineError::Join)
 }

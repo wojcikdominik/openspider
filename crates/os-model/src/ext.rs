@@ -173,6 +173,10 @@ pub const FLAG_TRAP_EVIDENCE: &str = "trap_evidence";
 /// URL-Flag einer Ressource, die eine Ressourcengrenze nicht aufgenommen hat (Grund `resource_limit`, CRAWL-157): Wert
 /// ist der Typ ([`crate::ResourceKind`]).
 pub const FLAG_RESOURCE_LIMIT: &str = "resource_limit";
+/// URL-Flag einer externen Prüfung auf dem eigenen Host: im Unterordner-Modus eine URL außerhalb des Startordners
+/// (CRAWL-010, Klärung 1 zu S4/S5). Die Zeile ist intern (`is_internal = 1`), die URL wird aber nur geprüft, nie
+/// ausgewertet. Gesetzt beim Einreihen, ohne Wert.
+pub const FLAG_EXTERNAL_CHECK: &str = "external_check";
 /// Abrufbezogene Namensräume werden beim Neuabruf ersetzt; Analyse/API-Fakten bleiben erhalten.
 pub fn is_fetch_scoped(namespace: &str) -> bool {
     matches!(

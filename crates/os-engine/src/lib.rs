@@ -16,6 +16,7 @@ pub mod decide;
 pub mod diag;
 pub mod disk_guard;
 pub mod error;
+pub(crate) mod external_checks;
 pub mod frontier;
 pub mod lifecycle;
 pub mod list_input;

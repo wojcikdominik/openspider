@@ -22,8 +22,8 @@
 //! * **Was nicht ausgelagert wird:** Einträge, deren Zusatzfelder sich nicht aus der Datei ergeben:
 //!   Weiterleitungsziele (`hops > 0`), Einträge einer eigenen Cookie-Sitzung, „Neu crawlen“ (`replace`), Einträge
 //!   mit ungewöhnlichem Schlüssel (Priorität 0 ohne Tiefe, Priorität 1 mit Tiefe) und Kennungen jenseits von
-//!   [`MAX_SPILL_ID`]. Der Zweck (Seite, Ressource, extern) ergibt sich aus `urls.is_internal` und einer Bitmenge der
-//!   Ressourcen-Kennungen.
+//!   [`MAX_SPILL_ID`]. Der Zweck (Seite, Ressource, extern) ergibt sich aus `urls.is_internal` und je einer
+//!   Bitmenge der Ressourcen und der externen Prüfungen auf dem eigenen Host (CRAWL-010).
 //! * **Kürzerer Weg (`improve`):** Ein ausgelagerter Eintrag, dessen URL über einen kürzeren Weg erneut gefunden
 //!   wird, bekommt einen neuen Schlüssel; der Aufrufer schreibt wie bisher einen neuen `QueueOp::Push` (die Zeile in
 //!   `queue` wird ersetzt). Fällt der neue Schlüssel in das Fenster (oder läuft gerade ein Auftrag), kommt der Eintrag
@@ -247,6 +247,9 @@ struct Spill {
     disk: IdSet,
     /// Kennungen, deren Zweck `Resource` ist (für ausgelagerte Einträge).
     resource: IdSet,
+    /// Kennungen mit Zweck `External`. Nötig für URLs des eigenen Hosts außerhalb des Startordners: Sie stehen in der
+    /// Datei als intern (CRAWL-010).
+    external: IdSet,
     /// Grenze der startbaren RAM-Einträge; gilt, solange `disk` nicht leer ist.
     floor: Key,
     /// Ungefähre Zahl der RAM-Einträge mit Schlüssel `<= floor` (Auslöser für das vorausschauende Nachladen).
@@ -305,8 +308,8 @@ fn spillable_item(item: &QueueItem) -> bool {
         && normal_shape(item)
 }
 
-fn purpose_of(internal: bool, resource: bool) -> Purpose {
-    if !internal {
+pub(crate) fn purpose_of(internal: bool, external_check: bool, resource: bool) -> Purpose {
+    if !internal || external_check {
         Purpose::External
     } else if resource {
         Purpose::Resource
@@ -324,6 +327,7 @@ impl Frontier {
             path,
             disk: IdSet::default(),
             resource: IdSet::default(),
+            external: IdSet::default(),
             floor: Key {
                 priority: 0,
                 depth: 0,
@@ -360,6 +364,11 @@ impl Frontier {
                     s.resource.set(item.id.0);
                 } else {
                     s.resource.clear(item.id.0);
+                }
+                if item.purpose == Purpose::External {
+                    s.external.set(item.id.0);
+                } else {
+                    s.external.clear(item.id.0);
                 }
                 // ein Eintrag im RAM ersetzt einen ausgelagerten derselben URL (der Push überschreibt die Zeile)
                 s.disk.clear(item.id.0);
@@ -528,7 +537,7 @@ impl Frontier {
             depth,
             priority,
             seq: new_seq,
-            purpose: purpose_of(hint.internal, s.resource.get(id.0)),
+            purpose: purpose_of(hint.internal, s.external.get(id.0), s.resource.get(id.0)),
             hops: 0,
             session: 0,
             replace: false,
@@ -574,10 +583,9 @@ impl Frontier {
     /// Einträge im RAM)`.
     pub fn memory(&self) -> (u64, u64, u64, u64, u64, u64) {
         let slot = std::mem::size_of::<(i64, QueueItem)>() + 1;
-        let bits = self
-            .spill
-            .as_ref()
-            .map_or(0, |s| s.disk.bytes() + s.resource.bytes());
+        let bits = self.spill.as_ref().map_or(0, |s| {
+            s.disk.bytes() + s.resource.bytes() + s.external.bytes()
+        });
         let items_bytes = self.items.capacity() * slot + self.url_bytes + bits;
         let heap_bytes = self.heap.capacity() * std::mem::size_of::<Reverse<Key>>();
         (
@@ -746,7 +754,7 @@ impl Frontier {
                 depth: row.depth,
                 priority: row.priority,
                 seq: row.seq,
-                purpose: purpose_of(row.internal, s.resource.get(row.id)),
+                purpose: purpose_of(row.internal, s.external.get(row.id), s.resource.get(row.id)),
                 hops: 0,
                 session: 0,
                 replace: false,
@@ -816,6 +824,13 @@ impl Frontier {
     pub(crate) fn mark_resource(&mut self, id: i64) {
         if let Some(s) = self.spill.as_mut() {
             s.resource.set(id);
+        }
+    }
+
+    /// Merkt, dass die Kennung eine externe Prüfung auf dem eigenen Host ist (nur mit eingeschalteter Auslagerung).
+    pub(crate) fn mark_external(&mut self, id: i64) {
+        if let Some(s) = self.spill.as_mut() {
+            s.external.set(id);
         }
     }
 
@@ -1299,5 +1314,62 @@ mod tests {
             }
             assert!(rig.f.is_empty());
         }
+    }
+
+    // spec: CRAWL-010, CRAWL-156
+    #[test]
+    fn a_check_on_the_own_host_keeps_its_purpose_on_disk_and_when_improved() {
+        let mut f = Frontier::default();
+        f.enable_spill(2, PathBuf::from("nicht-benutzt"));
+        let purpose = |id: i64| match id % 3 {
+            0 => Purpose::External,
+            1 => Purpose::Resource,
+            _ => Purpose::Page,
+        };
+        let row = |i: &QueueItem| DiskRow {
+            id: i.id.0,
+            seq: i.seq,
+            depth: i.depth,
+            priority: i.priority,
+            url: i.url.to_string(),
+            internal: true, // der eigene Host, auch bei den Prüfungen
+        };
+        let mut rows = Vec::new();
+        for id in 1..=12 {
+            let mut it = item(id, Some(2), id as u64);
+            it.purpose = purpose(id);
+            rows.push(row(&it));
+            f.push(it);
+        }
+        assert!(f.begin_job(13, Instant::now()).is_some());
+        f.finish_job(JobData::Counted(12));
+        assert_eq!(f.disk_len(), 10);
+        // kürzerer Weg zu einem ausgelagerten Eintrag
+        let hint = ImproveHint {
+            old_depth: 2,
+            url: "https://site.test/12",
+            internal: true,
+        };
+        let better = f.improve_with(UrlId(12), 0, Some(1), 13, &hint).unwrap();
+        assert_eq!(better.purpose, Purpose::External);
+        let mut got = BTreeMap::new();
+        loop {
+            match f.pop_checked() {
+                Popped::Item(i) => got.insert(i.id.0, i.purpose),
+                Popped::Empty => break,
+                Popped::NeedRefill => {
+                    let plan = f.begin_job(14, Instant::now()).unwrap();
+                    let block: Vec<_> = rows
+                        .iter()
+                        .filter(|r| Key::of_row(r) > plan.after)
+                        .take(plan.limit)
+                        .cloned()
+                        .collect();
+                    f.finish_job(JobData::Block(block));
+                    None
+                }
+            };
+        }
+        assert_eq!(got, (1..=12).map(|id| (id, purpose(id))).collect());
     }
 }

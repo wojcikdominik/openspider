@@ -328,7 +328,12 @@ fn prepare(
     purge_queue(&file, &cfg, start_enc.as_deref(), deps)?;
 
     let mut restored = resume::restore(&file, &cfg, meta.mode, true)?;
-    crate::frontier::restore_follow_chains(&file, &cfg, &mut restored.core)?;
+    crate::frontier::restore_follow_chains(
+        &file,
+        &cfg,
+        &mut restored.core,
+        &restored.own_checks.ids,
+    )?;
     crate::session_guard::initialize(&mut restored.core, &cfg, deps)?;
     let (scope, start_encoded, start_url) = match meta.mode {
         CrawlMode::Serp => return Err(EngineError::Invalid(
@@ -403,6 +408,10 @@ fn prepare(
     };
     // OUT-275 (Klärung 8): Zielschutz über alle Läufe; ein fehlender Wert (ältere Datei) gilt als `allow`.
     first.meta.extend(file.protection_after_run(run)?);
+    // CRAWL-010: Datei einer älteren Version, die externe Prüfungen auf dem eigenen Host noch nicht kennzeichnet.
+    for id in &restored.own_checks.backfill {
+        crate::external_checks::mark(&mut first, *id);
+    }
     if let Some(message) = crate::disk_guard::start_warning(path) {
         first.events.push(os_model::CrawlEvent {
             at: now,

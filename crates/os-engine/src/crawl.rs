@@ -728,9 +728,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
     init.core.always_follow_canonicals = init.cfg.advanced.always_follow_canonicals;
     init.core.render_fragments = init.cfg.rendering.mode == RenderingMode::JavaScript;
     if init.cfg.scope.subfolder_only {
-        if let Ok(start) = Url::parse(&init.start_encoded) {
-            let path = start.path();
-            let folder = path.rfind('/').map_or("/", |i| &path[..=i]).to_string();
+        if let Some(folder) = crate::external_checks::start_folder(&init.start_encoded) {
             init.core.folder_policy = Some((folder, init.cfg.scope.crawl_outside_start_folder));
         }
     }
