@@ -327,6 +327,7 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
             .unwrap_or_else(|p| p.into_inner())
             .clone();
         let mut entries = Vec::new();
+        let _ = super::ai_run::take_image_reload(app, &ctx.window);
         for e in estimators {
             entries.extend(e(app.clone(), ctx.clone(), args.clone()).await?);
         }
@@ -334,6 +335,21 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
         let view = estimate_view(&entries, &snapshot, threshold);
         let mut json = to_json(&view).map_err(|e| internal("ai.costEstimate", e.message_key))?;
+        // AI-012, Nachtrag 22.12.2026: „Bilder werden neu geladen: <n> von <h> Hosts, etwa <x> MB“.
+        if let (Some(r), Some(obj)) = (
+            super::ai_run::take_image_reload(app, &ctx.window),
+            json.as_object_mut(),
+        ) {
+            obj.insert(
+                "images".into(),
+                serde_json::json!({
+                    "count": r.images,
+                    "hosts": r.hosts,
+                    "bytes": r.bytes,
+                    "roughTokens": r.rough_tokens,
+                }),
+            );
+        }
         // M4-U03-N4: Hinweis nur für den Tabellenpreis, den die Zeile tatsächlich verwendet (Anbieter, Modell, Endpunkt).
         if let Ok(cfg) = super::ai_settings::window_config(app, &ctx).await {
             let stale = super::ai_accounts::stale_price_used(app, &cfg);
