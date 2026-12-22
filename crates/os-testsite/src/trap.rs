@@ -268,7 +268,7 @@ pub fn render(host: &str, path: &str, query: Option<&str>) -> Option<TrapReply> 
 /// Kette aus dem wiederholten Block `a/b`.
 fn pairs(path: &str, segments: &[&str]) -> Option<TrapReply> {
     let ok = !segments.is_empty()
-        && segments.len() % 2 == 0
+        && segments.len().is_multiple_of(2)
         && segments.chunks(2).all(|p| p == ["a", "b"]);
     ok.then(|| {
         page(
