@@ -386,7 +386,7 @@ async fn settings_get_reflects_window_config_and_app_settings() {
     assert_eq!(v["budget"]["crawl"], json!(5_000_000));
     assert_eq!(v["budget"]["warning_percent"], json!(80));
     assert_eq!(v["confirmationThresholdMicroUsd"], json!(1_000_000));
-    assert_eq!(v["advanced"].as_array().unwrap().len(), 4);
+    assert_eq!(v["advanced"].as_array().unwrap().len(), 5);
     assert_eq!(v["policyAvailable"], json!(false));
     assert_eq!(v["eu"], json!([]));
 }

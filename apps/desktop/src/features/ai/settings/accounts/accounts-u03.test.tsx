@@ -171,12 +171,13 @@ describe("Dialog „API-Zugriff“, Gruppe „KI“", () => {
     await act(async () => {
       await setAiPreview(true);
     });
-    await waitFor(() => expect(tabs()).toHaveLength(10));
+    await waitFor(() => expect(tabs()).toHaveLength(11));
     expect(tabs().slice(6).map((t) => t.textContent)).toEqual([
       "AIAnthropicNot connected",
       "AIOpenAINot connected",
       "AIOpenRouterNot connected",
       "AIOllamaNot connected",
+      "AIGeminiNot connected",
     ]);
     expect(tabs().some((t) => /Gemini/.test(t.textContent ?? ""))).toBe(false);
 
