@@ -37,7 +37,7 @@ queue_remaining|NULL
 read_api_version|1
 response_headers_stored|NULL
 restricted|NULL
-schema_version|11
+schema_version|12
 skipped_css|NULL
 skipped_images|NULL
 skipped_javascript|NULL
