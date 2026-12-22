@@ -9,6 +9,6 @@ export type UpdateSettingsDto = { check: boolean, lastCheck: string | null, skip
  */
 channel?: string | null, 
 /**
- * OUT-257: last started version; absent until the first start of a version that stores it.
+ * OUT-257: last started version; `null` until the first start of a version that stores it.
  */
 lastStartedVersion?: string | null, };
