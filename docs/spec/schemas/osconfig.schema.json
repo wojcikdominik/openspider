@@ -92,6 +92,13 @@
           "default": false,
           "type": "boolean"
         },
+        "images": {
+          "$ref": "#/$defs/AiImagesConfig",
+          "default": {
+            "include_external": false
+          },
+          "description": "Bilder für KI-Läufe (08 AI-026)."
+        },
         "policy": {
           "$ref": "#/$defs/AiPolicy",
           "default": "unrestricted"
@@ -154,6 +161,17 @@
           },
           "description": "Schwellwerte je Frage-`id` (08 AI-037 „Teil von Profil und Crawl-Datei“, Klärung K4-72; M4-D02a): Vorrang vor\n`thresholds` der Definition, auch für Systemfragen (deren Definition nicht im Profil steht). Fehlende Felder\ngelten aus der Definition bzw. den Standardwerten aus AI-037. Leer wird nicht geschrieben.",
           "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "AiImagesConfig": {
+      "description": "Bilder für KI-Läufe (08 AI-026).",
+      "properties": {
+        "include_external": {
+          "default": false,
+          "description": "Externe Bilder einbeziehen, sofern der Crawl sie mit 200 geprüft hat.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -962,6 +980,149 @@
       },
       "type": "object"
     },
+    "DataForSeoConfig": {
+      "description": "DataForSEO (09): Module und gemeinsame Optionen. Zugangsdaten und Teilbudgets stehen nicht hier.",
+      "properties": {
+        "backlinks": {
+          "$ref": "#/$defs/DfsBacklinksConfig",
+          "default": {
+            "enabled": false,
+            "exclude_internal": true,
+            "include_indirect": true,
+            "levels": [
+              "url"
+            ],
+            "lost_min": 5,
+            "lost_more_than_gained": true,
+            "new_lost": false,
+            "new_lost_days": 30,
+            "rank_scale": "one_hundred",
+            "scope": {
+              "include_non_200": false,
+              "include_non_indexable": false,
+              "max_urls": 10000,
+              "segment": null
+            }
+          },
+          "description": "Modul Backlinks."
+        },
+        "cache": {
+          "$ref": "#/$defs/DfsCacheConfig",
+          "default": {
+            "backlinks_max_age_days": 7,
+            "labs_max_age_days": 30,
+            "llm_max_age_days": 30,
+            "reuse_from": "previous",
+            "serp_max_age_days": 1
+          },
+          "description": "Ergebnis-Cache (D4S-015, D4S-016)."
+        },
+        "labs": {
+          "$ref": "#/$defs/DfsLabsConfig",
+          "default": {
+            "ai_overview_references": false,
+            "bulk_prefilter": true,
+            "clickstream": false,
+            "crawl_new_urls": false,
+            "domain_max_keywords": 100000,
+            "enabled": false,
+            "ignore_synonyms": false,
+            "limit": 100,
+            "lost_keywords": false,
+            "max_position": null,
+            "min_search_volume": null,
+            "relevant_pages": false,
+            "relevant_pages_max": 1000,
+            "scope": {
+              "include_non_200": false,
+              "include_non_indexable": false,
+              "max_urls": 10000,
+              "segment": null
+            },
+            "strategy": "auto"
+          },
+          "description": "Modul Labs."
+        },
+        "llm": {
+          "$ref": "#/$defs/DfsLlmConfig",
+          "default": {
+            "co_cited_pages": false,
+            "competitors": [],
+            "domain_metrics": true,
+            "enabled": false,
+            "history": false,
+            "keyword_analysis": false,
+            "keyword_source": "labs",
+            "max_pages": 1000,
+            "page_mentions": false,
+            "results_per_keyword": 10,
+            "scope": {
+              "include_non_200": false,
+              "include_non_indexable": false,
+              "max_urls": 10000,
+              "segment": null
+            },
+            "sources_only": false,
+            "top_n": 20,
+            "topic": null
+          },
+          "description": "Modul LLM Mentions."
+        },
+        "market": {
+          "$ref": "#/$defs/DfsMarketConfig",
+          "default": {
+            "language_code": null,
+            "location_code": null
+          },
+          "description": "Markt (D4S-007)."
+        },
+        "sandbox": {
+          "default": false,
+          "description": "Sandbox statt Produktiv-API (D4S-003).",
+          "type": "boolean"
+        },
+        "send": {
+          "$ref": "#/$defs/DfsSendConfig",
+          "default": {
+            "allow_operators": false,
+            "allowed_params": [],
+            "query_strings": "skip"
+          },
+          "description": "Senderegeln (D4S-010, D4S-040)."
+        },
+        "serp": {
+          "$ref": "#/$defs/DfsSerpConfig",
+          "default": {
+            "ai_mode": false,
+            "async_ai_overview": true,
+            "coordinate": null,
+            "depth": 20,
+            "device": "desktop",
+            "enabled": false,
+            "keywords_per_page": 1,
+            "location_override": null,
+            "mode": "auto",
+            "os": null,
+            "scope": {
+              "include_non_200": false,
+              "include_non_indexable": false,
+              "max_urls": 10000,
+              "segment": null
+            },
+            "se_domain": null
+          },
+          "description": "Modul SERP."
+        },
+        "tasks": {
+          "$ref": "#/$defs/DfsTasksConfig",
+          "default": {
+            "max_wait_minutes": 60
+          },
+          "description": "Standard-Tasks (D4S-008)."
+        }
+      },
+      "type": "object"
+    },
     "DateRangeConfig": {
       "description": "Zeitraum einer Abfrage (GA4, GSC).",
       "properties": {
@@ -1002,6 +1163,573 @@
     "DefaultOn": {
       "description": "Wahrheitswert mit Standard „an“ (für additive Profiloptionen, deren Standard nicht `false` ist; M4-D05).",
       "type": "boolean"
+    },
+    "DfsBacklinkLevel": {
+      "enum": [
+        "url",
+        "subdomain",
+        "domain"
+      ],
+      "type": "string"
+    },
+    "DfsBacklinksConfig": {
+      "description": "Modul Backlinks (09 D4S-030 bis D4S-032).",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Modul einschalten.",
+          "type": "boolean"
+        },
+        "exclude_internal": {
+          "default": true,
+          "description": "Interne Backlinks ausschließen.",
+          "type": "boolean"
+        },
+        "include_indirect": {
+          "default": true,
+          "description": "Indirekte Links einbeziehen.",
+          "type": "boolean"
+        },
+        "levels": {
+          "default": [
+            "url"
+          ],
+          "description": "Ebenen.",
+          "items": {
+            "$ref": "#/$defs/DfsBacklinkLevel"
+          },
+          "type": "array"
+        },
+        "lost_min": {
+          "default": 5,
+          "description": "Filter „Lost Backlinks“: mindestens verlorene Backlinks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lost_more_than_gained": {
+          "default": true,
+          "description": "Filter „Lost Backlinks“: mehr verloren als gewonnen.",
+          "type": "boolean"
+        },
+        "new_lost": {
+          "default": false,
+          "description": "Neue und verlorene Links abfragen.",
+          "type": "boolean"
+        },
+        "new_lost_days": {
+          "default": 30,
+          "description": "Zeitraum neuer und verlorener Links in Tagen.",
+          "format": "uint32",
+          "maximum": 365,
+          "minimum": 7,
+          "type": "integer"
+        },
+        "rank_scale": {
+          "$ref": "#/$defs/DfsRankScale",
+          "default": "one_hundred",
+          "description": "Rank-Skala."
+        },
+        "scope": {
+          "$ref": "#/$defs/DfsScopeConfig",
+          "default": {
+            "include_non_200": false,
+            "include_non_indexable": false,
+            "max_urls": 10000,
+            "segment": null
+          },
+          "description": "Abfrageumfang."
+        }
+      },
+      "type": "object"
+    },
+    "DfsCacheConfig": {
+      "description": "Ergebnis-Cache (09 D4S-015, D4S-016); Alter in Tagen, 0 = Cache nie verwenden.",
+      "properties": {
+        "backlinks_max_age_days": {
+          "default": 7,
+          "description": "Höchstalter Backlinks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "labs_max_age_days": {
+          "default": 30,
+          "description": "Höchstalter Labs.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "llm_max_age_days": {
+          "default": 30,
+          "description": "Höchstalter LLM Mentions.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reuse_from": {
+          "default": "previous",
+          "description": "Cache übernehmen aus: `previous`, `none` oder eine Crawl-Kennung.",
+          "type": "string"
+        },
+        "serp_max_age_days": {
+          "default": 1,
+          "description": "Höchstalter SERP.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "DfsDevice": {
+      "enum": [
+        "desktop",
+        "mobile"
+      ],
+      "type": "string"
+    },
+    "DfsKeywordSource": {
+      "enum": [
+        "labs",
+        "list"
+      ],
+      "type": "string"
+    },
+    "DfsLabsConfig": {
+      "description": "Modul Labs (09 D4S-020 bis D4S-025).",
+      "properties": {
+        "ai_overview_references": {
+          "default": false,
+          "description": "AI-Overview-Referenzen zählen.",
+          "type": "boolean"
+        },
+        "bulk_prefilter": {
+          "default": true,
+          "description": "Vorab per Bulk-Schätzung filtern.",
+          "type": "boolean"
+        },
+        "clickstream": {
+          "default": false,
+          "description": "Clickstream-Daten abfragen.",
+          "type": "boolean"
+        },
+        "crawl_new_urls": {
+          "default": false,
+          "description": "In DataForSEO entdeckte neue URLs crawlen.",
+          "type": "boolean"
+        },
+        "domain_max_keywords": {
+          "default": 100000,
+          "description": "Höchstzahl der Keywords beim Domain-Abzug.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Modul einschalten.",
+          "type": "boolean"
+        },
+        "ignore_synonyms": {
+          "default": false,
+          "description": "Synonyme zusammenfassen.",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 100,
+          "description": "Keywords je URL.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "lost_keywords": {
+          "default": false,
+          "description": "Verlorene Keywords abfragen.",
+          "type": "boolean"
+        },
+        "max_position": {
+          "default": null,
+          "description": "Maximale Position; nicht gesetzt = kein Filter.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min_search_volume": {
+          "default": null,
+          "description": "Mindest-Suchvolumen; nicht gesetzt = kein Filter.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "relevant_pages": {
+          "default": false,
+          "description": "Rankende Seiten der Domain abrufen.",
+          "type": "boolean"
+        },
+        "relevant_pages_max": {
+          "default": 1000,
+          "description": "Höchstzahl rankender Seiten.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/DfsScopeConfig",
+          "default": {
+            "include_non_200": false,
+            "include_non_indexable": false,
+            "max_urls": 10000,
+            "segment": null
+          },
+          "description": "Abfrageumfang."
+        },
+        "strategy": {
+          "$ref": "#/$defs/DfsLabsStrategy",
+          "default": "auto",
+          "description": "Abrufstrategie."
+        }
+      },
+      "type": "object"
+    },
+    "DfsLabsStrategy": {
+      "enum": [
+        "auto",
+        "url",
+        "domain"
+      ],
+      "type": "string"
+    },
+    "DfsLlmConfig": {
+      "description": "Modul LLM Mentions (09 D4S-050 bis D4S-054).",
+      "properties": {
+        "co_cited_pages": {
+          "default": false,
+          "description": "Mitzitierte fremde Seiten laden.",
+          "type": "boolean"
+        },
+        "competitors": {
+          "default": [],
+          "description": "Wettbewerber-Domains.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "domain_metrics": {
+          "default": true,
+          "description": "Domain-Kennzahlen.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Modul einschalten.",
+          "type": "boolean"
+        },
+        "history": {
+          "default": false,
+          "description": "Verlauf abrufen.",
+          "type": "boolean"
+        },
+        "keyword_analysis": {
+          "default": false,
+          "description": "Keyword-Analyse.",
+          "type": "boolean"
+        },
+        "keyword_source": {
+          "$ref": "#/$defs/DfsKeywordSource",
+          "default": "labs",
+          "description": "Keyword-Quelle."
+        },
+        "max_pages": {
+          "default": 1000,
+          "description": "Höchstzahl der Seiten.",
+          "format": "uint32",
+          "maximum": 10000,
+          "minimum": 100,
+          "type": "integer"
+        },
+        "page_mentions": {
+          "default": false,
+          "description": "Seiten-Erwähnungen.",
+          "type": "boolean"
+        },
+        "results_per_keyword": {
+          "default": 10,
+          "description": "Ergebnisse je Keyword.",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/DfsScopeConfig",
+          "default": {
+            "include_non_200": false,
+            "include_non_indexable": false,
+            "max_urls": 10000,
+            "segment": null
+          },
+          "description": "Abfrageumfang."
+        },
+        "sources_only": {
+          "default": false,
+          "description": "Zusätzlich nur Quellenzitate.",
+          "type": "boolean"
+        },
+        "top_n": {
+          "default": 20,
+          "description": "Zahl der Keywords aus Labs.",
+          "format": "uint32",
+          "maximum": 500,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "topic": {
+          "default": null,
+          "description": "Thema (Keyword) des Wettbewerbervergleichs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DfsMarketConfig": {
+      "description": "Markt aus Land und Sprache (09 D4S-007).",
+      "properties": {
+        "language_code": {
+          "default": null,
+          "description": "Sprache (`language_code`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "location_code": {
+          "default": null,
+          "description": "Land (`location_code`).",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DfsOs": {
+      "enum": [
+        "windows",
+        "macos",
+        "android",
+        "ios"
+      ],
+      "type": "string"
+    },
+    "DfsQueryStrings": {
+      "enum": [
+        "skip",
+        "allowed",
+        "all"
+      ],
+      "type": "string"
+    },
+    "DfsRankScale": {
+      "enum": [
+        "one_hundred",
+        "one_thousand"
+      ],
+      "type": "string"
+    },
+    "DfsScopeConfig": {
+      "description": "Abfrageumfang eines Moduls (09 D4S-017).",
+      "properties": {
+        "include_non_200": {
+          "default": false,
+          "description": "Auch Nicht-200-URLs.",
+          "type": "boolean"
+        },
+        "include_non_indexable": {
+          "default": false,
+          "description": "Auch nicht indexierbare URLs.",
+          "type": "boolean"
+        },
+        "max_urls": {
+          "default": 10000,
+          "description": "Höchstzahl der URLs.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "segment": {
+          "default": null,
+          "description": "Nur URLs dieses Segments.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DfsSendConfig": {
+      "description": "Senderegeln (09 D4S-010, D4S-040).",
+      "properties": {
+        "allow_operators": {
+          "default": false,
+          "description": "Keywords mit Suchoperatoren senden.",
+          "type": "boolean"
+        },
+        "allowed_params": {
+          "default": [],
+          "description": "Erlaubte Parameternamen (`query_strings = \"allowed\"`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "query_strings": {
+          "$ref": "#/$defs/DfsQueryStrings",
+          "default": "skip",
+          "description": "URLs mit Query-String."
+        }
+      },
+      "type": "object"
+    },
+    "DfsSerpConfig": {
+      "description": "Modul SERP (09 D4S-041 bis D4S-048).",
+      "properties": {
+        "ai_mode": {
+          "default": false,
+          "description": "AI Mode prüfen.",
+          "type": "boolean"
+        },
+        "async_ai_overview": {
+          "default": true,
+          "description": "Asynchrone AI Overviews laden.",
+          "type": "boolean"
+        },
+        "coordinate": {
+          "default": null,
+          "description": "Koordinate „Breite,Länge,Radius“ statt des Lands des Markts.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "depth": {
+          "default": 20,
+          "description": "Ergebnistiefe in Zehnerschritten.",
+          "format": "uint32",
+          "maximum": 200,
+          "minimum": 10,
+          "multipleOf": 10,
+          "type": "integer"
+        },
+        "device": {
+          "$ref": "#/$defs/DfsDevice",
+          "default": "desktop",
+          "description": "Gerät."
+        },
+        "enabled": {
+          "default": false,
+          "description": "Modul einschalten.",
+          "type": "boolean"
+        },
+        "keywords_per_page": {
+          "default": 1,
+          "description": "Keywords je Seite.",
+          "format": "uint32",
+          "maximum": 20,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "location_override": {
+          "default": null,
+          "description": "SERP-Ort (`location_code`) statt des Lands des Markts.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/DfsSerpMode",
+          "default": "auto",
+          "description": "Ausführungsmodus."
+        },
+        "os": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DfsOs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Betriebssystem."
+        },
+        "scope": {
+          "$ref": "#/$defs/DfsScopeConfig",
+          "default": {
+            "include_non_200": false,
+            "include_non_indexable": false,
+            "max_urls": 10000,
+            "segment": null
+          },
+          "description": "Abfrageumfang."
+        },
+        "se_domain": {
+          "default": null,
+          "description": "Google-Domain; nicht gesetzt = automatisch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DfsSerpMode": {
+      "enum": [
+        "auto",
+        "live",
+        "standard",
+        "priority"
+      ],
+      "type": "string"
+    },
+    "DfsTasksConfig": {
+      "description": "Standard-Tasks (09 D4S-008).",
+      "properties": {
+        "max_wait_minutes": {
+          "default": 60,
+          "description": "Maximale Wartezeit auf Ergebnisse in Minuten.",
+          "format": "uint32",
+          "maximum": 1440,
+          "minimum": 5,
+          "type": "integer"
+        }
+      },
+      "type": "object"
     },
     "DriveConfig": {
       "description": "Google Drive für den Sheets-Export (M2-X03).",
@@ -1291,6 +2019,16 @@
         "response_time": {
           "default": true,
           "description": "Antwortzeit.",
+          "type": "boolean"
+        },
+        "social": {
+          "default": true,
+          "description": "Social-Metadaten erfassen (TECH-320).",
+          "type": "boolean"
+        },
+        "social_images": {
+          "default": true,
+          "description": "Social-Bilder prüfen (TECH-320, TECH-323).",
           "type": "boolean"
         },
         "srcset": {
@@ -2379,6 +3117,24 @@
       },
       "type": "object"
     },
+    "NeutralLinkMetricsConfig": {
+      "description": "Neutrale Linkspalten (09 D4S-033).",
+      "properties": {
+        "primary_provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrimaryLinkProvider"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Primärer Linkanbieter; nicht gesetzt = der erste verbundene."
+        }
+      },
+      "type": "object"
+    },
     "PdfConfig": {
       "description": "PDF (ONPAGE-009/166).",
       "properties": {
@@ -2399,6 +3155,15 @@
         }
       },
       "type": "object"
+    },
+    "PrimaryLinkProvider": {
+      "enum": [
+        "dataforseo",
+        "ahrefs",
+        "majestic",
+        "moz"
+      ],
+      "type": "string"
     },
     "PsiConfig": {
       "description": "PageSpeed Insights und Lighthouse (M2-I04).",
@@ -3379,6 +4144,41 @@
       },
       "type": "object"
     },
+    "SocialConfig": {
+      "description": "Grenzwerte der Social-Bilder (03 TECH-323).",
+      "properties": {
+        "image_max_bytes": {
+          "default": 5242880,
+          "description": "Höchste Dateigröße in Bytes.",
+          "format": "uint64",
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "image_min_px": {
+          "default": 200,
+          "description": "Kleinste Kantenlänge in Pixeln.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "image_recommended_height": {
+          "default": 630,
+          "description": "Empfohlene Mindesthöhe für große Vorschauen.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "image_recommended_width": {
+          "default": 1200,
+          "description": "Empfohlene Mindestbreite für große Vorschauen.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "SpeedConfig": {
       "description": "Geschwindigkeit (CRAWL-112/113).",
       "properties": {
@@ -4190,6 +4990,9 @@
           "warning_percent": 80
         },
         "enabled": false,
+        "images": {
+          "include_external": false
+        },
         "policy": "unrestricted",
         "prompts": [],
         "questions": [],
@@ -4516,6 +5319,113 @@
       },
       "description": "Custom Search (ab v2)."
     },
+    "dataforseo": {
+      "$ref": "#/$defs/DataForSeoConfig",
+      "default": {
+        "backlinks": {
+          "enabled": false,
+          "exclude_internal": true,
+          "include_indirect": true,
+          "levels": [
+            "url"
+          ],
+          "lost_min": 5,
+          "lost_more_than_gained": true,
+          "new_lost": false,
+          "new_lost_days": 30,
+          "rank_scale": "one_hundred",
+          "scope": {
+            "include_non_200": false,
+            "include_non_indexable": false,
+            "max_urls": 10000,
+            "segment": null
+          }
+        },
+        "cache": {
+          "backlinks_max_age_days": 7,
+          "labs_max_age_days": 30,
+          "llm_max_age_days": 30,
+          "reuse_from": "previous",
+          "serp_max_age_days": 1
+        },
+        "labs": {
+          "ai_overview_references": false,
+          "bulk_prefilter": true,
+          "clickstream": false,
+          "crawl_new_urls": false,
+          "domain_max_keywords": 100000,
+          "enabled": false,
+          "ignore_synonyms": false,
+          "limit": 100,
+          "lost_keywords": false,
+          "max_position": null,
+          "min_search_volume": null,
+          "relevant_pages": false,
+          "relevant_pages_max": 1000,
+          "scope": {
+            "include_non_200": false,
+            "include_non_indexable": false,
+            "max_urls": 10000,
+            "segment": null
+          },
+          "strategy": "auto"
+        },
+        "llm": {
+          "co_cited_pages": false,
+          "competitors": [],
+          "domain_metrics": true,
+          "enabled": false,
+          "history": false,
+          "keyword_analysis": false,
+          "keyword_source": "labs",
+          "max_pages": 1000,
+          "page_mentions": false,
+          "results_per_keyword": 10,
+          "scope": {
+            "include_non_200": false,
+            "include_non_indexable": false,
+            "max_urls": 10000,
+            "segment": null
+          },
+          "sources_only": false,
+          "top_n": 20,
+          "topic": null
+        },
+        "market": {
+          "language_code": null,
+          "location_code": null
+        },
+        "sandbox": false,
+        "send": {
+          "allow_operators": false,
+          "allowed_params": [],
+          "query_strings": "skip"
+        },
+        "serp": {
+          "ai_mode": false,
+          "async_ai_overview": true,
+          "coordinate": null,
+          "depth": 20,
+          "device": "desktop",
+          "enabled": false,
+          "keywords_per_page": 1,
+          "location_override": null,
+          "mode": "auto",
+          "os": null,
+          "scope": {
+            "include_non_200": false,
+            "include_non_indexable": false,
+            "max_urls": 10000,
+            "segment": null
+          },
+          "se_domain": null
+        },
+        "tasks": {
+          "max_wait_minutes": 60
+        }
+      },
+      "description": "DataForSEO (09)."
+    },
     "duplicates": {
       "$ref": "#/$defs/DuplicatesConfig",
       "default": {
@@ -4571,6 +5481,8 @@
         "page_titles": true,
         "readability": true,
         "response_time": true,
+        "social": true,
+        "social_images": true,
         "srcset": false,
         "store_html": false,
         "store_rendered_html": false,
@@ -4702,6 +5614,13 @@
         "pattern_rules": []
       },
       "description": "Limits."
+    },
+    "link_metrics": {
+      "$ref": "#/$defs/NeutralLinkMetricsConfig",
+      "default": {
+        "primary_provider": null
+      },
+      "description": "Neutrale Linkspalten (D4S-033)."
     },
     "link_positions": {
       "$ref": "#/$defs/LinkPositionsConfig",
@@ -4990,6 +5909,16 @@
         "urls": []
       },
       "description": "Sitemaps."
+    },
+    "social": {
+      "$ref": "#/$defs/SocialConfig",
+      "default": {
+        "image_max_bytes": 5242880,
+        "image_min_px": 200,
+        "image_recommended_height": 630,
+        "image_recommended_width": 1200
+      },
+      "description": "Grenzwerte der Social-Bilder (TECH-323)."
     },
     "speed": {
       "$ref": "#/$defs/SpeedConfig",

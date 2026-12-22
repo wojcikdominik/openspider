@@ -1,0 +1,64 @@
+[issues.organic-keywords-non-indexable-with-rankings]
+what = "Die Seite ist nicht indexierbar, rankt laut DataForSEO aber für mindestens ein Keyword."
+why = "Entweder ist die Sperre ungewollt, oder die Rankings gehen verloren, sobald die Suchmaschine sie umsetzt."
+fix = "Prüfe, ob die Seite gefunden werden soll. Falls ja, entferne die Sperre, sonst leite sie auf eine passende Seite weiter."
+
+[issues.organic-keywords-cannibalization]
+what = "Mehrere indexierbare Seiten der Website ranken für dasselbe Keyword."
+why = "Die Seiten konkurrieren miteinander, und die Suchmaschine wählt womöglich die falsche aus."
+fix = "Lege je Keyword eine Hauptseite fest und führe die anderen zusammen oder richte sie auf ein anderes Thema aus."
+
+[issues.organic-keywords-high-traffic-low-inlinks]
+what = "Die Seite hat laut DataForSEO organischen Traffic, wird intern aber kaum verlinkt."
+why = "Mehr interne Links können eine bereits erfolgreiche Seite weiter stärken."
+fix = "Verlinke die Seite von thematisch passenden Seiten aus."
+
+[issues.organic-keywords-orphan-urls]
+what = "DataForSEO kennt die Seite mit Rankings, der Crawl hat aber keinen internen Link auf sie gefunden."
+why = "Seiten ohne interne Links sind für Besucher und Suchmaschinen schwer erreichbar."
+fix = "Verlinke die Seite intern oder leite sie weiter, wenn sie nicht mehr gebraucht wird."
+
+[issues.organic-keywords-main-keyword-not-in-title]
+what = "Das Haupt-Keyword der Seite kommt weder im Titel noch in der ersten H1 vor."
+why = "Titel und Hauptüberschrift zeigen Suchenden und Suchmaschinen, worum es geht."
+fix = "Nimm das Haupt-Keyword sinnvoll in Titel oder H1 auf."
+
+[issues.rankings-different-url-ranking]
+what = "Für das Haupt-Keyword der Seite rankt eine andere Seite derselben Website."
+why = "Suchende landen nicht auf der Seite, die für das Thema vorgesehen ist."
+fix = "Stärke die gewünschte Seite mit internen Links und grenze die Inhalte beider Seiten klar voneinander ab."
+
+[issues.rankings-ai-overview-not-cited]
+what = "Die Seite rankt für ihr Haupt-Keyword weit vorn, wird in der KI-Übersicht der Suche aber nicht zitiert."
+why = "Ein Zitat in der KI-Übersicht kann zusätzliche Sichtbarkeit bringen."
+fix = "Beantworte die Suchfrage auf der Seite knapp und belegbar, möglichst am Anfang eines Abschnitts."
+
+[issues.llm-mentions-orphan-urls]
+what = "Sprachmodelle nennen die Seite als Quelle, der Crawl hat aber keinen internen Link auf sie gefunden."
+why = "Eine zitierte Seite ohne interne Links bindet Besucher schlecht an die übrige Website an."
+fix = "Verlinke die Seite intern oder leite sie auf eine aktuelle Seite weiter."
+
+[issues.link-metrics-lost-backlinks]
+what = "Die Seite hat im gewählten Zeitraum mehr Backlinks verloren als die eingestellte Schwelle erlaubt."
+why = "Verlorene Links können die Bewertung der Seite schwächen."
+fix = "Prüfe, welche Links entfallen sind, und bitte wichtige Websites um Wiederherstellung."
+
+[issues.link-metrics-non-200-with-backlinks]
+what = "Andere Websites verlinken auf diese Adresse, sie antwortet aber mit einem Fehler oder gar nicht."
+why = "Besucher landen auf einer Fehlerseite, und die Wirkung der Links geht verloren."
+fix = "Stelle die Seite wieder her oder leite sie dauerhaft auf den passenden Nachfolger weiter."
+
+[issues.link-metrics-non-indexable-with-backlinks]
+what = "Andere Websites verlinken auf diese Seite, sie ist aber nicht indexierbar."
+why = "Die Seite kann trotz der Links nicht in der Suche erscheinen."
+fix = "Prüfe, ob die Sperre gewollt ist, und gib die Seite frei oder leite sie weiter."
+
+[issues.link-metrics-redirect-with-backlinks]
+what = "Andere Websites verlinken auf eine Adresse, die weiterleitet."
+why = "Direkte Links sind schneller und bleiben auch erhalten, wenn die Weiterleitung entfällt."
+fix = "Halte die Weiterleitung dauerhaft aufrecht und bitte wichtige Websites um die neue Adresse."
+
+[issues.link-metrics-redirect-to-error-with-backlinks]
+what = "Andere Websites verlinken auf eine Weiterleitung, die mehrere Sprünge hat oder nicht auf einer indexierbaren Seite endet."
+why = "Besucher und die Wirkung der Links erreichen das Ziel nicht zuverlässig."
+fix = "Leite die Adresse in einem Schritt auf eine erreichbare, indexierbare Seite."

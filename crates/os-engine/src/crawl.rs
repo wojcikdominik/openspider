@@ -726,13 +726,12 @@ pub(crate) struct SharedInit<F: Fetch> {
 pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>, Arc<Control>) {
     crate::memory::set_system_probe(crate::render_glue::process_memory_sample);
     init.core.limits = init.cfg.limits.clone();
+    init.core.external_budget.configure(&init.cfg.limits);
     init.core.always_follow_redirects = init.cfg.advanced.always_follow_redirects;
     init.core.always_follow_canonicals = init.cfg.advanced.always_follow_canonicals;
     init.core.render_fragments = init.cfg.rendering.mode == RenderingMode::JavaScript;
     if init.cfg.scope.subfolder_only {
-        if let Ok(start) = Url::parse(&init.start_encoded) {
-            let path = start.path();
-            let folder = path.rfind('/').map_or("/", |i| &path[..=i]).to_string();
+        if let Some(folder) = crate::external_checks::start_folder(&init.start_encoded) {
             init.core.folder_policy = Some((folder, init.cfg.scope.crawl_outside_start_folder));
         }
     }
