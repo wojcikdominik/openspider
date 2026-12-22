@@ -527,9 +527,29 @@ pub fn select(conn: &Connection, choice: &str, source: &EmbeddingSource) -> Resu
 /// Übernimmt die Vektoren einer anderen Crawl-Datei für Seiten mit derselben Adresse (AI-015 „KI-Cache aus anderer Crawl-Datei
 /// übernehmen“). Der Text-Hash bleibt dabei: Hat sich der Text geändert, gilt der Vektor als veraltet und wird neu angefordert.
 /// Vorhandene Vektoren bleiben. Rückgabe: Zahl der übernommenen Vektoren.
+///
+/// Die Quelle wird wie bei [`super::cache::import_from`] nur gelesen: ohne Migration und, solange niemand sie schreibt, ohne Sperren
+/// und Begleitdateien.
 pub fn import_from(conn: &Connection, other: &Path) -> Result<u64, StoreError> {
-    // Wie bei `ai_cache` nur lesen, ohne Migration; die Quelle darf aus einer älteren Version stammen.
-    let source = crate::files::open_raw_readonly(other)?;
+    let source = crate::files::open_raw_metadata(other)?;
+    let tx = conn.unchecked_transaction()?;
+    let imported = copy_by_address(&tx, &source.conn);
+    if !source.is_locked() && (imported.is_err() || !source.still_valid(other)) {
+        // Während des Lesens hat jemand geschrieben: alles verwerfen und unter Sperren neu lesen.
+        tx.rollback()?;
+        drop(source);
+        let locked = crate::files::open_raw_readonly(other)?;
+        let tx = conn.unchecked_transaction()?;
+        let imported = copy_by_address(&tx, &locked)?;
+        tx.commit()?;
+        return Ok(imported);
+    }
+    let imported = imported?;
+    tx.commit()?;
+    Ok(imported)
+}
+
+fn copy_by_address(conn: &Connection, source: &Connection) -> Result<u64, StoreError> {
     let known: bool = source.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
         [TABLE],
@@ -546,33 +566,29 @@ pub fn import_from(conn: &Connection, other: &Path) -> Result<u64, StoreError> {
         "SELECT u.address, e.prompt_id, e.prompt_version, e.provider, e.model, e.dimensions, e.input_hash, e.vector \
          FROM ai_embeddings e JOIN urls u ON u.id = e.url_id",
     )?;
-    let tx = conn.unchecked_transaction()?;
+    let mut write = conn.prepare(
+        "INSERT OR IGNORE INTO ai_embeddings \
+         (url_id, prompt_id, prompt_version, provider, model, dimensions, input_hash, vector) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+    )?;
     let mut imported = 0;
-    {
-        let mut write = tx.prepare(
-            "INSERT OR IGNORE INTO ai_embeddings \
-             (url_id, prompt_id, prompt_version, provider, model, dimensions, input_hash, vector) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        )?;
-        let mut rows = read.query([])?;
-        while let Some(row) = rows.next()? {
-            let address: String = row.get(0)?;
-            let Some(id) = ids.get(&address) else {
-                continue;
-            };
-            imported += write.execute(rusqlite::params![
-                id,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, i64>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, Vec<u8>>(7)?,
-            ])? as u64;
-        }
+    let mut rows = read.query([])?;
+    while let Some(row) = rows.next()? {
+        let address: String = row.get(0)?;
+        let Some(id) = ids.get(&address) else {
+            continue;
+        };
+        imported += write.execute(rusqlite::params![
+            id,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, i64>(5)?,
+            row.get::<_, String>(6)?,
+            row.get::<_, Vec<u8>>(7)?,
+        ])? as u64;
     }
-    tx.commit()?;
     Ok(imported)
 }
 
