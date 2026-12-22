@@ -1,3 +1,27 @@
+# Testdateien, die in einem Sammelprogramm (tests/*_buendel_*/main.rs) laufen statt als eigenes Programm; geschrieben
+# von scripts/ci/testbuendel.py --write. Neue Testdateien brauchen hier keinen Eintrag und laufen von selbst.
+test = [
+  # M1-P10/N01: Fixture-Test der Referenz-Sites des Paritätsabgleichs; braucht die Repo-Wurzel (CARGO_MANIFEST_DIR/../..)
+  { name = "parity_fixtures", path = "../../tests/parity/fixtures_check.rs" },
+  { name = "acceptance_d01_hold", test = false },
+  { name = "ai_mock_contract", test = false },
+  { name = "ai_mock_hold", test = false },
+  { name = "ai_mock_q00", test = false },
+  { name = "ai_mock_strict", test = false },
+  { name = "ai_mock_variants", test = false },
+  { name = "golden", test = false },
+  { name = "hosts", test = false },
+  { name = "informational", test = false },
+  { name = "request_log", test = false },
+  { name = "route_placeholders", test = false },
+  { name = "routes", test = false },
+  { name = "serve", test = false },
+  { name = "synthetic", test = false },
+  { name = "tls", test = false },
+  { name = "tls_m2", test = false },
+  { name = "wire_log", test = false },
+]
+
 [package]
 name = "os-testsite"
 description = "OpenSpider: lokaler Fixture-Server (axum) fuer Tests"
@@ -26,8 +50,3 @@ futures-util.workspace = true
 flate2.workspace = true
 brotli.workspace = true
 base64.workspace = true
-
-# M1-P10/N01: Fixture-Test der Referenz-Sites des Paritätsabgleichs; braucht die Repo-Wurzel (CARGO_MANIFEST_DIR/../..)
-[[test]]
-name = "parity_fixtures"
-path = "../../tests/parity/fixtures_check.rs"
