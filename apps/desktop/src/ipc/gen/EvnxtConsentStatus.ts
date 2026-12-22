@@ -20,4 +20,9 @@ granted: boolean,
 /**
  * Was gesendet wird.
  */
-dataKinds: Array<EvnxtDataKind>, };
+dataKinds: Array<EvnxtDataKind>, 
+/**
+ * Namen der Aufgaben mit eigener, gültiger Einwilligung für dieses Konto, auch ausgeschalteter: Sie senden nach dem
+ * Zurücknehmen weiter (CLOUD-015, Nachtrag Punkt 7).
+ */
+ownConsentTasks: Array<string>, };
