@@ -968,11 +968,22 @@ async fn run_owned(
         let all = crate::tasks::suggest::run::join_all(
             (0..workers).map(|_| runner.worker()).collect::<Vec<_>>(),
         );
-        let mut state = control.subscribe();
+        let watch = async {
+            let mut state = control.subscribe();
+            loop {
+                let now = *state.borrow_and_update();
+                // Pause und Stopp beenden Wartezeiten sofort (AI-020); ein laufender Request wird noch übernommen.
+                limiter.set_halted(now != ControlState::Running);
+                // Schließen der Datei und Beenden der App verwerfen auch laufende Requests.
+                if now == ControlState::Aborted || state.changed().await.is_err() {
+                    return;
+                }
+            }
+        };
         tokio::select! {
+            biased;
+            () = watch => {}
             () = all => {}
-            // Schließen der Datei und Beenden der App verwerfen laufende Requests; Pause und Stopp warten sie ab.
-            _ = state.wait_for(|s| *s == ControlState::Aborted) => {}
         }
         let halt = runner.halt.borrow().clone();
         if let Some(status) = &halt {

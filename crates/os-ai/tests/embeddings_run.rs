@@ -496,3 +496,20 @@ async fn a_search_query_is_exactly_one_request_with_the_model_of_the_set() {
     assert_eq!(error, Err(QueryError::Status(AiStatus::PendingConsent)));
     assert_eq!(mock.posts(PATH).len(), 2);
 }
+
+// spec: AI-020
+// Nach „Stoppen“ geht nichts mehr hinaus; die Seiten bleiben offen und ein späterer Lauf nimmt sie auf.
+#[tokio::test]
+async fn a_stopped_run_leaves_the_pages_open() {
+    let mock = Mock::start().await;
+    let site = Site::new(&["Eins"]);
+    let env = embed_env(&mock);
+    let control = RunControl::new();
+    control.stop();
+    let run = run_embeddings(&env, &site.job(Selection::Open), control)
+        .await
+        .unwrap();
+    assert_eq!((run.end, run.requests), (RunEnd::Stopped, 0));
+    assert_eq!(site.status(1), "Pending");
+    assert_eq!(site.run(&env).await.vectors, 1);
+}
