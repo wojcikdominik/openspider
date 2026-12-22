@@ -98,7 +98,7 @@ pub enum SendError {
     Unstable,
     /// Endgültige Ablehnung bzw. unerwartete Antwort.
     #[error("{0}")]
-    Request(EvnxtError),
+    Request(Box<EvnxtError>),
     /// Verwaltungsdaten oder Crawl-Datei nicht lesbar.
     #[error(transparent)]
     Store(StoreError),
@@ -186,7 +186,7 @@ impl From<EvnxtError> for SendError {
             (_, Some(ErrorCode::NotAvailable)) => Self::WebsiteLocked,
             (_, Some(ErrorCode::DomainMismatch)) => Self::WebsiteMismatch,
             (_, Some(ErrorCode::ChecksumMismatch)) => Self::ChecksumMismatch,
-            _ => Self::Request(e),
+            _ => Self::Request(Box::new(e)),
         }
     }
 }

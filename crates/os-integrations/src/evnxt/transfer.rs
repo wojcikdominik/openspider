@@ -35,7 +35,7 @@ pub(super) enum AbortResult {
     /// Nicht erreicht; beim nächsten Kontakt nachholen.
     Pending,
     /// Der Dienst hatte den Abschluss schon bestätigt.
-    Completed(UploadStatus),
+    Completed(Box<UploadStatus>),
 }
 
 /// Was nach einem Schritt folgt.
@@ -400,7 +400,9 @@ impl<'a> Run<'a> {
             return AbortResult::Done;
         };
         let error = match self.client.abort(id).await {
-            Ok(status) if status.state.is_transferred() => return AbortResult::Completed(status),
+            Ok(status) if status.state.is_transferred() => {
+                return AbortResult::Completed(Box::new(status))
+            }
             Ok(_) => return AbortResult::Done,
             Err(e) => e,
         };
@@ -408,7 +410,7 @@ impl<'a> Run<'a> {
             ErrorAction::QueryStatus => {
                 self.note_query(id);
                 match self.client.status(id).await {
-                    Ok(s) if s.state.is_transferred() => AbortResult::Completed(s),
+                    Ok(s) if s.state.is_transferred() => AbortResult::Completed(Box::new(s)),
                     Ok(s) if s.state != UploadState::Announced => AbortResult::Done,
                     _ => AbortResult::Pending,
                 }
@@ -624,7 +626,7 @@ impl<'a> Run<'a> {
 
     /// F3 für alle fehlenden Teile.
     async fn send_parts(&self, entry: &mut JournalEntry) -> Result<Next, SendError> {
-        let unexpected = || SendError::Request(EvnxtError::UnexpectedResponse);
+        let unexpected = || SendError::from(EvnxtError::UnexpectedResponse);
         let (Some(id), Some(part_bytes), Some(path)) = (
             entry.upload_id.clone(),
             entry.part_bytes.filter(|n| *n > 0),
