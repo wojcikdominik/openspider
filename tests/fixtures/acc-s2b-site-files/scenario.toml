@@ -1,0 +1,249 @@
+# Szenario acc-s2b-site-files: unabhängige Abnahmetests zu OUT-277 (Lesesichten q_robots_files, q_sitemaps und neue
+# Spalten von q_sitemap_urls). Zugriff über --resolve *.test=127.0.0.1:<port>; tot.test zeigt auf einen Port ohne Server.
+# Zwei Startpunkte: http://robots.test/ (robots.txt-Fälle je Host) und http://site.test/ (Sitemap-Fälle).
+# robots.txt und Sitemaps ohne Platzhalter: Die ausgelieferten Bodys sind byte-gleich mit `body` bzw. gepackt.xml.gz.
+
+# ---------------------------------------------------------------- robots.txt-Fälle
+[[route]]
+host = "robots.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = """<!doctype html><html><head><title>Robots</title></head><body>
+<a href="http://r403.test/s.html">403</a> <a href="http://r404.test/s.html">404</a>
+<a href="http://r429.test/s.html">429</a> <a href="http://r503.test/s.html">503</a>
+<a href="http://rgross.test/s.html">groß</a> <a href="http://rleer.test/s.html">leer</a>
+<a href="http://rweiter.test/s.html">Weiterleitung</a> <a href="http://tot.test/s.html">nicht erreichbar</a>
+<a href="http://robots.test:{{PORT2}}/s.html">anderer Port</a>
+<a href="/gesperrt/s.html">gesperrt</a> <a href="/eigene/s.html">eigene</a>
+</body></html>"""
+
+# 200 mit gemischten Zeilenenden, Umlauten, Kommentar, Leerzeile und Leerzeichen am Ende
+[[route]]
+host = "robots.test"
+path = "/robots.txt"
+content_type = "text/plain; charset=utf-8"
+body = "# Größe & Straße – 你好 'Anführung'\r\nUser-agent: *\r\nDisallow: /gesperrt/\r\n\r\nUnbekannt : wert\nAllow: /   \n"
+set_cookie = "sid=acc-s2b-cookie-geheim-71c4"
+
+[[route]]
+host = "r403.test"
+path = "/robots.txt"
+status = 403
+content_type = "text/plain"
+body = "Verboten"
+
+[[route]]
+host = "r404.test"
+path = "/robots.txt"
+status = 404
+content_type = "text/plain"
+body = "Nicht da"
+
+[[route]]
+host = "r429.test"
+path = "/robots.txt"
+status = 429
+content_type = "text/plain"
+body = "Zu viele"
+
+[[route]]
+host = "r503.test"
+path = "/robots.txt"
+status = 503
+content_type = "text/plain"
+body = "Wartung"
+
+[[route]]
+host = "rleer.test"
+path = "/robots.txt"
+content_type = "text/plain"
+body = ""
+
+# 600 000 Bytes: mehr als 500 KiB
+[[route]]
+host = "rgross.test"
+path = "/robots.txt"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow: /gross/\n"
+body_size = 600000
+
+[[route]]
+host = "rweiter.test"
+path = "/robots.txt"
+status = 301
+location = "/robots-neu.txt"
+
+[[route]]
+host = "rweiter.test"
+path = "/robots-neu.txt"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow: /neu/\n"
+
+# ---------------------------------------------------------------- Sitemap-Fälle
+[[route]]
+host = "site.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = """<!doctype html><html><head><title>Start</title></head><body><a href="/k-1.html">k-1</a></body></html>"""
+
+[[route]]
+host = "site.test"
+path = "/robots.txt"
+content_type = "text/plain"
+body = """User-agent: *
+Disallow: /gesperrt/
+Sitemap: http://site.test/index.xml
+sitemap: /weiter.xml
+Sitemap: http://site.test/sitemap.xml
+Sitemap: http://site.test/kaputt.xml
+Sitemap: http://site.test/keine-karte.xml
+Sitemap: http://site.test/werte.xml
+Sitemap: http://site.test/schreibweise.xml
+Sitemap: http://site.test/gepackt.xml.gz
+Sitemap: http://site.test/kodiert.xml
+Sitemap: http://tot.test/karte.xml
+"""
+
+# Index mit zwei Kindern, das zweite fehlt (404)
+[[route]]
+host = "site.test"
+path = "/index.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<sitemap><loc>http://site.test/kind-1.xml</loc></sitemap>
+<sitemap><loc>http://site.test/kind-fehlt.xml</loc></sitemap>
+</sitemapindex>
+"""
+
+# zwei gültige Einträge und ein ungültiger (keine URL)
+[[route]]
+host = "site.test"
+path = "/kind-1.xml"
+content_type = "application/xml"
+set_cookie = "sid=acc-s2b-cookie-geheim-71c4"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://site.test/k-1.html</loc><lastmod>2026-12-01</lastmod></url>
+<url><loc>http://site.test/k-2.html</loc></url>
+<url><loc>keine adresse</loc></url>
+</urlset>
+"""
+
+[[route]]
+host = "site.test"
+path = "/kind-fehlt.xml"
+status = 404
+content_type = "text/html"
+body = "<!doctype html><title>404</title>"
+
+# ein Schritt auf demselben Host
+[[route]]
+host = "site.test"
+path = "/sitemap.xml"
+status = 301
+location = "/sitemap-1.xml"
+
+[[route]]
+host = "site.test"
+path = "/sitemap-1.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://site.test/s-1.html</loc></url>
+</urlset>
+"""
+
+# drei Schritte, der letzte auf einen anderen Host
+[[route]]
+host = "site.test"
+path = "/weiter.xml"
+status = 301
+location = "/weiter-2.xml"
+
+[[route]]
+host = "site.test"
+path = "/weiter-2.xml"
+status = 302
+location = "http://zwischen.test/weiter-3.xml"
+
+[[route]]
+host = "zwischen.test"
+path = "/weiter-3.xml"
+status = 308
+location = "http://andere.test/ziel.xml?v=1"
+
+[[route]]
+host = "andere.test"
+path = "/ziel.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://site.test/z-1.html</loc><priority>0.3</priority></url>
+</urlset>
+"""
+
+# ungültiges XML: bricht nach zwei vollständigen Einträgen ab
+[[route]]
+host = "site.test"
+path = "/kaputt.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://site.test/d-1.html</loc></url>
+<url><loc>http://site.test/d-2.html</loc></url>
+<url><loc>http://site.test/d-3.html</lastmod></url>
+</urlset>
+"""
+
+# gar keine Sitemap
+[[route]]
+host = "site.test"
+path = "/keine-karte.xml"
+content_type = "text/html"
+body = "<!doctype html><html><head><title>Seite</title></head><body><p>Keine Sitemap</p></body></html>"
+
+# loc_raw, changefreq und priority; ungewöhnliche Werte ab w-5
+[[route]]
+host = "site.test"
+path = "/werte.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://site.test/w-1.html</loc><lastmod>2026-12-01T10:00:00+01:00</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
+<url><loc>HTTP://SITE.test:80/x/../w-2.html</loc><changefreq>never</changefreq><priority>0.0</priority></url>
+<url><loc>http://site.test/größe-w-3.html</loc><changefreq>always</changefreq><priority>1.0</priority></url>
+<url><loc>http://site.test/w-4.html</loc></url>
+<url><loc>http://site.test/w-5.html?b=2&amp;a=1</loc><changefreq>vierzehntägig</changefreq><priority>1.5</priority></url>
+<url><loc>http://site.test/w-6.html</loc><changefreq></changefreq><priority>hoch</priority></url>
+<url><loc>http://site.test/w-7.html</loc><changefreq>daily</changefreq><priority>-1</priority></url>
+<url><loc>http://site.test/w-8.html</loc><priority>0,5</priority></url>
+<url><loc>http://site.test/w-9.html</loc><priority>NaN</priority></url>
+<url><loc>
+   http://site.test/w-10.html
+</loc><changefreq> monthly </changefreq><priority> 0.25 </priority></url>
+</urlset>
+"""
+
+# changefreq in anderer Schreibweise
+[[route]]
+host = "site.test"
+path = "/schreibweise.xml"
+content_type = "application/xml"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://site.test/c-1.html</loc><changefreq>Weekly</changefreq></url>
+</urlset>
+"""
+
+# Content-Encoding: gzip (gepackt.xml.gz ist dagegen selbst eine gzip-Datei)
+[[route]]
+host = "site.test"
+path = "/kodiert.xml"
+content_type = "application/xml"
+encoding = "gzip"
+body = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://site.test/e-1.html</loc><changefreq>yearly</changefreq></url>
+</urlset>
+"""
