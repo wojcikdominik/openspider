@@ -185,8 +185,8 @@ async fn the_ki_group_holds_exactly_the_four_1_1_providers_not_connected() {
         );
     }
     assert!(
-        !view.to_string().to_lowercase().contains("gemini"),
-        "Gemini gehört nicht zu 1.1"
+        view.to_string().to_lowercase().contains("gemini"),
+        "Gemini gehört ab 1.2 dazu"
     );
 }
 

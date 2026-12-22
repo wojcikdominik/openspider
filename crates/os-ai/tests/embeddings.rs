@@ -438,7 +438,7 @@ async fn account_errors_are_not_retried_per_text_and_empty_texts_are_skipped() {
 // spec: AI-008
 // Anthropic erscheint in der Embedding-Modellwahl nicht (auch nicht, wenn eine Quelle ein Modell als
 // embedding-fähig meldete); angeboten werden Modelle von OpenAI, OpenRouter (mit Ausgabemodalität `embeddings`) und
-// Ollama. Gemini folgt erst mit AI-007 (P2) und erscheint ebenfalls nicht.
+// Ollama sowie mit AI-007 (ab 1.2) Gemini.
 #[tokio::test]
 async fn anthropic_is_not_offered_for_embeddings() {
     let mock = Mock::start().await;
@@ -475,12 +475,13 @@ async fn anthropic_is_not_offered_for_embeddings() {
         offered,
         vec![
             ("openai".to_string(), "mock-embedding".to_string()),
+            ("gemini".to_string(), "gemini-embedding".to_string()),
             ("openrouter".to_string(), "mock/embedding".to_string()),
             ("ollama".to_string(), "mock-llama".to_string()),
         ]
     );
     assert!(!provider_offers_embeddings("anthropic"));
-    assert!(!provider_offers_embeddings("gemini"));
+    assert!(provider_offers_embeddings("gemini"));
     for provider in ["openai", "openrouter", "ollama"] {
         assert!(provider_offers_embeddings(provider));
     }

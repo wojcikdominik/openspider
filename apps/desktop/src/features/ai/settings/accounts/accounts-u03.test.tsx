@@ -179,7 +179,7 @@ describe("Dialog „API-Zugriff“, Gruppe „KI“", () => {
       "AIOllamaNot connected",
       "AIGeminiNot connected",
     ]);
-    expect(tabs().some((t) => /Gemini/.test(t.textContent ?? ""))).toBe(false);
+    expect(tabs().some((t) => /Gemini/.test(t.textContent ?? ""))).toBe(true);
 
     await act(async () => {
       await setAiPreview(false);
