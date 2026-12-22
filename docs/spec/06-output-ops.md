@@ -2883,6 +2883,26 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   2. **Beschreibungen in `q_columns`** (vorläufig, Entscheidung steht aus): Die Texte zu `q_urls.crawled` („1 = die URL wurde abgerufen …“) und zu `q_columns.type` („INTEGER, REAL oder TEXT“) sind unverändert, weil die Goldens der bisherigen Sichten alle bisherigen Zeilen unverändert enthalten müssen. Maßgeblich sind die Klarstellung zu `crawled` oben und die Erweiterung der Typregel um `BLOB`. Offen ist, ob die beiden Beschreibungen angepasst werden und die Goldens dafür diese Zeilen ändern dürfen.
   3. **„Anmeldedaten“ in der Suche nach Geheimnissen** (vorläufig, Entscheidung steht aus): Gesucht wird nach Kennwort und daraus gebildetem Basic-Token, nicht nach dem Benutzernamen. Der Benutzername ist Teil der Konfiguration und kann in `q_config.osconfig` stehen. Offen ist, ob der Benutzername als Anmeldedatum gilt und aus `q_config` herausgehalten werden soll.
 
+### OUT-277 Lesesichten für robots.txt und Sitemap-Dateien
+- **Priorität:** P1
+- **Meilenstein:** 1.2 (Beta-Kanal, OUT-254), Paket S2b (`docs/plan/serverbetrieb.md`). Festlegung des Orchestrators vom 22.12.2026 nach dem Vergleichslauf der Cloud-Seite (bisheriger Crawler gegen Crawl-Datei): Ohne diese Angaben kann ein fremder Leser keine Befunde zu robots.txt rechnen und meldet fälschlich defekte Sitemaps.
+- **Beschreibung:** **(OS-Festlegung)** Additive Erweiterung der Leseschnittstelle nach OUT-234; `read_api_version` bleibt `1`.
+  - **`q_robots_files`** – eine Zeile je Origin, dessen robots.txt der Crawl geprüft hat: `origin`, `robots_url`, `fetch_status` (`ok`, `not_found`, `unreachable`, `ignored`), `status_code` (`NULL` ohne HTTP-Antwort), `attempts`, `body` (Text, höchstens 500 KiB wie gespeichert; `NULL`, wenn keiner vorliegt), `fetched_at`.
+  - **`q_sitemaps`** – eine Zeile je verarbeiteter Sitemap-Datei: `sitemap_id`, `sitemap_url` (angefragte Adresse), `final_url` (Adresse nach Weiterleitungen; gleich `sitemap_url`, wenn es keine gab; `NULL` in Dateien, die das nicht kennen), `kind`, `parent_sitemap_id`, `depth`, `found_via`, `status_code`, `error`, `entries`, `invalid_entries`, `size_bytes`.
+  - **`q_sitemap_urls`** bekommt am Ende die Spalten `sitemap_id`, `loc_raw` (Wert aus `<loc>`, wie er in der Datei steht), `changefreq` und `priority`. Die bisherigen Spalten bleiben unverändert.
+  - Die Werte stammen aus dem, was der Crawl ohnehin speichert; neu gespeichert wird nur `final_url`. Der Rohinhalt der Sitemap-Dateien wird weiterhin nicht gespeichert.
+  - `q_robots_files.body` ist Inhalt fremder Websites und für die KI-Abfrage (`sql_query`) gesperrt wie `q_page_html`.
+- **Akzeptanzkriterien:**
+  - [ ] Alle neuen Spalten stehen in `q_columns` mit Typ und Beschreibung; der Lückentest aus OUT-234 gilt auch für sie.
+  - [ ] robots.txt mit 200, 404 und 503 sowie ein nicht erreichbarer Host → je eine Zeile mit dem passenden `fetch_status` und `status_code`; `body` ist bei 200 gleich dem ausgelieferten Text.
+  - [ ] Sitemap-Index mit zwei Kindern, davon eines mit 404 → drei Zeilen in `q_sitemaps`; die Kinder nennen den Index in `parent_sitemap_id`, das fehlende trägt `status_code = 404`.
+  - [ ] `/sitemap.xml` leitet per 301 auf `/sitemap-1.xml` weiter → eine Zeile mit `sitemap_url` = `/sitemap.xml` und `final_url` = `/sitemap-1.xml`.
+  - [ ] `q_sitemap_urls` nennt `loc_raw`, `changefreq` und `priority` wie in der Datei; `sitemap_id` verweist auf `q_sitemaps`.
+  - [ ] Eine aus älterem Schema migrierte Datei liefert dieselben Zeilen wie eine neue, bis auf `final_url` = `NULL`.
+  - [ ] Der Beispielleser `scripts/ci/read_api_smoke.py` liest beide Sichten; das Golden aus OUT-234 ist ergänzt, bestehende Zeilen sind unverändert.
+- **Testfixture:** `out-basic-site`; Sitemap-Fixture mit Index, Weiterleitung und fehlendem Kind; Hosts mit den vier robots.txt-Fällen.
+- **Offen:** Wird eine Kind-Sitemap von zwei Indexdateien genannt, steht sie nur unter der ersten. Ob ein Leser beide Verweise braucht, klärt die Cloud-Seite.
+
 ---
 
 ## 14 Benachrichtigungen & Automatisierungs-Schnittstellen

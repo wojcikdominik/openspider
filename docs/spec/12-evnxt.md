@@ -54,7 +54,7 @@ Verhältnis zu anderen Kapiteln:
 
 ### CLOUD-002 Ohne Konto bleibt alles wie bisher
 - **Priorität:** P0 (innerhalb dieses Kapitels)
-- **Beschreibung:** Ohne verbundenes Konto sendet OpenSpider keine Anfrage an evnxt, zeigt keine Hinweise, Banner oder Abzeichen dazu und sperrt keine Funktion. Sichtbar ist genau ein Einstieg: der Eintrag „evnxt“ unter „API-Zugriff“. Der Menüpunkt „An die Cloud senden…“ (CLOUD-010), die Auswahl „Cloud-Crawl“ beim Start (CLOUD-018) und die Sendeoption der Aufgaben (CLOUD-015) erscheinen erst mit einer Verbindung **[Empfehlung, Entscheidung offen]**. Die CLI-Schalter sind immer dokumentiert.
+- **Beschreibung:** Ohne verbundenes Konto sendet OpenSpider keine Anfrage an evnxt, zeigt keine Hinweise, Banner oder Abzeichen dazu und sperrt keine Funktion. Sichtbar ist genau ein Einstieg: der Eintrag „evnxt“ unter „API-Zugriff“. Der Menüpunkt „An die Cloud senden…“ (CLOUD-010), die Auswahl „Cloud-Crawl“ beim Start (CLOUD-018) und die Sendeoption der Aufgaben (CLOUD-015) erscheinen erst mit einer Verbindung (Nutzerentscheidung 22.12.2026). Die CLI-Schalter sind immer dokumentiert.
 - **Akzeptanzkriterien:**
   - [ ] Ohne Verbindung: App-Start, Crawl, Analyse, Export, geplanter Lauf, Update-Prüfung und MCP-Sitzung erzeugen 0 Anfragen an den evnxt-Mock.
   - [ ] Ist der Dienst nicht erreichbar, startet die App ohne Verzögerung und ohne Meldung; nur der Eintrag „evnxt“ zeigt einen Fehlerstatus, und zwar erst nach einer Aktion des Nutzers.
@@ -83,9 +83,9 @@ Verhältnis zu anderen Kapiteln:
   - *Vergleich:* Beide Hosts in Kleinbuchstaben und als Punycode, ohne Port und ohne ein führendes `www.`. Es passt, wenn sie gleich sind oder der Host der Start-URL eine Subdomain der Website-Domain ist (Vergleich an der Punktgrenze: `notexample.org` passt nicht zu `example.org`).
   - *Weiterleitung:* Leitet die Start-URL weiter, genügt es, wenn der Host der Start-URL **oder** der Host am Ende der Weiterleitungskette passt (`redirect_url` in `q_urls`).
   - *Auswahl:* Angeboten werden nur passende Websites. Bei mehreren ist die mit der längsten Domain vorausgewählt.
-  - *Keine passt:* Der Dialog sagt das, verweist zum Anlegen der Website auf evnxt (im Browser) und bietet „Erneut prüfen“. Die App legt keine Website an **[Empfehlung, Entscheidung offen]**.
+  - *Keine passt:* Der Dialog sagt das, verweist zum Anlegen der Website auf evnxt (im Browser) und bietet „Erneut prüfen“. Die App legt keine Website an (Nutzerentscheidung 22.12.2026).
 - **Größe und Paket:** Die App vergleicht die Größe des Crawls **nicht** mit den Seitengrenzen des Pakets und zeigt dazu weder Warnung noch Sperre (Nutzerentscheidung 14.12.2026). Davon unabhängig ist die technische Obergrenze der Dateigröße `max_bytes`, die der Dienst meldet. Liegt schon die Schätzung darüber, warnt der Dialog; maßgeblich ist die genaue Größe der fertigen Kopie. Liegt sie darüber, endet der Vorgang vor der Anmeldung mit einer Meldung, die Größe und Grenze nennt. Die Grenze soll übliche Crawls bis 100 000 Seiten mit Quelltext zulassen und wird nach einer Messung festgelegt **[Empfehlung, Entscheidung offen]**.
-- **Kontingent:** Geprüft wird zweimal: beim Öffnen des Dialogs (F1), damit niemand umsonst auf den Bau der Kopie wartet, und verbindlich bei der Anmeldung (F2). In beiden Fällen zeigt die App „Kontingent verbraucht“ mit dem Zeitpunkt der Erneuerung, soweit gemeldet, und einen Verweis auf das Konto in evnxt. Unveränderter Inhalt verbraucht kein weiteres Kontingent (Nutzerentscheidung 22.12.2026, CLOUD-014). **Gezählt wird ein Upload erst mit dem bestätigten Abschluss**; abgebrochene, verfallene und fehlgeschlagene Uploads zählen nicht **[Empfehlung, Entscheidung offen]**.
+- **Kontingent:** Geprüft wird zweimal: beim Öffnen des Dialogs (F1), damit niemand umsonst auf den Bau der Kopie wartet, und verbindlich bei der Anmeldung (F2). In beiden Fällen zeigt die App „Kontingent verbraucht“ mit dem Zeitpunkt der Erneuerung, soweit gemeldet, und einen Verweis auf das Konto in evnxt. Unveränderter Inhalt verbraucht kein weiteres Kontingent (Nutzerentscheidung 22.12.2026, CLOUD-014). **Gezählt wird ein Upload erst mit dem bestätigten Abschluss**; abgebrochene, verfallene und fehlgeschlagene Uploads zählen nicht (Nutzerentscheidung 22.12.2026).
 - **Hinweise vor dem Senden:** Je einer erscheint, wenn der Crawl (a) mit Anmeldung lief (Basic, Formular-Login oder Auth-Profil in der Konfiguration), weil der Quelltext dann nicht öffentliche Inhalte enthalten kann, (b) eine Start-URL mit privater oder lokaler Adresse hat (Loopback, private Netze, Hostname ohne Punkt, `.local`, `.internal`, `.test`), oder (c) Adressen mit sensiblen Query-Parametern enthält (Namensliste OUT-243), mit deren Anzahl. (a) und (b) verlangen bei jedem Senden eine eigene Bestätigung; (c) ist nur ein Hinweis, weil solche Adressen meist öffentliche Verweise sind (z. B. Kartendienste).
 - **Domain-Bestätigung:** Für den Upload nicht nötig; der Dialog zeigt ihren Stand nicht und fragt nicht danach.
 - **Akzeptanzkriterien:**
@@ -103,28 +103,29 @@ Verhältnis zu anderen Kapiteln:
 
 ### CLOUD-011 Standardumfang und Bereinigung
 - **Priorität:** P0 (innerhalb dieses Kapitels)
-- **Umfang:** Im ersten Schnitt gibt es genau einen, den Standardumfang: **Ergebnisse, Quelltext und Antwort-Header**. Cookies und Zugangsdaten gehen nie mit (Nutzerentscheidung 22.12.2026). Grund: evnxt berechnet das Audit aus Quelltext und Antwort-Headern; ohne sie entsteht keines. „Nur Ergebnisse“ und „vollständig“ (TEAM-002) werden hier nicht angeboten. Nicht enthalten sind auch Screenshots, gerenderte DOMs und Anfrage-Header sowie im ersten Schnitt KI-Daten und Daten aus Search Console, Analytics, PageSpeed und Linkmetriken **[Empfehlung, Entscheidung offen]**.
+- **Umfang:** Im ersten Schnitt gibt es genau einen, den Standardumfang: **Ergebnisse, Quelltext und Antwort-Header**. Cookies und Zugangsdaten gehen nie mit (Nutzerentscheidung 22.12.2026). Grund: evnxt berechnet das Audit aus Quelltext und Antwort-Headern; ohne sie entsteht keines. „Nur Ergebnisse“ und „vollständig“ (TEAM-002) werden hier nicht angeboten. Nicht enthalten sind auch Screenshots, gerenderte DOMs und Anfrage-Header sowie im ersten Schnitt KI-Daten und Daten aus Search Console, Analytics, PageSpeed und Linkmetriken (Nutzerentscheidung 22.12.2026).
 - **Positivliste:** Die Kopie enthält Daten nur in den folgenden Tabellen, weil nur sie die `q_`-Sichten speisen. **Jede andere Tabelle ist in der Kopie leer**, auch jede künftige, bis dieser Eintrag sie nennt. Das Schema bleibt vollständig.
 
   | Tabelle | Was in der Kopie steht |
   |---|---|
   | `urls`, `url_counters`, `links`, `canonicals`, `sitemaps`, `sitemap_entries` | unverändert |
   | `page_html` | unverändert (Quelltext, zstd) |
+  | `robots_files` | unverändert bis auf `note` (geleert) |
   | `http_headers` | nur Antwort-Header der Liste unten |
   | `crawl_config` | Konfiguration nach der Regel unten |
   | `crawl_meta` | nur Schlüssel, die `q_manifest` liest; `name`, `project` und `list_source` geleert, dazu `heartbeat_at` und Prozessangaben außer `owner_kind` |
 
 - **Antwort-Header:** die Liste aus TEAM-003, zusätzlich `Strict-Transport-Security`, `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`, `Cross-Origin-Resource-Policy`, `Access-Control-Allow-Origin`, `Content-Disposition`, `X-Powered-By`, `Alt-Svc`. Alle anderen Zeilen entfallen, insbesondere jede mit Richtung `request`, `Set-Cookie` und `Set-Cookie2`. Braucht evnxt weitere Namen, werden sie hier ergänzt (offener Punkt E4).
 - **Konfiguration:** Übernommen werden nur `schema_version`, `generator`, `mode`, `scope`, `spider`, `limits`, `speed`, `user_agent`, `robots` ohne `custom_files`, `extraction` sowie aus `rendering` nur `mode` und `viewport`. Alles andere steht auf dem Standardwert. Damit entfallen unter anderem eigene Request-Header, Anmeldungen und Profilnamen, Host-Auflösungen, lokale Pfade (Chromium, Lighthouse, Ausgabeordner), API-Konten und Properties, KI-Einstellungen, eigene Skripte, Extraktionen und Segmente.
-- **Leseschnittstelle der Kopie:** `q_urls`, `q_links`, `q_sitemap_urls`, `q_page_html` und `q_columns` liefern dieselben Werte wie das auf das aktuelle Schema gebrachte Original. Davon weichen genau diese Stellen ab: `q_response_headers` (nur Namen der Liste), `q_config` (Regel oben), im Manifest `config_sha256` (neu berechnet, passend zur Konfiguration der Kopie), `name`, `project` und `list_source` (`NULL`) sowie `last_writer_version`. Neue Manifest-Schlüssel oder eine Migration sind nicht nötig; der Umfang steht in der Anmeldung (F2).
+- **Leseschnittstelle der Kopie:** `q_urls`, `q_links`, `q_sitemap_urls`, `q_sitemaps`, `q_robots_files`, `q_page_html` und `q_columns` liefern dieselben Werte wie das auf das aktuelle Schema gebrachte Original. Davon weichen genau diese Stellen ab: `q_response_headers` (nur Namen der Liste), `q_config` (Regel oben), im Manifest `config_sha256` (neu berechnet, passend zur Konfiguration der Kopie), `name`, `project` und `list_source` (`NULL`) sowie `last_writer_version`. Neue Manifest-Schlüssel oder eine Migration sind nicht nötig; der Umfang steht in der Anmeldung (F2).
 - **Ältere Crawl-Dateien:** Die Kopie wird auf das aktuelle Schema gebracht (wie OUT-184), das Original bleibt unverändert. `html_stored` und `response_headers_stored` bleiben dabei `NULL` (OUT-276).
-- **Reihenfolge des Baus:** (1) konsistenter Schnappschuss, (2) Migration, falls nötig, (3) Bereinigung, (4) **Neuaufbau der Datei**, damit keine gelöschten Inhalte in freien Seiten zurückbleiben (SQLite überschreibt gelöschte Zeilen nicht), (5) Nachweis an der fertigen Datei, (6) Größe, SHA-256 und Inhaltskennung (CLOUD-014). Die Datei hat keine Begleitdateien und wird danach nicht mehr geändert.
+- **Reihenfolge des Baus:** (1) konsistenter Schnappschuss, (2) Migration, falls nötig, (3) Bereinigung, (4) **Neuaufbau der Datei**, damit keine gelöschten Inhalte in freien Seiten zurückbleiben (SQLite überschreibt gelöschte Zeilen nicht), (5) Nachweis an der fertigen Datei, (6) Inhaltskennung (CLOUD-014), (7) **Packen** mit zstd (ein abgeschlossener Standard-Frame ohne Wörterbuch), (8) Größe und SHA-256 der gepackten Datei. Die Datei hat keine Begleitdateien und wird danach nicht mehr geändert.
 - **Nachweis vor dem Senden:**
   - *Struktur:* Jede Tabelle außerhalb der Positivliste hat 0 Zeilen; `http_headers` enthält nur Antwort-Header der Liste; `PRAGMA freelist_count` ist 0.
   - *Zugangsdaten in Adressen:* Userinfo (`user@` oder `user:pass@`) in `urls`, `links.target_raw`, `canonicals`, `sitemaps`, `sitemap_entries`, der Start-URL oder der Konfiguration → Senden verweigert mit Tabelle und Anzahl. Im Quelltext wird danach nicht gesucht.
   - *Bekannte Geheimnisse:* gesucht im Klartext, in Base64 (auch als Basic-Paar `user:pass`) und prozentkodiert, über alle Textspalten und den dekomprimierten Quelltext. Gesucht werden: Kennwörter der Basic-Einträge des Crawls, Werte seiner eigenen Request-Header, Cookie- und Speicherwerte seiner Auth-Profile, das Proxy-Kennwort, die Schlüssel und Tokens der eingerichteten Integrationen und KI-Anbieter, Kennwörter der Mailkonten und der evnxt-Schlüssel. Die Kennungen dafür stellt der Aufrufer zusammen, weil der Schlüsselbund nicht aufzählbar ist. Ist ein Eintrag nicht lesbar, wird nicht gesendet und die Meldung nennt die Integration. Ein Fund verweigert das Senden.
   - *Mindestlänge:* Werte unter 8 Zeichen werden nicht gesucht, weil sie zufällig vorkommen; sie sind durch die Positivliste aus ihren Fundorten entfernt. Basic-Benutzernamen werden aus demselben Grund nur strukturell entfernt.
-  - *Cookies der Website* (Tabelle `cookies` des Originals): gesucht werden nur Werte ab 16 Zeichen mit Buchstaben und Ziffern. Lief der Crawl mit Anmeldung, verweigert ein Fund das Senden; ohne Anmeldung ist es ein Hinweis mit eigener Bestätigung, weil Websites anonyme Kennungen oft selbst in den Quelltext schreiben **[Empfehlung, Entscheidung offen]**.
+  - *Cookies der Website* (Tabelle `cookies` des Originals): gesucht werden nur Werte ab 16 Zeichen mit Buchstaben und Ziffern. Lief der Crawl mit Anmeldung, verweigert ein Fund das Senden; ohne Anmeldung ist es ein Hinweis mit eigener Bestätigung, weil Websites anonyme Kennungen oft selbst in den Quelltext schreiben (Nutzerentscheidung 22.12.2026).
   - Jede Meldung nennt Tabelle, Spalte und Anzahl, nie den Wert.
 - **Was der Nachweis nicht leistet:** Unbekannte Tokens und personenbezogene Daten im Quelltext erkennt er nicht. Das sagt die Datenflussübersicht (CLOUD-017).
 - **Akzeptanzkriterien:**
@@ -275,7 +276,8 @@ Verhältnis zu anderen Kapiteln:
 - **Beschreibung:** Quelltext und Antwort-Header stehen nur in der Crawl-Datei, wenn „HTML speichern“ (CRAWL-063) und „HTTP-Header“ (CRAWL-062) **vor** dem Crawl an waren; beide sind standardmäßig aus und lassen sich nicht nachholen. Der einfache Weg, einen Crawl gleich passend zu starten, heißt in der Oberfläche **„Cloud-Crawl“**, nicht „evnxt“ (Nutzerentscheidung 22.12.2026).
 - **Ein Begriff, zwei Orte (Festlegung des Orchestrators, 22.12.2026):** „Cloud-Crawl“ ist der eine Begriff für den Nutzer. Im ersten Schnitt läuft er auf dem eigenen Rechner, speichert Quelltext und Antwort-Header und wird nach dem Ende auf Wunsch gesendet. Mit Abschnitt D kommt die Wahl des Orts hinzu: „Auf diesem Rechner“ oder „In der Cloud“ (CLOUD-052).
 - **Start:** Bei verbundenem Konto bietet der Start eines Crawls im Spider-Modus die Auswahl „Cloud-Crawl“ (Standard: aus). Dann steht im Startdialog der Satz „Der Crawl läuft auf diesem Rechner; er muss bis zum Ende eingeschaltet bleiben.“ und die Folge „Die Crawl-Datei wird größer“. Eine Ortswahl erscheint erst mit Abschnitt D, auch nicht als deaktivierte Option.
-- **Wirkung:** „Cloud-Crawl“ schaltet die beiden Einstellungen **nur für diesen Crawl** ein. Die gespeicherte Konfiguration (Profil, Standardprofil) ändert sich nicht; die in der Crawl-Datei eingebettete Konfiguration zeigt die tatsächlich wirksamen Werte. Es gibt kein eigenes Feld in der Konfiguration.
+- **Weitere Einstellungen (Festlegung des Orchestrators, 22.12.2026, nach dem Vergleichslauf der Cloud-Seite):** Damit das Audit vollständig ist, setzt „Cloud-Crawl“ zusätzlich `sitemaps.crawl_linked` und `sitemaps.auto_discover_robots` auf an, `robots.show_blocked_internal` auf an, `advanced.always_follow_redirects` auf an und `http.retries_5xx` auf mindestens `2`. Der Startdialog nennt jede Einstellung, die dadurch von der gewählten Konfiguration abweicht. `robots.mode` wird **nicht** geändert; steht es nicht auf „Respektieren“, sagt der Dialog, dass Befunde zu robots.txt im Audit fehlen können. Diese Einstellungen sind keine Voraussetzung für das Senden.
+- **Wirkung:** „Cloud-Crawl“ ändert die genannten Einstellungen **nur für diesen Crawl**. Die gespeicherte Konfiguration (Profil, Standardprofil) ändert sich nicht; die in der Crawl-Datei eingebettete Konfiguration zeigt die tatsächlich wirksamen Werte. Es gibt kein eigenes Feld in der Konfiguration.
 - **Nach dem Ende:** Ist der Crawl abgeschlossen, bietet die App „An die Cloud senden…“ an. Sie sendet nie von selbst; automatisches Senden gibt es nur für ausdrücklich so eingerichtete Aufgaben und CLI-Aufrufe (CLOUD-015).
 - **Vor dem Senden erkennen:** Das gilt für jeden Crawl, gleich wie er gestartet wurde. Maßgeblich sind die gespeicherten Daten, nicht nur der Schalter, weil die Manifest-Schlüssel in migrierten Dateien `NULL` sind:
 
@@ -302,7 +304,7 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Je ein Crawl für jede Zeile der Erkennungstabelle, dazu eine migrierte Datei (Schema 6) mit und ohne Quelltext → erwartetes Ergebnis; ohne Quelltext wird keine Kopie gebaut und keine Anmeldung gesendet.
   - [ ] „Cloud-Crawl“ gewählt → `html_stored = 1` und `response_headers_stored = 1` in der Crawl-Datei; Profil und Standardprofil sind byte-gleich; der nächste Crawl ohne die Auswahl hat wieder die Werte des Profils.
   - [ ] „Cloud-Crawl“ gewählt → der Satz zum eigenen Rechner ist sichtbar, eine Ortswahl gibt es nicht; nach dem Ende wird das Senden angeboten, ohne Klick 0 schreibende Anfragen an den Mock.
-  - [ ] „Als Cloud-Crawl neu starten…“ → der neue Crawl hat bis auf die beiden Schalter dieselbe Konfiguration und lässt sich danach senden; vor dem Klick auf Start 0 Anfragen an die Website.
+  - [ ] „Als Cloud-Crawl neu starten…“ → der neue Crawl hat bis auf die Einstellungen aus diesem Eintrag dieselbe Konfiguration und lässt sich danach senden; vor dem Klick auf Start 0 Anfragen an die Website.
   - [ ] Crawl nur aus Nicht-HTML-Antworten mit Schalter an → Meldung „keine HTML-Seite“, kein Angebot zum Neustart.
   - [ ] Oberfläche auf Deutsch und Englisch → Texte der Tabelle; Sendedialog und Datenflussübersicht nennen in beiden Sprachen „evnxt“.
 - **Testfixture:** `out-basic-site` mit allen vier Kombinationen der Schalter; Crawl-Dateien mit Schema 6 aus `tests/fixtures/crawl-files`; Fixture nur mit PDF.
@@ -406,11 +408,12 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 - `account`: `id` **[Forderung]**, `name`; `plan`: `name`; `scopes`: Rechte des Schlüssels **[Forderung]**.
 - `websites`: Liste aus `id` und `domain`.
 - `quota`: `used`, `limit`, `unit`, `renews_at`; das Objekt und jedes Feld dürfen fehlen.
-- `uploads`: `max_bytes`, `part_bytes`.
+- `uploads`: `max_bytes` (gepackt), `max_unpacked_bytes`, `part_bytes`.
 
 **F2 `POST /api/v1/websites/{website}/crawl-uploads`** – anmelden, Scope `crawl:write` (neu).
 - Header `Idempotency-Key`: UUID **[Forderung]**. Gleicher Schlüssel und gleicher Inhalt → dieselbe Antwort und derselbe `upload_id`, auch parallel; gleicher Schlüssel und anderer Inhalt → 409 `idempotency_mismatch`. Gültig mindestens bis zum Verfall des Uploads.
-- Felder: `size_bytes`, `sha256`, `content_sha256` **[Forderung]** (CLOUD-014), `scope` (`evnxt`), `manifest` mit `format`, `read_api_version`, `schema_version`, `app_version`, `crawl_id`, `start_url`, `started_at`, `finished_at`, `url_count`, `state`. Zusätzlich `final_url` **[Forderung]**: Adresse am Ende der Weiterleitung der Start-URL oder `null`, damit evnxt die Zuordnung gleich prüft wie CLOUD-010.
+- Übertragen wird die gepackte Datei: `encoding` = `zstd`, `size_bytes` und `sha256` gelten für die gepackte, `unpacked_bytes` für die entpackte Datei. Der Dienst deckelt beide getrennt und bricht das Entpacken an der angemeldeten Größe ab.
+- Felder: `encoding`, `unpacked_bytes`, `size_bytes`, `sha256`, `content_sha256` **[Forderung]** (CLOUD-014), `scope` (`evnxt`), `manifest` mit `format`, `read_api_version`, `schema_version`, `app_version`, `crawl_id`, `start_url`, `started_at`, `finished_at`, `url_count`, `state`. Zusätzlich `final_url` **[Forderung]**: Adresse am Ende der Weiterleitung der Start-URL oder `null`, damit evnxt die Zuordnung gleich prüft wie CLOUD-010.
 - Zuordnung zum Manifest der Datei: `app_version` = Version der sendenden App, `finished_at` = `ended_at`, `url_count` = `urls_total`.
 - Antwort 201: `upload_id`, `part_bytes`, `expires_at`, `next_part`. Teile zählen ab 1 **[Forderung]**.
 
@@ -479,7 +482,9 @@ Sie gelten erst mit der Umsetzung des ersten Schnitts; die Einträge verweisen h
 14. Unveränderter Inhalt verbraucht kein weiteres Kontingent (Nutzer 22.12.2026, CLOUD-014).
 15. evnxt behält die letzten zwei Dateien je Website (Nutzer 22.12.2026, CLOUD-013).
 16. Anmeldung zuerst mit dem Schlüssel des Kontos, mit der Teams-Stufe je Person (Nutzer 22.12.2026, CLOUD-001, CLOUD-030).
-17. Rechtliche Prüfung (früherer offener Punkt 1; `11-teams.md`, Frage d): laut Auftraggeber geklärt, 22.12.2026.
+17. Nicht mitgesendet werden im ersten Schnitt KI-Antworten sowie Daten aus Search Console, Analytics und Linktools; Websites legt man nur in evnxt an; gezählt wird erst der bestätigte Abschluss; ohne Konto gibt es nur den Eintrag unter „API-Zugriff“ (Nutzer 22.12.2026).
+18. Steht ein Cookie-Wert der Website im Quelltext: ohne Anmeldung Hinweis und Bestätigung, mit Anmeldung wird das Senden immer verweigert (Nutzer 22.12.2026, CLOUD-011).
+19. Rechtliche Prüfung (früherer offener Punkt 1; `11-teams.md`, Frage d): laut Auftraggeber geklärt, 22.12.2026.
 
 In den Punkten 1 bis 4 und 6 meint „Cloud-Crawl“ den Crawl auf der Infrastruktur von evnxt (Server-Crawl).
 
@@ -489,13 +494,8 @@ In den Punkten 1 bis 4 und 6 meint „Cloud-Crawl“ den Crawl auf der Infrastru
 
 | Nr. | Frage | Empfehlung | Eintrag |
 |---|---|---|---|
-| N1 | KI-Antworten, Search-Console-, Analytics- und Linkdaten mitsenden | im ersten Schnitt nicht | CLOUD-011 |
-| N2 | Website aus der App heraus anlegen | nein, nur in evnxt | CLOUD-010 |
-| N3 | Wann ein Upload zählt | erst mit bestätigtem Abschluss; Abbruch und Fehlschlag zählen nicht | CLOUD-010 |
 | N4 | Größengrenze | so wählen, dass Crawls bis 100 000 Seiten passen; nach Messung | CLOUD-010, CLOUD-012 |
 | N5 | Einwilligung ohne App | per ausdrücklichem CLI-Schalter | CLOUD-015 |
-| N6 | Menüpunkt ohne Konto | nicht zeigen, nur „API-Zugriff“ | CLOUD-002 |
-| N7 | Cookie-Wert der Website steht im Quelltext, Crawl ohne Anmeldung | nach Bestätigung senden, sonst wären manche Websites nie sendbar; mit Anmeldung immer verweigern | CLOUD-011 |
 | N8 | Abrechnung der Teams (Plätze, Speicher oder beides) und Mischbetrieb mit dem Team-Ordner (aus `11-teams.md`, Frage c) | erst vor Abschnitt C | C |
 
 **Für evnxt** (über den Nutzer bzw. die Abstimmung beider Seiten):
