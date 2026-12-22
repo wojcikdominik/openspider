@@ -311,7 +311,8 @@ impl EvnxtClient {
             Some(ctx.secrets.as_ref()),
         )
         .and_then(|b| {
-            b.build()
+            b.redirect(reqwest::redirect::Policy::none())
+                .build()
                 .map_err(|_| crate::ApiError::Transport(String::new()))
         })
         .map_err(|_| EvnxtError::Network)?;
