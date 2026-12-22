@@ -30,8 +30,8 @@ use std::sync::{Arc, OnceLock};
 use os_model::time::{Clock, SystemClock};
 use os_model::{
     CanonicalRow, DirectiveRow, HeaderRow, HintSource, HreflangRow, ImageRow, LinkRow, PageFacts,
-    PageWrite, PaginationRow, QueueOp, RefreshRow, RobotsWrite, SitemapWrite, UrlId, UrlUpdate,
-    WriteBatch,
+    PageWrite, PaginationRow, QueueOp, RefreshRow, RobotsWrite, SitemapWrite, TrapEvidenceWrite,
+    UrlId, UrlUpdate, WriteBatch,
 };
 use os_model::{ContentClass, CrawlState, ElementPair, NewUrl};
 use rusqlite::types::Value;
@@ -672,6 +672,8 @@ fn is_empty(batch: &WriteBatch) -> bool {
         && batch.events.is_empty()
         && batch.counters.is_empty()
         && batch.url_flags.is_empty()
+        && batch.trap_evidence.is_empty()
+        && batch.trap_rejections.is_empty()
         && crate::writer_m2::parts_empty(batch)
 }
 
@@ -718,6 +720,7 @@ fn write_batch(
     }
     g.time(|g| &mut g.counters, || batch_counters.flush(&tx, seq))?;
     write_url_flags(&tx, &batch.url_flags, seq)?;
+    write_trap_evidence(&tx, batch, seq)?;
     // Schema v3: die M2-Teile in derselben Transaktion (ext, strukturierte Daten, Rendering, …).
     crate::writer_m2::write(&tx, batch, seq)?;
     g.time(|g| &mut g.queue, || apply_queue(&tx, &batch.queue))?;
@@ -1468,6 +1471,58 @@ fn write_url_flags(
         insert.execute(params![id.0, flag, value])?;
     }
     Ok(())
+}
+
+/// Schreibt die Belege (CRAWL-152/153) und verknüpft die abgewiesenen URLs mit ihnen, in derselben Transaktion wie die URLs
+/// des Batches. Ein vorhandener Beleg behält `id` und Zeitpunkt; bei `level` ersetzt der neue auch den Zeitpunkt.
+fn write_trap_evidence(
+    tx: &Transaction<'_>,
+    batch: &WriteBatch,
+    seq: i64,
+) -> Result<(), StoreError> {
+    if !batch.trap_evidence.is_empty() {
+        let mut upsert = tx.prepare_cached(
+            "INSERT INTO trap_evidence (signal, pattern, admitted, detail, examples, first_seen_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(signal, pattern) DO UPDATE SET admitted = excluded.admitted, detail = excluded.detail, \
+             examples = excluded.examples, \
+             first_seen_at = CASE WHEN signal = 'level' THEN excluded.first_seen_at ELSE first_seen_at END",
+        )?;
+        for e in &batch.trap_evidence {
+            let examples = &e.examples[..e.examples.len().min(TrapEvidenceWrite::MAX_EXAMPLES)];
+            upsert.execute(params![
+                e.signal.as_str(),
+                e.pattern,
+                int(e.admitted),
+                serde_json::Value::Object(e.detail.clone()).to_string(),
+                serde_json::Value::from(examples).to_string(),
+                e.first_seen_at.to_db()
+            ])?;
+        }
+    }
+    if batch.trap_rejections.is_empty() {
+        return Ok(());
+    }
+    let mut find =
+        tx.prepare_cached("SELECT id FROM trap_evidence WHERE signal = ?1 AND pattern = ?2")?;
+    let mut flags = Vec::with_capacity(batch.trap_rejections.len());
+    for r in &batch.trap_rejections {
+        let id: Option<i64> = find
+            .query_row(params![r.signal.as_str(), r.pattern], |row| row.get(0))
+            .optional()?;
+        let Some(id) = id else {
+            return Err(batch_error(format!(
+                "TrapRejection: URL {} ohne Beleg {} {:?}",
+                r.url, r.signal, r.pattern
+            )));
+        };
+        flags.push((
+            r.url,
+            os_model::ext::FLAG_TRAP_EVIDENCE.to_string(),
+            Some(id.to_string()),
+        ));
+    }
+    write_url_flags(tx, &flags, seq)
 }
 
 fn write_sitemap(tx: &Transaction<'_>, s: &SitemapWrite) -> Result<(), StoreError> {

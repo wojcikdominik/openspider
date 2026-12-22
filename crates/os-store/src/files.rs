@@ -356,6 +356,7 @@ const REPAIR_TABLES: &[(&str, Option<&str>)] = &[
     ("list_input", Some("position")),
     ("analysis_steps", None),
     ("url_flags", Some("url_id")),
+    ("trap_evidence", Some("id")),
     ("crawl_events", Some("id")),
     ("crawl_counters", None),
     ("page_html", Some("url_id")),

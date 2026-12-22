@@ -1,4 +1,5 @@
-//! Abweisungszähler und Einschränkungen im Manifest (01 CRAWL-154, Schema v9).
+//! Abweisungszähler und Einschränkungen im Manifest (01 CRAWL-154, Schema v9), dazu die Zähler der externen
+//! Prüfungen und der Ressourcengrenzen (01 CRAWL-156/157, Schema v11).
 //!
 //! Die Zähler sagen, wie viele **verschiedene interne URLs** aus welchem Grund nicht abgerufen wurden, und daraus, ob
 //! ein Crawl eingeschränkt ist (`restricted`). Sie entstehen aus der Crawl-Datei, nicht aus einem eigenen Gedächtnis:
@@ -17,10 +18,15 @@
 //! Writer und aus [`crate::meta::set_meta`] in derselben Transaktion), und in `crawl_meta` abgelegt; der Wechsel auf
 //! `Running` entfernt sie. `q_manifest` liest sie nur außerhalb von `Running`.
 //!
-//! **Für das Paket S4 (CRAWL-152/153):** Musterdeckel und Fallenwächter fehlen noch; `discarded_pattern_cap`,
-//! `discarded_trap_guard` und `trap_patterns` sind deshalb `0`. S4 ergänzt in [`DISCARD_REASONS`] die neuen Gründe
-//! und in [`compute`] die Zahl der gebremsten Muster aus seiner Belegtabelle.
+//! Musterdeckel und Fallenwächter (CRAWL-152/153): Die Gründe `pattern_cap` und `trap_guard` speisen
+//! `discarded_pattern_cap` und `discarded_trap_guard`; `trap_patterns` zählt die verschiedenen Muster der Tabelle
+//! `trap_evidence` mit einem Signal, das bremst.
+//!
+//! **Eigene Liste [`SKIP_KEYS`]:** Ein erschöpftes Budget oder eine Ressourcengrenze ist keine Lücke der eigenen Website und
+//! setzt `restricted` nicht (CRAWL-156, CRAWL-157). Diese Zähler stehen deshalb in [`Skips`], nicht in [`Restrictions`];
+//! gebildet, abgelegt und entfernt werden sie mit denselben Zustandswechseln.
 
+use os_model::ResourceKind;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::StoreError;
@@ -48,11 +54,24 @@ pub const KEYS: &[&str] = &[
 
 /// Gründe (`urls.not_crawled_reason`), die einen `discarded_*`-Zähler speisen: Grund → Schlüssel. `url_limit` verteilt
 /// sich über das Flag auf drei Schlüssel; `list_mode_depth` zählt nur jenseits einer eingestellten Tiefe > 0 (siehe
-/// [`compute`]). S4 ergänzt hier den Musterdeckel und den Fallenwächter.
+/// [`compute`]).
 pub const DISCARD_REASONS: &[(&str, &str)] = &[
     ("depth_limit", "discarded_depth_limit"),
     ("redirect_limit", "discarded_redirect_limit"),
     ("session_guard", "discarded_session_guard"),
+    ("pattern_cap", "discarded_pattern_cap"),
+    ("trap_guard", "discarded_trap_guard"),
+];
+
+/// Die Manifest-Schlüssel aus CRAWL-156 und CRAWL-157: externe Prüfungen und Ressourcengrenzen, ohne Einfluss auf
+/// `restricted`.
+pub const SKIP_KEYS: &[&str] = &[
+    "external_urls_checked",
+    "external_urls_skipped",
+    "skipped_images",
+    "skipped_css",
+    "skipped_javascript",
+    "skipped_media",
 ];
 
 /// Die Werte eines Crawls zu einem Zeitpunkt (Ende oder Pause).
@@ -70,9 +89,9 @@ pub struct Restrictions {
     pub discarded_url_length: u64,
     /// Weil die Höchstzahl der Weiterleitungen erreicht war (CRAWL-072).
     pub discarded_redirect_limit: u64,
-    /// Wegen des Musterdeckels (CRAWL-152; bis S4 immer 0).
+    /// Wegen des Musterdeckels (CRAWL-152).
     pub discarded_pattern_cap: u64,
-    /// Wegen einer Bremse des Fallenwächters (CRAWL-153; bis S4 immer 0).
+    /// Wegen einer Bremse des Fallenwächters (CRAWL-153).
     pub discarded_trap_guard: u64,
     /// Wegen des Session-Schutzes bei Formular-Anmeldung.
     pub discarded_session_guard: u64,
@@ -88,7 +107,7 @@ pub struct Restrictions {
     pub blocked_robots: u64,
     /// Vom Zielschutz abgelehnte interne URLs (OUT-275).
     pub blocked_private_target: u64,
-    /// Verschiedene gebremste Muster (CRAWL-153; bis S4 immer 0).
+    /// Verschiedene gebremste Muster (CRAWL-153).
     pub trap_patterns: u64,
 }
 
@@ -142,6 +161,37 @@ impl Restrictions {
     }
 }
 
+/// Externe Prüfungen und übersprungene Ressourcen (CRAWL-156/157) zu einem Zeitpunkt (Ende oder Pause).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Skips {
+    /// Externe URLs mit versuchtem Abruf; per robots.txt gesperrte zählen nicht, Abrufe von robots.txt und Sitemaps nie.
+    pub external_urls_checked: u64,
+    /// Wegen eines Budgets nicht geprüft (Grund `external_budget`).
+    pub external_urls_skipped: u64,
+    /// Wegen `limits.max_image_urls` nicht abgerufen.
+    pub skipped_images: u64,
+    /// Wegen `limits.max_css_urls` nicht abgerufen.
+    pub skipped_css: u64,
+    /// Wegen `limits.max_javascript_urls` nicht abgerufen.
+    pub skipped_javascript: u64,
+    /// Wegen `limits.max_media_urls` nicht abgerufen.
+    pub skipped_media: u64,
+}
+
+impl Skips {
+    /// Schlüssel und Wert in der Reihenfolge von [`SKIP_KEYS`].
+    pub fn entries(&self) -> [(&'static str, u64); 6] {
+        [
+            ("external_urls_checked", self.external_urls_checked),
+            ("external_urls_skipped", self.external_urls_skipped),
+            ("skipped_images", self.skipped_images),
+            ("skipped_css", self.skipped_css),
+            ("skipped_javascript", self.skipped_javascript),
+            ("skipped_media", self.skipped_media),
+        ]
+    }
+}
+
 fn count(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
@@ -157,7 +207,8 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
         "SELECT u.not_crawled_reason, MAX(u.crawl_depth), f.value, COUNT(*) \
            FROM urls u LEFT JOIN url_flags f ON f.url_id = u.id AND f.flag = ?1 \
           WHERE u.state = 'discovered' AND u.is_internal = 1 \
-            AND u.not_crawled_reason IN ('depth_limit', 'list_mode_depth', 'redirect_limit', 'session_guard', 'url_limit') \
+            AND u.not_crawled_reason IN ('depth_limit', 'list_mode_depth', 'redirect_limit', 'session_guard', 'url_limit', \
+                                         'pattern_cap', 'trap_guard') \
             AND NOT EXISTS (SELECT 1 FROM url_ext_data d \
                              WHERE d.url_id = u.id \
                                AND d.key_id = (SELECT id FROM ext_keys WHERE key = 'crawl.fragment_base')) \
@@ -183,12 +234,16 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
             "list_mode_depth" => {}
             "redirect_limit" => r.discarded_redirect_limit += n,
             "session_guard" => r.discarded_session_guard += n,
-            _ => match kind.as_deref() {
+            "pattern_cap" => r.discarded_pattern_cap += n,
+            "trap_guard" => r.discarded_trap_guard += n,
+            "url_limit" => match kind.as_deref() {
                 Some(os_model::ext::URL_LIMIT_FOLDER_DEPTH) => r.discarded_folder_depth += n,
                 Some(os_model::ext::URL_LIMIT_QUERY_PARAMS) => r.discarded_query_params += n,
                 Some(os_model::ext::URL_LIMIT_URL_LENGTH) => r.discarded_url_length += n,
                 _ => legacy = true,
             },
+            // `external_budget` und `resource_limit` zählen in [`compute_skips`]; die Abfrage nennt keine weiteren Gründe.
+            _ => {}
         }
     }
     if legacy {
@@ -228,12 +283,71 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
     r.pages_truncated = flagged(os_model::ext::FLAG_BODY_TRUNCATED, true)?;
     r.pages_links_capped = flagged(os_model::ext::FLAG_LINKS_CAPPED, false)?;
 
-    // CRAWL-149 ist nicht umgesetzt; CRAWL-152/153 kommen mit S4.
+    // Dieselbe Zahl wie `SELECT count(DISTINCT pattern) FROM q_trap_evidence WHERE braked = 1`.
+    r.trap_patterns = count(conn.query_row(
+        "SELECT COUNT(DISTINCT pattern) FROM trap_evidence WHERE signal <> 'level'",
+        [],
+        |row| row.get(0),
+    )?);
+
+    // CRAWL-149 ist nicht umgesetzt.
     r.hosts_given_up = None;
-    r.discarded_pattern_cap = 0;
-    r.discarded_trap_guard = 0;
-    r.trap_patterns = 0;
     Ok(r)
+}
+
+/// Bildet die Zähler aus CRAWL-156 und CRAWL-157 aus dem aktuellen Stand der Crawl-Datei.
+///
+/// **Für das Paket S5a:** Eine URL des eigenen Hosts außerhalb des Startordners ist intern gespeichert, aber eine externe
+/// Prüfung (Klärung 1 zu S4/S5). Dass sie es ist, steht noch nicht in der Datei; `external_urls_checked` zählt deshalb bis
+/// dahin nur Zeilen mit `is_internal = 0`. `external_urls_skipped` geht allein nach dem Grund.
+pub fn compute_skips(conn: &Connection) -> Result<Skips, StoreError> {
+    let mut s = Skips {
+        external_urls_checked: count(conn.query_row(
+            "SELECT COUNT(*) FROM urls \
+              WHERE is_internal = 0 AND state = 'done' \
+                AND COALESCE(no_response_reason, '') \
+                    NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable') \
+                AND discovered_via <> 'robots_txt' \
+                AND NOT (discovered_via = 'sitemap' \
+                         AND id IN (SELECT url_id FROM sitemaps WHERE url_id IS NOT NULL))",
+            [],
+            |row| row.get(0),
+        )?),
+        ..Skips::default()
+    };
+    // Wie in [`compute`]: Eine Fragment-URL ohne eigenen Abruf zählt nicht neben ihrer Basis.
+    let mut stmt = conn.prepare_cached(
+        "SELECT u.not_crawled_reason, f.value, COUNT(*) \
+           FROM urls u LEFT JOIN url_flags f ON f.url_id = u.id AND f.flag = ?1 \
+          WHERE u.state = 'discovered' AND u.not_crawled_reason IN ('external_budget', 'resource_limit') \
+            AND NOT EXISTS (SELECT 1 FROM url_ext_data d \
+                             WHERE d.url_id = u.id \
+                               AND d.key_id = (SELECT id FROM ext_keys WHERE key = 'crawl.fragment_base')) \
+          GROUP BY u.not_crawled_reason, f.value",
+    )?;
+    let rows = stmt.query_map([os_model::ext::FLAG_RESOURCE_LIMIT], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (reason, kind, n) = row?;
+        let n = count(n);
+        if reason == "external_budget" {
+            s.external_urls_skipped += n;
+            continue;
+        }
+        match kind.and_then(|k| k.parse::<ResourceKind>().ok()) {
+            Some(ResourceKind::Images) => s.skipped_images += n,
+            Some(ResourceKind::Css) => s.skipped_css += n,
+            Some(ResourceKind::JavaScript) => s.skipped_javascript += n,
+            Some(ResourceKind::Media) => s.skipped_media += n,
+            None => {}
+        }
+    }
+    Ok(s)
 }
 
 /// Zeilen mit Grund `url_limit` ohne Flag stammen aus einer Datei, die vor Schema 9 begonnen und danach fortgesetzt wurde.
@@ -319,13 +433,16 @@ pub fn stamp(conn: &Connection) -> Result<Restrictions, StoreError> {
             None => remove.execute([key])?,
         };
     }
+    for (key, value) in compute_skips(conn)?.entries() {
+        put.execute(params![key, value.to_string()])?;
+    }
     Ok(r)
 }
 
 /// Entfernt die Werte (Beginn eines Laufs: während `Running` gibt es keine).
 pub fn clear(conn: &Connection) -> Result<(), StoreError> {
     let mut remove = conn.prepare_cached("DELETE FROM crawl_meta WHERE key = ?1")?;
-    for key in KEYS {
+    for key in KEYS.iter().chain(SKIP_KEYS) {
         remove.execute([key])?;
     }
     Ok(())
@@ -335,8 +452,8 @@ pub fn clear(conn: &Connection) -> Result<(), StoreError> {
 /// bilden sie neu; andere Zustände (`Incomplete`) lassen sie unverändert.
 pub fn on_state(conn: &Connection, state: &str) -> Result<(), StoreError> {
     use os_model::CrawlState;
-    // Eine Verbindung auf einem älteren Schema (Werkzeuge und Tests vor der Migration) kennt die Schlüssel nicht.
-    if crate::schema::user_version(conn)? < 9 {
+    // Eine Verbindung auf einem älteren Schema (Werkzeuge und Tests vor der Migration) kennt Schlüssel und Tabellen nicht.
+    if crate::schema::user_version(conn)? < 11 {
         return Ok(());
     }
     match state.parse::<CrawlState>() {

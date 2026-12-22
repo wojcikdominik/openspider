@@ -2,7 +2,8 @@
 
 use crate::enums::{
     ContentClass, DiscoveryKind, Indexability, IndexabilityStatus, LinkOrigin, LinkPosition,
-    LinkType, NoResponseReason, NotCrawledReason, PathType, RedirectType, SitemapKind, UrlState,
+    LinkType, NoResponseReason, NotCrawledReason, PathType, RedirectType, SitemapKind, TrapSignal,
+    UrlState,
 };
 use crate::ext::ExtWrite;
 use crate::ids::{SitemapId, UrlId};
@@ -43,6 +44,11 @@ pub struct WriteBatch {
     /// URL-Flags `(URL, Flag, Wert)` (`url_flags`, z. B. `redirect_loop`, `redirect_limit_reached`); der Writer
     /// schreibt sie in derselben Transaktion und stempelt `change_seq` der URL (M1.md 3.11).
     pub url_flags: Vec<(UrlId, String, Option<String>)>,
+    /// Belege von Musterdeckel und Fallenwächter → `trap_evidence` (CRAWL-152/153), in derselben Transaktion wie die URLs.
+    pub trap_evidence: Vec<TrapEvidenceWrite>,
+    /// Verknüpfung abgewiesener URLs mit ihrem Beleg (URL-Flag [`crate::ext::FLAG_TRAP_EVIDENCE`]); der Beleg steht im
+    /// selben oder in einem früheren Batch.
+    pub trap_rejections: Vec<TrapRejection>,
     /// Skalare Zusatzfakten je URL → `url_ext` (ab M2, Namensräume laut [`crate::ext::NAMESPACES`]).
     pub ext: Vec<ExtWrite>,
     /// Strukturierte Datenelemente → `sd_items` (ab M2).
@@ -67,6 +73,40 @@ pub struct WriteBatch {
     pub minhash: Vec<(UrlId, Vec<u32>)>,
     /// Werte der API-Quellen → `api_values`; nur vom Integrationspfad (ab M2).
     pub api_values: Vec<ApiValueWrite>,
+}
+
+/// Ein Beleg (CRAWL-153). Schlüssel ist `(signal, pattern)`: Ein zweiter Eintrag ersetzt Messwerte, Beispiele und die Zahl
+/// der aufgenommenen URLs; der Zeitpunkt bleibt der des ersten Belegs, außer bei `level` (der neue Beleg ersetzt den alten).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrapEvidenceWrite {
+    /// Signal.
+    pub signal: TrapSignal,
+    /// Muster des Belegs, beginnt mit dem Host (bei einer Vorrangregel deren Regex).
+    pub pattern: String,
+    /// Bisher aufgenommene URLs des Musters.
+    pub admitted: u64,
+    /// Messwerte des Signals (JSON-Objekt).
+    pub detail: serde_json::Map<String, serde_json::Value>,
+    /// Bis zu [`TrapEvidenceWrite::MAX_EXAMPLES`] Adressen.
+    pub examples: Vec<String>,
+    /// Zeitpunkt des Belegs.
+    pub first_seen_at: Timestamp,
+}
+
+impl TrapEvidenceWrite {
+    /// Höchstzahl der Beispieladressen je Beleg; der Writer kürzt darauf.
+    pub const MAX_EXAMPLES: usize = 5;
+}
+
+/// Eine unter einem Beleg abgewiesene URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrapRejection {
+    /// Abgewiesene URL.
+    pub url: UrlId,
+    /// Signal des Belegs.
+    pub signal: TrapSignal,
+    /// Muster des Belegs.
+    pub pattern: String,
 }
 
 /// Eine neue URL.
