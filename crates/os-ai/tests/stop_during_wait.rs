@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use os_ai::decisions::exec::{RunControl, RunEnd, RunItem, RunOptions};
-use os_ai::limits::{BackoffPolicy, Limiter, LimitsConfig, TokioClock};
+use os_ai::limits::{BackoffPolicy, Limiter, LimitsConfig, ProviderLimits, TokioClock};
 use os_model::budget::{BudgetLedger, MicroUsd};
 use support::*;
 
@@ -24,6 +24,11 @@ fn slow_backoff() -> Limiter {
             factor: 1.0,
             cap: HOUR,
             jitter: 0.0,
+        },
+        // Ein Platz: Der zweite Eintrag wartet auf den Platz bzw. die Anbieterpause, statt gleichzeitig zu senden.
+        default_provider: ProviderLimits {
+            concurrent_requests: 1,
+            timeout: HANG,
         },
         ..LimitsConfig::default()
     };
@@ -89,7 +94,7 @@ async fn run_and_halt(
 // spec: AI-020 [M4]
 // spec: INTEG-005
 // Drosselung mit `Retry-After: 3600` bzw. Serverfehler mit Backoff von einer Stunde, dann Stoppen bzw. Pause, über die
-// Decisions API und den Ersatzweg: Der Lauf endet sofort nach genau 1 Request; alle 3 Einträge bleiben `Pending`; der
+// Decisions API und den Ersatzweg: Der Lauf endet sofort nach genau 1 Request; alle Einträge bleiben `Pending`; der
 // gelaufene Versuch steht mit seiner Fehlerantwort und Kosten 0 im Protokoll. Ein neuer Lauf sendet die Einträge.
 #[tokio::test]
 async fn a_long_wait_ends_at_once_and_entries_stay_open() {
@@ -97,15 +102,16 @@ async fn a_long_wait_ends_at_once_and_entries_stay_open() {
         ("openai", DECISIONS, "Seite"),
         ("anthropic", MESSAGES, "MOCK-ID:d01-fb-choice Seite"),
     ] {
-        for (scenario, code, pause) in [
-            ("429-retry-after-3600", 429u16, false),
-            ("500-always", 500, true),
+        // `Retry-After` hält den ganzen Anbieter an (3 Einträge, 1 Request); der Backoff nur den einen Eintrag.
+        for (scenario, code, pause, n) in [
+            ("429-retry-after-3600", 429u16, false, 3u64),
+            ("500-always", 500, true, 1),
         ] {
             let what = format!("{provider} {scenario}");
             let mut env = Env::new(&[provider]).await;
             env.limiter = slow_backoff();
             env.mock.scenario(provider, scenario, 1).await;
-            let items = items(3, text);
+            let items = items(i64::try_from(n).unwrap(), text);
             let dir = TempDir::new("stop-wait");
             let (file, run_id) = crawl_file(&dir.0, &items);
             let end = run_and_halt(&env, &file, run_id, &items, path, (pause, false)).await;
@@ -118,7 +124,7 @@ async fn a_long_wait_ends_at_once_and_entries_stay_open() {
             assert_eq!(env.mock.posts(path).len(), 1, "{what}: keine Wiederholung");
             let q = question("page-type");
             let c = counts(file.conn(), &q);
-            assert_eq!(count(&c, "Pending"), 3, "{what}: {c:?}");
+            assert_eq!(count(&c, "Pending"), n, "{what}: {c:?}");
             let rows = logged(file.conn());
             assert_eq!(rows.len(), 1, "{what}");
             let r = &rows[0].record;
@@ -149,8 +155,8 @@ async fn a_long_wait_ends_at_once_and_entries_stay_open() {
             .await
             .unwrap();
             let c = counts(file.conn(), &q);
-            assert_eq!(count(&c, "Success"), 3, "{what}: {c:?}");
-            assert_eq!(env.mock.posts(path).len(), 4, "{what}");
+            assert_eq!(count(&c, "Success"), n, "{what}: {c:?}");
+            assert_eq!(env.mock.posts(path).len() as u64, n + 1, "{what}");
         }
     }
 }
