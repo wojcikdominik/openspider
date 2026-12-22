@@ -210,7 +210,8 @@ pub struct RunOptions {
     pub max_questions: MaxQuestionsPerRequest,
     /// „Fragen im Fallback bündeln“ (Standard an).
     pub bundle_fallback: bool,
-    /// Höchstzahl gleichzeitig laufender Requests dieses Laufs (zusätzlich begrenzt der Limiter je Anbieter).
+    /// Obergrenze gleichzeitig laufender Requests dieses Laufs über alle Anbieter; darunter gelten die Einstellungen der
+    /// Anbieter, die der Lauf verwendet ([`LimitsConfig::concurrent_requests`](crate::limits::LimitsConfig::concurrent_requests)).
     pub concurrency: usize,
     /// Reparaturversuche bei Schemaverstoß (AI-021).
     pub repairs: RepairAttempts,
@@ -997,6 +998,23 @@ impl<'a> DecisionRun<'a> {
         RunEstimate { tasks, totals }
     }
 
+    /// Gleichzeitige Requests für `bundles`: Summe der Einstellungen „gleichzeitige Anfragen“ (INTEG-005) der Anbieter,
+    /// an die sie gehen, höchstens [`RunOptions::concurrency`]. Je Anbieter begrenzt weiterhin der Limiter. Mehr Requests
+    /// würden nur mit Reservierung auf einen Platz warten und nach „Pause“ noch hinausgehen.
+    fn concurrency_for(&self, plan: &Plan, bundles: &[Bundle]) -> usize {
+        let routes: BTreeSet<usize> = bundles.iter().map(|b| b.question_route).collect();
+        let providers: BTreeSet<&str> = routes
+            .into_iter()
+            .filter_map(|r| plan.routes[r].as_ref().ok())
+            .map(Route::provider)
+            .collect();
+        let slots = providers
+            .into_iter()
+            .map(|p| self.limiter.config().concurrent_requests(p))
+            .sum::<usize>();
+        slots.min(self.options.concurrency).max(1)
+    }
+
     /// Sendet die Bündel einer Welle unter der Steuerung von [`RunControl`].
     async fn dispatch(
         &self,
@@ -1004,6 +1022,7 @@ impl<'a> DecisionRun<'a> {
         bundles: Vec<Bundle>,
         report: &mut RunReport,
     ) -> Result<RunEnd, StoreError> {
+        let concurrency = self.concurrency_for(plan, &bundles);
         let mut queue: VecDeque<Bundle> = bundles.into();
         let mut inflight: Vec<InFlight<'_>> = Vec::new();
         let reservations: RefCell<Vec<ReservationId>> = RefCell::new(Vec::new());
@@ -1019,7 +1038,7 @@ impl<'a> DecisionRun<'a> {
                 return Ok(RunEnd::Aborted);
             }
             if state == ControlState::Running {
-                while inflight.len() < self.options.concurrency.max(1) {
+                while inflight.len() < concurrency {
                     let Some(bundle) = queue.pop_front() else {
                         break;
                     };

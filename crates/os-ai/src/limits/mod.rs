@@ -398,6 +398,11 @@ impl LimitsConfig {
             .unwrap_or(self.default_provider)
     }
 
+    /// Einstellung „gleichzeitige Anfragen“ eines Anbieters, mindestens 1.
+    pub fn concurrent_requests(&self, provider: &str) -> usize {
+        usize::try_from(self.provider(provider).concurrent_requests.max(1)).unwrap_or(1)
+    }
+
     /// Grenzen eines Modells.
     pub fn model(&self, provider: &str, model: &str) -> ModelLimits {
         self.models
@@ -620,9 +625,8 @@ impl Limiter {
         let mut map = self.semaphores.lock().unwrap_or_else(|p| p.into_inner());
         map.entry(provider.to_string())
             .or_insert_with(|| {
-                let permits = self.config.provider(provider).concurrent_requests.max(1);
                 Arc::new(tokio::sync::Semaphore::new(
-                    usize::try_from(permits).unwrap_or(1),
+                    self.config.concurrent_requests(provider),
                 ))
             })
             .clone()

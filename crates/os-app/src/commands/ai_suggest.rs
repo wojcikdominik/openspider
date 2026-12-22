@@ -1232,7 +1232,7 @@ async fn run_element(
         base_url,
         cache: os_ai::cache::CacheOptions::default(),
         schema_overhead_tokens: overhead,
-        workers: env.concurrency.max(1),
+        workers: env.workers(&plan.model.provider),
     };
     engine
         .run(&sg::ElementJob {
