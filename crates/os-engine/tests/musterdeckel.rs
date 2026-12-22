@@ -337,6 +337,47 @@ async fn urls_added_by_hand_ignore_the_cap() {
     assert_eq!((e[0].2, e[0].3), (50, 10));
 }
 
+// spec: CRAWL-152, CRAWL-125
+#[tokio::test]
+async fn resources_take_no_slot_after_resuming_either() {
+    let start_page = "<img src=\"/m/1\"><img src=\"/m/2\"><img src=\"/bild\">\
+                      <a href=\"/m/11\">a</a><a href=\"/m/12\">b</a><a href=\"/eins\">c</a>";
+    let site = SimSite::new()
+        .page("http://site.test/", start_page)
+        .redirect("http://site.test/bild", 302, "/m/5")
+        .page("http://site.test/eins", "<a href=\"/zwei\">zwei</a>")
+        .page(
+            "http://site.test/zwei",
+            "<a href=\"/m/13\">d</a><a href=\"/m/14\">e</a>",
+        );
+    let fetcher = SimFetcher::new(site);
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&dir, "ressourcen.ospider");
+    let mut cfg = capped(3);
+    // Startseite und Tiefe 1: `/m/5` (Ziel des umgeleiteten Bildes) und `/zwei` warten noch.
+    cfg.limits.max_urls = 7;
+    let request = CrawlRequest {
+        config: cfg.clone(),
+        source: CrawlSource::Spider {
+            start_url: start_url(),
+        },
+        file: path.clone(),
+        project: "ressourcen".to_string(),
+        name: "ressourcen".to_string(),
+    };
+    run_to_end(start_crawl(fetcher.clone(), request, deps()).await.unwrap()).await;
+    assert_eq!(fetcher.count(&url("/zwei")), 0);
+    cfg.limits.max_urls = 0;
+    let handle = os_engine::resume_crawl(fetcher.clone(), path.clone(), Some(cfg), deps())
+        .await
+        .unwrap();
+    run_to_end(handle).await;
+    let counts = [1, 2, 5, 11, 12, 13, 14].map(|n| fetcher.count(&url(&format!("/m/{n}"))));
+    assert_eq!(counts, [1, 1, 1, 1, 1, 1, 0]);
+    let e = evidence(&open_ro(&path));
+    assert_eq!((e.len(), e[0].2, e[0].3), (1, 3, 1));
+}
+
 /// Durchsatz ganzer Crawls mit vielen Mustern `/<slug>/<n>`, mit und ohne Musterdeckel.
 // spec: CRAWL-152, CRAWL-124
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
