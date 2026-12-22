@@ -69,7 +69,7 @@ async fn connecting_an_account_does_not_follow_a_redirect() {
             assert_eq!(account["state"], "error", "{provider} {status}: {account}");
             let text = account["error"].to_string();
             assert!(
-                text.contains("Weiterleitung nicht erlaubt") && !text.contains(KEY),
+                text.contains("Redirect not allowed") && !text.contains(KEY),
                 "{provider} {status}: {text}"
             );
             assert_eq!(mock.count(provider), 0, "{provider} {status}");
