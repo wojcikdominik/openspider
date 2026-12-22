@@ -374,6 +374,8 @@ fn mark_every_table(conn: &Connection) -> BTreeMap<String, Vec<String>> {
                 match (table.as_str(), column.as_str(), ty.as_str()) {
                     ("page_html", "compression", _) => Value::Null,
                     ("page_html", "body_bytes", _) => Value::Integer(mark_len("body")),
+                    // Sonst wäre es die robots.txt eines fremden Hosts.
+                    ("robots_files", "origin", _) => Value::Text("mk-urls-origin-km".into()),
                     (_, _, "TEXT") => {
                         own.push(mark.clone());
                         Value::Text(mark)
@@ -597,6 +599,11 @@ fn an_own_robots_txt_leaves_no_trace_but_its_row() {
             [&text],
         )
         .unwrap();
+    edit(
+        &path,
+        "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length)
+         VALUES (3, 'https://eigen.test/', 'https://eigen.test/', 'https://eigen.test', 1, 'done', 'link', 0, 19)",
+    );
     edit(
         &path,
         &format!("UPDATE urls SET robots_matched_line = 'Disallow: /{mark}' WHERE id = 2"),
