@@ -79,7 +79,7 @@ jobs:
       # Einzelne Tests starten die gebauten Programme; im Lauf über den ganzen Workspace entstehen sie nebenbei.
       - name: Hilfsprogramme bauen
         if: matrix.kind != 'lint'
-        run: cargo build --locked -p os-cli --bin openspider -p os-testsite
+        run: cargo build --locked -p os-cli --bin openspider -p os-testsite --bin os-testsite
 
       - name: Tests bauen
         if: matrix.kind == 'test'
