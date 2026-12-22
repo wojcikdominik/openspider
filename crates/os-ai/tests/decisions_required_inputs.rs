@@ -275,7 +275,8 @@ async fn meta_description_matches_content_skips_page_without_description() {
 }
 
 // spec: AI-030 [M4]
-// Von den Systemfragen haben nur AI-054 (`title`) und AI-055 (`meta_description`) ein Pflichtfeld (K4-62).
+// Von den Systemfragen haben nur AI-054 (`title`), AI-055 (`meta_description`) und seit 1.2 die Bildfrage AI-056 (`image`,
+// `alt`) Pflichtfelder (K4-62; Ja des Nutzers vom 22.12.2026, K2-63, Listen in Tests).
 #[test]
 fn only_the_two_match_questions_have_required_fields() {
     for q in bundled().unwrap() {
@@ -283,6 +284,7 @@ fn only_the_two_match_questions_have_required_fields() {
         let want = match q.id.as_str() {
             "title-matches-content" => vec![InputField::Title],
             "meta-description-matches-content" => vec![InputField::MetaDescription],
+            "alt-text-describes-image" => vec![InputField::Image, InputField::Alt],
             _ => Vec::new(),
         };
         assert_eq!(required, want, "{}", q.id);
