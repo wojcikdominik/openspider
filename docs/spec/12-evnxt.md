@@ -37,13 +37,13 @@ Verhältnis zu anderen Kapiteln:
 
 ### CLOUD-001 evnxt-Konto verbinden
 - **Priorität:** P0 (innerhalb dieses Kapitels)
-- **Beschreibung:** Im Bereich „API-Zugriff“ (INTEG-001) gibt es den Eintrag „evnxt“. Im ersten Schnitt verbindet der Nutzer das Konto mit einem **API-Schlüssel**, den er in evnxt erzeugt hat. Der Schlüssel gehört dem Workspace, nicht einer Person; der Eintrag sagt das („Uploads erscheinen in evnxt unter dem Workspace, nicht unter deinem Namen“). Die Anmeldung je Person kommt mit der Teams-Stufe (CLOUD-030; Nutzerentscheidung 22.12.2026). Der Schlüssel liegt nach INTEG-002 im Schlüsselbund (Dienst `OpenSpider`, Konto `evnxt`) und erscheint in keiner Datei, keinem Log, keinem Diagnosepaket und keiner Crawl-Datei. Statusautomat und Zeitlimit folgen INTEG-001. Der Test-Request ist **genau eine** Anfrage, `GET /api/v1/account` (F1); sie liefert Kontoname, Paket, Rechte (Scopes), Websites, Kontingent und Upload-Grenzen. Fehlt das Recht `crawl:write`, bleibt das Senden sichtbar, ist aber deaktiviert und nennt den Grund („Der Schlüssel erlaubt kein Senden“).
+- **Beschreibung:** Im Bereich „API-Zugriff“ (INTEG-001) gibt es den Eintrag „evnxt“. Im ersten Schnitt verbindet der Nutzer das Konto mit einem **API-Schlüssel**, den er in evnxt erzeugt hat. Der Schlüssel gehört dem Workspace, nicht einer Person; der Eintrag sagt das („Uploads erscheinen in evnxt unter dem Workspace, nicht unter deinem Namen“). Die Anmeldung je Person kommt mit der Teams-Stufe (CLOUD-030; Nutzerentscheidung 22.12.2026). Der Schlüssel liegt nach INTEG-002 im Schlüsselbund (Dienst `OpenSpider`, Konto `evnxt`) und erscheint in keiner Datei, keinem Log, keinem Diagnosepaket und keiner Crawl-Datei. Statusautomat und Zeitlimit folgen INTEG-001. Der Test-Request ist **genau eine** Anfrage, `GET /api/v1/account` (F1); sie liefert Kontoname, Rechte (Scopes), Websites mit ihrem Kontingent und die Upload-Grenzen. Fehlt das Recht `crawl:write`, bleibt das Senden sichtbar, ist aber deaktiviert und nennt den Grund („Der Schlüssel erlaubt kein Senden“).
 - **Dienstadresse:** Sie ist fest eingebaut. Überschreiben lässt sie sich nur nach INTEG-019 (`OPENSPIDER_API_BASE_EVNXT`, wirksam in Debug- und Testbuilds oder mit `--allow-api-override`); im normalen Betrieb wird ein abweichender Wert ignoriert. Erlaubt ist nur `https`, außer für Loopback-Adressen im Test. Weiterleitungen werden bei keiner Anfrage mit Schlüssel befolgt. Proxy und eigene Zertifikate gelten wie für die übrigen Integrationen (CRAWL-122).
 - **Anderes Konto:** Eine Verbindung gehört zu genau einem Konto (Konto-ID aus F1). Verbindet der Nutzer ein anderes Konto, wird keine angefangene Übertragung des alten Kontos fortgesetzt (CLOUD-012).
 - **Eingaben/Konfiguration:** Schlüsselfeld, „Verbinden“/„Trennen“, Option „Schlüssel merken“ (INTEG-002). CLI: Schlüsselbund oder Umgebungsvariable `OPENSPIDER_EVNXT_KEY` (Vorrang wie OUT-201).
-- **Ausgabe:** Status nach INTEG-001; Kontoname, Paket, Rechte.
+- **Ausgabe:** Status nach INTEG-001; Kontoname, Rechte.
 - **Akzeptanzkriterien:**
-  - [ ] Gültiger Schlüssel → genau eine Anfrage laut Mock-Log, Status `Verbunden (<Kontoname>)`, Paket und Rechte werden angezeigt.
+  - [ ] Gültiger Schlüssel → genau eine Anfrage laut Mock-Log, Status `Verbunden (<Kontoname>)`, die Rechte werden angezeigt.
   - [ ] Ungültiger Schlüssel (401) → `Fehler: <Code> <Meldung>`; keine Antwort in 30 s → `Fehler: Zeitüberschreitung nach 30 s`.
   - [ ] Der Testschlüssel steht nach Verbinden, Upload und Trennen in keiner Datei unter Daten-, Log- und Temp-Verzeichnis und in keinem Diagnosepaket (Volltextsuche, 0 Treffer); gibt der Dienst den Schlüssel in einer Fehlermeldung zurück, erscheint er weder in der Anzeige noch im Log.
   - [ ] Schlüssel ohne `crawl:write` → „An die Cloud senden…“ ist deaktiviert und nennt den Grund; ein direkter Aufruf über CLI endet mit derselben Meldung, ohne eine Datei zu erzeugen.
@@ -64,7 +64,7 @@ Verhältnis zu anderen Kapiteln:
 
 ### CLOUD-003 Paket und Kontingent anzeigen
 - **Priorität:** P1
-- **Beschreibung:** Der Eintrag „evnxt“ und der Sendedialog (CLOUD-010) zeigen, was evnxt zum Paket meldet: Name des Pakets, verbrauchtes und verfügbares Kontingent mit Einheit und Zeitpunkt der nächsten Erneuerung. Die App rechnet nichts davon selbst aus und speichert die Werte nicht über die Sitzung hinaus. Die Einheit ist ein Text des Dienstes und wird unverändert angezeigt.
+- **Beschreibung:** Paket und Kontingent hängen in evnxt an der **Website**, nicht am Konto (evnxt, 22.12.2026). Der Eintrag „evnxt“ (je Website) und der Sendedialog (CLOUD-010, für die gewählte Website) zeigen, was evnxt meldet: verbrauchtes und verfügbares Kontingent mit Einheit und Zeitpunkt der nächsten Erneuerung. Einen Paketnamen zeigt die App nicht, weil der Dienst keinen meldet. Die App rechnet nichts davon selbst aus und speichert die Werte nicht über die Sitzung hinaus. Die Einheit `uploads_per_month` zeigt die App als „Uploads pro Monat“ / „uploads per month“, eine unbekannte Einheit unverändert. Meldet der Dienst für eine Website `uploads_allowed = false`, ist sie im Sendedialog sichtbar, aber nicht wählbar, mit dem Grund „Für diese Website in evnxt nicht freigeschaltet“.
 - **Akzeptanzkriterien:**
   - [ ] Die angezeigten Werte entsprechen der letzten Antwort des Mocks; beim Öffnen des Sendedialogs und nach einem Upload werden sie neu geholt.
   - [ ] Liefert der Dienst keine Kontingentangaben, zeigt die App „Kontingent: keine Angabe“ statt 0; fehlt nur der Erneuerungszeitpunkt, entfällt diese Angabe.
@@ -85,7 +85,7 @@ Verhältnis zu anderen Kapiteln:
   - *Auswahl:* Angeboten werden nur passende Websites. Bei mehreren ist die mit der längsten Domain vorausgewählt.
   - *Keine passt:* Der Dialog sagt das, verweist zum Anlegen der Website auf evnxt (im Browser) und bietet „Erneut prüfen“. Die App legt keine Website an (Nutzerentscheidung 22.12.2026).
 - **Größe und Paket:** Die App vergleicht die Größe des Crawls **nicht** mit den Seitengrenzen des Pakets und zeigt dazu weder Warnung noch Sperre (Nutzerentscheidung 14.12.2026). Davon unabhängig ist die technische Obergrenze der Dateigröße `max_bytes`, die der Dienst meldet. Liegt schon die Schätzung darüber, warnt der Dialog; maßgeblich ist die genaue Größe der fertigen Kopie. Liegt sie darüber, endet der Vorgang vor der Anmeldung mit einer Meldung, die Größe und Grenze nennt. Die Grenze soll übliche Crawls bis 100 000 Seiten mit Quelltext zulassen und wird nach einer Messung festgelegt **[Empfehlung, Entscheidung offen]**.
-- **Kontingent:** Geprüft wird zweimal: beim Öffnen des Dialogs (F1), damit niemand umsonst auf den Bau der Kopie wartet, und verbindlich bei der Anmeldung (F2). In beiden Fällen zeigt die App „Kontingent verbraucht“ mit dem Zeitpunkt der Erneuerung, soweit gemeldet, und einen Verweis auf das Konto in evnxt. Unveränderter Inhalt verbraucht kein weiteres Kontingent (Nutzerentscheidung 22.12.2026, CLOUD-014). **Gezählt wird ein Upload erst mit dem bestätigten Abschluss**; abgebrochene, verfallene und fehlgeschlagene Uploads zählen nicht (Nutzerentscheidung 22.12.2026).
+- **Kontingent:** Geprüft wird zweimal: beim Öffnen des Dialogs (F1), damit niemand umsonst auf den Bau der Kopie wartet, und verbindlich bei der Anmeldung (F2). Kennt der Verlauf der App den Crawl schon als gezählten Upload, sperrt die Vorprüfung nicht; es entscheidet allein die Anmeldung. Ist das Kontingent verbraucht, zeigt die App in beiden Fällen „Kontingent verbraucht“ mit dem Zeitpunkt der Erneuerung, soweit gemeldet, und einen Verweis auf das Konto in evnxt. Unveränderter Inhalt verbraucht kein weiteres Kontingent (Nutzerentscheidung 22.12.2026, CLOUD-014). **Gezählt wird ein Upload erst mit dem bestätigten Abschluss**; abgebrochene, verfallene und fehlgeschlagene Uploads zählen nicht (Nutzerentscheidung 22.12.2026).
 - **Hinweise vor dem Senden:** Je einer erscheint, wenn der Crawl (a) mit Anmeldung lief (Basic, Formular-Login oder Auth-Profil in der Konfiguration), weil der Quelltext dann nicht öffentliche Inhalte enthalten kann, (b) eine Start-URL mit privater oder lokaler Adresse hat (Loopback, private Netze, Hostname ohne Punkt, `.local`, `.internal`, `.test`), oder (c) Adressen mit sensiblen Query-Parametern enthält (Namensliste OUT-243), mit deren Anzahl. (a) und (b) verlangen bei jedem Senden eine eigene Bestätigung; (c) ist nur ein Hinweis, weil solche Adressen meist öffentliche Verweise sind (z. B. Kartendienste).
 - **Domain-Bestätigung:** Für den Upload nicht nötig; der Dialog zeigt ihren Stand nicht und fragt nicht danach.
 - **Akzeptanzkriterien:**
@@ -104,20 +104,21 @@ Verhältnis zu anderen Kapiteln:
 ### CLOUD-011 Standardumfang und Bereinigung
 - **Priorität:** P0 (innerhalb dieses Kapitels)
 - **Umfang:** Im ersten Schnitt gibt es genau einen, den Standardumfang: **Ergebnisse, Quelltext und Antwort-Header**. Cookies und Zugangsdaten gehen nie mit (Nutzerentscheidung 22.12.2026). Grund: evnxt berechnet das Audit aus Quelltext und Antwort-Headern; ohne sie entsteht keines. „Nur Ergebnisse“ und „vollständig“ (TEAM-002) werden hier nicht angeboten. Nicht enthalten sind auch Screenshots, gerenderte DOMs und Anfrage-Header sowie im ersten Schnitt KI-Daten und Daten aus Search Console, Analytics, PageSpeed und Linkmetriken (Nutzerentscheidung 22.12.2026).
-- **Positivliste:** Die Kopie enthält Daten nur in den folgenden Tabellen, weil nur sie die `q_`-Sichten speisen. **Jede andere Tabelle ist in der Kopie leer**, auch jede künftige, bis dieser Eintrag sie nennt. Das Schema bleibt vollständig.
+- **Positivliste:** Die Kopie enthält Daten nur in den folgenden Tabellen, weil nur sie die `q_`-Sichten speisen. **Jede andere Tabelle ist in der Kopie leer**, auch jede künftige, bis dieser Eintrag sie nennt. Das Schema bleibt vollständig. **Dasselbe gilt für Spalten:** Freitext-Spalten der genannten Tabellen, die keine `q_`-Sicht liest (z. B. `urls.robots_matched_line`), sind in der Kopie leer; ein Test zählt alle Spalten auf und verlangt für jede neue eine Einstufung. Zahlen, Schlüssel und Kennzeichen dürfen bleiben.
 
   | Tabelle | Was in der Kopie steht |
   |---|---|
   | `urls`, `url_counters`, `links`, `canonicals`, `sitemaps`, `sitemap_entries` | unverändert |
   | `page_html` | unverändert (Quelltext, zstd) |
-  | `robots_files` | unverändert bis auf `note` (geleert) |
+  | `robots_files` | unverändert bis auf `note` (geleert); bei eigener robots.txt des Nutzers (`fetch_status = custom`) ist auch `body` leer, weil der Text nicht von der Website stammt |
   | `http_headers` | nur Antwort-Header der Liste unten |
   | `crawl_config` | Konfiguration nach der Regel unten |
   | `crawl_meta` | nur Schlüssel, die `q_manifest` liest; `name`, `project` und `list_source` geleert, dazu `heartbeat_at` und Prozessangaben außer `owner_kind` |
 
-- **Antwort-Header:** die Liste aus TEAM-003, zusätzlich `Strict-Transport-Security`, `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`, `Cross-Origin-Resource-Policy`, `Access-Control-Allow-Origin`, `Content-Disposition`, `X-Powered-By`, `Alt-Svc`. Alle anderen Zeilen entfallen, insbesondere jede mit Richtung `request`, `Set-Cookie` und `Set-Cookie2`. Braucht evnxt weitere Namen, werden sie hier ergänzt (offener Punkt E4).
+- **Einstufung neuer Tabellen (Nachtrag 22.12.2026, Paket M4-R0a, `docs/plan/M4.md` 4.7.1; Festlegung des Planers):** Alle folgenden sind in der Kopie **leer**, weil keine `q_`-Sicht sie liest: `dfs_cache`, `dfs_tasks`, `dfs_ranked_keywords`, `dfs_serp_results`, `dfs_backlinks`, `dfs_llm`, `dfs_cost_log` (Daten bezahlter Dienste und Inhalte Dritter), `social_tags`, `social_images`, `semantic_pairs`. Die neuen Spalten in `image_instances`, `ai_answers`, `ai_suggestions`, `ai_requests` und `ai_embeddings` liegen in Tabellen, die schon leer sind. Der `crawl_meta`-Schlüssel `social_captured` entfällt in der Kopie. Aus der Konfiguration gehen `extraction.social` und `extraction.social_images` mit dem Abschnitt `extraction` mit; `social`, `dataforseo`, `link_metrics` und `ai` stehen auf dem Standardwert. Braucht evnxt die Social-Angaben, ist das eine eigene Sicht und eine Änderung dieses Eintrags.
+- **Antwort-Header:** die Liste aus TEAM-003, zusätzlich `Strict-Transport-Security`, `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`, `Cross-Origin-Resource-Policy`, `Access-Control-Allow-Origin`, `Content-Disposition`, `X-Powered-By`, `Alt-Svc`, `Refresh`. Alle anderen Zeilen entfallen, insbesondere jede mit Richtung `request`, `Set-Cookie` und `Set-Cookie2`. Braucht evnxt weitere Namen, werden sie hier ergänzt (evnxt hat die Liste am 22.12.2026 bestätigt).
 - **Konfiguration:** Übernommen werden nur `schema_version`, `generator`, `mode`, `scope`, `spider`, `limits`, `speed`, `user_agent`, `robots` ohne `custom_files`, `extraction` sowie aus `rendering` nur `mode` und `viewport`. Alles andere steht auf dem Standardwert. Damit entfallen unter anderem eigene Request-Header, Anmeldungen und Profilnamen, Host-Auflösungen, lokale Pfade (Chromium, Lighthouse, Ausgabeordner), API-Konten und Properties, KI-Einstellungen, eigene Skripte, Extraktionen und Segmente.
-- **Leseschnittstelle der Kopie:** `q_urls`, `q_links`, `q_sitemap_urls`, `q_sitemaps`, `q_robots_files`, `q_page_html` und `q_columns` liefern dieselben Werte wie das auf das aktuelle Schema gebrachte Original. Davon weichen genau diese Stellen ab: `q_response_headers` (nur Namen der Liste), `q_config` (Regel oben), im Manifest `config_sha256` (neu berechnet, passend zur Konfiguration der Kopie), `name`, `project` und `list_source` (`NULL`) sowie `last_writer_version`. Neue Manifest-Schlüssel oder eine Migration sind nicht nötig; der Umfang steht in der Anmeldung (F2).
+- **Leseschnittstelle der Kopie:** `q_urls`, `q_links`, `q_sitemap_urls`, `q_sitemaps`, `q_robots_files`, `q_page_html` und `q_columns` liefern dieselben Werte wie das auf das aktuelle Schema gebrachte Original. Davon weichen genau diese Stellen ab: `q_robots_files.body` bei `custom` (`NULL`), `q_response_headers` (nur Namen der Liste), `q_config` (Regel oben), im Manifest `config_sha256` (neu berechnet, passend zur Konfiguration der Kopie), `name`, `project` und `list_source` (`NULL`) sowie `last_writer_version`. Neue Manifest-Schlüssel oder eine Migration sind nicht nötig; der Umfang steht in der Anmeldung (F2).
 - **Ältere Crawl-Dateien:** Die Kopie wird auf das aktuelle Schema gebracht (wie OUT-184), das Original bleibt unverändert. `html_stored` und `response_headers_stored` bleiben dabei `NULL` (OUT-276).
 - **Reihenfolge des Baus:** (1) konsistenter Schnappschuss, (2) Migration, falls nötig, (3) Bereinigung, (4) **Neuaufbau der Datei**, damit keine gelöschten Inhalte in freien Seiten zurückbleiben (SQLite überschreibt gelöschte Zeilen nicht), (5) Nachweis an der fertigen Datei, (6) Inhaltskennung (CLOUD-014), (7) **Packen** mit zstd (ein abgeschlossener Standard-Frame ohne Wörterbuch), (8) Größe und SHA-256 der gepackten Datei. Die Datei hat keine Begleitdateien und wird danach nicht mehr geändert.
 - **Nachweis vor dem Senden:**
@@ -182,7 +183,7 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Freier Platz unter der Mindestmenge (simuliert) → Meldung, keine Datei angelegt; Schreibfehler während des Baus → Zwischendateien entfernt, Original unverändert.
   - [ ] Verfallener Upload → neue Anmeldung, Upload gelingt, einmal gezählt.
   - [ ] Abweichende SHA-256 beim Abschluss → fehlgeschlagen, verständliche Meldung, erneutes Senden möglich.
-  - [ ] Drosselung mit `Retry-After: 2` → die nächste Anfrage folgt frühestens nach 2 s (simulierte Zeit). `quota_exhausted` mit demselben Status 429 → keine Wiederholung.
+  - [ ] Drosselung mit `Retry-After: 2` → die nächste Anfrage folgt frühestens nach 2 s (simulierte Zeit). `quota_exhausted` (402) → keine Wiederholung.
   - [ ] Zweites Senden desselben Crawls aus App und CLI gleichzeitig → genau eine Übertragung; die andere meldet „wird bereits gesendet“. Nach hartem Beenden des ersten Prozesses blockiert seine Sperre nicht.
   - [ ] Ein Teil, der langsam, aber stetig fließt und länger als 30 s dauert, gelingt; 60 s ohne ein Byte → Wiederholung (simulierte Zeit).
   - [ ] Während Bau und Übertragung bleiben Tabellen, Filter und ein laufender Crawl bedienbar (Reaktionszeiten nach UI-143).
@@ -219,11 +220,13 @@ Verhältnis zu anderen Kapiteln:
 - **Priorität:** P1
 - **Beschreibung:** Derselbe Crawl lässt sich erneut senden, etwa nach einer Änderung. Ob sich der Inhalt geändert hat, entscheidet die **Inhaltskennung** `content_sha256`, nicht die SHA-256 der Datei: Zwei Kopien desselben Crawls können sich in Bytes unterscheiden, ohne dass sich der Inhalt ändert (andere App-Version, Ansichts-Caches).
 - **Inhaltskennung:** SHA-256 über Umfang, Version der Bereinigungsregeln und die Zeilen von `q_urls`, `q_links`, `q_sitemap_urls`, `q_page_html`, `q_response_headers`, `q_config` und `q_manifest` der Kopie in fester Reihenfolge und eindeutiger Kodierung; ausgenommen sind die Manifest-Schlüssel `schema_version` und `last_writer_version` sowie `q_config.updated_at`. Der Quelltext geht dekomprimiert ein.
-- **Ablauf:** Liegt für Konto und Website laut Verlauf schon ein Upload mit dieser Kennung vor, verweist die App darauf; verbindlich entscheidet der Dienst bei der Anmeldung (`already_exists`). In beiden Fällen fließen keine Crawl-Daten, und es wird nichts gezählt (Nutzerentscheidung 22.12.2026). Geänderter Inhalt ist ein neuer Upload und zählt.
+- **Ablauf:** Liegt für Konto und Website laut Verlauf schon ein Upload mit dieser Kennung vor, verweist die App darauf; verbindlich entscheidet der Dienst bei der Anmeldung (`already_exists`). In beiden Fällen fließen keine Crawl-Daten, und es wird nichts gezählt (Nutzerentscheidung 22.12.2026). **Derselbe Crawl zählt nie doppelt:** Hat sich sein Inhalt geändert (gleiche `crawl_id`, andere Kennung, z. B. nach einer neuen Analyse oder nach dem Fortsetzen), wird die neue Fassung übertragen, ersetzt in evnxt die vorige und zählt nicht erneut. Die `crawl_id` entsteht beim Anlegen des Crawls und ändert sich danach nicht. Der Dienst prüft zusätzlich Start-URL und Startzeitpunkt; passen sie nicht zum vorhandenen Crawl, behandelt er die Datei als neuen Upload. Ein neuer Crawl derselben Website ist immer ein neuer Upload und zählt.
 - **Akzeptanzkriterien:**
   - [ ] Unveränderter Crawl → 0 Bytes Crawl-Daten übertragen, Verweis auf den vorhandenen Upload, Kontingent unverändert.
   - [ ] Zweimal gebaute Kopie, dazwischen der Crawl geöffnet, sortiert und gefiltert → gleiche Inhaltskennung; ebenso bei anders gesetzter Programmversion.
   - [ ] Eine geänderte Zeile in `q_urls`, ein geändertes Byte im Quelltext, ein geänderter Header-Wert → je eine andere Kennung.
+  - [ ] Derselbe Crawl nach einer Änderung → neue Fassung wird übertragen, Kontingent unverändert, im Verlauf steht ein Eintrag je Crawl mit dem neuen Stand. Ein zweiter Crawl derselben Website → zählt.
+  - [ ] Neue Fassung eines gezählten Crawls bei verbrauchtem Kontingent → wird angenommen. Scheitert ihre Verarbeitung → die vorige Auswertung bleibt im Verlauf erreichbar; wird sie `ready` → der alte Upload steht als „nicht mehr in evnxt“ da.
   - [ ] Verweis des Dienstes auf einen Upload, den der lokale Verlauf nicht kennt (anderer Rechner) → wird übernommen und angezeigt.
 - **Testfixture:** `out-basic-site`, zweimal gesendet; evnxt-Mock mit vorhandenem Upload.
 
@@ -262,7 +265,7 @@ Verhältnis zu anderen Kapiteln:
 
 ### CLOUD-017 Datenfluss und Einwilligung
 - **Priorität:** P0 (innerhalb dieses Kapitels)
-- **Beschreibung:** Vor dem ersten Upload zeigt die App eine Datenflussübersicht. Sie nennt den Empfänger evnxt ausdrücklich, auch wenn die Aktion „An die Cloud senden…“ heißt. Inhalt: was gesendet wird (Seitendaten, Links, **Quelltext der Seiten**, ausgewählte Antwort-Header, Teile der Konfiguration), was nicht (CLOUD-011), an wen (evnxt, Betreiber und Verarbeitungsort laut dessen Angaben), dass der Quelltext personenbezogene oder urheberrechtlich geschützte Inhalte enthalten kann, dass der Upload aufs Kontingent zählt, wie lange evnxt Dateien behält und dass sich ein Upload in evnxt löschen lässt.
+- **Beschreibung:** Vor dem ersten Upload zeigt die App eine Datenflussübersicht. Sie nennt den Empfänger evnxt ausdrücklich, auch wenn die Aktion „An die Cloud senden…“ heißt. Inhalt: was gesendet wird (Seitendaten, Links, **Quelltext der Seiten**, ausgewählte Antwort-Header, Teile der Konfiguration), was nicht (CLOUD-011), an wen (evnxt, Betreiber und Verarbeitungsort laut dessen Angaben, **einschließlich der KI-Anbieter, an die evnxt Teile weitergibt**), dass der Quelltext personenbezogene oder urheberrechtlich geschützte Inhalte enthalten kann, dass der Upload aufs Kontingent zählt, wie lange evnxt Dateien behält und dass sich ein Upload in evnxt löschen lässt.
 - **Geltung:** Die Einwilligung gilt je Installation, **Konto** und **Version der Inhaltsliste**. Ein anderes Konto oder eine Erweiterung der Positivliste (CLOUD-011) fragt erneut. Sie lässt sich in den Einstellungen zurücknehmen; eine laufende Übertragung wird dann abgebrochen. CLI und geplante Läufe lesen dieselbe Einwilligung oder verlangen `--evnxt-consent` (CLOUD-015), das nur für den einen Aufruf gilt.
 - **Akzeptanzkriterien:**
   - [ ] Erster Upload ohne Einwilligung → Übersicht erscheint; ohne Zustimmung 0 Anfragen mit Crawl-Daten und keine Anmeldung.
@@ -284,10 +287,10 @@ Verhältnis zu anderen Kapiteln:
   | Quelltext | Antwort-Header | Ergebnis |
   |---|---|---|
   | mindestens eine Zeile in `q_page_html` | mindestens eine Zeile in `q_response_headers` | sendbar |
-  | mindestens eine Zeile | keine | sendbar mit Hinweis „Das Audit ist ohne Antwort-Header eingeschränkt“ (offener Punkt E3) |
+  | mindestens eine Zeile | keine | nicht sendbar: Ein `noindex` im Header bliebe unbemerkt, und die Seite stünde im Audit als indexierbar |
   | keine | beliebig | nicht sendbar |
 
-- **Meldung bei „nicht sendbar“:** „Dieser Crawl enthält keinen Quelltext der Seiten. Für die Auswertung in der Cloud wird er gebraucht und lässt sich nur beim Crawlen speichern.“ War `html_stored = 1`, aber es gibt keine Zeile, heißt es stattdessen, dass der Crawl keine HTML-Seite gefunden hat. Dazu die Schaltfläche **„Als Cloud-Crawl neu starten…“**: Sie öffnet den Startdialog mit Start-URL und Konfiguration des alten Crawls und gewähltem „Cloud-Crawl“; gestartet wird erst auf Klick. Der alte Crawl bleibt unverändert.
+- **Meldung bei „nicht sendbar“:** Fehlen nur die Antwort-Header, nennt die Meldung sie statt des Quelltexts. Sonst: „Dieser Crawl enthält keinen Quelltext der Seiten. Für die Auswertung in der Cloud wird er gebraucht und lässt sich nur beim Crawlen speichern.“ War `html_stored = 1`, aber es gibt keine Zeile, heißt es stattdessen, dass der Crawl keine HTML-Seite gefunden hat. Dazu die Schaltfläche **„Als Cloud-Crawl neu starten…“**: Sie öffnet den Startdialog mit Start-URL und Konfiguration des alten Crawls und gewähltem „Cloud-Crawl“; gestartet wird erst auf Klick. Der alte Crawl bleibt unverändert.
 - **Texte (de/en):**
 
   | Stelle | Deutsch | Englisch |
@@ -400,14 +403,15 @@ Nicht im ersten Schnitt: CLOUD-016, laufende und unvollständig beendete Crawls,
 
 ## F. Vertrag mit evnxt (Version 1, Vorschlag)
 
-Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prüfung (**[Forderung]**). **In evnxt ist davon noch nichts gebaut**; vorhanden sind nur API-Schlüssel mit Scopes und der Scope `crawl:read`. Der Vertrag ist vor EV-02 von beiden Seiten zu bestätigen. Ändert er sich danach, sind Mock **und** betroffene Kriterien zu prüfen.
+Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prüfung (**[Forderung]**); von beiden Seiten am 22.12.2026 bestätigt. **In evnxt ist davon noch nichts gebaut**; vorhanden sind nur API-Schlüssel mit Scopes und der Scope `crawl:read`. Ändert er sich danach, sind Mock **und** betroffene Kriterien zu prüfen.
 
 **Gemeinsam:** JSON in UTF-8, Zeitpunkte ISO 8601 mit Offset, Größen in Bytes, Prüfsummen SHA-256 hex in Kleinbuchstaben. Der Schlüssel steht im Header `Authorization: Bearer`. Unbekannte Felder ignoriert die App. Unter `/api/v1` sind nur additive Änderungen erlaubt.
 
+**Form nach den Regeln, die `/api/v1` schon hat (evnxt, 22.12.2026):** Erfolgsantworten stehen in `{"data": …}`, optional mit `meta`. Fehler haben die Form `{"error": {"code", "message", "fields"}}`; Zusatzwerte stehen in `error.fields`. Dienstadresse ist `https://evnxt.de`. Ist die Schnittstelle abgeschaltet, antwortet jede Adresse mit 404 `not_found`; ein 404 auf F1 heißt deshalb „Dienst nicht verfügbar“, nicht „Upload unbekannt“. Je Funktion gibt es einen eigenen Scope am selben Schlüssel.
+
 **F1 `GET /api/v1/account`** – für jeden gültigen Schlüssel erlaubt.
-- `account`: `id` **[Forderung]**, `name`; `plan`: `name`; `scopes`: Rechte des Schlüssels **[Forderung]**.
-- `websites`: Liste aus `id` und `domain`.
-- `quota`: `used`, `limit`, `unit`, `renews_at`; das Objekt und jedes Feld dürfen fehlen.
+- `account`: `id`, `name`; `scopes`: Rechte des Schlüssels.
+- `websites`: Liste aus `id`, `name`, `domain`, `uploads_allowed` und `quota` mit `used`, `limit`, `unit` (`uploads_per_month`), `renews_at`; `quota` und jedes Feld darin dürfen fehlen. Ein Kontingent oder Paket auf oberster Ebene gibt es nicht.
 - `uploads`: `max_bytes` (gepackt), `max_unpacked_bytes`, `part_bytes`.
 
 **F2 `POST /api/v1/websites/{website}/crawl-uploads`** – anmelden, Scope `crawl:write` (neu).
@@ -415,9 +419,12 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 - Übertragen wird die gepackte Datei: `encoding` = `zstd`, `size_bytes` und `sha256` gelten für die gepackte, `unpacked_bytes` für die entpackte Datei. Der Dienst deckelt beide getrennt und bricht das Entpacken an der angemeldeten Größe ab.
 - Felder: `encoding`, `unpacked_bytes`, `size_bytes`, `sha256`, `content_sha256` **[Forderung]** (CLOUD-014), `scope` (`evnxt`), `manifest` mit `format`, `read_api_version`, `schema_version`, `app_version`, `crawl_id`, `start_url`, `started_at`, `finished_at`, `url_count`, `state`. Zusätzlich `final_url` **[Forderung]**: Adresse am Ende der Weiterleitung der Start-URL oder `null`, damit evnxt die Zuordnung gleich prüft wie CLOUD-010.
 - Zuordnung zum Manifest der Datei: `app_version` = Version der sendenden App, `finished_at` = `ended_at`, `url_count` = `urls_total`.
+- **Neue Fassung eines vorhandenen Crawls** (gleiche `crawl_id`, CLOUD-014): Sie wird auch bei verbrauchtem Kontingent angenommen, sofern die vorige Fassung schon gezählt wurde; wurde diese nie `ready`, zählt die neue wie ein erster Upload. Sie ersetzt die vorige erst, wenn sie selbst `ready` ist. Scheitert sie, bleibt die alte Auswertung stehen. Nach dem Ersetzen meldet F4 für den alten Upload 404.
 - Antwort 201: `upload_id`, `part_bytes`, `expires_at`, `next_part`. Teile zählen ab 1 **[Forderung]**.
 
-**F3 `PUT /api/v1/crawl-uploads/{id}/parts/{n}`** – Rohdaten des Teils (`application/octet-stream`), SHA-256 des Teils im Header `X-Part-SHA256` (Name vorläufig). Teilgröße vom Dienst, Vorschlag 8 MB; nur der letzte Teil darf kleiner sein. Wiederholbar: derselbe Teil mit gleicher Prüfsumme → Erfolg ohne Wirkung. Falsche Prüfsumme → 422 `part_checksum_mismatch` **[Forderung]**.
+**Zustandsantwort**, gleich für F2 bis F6: `upload_id`, `website_id`, `state`, `part_bytes`, `parts` (Anzahl), `confirmed_parts`, `next_part`, `expires_at`, `reason`, `message`, `report_url`. `final_url` darf im `manifest` oder eine Ebene höher stehen; die App sendet es im `manifest`.
+
+**F3 `PUT /api/v1/crawl-uploads/{id}/parts/{n}`** – Rohdaten des Teils (`application/octet-stream`), SHA-256 des Teils im Header `X-Part-SHA256`. Teilgröße vom Dienst, Vorschlag 8 MB; nur der letzte Teil darf kleiner sein. Wiederholbar: derselbe Teil mit gleicher Prüfsumme → Erfolg ohne Wirkung. Falsche Prüfsumme → 422 `part_checksum_mismatch` **[Forderung]**.
 
 **F4 `GET /api/v1/crawl-uploads/{id}`** – `state`, bestätigte Teile `confirmed_parts`, `next_part`, `expires_at`; bei `failed` ein `reason`, bei `ready` die Adresse `report_url`. Abfrage höchstens alle 30 s, beim Fortsetzen einmal sofort. Unbekannt oder gelöscht → 404.
 
@@ -427,14 +434,19 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 
 **Zustände:** `announced` → `received` → `processing` → `ready` oder `failed`; vor dem Abschluss auch `aborted` oder `expired`. Ein nicht abgeschlossener Upload verfällt nach 24 h.
 
-**F7 Fehler** – Körper `{"error": {"code", "message", …}}` **[Forderung]**. Die App entscheidet nach `code`, nicht nach dem Status allein: 429 bedeutet sowohl Drosselung als auch `quota_exhausted`.
+**F7 Fehler** – Form siehe oben. Die App entscheidet nach `code`. Bestehende Codes von `/api/v1` bleiben, neu sind nur die Upload-Codes.
 
-| `code` | Status | Zusatz | Verhalten der App |
+| `code` | Status | `fields` | Verhalten der App |
 |---|---|---|---|
-| `unauthorized` | 401 | – | CLOUD-012, `angehalten` |
-| `scope_missing` | 403 | – | „Der Schlüssel erlaubt kein Senden“ |
-| `quota_exhausted` | 429 | `renews_at` | Meldung, **keine** Wiederholung |
-| `rate_limited` **[Forderung]** | 429 | `Retry-After` | warten und wiederholen |
+| `unauthenticated`, `key_revoked` | 401 | – | CLOUD-012, `angehalten` |
+| `insufficient_scope` | 403 | `required_scope` | „Der Schlüssel erlaubt kein Senden“ |
+| `quota_exhausted` | 402 | `renews_at` | Meldung, **keine** Wiederholung |
+| `rate_limit_exceeded` | 429 | Header `Retry-After` | warten und wiederholen; liegt die Wartezeit über einer Stunde (Tageslimit), `angehalten` mit Zeitpunkt |
+| `validation_failed` | 422 | je Feld; bei falscher Teilgröße oder Teilnummer `expected_bytes` | Meldung des Dienstes |
+| `not_available` | 403 | – | „Für diese Website in evnxt nicht freigeschaltet“ |
+| `invalid_state` | 409 | `state` | Zustand abfragen (F4) und danach handeln; nach Verfall oder Abbruch neu anmelden |
+| `temporarily_unavailable` | 503 | Header `Retry-After` | warten und wiederholen, `angehalten` |
+| `not_found` | 404 | – | F1: „Dienst nicht verfügbar“; F3 bis F6: Upload unbekannt |
 | `too_large` | 413 | `max_bytes` | Meldung mit Grenze |
 | `already_exists` | 409 | Verweis auf den Upload | CLOUD-014 |
 | `unsupported_file` | 422 | – | Meldung „evnxt kann diese Datei noch nicht lesen“ |
@@ -443,6 +455,10 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 | `domain_mismatch` | 422 | – | CLOUD-010, Websites neu laden |
 
 Einen unbekannten `code` behandelt die App nach seinem Status: 5xx wiederholen, alles andere als endgültige Ablehnung mit der Meldung des Dienstes (als reiner Text, gekürzt, ohne Schlüssel).
+
+**Weitere Regeln des Dienstes (evnxt, 22.12.2026):** Teile dürfen in beliebiger Reihenfolge kommen, zählen nicht gegen das Tageslimit und haben ein eigenes Fenster von 600 je Minute. Höchstens drei offene Anmeldungen je Website, sonst `rate_limit_exceeded`. Läuft für die Website gerade ein eigener Crawl in evnxt, bleibt der Upload `received`, bis dieser fertig ist; das kann Stunden dauern. Die App zeigt dafür „Wartet auf Auswertung“ und meldet keinen Fehler. Gescheiterte Uploads geben das Kontingent zurück.
+
+**Gründe bei `failed`** (`reason`): `source_not_stored`, `domain_mismatch`, `crawl_not_finished`, `unsupported_file`, `too_large`, `checksum_mismatch`, `no_pages`, `website_not_public`, `processing_failed`. Einen unbekannten Grund zeigt die App mit `message` an.
 
 **Lesen der Datei:** evnxt liest nur `q_manifest` und die `q_`-Sichten, prüft `format` und `read_api_version` (1) und wertet `schema_version` nicht aus (OUT-233). Unterstützt werden Dateien mit den Lesesichten aus OUT-276, erkennbar am Schlüssel `html_stored`; das ist ab 1.2.0-beta.1 der Fall. Die App sendet immer das eigene, aktuelle Schema (derzeit 9). evnxt behandelt jede Datei als nicht vertrauenswürdige Eingabe **[Forderung]**.
 
@@ -502,7 +518,5 @@ In den Punkten 1 bis 4 und 6 meint „Cloud-Crawl“ den Crawl auf der Infrastru
 
 - **E1 Eine Verbindung für alles:** Gilt derselbe Zugang für Upload, KI (AI-200) und DataForSEO (D4S-200), und welcher Scope deckt was?
 - **E2 Vertrag bestätigen:** Abschnitt F mit allen Punkten **[Forderung]**, vor allem Wiederholungsschlüssel, `content_sha256`, Konto-ID und Scopes in F1; dazu Dienstadresse und Einheit des Kontingents.
-- **E3 Fehlende Antwort-Header:** Ist ein Upload mit Quelltext, aber ohne Antwort-Header brauchbar, oder soll er als `source_not_stored` abgelehnt werden?
-- **E4 Header-Liste:** Reicht die Liste aus CLOUD-011 für das Audit?
 - **E5 Aufbewahrung im Einzelnen:** Bleibt die Auswertung bestehen, wenn die Datei entfernt wird? Was gilt für `already_exists`, wenn der frühere Upload schon entfernt ist (Vorschlag: neu annehmen, nicht zählen)? Wie löscht der Nutzer einen Upload?
-- **E6 Betreiber und Verarbeitungsort** als Text für die Datenflussübersicht (CLOUD-017).
+- **E6 Betreiber und Verarbeitungsort:** Text von evnxt liegt vor (22.12.2026): Betreiber, Serverstandort Nürnberg und Object Storage der Hetzner Online GmbH in Deutschland, Weitergabe von Seitentexten, Titeln und Befunden an die KI-Anbieter Anthropic und OpenAI (USA), Verweis auf `evnxt.de/datenschutz`. Offen ist nur der Absatz zu Uploads auf der Datenschutzseite; er muss vor dem ersten Upload mit einem echten Konto stehen.

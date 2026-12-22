@@ -575,7 +575,14 @@ mod tests {
             );
         }
         evaluate(&path, "SELECT final_url FROM q_sitemaps", &allow).unwrap();
-        evaluate(&path, "SELECT loc_raw FROM q_sitemap_urls", &allow).unwrap();
+        // Spalten aus allen drei Tabellen der Sicht: Eine Tabelle, von der keine Spalte gebraucht wird, meldet SQLite dem
+        // Sandkasten ohne Namen der Sicht, und er weist sie ab (gilt genauso für `q_links`).
+        evaluate(
+            &path,
+            "SELECT sitemap_url, address, loc_raw FROM q_sitemap_urls",
+            &allow,
+        )
+        .unwrap();
     }
     // spec: AGENT-014
     #[test]
