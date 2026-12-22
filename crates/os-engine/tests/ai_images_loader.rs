@@ -2,7 +2,7 @@
 //! (eigener Host `img.ai.test`, fremder Host `cdn-extern.test`); Tempo in simulierter Zeit mit einem Abrufer im Speicher.
 use std::future::Future;
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -50,7 +50,7 @@ fn with_site(cfg: &CrawlConfig, site: &TestSite) -> CrawlConfig {
 
 fn loader(
     fx: &FixtureCrawl,
-    path: &PathBuf,
+    path: &Path,
     cfg: &CrawlConfig,
     secrets: &MemorySecretStore,
 ) -> CrawlImageLoader {
@@ -383,7 +383,7 @@ fn stub(delay: Duration) -> Arc<Stub> {
     })
 }
 
-fn stub_loader(path: &PathBuf, cfg: &CrawlConfig, stub: &Arc<Stub>) -> CrawlImageLoader {
+fn stub_loader(path: &Path, cfg: &CrawlConfig, stub: &Arc<Stub>) -> CrawlImageLoader {
     let clock: Arc<dyn Clock> = TokioClock::new();
     let plan = ImageFetchPlan::new(cfg, &MemorySecretStore::new(), clock.clone()).unwrap();
     CrawlImageLoader::new(path, cfg, plan, stub.clone(), stub.clone(), clock).unwrap()
