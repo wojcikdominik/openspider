@@ -75,7 +75,17 @@ const REQUIRED: &[(&str, &[&str])] = &[
     ),
     (
         "q_sitemap_urls",
-        &["sitemap_url", "url_id", "address", "lastmod"],
+        &[
+            "sitemap_url",
+            "url_id",
+            "address",
+            "lastmod",
+            // 06 OUT-277 (Schema v10)
+            "sitemap_id",
+            "loc_raw",
+            "changefreq",
+            "priority",
+        ],
     ),
     ("q_columns", &["view", "column", "type", "description"]),
     // 06 OUT-276 (Schema v7)
@@ -94,6 +104,36 @@ const REQUIRED: &[(&str, &[&str])] = &[
     (
         "q_response_headers",
         &["url_id", "address", "position", "name", "value"],
+    ),
+    // 06 OUT-277 (Schema v10)
+    (
+        "q_robots_files",
+        &[
+            "origin",
+            "robots_url",
+            "fetch_status",
+            "status_code",
+            "attempts",
+            "body",
+            "fetched_at",
+        ],
+    ),
+    (
+        "q_sitemaps",
+        &[
+            "sitemap_id",
+            "sitemap_url",
+            "final_url",
+            "kind",
+            "parent_sitemap_id",
+            "depth",
+            "found_via",
+            "status_code",
+            "error",
+            "entries",
+            "invalid_entries",
+            "size_bytes",
+        ],
     ),
 ];
 
@@ -348,6 +388,7 @@ fn q_sitemap_urls_has_one_row_per_sitemap_entry() {
     b.sitemaps.push(SitemapWrite {
         id: SitemapId(1),
         url: "https://site.test/sitemap.xml".into(),
+        final_url: None,
         url_id: None,
         parent: None,
         kind: SitemapKind::Urlset,
@@ -419,9 +460,19 @@ fn dump_views(path: &Path) -> String {
         ),
         (
             "q_sitemap_urls",
-            "SELECT * FROM q_sitemap_urls ORDER BY sitemap_url, url_id",
+            "SELECT sitemap_url, url_id, address, lastmod FROM q_sitemap_urls ORDER BY sitemap_url, url_id",
         ),
         ("q_columns", "SELECT * FROM q_columns"),
+        // spec: OUT-277 – eigene Abschnitte am Ende: die bisherigen Zeilen des Goldens bleiben unverändert.
+        (
+            "q_robots_files",
+            "SELECT * FROM q_robots_files ORDER BY origin",
+        ),
+        ("q_sitemaps", "SELECT * FROM q_sitemaps ORDER BY sitemap_id"),
+        (
+            "q_sitemap_urls (alle Spalten)",
+            "SELECT * FROM q_sitemap_urls ORDER BY sitemap_url, url_id",
+        ),
     ];
     let mut out = String::new();
     for (view, sql) in queries {

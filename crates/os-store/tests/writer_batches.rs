@@ -344,6 +344,7 @@ fn url_updates_queue_sitemaps_robots_meta_events_counters() {
         sitemaps: vec![SitemapWrite {
             id: SitemapId(1),
             url: "https://site.test/sitemap.xml".into(),
+            final_url: None,
             url_id: None,
             parent: None,
             kind: SitemapKind::Urlset,
@@ -453,6 +454,7 @@ fn url_updates_queue_sitemaps_robots_meta_events_counters() {
         sitemaps: vec![SitemapWrite {
             id: SitemapId(1),
             url: "https://site.test/sitemap.xml".into(),
+            final_url: None,
             url_id: None,
             parent: None,
             kind: SitemapKind::Urlset,

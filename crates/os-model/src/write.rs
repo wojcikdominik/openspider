@@ -397,8 +397,11 @@ pub enum QueueOp {
 pub struct SitemapWrite {
     /// Kennung.
     pub id: SitemapId,
-    /// URL der Sitemap.
+    /// URL der Sitemap (angefragte Adresse).
     pub url: String,
+    /// Adresse nach Weiterleitungen, gleich `url`, wenn es keine gab (`sitemaps.final_url`, 06 OUT-277). `None` =
+    /// unbekannt.
+    pub final_url: Option<String>,
     /// URL-Zeile der Sitemap, falls vorhanden.
     pub url_id: Option<UrlId>,
     /// Eltern-Index.
