@@ -644,8 +644,10 @@ jobs:
       - name: Rust tests, Teil 2 (build)
         run: cargo test --workspace --locked --no-run --exclude os-app
       - name: Rust tests, Teil 2
-        # 60 min wie zuvor im Job `ci` (Ja des Nutzers vom 16.12.2026, K2-63).
-        timeout-minutes: 60
+        # 60 min wie zuvor im Job `ci` (Ja des Nutzers vom 16.12.2026, K2-63). 22.12.2026: unter macOS Intel 90 min (Ja des
+        # Nutzers vom 22.12.2026, K2-63); gemessen waren dort 56 min 40 s von 60 min, ohne roten Test. macos-arm64
+        # unverändert.
+        timeout-minutes: ${{ matrix.name == 'macos-x64' && 90 || 60 }}
         run: "cargo test --workspace --locked --no-fail-fast --exclude os-app -- --skip zeitbudget::"
       # Zeitbudget-Spur wie im Job `ci` (fix-budget-lane): nur die Budget-Tests, seriell, gleiche Paketauswahl.
       - name: Rust Zeitbudgets, Teil 2
