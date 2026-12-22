@@ -10,7 +10,7 @@ use os_ai::adapters::anthropic::{image_input, AdapterReply};
 use os_ai::adapters::gemini::{GeminiAdapter, GeminiConfig, PROVIDER_ID};
 use os_ai::adapters::shared::ApiKey;
 use os_ai::catalog::{Endpoint, PriceKey, PriceTable};
-use os_ai::limits::{Execution, Limiter, RequestSpec};
+use os_ai::limits::{Execution, Limiter, ProviderLimits, RequestSpec};
 use os_ai::provider::{
     execute, AiProvider, Capabilities, CapabilitySource, Outcome, ReasoningLevel, Request,
 };
@@ -46,6 +46,19 @@ fn gemini_model() -> os_ai::provider::Model {
         ReasoningLevel::High,
     ];
     m
+}
+
+/// Begrenzung mit Testuhr; der lange Timeout gilt auch für Gemini (die Testuhr überspringt jeden anderen sofort).
+fn gemini_limiter() -> Arc<Limiter> {
+    limiter_with(LONG_TIMEOUT, 1, |config| {
+        config.providers.insert(
+            "gemini".into(),
+            ProviderLimits {
+                concurrent_requests: 1,
+                timeout: LONG_TIMEOUT,
+            },
+        );
+    })
 }
 
 async fn run(
@@ -261,7 +274,7 @@ fn bundled_catalog_has_priced_gemini_models_with_source() {
 async fn blocked_prompt_and_blocked_answer_are_refusals() {
     let mock = Mock::start().await;
     let adapter = adapter(&mock);
-    let limiter = limiter(LONG_TIMEOUT, 1);
+    let limiter = gemini_limiter();
     let schema = contract_schema();
     let request = schema_request(gemini_model(), "x", schema.clone());
     for (scenario, reason) in [
@@ -316,7 +329,7 @@ async fn throttling_and_overload_are_retried() {
         ("retry-after-7", 2, 2, 7),
         ("503-retry-after-4", 1, 2, 4),
     ] {
-        let limiter = limiter(LONG_TIMEOUT, 1);
+        let limiter = gemini_limiter();
         mock.scenario("gemini", scenario, count).await;
         let execution = run(&limiter, &adapter, &request).await;
         assert_eq!(status(&execution, None), AiStatus::Success, "{scenario}");
@@ -328,7 +341,7 @@ async fn throttling_and_overload_are_retried() {
         );
         mock.scenario("gemini", "ok", 0).await;
     }
-    let limiter = limiter(LONG_TIMEOUT, 1);
+    let limiter = gemini_limiter();
     mock.scenario("gemini", "context-length", 1).await;
     let execution = run(&limiter, &adapter, &request).await;
     assert_eq!(execution.attempts, 1);
@@ -345,7 +358,7 @@ async fn throttling_and_overload_are_retried() {
 async fn depleted_credits_and_invalid_key_stop_the_account() {
     let mock = Mock::start().await;
     let request = text_request(gemini_model(), "x");
-    let limiter = limiter(LONG_TIMEOUT, 1);
+    let limiter = gemini_limiter();
     let adapter = adapter(&mock);
     mock.scenario("gemini", "402-prepay", 5).await;
     for _ in 0..2 {

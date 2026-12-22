@@ -3,6 +3,8 @@
 #[path = "adapter_anthropic_support.rs"]
 mod support;
 
+use std::sync::Arc;
+
 use os_ai::adapters::gemini::{GeminiAdapter, GeminiConfig};
 use os_ai::adapters::shared::ApiKey;
 use os_ai::embeddings::gemini::GeminiEmbeddings;
@@ -10,6 +12,7 @@ use os_ai::embeddings::{
     embed_texts, embedding_models, l2_norm, EmbeddingSettings, MemoryEmbeddingCache,
     NoEmbeddingCache, NORM_TOLERANCE,
 };
+use os_ai::limits::{Limiter, ProviderLimits};
 use os_ai::provider::AiProvider;
 use os_ai::AiStatus;
 use support::*;
@@ -22,6 +25,19 @@ fn config(mock: &Mock) -> GeminiConfig {
         .with_base_url(format!("{}/v1beta", mock.server.base_url("gemini")))
 }
 
+/// Begrenzung mit Testuhr; der lange Timeout gilt auch für Gemini (die Testuhr überspringt jeden anderen sofort).
+fn gemini_limiter() -> Arc<Limiter> {
+    limiter_with(LONG_TIMEOUT, 1, |config| {
+        config.providers.insert(
+            "gemini".into(),
+            ProviderLimits {
+                concurrent_requests: 1,
+                timeout: LONG_TIMEOUT,
+            },
+        );
+    })
+}
+
 // spec: AI-008
 // 130 Texte bei Bündelgröße 64 → 3 Requests (64, 64, 2); der Mock liefert Vektoren der Länge 2, gespeichert wird
 // Länge 1; Reihenfolge und Tokens stimmen.
@@ -31,7 +47,7 @@ async fn gemini_embeddings_are_bundled_and_normalized() {
     let provider = GeminiEmbeddings::new(reqwest::Client::new(), config(&mock));
     let texts: Vec<String> = (0..130).map(|i| format!("Text {i}")).collect();
     let settings = EmbeddingSettings::new(MODEL).with_dimensions(256);
-    let limiter = limiter(LONG_TIMEOUT, 1);
+    let limiter = gemini_limiter();
     let run = embed_texts(&provider, &limiter, &NoEmbeddingCache, &settings, &texts)
         .await
         .unwrap();
@@ -64,7 +80,7 @@ async fn gemini_embeddings_are_bundled_and_normalized() {
 async fn cache_and_single_retry_work_for_gemini() {
     let mock = Mock::start().await;
     let provider = GeminiEmbeddings::new(reqwest::Client::new(), config(&mock));
-    let limiter = limiter(LONG_TIMEOUT, 1);
+    let limiter = gemini_limiter();
     let cache = MemoryEmbeddingCache::default();
     let settings = EmbeddingSettings::new(MODEL);
     let texts = vec![
@@ -106,7 +122,7 @@ async fn quota_is_shared_and_only_embedding_models_are_offered() {
     mock.scenario("gemini", "402-prepay", 1).await;
     let texts = vec!["a".to_string(), "b".to_string()];
     let settings = EmbeddingSettings::new(MODEL).with_batch_size(1);
-    let limiter = limiter(LONG_TIMEOUT, 1);
+    let limiter = gemini_limiter();
     let run = embed_texts(&provider, &limiter, &NoEmbeddingCache, &settings, &texts)
         .await
         .unwrap();
