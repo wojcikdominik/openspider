@@ -141,7 +141,15 @@ fn sample(schema: &Value) -> Value {
                 .as_object()
                 .into_iter()
                 .flatten()
-                .map(|(k, v)| (k.clone(), sample(v)))
+                // `abstain: true` hieße „keine Antwort möglich“ (08 AI-034).
+                .map(|(k, v)| {
+                    let value = if k == "abstain" {
+                        json!(false)
+                    } else {
+                        sample(v)
+                    };
+                    (k.clone(), value)
+                })
                 .collect(),
         ),
         Some("array") => {

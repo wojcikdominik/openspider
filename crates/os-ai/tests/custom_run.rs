@@ -56,7 +56,7 @@ impl Bench {
         self.run_with(env, cfg, JobConfirmation::Confirmed).await
     }
     async fn run_with(&self, env: &RunEnv, cfg: &CrawlConfig, c: JobConfirmation) -> JobOutcome {
-        run_decisions(env, job(&self.path, cfg, &self.pages, c))
+        run_decisions(&for_config(env, cfg), job(&self.path, cfg, &self.pages, c))
             .await
             .unwrap()
     }
@@ -65,6 +65,14 @@ impl Bench {
             .get(status)
             .copied()
             .unwrap_or(0)
+    }
+}
+
+/// Umgebung mit der Modellwahl des Profils, wie sie der Laufrahmen aus `ai.tasks` liest.
+fn for_config(env: &RunEnv, cfg: &CrawlConfig) -> RunEnv {
+    RunEnv {
+        task_settings: os_ai::catalog::choice::settings_from_profile(&cfg.ai.tasks).unwrap(),
+        ..env.clone()
     }
 }
 
@@ -177,7 +185,7 @@ async fn an_unknown_price_sends_nothing() {
     let env = env(&b.mock, &[], &[e], &keys(), Names::mock());
     let cfg = config("custom:test", "gpt-6-luna", 5_000_000);
     let estimate = estimate_decisions(
-        &env,
+        &for_config(&env, &cfg),
         &job(&b.path, &cfg, &b.pages, JobConfirmation::Unconfirmed),
     )
     .unwrap();
@@ -197,7 +205,13 @@ async fn unpriced_runs_ask_always_and_stop_at_the_request_limit() {
     let mut e = b.endpoint("test", "compat.mock.test", "full");
     e.models[0].billing = Some(CustomBilling::Unpriced);
     e.unpriced_request_limit = 3;
-    let env = env(&b.mock, &[], &[e.clone()], &keys(), Names::mock());
+    let env = env(
+        &b.mock,
+        &[],
+        std::slice::from_ref(&e),
+        &keys(),
+        Names::mock(),
+    );
     let cfg = config("custom:test", "full", 5_000_000);
     // Schwelle nie erreicht, trotzdem Bestätigung; vorher kein Request.
     let out = b.run_with(&env, &cfg, JobConfirmation::Unconfirmed).await;
@@ -240,7 +254,13 @@ async fn budget_zero_stops_unpriced_but_not_free_models() {
     let mut e = b.endpoint("test", "compat.mock.test", "full");
     e.models[0].billing = Some(CustomBilling::Unpriced);
     for ai_area in [false, true] {
-        let env = env(&b.mock, &[], &[e.clone()], &keys(), Names::mock());
+        let env = env(
+            &b.mock,
+            &[],
+            std::slice::from_ref(&e),
+            &keys(),
+            Names::mock(),
+        );
         let mut cfg = config("custom:test", "full", if ai_area { 5_000_000 } else { 0 });
         if ai_area {
             cfg.ai.budget.areas.insert("ai".into(), MicroUsd(0));
@@ -274,14 +294,26 @@ async fn consent_is_bound_to_the_address() {
     // Eine Einwilligung ohne Ursprung deckt keinen eigenen Endpunkt.
     let plain = os_ai::policy::ConsentKey::new("custom:test", "decision", fields.clone());
     assert!(!gate.check(&plain).is_granted());
-    let mut first = env(&b.mock, &[], &[e.clone()], &keys(), Names::mock());
+    let mut first = env(
+        &b.mock,
+        &[],
+        std::slice::from_ref(&e),
+        &keys(),
+        Names::mock(),
+    );
     first.consent = gate.clone();
     b.run(&first, &cfg).await;
     assert_eq!(b.count("Success"), IN_SCOPE);
     b.fresh();
     let before = compat(&b.mock).len();
     let moved = b.endpoint("test", "b.compat.mock.test", "full");
-    let mut second = env(&b.mock, &[], &[moved.clone()], &keys(), Names::mock());
+    let mut second = env(
+        &b.mock,
+        &[],
+        std::slice::from_ref(&moved),
+        &keys(),
+        Names::mock(),
+    );
     second.consent = gate.clone();
     b.run(&second, &cfg).await;
     assert_eq!(b.count("Pending (consent)"), IN_SCOPE);
@@ -307,7 +339,13 @@ async fn local_only_accepts_loopback_and_nothing_else() {
     let cfg = config("custom:test", "full", 0);
     let make = |b: &Bench, names: Arc<Names>| {
         with_policy(
-            env(&b.mock, &["openai"], &[e.clone()], &keys(), names),
+            env(
+                &b.mock,
+                &["openai"],
+                std::slice::from_ref(&e),
+                &keys(),
+                names,
+            ),
             AiPolicy::LocalOnly,
         )
     };
@@ -378,7 +416,13 @@ async fn eu_policy_needs_the_statement_of_the_user() {
         e.eu_statement = stated;
         names.set("compat.mock.test", &["192.168.1.5"]);
         let env = with_policy(
-            env(&b.mock, &["openai"], &[e.clone()], &keys(), names.clone()),
+            env(
+                &b.mock,
+                &["openai"],
+                std::slice::from_ref(&e),
+                &keys(),
+                names.clone(),
+            ),
             AiPolicy::EuOnly,
         );
         names.set("compat.mock.test", &["127.0.0.1"]);
@@ -410,7 +454,13 @@ async fn failures_stay_at_the_endpoint_without_fallback() {
     let e = b.endpoint("test", "a.compat.mock.test", "full");
     let cfg = config("custom:test", "full", 0);
     // Weiterleitung: ein Request je Eintrag, keine Wiederholung.
-    let run_env = env(&b.mock, &["openai"], &[e.clone()], &keys(), Names::mock());
+    let run_env = env(
+        &b.mock,
+        &["openai"],
+        std::slice::from_ref(&e),
+        &keys(),
+        Names::mock(),
+    );
     b.mock.scenario("compat", "redirect-307", 1).await;
     b.run(&run_env, &cfg).await;
     assert_eq!(b.count("Error: 307 Weiterleitung nicht erlaubt"), 1);
@@ -425,11 +475,6 @@ async fn failures_stay_at_the_endpoint_without_fallback() {
         .notices
         .iter()
         .any(|n| n.message_de().contains("Test test")));
-    // Name nicht auflösbar: `Error: Connection failed`, nichts an OpenAI.
-    b.fresh();
-    let run_env = env(&b.mock, &["openai"], &[e.clone()], &keys(), Names::new(&[]));
-    b.run(&run_env, &cfg).await;
-    assert!(b.count("Error: Connection failed") > 0);
     // Schlüssel gehört zu einer anderen Adresse.
     b.fresh();
     let store = keys();
@@ -453,11 +498,25 @@ async fn failures_stay_at_the_endpoint_without_fallback() {
     store
         .save_custom(&keyed, Some(KEY), &Default::default(), true)
         .unwrap();
+    // Nach erneuter Eingabe gehen die Requests nur an die neue Adresse.
+    b.fresh();
     let run_env = env(&b.mock, &["openai"], &[keyed], &store, Names::mock());
     b.run(&run_env, &cfg).await;
     let log = compat(&b.mock);
     assert_eq!(log.len() as u64, before as u64 + IN_SCOPE);
     assert!(log[before..].iter().all(|r| r.host.starts_with("b.")));
+    // Name nicht auflösbar: `Error: Connection failed`, nichts an OpenAI. Eine Seite, damit der Schutzschalter nicht greift.
+    b.pages.truncate(1);
+    b.fresh();
+    let run_env = env(
+        &b.mock,
+        &["openai"],
+        std::slice::from_ref(&e),
+        &keys(),
+        Names::new(&[]),
+    );
+    b.run(&run_env, &cfg).await;
+    assert_eq!(b.count("Error: Connection failed"), 1);
     assert_eq!(others(&b.mock), 0);
 }
 
