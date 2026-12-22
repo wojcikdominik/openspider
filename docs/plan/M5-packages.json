@@ -30,7 +30,8 @@
   ],
   "depends_on": [
    "M4-K05",
-   "M4-F02"
+   "M4-F02",
+   "M4-R0a"
   ],
   "owns": [
    "Cargo.toml",
@@ -42,15 +43,12 @@
    "crates/os-model/src/lib.rs (nur Modul)",
    "crates/os-model/src/config/** (nur DataForSEO-Abschnitte)",
    "docs/spec/schemas/** (nur Neuerzeugung)",
-   "crates/os-store/migrations/0007_dfs.sql (neu)",
-   "crates/os-store/src/schema.rs (nur Registrierung)",
    "crates/os-store/src/dfs/** (neu, STUB je Tabelle)",
    "crates/os-store/src/lib.rs (nur Modul)",
    "crates/os-analyze/src/tabs/{organic_keywords,rankings,llm_mentions}.rs (STUB)",
    "crates/os-analyze/src/tabs/link_metrics.rs (nur Registrierung DFS-Spalten als STUB)",
    "crates/os-analyze/src/tabs/mod.rs (nur Registrierung)",
    "crates/os-analyze/src/defs.rs (nur neue IDs)",
-   "docs/plan/M5-filters.toml (neu)",
    "core/issues/catalog.d/dataforseo.toml (Gerüst)",
    "core/issues/texts/{de,en}.d/dataforseo.toml (Gerüst)",
    "crates/os-export/src/catalog/{bulk_dfs,reports_dfs}.rs (STUB)",
@@ -61,7 +59,7 @@
    "crates/os-mcp/src/tools/mod.rs (nur Registrierung)",
    "resources/dataforseo/** (nur Verzeichnisse und Schemas)"
   ],
-  "prompt_notes": "Regeln: docs/plan/M5.md Abschnitt 2 (Abweichungen G1–G8), docs/plan/M4.md 2, docs/plan/M3.md 2 und M2.md 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M5-reports/<kurz-id>.md. Nur gegen den DataForSEO-Mock testen, nie gegen api.dataforseo.com oder die Sandbox (G4). Inhalt nach M5.md 3.1. Schritte: (1) Modul `os-integrations::dataforseo` mit Untermodulen connection, limits, market, tasks, cost, cache, labs, backlinks, serp, llm, combine als STUB(M5-xx). (2) Konfiguration (Module, Markt, Gerät, Modus, Budgets/Teilbudgets, Cache-Alter, Abfrageumfang). (3) Migration 0007_dfs.sql mit allen Tabellen aus 09 Anhang A; Migrationstest von 0006. (4) DataForSEO als zweiter Bereich am BudgetLedger (aus M4-K05) angemeldet, Verbrauch aus dfs_cost_log; Gesamtbudget-Test mit leerer DFS-Seite. (5) Stubs für Tabs Organic Keywords, Rankings, LLM Mentions, DFS-Spalten in Link Metrics, Filter-IDs in M5-filters.toml, Issue-Gerüst, Exporte/Reports, CLI-Optionen aus D4S-073, MCP-Hüllen Klasse cost. Manifest-Änderungen nur hier; Lockfile-Konflikte mit M4-N0x löst der Integrator (G2)."
+  "prompt_notes": "Regeln: docs/plan/M5.md Abschnitt 2 (Abweichungen G1–G8), docs/plan/M4.md 2, docs/plan/M3.md 2 und M2.md 2/2a gehen vor; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Schritte in der genannten Reihenfolge; Durchhalteregel und Abschlussmarke PAKET FERTIG/PAKET OFFEN (M3 D4); Bericht docs/plan/M5-reports/<kurz-id>.md. Nur gegen den DataForSEO-Mock testen, nie gegen api.dataforseo.com oder die Sandbox (G4). Inhalt nach M5.md 3.1. Schritte: (1) Modul `os-integrations::dataforseo` mit Untermodulen connection, limits, market, tasks, cost, cache, labs, backlinks, serp, llm, combine als STUB(M5-xx). (2) Konfiguration (Module, Markt, Gerät, Modus, Budgets/Teilbudgets, Cache-Alter, Abfrageumfang). (3) Migration 0007_dfs.sql mit allen Tabellen aus 09 Anhang A; Migrationstest von 0006. (4) DataForSEO als zweiter Bereich am BudgetLedger (aus M4-K05) angemeldet, Verbrauch aus dfs_cost_log; Gesamtbudget-Test mit leerer DFS-Seite. (5) Stubs für Tabs Organic Keywords, Rankings, LLM Mentions, DFS-Spalten in Link Metrics, Filter-IDs in M5-filters.toml, Issue-Gerüst, Exporte/Reports, CLI-Optionen aus D4S-073, MCP-Hüllen Klasse cost. Manifest-Änderungen nur hier; Lockfile-Konflikte mit M4-N0x löst der Integrator (G2). Nachtrag 22.12.2026: Schritt (3) entfällt; Migration (Schema 12), Konfigurationsschlüssel, Filter-, Tab-, Issue- und Export-Stubs liefert M4-R0a (docs/plan/M4.md 4.7.1, M5.md 3.1). F01 legt keine Migration an und ersetzt die Stubs durch den Aufbau, den die Fachpakete brauchen."
  },
  {
   "id": "M5-T01",
