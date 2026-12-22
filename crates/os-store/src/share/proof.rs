@@ -35,7 +35,7 @@ const ADDRESS_COLUMNS: &[(&str, &[&str])] = &[
     ("robots_files", &["origin", "robots_url"]),
 ];
 
-/// Liefert die Cookie-Funde, die der Nutzer bestätigen muss; alles andere ist ein Fehler.
+/// Liefert die Funde, die der Nutzer bestätigen muss (Cookies der Website, harmlose eigene Header); alles andere ist ein Fehler.
 pub(super) fn prove(
     conn: &Connection,
     cookies: &Connection,
@@ -46,7 +46,11 @@ pub(super) fn prove(
     structure(conn)?;
     let mut findings = userinfo(conn, ctx)?;
     findings.extend(known_values(conn, cookies, origin, ctx)?);
-    let refuses = |f: &Finding| f.kind != FindingKind::SiteCookie || origin.with_login;
+    let refuses = |f: &Finding| match f.kind {
+        FindingKind::SiteCookie => origin.with_login,
+        FindingKind::OwnHeader { .. } => false,
+        FindingKind::Userinfo | FindingKind::Secret { .. } => true,
+    };
     if findings.iter().any(refuses) {
         return Err(ShareError::Refused(findings));
     }
@@ -215,12 +219,14 @@ fn known_values(
     origin: &Origin,
     ctx: &Ctx<'_>,
 ) -> Result<Vec<Finding>, ShareError> {
-    let secrets: Vec<_> = ctx
+    let mut secrets: Vec<_> = ctx
         .request
         .secrets
         .iter()
         .chain(&origin.header_secrets)
         .collect();
+    let refusing = secrets.len();
+    secrets.extend(&origin.plain_headers);
     let mut builder = Builder::default();
     for (tag, secret) in (COOKIE + 1..).zip(&secrets) {
         if secret.value.chars().count() >= MIN_SECRET_CHARS && secret.value != REDACTED {
@@ -263,9 +269,15 @@ fn known_values(
     for ((tag, table, column), count) in counts {
         let kind = match tag {
             COOKIE => FindingKind::SiteCookie,
-            _ => FindingKind::Secret {
-                label: secrets[tag as usize - 1].label.clone(),
-            },
+            _ => {
+                let index = tag as usize - 1;
+                let label = secrets[index].label.clone();
+                if index < refusing {
+                    FindingKind::Secret { label }
+                } else {
+                    FindingKind::OwnHeader { name: label }
+                }
+            }
         };
         let entry = merged.entry((kind, table, column)).or_default();
         *entry = (*entry).max(count);
