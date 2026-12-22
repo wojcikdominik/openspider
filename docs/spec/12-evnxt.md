@@ -104,7 +104,7 @@ Verhältnis zu anderen Kapiteln:
 ### CLOUD-011 Standardumfang und Bereinigung
 - **Priorität:** P0 (innerhalb dieses Kapitels)
 - **Umfang:** Im ersten Schnitt gibt es genau einen, den Standardumfang: **Ergebnisse, Quelltext und Antwort-Header**. Cookies und Zugangsdaten gehen nie mit (Nutzerentscheidung 22.12.2026). Grund: evnxt berechnet das Audit aus Quelltext und Antwort-Headern; ohne sie entsteht keines. „Nur Ergebnisse“ und „vollständig“ (TEAM-002) werden hier nicht angeboten. Nicht enthalten sind auch Screenshots, gerenderte DOMs und Anfrage-Header sowie im ersten Schnitt KI-Daten und Daten aus Search Console, Analytics, PageSpeed und Linkmetriken (Nutzerentscheidung 22.12.2026).
-- **Positivliste:** Die Kopie enthält Daten nur in den folgenden Tabellen, weil nur sie die `q_`-Sichten speisen. **Jede andere Tabelle ist in der Kopie leer**, auch jede künftige, bis dieser Eintrag sie nennt. Das Schema bleibt vollständig.
+- **Positivliste:** Die Kopie enthält Daten nur in den folgenden Tabellen, weil nur sie die `q_`-Sichten speisen. **Jede andere Tabelle ist in der Kopie leer**, auch jede künftige, bis dieser Eintrag sie nennt. Das Schema bleibt vollständig. **Dasselbe gilt für Spalten:** Freitext-Spalten der genannten Tabellen, die keine `q_`-Sicht liest (z. B. `urls.robots_matched_line`), sind in der Kopie leer; ein Test zählt alle Spalten auf und verlangt für jede neue eine Einstufung. Zahlen, Schlüssel und Kennzeichen dürfen bleiben.
 
   | Tabelle | Was in der Kopie steht |
   |---|---|
