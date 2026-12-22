@@ -47,6 +47,20 @@ S2 läuft parallel zu S1a (andere Crates) und bekommt die nächste Migrationsnum
 
 S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 und S5 sind seit dem 22.12.2026 zum Bau freigegeben; S6 folgt danach.
 
+### Teilpakete von S4 und S5 (Umsetzungsplan 22.12.2026)
+
+S4 und S5 greifen an denselben Stellen der Engine ein. Ein gemeinsames Fundament kommt zuerst, damit es nur eine Migration gibt.
+
+| Teilpaket | Inhalt | Hängt ab von | Migration |
+|---|---|---|---|
+| S45-0 | Fundament ohne Wirkung: Konfigurationsschlüssel, Gründe, Belegtabelle, Sicht `q_trap_evidence`, Manifest-Schlüssel, gemeinsame Einhängestelle in der Aufnahme | – | ja (Schema 10) |
+| S4a | Musterschlüssel, Musterdeckel, Beleg `cap`, Fortsetzen, Fixture `crawl-trap` (CRAWL-152) | S45-0 | nein |
+| S4b | Fallenwächter mit fünf Signalen (CRAWL-153) | S4a | nein |
+| S5a | Zweck „extern“ bleibt erhalten, Budget und Body-Grenze (CRAWL-156 `limits.*`) | S45-0 | nein |
+| S5b | Grenzen je Ressourcentyp (CRAWL-157) | S5a | nein |
+
+S4a und S5a laufen parallel; gemergt wird in der Reihenfolge S45-0, S4a, S5a, S4b, S5b. S45-0 wird nicht allein ausgeliefert, weil die Schalter bis zum jeweiligen Paket nichts bewirken.
+
 ## Ausführungsregeln
 
 - Je Paket ein Bauer und ein unabhängiger Testagent (`docs/plan/unabhaengige-tests.md`); der Testagent arbeitet nur aus der Spec auf dem Zweig `<bau-zweig>-tests`. Die Freigabe für den Merge gibt der Orchestrator.
