@@ -421,6 +421,14 @@ impl EvnxtMock {
         );
     }
 
+    /// Benennt die Konto-ID um (präparierte, unzulässige Kennungen); die Schlüssel folgen.
+    pub fn edit_account_id(&self, id: &str, new: &str) {
+        self.edit_account(id, |a| a.id = new.into());
+        for account in self.lock().keys.values_mut().filter(|a| *a == id) {
+            *account = new.into();
+        }
+    }
+
     /// Stand eines Kontos.
     pub fn account(&self, id: &str) -> MockAccount {
         self.lock()
