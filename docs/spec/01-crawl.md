@@ -2493,6 +2493,7 @@ Grundsätze:
   1. Am Budget übersprungene URLs bleiben übersprungen, auch wenn es in einer Pause erhöht wird; „Neu crawlen“ holt sie nach (wie CRAWL-152).
   2. Abgeschnittene Antworten externer Prüfungen auf dem eigenen Host zählen nicht in `pages_truncated`.
   3. Eine externe Prüfung bleibt eine: Pausieren, Fortsetzen, Absturz, Auslagern der Warteschlange und „Neu crawlen“ machen aus ihr keine ausgewertete Seite. Dateien älterer Versionen leiten das aus Startordner und erstem Fundweg ab.
+  4. **Rahmen (`iframe`, `frame`) sind Seiten, keine Ressourcen:** Liegt ihre Adresse auf dem eigenen Host außerhalb des Startordners, sind sie externe Prüfungen: abgerufen, aber nicht ausgewertet, und ihre Links werden nicht verfolgt. Innerhalb des Startordners werden sie wie bisher als Seiten ausgewertet. Klärung 2 („Ressourcen“) meint Bilder, CSS, JavaScript, Medien und Schriften. Das ändert ab 1.2 das Ergebnis von Unterordner-Crawls mit solchen Rahmen.
 
 ### CRAWL-157 Grenzen für Ressourcen
 - **Priorität:** P1
