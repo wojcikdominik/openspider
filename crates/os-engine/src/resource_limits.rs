@@ -115,6 +115,12 @@ impl ResourceLimits {
         }
     }
 
+    /// „Neu crawlen“ holt eine übersprungene Ressource nach: Sie behält ihren Typ, auch für die Ziele ihrer Weiterleitungen.
+    pub fn adopt(&mut self, id: UrlId, kind: ResourceKind, internal: bool) {
+        self.skipped.clear(id.0);
+        self.add(kind, id.0, internal);
+    }
+
     fn add(&mut self, kind: ResourceKind, id: i64, internal: bool) {
         let class = &mut self.classes[slot(kind)];
         if class.ids.set(id) && internal {

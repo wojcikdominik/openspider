@@ -254,3 +254,32 @@ async fn the_browser_loads_its_scripts_regardless_of_the_limit() {
     assert_eq!(loaded[0].len(), 3);
     assert_eq!(loaded[0], loaded[1]);
 }
+
+// spec: CRAWL-157, CRAWL-131
+#[tokio::test]
+async fn recrawling_fetches_a_skipped_image_as_an_image() {
+    let work = tempfile::tempdir().unwrap();
+    let site = TestSite::start("crawl-limits/ressourcenkette")
+        .await
+        .unwrap();
+    let path = crawl_file_in(&work, "neu.ospider");
+    let cfg = chain_config(&site, 0);
+    run_chain(cfg.clone(), &path).await;
+    let id = scalar(
+        &open_ro(&path),
+        "SELECT id FROM urls WHERE url LIKE '%/bilder/c.png'",
+    );
+    let deps = deps();
+    let fetcher = http_fetcher(&cfg, &deps);
+    os_engine::recrawl_urls(fetcher, &path, &[os_model::UrlId(id)], deps)
+        .await
+        .unwrap();
+    // Derselbe `Accept`-Wert wie bei einem Bild des Crawls.
+    let accept = |path: &str| {
+        let all = site.requests();
+        let request = all.iter().find(|r| r.path_and_query == path).unwrap();
+        request.header("accept").map(str::to_string)
+    };
+    assert_eq!(accept("/bilder/c.png"), accept("/bilder/a.png"));
+    assert_ne!(accept("/bilder/c.png"), accept("/blog/"));
+}

@@ -252,3 +252,36 @@ async fn recrawling_a_checked_url_does_not_evaluate_it() {
     let deep = "SELECT COUNT(*) FROM urls WHERE url LIKE '%/shop/tief-%'";
     assert_eq!(scalar(&open_ro(&path), deep), 0);
 }
+
+// spec: CRAWL-156, CRAWL-131
+#[tokio::test]
+async fn recrawling_a_url_skipped_by_the_budget_only_checks_it() {
+    let _serial = SERIAL.lock().await;
+    let site = TestSite::start(FIXTURE).await.unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let mut cfg = folder_config(&site);
+    cfg.speed.max_urls_per_sec = None;
+    cfg.limits.max_external_urls = 2;
+    run_to_end(start_blog(cfg.clone(), &path).await).await;
+    assert_eq!(site.count(HOST, "/shop/5"), 0);
+    // Zweimal: Auch beim zweiten Mal, dann als abgerufene URL, bleibt sie eine Prüfung.
+    for round in 1..=2 {
+        let id = scalar(
+            &open_ro(&path),
+            "SELECT id FROM urls WHERE url LIKE '%/shop/5'",
+        );
+        let deps = deps();
+        let fetcher = http_fetcher(&cfg, &deps);
+        os_engine::recrawl_urls(fetcher, &path, &[UrlId(id)], deps)
+            .await
+            .unwrap();
+        assert_eq!(site.count(HOST, "/shop/5"), round);
+        let file = open_ro(&path);
+        let status = "SELECT status_code FROM urls WHERE url LIKE '%/shop/5'";
+        assert_eq!(scalar(&file, status), 200);
+        let deep = "SELECT COUNT(*) FROM urls WHERE url LIKE '%/shop/tief-%'";
+        assert_eq!(scalar(&file, deep), 0);
+        assert_eq!(outlinks_outside(&path), 0);
+    }
+}

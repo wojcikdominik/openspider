@@ -680,7 +680,7 @@ async fn start_serp<F: Fetch>(
     }))
 }
 
-fn writer_error(e: Option<os_store::StoreError>) -> EngineError {
+pub(crate) fn writer_error(e: Option<os_store::StoreError>) -> EngineError {
     match e {
         Some(e) => EngineError::Store(e),
         None => EngineError::Join("Writer-Thread ist beendet".to_string()),
