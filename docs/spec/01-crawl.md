@@ -2483,6 +2483,10 @@ Grundsätze:
   - [ ] Die Seitengrenze aus CRAWL-155 wird durch externe Prüfungen nicht verbraucht; nach Erreichen der Seitengrenze werden die externen Ziele der bereits abgerufenen Seiten noch im Rahmen des Budgets geprüft.
   - [ ] Pause per Signal während laufender externer Prüfungen: Der Crawl endet sauber (OUT-206), `external_urls_checked` und `external_urls_skipped` nennen den Stand. Ein erschöpftes Budget setzt `restricted` nicht.
 - **Testfixture:** `crawl-scope-basic` um zwei weitere fremde Hosts, eine Seite mit 300 externen Links, ein großes externes Ziel und fremde Hosts mit sperrender bzw. nicht erreichbarer robots.txt erweitert.
+- **Nachtrag 22.12.2026 (Lücken aus dem Bau von S5a, vom Orchestrator bestätigt):**
+  1. Am Budget übersprungene URLs bleiben übersprungen, auch wenn es in einer Pause erhöht wird; „Neu crawlen“ holt sie nach (wie CRAWL-152).
+  2. Abgeschnittene Antworten externer Prüfungen auf dem eigenen Host zählen nicht in `pages_truncated`.
+  3. Eine externe Prüfung bleibt eine: Pausieren, Fortsetzen, Absturz, Auslagern der Warteschlange und „Neu crawlen“ machen aus ihr keine ausgewertete Seite. Dateien älterer Versionen leiten das aus Startordner und erstem Fundweg ab.
 
 ### CRAWL-157 Grenzen für Ressourcen
 - **Priorität:** P1
