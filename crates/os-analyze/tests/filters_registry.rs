@@ -478,6 +478,8 @@ fn dynamic_column_sources_are_registered_per_tab_and_names_are_interned() {
             // M4-D02a (E3): Fragenspalten des Tabs „AI Decisions“ und KI-Spalten in Internal.
             "AI Decisions",
             "Analytics",
+            // M4-E01: `Embedding Status` (INTEG-180, Nachtrag 22.12.2026).
+            "Content",
             "Custom Extraction",
             "Custom JavaScript",
             "Custom Search",
