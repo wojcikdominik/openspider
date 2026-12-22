@@ -35,7 +35,7 @@ use os_testsite::mocks::MockServer;
 use os_testsite::TestSite;
 use serde_json::Value;
 
-const GOOD: &str = "acc-good";
+const GOOD: &str = mock::ACCOUNT_GOOD;
 const SITE: &str = "127.0.0.1";
 
 struct Service {
@@ -655,7 +655,7 @@ async fn a_task_needs_a_consent_for_this_account_and_this_content_list() {
     };
     for given in [
         None,
-        consent("acc-other", CONTENT_VERSION),
+        consent(mock::ACCOUNT_OTHER, CONTENT_VERSION),
         consent(GOOD, CONTENT_VERSION + 1),
     ] {
         task.output.evnxt.as_mut().unwrap().consent = given;
@@ -665,7 +665,7 @@ async fn a_task_needs_a_consent_for_this_account_and_this_content_list() {
         assert_eq!(record.result, RunResult::Failed);
         let message = record.message.unwrap();
         assert!(message.contains("Einwilligung fehlt"), "{message}");
-        assert!(message.contains(GOOD), "{message}");
+        assert!(message.contains(&format!("Konto {GOOD} ")), "{message}");
     }
     assert_eq!(site.total_requests(), 0);
     assert_eq!(service.mock.count(Endpoint::Announce), 0);

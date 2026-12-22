@@ -23,7 +23,7 @@ use os_model::{ApiKind, Clock, CrawlConfig, CrawlId, SystemClock};
 use os_sched::history::{EvnxtRun, EvnxtRunState};
 use os_sched::tasks::model::EvnxtConsent;
 use os_store::paths::AppPaths;
-use os_store::registry::evnxt::{crawl_config, EvnxtJournal, SendWish, UploadFacts};
+use os_store::registry::evnxt::{crawl_config, EvnxtJournal, JournalEntry, SendWish, UploadFacts};
 use os_store::share::{crawled_with_login, KnownSecret, NotSendable};
 use serde_json::{json, Value};
 
@@ -185,10 +185,60 @@ impl From<SendError> for Problem {
                 "; ohne den Eintrag lässt sich die Kopie nicht prüfen. Rechner ohne Schlüsselbund: \
                  OPENSPIDER_SECRET_STORE=memory setzen",
             ),
+            SendError::Request(e) => message = service_text(e),
+            SendError::Failed {
+                reason: Some(reason),
+                ..
+            } => {
+                if let Some(text) = known_text(reason.as_str()) {
+                    message = format!("In evnxt fehlgeschlagen: {text}");
+                }
+            }
             _ => {}
         }
         Self::new(e.code(), message)
     }
+}
+
+/// Text zu einem Fehler des Clients. Der Dienst antwortet nur auf Englisch; seine Meldung erscheint deshalb nur bei einem
+/// unbekannten Code (Kapitel 12, Abschnitt F).
+fn service_text(error: &EvnxtError) -> String {
+    error
+        .code()
+        .and_then(|code| known_text(code.as_str()))
+        .map_or_else(|| error.to_string(), Into::into)
+}
+
+/// Eigener Text zu jedem bekannten `code` (F7) und `reason` (bei `failed`).
+fn known_text(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "unauthenticated" => "Der Schlüssel ist ungültig",
+        "key_revoked" => "Der Schlüssel wurde widerrufen",
+        "insufficient_scope" => "Der Schlüssel erlaubt kein Senden",
+        "quota_exhausted" => "Kontingent verbraucht",
+        "rate_limit_exceeded" => "Zu viele Anfragen an evnxt",
+        "validation_failed" => "evnxt hat die Angaben zum Crawl nicht angenommen",
+        "not_available" => "Für diese Website in evnxt nicht freigeschaltet",
+        "invalid_state" => "Der Upload lässt sich in seinem Zustand nicht fortsetzen",
+        "temporarily_unavailable" => "evnxt ist vorübergehend nicht verfügbar",
+        "not_found" => "In evnxt nicht gefunden",
+        "too_large" => "Die Datei ist zu groß für evnxt",
+        "already_exists" => "Der Crawl liegt schon in evnxt",
+        "unsupported_file" => "evnxt kann diese Datei noch nicht lesen",
+        "source_not_stored" => "Quelltext oder Antwort-Header der Seiten fehlen",
+        "crawl_not_finished" => "Der Crawl ist nicht abgeschlossen",
+        "domain_mismatch" => "Die Website passt nicht zur Start-URL des Crawls",
+        "idempotency_mismatch" => "Unter dieser Anmeldung liegt in evnxt ein anderer Inhalt",
+        "part_checksum_mismatch" | "checksum_mismatch" => {
+            "Die Datei kam bei evnxt nicht unverändert an"
+        }
+        "parts_missing" => "Bei evnxt fehlen Teile der Datei",
+        "already_completed" => "Der Upload ist schon abgeschlossen",
+        "no_pages" => "Die Datei enthält keine Seiten",
+        "website_not_public" => "Die Website ist nicht öffentlich erreichbar",
+        "processing_failed" => "Die Verarbeitung ist gescheitert",
+        _ => return None,
+    })
 }
 
 fn reason(confirmation: Confirmation) -> &'static str {
@@ -276,11 +326,14 @@ pub(crate) async fn prepare(
     let info = match answer {
         Ok(info) => info,
         Err(e) if e.action() == ErrorAction::HaltUntilReconnect => {
-            return Err(CliError::usage(prepared.clean(&format!("evnxt: {e}"))))
+            return Err(CliError::usage(
+                prepared.clean(&format!("evnxt: {}", service_text(&e))),
+            ))
         }
         Err(e) => {
             rep.info(prepared.clean(&format!(
-                "Hinweis: evnxt lässt sich gerade nicht prüfen ({e}); gesendet wird trotzdem nach Möglichkeit"
+                "Hinweis: evnxt lässt sich gerade nicht prüfen ({}); gesendet wird trotzdem nach Möglichkeit",
+                service_text(&e)
             )));
             return Ok(Some(prepared));
         }
@@ -441,72 +494,91 @@ impl Prepared {
     ) -> Result<SendOutcome, Problem> {
         let facts = inspect(crawl).await?.facts;
         let id = facts.crawl_id;
-        let before = self.wish(&id);
+        let given = self.target.as_ref();
+        let before = self.wishes(&id, given).into_iter().next();
         let mut wish = SendWish {
             crawl_id: id,
-            website_id: match &self.target {
-                Some(t) => t.website.id.clone(),
-                None => self.clean(&self.request.website),
-            },
+            website_id: given.map_or_else(
+                || self.clean(&self.request.website),
+                |t| t.website.id.clone(),
+            ),
             requested_at: SystemClock.now(),
             error_code: None,
         };
         // Vor dem Versuch: Endet der Prozess mittendrin, bleibt „Senden ausstehend“.
-        self.keep_wish(&wish);
+        self.keep_wish(&wish, given);
+        let found;
+        let target = match given {
+            Some(target) => target,
+            None => match self.find_target(&facts, control).await {
+                Ok(target) => {
+                    found = target;
+                    wish.website_id = found.website.id.clone();
+                    self.keep_wish(&wish, Some(&found));
+                    &found
+                }
+                Err(e) => {
+                    if matches!(e, Failure::Send(SendError::Cancelled)) || !crawl.is_file() {
+                        self.drop_wish(&id, None);
+                    } else {
+                        wish.error_code = Some(e.code().into());
+                        self.keep_wish(&wish, None);
+                    }
+                    return Err(e.into());
+                }
+            },
+        };
         let error = match self
-            .transfer(crawl, &facts, secrets, paths, rep, control)
+            .transfer(crawl, &facts, target, secrets, paths, rep, control)
             .await
         {
             Ok(outcome) => {
-                self.drop_wish(&id);
+                self.drop_wish(&id, Some(target));
                 return Ok(outcome);
             }
             Err(e) => e,
         };
-        match &error {
-            Failure::Send(SendError::AlreadySending) => match &before {
-                // Den Vermerk führt der andere Vorgang.
-                Some(before) => self.keep_wish(before),
-                None => self.drop_wish(&id),
+        wish.error_code = Some(error.code().into());
+        let pending = match &error {
+            // Sendet der andere Vorgang an dieselbe Website, führt er den Vermerk; sonst steht dieser Wunsch weiter aus.
+            SendError::AlreadySending => match before {
+                Some(before) => Some(before),
+                None => (!self.is_open(&id, target)).then_some(wish),
             },
-            Failure::Send(SendError::Cancelled) => self.drop_wish(&id),
+            SendError::Cancelled => None,
             // Diesen Crawl kann auch ein späterer Versuch nicht senden.
-            Failure::Send(SendError::NotSendable(reason)) if *reason != NotSendable::Occupied => {
-                self.drop_wish(&id)
-            }
+            SendError::NotSendable(reason) if *reason != NotSendable::Occupied => None,
             // Wurde der Crawl inzwischen gelöscht, darf der Vermerk nicht wieder entstehen.
-            _ if !crawl.is_file() => self.drop_wish(&id),
-            e => {
-                wish.error_code = Some(e.code().into());
-                self.keep_wish(&wish);
-            }
+            _ => crawl.is_file().then_some(wish),
+        };
+        match pending {
+            Some(wish) => self.keep_wish(&wish, Some(target)),
+            None => self.drop_wish(&id, Some(target)),
         }
         Err(error.into())
     }
 
+    /// Holt nach, was vor dem Crawl nicht zu prüfen war; wartet dafür wie das Senden selbst.
+    async fn find_target(&self, facts: &UploadFacts, control: &Control) -> Result<Target, Failure> {
+        let info = self
+            .evnxt
+            .account(&self.connection, control, Some(MAX_HALT))
+            .await?;
+        self.target(&info, |w| rules::website_matches(facts, w))
+            .map_err(Failure::Target)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn transfer(
         &self,
         crawl: &Path,
         facts: &UploadFacts,
+        target: &Target,
         secrets: &Arc<dyn SecretStore>,
         paths: &AppPaths,
         rep: &Reporter,
         control: &Control,
-    ) -> Result<SendOutcome, Failure> {
-        let found;
-        let target = match &self.target {
-            Some(target) => target,
-            None => {
-                let info = self
-                    .evnxt
-                    .account(&self.connection, control, Some(MAX_HALT))
-                    .await?;
-                found = self
-                    .target(&info, |w| rules::website_matches(facts, w))
-                    .map_err(Failure::Target)?;
-                &found
-            }
-        };
+    ) -> Result<SendOutcome, SendError> {
         if facts.incomplete {
             rep.info("Hinweis: Der Crawl ist unvollständig; das Audit in evnxt sieht nur den erfassten Teil");
         }
@@ -546,13 +618,14 @@ impl Prepared {
             rep.info("Der angefangene Upload wird fortgesetzt");
             let order = ResumeOrder {
                 crawl_id: facts.crawl_id,
+                website_id: target.website.id.clone(),
                 consent: target.consent,
                 max_halt: Some(MAX_HALT),
                 rebuild: Some(order),
             };
-            return Ok(self.evnxt.resume(&self.connection, order, control).await?);
+            return self.evnxt.resume(&self.connection, order, control).await;
         }
-        Ok(self.evnxt.send(&self.connection, order, control).await?)
+        self.evnxt.send(&self.connection, order, control).await
     }
 
     /// Ob ein angehaltener Upload genau diesen Stand des Crawls an dieses Ziel sendet. Fehlt eine Bestätigung oder wurde der
@@ -563,34 +636,53 @@ impl Prepared {
         facts: &UploadFacts,
         target: &Target,
     ) -> Result<bool, SendError> {
-        let entry = self
-            .evnxt
-            .journal()
-            .for_crawl(&facts.crawl_id)?
-            .into_iter()
-            .find(|e| e.package.is_some());
-        let Some(entry) = entry else {
+        let Some(entry) = self.open_entry(&facts.crawl_id, target)? else {
             return Ok(false);
         };
         let confirmed =
             self.request.accept_publish_warning || rules::required_confirmations(facts).is_empty();
-        Ok(confirmed
-            && entry.account_id == target.account_id
-            && entry.website_id == target.website.id
-            && unchanged_since(crawl, entry.created_at.0.into()))
+        Ok(confirmed && unchanged_since(crawl, entry.created_at.0.into()))
     }
 
-    fn wish(&self, id: &CrawlId) -> Option<SendWish> {
-        let wishes = self.evnxt.journal().wishes().unwrap_or_default();
-        wishes.into_iter().find(|w| w.crawl_id == *id)
+    /// Angefangener Upload dieses Crawls an dieses Ziel.
+    fn open_entry(&self, id: &CrawlId, target: &Target) -> Result<Option<JournalEntry>, SendError> {
+        let entries =
+            self.evnxt
+                .journal()
+                .for_website(&target.account_id, &target.website.id, id)?;
+        Ok(entries.into_iter().find(|e| e.package.is_some()))
     }
 
-    fn keep_wish(&self, wish: &SendWish) {
+    fn is_open(&self, id: &CrawlId, target: &Target) -> bool {
+        self.open_entry(id, target).is_ok_and(|e| e.is_some())
+    }
+
+    /// Vermerke des Crawls zu diesem Ziel. Ein älterer Vermerk kann die Website mit ihrer Domain nennen; ohne Ziel zählt nur
+    /// die Angabe des Aufrufs.
+    fn wishes(&self, id: &CrawlId, target: Option<&Target>) -> Vec<SendWish> {
+        let given = self.clean(&self.request.website);
+        let same = |name: &str| match target {
+            Some(Target { website, .. }) => {
+                name == website.id
+                    || (rules::host_matches(name, &website.domain)
+                        && rules::host_matches(&website.domain, name))
+            }
+            None => name == given,
+        };
+        let mut wishes = self.evnxt.journal().wishes().unwrap_or_default();
+        wishes.retain(|w| w.crawl_id == *id && same(&w.website_id));
+        wishes
+    }
+
+    fn keep_wish(&self, wish: &SendWish, target: Option<&Target>) {
+        self.drop_wish(&wish.crawl_id, target);
         note(self.evnxt.journal().put_wish(wish));
     }
 
-    fn drop_wish(&self, id: &CrawlId) {
-        note(self.evnxt.journal().remove_wish(id));
+    fn drop_wish(&self, id: &CrawlId, target: Option<&Target>) {
+        for old in self.wishes(id, target) {
+            note(self.evnxt.journal().remove_wish(id, &old.website_id));
+        }
     }
 
     fn report(&self, result: Result<SendOutcome, Problem>) -> EvnxtRun {
@@ -1004,6 +1096,46 @@ mod tests {
             let e = store_sources(&mut CrawlConfig::default(), &set, &rep).unwrap_err();
             assert_eq!(e.exit, crate::exit::Exit::Usage);
             assert!(e.message.contains(key), "{e}");
+        }
+    }
+
+    // spec: CLOUD-015
+    #[test]
+    fn every_known_code_and_reason_has_an_own_text() {
+        use os_model::evnxt::{Endpoint, ErrorCode, FailReason, ServiceError};
+        let error = |code: ErrorCode| {
+            EvnxtError::Service(ServiceError {
+                endpoint: Endpoint::Announce,
+                status: 422,
+                code,
+                message: "English message".into(),
+                fields: Default::default(),
+                retry_after: None,
+            })
+        };
+        for code in ErrorCode::KNOWN {
+            let text = service_text(&error(code.clone()));
+            assert!(!text.contains("English"), "{code}: {text}");
+        }
+        let unknown = service_text(&error(ErrorCode::Unknown("neu".into())));
+        assert!(unknown.contains("English message"), "{unknown}");
+        for reason in [
+            "source_not_stored",
+            "domain_mismatch",
+            "crawl_not_finished",
+            "unsupported_file",
+            "too_large",
+            "checksum_mismatch",
+            "no_pages",
+            "website_not_public",
+            "processing_failed",
+        ] {
+            let problem = Problem::from(SendError::Failed {
+                reason: Some(FailReason::from(reason)),
+                message: Some("English message".into()),
+            });
+            assert_eq!(problem.code, reason);
+            assert!(!problem.message.contains("English"), "{}", problem.message);
         }
     }
 
