@@ -9,7 +9,7 @@ mod errors;
 mod secrets;
 mod sending;
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -61,7 +61,7 @@ struct State {
     info: Option<AccountInfo>,
     error: Option<CmdError>,
     session_only: bool,
-    sends: BTreeMap<CrawlId, Sending>,
+    sends: HashMap<CrawlId, Sending>,
     watching: Watching,
     startup: Option<JoinHandle<()>>,
     /// Holt nach einem Upload das Kontingent neu.

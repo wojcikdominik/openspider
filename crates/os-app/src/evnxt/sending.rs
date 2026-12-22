@@ -1,6 +1,6 @@
 //! Vorgänge im Hintergrund und Verlauf (CLOUD-010, CLOUD-012 bis CLOUD-014). Höchstens ein Vorgang je Crawl; über Prozesse hinweg
 //! sorgt die Sperre in `os_integrations::evnxt` dafür.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -570,7 +570,8 @@ impl Shared {
     }
 
     pub(crate) fn sends(&self) -> Vec<EvnxtSendDto> {
-        self.state()
+        let mut sends: Vec<EvnxtSendDto> = self
+            .state()
             .sends
             .iter()
             .map(|(id, s)| {
@@ -579,7 +580,7 @@ impl Shared {
                     let lost = Outcome {
                         state: EvnxtSendState::Failed,
                         halted: None,
-                        error: Some(internal("evnxt.send", "Vorgang unerwartet beendet".into())),
+                        error: Some(internal("evnxt.send", "Vorgang unerwartet beendet")),
                     };
                     return dto(id, s.website_id.clone(), &s.control.status(), Some(&lost));
                 }
@@ -590,7 +591,10 @@ impl Shared {
                     s.outcome.as_ref(),
                 )
             })
-            .collect()
+            .collect();
+        // Kennungen sind zeitlich sortierbar; die Anzeige springt so nicht.
+        sends.sort_by(|a, b| a.crawl_id.cmp(&b.crawl_id));
+        sends
     }
 
     // -----------------------------------------------------------------------------------------------------------
@@ -709,7 +713,7 @@ impl Shared {
         let (running, account) = {
             let state = self.state();
             // Je Crawl läuft höchstens ein Vorgang; er gehört nur zum Eintrag seiner Website.
-            let running: BTreeMap<CrawlId, (String, SendStatus)> = state
+            let running: HashMap<CrawlId, (String, SendStatus)> = state
                 .sends
                 .iter()
                 .filter(|(_, s)| s.is_running())
