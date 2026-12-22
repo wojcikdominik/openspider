@@ -1496,7 +1496,7 @@ async fn halted_uploads_to_two_websites_are_resumed_and_discarded_separately() {
     // Fortgesetzt wird der Upload der genannten Website, nicht der jüngste.
     let outcome = s.resume(mock::KEY_GOOD, &crawl).await.unwrap();
     assert_eq!(outcome.entry().website_id, mock::SITE_EXAMPLE);
-    assert_eq!(upload_id(&outcome), "upl-0001");
+    assert_eq!(upload_id(&outcome), s.mock.uploads()[0].id);
     assert_eq!(s.temp_files().len(), 1);
     assert_eq!(in_history(&s, mock::SITE_SHOP).0, Standing::Halted);
 
