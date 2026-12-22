@@ -1371,7 +1371,7 @@ fn foreign_missing_and_newer_files_are_errors() {
 
 /// Synthetischer Crawl: `OS_BENCH_PAGES` Seiten (Standard 20 000) mit je 30 Links und rund `OS_BENCH_KB` KB Quelltext
 /// (Standard 100). Schreibt Dauer je Abschnitt und Größen auf stdout. Der Speicherbedarf ist von außen zu messen
-/// (`/usr/bin/time -l`).
+/// (`/usr/bin/time -l`); `OS_BENCH_KEEP` legt die entpackte Kopie ab (für `scripts/ci/read_api_smoke.py`).
 // spec: CLOUD-012
 #[test]
 #[ignore = "Benchmark (EV-01): große Datei mit Quelltext (OS_BENCH_PAGES, OS_BENCH_KB, OS_BENCH_DIR)"]
@@ -1494,6 +1494,55 @@ fn bench_copy_of_a_large_crawl() {
         println!("  {phase:?} {:.1} s", (until - *at).as_secs_f64());
     }
     if let Some(keep) = std::env::var_os("OS_BENCH_KEEP") {
-        std::fs::rename(&copy.path, keep).unwrap();
+        zstd::stream::copy_decode(
+            std::fs::File::open(&copy.path).unwrap(),
+            std::fs::File::create(keep).unwrap(),
+        )
+        .unwrap();
     }
+}
+
+/// Packt eine vorhandene Crawl-Datei (`OS_SHARE_SOURCE`) nach `OS_SHARE_DEST`, für Beispieldateien an den Empfänger. Daneben
+/// entstehen `<ziel>.json` mit den Angaben der Anmeldung und `<ziel>.entpackt` zum Nachlesen.
+// spec: CLOUD-011
+#[test]
+#[ignore = "Manuell (EV-01): Beispieldatei packen (OS_SHARE_SOURCE, OS_SHARE_DEST)"]
+fn pack_a_given_crawl() {
+    let source = PathBuf::from(std::env::var_os("OS_SHARE_SOURCE").expect("OS_SHARE_SOURCE"));
+    let dest = PathBuf::from(std::env::var_os("OS_SHARE_DEST").expect("OS_SHARE_DEST"));
+    let copy = build_with(&source, &dest, &[], MIGRATIONS).unwrap();
+    assert!(copy.needs_confirmation.is_empty() && !copy.with_login);
+    let packed = std::fs::read(&dest).unwrap();
+    assert_eq!(hex::encode(Sha256::digest(&packed)), copy.sha256);
+    let plain = zstd::stream::decode_all(&packed[..]).unwrap();
+    assert_eq!(plain.len() as u64, copy.unpacked_bytes);
+    let beside = |suffix: &str| {
+        let mut name = dest.clone().into_os_string();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    std::fs::write(beside(".entpackt"), &plain).unwrap();
+    let conn = Connection::open(beside(".entpackt")).unwrap();
+    let pages: i64 = conn
+        .query_row("SELECT COUNT(*) FROM q_page_html", [], |r| r.get(0))
+        .unwrap();
+    let manifest: BTreeMap<_, _> = copy.manifest.into_iter().collect();
+    let info = serde_json::json!({
+        "encoding": "zstd",
+        "size": copy.size_bytes,
+        "sha256": copy.sha256,
+        "unpacked_bytes": copy.unpacked_bytes,
+        "content_sha256": copy.content_sha256,
+        "schema_version": manifest["schema_version"],
+        "crawl_id": manifest["crawl_id"],
+        "start_url": manifest["start_url"],
+        "started_at": manifest["started_at"],
+        "pages": pages,
+        "urls_total": manifest["urls_total"],
+    });
+    std::fs::write(
+        beside(".json"),
+        serde_json::to_string_pretty(&info).unwrap() + "\n",
+    )
+    .unwrap();
 }
