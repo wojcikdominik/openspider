@@ -1260,6 +1260,7 @@ fn configure_sources(
         }
     }
     for tab in &mut tabs {
+        content::show_semantic(tab, cfg);
         tab.columns.extend(crate::segments::columns(cfg));
         apply_meta_defaults(&mut tab.columns);
     }

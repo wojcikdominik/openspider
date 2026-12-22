@@ -218,7 +218,10 @@ fn p1_column(key: &'static str, kind: ColumnKind) -> ColumnDef {
         }
         _ => sql,
     };
-    let mut out = column(key, sql, kind, needs.is_some());
+    // Die Embedding-Spalten sind erst mit der Funktion sichtbar ([`show_semantic`], ONPAGE-142).
+    let visible = needs.is_some()
+        && needs != Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings));
+    let mut out = column(key, sql, kind, visible);
     out.needs = needs;
     out
 }
@@ -431,6 +434,18 @@ pub(super) fn strip_semantic(tab: &mut TabDef) {
     tab.filters
         .retain(|f| !matches!(f.id, SIMILAR_FILTER | LOW_RELEVANCE_FILTER));
     tab.columns.retain(|c| c.key != EMBEDDING_STATUS);
+}
+
+/// Zeigt die Ergebnisspalten mit eingeschalteter Funktion.
+pub(super) fn show_semantic(tab: &mut TabDef, cfg: &os_model::CrawlConfig) {
+    if tab.id != "Content" || !cfg.embeddings.enabled {
+        return;
+    }
+    for column in &mut tab.columns {
+        if column.needs == Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings)) {
+            column.default_visible = true;
+        }
+    }
 }
 
 /// `Embedding Status` erscheint nur mit eingeschalteter Funktion.
