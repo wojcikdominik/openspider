@@ -124,8 +124,22 @@ impl EmbeddingProvider for GeminiEmbeddings {
         )
     }
 
-    /// Gesperrtes Konto (endgültiger Kontingentfehler): kein Request.
+    /// Gesperrtes Konto (endgültiger Kontingentfehler) oder abgelehnter Schlüssel (AI-020, K4-54): kein Request, also
+    /// auch keine Einzelversuche nach dem Bündel. Der ungültige Schlüssel kommt als HTTP 400 wie ein Fehler am Text.
     fn blocked(&self) -> Option<FinalError> {
+        if let Some(rejection) = self.latch.rejection() {
+            return Some(FinalError {
+                status: rejection.status(),
+                error: ProviderError::Http {
+                    status: rejection.http_status,
+                    message: rejection.message.clone(),
+                },
+                http_status: Some(rejection.http_status),
+                error_code: rejection.error_code,
+                message: rejection.message,
+                provider_request_id: None,
+            });
+        }
         self.latch.stop().map(|stop| FinalError {
             message: AiStatus::QuotaExceeded.to_string(),
             error: ProviderError::QuotaExceeded,
