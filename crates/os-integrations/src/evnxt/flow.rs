@@ -107,7 +107,8 @@ pub struct SendOrder {
     pub consent: ConsentSource,
     /// Auf eine gerade beschriebene Crawl-Datei warten statt mit „belegt“ zu enden.
     pub wait_if_busy: bool,
-    /// Längste Zeit `angehalten`, danach endet der Vorgang mit [`SendError::Halted`] (CLI: 10 min). `None`: unbegrenzt.
+    /// Längste Zeit `angehalten`, danach endet der Vorgang mit [`SendError::Halted`] (CLI: 10 min). So lange wartet er auch
+    /// auf eine andere Übertragung des Kontos, danach [`SendError::AccountBusy`]. `None`: unbegrenzt.
     pub max_halt: Option<Duration>,
 }
 
