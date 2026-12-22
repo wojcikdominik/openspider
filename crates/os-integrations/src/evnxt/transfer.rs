@@ -217,13 +217,7 @@ impl<'a> Run<'a> {
     /// Einwilligung, dann Konto und Rechte (F1).
     pub(super) async fn preflight(&self) -> Result<AccountInfo, SendError> {
         self.still_allowed()?;
-        let info = self
-            .repeat(|| self.client.account())
-            .await?
-            .map_err(|e| match e.action() {
-                ErrorAction::ServiceUnavailable => SendError::ServiceUnavailable,
-                _ => e.into(),
-            })?;
+        let info = self.account().await?;
         if info.account.id != self.account_id {
             return Err(SendError::OtherAccount);
         }
@@ -231,6 +225,15 @@ impl<'a> Run<'a> {
             return Err(SendError::ScopeMissing);
         }
         Ok(info)
+    }
+
+    pub(super) async fn account(&self) -> Result<AccountInfo, SendError> {
+        self.repeat(|| self.client.account())
+            .await?
+            .map_err(|e| match e.action() {
+                ErrorAction::ServiceUnavailable => SendError::ServiceUnavailable,
+                _ => e.into(),
+            })
     }
 
     /// Wartet, bis keine andere Übertragung dieses Kontos läuft.

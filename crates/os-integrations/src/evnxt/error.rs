@@ -97,7 +97,7 @@ pub enum SendError {
     #[error("evnxt hat den Upload wiederholt nicht angenommen")]
     Unstable,
     /// Endgültige Ablehnung bzw. unerwartete Antwort.
-    #[error("{0}")]
+    #[error("{}", request_text(.0))]
     Request(Box<EvnxtError>),
     /// Verwaltungsdaten oder Crawl-Datei nicht lesbar.
     #[error(transparent)]
@@ -206,10 +206,98 @@ fn limit_text(limit: &Option<u64>) -> String {
     limit.map_or_else(|| "weniger".into(), |n| format!("{n} Bytes"))
 }
 
+/// Zu jedem bekannten Grund ein eigener Text; die Meldung des Dienstes (derzeit nur Englisch) nur bei unbekannten (Abschnitt F).
 fn failure_text(reason: &Option<FailReason>, message: &Option<String>) -> String {
-    match (message, reason) {
-        (Some(m), _) if !m.is_empty() => m.clone(),
-        (_, Some(r)) => r.to_string(),
+    let known = reason.as_ref().and_then(|r| {
+        Some(match r {
+            FailReason::SourceNotStored => "Quelltext oder Antwort-Header fehlen",
+            FailReason::DomainMismatch => "die Website passt nicht zur Start-URL",
+            FailReason::CrawlNotFinished => "der Crawl ist nicht abgeschlossen",
+            FailReason::UnsupportedFile => "evnxt kann diese Datei noch nicht lesen",
+            FailReason::TooLarge => "die Datei ist zu groß",
+            FailReason::ChecksumMismatch => "die Datei kam nicht unverändert an",
+            FailReason::NoPages => "die Datei enthält keine Seiten",
+            FailReason::WebsiteNotPublic => "die Website ist nicht öffentlich erreichbar",
+            FailReason::ProcessingFailed => "die Verarbeitung ist gescheitert",
+            FailReason::Unknown(_) => return None,
+        })
+    });
+    match (known, message, reason) {
+        (Some(text), _, _) => text.into(),
+        (_, Some(m), _) if !m.is_empty() => m.clone(),
+        (_, _, Some(r)) => r.to_string(),
         _ => "ohne Angabe".into(),
+    }
+}
+
+/// Wie [`failure_text`] für den Fehlercode einer Ablehnung.
+fn request_text(error: &EvnxtError) -> String {
+    use ErrorCode as C;
+    let own = match error.code() {
+        None | Some(C::Unknown(_) | C::Missing) => return error.to_string(),
+        Some(code) => match code {
+            C::Unauthenticated | C::KeyRevoked => "der Schlüssel ist ungültig oder widerrufen",
+            C::InsufficientScope => "der Schlüssel erlaubt kein Senden",
+            C::QuotaExhausted => "Kontingent verbraucht",
+            C::RateLimitExceeded => "zu viele Anfragen",
+            C::ValidationFailed => "evnxt lehnt die Angaben zum Upload ab",
+            C::NotAvailable => "Für diese Website in evnxt nicht freigeschaltet",
+            C::TemporarilyUnavailable => "evnxt ist vorübergehend nicht verfügbar",
+            C::NotFound => "in evnxt nicht gefunden",
+            C::TooLarge => "die Datei ist zu groß",
+            C::AlreadyExists => "der Inhalt ist in evnxt schon vorhanden",
+            C::UnsupportedFile => "evnxt kann diese Datei noch nicht lesen",
+            C::SourceNotStored => "Quelltext oder Antwort-Header fehlen",
+            C::CrawlNotFinished => "der Crawl ist nicht abgeschlossen",
+            C::DomainMismatch => "die Website passt nicht zur Start-URL",
+            C::PartChecksumMismatch | C::ChecksumMismatch => {
+                "die Datei kam bei evnxt nicht unverändert an"
+            }
+            C::InvalidState | C::IdempotencyMismatch | C::PartsMissing | C::AlreadyCompleted => {
+                "der Stand des Uploads in evnxt lässt das nicht zu"
+            }
+            C::Unknown(_) | C::Missing => unreachable!("oben behandelt"),
+        },
+    };
+    format!("Von evnxt abgelehnt: {own}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use os_model::evnxt::{Endpoint, ServiceError};
+
+    // spec: CLOUD-012
+    // spec: CLOUD-013
+    #[test]
+    fn known_reasons_and_codes_have_their_own_text_and_unknown_ones_the_message() {
+        let english = "The crawl contains no page source";
+        let failed = |reason| SendError::Failed {
+            reason: Some(reason),
+            message: Some(english.into()),
+        };
+        for reason in FailReason::KNOWN {
+            let text = failed(reason.clone()).to_string();
+            assert!(!text.contains(english), "{text}");
+        }
+        let text = failed(FailReason::Unknown("neu".into())).to_string();
+        assert!(text.contains(english), "{text}");
+
+        let rejected = |code: ErrorCode| {
+            SendError::Request(Box::new(EvnxtError::Service(ServiceError {
+                endpoint: Endpoint::Announce,
+                status: 422,
+                code,
+                message: english.into(),
+                fields: Default::default(),
+                retry_after: None,
+            })))
+        };
+        for code in ErrorCode::KNOWN {
+            let text = rejected(code.clone()).to_string();
+            assert!(!text.contains(english), "{text}");
+        }
+        let text = rejected(ErrorCode::Unknown("neu".into())).to_string();
+        assert!(text.contains(english), "{text}");
     }
 }

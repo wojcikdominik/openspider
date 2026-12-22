@@ -208,6 +208,27 @@ impl Evnxt {
         self.0.env.clock.now()
     }
 
+    /// Konto, Rechte und Websites (F1) mit denselben Wiederholungen und derselben Wartezeit wie ein Vorgang; für Läufe ohne
+    /// Bedienung, die das Konto vor [`Evnxt::send`] noch nicht erreicht haben (CLOUD-015).
+    pub async fn account(
+        &self,
+        connection: &EvnxtConnection,
+        control: &Control,
+        max_halt: Option<Duration>,
+    ) -> Result<AccountInfo, SendError> {
+        control.begin();
+        Run::new(
+            self,
+            &connection.client,
+            control,
+            "",
+            ConsentSource::ThisCall,
+            max_halt,
+        )
+        .account()
+        .await
+    }
+
     /// Sendet einen Crawl. Endet mit dem bestätigten Abschluss, nicht erst mit der Verarbeitung in evnxt.
     ///
     /// Vor jeder Anfrage geprüft: Sendbarkeit, Einwilligung und feststehende Bestätigungen. Ein angefangener Upload desselben

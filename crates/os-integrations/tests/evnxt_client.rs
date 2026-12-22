@@ -1039,7 +1039,7 @@ async fn f7_validation_failed() {
     assert_eq!(code(&e), "validation_failed");
     assert_eq!(e.action(), ErrorAction::Reject);
     let EvnxtError::Service(e) = e else { panic!() };
-    assert!(e.field_str("sha256").is_some());
+    assert!(e.fields["sha256"][0].is_string(), "je Feld eine Liste");
 
     let p = s.package("b", 2, 2);
     let id = announce(&c, &p).await.unwrap().upload_id;

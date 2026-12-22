@@ -485,6 +485,9 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         EvnxtCloudCrawlArgs,
         EvnxtSettingChange,
         EvnxtCloudCrawlPreview,
+        TaskEvnxt,
+        TaskEvnxtState,
+        TaskEvnxtRun,
     )
 }
 
@@ -932,4 +935,7 @@ pub const TYPE_NAMES: &[&str] = &[
     "EvnxtCloudCrawlArgs",
     "EvnxtSettingChange",
     "EvnxtCloudCrawlPreview",
+    "TaskEvnxt",
+    "TaskEvnxtState",
+    "TaskEvnxtRun",
 ];
