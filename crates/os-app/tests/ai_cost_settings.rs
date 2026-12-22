@@ -324,7 +324,7 @@ fn advanced_tab_shows_the_ollama_default_of_one() {
         .filter(|r| r.provider != "ollama")
         .map(|r| r.concurrent_default)
         .collect();
-    assert_eq!(others.len(), 3);
+    assert_eq!(others.len(), 4);
     assert!(
         others.iter().all(|d| *d != 1),
         "nur Ollama hat die Vorgabe 1: {others:?}"
