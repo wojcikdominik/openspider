@@ -136,14 +136,16 @@ fn only_a_fully_missing_usage_is_estimated() {
         (row.cost, row.price_source),
         (MicroUsd(2_000), PriceSource::Estimate)
     );
+    let reported_cost = Some(ReportedCost {
+        cost_micro_usd: Some(42),
+        upstream_inference_cost_micro_usd: None,
+        is_byok: None,
+    });
     let details = OutcomeDetails {
-        reported_cost: Some(ReportedCost {
-            cost_micro_usd: Some(42),
-            upstream_inference_cost_micro_usd: None,
-            is_byok: None,
-        }),
+        reported_cost,
         ..OutcomeDetails::default()
     };
+    let answered = answered.with_reported_cost(reported_cost);
     let row = detailed_request_record(&context(), &rates(), MicroUsd(0), &answered, &details);
     assert_eq!(
         (row.record.cost, row.record.price_source),
