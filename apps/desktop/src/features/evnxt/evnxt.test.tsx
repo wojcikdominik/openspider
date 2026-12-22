@@ -206,6 +206,30 @@ describe("Eintrag „evnxt“ unter „API-Zugriff“ (CLOUD-001, CLOUD-003, CLO
   });
 });
 
+// spec: CLOUD-015
+// spec: CLOUD-017
+it("Zurücknehmen nennt vorher die Aufgaben mit eigener Einwilligung; Abbrechen ändert nichts", async () => {
+  setup();
+  render(<ApiAccessDialog />);
+  act(() => openApiAccess("evnxt"));
+  const box = await dialog("API access");
+  const button = await within(box).findByRole("button", { name: "Withdraw consent" });
+  await waitFor(() => expect(button).toBeEnabled());
+  // Erst nach dem Öffnen gespeichert, ohne Tick: Die App liest vor dem Zurücknehmen neu.
+  fx.consent = { ...fx.consent, ownConsentTasks: ["Nightly", "Weekly shop"] };
+  fireEvent.click(button);
+  const ask = await dialog("Withdraw consent");
+  expect(within(ask).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Nightly", "Weekly shop"]);
+  expect(ask).toHaveTextContent("have their own consent and will keep sending");
+  press("Cancel", ask);
+  expect(fx.calls("evnxt.consentWithdraw")).toHaveLength(0);
+  await waitFor(() => expect(button).toBeEnabled());
+  press("Withdraw consent", box);
+  press("Withdraw consent", await dialog("Withdraw consent"));
+  await waitFor(() => expect(fx.calls("evnxt.consentWithdraw")).toHaveLength(1));
+  await waitFor(() => expect(within(box).getByTestId("evnxt-consent")).toHaveTextContent("You have not agreed yet"));
+});
+
 describe("Sendedialog (CLOUD-010, CLOUD-017)", () => {
   const openForm = async (over: Partial<EvnxtFixture> = {}) => {
     await host(over);
@@ -257,7 +281,7 @@ describe("Sendedialog (CLOUD-010, CLOUD-017)", () => {
 
   // spec: CLOUD-017
   it("eine unbekannte Datenart steht mit ihrer Kennung da", async () => {
-    const box = await openForm({ consent: { accountId: "7", contentVersion: 3, granted: false, dataKinds: ["pages", "newKind" as never] }, preview: { ...PREVIEW, consentGranted: false } });
+    const box = await openForm({ consent: { accountId: "7", contentVersion: 3, granted: false, ownConsentTasks: [], dataKinds: ["pages", "newKind" as never] }, preview: { ...PREVIEW, consentGranted: false } });
     await waitFor(() => expect(within(box).getByTestId("evnxt-kinds")).toHaveTextContent("newKind"));
   });
 

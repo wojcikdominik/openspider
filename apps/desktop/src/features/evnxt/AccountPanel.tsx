@@ -51,6 +51,7 @@ export function EvnxtAccountPanel() {
   const [replace, setReplace] = useState(false);
   const [flow, setFlow] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const connecting = useCommand();
   const leaving = useCommand();
   const other = useCommand();
@@ -94,6 +95,23 @@ export function EvnxtAccountPanel() {
       try { await evnxt.disconnect(); } finally { await reloadEvnxt(); }
     });
   };
+  // CLOUD-015: Aufgaben mit eigener Einwilligung (Rechner ohne App) senden nach dem Zurücknehmen weiter; das sagt die App vorher.
+  const ownConsentTasks = consent?.ownConsentTasks ?? [];
+  const withdraw = () => {
+    setWithdrawing(false);
+    keepFocus();
+    void other.run(async () => {
+      try { await evnxt.consentWithdraw(); } finally { await reloadEvnxt(); }
+    });
+  };
+  // Geänderte Aufgaben melden sich nicht von selbst, deshalb hier neu lesen. Der Dialog nennt sie vor dem Zurücknehmen.
+  const askWithdraw = () => void other.run(async () => {
+    const latest = await evnxt.consentStatus();
+    useEvnxt.setState({ consent: latest });
+    if (latest.ownConsentTasks.length > 0) { setWithdrawing(true); return; }
+    keepFocus();
+    try { await evnxt.consentWithdraw(); } finally { await reloadEvnxt(); }
+  });
   const askKey = !account || state === "error" || replace;
   const shown = connecting.busy && status ? { ...status, state: "connecting" as const } : connecting.busy ? { state: "connecting" as const, sessionOnly: false } : status;
 
@@ -154,9 +172,7 @@ export function EvnxtAccountPanel() {
           <p data-testid="evnxt-consent">{t(consent.granted ? "evnxt-consent-given" : "evnxt-consent-missing")}</p>
           <div className="os-integ-actions">
             <Button onPress={() => setFlow(true)}>{t("evnxt-flow-show")}</Button>
-            {consent.granted && <Button isDisabled={other.busy} onPress={() => { keepFocus(); void other.run(async () => {
-              try { await evnxt.consentWithdraw(); } finally { await reloadEvnxt(); }
-            }); }}>{t("evnxt-consent-withdraw")}</Button>}
+            {consent.granted && <Button isDisabled={other.busy} onPress={askWithdraw}>{t("evnxt-consent-withdraw")}</Button>}
           </div>
           {consent.granted && <p className="os-hint">{t("evnxt-consent-withdraw-hint")}</p>}
         </section>
@@ -164,6 +180,15 @@ export function EvnxtAccountPanel() {
       <Dialog title={t("evnxt-flow-show")} isOpen={flow && !!consent && !!account} onOpenChange={setFlow} size="large"
         footer={<div className="os-dialog-footer"><div className="os-dialog-footer-actions"><Button onPress={() => setFlow(false)}>{t("ui-dialog-close")}</Button></div></div>}>
         {consent && account && <DataFlow kinds={consent.dataKinds} account={account.name} />}
+      </Dialog>
+      <Dialog title={t("evnxt-consent-withdraw")} isOpen={withdrawing} onOpenChange={setWithdrawing} size="medium"
+        footer={<DialogFooter okLabel={t("evnxt-consent-withdraw")} cancelLabel={t("ui-dialog-cancel")} onOk={withdraw} onCancel={() => setWithdrawing(false)} />}>
+        <div className="os-evnxt-send">
+          <p>{t("evnxt-consent-withdraw-hint")}</p>
+          <p>{t("evnxt-withdraw-tasks")}</p>
+          <ul>{ownConsentTasks.map((name, i) => <li key={i}>{name}</li>)}</ul>
+          <p>{t("evnxt-withdraw-tasks-hint")}</p>
+        </div>
       </Dialog>
       <Dialog title={t("evnxt-disconnect-title")} isOpen={confirm} onOpenChange={setConfirm} size="small"
         footer={<DialogFooter okLabel={t("evnxt-disconnect")} cancelLabel={t("ui-dialog-cancel")} okVariant="danger" onOk={disconnect} onCancel={() => setConfirm(false)} />}>

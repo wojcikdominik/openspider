@@ -22,7 +22,7 @@ export const CONNECTED: EvnxtStatus = {
   state: "connected", account: { id: "7", name: "Muster GmbH", scopes: ["crawl:read", "crawl:write"], canSend: true }, websites: SITES, error: null, sessionOnly: false,
 };
 export const CONSENT: EvnxtConsentStatus = {
-  accountId: "7", contentVersion: 2, granted: true,
+  accountId: "7", contentVersion: 2, granted: true, ownConsentTasks: [],
   dataKinds: ["pages", "links", "canonicals", "sitemaps", "robotsFiles", "pageSource", "responseHeaders", "configuration", "crawlFacts"],
 };
 export const PREVIEW: EvnxtSendPreview = {

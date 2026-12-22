@@ -28,7 +28,7 @@ export const ERROR_CODES = [
   "unauthenticated", "key_revoked", "insufficient_scope", "quota_exhausted", "rate_limit_exceeded", "validation_failed", "not_available",
   "invalid_state", "temporarily_unavailable", "not_found", "too_large", "already_exists", "unsupported_file", "source_not_stored",
   "crawl_not_finished", "domain_mismatch", "idempotency_mismatch", "part_checksum_mismatch", "parts_missing", "checksum_mismatch", "already_completed",
-  "consent_missing", "confirmation_missing", "already_sending", "nothing_to_resume", "other_account", "website_unknown", "file_busy", "disk_full",
+  "consent_missing", "confirmation_missing", "already_sending", "account_busy", "nothing_to_resume", "other_account", "website_unknown", "file_busy", "disk_full",
   "synced_folder", "secret_unreadable", "secrets_found", "copy_failed", "copy_lost", "storage_error", "internal_error",
   "no_pages", "website_not_public", "processing_failed",
   "consent_outdated", "no_report", "report_address_refused",
