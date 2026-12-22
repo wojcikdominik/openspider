@@ -3,4 +3,4 @@
 /**
  * Bestätigung, die der Nutzer bei jedem Senden eigens gibt.
  */
-export type EvnxtConfirmation = "login" | "privateAddress" | "siteCookies";
+export type EvnxtConfirmation = "login" | "privateAddress" | "siteCookies" | "ownHeaders";

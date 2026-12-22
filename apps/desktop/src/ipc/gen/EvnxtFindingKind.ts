@@ -3,4 +3,4 @@
 /**
  * Art eines Funds in der Kopie.
  */
-export type EvnxtFindingKind = "userinfo" | "secret" | "siteCookie";
+export type EvnxtFindingKind = "userinfo" | "secret" | "siteCookie" | "ownHeader";

@@ -42,7 +42,7 @@ halted?: EvnxtHalt | null,
  */
 waiting: boolean, 
 /**
- * Offene Rückfrage zu Cookie-Werten im Quelltext (`evnxt.answer`); leer = keine.
+ * Offene Rückfrage zu Cookie- und Header-Werten im Quelltext (`evnxt.answer` gilt für alle); leer = keine.
  */
 question: Array<EvnxtFinding>, 
 /**
