@@ -17,6 +17,8 @@ discarded_trap_guard|<CRAWL-154>
 discarded_url_length|<CRAWL-154>
 end_reason|NULL
 ended_at|NULL
+external_urls_checked|<CRAWL-156>
+external_urls_skipped|<CRAWL-156>
 format|ospider
 hosts_given_up|NULL
 html_stored|0
@@ -35,7 +37,11 @@ queue_remaining|<CRAWL-154>
 read_api_version|1
 response_headers_stored|0
 restricted|<CRAWL-154>
-schema_version|10
+schema_version|11
+skipped_css|<CRAWL-156>
+skipped_images|<CRAWL-156>
+skipped_javascript|<CRAWL-156>
+skipped_media|<CRAWL-156>
 start_url|https://site.test/
 start_url_status|NULL
 start_url_status_code|NULL
@@ -272,9 +278,19 @@ q_sitemaps|error|TEXT|Fehlervermerk bei ungültigem XML; die bis zum Fehler gele
 q_sitemaps|entries|INTEGER|Anzahl der Einträge in der Datei, ungültige eingeschlossen.
 q_sitemaps|invalid_entries|INTEGER|Anzahl der ungültigen oder nicht zur Sitemap-Datei passenden Einträge.
 q_sitemaps|size_bytes|INTEGER|Größe der gelesenen Datei in Byte, unkomprimiert; 0, wenn keine gelesen wurde.
+q_trap_evidence|signal|TEXT|Signal des Belegs: cap (Musterdeckel), repeat, depth, params, content oder level (Fallenwächter).
+q_trap_evidence|pattern|TEXT|Muster des Belegs; es beginnt mit dem Host, bei einer Vorrangregel ist es deren Regex.
+q_trap_evidence|braked|INTEGER|1 = das Signal weist URLs ab, 0 = nur Beleg (level).
+q_trap_evidence|admitted|INTEGER|Zahl der aufgenommenen URLs des Musters beim Ende des Crawls.
+q_trap_evidence|rejected|INTEGER|Zahl der verschiedenen URLs, die unter diesem Beleg abgewiesen wurden und nicht abgerufen sind.
+q_trap_evidence|detail|TEXT|Messwerte des Signals als JSON-Objekt.
+q_trap_evidence|examples|TEXT|Bis zu fünf Adressen als JSON-Liste.
+q_trap_evidence|first_seen_at|TEXT|Zeitpunkt des Belegs (ISO 8601 mit Offset).
 ## q_robots_files
 origin|robots_url|fetch_status|status_code|attempts|body|fetched_at
 ## q_sitemaps
 sitemap_id|sitemap_url|final_url|kind|parent_sitemap_id|depth|found_via|status_code|error|entries|invalid_entries|size_bytes
 ## q_sitemap_urls (alle Spalten)
 sitemap_url|url_id|address|lastmod|sitemap_id|loc_raw|changefreq|priority
+## q_trap_evidence
+signal|pattern|braked|admitted|rejected|detail|examples|first_seen_at
