@@ -271,6 +271,14 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Crawl mit Basic-Anmeldung ohne `--accept-publish-warning` → nichts gesendet, Meldung mit Hinweis.
 - **Testfixture:** geplanter Fixture-Crawl gegen den evnxt-Mock (erreichbar, nicht erreichbar, `quota-exhausted`).
 - **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Befund aus EV-03):** „Senden ausstehend“ gilt auch, wenn schon die Vorprüfung scheiterte und deshalb noch keine Kopie und kein Journaleintrag entstand. Der Wunsch zu senden wird dafür je Crawl in den Verwaltungsdaten vermerkt (Crawl-ID, Website, Zeitpunkt, letzter Fehlercode, kein Schlüssel) und entfällt, sobald gesendet, verworfen oder der Crawl gelöscht wurde.
+- **Nachtrag 22.12.2026 (Lücken aus dem Bau von EV-05, vom Orchestrator entschieden):**
+  1. Vor einem neuen Crawl zählt nur der Host der Start-URL. Passt er nicht zur Website, endet der Aufruf mit 2, auch wenn die Start-URL dorthin weiterleiten würde.
+  2. Fehlt eine nötige Bestätigung (`--accept-publish-warning`): Ein neuer Crawl läuft durch und wird nicht gesendet, mit Hinweis; beim Senden eines gespeicherten Crawls ist der Exit-Code 4.
+  3. `--no-store` und Vergleiche zusammen mit `--send-evnxt` sind ein Aufruffehler (2).
+  4. Crawls, die nie sendbar werden (etwa ohne Quelltext), bekommen kein „Senden ausstehend“.
+  5. Strg+C beim Senden verwirft den Upload (130); die Höchstlaufzeit einer Aufgabe lässt ihn ausstehend.
+  6. **Belegtes Konto:** Sendet die App oder ein anderer Aufruf gerade für dasselbe Konto, wartet die Kommandozeile höchstens 10 Minuten und nennt den Grund einmal auf stderr. Danach endet sie wie bei einem nicht erreichbaren Dienst: „Senden ausstehend“, `evnxt.error` = `account_busy`.
+  7. Die Einwilligung in einer Aufgabe ist für Rechner ohne App gedacht; das Zurücknehmen in der App wirkt nicht darauf. Die App sagt das beim Zurücknehmen, wenn es solche Aufgaben gibt.
 
 ### CLOUD-016 MCP (nicht im ersten Schnitt)
 - **Priorität:** P2
