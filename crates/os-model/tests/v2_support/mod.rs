@@ -31,6 +31,30 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     c.limits.max_urls_per_subdomain = Some(1000);
     c.limits.max_url_length = 2000;
     c.limits.max_links_per_url = 500;
+    c.limits.max_urls_per_pattern = 50;
+    c.limits.pattern_rules = vec![".*/filter/.*".into()];
+    c.limits.pattern_id_min_length = 16;
+    c.limits.pattern_exempt_sitemap_urls = true;
+    c.limits.pattern_counter_names = vec!["p".into()];
+    c.limits.max_external_urls = 100;
+    c.limits.max_external_urls_per_host = 20;
+    c.limits.external_body_kb = 64;
+    c.limits.max_image_urls = 101;
+    c.limits.max_css_urls = 102;
+    c.limits.max_javascript_urls = 103;
+    c.limits.max_media_urls = 104;
+
+    c.trap_guard.enabled = true;
+    c.trap_guard.signals = vec![os_model::TrapGuardSignal::Repeat];
+    c.trap_guard.evidence_pages = 4;
+    c.trap_guard.max_path_segments = 12;
+    c.trap_guard.param_sets = 5;
+    c.trap_guard.param_extra_urls = 7;
+    c.trap_guard.content_min_pages = 30;
+    c.trap_guard.content_share = 90;
+    c.trap_guard.level_factor = 2.5;
+    c.trap_guard.level_min_urls = 200;
+    c.trap_guard.level_share = 60;
 
     c.advanced.crawl_fragments = true;
     c.advanced.respect_noindex = true;
