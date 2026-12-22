@@ -9,7 +9,7 @@ Dateien: `crates/os-analyze/tests/acceptance_e01_semantic.rs` (36 Tests), `accep
 `acceptance_e01_support/mod.rs` (Vergleichsrechnung in f64, Zufall mit festem Seed), `crates/os-store/tests/acceptance_e01_embeddings.rs`
 (5 Tests).
 
-## Ergebnis
+## Ergebnis des ersten Laufs
 
 Linux (GitHub-Lauf 51112536270, Stand `06db4e57`): 41 grün, 2 rot. Die Benchmarks liefen im Release-Profil auf dem Mac mini.
 
@@ -35,15 +35,22 @@ Linux (GitHub-Lauf 51112536270, Stand `06db4e57`): 41 grün, 2 rot. Die Benchmar
 | 60.000 URLs, 256 Dimensionen: nächster Partner / Paare | ≥ 99 % / ≥ 990 | 59.998 von 60.000 / 1.000 von 1.000 (30 s) |
 | 150.000 URLs, 256 Dimensionen: nächster Partner / Paare | keine eigene Grenze | 149.222 von 150.000 (99,48 %) / 991 von 1.000 (109 s) |
 
-## Befund
+## Befund (mit Schema 12 behoben)
 
 `ai_embeddings` hat den Primärschlüssel `(url_id, prompt_id, prompt_version)`, `put` ersetzt vorhandene Zeilen. Ein Modellwechsel unter
 `system:page-embedding` Version 1 löscht so die Vektoren des früheren Modells. INTEG-180 verlangt nach dem Rückwechsel „Werte des
-früheren Satzes, 0 Requests“. Der Orchestrator hat den Befund bestätigt; behoben wird er in R0a. Bis dahin bleiben beide Tests rot.
+früheren Satzes, 0 Requests“. Der Orchestrator hat den Befund bestätigt; behoben ist er durch R0a (Schema 12).
 
 ## Nachtrag nach dem Lauf: Lücken geschlossen (INTEG-181, Nachtrag 22.12.2026, in `int/1222`)
 
-Die folgenden Änderungen sind **noch nicht gelaufen**, auch nicht übersetzt; sie gehen mit dem nächsten nötigen Lauf mit.
+Zweiter Lauf auf Linux (51159799531, Stand `0933b847` mit Schema 12): **44 grün, 2 rot**.
+
+- Grün geworden: beide Tests zum Modellwechsel; der Befund unten ist mit Schema 12 behoben.
+- Rot wie erwartet: `fragment_variants_count_as_one_partner_of_a_third_page` (2 statt 1 Partner; Punkt 1).
+- Rot, **neuer Befund**: `values_within_the_rounding_margin_are_a_tie`. Zwei Partner liegen 0,0000001 auseinander, also im
+  Spielraum von Punkt 2; genannt wird trotzdem die größere Adresse. Der Spielraum gilt im Code bisher nur für die Schwellen.
+- Clippy brach an einem Übersetzungsfehler außerhalb dieses Pakets ab (`acceptance_ev02_client.rs`, Feld `website_id` fehlt). Für die
+  Dateien dieses Pakets gab es keine Meldung, ein vollständiger Clippy-Lauf steht aber noch aus.
 
 | Punkt | Abgleich mit den Tests |
 |---|---|
