@@ -63,9 +63,14 @@ pub const FLAGS: [&str; 4] = [
     "normalized",
 ];
 
-fn flags_of(set: [bool; 4]) -> String {
+/// Kennzeichen eines Requests ohne bekannten Preis (eigene Endpunkte; AI-013, Nachtrag 22.12.2026), nach [`FLAGS`] an
+/// letzter Stelle.
+pub const PRICE_UNKNOWN_FLAG: &str = "price_unknown";
+
+fn flags_of(set: [bool; 4], price_unknown: bool) -> String {
     set.into_iter()
         .zip(FLAGS)
+        .chain([(price_unknown, PRICE_UNKNOWN_FLAG)])
         .filter_map(|(set, name)| set.then_some(name))
         .collect::<Vec<_>>()
         .join(", ")
@@ -75,23 +80,29 @@ fn flags_of(set: [bool; 4]) -> String {
 /// `, ` getrennt; leer, wenn keines gesetzt ist. Ohne `normalized` (das steht nur in der gelesenen Zeile, siehe
 /// [`logged_flags_cell`]).
 pub fn flags_cell(record: &RequestRecord, details: &RequestDetails) -> String {
-    flags_of([
-        record.over_reservation,
-        record.confidence_mismatch,
-        details.cost_mismatch,
-        false,
-    ])
+    flags_of(
+        [
+            record.over_reservation,
+            record.confidence_mismatch,
+            details.cost_mismatch,
+            false,
+        ],
+        record.price_source == PriceSource::Unpriced,
+    )
 }
 
 /// Zellenwert `Flags` einer gelesenen Protokollzeile mit allen Kennzeichen aus [`FLAGS`], `normalized` an letzter Stelle
 /// (AI-014, Nachtrag 26.11.2026).
 pub fn logged_flags_cell(row: &LoggedRequest) -> String {
-    flags_of([
-        row.record.over_reservation,
-        row.record.confidence_mismatch,
-        row.details.cost_mismatch,
-        row.normalized,
-    ])
+    flags_of(
+        [
+            row.record.over_reservation,
+            row.record.confidence_mismatch,
+            row.details.cost_mismatch,
+            row.normalized,
+        ],
+        row.record.price_source == PriceSource::Unpriced,
+    )
 }
 
 /// Vermerkt an der zuletzt geschriebenen Protokollzeile `normalized = 1` (AI-033: Wahrscheinlichkeiten einer
@@ -126,13 +137,16 @@ pub enum PriceSource {
     Estimate,
     /// Ist-Kosten vom Anbieter je Antwort gemeldet (OpenRouter `usage.cost`; AI-005, AI-014, Nachtrag 24.11.2026).
     Reported,
+    /// „Ohne Preis ausführen“ (eigene Endpunkte, AI-010 (c), AI-013): Spalte `Price Source` = `user`, Kosten 0 und
+    /// Kennzeichen `price_unknown = 1`.
+    Unpriced,
 }
 impl PriceSource {
     pub fn as_str(self) -> &'static str {
         match self {
             PriceSource::Api => "api",
             PriceSource::Table => "table",
-            PriceSource::User => "user",
+            PriceSource::User | PriceSource::Unpriced => "user",
             PriceSource::Estimate => "estimate",
             PriceSource::Reported => "reported",
         }
@@ -237,6 +251,8 @@ pub struct LoggedRequest {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RequestTotals {
     pub task: String,
+    /// Anbieterkennung: Gleiche Modellnamen verschiedener Anbieter stehen in getrennten Zeilen (INTEG-161).
+    pub provider: String,
     pub model: String,
     pub requests: u64,
     pub input_tokens: u64,
@@ -252,6 +268,8 @@ pub struct RequestTotals {
     pub cost: MicroUsd,
     /// Summe `Computed Cost (USD)`.
     pub computed_cost: MicroUsd,
+    /// Zeilen ohne bekannten Preis; ab 1 trägt die Summe den Zusatz „+ unbekannt“ (AI-013, Nachtrag 22.12.2026).
+    pub price_unknown: u64,
 }
 
 /// Filter der Ansicht „KI-Protokoll“ (Aufgabe, Modell, Status, Zeitraum `[from, to]`).
@@ -326,9 +344,9 @@ pub fn insert_with_details(
            batch_id, cache_hit, status, http_status, error_code, error_message, refusal_reason, duration_ms,
            provider_request_id, retries, over_reservation, confidence_mismatch, estimated_input_tokens,
            reasoning_level, reasoning_tokens, computed_cost_microusd, cost_mismatch,
-           estimated_output_tokens)
+           estimated_output_tokens, price_unknown)
          VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
-           ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38)",
+           ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39)",
         params![
             r.run_id,
             r.timestamp,
@@ -368,6 +386,7 @@ pub fn insert_with_details(
             i64_of(computed.0, "computed_cost")?,
             d.cost_mismatch,
             opt_i64(d.estimated_output_tokens, "estimated_output_tokens")?,
+            r.price_source == PriceSource::Unpriced,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -411,7 +430,11 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<LoggedRequest> {
             regional_uplift: micro(row, "regional_uplift_microusd")?,
             cost: micro(row, "cost_microusd")?,
             // Die Tabelle erzwingt die fünf Werte per CHECK.
-            price_source: PriceSource::parse(&price).unwrap_or(PriceSource::Table),
+            price_source: match PriceSource::parse(&price) {
+                _ if row.get("price_unknown")? => PriceSource::Unpriced,
+                Some(source) => source,
+                None => PriceSource::Table,
+            },
             batch_id: row.get("batch_id")?,
             cache_hit: row.get("cache_hit")?,
             status: row.get("status")?,
@@ -458,15 +481,16 @@ pub fn list(conn: &Connection, filter: &RequestFilter) -> Result<Vec<LoggedReque
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Summenzeilen je Aufgabe und Modell (sortiert). Leere Tokenfelder zählen als 0.
+/// Summenzeilen je Aufgabe, Modell und Anbieter (sortiert). Leere Tokenfelder zählen als 0.
 pub fn totals_by_task_and_model(conn: &Connection) -> Result<Vec<RequestTotals>, StoreError> {
     let mut st = conn.prepare(
         "SELECT task, model, count(*), coalesce(sum(input_tokens),0), coalesce(sum(cached_input_tokens),0),
                 coalesce(sum(cache_write_tokens),0), coalesce(sum(output_tokens),0), coalesce(sum(images),0),
                 coalesce(sum(token_cost_microusd),0), coalesce(sum(fixed_fees_microusd),0),
                 coalesce(sum(regional_uplift_microusd),0), coalesce(sum(cost_microusd),0),
-                coalesce(sum(reasoning_tokens),0), coalesce(sum(coalesce(computed_cost_microusd, cost_microusd)),0)
-         FROM ai_requests GROUP BY task, model ORDER BY task, model",
+                coalesce(sum(reasoning_tokens),0), coalesce(sum(coalesce(computed_cost_microusd, cost_microusd)),0),
+                provider, coalesce(sum(price_unknown),0)
+         FROM ai_requests GROUP BY task, model, provider ORDER BY task, model, provider",
     )?;
     let u = |v: i64| u64::try_from(v).unwrap_or(0);
     let rows = st.query_map([], |r| {
@@ -485,6 +509,8 @@ pub fn totals_by_task_and_model(conn: &Connection) -> Result<Vec<RequestTotals>,
             cost: MicroUsd(u(r.get(11)?)),
             reasoning_tokens: u(r.get(12)?),
             computed_cost: MicroUsd(u(r.get(13)?)),
+            provider: r.get(14)?,
+            price_unknown: u(r.get(15)?),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -500,6 +526,15 @@ pub fn spent_by_task(conn: &Connection) -> Result<BTreeMap<String, MicroUsd>, St
         ))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Enthält die Datei Requests ohne bekannten Preis (Zusatz „+ unbekannt“, AI-013)?
+pub fn has_unknown_price(conn: &Connection) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ai_requests WHERE price_unknown = 1)",
+        [],
+        |r| r.get(0),
+    )?)
 }
 
 /// Gesamter KI-Verbrauch (Summe `Cost (USD)`).
@@ -665,7 +700,7 @@ pub fn count_view(conn: &Connection, filter: &RequestFilter) -> Result<u64, Stor
     Ok(u64::try_from(n).unwrap_or(0))
 }
 
-/// Summenzeilen je Aufgabe und Modell unter `filter` (sortiert); leere Tokenfelder zählen als 0. Ohne Filter gleich
+/// Summenzeilen je Aufgabe, Modell und Anbieter unter `filter` (sortiert); leere Tokenfelder zählen als 0. Ohne Filter gleich
 /// [`totals_by_task_and_model`].
 pub fn totals_view(
     conn: &Connection,
@@ -677,8 +712,10 @@ pub fn totals_view(
                 coalesce(sum(r.token_cost_microusd),0), coalesce(sum(r.fixed_fees_microusd),0),
                 coalesce(sum(r.regional_uplift_microusd),0), coalesce(sum(r.cost_microusd),0),
                 coalesce(sum(r.reasoning_tokens),0),
-                coalesce(sum(coalesce(r.computed_cost_microusd, r.cost_microusd)),0)
-         FROM ai_requests r WHERE {VIEW_WHERE} GROUP BY r.task, r.model ORDER BY r.task, r.model"
+                coalesce(sum(coalesce(r.computed_cost_microusd, r.cost_microusd)),0),
+                r.provider, coalesce(sum(r.price_unknown),0)
+         FROM ai_requests r WHERE {VIEW_WHERE} GROUP BY r.task, r.model, r.provider
+         ORDER BY r.task, r.model, r.provider"
     ))?;
     let u = |v: i64| u64::try_from(v).unwrap_or(0);
     let rows = st.query_map(
@@ -705,6 +742,8 @@ pub fn totals_view(
                 cost: MicroUsd(u(r.get(11)?)),
                 reasoning_tokens: u(r.get(12)?),
                 computed_cost: MicroUsd(u(r.get(13)?)),
+                provider: r.get(14)?,
+                price_unknown: u(r.get(15)?),
             })
         },
     )?;
