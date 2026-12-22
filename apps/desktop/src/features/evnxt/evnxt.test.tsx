@@ -430,7 +430,7 @@ describe("Fortschritt (CLOUD-012)", () => {
 
   // spec: CLOUD-011
   it("Rückfrage zu einem eigenen Header nennt seinen Namen und spricht nicht nur von Cookies", async () => {
-    const box = await show(send({ phase: "copy", question: [{ kind: "ownHeader" as never, label: "X-Env", table: "page_html", column: "html", count: 1 }, { kind: "siteCookie", table: "page_html", column: "html", count: 2 }] }));
+    const box = await show(send({ phase: "copy", question: [{ kind: "ownHeader", label: "X-Env", table: "page_html", column: "html", count: 1 }, { kind: "siteCookie", table: "page_html", column: "html", count: 2 }] }));
     expect(state(box)).toHaveTextContent("contains values that may be confidential");
     expect(box).toHaveTextContent("Value of your own header X-Env: 1 in page_html.html");
     expect(box).toHaveTextContent("Cookie value from the website: 2 in page_html.html");

@@ -93,7 +93,7 @@ export const findingsOf = (error: CmdError | null | undefined): EvnxtFinding[] =
 
 export function findingText(t: TFn, f: Formatters, finding: EvnxtFinding): string {
   const place = { place: `${finding.table}.${finding.column}`, count: f.integer(finding.count) };
-  const kind: string = finding.kind;
+  const { kind } = finding;
   if ((kind === "secret" || kind === "ownHeader") && finding.label) return t(`evnxt-finding-${kind}-name`, { ...place, name: finding.label });
   return t(`evnxt-finding-${finding.kind}`, place);
 }
