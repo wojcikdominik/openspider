@@ -1634,8 +1634,13 @@ async fn assemble<F: Fetch>(
     let mut redirect_id: Option<UrlId> = None;
     // Weiterleitungs-Flags (CRAWL-017, CRAWL-072) gehen mit der Seite in den Writer (M1.md 3.11).
     let mut url_flags: Vec<(UrlId, String, Option<String>)> = Vec::new();
+    let content_page = crate::trap_guard::content_page(cfg, item, &facts);
     {
         let mut core = sh.lock_core();
+        // CRAWL-153, Signal `content`: vor den Links der Seite, damit eine Sperre schon für sie gilt.
+        if let (Some((url, hash)), Some(guard)) = (content_page, &mut core.pattern_guard) {
+            guard.page_fetched(item.id, &url, &item.url, hash, &mut disc);
+        }
         for (ri, r) in refs.iter().enumerate() {
             let d = &r.decision;
             let Some(ti) = r.norm else {

@@ -171,8 +171,8 @@ pub const FLAG_LINKS_CAPPED: &str = "links_capped";
 /// Zustand und Grund ihrer Zeile.
 pub const FLAG_TRAP_EVIDENCE: &str = "trap_evidence";
 /// URL-Flag einer aufgenommenen URL: Sie belegt einen Platz ihres Musters (`1`) oder keinen (`0`) (CRAWL-152). Die Engine
-/// schreibt es bei eingeschaltetem Musterdeckel nur, wo sich das beim Fortsetzen nicht aus dem ersten Fundweg der URL
-/// ergibt: für URLs, die schon bekannt waren, und für Ziele weitergeleiteter Ressourcen.
+/// schreibt es bei eingeschaltetem Musterdeckel oder Fallenwächter nur, wo sich das beim Fortsetzen nicht aus dem ersten
+/// Fundweg der URL ergibt: für URLs, die schon bekannt waren, und für Ziele weitergeleiteter Ressourcen.
 pub const FLAG_PATTERN_SLOT: &str = "pattern_slot";
 /// URL-Flag einer Ressource, die eine Ressourcengrenze nicht aufgenommen hat (Grund `resource_limit`, CRAWL-157): Wert
 /// ist der Typ ([`crate::ResourceKind`]).
