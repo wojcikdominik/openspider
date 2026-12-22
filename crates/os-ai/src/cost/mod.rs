@@ -27,9 +27,9 @@ pub mod tokens;
 pub use basis::{reservation_for, PriceBasis};
 pub use decisions::{decisions_input_tokens, question_text_chars};
 pub use estimate::{
-    confirmation_required, estimate_requests, estimate_task, CachedLookup, Calibration,
-    EstimateItem, EstimatePath, EstimateTotals, Executable, NoCache, PlannedEntry, PlannedRequest,
-    RequestEstimateInput, RequestTaskEstimate, TaskEstimate, TaskEstimateInput,
+    confirmation_required, estimate_requests, estimate_requests_sized, estimate_task, CachedLookup,
+    Calibration, EstimateItem, EstimatePath, EstimateTotals, Executable, NoCache, PlannedEntry,
+    PlannedRequest, RequestEstimateInput, RequestTaskEstimate, TaskEstimate, TaskEstimateInput,
 };
 pub use formula::{cost_of, CostBreakdown, FeeCounts, TokenCounts};
 pub use log::{

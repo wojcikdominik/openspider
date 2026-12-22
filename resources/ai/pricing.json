@@ -128,6 +128,14 @@
         "output_factor": 5,
         "cache_read_factor": 5
       },
+      "image_tokens": {
+        "patch_px": 28,
+        "factor": 1,
+        "max_edge_px": 2576,
+        "max_tokens": 4784,
+        "source_url": "https://platform.claude.com/docs/en/build-with-claude/vision",
+        "verified_at": "2026-12-22"
+      },
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
       "verified_at": "2026-11-25",
       "note": "Model pricing: bis 100.000 Tokens 0,10/0,50, 5m cache write 0,125, Cache hits 0,01; über 100.000 Tokens 0,50/2,50, 0,625, 0,05 (Faktor 5). Batch 50 %. Datenresidenz (inference_geo us, 1,1x) nicht verwendet."
@@ -141,6 +149,14 @@
       "cache_read_per_million": 0.1,
       "cache_write_per_million": 2.5,
       "batch_discount": 0.5,
+      "image_tokens": {
+        "patch_px": 28,
+        "factor": 1,
+        "max_edge_px": 2576,
+        "max_tokens": 4784,
+        "source_url": "https://platform.claude.com/docs/en/build-with-claude/vision",
+        "verified_at": "2026-12-22"
+      },
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
       "verified_at": "2026-11-25",
       "note": "Model pricing: 2/10, 5m cache write 2,50, Cache hits 0,10 (0,05x); volles Kontextfenster zum Standardpreis; Batch 50 % (1/5)."
