@@ -105,14 +105,9 @@ const LANES: usize = 32;
 /// Schnelles Skalarprodukt zur Vorauswahl. Feste Spurzahl, daher auf jedem Thread und in beiden Richtungen bitgleich.
 pub(super) fn dot32(a: &[f32], b: &[f32]) -> f32 {
     let mut lanes = [0.0_f32; LANES];
-    let (a_blocks, b_blocks) = (a.chunks_exact(LANES), b.chunks_exact(LANES));
-    let rest: f32 = a_blocks
-        .remainder()
-        .iter()
-        .zip(b_blocks.remainder())
-        .map(|(x, y)| x * y)
-        .sum();
-    for (x, y) in a_blocks.zip(b_blocks) {
+    let ((a_blocks, a_rest), (b_blocks, b_rest)) = (a.as_chunks::<LANES>(), b.as_chunks::<LANES>());
+    let rest: f32 = a_rest.iter().zip(b_rest).map(|(x, y)| x * y).sum();
+    for (x, y) in a_blocks.iter().zip(b_blocks) {
         for ((lane, x), y) in lanes.iter_mut().zip(x).zip(y) {
             *lane += x * y;
         }
@@ -124,14 +119,13 @@ pub(super) fn dot32(a: &[f32], b: &[f32]) -> f32 {
 fn dot_exact(a: &[f32], b: &[f32]) -> f64 {
     const WIDTH: usize = 8;
     let mut lanes = [0.0_f64; WIDTH];
-    let (a_blocks, b_blocks) = (a.chunks_exact(WIDTH), b.chunks_exact(WIDTH));
-    let rest: f64 = a_blocks
-        .remainder()
+    let ((a_blocks, a_rest), (b_blocks, b_rest)) = (a.as_chunks::<WIDTH>(), b.as_chunks::<WIDTH>());
+    let rest: f64 = a_rest
         .iter()
-        .zip(b_blocks.remainder())
+        .zip(b_rest)
         .map(|(x, y)| f64::from(*x) * f64::from(*y))
         .sum();
-    for (x, y) in a_blocks.zip(b_blocks) {
+    for (x, y) in a_blocks.iter().zip(b_blocks) {
         for ((lane, x), y) in lanes.iter_mut().zip(x).zip(y) {
             *lane += f64::from(*x) * f64::from(*y);
         }

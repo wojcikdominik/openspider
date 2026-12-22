@@ -22,6 +22,9 @@ const SAMPLE: usize = 32_768;
 const ROUNDS: usize = 8;
 /// Quellen je Aufgabe. Quellen derselben Liste gehen gemeinsam durch die Ziele, damit diese im Cache bleiben.
 const BATCH: usize = 64;
+/// So viele Listen geht jede Quelle zuerst in **ihrer eigenen** Reihenfolge durch. Danach gilt die der gemeinsamen Liste: Sie trifft
+/// Seiten am Rand der Liste schlechter, deren Partner knapp hinter der Grenze liegt.
+const OWN_LISTS: usize = 8;
 /// Geprüfte, aber durch Paarregeln unzulässige Ziele zählen erst nach diesem Vielfachen des Budgets.
 const VISIT_FACTOR: usize = 16;
 
@@ -134,6 +137,24 @@ fn train(
     Ok(centroids)
 }
 
+/// Listen absteigend nach Skalarprodukt, bei Gleichstand nach Nummer.
+fn by_score(scores: &[f32]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_unstable_by(|a, b| scores[*b].total_cmp(&scores[*a]).then(a.cmp(b)));
+    order
+}
+
+/// Stand der Suche einer Quelle.
+struct Search {
+    source: usize,
+    /// Skalarprodukt mit jedem Schwerpunkt.
+    scores: Vec<f32>,
+    own: Vec<usize>,
+    found: Found,
+    compared: usize,
+    visited: usize,
+}
+
 impl Index {
     pub(super) fn build(
         corpus: &Corpus,
@@ -206,60 +227,43 @@ impl Index {
         sources: &[usize],
         mut hit: impl FnMut(usize, usize),
     ) -> Vec<Found> {
-        struct State {
-            found: Found,
-            compared: usize,
-            visited: usize,
-        }
-        let mut states: Vec<State> = sources
-            .iter()
-            .map(|_| State {
-                found: Found::default(),
-                compared: 0,
-                visited: 0,
-            })
-            .collect();
         let Some(home) = sources.first().filter(|_| !self.lists.is_empty()) else {
-            return states.into_iter().map(|s| s.found).collect();
+            return vec![Found::default(); sources.len()];
         };
         let home = self.centroid(self.list_of[*home] as usize);
-        let mut order: Vec<(f32, usize)> = (0..self.lists.len())
-            .map(|list| (dot32(home, self.centroid(list)), list))
-            .collect();
-        order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let order = by_score(&self.scores(home));
         // Ein Rechenfehler ε im Kosinus verschiebt einen Winkel um höchstens √(2ε); drei Winkel gehen in das Fenster ein.
         #[allow(clippy::cast_possible_truncation)]
         let slack = 3.0 * (2.0 * threshold.margin).sqrt() as f32 + 1e-4;
-        for (_, list) in order {
-            let mut active = false;
-            let (centroid, list) = (self.centroid(list), &self.lists[list]);
-            for (k, source) in sources.iter().enumerate() {
-                let state = &mut states[k];
-                if state.compared >= self.budget
-                    || state.visited >= self.budget.saturating_mul(VISIT_FACTOR)
-                {
-                    continue;
+        let mut states: Vec<Search> = sources
+            .iter()
+            .map(|source| {
+                let scores = self.scores(corpus.vector(*source));
+                let mut own = by_score(&scores);
+                own.truncate(OWN_LISTS);
+                Search {
+                    source: *source,
+                    scores,
+                    own,
+                    found: Found::default(),
+                    compared: 0,
+                    visited: 0,
                 }
-                active = true;
-                let vector = corpus.vector(*source);
-                let to_centroid = angle(dot32(vector, centroid));
-                // Ohne bisherigen Partner ist das Maximum −∞ und das Fenster die ganze Liste.
-                #[allow(clippy::cast_possible_truncation)]
-                let reach =
-                    angle(threshold.value.min(state.found.best.max()).max(-1.0) as f32) + slack;
-                let from = list.angles.partition_point(|a| *a < to_centroid - reach);
-                let to = list.angles.partition_point(|a| *a <= to_centroid + reach);
-                for partner in &list.members[from..to.max(from)] {
-                    let partner = *partner as usize;
-                    state.visited += 1;
-                    if !corpus.allows(*source, partner) {
-                        continue;
-                    }
-                    state.compared += 1;
-                    let rough = dot32(vector, corpus.vector(partner));
-                    if threshold.consider(corpus, &mut state.found, *source, partner, rough) {
-                        hit(k, partner);
-                    }
+            })
+            .collect();
+        for (k, state) in states.iter_mut().enumerate() {
+            for i in 0..state.own.len() {
+                let list = state.own[i];
+                self.probe(corpus, threshold, slack, state, list, |p| hit(k, p));
+            }
+        }
+        for list in order {
+            let mut active = false;
+            for (k, state) in states.iter_mut().enumerate() {
+                if state.own.contains(&list) {
+                    active = true;
+                } else {
+                    active |= self.probe(corpus, threshold, slack, state, list, |p| hit(k, p));
                 }
             }
             if !active {
@@ -267,6 +271,51 @@ impl Index {
             }
         }
         states.into_iter().map(|s| s.found).collect()
+    }
+
+    /// Skalarprodukt mit jedem Schwerpunkt.
+    fn scores(&self, vector: &[f32]) -> Vec<f32> {
+        (0..self.lists.len())
+            .map(|list| dot32(vector, self.centroid(list)))
+            .collect()
+    }
+
+    /// Vergleicht die Quelle mit dem in Frage kommenden Fenster einer Liste. `false`, wenn ihr Budget schon verbraucht war.
+    fn probe(
+        &self,
+        corpus: &Corpus,
+        threshold: Threshold,
+        slack: f32,
+        state: &mut Search,
+        list: usize,
+        mut hit: impl FnMut(usize),
+    ) -> bool {
+        if state.compared >= self.budget
+            || state.visited >= self.budget.saturating_mul(VISIT_FACTOR)
+        {
+            return false;
+        }
+        let vector = corpus.vector(state.source);
+        let to_centroid = angle(state.scores[list]);
+        let list = &self.lists[list];
+        // Ohne bisherigen Partner ist das Maximum −∞ und das Fenster die ganze Liste.
+        #[allow(clippy::cast_possible_truncation)]
+        let reach = angle(threshold.value.min(state.found.best.max()).max(-1.0) as f32) + slack;
+        let from = list.angles.partition_point(|a| *a < to_centroid - reach);
+        let to = list.angles.partition_point(|a| *a <= to_centroid + reach);
+        for partner in &list.members[from..to.max(from)] {
+            let partner = *partner as usize;
+            state.visited += 1;
+            if !corpus.allows(state.source, partner) {
+                continue;
+            }
+            state.compared += 1;
+            let rough = dot32(vector, corpus.vector(partner));
+            if threshold.consider(corpus, &mut state.found, state.source, partner, rough) {
+                hit(partner);
+            }
+        }
+        true
     }
 
     /// Sucht für alle Quellen der Vergleichsmenge.

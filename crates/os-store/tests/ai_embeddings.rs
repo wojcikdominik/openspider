@@ -180,7 +180,10 @@ fn invalid_vectors_are_rejected_and_nothing_of_the_batch_is_stored() {
             "{bad:?}"
         );
     }
-    // Unbekannte URL: Fremdschlüssel; auch dann bleibt die erste Zeile nicht zurück.
+    // Scheitert SQLite erst bei der zweiten Zeile (hier am Fremdschlüssel), bleibt die erste nicht zurück.
+    file.conn()
+        .pragma_update(None, "foreign_keys", true)
+        .unwrap();
     let rows = [new(1, "h", &[1.0, 0.0]), new(99, "h", &[1.0, 0.0])];
     assert!(embeddings::put(file.conn(), &set, &rows).is_err());
     assert!(read(&file, "satz").is_empty());

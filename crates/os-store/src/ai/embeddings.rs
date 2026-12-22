@@ -129,8 +129,10 @@ pub fn decode_into(bytes: &[u8], dimensions: u32, out: &mut Vec<f32>) -> bool {
     }
     out.extend(
         bytes
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b)),
     );
     let vector = &out[start..];
     let valid = vector.iter().all(|x| x.is_finite()) && vector.iter().any(|x| *x != 0.0);
