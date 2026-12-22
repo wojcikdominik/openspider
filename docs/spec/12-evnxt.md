@@ -220,6 +220,8 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Vom Dienst entfernter Upload → „nicht mehr in evnxt“, keine Fehlermeldung.
 - **Testfixture:** evnxt-Mock mit steuerbarem Verarbeitungszustand und präparierten fremden Adressen.
 - **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Befunde aus EV-03):** `received` zeigt die App als „Übertragen, wartet auf Auswertung“ (en „Uploaded, waiting for processing“); „übertragen“ und „Wartet auf Auswertung“ sind derselbe Zustand.
+- **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Lücke aus der Abnahme von EV-02):** Verlauf und Journal führen einen Eintrag je Crawl **und Website**. Derselbe Crawl an zwei Websites steht zweimal im Verlauf, mit eigenem Stand, eigenem Verweis und eigener Zählung; ein Upload verdeckt den der anderen Website nicht. Scheitern alle Fassungen, gilt der Crawl für diese Website nicht mehr als gezählt.
+  - [ ] Crawl an Website A und B gesendet → zwei Einträge, beide Auswertungen erreichbar. Neue Fassung an A → nur der Eintrag von A ändert sich. Fassung an A scheitert als einzige → A ungezählt, B unverändert.
 
 ### CLOUD-014 Erneut senden
 - **Priorität:** P1
@@ -463,6 +465,8 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 | `domain_mismatch` | 422 | – | CLOUD-010, Websites neu laden |
 
 Fehlt `code` ganz (z. B. Antwort eines Zwischenservers), gilt CLOUD-012 nach dem Status. Einen unbekannten `code` behandelt die App nach seinem Status: 5xx wiederholen, alles andere als endgültige Ablehnung mit der Meldung des Dienstes (als reiner Text, gekürzt, ohne Schlüssel).
+
+**Kennungen und Längen (Festlegung des Orchestrators, 22.12.2026, evnxt zur Bestätigung vorgelegt):** Zulässig sind Kennungen aus sichtbaren ASCII-Zeichen ohne `/`, `\`, `?`, `#` und `%`, höchstens 200 Zeichen und nicht nur aus Punkten. Meldungen des Dienstes zeigt die App bis 300 Zeichen; `report_url` darf höchstens 2048 Bytes lang sein, sonst entfällt der Verweis.
 
 **Weitere Regeln des Dienstes (evnxt, 22.12.2026):** Teile dürfen in beliebiger Reihenfolge kommen, zählen nicht gegen das Tageslimit und haben ein eigenes Fenster von 600 je Minute. Höchstens drei offene Anmeldungen je Website, sonst `rate_limit_exceeded`. Läuft für die Website gerade ein eigener Crawl in evnxt, bleibt der Upload `received`, bis dieser fertig ist; das kann Stunden dauern. Die App zeigt dafür „Wartet auf Auswertung“ und meldet keinen Fehler. Gescheiterte Uploads geben das Kontingent zurück.
 
