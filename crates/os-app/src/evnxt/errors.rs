@@ -163,6 +163,7 @@ pub(super) fn confirmation(c: os_integrations::evnxt::Confirmation) -> EvnxtConf
         C::Login => EvnxtConfirmation::Login,
         C::PrivateAddress => EvnxtConfirmation::PrivateAddress,
         C::SiteCookies => EvnxtConfirmation::SiteCookies,
+        C::OwnHeaders => EvnxtConfirmation::OwnHeaders,
     }
 }
 
@@ -208,6 +209,9 @@ pub(super) fn findings(found: &[Finding]) -> Vec<EvnxtFinding> {
                 FindingKind::Userinfo => (EvnxtFindingKind::Userinfo, None),
                 FindingKind::Secret { label } => (EvnxtFindingKind::Secret, Some(label.clone())),
                 FindingKind::SiteCookie => (EvnxtFindingKind::SiteCookie, None),
+                FindingKind::OwnHeader { name } => {
+                    (EvnxtFindingKind::OwnHeader, Some(name.clone()))
+                }
             };
             EvnxtFinding {
                 kind,

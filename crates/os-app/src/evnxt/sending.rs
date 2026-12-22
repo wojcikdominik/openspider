@@ -102,6 +102,7 @@ pub(super) fn confirmations(given: Vec<EvnxtConfirmation>) -> BTreeSet<Confirmat
             EvnxtConfirmation::Login => Confirmation::Login,
             EvnxtConfirmation::PrivateAddress => Confirmation::PrivateAddress,
             EvnxtConfirmation::SiteCookies => Confirmation::SiteCookies,
+            EvnxtConfirmation::OwnHeaders => Confirmation::OwnHeaders,
         })
         .collect()
 }
@@ -418,7 +419,7 @@ impl Shared {
         Ok(())
     }
 
-    /// Antwort auf die Rückfrage zu Cookie-Werten; „Nein“ bricht ab.
+    /// Antwort auf die Rückfrage zu Cookie- und Header-Werten; „Nein“ bricht ab.
     pub(crate) fn answer(&self, crawl: &CrawlId, send: bool) -> Result<(), CmdError> {
         let control = self
             .running(crawl)
