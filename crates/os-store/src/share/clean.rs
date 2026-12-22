@@ -9,6 +9,7 @@ use rusqlite::{params, Connection};
 use super::{crawled_with_login, quoted, KnownSecret, ShareError};
 use crate::error::StoreError;
 use crate::meta;
+use crate::read_api::MANIFEST_KEYS;
 use crate::schema::{self, Migration};
 
 /// Tabellen, die in der Kopie Zeilen haben dürfen. Jede andere ist leer, auch jede künftige.
@@ -48,6 +49,109 @@ pub const CLEARED_COLUMNS: &[(&str, &[&str])] = &[
     ("robots_files", &["note"]),
 ];
 
+/// Spalten von `urls`, die den Abruf beschreiben oder die URL einordnen; sie bleiben auch bei fremden Hosts. Jede Spalte von
+/// `urls` steht hier oder in [`CONTENT_COLUMNS`], im Zweifel dort.
+pub const FETCH_COLUMNS: &[&str] = &[
+    "id",
+    "url",
+    "address",
+    "origin",
+    "is_internal",
+    "in_tables",
+    "state",
+    "not_crawled_reason",
+    "discovered_via",
+    "crawl_depth",
+    "folder_depth",
+    "url_length",
+    "crawl_timestamp",
+    "status_code",
+    "status",
+    "no_response_reason",
+    "content_type",
+    "content_class",
+    "http_version",
+    "response_time_ms",
+    // Größe der Datei: evnxt bewertet damit Bilder auf eigenen, nicht mitgecrawlten Subdomains.
+    "size_bytes",
+    "redirect_url",
+    "redirect_target_id",
+    "redirect_type",
+    "robots_blocked",
+    "robots_txt_url",
+    // Links von eigenen Seiten auf die URL.
+    "inlinks",
+    "unique_inlinks",
+    "self_inlinks",
+    "inlinks_all",
+    "img_inlinks",
+    "change_seq",
+];
+
+/// Spalten von `urls`, deren Wert aus der Antwort selbst stammt; bei fremden Hosts leer.
+pub const CONTENT_COLUMNS: &[&str] = &[
+    "transferred_bytes",
+    "total_transferred_bytes",
+    "last_modified_raw",
+    "last_modified",
+    "meta_refresh_delay",
+    "hash_md5",
+    "charset",
+    "robots_matched_line",
+    "title_count",
+    "title_1",
+    "title_1_len",
+    "title_1_px",
+    "title_1_in_head",
+    "title_2",
+    "title_2_len",
+    "title_2_px",
+    "title_2_in_head",
+    "meta_desc_count",
+    "meta_desc_1",
+    "meta_desc_1_len",
+    "meta_desc_1_px",
+    "meta_desc_1_in_head",
+    "meta_desc_2",
+    "meta_desc_2_len",
+    "meta_desc_2_px",
+    "meta_desc_2_in_head",
+    "meta_kw_count",
+    "meta_kw_1",
+    "meta_kw_1_len",
+    "meta_kw_2",
+    "meta_kw_2_len",
+    "h1_count",
+    "h1_1",
+    "h1_1_len",
+    "h1_2",
+    "h1_2_len",
+    "h2_count",
+    "h2_1",
+    "h2_1_len",
+    "h2_2",
+    "h2_2_len",
+    "word_count",
+    "text_ratio",
+    "canonical_count",
+    "canonical_url",
+    "canonical_target_id",
+    "canonical_self",
+    "effective_index",
+    "effective_follow",
+    "has_rel_next",
+    "has_rel_prev",
+    "hreflang_count",
+    // Folgt auch aus Robots-Angaben und Canonical der Seite.
+    "indexability",
+    "indexability_status",
+    "outlinks",
+    "unique_outlinks",
+    "self_outlinks",
+    "external_outlinks",
+    "unique_external_outlinks",
+];
+
 /// Antwort-Header der Kopie (Kleinbuchstaben): Liste aus TEAM-003, dann die Zusätze aus CLOUD-011.
 pub const RESPONSE_HEADERS: &[&str] = &[
     "content-type",
@@ -83,39 +187,15 @@ pub const RESPONSE_HEADERS: &[&str] = &[
     "refresh",
 ];
 
-/// Schlüssel aus `crawl_meta`, die `q_manifest` liest; dazu kommen [`crate::restrictions::KEYS`].
-const META_KEYS: &[&str] = &[
-    "schema_version",
-    "openspider_version",
-    "last_writer_version",
-    "owner_kind",
-    "crawl_id",
-    "name",
-    "project",
-    "mode",
-    "start_url",
-    "list_source",
-    "created_at",
-    "started_at",
-    "ended_at",
-    "heartbeat_at",
-    "state",
-    "end_reason",
-    "user_agent",
-    "config_sha256",
-    "analysis_state",
-    "analysis_auto",
-    "html_stored",
-    "response_headers_stored",
-    meta::PRIVATE_TARGETS_KEY,
-    meta::PRIVATE_TARGETS_EXCEPTIONS_KEY,
-];
+/// Schlüssel aus `crawl_meta`, die `q_manifest` liest, ohne sie unter demselben Namen auszugeben. Alle übrigen kommen aus
+/// [`MANIFEST_KEYS`], der einen Liste der Manifest-Schlüssel: Ein neuer Schlüssel geht damit von selbst mit.
+const META_HELPERS: &[&str] = &["owner_kind", "created_at", "heartbeat_at", "analysis_auto"];
 
 /// Davon in der Kopie geleert (im Manifest `NULL`).
 const META_CLEARED: &[&str] = &["name", "project", "list_source", "heartbeat_at"];
 
 pub(super) fn meta_allowed(key: &str) -> bool {
-    META_KEYS.contains(&key) || crate::restrictions::KEYS.contains(&key)
+    MANIFEST_KEYS.contains(&key) || META_HELPERS.contains(&key)
 }
 
 pub(super) fn meta_cleared(key: &str) -> bool {
@@ -191,12 +271,13 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         }
     }
     tx.execute(
-        &format!(
-            "DELETE FROM http_headers WHERE direction <> 'response' OR lower(name) NOT IN ({})",
-            header_list_sql()
-        ),
+        &format!("DELETE FROM http_headers WHERE {}", unlisted_header_sql()),
         [],
     )?;
+    for (table, foreign) in foreign_rows() {
+        tx.execute(&format!("DELETE FROM {table} WHERE {foreign}"), [])?;
+    }
+    clear_foreign_content(&tx)?;
     for (table, columns) in CLEARED_COLUMNS {
         let set: Vec<String> = columns.iter().map(|c| format!("{c} = NULL")).collect();
         tx.execute(&format!("UPDATE {table} SET {}", set.join(", ")), [])?;
@@ -234,12 +315,87 @@ pub(super) fn table_names(conn: &Connection) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-pub(super) fn header_list_sql() -> String {
-    RESPONSE_HEADERS
+/// URLs interner Hosts (Regel „Fremde Hosts“): Schema, Host und Port kommen bei mindestens einer internen URL vor. Prüft ein
+/// Crawl externe Links, stehen auch Antworten fremder Hosts in der Datei, womöglich von Rechnern im Netz des Nutzers.
+const INTERNAL_HOST_URLS: &str =
+    "(SELECT id FROM urls WHERE origin IN (SELECT origin FROM urls WHERE is_internal = 1))";
+
+/// Zeilen, die Inhalte fremder Hosts tragen und deshalb nicht mitgehen: Tabelle und Bedingung. Links und Canonicals sind dabei
+/// die der fremden Seite selbst; Links **auf** fremde Hosts bleiben.
+pub(super) fn foreign_rows() -> Vec<(&'static str, String)> {
+    let mut rows = vec![
+        (
+            "robots_files",
+            "origin NOT IN (SELECT origin FROM urls WHERE is_internal = 1)".to_string(),
+        ),
+        // `Content-Length` als reine Zahl bleibt: Daraus bildet `q_urls` die Größe externer Dateien.
+        (
+            "http_headers",
+            format!(
+                "url_id NOT IN {INTERNAL_HOST_URLS} AND NOT (lower(name) = 'content-length' \
+                 AND value <> '' AND value NOT GLOB '*[^0-9]*')"
+            ),
+        ),
+    ];
+    for (table, url) in [
+        ("page_html", "url_id"),
+        ("canonicals", "url_id"),
+        ("links", "source_id"),
+    ] {
+        rows.push((table, format!("{url} NOT IN {INTERNAL_HOST_URLS}")));
+    }
+    rows
+}
+
+/// Trifft fremde URLs, bei denen noch ein Inhaltsfeld gefüllt ist. 0 zählt nur bei Pflichtfeldern (Zählern) als leer.
+pub(super) fn foreign_content_sql(conn: &Connection) -> rusqlite::Result<String> {
+    let filled: Vec<String> = empty_content(conn)?
+        .into_iter()
+        .map(|(column, empty)| format!("{column} IS NOT {empty}"))
+        .collect();
+    Ok(format!(
+        "id NOT IN {INTERNAL_HOST_URLS} AND ({})",
+        filled.join(" OR ")
+    ))
+}
+
+/// Inhaltsfelder von `urls` mit ihrem leeren Wert: `NULL`, bei Pflichtfeldern (nur Zähler) 0.
+fn empty_content(conn: &Connection) -> rusqlite::Result<Vec<(&'static str, &'static str)>> {
+    let required: Vec<String> = conn
+        .prepare("SELECT name FROM pragma_table_info('urls') WHERE \"notnull\" = 1")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(CONTENT_COLUMNS
         .iter()
-        .map(|h| format!("'{h}'"))
-        .collect::<Vec<_>>()
-        .join(", ")
+        .map(|c| {
+            let required = required.iter().any(|r| r == c);
+            (*c, if required { "0" } else { "NULL" })
+        })
+        .collect())
+}
+
+fn clear_foreign_content(conn: &Connection) -> rusqlite::Result<()> {
+    let set: Vec<String> = empty_content(conn)?
+        .into_iter()
+        .map(|(column, empty)| format!("{column} = {empty}"))
+        .collect();
+    conn.execute(
+        &format!(
+            "UPDATE urls SET {} WHERE id NOT IN {INTERNAL_HOST_URLS}",
+            set.join(", ")
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
+/// Trifft Zeilen von `http_headers`, die nicht mitgehen: Anfrage-Header und Namen außerhalb der Liste.
+pub(super) fn unlisted_header_sql() -> String {
+    let names: Vec<String> = RESPONSE_HEADERS.iter().map(|h| format!("'{h}'")).collect();
+    format!(
+        "direction <> 'response' OR lower(name) NOT IN ({})",
+        names.join(", ")
+    )
 }
 
 /// Werte der eigenen Request-Header; bei `Authorization: <Schema> <Token>` auch das Token allein.
