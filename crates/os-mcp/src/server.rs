@@ -385,9 +385,26 @@ pub fn render_output(output: ToolOutput, max_chars: usize, write_enabled: bool) 
     CallToolResult::success(content)
 }
 
-/// Keep valid JSON, report omissions, and prioritize common query objects within OUT-285's limit.
+/// Rang eines Objekts in der gekürzten Schema-Ausgabe: `urls`, dann `crawl_meta` (E23, Entscheidung 28.11.2026), die
+/// `q_*`-Sichten, übrige Tabellen, zuletzt `dfs_*` (docs/plan/M4.md 4.7.1).
+fn schema_rank(name: &str) -> u8 {
+    match name {
+        "urls" => 0,
+        "crawl_meta" => 1,
+        n if n.starts_with("q_") => 2,
+        n if n.starts_with("dfs_") => 4,
+        _ => 3,
+    }
+}
+
+/// Keep valid JSON, report omissions, and prioritize common query objects within OUT-285's limit. `omitted` names every
+/// object of `sqlite_master` that `objects` does not describe: the caller passes indexes and triggers, shortening adds
+/// tables and views.
 fn bounded_schema(mut value: serde_json::Value) -> String {
     const MAX_CHARS: usize = 50_000;
+    if !value["omitted"].is_array() {
+        value["omitted"] = json!([]);
+    }
     value["total_crawls"] = json!(value["crawls"].as_array().map_or(0, Vec::len));
     value["truncated"] = json!(false);
     if value.to_string().chars().count() <= MAX_CHARS {
@@ -400,14 +417,7 @@ fn bounded_schema(mut value: serde_json::Value) -> String {
         .pointer_mut("/latest/schema/objects")
         .and_then(|v| v.as_array_mut())
     {
-        // `urls` zuerst, dann `crawl_meta` (E23, Entscheidung 28.11.2026), dann die `q_*`-Sichten.
-        objects.sort_by_key(|o| {
-            (
-                o["name"] != "urls",
-                o["name"] != "crawl_meta",
-                !o["name"].as_str().is_some_and(|s| s.starts_with("q_")),
-            )
-        });
+        objects.sort_by_key(|o| o["name"].as_str().map_or(u8::MAX, schema_rank));
     }
     // Reserve room for useful schema data instead of serializing an unbounded list repeatedly.
     let crawls = value["crawls"].as_array_mut().unwrap();
@@ -415,15 +425,21 @@ fn bounded_schema(mut value: serde_json::Value) -> String {
         crawls.drain(..crawls.len() - 100);
     }
     while value.to_string().chars().count() > MAX_CHARS {
-        if let Some(objects) = value
+        let dropped = value
             .pointer_mut("/latest/schema/objects")
             .and_then(|v| v.as_array_mut())
-            .filter(|v| !v.is_empty())
-        {
-            objects.pop();
+            .and_then(Vec::pop);
+        if let Some(object) = dropped {
+            // Weggelassene Tabellen und Sichten in Rangfolge vor den Indizes.
+            if let Some(names) = value["omitted"].as_array_mut() {
+                names.insert(0, object["name"].clone());
+            }
         } else {
             value["latest"] = serde_json::Value::Null;
-            value["crawls"].as_array_mut().unwrap().pop();
+            if value["crawls"].as_array_mut().unwrap().pop().is_none() {
+                value["omitted"] = json!([]);
+                break;
+            }
         }
     }
     value.to_string()
@@ -495,14 +511,19 @@ impl ServerHandler for McpServer {
                     .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
                     .crawls;
                 crawls.sort_by_key(|c| (c.meta.started_at, c.meta.crawl_id.to_string()));
-                let schema = crawls.iter().rev().find_map(|crawl| {
-                    os_store::readonly_sql::schema(&crawl.path).ok().map(|schema| {
-                        json!({"crawl_id":crawl.meta.crawl_id.to_string(), "schema":schema})
-                    })
+                let latest = crawls.iter().rev().find_map(|crawl| {
+                    let schema = os_store::readonly_sql::schema(&crawl.path).ok()?;
+                    let indexes = os_store::readonly_sql::index_names(&crawl.path).ok()?;
+                    let latest =
+                        json!({"crawl_id":crawl.meta.crawl_id.to_string(), "schema":schema});
+                    Some((latest, indexes))
                 });
-                bounded_schema(json!({"latest":schema,"crawls":crawls.iter().map(|c| {
+                let (schema, indexes) = latest.map_or((None, Vec::new()), |(s, i)| (Some(s), i));
+                bounded_schema(
+                    json!({"latest":schema,"omitted":indexes,"crawls":crawls.iter().map(|c| {
                     json!({"crawl_id":c.meta.crawl_id.to_string(),"schema_version":c.meta.schema_version})
-                }).collect::<Vec<_>>()}))
+                }).collect::<Vec<_>>()}),
+                )
             }
             _ => {
                 return Err(ErrorData::invalid_params(
@@ -586,6 +607,67 @@ mod tests {
             .collect();
         assert_eq!(&names[..2], ["urls", "crawl_meta"]);
         assert!(names.len() < 202, "gekürzt");
+    }
+
+    // spec: AGENT-005
+    // spec: AGENT-014
+    // docs/plan/M4.md 4.7.1: Das Schema einer echten Datei passt nicht mehr ganz in die Antwort. `urls`, `crawl_meta` und
+    // jede `q_*`-Sicht bleiben, `dfs_*` fällt zuerst weg, und `omitted` nennt genau den Rest von `sqlite_master`.
+    #[test]
+    fn the_schema_of_a_current_file_names_every_omitted_object() {
+        use os_model::time::{IdSource, SeededIds};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.ospider");
+        let created_at = os_model::Timestamp::UNIX_EPOCH;
+        let file = os_store::CrawlFile::create(
+            &path,
+            &os_store::CrawlInit {
+                crawl_id: SeededIds::new(1).new_crawl_id(created_at),
+                mode: os_model::CrawlMode::Spider,
+                start_url: Some("https://site.test/".into()),
+                list_source: None,
+                project: "P".into(),
+                name: "N".into(),
+                config: os_model::CrawlConfig::default(),
+                created_at,
+            },
+            os_store::StorageProfile::Balanced,
+        )
+        .unwrap();
+        let mut all: Vec<String> = file
+            .conn()
+            .prepare("SELECT name FROM sqlite_master")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let schema = os_store::readonly_sql::schema(&path).unwrap();
+        let indexes = os_store::readonly_sql::index_names(&path).unwrap();
+        let text = bounded_schema(
+            json!({"latest": {"crawl_id": "a", "schema": schema}, "omitted": indexes, "crawls": []}),
+        );
+        assert!(text.chars().count() <= 50_000);
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["truncated"], true);
+        let names = |v: &serde_json::Value| -> Vec<String> {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|o| o["name"].as_str().or(o.as_str()).unwrap().to_string())
+                .collect()
+        };
+        let shown = names(&value["latest"]["schema"]["objects"]);
+        let omitted = names(&value["omitted"]);
+        assert_eq!(&shown[..2], ["urls", "crawl_meta"]);
+        for view in all.iter().filter(|n| n.starts_with("q_")) {
+            assert!(shown.contains(view), "{view}");
+        }
+        assert!(!shown.iter().any(|n| n.starts_with("dfs_")), "{shown:?}");
+        let mut both: Vec<String> = shown.into_iter().chain(omitted).collect();
+        both.sort();
+        all.sort();
+        assert_eq!(both, all);
     }
 
     // spec: AGENT-004

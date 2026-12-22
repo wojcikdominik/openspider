@@ -31,7 +31,10 @@ use os_model::{CancelToken, Clock};
 use rusqlite::{Connection, OpenFlags};
 
 pub use assess::{assess, crawled_with_login, Assessment, NotSendable};
-pub use clean::{shareable_config, CLEARED_COLUMNS, RESPONSE_HEADERS, SHARED_TABLES};
+pub use clean::{
+    shareable_config, CLEARED_COLUMNS, CONTENT_COLUMNS, FETCH_COLUMNS, RESPONSE_HEADERS,
+    SHARED_TABLES,
+};
 
 use crate::error::StoreError;
 use crate::schema::{self, Migration, MIGRATIONS};
@@ -40,8 +43,9 @@ use crate::schema::{self, Migration, MIGRATIONS};
 pub const SCOPE: &str = "evnxt";
 
 /// Version der Bereinigungsregeln; geht in die Inhaltskennung ein (CLOUD-014). Jede Änderung an Positivliste, Header-Liste
-/// oder Konfigurationsregel erhöht sie.
-pub const RULES_VERSION: u32 = 1;
+/// oder Konfigurationsregel erhöht sie. 2: keine Inhalte fremder Hosts
+/// (robots.txt, Header außer der Länge, Quelltext, Inhaltsfelder, eigene Links und Canonicals).
+pub const RULES_VERSION: u32 = 2;
 
 /// Seitencache der Arbeitsverbindungen in KiB (negativ = KiB, wie `PRAGMA cache_size`).
 const CACHE_KIB: i64 = -65_536;
@@ -133,6 +137,11 @@ pub enum FindingKind {
     },
     /// Ein Cookie-Wert der gecrawlten Website.
     SiteCookie,
+    /// Der Wert eines eigenen Request-Headers, der weder nach Namen noch nach Form Zugangsdaten trägt.
+    OwnHeader {
+        /// Name des Headers.
+        name: String,
+    },
 }
 
 /// Fundstelle; nennt nie den Wert.
@@ -154,6 +163,9 @@ impl fmt::Display for Finding {
             FindingKind::Userinfo => f.write_str("Zugangsdaten in Adressen")?,
             FindingKind::Secret { label } => write!(f, "bekanntes Geheimnis ({label})")?,
             FindingKind::SiteCookie => f.write_str("Cookie-Wert der Website")?,
+            FindingKind::OwnHeader { name } => {
+                write!(f, "Wert des eigenen Request-Headers {name}")?
+            }
         }
         write!(f, ": {}.{}, Anzahl {}", self.table, self.column, self.count)
     }
@@ -269,7 +281,8 @@ pub struct PreparedCopy {
     pub manifest: Vec<(String, Option<String>)>,
     /// Der Crawl lief mit Anmeldung (Basic, Formular-Login oder Auth-Profil).
     pub with_login: bool,
-    /// Cookie-Werte der Website in der Kopie eines Crawls ohne Anmeldung: Senden nur nach eigener Bestätigung.
+    /// Funde, mit denen nur nach eigener Bestätigung gesendet wird: Cookie-Werte der Website bei einem Crawl ohne Anmeldung
+    /// ([`FindingKind::SiteCookie`]) und Werte harmloser eigener Request-Header ([`FindingKind::OwnHeader`]).
     pub needs_confirmation: Vec<Finding>,
 }
 

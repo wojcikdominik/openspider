@@ -7,7 +7,8 @@ use rusqlite::Connection;
 
 use super::body::{self, MAX_BODY_BYTES};
 use super::clean::{
-    header_list_sql, meta_allowed, meta_cleared, table_names, Origin, CLEARED_COLUMNS,
+    foreign_content_sql, foreign_rows, meta_allowed, meta_cleared, table_names,
+    unlisted_header_sql, Origin, CLEARED_COLUMNS,
 };
 use super::needles::{Buffers, Builder, Needles, Tag};
 use super::{quoted, Ctx, Finding, FindingKind, Phase, ShareError, SHARED_TABLES};
@@ -34,7 +35,7 @@ const ADDRESS_COLUMNS: &[(&str, &[&str])] = &[
     ("robots_files", &["origin", "robots_url"]),
 ];
 
-/// Liefert die Cookie-Funde, die der Nutzer bestätigen muss; alles andere ist ein Fehler.
+/// Liefert die Funde, die der Nutzer bestätigen muss (Cookies der Website, harmlose eigene Header); alles andere ist ein Fehler.
 pub(super) fn prove(
     conn: &Connection,
     cookies: &Connection,
@@ -45,7 +46,11 @@ pub(super) fn prove(
     structure(conn)?;
     let mut findings = userinfo(conn, ctx)?;
     findings.extend(known_values(conn, cookies, origin, ctx)?);
-    let refuses = |f: &Finding| f.kind != FindingKind::SiteCookie || origin.with_login;
+    let refuses = |f: &Finding| match f.kind {
+        FindingKind::SiteCookie => origin.with_login,
+        FindingKind::OwnHeader { .. } => false,
+        FindingKind::Userinfo | FindingKind::Secret { .. } => true,
+    };
     if findings.iter().any(refuses) {
         return Err(ShareError::Refused(findings));
     }
@@ -72,10 +77,21 @@ fn structure(conn: &Connection) -> Result<(), ShareError> {
         }
     }
     if exists(&format!(
-        "SELECT 1 FROM http_headers WHERE direction <> 'response' OR lower(name) NOT IN ({})",
-        header_list_sql()
+        "SELECT 1 FROM http_headers WHERE {}",
+        unlisted_header_sql()
     ))? {
         return fail("http_headers", "Header außerhalb der Liste");
+    }
+    for (table, foreign) in foreign_rows() {
+        if exists(&format!("SELECT 1 FROM {table} WHERE {foreign}"))? {
+            return fail(table, "Inhalt eines fremden Hosts");
+        }
+    }
+    if exists(&format!(
+        "SELECT 1 FROM urls WHERE {}",
+        foreign_content_sql(conn)?
+    ))? {
+        return fail("urls", "Inhalt eines fremden Hosts");
     }
     for (table, columns) in CLEARED_COLUMNS {
         let any: Vec<String> = columns.iter().map(|c| format!("{c} IS NOT NULL")).collect();
@@ -203,12 +219,14 @@ fn known_values(
     origin: &Origin,
     ctx: &Ctx<'_>,
 ) -> Result<Vec<Finding>, ShareError> {
-    let secrets: Vec<_> = ctx
+    let mut secrets: Vec<_> = ctx
         .request
         .secrets
         .iter()
         .chain(&origin.header_secrets)
         .collect();
+    let refusing = secrets.len();
+    secrets.extend(&origin.plain_headers);
     let mut builder = Builder::default();
     for (tag, secret) in (COOKIE + 1..).zip(&secrets) {
         if secret.value.chars().count() >= MIN_SECRET_CHARS && secret.value != REDACTED {
@@ -251,9 +269,15 @@ fn known_values(
     for ((tag, table, column), count) in counts {
         let kind = match tag {
             COOKIE => FindingKind::SiteCookie,
-            _ => FindingKind::Secret {
-                label: secrets[tag as usize - 1].label.clone(),
-            },
+            _ => {
+                let index = tag as usize - 1;
+                let label = secrets[index].label.clone();
+                if index < refusing {
+                    FindingKind::Secret { label }
+                } else {
+                    FindingKind::OwnHeader { name: label }
+                }
+            }
         };
         let entry = merged.entry((kind, table, column)).or_default();
         *entry = (*entry).max(count);
@@ -328,6 +352,104 @@ fn search(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Der Nachweis verlässt sich nicht auf die Bereinigung.
+    // spec: CLOUD-011
+    #[test]
+    fn rows_of_foreign_hosts_fail_the_structure_check() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::schema::migrate(&mut conn, 0, crate::schema::MIGRATIONS).unwrap();
+        let table = |conn: &Connection| match structure(conn) {
+            Err(ShareError::Structure { table, .. }) => table,
+            other => panic!("{other:?}"),
+        };
+        for (id, origin, internal) in [
+            (1, "https://site.test", 1),
+            (2, "https://site.test:8443", 0),
+            (3, "http://localhost:8900", 0),
+        ] {
+            conn.execute(
+                "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length) \
+                 VALUES (?1, ?2 || '/', ?2 || '/', ?2, ?3, 'done', 'link', 0, 1)",
+                rusqlite::params![id, origin, internal],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO robots_files (origin, robots_url, fetch_status, attempts) VALUES ('https://site.test', '', 'ok', 1);
+             INSERT INTO http_headers VALUES (1, 'response', 0, 'server', 'x');",
+        )
+        .unwrap();
+        structure(&conn).unwrap();
+        for foreign in [
+            "https://site.test:8443",
+            "http://localhost:8900",
+            "http://site.test",
+        ] {
+            conn.execute(
+                "INSERT INTO robots_files (origin, robots_url, fetch_status, attempts) VALUES (?1, '', 'ok', 1)",
+                [foreign],
+            )
+            .unwrap();
+            assert_eq!(table(&conn), "robots_files", "{foreign}");
+            conn.execute("DELETE FROM robots_files WHERE origin = ?1", [foreign])
+                .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO http_headers VALUES (3, 'response', 0, 'server', 'x')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(table(&conn), "http_headers");
+        conn.execute("DELETE FROM http_headers WHERE url_id = 3", [])
+            .unwrap();
+        // Zu fremden Hosts ist genau `Content-Length` mit einer reinen Zahl erlaubt.
+        for (name, value, allowed) in [
+            ("Content-Length", "4711", true),
+            ("content-length", "0", true),
+            ("content-length", "", false),
+            ("content-length", "12a", false),
+            ("content-length", "-1", false),
+            ("content-length", " 12", false),
+            ("content-length", "12\n", false),
+            ("content-length", "1.5", false),
+            ("content-type", "4711", false),
+        ] {
+            conn.execute(
+                "INSERT INTO http_headers VALUES (3, 'response', 0, ?1, ?2)",
+                [name, value],
+            )
+            .unwrap();
+            if allowed {
+                structure(&conn).unwrap();
+            } else {
+                assert_eq!(table(&conn), "http_headers", "{name}: {value:?}");
+            }
+            conn.execute("DELETE FROM http_headers WHERE url_id = 3", [])
+                .unwrap();
+        }
+        for (expected, insert) in [
+            ("page_html", "INSERT INTO page_html (url_id, body) VALUES (3, x'00')"),
+            ("canonicals", "INSERT INTO canonicals VALUES (3, 'html', 0, '/', NULL, NULL, 1)"),
+            (
+                "links",
+                "INSERT INTO links (source_id, target_raw, link_type, position, follow) VALUES (3, '/', 'Hyperlink', 0, 1)",
+            ),
+        ] {
+            conn.execute(insert, []).unwrap();
+            assert_eq!(table(&conn), expected);
+            conn.execute(&format!("DELETE FROM {expected}"), []).unwrap();
+        }
+        for column in super::super::clean::CONTENT_COLUMNS {
+            let read = format!("SELECT {column} FROM urls WHERE id = 3");
+            let empty: rusqlite::types::Value = conn.query_row(&read, [], |r| r.get(0)).unwrap();
+            let set = format!("UPDATE urls SET {column} = ?1 WHERE id = 3");
+            conn.execute(&set, ["7"]).unwrap();
+            assert_eq!(table(&conn), "urls", "{column}");
+            conn.execute(&set, [empty]).unwrap();
+            structure(&conn).unwrap();
+        }
+    }
 
     // spec: CLOUD-011
     #[test]

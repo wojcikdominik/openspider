@@ -8,7 +8,8 @@ use sha2::{Digest, Sha256};
 use super::body::{self, read_full, MAX_BODY_BYTES};
 use super::{quoted, Ctx, Phase, ShareError, RULES_VERSION, SCOPE};
 
-/// Sichten in fester Reihenfolge mit ihrer Sortierung. Eine Sicht, die das Schema nicht hat, entfällt. Bis auf die mit `*`
+/// Sichten in fester Reihenfolge mit ihrer Sortierung. Eine Sicht ohne Zeilen zählt wie eine, die
+/// das Schema nicht hat; sonst änderte eine neue, leere Sicht die Kennung jedes Crawls. Bis auf die mit `*`
 /// sind die Sortierungen eindeutig; `*` ergänzt alle übrigen Spalten, weil `q_links` keinen eigenen Schlüssel hat.
 /// `q_columns` beschreibt nur das Schema und gehört nicht zum Inhalt.
 pub(super) const VIEWS: &[(&str, &str)] = &[
@@ -17,6 +18,8 @@ pub(super) const VIEWS: &[(&str, &str)] = &[
     ("q_sitemap_urls", "sitemap_url, url_id, *"),
     ("q_sitemaps", "sitemap_id"),
     ("q_robots_files", "origin"),
+    // In der Kopie leer, solange CLOUD-011 die Tabelle `trap_evidence` nicht nennt.
+    ("q_trap_evidence", "signal, pattern"),
     ("q_page_html", "url_id"),
     ("q_response_headers", "url_id, position"),
     ("q_config", "osconfig"),
@@ -32,6 +35,7 @@ pub(super) fn content_sha256(conn: &Connection, ctx: &Ctx<'_>) -> Result<String,
     let mut out = Encoder {
         hash: Sha256::new(),
         ctx,
+        view: None,
         bytes: 0,
         reported: 0,
     };
@@ -63,7 +67,7 @@ pub(super) fn content_sha256(conn: &Connection, ctx: &Ctx<'_>) -> Result<String,
             "SELECT {list} FROM {view} {filter} ORDER BY {}",
             order.replace('*', &list)
         );
-        out.text(3, view.as_bytes());
+        out.view = Some(view);
         if *view == "q_page_html" {
             body::for_each(conn, &sql, MAX_BODY_BYTES, |row, source| {
                 out.row()?;
@@ -101,7 +105,9 @@ pub(super) fn content_sha256(conn: &Connection, ctx: &Ctx<'_>) -> Result<String,
                 }
             }
         }
-        out.hash.update([255]);
+        if out.view.take().is_none() {
+            out.hash.update([255]);
+        }
     }
     Ok(hex::encode(out.hash.finalize()))
 }
@@ -110,12 +116,17 @@ pub(super) fn content_sha256(conn: &Connection, ctx: &Ctx<'_>) -> Result<String,
 struct Encoder<'a> {
     hash: Sha256,
     ctx: &'a Ctx<'a>,
+    /// Sicht, zu der noch keine Zeile kam; ihr Name steht vor der ersten.
+    view: Option<&'static str>,
     bytes: u64,
     reported: u64,
 }
 
 impl Encoder<'_> {
     fn row(&mut self) -> Result<(), ShareError> {
+        if let Some(view) = self.view.take() {
+            self.text(3, view.as_bytes());
+        }
         self.hash.update([254]);
         self.progress(0)
     }
