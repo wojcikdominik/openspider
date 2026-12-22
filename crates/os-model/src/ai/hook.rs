@@ -94,6 +94,134 @@ impl PageAiFields {
 pub type PageLoader =
     Arc<dyn Fn(&Path, &CrawlConfig) -> Result<Vec<PageAiFields>, String> + Send + Sync>;
 
+/// Höchste Dateigröße eines Bildes für einen KI-Lauf (AI-026): 20 MiB.
+pub const IMAGE_MAX_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Bytes eines Bildes, das für einen KI-Lauf geladen wurde (AI-026). Nur im Arbeitsspeicher; `Debug` zeigt nie Inhalt.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ImageBytes(pub Vec<u8>);
+
+impl std::fmt::Debug for ImageBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ImageBytes({} bytes)", self.0.len())
+    }
+}
+
+/// Warum ein Bild für einen KI-Lauf nicht geladen wurde (AI-026; Detailgründe aus AI-020, Nachtrag 22.12.2026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageLoadError {
+    /// Über [`IMAGE_MAX_BYTES`] → `Skipped (image too large)`.
+    TooLarge,
+    /// robots.txt sperrt das Bild inzwischen.
+    Robots,
+    /// Zielschutz (OUT-275).
+    PrivateTarget,
+    /// Anmeldung des Crawls fehlt oder wurde abgelehnt (401, 407).
+    Auth,
+    /// Zu viele Weiterleitungen bzw. Weiterleitung auf einen fremden Host ohne „Externe Bilder einbeziehen“.
+    Redirects,
+    Timeout,
+    Connection,
+    /// Andere Antwort als 2xx.
+    Http(u16),
+}
+
+impl ImageLoadError {
+    /// Detailgrund für `status_detail`; `None` bei [`ImageLoadError::TooLarge`] (eigener Statuswert).
+    pub fn detail(self) -> Option<String> {
+        Some(match self {
+            Self::TooLarge => return None,
+            Self::Robots => "robots".into(),
+            Self::PrivateTarget => "private_target".into(),
+            Self::Auth => "auth".into(),
+            Self::Redirects => "redirects".into(),
+            Self::Timeout => "timeout".into(),
+            Self::Connection => "connection".into(),
+            Self::Http(code) => format!("http_{code}"),
+        })
+    }
+}
+
+/// Zukunft eines Bildabrufs; Verwerfen bricht Abruf und Wartezeiten sofort ab.
+pub type ImageLoad<'a> =
+    Pin<Box<dyn Future<Output = Result<ImageBytes, ImageLoadError>> + Send + 'a>>;
+
+/// Lädt Bilder für einen KI-Lauf nach den Regeln des Crawls (AI-026: robots.txt, Zielschutz, Anmeldung, Proxy, Tempo,
+/// Größe, Weiterleitungen). Umsetzung: `os_engine::ai_images`. `os-ai` ruft selbst keine Website ab. Eine Instanz gilt für
+/// genau einen KI-Lauf (robots.txt je Ursprung einmal frisch).
+pub trait ImageLoader: Send + Sync {
+    fn load<'a>(&'a self, url: &'a str) -> ImageLoad<'a>;
+}
+
+/// Ein Eintrag je eindeutigem Paar (Bild-URL, Alt-Text) aus der Crawl-Datei (AI-026, AI-030, AI-056).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImageAiFields {
+    /// Kennung des Bildes in `urls`.
+    pub url_id: i64,
+    pub url: String,
+    pub internal: bool,
+    pub status_code: Option<u16>,
+    /// `Content-Type` laut Crawl (Kleinschreibung).
+    pub content_type: Option<String>,
+    /// Größe laut Crawl (Körper, sonst `Content-Length`).
+    pub size_bytes: Option<u64>,
+    /// Maße laut Crawl, falls bekannt.
+    pub dimensions: Option<(u32, u32)>,
+    /// Normalisierter Alt-Text (N(x), ONPAGE-175); `None` = kein Attribut.
+    pub alt: Option<String>,
+    /// Bildkontext der maßgeblichen Seite, höchstens [`IMAGE_CONTEXT_MAX_CHARS`] Zeichen.
+    pub context: Option<String>,
+    /// Maßgebliche Seite: die alphabetisch kleinste Adresse unter den passenden Einbindungen.
+    pub page_url: String,
+    pub page_title: Option<String>,
+    pub page_lang: Option<String>,
+    /// Zahl der Seiten mit diesem Paar.
+    pub pages: u64,
+}
+
+impl ImageAiFields {
+    /// SVG laut Crawl (`Content-Type`, ohne Angabe die Endung): wird ohne Abruf übersprungen (AI-012, AI-026).
+    pub fn is_svg(&self) -> bool {
+        match self.content_type.as_deref() {
+            Some(t) if !t.trim().is_empty() => t.trim_start().starts_with("image/svg"),
+            _ => self
+                .url
+                .split(['?', '#'])
+                .next()
+                .is_some_and(|p| p.to_ascii_lowercase().ends_with(".svg")),
+        }
+    }
+
+    /// Host (mit Port) für „von <h> Hosts“ (AI-012, AI-018).
+    pub fn host(&self) -> &str {
+        self.url
+            .split_once("://")
+            .map_or("", |(_, r)| r)
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("")
+    }
+}
+
+/// Bilder eines KI-Laufs: Einträge der Crawl-Datei, Einstellung und Lader. Ohne Lader (Voranschlag) wird nichts geladen.
+#[derive(Clone, Default)]
+pub struct RunImages {
+    pub entries: Vec<ImageAiFields>,
+    /// „Externe Bilder einbeziehen“ (`ai.images.include_external`).
+    pub include_external: bool,
+    pub loader: Option<Arc<dyn ImageLoader>>,
+}
+
+impl std::fmt::Debug for RunImages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunImages")
+            .field("entries", &self.entries.len())
+            .field("include_external", &self.include_external)
+            .field("loader", &self.loader.is_some())
+            .finish()
+    }
+}
+
 /// Beginn einer Sitzung der KI-Warteschlange (Start bzw. Fortsetzen eines Crawls).
 #[derive(Clone)]
 pub struct AiQueueStart {
