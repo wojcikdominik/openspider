@@ -665,7 +665,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 fn website(w: &Website) -> EvnxtWebsiteDto {
     EvnxtWebsiteDto {
         id: w.id.clone(),
-        name: w.name.clone(),
+        name: w.name.clone().filter(|n| !n.trim().is_empty()),
         domain: w.domain.clone(),
         uploads_allowed: w.uploads_allowed,
         quota: w.quota.as_ref().map(|q| EvnxtQuotaDto {

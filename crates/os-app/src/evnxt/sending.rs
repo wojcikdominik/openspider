@@ -23,6 +23,7 @@ use crate::runtime::error::{internal, store_error};
 /// Ein Vorgang dieser Sitzung; bleibt nach seinem Ende für die Anzeige stehen, bis der Crawl erneut gesendet wird.
 pub(super) struct Sending {
     pub account_id: String,
+    website_id: String,
     confirmed: BTreeSet<Confirmation>,
     control: Control,
     task: JoinHandle<()>,
@@ -59,7 +60,7 @@ struct Job {
     account_id: String,
     /// `None`: Der Crawl ist gelöscht; nur die vorhandene Kopie lässt sich fortsetzen.
     file: Option<PathBuf>,
-    website_id: Option<String>,
+    website_id: String,
     confirmed: BTreeSet<Confirmation>,
     resume: bool,
 }
@@ -205,7 +206,7 @@ impl Shared {
             crawl,
             account_id: account.id,
             file: Some(file),
-            website_id: Some(args.website_id),
+            website_id: args.website_id,
             confirmed: confirmations(args.confirmed),
             resume: false,
         })
@@ -223,7 +224,7 @@ impl Shared {
             .account
             .clone()
             .ok_or_else(errors::not_connected)?;
-        let shared = self.clone();
+        let (shared, website_id) = (self.clone(), args.website_id.clone());
         let (entry, wish) = blocking(move || {
             let evnxt = shared.evnxt()?;
             let journal = evnxt.journal();
@@ -231,8 +232,8 @@ impl Shared {
                 .for_crawl(&crawl)
                 .map_err(|e| store_error(&e))?
                 .into_iter()
-                .find(|e| e.package.is_some());
-            let wish = find_wish(&evnxt_wishes(&journal)?, &crawl);
+                .find(|e| e.package.is_some() && e.website_id == website_id);
+            let wish = find_wish(&evnxt_wishes(&journal)?, &crawl, &website_id);
             Ok((entry, wish))
         })
         .await?;
@@ -248,6 +249,7 @@ impl Shared {
                 .state()
                 .sends
                 .get(&crawl)
+                .filter(|s| s.website_id == args.website_id)
                 .map(|s| s.confirmed.clone())
                 .unwrap_or_default(),
         };
@@ -255,7 +257,7 @@ impl Shared {
             crawl,
             account_id: account.id,
             file,
-            website_id: entry.map(|e| e.website_id).or(wish.map(|w| w.website_id)),
+            website_id: args.website_id,
             confirmed,
             resume: true,
         })
@@ -264,6 +266,7 @@ impl Shared {
     fn launch(self: &Arc<Self>, job: Job) -> Result<EvnxtSendDto, CmdError> {
         let crawl = job.crawl;
         let observer = Arc::downgrade(self);
+        let website_id = job.website_id.clone();
         let control = Control::new(move |_| {
             if let Some(shared) = observer.upgrade() {
                 shared.progressed();
@@ -281,6 +284,7 @@ impl Shared {
             let (alive, ended) = watch::channel(());
             let sending = Sending {
                 account_id: job.account_id.clone(),
+                website_id: job.website_id.clone(),
                 confirmed: job.confirmed.clone(),
                 control: control.clone(),
                 task: self.handle.spawn({
@@ -296,14 +300,14 @@ impl Shared {
             state.sends.insert(crawl, sending);
         }
         self.changed();
-        Ok(dto(&crawl, &control.status(), None))
+        Ok(dto(&crawl, website_id, &control.status(), None))
     }
 
     async fn work(self: Arc<Self>, job: Job, control: &Control) {
-        let (crawl, file) = (job.crawl, job.file.clone());
+        let (crawl, website_id, file) = (job.crawl, job.website_id.clone(), job.file.clone());
         let earlier = self.note_wish(&job).await;
         let result = self.run(job, control).await;
-        self.settle_wish(crawl, earlier, &result).await;
+        self.settle_wish(crawl, website_id, earlier, &result).await;
         if let Some(file) = file {
             self.forget_if_deleted(crawl, file).await;
         }
@@ -350,24 +354,24 @@ impl Shared {
         if job.resume {
             let order = ResumeOrder {
                 crawl_id: job.crawl,
+                website_id: job.website_id.clone(),
                 consent: ConsentSource::Stored,
                 max_halt: None,
                 rebuild: None,
             };
             match evnxt.resume(&connection, order, control).await {
-                Err(SendError::CopyLost | SendError::NothingToResume)
-                    if job.file.is_some() && job.website_id.is_some() => {}
+                Err(SendError::CopyLost | SendError::NothingToResume) if job.file.is_some() => {}
                 other => return Ok(other?),
             }
         }
-        let (Some(file), Some(website_id)) = (job.file, job.website_id) else {
+        let Some(file) = job.file else {
             return Err(SendError::NothingToResume.into());
         };
         let secrets = self.known_secrets(file.clone()).await?;
         let order = SendOrder {
             file,
             account_id: job.account_id,
-            website_id,
+            website_id: job.website_id,
             secrets,
             confirmed: job.confirmed,
             ask_about_cookies: true,
@@ -436,12 +440,15 @@ impl Shared {
     pub(crate) async fn discard(
         self: &Arc<Self>,
         crawl: CrawlId,
+        website_id: String,
     ) -> Result<EvnxtDiscardResult, CmdError> {
-        self.cancel_only(|id, _| *id == crawl).await;
+        self.cancel_only(|id, s| *id == crawl && s.website_id == website_id)
+            .await;
         let sent = matches!(
             self.state()
                 .sends
                 .get(&crawl)
+                .filter(|s| s.website_id == website_id)
                 .and_then(|s| s.outcome.as_ref()),
             Some(Outcome {
                 state: EvnxtSendState::Sent,
@@ -453,11 +460,21 @@ impl Shared {
         let shared = self.clone();
         let evnxt = blocking(move || shared.evnxt()).await?;
         let discarded = evnxt
-            .discard(connection.as_ref(), &crawl)
+            .discard(connection.as_ref(), &crawl, Some(&website_id))
             .await
             .map_err(|e| errors::send(&e))?;
-        with_journal(evnxt, move |journal| journal.remove_wish(&crawl)).await?;
-        self.state().sends.remove(&crawl);
+        let website = website_id.clone();
+        with_journal(evnxt, move |journal| journal.remove_wish(&crawl, &website)).await?;
+        {
+            let mut state = self.state();
+            if state
+                .sends
+                .get(&crawl)
+                .is_some_and(|s| s.website_id == website_id)
+            {
+                state.sends.remove(&crawl);
+            }
+        }
         self.changed();
         Ok(EvnxtDiscardResult {
             already_transferred: sent || discarded == Discarded::AlreadyTransferred,
@@ -561,9 +578,14 @@ impl Shared {
                         halted: None,
                         error: Some(internal("evnxt.send", "Vorgang unerwartet beendet".into())),
                     };
-                    return dto(id, &s.control.status(), Some(&lost));
+                    return dto(id, s.website_id.clone(), &s.control.status(), Some(&lost));
                 }
-                dto(id, &s.control.status(), s.outcome.as_ref())
+                dto(
+                    id,
+                    s.website_id.clone(),
+                    &s.control.status(),
+                    s.outcome.as_ref(),
+                )
             })
             .collect()
     }
@@ -573,12 +595,9 @@ impl Shared {
 
     /// Vermerkt den Wunsch vor dem ersten Schritt: Endet die App während des Baus, bleibt er sichtbar. Liefert den vorigen.
     async fn note_wish(self: &Arc<Self>, job: &Job) -> Option<SendWish> {
-        let Some(website_id) = job.website_id.clone() else {
-            return None;
-        };
         let wish = SendWish {
             crawl_id: job.crawl,
-            website_id,
+            website_id: job.website_id.clone(),
             requested_at: self.clock.now(),
             error_code: None,
         };
@@ -586,7 +605,7 @@ impl Shared {
         let noted = blocking(move || {
             let evnxt = shared.evnxt()?;
             let journal = evnxt.journal();
-            let earlier = find_wish(&evnxt_wishes(&journal)?, &wish.crawl_id);
+            let earlier = find_wish(&evnxt_wishes(&journal)?, &wish.crawl_id, &wish.website_id);
             journal.put_wish(&wish).map_err(|e| store_error(&e))?;
             Ok(earlier)
         })
@@ -600,6 +619,7 @@ impl Shared {
     async fn settle_wish(
         self: &Arc<Self>,
         crawl: CrawlId,
+        website_id: String,
         earlier: Option<SendWish>,
         result: &Result<SendOutcome, Failure>,
     ) {
@@ -628,11 +648,13 @@ impl Shared {
             let journal = evnxt.journal();
             match (action, earlier) {
                 (Wish::Restore, Some(wish)) => journal.put_wish(&wish),
-                (Wish::Keep(error_code), _) => match find_wish(&evnxt_wishes(&journal)?, &crawl) {
-                    Some(wish) => journal.put_wish(&SendWish { error_code, ..wish }),
-                    None => Ok(()),
-                },
-                _ => journal.remove_wish(&crawl),
+                (Wish::Keep(error_code), _) => {
+                    match find_wish(&evnxt_wishes(&journal)?, &crawl, &website_id) {
+                        Some(wish) => journal.put_wish(&SendWish { error_code, ..wish }),
+                        None => Ok(()),
+                    }
+                }
+                _ => journal.remove_wish(&crawl, &website_id),
             }
             .map_err(|e| store_error(&e))
         })
@@ -662,14 +684,17 @@ impl Shared {
         let Ok(evnxt) = blocking(move || shared.evnxt()).await else {
             return;
         };
-        let _ = evnxt.discard(connection.as_ref(), &crawl).await;
+        let _ = evnxt.discard(connection.as_ref(), &crawl, None).await;
         let _ = with_journal(evnxt, move |journal| {
             for entry in journal.for_crawl(&crawl)? {
                 if !entry.is_unfinished() {
                     journal.remove(&entry.key)?;
                 }
             }
-            journal.remove_wish(&crawl)
+            for wish in journal.wishes()?.iter().filter(|w| w.crawl_id == crawl) {
+                journal.remove_wish(&crawl, &wish.website_id)?;
+            }
+            Ok(())
         })
         .await;
     }
@@ -680,11 +705,12 @@ impl Shared {
     pub(crate) async fn uploads(self: &Arc<Self>) -> Result<Vec<EvnxtUploadDto>, CmdError> {
         let (running, account) = {
             let state = self.state();
-            let running: BTreeMap<CrawlId, SendStatus> = state
+            // Je Crawl läuft höchstens ein Vorgang; er gehört nur zum Eintrag seiner Website.
+            let running: BTreeMap<CrawlId, (String, SendStatus)> = state
                 .sends
                 .iter()
                 .filter(|(_, s)| s.is_running())
-                .map(|(id, s)| (*id, s.control.status()))
+                .map(|(id, s)| (*id, (s.website_id.clone(), s.control.status())))
                 .collect();
             (running, state.account.as_ref().map(|a| a.id.clone()))
         };
@@ -709,11 +735,14 @@ impl Shared {
                         .is_some_and(|url| openable_report(url, &base).is_some())
             };
             let mut open = false;
-            let mut rows: BTreeMap<CrawlId, EvnxtUploadDto> = BTreeMap::new();
+            let mut rows: Vec<EvnxtUploadDto> = Vec::new();
             for item in &history {
                 let entry = &item.current;
-                let status = running.get(&entry.crawl_id());
                 let own = account.as_ref() == Some(&entry.account_id);
+                let status = running
+                    .get(&entry.crawl_id())
+                    .filter(|(website, _)| own && *website == entry.website_id)
+                    .map(|(_, status)| status);
                 let standing = Standing::of(entry, status);
                 let resumable = status.is_none() && standing == Standing::Halted;
                 open |= own
@@ -722,50 +751,69 @@ impl Shared {
                         .state
                         .as_ref()
                         .is_some_and(|s| s.is_transferred() && !s.is_final());
-                rows.insert(
-                    entry.crawl_id(),
-                    EvnxtUploadDto {
-                        crawl_id: entry.crawl_id().to_string(),
-                        standing: standing_dto(standing),
-                        account_name: Some(entry.account_name.clone()),
-                        own_account: own,
-                        website_id: Some(entry.website_id.clone()),
-                        website_domain: Some(entry.website_domain.clone()),
-                        sent_at: Some(entry.created_at.to_db()),
-                        updated_at: Some(entry.updated_at.to_db()),
-                        reason: entry
-                            .reason
-                            .as_ref()
-                            .filter(|_| entry.state == Some(UploadState::Failed))
-                            .map(|r| r.as_str().into()),
-                        detail: entry.detail.clone(),
-                        can_resume: resumable && own,
-                        can_discard: resumable,
-                        has_report: report(entry),
-                        has_previous_report: item.previous_ready.as_ref().is_some_and(&report),
-                        pending: None,
-                    },
-                );
+                rows.push(EvnxtUploadDto {
+                    crawl_id: entry.crawl_id().to_string(),
+                    standing: standing_dto(standing),
+                    account_name: Some(entry.account_name.clone()),
+                    own_account: own,
+                    website_id: entry.website_id.clone(),
+                    website_domain: Some(entry.website_domain.clone()),
+                    sent_at: Some(entry.created_at.to_db()),
+                    updated_at: Some(entry.updated_at.to_db()),
+                    reason: entry
+                        .reason
+                        .as_ref()
+                        .filter(|_| entry.state == Some(UploadState::Failed))
+                        .map(|r| r.as_str().into()),
+                    detail: entry.detail.clone(),
+                    can_resume: resumable && own,
+                    can_discard: resumable,
+                    has_report: report(entry),
+                    has_previous_report: item.previous_ready.as_ref().is_some_and(&report),
+                    pending: None,
+                });
             }
-            for (id, status) in &running {
-                let standing = match status.halted {
-                    Some(_) => EvnxtStanding::Halted,
-                    None => EvnxtStanding::Transferring,
-                };
-                rows.entry(*id).or_insert_with(|| bare(id, standing));
+            let find = |rows: &[EvnxtUploadDto], id: &CrawlId, website: &str| {
+                let id = id.to_string();
+                rows.iter().position(|r| {
+                    r.crawl_id == id
+                        && (r.website_id == website || r.website_domain.as_deref() == Some(website))
+                })
+            };
+            for (id, (website, status)) in &running {
+                let shown = rows.iter().any(|r| {
+                    r.own_account && r.website_id == *website && r.crawl_id == id.to_string()
+                });
+                if !shown {
+                    let standing = match status.halted {
+                        Some(_) => EvnxtStanding::Halted,
+                        None => EvnxtStanding::Transferring,
+                    };
+                    rows.push(bare(id, website, standing));
+                }
             }
-            for wish in wishes.iter().filter(|w| !running.contains_key(&w.crawl_id)) {
-                let row = rows
-                    .entry(wish.crawl_id)
-                    .or_insert_with(|| bare(&wish.crawl_id, EvnxtStanding::Pending));
-                row.can_discard = true;
-                row.pending = Some(EvnxtPendingDto {
-                    website_id: wish.website_id.clone(),
+            for wish in &wishes {
+                let busy = running
+                    .get(&wish.crawl_id)
+                    .is_some_and(|(website, _)| *website == wish.website_id);
+                if busy {
+                    continue;
+                }
+                let at = find(&rows, &wish.crawl_id, &wish.website_id).unwrap_or_else(|| {
+                    rows.push(bare(
+                        &wish.crawl_id,
+                        &wish.website_id,
+                        EvnxtStanding::Pending,
+                    ));
+                    rows.len() - 1
+                });
+                rows[at].can_discard = true;
+                rows[at].pending = Some(EvnxtPendingDto {
                     requested_at: wish.requested_at.to_db(),
                     error_code: wish.error_code.clone(),
                 });
             }
-            Ok((rows.into_values().collect(), open))
+            Ok((rows, open))
         })
         .await?;
         if open {
@@ -779,6 +827,7 @@ impl Shared {
     pub(crate) async fn report(
         self: &Arc<Self>,
         crawl: CrawlId,
+        website_id: String,
         previous: bool,
     ) -> Result<String, CmdError> {
         let shared = self.clone();
@@ -788,7 +837,7 @@ impl Shared {
             let history = evnxt.journal().history().map_err(|e| store_error(&e))?;
             let address = history
                 .into_iter()
-                .find(|h| h.current.crawl_id() == crawl)
+                .find(|h| h.current.crawl_id() == crawl && h.current.website_id == website_id)
                 .and_then(|h| match previous {
                     true => h.previous_ready,
                     false => Some(h.current),
@@ -889,17 +938,20 @@ fn evnxt_wishes(journal: &Journal) -> Result<Vec<SendWish>, CmdError> {
     journal.wishes().map_err(|e| store_error(&e))
 }
 
-fn find_wish(wishes: &[SendWish], crawl: &CrawlId) -> Option<SendWish> {
-    wishes.iter().find(|w| w.crawl_id == *crawl).cloned()
+fn find_wish(wishes: &[SendWish], crawl: &CrawlId, website_id: &str) -> Option<SendWish> {
+    wishes
+        .iter()
+        .find(|w| w.crawl_id == *crawl && w.website_id == website_id)
+        .cloned()
 }
 
-fn bare(crawl: &CrawlId, standing: EvnxtStanding) -> EvnxtUploadDto {
+fn bare(crawl: &CrawlId, website_id: &str, standing: EvnxtStanding) -> EvnxtUploadDto {
     EvnxtUploadDto {
         crawl_id: crawl.to_string(),
         standing,
         account_name: None,
         own_account: true,
-        website_id: None,
+        website_id: website_id.into(),
         website_domain: None,
         sent_at: None,
         updated_at: None,
@@ -928,9 +980,15 @@ fn standing_dto(standing: Standing) -> EvnxtStanding {
     }
 }
 
-fn dto(crawl: &CrawlId, status: &SendStatus, outcome: Option<&Outcome>) -> EvnxtSendDto {
+fn dto(
+    crawl: &CrawlId,
+    website_id: String,
+    status: &SendStatus,
+    outcome: Option<&Outcome>,
+) -> EvnxtSendDto {
     EvnxtSendDto {
         crawl_id: crawl.to_string(),
+        website_id,
         state: outcome.map_or(EvnxtSendState::Running, |o| o.state),
         phase: match status.phase {
             Phase::Preflight => EvnxtPhase::Preflight,

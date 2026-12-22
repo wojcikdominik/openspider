@@ -115,6 +115,10 @@ impl Fixture {
         self.ended(crawl).await
     }
 
+    fn target(&self, crawl: &Crawl) -> Value {
+        json!({"crawlId": crawl.id.to_string(), "websiteId": mock::SITE_EXAMPLE})
+    }
+
     async fn sending(&self, crawl: &Crawl) -> Value {
         let id = crawl.id.to_string();
         self.ok("evnxt.sends", Value::Null)
@@ -401,7 +405,7 @@ async fn a_crawl_is_sent_after_consent_and_its_report_opens_in_the_browser() {
     let upload = f.standing(&crawl, "ready").await;
     assert_eq!(upload["hasReport"], true);
     assert_eq!(upload["pending"], Value::Null);
-    f.ok("evnxt.openReport", id.clone()).await;
+    f.ok("evnxt.openReport", f.target(&crawl)).await;
     assert_eq!(*browser.0.lock().unwrap(), ["https://127.0.0.1/audits/1"]);
 
     // Unverändert erneut gesendet: Verweis, nichts übertragen.
@@ -427,11 +431,81 @@ async fn a_foreign_report_address_is_never_opened() {
     let upload = f.standing(&crawl, "ready").await;
     assert_eq!(upload["hasReport"], false);
     let error = f
-        .call("evnxt.openReport", json!({"crawlId": crawl.id.to_string()}))
+        .call("evnxt.openReport", f.target(&crawl))
         .await
         .unwrap_err();
     assert_eq!(error.message_key, "err-evnxt-report-address-refused");
     assert!(browser.0.lock().unwrap().is_empty());
+}
+
+// spec: CLOUD-013
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_crawl_at_two_websites_has_two_entries() {
+    let f = Fixture::connected().await;
+    let browser = Arc::new(Browser::default());
+    f.app.set_desktop_actions(browser.clone());
+    let crawl = Crawl::new(&f.app.config().paths.crawls, 1, "https://shop.example.org/");
+    let mut shop = f.order(&crawl);
+    shop["websiteId"] = json!(mock::SITE_SHOP);
+    assert_eq!(f.send(&crawl).await["state"], "sent");
+    f.setup.mock.set_scenario(Scenario::QuotaExhausted);
+    f.ok("evnxt.send", shop.clone()).await;
+    assert_eq!(f.ended(&crawl).await["websiteId"], mock::SITE_SHOP);
+    let rows = |all: Value| -> Vec<(Value, Value, Value)> {
+        let mut rows: Vec<_> = all
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| {
+                (
+                    u["websiteId"].clone(),
+                    u["standing"].clone(),
+                    u["pending"]["errorCode"].clone(),
+                )
+            })
+            .collect();
+        rows.sort_by_key(|r| r.0.to_string());
+        rows
+    };
+    let all = rows(f.ok("evnxt.uploads", Value::Null).await);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(
+        (&all[0].0, &all[0].2),
+        (&json!(mock::SITE_EXAMPLE), &Value::Null)
+    );
+    assert_eq!(
+        all[1],
+        (
+            json!(mock::SITE_SHOP),
+            json!("pending"),
+            json!("quota_exhausted")
+        )
+    );
+
+    f.setup.mock.set_scenario(Scenario::Ok);
+    f.ok("evnxt.send", shop).await;
+    assert_eq!(f.ended(&crawl).await["state"], "sent");
+    for (n, upload) in f.setup.mock.uploads().iter().enumerate() {
+        f.setup
+            .mock
+            .set_report_url(&upload.id, &format!("https://127.0.0.1/audits/{n}"));
+        f.setup.mock.set_state(&upload.id, "ready");
+    }
+    for _ in 0..3000 {
+        let all = rows(f.ok("evnxt.uploads", Value::Null).await);
+        assert_eq!(all.len(), 2, "{all:?}");
+        if all.iter().all(|r| r.1 == "ready") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    for website in [mock::SITE_EXAMPLE, mock::SITE_SHOP] {
+        let target = json!({"crawlId": crawl.id.to_string(), "websiteId": website});
+        f.ok("evnxt.openReport", target).await;
+    }
+    let opened = browser.0.lock().unwrap();
+    assert_eq!(opened.len(), 2);
+    assert_ne!(opened[0], opened[1]);
 }
 
 // spec: CLOUD-011
@@ -477,8 +551,7 @@ async fn a_failed_send_stays_pending_until_it_succeeds_or_is_discarded() {
     f.setup.mock.set_scenario(Scenario::Ok);
     assert_eq!(f.send(&first).await["state"], "sent");
     assert_eq!(f.upload(&first).await["pending"], Value::Null);
-    f.ok("evnxt.discard", json!({"crawlId": second.id.to_string()}))
-        .await;
+    f.ok("evnxt.discard", f.target(&second)).await;
     assert_eq!(f.upload(&second).await["pending"], Value::Null);
 }
 
@@ -606,8 +679,7 @@ async fn quitting_during_the_transfer_keeps_it_resumable_after_the_restart() {
         f.upload(&crawl).await
     };
     assert_eq!(upload["canResume"], true, "{upload}");
-    let id = json!({"crawlId": crawl.id.to_string()});
-    f.ok("evnxt.resume", id).await;
+    f.ok("evnxt.resume", f.target(&crawl)).await;
     assert_eq!(f.ended(&crawl).await["state"], "sent");
     assert_eq!(f.setup.mock.count(Endpoint::Announce), 1, "derselbe Upload");
     assert!(f.temp().is_empty());
@@ -618,7 +690,7 @@ async fn quitting_during_the_transfer_keeps_it_resumable_after_the_restart() {
 async fn a_revoked_key_halts_and_only_the_same_account_resumes() {
     let f = Fixture::connected().await;
     let crawl = f.crawl(1);
-    let id = json!({"crawlId": crawl.id.to_string()});
+    let id = f.target(&crawl);
     f.setup.mock.set_scenario(Scenario::RevokedMidway);
     let end = f.send(&crawl).await;
     assert_eq!(end["state"], "halted", "{end}");

@@ -50,7 +50,7 @@ fn open_report<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
         let a: EvnxtReportArgs = parse_args(args)?;
         let previous = a.previous.unwrap_or(false);
         let address = service(app)
-            .report(crawl_id(&a.crawl_id)?, previous)
+            .report(crawl_id(&a.crawl_id)?, a.website_id, previous)
             .await?;
         open(app, address)
     })
@@ -133,8 +133,9 @@ fn answer<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
 
 fn discard<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
-        let a: EvnxtCrawlArgs = parse_args(args)?;
-        to_json(&service(app).discard(crawl_id(&a.crawl_id)?).await?)
+        let a: EvnxtDiscardArgs = parse_args(args)?;
+        let id = crawl_id(&a.crawl_id)?;
+        to_json(&service(app).discard(id, a.website_id).await?)
     })
 }
 
@@ -184,7 +185,7 @@ pub fn register(r: &mut Registry) {
         ("evnxt.answer", "EvnxtAnswerArgs", "void", answer),
         (
             "evnxt.discard",
-            "EvnxtCrawlArgs",
+            "EvnxtDiscardArgs",
             "EvnxtDiscardResult",
             discard,
         ),

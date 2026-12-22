@@ -83,7 +83,7 @@ pub struct EvnxtQuotaDto {
 pub struct EvnxtWebsiteDto {
     /// Kennung.
     pub id: String,
-    /// Name in evnxt.
+    /// Name in evnxt; `null`, wenn er fehlt oder leer ist: dann die Domain zeigen.
     pub name: Option<String>,
     /// Domain.
     pub domain: String,
@@ -281,6 +281,16 @@ pub struct EvnxtSendArgs {
     pub confirmed: Vec<EvnxtConfirmation>,
 }
 
+/// Argument von `evnxt.discard`: Verlauf und Stand gelten je Crawl und Website.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EvnxtDiscardArgs {
+    /// Crawl.
+    pub crawl_id: String,
+    /// Website.
+    pub website_id: String,
+}
+
 /// Argument von `evnxt.resume`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -288,6 +298,8 @@ pub struct EvnxtSendArgs {
 pub struct EvnxtResumeArgs {
     /// Crawl.
     pub crawl_id: String,
+    /// Website.
+    pub website_id: String,
     /// Bestätigungen für einen neuen Bau, falls die lokale Kopie fehlt oder verändert ist.
     #[serde(default)]
     pub confirmed: Option<Vec<EvnxtConfirmation>>,
@@ -404,6 +416,8 @@ pub enum EvnxtSendState {
 pub struct EvnxtSendDto {
     /// Crawl.
     pub crawl_id: String,
+    /// Website, an die gesendet wird.
+    pub website_id: String,
     /// Lage.
     pub state: EvnxtSendState,
     /// Phase.
@@ -456,15 +470,13 @@ pub enum EvnxtStanding {
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields = nullable)]
 pub struct EvnxtPendingDto {
-    /// Website-ID.
-    pub website_id: String,
     /// Zeitpunkt des Wunsches (ISO 8601 UTC).
     pub requested_at: String,
     /// Code des letzten Fehlers; `null` = unterbrochen.
     pub error_code: Option<String>,
 }
 
-/// Stand der Uploads eines Crawls (`evnxt.uploads`).
+/// Stand eines Crawls bei einer Website (`evnxt.uploads`); derselbe Crawl kann mehrfach vorkommen (CLOUD-013).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields = nullable)]
@@ -477,8 +489,8 @@ pub struct EvnxtUploadDto {
     pub account_name: Option<String>,
     /// Der Upload gehört zum verbundenen Konto.
     pub own_account: bool,
-    /// Website-ID.
-    pub website_id: Option<String>,
+    /// Website-ID; bei einem Vermerk aus der CLI auch deren Angabe (Domain).
+    pub website_id: String,
     /// Domain der Website.
     pub website_domain: Option<String>,
     /// Gesendet am (ISO 8601 UTC).
@@ -508,6 +520,8 @@ pub struct EvnxtUploadDto {
 pub struct EvnxtReportArgs {
     /// Crawl.
     pub crawl_id: String,
+    /// Website.
+    pub website_id: String,
     /// Die frühere Auswertung statt der jüngsten.
     #[serde(default)]
     pub previous: Option<bool>,
