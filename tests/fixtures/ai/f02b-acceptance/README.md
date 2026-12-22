@@ -29,3 +29,6 @@ Nur aus der Spec abgeleitet (05 UI-004, Nachtrag 29.11.2026, K4-89; 08 AI-121, A
   `PRAGMA user_version = 10`, `crawl_meta.schema_version = 10`), sonst unverändert (Vergleich per `iterdump`: nur
   `schema_version`, die Spalte `sitemaps.final_url` (`NULL`) und die Sichten `q_robots_files`, `q_sitemaps`,
   `q_sitemap_urls` und `q_columns`).
+* Nachtrag S45-0 (22.12.2026, 01 CRAWL-153): Dieselben fünf Crawl-Dateien sind auf dieselbe Weise von Schema 10 auf 11
+  migriert (`0011_trap_evidence.sql`), sonst unverändert (Vergleich aller Tabellen und Schemaobjekte: nur
+  `schema_version`, die leere Tabelle `trap_evidence` und die Sichten `q_trap_evidence`, `q_manifest` und `q_columns`).
