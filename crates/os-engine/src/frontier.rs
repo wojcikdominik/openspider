@@ -281,8 +281,19 @@ pub struct IntakeReject {
     /// Die URL erscheint als nicht gecrawlte Zeile in den Tabellen (Budget und Ressourcengrenze ja, Musterdeckel und
     /// Fallenwächter nein; Klärung 13 zu S4/S5).
     pub in_tables: bool,
-    /// Beleg (Signal, Muster), unter dem die URL abgewiesen wird. Er steht im selben oder in einem früheren Batch.
+    /// Beleg (Signal, Muster), unter dem die URL abgewiesen wird. Er steht im selben oder in einem früheren Batch. Bei
+    /// `pattern_cap` und `trap_guard` heißt `None`: Die URL steht schon als abgewiesen in der Datei.
     pub evidence: Option<(TrapSignal, String)>,
+}
+
+impl IntakeReject {
+    /// Erneuter Fund einer URL, die Musterdeckel oder Fallenwächter schon abgewiesen haben: nichts zu schreiben.
+    fn is_repeat(&self) -> bool {
+        matches!(
+            self.reason,
+            NotCrawledReason::PatternCap | NotCrawledReason::TrapGuard
+        ) && self.evidence.is_none()
+    }
 }
 
 /// Zähler, die der Aufrufer in `WriteBatch.counters` übernimmt.
@@ -356,6 +367,8 @@ pub struct Core {
     pub auxiliary: std::collections::HashSet<UrlId>,
     /// Budget der externen Prüfungen (CRAWL-156).
     pub(crate) external_budget: crate::budget::ExternalBudget,
+    /// Musterdeckel (CRAWL-152); `None`, wenn er aus ist und nie etwas abgewiesen hat.
+    pub(crate) pattern_guard: Option<Box<crate::pattern_guard::PatternGuard>>,
     /// Ersatz für die Einhängestelle in Unit-Tests: Sie nimmt sonst immer an.
     #[cfg(test)]
     pub(crate) intake_stub: Option<fn(&Cand<'_>) -> Option<IntakeReject>>,
@@ -436,6 +449,7 @@ impl Core {
             list_mode: false,
             auxiliary: std::collections::HashSet::new(),
             external_budget: Default::default(),
+            pattern_guard: None,
             #[cfg(test)]
             intake_stub: None,
         }
@@ -532,6 +546,8 @@ impl Core {
         let sitemap_bytes = sitemap_key_bytes
             + self.sitemap_keys.capacity() * 8
             + self.sitemap_hreflang_next.capacity() * (std::mem::size_of::<(UrlId, u32)>() + 1);
+        let (pattern_entries, pattern_bytes) =
+            self.pattern_guard.as_ref().map_or((0, 0), |g| g.memory());
         crate::diag::CoreMemory {
             seen_entries,
             seen_bytes,
@@ -546,6 +562,8 @@ impl Core {
             redirect_bytes,
             sitemap_entries: (self.sitemap_keys.len() + self.sitemap_hreflang_next.len()) as u64,
             sitemap_bytes: sitemap_bytes as u64,
+            pattern_entries,
+            pattern_bytes,
         }
     }
 
@@ -654,23 +672,34 @@ impl Core {
     /// sicher ein, ein Zähler darf also hier steigen. Neue Belege gehören in `batch` (dieselbe Transaktion wie die URL);
     /// die Verknüpfung der abgewiesenen URL mit ihrem Beleg schreibt der Aufrufer.
     ///
-    /// Reihenfolge: erst alle Grenzen prüfen, dann erst Plätze vergeben – sonst belegt eine URL einen Platz, die eine
-    /// spätere Grenze abweist.
+    /// `known` ist die Kennung einer URL, die schon in der Datei steht.
+    ///
+    /// Reihenfolge: zuerst die Grenzen ohne eigenen Zählerschritt prüfen (Budget der externen Prüfungen; ebenso gehören
+    /// Ressourcengrenze, S5b, und Fallenwächter, S4b, hierher), zuletzt der Musterdeckel, der mit der Annahme auch zählt.
+    /// Danach erst vergibt das Budget seinen Platz. So belegt keine URL einen Platz, die eine andere Grenze abweist.
     fn intake(
         &mut self,
         c: &Cand<'_>,
+        known: Option<UrlId>,
         _depth: Option<u32>,
-        _batch: &mut WriteBatch,
+        batch: &mut WriteBatch,
     ) -> Option<IntakeReject> {
         debug_assert!(c.crawl, "die Einhängestelle sieht nur abrufbare Kandidaten");
         #[cfg(test)]
         if let Some(stub) = self.intake_stub {
             return stub(c);
         }
-        if let Some(reject) = self.external_budget.check(c) {
+        if let Some(reject) = self.external_budget.check(c, known) {
             return Some(reject);
         }
-        self.external_budget.take(c);
+        if let Some(guard) = &mut self.pattern_guard {
+            // Eine neue URL bekommt unmittelbar nach der Aufnahmeprüfung die nächste freie Kennung.
+            let id = known.unwrap_or(UrlId(self.next_url_id));
+            if let Some(reject) = guard.check(c, id, known.is_some(), batch) {
+                return Some(reject);
+            }
+        }
+        self.external_budget.take(c, known);
         None
     }
 
@@ -679,15 +708,15 @@ impl Core {
         &mut self,
         c: &Cand<'_>,
         depth: Option<u32>,
-        known_flags: u8,
+        known: Option<Seen>,
         rules: &RuleSet,
         batch: &mut WriteBatch,
     ) -> (Admission, Option<IntakeReject>) {
-        let mut adm = self.admit(c, depth, known_flags, rules);
+        let mut adm = self.admit(c, depth, known.map_or(0, |k| k.flags), rules);
         if !adm.enqueue {
             return (adm, None);
         }
-        let reject = self.intake(c, depth, batch);
+        let reject = self.intake(c, known.map(|k| k.id), depth, batch);
         if let Some(r) = &reject {
             adm.enqueue = false;
             adm.in_tables &= r.in_tables;
@@ -837,14 +866,15 @@ impl Core {
                 let (adm, reject) = self.admit_and_intake(
                     c,
                     depth.or(Some(e.depth).filter(|d| *d != NO_DEPTH)),
-                    e.flags,
+                    Some(e),
                     rules,
                     batch,
                 );
-                // Eine schon am Budget übersprungene URL behält ihre Zeile, so oft sie auch gefunden wird.
+                // Eine schon abgewiesene URL behält ihre Zeile, so oft sie auch gefunden wird.
                 let written = reject.as_ref().filter(|r| {
-                    r.reason != NotCrawledReason::ExternalBudget
-                        || self.external_budget.first_skip(id)
+                    !r.is_repeat()
+                        && (r.reason != NotCrawledReason::ExternalBudget
+                            || self.external_budget.first_skip(id))
                 });
                 if let Some(r) = written {
                     // Der neue Grund ersetzt einen früheren (Klärung 7 zu S4/S5).
@@ -903,7 +933,7 @@ impl Core {
         }
 
         // neue URL
-        let (adm, rejected) = self.admit_and_intake(c, depth, 0, rules, batch);
+        let (adm, rejected) = self.admit_and_intake(c, depth, None, rules, batch);
         let id = self.alloc_id();
         self.record_discovery(c, id, depth, batch);
         let mut flags = adm.rule_flag;

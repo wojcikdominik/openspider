@@ -1,0 +1,16 @@
+{
+ "description": "Blog-, Shop-, Tag-, Alt-/Neu- und noindex-Seiten fuer die Filterregeln (INTEG-184).",
+ "dimensions": 4,
+ "pages": [
+  {"address": "https://embed.test/blog/laufen", "vector": [1.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/blog/joggen", "vector": [0.98, 0.198997487, 0.0, 0.0]},
+  {"address": "https://embed.test/blog/tag/laufen", "vector": [1.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/shop/laufschuh", "vector": [0.99, 0.0, 0.14106736, 0.0]},
+  {"address": "https://embed.test/shop/socken", "vector": [0.6, 0.0, 0.8, 0.0]},
+  {"address": "https://embed.test/tag/laufen", "vector": [1.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/alt/kontakt", "vector": [0.0, 0.0, 0.0, 1.0]},
+  {"address": "https://embed.test/neu/kontakt", "vector": [0.0, 0.28, 0.0, 0.96]},
+  {"address": "https://embed.test/alt/impressum", "vector": [0.0, 0.0, 0.1, 0.994987437]},
+  {"address": "https://embed.test/noindex", "vector": [1.0, 0.0, 0.0, 0.0], "indexability": "Non-Indexable"}
+ ]
+}

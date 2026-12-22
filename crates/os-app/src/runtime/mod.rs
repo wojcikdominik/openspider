@@ -310,6 +310,9 @@ impl App {
         let registry = crate::stub::registry(registry, &config);
         let exec = Exec::new()?;
         let hub = Arc::new(InterruptHub::new());
+        // OUT-257: before anything below can create settings or crawl management data.
+        let installed_before =
+            crate::update::whatsnew::installed_before(&config.paths.settings, &config.paths.crawls);
         let (settings, startup_notice) =
             SettingsStore::open_with(config.paths.settings.clone(), config.ai_switch_if_unset);
         let interval = clamp_interval(settings.get().appearance.live_interval_ms);
@@ -346,6 +349,7 @@ impl App {
             exec,
             hub,
         }));
+        crate::update::whatsnew::remember_installation(&app, installed_before);
         services::start(&app);
         Ok(app)
     }

@@ -7,7 +7,9 @@
 //!   danach verhindert (Klärung 3). Abrufe von robots.txt und Sitemaps laufen nicht über die Aufnahme und zählen nie.
 //! * **Je Host:** maßgeblich ist der Hostname ohne Schema und Port (Klärung 5).
 //! * **Fortsetzen und Absturz:** Der Stand ist kein eigener Zähler in der Datei, sondern ergibt sich aus den wartenden und
-//!   abgerufenen URLs ([`ExternalBudget::restore`]); er passt damit immer zur Datei.
+//!   abgerufenen URLs ([`ExternalBudget::restore`]); er passt damit immer zur Datei. Eine übersprungene URL bleibt
+//!   übersprungen, auch wenn das Budget in der Pause erhöht oder ausgeschaltet wird (Grundsätze des Nachtrags); neu
+//!   gefundene URLs folgen dem neuen Budget.
 
 use std::collections::HashMap;
 
@@ -25,7 +27,7 @@ pub(crate) struct ExternalBudget {
     max_per_host: u64,
     total: u64,
     hosts: HashMap<Box<str>, u64>,
-    /// URLs, deren Abweisung schon geschrieben ist.
+    /// Übersprungene URLs; ihre Abweisung ist geschrieben.
     skipped: IdSet,
 }
 
@@ -51,11 +53,13 @@ impl ExternalBudget {
     }
 
     /// Prüft, ohne einen Platz zu vergeben: Abweisung, wenn eines der Budgets erschöpft ist.
-    pub fn check(&self, c: &Cand<'_>) -> Option<IntakeReject> {
-        if !self.active() || !counts(c) {
+    /// `known` ist die Kennung einer URL, die schon in der Datei steht.
+    pub fn check(&self, c: &Cand<'_>, known: Option<UrlId>) -> Option<IntakeReject> {
+        if !counts(c) {
             return None;
         }
-        let exhausted = (self.max_total != 0 && self.total >= self.max_total)
+        let exhausted = known.is_some_and(|id| self.skipped.get(id.0))
+            || (self.max_total != 0 && self.total >= self.max_total)
             || (self.max_per_host != 0
                 && self
                     .hosts
@@ -69,7 +73,11 @@ impl ExternalBudget {
     }
 
     /// Vergibt den Platz einer URL, die sicher eingereiht wird.
-    pub fn take(&mut self, c: &Cand<'_>) {
+    pub fn take(&mut self, c: &Cand<'_>, known: Option<UrlId>) {
+        // Etwa ein Bild auf dem eigenen Host, das zuerst als Link außerhalb des Startordners übersprungen wurde.
+        if let Some(id) = known {
+            self.skipped.clear(id.0);
+        }
         if self.active() && counts(c) {
             self.add(&c.norm.url);
         }
@@ -97,6 +105,13 @@ impl ExternalBudget {
     ) -> Result<Self, StoreError> {
         let mut budget = ExternalBudget::default();
         budget.configure(limits);
+        let mut stmt = file.conn().prepare(
+            "SELECT id FROM urls WHERE state = 'discovered' AND not_crawled_reason = 'external_budget'",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            budget.skipped.set(row.get(0)?);
+        }
         if !budget.active() {
             return Ok(budget);
         }

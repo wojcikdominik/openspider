@@ -189,7 +189,7 @@ impl IdSet {
         self.big.clear();
     }
 
-    fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         self.words.capacity() * 8 + self.big.capacity() * 9
     }
 }

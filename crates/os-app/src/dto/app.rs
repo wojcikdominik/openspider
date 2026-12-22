@@ -41,6 +41,18 @@ pub struct AppInfo {
     pub arch: String,
     /// Pfade.
     pub paths: AppPaths,
+    /// OUT-257: erster Start einer neueren Version, deren Neuigkeiten noch nicht gezeigt wurden; sonst fehlt das Feld.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub whats_new: Option<WhatsNewInfo>,
+}
+
+/// OUT-257: Neuigkeiten nach einem Update (`app.info`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsNewInfo {
+    /// Zuletzt gestartete Version; `null`, wenn sie unbekannt ist (dann gelten nur die Notes der laufenden Version).
+    pub previous: Option<String>,
 }
 
 /// Allgemeine Einstellungen (Spiegel von `os_model::settings::GeneralSettings`).
