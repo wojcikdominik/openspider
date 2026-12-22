@@ -14,6 +14,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const SHA_ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 const SHA_DE: &str = "959a45d44e6fcf58361ed004681556fe50129f2109e817dec098c00c9e5d2578";
+const SHA_ABCA: &str = "5c3f67b7fa84dfbe1118387cad14793929845a5bc7c0080c4d8309d37baa68d0";
+const SHA_BCDE: &str = "aaaaf2863e043b9df604158ad5c16ff1adaf3fd7e9fcea5dcb322b6762b3b59a";
 /// SHA-256 der Datei `abcabcde`.
 const SHA_FILE: &str = "eee8f00b315f5772c26d2f5050290c345b8f36dbe0b752a7b4b9a98714ae0e90";
 
@@ -616,4 +618,186 @@ async fn an_exhausted_quota_does_not_stop_a_counted_crawl_that_is_still_processe
         .error(402, "quota_exhausted");
     m.whole(SITE_EXAMPLE, &uuid(3), &request(1, 'e')).await;
     assert_eq!(m.used(SITE_EXAMPLE), 4);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Echte Antworten des Dienstes als Vorlage
+
+fn template(name: &str) -> (u16, Value) {
+    let all: Vec<Value> =
+        serde_json::from_str(include_str!("../../../tests/fixtures/evnxt/antworten.json")).unwrap();
+    let t = all
+        .iter()
+        .find(|t| t["name"] == name)
+        .unwrap_or_else(|| panic!("Vorlage {name}"));
+    (
+        t["status"].as_u64().unwrap() as u16,
+        serde_json::from_str(t["raw"].as_str().unwrap()).unwrap(),
+    )
+}
+
+/// Abweichungen in Feldern und JSON-Typen; zusätzliche Felder des Mocks sind erlaubt (unbekannte ignoriert die App).
+fn deviations(path: &str, real: &Value, mock: &Value, out: &mut Vec<String>) {
+    let kind = |v: &Value| match v {
+        Value::Null => "null",
+        Value::Bool(_) => "bool",
+        Value::Number(_) => "Zahl",
+        Value::String(_) => "Text",
+        Value::Array(_) => "Liste",
+        Value::Object(_) => "Objekt",
+    };
+    if kind(real) != kind(mock) {
+        out.push(format!("{path}: Dienst {}, Mock {mock}", kind(real)));
+        return;
+    }
+    match (real, mock) {
+        (Value::Object(r), Value::Object(m)) => {
+            for (k, v) in r {
+                match m.get(k) {
+                    Some(m) => deviations(&format!("{path}.{k}"), v, m, out),
+                    None => out.push(format!("{path}.{k}: fehlt im Mock")),
+                }
+            }
+        }
+        (Value::Array(r), Value::Array(m)) => match (r.first(), m.first()) {
+            (Some(r), Some(m)) => deviations(&format!("{path}[]"), r, m, out),
+            (None, Some(_)) | (Some(_), None) => {
+                out.push(format!("{path}: Dienst {real:?}, Mock {mock}"))
+            }
+            (None, None) => {}
+        },
+        _ => {}
+    }
+}
+
+fn compare(name: &str, a: &Answer, out: &mut Vec<String>) {
+    let (status, body) = template(name);
+    if a.status != status {
+        out.push(format!("{name}: Status {} statt {status}", a.status));
+    }
+    deviations(name, &body, &a.body, out);
+    let code = |v: &Value| v["error"]["code"].clone();
+    if code(&body) != code(&a.body) {
+        out.push(format!("{name}: Code {}", code(&a.body)));
+    }
+}
+
+// spec: CLOUD-012, CLOUD-013
+// acceptance: independent
+#[tokio::test]
+async fn success_answers_have_the_form_of_the_real_service() {
+    let m = Mock::start().await;
+    let mut out = Vec::new();
+    compare("f1_account", &m.get(KEY_GOOD, "account").await, &mut out);
+    // Zwei Teile wie in der Vorlage.
+    m.mock.set_limits(1_000, 4);
+    let a = m.announce(SITE_EXAMPLE, &uuid(1), &request(1, 'c')).await;
+    compare("f2_announced", &a, &mut out);
+    let id = a.data()["upload_id"].as_str().unwrap().to_string();
+    let path = format!("crawl-uploads/{id}");
+    compare("f3_part", &m.part(&id, 1, "abca", SHA_ABCA).await, &mut out);
+    m.part(&id, 2, "bcde", SHA_BCDE).await.data();
+    compare("f4_all_parts", &m.act("GET", &path).await, &mut out);
+    compare("f5_received", &m.complete(&id).await, &mut out);
+    m.mock.set_state(&id, "processing");
+    compare("f4_processing", &m.act("GET", &path).await, &mut out);
+    m.mock.set_state(&id, "ready");
+    compare("f4_ready", &m.act("GET", &path).await, &mut out);
+    m.mock.set_failed(&id, "source_not_stored", "x");
+    compare("f4_failed", &m.act("GET", &path).await, &mut out);
+    let a = m.announce(SITE_EXAMPLE, &uuid(2), &request(2, 'd')).await;
+    let path = format!("crawl-uploads/{}", a.data()["upload_id"].as_str().unwrap());
+    compare("f6_aborted", &m.act("DELETE", &path).await, &mut out);
+    assert!(
+        out.is_empty(),
+        "Mock weicht vom Dienst ab:\n{}",
+        out.join("\n")
+    );
+}
+
+// spec: CLOUD-012, CLOUD-014
+// acceptance: independent
+#[tokio::test]
+async fn error_answers_have_the_form_of_the_real_service() {
+    let m = Mock::start().await;
+    let mut out = Vec::new();
+    compare(
+        "unauthenticated",
+        &m.get(KEY_BAD, "account").await,
+        &mut out,
+    );
+    compare(
+        "f2_not_found",
+        &m.announce("99", &uuid(1), &request(1, 'c')).await,
+        &mut out,
+    );
+    let mut bad = request(1, 'c');
+    bad["size_bytes"] = json!("viel");
+    bad["sha256"] = json!("kurz");
+    compare(
+        "f2_validation_failed",
+        &m.announce(SITE_EXAMPLE, &uuid(1), &bad).await,
+        &mut out,
+    );
+    let a = m.announce(SITE_EXAMPLE, &uuid(1), &request(1, 'c')).await;
+    let id = a.data()["upload_id"].as_str().unwrap().to_string();
+    compare(
+        "f3_validation_failed_size",
+        &m.part(&id, 1, "de", SHA_DE).await,
+        &mut out,
+    );
+    compare(
+        "f3_validation_failed_range",
+        &m.part(&id, 9, "abc", SHA_ABC).await,
+        &mut out,
+    );
+    compare(
+        "f3_part_checksum_mismatch",
+        &m.part(&id, 1, "abc", SHA_DE).await,
+        &mut out,
+    );
+    m.part(&id, 1, "abc", SHA_ABC).await.data();
+    compare("f5_parts_missing", &m.complete(&id).await, &mut out);
+    m.part(&id, 2, "abc", SHA_ABC).await.data();
+    m.part(&id, 3, "de", SHA_DE).await.data();
+    m.complete(&id).await.data();
+    compare(
+        "f2_already_exists_received",
+        &m.announce(SITE_EXAMPLE, &uuid(2), &request(1, 'c')).await,
+        &mut out,
+    );
+    m.mock.set_state(&id, "ready");
+    compare(
+        "f2_already_exists_ready",
+        &m.announce(SITE_EXAMPLE, &uuid(3), &request(1, 'c')).await,
+        &mut out,
+    );
+    compare(
+        "f6_already_completed",
+        &m.act("DELETE", &format!("crawl-uploads/{id}")).await,
+        &mut out,
+    );
+    m.mock.set_scenario(Scenario::QuotaExhausted);
+    compare(
+        "f2_quota_exhausted",
+        &m.announce(SITE_EXAMPLE, &uuid(4), &request(2, 'd')).await,
+        &mut out,
+    );
+    assert!(
+        out.is_empty(),
+        "Mock weicht vom Dienst ab:\n{}",
+        out.join("\n")
+    );
+}
+
+// spec: CLOUD-012
+// acceptance: independent
+#[tokio::test]
+async fn upload_ids_are_uuids_as_text() {
+    let m = Mock::start().await;
+    let a = m.announce(SITE_EXAMPLE, &uuid(1), &request(1, 'c')).await;
+    let id = a.data()["upload_id"].as_str().unwrap();
+    let groups: Vec<usize> = id.split('-').map(str::len).collect();
+    assert_eq!(groups, [8, 4, 4, 4, 12], "{id}");
+    assert!(id.chars().all(|c| c == '-' || c.is_ascii_hexdigit()));
 }
