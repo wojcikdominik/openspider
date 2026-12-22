@@ -260,8 +260,8 @@ fn the_stub_table_is_the_m2_registry_file() {
     );
     assert_eq!(
         M2_FILTERS.len(),
-        199,
-        "199 statische Filter von M2 (205 Einträge abzüglich 6 dynamischer Platzhalter; +2 Change Detection, TECH-309/310)"
+        201,
+        "201 statische Filter des Registers (207 Einträge abzüglich 6 dynamischer Platzhalter; +2 Change Detection, TECH-309/310; +2 Embeddings, INTEG-181/182)"
     );
 }
 

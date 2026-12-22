@@ -264,6 +264,10 @@ const CATALOG_M4: &[&str] = &[
     "ai.suggestFocusImport",
     // M4-D02b (additiv): Zustand der KI-Läufe (Stoppen, Kostenbestätigung, Rate-Limit-Hinweis).
     "ai.runStatus",
+    // M4-E01: Sätze (INTEG-188) und Suche (INTEG-185).
+    "ai.semanticStatus",
+    "ai.semanticSelect",
+    "ai.semanticSearch",
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
     "ai.cacheImport",
     "ai.cacheClear",

@@ -30,6 +30,6 @@
     { "task": "ask-sql", "offered": false },
     { "task": "audit-summary", "offered": false },
     { "task": "llms-summary", "offered": false },
-    { "task": "embedding", "offered": false }
+    { "task": "embedding", "offered": true }
   ]
 }
