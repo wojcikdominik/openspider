@@ -602,7 +602,7 @@ async fn a_withdrawn_right_halts() {
     s.resume(mock::KEY_GOOD, &crawl).await.unwrap();
 
     let mut readonly = order(&s.crawl(2));
-    readonly.account_id = "acc-readonly".into();
+    readonly.account_id = mock::ACCOUNT_READONLY.into();
     let e = s
         .evnxt
         .send(
@@ -664,11 +664,11 @@ async fn an_expired_or_unknown_upload_starts_again_and_counts_once() {
             && status.done_bytes == 0
             && done.fetch_add(1, Ordering::SeqCst) == 0
         {
-            mock.remove_upload("upl-0001");
+            mock.remove_upload(&mock::upload_id(1));
         }
     });
     let outcome = s.send_with(&s.crawl(1), &control).await.unwrap();
-    assert_eq!(upload_id(&outcome), "upl-0002");
+    assert_eq!(upload_id(&outcome), mock::upload_id(2));
     assert_eq!(s.used(), 4);
 }
 
@@ -689,7 +689,7 @@ async fn a_service_that_was_switched_off_is_not_an_unknown_upload_or_website() {
             }
         });
         let outcome = s.send_with(&s.crawl(1), &control).await.unwrap();
-        assert_eq!(upload_id(&outcome), "upl-0001", "{phase:?}");
+        assert_eq!(upload_id(&outcome), mock::upload_id(1), "{phase:?}");
         assert_eq!(s.mock.uploads().len(), 1);
         assert_eq!(halts.lock().unwrap()[0], HaltReason::ServiceOff);
         assert_eq!(s.clock.slept()[0], secs(60));
@@ -852,7 +852,7 @@ async fn an_abort_without_network_is_reported_at_the_next_contact() {
     s.mock.set_scenario(Scenario::Ok);
     let before = s.mock.requests().len();
     s.evnxt
-        .poll(&s.connect(mock::KEY_OTHER), "acc-other")
+        .poll(&s.connect(mock::KEY_OTHER), mock::ACCOUNT_OTHER)
         .await
         .unwrap();
     assert_eq!(s.mock.requests().len(), before);
@@ -1259,7 +1259,7 @@ async fn polling_stops_on_a_revoked_key_and_ignores_other_accounts() {
         .evnxt
         .watch(
             &s.connect(mock::KEY_OTHER),
-            "acc-other",
+            mock::ACCOUNT_OTHER,
             &Control::default(),
             |_| {},
         )

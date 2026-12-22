@@ -167,7 +167,7 @@ async fn connecting_sends_one_request_and_reports_account_websites_and_scopes() 
     assert_eq!(s.mock.requests()[0].path, "/api/v1/account");
     assert_eq!(
         (info.account.id.as_str(), info.account.name.as_str()),
-        ("acc-good", "Muster GmbH")
+        (mock::ACCOUNT_GOOD, "Muster GmbH")
     );
     assert!(info.can_send());
     assert_eq!(info.websites.len(), 5);
@@ -717,6 +717,95 @@ async fn a_website_with_an_invalid_id_is_left_out_and_the_account_stays_usable()
 
 // ---------------------------------------------------------------------------------------------------------------
 // Neue Fassung und vorhandener Inhalt (F2, CLOUD-014)
+
+// Zahl (Form des Dienstes) und Text führen zu denselben Kennungen, in jedem Schritt und im Journal.
+// spec: CLOUD-001
+// spec: CLOUD-012
+#[tokio::test]
+async fn numeric_and_text_ids_are_the_same_account_and_website() {
+    let s = Site::start().await;
+    let c = s.client(mock::KEY_GOOD);
+    let raw = os_integrations::http::client(&Default::default()).unwrap();
+    let mut seen = Vec::new();
+    for text in [false, true] {
+        s.mock.set_text_ids(text);
+        let body = raw
+            .get(format!("{}/api/v1/account", s.server.base_url("evnxt")))
+            .bearer_auth(mock::KEY_GOOD)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let wire: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(wire["data"]["websites"][0]["id"].is_u64(), !text);
+        assert_eq!(wire["data"]["account"]["id"].is_u64(), !text);
+
+        let mut info = c.account().await.unwrap();
+        info.websites.iter_mut().for_each(|w| w.quota = None);
+        assert_eq!((info.websites.len(), info.skipped_websites), (5, 0));
+        let site = info.websites[0].clone();
+        let p = s.package(&format!("form-{text}"), 2, 1 + u64::from(text));
+        let key = IdempotencyKey::new();
+        let t = c.announce(&site.id, &key, &p.request).await.unwrap();
+        let mut websites = vec![t.website_id.clone()];
+        for n in 1..=2 {
+            let part = send_part(&c, &t.upload_id, &p, n).await.unwrap();
+            websites.push(part.website_id);
+        }
+        let done = c.complete(&t.upload_id).await.unwrap();
+        websites.push(done.website_id);
+        websites.push(c.status(&t.upload_id).await.unwrap().website_id);
+        assert!(websites
+            .iter()
+            .all(|w| w.as_deref() == Some(mock::SITE_EXAMPLE)));
+
+        let mut journal =
+            os_store::registry::evnxt::EvnxtJournal::open(&s.dir.path().join("crawls")).unwrap();
+        let mut entry = os_store::registry::evnxt::JournalEntry::new(
+            key,
+            &info.account,
+            &site,
+            p.request.clone(),
+            p.path.clone(),
+            now(),
+        );
+        entry.upload_id = Some(t.upload_id);
+        entry.state = Some(done.state);
+        journal.put(&entry).unwrap();
+        assert!(journal
+            .find_content(
+                mock::ACCOUNT_GOOD,
+                mock::SITE_EXAMPLE,
+                &p.request.content_sha256
+            )
+            .unwrap()
+            .is_some());
+        seen.push(info);
+    }
+    assert_eq!(seen[0], seen[1]);
+    assert_eq!(seen[0].websites[1].display_name(), "shop.example.org");
+    assert!(seen[0].websites[3].display_name().starts_with("Müller"));
+}
+
+// spec: CLOUD-001
+#[tokio::test]
+async fn ids_of_any_other_type_are_invalid() {
+    for bad in [json!(3.5), json!(-1), json!(null), json!(true), json!([35])] {
+        let s = Site::start().await;
+        let c = s.client(mock::KEY_GOOD);
+        let id = announce(&c, &s.package("a", 1, 1)).await.unwrap().upload_id;
+        s.mock.set_id_json(mock::SITE_EXAMPLE, bad.clone());
+        let info = c.account().await.unwrap();
+        assert_eq!(info.skipped_websites, 1, "{bad}");
+        assert!(info.websites.iter().all(|w| w.id != mock::SITE_EXAMPLE));
+        assert_eq!(info.websites.len(), 4);
+        assert_eq!(c.status(&id).await, Err(EvnxtError::UnexpectedResponse));
+        s.mock.set_id_json(mock::ACCOUNT_GOOD, bad.clone());
+        assert_eq!(c.account().await, Err(EvnxtError::UnexpectedResponse));
+    }
+}
 
 // spec: CLOUD-014
 #[tokio::test]
