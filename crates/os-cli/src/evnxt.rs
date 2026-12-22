@@ -335,7 +335,8 @@ pub(crate) async fn prepare(
             ),
         ]
         .into_iter()
-        .filter_map(|(needed, c)| needed.then(|| reason(c, &[])))
+        .filter(|(needed, _)| *needed)
+        .map(|(_, c)| reason(c, &[]))
         .collect();
         if !missing.is_empty() && !prepared.request.accept_publish_warning {
             rep.info(format!(
