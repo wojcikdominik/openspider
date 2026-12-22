@@ -53,10 +53,25 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "ai",
         sql: include_str!("../migrations/0006_ai.sql"),
     },
+    Migration {
+        version: 7,
+        name: "read_views",
+        sql: include_str!("../migrations/0007_read_views.sql"),
+    },
+    Migration {
+        version: 8,
+        name: "private_targets",
+        sql: include_str!("../migrations/0008_private_targets.sql"),
+    },
+    Migration {
+        version: 9,
+        name: "restrictions",
+        sql: include_str!("../migrations/0009_restrictions.sql"),
+    },
 ];
 
 /// Aktuelle Schemaversion dieses Programmstands.
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 9;
 
 /// Hauptversion der öffentlichen Leseschnittstelle (`q_`-Sichten, OUT-233/OUT-234); Wert von
 /// `q_manifest.read_api_version`. Inkompatible Änderungen der Sichten erhöhen sie.

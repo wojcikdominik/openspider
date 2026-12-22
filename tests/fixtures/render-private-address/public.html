@@ -1,0 +1,16 @@
+<!doctype html>
+<html><head><link rel="icon" href="data:,"><title>raw</title></head><body><p id="probe">pending</p>
+<script>
+// CRAWL-078: a script of a public page must not reach a loopback target through the browser.
+(async () => {
+  let result;
+  try { await fetch("http://other.test:{{PORT}}/public-target?via=fetch", { mode: "no-cors" }); result = "fetch=sent"; }
+  catch (e) { result = "fetch=blocked"; }
+  const img = document.createElement("img");
+  await new Promise(done => { img.onload = img.onerror = done; img.src = "http://other.test:{{PORT}}/public-target?via=img"; document.body.append(img); });
+  const loaded = img.naturalWidth > 0;
+  img.remove();
+  document.getElementById("probe").textContent = result + " img=" + (loaded ? "loaded" : "blocked");
+  document.title = "rendered";
+})();
+</script></body></html>

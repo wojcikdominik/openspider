@@ -1,0 +1,101 @@
+# Szenario acc-s2-read-views: unabhängige Abnahmetests zu OUT-276 (Lesesichten q_page_html und
+# q_response_headers). Start mit http://site.test/ über --resolve *.test=127.0.0.1:<port>.
+# Keine Platzhalter in den Dateien: der ausgelieferte Body ist byte-gleich mit der Datei bzw. mit `body`.
+
+# Zeichensätze (encoding): UTF-8 über den Header kommt aus der Standard-Auslieferung von enc-utf8.html.
+[[route]]
+path = "/enc-latin1.html"
+content_type = "text/html; charset=ISO-8859-1"
+
+[[route]]
+path = "/enc-meta.html"
+content_type = "text/html"
+
+[[route]]
+path = "/enc-none.html"
+content_type = "text/html"
+
+# Transportkodierungen
+[[route]]
+path = "/gzip.html"
+encoding = "gzip"
+
+[[route]]
+path = "/br.html"
+encoding = "br"
+
+# Leerer HTML-Body (body_bytes = 0)
+[[route]]
+path = "/empty.html"
+content_type = "text/html; charset=utf-8"
+body = ""
+
+# Große Seite für „Max. Seitengröße“: die Datei, mit Leerzeichen auf 512 KiB aufgefüllt
+[[route]]
+path = "/big.html"
+body_size = 524288
+
+# Antwort-Header: zwei Link-Header (absichtlich nicht alphabetisch), Geheimnis-Header der festen Liste,
+# Set-Cookie und Set-Cookie2 mit Testgeheimnis; Body gzip-kodiert.
+[[route]]
+path = "/headers.html"
+encoding = "gzip"
+set_cookie = "sid=acc-s2-cookie-geheim-5b1e; Path=/; HttpOnly"
+[route.headers]
+Link = ["<http://z-first.test/>; rel=preconnect", "<http://a-second.test/>; rel=preconnect"]
+X-Robots-Tag = "noarchive"
+Last-Modified = "Wed, 21 Oct 2015 07:28:00 GMT"
+Cache-Control = "max-age=60"
+Vary = "Accept-Encoding"
+ETag = "\"abc\""
+Set-Cookie2 = "sid2=acc-s2-cookie2-geheim-8d4c; Version=1"
+Authorization = "Basic acc-s2-authorization-wert-11"
+Proxy-Authorization = "Basic acc-s2-proxy-authorization-wert-12"
+Cookie = "acc-s2-cookie-header-wert-13"
+X-Api-Key = "acc-s2-x-api-key-wert-14"
+Api-Key = "acc-s2-api-key-wert-15"
+X-Auth-Token = "acc-s2-x-auth-token-wert-16"
+X-Access-Token = "acc-s2-x-access-token-wert-17"
+
+# Weiterleitungskette ohne Body: /chain/a -> /chain/b -> /chain/c.html
+[[route]]
+path = "/chain/a"
+status = 301
+location = "/chain/b"
+
+[[route]]
+path = "/chain/b"
+status = 301
+location = "/chain/c.html"
+
+# Kette mit Nicht-ASCII-Zeichen im Pfad und zuletzt im Hostnamen (bücher.test = xn--bcher-kva.test)
+[[route]]
+path = "/chain/idn-a"
+status = 301
+location = "/chain/idn-b-%C3%BC"
+
+[[route]]
+path = "/chain/idn-b-ü"
+status = 301
+location = "http://xn--bcher-kva.test/ziel-%C3%BC.html"
+
+[[route]]
+path = "/ziel-ü.html"
+host = "xn--bcher-kva.test"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ziel mit Umlaut</title></head><body><h1>Ziel mit Umlaut</h1></body></html>"
+
+# Weiterleitung mit HTML-Body
+[[route]]
+path = "/redirect-with-body"
+status = 301
+location = "/chain/c.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Umgezogen</title></head><body><p>Diese Seite ist umgezogen.</p></body></html>"
+
+# 404-Seite mit HTML-Body
+[[route]]
+path = "/missing.html"
+status = 404
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Nicht gefunden</title></head><body><h1>404</h1></body></html>"

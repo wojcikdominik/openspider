@@ -57,7 +57,10 @@ jobs:
     # 30.11.2026: 90 statt 60 min (Ja des Nutzers). In 5 von 8 main-Läufen endete der Job am Limit (u. a. 46444475877:
     # 14 min Bau, danach 698 Testprogramme mit 41,6 min und noch nicht fertig, kein roter Test); die Zeitbudget-Spur
     # hängt einen seriellen Durchgang an. Testbudgets bleiben (K2-63).
-    timeout-minutes: 90
+    # 17.12.2026: 120 statt 90 min (Ja des Nutzers vom 17.12.2026, nur das Job-Limit, K2-63). Der Schritt „Rust-Tests“
+    # braucht je nach Runner 60–87 min; in den letzten sechs main-Läufen endete der Job zweimal ohne roten Test am Limit
+    # (49493025783, 49801267950 Versuch 2), ein grüner Lauf brauchte 87 min (49801267950 Versuch 3).
+    timeout-minutes: 120
     # 04.11.2026 (Läufe 41807021445, 41826776086): Workspace-Testbau lief trotz line-tables-only voll
     # (ld „Bus error“, „No space left on device“). Wie ci.yml ohne Debuginfo bauen.
     env:
@@ -103,8 +106,25 @@ jobs:
           # 30.11.2026: Ausgabe zusätzlich ins Log (tee). Der Job endete in 5 von 8 main-Läufen am 60-Minuten-Limit
           # (u. a. 46444475877, 46395876069); weil alles nur in der Datei stand, zeigte das Log nicht, welches
           # Testprogramm gerade lief. pipefail (Standard bei `shell: bash`) gibt den Exit von cargo weiter.
-          cargo test --workspace --exclude openspider-desktop --locked --no-fail-fast -- --skip zeitbudget:: 2>&1 | tee rust-tests.txt || status=$?
-          scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop 2>&1 | tee -a rust-tests.txt || status=$?
+          # 15.12.2026: Auf main 81bfb299 lief die Platte des Runners im Testlauf voll (Lauf 49493025783, drei Versuche:
+          # 124 bzw. 67 rote Tests mit „Speicherplatz knapp“, zweimal Job-Limit). Die rund 1 000 Testprogramme des
+          # Workspace belegen ohne Debuginfo 118 GiB, der Runner hat nach dem Aufräumen 119 GiB frei. Wie im Job
+          # `spec-coverage` (ci.yml) und in scripts/ci/linux-core.sh laufen die Tests deshalb in zwei Teilen: erst os-app,
+          # dann der Rest; dazwischen werden die Testprogramme gelöscht, Bibliotheken bleiben, es wird nichts doppelt
+          # gebaut. Umfang und Erwartungen der Tests sind unverändert (K2-63); rust-tests.txt enthält beide Teile
+          # hintereinander, je Teil erst der Hauptlauf, dann die Zeitbudget-Spur.
+          drop_test_binaries() {
+            find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' ! -name '*.dylib' -delete || true
+            df -h / | tail -n 1
+          }
+          df -h / | tail -n 1
+          cargo test -p os-app --locked --no-fail-fast -- --skip zeitbudget:: 2>&1 | tee rust-tests.txt || status=$?
+          scripts/ci/zeitbudget.sh -p os-app 2>&1 | tee -a rust-tests.txt || status=$?
+          df -h / | tail -n 1
+          drop_test_binaries
+          cargo test --workspace --exclude openspider-desktop --exclude os-app --locked --no-fail-fast -- --skip zeitbudget:: 2>&1 | tee -a rust-tests.txt || status=$?
+          scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop --exclude os-app 2>&1 | tee -a rust-tests.txt || status=$?
+          df -h / | tail -n 1
           if [[ "$status" -ne 0 ]]; then
             # Das Ende der Ausgabe nennt nur das rote Testprogramm; hier stehen die roten Tests samt ihrer Ausgabe.
             echo "::group::Rote Tests (Auszug aus rust-tests.txt)"

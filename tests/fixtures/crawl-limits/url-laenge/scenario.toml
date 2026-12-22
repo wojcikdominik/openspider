@@ -1,0 +1,18 @@
+# Szenario crawl-limits/url-laenge (CRAWL-073, CRAWL-154): mit „Max. URL-Länge“ 50 scheitert /lang-xxx… (intern)
+# und http://other.test/lang-xxx… (extern); /kurz wird abgerufen.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"/kurz\">/kurz</a><a href=\"/lang-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\">/lang-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</a><a href=\"http://other.test/lang-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\">http://other.test/lang-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</a></body></html>"
+
+[[route]]
+path = "/kurz"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Kurz</title></head><body><h1>Kurz</h1></body></html>"
+
+[[route]]
+path = "/lang-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Lang</title></head><body><h1>Lang</h1></body></html>"
+

@@ -149,6 +149,23 @@ pub fn key_allowed_for(package: &str, key: &ExtKey) -> bool {
 
 /// URL-Flag für respektbedingt verborgene Seiten (CRAWL-091/092).
 pub const FLAG_RESPECT_HIDDEN: &str = "respect_hidden";
+/// URL-Flag einer URL, die eine URL-Grenze nicht aufgenommen hat (Grund `url_limit`, CRAWL-154): Wert
+/// [`URL_LIMIT_FOLDER_DEPTH`], [`URL_LIMIT_QUERY_PARAMS`] oder [`URL_LIMIT_URL_LENGTH`] – die Grenze, an der sie
+/// scheiterte (CRAWL-069, CRAWL-070, CRAWL-073).
+pub const FLAG_URL_LIMIT: &str = "url_limit";
+/// Wert von [`FLAG_URL_LIMIT`]: Ordnertiefe (CRAWL-069).
+pub const URL_LIMIT_FOLDER_DEPTH: &str = "folder_depth";
+/// Wert von [`FLAG_URL_LIMIT`]: Zahl der Query-Parameter (CRAWL-070).
+pub const URL_LIMIT_QUERY_PARAMS: &str = "query_params";
+/// Wert von [`FLAG_URL_LIMIT`]: URL-Länge (CRAWL-073).
+pub const URL_LIMIT_URL_LENGTH: &str = "url_length";
+/// URL-Flag einer abgerufenen URL, deren Body an „Max. Seitengröße“ abgeschnitten wurde (CRAWL-075, CRAWL-154). Der
+/// Writer pflegt es aus dem Zusatzfakt `crawl.truncated`, damit das Manifest die seltenen Fälle über den Index von
+/// `url_flags` findet.
+pub const FLAG_BODY_TRUNCATED: &str = "body_truncated";
+/// URL-Flag einer Seite, bei der „Max. Links pro URL“ Verweise verworfen hat (CRAWL-074, CRAWL-154); gepflegt aus
+/// `crawl.links_truncated` wie [`FLAG_BODY_TRUNCATED`].
+pub const FLAG_LINKS_CAPPED: &str = "links_capped";
 /// Abrufbezogene Namensräume werden beim Neuabruf ersetzt; Analyse/API-Fakten bleiben erhalten.
 pub fn is_fetch_scoped(namespace: &str) -> bool {
     matches!(

@@ -11,3 +11,16 @@ Nur aus der Spec abgeleitet (05 UI-004, Nachtrag 29.11.2026, K4-89; 08 AI-121, A
   Profil mit `ai.enabled = true` und dem Segment `Alle`. `current` hat eine Seite mehr (`neu.html`). Erzeugt mit
   `cargo test -p os-app --test acceptance_f02b_app -- --ignored regenerate_fixture_crawls`. Tests arbeiten nur
   auf Kopien.
+* Nachtrag S2 (14.12.2026, 06 OUT-276): Beide Crawl-Dateien sind von Schema 6 auf 7 migriert – nur die Schritte der
+  Migration beim Öffnen (`0007_read_views.sql`, `PRAGMA user_version = 7`, `crawl_meta.schema_version = 7`), sonst
+  unverändert. Grund: MCP und Nur-Lesen öffnen eine Datei einer älteren Schemaversion nicht (`MigrationRequired`).
+* Nachtrag S1d (14.12.2026, 06 OUT-275): Beide Crawl-Dateien sind von Schema 7 auf 8 migriert, ebenso
+  `tests/fixtures/ai/log/e2e/log.ospider`, `tests/fixtures/ai/suggest/e2e/suggest.ospider` und
+  `tests/fixtures/ai/v01-acceptance/e2e/v01-states.ospider` – durch Öffnen mit dem im Worktree gebauten
+  `openspider --load-crawl <datei>` (Migration beim Öffnen: `0008_private_targets.sql`, `PRAGMA user_version = 8`,
+  `crawl_meta.schema_version = 8`), sonst unverändert (Vergleich per `iterdump`). Die Schlüssel `private_targets` und
+  `private_targets_exceptions` fehlen wie in jeder migrierten Datei (Manifest `NULL`).
+* Nachtrag S3 (14.12.2026, 01 CRAWL-154): Dieselben fünf Crawl-Dateien sind von Schema 8 auf 9 migriert – durch Öffnen
+  mit dem im Worktree gebauten `openspider --load-crawl <datei>` (Migration beim Öffnen: `0009_restrictions.sql`,
+  `PRAGMA user_version = 9`, `crawl_meta.schema_version = 9`), sonst unverändert (Vergleich per `iterdump`: nur
+  `schema_version` und `q_manifest`). Die Abweisungszähler fehlen wie in jeder migrierten Datei (Manifest `NULL`).

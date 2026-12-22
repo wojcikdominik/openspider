@@ -86,13 +86,9 @@ impl Access {
         let mut config = config;
         preview.restrict(&mut config);
         let mut deps = control::deps(app);
-        if config.rendering.mode != os_model::RenderingMode::Text {
-            deps.renderer = Some(
-                os_mcp::render_guard::launch(&config, policy.clone())
-                    .await
-                    .map_err(err)?,
-            );
-        }
+        // AGENT-020, OUT-275: the engine's rendering session starts Chromium behind the gateway of the fetcher's
+        // guard; before the crawl only the availability of Chromium is checked.
+        os_mcp::render_guard::check_browser(&config).map_err(err)?;
         let runtime = app.handle();
         if let Some(s) = resume {
             control::ensure_idle(app, &s).await.map_err(cmd_err)?;
@@ -195,33 +191,14 @@ fn heap<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F
     Box::pin(make())
 }
 
-/// The MCP fetcher with the connection-time target policy.
+/// The MCP fetcher with the connection-time target policy: the app's one protected fetcher, shared with the
+/// interface (06 OUT-275, Klärung 7).
 fn protected_fetcher(
     app: &App,
     config: &CrawlConfig,
     policy: &DomainPolicy,
 ) -> Result<Arc<ProtectedFetcher>, SessionError> {
-    let network = app.settings_snapshot().network;
-    let mut fetch_config = os_fetch::FetchConfig::from_crawl_config(
-        config,
-        app.config().secrets.as_ref(),
-        app.config().clock.clone(),
-    )
-    .map_err(err)?
-    .with_network(&network);
-    fetch_config.proxy_password = app
-        .config()
-        .secrets
-        .try_get(os_fetch::net::PROXY_PASSWORD)
-        .map_err(err)?;
-    Ok(Arc::new(
-        ProtectedFetcher::new(
-            fetch_config,
-            policy.clone(),
-            policy.allows_private_targets(),
-        )
-        .map_err(err)?,
-    ))
+    session::protection::protected_fetcher(app, config, policy).map_err(err)
 }
 impl SessionAccess for Access {
     fn current_config(&self) -> Option<CrawlConfig> {
@@ -329,12 +306,14 @@ impl SessionAccess for Access {
             .find(|s| s.key.0 == id)
             .ok_or_else(|| SessionError::NotFound(id.into()))?;
         // CRAWL-128, AGENT-020: a stopped crawl is final; same notice as the CLI and the engine.
-        let stopped = app
+        // OUT-275 (Klärung 7): a crawl begun with `block` resumes protected, whatever `allow_private_targets` says.
+        let (meta, protected) = app
             .handle()
-            .block_on(app.read_pool().run(s.key.clone(), |f, _| f.meta()))
-            .map_err(cmd_err)?
-            .end_reason
-            == Some(os_model::EndReason::Stopped);
+            .block_on(app.read_pool().run(s.key.clone(), |f, _| {
+                Ok((f.meta()?, f.started_protected()?))
+            }))
+            .map_err(cmd_err)?;
+        let stopped = meta.end_reason == Some(os_model::EndReason::Stopped);
         if stopped {
             return Err(SessionError::Invalid(format!(
                 "Crawl {id} cannot be resumed: {} (stopped crawls are final; start a new crawl)",
@@ -342,6 +321,11 @@ impl SessionAccess for Access {
             )));
         }
         let config = (*s.config).clone();
+        let policy = if protected {
+            policy.protecting_private_targets()
+        } else {
+            policy
+        };
         app.handle()
             .block_on(heap(|| Self::launch(&app, None, config, policy, Some(s))))
     }

@@ -77,17 +77,35 @@ pub(crate) fn clear_page_children(tx: &Connection, id: i64) -> Result<(), StoreE
     Ok(())
 }
 
-/// Schreibt den Quelltext einer Seite (`page_html`, CRAWL-063).
+/// Schreibt den Quelltext einer Seite (`page_html`, CRAWL-063): ein abgeschlossener zstd-Frame ohne Wörterbuch, der die
+/// Inhaltsgröße im Frame-Kopf nennt, dazu die unkomprimierte Länge und die Kürzung (`q_page_html`, 06 OUT-276).
 pub(crate) fn write_page_html(
     tx: &Connection,
     id: i64,
     html: &os_model::PageHtml,
 ) -> Result<(), StoreError> {
+    let body_bytes = i64::try_from(html.body.len())
+        .map_err(|_| StoreError::InvalidInput("HTML-Body zu groß".into()))?;
     tx.prepare_cached(
-        "INSERT OR REPLACE INTO page_html (url_id, encoding, body, compression) VALUES (?1, ?2, ?3, 'zstd')",
+        "INSERT OR REPLACE INTO page_html (url_id, encoding, body, compression, body_bytes, truncated) \
+         VALUES (?1, ?2, ?3, 'zstd', ?4, ?5)",
     )?
-    .execute(params![id, html.encoding, compress(&html.body)?])?;
+    .execute(params![
+        id,
+        html.encoding,
+        compress_frame(&html.body)?,
+        body_bytes,
+        i64::from(html.truncated)
+    ])?;
     Ok(())
+}
+
+/// Komprimiert den Quelltext als **einen** Standard-zstd-Frame mit Inhaltsgröße im Frame-Kopf (Einmal-Kompression mit
+/// bekannter Länge; ohne Wörterbuch, ohne Prüfsumme), Stufe 3 wie [`compress`]. Ein fremder Leser prüft seine Obergrenze
+/// damit schon vor dem Dekomprimieren (06 OUT-276).
+pub(crate) fn compress_frame(bytes: &[u8]) -> Result<Vec<u8>, StoreError> {
+    zstd::bulk::compress(bytes, 3)
+        .map_err(|e| StoreError::InvalidInput(format!("HTML-Kompression: {e}")))
 }
 
 /// Sortierte, doppelfreie URL-Kennungen.
@@ -136,6 +154,10 @@ fn write_ext(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreE
     }
     let mut existing = tx.prepare_cached("SELECT d.key_id, k.key FROM url_ext_data d JOIN ext_keys k ON k.id=d.key_id WHERE d.url_id=?1")?;
     let mut delete = tx.prepare_cached("DELETE FROM url_ext_data WHERE url_id=?1 AND key_id=?2")?;
+    let mut flag = tx.prepare_cached(
+        "INSERT OR IGNORE INTO url_flags (url_id, flag, value) VALUES (?1, ?2, NULL)",
+    )?;
+    let mut unflag = tx.prepare_cached("DELETE FROM url_flags WHERE url_id = ?1 AND flag = ?2")?;
     for page in batch.pages.iter().filter(|p| p.replace) {
         let id = page.url_id.0;
         let rows =
@@ -149,6 +171,9 @@ fn write_ext(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreE
                     .is_some_and(|keys| keys.contains(key.as_str()))
             {
                 delete.execute(params![id, key_id])?;
+                if let Some(name) = fact_flag(&key) {
+                    unflag.execute(params![id, name])?;
+                }
             }
         }
     }
@@ -197,8 +222,25 @@ fn write_ext(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreE
         } else {
             clear_text.execute(params![id, e.key.as_str()])?;
         }
+        if let Some(name) = fact_flag(e.key.as_str()) {
+            if matches!(e.value, ModelValue::Bool(true)) {
+                flag.execute(params![id, name])?;
+            } else {
+                unflag.execute(params![id, name])?;
+            }
+        }
     }
     Ok(())
+}
+
+/// URL-Flag, das ein Zusatzfakt spiegelt (CRAWL-154): abgeschnittener Body und gekappte Links. Die Manifest-Zähler finden
+/// die seltenen wahren Fälle so über den Index von `url_flags`, statt alle Zusatzfakten zu durchsuchen.
+fn fact_flag(key: &str) -> Option<&'static str> {
+    match key {
+        "crawl.truncated" => Some(os_model::ext::FLAG_BODY_TRUNCATED),
+        "crawl.links_truncated" => Some(os_model::ext::FLAG_LINKS_CAPPED),
+        _ => None,
+    }
 }
 
 fn write_structured_data(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreError> {

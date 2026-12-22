@@ -266,6 +266,9 @@ pub struct PageHtml {
     pub encoding: Option<String>,
     /// Der Quelltext (dekomprimiert, nicht umkodiert).
     pub body: Vec<u8>,
+    /// `true`, wenn der Body an der Grenze „Max. Seitengröße“ (CRAWL-075) abgeschnitten wurde (`q_page_html.truncated`,
+    /// 06 OUT-276).
+    pub truncated: bool,
 }
 
 /// Eine Linkzeile.

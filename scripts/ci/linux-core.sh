@@ -12,8 +12,9 @@
 #   disk      freier Speicher auf den Laufwerken von Zielordner und TMPDIR; unter LINUX_CORE_MIN_FREE_GIB (Standard 4)
 #             bricht der Schritt mit klarer Meldung ab (CRAWL-124: die Engine pausiert Crawls unter 1 GiB)
 #   test      cargo test --workspace --exclude openspider-desktop --locked, ohne D-Bus/Secret Service,
-#             mit der Skip-Liste scripts/ci/linux-core-skips.txt (Ziel: leer); prüft nach dem Kompilieren `disk`;
-#             die Zeitbudget-Tests (Modul `zeitbudget`) laufen danach seriell über scripts/ci/zeitbudget.sh
+#             mit der Skip-Liste scripts/ci/linux-core-skips.txt (Ziel: leer), in zwei Teilen (erst os-app, dann der
+#             Rest; dazwischen werden die Testprogramme gelöscht); prüft je Teil nach dem Kompilieren `disk`;
+#             die Zeitbudget-Tests (Modul `zeitbudget`) laufen je Teil danach seriell über scripts/ci/zeitbudget.sh
 #   release   cargo build --release -p os-cli --locked; Binärdatei nach target/linux-core/openspider
 #   golden    os-cli-Test tests/linux_server.rs gegen die Release-Binärdatei (Crawl von out-basic-site, Golden
 #             Internal:All, MCP-STDIO, Fehler statt Hänger bei fehlendem Geheimnis)
@@ -180,21 +181,50 @@ step_disk() {
 warnt (< 2 GiB) bzw. pausiert (< 1 GiB) der Ressourcenschutz der Engine die Crawls der Tests (CRAWL-124)."
 }
 
-step_test() {
-  log "cargo test (ohne openspider-desktop), OPENSPIDER_SECRET_STORE=$OPENSPIDER_SECRET_STORE, ohne D-Bus"
-  [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] || die "DBUS_SESSION_BUS_ADDRESS darf im Testlauf nicht gesetzt sein"
-  load_skips
+# Ein Teil des Testlaufs: kompilieren, Plattenplatz prüfen, Hauptlauf, danach die Zeitbudget-Spur seriell.
+# Argumente: die Paketauswahl für cargo (dieselbe für alle drei Aufrufe, damit nichts doppelt gebaut wird).
+run_test_part() {
   # Kompilieren getrennt vom Lauf: Laufzeit der reinen Testausführung bleibt sichtbar (Dauer hängt am Cache).
-  cargo test --workspace --exclude openspider-desktop --locked --no-run
+  cargo test "$@" --locked --no-run
   step_disk
   # Zeitbudget-Spur (fix-budget-lane): Budget-Tests nicht im parallelen Hauptlauf, sondern danach seriell; beide Läufe
   # werden ausgeführt, ein Fehlschlag im ersten verdeckt den zweiten nicht.
   local status=0
-  cargo test --workspace --exclude openspider-desktop --locked --no-fail-fast -- --skip zeitbudget:: \
-    ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} || status=$?
+  cargo test "$@" --locked --no-fail-fast -- --skip zeitbudget:: ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} || status=$?
   log "Zeitbudget-Spur (seriell, ohne parallele Last)"
-  scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop -- ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} || status=$?
+  scripts/ci/zeitbudget.sh "$@" -- ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} || status=$?
   return "$status"
+}
+
+# Löscht die Testprogramme (ausführbare Dateien in deps); Bibliotheken und Proc-Makros bleiben.
+drop_test_binaries() {
+  log "Testprogramme löschen (Plattenplatz)"
+  find "$CARGO_TARGET/debug/deps" -maxdepth 1 -type f -perm -u+x ! -name '*.so' ! -name '*.dylib' -delete || true
+  df -h "$CARGO_TARGET" | tail -n 1
+}
+
+step_test() {
+  log "cargo test (ohne openspider-desktop), OPENSPIDER_SECRET_STORE=$OPENSPIDER_SECRET_STORE, ohne D-Bus"
+  [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] || die "DBUS_SESSION_BUS_ADDRESS darf im Testlauf nicht gesetzt sein"
+  load_skips
+  # 15.12.2026: Die rund 1 000 Testprogramme des Workspace belegen ohne Debuginfo 118 GiB; auf int/server-2 blieben vor
+  # dem Testlauf 0,8 GiB frei (Lauf 49402393063, auf main zuvor 5,9 GiB). Wie im Job `spec-coverage` (ci.yml) laufen die
+  # Tests deshalb in zwei Teilen: erst os-app, dann der Rest; dazwischen werden die Testprogramme gelöscht. Umfang und
+  # Erwartungen der Tests sind unverändert, die Mindestgrenze aus `disk` gilt für jeden Teil (K2-63).
+  # Jeder Teil in eigener Subshell mit `set -e` (wie in `timed`): in einer `||`-Liste wäre errexit abgeschaltet und ein
+  # Fehler beim Kompilieren bliebe unbemerkt. Der zweite Teil läuft auch nach einem roten ersten.
+  local first=0 second=0
+  set +e
+  ( set -e; run_test_part -p os-app )
+  first=$?
+  set -e
+  drop_test_binaries
+  set +e
+  ( set -e; run_test_part --workspace --exclude openspider-desktop --exclude os-app )
+  second=$?
+  set -e
+  [ "$first" -eq 0 ] || return "$first"
+  return "$second"
 }
 
 step_release() {

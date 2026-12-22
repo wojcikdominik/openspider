@@ -1,0 +1,13 @@
+# Szenario crawl-limits/parameter (CRAWL-070, CRAWL-154): mit „Max. Query-Parameter“ 1 scheitern
+# /q?a=1&b=2 und /q?a=1&b=2&c=3 (intern) sowie http://other.test/q?a=1&b=2 (extern).
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"/q?a=1\">/q?a=1</a><a href=\"/q?a=1&amp;b=2\">/q?a=1&amp;b=2</a><a href=\"/q?a=1&amp;b=2&amp;c=3\">/q?a=1&amp;b=2&amp;c=3</a><a href=\"http://other.test/q?a=1&amp;b=2\">http://other.test/q?a=1&amp;b=2</a></body></html>"
+
+[[route]]
+path = "/q"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Q</title></head><body><h1>Q</h1></body></html>"
+

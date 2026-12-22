@@ -40,6 +40,8 @@ What makes it different: **AI agents are first-class users.** A built-in MCP ser
 
 ## What's new
 
+**1.1.1** (13 December 2026): fixes for problems reported right after 1.1.0 – outdated numbers in "Overview" and the sidebar during a running crawl, the notice when a server throttles the crawl, several points in the sidebar and the table, the page type of homepages and the message after an export.
+
 **1.1.0** (9 December 2026): the AI core – connect your own account for Anthropic, OpenAI or OpenRouter, or a local Ollama server. AI questions classify the pages of a crawl, AI suggestions propose titles and meta descriptions for review, and the new "AI Search" tab checks AI crawler access in robots.txt and your llms.txt. Nothing is sent to a provider without your consent, and a hard budget per crawl limits the cost.
 
 Full list: [openspider.de/en/changelog](https://openspider.de/en/changelog/) · [GitHub Releases](https://github.com/wojcikdominik/openspider/releases)
@@ -131,7 +133,7 @@ Linux x86_64 with glibc supports the core and CLI only; Linux desktop,
 Check a download against `SHA256SUMS` before opening it (commands on the [download page](https://openspider.de/en/download/#sha256)).
 The macOS app is signed and notarized; on first launch Gatekeeper asks once, and Windows SmartScreen may warn while the
 signing certificate is new (see the user guide for what to check).
-Version 1.1.0 was released on 9 December 2026; installations of 1.0.x receive it as a normal update.
+Version 1.1.1 was released on 13 December 2026; installations of 1.0.x and 1.1.0 receive it as a normal update.
 
 **Packages.** The Homebrew tap `wojcikdominik/homebrew-openspider` provides the cask `openspider` for macOS.
 Homebrew loads casks from third-party taps only after you trust the tap explicitly:

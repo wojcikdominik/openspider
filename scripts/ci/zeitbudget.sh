@@ -10,6 +10,12 @@
 #                 scripts/ci/zeitbudget.sh --workspace --exclude os-app
 #                 scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop -- --skip <name>
 #   --list        statt auszuführen nur die cargo-Argumente ausgeben
+#   --nur-ziele "<cargo-Zielauswahl>"
+#                 nur Budget-Ziele, die auch in dieser Zielauswahl stehen (`--test <ziel>` bzw. `--lib`; andere Angaben wie
+#                 `--bins` werden ignoriert). Für die os-app-Hälften unter macOS (21.12.2026): nach dem Löschen der
+#                 Testprogramme der einen Hälfte darf die Spur der anderen nichts neu bauen, z. B.
+#                 scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$(scripts/ci/os-app-haelften.sh --cargo-args A)"
+#                 Die Namen gelten für alle ausgewählten Pakete. Ohne die Option ist die Auswahl unverändert.
 #
 # Dieselbe Paketauswahl wie im Hauptlauf hält die Feature-Auflösung gleich: cargo baut nichts neu, die Testprogramme aus dem
 # vorangehenden `--no-run` werden wiederverwendet. Ausgewählt werden die Ziele per `--test <datei>` bzw. `--lib`; Doctests laufen
@@ -22,6 +28,8 @@ cd "$ROOT"
 
 workspace=0
 list=0
+only=""
+only_set=0
 includes=()
 excludes=()
 extra=()
@@ -31,6 +39,8 @@ while [ $# -gt 0 ]; do
     --exclude) shift; excludes+=("$1") ;;
     -p | --package) shift; includes+=("$1") ;;
     --list) list=1 ;;
+    --nur-ziele) shift; [ $# -gt 0 ] || { printf '::error::zeitbudget.sh: --nur-ziele ohne Zielauswahl\n' >&2; exit 2; }
+                 only=" $(printf '%s' "$1" | tr -s '[:space:]' ' ') "; only_set=1 ;;
     --) shift; extra=("$@"); break ;;
     *) printf '::error::zeitbudget.sh: unbekanntes Argument %s\n' "$1" >&2; exit 2 ;;
   esac
@@ -83,6 +93,20 @@ while IFS= read -r file; do
 done < <(grep -rlE '^[[:space:]]*mod zeitbudget[[:space:]]*\{' crates apps/desktop/src-tauri --include='*.rs' | LC_ALL=C sort)
 
 if [ "$lib" -eq 1 ]; then targets+=(--lib); fi
+if [ "$only_set" -eq 1 ]; then
+  kept=()
+  i=0
+  while [ "$i" -lt ${#targets[@]} ]; do
+    case "${targets[$i]}" in
+      --test) t="${targets[$((i + 1))]}"
+              case "$only" in *" --test $t "*) kept+=(--test "$t") ;; esac
+              i=$((i + 2)) ;;
+      *) case "$only" in *" ${targets[$i]} "*) kept+=("${targets[$i]}") ;; esac
+         i=$((i + 1)) ;;
+    esac
+  done
+  targets=(${kept[@]+"${kept[@]}"})
+fi
 if [ ${#targets[@]} -eq 0 ]; then
   echo "Zeitbudget-Spur: keine Budget-Tests in dieser Paketauswahl"
   exit 0

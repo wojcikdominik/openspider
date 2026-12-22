@@ -440,13 +440,25 @@ impl CrawlFile {
         init: &CrawlInit,
         profile: StorageProfile,
     ) -> Result<Self, StoreError> {
+        Self::create_with_protection(path, init, profile, crate::meta::RunProtection::default())
+    }
+
+    /// Wie [`CrawlFile::create`], dazu der Zielschutz des ersten Laufs (06 OUT-275): `private_targets` und
+    /// `private_targets_exceptions` stehen damit schon in derselben Transaktion wie Kennung und Konfiguration. Ohne
+    /// Angabe ([`CrawlFile::create`]) gilt `allow`/`0`.
+    pub fn create_with_protection(
+        path: &Path,
+        init: &CrawlInit,
+        profile: StorageProfile,
+        protection: crate::meta::RunProtection,
+    ) -> Result<Self, StoreError> {
         if path.exists() {
             return Err(StoreError::AlreadyExists(path.to_path_buf()));
         }
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent).map_err(|e| StoreError::io(parent, e))?;
         }
-        match Self::create_inner(path, init, profile) {
+        match Self::create_inner(path, init, profile, protection) {
             Ok(f) => Ok(f),
             Err(e) => {
                 // Keine halb angelegte Datei zurücklassen.
@@ -464,6 +476,7 @@ impl CrawlFile {
         path: &Path,
         init: &CrawlInit,
         profile: StorageProfile,
+        protection: crate::meta::RunProtection,
     ) -> Result<Self, StoreError> {
         let mut conn = open_sqlite(
             path,
@@ -513,6 +526,10 @@ impl CrawlFile {
             for (k, v) in rows {
                 put.execute([k, v.as_str()])?;
             }
+            // Zielschutz des ersten Laufs (06 OUT-275, Schema v8).
+            for (k, v) in protection.meta() {
+                put.execute([k.as_str(), v.as_str()])?;
+            }
         }
         let osconfig = init.config.to_toml_string()?;
         tx.execute(
@@ -520,6 +537,7 @@ impl CrawlFile {
             [&osconfig, &init.created_at.to_db()],
         )?;
         crate::meta::stamp_config(&tx, &osconfig)?;
+        crate::meta::stamp_store_flags(&tx, &init.config)?;
         tx.commit()?;
         // Kennung und Schema stehen damit auch ohne WAL-Datei im Dateikopf (z. B. nach einem Absturz).
         conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
@@ -788,6 +806,7 @@ impl CrawlFile {
             [&osconfig, &clock.now().to_db()],
         )?;
         crate::meta::stamp_config(&self.conn, &osconfig)?;
+        crate::meta::stamp_store_flags(&self.conn, c)?;
         Ok(())
     }
 }

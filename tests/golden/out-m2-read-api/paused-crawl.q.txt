@@ -1,24 +1,47 @@
 ## q_manifest
 key|value
 analysis_state|pending
+blocked_private_target|<CRAWL-154>
+blocked_robots|<CRAWL-154>
+blocked_robots_unreachable|<CRAWL-154>
 completeness|paused
 config_sha256|<SHA256>
 crawl_id|<ID>
+discarded_depth_limit|<CRAWL-154>
+discarded_folder_depth|<CRAWL-154>
+discarded_pattern_cap|<CRAWL-154>
+discarded_query_params|<CRAWL-154>
+discarded_redirect_limit|<CRAWL-154>
+discarded_session_guard|<CRAWL-154>
+discarded_trap_guard|<CRAWL-154>
+discarded_url_length|<CRAWL-154>
 end_reason|NULL
 ended_at|NULL
 format|ospider
+hosts_given_up|NULL
+html_stored|0
 last_writer_version|<VERSION>
 list_source|NULL
 manifest_version|1
 mode|spider
 name|Pausierter Crawl
 openspider_version|<VERSION>
+pages_links_capped|<CRAWL-154>
+pages_truncated|<CRAWL-154>
+private_targets|allow
+private_targets_exceptions|0
 project|Projekt
+queue_remaining|<CRAWL-154>
 read_api_version|1
-schema_version|6
+response_headers_stored|0
+restricted|<CRAWL-154>
+schema_version|9
 start_url|https://site.test/
+start_url_status|NULL
+start_url_status_code|NULL
 started_at|<TS>
 state|Paused
+trap_patterns|<CRAWL-154>
 urls_crawled|25
 urls_total|42
 user_agent|Mozilla/5.0 (compatible; OpenSpider/<VERSION>; +https://openspider.de)
@@ -214,3 +237,15 @@ q_columns|view|TEXT|Name der Sicht.
 q_columns|column|TEXT|Name der Spalte.
 q_columns|type|TEXT|Typ der Spalte: INTEGER, REAL oder TEXT.
 q_columns|description|TEXT|Bedeutung der Spalte in einem Satz.
+q_page_html|url_id|INTEGER|url_id der URL wie in q_urls.
+q_page_html|address|TEXT|Adresse der URL wie in q_urls.
+q_page_html|encoding|TEXT|Zeichensatz, mit dem OpenSpider die Seite gelesen hat (WHATWG-Name, z. B. UTF-8, windows-1252); nur ein Vergleichswert.
+q_page_html|compression|TEXT|Kompression von body: zstd (ein abgeschlossener Standard-zstd-Frame ohne Wörterbuch) oder none.
+q_page_html|body_bytes|INTEGER|Länge des unkomprimierten Bodys in Byte; NULL für Quelltexte einer älteren Version.
+q_page_html|truncated|INTEGER|1 = der Body wurde an der Grenze Max. Seitengröße abgeschnitten, 0 = vollständig; NULL für ältere Zeilen.
+q_page_html|body|BLOB|Response-Body nach Aufheben der Transportkodierung (roher Quelltext), komprimiert wie in compression angegeben.
+q_response_headers|url_id|INTEGER|url_id der URL, die den Header geliefert hat.
+q_response_headers|address|TEXT|Adresse der URL wie in q_urls.
+q_response_headers|position|INTEGER|Position je URL, eindeutig und aufsteigend, mit möglichen Lücken; festgelegt nur zwischen Zeilen gleichen Namens.
+q_response_headers|name|TEXT|Name des Antwort-Headers in Kleinbuchstaben.
+q_response_headers|value|TEXT|Wert als UTF-8-Text; geheime Header stehen als <redacted>, set-cookie und set-cookie2 fehlen.

@@ -3,7 +3,7 @@ use crate::{
     dto::*,
     registry::{CmdResult, CommandMeta, Registry},
     runtime::error::{internal, parse_args, to_json},
-    session::{self, control, SessionService},
+    session::{self, control, protection::Continuation, SessionService},
     App, CallCtx, CmdError,
 };
 use futures_util::future::BoxFuture;
@@ -204,6 +204,13 @@ fn mutate<'a>(
         // rejected before anything is changed; the operation below works on exactly this session.
         ensure_selection_crawl(a.crawl_id.as_deref(), &s.key.0)?;
         control::ensure_idle(app, &s).await?;
+        // OUT-275 (Klärung 7): „Neu crawlen“ ruft ab; ein mit `block` begonnener Crawl wird geschützt neu gecrawlt, einer mit
+        // Positivliste abgelehnt, bevor etwas geändert wird. „Entfernen“ ruft nichts ab und bleibt erlaubt.
+        let continuation = if remove {
+            None
+        } else {
+            Some(session::protection::continuation(app, &s).await?)
+        };
         let app = app.clone();
         let ops = app.ops().clone();
         to_json(&ops.spawn(
@@ -248,6 +255,15 @@ fn mutate<'a>(
                                         .map_err(control::engine_error)
                                 })
                                 .await?;
+                        } else if continuation == Some(Continuation::Protected) {
+                            os_engine::recrawl_urls(
+                                session::protection::ui_fetcher(&app, &s.config).await?,
+                                &s.path,
+                                &existing,
+                                control::deps(&app),
+                            )
+                            .await
+                            .map_err(control::engine_error)?;
                         } else {
                             os_engine::recrawl_urls(
                                 control::fetcher(&app, &s.config)?,

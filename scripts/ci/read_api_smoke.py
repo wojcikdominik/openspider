@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Beispielleser der stabilen Leseschnittstelle einer OpenSpider-Crawl-Datei (OUT-233, OUT-234).
+"""Beispielleser der stabilen Leseschnittstelle einer OpenSpider-Crawl-Datei (OUT-233, OUT-234, OUT-276).
 
-Der Leser benutzt nur die Python-Standardbibliothek (sqlite3, hashlib) und keinen OpenSpider-Code: Er öffnet die Datei
+Der Leser benutzt die Python-Standardbibliothek (sqlite3, hashlib) und keinen OpenSpider-Code: Er öffnet die Datei
 mit `mode=ro` (bei schreibgeschütztem Verzeichnis mit `immutable=1`), prüft `format` und `read_api_version` im Manifest,
 liest alle `q_`-Sichten, filtert und sortiert auf jeder Spalte und gleicht `config_sha256` mit einer eigenen SHA-256-
 Berechnung über `q_config.osconfig` ab.
 
-Aufruf:  read_api_smoke.py <datei.ospider> [--immutable] [--repeat N] [--json]
+Lesesichten für Quelltext und Antwort-Header (OUT-276): Enthält `q_manifest` den Schlüssel `html_stored`, gibt es
+`q_page_html` und `q_response_headers`; fehlt er (ältere, nicht migrierte Datei), meldet der Leser das und liest den
+Rest. Für jeden `body` prüft er ohne zstd-Bibliothek den Frame-Kopf (Kennzahl, keine Wörterbuch-Kennung, Inhaltsgröße
+gleich `body_bytes`). Dekomprimiert wird mit `compression.zstd` (Python ab 3.14) oder dem Paket `zstandard`, je Zeile
+einzeln, ohne Wörterbuch, im Strom mit Obergrenze (`--max-body-bytes`); ohne zstd-Bibliothek entfällt nur dieser
+Schritt (mit `OPENSPIDER_REQUIRE_ZSTD` ist das ein Fehler).
+
+Aufruf:  read_api_smoke.py <datei.ospider> [--immutable] [--repeat N] [--json] [--expect-body ADRESSE=DATEI ...]
 
 Ausgang:  0 = alles gelesen, 1 = Prüfung fehlgeschlagen, 2 = Aufruf falsch, 3 = unbekannte Version der Leseschnittstelle.
 Mit `--repeat N` liest der Leser die Datei N-mal hintereinander (für den Lauf neben einem Crawl: kein Sperrfehler, der
@@ -16,6 +23,7 @@ Leser blockiert den Schreiber nicht).
 import argparse
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -24,6 +32,12 @@ from urllib.parse import quote
 
 SUPPORTED_READ_API_VERSION = "1"
 VIEWS = ["q_manifest", "q_config", "q_urls", "q_links", "q_sitemap_urls", "q_columns"]
+# OUT-276: vorhanden, wenn das Manifest den Schlüssel `html_stored` nennt.
+RAW_VIEWS = ["q_page_html", "q_response_headers"]
+# Typregel: INTEGER, REAL, TEXT; BLOB genau für diese eine Spalte.
+BLOB_COLUMN = ("q_page_html", "body")
+ZSTD_MAGIC = 0xFD2FB528
+DEFAULT_MAX_BODY_BYTES = 64 * 1024 * 1024
 MANIFEST_KEYS = [
     "format", "manifest_version", "read_api_version", "schema_version", "openspider_version", "last_writer_version",
     "writer_kind", "crawl_id", "name", "project", "mode", "start_url", "list_source", "started_at", "ended_at", "state",
@@ -69,12 +83,18 @@ def columns_of(conn: sqlite3.Connection, view: str) -> list:
     return [r["name"] for r in conn.execute(f"PRAGMA table_info({view})").fetchall()]
 
 
-def check_views(conn: sqlite3.Connection) -> dict:
+def type_allowed(view: str, col: str, sql_type: str) -> bool:
+    if (view, col) == BLOB_COLUMN:
+        return sql_type == "BLOB"
+    return sql_type in ("INTEGER", "REAL", "TEXT")
+
+
+def check_views(conn: sqlite3.Connection, views: list) -> dict:
     """Liest jede Sicht, filtert und sortiert auf jeder Spalte; prüft die Selbstbeschreibung `q_columns`."""
     described = {(r["view"], r["column"]): (r["type"], r["description"])
                  for r in conn.execute('SELECT "view", "column", type, description FROM q_columns').fetchall()}
     counts = {}
-    for view in VIEWS:
+    for view in views:
         cols = columns_of(conn, view)
         if not cols:
             raise CheckFailed(f"Sicht {view} fehlt")
@@ -84,7 +104,7 @@ def check_views(conn: sqlite3.Connection) -> dict:
             if info is None:
                 raise CheckFailed(f"q_columns beschreibt {view}.{col} nicht")
             sql_type, description = info
-            if sql_type not in ("INTEGER", "REAL", "TEXT") or not (description or "").strip():
+            if not type_allowed(view, col, sql_type) or not (description or "").strip():
                 raise CheckFailed(f"q_columns: {view}.{col} ohne Typ oder Beschreibung")
             q = f'"{col}"'
             # Sortieren (auf- und absteigend) und Filtern: reines Standard-SQLite, keine eigene Kollation nötig.
@@ -94,7 +114,7 @@ def check_views(conn: sqlite3.Connection) -> dict:
             if sql_type == "TEXT":
                 conn.execute(f"SELECT COUNT(*) FROM {view} WHERE {q} LIKE ?", ("%a%",)).fetchone()
     for (view, col) in described:
-        if view in VIEWS and col not in columns_of(conn, view):
+        if view in views and col not in columns_of(conn, view):
             raise CheckFailed(f"q_columns beschreibt eine Spalte, die es nicht gibt: {view}.{col}")
     return counts
 
@@ -110,24 +130,126 @@ def check_config_hash(conn: sqlite3.Connection, manifest: dict) -> None:
 
 
 def check_no_secrets(conn: sqlite3.Connection) -> None:
-    """Keine Zugangsdaten in den Sichtausgaben (Volltextsuche wie OUT-230)."""
+    """Keine Zugangsdaten in den Sichtausgaben (Volltextsuche wie OUT-230).
+
+    Nur über die Sichten mit OpenSpider-eigenen Werten: Quelltext und Header-Werte fremder Websites (OUT-276) dürfen
+    beliebigen Text enthalten."""
     needles = ["refresh_token", "access_token", "client_secret", "bearer ", "password =", "api_key =", "-----begin"]
     for view in VIEWS:
         for row in conn.execute(f"SELECT * FROM {view}"):
-            text = " ".join(str(v) for v in tuple(row) if v is not None).lower()
+            text = " ".join(str(v) for v in tuple(row) if isinstance(v, (str, int, float))).lower()
             for n in needles:
                 if n in text:
                     raise CheckFailed(f"{view}: enthält {n!r}")
 
 
-def read_once(path: Path, immutable: bool) -> dict:
+def zstd_library():
+    """`(Name, Funktion(frame, obergrenze) -> bytes)` der verfügbaren zstd-Bibliothek oder `None`."""
+    try:
+        from compression import zstd  # Python ab 3.14
+
+        def decode(frame: bytes, limit: int) -> bytes:
+            out = zstd.ZstdDecompressor().decompress(frame, max_length=limit + 1)
+            if len(out) > limit:
+                raise CheckFailed(f"Body größer als die Obergrenze {limit}")
+            return out
+        return "compression.zstd", decode
+    except ImportError:
+        pass
+    try:
+        import io
+        import zstandard
+
+        def decode(frame: bytes, limit: int) -> bytes:
+            with zstandard.ZstdDecompressor().stream_reader(io.BytesIO(frame)) as reader:
+                out = reader.read(limit + 1)
+            if len(out) > limit:
+                raise CheckFailed(f"Body größer als die Obergrenze {limit}")
+            return out
+        return "zstandard", decode
+    except ImportError:
+        return None
+
+
+def frame_header(frame: bytes):
+    """Prüft den Kopf eines zstd-Frames ohne Bibliothek (RFC 8878, 3.1.1); gibt die Inhaltsgröße oder `None` zurück."""
+    if len(frame) < 6 or int.from_bytes(frame[:4], "little") != ZSTD_MAGIC:
+        raise CheckFailed("body ist kein zstd-Frame")
+    fhd = frame[4]
+    if fhd & 0x03:
+        raise CheckFailed("zstd-Frame mit Wörterbuch-Kennung")
+    single_segment = bool(fhd & 0x20)
+    at = 5 + (0 if single_segment else 1)
+    size_len = {0: 1 if single_segment else 0, 1: 2, 2: 4, 3: 8}[fhd >> 6]
+    if size_len == 0:
+        return None
+    value = int.from_bytes(frame[at:at + size_len], "little")
+    return value + 256 if size_len == 2 else value
+
+
+def check_page_html(conn: sqlite3.Connection, max_body_bytes: int, expect: dict) -> dict:
+    """Prüft jede Zeile von `q_page_html`; dekomprimiert, wenn eine zstd-Bibliothek da ist."""
+    lib = zstd_library()
+    if lib is None and (expect or os.environ.get("OPENSPIDER_REQUIRE_ZSTD")):
+        raise CheckFailed("keine zstd-Bibliothek (compression.zstd ab Python 3.14 oder Paket zstandard)")
+    frames = decoded = 0
+    found = set()
+    for row in conn.execute(
+            "SELECT address, compression, body_bytes, truncated, body FROM q_page_html ORDER BY url_id"):
+        address, compression, body_bytes, body = row["address"], row["compression"], row["body_bytes"], row["body"]
+        if not isinstance(body, bytes):
+            raise CheckFailed(f"{address}: body ist kein BLOB")
+        if row["truncated"] not in (None, 0, 1):
+            raise CheckFailed(f"{address}: truncated = {row['truncated']!r}")
+        if body_bytes is not None and body_bytes > max_body_bytes:
+            continue  # Obergrenze schon vor dem Dekomprimieren geprüft
+        if compression == "none":
+            data = body
+        elif compression == "zstd":
+            size = frame_header(body)
+            frames += 1
+            if body_bytes is not None and size != body_bytes:
+                raise CheckFailed(f"{address}: Inhaltsgröße im Frame-Kopf {size}, body_bytes {body_bytes}")
+            if lib is None:
+                continue
+            data = lib[1](body, max_body_bytes)
+            decoded += 1
+        else:
+            raise CheckFailed(f"{address}: unbekannte Kompression {compression!r}")
+        if body_bytes is not None and len(data) != body_bytes:
+            raise CheckFailed(f"{address}: {len(data)} Byte dekomprimiert, body_bytes {body_bytes}")
+        if address in expect:
+            if data != expect[address]:
+                raise CheckFailed(f"{address}: Body weicht von der erwarteten Datei ab")
+            found.add(address)
+    missing = sorted(set(expect) - found)
+    if missing:
+        raise CheckFailed(f"kein Body für {missing}")
+    return {"zstd": lib[0] if lib else None, "frames": frames, "decoded": decoded}
+
+
+def check_response_headers(conn: sqlite3.Connection) -> None:
+    for row in conn.execute("SELECT address, name FROM q_response_headers"):
+        if row["name"] != row["name"].lower() or row["name"] in ("set-cookie", "set-cookie2"):
+            raise CheckFailed(f"{row['address']}: Header-Name {row['name']!r}")
+
+
+def read_once(path: Path, immutable: bool, max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
+              expect: dict = None) -> dict:
     conn = open_readonly(path, immutable)
     try:
         manifest = read_manifest(conn)
-        counts = check_views(conn)
+        raw_views = "html_stored" in manifest
+        counts = check_views(conn, VIEWS + (RAW_VIEWS if raw_views else []))
         check_config_hash(conn, manifest)
         check_no_secrets(conn)
-        return {"manifest": manifest, "rows": counts}
+        result = {"manifest": manifest, "rows": counts, "raw_views": raw_views}
+        if raw_views:
+            result["page_html"] = check_page_html(conn, max_body_bytes, expect or {})
+            check_response_headers(conn)
+        elif expect:
+            raise CheckFailed("q_page_html fehlt (Datei einer älteren Version, Manifest ohne html_stored)")
+        return result
     finally:
         conn.close()
 
@@ -139,6 +261,10 @@ def main(argv: list) -> int:
     ap.add_argument("--repeat", type=int, default=1, help="so oft hintereinander lesen (Lauf neben einem Crawl)")
     ap.add_argument("--pause-ms", type=int, default=50, help="Pause zwischen zwei Durchläufen")
     ap.add_argument("--json", action="store_true", help="Ergebnis als JSON ausgeben")
+    ap.add_argument("--max-body-bytes", type=int, default=DEFAULT_MAX_BODY_BYTES,
+                    help="Obergrenze für einen dekomprimierten Quelltext")
+    ap.add_argument("--expect-body", action="append", default=[], metavar="ADRESSE=DATEI",
+                    help="dekomprimierten Quelltext der Adresse mit der Datei vergleichen")
     try:
         args = ap.parse_args(argv)
     except SystemExit:
@@ -146,10 +272,17 @@ def main(argv: list) -> int:
     if not args.file.is_file():
         print(f"Datei nicht gefunden: {args.file}", file=sys.stderr)
         return 2
+    expect = {}
+    for item in args.expect_body:
+        address, sep, name = item.partition("=")
+        if not sep or not Path(name).is_file():
+            print(f"--expect-body ADRESSE=DATEI erwartet: {item}", file=sys.stderr)
+            return 2
+        expect[address] = Path(name).read_bytes()
     result = None
     try:
         for i in range(max(1, args.repeat)):
-            result = read_once(args.file, args.immutable)
+            result = read_once(args.file, args.immutable, args.max_body_bytes, expect)
             if i + 1 < args.repeat:
                 time.sleep(args.pause_ms / 1000.0)
     except UnknownReadApiVersion as e:
@@ -165,6 +298,11 @@ def main(argv: list) -> int:
         rows = ", ".join(f"{v}={n}" for v, n in result["rows"].items())
         print(f"ok: {args.file.name} (schema {m['schema_version']}, read_api {m['read_api_version']}, "
               f"{m['completeness']}, urls {m['urls_total']}); {rows}")
+        if not result["raw_views"]:
+            print("hinweis: q_page_html und q_response_headers fehlen (Manifest ohne html_stored, ältere Datei)")
+        else:
+            p = result["page_html"]
+            print(f"page_html: {p['frames']} Frames geprüft, {p['decoded']} dekomprimiert (zstd: {p['zstd'] or 'keine'})")
     return 0
 
 
