@@ -28,8 +28,10 @@ function endpointOf(view: SettingsView, provider: string): ProviderEndpointDto {
   };
 }
 
-async function patchEndpoint(view: SettingsView, provider: string, change: Partial<ProviderEndpointDto>) {
+/** Speichert Vorgaben eines Anbieters; `false`, wenn der Kern sie abgelehnt hat oder nicht schreiben konnte. */
+async function patchEndpoint(view: SettingsView, provider: string, change: Partial<ProviderEndpointDto>): Promise<boolean> {
   await usePrefs.getState().patch({ aiApp: { providerEndpoints: { [provider]: { ...endpointOf(view, provider), ...change } } } });
+  return usePrefs.getState().error === null;
 }
 
 function Threshold({ view, reload }: { view: SettingsView; reload: () => void }) {
@@ -118,7 +120,7 @@ function AdvancedProvider({ view, row, reload }: { view: SettingsView; row: Adva
       return;
     }
     setError(null);
-    await patchEndpoint(view, row.provider, { concurrentRequests: n });
+    if (!(await patchEndpoint(view, row.provider, { concurrentRequests: n }))) return setError(t("u14-save-error"));
     reload();
   };
   return (
