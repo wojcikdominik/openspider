@@ -255,7 +255,7 @@ fn percent_decode(text: &[u8], out: &mut Vec<u8>) {
 }
 
 /// Base64-Zeichen von `value`, wenn davor `offset` fremde Bytes einer 3-Byte-Gruppe stehen: nur die Zeichen, die allein von
-/// `value` abhängen.
+/// `value` abhängen. An beiden Rändern bleiben dabei höchstens vier Bits des Werts ungeprüft.
 fn base64_core(value: &[u8], offset: usize) -> Vec<u8> {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let byte = |i: usize| -> u16 {
@@ -324,7 +324,8 @@ mod tests {
         ] {
             assert_eq!(scan(&n, text.as_bytes()), [0], "{text}");
         }
-        assert!(scan(&n, b"b3BlbiBzZXNhbWE=").is_empty());
+        // „open tesame“
+        assert!(scan(&n, b"b3BlbiB0ZXNhbWU=").is_empty());
     }
 
     // spec: CLOUD-011
