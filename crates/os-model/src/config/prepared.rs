@@ -550,7 +550,7 @@ impl DataForSeoConfig {
                 "muss \"previous\", \"none\" oder eine Crawl-Kennung sein",
             );
         }
-        if self.serp.depth % 10 != 0 {
+        if !self.serp.depth.is_multiple_of(10) {
             bad(
                 "dataforseo.serp.depth".into(),
                 "muss ein Vielfaches von 10 sein",
