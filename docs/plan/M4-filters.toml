@@ -118,6 +118,24 @@ kind = "live"
 id = "Structured Data Only Via JavaScript"
 kind = "live"
 
+# Embedding-Analysen (04 INTEG-181, INTEG-182); freigeschaltet mit M4-E01.
+[[tab]]
+id = "Content"
+module = "content"
+package = "M4-E01"
+[[tab.filters]]
+id = "Semantically Similar"
+spec = "INTEG-181"
+kind = "post_crawl:Embeddings"
+issue = true
+requires = ["embeddings.enabled", "embeddings.similarity_enabled"]
+[[tab.filters]]
+id = "Low Relevance Content"
+spec = "INTEG-182"
+kind = "post_crawl:Embeddings"
+issue = true
+requires = ["embeddings.enabled", "embeddings.low_relevance_enabled"]
+
 # Vorbereitete Einträge (M4-R0a, docs/plan/M4.md 4.7.1): Kennungen, die registriert, aber auf keinem Ausgabeweg angeboten
 # werden (05 UI-004, K4-106). Eigener Abschnitt `prepared`, weil `tab` die angebotenen bzw. gebauten Register beschreibt.
 # Setzt ein Paket Grundmenge bzw. Prädikat, erscheint der Eintrag; das Paket zieht ihn dann nach `tab` um.

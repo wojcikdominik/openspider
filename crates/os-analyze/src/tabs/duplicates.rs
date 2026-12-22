@@ -241,6 +241,9 @@ pub fn detail_rows(
     let Some(id) = req.url_ids.first() else {
         return Ok(out);
     };
+    if req.params.get("filter").and_then(|v| v.as_str()) == Some("Semantic") {
+        return semantic_rows(file, cfg, id.0, req);
+    }
     let mode = req
         .params
         .get("filter")
@@ -288,6 +291,83 @@ pub fn detail_rows(
             .push(("empty".into(), "Keine Duplikate gefunden".into()));
     }
     Ok(out)
+}
+
+/// Semantisch ähnliche Partner der gewählten URL in gespeicherter Reihenfolge (INTEG-183, UI-044). Sind es mehr, als die Datei
+/// hält, steht das im Hinweis `capped`.
+fn semantic_rows(
+    file: &os_store::CrawlFile,
+    cfg: &CrawlConfig,
+    url_id: i64,
+    req: &crate::details::DetailReq<'_>,
+) -> Result<crate::details::DetailRows, crate::ViewError> {
+    let mut out = crate::details::DetailRows {
+        columns: vec![
+            ("Address".into(), ColumnKind::Url),
+            (
+                "Semantic Similarity Score".into(),
+                ColumnKind::Float { decimals: 3 },
+            ),
+        ],
+        rows: Vec::new(),
+        total: 0,
+        notes: Vec::new(),
+    };
+    let filter = super::content::SIMILAR_FILTER;
+    if crate::views::state_of(file, cfg, "Content", filter)? != os_model::FilterState::Ready {
+        out.notes.push((
+            "needs_crawl_analysis".into(),
+            "Semantische Ähnlichkeit benötigt Embeddings und eine aktuelle Crawl-Analyse".into(),
+        ));
+        return Ok(out);
+    }
+    let prompt = cfg.embeddings.prompt_id();
+    out.total = file.conn().query_row(
+        "SELECT COUNT(*) FROM semantic_pairs p JOIN urls u ON u.id = p.other_id \
+         WHERE p.prompt_id = ?1 AND p.url_id = ?2",
+        rusqlite::params![prompt, url_id],
+        |r| r.get(0),
+    )?;
+    let mut stmt = file.conn().prepare(
+        "SELECT u.address, p.score FROM semantic_pairs p JOIN urls u ON u.id = p.other_id \
+         WHERE p.prompt_id = ?1 AND p.url_id = ?2 ORDER BY p.rank LIMIT ?3 OFFSET ?4",
+    )?;
+    out.rows = stmt
+        .query_map(
+            rusqlite::params![
+                prompt,
+                url_id,
+                req.limit.min(500) as i64,
+                req.offset.min(i64::MAX as u64) as i64
+            ],
+            |r| Ok(vec![Value::Text(r.get(0)?), Value::Float(r.get(1)?)]),
+        )?
+        .collect::<Result<_, _>>()?;
+    let all = similar_count(file, cfg, url_id)?;
+    if all > out.total {
+        out.notes.push((
+            "capped".into(),
+            format!("{} von {all}, die ähnlichsten zuerst", out.total),
+        ));
+    }
+    if out.total == 0 {
+        out.notes
+            .push(("empty".into(), "Keine Duplikate gefunden".into()));
+    }
+    Ok(out)
+}
+
+/// `No. Semantically Similar` der gespeicherten Rechnung; 0 ohne Wert.
+pub fn similar_count(
+    file: &os_store::CrawlFile,
+    cfg: &CrawlConfig,
+    url_id: i64,
+) -> Result<u64, crate::ViewError> {
+    Ok(file.conn().query_row(
+        "SELECT COALESCE((SELECT similar_count FROM semantic_results WHERE prompt_id = ?1 AND url_id = ?2), 0)",
+        rusqlite::params![cfg.embeddings.prompt_id(), url_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// UI-049 ist P2 und gehört nicht zum Content-P1-Paket.

@@ -5,8 +5,8 @@
 //! Schwerpunkt (INTEG-182); [`SemanticAnalysis::partners`] liefert die Detailansicht einer URL (INTEG-183). Geänderte Schwellen
 //! brauchen nur einen neuen Lauf über dieselben Vektoren.
 //!
-//! Anbieterlauf, Tabs, Filter, Issues und Exporte docken hier an. Der Embedding-Prompt (INTEG-166) fehlt noch, deshalb sind
-//! Modell, Dimension und Stand Eingaben, und der Teilschritt [`run`] der Crawl-Analyse bleibt „nicht anwendbar“.
+//! Die Vektoren holt `os_ai::embeddings::run`. Der Teilschritt [`run`] der Crawl-Analyse rechnet mit dem Satz aus [`active_set`];
+//! Tabs, Filter, Issues und Exporte lesen das gespeicherte Ergebnis.
 //!
 //! [`stored`] legt Ergebnisse in der Crawl-Datei ab und liest sie.
 //!
@@ -16,6 +16,7 @@
 mod ann;
 mod relevance;
 mod rules;
+pub mod search;
 mod similarity;
 pub mod stored;
 mod vectors;
@@ -23,8 +24,8 @@ mod vectors;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
-use os_model::config::EmbeddingsConfig;
-use os_model::{CancelToken, Cancelled, CrawlConfig};
+use os_model::config::{EmbeddingsConfig, PAGE_EMBEDDING_VERSION};
+use os_model::{CancelToken, Cancelled, CrawlConfig, StepState};
 use os_store::ai::embeddings::{self, EmbeddingRow, EmbeddingSource};
 use os_store::{CrawlFile, StoreError};
 
@@ -326,9 +327,9 @@ impl SemanticAnalysis {
         self.coverage
     }
 
-    /// Wird genähert statt jedes Paar gerechnet?
+    /// Wird genähert statt jedes Paar gerechnet? Mengen mit Fragment-Varianten rechnen immer genau.
     pub fn is_approximate(&self) -> bool {
-        self.corpus.len() > self.options.exact_limit
+        self.corpus.len() > self.options.exact_limit && !self.corpus.has_page_variants()
     }
 
     fn threads(&self) -> usize {
@@ -358,7 +359,9 @@ impl SemanticAnalysis {
         let similar = if cfg.similarity_enabled {
             let threads = self.threads();
             let threshold = Threshold::new(cfg.similarity_threshold, &self.corpus);
-            let rows = if self.is_approximate() {
+            let rows = if self.corpus.has_page_variants() {
+                similarity::exact_by_page(&self.corpus, threshold, threads, cancel, (0.1, 1.0))?
+            } else if self.is_approximate() {
                 let index = self.index(cancel)?;
                 index.search_all(&self.corpus, threshold, threads, cancel, (0.3, 1.0))?
             } else {
@@ -384,6 +387,51 @@ impl SemanticAnalysis {
                         .is_some_and(|score| is_low_relevance(score, cfg.low_relevance_threshold)),
                 }
             })
+            .collect())
+    }
+
+    /// Die Partner aller `rows` mit mindestens einem Partner, je URL höchstens `limit`, in der Reihenfolge von
+    /// [`SemanticAnalysis::partners`]; verteilt auf alle Kerne.
+    pub fn partners_of(
+        &self,
+        rows: &[SemanticRow<'_>],
+        limit: usize,
+        cfg: &EmbeddingsConfig,
+        cancel: &CancelToken,
+    ) -> Result<HashMap<i64, Vec<Partner<'_>>>, SemanticError> {
+        validate_thresholds(cfg)?;
+        let positions: HashMap<i64, usize> = self.urls.iter().map(|(id, _)| *id).zip(0..).collect();
+        let sources: Vec<(i64, usize)> = rows
+            .iter()
+            .filter(|r| r.similar.is_some_and(|n| n > 0))
+            .filter_map(|r| Some((r.url_id, *positions.get(&r.url_id)?)))
+            .collect();
+        if sources.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let index = if self.is_approximate() {
+            Some(self.index(cancel)?)
+        } else {
+            None
+        };
+        let threshold = Threshold::new(cfg.similarity_threshold, &self.corpus);
+        let found = similarity::parallel(
+            sources.len(),
+            self.threads(),
+            cancel,
+            (0.0, 1.0),
+            Vec::new,
+            |task, out| {
+                let (url_id, source) = sources[task];
+                let mut hits = similarity::partners(&self.corpus, index, threshold, source);
+                hits.truncate(limit);
+                out.push((url_id, hits));
+            },
+        )?;
+        Ok(found
+            .into_iter()
+            .flatten()
+            .map(|(id, hits)| (id, hits.into_iter().map(|p| self.partner(p)).collect()))
             .collect())
     }
 
@@ -449,12 +497,120 @@ fn page_numbers(entries: &[(String, i64, u32)]) -> Vec<u32> {
         .collect()
 }
 
-/// Teilschritt „Embeddings“ der Crawl-Analyse. Bleibt ohne Embedding-Prompt (INTEG-166) nicht anwendbar: Ohne ihn stehen Modell,
-/// Dimension und Stand nicht fest.
+/// Der Satz, mit dem die Analyse dieser Datei rechnet; `None` ohne passende Vektoren.
+///
+/// Rangfolge: der zur heutigen Modellwahl gewählte Satz (letzter Lauf oder Auswahl in der Oberfläche, INTEG-188), sonst der größte
+/// Satz des ausdrücklich gewählten Modells. Ist kein Modell gewählt und keine Wahl gespeichert, zählt ein Satz nur, wenn er der
+/// einzige ist: Welches Modell der Standard ist, weiß diese Schicht nicht.
+pub fn active_set(
+    conn: &embeddings::Connection,
+    cfg: &CrawlConfig,
+) -> Result<Option<EmbeddingSource>, StoreError> {
+    let prompt = cfg.embeddings.prompt_id();
+    let mut sets: Vec<_> = embeddings::sets(conn)?
+        .into_iter()
+        .filter(|s| {
+            s.source.prompt_id == prompt && s.source.prompt_version == PAGE_EMBEDDING_VERSION
+        })
+        .collect();
+    let choice = cfg.embedding_choice();
+    if let Some(selected) = embeddings::selected(conn, &choice)? {
+        if sets.iter().any(|s| s.source == selected) {
+            return Ok(Some(selected));
+        }
+    }
+    if choice.is_empty() {
+        return Ok((sets.len() == 1).then(|| sets.remove(0).source));
+    }
+    Ok(sets
+        .into_iter()
+        .filter(|s| format!("{}/{}", s.source.provider, s.source.model) == choice)
+        .max_by_key(|s| (s.vectors, s.source.dimensions))
+        .map(|s| s.source))
+}
+
+/// Name der Voraussetzung „Vektoren vorhanden“ in [`os_model::FilterState::NeedsConfig`]. Kein Schlüssel der Konfiguration: Es
+/// fehlt ein Anbieterlauf, nicht eine Einstellung. Die Ausgabewege übersetzen ihn in eine Anleitung.
+pub const VECTORS_MISSING: &str = "embeddings.vectors";
+
+/// Was der Anleitung nach fehlt, wenn [`VECTORS_MISSING`] gemeldet wird (Export, CLI, MCP).
+pub const VECTORS_MISSING_HINT: &str = "Embeddings berechnen: KI-Anbieter verbinden, ein Modell für Embeddings wählen, der Datenübertragung zustimmen und „Embeddings berechnen“ starten";
+
+/// Voraussetzungen der Embedding-Filter, die von der Datei abhängen (INTEG-180). `None` = nichts fehlt. Die Schalter selbst prüft
+/// [`crate::state::filter_state`] vorher.
+pub fn missing_prerequisite(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+) -> Result<Option<String>, StoreError> {
+    if active_set(file.conn(), cfg)?.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(
+        cfg.missing_embedding_text()
+            .unwrap_or(VECTORS_MISSING)
+            .to_string(),
+    ))
+}
+
+/// Teilschritt „Embeddings“ der Crawl-Analyse: rechnet mit den gespeicherten Vektoren des gewählten Satzes und speichert das
+/// Ergebnis. Keine Anfrage an einen Anbieter. „Nicht anwendbar“ bei ausgeschalteter Funktion und ohne Vektoren.
 pub fn run(
-    _: &os_store::CrawlFile,
-    _: &os_model::CrawlConfig,
-    _: &os_model::CancelToken,
-) -> Result<os_model::StepState, crate::AnalyzeError> {
-    Ok(os_model::StepState::NotApplicable)
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    cancel: &CancelToken,
+) -> Result<StepState, crate::AnalyzeError> {
+    let e = &cfg.embeddings;
+    if !e.enabled || !(e.similarity_enabled || e.low_relevance_enabled) {
+        return Ok(StepState::NotApplicable);
+    }
+    let Some(source) = active_set(file.conn(), cfg)? else {
+        return Ok(StepState::NotApplicable);
+    };
+    match compute(file, cfg, &source, cancel) {
+        Ok(()) => Ok(StepState::Done),
+        Err(SemanticError::Cancelled(_)) => Ok(StepState::Pending),
+        Err(error) => Err(match error {
+            SemanticError::Store(e) => e.into(),
+            SemanticError::Sql(e) => e.into(),
+            other => StoreError::InvalidInput(other.to_string()).into(),
+        }),
+    }
+}
+
+/// Rechnet und speichert die Ergebnisse von `source`. Ein Abbruch lässt das frühere Ergebnis stehen.
+fn compute(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    source: &EmbeddingSource,
+    cancel: &CancelToken,
+) -> Result<(), SemanticError> {
+    let inputs = embeddings::current_inputs(file.conn())?;
+    // Der Fortschritt der Crawl-Analyse zählt Teilschritte; der eigene bliebe sonst in deren Anzeige stehen.
+    let own = CancelToken::new();
+    let _linked = cancel.on_cancel({
+        let own = own.clone();
+        move || own.cancel()
+    });
+    let analysis = SemanticAnalysis::load(
+        file,
+        cfg,
+        source,
+        Some(&inputs),
+        SearchOptions::default(),
+        &own,
+    )?;
+    let rows = analysis.run(&cfg.embeddings, &own)?;
+    let mut partners = analysis.partners_of(&rows, stored::MAX_PARTNERS, &cfg.embeddings, &own)?;
+    own.checkpoint()?;
+    stored::save(
+        file.conn(),
+        source,
+        &cfg.embeddings,
+        &rows,
+        |row| Ok(partners.remove(&row.url_id).unwrap_or_default()),
+        os_model::Clock::now(&os_model::SystemClock),
+    )?;
+    let changed: Vec<i64> = rows.iter().map(|r| r.url_id).collect();
+    os_store::ai::suggestions::mark_changed(file.conn(), &changed)?;
+    Ok(())
 }

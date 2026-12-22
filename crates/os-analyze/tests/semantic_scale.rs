@@ -324,3 +324,59 @@ fn bench_approximate_200k() {
     println!("E01 200k Näherung: Paare {pairs}/1000");
     assert!(pairs >= 990);
 }
+
+/// Vergleich für den Vorschlag einer Schwelle: exakt gegen Näherung mit mehreren Budgets, ohne Grenzen zu prüfen.
+fn compare_ways(n: usize, d: usize, budgets: &[usize]) {
+    let (_dir, file, source) = store(&generate(n, d, 1_000, true));
+    let exact = load(&file, &source, options(usize::MAX, 1, 0));
+    let expected = timed(&format!("{n} x {d} exakt"), &exact);
+    for budget in budgets {
+        let analysis = load(&file, &source, options(1, *budget, 0));
+        let label = format!("{n} x {d} Budget {budget}");
+        let (closest, pairs) = agreement(&expected, &timed(&label, &analysis));
+        println!("E01 {label}: gleiche Partner {closest:.4}, Paare {pairs}/1000");
+    }
+}
+
+// spec: INTEG-181
+#[test]
+#[ignore = "Benchmark: exakt gegen Näherung bei 60.000, 100.000 und 150.000 URLs, Release-Profil, Mac mini"]
+fn bench_crossover() {
+    compare_ways(60_000, 256, &[65_536, 32_768, 16_384]);
+    compare_ways(100_000, 256, &[65_536, 32_768, 16_384]);
+    compare_ways(150_000, 256, &[65_536, 32_768]);
+    compare_ways(60_000, 1_536, &[65_536, 32_768]);
+    compare_ways(100_000, 1_536, &[65_536, 32_768]);
+}
+
+// spec: UI-072
+#[test]
+#[ignore = "Benchmark: Suche über 100.000 Vektoren × 768 Dimensionen, Release-Profil, Mac mini"]
+fn bench_search_100k() {
+    let vectors = generate(100_000, 768, 1_000, true);
+    let (_dir, file, source) = store(&vectors);
+    let inputs: Vec<_> = (1..=100_000_i64)
+        .map(|id| (id, "hash".to_string()))
+        .collect();
+    embeddings::set_current_inputs(file.conn(), &inputs).unwrap();
+    for round in 0..3 {
+        let start = Instant::now();
+        let hits = os_analyze::semantic::search::search(
+            file.conn(),
+            &source,
+            &vectors[0].1,
+            0.5,
+            100,
+            &CancelToken::new(),
+        )
+        .unwrap();
+        let took = start.elapsed();
+        println!(
+            "E01 Suche 100k, Lauf {round}: {} ms, {} Treffer",
+            took.as_millis(),
+            hits.total
+        );
+        // Der erste Lauf liest die Datei von der Platte.
+        assert!(round == 0 || took.as_millis() < 500);
+    }
+}
