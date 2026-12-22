@@ -21,6 +21,8 @@ use crate::meta::CrawlMeta;
 use crate::open::{CrawlFile, OpenMode};
 use crate::schema;
 
+/// Verlauf und Journal der Uploads an evnxt (12-evnxt.md, EV-00).
+pub mod evnxt;
 mod index;
 mod management;
 pub use index::MetadataIndex;

@@ -329,6 +329,19 @@ fn build_client(
     allow: bool,
     secrets: Option<&dyn os_fetch::SecretStore>,
 ) -> Result<reqwest::Client, ApiError> {
+    client_builder(network, rules, debug, allow, secrets)?
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|_| ApiError::Transport("API-Netzwerkclient nicht verfügbar".into()))
+}
+/// Proxy, Zertifikate und Host-Auflösung der Integrationen (CRAWL-122/123), ohne Weiterleitungen und ohne Zeitlimit.
+pub(crate) fn client_builder(
+    network: &NetworkSettings,
+    rules: &[String],
+    debug: bool,
+    allow: bool,
+    secrets: Option<&dyn os_fetch::SecretStore>,
+) -> Result<reqwest::ClientBuilder, ApiError> {
     let effective = if debug || allow { rules } else { &[] };
     let resolver = os_fetch::resolve::HostResolver::new(effective, Duration::from_secs(10))
         .map_err(|_| ApiError::Transport("Ungültige API-Host-Auflösung".into()))?;
@@ -365,12 +378,9 @@ fn build_client(
         } else {
             os_fetch::net::client_builder(network)
         };
-    builder
+    Ok(builder
         .dns_resolver(Arc::new(resolver))
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|_| ApiError::Transport("API-Netzwerkclient nicht verfügbar".into()))
+        .redirect(reqwest::redirect::Policy::none()))
 }
 pub fn client_for(ctx: &crate::ApiCtx) -> Result<reqwest::Client, ApiError> {
     build_client(

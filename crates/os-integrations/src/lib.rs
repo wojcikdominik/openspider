@@ -12,6 +12,8 @@ pub mod core;
 pub mod crawl_glue;
 pub mod credentials;
 pub mod drive;
+/// evnxt-Konto und Upload (12-evnxt.md); keine `ApiKind`.
+pub mod evnxt;
 pub mod ga4;
 pub mod gsc;
 pub mod http;
