@@ -275,7 +275,7 @@ async fn the_manifest_user_agent_is_the_one_the_testsite_logged_for_the_start_ur
 /// Textausgabe aller `q_`-Sichten; flüchtige Werte (Zeiten, Hash, Versionen, Konfigurationstext) sind maskiert.
 fn dump_views(file: &CrawlFile) -> String {
     let conn = file.conn();
-    let views: [(&str, &str, &[&str]); 6] = [
+    let views: [(&str, &str, &[&str]); 9] = [
         ("q_manifest", "ORDER BY key", &[]),
         ("q_config", "", &[]),
         (
@@ -300,17 +300,29 @@ fn dump_views(file: &CrawlFile) -> String {
             &["url_id"],
         ),
         ("q_columns", "", &[]),
+        // spec: OUT-277 – eigene Abschnitte am Ende: die bisherigen Zeilen des Goldens bleiben unverändert.
+        ("q_robots_files", "ORDER BY origin", &["fetched_at"]),
+        ("q_sitemaps", "ORDER BY sitemap_url", &["sitemap_id"]),
+        (
+            "q_sitemap_urls (alle Spalten)",
+            "ORDER BY sitemap_url, address",
+            &["url_id", "sitemap_id"],
+        ),
     ];
     let mut out = String::new();
-    for (view, order, masked) in views {
-        let columns: Vec<String> = conn
+    for (section, order, masked) in views {
+        let view = section.split(' ').next().unwrap();
+        let mut columns: Vec<String> = conn
             .prepare(&format!("PRAGMA table_info({view})"))
             .unwrap()
             .query_map([], |r| r.get::<_, String>(1))
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        out.push_str(&format!("## {view}\n{}\n", columns.join("|")));
+        if section == "q_sitemap_urls" {
+            columns.truncate(4);
+        }
+        out.push_str(&format!("## {section}\n{}\n", columns.join("|")));
         let select = columns
             .iter()
             .map(|c| format!("IFNULL(CAST(\"{c}\" AS TEXT), 'NULL')"))

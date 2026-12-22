@@ -3,7 +3,8 @@
 //! Fremde Leser (Skripte, BI-Werkzeuge, die Cloud-Variante) greifen nur über die nur-lesenden Sichten `q_manifest`,
 //! `q_config`, `q_urls`, `q_links`, `q_sitemap_urls` und `q_columns` auf eine `.ospider`-Datei zu, nie auf interne
 //! Tabellen; ab Schema v7 kommen `q_page_html` und `q_response_headers` hinzu (06 OUT-276, Migration
-//! `0007_read_views.sql`, erkennbar am Manifest-Schlüssel `html_stored`). Die Sichten liegen **in der Datei**: Sie sind Teil der Migration `0003_m2.sql` (Entscheidung und Gründe im
+//! `0007_read_views.sql`, erkennbar am Manifest-Schlüssel `html_stored`), ab Schema v10 `q_robots_files` und `q_sitemaps`
+//! (06 OUT-277, Migration `0010_site_file_views.sql`, erkennbar an ihren Zeilen in `q_columns`). Die Sichten liegen **in der Datei**: Sie sind Teil der Migration `0003_m2.sql` (Entscheidung und Gründe im
 //! Kopf dieser Datei), brauchen weder OpenSpider-Code noch eigene Kollationen oder Funktionen und laufen mit
 //! Standard-SQLite (`file:<pfad>?mode=ro`, bei schreibgeschütztem Verzeichnis `immutable=1`).
 //!
@@ -31,7 +32,8 @@ pub const FORMAT: &str = "ospider";
 /// Version des Manifests (`q_manifest.manifest_version`).
 pub const MANIFEST_VERSION: u32 = 1;
 
-/// Die Sichten der Version 1 der Leseschnittstelle (die letzten beiden ab Schema v7, 06 OUT-276).
+/// Die Sichten der Version 1 der Leseschnittstelle (`q_page_html` und `q_response_headers` ab Schema v7, 06 OUT-276;
+/// `q_robots_files` und `q_sitemaps` ab Schema v10, 06 OUT-277).
 pub const VIEWS: &[&str] = &[
     "q_manifest",
     "q_config",
@@ -41,13 +43,17 @@ pub const VIEWS: &[&str] = &[
     "q_columns",
     "q_page_html",
     "q_response_headers",
+    "q_robots_files",
+    "q_sitemaps",
 ];
 
-/// Sichten mit nicht vertrauenswürdigem Inhalt fremder Websites (gespeicherter Quelltext und Antwort-Header, 06 OUT-276):
+/// Sichten mit nicht vertrauenswürdigem Inhalt fremder Websites (gespeicherter Quelltext und Antwort-Header, 06 OUT-276;
+/// Inhalt der robots.txt, 06 OUT-277):
 /// Sie gehören nicht zum Schema, das der KI-Abfrage angeboten wird (08 AI-100), Abfragen darauf weist der Sandkasten in
 /// der Konfiguration der KI-Abfrage ab (AI-102, Positivliste [`AI_QUERY_VIEWS`]), und aus ihnen werden nie Beispielwerte
-/// an einen Anbieter gesendet. Bis zu einer Entscheidung (OUT-276, offener Punkt 5) gilt das für beide Sichten.
-pub const RAW_CONTENT_VIEWS: &[&str] = &["q_page_html", "q_response_headers"];
+/// an einen Anbieter gesendet. Bis zu einer Entscheidung (OUT-276, offener Punkt 5) gilt das für beide
+/// Sichten aus OUT-276; `q_robots_files` sperrt OUT-277 ausdrücklich.
+pub const RAW_CONTENT_VIEWS: &[&str] = &["q_page_html", "q_response_headers", "q_robots_files"];
 
 /// Die `q_`-Sichten, die die KI-Abfrage sehen darf (Lese-Positivliste `allowed_views` des Sandkastens nach AI-102):
 /// alle Sichten außer [`RAW_CONTENT_VIEWS`].
@@ -58,6 +64,7 @@ pub const AI_QUERY_VIEWS: &[&str] = &[
     "q_links",
     "q_sitemap_urls",
     "q_columns",
+    "q_sitemaps",
 ];
 
 /// Die einzige Spalte vom Typ `BLOB` der Leseschnittstelle (Typregel, 06 OUT-276 Ergänzung zu OUT-233/OUT-234).
