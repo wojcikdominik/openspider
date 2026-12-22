@@ -471,7 +471,9 @@ async fn a_throttled_answer_keeps_its_status_and_the_retry_after_header() {
         &[
             "limits.max_external_urls=5",
             "extraction.http_headers=true",
-            // Sonst wartet der Crawl die verlangten 120 s ab (CRAWL-146); hier geht es nur um die Zeile.
+            // Hier geht es nur um die Zeile: ohne Wiederholung (CRAWL-097) und Drosselung (CRAWL-146) wartet der Crawl
+            // die verlangten 120 s nicht ab.
+            "http.retries_network=0",
             "speed.adaptive_throttle=false",
         ],
     )
@@ -585,4 +587,32 @@ async fn a_crash_does_not_renew_the_budget() {
     );
     assert_external(&file, 2, 3);
     assert_unrestricted(&file);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Standardwerte
+// ---------------------------------------------------------------------------------------------------------
+
+// spec: CRAWL-156
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_default_values_requests_and_rows_equal_those_of_version_1_1_1() {
+    // Der Vergleichsstand ist mit dem Quellstand v1.1.1 entstanden (siehe `standard_routes`).
+    let golden = std::fs::read_to_string(crawl_files_dir().join("s5a-standard-v1.1.1.txt"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let zero = [
+        "limits.max_external_urls=0",
+        "limits.max_external_urls_per_host=0",
+        "limits.external_body_kb=0",
+    ];
+    for sets in [&[][..], &zero[..]] {
+        let fx = serve(&standard_routes()).await;
+        let d = crawl(&fx, sets).await;
+        assert_eq!(standard_golden(&fx.site, &d.file), golden, "{sets:?}");
+        assert_eq!(key(&d.file, "external_urls_skipped"), 0);
+        assert_eq!(
+            key(&d.file, "external_urls_checked"),
+            foreign_requests(&fx.site).len() as u64
+        );
+    }
 }
