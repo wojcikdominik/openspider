@@ -910,13 +910,21 @@ async fn unusual_changefreq_and_priority_values_are_never_replaced_by_other_valu
     assert_eq!(number(&w10, "priority"), Some(0.25));
 }
 
-// „nennt loc_raw, changefreq und priority wie in der Datei“: Die Datei enthält `Weekly`.
+// OUT-277, Nachtrag 22.12.2026: Kleinschreibung ohne Leerraum am Rand, auch bei unbekannten Werten; fehlend = NULL.
 // spec: OUT-277
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn changefreq_keeps_the_spelling_of_the_file() {
+async fn changefreq_is_lowercase_trimmed_and_null_when_missing() {
     let c = crawl_sitemaps().await;
-    let row = entry(&c.conn(), "http://site.test/c-1.html");
-    assert_eq!(get(&row, "changefreq"), Some("Weekly"));
+    let conn = c.conn();
+    for (page, wanted) in [
+        ("c-1", Some("weekly")),
+        ("c-2", Some("ab-und-zu")),
+        ("c-3", Some("daily")),
+        ("c-4", None),
+    ] {
+        let row = entry(&conn, &format!("http://site.test/{page}.html"));
+        assert_eq!(get(&row, "changefreq"), wanted, "{page}");
+    }
 }
 
 // spec: OUT-277
