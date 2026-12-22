@@ -1,0 +1,14 @@
+[
+  { "profile": "empty", "current": "1.0.0-beta.4", "announce": false, "stored": "1.0.0-beta.4" },
+  { "profile": "management", "current": "1.0.0-beta.4", "announce": true, "previous": null, "stored": null },
+  { "profile": "transition", "current": "1.0.0-beta.4", "announce": true, "previous": null, "stored": null },
+  { "profile": "invalid", "current": "1.0.0-beta.4", "announce": true, "previous": null, "stored": "vier" },
+  { "profile": "beta2", "current": "1.0.0-beta.4", "announce": true, "previous": "1.0.0-beta.2", "stored": "1.0.0-beta.2" },
+  { "profile": "beta3", "current": "1.0.0-beta.4", "announce": true, "previous": "1.0.0-beta.3", "stored": "1.0.0-beta.3" },
+  { "profile": "beta3", "current": "1.0.0-beta.10", "announce": true, "previous": "1.0.0-beta.3", "stored": "1.0.0-beta.3" },
+  { "profile": "downgrade", "current": "1.0.0-rc.1", "announce": true, "previous": "1.0.0-beta.10", "stored": "1.0.0-beta.10" },
+  { "profile": "downgrade", "current": "1.0.0", "announce": true, "previous": "1.0.0-beta.10", "stored": "1.0.0-beta.10" },
+  { "profile": "same", "current": "1.0.0-beta.4", "announce": false, "stored": "1.0.0-beta.4" },
+  { "profile": "same", "current": "1.0.0-beta.4+build.7", "announce": false, "stored": "1.0.0-beta.4" },
+  { "profile": "downgrade", "current": "1.0.0-beta.4", "announce": false, "stored": "1.0.0-beta.4" }
+]
