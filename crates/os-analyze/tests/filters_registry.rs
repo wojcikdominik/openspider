@@ -481,6 +481,8 @@ fn dynamic_column_sources_are_registered_per_tab_and_names_are_interned() {
             "Custom Extraction",
             "Custom JavaScript",
             "Custom Search",
+            // Bildfragen (08 AI-039, AI-056; Ja des Nutzers vom 22.12.2026, K2-63, Listen in Tests).
+            "Images",
             "Internal",
             "Internal",
             "Internal",
