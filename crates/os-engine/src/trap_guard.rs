@@ -15,6 +15,7 @@
 //! * **Fortsetzen:** Der Zustand entsteht aus der Crawl-Datei, indem ihre URLs in der Reihenfolge ihrer Kennungen dieselben
 //!   Schritte noch einmal durchlaufen; Sperren wegen `content` stehen im Beleg.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -691,15 +692,15 @@ impl TrapGuard {
     ) {
         let known = &mut self.evidence[slot(signal)];
         let mut changed = rejected.is_none();
-        if !known.contains_key(&pattern) {
-            let Some(measure) = measure else { return };
-            tracing::warn!(%signal, pattern = %text, admitted, "Fallenwächter: weitere URLs dieses Musters werden nicht aufgenommen");
-            changed = true;
-            let examples = Vec::new();
-            known.insert(pattern, Evidence { measure, examples });
-        }
-        let Some(evidence) = known.get_mut(&pattern) else {
-            return;
+        let evidence = match (known.entry(pattern), measure) {
+            (Entry::Occupied(e), _) => e.into_mut(),
+            (Entry::Vacant(e), Some(measure)) => {
+                tracing::warn!(%signal, pattern = %text, admitted, "Fallenwächter: weitere URLs dieses Musters werden nicht aufgenommen");
+                changed = true;
+                let examples = Vec::new();
+                e.insert(Evidence { measure, examples })
+            }
+            (Entry::Vacant(_), None) => return,
         };
         if let Some(measure) = measure {
             changed |= evidence.measure.update(measure);
