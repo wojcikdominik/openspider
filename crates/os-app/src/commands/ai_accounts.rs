@@ -49,8 +49,8 @@ use crate::{App, CallCtx};
 pub const OP_LABEL: &str = "op-ai-accounts";
 /// Frist des Test-Requests (INTEG-001).
 pub const TEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// Anbieter des Bereichs „KI“ in 1.1 in Anzeigereihenfolge (AI-009, Nachtrag 28.11.2026: ohne Gemini).
-pub const PROVIDERS: [&str; 4] = ["anthropic", "openai", "openrouter", "ollama"];
+/// Anbieter des Bereichs „KI“ in Anzeigereihenfolge (AI-009, Nachtrag 28.11.2026: Gemini ab 1.2).
+pub const PROVIDERS: [&str; 5] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];
 /// Datei der Preisüberschreibungen im Einstellungsordner der App.
 pub const OVERRIDES_FILE: &str = "ai-price-overrides.json";
 
@@ -784,6 +784,43 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
                     })
                     .collect(),
                 balance: Some(balance),
+            })
+        }
+        "gemini" => {
+            let table =
+                PriceTable::load(&|k| std::env::var(k).ok()).map_err(|e| AccountError::Failed {
+                    message: e.to_string(),
+                })?;
+            let a = set
+                .gemini
+                .ok_or(AccountError::MissingKey)?
+                .with_capabilities(table.capability_lookup("gemini", Endpoint::ChatCompletions))
+                .with_reasoning_levels(table.reasoning_lookup("gemini", Endpoint::ChatCompletions));
+            let list = within(limit, async {
+                a.list_models().await.map_err(|f| failure_error(&f))
+            })
+            .await?;
+            Ok(Tested {
+                models: list
+                    .into_iter()
+                    .map(|m| {
+                        let model = a.to_model(&m);
+                        // Embeddings meldet die Liste selbst; Bild und strukturierte Ausgabe nur der Katalog.
+                        let known = !m.generates()
+                            || table
+                                .get(&PriceKey::new("gemini", &m.id, Endpoint::ChatCompletions))
+                                .is_some_and(|e| e.capabilities.is_some());
+                        LiveModel {
+                            model,
+                            name: m.display_name,
+                            context: m.input_token_limit,
+                            max_output_tokens: m.output_token_limit,
+                            capabilities_known: known,
+                            openrouter: None,
+                        }
+                    })
+                    .collect(),
+                balance: None,
             })
         }
         "ollama" => {
