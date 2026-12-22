@@ -68,7 +68,7 @@ Verhältnis zu anderen Kapiteln:
 - **Akzeptanzkriterien:**
   - [ ] Die angezeigten Werte entsprechen der letzten Antwort des Mocks; beim Öffnen des Sendedialogs und nach einem Upload werden sie neu geholt.
   - [ ] Liefert der Dienst keine Kontingentangaben, zeigt die App „Kontingent: keine Angabe“ statt 0; fehlt nur der Erneuerungszeitpunkt, entfällt diese Angabe.
-- **Testfixture:** evnxt-Mock mit den Paketen `klein` (Kontingent fast verbraucht), `ohne-angabe` und `ohne-erneuerung`.
+- **Testfixture:** evnxt-Mock mit den Konten `klein` (Kontingent der Website fast verbraucht), `ohne-angabe` und `ohne-erneuerung`.
 
 ---
 
@@ -115,6 +115,7 @@ Verhältnis zu anderen Kapiteln:
   | `crawl_config` | Konfiguration nach der Regel unten |
   | `crawl_meta` | nur Schlüssel, die `q_manifest` liest; `name`, `project` und `list_source` geleert, dazu `heartbeat_at` und Prozessangaben außer `owner_kind` |
 
+- **Einstufung neuer Tabellen (Nachtrag 22.12.2026, Paket M4-R0a, `docs/plan/M4.md` 4.7.1; Festlegung des Planers):** Alle folgenden sind in der Kopie **leer**, weil keine `q_`-Sicht sie liest: `dfs_cache`, `dfs_tasks`, `dfs_ranked_keywords`, `dfs_serp_results`, `dfs_backlinks`, `dfs_llm`, `dfs_cost_log` (Daten bezahlter Dienste und Inhalte Dritter), `social_tags`, `social_images`, `semantic_pairs`. Die neuen Spalten in `image_instances`, `ai_answers`, `ai_suggestions`, `ai_requests` und `ai_embeddings` liegen in Tabellen, die schon leer sind. Der `crawl_meta`-Schlüssel `social_captured` entfällt in der Kopie. Aus der Konfiguration gehen `extraction.social` und `extraction.social_images` mit dem Abschnitt `extraction` mit; `social`, `dataforseo`, `link_metrics` und `ai` stehen auf dem Standardwert. Braucht evnxt die Social-Angaben, ist das eine eigene Sicht und eine Änderung dieses Eintrags.
 - **Antwort-Header:** die Liste aus TEAM-003, zusätzlich `Strict-Transport-Security`, `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`, `Cross-Origin-Resource-Policy`, `Access-Control-Allow-Origin`, `Content-Disposition`, `X-Powered-By`, `Alt-Svc`, `Refresh`. Alle anderen Zeilen entfallen, insbesondere jede mit Richtung `request`, `Set-Cookie` und `Set-Cookie2`. Braucht evnxt weitere Namen, werden sie hier ergänzt (evnxt hat die Liste am 22.12.2026 bestätigt).
 - **Konfiguration:** Übernommen werden nur `schema_version`, `generator`, `mode`, `scope`, `spider`, `limits`, `speed`, `user_agent`, `robots` ohne `custom_files`, `extraction` sowie aus `rendering` nur `mode` und `viewport`. Alles andere steht auf dem Standardwert. Damit entfallen unter anderem eigene Request-Header, Anmeldungen und Profilnamen, Host-Auflösungen, lokale Pfade (Chromium, Lighthouse, Ausgabeordner), API-Konten und Properties, KI-Einstellungen, eigene Skripte, Extraktionen und Segmente.
 - **Leseschnittstelle der Kopie:** `q_urls`, `q_links`, `q_sitemap_urls`, `q_sitemaps`, `q_robots_files`, `q_page_html` und `q_columns` liefern dieselben Werte wie das auf das aktuelle Schema gebrachte Original. Davon weichen genau diese Stellen ab: `q_robots_files.body` bei `custom` (`NULL`), `q_response_headers` (nur Namen der Liste), `q_config` (Regel oben), im Manifest `config_sha256` (neu berechnet, passend zur Konfiguration der Kopie), `name`, `project` und `list_source` (`NULL`) sowie `last_writer_version`. Neue Manifest-Schlüssel oder eine Migration sind nicht nötig; der Umfang steht in der Anmeldung (F2).
@@ -421,6 +422,8 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 - **Neue Fassung eines vorhandenen Crawls** (gleiche `crawl_id`, CLOUD-014): Sie wird auch bei verbrauchtem Kontingent angenommen, sofern die vorige Fassung schon gezählt wurde; wurde diese nie `ready`, zählt die neue wie ein erster Upload. Sie ersetzt die vorige erst, wenn sie selbst `ready` ist. Scheitert sie, bleibt die alte Auswertung stehen. Nach dem Ersetzen meldet F4 für den alten Upload 404.
 - Antwort 201: `upload_id`, `part_bytes`, `expires_at`, `next_part`. Teile zählen ab 1 **[Forderung]**.
 
+**Zählung im Einzelnen (Festlegung des Orchestrators, 22.12.2026):** Gezählt wird je Website und `crawl_id` höchstens einmal, solange mindestens eine Fassung abgeschlossen und nicht gescheitert ist; das gilt auch, wenn die vorige Fassung noch verarbeitet wird. Scheitern alle Fassungen, kommt das Kontingent zurück. Derselbe Crawl an zwei Websites zählt an jeder.
+
 **Zustandsantwort**, gleich für F2 bis F6: `upload_id`, `website_id`, `state`, `part_bytes`, `parts` (Anzahl), `confirmed_parts`, `next_part`, `expires_at`, `reason`, `message`, `report_url`. `final_url` darf im `manifest` oder eine Ebene höher stehen; die App sendet es im `manifest`.
 
 **F3 `PUT /api/v1/crawl-uploads/{id}/parts/{n}`** – Rohdaten des Teils (`application/octet-stream`), SHA-256 des Teils im Header `X-Part-SHA256`. Teilgröße vom Dienst, Vorschlag 8 MB; nur der letzte Teil darf kleiner sein. Wiederholbar: derselbe Teil mit gleicher Prüfsumme → Erfolg ohne Wirkung. Falsche Prüfsumme → 422 `part_checksum_mismatch` **[Forderung]**.
@@ -445,15 +448,15 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 | `not_available` | 403 | – | „Für diese Website in evnxt nicht freigeschaltet“ |
 | `invalid_state` | 409 | `state` | Zustand abfragen (F4) und danach handeln; nach Verfall oder Abbruch neu anmelden |
 | `temporarily_unavailable` | 503 | Header `Retry-After` | warten und wiederholen, `angehalten` |
-| `not_found` | 404 | – | F1: „Dienst nicht verfügbar“; F3 bis F6: Upload unbekannt |
+| `not_found` | 404 | – | F1: „Dienst nicht verfügbar“; F2: Website unbekannt, Websites neu laden; F3 bis F6: Upload unbekannt |
 | `too_large` | 413 | `max_bytes` | Meldung mit Grenze |
-| `already_exists` | 409 | Verweis auf den Upload | CLOUD-014 |
+| `already_exists` | 409 | `upload_id`, `report_url` | CLOUD-014 |
 | `unsupported_file` | 422 | – | Meldung „evnxt kann diese Datei noch nicht lesen“ |
 | `source_not_stored` | 422 | – | CLOUD-018 |
 | `crawl_not_finished` | 422 | – | CLOUD-010 |
 | `domain_mismatch` | 422 | – | CLOUD-010, Websites neu laden |
 
-Einen unbekannten `code` behandelt die App nach seinem Status: 5xx wiederholen, alles andere als endgültige Ablehnung mit der Meldung des Dienstes (als reiner Text, gekürzt, ohne Schlüssel).
+Fehlt `code` ganz (z. B. Antwort eines Zwischenservers), gilt CLOUD-012 nach dem Status. Einen unbekannten `code` behandelt die App nach seinem Status: 5xx wiederholen, alles andere als endgültige Ablehnung mit der Meldung des Dienstes (als reiner Text, gekürzt, ohne Schlüssel).
 
 **Weitere Regeln des Dienstes (evnxt, 22.12.2026):** Teile dürfen in beliebiger Reihenfolge kommen, zählen nicht gegen das Tageslimit und haben ein eigenes Fenster von 600 je Minute. Höchstens drei offene Anmeldungen je Website, sonst `rate_limit_exceeded`. Läuft für die Website gerade ein eigener Crawl in evnxt, bleibt der Upload `received`, bis dieser fertig ist; das kann Stunden dauern. Die App zeigt dafür „Wartet auf Auswertung“ und meldet keinen Fehler. Gescheiterte Uploads geben das Kontingent zurück.
 
