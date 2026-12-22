@@ -63,7 +63,7 @@ test("Dialog API-Zugriff: Gemini als elfter Eintrag, ungültiger Schlüssel, Ver
   });
   const dialog = page.getByRole("dialog", { name: /^(API access|API-Zugriff)$/ });
   const tabs = dialog.getByRole("tablist", { name: "Integrations" }).getByRole("tab");
-  await expect(tabs).toHaveCount(11);
+  await expect(tabs).toHaveCount(12);
   await expect(tabs.nth(10)).toHaveText("AIGeminiNot connected");
   await tabs.nth(10).click();
   const status = dialog.getByTestId("ai-account-status-gemini");
