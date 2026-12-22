@@ -1371,7 +1371,7 @@ fn foreign_missing_and_newer_files_are_errors() {
 
 /// Synthetischer Crawl: `OS_BENCH_PAGES` Seiten (Standard 20 000) mit je 30 Links und rund `OS_BENCH_KB` KB Quelltext
 /// (Standard 100). Schreibt Dauer je Abschnitt und Größen auf stdout. Der Speicherbedarf ist von außen zu messen
-/// (`/usr/bin/time -l`).
+/// (`/usr/bin/time -l`); `OS_BENCH_KEEP` legt die entpackte Kopie ab (für `scripts/ci/read_api_smoke.py`).
 // spec: CLOUD-012
 #[test]
 #[ignore = "Benchmark (EV-01): große Datei mit Quelltext (OS_BENCH_PAGES, OS_BENCH_KB, OS_BENCH_DIR)"]
@@ -1494,6 +1494,10 @@ fn bench_copy_of_a_large_crawl() {
         println!("  {phase:?} {:.1} s", (until - *at).as_secs_f64());
     }
     if let Some(keep) = std::env::var_os("OS_BENCH_KEEP") {
-        std::fs::rename(&copy.path, keep).unwrap();
+        zstd::stream::copy_decode(
+            std::fs::File::open(&copy.path).unwrap(),
+            std::fs::File::create(keep).unwrap(),
+        )
+        .unwrap();
     }
 }
