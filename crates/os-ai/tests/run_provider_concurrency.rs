@@ -18,7 +18,7 @@ use os_model::config::{AiAppSettings, ModelChoice, TaskModelConfig};
 use os_model::{CrawlConfig, SystemClock};
 use rs::*;
 
-/// Einträge der Seitentyp-Frage auf der Fixture-Site (ein Request je Seite).
+/// Einträge der Seitentyp-Frage auf der Fixture-Site.
 const ENTRIES: usize = 22;
 
 struct Provider {
@@ -27,6 +27,9 @@ struct Provider {
     post: &'static str,
     model: &'static str,
     endpoint: &'static str,
+    /// Requests je Eintrag: Über den Ersatzweg liefert der Mock für diese Seiten keine zum Schema passende Antwort, es folgt
+    /// genau ein Reparaturversuch (AI-021).
+    requests: usize,
 }
 
 const OPENAI: Provider = Provider {
@@ -35,6 +38,7 @@ const OPENAI: Provider = Provider {
     post: d01::DECISIONS,
     model: "gpt-6-luna",
     endpoint: "decisions",
+    requests: 1,
 };
 const ANTHROPIC: Provider = Provider {
     id: "anthropic",
@@ -42,6 +46,7 @@ const ANTHROPIC: Provider = Provider {
     post: d01::MESSAGES,
     model: "claude-haiku-5-5",
     endpoint: "messages",
+    requests: 2,
 };
 const OPENROUTER: Provider = Provider {
     id: "openrouter",
@@ -49,6 +54,7 @@ const OPENROUTER: Provider = Provider {
     post: d01::COMPLETIONS,
     model: "openai/gpt-6-luna",
     endpoint: "chat-completions",
+    requests: 2,
 };
 const OLLAMA: Provider = Provider {
     id: "ollama",
@@ -56,6 +62,7 @@ const OLLAMA: Provider = Provider {
     post: d01::OLLAMA_CHAT,
     model: "mock-llama",
     endpoint: "chat-completions",
+    requests: 2,
 };
 
 /// App-Einstellungen: Basis-URL des Anbieters auf den Mock; `concurrent` = ausdrücklich eingestellte Werte.
@@ -123,7 +130,7 @@ fn run_env(settings: &AiAppSettings, cfg: &CrawlConfig, p: &Provider) -> RunEnv 
 }
 
 /// Ein Lauf mit angehaltenen Antworten: Es sind genau `expected` Requests offen, nach deren Freigabe wieder höchstens
-/// `expected`; danach endet der Lauf mit einem Request je Eintrag.
+/// `expected`; danach endet der Lauf, jeder Eintrag ist gesendet.
 async fn assert_open_requests(p: &Provider, concurrent: &[(&str, u16)], expected: usize) {
     let what = format!("{} mit {concurrent:?}", p.id);
     let mock = Mock::start().await;
@@ -153,7 +160,7 @@ async fn assert_open_requests(p: &Provider, concurrent: &[(&str, u16)], expected
     };
     let (outcome, ()) = tokio::join!(run, driver);
     assert_eq!(outcome.unwrap().end, RunEnd::Completed, "{what}");
-    assert_eq!(mock.posts(p.post).len(), ENTRIES, "{what}");
+    assert_eq!(mock.posts(p.post).len(), ENTRIES * p.requests, "{what}");
 }
 
 // spec: INTEG-005 [M4]
