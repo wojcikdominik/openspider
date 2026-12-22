@@ -109,18 +109,29 @@ function Redaction({ view, reload }: { view: SettingsView; reload: () => void })
   );
 }
 
+/** Bereich des Request-Timeouts in Sekunden (INTEG-179). */
+const TIMEOUT_MIN = 10;
+const TIMEOUT_MAX = 3600;
+
 function AdvancedProvider({ view, row, reload }: { view: SettingsView; row: AdvancedRow; reload: () => void }) {
   const t = useT();
   const [text, setText] = useState(String(row.concurrent));
   const [error, setError] = useState<string | null>(null);
+  const [timeout, setTimeoutText] = useState(String(row.timeout));
+  const [timeoutError, setTimeoutError] = useState<string | null>(null);
   const save = async () => {
     const n = Number(text);
+    // INTEG-179: Request-Timeout 10–3.600 s.
+    const seconds = Number(timeout);
+    const timeoutOk = /^\d+$/.test(timeout.trim()) && seconds >= TIMEOUT_MIN && seconds <= TIMEOUT_MAX;
+    setTimeoutError(timeoutOk ? null : t("ai-settings-concurrency-invalid", { min: TIMEOUT_MIN, max: TIMEOUT_MAX }));
     if (!/^\d+$/.test(text.trim()) || n < row.concurrentMin || n > row.concurrentMax) {
       setError(t("ai-settings-concurrency-invalid", { min: row.concurrentMin, max: row.concurrentMax }));
       return;
     }
     setError(null);
-    if (!(await patchEndpoint(view, row.provider, { concurrentRequests: n }))) return setError(t("u14-save-error"));
+    if (!timeoutOk) return;
+    if (!(await patchEndpoint(view, row.provider, { concurrentRequests: n, timeoutSeconds: seconds }))) return setError(t("u14-save-error"));
     reload();
   };
   return (
@@ -132,6 +143,14 @@ function AdvancedProvider({ view, row, reload }: { view: SettingsView; row: Adva
         inputMode="numeric"
         error={error}
         description={t("ai-settings-concurrency-hint", { standard: row.concurrentDefault, min: row.concurrentMin, max: row.concurrentMax })}
+      />
+      <TextField
+        label={t("ai-settings-timeout", { provider: providerName(row.provider) })}
+        value={timeout}
+        onChange={setTimeoutText}
+        inputMode="numeric"
+        error={timeoutError}
+        description={t("ai-settings-concurrency-hint", { standard: row.timeoutDefault, min: TIMEOUT_MIN, max: TIMEOUT_MAX })}
       />
       <Button onPress={() => void save()}>{t("ai-settings-apply")}</Button>
     </div>

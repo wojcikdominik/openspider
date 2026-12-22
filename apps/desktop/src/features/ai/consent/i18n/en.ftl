@@ -31,3 +31,4 @@ ai-field-page-type = Page type
 ai-field-image = Image
 ai-field-alt = Alt text
 ai-field-image-context = Image context
+ai-consent-unencrypted = unencrypted

@@ -24,3 +24,13 @@ ai-estimate-confirm-hint = The expected cost is above the confirmation threshold
 ai-estimate-halted = A response exceeded its reservation. Paid requests only start again once a budget is raised.
 ai-estimate-start = Start
 ai-estimate-cancel = Cancel
+
+## Requests ohne bekannten Preis (AI-013, Nachtrag 22.12.2026)
+ai-cost-unknown-suffix = + unknown
+ai-cost-plus-unknown = { $amount } + unknown
+ai-estimate-requests = { $count ->
+    [one] 1 request
+   *[other] { $count } requests
+}
+ai-estimate-no-limit = The budget does not limit this task
+ai-estimate-unpriced = At least one task runs without a known price. Only the maximum number of requests per run from the endpoint settings applies. No AI request is sent until you choose “Start”.
