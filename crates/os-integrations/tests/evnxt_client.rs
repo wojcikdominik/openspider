@@ -625,22 +625,62 @@ async fn a_missing_or_shortened_copy_is_a_local_error() {
     assert_eq!(s.mock.count(Endpoint::Part), 0);
 }
 
-// Kennungen des Dienstes gelangen kodiert in den Pfad und treffen nie einen anderen Endpunkt.
+// Eine Kennung, die kein einzelner Pfadabschnitt ist, wird nie gesendet und in keiner Antwort angenommen.
 // spec: CLOUD-012
 #[tokio::test]
 async fn ids_cannot_redirect_a_request_to_another_endpoint() {
     let s = Site::start().await;
     let c = s.client(mock::KEY_GOOD);
-    for id in ["", ".", ".."] {
-        assert_eq!(c.abort(id).await, Err(EvnxtError::InvalidId));
+    let p = s.package("a", 1, 1);
+    let bad = [
+        "",
+        ".",
+        "..",
+        ".\t.",
+        ".\n.",
+        "../account?x=1#y",
+        "%2e%2e",
+        "..\\account",
+    ];
+    for id in bad {
+        let results = [
+            c.status(id).await.map(|_| ()),
+            c.complete(id).await.map(|_| ()),
+            c.abort(id).await.map(|_| ()),
+            send_part(&c, id, &p, 1).await.map(|_| ()),
+            c.announce(id, &IdempotencyKey::new(), &p.request)
+                .await
+                .map(|_| ()),
+        ];
+        for r in results {
+            assert_eq!(r, Err(EvnxtError::InvalidId), "{id:?}");
+        }
     }
     assert!(s.mock.requests().is_empty());
-    let e = c.status("../account?x=1#y").await.unwrap_err();
-    assert_eq!(code(&e), "not_found");
-    assert_eq!(
-        s.mock.requests()[0].path,
-        "/api/v1/crawl-uploads/..%2Faccount%3Fx=1%23y"
-    );
+
+    for (n, id) in bad.into_iter().enumerate() {
+        s.mock.set_next_upload_id(id);
+        let q = s.package(&format!("p{n}"), 1, 10 + n as u64);
+        let r = announce(&c, &q).await;
+        assert_eq!(r, Err(EvnxtError::UnexpectedResponse), "{id:?}");
+        s.mock.expire(id);
+
+        s.mock.fail_next(
+            Endpoint::Announce,
+            409,
+            "already_exists",
+            "Schon da",
+            json!({"upload_id": id, "state": "ready", "report_url": null}),
+        );
+        let EvnxtError::Service(e) = announce(&c, &q).await.unwrap_err() else {
+            panic!()
+        };
+        assert_eq!(e.existing_upload(), None, "{id:?}");
+    }
+
+    s.mock
+        .edit_account("acc-good", |a| a.websites[1].id = ".\t.".into());
+    assert_eq!(c.account().await, Err(EvnxtError::UnexpectedResponse));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

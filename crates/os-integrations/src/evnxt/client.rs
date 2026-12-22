@@ -11,8 +11,8 @@ use futures_util::StreamExt;
 use os_ai::keys::{redact_key, ApiKeySecret};
 use os_fetch::{SecretStore, SecretStoreMut};
 use os_model::evnxt::{
-    AccountInfo, Endpoint, ErrorAction, ErrorCode, IdempotencyKey, ServiceError, UploadRequest,
-    UploadStatus,
+    is_valid_id, AccountInfo, Endpoint, ErrorAction, ErrorCode, IdempotencyKey, ServiceError,
+    UploadRequest, UploadStatus,
 };
 use os_model::Timestamp;
 use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
@@ -81,7 +81,7 @@ pub enum EvnxtError {
     /// Lokale Kopie nicht lesbar oder kürzer als angemeldet.
     #[error("Lokale Kopie nicht lesbar")]
     LocalFile,
-    /// Angabe des Aufrufers oder des Dienstes, aus der sich keine Adresse bilden lässt.
+    /// Unzulässige Kennung des Aufrufers (`is_valid_id`); es wurde nichts gesendet.
     #[error("Ungültige Kennung")]
     InvalidId,
     /// Fehlerantwort des Dienstes.
@@ -338,7 +338,11 @@ impl EvnxtClient {
     /// F1: Konto, Rechte, Websites mit Kontingent und Grenzen; zugleich der Test-Request beim Verbinden.
     pub async fn account(&self) -> Result<AccountInfo, EvnxtError> {
         let request = self.request(Method::GET, &["account"])?;
-        parse(self.exchange(Endpoint::Account, request).await?)
+        let info: AccountInfo = parse(self.exchange(Endpoint::Account, request).await?)?;
+        if !info.websites.iter().all(|w| is_valid_id(&w.id)) {
+            return Err(EvnxtError::UnexpectedResponse);
+        }
+        Ok(info)
     }
 
     /// F2: Upload anmelden. Mit demselben Schlüssel und demselben Inhalt gefahrlos wiederholbar; die Antwort nennt dann
@@ -356,7 +360,7 @@ impl EvnxtClient {
             .header(CONTENT_TYPE, "application/json")
             .body(body);
         let status = self.parse_status(self.exchange(Endpoint::Announce, request).await?)?;
-        if status.part_bytes.unwrap_or(0) == 0 || !valid_segment(&status.upload_id) {
+        if status.part_bytes.unwrap_or(0) == 0 {
             return Err(EvnxtError::UnexpectedResponse);
         }
         Ok(status)
@@ -441,7 +445,7 @@ impl EvnxtClient {
         method: Method,
         segments: &[&str],
     ) -> Result<reqwest::RequestBuilder, EvnxtError> {
-        if !segments.iter().all(|s| valid_segment(s)) {
+        if !segments.iter().all(|s| is_valid_id(s)) {
             return Err(EvnxtError::InvalidId);
         }
         let mut url = self.base.clone();
@@ -509,9 +513,17 @@ impl EvnxtClient {
         )))
     }
 
-    /// Zustandsantwort; die Meldung wird wie eine Fehlermeldung bereinigt.
+    /// Zustandsantwort mit geprüften Kennungen; die Meldung wird wie eine Fehlermeldung bereinigt.
     fn parse_status(&self, body: Vec<u8>) -> Result<UploadStatus, EvnxtError> {
         let mut status: UploadStatus = parse(body)?;
+        if !is_valid_id(&status.upload_id)
+            || status
+                .website_id
+                .as_deref()
+                .is_some_and(|w| !is_valid_id(w))
+        {
+            return Err(EvnxtError::UnexpectedResponse);
+        }
         status.message = status.message.map(|m| self.plain_text(&m));
         status.report_url = status.report_url.filter(|u| self.usable_address(u));
         Ok(status)
@@ -549,11 +561,12 @@ impl EvnxtClient {
         let value = serde_json::from_slice::<Value>(body).unwrap_or(Value::Null);
         let error = value.get("error").unwrap_or(&Value::Null);
         let mut fields = error.get("fields").cloned().unwrap_or(Value::Null);
-        // Der Verweis bei `already_exists` ist eine Kennung: nur den ganzen Schlüssel ersetzen (siehe `without_key`).
+        // Der Verweis bei `already_exists` ist eine Kennung: unverändert oder gar nicht.
         let reference = fields
             .get("upload_id")
             .and_then(Value::as_str)
-            .map(|id| id.replace(self.key.expose(), &self.key.masked()));
+            .filter(|id| is_valid_id(id) && !id.contains(self.key.expose()))
+            .map(str::to_string);
         let report_url = fields
             .get("report_url")
             .and_then(Value::as_str)
@@ -561,8 +574,8 @@ impl EvnxtClient {
             .map(str::to_string);
         map_strings(&mut fields, &|s| self.plain_text(s));
         if let Some(map) = fields.as_object_mut() {
-            if let Some(id) = reference {
-                map.insert("upload_id".into(), id.into());
+            if let Some(id) = map.get_mut("upload_id") {
+                *id = reference.into();
             }
             if let Some(address) = map.get_mut("report_url") {
                 *address = report_url.into();
@@ -606,11 +619,6 @@ fn parse<T: DeserializeOwned>(body: Vec<u8>) -> Result<T, EvnxtError> {
     serde_json::from_slice::<Envelope<T>>(&body)
         .map(|e| e.data)
         .map_err(|_| EvnxtError::UnexpectedResponse)
-}
-
-/// Kennungen werden als Pfadabschnitt kodiert; `.` und `..` fielen dabei weg und träfen einen anderen Endpunkt.
-fn valid_segment(s: &str) -> bool {
-    !s.is_empty() && s != "." && s != ".."
 }
 
 fn map_strings(value: &mut Value, map: &dyn Fn(&str) -> String) {

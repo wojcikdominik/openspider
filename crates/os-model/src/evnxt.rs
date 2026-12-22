@@ -21,6 +21,20 @@ pub const UPLOAD_ENCODING: &str = "zstd";
 /// Längste Wartezeit einer Drosselung, die noch als Wiederholung gilt (F7, `rate_limit_exceeded`).
 pub const MAX_RETRY_WAIT: Duration = Duration::from_secs(3600);
 
+/// Längste zulässige Kennung des Dienstes.
+pub const MAX_ID_LEN: usize = 200;
+
+/// Ob eine Kennung des Dienstes (`upload_id`, `website_id`) als ein Pfadabschnitt verwendet werden darf: sichtbares
+/// ASCII ohne `/`, `\`, `?`, `#`, `%`, nicht `.` oder `..`, höchstens [`MAX_ID_LEN`] Zeichen. Kodieren genügt nicht:
+/// URL-Parser entfernen Tabulatoren und Zeilenumbrüche und lösen Punktabschnitte danach auf (`.\t.` wird zu `..`).
+pub fn is_valid_id(id: &str) -> bool {
+    !matches!(id, "" | "." | "..")
+        && id.len() <= MAX_ID_LEN
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b'\\' | b'?' | b'#' | b'%'))
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // F1
 
@@ -715,6 +729,36 @@ mod tests {
             ] {
                 assert_eq!(error(endpoint, 404, code).action(), action);
             }
+        }
+    }
+
+    // spec: CLOUD-012
+    #[test]
+    fn ids_are_single_harmless_path_segments() {
+        let longest = "a".repeat(MAX_ID_LEN);
+        for ok in ["upl-0001", "a.b", "...", "A_b~c:1", longest.as_str()] {
+            assert!(is_valid_id(ok), "{ok:?}");
+        }
+        let too_long = "a".repeat(MAX_ID_LEN + 1);
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".\t.",
+            ".\n.",
+            "\r..",
+            "a b",
+            "a/b",
+            "a\\b",
+            "a?b",
+            "a#b",
+            "%2e%2e",
+            "ü",
+            "a\u{0}",
+            "a\u{7f}",
+            too_long.as_str(),
+        ] {
+            assert!(!is_valid_id(bad), "{bad:?}");
         }
     }
 

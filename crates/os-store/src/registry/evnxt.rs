@@ -7,7 +7,7 @@
 use super::*;
 use std::collections::BTreeSet;
 
-use os_model::evnxt::{FailReason, IdempotencyKey, UploadRequest, UploadState};
+use os_model::evnxt::{is_valid_id, FailReason, IdempotencyKey, UploadRequest, UploadState};
 use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 /// Migrationen von `.registry.sqlite` (`PRAGMA user_version`). Stand 0 sind Dateien bis 1.1; deren Tabellen `projects`
@@ -189,8 +189,15 @@ impl EvnxtJournal {
     }
 
     /// Legt den Eintrag an oder ersetzt ihn vollständig, einschließlich der bestätigten Teile. Wurde der Crawl
-    /// inzwischen gelöscht und ist der Upload erledigt, verschwindet der Eintrag.
+    /// inzwischen gelöscht und ist der Upload erledigt, verschwindet der Eintrag. Kennungen, die kein einzelner
+    /// Pfadabschnitt sind (`is_valid_id`), werden abgelehnt.
     pub fn put(&mut self, e: &JournalEntry) -> Result<(), StoreError> {
+        if !is_valid_id(&e.website_id) || e.upload_id.as_deref().is_some_and(|id| !is_valid_id(id))
+        {
+            return Err(StoreError::InvalidInput(
+                "Ungültige Kennung von evnxt".into(),
+            ));
+        }
         let request = serde_json::to_string(&e.request)
             .map_err(|_| StoreError::InvalidInput("Anmeldung nicht serialisierbar".into()))?;
         let key = e.key.to_string();
