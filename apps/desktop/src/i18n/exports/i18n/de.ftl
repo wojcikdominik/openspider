@@ -122,3 +122,21 @@ export-name-ai-search-readiness = AI-Search-Übersicht
 export-name-request-log = Anfrageprotokoll
 # M4-S02: Report „AI Crawler Access“ (AI-121)
 export-name-ai-crawler-access = Zugriff der KI-Crawler
+
+# M4-R0a: vorbereitete Exporte und Reports (docs/plan/M4.md 4.7.1)
+export-name-social = Social Media
+export-name-all-social-images = Alle Vorschaubilder
+export-name-images-missing-title-attribute = Bilder ohne title-Attribut
+export-name-dataforseo = DataForSEO
+export-name-all-ranked-keywords = Alle Keywords mit Ranking
+export-name-all-serp-results = Alle Suchergebnisse
+export-name-ai-overview-references = Quellen der KI-Übersicht
+export-name-backlinks-to-error-pages = Backlinks auf Fehlerseiten
+export-name-keyword-cannibalization = Keyword-Kannibalisierung
+export-name-dataforseo-relevant-pages = Rankende Seiten der Domain
+export-name-llm-share-of-voice = Anteil der Erwähnungen in Sprachmodellen
+export-name-llm-top-domains-per-keyword = Meistgenannte Domains je Keyword
+export-name-llm-top-pages-per-keyword = Meistgenannte Seiten je Keyword
+export-name-llm-co-cited-pages = Mitzitierte fremde Seiten
+export-name-llm-mentions-history = Verlauf der Erwähnungen in Sprachmodellen
+export-name-dataforseo-cost-log = Kostenprotokoll
