@@ -276,6 +276,7 @@ impl BreakerEffect {
             | ProviderError::Policy
             | ProviderError::InvalidOutput
             | ProviderError::MissingAnswer
+            | ProviderError::UnsupportedImageFormat { .. }
             | ProviderError::BatchExpired => Self::Neutral,
         }
     }

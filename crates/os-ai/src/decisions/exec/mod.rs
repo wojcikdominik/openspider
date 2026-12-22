@@ -1715,12 +1715,15 @@ impl<'a> DecisionRun<'a> {
                     } else {
                         AiStatus::Success
                     };
-                    let mut outcome = sent.meta.request_outcome(
-                        status,
-                        done.estimated_input_tokens,
-                        done.estimated_output_tokens.unwrap_or(0),
-                        images,
-                    );
+                    let mut outcome = sent
+                        .meta
+                        .request_outcome(
+                            status,
+                            done.estimated_input_tokens,
+                            done.estimated_output_tokens.unwrap_or(0),
+                            images,
+                        )
+                        .with_reported_cost(sent.reported_cost);
                     // AI-021: der Validator-Fehler steht im Protokoll (Spalte `Error Message`).
                     if let Some(error) = &sent.validator_error {
                         outcome.error_message = Some(format!("schema violation: {error}"));
