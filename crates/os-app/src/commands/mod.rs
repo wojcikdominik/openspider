@@ -13,6 +13,7 @@ pub mod ai_consent;
 /// KI-Kosten: Statusleistenfeld und Kostenvoranschlag (M4-U01).
 pub mod ai_cost;
 // M4-D02a (additiv, E3): Ergebnisse der Decision-Fragen (Prüfungen über die ganze Kette, Schwellwertregel).
+pub mod ai_custom;
 pub mod ai_decisions;
 /// Ansicht „KI-Protokoll“ und KI-Cache: `ai.costLog`, `ai.cacheImport`, `ai.cacheClear` (M4-U02).
 pub mod ai_log;

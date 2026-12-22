@@ -358,11 +358,11 @@ fn map_keys(v: &Value, f: &dyn Fn(&str) -> String) -> Value {
     }
 }
 
-fn snake_to_camel_keys(v: &Value) -> Value {
+pub(crate) fn snake_to_camel_keys(v: &Value) -> Value {
     map_keys(v, &to_camel)
 }
 
-fn camel_to_snake_keys(v: &Value) -> Value {
+pub(crate) fn camel_to_snake_keys(v: &Value) -> Value {
     map_keys(v, &to_snake)
 }
 
