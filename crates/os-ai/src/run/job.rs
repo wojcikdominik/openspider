@@ -74,7 +74,7 @@ pub enum RunNotice {
 }
 
 /// Anzeigename eines KI-Anbieters für Meldungen.
-fn provider_name(id: &str) -> &str {
+pub fn provider_name(id: &str) -> &str {
     match id {
         "anthropic" => "Anthropic",
         "openai" => "OpenAI",

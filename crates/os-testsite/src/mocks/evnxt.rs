@@ -5,6 +5,10 @@
 //! `error`, `throttle`). Das Anfragelog enthält Konto und Endpunkt, nie den Schlüssel. Teil- und Gesamtprüfsummen
 //! werden geprüft; die empfangenen Dateien liest der Test mit [`EvnxtMock::upload`].
 //!
+//! Kennungen haben die Typen des Dienstes: Konto und Website sind JSON-Zahlen, `upload_id` ist eine UUID als Text.
+//! [`EvnxtMock::set_text_ids`] stellt auf Text um, [`EvnxtMock::set_id_json`] liefert einen beliebigen Wert. In der
+//! Schnittstelle des Mocks sind alle Kennungen Text; Konten lassen sich auch über ihren Beinamen (`acc-good`) ansprechen.
+//!
 //! Festlegungen des Mocks, wo der Vertrag schweigt: `parts_missing` nennt die Nummern in `fields.missing`; die vierte offene Anmeldung einer Website erhält
 //! `Retry-After: 60`; „derselbe Crawl“ gilt je Website, weil das Kontingent an ihr hängt.
 use super::MockApi;
@@ -41,17 +45,32 @@ pub const KEY_OHNE_ANGABE: &str = "evx-mock-oang-7e5b3d1f9c";
 /// Paket `ohne-erneuerung`: Kontingent ohne `renews_at`.
 pub const KEY_OHNE_ERNEUERUNG: &str = "evx-mock-oern-2a8c6e4f0b";
 
+/// Konto-ID von `good` (Beiname `acc-good`).
+pub const ACCOUNT_GOOD: &str = "17";
+/// Konto-ID von `readonly` (Beiname `acc-readonly`).
+pub const ACCOUNT_READONLY: &str = "18";
+/// Konto-ID von `other` (Beiname `acc-other`).
+pub const ACCOUNT_OTHER: &str = "19";
+/// Konto-ID von `klein` (Beiname `acc-klein`).
+pub const ACCOUNT_KLEIN: &str = "20";
+/// Konto-ID von `ohne-angabe` (Beiname `acc-ohne-angabe`).
+pub const ACCOUNT_OHNE_ANGABE: &str = "21";
+/// Konto-ID von `ohne-erneuerung` (Beiname `acc-ohne-erneuerung`).
+pub const ACCOUNT_OHNE_ERNEUERUNG: &str = "22";
+
 /// Website `example.org` des Kontos `good`.
-pub const SITE_EXAMPLE: &str = "site-example";
-/// Website `shop.example.org` des Kontos `good`.
-pub const SITE_SHOP: &str = "site-shop";
+pub const SITE_EXAMPLE: &str = "35";
+/// Website `shop.example.org` des Kontos `good`; ihr Name ist leer.
+pub const SITE_SHOP: &str = "36";
 /// Website `127.0.0.1` des Kontos `good` (Fixture-Crawls auf Loopback).
-pub const SITE_LOOPBACK: &str = "site-loopback";
-/// Website `unbestaetigt.test` des Kontos `good`, Domain nicht bestätigt.
-pub const SITE_UNVERIFIED: &str = "site-unverified";
+pub const SITE_LOOPBACK: &str = "37";
+/// Website `unbestaetigt.test` des Kontos `good`, Domain nicht bestätigt; Name mit Umlauten.
+pub const SITE_UNVERIFIED: &str = "38";
 
 /// Website `gesperrt.test` des Kontos `good`, `uploads_allowed = false`.
-pub const SITE_LOCKED: &str = "site-locked";
+pub const SITE_LOCKED: &str = "39";
+/// Website `example.org` des Kontos `other`.
+pub const SITE_OTHER: &str = "40";
 /// Höchstzahl offener Anmeldungen je Website.
 pub const MAX_OPEN: usize = 3;
 
@@ -148,12 +167,26 @@ pub struct MockQuota {
 /// Konto des Mocks.
 #[derive(Debug, Clone)]
 pub struct MockAccount {
+    /// Kennung als Text, auf der Leitung eine Zahl.
     pub id: String,
+    /// Beiname für Tests; steht in keiner Antwort.
+    pub alias: String,
     pub name: String,
     pub scopes: Vec<String>,
     pub websites: Vec<MockWebsite>,
     /// Seiten je Crawl laut Paket; für Uploads ohne Wirkung (Nutzerentscheidung 14.12.2026).
     pub page_limit: u64,
+}
+
+impl MockAccount {
+    fn is(&self, id: &str) -> bool {
+        self.id == id || self.alias == id
+    }
+}
+
+/// Kennung des `n`-ten Uploads einer Mock-Instanz (ab 1): eine UUID.
+pub fn upload_id(n: usize) -> String {
+    format!("00000000-0000-4000-8000-{n:012}")
 }
 
 /// Ein Upload im Mock.
@@ -236,6 +269,8 @@ struct Fixture {
     part_bytes: u64,
     slow_part: (usize, Duration),
     next_id: Option<String>,
+    text_ids: bool,
+    raw_ids: BTreeMap<String, Value>,
 }
 
 /// Der Mock; Kopien teilen den Zustand.
@@ -254,61 +289,78 @@ impl Default for EvnxtMock {
         };
         let site = |id: &str, domain: &str, quota| MockWebsite {
             id: id.into(),
-            name: format!("Website {domain}"),
+            name: match id {
+                SITE_SHOP => String::new(),
+                SITE_UNVERIFIED => "Müller & Söhne – „Größe“ GmbH".into(),
+                _ => format!("Website {domain}"),
+            },
             domain: domain.into(),
             uploads_allowed: id != SITE_LOCKED,
             quota,
             verified: id != SITE_UNVERIFIED,
         };
         let both = ["crawl:read", "crawl:write"];
-        let account =
-            |id: &str, name: &str, scopes: &[&str], quota: Option<MockQuota>| MockAccount {
-                id: id.into(),
-                name: name.into(),
-                scopes: scopes.iter().map(|s| s.to_string()).collect(),
-                websites: [
-                    (SITE_EXAMPLE, "example.org"),
-                    (SITE_SHOP, "shop.example.org"),
-                    (SITE_LOOPBACK, "127.0.0.1"),
-                    (SITE_UNVERIFIED, "unbestaetigt.test"),
-                    (SITE_LOCKED, "gesperrt.test"),
-                ]
-                .into_iter()
-                .map(|(id, domain)| site(id, domain, quota.clone()))
-                .collect(),
-                page_limit: 100_000,
-            };
+        let account = |(id, alias): (&str, &str),
+                       name: &str,
+                       scopes: &[&str],
+                       quota: Option<MockQuota>| MockAccount {
+            id: id.into(),
+            alias: alias.into(),
+            name: name.into(),
+            scopes: scopes.iter().map(|s| s.to_string()).collect(),
+            websites: [
+                (SITE_EXAMPLE, "example.org"),
+                (SITE_SHOP, "shop.example.org"),
+                (SITE_LOOPBACK, "127.0.0.1"),
+                (SITE_UNVERIFIED, "unbestaetigt.test"),
+                (SITE_LOCKED, "gesperrt.test"),
+            ]
+            .into_iter()
+            .map(|(id, domain)| site(id, domain, quota.clone()))
+            .collect(),
+            page_limit: 100_000,
+        };
         let full = || quota(3, 100, Some(RENEWS_AT));
         let mut klein = account(
-            "acc-klein",
+            (ACCOUNT_KLEIN, "acc-klein"),
             "Kleines Konto",
             &both,
             quota(9, 10, Some(RENEWS_AT)),
         );
         klein.page_limit = 500;
-        let mut other = account("acc-other", "Anderes Konto", &both, None);
-        other.websites = vec![site("site-other", "example.org", full())];
+        let mut other = account((ACCOUNT_OTHER, "acc-other"), "Anderes Konto", &both, None);
+        other.websites = vec![site(SITE_OTHER, "example.org", full())];
         let accounts = vec![
-            account("acc-good", "Muster GmbH", &both, full()),
-            account("acc-readonly", "Nur Lesen", &["crawl:read"], full()),
+            account((ACCOUNT_GOOD, "acc-good"), "Muster GmbH", &both, full()),
+            account(
+                (ACCOUNT_READONLY, "acc-readonly"),
+                "Nur Lesen",
+                &["crawl:read"],
+                full(),
+            ),
             other,
             klein,
-            account("acc-ohne-angabe", "Ohne Angabe", &both, None),
             account(
-                "acc-ohne-erneuerung",
+                (ACCOUNT_OHNE_ANGABE, "acc-ohne-angabe"),
+                "Ohne Angabe",
+                &both,
+                None,
+            ),
+            account(
+                (ACCOUNT_OHNE_ERNEUERUNG, "acc-ohne-erneuerung"),
                 "Ohne Erneuerung",
                 &both,
                 quota(1, 10, None),
             ),
         ];
         let keys = [
-            (KEY_GOOD, "acc-good"),
-            (KEY_GOOD_NEW, "acc-good"),
-            (KEY_READONLY, "acc-readonly"),
-            (KEY_OTHER, "acc-other"),
-            (KEY_KLEIN, "acc-klein"),
-            (KEY_OHNE_ANGABE, "acc-ohne-angabe"),
-            (KEY_OHNE_ERNEUERUNG, "acc-ohne-erneuerung"),
+            (KEY_GOOD, ACCOUNT_GOOD),
+            (KEY_GOOD_NEW, ACCOUNT_GOOD),
+            (KEY_READONLY, ACCOUNT_READONLY),
+            (KEY_OTHER, ACCOUNT_OTHER),
+            (KEY_KLEIN, ACCOUNT_KLEIN),
+            (KEY_OHNE_ANGABE, ACCOUNT_OHNE_ANGABE),
+            (KEY_OHNE_ERNEUERUNG, ACCOUNT_OHNE_ERNEUERUNG),
         ]
         .into_iter()
         .map(|(k, a)| (k.to_string(), a.to_string()))
@@ -327,6 +379,8 @@ impl Default for EvnxtMock {
             part_bytes: 8_000_000,
             slow_part: (64 * 1024, Duration::from_millis(50)),
             next_id: None,
+            text_ids: false,
+            raw_ids: BTreeMap::new(),
         })))
     }
 }
@@ -416,17 +470,28 @@ impl EvnxtMock {
         edit(
             f.accounts
                 .iter_mut()
-                .find(|a| a.id == id)
+                .find(|a| a.is(id))
                 .expect("Mock-Konto"),
         );
     }
 
     /// Benennt die Konto-ID um (präparierte, unzulässige Kennungen); die Schlüssel folgen.
     pub fn edit_account_id(&self, id: &str, new: &str) {
-        self.edit_account(id, |a| a.id = new.into());
-        for account in self.lock().keys.values_mut().filter(|a| *a == id) {
+        let old = self.account(id).id;
+        self.edit_account(&old, |a| a.id = new.into());
+        for account in self.lock().keys.values_mut().filter(|a| **a == old) {
             *account = new.into();
         }
+    }
+
+    /// Liefert Konto- und Website-Kennungen als Text statt als Zahl.
+    pub fn set_text_ids(&self, text: bool) {
+        self.lock().text_ids = text;
+    }
+
+    /// Liefert für diese Konto- oder Website-Kennung den gegebenen JSON-Wert (`3.5`, `-1`, `null`, …).
+    pub fn set_id_json(&self, id: &str, value: Value) {
+        self.lock().raw_ids.insert(id.into(), value);
     }
 
     /// Stand eines Kontos.
@@ -434,7 +499,7 @@ impl EvnxtMock {
         self.lock()
             .accounts
             .iter()
-            .find(|a| a.id == id)
+            .find(|a| a.is(id))
             .expect("Mock-Konto")
             .clone()
     }
@@ -483,8 +548,9 @@ impl EvnxtMock {
     /// Legt einen schon ausgewerteten, gezählten Upload an (z. B. von einem anderen Rechner) und liefert seine Kennung.
     /// `request` ist der Rumpf einer Anmeldung.
     pub fn seed_ready(&self, account: &str, website: &str, request: Value) -> String {
+        let account = self.account(account).id;
         let mut f = self.lock();
-        let id = f.create(account, website, "seed", request);
+        let id = f.create(&account, website, "seed", request);
         f.complete(&id);
         f.set_state(&id, "ready", None, None);
         id
@@ -846,6 +912,17 @@ impl Fixture {
         }
     }
 
+    /// Konto- oder Website-Kennung in der Form des Dienstes: Zahl, wenn sie eine ist.
+    fn id_json(&self, id: &str) -> Value {
+        if let Some(value) = self.raw_ids.get(id) {
+            return value.clone();
+        }
+        match id.parse::<u64>() {
+            Ok(n) if !self.text_ids && n.to_string() == id => n.into(),
+            _ => id.into(),
+        }
+    }
+
     fn account_json(&self, a: &MockAccount, empty: bool) -> Value {
         let websites: Vec<_> = a
             .websites
@@ -853,22 +930,19 @@ impl Fixture {
             .filter(|_| !empty)
             .map(|w| {
                 let mut site = json!({
-                    "id": w.id,
+                    "id": self.id_json(&w.id),
                     "name": w.name,
                     "domain": w.domain,
                     "uploads_allowed": w.uploads_allowed,
                 });
                 if let Some(q) = &w.quota {
-                    site["quota"] = json!({"used": q.used, "limit": q.limit, "unit": q.unit});
-                    if let Some(at) = &q.renews_at {
-                        site["quota"]["renews_at"] = json!(at);
-                    }
+                    site["quota"] = quota_json(q);
                 }
                 site
             })
             .collect();
         json!({
-            "account": {"id": a.id, "name": a.name, "neues_feld": true},
+            "account": {"id": self.id_json(&a.id), "name": a.name},
             "scopes": a.scopes,
             "websites": websites,
             "uploads": {
@@ -879,21 +953,24 @@ impl Fixture {
         })
     }
 
-    /// Zustandsantwort, gleich für F2 bis F6; nicht zutreffende Felder sind `null`.
+    /// Zustandsantwort, gleich für F2 bis F6; nicht zutreffende Felder sind `null`. Wie beim Dienst stehen bestätigte
+    /// Teile, nächster Teil und Verfall nur bis zum Abschluss darin.
     fn status_json(&self, i: usize) -> Value {
         let u = &self.uploads[i];
-        let next = (u.state == "announced")
+        let open = u.state == "announced";
+        let confirmed: Vec<_> = u.parts.keys().filter(|_| open).collect();
+        let next = open
             .then(|| (1..=u.total_parts()).find(|n| !u.parts.contains_key(n)))
             .flatten();
         json!({
             "upload_id": u.id,
-            "website_id": u.website,
+            "website_id": self.id_json(&u.website),
             "state": u.state,
             "part_bytes": u.part_bytes,
             "parts": u.total_parts(),
-            "confirmed_parts": u.parts.keys().collect::<Vec<_>>(),
+            "confirmed_parts": confirmed,
             "next_part": next,
-            "expires_at": EXPIRES_AT,
+            "expires_at": open.then_some(EXPIRES_AT),
             "reason": u.reason,
             "message": u.message,
             "report_url": u.report_url.as_ref().filter(|_| u.state == "ready"),
@@ -916,13 +993,13 @@ impl Fixture {
         headers: &HeaderMap,
         body: &Bytes,
     ) -> Reply {
-        let invalid = |field: &str, text: &str| {
-            error(
-                422,
-                "validation_failed",
-                "Eingabe ungültig",
-                json!({ (field): text }),
-            )
+        // Wie beim Dienst: je Feld eine Liste von Texten.
+        let invalid = |names: &[&str], text: &str| {
+            let fields: serde_json::Map<_, _> = names
+                .iter()
+                .map(|name| (name.to_string(), json!([text])))
+                .collect();
+            error(422, "validation_failed", "Eingabe ungültig", fields.into())
         };
         let Some(site) = account.websites.iter().find(|w| w.id == website) else {
             return not_found();
@@ -932,10 +1009,10 @@ impl Fixture {
             .and_then(|h| h.to_str().ok())
             .filter(|k| is_uuid(k))
         else {
-            return invalid("Idempotency-Key", "UUID erwartet");
+            return invalid(&["Idempotency-Key"], "UUID erwartet");
         };
         let Ok(request) = serde_json::from_slice::<Value>(body) else {
-            return invalid("body", "JSON erwartet");
+            return invalid(&["body"], "JSON erwartet");
         };
         if let Some(i) = self
             .uploads
@@ -962,8 +1039,9 @@ impl Fixture {
                 json!({}),
             );
         }
-        if let Some(field) = invalid_field(&request) {
-            return invalid(field, "fehlt oder ist ungültig");
+        let wrong = invalid_fields(&request);
+        if !wrong.is_empty() {
+            return invalid(&wrong, "fehlt oder ist ungültig");
         }
         let manifest = &request["manifest"];
         if manifest["format"] != "ospider" || manifest["read_api_version"] != 1 {
@@ -1039,12 +1117,11 @@ impl Fixture {
             || site.quota.as_ref().is_some_and(|q| q.used >= q.limit);
         // Neue Fassung eines gezählten Crawls: auch bei verbrauchtem Kontingent.
         if exhausted && !self.is_counted(&account.id, website, &request) {
-            let renews = site.quota.as_ref().and_then(|q| q.renews_at.clone());
             return error(
                 402,
                 "quota_exhausted",
                 "Das Kontingent ist verbraucht",
-                renews.map_or(json!({}), |at| json!({ "renews_at": at })),
+                site.quota.as_ref().map_or(json!({}), quota_json),
             );
         }
         self.create(&account.id, website, idempotency, request);
@@ -1099,7 +1176,7 @@ impl Fixture {
         let id = self
             .next_id
             .take()
-            .unwrap_or_else(|| format!("upl-{:04}", self.uploads.len() + 1));
+            .unwrap_or_else(|| upload_id(self.uploads.len() + 1));
         self.uploads.push(MockUpload {
             id: id.clone(),
             account: account.into(),
@@ -1131,7 +1208,7 @@ impl Fixture {
                 422,
                 "validation_failed",
                 "Teilnummer ungültig",
-                json!({"part": "außerhalb des Bereichs", "expected_bytes": part_bytes}),
+                json!({"part": "range"}),
             );
         }
         let expected = part_bytes.min(total_size - u64::from(n - 1) * part_bytes);
@@ -1140,7 +1217,7 @@ impl Fixture {
                 422,
                 "validation_failed",
                 "Teilgröße ungültig",
-                json!({ "expected_bytes": expected }),
+                json!({"part": "size", "expected_bytes": expected}),
             );
         }
         let sha = sha256_hex([body.as_ref()]);
@@ -1193,7 +1270,7 @@ impl Fixture {
                 409,
                 "parts_missing",
                 "Es fehlen Teile",
-                json!({ "missing": missing }),
+                json!({"missing": missing, "next_part": missing[0]}),
             );
         }
         let sha = sha256_hex(u.parts.values().map(|p| p.as_ref()));
@@ -1268,14 +1345,22 @@ impl Fixture {
                 409,
                 "already_completed",
                 "Der Upload ist schon abgeschlossen",
-                json!({}),
+                json!({"state": u.state}),
             ),
         }
     }
 }
 
-/// Erstes fehlendes oder ungültiges Feld der Anmeldung.
-fn invalid_field(r: &Value) -> Option<&'static str> {
+fn quota_json(q: &MockQuota) -> Value {
+    let mut out = json!({"used": q.used, "limit": q.limit, "unit": q.unit});
+    if let Some(at) = &q.renews_at {
+        out["renews_at"] = json!(at);
+    }
+    out
+}
+
+/// Fehlende oder ungültige Felder der Anmeldung.
+fn invalid_fields(r: &Value) -> Vec<&'static str> {
     let hash = |k: &str| {
         r[k].as_str().is_some_and(|s| {
             s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -1314,8 +1399,9 @@ fn invalid_field(r: &Value) -> Option<&'static str> {
         ("manifest.state", text("state")),
     ]
     .into_iter()
-    .find(|(_, ok)| !ok)
+    .filter(|(_, ok)| !ok)
     .map(|(field, _)| field)
+    .collect()
 }
 
 fn is_uuid(s: &str) -> bool {
