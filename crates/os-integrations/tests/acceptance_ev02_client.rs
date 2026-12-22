@@ -2135,6 +2135,7 @@ async fn resume_against(
     let connection = EvnxtConnection::with_base(&ctx(true), key(), &server.base()).unwrap();
     let order = ResumeOrder {
         crawl_id,
+        website_id: info.websites[0].id.clone(),
         consent: ConsentSource::ThisCall,
         max_halt: Some(Duration::from_secs(600)),
         rebuild: None,
