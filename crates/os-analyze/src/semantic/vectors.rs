@@ -73,6 +73,14 @@ impl Corpus {
             && (self.pages.is_empty() || self.pages[source] != self.pages[target])
             && self.filter.allows(source, target)
     }
+    /// Enthält die Menge Adressen, die sich nur im Fragment unterscheiden?
+    pub(super) fn has_page_variants(&self) -> bool {
+        !self.pages.is_empty()
+    }
+    /// Nummer der Seite; nur sinnvoll mit [`Corpus::has_page_variants`].
+    pub(super) fn page(&self, i: usize) -> usize {
+        self.pages[i] as usize
+    }
     /// Obere Schranke für den Fehler von [`dot32`] gegenüber [`Corpus::cosine`].
     pub(super) fn dot32_error(&self) -> f32 {
         #[allow(clippy::cast_precision_loss)]
@@ -116,7 +124,7 @@ pub(super) fn dot32(a: &[f32], b: &[f32]) -> f32 {
 }
 
 /// Skalarprodukt zweier `f32`-Vektoren in `f64`; maßgeblich für jeden ausgegebenen Wert.
-fn dot_exact(a: &[f32], b: &[f32]) -> f64 {
+pub(super) fn dot_exact(a: &[f32], b: &[f32]) -> f64 {
     const WIDTH: usize = 8;
     let mut lanes = [0.0_f64; WIDTH];
     let ((a_blocks, a_rest), (b_blocks, b_rest)) = (a.as_chunks::<WIDTH>(), b.as_chunks::<WIDTH>());

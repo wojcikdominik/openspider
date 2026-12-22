@@ -9,7 +9,6 @@ authors.workspace = true
 
 [dependencies]
 # M4 semantic algorithms (K4-09); implementations belong to E01/E02.
-hnsw.workspace = true
 linfa.workspace = true
 linfa-clustering.workspace = true
 bhtsne.workspace = true

@@ -175,7 +175,6 @@ jsonschema = { version = "=0.20.0", default-features = false, features = ["draft
 docx-rs = { version = "=0.4.22", default-features = false }
 pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] }
 # Embedding-Analysen in os-analyze::semantic (INTEG-181/186/189); UMAP ist eine eigene Implementierung (kein Crate).
-hnsw = { version = "=0.11.0", default-features = false }
 space = { version = "=0.17.0", default-features = false, features = ["alloc"] }
 linfa = { version = "=0.8.1", default-features = false }
 linfa-clustering = { version = "=0.8.1", default-features = false }

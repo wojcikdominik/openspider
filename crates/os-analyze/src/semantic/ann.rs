@@ -6,7 +6,7 @@
 //! Fensters entfällt **ohne** Verlust. `α` ist der größere der Winkel zur Schwelle und zum bisher nächsten Partner. Genähert wird
 //! nur dadurch, dass eine Quelle nach [`CANDIDATE_BUDGET`](super::CANDIDATE_BUDGET) verglichenen Zielen aufhört.
 //!
-//! Die Crate-Vorauswahl `hnsw` (M4-SP1) ist hier nicht verwendet: Auf 20.000 Vektoren zu 768 Dimensionen in Themengruppen traf sie
+//! Die Crate-Vorauswahl `hnsw` (M4-SP1) wird nicht verwendet und ist entfernt: Auf 20.000 Vektoren zu 768 Dimensionen in Themengruppen traf sie
 //! (M = 24, ef = 400) nur 90,5 % der nächsten Partner, dieser Index mit 10 % der Ziele je Quelle alle (Mac mini, 22.12.2026). Sie
 //! kennt außerdem keine Paarregeln (INTEG-184) und baut nur auf einem Thread.
 //!
