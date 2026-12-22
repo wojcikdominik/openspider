@@ -354,60 +354,84 @@ fn alt_fits() -> Value {
 
 // spec: AI-030 [M4]
 // spec: AI-020 [M4]
-// Bildfrage im Profil (Nachtrag 28.11.2026, C16 (b)): „KI-Analyse starten“ mit Seiten- und Bildfrage liefert die
-// Meldung der Bildfrage in `notices` (de/en), ohne Request für sie; ein Profil nur mit der Bildfrage wird in der
-// Vorprüfung mit dem Hinweis abgewiesen (kein Lauf, kein Request).
+// spec: AI-026
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Seiten- und Bildfrage im Profil: „KI-Analyse starten“ führt beide aus, die Ergebnisse der Bildfrage stehen an den
+// Bildern; ein Profil nur mit der Bildfrage läuft ebenso. Ohne bildfähiges Modell `Skipped (no capable model)`, ohne
+// Abruf der Website und ohne Request.
 #[tokio::test]
-async fn image_question_is_reported_in_the_result_and_alone_rejected_with_the_hint() {
+async fn image_question_runs_with_a_capable_model_and_is_refused_with_a_reason_otherwise() {
     let mock = Mock::start().await;
     let dir = tempfile::tempdir().unwrap();
     let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
     grant(&app, &[page_type()]);
+    let def = os_ai::decisions::format::parse(&alt_fits().to_string()).unwrap();
+    os_app::commands::ai_consent::consent_gate(&app)
+        .unwrap()
+        .grant(
+            os_ai::policy::ConsentKey::new("openai", "decision-vision", def.field_set()),
+            1_764_000_000_000,
+            None,
+        )
+        .unwrap();
     let mut cfg = CrawlConfig::default();
     with_questions(&mut cfg, &[page_type(), alt_fits()]);
-    let path = crawled(dir.path(), &cfg).await;
-    open_in(&app, &path);
-    let result = start_ai_run(&app, &[]).await;
-    assert_eq!(result["end"], "Completed", "{result}");
-    let notices = result["notices"].as_array().cloned().unwrap_or_default();
-    assert_eq!(notices.len(), 1, "{result}");
-    assert_eq!(notices[0]["question"], "alt-fits");
-    assert!(
-        notices[0]["de"]
-            .as_str()
-            .is_some_and(|m| m.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_DE)),
-        "{result}"
-    );
-    assert!(
-        notices[0]["en"]
-            .as_str()
-            .is_some_and(|m| m.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_EN)),
-        "{result}"
-    );
-    assert!(counts_of(&path, "alt-fits").is_empty());
-    assert_eq!(requests_naming(&mock, "alt-fits"), 0);
-
-    let dir2 = tempfile::tempdir().unwrap();
+    cfg.extraction.store_html = true;
     let mut only = CrawlConfig::default();
     with_questions(&mut only, &[alt_fits()]);
-    let path2 = crawled(dir2.path(), &only).await;
-    open_in(&app, &path2);
-    let before = mock.decisions();
-    let err = call(
-        &app,
-        "ai.decisionsRun",
-        json!({"tasks": [], "confirmed": true}),
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(err.message_key, "err-ai-run-no-questions", "{err:?}");
-    assert!(
-        err.detail
-            .as_deref()
-            .is_some_and(|d| d.contains(os_ai::run::items::IMAGE_QUESTIONS_UNSUPPORTED_DE)),
-        "{err:?}"
-    );
-    assert_eq!(mock.decisions(), before, "kein Request");
+    let mut blind = only.clone();
+    blind
+        .ai
+        .tasks
+        .entry("decision-vision".into())
+        .or_default()
+        .model = Some(os_model::config::ModelChoice {
+        provider: "openai".into(),
+        model: "text-embedding-3-small".into(),
+        endpoint: "embeddings".into(),
+    });
+    for (name, cfg) in [
+        ("beide", cfg),
+        ("nur Bild", only),
+        ("ohne Bildfähigkeit", blind),
+    ] {
+        let fx = crawl_fixture_with("ai/site", "http://ai.test/", cfg.clone(), test_deps()).await;
+        fx.file.checkpoint_and_truncate().unwrap();
+        let path = dir.path().join(format!("{}.ospider", name.len()));
+        std::fs::copy(fx.dir.path().join("crawl.ospider"), &path).unwrap();
+        fx.site.reset_request_log();
+        let before = requests_naming(&mock, "alt-fits");
+        open_in(&app, &path);
+        let result = start_ai_run(&app, &[]).await;
+        assert_eq!(result["end"], "Completed", "{name}: {result}");
+        let c = counts_of(&path, "alt-fits");
+        let sent = requests_naming(&mock, "alt-fits") - before;
+        if name == "ohne Bildfähigkeit" {
+            assert_eq!(c.get("Skipped (no capable model)"), Some(&5), "{c:?}");
+            assert_eq!((sent, fx.site.total_requests()), (0, 0));
+            continue;
+        }
+        // Vier Bilder ab 10 px (auch das ohne Alt-Attribut: `alt` ist hier kein Pflichtfeld), Zählpixel und SVG.
+        assert_eq!(c.get("Success"), Some(&4), "{name}: {c:?}");
+        assert_eq!(c.get("Skipped (image too small)"), Some(&1), "{c:?}");
+        assert_eq!(c.get("Skipped (unsupported format)"), Some(&1), "{c:?}");
+        assert_eq!(sent, 4, "{name}");
+        assert_eq!(
+            counts_of(&path, "t-page-type").contains_key("Success"),
+            name == "beide"
+        );
+        let f = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+        let pages: i64 = f
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM ai_answers a JOIN urls u ON u.id = a.url_id \
+                 WHERE a.question_id = 'alt-fits' AND u.content_class <> 'Images'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(pages, 0, "Einträge an der Bild-URL");
+    }
 }
 
 /// Summe `items` aller Zeilen des Voranschlags (`ai.costEstimate`, AI-012).
