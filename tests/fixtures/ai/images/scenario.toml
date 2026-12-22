@@ -1,0 +1,127 @@
+# Fixture zu 08 AI-026 (M4-BILD): Bilder, die ein KI-Lauf neu lädt. Eigener Host `img.ai.test`, fremder Host
+# `cdn-extern.test`. Alle Bilder sind erzeugte Grafiken (`png_size`), keine Fotos.
+[[route]]
+host = "img.ai.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = """<!doctype html><html lang="de"><head><title>Bilder</title></head><body><h1>Bilder</h1>
+<figure><img src="/img/a.png" alt="Alpha"><figcaption>MOCK-ID:bild-a Legende A</figcaption></figure>
+<p>Zweite Einbindung <img src="/img/a.png" alt="  Alpha
+"></p>
+<p>Externes Bild <img src="http://cdn-extern.test/x.png" alt="Fremd"></p>
+<p>Schmuck <img src="/img/deco.png" alt=""><img src="/img/noalt.png"></p>
+<a href="/a-seite">Weiter</a> <a href="/img/nur-link.png">nur verlinkt</a></body></html>"""
+
+[[route]]
+host = "img.ai.test"
+path = "/a-seite"
+content_type = "text/html; charset=utf-8"
+body = """<!doctype html><html lang="en"><head><title>Zweite Seite</title></head><body><h1>Zwei</h1>
+<p>Kontext der zweiten Seite <img src="/img/a.png" alt="alpha"></p>
+<p>Kontext Alpha zwei <img src="/img/a.png" alt="Alpha"></p></body></html>"""
+
+[[route]]
+host = "img.ai.test"
+path = "/robots.txt"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow: /gesperrt/\n"
+
+[[route]]
+host = "img.ai.test"
+path = "/img/a.png"
+png_size = 4096
+
+[[route]]
+host = "img.ai.test"
+path = "/img/deco.png"
+png_size = 512
+
+[[route]]
+host = "img.ai.test"
+path = "/img/noalt.png"
+png_size = 512
+
+[[route]]
+host = "img.ai.test"
+path = "/img/nur-link.png"
+png_size = 512
+
+[[route]]
+host = "img.ai.test"
+path = "/gesperrt/b.png"
+png_size = 512
+
+[[route]]
+host = "img.ai.test"
+path = "/weiter/ok"
+status = 302
+location = "/img/a.png"
+
+[[route]]
+host = "img.ai.test"
+path = "/weiter/schleife"
+status = 302
+location = "/weiter/schleife"
+
+[[route]]
+host = "img.ai.test"
+path = "/weiter/extern"
+status = 302
+location = "http://cdn-extern.test/x.png"
+
+[[route]]
+host = "img.ai.test"
+path = "/weiter/gesperrt"
+status = 302
+location = "/gesperrt/b.png"
+
+[[route]]
+host = "img.ai.test"
+path = "/weiter/privat"
+status = 302
+location = "http://10.0.0.7/x.png"
+
+[[route]]
+host = "img.ai.test"
+path = "/fehler/404.png"
+status = 404
+body = "weg"
+
+[[route]]
+host = "img.ai.test"
+path = "/fehler/503.png"
+status = 503
+body = "spaeter"
+
+[[route]]
+host = "img.ai.test"
+path = "/fehler/401.png"
+status = 401
+body = "Anmeldung"
+
+[[route]]
+host = "img.ai.test"
+path = "/fehler/haengt.png"
+hang = true
+
+[[route]]
+host = "img.ai.test"
+path = "/gross/angekuendigt.png"
+png_size = 22020096
+
+[[route]]
+host = "img.ai.test"
+path = "/gross/stueckweise.png"
+png_size = 22020096
+chunked = true
+
+[[route]]
+host = "cdn-extern.test"
+path = "/x.png"
+png_size = 1024
+
+[[route]]
+host = "cdn-extern.test"
+path = "/robots.txt"
+status = 404
+body = "keine"
