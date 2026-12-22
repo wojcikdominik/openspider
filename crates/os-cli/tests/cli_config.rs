@@ -193,3 +193,40 @@ fn a_crawl_with_a_malformed_resolve_rule_is_rejected_before_any_crawl() {
     assert_eq!(run.code, 2, "{}", run.dump());
     assert!(env.crawl_files().is_empty());
 }
+
+// spec: CRAWL-152, CRAWL-153, CRAWL-156, OUT-186
+#[test]
+fn values_outside_the_ranges_of_pattern_cap_and_trap_guard_exit_with_2_before_the_crawl() {
+    let env = Env::new();
+    for (assignment, expected) in [
+        ("limits.pattern_id_min_length=4", "8–64"),
+        ("limits.pattern_rules=/(offen", "limits.pattern_rules[0]"),
+        ("limits.max_external_urls=-1", "limits.max_external_urls"),
+        ("trap_guard.evidence_pages=1001", "0–1000"),
+        ("trap_guard.level_factor=1", "Dezimalzahl > 1"),
+        (
+            "trap_guard.signals=tiefe",
+            "repeat, depth, params, content, level",
+        ),
+    ] {
+        let run = env.run(&["--crawl", "http://127.0.0.1:1/", "--set", assignment]);
+        assert_eq!(run.code, 2, "{assignment}: {}", run.dump());
+        assert!(
+            run.stderr.contains(expected),
+            "{assignment}: {}",
+            run.dump()
+        );
+    }
+    let invalid = fixture("config/s45-ungueltig.osconfig");
+    let run = env.run(&[
+        "--crawl",
+        "http://127.0.0.1:1/",
+        "--config",
+        invalid.to_str().unwrap(),
+    ]);
+    assert_eq!(run.code, 2, "{}", run.dump());
+    for path in ["limits.pattern_rules[1]", "trap_guard.content_share"] {
+        assert!(run.stderr.contains(path), "{path}: {}", run.dump());
+    }
+    assert!(env.crawl_files().is_empty(), "kein Crawl bei Aufruffehlern");
+}

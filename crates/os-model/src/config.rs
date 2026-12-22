@@ -17,6 +17,7 @@ mod io;
 mod migrate;
 mod schema;
 mod set;
+mod trap_guard;
 mod v2;
 mod validate;
 mod w1;
@@ -25,6 +26,7 @@ pub use io::{ConfigLoadError, LoadedConfig, DEFAULT_PROFILE_FILE};
 pub use migrate::{migrate_toml, MigrationReport};
 pub use schema::{json_schema, json_schema_string};
 pub use set::{settable_keys, suggest_key, PresetGroup, SetError, SHORT_KEYS};
+pub use trap_guard::TrapGuardConfig;
 pub use v2::*;
 pub use validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 pub use w1::*;
@@ -60,6 +62,8 @@ pub struct CrawlConfig {
     pub spider: SpiderConfig,
     /// Limits.
     pub limits: LimitsConfig,
+    /// Fallenwächter (CRAWL-153).
+    pub trap_guard: TrapGuardConfig,
     /// Geschwindigkeit.
     pub speed: SpeedConfig,
     /// User-Agent.
@@ -160,6 +164,7 @@ impl Default for CrawlConfig {
             scope: ScopeConfig::default(),
             spider: SpiderConfig::default(),
             limits: LimitsConfig::default(),
+            trap_guard: TrapGuardConfig::default(),
             speed: SpeedConfig::default(),
             user_agent: UserAgentConfig::default(),
             robots: RobotsConfig::default(),
@@ -370,7 +375,37 @@ pub struct LimitsConfig {
     pub max_url_length: u32,
     /// Höchstzahl Links je URL (CRAWL-074, ab v2).
     pub max_links_per_url: u32,
+    /// Musterdeckel: Höchstzahl aufgenommener URLs je Muster; 0 = aus (CRAWL-152).
+    pub max_urls_per_pattern: u64,
+    /// Vorrangregeln des Musterschlüssels: Regex in Vollübereinstimmung auf der kodierten URL (CRAWL-152).
+    pub pattern_rules: Vec<String>,
+    /// Mindestlänge eines hexadezimalen Segments, das im Musterschlüssel als Kennung gilt (CRAWL-152).
+    pub pattern_id_min_length: u32,
+    /// Einträge aus XML-Sitemaps von Musterdeckel und Fallenwächter ausnehmen (CRAWL-152).
+    pub pattern_exempt_sitemap_urls: bool,
+    /// Parameternamen, an denen ein Beleg des Musterdeckels Paginierung und Kalender kenntlich macht (CRAWL-152).
+    pub pattern_counter_names: Vec<String>,
+    /// Höchstzahl geprüfter externer URLs; 0 = unbegrenzt (CRAWL-156).
+    pub max_external_urls: u64,
+    /// Höchstzahl geprüfter externer URLs je Host; 0 = unbegrenzt (CRAWL-156).
+    pub max_external_urls_per_host: u64,
+    /// Größter gelesener Body externer Ziele in KB; 0 = wie `max_page_kb` (CRAWL-156).
+    pub external_body_kb: u64,
+    /// Höchstzahl abgerufener interner Bilder; 0 = unbegrenzt (CRAWL-157).
+    pub max_image_urls: u64,
+    /// Höchstzahl abgerufener interner CSS-Dateien und Schriften; 0 = unbegrenzt (CRAWL-157).
+    pub max_css_urls: u64,
+    /// Höchstzahl abgerufener interner JavaScript-Dateien; 0 = unbegrenzt (CRAWL-157).
+    pub max_javascript_urls: u64,
+    /// Höchstzahl abgerufener interner Mediendateien; 0 = unbegrenzt (CRAWL-157).
+    pub max_media_urls: u64,
 }
+
+/// Standard von `limits.pattern_counter_names` (CRAWL-152).
+pub const PATTERN_COUNTER_NAMES: &[&str] = &[
+    "page", "seite", "offset", "start", "date", "datum", "day", "month", "monat", "year", "jahr",
+    "week", "woche", "calendar", "kalender",
+];
 
 impl Default for LimitsConfig {
     fn default() -> Self {
@@ -384,6 +419,21 @@ impl Default for LimitsConfig {
             max_urls_per_subdomain: None,
             max_url_length: 10_000,
             max_links_per_url: 10_000,
+            max_urls_per_pattern: 0,
+            pattern_rules: Vec::new(),
+            pattern_id_min_length: 20,
+            pattern_exempt_sitemap_urls: false,
+            pattern_counter_names: PATTERN_COUNTER_NAMES
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            max_external_urls: 0,
+            max_external_urls_per_host: 0,
+            external_body_kb: 0,
+            max_image_urls: 0,
+            max_css_urls: 0,
+            max_javascript_urls: 0,
+            max_media_urls: 0,
         }
     }
 }

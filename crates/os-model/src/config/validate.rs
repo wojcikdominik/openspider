@@ -180,6 +180,16 @@ pub(crate) const INT_RANGES: &[IntRange] = &[
     r("limits.max_url_length", 0, Some(1 << 24)),
     r("limits.max_links_per_url", 0, Some(1 << 30)),
     r("limits.max_urls_per_subdomain", 1, Some(TOML_INT_MAX)),
+    // CRAWL-152, CRAWL-153
+    r("limits.pattern_id_min_length", 8, Some(64)),
+    r("trap_guard.evidence_pages", 0, Some(1_000)),
+    r("trap_guard.max_path_segments", 2, Some(100)),
+    r("trap_guard.param_sets", 2, Some(1_000)),
+    r("trap_guard.param_extra_urls", 0, Some(100_000)),
+    r("trap_guard.content_min_pages", 2, Some(100_000)),
+    r("trap_guard.content_share", 1, Some(100)),
+    r("trap_guard.level_min_urls", 1, Some(TOML_INT_MAX)),
+    r("trap_guard.level_share", 1, Some(100)),
     r("rendering.tabs", 1, Some(64)),
     r("rendering.restart_after_pages", 1, Some(1 << 30)),
     r("rendering.restart_memory_mb", 64, Some(1 << 20)),
@@ -316,6 +326,15 @@ impl CrawlConfig {
             }
         }
 
+        let factor = self.trap_guard.level_factor;
+        if !factor.is_finite() || factor <= 1.0 {
+            rep.errors.push(ConfigIssue::new(
+                ConfigIssueKind::InvalidValue,
+                "trap_guard.level_factor",
+                format!("muss eine Zahl größer als 1 sein (ist {factor})"),
+            ));
+        }
+
         if let crate::config::ConnectionsPerHost::Fixed(n) = self.speed.connections_per_host {
             let max = crate::config::ConnectionsPerHost::MAX;
             if !(1..=max).contains(&n) {
@@ -332,6 +351,7 @@ impl CrawlConfig {
 
         check_patterns("scope.include", &self.scope.include, &mut rep);
         check_patterns("scope.exclude", &self.scope.exclude, &mut rep);
+        check_patterns("limits.pattern_rules", &self.limits.pattern_rules, &mut rep);
 
         for (i, entry) in self.network.resolve.iter().enumerate() {
             if let Err(why) = check_resolve(entry) {

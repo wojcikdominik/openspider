@@ -108,12 +108,15 @@ enum Kind {
         max: Option<i64>,
     },
     Float {
-        positive: bool,
+        /// Untergrenze, die der Wert überschreiten muss (`exclusiveMinimum`).
+        above: Option<f64>,
         range: Option<super::validate::FloatRange>,
     },
     Str,
     Enum(Vec<String>),
     StrList,
+    /// Liste aus festen Namen (`trap_guard.signals`).
+    EnumList(Vec<String>),
     /// Ein Schlüsselwort (z. B. `auto`) oder eine Ganzzahl im Bereich (`anyOf` aus Text-Enum und Ganzzahl,
     /// CRAWL-151).
     WordOrInt {
@@ -151,7 +154,7 @@ fn classify(path: &str, node: &Value) -> Resolved {
         Kind::Int { min, max }
     } else if has_type(node, "number") {
         Kind::Float {
-            positive: node.get("exclusiveMinimum").is_some(),
+            above: node.get("exclusiveMinimum").and_then(Value::as_f64),
             range: super::validate::FLOAT_RANGES
                 .iter()
                 .find(|r| r.path == path)
@@ -164,7 +167,13 @@ fn classify(path: &str, node: &Value) -> Resolved {
             .get("items")
             .is_some_and(|i| has_type(deref(root, i).0, "string"))
     {
-        Kind::StrList
+        match node
+            .get("items")
+            .and_then(|i| enum_values(deref(root, i).0))
+        {
+            Some(values) => Kind::EnumList(values),
+            None => Kind::StrList,
+        }
     } else {
         return Resolved::NotSettable;
     };
@@ -302,7 +311,10 @@ fn parse_list(raw: &str) -> Option<Value> {
 fn parse_value(leaf: &Leaf, raw: &str) -> Result<Value, String> {
     let raw = raw.trim();
     let or_none = if leaf.nullable { " oder none" } else { "" };
-    if leaf.nullable && is_none_word(raw) && !matches!(leaf.kind, Kind::Str | Kind::StrList) {
+    if leaf.nullable
+        && is_none_word(raw)
+        && !matches!(leaf.kind, Kind::Str | Kind::StrList | Kind::EnumList(_))
+    {
         return Ok(Value::Null);
     }
     match &leaf.kind {
@@ -325,17 +337,16 @@ fn parse_value(leaf: &Leaf, raw: &str) -> Result<Value, String> {
                 .map(|n| Value::Number(n.into()))
                 .map_err(|_| expected())
         }
-        Kind::Float { positive, range } => {
+        Kind::Float { above, range } => {
             let expected = || {
-                let what = if *positive {
-                    "Dezimalzahl > 0"
-                } else {
-                    "Dezimalzahl"
+                let what = match above {
+                    Some(min) => format!("Dezimalzahl > {min}"),
+                    None => "Dezimalzahl".to_string(),
                 };
                 format!("{what}{or_none}")
             };
             let f = parse_float(raw).ok_or_else(expected)?;
-            if (*positive && f <= 0.0) || range.is_some_and(|r| !r.accepts(f)) {
+            if above.is_some_and(|min| f <= min) || range.is_some_and(|r| !r.accepts(f)) {
                 return Err(expected());
             }
             Number::from_f64(f).map(Value::Number).ok_or_else(expected)
@@ -357,6 +368,16 @@ fn parse_value(leaf: &Leaf, raw: &str) -> Result<Value, String> {
         }
         Kind::StrList => parse_list(raw)
             .ok_or_else(|| "Liste der Form [\"a\", \"b\"] oder ein einzelner Wert".to_string()),
+        Kind::EnumList(values) => {
+            let expected = || format!("Liste aus {}", values.join(", "));
+            let list = parse_list(raw).ok_or_else(expected)?;
+            let known = list.as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|i| i.as_str().is_some_and(|s| values.iter().any(|v| v == s)))
+            });
+            known.then_some(list).ok_or_else(expected)
+        }
         Kind::WordOrInt { words, min, max } => {
             let expected = || {
                 format!(
