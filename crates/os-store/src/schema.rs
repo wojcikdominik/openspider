@@ -69,6 +69,11 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0009_restrictions.sql"),
     },
     Migration {
+        version: 10,
+        name: "site_file_views",
+        sql: include_str!("../migrations/0010_site_file_views.sql"),
+    },
+    Migration {
         version: 11,
         name: "trap_evidence",
         sql: include_str!("../migrations/0011_trap_evidence.sql"),

@@ -1528,8 +1528,8 @@ fn write_trap_evidence(
 fn write_sitemap(tx: &Transaction<'_>, s: &SitemapWrite) -> Result<(), StoreError> {
     tx.prepare_cached(
         "INSERT OR REPLACE INTO sitemaps (id, url, url_id, parent_id, kind, entries, invalid_entries, \
-         size_bytes, status_code, depth, found_via, error) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+         size_bytes, status_code, depth, found_via, error, final_url) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?
     .execute(params![
         s.id.0,
@@ -1543,7 +1543,8 @@ fn write_sitemap(tx: &Transaction<'_>, s: &SitemapWrite) -> Result<(), StoreErro
         s.status_code,
         s.depth,
         s.found_via,
-        s.error
+        s.error,
+        s.final_url
     ])?;
     tx.prepare_cached("DELETE FROM sitemap_entries WHERE sitemap_id = ?1")?
         .execute([s.id.0])?;

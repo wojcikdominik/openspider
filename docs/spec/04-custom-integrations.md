@@ -230,6 +230,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 
 ### INTEG-001 API-Zugriffsdialog und Verbindungsstatus
 - **Priorität:** P0
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-001 ergänzt den Eintrag „evnxt“; die unten genannten Anzahlen der Einträge erhöhen sich damit um eins. Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** Ein zentraler Konfigurationsbereich „API-Zugriff" listet alle Integrationen (GA4, Search Console, PageSpeed Insights, Majestic, Ahrefs, Moz; ab M4 die KI-Anbieter unter „KI"; ab M5 DataForSEO unter „Daten-APIs", D4S-001). Je Integration gibt es die Unterbereiche Konto/Verbindung, Metriken bzw. Prompts, integrationsspezifische Optionen und „Erweitert". Der Verbindungsstatus ist jederzeit sichtbar.
 - **Eingaben/Konfiguration:** Je Integration: Verbinden/Trennen, Kontoauswahl (sofern zutreffend), Integrationsoptionen.
 - **Ausgabe (Spalten/Filter/Export):** Statusanzeige je Integration: `Nicht verbunden`, `Verbinde…`, `Verbunden (<Kontoname>)`, `Fehler: <Meldung>`. Die Konfiguration (ohne Geheimnisse) ist Teil des Konfigurationsprofils.

@@ -468,6 +468,7 @@ fn external_checks_and_skipped_resources_have_their_own_keys_and_do_not_restrict
     b.sitemaps = vec![SitemapWrite {
         id: SitemapId(1),
         url: url_of(7, false),
+        final_url: None,
         url_id: Some(UrlId(7)),
         parent: None,
         kind: SitemapKind::Urlset,
