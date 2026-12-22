@@ -101,13 +101,14 @@ pub struct SendOrder {
     pub secrets: Vec<KnownSecret>,
     /// Gegebene Bestätigungen.
     pub confirmed: BTreeSet<Confirmation>,
-    /// Fehlt nach dem Bau die Bestätigung zu Cookie-Werten: über `SendStatus::question` fragen statt abzulehnen.
+    /// Fehlt nach dem Bau die Bestätigung zu Cookie-Werten oder Werten eigener Header: über `SendStatus::question` fragen statt abzulehnen.
     pub ask_about_cookies: bool,
     /// Einwilligung.
     pub consent: ConsentSource,
     /// Auf eine gerade beschriebene Crawl-Datei warten statt mit „belegt“ zu enden.
     pub wait_if_busy: bool,
-    /// Längste Zeit `angehalten`, danach endet der Vorgang mit [`SendError::Halted`] (CLI: 10 min). `None`: unbegrenzt.
+    /// Längste Zeit `angehalten`, danach endet der Vorgang mit [`SendError::Halted`] (CLI: 10 min). So lange wartet er auch
+    /// auf eine andere Übertragung des Kontos, danach [`SendError::AccountBusy`]. `None`: unbegrenzt.
     pub max_halt: Option<Duration>,
 }
 
@@ -208,6 +209,27 @@ impl Evnxt {
         self.0.env.clock.now()
     }
 
+    /// Konto, Rechte und Websites (F1) mit denselben Wiederholungen und derselben Wartezeit wie ein Vorgang; für Läufe ohne
+    /// Bedienung, die das Konto vor [`Evnxt::send`] noch nicht erreicht haben (CLOUD-015).
+    pub async fn account(
+        &self,
+        connection: &EvnxtConnection,
+        control: &Control,
+        max_halt: Option<Duration>,
+    ) -> Result<AccountInfo, SendError> {
+        control.begin();
+        Run::new(
+            self,
+            &connection.client,
+            control,
+            "",
+            ConsentSource::ThisCall,
+            max_halt,
+        )
+        .account()
+        .await
+    }
+
     /// Sendet einen Crawl. Endet mit dem bestätigten Abschluss, nicht erst mit der Verarbeitung in evnxt.
     ///
     /// Vor jeder Anfrage geprüft: Sendbarkeit, Einwilligung und feststehende Bestätigungen. Ein angefangener Upload desselben
@@ -263,7 +285,7 @@ impl Evnxt {
                 });
             }
         }
-        self.confirm_cookies(&order, &copy, control).await?;
+        self.confirm_findings(&order, &copy, control).await?;
 
         control.phase(Phase::Announce);
         if let Some(entry) = run.existing(&website, &copy.content_sha256).await? {
@@ -611,25 +633,32 @@ impl Evnxt {
         }
     }
 
-    async fn confirm_cookies(
+    /// Holt die Bestätigungen ein, die erst die fertige Kopie verlangt: Cookies der Website, harmlose eigene Header.
+    async fn confirm_findings(
         &self,
         order: &SendOrder,
         copy: &PreparedCopy,
         control: &Control,
     ) -> Result<(), SendError> {
-        if copy.needs_confirmation.is_empty()
-            || order.confirmed.contains(&Confirmation::SiteCookies)
-        {
+        let open: Vec<_> = copy
+            .needs_confirmation
+            .iter()
+            .filter(|f| rules::confirmation_for(f).is_none_or(|c| !order.confirmed.contains(&c)))
+            .cloned()
+            .collect();
+        if open.is_empty() {
             return Ok(());
         }
-        let missing = || SendError::ConfirmationMissing(vec![Confirmation::SiteCookies]);
+        let missing = || {
+            SendError::ConfirmationMissing(rules::confirmations_for(&open).into_iter().collect())
+        };
         if !order.ask_about_cookies {
             return Err(missing());
         }
         tokio::select! {
             biased;
             () = control.cancelled() => Err(SendError::Cancelled),
-            yes = control.ask(copy.needs_confirmation.clone()) => yes.then_some(()).ok_or_else(missing),
+            yes = control.ask(open.clone()) => yes.then_some(()).ok_or_else(missing),
         }
     }
 

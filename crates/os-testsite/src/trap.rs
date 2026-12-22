@@ -17,7 +17,7 @@
 //! | `digits` | `/2025/2025/2025/`, `/archiv/2024/12/`, `/liste/3/7/` als Blätter: kein Signal `repeat` | 3 Seiten |
 //! | `depth` | `/t/a1/` → `/t/a1/b2/` …: je Schritt ein anderes Segment | endlos |
 //! | `params` | `/suche` mit allen 63 Kombinationen aus [`PARAM_NAMES`]; jede verlinkt den nächsten Wert | endlos |
-//! | `same-content` | `/gleich/<n>`, überall derselbe Body, über 20 Übersichten zu je 10 Links gefunden | 200 Seiten |
+//! | `same-content` | `/gleich/<n>`, überall derselbe Body mit mehr als zehn Wörtern, über 20 Übersichten zu je 10 Links gefunden | 200 Seiten |
 //! | `different-content` | `/anders/<n>`, je Seite ein eigener Body, ebenso gefunden | 200 Seiten |
 //! | `same-404` | `/fehlt/<n>`, überall dieselbe Fehlerseite (404), ebenso gefunden | 200 Seiten |
 //! | `empty` | `/leer/<n>`, 200 mit leerem Body, ebenso gefunden | 200 Seiten |
@@ -73,6 +73,9 @@ const STAGED: [(&str, &str); 4] = [
 const STAGES: u64 = 20;
 const PER_STAGE: u64 = 10;
 const LEVEL_GROUPS: u64 = 100;
+/// Text der Seiten in den Bereichen aus [`STAGED`]: Für das Signal `content` zählen erst Seiten ab zehn Wörtern.
+const STAGED_TEXT: &str =
+    "<p>Dieser Absatz steht auf jeder Seite des Bereichs und hat mehr als zehn Wörter.</p>";
 
 /// Antwort des Generators.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,16 +383,16 @@ fn staged(area: &str, rest: &[&str]) -> Option<TrapReply> {
     }
     let n = number(name, STAGES * PER_STAGE)?;
     Some(match area {
-        "anders" => page(&format!("Anders {n}"), []),
+        "anders" => html(&format!("Anders {n}"), "", STAGED_TEXT),
         "fehlt" => TrapReply {
             status: 404,
-            ..page("Nicht gefunden", [])
+            ..html("Nicht gefunden", "", STAGED_TEXT)
         },
         "leer" => TrapReply {
             body: String::new(),
             ..page("", [])
         },
-        _ => page("Immer gleich", []),
+        _ => html("Immer gleich", "", STAGED_TEXT),
     })
 }
 

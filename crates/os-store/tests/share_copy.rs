@@ -1159,6 +1159,174 @@ fn values_of_own_request_headers_are_searched_without_the_caller() {
     assert!(findings[0].to_string().contains("Authorization"));
 }
 
+// spec: CLOUD-011
+#[test]
+fn harmless_own_headers_need_confirmation_instead_of_refusing() {
+    let dir = tempfile::tempdir().unwrap();
+    let header = |name: &str, value: &str| HeaderEntry {
+        name: name.into(),
+        value: value.into(),
+        host: None,
+    };
+    let html: &[u8] = b"<body class='staging1'>env=staging1</body>";
+    // Auch mit Anmeldung nur ein Hinweis; anders als bei Cookies hängt das nicht am Crawl.
+    for login in [false, true] {
+        let mut config = stored();
+        config.http.headers = vec![header("X-Env", "staging1")];
+        if login {
+            config.auth.form = vec![FormLogin::default()];
+        }
+        let path = crawl(dir.path(), &format!("{login}.ospider"), config);
+        assert!(build(&path, &[]).unwrap().needs_confirmation.is_empty());
+        set_html(&Connection::open(&path).unwrap(), html);
+        let copy = build(&path, &[]).unwrap();
+        assert_eq!(places(&copy.needs_confirmation), [("page_html", "body", 1)]);
+        let kind = FindingKind::OwnHeader {
+            name: "X-Env".into(),
+        };
+        assert_eq!(copy.needs_confirmation[0].kind, kind);
+        let shown = format!(
+            "{} {:?}",
+            copy.needs_confirmation[0], copy.needs_confirmation
+        );
+        assert!(
+            shown.contains("X-Env") && !shown.contains("staging1"),
+            "{shown}"
+        );
+        // Die Header selbst gehen nie mit.
+        let result = built(&path);
+        assert!(!strings(&result.conn(), "SELECT osconfig FROM q_config")[0].contains("X-Env"));
+    }
+    // Derselbe Wert unter einem Namen für Zugangsdaten verweigert, auch neben einem harmlosen Header.
+    let mut config = stored();
+    config.http.headers = vec![header("X-Env", "staging1"), header("X-Api-Key", "staging1")];
+    let path = crawl(dir.path(), "name.ospider", config);
+    set_html(&Connection::open(&path).unwrap(), html);
+    let findings = refused(build(&path, &[]));
+    assert!(findings
+        .iter()
+        .any(|f| matches!(&f.kind, FindingKind::Secret { label } if label.contains("X-Api-Key"))));
+    // Ebenso ein Wert, der wie ein Token aussieht.
+    let mut config = stored();
+    config.http.headers = vec![header("X-Env", "a1b2c3d4e5f6a7b8")];
+    let path = crawl(dir.path(), "form.ospider", config);
+    set_html(&Connection::open(&path).unwrap(), b"a1b2c3d4e5f6a7b8");
+    assert_eq!(
+        places(&refused(build(&path, &[]))),
+        [("page_html", "body", 1)]
+    );
+}
+
+// spec: CLOUD-011
+#[test]
+fn credentials_in_response_headers_and_robots_txt_are_removed_without_refusing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    let headers = [
+        ("Location", "HTTPS://nutzer:kennwort@host.test/a?x=1#y", "HTTPS://<entfernt>@host.test/a?x=1#y"),
+        ("Location", "//nutzer:kennwort@host.test/a", "//<entfernt>@host.test/a"),
+        ("Location", "https://nut zer:kenn'wort@host.test/a", "https://<entfernt>@host.test/a"),
+        (
+            "Location",
+            "https://sso.test/?next=https%3A%2F%2Fnutzer%3Akennwort%40host.test%2Fa&mail=a%40b.test",
+            "https://sso.test/?next=https%3A%2F%2F<entfernt>%40host.test%2Fa&mail=a%40b.test",
+        ),
+        (
+            "Link",
+            "<https://nutzer:kennwort@host.test/a>; rel=\"next\", <https://nutzer@host.test/b>; rel=prev",
+            "<https://<entfernt>@host.test/a>; rel=\"next\", <https://<entfernt>@host.test/b>; rel=prev",
+        ),
+        (
+            "Refresh",
+            "0; url='https://nutzer:kenn%2Fwort%40@host.test/a'",
+            "0; url='https://<entfernt>@host.test/a'",
+        ),
+        (
+            "Content-Security-Policy",
+            "default-src 'self' https: *.host.test; report-uri https://nutzer:kennwort@host.test/r",
+            "default-src 'self' https: *.host.test; report-uri https://<entfernt>@host.test/r",
+        ),
+        // Keine Zugangsdaten: bleibt Zeichen für Zeichen.
+        (
+            "Link",
+            "<https://host.test/@name//x@y?mail=a@b.test>, <mailto:a@b.test>",
+            "<https://host.test/@name//x@y?mail=a@b.test>, <mailto:a@b.test>",
+        ),
+    ];
+    let robots = "# kontakt@example.org\nUser-agent: *\nDisallow: /a//b@c\n\
+                  Sitemap: https://nutzer:kennwort@host.test/s.xml\n# Größe 100%\n";
+    {
+        let conn = Connection::open(&path).unwrap();
+        for (position, (name, value, _)) in (10i64..).zip(&headers) {
+            conn.execute(
+                "INSERT INTO http_headers VALUES (1, 'response', ?1, ?2, ?3)",
+                params![position, name, value],
+            )
+            .unwrap();
+        }
+        conn.execute("UPDATE robots_files SET body = ?1", [robots])
+            .unwrap();
+    }
+    let result = built(&path);
+    let conn = result.conn();
+    let expected: Vec<&str> = headers.iter().map(|h| h.2).collect();
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT value FROM q_response_headers WHERE position >= 10 ORDER BY position"
+        ),
+        expected
+    );
+    assert_eq!(
+        strings(&conn, "SELECT body FROM robots_files"),
+        [robots.replace("nutzer:kennwort", "<entfernt>")]
+    );
+    let bytes = std::fs::read(&result.file).unwrap();
+    for part in ["nutzer", "kennwort", "nut zer", "kenn'wort"] {
+        assert!(!contains(&bytes, part.as_bytes()), "{part}");
+    }
+}
+
+// spec: CLOUD-011
+#[test]
+fn every_value_of_an_own_cookie_header_is_searched() {
+    let dir = tempfile::tempdir().unwrap();
+    let sid = "a1b2c3d4e5f6a7b8c9d0";
+    let source = |name: &str, cookie: String, html: &str| {
+        let mut config = stored();
+        config.http.headers = vec![HeaderEntry {
+            name: "cookie".into(),
+            value: cookie,
+            host: None,
+        }];
+        let path = crawl(dir.path(), name, config);
+        set_html(&Connection::open(&path).unwrap(), html.as_bytes());
+        path
+    };
+    let path = source(
+        "sid.ospider",
+        format!("lang=de; sid={sid}"),
+        &format!("de {sid}"),
+    );
+    let findings = refused(build(&path, &[]));
+    assert_eq!(places(&findings), [("page_html", "body", 1)]);
+    assert!(matches!(findings[0].kind, FindingKind::Secret { .. }));
+
+    let path = source(
+        "consent.ospider",
+        "consent=accepted; lang=de".into(),
+        "accepted de",
+    );
+    let copy = build(&path, &[]).unwrap();
+    assert_eq!(places(&copy.needs_confirmation), [("page_html", "body", 1)]);
+    assert_eq!(
+        copy.needs_confirmation[0].kind,
+        FindingKind::OwnHeader {
+            name: "cookie".into()
+        }
+    );
+}
+
 fn with_cookie(path: &Path, value: &str) {
     Connection::open(path)
         .unwrap()

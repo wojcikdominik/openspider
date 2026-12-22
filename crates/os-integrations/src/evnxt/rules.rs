@@ -1,4 +1,5 @@
 //! Regeln vor dem Senden (CLOUD-010, CLOUD-015, CLOUD-018) als reine Funktionen über gelesenen Angaben.
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use os_fetch::guard::address::is_blocked;
@@ -6,7 +7,7 @@ use os_fetch::{redact, SecretStore};
 use os_model::evnxt::Website;
 use os_model::Clock;
 use os_store::registry::evnxt::{upload_facts, UploadFacts};
-use os_store::share::{assess, Assessment, KnownSecret, NotSendable};
+use os_store::share::{assess, Assessment, Finding, FindingKind, KnownSecret, NotSendable};
 use url::{Host, Url};
 
 use super::SendError;
@@ -20,6 +21,22 @@ pub enum Confirmation {
     PrivateAddress,
     /// Im Quelltext steht ein Cookie-Wert der Website (nur Crawls ohne Anmeldung; erst nach dem Bau bekannt).
     SiteCookies,
+    /// Im Quelltext steht der Wert eines harmlosen eigenen Request-Headers (erst nach dem Bau bekannt).
+    OwnHeaders,
+}
+
+/// Bestätigungen, die die Funde einer fertigen Kopie verlangen.
+pub fn confirmations_for(findings: &[Finding]) -> BTreeSet<Confirmation> {
+    findings.iter().filter_map(confirmation_for).collect()
+}
+
+/// Bestätigung für einen Fund. Funde, die das Senden verweigern, lassen sich nicht bestätigen.
+pub fn confirmation_for(finding: &Finding) -> Option<Confirmation> {
+    match finding.kind {
+        FindingKind::SiteCookie => Some(Confirmation::SiteCookies),
+        FindingKind::OwnHeader { .. } => Some(Confirmation::OwnHeaders),
+        FindingKind::Userinfo | FindingKind::Secret { .. } => None,
+    }
 }
 
 /// Ein Crawl vor dem Senden: Angaben und Ergebnis der Erkennung.

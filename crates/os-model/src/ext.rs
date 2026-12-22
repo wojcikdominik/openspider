@@ -174,6 +174,10 @@ pub const FLAG_TRAP_EVIDENCE: &str = "trap_evidence";
 /// schreibt es bei eingeschaltetem Musterdeckel oder Fallenwächter nur, wo sich das beim Fortsetzen nicht aus dem ersten
 /// Fundweg der URL ergibt: für URLs, die schon bekannt waren, und für Ziele weitergeleiteter Ressourcen.
 pub const FLAG_PATTERN_SLOT: &str = "pattern_slot";
+/// URL-Flag einer Seite, die der Fallenwächter für das Signal `content` gezählt hat (CRAWL-153): Wert ist der gezählte
+/// Hash (32 Hexziffern). Die Engine schreibt es mit der Seite, nur bei eingeschaltetem Signal; das Fortsetzen liest es,
+/// statt den Text der Seite noch einmal zu prüfen.
+pub const FLAG_CONTENT_HASH: &str = "trap_content_hash";
 /// URL-Flag einer Ressource, die eine Ressourcengrenze nicht aufgenommen hat (Grund `resource_limit`, CRAWL-157): Wert
 /// ist der Typ ([`crate::ResourceKind`]).
 pub const FLAG_RESOURCE_LIMIT: &str = "resource_limit";
