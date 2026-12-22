@@ -249,6 +249,16 @@ pub enum ProviderError {
     OutputLimitReached {
         reason: String,
     },
+    /// Der Anbieter nimmt das Bildformat nicht an (AI-007: GIF bei Gemini); der Adapter hat nichts gesendet. Ob das Bild
+    /// umgewandelt oder übersprungen wird, entscheidet der Aufrufer.
+    UnsupportedImageFormat {
+        media_type: String,
+    },
+    /// Der Lauf wurde pausiert bzw. gestoppt, bevor der Eintrag fertig war (AI-020): kein weiterer Versuch, der Eintrag
+    /// bleibt offen (`Pending`). `last` ist die Fehlerantwort des letzten gelaufenen Versuchs (`None` = nichts gesendet).
+    Interrupted {
+        last: Option<Box<ProviderError>>,
+    },
 }
 impl ProviderError {
     /// Fehlerklasse „Abbruch an der Ausgabegrenze“ mit dem Grund des Anbieters (M4-K10).
@@ -285,6 +295,8 @@ impl ProviderError {
             },
             Self::Transport { .. } => AiStatus::ConnectionFailed,
             Self::OutputLimitReached { .. } => AiStatus::OutputLimitReached,
+            Self::UnsupportedImageFormat { .. } => AiStatus::SkippedUnsupportedFormat,
+            Self::Interrupted { .. } => AiStatus::Pending,
         })
     }
 }

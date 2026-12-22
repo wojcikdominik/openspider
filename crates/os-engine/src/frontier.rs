@@ -22,7 +22,8 @@ use std::sync::Arc;
 
 use os_fetch::{CookieJar, FetchPurpose};
 use os_model::{
-    DiscoveryKind, NewUrl, NotCrawledReason, QueueOp, UrlId, UrlState, UrlUpdate, WriteBatch,
+    DiscoveryKind, NewUrl, NotCrawledReason, QueueOp, RedirectType, ResourceKind, TrapRejection,
+    TrapSignal, UrlId, UrlState, UrlUpdate, WriteBatch,
 };
 use os_url::{NormUrl, RuleDecision, RuleSet, Scope, ScopeClass};
 
@@ -189,6 +190,34 @@ pub struct Seen {
     pub flags: u8,
 }
 
+/// Fundweg eines Kandidaten, feiner als [`DiscoveryKind`] (gespeichert wird weiterhin nur dieser). Die Grenzen aus
+/// CRAWL-152/153 (Ausnahmen für Start-, Listen- und hinzugefügte URLs, HTTP-Weiterleitungen, Sitemap-Einträge) und
+/// CRAWL-156/157 (Weiterleitungsziele) hängen daran. Der Linktyp eines Links steht in [`Cand::source`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoundVia {
+    /// Start-URL.
+    Start,
+    /// URL einer Liste (Listenmodus), auch als Eintrag einer Sitemap in der Liste.
+    List,
+    /// Von Hand hinzugefügt (CRAWL-131).
+    Added,
+    /// Verweis einer Seite: Links, Ressourcen, eingebettete Rahmen, Canonicals, hreflang, Paginierung.
+    Link,
+    /// Ziel einer Weiterleitung.
+    Redirect {
+        /// Art der Weiterleitung.
+        kind: RedirectType,
+        /// Die weiterleitende URL wurde als Ressource abgerufen.
+        from_resource: bool,
+    },
+    /// Eintrag `<loc>` einer XML-Sitemap.
+    SitemapEntry,
+    /// hreflang-Alternative eines Sitemap-Eintrags.
+    SitemapHreflang,
+    /// URL einer API-Quelle.
+    Api,
+}
+
 /// Was die Entdeckung einer URL wissen muss (vom Aufrufer ohne Sperre vorbereitet).
 #[derive(Clone)]
 pub struct Cand<'a> {
@@ -199,6 +228,10 @@ pub struct Cand<'a> {
     pub internal: bool,
     /// Wie entdeckt.
     pub kind: DiscoveryKind,
+    /// Fundweg für die Einhängestelle ([`Core::intake`]).
+    pub via: FoundVia,
+    /// Ressourcentyp (CRAWL-157) laut Linktyp; `None` für Seiten, Rahmen und Weiterleitungsziele.
+    pub resource: Option<ResourceKind>,
     /// Ziel speichern (erscheint in den Tabellen).
     pub store: bool,
     /// Ziel abrufen.
@@ -238,6 +271,29 @@ struct Admission {
     in_tables: bool,
     reason: Option<NotCrawledReason>,
     rule_flag: u8,
+}
+
+/// Abweisung eines Kandidaten durch die Einhängestelle ([`Core::intake`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntakeReject {
+    /// Grund: `pattern_cap`, `trap_guard`, `external_budget` oder `resource_limit`.
+    pub reason: NotCrawledReason,
+    /// Die URL erscheint als nicht gecrawlte Zeile in den Tabellen (Budget und Ressourcengrenze ja, Musterdeckel und
+    /// Fallenwächter nein; Klärung 13 zu S4/S5).
+    pub in_tables: bool,
+    /// Beleg (Signal, Muster), unter dem die URL abgewiesen wird. Er steht im selben oder in einem früheren Batch. Bei
+    /// `pattern_cap` und `trap_guard` heißt `None`: Die URL steht schon als abgewiesen in der Datei.
+    pub evidence: Option<(TrapSignal, String)>,
+}
+
+impl IntakeReject {
+    /// Erneuter Fund einer URL, die Musterdeckel oder Fallenwächter schon abgewiesen haben: nichts zu schreiben.
+    fn is_repeat(&self) -> bool {
+        matches!(
+            self.reason,
+            NotCrawledReason::PatternCap | NotCrawledReason::TrapGuard
+        ) && self.evidence.is_none()
+    }
 }
 
 /// Zähler, die der Aufrufer in `WriteBatch.counters` übernimmt.
@@ -309,6 +365,13 @@ pub struct Core {
     /// zählen nicht als gefundene URLs (UI-061, CRAWL-130; gleiche Definition wie
     /// `os_store::counters::encountered`). Eine Kennung je Host bzw. Sitemap-Datei.
     pub auxiliary: std::collections::HashSet<UrlId>,
+    /// Budget der externen Prüfungen (CRAWL-156).
+    pub(crate) external_budget: crate::budget::ExternalBudget,
+    /// Musterdeckel (CRAWL-152); `None`, wenn er aus ist und nie etwas abgewiesen hat.
+    pub(crate) pattern_guard: Option<Box<crate::pattern_guard::PatternGuard>>,
+    /// Ersatz für die Einhängestelle in Unit-Tests: Sie nimmt sonst immer an.
+    #[cfg(test)]
+    pub(crate) intake_stub: Option<fn(&Cand<'_>) -> Option<IntakeReject>>,
 }
 
 impl Core {
@@ -385,6 +448,10 @@ impl Core {
             sitemap_hreflang_next: HashMap::new(),
             list_mode: false,
             auxiliary: std::collections::HashSet::new(),
+            external_budget: Default::default(),
+            pattern_guard: None,
+            #[cfg(test)]
+            intake_stub: None,
         }
     }
 
@@ -479,6 +546,8 @@ impl Core {
         let sitemap_bytes = sitemap_key_bytes
             + self.sitemap_keys.capacity() * 8
             + self.sitemap_hreflang_next.capacity() * (std::mem::size_of::<(UrlId, u32)>() + 1);
+        let (pattern_entries, pattern_bytes) =
+            self.pattern_guard.as_ref().map_or((0, 0), |g| g.memory());
         crate::diag::CoreMemory {
             seen_entries,
             seen_bytes,
@@ -493,6 +562,8 @@ impl Core {
             redirect_bytes,
             sitemap_entries: (self.sitemap_keys.len() + self.sitemap_hreflang_next.len()) as u64,
             sitemap_bytes: sitemap_bytes as u64,
+            pattern_entries,
+            pattern_bytes,
         }
     }
 
@@ -593,6 +664,67 @@ impl Core {
         }
     }
 
+    /// Gemeinsame Einhängestelle für Musterdeckel, Fallenwächter und getrennte Grenzen (CRAWL-152, 153, 156, 157).
+    ///
+    /// [`discover_plain`](Self::discover_plain) ruft sie für jeden Kandidaten, der **alle** bestehenden Prüfungen bestanden
+    /// hat und unmittelbar danach eingereiht würde: höchstens einmal je [`discover`](Self::discover), auch für eine
+    /// Fragment-URL, und nie für eine URL, die schon wartet oder abgerufen ist. `None` nimmt an – der Aufrufer reiht dann
+    /// sicher ein, ein Zähler darf also hier steigen. Neue Belege gehören in `batch` (dieselbe Transaktion wie die URL);
+    /// die Verknüpfung der abgewiesenen URL mit ihrem Beleg schreibt der Aufrufer.
+    ///
+    /// `known` ist die Kennung einer URL, die schon in der Datei steht.
+    ///
+    /// Reihenfolge: zuerst die Grenzen ohne eigenen Zählerschritt prüfen (Budget der externen Prüfungen; ebenso gehören
+    /// Ressourcengrenze, S5b, und Fallenwächter, S4b, hierher), zuletzt der Musterdeckel, der mit der Annahme auch zählt.
+    /// Danach erst vergibt das Budget seinen Platz. So belegt keine URL einen Platz, die eine andere Grenze abweist.
+    fn intake(
+        &mut self,
+        c: &Cand<'_>,
+        known: Option<UrlId>,
+        _depth: Option<u32>,
+        batch: &mut WriteBatch,
+    ) -> Option<IntakeReject> {
+        debug_assert!(c.crawl, "die Einhängestelle sieht nur abrufbare Kandidaten");
+        #[cfg(test)]
+        if let Some(stub) = self.intake_stub {
+            return stub(c);
+        }
+        if let Some(reject) = self.external_budget.check(c, known) {
+            return Some(reject);
+        }
+        if let Some(guard) = &mut self.pattern_guard {
+            // Eine neue URL bekommt unmittelbar nach der Aufnahmeprüfung die nächste freie Kennung.
+            let id = known.unwrap_or(UrlId(self.next_url_id));
+            if let Some(reject) = guard.check(c, id, known.is_some(), batch) {
+                return Some(reject);
+            }
+        }
+        self.external_budget.take(c, known);
+        None
+    }
+
+    /// Bestehende Prüfungen ([`admit`](Self::admit)), danach die Einhängestelle.
+    fn admit_and_intake(
+        &mut self,
+        c: &Cand<'_>,
+        depth: Option<u32>,
+        known: Option<Seen>,
+        rules: &RuleSet,
+        batch: &mut WriteBatch,
+    ) -> (Admission, Option<IntakeReject>) {
+        let mut adm = self.admit(c, depth, known.map_or(0, |k| k.flags), rules);
+        if !adm.enqueue {
+            return (adm, None);
+        }
+        let reject = self.intake(c, known.map(|k| k.id), depth, batch);
+        if let Some(r) = &reject {
+            adm.enqueue = false;
+            adm.in_tables &= r.in_tables;
+            adm.reason = Some(r.reason);
+        }
+        (adm, reject)
+    }
+
     /// Entdeckt eine URL: vergibt eine Kennung und plant sie ein, oder aktualisiert eine bekannte URL
     /// (kleinere Tiefe, jetzt abrufbar, jetzt in den Tabellen). Schreibt alles in `batch`.
     ///
@@ -649,14 +781,18 @@ impl Core {
                 crawl: c.crawl && admitted.enqueue,
                 ..c.clone()
             };
-            self.discover_plain(&base_cand, depth, hops, session, rules, batch);
+            // Nur die Basis kommt an die Einhängestelle; weist diese sie ab, gilt das auch für die Zeile mit Fragment.
+            let (_, rejected) = self.discover_plain(&base_cand, depth, hops, session, rules, batch);
             let fragment = Cand {
-                store: admitted.in_tables,
+                store: admitted.in_tables && rejected.as_ref().is_none_or(|r| r.in_tables),
                 crawl: false,
-                reason: admitted.reason.or(Some(NotCrawledReason::StoreOnly)),
+                reason: rejected
+                    .map(|r| r.reason)
+                    .or(admitted.reason)
+                    .or(Some(NotCrawledReason::StoreOnly)),
                 ..c.clone()
             };
-            let id = self.discover_plain(&fragment, depth, hops, session, rules, batch);
+            let (id, _) = self.discover_plain(&fragment, depth, hops, session, rules, batch);
             batch.ext.push(os_model::ExtWrite {
                 url: id,
                 key: os_model::ExtKey::from_static("crawl.fragment_base"),
@@ -664,9 +800,10 @@ impl Core {
             });
             return id;
         }
-        self.discover_plain(c, depth, hops, session, rules, batch)
+        self.discover_plain(c, depth, hops, session, rules, batch).0
     }
 
+    /// Entdeckt genau die URL des Kandidaten; der zweite Wert ist eine Abweisung durch die Einhängestelle.
     #[allow(clippy::too_many_arguments)]
     fn discover_plain(
         &mut self,
@@ -676,7 +813,7 @@ impl Core {
         session: u32,
         rules: &RuleSet,
         batch: &mut WriteBatch,
-    ) -> UrlId {
+    ) -> (UrlId, Option<IntakeReject>) {
         let depth = depth.filter(|_| !c.hidden_edge());
         let kf = self.seen.key_fp(&c.norm.encoded);
         // Ohne Tiefe (nur über eine Sitemap erreichbar) gilt Priorität 1: hinter allen Link-URLs.
@@ -684,6 +821,7 @@ impl Core {
         if let Some(known) = self.seen.get_hashed(kf, &c.norm.encoded) {
             let mut e = known;
             let id = e.id;
+            let mut rejected = None;
             // kürzerer Weg → Mindesttiefe
             if let Some(d) = depth {
                 if d < e.depth {
@@ -725,12 +863,29 @@ impl Core {
                         .push(UrlUpdate::InTables { id, value: true });
                 }
             } else if e.flags & F_RULE_BLOCKED == 0 {
-                let adm = self.admit(
+                let (adm, reject) = self.admit_and_intake(
                     c,
                     depth.or(Some(e.depth).filter(|d| *d != NO_DEPTH)),
-                    e.flags,
+                    Some(e),
                     rules,
+                    batch,
                 );
+                // Eine schon abgewiesene URL behält ihre Zeile, so oft sie auch gefunden wird.
+                let written = reject.as_ref().filter(|r| {
+                    !r.is_repeat()
+                        && (r.reason != NotCrawledReason::ExternalBudget
+                            || self.external_budget.first_skip(id))
+                });
+                if let Some(r) = written {
+                    // Der neue Grund ersetzt einen früheren (Klärung 7 zu S4/S5).
+                    batch.url_updates.push(UrlUpdate::State {
+                        id,
+                        state: UrlState::Discovered,
+                        reason: Some(r.reason),
+                    });
+                    push_reject(c, id, r, batch);
+                }
+                rejected = reject;
                 e.flags |= adm.rule_flag;
                 if adm.enqueue {
                     let seq = self.alloc_seq();
@@ -759,6 +914,7 @@ impl Core {
                         depth: known_depth,
                         priority: prio,
                     });
+                    mark_own_host_check(c, id, batch);
                     e.flags |= F_QUEUED;
                 }
                 if adm.in_tables && e.flags & F_IN_TABLES == 0 && !self.respect_hidden.contains(&id)
@@ -773,11 +929,11 @@ impl Core {
             if e != known {
                 self.seen.insert_hashed(kf, &c.norm.encoded, e);
             }
-            return id;
+            return (id, rejected);
         }
 
         // neue URL
-        let adm = self.admit(c, depth, 0, rules);
+        let (adm, rejected) = self.admit_and_intake(c, depth, None, rules, batch);
         let id = self.alloc_id();
         self.record_discovery(c, id, depth, batch);
         let mut flags = adm.rule_flag;
@@ -829,6 +985,12 @@ impl Core {
             },
             not_crawled_reason: adm.reason,
         });
+        if let Some(r) = &rejected {
+            if r.reason == NotCrawledReason::ExternalBudget {
+                self.external_budget.first_skip(id);
+            }
+            push_reject(c, id, r, batch);
+        }
         if adm.enqueue {
             flags |= F_QUEUED;
             let seq = self.alloc_seq();
@@ -850,6 +1012,7 @@ impl Core {
                 depth,
                 priority,
             });
+            mark_own_host_check(c, id, batch);
         }
         self.seen.insert_hashed(
             kf,
@@ -860,7 +1023,7 @@ impl Core {
                 flags,
             },
         );
-        id
+        (id, rejected)
     }
 
     /// Trägt eine URL ohne Prüfung ein (robots.txt-Zeile, Start-URL beim Fortsetzen).
@@ -876,12 +1039,40 @@ impl Core {
     }
 }
 
+/// Eine eingereihte URL des eigenen Hosts, die nur geprüft wird (CRAWL-010): Der Zweck steht mit in der Datei.
+fn mark_own_host_check(c: &Cand<'_>, id: UrlId, batch: &mut WriteBatch) {
+    if c.internal && c.purpose == Purpose::External {
+        crate::external_checks::mark(batch, id);
+    }
+}
+
+/// Was eine Abweisung der Einhängestelle neben dem Grund festhält: den Beleg bzw. den Ressourcentyp.
+fn push_reject(c: &Cand<'_>, id: UrlId, r: &IntakeReject, batch: &mut WriteBatch) {
+    if let Some((signal, pattern)) = &r.evidence {
+        batch.trap_rejections.push(TrapRejection {
+            url: id,
+            signal: *signal,
+            pattern: pattern.clone(),
+        });
+    }
+    if r.reason == NotCrawledReason::ResourceLimit {
+        if let Some(kind) = c.resource {
+            batch.url_flags.push((
+                id,
+                os_model::ext::FLAG_RESOURCE_LIMIT.to_string(),
+                Some(kind.as_str().to_string()),
+            ));
+        }
+    }
+}
+
 /// Restore chain work after a limit/pause without downgrading external canonical pages
 /// to status-only checks. Chain items are pinned in the RAM queue by their hop count.
 pub(crate) fn restore_follow_chains(
     file: &os_store::CrawlFile,
     cfg: &os_model::CrawlConfig,
     core: &mut Core,
+    own_checks: &crate::queue::IdSet,
 ) -> Result<(), crate::error::EngineError> {
     if !cfg.advanced.always_follow_canonicals && !cfg.advanced.always_follow_redirects {
         return Ok(());
@@ -960,7 +1151,12 @@ pub(crate) fn restore_follow_chains(
             depth,
             priority,
             seq,
-            purpose: Purpose::Page,
+            // Auf dem eigenen Host außerhalb des Startordners bleibt auch ein Weiterleitungsziel eine Prüfung (CRAWL-010).
+            purpose: if own_checks.get(id) {
+                Purpose::External
+            } else {
+                Purpose::Page
+            },
             hops: visited.len() as u32,
             session: 0,
             replace: false,
@@ -1050,6 +1246,8 @@ mod tests {
             norm: n,
             internal: true,
             kind: DiscoveryKind::Link,
+            via: FoundVia::Link,
+            resource: None,
             store: true,
             crawl: true,
             reason: None,
@@ -1524,5 +1722,222 @@ mod tests {
         }
         assert_eq!(core.active, 4);
         assert_eq!(core.active_pages, 0);
+    }
+
+    // --- Einhängestelle (S45-0) ---
+
+    thread_local! {
+        static INTAKE_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn intake_calls() -> u32 {
+        INTAKE_CALLS.with(|c| c.replace(0))
+    }
+
+    /// Weist alles außer HTTP-Weiterleitungen am Musterdeckel ab.
+    fn cap_stub(c: &Cand<'_>) -> Option<IntakeReject> {
+        INTAKE_CALLS.with(|n| n.set(n.get() + 1));
+        (!matches!(c.via, FoundVia::Redirect { .. })).then(|| IntakeReject {
+            reason: NotCrawledReason::PatternCap,
+            in_tables: false,
+            evidence: Some((TrapSignal::Cap, "site.test/{n}".into())),
+        })
+    }
+
+    /// Weist alles an einer Ressourcengrenze ab.
+    fn resource_stub(_: &Cand<'_>) -> Option<IntakeReject> {
+        Some(IntakeReject {
+            reason: NotCrawledReason::ResourceLimit,
+            in_tables: true,
+            evidence: None,
+        })
+    }
+
+    // spec: CRAWL-152, CRAWL-153, CRAWL-156, CRAWL-157
+    #[test]
+    fn the_intake_accepts_everything_even_with_all_limits_configured() {
+        let fixture = include_str!("../../../tests/fixtures/config/s45-grenzen.osconfig");
+        let cfg = os_model::CrawlConfig::from_toml_str(fixture).unwrap();
+        assert_eq!(cfg.limits.max_urls_per_pattern, 50);
+        let r = rules(&[], &[]);
+        let run = |limits: os_model::LimitsConfig| {
+            let mut core = Core::new(0, None);
+            core.limits = limits;
+            let mut b = WriteBatch::default();
+            for i in 0..200 {
+                let n = norm(&format!("https://site.test/filter/{i}?monat={i}"));
+                core.discover(&cand(&n), Some(1), 0, 0, &r, &mut b);
+            }
+            (pop_ids(&mut core), b)
+        };
+        let (ids, batch) = run(cfg.limits);
+        assert_eq!(ids.len(), 200);
+        assert!(batch.trap_evidence.is_empty() && batch.trap_rejections.is_empty());
+        assert_eq!((ids, batch), run(os_model::LimitsConfig::default()));
+    }
+
+    // spec: CRAWL-152
+    #[test]
+    fn the_intake_sees_only_urls_that_passed_every_other_check() {
+        let mut core = Core::new(0, Some(2));
+        core.limits.max_folder_depth = Some(3);
+        core.intake_stub = Some(cap_stub);
+        let r = rules(&[], &[".*/aus/.*"]);
+        let mut b = WriteBatch::default();
+        let excluded = norm("https://site.test/aus/1");
+        let deep_folder = norm("https://site.test/a/b/c/d/1");
+        let deep = norm("https://site.test/tief");
+        let stored = norm("https://site.test/nur-speichern");
+        core.discover(&cand(&excluded), Some(1), 0, 0, &r, &mut b);
+        core.discover(&cand(&deep_folder), Some(1), 0, 0, &r, &mut b);
+        core.discover(&cand(&deep), Some(3), 0, 0, &r, &mut b);
+        let mut sc = cand(&stored);
+        sc.crawl = false;
+        core.discover(&sc, Some(1), 0, 0, &r, &mut b);
+        assert_eq!(intake_calls(), 0);
+        let reasons: Vec<_> = b.new_urls.iter().map(|u| u.not_crawled_reason).collect();
+        assert_eq!(
+            reasons,
+            [
+                Some(NotCrawledReason::Excluded),
+                Some(NotCrawledReason::UrlLimit),
+                Some(NotCrawledReason::DepthLimit),
+                Some(NotCrawledReason::CrawlDisabled),
+            ]
+        );
+
+        // Wer alles bestanden hat, kommt an die Einhängestelle und wird mit Grund und Beleg abgewiesen.
+        let n = norm("https://site.test/17");
+        let id = core.discover(&cand(&n), Some(1), 0, 0, &r, &mut b);
+        assert_eq!(intake_calls(), 1);
+        let row = b.new_urls.last().unwrap();
+        assert_eq!(
+            (row.state, row.not_crawled_reason, row.in_tables),
+            (
+                UrlState::Discovered,
+                Some(NotCrawledReason::PatternCap),
+                false
+            )
+        );
+        let link = TrapRejection {
+            url: id,
+            signal: TrapSignal::Cap,
+            pattern: "site.test/{n}".into(),
+        };
+        assert_eq!(b.trap_rejections, [link]);
+        assert!(core.frontier.is_empty() && b.queue.is_empty());
+    }
+
+    /// Eine Fragment-URL, wie `fragments` sie mit „Fragmente crawlen“ bildet (die Normalisierung entfernt Fragmente sonst).
+    fn with_fragment(url: &str, fragment: &str) -> NormUrl {
+        let mut n = norm(url);
+        n.url.set_fragment(Some(fragment));
+        n.encoded = n.url.to_string();
+        n.display = n.encoded.clone();
+        n
+    }
+
+    // spec: CRAWL-152, CRAWL-004
+    #[test]
+    fn a_fragment_url_reaches_the_intake_once() {
+        let mut core = Core::new(0, None);
+        core.intake_stub = Some(cap_stub);
+        let r = rules(&[], &[]);
+        let mut b = WriteBatch::default();
+        let n = with_fragment("https://site.test/17", "teil");
+        core.discover(&cand(&n), Some(1), 0, 0, &r, &mut b);
+        assert_eq!(intake_calls(), 1);
+        let rows: Vec<_> = b
+            .new_urls
+            .iter()
+            .map(|u| (u.url.as_str(), u.not_crawled_reason, u.in_tables))
+            .collect();
+        let reason = Some(NotCrawledReason::PatternCap);
+        assert_eq!(
+            rows,
+            [
+                ("https://site.test/17", reason, false),
+                ("https://site.test/17#teil", reason, false),
+            ]
+        );
+        // Nur die Basis hängt am Beleg; die Zeile mit Fragment ist dieselbe Adresse.
+        assert_eq!(b.trap_rejections.len(), 1);
+        assert_eq!(b.trap_rejections[0].url, b.new_urls[0].id);
+        // Mit angenommener Basis bleibt alles wie ohne Einhängestelle.
+        core.intake_stub = None;
+        let mut b = WriteBatch::default();
+        let n = with_fragment("https://site.test/18", "teil");
+        core.discover(&cand(&n), Some(1), 0, 0, &r, &mut b);
+        let rows: Vec<_> = b
+            .new_urls
+            .iter()
+            .map(|u| (u.not_crawled_reason, u.in_tables))
+            .collect();
+        assert_eq!(
+            rows,
+            [(None, true), (Some(NotCrawledReason::StoreOnly), true)]
+        );
+    }
+
+    // spec: CRAWL-152, CRAWL-153
+    #[test]
+    fn a_known_url_takes_the_new_reason_and_is_queued_over_an_exempt_way() {
+        let mut core = Core::new(0, None);
+        core.intake_stub = Some(cap_stub);
+        let r = rules(&[], &[]);
+        let mut b = WriteBatch::default();
+        let n = norm("https://site.test/17");
+        let mut stored = cand(&n);
+        stored.crawl = false;
+        stored.reason = Some(NotCrawledReason::StoreOnly);
+        let id = core.discover(&stored, Some(1), 0, 0, &r, &mut b);
+        core.discover(&cand(&n), Some(1), 0, 0, &r, &mut b);
+        let state = |state, reason| UrlUpdate::State { id, state, reason };
+        assert_eq!(
+            b.url_updates,
+            [state(
+                UrlState::Discovered,
+                Some(NotCrawledReason::PatternCap)
+            )]
+        );
+        assert_eq!(b.trap_rejections.len(), 1);
+
+        let mut redirect = cand(&n);
+        redirect.kind = DiscoveryKind::Redirect;
+        redirect.via = FoundVia::Redirect {
+            kind: RedirectType::Http,
+            from_resource: false,
+        };
+        core.discover(&redirect, Some(2), 1, 0, &r, &mut b);
+        assert!(b.url_updates.contains(&state(UrlState::Queued, None)));
+        assert!(core.frontier.contains(id));
+        // Eine wartende URL kommt nicht noch einmal an die Einhängestelle.
+        assert_eq!(intake_calls(), 2);
+        core.discover(&cand(&n), Some(1), 0, 0, &r, &mut b);
+        assert_eq!(intake_calls(), 0);
+    }
+
+    // spec: CRAWL-157
+    #[test]
+    fn a_skipped_resource_keeps_its_row_and_names_its_kind() {
+        let mut core = Core::new(0, None);
+        core.intake_stub = Some(resource_stub);
+        let r = rules(&[], &[]);
+        let mut b = WriteBatch::default();
+        let n = norm("https://site.test/schrift.woff2");
+        let mut c = cand(&n);
+        c.resource_like = true;
+        c.purpose = Purpose::Resource;
+        c.resource = ResourceKind::of_link(os_model::LinkType::Other);
+        let id = core.discover(&c, Some(1), 0, 0, &r, &mut b);
+        assert!(b.new_urls[0].in_tables);
+        assert_eq!(
+            b.new_urls[0].not_crawled_reason,
+            Some(NotCrawledReason::ResourceLimit)
+        );
+        assert_eq!(
+            b.url_flags,
+            [(id, "resource_limit".to_string(), Some("css".to_string()))]
+        );
     }
 }

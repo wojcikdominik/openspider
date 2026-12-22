@@ -136,6 +136,7 @@
         "channel": null,
         "check": true,
         "last_check": null,
+        "last_started_version": null,
         "skipped_version": null
       }
     }
@@ -621,6 +622,14 @@
         },
         "last_check": {
           "description": "Letzte Prüfung als ISO-8601-UTC-Zeitstempel; None vor der ersten Prüfung.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "last_started_version": {
+          "description": "OUT-257: last started version of the desktop app; a newer version shows its release notes once.",
           "type": [
             "string",
             "null"
