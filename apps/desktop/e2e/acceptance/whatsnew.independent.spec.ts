@@ -122,8 +122,8 @@ for (const [lang, label, title] of [["de", "Neuigkeiten", "Neu in OpenSpider 1.1
     await open(page);
     await page.waitForTimeout(500);
     await expect(news(page)).toHaveCount(0);
-    // Ausgangspunkt des Fokus: ein Bedienelement des Hauptfensters.
-    const trigger = page.getByRole("complementary").getByRole("tab").first();
+    // Ausgangspunkt des Fokus: das erste Eingabefeld des Hauptfensters.
+    const trigger = page.locator("input:enabled:visible").first();
     for (const close of ["Escape", "Enter"] as const) {
       await trigger.focus();
       await expect(trigger).toBeFocused();

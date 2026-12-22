@@ -15,7 +15,6 @@ import type { RowsArgs } from "../../src/ipc/gen/RowsArgs";
 import type { Tick } from "../../src/ipc/gen/Tick";
 import type { ViewOpenArgs } from "../../src/ipc/gen/ViewOpenArgs";
 import type { ViewSpec } from "../../src/ipc/gen/ViewSpec";
-import { settleUiState } from "../sidebar-chart/support";
 import { startFakeBridge, type FakeBridge } from "../support/fake-bridge";
 
 let bridge: FakeBridge;
@@ -88,27 +87,35 @@ async function expectDup(page: Page) {
   await expect(block(page, "Summary")).toHaveCount(0);
 }
 
-// spec: UI-149
-// acceptance: independent
-test("Ctrl/Cmd+F goes to the search of the area that has the focus: sidebar or table", async ({ page }) => {
-  await open(page);
-  // Fokus in der Seitenleiste: im Baum und auf ihrer Tab-Leiste.
-  for (const target of [filter(page, "Page Titles", "Duplicate"), sidebar(page).getByRole("tab", { name: "Overview", exact: true })]) {
-    await target.focus();
-    await page.keyboard.press("ControlOrMeta+f");
+for (const platform of ["mac", "win"] as const) {
+  // spec: UI-149
+  // acceptance: independent
+  test(`${platform === "mac" ? "Cmd" : "Ctrl"}+F goes to the search of the area that has the focus: sidebar or table (${platform})`, async ({ page }) => {
+    // Plattform festlegen: Welche Taste gilt, richtet sich nach ihr und nicht nach dem Rechner, auf dem der Test läuft.
+    await page.addInitScript(mac => {
+      Object.defineProperty(navigator, "platform", { value: mac ? "MacIntel" : "Win32" });
+      Object.defineProperty(navigator, "userAgentData", { value: { platform: mac ? "macOS" : "Windows" } });
+    }, platform === "mac");
+    const find = platform === "mac" ? "Meta+f" : "Control+f";
+    await open(page);
+    // Fokus in der Seitenleiste: im Baum und auf ihrer Tab-Leiste.
+    for (const target of [filter(page, "Page Titles", "Duplicate"), sidebar(page).getByRole("tab", { name: "Overview", exact: true })]) {
+      await target.focus();
+      await page.keyboard.press(find);
+      await expect(box(page)).toBeFocused();
+      await expect(tableBox(page)).not.toBeFocused();
+    }
+    // Fokus in der Tabelle.
+    await page.getByRole("grid").first().focus();
+    await page.keyboard.press(find);
+    await expect(tableBox(page)).toBeFocused();
+    await expect(box(page)).not.toBeFocused();
+    // … und wieder zurück.
+    await filter(page, "Page Titles", "Duplicate").focus();
+    await page.keyboard.press(find);
     await expect(box(page)).toBeFocused();
-    await expect(tableBox(page)).not.toBeFocused();
-  }
-  // Fokus in der Tabelle.
-  await page.getByRole("grid").first().focus();
-  await page.keyboard.press("ControlOrMeta+f");
-  await expect(tableBox(page)).toBeFocused();
-  await expect(box(page)).not.toBeFocused();
-  // … und wieder zurück.
-  await filter(page, "Page Titles", "Duplicate").focus();
-  await page.keyboard.press("ControlOrMeta+f");
-  await expect(box(page)).toBeFocused();
-});
+  });
+}
 
 // spec: UI-149
 // acceptance: independent
@@ -206,7 +213,7 @@ test("the search text survives a sidebar tab change but not a restart; collapsed
   await expect(box(page)).toHaveValue("dup");
   await expectDup(page);
   // Zustand der Oberfläche schreiben lassen, dann neu starten.
-  await settleUiState(page);
+  await expect.poll(() => (bridge.core.uiState.state as { sidebar?: { collapsed?: string[] } }).sidebar?.collapsed).toEqual(["Page Titles"]);
   await open(page);
   await expect(box(page)).toHaveValue("");
   await expect(block(page, "Hreflang")).toBeVisible();
@@ -242,8 +249,10 @@ test("during a running crawl typing continues, numbers refresh and the matches s
 test("all tabs: the result is on screen within 50 ms of the last input, without an IPC call", { tag: "@zeitbudget" }, async ({ page }) => {
   answer = {
     summary: fixture.summary,
-    tabs: catalogAll.map(t => ({ tab: t.id, filters: t.filters.map((f, i) => ({ ...f, count: 1_000_000 - i, pct: 50, state: { kind: "ready" } })) })),
+    // Nur die nötigen Felder: Die Node-Bridge sendet höchstens 64 KiB je Nachricht.
+    tabs: catalogAll.map(t => ({ tab: t.id, filters: t.filters.map((f, i) => ({ id: f.id, labelTemplate: f.labelTemplate, params: {}, count: 1000 - i, pct: 50, state: { kind: "ready" }, issue: null })) })),
   } as unknown as OverviewDto;
+  bridge.core.handlers.set("catalog.filterCounts", () => ({ version: 1, filters: [] }));
   await open(page);
   await expect(sidebar(page).locator('[data-ovc-entry^="filter:"]')).toHaveCount(catalogAll.reduce((n, t) => n + t.filters.length, 0));
   await box(page).focus();
