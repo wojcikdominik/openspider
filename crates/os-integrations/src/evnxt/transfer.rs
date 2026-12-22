@@ -548,7 +548,7 @@ impl<'a> Run<'a> {
             match &service.code {
                 ErrorCode::AlreadyExists => {
                     let id = service
-                        .field_str("upload_id")
+                        .existing_upload()
                         .ok_or(EvnxtError::UnexpectedResponse)?
                         .to_string();
                     return Ok(Err(match service.state() {
@@ -563,7 +563,7 @@ impl<'a> Run<'a> {
                             expires_at: None,
                             reason: None,
                             message: None,
-                            report_url: service.field_str("report_url").map(Into::into),
+                            report_url: service.report_url().map(Into::into),
                         },
                         None => self.query(&id, false).await?.ok_or(SendError::Unstable)?,
                     }));
@@ -587,7 +587,9 @@ impl<'a> Run<'a> {
                     });
                 }
                 // F1 entscheidet, ob die Website unbekannt oder der Dienst abgeschaltet ist.
-                ErrorCode::NotFound => {
+                code if *code != ErrorCode::DomainMismatch
+                    && error.action() == ErrorAction::ReloadWebsites =>
+                {
                     if self.really_unknown().await? {
                         return Err(SendError::WebsiteUnknown);
                     }

@@ -699,12 +699,14 @@ async fn a_service_that_was_switched_off_is_not_an_unknown_upload_or_website() {
     let e = s.send(&s.crawl(1)).await.unwrap_err();
     assert!(matches!(e, SendError::ServiceUnavailable));
 
-    let s = Setup::new().await;
-    s.mock
-        .fail_next(Endpoint::Announce, 404, "not_found", "", json!({}));
-    let e = s.send(&s.crawl(1)).await.unwrap_err();
-    assert!(matches!(e, SendError::WebsiteUnknown), "{e:?}");
-    assert_eq!(s.temp_files(), [""; 0]);
+    for code in ["not_found", ""] {
+        let s = Setup::new().await;
+        s.mock
+            .fail_next(Endpoint::Announce, 404, code, "", json!({}));
+        let e = s.send(&s.crawl(1)).await.unwrap_err();
+        assert!(matches!(e, SendError::WebsiteUnknown), "{e:?}");
+        assert_eq!(s.temp_files(), [""; 0]);
+    }
 }
 
 // spec: CLOUD-012
@@ -1084,6 +1086,7 @@ async fn unchanged_content_points_to_the_existing_upload() {
     let new = s.send(&crawl).await.unwrap();
     assert!(matches!(&new, SendOutcome::Sent(_)));
     assert_ne!(upload_id(&new), id);
+    assert_eq!(s.used(), 4, "nicht noch einmal gezählt");
 }
 
 // spec: CLOUD-014
