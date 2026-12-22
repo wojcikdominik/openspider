@@ -7,4 +7,8 @@ export type UpdateSettingsDto = { check: boolean, lastCheck: string | null, skip
 /**
  * OUT-254: raw stored value (`stable`, `beta`, or an invalid value kept as is); absent = standard rule.
  */
-channel?: string | null, };
+channel?: string | null, 
+/**
+ * OUT-257: last started version; absent until the first start of a version that stores it.
+ */
+lastStartedVersion?: string | null, };

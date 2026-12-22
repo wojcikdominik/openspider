@@ -66,6 +66,10 @@ pub struct UpdateSettingsDto {
     /// OUT-254: raw stored value (`stable`, `beta`, or an invalid value kept as is); absent = standard rule.
     #[ts(optional = nullable)]
     pub channel: Option<String>,
+    /// OUT-257: last started version; absent until the first start of a version that stores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub last_started_version: Option<String>,
 }
 
 /// OUT-254 / UI-131: update channel.

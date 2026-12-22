@@ -15,3 +15,5 @@ pub use verify::{verify, verify_release, VerifyError};
 
 pub mod policy;
 pub use policy::{UpdateContext, USER_AGENT};
+
+pub mod whatsnew;
