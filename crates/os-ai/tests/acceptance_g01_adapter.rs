@@ -633,8 +633,7 @@ async fn mirrored_keys_never_reach_an_error_or_refusal() {
 // HTTP-Client wie im Produkt (`ProviderSetup::from_store`).
 #[tokio::test]
 async fn a_redirect_never_carries_the_key_to_another_host() {
-    let other = Server::start(|_, _| text("OK")).await;
-    let target = format!("http://localhost:{}/stolen", other.addr.port());
+    let mut leaked = Vec::new();
     let setup = os_ai::run::ProviderSetup::from_store(
         &os_ai::keys::AiKeyStore::with_env(
             std::sync::Arc::new(os_fetch::MemorySecretStore::default()),
@@ -643,7 +642,8 @@ async fn a_redirect_never_carries_the_key_to_another_host() {
         &os_model::settings::AppSettings::default().ai_app,
     );
     for code in [302u16, 307, 308] {
-        let location = target.clone();
+        let other = Server::start(|_, _| text("OK")).await;
+        let location = format!("http://localhost:{}/stolen", other.addr.port());
         let server =
             Server::start(move |_, _| Reply::new(code, json!({})).header("Location", &location))
                 .await;
@@ -653,17 +653,18 @@ async fn a_redirect_never_carries_the_key_to_another_host() {
         );
         let _ = adapter.execute(request(None)).await;
         let _ = adapter.list_models().await;
-        let leaked: Vec<String> = other
-            .seen()
-            .iter()
-            .filter(|s| s.headers.iter().any(|(_, v)| leak(v).is_some()))
-            .map(|s| format!("{} {}", s.method, s.target))
-            .collect();
-        assert!(
-            leaked.is_empty(),
-            "HTTP {code}: Schlüssel an fremden Host gesendet: {leaked:?}"
+        leaked.extend(
+            other
+                .seen()
+                .iter()
+                .filter(|s| s.headers.iter().any(|(_, v)| leak(v).is_some()))
+                .map(|s| format!("HTTP {code}: {} {}", s.method, s.target)),
         );
     }
+    assert!(
+        leaked.is_empty(),
+        "Schlüssel an fremden Host gesendet: {leaked:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

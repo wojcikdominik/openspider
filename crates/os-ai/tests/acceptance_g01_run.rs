@@ -198,9 +198,14 @@ async fn answers_without_usage_are_logged_as_estimate() {
     bench.run(&bench.env(), Selection::Open).await;
     assert_eq!(bench.statuses(), all("Success"));
     for row in bench.rows() {
-        assert_eq!(row.record.price_source, PriceSource::Estimate);
-        assert_eq!(row.record.output_tokens, None);
-        assert!(row.record.cost > MicroUsd(0));
+        let r = &row.record;
+        assert_eq!(r.output_tokens, None);
+        assert!(
+            r.price_source == PriceSource::Estimate && r.cost > MicroUsd(0),
+            "Price Source {:?}, Kosten {:?}",
+            r.price_source,
+            r.cost
+        );
     }
 }
 
@@ -352,7 +357,8 @@ async fn truncated_answers_are_logged_and_not_repaired() {
             candidate(
                 json!([{"text": "{\"probabilities\": {"}]),
                 "MAX_TOKENS",
-                usage(1_000, 0, 10, 1_590),
+                // Eingabe unter der Schätzung: Sonst läge der Betrag über der Reservierung, und AI-013 beendet den Lauf.
+                usage(100, 0, 10, 1_590),
             ),
         )
     })
@@ -364,8 +370,8 @@ async fn truncated_answers_are_logged_and_not_repaired() {
         assert_eq!(row.record.http_status, Some(200));
         assert_eq!(row.record.error_code.as_deref(), Some("MAX_TOKENS"));
         assert_eq!(row.record.output_tokens, Some(1_600));
-        // 1.000 × 1,50 + 1.600 × 7,50
-        assert_eq!(row.record.cost, MicroUsd(13_500));
+        // 100 × 1,50 + 1.600 × 7,50
+        assert_eq!(row.record.cost, MicroUsd(12_150));
     }
 }
 

@@ -338,7 +338,8 @@ async fn a_rejected_key_is_not_retried_text_by_text() {
             &server,
             &NoEmbeddingCache,
             &EmbeddingSettings::new(M1),
-            &texts(10),
+            // Unter 10 Fehlern, damit der Schutzschalter (AI-017) den Test nicht anhält.
+            &texts(5),
         )
         .await;
         assert_eq!(server.count(), 1, "HTTP {code}");
@@ -421,8 +422,12 @@ async fn embedding_requests_without_usage_are_estimated_not_free() {
         MicroUsd(1_000_000),
         &run.requests[0].outcome(),
     );
-    assert_eq!(record.price_source, PriceSource::Estimate);
-    assert!(record.cost > MicroUsd(0), "Kosten {:?}", record.cost);
+    assert!(
+        record.price_source == PriceSource::Estimate && record.cost > MicroUsd(0),
+        "Price Source {:?}, Kosten {:?}",
+        record.price_source,
+        record.cost
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
