@@ -428,6 +428,15 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 - `websites`: Liste aus `id`, `name`, `domain`, `uploads_allowed` und `quota` mit `used`, `limit`, `unit` (`uploads_per_month`), `renews_at`; `quota` und jedes Feld darin dürfen fehlen. Trägt eine einzelne Website eine unzulässige `id`, lässt die App nur diese Website aus und nennt im Fehlerprotokoll ihre Zahl, nicht ihren Wert; das Konto bleibt nutzbar (Festlegung des Orchestrators, 22.12.2026). Ein Kontingent oder Paket auf oberster Ebene gibt es nicht.
 - `uploads`: `max_bytes` (gepackt), `max_unpacked_bytes`, `part_bytes`.
 
+**Tolerantes Lesen (Festlegung des Orchestrators, 22.12.2026):** Ein einzelnes fehlendes oder unlesbares Feld in F1 macht das Konto nicht unbrauchbar. Ungültig ist die Antwort nur ohne zulässige `account.id` oder wenn `websites` fehlt bzw. keine Liste ist. Pflichtfelder einer Website sind `id` und `domain`; ein vorhandenes `uploads_allowed` muss ein Wahrheitswert sein, fehlt es oder ist es `null`, entscheidet die Anmeldung. Der Abbruch (F6) gilt auch mit 204 ohne Rumpf als bestätigt, ein Teil (F3) nicht.
+  - [ ] Kontingent ohne lesbares `used` oder `limit` → „Kontingent: keine Angabe“, die Website bleibt wählbar; nur `unit` oder `renews_at` unlesbar → nur diese Angabe entfällt.
+  - [ ] Website mit fehlerhaftem Pflichtfeld → nur sie entfällt und zählt zu den ausgelassenen Websites.
+  - [ ] `account.name` fehlt, ist `null` oder leer → die App zeigt die Konto-ID.
+  - [ ] `scopes` fehlt oder ist `null` → „Der Schlüssel erlaubt kein Senden“, kein Fehler beim Verbinden.
+  - [ ] Upload-Grenze fehlt oder ist unlesbar → gilt als nicht gemeldet und begrenzt nichts; verbindlich bleiben `part_bytes` und die Prüfung aus F2.
+  - [ ] `account.id` fehlt oder ist unzulässig, `websites` ist keine Liste → „Unerwartete Antwort von evnxt“.
+  - [ ] 204 ohne Rumpf auf F6 → abgebrochen; auf F3 → keine Bestätigung des Teils.
+
 **F2 `POST /api/v1/websites/{website}/crawl-uploads`** – anmelden, Scope `crawl:write` (neu).
 - Header `Idempotency-Key`: UUID **[Forderung]**. Gleicher Schlüssel und gleicher Inhalt → dieselbe Antwort und derselbe `upload_id`, auch parallel; gleicher Schlüssel und anderer Inhalt → 409 `idempotency_mismatch`. Gültig mindestens bis zum Verfall des Uploads.
 - Übertragen wird die gepackte Datei: `encoding` = `zstd`, `size_bytes` und `sha256` gelten für die gepackte, `unpacked_bytes` für die entpackte Datei. Der Dienst deckelt beide getrennt und bricht das Entpacken an der angemeldeten Größe ab.
