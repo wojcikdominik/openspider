@@ -1,3 +1,31 @@
+# Testdateien, die in einem Sammelprogramm (tests/*_buendel_*/main.rs) laufen statt als eigenes Programm; geschrieben
+# von scripts/ci/testbuendel.py --write. Neue Testdateien brauchen hier keinen Eintrag und laufen von selbst.
+test = [
+  { name = "acceptance_f01_ai_config", test = false },
+  { name = "acceptance_k05_ledger", test = false },
+  { name = "ai_suggestion_options", test = false },
+  { name = "build_number", test = false },
+  { name = "c151_connections", test = false },
+  { name = "compat_archive", test = false },
+  { name = "config_io", test = false },
+  { name = "config_schema", test = false },
+  { name = "config_set", test = false },
+  { name = "config_v2", test = false },
+  { name = "config_validate", test = false },
+  { name = "ext_namespaces", test = false },
+  { name = "indexability_order", test = false },
+  { name = "model_config", test = false },
+  { name = "model_enums", test = false },
+  { name = "model_indexability", test = false },
+  { name = "model_time", test = false },
+  { name = "model_write_m2", test = false },
+  { name = "progress_roundtrip", test = false },
+  { name = "psi_local_config_indep", test = false },
+  { name = "settings_split", test = false },
+  { name = "settings_update", test = false },
+  { name = "w1_contracts", test = false },
+]
+
 [package]
 name = "os-model"
 description = "OpenSpider: gemeinsame Typen"
