@@ -406,7 +406,7 @@ impl OpenAiDecisions {
                             status: error.status.clone(),
                         })
                         .collect(),
-                    error.status,
+                    error.log_status(),
                 ),
             };
             let confidence_mismatch = chunk_results
