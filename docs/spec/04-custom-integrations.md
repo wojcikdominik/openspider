@@ -2129,6 +2129,16 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Der API-Fehler einer URL bricht die Analyse der übrigen URLs nicht ab.
   - [ ] Nach Einschalten der Begrenzung und „Fehlgeschlagene neu anfordern" erhält die zuvor fehlerhafte URL einen Vektor; an die gecrawlte Website geht dabei keine HTTP-Anfrage.
 - **Testfixture:** `fixtures/integ/embed/site/` (10 Seiten: 3 nahezu gleiche Texte über Laufschuhe, 1 Seite über Steuerrecht, 6 thematisch passende Seiten) + `fixtures/integ/embed/limits/` (`long-12000.html`, `short-3000.html`, `empty.html`) + Mock-Embedding-Endpunkt mit deterministischen Vektoren (Hash des Texts → fester Vektor; vordefinierte Vektoren für die Fixture-Seiten), konfigurierbarer Längengrenze und Request-Log.
+- **Nachtrag 22.12.2026 (Festlegung des Orchestrators, der Nutzer kann sie ändern) – mitgelieferter Standard-Embedding-Prompt:** OpenSpider liefert einen festen Prompt mit der Kennung `system:page-embedding`, Version `1`, Anzeigename „Standard (Seitentext)“ (en „Default (page text)“). `embeddings.source_prompt` leer oder fehlend bedeutet diesen Prompt; die Teilfunktionen dieses Abschnitts funktionieren damit ohne eigene Prompts und ohne das Paket M4-P02.
+  - Kategorie Embeddings, Eingabe Seitentext des Inhaltsbereichs. Anbieter und Modell kommen aus der Aufgabe `embedding` der Modellwahl (AI-011; auch ein eigener Endpunkt nach INTEG-161), Dimension = Vorgabe des Modells. Kein Hartkodieren des Modells.
+  - Inhaltsbegrenzung **an**, 5.000 Zeichen (Standardwert aus INTEG-172). Das weicht bewusst vom Standard „aus“ für selbst angelegte Embedding-Prompts ab: Ohne eigene Einstellung soll keine lange Seite am Kontextlimit scheitern.
+  - Der Prompt ist nicht bearbeitbar und nicht löschbar, zählt nicht zu den 100 Prompts (INTEG-162) und erscheint in der Auswahl „Embedding-Quelle“ an erster Stelle. Im KI-Tab hat er keine eigene Spalte; sein Status steht in der Spalte `Embedding Status` (ersetzt für diesen Prompt den Satz „eine eigene Spalte `Embedding Status` gibt es nicht“) im Content-Tab mit den Werten aus AI-020.
+  - Vektoren liegen in `ai_embeddings` mit `prompt_id = system:page-embedding` und `prompt_version = 1`. Ein Wechsel von Modell, Dimension oder Endpunkt ergibt neue Vektoren; Vektoren verschiedener Modelle werden nie verglichen (INTEG-188). Ändert ein Release Eingabe oder Begrenzung, steigt die Version.
+  - Einwilligung, Kostenvoranschlag, Budget und Cache gelten wie für jede KI-Aufgabe (`embedding`). Die Vorbedingungen „HTML speichern“ oben gelten unverändert.
+  - [ ] Frische Installation, OpenAI-Mock-Schlüssel, „HTML speichern“ an, Embedding-Funktion an, sonst nichts eingestellt → `embed/site/` liefert 10 Vektoren unter `system:page-embedding`; „Semantically Similar“ enthält die drei Laufschuh-Seiten.
+  - [ ] `long-12000.html` → der Mock empfängt genau die ersten 5.000 Codepoints.
+  - [ ] Modellwahl `embedding` auf `custom:test` (Profil `embed-only`) → alle Embedding-Requests gehen dorthin; Wechsel zurück auf OpenAI und neue Analyse ohne Neuanforderung → Werte des früheren Satzes, 0 Requests.
+  - [ ] Profil mit eigenem `embeddings.source_prompt`, der nicht existiert → Meldung mit der Kennung, 0 Requests, kein stiller Wechsel auf den Standard-Prompt.
 
 ### INTEG-181 Semantische Ähnlichkeit
 - **Priorität:** P1
@@ -2222,6 +2232,11 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] OS-Festlegung: Der CSV-Export hat genau die Spalten `Address`, `x`, `y`, `Cluster` (keine Spalte `Visible`, damit das Format und die byte-identische CSV unabhängig vom Legendenzustand bleiben).
   - [ ] `[OS-Erweiterung]` Eine Neuberechnung (Wechsel des Reduktionsverfahrens, eines Parameters oder einer Voreinstellung nach INTEG-189) läuft mit Fortschrittsanzeige im Hintergrund und dauert bei einer Stichprobe von 10.000 Punkten höchstens 30 s auf Referenzhardware (07-performance.md); die Oberfläche bleibt währenddessen bedienbar.
 - **Testfixture:** wie INTEG-181, ergänzt um einen Linkgraphen: Laufschuh-Seite A mit 4 internen Inlinks (2 aus dem Laufschuh-Cluster, 2 von anderen Seiten) und 3 internen Outlinks; Segment „Blog" über URL-Präfix `/blog/`.
+- **Nachtrag 22.12.2026 (Festlegung des Orchestrators, der Nutzer kann sie ändern) – Grundlage der Clusterbildung:** **k-means** rechnet auf den L2-normalisierten Vektoren in voller Dimension, das dichtebasierte Verfahren (**HDBSCAN**) auf der 2D-Projektion des Diagramms. Bei k-means hängt die Zuordnung deshalb nicht von Projektion und Preset ab, bei HDBSCAN schon. Die Oberfläche nennt das: Auswahltexte „k-means (auf den Vektoren)“ und „Dichtebasiert, HDBSCAN (auf der Projektion)“ (en „k-means (on vectors)“, „Density-based, HDBSCAN (on projection)“), dieselbe Angabe in der Legende. Bei HDBSCAN steht zusätzlich der Hinweis „Andere Projektion, andere Cluster“.
+  - Bei k-means entscheidet der Kosinus-Abstand (auf Einheitsvektoren gleichwertig zum quadrierten euklidischen); Clusterzentren werden je Schritt neu normalisiert. Ist k größer als die Zahl der verschiedenen Vektoren, wird k darauf begrenzt, mit Hinweis.
+  - [ ] Gleiche Vektoren, gleicher Seed, Wechsel UMAP → t-SNE und Lokal → Global: Clusterzuordnung bei k-means identisch, nur `x`/`y` ändern sich.
+  - [ ] HDBSCAN: Zuordnung ist dieselbe wie ein direkter Aufruf des Verfahrens auf den exportierten `x`/`y`; ein Test mit zwei in 2D getrennten Gruppen gleicher Vektorrichtung erhält zwei Cluster.
+  - [ ] Auswahl und Legende nennen die Grundlage in Deutsch und Englisch.
 
 ### INTEG-187 Dimensionsreduktion der Vektoren
 - **Priorität:** P1
