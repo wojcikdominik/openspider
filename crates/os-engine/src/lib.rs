@@ -36,6 +36,7 @@ pub mod resume;
 pub mod robots_glue;
 pub mod seen;
 pub mod sitemaps;
+pub(crate) mod trap_guard;
 pub mod types;
 pub mod worker;
 pub mod writer_thread;
