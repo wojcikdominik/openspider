@@ -28,7 +28,7 @@ INSERT INTO ai_redirect_map(source_address,target_address,status) VALUES('https:
 INSERT INTO ai_link_suggestions(source_url_id,target_url_id,anchor,status) VALUES(1,1,'example','Success');
 INSERT INTO ai_queries(name,question,sql,created_at,status) VALUES('Titles','Find titles','SELECT title_1 FROM q_urls','2026-11-09','Success');
 INSERT INTO ai_prompt_results VALUES(1,'prompt','1.0.0','{"ok":true}','Success','mock',1);
-INSERT INTO ai_embeddings VALUES(1,'embedding','1.0.0','mock','mock',2,'hash',X'0000803F00000000');
+INSERT INTO ai_embeddings(url_id,prompt_id,prompt_version,provider,model,dimensions,input_hash,vector) VALUES(1,'embedding','1.0.0','mock','mock',2,'hash',X'0000803F00000000');
 "#).unwrap();
     for table in [
         "ai_runs",
