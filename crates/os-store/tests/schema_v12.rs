@@ -583,3 +583,40 @@ fn every_key_rejects_a_duplicate_and_accepts_a_different_row() {
         .unwrap();
     assert_eq!(n, 5_000_000_000);
 }
+
+// Benchmark ohne Grenze: Dauer und Wachstum der Umwandlung einer großen Datei älteren Schemas, je Schritt und gesamt.
+// `OPENSPIDER_BENCH_CRAWL=<datei>`; die Datei selbst bleibt unverändert.
+#[test]
+#[ignore = "Benchmark: braucht OPENSPIDER_BENCH_CRAWL"]
+fn benchmark_migration_of_a_large_file() {
+    let source = PathBuf::from(std::env::var_os("OPENSPIDER_BENCH_CRAWL").unwrap());
+    let dir = tempfile::tempdir_in(source.parent().unwrap()).unwrap();
+    let size = |p: &Path| std::fs::metadata(p).unwrap().len();
+    let from: u32 = Connection::open(&source)
+        .unwrap()
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+
+    let whole = dir.path().join("ganz.ospider");
+    std::fs::copy(&source, &whole).unwrap();
+    let start = std::time::Instant::now();
+    drop(CrawlFile::open(&whole, OpenMode::ReadWrite).unwrap());
+    eprintln!(
+        "Schema {from} -> {SCHEMA_VERSION}: {:?} mit Sicherung, {} -> {} Bytes",
+        start.elapsed(),
+        size(&source),
+        size(&whole)
+    );
+    std::fs::remove_file(os_store::open::backup_path(&whole, from)).unwrap();
+    std::fs::remove_file(&whole).unwrap();
+
+    let steps = dir.path().join("schritte.ospider");
+    std::fs::copy(&source, &steps).unwrap();
+    let mut conn = Connection::open(&steps).unwrap();
+    os_store::collation::ensure(&conn).unwrap();
+    for version in from + 1..=SCHEMA_VERSION {
+        let start = std::time::Instant::now();
+        os_store::schema::migrate(&mut conn, version - 1, &MIGRATIONS[..version as usize]).unwrap();
+        eprintln!("Schritt {version}: {:?}", start.elapsed());
+    }
+}
