@@ -304,6 +304,8 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 - **Testfixture:** `fixture-apis` mit Szenario-Schaltern `?scenario=429x2`, `?scenario=retry-after-7`, `?scenario=retry-after-date`, `?scenario=500-always`, `?scenario=slow-2s`; Zeitstempel-Log des Mock-Servers wird ausgewertet.
 - **Nachtrag 26.11.2026 (Befund B2-3 der Abnahme M4-U01, Entscheidung des Orchestrators):** Der Bereich der gleichzeitigen Anfragen gilt für jeden Schreibweg, nicht nur für den Reiter „Erweitert“: Auch `settings.set` (IPC) lehnt einen Wert außerhalb des Bereichs der Integration (Standard 1–50) mit einem Eingabefehler samt Feldangabe ab und speichert nichts.
   - [ ] `settings.set` mit 51 bzw. 0 gleichzeitigen Anfragen für einen KI-Anbieter → Eingabefehler, Einstellung unverändert; 50 → gespeichert.
+- **Nachtrag 22.12.2026 (Festlegung des Orchestrators, Befund der Abnahme G01) – Wartezeit im Fehlerkörper:** Nennt der Anbieter die Wartezeit im Fehlerkörper statt im Kopf (Gemini: `error.details[]` mit `@type` `type.googleapis.com/google.rpc.RetryInfo`, Feld `retryDelay`, z. B. `"12.5s"`), gilt sie wie `Retry-After`: Vorrang vor dem Backoff, Pause für den ganzen Anbieter, dieselbe Obergrenze. Stehen Kopf und Körper beide da, gilt die längere Wartezeit. Ein nicht lesbarer Wert zählt als fehlend.
+  - [ ] 429 mit `retryDelay` `"12.5s"` ohne `Retry-After` → nächste Anfrage frühestens nach 12,5 s; mit `Retry-After: 20` → nach 20 s, mit `Retry-After: 3` → nach 12,5 s; `retryDelay` `"bald"` → Backoff wie ohne Angabe.
 
 ### INTEG-006 Kontingentzähler und Tageskontingente
 - **Priorität:** P1
