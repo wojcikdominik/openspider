@@ -304,7 +304,12 @@ jobs:
         # roten Tests; Hälfte B bekommt genau diese Grenze. Ist nichts mehr übrig (unter 1 min) oder wird dieser Schritt an
         # der Grenze abgebrochen (dann fehlt die Ausgabe), startet Hälfte B ihre Tests nicht und wird sofort rot: die Summe
         # bleibt so in jedem Fall bei höchstens 30 min (K2-63).
-        timeout-minutes: ${{ runner.os == 'macOS' && 30 || 50 }}
+        # 22.12.2026: unter macOS Intel 45 statt 30 min für beide Hälften zusammen (Ja des Nutzers vom 22.12.2026, K2-63);
+        # im Nachtlauf 51004128618 brauchte Hälfte A 14 min, Hälfte B wurde ohne roten Test nach 16 min abgeschnitten.
+        # macos-arm64, Windows und Linux unverändert.
+        timeout-minutes: ${{ matrix.name == 'macos-x64' && 45 || (runner.os == 'macOS' && 30 || 50) }}
+        env:
+          OS_APP_BUDGET_MIN: ${{ matrix.name == 'macos-x64' && 45 || 30 }}
         # --no-fail-fast: Ein roter Test verdeckt sonst alle Testbinaries dahinter (10.11.: Windows).
         # 27.11.2026: Unter Windows liegt die reine Testausführung der ganzen Suite bei 44–50 min (26.11.: 2 900 s Summe der
         # Testprogramme) und lief zweimal in die Grenze, ohne dass ein Test hing. Die Grenze bleibt; die Windows-Tests sind
@@ -324,7 +329,7 @@ jobs:
             # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
             cargo test --locked --no-fail-fast -p os-app $OS_APP_A -- --skip zeitbudget:: || status=$?
             used=$(( ( $(date +%s) - start + 59 ) / 60 ))
-            rest_roh=$(( 30 - used ))
+            rest_roh=$(( OS_APP_BUDGET_MIN - used ))
             rest="$rest_roh"
             if [ "$rest" -lt 1 ]; then rest=1; fi
             { echo "rest=$rest"; echo "rest_roh=$rest_roh"; } >> "$GITHUB_OUTPUT"
@@ -370,14 +375,14 @@ jobs:
 
       - name: "Rust tests, os-app Hälfte B (macOS)"
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        # Rest des gemeinsamen Budgets von 30 min (Ausgabe `rest` des Schritts „Rust tests“, siehe dort).
+        # Rest des gemeinsamen Budgets (30 min, macOS Intel 45 min; Ausgabe `rest` des Schritts „Rust tests“, siehe dort).
         timeout-minutes: ${{ fromJSON(steps.rust_tests.outputs.rest || '1') }}
         env:
           REST_ROH: ${{ steps.rust_tests.outputs.rest_roh }}
         run: |
           : "${OS_APP_B:?os-app-Hälften fehlen}"
           if [ -z "$REST_ROH" ] || [ "$REST_ROH" -lt 1 ]; then
-            echo "::error::os-app Hälfte B nicht gestartet: das gemeinsame Budget von 30 min ist durch Hälfte A verbraucht (Rest: ${REST_ROH:-unbekannt, Hälfte A an der Grenze abgebrochen})"
+            echo "::error::os-app Hälfte B nicht gestartet: das gemeinsame Budget beider Hälften ist durch Hälfte A verbraucht (Rest: ${REST_ROH:-unbekannt, Hälfte A an der Grenze abgebrochen})"
             exit 1
           fi
           status=0
@@ -480,23 +485,25 @@ jobs:
       # Server-Messung der übrigen Szenarien. Bericht: target/loadtest/report.json (plus ein Bericht je Szenario).
       # Die Großvarianten (1 Mio. Seiten) laufen nicht in der CI, sondern vor Meilensteinen per
       # `cargo run --release -p os-loadtest -- run --scenario perf-001 --size large --work-dir <ordner>`. ---
+      # 22.12.2026: Unter macOS Intel im Job `ci-tests-b (macos-x64)`: Allein der Release-Bau brauchte dort 29 min, und dieser
+      # Job lief im Nachtlauf 51004128618 genau darin ins Job-Limit von 180 min. Umfang unverändert.
       - name: Build loadtest (release)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.name != 'macos-x64' }}
         run: |
           cargo build --release --locked -p os-loadtest
           cargo build --release --locked -p os-engine --example crawl_child
 
       - name: Lasttest small (PERF-001, PERF-003, PERF-005, PERF-009)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.name != 'macos-x64' }}
         timeout-minutes: 10
         run: cargo run --release --locked -p os-loadtest -- run --scenario all --size small --out target/loadtest/report.json
 
       - name: Bericht anzeigen
-        if: always()
+        if: ${{ always() && matrix.name != 'macos-x64' }}
         run: cat target/loadtest/report.json || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: ${{ always() && matrix.name != 'macos-x64' }}
         with:
           name: loadtest-small-${{ matrix.name }}
           path: target/loadtest/
@@ -654,6 +661,29 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: scripts/ci/zeitbudget.sh --workspace --exclude os-app
+      # Lasttest-Suite für macOS Intel, hierher verschoben aus dem Job `ci` (22.12.2026, Begründung dort).
+      - name: Build loadtest (release)
+        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
+        run: |
+          cargo build --release --locked -p os-loadtest
+          cargo build --release --locked -p os-engine --example crawl_child
+
+      - name: Lasttest small (PERF-001, PERF-003, PERF-005, PERF-009)
+        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
+        timeout-minutes: 10
+        run: cargo run --release --locked -p os-loadtest -- run --scenario all --size small --out target/loadtest/report.json
+
+      - name: Bericht anzeigen
+        if: ${{ always() && matrix.name == 'macos-x64' }}
+        run: cat target/loadtest/report.json || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ always() && matrix.name == 'macos-x64' }}
+        with:
+          name: loadtest-small-${{ matrix.name }}
+          path: target/loadtest/
+          if-no-files-found: warn
+
       # Diagnose am Jobende wie im Job `ci` (21.12.2026); der Tiefststand-Schritt zeigt auch den Platz am Ende.
       - *df-lowpoint
       - *io-diagnose
