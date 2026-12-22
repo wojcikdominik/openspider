@@ -4,7 +4,7 @@ A crawl is a SQLite `.ospider` file. The [store](../../../../crates/os-store/src
 
 ## Identity and migration
 
-The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **10**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
+The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **11**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
 
 | Migration | Purpose |
 |---|---|
@@ -18,6 +18,7 @@ The [schema registry](../../../../crates/os-store/src/schema.rs) currently defin
 | [0008](../../../../crates/os-store/migrations/0008_private_targets.sql) | Manifest keys `private_targets` and `private_targets_exceptions` (target protection) |
 | [0009](../../../../crates/os-store/migrations/0009_restrictions.sql) | Manifest keys for rejection counters and `restricted` (CRAWL-154); `url_flags` `body_truncated`/`links_capped` carried over |
 | [0010](../../../../crates/os-store/migrations/0010_site_file_views.sql) | Read views `q_robots_files` and `q_sitemaps`, four more columns in `q_sitemap_urls`, `sitemaps.final_url` (OUT-277) |
+| [0011](../../../../crates/os-store/migrations/0011_trap_evidence.sql) | Evidence table `trap_evidence` with read view `q_trap_evidence` (CRAWL-152/153), six manifest keys for external checks and resource limits (CRAWL-156/157) |
 
 Internal tables are implementation details. In particular, do not infer current link counters from legacy columns on `urls`: read [counter code](../../../../crates/os-store/src/counters.rs) and [migration 0002](../../../../crates/os-store/migrations/0002_url_counters.sql).
 
@@ -51,7 +52,7 @@ From schema 9 the manifest has seventeen more keys; `read_api_version` and `mani
 
 - `queue_remaining`, `discarded_*`, `blocked_*`, `pages_truncated`, `pages_links_capped`, `hosts_given_up` and `trap_patterns` count distinct internal URLs (or patterns) that a limit, a guard or a block kept out of the crawl; `restricted` is `1` when one of the gap keys is above 0 (`blocked_robots`, `blocked_private_target` and `trap_patterns` do not count).
 - The [store](../../../../crates/os-store/src/restrictions.rs) computes them from the file whenever the state becomes `Paused`, `Completed` or `Failed` and stores them in `crawl_meta`; the next `Running` removes them. `q_manifest` shows them as NULL while a crawl runs, and a file migrated from an older version has NULL until its next end or pause.
-- `hosts_given_up` stays NULL until host give-up (CRAWL-149) exists; `discarded_pattern_cap`, `discarded_trap_guard` and `trap_patterns` are 0 until the pattern cap and trap guard (CRAWL-152/153) exist.
+- `hosts_given_up` stays NULL until host give-up (CRAWL-149) exists; `discarded_pattern_cap` and `discarded_trap_guard` count URLs with the reasons `pattern_cap` and `trap_guard`, `trap_patterns` the distinct patterns in `q_trap_evidence` with `braked = 1`.
 - Which of the three URL limits rejected a URL with reason `url_limit` is kept in the URL flag `url_limit` (`folder_depth`, `query_params`, `url_length`); truncated bodies and capped links are mirrored from `url_ext` into the flags `body_truncated` and `links_capped`.
 
 ### robots.txt and sitemap files (OUT-277)
@@ -62,6 +63,16 @@ From schema 10 two more views exist and `q_sitemap_urls` has four more columns a
 - `q_sitemaps` (`sitemap_id`, `sitemap_url`, `final_url`, `kind`, `parent_sitemap_id`, `depth`, `found_via`, `status_code`, `error`, `entries`, `invalid_entries`, `size_bytes`): one row per processed sitemap file. `sitemap_url` is the requested address, `final_url` the address after redirects (equal without a redirect, `NULL` in rows written by an older version), `status_code` belongs to `final_url`. `kind` is `urlset`, `index` or `invalid`; a missing file is `invalid` with its status code. A child listed by two index files appears once, under the first. The raw sitemap content is not stored.
 - `q_sitemap_urls` adds `sitemap_id` (refers to `q_sitemaps`), `loc_raw` (the `<loc>` value as written in the file, trimmed), `changefreq` (lower case) and `priority`.
 - robots.txt content is untrusted content from other websites. `q_robots_files` is excluded from the schema offered to the AI query, like `q_page_html`; `q_sitemaps` is not.
+
+### Trap evidence, external checks and resource limits (CRAWL-152, 153, 156, 157)
+
+From schema 11 there is one more view and the manifest has six more keys; `read_api_version` and `manifest_version` stay 1. The crawler does not apply these limits yet: the configuration keys exist, are off by default and have no effect, and the evidence view stays empty.
+
+- `q_trap_evidence` (`signal`, `pattern`, `braked`, `admitted`, `rejected`, `detail`, `examples`, `first_seen_at`): one row per signal and pattern. `signal` is `cap` (pattern cap), `repeat`, `depth`, `params`, `content` or `level` (trap guard); `braked` is 0 only for `level`. `detail` is a JSON object, `examples` a JSON list of up to five addresses.
+- `rejected` is computed from the file: it counts URLs linked to the evidence (URL flag `trap_evidence` with the evidence ID) that are still `discovered` with reason `pattern_cap` or `trap_guard`. A URL that is crawled later drops out. Evidence is written in the same transaction as the URLs it refers to.
+- `external_urls_checked`, `external_urls_skipped`, `skipped_images`, `skipped_css`, `skipped_javascript` and `skipped_media` are written and cleared together with the rejection counters above and are NULL in the same cases. They never set `restricted`. `external_urls_checked` counts external URLs with an attempted request; URLs blocked by robots.txt and requests for robots.txt or sitemap files do not count.
+- URLs on the crawled host outside the start folder are stored as internal. They are not yet included in `external_urls_checked`.
+- Patterns and examples contain addresses from other websites. `q_trap_evidence` is excluded from the schema offered to the AI query, like `q_page_html`.
 
 [read_api_smoke.py](../../../../scripts/ci/read_api_smoke.py) shows a reader that checks the frame header without a zstd library and decompresses with `compression.zstd` (Python 3.14) or the `zstandard` package.
 
