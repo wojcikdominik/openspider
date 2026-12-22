@@ -174,8 +174,8 @@ fn dot32(a: &[f32], b: &[f32]) -> f32 {
         .map(|(x, y)| x * y)
         .sum();
     for (x, y) in a.zip(b) {
-        for i in 0..16 {
-            lanes[i] += x[i] * y[i];
+        for ((lane, x), y) in lanes.iter_mut().zip(x).zip(y) {
+            *lane += x * y;
         }
     }
     lanes.iter().sum::<f32>() + rest
