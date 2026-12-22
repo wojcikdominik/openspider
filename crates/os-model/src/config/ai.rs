@@ -16,6 +16,8 @@ pub struct AiConfig {
     pub suggestions: SuggestionConfig,
     pub policy: AiPolicy,
     pub budget: BudgetLimits,
+    /// Bilder für KI-Läufe (08 AI-026).
+    pub images: super::AiImagesConfig,
     /// Automatische Ausführung der aktiven Fragen während des Crawls (08 AI-039, Nutzerentscheidung E-6 a; M4-D05):
     /// Standard an – wirkt, sobald Fragen aktiv sind; aus = erst „KI-Analyse starten“.
     pub auto_run: DefaultOn,

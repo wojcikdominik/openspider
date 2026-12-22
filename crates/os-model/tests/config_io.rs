@@ -623,6 +623,7 @@ fn random_config(
                 rich_results_validation: b!(),
                 case_sensitive: b!(),
             },
+            ..Default::default()
         },
         content: ContentConfig {
             area: ContentAreaConfig {

@@ -28,7 +28,7 @@ INSERT INTO ai_redirect_map(source_address,target_address,status) VALUES('https:
 INSERT INTO ai_link_suggestions(source_url_id,target_url_id,anchor,status) VALUES(1,1,'example','Success');
 INSERT INTO ai_queries(name,question,sql,created_at,status) VALUES('Titles','Find titles','SELECT title_1 FROM q_urls','2026-11-09','Success');
 INSERT INTO ai_prompt_results VALUES(1,'prompt','1.0.0','{"ok":true}','Success','mock',1);
-INSERT INTO ai_embeddings VALUES(1,'embedding','1.0.0','mock','mock',2,'hash',X'0000803F00000000');
+INSERT INTO ai_embeddings(url_id,prompt_id,prompt_version,provider,model,dimensions,input_hash,vector) VALUES(1,'embedding','1.0.0','mock','mock',2,'hash',X'0000803F00000000');
 "#).unwrap();
     for table in [
         "ai_runs",
@@ -103,8 +103,8 @@ INSERT INTO ai_embeddings VALUES(1,'embedding','1.0.0','mock','mock',2,'hash',X'
         "https://ai.test/"
     );
     // S2 (06 OUT-276), S1d (06 OUT-275), S3 (01 CRAWL-154), S2b (06 OUT-277), S45-0 (01 CRAWL-153): die Migration läuft bis zum
-    // aktuellen Schema (11), die KI-Tabellen aus Schema 6 bleiben.
-    assert_eq!(crate::schema::user_version(&db).unwrap(), 11);
+    // aktuellen Schema (12, M4-R0a), die KI-Tabellen aus Schema 6 bleiben.
+    assert_eq!(crate::schema::user_version(&db).unwrap(), 12);
 }
 
 // spec: AI-013
@@ -133,8 +133,8 @@ fn v5_file_fixture_gets_byte_identical_backup_and_survives_reopen() {
     {
         let file = crate::CrawlFile::open(&path, crate::OpenMode::ReadWrite).unwrap();
         // S2 (06 OUT-276), S1d (06 OUT-275), S3 (01 CRAWL-154), S2b (06 OUT-277), S45-0 (01 CRAWL-153): Öffnen migriert bis zum
-        // aktuellen Schema 11.
-        assert_eq!(crate::schema::user_version(file.conn()).unwrap(), 11);
+        // aktuellen Schema 12 (M4-R0a).
+        assert_eq!(crate::schema::user_version(file.conn()).unwrap(), 12);
         file.conn()
             .execute(
                 "INSERT INTO api_budget(area,limit_microusd) VALUES('',10000)",
