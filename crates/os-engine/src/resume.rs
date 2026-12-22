@@ -322,6 +322,8 @@ pub(crate) fn restore(
     let own_checks = crate::external_checks::load(file, cfg, mode)?;
     // Auch für URLs, die ohne laufende Engine hinzukommen (CRAWL-131); der Lauf setzt denselben Wert.
     core.folder_policy = own_checks.folder.clone().map(|folder| (folder, true));
+    core.external_budget =
+        crate::budget::ExternalBudget::restore(file, &cfg.limits, &own_checks.ids)?;
 
     if load_queue {
         core.frontier

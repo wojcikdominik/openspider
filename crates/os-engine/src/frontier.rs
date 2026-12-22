@@ -354,6 +354,8 @@ pub struct Core {
     /// zählen nicht als gefundene URLs (UI-061, CRAWL-130; gleiche Definition wie
     /// `os_store::counters::encountered`). Eine Kennung je Host bzw. Sitemap-Datei.
     pub auxiliary: std::collections::HashSet<UrlId>,
+    /// Budget der externen Prüfungen (CRAWL-156).
+    pub(crate) external_budget: crate::budget::ExternalBudget,
     /// Ersatz für die Einhängestelle in Unit-Tests: Sie nimmt sonst immer an.
     #[cfg(test)]
     pub(crate) intake_stub: Option<fn(&Cand<'_>) -> Option<IntakeReject>>,
@@ -433,6 +435,7 @@ impl Core {
             sitemap_hreflang_next: HashMap::new(),
             list_mode: false,
             auxiliary: std::collections::HashSet::new(),
+            external_budget: Default::default(),
             #[cfg(test)]
             intake_stub: None,
         }
@@ -651,8 +654,8 @@ impl Core {
     /// sicher ein, ein Zähler darf also hier steigen. Neue Belege gehören in `batch` (dieselbe Transaktion wie die URL);
     /// die Verknüpfung der abgewiesenen URL mit ihrem Beleg schreibt der Aufrufer.
     ///
-    /// In diesem Stand nimmt sie immer an. S4a/S4b (Wächter, dann Deckel) und S5a/S5b (Budget, Ressourcengrenze) setzen
-    /// hier an.
+    /// Reihenfolge: erst alle Grenzen prüfen, dann erst Plätze vergeben – sonst belegt eine URL einen Platz, die eine
+    /// spätere Grenze abweist.
     fn intake(
         &mut self,
         c: &Cand<'_>,
@@ -664,6 +667,10 @@ impl Core {
         if let Some(stub) = self.intake_stub {
             return stub(c);
         }
+        if let Some(reject) = self.external_budget.check(c) {
+            return Some(reject);
+        }
+        self.external_budget.take(c);
         None
     }
 
@@ -834,7 +841,12 @@ impl Core {
                     rules,
                     batch,
                 );
-                if let Some(r) = &reject {
+                // Eine schon am Budget übersprungene URL behält ihre Zeile, so oft sie auch gefunden wird.
+                let written = reject.as_ref().filter(|r| {
+                    r.reason != NotCrawledReason::ExternalBudget
+                        || self.external_budget.first_skip(id)
+                });
+                if let Some(r) = written {
                     // Der neue Grund ersetzt einen früheren (Klärung 7 zu S4/S5).
                     batch.url_updates.push(UrlUpdate::State {
                         id,
@@ -944,6 +956,9 @@ impl Core {
             not_crawled_reason: adm.reason,
         });
         if let Some(r) = &rejected {
+            if r.reason == NotCrawledReason::ExternalBudget {
+                self.external_budget.first_skip(id);
+            }
             push_reject(c, id, r, batch);
         }
         if adm.enqueue {
