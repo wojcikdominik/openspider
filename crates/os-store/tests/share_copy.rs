@@ -545,6 +545,7 @@ fn only_marks_of_the_positive_list_reach_the_copy() {
         let expected = [
             "cf-generator-",
             "cf-scope.",
+            "cf-limits.",
             "cf-user_agent.",
             "cf-rendering.viewport.",
         ]
