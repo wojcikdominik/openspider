@@ -133,6 +133,53 @@ max_redirects = 10
 max_page_kb = 51200
 max_url_length = 10000
 max_links_per_url = 10000
+max_urls_per_pattern = 0
+pattern_rules = []
+pattern_id_min_length = 20
+pattern_exempt_sitemap_urls = false
+pattern_counter_names = [
+    "page",
+    "seite",
+    "offset",
+    "start",
+    "date",
+    "datum",
+    "day",
+    "month",
+    "monat",
+    "year",
+    "jahr",
+    "week",
+    "woche",
+    "calendar",
+    "kalender",
+]
+max_external_urls = 0
+max_external_urls_per_host = 0
+external_body_kb = 0
+max_image_urls = 0
+max_css_urls = 0
+max_javascript_urls = 0
+max_media_urls = 0
+
+[trap_guard]
+enabled = false
+signals = [
+    "repeat",
+    "depth",
+    "params",
+    "content",
+    "level",
+]
+evidence_pages = 3
+max_path_segments = 10
+param_sets = 10
+param_extra_urls = 50
+content_min_pages = 20
+content_share = 80
+level_factor = 8.0
+level_min_urls = 1000
+level_share = 80
 
 [speed]
 threads = 5

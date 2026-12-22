@@ -275,7 +275,7 @@ async fn the_manifest_user_agent_is_the_one_the_testsite_logged_for_the_start_ur
 /// Textausgabe aller `q_`-Sichten; flüchtige Werte (Zeiten, Hash, Versionen, Konfigurationstext) sind maskiert.
 fn dump_views(file: &CrawlFile) -> String {
     let conn = file.conn();
-    let views: [(&str, &str, &[&str]); 9] = [
+    let views: [(&str, &str, &[&str]); 10] = [
         ("q_manifest", "ORDER BY key", &[]),
         ("q_config", "", &[]),
         (
@@ -307,6 +307,12 @@ fn dump_views(file: &CrawlFile) -> String {
             "q_sitemap_urls (alle Spalten)",
             "ORDER BY sitemap_url, address",
             &["url_id", "sitemap_id"],
+        ),
+        // spec: CRAWL-153
+        (
+            "q_trap_evidence",
+            "ORDER BY signal, pattern",
+            &["first_seen_at"],
         ),
     ];
     let mut out = String::new();
@@ -351,6 +357,10 @@ fn dump_views(file: &CrawlFile) -> String {
                     // CRAWL-154: die Zähler prüfen eigene Tests; das Golden hält nur fest, ob ein Wert gesetzt ist.
                     key if os_store::restrictions::KEYS.contains(&key) && row[1] != "NULL" => {
                         row[1] = "<CRAWL-154>".into()
+                    }
+                    // CRAWL-156/157: ebenso.
+                    key if os_store::restrictions::SKIP_KEYS.contains(&key) && row[1] != "NULL" => {
+                        row[1] = "<CRAWL-156>".into()
                     }
                     _ => {}
                 }
