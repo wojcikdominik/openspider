@@ -18,7 +18,10 @@ fn skips(fx: &FixtureCrawl) -> Vec<Option<String>> {
     SKIP_KEYS.iter().map(|k| m[*k].clone()).collect()
 }
 
-fn urls(fx: &FixtureCrawl) -> Vec<(String, String, Option<String>, Option<i64>, i64)> {
+/// URL, Zustand, Grund, Statuscode, in den Tabellen.
+type UrlRow = (String, String, Option<String>, Option<i64>, i64);
+
+fn urls(fx: &FixtureCrawl) -> Vec<UrlRow> {
     fx.file
         .conn()
         .prepare(

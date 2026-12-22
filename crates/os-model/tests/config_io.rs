@@ -502,6 +502,7 @@ fn random_config(
             max_urls_per_subdomain: opt!(g!()),
             max_url_length: n!(),
             max_links_per_url: n!(),
+            ..Default::default()
         },
         speed: SpeedConfig {
             threads: n!(),
