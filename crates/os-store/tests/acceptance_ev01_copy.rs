@@ -1429,21 +1429,29 @@ fn fill_config(
     path: &str,
     skipped: &mut Vec<String>,
 ) {
-    let pointer = format!("/{}", path.replace('.', "/"));
-    let mut attempt = value.clone();
-    let (parent, key) = pointer.rsplit_once('/').unwrap();
-    attempt.pointer_mut(parent).unwrap()[key] = sample(root, node, path, 0);
-    let usable = serde_json::from_value::<CrawlConfig>(attempt.clone())
-        .ok()
-        .and_then(|c| c.to_toml_string().ok())
-        .is_some_and(|t| CrawlConfig::from_toml_str(&t).is_ok());
-    if usable {
-        *value = attempt;
-        return;
-    }
     let mut node = node;
     while let Some(reference) = node.get("$ref").and_then(|r| r.as_str()) {
         node = root.pointer(reference.trim_start_matches('#')).unwrap();
+    }
+    let mut fillings = vec![sample(root, node, path, 0)];
+    if node.get("additionalProperties").is_some() {
+        // Zuordnung mit verknüpften Werten (z. B. Schwellwerte): Der Schlüssel mit leerem Inhalt genügt.
+        let key = marker("cfg", &format!("{path}.schluessel"));
+        fillings.push(serde_json::json!({ key: {} }));
+    }
+    let pointer = format!("/{}", path.replace('.', "/"));
+    let (parent, key) = pointer.rsplit_once('/').unwrap();
+    for filling in fillings {
+        let mut attempt = value.clone();
+        attempt.pointer_mut(parent).unwrap()[key] = filling;
+        let usable = serde_json::from_value::<CrawlConfig>(attempt.clone())
+            .ok()
+            .and_then(|c| c.to_toml_string().ok())
+            .is_some_and(|t| CrawlConfig::from_toml_str(&t).is_ok());
+        if usable {
+            *value = attempt;
+            return;
+        }
     }
     match node.get("properties").and_then(|p| p.as_object()) {
         Some(properties) => {
