@@ -42,9 +42,9 @@ fn new<'a>(url_id: i64, input_hash: &'a str, vector: &'a [f32]) -> NewEmbedding<
 
 type Stored = (i64, String, String, u32, String, Vec<f32>);
 
-fn read(file: &CrawlFile, prompt: &str) -> Vec<Stored> {
+fn read(file: &CrawlFile, set: &EmbeddingSource) -> Vec<Stored> {
     let mut rows = Vec::new();
-    embeddings::for_each(file.conn(), prompt, |r| {
+    embeddings::for_each(file.conn(), set, |r| {
         let mut vector = Vec::new();
         assert!(embeddings::decode_into(r.vector, r.dimensions, &mut vector));
         rows.push((
@@ -83,7 +83,7 @@ fn vectors_are_stored_as_little_endian_f32_and_read_bit_identical() {
         .unwrap();
     assert_eq!(blob[..4], [0, 0, 0x80, 0x3f]);
     assert_eq!(blob.len(), 12);
-    let rows = read(&file, "satz");
+    let rows = read(&file, &set);
     assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(
         rows[0].5.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
@@ -99,7 +99,7 @@ fn a_new_vector_replaces_the_old_one_of_the_same_state() {
     let set = source("satz", "1", "modell", 2);
     embeddings::put(file.conn(), &set, &[new(1, "alt", &[1.0, 0.0])]).unwrap();
     embeddings::put(file.conn(), &set, &[new(1, "neu", &[0.0, 1.0])]).unwrap();
-    let rows = read(&file, "satz");
+    let rows = read(&file, &set);
     assert_eq!(rows.len(), 1);
     assert_eq!(
         (rows[0].4.as_str(), &rows[0].5[..]),
@@ -143,17 +143,56 @@ fn sets_and_states_are_kept_apart() {
         .into_iter()
         .map(|s| (s.source, s.vectors))
         .collect();
-    assert_eq!(sets, [(a1, 2), (a2, 1), (b, 1)]);
-    let states: Vec<_> = read(&file, "a").into_iter().map(|r| (r.0, r.1)).collect();
+    assert_eq!(sets, [(a1.clone(), 2), (a2, 1), (b, 1)]);
+    let states: Vec<_> = read(&file, &a1).into_iter().map(|r| (r.0, r.1)).collect();
     assert_eq!(states, [(1, "1".into()), (1, "2".into()), (2, "1".into())]);
     // Vorzeitiges Ende auf Wunsch des Besuchers
     let mut seen = 0;
-    embeddings::for_each(file.conn(), "a", |_| {
+    embeddings::for_each(file.conn(), &a1, |_| {
         seen += 1;
         false
     })
     .unwrap();
     assert_eq!(seen, 1);
+}
+
+// spec: INTEG-180
+// spec: INTEG-188
+#[test]
+fn another_provider_model_or_dimension_keeps_the_earlier_vectors() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = crawl(dir.path(), 2);
+    let first = source("satz", "1", "modell-a", 2);
+    let model = source("satz", "1", "modell-b", 2);
+    let dimension = source("satz", "1", "modell-a", 1);
+    let mut provider = first.clone();
+    provider.provider = "gemini".into();
+    embeddings::put(
+        file.conn(),
+        &first,
+        &[new(1, "h1", &[1.0, 0.0]), new(2, "h2", &[0.0, 1.0])],
+    )
+    .unwrap();
+    let before = read(&file, &first);
+    for set in [&model, &dimension, &provider] {
+        // Für den neuen Satz spart der frühere keine Anfrage.
+        assert!(embeddings::input_hashes(file.conn(), set)
+            .unwrap()
+            .is_empty());
+        let vector = vec![0.5; set.dimensions as usize];
+        embeddings::put(file.conn(), set, &[new(1, "h1", &vector)]).unwrap();
+        assert_eq!(read(&file, set).len(), 1);
+    }
+    // Zurück zum ersten Satz: alle Vektoren und Hashes sind noch da.
+    assert_eq!(read(&file, &first), before);
+    assert_eq!(
+        embeddings::input_hashes(file.conn(), &first).unwrap().len(),
+        2
+    );
+    assert_eq!(embeddings::sets(file.conn()).unwrap().len(), 4);
+    let others = |set| embeddings::urls_in_other_sets(file.conn(), set).unwrap();
+    assert_eq!(others(&first).into_iter().collect::<Vec<_>>(), [1]);
+    assert_eq!(others(&model).into_iter().collect::<Vec<_>>(), [1, 2]);
 }
 
 // spec: INTEG-180
@@ -186,7 +225,7 @@ fn invalid_vectors_are_rejected_and_nothing_of_the_batch_is_stored() {
         .unwrap();
     let rows = [new(1, "h", &[1.0, 0.0]), new(99, "h", &[1.0, 0.0])];
     assert!(embeddings::put(file.conn(), &set, &rows).is_err());
-    assert!(read(&file, "satz").is_empty());
+    assert!(read(&file, &set).is_empty());
 }
 
 // spec: INTEG-180

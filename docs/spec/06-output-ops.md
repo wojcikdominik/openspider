@@ -2902,10 +2902,6 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   - [ ] Der Beispielleser `scripts/ci/read_api_smoke.py` liest beide Sichten; das Golden aus OUT-234 ist ergänzt, bestehende Zeilen sind unverändert.
 - **Testfixture:** `out-basic-site`; Sitemap-Fixture mit Index, Weiterleitung und fehlendem Kind; Hosts mit den vier robots.txt-Fällen.
 - **Offen:** Wird eine Kind-Sitemap von zwei Indexdateien genannt, steht sie nur unter der ersten. Ob ein Leser beide Verweise braucht, klärt die Cloud-Seite.
-
----
-
-## 14 Benachrichtigungen & Automatisierungs-Schnittstellen
 - **Nachtrag 22.12.2026 (Festlegungen des Orchestrators, Lücken aus der Abnahme):** Die Sichten geben wieder, was der Crawl gespeichert hat; sie ändern am Einlesen nichts.
   - **`changefreq`:** Text in Kleinschreibung, ohne Leerraum am Rand (`Weekly` → `weekly`), auch bei unbekannten Werten; fehlt die Angabe, `NULL`.
   - **`priority`:** `REAL`; nicht lesbare Angaben (`hoch`, `0,5`, `NaN`) sind `NULL`. Der Wertebereich wird nicht geprüft.
@@ -2915,6 +2911,11 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   - **`found_via`:** `start`, `list`, `config`, `robots`. Kinder eines Index tragen den Wert des Index.
   - **Mehr als fünf Weiterleitungen:** Abbruch; `final_url` ist die letzte angefragte Adresse, `status_code` deren 3xx-Status, `entries` ist 0.
   - **Doppelte Adresse in einer Datei:** eine Zeile je URL und Sitemap-Datei, nicht je Eintrag; das präzisiert OUT-234.
+  - **`kind`:** `urlset`, `index`, `invalid` (nicht lesbar oder keine 2xx-Antwort). „sitemapindex“ in TECH-210 meint das XML-Element, nicht den gespeicherten Wert.
+
+---
+
+## 14 Benachrichtigungen & Automatisierungs-Schnittstellen
 
 ### OUT-280 E-Mail-Konten
 - **Priorität:** P1

@@ -44,6 +44,25 @@ pub enum UsageReport {
     NoResponse,
 }
 
+impl UsageReport {
+    /// Angaben einer erhaltenen Antwort: Nennt der Anbieter weder Eingabe- noch Ausgabe-Tokens, gilt die Antwort als
+    /// „ohne `usage`“ (AI-014: Kosten aus der Schätzung). Die Adapter liefern in dem Fall ein leeres [`Usage`].
+    pub fn of_reply(
+        usage: &Usage,
+        estimated_input_tokens: u64,
+        estimated_output_tokens: u64,
+    ) -> Self {
+        if usage.input_tokens.is_none() && usage.output_tokens.is_none() {
+            Self::Missing {
+                estimated_input_tokens,
+                estimated_output_tokens,
+            }
+        } else {
+            Self::Reported(usage.clone())
+        }
+    }
+}
+
 /// Ergebnis eines Requests nach allen Wiederholungen (eine Zeile mit `Retries = n`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestOutcome {
@@ -82,6 +101,16 @@ impl RequestOutcome {
             estimated_input_tokens: None,
         }
     }
+    /// Meldet der Anbieter Ist-Kosten, aber keine Tokenzahlen (OpenRouter `usage.cost`, AI-005), hatte die Antwort
+    /// `usage`: Es gelten die gemeldeten Kosten, nicht die Schätzung.
+    pub fn with_reported_cost(mut self, reported: Option<ReportedCost>) -> Self {
+        let usable = reported.is_some_and(|r| r.usable().is_some());
+        if usable && matches!(self.usage, UsageReport::Missing { .. }) {
+            self.usage = UsageReport::Reported(Usage::default());
+        }
+        self
+    }
+
     /// Mit der Schätzung, die der Reservierung zugrunde lag (Spalte `estimated_input_tokens`).
     pub fn with_estimate(mut self, estimated_input_tokens: u64) -> Self {
         self.estimated_input_tokens = Some(estimated_input_tokens);
@@ -113,7 +142,7 @@ impl RequestOutcome {
     /// Ein Abbruch an der Ausgabegrenze hat eine Antwort mit `usage`; dafür gilt [`RequestOutcome::output_limit`].
     pub fn from_final_error(error: &FinalError, attempts: u32, duration_ms: u64) -> Self {
         Self {
-            status: error.status.clone(),
+            status: error.log_status(),
             usage: UsageReport::NoResponse,
             images: 0,
             batch: false,

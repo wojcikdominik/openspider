@@ -38,7 +38,7 @@ use crate::decide::{self, LinkDecision};
 use crate::diag;
 use crate::error::EngineError;
 use crate::frontier::{
-    Cand, Core, CrawlScope, Purpose, QueueItem, COUNTER_REDIRECT_LIMIT, F_IN_TABLES,
+    Cand, Core, CrawlScope, FoundVia, Purpose, QueueItem, COUNTER_REDIRECT_LIMIT, F_IN_TABLES,
 };
 use crate::progress::ProgressTracker;
 use crate::redirect::{self, RedirectTarget};
@@ -83,6 +83,17 @@ pub(crate) fn page_body_limit(cfg: &CrawlConfig) -> u64 {
     match cfg.limits.max_page_kb {
         0 => u64::MAX,
         kb => kb.saturating_mul(1024),
+    }
+}
+
+/// Body-Grenze eines Abrufs: Von einer externen Prüfung wird nur der Status gebraucht (CRAWL-156,
+/// `limits.external_body_kb`); wird eine externe Seite wegen „immer folgen“ ausgewertet, gilt „Max. Seitengröße“
+/// (Klärung 6). Der kleinere der beiden Werte gewinnt.
+fn body_limit(cfg: &CrawlConfig, purpose: Purpose) -> u64 {
+    let page = page_body_limit(cfg);
+    match cfg.limits.external_body_kb {
+        kb if kb != 0 && purpose == Purpose::External => page.min(kb.saturating_mul(1024)),
+        _ => page,
     }
 }
 
@@ -257,10 +268,10 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
             url: url.clone(),
             purpose: item.purpose.fetch_purpose(),
             cookies,
-            max_body_bytes: page_body_limit(cfg),
+            max_body_bytes: body_limit(cfg, item.purpose),
             attempt: item.attempt,
             body_limit: os_fetch::BodyLimit {
-                max_decoded_bytes: page_body_limit(cfg),
+                max_decoded_bytes: body_limit(cfg, item.purpose),
                 abort_media_after: Some(64 * 1024),
             },
         })
@@ -1674,6 +1685,8 @@ async fn assemble<F: Fetch>(
                 norm,
                 internal: *internal,
                 kind: DiscoveryKind::Link,
+                via: FoundVia::Link,
+                resource: os_model::ResourceKind::of_link(lt),
                 store: d.store
                     && !r.captured_only
                     && !hreflang_only
@@ -1783,6 +1796,11 @@ async fn assemble<F: Fetch>(
                         norm,
                         internal,
                         kind: DiscoveryKind::Redirect,
+                        via: FoundVia::Redirect {
+                            kind: r.kind,
+                            from_resource: item.purpose == Purpose::Resource,
+                        },
+                        resource: None,
                         store: store && !limit_hit,
                         crawl,
                         reason,

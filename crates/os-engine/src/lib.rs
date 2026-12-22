@@ -10,16 +10,19 @@
 
 pub mod ai_input;
 pub mod ai_queue;
+pub(crate) mod budget;
 pub mod config_check;
 pub mod crawl;
 pub mod decide;
 pub mod diag;
 pub mod disk_guard;
 pub mod error;
+pub(crate) mod external_checks;
 pub mod frontier;
 pub mod lifecycle;
 pub mod list_input;
 pub mod memory;
+pub(crate) mod pattern_guard;
 pub mod progress;
 pub mod queue;
 pub(crate) mod queue_disk;
