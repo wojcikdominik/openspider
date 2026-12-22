@@ -1,3 +1,19 @@
+# Testdateien, die in einem Sammelprogramm (tests/*_buendel_*/main.rs) laufen statt als eigenes Programm; geschrieben
+# von scripts/ci/testbuendel.py --write. Neue Testdateien brauchen hier keinen Eintrag und laufen von selbst.
+test = [
+  { name = "api_framework", test = false },
+  { name = "drive_support", test = false },
+  { name = "drive_transport", test = false },
+  { name = "ga4_api", test = false },
+  { name = "gsc_inspection", test = false },
+  { name = "gsc_search_analytics", test = false },
+  { name = "linkmetrics_providers", test = false },
+  { name = "psi_local_indep", test = false },
+  { name = "psi_parse", test = false },
+  { name = "psi_remote", test = false },
+  { name = "psi_settings", test = false },
+]
+
 [package]
 name = "os-integrations"
 description = "OpenSpider: GSC, GA4, PSI, Link-Metriken, KI-Anbieter, OAuth"
