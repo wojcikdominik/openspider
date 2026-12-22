@@ -132,6 +132,22 @@ impl Reporter {
         }
     }
 
+    /// Ein Schritt nach dem Crawl ist gescheitert, ohne den Lauf scheitern zu lassen (CLOUD-015): als Fehler gemeldet, auch mit
+    /// `--quiet`, und als Warnung gezählt (für `--strict` und die Laufhistorie).
+    pub fn failed_step(&self, msg: impl AsRef<str>) {
+        self.error(&msg);
+        self.warnings.fetch_add(1, Ordering::SeqCst);
+        let mut kept = self.kept_warnings.lock().unwrap_or_else(|p| p.into_inner());
+        if kept.len() < MAX_KEPT {
+            kept.push(msg.as_ref().to_string());
+        }
+    }
+
+    /// Setzt das Feld `evnxt` der folgenden JSON-Zeilen (Phasen `send`, `notify`, `done`; CLOUD-015).
+    pub fn evnxt(&self, value: serde_json::Value) {
+        self.snapshot.lock().unwrap_or_else(|p| p.into_inner())["evnxt"] = value;
+    }
+
     /// Fehlermeldung (Export fehlgeschlagen o. Ä.); zählt nicht als Warnung.
     pub fn error(&self, msg: impl AsRef<str>) {
         write_stderr(&format!("Fehler: {}", msg.as_ref()));
@@ -145,7 +161,7 @@ impl Reporter {
         self.warnings.load(Ordering::SeqCst)
     }
 
-    /// Beginn einer Phase (`validate`, `crawl`, `analysis`, `export`, `notify`, `done`), nur mit
+    /// Beginn einer Phase (`validate`, `crawl`, `analysis`, `export`, `send`, `notify`, `done`), nur mit
     /// `--json-progress`.
     pub fn phase(&self, name: &str) {
         if self.json && !self.quiet {

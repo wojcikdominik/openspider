@@ -936,16 +936,13 @@ impl Fixture {
                     "uploads_allowed": w.uploads_allowed,
                 });
                 if let Some(q) = &w.quota {
-                    site["quota"] = json!({"used": q.used, "limit": q.limit, "unit": q.unit});
-                    if let Some(at) = &q.renews_at {
-                        site["quota"]["renews_at"] = json!(at);
-                    }
+                    site["quota"] = quota_json(q);
                 }
                 site
             })
             .collect();
         json!({
-            "account": {"id": self.id_json(&a.id), "name": a.name, "neues_feld": true},
+            "account": {"id": self.id_json(&a.id), "name": a.name},
             "scopes": a.scopes,
             "websites": websites,
             "uploads": {
@@ -956,10 +953,13 @@ impl Fixture {
         })
     }
 
-    /// Zustandsantwort, gleich für F2 bis F6; nicht zutreffende Felder sind `null`.
+    /// Zustandsantwort, gleich für F2 bis F6; nicht zutreffende Felder sind `null`. Wie beim Dienst stehen bestätigte
+    /// Teile, nächster Teil und Verfall nur bis zum Abschluss darin.
     fn status_json(&self, i: usize) -> Value {
         let u = &self.uploads[i];
-        let next = (u.state == "announced")
+        let open = u.state == "announced";
+        let confirmed: Vec<_> = u.parts.keys().filter(|_| open).collect();
+        let next = open
             .then(|| (1..=u.total_parts()).find(|n| !u.parts.contains_key(n)))
             .flatten();
         json!({
@@ -968,9 +968,9 @@ impl Fixture {
             "state": u.state,
             "part_bytes": u.part_bytes,
             "parts": u.total_parts(),
-            "confirmed_parts": u.parts.keys().collect::<Vec<_>>(),
+            "confirmed_parts": confirmed,
             "next_part": next,
-            "expires_at": EXPIRES_AT,
+            "expires_at": open.then_some(EXPIRES_AT),
             "reason": u.reason,
             "message": u.message,
             "report_url": u.report_url.as_ref().filter(|_| u.state == "ready"),
@@ -993,13 +993,13 @@ impl Fixture {
         headers: &HeaderMap,
         body: &Bytes,
     ) -> Reply {
-        let invalid = |field: &str, text: &str| {
-            error(
-                422,
-                "validation_failed",
-                "Eingabe ungültig",
-                json!({ (field): text }),
-            )
+        // Wie beim Dienst: je Feld eine Liste von Texten.
+        let invalid = |names: &[&str], text: &str| {
+            let fields: serde_json::Map<_, _> = names
+                .iter()
+                .map(|name| (name.to_string(), json!([text])))
+                .collect();
+            error(422, "validation_failed", "Eingabe ungültig", fields.into())
         };
         let Some(site) = account.websites.iter().find(|w| w.id == website) else {
             return not_found();
@@ -1009,10 +1009,10 @@ impl Fixture {
             .and_then(|h| h.to_str().ok())
             .filter(|k| is_uuid(k))
         else {
-            return invalid("Idempotency-Key", "UUID erwartet");
+            return invalid(&["Idempotency-Key"], "UUID erwartet");
         };
         let Ok(request) = serde_json::from_slice::<Value>(body) else {
-            return invalid("body", "JSON erwartet");
+            return invalid(&["body"], "JSON erwartet");
         };
         if let Some(i) = self
             .uploads
@@ -1039,8 +1039,9 @@ impl Fixture {
                 json!({}),
             );
         }
-        if let Some(field) = invalid_field(&request) {
-            return invalid(field, "fehlt oder ist ungültig");
+        let wrong = invalid_fields(&request);
+        if !wrong.is_empty() {
+            return invalid(&wrong, "fehlt oder ist ungültig");
         }
         let manifest = &request["manifest"];
         if manifest["format"] != "ospider" || manifest["read_api_version"] != 1 {
@@ -1116,12 +1117,11 @@ impl Fixture {
             || site.quota.as_ref().is_some_and(|q| q.used >= q.limit);
         // Neue Fassung eines gezählten Crawls: auch bei verbrauchtem Kontingent.
         if exhausted && !self.is_counted(&account.id, website, &request) {
-            let renews = site.quota.as_ref().and_then(|q| q.renews_at.clone());
             return error(
                 402,
                 "quota_exhausted",
                 "Das Kontingent ist verbraucht",
-                renews.map_or(json!({}), |at| json!({ "renews_at": at })),
+                site.quota.as_ref().map_or(json!({}), quota_json),
             );
         }
         self.create(&account.id, website, idempotency, request);
@@ -1208,7 +1208,7 @@ impl Fixture {
                 422,
                 "validation_failed",
                 "Teilnummer ungültig",
-                json!({"part": "außerhalb des Bereichs", "expected_bytes": part_bytes}),
+                json!({"part": "range"}),
             );
         }
         let expected = part_bytes.min(total_size - u64::from(n - 1) * part_bytes);
@@ -1217,7 +1217,7 @@ impl Fixture {
                 422,
                 "validation_failed",
                 "Teilgröße ungültig",
-                json!({ "expected_bytes": expected }),
+                json!({"part": "size", "expected_bytes": expected}),
             );
         }
         let sha = sha256_hex([body.as_ref()]);
@@ -1270,7 +1270,7 @@ impl Fixture {
                 409,
                 "parts_missing",
                 "Es fehlen Teile",
-                json!({ "missing": missing }),
+                json!({"missing": missing, "next_part": missing[0]}),
             );
         }
         let sha = sha256_hex(u.parts.values().map(|p| p.as_ref()));
@@ -1345,14 +1345,22 @@ impl Fixture {
                 409,
                 "already_completed",
                 "Der Upload ist schon abgeschlossen",
-                json!({}),
+                json!({"state": u.state}),
             ),
         }
     }
 }
 
-/// Erstes fehlendes oder ungültiges Feld der Anmeldung.
-fn invalid_field(r: &Value) -> Option<&'static str> {
+fn quota_json(q: &MockQuota) -> Value {
+    let mut out = json!({"used": q.used, "limit": q.limit, "unit": q.unit});
+    if let Some(at) = &q.renews_at {
+        out["renews_at"] = json!(at);
+    }
+    out
+}
+
+/// Fehlende oder ungültige Felder der Anmeldung.
+fn invalid_fields(r: &Value) -> Vec<&'static str> {
     let hash = |k: &str| {
         r[k].as_str().is_some_and(|s| {
             s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -1391,8 +1399,9 @@ fn invalid_field(r: &Value) -> Option<&'static str> {
         ("manifest.state", text("state")),
     ]
     .into_iter()
-    .find(|(_, ok)| !ok)
+    .filter(|(_, ok)| !ok)
     .map(|(field, _)| field)
+    .collect()
 }
 
 fn is_uuid(s: &str) -> bool {
