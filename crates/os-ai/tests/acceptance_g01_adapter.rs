@@ -638,7 +638,7 @@ async fn a_redirect_never_carries_the_key_to_another_host() {
     let setup = os_ai::run::ProviderSetup::from_store(
         &os_ai::keys::AiKeyStore::with_env(
             std::sync::Arc::new(os_fetch::MemorySecretStore::default()),
-            std::sync::Arc::new(|_| None),
+            std::sync::Arc::new(|_: &str| None),
         ),
         &os_model::settings::AppSettings::default().ai_app,
     );
