@@ -35,6 +35,8 @@ pub const PART_SHA_HEADER: &str = "X-Part-SHA256";
 
 /// Längste übernommene Meldung des Dienstes in Zeichen.
 const MAX_MESSAGE_CHARS: usize = 300;
+/// Längste angenommene Adresse einer Auswertung in Bytes; eine längere gilt als nicht vorhanden.
+const MAX_REPORT_URL: usize = 2048;
 /// Größte gelesene Antwort.
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 /// Blockgröße beim Senden eines Teils; klein, damit auch eine langsame Leitung regelmäßig Fortschritt meldet.
@@ -511,7 +513,18 @@ impl EvnxtClient {
     fn parse_status(&self, body: Vec<u8>) -> Result<UploadStatus, EvnxtError> {
         let mut status: UploadStatus = parse(body)?;
         status.message = status.message.map(|m| self.plain_text(&m));
+        status.report_url = status.report_url.filter(|u| self.usable_address(u));
         Ok(status)
+    }
+
+    /// Eine Adresse wird nie verändert: Ist sie zu lang, ungültig oder enthält sie den Schlüssel (auch schon maskiert),
+    /// gilt sie als nicht vorhanden. Host und Schema prüft der Ablauf (CLOUD-013).
+    fn usable_address(&self, address: &str) -> bool {
+        address.len() <= MAX_REPORT_URL
+            && !address.contains(|c: char| c.is_control() || c.is_whitespace())
+            && !address.contains(self.key.expose())
+            && !address.contains(&self.key.masked())
+            && Url::parse(address).is_ok()
     }
 
     /// Entfernt den ganzen Schlüssel aus Texten einer Erfolgsantwort (z. B. dem Kontonamen). Teilstücke bleiben stehen:
@@ -541,9 +554,19 @@ impl EvnxtClient {
             .get("upload_id")
             .and_then(Value::as_str)
             .map(|id| id.replace(self.key.expose(), &self.key.masked()));
+        let report_url = fields
+            .get("report_url")
+            .and_then(Value::as_str)
+            .filter(|u| self.usable_address(u))
+            .map(str::to_string);
         map_strings(&mut fields, &|s| self.plain_text(s));
-        if let (Some(map), Some(id)) = (fields.as_object_mut(), reference) {
-            map.insert("upload_id".into(), id.into());
+        if let Some(map) = fields.as_object_mut() {
+            if let Some(id) = reference {
+                map.insert("upload_id".into(), id.into());
+            }
+            if let Some(address) = map.get_mut("report_url") {
+                *address = report_url.into();
+            }
         }
         let text = |name: &str| error.get(name).and_then(Value::as_str).unwrap_or_default();
         ServiceError {
