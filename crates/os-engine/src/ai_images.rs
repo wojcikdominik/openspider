@@ -115,6 +115,11 @@ pub fn load_images(path: &Path, pages: &[PageAiFields]) -> Result<Vec<ImageAiFie
     Ok(out)
 }
 
+/// Wurde der Crawl mit `private_targets = block` begonnen (OUT-275)? Dann braucht der Lader geschützte Abrufer.
+pub fn needs_protection(path: &Path) -> Result<bool, StoreError> {
+    CrawlFile::open(path, OpenMode::ReadOnly)?.started_protected()
+}
+
 /// Bildkontext der passenden Einbindung auf der Seite.
 fn context_of(page: &PageAiFields, url: &str, alt: Option<&str>) -> Option<String> {
     page.images

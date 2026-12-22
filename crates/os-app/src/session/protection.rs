@@ -169,8 +169,7 @@ pub fn image_loader(
         .secrets
         .try_get(os_fetch::net::PROXY_PASSWORD)
         .map_err(|e| failed(e.to_string()))?;
-    let protected = os_store::CrawlFile::open(path, os_store::OpenMode::ReadOnly)
-        .and_then(|f| f.started_protected())
+    let protected = os_engine::ai_images::needs_protection(path)
         .map_err(|e| crate::runtime::error::store_error(&e))?;
     let test = app
         .ext::<TestNetworkSlot>()

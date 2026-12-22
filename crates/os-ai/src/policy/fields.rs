@@ -29,7 +29,8 @@ pub enum InputField {
 }
 
 impl InputField {
-    pub const ALL: [InputField; 15] = [
+    /// Input fields of questions (AI-032); [`InputField::ExternalImage`] exists only in consent.
+    pub const ALL: [InputField; 14] = [
         Self::Url,
         Self::Title,
         Self::MetaDescription,
@@ -44,7 +45,6 @@ impl InputField {
         Self::Image,
         Self::Alt,
         Self::ImageContext,
-        Self::ExternalImage,
     ];
 
     /// Identifier as used in task definitions (`inputs`) and in the consent key.
@@ -69,7 +69,10 @@ impl InputField {
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|f| f.id() == id)
+        Self::ALL
+            .into_iter()
+            .chain([Self::ExternalImage])
+            .find(|f| f.id() == id)
     }
 
     /// English label for the overview, the CSV export and the labelled text block.
