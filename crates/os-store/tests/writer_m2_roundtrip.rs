@@ -686,6 +686,7 @@ fn sitemap_error_and_entry_extras_roundtrip() {
     let sm = SitemapWrite {
         id: SitemapId(1),
         url: "https://site.test/sitemap.xml".into(),
+        final_url: None,
         url_id: None,
         parent: None,
         kind: SitemapKind::Urlset,

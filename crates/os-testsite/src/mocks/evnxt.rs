@@ -235,6 +235,7 @@ struct Fixture {
     max_unpacked_bytes: u64,
     part_bytes: u64,
     slow_part: (usize, Duration),
+    next_id: Option<String>,
 }
 
 /// Der Mock; Kopien teilen den Zustand.
@@ -325,6 +326,7 @@ impl Default for EvnxtMock {
             max_unpacked_bytes: 20_000_000_000,
             part_bytes: 8_000_000,
             slow_part: (64 * 1024, Duration::from_millis(50)),
+            next_id: None,
         })))
     }
 }
@@ -359,6 +361,11 @@ impl EvnxtMock {
     /// Szenario [`Scenario::SlowPart`]: nach je `chunk` gelesenen Bytes Pause von `pause`.
     pub fn set_slow_part(&self, chunk: usize, pause: Duration) {
         self.lock().slow_part = (chunk.max(1), pause);
+    }
+
+    /// Kennung des nächsten angelegten Uploads (präparierte, unzulässige Kennungen).
+    pub fn set_next_upload_id(&self, id: &str) {
+        self.lock().next_id = Some(id.into());
     }
 
     /// Beantwortet die nächste Anfrage an `endpoint` mit diesem Fehler, ohne sie auszuführen.
@@ -412,6 +419,14 @@ impl EvnxtMock {
                 .find(|a| a.id == id)
                 .expect("Mock-Konto"),
         );
+    }
+
+    /// Benennt die Konto-ID um (präparierte, unzulässige Kennungen); die Schlüssel folgen.
+    pub fn edit_account_id(&self, id: &str, new: &str) {
+        self.edit_account(id, |a| a.id = new.into());
+        for account in self.lock().keys.values_mut().filter(|a| *a == id) {
+            *account = new.into();
+        }
     }
 
     /// Stand eines Kontos.
@@ -1081,7 +1096,10 @@ impl Fixture {
         idempotency: &str,
         request: Value,
     ) -> String {
-        let id = format!("upl-{:04}", self.uploads.len() + 1);
+        let id = self
+            .next_id
+            .take()
+            .unwrap_or_else(|| format!("upl-{:04}", self.uploads.len() + 1));
         self.uploads.push(MockUpload {
             id: id.clone(),
             account: account.into(),

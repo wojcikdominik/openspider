@@ -102,9 +102,9 @@ INSERT INTO ai_embeddings VALUES(1,'embedding','1.0.0','mock','mock',2,'hash',X'
             .unwrap(),
         "https://ai.test/"
     );
-    // S2 (06 OUT-276), S1d (06 OUT-275), S3 (01 CRAWL-154): die Migration läuft bis zum aktuellen Schema (9), die
-    // KI-Tabellen aus Schema 6 bleiben.
-    assert_eq!(crate::schema::user_version(&db).unwrap(), 9);
+    // S2 (06 OUT-276), S1d (06 OUT-275), S3 (01 CRAWL-154), S2b (06 OUT-277): die Migration läuft bis zum
+    // aktuellen Schema (10), die KI-Tabellen aus Schema 6 bleiben.
+    assert_eq!(crate::schema::user_version(&db).unwrap(), 10);
 }
 
 // spec: AI-013
@@ -132,8 +132,9 @@ fn v5_file_fixture_gets_byte_identical_backup_and_survives_reopen() {
     let original = std::fs::read(&path).unwrap();
     {
         let file = crate::CrawlFile::open(&path, crate::OpenMode::ReadWrite).unwrap();
-        // S2 (06 OUT-276), S1d (06 OUT-275), S3 (01 CRAWL-154): Öffnen migriert bis zum aktuellen Schema 9.
-        assert_eq!(crate::schema::user_version(file.conn()).unwrap(), 9);
+        // S2 (06 OUT-276), S1d (06 OUT-275), S3 (01 CRAWL-154), S2b (06 OUT-277): Öffnen migriert bis zum
+        // aktuellen Schema 10.
+        assert_eq!(crate::schema::user_version(file.conn()).unwrap(), 10);
         file.conn()
             .execute(
                 "INSERT INTO api_budget(area,limit_microusd) VALUES('',10000)",

@@ -98,7 +98,7 @@ test("Dialog API-Zugriff: ohne Schalter sechs Einträge, mit Schalter zehn (vier
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await setPreview(alpha, true);
   dialog = await openApiAccess(page);
-  await expect(tabs).toHaveCount(10);
+  await expect(tabs).toHaveCount(11);
   await expect(tabs.nth(6)).toHaveText("AIAnthropicNot connected");
   await expect(tabs.nth(9)).toHaveText("AIOllamaNot connected");
   await dialog.getByRole("tab", { name: /OpenRouter/ }).click();

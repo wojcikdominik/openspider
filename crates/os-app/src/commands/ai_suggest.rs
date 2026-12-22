@@ -947,6 +947,10 @@ fn adapter_for<'a>(
             .openrouter
             .as_ref()
             .map(|a| a as &dyn os_ai::provider::AiProvider),
+        ("gemini", _) => set
+            .gemini
+            .as_ref()
+            .map(|a| a as &dyn os_ai::provider::AiProvider),
         ("ollama", _) => set
             .ollama
             .as_ref()
@@ -1232,7 +1236,7 @@ async fn run_element(
         base_url,
         cache: os_ai::cache::CacheOptions::default(),
         schema_overhead_tokens: overhead,
-        workers: env.concurrency.max(1),
+        workers: env.workers(&plan.model.provider),
     };
     engine
         .run(&sg::ElementJob {

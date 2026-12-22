@@ -625,22 +625,94 @@ async fn a_missing_or_shortened_copy_is_a_local_error() {
     assert_eq!(s.mock.count(Endpoint::Part), 0);
 }
 
-// Kennungen des Dienstes gelangen kodiert in den Pfad und treffen nie einen anderen Endpunkt.
+// Eine Kennung, die kein einzelner Pfadabschnitt ist, wird nie gesendet und in keiner Antwort angenommen.
 // spec: CLOUD-012
 #[tokio::test]
 async fn ids_cannot_redirect_a_request_to_another_endpoint() {
     let s = Site::start().await;
     let c = s.client(mock::KEY_GOOD);
-    for id in ["", ".", ".."] {
-        assert_eq!(c.abort(id).await, Err(EvnxtError::InvalidId));
+    let p = s.package("a", 1, 1);
+    let bad = [
+        "",
+        ".",
+        "..",
+        ".\t.",
+        ".\n.",
+        "../account?x=1#y",
+        "%2e%2e",
+        "..\\account",
+    ];
+    for id in bad {
+        let results = [
+            c.status(id).await.map(|_| ()),
+            c.complete(id).await.map(|_| ()),
+            c.abort(id).await.map(|_| ()),
+            send_part(&c, id, &p, 1).await.map(|_| ()),
+            c.announce(id, &IdempotencyKey::new(), &p.request)
+                .await
+                .map(|_| ()),
+        ];
+        for r in results {
+            assert_eq!(r, Err(EvnxtError::InvalidId), "{id:?}");
+        }
     }
     assert!(s.mock.requests().is_empty());
-    let e = c.status("../account?x=1#y").await.unwrap_err();
-    assert_eq!(code(&e), "not_found");
-    assert_eq!(
-        s.mock.requests()[0].path,
-        "/api/v1/crawl-uploads/..%2Faccount%3Fx=1%23y"
-    );
+
+    for (n, id) in bad.into_iter().enumerate() {
+        s.mock.set_next_upload_id(id);
+        let q = s.package(&format!("p{n}"), 1, 10 + n as u64);
+        let r = announce(&c, &q).await;
+        assert_eq!(r, Err(EvnxtError::UnexpectedResponse), "{id:?}");
+        s.mock.expire(id);
+
+        s.mock.fail_next(
+            Endpoint::Announce,
+            409,
+            "already_exists",
+            "Schon da",
+            json!({"upload_id": id, "state": "ready", "report_url": null}),
+        );
+        let EvnxtError::Service(e) = announce(&c, &q).await.unwrap_err() else {
+            panic!()
+        };
+        assert_eq!(e.existing_upload(), None, "{id:?}");
+    }
+
+    // Jede zulässige Kennung bleibt genau ein Pfadabschnitt unter `crawl-uploads`.
+    for id in ["...", ".a", "a;b=c", "a&b", "a:b@c", "\"<>^`{|}"] {
+        let e = c.status(id).await.unwrap_err();
+        assert_eq!(code(&e), "not_found");
+        let path = s.mock.requests().pop().unwrap().path;
+        let rest = path.strip_prefix("/api/v1/crawl-uploads/").unwrap();
+        assert!(!rest.is_empty() && !rest.contains('/'), "{path}");
+    }
+}
+
+// spec: CLOUD-001
+// spec: CLOUD-003
+#[tokio::test]
+async fn a_website_with_an_invalid_id_is_left_out_and_the_account_stays_usable() {
+    let s = Site::start().await;
+    let c = s.client(mock::KEY_GOOD);
+    let all = c.account().await.unwrap();
+    assert_eq!(all.skipped_websites, 0);
+    s.mock.edit_account("acc-good", |a| {
+        a.websites[1].id = ".\t.".into();
+        a.websites[3].id = "a/b".into();
+    });
+    let info = c.account().await.unwrap();
+    assert_eq!(info.skipped_websites, 2);
+    let expected: Vec<_> = [0, 2, 4].map(|i| all.websites[i].clone()).into();
+    assert_eq!(info.websites, expected);
+    assert!(info.can_send());
+    upload(&c, &s.package("a", 1, 1)).await;
+
+    for id in [".\t.", "", "a/b"] {
+        let s = Site::start().await;
+        s.mock.edit_account_id("acc-good", id);
+        let r = s.client(mock::KEY_GOOD).account().await;
+        assert_eq!(r, Err(EvnxtError::UnexpectedResponse), "{id:?}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

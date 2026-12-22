@@ -52,7 +52,7 @@ pub const EU_ENDPOINTS: [(&str, &str); 2] = [
 ];
 
 /// Anbieter des Bereichs in der Reihenfolge der Oberfläche.
-pub const PROVIDERS: [&str; 4] = ["anthropic", "openai", "openrouter", "ollama"];
+pub const PROVIDERS: [&str; 5] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];
 
 /// Bereich der Einstellung „gleichzeitige Anfragen“ im Reiter „Erweitert“ (INTEG-005).
 pub const CONCURRENCY_RANGE: (u16, u16) = (1, 50);
