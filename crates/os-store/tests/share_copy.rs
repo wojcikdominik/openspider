@@ -624,6 +624,74 @@ fn an_own_robots_txt_leaves_no_trace_but_its_row() {
 
 // spec: CLOUD-011
 #[test]
+fn robots_txt_and_headers_of_foreign_hosts_stay_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    // 11: eigene Subdomain; 12: fremder Host im Netz des Nutzers; 13: dessen robots.txt (Hilfsabruf).
+    edit(
+        &path,
+        "INSERT INTO urls (id, url, address, origin, is_internal, in_tables, state, discovered_via, folder_depth, url_length,
+                           content_class, status_code, status)
+         VALUES (11, 'https://blog.site.test/', 'https://blog.site.test/', 'https://blog.site.test', 1, 1, 'done', 'link', 0, 23, 'HTML', 200, 'OK'),
+                (12, 'http://localhost:8900/a', 'http://localhost:8900/a', 'http://localhost:8900', 0, 1, 'done', 'link', 0, 23, 'HTML', 404, 'Not Found'),
+                (13, 'http://localhost:8900/robots.txt', 'http://localhost:8900/robots.txt', 'http://localhost:8900', 0, 0, 'done', 'robots_txt', 0, 32, 'Other', 200, 'OK');
+         INSERT INTO links (id, source_id, target_id, target_raw, link_type, position, anchor, follow)
+         VALUES (11, 1, 12, 'http://localhost:8900/a', 'Hyperlink', 2, 'Extern', 1);
+         INSERT INTO robots_files (origin, robots_url, fetch_status, status_code, attempts, body)
+         VALUES ('https://blog.site.test', 'https://blog.site.test/robots.txt', 'ok', 200, 1, 'mk-intern-robots-km'),
+                ('http://localhost:8900', 'http://localhost:8900/robots.txt', 'ok', 200, 1, 'mk-fremd-robots-km');
+         INSERT INTO http_headers VALUES (11, 'response', 0, 'server', 'mk-intern-header-km'),
+                (12, 'response', 0, 'server', 'mk-fremd-header-km'),
+                (13, 'response', 0, 'server', 'mk-fremd-header-km');",
+    );
+    let foreign = "SELECT value FROM http_headers WHERE url_id IN (12, 13) \
+                   UNION ALL SELECT body FROM robots_files WHERE origin LIKE '%localhost%'";
+    assert_eq!(strings(&Connection::open(&path).unwrap(), foreign).len(), 3);
+    let with_foreign = build(&path, &[]).unwrap().content_sha256;
+
+    let result = built(&path);
+    let conn = result.conn();
+    assert_eq!(strings(&conn, foreign), [""; 0]);
+    assert!(!contains(
+        &std::fs::read(&result.file).unwrap(),
+        b"mk-fremd-"
+    ));
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT body FROM robots_files WHERE origin = 'https://blog.site.test'"
+        ),
+        ["mk-intern-robots-km"]
+    );
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT value FROM q_response_headers WHERE url_id = 11"
+        ),
+        ["mk-intern-header-km"]
+    );
+    // Adresse, Ergebnis und Link bleiben: Daraus meldet evnxt defekte externe Links.
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT address || ' ' || status_code || ' ' || status FROM q_urls WHERE is_internal = 0"
+        ),
+        ["http://localhost:8900/a 404 Not Found"]
+    );
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT target_address FROM q_links WHERE target_url_id = 12"
+        ),
+        ["http://localhost:8900/a"]
+    );
+    // Was nicht mitgeht, ändert auch die Inhaltskennung nicht.
+    edit(&path, "UPDATE robots_files SET body = 'neu' WHERE origin LIKE '%localhost%'; DELETE FROM http_headers WHERE url_id > 11");
+    assert_eq!(build(&path, &[]).unwrap().content_sha256, with_foreign);
+}
+
+// spec: CLOUD-011
+#[test]
 fn a_new_filled_table_is_empty_in_the_copy() {
     let dir = tempfile::tempdir().unwrap();
     let path = crawl(dir.path(), "a.ospider", stored());
@@ -1378,7 +1446,7 @@ fn foreign_missing_and_newer_files_are_errors() {
 
 /// Synthetischer Crawl: `OS_BENCH_PAGES` Seiten (Standard 20 000) mit je 30 Links und rund `OS_BENCH_KB` KB Quelltext
 /// (Standard 100). Schreibt Dauer je Abschnitt und Größen auf stdout. Der Speicherbedarf ist von außen zu messen
-/// (`/usr/bin/time -l`); `OS_BENCH_KEEP` legt die entpackte Kopie ab (für `scripts/ci/read_api_smoke.py`).
+/// (`/usr/bin/time -l`); `OS_BENCH_PACKED` legt die gepackte Kopie ab, `OS_BENCH_KEEP` die entpackte (für `scripts/ci/read_api_smoke.py`).
 // spec: CLOUD-012
 #[test]
 #[ignore = "Benchmark (EV-01): große Datei mit Quelltext (OS_BENCH_PAGES, OS_BENCH_KB, OS_BENCH_DIR)"]
@@ -1499,6 +1567,9 @@ fn bench_copy_of_a_large_crawl() {
     for (i, (phase, at)) in phases.iter().enumerate() {
         let until = phases.get(i + 1).map_or(end, |p| p.1);
         println!("  {phase:?} {:.1} s", (until - *at).as_secs_f64());
+    }
+    if let Some(packed) = std::env::var_os("OS_BENCH_PACKED") {
+        std::fs::copy(&copy.path, packed).unwrap();
     }
     if let Some(keep) = std::env::var_os("OS_BENCH_KEEP") {
         zstd::stream::copy_decode(

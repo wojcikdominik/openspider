@@ -191,10 +191,11 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         }
     }
     tx.execute(
-        &format!(
-            "DELETE FROM http_headers WHERE direction <> 'response' OR lower(name) NOT IN ({})",
-            header_list_sql()
-        ),
+        &format!("DELETE FROM http_headers WHERE {}", foreign_header_sql()),
+        [],
+    )?;
+    tx.execute(
+        &format!("DELETE FROM robots_files WHERE {FOREIGN_ROBOTS_SQL}"),
         [],
     )?;
     for (table, columns) in CLEARED_COLUMNS {
@@ -234,12 +235,19 @@ pub(super) fn table_names(conn: &Connection) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-pub(super) fn header_list_sql() -> String {
-    RESPONSE_HEADERS
-        .iter()
-        .map(|h| format!("'{h}'"))
-        .collect::<Vec<_>>()
-        .join(", ")
+/// Trifft Zeilen von `robots_files`, die nicht mitgehen: Origins ohne interne URL. Prüft ein Crawl externe Links, steht dort
+/// auch die robots.txt fremder Hosts, womöglich von Rechnern im Netz des Nutzers.
+pub(super) const FOREIGN_ROBOTS_SQL: &str =
+    "origin NOT IN (SELECT origin FROM urls WHERE is_internal = 1)";
+
+/// Trifft Zeilen von `http_headers`, die nicht mitgehen: Anfrage-Header, Namen außerhalb der Liste und Header fremder Hosts.
+pub(super) fn foreign_header_sql() -> String {
+    let names: Vec<String> = RESPONSE_HEADERS.iter().map(|h| format!("'{h}'")).collect();
+    format!(
+        "direction <> 'response' OR lower(name) NOT IN ({}) OR url_id NOT IN \
+         (SELECT id FROM urls WHERE origin IN (SELECT origin FROM urls WHERE is_internal = 1))",
+        names.join(", ")
+    )
 }
 
 /// Werte der eigenen Request-Header; bei `Authorization: <Schema> <Token>` auch das Token allein.

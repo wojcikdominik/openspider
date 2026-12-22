@@ -40,8 +40,8 @@ use crate::schema::{self, Migration, MIGRATIONS};
 pub const SCOPE: &str = "evnxt";
 
 /// Version der Bereinigungsregeln; geht in die Inhaltskennung ein (CLOUD-014). Jede Änderung an Positivliste, Header-Liste
-/// oder Konfigurationsregel erhöht sie.
-pub const RULES_VERSION: u32 = 1;
+/// oder Konfigurationsregel erhöht sie. 2: robots.txt und Antwort-Header nur noch von internen Hosts.
+pub const RULES_VERSION: u32 = 2;
 
 /// Seitencache der Arbeitsverbindungen in KiB (negativ = KiB, wie `PRAGMA cache_size`).
 const CACHE_KIB: i64 = -65_536;

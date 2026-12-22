@@ -7,7 +7,8 @@ use rusqlite::Connection;
 
 use super::body::{self, MAX_BODY_BYTES};
 use super::clean::{
-    header_list_sql, meta_allowed, meta_cleared, table_names, Origin, CLEARED_COLUMNS,
+    foreign_header_sql, meta_allowed, meta_cleared, table_names, Origin, CLEARED_COLUMNS,
+    FOREIGN_ROBOTS_SQL,
 };
 use super::needles::{Buffers, Builder, Needles, Tag};
 use super::{quoted, Ctx, Finding, FindingKind, Phase, ShareError, SHARED_TABLES};
@@ -72,10 +73,18 @@ fn structure(conn: &Connection) -> Result<(), ShareError> {
         }
     }
     if exists(&format!(
-        "SELECT 1 FROM http_headers WHERE direction <> 'response' OR lower(name) NOT IN ({})",
-        header_list_sql()
+        "SELECT 1 FROM http_headers WHERE {}",
+        foreign_header_sql()
     ))? {
-        return fail("http_headers", "Header außerhalb der Liste");
+        return fail(
+            "http_headers",
+            "Header außerhalb der Liste oder eines fremden Hosts",
+        );
+    }
+    if exists(&format!(
+        "SELECT 1 FROM robots_files WHERE {FOREIGN_ROBOTS_SQL}"
+    ))? {
+        return fail("robots_files", "robots.txt eines fremden Hosts");
     }
     for (table, columns) in CLEARED_COLUMNS {
         let any: Vec<String> = columns.iter().map(|c| format!("{c} IS NOT NULL")).collect();
@@ -328,6 +337,56 @@ fn search(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Der Nachweis verlässt sich nicht auf die Bereinigung.
+    // spec: CLOUD-011
+    #[test]
+    fn rows_of_foreign_hosts_fail_the_structure_check() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::schema::migrate(&mut conn, 0, crate::schema::MIGRATIONS).unwrap();
+        let table = |conn: &Connection| match structure(conn) {
+            Err(ShareError::Structure { table, .. }) => table,
+            other => panic!("{other:?}"),
+        };
+        for (id, origin, internal) in [
+            (1, "https://site.test", 1),
+            (2, "https://site.test:8443", 0),
+            (3, "http://localhost:8900", 0),
+        ] {
+            conn.execute(
+                "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length) \
+                 VALUES (?1, ?2 || '/', ?2 || '/', ?2, ?3, 'done', 'link', 0, 1)",
+                rusqlite::params![id, origin, internal],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO robots_files (origin, robots_url, fetch_status, attempts) VALUES ('https://site.test', '', 'ok', 1);
+             INSERT INTO http_headers VALUES (1, 'response', 0, 'server', 'x');",
+        )
+        .unwrap();
+        structure(&conn).unwrap();
+        for foreign in [
+            "https://site.test:8443",
+            "http://localhost:8900",
+            "http://site.test",
+        ] {
+            conn.execute(
+                "INSERT INTO robots_files (origin, robots_url, fetch_status, attempts) VALUES (?1, '', 'ok', 1)",
+                [foreign],
+            )
+            .unwrap();
+            assert_eq!(table(&conn), "robots_files", "{foreign}");
+            conn.execute("DELETE FROM robots_files WHERE origin = ?1", [foreign])
+                .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO http_headers VALUES (3, 'response', 0, 'server', 'x')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(table(&conn), "http_headers");
+    }
 
     // spec: CLOUD-011
     #[test]
