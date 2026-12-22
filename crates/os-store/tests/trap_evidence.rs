@@ -535,3 +535,46 @@ fn external_checks_and_skipped_resources_have_their_own_keys_and_do_not_restrict
     s.finish().unwrap();
     assert_eq!(skips(&path)[2].as_deref(), Some("2"));
 }
+
+// spec: CRAWL-156, CRAWL-154, CRAWL-010, OUT-275
+#[test]
+fn checks_on_the_own_host_count_as_external_and_denied_targets_do_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = new_crawl(dir.path(), "c.ospider", StorageProfile::Balanced);
+    let mut s = sink(&path, StorageProfile::Balanced);
+    let mut b = batch_with_urls([
+        (1, true),
+        (2, true),  // eigener Host außerhalb des Startordners, geprüft und abgeschnitten
+        (3, true),  // ebenso, per robots.txt gesperrt
+        (4, false), // vom Zielschutz abgelehnt
+        (5, false), // geprüft
+    ]);
+    for id in [2, 3] {
+        b.url_flags.push((
+            UrlId(id),
+            os_model::ext::FLAG_EXTERNAL_CHECK.to_string(),
+            None,
+        ));
+    }
+    let mut html = page(2, vec![]);
+    html.fetch.content_class = os_model::ContentClass::Html;
+    b.pages = vec![
+        page(1, vec![]),
+        html,
+        without_response(3, NoResponseReason::BlockedByRobots),
+        without_response(4, NoResponseReason::BlockedPrivateTarget),
+        page(5, vec![]),
+    ];
+    b.ext.push(ExtWrite {
+        url: UrlId(2),
+        key: ExtKey::from_static("crawl.truncated"),
+        value: Value::Bool(true),
+    });
+    s.write(b).unwrap();
+    s.write(end_with("Completed")).unwrap();
+    s.finish().unwrap();
+    assert_eq!(skips(&path)[0].as_deref(), Some("2"));
+    let m = manifest(&path);
+    assert_eq!(m["pages_truncated"].as_deref(), Some("0"));
+    assert_eq!(m["restricted"].as_deref(), Some("0"));
+}

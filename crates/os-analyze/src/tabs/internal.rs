@@ -25,6 +25,11 @@ pub(crate) const PCT_OF_TOTAL: &str =
      (SELECT COUNT(*) FROM urls h WHERE h.is_internal = 1 AND h.content_class = 'HTML' AND \
      h.status_code BETWEEN 200 AND 299) END";
 
+/// `Status`. URLs ohne Abruf haben keinen; zwei Gründe stehen trotzdem in der Liste und nennen sich: „Externe Links crawlen“
+/// ist aus („Not Checked“, A-11) oder das Budget der externen Prüfungen war erschöpft (CRAWL-156, Klärung 13 zu S4/S5).
+pub(crate) const STATUS: &str = "COALESCE(u.status, CASE u.not_crawled_reason \
+     WHEN 'external_not_checked' THEN 'Not Checked' WHEN 'external_budget' THEN 'Not Checked (Budget)' END)";
+
 /// `Redirect Type` in der Bezeichnung der Tabs (ONPAGE-018, K-03).
 pub(crate) const REDIRECT_TYPE: &str = "CASE u.redirect_type WHEN 'http' THEN 'HTTP Redirect' \
      WHEN 'hsts_policy' THEN 'HSTS Policy' WHEN 'javascript' THEN 'JavaScript Redirect' \
@@ -126,7 +131,7 @@ pub(crate) fn base_columns() -> Vec<ColumnDef> {
         col("Address", "u.address", ColumnKind::Url, true),
         col("Content", "u.content_type", ColumnKind::Text, true),
         col("Status Code", "u.status_code", ColumnKind::Int, true),
-        col("Status", "u.status", ColumnKind::Text, true),
+        col("Status", STATUS, ColumnKind::Text, true),
         col("Indexability", "u.indexability", ColumnKind::Text, true),
         col(
             "Indexability Status",
