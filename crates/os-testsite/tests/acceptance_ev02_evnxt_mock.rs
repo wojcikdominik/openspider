@@ -188,7 +188,7 @@ async fn f1_has_the_agreed_shape_for_every_account() {
     let a = m.get(KEY_GOOD, "account").await;
     let d = a.data();
     assert_eq!(a.status, 200);
-    assert!(d["account"]["id"].is_string() && d["account"]["name"].is_string());
+    assert!(d["account"]["id"].is_u64() && d["account"]["name"].is_string());
     assert_eq!(d["scopes"], json!(["crawl:read", "crawl:write"]));
     for f in ["max_bytes", "max_unpacked_bytes", "part_bytes"] {
         assert!(d["uploads"][f].is_u64(), "{f}");
@@ -202,7 +202,7 @@ async fn f1_has_the_agreed_shape_for_every_account() {
     let sites = d["websites"].as_array().unwrap();
     assert!(!sites.is_empty());
     for w in sites {
-        assert!(w["id"].is_string() && w["name"].is_string() && w["domain"].is_string());
+        assert!(w["id"].is_u64() && w["name"].is_string() && w["domain"].is_string());
         assert!(w["uploads_allowed"].is_boolean());
         assert_eq!(w["quota"]["unit"], "uploads_per_month");
         assert!(
@@ -284,7 +284,10 @@ async fn announcing_is_idempotent_and_checks_its_input() {
         (&json!("announced"), &json!(3), &json!(3), &json!(1))
     );
     assert_eq!(d["confirmed_parts"], json!([]));
-    assert_eq!(d["website_id"], SITE_EXAMPLE);
+    assert_eq!(
+        d["website_id"].as_u64(),
+        Some(SITE_EXAMPLE.parse::<u64>().unwrap())
+    );
     assert!(d["expires_at"].is_string());
     let again = m.announce(SITE_EXAMPLE, &uuid(1), &r).await;
     assert_eq!((again.status, again.data()), (201, &d));
