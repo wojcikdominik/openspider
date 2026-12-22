@@ -78,7 +78,9 @@ pub fn label_with(filter_id: &str, cfg_json: &Json) -> String {
             Some(Json::Number(n))
                 if matches!(
                     path,
-                    "validation.html_doc_max_bytes" | "validation.resource_max_bytes"
+                    "validation.html_doc_max_bytes"
+                        | "validation.resource_max_bytes"
+                        | "social.image_max_bytes"
                 ) =>
             {
                 out.push_str(&(n.as_f64().unwrap_or_default() / 1_048_576.0).to_string());

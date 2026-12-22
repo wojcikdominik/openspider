@@ -164,7 +164,8 @@ impl Restrictions {
 /// Externe Prüfungen und übersprungene Ressourcen (CRAWL-156/157) zu einem Zeitpunkt (Ende oder Pause).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Skips {
-    /// Externe URLs mit versuchtem Abruf; per robots.txt gesperrte zählen nicht, Abrufe von robots.txt und Sitemaps nie.
+    /// Externe URLs mit versuchtem Abruf; per robots.txt gesperrte und vom Zielschutz
+    /// abgelehnte zählen nicht, Abrufe von robots.txt und Sitemaps nie.
     pub external_urls_checked: u64,
     /// Wegen eines Budgets nicht geprüft (Grund `external_budget`).
     pub external_urls_skipped: u64,
@@ -274,12 +275,15 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
         let n: i64 = conn.query_row(
             "SELECT COUNT(*) FROM url_flags f JOIN urls u ON u.id = f.url_id \
               WHERE f.flag = ?1 AND u.is_internal = 1 AND u.state = 'done' \
-                AND (?2 = 0 OR u.content_class = 'HTML')",
-            params![flag, html_only],
+                AND (?2 = 0 OR (u.content_class = 'HTML' \
+                                AND NOT EXISTS (SELECT 1 FROM url_flags x \
+                                                 WHERE x.url_id = u.id AND x.flag = ?3)))",
+            params![flag, html_only, os_model::ext::FLAG_EXTERNAL_CHECK],
             |row| row.get(0),
         )?;
         Ok(count(n))
     };
+    // Eine externe Prüfung auf dem eigenen Host endet an ihrer eigenen Body-Grenze; ihre Links werden ohnehin nicht gelesen.
     r.pages_truncated = flagged(os_model::ext::FLAG_BODY_TRUNCATED, true)?;
     r.pages_links_capped = flagged(os_model::ext::FLAG_LINKS_CAPPED, false)?;
 
@@ -297,20 +301,21 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
 
 /// Bildet die Zähler aus CRAWL-156 und CRAWL-157 aus dem aktuellen Stand der Crawl-Datei.
 ///
-/// **Für das Paket S5a:** Eine URL des eigenen Hosts außerhalb des Startordners ist intern gespeichert, aber eine externe
-/// Prüfung (Klärung 1 zu S4/S5). Dass sie es ist, steht noch nicht in der Datei; `external_urls_checked` zählt deshalb bis
-/// dahin nur Zeilen mit `is_internal = 0`. `external_urls_skipped` geht allein nach dem Grund.
+/// Eine URL des eigenen Hosts außerhalb des Startordners ist intern gespeichert, aber eine externe Prüfung (Klärung 1 zu
+/// S4/S5); die Flagge [`os_model::ext::FLAG_EXTERNAL_CHECK`] kennzeichnet sie. Von robots.txt oder vom Zielschutz verhinderte
+/// Abrufe zählen nicht als geprüft (Klärung 3). `external_urls_skipped` geht allein nach dem Grund.
 pub fn compute_skips(conn: &Connection) -> Result<Skips, StoreError> {
     let mut s = Skips {
         external_urls_checked: count(conn.query_row(
             "SELECT COUNT(*) FROM urls \
-              WHERE is_internal = 0 AND state = 'done' \
+              WHERE state = 'done' \
+                AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1)) \
                 AND COALESCE(no_response_reason, '') \
-                    NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable') \
+                    NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable', 'blocked_private_target') \
                 AND discovered_via <> 'robots_txt' \
                 AND NOT (discovered_via = 'sitemap' \
                          AND id IN (SELECT url_id FROM sitemaps WHERE url_id IS NOT NULL))",
-            [],
+            [os_model::ext::FLAG_EXTERNAL_CHECK],
             |row| row.get(0),
         )?),
         ..Skips::default()

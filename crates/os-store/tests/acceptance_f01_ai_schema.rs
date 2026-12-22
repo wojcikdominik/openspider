@@ -137,11 +137,11 @@ fn fresh_file_has_schema_6_and_all_ai_tables() {
     // S2 (06 OUT-276): Schema 7 ergänzt die Lesesichten, S1d (06 OUT-275) in Schema 8 und S3 (01 CRAWL-154) in
     // Schema 9 das Manifest, S2b (06 OUT-277) in Schema 10 und S45-0 (01 CRAWL-153) in
     // Schema 11 weitere Lesesichten; die KI-Tabellen aus Schema 6 bleiben.
-    assert_eq!(SCHEMA_VERSION, 11);
+    assert_eq!(SCHEMA_VERSION, 12);
     let dir = tempfile::tempdir().unwrap();
     let path = fresh(dir.path());
     let f = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
-    assert_eq!(user_version(f.conn()), 11);
+    assert_eq!(user_version(f.conn()), 12);
     let names = tables(f.conn());
     for t in AI_TABLES {
         assert!(names.iter().any(|n| n == t), "Tabelle {t} fehlt");
@@ -172,10 +172,10 @@ fn v5_archive_migrates_to_v6_without_losing_data() {
     );
 
     // S2 (06 OUT-276), S1d (06 OUT-275), S3 (01 CRAWL-154), S2b (06 OUT-277), S45-0 (01 CRAWL-153): Die Migration führt bis zum
-    // aktuellen Schema 11 (v5 → v6 → v7 → v8 → v9 → v10 → v11).
+    // aktuellen Schema 12 (v5 → v6 → v7 → v8 → v9 → v10 → v11 → v12, M4-R0a).
     let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
-    assert_eq!(user_version(f.conn()), 11);
-    assert_eq!(f.get_meta("schema_version").unwrap().as_deref(), Some("11"));
+    assert_eq!(user_version(f.conn()), 12);
+    assert_eq!(f.get_meta("schema_version").unwrap().as_deref(), Some("12"));
     assert_eq!(
         f.get_meta("crawl_id").unwrap().as_deref(),
         Some("0199aaaa-0000-7000-8000-000000000001")
@@ -223,7 +223,7 @@ fn v5_archive_migrates_to_v6_without_losing_data() {
 
     // Zweites Öffnen migriert nicht erneut.
     let again = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
-    assert_eq!(user_version(again.conn()), 11);
+    assert_eq!(user_version(again.conn()), 12);
 }
 
 // spec: AI-013

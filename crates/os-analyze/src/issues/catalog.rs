@@ -83,6 +83,12 @@ struct RawEntry {
     doc_key: String,
     #[serde(default)]
     text_params: BTreeMap<String, String>,
+    #[serde(default = "enabled")]
+    default_enabled: bool,
+}
+
+fn enabled() -> bool {
+    true
 }
 
 /// Liest einen Katalog aus TOML. Typ und Priorität müssen gültige Schlüssel sein.
@@ -103,6 +109,7 @@ pub fn parse_catalog(src: &str) -> Result<Vec<CatalogEntry>, CatalogError> {
             needs_crawl_analysis: r.needs_crawl_analysis,
             doc_key: r.doc_key,
             text_params: r.text_params.into_iter().collect(),
+            default_enabled: r.default_enabled,
         })
         .collect())
 }
@@ -464,7 +471,52 @@ pub const SPLIT_FILES: &[SplitFiles] = &[
     },
 ];
 
-/// Liest den ganzen Katalog: zuerst die M1-Datei, dann die Dateien je Tab in der Reihenfolge von [`SPLIT_FILES`].
+/// Vorbereitete Einträge (docs/plan/M4.md 4.7.1): Sie gehören erst zum Katalog, wenn ihr Filter eine Auswertung hat
+/// (`tabs::prepared`, K4-106). Das Paket, das den Filter baut, zieht seinen Eintrag nach `catalog.d/` um.
+pub const PREPARED_FILES: &[SplitFiles] = &[
+    SplitFiles {
+        module: "social",
+        catalog: include_str!("../../../../core/issues/prepared/social.toml"),
+        de: include_str!("../../../../core/issues/prepared/social.de.toml"),
+        en: include_str!("../../../../core/issues/prepared/social.en.toml"),
+    },
+    SplitFiles {
+        module: "images",
+        catalog: include_str!("../../../../core/issues/prepared/images.toml"),
+        de: include_str!("../../../../core/issues/prepared/images.de.toml"),
+        en: include_str!("../../../../core/issues/prepared/images.en.toml"),
+    },
+    SplitFiles {
+        module: "ai",
+        catalog: include_str!("../../../../core/issues/prepared/ai.toml"),
+        de: include_str!("../../../../core/issues/prepared/ai.de.toml"),
+        en: include_str!("../../../../core/issues/prepared/ai.en.toml"),
+    },
+    SplitFiles {
+        module: "dataforseo",
+        catalog: include_str!("../../../../core/issues/prepared/dataforseo.toml"),
+        de: include_str!("../../../../core/issues/prepared/dataforseo.de.toml"),
+        en: include_str!("../../../../core/issues/prepared/dataforseo.en.toml"),
+    },
+];
+
+/// Die vorbereiteten Einträge, deren Filter in `tabs` eine Auswertung hat.
+pub fn prepared_entries(tabs: &[crate::defs::TabDef]) -> Result<Vec<CatalogEntry>, CatalogError> {
+    let mut out = Vec::new();
+    for f in PREPARED_FILES {
+        let entries = parse_catalog(f.catalog)
+            .map_err(|e| CatalogError::Parse(format!("prepared/{}.toml: {e}", f.module)))?;
+        out.extend(
+            entries
+                .into_iter()
+                .filter(|e| !crate::tabs::prepared::is_unbuilt(tabs, &e.tab, &e.filter)),
+        );
+    }
+    Ok(out)
+}
+
+/// Liest den ganzen Katalog: zuerst die M1-Datei, dann die Dateien je Tab in der Reihenfolge von [`SPLIT_FILES`], zuletzt
+/// die vorbereiteten Einträge mit gebautem Filter.
 pub(crate) fn load_all() -> Result<Vec<CatalogEntry>, CatalogError> {
     let mut entries = parse_catalog(CATALOG_M1)?;
     for f in SPLIT_FILES {
@@ -473,6 +525,7 @@ pub(crate) fn load_all() -> Result<Vec<CatalogEntry>, CatalogError> {
                 .map_err(|e| CatalogError::Parse(format!("catalog.d/{}.toml: {e}", f.module)))?,
         );
     }
+    entries.extend(prepared_entries(&crate::tabs::all())?);
     Ok(entries)
 }
 
@@ -493,7 +546,7 @@ pub(crate) fn texts_all(lang: super::Lang) -> &'static str {
     };
     cell.get_or_init(|| {
         let mut out = String::from(m1);
-        for f in SPLIT_FILES {
+        for f in SPLIT_FILES.iter().chain(PREPARED_FILES) {
             out.push('\n');
             out.push_str(match lang {
                 super::Lang::De => f.de,
