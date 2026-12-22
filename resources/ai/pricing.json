@@ -144,6 +144,109 @@
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
       "verified_at": "2026-11-25",
       "note": "Model pricing: 2/10, 5m cache write 2,50, Cache hits 0,10 (0,05x); volles Kontextfenster zum Standardpreis; Batch 50 % (1/5)."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "endpoint": "chat-completions",
+      "input_per_million": 0.3,
+      "output_per_million": 2.5,
+      "cache_read_per_million": 0.03,
+      "batch_discount": 0.5,
+      "image_tokens": 1120,
+      "source_url": "https://aistudio.google.com/docs/pricing",
+      "verified_at": "2026-12-22",
+      "reasoning_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+      ],
+      "max_output_tokens": 65536,
+      "capabilities": {
+        "text": true,
+        "structured_output": true,
+        "vision": true
+      },
+      "note": "Preisseite (Standard, bezahlt): 0,30/2,50, Context caching 0,03, Batch 0,15/1,25 (50 %). Ausgabe einschließlich Thinking-Tokens. Fähigkeiten und Ausgabegrenze: https://aistudio.google.com/docs/models/gemini-3.5-flash-lite.md; Stufen: https://aistudio.google.com/docs/thinking.md?generate-content=true (Thinking nicht abschaltbar); image_tokens: https://aistudio.google.com/docs/media-resolution.md?generate-content=true (Standard 1.120 je Bild)."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "endpoint": "chat-completions",
+      "input_per_million": 0.25,
+      "output_per_million": 1.5,
+      "cache_read_per_million": 0.025,
+      "batch_discount": 0.5,
+      "image_tokens": 1120,
+      "source_url": "https://aistudio.google.com/docs/pricing",
+      "verified_at": "2026-12-22",
+      "reasoning_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+      ],
+      "max_output_tokens": 65536,
+      "capabilities": {
+        "text": true,
+        "structured_output": true,
+        "vision": true
+      },
+      "note": "Preisseite (Standard, bezahlt): Text/Bild 0,25/1,50, Context caching 0,025, Batch 0,125/0,75 (50 %). Ausgabe einschließlich Thinking-Tokens. Fähigkeiten und Ausgabegrenze: https://aistudio.google.com/docs/models/gemini-3.1-flash-lite.md; Stufen: https://aistudio.google.com/docs/thinking.md?generate-content=true (Thinking nicht abschaltbar); image_tokens: https://aistudio.google.com/docs/media-resolution.md?generate-content=true (Standard 1.120 je Bild)."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "endpoint": "chat-completions",
+      "input_per_million": 1.5,
+      "output_per_million": 7.5,
+      "cache_read_per_million": 0.15,
+      "batch_discount": 0.5,
+      "image_tokens": 1120,
+      "valid_from": "2027-01-01",
+      "source_url": "https://aistudio.google.com/docs/pricing",
+      "verified_at": "2026-12-22",
+      "reasoning_efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "max_output_tokens": 65536,
+      "capabilities": {
+        "text": true,
+        "structured_output": true,
+        "vision": true
+      },
+      "note": "Preisseite: ab 01.01.2027 1,50/7,50, Context caching 0,15; bis 31.12.2026 die Hälfte (0,75/3,75/0,075). Eingetragen ist der Preis ab 01.01.2027, damit Budget und Voranschlag nach dem Wechsel nicht zu niedrig rechnen. Batch 50 %. Ausgabe einschließlich Thinking-Tokens. Fähigkeiten und Ausgabegrenze: https://aistudio.google.com/docs/models/gemini-3.8-flash.md; Stufen: https://aistudio.google.com/docs/thinking.md?generate-content=true (Thinking nicht abschaltbar); image_tokens: https://aistudio.google.com/docs/media-resolution.md?generate-content=true (Standard 1.120 je Bild)."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-embedding-001",
+      "endpoint": "embeddings",
+      "input_per_million": 0.15,
+      "output_per_million": 0,
+      "batch_discount": 0.5,
+      "source_url": "https://aistudio.google.com/docs/pricing",
+      "verified_at": "2026-12-22",
+      "capabilities": {
+        "embeddings": true
+      },
+      "note": "Preisseite: Texteingabe 0,15, Batch 0,075 (50 %); keine Ausgabe berechnet."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-embedding-2",
+      "endpoint": "embeddings",
+      "input_per_million": 0.2,
+      "output_per_million": 0,
+      "batch_discount": 0.5,
+      "source_url": "https://aistudio.google.com/docs/pricing",
+      "verified_at": "2026-12-22",
+      "capabilities": {
+        "embeddings": true
+      },
+      "note": "Preisseite: Texteingabe 0,20, Batch 0,10 (50 %); keine Ausgabe berechnet. Bild, Audio und Video kosten mehr; OpenSpider sendet nur Text."
     }
   ]
 }

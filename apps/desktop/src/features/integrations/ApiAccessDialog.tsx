@@ -1,7 +1,7 @@
 // Dialog „API-Zugriff“ (INTEG-001): alle Integrationen mit jederzeit sichtbarem Status; je Integration Konto/Verbindung,
 // Metriken und Erweitert. Verbinden/Trennen wirken sofort, Einstellungen erst mit OK (Rückfrage nach INTEG-010).
-// M4-U03 (K4-58): mit Schalter „KI (Vorschau)“ zusätzlich die Gruppe „KI“ mit Anthropic, OpenAI, OpenRouter und Ollama (1.1:
-// zehn Einträge, Gemini folgt mit 1.2); jeder KI-Eintrag zeigt dieselbe Komponente wie der Reiter „Konten“ der KI-Einstellungen.
+// M4-U03 (K4-58): mit Schalter „KI (Vorschau)“ zusätzlich die Gruppe „KI“ mit Anthropic, OpenAI, OpenRouter, Ollama und
+// Gemini (elf Einträge); jeder KI-Eintrag zeigt dieselbe Komponente wie der Reiter „Konten“ der KI-Einstellungen.
 import { useEffect, useState } from "react";
 import { i18n, currentLanguage, useT } from "../../i18n";
 import { describeError, toCmdError } from "../../ipc/errors";

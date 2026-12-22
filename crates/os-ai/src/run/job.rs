@@ -80,6 +80,7 @@ fn provider_name(id: &str) -> &str {
         "openai" => "OpenAI",
         "openrouter" => "OpenRouter",
         "ollama" => "Ollama",
+        "gemini" => "Gemini",
         other => other,
     }
 }

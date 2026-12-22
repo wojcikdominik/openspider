@@ -1,6 +1,7 @@
 //! Offline AI fixtures (08, Konventionen). No provider connections are made.
 mod answers;
 mod batch;
+mod gemini;
 mod hold;
 mod q00;
 mod response;
@@ -83,15 +84,22 @@ impl AiMock {
     }
     /// All providers and controls share one state, also when mounted in fixture-apis.
     pub fn registrations(&self) -> Vec<Arc<dyn MockApi>> {
-        ["anthropic", "openai", "openrouter", "ollama", "__mock"]
-            .into_iter()
-            .map(|name| {
-                Arc::new(Registration {
-                    name,
-                    mock: self.clone(),
-                }) as Arc<dyn MockApi>
-            })
-            .collect()
+        [
+            "anthropic",
+            "openai",
+            "openrouter",
+            "ollama",
+            "gemini",
+            "__mock",
+        ]
+        .into_iter()
+        .map(|name| {
+            Arc::new(Registration {
+                name,
+                mock: self.clone(),
+            }) as Arc<dyn MockApi>
+        })
+        .collect()
     }
 }
 struct Registration {
@@ -108,6 +116,7 @@ impl MockApi for Registration {
             "openai" => Some("api.openai.base_url"),
             "openrouter" => Some("api.openrouter.base_url"),
             "ollama" => Some("api.ollama.base_url"),
+            "gemini" => Some("api.gemini.base_url"),
             _ => None,
         }
     }
@@ -116,6 +125,7 @@ impl MockApi for Registration {
             "anthropic" | "openai" => "/v1/models",
             "openrouter" => "/api/v1/models",
             "ollama" => "/api/tags",
+            "gemini" => "/v1beta/models",
             _ => "/log",
         }
     }
@@ -136,7 +146,7 @@ impl MockApi for Registration {
     }
 }
 /// Anbieter, die `/__mock/scenario` und `/__mock/release` kennen.
-const PROVIDERS: [&str; 4] = ["anthropic", "openai", "openrouter", "ollama"];
+const PROVIDERS: [&str; 5] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];
 /// `POST /__mock/release {"provider": "...", "count": k}` (Szenario `hold`); ohne `count` alle.
 #[derive(Deserialize)]
 struct Release {
@@ -179,7 +189,10 @@ async fn handle(
             .map(|(k, v)| {
                 (
                     k.to_string(),
-                    if matches!(k.as_str(), "authorization" | "x-api-key" | "api-key") {
+                    if matches!(
+                        k.as_str(),
+                        "authorization" | "x-api-key" | "api-key" | "x-goog-api-key"
+                    ) {
                         "[REDACTED]".into()
                     } else {
                         v.to_str().unwrap_or("[binary]").into()
@@ -317,6 +330,9 @@ async fn respond(
         &scenario,
     ) {
         return r;
+    }
+    if provider == "gemini" {
+        return gemini::respond(&mock.answers, &method, uri.path(), &input, &scenario);
     }
     response::success(
         &mock.answers,

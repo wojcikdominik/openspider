@@ -47,6 +47,7 @@ pub fn default_base_url(provider: &str) -> &'static str {
         "openai" => os_ai::adapters::openai_responses::client::DEFAULT_BASE_URL,
         "openrouter" => os_ai::adapters::openrouter::DEFAULT_BASE_URL,
         "ollama" => os_ai::adapters::ollama::DEFAULT_BASE_URL,
+        "gemini" => os_ai::adapters::gemini::DEFAULT_BASE_URL,
         _ => "",
     }
 }

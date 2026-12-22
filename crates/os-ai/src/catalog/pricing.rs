@@ -1,6 +1,6 @@
 //! Preistabelle `resources/ai/pricing.json` (AI-010): Laden mit Schemaprüfung, Preisschlüssel (Anbieter, Modell,
 //! Endpunkt), Auflösung mit Vorrang Nutzer > Tabelle/API, Hinweis „Preis möglicherweise veraltet“, Fähigkeiten und
-//! Reasoning-Stufen der OpenAI-Katalogmodelle (AI-010, Nachtrag Q00).
+//! Reasoning-Stufen der Katalogmodelle von OpenAI (AI-010, Nachtrag Q00) und Gemini (AI-007).
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -54,7 +54,7 @@ pub struct LongContextEntry {
     pub cache_read_factor: Option<Number>,
 }
 
-/// Fähigkeiten eines Katalogmodells (nur OpenAI und Ollama, AI-010).
+/// Fähigkeiten eines Katalogmodells (OpenAI, Ollama, Gemini; AI-010, AI-007).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct CatalogCapabilities {
@@ -111,13 +111,13 @@ pub struct PriceEntry {
     pub valid_from: Option<String>,
     pub source_url: String,
     pub verified_at: String,
-    /// OpenAI: von der Responses API angenommene Reasoning-Werte (AI-010, Nachtrag).
+    /// OpenAI und Gemini: vom Modell angenommene Reasoning-Werte (AI-010, Nachtrag).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_efforts: Option<Vec<String>>,
-    /// OpenAI: Ausgabegrenze des Modells (AI-011, Nachtrag).
+    /// OpenAI und Gemini: Ausgabegrenze des Modells (AI-011, Nachtrag).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u64>,
-    /// OpenAI/Ollama: Fähigkeiten des Modells (AI-010).
+    /// OpenAI/Ollama/Gemini: Fähigkeiten des Modells (AI-010).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<CatalogCapabilities>,
     /// Hinweis zur Herkunft einzelner Werte (frei, z. B. „vor dem Release zu prüfen“).
