@@ -15,6 +15,7 @@ import { EstimateBody } from "../../cost/EstimateDialog";
 import { fieldText } from "../../cost/format";
 import { setAiPreview } from "../../preview";
 import type { ConsentView, CostEstimateView } from "../api";
+import { AiSettingsSection } from "../AiSettingsSection";
 import { UseForAll } from "../UseForAll";
 import { AiAccounts } from "./AiAccounts";
 import { CapabilityMatrix } from "./CapabilityMatrix";
@@ -222,5 +223,22 @@ describe("Eigene Endpunkte", () => {
     expect(document.querySelector('td[data-col="Host"]')).toHaveTextContent("192.168.1.5:8080 (unencrypted)");
     expect(document.body.textContent).toContain("http://192.168.1.5:8080");
     expect(document.querySelector("[data-ai-custom-notice]")).toHaveTextContent("OpenSpider does not know this operator’s terms.");
+  });
+
+  // spec: INTEG-179
+  it("Request-Timeout je Anbieter: Bereich 10–3600 wird geprüft, gültige Werte gehen an den Kern", async () => {
+    const advanced = [{ provider: "openai", concurrentDefault: 4, concurrentMin: 1, concurrentMax: 50, concurrent: 4, timeoutDefault: 120, timeout: 120 }];
+    core.handlers.set("ai.settingsGet", () => ({ previewEnabled: true, keys: {}, listsLoaded: {}, tasks: [], policy: "unrestricted", policyAvailable: false, budget: {}, crawlBudget: null, eu: [], advanced, confirmationThresholdMicroUsd: 0, redactPersonalData: true, redactionPatterns: [] }));
+    render(<AiSettingsSection />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Advanced" }));
+    const input = await screen.findByLabelText("Request timeout for OpenAI (seconds)");
+    const row = input.closest("[data-ai-timeout-row]") as HTMLElement;
+    fireEvent.change(input, { target: { value: "9" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+    expect(await within(row).findByText("Please enter a whole number from 10 to 3600.")).toBeInTheDocument();
+    expect(core.calls.some((c) => c.cmd === "settings.set" && JSON.stringify(c.args).includes("timeoutSeconds"))).toBe(false);
+    fireEvent.change(input, { target: { value: "600" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(core.calls.filter((c) => c.cmd === "settings.set").at(-1)?.args).toMatchObject({ patch: { aiApp: { providerEndpoints: { openai: { timeoutSeconds: 600 } } } } }));
   });
 });
