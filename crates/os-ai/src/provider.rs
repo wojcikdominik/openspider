@@ -35,6 +35,11 @@ pub enum CapabilitySource {
     AnthropicModels,
     OpenRouterModels,
     ModelCatalog,
+    /// Eigener Endpunkt (INTEG-161): Prüfung bzw. Angabe des Nutzers. `eu` = Angabe „Der Betreiber verarbeitet und
+    /// speichert in der EU“ (AI-019).
+    CustomEndpoint {
+        eu: bool,
+    },
 }
 /// Reasoning-Stufe einer Aufgabe (AI-011, Nachtrag 24.11.2026, Q00). Ordnung nur über [`ReasoningLevel::rank`]:
 /// `ModelDefault` steht außerhalb der Skala (kein Parameter, Verhalten des Modells). Serde-, Anzeige- und
@@ -254,6 +259,8 @@ pub enum ProviderError {
     UnsupportedImageFormat {
         media_type: String,
     },
+    /// Obergrenze der Requests ohne Preis erreicht (AI-013, Nachtrag 22.12.2026); nichts gesendet.
+    BudgetExceeded,
 }
 impl ProviderError {
     /// Fehlerklasse „Abbruch an der Ausgabegrenze“ mit dem Grund des Anbieters (M4-K10).
@@ -291,6 +298,7 @@ impl ProviderError {
             Self::Transport { .. } => AiStatus::ConnectionFailed,
             Self::OutputLimitReached { .. } => AiStatus::OutputLimitReached,
             Self::UnsupportedImageFormat { .. } => AiStatus::SkippedUnsupportedFormat,
+            Self::BudgetExceeded => AiStatus::BudgetExceeded,
         })
     }
 }
@@ -376,6 +384,16 @@ pub trait AiProvider: Send + Sync {
     /// Standard: keine (Anbieter ohne Schlüssel).
     fn rejection(&self) -> Option<crate::adapters::shared::Rejection> {
         None
+    }
+    /// Ursprung (Schema, Host, Port), an den die Einwilligung gebunden ist (AI-018, Nachtrag 22.12.2026); nur bei eigenen
+    /// Endpunkten.
+    fn origin(&self) -> Option<String> {
+        None
+    }
+    /// Zusätzliche Bestandteile des Cache-Schlüssels je Modell (eigene Endpunkte: Weg der strukturierten Ausgabe, AI-021).
+    fn cache_params(&self, model: &str) -> Value {
+        let _ = model;
+        Value::Object(Default::default())
     }
 }
 #[derive(Debug, Clone, PartialEq)]

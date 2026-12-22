@@ -355,6 +355,12 @@ impl AiProvider for Metered<'_> {
     fn provider_id(&self) -> &str {
         self.inner.provider_id()
     }
+    fn origin(&self) -> Option<String> {
+        self.inner.origin()
+    }
+    fn cache_params(&self, model: &str) -> Value {
+        self.inner.cache_params(model)
+    }
     /// Wie `execute`; reicht die Angaben des letzten Versuchs weiter (M4-N01 B11/B12).
     fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
         Box::pin(async move {
@@ -692,7 +698,7 @@ impl Engine<'_> {
             model: self.plan.model.id.clone(),
             // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
             endpoint: crate::adapters::shared::strip_userinfo(&self.base_url),
-            result_params: json!({}),
+            result_params: self.provider.cache_params(&self.plan.model.id),
             input_hash: input_hash(&prepared.inputs()),
         };
         CacheKey::with_reasoning(input, self.plan.reasoning.effective)

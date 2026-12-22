@@ -944,7 +944,7 @@ pub fn usage_from_json(usage: Option<&Value>) -> Usage {
 
 /// Erfolgsantwort von `POST /chat/completions` → [`AdapterReply`]. Form a: `message.refusal` (Text) oder
 /// `finish_reason = "content_filter"`; Grund = Refusal-Text, ohne Text `content_filter`; kein Parse-Versuch.
-fn parse_completion(
+pub(crate) fn parse_completion(
     body: &Value,
     headers: &HeaderMap,
     http_status: u16,

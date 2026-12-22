@@ -277,6 +277,7 @@ impl BreakerEffect {
             | ProviderError::InvalidOutput
             | ProviderError::MissingAnswer
             | ProviderError::UnsupportedImageFormat { .. }
+            | ProviderError::BudgetExceeded
             | ProviderError::BatchExpired => Self::Neutral,
         }
     }
@@ -375,7 +376,7 @@ impl LimitsConfig {
     /// Standardwerte der Spec mit den Anbieter-Einstellungen aus den App-Einstellungen (Timeout, gleichzeitige
     /// Anfragen).
     pub fn from_app_settings(settings: &AiAppSettings) -> Self {
-        Self {
+        let mut config = Self {
             max_retries: 5,
             backoff: BackoffPolicy::INTEG_005,
             circuit_breaker: true,
@@ -388,7 +389,27 @@ impl LimitsConfig {
                 .collect(),
             default_provider: ProviderLimits::default(),
             models: BTreeMap::new(),
+        };
+        // Eigene Endpunkte (INTEG-161 (13)) mit eigenem Schutzschalter; Anfragen je Minute nur nach Eingabe.
+        for e in crate::custom::usable(settings).0 {
+            use crate::custom::EndpointExt;
+            let id = e.provider_id();
+            config.providers.insert(
+                id.clone(),
+                ProviderLimits {
+                    concurrent_requests: u32::from(e.effective_concurrency()),
+                    timeout: Duration::from_secs(u64::from(e.effective_timeout())),
+                },
+            );
+            for m in e.models.iter().filter(|m| m.rpm.is_some()) {
+                let limits = ModelLimits {
+                    requests_per_minute: m.rpm,
+                    ..ModelLimits::default()
+                };
+                config.set_model(&id, &m.name, limits);
+            }
         }
+        config
     }
 
     /// Grenzen eines Anbieters.
