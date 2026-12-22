@@ -48,7 +48,7 @@ PRIO_RE = re.compile(r"\*\*Priorität:\*\*\s*(P\d)")
 # Kapitel ohne Meilenstein: ihre IDs stehen in keinem Paket und fehlen nirgends.
 OHNE_MEILENSTEIN = {
     "11-teams.md": "Entwurf vom 09.11.2026, keinem Meilenstein zugeordnet (Roadmap R10, nach Release 1.0)",
-    "12-evnxt.md": "Entwurf vom 14.12.2026, keinem Meilenstein zugeordnet (Roadmap R4b und R10 Stufe 2)",
+    "12-evnxt.md": "Entwurf Rev. 2 vom 22.12.2026, keinem Meilenstein zugeordnet (erster Schnitt in Release 1.2, Roadmap R4b)",
 }
 
 
