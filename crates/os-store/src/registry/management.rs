@@ -30,18 +30,26 @@ pub struct RetentionDeletion {
     pub age_days: u64,
 }
 
+/// Öffnet `.registry.sqlite` unter `root` und bringt sie auf den aktuellen Stand (`evnxt::migrate`).
+pub(super) fn open_state(root: &Path) -> Result<Connection, StoreError> {
+    let state = crate::open::open_sqlite(
+        root.join(".registry.sqlite"),
+        rusqlite::OpenFlags::default(),
+    )?;
+    state.busy_timeout(std::time::Duration::from_secs(5))?;
+    state.execute_batch("PRAGMA journal_mode=WAL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, locked INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS locations(path TEXT PRIMARY KEY);")?;
+    evnxt::migrate(&state)?;
+    Ok(state)
+}
+
 impl Manager {
     pub fn open(root: &Path) -> Result<Self, StoreError> {
         let root = absolute(root)?;
         let index = MetadataIndex::open(&root)?;
-        let state = crate::open::open_sqlite(
-            root.join(".registry.sqlite"),
-            rusqlite::OpenFlags::default(),
-        )?;
-        state.busy_timeout(std::time::Duration::from_secs(5))?;
-        state.execute_batch("PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, locked INTEGER NOT NULL DEFAULT 0);
-            CREATE TABLE IF NOT EXISTS locations(path TEXT PRIMARY KEY);")?;
+        let state = open_state(&root)?;
         Ok(Self { index, state, root })
     }
 
@@ -320,7 +328,8 @@ impl Manager {
             "DELETE FROM entries WHERE path=?1",
             [l.path.to_string_lossy().as_ref()],
         )?;
-        self.index.invalidate(&l.path)
+        self.index.invalidate(&l.path)?;
+        evnxt::crawl_deleted(&self.state, id)
     }
 
     pub fn import(

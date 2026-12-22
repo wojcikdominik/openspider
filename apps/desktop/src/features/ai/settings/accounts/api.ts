@@ -9,9 +9,9 @@ import type { OpStatus } from "../../../../ipc/gen/OpStatus";
 import type { JsonValue } from "../../../../ipc/gen/serde_json/JsonValue";
 import { useSession } from "../../../../state/session";
 
-export type Provider = "anthropic" | "openai" | "openrouter" | "ollama";
-/** Die vier KI-Einträge in 1.1 (AI-009, Nachtrag 28.11.2026: Gemini folgt mit 1.2). */
-export const PROVIDERS: readonly Provider[] = ["anthropic", "openai", "openrouter", "ollama"];
+export type Provider = "anthropic" | "openai" | "openrouter" | "ollama" | "gemini";
+/** Die fünf KI-Einträge (AI-009, Nachtrag 28.11.2026: Gemini ab 1.2). */
+export const PROVIDERS: readonly Provider[] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];
 
 export type AccountState = "disconnected" | "connecting" | "connected" | "error";
 

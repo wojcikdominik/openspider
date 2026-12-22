@@ -45,6 +45,7 @@ use super::library;
 use super::routing::{self, Route, RoutingContext, RoutingSetting};
 use crate::adapters::anthropic::shared::ReportedCost;
 use crate::adapters::anthropic::{AdapterReply, AnthropicAdapter, OutputLimitReached};
+use crate::adapters::gemini::GeminiAdapter;
 use crate::adapters::ollama::OllamaAdapter;
 use crate::adapters::openai_decisions::{
     decisions_billing_rates, DecisionAnswer, DecisionInput, DecisionsReply, InputPart,
@@ -110,6 +111,7 @@ pub struct Adapters<'a> {
     pub anthropic: Option<&'a AnthropicAdapter>,
     pub openrouter: Option<&'a OpenRouterAdapter>,
     pub ollama: Option<&'a OllamaAdapter>,
+    pub gemini: Option<&'a GeminiAdapter>,
 }
 
 /// Preisgrundlage je (Anbieter, Modell, Endpunkt); OpenRouter zusätzlich über die Modellliste des Adapters.
@@ -210,7 +212,8 @@ pub struct RunOptions {
     pub max_questions: MaxQuestionsPerRequest,
     /// „Fragen im Fallback bündeln“ (Standard an).
     pub bundle_fallback: bool,
-    /// Höchstzahl gleichzeitig laufender Requests dieses Laufs (zusätzlich begrenzt der Limiter je Anbieter).
+    /// Obergrenze gleichzeitig laufender Requests dieses Laufs über alle Anbieter; darunter gelten die Einstellungen der
+    /// Anbieter, die der Lauf verwendet ([`LimitsConfig::concurrent_requests`](crate::limits::LimitsConfig::concurrent_requests)).
     pub concurrency: usize,
     /// Reparaturversuche bei Schemaverstoß (AI-021).
     pub repairs: RepairAttempts,
@@ -524,6 +527,11 @@ impl<'a> DecisionRun<'a> {
             "ollama" => self
                 .adapters
                 .ollama
+                .map(|a| a.config().base_url.clone())
+                .unwrap_or_default(),
+            "gemini" => self
+                .adapters
+                .gemini
                 .map(|a| a.config().base_url.clone())
                 .unwrap_or_default(),
             _ => String::new(),
@@ -997,6 +1005,23 @@ impl<'a> DecisionRun<'a> {
         RunEstimate { tasks, totals }
     }
 
+    /// Gleichzeitige Requests für `bundles`: Summe der Einstellungen „gleichzeitige Anfragen“ (INTEG-005) der Anbieter,
+    /// an die sie gehen, höchstens [`RunOptions::concurrency`]. Je Anbieter begrenzt weiterhin der Limiter. Mehr Requests
+    /// würden nur mit Reservierung auf einen Platz warten und nach „Pause“ noch hinausgehen.
+    fn concurrency_for(&self, plan: &Plan, bundles: &[Bundle]) -> usize {
+        let routes: BTreeSet<usize> = bundles.iter().map(|b| b.question_route).collect();
+        let providers: BTreeSet<&str> = routes
+            .into_iter()
+            .filter_map(|r| plan.routes[r].as_ref().ok())
+            .map(Route::provider)
+            .collect();
+        let slots = providers
+            .into_iter()
+            .map(|p| self.limiter.config().concurrent_requests(p))
+            .sum::<usize>();
+        slots.min(self.options.concurrency).max(1)
+    }
+
     /// Sendet die Bündel einer Welle unter der Steuerung von [`RunControl`].
     async fn dispatch(
         &self,
@@ -1004,6 +1029,7 @@ impl<'a> DecisionRun<'a> {
         bundles: Vec<Bundle>,
         report: &mut RunReport,
     ) -> Result<RunEnd, StoreError> {
+        let concurrency = self.concurrency_for(plan, &bundles);
         let mut queue: VecDeque<Bundle> = bundles.into();
         let mut inflight: Vec<InFlight<'_>> = Vec::new();
         let reservations: RefCell<Vec<ReservationId>> = RefCell::new(Vec::new());
@@ -1019,7 +1045,7 @@ impl<'a> DecisionRun<'a> {
                 return Ok(RunEnd::Aborted);
             }
             if state == ControlState::Running {
-                while inflight.len() < self.options.concurrency.max(1) {
+                while inflight.len() < concurrency {
                     let Some(bundle) = queue.pop_front() else {
                         break;
                     };
@@ -1165,6 +1191,9 @@ impl<'a> DecisionRun<'a> {
         if let Some(a) = self.adapters.openrouter {
             a.quota().reset();
         }
+        if let Some(a) = self.adapters.gemini {
+            a.quota().reset();
+        }
         if let Some(a) = self.adapters.ollama {
             a.unreachable().reset();
         }
@@ -1186,6 +1215,7 @@ impl<'a> DecisionRun<'a> {
                 .adapters
                 .openrouter
                 .is_some_and(|a| a.quota().is_tripped()),
+            "gemini" => self.adapters.gemini.is_some_and(|a| a.quota().is_tripped()),
             "openai" => self
                 .adapters
                 .decisions
@@ -1206,6 +1236,7 @@ impl<'a> DecisionRun<'a> {
         match provider {
             "anthropic" => self.adapters.anthropic.and_then(|a| a.quota().rejection()),
             "openrouter" => self.adapters.openrouter.and_then(|a| a.quota().rejection()),
+            "gemini" => self.adapters.gemini.and_then(|a| a.quota().rejection()),
             "openai" => self
                 .adapters
                 .decisions
@@ -1925,6 +1956,22 @@ impl WireProvider<'_> {
                         }
                     },
                     "openrouter" => match a.openrouter {
+                        Some(adapter) => {
+                            limiter
+                                .run_classified(
+                                    &spec,
+                                    |_| adapter.send(&request, repair.as_ref()),
+                                    breaker_effect,
+                                )
+                                .await
+                        }
+                        None => {
+                            return Err(StructFail {
+                                sent: missing_sent(),
+                            })
+                        }
+                    },
+                    "gemini" => match a.gemini {
                         Some(adapter) => {
                             limiter
                                 .run_classified(
