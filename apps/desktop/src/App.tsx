@@ -1,4 +1,5 @@
 import { UpdateHost } from "./features/update/UpdateHost";
+import { WhatsNewHost } from "./features/update/WhatsNew";
 import { CrashHost } from "./features/crash/CrashHost";
 import { CrawlsHost } from "./features/crawls";
 import { ConfigHost } from "./features/config/frame";
@@ -60,6 +61,7 @@ export function App() {
       <AiLogHost />
       <HelpDialogs />
       <UpdateHost />
+      <WhatsNewHost />
       <CrashHost />
       <CrawlsHost />
       <VizHost />
