@@ -220,6 +220,8 @@ Verhältnis zu anderen Kapiteln:
   - [ ] Vom Dienst entfernter Upload → „nicht mehr in evnxt“, keine Fehlermeldung.
 - **Testfixture:** evnxt-Mock mit steuerbarem Verarbeitungszustand und präparierten fremden Adressen.
 - **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Befunde aus EV-03):** `received` zeigt die App als „Übertragen, wartet auf Auswertung“ (en „Uploaded, waiting for processing“); „übertragen“ und „Wartet auf Auswertung“ sind derselbe Zustand.
+- **Nachtrag 22.12.2026 (Entscheidung des Orchestrators, Lücke aus der Abnahme von EV-02):** Verlauf und Journal führen einen Eintrag je Crawl **und Website**. Derselbe Crawl an zwei Websites steht zweimal im Verlauf, mit eigenem Stand, eigenem Verweis und eigener Zählung; ein Upload verdeckt den der anderen Website nicht. Scheitern alle Fassungen, gilt der Crawl für diese Website nicht mehr als gezählt.
+  - [ ] Crawl an Website A und B gesendet → zwei Einträge, beide Auswertungen erreichbar. Neue Fassung an A → nur der Eintrag von A ändert sich. Fassung an A scheitert als einzige → A ungezählt, B unverändert.
 
 ### CLOUD-014 Erneut senden
 - **Priorität:** P1
@@ -463,6 +465,13 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 | `domain_mismatch` | 422 | – | CLOUD-010, Websites neu laden |
 
 Fehlt `code` ganz (z. B. Antwort eines Zwischenservers), gilt CLOUD-012 nach dem Status. Einen unbekannten `code` behandelt die App nach seinem Status: 5xx wiederholen, alles andere als endgültige Ablehnung mit der Meldung des Dienstes (als reiner Text, gekürzt, ohne Schlüssel).
+
+**Typ der Kennungen (evnxt, 22.12.2026):** `account.id`, `websites[].id` und `website_id` sind beim Dienst **JSON-Zahlen** (z. B. `35`), `upload_id` ist eine UUID als Zeichenkette. Die App nimmt bei jeder Kennung eine Zeichenkette oder eine nicht negative ganze Zahl an, führt sie intern als Text und setzt sie in Adressen dezimal ein; Dezimalbrüche, negative Zahlen, `null` und andere Typen gelten als unzulässige Kennung. Der Mock liefert die Typen des Dienstes. `report_url` ist `null`, solange der Upload nicht `ready` ist. `account.name` und `websites[].name` sind freie Texte mit beliebigen Zeichen; ist der Name einer Website leer, zeigt die App ihre `domain` (bei Umlautdomains in ASCII-Form gemeldet, angezeigt nach den Regeln der App für Hostnamen).
+  - [ ] Konto- und Website-Kennung als Zahl → Konto, Anmeldung, Übertragung, Abfrage und Verlauf arbeiten wie mit Text; `35` und `"35"` sind dieselbe Website. `3.5`, `-1`, `null` → unzulässig. Leerer Websitename → Domain in allen Anzeigen.
+
+**Echte Antworten als Vorlage (evnxt, 22.12.2026):** `tests/fixtures/evnxt/antworten.json` enthält unveränderte Antworten des Dienstes zu allen Aufrufen und Fehlern; Client und Mock werden dagegen geprüft. Daraus folgt: `fields` im Fehler darf beliebige JSON-Werte enthalten (Listen von Texten bei F2, einzelne Texte oder Zahlen bei F3). Nach dem Abschluss ist `confirmed_parts` leer und `next_part` `null`, obwohl alle Teile da sind; ab `received` zählt nur `state`, die App überträgt dann keinen Teil erneut. `website_id` steht bei F2 nur in der Adresse. Meldungen des Dienstes kommen derzeit nur auf Englisch: Zu jedem bekannten `code` und `reason` zeigt die App einen eigenen Text (de/en), die Meldung des Dienstes nur bei unbekannten Werten.
+
+**Kennungen und Längen (Festlegung des Orchestrators, 22.12.2026, von evnxt am selben Tag bestätigt):** Zulässig sind Kennungen aus sichtbaren ASCII-Zeichen ohne `/`, `\`, `?`, `#` und `%`, höchstens 200 Zeichen und nicht `.` oder `..`. Meldungen des Dienstes zeigt die App bis 300 Zeichen; `report_url` darf höchstens 2048 Bytes lang sein, sonst entfällt der Verweis.
 
 **Weitere Regeln des Dienstes (evnxt, 22.12.2026):** Teile dürfen in beliebiger Reihenfolge kommen, zählen nicht gegen das Tageslimit und haben ein eigenes Fenster von 600 je Minute. Höchstens drei offene Anmeldungen je Website, sonst `rate_limit_exceeded`. Läuft für die Website gerade ein eigener Crawl in evnxt, bleibt der Upload `received`, bis dieser fertig ist; das kann Stunden dauern. Die App zeigt dafür „Wartet auf Auswertung“ und meldet keinen Fehler. Gescheiterte Uploads geben das Kontingent zurück.
 

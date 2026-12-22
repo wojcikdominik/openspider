@@ -11,8 +11,8 @@ use futures_util::StreamExt;
 use os_ai::keys::{redact_key, ApiKeySecret};
 use os_fetch::{SecretStore, SecretStoreMut};
 use os_model::evnxt::{
-    is_valid_id, AccountInfo, Endpoint, ErrorAction, ErrorCode, IdempotencyKey, ServiceError,
-    UploadRequest, UploadStatus,
+    id_from_json, is_valid_id, AccountInfo, Endpoint, ErrorAction, ErrorCode, IdempotencyKey,
+    ServiceError, UploadRequest, UploadStatus,
 };
 use os_model::Timestamp;
 use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
@@ -311,7 +311,8 @@ impl EvnxtClient {
             Some(ctx.secrets.as_ref()),
         )
         .and_then(|b| {
-            b.build()
+            b.redirect(reqwest::redirect::Policy::none())
+                .build()
                 .map_err(|_| crate::ApiError::Transport(String::new()))
         })
         .map_err(|_| EvnxtError::Network)?;
@@ -574,9 +575,8 @@ impl EvnxtClient {
         // Der Verweis bei `already_exists` ist eine Kennung: unverändert oder gar nicht.
         let reference = fields
             .get("upload_id")
-            .and_then(Value::as_str)
-            .filter(|id| is_valid_id(id) && !id.contains(self.key.expose()))
-            .map(str::to_string);
+            .and_then(id_from_json)
+            .filter(|id| !id.contains(self.key.expose()));
         let report_url = fields
             .get("report_url")
             .and_then(Value::as_str)
