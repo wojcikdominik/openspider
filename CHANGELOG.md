@@ -4,6 +4,32 @@
 
 - Frühe Beta für SEO-Agenturen in Vorbereitung. Plattform-Smoke, Archiv-Kompatibilität und noch offene M2-Parität bleiben vor der Freigabe zu prüfen.
 
+## [1.2.0-beta.1] - 2026-12-23
+
+OpenSpider 1.2.0-beta.1 lays the groundwork for using the command line as a crawler on a server and fixes the rendering of pages in a private network. In the app you will notice little of it: crawling, analysis and exports otherwise work as in 1.1.1.
+
+- Before you try the beta: crawl files get a new internal version (schema 9). When you open a crawl file from an earlier version, OpenSpider converts it and first saves a copy next to it, for files from 1.1 with the ending ".v6.bak.ospider". OpenSpider 1.1 cannot open a converted file, but it can open the copy. If you use both versions side by side, work with copies.
+- Target protection on the command line: with "--private-targets block", OpenSpider rejects every target of a crawl that resolves to localhost, a private network, a link-local address or a similar address, and opens no connection to it. This covers the start URL, links, redirects, robots.txt, sitemaps, resources and all requests of the browser during JavaScript rendering. Rejected URLs appear with the status "Blocked (private target)". The default is unchanged ("allow").
+- Exceptions: "--allow-private-host" exempts a single host name, for example a website of your own on the same server. Both settings are also available as environment variables: OPENSPIDER_PRIVATE_TARGETS and OPENSPIDER_ALLOW_PRIVATE_HOSTS. Target protection cannot be combined with a proxy; OpenSpider then refuses to start the crawl.
+- Resuming protected crawls: a crawl started with target protection stays protected when it is resumed, also in the app and via MCP. The app declines to resume it if the crawl had a list of allowed hosts, because the app does not know this list.
+- Crawls started by AI agents via MCP: the existing protection against private targets now also covers IPv6 addresses that contain a private IPv4 address, and further reserved address ranges.
+- Reading crawl files: two new views, "q_page_html" and "q_response_headers", give other programs access to the stored page source and the response headers. They contain data only if storing it was switched on for the crawl. Values of headers with credentials are redacted, and "Set-Cookie" is left out.
+- Completeness of a crawl: the manifest of a crawl file now states how many internal URLs were not crawled and for what reason, for example because of the crawl depth or the URL length. The key "restricted" sums up whether a limit left gaps.
+- Fixed: with JavaScript rendering, the browser loaded no external scripts, stylesheets or data for pages on localhost or in a private network, and gave no error message. Such pages are now rendered completely. For this, the browser requests the page itself once more, in addition to OpenSpider's own request. For pages on public addresses, nothing changes.
+
+### Deutsch
+
+OpenSpider 1.2.0-beta.1 legt die Grundlagen, um die Kommandozeile als Crawler auf einem Server zu nutzen, und behebt das Rendering von Seiten im privaten Netz. In der App merken Sie davon wenig: Crawlen, Analyse und Exporte arbeiten sonst wie in 1.1.1.
+
+- Bevor Sie die Beta ausprobieren: Crawl-Dateien bekommen eine neue interne Version (Schema 9). Öffnen Sie eine Crawl-Datei aus einer früheren Version, wandelt OpenSpider sie um und legt vorher eine Kopie daneben, bei Dateien aus 1.1 mit der Endung „.v6.bak.ospider“. OpenSpider 1.1 kann eine umgewandelte Datei nicht öffnen, die Kopie aber schon. Wenn Sie beide Versionen nebeneinander nutzen, arbeiten Sie mit Kopien.
+- Zielschutz in der Kommandozeile: Mit „--private-targets block“ lehnt OpenSpider jedes Ziel eines Crawls ab, das auf localhost, ein privates Netz, eine Link-local-Adresse oder eine ähnliche Adresse auflöst, und baut keine Verbindung dorthin auf. Das gilt für Start-URL, Links, Weiterleitungen, robots.txt, Sitemaps, Ressourcen und alle Anfragen des Browsers beim JavaScript-Rendering. Abgelehnte URLs erscheinen mit dem Status „Blocked (private target)“. Die Vorgabe bleibt unverändert („allow“).
+- Ausnahmen: „--allow-private-host“ nimmt einen einzelnen Hostnamen aus, zum Beispiel eine eigene Website auf demselben Server. Beides geht auch über Umgebungsvariablen: OPENSPIDER_PRIVATE_TARGETS und OPENSPIDER_ALLOW_PRIVATE_HOSTS. Zusammen mit einem Proxy funktioniert der Zielschutz nicht; OpenSpider startet den Crawl dann nicht.
+- Geschützte Crawls fortsetzen: Ein mit Zielschutz gestarteter Crawl bleibt beim Fortsetzen geschützt, auch in der App und über MCP. Galt für den Crawl eine Liste erlaubter Hosts, lehnt die App das Fortsetzen ab, weil sie diese Liste nicht kennt.
+- Crawls, die KI-Agenten über MCP starten: Der vorhandene Schutz vor privaten Zielen erfasst jetzt auch IPv6-Adressen, in denen eine private IPv4-Adresse steckt, und weitere reservierte Adressbereiche.
+- Crawl-Dateien auslesen: Zwei neue Sichten, „q_page_html“ und „q_response_headers“, geben anderen Programmen Zugriff auf den gespeicherten Quelltext und die Antwort-Header. Sie enthalten nur Daten, wenn das Speichern für den Crawl eingeschaltet war. Werte von Headern mit Zugangsdaten sind geschwärzt, „Set-Cookie“ fehlt.
+- Vollständigkeit eines Crawls: Das Manifest einer Crawl-Datei nennt jetzt, wie viele interne URLs aus welchem Grund nicht gecrawlt wurden, zum Beispiel wegen der Crawl-Tiefe oder der URL-Länge. Der Schlüssel „restricted“ fasst zusammen, ob eine Grenze Lücken hinterlassen hat.
+- Behoben: Mit JavaScript-Rendering lud der Browser bei Seiten auf localhost oder in einem privaten Netz keine externen Skripte, Stylesheets oder Daten und meldete keinen Fehler. Solche Seiten werden jetzt vollständig gerendert. Dafür ruft der Browser die Seite einmal selbst ab, zusätzlich zum Abruf durch OpenSpider. Bei Seiten auf öffentlichen Adressen ändert sich nichts.
+
 ## [1.1.1] - 2026-12-10
 
 OpenSpider 1.1.1 fixes problems reported right after 1.1.0: outdated numbers during a running crawl, the notice when a server throttles the crawl, several points in the sidebar and the table, the page type of homepages, the message after an export and the review panel of the AI suggestions. Crawling, analysis and exports otherwise work as in 1.1.0.
