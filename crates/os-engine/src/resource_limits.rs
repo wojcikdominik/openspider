@@ -129,7 +129,7 @@ impl ResourceLimits {
 
     /// Fortsetzen: Grenzen der (womöglich geänderten) Konfiguration, Klassen und belegte Plätze aus der Datei.
     ///
-    /// Ohne Grenzen, Budget, Musterdeckel und Unterordner-Modus wertet niemand die Klassen aus; dann entfällt der Lauf über
+    /// Ohne Grenzen, Budget, Musterdeckel, Fallenwächter und Unterordner-Modus wertet niemand die Klassen aus; dann entfällt der Lauf über
     /// die Fundwege.
     pub fn restore(
         file: &CrawlFile,
@@ -150,6 +150,7 @@ impl ResourceLimits {
         if !(out.active()
             || own_host_checks
             || l.max_urls_per_pattern != 0
+            || cfg.trap_guard.enabled
             || l.max_external_urls != 0
             || l.max_external_urls_per_host != 0)
         {

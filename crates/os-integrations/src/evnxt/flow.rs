@@ -116,6 +116,8 @@ pub struct SendOrder {
 pub struct ResumeOrder {
     /// Der Crawl.
     pub crawl_id: CrawlId,
+    /// Website des angefangenen Uploads; derselbe Crawl kann an mehreren angehalten sein.
+    pub website_id: String,
     /// Einwilligung.
     pub consent: ConsentSource,
     /// Wie [`SendOrder::max_halt`].
@@ -209,7 +211,7 @@ impl Evnxt {
     /// Sendet einen Crawl. Endet mit dem bestätigten Abschluss, nicht erst mit der Verarbeitung in evnxt.
     ///
     /// Vor jeder Anfrage geprüft: Sendbarkeit, Einwilligung und feststehende Bestätigungen. Ein angefangener Upload desselben
-    /// Crawls wird verworfen; fortgesetzt wird er nur mit [`Evnxt::resume`].
+    /// Crawls an dieselbe Website wird verworfen; fortgesetzt wird er nur mit [`Evnxt::resume`].
     pub async fn send(
         &self,
         connection: &EvnxtConnection,
@@ -239,14 +241,16 @@ impl Evnxt {
         self.check_space(&facts)?;
 
         let _account = run.wait_for_account().await?;
-        self.clear_unfinished(&run, &facts.crawl_id).await?;
+        self.clear_unfinished(&run, &facts.crawl_id, &website.id)
+            .await?;
         run.report_aborts(Some(facts.crawl_id)).await?;
 
         let mut secrets = order.secrets.clone();
         secrets.push(KnownSecret::new("evnxt", connection.key.expose()));
-        let package = Package(Some(self.package_path(&facts.crawl_id)));
+        let dest = self.package_path(&facts.crawl_id, &info.account.id, &website.id);
+        let package = Package(Some(dest.clone()));
         let copy = self
-            .build(&order, secrets, &facts.crawl_id, lock.clone(), control)
+            .build(&order, secrets, dest, lock.clone(), control)
             .await?;
         for (size, limit) in [
             (copy.size_bytes, info.uploads.max_bytes),
@@ -293,7 +297,7 @@ impl Evnxt {
             .journal()
             .for_crawl(&order.crawl_id)?
             .into_iter()
-            .find(|e| e.package.is_some());
+            .find(|e| e.package.is_some() && e.website_id == order.website_id);
         let Some(mut entry) = entry else {
             drop(lock);
             return match order.rebuild {
@@ -329,18 +333,20 @@ impl Evnxt {
     }
 
     /// „Verwerfen“ eines nicht laufenden Uploads. Ohne Verbindung oder mit einem anderen Konto entfällt nur die Meldung an den
-    /// Dienst; sie folgt beim nächsten Kontakt mit dem Konto des Uploads. Einen laufenden Vorgang beendet `Control::cancel`.
+    /// Dienst; sie folgt beim nächsten Kontakt mit dem Konto des Uploads. `website_id`: nur diese Website, `None`: alle (der
+    /// Crawl wurde gelöscht). Einen laufenden Vorgang beendet `Control::cancel`.
     pub async fn discard(
         &self,
         connection: Option<&EvnxtConnection>,
         crawl_id: &CrawlId,
+        website_id: Option<&str>,
     ) -> Result<Discarded, SendError> {
         let _lock = self.lock_crawl(crawl_id)?;
         let entries: Vec<JournalEntry> = self
             .journal()
             .for_crawl(crawl_id)?
             .into_iter()
-            .filter(|e| e.package.is_some())
+            .filter(|e| e.package.is_some() && website_id.is_none_or(|w| e.website_id == w))
             .collect();
         for mut entry in entries.iter().cloned() {
             self.shelve(&mut entry)?;
@@ -549,11 +555,10 @@ impl Evnxt {
         &self,
         order: &SendOrder,
         secrets: Vec<KnownSecret>,
-        crawl_id: &CrawlId,
+        dest: PathBuf,
         lock: Arc<Held>,
         control: &Control,
     ) -> Result<PreparedCopy, SendError> {
-        let dest = self.package_path(crawl_id);
         std::fs::create_dir_all(&self.0.temp)?;
         control.phase(Phase::Copy);
         loop {
@@ -628,15 +633,19 @@ impl Evnxt {
         }
     }
 
-    /// Verwirft angefangene Uploads dieses Crawls vor einem neuen Bau.
-    async fn clear_unfinished(&self, run: &Run<'_>, crawl_id: &CrawlId) -> Result<(), SendError> {
-        let entries = self.journal().for_crawl(crawl_id)?;
+    /// Verwirft angefangene Uploads dieses Crawls an diese Website vor einem neuen Bau. Uploads an andere Websites haben ihren
+    /// eigenen Stand und bleiben fortsetzbar (CLOUD-013).
+    async fn clear_unfinished(
+        &self,
+        run: &Run<'_>,
+        crawl_id: &CrawlId,
+        website_id: &str,
+    ) -> Result<(), SendError> {
+        let entries = self
+            .journal()
+            .for_website(&run.account_id, website_id, crawl_id)?;
         for mut entry in entries.into_iter().filter(|e| e.package.is_some()) {
-            if entry.account_id == run.account_id {
-                run.give_up(&mut entry, None).await?;
-            } else {
-                self.shelve(&mut entry)?;
-            }
+            run.give_up(&mut entry, None).await?;
         }
         Ok(())
     }
@@ -671,13 +680,16 @@ impl Evnxt {
         self.forget_if_superseded(entry)
     }
 
-    /// Ein nicht übertragener Versuch verdeckt im Verlauf nicht die frühere, übertragene Fassung (CLOUD-014).
+    /// Ein nicht übertragener Versuch verdeckt im Verlauf nicht die frühere, übertragene Fassung derselben Website
+    /// (CLOUD-014).
     pub(super) fn forget_if_superseded(&self, entry: &JournalEntry) -> Result<(), SendError> {
         if entry.is_unfinished() {
             return Ok(());
         }
         let journal = self.journal();
-        let earlier = journal.for_crawl(&entry.crawl_id())?.iter().any(|e| {
+        let versions =
+            journal.for_website(&entry.account_id, &entry.website_id, &entry.crawl_id())?;
+        let earlier = versions.iter().any(|e| {
             e.key != entry.key
                 && !e.gone
                 && e.state
@@ -701,8 +713,13 @@ impl Evnxt {
         }
     }
 
-    fn package_path(&self, crawl_id: &CrawlId) -> PathBuf {
-        self.0.temp.join(format!("{crawl_id}{PACKAGE}"))
+    /// Je Crawl und Website eine Datei. Der Name beginnt mit der Crawl-ID (`remove_orphans`); die Kennungen des Dienstes gehen nur
+    /// als Prüfsumme ein, weil sie Zeichen enthalten dürfen, die Dateinamen nicht erlauben.
+    fn package_path(&self, crawl_id: &CrawlId, account_id: &str, website_id: &str) -> PathBuf {
+        let target = os_store::meta::sha256_hex(&format!("{account_id}\n{website_id}"));
+        self.0
+            .temp
+            .join(format!("{crawl_id}.{}{PACKAGE}", &target[..16]))
     }
 
     fn lock_crawl(&self, crawl_id: &CrawlId) -> Result<Arc<Held>, SendError> {

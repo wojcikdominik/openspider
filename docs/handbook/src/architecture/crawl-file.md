@@ -4,7 +4,7 @@ A crawl is a SQLite `.ospider` file. The [store](../../../../crates/os-store/src
 
 ## Identity and migration
 
-The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **11**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
+The [schema registry](../../../../crates/os-store/src/schema.rs) currently defines `application_id = 0x4F535044` (OSPD), schema version **12**, and public read API version **1**. `PRAGMA user_version` records the schema version. Migrations run in order; add a new migration and registry entry instead of editing a migration already shipped.
 
 | Migration | Purpose |
 |---|---|
@@ -66,13 +66,19 @@ From schema 10 two more views exist and `q_sitemap_urls` has four more columns a
 
 ### Trap evidence, external checks and resource limits (CRAWL-152, 153, 156, 157)
 
-From schema 11 there is one more view and the manifest has six more keys; `read_api_version` and `manifest_version` stay 1. The crawler does not apply these limits yet: the configuration keys exist, are off by default and have no effect, and the evidence view stays empty.
+From schema 11 there is one more view and the manifest has six more keys; `read_api_version` and `manifest_version` stay 1. All limits are off by default; without them the evidence view stays empty. The [pattern cap](../../../../crates/os-engine/src/pattern_guard.rs) and the [trap guard](../../../../crates/os-engine/src/trap_guard.rs) are active when `limits.max_urls_per_pattern` or `trap_guard.enabled` is set.
 
 - `q_trap_evidence` (`signal`, `pattern`, `braked`, `admitted`, `rejected`, `detail`, `examples`, `first_seen_at`): one row per signal and pattern. `signal` is `cap` (pattern cap), `repeat`, `depth`, `params`, `content` or `level` (trap guard); `braked` is 0 only for `level`. `detail` is a JSON object, `examples` a JSON list of up to five addresses.
+- Keys in `detail`: `cap` has `counter_name` and `numeric_pair`; `repeat` has `block_length`; `depth` has `path_segments`, the deepest path seen; `params` has `param_sets`, the number of name sets at the threshold; `content` has `pages`, `same_pages`, `share` (percent, rounded down) and `hash` at the moment the pattern was locked; `level` has `depth`, `pages`, `previous_pages`, `pattern_pages` and `share`.
+- For `repeat`, `depth` and `params`, `admitted` counts only URLs that can carry the signal; for `params` these are the URLs of the path stem that have parameters. Resuming rebuilds all counters from the file, so a pause or a crash does not reset a limit.
 - `rejected` is computed from the file: it counts URLs linked to the evidence (URL flag `trap_evidence` with the evidence ID) that are still `discovered` with reason `pattern_cap` or `trap_guard`. A URL that is crawled later drops out. Evidence is written in the same transaction as the URLs it refers to.
 - `external_urls_checked`, `external_urls_skipped`, `skipped_images`, `skipped_css`, `skipped_javascript` and `skipped_media` are written and cleared together with the rejection counters above and are NULL in the same cases. They never set `restricted`. `external_urls_checked` counts external URLs with an attempted request, including URLs of the crawled host outside the start folder (they are stored with `is_internal = 1` and carry the flag `external_check` without a value in `url_flags`; the value `resource` marks redirect targets of resources, which do not count here); URLs blocked by robots.txt or by the target guard and requests for robots.txt or sitemap files do not count.
 - URLs on the crawled host outside the start folder are stored as internal. They are not yet included in `external_urls_checked`.
 - Patterns and examples contain addresses from other websites. `q_trap_evidence` is excluded from the schema offered to the AI query, like `q_page_html`.
+
+### Prepared tables (schema 12)
+
+Schema 12 adds empty tables and columns for features of release 1.2. They are internal storage and stay empty until the feature that fills them ships. No `q_` view changes, `read_api_version` stays 1.
 
 [read_api_smoke.py](../../../../scripts/ci/read_api_smoke.py) shows a reader that checks the frame header without a zstd library and decompresses with `compression.zstd` (Python 3.14) or the `zstandard` package.
 

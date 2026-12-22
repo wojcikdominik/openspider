@@ -1,0 +1,64 @@
+[issues.organic-keywords-non-indexable-with-rankings]
+what = "The page is not indexable but ranks for at least one keyword according to DataForSEO."
+why = "Either the block is unintended or the rankings will be lost once the search engine applies it."
+fix = "Decide whether the page should be found. If so, remove the block, otherwise redirect it to a suitable page."
+
+[issues.organic-keywords-cannibalization]
+what = "Several indexable pages of the website rank for the same keyword."
+why = "The pages compete with each other, and the search engine may pick the wrong one."
+fix = "Choose one main page per keyword and merge the others or focus them on a different topic."
+
+[issues.organic-keywords-high-traffic-low-inlinks]
+what = "The page has organic traffic according to DataForSEO but hardly any internal links."
+why = "More internal links can strengthen a page that already performs well."
+fix = "Link to the page from pages on related topics."
+
+[issues.organic-keywords-orphan-urls]
+what = "DataForSEO knows the page with rankings, but the crawl found no internal link to it."
+why = "Pages without internal links are hard to reach for visitors and search engines."
+fix = "Link to the page internally or redirect it if it is no longer needed."
+
+[issues.organic-keywords-main-keyword-not-in-title]
+what = "The main keyword of the page appears neither in the title nor in the first H1."
+why = "Title and main heading show searchers and search engines what the page is about."
+fix = "Work the main keyword into the title or H1 where it makes sense."
+
+[issues.rankings-different-url-ranking]
+what = "Another page of the same website ranks for the main keyword of this page."
+why = "Searchers do not land on the page intended for the topic."
+fix = "Strengthen the intended page with internal links and separate the content of both pages clearly."
+
+[issues.rankings-ai-overview-not-cited]
+what = "The page ranks near the top for its main keyword but is not cited in the AI overview of the search results."
+why = "A citation in the AI overview can bring additional visibility."
+fix = "Answer the search question on the page briefly and verifiably, ideally at the start of a section."
+
+[issues.llm-mentions-orphan-urls]
+what = "Language models cite the page as a source, but the crawl found no internal link to it."
+why = "A cited page without internal links connects visitors poorly to the rest of the website."
+fix = "Link to the page internally or redirect it to a current page."
+
+[issues.link-metrics-lost-backlinks]
+what = "The page has lost more backlinks in the selected period than the configured threshold allows."
+why = "Lost links can weaken the standing of the page."
+fix = "Check which links have disappeared and ask important websites to restore them."
+
+[issues.link-metrics-non-200-with-backlinks]
+what = "Other websites link to this address, but it responds with an error or not at all."
+why = "Visitors land on an error page and the effect of the links is lost."
+fix = "Restore the page or redirect it permanently to its suitable successor."
+
+[issues.link-metrics-non-indexable-with-backlinks]
+what = "Other websites link to this page, but it is not indexable."
+why = "The page cannot appear in search despite the links."
+fix = "Check whether the block is intended and make the page indexable or redirect it."
+
+[issues.link-metrics-redirect-with-backlinks]
+what = "Other websites link to an address that redirects."
+why = "Direct links are faster and survive if the redirect is removed."
+fix = "Keep the redirect in place permanently and ask important websites to use the new address."
+
+[issues.link-metrics-redirect-to-error-with-backlinks]
+what = "Other websites link to a redirect that has several hops or does not end on an indexable page."
+why = "Visitors and the effect of the links do not reliably reach the target."
+fix = "Redirect the address in one step to a reachable, indexable page."
