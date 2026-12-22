@@ -309,10 +309,7 @@ async fn a_run_ends_with_the_message_after_one_request() {
             .conn()
             .query_row("SELECT status FROM ai_answers", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(
-            status, "Error: 307 Redirect not allowed",
-            "{provider}"
-        );
+        assert_eq!(status, "Error: 307 Redirect not allowed", "{provider}");
     }
 }
 
