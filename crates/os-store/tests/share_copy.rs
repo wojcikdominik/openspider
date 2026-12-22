@@ -622,28 +622,97 @@ fn an_own_robots_txt_leaves_no_trace_but_its_row() {
     );
 }
 
-// spec: CLOUD-011
-#[test]
-fn robots_txt_and_headers_of_foreign_hosts_stay_behind() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = crawl(dir.path(), "a.ospider", stored());
-    // 11: eigene Subdomain; 12: fremder Host im Netz des Nutzers; 13: dessen robots.txt (Hilfsabruf).
-    edit(
-        &path,
+/// Gibt es in `crawl` dazu: 11 eigene Subdomain, 12 Seite eines fremden Hosts im Netz des Nutzers (gelesen wie eine eigene,
+/// etwa als Ziel einer verfolgten Weiterleitung), 13 dessen robots.txt (Hilfsabruf).
+fn add_foreign_host(path: &Path) {
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(
         "INSERT INTO urls (id, url, address, origin, is_internal, in_tables, state, discovered_via, folder_depth, url_length,
-                           content_class, status_code, status)
-         VALUES (11, 'https://blog.site.test/', 'https://blog.site.test/', 'https://blog.site.test', 1, 1, 'done', 'link', 0, 23, 'HTML', 200, 'OK'),
-                (12, 'http://localhost:8900/a', 'http://localhost:8900/a', 'http://localhost:8900', 0, 1, 'done', 'link', 0, 23, 'HTML', 404, 'Not Found'),
-                (13, 'http://localhost:8900/robots.txt', 'http://localhost:8900/robots.txt', 'http://localhost:8900', 0, 0, 'done', 'robots_txt', 0, 32, 'Other', 200, 'OK');
+                           content_class, content_type, status_code, status, response_time_ms, redirect_url, title_1, meta_desc_1,
+                           h1_1, h2_1, word_count, text_ratio, hash_md5, indexability, indexability_status)
+         VALUES (11, 'https://blog.site.test/', 'https://blog.site.test/', 'https://blog.site.test', 1, 1, 'done', 'link', 0, 23,
+                 'HTML', 'text/html', 200, 'OK', 5, NULL, 'mk-intern-titel-km', NULL, NULL, NULL, 7, 0.5, 'aa', 'Indexable', NULL),
+                (12, 'http://localhost:8900/a', 'http://localhost:8900/a', 'http://localhost:8900', 0, 1, 'done', 'link', 0, 23,
+                 'HTML', 'text/html', 404, 'Not Found', 9, 'http://localhost:8900/b', 'mk-fremd-titel-km', 'mk-fremd-text-km',
+                 'mk-fremd-h1-km', 'mk-fremd-h2-km', 7, 0.5, 'mk-fremd-hash-km', 'Non-Indexable', 'noindex'),
+                (13, 'http://localhost:8900/robots.txt', 'http://localhost:8900/robots.txt', 'http://localhost:8900', 0, 0, 'done',
+                 'robots_txt', 0, 32, 'Other', 'text/plain', 200, 'OK', 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
          INSERT INTO links (id, source_id, target_id, target_raw, link_type, position, anchor, follow)
-         VALUES (11, 1, 12, 'http://localhost:8900/a', 'Hyperlink', 2, 'Extern', 1);
+         VALUES (11, 1, 12, 'http://localhost:8900/a', 'Hyperlink', 2, 'Extern', 1),
+                (12, 12, NULL, '/mk-fremd-ziel-km', 'Hyperlink', 0, 'mk-fremd-anker-km', 1);
+         INSERT INTO canonicals VALUES (12, 'html', 0, '/mk-fremd-canonical-km', 'http://localhost:8900/mk-fremd-canonical-km', NULL, 1);
          INSERT INTO robots_files (origin, robots_url, fetch_status, status_code, attempts, body)
          VALUES ('https://blog.site.test', 'https://blog.site.test/robots.txt', 'ok', 200, 1, 'mk-intern-robots-km'),
                 ('http://localhost:8900', 'http://localhost:8900/robots.txt', 'ok', 200, 1, 'mk-fremd-robots-km');
          INSERT INTO http_headers VALUES (11, 'response', 0, 'server', 'mk-intern-header-km'),
                 (12, 'response', 0, 'server', 'mk-fremd-header-km'),
                 (13, 'response', 0, 'server', 'mk-fremd-header-km');",
+    )
+    .unwrap();
+    // Unkomprimiert, damit die Bytesuche ihn sähe.
+    for (id, body) in [(11, "mk-intern-html-km"), (12, "mk-fremd-html-km")] {
+        conn.execute(
+            "INSERT INTO page_html (url_id, encoding, body, compression, body_bytes, truncated) \
+             VALUES (?1, 'UTF-8', CAST(?2 AS BLOB), NULL, ?3, 0)",
+            params![id, body, body.len()],
+        )
+        .unwrap();
+    }
+}
+
+// spec: CLOUD-011
+#[test]
+fn source_text_and_content_of_foreign_hosts_stay_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    add_foreign_host(&path);
+    let result = built(&path);
+    let conn = result.conn();
+    let bytes = std::fs::read(&result.file).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let mut left = Vec::new();
+    for mark in [
+        "html",
+        "titel",
+        "text",
+        "h1",
+        "h2",
+        "hash",
+        "anker",
+        "ziel",
+        "canonical",
+    ] {
+        let mark = format!("mk-fremd-{mark}-km");
+        assert!(contains(&original, mark.as_bytes()), "{mark}");
+        if contains(&bytes, mark.as_bytes()) {
+            left.push(mark);
+        }
+    }
+    assert_eq!(left, [""; 0], "Inhalte des fremden Hosts in der Kopie");
+    assert_eq!(
+        strings(&conn, "SELECT address FROM q_page_html ORDER BY url_id"),
+        ["https://site.test/", "https://blog.site.test/"]
     );
+    assert!(contains(&bytes, b"mk-intern-html-km"));
+    assert!(contains(&bytes, b"mk-intern-titel-km"));
+    // Der Abruf bleibt vollständig, der Inhalt ist leer.
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT concat_ws('|', address, status_code, status, content_type, redirect_url, response_time, inlinks,
+                              title_1, meta_description_1, h1_1, h2_1, canonical_link_element_1, word_count, hash)
+               FROM q_urls WHERE url_id = 12"
+        ),
+        ["http://localhost:8900/a|404|Not Found|text/html|http://localhost:8900/b|0.009|0"]
+    );
+}
+
+// spec: CLOUD-011
+#[test]
+fn robots_txt_and_headers_of_foreign_hosts_stay_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    add_foreign_host(&path);
     let foreign = "SELECT value FROM http_headers WHERE url_id IN (12, 13) \
                    UNION ALL SELECT body FROM robots_files WHERE origin LIKE '%localhost%'";
     assert_eq!(strings(&Connection::open(&path).unwrap(), foreign).len(), 3);
