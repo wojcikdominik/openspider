@@ -460,6 +460,11 @@ impl RequestMeta {
         exec: &Execution<T>,
         reply: Option<(u16, Option<Usage>, Option<String>)>,
     ) -> Self {
+        // Nicht gesendet (Bildformat, das der Anbieter nicht annimmt): keine Protokollzeile (AI-014).
+        let sent = !matches!(
+            &exec.result,
+            Err(e) if matches!(e.error, ProviderError::UnsupportedImageFormat { .. })
+        );
         let (http_status, usage, request_id, received) = match (&exec.result, reply) {
             (Ok(_), Some((status, usage, id))) => (Some(status), usage, id, true),
             // Fehlerantwort: Request-ID der letzten Antwort (M4-K09, Befund B1).
@@ -472,7 +477,7 @@ impl RequestMeta {
             _ => (exec.http_status(), None, None, false),
         };
         Self {
-            attempts: exec.attempts,
+            attempts: if sent { exec.attempts } else { 0 },
             retries: exec.retries(),
             http_status,
             error_code: exec.error_code().map(str::to_string),

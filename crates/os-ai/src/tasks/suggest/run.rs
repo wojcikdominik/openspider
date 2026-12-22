@@ -865,7 +865,7 @@ impl Engine<'_> {
                     estimated_input_tokens,
                     estimated_output_tokens,
                     redactions: guarded.redactions,
-                    sent: guarded.sent && meta.is_some(),
+                    sent: guarded.sent && meta.as_ref().is_some_and(|m| m.attempts > 0),
                     meta,
                 };
                 let fail = |status: AiStatus, sent: Sent| RoundFailure {

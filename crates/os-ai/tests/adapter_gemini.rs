@@ -12,7 +12,8 @@ use os_ai::adapters::shared::ApiKey;
 use os_ai::catalog::{Endpoint, PriceKey, PriceTable};
 use os_ai::limits::{Execution, Limiter, ProviderLimits, RequestSpec};
 use os_ai::provider::{
-    execute, AiProvider, Capabilities, CapabilitySource, Outcome, ReasoningLevel, Request,
+    execute, AiProvider, Capabilities, CapabilitySource, Outcome, ProviderError, ReasoningLevel,
+    Request,
 };
 use os_ai::schema::RawAnswer;
 use os_ai::{AiStatus, PreviewSwitch};
@@ -467,4 +468,76 @@ async fn an_echoed_key_never_leaves_the_adapter() {
     assert!(seen.contains("bad ") && seen.contains("clean"));
     assert!(!seen.contains(GEMINI_KEY), "{seen}");
     assert!(!seen.contains(&GEMINI_KEY[GEMINI_KEY.len() - 12..]));
+}
+
+// spec: AI-007
+// GIF und andere Formate außerhalb der Liste des Anbieters gehen nicht hinaus: eigene Fehlerart, kein Versuch zählt für
+// Wiederholung oder Schutzschalter, auch wenn daneben ein zulässiges Bild steht.
+#[tokio::test]
+async fn unsupported_image_formats_are_refused_before_sending() {
+    let mock = Mock::start().await;
+    let adapter = adapter(&mock);
+    let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1];
+    let mut request = text_request(gemini_model(), "x");
+    request.input.push(image_input(&png).unwrap());
+    request.input.push(image_input(b"GIF89a....").unwrap());
+    let execution = run(&gemini_limiter(), &adapter, &request).await;
+    assert_eq!(execution.attempts, 1);
+    let error = execution.result.unwrap_err();
+    assert_eq!(
+        error.error,
+        ProviderError::UnsupportedImageFormat {
+            media_type: "image/gif".into()
+        }
+    );
+    assert_eq!(error.status, AiStatus::SkippedUnsupportedFormat);
+    assert!(mock.requests_to(GENERATE).is_empty());
+}
+
+// spec: INTEG-005
+// Nachtrag 22.12.2026: `RetryInfo.retryDelay` im Fehlerkörper gilt wie `Retry-After`; stehen beide da, gilt die längere
+// Wartezeit; ein nicht lesbarer Wert zählt als fehlend (Backoff 1 s).
+#[tokio::test]
+async fn retry_delay_in_the_error_body_counts_like_retry_after() {
+    for (delay, header, expected_ms) in [
+        ("12.5s", None, 12_500),
+        ("12.5s", Some("20"), 20_000),
+        ("12.5s", Some("3"), 12_500),
+        ("bald", None, 1_000),
+        ("-4s", None, 1_000),
+    ] {
+        let server = HeaderServer::start(vec![
+            Canned {
+                status: 429,
+                headers: header
+                    .iter()
+                    .map(|h: &&str| ("retry-after".to_string(), h.to_string()))
+                    .collect(),
+                body: json!({"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED",
+                    "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay}]}})
+                .to_string(),
+            },
+            Canned {
+                status: 200,
+                headers: Vec::new(),
+                body: json!({"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "ok"}]}}]})
+                    .to_string(),
+            },
+        ])
+        .await;
+        let adapter = GeminiAdapter::new(
+            reqwest::Client::new(),
+            GeminiConfig::new(ApiKey::new(GEMINI_KEY)).with_base_url(server.base_url()),
+        );
+        let limiter = gemini_limiter();
+        let execution = run(&limiter, &adapter, &text_request(gemini_model(), "x")).await;
+        assert!(execution.result.is_ok(), "{delay} {header:?}");
+        assert_eq!(execution.attempts, 2);
+        let waited = execution.attempt_starts[1] - execution.attempt_starts[0];
+        assert_eq!(
+            waited,
+            Duration::from_millis(expected_ms),
+            "{delay} {header:?}"
+        );
+    }
 }

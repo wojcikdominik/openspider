@@ -133,3 +133,33 @@ async fn quota_is_shared_and_only_embedding_models_are_offered() {
     assert_eq!(mock.requests_to(BATCH).len(), 1);
     assert!(adapter.quota().is_tripped());
 }
+
+// spec: AI-020
+// spec: AI-008
+// Abgelehnter Schlüssel (HTTP 400 mit `API_KEY_INVALID`): genau ein Request, auch bei mehreren Bündeln; keine
+// Einzelversuche je Text. Alle Texte tragen den Status der auslösenden Antwort.
+#[tokio::test]
+async fn a_rejected_key_ends_the_embedding_run_after_one_request() {
+    let mock = Mock::start().await;
+    let provider = GeminiEmbeddings::new(reqwest::Client::new(), config(&mock));
+    mock.scenario("gemini", "key-invalid", 100).await;
+    let texts: Vec<String> = (0..5).map(|i| format!("Text {i}")).collect();
+    let settings = EmbeddingSettings::new(MODEL).with_batch_size(3);
+    let run = embed_texts(
+        &provider,
+        &gemini_limiter(),
+        &NoEmbeddingCache,
+        &settings,
+        &texts,
+    )
+    .await
+    .unwrap();
+    assert_eq!(mock.requests_to(BATCH).len(), 1);
+    assert_eq!(run.requests.len(), 1);
+    for result in &run.results {
+        assert_eq!(
+            result.status.to_string(),
+            "Error: 400 API key not valid. Please pass a valid API key."
+        );
+    }
+}

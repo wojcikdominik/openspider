@@ -13,8 +13,10 @@
 //! - Modellliste: <https://aistudio.google.com/api-reference/models/list-models.md>
 //! - Fehler: <https://aistudio.google.com/docs/api-errors.md?generate-content=true>,
 //!   <https://aistudio.google.com/docs/billing.md>
+//! - Wartezeit im Fehlerkörper (`google.rpc.RetryInfo`, INTEG-005, Nachtrag 22.12.2026):
+//!   <https://github.com/googleapis/googleapis/blob/master/google/rpc/error_details.proto>
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, CONTENT_TYPE};
 use reqwest::StatusCode;
@@ -45,8 +47,8 @@ pub const ENDPOINT: &str = "chat-completions";
 pub const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
 /// Header mit dem API-Schlüssel.
 pub const API_KEY_HEADER: &str = "x-goog-api-key";
-/// Bildformate, die der Anbieter annimmt. GIF gehört nicht dazu: Aufrufer prüfen mit [`accepts_image`] und vergeben
-/// `Skipped (unsupported format)` (AI-020).
+/// Bildformate, die der Anbieter annimmt. GIF gehört nicht dazu: [`GeminiAdapter::send`] sendet dann nichts und meldet
+/// [`ProviderError::UnsupportedImageFormat`].
 pub const SUPPORTED_MEDIA_TYPES: [&str; 5] = [
     "image/png",
     "image/jpeg",
@@ -339,6 +341,16 @@ impl GeminiAdapter {
         request: &Request,
         repair: Option<&RepairRequest>,
     ) -> Result<AdapterReply, AttemptFailure> {
+        let refused = request.input.iter().find_map(|input| match input {
+            Input::Image { media_type, .. } if !accepts_image(media_type) => Some(media_type),
+            _ => None,
+        });
+        if let Some(media_type) = refused {
+            return Err(ProviderError::UnsupportedImageFormat {
+                media_type: media_type.clone(),
+            }
+            .into());
+        }
         let structured = request.response_schema.is_some();
         let builder = self
             .client
@@ -586,7 +598,8 @@ fn classify_error(
             error_code: error_code.clone(),
         });
     }
-    let retry = retry_after(headers, wall_millis(limiter));
+    // INTEG-005, Nachtrag 22.12.2026: Kopf und Körper nennen eine Wartezeit → die längere gilt.
+    let retry = retry_after(headers, wall_millis(limiter)).max(retry_info(body));
     let failure = if code == 429 {
         rate_limited(retry, code)
     } else {
@@ -596,6 +609,23 @@ fn classify_error(
         Some(code) => failure.with_error_code(code),
         None => failure,
     }
+}
+
+/// Wartezeit aus `error.details[]` (`google.rpc.RetryInfo`, Feld `retryDelay`, z. B. `"12.5s"`); nicht lesbar → `None`.
+fn retry_info(body: &Value) -> Option<Duration> {
+    body.pointer("/error/details")?
+        .as_array()?
+        .iter()
+        .filter(|d| {
+            d.get("@type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.ends_with("/google.rpc.RetryInfo"))
+        })
+        .filter_map(|d| {
+            let seconds = d.get("retryDelay")?.as_str()?.trim().strip_suffix('s')?;
+            Duration::try_from_secs_f64(seconds.parse().ok()?).ok()
+        })
+        .max()
 }
 
 impl AiProvider for GeminiAdapter {
