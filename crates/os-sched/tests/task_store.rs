@@ -542,3 +542,44 @@ fn sending_to_evnxt_is_stored_visibly_but_consent_never_travels_with_a_file() {
     let imported = bundle::import_into(&store, &foreign).unwrap();
     assert_eq!(imported[0].output.evnxt, bare);
 }
+
+// spec: CLOUD-015
+// spec: OUT-168
+#[test]
+fn a_task_that_can_never_send_to_evnxt_is_invalid() {
+    use os_sched::tasks::model::EvnxtSend;
+    let with = |change: &dyn Fn(&mut Task)| {
+        let mut task = nightly();
+        task.output.evnxt = Some(EvnxtSend {
+            website: "example.org".into(),
+            ..EvnxtSend::default()
+        });
+        change(&mut task);
+        let issues = validate::validate(&task, &TestEnv::complete());
+        let found = issues.iter().filter(|i| i.key.contains("evnxt"));
+        found
+            .map(|i| (i.path.clone(), i.key.clone()))
+            .collect::<Vec<_>>()
+    };
+    let one = |path: &str, key: &str| vec![(path.to_string(), key.to_string())];
+    assert!(with(&|_| {}).is_empty());
+    assert_eq!(
+        with(&|t| t.output.evnxt.as_mut().unwrap().website = " ".into()),
+        one("evnxt.website", "tasks-issue-evnxt-website-missing")
+    );
+    assert_eq!(
+        with(&|t| t.crawl.source = Source::List {
+            path: "urls.txt".into()
+        }),
+        one("evnxt", "tasks-issue-evnxt-list-mode")
+    );
+    for key in ["extraction.store_html", "extraction.http_headers"] {
+        let off = |t: &mut Task| {
+            t.crawl.overrides.insert(key.into(), "false".into());
+        };
+        assert_eq!(
+            with(&off),
+            one("crawl.overrides", "tasks-issue-evnxt-source-off")
+        );
+    }
+}
