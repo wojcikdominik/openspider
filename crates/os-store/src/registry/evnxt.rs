@@ -11,7 +11,7 @@ use os_model::evnxt::{is_valid_id, FailReason, IdempotencyKey, UploadRequest, Up
 use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 mod facts;
-pub use facts::{upload_facts, UploadFacts};
+pub use facts::{crawl_config, upload_facts, UploadFacts};
 
 /// Migrationen von `.registry.sqlite` (`PRAGMA user_version`). Stand 0 sind Dateien bis 1.1; deren Tabellen `projects`
 /// und `locations` legt weiterhin `open_state` an. Neue Schritte nur anhängen und nur additiv: Ältere Programmversionen
