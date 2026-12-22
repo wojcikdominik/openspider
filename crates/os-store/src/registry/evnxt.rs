@@ -50,16 +50,15 @@ const MIGRATIONS: &[&str] = &["CREATE TABLE evnxt_uploads(
         PRIMARY KEY(idempotency_key, part)
     ) WITHOUT ROWID;
     CREATE TABLE evnxt_wishes(
-        crawl_id TEXT PRIMARY KEY,
+        crawl_id TEXT NOT NULL,
         website_id TEXT NOT NULL,
         requested_at TEXT NOT NULL,
-        error_code TEXT
+        error_code TEXT,
+        PRIMARY KEY(crawl_id, website_id)
     ) WITHOUT ROWID;"];
 
 /// Unerledigt: Es gibt noch eine lokale Kopie oder der Abbruch ist dem Dienst noch nicht gemeldet.
 const UNFINISHED: &str = "(package_path IS NOT NULL OR abort_pending = 1)";
-
-const DELETE_WISH: &str = "DELETE FROM evnxt_wishes WHERE crawl_id=?1";
 
 const COLUMNS: &str =
     "idempotency_key, account_id, account_name, website_id, website_domain, request, package_path, upload_id, \
@@ -177,7 +176,7 @@ impl JournalEntry {
 }
 
 /// „Senden ausstehend“ (CLOUD-015): Der Crawl soll gesendet werden, ist es aber nicht. Gilt auch ohne Journaleintrag, wenn schon
-/// die Vorprüfung scheiterte. Höchstens einer je Crawl.
+/// die Vorprüfung scheiterte. Höchstens einer je Crawl und Website.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendWish {
     /// Der Crawl.
@@ -290,8 +289,13 @@ impl EvnxtJournal {
         let sent = |s: &UploadState| s.is_transferred() && *s != UploadState::Failed;
         if e.state.as_ref().is_some_and(sent) {
             tx.execute(
-                "DELETE FROM evnxt_wishes WHERE crawl_id=?1 AND requested_at<=?2",
-                params![e.crawl_id().to_string(), e.created_at.to_db()],
+                "DELETE FROM evnxt_wishes WHERE crawl_id=?1 AND requested_at<=?2 AND website_id IN (?3, ?4)",
+                params![
+                    e.crawl_id().to_string(),
+                    e.created_at.to_db(),
+                    e.website_id,
+                    e.website_domain
+                ],
             )?;
         }
         tx.commit()?;
@@ -424,7 +428,7 @@ impl EvnxtJournal {
         Ok(())
     }
 
-    /// Merkt „Senden ausstehend“ vor oder ersetzt den Vermerk des Crawls.
+    /// Merkt „Senden ausstehend“ vor oder ersetzt den Vermerk zu Crawl und Website.
     pub fn put_wish(&self, wish: &SendWish) -> Result<(), StoreError> {
         self.conn.execute(
             "INSERT OR REPLACE INTO evnxt_wishes(crawl_id, website_id, requested_at, error_code) VALUES (?1,?2,?3,?4)",
@@ -444,7 +448,7 @@ impl EvnxtJournal {
             .conn
             .prepare(
                 "SELECT crawl_id, website_id, requested_at, error_code FROM evnxt_wishes
-                 ORDER BY requested_at DESC, crawl_id DESC",
+                 ORDER BY requested_at DESC, crawl_id DESC, website_id",
             )?
             .query_map([], |r| {
                 Ok((
@@ -467,9 +471,13 @@ impl EvnxtJournal {
             .collect()
     }
 
-    /// Entfernt den Vermerk (gesendet oder verworfen); ein fehlender ist kein Fehler.
-    pub fn remove_wish(&self, crawl: &CrawlId) -> Result<(), StoreError> {
-        self.conn.execute(DELETE_WISH, [crawl.to_string()])?;
+    /// Entfernt den Vermerk zu einer Website (gesendet oder verworfen); ein fehlender ist kein Fehler. `website_id` steht so
+    /// da, wie der Vermerk sie nennt.
+    pub fn remove_wish(&self, crawl: &CrawlId, website_id: &str) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM evnxt_wishes WHERE crawl_id=?1 AND website_id=?2",
+            [crawl.to_string().as_str(), website_id],
+        )?;
         Ok(())
     }
 
@@ -499,7 +507,7 @@ impl EvnxtJournal {
 /// (CLOUD-012); ihr Eintrag bleibt bis zum Ende im Journal, erscheint aber nicht mehr im Verlauf.
 pub(super) fn crawl_deleted(conn: &Connection, crawl: &CrawlId) -> Result<(), StoreError> {
     let id = crawl.to_string();
-    conn.execute(DELETE_WISH, [&id])?;
+    conn.execute("DELETE FROM evnxt_wishes WHERE crawl_id=?1", [&id])?;
     let any: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM evnxt_uploads WHERE crawl_id=?1 LIMIT 1",
