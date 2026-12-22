@@ -236,7 +236,8 @@ pub struct Output {
 pub struct EvnxtSend {
     /// ID oder Domain der Website.
     pub website: String,
-    /// Entspricht `--accept-publish-warning`: auch bei Anmeldung, privater Adresse oder Cookie-Fund senden.
+    /// Entspricht `--accept-publish-warning`: auch bei Anmeldung, privater Adresse, Cookie-Fund oder
+    /// dem Wert eines eigenen Request-Headers im Quelltext senden.
     #[serde(default)]
     pub accept_publish_warning: bool,
     /// Einwilligung für Rechner ohne App (entspricht `--evnxt-consent`); sonst gilt die in der App erteilte.
