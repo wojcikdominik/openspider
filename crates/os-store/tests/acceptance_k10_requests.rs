@@ -171,8 +171,9 @@ fn log_columns_follow_the_spec_order() {
 #[test]
 fn fresh_file_stores_the_new_columns() {
     // S2 (06 OUT-276): Schema 7 ergänzt die Lesesichten, S1d (06 OUT-275) in Schema 8 und S3 (01 CRAWL-154) in
-    // Schema 9 das Manifest, S2b (06 OUT-277) in Schema 10 weitere Lesesichten; die Spalten aus Schema 6 bleiben.
-    assert_eq!(SCHEMA_VERSION, 10);
+    // Schema 9 das Manifest, S2b (06 OUT-277) in Schema 10 und S45-0 (01 CRAWL-153) in
+    // Schema 11 weitere Lesesichten; die Spalten aus Schema 6 bleiben.
+    assert_eq!(SCHEMA_VERSION, 11);
     let dir = tempfile::tempdir().unwrap();
     let path = create(dir.path());
     let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
