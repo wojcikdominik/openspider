@@ -330,6 +330,7 @@ fn prepare(
     let mut restored = resume::restore(&file, &cfg, meta.mode, true)?;
     crate::frontier::restore_follow_chains(&file, &cfg, &mut restored.core)?;
     crate::session_guard::initialize(&mut restored.core, &cfg, deps)?;
+    crate::pattern_guard::restore(&mut restored.core, &file, &cfg, deps.clock.clone())?;
     let (scope, start_encoded, start_url) = match meta.mode {
         CrawlMode::Serp => return Err(EngineError::Invalid(
             "SERP-Entwürfe werden offline importiert; für neue Werte die Datei erneut hochladen"
@@ -557,7 +558,13 @@ fn added_batch(
             continue;
         }
         let norm = os_url::normalize(&url);
-        if core.lookup(&norm.encoded).is_some() {
+        // Eine am Musterdeckel abgewiesene URL wird nachgeholt, wenn der Nutzer sie von Hand hinzufügt (CRAWL-152).
+        if core.lookup(&norm.encoded).is_some_and(|known| {
+            !core
+                .pattern_guard
+                .as_ref()
+                .is_some_and(|g| g.is_rejected(known.id))
+        }) {
             summary.duplicates += 1;
             continue;
         }
@@ -656,6 +663,12 @@ pub fn add_urls_to_file_for(
     .map_err(|e| EngineError::Invalid(e.to_string()))?;
     let scope = CrawlScope::new(Scope::new(&norm, &cfg.scope).with_cdns(&cfg.cdns));
     let mut restored = resume::restore(file, cfg, meta.mode, true)?;
+    crate::pattern_guard::restore(
+        &mut restored.core,
+        file,
+        cfg,
+        Arc::new(os_model::SystemClock),
+    )?;
     let (summary, batch) = added_batch(&mut restored.core, urls, cfg, &scope, &rules)?;
     let mut sink = SqliteSink::open(file.path(), os_store::StorageProfile::Balanced)?;
     sink.write(batch)?;

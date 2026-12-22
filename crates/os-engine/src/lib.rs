@@ -20,6 +20,7 @@ pub mod frontier;
 pub mod lifecycle;
 pub mod list_input;
 pub mod memory;
+pub(crate) mod pattern_guard;
 pub mod progress;
 pub mod queue;
 pub(crate) mod queue_disk;

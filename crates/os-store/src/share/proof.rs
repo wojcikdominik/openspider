@@ -1,0 +1,366 @@
+//! Nachweis an der fertigen Kopie (CLOUD-011): Struktur, Zugangsdaten in Adressen, bekannte Geheimnisse, Cookies der Website.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::types::ValueRef;
+use rusqlite::Connection;
+
+use super::body::{self, MAX_BODY_BYTES};
+use super::clean::{
+    header_list_sql, meta_allowed, meta_cleared, table_names, Origin, CLEARED_COLUMNS,
+};
+use super::needles::{Buffers, Builder, Needles, Tag};
+use super::{quoted, Ctx, Finding, FindingKind, Phase, ShareError, SHARED_TABLES};
+
+/// Kürzere Werte kommen zufällig vor und werden nicht gesucht.
+const MIN_SECRET_CHARS: usize = 8;
+
+/// Speichergrenze der Suchmuster. Passen die Cookie-Werte nicht hinein, läuft die Suche in mehreren Durchgängen.
+const MAX_PATTERN_BYTES: usize = 48 << 20;
+
+/// Kennung der Cookie-Werte; bekannte Geheimnisse zählen ab 1.
+const COOKIE: Tag = 0;
+
+/// Platzhalter geschwärzter Header-Werte, kein Geheimnis.
+const REDACTED: &str = "<redacted>";
+
+/// Spalten mit Adressen, soweit sie in der Kopie nicht ohnehin leer sind. Spalten, die ein Schema nicht hat, werden übergangen.
+const ADDRESS_COLUMNS: &[(&str, &[&str])] = &[
+    ("urls", &["url", "address", "origin", "redirect_url"]),
+    ("links", &["target_raw"]),
+    ("canonicals", &["raw", "resolved"]),
+    ("sitemaps", &["url", "final_url"]),
+    ("sitemap_entries", &["loc_raw"]),
+    ("robots_files", &["origin", "robots_url"]),
+];
+
+/// Liefert die Cookie-Funde, die der Nutzer bestätigen muss; alles andere ist ein Fehler.
+pub(super) fn prove(
+    conn: &Connection,
+    cookies: &Connection,
+    origin: &Origin,
+    ctx: &Ctx<'_>,
+) -> Result<Vec<Finding>, ShareError> {
+    ctx.report(Phase::Verify, 0, None);
+    structure(conn)?;
+    let mut findings = userinfo(conn, ctx)?;
+    findings.extend(known_values(conn, cookies, origin, ctx)?);
+    let refuses = |f: &Finding| f.kind != FindingKind::SiteCookie || origin.with_login;
+    if findings.iter().any(refuses) {
+        return Err(ShareError::Refused(findings));
+    }
+    Ok(findings)
+}
+
+fn structure(conn: &Connection) -> Result<(), ShareError> {
+    let fail = |table: &str, reason| {
+        Err(ShareError::Structure {
+            table: table.to_string(),
+            reason,
+        })
+    };
+    let exists = |sql: &str| {
+        conn.query_row(&format!("SELECT EXISTS({sql})"), [], |r| {
+            r.get::<_, bool>(0)
+        })
+    };
+    for table in table_names(conn)? {
+        if !SHARED_TABLES.contains(&table.as_str())
+            && exists(&format!("SELECT 1 FROM {}", quoted(&table)))?
+        {
+            return fail(&table, "nicht auf der Positivliste und nicht leer");
+        }
+    }
+    if exists(&format!(
+        "SELECT 1 FROM http_headers WHERE direction <> 'response' OR lower(name) NOT IN ({})",
+        header_list_sql()
+    ))? {
+        return fail("http_headers", "Header außerhalb der Liste");
+    }
+    for (table, columns) in CLEARED_COLUMNS {
+        let any: Vec<String> = columns.iter().map(|c| format!("{c} IS NOT NULL")).collect();
+        if exists(&format!("SELECT 1 FROM {table} WHERE {}", any.join(" OR ")))? {
+            return fail(table, "Freitext-Spalte nicht geleert");
+        }
+    }
+    if exists("SELECT 1 FROM robots_files WHERE fetch_status = 'custom' AND body IS NOT NULL")? {
+        return fail("robots_files", "eigene robots.txt nicht geleert");
+    }
+    let mut stmt = conn.prepare("SELECT key, value FROM crawl_meta")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let (key, value): (String, String) = (row.get(0)?, row.get(1)?);
+        if !meta_allowed(&key) || (meta_cleared(&key) && !value.is_empty()) {
+            return fail("crawl_meta", "Schlüssel nicht erlaubt oder nicht geleert");
+        }
+    }
+    if conn.pragma_query_value(None, "freelist_count", |r| r.get::<_, i64>(0))? != 0 {
+        return fail("sqlite_schema", "freie Seiten");
+    }
+    Ok(())
+}
+
+fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
+    conn.prepare(&format!("PRAGMA table_info({})", quoted(table)))?
+        .query_map([], |r| r.get(1))?
+        .collect()
+}
+
+fn userinfo(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError> {
+    let mut findings = Vec::new();
+    let mut add = |table: &str, column: &str, count: u64| {
+        if count > 0 {
+            findings.push(Finding {
+                kind: FindingKind::Userinfo,
+                table: table.to_string(),
+                column: column.to_string(),
+                count,
+            });
+        }
+    };
+    for (table, wanted) in ADDRESS_COLUMNS {
+        let present = columns(conn, table)?;
+        for column in wanted.iter().filter(|c| present.iter().any(|p| p == *c)) {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {column} FROM {table} WHERE instr({column}, '@') > 0"
+            ))?;
+            let mut rows = stmt.query([])?;
+            let mut count = 0;
+            while let Some(row) = rows.next()? {
+                ctx.check()?;
+                if let ValueRef::Text(t) = row.get_ref(0)? {
+                    count += u64::from(has_userinfo(&String::from_utf8_lossy(t)));
+                }
+            }
+            add(table, column, count);
+        }
+    }
+    let start: Option<String> = conn.query_row(
+        "SELECT MAX(value) FROM crawl_meta WHERE key = 'start_url'",
+        [],
+        |r| r.get(0),
+    )?;
+    add(
+        "crawl_meta",
+        "start_url",
+        u64::from(start.is_some_and(|u| has_userinfo(&u))),
+    );
+    let osconfig: String = conn.query_row("SELECT osconfig FROM crawl_config", [], |r| r.get(0))?;
+    // In der Konfiguration steht eine Adresse irgendwo im Text (Regeln, User-Agent).
+    let count = osconfig
+        .match_indices("://")
+        .filter(|(at, _)| authority_has_userinfo(&osconfig[at + 3..]))
+        .count();
+    add("crawl_config", "osconfig", count as u64);
+    Ok(findings)
+}
+
+/// Ob eine Adresse, auch eine rohe aus dem Quelltext, vor dem Host Zugangsdaten nennt. `mailto:` und andere Schemata ohne `//`
+/// haben keine; bei `http(s)`, `ftp` und `ws(s)` zählen fehlende und umgekehrte Schrägstriche wie im Browser.
+fn has_userinfo(raw: &str) -> bool {
+    let url: String = raw
+        .trim_start_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let slash = |c: char| c == '/' || c == '\\';
+    let scheme = url.split_once(':').filter(|(s, _)| {
+        s.starts_with(|c: char| c.is_ascii_alphabetic())
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    });
+    let rest = match scheme {
+        Some((s, rest)) => match s.to_ascii_lowercase().as_str() {
+            "http" | "https" | "ftp" | "ws" | "wss" => {
+                return authority_has_userinfo(rest.trim_start_matches(slash))
+            }
+            "mailto" => return false,
+            _ => rest,
+        },
+        None => url.as_str(),
+    };
+    let mut chars = rest.chars();
+    chars.next().is_some_and(slash)
+        && chars.next().is_some_and(slash)
+        && authority_has_userinfo(chars.as_str())
+}
+
+/// `rest` beginnt hinter `//`.
+fn authority_has_userinfo(rest: &str) -> bool {
+    let end = rest
+        .find(|c: char| {
+            matches!(c, '/' | '\\' | '?' | '#' | '"' | '\'' | '<' | '>') || c.is_whitespace()
+        })
+        .unwrap_or(rest.len());
+    rest[..end]
+        .rsplit_once('@')
+        .is_some_and(|(user, _)| user.chars().any(|c| c != ':'))
+}
+
+fn known_values(
+    conn: &Connection,
+    cookies: &Connection,
+    origin: &Origin,
+    ctx: &Ctx<'_>,
+) -> Result<Vec<Finding>, ShareError> {
+    let secrets: Vec<_> = ctx
+        .request
+        .secrets
+        .iter()
+        .chain(&origin.header_secrets)
+        .collect();
+    let mut builder = Builder::default();
+    for (tag, secret) in (COOKIE + 1..).zip(&secrets) {
+        if secret.value.chars().count() >= MIN_SECRET_CHARS && secret.value != REDACTED {
+            builder.add_value(tag, &secret.value);
+        }
+        if let Some(user) = &secret.username {
+            let pair = format!("{user}:{}", secret.value);
+            // Das kodierte Paar ist lang genug, auch wenn das Kennwort allein zu kurz für die Suche ist.
+            if !secret.value.is_empty() && pair.chars().count() >= MIN_SECRET_CHARS {
+                builder.add_base64(tag, pair.as_bytes());
+            }
+        }
+    }
+
+    let mut counts: BTreeMap<(Tag, String, String), u64> = BTreeMap::new();
+    let mut stmt = cookies.prepare("SELECT value FROM cookie_values")?;
+    let mut rows = stmt.query([])?;
+    loop {
+        let mut exhausted = true;
+        while let Some(row) = rows.next()? {
+            if let ValueRef::Text(t) = row.get_ref(0)? {
+                builder.add_value(COOKIE, &String::from_utf8_lossy(t));
+            }
+            if builder.size() >= MAX_PATTERN_BYTES {
+                exhausted = false;
+                break;
+            }
+        }
+        let needles = std::mem::take(&mut builder).build();
+        if !needles.is_empty() {
+            search(conn, &needles, &mut counts, ctx)?;
+        }
+        if exhausted {
+            break;
+        }
+    }
+
+    // Gleiche Bezeichnungen (Header-Wert und Token daraus) ergeben eine Meldung; die höhere Zahl gilt.
+    let mut merged: BTreeMap<(FindingKind, String, String), u64> = BTreeMap::new();
+    for ((tag, table, column), count) in counts {
+        let kind = match tag {
+            COOKIE => FindingKind::SiteCookie,
+            _ => FindingKind::Secret {
+                label: secrets[tag as usize - 1].label.clone(),
+            },
+        };
+        let entry = merged.entry((kind, table, column)).or_default();
+        *entry = (*entry).max(count);
+    }
+    Ok(merged
+        .into_iter()
+        .map(|((kind, table, column), count)| Finding {
+            kind,
+            table,
+            column,
+            count,
+        })
+        .collect())
+}
+
+/// Ein Durchgang über alle Textspalten und den dekomprimierten Quelltext; zählt je Fundstelle die Zeilen.
+fn search(
+    conn: &Connection,
+    needles: &Needles,
+    counts: &mut BTreeMap<(Tag, String, String), u64>,
+    ctx: &Ctx<'_>,
+) -> Result<(), ShareError> {
+    let mut buffers = Buffers::default();
+    let mut hits: BTreeSet<Tag> = BTreeSet::new();
+    let mut bytes = 0u64;
+    let mut reported = 0u64;
+    let mut count = |hits: &mut BTreeSet<Tag>, table: &str, column: &str| {
+        for tag in std::mem::take(hits) {
+            *counts
+                .entry((tag, table.to_string(), column.to_string()))
+                .or_default() += 1;
+        }
+    };
+    // Die Struktur ist geprüft: Außerhalb der Positivliste gibt es keine Zeilen.
+    for table in SHARED_TABLES {
+        let mut names = columns(conn, table)?;
+        if *table == "page_html" {
+            names.retain(|c| c != "body");
+        }
+        let list: Vec<String> = names.iter().map(|c| quoted(c)).collect();
+        let mut stmt = conn.prepare(&format!("SELECT {} FROM {table}", list.join(", ")))?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            ctx.step(Phase::Verify, bytes, &mut reported)?;
+            for (i, column) in names.iter().enumerate() {
+                if let ValueRef::Text(t) | ValueRef::Blob(t) = row.get_ref(i)? {
+                    bytes += t.len() as u64;
+                    needles.scan(t, &mut buffers.scratch, &mut hits);
+                    if !hits.is_empty() {
+                        count(&mut hits, table, column);
+                    }
+                }
+            }
+        }
+    }
+    body::for_each(
+        conn,
+        "SELECT url_id, compression, body_bytes, body FROM page_html ORDER BY url_id",
+        MAX_BODY_BYTES,
+        |_, source| {
+            ctx.step(Phase::Verify, bytes, &mut reported)?;
+            // Den Grund eines Lesefehlers meldet `for_each`.
+            bytes += needles
+                .scan_reader(source, &mut buffers, &mut hits)
+                .unwrap_or(0);
+            count(&mut hits, "page_html", "body");
+            Ok(())
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: CLOUD-011
+    #[test]
+    fn userinfo_is_recognized_only_in_front_of_a_host() {
+        for yes in [
+            "https://user:pass@host.test/",
+            "https://user@host.test",
+            "HTTP://user:pass@host.test/a",
+            "//user:pass@host.test/a",
+            "\\\\user:pass@host.test",
+            "http:\\\\user:pass@host.test/",
+            " \n https://us\ner:pass@host.test/",
+            "https://a@b:c@host.test/",
+            "https://:pass@host.test/",
+            "sftp://user@host.test/",
+        ] {
+            assert!(has_userinfo(yes), "{yes}");
+        }
+        for no in [
+            "https://host.test/@name",
+            "https://host.test?mail=a@b.test",
+            "https://host.test#a@b",
+            "https://@host.test/",
+            "https://host.test/x//y@z",
+            "mailto:a@b.test",
+            "mailto://a@b.test",
+            "/pfad/a@b",
+            "a@b.test",
+            "tel:123@4",
+            "javascript:x('a@b')",
+            "",
+        ] {
+            assert!(!has_userinfo(no), "{no}");
+        }
+    }
+}

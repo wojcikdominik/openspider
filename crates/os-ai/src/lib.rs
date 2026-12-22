@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod cost;
 pub mod decisions;
 pub mod embeddings;
+pub mod http;
 pub mod keys;
 pub mod limits;
 pub mod policy;
