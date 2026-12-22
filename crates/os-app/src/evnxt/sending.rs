@@ -9,7 +9,7 @@ use os_integrations::evnxt::{
     openable_report, rules, Confirmation, ConsentSource, Control, Discarded, Evnxt, Halt, Phase,
     ResumeOrder, SendError, SendOrder, SendOutcome, SendStatus, Standing, WatchEnd,
 };
-use os_model::evnxt::UploadState;
+use os_model::evnxt::{FailReason, UploadState};
 use os_model::CrawlId;
 use os_store::registry::evnxt::{crawl_config, JournalEntry, SendWish};
 use os_store::share::{Assessment, KnownSecret};
@@ -744,6 +744,12 @@ impl Shared {
                     .filter(|(website, _)| own && *website == entry.website_id)
                     .map(|(_, status)| status);
                 let standing = Standing::of(entry, status);
+                // Mit `reason` stammt der Text vom Dienst, sonst von der App.
+                let from_service = entry.state == Some(UploadState::Failed)
+                    && entry
+                        .reason
+                        .as_ref()
+                        .is_some_and(|r| *r != FailReason::ChecksumMismatch);
                 let resumable = status.is_none() && standing == Standing::Halted;
                 open |= own
                     && !entry.gone
@@ -765,7 +771,8 @@ impl Shared {
                         .as_ref()
                         .filter(|_| entry.state == Some(UploadState::Failed))
                         .map(|r| r.as_str().into()),
-                    detail: entry.detail.clone(),
+                    message: entry.detail.clone().filter(|_| from_service),
+                    detail: entry.detail.clone().filter(|_| !from_service),
                     can_resume: resumable && own,
                     can_discard: resumable,
                     has_report: report(entry),
@@ -956,6 +963,7 @@ fn bare(crawl: &CrawlId, website_id: &str, standing: EvnxtStanding) -> EvnxtUplo
         sent_at: None,
         updated_at: None,
         reason: None,
+        message: None,
         detail: None,
         can_resume: false,
         can_discard: false,

@@ -508,6 +508,22 @@ async fn the_same_crawl_at_two_websites_has_two_entries() {
     assert_ne!(opened[0], opened[1]);
 }
 
+// spec: CLOUD-013
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reason_and_message_of_the_service_arrive_separately() {
+    let f = Fixture::connected().await;
+    let crawl = f.crawl(1);
+    f.send(&crawl).await;
+    let id = f.setup.mock.uploads()[0].id.clone();
+    f.setup
+        .mock
+        .set_failed(&id, "moon_phase", "Wrong moon phase");
+    let upload = f.standing(&crawl, "failed").await;
+    assert_eq!(upload["reason"], "moon_phase");
+    assert_eq!(upload["message"], "Wrong moon phase");
+    assert_eq!(upload["detail"], Value::Null);
+}
+
 // spec: CLOUD-011
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_configured_api_key_in_the_source_refuses_the_send() {

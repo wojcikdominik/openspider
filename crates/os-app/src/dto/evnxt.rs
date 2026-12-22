@@ -1,7 +1,8 @@
 //! evnxt-Konto und „An die Cloud senden“ (`evnxt.*`, 12-evnxt.md, CLOUD-001 … 003, 010 … 014, 017, 018).
 //!
 //! Zustände und Gründe sind feste Codes; Fehler kommen wie überall als [`CmdError`] (`messageKey` = `err-evnxt-<code>`, der
-//! Code unverändert in `args.code`). Kein Typ hat ein Feld, in dem der Kontoschlüssel zurückkäme.
+//! Code unverändert in `args.code`). Texte des Dienstes sind englisch und stehen immer getrennt in `args.message`; die
+//! Oberfläche zeigt sie nur bei `err-evnxt-rejected` und bei einem unbekannten `args.reason`. Kein Typ hat ein Feld, in dem der Kontoschlüssel zurückkäme.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -497,9 +498,11 @@ pub struct EvnxtUploadDto {
     pub sent_at: Option<String>,
     /// Zuletzt geändert (ISO 8601 UTC).
     pub updated_at: Option<String>,
-    /// Grund des Dienstes bei `failed` (F7).
+    /// Grund des Dienstes bei `failed` (F7), unverändert, auch wenn die App ihn nicht kennt.
     pub reason: Option<String>,
-    /// Meldung des Dienstes bzw. Grund im Klartext (reiner Text, gekürzt).
+    /// Rohe Meldung des Dienstes zu `reason` (englisch, reiner Text, gekürzt); nur bei unbekanntem `reason` zeigen.
+    pub message: Option<String>,
+    /// Technische Ursache für Einzelheiten; der Grund für die Anzeige steht als Code in `pending.errorCode`.
     pub detail: Option<String>,
     /// „Senden fortsetzen“ ist möglich (`evnxt.resume`).
     pub can_resume: bool,
