@@ -759,6 +759,7 @@ impl Core {
                         depth: known_depth,
                         priority: prio,
                     });
+                    mark_own_host_check(c, id, batch);
                     e.flags |= F_QUEUED;
                 }
                 if adm.in_tables && e.flags & F_IN_TABLES == 0 && !self.respect_hidden.contains(&id)
@@ -843,6 +844,7 @@ impl Core {
                 depth,
                 priority,
             });
+            mark_own_host_check(c, id, batch);
         }
         self.seen.insert_hashed(
             kf,
@@ -869,12 +871,20 @@ impl Core {
     }
 }
 
+/// Eine eingereihte URL des eigenen Hosts, die nur geprüft wird (CRAWL-010): Der Zweck steht mit in der Datei.
+fn mark_own_host_check(c: &Cand<'_>, id: UrlId, batch: &mut WriteBatch) {
+    if c.internal && c.purpose == Purpose::External {
+        crate::external_checks::mark(batch, id);
+    }
+}
+
 /// Restore chain work after a limit/pause without downgrading external canonical pages
 /// to status-only checks. Chain items are pinned in the RAM queue by their hop count.
 pub(crate) fn restore_follow_chains(
     file: &os_store::CrawlFile,
     cfg: &os_model::CrawlConfig,
     core: &mut Core,
+    own_checks: &crate::queue::IdSet,
 ) -> Result<(), crate::error::EngineError> {
     if !cfg.advanced.always_follow_canonicals && !cfg.advanced.always_follow_redirects {
         return Ok(());
@@ -953,7 +963,12 @@ pub(crate) fn restore_follow_chains(
             depth,
             priority,
             seq,
-            purpose: Purpose::Page,
+            // Auf dem eigenen Host außerhalb des Startordners bleibt auch ein Weiterleitungsziel eine Prüfung (CRAWL-010).
+            purpose: if own_checks.get(id) {
+                Purpose::External
+            } else {
+                Purpose::Page
+            },
             hops: visited.len() as u32,
             session: 0,
             replace: false,
