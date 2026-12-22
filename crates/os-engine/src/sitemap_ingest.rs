@@ -310,6 +310,7 @@ fn build_authorized_batch(
         batch.sitemaps.push(SitemapWrite {
             id: sid,
             url: fs.url.clone(),
+            final_url: Some(fs.fetch.url.to_string()),
             url_id,
             parent,
             kind,

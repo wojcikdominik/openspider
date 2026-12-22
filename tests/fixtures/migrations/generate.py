@@ -11,7 +11,7 @@ SOURCE = 'f8bdb23a6d6e60bad0e80de80309013e146144bc'
 ROOT = Path(__file__).resolve().parents[3]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent)
-parser.add_argument("--only-schema", type=int, choices=range(1, 10),
+parser.add_argument("--only-schema", type=int, choices=range(1, 11),
                     help="only write schema-vN (other files untouched; no libsodium needed)")
 ARGS = parser.parse_args()
 OUT = ARGS.out.resolve()
@@ -23,6 +23,8 @@ V7_MIGRATION = 'crates/os-store/migrations/0007_read_views.sql'
 V8_MIGRATION = 'crates/os-store/migrations/0008_private_targets.sql'
 # Schema v9 (S3, CRAWL-154): additionally 0009_restrictions.sql from the checked-out tree.
 V9_MIGRATION = 'crates/os-store/migrations/0009_restrictions.sql'
+# Schema v10 (S2b, OUT-277): additionally 0010_site_file_views.sql from the checked-out tree.
+V10_MIGRATION = 'crates/os-store/migrations/0010_site_file_views.sql'
 
 def source(path):
     return subprocess.check_output(['git', 'show', f'{SOURCE}:{path}'], cwd=ROOT)
@@ -56,7 +58,7 @@ if ARGS.only_schema is None:
         aad, ctypes.c_ulonglong(len(aad)), None, bytes(24), bytes([17]) * 32) == 0
     write('app-v1/profile.osauth', json.dumps(dict(header=header, ciphertext=encrypted.raw.hex()),
                                            sort_keys=True, separators=(',', ':')).encode() + b'\n')
-for version in ([ARGS.only_schema] if ARGS.only_schema else range(1, 10)):
+for version in ([ARGS.only_schema] if ARGS.only_schema else range(1, 11)):
     folder = OUT / f'schema-v{version}'
     folder.mkdir(exist_ok=True)
     path = folder / 'crawl.ospider'
@@ -74,6 +76,8 @@ for version in ([ARGS.only_schema] if ARGS.only_schema else range(1, 10)):
         db.executescript((ROOT / V8_MIGRATION).read_text())
     if version >= 9:
         db.executescript((ROOT / V9_MIGRATION).read_text())
+    if version >= 10:
+        db.executescript((ROOT / V10_MIGRATION).read_text())
     db.execute(f'PRAGMA user_version = {version}')
     meta = dict(crawl_id='0199aaaa-0000-7000-8000-000000000001', schema_version=str(version),
                 generator='openspider 0.1.0', created_at='2026-10-17T00:00:00.000Z',

@@ -30,6 +30,7 @@ pub mod registry;
 pub mod restrictions;
 pub mod resume;
 pub mod schema;
+pub mod share;
 pub mod sink;
 pub mod url_index;
 pub mod view_cache;
