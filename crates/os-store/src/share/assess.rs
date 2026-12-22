@@ -161,9 +161,10 @@ pub(super) fn assess_conn(
         return no(NotSendable::NoStartUrl);
     }
     let exists = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, bool>(0));
-    // Wie `q_page_html`.
+    // Wie `q_page_html`, ohne fremde Hosts: Deren Quelltext geht nicht mit (CLOUD-011).
     if !exists(
-        "SELECT EXISTS(SELECT 1 FROM page_html p JOIN urls u ON u.id = p.url_id WHERE u.in_tables = 1)",
+        "SELECT EXISTS(SELECT 1 FROM page_html p JOIN urls u ON u.id = p.url_id WHERE u.in_tables = 1 \
+          AND u.origin IN (SELECT origin FROM urls WHERE is_internal = 1))",
     )? {
         return no(if meta(conn, "html_stored")?.as_deref() == Some("1") {
             NotSendable::NoHtmlPages
@@ -171,10 +172,11 @@ pub(super) fn assess_conn(
             NotSendable::SourceNotStored
         });
     }
-    // Wie `q_response_headers`.
+    // Wie `q_response_headers`, ohne fremde Hosts.
     if !exists(
         "SELECT EXISTS(SELECT 1 FROM http_headers h JOIN urls u ON u.id = h.url_id \
-          WHERE h.direction = 'response' AND u.in_tables = 1 AND lower(h.name) NOT IN ('set-cookie', 'set-cookie2'))",
+          WHERE h.direction = 'response' AND u.in_tables = 1 \
+            AND u.origin IN (SELECT origin FROM urls WHERE is_internal = 1) AND lower(h.name) NOT IN ('set-cookie', 'set-cookie2'))",
     )? {
         return no(NotSendable::HeadersNotStored);
     }

@@ -365,6 +365,8 @@ pub struct Core {
     /// zählen nicht als gefundene URLs (UI-061, CRAWL-130; gleiche Definition wie
     /// `os_store::counters::encountered`). Eine Kennung je Host bzw. Sitemap-Datei.
     pub auxiliary: std::collections::HashSet<UrlId>,
+    /// Budget der externen Prüfungen (CRAWL-156).
+    pub(crate) external_budget: crate::budget::ExternalBudget,
     /// Musterdeckel (CRAWL-152); `None`, wenn er aus ist und nie etwas abgewiesen hat.
     pub(crate) pattern_guard: Option<Box<crate::pattern_guard::PatternGuard>>,
     /// Ersatz für die Einhängestelle in Unit-Tests: Sie nimmt sonst immer an.
@@ -446,6 +448,7 @@ impl Core {
             sitemap_hreflang_next: HashMap::new(),
             list_mode: false,
             auxiliary: std::collections::HashSet::new(),
+            external_budget: Default::default(),
             pattern_guard: None,
             #[cfg(test)]
             intake_stub: None,
@@ -669,8 +672,11 @@ impl Core {
     /// sicher ein, ein Zähler darf also hier steigen. Neue Belege gehören in `batch` (dieselbe Transaktion wie die URL);
     /// die Verknüpfung der abgewiesenen URL mit ihrem Beleg schreibt der Aufrufer.
     ///
-    /// `known` ist die Kennung einer URL, die schon in der Datei steht. Der Fallenwächter (S4b) gehört vor den
-    /// Musterdeckel; Budget und Ressourcengrenze (S5a/S5b) betreffen nur Kandidaten, die der Musterdeckel nicht zählt.
+    /// `known` ist die Kennung einer URL, die schon in der Datei steht.
+    ///
+    /// Reihenfolge: zuerst die Grenzen ohne eigenen Zählerschritt prüfen (Budget der externen Prüfungen; ebenso gehören
+    /// Ressourcengrenze, S5b, und Fallenwächter, S4b, hierher), zuletzt der Musterdeckel, der mit der Annahme auch zählt.
+    /// Danach erst vergibt das Budget seinen Platz. So belegt keine URL einen Platz, die eine andere Grenze abweist.
     fn intake(
         &mut self,
         c: &Cand<'_>,
@@ -683,11 +689,17 @@ impl Core {
         if let Some(stub) = self.intake_stub {
             return stub(c);
         }
+        if let Some(reject) = self.external_budget.check(c, known) {
+            return Some(reject);
+        }
         if let Some(guard) = &mut self.pattern_guard {
             // Eine neue URL bekommt unmittelbar nach der Aufnahmeprüfung die nächste freie Kennung.
             let id = known.unwrap_or(UrlId(self.next_url_id));
-            return guard.check(c, id, known.is_some(), batch);
+            if let Some(reject) = guard.check(c, id, known.is_some(), batch) {
+                return Some(reject);
+            }
         }
+        self.external_budget.take(c, known);
         None
     }
 
@@ -858,7 +870,13 @@ impl Core {
                     rules,
                     batch,
                 );
-                if let Some(r) = reject.as_ref().filter(|r| !r.is_repeat()) {
+                // Eine schon abgewiesene URL behält ihre Zeile, so oft sie auch gefunden wird.
+                let written = reject.as_ref().filter(|r| {
+                    !r.is_repeat()
+                        && (r.reason != NotCrawledReason::ExternalBudget
+                            || self.external_budget.first_skip(id))
+                });
+                if let Some(r) = written {
                     // Der neue Grund ersetzt einen früheren (Klärung 7 zu S4/S5).
                     batch.url_updates.push(UrlUpdate::State {
                         id,
@@ -896,6 +914,7 @@ impl Core {
                         depth: known_depth,
                         priority: prio,
                     });
+                    mark_own_host_check(c, id, batch);
                     e.flags |= F_QUEUED;
                 }
                 if adm.in_tables && e.flags & F_IN_TABLES == 0 && !self.respect_hidden.contains(&id)
@@ -967,6 +986,9 @@ impl Core {
             not_crawled_reason: adm.reason,
         });
         if let Some(r) = &rejected {
+            if r.reason == NotCrawledReason::ExternalBudget {
+                self.external_budget.first_skip(id);
+            }
             push_reject(c, id, r, batch);
         }
         if adm.enqueue {
@@ -990,6 +1012,7 @@ impl Core {
                 depth,
                 priority,
             });
+            mark_own_host_check(c, id, batch);
         }
         self.seen.insert_hashed(
             kf,
@@ -1013,6 +1036,13 @@ impl Core {
                 flags,
             },
         );
+    }
+}
+
+/// Eine eingereihte URL des eigenen Hosts, die nur geprüft wird (CRAWL-010): Der Zweck steht mit in der Datei.
+fn mark_own_host_check(c: &Cand<'_>, id: UrlId, batch: &mut WriteBatch) {
+    if c.internal && c.purpose == Purpose::External {
+        crate::external_checks::mark(batch, id);
     }
 }
 
@@ -1042,6 +1072,7 @@ pub(crate) fn restore_follow_chains(
     file: &os_store::CrawlFile,
     cfg: &os_model::CrawlConfig,
     core: &mut Core,
+    own_checks: &crate::queue::IdSet,
 ) -> Result<(), crate::error::EngineError> {
     if !cfg.advanced.always_follow_canonicals && !cfg.advanced.always_follow_redirects {
         return Ok(());
@@ -1120,7 +1151,12 @@ pub(crate) fn restore_follow_chains(
             depth,
             priority,
             seq,
-            purpose: Purpose::Page,
+            // Auf dem eigenen Host außerhalb des Startordners bleibt auch ein Weiterleitungsziel eine Prüfung (CRAWL-010).
+            purpose: if own_checks.get(id) {
+                Purpose::External
+            } else {
+                Purpose::Page
+            },
             hops: visited.len() as u32,
             session: 0,
             replace: false,

@@ -22,9 +22,9 @@ use os_model::{IssuePriority, IssueType, Value};
 use crate::views::FilterCount;
 
 pub use catalog::{
-    m1_source, override_share, parse_catalog, texts_m1_source, validate, CatalogError,
-    CatalogProblem, SplitFiles, ALLOWED_PLACEHOLDERS, OVERRIDE_REASON_PREFIXES, PRIORITY_RULES,
-    SPLIT_FILES, TYPE_RULES,
+    m1_source, override_share, parse_catalog, prepared_entries, texts_m1_source, validate,
+    CatalogError, CatalogProblem, SplitFiles, ALLOWED_PLACEHOLDERS, OVERRIDE_REASON_PREFIXES,
+    PREPARED_FILES, PRIORITY_RULES, SPLIT_FILES, TYPE_RULES,
 };
 pub use render::{doc_page, filter_label, matches_filter};
 
@@ -76,6 +76,8 @@ pub struct CatalogEntry {
     /// Platzhalter der Texte (`{max}`, `{min}`, `{unit}`, `{threshold}`) und der Konfigurationspfad, aus dem
     /// ihr Wert stammt, z. B. `("max", "title.max_chars")`.
     pub text_params: Vec<(String, String)>,
+    /// Ab Werk eingeschaltet (UI-151); sonst erscheint der Befund erst, wenn der Nutzer ihn einschaltet.
+    pub default_enabled: bool,
 }
 
 /// Beschreibung und Behebung eines Issues.
@@ -176,6 +178,9 @@ pub fn issues_from_counts(counts: &[FilterCount]) -> Vec<IssueRow> {
         .filter_map(|c| {
             let n = c.count.filter(|n| *n > 0)?;
             let entry = entry_for(&c.tab, &c.filter).or_else(|| entry_for(&c.tab, &c.label))?;
+            if !entry.default_enabled {
+                return None;
+            }
             Some(IssueRow {
                 id: entry.id.clone(),
                 tab: c.tab.clone(),

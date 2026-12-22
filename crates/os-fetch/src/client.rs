@@ -915,9 +915,13 @@ impl HttpFetcher {
         } else {
             max_body
         };
-        let (decoded, wire_body_bytes) = decode::stream(&mut response, &encodings, max_body)
-            .await
-            .map_err(|e| classify(&e))?;
+        // CRAWL-156: Bei einer externen Prüfung mit kleiner Body-Grenze endet der Empfang an der Grenze, gleich welche
+        // Länge der Server ankündigt.
+        let read_small_whole = purpose != FetchPurpose::External || max_body >= decode::SMALL_BODY;
+        let (decoded, wire_body_bytes) =
+            decode::stream(&mut response, &encodings, max_body, read_small_whole)
+                .await
+                .map_err(|e| classify(&e))?;
         let raw_body = decoded.body;
         let truncated = decoded.truncated;
         let decode_error = decoded.error;
