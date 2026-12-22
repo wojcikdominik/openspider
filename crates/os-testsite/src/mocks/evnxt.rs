@@ -5,8 +5,7 @@
 //! `error`, `throttle`). Das Anfragelog enthält Konto und Endpunkt, nie den Schlüssel. Teil- und Gesamtprüfsummen
 //! werden geprüft; die empfangenen Dateien liest der Test mit [`EvnxtMock::upload`].
 //!
-//! Festlegungen des Mocks, wo der Vertrag schweigt: `already_exists` nennt den Upload in `fields.upload_id`;
-//! `parts_missing` nennt die Nummern in `fields.missing`; die vierte offene Anmeldung einer Website erhält
+//! Festlegungen des Mocks, wo der Vertrag schweigt: `parts_missing` nennt die Nummern in `fields.missing`; die vierte offene Anmeldung einer Website erhält
 //! `Retry-After: 60`; „derselbe Crawl“ gilt je Website, weil das Kontingent an ihr hängt.
 use super::MockApi;
 use axum::{
@@ -992,7 +991,11 @@ impl Fixture {
                 409,
                 "already_exists",
                 "Dieser Inhalt ist schon vorhanden",
-                json!({"upload_id": u.id}),
+                json!({
+                    "upload_id": u.id,
+                    "state": u.state,
+                    "report_url": u.report_url.as_ref().filter(|_| u.state == "ready"),
+                }),
             );
         }
         let open = self
