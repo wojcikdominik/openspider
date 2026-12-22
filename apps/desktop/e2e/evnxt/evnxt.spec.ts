@@ -206,6 +206,10 @@ test("Schmales Fenster und dunkles Design: Sendedialog ohne waagerechtes Rollen,
   await connect(page, KEY_GOOD);
   await cloudCrawl(alpha);
   const { form } = await prepare(page);
-  const wide = await form.evaluate((el) => [...el.querySelectorAll<HTMLElement>("*")].filter((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX !== "visible" && x.clientWidth > 0).map((x) => x.className));
+  // Ohne die 1 Pixel breiten, unsichtbaren Eingabefelder der Auswahl-Bausteine (React Aria, `VisuallyHidden`).
+  const wide = await form.evaluate((el) => [...el.querySelectorAll<HTMLElement>("*")].filter((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX !== "visible" && x.clientWidth > 1).map((x) => x.className));
   expect(wide).toEqual([]);
+  const [box, view] = [await form.boundingBox(), page.viewportSize()!];
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(view.width);
 });
