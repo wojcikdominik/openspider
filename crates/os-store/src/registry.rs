@@ -26,6 +26,7 @@ pub mod evnxt;
 mod index;
 mod management;
 pub use index::MetadataIndex;
+pub(crate) use management::copy_snapshot;
 pub use management::{Manager, Project, RetentionDeletion};
 
 /// Dateiendung einer Crawl-Datei.

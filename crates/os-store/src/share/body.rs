@@ -72,11 +72,10 @@ struct Limited<'a> {
 
 impl Read for Limited<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.inner.read(buf).map_err(|e| {
+        let n = self.inner.read(buf).inspect_err(|e| {
             if e.kind() != std::io::ErrorKind::Interrupted {
                 self.failure = Some("Quelltext beschädigt");
             }
-            e
         })?;
         self.read += n as u64;
         if self.read > self.limit {

@@ -418,9 +418,16 @@ fn marked_config() -> (CrawlConfig, Vec<String>) {
             Some(r) => root.pointer(r.trim_start_matches('#'))?,
             None => node,
         };
-        if node.get("enum").is_some() || node.get("const").is_some() || node.get("oneOf").is_some()
-        {
-            return default.cloned();
+        // Aufzählungen tragen keinen Freitext: Standardwert, in Listeneinträgen der erste Wert.
+        if let Some(values) = node.get("enum").or_else(|| node.get("oneOf")) {
+            let first = values.get(0)?;
+            return default
+                .or_else(|| first.get("const").or_else(|| first.pointer("/enum/0")))
+                .or(Some(first))
+                .cloned();
+        }
+        if node.get("const").is_some() {
+            return node.get("const").cloned();
         }
         if let Some(any) = node.get("anyOf").and_then(J::as_array) {
             let inner = any
@@ -438,6 +445,8 @@ fn marked_config() -> (CrawlConfig, Vec<String>) {
                 out.push(mark.clone());
                 Some(J::from(mark))
             }
+            // Feste Länge: Zahlenpaare ohne Text.
+            "array" if node.get("minItems").is_some() => default.cloned(),
             "array" => {
                 let item = fill(node.get("items")?, root, &format!("{path}.0"), out, None);
                 Some(item.map_or(J::Array(vec![]), |i| J::Array(vec![i])))
@@ -467,7 +476,9 @@ fn marked_config() -> (CrawlConfig, Vec<String>) {
                 }
                 Some(J::Object(map))
             }
-            _ => default.cloned(),
+            // Zahl oder Schalter; Pflichtfelder in Listeneinträgen haben keinen Standardwert.
+            "boolean" => Some(default.cloned().unwrap_or(J::Bool(true))),
+            _ => Some(default.cloned().unwrap_or(J::from(1))),
         }
     }
     let mut marks = Vec::new();
@@ -718,7 +729,9 @@ fn older_files_are_migrated_in_the_copy_only() {
     for name in ["schema-v5-html.ospider", "schema-v6-html.ospider"] {
         let path = copy_fixture(name, dir.path());
         let before = std::fs::read(&path).unwrap();
+        let files = names(dir.path());
         let result = built(&path);
+        assert_eq!(names(dir.path()), files, "nichts neben dem Original");
         compare_read_api(&path, &result);
         let manifest: BTreeMap<_, _> = result.copy.manifest.iter().cloned().collect();
         assert_eq!(
@@ -728,7 +741,6 @@ fn older_files_are_migrated_in_the_copy_only() {
         assert_eq!(manifest["html_stored"], None);
         assert_eq!(std::fs::read(&path).unwrap(), before, "{name}");
     }
-    assert_eq!(names(dir.path()).len(), 2, "nichts neben den Originalen");
 }
 
 // spec: CLOUD-011
