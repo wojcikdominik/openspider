@@ -5,7 +5,7 @@
 //! * **Aktive Fragen:** `ai.active_questions` bei `ai.enabled` (wie `os_ai::run::items::active_questions`): jede `id`
 //!   zuerst gegen die mitgelieferte Bibliothek (`resources/ai/questions/library/`, dieselben Dateien, die os-ai einbettet;
 //!   Systemfrage gewinnt, 08 AI-031 Nachtrag K4-63), dann gegen `ai.questions` des Profils. Bildfragen (`subject = image`)
-//!   sind in 1.1 nicht aktiv (08 AI-030, Nachtrag 28.11.2026) und erzeugen keine Spalten.
+//!   erzeugen hier keine Spalten; ihre Spalten und Filter stehen im Tab „Images“ ([`image_column_source`], AI-056).
 //! * **Spalten (AI-036):** je Typ genau die Spalten aus AI-036 und `<Q> Refusal Reason` (AI-038); `<Q> Version` ist nur für
 //!   den Export gedacht und in der Ansicht ausgeblendet. Wertespalten sind nur bei `Success`/`Success (cached)` gefüllt.
 //!   `<Q> Probabilities` ist kompaktes JSON mit den Schlüsseln in Definitionsreihenfolge (`choices` bzw. `levels`), nicht
@@ -67,11 +67,18 @@ pub fn population(conn: &rusqlite::Connection) -> &'static str {
 /// Statuswerte mit Ergebnis (AI-036).
 const OK: &str = "a.status IN ('Success', 'Success (cached)')";
 
+/// Reihenfolge der Paare eines Bildes: beantwortete zuerst, die kleinste Wahrscheinlichkeit für „passt“ vorn – sonst
+/// verdeckte ein passender Alt-Text den unpassenden auf einer anderen Seite.
+const WORST_PAIR: &str = ", (a.answer_json IS NULL), json_extract(a.answer_json, '$.probability')";
+
 /// Nachkommastellen der Wahrscheinlichkeiten, Konfidenzen und Scores: Export mindestens 4 (08 Konventionen).
 pub const DECIMALS: u8 = 4;
 
 /// Mitgelieferte Systemfragen (dieselben Dateien wie `os_ai::decisions::library::bundled`).
-const LIBRARY: [&str; 5] = [
+const LIBRARY: [&str; 6] = [
+    include_str!(
+        "../../../../resources/ai/questions/library/alt-text-describes-image.question.json"
+    ),
     include_str!("../../../../resources/ai/questions/library/page-type.question.json"),
     include_str!("../../../../resources/ai/questions/library/search-intent.question.json"),
     include_str!("../../../../resources/ai/questions/library/soft-404.question.json"),
@@ -80,6 +87,11 @@ const LIBRARY: [&str; 5] = [
         "../../../../resources/ai/questions/library/meta-description-matches-content.question.json"
     ),
 ];
+
+/// Kennung der Systemfrage AI-056 (Filter [`ALT_TEXT_FILTER`]).
+pub const ALT_TEXT_MATCHES: &str = "alt-text-describes-image";
+/// Filter im Tab „Images“ zu AI-056: mindestens ein Paar (Bild, Alt-Text) mit der Antwort `false`.
+pub const ALT_TEXT_FILTER: &str = "Alt Text Not Describing Image (AI)";
 
 /// Kennung der Systemfrage AI-053 (Filter `Disagrees With Heuristic`).
 pub const SOFT_404: &str = "soft-404";
@@ -172,6 +184,8 @@ pub struct Question {
     /// Die Crawl-Datei enthält höchstens eine Version dieser Frage, und es ist die aktuelle (oder keine): Grundlage des
     /// direkten Lesewegs in [`Question::pick`].
     pub stored_once: bool,
+    /// Bildfrage: je Bild-URL eine Zeile je Alt-Text; maßgeblich ist das schlechteste Paar ([`Question::pick`]).
+    pub image: bool,
 }
 
 /// Zeichen einer Version, die unverändert im SQL stehen dürfen (SemVer).
@@ -196,13 +210,22 @@ fn lit(text: &str) -> String {
 
 /// Liest eine Definition (Dateiform AI-030) als [`Question`]; `None` bei Bildfragen, Vorlagen und unlesbaren Einträgen.
 pub fn parse_definition(v: &Value, profile: Option<&QuestionThresholds>) -> Option<Question> {
+    parse_subject(v, profile, "page")
+}
+
+/// [`parse_definition`] für Fragen mit `subject` (`page` bzw. `image`).
+fn parse_subject(
+    v: &Value,
+    profile: Option<&QuestionThresholds>,
+    subject: &str,
+) -> Option<Question> {
     let id = v.get("id")?.as_str()?;
     let version = v.get("version")?.as_str()?;
     let name = v.get("name")?.as_str()?;
     if !id_ok(id) || !plain(version) || name.is_empty() {
         return None;
     }
-    if v.get("subject").and_then(Value::as_str) != Some("page") {
+    if v.get("subject").and_then(Value::as_str) != Some(subject) {
         return None;
     }
     if v.get("params")
@@ -240,6 +263,7 @@ pub fn parse_definition(v: &Value, profile: Option<&QuestionThresholds>) -> Opti
         thresholds: resolve(profile, v.get("thresholds")),
         stored_versions: Vec::new(),
         stored_once: false,
+        image: subject == "image",
     })
 }
 
@@ -260,6 +284,15 @@ pub fn bundled_ids() -> Vec<String> {
 
 /// Aktive Seitenfragen in der Reihenfolge von `ai.active_questions` (ohne Datei: ohne gespeicherte Versionen).
 pub fn active(cfg: &CrawlConfig) -> Vec<Question> {
+    active_subject(cfg, "page")
+}
+
+/// Aktive Bildfragen (Tab „Images“, AI-039).
+pub fn active_images(cfg: &CrawlConfig) -> Vec<Question> {
+    active_subject(cfg, "image")
+}
+
+fn active_subject(cfg: &CrawlConfig, subject: &str) -> Vec<Question> {
     if !cfg.ai.enabled {
         return Vec::new();
     }
@@ -274,7 +307,7 @@ pub fn active(cfg: &CrawlConfig) -> Vec<Question> {
             .iter()
             .find(by_id)
             .or_else(|| cfg.ai.questions.iter().find(by_id));
-        if let Some(q) = def.and_then(|d| parse_definition(d, cfg.ai.thresholds.get(id))) {
+        if let Some(q) = def.and_then(|d| parse_subject(d, cfg.ai.thresholds.get(id), subject)) {
             if out.iter().all(|o| o.name != q.name) {
                 out.push(q);
             }
@@ -291,7 +324,10 @@ fn semver_key(v: &str) -> Vec<u64> {
 
 /// Aktive Seitenfragen mit den Versionen, die in der Crawl-Datei gespeichert sind (`ai_questions`).
 pub fn active_for_file(cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<Question> {
-    let mut out = active(cfg);
+    with_versions(active(cfg), file)
+}
+
+fn with_versions(mut out: Vec<Question>, file: &os_store::CrawlFile) -> Vec<Question> {
     for q in &mut out {
         let mut versions: Vec<String> = file
             .conn()
@@ -330,8 +366,9 @@ impl Question {
             .map(|(i, v)| format!(" WHEN {} THEN {i}", lit(v)))
             .collect();
         format!(
-            "CASE a.question_version{arms} ELSE {} END, a.question_version DESC, a.params_hash",
-            versions.len()
+            "CASE a.question_version{arms} ELSE {} END, a.question_version DESC{}, a.params_hash",
+            versions.len(),
+            if self.image { WORST_PAIR } else { "" }
         )
     }
 
@@ -344,7 +381,7 @@ impl Question {
     /// Datei gilt die Reihenfolge aus [`Question::rank`].
     pub fn pick(&self, expr: &str) -> String {
         if let [only] = self.stored_versions.as_slice() {
-            if self.stored_once {
+            if self.stored_once && !self.image {
                 return format!(
                     "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {} \
                      AND a.question_version = {} ORDER BY a.params_hash LIMIT 1)",
@@ -679,6 +716,76 @@ pub fn column_source() -> Option<Box<dyn ColumnSource>> {
     Some(Box::new(Source))
 }
 
+struct ImageSource;
+
+fn image_columns(questions: &[Question]) -> Vec<ColumnDef> {
+    questions
+        .iter()
+        .flat_map(|q| {
+            let mut out = question_columns(q, false);
+            let at = out
+                .iter()
+                .position(|c| c.key.ends_with(" Status"))
+                .map_or(out.len(), |i| i + 1);
+            // AI-020, Nachtrag 22.12.2026: Detailgrund zu `Skipped (image unavailable)`.
+            out.insert(
+                at,
+                ColumnDef::dynamic(
+                    &format!("{} Status Detail", q.name),
+                    &q.pick("a.status_detail"),
+                    ColumnKind::Text,
+                    true,
+                ),
+            );
+            // Der bewertete Alt-Text: ein Bild kann mehrere haben.
+            out.insert(
+                0,
+                ColumnDef::dynamic(
+                    &format!("{} Alt Text", q.name),
+                    &q.pick("json_extract(a.params_json, '$.alt')"),
+                    ColumnKind::Text,
+                    true,
+                ),
+            );
+            out
+        })
+        .collect()
+}
+
+fn image_filters(questions: &[Question]) -> Vec<FilterDef> {
+    let mut out: Vec<FilterDef> = questions.iter().flat_map(question_filters).collect();
+    if let Some(q) = questions.iter().find(|q| q.id == ALT_TEXT_MATCHES) {
+        out.push(filter(
+            ALT_TEXT_FILTER,
+            &q.holds(&format!(
+                "{OK} AND json_extract(a.answer_json, '$.probability') < {}",
+                q.thresholds.true_at
+            )),
+        ));
+    }
+    out
+}
+
+impl ColumnSource for ImageSource {
+    fn columns(&self, cfg: &CrawlConfig) -> Vec<ColumnDef> {
+        image_columns(&active_images(cfg))
+    }
+    fn columns_for_file(&self, cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<ColumnDef> {
+        image_columns(&with_versions(active_images(cfg), file))
+    }
+    fn filters(&self, cfg: &CrawlConfig) -> Vec<FilterDef> {
+        image_filters(&active_images(cfg))
+    }
+    fn file_filters(&self, cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<FilterDef> {
+        image_filters(&with_versions(active_images(cfg), file))
+    }
+}
+
+/// Quelle der Spalten und Filter aktiver Bildfragen im Tab „Images“ (AI-039, AI-056).
+pub fn image_column_source() -> Option<Box<dyn ColumnSource>> {
+    Some(Box::new(ImageSource))
+}
+
 /// Ist `c` eine KI-Spalte (Antworten der Decision-Fragen oder Sperren je AI-Crawler-Kategorie, AI-121)? Erkannt an der
 /// Datenquelle des SQL-Ausdrucks; gilt in jedem Tab (Internal und „AI Decisions“).
 pub fn is_ai_column(c: &ColumnDef) -> bool {
@@ -693,6 +800,7 @@ pub fn ai_column_keys(cfg: &CrawlConfig) -> Vec<&'static str> {
     let mut keys: Vec<&'static str> = active(cfg)
         .iter()
         .flat_map(|q| question_columns(q, true))
+        .chain(image_columns(&active_images(cfg)))
         .map(|c| c.key)
         .collect();
     keys.extend(
@@ -724,6 +832,9 @@ pub fn default_export_columns(tab: &TabDef) -> Option<Vec<String>> {
 pub fn strip_ai_columns(tabs: &mut [TabDef]) {
     for tab in tabs {
         tab.columns.retain(|c| !is_ai_column(c));
+        // Filter der Bildfragen im Tab „Images“ (AI-056).
+        tab.filters
+            .retain(|f| !f.predicate.contains("FROM ai_answers a WHERE"));
     }
 }
 

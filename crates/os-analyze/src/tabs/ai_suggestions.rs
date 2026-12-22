@@ -22,6 +22,10 @@ pub const AI_STATUS_HINTS: &[(&str, &str)] = &[
         "Skipped (input unavailable)",
         "status-hint-input-unavailable",
     ),
+    (
+        "Skipped (image unavailable)",
+        "status-hint-image-unavailable",
+    ),
 ];
 
 /// Kandidatenspalten je Element (Bereich der Kandidatenzahl 1–5, AI-070).
