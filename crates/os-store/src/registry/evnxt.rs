@@ -48,10 +48,18 @@ const MIGRATIONS: &[&str] = &["CREATE TABLE evnxt_uploads(
         idempotency_key TEXT NOT NULL REFERENCES evnxt_uploads(idempotency_key) ON DELETE CASCADE,
         part INTEGER NOT NULL,
         PRIMARY KEY(idempotency_key, part)
+    ) WITHOUT ROWID;
+    CREATE TABLE evnxt_wishes(
+        crawl_id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL,
+        requested_at TEXT NOT NULL,
+        error_code TEXT
     ) WITHOUT ROWID;"];
 
 /// Unerledigt: Es gibt noch eine lokale Kopie oder der Abbruch ist dem Dienst noch nicht gemeldet.
 const UNFINISHED: &str = "(package_path IS NOT NULL OR abort_pending = 1)";
+
+const DELETE_WISH: &str = "DELETE FROM evnxt_wishes WHERE crawl_id=?1";
 
 const COLUMNS: &str =
     "idempotency_key, account_id, account_name, website_id, website_domain, request, package_path, upload_id, \
@@ -168,6 +176,20 @@ impl JournalEntry {
     }
 }
 
+/// „Senden ausstehend“ (CLOUD-015): Der Crawl soll gesendet werden, ist es aber nicht. Gilt auch ohne Journaleintrag, wenn schon
+/// die Vorprüfung scheiterte. Höchstens einer je Crawl.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendWish {
+    /// Der Crawl.
+    pub crawl_id: CrawlId,
+    /// ID der Website; war der Dienst noch nie erreichbar, die Angabe des Aufrufs (ID oder Domain).
+    pub website_id: String,
+    /// Zeitpunkt des Wunsches.
+    pub requested_at: Timestamp,
+    /// Letzter Fehlercode (`evnxt.error`); `None`, solange kein Versuch zu Ende ging.
+    pub error_code: Option<String>,
+}
+
 /// Verlauf eines Crawls: ein Eintrag mit dem neuen Stand (CLOUD-014).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrawlHistory {
@@ -193,7 +215,8 @@ impl EvnxtJournal {
 
     /// Legt den Eintrag an oder ersetzt ihn vollständig, einschließlich der bestätigten Teile. Wurde der Crawl
     /// inzwischen gelöscht und ist der Upload erledigt, verschwindet der Eintrag. Kennungen, die kein einzelner
-    /// Pfadabschnitt sind (`is_valid_id`), werden abgelehnt.
+    /// Pfadabschnitt sind (`is_valid_id`), werden abgelehnt. Ein übertragener Upload erledigt den Wunsch zu senden, wenn
+    /// der nicht jünger ist als der Eintrag: Die Abfrage eines alten Uploads löscht keinen neuen Wunsch.
     pub fn put(&mut self, e: &JournalEntry) -> Result<(), StoreError> {
         if !is_valid_id(&e.website_id) || e.upload_id.as_deref().is_some_and(|id| !is_valid_id(id))
         {
@@ -264,6 +287,13 @@ impl EvnxtJournal {
             ),
             [&key],
         )?;
+        let sent = |s: &UploadState| s.is_transferred() && *s != UploadState::Failed;
+        if e.state.as_ref().is_some_and(sent) {
+            tx.execute(
+                "DELETE FROM evnxt_wishes WHERE crawl_id=?1 AND requested_at<=?2",
+                params![e.crawl_id().to_string(), e.created_at.to_db()],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -378,6 +408,55 @@ impl EvnxtJournal {
         Ok(())
     }
 
+    /// Merkt „Senden ausstehend“ vor oder ersetzt den Vermerk des Crawls.
+    pub fn put_wish(&self, wish: &SendWish) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO evnxt_wishes(crawl_id, website_id, requested_at, error_code) VALUES (?1,?2,?3,?4)",
+            params![
+                wish.crawl_id.to_string(),
+                wish.website_id,
+                wish.requested_at.to_db(),
+                wish.error_code
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Alle Vermerke, jüngster zuerst.
+    pub fn wishes(&self) -> Result<Vec<SendWish>, StoreError> {
+        let raw = self
+            .conn
+            .prepare(
+                "SELECT crawl_id, website_id, requested_at, error_code FROM evnxt_wishes
+                 ORDER BY requested_at DESC, crawl_id DESC",
+            )?
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        raw.into_iter()
+            .map(|(crawl_id, website_id, requested_at, error_code)| {
+                Ok(SendWish {
+                    crawl_id: crawl_id.parse()?,
+                    website_id,
+                    requested_at: Timestamp::from_db(&requested_at)?,
+                    error_code,
+                })
+            })
+            .collect()
+    }
+
+    /// Entfernt den Vermerk (gesendet oder verworfen); ein fehlender ist kein Fehler.
+    pub fn remove_wish(&self, crawl: &CrawlId) -> Result<(), StoreError> {
+        self.conn.execute(DELETE_WISH, [crawl.to_string()])?;
+        Ok(())
+    }
+
     fn select(&self, filter: &str, args: &[&str]) -> Result<Vec<JournalEntry>, StoreError> {
         // Eine Lesetransaktion, damit Einträge und Teile zusammenpassen.
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Deferred)?;
@@ -400,10 +479,11 @@ impl EvnxtJournal {
     }
 }
 
-/// Der Crawl wurde gelöscht (CLOUD-013): Sein Verlauf verschwindet. Eine laufende Übertragung hängt nicht am Original
+/// Der Crawl wurde gelöscht (CLOUD-013): Sein Verlauf und der Wunsch zu senden verschwinden. Eine laufende Übertragung hängt nicht am Original
 /// (CLOUD-012); ihr Eintrag bleibt bis zum Ende im Journal, erscheint aber nicht mehr im Verlauf.
 pub(super) fn crawl_deleted(conn: &Connection, crawl: &CrawlId) -> Result<(), StoreError> {
     let id = crawl.to_string();
+    conn.execute(DELETE_WISH, [&id])?;
     let any: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM evnxt_uploads WHERE crawl_id=?1 LIMIT 1",
