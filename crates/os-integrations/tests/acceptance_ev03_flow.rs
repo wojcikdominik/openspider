@@ -738,7 +738,7 @@ async fn a_halted_upload_can_be_discarded() {
     let w = World::new().await;
     w.halted().await;
     let evnxt = w.reopen();
-    let result = within(evnxt.discard(Some(&w.connect(KEY)), &w.crawl_id))
+    let result = within(evnxt.discard(Some(&w.connect(KEY)), &w.crawl_id, Some(SITE)))
         .await
         .unwrap();
     assert_eq!(result, Discarded::Done);
@@ -989,7 +989,7 @@ async fn discarding_with_another_account_tells_it_nothing() {
     w.halted().await;
     let start = w.server.total();
     let other = w.connect(KEY_OTHER);
-    within(w.evnxt.discard(Some(&other), &w.crawl_id))
+    within(w.evnxt.discard(Some(&other), &w.crawl_id, Some(SITE)))
         .await
         .unwrap();
     within(w.evnxt.poll(&other, OTHER_ACCOUNT)).await.unwrap();
@@ -1224,6 +1224,108 @@ async fn one_crawl_at_two_websites_has_two_histories() {
     }
 }
 
+// spec: CLOUD-013
+// spec: CLOUD-014
+// acceptance: independent
+// Angehalten an A, gesendet an B, gescheitert an A: Kein Vorgang der einen Website berührt Kopie, Stand oder Zählung der anderen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_websites_of_one_crawl_do_not_disturb_each_other() {
+    const SECOND: &str = "website-2";
+    let w = World::new().await;
+    w.server.book().sites.push(Site {
+        id: SECOND.into(),
+        domain: "example.org".into(),
+        allowed: true,
+        quota: Some((0, 1)),
+    });
+    w.server.book().sites[0].quota = Some((0, 1));
+    let connection = w.connect(KEY);
+    let to = |site: &str| {
+        let mut order = w.order();
+        order.website_id = site.into();
+        order
+    };
+    let state = |site: &str| {
+        w.evnxt
+            .journal()
+            .history()
+            .unwrap()
+            .into_iter()
+            .map(|h| h.current)
+            .filter(|e| e.website_id == site)
+            .map(|e| e.state)
+            .collect::<Vec<_>>()
+    };
+
+    // An A angehalten; das Senden an B lässt Kopie und Eintrag von A stehen.
+    w.halted().await;
+    let kept = w.packages();
+    w.send_order(to(SECOND), &Control::default()).await.unwrap();
+    assert_eq!(w.packages(), kept, "die Kopie für A bleibt");
+    assert_eq!(w.server.book().uploads[0].state, "announced");
+    assert_eq!(state(SECOND), [Some(UploadState::Received)]);
+    assert_eq!((w.used(), w.server.used_at(SECOND)), (0, 1));
+
+    // Verwerfen und Fortsetzen an B betreffen A nicht.
+    let mut resume_second = w.resume_order();
+    resume_second.website_id = SECOND.into();
+    let result = within(
+        w.evnxt
+            .resume(&connection, resume_second, &Control::default()),
+    )
+    .await;
+    assert!(
+        matches!(result, Err(SendError::NothingToResume)),
+        "{result:?}"
+    );
+    within(
+        w.evnxt
+            .discard(Some(&connection), &w.crawl_id, Some(SECOND)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(w.packages(), kept);
+    assert_eq!(state(SECOND), [Some(UploadState::Received)]);
+    let resumed = within(
+        w.evnxt
+            .resume(&connection, w.resume_order(), &Control::default()),
+    )
+    .await;
+    assert!(matches!(resumed, Ok(SendOutcome::Sent(_))), "{resumed:?}");
+    assert_eq!(w.builds.load(Ordering::SeqCst), 2);
+    for ((id, part), times) in w.server.puts() {
+        // Teil 3 an A ging beim Ausfall verloren.
+        let expected = 1 + usize::from(id == "up-1" && part == 3);
+        assert_eq!(times, expected, "{id}, Teil {part}");
+    }
+
+    // Scheitert die einzige Fassung an A, ist A ungezählt und B unverändert.
+    w.server.set_state("up-1", "failed");
+    w.server.set_state("up-2", "ready");
+    w.clock.advance(MIN);
+    within(w.evnxt.poll(&connection, ACCOUNT)).await.unwrap();
+    assert_eq!(state(SITE), [Some(UploadState::Failed)]);
+    assert_eq!(state(SECOND), [Some(UploadState::Ready)]);
+    {
+        let journal = w.evnxt.journal();
+        assert!(!journal.is_counted(ACCOUNT, SITE, &w.crawl_id).unwrap());
+        assert!(journal.is_counted(ACCOUNT, SECOND, &w.crawl_id).unwrap());
+    }
+
+    // Unverändert an B: Verweis auf den Upload von B. An A: neue Übertragung.
+    let start = w.server.count(Ep::Part);
+    let outcome = w.send_order(to(SECOND), &Control::default()).await.unwrap();
+    assert!(
+        matches!(&outcome, SendOutcome::AlreadyThere(e) if e.upload_id.as_deref() == Some("up-2"))
+    );
+    assert_eq!(w.server.count(Ep::Part), start);
+    let outcome = w.send_order(to(SITE), &Control::default()).await.unwrap();
+    assert!(matches!(outcome, SendOutcome::Sent(_)), "{outcome:?}");
+    assert_eq!((w.used(), w.server.used_at(SECOND)), (1, 1));
+    w.server.assert_contract();
+    w.assert_no_leftovers();
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Gleichzeitige Vorgänge
 
@@ -1248,7 +1350,9 @@ async fn one_crawl_is_sent_once_at_a_time() {
     // Aufräumen, Verwerfen und Fortsetzen fassen den laufenden Vorgang nicht an.
     assert!(second.tidy().unwrap().is_empty());
     assert_eq!(w.packages().len(), 1);
-    assert!(within(second.discard(None, &w.crawl_id)).await.is_err());
+    assert!(within(second.discard(None, &w.crawl_id, Some(SITE)))
+        .await
+        .is_err());
     assert!(
         within(second.resume(&w.connect(KEY), w.resume_order(), &Control::default()))
             .await

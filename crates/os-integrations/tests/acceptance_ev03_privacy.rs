@@ -206,7 +206,8 @@ async fn redirects_never_carry_the_key_away() {
                 }
                 Ep::Abort => {
                     w.halted().await;
-                    let _ = within(w.evnxt.discard(Some(&connection), &w.crawl_id)).await;
+                    let _ =
+                        within(w.evnxt.discard(Some(&connection), &w.crawl_id, Some(SITE))).await;
                     assert!(w.server.count(Ep::Abort) > 0, "{what}");
                 }
                 _ => {
@@ -301,19 +302,67 @@ async fn a_known_secret_in_the_source_stops_the_upload() {
 
     // Der evnxt-Schlüssel und eigene Request-Header werden ohne Zutun gesucht.
     refused_before_announcing(with_source(&format!("<p>{KEY}</p>")), vec![], KEY).await;
-    let mut recipe = with_source("<p>kopfwert-4711</p>");
+    let mut recipe = with_source("<p>kopfwert-4711-abcdef</p>");
     recipe.config.http.headers = vec![HeaderEntry {
         name: "X-Zugang".into(),
-        value: "kopfwert-4711".into(),
+        value: "kopfwert-4711-abcdef".into(),
         host: None,
     }];
-    refused_before_announcing(recipe, vec![], "kopfwert-4711").await;
+    refused_before_announcing(recipe, vec![], "kopfwert-4711-abcdef").await;
 
     // Sechsstellig: zufällig möglich, wird nicht gesucht.
     let w = World::with(with_source("<p>471100</p>")).await;
     let mut order = w.order();
     order.secrets = vec![KnownSecret::new("Test", "471100")];
     w.send_order(order, &Control::default()).await.unwrap();
+}
+
+// spec: CLOUD-011
+// acceptance: independent
+// Harmloser eigener Header (`X-Env: staging1`): Hinweis mit eigener Bestätigung; ohne Bedienung gilt er als Nein.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_harmless_own_header_asks_before_sending() {
+    let recipe = || {
+        let mut recipe = with_source("<p>staging1</p>");
+        recipe.config.http.headers = vec![HeaderEntry {
+            name: "X-Env".into(),
+            value: "staging1".into(),
+            host: None,
+        }];
+        recipe
+    };
+    // Ohne Bedienung, auch wenn andere Bestätigungen vorliegen: nichts angemeldet, aufgeräumt.
+    let w = World::with(recipe()).await;
+    let mut order = w.order();
+    order.confirmed = BTreeSet::from([Confirmation::Login, Confirmation::PrivateAddress]);
+    let result = w.send_order(order, &Control::default()).await;
+    assert!(
+        matches!(result, Err(SendError::ConfirmationMissing(_))),
+        "{result:?}"
+    );
+    assert_eq!(w.server.count(Ep::Announce), 0);
+    w.assert_no_leftovers();
+
+    for answer in [false, true] {
+        let w = World::with(recipe()).await;
+        let mut order = w.order();
+        order.ask_about_cookies = true;
+        let cell: Arc<OnceLock<Control>> = Arc::default();
+        let control = Control::new({
+            let cell = cell.clone();
+            move |status| {
+                if !status.question.is_empty() {
+                    let named = status.question.iter().any(|f| f.table == "page_html");
+                    cell.get().unwrap().answer(answer && named);
+                }
+            }
+        });
+        cell.set(control.clone()).unwrap();
+        let result = w.send_order(order, &control).await;
+        assert_eq!(result.is_ok(), answer, "{result:?}");
+        assert_eq!(w.server.count(Ep::Announce), usize::from(answer));
+        w.assert_no_leftovers();
+    }
 }
 
 // spec: CLOUD-011

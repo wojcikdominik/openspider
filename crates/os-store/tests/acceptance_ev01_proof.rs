@@ -413,6 +413,72 @@ fn own_request_header_values_are_searched_automatically() {
 
 // spec: CLOUD-011
 // acceptance: independent
+// Eigene Header: Zugangsdaten nach dem Namen oder ein langer gemischter Wert verweigern das Senden, alles andere ist ein Hinweis mit
+// eigener Bestätigung. Der Header selbst geht nie mit.
+#[test]
+fn own_headers_refuse_or_ask_depending_on_name_and_value() {
+    let cases = [
+        // Name sagt: Zugangsdaten.
+        ("Authorization", "abcdefgh", true),
+        ("proxy-authorization", "abcdefgh", true),
+        ("COOKIE", "abcdefgh", true),
+        ("X-Api-Key", "abcdefgh", true),
+        ("x-csrf-TOKEN", "abcdefgh", true),
+        ("X-Client-Secret", "abcdefgh", true),
+        ("X-Auth", "abcdefgh", true),
+        ("X-Passwort", "abcdefgh", true),
+        ("X-Session-Id", "abcdefgh", true),
+        ("X-Hub-Signature", "abcdefgh", true),
+        // Der Wert sieht wie ein Schlüssel aus.
+        ("X-Env", "a1b2c3d4e5f6a7b8", true),
+        // Harmlos.
+        ("X-Env", "staging1", false),
+        ("X-Env", "a1b2c3d4e5f6a7b", false),
+        ("X-Env", "abcdefghijklmnopqrst", false),
+        ("X-Env", "12345678901234567890", false),
+        ("Accept-Language", "deutsch-schweiz", false),
+    ];
+    let mut wrong = Vec::new();
+    for (name, value, refuses) in cases {
+        let mut config = CrawlConfig::default();
+        config.http.headers = vec![HeaderEntry {
+            name: name.into(),
+            value: value.into(),
+            host: None,
+        }];
+        let site = Site::with_config(config);
+        // Ohne Vorkommen im Quelltext: kein Hinweis, und der Header geht nicht mit.
+        let received = site.copy();
+        if !received.copy.needs_confirmation.is_empty() {
+            wrong.push(format!("{name}: {value} ohne Fund"));
+        }
+        received.assert_absent(value);
+        std::fs::remove_file(&received.copy.path).unwrap();
+
+        site.edit(|c| set_html(c, 1, format!("<p>{value}</p>").as_bytes()));
+        match site.build() {
+            Err(ShareError::Refused(findings)) if refuses => {
+                assert!(findings.iter().any(|f| f.table == "page_html"));
+            }
+            Ok(copy) if !refuses => {
+                let named = copy
+                    .needs_confirmation
+                    .iter()
+                    .any(|f| f.table == "page_html" && !f.to_string().contains(value));
+                if !named {
+                    wrong.push(format!("{name}: {value} ohne Hinweis"));
+                }
+            }
+            Ok(_) => wrong.push(format!("{name}: {value} nicht verweigert")),
+            Err(ShareError::Refused(_)) => wrong.push(format!("{name}: {value} verweigert")),
+            Err(other) => panic!("{name}: {other}"),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// spec: CLOUD-011
+// acceptance: independent
 // Steht ein Geheimnis nur dort, wo die Bereinigung es entfernt, wird gesendet, und die Kopie enthält es in keiner Schreibweise.
 #[test]
 fn secrets_in_removed_places_do_not_block_and_do_not_travel() {

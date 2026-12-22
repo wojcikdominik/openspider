@@ -156,6 +156,8 @@ pub enum Act {
     PauseAfter,
     /// Feste Antwort: Status, Fehlercode, Felder, Kopfzeilen.
     Fail(u16, &'static str, Value, Vec<(&'static str, String)>),
+    /// Vorgegebener JSON-Rumpf, unverändert.
+    Raw(u16, String),
     /// Antwort eines Zwischensystems ohne JSON.
     Plain(u16),
     Redirect(u16, String),
@@ -376,6 +378,10 @@ impl Server {
     /// Verbrauch der Website nach „Zählung im Einzelnen“.
     pub fn used(&self) -> u64 {
         self.book().used(ACCOUNT, SITE)
+    }
+
+    pub fn used_at(&self, website: &str) -> u64 {
+        self.book().used(ACCOUNT, website)
     }
 
     pub fn set_state(&self, id: &str, state: &str) {
@@ -882,6 +888,11 @@ async fn serve(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
                 other => other,
             }
         }
+        Some(Act::Raw(status, body)) => Reply::Answer(
+            status,
+            vec![("Content-Type".into(), "application/json".into())],
+            body.into_bytes(),
+        ),
         Some(Act::Plain(status)) => {
             Reply::Answer(status, vec![], b"<html>Zwischensystem</html>".to_vec())
         }
@@ -1115,6 +1126,7 @@ impl World {
     pub fn resume_order(&self) -> ResumeOrder {
         ResumeOrder {
             crawl_id: self.crawl_id,
+            website_id: SITE.into(),
             consent: ConsentSource::Stored,
             max_halt: None,
             rebuild: None,
