@@ -1665,7 +1665,9 @@ async fn assemble<F: Fetch>(
             let (norm, internal) = &targets.list[ti];
             let lt = r.ext.link_type;
             let resource_like = lt.is_resource() || lt == LinkType::Other;
-            let outside_folder = *internal && !resource_like && outside_start_folder(sh, norm);
+            // Rahmen sind Seiten, keine Ressourcen (CRAWL-156, Nachtrag Punkt 4).
+            let page_like = !resource_like || lt == LinkType::Iframe;
+            let outside_folder = *internal && page_like && outside_start_folder(sh, norm);
             let follow_canonical = cfg.advanced.always_follow_canonicals
                 && matches!(lt, LinkType::Canonical | LinkType::HttpCanonical);
             let canonical_limit = follow_canonical

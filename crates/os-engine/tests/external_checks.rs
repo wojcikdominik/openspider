@@ -285,3 +285,98 @@ async fn recrawling_a_url_skipped_by_the_budget_only_checks_it() {
         assert_eq!(outlinks_outside(&path), 0);
     }
 }
+
+async fn frames(path: &Path, f: impl FnOnce(&mut CrawlConfig)) -> TestSite {
+    let site = TestSite::start("crawl-external/rahmen").await.unwrap();
+    let mut cfg = folder_config(&site);
+    cfg.speed.max_urls_per_sec = None;
+    f(&mut cfg);
+    run_to_end(start_blog(cfg, path).await).await;
+    site
+}
+
+/// Im Unterordner-Modus: `/shop/rahmen` abgerufen, sein Link `/shop/tief` nicht; der Rahmen im Ordner wie eine Seite.
+const FRAMES: &[&str] = &[
+    "/blog/",
+    "/blog/rahmen",
+    "/blog/seite",
+    "/blog/tief",
+    "/shop/rahmen",
+];
+
+fn assert_frames(site: &TestSite, path: &Path, name: &str) {
+    assert_eq!(fetched(site), FRAMES, "{name}");
+    assert_eq!(outlinks_outside(path), 0, "{name}");
+    let file = open_ro(path);
+    let manifest: std::collections::BTreeMap<_, _> = file.manifest().unwrap().into_iter().collect();
+    assert_eq!(
+        manifest["external_urls_checked"].as_deref(),
+        Some("1"),
+        "{name}"
+    );
+}
+
+// spec: CRAWL-156, CRAWL-050, CRAWL-010, CRAWL-126
+#[tokio::test]
+async fn a_frame_outside_the_folder_is_only_checked() {
+    let _serial = SERIAL.lock().await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "ganz.ospider");
+    let site = frames(&path, |_| {}).await;
+    assert_frames(&site, &path, "ohne Pause");
+    // Fortsetzen, auch mit Dateien älterer Versionen ohne Flagge bzw. ohne gespeicherte Fundwege.
+    for (name, strip) in [
+        ("neu", ""),
+        ("alt", "DELETE FROM url_flags;"),
+        (
+            "sehr-alt",
+            "DELETE FROM url_flags; DELETE FROM discovery_edges;",
+        ),
+    ] {
+        let path = crawl_file_in(&work, &format!("{name}.ospider"));
+        let site = frames(&path, |c| c.limits.max_urls = 1).await;
+        assert_eq!(fetched(&site), ["/blog/"]);
+        sql(&path, strip);
+        let cfg = resume_config(&path, &site, |c| c.limits.max_urls = 0);
+        run_to_end(resume(cfg, &path, deps()).await).await;
+        assert_frames(&site, &path, name);
+    }
+}
+
+// spec: CRAWL-156, CRAWL-131
+#[tokio::test]
+async fn recrawling_a_frame_outside_the_folder_only_checks_it() {
+    let _serial = SERIAL.lock().await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let site = frames(&path, |_| {}).await;
+    let id = scalar(
+        &open_ro(&path),
+        "SELECT id FROM urls WHERE url LIKE '%/shop/rahmen'",
+    );
+    let deps = deps();
+    let cfg = open_ro(&path).config().unwrap();
+    os_engine::recrawl_urls(http_fetcher(&cfg, &deps), &path, &[UrlId(id)], deps)
+        .await
+        .unwrap();
+    assert_eq!(site.count(HOST, "/shop/rahmen"), 2);
+    assert_eq!(site.count(HOST, "/shop/tief"), 0);
+    assert_eq!(outlinks_outside(&path), 0);
+    let deep = "SELECT COUNT(*) FROM urls WHERE url LIKE '%/shop/tief'";
+    assert_eq!(scalar(&open_ro(&path), deep), 0);
+}
+
+// spec: CRAWL-156, CRAWL-050
+#[tokio::test]
+async fn without_a_folder_limit_every_frame_is_evaluated() {
+    let _serial = SERIAL.lock().await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let site = frames(&path, |c| c.scope.subfolder_only = false).await;
+    let mut expected = FRAMES.to_vec();
+    expected.push("/shop/tief");
+    expected.sort_unstable();
+    assert_eq!(fetched(&site), expected);
+    let flags = "SELECT COUNT(*) FROM url_flags WHERE flag = 'external_check'";
+    assert_eq!(scalar(&open_ro(&path), flags), 0);
+}

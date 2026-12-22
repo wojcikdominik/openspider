@@ -562,14 +562,9 @@ pub(crate) fn each_url(
             if ResourceKind::of_link(link_type).is_some() {
                 resources.set(id);
             }
-            let page_anywhere = match link_type {
-                LinkType::Iframe => true,
-                LinkType::Canonical | LinkType::HttpCanonical => {
-                    cfg.advanced.always_follow_canonicals
-                }
-                _ => false,
-            };
-            if page_anywhere {
+            if cfg.advanced.always_follow_canonicals
+                && matches!(link_type, LinkType::Canonical | LinkType::HttpCanonical)
+            {
                 anywhere.set(id);
             }
         }

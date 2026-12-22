@@ -766,8 +766,9 @@ impl Core {
                         os_model::LinkType::Canonical | os_model::LinkType::HttpCanonical
                     )
                 });
+            // Rahmen haben keinen Ressourcentyp und gelten hier als Seiten (CRAWL-156, Nachtrag Punkt 4).
             if c.internal
-                && !c.resource_like
+                && (!c.resource_like || c.resource.is_none())
                 && !follow_canonical
                 && !c.norm.url.path().starts_with(folder)
             {
