@@ -2887,11 +2887,11 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 - **Priorität:** P1
 - **Meilenstein:** 1.2 (Beta-Kanal, OUT-254), Paket S2b (`docs/plan/serverbetrieb.md`). Festlegung des Orchestrators vom 22.12.2026 nach dem Vergleichslauf der Cloud-Seite (bisheriger Crawler gegen Crawl-Datei): Ohne diese Angaben kann ein fremder Leser keine Befunde zu robots.txt rechnen und meldet fälschlich defekte Sitemaps.
 - **Beschreibung:** **(OS-Festlegung)** Additive Erweiterung der Leseschnittstelle nach OUT-234; `read_api_version` bleibt `1`.
-  - **`q_robots_files`** – eine Zeile je Origin, dessen robots.txt der Crawl geprüft hat: `origin`, `robots_url`, `fetch_status` (`ok`, `not_found`, `unreachable`, `ignored`), `status_code` (`NULL` ohne HTTP-Antwort), `attempts`, `body` (Text, höchstens 500 KiB wie gespeichert; `NULL`, wenn keiner vorliegt), `fetched_at`.
+  - **`q_robots_files`** – eine Zeile je Origin, dessen robots.txt der Crawl geprüft hat: `origin`, `robots_url`, `fetch_status` (`ok`, `not_found`, `unreachable`, `ignored`, `custom` für eine vom Nutzer hinterlegte robots.txt), `status_code` (`NULL` ohne HTTP-Antwort), `attempts`, `body` (Text, höchstens 500 KiB wie gespeichert; `NULL`, wenn keiner vorliegt), `fetched_at`.
   - **`q_sitemaps`** – eine Zeile je verarbeiteter Sitemap-Datei: `sitemap_id`, `sitemap_url` (angefragte Adresse), `final_url` (Adresse nach Weiterleitungen; gleich `sitemap_url`, wenn es keine gab; `NULL` in Dateien, die das nicht kennen), `kind`, `parent_sitemap_id`, `depth`, `found_via`, `status_code`, `error`, `entries`, `invalid_entries`, `size_bytes`.
   - **`q_sitemap_urls`** bekommt am Ende die Spalten `sitemap_id`, `loc_raw` (Wert aus `<loc>`, wie er in der Datei steht), `changefreq` und `priority`. Die bisherigen Spalten bleiben unverändert.
   - Die Werte stammen aus dem, was der Crawl ohnehin speichert; neu gespeichert wird nur `final_url`. Der Rohinhalt der Sitemap-Dateien wird weiterhin nicht gespeichert.
-  - `q_robots_files.body` ist Inhalt fremder Websites und für die KI-Abfrage (`sql_query`) gesperrt wie `q_page_html`.
+  - `q_robots_files.body` ist Inhalt fremder Websites; `q_robots_files` steht deshalb wie `q_page_html` nicht auf der Positivliste der KI-Abfrage. Das MCP-Werkzeug `sql_query` (AGENT-014) bleibt unverändert.
 - **Akzeptanzkriterien:**
   - [ ] Alle neuen Spalten stehen in `q_columns` mit Typ und Beschreibung; der Lückentest aus OUT-234 gilt auch für sie.
   - [ ] robots.txt mit 200, 404 und 503 sowie ein nicht erreichbarer Host → je eine Zeile mit dem passenden `fetch_status` und `status_code`; `body` ist bei 200 gleich dem ausgelieferten Text.
