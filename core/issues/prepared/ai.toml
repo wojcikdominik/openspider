@@ -1,0 +1,13 @@
+# Vorbereitete Issues (M4-R0a, docs/plan/M4.md 4.7.1): Ein Eintrag gehört zum Katalog, sobald sein Filter eine Auswertung hat.
+schema = 1
+
+[[issue]]
+id = "images-alt-text-not-describing-image-ai"
+tab = "Images"
+filter = "Alt Text Not Describing Image (AI)"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W2"
+priority_rule = "P-L1"
+needs_crawl_analysis = false
+doc_key = "images-alt-text-not-describing-image-ai"

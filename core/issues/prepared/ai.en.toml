@@ -1,0 +1,4 @@
+[issues.images-alt-text-not-describing-image-ai]
+what = "According to the AI model, the alternative text does not describe the image."
+why = "People who cannot see the image get no information or the wrong one."
+fix = "Check the image and briefly describe its content or function in the alternative text."

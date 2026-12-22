@@ -35,16 +35,21 @@ pub mod internal_crawl;
 pub mod javascript;
 pub mod link_metrics;
 pub mod links;
+pub mod llm_mentions;
 pub mod meta_description;
 pub mod meta_keywords;
 pub mod mobile;
+pub mod organic_keywords;
 pub mod page_titles;
 pub mod pagespeed;
 pub mod pagination;
+pub mod prepared;
+pub mod rankings;
 pub mod response_codes;
 pub mod search_console;
 pub mod security;
 pub mod sitemaps;
+pub mod social;
 pub mod structured_data;
 pub mod url;
 pub mod validation;
@@ -68,8 +73,14 @@ pub fn all() -> Vec<TabDef> {
 }
 
 /// Alle registrierten Tabs einschließlich der KI-Platzhalter, die Release 1.1 nicht anbietet (K4-106). Nur für den
-/// Wächtertest und für das Paket, das einen Platzhalter baut; jeder Ausgabeweg nimmt [`all`].
+/// Wächtertest und für das Paket, das einen Platzhalter baut; jeder Ausgabeweg nimmt [`all`]. Ohne die vorbereiteten
+/// Einträge, die noch kein Paket gebaut hat ([`prepared`]).
 pub fn all_registered() -> Vec<TabDef> {
+    prepared::without_unbuilt(all_with_prepared())
+}
+
+/// Wie [`all_registered`], dazu die vorbereiteten Einträge ([`prepared`]). Nur für deren Wächtertest.
+pub fn all_with_prepared() -> Vec<TabDef> {
     let mut tabs = vec![
         internal::tab(),
         external::tab(),
@@ -90,6 +101,7 @@ pub fn all_registered() -> Vec<TabDef> {
         javascript::tab(),
         links::tab(),
         structured_data::tab(),
+        social::tab(),
         sitemaps::tab(),
         pagespeed::tab(),
         mobile::tab(),
@@ -105,10 +117,14 @@ pub fn all_registered() -> Vec<TabDef> {
         ai_decisions::tab(),
         ai_suggestions::tab(),
         ai_search::tab(),
+        organic_keywords::tab(),
+        rankings::tab(),
+        llm_mentions::tab(),
         change_detection::tab(),
     ];
     for tab in &mut tabs {
         add_stub_filters(tab);
+        prepared::add_filters(tab);
         if tab.id == "Response Codes" {
             response_codes::configure_filters(tab);
         }
@@ -1247,7 +1263,7 @@ fn configure_sources(
         apply_meta_defaults(&mut tab.columns);
     }
     // K4-106: auch Filter, die eine Quelle beiträgt, erscheinen in 1.1 nur mit Auswertung.
-    without_ai_placeholders(tabs)
+    without_ai_placeholders(prepared::without_unbuilt(tabs))
 }
 
 #[cfg(test)]

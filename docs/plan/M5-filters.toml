@@ -1,0 +1,256 @@
+# Kanonische Filter-Kennungen von DataForSEO (09 D4S-026, D4S-032, D4S-041 … 043, D4S-051, D4S-061, D4S-062).
+# Dynamische Filter `SERP Feature: <type>` (D4S-042) entstehen zur Laufzeit und stehen nicht hier.
+# Vorbereitete Einträge (M4-R0a, docs/plan/M4.md 4.7.1): Kennungen, die registriert, aber auf keinem Ausgabeweg angeboten
+# werden (05 UI-004, K4-106). Eigener Abschnitt `prepared`, weil `tab` die angebotenen bzw. gebauten Register beschreibt.
+# Setzt ein Paket Grundmenge bzw. Prädikat, erscheint der Eintrag; das Paket zieht ihn dann nach `tab` um.
+# `needs_crawl_analysis = true`: Der Filter entsteht in der Crawl-Analyse; den Teilschritt legt das Paket fest.
+schema = 1
+
+[[prepared]]
+id = "Organic Keywords"
+
+[[prepared.filters]]
+id = "All"
+package = "M5-L01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+
+[[prepared.filters]]
+id = "With Rankings"
+package = "M5-L01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+
+[[prepared.filters]]
+id = "No Rankings"
+package = "M5-L01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+
+[[prepared.filters]]
+id = "No Data"
+package = "M5-L01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+
+[[prepared.filters]]
+id = "Top 3 Rankings"
+package = "M5-L01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+
+[[prepared.filters]]
+id = "Non-Indexable With Rankings"
+package = "M5-C01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "Cannibalization"
+package = "M5-C01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "High Traffic Low Inlinks"
+package = "M5-C01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "Orphan URLs"
+package = "M5-C01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "Main Keyword Not In Title"
+package = "M5-C01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "Errors"
+package = "M5-L01"
+kind = "live"
+requires = ["dataforseo.labs.enabled"]
+
+[[prepared]]
+id = "Rankings"
+
+[[prepared.filters]]
+id = "All"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Top 3"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Top 10"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Not Ranking"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Different URL Ranking"
+package = "M5-C01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "No Main Keyword"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Pending"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Errors"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Has Featured Snippet"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Has Local Pack"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Has People Also Ask"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "AI Overview Present"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "Cited In AI Overview"
+package = "M5-S01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+
+[[prepared.filters]]
+id = "AI Overview Not Cited"
+package = "M5-C01"
+kind = "live"
+requires = ["dataforseo.serp.enabled"]
+issue = true
+needs_crawl_analysis = true
+
+[[prepared]]
+id = "LLM Mentions"
+
+[[prepared.filters]]
+id = "All"
+package = "M5-M01"
+kind = "live"
+requires = ["dataforseo.llm.enabled"]
+
+[[prepared.filters]]
+id = "Mentioned"
+package = "M5-M01"
+kind = "live"
+requires = ["dataforseo.llm.enabled"]
+
+[[prepared.filters]]
+id = "Not Mentioned"
+package = "M5-M01"
+kind = "live"
+requires = ["dataforseo.llm.enabled"]
+
+[[prepared.filters]]
+id = "Mentioned But Non-Indexable"
+package = "M5-M01"
+kind = "live"
+requires = ["dataforseo.llm.enabled"]
+
+[[prepared.filters]]
+id = "Orphan URLs"
+package = "M5-C01"
+kind = "live"
+requires = ["dataforseo.llm.enabled"]
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "Errors"
+package = "M5-M01"
+kind = "live"
+requires = ["dataforseo.llm.enabled"]
+
+[[prepared]]
+id = "Link Metrics"
+
+[[prepared.filters]]
+id = "Lost Backlinks"
+package = "M5-B01"
+kind = "live"
+requires = ["dataforseo.backlinks.enabled"]
+issue = true
+
+[[prepared.filters]]
+id = "Non-200 With Backlinks"
+package = "M5-C01"
+kind = "live"
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "Non-Indexable With Backlinks"
+package = "M5-C01"
+kind = "live"
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "Redirect With Backlinks"
+package = "M5-C01"
+kind = "live"
+issue = true
+needs_crawl_analysis = true
+
+[[prepared.filters]]
+id = "Redirect To Error With Backlinks"
+package = "M5-C01"
+kind = "live"
+issue = true
+needs_crawl_analysis = true

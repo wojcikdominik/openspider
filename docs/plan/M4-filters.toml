@@ -117,3 +117,114 @@ kind = "live"
 [[tab.filters]]
 id = "Structured Data Only Via JavaScript"
 kind = "live"
+
+# Vorbereitete Einträge (M4-R0a, docs/plan/M4.md 4.7.1): Kennungen, die registriert, aber auf keinem Ausgabeweg angeboten
+# werden (05 UI-004, K4-106). Eigener Abschnitt `prepared`, weil `tab` die angebotenen bzw. gebauten Register beschreibt.
+# Setzt ein Paket Grundmenge bzw. Prädikat, erscheint der Eintrag; das Paket zieht ihn dann nach `tab` um.
+# `needs_crawl_analysis = true`: Der Filter entsteht in der Crawl-Analyse; den Teilschritt legt das Paket fest.
+
+[[prepared]]
+id = "Social"
+
+[[prepared.filters]]
+id = "All"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social"]
+
+[[prepared.filters]]
+id = "Open Graph Missing"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+
+[[prepared.filters]]
+id = "Open Graph Incomplete"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+
+[[prepared.filters]]
+id = "Open Graph Relative URL"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+
+[[prepared.filters]]
+id = "Twitter Card Missing"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+
+[[prepared.filters]]
+id = "Twitter Card Invalid Type"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+
+[[prepared.filters]]
+id = "Twitter Card Incomplete"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+
+[[prepared.filters]]
+id = "Social Image Not 200"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social_images"]
+issue = true
+
+[[prepared.filters]]
+id = "Social Image Unsupported Format"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social_images"]
+issue = true
+
+[[prepared.filters]]
+id = "Social Image Below Minimum Size"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social_images"]
+issue = true
+
+[[prepared.filters]]
+id = "Social Image Below Recommended Size"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social_images"]
+issue = true
+
+[[prepared.filters]]
+id = "Social Image Over {social.image_max_bytes} MB"
+package = "M4-R0a"
+kind = "live"
+requires = ["extraction.social_images"]
+issue = true
+
+[[prepared]]
+id = "Images"
+
+[[prepared.filters]]
+id = "Missing Title Attribute"
+package = "M4-R0a"
+kind = "live"
+issue = true
+
+[[prepared.filters]]
+id = "Alt Text Not Describing Image (AI)"
+package = "M4-BILD"
+kind = "live"
+issue = true
+
+[[prepared.filters]]
+id = "AI Alt Text Suggestions"
+package = "M4-V02"
+kind = "live"

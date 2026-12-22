@@ -1,0 +1,4 @@
+[issues.images-missing-title-attribute]
+what = "At least one instance of the image has no title attribute or an empty one."
+why = "The attribute is needed neither for search engines nor for accessibility; this notice helps teams whose guidelines ask for it."
+fix = "Add title only if your editorial guidelines require it. A suitable alternative text matters more."

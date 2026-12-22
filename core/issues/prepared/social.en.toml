@@ -1,0 +1,54 @@
+[issues.social-open-graph-missing]
+what = "The page has no Open Graph tag at all."
+why = "Social networks and messengers then have to guess the title, text and image of the preview."
+fix = "Add at least og:title, og:type, og:image and og:url to the <head>."
+
+[issues.social-open-graph-incomplete]
+what = "The page has Open Graph tags but not all four required ones (title, type, image, URL)."
+why = "Incomplete tags lead to previews without an image or with the wrong title."
+fix = "Add the tags listed in the column “Missing OG Properties”."
+
+[issues.social-open-graph-relative-url]
+what = "og:url or og:image is not a complete address with protocol and host."
+why = "Preview services often do not resolve relative addresses and then show no image."
+fix = "Use complete addresses for both, for example with https:// and the host name."
+
+[issues.social-twitter-card-missing]
+what = "The page does not declare a card type (twitter:card)."
+why = "Whether and how a preview appears then depends on the fallback of the platform."
+fix = "Add twitter:card, with the value summary_large_image for large images."
+
+[issues.social-twitter-card-invalid-type]
+what = "twitter:card holds a value that is not a valid card type."
+why = "An unknown type is ignored, so the preview disappears or loses its image."
+fix = "Use summary, summary_large_image, player or app."
+
+[issues.social-twitter-card-incomplete]
+what = "At least one required value of the declared card type is missing, even after falling back to Open Graph."
+why = "Without the required values the platform cannot show the card completely."
+fix = "Add the values listed in the column “Missing Card Properties”."
+
+[issues.social-social-image-not-200]
+what = "A preview image does not respond with status 200 or is blocked by robots.txt."
+why = "Shared links then appear without an image."
+fix = "Correct the image address or allow the image to be fetched."
+
+[issues.social-social-image-unsupported-format]
+what = "The preview image is not a JPEG, PNG, GIF or WebP file."
+why = "Most preview services do not show other formats such as SVG."
+fix = "Provide the image as JPEG, PNG or WebP."
+
+[issues.social-social-image-below-minimum-size]
+what = "The preview image is smaller than {min} pixels in width or height."
+why = "Many platforms do not show images this small."
+fix = "Use a larger image."
+
+[issues.social-social-image-below-recommended-size]
+what = "The preview image does not reach the recommended dimensions for a large preview."
+why = "It may appear small next to the text or blurred."
+fix = "Provide an image in the recommended dimensions; the limits are part of the configuration."
+
+[issues.social-social-image-over-max-mb]
+what = "The preview image is larger than {max} MB."
+why = "Files that are too large are rejected or not loaded in time."
+fix = "Reduce the dimensions or compress the image further."

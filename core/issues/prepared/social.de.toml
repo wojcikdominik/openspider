@@ -1,0 +1,54 @@
+[issues.social-open-graph-missing]
+what = "Die Seite enthält keine einzige Open-Graph-Angabe."
+why = "Soziale Netzwerke und Messenger müssen Titel, Text und Bild der Vorschau dann selbst erraten."
+fix = "Ergänze im <head> mindestens og:title, og:type, og:image und og:url."
+
+[issues.social-open-graph-incomplete]
+what = "Die Seite hat Open-Graph-Angaben, aber nicht alle vier Pflichtangaben (Titel, Art, Bild, URL)."
+why = "Unvollständige Angaben führen zu Vorschauen ohne Bild oder mit falschem Titel."
+fix = "Ergänze die Angaben, die die Spalte „Missing OG Properties“ nennt."
+
+[issues.social-open-graph-relative-url]
+what = "og:url oder og:image enthält keine vollständige Adresse mit Protokoll und Host."
+why = "Vorschau-Dienste lösen relative Adressen oft nicht auf und zeigen dann kein Bild."
+fix = "Gib beide Adressen vollständig an, zum Beispiel mit https:// und Hostnamen."
+
+[issues.social-twitter-card-missing]
+what = "Die Seite nennt keine Card-Art (twitter:card)."
+why = "Ob und wie eine Vorschau erscheint, hängt dann vom Rückfallverhalten der Plattform ab."
+fix = "Ergänze twitter:card, für große Bilder mit dem Wert summary_large_image."
+
+[issues.social-twitter-card-invalid-type]
+what = "twitter:card enthält einen Wert, der keine gültige Card-Art ist."
+why = "Eine unbekannte Art wird ignoriert, die Vorschau fällt weg oder verliert ihr Bild."
+fix = "Verwende summary, summary_large_image, player oder app."
+
+[issues.social-twitter-card-incomplete]
+what = "Für die angegebene Card-Art fehlt mindestens eine Pflichtangabe, auch nach dem Rückgriff auf Open Graph."
+why = "Ohne Pflichtangaben kann die Plattform die Card nicht vollständig darstellen."
+fix = "Ergänze die Angaben, die die Spalte „Missing Card Properties“ nennt."
+
+[issues.social-social-image-not-200]
+what = "Ein Vorschaubild antwortet nicht mit Status 200 oder ist durch robots.txt gesperrt."
+why = "Geteilte Links erscheinen dann ohne Bild."
+fix = "Korrigiere die Bildadresse oder gib das Bild für den Abruf frei."
+
+[issues.social-social-image-unsupported-format]
+what = "Das Vorschaubild ist weder JPEG noch PNG, GIF oder WebP."
+why = "Die meisten Vorschau-Dienste stellen andere Formate wie SVG nicht dar."
+fix = "Stelle das Bild als JPEG, PNG oder WebP bereit."
+
+[issues.social-social-image-below-minimum-size]
+what = "Das Vorschaubild ist in Breite oder Höhe kleiner als {min} Pixel."
+why = "Viele Plattformen zeigen so kleine Bilder nicht an."
+fix = "Verwende ein größeres Bild."
+
+[issues.social-social-image-below-recommended-size]
+what = "Das Vorschaubild erreicht die empfohlenen Maße für eine große Vorschau nicht."
+why = "Es kann verkleinert neben dem Text oder unscharf erscheinen."
+fix = "Stelle ein Bild in den empfohlenen Maßen bereit; die Grenzwerte stehen in der Konfiguration."
+
+[issues.social-social-image-over-max-mb]
+what = "Das Vorschaubild ist größer als {max} MB."
+why = "Zu große Dateien werden abgelehnt oder nicht rechtzeitig geladen."
+fix = "Verkleinere das Bild oder komprimiere es stärker."

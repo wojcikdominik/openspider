@@ -1,0 +1,4 @@
+[issues.images-missing-title-attribute]
+what = "Mindestens eine Einbindung des Bildes hat kein title-Attribut oder ein leeres."
+why = "Das Attribut ist weder für Suchmaschinen noch für die Barrierefreiheit nötig; der Hinweis hilft Teams, deren Richtlinien es verlangen."
+fix = "Ergänze title nur, wenn eure Redaktionsrichtlinie es vorsieht. Wichtiger ist ein passender Alternativtext."

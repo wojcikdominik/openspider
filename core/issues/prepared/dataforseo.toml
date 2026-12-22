@@ -1,0 +1,145 @@
+# Vorbereitete Issues (M4-R0a, docs/plan/M4.md 4.7.1): Ein Eintrag gehört zum Katalog, sobald sein Filter eine Auswertung hat.
+schema = 1
+
+[[issue]]
+id = "organic-keywords-non-indexable-with-rankings"
+tab = "Organic Keywords"
+filter = "Non-Indexable With Rankings"
+type = "Warning"
+priority = "High"
+type_rule = "T-W3"
+priority_rule = "P-H1"
+needs_crawl_analysis = true
+doc_key = "organic-keywords-non-indexable-with-rankings"
+
+[[issue]]
+id = "organic-keywords-cannibalization"
+tab = "Organic Keywords"
+filter = "Cannibalization"
+type = "Warning"
+priority = "Medium"
+type_rule = "T-W3"
+priority_rule = "P-M1"
+needs_crawl_analysis = true
+doc_key = "organic-keywords-cannibalization"
+
+[[issue]]
+id = "organic-keywords-high-traffic-low-inlinks"
+tab = "Organic Keywords"
+filter = "High Traffic Low Inlinks"
+type = "Opportunity"
+priority = "Medium"
+type_rule = "T-O2"
+priority_rule = "P-M2"
+needs_crawl_analysis = true
+doc_key = "organic-keywords-high-traffic-low-inlinks"
+
+[[issue]]
+id = "organic-keywords-orphan-urls"
+tab = "Organic Keywords"
+filter = "Orphan URLs"
+type = "Warning"
+priority = "Medium"
+type_rule = "T-W3"
+priority_rule = "P-M2"
+needs_crawl_analysis = true
+doc_key = "organic-keywords-orphan-urls"
+
+[[issue]]
+id = "organic-keywords-main-keyword-not-in-title"
+tab = "Organic Keywords"
+filter = "Main Keyword Not In Title"
+type = "Opportunity"
+priority = "Low"
+type_rule = "T-O2"
+priority_rule = "P-L1"
+needs_crawl_analysis = true
+doc_key = "organic-keywords-main-keyword-not-in-title"
+
+[[issue]]
+id = "rankings-different-url-ranking"
+tab = "Rankings"
+filter = "Different URL Ranking"
+type = "Warning"
+priority = "High"
+type_rule = "T-W3"
+priority_rule = "P-H2"
+needs_crawl_analysis = true
+doc_key = "rankings-different-url-ranking"
+
+[[issue]]
+id = "rankings-ai-overview-not-cited"
+tab = "Rankings"
+filter = "AI Overview Not Cited"
+type = "Opportunity"
+priority = "Low"
+type_rule = "T-O2"
+priority_rule = "P-L1"
+needs_crawl_analysis = true
+doc_key = "rankings-ai-overview-not-cited"
+
+[[issue]]
+id = "llm-mentions-orphan-urls"
+tab = "LLM Mentions"
+filter = "Orphan URLs"
+type = "Warning"
+priority = "Medium"
+type_rule = "T-W3"
+priority_rule = "P-M2"
+needs_crawl_analysis = true
+doc_key = "llm-mentions-orphan-urls"
+
+[[issue]]
+id = "link-metrics-lost-backlinks"
+tab = "Link Metrics"
+filter = "Lost Backlinks"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W3"
+priority_rule = "P-L1"
+needs_crawl_analysis = false
+doc_key = "link-metrics-lost-backlinks"
+
+[[issue]]
+id = "link-metrics-non-200-with-backlinks"
+tab = "Link Metrics"
+filter = "Non-200 With Backlinks"
+type = "Issue"
+priority = "High"
+type_rule = "T-I1"
+priority_rule = "P-H1"
+needs_crawl_analysis = true
+doc_key = "link-metrics-non-200-with-backlinks"
+
+[[issue]]
+id = "link-metrics-non-indexable-with-backlinks"
+tab = "Link Metrics"
+filter = "Non-Indexable With Backlinks"
+type = "Warning"
+priority = "High"
+type_rule = "T-W3"
+priority_rule = "P-H1"
+needs_crawl_analysis = true
+doc_key = "link-metrics-non-indexable-with-backlinks"
+
+[[issue]]
+id = "link-metrics-redirect-with-backlinks"
+tab = "Link Metrics"
+filter = "Redirect With Backlinks"
+type = "Opportunity"
+priority = "Low"
+type_rule = "T-O2"
+priority_rule = "P-L1"
+needs_crawl_analysis = true
+doc_key = "link-metrics-redirect-with-backlinks"
+
+[[issue]]
+id = "link-metrics-redirect-to-error-with-backlinks"
+tab = "Link Metrics"
+filter = "Redirect To Error With Backlinks"
+type = "Issue"
+priority = "High"
+type_rule = "T-I1"
+priority_rule = "P-H1"
+needs_crawl_analysis = true
+doc_key = "link-metrics-redirect-to-error-with-backlinks"
