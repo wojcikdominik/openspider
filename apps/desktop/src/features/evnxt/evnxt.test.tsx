@@ -629,6 +629,22 @@ describe("Cloud Crawl starten (CLOUD-018)", () => {
   });
 
   // spec: CLOUD-018
+  // spec: UI-003
+  it("mit geöffnetem Crawl warnt der Startdialog wie die Rückfrage, dass die Ansicht ersetzt wird; ohne Crawl nicht", async () => {
+    await host();
+    render(<Header />);
+    act(() => useEvnxt.setState({ start: { url: "https://example.org/", scope: "domain" } }));
+    const box = await dialog("Start a Cloud Crawl");
+    const warning = "The previous results will be cleared from the view.";
+    await waitFor(() => expect(within(box).getByRole("button", { name: "Start crawl" })).toBeEnabled());
+    expect(box).not.toHaveTextContent(warning);
+    act(() => useSession.setState({ crawl: crawlStatus({ phase: "completed" }) }));
+    expect(box).toHaveTextContent(warning);
+    expect(screen.queryByRole("dialog", { name: /Replace/ })).toBeNull();
+    expect(within(box).getByRole("button", { name: "Start crawl" })).toBeEnabled();
+  });
+
+  // spec: CLOUD-018
   it("läuft gerade ein Crawl, sagt der Startdialog das und startet nicht", async () => {
     await host();
     useSession.setState({ crawl: crawlStatus({ phase: "running" }) });

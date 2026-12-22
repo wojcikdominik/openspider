@@ -226,7 +226,6 @@ evnxt-start-no-changes = Deine Einstellungen passen schon, es ändert sich nicht
 evnxt-start-profile = Deine gespeicherte Konfiguration bleibt, wie sie ist.
 evnxt-start-from-crawl = Start-URL und Konfiguration kommen aus dem alten Crawl. Er bleibt unverändert.
 evnxt-start-robots = robots.txt wird mit deinen Einstellungen nicht beachtet. In der Auswertung können deshalb Befunde zu robots.txt fehlen.
-evnxt-start-replaces = Die Ansicht wechselt zum neuen Crawl. Die bisherige Crawl-Datei bleibt gespeichert.
 evnxt-start-busy = Gerade läuft ein Crawl. Starten geht, sobald er beendet oder pausiert ist.
 evnxt-setting-on = { $name }: an
 evnxt-setting-off = { $name }: aus

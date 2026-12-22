@@ -64,7 +64,7 @@ function Body({ request, onStart }: { request: CloudStartRequest; onStart: (args
         {preview && preview.changes.length === 0 && <p>{t("evnxt-start-no-changes")}</p>}
         {preview?.robotsNotRespected && <Banner kind="warning">{t("evnxt-start-robots")}</Banner>}
         {preview && !url && <Banner kind="warning">{t("evnxt-not-noStartUrl")}</Banner>}
-        {busy ? <Banner kind="warning">{t("evnxt-start-busy")}</Banner> : phase !== "idle" && <p className="os-hint">{t("evnxt-start-replaces")}</p>}
+        {busy ? <Banner kind="warning">{t("evnxt-start-busy")}</Banner> : /* UI-003: der Hinweis der Rückfrage „Bisherige Ansicht ersetzen?“, die dieser Dialog ersetzt. */ phase !== "idle" && <Banner kind="warning">{t("header-confirm-body")}</Banner>}
       </div>
     </Dialog>
   );
