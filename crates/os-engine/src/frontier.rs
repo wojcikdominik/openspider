@@ -1768,6 +1768,15 @@ mod tests {
         assert!(core.frontier.is_empty() && b.queue.is_empty());
     }
 
+    /// Eine Fragment-URL, wie `fragments` sie mit „Fragmente crawlen“ bildet (die Normalisierung entfernt Fragmente sonst).
+    fn with_fragment(url: &str, fragment: &str) -> NormUrl {
+        let mut n = norm(url);
+        n.url.set_fragment(Some(fragment));
+        n.encoded = n.url.to_string();
+        n.display = n.encoded.clone();
+        n
+    }
+
     // spec: CRAWL-152, CRAWL-004
     #[test]
     fn a_fragment_url_reaches_the_intake_once() {
@@ -1775,7 +1784,7 @@ mod tests {
         core.intake_stub = Some(cap_stub);
         let r = rules(&[], &[]);
         let mut b = WriteBatch::default();
-        let n = norm("https://site.test/17#teil");
+        let n = with_fragment("https://site.test/17", "teil");
         core.discover(&cand(&n), Some(1), 0, 0, &r, &mut b);
         assert_eq!(intake_calls(), 1);
         let rows: Vec<_> = b
@@ -1797,7 +1806,7 @@ mod tests {
         // Mit angenommener Basis bleibt alles wie ohne Einhängestelle.
         core.intake_stub = None;
         let mut b = WriteBatch::default();
-        let n = norm("https://site.test/18#teil");
+        let n = with_fragment("https://site.test/18", "teil");
         core.discover(&cand(&n), Some(1), 0, 0, &r, &mut b);
         let rows: Vec<_> = b
             .new_urls
