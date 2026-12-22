@@ -80,7 +80,7 @@ pub struct JournalEntry {
     pub key: IdempotencyKey,
     /// Konto-ID aus F1.
     pub account_id: String,
-    /// Kontoname zur Anzeige.
+    /// Kontoname zur Anzeige, bei leerem Namen die Konto-ID.
     pub account_name: String,
     /// Website-ID.
     pub website_id: String,
@@ -131,7 +131,7 @@ impl JournalEntry {
         Self {
             key,
             account_id: account.id.clone(),
-            account_name: account.name.clone(),
+            account_name: account.display_name().to_string(),
             website_id: website.id.clone(),
             website_domain: website.domain.clone(),
             request,
