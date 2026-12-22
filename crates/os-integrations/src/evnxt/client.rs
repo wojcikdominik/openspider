@@ -336,11 +336,21 @@ impl EvnxtClient {
     }
 
     /// F1: Konto, Rechte, Websites mit Kontingent und Grenzen; zugleich der Test-Request beim Verbinden.
+    /// Websites mit unzulässiger Kennung fehlen; ihre Zahl steht in `skipped_websites` und im Protokoll, ihr Wert nie.
     pub async fn account(&self) -> Result<AccountInfo, EvnxtError> {
         let request = self.request(Method::GET, &["account"])?;
-        let info: AccountInfo = parse(self.exchange(Endpoint::Account, request).await?)?;
-        if !info.websites.iter().all(|w| is_valid_id(&w.id)) {
+        let mut info: AccountInfo = parse(self.exchange(Endpoint::Account, request).await?)?;
+        if !is_valid_id(&info.account.id) {
             return Err(EvnxtError::UnexpectedResponse);
+        }
+        let reported = info.websites.len();
+        info.websites.retain(|w| is_valid_id(&w.id));
+        info.skipped_websites = reported - info.websites.len();
+        if info.skipped_websites > 0 {
+            tracing::warn!(
+                count = info.skipped_websites,
+                "evnxt: Websites mit unzulässiger Kennung ausgelassen"
+            );
         }
         Ok(info)
     }
