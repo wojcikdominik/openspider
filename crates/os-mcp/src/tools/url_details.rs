@@ -540,6 +540,10 @@ fn crawl_status(crawl: &OpenCrawl, facts: &UrlFacts) -> CrawlStatus {
         Some("redirect_limit") => "redirect_limit",
         Some("external_not_checked") => "external_not_checked",
         Some("list_mode_depth") => "list_mode_depth",
+        Some("pattern_cap") => "pattern_cap",
+        Some("trap_guard") => "trap_guard",
+        Some("external_budget") => "external_budget",
+        Some("resource_limit") => "resource_limit",
         _ => {
             // Kein ausdrücklicher Grund: Die URL wartete noch in der Warteschlange.
             if crawl.meta.end_reason == Some(EndReason::LimitReached) {
@@ -578,6 +582,10 @@ pub fn reason_text(reason: &str) -> &'static str {
         "redirect_limit" => "Das Weiterleitungslimit des Crawls verhinderte den Abruf.",
         "external_not_checked" => "Externe URL; externe Links werden in dieser Konfiguration nicht geprüft.",
         "list_mode_depth" => "Listenmodus: Nur die URLs der Liste werden abgerufen, nicht deren Verweise.",
+        "pattern_cap" => "Der Musterdeckel (Höchstzahl URLs je URL-Muster) war für das Muster dieser URL erreicht; sie wurde nicht aufgenommen.",
+        "trap_guard" => "Der Fallenwächter hat das Muster dieser URL als mögliche Crawler-Falle gebremst; sie wurde nicht aufgenommen.",
+        "external_budget" => "Das Budget für externe Prüfungen (je Crawl oder je Host) war erschöpft; die externe URL wurde nicht geprüft.",
+        "resource_limit" => "Die Höchstzahl abgerufener Ressourcen dieses Typs (Bilder, CSS, JavaScript oder Medien) war erreicht; die Ressource wurde nicht abgerufen.",
         "queued" => "Noch nicht abgerufen: Die URL wartet in der Warteschlange, der Crawl ist nicht zu Ende gelaufen.",
         "robots_txt" => "Durch die robots.txt gesperrt und deshalb nicht abgerufen.",
         _ => "Die URL wurde nicht abgerufen; der Crawl nennt keinen Grund.",
@@ -1050,6 +1058,10 @@ mod tests {
             "redirect_limit",
             "external_not_checked",
             "list_mode_depth",
+            "pattern_cap",
+            "trap_guard",
+            "external_budget",
+            "resource_limit",
             "queued",
             "robots_txt",
         ];

@@ -1396,6 +1396,10 @@ async fn every_stored_reason_is_reported_with_its_own_text() {
         "redirect_limit",
         "external_not_checked",
         "list_mode_depth",
+        "pattern_cap",
+        "trap_guard",
+        "external_budget",
+        "resource_limit",
     ];
     let mut stmt = rw
         .conn()
