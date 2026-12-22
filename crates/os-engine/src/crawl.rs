@@ -37,7 +37,7 @@ use url::Url;
 
 use crate::diag;
 use crate::error::EngineError;
-use crate::frontier::{Cand, Core, CrawlScope, Pop, Purpose};
+use crate::frontier::{Cand, Core, CrawlScope, FoundVia, Pop, Purpose};
 use crate::list_input::{self, ListOutcome};
 use crate::progress::ProgressTracker;
 use crate::sitemaps::SitemapSeed;
@@ -380,6 +380,8 @@ async fn start_spider<F: Fetch>(
                 norm: &start,
                 internal: true,
                 kind: DiscoveryKind::Start,
+                via: FoundVia::Start,
+                resource: None,
                 store: true,
                 crawl: true,
                 reason: None,
@@ -514,6 +516,8 @@ async fn start_list<F: Fetch>(
                             norm,
                             internal: true,
                             kind: DiscoveryKind::ListInput,
+                            via: FoundVia::List,
+                            resource: None,
                             store: true,
                             crawl: true,
                             reason: None,
@@ -1573,6 +1577,8 @@ async fn initialize_apis<F: Fetch>(
                     norm: &norm,
                     internal: true,
                     kind: DiscoveryKind::Link,
+                    via: FoundVia::Api,
+                    resource: None,
                     store: true,
                     crawl: true,
                     reason: None,

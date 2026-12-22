@@ -539,7 +539,7 @@ fn added_batch(
     scope: &impl crate::frontier::Classify,
     rules: &RuleSet,
 ) -> Result<(crate::AddUrlsSummary, WriteBatch), EngineError> {
-    use crate::frontier::{Cand, Purpose};
+    use crate::frontier::{Cand, FoundVia, Purpose};
     if cfg.mode != CrawlMode::Spider {
         return Err(EngineError::Invalid(
             "URLs hinzufügen verlangt einen Spider-Crawl".into(),
@@ -572,6 +572,8 @@ fn added_batch(
                 norm: &norm,
                 internal: true,
                 kind: os_model::DiscoveryKind::ListInput,
+                via: FoundVia::Added,
+                resource: None,
                 store: true,
                 crawl: true,
                 reason: None,

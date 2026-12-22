@@ -38,7 +38,7 @@ use crate::decide::{self, LinkDecision};
 use crate::diag;
 use crate::error::EngineError;
 use crate::frontier::{
-    Cand, Core, CrawlScope, Purpose, QueueItem, COUNTER_REDIRECT_LIMIT, F_IN_TABLES,
+    Cand, Core, CrawlScope, FoundVia, Purpose, QueueItem, COUNTER_REDIRECT_LIMIT, F_IN_TABLES,
 };
 use crate::progress::ProgressTracker;
 use crate::redirect::{self, RedirectTarget};
@@ -1674,6 +1674,8 @@ async fn assemble<F: Fetch>(
                 norm,
                 internal: *internal,
                 kind: DiscoveryKind::Link,
+                via: FoundVia::Link,
+                resource: os_model::ResourceKind::of_link(lt),
                 store: d.store
                     && !r.captured_only
                     && !hreflang_only
@@ -1783,6 +1785,11 @@ async fn assemble<F: Fetch>(
                         norm,
                         internal,
                         kind: DiscoveryKind::Redirect,
+                        via: FoundVia::Redirect {
+                            kind: r.kind,
+                            from_resource: item.purpose == Purpose::Resource,
+                        },
+                        resource: None,
                         store: store && !limit_hit,
                         crawl,
                         reason,

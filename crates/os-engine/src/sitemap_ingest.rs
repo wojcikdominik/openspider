@@ -1,7 +1,7 @@
 //! Aufnahme abgerufener Sitemaps; Besitzer M2-E02.
 use crate::{
     decide,
-    frontier::{Cand, Classify, Core, Purpose, F_QUEUED, F_RULE_OK},
+    frontier::{Cand, Classify, Core, FoundVia, Purpose, F_QUEUED, F_RULE_OK},
     sitemaps::{self, FetchedSitemap, SitemapSeed},
     worker::{header_rows, plain_page, synth_link, Failure, Shared},
 };
@@ -241,6 +241,12 @@ fn build_authorized_batch(
                     norm: &norm,
                     internal: true,
                     kind: entry_kind,
+                    via: if entry_kind == DiscoveryKind::ListInput {
+                        FoundVia::List
+                    } else {
+                        FoundVia::SitemapEntry
+                    },
+                    resource: None,
                     store: true,
                     crawl: true,
                     reason: None,
@@ -372,6 +378,8 @@ fn sitemap_hreflang(
                 norm: &norm,
                 internal,
                 kind: DiscoveryKind::Sitemap,
+                via: FoundVia::SitemapHreflang,
+                resource: None,
                 // K-62: nur per hreflang bekannt = keine Tabellen-Sichtbarkeit
                 store: d.store && !decide::is_hreflang_store_only(LinkType::Hreflang, &d),
                 crawl: d.crawl,

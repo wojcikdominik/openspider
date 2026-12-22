@@ -287,6 +287,8 @@ fn is_empty(b: &WriteBatch) -> bool {
         && b.events.is_empty()
         && b.counters.is_empty()
         && b.url_flags.is_empty()
+        && b.trap_evidence.is_empty()
+        && b.trap_rejections.is_empty()
         && b.ext.is_empty()
         && b.structured_data.is_empty()
         && b.sd_issues.is_empty()
@@ -555,6 +557,8 @@ pub(crate) fn merge(into: &mut WriteBatch, from: WriteBatch) {
     into.events.extend(from.events);
     into.counters.extend(from.counters);
     into.url_flags.extend(from.url_flags);
+    into.trap_evidence.extend(from.trap_evidence);
+    into.trap_rejections.extend(from.trap_rejections);
     into.ext.extend(from.ext);
     into.structured_data.extend(from.structured_data);
     into.sd_issues.extend(from.sd_issues);
@@ -587,6 +591,8 @@ pub(crate) fn estimate_bytes(b: &WriteBatch) -> u64 {
     bytes += b.events.capacity() * b.events.first().map_or(0, std::mem::size_of_val);
     bytes += b.counters.capacity() * b.counters.first().map_or(0, std::mem::size_of_val);
     bytes += b.url_flags.capacity() * b.url_flags.first().map_or(0, std::mem::size_of_val);
+    bytes += b.trap_evidence.capacity() * size_of::<os_model::TrapEvidenceWrite>();
+    bytes += b.trap_rejections.capacity() * size_of::<os_model::TrapRejection>();
     bytes += b.ext.capacity() * b.ext.first().map_or(0, std::mem::size_of_val);
     bytes +=
         b.structured_data.capacity() * b.structured_data.first().map_or(0, std::mem::size_of_val);
@@ -611,6 +617,19 @@ pub(crate) fn estimate_bytes(b: &WriteBatch) -> u64 {
         if let os_model::Value::Text(text) = &e.value {
             bytes += text.capacity();
         }
+    }
+    for e in &b.trap_evidence {
+        bytes += e.pattern.capacity() + e.examples.capacity() * size_of::<String>();
+        bytes += e.examples.iter().map(String::capacity).sum::<usize>();
+        // Die Messwerte eines Belegs sind wenige kurze Einträge; Textwerte zählen mit.
+        for (key, value) in &e.detail {
+            bytes += key.capacity()
+                + size_of::<serde_json::Value>()
+                + value.as_str().map_or(0, str::len);
+        }
+    }
+    for r in &b.trap_rejections {
+        bytes += r.pattern.capacity();
     }
     for (key, value) in &b.meta {
         bytes += key.capacity() + value.capacity();
@@ -1728,5 +1747,25 @@ mod w1_contracts {
             }
         );
         check!(meta, ("progress_snapshot".into(), "{}".into()));
+        // spec: CRAWL-153
+        check!(
+            trap_evidence,
+            TrapEvidenceWrite {
+                signal: TrapSignal::Cap,
+                pattern: "site.test/{n}".into(),
+                admitted: 1,
+                detail: serde_json::Map::new(),
+                examples: vec!["https://site.test/1".into()],
+                first_seen_at: Timestamp::UNIX_EPOCH
+            }
+        );
+        check!(
+            trap_rejections,
+            TrapRejection {
+                url: url_id,
+                signal: TrapSignal::Cap,
+                pattern: "site.test/{n}".into()
+            }
+        );
     }
 }
