@@ -217,7 +217,10 @@ fn a_reopened_v3_file_has_all_tables_and_views_and_the_integrity_check_passes() 
             // S2 (06 OUT-276, Schema 7): die beiden Lesesichten für Quelltext und Antwort-Header.
             "q_page_html",
             "q_response_headers",
+            // S2b (06 OUT-277, Schema 10): die beiden Lesesichten für robots.txt und Sitemap-Dateien.
+            "q_robots_files",
             "q_sitemap_urls",
+            "q_sitemaps",
             "q_urls",
             "url_ext"
         ]
