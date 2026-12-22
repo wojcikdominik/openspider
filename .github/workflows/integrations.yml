@@ -2,6 +2,9 @@ name: integrations
 
 on:
   push:
+    # Paketzweige prüft paket-linux.yml (22.12.2026); `tags` hält die Läufe auf Tags wie bisher.
+    branches-ignore: ["pkg/**"]
+    tags: ["**"]
     paths:
       - integrations/**
       - crates/os-mcp/**
