@@ -64,6 +64,10 @@ MARKERS = [
     (r"\bstatic \w+: *((tokio::sync|std::sync)::)?Mutex<\(\)>", "Tests laufen absichtlich nacheinander (Sperre je Programm)"),
 ]
 
+# Nur für einzelne Crates: Die erste App eines Prozesses richtet das Logging ein, alle weiteren schreiben in deren Datei
+# (os_app::logging::init_for_app). Wer die Logdatei liest, braucht deshalb ein eigenes Programm.
+CRATE_MARKERS = {"os-app": [(r"openspider\.log", "liest die Logdatei der ersten App im Prozess")]}
+
 MOD = re.compile(
     r'(?:#\[path\s*=\s*"([^"]+)"\]\s*(?:#\[[^\]]*\]\s*)*)?(?:pub(?:\([^)]*\))?\s+)?\bmod\s+(\w+)\s*;')
 ENTRY = re.compile(r'^\s*\{ name = "([^"]+)", test = false \},$', re.M)
@@ -90,9 +94,9 @@ def closure(path):
     return seen
 
 
-def marker(path):
+def marker(crate, path):
     for source, text in sorted(closure(path).items(), key=lambda kv: kv[0] != path):
-        for pattern, reason in MARKERS:
+        for pattern, reason in MARKERS + CRATE_MARKERS.get(crate, []):
             if re.search(pattern, text):
                 return reason if source == path else f"{reason} (in {os.path.relpath(source, ROOT)})"
     if path.stem.endswith("zeitbudget"):
@@ -128,7 +132,7 @@ class Crate:
                 self.bundles[main.parent.name] = [stem for stem, _ in pairs]
 
     def reason(self, stem, listed):
-        return listed.get((self.name, stem)) or marker(self.files[stem])
+        return listed.get((self.name, stem)) or marker(self.name, self.files[stem])
 
 
 def check(crates, listed):

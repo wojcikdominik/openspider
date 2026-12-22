@@ -19,7 +19,6 @@ test = [
   { name = "active_owner_cli", test = false },
   { name = "ai_preview_exports", test = false },
   { name = "ai_preview_exports_sheets", test = false },
-  { name = "ai_preview_exports_support", test = false },
   { name = "ai_run_segments", test = false },
   { name = "ai_search_report_cli", test = false },
   { name = "auth_profiles", test = false },

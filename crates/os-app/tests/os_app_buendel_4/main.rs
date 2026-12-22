@@ -82,9 +82,6 @@ mod cmd_tasks_history;
 #[path = "../cmd_viz_v02.rs"]
 mod cmd_viz_v02;
 
-#[path = "../diag_bundle.rs"]
-mod diag_bundle;
-
 #[path = "../dto_exports.rs"]
 mod dto_exports;
 

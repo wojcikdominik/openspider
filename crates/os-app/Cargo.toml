@@ -108,7 +108,6 @@ test = [
   { name = "crawl_cmd_open", test = false },
   { name = "crawl_future_size", test = false },
   { name = "crawls_owner_n01", test = false },
-  { name = "diag_bundle", test = false },
   { name = "dto_exports", test = false },
   { name = "dto_fixtures", test = false },
   { name = "f05_runtime", test = false },

@@ -17,6 +17,7 @@ os-app/fix_ai_key_echo_app | liest die prozessweiten Laufnotizen (os_ai::run::no
 os-app/rc1_clear_releases_file | zählt offene Dateien des Prozesses
 os-app/runtime_lint | startet cargo als Kindprozess
 os-app/settings_store | ändert die prozessweite RAM-Grenze über die Einstellungen
+os-cli/ai_preview_exports_support | Hilfsdatei ohne Tests; ihr pub use gilt nur als Wurzel des Programms nicht als ungenutzt
 os-cli/linux_server | läuft im Schritt golden (linux-core.sh) einzeln gegen die Release-Binärdatei
 os-cli/run_task_cli | startet Chromium
 os-cli/run_task_inproc | führt den Taskplaner-Lauf im eigenen Prozess aus (prozessweiter Geheimnisspeicher)

@@ -19,9 +19,6 @@ mod acceptance_startfix;
 #[path = "../ai_preview_exports_sheets.rs"]
 mod ai_preview_exports_sheets;
 
-#[path = "../ai_preview_exports_support.rs"]
-mod ai_preview_exports_support;
-
 #[path = "../check_update_channels.rs"]
 mod check_update_channels;
 
