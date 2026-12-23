@@ -423,6 +423,30 @@ pub(crate) fn plain_page(id: UrlId, result: &FetchResult, cfg: &CrawlConfig) -> 
     }
 }
 
+/// Wert von `Content-Length` als Zusatzfakt, unabhängig vom Speichern der HTTP-Header (ONPAGE-012): Daraus entsteht die Größe
+/// aller Ressourcen außer HTML und Bildern. Ohne den Header (z. B. `chunked`) steht dort 0; so bleibt „fehlt“ von
+/// „unbekannt“ (Datei einer älteren Version, kein Fakt) unterscheidbar.
+pub(crate) fn content_length_fact(
+    id: UrlId,
+    result: &FetchResult,
+    cfg: &CrawlConfig,
+) -> Option<os_model::ExtWrite> {
+    let FetchOutcome::Response(r) = &result.outcome else {
+        return None;
+    };
+    let class = content_class(header(&r.headers, "content-type"), cfg.advanced.assume_html);
+    if matches!(class, ContentClass::Html | ContentClass::Images) {
+        return None;
+    }
+    // „Seitengröße“ aus: wie bei `size_bytes` keine Größe.
+    let length = r.content_length.filter(|_| cfg.extraction.page_size);
+    Some(os_model::ExtWrite {
+        url: id,
+        key: os_model::ExtKey::from_static("http.content_length"),
+        value: os_model::Value::Int(length.map_or(0, |n| i64::try_from(n).unwrap_or(i64::MAX))),
+    })
+}
+
 pub(crate) fn header_rows(result: &FetchResult, cfg: &CrawlConfig) -> Vec<HeaderRow> {
     if !cfg.extraction.http_headers {
         return Vec::new();
@@ -659,6 +683,9 @@ async fn analyze<F: Fetch>(
         key: os_model::ExtKey::from_static("crawl.truncated"),
         value: os_model::Value::Bool(resp.truncated),
     });
+    a.extra
+        .ext
+        .extend(content_length_fact(item.id, result, cfg));
     if cfg.extraction.cookies {
         a.extra
             .cookies
