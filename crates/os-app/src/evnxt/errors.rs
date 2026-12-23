@@ -208,7 +208,7 @@ pub(super) fn findings(found: &[Finding]) -> Vec<EvnxtFinding> {
         .iter()
         .map(|f| {
             let (kind, label) = match &f.kind {
-                FindingKind::Userinfo => (EvnxtFindingKind::Userinfo, None),
+                FindingKind::Userinfo { source } => (EvnxtFindingKind::Userinfo, source.clone()),
                 FindingKind::Secret { label } => (EvnxtFindingKind::Secret, Some(label.clone())),
                 FindingKind::SiteCookie => (EvnxtFindingKind::SiteCookie, None),
                 FindingKind::OwnHeader { name } => {
@@ -279,6 +279,23 @@ mod tests {
             e.args["findings"],
             json!([{"kind": "secret", "label": "Moz", "table": "page_html", "column": "body", "count": 2}])
         );
+    }
+
+    // spec: CLOUD-011
+    #[test]
+    fn the_redirecting_page_becomes_the_label_of_a_userinfo_finding() {
+        let found = |source: Option<&str>| Finding {
+            kind: FindingKind::Userinfo {
+                source: source.map(Into::into),
+            },
+            table: "urls".into(),
+            column: "url".into(),
+            count: 1,
+        };
+        let dto = findings(&[found(Some("https://site.test/alt")), found(None)]);
+        assert_eq!(dto[0].kind, EvnxtFindingKind::Userinfo);
+        assert_eq!(dto[0].label.as_deref(), Some("https://site.test/alt"));
+        assert_eq!(dto[1].label, None);
     }
 
     // spec: CLOUD-013
