@@ -723,6 +723,36 @@ async fn ignored_robots_rules_do_not_free_slots() {
     }
 }
 
+// spec: CRAWL-157, CRAWL-098
+#[tokio::test]
+async fn resources_blocked_by_a_known_robots_txt_take_no_place_of_their_limit() {
+    let images = |range: std::ops::RangeInclusive<u32>, path: &str| -> String {
+        let tags = range.map(|n| format!("<img src=\"{path}{n}.png\" alt=\"\">"));
+        tags.collect()
+    };
+    let pages = [
+        ("/robots.txt", robots("Disallow: /geheim/")),
+        (
+            "/",
+            images(1..=10, "/geheim/") + &images(1..=3, "/bild/") + &anchors(&["/weiter"]),
+        ),
+        (
+            "/weiter",
+            images(11..=20, "/geheim/") + &images(4..=8, "/bild/"),
+        ),
+    ];
+    for cut in [None, Some(2)] {
+        let mut cfg = capped(0);
+        cfg.limits.max_image_urls = 5;
+        let (_dir, file, got) = crawl_pages(&pages, &cfg, cut).await;
+        let fetched = got.iter().filter(|p| p.starts_with("/bild/")).count();
+        assert_eq!(fetched, 5, "{cut:?}");
+        assert!(!got.iter().any(|p| p.starts_with("/geheim/")));
+        assert_eq!(numbers(&file)[..2], [20, 20]);
+        assert_eq!(manifest(&file, "skipped_images").as_deref(), Some("3"));
+    }
+}
+
 /// Durchsatz ganzer Crawls mit vielen Mustern `/<slug>/<n>`, mit und ohne Musterdeckel.
 // spec: CRAWL-152, CRAWL-124
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

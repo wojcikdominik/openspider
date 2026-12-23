@@ -586,6 +586,51 @@ async fn new_thresholds_apply_to_new_urls_after_a_pause() {
     assert_eq!(e.detail["pages"], 100);
 }
 
+// spec: CRAWL-153, CRAWL-126
+#[tokio::test]
+async fn lower_thresholds_apply_from_the_resume_on() {
+    // Jeder Bereich hält vor seiner alten Schwelle an; danach gilt die niedrigere sofort, mit dem Stand aus der Datei.
+    let content = in_two_runs("same-content", &guarded(), 1 + 20 + 1 + 6, false, |c| {
+        c.trap_guard.content_min_pages = 6
+    })
+    .await;
+    // Die zehn Seiten der ersten Übersicht warteten schon; die zweite Übersicht bringt nichts mehr.
+    assert_eq!(evidence(&content.file)[0].admitted, 10);
+    assert_eq!(evidence(&content.file)[0].detail["pages"], 6);
+
+    let mut loose = guarded();
+    loose.trap_guard.evidence_pages = 10;
+    let chains = in_two_runs("repeat", &loose, 33, false, |c| {
+        c.trap_guard.evidence_pages = 2
+    })
+    .await;
+    // `/x/` bis `/x/x/x/x/x/` sind schon aufgenommen (drei Träger), die beiden anderen Ketten haben vier.
+    assert!(evidence(&chains.file).iter().all(|e| e.rejected == 1));
+    assert_eq!(evidence(&chains.file).len(), 3);
+
+    let mut loose = guarded();
+    loose.trap_guard.max_path_segments = 50;
+    let deep = in_two_runs("depth", &loose, 1 + 20 + 14, false, |c| {
+        c.trap_guard.max_path_segments = 10
+    })
+    .await;
+    assert_eq!(evidence(&deep.file)[0].rejected, 1);
+    assert!(fetched(&deep.site, "/t/").len() <= 15);
+
+    let mut loose = guarded();
+    loose.trap_guard.param_sets = 1_000;
+    loose.limits.max_urls_per_pattern = 3;
+    let sets = in_two_runs("params", &loose, 1 + 20 + 1 + 5, false, |c| {
+        c.trap_guard.param_sets = 5;
+        c.trap_guard.param_extra_urls = 0;
+    })
+    .await;
+    // Alle 57 Kombinationen warteten schon; ihre nächsten Werte sind abgewiesen (bis auf die vor der Pause gefundenen).
+    let params = evidence(&sets.file);
+    let params = params.iter().find(|e| e.signal == "params").unwrap();
+    assert!((57..=62).contains(&params.admitted), "{params:?}");
+}
+
 // spec: CRAWL-153
 #[tokio::test]
 async fn a_later_end_replaces_the_level_evidence() {
