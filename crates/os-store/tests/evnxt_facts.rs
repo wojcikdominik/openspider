@@ -142,3 +142,42 @@ fn the_embedded_configuration_is_read_from_every_schema_without_change() {
     assert!(matches!(e, StoreError::MissingConfig));
     assert!(!format!("{e} {e:?}").contains("geheim"));
 }
+
+// spec: CLOUD-010
+#[test]
+fn found_and_crawled_addresses_are_counted_like_the_manifest() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.ospider");
+    CrawlFile::create(&path, &init(1), StorageProfile::Balanced).unwrap();
+    let file = CrawlFile::open(&path, os_store::OpenMode::ReadWrite).unwrap();
+    // Zwei abgerufene, drei nur gefundene; eine abgerufene Hilfsdatei steht nicht in den Tabellen.
+    for (id, state, in_tables) in [
+        (1, "done", 1),
+        (2, "done", 1),
+        (3, "discovered", 1),
+        (4, "discovered", 1),
+        (5, "discovered", 1),
+        (6, "done", 0),
+    ] {
+        file.conn()
+            .execute_batch(&format!(
+                "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length, in_tables)
+                 VALUES ({id}, 'https://site.test/{id}', 'https://site.test/{id}', 'https://site.test', 1, '{state}', 'link', 0, 19, {in_tables});"
+            ))
+            .unwrap();
+    }
+    let manifest = |key: &str| -> u64 {
+        file.conn()
+            .query_row("SELECT value FROM q_manifest WHERE key = ?1", [key], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let shown = (manifest("urls_total"), manifest("urls_crawled"));
+    drop(file);
+    let facts = upload_facts(&path, &never).unwrap();
+    assert_eq!((facts.urls_total, facts.urls_crawled), (5, 2));
+    assert_eq!((facts.urls_total, facts.urls_crawled), shown);
+}

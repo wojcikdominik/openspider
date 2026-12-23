@@ -259,6 +259,19 @@ describe("Sendedialog (CLOUD-010, CLOUD-017)", () => {
     expect(screen.getByTestId("evnxt-status")).toHaveTextContent("evnxt: Check");
   });
 
+  // spec: CLOUD-010
+  it.each([["en", "Number of URLs", "10 crawled, 30 found"], ["de", "Anzahl URLs", "10 gecrawlt, 30 gefunden"]])("mehr gefundene als gecrawlte URLs: beide Zahlen (%s)", async (lang, label, text) => {
+    await setLanguage(lang);
+    const box = await openForm({ preview: { ...PREVIEW, urls: 30, urlsCrawled: 10 } });
+    expect((await within(box).findByText(label)).nextElementSibling).toHaveTextContent(new RegExp(`^${text}$`));
+  });
+
+  // spec: CLOUD-010
+  it("gleiche Zahlen stehen nur einmal da", async () => {
+    const box = await openForm();
+    expect((await within(box).findByText("Number of URLs")).nextElementSibling).toHaveTextContent(/^1,234$/);
+  });
+
   // spec: CLOUD-017
   it("ohne Zustimmung erst die Übersicht mit jeder Datenart; Abbrechen sendet nichts, Zustimmen führt zum Formular", async () => {
     const over = { consent: { ...installEvnxt(new MockCore()).consent, granted: false }, preview: { ...PREVIEW, consentGranted: false } };
