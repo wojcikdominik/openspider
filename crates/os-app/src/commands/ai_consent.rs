@@ -503,6 +503,13 @@ async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u
     if !asks {
         return None;
     }
+    // Der Dialog „Vorschläge erzeugen“ hat seine Bilder schon gezählt (AI-073).
+    let alt = os_ai::catalog::TaskType::SuggestAlt.as_str();
+    if view.requests.iter().any(|r| r.row.key.task == alt) {
+        if let Some(planned) = super::ai_suggest::planned_images(app, &ctx.window) {
+            return Some(planned);
+        }
+    }
     let path = app.sessions().current(&ctx.window)?.path.clone();
     let config = window_config(app, ctx).await.ok()?;
     let external = config.ai.images.include_external;

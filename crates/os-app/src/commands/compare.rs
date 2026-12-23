@@ -198,7 +198,11 @@ pub fn active_version(app: &App, window: &WindowId) -> Option<u64> {
 }
 
 /// Löst eine Auswahl auf: vorhandene Datei oder Kennung aus der Crawl-Verwaltung.
-async fn resolve(app: &App, selection: &str, field: &'static str) -> Result<PathBuf, CmdError> {
+pub(super) async fn resolve(
+    app: &App,
+    selection: &str,
+    field: &'static str,
+) -> Result<PathBuf, CmdError> {
     let path = Path::new(selection);
     if tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file()) {
         return Ok(path.to_path_buf());
@@ -322,7 +326,7 @@ fn rules(mapping: &[MappingRuleDto]) -> Vec<MappingRule> {
         .collect()
 }
 
-fn remove_copies(copies: &[PathBuf]) {
+pub(super) fn remove_copies(copies: &[PathBuf]) {
     for copy in copies {
         for suffix in ["", "-wal", "-shm"] {
             let mut p = copy.as_os_str().to_owned();

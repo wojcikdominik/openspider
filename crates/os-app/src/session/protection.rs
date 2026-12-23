@@ -199,3 +199,38 @@ pub fn image_loader(
         .map(|l| Arc::new(l) as Arc<dyn os_model::ai::hook::ImageLoader>)
         .map_err(|e| failed(e.to_string()))
 }
+
+/// Bildspeicher je Crawl-Datei, solange ein KI-Lauf ihn benutzt.
+#[derive(Default)]
+struct ImagePools(
+    Mutex<
+        std::collections::HashMap<
+            (std::path::PathBuf, bool),
+            std::sync::Weak<os_ai::run::images::SharedImages>,
+        >,
+    >,
+);
+
+/// Gemeinsamer Bildspeicher der KI-Läufe auf `path` (08 AI-026): Laufen Fragen und Vorschläge gleichzeitig, teilen sie sich
+/// den Abruf je Bild und die Grenze von vier Bildern. Er lebt so lange wie der letzte Lauf, der ihn hält.
+///
+/// # Errors
+/// Wie [`image_loader`].
+pub fn shared_images(
+    app: &App,
+    path: &std::path::Path,
+    config: &CrawlConfig,
+) -> Result<Arc<os_ai::run::images::SharedImages>, CmdError> {
+    let pools = app.ext::<ImagePools>();
+    let mut pools = pools.0.lock().unwrap_or_else(|p| p.into_inner());
+    pools.retain(|_, pool| pool.strong_count() > 0);
+    let key = (path.to_path_buf(), config.ai.images.include_external);
+    if let Some(pool) = pools.get(&key).and_then(std::sync::Weak::upgrade) {
+        return Ok(pool);
+    }
+    let pool = Arc::new(os_ai::run::images::SharedImages::new(image_loader(
+        app, path, config,
+    )?));
+    pools.insert(key, Arc::downgrade(&pool));
+    Ok(pool)
+}
