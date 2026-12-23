@@ -240,6 +240,14 @@ pub fn estimate_task(input: &TaskEstimateInput<'_>, cache: &dyn CachedLookup) ->
     }
 }
 
+impl TaskEstimate {
+    /// Die Aufgabe läuft ohne bekannten Preis: „Preis unbekannt“, Summe „+ unbekannt“, immer mit Bestätigung (AI-013,
+    /// Nachtrag 22.12.2026).
+    pub fn runs_unpriced(&self) -> bool {
+        self.executable.is_yes() && self.expected.is_none()
+    }
+}
+
 /// Summe (niedrig, erwartet, hoch) über die ausführbaren Aufgaben mit bekanntem Preis.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EstimateTotals {
@@ -466,7 +474,10 @@ pub fn estimate_requests_sized(
             None => priced = false,
         }
     }
-    let executable = if !priced {
+    // Ohne Preis ausführen (AI-013): ausführbar, aber ohne Kostenangabe.
+    let unpriced = input.basis.is_some_and(|b| b.is_unpriced());
+    priced &= !unpriced;
+    let executable = if !priced && !unpriced {
         Executable::PriceUnknown
     } else if !input.api_key_present {
         Executable::MissingApiKey

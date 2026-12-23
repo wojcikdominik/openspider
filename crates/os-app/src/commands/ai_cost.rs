@@ -41,6 +41,7 @@ pub fn cost_snapshot(s: &BudgetSnapshot) -> AiCostSnapshot {
         // M4-N01 C1: Warnung und Sperre aus dem Ledger (Grenzen der Crawl-Datei), nicht aus der Fensterkonfiguration.
         warning: s.warning,
         halted: s.halted,
+        price_unknown: false,
     }
 }
 
@@ -97,7 +98,18 @@ pub async fn window_snapshot(app: &App, ctx: &CallCtx) -> Result<BudgetSnapshot,
 }
 
 fn cost_budget<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
-    Box::pin(async move { to_json(&cost_snapshot(&window_snapshot(app, &ctx).await?)) })
+    Box::pin(async move {
+        let mut view = cost_snapshot(&window_snapshot(app, &ctx).await?);
+        if let Some(session) = app.sessions().current(&ctx.window) {
+            view.price_unknown = app
+                .read_pool()
+                .run(session.key.clone(), |file, _| {
+                    os_store::ai::requests::has_unknown_price(file.conn())
+                })
+                .await?;
+        }
+        to_json(&view)
+    })
 }
 
 /// Eine Zeile des Abschnitts „KI“ (Spalten aus AI-012: `Task`, `Model`, `Reasoning` zwischen `Model` und `Items`
@@ -209,8 +221,12 @@ pub struct CostEstimateView {
     pub totals: Totals,
     pub budget: BudgetLine,
     pub threshold_micro_usd: u64,
-    /// Erwartete Summe über der Schwelle oder über 50 % des Restbudgets → kein KI-Request vor „Starten“.
+    /// Erwartete Summe über der Schwelle oder über 50 % des Restbudgets → kein KI-Request vor „Starten“. Mit einer Aufgabe
+    /// ohne Preis immer (AI-013, Nachtrag 22.12.2026).
     pub confirmation_required: bool,
+    /// Mindestens eine Aufgabe läuft ohne bekannten Preis: Summe „+ unbekannt“, das Budget begrenzt sie nicht.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub price_unknown: bool,
 }
 
 /// Baut den Dialoginhalt aus den KI-Zeilen (Kernschätzungen), dem Ledger-Stand und der Bestätigungsschwelle. Weitere
@@ -244,12 +260,14 @@ pub fn estimate_view(
         },
         threshold_micro_usd: threshold.0,
         confirmation_required: false,
+        price_unknown: estimates.iter().any(TaskEstimate::runs_unpriced),
     };
-    view.confirmation_required = confirmation_required(
-        MicroUsd(view.totals.expected_micro_usd),
-        threshold,
-        snapshot.remaining,
-    );
+    view.confirmation_required = view.price_unknown
+        || confirmation_required(
+            MicroUsd(view.totals.expected_micro_usd),
+            threshold,
+            snapshot.remaining,
+        );
     view
 }
 
@@ -277,11 +295,12 @@ impl CostEstimateView {
                 .saturating_add(section.totals.high_micro_usd),
         };
         self.sections.push(section);
-        self.confirmation_required = confirmation_required(
-            MicroUsd(self.totals.expected_micro_usd),
-            threshold,
-            remaining,
-        );
+        self.confirmation_required = self.price_unknown
+            || confirmation_required(
+                MicroUsd(self.totals.expected_micro_usd),
+                threshold,
+                remaining,
+            );
         self
     }
 }

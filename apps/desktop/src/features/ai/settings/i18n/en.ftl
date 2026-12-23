@@ -23,9 +23,10 @@ ai-settings-redaction-switch = Redact personal data before sending
 ai-settings-patterns = Own patterns (one regular expression per line)
 ai-settings-patterns-save = Save patterns
 ai-settings-pattern-invalid = Invalid pattern in line { $line }, position { $position }.
-ai-settings-advanced-hint = Concurrent requests per AI provider. Providers with their own default show that default.
+ai-settings-advanced-hint = Concurrent requests and request timeout per AI provider. Providers with their own default show that default.
 ai-settings-concurrency = Concurrent requests to { $provider }
 ai-settings-concurrency-hint = Default: { $standard } · range { $min }–{ $max }
+ai-settings-timeout = Request timeout for { $provider } (seconds)
 ai-settings-concurrency-invalid = Please enter a whole number from { $min } to { $max }.
 
 ## Configuration page AI: model choice per task (AI-011)

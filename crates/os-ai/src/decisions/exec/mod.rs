@@ -47,6 +47,7 @@ use super::library;
 use super::routing::{self, Route, RoutingContext, RoutingSetting};
 use crate::adapters::anthropic::shared::ReportedCost;
 use crate::adapters::anthropic::{AdapterReply, AnthropicAdapter, OutputLimitReached};
+use crate::adapters::custom::CustomAdapter;
 use crate::adapters::gemini::GeminiAdapter;
 use crate::adapters::ollama::OllamaAdapter;
 use crate::adapters::openai_decisions::{
@@ -119,6 +120,15 @@ pub struct Adapters<'a> {
     pub openrouter: Option<&'a OpenRouterAdapter>,
     pub ollama: Option<&'a OllamaAdapter>,
     pub gemini: Option<&'a GeminiAdapter>,
+    /// Eigene Endpunkte (INTEG-161).
+    pub custom: &'a [CustomAdapter],
+}
+
+impl<'a> Adapters<'a> {
+    /// Adapter eines eigenen Endpunkts zur Anbieterkennung `custom:<kennung>`.
+    pub fn custom(&self, provider: &str) -> Option<&'a CustomAdapter> {
+        self.custom.iter().find(|a| a.id() == provider)
+    }
 }
 
 /// Preisgrundlage je (Anbieter, Modell, Endpunkt); OpenRouter zusätzlich über die Modellliste des Adapters.
@@ -644,7 +654,11 @@ impl<'a> DecisionRun<'a> {
                 .gemini
                 .map(|a| a.config().base_url.clone())
                 .unwrap_or_default(),
-            _ => String::new(),
+            _ => self
+                .adapters
+                .custom(provider)
+                .map(CustomAdapter::cache_endpoint)
+                .unwrap_or_default(),
         }
     }
 
@@ -731,6 +745,13 @@ impl<'a> DecisionRun<'a> {
         if !self.options.keep_latches {
             self.reset_run_latches();
         }
+        for a in self.adapters.custom {
+            // Ein Lesefehler der Zählung darf die Obergrenze nicht aufheben.
+            a.resume_unpriced(
+                os_store::ai::requests::unpriced_requests(self.conn, self.run_id, a.id())
+                    .unwrap_or(u32::MAX),
+            );
+        }
         let result = self.run_owned(&mut report).await;
         // `finish` in jedem Ende-Pfad: fertig, Pause, Stopp, Budget, Bestätigung, Abbruch und Fehler des Laufs.
         let finished = lease.map(|l| l.finish()).transpose();
@@ -752,7 +773,13 @@ impl<'a> DecisionRun<'a> {
             let remaining = self.ledger.snapshot().ok().and_then(|s| s.remaining);
             // AI-012, Nachtrag 26.11.2026: „Bestätigung verlangen ab“ gilt einschließlich (≥ Schwelle); die Regel
             // „über 50 % des Restbudgets“ bleibt echt größer (`cost::confirmation_required`, Kostenkern K05).
-            let needs = !all.is_empty() && estimate.totals.expected >= threshold
+            // Ohne Preis immer (AI-013, Nachtrag 22.12.2026).
+            let unpriced = estimate
+                .tasks
+                .iter()
+                .any(|t| t.requests > 0 && t.estimate.runs_unpriced());
+            let needs = unpriced
+                || !all.is_empty() && estimate.totals.expected >= threshold
                 || confirmation_required(estimate.totals.expected, threshold, remaining);
             report.estimate = Some(estimate);
             if needs {
@@ -1061,7 +1088,10 @@ impl<'a> DecisionRun<'a> {
                 model: m.id.clone(),
                 // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
                 endpoint: crate::adapters::shared::strip_userinfo(&self.endpoint_base(&m.provider)),
-                result_params: json!({}),
+                result_params: self
+                    .adapters
+                    .custom(&m.provider)
+                    .map_or_else(|| json!({}), |a| a.cache_params(&m.id)),
                 input_hash: input_hash.to_string(),
             },
             route.plan.reasoning.effective,
@@ -1541,7 +1571,15 @@ impl<'a> DecisionRun<'a> {
             self.write_status(&bundle.entries, status)?;
             Ok(false)
         };
-        let consent = bundle.prepared.consent_key(route.provider(), task);
+        // Eigene Endpunkte: Die Einwilligung gilt je Ursprung (AI-018), wie in `policy::guard::execute`.
+        let consent = bundle
+            .prepared
+            .consent_key(route.provider(), task)
+            .with_origin(
+                self.adapters
+                    .custom(route.provider())
+                    .and_then(|a| a.origin()),
+            );
         if !self.consent.check(&consent).is_granted() {
             return refuse(&AiStatus::PendingConsent);
         }
@@ -1771,6 +1809,9 @@ impl<'a> DecisionRun<'a> {
         if let Some(a) = self.adapters.ollama {
             a.unreachable().reset();
         }
+        for a in self.adapters.custom {
+            a.reset_run();
+        }
         if let Some(d) = self.adapters.decisions {
             d.http().account().clear_quota_stop();
         }
@@ -1800,7 +1841,10 @@ impl<'a> DecisionRun<'a> {
                         .map(|r| r.http().account().quota_stop().is_some())
                 })
                 .unwrap_or(false),
-            _ => false,
+            _ => self
+                .adapters
+                .custom(provider)
+                .is_some_and(|a| a.quota().is_tripped()),
         }
     }
 
@@ -1820,7 +1864,10 @@ impl<'a> DecisionRun<'a> {
                         .responses
                         .and_then(|r| r.http().account().rejection())
                 }),
-            _ => None,
+            _ => self
+                .adapters
+                .custom(provider)
+                .and_then(|a| a.quota().rejection()),
         }
     }
 
@@ -1977,6 +2024,15 @@ impl<'a> DecisionRun<'a> {
         // K4-54 (a): Kontoablehnung (HTTP 401) – wie die Kontingentsperre ohne Request und ohne Protokollzeile.
         if let Some(rejection) = self.rejection(route.provider()) {
             self.write_status(&bundle.entries, &rejection.status())?;
+            return Ok(None);
+        }
+        // AI-013, Nachtrag 22.12.2026: Obergrenze der Requests ohne Preis je Lauf.
+        if self
+            .adapters
+            .custom(route.provider())
+            .is_some_and(|a| a.unpriced_exhausted(route.model_id()))
+        {
+            self.write_status(&bundle.entries, &AiStatus::BudgetExceeded)?;
             return Ok(None);
         }
         let (request, estimated_input_tokens, estimated_output_tokens, images) =
@@ -2596,11 +2652,22 @@ impl WireProvider<'_> {
                             })
                         }
                     },
-                    _ => {
-                        return Err(StructFail {
-                            sent: missing_sent(),
-                        })
-                    }
+                    other => match a.custom(other) {
+                        Some(adapter) => {
+                            limiter
+                                .run_classified(
+                                    &spec,
+                                    |_| adapter.send(&request, repair.as_ref()),
+                                    breaker_effect,
+                                )
+                                .await
+                        }
+                        None => {
+                            return Err(StructFail {
+                                sent: missing_sent(),
+                            })
+                        }
+                    },
                 };
                 let mut meta = RequestMeta::from_execution(
                     &exec,
@@ -2712,6 +2779,13 @@ fn output_limit_sent(
 impl AiProvider for WireProvider<'_> {
     fn provider_id(&self) -> &str {
         &self.provider
+    }
+
+    fn origin(&self) -> Option<String> {
+        self.ctx
+            .adapters
+            .custom(&self.provider)
+            .and_then(AiProvider::origin)
     }
 
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {

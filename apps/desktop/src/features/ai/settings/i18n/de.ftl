@@ -23,9 +23,10 @@ ai-settings-redaction-switch = Personenbezogene Daten vor dem Senden schwärzen
 ai-settings-patterns = Eigene Muster (ein regulärer Ausdruck je Zeile)
 ai-settings-patterns-save = Muster speichern
 ai-settings-pattern-invalid = Ungültiges Muster in Zeile { $line }, Position { $position }.
-ai-settings-advanced-hint = Gleichzeitige Anfragen je KI-Anbieter. Anbieter mit eigener Vorgabe zeigen deren Standard.
+ai-settings-advanced-hint = Gleichzeitige Anfragen und Request-Timeout je KI-Anbieter. Anbieter mit eigener Vorgabe zeigen deren Standard.
 ai-settings-concurrency = Gleichzeitige Anfragen an { $provider }
 ai-settings-concurrency-hint = Standard: { $standard } · Bereich { $min }–{ $max }
+ai-settings-timeout = Request-Timeout für { $provider } (Sekunden)
 ai-settings-concurrency-invalid = Bitte eine ganze Zahl von { $min } bis { $max } eingeben.
 
 ## Konfigurationsseite KI: Modellwahl je Aufgabe (AI-011)

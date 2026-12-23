@@ -35,7 +35,7 @@ pub fn confirmation_for(finding: &Finding) -> Option<Confirmation> {
     match finding.kind {
         FindingKind::SiteCookie => Some(Confirmation::SiteCookies),
         FindingKind::OwnHeader { .. } => Some(Confirmation::OwnHeaders),
-        FindingKind::Userinfo | FindingKind::Secret { .. } => None,
+        FindingKind::Userinfo { .. } | FindingKind::Secret { .. } => None,
     }
 }
 

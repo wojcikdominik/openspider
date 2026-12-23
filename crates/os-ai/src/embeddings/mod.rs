@@ -199,6 +199,10 @@ pub trait EmbeddingProvider: Send + Sync {
     fn rates(&self) -> Option<Rates> {
         None
     }
+    /// Ob nach einem Fehler des ganzen Bündels die Texte einzeln versucht werden (Standard: [`retry_individually`]).
+    fn retry_individually(&self, error: &FinalError) -> bool {
+        retry_individually(error)
+    }
 }
 
 /// Einstellungen eines Embedding-Laufs (AI-008).
@@ -564,9 +568,13 @@ pub async fn embed_texts(
         results: &mut results,
         requests: Vec::new(),
     };
-    let batch_size = settings.effective_batch_size(provider);
-    for batch in pending.chunks(batch_size) {
+    // Je Bündel neu: Ein eigener Endpunkt, der Bündel ablehnt, erhält die übrigen Texte sofort einzeln (AI-008).
+    let mut rest = pending.as_slice();
+    while !rest.is_empty() {
+        let size = settings.effective_batch_size(provider).min(rest.len());
+        let (batch, tail) = rest.split_at(size);
         run.batch(batch).await?;
+        rest = tail;
     }
     let requests = run.requests;
     Ok(EmbeddingRun {
@@ -606,7 +614,7 @@ impl Runner<'_> {
         let Some((error, request)) = self.send(batch, false).await? else {
             return Ok(());
         };
-        if batch.len() > 1 && retry_individually(&error) {
+        if batch.len() > 1 && self.provider.retry_individually(&error) {
             for index in batch {
                 if let Some((error, request)) = self.send(std::slice::from_ref(index), true).await?
                 {

@@ -794,6 +794,14 @@ async fn quitting_during_the_transfer_keeps_it_resumable_after_the_restart() {
     f.setup.mock.set_scenario(Scenario::StalledPart);
     f.ok("evnxt.send", f.order(&crawl)).await;
     f.when(&crawl, |s| s["phase"] == "transfer").await;
+    // Erst beenden, wenn der hängende Teil beim Dienst angekommen ist; sonst hinge erst der Teil nach dem Neustart.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while f.setup.mock.count(Endpoint::Part) == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("kein Teil beim Mock angekommen");
     assert!(matches!(f.app.request_quit().await, QuitDecision::Quit));
     f.restart();
     let upload = f.standing(&crawl, "halted").await;

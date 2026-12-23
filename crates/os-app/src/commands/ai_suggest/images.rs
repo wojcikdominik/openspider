@@ -2,6 +2,7 @@
 //! im Prüfbereich (AI-026). Abgerufen wird ausschließlich über den Bildlader der App (`session::protection`).
 use std::collections::BTreeSet;
 
+use os_ai::custom::EndpointExt;
 use os_ai::run::images::SharedImages;
 use os_ai::tasks::suggest::alt::{alt_images, AltImage};
 
@@ -107,13 +108,17 @@ pub(super) fn languages(records: &[store::ElementRecord]) -> BTreeMap<i64, Optio
 
 /// Liegt die Einwilligung für Alt-Text-Vorschläge mit fremden Bildern beim Anbieter der Modellwahl vor (AI-018)?
 fn external_granted(app: &App, cfg: &CrawlConfig) -> Result<bool, CmdError> {
-    let Some((plan, ..)) = catalog_plan(Element::Alt, cfg) else {
+    let settings = app.settings_snapshot().ai_app;
+    let Some((plan, ..)) = element_plan(Element::Alt, cfg, &settings) else {
         return Ok(false);
     };
     let mut fields = Element::Alt.fields();
     fields.insert(os_ai::policy::InputField::ExternalImage);
     let key =
-        os_ai::policy::ConsentKey::new(&plan.model.provider, Element::Alt.task().as_str(), fields);
+        os_ai::policy::ConsentKey::new(&plan.model.provider, Element::Alt.task().as_str(), fields)
+            .with_origin(
+                os_ai::custom::find(&settings, &plan.model.provider).map(EndpointExt::origin),
+            );
     let gate = crate::commands::ai_consent::consent_gate(app)?;
     Ok(gate.check(&key).is_granted())
 }

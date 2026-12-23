@@ -377,6 +377,12 @@ impl AiProvider for Metered<'_> {
     fn provider_id(&self) -> &str {
         self.inner.provider_id()
     }
+    fn origin(&self) -> Option<String> {
+        self.inner.origin()
+    }
+    fn cache_params(&self, model: &str) -> Value {
+        self.inner.cache_params(model)
+    }
     /// Wie `execute`; reicht die Angaben des letzten Versuchs weiter (M4-N01 B11/B12).
     fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
         Box::pin(async move {
@@ -799,7 +805,7 @@ impl Engine<'_> {
             model: self.plan.model.id.clone(),
             // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
             endpoint: crate::adapters::shared::strip_userinfo(&self.base_url),
-            result_params: json!({}),
+            result_params: self.provider.cache_params(&self.plan.model.id),
             input_hash: input_hash(&prepared.inputs()),
         };
         CacheKey::with_reasoning(input, self.plan.reasoning.effective)
@@ -953,11 +959,11 @@ impl Engine<'_> {
         if let Some(status) = entry.excluded().or_else(|| self.halted(halt)) {
             return ImageStep::Status(status, None);
         }
-        if !self
-            .consent
-            .check(&prepared.consent_key(provider, task))
-            .is_granted()
-        {
+        // Eigene Endpunkte: Die Einwilligung gilt je Ursprung (AI-018).
+        let key = prepared
+            .consent_key(provider, task)
+            .with_origin(self.provider.origin());
+        if !self.consent.check(&key).is_granted() {
             return ImageStep::Status(AiStatus::PendingConsent, None);
         }
         // Untergrenze der Reservierung (ohne Bild-Tokens): Passt sie nicht, kann der Request nie hinausgehen.
@@ -974,7 +980,7 @@ impl Engine<'_> {
             }
         }
         // Fremde Hosts, auch als Ziel einer Weiterleitung, nur mit Option und Einwilligung (AI-018, AI-026).
-        let mut foreign_key = prepared.consent_key(provider, task);
+        let mut foreign_key = key;
         foreign_key.fields.insert(InputField::ExternalImage);
         let foreign = alt.include_external && self.consent.check(&foreign_key).is_granted();
         let loaded = tokio::select! {

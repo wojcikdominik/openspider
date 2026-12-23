@@ -99,15 +99,18 @@ pub(crate) fn count_rows(file: &CrawlFile) -> Result<u64, String> {
 // -------------------------------------------------------------------------------------------------------
 // Fortsetzen
 
-/// Ziele von Verweisen mit Ressourcen-Linktyp: ein sequenzieller Lauf über `links`, ohne Index (K-74).
-pub(crate) fn resource_targets(file: &CrawlFile) -> Result<IdSet, os_store::StoreError> {
+/// Ziele von Verweisen mit Ressourcen-Linktyp, mit `frames` auch die eingebetteter Rahmen: ein sequenzieller Lauf über `links`, ohne Index (K-74).
+pub(crate) fn resource_targets(
+    file: &CrawlFile,
+    frames: bool,
+) -> Result<IdSet, os_store::StoreError> {
     let mut resources = IdSet::default();
     let mut stmt = file.conn().prepare(
         "SELECT target_id FROM links \
-         WHERE link_type IN ('Image', 'CSS', 'JavaScript', 'Media', 'Iframe', 'Other') \
+         WHERE (link_type IN ('Image', 'CSS', 'JavaScript', 'Media', 'Other') OR (?1 AND link_type = 'Iframe')) \
          AND target_id IS NOT NULL",
     )?;
-    let mut rows = stmt.query([])?;
+    let mut rows = stmt.query([frames])?;
     while let Some(row) = rows.next()? {
         resources.set(row.get(0)?);
     }
@@ -138,7 +141,7 @@ pub(crate) fn load_queue(
         return Ok(());
     }
     // 1. Ressourcen (ein sequenzieller Lauf über `links`)
-    let resources = resource_targets(file).map_err(sql_err)?;
+    let resources = resource_targets(file, true).map_err(sql_err)?;
     let purpose_of = |row: &DiskRow| {
         crate::queue::purpose_of(row.internal, own_checks.get(row.id), resources.get(row.id))
     };
