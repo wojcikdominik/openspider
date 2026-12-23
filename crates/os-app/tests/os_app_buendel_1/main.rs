@@ -5,6 +5,9 @@
 #[path = "../../../../tests/buendel/waechter.rs"]
 mod buendel_waechter;
 
+#[path = "../acceptance_e_results.rs"]
+pub mod acceptance_e_results;
+
 #[path = "../acceptance_ev06_app.rs"]
 pub mod acceptance_ev06_app;
 
