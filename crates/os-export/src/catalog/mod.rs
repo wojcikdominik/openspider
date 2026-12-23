@@ -368,7 +368,7 @@ pub fn bulk_tables() -> Vec<&'static TableEntry> {
 }
 
 /// Tabellen-Einträge, die Release 1.1 nicht anbietet, weil sie nur die Kopfzeile schreiben (05 UI-004, Nachtrag
-/// 01.12.2026, K4-106): die Bulk-Exporte „Embedding-Vektoren“, „Alle erzeugten Bilder“, „Alle erzeugten Audiodateien“ und
+/// 01.12.2026, K4-106): die Bulk-Exporte „Alle erzeugten Bilder“, „Alle erzeugten Audiodateien“ und
 /// die Berichte „Maßnahmenplan“, „Zugänglichkeit für KI-Crawler“, „AI-Search-Übersicht“. Sie stehen weder in
 /// [`bulk_tables`] noch in `reports::report_tables`; nur für den Wächtertest.
 pub fn placeholder_tables() -> Vec<&'static TableEntry> {
