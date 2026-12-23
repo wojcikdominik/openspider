@@ -12,8 +12,8 @@
 .os-ovc-no-match { display:flex; flex-direction:column; align-items:flex-start; gap:var(--os-size-8); padding:var(--os-size-8); }
 .os-ovc-no-match > p { margin:0; color:var(--os-text-muted); }
 .os-ovc-match { background:var(--os-search-match); color:var(--os-text); font-weight:700; }
-/* UI-149: first frame of a new search text, see `useVisibleFirst`; the height only keeps the blocks below out of view. */
-.os-sidebar-overview[data-ovc-visible-first] > section { content-visibility:auto; contain-intrinsic-block-size:var(--os-size-360); }
+/* UI-149: first frame of a new search text, see `useVisibleFirst` (it also reserves the height of the blocks). */
+.os-sidebar-overview[data-ovc-visible-first] > section { content-visibility:auto; }
 .os-ovc-grip { flex:none; cursor:row-resize; background:var(--os-border); touch-action:none; user-select:none; }
 .os-ovc-grip:hover, .os-ovc-grip[data-dragging] { background:var(--os-accent); }
 .os-ovc-grip:focus-visible { outline:var(--os-focus-width) solid var(--os-focus); outline-offset:calc(var(--os-focus-width) * -1); }

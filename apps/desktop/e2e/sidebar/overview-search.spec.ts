@@ -143,6 +143,38 @@ test("all tabs: scrolling through the tree and back moves the rows evenly, with 
   }
 });
 
+for (const height of [800, 1600]) {
+  // spec: UI-149
+  test(`all tabs: the first frame after an input shows every row in view (window height ${height})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height });
+    await open(page, { phase: "completed", all: true });
+    const frames = await page.evaluate(async () => {
+      const input = document.querySelector<HTMLInputElement>(".os-ovc-search input")!;
+      const host = document.querySelector<HTMLElement>(".os-sidebar-overview")!;
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      const out: { text: string; inView: number; empty: number; later: boolean }[] = [];
+      for (const text of ["e", "missing", "i", "du", "dup", "over", "er", "", "x", "d", "t", "canonical", "a", ""]) {
+        setValue.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        // A task after the next frame: its style, layout and paint are done.
+        await new Promise<void>(resolve => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => resolve(); c.port2.postMessage(0); }));
+        const area = host.getBoundingClientRect();
+        const view = () => [...host.querySelectorAll<HTMLElement>("[data-ovc-entry]")].filter(row => {
+          const block = (row.closest("section") ?? row).getBoundingClientRect();
+          return block.bottom > area.top && block.top < area.bottom;
+        });
+        const rows = view();
+        const empty = rows.filter(row => !row.checkVisibility({ contentVisibilityAuto: true } as CheckVisibilityOptions)).length;
+        for (let i = 0; i < 3; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+        out.push({ text, inView: rows.length, empty, later: host.dataset.ovcVisibleFirst !== undefined });
+      }
+      return out;
+    });
+    expect(frames.filter(f => f.text !== "").every(f => f.inView > 0)).toBe(true);
+    expect(frames.filter(f => f.empty > 0 || f.later)).toEqual([]);
+  });
+}
+
 // spec: UI-149
 test("shows the result within 50 ms after the last input (all tabs, median of 20 inputs)", { tag: "@zeitbudget" }, async ({ page }) => {
   await open(page, { phase: "completed", all: true });

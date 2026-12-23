@@ -151,13 +151,19 @@ function SummaryCaption() {
   return <caption><button type="button" data-ovc-entry="summary" aria-current={selected || undefined} onClick={() => select(SUMMARY)}>{t("sidebar-summary")}</button></caption>;
 }
 
+/** Lower bounds of the real heights in every density: block header, one filter row. */
+const MIN_HEADER = 28;
+const MIN_ROW = 24;
+
 /**
  * UI-149: a broad search shows hundreds of rows at once, most of them below the visible part. For the first frame of a new
  * search text the browser lays out only the blocks in view (`content-visibility`, CSS), the others in the next frame. Only at
- * the top of the tree, where the height of the blocks below cannot move what is visible. Returns the `onScroll` handler of the
- * tree: reading `scrollTop` right after the change would force the layout this avoids.
+ * the top of the tree, where the height of the blocks below cannot move what is visible. `rowsOf`: visible rows of each block in
+ * order. The browser picks the blocks in view by the reserved height; it must not exceed the real one, or a block that moves
+ * up into view would stay empty for that frame. Returns the `onScroll` handler of the tree: reading `scrollTop` right after the
+ * change would force the layout this avoids.
  */
-function useVisibleFirst(tree: RefObject<HTMLElement | null>, search: string): (e: UIEvent<HTMLElement>) => void {
+function useVisibleFirst(tree: RefObject<HTMLElement | null>, search: string, rowsOf: () => number[]): (e: UIEvent<HTMLElement>) => void {
   const before = useRef(search);
   const scrolled = useRef(false);
   useLayoutEffect(() => {
@@ -165,9 +171,12 @@ function useVisibleFirst(tree: RefObject<HTMLElement | null>, search: string): (
     if (!host || before.current === search) return;
     before.current = search;
     if (scrolled.current) return;
+    const rows = rowsOf();
+    host.querySelectorAll<HTMLElement>(":scope > section").forEach((block, i) => block.style.setProperty("contain-intrinsic-block-size", `${MIN_HEADER + (rows[i] ?? 0) * MIN_ROW}px`));
     host.dataset.ovcVisibleFirst = "";
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { delete host.dataset.ovcVisibleFirst; }); });
     return () => { cancelAnimationFrame(frame); delete host.dataset.ovcVisibleFirst; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `rowsOf` belongs to the render of this search text.
   }, [tree, search]);
   return useCallback(e => { scrolled.current = e.currentTarget.scrollTop > 0; }, []);
 }
@@ -228,7 +237,7 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
       }
     }
   });
-  const onScroll = useVisibleFirst(tree, search);
+  const onScroll = useVisibleFirst(tree, search, () => data.tabs.map(tab => shownCollapsed.includes(tab.tab) ? 0 : (matches ? matches.tabs.get(tab.tab) : tab.filters)?.length ?? 0));
   const activeComparison = useComparison(s => !!s.session);
   const navigate = useSidebarNavigation(s => s.navigate);
   const crawl = useSession(s => s.crawl?.crawlId ?? null);
