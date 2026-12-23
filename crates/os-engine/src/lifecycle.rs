@@ -411,7 +411,8 @@ fn prepare(
     first.meta.extend(file.protection_after_run(run)?);
     // CRAWL-010: Datei einer älteren Version, die externe Prüfungen auf dem eigenen Host noch nicht kennzeichnet.
     for id in &restored.own_checks.backfill {
-        crate::external_checks::mark(&mut first, *id);
+        let resource = restored.core.resource_limits.kind_of(*id).is_some();
+        crate::external_checks::mark(&mut first, *id, resource);
     }
     if let Some(message) = crate::disk_guard::start_warning(path) {
         first.events.push(os_model::CrawlEvent {

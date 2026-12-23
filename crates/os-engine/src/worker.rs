@@ -1671,7 +1671,9 @@ async fn assemble<F: Fetch>(
             let (norm, internal) = &targets.list[ti];
             let lt = r.ext.link_type;
             let resource_like = lt.is_resource() || lt == LinkType::Other;
-            let outside_folder = *internal && !resource_like && outside_start_folder(sh, norm);
+            // Rahmen sind Seiten, keine Ressourcen (CRAWL-156, Nachtrag Punkt 4).
+            let page_like = !resource_like || lt == LinkType::Iframe;
+            let outside_folder = *internal && page_like && outside_start_folder(sh, norm);
             let follow_canonical = cfg.advanced.always_follow_canonicals
                 && matches!(lt, LinkType::Canonical | LinkType::HttpCanonical);
             let canonical_limit = follow_canonical
@@ -1803,15 +1805,20 @@ async fn assemble<F: Fetch>(
                     url_flags.push((item.id, redirect::FLAG_LIMIT.to_string(), None));
                 }
                 if store || crawl || limit_hit {
+                    // CRAWL-157: Der Typ einer Ressource geht über die ganze Kette mit (nur HTTP-Weiterleitungen, wie die
+                    // Ausnahme in CRAWL-152).
+                    let resource = core.resource_limits.kind_of(item.id).filter(|_| {
+                        matches!(r.kind, RedirectType::Http | RedirectType::HstsPolicy)
+                    });
                     let cand = Cand {
                         norm,
                         internal,
                         kind: DiscoveryKind::Redirect,
                         via: FoundVia::Redirect {
                             kind: r.kind,
-                            from_resource: item.purpose == Purpose::Resource,
+                            from_resource: item.purpose == Purpose::Resource || resource.is_some(),
                         },
-                        resource: None,
+                        resource,
                         store: store && !limit_hit,
                         crawl,
                         reason,
