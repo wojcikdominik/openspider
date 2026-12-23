@@ -1363,7 +1363,12 @@ impl<'a> DecisionRun<'a> {
                     let Some(group) = groups.pop_front() else {
                         break;
                     };
-                    if let Some(load) = self.start_load(plan, group, &decoding, &mut stops)? {
+                    let (group, foreign, rest) = self.split_by_external_consent(plan, group);
+                    if let Some(rest) = rest {
+                        groups.push_front(rest);
+                    }
+                    let load = self.start_load(plan, group, foreign, &decoding, &mut stops)?;
+                    if let Some(load) = load {
                         loading.push(load);
                     }
                 }
@@ -1575,11 +1580,7 @@ impl<'a> DecisionRun<'a> {
         let consent = bundle
             .prepared
             .consent_key(route.provider(), task)
-            .with_origin(
-                self.adapters
-                    .custom(route.provider())
-                    .and_then(|a| a.origin()),
-            );
+            .with_origin(self.origin_of(&route));
         if !self.consent.check(&consent).is_granted() {
             return refuse(&AiStatus::PendingConsent);
         }
@@ -1617,11 +1618,57 @@ impl<'a> DecisionRun<'a> {
         }
     }
 
+    /// Ursprung eines eigenen Endpunkts für den Einwilligungsschlüssel (AI-018).
+    fn origin_of(&self, route: &Route) -> Option<String> {
+        self.adapters
+            .custom(route.provider())
+            .and_then(|a| a.origin())
+    }
+
+    /// Decken Option und Einwilligung für dieses Bündel auch Bilder fremder Hosts (`external_image`)? Nur dann darf sein
+    /// Bild auf einen fremden Host weiterleiten (AI-018, AI-026).
+    fn may_go_foreign(&self, plan: &Plan, bundle: &Bundle) -> bool {
+        if !self
+            .options
+            .images
+            .as_ref()
+            .is_some_and(|i| i.include_external)
+        {
+            return false;
+        }
+        let route = self.route_of(plan, bundle);
+        let mut key = bundle
+            .prepared
+            .consent_key(route.provider(), route.task.as_str())
+            .with_origin(self.origin_of(&route));
+        key.fields.insert(InputField::ExternalImage);
+        self.consent.check(&key).is_granted()
+    }
+
+    /// Teilt eine Gruppe, deren Bündel verschieden weit eingewilligt sind (mehrere Anbieter bzw. Aufgaben): zuerst die
+    /// Bündel mit Einwilligung für fremde Hosts, der Rest als eigene Gruppe mit eigenem Abruf. So erhält kein Anbieter ein
+    /// Bild von einem fremden Host, für den seine Einwilligung fehlt.
+    fn split_by_external_consent(
+        &self,
+        plan: &Plan,
+        group: Vec<Bundle>,
+    ) -> (Vec<Bundle>, bool, Option<Vec<Bundle>>) {
+        let (foreign, own): (Vec<_>, Vec<_>) = group
+            .into_iter()
+            .partition(|b| self.may_go_foreign(plan, b));
+        match (foreign.is_empty(), own.is_empty()) {
+            (true, _) => (own, false, None),
+            (false, true) => (foreign, true, None),
+            (false, false) => (foreign, true, Some(own)),
+        }
+    }
+
     /// Beginnt den Abruf des Bildes einer Gruppe; `None`, wenn kein Eintrag das Bild braucht.
     fn start_load(
         &self,
         plan: &Plan,
         group: Vec<Bundle>,
+        foreign_redirects: bool,
         decoding: &Arc<Mutex<()>>,
         stops: &mut Vec<BudgetStop>,
     ) -> Result<Option<Loading<'a>>, StoreError> {
@@ -1655,7 +1702,7 @@ impl<'a> DecisionRun<'a> {
             .collect();
         let decoding = decoding.clone();
         Ok(Some(Box::pin(async move {
-            let result = match loader.lease(&url, false).await {
+            let result = match loader.lease(&url, foreign_redirects).await {
                 Err(e) => Err(e),
                 Ok(lease) => {
                     let (bytes, hold) = (lease.bytes, Hold(lease.hold));

@@ -135,7 +135,10 @@ async fn alt_text_suggestions_run_from_plan_to_export() {
         row["row"]["key"]["fields"],
         json!(["url", "title", "html_lang", "image", "alt", "image_context"])
     );
-    assert_eq!(view["images"], json!({ "count": 3, "hosts": 1 }));
+    assert_eq!(
+        view["images"],
+        json!({ "count": 3, "hosts": 1, "external": 0 })
+    );
     let estimate = h
         .call("ai.costEstimate", json!({ "tasks": ["suggest-alt"] }))
         .await;

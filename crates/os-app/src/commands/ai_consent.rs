@@ -514,10 +514,10 @@ async fn status_of(app: &App, ctx: &CallCtx) -> Result<(ConsentView, Vec<TaskDat
     Ok((view, flows))
 }
 
-/// Bilder, die ein Lauf neu laden würde: Zahl und Hosts (AI-018, Nachtrag 22.12.2026), aus der geöffneten Crawl-Datei
+/// Bilder, die ein Lauf neu laden würde: Zahl, Hosts und davon externe Bilder (AI-018, Nachtrag 22.12.2026), aus der geöffneten Crawl-Datei
 /// und ohne Abruf; ohne die schon bekannten Ausschlüsse wie im Voranschlag. `None` ohne offene Anfrage mit dem Feld
 /// `image` bzw. ohne Crawl.
-async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u64, u64)> {
+async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u64, u64, u64)> {
     use os_ai::decisions::{format::Subject, input};
     let asks = view
         .requests
@@ -548,6 +548,7 @@ async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u
             .ok()?;
     let mut urls = std::collections::BTreeSet::new();
     let mut hosts = std::collections::BTreeSet::new();
+    let mut foreign = std::collections::BTreeSet::new();
     for e in &entries {
         let data = input::SubjectData {
             url: e.url.clone(),
@@ -563,9 +564,12 @@ async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u
         if wanted {
             urls.insert(e.url_id);
             hosts.insert(e.host());
+            if !e.internal {
+                foreign.insert(e.url_id);
+            }
         }
     }
-    Some((urls.len() as u64, hosts.len() as u64))
+    Some((urls.len() as u64, hosts.len() as u64, foreign.len() as u64))
 }
 
 fn consent_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
@@ -573,10 +577,10 @@ fn consent_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, Cmd
         let view = status_of(app, &ctx).await?.0;
         let images = image_counts(app, &flow_ctx(app, &ctx), &view).await;
         let mut json = to_json(&view)?;
-        if let (Some((count, hosts)), Some(obj)) = (images, json.as_object_mut()) {
+        if let (Some((count, hosts, external)), Some(obj)) = (images, json.as_object_mut()) {
             obj.insert(
                 "images".into(),
-                serde_json::json!({ "count": count, "hosts": hosts }),
+                serde_json::json!({ "count": count, "hosts": hosts, "external": external }),
             );
         }
         Ok(json)

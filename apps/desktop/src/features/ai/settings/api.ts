@@ -214,7 +214,7 @@ export interface ConsentView {
   consentedProviders: string[];
   csv: string;
   /** Bilder und Hosts, von denen sie neu geladen werden (AI-018, Nachtrag 22.12.2026); fehlt ohne Feld `image`. */
-  images?: { count: number; hosts: number };
+  images?: { count: number; hosts: number; /** davon Bilder fremder Hosts */ external?: number };
 }
 
 const as = <T,>(v: JsonValue): T => v as unknown as T;

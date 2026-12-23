@@ -150,11 +150,15 @@ pub type ImageLoad<'a> =
 /// Größe, Weiterleitungen). Umsetzung: `os_engine::ai_images`. `os-ai` ruft selbst keine Website ab. Eine Instanz gilt für
 /// genau einen KI-Lauf (robots.txt je Ursprung einmal frisch).
 pub trait ImageLoader: Send + Sync {
+    /// Lädt `url`. Ein internes Bild folgt keiner Weiterleitung auf einen fremden Host ([`ImageLoadError::Redirects`]);
+    /// ein von vornherein externes Bild lädt nur, wer dafür Option und Einwilligung geprüft hat.
     fn load<'a>(&'a self, url: &'a str) -> ImageLoad<'a>;
 
-    /// Wie [`Self::load`]; `foreign_redirects` erlaubt einem internen Bild die Weiterleitung auf einen fremden Host. Der
-    /// Aufrufer setzt es nur mit „Externe Bilder einbeziehen“ und Einwilligung für `external_image` (AI-018, AI-026).
-    fn load_following<'a>(&'a self, url: &'a str, _foreign_redirects: bool) -> ImageLoad<'a> {
+    /// Wie [`Self::load`]; mit `foreign_redirects` darf auch ein internes Bild auf fremde Hosts weiterleiten. Der Aufrufer
+    /// setzt es nur, wenn „Externe Bilder einbeziehen“ an ist und die Einwilligung `external_image` abdeckt (AI-018,
+    /// AI-026). Wer einen anderen Lader umhüllt, reicht den Wert durch; ohne Umsetzung gilt die strengere Regel.
+    fn load_following<'a>(&'a self, url: &'a str, foreign_redirects: bool) -> ImageLoad<'a> {
+        let _ = foreign_redirects;
         self.load(url)
     }
 

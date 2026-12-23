@@ -569,8 +569,8 @@ struct LastPlan(std::sync::Mutex<std::collections::HashMap<String, WindowPlan>>)
 #[derive(Clone, Default)]
 struct WindowPlan {
     args: PlanArgs,
-    /// Bilder und Hosts, die der geplante Lauf neu laden würde (AI-018, Nachtrag 22.12.2026).
-    images: Option<(u64, u64)>,
+    /// Bilder, Hosts und davon externe Bilder, die der geplante Lauf neu laden würde (AI-018, Nachtrag 22.12.2026).
+    images: Option<(u64, u64, u64)>,
 }
 
 impl LastPlan {
@@ -589,8 +589,8 @@ impl LastPlan {
     }
 }
 
-/// Bilder und Hosts des in diesem Fenster geplanten Vorschlagslaufs.
-pub(super) fn planned_images(app: &App, window: &crate::WindowId) -> Option<(u64, u64)> {
+/// Bilder, Hosts und davon externe Bilder des in diesem Fenster geplanten Vorschlagslaufs.
+pub(super) fn planned_images(app: &App, window: &crate::WindowId) -> Option<(u64, u64, u64)> {
     app.ext::<LastPlan>().get(window)?.images
 }
 
@@ -669,6 +669,8 @@ struct Planned {
     entries: Vec<super::ai_cost::EstimateEntry>,
     /// Bilder, die der Lauf neu laden würde.
     reload: Option<os_ai::decisions::exec::ImageReload>,
+    /// Davon Bilder fremder Hosts.
+    external: u64,
 }
 
 /// Geltungsbereich und Voranschlag je Element; dazu die Zeilen für `ai.costEstimate` (AI-012).
@@ -693,6 +695,7 @@ fn plan(
     let mut entries = Vec::new();
     let mut total = 0u64;
     let mut reload = None;
+    let mut external = 0u64;
     for element in elements_of(args, cfg)? {
         let mut ids = if element == Element::Alt {
             images::scope_ids(images, &args.scope, segment)?
@@ -763,6 +766,7 @@ fn plan(
                 "calibrated": e.estimate.calibrated,
             })
         });
+        external += sendable.iter().filter(|i| !i.image.internal).count() as u64;
         let counted: Vec<i64> = if element == Element::Alt {
             sendable.iter().map(|i| i.image.url_id).collect()
         } else {
@@ -796,6 +800,7 @@ fn plan(
         scopes,
         entries,
         reload,
+        external,
     })
 }
 
@@ -848,9 +853,10 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
             json: plan,
             scopes,
             reload,
+            external,
             ..
         } = planned;
-        window_plan.images = reload.map(|r| (r.images, r.hosts));
+        window_plan.images = reload.map(|r| (r.images, r.hosts, external));
         last.set(&ctx.window, window_plan);
         if run {
             if !s.writable {
