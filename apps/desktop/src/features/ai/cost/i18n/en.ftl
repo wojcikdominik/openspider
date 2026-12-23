@@ -15,6 +15,7 @@ ai-estimate-section-sum = Section total
 ai-estimate-no-tasks = No AI tasks are planned for this run.
 ai-estimate-yes = yes
 ai-estimate-no = no ({ $reason })
+ai-estimate-endpoint-missing = Endpoint { $endpoint } is not set up on this computer
 ai-estimate-total = Total (low / expected / high)
 ai-estimate-budget = Crawl budget
 ai-estimate-consumed = Consumed

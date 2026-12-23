@@ -535,6 +535,8 @@ impl Basis {
 
 struct Plan {
     routes: Vec<Result<Route, AiStatus>>,
+    /// Einträge ohne Anbieter je Frage (nur im Voranschlag gelesen).
+    unrouted: RefCell<BTreeMap<usize, u64>>,
 }
 
 impl<'a> DecisionRun<'a> {
@@ -602,7 +604,34 @@ impl<'a> DecisionRun<'a> {
         let plan = self.plan();
         let mut bundles = self.build_wave(&plan, false, false)?;
         bundles.extend(self.build_wave(&plan, true, false)?);
-        Ok(self.estimate_bundles(&plan, &bundles))
+        let mut estimate = self.estimate_bundles(&plan, &bundles);
+        estimate.tasks.extend(self.missing_endpoints(&plan));
+        Ok(estimate)
+    }
+
+    /// Zeilen für Fragen, deren gewählter eigener Endpunkt hier nicht nutzbar ist (INTEG-161 (15)).
+    fn missing_endpoints(&self, plan: &Plan) -> Vec<RequestTaskEstimate> {
+        let mut rows: BTreeMap<(String, String), u64> = BTreeMap::new();
+        for (qi, items) in plan.unrouted.borrow().iter() {
+            let task = routing::task_of(&self.questions[*qi].def);
+            let model = match &self.questions[*qi].routing {
+                RoutingSetting::StructuredOutput { model } => Some(model),
+                _ => self
+                    .routing
+                    .settings
+                    .get(&task)
+                    .and_then(|s| s.model.as_ref()),
+            };
+            let missing = matches!(plan.routes[*qi], Err(AiStatus::MissingApiKey));
+            if let Some(m) = model.filter(|m| missing && crate::custom::is_custom(&m.provider)) {
+                *rows
+                    .entry((task.as_str().into(), m.model.clone()))
+                    .or_default() += items;
+            }
+        }
+        rows.into_iter()
+            .map(|((task, model), items)| RequestTaskEstimate::missing_key(task, model, items))
+            .collect()
     }
 
     /// Gespeicherter Eintrag, wie ihn der Lauf sähe: mit den Statuszeilen des Laufrahmens aus [`with_status_overlay`]
@@ -642,6 +671,7 @@ impl<'a> DecisionRun<'a> {
                 .iter()
                 .map(|q| routing::route(&q.def, &q.routing, &self.routing))
                 .collect(),
+            unrouted: RefCell::default(),
         }
     }
 
@@ -847,6 +877,7 @@ impl<'a> DecisionRun<'a> {
                 let route = match &plan.routes[qi] {
                     Ok(route) => route,
                     Err(status) => {
+                        *plan.unrouted.borrow_mut().entry(qi).or_default() += 1;
                         rows.push(self.status_row(&entry, status));
                         continue;
                     }

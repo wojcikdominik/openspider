@@ -377,6 +377,30 @@ pub struct RequestTaskEstimate {
     pub requests: u64,
 }
 
+impl RequestTaskEstimate {
+    /// Zeile einer Aufgabe ohne nutzbaren Anbieter: nur Einträge und Grund, keine Tokens und keine Kosten.
+    pub fn missing_key(task: String, model: String, items: u64) -> Self {
+        Self {
+            estimate: TaskEstimate {
+                task,
+                model,
+                items,
+                cached: 0,
+                est_input_tokens: 0,
+                est_output_tokens: 0,
+                low: None,
+                expected: None,
+                high: None,
+                batch_savings: None,
+                executable: Executable::MissingApiKey,
+                calibrated: false,
+            },
+            reasoning: None,
+            requests: 0,
+        }
+    }
+}
+
 /// Geschätzte Eingabe-Tokens eines geplanten Requests vor dem Korrekturfaktor, nur über die nicht gecachten Einträge
 /// (`uncached`); `None`, wenn kein Eintrag gesendet wird.
 pub fn planned_input_tokens(
@@ -481,10 +505,11 @@ pub fn estimate_requests(
     // Ohne Preis ausführen (AI-013): ausführbar, aber ohne Kostenangabe.
     let unpriced = input.basis.is_some_and(|b| b.is_unpriced());
     priced &= !unpriced;
-    let executable = if !priced && !unpriced {
-        Executable::PriceUnknown
-    } else if !input.api_key_present {
+    // Der fehlende Schlüssel zuerst, wie im Lauf: Ein hier nicht eingerichteter Endpunkt hat auch keinen Preis (INTEG-161 (15)).
+    let executable = if !input.api_key_present {
         Executable::MissingApiKey
+    } else if !priced && !unpriced {
+        Executable::PriceUnknown
     } else {
         Executable::Yes
     };

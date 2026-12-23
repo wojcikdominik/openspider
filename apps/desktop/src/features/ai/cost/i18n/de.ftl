@@ -15,6 +15,7 @@ ai-estimate-section-sum = Summe des Abschnitts
 ai-estimate-no-tasks = Für diesen Lauf sind keine KI-Aufgaben geplant.
 ai-estimate-yes = ja
 ai-estimate-no = nein ({ $reason })
+ai-estimate-endpoint-missing = Endpunkt { $endpoint } ist auf diesem Rechner nicht eingerichtet
 ai-estimate-total = Summe (niedrig / erwartet / hoch)
 ai-estimate-budget = Crawl-Budget
 ai-estimate-consumed = Verbrauch

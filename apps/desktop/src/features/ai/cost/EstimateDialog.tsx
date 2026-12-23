@@ -115,7 +115,9 @@ function AiSection({ section }: SectionProps) {
                 : <><Money micro={r.lowMicroUsd} /> / <Money micro={r.expectedMicroUsd} /> / <Money micro={r.highMicroUsd} /></>}
             </td>
             <td><Money micro={r.batchSavingsMicroUsd} /></td>
-            <td data-col="Executable">{r.executable ? t("ai-estimate-yes") : t("ai-estimate-no", { reason: r.reason })}</td>
+            <td data-col="Executable">{r.executable ? t("ai-estimate-yes") : t("ai-estimate-no", { reason: r.reason })}
+              {r.missingEndpoint && <span className="os-hint" data-ai-estimate-endpoint> {t("ai-estimate-endpoint-missing", { endpoint: r.missingEndpoint })}</span>}
+            </td>
           </tr>
         ))}
       </tbody>

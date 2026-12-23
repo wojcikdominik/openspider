@@ -358,6 +358,11 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
             let stale = super::ai_accounts::stale_price_used(app, &cfg);
             mark_stale_prices(&mut json, &*stale);
         }
+        // Die Schätzer rechnen mit dem Profil des geöffneten Crawls, nicht mit dem des Fensters.
+        if let Some(session) = app.sessions().current(&ctx.window) {
+            let cfg = super::ai_run::config_for_run(&session.config, args.model.as_ref());
+            mark_missing_endpoints(&mut json, &cfg, &app.settings_snapshot().ai_app);
+        }
         Ok(json)
     })
 }
@@ -387,6 +392,53 @@ pub fn mark_stale_prices(view: &mut Value, stale: &dyn Fn(&str, &str) -> bool) {
                     obj.insert("priceStale".into(), Value::Bool(true));
                 }
             }
+        }
+    }
+}
+
+/// INTEG-161 (15): Zeilen mit `Missing API key`, deren Aufgabe bzw. Prompt einen eigenen Endpunkt nennt, der auf diesem
+/// Rechner nicht eingerichtet ist, erhalten `missingEndpoint: <kennung>` (Hinweis im Dialog).
+pub fn mark_missing_endpoints(
+    view: &mut Value,
+    cfg: &os_model::CrawlConfig,
+    settings: &os_model::config::AiAppSettings,
+) {
+    let provider = |task: &str| match task.strip_prefix(os_ai::tasks::prompts::SELECT_PREFIX) {
+        Some(id) => cfg
+            .ai
+            .prompts
+            .iter()
+            .find(|p| p["id"] == id)
+            .and_then(|p| p["provider"].as_str().map(str::to_string)),
+        None => cfg
+            .ai
+            .tasks
+            .get(task)
+            .and_then(|t| t.model.as_ref())
+            .map(|m| m.provider.clone()),
+    };
+    for row in view
+        .get_mut("sections")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter(|s| s.get("id").and_then(Value::as_str) == Some(AREA_AI))
+        .filter_map(|s| s.get_mut("rows").and_then(Value::as_array_mut))
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        let text = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
+        if text("reason") != os_ai::cost::Executable::MissingApiKey.reason() {
+            continue;
+        }
+        let missing = provider(text("task")).and_then(|p| {
+            let id = p.strip_prefix(os_model::config::CUSTOM_PREFIX)?;
+            os_ai::custom::find(settings, &p)
+                .is_none()
+                .then(|| id.to_string())
+        });
+        if let Some(id) = missing {
+            row.insert("missingEndpoint".into(), Value::String(id));
         }
     }
 }

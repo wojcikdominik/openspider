@@ -43,12 +43,16 @@ struct Bench {
 
 impl Bench {
     async fn new(threshold: u64) -> Self {
+        Self::with(cfg(), threshold).await
+    }
+
+    async fn with(cfg: CrawlConfig, threshold: u64) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mock = Mock::start().await;
         let fx = os_engine::testing::crawl_fixture_with(
             "integ-ai/site",
             "/",
-            cfg(),
+            cfg,
             os_engine::testing::test_deps(),
         )
         .await;
@@ -234,4 +238,50 @@ async fn prompts_run_during_the_crawl() {
         os_store::ai::prompt_results::status_counts(fx.file.conn(), "preis", &version).unwrap();
     let want = [("Skipped (empty input)", 3), ("Success", 2)];
     assert_eq!(counts, want.map(|(s, n)| (s.to_string(), n)).into());
+}
+
+// spec: INTEG-161
+// spec: AI-012
+// (15) Ein eigener Endpunkt, der auf diesem Rechner nicht eingerichtet ist: Der Voranschlag nennt für Fragen, Vorschläge und
+// eigene Prompts `Missing API key` und die Kennung, nicht `Price unknown`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_estimate_names_an_endpoint_missing_on_this_computer() {
+    let mut cfg = cfg();
+    cfg.ai.active_questions = vec!["page-type".into()];
+    for task in ["decision", "suggest-title"] {
+        cfg.ai.tasks.insert(
+            task.into(),
+            os_model::config::TaskModelConfig {
+                model: Some(os_model::config::ModelChoice {
+                    provider: "custom:fremd".into(),
+                    model: "llm".into(),
+                    endpoint: "chat-completions".into(),
+                }),
+                ..Default::default()
+            },
+        );
+    }
+    cfg.ai.prompts[0]["provider"] = json!("custom:fremd");
+    let b = Bench::with(cfg, NO_CONFIRMATION).await;
+    for (tasks, task) in [
+        (json!([]), "decision"),
+        (json!(["suggest-title"]), "suggest-title"),
+        (json!(["prompt:preis"]), "prompt:preis"),
+    ] {
+        let estimate = b.call("ai.costEstimate", json!({ "tasks": tasks })).await;
+        let rows = estimate["sections"][0]["rows"].as_array().unwrap();
+        let row = rows.iter().find(|r| r["task"] == task);
+        let row = row.unwrap_or_else(|| panic!("{task}: {rows:?}"));
+        assert_eq!(row["reason"], "Missing API key", "{row}");
+        assert_eq!(row["missingEndpoint"], "fremd", "{row}");
+        assert_eq!(row["executable"], false, "{row}");
+        assert_ne!(row["items"], 0, "{row}");
+    }
+    // Ein eingerichteter Anbieter trägt keinen Hinweis.
+    let estimate = b
+        .call("ai.costEstimate", json!({"tasks": ["prompt:pruefung"]}))
+        .await;
+    let rows = estimate["sections"][0]["rows"].as_array().unwrap();
+    assert!(rows[0].get("missingEndpoint").is_none(), "{rows:?}");
+    assert_eq!(b.mock.log().len(), 0);
 }

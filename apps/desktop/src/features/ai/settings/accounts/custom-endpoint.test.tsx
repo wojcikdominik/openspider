@@ -221,6 +221,21 @@ describe("Eigene Endpunkte", () => {
     expect(core.calls.find((c) => c.cmd === "ai.settingsSet")?.args).toEqual({ ai: { tasks: {} }, useForAll: { provider: "custom:gw", model: "mein-modell" } });
   });
 
+  // spec: INTEG-161
+  it("Voranschlag nennt einen auf diesem Rechner nicht eingerichteten Endpunkt", () => {
+    const totals = { lowMicroUsd: 0, expectedMicroUsd: 0, highMicroUsd: 0 };
+    const row = { task: "decision", model: "llm", reasoning: null, items: 5, cached: 0, estInputTokens: 0, estOutputTokens: 0, lowMicroUsd: null, expectedMicroUsd: null, highMicroUsd: null, batchSavingsMicroUsd: null, executable: false, reason: "Missing API key", calibrated: false, requests: 0 };
+    const estimate: CostEstimateView = {
+      sections: [{ id: "ai", rows: [{ ...row, missingEndpoint: "fremd" }, { ...row, task: "suggest-title" }], totals }],
+      totals, budget: { budgetMicroUsd: 5_000_000, consumedMicroUsd: 0, remainingMicroUsd: 5_000_000, warning: false, halted: false }, thresholdMicroUsd: 1_000_000, confirmationRequired: false,
+    };
+    render(<EstimateBody view={estimate} />);
+    const cells = document.querySelectorAll('td[data-col="Executable"]');
+    expect(cells[0]).toHaveTextContent("no (Missing API key) Endpoint fremd is not set up on this computer");
+    expect(cells[1]).toHaveTextContent("no (Missing API key)");
+    expect(cells[1]!.querySelector("[data-ai-estimate-endpoint]")).toBeNull();
+  });
+
   // spec: AI-013
   it("Kosten ohne Preis: Voranschlag und Statusleiste tragen „+ unknown“", async () => {
     const totals = { lowMicroUsd: 0, expectedMicroUsd: 0, highMicroUsd: 0 };
