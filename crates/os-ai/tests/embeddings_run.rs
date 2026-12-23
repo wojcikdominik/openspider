@@ -851,3 +851,49 @@ async fn a_bundle_that_cannot_be_read_is_retried_and_never_lost_silently() {
     );
     assert_eq!(lost(&run), [changed]);
 }
+
+// spec: AI-020, INTEG-180
+// Klarstellung 23.12.2026: Nach drei nicht gespeicherten Antworten in Folge sendet der Lauf nichts mehr und nennt den Grund; bei vier
+// gleichzeitigen Anfragen gehen höchstens die drei schon laufenden zusätzlich hinaus. Die Seiten bleiben offen.
+#[tokio::test]
+async fn a_run_ends_after_three_answers_the_file_did_not_take() {
+    for parallel in [1_usize, 4] {
+        let mock = Mock::start().await;
+        let texts: Vec<String> = (0..64 * 9).map(|i| format!("Text {i}")).collect();
+        let site = Site::new(&texts.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut env = embed_env(&mock);
+        env.concurrency = parallel;
+        for limits in env.limits.providers.values_mut() {
+            limits.concurrent_requests = u32::try_from(parallel).unwrap();
+        }
+        site.file()
+            .conn()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON ai_requests
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;
+                 CREATE TRIGGER full_run BEFORE UPDATE OF ended_at ON ai_runs
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+            )
+            .unwrap();
+        let lost = site.run(&env).await;
+        let sent = mock.posts(PATH).len();
+        assert!((3..3 + parallel).contains(&sent), "{parallel}: {sent}");
+        assert_eq!(format!("{:?}", lost.end), "SaveFailed");
+        assert_eq!((lost.vectors, lost.commit_errors.len()), (0, sent));
+        assert!(
+            lost.notices
+                .iter()
+                .any(|n| n.message_de().starts_with("Lauf beendet")
+                    && n.message_en().starts_with("Run ended")),
+            "{:?}",
+            lost.notices
+        );
+
+        site.file()
+            .conn()
+            .execute_batch("DROP TRIGGER full; DROP TRIGGER full_run;")
+            .unwrap();
+        let next = site.run(&env).await;
+        assert_eq!((next.end, next.vectors), (RunEnd::Completed, 64 * 9));
+    }
+}

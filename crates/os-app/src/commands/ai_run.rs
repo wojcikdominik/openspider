@@ -453,8 +453,8 @@ pub(crate) async fn precheck(
 }
 
 /// `ai.decisionsRun` (AiRunArgs + `confirmed`) → Operation; Ergebnis `{runId, end, requests, statuses, unavailable,
-/// notices, estimate}` (`notices`: je Meldung des Laufs `question`, `de`, `en`, z. B. Bildfrage oder zurückgehaltene
-/// Segment-Frage).
+/// notices, commitErrors, estimate}` (`notices`: je Meldung des Laufs `question`, `de`, `en`, z. B. Bildfrage oder
+/// zurückgehaltene Segment-Frage; `commitErrors`: Antworten, die die Crawl-Datei nicht annahm, je `de`, `en`, `detail`).
 fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
@@ -549,6 +549,7 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                         "de": n.message_de(),
                         "en": n.message_en(),
                     })).collect::<Vec<_>>(),
+                    "commitErrors": super::ai_prompts::not_saved(&outcome.commit_errors),
                     "estimate": outcome.estimate.map(|e| json!({
                         "expectedMicroUsd": e.totals.expected.0,
                         "tasks": e.tasks.len(),

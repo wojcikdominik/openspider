@@ -242,7 +242,7 @@ impl Session<'_> {
         let limits = ProviderLimitsFile::bundled().ok();
         let mut loaded: Option<(bool, Result<ImageLease, ImageLoadError>)> = None;
         for (index, mut input) in entries {
-            if run.control.state() != ControlState::Running {
+            if !self.may_send(run) {
                 return Ok(());
             }
             let p = &self.prompts[index];

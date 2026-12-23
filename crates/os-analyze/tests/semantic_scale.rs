@@ -327,8 +327,9 @@ fn bench_approximate_200k() {
     assert!(pairs >= 990);
 }
 
-/// Vergleich für den Vorschlag einer Schwelle: exakt gegen Näherung mit mehreren Budgets, ohne Grenzen zu prüfen.
-fn compare_ways(n: usize, d: usize, budgets: &[usize]) {
+/// Exakt gegen Näherung mit mehreren Budgets. Rückgabe: die kleinste Zahl gefundener Paare über der Schwelle (von 1.000).
+fn compare_ways(n: usize, d: usize, budgets: &[usize]) -> usize {
+    let mut fewest = usize::MAX;
     let (_dir, file, source) = store(&generate(n, d, 1_000, true));
     let exact = load(&file, &source, options(usize::MAX, 1, 0));
     let expected = timed(&format!("{n} x {d} exakt"), &exact);
@@ -337,7 +338,9 @@ fn compare_ways(n: usize, d: usize, budgets: &[usize]) {
         let label = format!("{n} x {d} Budget {budget}");
         let (closest, pairs) = agreement(&expected, &timed(&label, &analysis));
         println!("E01 {label}: gleiche Partner {closest:.4}, Paare {pairs}/1000");
+        fewest = fewest.min(pairs);
     }
+    fewest
 }
 
 // spec: INTEG-181
@@ -349,6 +352,30 @@ fn bench_crossover() {
     compare_ways(150_000, 256, &[65_536, 32_768]);
     compare_ways(60_000, 1_536, &[65_536, 32_768]);
     compare_ways(100_000, 1_536, &[65_536, 32_768]);
+}
+
+// spec: INTEG-181
+#[test]
+#[ignore = "Benchmark: Näherung bei 150.000 URLs × 256 Dimensionen, Release-Profil, Mac mini"]
+fn bench_recall_150k() {
+    let pairs = compare_ways(150_000, 256, &[32_768]);
+    assert!(pairs >= 995, "{pairs}");
+}
+
+// spec: INTEG-181
+#[test]
+#[ignore = "Benchmark: Näherung bei 200.000 URLs × 768 Dimensionen, Release-Profil, Mac mini"]
+fn bench_recall_200k() {
+    let pairs = compare_ways(200_000, 768, &[32_768]);
+    assert!(pairs >= 995, "{pairs}");
+}
+
+// spec: INTEG-181
+#[test]
+#[ignore = "Benchmark: Näherung bei 300.000 URLs × 256 Dimensionen, Release-Profil, Mac mini"]
+fn bench_recall_300k() {
+    let pairs = compare_ways(300_000, 256, &[32_768]);
+    assert!(pairs >= 995, "{pairs}");
 }
 
 // spec: UI-072

@@ -1174,6 +1174,8 @@ enum SuggestEnd {
     Paused,
     /// Schließen der Crawl-Datei, Beenden der App, Abbruch der Operation: laufende Requests verworfen, kein Nachlauf.
     Aborted,
+    /// Die Crawl-Datei nahm wiederholt keine Antwort an (AI-020, Klarstellung 23.12.2026): Nachlauf und Laufzeile, soweit möglich.
+    SaveFailed,
 }
 
 /// Speicher eines Vorschlagslaufs über die Schreibwarteschlange der Crawl-Datei (`SuggestStore`; App: alle Schreib- und
@@ -1181,6 +1183,8 @@ enum SuggestEnd {
 struct QueueStore {
     app: App,
     key: crate::pool::CrawlKey,
+    /// Einträge, die die Crawl-Datei nicht annahm (jeder Wortlaut einmal). Der Lauf geht weiter; sie bleiben `Pending`.
+    lost: std::sync::Mutex<Vec<String>>,
 }
 
 impl QueueStore {
@@ -1216,7 +1220,16 @@ impl sg::SuggestStore for QueueStore {
         })
     }
     fn commit(&self, commit: store::SuggestionCommit) -> sg::run::StoreFuture<'_, Vec<i64>> {
-        self.submit(move |conn| store::commit(conn, &commit))
+        Box::pin(async move {
+            let result = self.submit(move |conn| store::commit(conn, &commit)).await;
+            if let Err(e) = &result {
+                let mut lost = self.lost.lock().unwrap_or_else(|p| p.into_inner());
+                if !lost.contains(e) {
+                    lost.push(e.clone());
+                }
+            }
+            result
+        })
     }
     fn load_all(&self, element: Element) -> sg::run::StoreFuture<'_, Vec<store::ElementRecord>> {
         self.submit(move |conn| store::load_all(conn, element.id()))
@@ -1242,6 +1255,7 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
     let fs = QueueStore {
         app: job.app.clone(),
         key: job.key.clone(),
+        lost: std::sync::Mutex::default(),
     };
     let (path, run_env, config) = (job.path.clone(), env.clone(), job.config.clone());
     let (ledger, run_id) = fs
@@ -1268,7 +1282,7 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
     let work = async {
         let mut elements = Vec::new();
         for (element, pages) in &job.scopes {
-            if stop.is_stopped() {
+            if stop.is_stopped() || limiter.saves_exhausted() {
                 break;
             }
             let summary = run_element(
@@ -1294,6 +1308,7 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
         r = work => {
             let elements = r?;
             let end = match control.state() {
+                _ if limiter.saves_exhausted() => SuggestEnd::SaveFailed,
                 ControlState::Stopped => SuggestEnd::Stopped,
                 ControlState::Paused => SuggestEnd::Paused,
                 ControlState::Aborted => SuggestEnd::Aborted,
@@ -1303,28 +1318,35 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
         }
         () = watch => (SuggestEnd::Aborted, Vec::new()),
     };
-    if end == SuggestEnd::Stopped {
+    let failed = end == SuggestEnd::SaveFailed;
+    if end == SuggestEnd::Stopped || failed {
         // AI-071, Nachtrag K4-32: Nachlauf nach dem Stoppen über die Einträge des Laufs (laufende Requests sind
         // übernommen, offene bleiben `Pending`), ohne Request.
         for (element, summary) in &elements {
             if summary.stopped {
-                sg::run::finish_run(
+                let done = sg::run::finish_run(
                     &fs,
                     *element,
                     &summary.url_ids,
                     &job.index,
                     options.rules.duplicates,
                 )
-                .await
-                .map_err(|e| internal("ai suggest post pass", e))?;
+                .await;
+                // Nimmt die Datei nichts mehr an, zählt die Meldung zum Lauf.
+                if !failed {
+                    done.map_err(|e| internal("ai suggest post pass", e))?;
+                }
             }
         }
     }
-    if matches!(end, SuggestEnd::Completed | SuggestEnd::Stopped) {
+    if matches!(end, SuggestEnd::Completed | SuggestEnd::Stopped) || failed {
         let ended = env.clock.now().to_db();
-        fs.submit(move |conn| os_store::ai::answers::finish_run(conn, run_id, &ended))
-            .await
-            .map_err(|e| internal("ai suggest run row", e))?;
+        let closed = fs
+            .submit(move |conn| os_store::ai::answers::finish_run(conn, run_id, &ended))
+            .await;
+        if !failed {
+            closed.map_err(|e| internal("ai suggest run row", e))?;
+        }
     }
     let requests: usize = elements.iter().map(|(_, s)| s.requests).sum();
     // 08 AI-020, Nachtrag 01.12.2026 (K4-54, KEY-N1): Kontoablehnung je Anbieter einmal melden (nennt den Anbieter, nie
@@ -1344,6 +1366,9 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
             "de": n.message_de(),
             "en": n.message_en(),
         })).collect::<Vec<_>>(),
+        "commitErrors": super::ai_prompts::not_saved(
+            &fs.lost.lock().unwrap_or_else(|p| p.into_inner()),
+        ),
         "elements": elements.iter().map(|(e, s)| json!({
             "element": e.id(),
             "task": e.task().as_str(),

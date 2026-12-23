@@ -55,6 +55,11 @@ pub const SEGMENT_AFTER_CRAWL_DE: &str =
 pub const SEGMENT_AFTER_CRAWL_EN: &str =
     "Questions limited to a segment run after the crawl (Start AI analysis).";
 
+/// Meldung nach [`RunEnd::SaveFailed`], deutsch (AI-020, Klarstellung 23.12.2026).
+pub const SAVE_FAILED_DE: &str = "Lauf beendet: Drei Antworten hintereinander ließen sich nicht in der Crawl-Datei speichern. Prüfe den freien Speicherplatz und die Schreibrechte der Datei.";
+/// Dieselbe Meldung, englisch.
+pub const SAVE_FAILED_EN: &str = "Run ended: three answers in a row could not be saved to the crawl file. Check the free disk space and the write permissions of the file.";
+
 /// Meldung zum Start eines Laufs: eine aktive Frage, die in diesem Lauf keine Einträge erhält, bzw. ein nicht
 /// verwendeter Profileintrag einer Systemfrage ([`RunNotice::ProfileEntryShadowed`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +79,8 @@ pub enum RunNotice {
     /// Der Anbieter hat den Schlüssel abgelehnt (HTTP 401, K4-54 (a)); weitere Einträge dieses Anbieters gingen in diesem
     /// Lauf nicht hinaus. Die Meldung nennt den Anbieter, nie den Schlüssel.
     ProviderRejected { provider: String, http_status: u16 },
+    /// Der Lauf endete vorzeitig ([`RunEnd::SaveFailed`]).
+    SaveFailed,
 }
 
 /// Anzeigename eines KI-Anbieters für Meldungen.
@@ -95,7 +102,10 @@ impl RunNotice {
             Self::ImageUnsupported { question }
             | Self::SegmentPending { question, .. }
             | Self::ProfileEntryShadowed { question } => question,
-            Self::Invalid { .. } | Self::ProviderRejected { .. } | Self::ImagesLoaded { .. } => "",
+            Self::Invalid { .. }
+            | Self::ProviderRejected { .. }
+            | Self::ImagesLoaded { .. }
+            | Self::SaveFailed => "",
         }
     }
 
@@ -105,6 +115,7 @@ impl RunNotice {
     pub fn message_de(&self) -> String {
         match self {
             Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_DE.to_string(),
+            Self::SaveFailed => SAVE_FAILED_DE.to_string(),
             Self::ImagesLoaded { stats } => images::summary_de(stats),
             Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_DE.to_string(),
             Self::ProfileEntryShadowed { .. } => items::PROFILE_ENTRY_SHADOWED_DE.to_string(),
@@ -123,6 +134,7 @@ impl RunNotice {
     pub fn message_en(&self) -> String {
         match self {
             Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_EN.to_string(),
+            Self::SaveFailed => SAVE_FAILED_EN.to_string(),
             Self::ImagesLoaded { stats } => images::summary_en(stats),
             Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_EN.to_string(),
             Self::ProfileEntryShadowed { .. } => items::PROFILE_ENTRY_SHADOWED_EN.to_string(),
@@ -868,8 +880,16 @@ pub async fn run_decisions_with(
         images.as_ref().map(|i| images::image_run(i, true)),
     )
     .await?;
-    if matches!(report.end, RunEnd::Completed | RunEnd::Stopped) {
-        answers::finish_run(conn, run_id, &env.clock.now().to_db())?;
+    match report.end {
+        RunEnd::Completed | RunEnd::Stopped => {
+            answers::finish_run(conn, run_id, &env.clock.now().to_db())?;
+        }
+        RunEnd::SaveFailed => {
+            // Die Datei nimmt vermutlich auch diese Zeile nicht an; die Meldung zählt.
+            let _ = answers::finish_run(conn, run_id, &env.clock.now().to_db());
+            notices.push(RunNotice::SaveFailed);
+        }
+        _ => {}
     }
     if report.images != ImageStats::default() {
         notices.push(RunNotice::ImagesLoaded {

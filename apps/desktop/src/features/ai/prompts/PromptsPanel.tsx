@@ -15,6 +15,7 @@ import { aiOpRunning, availability } from "../decisions/run/model";
 import { useRunStatus } from "../decisions/run/status";
 import { useAiPreview } from "../preview";
 import { runMessage, useAiRunMessage } from "../run";
+import { generalNotices, lastRun, lostAnswers } from "../run/problems";
 import { promptsApi, PROMPTS_OP, PROMPTS_TAB, urlCells, type Cell, type PromptsView, type PromptView } from "./api";
 import { summary, type StatusSummary } from "./model";
 import { confirmCrawlCosts, startPrompts } from "./run";
@@ -22,23 +23,16 @@ import "./prompts.css";
 
 const ALL = "__all";
 
-/** Zuletzt beendeter Prompt-Lauf. */
-function lastRun(ops: Record<string, OpStatus>): OpStatus | undefined {
-  return Object.values(ops).filter((o) => o.labelKey === PROMPTS_OP && o.state !== "running").at(-1);
-}
-
-/** Was vom letzten Lauf zu melden ist: sein Fehler oder ein Anbieter, der den Schlüssel abgelehnt hat. Befunde einzelner Prompts stehen in der Liste. */
+/** Was vom letzten Lauf zu melden ist: sein Fehler, ein abgelehnter Schlüssel, verlorene Antworten. Befunde einzelner Prompts stehen in der Liste. */
 function runProblem(run: OpStatus | undefined, lang: string): string[] {
-  if (run?.error) return [runMessage(run.error)];
-  const notices = (run?.result as { notices?: { prompt: string; de: string; en: string }[] } | null | undefined)?.notices ?? [];
-  return notices.filter((n) => !n.prompt).map((n) => (lang === "de" ? n.de : n.en));
+  return run?.error ? [runMessage(run.error)] : [...generalNotices(run, lang), ...lostAnswers(run, lang)];
 }
 
 /** Prompts des Fensters, neu gelesen nach Crawl-Wechsel, Lauf, Zähländerung und Schließen der Konfiguration. */
 export function usePrompts(): PromptsView | null {
   const crawl = useSession((s) => s.crawl?.crawlId ?? null);
   const counts = useSession((s) => s.countsVersion);
-  const run = useSession((s) => lastRun(s.ops)?.opId);
+  const run = useSession((s) => lastRun(s.ops, PROMPTS_OP)?.opId);
   const dialogOpen = useConfigDialog((s) => s.open);
   const [view, setView] = useState<PromptsView | null>(null);
   useEffect(() => {
@@ -76,7 +70,7 @@ function RunBar({ prompts }: { prompts: PromptView[] }) {
   const [chosen, setChosen] = useState(ALL);
   const [stopping, setStopping] = useState(false);
   const running = aiOpRunning(ops) || (status.running && crawl?.phase !== "running");
-  const problems = message ? [message] : running ? [] : runProblem(lastRun(ops), lang);
+  const problems = message ? [message] : running ? [] : runProblem(lastRun(ops, PROMPTS_OP), lang);
   useEffect(() => { if (!running) setStopping(false); }, [running]);
   const runnable = prompts.filter((p) => p.enabled && p.runnable);
   const id = runnable.some((p) => p.id === chosen) ? chosen : undefined;

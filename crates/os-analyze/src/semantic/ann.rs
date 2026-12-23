@@ -25,7 +25,11 @@ const ROUNDS: usize = 8;
 const BATCH: usize = 64;
 /// So viele Listen geht jede Quelle zuerst in **ihrer eigenen** Reihenfolge durch. Danach gilt die der gemeinsamen Liste: Sie trifft
 /// Seiten am Rand der Liste schlechter, deren Partner knapp hinter der Grenze liegt.
-const OWN_LISTS: usize = 8;
+///
+/// Gemessen am 23.12.2026 (Budget 32.768; Paare über der Schwelle von 1.000): 8 Listen 994 bei 150.000 × 256, 993 bei 200.000 × 768,
+/// 991 bei 300.000 × 256; 32 Listen in allen drei Fällen 1.000. 64 Listen kosten bei 200.000 × 768 mehr Zeit als die exakte
+/// Rechnung. Ein größeres Budget ersetzt das nicht: Mit 8 Listen brachte das Vierfache bei 300.000 Seiten nur 996.
+const OWN_LISTS: usize = 32;
 /// Geprüfte, aber durch Paarregeln unzulässige Ziele zählen erst nach diesem Vielfachen des Budgets.
 const VISIT_FACTOR: usize = 16;
 

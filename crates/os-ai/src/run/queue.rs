@@ -466,6 +466,7 @@ impl Worker {
         let _limiter = tools
             .as_ref()
             .map(|t| super::controls().register_limiter(&path, t.limiter.clone()));
+        let save_failed = || tools.as_ref().is_some_and(|t| t.limiter.saves_exhausted());
         let prompt_env = self.env.as_ref().filter(|_| !self.prompts.is_empty());
         let mut session: Option<prompt_run::Session<'_>> = None;
         let mut completed = false;
@@ -491,7 +492,8 @@ impl Worker {
                 let waiting = std::mem::take(&mut inbox.prompt_waiting);
                 inbox.prompt_ids.extend(waiting);
             }
-            let sending = self.control.state() == ControlState::Running;
+            // Nach wiederholt gescheitertem Speichern geht im ganzen Crawl nichts mehr hinaus (AI-020, Klarstellung 23.12.2026).
+            let sending = self.control.state() == ControlState::Running && !save_failed();
             if let (Some(state), true, false) = (run.as_mut(), sending, inbox.pending.is_empty()) {
                 let env = self.env.as_ref().expect("KI-Umgebung");
                 let tools = tools.as_ref().expect("Werkzeuge des KI-Laufs");
@@ -597,9 +599,13 @@ impl Worker {
                 .diagnostic_de(),
             );
         }
+        let save_failed = save_failed();
+        if save_failed {
+            super::note(super::job::RunNotice::SaveFailed.diagnostic_de());
+        }
         if let (Some(env), Some(state)) = (&self.env, &run) {
             let stopped = self.control.state() == ControlState::Stopped;
-            if completed || stopped {
+            if completed || stopped || save_failed {
                 if let Err(e) =
                     os_store::ai::answers::finish_run(conn, state.run_id, &env.clock.now().to_db())
                 {
@@ -616,7 +622,10 @@ impl Worker {
         };
         // Der Embedding-Lauf nimmt das Lauf-Schloss selbst.
         drop((run, _turn));
-        if inbox.end == Some(AiQueueEnd::Drain) && self.control.state() == ControlState::Running {
+        if inbox.end == Some(AiQueueEnd::Drain)
+            && self.control.state() == ControlState::Running
+            && !save_failed
+        {
             if let (Some(env), Some(texts)) = (&self.embeddings, inbox.texts.take()) {
                 self.embed(env, texts, inbox.prompt_pages.take(), confirmation)
                     .await;

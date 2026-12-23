@@ -430,6 +430,12 @@ pub(super) fn loss_json(loss: &RunLoss) -> Value {
     json!({ "de": loss.message_de(), "en": loss.message_en(), "detail": loss.detail() })
 }
 
+/// `commitErrors` eines Laufs, dessen Antworten die Crawl-Datei nicht annahm; `errors` ist der technische Wortlaut.
+pub(super) fn not_saved(errors: &[String]) -> Vec<Value> {
+    let loss = |e: &String| loss_json(&RunLoss::NotSaved { detail: e.clone() });
+    errors.iter().map(loss).collect()
+}
+
 fn outcome_json(o: &PromptsOutcome) -> Value {
     let own = |n: &PromptNotice| notice_json(&n.id, n.message_de(), n.message_en());
     let mut notices: Vec<Value> = o.notices.iter().map(own).collect();
@@ -448,11 +454,7 @@ fn outcome_json(o: &PromptsOutcome) -> Value {
         "requests": o.requests,
         "statuses": o.statuses,
         "notices": notices,
-        "commitErrors": o
-            .commit_errors
-            .iter()
-            .map(|e| loss_json(&RunLoss::NotSaved { detail: e.clone() }))
-            .collect::<Vec<_>>(),
+        "commitErrors": not_saved(&o.commit_errors),
     })
 }
 

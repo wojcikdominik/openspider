@@ -782,7 +782,10 @@ impl Runner<'_> {
     }
 
     fn may_send(&self) -> bool {
-        if self.halt.borrow().is_some() || self.control.state() != ControlState::Running {
+        if self.halt.borrow().is_some()
+            || self.control.state() != ControlState::Running
+            || self.limiter.saves_exhausted()
+        {
             return false;
         }
         if !self.env.switch.is_on() || !self.env.consent.check(&self.consent).is_granted() {
@@ -867,18 +870,14 @@ impl Runner<'_> {
         Ok(self.commit(&ready, &run, &gate)?)
     }
 
-    /// Schreibt Protokollzeilen, Vektoren und Status eines Bündels in einer Transaktion und rechnet danach ab.
+    /// Schreibt ein Bündel und rechnet danach seine Requests ab.
     fn commit(
         &self,
         ready: &[(&Group, PreparedText)],
         run: &EmbeddingRun,
         gate: &Gate<'_>,
     ) -> Result<(), StoreError> {
-        let mut costs = Vec::new();
-        let mut statuses = Vec::new();
-        let mut stored = 0;
-        let mut dimensions = self.dimensions.get();
-        let tx = self.conn.unchecked_transaction()?;
+        let mut rows = Vec::new();
         for (request, reservation) in run.requests.iter().zip(gate.sent.borrow().iter()) {
             let single = (request.texts.len() == 1).then(|| ready[request.texts[0]].0.pages[0]);
             let redactions = request.texts.iter().map(|i| ready[*i].1.redactions).sum();
@@ -896,8 +895,41 @@ impl Runner<'_> {
                 &outcome,
                 &OutcomeDetails::default(),
             );
-            requests::insert_with_details(&tx, &row.record, &row.details)?;
-            costs.push(row.record.cost);
+            rows.push((row.record, row.details));
+        }
+        let saved = self.save(ready, run, &rows);
+        if !rows.is_empty() {
+            self.limiter.note_save(saved.is_ok());
+        }
+        saved?;
+        for (reservation, (record, _)) in gate.sent.borrow_mut().drain(..).zip(&rows) {
+            let _ = self.ledger.settle(reservation.id, record.cost);
+        }
+        // Budget und Kontingent gelten für alle weiteren Bündel gleich: kein weiterer Versuch in diesem Lauf.
+        if let Some(status) = run
+            .results
+            .iter()
+            .map(|r| &r.status)
+            .find(|s| matches!(s, AiStatus::BudgetExceeded | AiStatus::QuotaExceeded))
+        {
+            self.halt.borrow_mut().get_or_insert_with(|| status.clone());
+        }
+        Ok(())
+    }
+
+    /// Protokollzeilen, Vektoren und Status eines Bündels in einer Transaktion.
+    fn save(
+        &self,
+        ready: &[(&Group, PreparedText)],
+        run: &EmbeddingRun,
+        rows: &[(requests::RequestRecord, requests::RequestDetails)],
+    ) -> Result<(), StoreError> {
+        let mut statuses = Vec::new();
+        let mut stored = 0;
+        let mut dimensions = self.dimensions.get();
+        let tx = self.conn.unchecked_transaction()?;
+        for (record, details) in rows {
+            requests::insert_with_details(&tx, record, details)?;
         }
         for ((group, text), result) in ready.iter().zip(&run.results) {
             let vector = result
@@ -949,18 +981,6 @@ impl Runner<'_> {
         self.requests
             .set(self.requests.get() + run.requests.len() as u64);
         self.vectors.set(self.vectors.get() + stored);
-        for (reservation, cost) in gate.sent.borrow_mut().drain(..).zip(costs) {
-            let _ = self.ledger.settle(reservation.id, cost);
-        }
-        // Budget und Kontingent gelten für alle weiteren Bündel gleich: kein weiterer Versuch in diesem Lauf.
-        if let Some(status) = run
-            .results
-            .iter()
-            .map(|r| &r.status)
-            .find(|s| matches!(s, AiStatus::BudgetExceeded | AiStatus::QuotaExceeded))
-        {
-            self.halt.borrow_mut().get_or_insert_with(|| status.clone());
-        }
         Ok(())
     }
 
@@ -1068,7 +1088,9 @@ pub async fn run_embeddings(
     let result = run_owned(env, job, &scope, control).await;
     let finished = owner.finish();
     let outcome = result?;
-    finished?;
+    if outcome.end != RunEnd::SaveFailed {
+        finished?;
+    }
     Ok(outcome)
 }
 
@@ -1224,13 +1246,18 @@ async fn run_owned(
                 .collect();
             store::set_statuses(conn, &work.set, &status_rows(rest, status))?;
         }
-        if runner.vectors.get() > 0 {
-            if let Some(d) = runner.dimensions.get() {
-                select(conn, &job.config, &runner.source(d))?;
-            }
-            store::mark_analysis_stale(conn)?;
+        let failed = limiter.saves_exhausted();
+        let selected = match runner.dimensions.get().filter(|_| runner.vectors.get() > 0) {
+            Some(d) => select(conn, &job.config, &runner.source(d))
+                .and_then(|()| store::mark_analysis_stale(conn)),
+            None => Ok(()),
+        };
+        // Nimmt die Datei nichts mehr an, zählt die Meldung zum Lauf, nicht der Fehler dieser Zeilen.
+        if !failed {
+            selected?;
         }
         Ok::<_, StoreError>(match control.state() {
+            _ if failed => RunEnd::SaveFailed,
             _ if must_wait => RunEnd::NeedsConfirmation,
             ControlState::Running => RunEnd::Completed,
             ControlState::Paused => RunEnd::Paused,
@@ -1241,9 +1268,12 @@ async fn run_owned(
     .await;
     // Die Laufzeile ist immer abgeschlossen: Ein späterer Lauf beginnt neu bei den Seiten ohne Vektor, und „Fortsetzen“ der
     // Decision-Fragen nimmt die jüngste offene Zeile.
-    answers::finish_run(conn, run_id, &env.clock.now().to_db())?;
+    let closed = answers::finish_run(conn, run_id, &env.clock.now().to_db());
     let end = result?;
-    let notices = adapters
+    if end != RunEnd::SaveFailed {
+        closed?;
+    }
+    let mut notices: Vec<RunNotice> = adapters
         .rejections()
         .into_iter()
         .map(|(provider, r)| RunNotice::ProviderRejected {
@@ -1251,6 +1281,9 @@ async fn run_owned(
             http_status: r.http_status,
         })
         .collect();
+    if end == RunEnd::SaveFailed {
+        notices.push(RunNotice::SaveFailed);
+    }
     let errors = runner.errors.take();
     done(
         Some(run_id),

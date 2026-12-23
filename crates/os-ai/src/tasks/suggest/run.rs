@@ -315,6 +315,7 @@ pub struct RunSummary {
     pub cache_hits: usize,
     /// Endstatus je Eintrag.
     pub statuses: BTreeMap<String, usize>,
+    /// Vorzeitig beendet: gestoppt oder keine Antwort mehr speicherbar ([`Limiter::saves_exhausted`]); ohne Nachlauf.
     pub stopped: bool,
     /// URLs des Laufs (Geltungsbereich ohne übernommene URLs), aufsteigend nach Adresse.
     pub url_ids: Vec<i64>,
@@ -683,6 +684,9 @@ impl Engine<'_> {
         let workers = self.workers.max(1).min(ids.len().max(1));
         let worker = || async {
             loop {
+                if self.limiter.saves_exhausted() {
+                    break;
+                }
                 let next = queue.lock().unwrap_or_else(|p| p.into_inner()).pop_front();
                 let Some(page) = next else { break };
                 let (sent, hits) = self.process(job, options, page, alt, &halt, &stats).await;
@@ -705,7 +709,8 @@ impl Engine<'_> {
             }
         }
         self.limiter.set_halted(false);
-        let stopped = self.control.is_stopped();
+        let failed = self.limiter.saves_exhausted();
+        let stopped = self.control.is_stopped() || failed;
         let records = if stopped {
             self.store
                 .load_all(job.element)
@@ -737,6 +742,9 @@ impl Engine<'_> {
             })
             .into_iter()
             .collect();
+        if failed {
+            notices.push(crate::run::job::RunNotice::SaveFailed);
+        }
         if images != ImageStats::default() {
             notices.push(crate::run::job::RunNotice::ImagesLoaded { stats: images });
         }
@@ -892,6 +900,9 @@ impl Engine<'_> {
                 record: record.clone(),
             })
             .await;
+        if sent.iter().any(|s| s.sent) {
+            self.limiter.note_save(result.is_ok());
+        }
         // Verbuchung nach dem Commit: gesendete Requests mit ihren Ist-Kosten, nicht gesendete werden freigegeben.
         let mut cost = costs.into_iter();
         for s in sent {
@@ -1294,7 +1305,7 @@ impl Engine<'_> {
         let mut feedback: Option<String> = None;
         let (mut requests_sent, mut cache_hits) = (0usize, 0usize);
         for round in 1..=rounds {
-            if self.control.is_stopped() {
+            if self.control.is_stopped() || self.limiter.saves_exhausted() {
                 break;
             }
             let instructions = match &feedback {
