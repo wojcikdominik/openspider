@@ -31,3 +31,4 @@ ai-field-page-type = Seitentyp
 ai-field-image = Bild
 ai-field-alt = Alternativtext
 ai-field-image-context = Bildumgebung
+ai-consent-unencrypted = unverschlüsselt

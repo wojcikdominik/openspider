@@ -104,6 +104,9 @@ pub struct ProviderPolicies {
     #[serde(default)]
     pub note: Option<String>,
     pub providers: BTreeMap<String, ProviderPolicy>,
+    /// Display names of custom endpoints (`custom:<id>` → name), set by the app; not part of the file.
+    #[serde(skip)]
+    pub labels: BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
