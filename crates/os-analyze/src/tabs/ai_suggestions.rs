@@ -12,8 +12,8 @@ use std::sync::OnceLock;
 use crate::defs::{ColumnDef, ColumnKind, FilterDef, FilterKind, TabDef};
 
 /// Hinweise an den Statuszellen der KI-Tabs (08 AI-020, Nachtrag 28.11.2026, K4-38): Statuswert → Hinweis-ID, keine
-/// Texte. Dieselbe Zuordnung gilt für alle Statusspalten des Bereichs (auch „AI Decisions“, M4-D02); die Texte (de, en)
-/// stehen in den Katalogen der kanonischen Namen der Oberfläche.
+/// Texte. Dieselbe Zuordnung gilt für alle Statusspalten des Bereichs (auch „AI Decisions“, M4-D02), außer denen der eigenen
+/// Prompts über Seiten ([`PROMPT_STATUS_HINTS`]); die Texte (de, en) stehen in den Katalogen der kanonischen Namen der Oberfläche.
 pub const AI_STATUS_HINTS: &[(&str, &str)] = &[
     (
         "Error: Output limit reached",
@@ -26,6 +26,19 @@ pub const AI_STATUS_HINTS: &[(&str, &str)] = &[
     (
         "Skipped (image unavailable)",
         "status-hint-image-unavailable",
+    ),
+];
+
+/// Hinweise der eigenen Prompts über Seiten: Ihnen fehlt immer gespeichertes HTML, denn die gespeicherten KI-Eingaben lesen sie
+/// nicht (08 AI-020, Nachtrag 23.12.2026).
+pub const PROMPT_STATUS_HINTS: &[(&str, &str)] = &[
+    (
+        "Error: Output limit reached",
+        "status-hint-output-limit-reached",
+    ),
+    (
+        "Skipped (input unavailable)",
+        "status-hint-stored-html-missing",
     ),
 ];
 

@@ -73,6 +73,9 @@ pub struct WriteBatch {
     pub minhash: Vec<(UrlId, Vec<u32>)>,
     /// Werte der API-Quellen → `api_values`; nur vom Integrationspfad (ab M2).
     pub api_values: Vec<ApiValueWrite>,
+    /// KI-Eingaben neu gecrawlter Seiten → `page_ai_inputs` (08 AI-032, „Neu crawlen“): in derselben Transaktion wie die
+    /// Seite, deren alten Eintrag `PageWrite::replace` löscht. Während eines Crawls schreibt sie die KI-Warteschlange.
+    pub ai_inputs: Vec<crate::ai::hook::PageAiFields>,
 }
 
 /// Ein Beleg (CRAWL-153). Schlüssel ist `(signal, pattern)`: Ein zweiter Eintrag ersetzt Messwerte, Beispiele und die Zahl

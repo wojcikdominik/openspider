@@ -68,6 +68,7 @@ test = [
   { name = "recompute_d16_positions", test = false },
   { name = "recompute_e01_hash", test = false },
   { name = "recompute_w1", test = false },
+  { name = "recrawl_ai_inputs", test = false },
   { name = "render_links", test = false },
   { name = "resource_limits", test = false },
   { name = "retry_m2", test = false },

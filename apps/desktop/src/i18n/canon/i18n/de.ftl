@@ -580,3 +580,4 @@ column-x-robots-tag = X-Robots-Tag
 status-hint-output-limit-reached = Ausgabegrenze erreicht – max_tokens erhöhen oder Reasoning-Stufe senken (KI › Modellwahl)
 status-hint-image-unavailable = Bild war beim KI-Lauf nicht abrufbar – Grund in der Spalte „Status Detail“; ein neuer KI-Lauf versucht es wieder
 status-hint-input-unavailable = Für diese Frage fehlen gespeicherte Seiteninhalte – Seiten erneut crawlen
+status-hint-stored-html-missing = Für diesen Prompt fehlt gespeichertes HTML – Seiten erneut crawlen, dabei muss „HTML speichern“ an sein (bei JavaScript-Rendering „Gerendertes HTML speichern“)

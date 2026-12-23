@@ -283,6 +283,43 @@ fn names_that_other_columns_use_get_a_number() {
     }
 }
 
+// spec: AI-020
+// spec: INTEG-162
+#[test]
+fn a_page_prompt_without_stored_html_has_its_own_hint() {
+    let cfg = config(vec![
+        prompt(
+            "text",
+            json!({"name": "Text", "input": {"type": "pageText"}}),
+        ),
+        prompt("bild", json!({"name": "Bild", "input": {"type": "image"}})),
+    ]);
+    for tab in ["AI", "Internal"] {
+        let tabs = tabs::configured(&cfg);
+        let tab = tabs.iter().find(|t| t.id == tab).unwrap();
+        let hint = |column: &str, status: &str| {
+            let c = tab.columns.iter().find(|c| c.key == column).unwrap();
+            let hit = c.status_hints.iter().find(|(s, _)| *s == status);
+            hit.map(|(_, id)| *id)
+        };
+        let missing = "Skipped (input unavailable)";
+        assert_eq!(
+            hint("Text Status", missing),
+            Some("status-hint-stored-html-missing")
+        );
+        assert_eq!(
+            hint("Bild Status", missing),
+            Some("status-hint-input-unavailable")
+        );
+        assert_eq!(
+            hint("Text Status", "Error: Output limit reached"),
+            Some("status-hint-output-limit-reached")
+        );
+        assert_eq!(hint("Text Status", "Success"), None);
+        assert_eq!(hint("Text", missing), None);
+    }
+}
+
 // spec: UI-004
 // spec: INTEG-174
 #[test]
