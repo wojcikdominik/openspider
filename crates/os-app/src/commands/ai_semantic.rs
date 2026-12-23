@@ -12,8 +12,9 @@ use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
 use os_ai::custom::EndpointExt;
 use os_ai::embeddings::run::{
-    embed_query_blocking, estimate_embeddings, run_embeddings_blocking, sent_fields, EmbeddingJob,
-    EmbeddingJobError, InputContext, QueryError, Source,
+    address_changed, embed_query_blocking, estimate_embeddings, run_embeddings_blocking,
+    sent_fields, EmbeddingJob, EmbeddingJobError, EmbeddingOutcome, InputContext, QueryError,
+    Source,
 };
 use os_ai::run::JobConfirmation;
 use os_analyze::defs::ColumnKind;
@@ -196,7 +197,30 @@ async fn analyse(app: &App, ctx: CallCtx) -> CmdResult {
     .await
 }
 
-/// `ai.semanticRun` → Operation; Ergebnis `{runId, end, requests, vectors, statuses, notices, analysis}`.
+/// Ein beendeter Lauf, nach dem keine Seite einen Vektor hat und keine Anfrage hinausging, sagt warum.
+fn nothing_sent(outcome: &EmbeddingOutcome) -> Option<Value> {
+    let done = outcome.requests > 0
+        || outcome.vectors > 0
+        || !outcome.commit_errors.is_empty()
+        || outcome.end != os_ai::decisions::exec::RunEnd::Completed
+        || outcome.statuses.keys().any(|s| s.starts_with("Success"));
+    if done {
+        return None;
+    }
+    let most = outcome.statuses.iter().max_by_key(|(_, n)| **n);
+    Some(match most {
+        Some((status, n)) => json!({
+            "de": format!("Es ging keine Anfrage hinaus. Häufigster Status der Seiten: {status} ({n})."),
+            "en": format!("No request was sent. Most frequent status of the pages: {status} ({n})."),
+        }),
+        None => json!({
+            "de": "Es ging keine Anfrage hinaus: Der Crawl enthält keine HTML-Seite, für die es einen Vektor geben kann.",
+            "en": "No request was sent: the crawl has no HTML page that can have a vector.",
+        }),
+    })
+}
+
+/// `ai.semanticRun` → Operation; Ergebnis `{runId, end, requests, vectors, statuses, notices, commitErrors, analysis}`.
 fn semantic_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         let args: RunArgs = if args.is_null() {
@@ -236,16 +260,20 @@ fn semantic_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
                 } else {
                     None
                 };
+                let mut notices: Vec<Value> = outcome
+                    .notices
+                    .iter()
+                    .map(|n| json!({ "de": n.message_de(), "en": n.message_en() }))
+                    .collect();
+                notices.extend(nothing_sent(&outcome));
                 Ok(json!({
                     "runId": outcome.run_id,
                     "end": format!("{:?}", outcome.end),
                     "requests": outcome.requests,
                     "vectors": outcome.vectors,
                     "statuses": outcome.statuses,
-                    "notices": outcome.notices.iter().map(|n| json!({
-                        "de": n.message_de(),
-                        "en": n.message_en(),
-                    })).collect::<Vec<_>>(),
+                    "notices": notices,
+                    "commitErrors": outcome.commit_errors,
                     "analysis": analysis,
                 }))
             })
@@ -552,30 +580,50 @@ fn semantic_search<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
             return Err(CmdError::invalid_input("err-embeddings-query", "query"));
         }
         let s = writable_session(app, &ctx).await?;
-        let source = app
+        // Maßgeblich sind die Regeln zum Zeitpunkt der Abfrage (INTEG-184, Klarstellung 23.12.2026).
+        let cfg = s.config.clone();
+        let found = app
             .read_pool()
-            .run(s.key.clone(), move |file, _| {
-                semantic::active_set(file.conn(), &cfg)
+            .run_snapshot(s.key.clone(), move |file, cancel| {
+                let Some(source) = semantic::active_set(file.conn(), &cfg)? else {
+                    return Ok(None);
+                };
+                let scope = match search::Scope::of(file, &cfg, cancel) {
+                    Ok(scope) => scope,
+                    Err(e) => return Ok(Some((source, Err(e)))),
+                };
+                let ready = scope.is_searchable(file.conn(), &source);
+                Ok(Some((source, ready.map(|ready| (scope, ready)))))
             })
-            .await?
+            .await?;
+        let (source, scope) = found
             .ok_or_else(|| CmdError::new(ErrorCode::Unsupported, "err-embeddings-no-vectors"))?;
+        let (scope, searchable) = scope.map_err(scope_error)?;
         let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
         let (path, config, set) = (s.path.clone(), (*s.config).clone(), source.clone());
         let query = args.query;
         let asked = query.trim().to_string();
         let confirmed = args.confirmed;
         let found = tokio::task::spawn_blocking(move || {
-            embed_query_blocking(env, path, config, set, query, confirmed)
+            // Zuerst die Adresse: Sie ist der genauere Grund, warum kein Vektor aktuell ist.
+            if !searchable {
+                return Err(match address_changed(&env, &path, &set) {
+                    Ok(true) => query_error(QueryError::Outdated),
+                    Ok(false) => CmdError::new(ErrorCode::Stale, "err-embeddings-no-current"),
+                    Err(e) => query_error(e),
+                });
+            }
+            embed_query_blocking(env, path, config, set, query, confirmed).map_err(query_error)
         })
         .await
-        .map_err(|e| internal("ai embeddings", e.to_string()))?
-        .map_err(query_error)?;
+        .map_err(|e| internal("ai embeddings", e.to_string()))??;
         let set = source.clone();
         let cost = found.cost.0;
         let hits = app
             .read_pool()
             .run(s.key.clone(), move |file, cancel| {
-                search::search(file.conn(), &set, &found.vector, min_score, limit, cancel)
+                let query = &found.vector;
+                search::search_in(file.conn(), &scope, &set, query, min_score, limit, cancel)
                     .map_err(|e| os_store::StoreError::InvalidInput(e.to_string()))
             })
             .await?;
@@ -589,6 +637,19 @@ fn semantic_search<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
         remember(app, &ctx.window, last);
         to_json(&view)
     })
+}
+
+fn scope_error(e: semantic::SemanticError) -> CmdError {
+    let detail = e.to_string();
+    match e {
+        semantic::SemanticError::Store(e) => store_error(&e),
+        semantic::SemanticError::InvalidRule { key, .. } => {
+            CmdError::new(ErrorCode::InvalidInput, "err-embeddings-rule")
+                .with_arg("key", key)
+                .with_detail(detail)
+        }
+        _ => internal("ai embeddings", detail),
+    }
 }
 
 fn query_error(e: QueryError) -> CmdError {

@@ -390,3 +390,197 @@ async fn without_a_provider_the_pages_say_why() {
     assert_eq!(status["missing"], "embeddings.vectors");
     assert_eq!(status["statuses"]["Error: Missing API key"], 10);
 }
+
+async fn run(app: &App) -> Value {
+    let args = json!({"tasks": ["embedding"], "confirmed": true});
+    let handle = call(app, "ai.semanticRun", args).await.unwrap();
+    let done = finished(app, &handle).await;
+    if !done["result"]["analysis"].is_null() {
+        finished(app, &done["result"]["analysis"]).await;
+    }
+    done["result"].clone()
+}
+
+/// Ändert die Konfiguration des offenen Crawls wie der Konfigurationsdialog.
+async fn configure(app: &App, change: impl FnOnce(&mut CrawlConfig)) {
+    let mut dto = call(app, "config.get", Value::Null).await.unwrap();
+    let mut cfg: CrawlConfig = serde_json::from_value(dto["config"].clone()).unwrap();
+    change(&mut cfg);
+    dto["config"] = serde_json::to_value(&cfg).unwrap();
+    call(app, "config.set", dto).await.unwrap();
+}
+
+// spec: INTEG-184, INTEG-185, UI-072
+// „Nur indexierbare Seiten“ und Ausschlussregeln gelten zum Zeitpunkt der Suche, auch für `total` und `searched`. Bleibt keine Seite
+// übrig, kommt ein Hinweis ohne Anfrage.
+#[tokio::test]
+async fn the_search_covers_only_the_comparison_set_of_today() {
+    let server = Embedder::start().await;
+    let home = tempfile::tempdir().unwrap();
+    let app = app_for(home.path(), &server);
+    consent(&app);
+    let path = crawl(&app, home.path(), config()).await;
+    analyse(&path);
+    {
+        let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+        file.conn()
+            .execute(
+                "UPDATE urls SET indexability = 'Non-Indexable' WHERE address LIKE '%laufschuhe-a.html'",
+                [],
+            )
+            .unwrap();
+    }
+    open_in(&app, &path);
+    let search = || {
+        let args = json!({"query": "Laufschuhe", "minScore": 0.0, "confirmed": true});
+        call(&app, "ai.semanticSearch", args)
+    };
+    let listed = |found: &Value, page: &str| {
+        let hits = found["hits"].as_array().unwrap();
+        assert_eq!(found["total"], hits.len());
+        assert_eq!(found["searched"], hits.len());
+        (
+            hits.len(),
+            hits.iter()
+                .any(|h| h["address"].as_str().unwrap().contains(page)),
+        )
+    };
+    assert_eq!(listed(&search().await.unwrap(), "laufschuhe-a"), (9, false));
+    configure(&app, |c| c.embeddings.only_indexable = false).await;
+    assert_eq!(listed(&search().await.unwrap(), "laufschuhe-a"), (10, true));
+    let exclude = |regex: &str| {
+        vec![os_model::config::EmbeddingRule {
+            mode: os_model::config::EmbeddingRuleMode::Exclude,
+            regex: regex.into(),
+        }]
+    };
+    configure(&app, |c| c.embeddings.rules = exclude("steuerrecht")).await;
+    assert_eq!(listed(&search().await.unwrap(), "steuerrecht"), (9, false));
+    let view = call(&app, "ai.semanticSearch", json!({"view": "farthest"})).await;
+    assert_eq!(view.unwrap_err().message_key, "err-embeddings-no-relevance");
+
+    configure(&app, |c| c.embeddings.rules = exclude(".")).await;
+    let sent = server.requests();
+    let error = search().await.unwrap_err();
+    assert_eq!(error.message_key, "err-embeddings-no-current");
+    assert_eq!(server.requests(), sent);
+}
+
+// spec: OUT-052, INTEG-180
+// Ohne Vektoren nennen beide Exporte die Embeddings, nicht die Crawl-Analyse. Mit Vektoren und fertigem Schritt „Embeddings“ sperrt
+// sie kein offener Schritt, aus dem sie nichts lesen.
+#[tokio::test]
+async fn the_semantic_exports_depend_only_on_their_own_step() {
+    let server = Embedder::start().await;
+    let home = tempfile::tempdir().unwrap();
+    let app = app_for(home.path(), &server);
+    let mut cfg = config();
+    cfg.analysis.auto_at_end = false;
+    let path = crawl(&app, home.path(), cfg).await;
+    let state = |name: &str| {
+        let file = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+        let entry = os_export::catalog::bulk_content::entries()
+            .iter()
+            .find(|e| e.aliases.contains(&name))
+            .unwrap();
+        let cfg = file.config().unwrap();
+        let pending = os_export::reports::prereq::pending_analysis_for_file(&file, &cfg).unwrap();
+        assert!(!pending.is_empty(), "andere Schritte sind offen");
+        os_export::reports::prereq::availability(entry.name, entry.requires, &file, &cfg)
+    };
+    let names = [
+        "Content:Semantically Similar",
+        "Content:Low Relevance Content",
+    ];
+    for name in names {
+        let reason = state(name).reason.unwrap();
+        assert!(reason.contains("requires embeddings"), "{reason}");
+        assert!(!reason.contains("crawl analysis"), "{reason}");
+    }
+    open_in(&app, &path);
+    consent(&app);
+    assert_eq!(run(&app).await["vectors"], 10);
+    for name in names {
+        let state = state(name);
+        assert!(state.enabled, "{state:?}");
+    }
+    configure(&app, |c| c.embeddings.similarity_threshold = 0.9).await;
+    let reason = state(names[0]).reason.unwrap();
+    assert!(reason.contains("run the crawl analysis first"), "{reason}");
+}
+
+// spec: INTEG-185, INTEG-161
+// Neue Adresse des eigenen Endpunkts, Lauf ohne Einwilligung, danach Einwilligung: Die Suche nennt die Adresse und sendet nichts.
+#[tokio::test]
+async fn a_new_address_is_named_even_after_a_run_without_consent() {
+    let (old, new) = (Embedder::start().await, Embedder::start().await);
+    let home = tempfile::tempdir().unwrap();
+    let app = app_for(home.path(), &old);
+    let endpoint = |url: &str| {
+        json!({"patch": {"aiApp": {"customEndpoints": [{
+            "id": "eigen", "name": "Eigen", "baseUrl": url, "usesKey": false, "headers": [],
+            "models": [{
+                "name": "e",
+                "stated": {"text": true, "structured": "schema", "vision": null, "embeddings": true},
+                "billing": {"mode": "free"},
+            }],
+        }]}}})
+    };
+    let grant = |url: &str| {
+        let fields = os_ai::embeddings::run::sent_fields();
+        let key = os_ai::policy::ConsentKey::new("custom:eigen", "embedding", fields)
+            .with_origin(Some(url.trim_end_matches("/v1").to_string()));
+        os_app::commands::ai_consent::consent_gate(&app)
+            .unwrap()
+            .grant(key, 1_764_000_000_000, None)
+            .unwrap();
+    };
+    call(&app, "settings.set", endpoint(&old.url))
+        .await
+        .unwrap();
+    let mut cfg = config();
+    cfg.ai.tasks.insert(
+        "embedding".into(),
+        os_model::config::TaskModelConfig {
+            model: Some(os_model::config::ModelChoice {
+                provider: "custom:eigen".into(),
+                model: "e".into(),
+                endpoint: "embeddings".into(),
+            }),
+            ..Default::default()
+        },
+    );
+    let path = crawl(&app, home.path(), cfg).await;
+    open_in(&app, &path);
+    grant(&old.url);
+    assert_eq!(run(&app).await["vectors"], 10);
+
+    call(&app, "settings.set", endpoint(&new.url))
+        .await
+        .unwrap();
+    let refused = run(&app).await;
+    assert_eq!(refused["requests"], 0);
+    assert!(refused["commitErrors"].as_array().unwrap().is_empty());
+    assert!(refused["notices"][0]["de"]
+        .as_str()
+        .unwrap()
+        .contains("Pending (consent)"));
+    grant(&new.url);
+    let sent = old.requests();
+    let query = || {
+        let args = json!({"query": "Laufschuhe", "confirmed": true});
+        call(&app, "ai.semanticSearch", args)
+    };
+    assert_eq!(
+        query().await.unwrap_err().message_key,
+        "err-embeddings-address"
+    );
+    let status = call(&app, "ai.semanticStatus", Value::Null).await.unwrap();
+    assert_eq!(status["addressChanged"], true);
+    assert_eq!((old.requests(), new.requests()), (sent, 0));
+    assert_eq!(run(&app).await["vectors"], 10);
+    assert!(!query().await.unwrap()["hits"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
