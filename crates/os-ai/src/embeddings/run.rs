@@ -1386,7 +1386,8 @@ pub async fn embed_query(
         let ledger = os_store::ai::budget::open_ledger(file.conn(), config.ai.budget.clone(), &[])?;
         let remaining = ledger.snapshot().ok().and_then(|s| s.remaining);
         // Kostenlose Modelle (Ollama) fragen nie nach.
-        if expected.0 > 0 && confirmation_required(expected, env.threshold, remaining) {
+        if expected.0 > 0 && crate::cost::confirmation_required(expected, env.threshold, remaining)
+        {
             return Err(QueryError::NeedsConfirmation(Some(expected)));
         }
     }

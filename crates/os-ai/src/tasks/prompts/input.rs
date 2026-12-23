@@ -13,7 +13,7 @@ use crate::policy::{FieldSet, InputField, Redactor};
 use crate::provider::Input;
 
 /// Gesendete Eingabe. `Debug` zeigt nie Inhalt (08 AI-026, Klarstellung 14).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct Composed {
     /// System-Prompt; leer = keiner.
     pub system: String,
