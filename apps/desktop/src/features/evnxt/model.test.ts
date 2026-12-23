@@ -80,6 +80,13 @@ describe.each(LANGS)("Texte zu Fehlern (%s)", (lang) => {
     for (const kind of ["userinfo", "secret", "siteCookie"] as const) expect(findingText(t, f, { kind, label: null, table: "urls", column: "url", count: 2 })).toContain("urls.url");
   });
 
+  // spec: CLOUD-011
+  it("ein Fund in einer Adresse nennt die Seite, die dorthin weiterleitet", () => {
+    const finding = { kind: "userinfo", label: "https://site.test/alt", table: "urls", column: "url", count: 1 } as const;
+    expect(findingText(t, f, finding)).toContain("https://site.test/alt");
+    expect(findingText(t, f, finding)).not.toBe(findingText(t, f, { ...finding, label: null }));
+  });
+
   it("Schritte, Haltegründe, Stände, Datenarten und Bestätigungen sind übersetzt", () => {
     const keys = [
       ...PHASES.map((p) => `evnxt-phase-${p}`),

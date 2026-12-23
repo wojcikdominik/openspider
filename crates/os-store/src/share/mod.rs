@@ -131,7 +131,11 @@ impl fmt::Debug for KnownSecret {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FindingKind {
     /// Zugangsdaten in einer Adresse (`user@` oder `user:pass@`). In Antwort-Headern und robots.txt ersetzt sie die Bereinigung.
-    Userinfo,
+    Userinfo {
+        /// Eine Seite, die auf die betroffene Adresse weiterleitet (Funde in `urls`); Zugangsdaten in ihrer eigenen Adresse sind
+        /// ersetzt.
+        source: Option<String>,
+    },
     /// Ein bekanntes Geheimnis, benannt nach [`KnownSecret::label`].
     Secret {
         /// Bezeichnung der Herkunft.
@@ -162,7 +166,10 @@ pub struct Finding {
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.kind {
-            FindingKind::Userinfo => f.write_str("Zugangsdaten in Adressen")?,
+            FindingKind::Userinfo { source: None } => f.write_str("Zugangsdaten in Adressen")?,
+            FindingKind::Userinfo {
+                source: Some(source),
+            } => write!(f, "Zugangsdaten in Adressen (Weiterleitung von {source})")?,
             FindingKind::Secret { label } => write!(f, "bekanntes Geheimnis ({label})")?,
             FindingKind::SiteCookie => f.write_str("Cookie-Wert der Website")?,
             FindingKind::OwnHeader { name } => {

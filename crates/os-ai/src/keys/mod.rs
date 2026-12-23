@@ -9,6 +9,8 @@
 //!   (INTEG-002).
 //! - Kein Typ dieses Moduls zeigt einen Schlüssel in `Debug`, `Display` oder Fehlertexten; es gibt keine
 //!   Längenannahme (Schlüssel über 128 Zeichen sind üblich, Live-Probe Q00).
+pub mod custom;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -266,6 +268,8 @@ pub struct AiKeyStore {
     store: Arc<dyn SecretStoreMut>,
     env: EnvLookup,
     session: Mutex<BTreeMap<AiKeyProvider, ApiKeySecret>>,
+    /// Sitzungsschlüssel eigener Endpunkte (Kennung → Eintrag).
+    custom_session: Mutex<BTreeMap<String, custom::StoredCustomKey>>,
 }
 
 impl std::fmt::Debug for AiKeyStore {
@@ -290,6 +294,7 @@ impl AiKeyStore {
             store,
             env,
             session: Mutex::new(BTreeMap::new()),
+            custom_session: Mutex::new(BTreeMap::new()),
         }
     }
 
