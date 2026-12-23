@@ -14,6 +14,7 @@ import tick from "../../../ipc/__fixtures__/Tick.json";
 import fixture from "../../../../e2e/sidebar/sidebar-dto.json";
 import { SidebarFrame } from "../frame/SidebarFrame";
 import { useSidebarNavigation } from "../frame/state";
+import { blockHeight } from "./lazyBlocks";
 import { matchParts, searchOverview, useOverviewSearch } from "./search";
 import { useOverviewSelection } from "./selection";
 
@@ -195,4 +196,38 @@ it("highlights by the case rules of the language and maps matches back to the or
   expect(matchParts("aXaX", "x", "en").filter(p => p.match)).toHaveLength(2);
   expect(matchParts("İx", "x", "en")).toEqual([{ text: "İ", match: false }, { text: "x", match: true }]);
   expect(matchParts("<head>", " ", "en")).toEqual([{ text: "<head>", match: false }]);
+});
+
+// spec: UI-149 (Nachtrag 22.12.2026)
+it("another crawl: the search text stays and applies to the new crawl with its counts", async () => {
+  await mount();
+  type("dup");
+  answer = overview();
+  answer.tabs = answer.tabs.filter(t => t.tab !== "Content");
+  answer.tabs.find(t => t.tab === "Page Titles")!.filters.find(f => f.id === "Duplicate")!.count = 77;
+  act(() => useSession.getState().applyTick({ ...tick, notices: [], seq: 300, countsVersion: 300, issuesVersion: 300, sidebarVersion: 300, crawl: { ...tick.crawl, crawlId: "0198f3a0-7b5e-7cc2-9d11-5f2a2f0c1a99" } } as unknown as Tick));
+  expect(await screen.findByText("77")).toBeVisible();
+  expect(field()).toHaveValue("dup");
+  expect(visible()).toEqual(["Page Titles", "Page Titles/Duplicate"]);
+  expect(marks()).toEqual(["Dup"]);
+});
+
+// spec: UI-149
+it("a change of the UI language renames mounted rows and keeps the search", async () => {
+  await mount();
+  type("dup");
+  await act(() => setLanguage("de"));
+  expect(field()).toHaveValue("dup");
+  expect(screen.getByRole("button", { name: "Duplikat" })).toBeVisible();
+  expect(marks()).toEqual(["Dup", "Dup"]);
+  type("");
+  expect(marks()).toEqual([]);
+  expect(screen.getByRole("button", { name: "Beinahe-Duplikate" })).toBeVisible();
+});
+
+// spec: UI-149
+it("reserves the height of a block from its rows, second lines and collapsed state", () => {
+  const heights = { header: 34, titles: 27, row: 30, line: 18 };
+  expect(blockHeight({ rows: 10, twoLine: 2, collapsed: false }, heights)).toBe(34 + 27 + 300 + 36);
+  expect(blockHeight({ rows: 10, twoLine: 2, collapsed: true }, heights)).toBe(34);
 });

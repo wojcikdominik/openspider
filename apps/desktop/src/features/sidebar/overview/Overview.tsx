@@ -14,6 +14,7 @@ import { useSidebarNavigation } from "../frame/state";
 import { ChartPane } from "../overview-chart/ChartPane";
 import { OverviewChartArea } from "../overview-chart/OverviewChart";
 import { highlighted, NoMatches, OverviewSearch, writeHighlighted } from "./OverviewSearch";
+import { useLazyBlocks } from "./lazyBlocks";
 import { filterName, highlightOf, searchOverview, tabName, useOverviewSearch } from "./search";
 import { entryKey, SUMMARY_KEYS, useOverviewSelection, type EntryRef } from "./selection";
 
@@ -137,6 +138,10 @@ const TabSection = memo(function TabSection({ tab, hidden, highlight, collapsed,
   </section>;
 });
 
+/** Does the row have a second line: issue badge, status or stale mark? */
+const hasSecondLine = (filter: FilterInfo, staleSteps: readonly string[]): boolean =>
+  filter.state.kind !== "ready" || !!filter.issue && !!filter.count || staleSteps.includes(filter.analysisStep ?? "");
+
 function percent(f: Formatters, n?: number | null): string {
   return n == null ? "–" : `${f.decimal(n, 1)} %`;
 }
@@ -194,6 +199,10 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
     else toggle(id);
   });
   const onStartAnalysis = useLatest(startAnalysis);
+  const sizes = useMemo(() => data.tabs.map(tab => {
+    const shown = matches ? matches.tabs.get(tab.tab) ?? [] : tab.filters;
+    return { rows: shown.length, twoLine: shown.filter(filter => hasSecondLine(filter, staleSteps)).length, collapsed: shownCollapsed.includes(tab.tab) };
+  }), [data, matches, staleSteps, shownCollapsed]);
   const [rows] = useState<Rows>(() => new Map());
   // Runs after the effects of the rows, before the browser paints: new rows and new names are written in the same frame.
   useLayoutEffect(() => {
@@ -207,6 +216,7 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
       }
     }
   });
+  useLazyBlocks(tree, sizes);
   const activeComparison = useComparison(s => !!s.session);
   const navigate = useSidebarNavigation(s => s.navigate);
   const crawl = useSession(s => s.crawl?.crawlId ?? null);

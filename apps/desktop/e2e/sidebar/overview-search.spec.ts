@@ -104,6 +104,46 @@ test("de: no match shows the hint; clearing restores the tree with its collapsed
 });
 
 // spec: UI-149
+test("all tabs: scrolling through the tree and back moves the rows evenly, with and without a search", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page, { phase: "completed", all: true });
+  for (const text of ["", "e", "missing", ""]) {
+    await field(page).fill(text);
+    const result = await page.evaluate(async () => {
+      const host = document.querySelector<HTMLElement>(".os-sidebar-overview")!;
+      const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => requestAnimationFrame(resolve)); };
+      await frames();
+      const area = host.getBoundingClientRect();
+      const middle = () => document.elementFromPoint(area.left + 40, area.top + area.height / 2)?.closest("tr, .os-ovc-group-row");
+      const jumps: number[] = [];
+      const reserved = host.scrollHeight;
+      const go = async (delta: number) => {
+        for (let guard = 0; guard < 400; guard++) {
+          const row = middle();
+          const [top, from] = [row?.getBoundingClientRect().top ?? 0, host.scrollTop];
+          host.scrollTop += delta;
+          const moved = host.scrollTop - from;
+          if (moved === 0) return;
+          await frames();
+          if (row) jumps.push(Math.abs(row.getBoundingClientRect().top - top + moved));
+        }
+      };
+      await go(97);
+      const last = [...host.querySelectorAll<HTMLElement>("[data-ovc-entry]")].at(-1)!.getBoundingClientRect();
+      const end = { reached: last.bottom <= area.bottom + 1, height: host.scrollHeight };
+      await go(-97);
+      return { steps: jumps.length, worst: Math.max(0, ...jumps), reserved, ...end, top: host.scrollTop };
+    });
+    await test.info().attach(`scroll-${text || "all"}`, { body: JSON.stringify(result), contentType: "application/json" });
+    expect(result.reached, text).toBe(true);
+    expect(result.top, text).toBe(0);
+    expect(result.worst, text).toBeLessThanOrEqual(2);
+    // The scrollbar shows the right length before the rows have been laid out.
+    expect(Math.abs(result.height - result.reserved) / result.height, text).toBeLessThan(0.05);
+  }
+});
+
+// spec: UI-149
 test("shows the result within 50 ms after the last input (all tabs, median of 20 inputs)", { tag: "@zeitbudget" }, async ({ page }) => {
   await open(page, { phase: "completed", all: true });
   const { samples, filters } = await page.evaluate(async () => {
