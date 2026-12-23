@@ -319,8 +319,9 @@ fn every_tab_is_a_real_definition_or_a_marked_stub() {
     // M2-I05 ersetzt den Link-Metrics-Stub (K2-60, INTEG-151). M4-V01 setzt AI Suggestions um.
     // M4-S02b (K4-77, E20): AI Search ist kein Stub-Tab mehr (3 → 2: AI, AI Decisions).
     // M4-D02a (K4-77, E20): AI Decisions ist kein Stub-Tab mehr (2 → 1: AI).
+    // M4-P02 (K4-77, E20): AI ist kein Stub-Tab mehr (1 → 0).
     assert_eq!(
-        stubs, 1,
+        stubs, 0,
         "Stub-Tabs (Structured Data: M2-D09, Validation: M2-D10, Custom Extraction: M2-D15)"
     );
 }
@@ -354,7 +355,8 @@ fn stub_filters_are_marked_by_predicate_zero_and_never_all() {
     // M4-D02a (K4-77, E20): die vier Filter von AI Decisions außer `All` sind umgesetzt (14 − 4 = 10 M4-Stubs).
     // K4-106-N2 (05 UI-004, Nachtrag K4-106): „H1“ und „Alt Text“ von AI Suggestions sind Platzhalter, solange ihre
     // Aufgaben in 1.1 keine Funktion haben (10 + 2 = 12 M4-Stubs; vorher 10).
-    assert_eq!(stub_filters + real_new, m2_without_all + 12);
+    // M4-P02 (K4-77, E20): `Errors` von AI ist umgesetzt (12 − 1 = 11 M4-Stubs).
+    assert_eq!(stub_filters + real_new, m2_without_all + 11);
     assert!(stub_filters > 0);
 }
 
@@ -475,6 +477,8 @@ fn dynamic_column_sources_are_registered_per_tab_and_names_are_interned() {
     assert_eq!(
         sources,
         [
+            // M4-P02 (INTEG-174): Spalten der eigenen Prompts im Tab „AI“ und in Internal.
+            "AI",
             // M4-D02a (E3): Fragenspalten des Tabs „AI Decisions“ und KI-Spalten in Internal.
             "AI Decisions",
             "Analytics",
@@ -483,6 +487,7 @@ fn dynamic_column_sources_are_registered_per_tab_and_names_are_interned() {
             "Custom Search",
             // Bildfragen (08 AI-039, AI-056; Ja des Nutzers vom 22.12.2026, K2-63, Listen in Tests).
             "Images",
+            "Internal",
             "Internal",
             "Internal",
             "Internal",

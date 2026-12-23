@@ -11,6 +11,7 @@ import { Dialog, DialogFooter } from "../../../ui/primitives";
 import { aiApi, type CostEstimateView, type EstimateRow, type EstimateSection, type Totals } from "../settings/api";
 import type { AiRunArgs } from "../../../ipc/gen/AiRunArgs";
 import { usd } from "./format";
+import { useTaskLabel } from "../prompts/api";
 import { currentAiCrawlLock, lockHint, useAiCrawlLock } from "./lock";
 
 /** Kanonische Spalten des Abschnitts „KI“ (AI-012; `Reasoning` zwischen `Model` und `Items`, Nachtrag 24.11.2026). */
@@ -87,6 +88,7 @@ const unpriced = (r: EstimateRow): boolean => r.executable && r.expectedMicroUsd
 function AiSection({ section }: SectionProps) {
   const t = useT();
   const fmt = useFormat();
+  const taskLabel = useTaskLabel();
   const rows = section.rows as EstimateRow[];
   const stale = rows.some(priceStale);
   if (rows.length === 0) return <p className="os-hint" data-ai-estimate-empty>{t("ai-estimate-no-tasks")}</p>;
@@ -99,7 +101,7 @@ function AiSection({ section }: SectionProps) {
       <tbody>
         {rows.map((r) => (
           <tr key={`${r.task}|${r.model}`} data-task={r.task}>
-            <td>{r.task}</td>
+            <td>{taskLabel(r.task)}</td>
             <td>
               {r.model}
               {priceStale(r) && <span className="os-ai-warning" data-ai-price-stale> ({t("ai-acc-price-stale")})</span>}

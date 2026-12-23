@@ -16,8 +16,8 @@ export interface RunModel {
   endpoint: string;
 }
 
-/** Bezeichnungen der lang laufenden KI-Operationen der App (os-app `ai_run`, `ai_suggest`, `ai_search` `OP_LABEL`). */
-export const AI_RUN_OPS: readonly string[] = ["op-ai-decisions", "op-ai-suggest", "op-ai-search"];
+/** Bezeichnungen der lang laufenden KI-Operationen der App (os-app `ai_run`, `ai_suggest`, `ai_search`, `ai_prompts` `OP_LABEL`). */
+export const AI_RUN_OPS: readonly string[] = ["op-ai-decisions", "op-ai-suggest", "op-ai-search", "op-ai-prompts"];
 
 export type Availability = { enabled: true; reason: null } | { enabled: false; reason: string };
 

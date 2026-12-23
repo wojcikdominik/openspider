@@ -1,0 +1,41 @@
+/* Eigene KI-Prompts (M4-P02): Konfigurationsseite und Bereich neben der Tabelle des Tabs „AI“. */
+.os-ai-prompts { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--os-size-8); }
+.os-ai-prompt { border:var(--os-line) solid var(--os-border); border-radius:var(--os-radius); }
+.os-ai-prompt-head { display:flex; align-items:center; gap:var(--os-size-4); padding:var(--os-size-4) var(--os-size-8); }
+.os-ai-prompt-toggle { flex:1; min-width:0; display:flex; align-items:center; gap:var(--os-size-8); min-height:var(--os-size-28); border:0; background:transparent; color:var(--os-text); font:inherit; text-align:start; cursor:pointer; }
+.os-ai-prompt-toggle:focus-visible { outline:var(--os-focus-width) solid var(--os-focus); }
+.os-ai-prompt-name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.os-ai-prompt-model { color:var(--os-text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.os-ai-prompt-state { flex:none; margin-inline-start:auto; font-size:var(--os-font-small); color:var(--os-text-muted); }
+.os-ai-prompt-state[data-state="blocked"] { color:var(--os-badge-danger); }
+.os-ai-prompt-state[data-state="warning"] { color:var(--os-badge-warning); }
+.os-ai-prompt-body { border-top:var(--os-line) solid var(--os-border); padding:var(--os-size-12); }
+.os-ai-prompt-editor { display:flex; flex-direction:column; gap:var(--os-size-12); }
+.os-ai-prompt-editor p { margin:0; }
+.os-ai-prompt-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:var(--os-size-12); align-items:start; }
+.os-ai-prompt-text.os-input { width:100%; height:auto; min-height:var(--os-size-96); padding:var(--os-size-4) var(--os-size-8); resize:vertical; }
+.os-ai-prompt-fields { display:flex; flex-wrap:wrap; gap:var(--os-size-8) var(--os-size-16); border:0; margin:0; padding:0; }
+.os-ai-prompt-insert { max-width:var(--os-size-320); }
+.os-ai-prompt-issues { display:flex; flex-direction:column; gap:var(--os-size-4); }
+.os-ai-prompt-issues p { margin:0; }
+.os-ai-prompt-more > summary { cursor:pointer; }
+.os-ai-prompt-more > .os-ai-prompt-editor { padding-block-start:var(--os-size-12); }
+.os-ai-prompt-params { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--os-size-4); }
+.os-ai-prompt-params li { display:flex; align-items:center; gap:var(--os-size-8); }
+
+/* Breite und Scrollen wie der Bereich der KI-Entscheidungen, damit die Tabelle bedienbar bleibt. */
+.os-ai-prompts-host { flex:0 1 var(--os-size-420); max-width:50%; min-width:0; height:100%; box-sizing:border-box; display:flex; flex-direction:column; gap:var(--os-size-12); padding:var(--os-size-12); overflow:auto; border-left:var(--os-line) solid var(--os-border-strong); }
+.os-ai-prompts-host h2, .os-ai-prompts-host h3, .os-ai-prompts-host h4 { margin:0; font-size:var(--os-font-body); }
+.os-ai-prompts-run { display:flex; flex-direction:column; gap:var(--os-size-8); }
+.os-ai-prompts-run p { margin:0; }
+.os-ai-prompts-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--os-size-8); }
+.os-ai-prompts-list li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--os-size-4) var(--os-size-12); }
+.os-ai-prompts-list p { flex-basis:100%; margin:0; }
+.os-ai-prompts-answers, .os-ai-prompts-answers article { display:flex; flex-direction:column; gap:var(--os-size-4); }
+.os-ai-prompts-answers { gap:var(--os-size-12); }
+.os-ai-prompts-answers p { margin:0; }
+.os-ai-prompts-answer { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+@media (max-width: 760px) {
+  .os-ai-prompt-grid { grid-template-columns:1fr; }
+}

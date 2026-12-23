@@ -6,8 +6,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type Alpha } from "../alpha/fixture";
 
-// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
-const AI_TABS = ["AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004: vier KI-Tabs; „AI“ ist mit INTEG-174 gebaut (in 1.1 drei, K4-106).
+const AI_TABS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
 const isAi = (name: string) => AI_TABS.some((tab) => name === tab || name.startsWith(`${tab}:`));
 
 interface ExportCatalog { bulk: { items: { name: string }[] }[]; reports: { items: { name: string }[] }[] }
