@@ -87,16 +87,24 @@ async fn the_choice_changes_only_this_crawl_and_never_sends_by_itself() {
 // spec: CLOUD-018
 // acceptance: independent
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_next_crawl_after_a_restart_has_the_values_of_the_profile_again() {
+async fn after_a_restart_the_profile_applies_until_a_stored_cloud_crawl_is_opened() {
     let (_site, service, home, ui, profile) = setup(plain).await;
     let (id, _) = ui.crawl(cloud(START)).await;
     ui.quit().await;
     let ui = home.start(&service);
+    let (_, next) = ui.crawl(spider(START)).await;
+    assert_eq!(values(&embedded(&next)), PLAIN, "ohne geöffneten Crawl");
+    // Ein geöffneter gespeicherter Crawl bringt seine Konfiguration mit, auch ein Cloud Crawl.
     ui.call("crawl.open", json!({"kind": "id", "crawlId": id}))
         .await;
     let (_, next) = ui.crawl(spider(START)).await;
-    assert_eq!(values(&embedded(&next)), PLAIN);
-    assert_eq!(home.default_profile(), profile);
+    assert_eq!(values(&embedded(&next)), CLOUD, "nach dem Öffnen");
+    assert_eq!(
+        home.default_profile(),
+        profile,
+        "Standardprofil byte-gleich"
+    );
+    assert_eq!(service.writes(), 0);
 }
 
 // spec: CLOUD-018

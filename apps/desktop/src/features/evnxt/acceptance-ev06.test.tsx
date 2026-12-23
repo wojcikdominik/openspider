@@ -482,7 +482,7 @@ describe("Fortschritt (CLOUD-012)", () => {
     const box = await progress({ phase: "transfer", doneBytes: 1_000_000, totalBytes: 4_000_000 });
     const steps = [...box.querySelectorAll("ol > li")].map((li) => li.textContent ?? "");
     expect(steps).toHaveLength(6);
-    ["Vorprüfung", "Kopie", "Prüfsumme", "Anmeldung", "Übertragung", "Abschluss"].forEach((name, i) => expect(steps[i]).toContain(name));
+    ["Prüfen", "Kopieren", "Prüfsumme", "Anmelden", "Übertragen", "Abschließen"].forEach((name, i) => expect(steps[i]).toContain(name));
   });
 
   // spec: CLOUD-012
