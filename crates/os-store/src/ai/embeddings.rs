@@ -517,6 +517,31 @@ pub fn stored_suffix(conn: &Connection, set: &str) -> Result<String, StoreError>
     Ok(suffixes(conn)?.remove(set).unwrap_or_default())
 }
 
+/// Trägt mindestens ein Vektor des Satzes `source` diese Endung?
+pub fn any_with_suffix(
+    conn: &Connection,
+    source: &EmbeddingSource,
+    suffix: &str,
+) -> Result<bool, StoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM ai_embeddings WHERE prompt_id = ?1 AND prompt_version = ?2 AND provider = ?3 \
+             AND model = ?4 AND dimensions = ?5 \
+             AND CASE instr(input_hash, '+') WHEN 0 THEN '' ELSE substr(input_hash, instr(input_hash, '+')) END = ?6)",
+        )?
+        .query_row(
+            rusqlite::params![
+                source.prompt_id,
+                source.prompt_version,
+                source.provider,
+                source.model,
+                source.dimensions,
+                suffix
+            ],
+            |r| r.get(0),
+        )?)
+}
+
 /// Merkt die Endung eines Satzes. Rückgabe: Hat sie sich geändert?
 pub fn set_suffix(conn: &Connection, set: &str, suffix: &str) -> Result<bool, StoreError> {
     let mut map = suffixes(conn)?;

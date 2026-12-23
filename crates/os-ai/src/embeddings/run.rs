@@ -64,6 +64,14 @@ use crate::tasks::prompts::{input, model_of};
 /// Texte je Lesevorgang beim Vorbereiten.
 const READ_CHUNK: usize = 256;
 
+/// Wartezeiten vor den weiteren Versuchen, die Texte eines Bündels zu lesen. Direkt nach dem Crawl schreiben Nacharbeiten
+/// dieselbe Datei; ein Lesefehler ist dann nur vorübergehend.
+const READ_RETRIES: [std::time::Duration; 3] = [
+    std::time::Duration::from_millis(100),
+    std::time::Duration::from_millis(500),
+    std::time::Duration::from_secs(2),
+];
+
 /// Felder, die ein Embedding-Lauf sendet (Einwilligung, AI-018).
 pub fn sent_fields() -> FieldSet {
     FieldSet::new([InputField::PageText])
@@ -94,9 +102,11 @@ impl InputContext {
     pub(crate) fn of(adapters: &AdapterSet, provider: &str, model: &str) -> Self {
         Self::new(provider, model, origin_of(adapters, provider).as_deref())
     }
-    /// Gehören die Vektoren des Satzes `source` zu diesen Angaben? Nein nach einer Adressänderung des Endpunkts.
+    /// Gehören die Vektoren des Satzes `source` zu diesen Angaben? Nein nach einer Adressänderung des Endpunkts, auch wenn ein
+    /// Lauf ohne Vektoren (z. B. ohne Einwilligung) die neue Adresse schon vermerkt hat.
     pub fn matches(&self, conn: &Connection, source: &EmbeddingSource) -> Result<bool, StoreError> {
-        Ok(store::stored_suffix(conn, &source.label())? == self.suffix)
+        Ok(store::stored_suffix(conn, &source.label())? == self.suffix
+            && store::any_with_suffix(conn, source, &self.suffix)?)
     }
     /// Hash neben dem Vektor eines Texts, den ein Prompt-Lauf sendet; derselbe wie im Embedding-Lauf.
     pub(crate) fn hash_of(&self, text: &str) -> String {
@@ -330,6 +340,7 @@ pub struct EmbeddingOutcome {
     pub estimate: RequestTaskEstimate,
     /// Statuszählung der Seiten der Grundmenge.
     pub statuses: BTreeMap<String, u64>,
+    /// Warum Seiten trotz Auftrag ohne Ergebnis blieben: Lese- und Schreibfehler der Crawl-Datei, geänderte Texte.
     pub commit_errors: Vec<String>,
     pub notices: Vec<RunNotice>,
 }
@@ -791,12 +802,30 @@ impl Runner<'_> {
         }
     }
 
+    /// Liest die Texte eines Bündels; ein Fehler gilt erst nach den Wartezeiten aus [`READ_RETRIES`].
+    async fn read(&self, ids: &[i64]) -> Result<PageTexts, StoreError> {
+        let mut waits = READ_RETRIES.iter();
+        loop {
+            match self.origin.texts(self.job, self.redactor, ids) {
+                Ok(texts) => return Ok(texts),
+                Err(e) => match waits.next() {
+                    Some(wait) => tokio::time::sleep(*wait).await,
+                    None => {
+                        return Err(StoreError::InvalidInput(format!(
+                            "{} Texte nicht gelesen: {e}",
+                            ids.len()
+                        )))
+                    }
+                },
+            }
+        }
+    }
+
     async fn bundle(&self, bundle: &[Group]) -> Result<(), StoreError> {
         let ids: Vec<i64> = bundle.iter().map(|g| g.pages[0]).collect();
         let mut texts: HashMap<i64, PreparedText> = self
-            .origin
-            .texts(self.job, self.redactor, &ids)
-            .map_err(StoreError::InvalidInput)?
+            .read(&ids)
+            .await?
             .into_iter()
             .filter_map(|(id, text)| Some((id, text.ok()?)))
             .collect();
@@ -812,6 +841,13 @@ impl Runner<'_> {
                 ))
             })
             .collect();
+        let changed: usize = bundle.iter().map(|g| g.pages.len()).sum::<usize>()
+            - ready.iter().map(|(g, _)| g.pages.len()).sum::<usize>();
+        if changed > 0 {
+            self.errors.borrow_mut().push(format!(
+                "{changed} Seiten nicht gesendet: Der Text hat sich während des Laufs geändert"
+            ));
+        }
         if ready.is_empty() {
             return Ok(());
         }
@@ -1305,6 +1341,17 @@ impl From<StoreError> for QueryError {
     fn from(e: StoreError) -> Self {
         Self::Job(e.into())
     }
+}
+
+/// Gehören die Vektoren des Satzes zu einer früheren Adresse seines Endpunkts?
+pub fn address_changed(
+    env: &RunEnv,
+    path: &std::path::Path,
+    source: &EmbeddingSource,
+) -> Result<bool, QueryError> {
+    let context = InputContext::of(&env.providers.adapters(), &source.provider, &source.model);
+    let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
+    Ok(!context.matches(file.conn(), source)?)
 }
 
 /// Bettet eine Suchanfrage mit dem Modell des Satzes `source` ein: genau ein Request, mit Einwilligung, Budget und Protokoll wie

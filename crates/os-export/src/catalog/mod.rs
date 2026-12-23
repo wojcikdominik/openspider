@@ -445,6 +445,7 @@ pub fn export_table_with_options(
         entry.name,
         entry.requires,
         job.file,
+        job.cfg,
     ));
     for w in &warnings {
         tracing::warn!("{w}");
