@@ -14,6 +14,9 @@ pub mod acceptance_f01_ai_config;
 #[path = "../acceptance_k05_ledger.rs"]
 pub mod acceptance_k05_ledger;
 
+#[path = "../acceptance_p02a_prompts.rs"]
+pub mod acceptance_p02a_prompts;
+
 #[path = "../ai_suggestion_options.rs"]
 pub mod ai_suggestion_options;
 

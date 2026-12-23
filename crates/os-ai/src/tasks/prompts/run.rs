@@ -12,17 +12,19 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+use os_model::ai::hook::RunImages;
 use os_model::ai::prompts::{PromptCategory, PromptDef, PromptNeeds, PromptPageReader};
 use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLedger, BudgetScope, MicroUsd, Reservation, AREA_AI};
 use os_model::CrawlConfig;
 use os_store::ai::cache::{self, CacheRow, Connection, STATUS_REFUSAL, STATUS_SUCCESS};
-use os_store::ai::embeddings::EmbeddingSource;
+use os_store::ai::embeddings::{self as vectors, EmbeddingSource};
 use os_store::ai::prompt_results::{self as store, PromptCommit, PromptResult};
 use os_store::ai::{answers, requests};
 use os_store::{CrawlFile, OpenMode, StoreError};
 use serde_json::{json, Value};
 
+use super::images::Pictures;
 use super::input::{self, Composed};
 use super::{active_prompts, endpoint_of, model_of, moderation, task_of, PromptModel};
 use super::{PromptNotice, SELECT_PREFIX};
@@ -32,15 +34,18 @@ use crate::cache::{canonical_json, input_hash, CacheKey, CacheKeyInput};
 use crate::catalog::reasoning::CHAT_PROMPT_ANSWER_TOKENS;
 use crate::catalog::{chat_prompt_max_tokens, AnswerTokens};
 use crate::cost::estimate::{
-    confirmation_required, estimate_requests, Calibration, EstimatePath, EstimateTotals,
-    PlannedEntry, PlannedRequest, RequestEstimateInput, RequestTaskEstimate, CALIBRATION_WINDOW,
+    estimate_requests_sized, Calibration, EstimatePath, EstimateTotals, PlannedEntry,
+    PlannedRequest, RequestEstimateInput, RequestTaskEstimate, CALIBRATION_WINDOW,
 };
-use crate::cost::tokens::{char_count, estimate_input_tokens};
+use crate::cost::tokens::char_count;
 use crate::cost::{
     cache_hit_record, detailed_request_record, raw_output_tokens, reservation_for, LogContext,
     OutcomeDetails, PriceBasis, PriceSource, Rates,
 };
-use crate::decisions::exec::{Confirmation, ControlState, RunControl, RunEnd, Selection};
+use crate::decisions::exec::{
+    Confirmation, ControlState, ImageReload, ImageStats, RunControl, RunEnd, Selection,
+};
+use crate::embeddings::run::InputContext;
 use crate::embeddings::{
     embed_texts_gated, gemini::GeminiEmbeddings, openai::OpenAiEmbeddings,
     openai::OpenRouterEmbeddings, EmbeddingProvider, EmbeddingSettings, NoEmbeddingCache,
@@ -82,6 +87,8 @@ pub struct PromptsOutcome {
     pub notices: Vec<PromptNotice>,
     /// Anbieter, die den Schlüssel abgelehnt haben.
     pub rejected: Vec<RunNotice>,
+    /// Bildabrufe (08 AI-026); `None` ohne Prompt mit Bild-Eingabe.
+    pub images: Option<ImageStats>,
 }
 
 /// Warum ein Lauf nicht beginnt.
@@ -150,14 +157,16 @@ impl Price {
 }
 
 /// Ein Prompt mit allem, was für den ganzen Lauf feststeht.
-struct Planned {
-    def: PromptDef,
+pub(super) struct Planned {
+    pub(super) def: PromptDef,
     category: PromptCategory,
     task: &'static str,
-    version: String,
-    fields: FieldSet,
-    model: Result<PromptModel, AiStatus>,
+    pub(super) version: String,
+    pub(super) fields: FieldSet,
+    pub(super) model: Result<PromptModel, AiStatus>,
     price: Option<Price>,
+    /// Was bei Embeddings außer dem Text in den Vektor eingeht (INTEG-180).
+    context: InputContext,
 }
 
 impl Planned {
@@ -170,6 +179,7 @@ impl Planned {
             fields: input::fields(def),
             model: model_of(env, def),
             price: Price::of(env, adapters, def, category),
+            context: InputContext::of(adapters, &def.provider, &def.model),
             def: def.clone(),
         })
     }
@@ -196,6 +206,10 @@ impl Planned {
             }
             _ => 0,
         }
+    }
+
+    pub(super) fn takes_image(&self) -> bool {
+        self.def.takes_image()
     }
 
     fn result(&self, url_id: i64, status: &AiStatus, result: Option<Value>) -> PromptResult {
@@ -289,13 +303,15 @@ struct SharedText {
 enum Item {
     Entry(i64, Composed),
     Bundle(Vec<SharedText>),
+    /// Ein Bild mit allen Prompts, die es brauchen (08 AI-026: je Lauf ein Abruf).
+    Image(i64, Vec<(usize, Composed)>),
 }
 
 /// Zu Sendendes je Anbieter, mit der Position des Prompts.
 type Queues = BTreeMap<String, VecDeque<(usize, Item)>>;
 
 /// Reservierung eines Requests; beim Verwerfen freigegeben.
-struct Hold<'a> {
+pub(super) struct Hold<'a> {
     ledger: &'a dyn BudgetLedger,
     reservation: Option<Reservation>,
 }
@@ -329,22 +345,25 @@ struct Survey {
     /// Einträge, die etwas senden würden oder schon ein Ergebnis im Cache haben.
     open: Vec<i64>,
     decided: Vec<(i64, AiStatus)>,
+    /// Geschätzte Bild-Tokens je Request; leer ohne Bild-Eingabe.
+    image_tokens: Vec<Option<u64>>,
 }
 
 /// Prompts eines KI-Laufs mit Adaptern, Sperren und Begrenzung dieses Laufs.
 pub(crate) struct Session<'a> {
-    env: &'a RunEnv,
-    tools: &'a Tools,
+    pub(super) env: &'a RunEnv,
+    pub(super) tools: &'a Tools,
     path: &'a Path,
     config: &'a CrawlConfig,
     reader: PromptPageReader,
-    prompts: Vec<Planned>,
+    pub(super) prompts: Vec<Planned>,
     needs: PromptNeeds,
     moderation: Option<moderation::Moderation>,
     embedders: Embedders<'a>,
     halts: RefCell<Halts>,
     /// Je Embedding-Prompt die vorhandenen Vektoren nach Text-Hash; beim ersten Zugriff gelesen.
     vectors: RefCell<BTreeMap<usize, store::TextIndex>>,
+    pub(super) pictures: Option<Pictures>,
 }
 
 impl<'a> Session<'a> {
@@ -377,10 +396,19 @@ impl<'a> Session<'a> {
             embedders: Embedders::new(env, &tools.adapters),
             halts: RefCell::default(),
             vectors: RefCell::default(),
+            pictures: None,
         }
     }
 
-    /// Einträge von `ids`, die `selection` wählt.
+    /// Mit den Bildern des Crawls; ohne sie haben Prompts mit Bild-Eingabe keine Einträge.
+    fn with_images(mut self, images: Option<&RunImages>) -> Self {
+        self.pictures = images
+            .filter(|_| self.prompts.iter().any(Planned::takes_image))
+            .map(Pictures::new);
+        self
+    }
+
+    /// Einträge, die `selection` wählt: für `ids` die Prompts über Seiten, für die Bilder des Crawls die mit Bild-Eingabe.
     pub(crate) fn work(
         &self,
         conn: &Connection,
@@ -391,6 +419,9 @@ impl<'a> Session<'a> {
         for id in ids {
             let mut wanted = Vec::new();
             for (i, p) in self.prompts.iter().enumerate() {
+                if p.takes_image() {
+                    continue;
+                }
                 let row = store::get(conn, *id, &p.def.id, &p.version)?;
                 if selection.selects(row.as_ref().map(|r| r.status.as_str())) {
                     wanted.push(i);
@@ -400,6 +431,7 @@ impl<'a> Session<'a> {
                 out.push((*id, wanted));
             }
         }
+        self.image_work(conn, selection, &mut out)?;
         Ok(out)
     }
 
@@ -444,6 +476,10 @@ impl<'a> Session<'a> {
     }
 
     fn consented(&self, p: &Planned) -> bool {
+        self.consented_to(p, p.fields.clone())
+    }
+
+    pub(super) fn consented_to(&self, p: &Planned, fields: FieldSet) -> bool {
         let origin = self
             .tools
             .adapters
@@ -451,24 +487,23 @@ impl<'a> Session<'a> {
             .iter()
             .find(|c| c.id() == p.def.provider)
             .and_then(|c| c.origin());
-        let key = ConsentKey::new(&p.def.provider, p.task, p.fields.clone()).with_origin(origin);
+        let key = ConsentKey::new(&p.def.provider, p.task, fields).with_origin(origin);
         self.env.consent.check(&key).is_granted()
     }
 
     /// Status aller Einträge des Prompts, solange für ihn nichts gesendet werden darf.
-    fn standing(&self, p: &Planned) -> Option<AiStatus> {
+    pub(super) fn standing(&self, p: &Planned) -> Option<AiStatus> {
         if let Err(status) = &p.model {
             return Some(status.clone());
         }
         if p.price.is_none() {
             return Some(AiStatus::SkippedPriceUnknown);
         }
+        // Ein erreichtes Budget steht hier nicht: Cache-Treffer und kostenlose Einträge laufen weiter ([`Session::reserve`]).
         let halts = self.halts.borrow();
         halts
-            .all
-            .as_ref()
-            .or_else(|| halts.tasks.get(p.task))
-            .or_else(|| halts.providers.get(&p.def.provider))
+            .providers
+            .get(&p.def.provider)
             .cloned()
             .or_else(|| (!self.consented(p)).then_some(AiStatus::PendingConsent))
     }
@@ -481,7 +516,7 @@ impl<'a> Session<'a> {
             .or_insert_with(|| status.clone());
     }
 
-    fn reserve<'l>(
+    pub(super) fn reserve<'l>(
         &self,
         ledger: &'l dyn BudgetLedger,
         p: &Planned,
@@ -494,6 +529,13 @@ impl<'a> Session<'a> {
                 reservation_for(price.basis(), input_tokens, p.max_tokens(), 0, false)
             })
             .ok_or(AiStatus::SkippedPriceUnknown)?;
+        // Nach erreichtem Budget bzw. der Sperre laufen nur Einträge mit Reservierung 0 weiter (AI-013, K4-60).
+        if amount.0 > 0 {
+            let halts = self.halts.borrow();
+            if let Some(status) = halts.all.as_ref().or_else(|| halts.tasks.get(p.task)) {
+                return Err(status.clone());
+            }
+        }
         let reservation = ledger
             .reserve(BudgetScope::task(AREA_AI, p.task), amount)
             .map_err(|e| {
@@ -565,15 +607,26 @@ impl<'a> Session<'a> {
         &self,
         block: &[(i64, Vec<usize>)],
     ) -> Result<Vec<(usize, i64, Result<Composed, AiStatus>)>, StoreError> {
-        let ids: Vec<i64> = block.iter().map(|(id, _)| *id).collect();
-        let pages: BTreeMap<i64, _> = (self.reader)(self.path, self.config, &self.needs, &ids)
-            .map_err(StoreError::InvalidInput)?
-            .into_iter()
-            .map(|p| (p.url_id, p))
+        let of_page = |wanted: &[usize]| wanted.iter().any(|i| !self.prompts[*i].takes_image());
+        let ids: Vec<i64> = block
+            .iter()
+            .filter(|(_, wanted)| of_page(wanted))
+            .map(|(id, _)| *id)
             .collect();
+        let pages = if ids.is_empty() {
+            Vec::new()
+        } else {
+            (self.reader)(self.path, self.config, &self.needs, &ids)
+                .map_err(StoreError::InvalidInput)?
+        };
+        let pages: BTreeMap<i64, _> = pages.into_iter().map(|p| (p.url_id, p)).collect();
         let mut out = Vec::new();
         for (id, wanted) in block {
             for &i in wanted {
+                if self.prompts[i].takes_image() {
+                    out.push((i, *id, self.compose_image(&self.prompts[i], *id)));
+                    continue;
+                }
                 let input = match pages.get(id) {
                     Some(page) => input::compose(&self.prompts[i].def, page, &self.tools.redactor),
                     None => Err(AiStatus::SkippedInputUnavailable),
@@ -622,16 +675,26 @@ impl<'a> Session<'a> {
                 };
                 if p.category == PromptCategory::Embeddings {
                     let text = input.text();
-                    let hash = text_hash(&text);
+                    let hash = p.context.hash_of(&text);
                     let known = self.known_vector(conn, i, &hash)?.is_some();
                     if known || !seen[i].insert(hash) {
                         out[i].requests.push(free());
                     } else {
                         texts.entry(i).or_default().push(PlannedEntry {
-                            question_chars: char_count(&text),
+                            question_chars: char_count(&p.context.wrap(&text)),
                             ..PlannedEntry::default()
                         });
                     }
+                    continue;
+                }
+                if p.takes_image() {
+                    // Ob ein Cache-Treffer vorliegt, zeigt sich erst nach dem Abruf (AI-026, „Reihenfolge“).
+                    out[i].image_tokens.push(Some(self.image_tokens(p, id).0));
+                    out[i].requests.push(PlannedRequest {
+                        input_chars: input.chars(),
+                        images: 1,
+                        entries: vec![PlannedEntry::default()],
+                    });
                     continue;
                 }
                 let key = self.cache_key(p, &input);
@@ -679,7 +742,7 @@ impl<'a> Session<'a> {
                 &p.def.model,
                 CALIBRATION_WINDOW,
             )?;
-            out.push(estimate_requests(
+            out.push(estimate_requests_sized(
                 &RequestEstimateInput {
                     task: format!("{SELECT_PREFIX}{}", p.def.id),
                     model: p.def.model.clone(),
@@ -702,6 +765,7 @@ impl<'a> Session<'a> {
                     output_calibration: Calibration::UNCALIBRATED,
                     batch_capable: false,
                 },
+                &survey.image_tokens,
                 &cached,
             ));
         }
@@ -742,8 +806,20 @@ impl<'a> Session<'a> {
         )
     }
 
+    /// Setzt den Status eines Eintrags ohne Request.
+    pub(super) fn decide(
+        &self,
+        run: &Run<'_>,
+        p: &Planned,
+        url_id: i64,
+        status: &AiStatus,
+    ) -> Result<(), StoreError> {
+        let status = status.to_string();
+        store::set_status(run.conn, &p.def.id, &p.version, &[url_id], &status)
+    }
+
     /// Ein Eintrag eines Chat- oder Moderations-Prompts.
-    async fn entry(
+    pub(super) async fn entry(
         &self,
         run: &Run<'_>,
         index: usize,
@@ -751,15 +827,7 @@ impl<'a> Session<'a> {
         input: Composed,
     ) -> Result<(), StoreError> {
         let p = &self.prompts[index];
-        let decide = |status: &AiStatus| {
-            store::set_status(
-                run.conn,
-                &p.def.id,
-                &p.version,
-                &[url_id],
-                &status.to_string(),
-            )
-        };
+        let decide = |status: &AiStatus| self.decide(run, p, url_id, status);
         if let Some(status) = self.standing(p) {
             return decide(&status);
         }
@@ -790,7 +858,7 @@ impl<'a> Session<'a> {
         else {
             return decide(&AiStatus::MissingApiKey);
         };
-        let input_tokens = estimate_input_tokens(input.chars(), 0, 0, 0);
+        let input_tokens = input.tokens();
         let hold = match self.reserve(run.ledger, p, input_tokens) {
             Ok(hold) => hold,
             Err(status) => return decide(&status),
@@ -954,7 +1022,7 @@ impl<'a> Session<'a> {
             dimensions: p.def.dimensions(),
             ..EmbeddingSettings::new(&p.def.model)
         };
-        let sent: Vec<String> = texts.iter().map(|t| t.text.clone()).collect();
+        let sent: Vec<String> = texts.iter().map(|t| p.context.wrap(&t.text)).collect();
         let answer = embed_texts_gated(
             provider.provider(),
             &self.tools.limiter,
@@ -1034,6 +1102,10 @@ impl<'a> Session<'a> {
             for (id, hash, _) in &rows {
                 known.entry(hash.clone()).or_insert((*id, dimensions));
             }
+            let inputs = rows
+                .iter()
+                .map(|(id, hash, _)| (*id, vectors::text_hash(hash).to_string()));
+            commit.inputs = Some((p.def.id.clone(), inputs.collect()));
             commit.vectors = Some((p.source(dimensions), rows));
         }
         if let Err(e) = store::commit(run.conn, &commit) {
@@ -1092,6 +1164,10 @@ impl<'a> Session<'a> {
             &PromptCommit {
                 requests: vec![(row, requests::RequestDetails::default())],
                 vectors,
+                inputs: Some((
+                    p.def.id.clone(),
+                    vec![(url_id, vectors::text_hash(hash).to_string())],
+                )),
                 results: vec![p.result(
                     url_id,
                     &AiStatus::SuccessCached,
@@ -1125,6 +1201,7 @@ impl<'a> Session<'a> {
         }
         let mut queues: Queues = BTreeMap::new();
         let mut texts: BTreeMap<usize, Vec<SharedText>> = BTreeMap::new();
+        let mut images: BTreeMap<i64, Vec<(usize, Composed)>> = BTreeMap::new();
         let inputs = if open.is_empty() {
             Vec::new()
         } else {
@@ -1139,6 +1216,10 @@ impl<'a> Session<'a> {
                     continue;
                 }
             };
+            if p.takes_image() {
+                images.entry(id).or_default().push((i, input));
+                continue;
+            }
             if p.category != PromptCategory::Embeddings {
                 queues
                     .entry(p.def.provider.clone())
@@ -1147,7 +1228,7 @@ impl<'a> Session<'a> {
                 continue;
             }
             let text = input.text();
-            let hash = text_hash(&text);
+            let hash = p.context.hash_of(&text);
             if let Some(known) = self.known_vector(run.conn, i, &hash)? {
                 self.reuse(run, p, id, (&hash, input.redactions), known)?;
                 continue;
@@ -1175,8 +1256,16 @@ impl<'a> Session<'a> {
                 rest = tail;
             }
         }
+        for (id, entries) in images {
+            let first = entries[0].0;
+            queues
+                .entry(self.prompts[first].def.provider.clone())
+                .or_default()
+                .push_back((first, Item::Image(id, entries)));
+        }
         for ((i, status), ids) in decided {
             let p = &self.prompts[i];
+            self.note_skipped(p, &status, &ids);
             store::set_status(run.conn, &p.def.id, &p.version, &ids, &status)?;
         }
         Ok(queues)
@@ -1190,6 +1279,7 @@ impl<'a> Session<'a> {
             let result = match item {
                 Item::Entry(url_id, input) => self.entry(run, index, url_id, input).await,
                 Item::Bundle(texts) => self.bundle(run, index, texts).await,
+                Item::Image(url_id, entries) => self.image(run, url_id, entries).await,
             };
             if let Err(e) = result {
                 run.errors.borrow_mut().push(e.to_string());
@@ -1219,7 +1309,7 @@ impl<'a> Session<'a> {
         &self,
         run: &Run<'_>,
         work: &[(i64, Vec<usize>)],
-        threshold: MicroUsd,
+        required: impl Fn(MicroUsd) -> bool,
     ) -> Result<bool, StoreError> {
         let surveys = self.survey(run.conn, work, run.retry_refusals)?;
         let rows = self.estimates(run.conn, &surveys)?;
@@ -1229,9 +1319,8 @@ impl<'a> Session<'a> {
             .any(|r| r.requests > 0 && r.estimate.runs_unpriced());
         let tasks: Vec<_> = rows.into_iter().map(|r| r.estimate).collect();
         let expected = EstimateTotals::of_tasks(&tasks).expected;
-        let remaining = run.ledger.snapshot().ok().and_then(|s| s.remaining);
-        let wait =
-            unpriced || (requests > 0 && confirmation_required(expected, threshold, remaining));
+        run.expected.set(expected);
+        let wait = unpriced || (requests > 0 && required(expected));
         if !wait {
             return Ok(false);
         }
@@ -1263,12 +1352,17 @@ impl<'a> Session<'a> {
         if work.is_empty() || !self.env.switch.is_on() {
             return Ok(RunEnd::Completed);
         }
-        if let Confirmation::AskAbove(threshold) = confirmation {
-            if self.must_wait(run, &work, threshold)? {
+        if let Some(required) = confirmation.required(run.ledger) {
+            if self.must_wait(run, &work, required)? {
                 return Ok(RunEnd::NeedsConfirmation);
             }
         }
         self.set_all(run.conn, &work, &AiStatus::Pending)?;
+        for p in &self.prompts {
+            if p.category == PromptCategory::Embeddings {
+                vectors::set_suffix(run.conn, &p.source(0).label(), p.context.suffix())?;
+            }
+        }
         for a in &self.tools.adapters.custom {
             // Ein Lesefehler der Zählung darf die Obergrenze ohne Preis nicht aufheben (AI-013).
             a.resume_unpriced(
@@ -1339,10 +1433,6 @@ impl Planned {
     }
 }
 
-fn text_hash(text: &str) -> String {
-    input_hash(&[Input::Text { text: text.into() }])
-}
-
 /// Datei, Budget und Steuerung eines Laufs.
 pub(crate) struct Run<'a> {
     pub conn: &'a Connection,
@@ -1353,6 +1443,8 @@ pub(crate) struct Run<'a> {
     pub retry_refusals: bool,
     pub requests: Cell<u64>,
     pub errors: RefCell<Vec<String>>,
+    /// Erwartete Kosten laut Voranschlag; 0 ohne Voranschlag.
+    pub expected: Cell<MicroUsd>,
 }
 
 impl<'a> Run<'a> {
@@ -1371,6 +1463,7 @@ impl<'a> Run<'a> {
             retry_refusals: selection == Selection::Refusals,
             requests: Cell::new(0),
             errors: RefCell::default(),
+            expected: Cell::new(MicroUsd(0)),
         }
     }
 }
@@ -1401,8 +1494,14 @@ impl RequestGate for Gate<'_> {
     }
 }
 
-fn prepare(job: &PromptsJob) -> Result<super::ActivePrompts, PromptsError> {
-    let active = active_prompts(&job.config, &job.only);
+fn prepare(
+    job: &PromptsJob,
+    images: Option<&RunImages>,
+) -> Result<super::ActivePrompts, PromptsError> {
+    let mut active = active_prompts(&job.config, &job.only);
+    if images.is_none() {
+        active.hold_images(&job.config);
+    }
     if active.prompts.is_empty() {
         return Err(PromptsError::NoPrompts(active.notices));
     }
@@ -1410,12 +1509,21 @@ fn prepare(job: &PromptsJob) -> Result<super::ActivePrompts, PromptsError> {
 }
 
 /// Kostenvoranschlag (AI-012): dieselben Einträge wie der Lauf, ohne Request und ohne Schreibzugriff. Je Prompt eine Zeile mit der
-/// Aufgabe `prompt:<id>`.
+/// Aufgabe `prompt:<id>`. Ohne Bilder: Prompts mit Bild-Eingabe laufen nicht; mit Bildern [`estimate_prompts_with`].
 pub fn estimate_prompts(
     env: &RunEnv,
     job: &PromptsJob,
 ) -> Result<Vec<RequestTaskEstimate>, PromptsError> {
-    let active = prepare(job)?;
+    estimate_prompts_with(env, job, None).map(|(rows, _)| rows)
+}
+
+/// Wie [`estimate_prompts`] mit den Bildern des Crawls; dazu die Zeile „Bilder werden neu geladen“ (AI-012).
+pub fn estimate_prompts_with(
+    env: &RunEnv,
+    job: &PromptsJob,
+    images: Option<&RunImages>,
+) -> Result<(Vec<RequestTaskEstimate>, Option<ImageReload>), PromptsError> {
+    let active = prepare(job, images)?;
     let file = CrawlFile::open(&job.crawl_path, OpenMode::ReadOnly)?;
     let occupancy = file.occupancy(&*env.clock)?;
     if occupancy.foreign_led(std::process::id()) {
@@ -1436,18 +1544,33 @@ pub fn estimate_prompts(
         &job.config,
         job.pages.clone(),
         &active.prompts,
-    );
+    )
+    .with_images(images);
     let work = session.work(conn, &store::page_ids(conn)?, job.selection)?;
     let surveys = session.survey(conn, &work, job.selection == Selection::Refusals)?;
-    Ok(session.estimates(conn, &surveys)?)
+    let open = session.prompts.iter().zip(&surveys);
+    let open: Vec<_> = open.map(|(p, s)| (p, s.open.as_slice())).collect();
+    let reload = session.reload(&open);
+    Ok((session.estimates(conn, &surveys)?, reload))
 }
 
 /// Führt einen Lauf aus. Die Zukunft ist nicht `Send` (SQLite-Verbindung); siehe [`run_prompts_blocking`].
+///
+/// Ohne Bilder: Prompts mit Bild-Eingabe laufen nicht und werden gemeldet. Mit Bildern: [`run_prompts_with`].
 pub async fn run_prompts(env: &RunEnv, job: &PromptsJob) -> Result<PromptsOutcome, PromptsError> {
-    let active = prepare(job)?;
+    run_prompts_with(env, job, None).await
+}
+
+/// Wie [`run_prompts`] mit den Bildern des Crawls und ihrem Lader (08 AI-026).
+pub async fn run_prompts_with(
+    env: &RunEnv,
+    job: &PromptsJob,
+    images: Option<&RunImages>,
+) -> Result<PromptsOutcome, PromptsError> {
+    let active = prepare(job, images)?;
     // Besitz vor jedem Schreibzugriff (AI-020): unterbrochen oder fremd geführt lehnt ab, ohne die Datei zu ändern.
     let owner = RunOwner::start(&job.crawl_path, env.owner_kind, env.clock.clone())?;
-    let result = run_owned(env, job, active).await;
+    let result = run_owned(env, job, active, images).await;
     let finished = owner.finish();
     let outcome = result?;
     finished?;
@@ -1458,6 +1581,7 @@ async fn run_owned(
     env: &RunEnv,
     job: &PromptsJob,
     active: super::ActivePrompts,
+    images: Option<&RunImages>,
 ) -> Result<PromptsOutcome, PromptsError> {
     let file = CrawlFile::open(&job.crawl_path, OpenMode::ReadWrite)?;
     let conn = file.conn();
@@ -1474,7 +1598,8 @@ async fn run_owned(
         &job.config,
         job.pages.clone(),
         &active.prompts,
-    );
+    )
+    .with_images(images);
     let work = session.work(conn, &store::page_ids(conn)?, job.selection)?;
     let mut outcome = PromptsOutcome {
         run_id: None,
@@ -1484,6 +1609,7 @@ async fn run_owned(
         commit_errors: Vec::new(),
         notices: active.notices,
         rejected: Vec::new(),
+        images: None,
     };
     if !work.is_empty() {
         let ledger = job::shared_ledger(&job.crawl_path, conn, &job.config.ai.budget)?;
@@ -1499,6 +1625,11 @@ async fn run_owned(
         outcome.run_id = Some(run_id);
         outcome.requests = run.requests.get();
         outcome.commit_errors = run.errors.take();
+        // Neue Vektoren der Embedding-Quelle machen die gespeicherte Analyse alt (INTEG-180).
+        let source = job.config.embeddings.prompt_id();
+        if job.config.embeddings.enabled && session.prompts.iter().any(|p| p.def.id == source) {
+            vectors::mark_analysis_stale(conn)?;
+        }
     }
     for p in &session.prompts {
         outcome.statuses.insert(
@@ -1507,6 +1638,7 @@ async fn run_owned(
         );
     }
     outcome.rejected = rejections(&tools.adapters);
+    outcome.images = session.pictures.as_ref().map(Pictures::stats);
     Ok(outcome)
 }
 
@@ -1523,7 +1655,11 @@ pub(crate) fn rejections(adapters: &AdapterSet) -> Vec<RunNotice> {
 }
 
 /// Wie [`run_prompts`] auf einem eigenen Thread mit eigener Laufzeit; blockiert bis zum Ende. Aufruf aus `spawn_blocking`.
-pub fn run_prompts_blocking(env: RunEnv, job: PromptsJob) -> Result<PromptsOutcome, PromptsError> {
+pub fn run_prompts_blocking(
+    env: RunEnv,
+    job: PromptsJob,
+    images: Option<RunImages>,
+) -> Result<PromptsOutcome, PromptsError> {
     let failed = |e: String| PromptsError::Job(JobError::Store(e));
     std::thread::Builder::new()
         .name("os-ai-prompts".into())
@@ -1532,7 +1668,7 @@ pub fn run_prompts_blocking(env: RunEnv, job: PromptsJob) -> Result<PromptsOutco
                 .enable_all()
                 .build()
                 .map_err(|e| failed(e.to_string()))?
-                .block_on(run_prompts(&env, &job))
+                .block_on(run_prompts_with(&env, &job, images.as_ref()))
         })
         .map_err(|e| failed(e.to_string()))?
         .join()

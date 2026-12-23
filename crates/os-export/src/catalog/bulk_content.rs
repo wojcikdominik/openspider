@@ -49,7 +49,10 @@ const ENTRIES: &[TableEntry] = &[
                 key: "embeddings.enabled",
                 what: "embeddings",
             },
-            ReportRequirement::CrawlAnalysis,
+            ReportRequirement::Filter {
+                tab: "Content",
+                filter: os_analyze::tabs::content::SIMILAR_FILTER,
+            },
         ],
         owner: "M4-E01",
         run: semantic_pairs,
@@ -65,7 +68,10 @@ const ENTRIES: &[TableEntry] = &[
                 key: "embeddings.enabled",
                 what: "embeddings",
             },
-            ReportRequirement::CrawlAnalysis,
+            ReportRequirement::Filter {
+                tab: "Content",
+                filter: os_analyze::tabs::content::LOW_RELEVANCE_FILTER,
+            },
         ],
         owner: "M4-E01",
         run: low_relevance,
@@ -218,7 +224,8 @@ fn semantic_rows(
         return Ok(0);
     }
     let mut stmt = crate::links_export::sql(job.file.conn().prepare(sql))?;
-    let mut rows = crate::links_export::sql(stmt.query([job.cfg.embeddings.prompt_id()]))?;
+    let prompt = os_analyze::semantic::result_prompt(job.file, job.cfg)?;
+    let mut rows = crate::links_export::sql(stmt.query([prompt]))?;
     let mut count = 0;
     while let Some(row) = crate::links_export::sql(rows.next())? {
         let mut values = Vec::with_capacity(kinds.len());

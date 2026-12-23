@@ -15,7 +15,7 @@ import { eventBus } from "../../ipc/events";
 import { toCmdError } from "../../ipc/errors";
 import { op } from "../../ipc/op";
 import type { ViewSpec } from "../../ipc/gen/ViewSpec";
-import { useColumns, exportColumns } from "../../state/columns";
+import { columnsForFilter, exportColumns, storedColumns, useColumns } from "../../state/columns";
 import { usePrefs } from "../../state/prefs";
 import { useSession } from "../../state/session";
 import { cycleSort, defaultQuery, useTabs } from "../../state/tabs";
@@ -79,6 +79,7 @@ function RegularUpperTable() {
   const crawlId = useSession(s => s.crawl?.crawlId);
   const columnState = useColumns();
   const columns = columnState.byTab[tabs.active] ?? [];
+  const shownColumns = columnsForFilter(tabs.active, query.filter, columnState.metadata[tabs.active] ?? [], columns);
   const segments = useSegments();
   const segmentKey = `${JSON.stringify(segments.filter)}:${segments.revision}`;
   const [advanced, setAdvanced] = useState(false);
@@ -258,7 +259,7 @@ function RegularUpperTable() {
   // OUT-006/UI-015: every table export goes through the shared export dialog (format choice, suggested name, status);
   // the same snapshot backs the toolbar button, the large export button and Mod+E (A01-14).
   // fix-sel: hidden rows (old content after a begin) are not exported either.
-  const exportView = source && !hidden ? { kind: "view" as const, tab: tabs.active, filter: query.filter, viewId: source.viewId, version: source.version, columns: exportColumns(columns) } : null;
+  const exportView = source && !hidden ? { kind: "view" as const, tab: tabs.active, filter: query.filter, viewId: source.viewId, version: source.version, columns: exportColumns(shownColumns) } : null;
   const exportKey = JSON.stringify(exportView);
   useEffect(() => exportView ? registerExportContext("view", exportView) : undefined, [exportKey]);
   const openExport = (spec?: ViewSpec) => {
@@ -310,7 +311,7 @@ function RegularUpperTable() {
     { id: "columns-configure", label: t("u20-columns-title"), onAction: () => setConfigurator(true) },
     { id: "columns-reset-all", label: t("u20-columns-reset-all"), onAction: () => setResetAll(true) },
   ] : [
-    { id: "copy-rows", label: t("u10-copy-rows"), onAction: () => copy(exportColumns(columns)) },
+    { id: "copy-rows", label: t("u10-copy-rows"), onAction: () => copy(exportColumns(shownColumns)) },
     { id: "copy-url", label: t("u10-copy-url"), onAction: () => copy(["Address"]) },
     { id: "copy-cell", label: t("u10-copy-cell"), onAction: () => copy([context?.column ?? "Address"], true) },
     { id: "copy-column", label: t("u10-copy-column"), onAction: () => copy([context?.column ?? "Address"]) },
@@ -408,12 +409,12 @@ function RegularUpperTable() {
         {/* While hidden, the table shows the state without a crawl; the grid stays mounted (columns, scroll) but out of reach. */}
         {hidden && <EmptyState state={{ code: "NO_DATA_YET" }} />}
         <div hidden={hidden} style={hidden ? undefined : { display: "contents" }}>
-        <DataGrid source={source} columns={columns.map(c => ({ ...c, sort: query.sort.find(s => s.column === c.key)?.dir }))}
+        <DataGrid source={source} columns={shownColumns.map(c => ({ ...c, sort: query.sort.find(s => s.column === c.key)?.dir }))}
           selection={controller.selection} onSelectionChange={hidden ? ignoreSelection : controller.setSelection}
           cellColors={cellColors} cellHint={cellHint}
           onSortChange={sort => tabs.query({ sort })} onSortGesture={(column, extend) => tabs.query({ sort: cycleSort(query.sort, column, extend) })}
           headerTitle={column => { const index = query.sort.findIndex(s => s.column === column); const title = columnLabel(t, column); return index < 0 ? title : `${title} ${query.sort[index].dir === "asc" ? "↑" : "↓"}${query.sort.length > 1 ? index + 1 : ""}`; }}
-          onColumnsChange={next => void columnState.change(tabs.active, next).catch(fail)}
+          onColumnsChange={next => void columnState.change(tabs.active, storedColumns(columns, shownColumns, next)).catch(fail)}
           onContextMenu={hidden ? ignoreContext : showContext} onActivate={() => undefined} onError={fail} controller={setGrid}
           confirmLargeCopy={confirmLargeCopy} onExportSelection={() => openExport()}
           rowHeight={SIZES.rowHeight[appearance.density]} locale={locale} ariaLabel={t("u10-table")}

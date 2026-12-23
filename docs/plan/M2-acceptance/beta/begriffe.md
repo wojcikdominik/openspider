@@ -752,3 +752,4 @@ URLs – nicht einzeln gelistet). **(d)** Wörter, die im Deutschen gleich laute
 | `rel="next" 1` | (b) | etabliertes Kürzel bzw. wörtlicher Protokoll-/Direktivenbegriff |
 | `rel="prev"` | (b) | etabliertes Kürzel bzw. wörtlicher Protokoll-/Direktivenbegriff |
 | `rel="prev" 1` | (b) | etabliertes Kürzel bzw. wörtlicher Protokoll-/Direktivenbegriff |
+| `Cluster` | (d) | im Deutschen gleichlautend und gebräuchlich (Cluster-Diagramm, 04 INTEG-186) |

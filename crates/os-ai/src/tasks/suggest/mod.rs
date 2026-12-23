@@ -1,6 +1,8 @@
 //! Optimierungsvorschläge (08 Abschnitt D; M4-V01, Release 1.1: AI-070, AI-071, AI-072, AI-075, AI-076).
 //!
-//! * [`element`]: Elemente (Title, Meta Description; H1 und Alt-Text folgen mit M4-V02).
+//! * [`element`]: Elemente (Title, Meta Description, H1, Alt-Text).
+//! * [`h1`], [`alt`]: eigene Regeln der H1- und Alt-Text-Vorschläge (AI-074, AI-073; M4-V02).
+//! * [`recrawl`]: Umsetzungskontrolle gegen einen früheren Crawl (AI-078).
 //! * [`limits`]: Grenzwerte aus den Preferences, Optionen (Kandidatenzahl, Reparaturrunden, Regeln).
 //! * [`validate`]: lokale Prüfung (AI-075, Regeln 1–6), Pixelbreite über die Funktion aus UI-038 ([`PixelMeter`]).
 //! * [`dedupe`]: Dublettenprüfung in zwei Stufen (AI-071).
@@ -13,12 +15,15 @@
 //!
 //! Alles steht hinter dem Schalter „KI (Vorschau)“: Ohne ihn sendet [`run::Engine::run`] nichts
 //! ([`run::RunError::PreviewOff`]); den Schalter prüft außerdem `guard::execute` vor jedem Request.
+pub mod alt;
 pub mod dedupe;
 pub mod element;
 pub mod estimate;
+pub mod h1;
 pub mod lang;
 pub mod limits;
 pub mod prompt;
+pub mod recrawl;
 pub mod review;
 pub mod run;
 pub mod style;

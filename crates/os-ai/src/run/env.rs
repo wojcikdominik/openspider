@@ -289,6 +289,18 @@ impl PriceLookup for TablePrices {
             .get(&PriceKey::new(provider, model, endpoint))
             .and_then(|e| e.rates(None).ok())
     }
+
+    fn image_tokens(
+        &self,
+        provider: &str,
+        model: &str,
+        endpoint: &str,
+    ) -> Option<crate::catalog::ImageTokens> {
+        let endpoint = Endpoint::parse(endpoint)?;
+        self.0
+            .get(&PriceKey::new(provider, model, endpoint))
+            .and_then(|e| e.image_tokens.clone())
+    }
 }
 
 /// Gilt die Basis-URL eines Anbieters aus den Einstellungen? Feste Anbieter nur in Test- und Debug-Builds: Ihr Schlüssel

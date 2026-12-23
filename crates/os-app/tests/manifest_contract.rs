@@ -121,6 +121,12 @@ const CATALOG_4_4: &[&str] = &[
     "viz.words",
     "viz.exportCsv",
     "viz.focusInMain",
+    // M4-E02 (UI-101, INTEG-186)
+    "viz.clusterInfo",
+    "viz.cluster",
+    "viz.clusterResult",
+    "viz.clusterLinks",
+    "viz.clusterCsv",
     "mcp.status",
     "mcp.start",
     "mcp.stop",
@@ -262,6 +268,9 @@ const CATALOG_M4: &[&str] = &[
     "ai.suggestCheck",
     "ai.suggestRecheck",
     "ai.suggestFocusImport",
+    // M4-V02 (additiv): „Bild anzeigen“ (AI-026), Umsetzungskontrolle (AI-078).
+    "ai.suggestImage",
+    "ai.suggestImplementation",
     // M4-D02b (additiv): Zustand der KI-Läufe (Stoppen, Kostenbestätigung, Rate-Limit-Hinweis).
     "ai.runStatus",
     // M4-E01: Sätze (INTEG-188) und Suche (INTEG-185).
@@ -347,6 +356,7 @@ const LONG_RUNNING: &[&str] = &[
     "export.issues",
     "export.sidebar",
     "viz.exportCsv",
+    "viz.cluster",
     // Plan M4 3.3 (M4-F02): KI-Läufe
     "ai.accountsTest",
     "ai.decisionsRun",

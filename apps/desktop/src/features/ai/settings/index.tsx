@@ -8,6 +8,7 @@ import { EmbeddingsSettings } from "../semantic/EmbeddingsSettings";
 import { AiSettingsSection } from "./AiSettingsSection";
 import { AI_019_ENABLED } from "./api";
 import { BudgetSetting, PolicySetting } from "./PolicyBudget";
+import { ExternalImagesSetting } from "./ExternalImages";
 import { StoreInputsSetting } from "./StoreInputs";
 import { SuggestionOptions } from "./SuggestionOptions";
 import { TaskTable } from "./TaskTable";
@@ -30,6 +31,7 @@ function AiConfig() {
       {AI_019_ENABLED && <PolicySetting />}
       <BudgetSetting />
       <StoreInputsSetting />
+      <ExternalImagesSetting />
       <SuggestionOptions />
       {/* M4-E01 (additiv, E3): Embeddings (04 INTEG-180 bis INTEG-184). */}
       <EmbeddingsSettings />

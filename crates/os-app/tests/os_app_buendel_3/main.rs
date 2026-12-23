@@ -8,6 +8,9 @@ mod buendel_waechter;
 #[path = "../acceptance_d06_commands.rs"]
 pub mod acceptance_d06_commands;
 
+#[path = "../acceptance_e_send.rs"]
+pub mod acceptance_e_send;
+
 #[path = "../acceptance_ev06_cloud_crawl.rs"]
 pub mod acceptance_ev06_cloud_crawl;
 
@@ -22,6 +25,9 @@ pub mod acceptance_v01_e2e_fixture;
 
 #[path = "../acceptance_v01c.rs"]
 pub mod acceptance_v01c;
+
+#[path = "../acceptance_whatsnew_independent.rs"]
+pub mod acceptance_whatsnew_independent;
 
 #[path = "../ai_accounts_gemini.rs"]
 pub mod ai_accounts_gemini;
@@ -133,6 +139,9 @@ pub mod update_network;
 
 #[path = "../update_stubs.rs"]
 pub mod update_stubs;
+
+#[path = "../viz_cluster.rs"]
+pub mod viz_cluster;
 
 #[path = "../whatsnew.rs"]
 pub mod whatsnew;

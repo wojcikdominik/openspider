@@ -249,6 +249,11 @@ pub fn column_sources() -> Vec<(&'static str, Box<dyn ColumnSource>)> {
     // (AI-036, AI-121).
     add("AI Decisions", ai_decisions::column_source());
     add("Internal", internal::ai_column_source());
+    // M4-BILD (AI-039, AI-056): Bildfragen stehen an der Bild-URL im Tab „Images“.
+    add("Images", ai_decisions::image_column_source());
+    // M4-P02 (INTEG-174): Ergebnisspalten und Filter der eigenen Prompts.
+    add("AI", ai::column_source());
+    add("Internal", ai::internal_column_source());
     add("PageSpeed", pagespeed::column_source());
     add("Mobile", mobile::column_source());
     #[cfg(feature = "testing")]
@@ -1233,6 +1238,9 @@ pub fn configured_for_file(cfg: &os_model::CrawlConfig, file: &os_store::CrawlFi
 }
 fn configure(cfg: &os_model::CrawlConfig, file: Option<&os_store::CrawlFile>) -> Vec<TabDef> {
     let mut tabs = configure_sources(cfg, file, column_sources());
+    if let Some(tab) = tabs.iter_mut().find(|t| t.id == ai::ID) {
+        tab.population = ai::population(cfg);
+    }
     // 05 UI-145 (Nachtrag 11.12.2026, Ergänzung): die Form der KI-Grundmenge nach `links_target` der geöffneten Datei.
     if let Some(file) = file {
         if let Some(tab) = tabs.iter_mut().find(|t| t.id == ai_decisions::ID) {
@@ -1286,14 +1294,10 @@ fn configure_sources(
 mod k4_106_placeholders {
     use super::*;
 
-    /// In Release 1.1 nicht angebotene KI-Platzhalter (05 UI-004, Nachtrag K4-106): `(Tab, None)` = ganzer Tab,
+    /// Nicht angebotene KI-Platzhalter (05 UI-004, Nachtrag K4-106): `(Tab, None)` = ganzer Tab,
     /// `(Tab, Some(Filter))` = einzelner Filter. Baut ein Paket einen davon, wird der Wächter rot und der Eintrag
     /// fällt hier weg.
-    const HIDDEN: [(&str, Option<&str>); 12] = [
-        ("AI", None),
-        // K4-106-N2: Element-Filter ohne Funktion in 1.1 (`suggest-h1`, `suggest-alt`).
-        ("AI Suggestions", Some("H1")),
-        ("AI Suggestions", Some("Alt Text")),
+    const HIDDEN: [(&str, Option<&str>); 9] = [
         ("AI Search", Some("Blocked For AI Search Bots")),
         ("AI Search", Some("Blocked For AI User Fetchers")),
         ("AI Search", Some("Blocked For AI Training Only")),
@@ -1370,13 +1374,13 @@ mod k4_106_placeholders {
                 "{t} {f:?} ist kein Platzhalter mehr: wieder anbieten"
             );
         }
-        // Drei KI-Tabs in 1.1; die übrigen Tabs unverändert gegenüber dem Register.
+        // Vier KI-Tabs, „AI“ seit 1.2 (INTEG-174); die übrigen Tabs unverändert gegenüber dem Register.
         let ai: Vec<&str> = all()
             .iter()
             .filter(|t| crate::compare::is_ai_task_tab(t.id))
             .map(|t| t.id)
             .collect();
-        assert_eq!(ai, ["AI Decisions", "AI Suggestions", "AI Search"]);
+        assert_eq!(ai, ["AI", "AI Decisions", "AI Suggestions", "AI Search"]);
         let plain = |tabs: Vec<TabDef>| -> Vec<(&'static str, Vec<&'static str>)> {
             tabs.into_iter()
                 .filter(|t| !crate::compare::is_ai_task_tab(t.id))

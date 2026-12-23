@@ -1,7 +1,7 @@
 // Auswahl des Embedding-Satzes (INTEG-188): Der Kern rechnet mit den Vektoren des gewählten Satzes neu, ohne Anfrage.
 import { useId } from "react";
 import { useT } from "../../../i18n";
-import { semanticApi, setKey, type SemanticStatus } from "./api";
+import { semanticApi, setKey, setLabel, type SemanticStatus } from "./api";
 
 export function SetSelect({ status, disabled, onDone }: { status: SemanticStatus; disabled: boolean; onDone: (error: unknown) => void }) {
   const t = useT();
@@ -14,7 +14,7 @@ export function SetSelect({ status, disabled, onDone }: { status: SemanticStatus
       if (next) void semanticApi.select(next).then(() => onDone(null), onDone);
     }}>
       {!selected && <option value="">{t("semantic-set-none")}</option>}
-      {status.sets.map((s) => <option key={setKey(s)} value={setKey(s)}>{t("semantic-set-option", { provider: s.provider, model: s.model, dimensions: s.dimensions, vectors: s.vectors })}</option>)}
+      {status.sets.map((s) => <option key={setKey(s)} value={setKey(s)}>{setLabel(s, t)}</option>)}
     </select>
   </label>;
 }

@@ -81,6 +81,51 @@ impl From<CatalogCapabilities> for Capabilities {
     }
 }
 
+/// Bild-Tokens ohne belegten Wert des Modells (AI-010, Nachtrag 22.12.2026; K4-112): vorsichtiger Wert je Bild.
+pub const DEFAULT_IMAGE_TOKENS: u64 = 5_000;
+/// Angenommene Maße eines Bildes, dessen Größe der Crawl nicht kennt (AI-012, Nachtrag 22.12.2026).
+pub const UNKNOWN_IMAGE_DIMENSIONS: (u32, u32) = (1_024, 1_024);
+
+/// Bild-Token-Schätzwert (AI-010, Nachtrag 22.12.2026): Raster je Bildgröße; eine Zahl steht für einen vom Anbieter
+/// dokumentierten festen Wert je Bild (Gemini, `media_resolution`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ImageTokens {
+    Fixed(u64),
+    Grid(ImageTokenGrid),
+}
+
+/// Raster: ⌈⌈Breite / `patch_px`⌉ × ⌈Höhe / `patch_px`⌉ × `factor`⌉ nach Verkleinerung auf `max_edge_px`, höchstens
+/// `max_tokens`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageTokenGrid {
+    pub patch_px: u32,
+    pub factor: Number,
+    pub max_edge_px: u32,
+    pub max_tokens: u64,
+    pub source_url: String,
+    pub verified_at: String,
+}
+
+impl ImageTokens {
+    /// Tokens eines Bildes mit den Maßen `(Breite, Höhe)`; `None` bei unbrauchbarem Raster.
+    pub fn tokens(&self, (width, height): (u32, u32)) -> Option<u64> {
+        let g = match self {
+            Self::Fixed(n) => return Some(*n),
+            Self::Grid(g) => g,
+        };
+        if g.patch_px == 0 {
+            return None;
+        }
+        let factor = fraction_to_ppm(&g.factor.to_string())?;
+        let (w, h) = crate::decisions::input::resized_dimensions(width, height, g.max_edge_px);
+        let patches = u128::from(w.div_ceil(g.patch_px)) * u128::from(h.div_ceil(g.patch_px));
+        let tokens = (patches * u128::from(factor)).div_ceil(u128::from(PPM));
+        Some(u64::try_from(tokens).unwrap_or(u64::MAX).min(g.max_tokens))
+    }
+}
+
 /// Ein Eintrag der Preistabelle. Preise in USD je 1 Mio. Tokens, Gebühren in USD, Anteile als Bruch (0.5 = 50 %).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -106,7 +151,7 @@ pub struct PriceEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_image: Option<Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image_tokens: Option<u64>,
+    pub image_tokens: Option<ImageTokens>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_from: Option<String>,
     pub source_url: String,
@@ -199,7 +244,12 @@ impl PriceEntry {
             regional_uplift_ppm,
             per_request_pico: fee("per_request", self.per_request.as_ref())?,
             per_image_pico: fee("per_image", self.per_image.as_ref())?,
-            image_token_estimate: self.image_tokens.unwrap_or(0),
+            image_token_estimate: match &self.image_tokens {
+                None => DEFAULT_IMAGE_TOKENS,
+                Some(t) => t
+                    .tokens(UNKNOWN_IMAGE_DIMENSIONS)
+                    .ok_or_else(|| bad("image_tokens"))?,
+            },
             source: PriceSource::Table,
         })
     }
@@ -462,6 +512,11 @@ impl PriceCatalog {
     /// „Preise zurücksetzen“: entfernt alle Überschreibungen.
     pub fn reset_overrides(&mut self) {
         self.overrides.clear();
+    }
+
+    /// Belegter Bild-Token-Schätzwert eines Modells aus der Tabelle (AI-010, Nachtrag 22.12.2026).
+    pub fn image_tokens(&self, key: &PriceKey) -> Option<&ImageTokens> {
+        self.table.get(key).and_then(|e| e.image_tokens.as_ref())
     }
 
     /// Preis für (Anbieter, Modell, Endpunkt) und Region; `None` = „Preis unbekannt“.

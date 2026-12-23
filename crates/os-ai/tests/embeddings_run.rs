@@ -11,8 +11,8 @@ use custom::{base, endpoint, keys, Names};
 use os_ai::catalog::{AvailableModel, TaskSettings, TaskType};
 use os_ai::decisions::exec::{RunControl, RunEnd, Selection};
 use os_ai::embeddings::run::{
-    embed_query, estimate_embeddings, run_embeddings, sent_fields, EmbeddingJob, EmbeddingJobError,
-    EmbeddingOutcome, QueryError,
+    address_changed, embed_query, estimate_embeddings, run_embeddings, sent_fields, EmbeddingJob,
+    EmbeddingJobError, EmbeddingOutcome, QueryError,
 };
 use os_ai::policy::{ConsentBook, ConsentGate, ConsentKey, RedactionSettings};
 use os_ai::provider::Capabilities;
@@ -77,6 +77,7 @@ impl Site {
                     .map(|id| (*id, texts.get(id).cloned().flatten()))
                     .collect())
             }),
+            pages: None,
             confirmation: JobConfirmation::Unconfirmed,
             selection,
         }
@@ -365,6 +366,30 @@ async fn costs_above_the_threshold_wait_and_the_budget_stops_the_run() {
     let stopped = run_embeddings(&env, &job, RunControl::new()).await.unwrap();
     assert_eq!((stopped.requests, mock.posts(PATH).len()), (0, 0));
     assert_eq!(site.status(1), "Budget exceeded");
+}
+
+// spec: AI-012
+// Nach dem Crawl gilt die Schwelle für dessen Summe: Was Fragen und Prompts schon kosten, zählt mit.
+#[tokio::test]
+async fn in_a_crawl_the_threshold_counts_the_earlier_parts() {
+    let mock = Mock::start().await;
+    let site = Site::new(&["Ein Text mit mehr als einem Token."]);
+    let env = RunEnv {
+        threshold: MicroUsd(1_000_000),
+        ..embed_env(&mock)
+    };
+    let run = |earlier| {
+        let mut job = site.job(Selection::Open);
+        let earlier = MicroUsd(earlier);
+        job.confirmation = JobConfirmation::UnconfirmedInCrawl { earlier };
+        let env = &env;
+        async move { run_embeddings(env, &job, RunControl::new()).await.unwrap() }
+    };
+    assert_eq!(run(1_000_000).await.end, RunEnd::NeedsConfirmation);
+    assert_eq!(site.status(1), "Pending (confirmation)");
+    assert_eq!(mock.posts(PATH).len(), 0);
+    assert_eq!(run(0).await.end, RunEnd::Completed);
+    assert_eq!(mock.posts(PATH).len(), 1);
 }
 
 // spec: AI-012
@@ -714,4 +739,106 @@ async fn gemini_embedding_2_gets_the_task_as_a_prefix() {
     let expected = store::expected_inputs(file.conn(), &source).unwrap();
     assert_eq!(store::input_hashes(file.conn(), &source).unwrap(), expected);
     assert!(expected[&1].contains('+'));
+}
+
+// spec: INTEG-180, INTEG-185
+// Neue Adresse, Lauf ohne Einwilligung, danach Einwilligung: Die alten Vektoren bleiben veraltet, die Suche sendet nichts. Zurück an
+// der alten Adresse gelten sie wieder, ohne eine Anfrage.
+#[tokio::test]
+async fn a_run_without_consent_does_not_hide_the_new_address() {
+    let mock = Mock::start().await;
+    let mut site = Site::new(&["Eins", "Zwei"]);
+    let env = |host: &str| {
+        let e = endpoint(
+            "test",
+            &base(&mock, host),
+            vec![custom::embedding_model("embed-only")],
+        );
+        custom::env(&mock, &[], &[e], &keys(), Names::mock())
+    };
+    let mut choose = |host: &str| with_choice(env(host), &mut site, "custom:test", "embed-only");
+    let first = choose("a.compat.mock.test");
+    let moved = choose("b.compat.mock.test");
+    assert_eq!(site.run(&first).await.vectors, 2);
+    let refused = RunEnv {
+        consent: ConsentGate::dialog(ConsentBook::new()),
+        ..moved.clone()
+    };
+    assert_eq!(site.run(&refused).await.requests, 0);
+    assert_eq!(site.status(1), "Pending (consent)");
+    let file = site.file();
+    let source = store::selected(file.conn(), "custom:test/embed-only")
+        .unwrap()
+        .unwrap();
+    let error = embed_query(&moved, &site.path, &site.cfg, &source, "Frage", true).await;
+    assert_eq!(error, Err(QueryError::Outdated));
+    assert!(address_changed(&moved, &site.path, &source).unwrap());
+    assert_eq!(mock.posts(COMPAT).len(), 1);
+
+    let back = site.run(&first).await;
+    assert_eq!((back.requests, back.vectors), (0, 0));
+    assert!(!address_changed(&first, &site.path, &source).unwrap());
+    let found = embed_query(&first, &site.path, &site.cfg, &source, "Frage", true).await;
+    assert!(found.is_ok(), "{found:?}");
+}
+
+/// Auftrag, dessen Textleser beim ersten Aufruf (Vorbereiten) antwortet und danach `failures`-mal scheitert.
+fn unreadable(site: &Site, failures: usize) -> EmbeddingJob {
+    let job = site.job(Selection::Open);
+    let (read, calls) = (job.texts.clone(), std::sync::atomic::AtomicUsize::new(0));
+    EmbeddingJob {
+        texts: Arc::new(move |path, cfg, ids| {
+            match calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                n if n >= 1 && n <= failures => Err("database is locked".into()),
+                _ => read(path, cfg, ids),
+            }
+        }),
+        ..job
+    }
+}
+
+// spec: INTEG-180, AI-020
+// Direkt nach dem Crawl kann die Datei kurz gesperrt sein: Der Lauf liest die Texte erneut. Bleibt sie gesperrt oder ändert sich ein
+// Text im Lauf, nennt das Ergebnis den Grund und die Seiten bleiben offen.
+#[tokio::test]
+async fn a_bundle_that_cannot_be_read_is_retried_and_never_lost_silently() {
+    let mock = Mock::start().await;
+    let env = embed_env(&mock);
+    let site = Site::new(&["Eins", "Zwei"]);
+    let run = run_embeddings(&env, &unreadable(&site, 1), RunControl::new())
+        .await
+        .unwrap();
+    assert_eq!((run.requests, run.vectors), (1, 2));
+    assert!(run.commit_errors.is_empty(), "{:?}", run.commit_errors);
+
+    let site = Site::new(&["Drei", "Vier"]);
+    let run = run_embeddings(&env, &unreadable(&site, usize::MAX), RunControl::new())
+        .await
+        .unwrap();
+    assert_eq!((run.requests, run.vectors), (0, 0));
+    assert_eq!(run.commit_errors.len(), 1);
+    assert!(run.commit_errors[0].contains("database is locked"));
+    assert_eq!(site.status(1), "Pending");
+    assert_eq!(site.run(&env).await.vectors, 2);
+
+    let site = Site::new(&["Fünf"]);
+    let job = site.job(Selection::Open);
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let job = EmbeddingJob {
+        texts: Arc::new(move |_, _, ids| {
+            let n = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(ids
+                .iter()
+                .map(|id| (*id, Some(format!("Text {n}"))))
+                .collect())
+        }),
+        ..job
+    };
+    let run = run_embeddings(&env, &job, RunControl::new()).await.unwrap();
+    assert_eq!(run.requests, 0);
+    assert!(
+        run.commit_errors[0].contains("geändert"),
+        "{:?}",
+        run.commit_errors
+    );
 }

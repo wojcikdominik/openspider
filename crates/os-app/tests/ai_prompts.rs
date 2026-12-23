@@ -43,12 +43,16 @@ struct Bench {
 
 impl Bench {
     async fn new(threshold: u64) -> Self {
+        Self::with(cfg(), threshold).await
+    }
+
+    async fn with(cfg: CrawlConfig, threshold: u64) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mock = Mock::start().await;
         let fx = os_engine::testing::crawl_fixture_with(
             "integ-ai/site",
             "/",
-            cfg(),
+            cfg,
             os_engine::testing::test_deps(),
         )
         .await;
@@ -234,4 +238,187 @@ async fn prompts_run_during_the_crawl() {
         os_store::ai::prompt_results::status_counts(fx.file.conn(), "preis", &version).unwrap();
     let want = [("Skipped (empty input)", 3), ("Success", 2)];
     assert_eq!(counts, want.map(|(s, n)| (s.to_string(), n)).into());
+}
+
+// spec: INTEG-161
+// spec: AI-012
+// (15) Ein eigener Endpunkt, der auf diesem Rechner nicht eingerichtet ist: Der Voranschlag nennt für Fragen, Vorschläge und
+// eigene Prompts `Missing API key` und die Kennung, nicht `Price unknown`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_estimate_names_an_endpoint_missing_on_this_computer() {
+    let mut cfg = cfg();
+    cfg.ai.active_questions = vec!["page-type".into()];
+    for task in ["decision", "suggest-title"] {
+        cfg.ai.tasks.insert(
+            task.into(),
+            os_model::config::TaskModelConfig {
+                model: Some(os_model::config::ModelChoice {
+                    provider: "custom:fremd".into(),
+                    model: "llm".into(),
+                    endpoint: "chat-completions".into(),
+                }),
+                ..Default::default()
+            },
+        );
+    }
+    cfg.ai.prompts[0]["provider"] = json!("custom:fremd");
+    let b = Bench::with(cfg, NO_CONFIRMATION).await;
+    for (tasks, task) in [
+        (json!([]), "decision"),
+        (json!(["suggest-title"]), "suggest-title"),
+        (json!(["prompt:preis"]), "prompt:preis"),
+    ] {
+        let estimate = b.call("ai.costEstimate", json!({ "tasks": tasks })).await;
+        let rows = estimate["sections"][0]["rows"].as_array().unwrap();
+        let row = rows.iter().find(|r| r["task"] == task);
+        let row = row.unwrap_or_else(|| panic!("{task}: {rows:?}"));
+        assert_eq!(row["reason"], "Missing API key", "{row}");
+        assert_eq!(row["missingEndpoint"], "fremd", "{row}");
+        assert_eq!(row["executable"], false, "{row}");
+        assert_ne!(row["items"], 0, "{row}");
+    }
+    // Ein eingerichteter Anbieter trägt keinen Hinweis.
+    let estimate = b
+        .call("ai.costEstimate", json!({"tasks": ["prompt:pruefung"]}))
+        .await;
+    let rows = estimate["sections"][0]["rows"].as_array().unwrap();
+    assert!(rows[0].get("missingEndpoint").is_none(), "{rows:?}");
+    assert_eq!(b.mock.log().len(), 0);
+}
+
+// spec: INTEG-163
+// spec: AI-012
+// spec: AI-018
+// spec: AI-026
+// Fixture-Site `ai/site` (6 Bilder, davon ein SVG): Der Prompt läuft über die Bild-URLs, nicht über die Seiten. Voranschlag und
+// Einwilligung nennen die Bilder ohne Abruf; der Lauf ruft je Bild einmal ab und keine Seite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_image_prompt_runs_over_the_images_of_the_crawl() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Mock::start().await;
+    let mut cfg = CrawlConfig::default();
+    cfg.ai.enabled = true;
+    cfg.ai.prompts = vec![
+        json!({"id": "bild", "name": "Bild", "provider": "openai", "category": "chat",
+        "model": "gpt-6-luna", "prompt": "Was zeigt das Bild?", "input": {"type": "image"}}),
+    ];
+    let deps = os_engine::testing::test_deps();
+    let fx = os_engine::testing::crawl_fixture_with("ai/site", "http://ai.test/", cfg, deps).await;
+    fx.file.checkpoint_and_truncate().unwrap();
+    let path = dir.path().join("crawl.ospider");
+    std::fs::copy(fx.dir.path().join("crawl.ospider"), &path).unwrap();
+    fx.site.reset_request_log();
+    let b = Bench {
+        app: app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION),
+        _dir: dir,
+        mock,
+        path,
+    };
+    open_in(&b.app, &b.path);
+
+    let view = b.call("ai.consentStatus", Value::Null).await;
+    assert_eq!(
+        view["requests"][0]["row"]["key"]["fields"],
+        json!(["image"])
+    );
+    assert_eq!(view["images"]["count"], 5, "{view}");
+    b.consent().await;
+    let args = json!({"tasks": ["prompt"]});
+    let estimate = b.call("ai.costEstimate", args).await;
+    assert_eq!(estimate["images"]["count"], 5, "{estimate}");
+    assert_eq!(fx.site.total_requests(), 0, "Voranschlag ohne Abruf");
+
+    let result = b.run(json!({"tasks": [], "confirmed": true})).await;
+    let mut paths: Vec<String> = fx
+        .site
+        .requests()
+        .into_iter()
+        .map(|r| r.path_and_query)
+        .collect();
+    paths.sort();
+    let mut unique = paths.clone();
+    unique.dedup();
+    assert_eq!(paths, unique, "je Adresse ein Abruf");
+    assert!(paths
+        .iter()
+        .all(|p| p.starts_with("/images/") || p == "/robots.txt"));
+    let sent = result["statuses"]["bild"]["Success"].as_u64().unwrap();
+    assert!(sent >= 3, "{result}");
+    assert_eq!(b.requests(RESPONSES) as u64, sent);
+    let summary = &result["notices"][0];
+    assert!(summary["de"].as_str().unwrap().starts_with("Bilder: "));
+}
+
+// spec: INTEG-174
+// spec: INTEG-162
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn results_appear_in_the_ai_tab_with_a_filter_per_prompt() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    b.consent().await;
+    b.run(json!({"tasks": [], "confirmed": true})).await;
+
+    let list = b.call("ai.promptsList", Value::Null).await;
+    let columns: Vec<&Value> = (0..3).map(|i| &list["prompts"][i]["column"]).collect();
+    assert_eq!(
+        columns,
+        [&json!("OpenAI: 1"), &json!("Prüfung"), &Value::Null]
+    );
+    assert_eq!(list["providerNames"]["openai"], "OpenAI");
+
+    let tabs = b.call("catalog.tabs", Value::Null).await;
+    let tab = tabs.as_array().unwrap().iter().find(|t| t["id"] == "AI");
+    let filters: Vec<&str> = tab.unwrap()["filters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(filters, ["All", "Errors", "OpenAI: 1", "Prüfung"]);
+
+    let spec = json!({"kind": "tab", "tab": "AI", "filter": "OpenAI: 1", "sort": []});
+    let names = json!(["Address", "OpenAI: 1", "OpenAI: 1 Status", "Prüfung"]);
+    let view = b
+        .call("view.open", json!({"spec": spec, "columns": names}))
+        .await;
+    let rows = b
+        .call(
+            "view.rows",
+            json!({"viewId": view["viewId"], "version": view["version"], "offset": 0, "limit": 10, "columns": names}),
+        )
+        .await;
+    let cells = rows["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 2, "{rows}");
+    for row in cells {
+        assert!(!row[1].as_str().unwrap().is_empty());
+        assert_eq!(row[2], "Success");
+        assert!(row[3].is_boolean(), "{row}");
+    }
+}
+
+// spec: INTEG-162
+// spec: INTEG-163
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_draft_is_checked_against_the_configuration_in_the_draft() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    let prompt = json!({"id": "neu", "name": "Neu", "provider": "openai", "category": "chat", "model": "m",
+        "prompt": "x", "input": {"type": "pageText"}});
+    let check = |config: Value| {
+        b.call(
+            "ai.promptsCheck",
+            json!({"prompts": [prompt.clone()], "config": config}),
+        )
+    };
+    let mut draft = b.call("config.get", Value::Null).await["config"].clone();
+    let view = check(draft.clone()).await;
+    assert_eq!(view["prompts"][0]["issues"], json!([]));
+    assert_eq!(view["prompts"][0]["column"], "Neu");
+    draft["extraction"]["store_html"] = json!(false);
+    draft["custom_extraction"]["extractors"] = json!([]);
+    let view = check(draft).await;
+    let issue = &view["prompts"][0]["issues"][0];
+    assert_eq!(
+        (&issue["code"], &issue["value"]),
+        (&json!("htmlNotStored"), &json!("extraction.store_html"))
+    );
+    assert_eq!(view["extractors"], json!([]));
 }

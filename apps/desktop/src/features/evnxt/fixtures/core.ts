@@ -26,7 +26,7 @@ export const CONSENT: EvnxtConsentStatus = {
   dataKinds: ["pages", "links", "canonicals", "sitemaps", "robotsFiles", "pageSource", "responseHeaders", "configuration", "crawlFacts"],
 };
 export const PREVIEW: EvnxtSendPreview = {
-  crawlId: CRAWL, name: "Alpha", startUrl: "https://example.org/", finalUrl: null, startedAt: "2026-12-22T08:00:00Z", endedAt: "2026-12-22T08:30:00Z", urls: 1234,
+  crawlId: CRAWL, name: "Alpha", startUrl: "https://example.org/", finalUrl: null, startedAt: "2026-12-22T08:00:00Z", endedAt: "2026-12-22T08:30:00Z", urls: 1234, urlsCrawled: 1234,
   incomplete: false, sensitiveUrls: 0, estimatedBytes: 12_300_000, notSendable: null, offersRestart: false, confirmations: [], account: CONNECTED.account ?? null,
   maxBytes: 2_000_000_000, websites: SITES.map((website) => ({ website, quotaBlocked: false })), preselected: "35", consentGranted: true, accountError: null,
 };

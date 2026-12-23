@@ -368,7 +368,7 @@ pub fn bulk_tables() -> Vec<&'static TableEntry> {
 }
 
 /// Tabellen-Einträge, die Release 1.1 nicht anbietet, weil sie nur die Kopfzeile schreiben (05 UI-004, Nachtrag
-/// 01.12.2026, K4-106): die Bulk-Exporte „Embedding-Vektoren“, „Alle erzeugten Bilder“, „Alle erzeugten Audiodateien“ und
+/// 01.12.2026, K4-106): die Bulk-Exporte „Alle erzeugten Bilder“, „Alle erzeugten Audiodateien“ und
 /// die Berichte „Maßnahmenplan“, „Zugänglichkeit für KI-Crawler“, „AI-Search-Übersicht“. Sie stehen weder in
 /// [`bulk_tables`] noch in `reports::report_tables`; nur für den Wächtertest.
 pub fn placeholder_tables() -> Vec<&'static TableEntry> {
@@ -445,6 +445,7 @@ pub fn export_table_with_options(
         entry.name,
         entry.requires,
         job.file,
+        job.cfg,
     ));
     for w in &warnings {
         tracing::warn!("{w}");
@@ -499,17 +500,18 @@ mod m4_tests {
     use super::*;
     // spec: AI-001
     // spec: UI-004 [M4]
-    // 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: die sechs Platzhalter waren angeboten und auflösbar): Angeboten
-    // und auflösbar ist von den KI-Exporten in 1.1 „AI Decisions:All Answers“; die sechs Platzhalter (nur Kopfzeile)
-    // sind weder gelistet noch auflösbar, ihre Definitionen bleiben erhalten.
+    // 05 UI-004, Nachtrag 01.12.2026 (K4-106): Angeboten und auflösbar sind „AI Decisions:All Answers“ und seit 1.2
+    // „AI:Embeddings“ (OUT-069); die fünf Platzhalter (nur Kopfzeile) sind weder gelistet noch auflösbar, ihre
+    // Definitionen bleiben erhalten.
     #[test]
     fn ai_export_fixture_resolves_bulk_and_report_entries() {
         assert!(bulk_ai_prompts::entries().is_empty());
         assert!(bulk_ai_suggestions::entries().is_empty());
         assert!(list(ExportKind::Bulk).contains(&"AI Decisions:All Answers".to_owned()));
         assert!(resolve(ExportKind::Bulk, "ai decisions:all answers").is_ok());
+        assert!(list(ExportKind::Bulk).contains(&"AI:Embeddings".to_owned()));
+        assert!(resolve(ExportKind::Bulk, "ai:embeddings").is_ok());
         let hidden = [
-            (ExportKind::Bulk, "AI:Embeddings"),
             (ExportKind::Bulk, "AI:All Generated Images"),
             (ExportKind::Bulk, "AI:All Generated Audio"),
             (ExportKind::Report, "AI:Action Plan"),
@@ -521,7 +523,7 @@ mod m4_tests {
             assert!(resolve(kind, &name.to_lowercase()).is_err(), "{name}");
         }
         assert_eq!(
-            bulk_ai_embeddings::placeholders()[0].header,
+            bulk_ai_embeddings::entries()[0].header,
             [
                 "Address",
                 "Prompt",
@@ -536,7 +538,7 @@ mod m4_tests {
     // spec: AI-125
     // spec: AI-127
     // Wächter K4-106: Kein angebotener Bulk-Export und kein angebotener Bericht ist ein Platzhalter (nur Kopfzeile,
-    // `stub_run`); ausgeblendet sind genau die sechs Einträge des Nachtrags, und jeder ist noch ein Platzhalter. Wird
+    // `stub_run`); ausgeblendet sind genau die fünf Einträge des Nachtrags ohne Funktion, und jeder ist noch ein Platzhalter. Wird
     // einer gebaut, gehört er wieder in seine Angebotsliste – dann wird dieser Test rot.
     #[test]
     fn no_offered_export_or_report_is_a_placeholder_and_the_hidden_ones_still_are() {
@@ -554,7 +556,6 @@ mod m4_tests {
         assert_eq!(
             hidden,
             [
-                "AI:Embeddings",
                 "AI:All Generated Images",
                 "AI:All Generated Audio",
                 "AI:Action Plan",

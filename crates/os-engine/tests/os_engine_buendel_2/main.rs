@@ -101,6 +101,9 @@ pub mod recompute_d02_content;
 #[path = "../recompute_d16_positions.rs"]
 pub mod recompute_d16_positions;
 
+#[path = "../recrawl_ai_inputs.rs"]
+pub mod recrawl_ai_inputs;
+
 #[path = "../retry_m2.rs"]
 pub mod retry_m2;
 

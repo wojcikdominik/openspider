@@ -29,7 +29,7 @@ use os_model::ai::hook::{
 use os_model::ai::prompts::{PromptDef, PromptPageReader};
 use os_model::budget::MicroUsd;
 use os_model::CrawlConfig;
-use os_store::ai::inputs::{self, StoredImage, StoredInputs};
+use os_store::ai::inputs::{self, StoredInputs};
 use os_store::{CrawlFile, OpenMode};
 use tokio::sync::{mpsc, watch};
 
@@ -68,21 +68,7 @@ impl DecisionQueue {
 
 /// Gespeicherte KI-Eingaben aus den Feldern einer geparsten Seite.
 pub fn stored_inputs(page: &PageAiFields) -> StoredInputs {
-    StoredInputs {
-        page_text: page.page_text.clone(),
-        h2: page.h2.clone(),
-        images: page
-            .images
-            .iter()
-            .map(|i| StoredImage {
-                src: i.src.clone(),
-                alt: i.alt.clone(),
-                context: i.context.clone(),
-            })
-            .collect(),
-        html_lang: page.html_lang.clone(),
-        structured_data_types: page.structured_data_types.clone(),
-    }
+    page.into()
 }
 
 /// Je Crawl-Datei höchstens ein sendender KI-Lauf über die Decision-Fragen (eine Sitzung nach dem Fortsetzen bzw. ein
@@ -232,10 +218,23 @@ impl AiQueue for DecisionQueue {
             }
             segment.is_none()
         });
-        let active = prompts::active_prompts(cfg, &[]);
+        let mut active = prompts::active_prompts(cfg, &[]);
+        active.hold_images(cfg);
         for notice in &active.notices {
             super::note(format!("KI-Prompt {}", notice.message_de()));
         }
+        // AI-026, „Wann“: Bilder werden nie während des laufenden Crawls geladen.
+        questions.retain(|q| {
+            let image = q.def.subject == crate::decisions::format::Subject::Image;
+            if image {
+                super::note(format!(
+                    "KI-Frage {} läuft erst nach dem Crawl: {}",
+                    q.def.id,
+                    items::IMAGE_AFTER_CRAWL_DE
+                ));
+            }
+            !image
+        });
         let auto = cfg.ai.auto_run.get() && !(questions.is_empty() && active.prompts.is_empty());
         let store = cfg.ai.store_inputs.get();
         // Seitenvektoren entstehen nach dem Crawl in einem Zug (04 INTEG-180): Erst dann stehen Indexierbarkeit und Texte fest.
@@ -608,23 +607,38 @@ impl Worker {
                 }
             }
         }
+        // Die Schwelle gilt für die Summe des Crawls (AI-012), nach „Starten“ nur noch für die Embeddings.
+        let confirmation = match &run {
+            Some(state) if state.confirmed => job::JobConfirmation::Unconfirmed,
+            state => job::JobConfirmation::UnconfirmedInCrawl {
+                earlier: state.as_ref().map_or(MicroUsd(0), |s| s.expected.get()),
+            },
+        };
         // Der Embedding-Lauf nimmt das Lauf-Schloss selbst.
         drop((run, _turn));
         if inbox.end == Some(AiQueueEnd::Drain) && self.control.state() == ControlState::Running {
             if let (Some(env), Some(texts)) = (&self.embeddings, inbox.texts.take()) {
-                self.embed(env, texts).await;
+                self.embed(env, texts, inbox.prompt_pages.take(), confirmation)
+                    .await;
             }
         }
     }
 
     /// Fordert die Seitenvektoren an, bevor die Crawl-Analyse beginnt (04 INTEG-180). Ohne Kostenbestätigung bleiben die
     /// Seiten über der Schwelle offen (`Pending (confirmation)`).
-    async fn embed(&self, env: &RunEnv, texts: PageTextReader) {
+    async fn embed(
+        &self,
+        env: &RunEnv,
+        texts: PageTextReader,
+        pages: Option<PromptPageReader>,
+        confirmation: job::JobConfirmation,
+    ) {
         let job = crate::embeddings::run::EmbeddingJob {
             crawl_path: self.start.crawl_file.clone(),
             config: self.start.config.clone(),
             texts,
-            confirmation: job::JobConfirmation::Unconfirmed,
+            pages,
+            confirmation,
             selection: Selection::Open,
         };
         match crate::embeddings::run::run_embeddings(env, &job, self.control.clone()).await {
@@ -657,6 +671,7 @@ impl Worker {
             run_id,
             confirmed,
             awaiting_confirmation: false,
+            expected: std::cell::Cell::new(MicroUsd(0)),
         })
     }
 
@@ -690,7 +705,7 @@ impl Worker {
         } else if state.awaiting_confirmation {
             Confirmation::AskAbove(MicroUsd(0))
         } else {
-            Confirmation::AskAbove(env.threshold)
+            state.ask_above(env.threshold)
         };
         // Wie bei den Fragen: Besitzerangaben erst nach dem Ende der Engine.
         let mut owner = None;
@@ -728,6 +743,7 @@ impl Worker {
                 }
             }
         };
+        state.count(run.expected.get());
         for e in run.errors.take() {
             super::note(format!("Antwort nicht übernommen: {e}"));
         }
@@ -771,7 +787,7 @@ impl Worker {
             // Nach einem Voranschlag über der Schwelle warten auch die Einträge späterer Seiten auf „Starten“.
             Confirmation::AskAbove(MicroUsd(0))
         } else {
-            Confirmation::AskAbove(env.threshold)
+            state.ask_above(env.threshold)
         };
         // Während des eigenen Crawls schreibt allein die Engine die Besitzerangaben (08 AI-020, „Wer schreibt“); erst
         // nach ihrem Ende (Warteschlange läuft leer) trägt sich der KI-Lauf selbst ein.
@@ -796,6 +812,7 @@ impl Worker {
             owner,
             // Kontingentsperre je KI-Lauf, über alle Seitenblöcke dieser Sitzung (AI-020, Nachtrag 26.11.2026).
             true,
+            None,
         );
         tokio::pin!(fut);
         let result = loop {
@@ -812,6 +829,9 @@ impl Worker {
                 for e in &report.commit_errors {
                     super::note(format!("Antwort nicht übernommen: {}", e));
                 }
+                if let Some(estimate) = &report.estimate {
+                    state.count(estimate.totals.expected);
+                }
                 Some(report.end)
             }
             Err(e) => {
@@ -827,6 +847,22 @@ struct RunState {
     run_id: i64,
     confirmed: bool,
     awaiting_confirmation: bool,
+    /// Erwartete Kosten aller Teil-Läufe dieser Sitzung (AI-012: Die Schwelle gilt für die Summe).
+    expected: std::cell::Cell<MicroUsd>,
+}
+
+impl RunState {
+    fn ask_above(&self, threshold: MicroUsd) -> Confirmation {
+        Confirmation::AskAboveInCrawl {
+            threshold,
+            earlier: self.expected.get(),
+        }
+    }
+
+    fn count(&self, expected: MicroUsd) {
+        let sum = self.expected.get().0.saturating_add(expected.0);
+        self.expected.set(MicroUsd(sum));
+    }
 }
 
 #[cfg(test)]

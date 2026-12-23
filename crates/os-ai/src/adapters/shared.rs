@@ -260,7 +260,7 @@ impl Rejection {
             ProviderError::Http { status, message } if Self::STATUSES.contains(status) => {
                 Some(Self {
                     http_status: *status,
-                    message: message.clone(),
+                    message: super::echo::shorten(message),
                     error_code: failure.error_code.clone(),
                 })
             }

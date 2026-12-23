@@ -38,6 +38,9 @@ pub mod acceptance_k4_73;
 #[path = "../acceptance_key_echo_adapters.rs"]
 pub mod acceptance_key_echo_adapters;
 
+#[path = "../acceptance_p02a_embed.rs"]
+pub mod acceptance_p02a_embed;
+
 #[path = "../adapter_gemini.rs"]
 pub mod adapter_gemini;
 
@@ -68,6 +71,9 @@ pub mod decisions_exec;
 #[path = "../decisions_fallback.rs"]
 pub mod decisions_fallback;
 
+#[path = "../embeddings_own_prompt.rs"]
+pub mod embeddings_own_prompt;
+
 #[path = "../limits_rates.rs"]
 pub mod limits_rates;
 
@@ -79,6 +85,9 @@ pub mod pending_m4_k07;
 
 #[path = "../policy_consent.rs"]
 pub mod policy_consent;
+
+#[path = "../prompts_images.rs"]
+pub mod prompts_images;
 
 #[path = "../prompts_support.rs"]
 pub mod prompts_support;
@@ -100,6 +109,9 @@ pub mod schema_strict;
 
 #[path = "../stop_during_wait_queue.rs"]
 pub mod stop_during_wait_queue;
+
+#[path = "../suggest_alt.rs"]
+pub mod suggest_alt;
 
 #[path = "../suggest_post_pass.rs"]
 pub mod suggest_post_pass;

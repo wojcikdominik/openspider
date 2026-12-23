@@ -8,6 +8,9 @@ mod buendel_waechter;
 #[path = "../acceptance_a407_consent_system_questions.rs"]
 pub mod acceptance_a407_consent_system_questions;
 
+#[path = "../acceptance_e_cluster.rs"]
+pub mod acceptance_e_cluster;
+
 #[path = "../acceptance_ev06_background.rs"]
 pub mod acceptance_ev06_background;
 
@@ -19,6 +22,9 @@ pub mod acceptance_fix_sel_api;
 
 #[path = "../acceptance_fix_sel_export.rs"]
 pub mod acceptance_fix_sel_export;
+
+#[path = "../acceptance_p02a_app.rs"]
+pub mod acceptance_p02a_app;
 
 #[path = "../acceptance_startfix.rs"]
 pub mod acceptance_startfix;

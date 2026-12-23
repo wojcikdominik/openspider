@@ -8,6 +8,9 @@ mod buendel_waechter;
 #[path = "../acceptance_d02b_suggest.rs"]
 pub mod acceptance_d02b_suggest;
 
+#[path = "../acceptance_e_stale.rs"]
+pub mod acceptance_e_stale;
+
 #[path = "../acceptance_fix_segment_busy_rules.rs"]
 pub mod acceptance_fix_segment_busy_rules;
 
@@ -34,6 +37,9 @@ pub mod ai_accounts_run;
 
 #[path = "../ai_accounts_support.rs"]
 pub mod ai_accounts_support;
+
+#[path = "../ai_images_app.rs"]
+pub mod ai_images_app;
 
 #[path = "../ai_run_support.rs"]
 pub mod ai_run_support;
@@ -122,8 +128,14 @@ pub mod pending_w1_o02;
 #[path = "../psi_local_connect_indep.rs"]
 pub mod psi_local_connect_indep;
 
+#[path = "../recrawl_ai_inputs.rs"]
+pub mod recrawl_ai_inputs;
+
 #[path = "../runtime_events.rs"]
 pub mod runtime_events;
+
+#[path = "../semantic_sets.rs"]
+pub mod semantic_sets;
 
 #[path = "../suggest_page_source.rs"]
 pub mod suggest_page_source;

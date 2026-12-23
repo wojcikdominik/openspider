@@ -636,6 +636,7 @@ Menü „Bulk Export“. Alle Bulk-Exporte beziehen sich auf den gesamten Crawl 
   - [ ] Zwei Seiten mit identischem Inhaltsbereich → je Seite eine Zeile (Paar symmetrisch in beide Richtungen).
   - [ ] Bei Schwelle 90 % erscheinen Paare mit 89,9 % nicht, mit 90,0 % schon.
   - [ ] Exporte erfordern abgeschlossene Crawl-Analyse; sonst Hinweis „Crawl-Analyse ausführen“ und leerer Export.
+    - **Klarstellung 23.12.2026 (OS-Festlegung):** Maßgeblich sind nur die Schritte der Crawl-Analyse, aus denen der jeweilige Export seine Werte bezieht; ein offener fremder Schritt (z. B. Canonicals) sperrt ihn nicht. Fehlen bei `Semantically Similar` oder `Low Relevance Content` die Vektoren, nennt der Hinweis die fehlenden Embeddings und fordert nicht zur Crawl-Analyse auf (INTEG-180).
   - [ ] Seite mit 2 Rechtschreib- und 1 Grammatikfehler → `Spelling Errors` 2 Zeilen, `Grammar Errors` 1 Zeile, `Spelling & Grammar Errors` 3 Zeilen; Zeilenzahl kombiniert = Summe der beiden Einzelexporte (Invariante, Registry-Test).
   - [ ] `--bulk-export "Content:Spelling Errors,Content:Grammar Errors"` erzeugt `content_spelling_errors.csv` und `content_grammar_errors.csv`.
   - [ ] Fehler im Title werden mit `Page Section`=`Page Title` ausgegeben, Fehler im Fließtext mit `Page Section`=`Body`.

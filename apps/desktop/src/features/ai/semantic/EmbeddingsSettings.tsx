@@ -22,6 +22,15 @@ function Toggle({ path, label, disabled = false }: { path: string; label: string
   return <div data-setting-anchor={path}><Checkbox isSelected={value === true} isDisabled={disabled} onChange={set}>{label}</Checkbox></div>;
 }
 
+/** Eigene Prompts der Kategorie Embeddings aus dem Entwurf; ohne Namen steht die Kennung da (INTEG-166). */
+export function embeddingPrompts(prompts: readonly unknown[]): { id: string; name: string }[] {
+  return prompts.flatMap((p) => {
+    const def = p as { id?: unknown; name?: unknown; category?: unknown } | null;
+    if (typeof def?.id !== "string" || def.category !== "embeddings") return [];
+    return [{ id: def.id, name: typeof def.name === "string" && def.name.trim() ? def.name.trim() : def.id }];
+  });
+}
+
 /** Dezimalzahl mit Punkt oder Komma; was außerhalb der Grenzen liegt, lehnt das Feld mit Meldung ab und behält den alten Wert. */
 export function parseThreshold(text: string, min: number, max: number): number | null {
   const value = /^\s*\d*[.,]?\d+\s*$/.test(text) ? Number(text.trim().replace(",", ".")) : NaN;
@@ -95,7 +104,10 @@ export function EmbeddingsSettings() {
   const t = useT();
   const { draft } = useConfig();
   const on = draft.get<boolean>("embeddings.enabled") === true;
-  const missing = missingText((path) => draft.get(path));
+  const source = draft.get<string>("embeddings.source_prompt") ?? "";
+  const prompts = embeddingPrompts(draft.get<unknown[]>("ai.prompts") ?? []);
+  // Ein eigener Prompt bestimmt seine Eingabe selbst und braucht nicht unbedingt einen Seitentext.
+  const missing = source ? null : missingText((path) => draft.get(path));
   return <section aria-labelledby="ai-embeddings-heading" data-embeddings-settings>
     <h4 id="ai-embeddings-heading" className="os-settings-heading">{t("semantic-settings-title")}</h4>
     <Toggle path="embeddings.enabled" label={t("semantic-enabled")} />
@@ -110,10 +122,12 @@ export function EmbeddingsSettings() {
     </div>}
     <div data-setting-anchor="embeddings.source_prompt">
       <label className="os-label">{t("semantic-source")}
-        <select className="os-input" disabled={!on} value={draft.get<string>("embeddings.source_prompt") ?? ""} onChange={(e) => draft.set("embeddings.source_prompt", e.target.value || null)}>
+        <select className="os-input" disabled={!on} value={source} onChange={(e) => draft.set("embeddings.source_prompt", e.target.value || null)}>
           <option value="">{t("semantic-source-default")}</option>
-          {draft.get<string>("embeddings.source_prompt") && <option value={draft.get<string>("embeddings.source_prompt")}>{t("semantic-source-unknown", { prompt: draft.get<string>("embeddings.source_prompt") })}</option>}
+          {prompts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {source && !prompts.some((p) => p.id === source) && <option value={source}>{t("semantic-source-unknown", { prompt: source })}</option>}
         </select></label>
+      {source && <p className="os-hint">{t("semantic-source-own-hint")}</p>}
     </div>
     <Toggle path="embeddings.similarity_enabled" label={t("semantic-similarity")} disabled={!on} />
     <Threshold path="embeddings.similarity_threshold" label={t("semantic-similarity-threshold")} min={0.5} max={1} disabled={!on} />

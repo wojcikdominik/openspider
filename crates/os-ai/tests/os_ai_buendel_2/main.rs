@@ -53,6 +53,9 @@ pub mod adapter_openai_decisions;
 #[path = "../adapter_q00.rs"]
 pub mod adapter_q00;
 
+#[path = "../ai_images_run.rs"]
+pub mod ai_images_run;
+
 #[path = "../catalog_pricing.rs"]
 pub mod catalog_pricing;
 
@@ -95,6 +98,9 @@ pub mod pending_m4_k09;
 #[path = "../policy_storage.rs"]
 pub mod policy_storage;
 
+#[path = "../provider_echo.rs"]
+pub mod provider_echo;
+
 #[path = "../questions_library.rs"]
 pub mod questions_library;
 
@@ -103,6 +109,9 @@ pub mod run_provider_concurrency;
 
 #[path = "../status_values_d05.rs"]
 pub mod status_values_d05;
+
+#[path = "../suggest_injection.rs"]
+pub mod suggest_injection;
 
 #[path = "../suggest_retry_after.rs"]
 pub mod suggest_retry_after;

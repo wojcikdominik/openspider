@@ -23,12 +23,9 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 const AI_TAB_IDS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
-const OFFERED_AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
-const HIDDEN_BULK: [&str; 3] = [
-    "AI:Embeddings",
-    "AI:All Generated Images",
-    "AI:All Generated Audio",
-];
+/// „AI“ seit 1.2 (INTEG-174).
+const OFFERED_AI_TABS: [&str; 4] = AI_TAB_IDS;
+const HIDDEN_BULK: [&str; 2] = ["AI:All Generated Images", "AI:All Generated Audio"];
 const HIDDEN_REPORTS: [&str; 3] = [
     "AI:Action Plan",
     "AI:AI Crawler Accessibility",
@@ -255,7 +252,6 @@ fn is_hidden_export(name: &str) -> bool {
         .chain(HIDDEN_REPORTS.iter())
         .any(|h| h.to_lowercase() == n)
         || [
-            "embedding",
             "generated image",
             "generated audio",
             "action plan",
@@ -347,6 +343,13 @@ fn check_catalog(server: &mut Server, crawl_id: Option<&str>, on: bool) -> Vec<S
             }
         }
     }
+    // „AI:Embeddings“ seit 1.2 (OUT-069), wie jeder KI-Export nur bei Schalter an.
+    let vectors = catalog_items(server, "bulk_exports", crawl_id)
+        .iter()
+        .any(|v| v == "AI:Embeddings");
+    if vectors != on {
+        problems.push(format!("bulk_exports nennt AI:Embeddings: {vectors}"));
+    }
     for kind in ["reports", "bulk_exports"] {
         for item in catalog_items(server, kind, crawl_id) {
             let name = item
@@ -384,7 +387,7 @@ fn tools_list_offers_the_same_17_tools_in_both_positions() {
 // spec: UI-004 [M4]
 // acceptance: independent
 // `list_catalog` (Tabs mit Filtern, Berichte, Bulk-Exporte) ohne und mit Crawl-Datei, Schalter an und aus: kein
-// ausgeblendeter Eintrag; mit Schalter an genau die drei KI-Tabs, ohne Schalter keiner.
+// ausgeblendeter Eintrag; mit Schalter an genau die vier KI-Tabs, ohne Schalter keiner.
 #[tokio::test]
 async fn list_catalog_names_no_hidden_entry_in_both_positions() {
     let mut problems = Vec::new();
@@ -435,7 +438,6 @@ async fn export_of_a_hidden_name_is_rejected_like_an_unknown_name() {
             (
                 "tab",
                 vec![
-                    "AI:All",
                     "AI Search:Blocked For AI Search Bots",
                     "AI Search:Structured Data Only Via JavaScript",
                 ],

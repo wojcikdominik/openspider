@@ -240,6 +240,14 @@ pub fn write_view(
     })
 }
 
+fn mask_text(row: &mut [Value], columns: &[usize]) {
+    for i in columns {
+        if let Value::Text(text) = &mut row[*i] {
+            *text = crate::catalog::bulk_ai_suggestions::mask(text);
+        }
+    }
+}
+
 /// Streams a view into an existing table. `false` opts out of upload order.
 /// Explicit columns override `ui.columns`; Address is always first.
 pub fn write_view_to(
@@ -288,6 +296,18 @@ pub fn write_view_to(
     probe.start = PageStart::Offset(0);
     let header = views::query_view_in(tabs, file, cfg, &probe)?.columns;
     let kinds: Vec<ColumnKind> = header.iter().map(|n| column_kind(tab, n)).collect();
+    // OUT-016: Antworten eines Modells gehen im CSV nie als Formel hinaus, wie bei den Vorschlägen (AI-076).
+    let answers: Vec<usize> = if writer.format() == Some(Format::Xlsx) {
+        Vec::new()
+    } else {
+        let is_answer = |name: &String| {
+            let column = tab.columns.iter().find(|c| c.key == name);
+            column.is_some_and(os_analyze::tabs::ai::is_prompt_column)
+        };
+        (0..header.len())
+            .filter(|i| is_answer(&header[*i]))
+            .collect()
+    };
     let state = views::state_of_in(tabs, file, cfg, tab.id, &q.filter)?;
     let list_order = preserve_upload_order
         && cfg.mode == os_model::CrawlMode::List
@@ -383,6 +403,7 @@ pub fn write_view_to(
                 };
                 values.push(value);
             }
+            mask_text(&mut values[1..], &answers);
             if status_index.is_none() {
                 values.push(Value::Null);
             }
@@ -408,12 +429,13 @@ pub fn write_view_to(
         let width = header.len();
         let mut padded = Vec::new();
         let streamed = views::stream_view_in(tabs, file, cfg, &q, &mut |values: &[Value]| {
-            let row = if values.len() == width {
+            let row = if values.len() == width && answers.is_empty() {
                 values
             } else {
                 padded.clear();
                 padded.extend(values.iter().take(width).cloned());
                 padded.resize(width, Value::Null);
+                mask_text(&mut padded, &answers);
                 &padded
             };
             writer.row(&kinds, row).map_err(|e| {

@@ -14,6 +14,9 @@ pub mod acceptance_d02a_export;
 #[path = "../acceptance_v01_export.rs"]
 pub mod acceptance_v01_export;
 
+#[path = "../ai_prompts_export.rs"]
+pub mod ai_prompts_export;
+
 #[path = "../b3_diff_exports.rs"]
 pub mod b3_diff_exports;
 

@@ -294,6 +294,7 @@ filter-self-reported-probabilities = Self-reported Probabilities
 filter-titles = Titles
 filter-meta-descriptions = Meta Descriptions
 filter-h1 = H1
+filter-ai-alt-text-suggestions = AI Alt Text Suggestions
 filter-alt-text = Alt Text
 filter-no-valid-suggestion = No Valid Suggestion
 filter-accepted = Accepted
@@ -577,4 +578,6 @@ column-x-robots-tag = X-Robots-Tag
 
 ## Status cell hints (08 AI-020, addendum 28.11.2026, K4-38): hint IDs from the core's column metadata
 status-hint-output-limit-reached = Output limit reached – raise max_tokens or lower the reasoning level (AI › Model choice)
+status-hint-image-unavailable = Image could not be loaded for the AI run – see the “Status Detail” column for the reason; a new AI run tries again
 status-hint-input-unavailable = Stored page content is missing for this question – crawl the pages again
+status-hint-stored-html-missing = Stored HTML is missing for this prompt – crawl the pages again with “Store HTML” turned on (with JavaScript rendering: “Store rendered HTML”)

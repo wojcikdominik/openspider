@@ -73,3 +73,77 @@ ai-suggestions-start-next = Weiter
 ai-suggestions-start-cancel = Abbrechen
 ai-suggestions-blocked-running = Vorschläge lassen sich nach dem Crawl oder in der Pause erzeugen.
 ai-suggestions-start-focus-invalid = Die Datei enthält keine gültige Zeile „Address,Keyword“ mit einer Adresse dieses Crawls; die bisherigen Fokus-Begriffe bleiben.
+
+# M4-V02: H1 (AI-074), Alt-Text (AI-073), Bildvorschau (AI-026), Umsetzungskontrolle (AI-078)
+ai-suggestions-element-h1 = Hauptüberschrift (H1)
+ai-suggestions-element-alt = Alt-Text
+ai-suggestions-ctx-start-images = KI → Alt-Texte für markierte Bilder vorschlagen…
+ai-suggestions-start-count-images = { $images } Bilder · { $entries } Einträge
+ai-suggestions-start-count-mixed = { $pages } Seiten, { $images } Bilder · { $entries } Einträge
+ai-suggestions-start-images-hint = Alt-Texte gelten je Bild. Die KI sieht das Bild selbst; es wird dafür kurz von der Website geladen und nicht gespeichert.
+ai-suggestions-start-excluded = { $count ->
+    [one] 1 Bild wird ausgelassen (SVG oder größer als 20 MB).
+   *[other] { $count } Bilder werden ausgelassen (SVG oder größer als 20 MB).
+}
+ai-suggestions-length = { $length } Zeichen
+ai-suggestions-leave-empty = leer lassen (alt="")
+ai-suggestions-alt-missing = (kein Alt-Attribut)
+ai-suggestions-alt-empty = (leer, alt="")
+ai-suggestions-pages = Gilt für
+ai-suggestions-pages-count = { $count ->
+    [one] 1 Seite
+   *[other] { $count } Seiten
+}
+ai-suggestions-context-page = Kontext von
+ai-suggestions-status-detail = Grund
+ai-suggestions-decorative = Dekorativ
+ai-suggestions-decorative-hint = Die KI hält das Bild für reinen Schmuck. Es wird nur einzeln übernommen, nicht in der Massenaktion.
+ai-suggestions-bulk-images = Kandidat 1 für { $count } markierte Bilder übernehmen
+ai-suggestions-bulk-decorative = { $count ->
+    [one] 1 dekoratives Bild bleibt offen, bitte einzeln prüfen.
+   *[other] { $count } dekorative Bilder bleiben offen, bitte einzeln prüfen.
+}
+ai-suggestions-violation-prefix = beginnt mit „{ $arg }“
+ai-suggestions-violation-filename = ist nur der Dateiname
+ai-suggestions-violation-same_as_title = gleicht dem Seitentitel
+ai-suggestions-image-show = Bild anzeigen
+ai-suggestions-image-hide = Bild ausblenden
+ai-suggestions-image-alt = Das gewählte Bild
+ai-suggestions-image-loading = Bild wird geladen …
+ai-suggestions-image-crawl-running = Während des Crawls werden keine Bilder geladen.
+ai-suggestions-image-robots = Die robots.txt sperrt das Bild.
+ai-suggestions-image-private-target = Das Bild liegt auf einer privaten Adresse und wird nicht geladen.
+ai-suggestions-image-auth = Das Bild verlangt eine Anmeldung, die nicht verfügbar ist.
+ai-suggestions-image-redirects = Die Weiterleitung des Bildes wird nicht verfolgt.
+ai-suggestions-image-timeout = Die Website hat nicht rechtzeitig geantwortet.
+ai-suggestions-image-connection = Keine Verbindung zum Bild.
+ai-suggestions-image-external = Das Bild liegt auf einem fremden Host. Externe Bilder sind in den KI-Einstellungen ausgeschaltet.
+ai-suggestions-image-external-consent = Das Bild liegt auf einem fremden Host. Dafür fehlt die Bestätigung unter „Datenfluss bestätigen“.
+ai-suggestions-image-http = Die Website antwortet mit HTTP { $code }.
+ai-suggestions-image-too-large = Das Bild ist zu groß.
+ai-suggestions-image-too-small = Das Bild ist kleiner als 10 Pixel.
+ai-suggestions-image-format = Das Bildformat wird nicht unterstützt.
+ai-suggestions-impl-open = Umsetzung prüfen…
+ai-suggestions-impl-title = Umsetzung prüfen gegen einen früheren Crawl
+ai-suggestions-impl-previous = Früherer Crawl mit übernommenen Vorschlägen
+ai-suggestions-impl-no-crawl = Es gibt keinen anderen gespeicherten Crawl.
+ai-suggestions-impl-run = Prüfen
+ai-suggestions-impl-close = Schließen
+ai-suggestions-impl-busy = Werte werden verglichen …
+ai-suggestions-impl-count = { $count ->
+    [0] Der frühere Crawl enthält keine übernommenen Vorschläge.
+    [one] 1 übernommener Vorschlag geprüft
+   *[other] { $count } übernommene Vorschläge geprüft
+}
+ai-suggestions-impl-filter = Nach Umsetzung filtern
+ai-suggestions-impl-all = Alle
+ai-suggestions-impl-implemented = Umgesetzt
+ai-suggestions-impl-not-implemented = Nicht umgesetzt
+ai-suggestions-impl-changed-differently = Anders geändert
+ai-suggestions-impl-url-not-found = URL nicht gefunden
+ai-suggestions-impl-url-not-available = URL nicht verfügbar
+ai-suggestions-impl-col-address = Adresse
+ai-suggestions-impl-col-element = Seitenelement
+ai-suggestions-impl-col-accepted = Übernommener Wert
+ai-suggestions-impl-col-current = Aktueller Wert
+ai-suggestions-impl-col-status = Umsetzung

@@ -125,6 +125,7 @@
             "alt": false,
             "candidates": 3,
             "h1": false,
+            "h1_may_equal_title": true,
             "meta": false,
             "repair_rounds": 2,
             "rules": {
@@ -4519,6 +4520,11 @@
           "default": false,
           "type": "boolean"
         },
+        "h1_may_equal_title": {
+          "$ref": "#/$defs/DefaultOn",
+          "default": true,
+          "description": "„H1 darf Title gleichen“ (08 AI-074), Standard an."
+        },
         "meta": {
           "default": false,
           "type": "boolean"
@@ -5005,6 +5011,7 @@
           "alt": false,
           "candidates": 3,
           "h1": false,
+          "h1_may_equal_title": true,
           "meta": false,
           "repair_rounds": 2,
           "rules": {

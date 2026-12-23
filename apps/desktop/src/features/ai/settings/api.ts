@@ -147,6 +147,8 @@ export interface EstimateRow {
   reason: string;
   calibrated: boolean;
   requests: number | null;
+  /** Kennung eines eigenen Endpunkts, der auf diesem Rechner nicht eingerichtet ist (INTEG-161 (15)). */
+  missingEndpoint?: string;
 }
 
 export interface Totals {
@@ -167,6 +169,8 @@ export interface CostEstimateView {
   budget: { budgetMicroUsd: number | null; consumedMicroUsd: number; remainingMicroUsd: number | null; warning: boolean; halted: boolean };
   thresholdMicroUsd: number;
   confirmationRequired: boolean;
+  /** Bilder, die der Lauf neu lädt (AI-012, Nachtrag 22.12.2026); fehlt ohne Bildfrage. */
+  images?: { count: number; hosts: number; bytes: number; roughTokens: boolean };
   /** Mindestens eine Aufgabe läuft ohne bekannten Preis (AI-013, Nachtrag 22.12.2026). */
   priceUnknown?: boolean;
 }
@@ -211,6 +215,8 @@ export interface ConsentView {
   policy: Policy;
   consentedProviders: string[];
   csv: string;
+  /** Bilder und Hosts, von denen sie neu geladen werden (AI-018, Nachtrag 22.12.2026); fehlt ohne Feld `image`. */
+  images?: { count: number; hosts: number; /** davon Bilder fremder Hosts */ external?: number };
 }
 
 const as = <T,>(v: JsonValue): T => v as unknown as T;

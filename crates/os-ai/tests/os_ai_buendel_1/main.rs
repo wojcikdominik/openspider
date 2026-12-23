@@ -32,6 +32,9 @@ pub mod acceptance_k09_contract;
 #[path = "../acceptance_k09_decisions.rs"]
 pub mod acceptance_k09_decisions;
 
+#[path = "../acceptance_p02a_run.rs"]
+pub mod acceptance_p02a_run;
+
 #[path = "../acceptance_v01_core.rs"]
 pub mod acceptance_v01_core;
 

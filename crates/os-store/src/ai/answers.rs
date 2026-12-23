@@ -141,6 +141,57 @@ pub fn upsert_all(conn: &Connection, rows: &[AnswerRow]) -> Result<(), StoreErro
     Ok(())
 }
 
+/// Wie [`upsert_all`] mit Detailgrund je Zeile (`status_detail`, 08 AI-020, Nachtrag 22.12.2026: warum ein Bild nicht
+/// abrufbar war). Jeder andere Schreibweg leert den Detailgrund der Zeile.
+pub fn upsert_with_details(
+    conn: &Connection,
+    rows: &[AnswerRow],
+    detail: Option<&str>,
+) -> Result<(), StoreError> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    for row in rows {
+        write_row(&tx, row)?;
+        tx.prepare_cached(
+            "UPDATE ai_answers SET status_detail = ?5 WHERE url_id = ?1 AND question_id = ?2 \
+             AND question_version = ?3 AND params_hash = ?4",
+        )?
+        .execute(params![
+            row.url_id,
+            row.question_id,
+            row.question_version,
+            row.params_hash,
+            detail
+        ])?;
+    }
+    mark_answered(&tx, rows)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Detailgrund einer Zeile ([`upsert_with_details`]).
+pub fn status_detail(
+    conn: &Connection,
+    url_id: i64,
+    question_id: &str,
+    question_version: &str,
+    params_hash: &str,
+) -> Result<Option<String>, StoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT status_detail FROM ai_answers WHERE url_id = ?1 AND question_id = ?2 \
+             AND question_version = ?3 AND params_hash = ?4",
+        )?
+        .query_row(
+            params![url_id, question_id, question_version, params_hash],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten())
+}
+
 /// Liest eine Zeile.
 pub fn get(
     conn: &Connection,

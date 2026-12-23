@@ -147,6 +147,8 @@ pub struct SuggestionConfig {
     pub meta: bool,
     pub h1: bool,
     pub alt: bool,
+    /// „H1 darf Title gleichen“ (08 AI-074), Standard an.
+    pub h1_may_equal_title: DefaultOn,
     pub style: StyleRules,
     pub segment_styles: BTreeMap<String, StyleRules>,
     /// Kandidaten je URL und Element (08 AI-070, Nachtrag K4-35): Bereich 1–5, Standard 3.
@@ -164,6 +166,7 @@ impl Default for SuggestionConfig {
             meta: false,
             h1: false,
             alt: false,
+            h1_may_equal_title: DefaultOn::default(),
             style: StyleRules::default(),
             segment_styles: BTreeMap::new(),
             candidates: Self::CANDIDATES_DEFAULT,
@@ -317,7 +320,17 @@ pub struct EmbeddingPairRule {
 /// K4-106 – keine Platzhalter). **Die eine Stelle** für „Aufgabe in 1.1 angeboten“: Modellwahl und Teilbudgets der App
 /// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
-pub const TASKS_OFFERED_1_1: [&str; 4] = ["decision", "suggest-title", "suggest-meta", "embedding"];
+/// Seit 1.2 auch `decision-vision` (Bildfragen, 08 AI-030, Nachtrag 22.12.2026), `suggest-h1` (AI-074) und `suggest-alt`
+/// (AI-073) sowie die Embeddings (04 INTEG-180).
+pub const TASKS_OFFERED_1_1: [&str; 7] = [
+    "decision",
+    "decision-vision",
+    "suggest-title",
+    "suggest-meta",
+    "suggest-h1",
+    "suggest-alt",
+    "embedding",
+];
 
 /// Ist die Aufgabe (`decision`, `suggest-h1`, …) in Release 1.1 angeboten ([`TASKS_OFFERED_1_1`])?
 pub fn task_offered(task: &str) -> bool {

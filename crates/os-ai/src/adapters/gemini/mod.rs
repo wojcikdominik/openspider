@@ -22,6 +22,7 @@ use reqwest::header::{HeaderMap, CONTENT_TYPE};
 use reqwest::StatusCode;
 use serde_json::{json, Map, Value};
 
+use crate::adapters::echo::hide_input;
 use crate::adapters::openai_responses::{CapabilityLookup, ReasoningLookup};
 use crate::adapters::shared::{
     elapsed_ms, error_message, http_failure, opt_u64, quota_failure, rate_limited, raw_from_text,
@@ -253,6 +254,7 @@ impl GeminiAdapter {
             }
             let reply = exchange(
                 self.client.get(url),
+                None,
                 &self.config,
                 &self.latch,
                 self.limiter.as_ref(),
@@ -352,12 +354,20 @@ impl GeminiAdapter {
             .into());
         }
         let structured = request.response_schema.is_some();
+        let sent = request_body(request, repair);
         let builder = self
             .client
             .post(self.config.method_url(&request.model.id, "generateContent"))
             .header(CONTENT_TYPE, "application/json")
-            .body(request_body(request, repair).to_string());
-        let reply = exchange(builder, &self.config, &self.latch, self.limiter.as_ref()).await?;
+            .body(sent.to_string());
+        let reply = exchange(
+            builder,
+            Some(&sent),
+            &self.config,
+            &self.latch,
+            self.limiter.as_ref(),
+        )
+        .await?;
         Ok(match reply.body {
             Ok(body) => parse_generate(&body, reply.http_status, reply.duration_ms, structured),
             Err(detail) => AdapterReply {
@@ -517,9 +527,10 @@ pub(crate) struct Exchange {
 }
 
 /// Sendet einen Request mit Schlüssel-Header und wertet Fehlerantworten aus; gemeinsam für Text, Modellliste und
-/// Embeddings. Ist das Konto gesperrt, geht nichts hinaus.
+/// Embeddings; `sent` ist der gesendete Körper. Ist das Konto gesperrt, geht nichts hinaus.
 pub(crate) async fn exchange(
     builder: reqwest::RequestBuilder,
+    sent: Option<&Value>,
     config: &GeminiConfig,
     latch: &QuotaLatch,
     limiter: Option<&Arc<Limiter>>,
@@ -541,13 +552,13 @@ pub(crate) async fn exchange(
         .map_err(|e| AttemptFailure::from_reqwest(&e))?;
     let body: Result<Value, String> = serde_json::from_slice(&bytes).map_err(|e| e.to_string());
     if !status.is_success() {
+        let body = body.unwrap_or(Value::Null);
+        let body = match sent {
+            Some(sent) => hide_input(body, sent),
+            None => body,
+        };
         return Err(classify_error(
-            status,
-            &headers,
-            &body.unwrap_or(Value::Null),
-            config,
-            latch,
-            limiter,
+            status, &headers, &body, config, latch, limiter,
         ));
     }
     Ok(Exchange {

@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-use os_model::ai::hook::PageAiFields;
+use os_model::ai::hook::{PageAiFields, RunImages};
 use os_model::budget::{BudgetLedger, BudgetLimits, MicroUsd};
 use os_model::CrawlConfig;
 use os_store::ai::answers::{self, AnswerRow};
@@ -33,11 +33,12 @@ use os_store::ai::cache::Connection;
 use os_store::{CrawlFile, OpenMode, StoreError};
 
 use super::env::{AdapterSet, RunEnv};
-use super::items;
+use super::{images, items};
 use crate::decisions::exec::{
-    ActiveQuestion, Confirmation, DecisionRun, OwnerLease, OwnerStart, RunControl, RunEnd,
-    RunEstimate, RunItem, RunOptions, RunReport, Selection,
+    ActiveQuestion, Confirmation, DecisionRun, ImageRun, ImageStats, OwnerLease, OwnerStart,
+    RunControl, RunEnd, RunEstimate, RunItem, RunOptions, RunReport, Selection,
 };
+use crate::decisions::format::Subject;
 use crate::limits::Limiter;
 use crate::policy::Redactor;
 use crate::run_owner::RunOwner;
@@ -58,8 +59,10 @@ pub const SEGMENT_AFTER_CRAWL_EN: &str =
 /// verwendeter Profileintrag einer Systemfrage ([`RunNotice::ProfileEntryShadowed`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunNotice {
-    /// Bildfrage im Profil (08 AI-030, Nachtrag 28.11.2026, N01 E17, (b)): in 1.1 in keinem Lauf aktiv.
+    /// Bildfrage in einem Lauf, dessen Aufrufer keine Bilder laden kann (kein [`RunImages`]): keine Einträge.
     ImageUnsupported { question: String },
+    /// Zusammenfassung der Bildabrufe am Ende des Laufs (08 AI-026, „Ausgabe“).
+    ImagesLoaded { stats: ImageStats },
     /// Frage mit Segment-Bereich, deren Segment ausstehende Bedingungen hat, solange die Crawl-Analyse nicht
     /// abgeschlossen ist (08 AI-020, Nachtrag 28.11.2026, N01 E19, Ausnahme).
     SegmentPending { question: String, segment: String },
@@ -92,7 +95,7 @@ impl RunNotice {
             Self::ImageUnsupported { question }
             | Self::SegmentPending { question, .. }
             | Self::ProfileEntryShadowed { question } => question,
-            Self::Invalid { .. } | Self::ProviderRejected { .. } => "",
+            Self::Invalid { .. } | Self::ProviderRejected { .. } | Self::ImagesLoaded { .. } => "",
         }
     }
 
@@ -102,6 +105,7 @@ impl RunNotice {
     pub fn message_de(&self) -> String {
         match self {
             Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_DE.to_string(),
+            Self::ImagesLoaded { stats } => images::summary_de(stats),
             Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_DE.to_string(),
             Self::ProfileEntryShadowed { .. } => items::PROFILE_ENTRY_SHADOWED_DE.to_string(),
             Self::Invalid { message } => message.clone(),
@@ -119,6 +123,7 @@ impl RunNotice {
     pub fn message_en(&self) -> String {
         match self {
             Self::ImageUnsupported { .. } => items::IMAGE_QUESTIONS_UNSUPPORTED_EN.to_string(),
+            Self::ImagesLoaded { stats } => images::summary_en(stats),
             Self::SegmentPending { .. } => SEGMENT_AFTER_CRAWL_EN.to_string(),
             Self::ProfileEntryShadowed { .. } => items::PROFILE_ENTRY_SHADOWED_EN.to_string(),
             Self::Invalid { message } => message.clone(),
@@ -141,17 +146,33 @@ impl RunNotice {
     }
 
     fn from_error(message: &str) -> Self {
-        match message.split_once(": ") {
-            Some((id, hint)) if hint == items::IMAGE_QUESTIONS_UNSUPPORTED_DE => {
-                Self::ImageUnsupported {
-                    question: id.to_string(),
-                }
-            }
-            _ => Self::Invalid {
-                message: message.to_string(),
-            },
+        Self::Invalid {
+            message: message.to_string(),
         }
     }
+}
+
+/// Ohne Bilder ([`RunImages`]) laufen Bildfragen nicht: entfernt und als Meldung geliefert.
+fn hold_images(questions: &mut Vec<ActiveQuestion>, images: Option<&RunImages>) -> Vec<RunNotice> {
+    let mut held = Vec::new();
+    if images.is_none() {
+        questions.retain(|q| {
+            let image = q.def.subject == Subject::Image;
+            if image {
+                held.push(RunNotice::ImageUnsupported {
+                    question: q.def.id.clone(),
+                });
+            }
+            !image
+        });
+    }
+    held
+}
+
+/// Meldungen zurückgehaltener Bildfragen für [`JobError::NoQuestions`].
+fn no_questions(mut errors: Vec<String>, held: &[RunNotice]) -> JobError {
+    errors.extend(held.iter().map(RunNotice::diagnostic_de));
+    JobError::NoQuestions(errors)
 }
 
 /// Liefert die Namen der Segmente mit ausstehenden Bedingungen (Analyse- oder API-Werte, CRAWL-134) einer Crawl-Datei
@@ -476,6 +497,8 @@ pub enum JobConfirmation {
     Confirmed,
     /// Neuer Lauf ohne Bestätigung: über der Schwelle warten die Einträge mit `Pending (confirmation)`.
     Unconfirmed,
+    /// Wie [`Self::Unconfirmed`] als Teil eines Crawls: Die Schwelle gilt für dessen Summe ([`Confirmation::AskAboveInCrawl`]).
+    UnconfirmedInCrawl { earlier: MicroUsd },
     /// Fortsetzen: dieselbe Laufzeile, deren Bestätigung fortgilt; kein neuer Voranschlag.
     Resume,
 }
@@ -511,6 +534,8 @@ pub struct JobOutcome {
     /// „Analyse nicht abgeschlossen“ (N01 E19) und sonst nicht ausführbare Fragen; dazu nicht verwendete Profileinträge
     /// mit der `id` einer Systemfrage (K4-63).
     pub notices: Vec<RunNotice>,
+    /// Bildabrufe des Laufs (AI-026).
+    pub images: ImageStats,
 }
 
 /// Ablehnung bzw. Fehler eines KI-Laufs.
@@ -617,6 +642,7 @@ pub(crate) async fn run_chunk(
     control: RunControl,
     owner: Option<OwnerStart<'_>>,
     keep_latches: bool,
+    images: Option<ImageRun>,
 ) -> Result<RunReport, StoreError> {
     let now = || env.clock.now();
     let run = DecisionRun {
@@ -639,6 +665,7 @@ pub(crate) async fn run_chunk(
             selection,
             confirmation,
             keep_latches,
+            images,
             ..RunOptions::default()
         },
         now: &now,
@@ -710,6 +737,10 @@ pub fn confirmation_for(
             Ok(Confirmation::Granted)
         }
         JobConfirmation::Unconfirmed => Ok(Confirmation::AskAbove(env.threshold)),
+        JobConfirmation::UnconfirmedInCrawl { earlier } => Ok(Confirmation::AskAboveInCrawl {
+            threshold: env.threshold,
+            earlier,
+        }),
         JobConfirmation::Resume => Ok(match answers::confirmed_at(conn, run_id)? {
             Some(_) => Confirmation::Granted,
             None => Confirmation::AskAbove(env.threshold),
@@ -734,16 +765,29 @@ pub fn status_counts(
 
 /// Führt einen KI-Lauf aus (siehe Moduldokumentation). Braucht eine tokio-Laufzeit (Heartbeat des Besitzes); die
 /// Zukunft ist nicht `Send` (SQLite-Verbindung) – App, CLI und MCP rufen [`run_decisions_blocking`].
+///
+/// Ohne Bilder: Bildfragen laufen nicht und werden gemeldet. Mit Bildern: [`run_decisions_with`].
 pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome, JobError> {
+    run_decisions_with(env, job, None).await
+}
+
+/// Wie [`run_decisions`] mit den Bildern der Crawl-Datei und ihrem Lader (AI-026).
+pub async fn run_decisions_with(
+    env: &RunEnv,
+    job: DecisionsJob,
+    images: Option<RunImages>,
+) -> Result<JobOutcome, JobError> {
     let resolved = items::resolve_active_questions(&job.config, &job.questions);
     let mut questions = resolved.questions;
+    let held_images = hold_images(&mut questions, images.as_ref());
     if questions.is_empty() {
-        return Err(JobError::NoQuestions(resolved.errors));
+        return Err(no_questions(resolved.errors, &held_images));
     }
     let mut notices: Vec<RunNotice> = resolved
         .errors
         .iter()
         .map(|e| RunNotice::from_error(e))
+        .chain(held_images)
         .collect();
     // Nicht verwendete Profileinträge mit der `id` einer Systemfrage (08 AI-031, Nachtrag 29.11.2026, K4-63).
     notices.extend(
@@ -801,7 +845,11 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
             _ => super::note(format!("KI-Lauf ohne Einträge für {}", n.diagnostic_de())),
         }
     }
-    let run_items = items_with_segments(&job.pages, &segments);
+    let mut run_items = items_with_segments(&job.pages, &segments);
+    let image_questions = questions.iter().any(|q| q.def.subject == Subject::Image);
+    if let Some(images) = images.as_ref().filter(|_| image_questions) {
+        run_items.extend(images::run_items(images, &segments));
+    }
     let tools = Tools::new(env);
     let _limiter = super::controls().register_limiter(&job.crawl_path, tools.limiter.clone());
     let report = run_chunk(
@@ -817,10 +865,16 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
         control,
         Some(owner_of(owner)),
         false,
+        images.as_ref().map(|i| images::image_run(i, true)),
     )
     .await?;
     if matches!(report.end, RunEnd::Completed | RunEnd::Stopped) {
         answers::finish_run(conn, run_id, &env.clock.now().to_db())?;
+    }
+    if report.images != ImageStats::default() {
+        notices.push(RunNotice::ImagesLoaded {
+            stats: report.images,
+        });
     }
     // K4-54 (a): Kontoablehnung je Anbieter als Meldung (nennt den Anbieter, nicht den Schlüssel).
     for (provider, rejection) in tools.adapters.rejections() {
@@ -840,12 +894,22 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
         unavailable,
         commit_errors: report.commit_errors,
         notices,
+        images: report.images,
     })
 }
 
 /// Wie [`run_decisions`] auf einem eigenen Thread mit eigener (einfädiger) tokio-Laufzeit; blockiert bis zum Ende.
 /// Aufruf aus `spawn_blocking` bzw. einem Thread außerhalb der Arbeitsthreads.
 pub fn run_decisions_blocking(env: RunEnv, job: DecisionsJob) -> Result<JobOutcome, JobError> {
+    run_decisions_blocking_with(env, job, None)
+}
+
+/// [`run_decisions_with`] wie [`run_decisions_blocking`].
+pub fn run_decisions_blocking_with(
+    env: RunEnv,
+    job: DecisionsJob,
+    images: Option<RunImages>,
+) -> Result<JobOutcome, JobError> {
     std::thread::Builder::new()
         .name("os-ai-run".into())
         .spawn(move || {
@@ -853,7 +917,7 @@ pub fn run_decisions_blocking(env: RunEnv, job: DecisionsJob) -> Result<JobOutco
                 .enable_all()
                 .build()
                 .map_err(|e| JobError::Store(e.to_string()))?;
-            rt.block_on(run_decisions(&env, job))
+            rt.block_on(run_decisions_with(&env, job, images))
         })
         .map_err(|e| JobError::Store(e.to_string()))?
         .join()
@@ -865,9 +929,19 @@ pub fn run_decisions_blocking(env: RunEnv, job: DecisionsJob) -> Result<JobOutco
 /// ([`crate::decisions::exec::with_status_overlay`]); bei einem fremd geführten bzw. unterbrochenen Crawl lehnt er wie ein
 /// Lauf ab.
 pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimate, JobError> {
+    estimate_decisions_with(env, job, None)
+}
+
+/// Wie [`estimate_decisions`] mit den Bildern der Crawl-Datei; lädt kein Bild (AI-012, Nachtrag 22.12.2026).
+pub fn estimate_decisions_with(
+    env: &RunEnv,
+    job: &DecisionsJob,
+    images: Option<&RunImages>,
+) -> Result<RunEstimate, JobError> {
     let (mut questions, errors) = items::active_questions(&job.config, &job.questions);
+    let held = hold_images(&mut questions, images);
     if questions.is_empty() {
-        return Err(JobError::NoQuestions(errors));
+        return Err(no_questions(errors, &held));
     }
     let probe = CrawlFile::open(&job.crawl_path, OpenMode::ReadOnly)?;
     let occupancy = probe.occupancy(&*env.clock)?;
@@ -891,7 +965,10 @@ pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimat
     // input)` bei einem Pflichtfeld, AI-032 Nachtrag K4-73), den der Lauf nicht vergibt.
     let unavailable = unavailable_rows(conn, &questions, &job.pages, &overlay)?;
     overlay.extend(unavailable);
-    let run_items = items_with_segments(&job.pages, &segments);
+    let mut run_items = items_with_segments(&job.pages, &segments);
+    if let Some(images) = images {
+        run_items.extend(images::run_items(images, &segments));
+    }
     let tools = Tools::new(env);
     let now = || env.clock.now();
     let run = DecisionRun {
@@ -912,6 +989,7 @@ pub fn estimate_decisions(env: &RunEnv, job: &DecisionsJob) -> Result<RunEstimat
             cache: cache_options(job.selection),
             selection: job.selection,
             confirmation: Confirmation::AskAbove(MicroUsd(u64::MAX)),
+            images: images.map(|i| images::image_run(i, false)),
             ..RunOptions::default()
         },
         now: &now,
