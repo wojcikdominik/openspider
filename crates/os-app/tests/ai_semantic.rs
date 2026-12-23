@@ -560,11 +560,6 @@ async fn a_new_address_is_named_even_after_a_run_without_consent() {
         .unwrap();
     let refused = run(&app).await;
     assert_eq!(refused["requests"], 0);
-    assert!(refused["commitErrors"].as_array().unwrap().is_empty());
-    assert!(refused["notices"][0]["de"]
-        .as_str()
-        .unwrap()
-        .contains("Pending (consent)"));
     grant(&new.url);
     let sent = old.requests();
     let query = || {
@@ -578,6 +573,11 @@ async fn a_new_address_is_named_even_after_a_run_without_consent() {
     let status = call(&app, "ai.semanticStatus", Value::Null).await.unwrap();
     assert_eq!(status["addressChanged"], true);
     assert_eq!((old.requests(), new.requests()), (sent, 0));
+    assert!(refused["commitErrors"].as_array().unwrap().is_empty());
+    assert!(refused["notices"][0]["de"]
+        .as_str()
+        .unwrap()
+        .contains("Pending (consent)"));
     assert_eq!(run(&app).await["vectors"], 10);
     assert!(!query().await.unwrap()["hits"]
         .as_array()
