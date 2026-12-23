@@ -906,10 +906,12 @@ mod tests {
             codes(&cfg, json!({"segment": "Blog"})),
             ["segmentUnsupported"]
         );
-        assert_eq!(
-            codes(&cfg, json!({"input": {"type": "image"}})),
-            ["imageInputUnavailable"]
-        );
+        // Bilder sind seit 1.2 Eingabe von Chat-Prompts, sonst nicht (INTEG-163, INTEG-166).
+        let image = |category| json!({"input": {"type": "image"}, "category": category});
+        assert!(codes(&cfg, image("chat")).is_empty());
+        for category in ["embeddings", "moderation"] {
+            assert_eq!(codes(&cfg, image(category)), ["imageInputUnavailable"]);
+        }
     }
 
     // spec: INTEG-169

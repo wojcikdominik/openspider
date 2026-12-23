@@ -84,10 +84,9 @@ mod tests {
         let on = visible_tabs(PreviewSwitch::ON, all());
         let all = all();
         assert_eq!(ids(&on), ids(&all));
-        // 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
-        assert_eq!(off.len(), all.len() - 3);
-        assert!(!ids(&on).contains(&"AI"));
-        for tab in ["AI Decisions", "AI Suggestions", "AI Search"] {
+        // Vier KI-Tabs, „AI“ ist mit INTEG-174 gebaut (in 1.1 drei, K4-106).
+        assert_eq!(off.len(), all.len() - 4);
+        for tab in ["AI", "AI Decisions", "AI Suggestions", "AI Search"] {
             assert!(ids(&on).contains(&tab), "{tab}");
             assert!(!ids(&off).contains(&tab), "{tab}");
         }

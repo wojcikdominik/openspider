@@ -1,10 +1,10 @@
 //! Unabhängige Abnahme K4-106 (Plan-ID M4-F02c), Ausgabeweg App/Kern: „in Release 1.1 keine Platzhalter“.
 //!
 //! Soll laut Spec (05 UI-004, Nachtrag 01.12.2026, Klärung K4-106; dazu UI-004 Nachträge K4-19, K4-89 und 29.11.2026):
-//! * Schalter „KI“ an, Crawl der Fixture-Site → genau drei KI-Tabs („AI Decisions“, „AI Suggestions“, „AI Search“), kein
-//!   Tab „AI“ (INTEG-174); „AI Search“ zeigt nur Filter mit Auswertung – nicht die neun Filter aus AI-122, AI-125 und
+//! * Schalter „KI“ an, Crawl der Fixture-Site → genau vier KI-Tabs („AI“ seit 1.2, INTEG-174; „AI Decisions“, „AI
+//!   Suggestions“, „AI Search“); „AI Search“ zeigt nur Filter mit Auswertung – nicht die neun Filter aus AI-122, AI-125 und
 //!   AI-126; jeder angebotene KI-Filter liefert eine Gesamtzahl (UI-004, Nachtrag 29.11.2026: kein Platzhalter).
-//! * Kein angebotener Bulk-Export „Embedding-Vektoren“, „Alle erzeugten Bilder“, „Alle erzeugten Audiodateien“, kein
+//! * „AI:Embeddings“ ist seit 1.2 angeboten (OUT-069). Kein angebotener Bulk-Export „Alle erzeugten Bilder“, „Alle erzeugten Audiodateien“, kein
 //!   Bericht „Maßnahmenplan“, „Zugänglichkeit für KI-Crawler“ (AI-125), „AI-Search-Übersicht“ (AI-127); der gebaute
 //!   Bericht „AI Crawler Access“ (AI-121) bleibt angeboten. Schalter aus → kein KI-Tab, kein KI-Export (K4-89).
 //! * Ein ausgeblendeter Tab, Filter, Export oder Bericht wird beim direkten Abruf wie ein unbekannter Name abgelehnt; es
@@ -33,10 +33,10 @@ use os_app::dto::{CmdError, StartScope};
 use os_app::App;
 use serde_json::{json, Value};
 
-/// Alle KI-Tabs der Spec (UI-004 [M4]); in 1.1 ohne „AI“.
+/// Alle KI-Tabs der Spec (UI-004 [M4]).
 const AI_TAB_IDS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
-/// Die drei KI-Tabs in 1.1, in der Reihenfolge der Tab-Leiste aus UI-004.
-const OFFERED_AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
+/// Die angebotenen KI-Tabs in der Reihenfolge der Tab-Leiste aus UI-004; „AI“ seit 1.2 (INTEG-174).
+const OFFERED_AI_TABS: [&str; 4] = AI_TAB_IDS;
 /// Die neun Filter von „AI Search“ ohne Auswertung in 1.1: AI-122 (4), AI-125 (Issue-Filter), AI-126 (4).
 const HIDDEN_SEARCH_FILTERS: [&str; 9] = [
     "Blocked For AI Search Bots",
@@ -49,12 +49,10 @@ const HIDDEN_SEARCH_FILTERS: [&str; 9] = [
     "Headings Only Via JavaScript",
     "Structured Data Only Via JavaScript",
 ];
-/// Katalognamen der drei Bulk-Exporte und drei Berichte (Kennung im Katalog nachgeschlagen).
-const HIDDEN_BULK: [&str; 3] = [
-    "AI:Embeddings",
-    "AI:All Generated Images",
-    "AI:All Generated Audio",
-];
+/// Seit 1.2 angebotener Bulk-Export (OUT-069).
+const VECTOR_EXPORT: &str = "AI:Embeddings";
+/// Katalognamen der zwei Bulk-Exporte und drei Berichte ohne Funktion (Kennung im Katalog nachgeschlagen).
+const HIDDEN_BULK: [&str; 2] = ["AI:All Generated Images", "AI:All Generated Audio"];
 const HIDDEN_REPORTS: [&str; 3] = [
     "AI:Action Plan",
     "AI:AI Crawler Accessibility",
@@ -63,7 +61,7 @@ const HIDDEN_REPORTS: [&str; 3] = [
 /// Gemeinsame Fixture mit dem Vitest der Oberfläche.
 const CORE_FIXTURE: &str = "tests/fixtures/ai/k4-106-acceptance/core-1.1.json";
 
-/// Ein Name, der einen der sechs ausgeblendeten Exporte/Berichte meint – auch in anderer Schreibweise.
+/// Ein Name, der einen der fünf ausgeblendeten Exporte/Berichte meint – auch in anderer Schreibweise.
 fn is_hidden_export(name: &str) -> bool {
     let n = name.to_lowercase();
     HIDDEN_BULK
@@ -71,7 +69,6 @@ fn is_hidden_export(name: &str) -> bool {
         .chain(HIDDEN_REPORTS.iter())
         .any(|h| h.to_lowercase() == n)
         || [
-            "embedding",
             "generated image",
             "generated audio",
             "action plan",
@@ -217,12 +214,12 @@ fn view_spec(tab: &str, filter: &str) -> Value {
 // spec: UI-004 [M4]
 // spec: AI-123 [M4]
 // acceptance: independent
-// Schalter an, Crawl der Fixture-Site: genau drei KI-Tabs in der Reihenfolge der Tab-Leiste; „AI Search“ bietet nur
+// Schalter an, Crawl der Fixture-Site: genau vier KI-Tabs (seit 1.2 mit „AI“, INTEG-174) in der Reihenfolge der Tab-Leiste; „AI Search“ bietet nur
 // „All“ und die vier llms.txt-Filter (AI-123) an, keinen der neun Filter ohne Auswertung; nach der llms.txt-Prüfung
 // liefert jeder angebotene Filter eine echte Auswertung (Zählwert = Zeilen der Ansicht, `Missing llms.txt` = Startseite);
 // jeder Filter jedes angebotenen KI-Tabs hat eine Gesamtzahl, keinen Platzhalter.
 #[tokio::test]
-async fn switch_on_shows_three_ai_tabs_and_only_evaluated_ai_search_filters() {
+async fn switch_on_shows_four_ai_tabs_and_only_evaluated_ai_search_filters() {
     let _g = serial().await;
     let (_site, h) = crawled_home(true).await;
 
@@ -271,9 +268,10 @@ async fn switch_on_shows_three_ai_tabs_and_only_evaluated_ai_search_filters() {
         .iter()
         .filter(|(t, ..)| AI_TAB_IDS.contains(&t.as_str()))
         .collect();
-    assert!(
-        ai_rows.iter().all(|(t, ..)| t != "AI"),
-        "Tab „AI“ in catalog.filterCounts: {ai_rows:?}"
+    assert_eq!(
+        tab_filters(&tabs, "AI"),
+        ["All", "Errors"],
+        "Filter von „AI“ ohne eigene Prompts"
     );
     for (tab, filter, count) in &ai_rows {
         assert!(
@@ -334,10 +332,11 @@ async fn ai_suggestions_offers_element_filters_only_for_offered_tasks() {
 // spec: UI-004 [M4]
 // spec: AI-121 [M4]
 // acceptance: independent
-// Exportkatalog: Schalter an → keiner der sechs ausgeblendeten Exporte/Berichte, „AI Crawler Access“ weiter angeboten;
+// Exportkatalog: Schalter an → „AI:Embeddings“ (seit 1.2, OUT-069) und „AI Crawler Access“ angeboten, keiner der fünf
+// ausgeblendeten Exporte/Berichte;
 // Schalter aus (zur Laufzeit) → kein KI-Tab in catalog.tabs/filterCounts, kein KI-Export, kein KI-Bericht (K4-89).
 #[tokio::test]
-async fn export_catalog_hides_the_six_placeholders_and_switch_off_hides_all_ai() {
+async fn export_catalog_hides_the_five_placeholders_and_switch_off_hides_all_ai() {
     let _g = serial().await;
     let (_site, h) = crawled_home(true).await;
 
@@ -350,6 +349,10 @@ async fn export_catalog_hides_the_six_placeholders_and_switch_off_hides_all_ai()
     assert!(
         hidden.is_empty(),
         "ausgeblendete Einträge im Exportkatalog: {hidden:?}"
+    );
+    assert!(
+        bulk.iter().any(|n| n == VECTOR_EXPORT),
+        "{VECTOR_EXPORT} fehlt: {bulk:?}"
     );
     assert!(
         reports.iter().any(|n| is_access_report(n)),
@@ -387,8 +390,8 @@ async fn export_catalog_hides_the_six_placeholders_and_switch_off_hides_all_ai()
 // spec: UI-004 [M4]
 // spec: OUT-203
 // acceptance: independent
-// Direkter Abruf per Name (Schalter an): Tab „AI“, die neun Filter von „AI Search“, die drei Bulk-Exporte und drei
-// Berichte werden wie ein unbekannter Name abgelehnt (gleiche Fehlerklasse, gleicher Schlüssel, gleiches Feld);
+// Direkter Abruf per Name (Schalter an): Der Tab „AI“ öffnet sich und „AI:Embeddings“ ist ein bekannter Export (beides
+// seit 1.2); die neun Filter von „AI Search“, die zwei übrigen Bulk-Exporte und drei Berichte werden wie ein unbekannter Name abgelehnt (gleiche Fehlerklasse, gleicher Schlüssel, gleiches Feld);
 // keine Datei im Zielordner (auch nicht nur mit Kopfzeile), auch nicht über den Sammelexport.
 #[tokio::test]
 async fn hidden_names_are_rejected_like_unknown_names_and_write_no_file() {
@@ -397,14 +400,12 @@ async fn hidden_names_are_rejected_like_unknown_names_and_write_no_file() {
     let out = tempfile::tempdir().unwrap();
     let dir = out.path().to_string_lossy().into_owned();
 
-    let unknown_tab = rejection(&h.app, "view.open", view_spec("K4106 Unknown Tab", "All"))
+    rejection(&h.app, "view.open", view_spec("K4106 Unknown Tab", "All"))
         .await
         .expect("unbekannter Tab abgelehnt");
     for (tab, filter) in [("AI", "All"), ("AI", "Errors")] {
-        let e = rejection(&h.app, "view.open", view_spec(tab, filter))
-            .await
-            .unwrap_or_else(|| panic!("view.open {tab}:{filter} gelingt"));
-        assert_eq!(class(&e), class(&unknown_tab), "{tab}:{filter}: {e:?}");
+        let e = rejection(&h.app, "view.open", view_spec(tab, filter)).await;
+        assert!(e.is_none(), "{tab}:{filter}: {e:?}");
     }
     let unknown_filter = rejection(&h.app, "view.open", view_spec(TAB, "K4106 Unknown Filter"))
         .await
@@ -429,6 +430,11 @@ async fn hidden_names_are_rejected_like_unknown_names_and_write_no_file() {
         let reference = rejection(&h.app, command, args(unknown))
             .await
             .unwrap_or_else(|| panic!("{command} {unknown} gelingt"));
+        if command == "export.bulk" {
+            // Der Crawl hat keine Embeddings: Der Export nennt den Grund, statt den Namen nicht zu kennen.
+            let e = rejection(&h.app, command, args(VECTOR_EXPORT)).await;
+            assert_ne!(e.map(|e| class(&e)), Some(class(&reference)));
+        }
         for name in hidden {
             let e = rejection(&h.app, command, args(name))
                 .await
@@ -478,8 +484,8 @@ async fn hidden_names_are_rejected_like_unknown_names_and_write_no_file() {
 // spec: AI-013 [M4]
 // acceptance: independent
 // Modellwahl/Teilbudgets: Die Zeilen der Modellwahl kennzeichnen das Angebot (`offered`); angeboten sind die Aufgaben mit
-// Funktion in 1.1 – sicher `decision` (AI-039), `suggest-title` (AI-071), `suggest-meta` (AI-072), seit 1.2
-// `decision-vision` (AI-056); nicht angeboten `suggest-alt` und `suggest-h1`. Ein Profil mit Werten für ausgeblendete
+// Funktion: `decision` (AI-039), `suggest-title` (AI-071), `suggest-meta` (AI-072), seit 1.2 `decision-vision` (AI-056),
+// `suggest-h1` (AI-074), `suggest-alt` (AI-073) und `embedding` (INTEG-180); nicht angeboten die übrigen fünf. Ein Profil mit Werten für ausgeblendete
 // Aufgaben (Modell, Parameter, Teilbudgets, Regel (6)) wird gespeichert, gelesen, geprüft, mit einer Änderung an einer
 // angebotenen Aufgabe wieder gespeichert, exportiert, importiert und gelesen – die Werte bleiben unverändert.
 #[tokio::test]
@@ -510,10 +516,19 @@ async fn task_rows_mark_the_offer_and_profiles_keep_values_of_hidden_tasks() {
         "decision-vision",
         "suggest-title",
         "suggest-meta",
+        "suggest-h1",
+        "suggest-alt",
+        "embedding",
     ] {
         assert_eq!(offered.get(t), Some(&true), "{t} angeboten: {offered:?}");
     }
-    for t in ["suggest-alt", "suggest-h1"] {
+    for t in [
+        "redirect-confirm",
+        "link-anchor",
+        "ask-sql",
+        "audit-summary",
+        "llms-summary",
+    ] {
         assert_eq!(
             offered.get(t),
             Some(&false),
@@ -521,7 +536,7 @@ async fn task_rows_mark_the_offer_and_profiles_keep_values_of_hidden_tasks() {
         );
     }
 
-    // Profil mit Werten für ausgeblendete Aufgaben.
+    // Profil mit Werten für eine ausgeblendete Aufgabe (`ask-sql`) und für die seit 1.2 angebotenen.
     let dto = call(&h.app, "config.get", Value::Null).await;
     let mut cfg: os_model::CrawlConfig =
         serde_json::from_value(dto["config"].clone()).expect("CrawlConfig aus config.get");
@@ -704,7 +719,7 @@ fn guard_offered_ai_entries_are_built_and_hidden_ones_are_still_placeholders() {
         .iter()
         .find(|t| t.id == "AI")
         .expect("Tab „AI“ registriert");
-    assert!(ai.is_stub(), "Tab „AI“ ist kein Platzhalter mehr");
+    assert!(!ai.is_stub(), "Tab „AI“ ist wieder ein Platzhalter");
     let search = registered
         .iter()
         .find(|t| t.id == TAB)
@@ -733,12 +748,12 @@ fn guard_offered_ai_entries_are_built_and_hidden_ones_are_still_placeholders() {
         .iter()
         .map(|e| e.name)
         .collect();
-    let six: BTreeSet<&str> = HIDDEN_BULK
+    let hidden: BTreeSet<&str> = HIDDEN_BULK
         .iter()
         .chain(HIDDEN_REPORTS.iter())
         .copied()
         .collect();
-    assert_eq!(placeholders, six, "registrierte ausgeblendete Einträge");
+    assert_eq!(placeholders, hidden, "registrierte ausgeblendete Einträge");
     for e in catalog::placeholder_tables() {
         assert!(
             catalog::is_placeholder(e),
@@ -755,8 +770,6 @@ fn guard_offered_ai_entries_are_built_and_hidden_ones_are_still_placeholders() {
         .iter()
         .filter(|n| {
             is_hidden_export(n)
-                || n.starts_with("AI:All")
-                || n.starts_with("AI:Errors")
                 || HIDDEN_SEARCH_FILTERS
                     .iter()
                     .any(|f| n.as_str() == format!("{TAB}:{f}"))
@@ -766,6 +779,10 @@ fn guard_offered_ai_entries_are_built_and_hidden_ones_are_still_placeholders() {
         leaked.is_empty(),
         "Katalog nennt Ausgeblendetes: {leaked:?}"
     );
+    assert!(catalog::resolve(ExportKind::Bulk, VECTOR_EXPORT).is_ok());
+    for name in ["AI:All", "AI:Errors", VECTOR_EXPORT] {
+        assert!(listed.iter().any(|n| n == name), "{name} fehlt: {listed:?}");
+    }
     for name in HIDDEN_BULK {
         assert!(
             catalog::resolve(ExportKind::Bulk, name).is_err(),

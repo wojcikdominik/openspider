@@ -1294,14 +1294,10 @@ fn configure_sources(
 mod k4_106_placeholders {
     use super::*;
 
-    /// In Release 1.1 nicht angebotene KI-Platzhalter (05 UI-004, Nachtrag K4-106): `(Tab, None)` = ganzer Tab,
+    /// Nicht angebotene KI-Platzhalter (05 UI-004, Nachtrag K4-106): `(Tab, None)` = ganzer Tab,
     /// `(Tab, Some(Filter))` = einzelner Filter. Baut ein Paket einen davon, wird der Wächter rot und der Eintrag
     /// fällt hier weg.
-    const HIDDEN: [(&str, Option<&str>); 12] = [
-        ("AI", None),
-        // K4-106-N2: Element-Filter ohne Funktion in 1.1 (`suggest-h1`, `suggest-alt`).
-        ("AI Suggestions", Some("H1")),
-        ("AI Suggestions", Some("Alt Text")),
+    const HIDDEN: [(&str, Option<&str>); 9] = [
         ("AI Search", Some("Blocked For AI Search Bots")),
         ("AI Search", Some("Blocked For AI User Fetchers")),
         ("AI Search", Some("Blocked For AI Training Only")),
@@ -1378,13 +1374,13 @@ mod k4_106_placeholders {
                 "{t} {f:?} ist kein Platzhalter mehr: wieder anbieten"
             );
         }
-        // Drei KI-Tabs in 1.1; die übrigen Tabs unverändert gegenüber dem Register.
+        // Vier KI-Tabs, „AI“ seit 1.2 (INTEG-174); die übrigen Tabs unverändert gegenüber dem Register.
         let ai: Vec<&str> = all()
             .iter()
             .filter(|t| crate::compare::is_ai_task_tab(t.id))
             .map(|t| t.id)
             .collect();
-        assert_eq!(ai, ["AI Decisions", "AI Suggestions", "AI Search"]);
+        assert_eq!(ai, ["AI", "AI Decisions", "AI Suggestions", "AI Search"]);
         let plain = |tabs: Vec<TabDef>| -> Vec<(&'static str, Vec<&'static str>)> {
             tabs.into_iter()
                 .filter(|t| !crate::compare::is_ai_task_tab(t.id))

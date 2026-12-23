@@ -437,14 +437,14 @@ mod tests {
                 "Errors"
             ]
         );
-        // K4-106-N2: H1 und Alt Text sind Platzhalter, solange `suggest-h1`/`suggest-alt` in 1.1 keine Funktion haben.
+        // Seit 1.2 sind auch H1 (AI-074) und Alt Text (AI-073) gebaut (bis 1.1 Platzhalter, K4-106-N2).
         let stubs: Vec<&str> = tab
             .filters
             .iter()
             .filter(|f| f.is_stub())
             .map(|f| f.id)
             .collect();
-        assert_eq!(stubs, ["H1", "Alt Text"]);
+        assert!(stubs.is_empty(), "{stubs:?}");
         let titles = tab.filters.iter().find(|f| f.id == "Titles").unwrap();
         assert!(titles.default_columns.contains(&"Title Suggestion 1"));
         assert!(!titles
