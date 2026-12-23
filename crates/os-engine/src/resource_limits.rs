@@ -4,15 +4,19 @@
 //! * **Klasse:** Jede aufgenommene Ressource behält den Typ des Verweises, über den sie aufgenommen wurde; Rahmen gehören zu
 //!   keinem Typ. Ziele ihrer HTTP-Weiterleitungen (auch HSTS) erben ihn über die ganze Kette. Die Klassen führt
 //!   [`ResourceLimits`] als Bitmengen über die Kennungen, unabhängig von der Warteschlange und ihrer Auslagerung.
-//! * **Was zählt:** eingereihte interne Ressourcen. Externe belegen das Budget der externen Prüfungen (CRAWL-156).
+//! * **Was zählt:** eingereihte interne Ressourcen. Externe belegen das Budget der externen Prüfungen (CRAWL-156). Eine
+//!   Ressource, die eine schon bekannte robots.txt sperrt, belegt keinen Platz und wird nicht übersprungen; sie wird wie
+//!   sonst als gesperrt geführt.
 //! * **Übersprungen bleibt übersprungen,** auch wenn die Grenze in einer Pause erhöht wird – außer die URL wird später als
 //!   Seite gefunden; dann ist sie Seitenkandidat und zählt hier nicht.
 //! * **Fortsetzen und Absturz:** Klassen und Zählerstände ergeben sich aus der Datei ([`ResourceLimits::restore`]): aus dem
 //!   ersten Fundweg und den Weiterleitungen; wo der nicht genügt, aus der URL-Flagge [`FLAG_RESOURCE_CLASS`].
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use os_model::ext::FLAG_RESOURCE_CLASS;
+use os_fetch::robots::RobotsGate;
+use os_model::ext::{FLAG_RESOURCE_CLASS, RESOURCE_CLASS_BLOCKED};
 use os_model::{
     CrawlConfig, LimitsConfig, LinkType, NotCrawledReason, ResourceKind, UrlId, WriteBatch,
 };
@@ -47,6 +51,8 @@ pub(crate) struct ResourceLimits {
     classes: [Class; 4],
     /// Übersprungene URLs; ihre Abweisung ist geschrieben.
     skipped: IdSet,
+    /// robots.txt des Laufs, nur mit einer Grenze.
+    robots: Option<Arc<RobotsGate>>,
 }
 
 fn slot(kind: ResourceKind) -> usize {
@@ -72,8 +78,18 @@ impl ResourceLimits {
         }
     }
 
-    fn active(&self) -> bool {
+    pub fn active(&self) -> bool {
         self.classes.iter().any(|c| c.max != 0)
+    }
+
+    pub fn set_robots(&mut self, gate: &Arc<RobotsGate>) {
+        self.robots = self.active().then(|| Arc::clone(gate));
+    }
+
+    /// Die Ressource ist durch eine schon bekannte robots.txt gesperrt und belegt deshalb keinen Platz.
+    fn is_blocked(&self, c: &Cand<'_>) -> bool {
+        let limited = c.internal && c.resource.is_some_and(|k| self.classes[slot(k)].max != 0);
+        limited && (self.robots.as_ref()).is_some_and(|gate| gate.blocks_already(&c.norm.url))
     }
 
     /// Typ einer aufgenommenen Ressource; `None` für Seiten, Rahmen und externe Prüfungen von Links.
@@ -88,7 +104,7 @@ impl ResourceLimits {
         let kind = c.resource.filter(|_| c.internal)?;
         let class = &self.classes[slot(kind)];
         let exhausted = known.is_some_and(|id| self.skipped.get(id.0))
-            || (class.max != 0 && class.used >= class.max);
+            || (class.max != 0 && class.used >= class.max && !self.is_blocked(c));
         exhausted.then_some(IntakeReject {
             reason: NotCrawledReason::ResourceLimit,
             in_tables: true,
@@ -101,17 +117,22 @@ impl ResourceLimits {
         if known {
             self.skipped.clear(id.0);
         }
+        let blocked = self.is_blocked(c);
         if let Some(kind) = c.resource {
-            self.add(kind, id.0, c.internal);
+            self.add(kind, id.0, c.internal && !blocked);
         }
         // Der erste gespeicherte Fundweg nennt die Klasse nicht: Die URL war schon über einen anderen Weg bekannt, oder sie
         // ist ein Weiterleitungsziel (mehrere Quellen können darauf zeigen).
         let redirected = matches!(c.via, FoundVia::Redirect { .. });
-        if self.active() && (known || redirected) {
-            let value = c.resource.map_or(PAGE, |k| k.as_str());
+        if self.active() && (known || redirected || blocked) {
+            let class = c.resource.map_or(PAGE, |k| k.as_str());
+            let value = match blocked {
+                true => format!("{RESOURCE_CLASS_BLOCKED}{class}"),
+                false => class.to_string(),
+            };
             batch
                 .url_flags
-                .push((id, FLAG_RESOURCE_CLASS.to_string(), Some(value.to_string())));
+                .push((id, FLAG_RESOURCE_CLASS.to_string(), Some(value)));
         }
     }
 
@@ -187,8 +208,10 @@ impl ResourceLimits {
             let (id, value): (i64, String) = (row.get(0)?, row.get(1)?);
             decided.set(id);
             flagged.set(id);
-            if let (Some(internal), Ok(kind)) = (admitted.get(&id), value.parse()) {
-                out.add(kind, id, *internal);
+            let free = value.strip_prefix(RESOURCE_CLASS_BLOCKED);
+            let class = free.unwrap_or(&value);
+            if let (Some(internal), Ok(kind)) = (admitted.get(&id), class.parse()) {
+                out.add(kind, id, *internal && free.is_none());
             }
         }
         // 2. Erster Fundweg. Vor Schema 4 gibt es keine Fundwege; dann der erste Verweis.

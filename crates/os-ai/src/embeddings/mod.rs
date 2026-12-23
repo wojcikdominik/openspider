@@ -45,13 +45,14 @@ pub const EMBEDDING_PROVIDERS: [&str; 4] = ["openai", "openrouter", "ollama", "g
 /// Toleranz der Einheitslänge (AI-008: L2-Norm 1 ± 1e-6).
 pub const NORM_TOLERANCE: f64 = 1e-6;
 
-/// Ob ein Anbieter Embeddings liefern kann. Anthropic nie (AI-008).
+/// Ob ein Anbieter Embeddings liefern kann: die festen aus [`EMBEDDING_PROVIDERS`] und eigene Endpunkte (INTEG-161).
+/// Anthropic nie (AI-008).
 pub fn provider_offers_embeddings(provider: &str) -> bool {
-    EMBEDDING_PROVIDERS.contains(&provider)
+    EMBEDDING_PROVIDERS.contains(&provider) || crate::custom::is_custom(provider)
 }
 
-/// Modelle für die Embedding-Modellwahl (AI-011, Aufgabe `embedding`): Anbieter aus [`EMBEDDING_PROVIDERS`] und
-/// Fähigkeit `embeddings` laut Quelle des Modells (AI-001). Anthropic-Modelle fallen immer heraus, auch wenn eine Quelle
+/// Modelle für die Embedding-Modellwahl (AI-011, Aufgabe `embedding`): Anbieter nach
+/// [`provider_offers_embeddings`] und Fähigkeit `embeddings` laut Quelle des Modells (AI-001). Anthropic-Modelle fallen immer heraus, auch wenn eine Quelle
 /// sie fälschlich als embedding-fähig meldet.
 pub fn embedding_models(models: &[Model]) -> Vec<Model> {
     models

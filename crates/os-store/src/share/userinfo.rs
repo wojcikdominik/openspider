@@ -1,73 +1,79 @@
 //! Zugangsdaten in Adressen mitten in einem Text: Antwort-Header und robots.txt (CLOUD-011).
 //!
-//! Gesucht wird der Teil vor dem `@` einer Adresse (`schema://user:pass@host`, `//user@host`). Eine Adresse kann selbst
-//! prozentkodiert in der Abfrage einer anderen stehen; deshalb läuft die Suche zusätzlich über den ein- und mehrfach
-//! dekodierten Text, ändert aber nur die betroffene Stelle im Original. Außerhalb einer Adresse, in ihrem Pfad und in ihrer
-//! Abfrage bleibt jedes `@` unangetastet.
+//! Gesucht wird der Teil vor dem `@` einer Adresse (`schema://user:pass@host`, `//user@host`). Trenner und `@` dürfen einzeln
+//! im Klartext oder prozentkodiert stehen, auch mehrfach. Gesucht wird deshalb im vollständig dekodierten Text, in dem jedes
+//! Zeichen weiß, wie oft es kodiert war: Tiefer kodierte Zeichen als die Schrägstriche einer Adresse gehören zu ihrem Inhalt und
+//! beenden sie nicht. Geändert wird nur die betroffene Stelle im Original; außerhalb einer Adresse, in ihrem Pfad und in ihrer
+//! Abfrage bleibt jedes `@` unangetastet. Bereinigung und Nachweis benutzen dieselbe Funktion.
 
 /// Steht anstelle der Zugangsdaten.
 pub(super) const REMOVED: &str = "<entfernt>";
 
 /// So oft wird Prozentkodierung aufgelöst.
-const MAX_DECODE: usize = 3;
+const MAX_DECODE: u8 = 3;
 
 /// Schemata, bei denen Browser auch mit fehlenden oder überzähligen Schrägstrichen eine Adresse lesen.
 const SPECIAL: &[&str] = &["http", "https", "ftp", "ws", "wss"];
 
-/// Ein (dekodiertes) Byte und seine Stelle im Text.
+/// Ein dekodiertes Byte und seine Stelle im Text.
 #[derive(Clone, Copy)]
 struct Item {
     byte: u8,
-    /// Auf der untersuchten Stufe aus `%XX` entstanden.
-    encoded: bool,
+    /// So oft war das Zeichen kodiert; 0 = Klartext.
+    depth: u8,
     start: usize,
     end: usize,
 }
 
-/// Ersetzt alle Zugangsdaten durch [`REMOVED`]; `None`, wenn es keine gibt. `single`: Der ganze Text ist eine Adresse
-/// (`Location`), Leerzeichen beenden sie also nicht.
-pub(super) fn redact(text: &str, single: bool) -> Option<String> {
-    let mut current: Option<String> = None;
-    // Jede Runde entfernt mindestens eine Stelle; der Platzhalter selbst zählt nicht als Fund.
-    loop {
-        let source = current.as_deref().unwrap_or(text);
-        let Some(found) = first_level_with_findings(source, single) else {
-            return current;
-        };
-        let mut out = String::with_capacity(source.len());
-        let mut at = 0;
-        for (start, end) in found {
-            out.push_str(&source[at..start]);
-            out.push_str(REMOVED);
-            at = end;
-        }
-        out.push_str(&source[at..]);
-        current = Some(out);
-    }
+/// Trenner einer Adresse.
+struct Address {
+    /// Anfang samt Schema.
+    start: usize,
+    /// Erstes Zeichen hinter den Schrägstrichen.
+    authority: usize,
+    /// Kodierung der Schrägstriche; 0 ohne Schrägstriche.
+    depth: u8,
 }
 
-fn first_level_with_findings(text: &str, single: bool) -> Option<Vec<(usize, usize)>> {
+/// Ersetzt alle Zugangsdaten durch [`REMOVED`]; `None`, wenn es keine gibt. `single`: Der ganze Text ist eine Adresse
+/// (`Location`), Leerzeichen beenden sie also nicht. Der Aufwand wächst linear mit der Länge.
+pub(super) fn redact(text: &str, single: bool) -> Option<String> {
     if !text.contains(['@', '%']) {
         return None;
     }
+    let found = find(&decoded(text), single);
+    if found.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (start, end) in found {
+        out.push_str(&text[at..start]);
+        out.push_str(REMOVED);
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    Some(out)
+}
+
+fn decoded(text: &str) -> Vec<Item> {
     let mut items: Vec<Item> = text
         .bytes()
         .enumerate()
         .map(|(i, byte)| Item {
             byte,
-            encoded: false,
+            depth: 0,
             start: i,
             end: i + 1,
         })
         .collect();
-    for level in 0..=MAX_DECODE {
-        let found = find(&items, level > 0, single);
-        if !found.is_empty() {
-            return Some(found);
+    for _ in 0..MAX_DECODE {
+        match decode(&items) {
+            Some(next) => items = next,
+            None => break,
         }
-        items = decode(&items)?;
     }
-    None
+    items
 }
 
 /// Löst eine Stufe Prozentkodierung auf; `None`, wenn es keine mehr gibt.
@@ -85,7 +91,7 @@ fn decode(items: &[Item]) -> Option<Vec<Item>> {
             (Some(high), Some(low)) if item.byte == b'%' => {
                 out.push(Item {
                     byte: (high * 16 + low) as u8,
-                    encoded: true,
+                    depth: item.depth + 1,
                     start: item.start,
                     end: items[i + 2].end,
                 });
@@ -93,10 +99,7 @@ fn decode(items: &[Item]) -> Option<Vec<Item>> {
                 i += 3;
             }
             _ => {
-                out.push(Item {
-                    encoded: false,
-                    ..*item
-                });
+                out.push(*item);
                 i += 1;
             }
         }
@@ -104,40 +107,46 @@ fn decode(items: &[Item]) -> Option<Vec<Item>> {
     any.then_some(out)
 }
 
-fn find(items: &[Item], decoded: bool, single: bool) -> Vec<(usize, usize)> {
+fn find(items: &[Item], single: bool) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut i = 0;
     while i < items.len() {
-        let Some((start, authority)) = address_at(items, i) else {
+        let Some(address) = address_at(items, i) else {
             i += 1;
             continue;
         };
-        // Auf einer dekodierten Stufe zählen nur Adressen, deren Trenner kodiert waren; die übrigen sind schon geprüft.
-        if decoded && !items[i..authority].iter().any(|item| item.encoded) {
-            i += 1;
-            continue;
-        }
-        let opener = start.checked_sub(1).map(|p| items[p].byte);
-        let end = items[authority..]
+        let opener = address.start.checked_sub(1).map(|p| items[p]);
+        let rest = &items[address.authority..];
+        let len = rest
             .iter()
-            .position(|item| ends_authority(*item, opener, decoded, single))
-            .map_or(items.len(), |n| authority + n);
-        if let Some(at) = items[authority..end].iter().rposition(|i| i.byte == b'@') {
-            let user = &items[authority..authority + at];
+            .position(|item| ends_authority(*item, &address, opener, single))
+            .unwrap_or(rest.len());
+        if let Some(at) = rest[..len].iter().rposition(|i| i.byte == b'@') {
+            let user = &rest[..at];
             let removed = user.iter().map(|i| i.byte).eq(REMOVED.bytes());
             if user.iter().any(|i| i.byte != b':') && !removed {
-                found.push((user[0].start, user[user.len() - 1].end));
+                found.push((user[0].start, user[at - 1].end));
             }
         }
-        i = end.max(i + 1);
+        // `https://a.test,https://…`: Der Doppelpunkt am Ende gehört zum Schema der nächsten Adresse.
+        let next_scheme = usize::from(len > 0 && rest[len - 1].byte == b':');
+        i = (address.authority + len - next_scheme).max(i + 1);
     }
     found
 }
 
-/// Ob bei `i` der Trenner einer Adresse beginnt (`:` nach einem Schema oder `//` am Anfang einer schemalosen Adresse).
-/// Liefert den Anfang der Adresse und den des Teils hinter den Schrägstrichen.
-fn address_at(items: &[Item], i: usize) -> Option<(usize, usize)> {
+/// Ob bei `i` der Trenner einer Adresse beginnt: `:` nach einem Schema oder `//` am Anfang einer schemalosen Adresse.
+fn address_at(items: &[Item], i: usize) -> Option<Address> {
     let slash = |i: usize| items.get(i).is_some_and(|i| matches!(i.byte, b'/' | b'\\'));
+    let address = |start: usize, slashes: usize, authority: usize| Address {
+        start,
+        authority,
+        depth: items[slashes..authority]
+            .iter()
+            .map(|i| i.depth)
+            .max()
+            .unwrap_or(0),
+    };
     let skip_slashes = |mut i: usize| {
         while slash(i) {
             i += 1;
@@ -155,41 +164,50 @@ fn address_at(items: &[Item], i: usize) -> Option<(usize, usize)> {
         while start < i && !items[start].byte.is_ascii_alphabetic() {
             start += 1;
         }
-        let scheme: String = items[start..i]
-            .iter()
-            .map(|i| char::from(i.byte.to_ascii_lowercase()))
-            .collect();
-        return if SPECIAL.contains(&scheme.as_str()) {
-            Some((start, skip_slashes(i + 1)))
-        } else if !scheme.is_empty() && scheme != "mailto" && slash(i + 1) && slash(i + 2) {
-            Some((start, i + 3))
+        let is = |name: &str| {
+            items[start..i]
+                .iter()
+                .map(|i| i.byte.to_ascii_lowercase())
+                .eq(name.bytes())
+        };
+        return if SPECIAL.iter().any(|name| is(name)) {
+            Some(address(start, i + 1, skip_slashes(i + 1)))
+        } else if start < i && !is("mailto") && slash(i + 1) && slash(i + 2) {
+            Some(address(start, i + 1, i + 3))
         } else {
             None
         };
     }
     // `//` im Pfad (`/a//b@c`) ist keine Adresse.
     let begins = i.checked_sub(1).is_none_or(|p| {
-        let before = items[p].byte;
-        before.is_ascii_whitespace()
-            || matches!(
-                before,
-                b'"' | b'\'' | b'<' | b'(' | b'[' | b'=' | b',' | b';'
-            )
+        let before = items[p];
+        before.depth <= items[i].depth
+            && (before.byte.is_ascii_whitespace()
+                || matches!(
+                    before.byte,
+                    b'"' | b'\'' | b'<' | b'(' | b'[' | b'=' | b',' | b';'
+                ))
     });
-    (slash(i) && slash(i + 1) && begins).then(|| (i, skip_slashes(i)))
+    (slash(i) && slash(i + 1) && begins).then(|| address(i, i, skip_slashes(i)))
 }
 
-fn ends_authority(item: Item, opener: Option<u8>, decoded: bool, single: bool) -> bool {
+fn ends_authority(item: Item, address: &Address, opener: Option<Item>, single: bool) -> bool {
+    // Trennt in der äußeren Abfrage den nächsten Parameter ab; ebenso oft kodiert wie die Adresse gehört es zum Kennwort.
+    if item.byte == b'&' {
+        return item.depth < address.depth
+            || opener.is_some_and(|o| o.byte == b'=' && item.depth <= o.depth);
+    }
+    if item.depth > address.depth {
+        return false;
+    }
+    let opened_by = |byte: u8| opener.is_some_and(|o| o.byte == byte);
     match item.byte {
         b'/' | b'\\' | b'?' | b'#' => true,
-        // Trennt in der äußeren Abfrage den nächsten Parameter ab; kodiert gehört es zum Kennwort.
-        b'&' => decoded && !item.encoded,
         // Anführungszeichen und Klammern sind in Kennwörtern möglich und beenden nur, was sie geöffnet haben.
-        b'"' | b'\'' => opener == Some(item.byte),
-        b'>' => opener == Some(b'<'),
-        b')' => opener == Some(b'('),
-        b']' => false,
-        other => !single && other.is_ascii_whitespace(),
+        b'"' | b'\'' => opened_by(item.byte),
+        b'>' => opened_by(b'<'),
+        b')' => opened_by(b'('),
+        other => other.is_ascii_whitespace() && !(single && item.depth == 0),
     }
 }
 
@@ -241,6 +259,94 @@ mod tests {
         );
     }
 
+    /// Jedes Zeichen aus `:`, `/` und `@` steht für sich im Klartext, einfach (groß, klein) oder doppelt kodiert.
+    // spec: CLOUD-011
+    #[test]
+    fn separators_may_be_encoded_one_by_one() {
+        let forms = |c: char| -> Vec<String> {
+            let hex = format!("{:02X}", c as u32);
+            vec![
+                c.to_string(),
+                format!("%{hex}"),
+                format!("%{}", hex.to_lowercase()),
+                format!("%25{hex}"),
+            ]
+        };
+        for colon in forms(':') {
+            for slash in forms('/') {
+                for inner in forms(':') {
+                    for at in forms('@') {
+                        for (before, after) in [
+                            ("", "/x"),
+                            ("https://example.org/login?weiter=", "/x&a=1"),
+                            ("https://example.org/login?weiter=", "&mail=a%40b.example"),
+                            ("Sitemap: ", "/s.xml\n# kontakt@example.org"),
+                        ] {
+                            let address = |user: &str| {
+                                format!("{before}https{colon}{slash}{slash}{user}{at}ziel.example{after}")
+                            };
+                            let text = address(&format!("nutzer{inner}kennwort"));
+                            let clean = redact(&text, false);
+                            assert_eq!(clean.as_deref(), Some(&*address(REMOVED)), "{text}");
+                            assert_eq!(redact(&address(REMOVED), false), None, "{text}");
+                            // Ohne Zugangsdaten bleibt dieselbe Adresse unverändert.
+                            let plain = text.replace(&format!("nutzer{inner}kennwort{at}"), "");
+                            assert_eq!(redact(&plain, false), None, "{plain}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // spec: CLOUD-011
+    #[test]
+    fn deeper_encoded_characters_belong_to_the_password() {
+        for (text, expected) in [
+            (
+                "https://u:p%2Fq%40h.test/a",
+                "https://<entfernt>%40h.test/a",
+            ),
+            (
+                "https://u:p%20q%26r%40h.test/a",
+                "https://<entfernt>%40h.test/a",
+            ),
+            (
+                "https://a.test/?n=https%3A%2F%2Fu%3Ap%252Fq%40h.test%2Fa",
+                "https://a.test/?n=https%3A%2F%2F<entfernt>%40h.test%2Fa",
+            ),
+            (
+                "https://a.test,https://u:p@h.test/,https://v:q%40i.test/",
+                "https://a.test,https://<entfernt>@h.test/,https://<entfernt>%40i.test/",
+            ),
+        ] {
+            assert_eq!(redact(text, false).as_deref(), Some(expected));
+            assert_eq!(redact(expected, false), None, "{expected}");
+        }
+    }
+
+    // 2 MB je Muster: Bei quadratischem Aufwand liefe der Test stundenlang.
+    // spec: CLOUD-011
+    #[test]
+    fn long_texts_are_read_in_one_pass() {
+        for pattern in [
+            "https:",
+            "//",
+            "a//",
+            "=//",
+            "https://",
+            "https://a@",
+            "%25",
+            "%2540",
+            ":@",
+            "x",
+        ] {
+            let text = pattern.repeat(2_000_000 / pattern.len());
+            let once = redact(&format!("{text}@"), false).unwrap_or(text);
+            assert!(!once.is_empty());
+        }
+    }
+
     // spec: CLOUD-011
     #[test]
     fn other_at_signs_stay() {
@@ -255,6 +361,15 @@ mod tests {
             "https://h.test/?u=https%3A%2F%2Fi.test%2F&mail=a%40b.test",
             "https://h.test/?u=https%3A%2F%2Fi.test&mail=a@b.test",
             "https://h.test#a@b",
+            "https://h.test/a:b@c",
+            "https://h.test/a%3Ab%40c",
+            "https://h.test/a%2F%2Fb%40c",
+            "?mail=a%40b.example",
+            "/login?mail=a%2540b.example",
+            "https://h.test/?u=https://i.test&mail=a@b.test",
+            "https://h.test/?u=https://i.test&mail=a%40b.test",
+            "https://h.test/?u=https%3A%2F%2Fi.test%2Fuser%40x",
+            "https://h.test/?u=https%3A%2F%2Fi.test%3Fmail%3Da%40b.test",
             "https://@h.test/",
             "https: data: a@b.test",
             "Disallow: /*//x@y",
