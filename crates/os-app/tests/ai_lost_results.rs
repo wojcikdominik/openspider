@@ -55,10 +55,11 @@ async fn every_run_names_answers_the_crawl_file_did_not_take() {
         .unwrap();
 
     let all = json!({"tasks": [], "confirmed": true});
-    for (command, args) in [
-        ("ai.decisionsRun", &all),
-        ("ai.promptsRun", &all),
-        ("ai.suggestRun", &suggest),
+    // Der Mock liefert keine gültigen Titel: Je Vorschlag gehört ein Reparaturversuch (AI-021) zur selben Antwort.
+    for (command, args, per_answer) in [
+        ("ai.decisionsRun", &all, 1),
+        ("ai.promptsRun", &all, 1),
+        ("ai.suggestRun", &suggest, 2),
     ] {
         let sent = || mock.log().len();
         sql(
@@ -72,7 +73,7 @@ async fn every_run_names_answers_the_crawl_file_did_not_take() {
         let result = finished(&app, command, args).await;
         let first = sent() - before;
         // Nach der dritten nicht gespeicherten Antwort in Folge geht nichts mehr hinaus.
-        assert_eq!(first, 3, "{command}: {result}");
+        assert_eq!(first, 3 * per_answer, "{command}: {result}");
         assert_eq!(result["end"], "SaveFailed", "{command}: {result}");
         let notices = result["notices"].as_array().unwrap();
         let told = |lang: &str, text: &str| {
@@ -107,8 +108,12 @@ async fn every_run_names_answers_the_crawl_file_did_not_take() {
             assert_eq!(open.get("Success"), None, "{open:?}");
             assert_eq!(second, 22, "alle offenen Einträge: {result}");
         }
-        // Kein Eintrag blieb offen: Ein dritter Lauf sendet nichts.
-        finished(&app, command, args).await;
-        assert_eq!(sent() - before, first + second, "{command}");
+        if command == "ai.suggestRun" {
+            assert_eq!(second, 22 * per_answer, "alle offenen Einträge: {result}");
+        } else {
+            // Kein Eintrag blieb offen: Ein dritter Lauf sendet nichts.
+            finished(&app, command, args).await;
+            assert_eq!(sent() - before, first + second, "{command}");
+        }
     }
 }
