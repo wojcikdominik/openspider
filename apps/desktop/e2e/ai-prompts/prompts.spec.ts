@@ -185,7 +185,9 @@ test("Prompt anlegen, ausführen, Antworten im Tab AI lesen und Fehlgeschlagene 
   // INTEG-172: nur die fehlgeschlagene Seite wird neu angefragt.
   await grid.click({ position: { x: 160, y: 46 } });
   await page.keyboard.press("Shift+F10");
-  await page.getByRole("menuitem", { name: "AI → Request failed ones again" }).click();
+  // Mit der Tastatur: Das lange Menü rollt in Chromium unter einem Mausklick weg.
+  await page.getByRole("menuitem", { name: "AI → Request failed ones again" }).focus();
+  await page.keyboard.press("Enter");
   await expect(estimate).toBeVisible();
   await estimate.getByRole("button", { name: "Start" }).click();
   await expect(panel.getByText("2 done · 1 skipped")).toBeVisible({ timeout: 30_000 });
