@@ -89,7 +89,7 @@ it("Listenmodus, unpassende und unbekannte Website", async () => {
   cleanup();
   await edit({ ...base, crawl: { ...base.crawl, source: { kind: "spider", url: "https://notexample.org/" } }, evnxt: { website: "example.org", acceptPublishWarning: false } }, { status: { ...CONNECTED, websites: null } });
   await waitFor(() => expect(fx.calls("evnxt.refresh")).toHaveLength(1));
-  expect(await screen.findByText(/The start URL does not belong to example\.org\. The task will not start like this/)).toBeVisible();
+  expect(await screen.findByText(/The start URL does not match example\.org\. The task will not start like this/)).toBeVisible();
   expect(within(screen.getByTestId("evnxt-task")).getByRole("combobox")).toHaveValue("35");
 });
 
