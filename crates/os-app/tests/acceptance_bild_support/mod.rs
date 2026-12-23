@@ -5,7 +5,12 @@
 //! Alle Hosts enden auf `.test` und zeigen über die Host-Auflösung des Profils (CRAWL-123) auf den Bildserver. Schlüssel
 //! sind erfunden und liegen nur im Arbeitsspeicher.
 // acceptance: independent
-#![allow(dead_code, clippy::disallowed_types, clippy::disallowed_methods)]
+#![allow(
+    dead_code,
+    unused_imports,
+    clippy::disallowed_types,
+    clippy::disallowed_methods
+)]
 
 #[path = "../acceptance_d05_support/mod.rs"]
 pub mod d05;
