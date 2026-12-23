@@ -54,7 +54,7 @@ fn alt_instructions(limits: &ElementLimits, ctx: &PromptContext<'_>) -> String {
         "Name what can be seen and what matters about it on this page: the subject first, then the details that distinguish it. One short phrase or sentence, no more detail than needed.".to_string(),
         "If the image mainly shows text, a logo or a button, give that text or its function.".to_string(),
         format!("Each text has at most {} characters.", limits.max_chars),
-        match ctx.language {
+        match ctx.language.and_then(prompt_text::language_code) {
             Some(lang) => format!("Write in the language of the page (language code {lang})."),
             None => "Write in the language of the page title and of the text around the image.".to_string(),
         },

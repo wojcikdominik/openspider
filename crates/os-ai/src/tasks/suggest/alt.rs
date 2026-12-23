@@ -184,11 +184,9 @@ pub fn alt_images(
                 .iter()
                 .flat_map(|p| p.page_ids.iter().copied())
                 .collect();
-            let language = context.page_lang.clone().or_else(|| {
-                let sample = [context.page_title.as_deref(), context.context.as_deref()];
-                let sample = sample.into_iter().flatten().collect::<Vec<_>>().join(" ");
-                super::lang::detect(&sample, super::lang::MIN_CONFIDENCE)
-            });
+            let sample = [context.page_title.as_deref(), context.context.as_deref()];
+            let sample = sample.into_iter().flatten().collect::<Vec<_>>().join(" ");
+            let language = crate::prompt_text::page_language(context.page_lang.as_deref(), &sample);
             let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
             Some((
                 id,
