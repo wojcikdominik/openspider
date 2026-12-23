@@ -42,14 +42,14 @@ use crate::adapters::openrouter::OpenRouterModel;
 use crate::cache::input_hash;
 use crate::catalog::{TaskPlan, TaskSettings, TaskType};
 use crate::cost::estimate::{
-    confirmation_required, estimate_requests, Calibration, EstimatePath, EstimateTotals,
-    PlannedEntry, PlannedRequest, RequestEstimateInput, RequestTaskEstimate,
+    estimate_requests, Calibration, EstimatePath, EstimateTotals, PlannedEntry, PlannedRequest,
+    RequestEstimateInput, RequestTaskEstimate,
 };
 use crate::cost::log::detailed_request_record;
 use crate::cost::{
     cache_hit_record, reservation_for, LogContext, OutcomeDetails, PriceBasis, Rates,
 };
-use crate::decisions::exec::{Confirmation, ControlState, RunControl, RunEnd, Selection};
+use crate::decisions::exec::{ControlState, RunControl, RunEnd, Selection};
 use crate::decisions::input::truncate_chars;
 use crate::decisions::routing::plan_with_policy;
 use crate::limits::Limiter;
@@ -200,6 +200,19 @@ impl Source {
             None => plan(env).map(|p| p.model),
             Some(def) => model_of(env, def).map(|m| m.model),
         }
+    }
+
+    /// Gewähltes Modell, auch wenn sein Anbieter hier nicht eingerichtet ist; leer ohne eigene Wahl.
+    fn chosen_model(&self, env: &RunEnv) -> String {
+        let of_task = || {
+            let settings = env.task_settings.get(&TaskType::Embedding)?;
+            settings.model.as_ref().map(|m| m.model.clone())
+        };
+        self.own
+            .as_ref()
+            .map(|def| def.model.clone())
+            .or_else(of_task)
+            .unwrap_or_default()
     }
 
     fn settings(&self, model: &str) -> EmbeddingSettings {
@@ -648,13 +661,11 @@ pub fn estimate_embeddings(
         let embedder = embedders.get(&m.provider, &m.id)?;
         Price::of(env, &adapters, embedder.provider(), m)
     });
-    Ok(estimate_work(
-        &file,
-        env,
-        chosen.as_ref(),
-        price.as_ref(),
-        &work,
-    )?)
+    let mut row = estimate_work(&file, env, chosen.as_ref(), price.as_ref(), &work)?;
+    if chosen.is_none() {
+        row.estimate.model = origin.chosen_model(env);
+    }
+    Ok(row)
 }
 
 /// Budget je HTTP-Eintrag eines Bündels.
@@ -1109,16 +1120,11 @@ async fn run_owned(
     let confirmation = job::confirmation_for(conn, env, run_id, job.confirmation)?;
     resume_unpriced(conn, &adapters, run_id);
     let expected = EstimateTotals::of_tasks(std::slice::from_ref(&estimate.estimate)).expected;
-    let remaining = ledger.snapshot().ok().and_then(|s| s.remaining);
     let must_wait = estimate.requests > 0
-        && match confirmation {
-            Confirmation::Granted => false,
+        && confirmation
+            .required(&*ledger)
             // Ohne Preis immer nachfragen (AI-013, Nachtrag 22.12.2026).
-            Confirmation::AskAbove(threshold) => {
-                estimate.estimate.runs_unpriced()
-                    || confirmation_required(expected, threshold, remaining)
-            }
-        };
+            .is_some_and(|required| estimate.estimate.runs_unpriced() || required(expected));
     let limiter = std::sync::Arc::new(env.limiter());
     let _limiter = crate::run::controls().register_limiter(&job.crawl_path, limiter.clone());
     let settings = origin.settings(&model.id);

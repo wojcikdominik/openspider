@@ -497,6 +497,8 @@ pub enum JobConfirmation {
     Confirmed,
     /// Neuer Lauf ohne Bestätigung: über der Schwelle warten die Einträge mit `Pending (confirmation)`.
     Unconfirmed,
+    /// Wie [`Self::Unconfirmed`] als Teil eines Crawls: Die Schwelle gilt für dessen Summe ([`Confirmation::AskAboveInCrawl`]).
+    UnconfirmedInCrawl { earlier: MicroUsd },
     /// Fortsetzen: dieselbe Laufzeile, deren Bestätigung fortgilt; kein neuer Voranschlag.
     Resume,
 }
@@ -735,6 +737,10 @@ pub fn confirmation_for(
             Ok(Confirmation::Granted)
         }
         JobConfirmation::Unconfirmed => Ok(Confirmation::AskAbove(env.threshold)),
+        JobConfirmation::UnconfirmedInCrawl { earlier } => Ok(Confirmation::AskAboveInCrawl {
+            threshold: env.threshold,
+            earlier,
+        }),
         JobConfirmation::Resume => Ok(match answers::confirmed_at(conn, run_id)? {
             Some(_) => Confirmation::Granted,
             None => Confirmation::AskAbove(env.threshold),

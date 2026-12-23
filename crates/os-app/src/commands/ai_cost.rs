@@ -419,13 +419,19 @@ pub fn mark_missing_endpoints(
     cfg: &os_model::CrawlConfig,
     settings: &os_model::config::AiAppSettings,
 ) {
+    let of_prompt = |id: &str| {
+        let found = cfg.ai.prompts.iter().find(|p| p["id"] == id);
+        found.and_then(|p| p["provider"].as_str().map(str::to_string))
+    };
+    let source = cfg.embeddings.prompt_id();
     let provider = |task: &str| match task.strip_prefix(os_ai::tasks::prompts::SELECT_PREFIX) {
-        Some(id) => cfg
-            .ai
-            .prompts
-            .iter()
-            .find(|p| p["id"] == id)
-            .and_then(|p| p["provider"].as_str().map(str::to_string)),
+        Some(id) => of_prompt(id),
+        // Mit eigenem Prompt als Quelle nennt er Anbieter und Modell (INTEG-180).
+        None if task == os_ai::embeddings::TASK
+            && source != os_model::config::PAGE_EMBEDDING_PROMPT =>
+        {
+            of_prompt(source)
+        }
         None => cfg
             .ai
             .tasks

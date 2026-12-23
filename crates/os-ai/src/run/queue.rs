@@ -620,24 +620,38 @@ impl Worker {
                 }
             }
         }
+        // Die Schwelle gilt für die Summe des Crawls (AI-012), nach „Starten“ nur noch für die Embeddings.
+        let confirmation = match &run {
+            Some(state) if state.confirmed => job::JobConfirmation::Unconfirmed,
+            state => job::JobConfirmation::UnconfirmedInCrawl {
+                earlier: state.as_ref().map_or(MicroUsd(0), |s| s.expected.get()),
+            },
+        };
         // Der Embedding-Lauf nimmt das Lauf-Schloss selbst.
         drop((run, _turn));
         if inbox.end == Some(AiQueueEnd::Drain) && self.control.state() == ControlState::Running {
             if let (Some(env), Some(texts)) = (&self.embeddings, inbox.texts.take()) {
-                self.embed(env, texts, inbox.prompt_pages.take()).await;
+                self.embed(env, texts, inbox.prompt_pages.take(), confirmation)
+                    .await;
             }
         }
     }
 
     /// Fordert die Seitenvektoren an, bevor die Crawl-Analyse beginnt (04 INTEG-180). Ohne Kostenbestätigung bleiben die
     /// Seiten über der Schwelle offen (`Pending (confirmation)`).
-    async fn embed(&self, env: &RunEnv, texts: PageTextReader, pages: Option<PromptPageReader>) {
+    async fn embed(
+        &self,
+        env: &RunEnv,
+        texts: PageTextReader,
+        pages: Option<PromptPageReader>,
+        confirmation: job::JobConfirmation,
+    ) {
         let job = crate::embeddings::run::EmbeddingJob {
             crawl_path: self.start.crawl_file.clone(),
             config: self.start.config.clone(),
             texts,
             pages,
-            confirmation: job::JobConfirmation::Unconfirmed,
+            confirmation,
             selection: Selection::Open,
         };
         match crate::embeddings::run::run_embeddings(env, &job, self.control.clone()).await {

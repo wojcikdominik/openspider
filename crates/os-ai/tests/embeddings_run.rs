@@ -369,6 +369,30 @@ async fn costs_above_the_threshold_wait_and_the_budget_stops_the_run() {
 }
 
 // spec: AI-012
+// Nach dem Crawl gilt die Schwelle für dessen Summe: Was Fragen und Prompts schon kosten, zählt mit.
+#[tokio::test]
+async fn in_a_crawl_the_threshold_counts_the_earlier_parts() {
+    let mock = Mock::start().await;
+    let site = Site::new(&["Ein Text mit mehr als einem Token."]);
+    let env = RunEnv {
+        threshold: MicroUsd(1_000_000),
+        ..embed_env(&mock)
+    };
+    let run = |earlier| {
+        let mut job = site.job(Selection::Open);
+        let earlier = MicroUsd(earlier);
+        job.confirmation = JobConfirmation::UnconfirmedInCrawl { earlier };
+        let env = &env;
+        async move { run_embeddings(env, &job, RunControl::new()).await.unwrap() }
+    };
+    assert_eq!(run(1_000_000).await.end, RunEnd::NeedsConfirmation);
+    assert_eq!(site.status(1), "Pending (confirmation)");
+    assert_eq!(mock.posts(PATH).len(), 0);
+    assert_eq!(run(0).await.end, RunEnd::Completed);
+    assert_eq!(mock.posts(PATH).len(), 1);
+}
+
+// spec: AI-012
 // Der Voranschlag nennt dieselben Requests wie der Lauf und schreibt nichts.
 #[tokio::test]
 async fn the_estimate_matches_the_run_and_writes_nothing() {
