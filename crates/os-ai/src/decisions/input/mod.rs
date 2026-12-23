@@ -328,6 +328,8 @@ pub fn build_values(
             InputField::StructuredDataTypes => (!data.structured_data_types.is_empty())
                 .then(|| data.structured_data_types.join(", ")),
             InputField::PageType => non_empty(page_type),
+            // Nur für eigene Prompts; das Fragenformat weist sie ab.
+            InputField::Html | InputField::CustomExtraction => continue,
             InputField::Alt => non_empty(data.alt.as_deref()),
             InputField::ImageContext => non_empty(data.image_context.as_deref())
                 .map(|t| truncate_chars(&t, IMAGE_CONTEXT_MAX_CHARS).to_string()),
