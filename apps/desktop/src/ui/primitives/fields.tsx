@@ -125,6 +125,10 @@ export function Checkbox({ children, isSelected, onChange, isDisabled }: SwitchP
 export interface RadioOption {
   value: string;
   label: string;
+  /** Additional line below the label (radio groups only). */
+  description?: string;
+  /** The option is shown but cannot be chosen (radio groups only). */
+  isDisabled?: boolean;
 }
 
 export function RadioGroup({ label, value, onChange, options, orientation = "vertical", anchor, isDisabled }: {
@@ -141,9 +145,9 @@ export function RadioGroup({ label, value, onChange, options, orientation = "ver
       <Label className="os-label">{label}</Label>
       <div className="os-radio-items">
         {options.map((o) => (
-          <RacRadio key={o.value} value={o.value} className="os-radio">
+          <RacRadio key={o.value} value={o.value} className="os-radio" {...(o.isDisabled ? { isDisabled: true } : {})}>
             <span className="os-radio-dot" aria-hidden />
-            <span>{o.label}</span>
+            <span>{o.label}{o.description && <span className="os-radio-description">{o.description}</span>}</span>
           </RacRadio>
         ))}
       </div>

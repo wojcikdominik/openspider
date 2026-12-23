@@ -31,7 +31,8 @@ export function warningReached(s: AiCostSnapshot, percent: number): boolean {
 
 /** Text des Statusleistenfelds. */
 export function fieldText(t: TFn, s: AiCostSnapshot, lang: string): string {
-  const spent = usd(s.spentMicroUsd, lang);
+  const amount = usd(s.spentMicroUsd, lang);
+  const spent = s.priceUnknown ? t("ai-cost-plus-unknown", { amount }) : amount;
   if (s.budgetMicroUsd === null || s.budgetMicroUsd === undefined) return t("ai-cost-field-unlimited", { spent });
   return t("ai-cost-field", { spent, budget: usd(s.budgetMicroUsd, lang) });
 }

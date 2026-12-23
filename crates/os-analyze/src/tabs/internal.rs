@@ -25,10 +25,12 @@ pub(crate) const PCT_OF_TOTAL: &str =
      (SELECT COUNT(*) FROM urls h WHERE h.is_internal = 1 AND h.content_class = 'HTML' AND \
      h.status_code BETWEEN 200 AND 299) END";
 
-/// `Status`. URLs ohne Abruf haben keinen; zwei Gründe stehen trotzdem in der Liste und nennen sich: „Externe Links crawlen“
-/// ist aus („Not Checked“, A-11) oder das Budget der externen Prüfungen war erschöpft (CRAWL-156, Klärung 13 zu S4/S5).
+/// `Status`. URLs ohne Abruf haben keinen; drei Gründe stehen trotzdem in der Liste und nennen sich: „Externe Links crawlen“
+/// ist aus („Not Checked“, A-11) oder das Budget der externen Prüfungen war erschöpft (CRAWL-156) oder die
+/// Grenze eines Ressourcentyps (CRAWL-157, Klärung 13 zu S4/S5).
 pub(crate) const STATUS: &str = "COALESCE(u.status, CASE u.not_crawled_reason \
-     WHEN 'external_not_checked' THEN 'Not Checked' WHEN 'external_budget' THEN 'Not Checked (Budget)' END)";
+     WHEN 'external_not_checked' THEN 'Not Checked' WHEN 'external_budget' THEN 'Not Checked (Budget)' \
+     WHEN 'resource_limit' THEN 'Not Crawled (Resource Limit)' END)";
 
 /// `Redirect Type` in der Bezeichnung der Tabs (ONPAGE-018, K-03).
 pub(crate) const REDIRECT_TYPE: &str = "CASE u.redirect_type WHEN 'http' THEN 'HTTP Redirect' \

@@ -6,7 +6,7 @@ use os_model::evnxt::{
     Account, FailReason, IdempotencyKey, UploadManifest, UploadRequest, UploadState, Website,
 };
 use os_model::{CrawlId, CrawlState, Timestamp};
-use os_store::registry::evnxt::{EvnxtJournal, JournalEntry};
+use os_store::registry::evnxt::{EvnxtJournal, JournalEntry, SendWish};
 use os_store::registry::{self, Manager};
 use os_store::{CrawlFile, StorageProfile, StoreError};
 use store_common::*;
@@ -284,4 +284,115 @@ fn part_checksums_are_computed_from_a_range_of_the_file() {
         os_store::meta::sha256_hex("hello")
     );
     assert!(os_store::meta::sha256_range(&path, 2, 6).is_err());
+}
+
+fn wish(crawl_id: CrawlId, minute: u32, error: Option<&str>) -> SendWish {
+    SendWish {
+        crawl_id,
+        website_id: "w1".into(),
+        requested_at: at(minute),
+        error_code: error.map(Into::into),
+    }
+}
+
+// spec: CLOUD-015
+#[test]
+fn a_wish_to_send_needs_no_journal_entry_and_ends_with_the_crawl() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (crawl(dir.path(), 1), crawl(dir.path(), 2));
+    let j = EvnxtJournal::open(dir.path()).unwrap();
+    j.put_wish(&wish(a, 1, None)).unwrap();
+    j.put_wish(&wish(b, 2, Some("quota_exhausted"))).unwrap();
+    j.put_wish(&wish(a, 3, Some("connection_failed"))).unwrap();
+    assert!(j.history().unwrap().is_empty());
+    let reopened = EvnxtJournal::open(dir.path()).unwrap();
+    assert_eq!(
+        reopened.wishes().unwrap(),
+        [
+            wish(a, 3, Some("connection_failed")),
+            wish(b, 2, Some("quota_exhausted"))
+        ]
+    );
+    Manager::open(dir.path())
+        .unwrap()
+        .delete(&a, at(5))
+        .unwrap();
+    assert_eq!(j.wishes().unwrap().len(), 1);
+    let other = SendWish {
+        website_id: "w2".into(),
+        ..wish(b, 2, None)
+    };
+    j.put_wish(&other).unwrap();
+    assert_eq!(j.wishes().unwrap().len(), 2, "je Website einer");
+    j.remove_wish(&b, "w1").unwrap();
+    j.remove_wish(&b, "w1").unwrap();
+    assert_eq!(j.wishes().unwrap(), [other]);
+    j.remove_wish(&b, "w2").unwrap();
+    assert!(j.wishes().unwrap().is_empty());
+}
+
+// spec: CLOUD-015
+#[test]
+fn a_transferred_upload_fulfils_the_wish_but_not_a_newer_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = crawl(dir.path(), 1);
+    let mut j = EvnxtJournal::open(dir.path()).unwrap();
+    let elsewhere = SendWish {
+        website_id: "w2".into(),
+        ..wish(a, 1, None)
+    };
+    j.put_wish(&elsewhere).unwrap();
+    j.put_wish(&wish(a, 1, None)).unwrap();
+    // Vor der ersten Antwort des Dienstes steht die Domain im Vermerk.
+    let by_domain = SendWish {
+        website_id: "example.org".into(),
+        ..wish(a, 1, None)
+    };
+    j.put_wish(&by_domain).unwrap();
+    let mut e = entry(a, "a", "c1", 2);
+    e.state = Some(UploadState::Announced);
+    j.put(&e).unwrap();
+    assert_eq!(j.wishes().unwrap().len(), 3, "noch nicht übertragen");
+    e.state = Some(UploadState::Received);
+    j.put(&e).unwrap();
+    assert_eq!(j.wishes().unwrap(), [elsewhere]);
+    j.put_wish(&wish(a, 3, Some("connection_failed"))).unwrap();
+    e.state = Some(UploadState::Ready);
+    j.put(&e).unwrap();
+    assert_eq!(j.wishes().unwrap().len(), 2, "Wunsch nach diesem Upload");
+}
+
+// spec: CLOUD-013
+#[test]
+fn the_same_crawl_has_its_own_entry_and_count_per_website() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = crawl(dir.path(), 1);
+    let mut j = EvnxtJournal::open(dir.path()).unwrap();
+    let mut sent = |website: &str, content: &str, minute, state| {
+        let mut e = entry(id, "a", content, minute);
+        e.website_id = website.into();
+        e.package = None;
+        e.state = Some(state);
+        e.counted = true;
+        j.put(&e).unwrap();
+        e
+    };
+    let a = sent("w1", "c1", 1, UploadState::Ready);
+    let b = sent("w2", "c1", 2, UploadState::Ready);
+    let a2 = sent("w1", "c2", 3, UploadState::Failed);
+    let history = j.history().unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!((&history[0].current, &history[1].current), (&a2, &b));
+    assert_eq!(history[0].previous_ready.as_ref(), Some(&a));
+    assert_eq!(history[1].previous_ready, None);
+    assert_eq!(j.for_website("a", "w1", &id).unwrap(), [a2, a.clone()]);
+    assert!(j.for_website("b", "w1", &id).unwrap().is_empty());
+
+    // Scheitern alle Fassungen einer Website, ist der Crawl nur dort nicht mehr gezählt.
+    assert!(j.is_counted("a", "w1", &id).unwrap());
+    let mut failed = a;
+    failed.state = Some(UploadState::Failed);
+    j.put(&failed).unwrap();
+    assert!(!j.is_counted("a", "w1", &id).unwrap());
+    assert!(j.is_counted("a", "w2", &id).unwrap());
 }

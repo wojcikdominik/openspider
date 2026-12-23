@@ -12,7 +12,7 @@ use os_model::{CancelToken, CrawlConfig, CrawlState, FormLogin, HeaderEntry, Sys
 use os_store::share::{
     assess, build_copy, build_copy_with, Assessment, CopyRequest, Finding, FindingKind,
     KnownSecret, NotSendable, Phase, PreparedCopy, ShareError, ShareProgress, CLEARED_COLUMNS,
-    RESPONSE_HEADERS, SHARED_TABLES,
+    CONTENT_COLUMNS, FETCH_COLUMNS, RESPONSE_HEADERS, SHARED_TABLES,
 };
 use os_store::{CrawlFile, Migration, OpenMode, StorageProfile, StoreError, MIGRATIONS};
 use rusqlite::types::Value;
@@ -49,6 +49,14 @@ const NOT_SHARED: &[&str] = &[
     "custom_extraction_values",
     "custom_js_values",
     "custom_search_hits",
+    // M4-R0a, Schema 12 (CLOUD-011, Nachtrag 22.12.2026): Daten bezahlter Dienste, Social-Angaben, semantische Ergebnisse.
+    "dfs_backlinks",
+    "dfs_cache",
+    "dfs_cost_log",
+    "dfs_llm",
+    "dfs_ranked_keywords",
+    "dfs_serp_results",
+    "dfs_tasks",
     "directives",
     "discovery_edges",
     "ext_keys",
@@ -70,10 +78,14 @@ const NOT_SHARED: &[&str] = &[
     "screenshots",
     "sd_issues",
     "sd_items",
+    "semantic_pairs",
+    "semantic_results",
+    "semantic_runs",
     "serp_edits",
     "sitemap_entry_ext",
+    "social_images",
+    "social_tags",
     "spelling_findings",
-    // Entsteht mit Schema 10 (CRAWL-153); CLOUD-011 nennt sie nicht.
     "trap_evidence",
     "url_ext_data",
     "url_flags",
@@ -374,6 +386,8 @@ fn mark_every_table(conn: &Connection) -> BTreeMap<String, Vec<String>> {
                 match (table.as_str(), column.as_str(), ty.as_str()) {
                     ("page_html", "compression", _) => Value::Null,
                     ("page_html", "body_bytes", _) => Value::Integer(mark_len("body")),
+                    // Sonst wäre es die robots.txt eines fremden Hosts.
+                    ("robots_files", "origin", _) => Value::Text("mk-urls-origin-km".into()),
                     (_, _, "TEXT") => {
                         own.push(mark.clone());
                         Value::Text(mark)
@@ -544,6 +558,7 @@ fn only_marks_of_the_positive_list_reach_the_copy() {
         let expected = [
             "cf-generator-",
             "cf-scope.",
+            "cf-limits.",
             "cf-user_agent.",
             "cf-rendering.viewport.",
         ]
@@ -599,6 +614,11 @@ fn an_own_robots_txt_leaves_no_trace_but_its_row() {
         .unwrap();
     edit(
         &path,
+        "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length)
+         VALUES (3, 'https://eigen.test/', 'https://eigen.test/', 'https://eigen.test', 1, 'done', 'link', 0, 19)",
+    );
+    edit(
+        &path,
         &format!("UPDATE urls SET robots_matched_line = 'Disallow: /{mark}' WHERE id = 2"),
     );
     let result = built(&path);
@@ -613,6 +633,209 @@ fn an_own_robots_txt_leaves_no_trace_but_its_row() {
         ),
         ["custom:NULL", "ok:User-agent: *"]
     );
+}
+
+// Bild und PDF auf einer eigenen, nicht mitgecrawlten Subdomain: Die Sicht nimmt die Größe beim Bild aus `urls`, beim PDF aus
+// dem Header. Eine Länge, die keine Zahl ist, bleibt zurück.
+// spec: CLOUD-011
+#[test]
+fn sizes_of_files_on_foreign_hosts_stay_correct() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    edit(
+        &path,
+        "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length,
+                           content_class, content_type, status_code, status, size_bytes)
+         VALUES (21, 'https://img.site.test/a.png', 'https://img.site.test/a.png', 'https://img.site.test', 0, 'done', 'link', 0, 27,
+                 'Images', 'image/png', 200, 'OK', 123456),
+                (22, 'https://img.site.test/a.pdf', 'https://img.site.test/a.pdf', 'https://img.site.test', 0, 'done', 'link', 0, 27,
+                 'PDF', 'application/pdf', 200, 'OK', 5),
+                (23, 'https://img.site.test/b.pdf', 'https://img.site.test/b.pdf', 'https://img.site.test', 0, 'done', 'link', 0, 27,
+                 'PDF', 'application/pdf', 200, 'OK', 5);
+         INSERT INTO http_headers VALUES
+           (21, 'response', 0, 'content-length', '123456'), (21, 'response', 1, 'etag', 'mk-fremd-etag-km'),
+           (22, 'response', 0, 'content-length', '7890'), (22, 'request', 0, 'content-length', '1'),
+           (23, 'response', 0, 'content-length', 'mk-fremd-laenge-km');",
+    );
+    let result = built(&path);
+    let conn = result.conn();
+    let sizes = "SELECT url_id || ' ' || content_type || ' ' || size_bytes FROM q_urls WHERE url_id > 20 ORDER BY url_id";
+    assert_eq!(
+        strings(&conn, sizes),
+        [
+            "21 image/png 123456",
+            "22 application/pdf 7890",
+            "23 application/pdf 0"
+        ]
+    );
+    assert_eq!(
+        strings(&conn, sizes),
+        strings(&Connection::open(&path).unwrap(), sizes)
+    );
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT url_id || ' ' || direction || ' ' || name || ' ' || value FROM http_headers WHERE url_id > 20 ORDER BY url_id"
+        ),
+        ["21 response content-length 123456", "22 response content-length 7890"]
+    );
+    assert!(!contains(
+        &std::fs::read(&result.file).unwrap(),
+        b"mk-fremd-"
+    ));
+}
+
+// spec: CLOUD-011
+#[test]
+fn every_column_of_urls_is_fetch_or_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = Connection::open(crawl(dir.path(), "a.ospider", stored())).unwrap();
+    let columns = strings(&conn, "SELECT name FROM pragma_table_info('urls')");
+    for column in &columns {
+        let column = column.as_str();
+        assert!(
+            FETCH_COLUMNS.contains(&column) != CONTENT_COLUMNS.contains(&column),
+            "Spalte urls.{column} ist nicht als Abruf oder Inhalt eingestuft (im Zweifel Inhalt)"
+        );
+    }
+    assert_eq!(columns.len(), FETCH_COLUMNS.len() + CONTENT_COLUMNS.len());
+}
+
+/// Ergänzt `crawl` um 11 eigene Subdomain, 12 Seite eines fremden Hosts im Netz des Nutzers (gelesen wie eine eigene,
+/// etwa als Ziel einer verfolgten Weiterleitung), 13 dessen robots.txt (Hilfsabruf).
+fn add_foreign_host(path: &Path) {
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(
+        "INSERT INTO urls (id, url, address, origin, is_internal, in_tables, state, discovered_via, folder_depth, url_length,
+                           content_class, content_type, status_code, status, response_time_ms, redirect_url, title_1, meta_desc_1,
+                           h1_1, h2_1, word_count, text_ratio, hash_md5, indexability, indexability_status)
+         VALUES (11, 'https://blog.site.test/', 'https://blog.site.test/', 'https://blog.site.test', 1, 1, 'done', 'link', 0, 23,
+                 'HTML', 'text/html', 200, 'OK', 5, NULL, 'mk-intern-titel-km', NULL, NULL, NULL, 7, 0.5, 'aa', 'Indexable', NULL),
+                (12, 'http://localhost:8900/a', 'http://localhost:8900/a', 'http://localhost:8900', 0, 1, 'done', 'link', 0, 23,
+                 'HTML', 'text/html', 404, 'Not Found', 9, 'http://localhost:8900/b', 'mk-fremd-titel-km', 'mk-fremd-text-km',
+                 'mk-fremd-h1-km', 'mk-fremd-h2-km', 7, 0.5, 'mk-fremd-hash-km', 'Non-Indexable', 'noindex'),
+                (13, 'http://localhost:8900/robots.txt', 'http://localhost:8900/robots.txt', 'http://localhost:8900', 0, 0, 'done',
+                 'robots_txt', 0, 32, 'Other', 'text/plain', 200, 'OK', 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+         INSERT INTO links (id, source_id, target_id, target_raw, link_type, position, anchor, follow)
+         VALUES (11, 1, 12, 'http://localhost:8900/a', 'Hyperlink', 2, 'Extern', 1),
+                (12, 12, NULL, '/mk-fremd-ziel-km', 'Hyperlink', 0, 'mk-fremd-anker-km', 1);
+         INSERT INTO canonicals VALUES (12, 'html', 0, '/mk-fremd-canonical-km', 'http://localhost:8900/mk-fremd-canonical-km', NULL, 1);
+         INSERT INTO robots_files (origin, robots_url, fetch_status, status_code, attempts, body)
+         VALUES ('https://blog.site.test', 'https://blog.site.test/robots.txt', 'ok', 200, 1, 'mk-intern-robots-km'),
+                ('http://localhost:8900', 'http://localhost:8900/robots.txt', 'ok', 200, 1, 'mk-fremd-robots-km');
+         INSERT INTO http_headers VALUES (11, 'response', 0, 'server', 'mk-intern-header-km'),
+                (12, 'response', 0, 'server', 'mk-fremd-header-km'),
+                (13, 'response', 0, 'server', 'mk-fremd-header-km');",
+    )
+    .unwrap();
+    // Unkomprimiert, damit die Bytesuche ihn sähe.
+    for (id, body) in [(11, "mk-intern-html-km"), (12, "mk-fremd-html-km")] {
+        conn.execute(
+            "INSERT INTO page_html (url_id, encoding, body, compression, body_bytes, truncated) \
+             VALUES (?1, 'UTF-8', CAST(?2 AS BLOB), NULL, ?3, 0)",
+            params![id, body, body.len()],
+        )
+        .unwrap();
+    }
+}
+
+// spec: CLOUD-011
+#[test]
+fn source_text_and_content_of_foreign_hosts_stay_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    add_foreign_host(&path);
+    let result = built(&path);
+    let conn = result.conn();
+    let bytes = std::fs::read(&result.file).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let mut left = Vec::new();
+    for mark in [
+        "html",
+        "titel",
+        "text",
+        "h1",
+        "h2",
+        "hash",
+        "anker",
+        "ziel",
+        "canonical",
+    ] {
+        let mark = format!("mk-fremd-{mark}-km");
+        assert!(contains(&original, mark.as_bytes()), "{mark}");
+        if contains(&bytes, mark.as_bytes()) {
+            left.push(mark);
+        }
+    }
+    assert_eq!(left, [""; 0], "Inhalte des fremden Hosts in der Kopie");
+    assert_eq!(
+        strings(&conn, "SELECT address FROM q_page_html ORDER BY url_id"),
+        ["https://site.test/", "https://blog.site.test/"]
+    );
+    assert!(contains(&bytes, b"mk-intern-html-km"));
+    assert!(contains(&bytes, b"mk-intern-titel-km"));
+    // Der Abruf bleibt vollständig, der Inhalt ist leer.
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT concat_ws('|', address, status_code, status, content_type, redirect_url, response_time, inlinks,
+                              title_1, meta_description_1, h1_1, h2_1, canonical_link_element_1, word_count, hash)
+               FROM q_urls WHERE url_id = 12"
+        ),
+        ["http://localhost:8900/a|404|Not Found|text/html|http://localhost:8900/b|0.009|0"]
+    );
+}
+
+// spec: CLOUD-011
+#[test]
+fn robots_txt_and_headers_of_foreign_hosts_stay_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    add_foreign_host(&path);
+    let foreign = "SELECT value FROM http_headers WHERE url_id IN (12, 13) \
+                   UNION ALL SELECT body FROM robots_files WHERE origin LIKE '%localhost%'";
+    assert_eq!(strings(&Connection::open(&path).unwrap(), foreign).len(), 3);
+    let with_foreign = build(&path, &[]).unwrap().content_sha256;
+
+    let result = built(&path);
+    let conn = result.conn();
+    assert_eq!(strings(&conn, foreign), [""; 0]);
+    assert!(!contains(
+        &std::fs::read(&result.file).unwrap(),
+        b"mk-fremd-"
+    ));
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT body FROM robots_files WHERE origin = 'https://blog.site.test'"
+        ),
+        ["mk-intern-robots-km"]
+    );
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT value FROM q_response_headers WHERE url_id = 11"
+        ),
+        ["mk-intern-header-km"]
+    );
+    // Adresse, Ergebnis und Link bleiben: Daraus meldet evnxt defekte externe Links.
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT address || ' ' || status_code || ' ' || status FROM q_urls WHERE is_internal = 0"
+        ),
+        ["http://localhost:8900/a 404 Not Found"]
+    );
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT target_address FROM q_links WHERE target_url_id = 12"
+        ),
+        ["http://localhost:8900/a"]
+    );
+    // Was nicht mitgeht, ändert auch die Inhaltskennung nicht.
+    edit(&path, "UPDATE robots_files SET body = 'neu' WHERE origin LIKE '%localhost%'; DELETE FROM http_headers WHERE url_id > 11");
+    assert_eq!(build(&path, &[]).unwrap().content_sha256, with_foreign);
 }
 
 // spec: CLOUD-011
@@ -658,6 +881,8 @@ fn compare_read_api(source: &Path, result: &Built) {
         let (a, b) = (all_rows(original.conn(), &view), all_rows(&copy, &view));
         match view.as_str() {
             "q_manifest" | "q_config" => {}
+            // Liest `trap_evidence`, nicht auf der Positivliste.
+            "q_trap_evidence" => assert!(b.is_empty(), "{view}"),
             "q_response_headers" => {
                 let kept: Vec<_> = a
                     .into_iter()
@@ -706,17 +931,33 @@ fn the_read_api_deviates_exactly_where_the_spec_says() {
     let dir = tempfile::tempdir().unwrap();
     let path = crawl(dir.path(), "a.ospider", stored());
     {
-        // Jeder Schlüssel, den das Manifest liest, ist belegt; ein vergessener fiele im Vergleich auf.
+        // Jeder Schlüssel aus `crawl_meta`, den die Sicht laut ihrem SQL liest, ist belegt: Ein neuer, den die Bereinigung
+        // vergisst, fiele im Vergleich auf, auch wenn er im Manifest anders heißt.
         let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
-        for (key, value) in file.manifest().unwrap() {
-            if value.is_none()
-                && !["start_url_status", "start_url_status_code"].contains(&key.as_str())
-            {
-                file.set_meta(&key, "1").unwrap();
+        let sql = &strings(
+            file.conn(),
+            "SELECT sql FROM sqlite_schema WHERE name = 'q_manifest'",
+        )[0];
+        let read: BTreeSet<&str> = sql
+            .split("key = '")
+            .skip(1)
+            .map(|rest| rest.split('\'').next().unwrap())
+            .collect();
+        assert!(read.len() > 40, "{read:?}");
+        for key in read {
+            if file.get_meta(key).unwrap().is_none_or(|v| v.is_empty()) {
+                file.set_meta(key, "1").unwrap();
             }
         }
         file.set_meta("analysis_state", "completed").unwrap();
         assert!(file.manifest().unwrap().iter().all(|(_, v)| v.is_some()));
+        file.conn()
+            .execute(
+                "INSERT INTO trap_evidence (signal, pattern, admitted, detail, examples, first_seen_at) \
+                 VALUES ('cap', '/x', 1, '{}', '[]', '2026-10-13T07:35:00.000Z')",
+                [],
+            )
+            .unwrap();
     }
     compare_read_api(&path, &built(&path));
 }
@@ -918,6 +1159,174 @@ fn values_of_own_request_headers_are_searched_without_the_caller() {
     assert!(findings[0].to_string().contains("Authorization"));
 }
 
+// spec: CLOUD-011
+#[test]
+fn harmless_own_headers_need_confirmation_instead_of_refusing() {
+    let dir = tempfile::tempdir().unwrap();
+    let header = |name: &str, value: &str| HeaderEntry {
+        name: name.into(),
+        value: value.into(),
+        host: None,
+    };
+    let html: &[u8] = b"<body class='staging1'>env=staging1</body>";
+    // Auch mit Anmeldung nur ein Hinweis; anders als bei Cookies hängt das nicht am Crawl.
+    for login in [false, true] {
+        let mut config = stored();
+        config.http.headers = vec![header("X-Env", "staging1")];
+        if login {
+            config.auth.form = vec![FormLogin::default()];
+        }
+        let path = crawl(dir.path(), &format!("{login}.ospider"), config);
+        assert!(build(&path, &[]).unwrap().needs_confirmation.is_empty());
+        set_html(&Connection::open(&path).unwrap(), html);
+        let copy = build(&path, &[]).unwrap();
+        assert_eq!(places(&copy.needs_confirmation), [("page_html", "body", 1)]);
+        let kind = FindingKind::OwnHeader {
+            name: "X-Env".into(),
+        };
+        assert_eq!(copy.needs_confirmation[0].kind, kind);
+        let shown = format!(
+            "{} {:?}",
+            copy.needs_confirmation[0], copy.needs_confirmation
+        );
+        assert!(
+            shown.contains("X-Env") && !shown.contains("staging1"),
+            "{shown}"
+        );
+        // Die Header selbst gehen nie mit.
+        let result = built(&path);
+        assert!(!strings(&result.conn(), "SELECT osconfig FROM q_config")[0].contains("X-Env"));
+    }
+    // Derselbe Wert unter einem Namen für Zugangsdaten verweigert, auch neben einem harmlosen Header.
+    let mut config = stored();
+    config.http.headers = vec![header("X-Env", "staging1"), header("X-Api-Key", "staging1")];
+    let path = crawl(dir.path(), "name.ospider", config);
+    set_html(&Connection::open(&path).unwrap(), html);
+    let findings = refused(build(&path, &[]));
+    assert!(findings
+        .iter()
+        .any(|f| matches!(&f.kind, FindingKind::Secret { label } if label.contains("X-Api-Key"))));
+    // Ebenso ein Wert, der wie ein Token aussieht.
+    let mut config = stored();
+    config.http.headers = vec![header("X-Env", "a1b2c3d4e5f6a7b8")];
+    let path = crawl(dir.path(), "form.ospider", config);
+    set_html(&Connection::open(&path).unwrap(), b"a1b2c3d4e5f6a7b8");
+    assert_eq!(
+        places(&refused(build(&path, &[]))),
+        [("page_html", "body", 1)]
+    );
+}
+
+// spec: CLOUD-011
+#[test]
+fn credentials_in_response_headers_and_robots_txt_are_removed_without_refusing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    let headers = [
+        ("Location", "HTTPS://nutzer:kennwort@host.test/a?x=1#y", "HTTPS://<entfernt>@host.test/a?x=1#y"),
+        ("Location", "//nutzer:kennwort@host.test/a", "//<entfernt>@host.test/a"),
+        ("Location", "https://nut zer:kenn'wort@host.test/a", "https://<entfernt>@host.test/a"),
+        (
+            "Location",
+            "https://sso.test/?next=https%3A%2F%2Fnutzer%3Akennwort%40host.test%2Fa&mail=a%40b.test",
+            "https://sso.test/?next=https%3A%2F%2F<entfernt>%40host.test%2Fa&mail=a%40b.test",
+        ),
+        (
+            "Link",
+            "<https://nutzer:kennwort@host.test/a>; rel=\"next\", <https://nutzer@host.test/b>; rel=prev",
+            "<https://<entfernt>@host.test/a>; rel=\"next\", <https://<entfernt>@host.test/b>; rel=prev",
+        ),
+        (
+            "Refresh",
+            "0; url='https://nutzer:kenn%2Fwort%40@host.test/a'",
+            "0; url='https://<entfernt>@host.test/a'",
+        ),
+        (
+            "Content-Security-Policy",
+            "default-src 'self' https: *.host.test; report-uri https://nutzer:kennwort@host.test/r",
+            "default-src 'self' https: *.host.test; report-uri https://<entfernt>@host.test/r",
+        ),
+        // Keine Zugangsdaten: bleibt Zeichen für Zeichen.
+        (
+            "Link",
+            "<https://host.test/@name//x@y?mail=a@b.test>, <mailto:a@b.test>",
+            "<https://host.test/@name//x@y?mail=a@b.test>, <mailto:a@b.test>",
+        ),
+    ];
+    let robots = "# kontakt@example.org\nUser-agent: *\nDisallow: /a//b@c\n\
+                  Sitemap: https://nutzer:kennwort@host.test/s.xml\n# Größe 100%\n";
+    {
+        let conn = Connection::open(&path).unwrap();
+        for (position, (name, value, _)) in (10i64..).zip(&headers) {
+            conn.execute(
+                "INSERT INTO http_headers VALUES (1, 'response', ?1, ?2, ?3)",
+                params![position, name, value],
+            )
+            .unwrap();
+        }
+        conn.execute("UPDATE robots_files SET body = ?1", [robots])
+            .unwrap();
+    }
+    let result = built(&path);
+    let conn = result.conn();
+    let expected: Vec<&str> = headers.iter().map(|h| h.2).collect();
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT value FROM q_response_headers WHERE position >= 10 ORDER BY position"
+        ),
+        expected
+    );
+    assert_eq!(
+        strings(&conn, "SELECT body FROM robots_files"),
+        [robots.replace("nutzer:kennwort", "<entfernt>")]
+    );
+    let bytes = std::fs::read(&result.file).unwrap();
+    for part in ["nutzer", "kennwort", "nut zer", "kenn'wort"] {
+        assert!(!contains(&bytes, part.as_bytes()), "{part}");
+    }
+}
+
+// spec: CLOUD-011
+#[test]
+fn every_value_of_an_own_cookie_header_is_searched() {
+    let dir = tempfile::tempdir().unwrap();
+    let sid = "a1b2c3d4e5f6a7b8c9d0";
+    let source = |name: &str, cookie: String, html: &str| {
+        let mut config = stored();
+        config.http.headers = vec![HeaderEntry {
+            name: "cookie".into(),
+            value: cookie,
+            host: None,
+        }];
+        let path = crawl(dir.path(), name, config);
+        set_html(&Connection::open(&path).unwrap(), html.as_bytes());
+        path
+    };
+    let path = source(
+        "sid.ospider",
+        format!("lang=de; sid={sid}"),
+        &format!("de {sid}"),
+    );
+    let findings = refused(build(&path, &[]));
+    assert_eq!(places(&findings), [("page_html", "body", 1)]);
+    assert!(matches!(findings[0].kind, FindingKind::Secret { .. }));
+
+    let path = source(
+        "consent.ospider",
+        "consent=accepted; lang=de".into(),
+        "accepted de",
+    );
+    let copy = build(&path, &[]).unwrap();
+    assert_eq!(places(&copy.needs_confirmation), [("page_html", "body", 1)]);
+    assert_eq!(
+        copy.needs_confirmation[0].kind,
+        FindingKind::OwnHeader {
+            name: "cookie".into()
+        }
+    );
+}
+
 fn with_cookie(path: &Path, value: &str) {
     Connection::open(path)
         .unwrap()
@@ -1023,7 +1432,9 @@ fn userinfo_in_any_address_refuses_the_copy() {
         assert!(!format!("{error} {error:?}").contains("user:pass"));
         let findings = refused(Err(error));
         assert_eq!(places(&findings), [(table, column, 1)]);
-        assert_eq!(findings[0].kind, FindingKind::Userinfo);
+        // Nur bei einer Weiterleitung gibt es eine Seite zu nennen.
+        let source = (column == "redirect_url").then(|| "https://site.test/alt".to_string());
+        assert_eq!(findings[0].kind, FindingKind::Userinfo { source });
     }
     let mut config = stored();
     config.scope.exclude = vec![format!("^{address}"), "https://site.test/a".into()];
@@ -1040,6 +1451,64 @@ fn userinfo_in_any_address_refuses_the_copy() {
     );
     set_html(&Connection::open(&path).unwrap(), address.as_bytes());
     build(&path, &[]).unwrap();
+}
+
+// spec: CLOUD-011
+#[test]
+fn the_page_redirecting_to_credentials_is_named_without_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = |name: &str, page: &str, secrets: &[KnownSecret]| {
+        let path = crawl(dir.path(), name, stored());
+        edit(
+            &path,
+            &format!(
+                "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length)
+                 VALUES (3, 'https://nutzer:kennwort@site.test/ziel', 'https://nutzer:kennwort@site.test/ziel', 'https://site.test',
+                         1, 'done', 'redirect', 0, 38);
+                 UPDATE urls SET redirect_url = 'https://nutzer:kennwort@site.test/ziel', redirect_target_id = 3, url = '{page}',
+                                 address = '{page}' WHERE id = 2;"
+            ),
+        );
+        let error = build(&path, secrets).unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(
+            !shown.contains("nutzer") && !shown.contains("kennwort"),
+            "{shown}"
+        );
+        let findings = refused(Err(error));
+        let sources: Vec<(String, Option<String>)> = findings
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FindingKind::Userinfo { source } => Some((f.column.clone(), source.clone())),
+                _ => None,
+            })
+            .collect();
+        (sources, shown)
+    };
+    let page = Some("https://site.test/alt?x=1".to_string());
+    let (sources, shown) = source("a.ospider", "https://site.test/alt?x=1", &[]);
+    assert_eq!(
+        sources,
+        ["url", "address", "redirect_url"].map(|c| (c.to_string(), page.clone()))
+    );
+    assert!(shown.contains("Weiterleitung von https://site.test/alt?x=1"));
+
+    // Steht die Quelle selbst mit Zugangsdaten da, sind sie ersetzt.
+    let (sources, _) = source("b.ospider", "https://nutzer:kennwort@site.test/alt", &[]);
+    assert_eq!(
+        sources[0].1.as_deref(),
+        Some("https://<entfernt>@site.test/alt")
+    );
+
+    // Ein bekanntes Geheimnis in der Quelladresse: lieber keine Quelle.
+    let secret = [KnownSecret::new("Test", "token-0815-4711")];
+    let (sources, shown) = source(
+        "c.ospider",
+        "https://site.test/alt?t=token-0815-4711",
+        &secret,
+    );
+    assert!(sources.iter().all(|(_, s)| s.is_none()), "{sources:?}");
+    assert!(!shown.contains("token-0815"));
 }
 
 // spec: CLOUD-011
@@ -1284,6 +1753,20 @@ fn stored_rows_decide_whether_a_crawl_can_be_sent() {
     );
 }
 
+// Nur eine geprüfte externe Seite hat Quelltext: Er ginge nicht mit, die Kopie wäre für das Audit leer.
+// spec: CLOUD-018
+#[test]
+fn source_text_of_foreign_hosts_does_not_make_a_crawl_sendable() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", CrawlConfig::default());
+    add_foreign_host(&path);
+    assert_eq!(reason(&path), None);
+    edit(&path, "DELETE FROM http_headers WHERE url_id < 12");
+    assert_eq!(reason(&path), Some(NotSendable::HeadersNotStored));
+    edit(&path, "DELETE FROM page_html WHERE url_id <> 12");
+    assert_eq!(reason(&path), Some(NotSendable::SourceNotStored));
+}
+
 // spec: CLOUD-018
 #[test]
 fn migrated_files_are_judged_by_their_rows() {
@@ -1371,7 +1854,7 @@ fn foreign_missing_and_newer_files_are_errors() {
 
 /// Synthetischer Crawl: `OS_BENCH_PAGES` Seiten (Standard 20 000) mit je 30 Links und rund `OS_BENCH_KB` KB Quelltext
 /// (Standard 100). Schreibt Dauer je Abschnitt und Größen auf stdout. Der Speicherbedarf ist von außen zu messen
-/// (`/usr/bin/time -l`); `OS_BENCH_KEEP` legt die entpackte Kopie ab (für `scripts/ci/read_api_smoke.py`).
+/// (`/usr/bin/time -l`); `OS_BENCH_PACKED` legt die gepackte Kopie ab, `OS_BENCH_KEEP` die entpackte (für `scripts/ci/read_api_smoke.py`).
 // spec: CLOUD-012
 #[test]
 #[ignore = "Benchmark (EV-01): große Datei mit Quelltext (OS_BENCH_PAGES, OS_BENCH_KB, OS_BENCH_DIR)"]
@@ -1492,6 +1975,9 @@ fn bench_copy_of_a_large_crawl() {
     for (i, (phase, at)) in phases.iter().enumerate() {
         let until = phases.get(i + 1).map_or(end, |p| p.1);
         println!("  {phase:?} {:.1} s", (until - *at).as_secs_f64());
+    }
+    if let Some(packed) = std::env::var_os("OS_BENCH_PACKED") {
+        std::fs::copy(&copy.path, packed).unwrap();
     }
     if let Some(keep) = std::env::var_os("OS_BENCH_KEEP") {
         zstd::stream::copy_decode(

@@ -11,6 +11,7 @@ import { useConfig } from "../../config/frame/context";
 import { aiApi, offeredRows, type Level, type ModelOption, type ModelRef, type TaskRow } from "./api";
 import type { AccountsView } from "./accounts/api";
 import { ModelPicker, UnavailableNotice, useAccountsView } from "./accounts/ModelPicker";
+import { UseForAll } from "./UseForAll";
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
@@ -271,6 +272,8 @@ export function TaskTable() {
   const accounts = useAccountsView();
   const tasks = obj(obj(draftAi).tasks);
   return (
+    <>
+    <UseForAll draftAi={draftAi} accounts={accounts ?? null} onApply={(next) => draft.set("ai.tasks", next as Json)} />
     <TaskTableView
       rows={rows}
       error={error}
@@ -278,5 +281,6 @@ export function TaskTable() {
       onSetTask={(task, change) => draft.set("ai.tasks", patchTasks(tasks, task, change))}
       onReset={(task) => draft.set("ai.tasks", resetTask(tasks, task))}
     />
+    </>
   );
 }

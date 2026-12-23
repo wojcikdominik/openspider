@@ -3,7 +3,7 @@
 //! Die Tabelle liegt in den dauerhaften Verwaltungsdaten, nicht im verwerfbaren Metadaten-Index und nicht in der
 //! Crawl-Datei. Der evnxt-Schlüssel gehört nie hierher; kein Typ dieses Moduls hat ein Feld dafür. Je Anmeldung
 //! (Wiederholungsschlüssel) gibt es eine Zeile: So bleibt die vorige Auswertung erreichbar, wenn die neue Fassung
-//! desselben Crawls scheitert (Abschnitt F, F2). [`EvnxtJournal::history`] fasst sie je Crawl zusammen.
+//! desselben Crawls scheitert (Abschnitt F, F2). [`EvnxtJournal::history`] fasst sie je Crawl und Website zusammen.
 use super::*;
 use std::collections::BTreeSet;
 
@@ -11,7 +11,7 @@ use os_model::evnxt::{is_valid_id, FailReason, IdempotencyKey, UploadRequest, Up
 use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 mod facts;
-pub use facts::{upload_facts, UploadFacts};
+pub use facts::{crawl_config, upload_facts, UploadFacts};
 
 /// Migrationen von `.registry.sqlite` (`PRAGMA user_version`). Stand 0 sind Dateien bis 1.1; deren Tabellen `projects`
 /// und `locations` legt weiterhin `open_state` an. Neue Schritte nur anhängen und nur additiv: Ältere Programmversionen
@@ -48,6 +48,13 @@ const MIGRATIONS: &[&str] = &["CREATE TABLE evnxt_uploads(
         idempotency_key TEXT NOT NULL REFERENCES evnxt_uploads(idempotency_key) ON DELETE CASCADE,
         part INTEGER NOT NULL,
         PRIMARY KEY(idempotency_key, part)
+    ) WITHOUT ROWID;
+    CREATE TABLE evnxt_wishes(
+        crawl_id TEXT NOT NULL,
+        website_id TEXT NOT NULL,
+        requested_at TEXT NOT NULL,
+        error_code TEXT,
+        PRIMARY KEY(crawl_id, website_id)
     ) WITHOUT ROWID;"];
 
 /// Unerledigt: Es gibt noch eine lokale Kopie oder der Abbruch ist dem Dienst noch nicht gemeldet.
@@ -80,7 +87,7 @@ pub struct JournalEntry {
     pub key: IdempotencyKey,
     /// Konto-ID aus F1.
     pub account_id: String,
-    /// Kontoname zur Anzeige.
+    /// Kontoname zur Anzeige, bei leerem Namen die Konto-ID.
     pub account_name: String,
     /// Website-ID.
     pub website_id: String,
@@ -131,7 +138,7 @@ impl JournalEntry {
         Self {
             key,
             account_id: account.id.clone(),
-            account_name: account.name.clone(),
+            account_name: account.display_name().to_string(),
             website_id: website.id.clone(),
             website_domain: website.domain.clone(),
             request,
@@ -168,7 +175,21 @@ impl JournalEntry {
     }
 }
 
-/// Verlauf eines Crawls: ein Eintrag mit dem neuen Stand (CLOUD-014).
+/// „Senden ausstehend“ (CLOUD-015): Der Crawl soll gesendet werden, ist es aber nicht. Gilt auch ohne Journaleintrag, wenn schon
+/// die Vorprüfung scheiterte. Höchstens einer je Crawl und Website.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendWish {
+    /// Der Crawl.
+    pub crawl_id: CrawlId,
+    /// ID der Website; war der Dienst noch nie erreichbar, die Angabe des Aufrufs (ID oder Domain).
+    pub website_id: String,
+    /// Zeitpunkt des Wunsches.
+    pub requested_at: Timestamp,
+    /// Letzter Fehlercode (`evnxt.error`); `None`, solange kein Versuch zu Ende ging.
+    pub error_code: Option<String>,
+}
+
+/// Verlauf eines Crawls bei einer Website: ein Eintrag mit dem neuen Stand (CLOUD-013, CLOUD-014).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrawlHistory {
     /// Jüngster Upload.
@@ -193,7 +214,8 @@ impl EvnxtJournal {
 
     /// Legt den Eintrag an oder ersetzt ihn vollständig, einschließlich der bestätigten Teile. Wurde der Crawl
     /// inzwischen gelöscht und ist der Upload erledigt, verschwindet der Eintrag. Kennungen, die kein einzelner
-    /// Pfadabschnitt sind (`is_valid_id`), werden abgelehnt.
+    /// Pfadabschnitt sind (`is_valid_id`), werden abgelehnt. Ein übertragener Upload erledigt den Wunsch zu senden, wenn
+    /// der nicht jünger ist als der Eintrag: Die Abfrage eines alten Uploads löscht keinen neuen Wunsch.
     pub fn put(&mut self, e: &JournalEntry) -> Result<(), StoreError> {
         if !is_valid_id(&e.website_id) || e.upload_id.as_deref().is_some_and(|id| !is_valid_id(id))
         {
@@ -264,6 +286,18 @@ impl EvnxtJournal {
             ),
             [&key],
         )?;
+        let sent = |s: &UploadState| s.is_transferred() && *s != UploadState::Failed;
+        if e.state.as_ref().is_some_and(sent) {
+            tx.execute(
+                "DELETE FROM evnxt_wishes WHERE crawl_id=?1 AND requested_at<=?2 AND website_id IN (?3, ?4)",
+                params![
+                    e.crawl_id().to_string(),
+                    e.created_at.to_db(),
+                    e.website_id,
+                    e.website_domain
+                ],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -298,19 +332,33 @@ impl EvnxtJournal {
             .pop())
     }
 
-    /// Alle Uploads eines Crawls, jüngster zuerst.
+    /// Alle Uploads eines Crawls an jede Website, jüngster zuerst.
     pub fn for_crawl(&self, crawl: &CrawlId) -> Result<Vec<JournalEntry>, StoreError> {
         self.select("crawl_id=?1", &[&crawl.to_string()])
     }
 
-    /// Verlauf je Crawl, jüngster Upload zuerst.
+    /// Alle Uploads eines Crawls an eine Website, jüngster zuerst.
+    pub fn for_website(
+        &self,
+        account_id: &str,
+        website_id: &str,
+        crawl: &CrawlId,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        self.select(
+            "account_id=?1 AND website_id=?2 AND crawl_id=?3",
+            &[account_id, website_id, &crawl.to_string()],
+        )
+    }
+
+    /// Verlauf je Crawl und Website, jüngster Upload zuerst. Derselbe Crawl an zwei Websites steht zweimal darin.
     pub fn history(&self) -> Result<Vec<CrawlHistory>, StoreError> {
         let mut out: Vec<CrawlHistory> = Vec::new();
         let mut index = HashMap::new();
         for e in self.select("crawl_deleted=0", &[])? {
-            match index.get(&e.crawl_id()) {
+            let target = (e.crawl_id(), e.account_id.clone(), e.website_id.clone());
+            match index.get(&target) {
                 None => {
-                    index.insert(e.crawl_id(), out.len());
+                    index.insert(target, out.len());
                     out.push(CrawlHistory {
                         current: e,
                         previous_ready: None,
@@ -354,7 +402,8 @@ impl EvnxtJournal {
     }
 
     /// Ob dieser Crawl bei dieser Website schon gezählt wurde; dann sperrt die Vorprüfung des Kontingents nicht
-    /// (CLOUD-010). Das Kontingent hängt an der Website (CLOUD-003).
+    /// (CLOUD-010). Das Kontingent hängt an der Website (CLOUD-003). Gescheiterte Fassungen zählen nie, auch wenn ihr Eintrag
+    /// noch als gezählt markiert ist: Scheitern alle, kommt das Kontingent zurück (Abschnitt F).
     pub fn is_counted(
         &self,
         account_id: &str,
@@ -363,7 +412,8 @@ impl EvnxtJournal {
     ) -> Result<bool, StoreError> {
         Ok(self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM evnxt_uploads
-                 WHERE account_id=?1 AND website_id=?2 AND crawl_id=?3 AND counted=1)",
+                 WHERE account_id=?1 AND website_id=?2 AND crawl_id=?3 AND counted=1
+                   AND state IS NOT 'failed')",
             params![account_id, website_id, crawl.to_string()],
             |r| r.get(0),
         )?)
@@ -374,6 +424,59 @@ impl EvnxtJournal {
         self.conn.execute(
             "DELETE FROM evnxt_uploads WHERE idempotency_key=?1",
             [key.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// Merkt „Senden ausstehend“ vor oder ersetzt den Vermerk zu Crawl und Website.
+    pub fn put_wish(&self, wish: &SendWish) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO evnxt_wishes(crawl_id, website_id, requested_at, error_code) VALUES (?1,?2,?3,?4)",
+            params![
+                wish.crawl_id.to_string(),
+                wish.website_id,
+                wish.requested_at.to_db(),
+                wish.error_code
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Alle Vermerke, jüngster zuerst.
+    pub fn wishes(&self) -> Result<Vec<SendWish>, StoreError> {
+        let raw = self
+            .conn
+            .prepare(
+                "SELECT crawl_id, website_id, requested_at, error_code FROM evnxt_wishes
+                 ORDER BY requested_at DESC, crawl_id DESC, website_id",
+            )?
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        raw.into_iter()
+            .map(|(crawl_id, website_id, requested_at, error_code)| {
+                Ok(SendWish {
+                    crawl_id: crawl_id.parse()?,
+                    website_id,
+                    requested_at: Timestamp::from_db(&requested_at)?,
+                    error_code,
+                })
+            })
+            .collect()
+    }
+
+    /// Entfernt den Vermerk zu einer Website (gesendet oder verworfen); ein fehlender ist kein Fehler. `website_id` steht so
+    /// da, wie der Vermerk sie nennt.
+    pub fn remove_wish(&self, crawl: &CrawlId, website_id: &str) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM evnxt_wishes WHERE crawl_id=?1 AND website_id=?2",
+            [crawl.to_string().as_str(), website_id],
         )?;
         Ok(())
     }
@@ -400,10 +503,11 @@ impl EvnxtJournal {
     }
 }
 
-/// Der Crawl wurde gelöscht (CLOUD-013): Sein Verlauf verschwindet. Eine laufende Übertragung hängt nicht am Original
+/// Der Crawl wurde gelöscht (CLOUD-013): Sein Verlauf und der Wunsch zu senden verschwinden. Eine laufende Übertragung hängt nicht am Original
 /// (CLOUD-012); ihr Eintrag bleibt bis zum Ende im Journal, erscheint aber nicht mehr im Verlauf.
 pub(super) fn crawl_deleted(conn: &Connection, crawl: &CrawlId) -> Result<(), StoreError> {
     let id = crawl.to_string();
+    conn.execute("DELETE FROM evnxt_wishes WHERE crawl_id=?1", [&id])?;
     let any: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM evnxt_uploads WHERE crawl_id=?1 LIMIT 1",

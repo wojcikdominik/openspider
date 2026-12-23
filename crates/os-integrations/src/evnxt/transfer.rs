@@ -217,13 +217,7 @@ impl<'a> Run<'a> {
     /// Einwilligung, dann Konto und Rechte (F1).
     pub(super) async fn preflight(&self) -> Result<AccountInfo, SendError> {
         self.still_allowed()?;
-        let info = self
-            .repeat(|| self.client.account())
-            .await?
-            .map_err(|e| match e.action() {
-                ErrorAction::ServiceUnavailable => SendError::ServiceUnavailable,
-                _ => e.into(),
-            })?;
+        let info = self.account().await?;
         if info.account.id != self.account_id {
             return Err(SendError::OtherAccount);
         }
@@ -233,13 +227,28 @@ impl<'a> Run<'a> {
         Ok(info)
     }
 
-    /// Wartet, bis keine andere Übertragung dieses Kontos läuft.
+    pub(super) async fn account(&self) -> Result<AccountInfo, SendError> {
+        self.repeat(|| self.client.account())
+            .await?
+            .map_err(|e| match e.action() {
+                ErrorAction::ServiceUnavailable => SendError::ServiceUnavailable,
+                _ => e.into(),
+            })
+    }
+
+    /// Wartet, bis keine andere Übertragung dieses Kontos läuft; ohne Bedienung höchstens `max_halt` (CLOUD-015).
     pub(super) async fn wait_for_account(&self) -> Result<Held, SendError> {
         let name = format!("konto-{}", os_store::meta::sha256_hex(&self.account_id));
+        let clock = &self.evnxt.0.env.clock;
+        let since = clock.monotonic();
         loop {
             if let Some(held) = self.evnxt.0.locks.try_acquire(&name)? {
                 self.control.update(|s| s.waiting = false);
                 return Ok(held);
+            }
+            let waited = clock.monotonic().saturating_sub(since);
+            if self.max_halt.is_some_and(|max| waited >= max) {
+                return Err(SendError::AccountBusy);
             }
             self.evnxt.wait_step(self.control).await?;
         }
@@ -613,7 +622,7 @@ impl<'a> Run<'a> {
         let known = self
             .evnxt
             .journal()
-            .for_crawl(&entry.crawl_id())?
+            .for_website(&entry.account_id, &entry.website_id, &entry.crawl_id())?
             .into_iter()
             .find(|e| e.upload_id.as_ref() == Some(&existing.upload_id));
         if let Some(mut known) = known {

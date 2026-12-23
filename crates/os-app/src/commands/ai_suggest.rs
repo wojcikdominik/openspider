@@ -476,7 +476,46 @@ pub fn catalog_plan(element: Element, cfg: &CrawlConfig) -> Option<(TaskPlan, Ra
     Some((plan, rates, overhead))
 }
 
+/// Wie [`catalog_plan`], dazu Modelle eigener Endpunkte (INTEG-161) mit ihrer Preiswahl; Preis `None` = unbekannt.
+fn element_plan(
+    element: Element,
+    cfg: &CrawlConfig,
+    settings: &os_model::config::AiAppSettings,
+) -> Option<(TaskPlan, Option<Rates>, u64)> {
+    let task = element.task();
+    let chosen = cfg
+        .ai
+        .tasks
+        .get(task.as_str())
+        .and_then(|t| t.model.as_ref())
+        .filter(|m| os_ai::custom::is_custom(&m.provider));
+    let Some(chosen) = chosen else {
+        return catalog_plan(element, cfg).map(|(plan, rates, o)| (plan, Some(rates), o));
+    };
+    let model_ref = ModelRef::try_from(chosen).ok()?;
+    let task_settings = os_ai::catalog::TaskSettings {
+        model: Some(model_ref.clone()),
+        max_tokens: cfg.ai.tasks.get(task.as_str()).and_then(|t| t.max_tokens),
+        ..Default::default()
+    };
+    let states = os_ai::custom::provider_states(settings, |_| true)
+        .into_iter()
+        .collect();
+    let defaults = TaskDefaults::bundled().ok()?;
+    let plan = os_ai::catalog::plan_task(task, &task_settings, &defaults, &states).ok()?;
+    let rates = os_ai::custom::rates(settings, &model_ref.provider, &model_ref.model);
+    let overhead = ProviderLimitsFile::bundled()
+        .map(|l| l.schema_overhead(&model_ref.provider, model_ref.endpoint, &model_ref.model))
+        .unwrap_or(0);
+    Some((plan, rates, overhead))
+}
+
 fn has_key(app: &App, provider: &str) -> bool {
+    if let Some(e) = os_ai::custom::find(&app.settings_snapshot().ai_app, provider) {
+        return super::ai_accounts::key_store(app)
+            .resolve_custom(e)
+            .is_ready();
+    }
     os_ai::keys::AiKeyProvider::from_id(provider)
         // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
         .is_some_and(|p| super::ai_accounts::key_store(app).has_key(p))
@@ -554,7 +593,7 @@ fn plan(
     cfg: &CrawlConfig,
     args: &PlanArgs,
     key_for: &dyn Fn(&str) -> bool,
-    threshold: MicroUsd,
+    settings: &os_model::config::AiAppSettings,
     members: MembersFn<'_>,
     segment: SegmentFn<'_>,
     skipped: &Skipped,
@@ -582,7 +621,7 @@ fn plan(
             .iter()
             .filter_map(|id| ctx.inputs.get(id).cloned())
             .collect();
-        let estimate = catalog_plan(element, cfg).map(|(plan, rates, overhead)| {
+        let estimate = element_plan(element, cfg, settings).map(|(plan, rates, overhead)| {
             let e = sg::estimate::estimate(
                 &SuggestEstimate {
                     element,
@@ -590,7 +629,7 @@ fn plan(
                     limits: ElementLimits::from_config(element, cfg),
                     options,
                     plan: &plan,
-                    basis: Some(PriceBasis::Rates(&rates)),
+                    basis: rates.as_ref().map(PriceBasis::Rates),
                     api_key_present: key_for(&plan.model.provider),
                     schema_overhead_tokens: overhead,
                     calibration: Calibration::UNCALIBRATED,
@@ -628,7 +667,13 @@ fn plan(
         }));
         scopes.push((element, ids));
     }
-    let confirmation = os_ai::cost::confirmation_required(MicroUsd(total), threshold, None);
+    // Ohne Preis immer mit Bestätigung (AI-013, Nachtrag 22.12.2026).
+    let confirmation = entries.iter().any(|(t, _, _)| t.runs_unpriced())
+        || os_ai::cost::confirmation_required(
+            MicroUsd(total),
+            settings.confirmation_threshold,
+            None,
+        );
     Ok((
         json!({
             "elements": elements,
@@ -661,7 +706,7 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
             .insert(ctx.window.0.clone(), args.clone());
         let cfg = s.config.clone();
         let app2 = app.clone();
-        let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
+        let ai_app = app.settings_snapshot().ai_app;
         let (plan, scopes, _) = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
@@ -672,7 +717,7 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                     &cfg,
                     &args,
                     &|p| has_key(&app2, p),
-                    threshold,
+                    &ai_app,
                     &|tab, ids| {
                         os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
                             .map_err(super::catalog::view_error)
@@ -835,7 +880,7 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
     let cfg = (*s.config).clone();
     let read_cfg = cfg.clone();
     let app2 = app.clone();
-    let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
+    let ai_app = app.settings_snapshot().ai_app;
     let (scopes, context) = app
         .read_pool()
         .run_snapshot(s.key.clone(), move |file, _| {
@@ -846,7 +891,7 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
                 &read_cfg,
                 &args,
                 &|p| has_key(&app2, p),
-                threshold,
+                &ai_app,
                 &|tab, ids| {
                     os_analyze::views::filter_members_in(&[tab], file, &read_cfg, ids)
                         .map_err(super::catalog::view_error)
@@ -955,7 +1000,10 @@ fn adapter_for<'a>(
             .ollama
             .as_ref()
             .map(|a| a as &dyn os_ai::provider::AiProvider),
-        _ => None,
+        (provider, _) => set
+            .view()
+            .custom(provider)
+            .map(|a| a as &dyn os_ai::provider::AiProvider),
     }
 }
 
@@ -1170,12 +1218,24 @@ async fn run_element(
 ) -> Result<sg::RunSummary, CmdError> {
     let task = element.task();
     let settings = env.task_settings.get(&task).cloned().unwrap_or_default();
-    let planned = os_ai::catalog::plan_task(task, &settings, &env.defaults, &env.provider_states);
+    let planned = os_ai::decisions::routing::plan_with_policy(
+        task,
+        &settings,
+        &env.defaults,
+        &env.provider_states,
+        env.policy,
+    );
     let ready = planned.and_then(|plan| {
         let rates = env
             .prices
             .rates(&plan.model.provider, &plan.model.id, &plan.model.endpoint)
-            .ok_or(os_model::ai::AiStatus::SkippedNoCapableModel)?;
+            .ok_or_else(|| {
+                if os_ai::custom::is_custom(&plan.model.provider) {
+                    os_model::ai::AiStatus::SkippedPriceUnknown
+                } else {
+                    os_model::ai::AiStatus::SkippedNoCapableModel
+                }
+            })?;
         adapter_for(adapters, &plan).ok_or(os_model::ai::AiStatus::MissingApiKey)?;
         Ok((plan, rates))
     });
@@ -1203,11 +1263,11 @@ async fn run_element(
         }
     };
     let provider = adapter_for(adapters, &plan).expect("geprüft");
-    let base_url = env
-        .providers
-        .base_urls
-        .get(&plan.model.provider)
-        .cloned()
+    let base_url = adapters
+        .view()
+        .custom(&plan.model.provider)
+        .map(|a| a.cache_endpoint())
+        .or_else(|| env.providers.base_urls.get(&plan.model.provider).cloned())
         .unwrap_or_else(|| super::ai_consent::default_base_url(&plan.model.provider).to_string());
     let overhead = ProviderLimitsFile::bundled()
         .map(|l| {
@@ -1338,7 +1398,7 @@ fn estimate_entries(
             return Ok(Vec::new());
         }
         let cfg = s.config.clone();
-        let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
+        let ai_app = app.settings_snapshot().ai_app;
         let last = app
             .ext::<LastPlan>()
             .0
@@ -1367,7 +1427,7 @@ fn estimate_entries(
                     &cfg,
                     &plan_args,
                     &|p| has_key(&app2, p),
-                    threshold,
+                    &ai_app,
                     &|tab, ids| {
                         os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
                             .map_err(super::catalog::view_error)

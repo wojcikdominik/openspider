@@ -1,6 +1,7 @@
 //! Offline AI fixtures (08, Konventionen). No provider connections are made.
 mod answers;
 mod batch;
+mod compat;
 mod gemini;
 mod hold;
 mod q00;
@@ -90,6 +91,7 @@ impl AiMock {
             "openrouter",
             "ollama",
             "gemini",
+            "compat",
             "__mock",
         ]
         .into_iter()
@@ -126,6 +128,7 @@ impl MockApi for Registration {
             "openrouter" => "/api/v1/models",
             "ollama" => "/api/tags",
             "gemini" => "/v1beta/models",
+            "compat" => "/v1/models",
             _ => "/log",
         }
     }
@@ -146,7 +149,14 @@ impl MockApi for Registration {
     }
 }
 /// Anbieter, die `/__mock/scenario` und `/__mock/release` kennen.
-const PROVIDERS: [&str; 5] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];
+const PROVIDERS: [&str; 6] = [
+    "anthropic",
+    "openai",
+    "openrouter",
+    "ollama",
+    "gemini",
+    "compat",
+];
 /// `POST /__mock/release {"provider": "...", "count": k}` (Szenario `hold`); ohne `count` alle.
 #[derive(Deserialize)]
 struct Release {
@@ -308,8 +318,30 @@ async fn respond(
         *n += 1;
         (scenario, attempt)
     };
+    // Szenarien mit eigener Form der kompatiblen Endpunkte gehen vor.
+    let compat = provider == "compat";
+    if compat && matches!(scenario.as_str(), "insufficient-quota" | "malformed-json") {
+        return compat::respond(
+            &mock.answers,
+            &method,
+            uri.path(),
+            &headers,
+            &input,
+            &scenario,
+        );
+    }
     if let Some(r) = response::scenario(provider, &host, &scenario, attempt).await {
         return r;
+    }
+    if compat {
+        return compat::respond(
+            &mock.answers,
+            &method,
+            uri.path(),
+            &headers,
+            &input,
+            &scenario,
+        );
     }
     let custom_models = mock.data.lock().unwrap().models.get(provider).cloned();
     if method == Method::GET

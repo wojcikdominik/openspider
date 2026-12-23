@@ -37,7 +37,7 @@ impl ModelRef {
         }
     }
 
-    fn matches(&self, model: &Model) -> bool {
+    pub fn matches(&self, model: &Model) -> bool {
         self.provider == model.provider
             && self.model == model.id
             && self.endpoint.as_str() == model.endpoint

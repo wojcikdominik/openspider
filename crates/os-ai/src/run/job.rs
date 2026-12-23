@@ -74,7 +74,7 @@ pub enum RunNotice {
 }
 
 /// Anzeigename eines KI-Anbieters für Meldungen.
-fn provider_name(id: &str) -> &str {
+pub fn provider_name(id: &str) -> &str {
     match id {
         "anthropic" => "Anthropic",
         "openai" => "OpenAI",
@@ -825,7 +825,7 @@ pub async fn run_decisions(env: &RunEnv, job: DecisionsJob) -> Result<JobOutcome
     // K4-54 (a): Kontoablehnung je Anbieter als Meldung (nennt den Anbieter, nicht den Schlüssel).
     for (provider, rejection) in tools.adapters.rejections() {
         let notice = RunNotice::ProviderRejected {
-            provider: provider.to_string(),
+            provider,
             http_status: rejection.http_status,
         };
         super::note(notice.diagnostic_de());

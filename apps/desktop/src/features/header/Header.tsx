@@ -6,7 +6,13 @@ import { useT } from "../../i18n";
 import { config } from "../../ipc/config";
 import { crawl } from "../../ipc/crawl";
 import type { CrawlModeDto } from "../../ipc/gen/CrawlModeDto";
+import type { CrawlStartArgs } from "../../ipc/gen/CrawlStartArgs";
 import type { StartRequest } from "../../ipc/gen/StartRequest";
+import { crawls } from "../../ipc/crawls";
+import { nativeCrawlDesktop } from "../crawls/desktop";
+import { useCrawlsDialog } from "../crawls/model";
+import { CLOUD_CRAWL, CloudStartDialog, openCloudStart, useConnected, useEvnxt } from "../evnxt";
+import { Checkbox } from "../../ui/primitives/fields";
 import { updateUiState } from "../../state/uistate";
 import { uistate } from "../../ipc/uistate";
 import { useSession } from "../../state/session";
@@ -41,7 +47,9 @@ export function Header() {
   const [sitemap, setSitemap] = useState("");
   const [listLabel, setListLabel] = useState("");
   const [confirm, setConfirm] = useState<null | { mode?: CrawlModeDto; request?: StartRequest }>(null);
-  const [guardRequest, setGuardRequest] = useState<StartRequest | null>(null);
+  const [guardRequest, setGuardRequest] = useState<CrawlStartArgs | null>(null);
+  const cloudAvailable = useConnected();
+  const cloudCrawl = useEvnxt((s) => s.cloudCrawl) && cloudAvailable;
   const [threads, setThreads] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   // B4-ENTER: the arrow keys moved into the suggestion list; the next Enter adopts an entry instead of starting.
@@ -119,16 +127,30 @@ export function Header() {
     } catch (e) { reportError(e); }
   }
 
-  async function start(request: StartRequest, guardConfirmed = false) {
+  /** The configuration the crawl will use: that of a stored crawl („Als Cloud Crawl neu starten…“) or the window's own. */
+  async function startConfig(request: CrawlStartArgs): Promise<unknown> {
+    const { configFromCrawl } = request;
+    if (!configFromCrawl) return (await config.get()).config;
+    const row = (await crawls.list({ show: "all" })).find((r) => r.crawl.crawlId === configFromCrawl);
+    // Not readable here: the core reports an unreadable file itself when the crawl starts.
+    return row ? nativeCrawlDesktop.configuration(row.crawl.file).then((dto) => dto.config, () => null) : null;
+  }
+
+  async function start(request: CrawlStartArgs, guardConfirmed = false) {
     let started = false;
     await perform(async () => {
       try {
-        if (!guardConfirmed && needsGuardConfirmation((await config.get()).config)) {
+        if (!guardConfirmed && needsGuardConfirmation(await startConfig(request))) {
           setGuardRequest(request);
           return;
         }
-        await crawl.start(request);
+        const ref = await crawl.start(request);
         started = true;
+        if (request.cloudCrawl) {
+          // CLOUD-018: the choice applies to this one crawl; the end of it offers sending. The new crawl takes the view.
+          useEvnxt.setState((s) => ({ cloudCrawl: false, cloudCrawls: [...s.cloudCrawls, ref.crawlId] }));
+          useCrawlsDialog.setState({ open: false });
+        }
       } catch (e) {
         reportError(e, request.source.kind === "spider" ? { startUrl: request.source.url } : {});
       }
@@ -163,6 +185,11 @@ export function Header() {
         }
       });
       if (!request) return;
+      // CLOUD-018: the start dialog of a Cloud Crawl also names what happens to the current view; no second question.
+      if (mode === "spider" && cloudCrawl && request.source.kind === "spider") {
+        openCloudStart({ url: request.source.url, scope: request.scope });
+        return;
+      }
       // UI-003: the question opens only after the validation released the command lock, so its default action (UI-113:
       // Enter = Replace) is never dropped by that lock. Without results the start follows at once (no task in between, so
       // still one command at a time).
@@ -235,6 +262,7 @@ export function Header() {
         <label className="os-header-scope"><span className="os-visually-hidden">{t("header-scope")}</span><select value={scope} disabled={!allowed || running || resumable} onChange={(e) => useHeader.setState({ scope: e.target.value as StartRequest["scope"] })}>
           <option value="domain">{t("header-domain")}</option><option value="subdomains">{t("header-subdomains")}</option><option value="folder">{t("header-folder")}</option>
         </select></label>
+        {cloudAvailable && <span className="os-evnxt-choice"><Checkbox isSelected={cloudCrawl} isDisabled={!allowed || running || resumable && !startUrlChanged} onChange={(on) => useEvnxt.setState({ cloudCrawl: on })}>{CLOUD_CRAWL}</Checkbox></span>}
       </> : <>
         {mode === "list" && <label>{t("header-source")}<select value={listKind} disabled={!allowed || running} onChange={(e) => setListKind(e.target.value)}>
           <option value="text">{t("header-list")}</option><option value="sitemap">{t("header-sitemap")}</option>
@@ -265,6 +293,7 @@ export function Header() {
       footer={<DialogFooter okLabel={t("form-login-guard-start")} cancelLabel={t("form-login-cancel")} onCancel={() => setGuardRequest(null)} onOk={() => { const request = guardRequest; setGuardRequest(null); if (request) void start(request, true); }} />}>
       {t("form-login-guard-warning")}
     </Dialog>
+    <CloudStartDialog onStart={(request) => void start(request)} />
     <Dialog title={t("header-confirm-title")} isOpen={confirm !== null} onOpenChange={(open) => { if (!open) setConfirm(null); }}
       footer={<DialogFooter okLabel={t("header-confirm")} cancelLabel={t("header-cancel")} onCancel={() => setConfirm(null)} onOk={() => {
         const choice = confirm; setConfirm(null);

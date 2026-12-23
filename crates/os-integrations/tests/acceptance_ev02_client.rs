@@ -17,10 +17,14 @@ use os_fetch::{
 use os_integrations::evnxt::client::{
     headless_key, service_base, stored_key, FilePart, BASE_ENV, KEY_ENV,
 };
-use os_integrations::evnxt::{EvnxtClient, EvnxtCredentials, EvnxtError, EvnxtKey};
+use os_integrations::evnxt::{
+    ConsentSource, Control, Environment, Evnxt, EvnxtClient, EvnxtConnection, EvnxtCredentials,
+    EvnxtError, EvnxtKey, FlowClock, ResumeOrder, SendError, SendOutcome,
+};
 use os_integrations::ApiCtx;
 use os_model::evnxt::{
-    Endpoint, ErrorAction, ErrorCode, FailReason, IdempotencyKey, UploadRequest, UploadState,
+    AccountInfo, Endpoint, ErrorAction, ErrorCode, FailReason, IdempotencyKey, UploadLimits,
+    UploadRequest, UploadState, Website,
 };
 use os_model::{CrawlConfig, ProxyKind, ProxyMode, Timestamp};
 use serde_json::{json, Value};
@@ -1807,4 +1811,871 @@ async fn a_slow_but_steady_part_has_no_total_limit() {
         start.elapsed()
     );
     server.await.unwrap();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Kennungen als Zahl und echte Antworten des Dienstes (Abschnitt F, „Typ der Kennungen“, „Echte Antworten“)
+
+fn templates() -> Vec<Value> {
+    let all: Vec<Value> =
+        serde_json::from_str(include_str!("../../../tests/fixtures/evnxt/antworten.json")).unwrap();
+    assert_eq!(all.len(), 20);
+    all
+}
+
+fn template(name: &str) -> (u16, String) {
+    let t = templates()
+        .into_iter()
+        .find(|t| t["name"] == name)
+        .unwrap_or_else(|| panic!("Vorlage {name}"));
+    (
+        t["status"].as_u64().unwrap() as u16,
+        t["raw"].as_str().unwrap().to_string(),
+    )
+}
+
+/// Antwort der Vorlage, Byte für Byte.
+fn real(name: &str) -> Vec<u8> {
+    let (status, raw) = template(name);
+    http(status, &[("Content-Type", "application/json")], &raw)
+}
+
+// spec: CLOUD-001, CLOUD-012, CLOUD-013, CLOUD-014
+// acceptance: independent
+#[tokio::test]
+async fn every_real_answer_is_understood() {
+    use ErrorAction as A;
+    let uuid = "7bf7435a-4617-442b-bd28-a5a94f0258a2";
+    let p = package();
+    let idem: IdempotencyKey = IDEMPOTENCY.parse().unwrap();
+    for t in templates() {
+        let name = t["name"].as_str().unwrap();
+        let path = t["path"].as_str().unwrap().replace("{id}", uuid);
+        let (status, raw) = template(name);
+        let body: Value = serde_json::from_str(&raw).unwrap();
+        let server = Server::fixed(real(name));
+        let c = client(&server);
+        let method = t["method"].as_str().unwrap();
+        let mut account = None;
+        let result = if path == "/account" {
+            c.account().await.map(|a| {
+                account = Some(a);
+                None
+            })
+        } else if let Some(site) = path.strip_prefix("/websites/") {
+            let site = site.split('/').next().unwrap();
+            c.announce(site, &idem, &upload()).await.map(Some)
+        } else if let Some(n) = path.split("/parts/").nth(1) {
+            c.upload_part(uuid, n.parse().unwrap(), &p.part(1_000_000, 3), |_| {})
+                .await
+                .map(Some)
+        } else if path.ends_with("/complete") {
+            c.complete(uuid).await.map(Some)
+        } else if method == "DELETE" {
+            c.abort(uuid).await.map(Some)
+        } else {
+            c.status(uuid).await.map(Some)
+        };
+        assert_eq!(
+            server.only().line(),
+            format!("{method} /api/v1{path} HTTP/1.1"),
+            "{name}"
+        );
+        let data = &body["data"];
+        match result {
+            Ok(None) => {
+                let a = account.unwrap();
+                assert_eq!(
+                    (a.account.id.as_str(), a.account.name.as_str()),
+                    ("1", "Lokaler Test")
+                );
+                assert_eq!(a.websites.len(), 1);
+                let w = &a.websites[0];
+                assert_eq!((w.id.as_str(), w.domain.as_str()), ("1", "example.org"));
+                let q = w.quota.clone().unwrap();
+                assert_eq!((q.used, q.limit), (Some(0), Some(4)));
+                assert_eq!(a.uploads.max_unpacked_bytes, 4_294_967_296);
+            }
+            Ok(Some(s)) => {
+                assert_eq!(status / 100, 2, "{name}");
+                assert_eq!(json!(s.upload_id), data["upload_id"], "{name}");
+                assert_eq!(s.website_id.as_deref(), Some("1"), "{name}");
+                assert_eq!(json!(s.state.as_str()), data["state"], "{name}");
+                assert!(!matches!(s.state, UploadState::Unknown(_)), "{name}");
+                assert_eq!(json!(s.part_bytes), data["part_bytes"], "{name}");
+                assert_eq!(json!(s.parts), data["parts"], "{name}");
+                assert_eq!(json!(s.confirmed_parts), data["confirmed_parts"], "{name}");
+                assert_eq!(json!(s.next_part), data["next_part"], "{name}");
+                assert_eq!(
+                    s.expires_at,
+                    data["expires_at"]
+                        .as_str()
+                        .map(|t| Timestamp::from_db(t).unwrap()),
+                    "{name}"
+                );
+                assert_eq!(
+                    json!(s.reason.as_ref().map(FailReason::as_str)),
+                    data["reason"],
+                    "{name}"
+                );
+                assert!(!matches!(s.reason, Some(FailReason::Unknown(_))), "{name}");
+                assert_eq!(json!(s.message), data["message"], "{name}");
+                assert_eq!(json!(s.report_url), data["report_url"], "{name}");
+            }
+            Err(EvnxtError::Service(e)) => {
+                let error = &body["error"];
+                assert_eq!(e.status, status, "{name}");
+                assert_eq!(json!(e.code.as_str()), error["code"], "{name}");
+                assert!(!matches!(e.code, ErrorCode::Unknown(_)), "{name}");
+                assert_eq!(json!(e.message), error["message"], "{name}");
+                assert_eq!(
+                    Value::Object(e.fields.clone()),
+                    error["fields"],
+                    "{name}: `fields` unverändert"
+                );
+                let action = match name {
+                    "f6_already_completed" | "f5_parts_missing" => A::QueryStatus,
+                    "f2_already_exists_received" | "f2_already_exists_ready" => A::UseExisting,
+                    "f2_quota_exhausted" => A::QuotaExhausted,
+                    "f2_validation_failed"
+                    | "f3_validation_failed_size"
+                    | "f3_validation_failed_range" => A::Reject,
+                    "f3_part_checksum_mismatch" => A::ResendPart,
+                    "f2_not_found" => A::ReloadWebsites,
+                    "unauthenticated" => A::HaltUntilReconnect,
+                    other => panic!("Vorlage ohne Erwartung: {other}"),
+                };
+                assert_eq!(e.action(), action, "{name}");
+                let expected = (name == "f3_validation_failed_size").then_some(5);
+                assert_eq!(e.expected_bytes(), expected, "{name}");
+                if name.starts_with("f2_already_exists") {
+                    assert_eq!(e.existing_upload(), Some(uuid), "{name}");
+                }
+            }
+            Err(e) => panic!("{name}: {e:?}"),
+        }
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn numeric_and_text_ids_are_the_same_id() {
+    let answer = |account: Value, site: Value| {
+        let mut body = account_body();
+        body["data"]["account"]["id"] = account;
+        body["data"]["websites"][0]["id"] = site;
+        reply_json(200, &body)
+    };
+    for (number, text) in [
+        (json!(35), "35"),
+        (json!(0), "0"),
+        (json!(u64::MAX), "18446744073709551615"),
+    ] {
+        let numeric = Server::fixed(answer(number.clone(), number.clone()));
+        let textual = Server::fixed(answer(json!(text), json!(text)));
+        let a = client(&numeric).account().await.unwrap();
+        let b = client(&textual).account().await.unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.account.id, text);
+        assert_eq!(a.websites[0].id, text);
+
+        let mut status = status_body("announced");
+        status["data"]["website_id"] = number;
+        let server = Server::start({
+            let reply = reply_json(201, &status);
+            move |_, _| Reply::Bytes(reply.clone())
+        });
+        let idem: IdempotencyKey = IDEMPOTENCY.parse().unwrap();
+        let s = client(&server)
+            .announce(&a.websites[0].id, &idem, &upload())
+            .await
+            .unwrap();
+        assert_eq!(s.website_id.as_deref(), Some(text));
+        // In der Adresse dezimal.
+        assert_eq!(
+            server.only().target(),
+            format!("/api/v1/websites/{text}/crawl-uploads")
+        );
+    }
+}
+
+fn unusable_ids() -> Vec<Value> {
+    vec![
+        json!(3.5),
+        json!(-1),
+        json!(null),
+        json!({"id": 35}),
+        json!([35]),
+        json!(true),
+        json!(""),
+        json!(".."),
+        json!("a/b"),
+    ]
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn unusable_id_types_drop_the_website_but_never_the_account() {
+    for bad in unusable_ids() {
+        let mut body = account_body();
+        body["data"]["websites"][0]["id"] = bad.clone();
+        let server = Server::fixed(reply_json(200, &body));
+        let info = client(&server).account().await.unwrap();
+        let ids: Vec<&str> = info.websites.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, ["w2", "w3", "w4"], "{bad}");
+        // Ohne Konto-ID ist keine Zuordnung möglich.
+        let mut body = account_body();
+        body["data"]["account"]["id"] = bad.clone();
+        let server = Server::fixed(reply_json(200, &body));
+        assert!(client(&server).account().await.is_err(), "Konto-ID {bad}");
+    }
+}
+
+// spec: CLOUD-012
+// acceptance: independent
+#[tokio::test]
+async fn unusable_id_types_in_upload_answers_are_never_taken_over() {
+    for bad in unusable_ids() {
+        let mut body = status_body("announced");
+        body["data"]["upload_id"] = bad.clone();
+        let server = Server::fixed(reply_json(200, &body));
+        assert!(
+            client(&server).status("upl_9").await.is_err(),
+            "upload_id {bad}"
+        );
+        let mut body = status_body("announced");
+        body["data"]["website_id"] = bad.clone();
+        let server = Server::fixed(reply_json(200, &body));
+        if let Ok(s) = client(&server).status("upl_9").await {
+            assert_eq!(s.website_id, None, "website_id {bad}");
+        }
+        let e = error_for(
+            Endpoint::Announce,
+            fail(409, "already_exists", "x", json!({"upload_id": bad})),
+        )
+        .await;
+        let EvnxtError::Service(s) = e else {
+            panic!("{e:?}")
+        };
+        assert_eq!(s.existing_upload(), None, "{bad}");
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn an_empty_website_name_shows_the_domain() {
+    let mut body = account_body();
+    body["data"]["account"]["name"] = json!("Müller & Söhne <b>„Größe“</b>");
+    body["data"]["websites"][0]["name"] = json!("");
+    body["data"]["websites"][1]["name"] = json!("Zoë's \"Shop\" & Co.");
+    let server = Server::fixed(reply_json(200, &body));
+    let info = client(&server).account().await.unwrap();
+    assert_eq!(info.account.name, "Müller & Söhne <b>„Größe“</b>");
+    assert_eq!(info.websites[0].display_name(), "example.org");
+    assert_eq!(info.websites[1].display_name(), "Zoë's \"Shop\" & Co.");
+}
+
+/// Uhr, bei der jede Wartezeit sofort vergangen ist.
+struct JumpingClock(Arc<Mutex<Duration>>);
+
+impl os_model::Clock for JumpingClock {
+    fn now(&self) -> Timestamp {
+        Timestamp::from_db("2026-12-22T12:00:00Z")
+            .unwrap()
+            .plus(*self.0.lock().unwrap())
+    }
+    fn monotonic(&self) -> Duration {
+        *self.0.lock().unwrap()
+    }
+}
+
+impl FlowClock for JumpingClock {
+    fn sleep(&self, duration: Duration) -> os_integrations::BoxFuture<'static, ()> {
+        *self.0.lock().unwrap() += duration;
+        Box::pin(tokio::task::yield_now())
+    }
+}
+
+/// Setzt einen angemeldeten Upload aus zwei Teilen (`abc`, `abc`) fort, von dem lokal kein Teil als bestätigt gilt.
+async fn resume_against(
+    server: &Server,
+    clock: Arc<Mutex<Duration>>,
+) -> Result<SendOutcome, SendError> {
+    let dir = tempfile::tempdir().unwrap();
+    let package = dir.path().join("kopie.zst");
+    std::fs::write(&package, b"abcabc").unwrap();
+    let env = Environment {
+        clock: Arc::new(JumpingClock(clock)),
+        ..Environment::default()
+    };
+    let evnxt = Evnxt::with_environment(dir.path(), env).unwrap();
+    let mut request = upload();
+    request.size_bytes = 6;
+    request.sha256 = "bbb59da3af939f7af5f360f2ceb80a496e3bae1cd87dde426db0ae40677e1c2c".into();
+    let info: os_model::evnxt::AccountInfo = {
+        let (_, raw) = template("f1_account");
+        let body: Value = serde_json::from_str(&raw).unwrap();
+        serde_json::from_value(body["data"].clone()).unwrap()
+    };
+    let crawl_id = request.manifest.crawl_id;
+    let mut entry = os_store::registry::evnxt::JournalEntry::new(
+        IDEMPOTENCY.parse().unwrap(),
+        &info.account,
+        &info.websites[0],
+        request,
+        package,
+        Timestamp::from_db("2026-12-22T11:59:00Z").unwrap(),
+    );
+    entry.upload_id = Some("7bf7435a-4617-442b-bd28-a5a94f0258a2".into());
+    entry.part_bytes = Some(3);
+    entry.state = Some(UploadState::Announced);
+    evnxt.journal().put(&entry).unwrap();
+    let connection = EvnxtConnection::with_base(&ctx(true), key(), &server.base()).unwrap();
+    let order = ResumeOrder {
+        crawl_id,
+        website_id: info.websites[0].id.clone(),
+        consent: ConsentSource::ThisCall,
+        max_halt: Some(Duration::from_secs(600)),
+        rebuild: None,
+    };
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        evnxt.resume(&connection, order, &Control::default()),
+    )
+    .await
+    .expect("Vorgang endet nicht")
+}
+
+/// Zahl der Anfragen mit dieser Methode, deren Ziel so endet.
+fn count(server: &Server, method: &str, end: &str) -> usize {
+    server
+        .seen()
+        .iter()
+        .filter(|r| r.line().starts_with(method) && r.target().ends_with(end))
+        .count()
+}
+
+#[track_caller]
+fn assert_transferred(outcome: Result<SendOutcome, SendError>, state: &str) {
+    match outcome {
+        Ok(SendOutcome::Sent(e)) => {
+            assert_eq!(e.state.as_ref().map(UploadState::as_str), Some(state));
+            assert_eq!(e.package, None, "lokale Kopie ist gelöscht");
+        }
+        other => panic!("nicht übertragen: {other:?}"),
+    }
+}
+
+// spec: CLOUD-012
+// acceptance: independent
+#[tokio::test]
+async fn received_with_no_confirmed_parts_sends_nothing_again() {
+    // „ab `received` zählt nur `state`, die App überträgt dann keinen Teil erneut“, auch wenn lokal kein Teil bestätigt ist.
+    for (name, state) in [
+        ("f5_received", "received"),
+        ("f4_processing", "processing"),
+        ("f4_ready", "ready"),
+    ] {
+        let server = Server::start(move |_, r| {
+            Reply::Bytes(real(if r.target().ends_with("/account") {
+                "f1_account"
+            } else {
+                name
+            }))
+        });
+        assert_transferred(resume_against(&server, Arc::default()).await, state);
+        assert_eq!(
+            count(&server, "PUT", ""),
+            0,
+            "{state}: Teil erneut gesendet"
+        );
+        assert_eq!(count(&server, "POST", ""), 0, "{state}: neu angemeldet");
+    }
+}
+
+// spec: CLOUD-012
+// acceptance: independent
+#[tokio::test]
+async fn after_the_completion_no_part_follows_even_if_the_answer_was_lost() {
+    for lost in [false, true] {
+        let done = Arc::new(AtomicUsize::new(0));
+        let completions = done.clone();
+        let clock: Arc<Mutex<Duration>> = Arc::default();
+        let time = clock.clone();
+        let server = Server::start(move |_, r| {
+            if r.target().ends_with("/account") {
+                return Reply::Bytes(real("f1_account"));
+            }
+            if r.target().ends_with("/complete") {
+                let first = completions.fetch_add(1, Ordering::SeqCst) == 0;
+                // Der Abschluss dauert länger als der Mindestabstand zweier Abfragen (30 s), damit F4 sofort zulässig ist.
+                *time.lock().unwrap() += Duration::from_secs(40);
+                return if lost && first {
+                    Reply::Close
+                } else {
+                    Reply::Bytes(real("f5_received"))
+                };
+            }
+            if completions.load(Ordering::SeqCst) > 0 {
+                return Reply::Bytes(real("f5_received"));
+            }
+            // Beide Teile fehlen noch, Teilgröße 3; ein gesendeter Teil gilt als bestätigt.
+            let part = r.target().split("/parts/").nth(1);
+            let confirmed: Vec<u32> = (1..=part.map_or(0, |n| n.parse().unwrap())).collect();
+            let next = [1, 2].into_iter().find(|n| !confirmed.contains(n));
+            Reply::Bytes(reply_json(
+                200,
+                &json!({"data": {
+                    "upload_id": "7bf7435a-4617-442b-bd28-a5a94f0258a2", "website_id": 1, "state": "announced",
+                    "part_bytes": 3, "parts": 2, "confirmed_parts": confirmed, "next_part": next,
+                    "expires_at": "2026-12-23T18:16:10+00:00", "reason": null, "message": null, "report_url": null
+                }}),
+            ))
+        });
+        assert_transferred(resume_against(&server, clock).await, "received");
+        assert_eq!(count(&server, "PUT", "/parts/1"), 1, "verloren: {lost}");
+        assert_eq!(count(&server, "PUT", "/parts/2"), 1, "verloren: {lost}");
+        assert_eq!(count(&server, "POST", "/crawl-uploads"), 0);
+        let seen = server.seen();
+        let complete = seen
+            .iter()
+            .position(|r| r.target().ends_with("/complete"))
+            .unwrap();
+        assert!(seen[complete..]
+            .iter()
+            .all(|r| !r.line().starts_with("PUT")));
+        if lost {
+            assert!(
+                seen[complete + 1..]
+                    .iter()
+                    .any(|r| r.line().starts_with("GET /api/v1/crawl-uploads/")),
+                "nach der verlorenen Antwort wird der Zustand abgefragt"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tolerantes Lesen der Kontoabfrage (Abschnitt F1, „Tolerantes Lesen“)
+
+/// F1 mit geändertem `data`.
+fn account_with(change: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let mut body = account_body();
+    change(&mut body["data"]);
+    reply_json(200, &body)
+}
+
+async fn read_account(reply: Vec<u8>) -> Result<AccountInfo, EvnxtError> {
+    let server = Server::fixed(reply);
+    let info = client(&server).account().await;
+    server.only();
+    info
+}
+
+fn remove(object: &mut Value, field: &str) {
+    object.as_object_mut().unwrap().remove(field).unwrap();
+}
+
+fn ids(info: &AccountInfo) -> Vec<&str> {
+    info.websites.iter().map(|w| w.id.as_str()).collect()
+}
+
+/// Verbrauch und Grenze, falls beide angegeben sind; sonst „Kontingent: keine Angabe“.
+fn stated(w: &Website) -> Option<(u64, u64)> {
+    let q = w.quota.as_ref()?;
+    q.used.zip(q.limit)
+}
+
+// spec: CLOUD-003
+// acceptance: independent
+#[tokio::test]
+async fn an_unreadable_used_or_limit_means_no_statement_and_keeps_the_website() {
+    for field in ["used", "limit"] {
+        for bad in [
+            None,
+            Some(json!(null)),
+            Some(json!("drei")),
+            Some(json!(-1)),
+            Some(json!(3.5)),
+            Some(json!([3])),
+            Some(json!({})),
+        ] {
+            let info = read_account(account_with(|d| {
+                let q = &mut d["websites"][0]["quota"];
+                match bad.clone() {
+                    Some(v) => q[field] = v,
+                    None => remove(q, field),
+                }
+            }))
+            .await
+            .unwrap();
+            assert_eq!(ids(&info), ["w1", "w2", "w3", "w4"], "{field}: {bad:?}");
+            let w = &info.websites[0];
+            assert_eq!(stated(w), None, "{field}: {bad:?}");
+            assert!(w.uploads_allowed && !w.quota_exhausted(), "bleibt wählbar");
+        }
+    }
+    for bad in [json!("viel"), json!(5), json!([]), json!(false)] {
+        let info = read_account(account_with(|d| d["websites"][0]["quota"] = bad.clone()))
+            .await
+            .unwrap();
+        assert_eq!(info.websites.len(), 4, "quota {bad}");
+        assert_eq!(stated(&info.websites[0]), None);
+        assert!(info.websites[0].uploads_allowed);
+    }
+}
+
+// spec: CLOUD-003
+// acceptance: independent
+#[tokio::test]
+async fn an_unreadable_unit_or_renewal_drops_only_this_statement() {
+    for bad in [json!(null), json!(7), json!([]), json!({}), json!(true)] {
+        let info = read_account(account_with(|d| {
+            d["websites"][0]["quota"]["unit"] = bad.clone()
+        }))
+        .await
+        .unwrap();
+        let q = info.websites[0].quota.clone().unwrap();
+        assert_eq!(stated(&info.websites[0]), Some((3, 100)), "unit {bad}");
+        assert_eq!(q.unit, None);
+        assert!(q.renews_at.is_some());
+    }
+    for bad in [
+        json!(null),
+        json!("morgen"),
+        json!("2027-01-01"),
+        json!(1_798_758_000),
+        json!([]),
+    ] {
+        let info = read_account(account_with(|d| {
+            d["websites"][0]["quota"]["renews_at"] = bad.clone()
+        }))
+        .await
+        .unwrap();
+        let q = info.websites[0].quota.clone().unwrap();
+        assert_eq!(stated(&info.websites[0]), Some((3, 100)), "renews_at {bad}");
+        assert_eq!(q.renews_at, None);
+        assert_eq!(q.unit.as_deref(), Some("uploads_per_month"));
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn a_website_with_a_broken_required_field_is_dropped_and_counted() {
+    let broken = |change: &dyn Fn(&mut Value)| {
+        account_with(|d| {
+            change(&mut d["websites"][0]);
+        })
+    };
+    let mut replies = vec![
+        ("id fehlt".to_string(), broken(&|w| remove(w, "id"))),
+        ("domain fehlt".to_string(), broken(&|w| remove(w, "domain"))),
+    ];
+    for bad in [json!(null), json!(5), json!([]), json!({}), json!(true)] {
+        replies.push((
+            format!("domain {bad}"),
+            broken(&|w| w["domain"] = bad.clone()),
+        ));
+        replies.push((format!("Eintrag {bad}"), broken(&|w| *w = bad.clone())));
+    }
+    for bad in [json!("true"), json!(1), json!([]), json!({})] {
+        replies.push((
+            format!("uploads_allowed {bad}"),
+            broken(&|w| w["uploads_allowed"] = bad.clone()),
+        ));
+    }
+    for (what, reply) in replies {
+        let info = read_account(reply).await.unwrap();
+        assert_eq!(ids(&info), ["w2", "w3", "w4"], "{what}");
+        assert_eq!(info.skipped_websites, 1, "{what}");
+        assert_eq!(info.account.id, "ws_17");
+        assert!(info.can_send());
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn without_a_statement_the_announcement_decides_about_uploads() {
+    for missing in [true, false] {
+        let info = read_account(account_with(|d| {
+            // `w2` steht in der Vorlage auf `false`.
+            let w = &mut d["websites"][1];
+            if missing {
+                remove(w, "uploads_allowed");
+            } else {
+                w["uploads_allowed"] = Value::Null;
+            }
+        }))
+        .await
+        .unwrap();
+        assert_eq!(ids(&info), ["w1", "w2", "w3", "w4"]);
+        assert_eq!(info.skipped_websites, 0);
+        assert!(info.websites[1].uploads_allowed, "wählbar, F2 entscheidet");
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn one_good_and_two_broken_websites_leave_the_good_one() {
+    let info = read_account(account_with(|d| {
+        d["websites"] = json!([
+            {"id": 3.5, "name": "A", "domain": "a.test", "uploads_allowed": true},
+            {"id": 7, "domain": "gut.test", "uploads_allowed": true,
+             "quota": {"used": "?", "limit": 4, "unit": 1, "renews_at": "bald"}},
+            {"id": 8, "name": "C", "domain": null, "uploads_allowed": true}
+        ]);
+        remove(d, "scopes");
+        remove(d, "uploads");
+        remove(&mut d["account"], "name");
+    }))
+    .await
+    .unwrap();
+    assert_eq!(ids(&info), ["7"]);
+    assert_eq!(info.skipped_websites, 2);
+    let w = &info.websites[0];
+    assert_eq!(w.display_name(), "gut.test");
+    assert!(w.uploads_allowed && !w.quota_exhausted());
+    assert_eq!(stated(w), None);
+    assert_eq!(info.account.display_name(), "ws_17");
+    assert!(!info.can_send());
+
+    let info = read_account(account_with(|d| d["websites"] = json!([])))
+        .await
+        .unwrap();
+    assert!(info.websites.is_empty() && info.skipped_websites == 0);
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn a_missing_account_name_shows_the_account_id() {
+    for name in [None, Some(json!(null)), Some(json!("")), Some(json!(5))] {
+        let info = read_account(account_with(|d| {
+            d["account"]["id"] = json!(35);
+            match name.clone() {
+                Some(v) => d["account"]["name"] = v,
+                None => remove(&mut d["account"], "name"),
+            }
+        }))
+        .await
+        .unwrap();
+        assert_eq!(info.account.display_name(), "35", "{name:?}");
+        assert_eq!(info.websites.len(), 4);
+    }
+    let info = read_account(account_with(|_| {})).await.unwrap();
+    assert_eq!(info.account.display_name(), "Muster GmbH");
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn missing_scopes_connect_but_do_not_allow_sending() {
+    for scopes in [
+        None,
+        Some(json!(null)),
+        Some(json!([])),
+        Some(json!("crawl:write")),
+        Some(json!({"crawl:write": true})),
+    ] {
+        let change = |d: &mut Value| match scopes.clone() {
+            Some(v) => d["scopes"] = v,
+            None => remove(d, "scopes"),
+        };
+        let info = read_account(account_with(change)).await.unwrap();
+        assert!(!info.can_send(), "{scopes:?}");
+        assert_eq!(info.websites.len(), 4);
+
+        // Ein Vorgang endet mit dem Grund und sendet keine Crawl-Daten.
+        let (_, raw) = template("f1_account");
+        let mut body: Value = serde_json::from_str(&raw).unwrap();
+        change(&mut body["data"]);
+        let server = Server::fixed(reply_json(200, &body));
+        let e = resume_against(&server, Arc::default()).await.unwrap_err();
+        assert!(
+            e.to_string().contains("Der Schlüssel erlaubt kein Senden"),
+            "{scopes:?}: {e}"
+        );
+        assert!(server
+            .seen()
+            .iter()
+            .all(|r| r.target().ends_with("/account")));
+    }
+}
+
+// spec: CLOUD-001, CLOUD-012
+// acceptance: independent
+#[tokio::test]
+async fn an_unreadable_upload_limit_is_not_reported() {
+    let limits = |i: &AccountInfo| {
+        [
+            i.uploads.max_bytes,
+            i.uploads.max_unpacked_bytes,
+            i.uploads.part_bytes,
+        ]
+        .map(UploadLimits::reported)
+    };
+    let all = [Some(2_000_000_000), Some(9_000_000_000), Some(8_000_000)];
+    assert_eq!(
+        limits(&read_account(account_with(|_| {})).await.unwrap()),
+        all
+    );
+    for (i, field) in ["max_bytes", "max_unpacked_bytes", "part_bytes"]
+        .into_iter()
+        .enumerate()
+    {
+        for bad in [
+            None,
+            Some(json!(null)),
+            Some(json!("groß")),
+            Some(json!(-1)),
+            Some(json!(1.5)),
+        ] {
+            let info = read_account(account_with(|d| match bad.clone() {
+                Some(v) => d["uploads"][field] = v,
+                None => remove(&mut d["uploads"], field),
+            }))
+            .await
+            .unwrap();
+            let mut expected = all;
+            expected[i] = None;
+            assert_eq!(limits(&info), expected, "{field}: {bad:?}");
+            assert!(info.can_send());
+        }
+    }
+    for bad in [None, Some(json!(null)), Some(json!([])), Some(json!("x"))] {
+        let info = read_account(account_with(|d| match bad.clone() {
+            Some(v) => d["uploads"] = v,
+            None => remove(d, "uploads"),
+        }))
+        .await
+        .unwrap();
+        assert_eq!(limits(&info), [None; 3], "uploads {bad:?}");
+    }
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn only_an_unusable_account_or_list_makes_the_answer_unusable() {
+    let mut replies = vec![
+        account_with(|d| remove(&mut d["account"], "id")),
+        account_with(|d| remove(d, "account")),
+        account_with(|d| remove(d, "websites")),
+        http(200, &[], "<html>Anmeldung</html>"),
+        reply_json(200, &json!({"data": null})),
+        reply_json(200, &json!({"data": []})),
+        reply_json(200, &json!([])),
+    ];
+    for bad in [json!(null), json!(-1), json!(3.5), json!(""), json!("a/b")] {
+        replies.push(account_with(|d| d["account"]["id"] = bad));
+    }
+    for bad in [json!(null), json!({"0": {}}), json!("w1"), json!(1)] {
+        replies.push(account_with(|d| d["websites"] = bad));
+    }
+    for reply in replies {
+        let text = String::from_utf8(reply.clone()).unwrap();
+        let e = read_account(reply).await.expect_err(&text);
+        assert_eq!(e.to_string(), "Unerwartete Antwort von evnxt", "{text}");
+    }
+}
+
+fn no_content() -> Vec<u8> {
+    b"HTTP/1.1 204 No Content\r\n\r\n".to_vec()
+}
+
+// spec: CLOUD-012
+// acceptance: independent
+#[tokio::test]
+async fn an_empty_204_confirms_the_abort_but_never_a_part() {
+    let server = Server::fixed(no_content());
+    let s = client(&server).abort("upl_9").await.unwrap();
+    server.only();
+    assert_eq!(s.state, UploadState::Aborted);
+    assert_eq!(s.upload_id, "upl_9");
+    let p = package();
+    for endpoint in ENDPOINTS {
+        if endpoint == Endpoint::Abort {
+            continue;
+        }
+        let server = Server::fixed(no_content());
+        let r = call(&client(&server), endpoint, &p).await;
+        assert!(r.is_err(), "{endpoint:?}: 204 gilt als Bestätigung: {r:?}");
+        server.only();
+    }
+    // Auch im Ablauf: Ein mit 204 beantworteter Teil führt nie zum Abschluss.
+    let server = Server::start(|_, r| {
+        Reply::Bytes(if r.target().ends_with("/account") {
+            real("f1_account")
+        } else if r.line().starts_with("PUT") || r.line().starts_with("DELETE") {
+            no_content()
+        } else {
+            let mut s = status_body("announced");
+            s["data"]["part_bytes"] = json!(3);
+            s["data"]["confirmed_parts"] = json!([]);
+            reply_json(200, &s)
+        })
+    });
+    assert!(resume_against(&server, Arc::default()).await.is_err());
+    assert!(count(&server, "PUT", "/parts/1") >= 1);
+    assert_eq!(count(&server, "POST", "/complete"), 0);
+}
+
+// spec: CLOUD-001
+// acceptance: independent
+#[tokio::test]
+async fn tolerant_reading_writes_no_value_of_the_service_to_the_log() {
+    collect_log();
+    let (text, number) = ("WertDesDienstes", 987_654_321_234u64);
+    let marked = || json!(format!("{text}/x"));
+    let mut replies = vec![
+        account_with(|d| {
+            d["account"]["name"] = marked();
+            d["scopes"] = json!([marked(), number]);
+            d["uploads"] = json!({"max_bytes": marked(), "part_bytes": -(number as i64)});
+            d["websites"] = json!([
+                {"id": 7, "name": marked(), "domain": format!("{text}.test"),
+                 "quota": {"used": marked(), "limit": number, "unit": number, "renews_at": marked()}},
+                {"id": marked(), "name": marked(), "domain": "a.test"},
+                {"id": 8, "name": marked(), "domain": number},
+                {"id": 9, "domain": marked(), "uploads_allowed": marked()},
+                marked(),
+                number
+            ]);
+        }),
+        account_with(|d| d["account"]["id"] = marked()),
+        account_with(|d| d["account"]["id"] = json!(-(number as i64))),
+        account_with(|d| d["websites"] = marked()),
+        http(200, &[], &format!("<html>{text} {number}</html>")),
+    ];
+    let first = read_account(replies.remove(0)).await.unwrap();
+    assert_eq!((ids(&first), first.skipped_websites), (vec!["7"], 5));
+    for reply in replies {
+        let e = read_account(reply).await.unwrap_err();
+        assert!(!all_texts(&e).contains(text) && !all_texts(&e).contains(&number.to_string()));
+    }
+    for endpoint in [Endpoint::Part, Endpoint::Abort] {
+        for reply in [
+            http(200, &[], &format!("{text} {number}")),
+            reply_json(
+                200,
+                &json!({"data": {"upload_id": marked(), "state": number}}),
+            ),
+        ] {
+            assert!(call(&client(&Server::fixed(reply)), endpoint, &package())
+                .await
+                .is_err());
+        }
+    }
+    let log = LOG.get().unwrap().lock().unwrap().clone();
+    assert!(!log.is_empty(), "Sammler ist nicht aktiv");
+    for value in [text, &number.to_string()] {
+        assert!(!log.contains(value), "Wert des Dienstes im Log");
+    }
+    assert!(log.contains("=5 "), "Zahl der ausgelassenen Websites fehlt");
 }

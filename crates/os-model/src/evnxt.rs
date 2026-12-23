@@ -35,24 +35,92 @@ pub fn is_valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b'\\' | b'?' | b'#' | b'%'))
 }
 
+/// Kennung aus einer Antwort als Text: Zeichenkette oder nicht negative ganze Zahl (dezimal; `35` und `"35"` sind
+/// dieselbe). Alles andere und jede nach [`is_valid_id`] unzulässige Zeichenkette → `None`.
+pub fn id_from_json(value: &Value) -> Option<String> {
+    let id = match value {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.as_u64()?.to_string(),
+        _ => return None,
+    };
+    is_valid_id(&id).then_some(id)
+}
+
+/// Liest eine Kennung. Eine unzulässige wird zur leeren Zeichenkette, die [`is_valid_id`] ablehnt: So lässt der Client
+/// bei einer Website nur diese aus, statt die ganze Antwort zu verlieren.
+fn lenient_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(id_from_json(&Value::deserialize(d)?).unwrap_or_default())
+}
+
+fn lenient_optional_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    lenient_id(d).map(Some)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // F1
 
-/// Antwort auf F1 `GET /api/v1/account`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Antwort auf F1 `GET /api/v1/account`, tolerant gelesen (Abschnitt F1, „Tolerantes Lesen“): Ungültig ist sie nur,
+/// wenn `websites` keine Liste ist; eine fehlende oder unzulässige Konto-ID bleibt leer, und der Client lehnt sie ab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AccountInfo {
     /// Das Konto (Workspace).
     pub account: Account,
-    /// Rechte des Schlüssels.
+    /// Rechte des Schlüssels; leer, wenn der Dienst keine nennt.
     pub scopes: Vec<String>,
-    /// Websites des Kontos.
-    #[serde(default)]
+    /// Lesbare Websites des Kontos.
     pub websites: Vec<Website>,
-    /// Zahl der Websites, die der Client wegen einer unzulässigen Kennung ausgelassen hat (F1); kein Feld des Dienstes.
+    /// Zahl der ausgelassenen Websites (unzulässige Kennung oder fehlerhafte Pflichtfelder); kein Feld des Dienstes.
     #[serde(skip)]
     pub skipped_websites: usize,
     /// Grenzen eines Uploads.
     pub uploads: UploadLimits,
+}
+
+impl<'de> Deserialize<'de> for AccountInfo {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(d)?;
+        let list = value
+            .get("websites")
+            .and_then(Value::as_array)
+            .ok_or_else(|| serde::de::Error::custom("websites ist keine Liste"))?;
+        let websites: Vec<Website> = list
+            .iter()
+            .filter_map(|w| Website::deserialize(w).ok())
+            .filter(|w| is_valid_id(&w.id) && !w.domain.trim().is_empty())
+            .collect();
+        let account = value.get("account").unwrap_or(&Value::Null);
+        let limit = |name: &str| {
+            value
+                .get("uploads")
+                .and_then(|u| u.get(name))
+                .and_then(Value::as_u64)
+                .unwrap_or(UploadLimits::UNREPORTED)
+        };
+        Ok(Self {
+            account: Account {
+                id: account.get("id").and_then(id_from_json).unwrap_or_default(),
+                name: account
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            },
+            scopes: value
+                .get("scopes")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s.as_str().map(str::to_string))
+                .collect(),
+            skipped_websites: list.len() - websites.len(),
+            websites,
+            uploads: UploadLimits {
+                max_bytes: limit("max_bytes"),
+                max_unpacked_bytes: limit("max_unpacked_bytes"),
+                part_bytes: limit("part_bytes"),
+            },
+        })
+    }
 }
 
 impl AccountInfo {
@@ -65,27 +133,40 @@ impl AccountInfo {
 /// Konto in evnxt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
-    /// Stabile Kennung.
+    /// Stabile Kennung; beim Dienst eine Zahl, hier Text. Leer, wenn unzulässig (der Client lehnt sie ab).
+    #[serde(default, deserialize_with = "lenient_id")]
     pub id: String,
-    /// Anzeigename.
+    /// Name; darf leer sein, siehe [`Account::display_name`].
     pub name: String,
+}
+
+impl Account {
+    /// Anzeigename: der Name in evnxt, bei leerem Namen die Konto-ID.
+    pub fn display_name(&self) -> &str {
+        if self.name.trim().is_empty() {
+            &self.id
+        } else {
+            &self.name
+        }
+    }
 }
 
 /// Website des Kontos. Paket und Kontingent hängen an ihr, nicht am Konto (CLOUD-003).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Website {
-    /// Kennung.
+    /// Kennung; beim Dienst eine Zahl, hier Text. Leer, wenn unzulässig (der Client lässt die Website aus).
+    #[serde(default, deserialize_with = "lenient_id")]
     pub id: String,
-    /// Name in evnxt.
-    #[serde(default)]
+    /// Name in evnxt; darf leer sein, siehe [`Website::display_name`].
+    #[serde(default, deserialize_with = "lenient_text")]
     pub name: Option<String>,
     /// Domain.
     pub domain: String,
     /// Ob Uploads freigeschaltet sind. Fehlt die Angabe, entscheidet die Anmeldung (`not_available`).
-    #[serde(default = "allowed")]
+    #[serde(default = "allowed", deserialize_with = "allowed_unless_stated")]
     pub uploads_allowed: bool,
-    /// Kontingent; `None`, wenn der Dienst keine Angabe macht.
-    #[serde(default)]
+    /// Kontingent; `None`, wenn der Dienst keine oder keine lesbare Angabe zu Verbrauch und Grenze macht.
+    #[serde(default, deserialize_with = "lenient_quota")]
     pub quota: Option<Quota>,
 }
 
@@ -93,7 +174,43 @@ fn allowed() -> bool {
     true
 }
 
+fn allowed_unless_stated<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(Option::deserialize(d)?.unwrap_or(true))
+}
+
+fn lenient_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => Some(s),
+        _ => None,
+    })
+}
+
+/// Ohne lesbaren Verbrauch oder lesbare Grenze gibt es keine Angabe; eine unlesbare Einheit oder Erneuerung entfällt
+/// für sich.
+fn lenient_quota<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Quota>, D::Error> {
+    let value = Value::deserialize(d)?;
+    let number = |name: &str| value.get(name).and_then(Value::as_u64);
+    let text = |name: &str| value.get(name).and_then(Value::as_str);
+    let (Some(used), Some(limit)) = (number("used"), number("limit")) else {
+        return Ok(None);
+    };
+    Ok(Some(Quota {
+        used: Some(used),
+        limit: Some(limit),
+        unit: text("unit").map(str::to_string),
+        renews_at: text("renews_at").and_then(|t| Timestamp::from_db(t).ok()),
+    }))
+}
+
 impl Website {
+    /// Anzeigename: der Name in evnxt, bei leerem Namen die Domain.
+    pub fn display_name(&self) -> &str {
+        self.name
+            .as_deref()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or(&self.domain)
+    }
+
     /// Ob das gemeldete Kontingent verbraucht ist; ohne vollständige Angabe `false` (die Anmeldung entscheidet).
     pub fn quota_exhausted(&self) -> bool {
         self.quota
@@ -123,15 +240,26 @@ pub struct Quota {
     pub renews_at: Option<Timestamp>,
 }
 
-/// Technische Grenzen eines Uploads.
+/// Technische Grenzen eines Uploads. Eine nicht gemeldete steht auf [`UploadLimits::UNREPORTED`] und begrenzt nichts;
+/// zur Anzeige [`UploadLimits::reported`] verwenden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadLimits {
     /// Größte gepackte Datei in Bytes.
     pub max_bytes: u64,
     /// Größte entpackte Datei in Bytes.
     pub max_unpacked_bytes: u64,
-    /// Teilgröße in Bytes.
+    /// Teilgröße in Bytes; verbindlich ist die Angabe aus F2.
     pub part_bytes: u64,
+}
+
+impl UploadLimits {
+    /// Wert einer Grenze, die der Dienst nicht oder unlesbar meldet.
+    pub const UNREPORTED: u64 = u64::MAX;
+
+    /// Die Grenze, wenn der Dienst sie gemeldet hat.
+    pub fn reported(limit: u64) -> Option<u64> {
+        (limit != Self::UNREPORTED).then_some(limit)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -350,9 +478,10 @@ impl UploadState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadStatus {
     /// Kennung des Uploads.
+    #[serde(deserialize_with = "lenient_id")]
     pub upload_id: String,
-    /// Website, zu der er gehört.
-    #[serde(default)]
+    /// Website, zu der er gehört; beim Dienst eine Zahl.
+    #[serde(default, deserialize_with = "lenient_optional_id")]
     pub website_id: Option<String>,
     /// Zustand.
     pub state: UploadState,
@@ -765,6 +894,185 @@ mod tests {
         }
     }
 
+    fn account(edit: impl FnOnce(&mut Value)) -> Result<AccountInfo, serde_json::Error> {
+        let mut v = serde_json::json!({
+            "account": {"id": 17, "name": "Muster"},
+            "scopes": ["crawl:write"],
+            "websites": [
+                {"id": 35, "name": "A", "domain": "a.test", "uploads_allowed": true,
+                 "quota": {"used": 1, "limit": 4, "unit": "uploads_per_month", "renews_at": "2027-01-01T00:00:00+01:00"}},
+                {"id": 36, "name": "B", "domain": "b.test", "uploads_allowed": true}
+            ],
+            "uploads": {"max_bytes": 10, "max_unpacked_bytes": 20, "part_bytes": 5}
+        });
+        edit(&mut v);
+        serde_json::from_value(v)
+    }
+
+    // spec: CLOUD-003
+    #[test]
+    fn an_unreadable_quota_is_no_statement() {
+        let quota = |q: Value| {
+            let info = account(|v| v["websites"][0]["quota"] = q).unwrap();
+            assert_eq!((info.websites.len(), info.skipped_websites), (2, 0));
+            info.websites[0].quota.clone()
+        };
+        let json = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+        for bad in [
+            "null",
+            "[]",
+            "\"viel\"",
+            r#"{"used":1}"#,
+            r#"{"limit":4}"#,
+            r#"{"used":-1,"limit":4}"#,
+            r#"{"used":1.5,"limit":4}"#,
+            r#"{"used":"1","limit":4}"#,
+            r#"{"used":1,"limit":null}"#,
+        ] {
+            assert_eq!(quota(json(bad)), None, "{bad}");
+        }
+        for renews in ["null", "5", "\"2027-01-01\"", "\"2027-01-01 00:00:00\""] {
+            let q = quota(json(&format!(
+                r#"{{"used":1,"limit":4,"unit":7,"renews_at":{renews}}}"#
+            )))
+            .unwrap();
+            assert_eq!((q.used, q.limit), (Some(1), Some(4)), "{renews}");
+            assert_eq!((q.unit, q.renews_at), (None, None), "{renews}");
+        }
+    }
+
+    // spec: CLOUD-001
+    #[test]
+    fn a_broken_website_is_left_out_alone() {
+        for (field, bad) in [
+            ("id", Value::Null),
+            ("domain", Value::Null),
+            ("domain", serde_json::json!("")),
+            ("domain", serde_json::json!(5)),
+            ("uploads_allowed", serde_json::json!("ja")),
+        ] {
+            let info = account(|v| v["websites"][0][field] = bad.clone()).unwrap();
+            assert_eq!(info.skipped_websites, 1, "{field} {bad}");
+            assert_eq!(info.websites.len(), 1);
+            assert_eq!(info.websites[0].id, "36");
+        }
+        let info = account(|v| v["websites"][0] = Value::Null).unwrap();
+        assert_eq!((info.websites.len(), info.skipped_websites), (1, 1));
+        // Kein Pflichtfeld: Name und nicht genannte Freischaltung.
+        let info = account(|v| {
+            v["websites"][0]["name"] = serde_json::json!(5);
+            v["websites"][0]["uploads_allowed"] = Value::Null;
+        })
+        .unwrap();
+        assert_eq!(info.skipped_websites, 0);
+        assert_eq!(info.websites[0].display_name(), "a.test");
+        assert!(info.websites[0].uploads_allowed);
+    }
+
+    // spec: CLOUD-001
+    #[test]
+    fn only_the_account_id_and_the_website_list_are_indispensable() {
+        for name in [None, Some(Value::Null), Some(serde_json::json!(" "))] {
+            let info = account(|v| match name {
+                Some(n) => v["account"]["name"] = n,
+                None => {
+                    v["account"].as_object_mut().unwrap().remove("name");
+                }
+            })
+            .unwrap();
+            assert_eq!(info.account.display_name(), "17");
+        }
+        assert_eq!(account(|_| {}).unwrap().account.display_name(), "Muster");
+        for scopes in [None, Some(Value::Null), Some(serde_json::json!([5]))] {
+            let info = account(|v| match scopes {
+                Some(s) => v["scopes"] = s,
+                None => {
+                    v.as_object_mut().unwrap().remove("scopes");
+                }
+            })
+            .unwrap();
+            assert!(info.scopes.is_empty() && !info.can_send());
+        }
+        let info =
+            account(|v| v["uploads"] = serde_json::json!({"max_bytes": 10, "part_bytes": "5"}))
+                .unwrap();
+        let reported = [
+            info.uploads.max_bytes,
+            info.uploads.max_unpacked_bytes,
+            info.uploads.part_bytes,
+        ]
+        .map(UploadLimits::reported);
+        assert_eq!(reported, [Some(10), None, None]);
+        assert!(account(|v| v["uploads"] = Value::Null).is_ok());
+
+        for bad in [Value::Null, serde_json::json!({}), serde_json::json!("x")] {
+            assert!(account(|v| v["websites"] = bad.clone()).is_err(), "{bad}");
+        }
+        assert!(account(|v| {
+            v.as_object_mut().unwrap().remove("websites");
+        })
+        .is_err());
+        // Ohne lesbare Konto-ID lehnt der Client ab.
+        for bad in [Value::Null, serde_json::json!(1.5)] {
+            let info = account(|v| v["account"]["id"] = bad).unwrap();
+            assert!(!is_valid_id(&info.account.id));
+        }
+    }
+
+    // spec: CLOUD-001
+    #[test]
+    fn ids_are_text_or_non_negative_integers() {
+        for (json, id) in [
+            ("35", Some("35")),
+            ("\"35\"", Some("35")),
+            ("0", Some("0")),
+            ("18446744073709551615", Some("18446744073709551615")),
+            ("\"a-1\"", Some("a-1")),
+            ("3.5", None),
+            ("35.0", None),
+            ("1e3", None),
+            ("-1", None),
+            ("18446744073709551616", None),
+            ("null", None),
+            ("true", None),
+            ("[35]", None),
+            ("{}", None),
+            ("\"\"", None),
+            ("\"a/b\"", None),
+        ] {
+            let value: Value = serde_json::from_str(json).unwrap();
+            assert_eq!(id_from_json(&value).as_deref(), id, "{json}");
+            let website: Website =
+                serde_json::from_str(&format!(r#"{{"id":{json},"domain":"example.org"}}"#))
+                    .unwrap();
+            assert_eq!(website.id, id.unwrap_or(""), "{json}");
+            let status: UploadStatus = serde_json::from_str(&format!(
+                r#"{{"upload_id":"u","website_id":{json},"state":"ready"}}"#
+            ))
+            .unwrap();
+            assert_eq!(status.website_id.as_deref(), Some(id.unwrap_or("")));
+        }
+        let missing: UploadStatus =
+            serde_json::from_str(r#"{"upload_id":"u","state":"ready"}"#).unwrap();
+        assert_eq!(missing.website_id, None);
+    }
+
+    // spec: CLOUD-003
+    #[test]
+    fn a_website_without_a_name_is_shown_by_its_domain() {
+        for (name, shown) in [
+            ("", "xn--mller-kva.test"),
+            ("  ", "xn--mller-kva.test"),
+            ("Müller & Söhne", "Müller & Söhne"),
+        ] {
+            let site: Website = serde_json::from_value(
+                serde_json::json!({"id": 35, "name": name, "domain": "xn--mller-kva.test"}),
+            )
+            .unwrap();
+            assert_eq!(site.display_name(), shown);
+        }
+    }
+
     // spec: CLOUD-012
     #[test]
     fn long_throttling_halts_instead_of_waiting() {
@@ -797,7 +1105,7 @@ mod tests {
         assert!(bare.uploads_allowed && !bare.quota_exhausted());
         assert!(!parse(r#","uploads_allowed":false"#).uploads_allowed);
         assert_eq!(parse(r#","quota":null"#).quota, None);
-        assert_eq!(parse(r#","quota":{}"#).quota, Some(Quota::default()));
+        assert_eq!(parse(r#","quota":{}"#).quota, None);
         let q = parse(
             r#","quota":{"used":5,"limit":5,"unit":"seiten_je_woche","renews_at":"2027-01-01T00:00:00+01:00"}"#,
         );

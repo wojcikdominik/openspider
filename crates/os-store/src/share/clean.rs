@@ -4,11 +4,14 @@ use std::path::Path;
 
 use os_model::{CrawlConfig, RenderingConfig, RobotsConfig};
 use rusqlite::config::DbConfig;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection};
 
+use super::userinfo;
 use super::{crawled_with_login, quoted, KnownSecret, ShareError};
 use crate::error::StoreError;
 use crate::meta;
+use crate::read_api::MANIFEST_KEYS;
 use crate::schema::{self, Migration};
 
 /// Tabellen, die in der Kopie Zeilen haben dürfen. Jede andere ist leer, auch jede künftige.
@@ -48,6 +51,109 @@ pub const CLEARED_COLUMNS: &[(&str, &[&str])] = &[
     ("robots_files", &["note"]),
 ];
 
+/// Spalten von `urls`, die den Abruf beschreiben oder die URL einordnen; sie bleiben auch bei fremden Hosts. Jede Spalte von
+/// `urls` steht hier oder in [`CONTENT_COLUMNS`], im Zweifel dort.
+pub const FETCH_COLUMNS: &[&str] = &[
+    "id",
+    "url",
+    "address",
+    "origin",
+    "is_internal",
+    "in_tables",
+    "state",
+    "not_crawled_reason",
+    "discovered_via",
+    "crawl_depth",
+    "folder_depth",
+    "url_length",
+    "crawl_timestamp",
+    "status_code",
+    "status",
+    "no_response_reason",
+    "content_type",
+    "content_class",
+    "http_version",
+    "response_time_ms",
+    // Größe der Datei: evnxt bewertet damit Bilder auf eigenen, nicht mitgecrawlten Subdomains.
+    "size_bytes",
+    "redirect_url",
+    "redirect_target_id",
+    "redirect_type",
+    "robots_blocked",
+    "robots_txt_url",
+    // Links von eigenen Seiten auf die URL.
+    "inlinks",
+    "unique_inlinks",
+    "self_inlinks",
+    "inlinks_all",
+    "img_inlinks",
+    "change_seq",
+];
+
+/// Spalten von `urls`, deren Wert aus der Antwort selbst stammt; bei fremden Hosts leer.
+pub const CONTENT_COLUMNS: &[&str] = &[
+    "transferred_bytes",
+    "total_transferred_bytes",
+    "last_modified_raw",
+    "last_modified",
+    "meta_refresh_delay",
+    "hash_md5",
+    "charset",
+    "robots_matched_line",
+    "title_count",
+    "title_1",
+    "title_1_len",
+    "title_1_px",
+    "title_1_in_head",
+    "title_2",
+    "title_2_len",
+    "title_2_px",
+    "title_2_in_head",
+    "meta_desc_count",
+    "meta_desc_1",
+    "meta_desc_1_len",
+    "meta_desc_1_px",
+    "meta_desc_1_in_head",
+    "meta_desc_2",
+    "meta_desc_2_len",
+    "meta_desc_2_px",
+    "meta_desc_2_in_head",
+    "meta_kw_count",
+    "meta_kw_1",
+    "meta_kw_1_len",
+    "meta_kw_2",
+    "meta_kw_2_len",
+    "h1_count",
+    "h1_1",
+    "h1_1_len",
+    "h1_2",
+    "h1_2_len",
+    "h2_count",
+    "h2_1",
+    "h2_1_len",
+    "h2_2",
+    "h2_2_len",
+    "word_count",
+    "text_ratio",
+    "canonical_count",
+    "canonical_url",
+    "canonical_target_id",
+    "canonical_self",
+    "effective_index",
+    "effective_follow",
+    "has_rel_next",
+    "has_rel_prev",
+    "hreflang_count",
+    // Folgt auch aus Robots-Angaben und Canonical der Seite.
+    "indexability",
+    "indexability_status",
+    "outlinks",
+    "unique_outlinks",
+    "self_outlinks",
+    "external_outlinks",
+    "unique_external_outlinks",
+];
+
 /// Antwort-Header der Kopie (Kleinbuchstaben): Liste aus TEAM-003, dann die Zusätze aus CLOUD-011.
 pub const RESPONSE_HEADERS: &[&str] = &[
     "content-type",
@@ -83,39 +189,15 @@ pub const RESPONSE_HEADERS: &[&str] = &[
     "refresh",
 ];
 
-/// Schlüssel aus `crawl_meta`, die `q_manifest` liest; dazu kommen [`crate::restrictions::KEYS`].
-const META_KEYS: &[&str] = &[
-    "schema_version",
-    "openspider_version",
-    "last_writer_version",
-    "owner_kind",
-    "crawl_id",
-    "name",
-    "project",
-    "mode",
-    "start_url",
-    "list_source",
-    "created_at",
-    "started_at",
-    "ended_at",
-    "heartbeat_at",
-    "state",
-    "end_reason",
-    "user_agent",
-    "config_sha256",
-    "analysis_state",
-    "analysis_auto",
-    "html_stored",
-    "response_headers_stored",
-    meta::PRIVATE_TARGETS_KEY,
-    meta::PRIVATE_TARGETS_EXCEPTIONS_KEY,
-];
+/// Schlüssel aus `crawl_meta`, die `q_manifest` liest, ohne sie unter demselben Namen auszugeben. Alle übrigen kommen aus
+/// [`MANIFEST_KEYS`], der einen Liste der Manifest-Schlüssel: Ein neuer Schlüssel geht damit von selbst mit.
+const META_HELPERS: &[&str] = &["owner_kind", "created_at", "heartbeat_at", "analysis_auto"];
 
 /// Davon in der Kopie geleert (im Manifest `NULL`).
 const META_CLEARED: &[&str] = &["name", "project", "list_source", "heartbeat_at"];
 
 pub(super) fn meta_allowed(key: &str) -> bool {
-    META_KEYS.contains(&key) || crate::restrictions::KEYS.contains(&key)
+    MANIFEST_KEYS.contains(&key) || META_HELPERS.contains(&key)
 }
 
 pub(super) fn meta_cleared(key: &str) -> bool {
@@ -126,8 +208,10 @@ pub(super) fn meta_cleared(key: &str) -> bool {
 pub(super) struct Origin {
     /// Der Crawl lief mit Anmeldung.
     pub(super) with_login: bool,
-    /// Werte der eigenen Request-Header.
+    /// Werte eigener Request-Header, die Zugangsdaten tragen; ein Fund verweigert das Senden.
     pub(super) header_secrets: Vec<KnownSecret>,
+    /// Werte der übrigen eigenen Request-Header, benannt nach dem Header; ein Fund ist ein Hinweis.
+    pub(super) plain_headers: Vec<KnownSecret>,
 }
 
 /// Konfiguration der Kopie: Übernommen wird nur, was CLOUD-011 nennt; alles andere steht auf dem Standardwert.
@@ -175,9 +259,11 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
     let config =
         CrawlConfig::from_toml_str(&meta::raw_config(conn)?.ok_or(ShareError::ConfigUnreadable)?)
             .map_err(|_| ShareError::ConfigUnreadable)?;
+    let (header_secrets, plain_headers) = own_headers(&config);
     let origin = Origin {
         with_login: crawled_with_login(&config),
-        header_secrets: header_secrets(&config),
+        header_secrets,
+        plain_headers,
     };
     collect_cookies(conn, cookies)?;
 
@@ -191,12 +277,13 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         }
     }
     tx.execute(
-        &format!(
-            "DELETE FROM http_headers WHERE direction <> 'response' OR lower(name) NOT IN ({})",
-            header_list_sql()
-        ),
+        &format!("DELETE FROM http_headers WHERE {}", unlisted_header_sql()),
         [],
     )?;
+    for (table, foreign) in foreign_rows() {
+        tx.execute(&format!("DELETE FROM {table} WHERE {foreign}"), [])?;
+    }
+    clear_foreign_content(&tx)?;
     for (table, columns) in CLEARED_COLUMNS {
         let set: Vec<String> = columns.iter().map(|c| format!("{c} = NULL")).collect();
         tx.execute(&format!("UPDATE {table} SET {}", set.join(", ")), [])?;
@@ -206,6 +293,7 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         "UPDATE robots_files SET body = NULL WHERE fetch_status = 'custom'",
         [],
     )?;
+    remove_userinfo(&tx)?;
     let keys = tx
         .prepare("SELECT key FROM crawl_meta")?
         .query_map([], |r| r.get::<_, String>(0))?
@@ -227,6 +315,35 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
     Ok(origin)
 }
 
+/// Ersetzt Zugangsdaten in den Adressen der Antwort-Header und der robots.txt. Die Website liefert sie selbst aus, deshalb wird
+/// das Senden dafür nicht verweigert.
+fn remove_userinfo(conn: &Connection) -> rusqlite::Result<()> {
+    conn.create_scalar_function(
+        "ohne_zugangsdaten",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |args| {
+            let raw = args
+                .get_raw(0)
+                .as_bytes()
+                .map_err(|e| rusqlite::Error::UserFunctionError(e.into()))?;
+            let text = String::from_utf8_lossy(raw).into_owned();
+            Ok(userinfo::redact(&text, args.get(1)?).unwrap_or(text))
+        },
+    )?;
+    conn.execute(
+        "UPDATE http_headers SET value = ohne_zugangsdaten(value, lower(name) = 'location') \
+          WHERE instr(value, '@') > 0 OR instr(value, '%') > 0",
+        [],
+    )?;
+    conn.execute(
+        "UPDATE robots_files SET body = ohne_zugangsdaten(body, 0) \
+          WHERE instr(body, '@') > 0 OR instr(body, '%') > 0",
+        [],
+    )?;
+    Ok(())
+}
+
 /// Alle Tabellen der Datei, auch die von SQLite angelegten (`sqlite_stat1` kann Inhalte nennen).
 pub(super) fn table_names(conn: &Connection) -> rusqlite::Result<Vec<String>> {
     conn.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")?
@@ -234,28 +351,149 @@ pub(super) fn table_names(conn: &Connection) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-pub(super) fn header_list_sql() -> String {
-    RESPONSE_HEADERS
-        .iter()
-        .map(|h| format!("'{h}'"))
-        .collect::<Vec<_>>()
-        .join(", ")
+/// URLs interner Hosts (Regel „Fremde Hosts“): Schema, Host und Port kommen bei mindestens einer internen URL vor. Prüft ein
+/// Crawl externe Links, stehen auch Antworten fremder Hosts in der Datei, womöglich von Rechnern im Netz des Nutzers.
+const INTERNAL_HOST_URLS: &str =
+    "(SELECT id FROM urls WHERE origin IN (SELECT origin FROM urls WHERE is_internal = 1))";
+
+/// Zeilen, die Inhalte fremder Hosts tragen und deshalb nicht mitgehen: Tabelle und Bedingung. Links und Canonicals sind dabei
+/// die der fremden Seite selbst; Links **auf** fremde Hosts bleiben.
+pub(super) fn foreign_rows() -> Vec<(&'static str, String)> {
+    let mut rows = vec![
+        (
+            "robots_files",
+            "origin NOT IN (SELECT origin FROM urls WHERE is_internal = 1)".to_string(),
+        ),
+        // `Content-Length` als reine Zahl bleibt: Daraus bildet `q_urls` die Größe externer Dateien.
+        (
+            "http_headers",
+            format!(
+                "url_id NOT IN {INTERNAL_HOST_URLS} AND NOT (lower(name) = 'content-length' \
+                 AND value <> '' AND value NOT GLOB '*[^0-9]*')"
+            ),
+        ),
+    ];
+    for (table, url) in [
+        ("page_html", "url_id"),
+        ("canonicals", "url_id"),
+        ("links", "source_id"),
+    ] {
+        rows.push((table, format!("{url} NOT IN {INTERNAL_HOST_URLS}")));
+    }
+    rows
 }
 
-/// Werte der eigenen Request-Header; bei `Authorization: <Schema> <Token>` auch das Token allein.
-fn header_secrets(config: &CrawlConfig) -> Vec<KnownSecret> {
-    let mut secrets = Vec::new();
+/// Trifft fremde URLs, bei denen noch ein Inhaltsfeld gefüllt ist. 0 zählt nur bei Pflichtfeldern (Zählern) als leer.
+pub(super) fn foreign_content_sql(conn: &Connection) -> rusqlite::Result<String> {
+    let filled: Vec<String> = empty_content(conn)?
+        .into_iter()
+        .map(|(column, empty)| format!("{column} IS NOT {empty}"))
+        .collect();
+    Ok(format!(
+        "id NOT IN {INTERNAL_HOST_URLS} AND ({})",
+        filled.join(" OR ")
+    ))
+}
+
+/// Inhaltsfelder von `urls` mit ihrem leeren Wert: `NULL`, bei Pflichtfeldern (nur Zähler) 0.
+fn empty_content(conn: &Connection) -> rusqlite::Result<Vec<(&'static str, &'static str)>> {
+    let required: Vec<String> = conn
+        .prepare("SELECT name FROM pragma_table_info('urls') WHERE \"notnull\" = 1")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(CONTENT_COLUMNS
+        .iter()
+        .map(|c| {
+            let required = required.iter().any(|r| r == c);
+            (*c, if required { "0" } else { "NULL" })
+        })
+        .collect())
+}
+
+fn clear_foreign_content(conn: &Connection) -> rusqlite::Result<()> {
+    let set: Vec<String> = empty_content(conn)?
+        .into_iter()
+        .map(|(column, empty)| format!("{column} = {empty}"))
+        .collect();
+    conn.execute(
+        &format!(
+            "UPDATE urls SET {} WHERE id NOT IN {INTERNAL_HOST_URLS}",
+            set.join(", ")
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
+/// Trifft Zeilen von `http_headers`, die nicht mitgehen: Anfrage-Header und Namen außerhalb der Liste.
+pub(super) fn unlisted_header_sql() -> String {
+    let names: Vec<String> = RESPONSE_HEADERS.iter().map(|h| format!("'{h}'")).collect();
+    format!(
+        "direction <> 'response' OR lower(name) NOT IN ({})",
+        names.join(", ")
+    )
+}
+
+/// Werte der eigenen Request-Header: zuerst die mit Zugangsdaten, bei `Authorization: <Schema> <Token>` auch das Token
+/// allein, dann die übrigen.
+fn own_headers(config: &CrawlConfig) -> (Vec<KnownSecret>, Vec<KnownSecret>) {
+    let (mut secrets, mut plain) = (Vec::new(), Vec::new());
     for header in &config.http.headers {
-        let label = format!("Request-Header {}", header.name);
         let value = header.value.trim();
-        secrets.push(KnownSecret::new(label.as_str(), value));
-        if let Some((scheme, token)) = value.split_once(' ') {
-            if ["bearer", "basic", "token"].contains(&scheme.to_ascii_lowercase().as_str()) {
-                secrets.push(KnownSecret::new(label, token.trim()));
+        let token = value.split_once(' ').and_then(|(scheme, token)| {
+            ["bearer", "basic", "token"]
+                .contains(&scheme.to_ascii_lowercase().as_str())
+                .then(|| token.trim())
+        });
+        if token.is_none() && !carries_credentials(&header.name, value) {
+            plain.push(KnownSecret::new(header.name.as_str(), value));
+            continue;
+        }
+        let label = format!("Request-Header {}", header.name);
+        if header.name.trim().eq_ignore_ascii_case("cookie") {
+            // Neben dem ganzen Wert jeder einzelne Cookie: Im Quelltext steht meist nur einer.
+            for cookie in value.split(';') {
+                let single = cookie.split_once('=').map_or(cookie, |(_, v)| v);
+                let single = single.trim().trim_matches('"');
+                if looks_like_token(single) {
+                    secrets.push(KnownSecret::new(label.as_str(), single));
+                } else {
+                    plain.push(KnownSecret::new(header.name.as_str(), single));
+                }
             }
         }
+        secrets.push(KnownSecret::new(label.as_str(), value));
+        if let Some(token) = token {
+            secrets.push(KnownSecret::new(label, token));
+        }
     }
-    secrets
+    (secrets, plain)
+}
+
+/// Ob ein eigener Request-Header nach Namen oder Form Zugangsdaten trägt (CLOUD-011, „Eigene Request-Header“).
+fn carries_credentials(name: &str, value: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    // `auth` deckt `Authorization` und `Proxy-Authorization` ab.
+    let by_name = name == "cookie"
+        || [
+            "key",
+            "token",
+            "secret",
+            "auth",
+            "pass",
+            "session",
+            "signature",
+        ]
+        .iter()
+        .any(|part| name.contains(part));
+    by_name || looks_like_token(value)
+}
+
+/// Mindestens 16 Zeichen mit Buchstaben und Ziffern.
+fn looks_like_token(value: &str) -> bool {
+    value.chars().count() >= 16
+        && value.chars().any(char::is_alphabetic)
+        && value.chars().any(|c| c.is_ascii_digit())
 }
 
 /// Cookie-Werte ab 16 Zeichen mit Buchstaben und Ziffern, ohne Doppelte, in eine eigene Datei: Der Nachweis läuft erst nach
@@ -277,4 +515,39 @@ fn collect_cookies(conn: &Connection, path: &Path) -> Result<(), ShareError> {
          DETACH DATABASE found;",
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: CLOUD-011
+    #[test]
+    fn own_headers_carry_credentials_by_name_or_by_form() {
+        for (name, value) in [
+            ("Authorization", "kurz"),
+            ("proxy-authorization", "kurz"),
+            ("COOKIE", "a=b"),
+            ("X-Api-Key", "staging1"),
+            ("X-CSRF-Token", "staging1"),
+            ("Client-Secret", "staging1"),
+            ("X-Auth-User", "staging1"),
+            ("X-Password", "staging1"),
+            ("X-Session-Id", "staging1"),
+            ("X-Hub-Signature", "staging1"),
+            ("X-Env", "abcdefghijklmno1"),
+        ] {
+            assert!(carries_credentials(name, value), "{name}: {value}");
+        }
+        for (name, value) in [
+            ("X-Env", "staging1"),
+            ("X-Env", "abcdefghijklmn1"),
+            ("X-Env", "abcdefghijklmnopqrstuvwxyz"),
+            ("X-Env", "1234567890123456"),
+            ("X-Cookie-Banner", "disabled"),
+            ("Accept", "text/html"),
+        ] {
+            assert!(!carries_credentials(name, value), "{name}: {value}");
+        }
+    }
 }

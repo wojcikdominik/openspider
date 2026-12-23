@@ -11,8 +11,8 @@ use futures_util::StreamExt;
 use os_ai::keys::{redact_key, ApiKeySecret};
 use os_fetch::{SecretStore, SecretStoreMut};
 use os_model::evnxt::{
-    is_valid_id, AccountInfo, Endpoint, ErrorAction, ErrorCode, IdempotencyKey, ServiceError,
-    UploadRequest, UploadStatus,
+    id_from_json, is_valid_id, AccountInfo, Endpoint, ErrorAction, ErrorCode, IdempotencyKey,
+    ServiceError, UploadRequest, UploadState, UploadStatus,
 };
 use os_model::Timestamp;
 use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
@@ -337,20 +337,17 @@ impl EvnxtClient {
     }
 
     /// F1: Konto, Rechte, Websites mit Kontingent und Grenzen; zugleich der Test-Request beim Verbinden.
-    /// Websites mit unzulässiger Kennung fehlen; ihre Zahl steht in `skipped_websites` und im Protokoll, ihr Wert nie.
+    /// Websites mit unzulässiger Kennung oder fehlerhaften Pflichtfeldern fehlen; ihre Zahl steht in `skipped_websites` und im Protokoll, ihr Wert nie.
     pub async fn account(&self) -> Result<AccountInfo, EvnxtError> {
         let request = self.request(Method::GET, &["account"])?;
-        let mut info: AccountInfo = parse(self.exchange(Endpoint::Account, request).await?)?;
+        let info: AccountInfo = parse(self.exchange(Endpoint::Account, request).await?)?;
         if !is_valid_id(&info.account.id) {
             return Err(EvnxtError::UnexpectedResponse);
         }
-        let reported = info.websites.len();
-        info.websites.retain(|w| is_valid_id(&w.id));
-        info.skipped_websites = reported - info.websites.len();
         if info.skipped_websites > 0 {
             tracing::warn!(
                 count = info.skipped_websites,
-                "evnxt: Websites mit unzulässiger Kennung ausgelassen"
+                "evnxt: unlesbare Websites ausgelassen"
             );
         }
         Ok(info)
@@ -445,10 +442,27 @@ impl EvnxtClient {
         self.parse_status(self.exchange(Endpoint::Complete, request).await?)
     }
 
-    /// F6: Abbruch vor dem Abschluss. Wiederholbar; nach dem Abschluss `already_completed`.
+    /// F6: Abbruch vor dem Abschluss. Wiederholbar; nach dem Abschluss `already_completed`. Eine Bestätigung ohne Rumpf (204)
+    /// gilt als abgebrochen.
     pub async fn abort(&self, upload_id: &str) -> Result<UploadStatus, EvnxtError> {
         let request = self.request(Method::DELETE, &["crawl-uploads", upload_id])?;
-        self.parse_status(self.exchange(Endpoint::Abort, request).await?)
+        let reply = self.exchange(Endpoint::Abort, request).await?;
+        if reply.status == 204 {
+            return Ok(UploadStatus {
+                upload_id: upload_id.to_string(),
+                website_id: None,
+                state: UploadState::Aborted,
+                part_bytes: None,
+                parts: None,
+                confirmed_parts: Vec::new(),
+                next_part: None,
+                expires_at: None,
+                reason: None,
+                message: None,
+                report_url: None,
+            });
+        }
+        self.parse_status(reply)
     }
 
     fn request(
@@ -476,21 +490,21 @@ impl EvnxtClient {
         &self,
         endpoint: Endpoint,
         request: reqwest::RequestBuilder,
-    ) -> Result<Vec<u8>, EvnxtError> {
+    ) -> Result<Reply, EvnxtError> {
         let limit = self.limits.request;
         tokio::time::timeout(limit, self.send(endpoint, request, None))
             .await
             .unwrap_or(Err(EvnxtError::Timeout(limit.as_secs())))
     }
 
-    /// Liefert den Rumpf einer Erfolgsantwort. Der Rumpf wird immer ganz gelesen: Eine abgerissene Antwort ist keine
+    /// Liefert eine Erfolgsantwort. Der Rumpf wird immer ganz gelesen: Eine abgerissene Antwort ist keine
     /// Bestätigung.
     async fn send(
         &self,
         endpoint: Endpoint,
         request: reqwest::RequestBuilder,
         activity: Option<&Activity>,
-    ) -> Result<Vec<u8>, EvnxtError> {
+    ) -> Result<Reply, EvnxtError> {
         let response = request.send().await.map_err(|_| EvnxtError::Connection)?;
         let status = response.status();
         if status.is_redirection() {
@@ -514,7 +528,10 @@ impl EvnxtClient {
             body.extend_from_slice(&chunk);
         }
         if status.is_success() {
-            return Ok(self.without_key(body));
+            return Ok(Reply {
+                status: status.as_u16(),
+                body: self.without_key(body),
+            });
         }
         Err(EvnxtError::Service(self.service_error(
             endpoint,
@@ -525,8 +542,8 @@ impl EvnxtClient {
     }
 
     /// Zustandsantwort mit geprüften Kennungen; die Meldung wird wie eine Fehlermeldung bereinigt.
-    fn parse_status(&self, body: Vec<u8>) -> Result<UploadStatus, EvnxtError> {
-        let mut status: UploadStatus = parse(body)?;
+    fn parse_status(&self, reply: Reply) -> Result<UploadStatus, EvnxtError> {
+        let mut status: UploadStatus = parse(reply)?;
         if !is_valid_id(&status.upload_id)
             || status
                 .website_id
@@ -575,9 +592,8 @@ impl EvnxtClient {
         // Der Verweis bei `already_exists` ist eine Kennung: unverändert oder gar nicht.
         let reference = fields
             .get("upload_id")
-            .and_then(Value::as_str)
-            .filter(|id| is_valid_id(id) && !id.contains(self.key.expose()))
-            .map(str::to_string);
+            .and_then(id_from_json)
+            .filter(|id| !id.contains(self.key.expose()));
         let report_url = fields
             .get("report_url")
             .and_then(Value::as_str)
@@ -621,13 +637,19 @@ impl EvnxtClient {
     }
 }
 
+/// Erfolgsantwort, Rumpf schon ohne Schlüssel.
+struct Reply {
+    status: u16,
+    body: Vec<u8>,
+}
+
 /// `data` einer Erfolgsantwort.
-fn parse<T: DeserializeOwned>(body: Vec<u8>) -> Result<T, EvnxtError> {
+fn parse<T: DeserializeOwned>(reply: Reply) -> Result<T, EvnxtError> {
     #[derive(serde::Deserialize)]
     struct Envelope<T> {
         data: T,
     }
-    serde_json::from_slice::<Envelope<T>>(&body)
+    serde_json::from_slice::<Envelope<T>>(&reply.body)
         .map(|e| e.data)
         .map_err(|_| EvnxtError::UnexpectedResponse)
 }

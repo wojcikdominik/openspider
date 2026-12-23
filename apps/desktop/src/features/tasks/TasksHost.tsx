@@ -10,6 +10,7 @@ import { useSession } from "../../state/session";
 import { useAction } from "../../ui/actions";
 import { registerMenuContributions } from "../../ui/menu/registry";
 import { Button, Dialog, DialogFooter } from "../../ui/primitives";
+import { TaskRunNote } from "../evnxt";
 import { TaskEditor } from "./TaskEditor";
 import { duration, newTask, openTasks, runResult, taskError, useTaskOperations, useTaskWindow } from "./model";
 import { taskDesktop, type TaskDesktop } from "./native";
@@ -150,7 +151,7 @@ export function TaskHistory({ id, onClose }: { id: string; onClose(): void }) {
   return <Dialog title={t("tasks-history")} isOpen onOpenChange={open => { if (!open) onClose(); }} size="large" footer={<Button onPress={onClose}>{t("ui-dialog-close")}</Button>}>
     {error && <p role="alert">{error}</p>}
     <div className="os-tasks-scroll"><table className="os-tasks-table" aria-busy={busy}><thead><tr>{["started", "finished", "duration", "result", "urls-crawled", "crawl-id", "directory", "output-files", "message", "open-log"].map(key => <th key={key} scope="col">{t(`tasks-${key}`)}</th>)}</tr></thead>
-      <tbody>{rows.map(run => <tr key={run.runId}><td>{date(run.startedAt)}</td><td>{date(run.endedAt)}</td><td>{duration(run)}</td><td>{runResult(run)}</td><td>{run.urlsCrawled == null ? "—" : f.integer(run.urlsCrawled)}</td><td>{run.crawlId ?? "—"}</td><td>{run.outputFolder ?? "—"}</td><td>{run.exports.map(path => <div key={path}>{path}</div>)}</td><td>{run.error}</td><td><Button isDisabled={!run.logPath} onPress={() => void tasks.openLog({ id: run.runId }).catch(e => setError(taskError(e)))}>{t("tasks-open-log")}</Button></td></tr>)}</tbody></table></div>
+      <tbody>{rows.map(run => <tr key={run.runId}><td>{date(run.startedAt)}</td><td>{date(run.endedAt)}</td><td>{duration(run)}</td><td>{runResult(run)}</td><td>{run.urlsCrawled == null ? "—" : f.integer(run.urlsCrawled)}</td><td>{run.crawlId ?? "—"}</td><td>{run.outputFolder ?? "—"}</td><td>{run.exports.map(path => <div key={path}>{path}</div>)}</td><td>{run.error}<TaskRunNote run={run.evnxt} /></td><td><Button isDisabled={!run.logPath} onPress={() => void tasks.openLog({ id: run.runId }).catch(e => setError(taskError(e)))}>{t("tasks-open-log")}</Button></td></tr>)}</tbody></table></div>
     <div className="os-tasks-actions"><Button isDisabled={busy || offset === 0} onPress={() => setOffset(n => Math.max(0, n - 100))}>{t("tasks-previous")}</Button><Button isDisabled={busy || rows.length < 100} onPress={() => setOffset(n => n + 100)}>{t("tasks-next")}</Button>
     </div>
   </Dialog>;

@@ -40,7 +40,7 @@ impl Default for TrapGuardConfig {
             signals: TrapGuardSignal::ALL.to_vec(),
             evidence_pages: 3,
             max_path_segments: 10,
-            param_sets: 10,
+            param_sets: 30,
             param_extra_urls: 50,
             content_min_pages: 20,
             content_share: 80,

@@ -230,7 +230,8 @@ pub struct Cand<'a> {
     pub kind: DiscoveryKind,
     /// Fundweg für die Einhängestelle ([`Core::intake`]).
     pub via: FoundVia,
-    /// Ressourcentyp (CRAWL-157) laut Linktyp; `None` für Seiten, Rahmen und Weiterleitungsziele.
+    /// Ressourcentyp (CRAWL-157) laut Linktyp, bei Zielen von HTTP-Weiterleitungen der Typ der Quelle; `None` für Seiten und
+    /// Rahmen.
     pub resource: Option<ResourceKind>,
     /// Ziel speichern (erscheint in den Tabellen).
     pub store: bool,
@@ -367,7 +368,9 @@ pub struct Core {
     pub auxiliary: std::collections::HashSet<UrlId>,
     /// Budget der externen Prüfungen (CRAWL-156).
     pub(crate) external_budget: crate::budget::ExternalBudget,
-    /// Musterdeckel (CRAWL-152); `None`, wenn er aus ist und nie etwas abgewiesen hat.
+    /// Klassen und Grenzen der Ressourcen (CRAWL-157).
+    pub(crate) resource_limits: crate::resource_limits::ResourceLimits,
+    /// Musterdeckel und Fallenwächter (CRAWL-152/153); `None`, wenn beide aus sind und nie etwas abgewiesen haben.
     pub(crate) pattern_guard: Option<Box<crate::pattern_guard::PatternGuard>>,
     /// Ersatz für die Einhängestelle in Unit-Tests: Sie nimmt sonst immer an.
     #[cfg(test)]
@@ -449,6 +452,7 @@ impl Core {
             list_mode: false,
             auxiliary: std::collections::HashSet::new(),
             external_budget: Default::default(),
+            resource_limits: Default::default(),
             pattern_guard: None,
             #[cfg(test)]
             intake_stub: None,
@@ -674,9 +678,9 @@ impl Core {
     ///
     /// `known` ist die Kennung einer URL, die schon in der Datei steht.
     ///
-    /// Reihenfolge: zuerst die Grenzen ohne eigenen Zählerschritt prüfen (Budget der externen Prüfungen; ebenso gehören
-    /// Ressourcengrenze, S5b, und Fallenwächter, S4b, hierher), zuletzt der Musterdeckel, der mit der Annahme auch zählt.
-    /// Danach erst vergibt das Budget seinen Platz. So belegt keine URL einen Platz, die eine andere Grenze abweist.
+    /// Reihenfolge: zuerst die Grenzen ohne eigenen Zählerschritt prüfen (Budget der externen Prüfungen, Ressourcengrenze),
+    /// zuletzt Fallenwächter und Musterdeckel, die mit der Annahme auch zählen. Danach erst vergeben Budget und
+    /// Ressourcengrenze ihren Platz. So belegt keine URL einen Platz, die eine andere Grenze abweist.
     fn intake(
         &mut self,
         c: &Cand<'_>,
@@ -692,15 +696,28 @@ impl Core {
         if let Some(reject) = self.external_budget.check(c, known) {
             return Some(reject);
         }
+        if let Some(reject) = self.resource_limits.check(c, known) {
+            return Some(reject);
+        }
+        // Eine neue URL bekommt unmittelbar nach der Aufnahmeprüfung die nächste freie Kennung.
+        let id = known.unwrap_or(UrlId(self.next_url_id));
         if let Some(guard) = &mut self.pattern_guard {
-            // Eine neue URL bekommt unmittelbar nach der Aufnahmeprüfung die nächste freie Kennung.
-            let id = known.unwrap_or(UrlId(self.next_url_id));
             if let Some(reject) = guard.check(c, id, known.is_some(), batch) {
                 return Some(reject);
             }
         }
         self.external_budget.take(c, known);
+        self.resource_limits.take(c, id, known.is_some(), batch);
         None
+    }
+
+    /// Merkt eine Abweisung an Budget oder Ressourcengrenze; `false`, wenn sie schon geschrieben ist.
+    fn first_skip(&mut self, reason: NotCrawledReason, id: UrlId) -> bool {
+        match reason {
+            NotCrawledReason::ExternalBudget => self.external_budget.first_skip(id),
+            NotCrawledReason::ResourceLimit => self.resource_limits.first_skip(id),
+            _ => true,
+        }
     }
 
     /// Bestehende Prüfungen ([`admit`](Self::admit)), danach die Einhängestelle.
@@ -749,8 +766,9 @@ impl Core {
                         os_model::LinkType::Canonical | os_model::LinkType::HttpCanonical
                     )
                 });
+            // Rahmen haben keinen Ressourcentyp und gelten hier als Seiten (CRAWL-156, Nachtrag Punkt 4).
             if c.internal
-                && !c.resource_like
+                && (!c.resource_like || c.resource.is_none())
                 && !follow_canonical
                 && !c.norm.url.path().starts_with(folder)
             {
@@ -871,11 +889,9 @@ impl Core {
                     batch,
                 );
                 // Eine schon abgewiesene URL behält ihre Zeile, so oft sie auch gefunden wird.
-                let written = reject.as_ref().filter(|r| {
-                    !r.is_repeat()
-                        && (r.reason != NotCrawledReason::ExternalBudget
-                            || self.external_budget.first_skip(id))
-                });
+                let written = reject
+                    .as_ref()
+                    .filter(|r| !r.is_repeat() && self.first_skip(r.reason, id));
                 if let Some(r) = written {
                     // Der neue Grund ersetzt einen früheren (Klärung 7 zu S4/S5).
                     batch.url_updates.push(UrlUpdate::State {
@@ -986,9 +1002,7 @@ impl Core {
             not_crawled_reason: adm.reason,
         });
         if let Some(r) = &rejected {
-            if r.reason == NotCrawledReason::ExternalBudget {
-                self.external_budget.first_skip(id);
-            }
+            self.first_skip(r.reason, id);
             push_reject(c, id, r, batch);
         }
         if adm.enqueue {
@@ -1042,7 +1056,7 @@ impl Core {
 /// Eine eingereihte URL des eigenen Hosts, die nur geprüft wird (CRAWL-010): Der Zweck steht mit in der Datei.
 fn mark_own_host_check(c: &Cand<'_>, id: UrlId, batch: &mut WriteBatch) {
     if c.internal && c.purpose == Purpose::External {
-        crate::external_checks::mark(batch, id);
+        crate::external_checks::mark(batch, id, c.resource.is_some());
     }
 }
 

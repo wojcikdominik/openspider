@@ -77,6 +77,7 @@ pub fn providers(mock: &Mock, keys: &[&str]) -> ProviderSetup {
             ("ollama".to_string(), mock.url("/ollama")),
         ]),
         ollama: false,
+        custom: Default::default(),
     }
 }
 

@@ -36,6 +36,14 @@ pub enum AccountError {
     MissingKey,
     /// Sonstiger Fehler (Transport, ungültige Antwort) mit der Meldung des Kerns.
     Failed { message: String },
+    /// Eigener Endpunkt (INTEG-161): Der Schlüssel gehört zu einer anderen Adresse.
+    OriginChanged,
+    /// 2xx ohne lesbares Format: `Antwort ist nicht OpenAI-kompatibel`.
+    NotCompatible,
+    /// 404 der Modellliste: `404 <Meldung>` mit dem Hinweis, den Pfad zu leeren.
+    ModelsNotFound { message: String },
+    /// Kein Pfad der Modellliste und kein Modell eingetragen.
+    NoModel,
 }
 
 /// Schlüsselzustand eines Anbieters ohne Wert (AI-009, INTEG-002).
@@ -92,6 +100,44 @@ pub struct AccountView {
     pub default_server_url: Option<String>,
     /// Live-Modellliste geladen (für die Meldung „nicht mehr verfügbar“, AI-010/INTEG-160).
     pub live: bool,
+    /// Nur eigene Endpunkte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom: Option<CustomEndpointView>,
+}
+
+/// Ein eigener Endpunkt (INTEG-161) mit den daraus folgenden Angaben. Werte geheimer Header und der Schlüssel fehlen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomEndpointView {
+    /// Definition aus den App-Einstellungen in der Schreibweise von `settings.get` (camelCase).
+    pub definition: serde_json::Value,
+    pub origin: String,
+    /// Host und Port für Anzeige und Hinweise.
+    pub host: String,
+    pub loopback: bool,
+    /// `http` außerhalb dieses Rechners.
+    pub unencrypted: bool,
+    /// Geltende Werte einschließlich der Vorgaben.
+    pub concurrent_requests: u16,
+    pub timeout_seconds: u16,
+    /// Modelle der zuletzt geladenen Modellliste.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discovered: Option<Vec<String>>,
+    pub models: Vec<CustomModelView>,
+}
+
+/// Geltende Fähigkeiten und Preiswahl eines Modells.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomModelView {
+    pub name: String,
+    pub text: bool,
+    /// `schema` | `json` | `none`.
+    pub structured: String,
+    pub vision: bool,
+    pub embeddings: bool,
+    /// `price` | `free` | `unpriced` | `unknown`.
+    pub billing: String,
 }
 
 /// Preise eines Modells für Preistabelle und Modellauswahl (AI-005, AI-010). Preise in USD als Dezimaltext mit Punkt.
@@ -152,6 +198,9 @@ pub struct ModelView {
     pub price: Option<PriceView>,
     /// Eine Nutzerüberschreibung liegt vor.
     pub overridden: bool,
+    /// Eigener Endpunkt: Weg der strukturierten Ausgabe (`schema` | `json` | `none`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structured_mode: Option<String>,
 }
 
 /// Antwort von `ai.accountsList`.
@@ -170,7 +219,8 @@ pub struct AccountsView {
 #[derive(Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AccountsTestArgs {
-    /// `connect` | `disconnect` | `saveKey` | `removeKey` | `setPrice` | `removePrice` | `resetPrices`.
+    /// `connect` | `disconnect` | `saveKey` | `removeKey` | `setPrice` | `removePrice` | `resetPrices`; eigene Endpunkte
+    /// (INTEG-161): `saveEndpoint` | `removeEndpoint` | `checkCapabilities`.
     pub action: Option<String>,
     pub provider: Option<String>,
     /// Nur `saveKey`; wird nie zurückgegeben, gespeichert außer im Schlüsselbund bzw. in der Sitzung, oder protokolliert.
@@ -182,6 +232,12 @@ pub struct AccountsTestArgs {
     pub endpoint: Option<String>,
     /// Nur `setPrice`: USD je 1 Mio. Tokens bzw. USD je Request/Bild als Dezimaltext; leer = Preis aus Tabelle/API.
     pub price: Option<PriceInput>,
+    /// Nur `saveEndpoint`: Definition (camelCase, wie `aiApp.customEndpoints[]`). Der Schlüssel steht in `key`.
+    pub endpoint_definition: Option<serde_json::Value>,
+    /// Nur `saveEndpoint`: neu anlegen (Kennung muss frei sein) statt ändern.
+    pub create: bool,
+    /// Nur `saveEndpoint`: eingegebene Werte geheimer Header (Name → Wert); nie zurückgegeben oder protokolliert.
+    pub secret_headers: BTreeMap<String, String>,
 }
 
 impl std::fmt::Debug for AccountsTestArgs {
@@ -194,6 +250,10 @@ impl std::fmt::Debug for AccountsTestArgs {
             .field("model", &self.model)
             .field("endpoint", &self.endpoint)
             .field("price", &self.price)
+            .field(
+                "secret_headers",
+                &self.secret_headers.keys().collect::<Vec<_>>(),
+            )
             .finish()
     }
 }

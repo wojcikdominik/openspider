@@ -142,7 +142,7 @@ impl RequestOutcome {
     /// Ein Abbruch an der Ausgabegrenze hat eine Antwort mit `usage`; dafür gilt [`RequestOutcome::output_limit`].
     pub fn from_final_error(error: &FinalError, attempts: u32, duration_ms: u64) -> Self {
         Self {
-            status: error.status.clone(),
+            status: error.log_status(),
             usage: UsageReport::NoResponse,
             images: 0,
             batch: false,
@@ -216,7 +216,11 @@ pub fn outcome_cost(outcome: &RequestOutcome, rates: &Rates) -> (CostBreakdown, 
                 rates,
                 outcome.batch,
             ),
-            PriceSource::Estimate,
+            // Ohne Preis gibt es auch keine geschätzten Kosten.
+            match rates.source {
+                PriceSource::Unpriced => PriceSource::Unpriced,
+                _ => PriceSource::Estimate,
+            },
         ),
         UsageReport::NoResponse => (CostBreakdown::default(), rates.source),
     }
@@ -347,7 +351,11 @@ pub fn cache_hit_record(ctx: &LogContext, source: PriceSource, images: u32) -> R
         fixed_fees: MicroUsd(0),
         regional_uplift: MicroUsd(0),
         cost: MicroUsd(0),
-        price_source: source,
+        // Ein Cache-Treffer kostet nichts, auch bei einem Modell ohne Preis.
+        price_source: match source {
+            PriceSource::Unpriced => PriceSource::User,
+            other => other,
+        },
         batch_id: ctx.batch_id,
         cache_hit: true,
         status: AiStatus::SuccessCached.to_string(),
