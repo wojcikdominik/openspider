@@ -149,6 +149,27 @@ async fn the_preview_names_exactly_what_differs() {
     drop(home);
 }
 
+/// Inhalt der geschlossenen Datei, sobald die App ihre Nacharbeit (Ansichts-Cache, Zusammenführen des WAL) beendet hat:
+/// kein WAL mit Inhalt und eine Sekunde lang keine Änderung.
+async fn resting(file: &std::path::Path) -> Vec<u8> {
+    let wal = std::path::PathBuf::from(format!("{}-wal", file.display()));
+    let start = std::time::Instant::now();
+    let mut last = std::fs::read(file).unwrap();
+    let mut since = std::time::Instant::now();
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let now = std::fs::read(file).unwrap();
+        let pending = std::fs::metadata(&wal).is_ok_and(|m| m.len() > 0);
+        if now != last || pending {
+            last = now;
+            since = std::time::Instant::now();
+        } else if since.elapsed().as_secs() >= 1 {
+            return last;
+        }
+        assert!(start.elapsed().as_secs() < 30, "Datei kommt nicht zur Ruhe");
+    }
+}
+
 // spec: CLOUD-018
 // acceptance: independent
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -162,7 +183,7 @@ async fn restarting_an_old_crawl_takes_its_configuration_and_leaves_it_alone() {
     .await;
     let (old, old_file) = ui.crawl(spider(START)).await;
     ui.call("crawl.clear", Value::Null).await;
-    let old_bytes = std::fs::read(&old_file).unwrap();
+    let old_bytes = resting(&old_file).await;
     // Inzwischen gilt ein anderes Standardprofil.
     let profile = home.save_default(&plain(&site));
 
