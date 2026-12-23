@@ -10,7 +10,8 @@ use os_model::CrawlConfig;
 use os_store::ai::prompt_results::version_of;
 
 use crate::defs::{
-    intern, ColumnDef, ColumnKind, ColumnSource, ColumnSql, FilterDef, FilterKind, TabDef,
+    intern, ColumnDef, ColumnKind, ColumnSource, ColumnSql, FilterDef, FilterKind, SearchOps,
+    TabDef,
 };
 
 /// Kennung des Tabs.
@@ -184,17 +185,18 @@ pub fn population(cfg: &CrawlConfig) -> &'static str {
 pub fn tab() -> TabDef {
     let mut tab = super::stub_tab(ID);
     tab.population = PAGES;
+    // Schmale Basisspalten, damit die Antworten ohne langes Rollen sichtbar sind.
+    let text = |key, sql, default_width| ColumnDef {
+        default_width,
+        search_ops: SearchOps::TEXT,
+        ..ColumnDef::new(key, sql, ColumnKind::Text, true)
+    };
     tab.columns.extend([
-        ColumnDef::new("Content Type", "u.content_type", ColumnKind::Text, true),
+        text("Content Type", "u.content_type", 140),
         ColumnDef::new("Status Code", "u.status_code", ColumnKind::Int, true),
-        ColumnDef::new("Status", "u.status", ColumnKind::Text, true),
-        ColumnDef::new("Indexability", "u.indexability", ColumnKind::Text, true),
-        ColumnDef::new(
-            "Indexability Status",
-            "u.indexability_status",
-            ColumnKind::Text,
-            true,
-        ),
+        text("Status", "u.status", 80),
+        text("Indexability", "u.indexability", 100),
+        text("Indexability Status", "u.indexability_status", 120),
     ]);
     tab.filters = vec![
         FilterDef::placeholder("All", FilterKind::Live, &[]),

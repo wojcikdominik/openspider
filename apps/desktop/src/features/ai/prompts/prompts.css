@@ -11,8 +11,9 @@
 .os-ai-prompt-state[data-state="warning"] { color:var(--os-badge-warning); }
 .os-ai-prompt-body { border-top:var(--os-line) solid var(--os-border); padding:var(--os-size-12); }
 .os-ai-prompt-editor { display:flex; flex-direction:column; gap:var(--os-size-12); }
+.os-ai-prompt-editor p { margin:0; }
 .os-ai-prompt-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:var(--os-size-12); align-items:start; }
-.os-ai-prompt-text { width:100%; height:auto; padding:var(--os-size-4) var(--os-size-8); resize:vertical; }
+.os-ai-prompt-text.os-input { width:100%; height:auto; min-height:var(--os-size-96); padding:var(--os-size-4) var(--os-size-8); resize:vertical; }
 .os-ai-prompt-fields { display:flex; flex-wrap:wrap; gap:var(--os-size-8) var(--os-size-16); border:0; margin:0; padding:0; }
 .os-ai-prompt-insert { max-width:var(--os-size-320); }
 .os-ai-prompt-issues { display:flex; flex-direction:column; gap:var(--os-size-4); }

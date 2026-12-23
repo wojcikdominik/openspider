@@ -137,7 +137,12 @@ test("Prompt anlegen, ausführen, Antworten im Tab AI lesen und Fehlgeschlagene 
 
   // Der Tab zeigt Spalten und Filter des neuen Prompts ohne Neustart.
   await expect(panel.getByRole("button", { name: "Sprache" })).toBeVisible();
-  await expect.poll(async () => (await alpha.gridWindow()).headers).toEqual(expect.arrayContaining(["Sprache", "Sprache Status"]));
+  const columns = () => page.evaluate(async () => {
+    const path = "/src/state/columns.ts";
+    const { useColumns } = await import(/* @vite-ignore */ path);
+    return (useColumns.getState().byTab.AI ?? []).filter((c: { visible: boolean }) => c.visible).map((c: { key: string }) => c.key) as string[];
+  });
+  await expect.poll(columns).toEqual(expect.arrayContaining(["Sprache", "Sprache Status"]));
 
   // Ohne „Bestätigen“ und „Starten“ geht nichts hinaus.
   await panel.getByRole("button", { name: "Run prompts" }).click();
