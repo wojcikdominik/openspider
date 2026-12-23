@@ -157,6 +157,7 @@ test = [
   { name = "psi_local_connect_indep", test = false },
   { name = "quit_cmd_lifecycle", test = false },
   { name = "rc1_recent", test = false },
+  { name = "recrawl_ai_inputs", test = false },
   { name = "render_provision", test = false },
   { name = "robots_cmd_m2", test = false },
   { name = "runtime_common", test = false },

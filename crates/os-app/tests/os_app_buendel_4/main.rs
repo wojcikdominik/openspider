@@ -125,6 +125,9 @@ pub mod pending_w1_o02;
 #[path = "../psi_local_connect_indep.rs"]
 pub mod psi_local_connect_indep;
 
+#[path = "../recrawl_ai_inputs.rs"]
+pub mod recrawl_ai_inputs;
+
 #[path = "../runtime_events.rs"]
 pub mod runtime_events;
 
