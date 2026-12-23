@@ -747,13 +747,16 @@ async fn a_copy_above_the_size_limit_is_never_announced() {
 async fn sending_uploads_one_file_for_the_chosen_website_and_leaves_the_crawl_alone() {
     let r = ready().await;
     r.ui.call("crawl.clear", Value::Null).await;
-    let before = std::fs::read(&r.file).unwrap();
+    // CLOUD-010 verlangt Byte-Gleichheit. Die gerade geschlossene Datei beschreibt die App noch im Hintergrund, eine nie
+    // geöffnete Kopie nicht: Jede Änderung daran käme vom Senden.
+    let (crawl, original) = r.ui.untouched_copy(&r.crawl).await;
+    let before = std::fs::read(&original).unwrap();
     r.ui.call(
         "evnxt.send",
-        Ui::send_args(&r.crawl, ACCOUNT_GOOD, SITE_EXAMPLE),
+        Ui::send_args(&crawl, ACCOUNT_GOOD, SITE_EXAMPLE),
     )
     .await;
-    let s = r.ui.send_ended(&r.crawl).await;
+    let s = r.ui.send_ended(&crawl).await;
     assert_eq!(s["state"], "sent", "{s}");
     let uploads = r.service.mock.uploads();
     assert_eq!(uploads.len(), 1);
@@ -762,8 +765,8 @@ async fn sending_uploads_one_file_for_the_chosen_website_and_leaves_the_crawl_al
     let file = u.file();
     assert_eq!(u.request["size_bytes"], file.len() as u64);
     assert_eq!(u.request["sha256"], sha256_hex([file.as_slice()]));
-    assert_eq!(std::fs::read(&r.file).unwrap(), before, "byte-gleich");
-    let shown = r.ui.uploads(&r.crawl).await;
+    assert_eq!(std::fs::read(&original).unwrap(), before, "byte-gleich");
+    let shown = r.ui.uploads(&crawl).await;
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0]["standing"], "transferred");
     assert_eq!(shown[0]["accountName"], "Muster GmbH");
