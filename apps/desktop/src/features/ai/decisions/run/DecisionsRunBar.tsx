@@ -11,6 +11,7 @@ import { useSession } from "../../../../state/session";
 import { Button, Checkbox, Dialog, DialogFooter, RadioGroup, TextField } from "../../../../ui/primitives";
 import { CostHaltedHint, refreshCostHalted } from "../../cost/halted";
 import { useAiPreview } from "../../preview";
+import { confirmCrawlCosts, hasPrompts } from "../../prompts/run";
 import { useAiRunMessage } from "../../run";
 import type { BudgetLimits, ModelRef } from "../../settings/api";
 import { storedVersions } from "../api";
@@ -132,7 +133,7 @@ export function DecisionsRunBar() {
       <Button variant="primary" isDisabled={startDisabled} onPress={() => void startSelection("open")}
         aria-describedby={hint ? "os-ai-run-bar-hint" : undefined} data-ai-run="start">{t("ai-run-bar-start")}</Button>
       {running && <Button onPress={stop} isDisabled={stopping} data-ai-run="stop">{t(stopping ? "ai-run-bar-stopping" : "ai-run-bar-stop")}</Button>}
-      {awaiting && <Button onPress={() => void startSelection("open")} data-ai-run="confirm">{t("ai-run-bar-confirm")}</Button>}
+      {awaiting && <Button onPress={() => void (hasPrompts(dto?.config) ? confirmCrawlCosts() : startSelection("open"))} data-ai-run="confirm">{t("ai-run-bar-confirm")}</Button>}
       <Button isDisabled={startDisabled} onPress={() => useRunDialogs.setState({ budget: true })} data-ai-run="raise">{t("ai-run-bar-raise")}</Button>
       {outdatedIds.length > 0 && <Button isDisabled={startDisabled} onPress={() => void startSelection("open", outdatedIds)} data-ai-run="reanalyse">
         {t("ai-run-bar-reanalyse")}</Button>}
