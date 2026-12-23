@@ -82,6 +82,6 @@ export const ai = {
   questionsDiff: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsDiff", args, signal),
   /** `ai.promptsCheck` */
   promptsCheck: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.promptsCheck", args, signal),
-  /** `ai.promptsRun` */
+  /** `ai.promptsRun` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
   promptsRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.promptsRun", args, signal),
 } as const;

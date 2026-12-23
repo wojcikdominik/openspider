@@ -200,3 +200,36 @@ async fn a_draft_is_checked_without_saving() {
         .unwrap_err();
     assert_eq!(error.message_key, "err-ai-prompts-none");
 }
+
+// spec: INTEG-162
+// spec: AI-039
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prompts_run_during_the_crawl() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Mock::start().await;
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    let gate = os_app::commands::ai_consent::consent_gate(&app).unwrap();
+    for (task, fields) in [
+        ("prompt", ["title", "custom_extraction"].as_slice()),
+        ("moderation", &["page_text"]),
+    ] {
+        let fields = os_ai::policy::FieldSet::from_ids(fields.iter().copied()).unwrap();
+        gate.grant(
+            os_ai::policy::ConsentKey::new("openai", task, fields),
+            1,
+            None,
+        )
+        .unwrap();
+    }
+    let mut deps = os_engine::testing::test_deps();
+    deps.ai_queue = os_app::commands::ai_run::app_queue(&app);
+    let fx = os_engine::testing::crawl_fixture_with("integ-ai/site", "/", cfg(), deps).await;
+    let sent = |path: &str| mock.log().iter().filter(|r| r.path == path).count();
+    assert_eq!((sent(RESPONSES), sent(MODERATIONS)), (2, 4));
+    let def = serde_json::from_value(cfg().ai.prompts[0].clone()).unwrap();
+    let version = os_store::ai::prompt_results::version_of(&def);
+    let counts =
+        os_store::ai::prompt_results::status_counts(fx.file.conn(), "preis", &version).unwrap();
+    let want = [("Skipped (empty input)", 3), ("Success", 2)];
+    assert_eq!(counts, want.map(|(s, n)| (s.to_string(), n)).into());
+}
