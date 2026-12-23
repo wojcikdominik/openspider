@@ -24,6 +24,30 @@ function fold(text: string, lang: string): { folded: string; at: number[] } {
   return { folded, at };
 }
 
+/** Searchable name of a row: displayed name, and both names in lower case. */
+export interface SearchName { label: string; shown: string; canonical: string }
+
+const names = new WeakMap<TFn, Map<string, SearchName>>();
+
+/** Translated and folded once per language and name; the catalog is fixed, so typing and live updates reuse the entries. */
+function searchName(t: TFn, lang: string, key: string, canonical: string, label: () => string): SearchName {
+  let cache = names.get(t);
+  if (!cache) names.set(t, (cache = new Map()));
+  let name = cache.get(key);
+  if (!name) {
+    const text = label();
+    cache.set(key, (name = { label: text, shown: fold(text, lang).folded, canonical: fold(canonical, "en").folded }));
+  }
+  return name;
+}
+export const filterName = (t: TFn, lang: string, filter: FilterInfo): SearchName => searchName(t, lang, `filter\u001f${filter.id}\u001f${filter.labelTemplate}`, filter.id, () => filterLabel(t, filter));
+export const tabName = (t: TFn, lang: string, tab: string): SearchName => searchName(t, lang, `tab\u001f${tab}`, tab, () => tabLabel(t, tab));
+
+/** The search text for a name to highlight, empty if the displayed name does not contain it (only the canonical one did). */
+export function highlightOf(name: SearchName, search: string, lang: string): string {
+  return search && name.shown.includes(fold(search, lang).folded) ? search : "";
+}
+
 export interface TextPart { text: string; match: boolean }
 
 /** Splits a displayed name into matching and other parts (all occurrences); one plain part without a match. */
@@ -60,12 +84,12 @@ export function searchOverview(data: OverviewDto, t: TFn, lang: string, search: 
   const term = search.trim();
   if (!term) return null;
   const [shownNeedle, canonicalNeedle] = [fold(term, lang).folded, fold(term, "en").folded];
-  const hit = (label: string, canonical: string) => fold(label, lang).folded.includes(shownNeedle) || fold(canonical, "en").folded.includes(canonicalNeedle);
-  const summary = new Set(SUMMARY_KEYS.filter((key, i) => data.summary.some(row => row.key === key) && hit(t(`sidebar-summary-${i}`), key)));
+  const hit = (name: SearchName) => name.shown.includes(shownNeedle) || name.canonical.includes(canonicalNeedle);
+  const summary = new Set(SUMMARY_KEYS.filter((key, i) => data.summary.some(row => row.key === key) && hit(searchName(t, lang, `summary\u001f${key}`, key, () => t(`sidebar-summary-${i}`)))));
   const tabs = new Map<string, readonly FilterInfo[]>();
   for (const tab of data.tabs) {
-    if (hit(tabLabel(t, tab.tab), tab.tab)) { tabs.set(tab.tab, tab.filters); continue; }
-    const filters = tab.filters.filter(filter => hit(filterLabel(t, filter), filter.id));
+    if (hit(tabName(t, lang, tab.tab))) { tabs.set(tab.tab, tab.filters); continue; }
+    const filters = tab.filters.filter(filter => hit(filterName(t, lang, filter)));
     if (filters.length > 0) tabs.set(tab.tab, filters);
   }
   return { summary, tabs, empty: summary.size === 0 && tabs.size === 0 };
