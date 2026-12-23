@@ -290,3 +290,63 @@ async fn a_running_ai_run_and_a_recrawl_do_not_overwrite_each_other() {
     let p1 = of(&bodies, "product-1");
     assert!(p1.contains(NEW) && !p1.contains(OLD), "{p1}");
 }
+
+// spec: AI-032 [M4]
+// spec: INTEG-162
+// Eigener Prompt über den Seitentext, gecrawlt ohne „HTML speichern“: `Skipped (input unavailable)`. Neu crawlen allein ändert
+// daran nichts; mit gespeichertem HTML läuft er für die neu gecrawlte Seite, die übrigen bleiben übersprungen.
+#[tokio::test]
+async fn an_own_prompt_skipped_for_missing_input_runs_after_the_recrawl() {
+    let w = world(&[page_type()], false).await;
+    let configure = |store_html: bool| {
+        let f = CrawlFile::open(&w.path, OpenMode::ReadWrite).unwrap();
+        let mut cfg = f.config().unwrap();
+        cfg.extraction.store_html = store_html;
+        cfg.ai.prompts = vec![json!({
+            "id": "pruefung", "provider": "openai", "category": "moderation",
+            "model": "omni-moderation-latest", "input": {"type": "pageText"},
+        })];
+        f.set_config(&cfg).unwrap();
+        drop(f);
+        open_in(&w.app, &w.path);
+    };
+    configure(false);
+    os_app::commands::ai_consent::consent_gate(&w.app)
+        .unwrap()
+        .grant(
+            os_ai::policy::ConsentKey::new(
+                "openai",
+                "moderation",
+                os_ai::policy::FieldSet::from_ids(["page_text"]).unwrap(),
+            ),
+            1_764_000_000_000,
+            None,
+        )
+        .unwrap();
+    let run = || {
+        w.finish(
+            "ai.promptsRun",
+            json!({"tasks": ["prompt:pruefung"], "confirmed": true}),
+        )
+    };
+    let skipped = json!({"Skipped (input unavailable)": 3});
+    assert_eq!(run().await["statuses"]["pruefung"], skipped);
+    w.recrawl(&["p1.html"]).await;
+    assert_eq!(run().await["statuses"]["pruefung"], skipped, "ohne HTML");
+    assert_eq!(w.mock.log().len(), 0);
+
+    configure(true);
+    w.recrawl(&["p1.html"]).await;
+    let estimate = call(&w.app, "ai.costEstimate", json!({"tasks": ["prompt"]}))
+        .await
+        .unwrap();
+    assert_eq!(estimate["sections"][0]["rows"][0]["requests"], 1);
+    let result = run().await;
+    assert_eq!(result["requests"], 1);
+    assert_eq!(
+        result["statuses"]["pruefung"],
+        json!({"Success": 1, "Skipped (input unavailable)": 2})
+    );
+    of(&w.bodies(0), "product-1");
+    assert_eq!(run().await["requests"], 0, "fertig");
+}
