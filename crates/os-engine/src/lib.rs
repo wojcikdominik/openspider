@@ -31,6 +31,7 @@ pub mod recompute;
 pub mod redirect;
 pub mod render_glue;
 pub mod rescan;
+pub(crate) mod resource_limits;
 pub mod resume;
 pub mod robots_glue;
 pub mod seen;

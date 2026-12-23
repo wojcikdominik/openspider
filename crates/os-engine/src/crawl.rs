@@ -688,7 +688,7 @@ async fn start_serp<F: Fetch>(
     }))
 }
 
-fn writer_error(e: Option<os_store::StoreError>) -> EngineError {
+pub(crate) fn writer_error(e: Option<os_store::StoreError>) -> EngineError {
     match e {
         Some(e) => EngineError::Store(e),
         None => EngineError::Join("Writer-Thread ist beendet".to_string()),
@@ -735,6 +735,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
     crate::memory::set_system_probe(crate::render_glue::process_memory_sample);
     init.core.limits = init.cfg.limits.clone();
     init.core.external_budget.configure(&init.cfg.limits);
+    init.core.resource_limits.configure(&init.cfg.limits);
     init.core.always_follow_redirects = init.cfg.advanced.always_follow_redirects;
     init.core.always_follow_canonicals = init.cfg.advanced.always_follow_canonicals;
     init.core.render_fragments = init.cfg.rendering.mode == RenderingMode::JavaScript;

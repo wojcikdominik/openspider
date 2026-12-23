@@ -374,3 +374,43 @@ async fn a_higher_budget_checks_new_urls_but_not_the_skipped_ones() {
         assert_eq!(manifest(&open_ro(&path)), ["6", "3", "0"]);
     }
 }
+
+// spec: CRAWL-156, CRAWL-157, CRAWL-131
+#[tokio::test]
+async fn recrawling_moves_a_skipped_url_to_the_checked_ones() {
+    let work = tempfile::tempdir().unwrap();
+    let site = TestSite::start("crawl-external/budget").await.unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let mut cfg = config_for(&site, 1);
+    cfg.limits.max_external_urls = 3;
+    run_to_end(start(cfg.clone(), &path, deps()).await).await;
+    assert_eq!(manifest(&open_ro(&path)), ["3", "297", "0"]);
+    let ids = |sql: &str| -> Vec<os_model::UrlId> {
+        let file = open_ro(&path);
+        let mut stmt = file.conn().prepare(sql).unwrap();
+        let rows = stmt
+            .query_map([], |r| r.get(0).map(os_model::UrlId))
+            .unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    };
+    let recrawl = |ids: Vec<os_model::UrlId>| {
+        let (cfg, path) = (cfg.clone(), path.clone());
+        async move {
+            let deps = deps();
+            os_engine::recrawl_urls(http_fetcher(&cfg, &deps), &path, &ids, deps)
+                .await
+                .unwrap();
+        }
+    };
+    let skipped =
+        "SELECT id FROM urls WHERE not_crawled_reason = 'external_budget' ORDER BY id LIMIT 2";
+    let two = ids(skipped);
+    recrawl(two.clone()).await;
+    assert_eq!(manifest(&open_ro(&path)), ["5", "295", "0"]);
+    // Noch einmal dieselben: Sie zählen weiter einmal.
+    recrawl(two.clone()).await;
+    assert_eq!(manifest(&open_ro(&path)), ["5", "295", "0"]);
+    // Auch das Entfernen zählt nach.
+    os_engine::remove_urls(&path, &two).unwrap();
+    assert_eq!(manifest(&open_ro(&path)), ["3", "295", "0"]);
+}

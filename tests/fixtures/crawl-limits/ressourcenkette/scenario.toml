@@ -1,0 +1,28 @@
+# Szenario crawl-limits/ressourcenkette (CRAWL-157, CRAWL-156, Klärungen 2 und 4 zu S4/S5): Start /blog/ im Unterordner-Modus.
+# /bilder/kette → /bilder/kette2 → /bilder/kette3.png (je 302) liegt außerhalb des Startordners und zählt als drei Bilder;
+# /shop/1 ist eine externe Prüfung auf dem eigenen Host. /blog/seite und /blog/zwei bringen je ein weiteres Bild.
+
+[[route]]
+path = "/blog/"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Blog</title></head><body><h1>Blog</h1><img src="/bilder/kette" alt="Bild"><img src="/bilder/a.png" alt="Bild"><a href="/shop/1">x</a><a href="/blog/seite">x</a></body></html>'
+
+[[route]]
+path = "/bilder/kette"
+status = 302
+location = "/bilder/kette2"
+
+[[route]]
+path = "/bilder/kette2"
+status = 302
+location = "/bilder/kette3.png"
+
+[[route]]
+path = "/blog/seite"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Seite</title></head><body><h1>Seite</h1><img src="/bilder/b.png" alt="Bild"><a href="/blog/zwei">x</a></body></html>'
+
+[[route]]
+path = "/blog/zwei"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Zwei</title></head><body><h1>Zwei</h1><img src="/bilder/c.png" alt="Bild"></body></html>'
