@@ -13,6 +13,7 @@ import { ImplementationDialog } from "./Implementation";
 import { suggestContextEntries } from "./menu";
 import { imageReason, offeredElements, violationText, type ElementDetail, type SuggestDetail } from "./model";
 import { ReviewPanel } from "./ReviewPanel";
+import { reloadTabsAfterSuggestRun } from "./run";
 import { imageCounts, StartDialog } from "./StartDialog";
 import { openSuggestStart, profileElements, useSuggestStart } from "./start";
 
@@ -145,6 +146,26 @@ describe("Dialog und Kontextmenü", () => {
     await waitFor(() => expect(useSuggestStart.getState().open).toBe(true));
     expect(useSuggestStart.getState().preset).toEqual({ scope: "selected", urlIds: [21, 22], elements: ["alt"] });
   });
+});
+
+// spec: AI-073
+it("lädt den Tab-Katalog nach dem Lauf neu, solange „Images“ den Filter nicht hat", async () => {
+  const { useSession } = await import("../../../state/session");
+  const { useTabs } = await import("../../../state/tabs");
+  let loads = 0;
+  const op = (state: string) => ({ a: { labelKey: "op-ai-suggest", state } });
+  const images = (filters: string[]) => [{ id: "Images", filters: filters.map((id) => ({ id })) }];
+  useTabs.setState({ loaded: true, catalog: images(["All"]), load: async () => { loads += 1; } } as never);
+  const off = reloadTabsAfterSuggestRun();
+  useSession.setState({ ops: op("running") } as never);
+  expect(loads).toBe(0);
+  useSession.setState({ ops: op("done") } as never);
+  expect(loads).toBe(1);
+  useTabs.setState({ catalog: images(["All", "AI Alt Text Suggestions"]) } as never);
+  useSession.setState({ ops: op("running") } as never);
+  useSession.setState({ ops: {} } as never);
+  expect(loads).toBe(1);
+  off();
 });
 
 // spec: AI-078

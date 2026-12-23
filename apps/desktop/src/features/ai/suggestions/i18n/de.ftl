@@ -118,6 +118,7 @@ ai-suggestions-image-redirects = Die Weiterleitung des Bildes wird nicht verfolg
 ai-suggestions-image-timeout = Die Website hat nicht rechtzeitig geantwortet.
 ai-suggestions-image-connection = Keine Verbindung zum Bild.
 ai-suggestions-image-external = Das Bild liegt auf einem fremden Host. Externe Bilder sind in den KI-Einstellungen ausgeschaltet.
+ai-suggestions-image-external-consent = Das Bild liegt auf einem fremden Host. Dafür fehlt die Bestätigung unter „Datenfluss bestätigen“.
 ai-suggestions-image-http = Die Website antwortet mit HTTP { $code }.
 ai-suggestions-image-too-large = Das Bild ist zu groß.
 ai-suggestions-image-too-small = Das Bild ist kleiner als 10 Pixel.

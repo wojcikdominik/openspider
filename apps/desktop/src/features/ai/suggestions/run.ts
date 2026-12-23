@@ -5,6 +5,8 @@
 // (unterbrochener bzw. fremd geführter Crawl, Schalter aus) über `runMessage` wie beim KI-Lauf.
 import { client } from "../../../ipc/client";
 import { startAiRun, type AiRunStart } from "../run";
+import { useSession } from "../../../state/session";
+import { useTabs } from "../../../state/tabs";
 import type { ElementId } from "./model";
 
 /** Geltungsbereich eines Vorschlagslaufs (AI-070). */
@@ -28,5 +30,20 @@ export interface SuggestRunArgs {
 export function startSuggestRun(args: SuggestRunArgs = { tasks: ["suggest-title"] }): Promise<AiRunStart> {
   return startAiRun(args, "ai.suggestRun", {
     prepare: () => client.invoke("ai.suggestPlan", { tasks: args.tasks, elements: args.elements ?? [], scope: args.scope ?? { kind: "default" } }),
+  });
+}
+
+/**
+ * Nach einem Vorschlagslauf den Tab-Katalog neu laden, wenn der Tab „Images“ den Filter „AI Alt Text Suggestions“ noch nicht
+ * hat (AI-073): Der Kern führt ihn erst, sobald die Crawl-Datei Alt-Text-Vorschläge enthält. Liefert die Abmeldung.
+ */
+export function reloadTabsAfterSuggestRun(): () => void {
+  const running = (ops: ReturnType<typeof useSession.getState>["ops"]) =>
+    Object.values(ops).some((o) => o.labelKey === "op-ai-suggest" && o.state === "running");
+  return useSession.subscribe((s, prev) => {
+    if (s.ops === prev.ops || !running(prev.ops) || running(s.ops)) return;
+    const { loaded, catalog, load } = useTabs.getState();
+    const images = catalog.find((t) => t.id === "Images");
+    if (loaded && images && !images.filters.some((f) => f.id === "AI Alt Text Suggestions")) void load();
   });
 }

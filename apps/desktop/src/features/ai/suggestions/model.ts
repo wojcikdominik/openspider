@@ -162,7 +162,7 @@ export const candidateText = (t: TFn, element: ElementId, value: string): string
 
 /** Grund, aus dem ein Bild nicht gezeigt bzw. nicht gesendet wurde (`status_detail`, AI-020). */
 export function imageReason(t: TFn, status: string | null | undefined, detail: string | null | undefined): string {
-  const known = ["robots", "private_target", "auth", "redirects", "timeout", "connection", "external"];
+  const known = ["robots", "private_target", "auth", "redirects", "timeout", "connection", "external", "external_consent"];
   if (detail && known.includes(detail)) return t(`ai-suggestions-image-${detail.replace("_", "-")}`);
   const http = /^http_(\d+)$/.exec(detail ?? "");
   if (http) return t("ai-suggestions-image-http", { code: http[1]! });
