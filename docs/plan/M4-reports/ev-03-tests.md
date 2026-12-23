@@ -50,7 +50,9 @@ Ergebnis auf dem Mac mini (Dev-Profil, 23.12.2026, 05:03, Commit `93bbf5a1d` mit
 2. **Behoben.** Derselbe Crawl an zwei Websites ergab nur einen Eintrag im Verlauf (CLOUD-013).
 3. **Behoben.** Zugangsdaten in den Antwort-Headern `Location` und `Link` sowie in `robots_files.body` gingen ohne Meldung mit. Die Spec nannte diese Stellen nicht; sie werden jetzt durch `<entfernt>` ersetzt.
 4. **Behoben.** Von einem eigenen `Cookie`-Header wurde nur der ganze Wert gesucht, nicht der einzelne Cookie-Wert.
-5. **Offen.** Ist in einer Adresse nur das `@` kodiert (`https://nutzer:kennwort%40host/` in der Query einer `Location`), gehen Benutzername und Kennwort mit, ohne Ersatz und ohne Verweigerung (CLOUD-011, „auch prozentkodiert“). Vollständig kodierte Adressen werden ersetzt.
+5. **Behoben auf `fix/ev-gemischte-kodierung`** (Angabe des Orchestrators, hier nicht nachgemessen). War in einer Adresse nur das `@` kodiert (`https://nutzer:kennwort%40host/` in der Query einer `Location`), gingen Benutzername und Kennwort mit, ohne Ersatz und ohne Verweigerung (CLOUD-011, „auch prozentkodiert“). Vollständig kodierte Adressen wurden ersetzt.
+
+Nachtrag 23.12.2026: CLOUD-011 verweigert jetzt auch eine zweite Adresse mit Zugangsdaten in Pfad oder Abfrage. Die Tests dazu (`every_spelling_of_userinfo_is_found`, `an_at_sign_elsewhere_does_not_block`, `a_link_to_credentials_is_refused_with_its_source`) sind geschrieben, aber noch nicht übersetzt oder gelaufen; die Zahlen oben gelten für den Stand davor.
 
 ## Lücken der Spec
 
