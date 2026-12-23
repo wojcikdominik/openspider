@@ -6,6 +6,8 @@ import { create } from "zustand";
 import type { TFn } from "../../../i18n";
 import type { CrawlStatus } from "../../../ipc/gen/CrawlStatus";
 import type { OpStatus } from "../../../ipc/gen/OpStatus";
+import { useDetailSelection } from "../../detail/frame/selection";
+import { allSelectedIds } from "../../table/selection";
 import { aiOpRunning, availability } from "../decisions/run/model";
 import type { ElementId } from "./model";
 import type { SuggestRunArgs, SuggestScope } from "./run";
@@ -28,6 +30,17 @@ export const useSuggestStart = create<{ open: boolean; preset: StartPreset }>(()
 /** Öffnet den Dialog „Vorschläge erzeugen“. */
 export function openSuggestStart(preset: Partial<StartPreset> = {}): void {
   useSuggestStart.setState({ open: true, preset: { ...preset, scope: preset.scope ?? "default", urlIds: preset.urlIds ?? [] } });
+}
+
+/**
+ * Ruft `then` mit den Kennungen der markierten URLs auf, sofort oder – bei „Alles markieren“ (UI-012) – sobald sie gelesen
+ * sind: Die Detailauswahl nennt dann nur die Fokuszeile. Lassen sie sich nicht lesen, ist die Liste leer; der Dialog zeigt
+ * 0 Einträge und startet nichts.
+ */
+export function withMarkedUrls(then: (urlIds: number[]) => void): void {
+  const all = allSelectedIds();
+  if (all) void all.catch(() => []).then(then);
+  else then([...useDetailSelection.getState().selection.urlIds]);
 }
 
 export function closeSuggestStart(): void {
