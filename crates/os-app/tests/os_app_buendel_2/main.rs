@@ -20,6 +20,9 @@ pub mod acceptance_fix_sel_api;
 #[path = "../acceptance_fix_sel_export.rs"]
 pub mod acceptance_fix_sel_export;
 
+#[path = "../acceptance_p02a_app.rs"]
+pub mod acceptance_p02a_app;
+
 #[path = "../acceptance_startfix.rs"]
 pub mod acceptance_startfix;
 

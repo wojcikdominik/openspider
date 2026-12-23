@@ -4,6 +4,7 @@ test = [
   { name = "abweisungszaehler", test = false },
   { name = "acceptance_d01b_first_title", test = false },
   { name = "acceptance_k11_engine", test = false },
+  { name = "acceptance_p02a_pages", test = false },
   { name = "acceptance_s1a_redirect_crawl", test = false },
   { name = "acceptance_s4a_pattern_cap", test = false },
   { name = "acceptance_s4b_echte_seiten", test = false },

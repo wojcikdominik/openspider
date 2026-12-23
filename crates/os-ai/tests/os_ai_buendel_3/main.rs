@@ -38,6 +38,9 @@ pub mod acceptance_k4_73;
 #[path = "../acceptance_key_echo_adapters.rs"]
 pub mod acceptance_key_echo_adapters;
 
+#[path = "../acceptance_p02a_embed.rs"]
+pub mod acceptance_p02a_embed;
+
 #[path = "../adapter_gemini.rs"]
 pub mod adapter_gemini;
 
