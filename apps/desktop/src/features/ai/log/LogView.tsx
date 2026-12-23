@@ -81,12 +81,14 @@ function sumCell(column: string, t: LogTotals, sep: string): string {
 }
 
 function SumRow({ columns, totals, label, sep, kind }: { columns: string[]; totals: LogTotals; label: string; sep: string; kind: "group" | "total" }) {
+  const t = useT();
   return (
     <tr data-ai-log-sum={kind} data-task={totals.task} data-model={totals.model}>
       {columns.map((c, i) => {
         if (i === 0) return <th key={c} scope="row" data-col={c}>{label}</th>;
-        const text = c === "Task" ? totals.task : c === "Model" ? totals.model : sumCell(c, totals, sep);
-        return <td key={c} data-col={c}>{text}</td>;
+        const unknown = c === "Cost (USD)" && (totals.priceUnknown ?? 0) > 0;
+        const text = c === "Provider" ? (totals.provider ?? "") : c === "Task" ? totals.task : c === "Model" ? totals.model : sumCell(c, totals, sep);
+        return <td key={c} data-col={c}>{unknown ? t("ai-cost-plus-unknown", { amount: text }) : text}</td>;
       })}
     </tr>
   );
@@ -110,7 +112,7 @@ function LogTable({ view, sep }: { view: View; sep: string }) {
         </tbody>
         <tfoot>
           {view.totals.map((g) => (
-            <SumRow key={`${g.task}|${g.model}`} columns={view.columns} totals={g} sep={sep} kind="group" label={t("ai-log-sum", { requests: g.requests })} />
+            <SumRow key={`${g.task}|${g.model}|${g.provider ?? ""}`} columns={view.columns} totals={g} sep={sep} kind="group" label={t("ai-log-sum", { requests: g.requests })} />
           ))}
           <SumRow columns={view.columns} totals={view.total} sep={sep} kind="total" label={t("ai-log-total", { requests: view.total.requests })} />
         </tfoot>

@@ -125,6 +125,7 @@ fn provider_setup_builds_the_adapter_only_with_a_key() {
         keys,
         base_urls: BTreeMap::from([("gemini".into(), "http://gemini.mock.test/v1beta".into())]),
         ollama: false,
+        custom: Default::default(),
     };
     assert!(setup(BTreeMap::new()).adapters().gemini.is_none());
     let with_key = setup(BTreeMap::from([("gemini".into(), KEY.into())]));
