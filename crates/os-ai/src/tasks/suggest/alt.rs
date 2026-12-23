@@ -213,6 +213,8 @@ pub struct AltRun<'a> {
     /// Je Bild-ID, mindestens die Bilder aus `ElementJob::pages`.
     pub images: &'a BTreeMap<i64, AltImage>,
     pub shared: &'a SharedImages,
+    /// „Externe Bilder einbeziehen“ (AI-026).
+    pub include_external: bool,
     /// Belegter Bild-Token-Schätzwert des Modells (AI-010).
     pub image_tokens: Option<ImageTokens>,
     /// Grenze der Base64-Länge des Anbieters (AI-026).

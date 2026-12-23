@@ -105,6 +105,19 @@ pub(super) fn languages(records: &[store::ElementRecord]) -> BTreeMap<i64, Optio
         .collect()
 }
 
+/// Liegt die Einwilligung für Alt-Text-Vorschläge mit fremden Bildern beim Anbieter der Modellwahl vor (AI-018)?
+fn external_granted(app: &App, cfg: &CrawlConfig) -> Result<bool, CmdError> {
+    let Some((plan, ..)) = catalog_plan(Element::Alt, cfg) else {
+        return Ok(false);
+    };
+    let mut fields = Element::Alt.fields();
+    fields.insert(os_ai::policy::InputField::ExternalImage);
+    let key =
+        os_ai::policy::ConsentKey::new(&plan.model.provider, Element::Alt.task().as_str(), fields);
+    let gate = crate::commands::ai_consent::consent_gate(app)?;
+    Ok(gate.check(&key).is_granted())
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ImageArgs {
@@ -133,15 +146,19 @@ pub(super) fn suggest_image<'a>(
         let (url, is_internal): (String, bool) = app
             .read_pool()
             .run(s.key.clone(), move |file, _| {
-                Ok(file.conn().query_row(
-                    "SELECT url, is_internal FROM urls WHERE id = ?1",
-                    [a.url_id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )?)
+                store::image_target(file.conn(), a.url_id)
             })
             .await?;
-        if !is_internal && !s.config.ai.images.include_external {
-            return Ok(json!({ "status": "Skipped (scope)", "detail": "external" }));
+        // Fremde Hosts, auch als Ziel einer Weiterleitung, nur mit Option und Einwilligung (AI-018, AI-026).
+        let option = s.config.ai.images.include_external;
+        let foreign = option && external_granted(app, &s.config)?;
+        if !is_internal && !foreign {
+            let detail = if option {
+                "external_consent"
+            } else {
+                "external"
+            };
+            return Ok(json!({ "status": "Skipped (scope)", "detail": detail }));
         }
         let (app2, path, cfg) = (app.clone(), s.path.clone(), s.config.clone());
         let loader = tokio::task::spawn_blocking(move || {
@@ -152,6 +169,7 @@ pub(super) fn suggest_image<'a>(
         let shown = SharedImages::new(loader)
             .ready(
                 &url,
+                foreign,
                 "openai",
                 os_ai::catalog::limits::DEFAULT_MAX_IMAGE_BASE64_BYTES,
             )

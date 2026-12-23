@@ -41,6 +41,8 @@ struct Loader {
     calls: Mutex<Vec<String>>,
     live: Mutex<(usize, usize)>,
     hang: bool,
+    /// Alle Bilder leiten auf einen fremden Host weiter.
+    foreign_target: bool,
 }
 
 impl Loader {
@@ -69,6 +71,12 @@ impl ImageLoader for Loader {
                 .unwrap_or_else(|| Ok(png(64)))
                 .map(ImageBytes)
         })
+    }
+    fn load_following<'a>(&'a self, url: &'a str, foreign_redirects: bool) -> ImageLoad<'a> {
+        if self.foreign_target && !foreign_redirects {
+            return Box::pin(async { Err(ImageLoadError::Redirects) });
+        }
+        self.load(url)
     }
 }
 
@@ -129,6 +137,7 @@ struct Alt {
     images: BTreeMap<i64, AltImage>,
     loader: Arc<Loader>,
     shared: SharedImages,
+    external: bool,
     inputs: Vec<PageInput>,
     _dir: TempDir,
 }
@@ -161,6 +170,7 @@ fn alt_kit(pairs: &[ImageAiFields], loader: Loader, limits: BudgetLimits) -> Alt
         kit,
         images,
         shared: SharedImages::new(loader.clone()),
+        external: true,
         loader,
         _dir: dir,
     }
@@ -182,6 +192,7 @@ impl Alt {
                 &AltRun {
                     images: &self.images,
                     shared: &self.shared,
+                    include_external: self.external,
                     image_tokens: None,
                     max_base64: 20 * 1024 * 1024,
                 },
@@ -416,6 +427,58 @@ async fn nothing_is_downloaded_before_consent_and_budget_allow_the_request() {
     assert!(provider.calls().is_empty());
 }
 
+// spec: AI-018
+// spec: AI-026
+// Ein internes Bild leitet auf einen fremden Host weiter: nur mit Option und Einwilligung für `external_image`. Der gemeinsame
+// Speicher gibt ein so geladenes Bild nie an einen Verbraucher ohne diese Zusage.
+#[tokio::test]
+async fn foreign_redirects_need_the_option_and_the_consent() {
+    let mut all = Element::Alt.fields();
+    all.insert(os_ai::policy::InputField::ExternalImage);
+    for (option, external_consent, allowed) in [
+        (false, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        let loader = Loader {
+            foreign_target: true,
+            ..Loader::default()
+        };
+        let one = [pair(FIRST, "zelt.png", None, &[1])];
+        let mut a = alt_kit(&one, loader, Kit::unlimited());
+        a.external = option;
+        if external_consent {
+            a.kit
+                .consent
+                .grant(
+                    os_ai::policy::ConsentKey::new("openai", "suggest-alt", all.clone()),
+                    0,
+                    None,
+                )
+                .unwrap();
+        }
+        let provider =
+            Scripted::new().answer("zelt.png", vec![answer(false, &["Grünes Zelt am Seeufer"])]);
+        a.run(&provider).await;
+        let r = a.record(FIRST);
+        if allowed {
+            assert_eq!(r.status, STATUS_VALID);
+        } else {
+            assert_eq!(r.status, "Skipped (image unavailable)");
+            assert_eq!(r.status_detail.as_deref(), Some("redirects"));
+            assert!(provider.calls().is_empty());
+        }
+    }
+    let shared = SharedImages::new(Arc::new(Loader {
+        foreign_target: true,
+        ..Loader::default()
+    }));
+    let held = shared.lease("bild", true).await.unwrap();
+    assert!(shared.lease("bild", false).await.is_err());
+    assert!(shared.lease("bild", true).await.is_ok());
+    drop(held);
+}
+
 // spec: AI-020
 // spec: AI-026
 // Statuswerte ohne Request: nicht abrufbar mit Detailgrund, kein Bild, SVG und zu groß laut Crawl ohne Abruf; die
@@ -523,6 +586,7 @@ async fn shared_images_limit_memory_and_deduplicate_downloads() {
             &AltRun {
                 images: &a.images,
                 shared: &a.shared,
+                include_external: true,
                 image_tokens: None,
                 max_base64: 20 * 1024 * 1024,
             },
@@ -537,11 +601,11 @@ async fn shared_images_limit_memory_and_deduplicate_downloads() {
         ..Loader::default()
     });
     let shared = SharedImages::new(loader.clone());
-    let (x, y) = tokio::join!(shared.lease("bild"), shared.lease("bild"));
+    let (x, y) = tokio::join!(shared.lease("bild", false), shared.lease("bild", false));
     assert_eq!(x.unwrap().bytes, y.unwrap().bytes);
     assert_eq!(loader.calls(), ["bild"]);
-    assert!(shared.lease("weg").await.is_err());
-    assert!(shared.lease("weg").await.is_err());
+    assert!(shared.lease("weg", false).await.is_err());
+    assert!(shared.lease("weg", false).await.is_err());
     assert_eq!(loader.calls(), ["bild", "weg"]);
 }
 

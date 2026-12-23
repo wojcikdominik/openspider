@@ -806,6 +806,15 @@ pub fn image_answers(
     Ok(rows)
 }
 
+/// Abrufadresse eines Bildes und ob es intern ist („Bild anzeigen“, AI-026).
+pub fn image_target(conn: &Connection, url_id: i64) -> Result<(String, bool), StoreError> {
+    Ok(conn.query_row(
+        "SELECT url, is_internal FROM urls WHERE id = ?1",
+        [url_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
+}
+
 /// Adressen zu URL-IDs.
 pub fn addresses(
     conn: &Connection,

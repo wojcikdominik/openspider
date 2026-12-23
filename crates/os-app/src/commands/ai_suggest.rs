@@ -1396,6 +1396,7 @@ async fn run_element(
                 &sg::alt::AltRun {
                     images: &job.images,
                     shared: &shared,
+                    include_external: job.config.ai.images.include_external,
                     image_tokens: env.prices.image_tokens(
                         &plan.model.provider,
                         &plan.model.id,

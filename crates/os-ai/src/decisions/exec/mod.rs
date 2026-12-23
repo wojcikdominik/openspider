@@ -1617,7 +1617,7 @@ impl<'a> DecisionRun<'a> {
             .collect();
         let decoding = decoding.clone();
         Ok(Some(Box::pin(async move {
-            let result = match loader.lease(&url).await {
+            let result = match loader.lease(&url, false).await {
                 Err(e) => Err(e),
                 Ok(lease) => {
                     let (bytes, hold) = (lease.bytes, Hold(lease.hold));

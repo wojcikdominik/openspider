@@ -115,10 +115,6 @@ impl DefaultOn {
     pub fn get(self) -> bool {
         self.0
     }
-    /// Wie [`Self::get`], für `skip_serializing_if`.
-    pub fn is_on(&self) -> bool {
-        self.0
-    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ModelChoice {
@@ -151,8 +147,7 @@ pub struct SuggestionConfig {
     pub meta: bool,
     pub h1: bool,
     pub alt: bool,
-    /// „H1 darf Title gleichen“ (08 AI-074), Standard an; der Standardwert wird nicht geschrieben.
-    #[serde(skip_serializing_if = "DefaultOn::is_on")]
+    /// „H1 darf Title gleichen“ (08 AI-074), Standard an.
     pub h1_may_equal_title: DefaultOn,
     pub style: StyleRules,
     pub segment_styles: BTreeMap<String, StyleRules>,

@@ -973,8 +973,12 @@ impl Engine<'_> {
                 Err(status) => return ImageStep::Status(status, None),
             }
         }
+        // Fremde Hosts, auch als Ziel einer Weiterleitung, nur mit Option und Einwilligung (AI-018, AI-026).
+        let mut foreign_key = prepared.consent_key(provider, task);
+        foreign_key.fields.insert(InputField::ExternalImage);
+        let foreign = alt.include_external && self.consent.check(&foreign_key).is_granted();
         let loaded = tokio::select! {
-            r = alt.shared.ready(&entry.image.url, provider, alt.max_base64) => r,
+            r = alt.shared.ready(&entry.image.url, foreign, provider, alt.max_base64) => r,
             // Stoppen beendet Bildabrufe und ihre Wartezeiten sofort.
             () = self.control.until_stopped() => return ImageStep::Stopped,
         };

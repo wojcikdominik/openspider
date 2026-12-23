@@ -44,7 +44,9 @@ struct Entry {
 pub struct SharedImages {
     loader: Arc<dyn ImageLoader>,
     slots: Arc<Semaphore>,
-    entries: Mutex<HashMap<String, Arc<Entry>>>,
+    /// Je Adresse und Zusage für fremde Hosts: Ein Verbraucher ohne Einwilligung erhält nie das Bild, das ein anderer von
+    /// einem fremden Host bekommen hat (AI-018).
+    entries: Mutex<HashMap<(String, bool), Arc<Entry>>>,
     /// Höchstens ein Bild wird gleichzeitig dekodiert (Speicherspitze).
     decoding: Arc<Mutex<()>>,
 }
@@ -94,14 +96,18 @@ impl SharedImages {
         }
     }
 
-    /// Lädt das Bild und bereitet es für `provider` auf (AI-026).
+    /// Lädt das Bild und bereitet es für `provider` auf (AI-026); `foreign_redirects` wie [`ImageLoader::load_following`].
     pub async fn ready(
         &self,
         url: &str,
+        foreign_redirects: bool,
         provider: &str,
         max_base64: u64,
     ) -> Result<ReadyLease, ImageRefusal> {
-        let lease = self.lease(url).await.map_err(ImageRefusal::NotLoaded)?;
+        let lease = self
+            .lease(url, foreign_redirects)
+            .await
+            .map_err(ImageRefusal::NotLoaded)?;
         let loaded_bytes = lease.bytes.0.len() as u64;
         let (bytes, decoding, provider) = (
             lease.bytes.clone(),
@@ -126,16 +132,20 @@ impl SharedImages {
 
 impl ImageLoader for SharedImages {
     fn load<'a>(&'a self, url: &'a str) -> ImageLoad<'a> {
-        Box::pin(async move { Ok((*self.lease(url).await?.bytes).clone()) })
+        self.load_following(url, false)
     }
 
-    fn lease<'a>(&'a self, url: &'a str) -> ImageLeaseFuture<'a> {
+    fn load_following<'a>(&'a self, url: &'a str, foreign_redirects: bool) -> ImageLoad<'a> {
+        Box::pin(async move { Ok((*self.lease(url, foreign_redirects).await?.bytes).clone()) })
+    }
+
+    fn lease<'a>(&'a self, url: &'a str, foreign_redirects: bool) -> ImageLeaseFuture<'a> {
         Box::pin(async move {
             let entry = self
                 .entries
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .entry(url.to_string())
+                .entry((url.to_string(), foreign_redirects))
                 .or_default()
                 .clone();
             let mut known = entry.gate.lock().await;
@@ -153,7 +163,7 @@ impl ImageLoader for SharedImages {
                         .acquire_owned()
                         .await
                         .map_err(|_| ImageLoadError::Connection)?;
-                    match self.loader.load(url).await {
+                    match self.loader.load_following(url, foreign_redirects).await {
                         Ok(bytes) => {
                             let held = Arc::new(Held {
                                 bytes: Arc::new(bytes),

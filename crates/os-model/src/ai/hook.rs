@@ -152,13 +152,19 @@ pub type ImageLoad<'a> =
 pub trait ImageLoader: Send + Sync {
     fn load<'a>(&'a self, url: &'a str) -> ImageLoad<'a>;
 
+    /// Wie [`Self::load`]; `foreign_redirects` erlaubt einem internen Bild die Weiterleitung auf einen fremden Host. Der
+    /// Aufrufer setzt es nur mit „Externe Bilder einbeziehen“ und Einwilligung für `external_image` (AI-018, AI-026).
+    fn load_following<'a>(&'a self, url: &'a str, _foreign_redirects: bool) -> ImageLoad<'a> {
+        self.load(url)
+    }
+
     /// Bild mit seinem Platz im Arbeitsspeicher. Ein Lader, den sich mehrere Verbraucher teilen
     /// (`os_ai::run::images::SharedImages`), gibt hier dasselbe Bild mehrfach heraus und zählt es, solange ein
     /// [`ImageLease::hold`] lebt; sonst ist es ein Abruf ohne gemeinsamen Platz.
-    fn lease<'a>(&'a self, url: &'a str) -> ImageLeaseFuture<'a> {
+    fn lease<'a>(&'a self, url: &'a str, foreign_redirects: bool) -> ImageLeaseFuture<'a> {
         Box::pin(async move {
             Ok(ImageLease {
-                bytes: Arc::new(self.load(url).await?),
+                bytes: Arc::new(self.load_following(url, foreign_redirects).await?),
                 hold: None,
             })
         })
