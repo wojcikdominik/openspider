@@ -12,7 +12,7 @@ import { registerMenuContributions } from "../../ui/menu/registry";
 import { Button, Dialog, DialogFooter } from "../../ui/primitives";
 import { TaskRunNote } from "../evnxt";
 import { TaskEditor } from "./TaskEditor";
-import { duration, newTask, openTasks, runResult, taskError, useTaskOperations, useTaskWindow } from "./model";
+import { duplicateTask, duration, newTask, openTasks, runResult, taskError, useTaskOperations, useTaskWindow } from "./model";
 import { taskDesktop, type TaskDesktop } from "./native";
 import "./tasks.css";
 
@@ -101,7 +101,7 @@ export function TaskManager({ desktop = taskDesktop, onClose }: { desktop?: Task
       <div className="os-tasks-actions" aria-label={t("tasks-actions")}>
         <Button isDisabled={busy} onPress={() => setEditor(newTask())}>{t("tasks-add")}</Button>
         <Button isDisabled={busy || !one?.task} onPress={() => { if (one?.task) setEditor(one.task); }}>{t("tasks-edit")}</Button>
-        <Button isDisabled={busy || !one?.task} onPress={() => { if (one?.task) setEditor({ ...structuredClone(one.task), id: null, name: `${one.task.name} ${t("tasks-copy")}` }); }}>{t("tasks-duplicate")}</Button>
+        <Button isDisabled={busy || !one?.task} onPress={() => { if (one?.task) setEditor(duplicateTask(one.task, `${one.task.name} ${t("tasks-copy")}`)); }}>{t("tasks-duplicate")}</Button>
         <Button isDisabled={busy || !one} onPress={() => { if (one) setDeleting(one.info.id); }}>{t("tasks-delete")}</Button>
         <Button isDisabled={busy || !one || !!one.reasons.length} onPress={() => void act(async () => { if (one) track(`run:${one.info.id}:${Date.now()}`, await tasks.run({ id: one.info.id })); })}>{t("tasks-run")}</Button>
         <Button isDisabled={busy || !one} onPress={() => { if (one) setHistory(one.info.id); }}>{t("tasks-history")}</Button>

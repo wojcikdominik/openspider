@@ -12,8 +12,10 @@ import { bestWebsite, codeText, matchesDomain, quotaText, websiteLabel } from ".
 import { ErrorNote, OpenService, useCommand } from "./parts";
 import { reloadEvnxt, useConnected, useEvnxt } from "./store";
 
-export function TaskSection({ value, startUrl, onChange }: {
+export function TaskSection({ value, saved = null, startUrl, onChange }: {
   value: TaskEvnxt | null;
+  /** Gespeicherter Stand: Aus- und wieder Einschalten vor dem Speichern lässt die eigene Einwilligung der Aufgabe stehen. */
+  saved?: TaskEvnxt | null;
   /** Start-URL der Aufgabe; `null` = Listenmodus. */
   startUrl: string | null;
   onChange: (value: TaskEvnxt | null) => void;
@@ -38,11 +40,14 @@ export function TaskSection({ value, startUrl, onChange }: {
   const list = startUrl === null;
   const allowed = (websites ?? []).filter((w) => w.uploadsAllowed);
   const chosen = websites?.find((w) => w.id === value?.website || w.domain === value?.website);
+  const own = value?.consent ?? null;
+  // Die eigene Einwilligung gilt wie die der App je Konto und Version der Inhaltsliste (CLOUD-017).
+  const ownValid = !!own && !!consent && own.accountId === consent.accountId && own.contentVersion === consent.contentVersion;
   return (
     <fieldset className="os-evnxt-task" data-testid="evnxt-task">
       <legend>{t("evnxt-send-title")}</legend>
       <Checkbox isSelected={value !== null} isDisabled={list && value === null}
-        onChange={(on) => onChange(on ? { website: bestWebsite(allowed, startUrl) ?? "", acceptPublishWarning: false } : null)}>{t("evnxt-task-send")}</Checkbox>
+        onChange={(on) => onChange(on ? { website: bestWebsite(allowed, startUrl) ?? "", acceptPublishWarning: false, ...(saved?.consent ? { consent: saved.consent } : {}) } : null)}>{t("evnxt-task-send")}</Checkbox>
       {list && <p className="os-hint">{t("tasks-issue-evnxt-list-mode")}</p>}
       {value && <>
         <p className="os-hint">{t("evnxt-recipient", { account: status.account.name })}. {t("evnxt-task-note")}</p>
@@ -59,7 +64,8 @@ export function TaskSection({ value, startUrl, onChange }: {
         {websites?.length === 0 && <><p>{t("evnxt-websites-none")}</p><div className="os-integ-actions"><OpenService /></div></>}
         <div className="os-integ-actions"><Button isDisabled={busy} onPress={load}>{t("evnxt-refresh")}</Button></div>
         <Checkbox isSelected={value.acceptPublishWarning} onChange={(acceptPublishWarning) => onChange({ ...value, acceptPublishWarning })}>{t("evnxt-task-accept")}</Checkbox>
-        {consent && !consent.granted && <Banner kind="warning"><p className="os-evnxt-text">{t("evnxt-task-consent")}</p><Button onPress={() => setFlow(true)}>{t("evnxt-task-consent-open")}</Button></Banner>}
+        {own && consent && <p data-testid="evnxt-task-own-consent">{t(ownValid ? "evnxt-task-own-consent" : "evnxt-task-own-consent-invalid", { account: status.account.name })}</p>}
+        {consent && !consent.granted && !ownValid && <Banner kind="warning"><p className="os-evnxt-text">{t("evnxt-task-consent")}</p><Button onPress={() => setFlow(true)}>{t("evnxt-task-consent-open")}</Button></Banner>}
       </>}
       <Dialog title={t("evnxt-flow-title")} description={t("evnxt-flow-lead")} isOpen={flow && !!consent} onOpenChange={setFlow} size="large"
         footer={<DialogFooter okLabel={t("evnxt-task-agree")} cancelLabel={t("ui-dialog-cancel")} okDisabled={busy} onCancel={() => setFlow(false)} onOk={() => void run(async () => {
