@@ -35,7 +35,11 @@ pub enum DataKind {
 
 /// Datenart je Tabelle der Positivliste (CLOUD-011).
 pub const SHARED_DATA: &[(DataKind, &[&str])] = &[
-    (DataKind::Pages, &["urls", "url_counters"]),
+    (
+        DataKind::Pages,
+        // Die Belege des Fallenwächters sind Muster und Kennzahlen von Adressen.
+        &["urls", "url_counters", "trap_evidence", "url_flags"],
+    ),
     (DataKind::Links, &["links"]),
     (DataKind::Canonicals, &["canonicals"]),
     (DataKind::Sitemaps, &["sitemaps", "sitemap_entries"]),
