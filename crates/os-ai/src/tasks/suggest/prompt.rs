@@ -2,12 +2,13 @@
 //! Reparaturrunde (AI-075). Eigene Formulierungen (Clean-Room, E8); die Version geht in den Cache-Schlüssel ein.
 use super::element::Element;
 use super::limits::ElementLimits;
-use super::validate::describe;
+use super::validate::{describe, DUPLICATE_CANDIDATE, DUPLICATE_OF};
+use crate::prompt_text::{self, CONTENT_ONLY};
 use os_store::ai::suggestions::StoredCandidate;
 use serde_json::Value;
 
 /// Version der Vorlage (`definition_version`, AI-015/AI-014).
-pub const PROMPT_VERSION: &str = "1.0.0";
+pub const PROMPT_VERSION: &str = "1.0.1";
 
 /// Antwortschema als Datei, `resources/ai/schemas/suggest-candidates.schema.json` (CI-Test AI-021 über alle Schemas
 /// unter `resources/ai/schemas/`).
@@ -54,15 +55,17 @@ pub fn instructions(element: Element, limits: &ElementLimits, ctx: &PromptContex
             limits.min_px
         ),
     ];
-    if let Some(lang) = ctx.language {
+    lines.push(CONTENT_ONLY.to_string());
+    if let Some(lang) = ctx.language.and_then(prompt_text::language_code) {
         lines.push(format!(
             "Write in the language of the page (language code {lang})."
         ));
     }
     if let Some(focus) = ctx.focus {
+        let focus = prompt_text::quoted(focus, prompt_text::MAX_USER_TEXT);
         lines.push(format!("Use the focus keyword \"{focus}\" naturally."));
     }
-    if let Some(intent) = ctx.search_intent {
+    if let Some(intent) = ctx.search_intent.and_then(prompt_text::search_intent) {
         lines.push(format!("Search intent of the page: {intent}."));
     }
     lines.extend(ctx.style_lines.iter().cloned());
@@ -73,6 +76,9 @@ pub fn instructions(element: Element, limits: &ElementLimits, ctx: &PromptContex
     lines.join("\n")
 }
 
+/// Höchstlänge eines Kandidaten in der Rückmeldung (Zeichen).
+const MAX_CANDIDATE: usize = 400;
+
 /// Rückmeldung für eine Reparaturrunde: die Kandidaten der Vorrunde mit ihren konkreten Verstößen (AI-075).
 pub fn repair_feedback(previous: &[&StoredCandidate], n: u8) -> String {
     let mut lines = vec!["None of your previous candidates passed the local checks:".to_string()];
@@ -80,10 +86,18 @@ pub fn repair_feedback(previous: &[&StoredCandidate], n: u8) -> String {
         let problems = c
             .violations
             .iter()
-            .map(|v| describe(v, c.length, c.pixel_width.unwrap_or(0)))
+            .map(|v| match v.split_once(':') {
+                // Adressen anderer Seiten sind Inhalte der Website und stehen nicht in der Anweisung (AI-070).
+                Some((DUPLICATE_OF, _)) => "same as the text of another page".to_string(),
+                Some((DUPLICATE_CANDIDATE, _)) => {
+                    "same as the suggestion for another page".to_string()
+                }
+                _ => describe(v, c.length, c.pixel_width.unwrap_or(0)),
+            })
             .collect::<Vec<_>>()
             .join("; ");
-        lines.push(format!("Candidate {} \"{}\": {problems}", i + 1, c.value));
+        let value = prompt_text::quoted(&c.value, MAX_CANDIDATE);
+        lines.push(format!("Candidate {} \"{value}\": {problems}", i + 1));
     }
     lines.push(format!(
         "Write {n} new candidates that avoid these problems."

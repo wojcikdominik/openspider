@@ -171,7 +171,7 @@ impl RepairRequest {
         format!(
             "The previous answer was rejected by the JSON schema validator: {}. Answer again with JSON that \
              matches the schema exactly.",
-            self.validator_error
+            crate::prompt_text::single_line(&self.validator_error, 300)
         )
     }
 }

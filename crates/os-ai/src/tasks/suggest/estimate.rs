@@ -48,6 +48,7 @@ pub fn estimate(input: &SuggestEstimate<'_>, cache: &dyn CachedLookup) -> Reques
     let mut requests = Vec::with_capacity(input.pages.len());
     let mut instruction_chars = 0u64;
     for page in input.pages {
+        let page = &page.checked();
         let prepared = PreparedInput::new(
             &page.field_values(),
             &input.element.fields(),
