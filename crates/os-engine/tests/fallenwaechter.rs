@@ -1096,7 +1096,7 @@ async fn fragment_rows_take_no_slot_after_resuming() {
 /// Durchsatz ganzer Crawls mit und ohne Fallenwächter.
 // spec: CRAWL-153, CRAWL-124
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "Benchmark: 20 000 Seiten in 20 000 Mustern, je dreimal mit und ohne Fallenwächter"]
+#[ignore = "Benchmark: 20 000 Seiten in 20 000 Mustern, je dreimal mit und ohne Fallenwächter, ohne und mit großer robots.txt"]
 async fn crawl_throughput_with_and_without_the_guard() {
     const OVERVIEWS: usize = 200;
     const PER_OVERVIEW: usize = 100;
@@ -1114,7 +1114,20 @@ async fn crawl_throughput_with_and_without_the_guard() {
         }
         site = site.page(&url(&format!("/uebersicht-{o}")), &links);
     }
-    for round in 1..=3 {
+    // Große robots.txt: 200 Regeln, die keine der Seiten treffen.
+    let rules: String = (0..200)
+        .map(|n| format!("Disallow: /intern-{n}/*/druck$\n"))
+        .collect();
+    let rules = format!("User-agent: *\n{rules}");
+    let ruled = site
+        .clone()
+        .asset(&url("/robots.txt"), "text/plain", &rules);
+    for round in 1..=6 {
+        let (site, robots) = if round <= 3 {
+            (&site, 0)
+        } else {
+            (&ruled, 200)
+        };
         for guard in [false, true] {
             let mut cfg = guarded();
             cfg.trap_guard.enabled = guard;
@@ -1123,7 +1136,7 @@ async fn crawl_throughput_with_and_without_the_guard() {
             let (_dir, _file, got) = crawl_sim(site.clone(), cfg, spider(), test_deps()).await;
             let seconds = started.elapsed().as_secs_f64();
             println!(
-                "Runde {round}, Wächter {guard}: {} Seiten in {seconds:.2} s = {:.0} Seiten/s",
+                "Runde {round}, {robots} robots-Regeln, Wächter {guard}: {} Seiten in {seconds:.2} s = {:.0} Seiten/s",
                 got.len(),
                 got.len() as f64 / seconds
             );

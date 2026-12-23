@@ -411,10 +411,20 @@ async fn crawl_pages(
     cfg: &CrawlConfig,
     cut: Option<u64>,
 ) -> (tempfile::TempDir, CrawlFile, Vec<String>) {
-    let pages: Vec<(String, String)> = pages.iter().map(|(p, h)| (url(p), h.clone())).collect();
-    let site = pages
+    let absolute = |p: &str| match p.starts_with("http") {
+        true => p.to_string(),
+        false => url(p),
+    };
+    let pages: Vec<(String, String)> = pages
         .iter()
-        .fold(SimSite::new(), |s, (address, html)| s.page(address, html));
+        .map(|(p, h)| (absolute(p), h.clone()))
+        .collect();
+    let site = pages.iter().fold(SimSite::new(), |s, (address, text)| {
+        match address.ends_with("/robots.txt") {
+            true => s.asset(address, "text/plain", text),
+            false => s.page(address, text),
+        }
+    });
     let fetcher = SimFetcher::new(site);
     let dir = tempfile::tempdir().unwrap();
     let path = crawl_file_in(&dir, "seiten.ospider");
@@ -442,7 +452,9 @@ async fn crawl_pages(
     }
     let host = url("");
     let got = fetcher.page_requests().into_iter();
-    let got = got.map(|r| r.url[host.len()..].to_string()).collect();
+    let got = got
+        .map(|r| r.url.strip_prefix(&host).unwrap_or(&r.url).to_string())
+        .collect();
     (dir, open_ro(&path), got)
 }
 
@@ -577,6 +589,137 @@ async fn the_evidence_names_the_first_counter_of_the_url() {
             (e[0].3, e[0].4.as_str()),
             (2, r#"{"counter_name":"month"}"#)
         );
+    }
+}
+
+fn numbered(prefix: &str, range: std::ops::RangeInclusive<u32>) -> String {
+    let links: Vec<String> = range.map(|n| format!("{prefix}{n}")).collect();
+    anchors(&links.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+fn robots(rules: &str) -> String {
+    format!("User-agent: *\n{rules}\n")
+}
+
+fn numbers(file: &CrawlFile) -> [i64; 4] {
+    let blocked = "SELECT COUNT(*) FROM urls WHERE status = 'Blocked by Robots.txt'";
+    let of = |key: &str| manifest(file, key).unwrap().parse().unwrap();
+    [
+        scalar(file, blocked),
+        of("blocked_robots"),
+        of("discarded_pattern_cap"),
+        of("restricted"),
+    ]
+}
+
+// spec: CRAWL-152, CRAWL-154, CRAWL-098
+#[tokio::test]
+async fn urls_blocked_by_a_known_robots_txt_take_no_slot() {
+    let pages = [
+        ("/robots.txt", robots("Disallow: /suche")),
+        (
+            "/",
+            format!(
+                "{}{}",
+                numbered("/suche?q=", 1..=250),
+                anchors(&["/weiter"])
+            ),
+        ),
+        ("/weiter", numbered("/suche?q=", 251..=500)),
+    ];
+    for guard in [false, true] {
+        for cut in [None, Some(1)] {
+            let mut cfg = capped(50);
+            cfg.trap_guard.enabled = guard;
+            let (_dir, file, got) = crawl_pages(&pages, &cfg, cut).await;
+            assert_eq!(numbers(&file), [500, 500, 0, 0], "{guard} {cut:?}");
+            assert_eq!(got, ["/", "/weiter"]);
+            assert!(evidence(&file).is_empty());
+        }
+    }
+}
+
+// spec: CRAWL-152, CRAWL-153
+#[tokio::test]
+async fn blocked_urls_leave_the_slots_to_the_others() {
+    let pages = [
+        (
+            "/robots.txt",
+            robots("Disallow: /p/1\nDisallow: /p/2\nDisallow: /x"),
+        ),
+        (
+            "/",
+            format!(
+                "{}{}",
+                numbered("/p/", 1..=6),
+                anchors(&["/x/x/x", "/weiter"])
+            ),
+        ),
+        ("/weiter", anchors(&["/p/7", "/p/20", "/x/x/x/x"])),
+    ];
+    for cut in [None, Some(2)] {
+        let mut cfg = capped(3);
+        cfg.trap_guard.enabled = true;
+        cfg.trap_guard.evidence_pages = 0;
+        let (_dir, file, got) = crawl_pages(&pages, &cfg, cut).await;
+        let got: BTreeSet<&str> = got.iter().map(String::as_str).collect();
+        assert_eq!(
+            got,
+            BTreeSet::from(["/", "/p/3", "/p/4", "/p/5", "/weiter"])
+        );
+        let e = evidence(&file);
+        assert_eq!((e.len(), e[0].2, e[0].3), (1, 3, 2), "{cut:?} {e:?}");
+        assert_eq!(numbers(&file)[..3], [5, 5, 2]);
+    }
+}
+
+// spec: CRAWL-152, CRAWL-126
+#[tokio::test]
+async fn an_unknown_robots_txt_takes_slots_unless_the_user_gave_one() {
+    let other = "http://a.site.test";
+    let links = numbered(&format!("{other}/suche?q="), 1..=60);
+    let far = format!("{other}/robots.txt");
+    let rules = robots("Disallow: /suche");
+    let pages = [("/", links), (far.as_str(), rules.clone())];
+    let mut cfg = capped(50);
+    cfg.scope.all_subdomains = true;
+    let (_dir, file, _) = crawl_pages(&pages, &cfg, None).await;
+    assert_eq!(numbers(&file), [50, 50, 10, 1]);
+
+    cfg.robots.custom_files = [("a.site.test".to_string(), rules.clone())].into();
+    let (_dir, file, _) = crawl_pages(&pages, &cfg, None).await;
+    assert_eq!(numbers(&file), [60, 60, 0, 0]);
+    cfg.robots.custom_files.clear();
+
+    // Nach dem Fortsetzen ist die gespeicherte Datei bekannt, bevor der Host wieder an der Reihe ist.
+    let seite = format!("{other}/seite");
+    let pages = [
+        ("/robots.txt", rules),
+        ("/", anchors(&[seite.as_str()])),
+        (seite.as_str(), numbered(&url("/suche?q="), 1..=60)),
+    ];
+    for cut in [None, Some(1)] {
+        let (_dir, file, _) = crawl_pages(&pages, &cfg, cut).await;
+        assert_eq!(numbers(&file), [60, 60, 0, 0], "{cut:?}");
+    }
+}
+
+// spec: CRAWL-152, CRAWL-099
+#[tokio::test]
+async fn ignored_robots_rules_do_not_free_slots() {
+    let pages = [
+        ("/robots.txt", robots("Disallow: /suche")),
+        ("/", numbered("/suche?q=", 1..=60)),
+    ];
+    for mode in [
+        os_model::RobotsMode::Ignore,
+        os_model::RobotsMode::IgnoreButReport,
+    ] {
+        let mut cfg = capped(50);
+        cfg.robots.mode = mode;
+        let (_dir, file, got) = crawl_pages(&pages, &cfg, None).await;
+        assert_eq!(got.len(), 1 + 50);
+        assert_eq!(numbers(&file), [0, 0, 10, 1], "{mode:?}");
     }
 }
 
