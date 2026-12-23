@@ -363,6 +363,7 @@ pub(crate) fn restore(
                 _ => None,
             };
             if let Some((status, body)) = entry {
+                core.known_robots.push((origin.clone(), body.clone()));
                 let key = url::Url::parse(&robots_url)
                     .map(|u| u.to_string())
                     .unwrap_or(robots_url);

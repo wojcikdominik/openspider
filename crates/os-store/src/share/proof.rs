@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension};
 use super::body::{self, MAX_BODY_BYTES};
 use super::clean::{
     foreign_content_sql, foreign_rows, meta_allowed, meta_cleared, table_names,
-    unlisted_header_sql, Origin, CLEARED_COLUMNS,
+    unlisted_header_sql, Origin, CLEARED_COLUMNS, REDACTED_COLUMNS, UNLISTED_FLAGS_SQL,
 };
 use super::needles::{Buffers, Builder, Needles, Tag};
 use super::userinfo;
@@ -91,6 +91,11 @@ fn structure(conn: &Connection) -> Result<(), ShareError> {
     ))? {
         return fail("http_headers", "Header außerhalb der Liste");
     }
+    if exists(&format!(
+        "SELECT 1 FROM url_flags WHERE {UNLISTED_FLAGS_SQL}"
+    ))? {
+        return fail("url_flags", "Kennzeichen außerhalb der Positivliste");
+    }
     for (table, foreign) in foreign_rows() {
         if exists(&format!("SELECT 1 FROM {table} WHERE {foreign}"))? {
             return fail(table, "Inhalt eines fremden Hosts");
@@ -170,10 +175,13 @@ fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareErro
         }
     }
     // Hier hat die Bereinigung ersetzt; es darf nichts mehr übrig sein.
-    for (table, column, single) in [
-        ("http_headers", "value", "lower(name) = 'location'"),
-        ("robots_files", "body", "0"),
-    ] {
+    let redacted = REDACTED_COLUMNS
+        .iter()
+        .map(|(table, column)| (*table, *column, "0"));
+    for (table, column, single) in [("http_headers", "value", "lower(name) = 'location'")]
+        .into_iter()
+        .chain(redacted)
+    {
         let mut stmt = conn.prepare(&format!(
             "SELECT {column}, {single} FROM {table} \
               WHERE instr({column}, '@') > 0 OR instr({column}, '%') > 0"

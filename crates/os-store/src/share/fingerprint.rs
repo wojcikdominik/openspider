@@ -18,7 +18,6 @@ pub(super) const VIEWS: &[(&str, &str)] = &[
     ("q_sitemap_urls", "sitemap_url, url_id, *"),
     ("q_sitemaps", "sitemap_id"),
     ("q_robots_files", "origin"),
-    // In der Kopie leer, solange CLOUD-011 die Tabelle `trap_evidence` nicht nennt.
     ("q_trap_evidence", "signal, pattern"),
     ("q_page_html", "url_id"),
     ("q_response_headers", "url_id, position"),
