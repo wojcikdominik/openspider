@@ -114,8 +114,8 @@ pub(crate) struct PatternGuard {
     counter_names: Vec<String>,
     /// robots.txt des Laufs: Was eine schon bekannte Datei sperrt, belegt keinen Platz und wird nicht abgewiesen.
     robots: Option<Arc<RobotsGate>>,
-    /// Gespeicherte robots.txt-Dateien (Origin, Inhalt) eines fortgesetzten Crawls, bis das Gate sie übernimmt.
-    robots_files: Vec<(String, String)>,
+    /// Belege, die beim Fortsetzen mit geänderten Schwellen entstanden sind, bis der erste Batch des Laufs sie übernimmt.
+    restored: WriteBatch,
     clock: Arc<dyn Clock>,
     /// Aufgenommene URLs je verfolgtem Muster (für den Deckel und das Signal `content`).
     admitted: PatternMap<u32>,
@@ -142,7 +142,7 @@ impl PatternGuard {
             exempt_sitemap_urls: l.pattern_exempt_sitemap_urls,
             counter_names: l.pattern_counter_names.clone(),
             robots: None,
-            robots_files: Vec::new(),
+            restored: WriteBatch::default(),
             clock,
             admitted: PatternMap::default(),
             evidence: PatternMap::default(),
@@ -154,8 +154,8 @@ impl PatternGuard {
         })
     }
 
-    pub(crate) fn take_robots_files(&mut self) -> Vec<(String, String)> {
-        std::mem::take(&mut self.robots_files)
+    pub(crate) fn take_evidence(&mut self) -> Vec<TrapEvidenceWrite> {
+        std::mem::take(&mut self.restored.trap_evidence)
     }
 
     pub(crate) fn set_robots(&mut self, gate: Arc<RobotsGate>) {
@@ -563,13 +563,6 @@ pub(crate) fn restore(
         }
     }
     if guard.is_active() {
-        each_row!(
-            file,
-            "SELECT origin, body FROM robots_files WHERE fetch_status = 'ok' AND body IS NOT NULL",
-            |r| {
-                guard.robots_files.push((db(r.get(0))?, db(r.get(1))?));
-            }
-        );
         // Eine URL, die beim Aufnehmen schon bekannt war, trägt eine ältere Kennung: Sie kommt nach allen anderen, damit der
         // Wächter nach der Pause nie mehr aufnimmt als ohne sie.
         let mut late: Vec<UrlRow> = Vec::new();
@@ -583,6 +576,9 @@ pub(crate) fn restore(
         for row in &late {
             guard.replay(row);
         }
+        if let Some(trap) = &mut guard.trap {
+            trap.finish_replay(&guard.admitted, &mut guard.restored);
+        }
     }
     core.pattern_guard = Some(Box::new(guard));
     Ok(())
@@ -591,11 +587,12 @@ pub(crate) fn restore(
 impl PatternGuard {
     /// Vollzieht eine URL aus der Datei nach.
     fn replay(&mut self, row: &UrlRow) {
-        let pattern = self
+        let key = self
             .counts_patterns()
             .then(|| self.keyer.key(&row.url, &row.encoded))
-            .filter(|key| key.tracked)
-            .map(|key| PatternId::of(&key.text));
+            .filter(|key| key.tracked);
+        let key = key.as_ref();
+        let pattern = key.map(|key| PatternId::of(&key.text));
         let rejected = if self.trapped.get(row.id) {
             Address::Trapped
         } else {
@@ -614,7 +611,7 @@ impl PatternGuard {
                     if pattern.is_some() {
                         trap.join(row.id);
                     }
-                    trap.replay_page(row, pattern);
+                    trap.replay_page(row, key);
                 }
                 return;
             }
@@ -626,7 +623,7 @@ impl PatternGuard {
         if let Some(trap) = &mut self.trap {
             trap.replay(row, pattern, &self.keyer);
             if row.counted {
-                trap.replay_page(row, pattern);
+                trap.replay_page(row, key);
             }
         }
     }

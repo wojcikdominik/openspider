@@ -402,6 +402,8 @@ pub(crate) struct TrapGuard {
     /// Hash der ersten Seite eines Musters; ab der zweiten steht das Muster in `pages`.
     first_page: PatternMap<[u32; 2]>,
     pages: PatternMap<Box<PageHashes>>,
+    /// Text der Muster in `pages`, nur während des Nachvollziehens aus der Datei.
+    replayed: PatternMap<String>,
     /// Wegen `content` gesperrte Muster.
     locked: PatternMap<()>,
     evidence: [PatternMap<Evidence>; 4],
@@ -433,6 +435,7 @@ impl TrapGuard {
             members: IdSet::default(),
             first_page: PatternMap::default(),
             pages: PatternMap::default(),
+            replayed: PatternMap::default(),
             locked: PatternMap::default(),
             evidence: Default::default(),
         };
@@ -656,6 +659,12 @@ impl TrapGuard {
             return None; // `content_min_pages` ist mindestens 2
         };
         state.add(hash);
+        self.verdict(pattern)
+    }
+
+    /// Messwert eines Musters, wenn er mit den jetzigen Schwellen für eine Sperre reicht.
+    fn verdict(&self, pattern: PatternId) -> Option<Measure> {
+        let state = self.pages.get(&pattern)?;
         if state.pages < self.cfg.content_min_pages {
             return None;
         }
@@ -808,12 +817,38 @@ impl TrapGuard {
     }
 
     /// Vollzieht den Abruf einer aufgenommenen URL aus der Datei nach.
-    pub(crate) fn replay_page(&mut self, row: &UrlRow, pattern: Option<PatternId>) {
+    pub(crate) fn replay_page(&mut self, row: &UrlRow, key: Option<&PatternKey>) {
         let page = row.content_hash.as_deref().and_then(PageHash::from_hex);
-        if let (true, Some(pattern), Some(hash)) = (self.content_on, pattern, page) {
+        if let (true, Some(key), Some(hash)) = (self.content_on, key, page) {
+            let pattern = PatternId::of(&key.text);
             if !self.locked.contains_key(&pattern) {
                 let _ = self.count_page(pattern, hash);
+                if self.pages.contains_key(&pattern) {
+                    self.replayed
+                        .entry(pattern)
+                        .or_insert_with(|| key.text.clone());
+                }
             }
+        }
+    }
+
+    /// Prüft nach dem Nachvollziehen aller URLs, welche Muster mit den jetzigen Schwellen wegen `content` gesperrt sind:
+    /// Gesenkte Schwellen gelten ab dem Fortsetzen, nicht erst mit der nächsten Seite. `repeat`, `depth` und `params`
+    /// vergleichen ihre Zählerstände ohnehin bei jedem Fund. Die neuen Belege stehen danach in `batch`.
+    pub(crate) fn finish_replay(&mut self, admitted: &PatternMap<u32>, batch: &mut WriteBatch) {
+        let mut patterns: Vec<(String, PatternId)> = std::mem::take(&mut self.replayed)
+            .into_iter()
+            .map(|(pattern, text)| (text, pattern))
+            .collect();
+        patterns.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        for (text, pattern) in patterns {
+            let Some(measure) = self.verdict(pattern) else {
+                continue;
+            };
+            self.lock(pattern);
+            let admitted = admitted.get(&pattern).copied().unwrap_or(0);
+            let signal = TrapSignal::Content;
+            self.record(signal, pattern, &text, admitted, Some(measure), None, batch);
         }
     }
 

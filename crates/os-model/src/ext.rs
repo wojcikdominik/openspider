@@ -191,8 +191,11 @@ pub const FLAG_EXTERNAL_CHECK: &str = "external_check";
 pub const EXTERNAL_CHECK_RESOURCE: &str = "resource";
 /// URL-Flag einer aufgenommenen URL (CRAWL-157): der Typ ([`crate::ResourceKind`]), unter dem sie als Ressource gilt, oder
 /// `page`. Die Engine schreibt es bei eingeschalteten Ressourcengrenzen nur, wo der erste Fundweg die Klasse nicht nennt: für
-/// URLs, die schon bekannt waren, und für Weiterleitungsziele.
+/// URLs, die schon bekannt waren, für Weiterleitungsziele und, mit [`RESOURCE_CLASS_BLOCKED`] vor dem Typ, für Ressourcen, die
+/// eine bekannte robots.txt sperrt.
 pub const FLAG_RESOURCE_CLASS: &str = "resource_class";
+/// Vorsatz im Wert von [`FLAG_RESOURCE_CLASS`]: Die Ressource belegt keinen Platz ihrer Grenze.
+pub const RESOURCE_CLASS_BLOCKED: &str = "blocked:";
 /// Abrufbezogene Namensräume werden beim Neuabruf ersetzt; Analyse/API-Fakten bleiben erhalten.
 pub fn is_fetch_scoped(namespace: &str) -> bool {
     matches!(
