@@ -250,6 +250,8 @@ pub fn column_sources() -> Vec<(&'static str, Box<dyn ColumnSource>)> {
     add("Internal", internal::ai_column_source());
     // M4-BILD (AI-039, AI-056): Bildfragen stehen an der Bild-URL im Tab „Images“.
     add("Images", ai_decisions::image_column_source());
+    // M4-V02 (AI-073): Alt-Text-Vorschläge.
+    add("Images", ai_suggestions::image_column_source());
     add("PageSpeed", pagespeed::column_source());
     add("Mobile", mobile::column_source());
     #[cfg(feature = "testing")]

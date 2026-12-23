@@ -790,7 +790,9 @@ pub fn image_column_source() -> Option<Box<dyn ColumnSource>> {
 /// Datenquelle des SQL-Ausdrucks; gilt in jedem Tab (Internal und „AI Decisions“).
 pub fn is_ai_column(c: &ColumnDef) -> bool {
     matches!(c.sql, ColumnSql::Expr(sql)
-        if sql.contains("FROM ai_answers a WHERE") || sql.contains("f.flag = 'ai_blocked_"))
+        if sql.contains("FROM ai_answers a WHERE")
+            || sql.contains("f.flag = 'ai_blocked_")
+            || super::ai_suggestions::is_suggestion_sql(sql))
 }
 
 /// Namen der KI-Spalten, die das Register für `cfg` in Tabs außerhalb der KI-Tabs führen kann (Fragenspalten der aktiven
@@ -808,6 +810,7 @@ pub fn ai_column_keys(cfg: &CrawlConfig) -> Vec<&'static str> {
             .iter()
             .map(|(k, _)| *k),
     );
+    keys.extend(super::ai_suggestions::image_column_keys());
     keys
 }
 
@@ -832,9 +835,11 @@ pub fn default_export_columns(tab: &TabDef) -> Option<Vec<String>> {
 pub fn strip_ai_columns(tabs: &mut [TabDef]) {
     for tab in tabs {
         tab.columns.retain(|c| !is_ai_column(c));
-        // Filter der Bildfragen im Tab „Images“ (AI-056).
-        tab.filters
-            .retain(|f| !f.predicate.contains("FROM ai_answers a WHERE"));
+        // Filter der Bildfragen (AI-056) und der Alt-Text-Vorschläge (AI-073) im Tab „Images“.
+        tab.filters.retain(|f| {
+            !f.predicate.contains("FROM ai_answers a WHERE")
+                && !super::ai_suggestions::is_suggestion_sql(f.predicate)
+        });
     }
 }
 
