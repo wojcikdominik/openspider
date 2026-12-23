@@ -39,3 +39,4 @@ ai-consent-images-transient = Die Bilder werden dafür kurz von der Website gela
 ai-consent-images-not-redacted = Bilder werden nicht geschwärzt; sie können Personen zeigen.
 ai-consent-images-external = Darunter sind Bilder fremder Hosts („Externe Bilder einbeziehen“).
 ai-consent-images-redirects = „Externe Bilder einbeziehen“ ist eingeschaltet: Bilder deiner Website können auf fremde Hosts weiterleiten.
+ai-consent-unencrypted = unverschlüsselt

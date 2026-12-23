@@ -1432,7 +1432,9 @@ fn userinfo_in_any_address_refuses_the_copy() {
         assert!(!format!("{error} {error:?}").contains("user:pass"));
         let findings = refused(Err(error));
         assert_eq!(places(&findings), [(table, column, 1)]);
-        assert_eq!(findings[0].kind, FindingKind::Userinfo);
+        // Nur bei einer Weiterleitung gibt es eine Seite zu nennen.
+        let source = (column == "redirect_url").then(|| "https://site.test/alt".to_string());
+        assert_eq!(findings[0].kind, FindingKind::Userinfo { source });
     }
     let mut config = stored();
     config.scope.exclude = vec![format!("^{address}"), "https://site.test/a".into()];
@@ -1449,6 +1451,64 @@ fn userinfo_in_any_address_refuses_the_copy() {
     );
     set_html(&Connection::open(&path).unwrap(), address.as_bytes());
     build(&path, &[]).unwrap();
+}
+
+// spec: CLOUD-011
+#[test]
+fn the_page_redirecting_to_credentials_is_named_without_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = |name: &str, page: &str, secrets: &[KnownSecret]| {
+        let path = crawl(dir.path(), name, stored());
+        edit(
+            &path,
+            &format!(
+                "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length)
+                 VALUES (3, 'https://nutzer:kennwort@site.test/ziel', 'https://nutzer:kennwort@site.test/ziel', 'https://site.test',
+                         1, 'done', 'redirect', 0, 38);
+                 UPDATE urls SET redirect_url = 'https://nutzer:kennwort@site.test/ziel', redirect_target_id = 3, url = '{page}',
+                                 address = '{page}' WHERE id = 2;"
+            ),
+        );
+        let error = build(&path, secrets).unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(
+            !shown.contains("nutzer") && !shown.contains("kennwort"),
+            "{shown}"
+        );
+        let findings = refused(Err(error));
+        let sources: Vec<(String, Option<String>)> = findings
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FindingKind::Userinfo { source } => Some((f.column.clone(), source.clone())),
+                _ => None,
+            })
+            .collect();
+        (sources, shown)
+    };
+    let page = Some("https://site.test/alt?x=1".to_string());
+    let (sources, shown) = source("a.ospider", "https://site.test/alt?x=1", &[]);
+    assert_eq!(
+        sources,
+        ["url", "address", "redirect_url"].map(|c| (c.to_string(), page.clone()))
+    );
+    assert!(shown.contains("Weiterleitung von https://site.test/alt?x=1"));
+
+    // Steht die Quelle selbst mit Zugangsdaten da, sind sie ersetzt.
+    let (sources, _) = source("b.ospider", "https://nutzer:kennwort@site.test/alt", &[]);
+    assert_eq!(
+        sources[0].1.as_deref(),
+        Some("https://<entfernt>@site.test/alt")
+    );
+
+    // Ein bekanntes Geheimnis in der Quelladresse: lieber keine Quelle.
+    let secret = [KnownSecret::new("Test", "token-0815-4711")];
+    let (sources, shown) = source(
+        "c.ospider",
+        "https://site.test/alt?t=token-0815-4711",
+        &secret,
+    );
+    assert!(sources.iter().all(|(_, s)| s.is_none()), "{sources:?}");
+    assert!(!shown.contains("token-0815"));
 }
 
 // spec: CLOUD-011

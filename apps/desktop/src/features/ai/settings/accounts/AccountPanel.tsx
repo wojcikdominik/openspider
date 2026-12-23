@@ -9,10 +9,11 @@ import { useT } from "../../../../i18n";
 import { usePrefs } from "../../../../state/prefs";
 import { Banner, Button, Checkbox, TextField } from "../../../../ui/primitives";
 import type { CmdError } from "../../../../ipc/gen/CmdError";
-import { reloadAccounts, runAccountAction, useAccounts, type AccountView, type BalanceView, type Provider } from "./api";
-import { allowedActions, PROVIDER_NAME, statusText } from "./status";
+import { reloadAccounts, runAccountAction, useAccounts, type AccountId, type AccountView, type BalanceView } from "./api";
+import { CustomEndpointEditor } from "./CustomEndpoint";
+import { accountName, allowedActions, PROVIDER_NAME, statusText } from "./status";
 
-function useFailure(): [string | null, (e: CmdError | null) => void] {
+export function useFailure(): [string | null, (e: CmdError | null) => void] {
   const t = useT();
   const [text, setText] = useState<string | null>(null);
   return [
@@ -152,7 +153,7 @@ function ServerUrl({ account }: { account: AccountView }) {
 }
 
 /** Ein Konto mit Status, Schlüssel bzw. Server-URL, Verbinden/Trennen, Modellanzahl und Kontostand. */
-export function AccountPanel({ provider }: { provider: Provider }) {
+export function AccountPanel({ provider }: { provider: AccountId }) {
   const t = useT();
   const account = useAccounts((s) => s.view?.accounts.find((a) => a.provider === provider) ?? null);
   const pending = useAccounts((s) => s.pending[provider] === true);
@@ -162,13 +163,14 @@ export function AccountPanel({ provider }: { provider: Provider }) {
   }, []);
   if (!account) return <p className="os-hint">{t("integ-status-connecting")}</p>;
   const actions = allowedActions(account.state, pending);
-  const name = PROVIDER_NAME[provider] ?? provider;
+  const name = accountName(account);
   return (
     <section className="os-ai-account" aria-label={name} data-ai-account={provider}>
       <p className="os-ai-acc-status" data-testid={`ai-account-status-${provider}`} data-state={pending ? "connecting" : account.state} role="status">
         {statusText(t, account, pending)}
       </p>
-      {provider === "ollama" ? <ServerUrl account={account} /> : <KeySection account={account} />}
+      {account.custom ? <CustomEndpointEditor account={account} /> : provider === "ollama" ? <ServerUrl account={account} /> : <KeySection account={account} />}
+      {account.custom?.definition.modelsPath === "" && <p className="os-hint">{t("ai-ep-connect-cost")}</p>}
       <div className="os-ai-actions">
         <Button variant="primary" isDisabled={!actions.connect} onPress={() => void runAccountAction({ action: "connect", provider }).then(setFailure)}>
           {t("integ-connect")}
@@ -181,6 +183,7 @@ export function AccountPanel({ provider }: { provider: Provider }) {
       {account.state === "connected" && account.modelCount !== null && (
         <p data-ai-model-count={account.modelCount}>{t("ai-acc-models-available", { count: account.modelCount })}</p>
       )}
+      {account.state === "connected" && account.custom && <p className="os-hint" data-ai-ep-use-hint>{t("ai-ep-use-hint")}</p>}
       {account.state === "connected" && account.balance && <Balance balance={account.balance} />}
     </section>
   );

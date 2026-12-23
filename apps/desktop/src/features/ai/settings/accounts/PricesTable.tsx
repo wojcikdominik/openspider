@@ -142,9 +142,9 @@ export function PricesTable({ models }: { models: ModelView[] }) {
                     <td colSpan={10} data-ai-price-unknown>{t("ai-acc-price-unknown")}</td>
                   )}
                   <td>
-                    <Button variant="tool" onPress={() => setEditing(modelKey(m))}>
+                    {m.capabilitySource === "custom" ? <span className="os-hint">{t("ai-ep-price-elsewhere")}</span> : <Button variant="tool" onPress={() => setEditing(modelKey(m))}>
                       {p ? t("ai-acc-price-edit", { model: m.model }) : t("ai-acc-price-enter", { model: m.model })}
-                    </Button>
+                    </Button>}
                   </td>
                 </tr>
               );

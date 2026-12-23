@@ -278,6 +278,29 @@ const CATALOG_M4: &[&str] = &[
     "ai.questionsDiff",
 ];
 
+/// evnxt (12-evnxt.md, Abschnitt E, Zeile EV-04): Befehle zu CLOUD-001 bis 003, 010 bis 014, 017 und 018.
+const CATALOG_EVNXT: &[&str] = &[
+    "evnxt.status",
+    "evnxt.connect",
+    "evnxt.disconnect",
+    "evnxt.refresh",
+    "evnxt.openService",
+    "evnxt.consentStatus",
+    "evnxt.consentGrant",
+    "evnxt.consentWithdraw",
+    "evnxt.prepare",
+    "evnxt.send",
+    "evnxt.resume",
+    "evnxt.cancel",
+    "evnxt.retryNow",
+    "evnxt.answer",
+    "evnxt.discard",
+    "evnxt.sends",
+    "evnxt.uploads",
+    "evnxt.openReport",
+    "evnxt.cloudCrawlPreview",
+];
+
 /// `long_running` laut den Tabellen (liefert sofort einen `OpHandle`).
 const LONG_RUNNING: &[&str] = &[
     "detail.spellingIgnore",
@@ -346,6 +369,7 @@ fn registry_contains_exactly_the_documented_commands() {
         .iter()
         .chain(CATALOG_3_6A)
         .chain(CATALOG_M4)
+        .chain(CATALOG_EVNXT)
         .copied()
         .collect();
     let missing: Vec<_> = want.difference(&have).collect();
@@ -369,7 +393,8 @@ fn domains_are_the_documented_ones() {
         // M3-K01 (K3-01)
         "chromium", // M3-C01 (OUT-246/OUT-247)
         "crash",    // Plan M4 3.3 (M4-F02)
-        "ai",
+        "ai",       // 12-evnxt.md (EV-04)
+        "evnxt",
     ]
     .into_iter()
     .collect();

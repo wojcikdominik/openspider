@@ -873,7 +873,7 @@ pub async fn run_decisions_with(
     // K4-54 (a): Kontoablehnung je Anbieter als Meldung (nennt den Anbieter, nicht den Schlüssel).
     for (provider, rejection) in tools.adapters.rejections() {
         let notice = RunNotice::ProviderRejected {
-            provider: provider.to_string(),
+            provider,
             http_status: rejection.http_status,
         };
         super::note(notice.diagnostic_de());

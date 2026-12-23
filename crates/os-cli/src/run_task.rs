@@ -382,6 +382,11 @@ fn to_run_args(task: &Task, paths: &AppPaths, exports: &ExportPlan, export_dir: 
     );
     args.save_crawl = task.output.save_crawl;
     args.segment = task.output.segment.clone();
+    // CLOUD-015: Die Einwilligung der Aufgabe folgt am Plan, weil sie an Konto und Inhaltsliste gebunden ist.
+    if let Some(evnxt) = &task.output.evnxt {
+        args.send_evnxt = Some(evnxt.website.clone());
+        args.accept_publish_warning = evnxt.accept_publish_warning;
+    }
     let base = exports
         .dir
         .as_deref()
@@ -638,6 +643,9 @@ pub async fn run_in(
     plan.api_secrets = Some(os_integrations::crawl_glue::SecretSnapshot(
         ctx.secrets.clone(),
     ));
+    if let Some(request) = &mut plan.evnxt {
+        request.task_consent = task.output.evnxt.as_ref().and_then(|e| e.consent.clone());
+    }
     if let Some(profile) = task
         .crawl
         .auth_profile
@@ -712,8 +720,17 @@ pub async fn run_in(
     let _ = watcher.await;
     let timeout_hit = timed_out.load(Ordering::SeqCst) && outcome.exit == Exit::Interrupted;
 
-    // Höchstlaufzeit erreicht (OUT-171 [P2]): Exporte des bisherigen Stands, Ergebnis mit Warnungen.
-    if timeout_hit {
+    // Höchstlaufzeit während des Sendens: Crawl und Exporte sind fertig, nur das Senden steht aus (CLOUD-015).
+    if let (true, Some(run)) = (timeout_hit, &outcome.evnxt) {
+        if let Some(id) = outcome.crawl_id.as_deref().and_then(|id| id.parse().ok()) {
+            crate::evnxt::keep_pending(&ctx.paths, &id, run);
+        }
+        rep.warn(format!(
+            "max runtime of {} min reached – sending to evnxt was stopped and is pending",
+            task.execution.timeout_min.unwrap_or(0)
+        ));
+    } else if timeout_hit {
+        // Höchstlaufzeit erreicht (OUT-171 [P2]): Exporte des bisherigen Stands, Ergebnis mit Warnungen.
         if let (Some(path), true) = (outcome.crawl_path.clone(), plan_exports_for_timeout.0) {
             let mut again = plan_exports_for_timeout.1.clone();
             again.crawl = None;
@@ -724,6 +741,8 @@ pub async fn run_in(
             again.overwrite = true;
             again.config = None;
             again.set.clear();
+            again.send_evnxt = None;
+            again.accept_publish_warning = false;
             if let Ok(second) = plan::build_for_task(&again, ctx.paths.clone(), &rep, exports.batch)
             {
                 let crawled = outcome.crawled;
@@ -740,11 +759,15 @@ pub async fn run_in(
             "max runtime of {} min reached – exports reflect the crawl state so far",
             task.execution.timeout_min.unwrap_or(0)
         ));
+        if task.output.evnxt.is_some() {
+            rep.warn("not sent to evnxt: the crawl is not finished");
+        }
     }
 
     live.update(|r| {
         r.crawl_id = outcome.crawl_id.clone();
         r.urls_crawled = outcome.crawled;
+        r.evnxt = outcome.evnxt.clone();
     });
 
     let crawled_ok = matches!(outcome.exit, Exit::Ok | Exit::ExportFailed) || timeout_hit;

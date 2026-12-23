@@ -2328,6 +2328,8 @@ Grundsätze:
   11. **Vorrangregeln** treffen immer auf die ganze Adresse; `scope.regex_partial_match` gilt für sie nicht.
   12. **Erst als Ressource, dann als Link gefunden:** Der Platz wird belegt, sobald die URL als Seite eingereiht wird.
   13. **Mehrere Zählparameter:** `counter_name` nennt den ersten in der Reihenfolge der URL.
+  14. **robots.txt (Nachtrag 23.12.2026):** Ist die robots.txt des Hosts bei der Aufnahme schon bekannt und sperrt sie die URL, belegt die URL keinen Platz und wird weder vom Deckel noch vom Fallenwächter abgewiesen; sie bekommt wie sonst „Blocked by Robots.txt“ und zählt in `blocked_robots`. Ist die robots.txt noch nicht bekannt, belegt die URL einen Platz. Im Modus „robots.txt ignorieren“ ändert sich nichts. Grund: Sonst meldete das Manifest eine Einschränkung, obwohl nur fehlt, was die Website ohnehin sperrt.
+    - [ ] Startseite mit 500 Links auf `/suche?q=<n>`, `Disallow: /suche`, Deckel 50 → 500 Zeilen „Blocked by Robots.txt“, `blocked_robots` = 500, `discarded_pattern_cap` = 0, `restricted` = 0. Dasselbe nach Pause und Fortsetzen.
 
 ### CRAWL-153 Fallenwächter
 - **Priorität:** P1

@@ -14,6 +14,7 @@ import type { ExportPreset } from "../../ipc/gen/ExportPreset";
 import { Checkbox, Dialog, DialogFooter, Tabs, TextField } from "../../ui/primitives";
 import { MultiOptions } from "../export/MultiOptions";
 import { defaultSitemapOptions } from "../export/sitemap";
+import { TaskSection } from "../evnxt";
 import { CustomSummary } from "./CustomSummary";
 import { taskError } from "./model";
 
@@ -116,7 +117,9 @@ export function TaskEditor({ initial, onClose, onSaved }: { initial: TaskDef; on
     </> },
     { id: "tables", label: t("tasks-tables"), content: <MultiOptions value={{ ...output, format: output.format === "xlsx" ? "xlsx" : "csv", allColumns: false, preserveUploadOrder: false, sitemap: defaultSitemapOptions() }}
       onChange={next => setOutput({ ...output, items: next.items, singleWorkbook: next.singleWorkbook, skipEmpty: next.skipEmpty })} onReady={ignoreCatalogReadiness} onError={reportError} /> },
-    { id: "files", label: t("tasks-local-files"), content: <>{["pages", "images"].map(name => <Checkbox key={name} isSelected={task.exports.some(e => e.kind === "sitemap" && e.name === name)} onChange={checked => patch({ exports: checked ? [...task.exports, { kind: "sitemap", name, format: "csv", dir: output.dir || null }] : task.exports.filter(e => !(e.kind === "sitemap" && e.name === name)) })}>{t(`tasks-sitemap-${name}`)}</Checkbox>)}</> },
+    { id: "files", label: t("tasks-local-files"), content: <>{["pages", "images"].map(name => <Checkbox key={name} isSelected={task.exports.some(e => e.kind === "sitemap" && e.name === name)} onChange={checked => patch({ exports: checked ? [...task.exports, { kind: "sitemap", name, format: "csv", dir: output.dir || null }] : task.exports.filter(e => !(e.kind === "sitemap" && e.name === name)) })}>{t(`tasks-sitemap-${name}`)}</Checkbox>)}
+      {/* OUT-160, CLOUD-015: only with a connected evnxt account; otherwise the field passes through unchanged. */}
+      <TaskSection value={task.evnxt ?? null} startUrl={task.crawl.source.kind === "spider" ? task.crawl.source.url : null} onChange={evnxt => patch({ evnxt })} /></> },
     { id: "looker", label: "Looker Studio", content: <CustomSummary value={task.customSummary ?? null} onChange={customSummary => patch({ customSummary })} /> },
     { id: "presets", label: t("tasks-presets"), content: <label className="os-field">{t("tasks-preset")}<select value={task.exportPreset ?? ""} onChange={e => {
       const preset = presets.find(p => p.name === e.target.value);

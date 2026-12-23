@@ -28,3 +28,13 @@ ai-estimate-cancel = Abbrechen
 ## Bilder (AI-012, AI-026)
 ai-estimate-images = Bilder werden neu geladen: { $images } von { $hosts } Hosts, etwa { $size } MB
 ai-estimate-images-rough = Bild-Tokens grob geschätzt
+
+## Requests ohne bekannten Preis (AI-013, Nachtrag 22.12.2026)
+ai-cost-unknown-suffix = + unbekannt
+ai-cost-plus-unknown = { $amount } + unbekannt
+ai-estimate-requests = { $count ->
+    [one] 1 Request
+   *[other] { $count } Requests
+}
+ai-estimate-no-limit = Das Budget begrenzt diese Aufgabe nicht
+ai-estimate-unpriced = Mindestens eine Aufgabe läuft ohne bekannten Preis. Es gilt nur die Obergrenze der Requests je Lauf aus den Einstellungen des Endpunkts. Ohne „Starten“ wird kein KI-Request gesendet.

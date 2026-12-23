@@ -134,6 +134,7 @@ async fn local_only_and_policy() {
     env.policy = RoutingPolicy {
         local_only: true,
         decisions_forbidden: false,
+        eu_only: false,
     };
     let q = question("page-type");
     assert_eq!(
@@ -185,6 +186,7 @@ async fn local_only_and_policy() {
     env.policy = RoutingPolicy {
         local_only: false,
         decisions_forbidden: true,
+        eu_only: false,
     };
     assert_eq!(
         route(&q, &RoutingSetting::Automatic, &env.routing())

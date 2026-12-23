@@ -24,6 +24,9 @@ pub enum SendError {
     /// Dieser Crawl wird gerade gesendet, hier oder in einem anderen Prozess.
     #[error("Der Crawl wird bereits gesendet")]
     AlreadySending,
+    /// Eine andere Übertragung desselben Kontos wurde innerhalb von `max_halt` nicht fertig.
+    #[error("Für dieses evnxt-Konto läuft noch eine andere Übertragung")]
+    AccountBusy,
     /// Es gibt nichts fortzusetzen.
     #[error("Kein angefangener Upload vorhanden")]
     NothingToResume,
@@ -126,6 +129,7 @@ impl SendError {
             Self::ConsentMissing => "consent_missing",
             Self::ConfirmationMissing(_) => "confirmation_missing",
             Self::AlreadySending => "already_sending",
+            Self::AccountBusy => "account_busy",
             Self::NothingToResume => "nothing_to_resume",
             Self::OtherAccount => "other_account",
             Self::ScopeMissing => "insufficient_scope",

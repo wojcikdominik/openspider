@@ -58,7 +58,7 @@ fn everything_is_off_by_default() {
     assert_eq!(t.signals, TrapGuardSignal::ALL);
     assert_eq!(
         (t.evidence_pages, t.max_path_segments, t.param_sets),
-        (3, 10, 10)
+        (3, 10, 30)
     );
     assert_eq!((t.param_extra_urls, t.content_min_pages), (50, 20));
     assert_eq!((t.content_share, t.level_share), (80, 80));

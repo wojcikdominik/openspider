@@ -378,6 +378,25 @@ pub struct RunArgs {
     #[arg(long, help_heading = "OS-Erweiterungen")]
     pub strict: bool,
 
+    // CLOUD-015
+    /// [OS-Erweiterung] Sendet den Crawl nach dem Ende an diese Website in evnxt (ID oder Domain); mit `--load-crawl`
+    /// einen gespeicherten Crawl. Ein neuer Crawl speichert dafür Quelltext und Antwort-Header. Schlüssel:
+    /// OPENSPIDER_EVNXT_KEY oder der Schlüsselbund.
+    #[arg(long, value_name = "WEBSITE", help_heading = "OS-Erweiterungen")]
+    pub send_evnxt: Option<String>,
+
+    // CLOUD-015
+    /// [OS-Erweiterung] Willigt für diesen Aufruf ein, dass `--send-evnxt` Seitendaten, Links, Quelltext, ausgewählte
+    /// Antwort-Header und Teile der Konfiguration an evnxt überträgt (sonst gilt die Einwilligung aus der App).
+    #[arg(long, help_heading = "OS-Erweiterungen")]
+    pub evnxt_consent: bool,
+
+    // CLOUD-015
+    /// [OS-Erweiterung] Sendet mit `--send-evnxt` auch einen Crawl, der mit Anmeldung lief, dessen Start-URL eine private
+    /// Adresse hat oder in dessen Quelltext ein Cookie-Wert der Website oder der Wert eines eigenen Request-Headers steht.
+    #[arg(long, help_heading = "OS-Erweiterungen")]
+    pub accept_publish_warning: bool,
+
     // OUT-275
     /// [OS-Erweiterung] Zielschutz: `block` lehnt jedes Crawl-Ziel ab, das auf Loopback, ein privates Netz oder
     /// eine andere gesperrte Adresse auflöst (Status „Blocked (private target)“, keine Verbindung); Standard
@@ -609,6 +628,9 @@ mod tests {
             "--unregister-tasks",
             "--private-targets",
             "--allow-private-host",
+            "--send-evnxt",
+            "--evnxt-consent",
+            "--accept-publish-warning",
         ] {
             assert!(names.contains(&flag.to_string()), "{flag} fehlt");
         }

@@ -81,6 +81,9 @@ function TotalsCell({ totals }: { totals: Totals }) {
 /** M4-U03 (K4-59 (a), AI-010): Zeile mit Tabellenpreis, dessen `verified_at` älter als 120 Tage ist (Feld des Kerns). */
 const priceStale = (r: EstimateRow): boolean => (r as EstimateRow & { priceStale?: boolean }).priceStale === true;
 
+/** Läuft ohne bekannten Preis (AI-013, Nachtrag 22.12.2026): ausführbar, aber ohne Betrag. */
+const unpriced = (r: EstimateRow): boolean => r.executable && r.expectedMicroUsd === null;
+
 function AiSection({ section }: SectionProps) {
   const t = useT();
   const fmt = useFormat();
@@ -106,7 +109,11 @@ function AiSection({ section }: SectionProps) {
             <td>{fmt.integer(r.cached)}</td>
             <td>{fmt.integer(r.estInputTokens)}</td>
             <td>{fmt.integer(r.estOutputTokens)}</td>
-            <td><Money micro={r.lowMicroUsd} /> / <Money micro={r.expectedMicroUsd} /> / <Money micro={r.highMicroUsd} /></td>
+            <td>
+              {unpriced(r)
+                ? <span data-ai-estimate-unknown>{t("ai-acc-price-unknown")} · {t("ai-estimate-requests", { count: r.requests ?? 0 })} · {t("ai-estimate-no-limit")}</span>
+                : <><Money micro={r.lowMicroUsd} /> / <Money micro={r.expectedMicroUsd} /> / <Money micro={r.highMicroUsd} /></>}
+            </td>
             <td><Money micro={r.batchSavingsMicroUsd} /></td>
             <td data-col="Executable">{r.executable ? t("ai-estimate-yes") : t("ai-estimate-no", { reason: r.reason })}</td>
           </tr>
@@ -115,7 +122,7 @@ function AiSection({ section }: SectionProps) {
       <tfoot>
         <tr>
           <th scope="row" colSpan={7}>{t("ai-estimate-section-sum")}</th>
-          <td><TotalsCell totals={section.totals} /></td>
+          <td><TotalsCell totals={section.totals} />{rows.some(unpriced) && ` ${t("ai-cost-unknown-suffix")}`}</td>
           <td colSpan={2} />
         </tr>
       </tfoot>
@@ -152,7 +159,7 @@ export function EstimateBody({ view }: { view: CostEstimateView }) {
       )}
       <dl className="os-ai-estimate-summary">
         <dt>{t("ai-estimate-total")}</dt>
-        <dd data-ai-estimate-total><TotalsCell totals={view.totals} /> USD</dd>
+        <dd data-ai-estimate-total><TotalsCell totals={view.totals} /> USD{view.priceUnknown && ` ${t("ai-cost-unknown-suffix")}`}</dd>
         <dt>{t("ai-estimate-budget")}</dt>
         <dd data-ai-estimate-budget>{b.budgetMicroUsd === null ? t("ai-estimate-unlimited") : `${usd(b.budgetMicroUsd, fmt.lang)} USD`}</dd>
         <dt>{t("ai-estimate-consumed")}</dt>
@@ -160,7 +167,8 @@ export function EstimateBody({ view }: { view: CostEstimateView }) {
         <dt>{t("ai-estimate-remaining")}</dt>
         <dd data-ai-estimate-remaining>{b.remainingMicroUsd === null ? t("ai-estimate-unlimited") : `${usd(b.remainingMicroUsd, fmt.lang)} USD`}</dd>
       </dl>
-      {view.confirmationRequired && (
+      {view.priceUnknown && <p className="os-hint os-ai-warning" role="note" data-ai-estimate-unpriced>{t("ai-estimate-unpriced")}</p>}
+      {view.confirmationRequired && !view.priceUnknown && (
         <p className="os-hint" data-ai-estimate-confirm>{t("ai-estimate-confirm-hint", { threshold: usd(view.thresholdMicroUsd, fmt.lang) })}</p>
       )}
       {b.halted && <p className="os-hint" data-ai-estimate-halted>{t("ai-estimate-halted")}</p>}
