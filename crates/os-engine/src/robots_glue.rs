@@ -266,6 +266,9 @@ pub(crate) async fn record_robots<F: Fetch>(
             });
             let mut page = plain_page(id, &result, cfg);
             page.headers = header_rows(&result, cfg);
+            batch
+                .ext
+                .extend(crate::worker::content_length_fact(id, &result, cfg));
             batch.pages.push(page);
         }
         batch.robots.push(write);
