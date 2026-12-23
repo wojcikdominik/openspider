@@ -6,7 +6,7 @@ import type { TaskDef } from "../../ipc/gen/TaskDef";
 import { MockCore } from "../../ipc/transport/mock";
 import { TaskEditor } from "../tasks/TaskEditor";
 import { TaskHistory } from "../tasks/TasksHost";
-import { newTask } from "../tasks/model";
+import { duplicateTask, newTask } from "../tasks/model";
 import { CONNECTED, CONSENT, DISCONNECTED, installEvnxt, SITES, type EvnxtFixture } from "./fixtures/core";
 import { bestWebsite, matchesDomain } from "./model";
 import { reloadEvnxt, resetEvnxt } from "./store";
@@ -89,8 +89,38 @@ it("Listenmodus, unpassende und unbekannte Website", async () => {
   cleanup();
   await edit({ ...base, crawl: { ...base.crawl, source: { kind: "spider", url: "https://notexample.org/" } }, evnxt: { website: "example.org", acceptPublishWarning: false } }, { status: { ...CONNECTED, websites: null } });
   await waitFor(() => expect(fx.calls("evnxt.refresh")).toHaveLength(1));
-  expect(await screen.findByText(/The start URL does not match example\.org/)).toBeVisible();
+  expect(await screen.findByText(/The start URL does not match example\.org\. The task will not start like this/)).toBeVisible();
   expect(within(screen.getByTestId("evnxt-task")).getByRole("combobox")).toHaveValue("35");
+});
+
+// spec: CLOUD-015
+it("eigene Einwilligung der Aufgabe: sichtbar, kein falscher Hinweis auf fehlende Zustimmung; Aus- und Einschalten lässt sie stehen", async () => {
+  const own = { accountId: CONSENT.accountId!, contentVersion: CONSENT.contentVersion };
+  await edit({ ...base, evnxt: { website: "35", acceptPublishWarning: false, consent: own } }, { consent: { ...CONSENT, granted: false } });
+  expect(await screen.findByTestId("evnxt-task-own-consent")).toHaveTextContent("This task has its own consent for the account Muster GmbH.");
+  expect(screen.queryByText(/Without your consent the task does not start/)).toBeNull();
+  const toggle = screen.getByRole("checkbox", { name: "Send finished crawls of this task to evnxt" });
+  fireEvent.click(toggle);
+  expect(screen.queryByTestId("evnxt-task-own-consent")).toBeNull();
+  fireEvent.click(toggle);
+  expect(screen.getByTestId("evnxt-task-own-consent")).toBeVisible();
+});
+
+// spec: CLOUD-015
+// spec: CLOUD-017
+it.each([["anderes Konto", { accountId: "99", contentVersion: CONSENT.contentVersion }], ["ältere Liste", { accountId: CONSENT.accountId!, contentVersion: CONSENT.contentVersion - 1 }]])(
+  "eigene Einwilligung für %s zählt nicht: Grund und Hinweis auf fehlende Zustimmung", async (_, consent) => {
+    await edit({ ...base, evnxt: { website: "35", acceptPublishWarning: false, consent } }, { consent: { ...CONSENT, granted: false } });
+    expect(await screen.findByTestId("evnxt-task-own-consent")).toHaveTextContent("does not apply to the account Muster GmbH");
+    expect(screen.getByText(/Without your consent the task does not start/)).toBeVisible();
+  });
+
+// spec: CLOUD-015
+it("eine duplizierte Aufgabe übernimmt die eigene Einwilligung nicht", () => {
+  const copy = duplicateTask({ ...base, evnxt: { website: "35", acceptPublishWarning: true, consent: { accountId: "7", contentVersion: 2 } } }, "Kopie");
+  expect(copy).toMatchObject({ id: null, name: "Kopie", evnxt: { website: "35", acceptPublishWarning: true } });
+  expect(copy.evnxt).not.toHaveProperty("consent");
+  expect(duplicateTask(base, "Kopie").evnxt).toBeUndefined();
 });
 
 // spec: CLOUD-010

@@ -24,9 +24,9 @@ use serde_json::Value;
 use crate::dto::{
     ApiKind, CmdError, ErrorCode, ExportFormatDto, ExportMultiArgs, ExportSel, FileResult, IdArgs,
     OpHandle, PathArgs, PlannerBackend, PlannerFile, PlannerPreview, ScheduleDef, TaskArgs,
-    TaskCrawl, TaskDef, TaskEvnxt, TaskEvnxtRun, TaskEvnxtState, TaskExecution, TaskExport,
-    TaskExportKind, TaskInfo, TaskNotify, TaskOverlap, TaskRegisterArgs, TaskRunRow, TaskRunState,
-    TaskSource, TasksExportArgs, TasksHistoryArgs, ValidationIssue,
+    TaskCrawl, TaskDef, TaskEvnxt, TaskEvnxtConsent, TaskEvnxtRun, TaskEvnxtState, TaskExecution,
+    TaskExport, TaskExportKind, TaskInfo, TaskNotify, TaskOverlap, TaskRegisterArgs, TaskRunRow,
+    TaskRunState, TaskSource, TasksExportArgs, TasksHistoryArgs, ValidationIssue,
 };
 use crate::registry::{CmdResult, CommandMeta, Handler, Registry};
 use crate::runtime::error::{parse_args, to_json};
@@ -412,11 +412,16 @@ fn to_def(task: &Task) -> TaskDef {
         evnxt: task.output.evnxt.as_ref().map(|e| TaskEvnxt {
             website: e.website.clone(),
             accept_publish_warning: e.accept_publish_warning,
+            consent: e.consent.as_ref().map(|c| TaskEvnxtConsent {
+                account_id: c.account_id.clone(),
+                content_version: c.content_version,
+            }),
         }),
     }
 }
 
-/// Senden an evnxt laut Dialog. Die Einwilligung der Aufgabe selbst (Rechner ohne App) führt der Dialog nicht; sie bleibt.
+/// Senden an evnxt laut Dialog. Die Einwilligung der Aufgabe selbst (Rechner ohne App) zeigt der Dialog nur an: Es bleibt die der
+/// gespeicherten Aufgabe, damit keine Anfrage eine erteilen kann.
 fn evnxt_from_dto(dto: Option<&TaskEvnxt>, existing: Option<&Task>) -> Option<m::EvnxtSend> {
     dto.map(|e| m::EvnxtSend {
         website: e.website.trim().to_string(),
@@ -1510,6 +1515,38 @@ mod evnxt_tests {
         assert_eq!(saved.consent.unwrap().account_id, "17");
         def.evnxt = None;
         assert_eq!(from_def(&def, Some(&task)).unwrap().output.evnxt, None);
+    }
+
+    // spec: CLOUD-015
+    // spec: CLOUD-017
+    #[test]
+    fn the_own_consent_of_a_task_is_shown_but_no_request_can_grant_or_change_it() {
+        let mut def: TaskDef = serde_json::from_str(include_str!(
+            "../../../../apps/desktop/src/ipc/__fixtures__/TaskDef.json"
+        ))
+        .unwrap();
+        def.evnxt = Some(TaskEvnxt {
+            website: "35".into(),
+            accept_publish_warning: false,
+            consent: Some(TaskEvnxtConsent {
+                account_id: "17".into(),
+                content_version: 1,
+            }),
+        });
+        let mut task = from_def(&def, None).unwrap();
+        assert_eq!(task.output.evnxt.as_ref().unwrap().consent, None);
+        let stored = m::EvnxtConsent {
+            account_id: "18".into(),
+            content_version: 1,
+        };
+        task.output.evnxt.as_mut().unwrap().consent = Some(stored.clone());
+        let saved = from_def(&def, Some(&task)).unwrap().output.evnxt.unwrap();
+        assert_eq!(saved.consent, Some(stored));
+        let shown = serde_json::to_value(to_def(&task).evnxt).unwrap();
+        assert_eq!(
+            shown["consent"],
+            serde_json::json!({"accountId": "18", "contentVersion": 1})
+        );
     }
 
     // spec: CLOUD-015

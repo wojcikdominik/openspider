@@ -1,8 +1,8 @@
 -- OpenSpider Crawl-Datei, Schema v12: Bündelpaket für Release 1.2 (docs/plan/M4.md 4.7.1, M4-R0a). Tabellen und Spalten für
 -- DataForSEO (09 Anhang A), Social-Tab (03 TECH-320 … 323), Bild-title (02 ONPAGE-182) und KI (08 AI-013, AI-020, AI-073;
 -- 04 INTEG-181, INTEG-183). Bis das jeweilige Paket sie füllt, bleiben die Tabellen leer und die Spalten NULL bzw. 0.
--- Bestehende Migrationen werden nie geändert; user_version setzt der Migrationsrahmen (schema.rs). Keine `q_`-Sicht ändert
--- sich, `read_api_version` bleibt 1. Kommentare stehen vor `CREATE TABLE`, damit sie nicht in sqlite_master landen
+-- Bestehende Migrationen werden nie geändert; user_version setzt der Migrationsrahmen (schema.rs). Von den
+-- `q_`-Sichten ändert sich nur `q_urls` (Größe, Teil 5), ohne neue Spalte; `read_api_version` bleibt 1. Kommentare stehen vor `CREATE TABLE`, damit sie nicht in sqlite_master landen
 -- (Schema-Ausgabe des MCP, E23).
 
 -- (1) DataForSEO (09 Anhang A). environment: 'live' | 'sandbox' (D4S-003); Beträge in Mikro-USD (D4S-014).
@@ -142,3 +142,58 @@ CREATE TABLE semantic_pairs (
   rank INTEGER NOT NULL CHECK(rank >= 1),
   PRIMARY KEY (prompt_id, url_id, other_id)
 ) WITHOUT ROWID;
+
+-- (5) q_urls.size_bytes (02 ONPAGE-012): derselbe Ausdruck wie `Size (bytes)` in os-analyze (tabs/internal.rs). Andere
+-- Ressourcen als HTML und Bilder zeigen den Wert von `Content-Length`: aus dem gespeicherten Header, sonst aus dem Zusatzfakt
+-- `http.content_length`. Ältere Dateien ohne beides: übertragene Bytes, bei abgeschnittener Antwort die gespeicherte Größe.
+-- 0 nur, wenn bekannt ist, dass der Header fehlte; ganz zuletzt gilt das auch für eine bereinigte Kopie (12 CLOUD-011), in
+-- der die Angaben fremder Hosts fehlen, der Crawl die Header aber gespeichert hat. Sonst unverändert gegenüber Schema 7.
+DROP VIEW q_urls;
+CREATE VIEW q_urls AS
+SELECT
+  u.id AS url_id,
+  u.address AS address,
+  u.is_internal AS is_internal,
+  CASE WHEN u.state = 'done' THEN 1 ELSE 0 END AS crawled,
+  u.content_type AS content_type,
+  u.status_code AS status_code,
+  u.status AS status,
+  u.indexability AS indexability,
+  u.indexability_status AS indexability_status,
+  CASE WHEN u.content_class IN ('HTML', 'PDF') AND u.status_code BETWEEN 200 AND 299 THEN u.title_1 END AS title_1,
+  CASE WHEN u.content_class = 'HTML' AND u.status_code BETWEEN 200 AND 299 THEN u.meta_desc_1 END AS meta_description_1,
+  CASE WHEN u.content_class = 'HTML' AND u.status_code BETWEEN 200 AND 299 THEN u.h1_1 END AS h1_1,
+  CASE WHEN u.content_class = 'HTML' AND u.status_code BETWEEN 200 AND 299 THEN u.h2_1 END AS h2_1,
+  (SELECT COALESCE(k.resolved, k.raw) FROM canonicals k
+    WHERE k.url_id = u.id AND k.source = 'html' ORDER BY k.position LIMIT 1) AS canonical_link_element_1,
+  CASE WHEN (u.content_class = 'HTML' OR (u.is_internal = 1 AND u.content_class = 'PDF')) AND u.status_code BETWEEN 200 AND 299 THEN u.word_count END AS word_count,
+  CASE WHEN u.size_bytes IS NULL OR u.content_class IN ('HTML', 'Images') THEN u.size_bytes
+       ELSE COALESCE((SELECT CAST(h.value AS INTEGER) FROM http_headers h
+                       WHERE h.url_id = u.id AND h.direction = 'response' AND lower(h.name) = 'content-length'
+                       LIMIT 1),
+                     (SELECT e.v_int FROM url_ext_data e WHERE e.url_id = u.id
+                         AND e.key_id = (SELECT id FROM ext_keys WHERE key = 'http.content_length')),
+                     (SELECT 0 FROM http_headers h WHERE h.url_id = u.id AND h.direction = 'response' LIMIT 1),
+                     (SELECT u.size_bytes FROM url_ext_data e WHERE e.url_id = u.id AND e.v_int = 1
+                         AND e.key_id = (SELECT id FROM ext_keys WHERE key = 'crawl.truncated')),
+                     u.transferred_bytes,
+                     (SELECT 0 FROM crawl_meta WHERE key = 'response_headers_stored' AND value = '1')) END AS size_bytes,
+  u.transferred_bytes AS transferred_bytes,
+  u.response_time_ms / 1000.0 AS response_time,
+  u.crawl_depth AS crawl_depth,
+  u.folder_depth AS folder_depth,
+  c.inlinks AS inlinks,
+  c.unique_inlinks AS unique_inlinks,
+  c.outlinks AS outlinks,
+  c.unique_outlinks AS unique_outlinks,
+  c.external_outlinks AS external_outlinks,
+  COALESCE((SELECT t.address FROM urls t WHERE t.url = u.redirect_url), u.redirect_url) AS redirect_url,
+  CASE u.redirect_type WHEN 'http' THEN 'HTTP Redirect' WHEN 'hsts_policy' THEN 'HSTS Policy'
+       WHEN 'javascript' THEN 'JavaScript Redirect' WHEN 'meta_refresh' THEN 'Meta Refresh Redirect'
+       WHEN 'http_refresh' THEN 'HTTP Refresh Redirect' ELSE NULL END AS redirect_type,
+  CASE WHEN u.http_version LIKE 'HTTP/%' THEN substr(u.http_version, 6) ELSE u.http_version END AS http_version,
+  u.hash_md5 AS hash,
+  strftime('%Y-%m-%dT%H:%M:%S+00:00', u.last_modified) AS last_modified,
+  strftime('%Y-%m-%dT%H:%M:%S+00:00', u.crawl_timestamp) AS crawl_timestamp
+FROM urls u LEFT JOIN url_counters c ON c.url_id = u.id
+WHERE u.in_tables = 1;

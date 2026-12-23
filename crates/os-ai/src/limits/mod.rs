@@ -131,6 +131,8 @@ pub struct AttemptFailure {
     /// Anbieter-Request-ID der Fehlerantwort (AI-001, Nachtrag 24.11.2026, Q00-N2; Supportfälle); `None` ohne Antwort
     /// oder wenn der Anbieter keine meldet (M4-K09, Befund B1).
     pub provider_request_id: Option<String>,
+    /// Der Adapter hielt den Versuch wegen einer bestehenden Sperre zurück ([`AttemptFailure::unsent`]).
+    unsent: bool,
 }
 
 impl AttemptFailure {
@@ -146,6 +148,7 @@ impl AttemptFailure {
             retry_after: None,
             retry_at: None,
             provider_request_id: None,
+            unsent: false,
         }
     }
 
@@ -174,6 +177,12 @@ impl AttemptFailure {
         self
     }
 
+    /// Es ging kein Request hinaus: Der Versuch zählt nirgends (INTEG-161 (16)).
+    pub fn unsent(mut self) -> Self {
+        self.unsent = true;
+        self
+    }
+
     /// Setzt `Retry-After`.
     pub fn with_retry_after(mut self, retry_after: Duration) -> Self {
         self.retry_after = Some(retry_after);
@@ -194,6 +203,17 @@ impl AttemptFailure {
             }
             _ => false,
         }
+    }
+
+    /// Ob der Versuch vor dem Senden endete: gemeldete Sperre, Obergrenze ohne Preis, Richtlinie, fehlender Schlüssel.
+    fn is_unsent(&self) -> bool {
+        self.unsent
+            || matches!(
+                self.error,
+                ProviderError::BudgetExceeded
+                    | ProviderError::Policy
+                    | ProviderError::MissingApiKey
+            )
     }
 
     fn status_code(&self) -> Option<u16> {
@@ -226,6 +246,7 @@ impl From<ProviderError> for AttemptFailure {
             retry_after,
             retry_at: None,
             provider_request_id: None,
+            unsent: false,
         }
     }
 }
@@ -971,6 +992,10 @@ impl Limiter {
                 self.sleep_unless_halted(delay).await;
                 last = Some(failure);
                 continue;
+            }
+            if failure.is_unsent() {
+                number -= 1;
+                starts.pop();
             }
             self.record_final(&spec.provider, BreakerEffect::of(&failure.error));
             let final_error = final_error(failure);

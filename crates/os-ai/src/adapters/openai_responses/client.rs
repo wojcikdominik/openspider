@@ -199,6 +199,10 @@ impl OpenAiHttp {
     pub(crate) fn redact(&self, text: &str) -> String {
         crate::keys::redact_key(text, self.config.api_key.expose())
     }
+    /// Inhalt einer Antwort ohne den Schlüssel ([`crate::keys::redact_content`]).
+    pub(crate) fn redact_content(&self, text: &str) -> String {
+        crate::keys::redact_content(text, self.config.api_key.expose())
+    }
     /// KEY-N3: Modell-IDs ohne Einträge, deren ID den Schlüssel des Kontos enthält ([`crate::adapters::shared::screen_models`]).
     pub(crate) fn screen_model_ids<'a>(&self, ids: Vec<&'a str>) -> Vec<&'a str> {
         crate::adapters::shared::screen_models(
@@ -476,18 +480,8 @@ impl RequestMeta {
             ),
             _ => (exec.http_status(), None, None, false),
         };
-        // Eigener Endpunkt (INTEG-161, AI-013): Obergrenze ohne Preis bzw. Richtlinie hielt den letzten Versuch zurück; nur
-        // frühere Versuche gingen hinaus.
-        let held_back = matches!(
-            &exec.result,
-            Err(e) if matches!(e.error, ProviderError::BudgetExceeded | ProviderError::Policy)
-        );
         Self {
-            attempts: match (sent, held_back) {
-                (false, _) => 0,
-                (true, true) => exec.attempts.saturating_sub(1),
-                (true, false) => exec.attempts,
-            },
+            attempts: if sent { exec.attempts } else { 0 },
             retries: exec.retries(),
             http_status,
             error_code: exec.error_code().map(str::to_string),

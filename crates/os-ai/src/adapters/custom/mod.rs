@@ -117,6 +117,24 @@ fn request_id(body: &Value, headers: &HeaderMap) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Ob die Embedding-Antwort jeden `index` von 0 bis `count` − 1 genau einmal nennt (INTEG-161 (16)). Sonst wäre ein Vektor
+/// womöglich dem falschen Text zugeordnet.
+pub(crate) fn indexed(body: &Value, count: usize) -> bool {
+    let Some(data) = body.get("data").and_then(Value::as_array) else {
+        return false;
+    };
+    let mut seen = vec![false; count];
+    data.len() == count
+        && data.iter().all(|entry| {
+            entry
+                .get("index")
+                .and_then(Value::as_u64)
+                .and_then(|i| usize::try_from(i).ok())
+                .and_then(|i| seen.get_mut(i))
+                .is_some_and(|slot| !std::mem::replace(slot, true))
+        })
+}
+
 /// Antwort eines Requests vor der Auswertung.
 pub(crate) struct Reply {
     pub(crate) status: reqwest::StatusCode,
@@ -262,7 +280,7 @@ impl CustomAdapter {
         counted: Option<&str>,
     ) -> Result<Reply, AttemptFailure> {
         if let Some(blocked) = self.latch.blocked_failure() {
-            return Err(blocked);
+            return Err(blocked.unsent());
         }
         let headers = self.request_headers()?;
         self.config.guard.check(&url).await?;
@@ -320,7 +338,7 @@ impl CustomAdapter {
             self.latch.trip(QuotaStop {
                 http_status: code,
                 error_code: Some(quota.into()),
-                message: self.redact(&message_of(body, reply.status)),
+                message: self.redact_secrets(&message_of(body, reply.status)),
             });
             quota_failure(code, Some(quota.into()))
         } else if code == 429 {
@@ -339,7 +357,7 @@ impl CustomAdapter {
         failure.with_request_id(request_id(body, &reply.headers))
     }
 
-    fn redact(&self, text: &str) -> String {
+    fn redact_secrets(&self, text: &str) -> String {
         self.config
             .secrets
             .values()
@@ -525,7 +543,7 @@ impl CustomAdapter {
             usage = usage_from_json(body.get("usage"));
         }
         let size = vectors.first().map_or(0, Vec::len);
-        if vectors.len() != texts.len() || size == 0 || vectors.iter().any(|v| v.len() != size) {
+        if !indexed(body, texts.len()) || size == 0 || vectors.iter().any(|v| v.len() != size) {
             return Err(invalid());
         }
         let known = *self
@@ -540,7 +558,7 @@ impl CustomAdapter {
         Ok(EmbeddingBatchReply {
             vectors,
             usage,
-            provider_request_id: request_id(body, &reply.headers).map(|t| self.redact(&t)),
+            provider_request_id: request_id(body, &reply.headers).map(|t| self.redact_secrets(&t)),
             http_status: reply.status.as_u16(),
             duration_ms: reply.duration_ms,
         })
@@ -578,6 +596,10 @@ impl AiProvider for CustomAdapter {
 
     fn rejection(&self) -> Option<Rejection> {
         self.latch.rejection()
+    }
+
+    fn redact(&self, text: &str) -> String {
+        self.redact_secrets(text)
     }
 
     fn origin(&self) -> Option<String> {
@@ -632,13 +654,6 @@ impl EmbeddingProvider for CustomEmbeddings<'_> {
     /// Falsche Anzahl und wechselnde Dimension gelten für den ganzen Request (INTEG-161 (14)).
     fn retry_individually(&self, error: &FinalError) -> bool {
         matches!(&error.error, ProviderError::Http { status, .. } if matches!(status, 400 | 413 | 422))
-    }
-
-    fn was_sent(&self, error: &FinalError) -> bool {
-        !matches!(
-            error.error,
-            ProviderError::BudgetExceeded | ProviderError::Policy | ProviderError::MissingApiKey
-        )
     }
 
     fn rates(&self) -> Option<crate::cost::Rates> {
