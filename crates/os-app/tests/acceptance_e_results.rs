@@ -228,31 +228,6 @@ async fn without_vectors_every_place_says_so() {
             .all(|s| s.score.is_none() && s.similar.is_none() && s.relevance.is_none()),
         "{scores:?}"
     );
-    // Die Crawl-Analyse ist vollständig gelaufen. Ein Export ist leer oder nennt den wahren Grund: Es fehlen Vektoren, nicht die Analyse.
-    outcome(&bench.app, "analysis.start", json!({"steps": null}))
-        .await
-        .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    for name in [
-        "AI:Embeddings",
-        "Content:Semantically Similar",
-        "Content:Low Relevance Content",
-    ] {
-        match bench.try_bulk(name, dir.path(), "csv").await {
-            Ok(r) => {
-                let (header, rows) =
-                    table(&std::fs::read_to_string(r["path"].as_str().unwrap()).unwrap());
-                assert!(!header.is_empty() && rows.is_empty(), "{name}: {rows:?}");
-            }
-            Err(e) => {
-                let shown = format!("{e:?}");
-                assert!(
-                    !shown.contains("run the crawl analysis first"),
-                    "{name}: Hinweis hilft nicht: {shown}"
-                );
-            }
-        }
-    }
     bench.consent().await;
     assert!(bench
         .try_search(json!({"query": "FRAGE1", "confirmed": true}))
@@ -318,6 +293,43 @@ async fn without_vectors_every_place_says_so() {
     let item = entry(&call(&bench.app, "export.catalog", Value::Null).await);
     assert_eq!(item["enabled"], false, "{item}");
     assert!(!item["disabledReason"].is_null());
+}
+
+// spec: INTEG-180
+// spec: OUT-052
+// spec: OUT-069
+// Exporte ohne Vektoren nach vollständiger Crawl-Analyse.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exports_without_vectors_name_the_real_reason() {
+    let server = provider(&book(shoes())).await;
+    let site = Site::new(&shoe_pages()).await;
+    let bench = start(&openai(&server), &["openai"]);
+    bench.crawl(&config(&site)).await;
+    // Die Crawl-Analyse ist vollständig gelaufen. Ein Export ist leer oder nennt den wahren Grund: Es fehlen Vektoren, nicht die Analyse.
+    outcome(&bench.app, "analysis.start", json!({"steps": null}))
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "AI:Embeddings",
+        "Content:Semantically Similar",
+        "Content:Low Relevance Content",
+    ] {
+        match bench.try_bulk(name, dir.path(), "csv").await {
+            Ok(r) => {
+                let (header, rows) =
+                    table(&std::fs::read_to_string(r["path"].as_str().unwrap()).unwrap());
+                assert!(!header.is_empty() && rows.is_empty(), "{name}: {rows:?}");
+            }
+            Err(e) => {
+                let shown = format!("{e:?}");
+                assert!(
+                    !shown.contains("run the crawl analysis first"),
+                    "{name}: Hinweis hilft nicht: {shown}"
+                );
+            }
+        }
+    }
 }
 
 // spec: INTEG-181
