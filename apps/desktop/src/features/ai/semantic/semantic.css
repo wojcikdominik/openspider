@@ -9,3 +9,5 @@
 .os-semantic-search table { width: 100%; table-layout: fixed; }
 .os-semantic-search td { overflow-wrap: anywhere; }
 .os-semantic-score { width: var(--os-space-64); text-align: end; font-variant-numeric: tabular-nums; }
+/* Die Seitenleiste vererbt ihre Textfarbe an Schaltflächen; auf der Akzentfarbe reicht deren Kontrast nicht (UI-126). */
+.os-sidebar .os-btn-primary:not([data-disabled]) { color: var(--os-text-on-accent); }
