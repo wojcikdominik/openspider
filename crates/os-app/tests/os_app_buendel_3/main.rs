@@ -89,9 +89,6 @@ pub mod coalescer_cadence;
 #[path = "../compare_ai_v01.rs"]
 pub mod compare_ai_v01;
 
-#[path = "../fix_tx_analysis.rs"]
-pub mod fix_tx_analysis;
-
 #[path = "../manifest_contract.rs"]
 pub mod manifest_contract;
 

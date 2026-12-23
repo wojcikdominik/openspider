@@ -122,9 +122,6 @@ pub mod segment_sidebar_snapshot;
 #[path = "../settings_uistate.rs"]
 pub mod settings_uistate;
 
-#[path = "../stop_analysis_merge.rs"]
-pub mod stop_analysis_merge;
-
 #[path = "../stub_views.rs"]
 pub mod stub_views;
 
