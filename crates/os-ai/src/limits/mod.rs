@@ -14,7 +14,6 @@ pub mod headers;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -656,7 +655,7 @@ pub struct Limiter {
     /// Lauf pausiert bzw. gestoppt ([`Limiter::set_halted`]).
     halted: tokio::sync::watch::Sender<bool>,
     /// Nicht gespeicherte Antworten in Folge ([`Limiter::note_save`]).
-    failed_saves: AtomicU32,
+    failed_saves: Mutex<u32>,
 }
 
 impl Limiter {
@@ -678,7 +677,7 @@ impl Limiter {
             state: Mutex::new(State::default()),
             semaphores: Mutex::new(HashMap::new()),
             halted: tokio::sync::watch::Sender::new(false),
-            failed_saves: AtomicU32::new(0),
+            failed_saves: Mutex::new(0),
         }
     }
 
@@ -692,21 +691,18 @@ impl Limiter {
     /// Meldet, ob die Crawl-Datei eine bezahlte Antwort annahm. Eine Sperre der Datei kommt hier erst an, wenn die Wartezeit der
     /// Verbindung (`busy_timeout`) abgelaufen ist. Mit dem [`MAX_FAILED_SAVES`]. Fehler in Folge bleibt die Begrenzung angehalten.
     pub fn note_save(&self, saved: bool) {
-        let next = |n: u32| match n {
-            MAX_FAILED_SAVES => None,
-            n => Some(if saved { 0 } else { n + 1 }),
-        };
-        let _ = self
-            .failed_saves
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, next);
-        if self.saves_exhausted() {
+        let mut failed = self.failed_saves.lock().unwrap_or_else(|p| p.into_inner());
+        if *failed < MAX_FAILED_SAVES {
+            *failed = if saved { 0 } else { *failed + 1 };
+        }
+        if *failed == MAX_FAILED_SAVES {
             self.halted.send_replace(true);
         }
     }
 
     /// Der Lauf sendet nichts mehr, weil sich Antworten nicht speichern lassen.
     pub fn saves_exhausted(&self) -> bool {
-        self.failed_saves.load(Ordering::SeqCst) >= MAX_FAILED_SAVES
+        *self.failed_saves.lock().unwrap_or_else(|p| p.into_inner()) >= MAX_FAILED_SAVES
     }
 
     fn is_halted(&self) -> bool {
