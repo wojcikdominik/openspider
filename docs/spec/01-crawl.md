@@ -2387,6 +2387,12 @@ Grundsätze:
   - [ ] Kategorie mit elf einzelnen Filtern und 100 Blätterseiten, dazu jeder Filter mit Blätterung → keine Abweisung. Alle Kombinationen aus sechs Namen → `params` greift ab der dreißigsten Kombination mit mindestens zwei Namen (57 sind möglich).
   - [ ] Shop, dessen Seiten alle unter `/index.php` liegen, mit 15 verschiedenen Kombinationen aus zwei bis vier Namen und 300 Produkten → keine Abweisung.
   - [ ] 60 Produkte mit gleichem, fast leerem Quelltext und verschiedenem Inhalt nach dem Rendern → alle abgerufen, mit und ohne Rendering. 60 Seiten mit gleichem sichtbarem Text → `content` greift.
+- **Klarstellungen 23.12.2026 (nach der unabhängigen Abnahme):**
+  1. **Sichtbarer Text** für `content` ist der Text des Inhaltsbereichs (`content.area`): ohne `script`, `style`, `noscript`, `template` und `svg`, nach der Vorgabe auch ohne `nav`, `footer`, `header` und `aside`.
+  2. Das Muster von `depth` endet ohne Schrägstrich, das von `repeat` mit einem.
+  3. `admitted` zählt bei `repeat`, `depth` und `params` nur aufgenommene URLs, die das Signal tragen, bei `params` auch die vor der Schwelle; eine URL mit `repeat` und `depth` zählt nur bei `repeat`.
+  4. **Geänderte Schwellen** gelten beim Fortsetzen sofort, gemessen an den gespeicherten Zählständen. Wird der Wächter erst in der Pause eingeschaltet, zählen frühere Seiten für `content` nicht, frühere URLs für `repeat`, `depth` und `params` schon.
+  5. **Später (eigenes Paket, nicht 1.2):** Bei gesperrtem `content`-Muster jede n-te neue Adresse als Stichprobe abrufen und die Sperre aufheben, wenn der Inhalt abweicht. Bis dahin gilt: Zwanzig gleiche Platzhalterseiten am Anfang eines Musters sperren auch die echten Seiten dahinter; die Datei weist das aus (`restricted`, `q_trap_evidence`).
 
 ### CRAWL-154 Abweisungszähler und Einschränkungen im Manifest
 - **Priorität:** P1
@@ -2559,3 +2565,4 @@ Grundsätze:
 8. Offen: `urls_crawled` im Manifest zählt bearbeitete Zeilen einschließlich solcher ohne HTTP-Antwort (beobachtet am 14.12.2026); an der Gesamtgrenze gibt nur eine robots-Sperre ihren Platz zurück, andere Zeilen ohne Antwort verbrauchen ihn. Ob das so bleiben soll, ist nicht entschieden.
 9. Interne Nicht-HTML-Ziele (PDF, Archive) werden bis „Max. Seitengröße“ geladen. Eine eigene Body-Grenze dafür ist nicht vorgesehen, weil Größe und Hash den vollen Body brauchen.
 10. robots.txt mit mehr als 5 Weiterleitungen gilt nach CRAWL-100 wie 404 (alles erlaubt). Für fremde Hosts im Serverbetrieb wäre die strengere Lesart „nicht erreichbar“ denkbar, als weiterer Wert von `robots.unreachable_policy` oder als eigener Fall. Wunsch der Cloud-Seite, kein Muss; nicht Teil dieses Nachtrags.
+- **Klarstellung 23.12.2026:** Eine Ressource über ihrer Grenze trägt den Statustext „Not Crawled (Resource Limit)“. Sperrt eine schon bekannte robots.txt die Ressource, belegt sie keinen Platz (wie CRAWL-152, Punkt 14).

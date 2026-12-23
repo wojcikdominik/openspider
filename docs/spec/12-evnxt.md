@@ -134,7 +134,7 @@ Verhältnis zu anderen Kapiteln:
   - *Eigene Request-Header (Nachtrag 22.12.2026, Entscheidung des Orchestrators):* Ein Fund verweigert das Senden, wenn der Header nach seinem Namen Zugangsdaten trägt (`Authorization`, `Proxy-Authorization`, `Cookie` oder ein Name mit `key`, `token`, `secret`, `auth`, `pass`, `session`, `signature`, ohne Rücksicht auf Groß- und Kleinschreibung) oder sein Wert mindestens 16 Zeichen mit Buchstaben und Ziffern hat. Bei anderen eigenen Headern, etwa `X-Env: staging1`, ist ein Fund ein Hinweis mit eigener Bestätigung wie bei Cookies ohne Anmeldung; ohne Bedienung gilt er als Nein. Die Header selbst gehen nie mit.
   - *Eigener `Cookie`-Header (Nachtrag 22.12.2026):* Neben dem ganzen Wert wird jeder einzelne Cookie-Wert gesucht. Ein Einzelwert ab 16 Zeichen mit Buchstaben und Ziffern verweigert das Senden, ein anderer ab 8 Zeichen ist ein Hinweis mit Bestätigung (wie „Eigene Request-Header“).
   - *Mindestlänge:* Werte unter 8 Zeichen werden nicht gesucht, weil sie zufällig vorkommen; sie sind durch die Positivliste aus ihren Fundorten entfernt. Basic-Benutzernamen werden aus demselben Grund nur strukturell entfernt.
-  - *Cookies der Website* (Tabelle `cookies` des Originals): gesucht werden nur Werte ab 16 Zeichen mit Buchstaben und Ziffern. Lief der Crawl mit Anmeldung, verweigert ein Fund das Senden; ohne Anmeldung ist es ein Hinweis mit eigener Bestätigung, weil Websites anonyme Kennungen oft selbst in den Quelltext schreiben (Nutzerentscheidung 22.12.2026).
+  - *Cookies der Website* (Tabelle `cookies` des Originals; sie ist nur gefüllt, wenn der Crawl Cookies speichert, `extraction.cookies`, Standard aus): gesucht werden nur Werte ab 16 Zeichen mit Buchstaben und Ziffern. Lief der Crawl mit Anmeldung, verweigert ein Fund das Senden; ohne Anmeldung ist es ein Hinweis mit eigener Bestätigung, weil Websites anonyme Kennungen oft selbst in den Quelltext schreiben (Nutzerentscheidung 22.12.2026).
   - Jede Meldung nennt Tabelle, Spalte und Anzahl, nie den Wert.
 - **Was der Nachweis nicht leistet:** Unbekannte Tokens und personenbezogene Daten im Quelltext erkennt er nicht. Das sagt die Datenflussübersicht (CLOUD-017).
 - **Akzeptanzkriterien:**
@@ -165,7 +165,7 @@ Verhältnis zu anderen Kapiteln:
   5. **Übertragen** in Teilen der Größe, die der Dienst nennt (F3).
   6. **Abschluss** (F5): evnxt bestätigt Größe und SHA-256. Erst dann gilt der Upload als übertragen.
   7. Lokale Kopie und Zwischendateien löschen.
-- **Anzeige:** Dialog bzw. Statusleiste zeigen die Phase (`Vorprüfung`, `Kopie`, `Prüfsumme`, `Anmeldung`, `Übertragung`, `Abschluss`) und den Fortschritt der Übertragung in Bytes.
+- **Anzeige:** Dialog bzw. Statusleiste zeigen die Phase (Prüfen, Kopieren, Prüfsumme, Anmelden, Übertragen, Abschließen; Wortlaut berichtigt am 23.12.2026) und den Fortschritt der Übertragung in Bytes.
 - **Journal:** Vor der Anmeldung schreibt die App dauerhaft auf: Crawl-ID, Konto-ID, Website, Wiederholungsschlüssel, Größe, SHA-256 und Inhaltskennung, danach `upload_id`, `expires_at` und bestätigte Teile. Der evnxt-Schlüssel steht nicht darin. Es ist Grundlage für jedes Fortsetzen.
 - **Zeitlimits:** Die 30 s aus INTEG-001 gelten für Anfragen ohne Crawl-Daten. Für einen Teil gilt keine Gesamtdauer; abgebrochen wird er, wenn 60 s lang kein Byte fließt. Bleibt beim Abschluss die Antwort aus, fragt die App den Zustand ab (F4), statt neu zu beginnen.
 - **Fehlerfälle:**
@@ -178,7 +178,7 @@ Verhältnis zu anderen Kapiteln:
   | Verbindung weg, 429 (Drosselung), 5xx | Wiederholung nach INTEG-005 (`Retry-After` hat Vorrang), für Verbindungsfehler ebenso. Danach nicht „fehlgeschlagen“, sondern **`angehalten`**: Die App versucht es alle 60 s erneut, solange sie läuft; „Jetzt fortsetzen“ und „Verwerfen“ sind möglich. |
   | Prüfsumme eines Teils falsch | Teil wird erneut gesendet, höchstens fünfmal, dann fehlgeschlagen. |
   | Schlüssel ungültig oder widerrufen (401), Recht entzogen (403) | `angehalten` mit Grund, keine weiteren Versuche; nach neuem Verbinden **mit demselben Konto** fortsetzbar. |
-  | Anderes Konto verbunden | Nicht fortsetzbar, nur „Verwerfen“; 0 Anfragen zu diesem Upload an das neue Konto. |
+  | Anderes Konto verbunden | Nicht fortsetzbar, nur „Verwerfen“; 0 Anfragen zu diesem Upload an das neue Konto. Wechselt das Konto während des Sendens, bricht die App den Upload ab und entfernt die Kopie; zu verwerfen ist dann nichts mehr (Klarstellung 23.12.2026). |
   | Antwort auf Anmeldung verloren | Anmeldung mit demselben Wiederholungsschlüssel wiederholen → derselbe Upload. |
   | Upload beim Dienst verfallen (`expired`) oder unbekannt (404) | Lokale Kopie noch vorhanden → neu anmelden mit neuem Wiederholungsschlüssel und von vorn übertragen; sonst neu bauen. Zählt nicht doppelt. |
   | SHA-256 beim Abschluss falsch | Fehlgeschlagen mit verständlicher Meldung, erneutes Senden möglich. |
@@ -333,7 +333,7 @@ Verhältnis zu anderen Kapiteln:
 
 - **Akzeptanzkriterien:**
   - [ ] Je ein Crawl für jede Zeile der Erkennungstabelle, dazu eine migrierte Datei (Schema 6) mit und ohne Quelltext → erwartetes Ergebnis; ohne Quelltext wird keine Kopie gebaut und keine Anmeldung gesendet.
-  - [ ] „Cloud-Crawl“ gewählt → `html_stored = 1` und `response_headers_stored = 1` in der Crawl-Datei; Profil und Standardprofil sind byte-gleich; der nächste Crawl ohne die Auswahl hat wieder die Werte des Profils.
+  - [ ] „Cloud-Crawl“ gewählt → `html_stored = 1` und `response_headers_stored = 1` in der Crawl-Datei; Profil und Standardprofil sind byte-gleich; der nächste Crawl ohne die Auswahl hat wieder die Werte des Profils. (Klarstellung 23.12.2026: Öffnet der Nutzer einen gespeicherten Crawl, gilt wie bei jedem Crawl dessen Konfiguration, auch wenn er als Cloud Crawl entstand; ein danach gestarteter Crawl übernimmt sie, bis der Nutzer ein Profil lädt oder sie zurücksetzt.)
   - [ ] „Cloud-Crawl“ gewählt → der Satz zum eigenen Rechner ist sichtbar, eine Ortswahl gibt es nicht; nach dem Ende wird das Senden angeboten, ohne Klick 0 schreibende Anfragen an den Mock.
   - [ ] „Als Cloud-Crawl neu starten…“ → der neue Crawl hat bis auf die Einstellungen aus diesem Eintrag dieselbe Konfiguration und lässt sich danach senden; vor dem Klick auf Start 0 Anfragen an die Website.
   - [ ] Crawl nur aus Nicht-HTML-Antworten mit Schalter an → Meldung „keine HTML-Seite“, kein Angebot zum Neustart.

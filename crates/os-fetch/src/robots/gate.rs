@@ -116,6 +116,8 @@ struct OriginState {
 pub struct RobotsGate {
     cfg: RobotsGateConfig,
     origins: Mutex<HashMap<String, Arc<OnceCell<OriginState>>>>,
+    /// Regeln, die schon vor der ersten Prüfung eines Origins bekannt sind ([`RobotsGate::remember`]), je Origin oder Host.
+    known: HashMap<String, RobotsTxt>,
 }
 
 /// Endergebnis eines Abrufs samt Weiterleitungen.
@@ -142,6 +144,53 @@ impl RobotsGate {
         RobotsGate {
             cfg,
             origins: Mutex::new(HashMap::new()),
+            known: HashMap::new(),
+        }
+    }
+
+    /// Macht dateiweise bekannte Regeln für [`blocks_already`](Self::blocks_already) verfügbar, bevor ihr Origin zum ersten
+    /// Mal geprüft wird: die eigenen Dateien der Konfiguration und `files` (Origin, Inhalt) aus einem früheren Lauf. Eine
+    /// eigene Datei geht vor. Auf [`check`](Self::check) hat das keinen Einfluss.
+    pub fn remember(&mut self, files: impl IntoIterator<Item = (String, String)>) {
+        for (key, text) in &self.cfg.custom_files {
+            let text: String = text.chars().take(MAX_BYTES).collect();
+            self.known.insert(key.clone(), parse(&text));
+        }
+        for (origin, text) in files {
+            let host = Url::parse(&origin).ok();
+            let host = host.as_ref().and_then(Url::host_str).unwrap_or_default();
+            let custom = &self.cfg.custom_files;
+            if !custom.contains_key(&origin) && !custom.contains_key(host) {
+                self.known.insert(origin, parse(&text));
+            }
+        }
+    }
+
+    /// Sperrt eine schon bekannte robots.txt die URL? Ruft nichts ab und wartet nie: Ist die Datei noch nicht bekannt oder war
+    /// sie nicht erreichbar, ist die Antwort `false`; ebenso, wenn der Modus nicht sperrt.
+    pub fn blocks_already(&self, url: &Url) -> bool {
+        if self.cfg.mode != RobotsMode::Respect || !matches!(url.scheme(), "http" | "https") {
+            return false;
+        }
+        let blocked = |txt: &RobotsTxt| {
+            txt.evaluate(&self.cfg.token, &path_and_query(url))
+                .is_some_and(|m| !m.allowed)
+        };
+        let origin = url.origin().ascii_serialization();
+        let cell = {
+            let map = self.origins.lock().unwrap_or_else(|e| e.into_inner());
+            map.get(&origin).cloned()
+        };
+        match cell.as_ref().and_then(|cell| cell.get()) {
+            Some(state) => match &state.rules {
+                OriginRules::Rules(txt) => blocked(txt),
+                OriginRules::Unreachable => false,
+            },
+            None => self
+                .known
+                .get(&origin)
+                .or_else(|| self.known.get(url.host_str().unwrap_or_default()))
+                .is_some_and(blocked),
         }
     }
 
@@ -704,6 +753,52 @@ mod tests {
                 ..
             }
         )
+    }
+
+    // spec: CRAWL-152, CRAWL-098
+    #[tokio::test(start_paused = true)]
+    async fn known_rules_answer_without_a_request() {
+        let sperre = "User-agent: *\nDisallow: /seite\n";
+        let mock = Mock::with(&[(ROBOTS, vec![ok(sperre)])]);
+        let mut gate = respect();
+        assert!(!gate.blocks_already(&u(SEITE)), "noch nicht bekannt");
+        gate.check(&mock, &u("http://h.test/")).await;
+        assert!(gate.blocks_already(&u(SEITE)));
+        assert!(!gate.blocks_already(&u("http://h.test/andere")));
+        assert!(
+            !gate.blocks_already(&u("https://h.test/seite")),
+            "anderer Origin"
+        );
+        assert_eq!(mock.urls().len(), 1);
+        // Aus einem früheren Lauf; die abgerufene Datei eines schon geprüften Origins geht vor.
+        let file = |origin: &str, text: &str| (origin.to_string(), text.to_string());
+        gate.remember([
+            file("http://h.test", ""),
+            file("https://b.test:8443", sperre),
+        ]);
+        assert!(gate.blocks_already(&u(SEITE)));
+        assert!(gate.blocks_already(&u("https://b.test:8443/seite")));
+        assert!(!gate.blocks_already(&u("https://b.test/seite")));
+        assert_eq!(mock.urls().len(), 1);
+
+        // Eine eigene Datei gilt sofort und geht einer gespeicherten vor.
+        let mut custom = cfg(RobotsMode::Respect, RobotsUnreachablePolicy::BlockHost);
+        custom.custom_files.insert("h.test".into(), sperre.into());
+        let mut gate = RobotsGate::new(custom);
+        gate.remember([file("http://h.test", "")]);
+        assert!(gate.blocks_already(&u(SEITE)) && gate.blocks_already(&u("https://h.test/seite")));
+
+        // Nicht erreichbar ist nicht bekannt; die anderen Modi sperren nicht.
+        let mock = Mock::with(&[(ROBOTS, vec![status(500)])]);
+        let gate = respect();
+        gate.check(&mock, &u(SEITE)).await;
+        assert!(!gate.blocks_already(&u(SEITE)));
+        for mode in [RobotsMode::Ignore, RobotsMode::IgnoreButReport] {
+            let mock = Mock::with(&[(ROBOTS, vec![ok(sperre)])]);
+            let gate = RobotsGate::new(cfg(mode, RobotsUnreachablePolicy::BlockHost));
+            gate.check(&mock, &u(SEITE)).await;
+            assert!(!gate.blocks_already(&u(SEITE)), "{mode:?}");
+        }
     }
 
     // spec: CRAWL-100
