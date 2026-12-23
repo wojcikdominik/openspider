@@ -5,12 +5,177 @@
 //! Kontext der Leser der Engine. Ohne [`RunImages`] kann ein Aufrufer keine Bilder laden; dann laufen Bildfragen nicht und
 //! der Lauf meldet sie ([`super::job::RunNotice::ImageUnsupported`]).
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
-use os_model::ai::hook::{ImageAiFields, RunImages};
+use os_model::ai::hook::{
+    ImageAiFields, ImageBytes, ImageLease, ImageLeaseFuture, ImageLoad, ImageLoadError,
+    ImageLoader, RunImages,
+};
+use os_model::ai::AiStatus;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::decisions::exec::{ImageRun, ImageStats, KnownImage, RunItem};
+use crate::decisions::exec::{ImageRun, ImageStats, KnownImage, RunItem, MAX_LIVE_IMAGES};
+use crate::decisions::input::images::{prepare_for_provider, ReadyImage};
 use crate::decisions::input::SubjectData;
+
+/// Bild im Speicher mit seinem Platz; frei, sobald der letzte Verbraucher es verwirft.
+struct Held {
+    bytes: Arc<ImageBytes>,
+    _slot: OwnedSemaphorePermit,
+}
+
+#[derive(Default)]
+enum Known {
+    #[default]
+    Never,
+    Loaded(Weak<Held>),
+    Failed(ImageLoadError),
+}
+
+#[derive(Default)]
+struct Entry {
+    /// Wer lädt, hält das Tor; ein zweiter Verbraucher derselben Adresse wartet und erhält dasselbe Bild.
+    gate: tokio::sync::Mutex<Known>,
+}
+
+/// Gemeinsamer Bildspeicher der KI-Aufgaben auf einer Crawl-Datei (AI-026): höchstens [`MAX_LIVE_IMAGES`] Bilder zugleich,
+/// ein Abruf, solange ein Verbraucher das Bild noch hält, und ein Fehlschlag wird nicht wiederholt. Fragen und
+/// Vorschläge, die gleichzeitig laufen, benutzen dieselbe Instanz. Verwerfen einer Zukunft bricht ihren Abruf ab.
+pub struct SharedImages {
+    loader: Arc<dyn ImageLoader>,
+    slots: Arc<Semaphore>,
+    entries: Mutex<HashMap<String, Arc<Entry>>>,
+    /// Höchstens ein Bild wird gleichzeitig dekodiert (Speicherspitze).
+    decoding: Arc<Mutex<()>>,
+}
+
+impl std::fmt::Debug for SharedImages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedImages")
+            .field("free", &self.slots.available_permits())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Sendefertiges Bild; belegt seinen Platz bis zum Verwerfen.
+pub struct ReadyLease {
+    pub image: ReadyImage,
+    /// Größe der geladenen Datei.
+    pub loaded_bytes: u64,
+    _hold: Option<Arc<dyn std::any::Any + Send + Sync>>,
+}
+
+/// Warum ein Bild nicht gesendet werden kann (AI-020).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageRefusal {
+    NotLoaded(ImageLoadError),
+    /// Geladen, aber für den Anbieter nicht verwendbar; mit der geladenen Größe.
+    NotUsable(AiStatus, u64),
+}
+
+impl ImageRefusal {
+    /// Statuswert und Detailgrund (`status_detail`).
+    pub fn status(&self) -> (AiStatus, Option<String>) {
+        match self {
+            Self::NotLoaded(ImageLoadError::TooLarge) => (AiStatus::SkippedImageTooLarge, None),
+            Self::NotLoaded(e) => (AiStatus::SkippedImageUnavailable, e.detail()),
+            Self::NotUsable(status, _) => (status.clone(), None),
+        }
+    }
+}
+
+impl SharedImages {
+    pub fn new(loader: Arc<dyn ImageLoader>) -> Self {
+        Self {
+            loader,
+            slots: Arc::new(Semaphore::new(MAX_LIVE_IMAGES)),
+            entries: Mutex::default(),
+            decoding: Arc::default(),
+        }
+    }
+
+    /// Lädt das Bild und bereitet es für `provider` auf (AI-026).
+    pub async fn ready(
+        &self,
+        url: &str,
+        provider: &str,
+        max_base64: u64,
+    ) -> Result<ReadyLease, ImageRefusal> {
+        let lease = self.lease(url).await.map_err(ImageRefusal::NotLoaded)?;
+        let loaded_bytes = lease.bytes.0.len() as u64;
+        let (bytes, decoding, provider) = (
+            lease.bytes.clone(),
+            self.decoding.clone(),
+            provider.to_string(),
+        );
+        let image = tokio::task::spawn_blocking(move || {
+            let _one = decoding.lock().unwrap_or_else(|p| p.into_inner());
+            prepare_for_provider(&bytes.0, &provider, max_base64)
+        })
+        .await
+        // Ein Absturz des Dekoders gilt als nicht dekodierbar.
+        .unwrap_or(Err(AiStatus::SkippedUnsupportedFormat))
+        .map_err(|status| ImageRefusal::NotUsable(status, loaded_bytes))?;
+        Ok(ReadyLease {
+            image,
+            loaded_bytes,
+            _hold: lease.hold,
+        })
+    }
+}
+
+impl ImageLoader for SharedImages {
+    fn load<'a>(&'a self, url: &'a str) -> ImageLoad<'a> {
+        Box::pin(async move { Ok((*self.lease(url).await?.bytes).clone()) })
+    }
+
+    fn lease<'a>(&'a self, url: &'a str) -> ImageLeaseFuture<'a> {
+        Box::pin(async move {
+            let entry = self
+                .entries
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .entry(url.to_string())
+                .or_default()
+                .clone();
+            let mut known = entry.gate.lock().await;
+            let held = match &*known {
+                Known::Failed(e) => return Err(*e),
+                Known::Loaded(weak) => weak.upgrade(),
+                Known::Never => None,
+            };
+            let held = match held {
+                Some(held) => held,
+                None => {
+                    let slot = self
+                        .slots
+                        .clone()
+                        .acquire_owned()
+                        .await
+                        .map_err(|_| ImageLoadError::Connection)?;
+                    match self.loader.load(url).await {
+                        Ok(bytes) => {
+                            let held = Arc::new(Held {
+                                bytes: Arc::new(bytes),
+                                _slot: slot,
+                            });
+                            *known = Known::Loaded(Arc::downgrade(&held));
+                            held
+                        }
+                        Err(e) => {
+                            *known = Known::Failed(e);
+                            return Err(e);
+                        }
+                    }
+                }
+            };
+            Ok(ImageLease {
+                bytes: held.bytes.clone(),
+                hold: Some(held),
+            })
+        })
+    }
+}
 
 /// Einträge der Bilder: `url_id` ist das Bild, nicht die Seite. Je Bild steht das Paar mit der kleinsten Seitenadresse
 /// vorn (eine Frage ohne `alt` hat je Bild-URL nur diesen einen Eintrag).

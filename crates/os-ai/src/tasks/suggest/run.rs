@@ -14,6 +14,10 @@
 //! (Pause bzw. „Gestoppt (endgültig)“) geht kein weiterer Request hinaus; laufende werden abgewartet und übernommen,
 //! offene bleiben `Pending` und belegen keine Reservierung (reserviert wird unmittelbar vor dem Senden). Bricht der
 //! Prozess ab, fehlt für einen nicht übernommenen Request jede Spur (keine Protokollzeile, keine Kosten).
+//!
+//! Alt-Texte (AI-073, [`Engine::run_images`]): Das Bild wird je Eintrag erst geladen, wenn Einwilligung, Sperren und Budget
+//! den Request zulassen (AI-026, „Reihenfolge“). Es bleibt bis zum letzten Request des Eintrags im Speicher,
+//! Reparaturrunden senden dasselbe Bild. Den Nachlauf der Dublettenprüfung gibt es für Alt-Texte nicht.
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
@@ -29,6 +33,7 @@ use os_store::ai::suggestions::{ElementRecord, StoredCandidate, SuggestionCommit
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
+use super::alt::{image_tokens, AltImage, AltRun};
 use super::dedupe::{post_pass, post_pass_run, select, SiteIndex};
 use super::element::Element;
 use super::limits::{ElementLimits, SuggestOptions};
@@ -44,6 +49,7 @@ use crate::cost::{
     cache_hit_record, detailed_request_record, raw_output_tokens, reservation_for, LogContext,
     OutcomeDetails, PriceBasis,
 };
+use crate::decisions::exec::ImageStats;
 use crate::limits::{AttemptFailure, BreakerEffect, FinalError, Limiter, RequestSpec};
 use crate::policy::{
     guard, ConsentGate, FieldValue, FieldValues, InputField, PreparedInput, Redactor,
@@ -52,6 +58,7 @@ use crate::preview::PreviewSwitch;
 use crate::provider::{
     AiProvider, Capabilities, Model, Outcome, ProviderError, ProviderFuture, Request, Response,
 };
+use crate::run::images::{ImageRefusal, ReadyLease};
 use crate::schema::{
     run_with_repair, FailureStatus, RawAnswer, RepairAttempts, ResponseSchema, StructuredOutcome,
 };
@@ -272,6 +279,8 @@ pub struct RunSummary {
     pub url_ids: Vec<i64>,
     /// Meldungen des Laufs: Kontoablehnung des Anbieters (08 AI-020, Nachtrag 01.12.2026, K4-54; KEY-N1).
     pub notices: Vec<crate::run::job::RunNotice>,
+    /// Bildabrufe des Laufs (AI-026, „Ausgabe“).
+    pub images: ImageStats,
 }
 
 /// Fehler, der einen Lauf gar nicht erst starten lässt.
@@ -491,20 +500,55 @@ impl FailureStatus for RoundFailure {
 
 /// Ergebnis einer Runde.
 enum Round {
-    Candidates(Vec<String>),
+    Candidates(Answer),
     Status(AiStatus),
     Stopped,
 }
 
-fn candidates_of(value: &Value) -> Vec<String> {
-    value["candidates"]
+/// Inhalt einer gültigen Antwort.
+struct Answer {
+    candidates: Vec<String>,
+    /// Nur Alt-Texte (AI-073).
+    decorative: Option<bool>,
+}
+
+fn answer_of(value: &Value) -> Answer {
+    let candidates = value["candidates"]
         .as_array()
         .map(|a| {
             a.iter()
                 .filter_map(|c| c.as_str().map(str::to_string))
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    Answer {
+        candidates,
+        decorative: value["decorative"].as_bool(),
+    }
+}
+
+/// AI-073: `decorative = false` ohne Kandidaten ist ein Schemaverstoß (AI-021), den das Antwortschema nicht ausdrücken
+/// kann.
+fn raw_answer(element: Element, value: Value) -> RawAnswer {
+    let answer = answer_of(&value);
+    if element == Element::Alt
+        && answer.decorative == Some(false)
+        && answer.candidates.iter().all(|c| c.trim().is_empty())
+    {
+        return RawAnswer::Unparsable {
+            detail: "candidates must not be empty when decorative is false".into(),
+        };
+    }
+    RawAnswer::Json(value)
+}
+
+/// Ausgang des Ladens vor dem ersten Request eines Bildes.
+enum ImageStep {
+    Ready(ReadyLease),
+    /// Kein Request; Status und Detailgrund.
+    Status(AiStatus, Option<String>),
+    /// Gestoppt: Der Eintrag bleibt `Pending`.
+    Stopped,
 }
 
 impl Engine<'_> {
@@ -524,6 +568,28 @@ impl Engine<'_> {
     /// Nachlauf: Ob das Ende ein Stoppen (Nachlauf über [`finish_run`]) oder eine Pause bzw. ein Abbruch ist (kein
     /// Nachlauf, Einträge bleiben vorläufig), entscheidet der Laufrahmen an seinem Ende-Pfad.
     pub async fn run(&self, job: &ElementJob<'_>) -> Result<RunSummary, RunError> {
+        if job.element == Element::Alt {
+            return Err(RunError::Options(
+                "alt text suggestions need the images of the crawl".into(),
+            ));
+        }
+        self.run_with(job, None).await
+    }
+
+    /// Wie [`Self::run`] für Alt-Texte (AI-073); `job.pages` sind die Eingaben der Bilder ([`AltImage::input`]).
+    pub async fn run_images(
+        &self,
+        job: &ElementJob<'_>,
+        images: &AltRun<'_>,
+    ) -> Result<RunSummary, RunError> {
+        self.run_with(job, Some(images)).await
+    }
+
+    async fn run_with(
+        &self,
+        job: &ElementJob<'_>,
+        alt: Option<&AltRun<'_>>,
+    ) -> Result<RunSummary, RunError> {
         if !self.switch.is_on() {
             return Err(RunError::PreviewOff);
         }
@@ -549,6 +615,12 @@ impl Engine<'_> {
             .mark_pending(job.element, ids.clone(), self.run_id)
             .await
             .map_err(RunError::Store)?;
+        if let Some(alt) = alt {
+            store_subjects(self.store, alt.images, &ids)
+                .await
+                .map_err(RunError::Store)?;
+        }
+        let stats = Mutex::new(ImageStats::default());
         let queue = Mutex::new(pages.into_iter().collect::<VecDeque<_>>());
         // K4-54 (KEY-N1): Hat der Anbieter den Schlüssel in diesem Lauf schon abgelehnt (z. B. beim vorigen Element),
         // geht für dieses Element kein Request hinaus; die Einträge erhalten den Status der Ablehnung.
@@ -559,7 +631,7 @@ impl Engine<'_> {
             loop {
                 let next = queue.lock().unwrap_or_else(|p| p.into_inner()).pop_front();
                 let Some(page) = next else { break };
-                let (sent, hits) = self.process(job, options, page, &halt).await;
+                let (sent, hits) = self.process(job, options, page, alt, &halt, &stats).await;
                 let mut c = counters.lock().unwrap_or_else(|p| p.into_inner());
                 c.0 += sent;
                 c.1 += hits;
@@ -601,7 +673,8 @@ impl Engine<'_> {
             *statuses.entry(r.status.clone()).or_insert(0) += 1;
         }
         let (requests, cache_hits) = *counters.lock().unwrap_or_else(|p| p.into_inner());
-        let notices = self
+        let images = *stats.lock().unwrap_or_else(|p| p.into_inner());
+        let mut notices: Vec<_> = self
             .provider
             .rejection()
             .map(|r| crate::run::job::RunNotice::ProviderRejected {
@@ -610,6 +683,9 @@ impl Engine<'_> {
             })
             .into_iter()
             .collect();
+        if images != ImageStats::default() {
+            notices.push(crate::run::job::RunNotice::ImagesLoaded { stats: images });
+        }
         Ok(RunSummary {
             entries: ids.len(),
             requests,
@@ -618,6 +694,7 @@ impl Engine<'_> {
             stopped,
             url_ids: ids,
             notices,
+            images,
         })
     }
 
@@ -664,7 +741,7 @@ impl Engine<'_> {
             status,
             sent.estimated_input_tokens,
             sent.estimated_output_tokens,
-            0,
+            u32::from(element == Element::Alt),
         );
         if let Some(error) = validator_error {
             outcome.error_message = Some(error);
@@ -700,19 +777,23 @@ impl Engine<'_> {
         prepared: &PreparedInput,
         feedback: Option<&str>,
     ) -> CacheKey {
+        let mut params = json!({
+            "candidates": options.candidates,
+            "limits": job.limits,
+            "language": page.language,
+            "focus": page.focus,
+            "search_intent": page.search_intent,
+            "style": self.style.prompt_lines(job.element),
+            "feedback": feedback,
+        });
+        if job.element == Element::H1 {
+            params["distinct_from_title"] = json!(distinct_from_title(job, page));
+        }
         let input = CacheKeyInput {
             task: self.task(job.element).to_string(),
             definition_id: job.element.definition_id().to_string(),
             definition_version: PROMPT_VERSION.to_string(),
-            params: json!({
-                "candidates": options.candidates,
-                "limits": job.limits,
-                "language": page.language,
-                "focus": page.focus,
-                "search_intent": page.search_intent,
-                "style": self.style.prompt_lines(job.element),
-                "feedback": feedback,
-            }),
+            params,
             path: Some(ExecutionPath::StructuredOutput),
             provider: self.plan.model.provider.clone(),
             model: self.plan.model.id.clone(),
@@ -772,6 +853,156 @@ impl Engine<'_> {
         }
     }
 
+    /// Request eines Eintrags mit Schätzung und Reservierungsbetrag (`None` = Preis unbekannt).
+    fn planned(
+        &self,
+        element: Element,
+        schema: Value,
+        prepared: &PreparedInput,
+        text: &str,
+        image_tokens: Option<u64>,
+    ) -> Planned {
+        let answer = self
+            .plan
+            .answer_tokens
+            .unwrap_or(AnswerTokens::Fixed(512))
+            .tokens(None);
+        let mut request = Request {
+            model: self.plan.model.clone(),
+            required: Capabilities {
+                text: true,
+                structured_output: true,
+                vision: element == Element::Alt,
+                ..Capabilities::default()
+            },
+            input: Vec::new(),
+            instructions: text.to_string(),
+            questions: Vec::new(),
+            response_schema: Some(schema),
+            max_tokens: None,
+            temperature: None,
+            effort: None,
+            reasoning: Default::default(),
+        };
+        self.plan.apply_to(&mut request, None);
+        let chars = crate::cost::tokens::char_count(&prepared.values.text_block())
+            + crate::cost::tokens::char_count(text);
+        let images = u64::from(image_tokens.is_some());
+        let estimated_input_tokens = crate::cost::tokens::estimate_input_tokens(
+            chars,
+            images,
+            image_tokens.unwrap_or(0),
+            self.schema_overhead_tokens,
+        );
+        let estimated_output_tokens = raw_output_tokens(answer, self.plan.reasoning.effective);
+        let max_tokens = request
+            .max_tokens
+            .unwrap_or(estimated_output_tokens.saturating_mul(2));
+        let amount = reservation_for(
+            self.price,
+            estimated_input_tokens,
+            max_tokens,
+            images,
+            false,
+        );
+        Planned {
+            request,
+            amount,
+            estimated_input_tokens,
+            estimated_output_tokens,
+        }
+    }
+
+    /// Reserviert `amount`; ein ausgeschöpftes Budget hält den Rest des Laufs an (AI-013).
+    fn reserve(
+        &self,
+        task: &'static str,
+        amount: MicroUsd,
+        halt: &Mutex<Option<AiStatus>>,
+    ) -> Result<Reservation, AiStatus> {
+        self.ledger
+            .reserve(BudgetScope::task("ai", task), amount)
+            .map_err(|error| {
+                let status =
+                    crate::cost::reserve::status_for(&error).unwrap_or(AiStatus::BudgetExceeded);
+                if crate::cost::reserve::stops_all_ai_entries(&error)
+                    || crate::cost::reserve::exhausted_task(&error) == Some(task)
+                {
+                    *halt.lock().unwrap_or_else(|p| p.into_inner()) = Some(status.clone());
+                }
+                status
+            })
+    }
+
+    /// Schritte vor dem Bildabruf und der Abruf selbst (AI-026, „Reihenfolge“): bekannte Ausschlüsse, Einwilligung,
+    /// Sperren des Anbieters, Budget. Scheitert einer, wird nichts geladen.
+    async fn load_image(
+        &self,
+        alt: &AltRun<'_>,
+        entry: &AltImage,
+        prepared: &PreparedInput,
+        instructions: &str,
+        halt: &Mutex<Option<AiStatus>>,
+        stats: &Mutex<ImageStats>,
+    ) -> ImageStep {
+        let task = self.task(Element::Alt);
+        let provider = &self.plan.model.provider;
+        if self.control.is_stopped() {
+            return ImageStep::Stopped;
+        }
+        if let Some(status) = entry.excluded().or_else(|| self.halted(halt)) {
+            return ImageStep::Status(status, None);
+        }
+        if !self
+            .consent
+            .check(&prepared.consent_key(provider, task))
+            .is_granted()
+        {
+            return ImageStep::Status(AiStatus::PendingConsent, None);
+        }
+        // Untergrenze der Reservierung (ohne Bild-Tokens): Passt sie nicht, kann der Request nie hinausgehen.
+        let least = self.planned(Element::Alt, Value::Null, prepared, instructions, None);
+        let Some(least) = least.amount else {
+            return ImageStep::Status(AiStatus::SkippedPriceUnknown, None);
+        };
+        if least.0 > 0 {
+            match self.reserve(task, least, halt) {
+                Ok(probe) => {
+                    let _ = self.ledger.release(probe.id);
+                }
+                Err(status) => return ImageStep::Status(status, None),
+            }
+        }
+        let loaded = tokio::select! {
+            r = alt.shared.ready(&entry.image.url, provider, alt.max_base64) => r,
+            // Stoppen beendet Bildabrufe und ihre Wartezeiten sofort.
+            () = self.control.until_stopped() => return ImageStep::Stopped,
+        };
+        let mut stats = stats.lock().unwrap_or_else(|p| p.into_inner());
+        let mut count = |bytes: u64| {
+            stats.loaded += 1;
+            stats.bytes = stats.bytes.saturating_add(bytes);
+        };
+        match loaded {
+            Ok(lease) => {
+                count(lease.loaded_bytes);
+                ImageStep::Ready(lease)
+            }
+            Err(refusal) => {
+                let (status, detail) = refusal.status();
+                if let ImageRefusal::NotUsable(_, bytes) = refusal {
+                    count(bytes);
+                }
+                if status == AiStatus::SkippedImageUnavailable {
+                    stats.unavailable += 1;
+                } else {
+                    stats.skipped += 1;
+                }
+                ImageStep::Status(status, detail)
+            }
+        }
+    }
+
     /// Eine Runde: ein Request mit höchstens `schema_repairs` Reparaturversuchen (AI-021).
     #[allow(clippy::too_many_arguments)]
     async fn send_round(
@@ -780,17 +1011,13 @@ impl Engine<'_> {
         options: SuggestOptions,
         prepared: &PreparedInput,
         instructions: &str,
+        image_tokens: Option<u64>,
         halt: &Mutex<Option<AiStatus>>,
     ) -> (StructuredOutcome<RoundFailure>, Vec<(Sent, Option<String>)>) {
-        let schema = ResponseSchema::new(prompt::schema()).expect("suggestion schema is valid");
+        let schema = ResponseSchema::new(prompt::schema_of(job.element))
+            .expect("suggestion schema is valid");
         let repairs = RepairAttempts::new(options.schema_repairs).unwrap_or_default();
         let task = self.task(job.element);
-        let answer = self
-            .plan
-            .answer_tokens
-            .unwrap_or(AnswerTokens::Fixed(512))
-            .tokens(None);
-        let effective = self.plan.reasoning.effective;
         let run = run_with_repair(&schema, repairs, |repair| {
             let mut text = instructions.to_string();
             if let Some(repair) = &repair {
@@ -813,54 +1040,22 @@ impl Engine<'_> {
                         stopped: false,
                     });
                 }
-                let mut request = Request {
-                    model: self.plan.model.clone(),
-                    required: Capabilities {
-                        text: true,
-                        structured_output: true,
-                        ..Capabilities::default()
-                    },
-                    input: Vec::new(),
-                    instructions: text.clone(),
-                    questions: Vec::new(),
-                    response_schema: Some(schema_value),
-                    max_tokens: None,
-                    temperature: None,
-                    effort: None,
-                    reasoning: Default::default(),
-                };
-                self.plan.apply_to(&mut request, None);
-                let chars = crate::cost::tokens::char_count(&prepared.values.text_block())
-                    + crate::cost::tokens::char_count(&text);
-                let estimated_input_tokens = crate::cost::tokens::estimate_input_tokens(
-                    chars,
-                    0,
-                    0,
-                    self.schema_overhead_tokens,
-                );
-                let estimated_output_tokens = raw_output_tokens(answer, effective);
-                let max_tokens = request
-                    .max_tokens
-                    .unwrap_or(estimated_output_tokens.saturating_mul(2));
-                let Some(amount) =
-                    reservation_for(self.price, estimated_input_tokens, max_tokens, 0, false)
-                else {
+                let Planned {
+                    request,
+                    amount,
+                    estimated_input_tokens,
+                    estimated_output_tokens,
+                } = self.planned(job.element, schema_value, prepared, &text, image_tokens);
+                let Some(amount) = amount else {
                     return Err(RoundFailure {
                         status: AiStatus::SkippedNoCapableModel,
                         sent: None,
                         stopped: false,
                     });
                 };
-                let reservation = match self.ledger.reserve(BudgetScope::task("ai", task), amount) {
+                let reservation = match self.reserve(task, amount, halt) {
                     Ok(r) => r,
-                    Err(error) => {
-                        let status = crate::cost::reserve::status_for(&error)
-                            .unwrap_or(AiStatus::BudgetExceeded);
-                        if crate::cost::reserve::stops_all_ai_entries(&error)
-                            || crate::cost::reserve::exhausted_task(&error) == Some(task)
-                        {
-                            *halt.lock().unwrap_or_else(|p| p.into_inner()) = Some(status.clone());
-                        }
+                    Err(status) => {
                         return Err(RoundFailure {
                             status,
                             sent: None,
@@ -910,7 +1105,7 @@ impl Engine<'_> {
                 }
                 match guarded.outcome {
                     Outcome::Completed(response) => match response.content {
-                        Some(value) => Ok((RawAnswer::Json(value), sent)),
+                        Some(value) => Ok((raw_answer(job.element, value), sent)),
                         None => Ok((
                             RawAnswer::Unparsable {
                                 detail: "response has no content".into(),
@@ -968,7 +1163,9 @@ impl Engine<'_> {
         job: &ElementJob<'_>,
         options: SuggestOptions,
         page: &PageInput,
+        alt: Option<&AltRun<'_>>,
         halt: &Mutex<Option<AiStatus>>,
+        stats: &Mutex<ImageStats>,
     ) -> (usize, usize) {
         let element = job.element;
         let checker = self.checker(job, options);
@@ -977,7 +1174,14 @@ impl Engine<'_> {
         record.focus = page.focus.clone();
         record.model = Some(self.plan.model.id.clone());
         record.provisional = true;
-        let prepared = PreparedInput::new(&page.field_values(), &element.fields(), self.redactor);
+        let image = alt.and_then(|a| a.images.get(&page.url_id));
+        let mut prepared = match image {
+            Some(i) => {
+                record.subject = Some(i.subject.clone());
+                PreparedInput::new(&i.field_values(), &i.fields(), self.redactor)
+            }
+            None => PreparedInput::new(&page.field_values(), &element.fields(), self.redactor),
+        };
         let base = prompt::instructions(
             element,
             &job.limits,
@@ -987,8 +1191,44 @@ impl Engine<'_> {
                 focus: page.focus.as_deref(),
                 search_intent: page.search_intent.as_deref(),
                 style_lines: self.style.prompt_lines(element),
+                distinct_from_title: distinct_from_title(job, page),
             },
         );
+        // Belegt den Platz des Bildes bis zum letzten Request dieses Eintrags.
+        let mut _lease = None;
+        let mut sent_image_tokens = None;
+        if let Some(alt) = alt {
+            let step = match image {
+                Some(i) => self.load_image(alt, i, &prepared, &base, halt, stats).await,
+                None => ImageStep::Status(AiStatus::SkippedScope, None),
+            };
+            match step {
+                ImageStep::Ready(lease) => {
+                    sent_image_tokens = Some(image_tokens(
+                        alt.image_tokens.as_ref(),
+                        Some(lease.image.dimensions),
+                    ));
+                    prepared.values.insert(
+                        InputField::Image,
+                        FieldValue::Image {
+                            media_type: lease.image.media_type.to_string(),
+                            base64: crate::adapters::openai_responses::image::encode_base64(
+                                &lease.image.bytes,
+                            ),
+                        },
+                    );
+                    _lease = Some(lease);
+                }
+                ImageStep::Status(status, detail) => {
+                    record.status = status.to_string();
+                    record.status_detail = detail;
+                    record.provisional = false;
+                    self.commit(Vec::new(), Vec::new(), &record, &[]).await;
+                    return (0, 0);
+                }
+                ImageStep::Stopped => return (0, 0),
+            }
+        }
         let rounds = 1 + u32::from(options.repair_rounds);
         let mut feedback: Option<String> = None;
         let (mut requests_sent, mut cache_hits) = (0usize, 0usize);
@@ -1035,12 +1275,19 @@ impl Engine<'_> {
                 }
                 rows.push((row, RequestDetails::default()));
                 match hit {
-                    CachedAnswer::Success(value) => Round::Candidates(candidates_of(&value)),
+                    CachedAnswer::Success(value) => Round::Candidates(answer_of(&value)),
                     CachedAnswer::Refusal => Round::Status(AiStatus::Refusal),
                 }
             } else {
                 let (outcome, sent) = self
-                    .send_round(job, options, &prepared, &instructions, halt)
+                    .send_round(
+                        job,
+                        options,
+                        &prepared,
+                        &instructions,
+                        sent_image_tokens,
+                        halt,
+                    )
                     .await;
                 let last = sent.len().saturating_sub(1);
                 for (i, (s, validator_error)) in sent.iter().enumerate() {
@@ -1064,7 +1311,7 @@ impl Engine<'_> {
                         if self.cache.use_cache {
                             cache_rows.push(self.cache_row(&key, STATUS_SUCCESS, &value));
                         }
-                        Round::Candidates(candidates_of(&value))
+                        Round::Candidates(answer_of(&value))
                     }
                     StructuredOutcome::Refusal => {
                         if self.cache.use_cache {
@@ -1086,31 +1333,42 @@ impl Engine<'_> {
                     break;
                 }
                 Round::Status(status) => {
+                    if status == AiStatus::QuotaExceeded && sent_image_tokens.is_some() {
+                        // Weitere Bilder würden nur für einen gesperrten Anbieter geladen.
+                        halt.lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .get_or_insert(status.clone());
+                    }
                     record.status = status.to_string();
                     record.provisional = false;
                     record.rounds = round;
                     self.commit(rows, cache_rows, &record, &sent_list).await;
                     break;
                 }
-                Round::Candidates(values) => {
+                Round::Candidates(answer) => {
                     let first = record.candidates.len() as u32 + 1;
-                    let new: Vec<StoredCandidate> = values
-                        .iter()
-                        .take(usize::from(options.candidates))
-                        .enumerate()
-                        .map(|(i, raw)| {
-                            let c = checker.check(page.url_id, page.language.as_deref(), raw);
-                            StoredCandidate {
-                                index: first + i as u32,
-                                valid: c.valid(),
-                                value: c.value,
-                                length: c.length,
-                                pixel_width: Some(c.pixel_width),
-                                violations: c.violations,
-                                round,
-                            }
-                        })
-                        .collect();
+                    record.decorative = answer.decorative;
+                    let new: Vec<StoredCandidate> =
+                        texts_of(answer, usize::from(options.candidates))
+                            .iter()
+                            .enumerate()
+                            .map(|(i, raw)| {
+                                let mut c =
+                                    checker.check(page.url_id, page.language.as_deref(), raw);
+                                if record.decorative == Some(true) && c.value.is_empty() {
+                                    c.violations.clear();
+                                }
+                                StoredCandidate {
+                                    index: first + i as u32,
+                                    valid: c.valid(),
+                                    value: c.value,
+                                    length: c.length,
+                                    pixel_width: element.has_pixel_rule().then_some(c.pixel_width),
+                                    violations: c.violations,
+                                    round,
+                                }
+                            })
+                            .collect();
                     let any_valid = new.iter().any(|c| c.valid);
                     record.candidates.extend(new.iter().cloned());
                     record.rounds = round;
@@ -1140,6 +1398,52 @@ impl Engine<'_> {
     }
 }
 
+/// Geplanter Request.
+struct Planned {
+    request: Request,
+    amount: Option<MicroUsd>,
+    estimated_input_tokens: u64,
+    estimated_output_tokens: u64,
+}
+
+/// „H1 darf Title gleichen“ ist für diese Seite aus (AI-074).
+fn distinct_from_title(job: &ElementJob<'_>, page: &PageInput) -> bool {
+    job.element == Element::H1 && !job.index.forbidden_titles(page.url_id).is_empty()
+}
+
+/// Texte einer Antwort, höchstens `n` (K4-51). Bei einem dekorativen Bild ist Kandidat 1 der leere Text („leer lassen“,
+/// AI-073); Vorschläge des Modells stehen dahinter.
+fn texts_of(answer: Answer, n: usize) -> Vec<String> {
+    let decorative = answer.decorative == Some(true);
+    let texts = answer
+        .candidates
+        .into_iter()
+        .filter(|t| !decorative || !t.trim().is_empty());
+    if decorative {
+        std::iter::once(String::new())
+            .chain(texts)
+            .take(n)
+            .collect()
+    } else {
+        texts.take(n).collect()
+    }
+}
+
+/// Schreibt die Angaben der maßgeblichen Einbindung (`Alt Text`, `Pages`) an die Einträge der Bilder (AI-073).
+pub async fn store_subjects(
+    store: &dyn SuggestStore,
+    images: &BTreeMap<i64, AltImage>,
+    url_ids: &[i64],
+) -> Result<(), String> {
+    let ids: std::collections::BTreeSet<i64> = url_ids.iter().copied().collect();
+    let mut records = store.load_all(Element::Alt).await?;
+    records.retain(|r| ids.contains(&r.url_id));
+    for r in &mut records {
+        r.subject = images.get(&r.url_id).map(|i| i.subject.clone());
+    }
+    store.save_all(records).await
+}
+
 /// Nachlauf ohne Request (AI-071 Stufe 2) am Ende eines Laufs über dessen Einträge `url_ids` (AI-071, Nachträge
 /// K4-32 und K4-33; [`post_pass_run`]): regulär am Ende von [`Engine::run`], nach dem Stoppen durch den Laufrahmen
 /// (laufende Requests sind übernommen). Schreibt nur die Einträge des Laufs; Rückgabe: alle Einträge des Elements.
@@ -1151,6 +1455,7 @@ pub async fn finish_run(
     duplicates: bool,
 ) -> Result<Vec<ElementRecord>, String> {
     let run: std::collections::BTreeSet<i64> = url_ids.iter().copied().collect();
+    let duplicates = duplicates && element.has_duplicate_rule();
     let records = post_pass_run(store.load_all(element).await?, &run, index, duplicates);
     let changed: Vec<ElementRecord> = records
         .iter()
@@ -1169,6 +1474,7 @@ pub async fn finish(
     index: &SiteIndex,
     duplicates: bool,
 ) -> Result<Vec<ElementRecord>, String> {
+    let duplicates = duplicates && element.has_duplicate_rule();
     let records = post_pass(store.load_all(element).await?, index, duplicates);
     store.save_all(records.clone()).await?;
     Ok(records)

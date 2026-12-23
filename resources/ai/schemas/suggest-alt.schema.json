@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "decorative": {
+      "type": "boolean"
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "decorative",
+    "candidates"
+  ],
+  "additionalProperties": false
+}
