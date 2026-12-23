@@ -25,6 +25,8 @@ fn help_and_lists_name_no_prepared_entry() {
     assert!(keys
         .lines()
         .any(|k| k == "extraction.structured_data.json_ld"));
+    // Seit 1.2 gebaut (08 AI-026).
+    assert!(keys.lines().any(|k| k == "ai.images.include_external"));
     for key in keys.lines() {
         assert!(!is_prepared_key(key), "{key}");
     }

@@ -13,8 +13,6 @@ pub const PREPARED_KEYS: &[&str] = &[
     "extraction.social",
     "extraction.social_images",
     "social",
-    // BILD (08 AI-026)
-    "ai.images",
     // DataForSEO (09): B01 und die übrigen Pakete
     "link_metrics",
     "dataforseo",
