@@ -679,10 +679,11 @@ pub fn column_source() -> Option<Box<dyn ColumnSource>> {
     Some(Box::new(Source))
 }
 
-/// Ist `c` eine KI-Spalte (Antworten der Decision-Fragen oder Sperren je AI-Crawler-Kategorie, AI-121)? Erkannt an der
-/// Datenquelle des SQL-Ausdrucks; gilt in jedem Tab (Internal und „AI Decisions“).
+/// Ist `c` eine KI-Spalte (Antworten der Decision-Fragen, Ergebnisse eigener Prompts oder Sperren je AI-Crawler-Kategorie,
+/// AI-121)? Erkannt an der Datenquelle des SQL-Ausdrucks; gilt in jedem Tab.
 pub fn is_ai_column(c: &ColumnDef) -> bool {
-    matches!(c.sql, ColumnSql::Expr(sql)
+    super::ai::is_prompt_column(c)
+        || matches!(c.sql, ColumnSql::Expr(sql)
         if sql.contains("FROM ai_answers a WHERE") || sql.contains("f.flag = 'ai_blocked_"))
 }
 
@@ -699,6 +700,11 @@ pub fn ai_column_keys(cfg: &CrawlConfig) -> Vec<&'static str> {
         crate::ai_search::access::INTERNAL_COLUMN_SQL
             .iter()
             .map(|(k, _)| *k),
+    );
+    keys.extend(
+        super::dynamic_columns(super::ai::ID, cfg)
+            .iter()
+            .map(|c| c.key),
     );
     keys
 }

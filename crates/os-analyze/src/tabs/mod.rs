@@ -248,6 +248,9 @@ pub fn column_sources() -> Vec<(&'static str, Box<dyn ColumnSource>)> {
     // (AI-036, AI-121).
     add("AI Decisions", ai_decisions::column_source());
     add("Internal", internal::ai_column_source());
+    // M4-P02 (INTEG-174): Ergebnisspalten und Filter der eigenen Prompts.
+    add("AI", ai::column_source());
+    add("Internal", ai::internal_column_source());
     add("PageSpeed", pagespeed::column_source());
     add("Mobile", mobile::column_source());
     #[cfg(feature = "testing")]
@@ -1218,6 +1221,9 @@ pub fn configured_for_file(cfg: &os_model::CrawlConfig, file: &os_store::CrawlFi
 }
 fn configure(cfg: &os_model::CrawlConfig, file: Option<&os_store::CrawlFile>) -> Vec<TabDef> {
     let mut tabs = configure_sources(cfg, file, column_sources());
+    if let Some(tab) = tabs.iter_mut().find(|t| t.id == ai::ID) {
+        tab.population = ai::population(cfg);
+    }
     // 05 UI-145 (Nachtrag 11.12.2026, Ergänzung): die Form der KI-Grundmenge nach `links_target` der geöffneten Datei.
     if let Some(file) = file {
         if let Some(tab) = tabs.iter_mut().find(|t| t.id == ai_decisions::ID) {
