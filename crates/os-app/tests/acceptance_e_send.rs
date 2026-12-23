@@ -233,7 +233,8 @@ async fn equal_texts_are_sent_once() {
         1,
         "der Text hat schon einen Vektor"
     );
-    assert_eq!(bench.scores().await[&url("/4.html")].similar, Some(3));
+    let s = bench.scores().await;
+    assert_eq!(s[&url("/4.html")].similar, Some(3), "{s:#?}");
 }
 
 // spec: AI-018
@@ -319,6 +320,8 @@ async fn the_budget_limits_pages_and_queries() {
 // Einwilligung bereitsteht. Eine Suchanfrage folgt dem gewählten Satz, nicht der Modellwahl.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn there_is_never_a_second_recipient() {
+    // Wenige Seiten: Ab zehn Fehlern hielte der Schutzschalter (AI-017) den Lauf fünf Minuten an.
+    let pages: Vec<Page> = shoe_pages().into_iter().take(5).collect();
     let b = book(shoes());
     let broken = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let (own, other) = {
@@ -332,7 +335,7 @@ async fn there_is_never_a_second_recipient() {
         .await;
         (own, provider(&b).await)
     };
-    let site = Site::new(&shoe_pages()).await;
+    let site = Site::new(&pages).await;
     let bench = start(
         &settings(|s| {
             at(s, "openai", other.base());
@@ -550,7 +553,14 @@ async fn one_failing_page_does_not_harm_the_others() {
         bench.run().await;
         assert_eq!(bench.sets()[0].1, 10);
         let scores = bench.scores().await;
-        relevance.push(scores[&url("/schuh-a.html")].relevance.unwrap());
+        let exact = hits(&bench.try_search(json!({"view": "nearest"})).await.unwrap());
+        relevance.push(
+            exact
+                .iter()
+                .find(|h| h.0 == url("/schuh-a.html"))
+                .unwrap()
+                .1,
+        );
         if with_bad {
             assert_eq!(requests(&server).len(), 1 + 11);
             let bad = &scores[&url("/bad.html")];

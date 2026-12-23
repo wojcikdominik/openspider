@@ -31,11 +31,12 @@ fn linked_pages() -> Vec<Page> {
             ],
             // Doppelte Links zählen einmal.
             "/schuh-b.html" => &["/schuh-a.html", "/schuh-a.html"],
-            "/schuh-c.html" | "/lauf-0.html" | "/steuer.html" => &["/schuh-a.html"],
+            "/schuh-c.html" | "/steuer.html" => &["/schuh-a.html"],
             _ => &[],
         };
         p.links = links.iter().map(|l| l.to_string()).collect();
     }
+    pages.push(page("/abgaben.html", "STEUER Abgaben").links(&["/schuh-a.html"]));
     pages.push(page("/blog/eins.html", "LAUF1 Blog eins"));
     pages.push(page("/blog/zwei.html", "SCHUHB Blog zwei"));
     pages
@@ -309,7 +310,7 @@ async fn links_connect_exactly_the_pages_of_the_diagram() {
     let sources = ids(&[
         "/schuh-b.html",
         "/schuh-c.html",
-        "/lauf-0.html",
+        "/abgaben.html",
         "/steuer.html",
     ]);
     assert_eq!(
@@ -400,10 +401,10 @@ async fn segment_and_embedding_set_select_the_points() {
     };
     let (r, csv) = run(None, json!({})).await;
     assert_eq!(r["set"]["provider"], "custom:test", "gewählter Satz");
-    assert_eq!(assert_consistent(&r, &csv).len(), 10);
+    assert_eq!(assert_consistent(&r, &csv).len(), 11);
     let (r, csv) = run(Some(openai_set.clone()), json!({})).await;
     assert_eq!(r["set"]["provider"], "openai");
-    assert_eq!(assert_consistent(&r, &csv).len(), 12);
+    assert_eq!(assert_consistent(&r, &csv).len(), 13);
     let (r, csv) = run(Some(openai_set), json!({"segment": 0})).await;
     let shown = assert_consistent(&r, &csv);
     assert_eq!(

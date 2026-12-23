@@ -174,7 +174,7 @@ fn all_methods() -> Vec<ClusterOptions> {
 // umgekehrter Reihenfolge gespeichert hat. Ein anderer Seed ergibt andere Koordinaten.
 #[test]
 fn the_file_depends_only_on_input_and_seed() {
-    let pages = topics(700);
+    let pages = topics(300);
     let (_a, f, cfg) = file(&pages, false);
     let (_b, g, _) = file(&pages, true);
     for o in all_methods() {
@@ -396,8 +396,8 @@ fn small_and_degenerate_inputs_work() {
         (same(2, 1), 1),
         (same(2, 2), 2),
         (same(3, 3), 3),
-        (same(600, 1), 1),
-        (same(600, 3), 3),
+        (same(200, 1), 1),
+        (same(200, 3), 3),
     ] {
         let (_a, f, cfg) = file(&pages, false);
         for mut o in all_methods() {

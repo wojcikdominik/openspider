@@ -143,7 +143,7 @@ pub fn answer(book: &Book, seen: &Seen) -> Reply {
         json!({
             "object": "list", "model": "e",
             "data": vectors.iter().enumerate().map(|(i, v)| json!({"object": "embedding", "index": i, "embedding": v})).collect::<Vec<_>>(),
-            "usage": {"prompt_tokens": 10 * texts.len(), "total_tokens": 10 * texts.len()},
+            "usage": {"prompt_tokens": texts.len(), "total_tokens": texts.len()},
         }),
     )
 }
@@ -544,8 +544,9 @@ impl Bench {
             json!({"tasks": ["embedding"], "selection": selection, "confirmed": true}),
         )
         .await?;
-        if let Some(op) = r["analysis"]["opId"].as_str() {
-            wait_op(&self.app, op).await?;
+        if r["end"] == "Completed" {
+            let op = r["analysis"]["opId"].as_str();
+            wait_op(&self.app, op.unwrap_or_else(|| panic!("ohne Analyse: {r}"))).await?;
         }
         Ok(r)
     }
@@ -689,8 +690,11 @@ impl Bench {
             .clone()
     }
 
-    /// Bulk-Export als CSV: Kopfzeile und Zeilen.
+    /// Bulk-Export als CSV: Kopfzeile und Zeilen. Vorher läuft die ganze Crawl-Analyse, die OUT-052 voraussetzt.
     pub async fn bulk(&self, name: &str) -> (Vec<String>, Vec<Vec<String>>) {
+        outcome(&self.app, "analysis.start", json!({"steps": null}))
+            .await
+            .unwrap_or_else(|e| panic!("analysis.start: {e:?}"));
         let dir = tempfile::tempdir().unwrap();
         let r = self
             .try_bulk(name, dir.path(), "csv")
@@ -781,6 +785,11 @@ pub fn hits(v: &Value) -> Vec<(String, f64)> {
 
 pub fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
+}
+
+/// Vergleich mit einem Wert der Tabelle, die drei Nachkommastellen zeigt (INTEG-181).
+pub fn shown(table: f64, exact: f64) -> bool {
+    (table - exact).abs() <= 0.000_501
 }
 
 pub fn budget(c: &mut CrawlConfig, micro: u64) {

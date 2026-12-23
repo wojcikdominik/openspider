@@ -74,7 +74,7 @@ fn workbook(path: &Path) -> (String, usize) {
     let (mut strings, mut formulas) = (String::new(), 0);
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).unwrap();
-        let name = f.name().to_string();
+        let name = f.name().unwrap().into_owned();
         let mut xml = String::new();
         if !name.ends_with(".xml") || f.read_to_string(&mut xml).is_err() {
             continue;
@@ -173,7 +173,7 @@ async fn every_place_shows_the_same_pages_and_scores() {
         assert_eq!(list.len() as u64, scores[address].similar.unwrap());
         assert_eq!(d["similarTotal"].as_u64(), Some(2));
         assert_eq!(
-            (&list[0].0, near(list[0].1, scores[address].score.unwrap())),
+            (&list[0].0, shown(scores[address].score.unwrap(), list[0].1)),
             (&scores[address].closest, true)
         );
         detail.extend(list.into_iter().map(|(p, s)| (address.clone(), p, s)));
@@ -195,9 +195,9 @@ async fn every_place_shows_the_same_pages_and_scores() {
     let (header, rows) = bench.bulk("Content:Low Relevance Content").await;
     assert_eq!(header, ["Address", "Semantic Relevance Score"]);
     assert_eq!(rows.len(), 1);
-    assert!(near(
-        rows[0][1].parse().unwrap(),
-        scores[&url("/steuer.html")].relevance.unwrap()
+    assert!(shown(
+        scores[&url("/steuer.html")].relevance.unwrap(),
+        rows[0][1].parse().unwrap()
     ));
 }
 
@@ -559,7 +559,7 @@ async fn the_search_lists_and_exports_the_same_hits() {
         assert!(found.windows(2).all(ordered), "{view}: {found:?}");
         for (address, score) in &found {
             assert!(
-                near(*score, scores[address].relevance.unwrap()),
+                shown(scores[address].relevance.unwrap(), *score),
                 "{address}"
             );
         }

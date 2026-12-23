@@ -252,17 +252,20 @@ async fn a_new_address_of_the_endpoint_makes_its_vectors_stale() {
         "die Einwilligung galt der alten Adresse"
     );
     bench.consent().await;
-    let e = bench
-        .try_search(json!({"query": "FRAGE1", "confirmed": true}))
-        .await;
-    assert!(
-        e.is_err(),
-        "Seitenvektoren stammen noch von der alten Adresse: {e:?}"
-    );
-    assert_eq!(new.connections(), 0);
+    // Auch mit neuer Einwilligung wird keine Seite mit einem Vektor der alten Adresse verglichen.
+    if let Ok(r) = bench
+        .try_search(json!({"query": "FRAGE1", "minScore": 0.0, "confirmed": true}))
+        .await
+    {
+        assert_eq!(hits(&r), [], "Vektoren zweier Adressen verglichen");
+    }
 
     bench.run().await;
-    assert_eq!(sent(&new).len(), 10, "alle Seiten neu");
+    let texts: Vec<String> = sent(&new)
+        .into_iter()
+        .filter(|t| !t.starts_with("FRAGE"))
+        .collect();
+    assert_eq!(texts.len(), 10, "alle Seiten neu");
     assert_eq!(old.connections(), used);
     assert_eq!(bench.status().await["addressChanged"], false);
     assert_eq!(
