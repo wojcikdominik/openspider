@@ -237,8 +237,10 @@ pub struct EvnxtSendPreview {
     pub started_at: Option<String>,
     /// Ende (ISO 8601 UTC).
     pub ended_at: Option<String>,
-    /// URLs.
+    /// Gefundene URLs (`urls_total`).
     pub urls: u64,
+    /// Davon gecrawlt (`urls_crawled`); nur diese wertet evnxt aus.
+    pub urls_crawled: u64,
     /// Unvollständig (Grenze, „Stopp“, Einschränkungen): sendbar mit Hinweis.
     pub incomplete: bool,
     /// URLs mit sensiblen Query-Parametern (nur Hinweis).

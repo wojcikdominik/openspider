@@ -129,6 +129,10 @@ export function quotaText(t: TFn, f: Formatters, quota: EvnxtQuotaDto | null | u
   return [amount.trim(), date ? t("evnxt-quota-renews", { date }) : ""].filter(Boolean).join(" ");
 }
 
+/** evnxt wertet nur gecrawlte URLs aus; gefundene stehen daneben, wenn es mehr sind (Kapitel 12, F2, „Anzeige“). */
+export const urlCount = (t: TFn, f: Formatters, p: Pick<EvnxtSendPreview, "urls" | "urlsCrawled">): string =>
+  p.urls === p.urlsCrawled ? f.integer(p.urls) : t("evnxt-crawl-urls-both", { crawled: f.integer(p.urlsCrawled), found: f.integer(p.urls) });
+
 /** Was vor dem Senden noch fehlt; leer = der Hauptknopf ist aktiv. */
 export type Blocker = "notSendable" | "noAccount" | "cannotSend" | "noWebsite" | "chooseWebsite" | "websiteLocked" | "quota" | "consent" | "confirm";
 

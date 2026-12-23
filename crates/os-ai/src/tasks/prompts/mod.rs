@@ -6,6 +6,7 @@
 //! * [`run`]: Voranschlag und Lauf, nach dem Crawl als Auftrag, während des Crawls aus der KI-Warteschlange.
 //!
 //! Form und Prüfung der Prompts stehen in `os_model::ai::prompts`, die Ergebnisse in `os_store::ai::prompt_results`.
+mod images;
 pub mod input;
 pub mod moderation;
 pub mod run;
@@ -68,6 +69,26 @@ impl PromptNotice {
 pub struct ActivePrompts {
     pub prompts: Vec<PromptDef>,
     pub notices: Vec<PromptNotice>,
+}
+
+impl ActivePrompts {
+    /// Nimmt Prompts mit Bild-Eingabe heraus und meldet sie: Dieser Lauf kann keine Bilder laden, weil der Crawl noch läuft
+    /// oder der Aufrufer keinen Lader hat (08 AI-026).
+    pub(crate) fn hold_images(&mut self, cfg: &CrawlConfig) {
+        let entries = read_prompts(cfg, &cfg.ai.prompts);
+        let notices = &mut self.notices;
+        self.prompts.retain(|p| {
+            if p.takes_image() {
+                let entry = entries.iter().find(|e| e.id == p.id);
+                notices.push(PromptNotice {
+                    id: p.id.clone(),
+                    name: entry.map_or_else(|| p.id.clone(), |e| e.display_name.clone()),
+                    issue: PromptIssue::ImagesNotLoadable,
+                });
+            }
+            !p.takes_image()
+        });
+    }
 }
 
 /// Eingeschaltete Prompts des Profils (nur bei `ai.enabled`), eingeschränkt auf die Kennungen `only` (leer = alle).
@@ -158,6 +179,9 @@ pub fn model_of(env: &RunEnv, def: &PromptDef) -> Result<PromptModel, AiStatus> 
     )?;
     if plan.model_ref != wanted {
         return Err(AiStatus::SkippedPolicy);
+    }
+    if def.takes_image() && !plan.model.capabilities.vision {
+        return Err(AiStatus::SkippedNoCapableModel);
     }
     Ok(PromptModel {
         model: plan.model,

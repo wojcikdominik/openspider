@@ -134,6 +134,7 @@ impl Shared {
             started_at: facts.started_at.map(|t| t.to_db()),
             ended_at: facts.ended_at.map(|t| t.to_db()),
             urls: facts.urls_total,
+            urls_crawled: facts.urls_crawled,
             incomplete: facts.incomplete,
             sensitive_urls: facts.sensitive_urls,
             estimated_bytes: rules::estimated_bytes(&facts),

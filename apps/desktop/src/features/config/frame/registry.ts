@@ -1,5 +1,6 @@
 import type { ConfigDraft } from "./draft";
 import { aiPreviewNow } from "../../ai/preview";
+import { promptsConfigPage } from "../../ai/prompts/PromptsPage";
 import { aiConfigPages } from "../../ai/settings";
 import { GROUP_ORDER, KNOWN_PAGES, pageTitleKey, type ConfigPage } from "./types";
 
@@ -26,7 +27,7 @@ export function resolvePages(
   for (const k of KNOWN_PAGES) byId.set(k.id, { id: k.id, group: k.group, order: k.order, titleKey: pageTitleKey(k.id), anchors: [], fields: [], Component: null });
   for (const p of found) byId.set(p.id, p);
   // M4-F02 (Plan M4 E1, E-2 b): KI-Konfigurationsseiten nur mit eingeschaltetem Schalter „KI (Vorschau)“.
-  if (aiPreview) for (const p of aiConfigPages) byId.set(p.id, p);
+  if (aiPreview) for (const p of [...aiConfigPages, promptsConfigPage]) byId.set(p.id, p);
   return [...byId.values()].sort((a, b) => a.order - b.order);
 }
 

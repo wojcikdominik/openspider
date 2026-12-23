@@ -74,11 +74,11 @@ pub fn apply(
             record.review = ReviewStatus::Accepted;
         }
         ReviewAction::Edit { value } => {
-            let checked = checker.check(record.url_id, language, value);
+            let checked = check_value(record, checker, language, value);
             record.accepted = Some(AcceptedValue {
-                value: checked.value,
                 length: checked.length,
-                pixel_width: Some(checked.pixel_width),
+                pixel_width: pixels(checker, &checked),
+                value: checked.value,
                 violations: checked.violations,
                 origin: Origin::Edited,
                 candidate: None,
@@ -105,6 +105,8 @@ pub struct BulkResult {
     /// URLs ohne gültigen Kandidaten (z. B. `No valid suggestion`); sie bleiben `Open` und werden gezählt gemeldet.
     pub skipped: usize,
     pub skipped_url_ids: Vec<i64>,
+    /// Davon Bilder, deren Kandidat 1 „leer lassen“ ist: nur einzeln zu übernehmen (AI-073).
+    pub decorative: usize,
 }
 
 /// „Kandidat 1 übernehmen“ für viele URLs: nur gültige Kandidaten (Status `Valid`), alle anderen bleiben unverändert.
@@ -112,7 +114,9 @@ pub fn accept_first(records: &mut [ElementRecord], now: &str) -> BulkResult {
     let mut result = BulkResult::default();
     for r in records {
         let valid = r.status == STATUS_VALID && r.selected_candidate().is_some_and(|c| c.valid);
-        if !valid {
+        let empty = valid && r.selected_candidate().is_some_and(|c| c.value.is_empty());
+        if !valid || empty {
+            result.decorative += usize::from(empty);
             result.skipped += 1;
             result.skipped_url_ids.push(r.url_id);
             continue;
@@ -143,6 +147,28 @@ pub fn check_text(
     checker.check(url_id, language, text)
 }
 
+/// Prüft einen Wert des Eintrags. Der leere Alt-Text eines als dekorativ eingeschätzten Bildes ist gültig (AI-073).
+pub fn check_value(
+    record: &ElementRecord,
+    checker: &Checker<'_>,
+    language: Option<&str>,
+    value: &str,
+) -> Checked {
+    let mut checked = checker.check(record.url_id, language, value);
+    if record.decorative == Some(true) && checked.value.is_empty() {
+        checked.violations.clear();
+    }
+    checked
+}
+
+/// Pixelbreite, wie sie gespeichert wird: `None` für Elemente ohne Pixelregel.
+fn pixels(checker: &Checker<'_>, checked: &Checked) -> Option<u32> {
+    checker
+        .element
+        .has_pixel_rule()
+        .then_some(checked.pixel_width)
+}
+
 /// Neuprüfung aller Einträge eines Elements mit den **aktuellen** Grenzwerten und Regeln, ohne Request (AI-075):
 /// Länge, Pixelbreite, Dubletten, Format, Sprache und Stil jedes Kandidaten werden neu bestimmt, danach läuft der
 /// Nachlauf der Dublettenprüfung über alle Einträge des Elements (AI-075, Nachtrag 28.11.2026: übernommene Werte vorab
@@ -157,22 +183,30 @@ pub fn revalidate(
     let mut out = Vec::with_capacity(records.len());
     for mut r in records {
         let lang = languages.get(&r.url_id).cloned().flatten();
-        for c in &mut r.candidates {
-            let checked = checker.check(r.url_id, lang.as_deref(), &c.value);
+        for i in 0..r.candidates.len() {
+            let checked = check_value(&r, checker, lang.as_deref(), &r.candidates[i].value);
+            let c = &mut r.candidates[i];
             c.length = checked.length;
-            c.pixel_width = Some(checked.pixel_width);
+            c.pixel_width = pixels(checker, &checked);
             c.valid = checked.valid();
             c.violations = checked.violations;
         }
-        if let Some(a) = &mut r.accepted {
-            let checked = checker.check(r.url_id, lang.as_deref(), &a.value);
+        let checked = r
+            .accepted
+            .as_ref()
+            .map(|a| check_value(&r, checker, lang.as_deref(), &a.value));
+        if let (Some(a), Some(checked)) = (&mut r.accepted, checked) {
             a.length = checked.length;
-            a.pixel_width = Some(checked.pixel_width);
+            a.pixel_width = pixels(checker, &checked);
             if a.origin == Origin::Edited {
                 a.violations = checked.violations;
             }
         }
         out.push(r);
     }
-    post_pass(out, index, checker.rules.duplicates)
+    post_pass(
+        out,
+        index,
+        checker.rules.duplicates && checker.element.has_duplicate_rule(),
+    )
 }

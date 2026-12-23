@@ -636,6 +636,7 @@ Menü „Bulk Export“. Alle Bulk-Exporte beziehen sich auf den gesamten Crawl 
   - [ ] Zwei Seiten mit identischem Inhaltsbereich → je Seite eine Zeile (Paar symmetrisch in beide Richtungen).
   - [ ] Bei Schwelle 90 % erscheinen Paare mit 89,9 % nicht, mit 90,0 % schon.
   - [ ] Exporte erfordern abgeschlossene Crawl-Analyse; sonst Hinweis „Crawl-Analyse ausführen“ und leerer Export.
+    - **Klarstellung 23.12.2026 (OS-Festlegung):** Maßgeblich sind nur die Schritte der Crawl-Analyse, aus denen der jeweilige Export seine Werte bezieht; ein offener fremder Schritt (z. B. Canonicals) sperrt ihn nicht. Fehlen bei `Semantically Similar` oder `Low Relevance Content` die Vektoren, nennt der Hinweis die fehlenden Embeddings und fordert nicht zur Crawl-Analyse auf (INTEG-180).
   - [ ] Seite mit 2 Rechtschreib- und 1 Grammatikfehler → `Spelling Errors` 2 Zeilen, `Grammar Errors` 1 Zeile, `Spelling & Grammar Errors` 3 Zeilen; Zeilenzahl kombiniert = Summe der beiden Einzelexporte (Invariante, Registry-Test).
   - [ ] `--bulk-export "Content:Spelling Errors,Content:Grammar Errors"` erzeugt `content_spelling_errors.csv` und `content_grammar_errors.csv`.
   - [ ] Fehler im Title werden mit `Page Section`=`Page Title` ausgegeben, Fehler im Fließtext mit `Page Section`=`Body`.
@@ -2572,6 +2573,9 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   - [ ] Hilfe → „Neuigkeiten“ zeigt die Notes der aktuellen Version, auch ohne Update.
   - [ ] Bedienung nur per Tastatur möglich, Esc schließt, Fokus kehrt zurück; axe ohne kritische oder schwerwiegende Verstöße (UI-126).
   - [ ] Kein Netzwerkzugriff beim Anzeigen (Netzwerkmitschnitt bzw. Test mit blockiertem Netz).
+- **Nachtrag 22.12.2026:** Nach einem Rückfall auf eine ältere Version ist diese die zuletzt gestartete; das nächste Update kündigt seine Neuigkeiten erneut an. Ist die gespeicherte Version nicht lesbar, gilt sie als unbekannt: Die App zeigt nichts und speichert die laufende Version. Der Übergang oben gilt nur, wenn die gespeicherte Version fehlt.
+  - [ ] Gestartet 1.0.0-beta.4, danach 1.0.0-beta.3, danach wieder 1.0.0-beta.4 → beim letzten Start Dialog mit den Notes von beta.4.
+  - [ ] Unlesbare gespeicherte Version (z. B. „vier“) → kein Dialog; gespeicherte Version danach = aktuelle.
 - **Testfixture:** Profilverzeichnisse mit gespeicherter Version beta.2/beta.3/beta.4, leeres Profil, Profil mit Einstellungen ohne gespeicherte Version; eingebettete Test-Notes für mehrere Versionen.
 
 ---

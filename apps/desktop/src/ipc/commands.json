@@ -840,6 +840,36 @@
     "longRunning": false
   },
   {
+    "name": "viz.clusterInfo",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.cluster",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": true
+  },
+  {
+    "name": "viz.clusterResult",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.clusterLinks",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.clusterCsv",
+    "args": "JsonValue",
+    "ret": "string",
+    "longRunning": false
+  },
+  {
     "name": "mcp.status",
     "args": "void",
     "ret": "McpStatus",
@@ -1405,6 +1435,36 @@
   },
   {
     "name": "ai.suggestFocusImport",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.suggestImage",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.suggestImplementation",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticStatus",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticSelect",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticSearch",
     "args": "JsonValue",
     "ret": "JsonValue",
     "longRunning": false

@@ -1,0 +1,13 @@
+{
+  "id": "alt-text-describes-image",
+  "version": "1.0.0",
+  "name": "AI Alt Text Matches Image",
+  "type": "predicate",
+  "instructions": "Answer true if the alt text appropriately conveys the content or the function of the image, as someone who cannot see the image would need it. A short alt text is sufficient if it names what matters in the given context; for an image that serves as a control or a logo, naming its function or the brand is appropriate. Answer false if the alt text is a file name or camera name (for example \"IMG_2034\"), a filler word such as \"image\", \"picture\" or \"photo\", a list of keywords, or a description of something the image does not show. Use the image context only to understand the purpose of the image. Do not rate the style, the spelling or the length of the alt text.",
+  "subject": "image",
+  "inputs": [
+    { "field": "image", "required": true },
+    { "field": "alt", "required": true },
+    "image_context"
+  ]
+}

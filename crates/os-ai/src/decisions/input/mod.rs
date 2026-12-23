@@ -12,6 +12,10 @@
 //! * Bilder: über 20 MB `Skipped (image too large)`, nicht unterstütztes Format `Skipped (unsupported format)`; längste
 //!   Kante über 2.048 px → Verkleinerung auf 2.048 px ([`resized_dimensions`], [`ImageResizer`]).
 //! * Fragen mit identischer Eingabe und identischem Ausführungsweg werden gebündelt ([`bundle_key`]).
+mod image_blocks;
+pub mod images;
+
+use os_model::ai::sizes::{self, Size};
 use os_model::ai::AiStatus;
 
 use super::format::{QuestionDef, Subject};
@@ -75,15 +79,25 @@ pub fn page_text_limit(question: &QuestionDef, model_setting: Option<u64>) -> us
 }
 
 /// Bilddaten eines Eintrags.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ImageData {
     /// Medientyp laut Crawl; die Bytes haben Vorrang.
     pub media_type: Option<String>,
     pub bytes: Vec<u8>,
 }
 
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for ImageData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImageData")
+            .field("media_type", &self.media_type)
+            .field("bytes", &Size::Bytes(self.bytes.len()))
+            .finish()
+    }
+}
+
 /// Felder einer URL bzw. eines Bildes, wie die Crawl-Daten sie liefern (Bindung an die Crawl-Datei: Aufrufer).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SubjectData {
     pub url: String,
     pub title: Option<String>,
@@ -102,6 +116,30 @@ pub struct SubjectData {
     pub alt: Option<String>,
     /// Bildunterschrift bzw. umgebender Text (wird auf 300 Zeichen gekürzt).
     pub image_context: Option<String>,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for SubjectData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SubjectData")
+            .field("url", &sizes::text(&self.url))
+            .field("title", &sizes::optional(&self.title))
+            .field("meta_description", &sizes::optional(&self.meta_description))
+            .field("h1", &sizes::texts(&self.h1))
+            .field("h2", &sizes::texts(&self.h2))
+            .field("page_text", &sizes::optional(&self.page_text))
+            .field("word_count", &self.word_count)
+            .field("html_lang", &sizes::optional(&self.html_lang))
+            .field("hreflang_self", &sizes::texts(&self.hreflang_self))
+            .field(
+                "structured_data_types",
+                &sizes::texts(&self.structured_data_types),
+            )
+            .field("image", &self.image)
+            .field("alt", &sizes::optional(&self.alt))
+            .field("image_context", &sizes::optional(&self.image_context))
+            .finish()
+    }
 }
 
 /// Verkleinert Bilder (Bytes, Medientyp) auf eine Zielgröße; Rückgabe: neue Bytes und Medientyp, `None` wenn das Bild
@@ -240,7 +278,7 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// Aufbereitetes Bild: gesendete Bytes (nach einer eventuellen Verkleinerung) und Maße.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PreparedImage {
     pub media_type: String,
     pub bytes: Vec<u8>,
@@ -248,6 +286,18 @@ pub struct PreparedImage {
     pub dimensions: Option<(u32, u32)>,
     /// Zielmaße nach AI-032; weichen sie von `dimensions` ab, ließ sich das Bild nicht verkleinern.
     pub target: Option<(u32, u32)>,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for PreparedImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedImage")
+            .field("media_type", &self.media_type)
+            .field("bytes", &Size::Bytes(self.bytes.len()))
+            .field("dimensions", &self.dimensions)
+            .field("target", &self.target)
+            .finish()
+    }
 }
 
 /// Prüft und verkleinert ein Bild (AI-032). Fehler: Status des Eintrags.
@@ -310,6 +360,33 @@ pub fn build_values(
     model_max_input_chars: Option<u64>,
     resizer: Option<&dyn ImageResizer>,
 ) -> Result<FieldValues, AiStatus> {
+    build(
+        question,
+        data,
+        page_type,
+        model_max_input_chars,
+        resizer,
+        false,
+    )
+}
+
+/// Wie [`build_values`] für eine Bildfrage, deren Bild erst unmittelbar vor dem Request geladen wird (AI-026): nur die
+/// Textfelder; das Feld `image` gilt als vorhanden und wird nach dem Laden eingesetzt.
+pub fn build_deferred_values(
+    question: &QuestionDef,
+    data: &SubjectData,
+) -> Result<FieldValues, AiStatus> {
+    build(question, data, None, None, None, true)
+}
+
+fn build(
+    question: &QuestionDef,
+    data: &SubjectData,
+    page_type: Option<&str>,
+    model_max_input_chars: Option<u64>,
+    resizer: Option<&dyn ImageResizer>,
+    image_later: bool,
+) -> Result<FieldValues, AiStatus> {
     let mut values = FieldValues::new();
     let mut any = false;
     for spec in &question.inputs {
@@ -333,6 +410,12 @@ pub fn build_values(
             InputField::Alt => non_empty(data.alt.as_deref()),
             InputField::ImageContext => non_empty(data.image_context.as_deref())
                 .map(|t| truncate_chars(&t, IMAGE_CONTEXT_MAX_CHARS).to_string()),
+            // Kein Eingabefeld (nur Feld der Einwilligung, AI-018); das Fragenformat weist es ab.
+            InputField::ExternalImage => continue,
+            InputField::Image if image_later => {
+                any = true;
+                continue;
+            }
             InputField::Image => {
                 if let Some(image) = &data.image {
                     let prepared = prepare_image(image, resizer)?;
@@ -353,7 +436,8 @@ pub fn build_values(
             values.insert(spec.field, FieldValue::Text(text));
         }
     }
-    if question.subject == Subject::Image && values.get(InputField::Image).is_none() {
+    if !image_later && question.subject == Subject::Image && values.get(InputField::Image).is_none()
+    {
         return Err(AiStatus::SkippedEmptyInput);
     }
     // Pflichtfelder (08 AI-030, Nachtrag 29.11.2026, K4-62): Ist eines leer, wird nichts gesendet, auch wenn andere
@@ -361,6 +445,7 @@ pub fn build_values(
     if question
         .inputs
         .iter()
+        .filter(|spec| !(image_later && spec.field == InputField::Image))
         .any(|spec| question.is_required(spec.field) && values.get(spec.field).is_none())
     {
         return Err(AiStatus::SkippedEmptyInput);

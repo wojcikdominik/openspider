@@ -125,6 +125,9 @@ pub(crate) struct Shared<F: Fetch> {
     /// Sitzung der KI-Warteschlange dieses Laufs (M4-D05; leer ohne `EngineDeps::ai_queue`): erhält je interner
     /// Seiten-URL die Eingabefelder nach AI-032.
     pub ai: std::sync::OnceLock<Arc<dyn os_model::ai::hook::AiQueueSession>>,
+    /// „Neu crawlen“ mit Schalter und Option „KI-Eingaben speichern“ (08 AI-032): Die Eingaben gehen mit der Seite in die
+    /// Crawl-Datei; ohne Sitzung, also ohne KI-Request.
+    pub store_ai_inputs: AtomicBool,
 }
 
 impl<F: Fetch> Shared<F> {
@@ -136,6 +139,11 @@ impl<F: Fetch> Shared<F> {
         }
         self.abort.store(true, Ordering::SeqCst);
         self.ctl.notify.notify_one();
+    }
+
+    /// Werden die Eingabefelder nach AI-032 gebraucht (KI-Warteschlange bzw. „Neu crawlen“)?
+    fn wants_ai_fields(&self) -> bool {
+        self.ai.get().is_some() || self.store_ai_inputs.load(Ordering::Relaxed)
     }
 
     pub(crate) fn lock_core(&self) -> std::sync::MutexGuard<'_, Core> {
@@ -318,7 +326,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     // M4-D05: Eingabefelder nach AI-032 für die KI-Warteschlange, solange die Antwort noch vorliegt; im
     // Rendering-Modus mit dem gerenderten DOM (N01 E18).
     let rendered_dom = analysis.rendered_dom.take();
-    let ai_page = sh.ai.get().and_then(|_| {
+    let ai_page = if sh.wants_ai_fields() {
         crate::ai_queue::page_fields(
             cfg,
             &sh.pcfg,
@@ -329,7 +337,9 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
             analysis.facts.content_class,
             rendered_dom.as_deref(),
         )
-    });
+    } else {
+        None
+    };
     drop(rendered_dom);
     if let RobotsDecision::ReportOnly {
         would_block,
@@ -355,10 +365,18 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
         .response_time_ms
         .filter(|_| analysis.facts.status_code != 0);
     let t = std::time::Instant::now();
-    let batch = crate::heap(|| assemble(sh, item, analysis)).await?;
+    let mut batch = crate::heap(|| assemble(sh, item, analysis)).await?;
+    let ai_page = ai_page.map(|p| crate::ai_queue::with_batch(p, &batch));
+    if sh.store_ai_inputs.load(Ordering::Relaxed) {
+        batch.ai_inputs.extend(
+            ai_page
+                .iter()
+                .filter(|p| p.is_html_200() && p.source == os_model::ai::hook::InputSource::Parsed)
+                .cloned(),
+        );
+    }
     parse_stage.resize(crate::writer_thread::estimate_bytes(&batch));
     diag::add(&diag::STATS.assemble_ns, t);
-    let ai_page = ai_page.map(|p| crate::ai_queue::with_batch(p, &batch));
     let t = std::time::Instant::now();
     crate::heap(|| sh.writer.send_admitted(batch, fetched_charge)).await?;
     if let (Some(session), Some(page)) = (sh.ai.get(), ai_page) {
@@ -1118,7 +1136,7 @@ async fn render_page<F: Fetch>(
             }
             .into();
             // Text des Inhaltsbereichs für die KI-Warteschlange aus dem gerenderten HTML (08 AI-032, N01 E18).
-            let keep_for_ai = sh.ai.get().is_some();
+            let keep_for_ai = sh.wants_ai_fields();
             if sh.cfg.extraction.store_rendered_html {
                 if keep_for_ai {
                     a.rendered_dom = Some(rendered.dom_html.clone());

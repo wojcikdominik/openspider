@@ -3,16 +3,13 @@ mod common;
 
 use common::Env;
 
-/// Die in 1.1 nicht angebotenen KI-Platzhalter (Exporte, Berichte, Tab, Filter).
-const HIDDEN: [&str; 19] = [
-    "AI:Embeddings",
+/// Die nicht angebotenen KI-Platzhalter (Exporte, Berichte, Filter).
+const HIDDEN: [&str; 14] = [
     "AI:All Generated Images",
     "AI:All Generated Audio",
     "AI:Action Plan",
     "AI:AI Crawler Accessibility",
     "AI:AI Search Readiness",
-    "AI:All",
-    "AI:Errors",
     "AI Search:Blocked For AI Search Bots",
     "AI Search:Blocked For AI User Fetchers",
     "AI Search:Blocked For AI Training Only",
@@ -22,9 +19,6 @@ const HIDDEN: [&str; 19] = [
     "AI Search:Links Only Via JavaScript",
     "AI Search:Headings Only Via JavaScript",
     "AI Search:Structured Data Only Via JavaScript",
-    // K4-106-N2: Element-Filter ohne Funktion in 1.1.
-    "AI Suggestions:H1",
-    "AI Suggestions:Alt Text",
 ];
 
 /// Datenordner mit Schalter „KI“ an (Standard ab 1.1), Sprache Englisch.
@@ -73,6 +67,12 @@ fn the_cli_lists_no_ai_placeholder_with_the_switch_on() {
         "AI Decisions:All Answers",
         "AI:AI Crawler Access",
         "AI Search:Missing llms.txt",
+        // Seit 1.2 gebaut (INTEG-174, OUT-069, AI-073, AI-074).
+        "AI:All",
+        "AI:Errors",
+        "AI:Embeddings",
+        "AI Suggestions:H1",
+        "AI Suggestions:Alt Text",
     ] {
         assert!(all.iter().any(|l| l == name), "{name} fehlt");
     }

@@ -238,6 +238,7 @@ mod tests {
             started_at: None,
             ended_at: None,
             urls_total: 10,
+            urls_crawled: 10,
             incomplete: false,
             sensitive_urls: 0,
             with_login: false,

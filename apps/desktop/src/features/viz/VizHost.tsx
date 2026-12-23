@@ -6,16 +6,17 @@ import { describeError, toCmdError } from "../../ipc/errors";
 import { registerAction } from "../../ui/actions";
 import { Banner } from "../../ui/primitives";
 import { actionFor, MENU_KINDS } from "./menu";
-import { openVisualisation } from "./open";
+import { errorText } from "../ai/semantic/state";
+import { CLUSTER_KIND, openVisualisation } from "./open";
 
 export function VizHost() {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const offs = MENU_KINDS.map((kind) =>
+    const offs = [...MENU_KINDS, CLUSTER_KIND].map((kind) =>
       registerAction(actionFor(kind), () => {
-        openVisualisation(kind).catch((e: unknown) => setError(describeError(t, toCmdError(e)).text));
+        openVisualisation(kind).catch((e: unknown) => setError(kind === CLUSTER_KIND ? errorText(e) : describeError(t, toCmdError(e)).text));
       }),
     );
     return () => {

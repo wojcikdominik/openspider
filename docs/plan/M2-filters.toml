@@ -143,6 +143,8 @@ filters = [
   { id = "Readability Very Difficult", spec = "ONPAGE-151", kind = "live", issue = true, requires = ["extraction.readability"] },
   { id = "Spelling Errors", spec = "ONPAGE-155", kind = "live", package = "M2-D19", issue = true, requires = ["spelling.enabled"] },
   { id = "Grammar Errors", spec = "ONPAGE-156", kind = "live", package = "M2-D19", issue = true, requires = ["grammar.enabled"] },
+  { id = "Semantically Similar", spec = "INTEG-181", kind = "post_crawl:Embeddings", package = "M4-E01", issue = true, requires = ["embeddings.enabled", "embeddings.similarity_enabled"] },
+  { id = "Low Relevance Content", spec = "INTEG-182", kind = "post_crawl:Embeddings", package = "M4-E01", issue = true, requires = ["embeddings.enabled", "embeddings.low_relevance_enabled"] },
 ]
 
 [[tab]]

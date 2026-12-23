@@ -14,6 +14,7 @@ import { setReviewOpen, useReviewOpen } from "./layout";
 import { SUGGESTIONS_TAB } from "./model";
 import { ReviewPanel } from "./ReviewPanel";
 // M4-V01c (K4-105): Start eines Vorschlagslaufs.
+import { ImplementationButton } from "./Implementation";
 import { StartDialog } from "./StartDialog";
 import { openSuggestStart, startBlocked } from "./start";
 
@@ -56,6 +57,7 @@ export function SuggestionsReviewHost() {
       <Button isDisabled={!!blocked} aria-describedby={blocked ? "os-ai-sugg-start-reason" : undefined}
         onPress={() => openSuggestStart(selection.urlIds.length ? { scope: "default", urlIds: [...selection.urlIds] } : {})}
         data-ai-suggest="start">{t("ai-suggestions-start")}</Button>
+      <ImplementationButton />
       <button type="button" className="os-btn" aria-expanded={true} onClick={() => toggle(false)} data-ai-suggest="collapse">
         {t("ai-suggestions-collapse")}
       </button>

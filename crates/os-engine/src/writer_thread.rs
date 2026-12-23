@@ -571,6 +571,7 @@ pub(crate) fn merge(into: &mut WriteBatch, from: WriteBatch) {
     into.forms.extend(from.forms);
     into.minhash.extend(from.minhash);
     into.api_values.extend(from.api_values);
+    into.ai_inputs.extend(from.ai_inputs);
 }
 
 /// Schätzung der Batch-Nutzdaten: Vektorkapazitäten und die wesentlichen eigenen
@@ -607,6 +608,13 @@ pub(crate) fn estimate_bytes(b: &WriteBatch) -> u64 {
     bytes += b.forms.capacity() * b.forms.first().map_or(0, std::mem::size_of_val);
     bytes += b.minhash.capacity() * b.minhash.first().map_or(0, std::mem::size_of_val);
     bytes += b.api_values.capacity() * b.api_values.first().map_or(0, std::mem::size_of_val);
+    bytes += b.ai_inputs.capacity() * b.ai_inputs.first().map_or(0, std::mem::size_of_val);
+    for page in &b.ai_inputs {
+        bytes += opt(&page.page_text) + page.h2.iter().map(String::capacity).sum::<usize>();
+        for image in &page.images {
+            bytes += image.src.capacity() + opt(&image.alt) + opt(&image.context);
+        }
+    }
     for u in &b.new_urls {
         bytes += u.url.capacity() + u.address.capacity() + u.origin.capacity();
     }

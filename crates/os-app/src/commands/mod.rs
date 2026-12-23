@@ -27,6 +27,8 @@ pub mod ai_questions;
 pub mod ai_run;
 /// KI-Suche: robots.txt je AI-Crawler und llms.txt (M4-S02, AI-121/AI-123).
 pub mod ai_search;
+/// Embeddings: Lauf, Sätze und semantische Suche (M4-E01, INTEG-180 bis INTEG-185, INTEG-188).
+pub mod ai_semantic;
 /// KI-Einstellungen: Modellwahl je Aufgabe, Richtlinie, Budget (M4-U01).
 pub mod ai_settings;
 /// Optimierungsvorschläge (M4-V01, AI-070 ff.).
@@ -64,6 +66,7 @@ pub mod tasks;
 pub mod uistate;
 pub mod view;
 pub mod viz;
+pub mod viz_cluster;
 
 use crate::registry::Registry;
 
@@ -101,6 +104,7 @@ pub fn register_all(r: &mut Registry) {
     export_summary::register(r);
     compare::register(r);
     viz::register(r);
+    viz_cluster::register(r);
     mcp::register(r);
     api::register(r);
     tasks::register(r);
@@ -115,6 +119,7 @@ pub fn register_all(r: &mut Registry) {
     ai_catalog::register(r);
     // M4-V01 (additiv): Prüfen, Übernehmen, Live-Prüfung und Fokus-Begriffe der Vorschläge.
     ai_suggest::register(r);
+    ai_semantic::register(r);
     // M4-D06 (additiv, E3): Fragen-Commands des Bibliotheksdialogs und des Fragen-Editors.
     ai_questions::register(r);
     ai_prompts::register(r);

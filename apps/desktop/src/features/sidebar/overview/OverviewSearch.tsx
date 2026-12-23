@@ -1,6 +1,6 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { useLanguageStore, useT } from "../../../i18n";
+import { useT } from "../../../i18n";
 import { eventCombo, isModalOpen } from "../../../ui/dispatcher";
 import { currentPlatform } from "../../../ui/platform";
 import { Button, SearchField } from "../../../ui/primitives";
@@ -9,10 +9,21 @@ import { matchParts, useOverviewSearch } from "./search";
 import { focusSelectedEntry } from "./selection";
 
 /** A name with its matches highlighted (UI-149: bold and background, not colour alone). */
-export function Highlighted({ text, search }: { text: string; search: string }) {
-  const lang = useLanguageStore(s => s.lang);
-  if (!search) return <>{text}</>;
-  return <>{matchParts(text, search, lang).map((part, i) => part.match ? <mark key={i} className="os-ovc-match">{part.text}</mark> : part.text)}</>;
+export function highlighted(text: string, search: string, lang: string): ReactNode {
+  if (!search) return text;
+  return matchParts(text, search, lang).map((part, i) => part.match ? <mark key={i} className="os-ovc-match">{part.text}</mark> : part.text);
+}
+
+/** The same content as {@link highlighted}, written directly into an element without React children. */
+export function writeHighlighted(element: HTMLElement, text: string, search: string, lang: string): void {
+  if (!search) { element.textContent = text; return; }
+  element.replaceChildren(...matchParts(text, search, lang).map(part => {
+    if (!part.match) return part.text;
+    const mark = document.createElement("mark");
+    mark.className = "os-ovc-match";
+    mark.textContent = part.text;
+    return mark;
+  }));
 }
 
 /** Back to the tree: the selected entry if it is visible, otherwise the first one. */
