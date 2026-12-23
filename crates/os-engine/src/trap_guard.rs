@@ -7,13 +7,16 @@
 //!
 //! * **Ein Signal je URL:** `repeat`, `depth` und `params` gelten in dieser Reihenfolge, nur das erste getragene Signal
 //!   entscheidet und zählt. Ein wegen `content` gesperrtes Muster nimmt daneben keine URL mehr auf.
-//! * **`params`:** Eine Namensmenge gilt als gesehen, sobald eine URL mit ihr die übrigen Prüfungen bestanden hat, auch wenn
-//!   Wächter oder Deckel sie dann abweisen. Gezählt werden nur URLs mit Parametern.
-//! * **`content`:** Gezählt werden die Seiten der aufgenommenen URLs. Je Muster bleiben höchstens [`CANDIDATES`] Hashes im
-//!   RAM; siehe [`PageHashes`].
+//! * **`params`:** Es zählen nur Kombinationen: URLs, denen ohne die Namen der Blätterung ([`PAGING_NAMES`]) mindestens zwei
+//!   Parameternamen bleiben. Alle anderen trägt das Signal nie; sonst gingen Blätterseiten verloren. Eine Namensmenge gilt
+//!   als gesehen, sobald eine URL mit ihr die übrigen Prüfungen bestanden hat, auch wenn Wächter oder Deckel sie abweisen.
+//! * **`content`:** Gezählt werden die Seiten der aufgenommenen URLs mit mindestens [`MIN_WORDS`] Wörtern Text, damit leere
+//!   Gerüste, deren Inhalt erst im Browser entsteht, nichts sperren (siehe [`content_page`]). Je Muster bleiben höchstens
+//!   [`CANDIDATES`] Hashes im RAM; siehe [`PageHashes`].
 //! * **Speicher:** wächst mit der Zahl der Muster, dazu ein Bit je URL (nur mit `content`).
 //! * **Fortsetzen:** Der Zustand entsteht aus der Crawl-Datei, indem ihre URLs in der Reihenfolge ihrer Kennungen dieselben
-//!   Schritte noch einmal durchlaufen; Sperren wegen `content` stehen im Beleg.
+//!   Schritte noch einmal durchlaufen. Gezählte Seiten tragen das URL-Flag [`os_model::ext::FLAG_CONTENT_HASH`], Sperren wegen `content`
+//!   stehen im Beleg.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
@@ -21,8 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use os_model::{
-    Clock, ContentClass, CrawlConfig, FetchFacts, TrapEvidenceWrite, TrapGuardConfig,
-    TrapGuardSignal, TrapSignal, UrlId, WriteBatch,
+    Clock, ContentClass, CrawlConfig, FetchFacts, ParsedPage, RenderingMode, TrapEvidenceWrite,
+    TrapGuardConfig, TrapGuardSignal, TrapSignal, UrlId, WriteBatch,
 };
 use os_store::{CrawlFile, OpenMode};
 use os_url::pattern::{param_names, path_segments, pattern_host};
@@ -37,6 +40,19 @@ use crate::queue::IdSet;
 
 /// Höchstzahl der Hashes, die je Muster im RAM bleiben (`content`).
 const CANDIDATES: usize = 128;
+
+/// Wörter, die der Text einer Seite mindestens hat, damit sie für `content` zählt.
+const MIN_WORDS: usize = 10;
+
+/// Parameternamen der Blätterung, die `params` vor dem Zählen weglässt (ohne Groß-/Kleinschreibung).
+const PAGING_NAMES: [&str; 7] = ["page", "p", "paged", "seite", "pg", "offset", "start"];
+
+/// Namen, die `params` als Kombination zählt; `None` bei weniger als zwei.
+fn combination(url: &Url) -> Option<String> {
+    let mut names = param_names(url);
+    names.retain(|n| !PAGING_NAMES.iter().any(|p| p.eq_ignore_ascii_case(n)));
+    (names.len() >= 2).then(|| names.join("&"))
+}
 
 fn has(cfg: &TrapGuardConfig, signal: TrapGuardSignal) -> bool {
     cfg.enabled && cfg.signals.contains(&signal)
@@ -83,25 +99,29 @@ fn prefix(url: &Url, segments: &[&str], count: usize) -> String {
     out
 }
 
-/// MD5 eines Quelltexts in zwei Hälften; die zweite ist 0, solange sie nicht bekannt ist.
+/// Hash einer Seite in zwei Hälften; die zweite ist 0, solange sie nicht bekannt ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PageHash(u64, u64);
 
 impl PageHash {
-    /// MD5 eines leeren Bodys.
-    const EMPTY: &'static str = "d41d8cd98f00b204e9800998ecf8427e";
-
-    /// Hash einer Seite, die für `content` zählt: Antwort mit 2xx, HTML und nicht leerem Body.
-    pub(crate) fn of_page(status: u16, html: bool, md5_hex: Option<&str>) -> Option<Self> {
-        let hex = md5_hex.filter(|h| h.len() == 32 && *h != Self::EMPTY && h.is_ascii())?;
-        if !html || !(200..300).contains(&status) {
-            return None;
-        }
-        let half = |s: &str| u64::from_str_radix(s, 16).ok();
-        Some(PageHash(half(&hex[..16])?, half(&hex[16..])?))
+    /// Aus 32 Hexziffern (MD5 des Quelltexts, [`os_model::ext::FLAG_CONTENT_HASH`]).
+    fn from_hex(hex: &str) -> Option<Self> {
+        let half = |r| hex.get(r).and_then(|h| u64::from_str_radix(h, 16).ok());
+        (hex.len() == 32).then_some(PageHash(half(0..16)?, half(16..32)?))
     }
 
-    fn to_hex(self) -> String {
+    /// Hash eines Texts (FNV-1a, 128 Bit): Er steht in der Datei und bleibt deshalb über Programmversionen gleich.
+    fn of_text(text: &str) -> Self {
+        let hash = text
+            .bytes()
+            .fold(0x6c62_272e_07bb_0142_62b8_2175_6295_c58d_u128, |h, b| {
+                (h ^ u128::from(b)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b)
+            });
+        PageHash((hash >> 64) as u64, hash as u64)
+    }
+
+    /// 32 Hexziffern, wenn beide Hälften bekannt sind.
+    pub(crate) fn to_hex(self) -> String {
         if self.1 == 0 {
             format!("{:016x}", self.0)
         } else {
@@ -110,21 +130,36 @@ impl PageHash {
     }
 }
 
-/// Adresse und Hash einer eben abgerufenen Seite, wenn das Signal `content` sie zählen kann. Eine Fragment-URL zählt nicht:
-/// Sie liefert denselben Quelltext wie ihre Basis. „Neu crawlen“ ersetzt eine schon gezählte Seite.
+/// Adresse und Hash einer eben abgerufenen Seite, wenn das Signal `content` sie zählen kann: Antwort mit 2xx und HTML, deren
+/// Text (der des Inhaltsbereichs, den der Parser ohnehin liefert) mindestens [`MIN_WORDS`] Wörter hat. Verglichen wird der
+/// Quelltext, mit JavaScript-Rendering der gerenderte Text; `parsed` ist dann das gerenderte Dokument und `render_status` das
+/// Ergebnis des Browsers. Eine Seite, die er nicht laden konnte, zählt nicht. Eine Fragment-URL zählt nicht: Sie liefert
+/// dasselbe wie ihre Basis. „Neu crawlen“ ersetzt eine schon gezählte Seite.
 pub(crate) fn content_page(
     cfg: &CrawlConfig,
     item: &QueueItem,
     facts: &FetchFacts,
+    parsed: Option<&ParsedPage>,
+    render_status: Option<&str>,
 ) -> Option<(Url, PageHash)> {
     if !has(&cfg.trap_guard, TrapGuardSignal::Content) || item.replace {
         return None;
     }
-    if facts.no_response_reason.is_some() {
-        return None;
-    }
-    let html = facts.content_class == ContentClass::Html;
-    let hash = PageHash::of_page(facts.status_code, html, facts.hash_md5.as_deref())?;
+    let ok = facts.no_response_reason.is_none()
+        && facts.content_class == ContentClass::Html
+        && (200..300).contains(&facts.status_code);
+    let hash = facts.hash_md5.as_deref().filter(|_| ok)?;
+    let text = parsed?.ext.iter().find_map(|(key, value)| match value {
+        os_model::Value::Text(text) if key.as_str() == "content.text" => Some(text),
+        _ => None,
+    })?;
+    text.split_whitespace().nth(MIN_WORDS - 1)?;
+    let hash = if cfg.rendering.mode == RenderingMode::JavaScript {
+        render_status.filter(|s| *s == "ok")?;
+        PageHash::of_text(text)
+    } else {
+        PageHash::from_hex(hash)?
+    };
     let url = Url::parse(&item.url).ok()?;
     url.fragment().is_none().then_some((url, hash))
 }
@@ -230,7 +265,7 @@ struct DepthState {
 /// Zählerstand eines Pfadstamms.
 #[derive(Debug, Default)]
 struct ParamState {
-    /// Aufgenommene URLs mit Parametern.
+    /// Aufgenommene URLs mit einer Kombination von Parametern.
     admitted: u32,
     /// Davon vor der URL, mit der die Schwelle erreicht war; `None` = nicht erreicht.
     before: Option<std::num::NonZeroU32>,
@@ -331,7 +366,7 @@ struct Carried {
 /// Was der Wächter an einer URL festgestellt hat.
 pub(crate) struct Finding {
     path: Option<Carried>,
-    /// Pfadstamm einer URL mit Parametern.
+    /// Pfadstamm einer URL mit einer Kombination von Parametern.
     stem: Option<(PatternId, String)>,
 }
 
@@ -444,12 +479,11 @@ impl TrapGuard {
         }
         let mut stem = None;
         if self.params_on && url.query().is_some() {
-            let names = param_names(url);
-            if !names.is_empty() {
+            if let Some(names) = combination(url) {
                 let text = keyer.stem(url);
                 let pattern = PatternId::of(&text);
                 // 0 heißt „keine Menge“.
-                let set = crate::seen::url_key(&names.join("&")).max(1);
+                let set = crate::seen::url_key(&names).max(1);
                 let threshold = self.cfg.param_sets;
                 self.params.entry(pattern).or_default().see(set, threshold);
                 stem = Some((pattern, text));
@@ -752,7 +786,14 @@ impl TrapGuard {
         self.evidence[slot(signal)].insert(pattern, Evidence { measure, examples });
     }
 
-    /// Vollzieht Fund, Aufnahme und Abruf einer URL aus der Datei nach.
+    /// Eine weitere Adresse mit oder ohne Fragment teilt sich den Platz einer aufgenommenen: Nur ihre Seite kann noch zählen.
+    pub(crate) fn join(&mut self, id: i64) {
+        if self.content_on {
+            self.members.set(id);
+        }
+    }
+
+    /// Vollzieht Fund und Aufnahme einer URL aus der Datei nach.
     pub(crate) fn replay(
         &mut self,
         row: &UrlRow,
@@ -764,7 +805,11 @@ impl TrapGuard {
             return;
         }
         self.count(row.id, &finding, pattern.is_some());
-        let page = PageHash::of_page(row.status, row.html, row.hash.as_deref());
+    }
+
+    /// Vollzieht den Abruf einer aufgenommenen URL aus der Datei nach.
+    pub(crate) fn replay_page(&mut self, row: &UrlRow, pattern: Option<PatternId>) {
+        let page = row.content_hash.as_deref().and_then(PageHash::from_hex);
         if let (true, Some(pattern), Some(hash)) = (self.content_on, pattern, page) {
             if !self.locked.contains_key(&pattern) {
                 let _ = self.count_page(pattern, hash);

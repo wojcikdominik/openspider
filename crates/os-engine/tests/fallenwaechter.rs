@@ -214,27 +214,39 @@ async fn a_url_with_two_signals_is_rejected_under_the_first() {
     assert_eq!(scalar(&fx.file, deepest), 3);
 }
 
-// spec: CRAWL-153
+// spec: CRAWL-153, CRAWL-152
 #[tokio::test]
 async fn filter_combinations_get_fifty_more_urls() {
-    let fx = crawl("params", guarded()).await;
-    assert_eq!(fx.summary.end_reason, Some(EndReason::QueueEmpty));
-    // `/suche` selbst, neun Mengen vor der Schwelle und fünfzig URLs ab ihr.
-    assert_eq!(fetched(&fx.site, "/suche").len(), 1 + 9 + 50);
-    // Abgewiesen: vier Kombinationen und der nächste Wert jeder der 59 Seiten.
-    assert_eq!(
-        counts(&fx.file),
-        [row("params", "site.test/suche", 59, 4 + 59)]
-    );
-    let all = evidence(&fx.file);
-    assert_eq!(all[0].detail, serde_json::json!({"param_sets": 10}));
-    assert_eq!(all[0].examples.len(), 5);
-
+    // Einzelne Namen bremst `params` nie; ihre endlosen Werte beendet der Deckel.
     let mut cfg = guarded();
-    cfg.trap_guard.param_sets = 3;
+    cfg.limits.max_urls_per_pattern = 3;
+    let fx = crawl("params", cfg.clone()).await;
+    assert_eq!(fx.summary.end_reason, Some(EndReason::QueueEmpty));
+    let (single, combined): (Vec<String>, Vec<String>) = fetched(&fx.site, "/suche?")
+        .into_iter()
+        .partition(|path| !path.contains('&'));
+    assert_eq!(single.len(), 6 * 3);
+    // 29 Kombinationen vor der Schwelle und fünfzig URLs ab ihr.
+    assert_eq!(combined.len(), 29 + 50);
+    // Alle 57 Kombinationen und 22 zweite Werte sind aufgenommen, abgewiesen ist der nächste Wert der übrigen 57 Seiten.
+    let all = evidence(&fx.file);
+    let params: Vec<_> = all.iter().filter(|e| e.signal == "params").collect();
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].pattern, "site.test/suche");
+    assert_eq!((params[0].admitted, params[0].rejected), (79, 57));
+    assert_eq!(params[0].detail, serde_json::json!({"param_sets": 30}));
+    assert_eq!(params[0].examples.len(), 5);
+    assert_eq!(all.len(), 1 + 6);
+
     cfg.trap_guard.param_extra_urls = 0;
-    let fx = crawl("params", cfg).await;
-    assert_eq!(fetched(&fx.site, "/suche").len(), 1 + 2);
+    let fx = crawl("params", cfg.clone()).await;
+    let count = |fx: &FixtureCrawl| {
+        let all = fetched(&fx.site, "/suche?");
+        all.iter().filter(|path| path.contains('&')).count()
+    };
+    assert_eq!(count(&fx), 29, "ab der dreißigsten Kombination");
+    cfg.trap_guard.param_sets = 3;
+    assert_eq!(count(&crawl("params", cfg).await), 2);
 }
 
 // spec: CRAWL-153
@@ -376,10 +388,16 @@ async fn guard_and_cap_end_the_whole_site_on_both_hosts() {
         row("cap", "/kalender?monat", 50, 2),
         row("cap", "/leer/{n}", 50, 150),
         row("cap", "/liste/{n}", 50, 5),
+        row("cap", "/suche?farbe", 50, 1),
+        row("cap", "/suche?form", 50, 1),
+        row("cap", "/suche?groesse", 50, 1),
+        row("cap", "/suche?marke", 50, 1),
+        row("cap", "/suche?material", 50, 1),
+        row("cap", "/suche?preis", 50, 1),
         row("cap", "/termine?ansicht", 50, 2),
         row("content", "/gleich/{n}", 20, 180),
         row("depth", "/t/a1/b2/c3/d4/e5/f6/g7/h8/i9", 3, 1),
-        row("params", "/suche", 59, 63),
+        row("params", "/suche", 79, 57),
         row("repeat", "/a/b/", 3, 1),
         row("repeat", "/vor/a/b/", 3, 1),
         row("repeat", "/x/", 3, 1),
@@ -438,8 +456,10 @@ async fn with_ten_threads_the_limits_hold() {
     assert_eq!(fetched(&fx.site, "/x/").len(), 5);
     let fx = crawl("depth", ten()).await;
     assert_eq!(fetched(&fx.site, "/t/").len(), 12);
-    let fx = crawl("params", ten()).await;
-    assert_eq!(fetched(&fx.site, "/suche").len(), 60);
+    let mut cfg = ten();
+    cfg.limits.max_urls_per_pattern = 3;
+    let fx = crawl("params", cfg).await;
+    assert_eq!(fetched(&fx.site, "/suche").len(), 1 + 18 + 79);
     let fx = crawl("same-content", ten()).await;
     let pages = fetched(&fx.site, "/gleich/").len() - 20;
     assert!((20..=60).contains(&pages), "{pages}");
@@ -506,13 +526,17 @@ async fn resuming_inside_a_trap_ends_like_a_crawl_without_a_pause() {
     for (area, prefix, cuts) in [
         ("repeat", "/", vec![24, 27, 30, 33]),
         ("depth", "/t/", vec![25, 31, 32]),
-        ("params", "/suche", vec![23, 40, 79]),
+        ("params", "/suche", vec![23, 31, 40, 86, 110]),
         ("same-content", "/gleich/", vec![30, 42, 44, 50]),
     ] {
-        let whole = crawl(area, guarded()).await;
+        let mut cfg = guarded();
+        if area == "params" {
+            cfg.limits.max_urls_per_pattern = 3;
+        }
+        let whole = crawl(area, cfg.clone()).await;
         for cut in cuts {
             for crash in [false, true] {
-                let fx = in_two_runs(area, &guarded(), cut, crash, |_| {}).await;
+                let fx = in_two_runs(area, &cfg, cut, crash, |_| {}).await;
                 assert_eq!(
                     fetched(&fx.site, prefix),
                     fetched(&whole.site, prefix),
@@ -730,7 +754,10 @@ fn ordinary_site() -> (SimSite, usize) {
     }
     let count = pages.len();
     let site = pages.iter().fold(SimSite::new(), |site, (path, links)| {
-        let mut body = format!("<h1>{}</h1>", path.replace('&', "&amp;"));
+        let mut body = format!(
+            "<h1>{}</h1><p>Diese Seite hat wie jede gewöhnliche Seite genug eigenen Text, damit sie für den Vergleich zählt.</p>",
+            path.replace('&', "&amp;")
+        );
         for link in links {
             let href = link.replace('&', "&amp;");
             body.push_str(&format!("<a href=\"{href}\">Link</a>"));
@@ -824,66 +851,95 @@ async fn the_ordinary_fixtures_lose_nothing() {
     assert!(requests > 500, "{requests}");
 }
 
-/// Zwei Bauarten, bei denen der Wächter mit seinen Standardwerten echte Seiten verliert, wie es die Spec festlegt; der Test
-/// hält fest, mit welcher Einstellung sie vollständig bleiben.
 // spec: CRAWL-153
 #[tokio::test]
-async fn many_filters_and_client_rendered_sites_need_other_thresholds() {
-    // Elf Filter (je eine Namensmenge) und eine Blätterung mit 100 Seiten auf demselben Pfad.
-    let next = |p: usize| format!("<h1>{p}</h1><a href=\"/schuhe?page={}\">weiter</a>", p + 1);
+async fn a_category_with_many_filters_keeps_its_pages() {
+    // Elf einzelne Filter, jeder mit zehn Blätterseiten, und hundert Blätterseiten der Kategorie.
+    let next = |query: &str, p: usize| {
+        format!(
+            "<h1>{query} {p}</h1><a href=\"/schuhe?{query}page={}\">weiter</a>",
+            p + 1
+        )
+    };
     let filters: String = (0..11)
         .map(|f| format!("<a href=\"/schuhe?filter{f}=1\">f</a>"))
         .collect();
     let mut shop = SimSite::new()
         .page(&start_url(), "<a href=\"/schuhe\">Schuhe</a>")
-        .page(&url("/schuhe"), &format!("{filters}{}", next(0)));
-    for f in 0..11 {
-        shop = shop.page(
-            &url(&format!("/schuhe?filter{f}=1")),
-            &format!("Filter {f}"),
-        );
+        .page(&url("/schuhe"), &format!("{filters}{}", next("", 0)));
+    for (query, pages) in std::iter::once((String::new(), 100))
+        .chain((0..11).map(|f| (format!("filter{f}=1&amp;"), 10)))
+    {
+        let plain = query.replace("&amp;", "&");
+        if pages == 10 {
+            let first = url(&format!("/schuhe?{}", plain.trim_end_matches('&')));
+            shop = shop.page(&first, &next(&query, 0));
+        }
+        for p in 1..=pages {
+            let end = format!("<h1>{query} Ende</h1>");
+            let body = if p < pages { next(&query, p) } else { end };
+            shop = shop.page(&url(&format!("/schuhe?{plain}page={p}")), &body);
+        }
     }
-    for p in 1..=100 {
-        let body = if p < 100 { next(p) } else { "Ende".into() };
-        shop = shop.page(&url(&format!("/schuhe?page={p}")), &body);
+    for threads in [1, 8] {
+        let mut cfg = guarded();
+        cfg.speed.threads = threads;
+        let (_dir, file, got) = crawl_sim(shop.clone(), cfg, spider(), test_deps()).await;
+        assert_eq!(got.len(), 2 + 100 + 11 * 11);
+        assert_eq!(evidence(&file), []);
     }
-    // Dieselbe leere Hülle für jedes Produkt, der Inhalt entsteht erst im Browser.
-    let links: String = (0..30)
-        .map(|o| format!("<a href=\"/liste/teil-{o}\">Teil {o}</a>"))
-        .collect();
-    let mut shell = SimSite::new().page(&start_url(), &links);
-    for o in 0..30 {
-        let products: String = (0..10)
-            .map(|p| format!("<a href=\"/produkt/{}\">Produkt</a>", o * 10 + p + 1))
-            .collect();
-        shell = shell.page(&url(&format!("/liste/teil-{o}")), &products);
-    }
-    for p in 1..=300 {
-        shell = shell.page(&url(&format!("/produkt/{p}")), "<div id=\"app\"></div>");
-    }
-    let found = |got: &[String], prefix: &str| {
-        let prefix = url(prefix);
-        got.iter().filter(|u| u.starts_with(&prefix)).count()
-    };
-    let run = |site: &SimSite, cfg| crawl_sim(site.clone(), cfg, spider(), test_deps());
-
-    let (_dir, _file, got) = run(&shop, guarded()).await;
-    assert!(found(&got, "/schuhe?page=") < 60);
-    let mut cfg = guarded();
-    cfg.trap_guard.param_sets = 20;
-    let (_dir, _file, got) = run(&shop, cfg).await;
-    assert_eq!(found(&got, "/schuhe?page="), 100);
-
-    let mut deep = guarded();
-    deep.speed.threads = 1;
-    // Die Übersichten verlinken alle Produkte, bevor das erste abgerufen ist: nichts geht verloren, der Beleg nennt es aber.
-    let (_dir, file, got) = run(&shell, deep).await;
-    assert_eq!(found(&got, "/produkt/"), 300);
-    assert_eq!(evidence(&file)[0].signal, "content");
 }
 
-/// Browser, der jeder Adresse eigenen Inhalt gibt.
-struct Browser;
+// spec: CRAWL-153
+#[tokio::test]
+async fn a_shop_behind_one_script_keeps_its_pages() {
+    // Fünfzehn Kombinationen aus zwei bis vier Namen auf demselben Pfad; eine davon trägt die 300 Produkte.
+    let mut queries: Vec<String> = (1..=300)
+        .map(|id| format!("option=shop&view=produkt&id={id}"))
+        .collect();
+    for name in ["lang", "tpl", "task", "sort", "filter", "cat", "tag"] {
+        queries.push(format!("option=shop&{name}=1"));
+        queries.push(format!("option=shop&view=liste&{name}=1&id=7"));
+    }
+    let combinations: BTreeSet<Vec<&str>> = queries
+        .iter()
+        .map(|q| {
+            let names = q.split('&').map(|p| p.split('=').next().unwrap());
+            let mut names: Vec<&str> = names.collect();
+            names.sort_unstable();
+            names
+        })
+        .collect();
+    assert_eq!(combinations.len(), 15);
+    // Je Seite zehn weitere Links: Die Produkte werden erst gefunden, wenn alle Kombinationen längst bekannt sind.
+    queries.rotate_left(300);
+    let path = |i: usize| format!("/index.php?{}", queries[i]);
+    let links = |range: std::ops::Range<usize>| -> String {
+        let hrefs = range
+            .filter(|i| *i < 314)
+            .map(|i| path(i).replace('&', "&amp;"));
+        hrefs.map(|h| format!("<a href=\"{h}\">Link</a>")).collect()
+    };
+    let mut shop = SimSite::new().page(&start_url(), &links(0..14));
+    for i in 0..314 {
+        let first = 14 + i * 10;
+        let body = format!(
+            "<h1>Seite {i}</h1><p>{SENTENCE}</p>{}",
+            links(first..first + 10)
+        );
+        shop = shop.page(&url(&path(i)), &body);
+    }
+    for threads in [1, 8] {
+        let mut cfg = guarded();
+        cfg.speed.threads = threads;
+        let (_dir, file, got) = crawl_sim(shop.clone(), cfg, spider(), test_deps()).await;
+        assert_eq!(got.len(), 1 + 314);
+        assert_eq!(evidence(&file), []);
+    }
+}
+
+/// Browser mit einem Dokument je Adresse; Adressen ohne Eintrag lassen sich nicht laden.
+struct Browser(BTreeMap<String, String>);
 
 impl os_engine::Renderer for Browser {
     fn render<'a>(
@@ -893,14 +949,11 @@ impl os_engine::Renderer for Browser {
     ) -> futures_util::future::BoxFuture<'a, Result<os_render::RenderedPage, os_render::RenderError>>
     {
         Box::pin(async move {
-            let n: usize = url.rsplit('/').next().unwrap().parse().unwrap_or(0);
-            let next = if n < 60 {
-                format!("<a href=\"/produkt/{}\">weiter</a>", n + 1)
-            } else {
-                String::new()
+            let Some(dom) = self.0.get(url) else {
+                return Err(os_render::RenderError::Crashed("test".into()));
             };
             Ok(os_render::RenderedPage {
-                dom_html: format!("<html><body><h1>Produkt {n}</h1>{next}</body></html>"),
+                dom_html: dom.clone(),
                 navigation_url: Some(url.into()),
                 ..Default::default()
             })
@@ -908,31 +961,136 @@ impl os_engine::Renderer for Browser {
     }
 }
 
+/// 60 Produkte über sechs Übersichten, die einander verlinken: Eine Sperre nach zwanzig Seiten träfe die späteren. `raw`
+/// und `dom` liefern Quelltext und gerendertes Dokument eines Produkts (`None` = das Rendern schlägt fehl). Ergebnis:
+/// abgerufene Produkte und Signale der Belege.
+async fn crawl_products(
+    rendering: bool,
+    raw: impl Fn(usize) -> String,
+    dom: impl Fn(usize) -> Option<String>,
+) -> (usize, Vec<String>) {
+    let overview = |o: usize| {
+        let links = (o * 10 + 1..=o * 10 + 10).map(|p| format!("/produkt/{p}"));
+        let next = (o < 5).then(|| format!("/uebersicht-{}", o + 1));
+        let links = links.chain(next);
+        links
+            .map(|l| format!("<a href=\"{l}\">Link</a>"))
+            .collect::<String>()
+    };
+    let mut site = SimSite::new();
+    let mut rendered = BTreeMap::new();
+    for o in 0..6 {
+        let address = match o {
+            0 => start_url(),
+            o => url(&format!("/uebersicht-{o}")),
+        };
+        site = site.page(&address, &overview(o));
+        rendered.insert(address, overview(o));
+    }
+    for p in 1..=60 {
+        let address = url(&format!("/produkt/{p}"));
+        site = site.page(&address, &raw(p));
+        if let Some(dom) = dom(p) {
+            rendered.insert(address, dom);
+        }
+    }
+    let mut cfg = guarded();
+    let mut deps = test_deps();
+    if rendering {
+        cfg.rendering.mode = os_model::RenderingMode::JavaScript;
+        cfg.rendering.ajax_timeout_s = 0.1;
+        cfg.rendering.screenshots.enabled = false;
+        deps.renderer = Some(Arc::new(Browser(rendered)));
+    }
+    let (_dir, file, got) = crawl_sim(site, cfg, spider(), deps).await;
+    let products = got.iter().filter(|u| u.contains("/produkt/")).count();
+    let signals = evidence(&file).into_iter().map(|e| e.signal).collect();
+    (products, signals)
+}
+
+const SENTENCE: &str = "Dieser Text steht auf jeder Seite und hat mehr als zehn Wörter.";
+
 // spec: CRAWL-153, CRAWL-078
 #[tokio::test]
-async fn with_rendering_the_raw_source_decides() {
-    let site = (1..=60).fold(
-        SimSite::new().page(&start_url(), "<div id=\"app\"></div>"),
-        |s, p| s.page(&url(&format!("/produkt/{p}")), "<div id=\"app\"></div>"),
-    );
-    let mut cfg = guarded();
-    cfg.rendering.mode = os_model::RenderingMode::JavaScript;
-    cfg.rendering.ajax_timeout_s = 0.1;
-    cfg.rendering.screenshots.enabled = false;
-    for (content, expected) in [(true, 20), (false, 60)] {
-        let mut cfg = cfg.clone();
-        if !content {
-            cfg.trap_guard
-                .signals
-                .retain(|s| *s != TrapGuardSignal::Content);
-        }
-        let mut deps = test_deps();
-        deps.renderer = Some(Arc::new(Browser));
-        let (_dir, file, got) = crawl_sim(site.clone(), cfg, spider(), deps).await;
-        let products = got.iter().filter(|u| u.contains("/produkt/")).count();
-        assert_eq!(products, expected);
-        assert_eq!(evidence(&file).len(), usize::from(content));
+async fn client_rendered_products_are_all_fetched() {
+    let shell = |_| "<header>Mein Shop</header><div id=\"app\">Wird geladen</div>".to_string();
+    let product = |p| Some(format!("<h1>Produkt {p}</h1><p>{SENTENCE}</p>"));
+    for rendering in [false, true] {
+        let got = crawl_products(rendering, shell, product).await;
+        assert_eq!(got, (60, vec![]), "{rendering}");
     }
+    // Auch wenn das Gerüst selbst Text hat, entscheidet der gerenderte Inhalt; schlägt das Rendern fehl, zählt nichts.
+    let wordy = |_| format!("<p>{SENTENCE}</p>");
+    assert_eq!(crawl_products(true, wordy, product).await, (60, vec![]));
+    assert_eq!(crawl_products(true, wordy, |_| None).await, (60, vec![]));
+}
+
+// spec: CRAWL-153, CRAWL-078
+#[tokio::test]
+async fn products_with_the_same_visible_text_lock_their_pattern() {
+    let locked = (20, vec!["content".to_string()]);
+    let same = |_| format!("<p>{SENTENCE}</p>");
+    let got = crawl_products(false, same, |_| None).await;
+    assert_eq!(got, locked);
+    // Mit Rendering zählt der Text, nicht der je Seite verschiedene Quelltext.
+    let different = |p| format!("<div data-n=\"{p}\"></div>");
+    let got = crawl_products(true, different, |p| {
+        Some(format!("<p data-n=\"{p}\">{SENTENCE}</p>"))
+    })
+    .await;
+    assert_eq!(got, locked);
+}
+
+// spec: CRAWL-152, CRAWL-153, CRAWL-004
+#[tokio::test]
+async fn fragment_rows_take_no_slot_after_resuming() {
+    // Jede Seite verlinkt sich selbst mit drei Fragmenten und die nächste; die Zeilen mit Fragment erben die Antwort.
+    let mut site = SimSite::new().page(&start_url(), "<a href=\"/p/1\">1</a>");
+    for p in 1..=60 {
+        let own: String = ["a", "b", "c"]
+            .map(|f| format!("<a href=\"/p/{p}#{f}\">{f}</a>"))
+            .concat();
+        let body = format!("<p>{SENTENCE}</p>{own}<a href=\"/p/{}\">weiter</a>", p + 1);
+        site = site.page(&url(&format!("/p/{p}")), &format!("{body}<p>{p}</p>"));
+    }
+    let run = |cut: u64| {
+        let site = site.clone();
+        async move {
+            let dir = tempfile::tempdir().unwrap();
+            let path = crawl_file_in(&dir, "fragmente.ospider");
+            let sim = SimFetcher::new(site);
+            let fetcher = Arc::new(Hashing(sim.clone()));
+            let mut cfg = guarded();
+            cfg.advanced.crawl_fragments = true;
+            cfg.limits.max_urls_per_pattern = 30;
+            cfg.limits.max_urls = cut;
+            let request = CrawlRequest {
+                config: cfg.clone(),
+                source: spider(),
+                file: path.clone(),
+                project: "fragmente".to_string(),
+                name: "fragmente".to_string(),
+            };
+            run_to_end(start_crawl(fetcher.clone(), request, deps()).await.unwrap()).await;
+            if cut > 0 {
+                let rows = "SELECT COUNT(*) FROM urls WHERE url LIKE '%#%' AND state = 'done'";
+                assert!(scalar(&open_ro(&path), rows) >= 30);
+                cfg.limits.max_urls = 0;
+                let handle =
+                    os_engine::resume_crawl(fetcher.clone(), path.clone(), Some(cfg), deps());
+                run_to_end(handle.await.unwrap()).await;
+            }
+            let pages = sim
+                .page_requests()
+                .iter()
+                .filter(|r| r.url.contains("/p/"))
+                .count();
+            (pages, counts(&open_ro(&path)))
+        }
+    };
+    let whole = run(0).await;
+    assert_eq!(whole, (30, vec![row("cap", "site.test/p/{n}", 30, 1)]));
+    assert_eq!(run(1 + 15).await, whole);
 }
 
 /// Durchsatz ganzer Crawls mit und ohne Fallenwächter.
@@ -949,9 +1107,10 @@ async fn crawl_throughput_with_and_without_the_guard() {
     for o in 0..OVERVIEWS {
         let mut links = String::new();
         for p in 0..PER_OVERVIEW {
-            let path = format!("/artikel-{}/{p}?farbe=rot", o * PER_OVERVIEW + p);
+            let path = format!("/artikel-{}/{p}?farbe=rot&groesse=m", o * PER_OVERVIEW + p);
             links.push_str(&format!("<a href=\"{path}\">p</a>"));
-            site = site.page(&url(&path), &format!("<h1>Artikel {o} {p}</h1>"));
+            let text = "Ein Artikel mit genug Text, damit der Wächter seinen Quelltext vergleicht";
+            site = site.page(&url(&path), &format!("<h1>{o} {p}</h1><p>{text}</p>"));
         }
         site = site.page(&url(&format!("/uebersicht-{o}")), &links);
     }

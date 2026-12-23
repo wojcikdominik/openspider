@@ -13,6 +13,7 @@ pub mod ai_consent;
 /// KI-Kosten: Statusleistenfeld und Kostenvoranschlag (M4-U01).
 pub mod ai_cost;
 // M4-D02a (additiv, E3): Ergebnisse der Decision-Fragen (Prüfungen über die ganze Kette, Schwellwertregel).
+pub mod ai_custom;
 pub mod ai_decisions;
 /// Ansicht „KI-Protokoll“ und KI-Cache: `ai.costLog`, `ai.cacheImport`, `ai.cacheClear` (M4-U02).
 pub mod ai_log;
@@ -45,6 +46,7 @@ pub mod detail_ext;
 pub mod detail_spelling;
 pub mod diag;
 pub mod events;
+pub mod evnxt;
 pub mod export;
 pub mod mail;
 pub mod mcp;
@@ -113,6 +115,8 @@ pub fn register_all(r: &mut Registry) {
     ai_suggest::register(r);
     // M4-D06 (additiv, E3): Fragen-Commands des Bibliotheksdialogs und des Fragen-Editors.
     ai_questions::register(r);
+    // EV-04 (additiv): evnxt-Konto, „An die Cloud senden“, Cloud-Crawl.
+    evnxt::register(r);
 }
 
 pub mod app_quit;

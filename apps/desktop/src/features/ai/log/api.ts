@@ -18,6 +18,9 @@ export const NO_FILTER: LogFilter = { task: "", model: "", status: "", from: "",
 export interface LogTotals {
   task: string;
   model: string;
+  provider?: string;
+  /** Zeilen ohne bekannten Preis (AI-013, Nachtrag 22.12.2026). */
+  priceUnknown?: number;
   requests: number;
   inputTokens: number;
   cachedInputTokens: number;

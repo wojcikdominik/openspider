@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use os_model::Timestamp;
-use os_sched::history::{HistoryStore, RunRecord, RunResult};
+use os_sched::history::{EvnxtRunState, HistoryStore, RunRecord, RunResult};
 use os_sched::planner::{self, OsPlanner, PlannerSpec, SystemRunner};
 use os_sched::tasks::bundle;
 use os_sched::tasks::model as m;
@@ -24,9 +24,9 @@ use serde_json::Value;
 use crate::dto::{
     ApiKind, CmdError, ErrorCode, ExportFormatDto, ExportMultiArgs, ExportSel, FileResult, IdArgs,
     OpHandle, PathArgs, PlannerBackend, PlannerFile, PlannerPreview, ScheduleDef, TaskArgs,
-    TaskCrawl, TaskDef, TaskExecution, TaskExport, TaskExportKind, TaskInfo, TaskNotify,
-    TaskOverlap, TaskRegisterArgs, TaskRunRow, TaskRunState, TaskSource, TasksExportArgs,
-    TasksHistoryArgs, ValidationIssue,
+    TaskCrawl, TaskDef, TaskEvnxt, TaskEvnxtRun, TaskEvnxtState, TaskExecution, TaskExport,
+    TaskExportKind, TaskInfo, TaskNotify, TaskOverlap, TaskRegisterArgs, TaskRunRow, TaskRunState,
+    TaskSource, TasksExportArgs, TasksHistoryArgs, ValidationIssue,
 };
 use crate::registry::{CmdResult, CommandMeta, Handler, Registry};
 use crate::runtime::error::{parse_args, to_json};
@@ -409,7 +409,22 @@ fn to_def(task: &Task) -> TaskDef {
                 target: c.target.clone(),
                 metrics: c.metrics.clone(),
             }),
+        evnxt: task.output.evnxt.as_ref().map(|e| TaskEvnxt {
+            website: e.website.clone(),
+            accept_publish_warning: e.accept_publish_warning,
+        }),
     }
+}
+
+/// Senden an evnxt laut Dialog. Die Einwilligung der Aufgabe selbst (Rechner ohne App) führt der Dialog nicht; sie bleibt.
+fn evnxt_from_dto(dto: Option<&TaskEvnxt>, existing: Option<&Task>) -> Option<m::EvnxtSend> {
+    dto.map(|e| m::EvnxtSend {
+        website: e.website.trim().to_string(),
+        accept_publish_warning: e.accept_publish_warning,
+        consent: existing
+            .and_then(|t| t.output.evnxt.as_ref())
+            .and_then(|e| e.consent.clone()),
+    })
 }
 
 /// Dialogmodell → Aufgabe. Felder, die das Dialogmodell nicht führt, kommen aus `existing`.
@@ -494,7 +509,10 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
             auto_compare: def.execution.auto_compare,
         },
         apis: def.apis.iter().map(|a| api_name(*a)).collect(),
-        output: existing.map(|t| t.output.clone()).unwrap_or_default(),
+        output: m::Output {
+            evnxt: evnxt_from_dto(def.evnxt.as_ref(), existing),
+            ..existing.map(|t| t.output.clone()).unwrap_or_default()
+        },
         exports,
         export_options,
         preset: def.export_preset.clone().filter(|p| !p.trim().is_empty()),
@@ -549,6 +567,17 @@ fn to_row(record: &RunRecord, operation: Option<OpHandle>) -> TaskRunRow {
         urls_crawled: record.urls_crawled,
         output_folder: record.output_folder.clone(),
         log_path: record.log_path.clone(),
+        evnxt: record.evnxt.as_ref().map(|e| TaskEvnxtRun {
+            website: e.website.clone(),
+            state: match e.state {
+                EvnxtRunState::Sent => TaskEvnxtState::Sent,
+                EvnxtRunState::AlreadySent => TaskEvnxtState::AlreadySent,
+                EvnxtRunState::Failed => TaskEvnxtState::Failed,
+                EvnxtRunState::Cancelled => TaskEvnxtState::Cancelled,
+            },
+            error: e.error.clone(),
+            message: e.message.clone(),
+        }),
     }
 }
 
@@ -1448,5 +1477,60 @@ mod tests {
                 .unwrap();
             assert!(Arc::ptr_eq(&resolved, &injected));
         }
+    }
+}
+
+#[cfg(test)]
+mod evnxt_tests {
+    use super::*;
+
+    // spec: CLOUD-015
+    #[test]
+    fn the_dialog_switches_sending_on_and_off_and_keeps_the_consent_of_the_task() {
+        let def: TaskDef = serde_json::from_str(include_str!(
+            "../../../../apps/desktop/src/ipc/__fixtures__/TaskDef.json"
+        ))
+        .unwrap();
+        let mut task = from_def(&def, None).unwrap();
+        assert_eq!(task.output.evnxt, None);
+        task.output.evnxt = Some(m::EvnxtSend {
+            website: "35".into(),
+            accept_publish_warning: false,
+            consent: Some(m::EvnxtConsent {
+                account_id: "17".into(),
+                content_version: 1,
+            }),
+        });
+        let mut def = to_def(&task);
+        let evnxt = def.evnxt.as_mut().unwrap();
+        assert_eq!(evnxt.website, "35");
+        evnxt.accept_publish_warning = true;
+        let saved = from_def(&def, Some(&task)).unwrap().output.evnxt.unwrap();
+        assert!(saved.accept_publish_warning);
+        assert_eq!(saved.consent.unwrap().account_id, "17");
+        def.evnxt = None;
+        assert_eq!(from_def(&def, Some(&task)).unwrap().output.evnxt, None);
+    }
+
+    // spec: CLOUD-015
+    #[test]
+    fn a_run_row_shows_the_result_of_the_send() {
+        let now = os_model::Timestamp::UNIX_EPOCH;
+        let mut record = RunRecord::start("r", "t", "Aufgabe", now);
+        assert_eq!(to_row(&record, None).evnxt, None);
+        record.evnxt = Some(os_sched::history::EvnxtRun {
+            website: "35".into(),
+            state: EvnxtRunState::Failed,
+            upload_id: None,
+            report_url: None,
+            error: Some("quota_exhausted".into()),
+            message: Some("Kontingent verbraucht".into()),
+        });
+        let row = serde_json::to_value(to_row(&record, None).evnxt).unwrap();
+        assert_eq!(
+            row,
+            serde_json::json!({"website": "35", "state": "failed", "error": "quota_exhausted",
+                               "message": "Kontingent verbraucht"})
+        );
     }
 }

@@ -24,7 +24,8 @@
 //!
 //! **Eigene Liste [`SKIP_KEYS`]:** Ein erschöpftes Budget oder eine Ressourcengrenze ist keine Lücke der eigenen Website und
 //! setzt `restricted` nicht (CRAWL-156, CRAWL-157). Diese Zähler stehen deshalb in [`Skips`], nicht in [`Restrictions`];
-//! gebildet, abgelegt und entfernt werden sie mit denselben Zustandswechseln.
+//! gebildet, abgelegt und entfernt werden sie mit denselben Zustandswechseln. Sie beschreiben immer den heutigen Stand der
+//! Datei: „Neu crawlen“ und das Entfernen von URLs frischen sie auf ([`refresh_skips`]).
 
 use os_model::ResourceKind;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -302,14 +303,15 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
 /// Bildet die Zähler aus CRAWL-156 und CRAWL-157 aus dem aktuellen Stand der Crawl-Datei.
 ///
 /// Eine URL des eigenen Hosts außerhalb des Startordners ist intern gespeichert, aber eine externe Prüfung (Klärung 1 zu
-/// S4/S5); die Flagge [`os_model::ext::FLAG_EXTERNAL_CHECK`] kennzeichnet sie. Von robots.txt oder vom Zielschutz verhinderte
+/// S4/S5); die Flagge [`os_model::ext::FLAG_EXTERNAL_CHECK`] kennzeichnet sie (mit Wert: Ziel einer weitergeleiteten
+/// Ressource, das nicht als externe Prüfung zählt). Von robots.txt oder vom Zielschutz verhinderte
 /// Abrufe zählen nicht als geprüft (Klärung 3). `external_urls_skipped` geht allein nach dem Grund.
 pub fn compute_skips(conn: &Connection) -> Result<Skips, StoreError> {
     let mut s = Skips {
         external_urls_checked: count(conn.query_row(
             "SELECT COUNT(*) FROM urls \
               WHERE state = 'done' \
-                AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1)) \
+                AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1 AND value IS NULL)) \
                 AND COALESCE(no_response_reason, '') \
                     NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable', 'blocked_private_target') \
                 AND discovered_via <> 'robots_txt' \
@@ -442,6 +444,16 @@ pub fn stamp(conn: &Connection) -> Result<Restrictions, StoreError> {
         put.execute(params![key, value.to_string()])?;
     }
     Ok(r)
+}
+
+/// Bildet die Zähler aus [`SKIP_KEYS`] neu, wenn sich die Datei ohne Zustandswechsel geändert hat (CRAWL-156, Nachtrag
+/// Punkt 6). Fehlende Werte (laufender Crawl, Datei einer älteren Version) bleiben `NULL`.
+pub fn refresh_skips(conn: &Connection) -> Result<(), StoreError> {
+    let mut set = conn.prepare_cached("UPDATE crawl_meta SET value = ?2 WHERE key = ?1")?;
+    for (key, value) in compute_skips(conn)?.entries() {
+        set.execute(params![key, value.to_string()])?;
+    }
+    Ok(())
 }
 
 /// Entfernt die Werte (Beginn eines Laufs: während `Running` gibt es keine).

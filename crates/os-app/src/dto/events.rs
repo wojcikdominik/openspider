@@ -279,6 +279,10 @@ pub struct Tick {
     pub mcp: Option<McpStatus>,
     /// Meldungen.
     pub notices: Vec<Notice>,
+    /// evnxt: Vorgänge und Version des Verlaufs (CLOUD-012, CLOUD-013).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub evnxt: Option<super::evnxt::EvnxtTick>,
 }
 
 /// Ereignis an ein Fenster.

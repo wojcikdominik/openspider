@@ -354,15 +354,16 @@ fn map_keys(v: &Value, f: &dyn Fn(&str) -> String) -> Value {
                 .map(|(k, child)| (f(k), map_keys(child, f)))
                 .collect::<Map<String, Value>>(),
         ),
+        Value::Array(items) => Value::Array(items.iter().map(|i| map_keys(i, f)).collect()),
         other => other.clone(),
     }
 }
 
-fn snake_to_camel_keys(v: &Value) -> Value {
+pub(crate) fn snake_to_camel_keys(v: &Value) -> Value {
     map_keys(v, &to_camel)
 }
 
-fn camel_to_snake_keys(v: &Value) -> Value {
+pub(crate) fn camel_to_snake_keys(v: &Value) -> Value {
     map_keys(v, &to_snake)
 }
 
@@ -398,7 +399,15 @@ fn join(prefix: &str, key: &str) -> String {
 /// Werk steht dort nur Ollama. Nennt der Patch einen Anbieter der App ([`PROVIDERS`]), der noch keinen Eintrag hat,
 /// bekommt das Ziel dessen Standardwerte, damit [`check_known`] ihn und seine Felder prüfen kann. Unbekannte Anbieter
 /// bleiben ohne Eintrag und werden dort abgelehnt.
+///
+/// Ebenso `ai_app.custom_endpoints` (INTEG-161): Der Schlüssel fehlt, solange es keinen eigenen Endpunkt gibt.
 fn add_known_providers(target: &mut Value, patch: &Value) -> Result<(), CmdError> {
+    if patch.pointer("/ai_app/custom_endpoints").is_some() {
+        if let Some(ai) = target.pointer_mut("/ai_app").and_then(Value::as_object_mut) {
+            ai.entry("custom_endpoints")
+                .or_insert_with(|| Value::Array(Vec::new()));
+        }
+    }
     let Some(named) = patch
         .pointer("/ai_app/provider_endpoints")
         .and_then(Value::as_object)
