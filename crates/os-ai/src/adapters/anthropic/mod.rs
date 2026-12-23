@@ -789,6 +789,10 @@ impl AiProvider for AnthropicAdapter {
         PROVIDER_ID
     }
 
+    fn redact(&self, text: &str) -> String {
+        crate::keys::redact_key(text, self.config.api_key.expose())
+    }
+
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {
         Box::pin(async move {
             self.list_models()
