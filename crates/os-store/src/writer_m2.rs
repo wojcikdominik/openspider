@@ -25,6 +25,7 @@
 //! Ein `PageWrite` mit `replace` löscht außerdem die Zeilen dieser Tabellen der URL (außer `url_ext`, `api_values`,
 //! `serp_edits`, `url_segments`, `near_duplicates`), damit ein erneuter Abruf keine Reste des alten Abrufs behält.
 
+use os_model::ai::AiStatus;
 use os_model::{ExtKey, SdIssueWrite, UrlId, Value as ModelValue, WriteBatch};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -77,6 +78,19 @@ pub(crate) fn clear_page_children(tx: &Connection, id: i64) -> Result<(), StoreE
     ] {
         tx.prepare_cached(sql)?.execute([id])?;
     }
+    reopen_input_skips(tx, id)
+}
+
+/// Einträge der URL mit `Skipped (input unavailable)` sind nach dem Neu-Crawlen wieder offen (08 AI-032, „Neu crawlen“): Fragen
+/// mit offener Zeile, eigene Prompts ohne Zeile. Nur hier und nicht beim Start eines KI-Laufs, denn der stellt vorhandene
+/// Einträge nicht um (K4-73); fehlt die Eingabe weiterhin, setzt er den Status neu.
+fn reopen_input_skips(tx: &Connection, id: i64) -> Result<(), StoreError> {
+    let skipped = AiStatus::SkippedInputUnavailable.to_string();
+    let open = AiStatus::Pending.to_string();
+    tx.prepare_cached("UPDATE ai_answers SET status = ?3 WHERE url_id = ?1 AND status = ?2")?
+        .execute(params![id, skipped, open])?;
+    tx.prepare_cached("DELETE FROM ai_prompt_results WHERE url_id = ?1 AND status = ?2")?
+        .execute(params![id, skipped])?;
     Ok(())
 }
 

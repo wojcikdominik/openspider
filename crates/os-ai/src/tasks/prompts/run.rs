@@ -409,54 +409,27 @@ impl<'a> Session<'a> {
     }
 
     /// Einträge, die `selection` wählt: für `ids` die Prompts über Seiten, für die Bilder des Crawls die mit Bild-Eingabe.
-    ///
-    /// `Skipped (input unavailable)` ist wieder offen, sobald die Eingabe vorliegt, also nach dem Neu-Crawlen (08 AI-032).
     pub(crate) fn work(
         &self,
         conn: &Connection,
         ids: &[i64],
         selection: Selection,
     ) -> Result<Work, StoreError> {
-        let missing = AiStatus::SkippedInputUnavailable;
-        let skipped = missing.to_string();
-        let mut out: Work = Vec::new();
-        let mut reopened: Work = Vec::new();
+        let mut out = Vec::new();
         for id in ids {
             let mut wanted = Vec::new();
-            let mut again = Vec::new();
             for (i, p) in self.prompts.iter().enumerate() {
                 if p.takes_image() {
                     continue;
                 }
                 let row = store::get(conn, *id, &p.def.id, &p.version)?;
-                let status = row.as_ref().map(|r| r.status.as_str());
-                if selection.selects(status) {
+                if selection.selects(row.as_ref().map(|r| r.status.as_str())) {
                     wanted.push(i);
-                } else if selection.sends_open() && status == Some(skipped.as_str()) {
-                    wanted.push(i);
-                    again.push(i);
                 }
-            }
-            if !again.is_empty() {
-                reopened.push((*id, again));
             }
             if !wanted.is_empty() {
                 out.push((*id, wanted));
             }
-        }
-        let mut unavailable = BTreeSet::new();
-        for block in reopened.chunks(PAGES_PER_READ) {
-            for (i, id, input) in self.compose(block)? {
-                if input.is_err_and(|status| status == missing) {
-                    unavailable.insert((id, i));
-                }
-            }
-        }
-        if !unavailable.is_empty() {
-            for (id, wanted) in &mut out {
-                wanted.retain(|i| !unavailable.contains(&(*id, *i)));
-            }
-            out.retain(|(_, wanted)| !wanted.is_empty());
         }
         self.image_work(conn, selection, &mut out)?;
         Ok(out)
