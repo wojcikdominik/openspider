@@ -235,3 +235,77 @@ async fn prompts_run_during_the_crawl() {
     let want = [("Skipped (empty input)", 3), ("Success", 2)];
     assert_eq!(counts, want.map(|(s, n)| (s.to_string(), n)).into());
 }
+
+// spec: INTEG-174
+// spec: INTEG-162
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn results_appear_in_the_ai_tab_with_a_filter_per_prompt() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    b.consent().await;
+    b.run(json!({"tasks": [], "confirmed": true})).await;
+
+    let list = b.call("ai.promptsList", Value::Null).await;
+    let columns: Vec<&Value> = (0..3).map(|i| &list["prompts"][i]["column"]).collect();
+    assert_eq!(
+        columns,
+        [&json!("OpenAI: 1"), &json!("Prüfung"), &Value::Null]
+    );
+    assert_eq!(list["providerNames"]["openai"], "OpenAI");
+
+    let tabs = b.call("catalog.tabs", Value::Null).await;
+    let tab = tabs.as_array().unwrap().iter().find(|t| t["id"] == "AI");
+    let filters: Vec<&str> = tab.unwrap()["filters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(filters, ["All", "Errors", "OpenAI: 1", "Prüfung"]);
+
+    let spec = json!({"kind": "tab", "tab": "AI", "filter": "OpenAI: 1", "sort": []});
+    let names = json!(["Address", "OpenAI: 1", "OpenAI: 1 Status", "Prüfung"]);
+    let view = b
+        .call("view.open", json!({"spec": spec, "columns": names}))
+        .await;
+    let rows = b
+        .call(
+            "view.rows",
+            json!({"viewId": view["viewId"], "version": view["version"], "offset": 0, "limit": 10, "columns": names}),
+        )
+        .await;
+    let cells = rows["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 2, "{rows}");
+    for row in cells {
+        assert!(!row[1].as_str().unwrap().is_empty());
+        assert_eq!(row[2], "Success");
+        assert!(row[3].is_boolean(), "{row}");
+    }
+}
+
+// spec: INTEG-162
+// spec: INTEG-163
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_draft_is_checked_against_the_configuration_in_the_draft() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    let prompt = json!({"id": "neu", "name": "Neu", "provider": "openai", "category": "chat", "model": "m",
+        "prompt": "x", "input": {"type": "pageText"}});
+    let check = |config: Value| {
+        b.call(
+            "ai.promptsCheck",
+            json!({"prompts": [prompt.clone()], "config": config}),
+        )
+    };
+    let mut draft = b.call("config.get", Value::Null).await["config"].clone();
+    let view = check(draft.clone()).await;
+    assert_eq!(view["prompts"][0]["issues"], json!([]));
+    assert_eq!(view["prompts"][0]["column"], "Neu");
+    draft["extraction"]["store_html"] = json!(false);
+    draft["custom_extraction"]["extractors"] = json!([]);
+    let view = check(draft).await;
+    let issue = &view["prompts"][0]["issues"][0];
+    assert_eq!(
+        (&issue["code"], &issue["value"]),
+        (&json!("htmlNotStored"), &json!("extraction.store_html"))
+    );
+    assert_eq!(view["extractors"], json!([]));
+}

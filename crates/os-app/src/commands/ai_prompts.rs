@@ -2,10 +2,12 @@
 //!
 //! * `ai.promptsList` (void → [`PromptsView`]): Prompts der Konfiguration des Fensters mit Befunden, Stand und Statuszahlen, dazu die
 //!   Auswahllisten des Editors.
-//! * `ai.promptsCheck` (`{"prompts": [..]}` → `{"prompts": [PromptView]}`): prüft einen Entwurf, ohne zu speichern. Gespeichert wird
-//!   wie jede Einstellung über `config.set` (`ai.prompts`).
+//! * `ai.promptsCheck` (`{"prompts": [..], "config": {..}}` → [`DraftView`]): prüft einen Entwurf, ohne zu speichern. `config` ist
+//!   die Konfiguration im Entwurf (Extraktoren, „HTML speichern“); ohne sie gilt die des Fensters. Gespeichert wird wie jede
+//!   Einstellung über `config.set` (`ai.prompts`).
 //! * `ai.promptsRun` (`AiRunArgs` und `confirmed`, Operation [`OP_LABEL`]): `tasks` leer oder `prompt` = alle eingeschalteten Prompts,
-//!   `prompt:<id>` = dieser.
+//!   `prompt:<id>` = dieser. Wartet der KI-Teil des laufenden Crawls auf die Kostenbestätigung, ist ein bestätigter Auftrag die
+//!   Antwort darauf (wie bei `ai.decisionsRun`).
 //!
 //! Kostenvoranschlag: `ai.costEstimate` mit denselben `tasks`; ohne eine Angabe `prompt…` enthält er keine Prompts, weil „KI-Analyse
 //! starten“ sie nicht sendet. Während eines Crawls laufen Prompts über die KI-Warteschlange (`os_ai::run::queue`).
@@ -13,6 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use os_ai::decisions::exec::Selection;
 use os_ai::policy::{FieldSet, TaskDataFlow};
 use os_ai::run::JobConfirmation;
 use os_ai::tasks::prompts::run::{
@@ -22,8 +25,8 @@ use os_ai::tasks::prompts::{
     active_prompts, endpoint_of, input, task_of, PromptNotice, SELECT_PREFIX, TASK_CHAT,
 };
 use os_model::ai::prompts::{
-    extractor_names, prompt_categories, read_prompts, PromptDef, PromptEntry, PromptIssue,
-    UrlDetail, DEFAULT_CONTENT_CHARS, MAX_PROMPTS, PLACEHOLDERS,
+    extractor_names, prompt_categories, provider_label, read_prompts, PromptDef, PromptEntry,
+    PromptIssue, UrlDetail, DEFAULT_CONTENT_CHARS, MAX_PROMPTS, PLACEHOLDERS,
 };
 use os_model::config::AiAppSettings;
 use os_model::CrawlConfig;
@@ -97,6 +100,8 @@ pub struct PromptView {
     pub display_name: String,
     pub enabled: bool,
     pub runnable: bool,
+    /// Name der Ergebnisspalte und des Filters im Tab „AI“ (INTEG-174); `null` = der Prompt hat keine.
+    pub column: Option<&'static str>,
     /// Stand der Ergebnisse (`ai_prompt_results.prompt_version`).
     pub version: Option<String>,
     /// Wirksame Inhaltsbegrenzung; `null` = ungekürzt.
@@ -113,12 +118,38 @@ impl PromptView {
             display_name: e.display_name.clone(),
             enabled: e.enabled(),
             runnable: e.runnable().is_some(),
+            column: None,
             version: e.def.as_ref().map(store::version_of),
             content_limit: e.def.as_ref().and_then(PromptDef::content_limit),
             issues: e.issues.iter().map(IssueView::from).collect(),
             statuses: BTreeMap::new(),
         }
     }
+}
+
+/// Prompts mit ihren Befunden und Spaltennamen; `cfg` enthält sie als `ai.prompts`.
+fn views(cfg: &CrawlConfig) -> Vec<PromptView> {
+    let columns: BTreeMap<String, &'static str> = os_analyze::tabs::ai::prompt_columns(cfg)
+        .into_iter()
+        .map(|c| (c.id, c.name))
+        .collect();
+    let mut out: Vec<PromptView> = read_prompts(cfg, &cfg.ai.prompts)
+        .iter()
+        .map(PromptView::of)
+        .collect();
+    for p in &mut out {
+        p.column = columns.get(&p.id).copied();
+    }
+    out
+}
+
+/// Antwort von `ai.promptsCheck`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftView {
+    pub prompts: Vec<PromptView>,
+    pub placeholders: Vec<String>,
+    pub extractors: Vec<String>,
 }
 
 /// Antwort von `ai.promptsList`.
@@ -130,6 +161,8 @@ pub struct PromptsView {
     pub default_content_chars: u32,
     /// Anbieter → Kategorien in der Reihenfolge des Dropdowns.
     pub categories: BTreeMap<String, Vec<&'static str>>,
+    /// Anzeigenamen der Anbieter, auch der eigenen Endpunkte.
+    pub provider_names: BTreeMap<String, String>,
     pub url_details: Vec<&'static str>,
     /// Platzhalter mit Klammern.
     pub placeholders: Vec<String>,
@@ -148,6 +181,17 @@ fn category_lists(settings: &AiAppSettings) -> BTreeMap<String, Vec<&'static str
         .collect()
 }
 
+fn provider_names(settings: &AiAppSettings) -> BTreeMap<String, String> {
+    let fixed = os_ai::run::env::PROVIDERS
+        .iter()
+        .map(|p| (p.to_string(), provider_label(p).to_string()));
+    let own = settings
+        .custom_endpoints
+        .iter()
+        .map(|e| (e.provider_id(), e.name.clone()));
+    fixed.chain(own).collect()
+}
+
 fn placeholder_list(extractors: &[String]) -> Vec<String> {
     let fixed = PLACEHOLDERS.iter().map(|(n, _)| format!("{{{{{n}}}}}"));
     let own = extractors.iter().map(|n| format!("{{{{extraction:{n}}}}}"));
@@ -158,10 +202,7 @@ fn prompts_list<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdRe
     Box::pin(async move {
         preview_required(app)?;
         let cfg = super::ai_settings::window_config(app, &ctx).await?;
-        let mut prompts: Vec<PromptView> = read_prompts(&cfg, &cfg.ai.prompts)
-            .iter()
-            .map(PromptView::of)
-            .collect();
+        let mut prompts = views(&cfg);
         if let Some(s) = app.sessions().current(&ctx.window) {
             prompts = app
                 .read_pool()
@@ -176,11 +217,13 @@ fn prompts_list<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdRe
                 .await?;
         }
         let extractors = extractor_names(&cfg);
+        let settings = app.settings_snapshot().ai_app;
         to_json(&PromptsView {
             prompts,
             max_prompts: MAX_PROMPTS,
             default_content_chars: DEFAULT_CONTENT_CHARS,
-            categories: category_lists(&app.settings_snapshot().ai_app),
+            categories: category_lists(&settings),
+            provider_names: provider_names(&settings),
             url_details: UrlDetail::ALL.iter().map(|d| d.label()).collect(),
             placeholders: placeholder_list(&extractors),
             extractors,
@@ -191,6 +234,7 @@ fn prompts_list<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdRe
 #[derive(Debug, Deserialize)]
 struct CheckArgs {
     prompts: Vec<Value>,
+    config: Option<CrawlConfig>,
 }
 
 fn prompts_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
@@ -203,12 +247,17 @@ fn prompts_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                     .with_arg("max", MAX_PROMPTS.to_string()),
             );
         }
-        let cfg = super::ai_settings::window_config(app, &ctx).await?;
-        let prompts: Vec<PromptView> = read_prompts(&cfg, &args.prompts)
-            .iter()
-            .map(PromptView::of)
-            .collect();
-        to_json(&json!({ "prompts": prompts }))
+        let mut cfg = match args.config {
+            Some(draft) => draft,
+            None => super::ai_settings::window_config(app, &ctx).await?,
+        };
+        cfg.ai.prompts = args.prompts;
+        let extractors = extractor_names(&cfg);
+        to_json(&DraftView {
+            prompts: views(&cfg),
+            placeholders: placeholder_list(&extractors),
+            extractors,
+        })
     })
 }
 
@@ -368,6 +417,11 @@ fn prompts_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cmd
             return Err(CmdError::new(ErrorCode::Permission, "err-crawl-readonly"));
         }
         if own_crawl_running(&s) {
+            let answers_estimate =
+                args.confirmed && super::ai_run::selection_of(&args.run) == Selection::Open;
+            if answers_estimate && os_ai::run::confirm_running(&s.path) {
+                return Ok(json!({ "end": "Confirmed" }));
+            }
             return Err(CmdError::new(
                 ErrorCode::CrawlRunning,
                 "err-ai-run-crawl-running",
