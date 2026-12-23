@@ -9,7 +9,7 @@ import type { EvnxtConfirmation } from "../../ipc/gen/EvnxtConfirmation";
 import type { EvnxtSendPreview } from "../../ipc/gen/EvnxtSendPreview";
 import { Banner, Button, Checkbox, Dialog, DialogFooter, ProgressBar, RadioGroup } from "../../ui/primitives";
 import { DataFlow } from "./DataFlow";
-import { dateOf, dateTimeOf, initialWebsite, inService, quotaText, sendBlockers, websiteLabel } from "./model";
+import { dateOf, dateTimeOf, initialWebsite, inService, quotaText, sendBlockers, urlCount, websiteLabel } from "./model";
 import { ErrorNote, OpenAccess, OpenService, useKeepFocus } from "./parts";
 import { ProgressDialog } from "./ProgressView";
 import { closeSend, openCloudStart, reloadEvnxt, rememberName, useEvnxt, type SendRequest } from "./store";
@@ -137,7 +137,7 @@ function Form({ preview, websiteId, onWebsite, confirmed, onConfirm, onCheck, lo
         <dt>{t("evnxt-crawl-name")}</dt><dd>{preview.name}</dd>
         {preview.startUrl && <><dt>{t("evnxt-crawl-start")}</dt><dd>{preview.startUrl}</dd></>}
         {period && <><dt>{t("evnxt-crawl-period")}</dt><dd>{period}</dd></>}
-        <dt>{t("evnxt-crawl-urls")}</dt><dd>{f.integer(preview.urls)}</dd>
+        <dt>{t("evnxt-crawl-urls")}</dt><dd>{urlCount(t, f, preview)}</dd>
         {!preview.notSendable && <><dt>{t("evnxt-crawl-size")}</dt><dd>{t("evnxt-size-about", { size: f.bytes(preview.estimatedBytes) })}</dd></>}
       </dl>
     </section>
