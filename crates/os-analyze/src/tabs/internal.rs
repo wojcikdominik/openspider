@@ -42,7 +42,8 @@ pub(crate) const REDIRECT_TYPE: &str = "CASE u.redirect_type WHEN 'http' THEN 'H
 /// Ressourcen = Wert des `Content-Length`-Headers, ohne Header 0 (z. B. chunked PDF). Quelle ist der gespeicherte Header,
 /// sonst der Zusatzfakt `http.content_length`, den der Crawl auch ohne „HTTP-Header“ schreibt. Dateien älterer Versionen
 /// haben beides oft nicht: Sind zur URL Antwort-Header gespeichert, fehlte dieser (0); sonst gelten die übertragenen Bytes,
-/// bei abgeschnittener Antwort die gespeicherte Größe; ohne jede Angabe bleibt die Zelle leer.
+/// bei abgeschnittener Antwort die gespeicherte Größe; ohne jede Angabe bleibt die Zelle leer – außer der Crawl hat Header
+/// gespeichert und die Datei ist eine bereinigte Kopie (dann 0). Derselbe Ausdruck steht in der Sicht `q_urls`.
 const SIZE: &str =
     "CASE WHEN u.size_bytes IS NULL OR u.content_class IN ('HTML', 'Images') THEN u.size_bytes \
      ELSE COALESCE((SELECT CAST(h.value AS INTEGER) FROM http_headers h WHERE h.url_id = u.id AND \
@@ -52,7 +53,8 @@ const SIZE: &str =
      (SELECT 0 FROM http_headers h WHERE h.url_id = u.id AND h.direction = 'response' LIMIT 1), \
      (SELECT u.size_bytes FROM url_ext_data e WHERE e.url_id = u.id AND e.v_int = 1 AND \
      e.key_id = (SELECT id FROM ext_keys WHERE key = 'crawl.truncated')), \
-     u.transferred_bytes) END";
+     u.transferred_bytes, \
+     (SELECT 0 FROM crawl_meta WHERE key = 'response_headers_stored' AND value = '1')) END";
 
 /// `HTTP Version` ohne Präfix: `1.1`, `2` (ONPAGE-018); gespeichert ist die Form `HTTP/1.1`.
 const HTTP_VERSION: &str = "CASE WHEN u.http_version LIKE 'HTTP/%' THEN substr(u.http_version, 6) \

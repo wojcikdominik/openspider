@@ -1,5 +1,5 @@
 //! `Size (bytes)` von Ressourcen (ONPAGE-012) in der Grundeinstellung: Der Wert von `Content-Length` hängt nicht davon ab, ob
-//! „HTTP-Header“ gespeichert wird. Dateien älterer Versionen ohne diese Angabe behaupten keine 0.
+//! „HTTP-Header“ gespeichert wird; `q_urls` liefert dieselben Werte. Dateien älterer Versionen ohne diese Angabe behaupten keine 0.
 
 use std::collections::BTreeMap;
 
@@ -22,10 +22,12 @@ fn tab(fx: &FixtureCrawl, cfg: &CrawlConfig) -> BTreeMap<String, Value> {
     let mut q = ViewQuery::new("Internal", "All");
     q.columns = ColumnSelection::Named(vec!["Address".into(), "Size (bytes)".into()]);
     q.limit = 100;
+    let view = q_urls(fx);
     let page = views::query_view(&fx.file, cfg, &q).expect("Ansicht");
     let col = |name: &str| page.columns.iter().position(|c| c == name).unwrap();
     let (address, size) = (col("Address"), col("Size (bytes)"));
-    page.rows
+    let tab: BTreeMap<String, Value> = page
+        .rows
         .iter()
         .map(|r| {
             let Value::Text(address) = &r[address] else {
@@ -34,7 +36,25 @@ fn tab(fx: &FixtureCrawl, cfg: &CrawlConfig) -> BTreeMap<String, Value> {
             let path = address.trim_start_matches("http://site.test");
             (path.to_string(), r[size].clone())
         })
-        .collect()
+        .collect();
+    assert_eq!(tab, view, "q_urls zeigt dieselben Werte");
+    tab
+}
+
+/// Pfad → `q_urls.size_bytes` der internen URLs.
+fn q_urls(fx: &FixtureCrawl) -> BTreeMap<String, Value> {
+    let mut stmt = fx
+        .file
+        .conn()
+        .prepare("SELECT address, size_bytes FROM q_urls WHERE is_internal = 1")
+        .unwrap();
+    let rows = stmt.query_map([], |r| {
+        let address: String = r.get(0)?;
+        let size: Option<i64> = r.get(1)?;
+        let path = address.trim_start_matches("http://site.test").to_string();
+        Ok((path, size.map_or(Value::Null, Value::Int)))
+    });
+    rows.unwrap().collect::<Result<_, _>>().unwrap()
 }
 
 fn count(fx: &FixtureCrawl, sql: &str) -> i64 {
