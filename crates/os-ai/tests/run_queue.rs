@@ -141,7 +141,7 @@ async fn the_crawl_sends_nothing_after_three_answers_the_file_did_not_take() {
     for p in early {
         session.page(p.clone());
     }
-    mock.until("drei Anfragen", |m| decisions_posts(m) >= 3)
+    mock.until("drei Anfragen", |_| decisions_posts(&mock) >= 3)
         .await;
     for p in late {
         session.page(p.clone());
