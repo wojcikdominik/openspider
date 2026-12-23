@@ -16,7 +16,7 @@ use os_fetch::{
 };
 use os_model::ai::hook::{ImageLoadError, ImageLoader};
 use os_model::config::{BasicAuth, HeaderEntry};
-use os_model::{Clock, CrawlConfig, RobotsMode, SystemClock};
+use os_model::{Clock, CrawlConfig, ManualClock, RobotsMode, SystemClock};
 use os_testsite::TestSite;
 
 const HOST: &str = "img.ai.test";
@@ -164,6 +164,80 @@ async fn loads_follow_the_crawl_configuration_and_leave_the_file_alone() {
     }
     drop(l);
     assert_eq!(std::fs::read(&path).unwrap(), before, "Datei unverändert");
+}
+
+/// Lader mit einer Formularsitzung (Login auf `HOST`) und stellbarer Uhr.
+fn session_loader(
+    fx: &FixtureCrawl,
+    path: &Path,
+    cookies: serde_json::Value,
+    clock: Arc<ManualClock>,
+) -> CrawlImageLoader {
+    let mut cfg = with_site(&base_config(), &fx.site);
+    cfg.ai.images.include_external = true;
+    cfg.auth.form = vec![os_model::config::FormLogin {
+        login_url: url("/anmelden"),
+        profile: Some("mitglied".into()),
+        ..Default::default()
+    }];
+    let secrets = MemorySecretStore::new();
+    let session = serde_json::json!({ "finalUrl": url("/"), "cookies": cookies, "storage": [] });
+    secrets.set("form-session/mitglied", &session.to_string());
+    let plan = ImageFetchPlan::new(&cfg, &secrets, clock.clone()).unwrap();
+    let internal = Arc::new(HttpFetcher::new(plan.internal.clone()).unwrap());
+    let external = Arc::new(HttpFetcher::new(plan.external.clone()).unwrap());
+    CrawlImageLoader::new(path, &cfg, plan, internal, external, clock).unwrap()
+}
+
+fn cookie(domain: &str, expires: Option<i64>) -> serde_json::Value {
+    serde_json::json!({
+        "name": "sitzung", "value": "w", "domain": domain, "path": "/",
+        "secure": false, "httpOnly": true, "expires": expires,
+    })
+}
+
+// spec: AI-026
+// spec: CRAWL-120
+// Abgelaufene Formularsitzung (frühestes Ablaufdatum, auch über eine Domain mit führendem Punkt) → `auth`, 0 Abrufe, keine
+// robots.txt; fremde Hosts bleiben erreichbar. Läuft sie zwischen zwei Bildern ab, endet der Abruf ab dort. Cookies ohne
+// Ablaufdatum gelten weiter.
+#[tokio::test]
+async fn an_expired_form_session_stops_loading_from_its_hosts() {
+    let (fx, path) = crawl(base_config()).await;
+    let image = url("/img/a.png");
+    let clock = || Arc::new(ManualClock::new(SystemClock.now()));
+    let now = SystemClock.now().unix_millis() / 1000;
+
+    for cookies in [
+        serde_json::json!([cookie(HOST, None), cookie(HOST, Some(now - 5))]),
+        serde_json::json!([cookie(".ai.test", Some(now - 5))]),
+    ] {
+        let l = session_loader(&fx, &path, cookies, clock());
+        assert_eq!(l.load(&image).await, Err(ImageLoadError::Auth));
+        assert_eq!(fx.site.total_requests(), 0);
+    }
+    let gone = serde_json::json!([cookie(HOST, Some(now - 5))]);
+    let l = session_loader(&fx, &path, gone, clock());
+    assert!(l.load(&format!("http://{EXTERN}/x.png")).await.is_ok());
+
+    let c = clock();
+    let soon = serde_json::json!([cookie(HOST, Some(now + 600)), cookie(HOST, None)]);
+    let l = session_loader(&fx, &path, soon, c.clone());
+    assert!(l.load(&image).await.is_ok());
+    c.advance(Duration::from_secs(601));
+    fx.site.reset_request_log();
+    assert_eq!(l.load(&image).await, Err(ImageLoadError::Auth));
+    assert_eq!(fx.site.total_requests(), 0);
+
+    let c = clock();
+    let l = session_loader(
+        &fx,
+        &path,
+        serde_json::json!([cookie(HOST, None)]),
+        c.clone(),
+    );
+    c.advance(Duration::from_secs(86_400 * 400));
+    assert!(l.load(&image).await.is_ok());
 }
 
 // spec: AI-026

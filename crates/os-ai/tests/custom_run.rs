@@ -668,3 +668,91 @@ async fn image_questions_use_the_consent_of_the_endpoint_origin() {
         assert_eq!(compat(&b.mock).len() > before, sent);
     }
 }
+
+/// Eigenes Bild, das auf einen fremden Host weiterleitet.
+struct Redirecting(OneImage);
+
+impl os_model::ai::hook::ImageLoader for Redirecting {
+    fn load<'a>(&'a self, _url: &'a str) -> os_model::ai::hook::ImageLoad<'a> {
+        Box::pin(async { Err(os_model::ai::hook::ImageLoadError::Redirects) })
+    }
+    fn load_following<'a>(
+        &'a self,
+        url: &'a str,
+        foreign_redirects: bool,
+    ) -> os_model::ai::hook::ImageLoad<'a> {
+        if foreign_redirects {
+            self.0.load(url)
+        } else {
+            self.load(url)
+        }
+    }
+}
+
+// spec: INTEG-161
+// spec: AI-018
+// spec: AI-026
+// Weiterleitung auf einen fremden Host bei einem eigenen Endpunkt: Auch die Einwilligung für `external_image` gilt je
+// Ursprung.
+#[tokio::test]
+async fn foreign_images_use_the_consent_of_the_endpoint_origin() {
+    const ALT: &str = "alt-text-describes-image";
+    let mut b = Bench::new().await;
+    let mut e = b.endpoint("bild", "compat.mock.test", "full");
+    e.models[0].stated.vision = Some(true);
+    let mut cfg = CrawlConfig::default();
+    cfg.ai.enabled = true;
+    cfg.ai.active_questions = vec![ALT.into()];
+    cfg.ai.tasks.insert(
+        "decision-vision".into(),
+        os_model::config::TaskModelConfig {
+            model: Some(choice("custom:bild", "full", "chat-completions")),
+            ..Default::default()
+        },
+    );
+    let own = os_ai::run::items::resolve_active_questions(&cfg, &[]).questions[0]
+        .def
+        .field_set();
+    let mut all = own.clone();
+    all.insert(os_ai::policy::InputField::ExternalImage);
+    let key = |fields: &FieldSet, origin: String| {
+        os_ai::policy::ConsentKey::new("custom:bild", "decision-vision", fields.clone())
+            .with_origin(Some(origin))
+    };
+    for (foreign_origin, sent) in [
+        (e.origin(), true),
+        ("http://b.compat.mock.test".into(), false),
+    ] {
+        b.fresh();
+        let before = compat(&b.mock).len();
+        let mut env = env(&b.mock, &[], &[e.clone()], &keys(), Names::mock());
+        let gate = ConsentGate::dialog(ConsentBook::new());
+        gate.grant(key(&own, e.origin()), 0, None).unwrap();
+        gate.grant(key(&all, foreign_origin), 1, None).unwrap();
+        env.consent = gate;
+        let loader = Arc::new(Redirecting(OneImage(Default::default())));
+        let images = os_model::ai::hook::RunImages {
+            entries: vec![os_model::ai::hook::ImageAiFields {
+                url_id: 1,
+                url: "http://ai.test/images/pack.png".into(),
+                internal: true,
+                status_code: Some(200),
+                alt: Some("Rucksack".into()),
+                ..Default::default()
+            }],
+            include_external: true,
+            loader: Some(loader.clone()),
+        };
+        let job = job(&b.path, &cfg, &b.pages, JobConfirmation::Confirmed);
+        os_ai::run::run_decisions_with(&for_config(&env, &cfg), job, Some(images))
+            .await
+            .unwrap();
+        let unavailable = counts(&b.path, ALT)
+            .get("Skipped (image unavailable)")
+            .copied()
+            .unwrap_or(0);
+        let loads = loader.0 .0.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!((loads, unavailable), if sent { (1, 0) } else { (0, 1) });
+        assert_eq!(compat(&b.mock).len() > before, sent);
+    }
+}
