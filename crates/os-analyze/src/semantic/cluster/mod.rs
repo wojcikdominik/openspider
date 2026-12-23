@@ -552,6 +552,12 @@ fn number(groups: &[Option<u32>]) -> (Vec<i32>, Vec<(i32, usize)>) {
     (labels, clusters)
 }
 
+/// Konfiguration der Datei mit den Segmenten der gespeicherten Zuordnung, auf die sich [`ClusterOptions::segment`] bezieht.
+pub fn saved_config(file: &CrawlFile) -> Result<CrawlConfig, os_store::StoreError> {
+    crate::segments::saved_config(file)
+        .map_err(|e| os_store::StoreError::InvalidInput(e.to_string()))
+}
+
 /// Angaben einer Seite für Tooltip und Färbung nach Segment.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

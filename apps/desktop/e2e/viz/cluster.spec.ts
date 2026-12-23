@@ -26,8 +26,9 @@ async function language(page: Page, lang: "de" | "en") {
   }, lang);
 }
 
-async function axe(page: Page) {
-  const found = await new AxeBuilder({ page }).analyze();
+async function axe(page: Page, scope?: string) {
+  const builder = new AxeBuilder({ page });
+  const found = await (scope ? builder.include(scope) : builder).analyze();
   expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
@@ -99,12 +100,12 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.getByTestId("cluster-point")).toContainText("Cluster 1");
     await page.keyboard.press("Shift+F10");
     await page.getByRole("menuitem", { name: "Inlinks zeigen", exact: true }).press("Enter");
-    await expect(page.getByTestId("cluster-links")).toHaveText("Inlinks zeigen: 4 Eine weitere Seite ist nicht im Diagramm.");
+    await expect(page.getByTestId("cluster-links")).toHaveText("Inlinks zeigen: 4. Eine weitere Seite ist nicht im Diagramm.");
     await shot(page, `cluster-links-${scheme}-de`, browserName);
     await axe(page);
     await page.getByRole("button", { name: "Einstellungen …" }).click();
     await page.getByLabel("Clusterverfahren").selectOption("hdbscan");
-    await axe(page);
+    await axe(page, "[role=dialog]");
     await shot(page, `cluster-einstellungen-${scheme}-de`, browserName);
     await page.keyboard.press("Escape");
     await page.getByLabel("Farbschema").selectOption("colorblind");

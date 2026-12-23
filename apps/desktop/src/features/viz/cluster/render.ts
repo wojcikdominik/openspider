@@ -74,6 +74,38 @@ export function clusterPainter(legend: readonly LegendRow[], title: string): Sce
     draw(ctx, scene, s, style, dpr, file) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       paintBackground(ctx, s.width, s.height, style);
+      const points = visible(scene, s);
+      const ring = points.length <= 5_000;
+      const paint = (list: typeof points) => {
+        // Gleiche Farbe, Form und Füllung in einem Pfad: 50.000 Punkte bleiben flüssig.
+        const groups = new Map<string, typeof points>();
+        for (const p of list) {
+          const key = `${dimmed(s, p.n) ? style.dim : p.n.fill}|${p.look.shape}|${p.look.hollow}`;
+          const same = groups.get(key);
+          if (same) same.push(p);
+          else groups.set(key, [p]);
+        }
+        for (const [key, same] of groups) {
+          const [color, shape, hollow] = key.split("|") as [string, Shape, string];
+          ctx.beginPath();
+          for (const p of same) trace(ctx, shape, p.at[0], p.at[1], hollow === "true" ? POINT_PX - 1 : POINT_PX);
+          if (hollow === "true") {
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = color;
+            ctx.stroke();
+            continue;
+          }
+          ctx.fillStyle = color;
+          ctx.fill();
+          if (ring) {
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = style.background;
+            ctx.stroke();
+          }
+        }
+      };
+      // Links liegen über den ausgegrauten Punkten und unter den verbundenen.
+      paint(points.filter((p) => dimmed(s, p.n)));
       const links = lines(scene, s);
       for (const kind of ["inlink", "outlink"] as const) {
         ctx.beginPath();
@@ -86,34 +118,7 @@ export function clusterPainter(legend: readonly LegendRow[], title: string): Sce
       }
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
-      const points = visible(scene, s);
-      const ring = points.length <= 5_000;
-      // Gleiche Farbe, Form und Füllung in einem Pfad: 50.000 Punkte bleiben flüssig.
-      const groups = new Map<string, typeof points>();
-      for (const p of points) {
-        const key = `${dimmed(s, p.n) ? style.dim : p.n.fill}|${p.look.shape}|${p.look.hollow}`;
-        const list = groups.get(key);
-        if (list) list.push(p);
-        else groups.set(key, [p]);
-      }
-      for (const [key, list] of groups) {
-        const [color, shape, hollow] = key.split("|") as [string, Shape, string];
-        ctx.beginPath();
-        for (const p of list) trace(ctx, shape, p.at[0], p.at[1], hollow === "true" ? POINT_PX - 1 : POINT_PX);
-        if (hollow === "true") {
-          ctx.lineWidth = 1.2;
-          ctx.strokeStyle = color;
-          ctx.stroke();
-          continue;
-        }
-        ctx.fillStyle = color;
-        ctx.fill();
-        if (ring) {
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = style.background;
-          ctx.stroke();
-        }
-      }
+      paint(points.filter((p) => !dimmed(s, p.n)));
       for (const p of points) {
         const hit = s.highlights.has(p.n.id) || p.n.id === s.current;
         if (!hit && p.n.id !== s.hovered) continue;
@@ -165,16 +170,22 @@ export function clusterPainter(legend: readonly LegendRow[], title: string): Sce
         `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
         `<rect x="0" y="0" width="${w}" height="${h}" fill="${hex(style.background, DEFAULT_STYLE.background)}"/>`,
       ];
+      const points = visible(scene, s);
+      const paint = (look: Look, color: string) => (look.hollow ? `fill="none" stroke="${color}" stroke-width="1.2"` : `fill="${color}"`);
+      const add = (faded: boolean) => {
+        for (const p of points) {
+          if (dimmed(s, p.n) !== faded) continue;
+          const color = hex(dimmed(s, p.n) ? style.dim : p.n.fill, DEFAULT_STYLE.dim);
+          out.push(shapeSvg(p.look.shape, p.at[0], p.at[1], p.look.hollow ? POINT_PX - 1 : POINT_PX, `class="point" ${paint(p.look, color)}`));
+        }
+      };
+      add(true);
       for (const l of lines(scene, s)) {
         const color = l.kind === "inlink" ? hex(style.inlink, DEFAULT_STYLE.inlink) : hex(style.outlink, DEFAULT_STYLE.outlink);
         const dash = l.kind === "outlink" ? ' stroke-dasharray="6 3"' : "";
         out.push(`<line class="${l.kind}" x1="${num(l.from[0])}" y1="${num(l.from[1])}" x2="${num(l.to[0])}" y2="${num(l.to[1])}" stroke="${color}" stroke-width="1.4"${dash}/>`);
       }
-      const paint = (look: Look, color: string) => (look.hollow ? `fill="none" stroke="${color}" stroke-width="1.2"` : `fill="${color}"`);
-      for (const p of visible(scene, s)) {
-        const color = hex(dimmed(s, p.n) ? style.dim : p.n.fill, DEFAULT_STYLE.dim);
-        out.push(shapeSvg(p.look.shape, p.at[0], p.at[1], p.look.hollow ? POINT_PX - 1 : POINT_PX, `class="point" ${paint(p.look, color)}`));
-      }
+      add(false);
       const frame = `fill="${hex(style.plaque, DEFAULT_STYLE.plaque)}" stroke="${hex(style.plaqueBorder, DEFAULT_STYLE.plaqueBorder)}"`;
       const labels = numbers(scene, s);
       for (const i of placeLabels(labels)) {

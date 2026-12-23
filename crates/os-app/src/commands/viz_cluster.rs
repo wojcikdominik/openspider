@@ -109,7 +109,7 @@ fn info<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
         let view = app
             .read_pool()
             .run_snapshot(key, |file, _| {
-                let cfg = saved_config(file)?;
+                let cfg = cluster::saved_config(file)?;
                 let active = semantic::active_set(file.conn(), &cfg)?;
                 let sets = SetView::all(file.conn(), &cfg, active.as_ref())?;
                 let missing = if cfg.embeddings.enabled {
@@ -140,11 +140,6 @@ fn info<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
             .await?;
         to_json(&view)
     })
-}
-
-/// Konfiguration der Datei mit den Segmenten der gespeicherten Zuordnung.
-fn saved_config(file: &os_store::CrawlFile) -> Result<os_model::CrawlConfig, StoreError> {
-    os_analyze::segments::saved_config(file).map_err(|e| StoreError::InvalidInput(e.to_string()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -199,7 +194,7 @@ async fn draw(
     let loaded = app
         .read_pool()
         .run_with(key, token.clone(), move |file, cancel| {
-            let cfg = saved_config(file)?;
+            let cfg = cluster::saved_config(file)?;
             let active = semantic::active_set(file.conn(), &cfg)?;
             let source = wanted.map(|set| set.source()).or_else(|| active.clone());
             let set = SetView::all(file.conn(), &cfg, active.as_ref())?

@@ -15,7 +15,7 @@ import { saveBlob, svgBlob, useRenderStyle } from "../exporters";
 import { GraphCanvas, type GraphCanvasHandle } from "../GraphCanvas";
 import { sceneBounds, type SceneOverlay } from "../model/scene";
 import { current as currentMatch, EMPTY_SEARCH, step as stepSearch, type SearchState } from "../model/search";
-import { centerOn, fitBounds } from "../model/viewport";
+import { centerOn, fitBounds, toScreen } from "../model/viewport";
 import { Section, SelectField } from "../Sidebar";
 import { clusterScene, lookOf, neighbourPoint, NOISE, searchPoints, toggleCluster, type ClusterColor, type ClusterInfo, type ClusterLinks, type ClusterNotice, type ClusterOptions, type ClusterPalette, type ClusterResult, type LinkMode, type Look } from "./model";
 import { clusterPainter, shapePath } from "./render";
@@ -176,12 +176,16 @@ export function ClusterView({ snapshotId, generation }: { snapshotId: string; ge
   const at = useMemo(() => new Map((result?.urlIds ?? []).map((id, i) => [id, i])), [result]);
   useEffect(() => setSearch((s) => (s.query ? searchPoints(scene, s.query) : s)), [scene]);
 
-  const reveal = useCallback((id: number | null) => {
+  /** Rückt einen Punkt in die Mitte; `onlyHidden` = nur, wenn er außerhalb des Ausschnitts liegt. */
+  const reveal = useCallback((id: number | null, onlyHidden = false) => {
     const i = id === null ? undefined : scene?.index.get(id);
     const view = canvas.current;
     if (i === undefined || !scene || !view) return;
     const { width, height } = view.size();
-    view.setTransform(centerOn(view.getTransform(), scene.nodes[i]!.x, scene.nodes[i]!.y, width, height));
+    const { x, y } = scene.nodes[i]!;
+    const [sx, sy] = toScreen(view.getTransform(), x, y);
+    if (onlyHidden && sx > 0 && sy > 0 && sx < width && sy < height) return;
+    view.setTransform(centerOn(view.getTransform(), x, y, width, height));
   }, [scene]);
   useEffect(() => { if (hit !== null) { setPoint(null); reveal(hit); } }, [hit]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -189,7 +193,7 @@ export function ClusterView({ snapshotId, generation }: { snapshotId: string; ge
     if (!result) return;
     const next = neighbourPoint(result, hidden, active, dir);
     setPoint(next); setMenuTarget(next);
-    reveal(next);
+    reveal(next, true);
   };
   const describe = (id: number | null): string => {
     const i = id === null ? undefined : at.get(id);
@@ -311,8 +315,8 @@ export function ClusterView({ snapshotId, generation }: { snapshotId: string; ge
           <SelectField label={t("viz-color-mode")} value={colorBy} onChange={(v) => setColorBy(v as ClusterColor)} options={[{ value: "cluster", label: t("cluster-color-cluster") }, { value: "segment", label: t("viz-color-segment"), disabled: !result?.segments.length }]} />
           <SelectField label={t("viz-palette")} value={palette} onChange={(v) => setPalette(v as ClusterPalette)} options={[{ value: "standard", label: t("viz-palette-standard") }, { value: "colorblind", label: t("viz-palette-colorblind") }]} />
         </Section>
-        <Section title={t("viz-section-links")}>
-          <p className="os-viz-hint" role="status" data-testid="cluster-links">{linkText}{outside > 0 ? ` ${t("cluster-links-outside", { count: outside })}` : ""}</p>
+        <Section title={t("cluster-section-links")}>
+          <p className="os-viz-hint" role="status" data-testid="cluster-links">{linkText}{outside > 0 ? `. ${t("cluster-links-outside", { count: outside })}` : ""}</p>
           <Button onPress={() => setLinks(null)} isDisabled={!links}>{t("cluster-links-reset")}</Button>
         </Section>
         <Section title={t("viz-section-export")}>
@@ -325,7 +329,7 @@ export function ClusterView({ snapshotId, generation }: { snapshotId: string; ge
           <p className="os-viz-hint">{t("cluster-export-hint")}</p>
         </Section>
       </aside>
-      <section className="os-viz-main" aria-label={t("viz-kind-contentCluster")} aria-busy={busy}>
+      <main className="os-viz-main" aria-label={t("viz-kind-contentCluster")} aria-busy={busy}>
         <div className="os-viz-cluster-bar">
           {busy ? (
             <>
@@ -367,7 +371,7 @@ export function ClusterView({ snapshotId, generation }: { snapshotId: string; ge
           </ContextMenu>
         )}
         <p className="os-viz-cluster-point" aria-live="polite" data-testid="cluster-point">{describe(active)}</p>
-      </section>
+      </main>
       {settings && info && options && <SettingsDialog info={info} options={options} onClose={() => setSettings(false)} onApply={(next) => { setSettings(false); apply(next); }} />}
     </div>
   );

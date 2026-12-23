@@ -200,6 +200,7 @@ cluster-menu = Page actions
 cluster-links-inlinks = Show Inlinks
 cluster-links-outlinks = Show Outlinks
 cluster-links-inlinksWithinCluster = Show Inlinks Within Cluster
+cluster-section-links = Links of a page
 cluster-links-reset = Hide links
 cluster-links-none = Right-click a point to show the internal links of that page.
 cluster-links-none-within = No inlinks from the same cluster

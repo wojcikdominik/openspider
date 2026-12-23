@@ -117,7 +117,7 @@ describe("Fenster", () => {
       fireEvent.click(await screen.findByRole("menuitem", { name }));
     };
     await links("Show Inlinks");
-    await waitFor(() => expect(screen.getByTestId("cluster-links")).toHaveTextContent("Show Inlinks: 4 One more page is not in the diagram."));
+    await waitFor(() => expect(screen.getByTestId("cluster-links")).toHaveTextContent("Show Inlinks: 4. One more page is not in the diagram."));
     await links("Show Inlinks Within Cluster");
     await waitFor(() => expect(screen.getByTestId("cluster-links")).toHaveTextContent(/Within Cluster: 2$/));
     await links("Show Outlinks");
