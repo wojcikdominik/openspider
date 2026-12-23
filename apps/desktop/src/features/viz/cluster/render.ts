@@ -42,6 +42,8 @@ function trace(ctx: CanvasRenderingContext2D, shape: Shape, x: number, y: number
 
 const LEGEND_ROW = 18;
 const LEGEND_MAX = 30;
+/** Geschätzte Breite bei 11 px; die Oberfläche misst keine Texte (UI-038). */
+const legendWidth = (text: string) => text.length * 6.4;
 
 export function clusterPainter(legend: readonly LegendRow[], title: string): ScenePainter {
   const rows = legend.slice(0, LEGEND_MAX);
@@ -134,7 +136,7 @@ export function clusterPainter(legend: readonly LegendRow[], title: string): Sce
       if (file && rows.length) {
         ctx.textAlign = "left";
         ctx.font = `11px ${style.fontFamily}`;
-        const b = box((text) => ctx.measureText(text).width);
+        const b = box(legendWidth);
         plaque(ctx, b, 4, style.plaque, style.plaqueBorder, 1);
         ctx.fillStyle = style.text;
         ctx.fillText(caption, b.x + 8, b.y + 5 + LEGEND_ROW / 2);
@@ -180,7 +182,7 @@ export function clusterPainter(legend: readonly LegendRow[], title: string): Sce
         out.push(`<rect x="${num(l.x)}" y="${num(l.y)}" width="${l.w}" height="${l.h}" rx="4" ${frame}/>`, `<text class="number" x="${num(l.x + l.w / 2)}" y="${num(l.y + 12)}" text-anchor="middle" ${font}>${l.text}</text>`);
       }
       if (rows.length) {
-        const b = box((t) => t.length * 6.2);
+        const b = box(legendWidth);
         out.push(`<g class="legend"><rect x="${b.x}" y="${b.y}" width="${num(b.w)}" height="${b.h}" rx="4" ${frame}/>`, `<text x="${b.x + 8}" y="${b.y + 18}" ${font}>${escapeXml(caption)}</text>`);
         rows.forEach((r, i) => {
           const y = b.y + 5 + LEGEND_ROW * (i + 1.5);
