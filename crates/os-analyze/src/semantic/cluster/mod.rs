@@ -225,7 +225,7 @@ impl Steps<'_> {
     fn done(&self) {
         let done = self.done.fetch_add(1, Ordering::Relaxed) + 1;
         // Höchstens 256 Meldungen je Abschnitt; jede sperrt das Token kurz.
-        if self.total <= 256 || done % (self.total / 256) == 0 {
+        if self.total <= 256 || done.is_multiple_of(self.total / 256) {
             let (from, to) = self.progress.range;
             let part = done as f64 / self.total as f64;
             self.progress

@@ -54,26 +54,26 @@ test("vom Crawl zum Diagramm: Laufschuhe in einem Cluster, vier Inlinks, Segment
   await expect.poll(async () => (await alpha.invoke<{ sets: { vectors: number }[] }>("ai.semanticStatus")).sets[0]?.vectors ?? 0, { timeout: 30_000 }).toBe(10);
   await alpha.selectTab("Content");
 
-  const [window] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Show content clusters" }).click()]);
-  alpha.track(window);
-  await window.waitForFunction(() => window.__osVizCluster?.points === 10, undefined, { timeout: 30_000 });
-  await window.getByRole("button", { name: "Settings …" }).click();
-  await window.getByText("Choose the number of clusters automatically").click();
-  await window.getByRole("button", { name: "Recalculate" }).click();
-  await expect(window.getByRole("button", { name: /^Cluster 1/ })).toContainText("3");
-  const shoes = await window.evaluate(() => {
+  const [diagram] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Show content clusters" }).click()]);
+  alpha.track(diagram);
+  await diagram.waitForFunction(() => window.__osVizCluster?.points === 10, undefined, { timeout: 30_000 });
+  await diagram.getByRole("button", { name: "Settings …" }).click();
+  await diagram.getByText("Choose the number of clusters automatically").click();
+  await diagram.getByRole("button", { name: "Recalculate" }).click();
+  await expect(diagram.getByRole("button", { name: /^Cluster 1/ })).toContainText("3");
+  const shoes = await diagram.evaluate(() => {
     const r = window.__osVizCluster!.result!;
     return r.addresses.filter((_, i) => r.cluster[i] === 1).map((a) => a.split("/").pop());
   });
   expect(shoes).toEqual(["laufschuhe-a.html", "laufschuhe-b.html", "laufschuhe-c.html"]);
-  await window.getByRole("searchbox", { name: "Search URL" }).fill("laufschuhe-a");
-  await window.getByRole("img", { name: /Content clusters/ }).focus();
-  await window.keyboard.press("Shift+F10");
-  await window.getByRole("menuitem", { name: "Show Inlinks Within Cluster" }).click();
-  await expect(window.getByTestId("cluster-links")).toHaveText("Show Inlinks Within Cluster: 2");
-  await window.getByLabel("Segment", { exact: true }).selectOption({ label: "Blog" });
-  await expect(window.getByTestId("cluster-count")).toHaveText("3 pages");
-  const [download] = await Promise.all([window.waitForEvent("download"), window.getByRole("button", { name: "CSV", exact: true }).click()]);
+  await diagram.getByRole("searchbox", { name: "Search URL" }).fill("laufschuhe-a");
+  await diagram.getByRole("img", { name: /Content clusters/ }).focus();
+  await diagram.keyboard.press("Shift+F10");
+  await diagram.getByRole("menuitem", { name: "Show Inlinks Within Cluster" }).click();
+  await expect(diagram.getByTestId("cluster-links")).toHaveText("Show Inlinks Within Cluster: 2");
+  await diagram.getByLabel("Segment", { exact: true }).selectOption({ label: "Blog" });
+  await expect(diagram.getByTestId("cluster-count")).toHaveText("3 pages");
+  const [download] = await Promise.all([diagram.waitForEvent("download"), diagram.getByRole("button", { name: "CSV", exact: true }).click()]);
   const csv = readFileSync(await download.path(), "utf8").trim().split("\r\n");
   expect([csv[0]!.startsWith("# Method=UMAP;"), csv[1], csv.length]).toEqual([true, "Address,x,y,Cluster", 5]);
 

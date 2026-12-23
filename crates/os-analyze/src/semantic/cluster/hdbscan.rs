@@ -88,7 +88,7 @@ fn spanning_tree(
     let mut last = 0;
     let steps = progress.steps(open.len());
     while !open.is_empty() {
-        if open.len() % 64 == 0 {
+        if open.len().is_multiple_of(64) {
             cancel.checkpoint()?;
         }
         let (here, here_core) = (points[last], core[last]);

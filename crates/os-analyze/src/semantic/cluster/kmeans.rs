@@ -5,7 +5,7 @@ use rayon::prelude::*;
 
 use super::layout::Units;
 use super::rng::Rng;
-use super::{Progress, SemanticError};
+use super::{Progress, SemanticError, Steps};
 use crate::semantic::vectors::dot32;
 
 const ROUNDS: usize = 100;
@@ -75,6 +75,12 @@ fn seeds(
     Ok(centers)
 }
 
+/// Neustarts mit anderen Zentren; der beste zählt. Kleine Mengen bekommen mehr, weil dort ein schlechter Start eher hängen bleibt und
+/// ein Lauf fast nichts kostet.
+fn restarts(n: usize, k: usize) -> usize {
+    (200_000 / (n * k).max(1)).clamp(1, 10)
+}
+
 /// Gruppe je Punkt (ab 0) und die Zahl der Gruppen. Sie ist kleiner als `k`, wenn es weniger verschiedene Vektoren gibt.
 pub(super) fn cluster(
     units: &Units,
@@ -83,15 +89,35 @@ pub(super) fn cluster(
     cancel: &CancelToken,
     progress: &Progress<'_>,
 ) -> Result<(Vec<u32>, usize), SemanticError> {
-    let (n, d) = (units.len(), units.dimensions);
+    let n = units.len();
     if n == 0 {
         return Ok((Vec::new(), 0));
     }
-    let seeds = seeds(units, k.clamp(1, n), rng, cancel)?;
-    let k = seeds.len();
+    let k = k.clamp(1, n);
+    let runs = restarts(n, k);
+    let steps = progress.steps(ROUNDS * runs);
+    let mut best: Option<(f64, Vec<u32>, usize)> = None;
+    for _ in 0..runs {
+        let seeds = seeds(units, k, rng, cancel)?;
+        let (groups, loss) = refine(units, &seeds, cancel, &steps)?;
+        if best.as_ref().is_none_or(|(least, ..)| loss < *least) {
+            best = Some((loss, groups, seeds.len()));
+        }
+    }
+    Ok(best.map_or((Vec::new(), 0), |(_, groups, k)| (groups, k)))
+}
+
+/// Verbessert die Startzentren, bis sich keine Zuordnung mehr ändert. Liefert auch die Summe der Abstände zum eigenen Zentrum.
+fn refine(
+    units: &Units,
+    seeds: &[usize],
+    cancel: &CancelToken,
+    steps: &Steps<'_>,
+) -> Result<(Vec<u32>, f64), SemanticError> {
+    let (n, d, k) = (units.len(), units.dimensions, seeds.len());
     let mut centers: Vec<f32> = seeds.iter().flat_map(|i| units.row(*i).to_vec()).collect();
     let mut groups = vec![u32::MAX; n];
-    let rounds = progress.steps(ROUNDS);
+    let mut loss = f64::INFINITY;
     for _ in 0..ROUNDS {
         cancel.checkpoint()?;
         let mut next: Vec<(u32, f32)> = (0..n)
@@ -108,6 +134,7 @@ pub(super) fn cluster(
                 best
             })
             .collect();
+        loss = next.iter().map(|(_, near)| 1.0 - f64::from(*near)).sum();
         // Eine leere Gruppe übernimmt den Punkt, der am schlechtesten zu seiner passt.
         let mut sizes = vec![0_usize; k];
         next.iter().for_each(|(g, _)| sizes[*g as usize] += 1);
@@ -125,7 +152,7 @@ pub(super) fn cluster(
             }
         }
         let next: Vec<u32> = next.into_iter().map(|(g, _)| g).collect();
-        rounds.done();
+        steps.done();
         if next == groups {
             break;
         }
@@ -159,5 +186,5 @@ pub(super) fn cluster(
             }
         }
     }
-    Ok((groups, k))
+    Ok((groups, loss))
 }
