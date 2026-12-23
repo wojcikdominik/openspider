@@ -62,6 +62,21 @@ Zweiter Lauf auf Linux (51159799531, Stand `0933b847` mit Schema 12): **44 grün
 | 6 Veraltete Vektoren, andere Sätze | `a_vector_of_a_changed_text_…`, `vectors_of_different_models_…` passen unverändert |
 | 7 Näherung | Datensatz mit 256 Dimensionen und festem Seed passt |
 
+## Dritter Lauf: Festlegung vom 23.12.2026, mit `paket/e01-anbindung` (`3e26cceba`)
+
+Mac mini, Stand `760c8e46d`: **46 grün, 0 rot**; Clippy für `os-store` und `os-analyze` (alle Ziele) ohne Meldung. Die Tests zu
+Fragmenten und Gleichständen sind damit grün. Angepasst: Grenze 100.000 und Budget 32.768; in den großen Näherungsläufen wird der
+nächste Partner nur noch gemeldet, verlangt werden 99 % der Paare, von beiden Seiten aus.
+
+| Benchmark (Release, ein Lauf, 256 Dimensionen) | Paare | nächster Partner | Zeit |
+|---|---|---|---|
+| 60.000 exakt | 1.000 von 1.000 | 59.998 von 60.000 | 16 s |
+| 60.000 genähert (erzwungen) | 1.000 von 1.000 | 59.995 von 60.000 | 20 s |
+| 150.000 genähert | **990 von 1.000, genau die Grenze** | 148.717 von 150.000 (99,1 %) | 59 s |
+
+Bei 150.000 Seiten gibt es keinen Abstand zur Grenze; bei mehr Seiten kann die Quote darunter fallen. Nicht gemessen.
+10.000 URLs mit 768 Dimensionen exakt: 0,97 s.
+
 ## Erwartungen und Kenntnis des Codes
 
 Vor dem Lesen des Codes wurde **keine Erwartung schriftlich festgelegt**: Spec und Code wurden kurz hintereinander gelesen, alle Tests
