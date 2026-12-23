@@ -369,6 +369,8 @@ pub trait AiQueue: Send + Sync {
 pub trait AiQueueSession: Send + Sync {
     /// Eine gecrawlte interne Seiten-URL (blockiert nicht).
     fn page(&self, page: PageAiFields);
+    /// Übergibt den Leser der Seitenangaben für eigene Prompts (04 INTEG-163), gleich nach dem Beginn.
+    fn prompt_pages(&self, _reader: super::prompts::PromptPageReader) {}
     /// Ende des Crawl-Laufs; bei [`AiQueueEnd::Drain`] wird die Zukunft erst mit leerer Warteschlange fertig.
     fn end(&self, end: AiQueueEnd) -> AiQueueDone;
     /// Fertig, sobald die gespeicherten KI-Eingaben (08 AI-032 Punkt 1) aller bisher übergebenen Seiten in der

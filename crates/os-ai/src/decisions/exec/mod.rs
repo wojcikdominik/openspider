@@ -355,7 +355,7 @@ impl RunControl {
             }
         });
     }
-    fn subscribe(&self) -> watch::Receiver<ControlState> {
+    pub(crate) fn subscribe(&self) -> watch::Receiver<ControlState> {
         self.0.subscribe()
     }
 }

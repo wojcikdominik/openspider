@@ -27,9 +27,15 @@ pub enum InputField {
     ImageContext,
     /// Bild eines fremden Hosts (AI-018, AI-026): eigenes Feld der Einwilligung, nie Eingabefeld einer Frage.
     ExternalImage,
+    /// Page source of own prompts (04 INTEG-163); never an input of a question.
+    Html,
+    /// Values of a custom extractor in own prompts (04 INTEG-163); never an input of a question.
+    CustomExtraction,
 }
 
 impl InputField {
+    /// Fields that exist only in own prompts and their consent.
+    pub(crate) const PROMPT_ONLY: [InputField; 2] = [Self::Html, Self::CustomExtraction];
     /// Input fields of questions (AI-032); [`InputField::ExternalImage`] exists only in consent.
     pub const ALL: [InputField; 14] = [
         Self::Url,
@@ -66,6 +72,8 @@ impl InputField {
             Self::Alt => "alt",
             Self::ImageContext => "image_context",
             Self::ExternalImage => "external_image",
+            Self::Html => "html",
+            Self::CustomExtraction => "custom_extraction",
         }
     }
 
@@ -73,6 +81,7 @@ impl InputField {
         Self::ALL
             .into_iter()
             .chain([Self::ExternalImage])
+            .chain(Self::PROMPT_ONLY)
             .find(|f| f.id() == id)
     }
 
@@ -94,25 +103,32 @@ impl InputField {
             Self::Alt => "Alt",
             Self::ImageContext => "Image Context",
             Self::ExternalImage => "External Images",
+            Self::Html => "HTML",
+            Self::CustomExtraction => "Custom Extraction",
         }
     }
 
-    /// Text fields that AI-024 redacts before sending.
+    /// Text fields that AI-024 redacts before sending: every text of the website (Nachtrag 23.12.2026). Exempt are
+    /// addresses (they name the page), numbers, language codes, the fixed page types and images.
     pub fn is_redacted(self) -> bool {
-        matches!(
+        !matches!(
             self,
-            Self::PageText
-                | Self::H2
-                | Self::ImageContext
-                | Self::MetaDescription
-                | Self::Title
-                | Self::H1
+            Self::Url
+                | Self::WordCount
+                | Self::HtmlLang
+                | Self::HreflangSelf
+                | Self::PageType
+                | Self::Image
+                | Self::ExternalImage
         )
     }
 
     /// Fields that trigger the PII notice when redaction is off (AI-018).
     pub fn may_carry_contact_data(self) -> bool {
-        matches!(self, Self::PageText | Self::H2 | Self::ImageContext)
+        matches!(
+            self,
+            Self::PageText | Self::H2 | Self::ImageContext | Self::Html | Self::CustomExtraction
+        )
     }
 }
 
