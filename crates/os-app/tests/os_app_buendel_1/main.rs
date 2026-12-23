@@ -53,6 +53,9 @@ pub mod ai_redirects;
 #[path = "../ai_search_s02.rs"]
 pub mod ai_search_s02;
 
+#[path = "../ai_suggest_alt.rs"]
+pub mod ai_suggest_alt;
+
 #[path = "../b3_diff_report.rs"]
 pub mod b3_diff_report;
 

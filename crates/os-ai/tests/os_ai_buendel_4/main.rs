@@ -53,6 +53,9 @@ pub mod acceptance_p02a_input;
 #[path = "../acceptance_retry_after.rs"]
 pub mod acceptance_retry_after;
 
+#[path = "../acceptance_v02_alt_run.rs"]
+pub mod acceptance_v02_alt_run;
+
 #[path = "../adapter_anthropic.rs"]
 pub mod adapter_anthropic;
 

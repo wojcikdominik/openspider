@@ -77,6 +77,9 @@ pub mod serp_edits;
 #[path = "../size_without_headers.rs"]
 pub mod size_without_headers;
 
+#[path = "../tab_ai_prompts.rs"]
+pub mod tab_ai_prompts;
+
 #[path = "../tab_content.rs"]
 pub mod tab_content;
 

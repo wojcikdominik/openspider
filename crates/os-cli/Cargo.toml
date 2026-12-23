@@ -19,6 +19,7 @@ test = [
   { name = "acceptance_version", test = false },
   { name = "acceptance_whatsnew_cli", test = false },
   { name = "active_owner_cli", test = false },
+  { name = "ai_alt_export_cli", test = false },
   { name = "ai_preview_exports", test = false },
   { name = "ai_preview_exports_sheets", test = false },
   { name = "ai_preview_exports_support", test = false },

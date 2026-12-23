@@ -107,6 +107,9 @@ pub mod schema_strict;
 #[path = "../stop_during_wait_queue.rs"]
 pub mod stop_during_wait_queue;
 
+#[path = "../suggest_alt.rs"]
+pub mod suggest_alt;
+
 #[path = "../suggest_post_pass.rs"]
 pub mod suggest_post_pass;
 

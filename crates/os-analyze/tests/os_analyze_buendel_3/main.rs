@@ -50,9 +50,6 @@ pub mod pending_m4_s01;
 #[path = "../pending_w1_d07.rs"]
 pub mod pending_w1_d07;
 
-#[path = "../semantic_step.rs"]
-pub mod semantic_step;
-
 #[path = "../semantic_cluster.rs"]
 pub mod semantic_cluster;
 

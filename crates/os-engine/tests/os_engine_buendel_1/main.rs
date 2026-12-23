@@ -20,6 +20,9 @@ pub mod acceptance_s4b_echte_seiten;
 #[path = "../acceptance_s5b_ressourcen.rs"]
 pub mod acceptance_s5b_ressourcen;
 
+#[path = "../ai_images_loader.rs"]
+pub mod ai_images_loader;
+
 #[path = "../ai_input_render.rs"]
 pub mod ai_input_render;
 

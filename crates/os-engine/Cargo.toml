@@ -15,6 +15,7 @@ test = [
   { name = "acceptance_s5b_ressourcen", test = false },
   { name = "active_owner_engine", test = false },
   { name = "add_urls_m2", test = false },
+  { name = "ai_images_loader", test = false },
   { name = "ai_input_first_title", test = false },
   { name = "ai_input_render", test = false },
   { name = "ai_queue_hook", test = false },

@@ -17,6 +17,9 @@ pub mod acceptance_s02b_cli_report;
 #[path = "../acceptance_startfix.rs"]
 pub mod acceptance_startfix;
 
+#[path = "../ai_alt_export_cli.rs"]
+pub mod ai_alt_export_cli;
+
 #[path = "../ai_preview_exports_sheets.rs"]
 pub mod ai_preview_exports_sheets;
 

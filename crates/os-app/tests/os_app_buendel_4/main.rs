@@ -35,6 +35,9 @@ pub mod ai_accounts_run;
 #[path = "../ai_accounts_support.rs"]
 pub mod ai_accounts_support;
 
+#[path = "../ai_images_app.rs"]
+pub mod ai_images_app;
+
 #[path = "../ai_run_support.rs"]
 pub mod ai_run_support;
 

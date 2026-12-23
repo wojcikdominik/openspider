@@ -53,8 +53,14 @@ pub mod acceptance_p02a_queue;
 #[path = "../acceptance_v01_mock.rs"]
 pub mod acceptance_v01_mock;
 
+#[path = "../acceptance_v02_rules.rs"]
+pub mod acceptance_v02_rules;
+
 #[path = "../adapter_openrouter.rs"]
 pub mod adapter_openrouter;
+
+#[path = "../ai_images_prepare.rs"]
+pub mod ai_images_prepare;
 
 #[path = "../contract_q00.rs"]
 pub mod contract_q00;
