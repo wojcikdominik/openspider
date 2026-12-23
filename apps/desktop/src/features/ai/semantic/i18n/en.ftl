@@ -20,6 +20,7 @@ semantic-open = { $count ->
     [one] One page is waiting for “Compute embeddings”.
    *[other] { $count } pages are waiting for “Compute embeddings”.
 }
+semantic-open-cluster = Show content clusters
 semantic-stale = The results are out of date. Run the crawl analysis again.
 semantic-set = Embedding set
 semantic-set-none = No set selected
@@ -39,6 +40,7 @@ semantic-store-html = Turn on storing raw HTML
 semantic-store-inputs = Turn on storing AI inputs
 semantic-source = Embedding source
 semantic-source-default = Default (page text)
+semantic-source-own-hint = Input, provider, model and dimensions come from this prompt.
 semantic-source-unknown = Not found: { $prompt }
 semantic-similarity = Find semantically similar pages
 semantic-similarity-threshold = Semantic similarity threshold
@@ -71,6 +73,7 @@ semantic-min-score = Minimum score
 semantic-search = Search
 semantic-confirm = This search is expected to cost { $cost } USD, which is above your confirmation threshold.
 semantic-confirm-unpriced = The price of this search is unknown. The budget does not limit it.
+semantic-export-xlsx = Export as Excel (XLSX)
 semantic-search-confirm = Search anyway
 semantic-results = { $total ->
     [0] No page reaches the minimum score.
@@ -80,6 +83,7 @@ semantic-results = { $total ->
 ## Messages
 semantic-err-disabled = Embeddings are turned off in the configuration of this crawl.
 semantic-err-prompt = The configured embedding source “{ $prompt }” does not exist. Choose another one.
+semantic-err-prompt-unusable = The prompt “{ $prompt }” cannot run: { $reason }
 semantic-err-text = The crawl file contains no page text. Turn on { $settings } and crawl again.
 semantic-err-rule = Invalid regular expression in { $key }.
 semantic-err-no-vectors = This crawl has no embeddings yet. Start “Compute embeddings” first.
@@ -87,3 +91,4 @@ semantic-err-no-provider = The provider of this embedding set is not connected. 
 semantic-err-no-relevance = The centroid view needs “Find off-topic pages” and an up-to-date crawl analysis.
 semantic-err-consent = Without your consent to the data transfer, no search query is sent to the provider.
 semantic-err-status = The search query failed: { $status }
+err-embeddings-no-search = Run a semantic search first.

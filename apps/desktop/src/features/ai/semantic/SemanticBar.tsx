@@ -6,6 +6,7 @@ import { useSession } from "../../../state/session";
 import { useTabs } from "../../../state/tabs";
 import { Button } from "../../../ui/primitives/Button";
 import { availability } from "../decisions/run/model";
+import { openVisualisation } from "../../viz/open";
 import { statusSummary } from "./api";
 import { SetSelect } from "./SetSelect";
 import { startEmbeddings } from "./SemanticGuide";
@@ -29,6 +30,7 @@ export function SemanticBar() {
     <SetSelect status={status} disabled={blocked} onDone={(e) => { setError(e === null ? null : errorText(e)); reload(); }} />
     <Button variant="secondary" isDisabled={blocked} onPress={() => start("open")}>{t(running ? "semantic-running" : "semantic-start")}</Button>
     {summary.failed > 0 && <Button variant="secondary" isDisabled={blocked} onPress={() => start("failed")}>{t("semantic-retry", { count: summary.failed })}</Button>}
+    {status.sets.length > 0 && <Button variant="secondary" onPress={() => void openVisualisation("contentCluster").then(() => setError(null), (e: unknown) => setError(errorText(e)))}>{t("semantic-open-cluster")}</Button>}
     <p className="os-hint" role="status">
       {!avail.enabled ? avail.reason
         : summary.failed > 0 ? t("semantic-failed", { count: summary.failed, reason: summary.reason ?? "" })

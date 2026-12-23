@@ -20,6 +20,7 @@ semantic-open = { $count ->
     [one] Eine Seite wartet auf „Embeddings berechnen“.
    *[other] { $count } Seiten warten auf „Embeddings berechnen“.
 }
+semantic-open-cluster = Content-Cluster zeigen
 semantic-stale = Die Ergebnisse sind veraltet. Starte die Crawl-Analyse neu.
 semantic-set = Embedding-Satz
 semantic-set-none = Kein Satz gewählt
@@ -39,6 +40,7 @@ semantic-store-html = HTML speichern einschalten
 semantic-store-inputs = KI-Eingaben speichern einschalten
 semantic-source = Embedding-Quelle
 semantic-source-default = Standard (Seitentext)
+semantic-source-own-hint = Eingabe, Anbieter, Modell und Dimensionen kommen aus diesem Prompt.
 semantic-source-unknown = Nicht gefunden: { $prompt }
 semantic-similarity = Semantisch ähnliche Seiten finden
 semantic-similarity-threshold = Schwelle für semantische Ähnlichkeit
@@ -71,6 +73,7 @@ semantic-min-score = Mindestscore
 semantic-search = Suchen
 semantic-confirm = Diese Suche kostet voraussichtlich { $cost } USD und liegt über deiner Bestätigungsschwelle.
 semantic-confirm-unpriced = Der Preis dieser Suche ist unbekannt. Das Budget begrenzt sie nicht.
+semantic-export-xlsx = Als Excel exportieren (XLSX)
 semantic-search-confirm = Trotzdem suchen
 semantic-results = { $total ->
     [0] Keine Seite erreicht den Mindestscore.
@@ -80,6 +83,7 @@ semantic-results = { $total ->
 ## Meldungen
 semantic-err-disabled = Embeddings sind in der Konfiguration dieses Crawls ausgeschaltet.
 semantic-err-prompt = Die eingestellte Embedding-Quelle „{ $prompt }“ gibt es nicht. Wähle eine andere.
+semantic-err-prompt-unusable = Der Prompt „{ $prompt }“ kann nicht laufen: { $reason }
 semantic-err-text = Die Crawl-Datei enthält keine Seitentexte. Schalte { $settings } ein und crawle erneut.
 semantic-err-rule = Ungültiger regulärer Ausdruck in { $key }.
 semantic-err-no-vectors = Dieser Crawl hat noch keine Embeddings. Starte zuerst „Embeddings berechnen“.
@@ -87,3 +91,4 @@ semantic-err-no-provider = Der Anbieter dieses Embedding-Satzes ist nicht verbun
 semantic-err-no-relevance = Die Ansicht „Zentroid“ braucht die Funktion „Themenfremde Seiten finden“ und eine aktuelle Crawl-Analyse.
 semantic-err-consent = Ohne deine Zustimmung zur Datenübertragung geht keine Suchanfrage an den Anbieter.
 semantic-err-status = Die Suchanfrage ist gescheitert: { $status }
+err-embeddings-no-search = Starte zuerst eine semantische Suche.

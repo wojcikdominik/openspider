@@ -164,3 +164,67 @@ viz-legend-high = High
 viz-legend-path-short = Directory
 viz-word-tip = { $term }: { $count }
 viz-3d-context-lost = The graphics context was lost and is being restored…
+
+## Content clusters (INTEG-186, INTEG-188, INTEG-189, UI-101)
+viz-kind-contentCluster = Content clusters
+cluster-canvas = Content clusters with { $count } pages. Page Down and Page Up move between points, Shift+F10 opens the menu for the point. Plus and minus zoom, arrow keys pan.
+cluster-section-data = Data
+cluster-segment = Segment
+cluster-segment-all = All pages
+cluster-settings-open = Settings …
+cluster-settings = Content cluster settings
+cluster-apply = Recalculate
+cluster-sample = Sample size ({ $min } to { $max } pages)
+cluster-projection = Projection
+cluster-preset = Preset
+cluster-preset-local = Local: small, dense groups
+cluster-preset-balanced = Balanced
+cluster-preset-global = Global: overview of the whole website
+cluster-preset-custom = Custom
+cluster-n-neighbors = Neighbours per page (n_neighbors)
+cluster-min-dist = Minimum distance (min_dist)
+cluster-perplexity = Perplexity (perplexity)
+cluster-clustering = Clustering method
+cluster-clustering-kmeans = k-means (on vectors)
+cluster-clustering-hdbscan = Density-based, HDBSCAN (on projection)
+cluster-hdbscan-hint = Different projection, different clusters
+cluster-k-automatic = Choose the number of clusters automatically
+cluster-k = Number of clusters (k)
+cluster-min-size = Minimum cluster size
+cluster-seed = Random seed (same value, same picture)
+cluster-name = Cluster { $id }
+cluster-noise = Outliers
+cluster-legend-hint = Click to hide or show a cluster. Hold Alt or Option to show only that one.
+cluster-color-cluster = Cluster
+cluster-menu = Page actions
+cluster-links-inlinks = Show Inlinks
+cluster-links-outlinks = Show Outlinks
+cluster-links-inlinksWithinCluster = Show Inlinks Within Cluster
+cluster-links-reset = Hide links
+cluster-links-none = Right-click a point to show the internal links of that page.
+cluster-links-none-within = No inlinks from the same cluster
+cluster-links-shown = { $mode }: { $shown }
+cluster-links-outside = { $count ->
+    [one] One more page is not in the diagram.
+   *[other] { $count } more pages are not in the diagram.
+}
+cluster-export-hint = SVG and PNG show the current view without hidden clusters. The CSV always contains every point.
+cluster-running = Calculating the diagram
+cluster-progress = Calculating the diagram: { $percent }%
+cluster-cancel = Cancel
+cluster-cancelled = Calculation cancelled.
+cluster-again = Calculate again
+cluster-count = { $count ->
+    [one] 1 page
+   *[other] { $count } pages
+}
+cluster-point = { $address } · { $cluster }
+cluster-empty = There are no pages with an up-to-date vector for this selection. Start “Compute embeddings” in the main window or choose another segment.
+cluster-missing-vectors = Compute the embeddings in the main window first: tab “Content”, button “Compute embeddings”.
+cluster-missing-setting = Turn the feature on in the main window, in the crawl configuration under AI.
+cluster-notice-sampled = The diagram shows a random sample: { $shown } of { $total } pages. You can change the size in the settings.
+cluster-notice-perplexityLimited = Perplexity limited from { $from } to { $to } because there are only a few pages.
+cluster-notice-neighborsLimited = Neighbours per page limited from { $from } to { $to } because there are only a few pages.
+cluster-notice-clustersLimited = Number of clusters limited from { $from } to { $to }: there are only that many different vectors.
+cluster-notice-noClusters = No group is dense enough. Choose a smaller minimum size or k-means.
+err-viz-cluster-range = The value of { $field } must be between { $min } and { $max }.

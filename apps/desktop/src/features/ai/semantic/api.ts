@@ -2,7 +2,7 @@
 import { ai } from "../../../ipc/ai";
 import type { JsonValue } from "../../../ipc/gen/serde_json/JsonValue";
 import { startAiRun, type AiRunStart } from "../run";
-import type { TFn } from "../../../i18n";
+import { currentLanguage, type TFn } from "../../../i18n";
 import type { CmdError } from "../../../ipc/errors";
 
 /** Aufgabe, mit der Voranschlag und Lauf die Embeddings meinen. */
@@ -17,6 +17,8 @@ export const VECTORS_MISSING = "embeddings.vectors";
 export interface EmbeddingSet {
   promptId: string;
   promptVersion: string;
+  /** Name eines eigenen Prompts; fehlt beim mitgelieferten. */
+  promptName?: string | null;
   provider: string;
   model: string;
   dimensions: number;
@@ -37,6 +39,10 @@ export interface SemanticStatus {
 export interface SearchHit { urlId: number; address: string; title: string | null; score: number }
 export interface SearchResult { hits: SearchHit[]; total: number; searched: number; model: string | null; costMicroUsd: number }
 export type SearchView = "query" | "nearest" | "farthest";
+
+/** Beschriftung eines Satzes in den Auswahllisten; bei eigenen Prompts mit deren Namen. */
+export const setLabel = (s: Pick<EmbeddingSet, "promptName" | "provider" | "model" | "dimensions" | "vectors">, t: TFn): string =>
+  `${s.promptName ? `${s.promptName}: ` : ""}${t("semantic-set-option", { provider: s.provider, model: s.model, dimensions: s.dimensions, vectors: s.vectors })}`;
 
 export const setKey = (s: EmbeddingSet): string => [s.promptId, s.promptVersion, s.provider, s.model, s.dimensions].join("|");
 
@@ -66,6 +72,7 @@ export function semanticMessage(error: CmdError, t: TFn): string | null {
   switch (error.messageKey) {
     case "err-embeddings-disabled": return t("semantic-err-disabled");
     case "err-embeddings-prompt": return t("semantic-err-prompt", { prompt: String(args.prompt ?? "") });
+    case "err-embeddings-prompt-unusable": return t("semantic-err-prompt-unusable", { prompt: String(args.prompt ?? ""), reason: String(args[currentLanguage() === "de" ? "de" : "en"] ?? "") });
     case "err-embeddings-text": return t("semantic-err-text", { settings: String(args.settings ?? "") });
     case "err-embeddings-rule": return t("semantic-err-rule", { key: String(args.key ?? "") });
     case "err-embeddings-no-vectors": return t("semantic-err-no-vectors");
