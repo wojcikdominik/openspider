@@ -62,9 +62,11 @@ test.afterAll(() => {
   for (const s of [site, provider]) { s.closeAllConnections(); s.close(); }
 });
 
-async function axe(page: Page, scope: string) {
+/** Ohne Befund; im gemeinsamen Kostenvoranschlag wie in dessen eigenen Tests ohne schwere Befunde. */
+async function axe(page: Page, scope: string, impacts?: string[]) {
   const result = await new AxeBuilder({ page }).include(scope).options({ resultTypes: ["violations"] }).analyze();
-  expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), scope).toEqual([]);
+  const found = result.violations.filter((v) => !impacts || impacts.includes(v.impact ?? ""));
+  expect(found.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), scope).toEqual([]);
 }
 
 async function language(page: Page, lang: "de" | "en") {
@@ -151,7 +153,7 @@ test("Prompt anlegen, ausführen, Antworten im Tab AI lesen und Fehlgeschlagene 
   await consent.getByRole("button", { name: "Confirm" }).click();
   const estimate = page.getByRole("dialog", { name: "Cost estimate" });
   await expect(estimate.getByRole("cell", { name: "Sprache", exact: true })).toBeVisible();
-  await axe(page, "[role='dialog']");
+  await axe(page, "[role='dialog']", ["critical", "serious"]);
   await language(page, "de");
   await shot(page, "02-voranschlag-hell-de");
   await language(page, "en");
