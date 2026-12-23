@@ -280,6 +280,24 @@ async fn a_missing_upload_limit_is_no_number_in_the_preview() {
     assert_eq!(preview["maxBytes"], Value::Null);
 }
 
+// spec: CLOUD-010
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_preview_tells_crawled_from_found_addresses() {
+    let f = Fixture::connected().await;
+    let crawl = f.crawl(1);
+    crawl.edit(
+        "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length)
+         VALUES (2, 'https://example.org/b', 'https://example.org/b', 'https://example.org', 1, 'discovered', 'link', 0, 21),
+                (3, 'https://example.org/c', 'https://example.org/c', 'https://example.org', 1, 'discovered', 'link', 0, 21)",
+    );
+    let id = json!({"crawlId": crawl.id.to_string()});
+    let preview = f.ok("evnxt.prepare", id).await;
+    assert_eq!(
+        (&preview["urlsCrawled"], &preview["urls"]),
+        (&json!(1), &json!(3))
+    );
+}
+
 // spec: CLOUD-001
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rejected_key_is_not_stored_and_the_error_never_shows_it() {

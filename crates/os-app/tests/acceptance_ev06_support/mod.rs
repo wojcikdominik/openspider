@@ -6,12 +6,13 @@
 // acceptance: independent
 #![allow(dead_code, clippy::disallowed_types, clippy::disallowed_methods)]
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use os_app::dto::{CmdError, UiEvent};
+use os_app::dto::{CmdError, OpState, OpStatus, UiEvent};
 use os_app::events::{EventSink, SinkClosed};
 use os_app::evnxt::TestService;
 use os_app::runtime::hooks::DesktopActions;
@@ -97,6 +98,17 @@ impl Events {
     }
     pub fn count(&self) -> usize {
         self.0.lock().unwrap().len()
+    }
+    /// Endstand eines Vorgangs aus den Ticks.
+    fn ended_operation(&self, id: &str) -> Option<OpStatus> {
+        self.0.lock().unwrap().iter().rev().find_map(|text| {
+            let UiEvent::Tick { tick } = serde_json::from_str(text).unwrap() else {
+                return None;
+            };
+            tick.ops
+                .into_iter()
+                .find(|op| op.op_id == id && op.state != OpState::Running)
+        })
     }
 }
 impl EventSink for Events {
@@ -275,10 +287,20 @@ impl Ui {
     pub async fn operation(&self, name: &str, args: Value) -> Value {
         let v = self.call(name, args).await;
         let id = v["opId"].as_str().expect("opId").to_string();
-        let status = tokio::time::timeout(WAIT, self.app.ops().wait(&id))
+        // Ein schon beendeter Vorgang ist nach dem nächsten Tick vergessen; sein Ergebnis steht dann in diesem Tick.
+        let kept = tokio::time::timeout(WAIT, self.app.ops().wait(&id))
             .await
-            .expect("Vorgang endet")
-            .expect("Vorgang bekannt");
+            .expect("Vorgang endet");
+        let status = match kept {
+            Some(status) => status,
+            None => {
+                until("Ergebnis des Vorgangs im Tick", || {
+                    self.events.ended_operation(&id).is_some()
+                })
+                .await;
+                self.events.ended_operation(&id).unwrap()
+            }
+        };
         assert!(status.error.is_none(), "{name}: {:?}", status.error);
         status.result.unwrap_or(Value::Null)
     }
@@ -311,6 +333,23 @@ impl Ui {
             .unwrap()
             .path;
         (id, file)
+    }
+    /// Dupliziert einen geschlossenen Crawl („Duplizieren“ der Crawl-Verwaltung). Die Kopie war nie geöffnet, die App hat
+    /// für sie keine Nacharbeit im Hintergrund.
+    pub async fn untouched_copy(&self, crawl: &str) -> (String, PathBuf) {
+        self.operation("crawls.duplicate", json!({ "ids": [crawl] }))
+            .await;
+        let all = self.call("crawls.list", json!({"show": "all"})).await;
+        let copies: Vec<&Value> = all
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| &row["crawl"])
+            .filter(|c| c["crawlId"] != crawl)
+            .collect();
+        assert_eq!(copies.len(), 1, "{all}");
+        let text = |key: &str| copies[0][key].as_str().unwrap().to_string();
+        (text("crawlId"), PathBuf::from(text("file")))
     }
     pub async fn finished(&self) {
         let t = Instant::now();
@@ -500,6 +539,79 @@ pub fn manifest(file: &Path, key: &str) -> Option<String> {
             r.get(0)
         })
         .unwrap()
+}
+
+/// Inhalt einer Crawl-Datei: Schema und alle Zeilen aller Tabellen, also auch Konfiguration, URLs, Links, HTML, Header und
+/// Manifest (`q_manifest` liest `crawl_meta`). Neue Tabellen sind von selbst dabei. Ausgenommen ist nur, was die App nach dem
+/// Ende bzw. Schließen eines Crawls selbst nachträgt und jederzeit neu bilden kann:
+/// - Tabelle `view_cache`: Ansichts-Cache (Zähler der Seitenleiste, `n21:…`), verwerfbar und aus den übrigen Tabellen ableitbar;
+/// - `crawl_meta.progress_snapshot`: letzte Fortschrittsanzeige des beendeten Crawls, steht nicht im Manifest.
+pub fn content(file: &Path) -> BTreeMap<String, Vec<String>> {
+    let f = os_store::CrawlFile::open(file, os_store::OpenMode::ReadOnly).unwrap();
+    // Eine Transaktion: ein Stand, auch wenn die App nebenher schreibt.
+    let tx = f.conn().unchecked_transaction().unwrap();
+    let rows = |sql: &str| -> Vec<String> {
+        let mut statement = tx.prepare(sql).unwrap();
+        let columns = statement.column_count();
+        let mut rows: Vec<String> = statement
+            .query_map([], |r| {
+                (0..columns)
+                    .map(|i| r.get_ref(i).map(|v| format!("{v:?}")))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(|cells| cells.join("|"))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        rows.sort_unstable();
+        rows
+    };
+    let schema = rows("SELECT type, name, tbl_name, sql FROM sqlite_master");
+    let mut names = tx
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'view_cache'")
+        .unwrap();
+    let names: Vec<String> = names
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut out: BTreeMap<String, Vec<String>> = names
+        .into_iter()
+        .map(|table| {
+            let only = match table.as_str() {
+                "crawl_meta" => " WHERE key <> 'progress_snapshot'",
+                _ => "",
+            };
+            let found = rows(&format!("SELECT * FROM \"{table}\"{only}"));
+            (table, found)
+        })
+        .collect();
+    out.insert("(Schema)".into(), schema);
+    for table in ["crawl_config", "crawl_meta", "urls", "links"] {
+        assert!(!out[table].is_empty(), "{table} ist leer");
+    }
+    out
+}
+
+/// Vergleicht zwei Stände von [`content`] und nennt Tabelle und erste abweichende Zeilen.
+#[track_caller]
+pub fn assert_same_content(
+    before: &BTreeMap<String, Vec<String>>,
+    after: &BTreeMap<String, Vec<String>>,
+) {
+    let short = |r: &String| r.chars().take(300).collect::<String>();
+    for (table, old) in before {
+        let new = after
+            .get(table)
+            .unwrap_or_else(|| panic!("{table} fehlt danach"));
+        let gone: Vec<_> = old.iter().filter(|r| !new.contains(r)).map(short).collect();
+        let added: Vec<_> = new.iter().filter(|r| !old.contains(r)).map(short).collect();
+        assert!(
+            old == new,
+            "{table} geändert; vorher {gone:#?}, nachher {added:#?}"
+        );
+    }
+    assert_eq!(before.len(), after.len(), "neue Tabelle");
 }
 
 /// Bringt das Senden nach `example.org` in den Zustand „die Hälfte ist bestätigt, die Verbindung ist weg“ und liefert die
