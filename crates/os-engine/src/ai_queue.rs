@@ -42,13 +42,15 @@ pub(crate) fn begin(
     cfg: &CrawlConfig,
     owner_kind: &'static str,
 ) -> Option<Arc<dyn AiQueueSession>> {
-    queue?.begin(AiQueueStart {
+    let session = queue?.begin(AiQueueStart {
         crawl_file: file.to_path_buf(),
         config: cfg.clone(),
         resumed: false,
         owner_kind,
         existing: None,
-    })
+    })?;
+    session.prompt_pages(crate::prompt_input::reader());
+    Some(session)
 }
 
 /// Ende der Sitzung; ohne [`EndGuard::finish`] (Fehlerpfad, Verwerfen) gilt es als Abbruch.

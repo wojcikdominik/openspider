@@ -77,6 +77,32 @@ pub async fn execute(
     task: &str,
     input: &PreparedInput,
     provider: &dyn AiProvider,
+    request: Request,
+) -> GuardedOutcome {
+    execute_parts(
+        switch,
+        consent,
+        task,
+        &input.fields,
+        input.inputs(),
+        input.redactions.total(),
+        provider,
+        request,
+    )
+    .await
+}
+
+/// Like [`execute`] for callers that build the parts themselves (own prompts, 04 INTEG-162): `parts` must contain
+/// nothing beyond `fields`, already redacted; `redactions` is their number of replacements.
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_parts(
+    switch: PreviewSwitch,
+    consent: &ConsentGate,
+    task: &str,
+    fields: &FieldSet,
+    parts: Vec<Input>,
+    redactions: u32,
+    provider: &dyn AiProvider,
     mut request: Request,
 ) -> GuardedOutcome {
     if !switch.is_on() {
@@ -87,8 +113,7 @@ pub async fn execute(
             details: Default::default(),
         };
     }
-    let key = input
-        .consent_key(&request.model.provider, task)
+    let key = ConsentKey::new(&request.model.provider, task, fields.clone())
         .with_origin(provider.origin());
     if !consent.check(&key).is_granted() {
         return GuardedOutcome {
@@ -98,18 +123,14 @@ pub async fn execute(
             details: Default::default(),
         };
     }
-    request.input = input.inputs();
+    request.input = parts;
     let routable = request.model.provider == provider.provider_id()
         && request.model.capabilities.supports(request.requirements());
     let (outcome, details) = provider::execute_detailed(switch, provider, request).await;
     GuardedOutcome {
         outcome,
         details,
-        redactions: if routable {
-            input.redactions.total()
-        } else {
-            0
-        },
+        redactions: if routable { redactions } else { 0 },
         sent: routable,
     }
 }

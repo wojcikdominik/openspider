@@ -982,6 +982,9 @@ impl CrawlConfig {
         for (path, msg) in self.ai.threshold_issues() {
             bad(rep, path, msg);
         }
+        for (path, msg) in crate::ai::prompts::save_issues(&self.ai.prompts) {
+            bad(rep, path, msg);
+        }
         for (path, msg) in self.dataforseo.issues() {
             bad(rep, path, msg);
         }
