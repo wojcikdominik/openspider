@@ -4,7 +4,7 @@ import { useLanguageStore, useT } from "../../../i18n";
 import { Button, Checkbox, Select, TextField } from "../../../ui/primitives";
 import { useConfig } from "../../config/frame/context";
 import type { PromptIssue, PromptView } from "./api";
-import { inputOf, inputsFor, limitOn, type InputType, type PromptDraft } from "./model";
+import { dimensionsOf, inputOf, inputsFor, isDimensions, limitOn, type InputType, type PromptDraft, withDimensions } from "./model";
 
 export interface EditorLists {
   categories: Record<string, string[]>;
@@ -105,13 +105,16 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
 }) {
   const t = useT();
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const [moreOpen] = useState(!!prompt.systemPrompt || !!prompt.parameters?.length || !!prompt.segment);
+  const [moreOpen] = useState(!!prompt.systemPrompt || prompt.parameters?.some((p) => prompt.category !== "embeddings" || !isDimensions(p)) || !!prompt.segment);
   const patch = (p: Partial<PromptDraft>) => onChange({ ...prompt, ...p });
   const issues = (field: string) => (view?.issues ?? []).filter((i) => i.field === field);
 
   const input = prompt.input ?? { type: "none" };
   const offered = lists.categories[prompt.provider] ?? [];
   const limit = limitOn(prompt);
+  const embeds = prompt.category === "embeddings";
+  /** Die Vektorlänge hat bei Embeddings ein eigenes Feld. */
+  const parameters = (prompt.parameters ?? []).filter((p) => !embeds || !isDimensions(p));
   const chars = prompt.maxContentChars ?? lists.defaultContentChars;
 
   /** Werte aus einem geladenen Profil, die nicht (mehr) wählbar sind, bleiben sichtbar. */
@@ -157,6 +160,13 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
         <ModelField value={prompt.model ?? ""} options={lists.modelsFor(prompt.provider, prompt.category)} disabled={disabled} issues={issues("model")} onChange={(model) => patch({ model })} />
       </div>
       {CATEGORIES.includes(prompt.category) && <p className="os-hint">{t(`ai-prompts-category-${prompt.category}-hint`)}</p>}
+      {embeds && (
+        <div>
+          <TextField label={t("ai-prompts-dimensions")} value={dimensionsOf(prompt)} inputMode="numeric" isDisabled={disabled} description={t("ai-prompts-dimensions-hint")}
+            onChange={(v) => /^\d{0,5}$/.test(v) && patch({ parameters: withDimensions(prompt, v) })} />
+          {!parameters.length && <IssueList issues={issues("parameters")} />}
+        </div>
+      )}
 
       <Select label={t("ai-prompts-input")} value={input.type} isDisabled={disabled} onChange={(type) => patch({ input: inputOf(type as InputType, lists.extractors) })}
         options={withCurrent(inputsFor(prompt.category), input.type).map((i) => ({ value: i, label: inputLabel(i) }))} />
@@ -196,14 +206,14 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
           {prompt.category === "chat" && (
             <TextArea label={t("ai-prompts-system")} value={prompt.systemPrompt ?? ""} rows={3} disabled={disabled} hint={t("ai-prompts-system-hint")} onChange={(systemPrompt) => patch({ systemPrompt })} />
           )}
-          {!!prompt.parameters?.length && (
+          {parameters.length > 0 && (
             <div>
               <p className="os-label">{t("ai-prompts-parameters")}</p>
               <ul className="os-ai-prompt-params">
-                {prompt.parameters.map((p, i) => (
+                {parameters.map((p, i) => (
                   <li key={`${p.name}|${i}`}>
                     <code>{p.name} = {JSON.stringify(p.value)}</code>
-                    <Button isDisabled={disabled} aria-label={t("ai-prompts-drop", { value: p.name })} onPress={() => patch({ parameters: prompt.parameters!.filter((_, n) => n !== i) })}>{t("ai-prompts-drop-label")}</Button>
+                    <Button isDisabled={disabled} aria-label={t("ai-prompts-drop", { value: p.name })} onPress={() => patch({ parameters: prompt.parameters!.filter((x) => x !== p) })}>{t("ai-prompts-drop-label")}</Button>
                   </li>
                 ))}
               </ul>

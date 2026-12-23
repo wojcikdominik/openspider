@@ -58,6 +58,22 @@ export function inputOf(type: InputType, extractors: readonly string[]): PromptI
 /** „Seiteninhalt begrenzen“ ohne eigene Angabe: an, bei Embeddings aus (INTEG-172). */
 export const limitOn = (p: PromptDraft): boolean => p.limitContent ?? p.category !== "embeddings";
 
+/** Namen der Vektorlänge in den Modellparametern (INTEG-187); der Kern versteht beide bei jedem Anbieter. */
+const DIMENSIONS = ["dimensions", "outputDimensionality"];
+export const isDimensions = (p: PromptParameter): boolean => DIMENSIONS.includes(p.name);
+
+/** Gewünschte Vektorlänge als Text; leer = Standard des Modells. */
+export function dimensionsOf(p: PromptDraft): string {
+  const value = p.parameters?.find(isDimensions)?.value;
+  return value === undefined ? "" : String(value);
+}
+
+/** Parameter mit der Vektorlänge `text`; leer entfernt sie. */
+export function withDimensions(p: PromptDraft, text: string): PromptParameter[] {
+  const others = (p.parameters ?? []).filter((x) => !isDimensions(x));
+  return text === "" ? others : [...others, { name: p.provider === "gemini" ? "outputDimensionality" : "dimensions", value: Number(text) }];
+}
+
 export interface StatusSummary {
   done: number;
   refused: number;
