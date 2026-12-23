@@ -445,13 +445,39 @@ impl Bench {
                 .current(&WindowId("main".into()))
                 .map(|s| s.state);
             if state == Some(CrawlState::Completed) {
-                return;
+                return self.resting().await;
             }
             assert!(
                 begin.elapsed() < Duration::from_secs(120),
                 "Crawl endet nicht: {state:?}"
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Wartet, bis die App ihre Nacharbeit am Crawl-Ende beendet hat; bis dahin ist die Datei zeitweise gesperrt.
+    async fn resting(&self) {
+        let file = self.path();
+        let wal = PathBuf::from(format!("{}-wal", file.display()));
+        let begin = Instant::now();
+        let stamp = || {
+            let of = |p: &Path| {
+                std::fs::metadata(p)
+                    .ok()
+                    .map(|m| (m.len(), m.modified().ok()))
+            };
+            (of(&file), of(&wal))
+        };
+        let (mut last, mut since) = (stamp(), Instant::now());
+        while since.elapsed() < Duration::from_millis(500) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if stamp() != last {
+                (last, since) = (stamp(), Instant::now());
+            }
+            assert!(
+                begin.elapsed() < Duration::from_secs(60),
+                "Datei kommt nicht zur Ruhe"
+            );
         }
     }
 

@@ -228,13 +228,30 @@ async fn without_vectors_every_place_says_so() {
             .all(|s| s.score.is_none() && s.similar.is_none() && s.relevance.is_none()),
         "{scores:?}"
     );
+    // Die Crawl-Analyse ist vollständig gelaufen. Ein Export ist leer oder nennt den wahren Grund: Es fehlen Vektoren, nicht die Analyse.
+    outcome(&bench.app, "analysis.start", json!({"steps": null}))
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
     for name in [
+        "AI:Embeddings",
         "Content:Semantically Similar",
         "Content:Low Relevance Content",
-        "AI:Embeddings",
     ] {
-        let (header, rows) = bench.bulk(name).await;
-        assert!(!header.is_empty() && rows.is_empty(), "{name}: {rows:?}");
+        match bench.try_bulk(name, dir.path(), "csv").await {
+            Ok(r) => {
+                let (header, rows) =
+                    table(&std::fs::read_to_string(r["path"].as_str().unwrap()).unwrap());
+                assert!(!header.is_empty() && rows.is_empty(), "{name}: {rows:?}");
+            }
+            Err(e) => {
+                let shown = format!("{e:?}");
+                assert!(
+                    !shown.contains("run the crawl analysis first"),
+                    "{name}: Hinweis hilft nicht: {shown}"
+                );
+            }
+        }
     }
     bench.consent().await;
     assert!(bench

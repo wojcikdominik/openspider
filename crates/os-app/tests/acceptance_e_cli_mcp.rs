@@ -173,6 +173,12 @@ async fn command_line_and_mcp_agree_with_the_app() {
         )
         .await;
         assert_eq!(code, 0);
+        if !with_vectors {
+            let rows: usize = files(&out).iter().map(|f| f.2.len()).sum();
+            assert_eq!(rows, 0, "ohne Vektoren keine Zeilen");
+            assert_eq!(server.connections(), sent_before);
+            continue;
+        }
         let exported = files(&out);
         let vectors = exported
             .iter()

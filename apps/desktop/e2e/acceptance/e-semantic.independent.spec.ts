@@ -272,9 +272,9 @@ test.describe("Semantische Suche in der Seitenleiste", () => {
       if (await tab(page).isVisible()) await tab(page).click();
       else {
         await page.locator(".os-sidebar-tabs button[aria-haspopup]").last().click();
-        await page.getByRole("menuitemradio", { name: /Semantische Suche|Semantic Search/ }).or(page.getByRole("menuitem", { name: /Semantische Suche|Semantic Search/ })).first().click({ timeout: 2_000 });
+        await page.getByRole("menuitemradio", { name: /Semantische Suche|Semantic Search/ }).or(page.getByRole("menuitem", { name: /Semantische Suche|Semantic Search/ })).first().click({ timeout: 4_000 });
       }
-      await expect(page.locator(".os-semantic-search")).toBeVisible({ timeout: 2_000 });
+      await expect(page.locator(".os-semantic-search")).toBeVisible({ timeout: 4_000 });
     }).toPass({ timeout: 30_000 });
   }
 

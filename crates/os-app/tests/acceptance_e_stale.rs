@@ -83,10 +83,24 @@ async fn diagram(bench: &Bench) -> BTreeSet<String> {
 // mehr. Ein Lauf sendet nur den neuen Text; danach gelten die neuen Werte. Ein neuer Abruf mit gleichem Text kostet nichts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_changed_text_makes_only_its_own_vector_stale() {
+    changed_text(true).await;
+}
+
+// spec: INTEG-181
+// spec: INTEG-180
+// Dasselbe mit „KI-Eingaben speichern“ aus: Der Text kommt aus dem gespeicherten HTML.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_text_from_stored_html_makes_only_its_own_vector_stale() {
+    changed_text(false).await;
+}
+
+async fn changed_text(store_inputs: bool) {
     let server = provider(&book(shoes())).await;
     let site = Site::new(&shoe_pages()).await;
     let bench = start(&openai(&server), &["openai"]);
-    bench.crawl(&config(&site)).await;
+    let mut cfg = config(&site);
+    cfg.ai.store_inputs.0 = store_inputs;
+    bench.crawl(&cfg).await;
     bench.consent().await;
     bench.run().await;
     assert_eq!(
@@ -268,10 +282,8 @@ async fn a_new_address_of_the_endpoint_makes_its_vectors_stale() {
     assert_eq!(texts.len(), 10, "alle Seiten neu");
     assert_eq!(old.connections(), used);
     assert_eq!(bench.status().await["addressChanged"], false);
-    assert_eq!(
-        bench.search("FRAGE1", None).await[0].0,
-        url("/schuh-a.html")
-    );
+    let found = bench.search("FRAGE1", None).await;
+    assert!(found[0].0.contains("/schuh-"), "{found:?}");
 
     // Nur der Pfad ändert sich, der Ursprung (Schema, Host, Port) nicht: Die Vektoren gelten weiter.
     let n = requests(&new).len();

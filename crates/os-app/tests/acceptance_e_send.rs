@@ -208,7 +208,10 @@ async fn equal_texts_are_sent_once() {
     ])
     .await;
     let bench = start(&openai(&server), &["openai"]);
-    bench.crawl(&config(&site)).await;
+    let mut cfg = config(&site);
+    // Text aus dem gespeicherten HTML; den Weg über die gespeicherten KI-Eingaben prüft `acceptance_e_stale`.
+    cfg.ai.store_inputs.0 = false;
+    bench.crawl(&cfg).await;
     bench.consent().await;
     bench.run().await;
     assert_eq!(sent(&server), ["LAUF1 Noch etwas anderes", same]);
