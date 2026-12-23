@@ -10,7 +10,7 @@ import type { FilterCounts } from "../../ipc/gen/FilterCounts";
 import type { ViewSpec } from "../../ipc/gen/ViewSpec";
 import type { Tick } from "../../ipc/gen/Tick";
 import { SelectionModel } from "../../state/selection";
-import type { TabQuery } from "../../state/tabs";
+import { useTabs, type TabQuery } from "../../state/tabs";
 import type { SegmentFilter } from "../../ipc/gen/SegmentFilter";
 import { useSegments } from "../table-advanced/stores";
 import { crawlBegin, type CrawlBegin } from "../../ipc/begin/crawlBegin";
@@ -146,7 +146,7 @@ export class TableController {
   /** Selections made by the user (click, keyboard, context menu); see `focus`. */
   private userSelections = 0;
   /** The user's selection. Changes by the table itself go through `applySelection`. */
-  setSelection = (selection: SelectionModel) => { this.userSelections++; this.applySelection(selection); };
+  setSelection = (selection: SelectionModel) => { this.userSelections++; useTabs.getState().endFocus(); this.applySelection(selection); };
   private applySelection(selection: SelectionModel) { this.selection = selection; useTableSelection.setState({ selection, viewId: this.source?.viewId, version: this.source?.version }); this.emit(); }
   activate() { this.disposed = false; }
   /**
@@ -377,9 +377,9 @@ export class TableController {
   /**
    * Selects the row of `id` and returns its position. Finding it takes several requests; a selection the user makes
    * meanwhile is newer and stays as it is (UI-012): otherwise seven marked URLs shrank to one, also in an open context
-   * menu, and actions such as AI suggestions (AI-070) ran for the wrong URLs.
+   * menu, and actions such as AI suggestions (AI-070) ran for the wrong URLs. `keep`: a selection containing the row stays.
    */
-  async focus(id: number): Promise<number | null> {
+  async focus(id: number, keep = false): Promise<number | null> {
     const asked = this.userSelections;
     await this.opening;
     const source = this.source;
@@ -389,7 +389,8 @@ export class TableController {
     if (row === null) { if (this.selection.value.kind === "ids" && this.selection.value.ids.length === 1) this.applySelection(SelectionModel.empty()); return null; }
     await source.ensureRow(row);
     if (source !== this.source || asked !== this.userSelections) return null;
-    this.applySelection(this.selection.select(id)); source.setFocus(id, row);
+    if (!keep || !this.selection.has(id)) this.applySelection(this.selection.select(id));
+    source.setFocus(id, row);
     return row;
   }
   dispose() {

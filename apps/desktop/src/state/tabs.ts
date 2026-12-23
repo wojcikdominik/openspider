@@ -79,7 +79,10 @@ interface TabsState {
   hide(ids: string[]): Promise<void>;
   /** Apply a complete order and visibility at once („Tabs konfigurieren“); with `group`, only that group's tabs change. */
   layout(order: string[], hidden: string[], group?: TabGroupId): Promise<void>;
+  /** Jump to a URL (UI-090). It counts once: `focusId` stays until the table shows the row or the user does something newer. */
   focus(id: string, urlId: number): void;
+  /** Ends the jump: carried out, or overtaken by the user's own selection. */
+  endFocus(): void;
 }
 /** Counts layout and navigation edits: an overlapping `load()` must not undo the user's choice (A01-19, K2-77). */
 let layoutEdits = 0;
@@ -113,7 +116,7 @@ export const useTabs = create<TabsState>((set, get) => {
     const { active, order } = get();
     if (!hidden.includes(active)) return {};
     const next = groupTabs(order, groupOf(active)).find(id => !hidden.includes(id)) ?? MANDATORY_TAB;
-    return { active: next, groupActive: { ...get().groupActive, [groupOf(next)]: next } };
+    return { active: next, focusId: undefined, groupActive: { ...get().groupActive, [groupOf(next)]: next } };
   };
   return {
   catalog: [], order: [], hidden: [], active: "Internal", queries: {}, loaded: false, error: null, focusRequest: 0, view: "tabs", groupActive: {},
@@ -153,7 +156,7 @@ export const useTabs = create<TabsState>((set, get) => {
     const query = get().queries[id] ?? defaultQuery();
     const changed = get().active !== id || get().view !== "tabs";
     if (changed) layoutEdits++;
-    set({ active: id, view: "tabs", groupActive: { ...get().groupActive, [groupOf(id)]: id }, queries: { ...get().queries, [id]: { ...query, ...(filter ? { filter } : {}) } } });
+    set({ active: id, view: "tabs", focusId: undefined, groupActive: { ...get().groupActive, [groupOf(id)]: id }, queries: { ...get().queries, [id]: { ...query, ...(filter ? { filter } : {}) } } });
     if (changed && get().loaded) void save().catch(() => undefined);
     else if (changed) unsavedView = "tabs";
   },
@@ -172,7 +175,7 @@ export const useTabs = create<TabsState>((set, get) => {
     if (get().loaded) void save().catch(() => undefined);
     else unsavedView = "overview";
   },
-  query(patch) { const s = get(); set({ queries: { ...s.queries, [s.active]: { ...(s.queries[s.active] ?? defaultQuery()), ...patch } } }); },
+  query(patch) { const s = get(); set({ focusId: undefined, queries: { ...s.queries, [s.active]: { ...(s.queries[s.active] ?? defaultQuery()), ...patch } } }); },
   async reorder(ids) {
     layoutEdits++;
     const order = [...new Set([...ids, ...get().order])].filter(id => get().catalog.some(t => t.id === id));
@@ -229,5 +232,6 @@ export const useTabs = create<TabsState>((set, get) => {
     get().select(id, "All"); get().query({ search: "", rules: null });
     set({ hidden: get().hidden.filter(t => t !== id), focusId: urlId, focusRequest: get().focusRequest + 1 });
   },
+  endFocus() { if (get().focusId !== undefined) set({ focusId: undefined }); },
   };
 });
