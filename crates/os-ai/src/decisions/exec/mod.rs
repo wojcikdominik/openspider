@@ -1565,7 +1565,11 @@ impl<'a> DecisionRun<'a> {
             self.write_status(&bundle.entries, status)?;
             Ok(false)
         };
-        let consent = bundle.prepared.consent_key(route.provider(), task);
+        // Eigene Endpunkte: Die Einwilligung gilt je Ursprung (AI-018), wie in `policy::guard::execute`.
+        let consent = bundle
+            .prepared
+            .consent_key(route.provider(), task)
+            .with_origin(self.origin_of(&route));
         if !self.consent.check(&consent).is_granted() {
             return refuse(&AiStatus::PendingConsent);
         }
@@ -1603,6 +1607,13 @@ impl<'a> DecisionRun<'a> {
         }
     }
 
+    /// Ursprung eines eigenen Endpunkts für den Einwilligungsschlüssel (AI-018).
+    fn origin_of(&self, route: &Route) -> Option<String> {
+        self.adapters
+            .custom(route.provider())
+            .and_then(|a| a.origin())
+    }
+
     /// Decken Option und Einwilligung für dieses Bündel auch Bilder fremder Hosts (`external_image`)? Nur dann darf sein
     /// Bild auf einen fremden Host weiterleiten (AI-018, AI-026).
     fn may_go_foreign(&self, plan: &Plan, bundle: &Bundle) -> bool {
@@ -1617,7 +1628,8 @@ impl<'a> DecisionRun<'a> {
         let route = self.route_of(plan, bundle);
         let mut key = bundle
             .prepared
-            .consent_key(route.provider(), route.task.as_str());
+            .consent_key(route.provider(), route.task.as_str())
+            .with_origin(self.origin_of(&route));
         key.fields.insert(InputField::ExternalImage);
         self.consent.check(&key).is_granted()
     }
