@@ -467,7 +467,7 @@ Vorschlag der evnxt-Sitzung vom 22.12.2026, ergänzt um Forderungen aus der Prü
 
 **F4 `GET /api/v1/crawl-uploads/{id}`** – `state`, bestätigte Teile `confirmed_parts`, `next_part`, `expires_at`; bei `failed` ein `reason`, bei `ready` die Adresse `report_url`. Abfrage höchstens alle 30 s, beim Fortsetzen einmal sofort. Unbekannt oder gelöscht → 404.
 
-**F5 `POST /api/v1/crawl-uploads/{id}/complete`** – prüft Größe und SHA-256; Erfolg → `received`. Wiederholbar: Nach erfolgreichem Abschluss liefert der Aufruf wieder den Zustand **[Forderung]**. Fehlt ein Teil → 409 `parts_missing`, Abweichung → 422 `checksum_mismatch` **[Forderung]**. Erst hier wird aufs Kontingent gezählt; die Anmeldung reserviert höchstens **[Forderung]**.
+**F5 `POST /api/v1/crawl-uploads/{id}/complete`** – prüft Größe und SHA-256; Erfolg → `received`. Wiederholbar: Nach erfolgreichem Abschluss liefert der Aufruf wieder den Zustand **[Forderung]**. Fehlt ein Teil → 409 `parts_missing`, Abweichung → 422 `checksum_mismatch` **[Forderung]**. Erst hier wird aufs Kontingent gezählt; die Anmeldung reserviert höchstens **[Forderung]**. **Bestätigt (evnxt, Generalprobe 23.12.2026):** `quota.used` enthält offene Anmeldungen als Reservierung, damit zwei gleichzeitige Anmeldungen das Kontingent nicht überziehen; ausgenommen sind weitere Fassungen eines schon gezählten Crawls. Nach F6 oder nach `expires_at` ist der Platz sofort wieder frei. Die App zeigt den gemeldeten Wert unverändert.
 
 **F6 `DELETE /api/v1/crawl-uploads/{id}`** – Abbruch vor dem Abschluss, gibt eine Reservierung frei. Wiederholbar. Nach dem Abschluss → 409 `already_completed` **[Forderung]**.
 
