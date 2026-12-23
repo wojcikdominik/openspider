@@ -3,7 +3,7 @@
 use os_model::config::{CustomCapabilities, CustomLimitParam, StructuredMode};
 use serde_json::{json, Value};
 
-use crate::adapters::custom::{strip_fence, CustomAdapter, Reply};
+use crate::adapters::custom::{indexed, strip_fence, CustomAdapter, Reply};
 use crate::adapters::shared::{base64_encode, screen_models};
 use crate::custom::EndpointExt;
 use crate::limits::AttemptFailure;
@@ -54,8 +54,9 @@ fn text_of(body: &Value) -> Option<String> {
 }
 
 fn has_vector(body: &Value) -> bool {
-    crate::embeddings::openai::parse_response(body)
-        .is_some_and(|(v, _)| v.len() == 1 && !v[0].is_empty())
+    indexed(body, 1)
+        && crate::embeddings::openai::parse_response(body)
+            .is_some_and(|(v, _)| v.len() == 1 && !v[0].is_empty())
 }
 
 fn chat_body(model: &str, content: Value, limit: CustomLimitParam, format: Option<Value>) -> Value {
@@ -194,6 +195,14 @@ pub fn probe_image() -> Vec<u8> {
     out.into_inner()
 }
 
+/// Ist die Antwort ohne Satzzeichen und Leerraum genau `word` (INTEG-161 (16))?
+fn is_word(text: &str, word: &str) -> bool {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .eq_ignore_ascii_case(word)
+}
+
 struct Checker<'a> {
     adapter: &'a CustomAdapter,
     model: &'a str,
@@ -314,7 +323,7 @@ pub async fn check_capabilities(
         vision = answer
             .as_ref()
             .and_then(text_of)
-            .is_some_and(|t| t.to_ascii_lowercase().contains("red"));
+            .is_some_and(|t| is_word(&t, "red"));
     }
     c.requests += 1;
     let answer = c.judge(embed(adapter, model).await)?;

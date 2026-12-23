@@ -53,7 +53,8 @@ use crate::provider::{
     AiProvider, Capabilities, Model, Outcome, ProviderError, ProviderFuture, Request, Response,
 };
 use crate::schema::{
-    run_with_repair, FailureStatus, RawAnswer, RepairAttempts, ResponseSchema, StructuredOutcome,
+    run_with_repair_redacted, FailureStatus, RawAnswer, RepairAttempts, ResponseSchema,
+    StructuredOutcome,
 };
 
 /// Zukunft der Speicherschnittstelle.
@@ -797,7 +798,8 @@ impl Engine<'_> {
             .unwrap_or(AnswerTokens::Fixed(512))
             .tokens(None);
         let effective = self.plan.reasoning.effective;
-        let run = run_with_repair(&schema, repairs, |repair| {
+        let redact = |text: String| self.provider.redact(&text);
+        let run = run_with_repair_redacted(&schema, repairs, redact, |repair| {
             let mut text = instructions.to_string();
             if let Some(repair) = &repair {
                 text.push_str("\n\n");
