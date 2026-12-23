@@ -14,6 +14,9 @@ pub mod acceptance_d01_lifecycle;
 #[path = "../acceptance_d05_core.rs"]
 pub mod acceptance_d05_core;
 
+#[path = "../acceptance_g01_embeddings.rs"]
+pub mod acceptance_g01_embeddings;
+
 #[path = "../acceptance_k05_estimate.rs"]
 pub mod acceptance_k05_estimate;
 
@@ -49,6 +52,9 @@ pub mod cost_q00_support;
 
 #[path = "../cost_reserve_cache_write.rs"]
 pub mod cost_reserve_cache_write;
+
+#[path = "../custom_run.rs"]
+pub mod custom_run;
 
 #[path = "../decisions_required_inputs.rs"]
 pub mod decisions_required_inputs;
@@ -91,6 +97,9 @@ pub mod schema_validation;
 
 #[path = "../status_values_q00.rs"]
 pub mod status_values_q00;
+
+#[path = "../stop_during_wait_suggest.rs"]
+pub mod stop_during_wait_suggest;
 
 #[path = "../suggest_support.rs"]
 pub mod suggest_support;

@@ -8,6 +8,9 @@ mod buendel_waechter;
 #[path = "../acceptance_d01_questions.rs"]
 pub mod acceptance_d01_questions;
 
+#[path = "../acceptance_ev00_journal.rs"]
+pub mod acceptance_ev00_journal;
+
 #[path = "../acceptance_k11_claim.rs"]
 pub mod acceptance_k11_claim;
 
@@ -32,6 +35,12 @@ pub mod collation_os_text;
 #[path = "../crawl_files.rs"]
 pub mod crawl_files;
 
+#[path = "../evnxt_facts.rs"]
+pub mod evnxt_facts;
+
+#[path = "../evnxt_journal.rs"]
+pub mod evnxt_journal;
+
 #[path = "../fix_tx_immediate.rs"]
 pub mod fix_tx_immediate;
 
@@ -53,6 +62,9 @@ pub mod queries_links;
 #[path = "../read_api_manifest.rs"]
 pub mod read_api_manifest;
 
+#[path = "../read_api_site_files.rs"]
+pub mod read_api_site_files;
+
 #[path = "../read_api_views.rs"]
 pub mod read_api_views;
 
@@ -71,8 +83,14 @@ pub mod scale_storage;
 #[path = "../schema_sink.rs"]
 pub mod schema_sink;
 
+#[path = "../schema_v12.rs"]
+pub mod schema_v12;
+
 #[path = "../schema_v3_migrate.rs"]
 pub mod schema_v3_migrate;
+
+#[path = "../trap_evidence.rs"]
+pub mod trap_evidence;
 
 #[path = "../writer_counters.rs"]
 pub mod writer_counters;

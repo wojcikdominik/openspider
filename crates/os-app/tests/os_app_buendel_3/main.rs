@@ -20,6 +20,9 @@ pub mod acceptance_v01_e2e_fixture;
 #[path = "../acceptance_v01c.rs"]
 pub mod acceptance_v01c;
 
+#[path = "../ai_accounts_gemini.rs"]
+pub mod ai_accounts_gemini;
+
 #[path = "../ai_consent_focus_n01.rs"]
 pub mod ai_consent_focus_n01;
 
@@ -127,6 +130,9 @@ pub mod update_network;
 
 #[path = "../update_stubs.rs"]
 pub mod update_stubs;
+
+#[path = "../whatsnew.rs"]
+pub mod whatsnew;
 
 #[path = "../write_queue_serial.rs"]
 pub mod write_queue_serial;

@@ -35,6 +35,9 @@ pub mod crash_cli;
 #[path = "../diagnostics_cli.rs"]
 pub mod diagnostics_cli;
 
+#[path = "../evnxt_same_crawl.rs"]
+pub mod evnxt_same_crawl;
+
 #[path = "../ki_schalter_k4_19.rs"]
 pub mod ki_schalter_k4_19;
 
@@ -49,6 +52,9 @@ pub mod m2_l02_compare;
 
 #[path = "../n11_crawl_path.rs"]
 pub mod n11_crawl_path;
+
+#[path = "../prepared_entries.rs"]
+pub mod prepared_entries;
 
 #[path = "../psi_local_cli_indep.rs"]
 pub mod psi_local_cli_indep;

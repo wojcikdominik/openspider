@@ -14,6 +14,15 @@ pub mod drive_support;
 #[path = "../drive_transport.rs"]
 pub mod drive_transport;
 
+#[path = "../evnxt_client.rs"]
+pub mod evnxt_client;
+
+#[path = "../evnxt_flow.rs"]
+pub mod evnxt_flow;
+
+#[path = "../evnxt_responses.rs"]
+pub mod evnxt_responses;
+
 #[path = "../ga4_api.rs"]
 pub mod ga4_api;
 

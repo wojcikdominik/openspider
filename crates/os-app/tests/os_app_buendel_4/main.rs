@@ -86,6 +86,9 @@ pub mod cmd_viz_v02;
 #[path = "../dto_exports.rs"]
 pub mod dto_exports;
 
+#[path = "../evnxt_app.rs"]
+pub mod evnxt_app;
+
 #[path = "../fix_sel_selection_api.rs"]
 pub mod fix_sel_selection_api;
 

@@ -62,6 +62,9 @@ pub mod pending_w1_e04;
 #[path = "../pending_w1_k16.rs"]
 pub mod pending_w1_k16;
 
+#[path = "../semantic_scale.rs"]
+pub mod semantic_scale;
+
 #[path = "../tab_custom_search.rs"]
 pub mod tab_custom_search;
 

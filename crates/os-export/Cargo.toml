@@ -31,6 +31,7 @@ test = [
   { name = "pending_w1_x01", test = false },
   { name = "pipeline_core", test = false },
   { name = "pipeline_m2", test = false },
+  { name = "prepared_exports", test = false },
   { name = "queued_reports", test = false },
   { name = "report_cookies_m2", test = false },
   { name = "report_headers_m2", test = false },

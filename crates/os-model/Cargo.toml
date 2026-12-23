@@ -1,6 +1,7 @@
 # Testdateien, die in einem Sammelprogramm (tests/*_buendel_*/main.rs) laufen statt als eigenes Programm; geschrieben
 # von scripts/ci/testbuendel.py --write. Neue Testdateien brauchen hier keinen Eintrag und laufen von selbst.
 test = [
+  { name = "acceptance_ev00_contract", test = false },
   { name = "acceptance_f01_ai_config", test = false },
   { name = "acceptance_k05_ledger", test = false },
   { name = "ai_suggestion_options", test = false },
@@ -8,6 +9,8 @@ test = [
   { name = "c151_connections", test = false },
   { name = "compat_archive", test = false },
   { name = "config_io", test = false },
+  { name = "config_prepared", test = false },
+  { name = "config_s45", test = false },
   { name = "config_schema", test = false },
   { name = "config_set", test = false },
   { name = "config_v2", test = false },

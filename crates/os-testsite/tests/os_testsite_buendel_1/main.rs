@@ -8,8 +8,14 @@ mod buendel_waechter;
 #[path = "../acceptance_d01_hold.rs"]
 pub mod acceptance_d01_hold;
 
+#[path = "../acceptance_ev02_evnxt_mock.rs"]
+pub mod acceptance_ev02_evnxt_mock;
+
 #[path = "../ai_mock_contract.rs"]
 pub mod ai_mock_contract;
+
+#[path = "../ai_mock_gemini.rs"]
+pub mod ai_mock_gemini;
 
 #[path = "../ai_mock_hold.rs"]
 pub mod ai_mock_hold;
@@ -52,6 +58,9 @@ pub mod tls;
 
 #[path = "../tls_m2.rs"]
 pub mod tls_m2;
+
+#[path = "../trap.rs"]
+pub mod trap;
 
 #[path = "../wire_log.rs"]
 pub mod wire_log;

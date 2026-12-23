@@ -35,6 +35,9 @@ pub mod b3_diff;
 #[path = "../compare_mapping.rs"]
 pub mod compare_mapping;
 
+#[path = "../external_budget_status.rs"]
+pub mod external_budget_status;
+
 #[path = "../framework_names.rs"]
 pub mod framework_names;
 
@@ -64,6 +67,9 @@ pub mod pending_w1_d06;
 
 #[path = "../pending_w1_d11.rs"]
 pub mod pending_w1_d11;
+
+#[path = "../prepared_entries.rs"]
+pub mod prepared_entries;
 
 #[path = "../serp_edits.rs"]
 pub mod serp_edits;
