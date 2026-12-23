@@ -351,7 +351,8 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
           const { head, tail } = splitPath(path);
           // Full path as tooltip and in the accessible name; the visible path shortens in the middle to the width.
           return <li key={path} title={path}><Button aria-label={title ? `${title}, ${path}` : path} isDisabled={disabled} onPress={() => void attempt(() => requestOpen({ kind: "path", path }))}>
-            <span className="os-crawls-recent-title">{title ?? fileName(path)}</span>
+            {/* The space keeps title and path apart as words (WCAG 2.5.3): "8:45 AM" + "C:\\…" read as "AMC:\\…" on Windows. */}
+            <span className="os-crawls-recent-title">{title ?? fileName(path)}</span>{" "}
             <span className="os-crawls-recent-path" aria-hidden="true"><span className="os-crawls-recent-head">{head}</span><span>{tail}</span></span>
           </Button></li>;
         })}</ul></nav>}
