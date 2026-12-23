@@ -86,6 +86,9 @@ pub mod pending_m4_k07;
 #[path = "../policy_consent.rs"]
 pub mod policy_consent;
 
+#[path = "../prompts_images.rs"]
+pub mod prompts_images;
+
 #[path = "../prompts_support.rs"]
 pub mod prompts_support;
 

@@ -152,6 +152,24 @@ describe("Konfigurationsseite", () => {
     expect(screen.getByRole("button", { name: /Task/ })).toHaveTextContent("imageGeneration (not available yet)");
   });
 
+  // spec: INTEG-163
+  // spec: AI-026
+  it("bietet Bilder nur für Prompts an, die Text schreiben, und sagt, wann sie laufen", async () => {
+    const p = page([SPRACHE]);
+    fireEvent.click(await screen.findByRole("button", { name: /^Sprache/ }));
+    fireEvent.click(screen.getByRole("button", { name: /What the AI gets/ }));
+    fireEvent.click(await screen.findByRole("option", { name: "Image" }));
+    await waitFor(() => expect(p.prompts()[0]).toMatchObject({ input: { type: "image" } }));
+    expect(screen.getByRole("button", { name: /What the AI gets/ })).not.toHaveTextContent("not available");
+    expect(screen.getByText(/once per image instead of once per page/)).toBeVisible();
+    cleanup();
+    page([{ ...SPRACHE, category: "embeddings" }]);
+    fireEvent.click(await screen.findByRole("button", { name: /^Sprache/ }));
+    fireEvent.click(screen.getByRole("button", { name: /What the AI gets/ }));
+    await screen.findByRole("option", { name: "Page text" });
+    expect(screen.queryByRole("option", { name: "Image" })).toBeNull();
+  });
+
   // spec: INTEG-164
   it("fügt einen Platzhalter an der Schreibmarke ein und markiert unbekannte", async () => {
     const issue = { code: "unknownPlaceholder", field: "prompt", value: "foo", blocking: true, de: "Unbekannter Platzhalter: {{foo}}", en: "Unknown placeholder: {{foo}}" };

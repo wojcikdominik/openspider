@@ -543,6 +543,8 @@ async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u
         .into_iter()
         .filter(|q| q.def.subject == Subject::Image)
         .collect();
+    // Eigene Prompts mit Bild-Eingabe brauchen jedes Bild, auch ohne Alt-Text (04 INTEG-163).
+    let by_prompt = super::ai_prompts::takes_images(&config);
     let entries =
         tokio::task::spawn_blocking(move || os_engine::ai_images::load_images(&path, &[]))
             .await
@@ -560,9 +562,10 @@ async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u
         let wanted = e.status_code == Some(200)
             && (e.internal || external)
             && !e.is_svg()
-            && questions
-                .iter()
-                .any(|q| input::build_deferred_values(&q.def, &data).is_ok());
+            && (by_prompt
+                || questions
+                    .iter()
+                    .any(|q| input::build_deferred_values(&q.def, &data).is_ok()));
         if wanted {
             urls.insert(e.url_id);
             hosts.insert(e.host());

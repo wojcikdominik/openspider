@@ -286,6 +286,69 @@ async fn the_estimate_names_an_endpoint_missing_on_this_computer() {
     assert_eq!(b.mock.log().len(), 0);
 }
 
+// spec: INTEG-163
+// spec: AI-012
+// spec: AI-018
+// spec: AI-026
+// Fixture-Site `ai/site` (6 Bilder, davon ein SVG): Der Prompt läuft über die Bild-URLs, nicht über die Seiten. Voranschlag und
+// Einwilligung nennen die Bilder ohne Abruf; der Lauf ruft je Bild einmal ab und keine Seite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_image_prompt_runs_over_the_images_of_the_crawl() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Mock::start().await;
+    let mut cfg = CrawlConfig::default();
+    cfg.ai.enabled = true;
+    cfg.ai.prompts = vec![
+        json!({"id": "bild", "name": "Bild", "provider": "openai", "category": "chat",
+        "model": "gpt-6-luna", "prompt": "Was zeigt das Bild?", "input": {"type": "image"}}),
+    ];
+    let deps = os_engine::testing::test_deps();
+    let fx = os_engine::testing::crawl_fixture_with("ai/site", "http://ai.test/", cfg, deps).await;
+    fx.file.checkpoint_and_truncate().unwrap();
+    let path = dir.path().join("crawl.ospider");
+    std::fs::copy(fx.dir.path().join("crawl.ospider"), &path).unwrap();
+    fx.site.reset_request_log();
+    let b = Bench {
+        app: app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION),
+        _dir: dir,
+        mock,
+        path,
+    };
+    open_in(&b.app, &b.path);
+
+    let view = b.call("ai.consentStatus", Value::Null).await;
+    assert_eq!(
+        view["requests"][0]["row"]["key"]["fields"],
+        json!(["image"])
+    );
+    assert_eq!(view["images"]["count"], 5, "{view}");
+    b.consent().await;
+    let args = json!({"tasks": ["prompt"]});
+    let estimate = b.call("ai.costEstimate", args).await;
+    assert_eq!(estimate["images"]["count"], 5, "{estimate}");
+    assert_eq!(fx.site.total_requests(), 0, "Voranschlag ohne Abruf");
+
+    let result = b.run(json!({"tasks": [], "confirmed": true})).await;
+    let mut paths: Vec<String> = fx
+        .site
+        .requests()
+        .into_iter()
+        .map(|r| r.path_and_query)
+        .collect();
+    paths.sort();
+    let mut unique = paths.clone();
+    unique.dedup();
+    assert_eq!(paths, unique, "je Adresse ein Abruf");
+    assert!(paths
+        .iter()
+        .all(|p| p.starts_with("/images/") || p == "/robots.txt"));
+    let sent = result["statuses"]["bild"]["Success"].as_u64().unwrap();
+    assert!(sent >= 3, "{result}");
+    assert_eq!(b.requests(RESPONSES) as u64, sent);
+    let summary = &result["notices"][0];
+    assert!(summary["de"].as_str().unwrap().starts_with("Bilder: "));
+}
+
 // spec: INTEG-174
 // spec: INTEG-162
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

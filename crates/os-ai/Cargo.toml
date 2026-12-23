@@ -149,6 +149,7 @@ test = [
   { name = "policy_mock", test = false },
   { name = "policy_redaction", test = false },
   { name = "policy_storage", test = false },
+  { name = "prompts_images", test = false },
   { name = "prompts_queue", test = false },
   { name = "prompts_run", test = false },
   { name = "prompts_support", test = false },

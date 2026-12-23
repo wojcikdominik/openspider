@@ -34,6 +34,7 @@ ai-prompts-input-html = HTML der Seite
 ai-prompts-input-custom-extraction = Eigene Extraktion
 ai-prompts-input-url-details = Angaben zur URL
 ai-prompts-input-image = Bild
+ai-prompts-input-image-hint = Der Prompt läuft nach dem Crawl einmal je Bild statt je Seite. Die Bilder werden dafür neu geladen und nicht gespeichert.
 ai-prompts-input-none = Nur den Prompt
 ai-prompts-unavailable = { $value } (noch nicht verfügbar)
 ai-prompts-extractor = Extraktor

@@ -315,6 +315,11 @@ impl PromptDef {
         u32::try_from(n).ok()
     }
 
+    /// Läuft der Prompt über Bild-URLs statt über Seiten (INTEG-163)?
+    pub fn takes_image(&self) -> bool {
+        self.input == PromptInput::Image
+    }
+
     /// Was der Leser je Seite liefern muss.
     pub fn needs(&self, needs: &mut PromptNeeds) {
         let mut add = |p: Placeholder| match p {
@@ -382,7 +387,9 @@ impl PromptDef {
             PromptInput::UrlDetails { fields } if fields.is_empty() => {
                 out.push(PromptIssue::NoFields)
             }
-            PromptInput::Image => out.push(PromptIssue::ImageInputUnavailable),
+            PromptInput::Image if self.category() != Some(PromptCategory::Chat) => {
+                out.push(PromptIssue::ImageInputUnavailable)
+            }
             _ => {}
         }
         for part in parse_template(&self.prompt) {
@@ -475,7 +482,10 @@ pub enum PromptIssue {
     ParameterInvalid(String),
     InvalidLimit,
     SegmentUnsupported,
+    /// Bilder gibt es nur als Eingabe von Chat-Prompts (INTEG-163, INTEG-166).
     ImageInputUnavailable,
+    /// Dieser Lauf kann keine Bilder laden (08 AI-026); steht nie am Prompt selbst.
+    ImagesNotLoadable,
     /// Die Eingabe braucht gespeichertes HTML; Konfigurationsschlüssel der ausgeschalteten Einstellungen.
     HtmlNotStored(Vec<&'static str>),
 }
@@ -504,6 +514,7 @@ impl PromptIssue {
             Self::InvalidLimit => "invalidLimit",
             Self::SegmentUnsupported => "segmentUnsupported",
             Self::ImageInputUnavailable => "imageInputUnavailable",
+            Self::ImagesNotLoadable => "imagesNotLoadable",
             Self::HtmlNotStored(_) => "htmlNotStored",
         }
     }
@@ -519,6 +530,7 @@ impl PromptIssue {
             Self::NoFields
             | Self::UnknownExtractor(_)
             | Self::ImageInputUnavailable
+            | Self::ImagesNotLoadable
             | Self::HtmlNotStored(_) => "input",
             Self::EmptyPrompt | Self::UnknownPlaceholder(_) => "prompt",
             Self::ParameterUnsupported(_) | Self::ParameterInvalid(_) => "parameters",
@@ -566,7 +578,10 @@ impl PromptIssue {
                 "Beschränkung auf ein Segment wird noch nicht unterstützt".into()
             }
             Self::ImageInputUnavailable => {
-                "Bilder als Eingabe werden noch nicht unterstützt".into()
+                "Bilder sind nur für Prompts möglich, die Text schreiben".into()
+            }
+            Self::ImagesNotLoadable => {
+                "Prompts mit Bildern laufen erst nach dem Crawl, in einem eigenen Lauf".into()
             }
             Self::HtmlNotStored(_) => format!("Eingabe benötigt gespeichertes HTML: {v}"),
         }
@@ -593,7 +608,12 @@ impl PromptIssue {
             Self::SegmentUnsupported => {
                 "Limiting a prompt to a segment is not supported yet".into()
             }
-            Self::ImageInputUnavailable => "Images as input are not supported yet".into(),
+            Self::ImageInputUnavailable => {
+                "Images are only possible for prompts that write text".into()
+            }
+            Self::ImagesNotLoadable => {
+                "Prompts with images run only after the crawl, in a run of their own".into()
+            }
             Self::HtmlNotStored(_) => format!("Input requires stored HTML: {v}"),
         }
     }

@@ -4,7 +4,7 @@ import { useLanguageStore, useT } from "../../../i18n";
 import { Button, Checkbox, Select, TextField } from "../../../ui/primitives";
 import { useConfig } from "../../config/frame/context";
 import type { PromptIssue, PromptView } from "./api";
-import { INPUTS, inputOf, limitOn, type InputType, type PromptDraft } from "./model";
+import { inputOf, inputsFor, limitOn, type InputType, type PromptDraft } from "./model";
 
 export interface EditorLists {
   categories: Record<string, string[]>;
@@ -137,7 +137,7 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
   };
 
   const categoryLabel = (c: string) => (CATEGORIES.includes(c) ? t(`ai-prompts-category-${c}`) : unavailable(c));
-  const inputLabel = (i: string) => (i === "image" ? unavailable(t("ai-prompts-input-image")) : t(`ai-prompts-input-${i.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`));
+  const inputLabel = (i: string) => (i === "image" && !inputsFor(prompt.category).includes(i) ? unavailable(t("ai-prompts-input-image")) : t(`ai-prompts-input-${i.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`));
 
   return (
     <div className="os-ai-prompt-editor">
@@ -159,7 +159,8 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
       {CATEGORIES.includes(prompt.category) && <p className="os-hint">{t(`ai-prompts-category-${prompt.category}-hint`)}</p>}
 
       <Select label={t("ai-prompts-input")} value={input.type} isDisabled={disabled} onChange={(type) => patch({ input: inputOf(type as InputType, lists.extractors) })}
-        options={withCurrent(INPUTS, input.type).map((i) => ({ value: i, label: inputLabel(i) }))} />
+        options={withCurrent(inputsFor(prompt.category), input.type).map((i) => ({ value: i, label: inputLabel(i) }))} />
+      {input.type === "image" && <p className="os-hint">{t("ai-prompts-input-image-hint")}</p>}
       {input.type === "customExtraction" && lists.extractors.length > 0 && (
         <Select label={t("ai-prompts-extractor")} value={input.extractor} isDisabled={disabled} onChange={(extractor) => patch({ input: { type: "customExtraction", extractor } })}
           options={withCurrent(lists.extractors, input.extractor).map((e) => ({ value: e, label: e }))} />

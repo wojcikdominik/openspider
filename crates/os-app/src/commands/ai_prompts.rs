@@ -16,14 +16,16 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use os_ai::decisions::exec::Selection;
-use os_ai::policy::{FieldSet, TaskDataFlow};
+use os_ai::policy::{FieldSet, InputField, TaskDataFlow};
+use os_ai::run::job::RunNotice;
 use os_ai::run::JobConfirmation;
 use os_ai::tasks::prompts::run::{
-    estimate_prompts, run_prompts_blocking, PromptsError, PromptsJob, PromptsOutcome,
+    estimate_prompts_with, run_prompts_blocking, PromptsError, PromptsJob, PromptsOutcome,
 };
 use os_ai::tasks::prompts::{
     active_prompts, endpoint_of, input, task_of, PromptNotice, SELECT_PREFIX, TASK_CHAT,
 };
+use os_model::ai::hook::RunImages;
 use os_model::ai::prompts::{
     embedding_prompt, extractor_names, prompt_categories, provider_label, read_prompts, PromptDef,
     PromptEntry, PromptIssue, UrlDetail, DEFAULT_CONTENT_CHARS, MAX_PROMPTS, PLACEHOLDERS,
@@ -298,6 +300,9 @@ pub(crate) fn flows(cfg: &CrawlConfig, settings: &AiAppSettings) -> Vec<TaskData
         for field in input::fields(&def).iter() {
             row.fields.insert(field);
         }
+        if def.takes_image() && cfg.ai.images.include_external {
+            row.fields.insert(InputField::ExternalImage);
+        }
         // Ein Prompt ohne Begrenzung macht die ganze Zeile unbegrenzt.
         row.max_chars = row.max_chars.zip(limit).map(|(a, b)| a.max(b));
         if !row.model.split(", ").any(|m| m == def.model) {
@@ -346,6 +351,23 @@ fn job(
     }
 }
 
+/// Hat das Profil einen ausführbaren Prompt mit Bild-Eingabe (INTEG-163)?
+pub(crate) fn takes_images(cfg: &CrawlConfig) -> bool {
+    let prompts = active_prompts(cfg, &[]).prompts;
+    prompts.iter().any(PromptDef::takes_image)
+}
+
+/// Bilder des Auftrags ohne Lader (08 AI-026); ohne Prompt mit Bild-Eingabe wird nichts gelesen.
+fn images(job: &PromptsJob) -> Result<Option<RunImages>, CmdError> {
+    let prompts = active_prompts(&job.config, &job.only).prompts;
+    prompts
+        .iter()
+        .any(PromptDef::takes_image)
+        .then(|| os_engine::ai_images::run_images(&job.crawl_path, &job.config, &[]))
+        .transpose()
+        .map_err(|e| crate::runtime::error::store_error(&e))
+}
+
 /// Meldet den Voranschlag an (einmal je App, `ai_run::ensure_registered`).
 pub(crate) fn register_sources(app: &App) {
     super::ai_cost::register_estimator(app, Arc::new(estimate));
@@ -366,12 +388,23 @@ fn estimate(
         let Some(s) = app.sessions().current(&ctx.window).filter(|s| s.writable) else {
             return Ok(Vec::new());
         };
+        // Während des Crawls laufen Prompts mit Bildern nicht (08 AI-026); der Voranschlag zählt sie nicht.
+        let crawling = own_crawl_running(&s);
+        let active = active_prompts(&s.config, &only).prompts;
+        if crawling && !active.is_empty() && active.iter().all(PromptDef::takes_image) {
+            return Ok(Vec::new());
+        }
         let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
         let job = job(&s, &args, only, JobConfirmation::Unconfirmed);
-        let rows = tokio::task::spawn_blocking(move || estimate_prompts(&env, &job))
-            .await
-            .map_err(|e| internal("ai prompts", e.to_string()))?
-            .map_err(prompts_error)?;
+        let (rows, reload) = tokio::task::spawn_blocking(move || {
+            let images = if crawling { None } else { images(&job)? };
+            estimate_prompts_with(&env, &job, images.as_ref()).map_err(prompts_error)
+        })
+        .await
+        .map_err(|e| internal("ai prompts", e.to_string()))??;
+        if let Some(reload) = reload {
+            super::ai_run::put_image_reload(&app, &ctx.window, reload);
+        }
         Ok(rows
             .into_iter()
             .map(|r| (r.estimate, r.reasoning, Some(r.requests)))
@@ -399,6 +432,10 @@ fn outcome_json(o: &PromptsOutcome) -> Value {
             .iter()
             .map(|n| notice_json("", n.message_de(), n.message_en())),
     );
+    if let Some(stats) = o.images {
+        let n = RunNotice::ImagesLoaded { stats };
+        notices.push(notice_json("", n.message_de(), n.message_en()));
+    }
     json!({
         "runId": o.run_id,
         "end": format!("{:?}", o.end),
@@ -455,14 +492,24 @@ fn prompts_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cmd
             JobConfirmation::Unconfirmed
         };
         let job = job(&s, &args.run, only, confirmation);
+        let app2 = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
             Box::pin(async move {
                 let path = s.path.clone();
                 let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&path));
-                let outcome = tokio::task::spawn_blocking(move || run_prompts_blocking(env, job))
-                    .await
-                    .map_err(|e| internal("ai prompts", e.to_string()))?
-                    .map_err(prompts_error)?;
+                let outcome = tokio::task::spawn_blocking(move || {
+                    let mut images = images(&job)?;
+                    if let Some(images) = &mut images {
+                        images.loader = Some(crate::session::protection::shared_images(
+                            &app2,
+                            &job.crawl_path,
+                            &job.config,
+                        )?);
+                    }
+                    run_prompts_blocking(env, job, images).map_err(prompts_error)
+                })
+                .await
+                .map_err(|e| internal("ai prompts", e.to_string()))??;
                 Ok(outcome_json(&outcome))
             })
         });

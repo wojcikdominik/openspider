@@ -29,8 +29,10 @@ export interface PromptDraft {
   maxContentChars?: number;
 }
 
-/** Eingaben zur Auswahl. `image` läuft noch nicht und erscheint nur, wenn ein geladener Prompt es enthält. */
-export const INPUTS: readonly InputType[] = ["pageText", "html", "customExtraction", "urlDetails", "none"];
+const INPUTS: readonly InputType[] = ["pageText", "html", "customExtraction", "urlDetails", "image", "none"];
+
+/** Eingaben zur Auswahl. Bilder gibt es nur für Prompts, die Text schreiben (INTEG-163, INTEG-166). */
+export const inputsFor = (category: string): readonly InputType[] => (category === "chat" ? INPUTS : INPUTS.filter((i) => i !== "image"));
 
 /** Der Eintrag als Prompt; `null`, wenn ihm Pflichtangaben fehlen. */
 export function asPrompt(raw: unknown): PromptDraft | null {

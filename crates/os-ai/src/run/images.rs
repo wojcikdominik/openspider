@@ -109,25 +109,32 @@ impl SharedImages {
             .await
             .map_err(ImageRefusal::NotLoaded)?;
         let loaded_bytes = lease.bytes.0.len() as u64;
-        let (bytes, decoding, provider) = (
-            lease.bytes.clone(),
-            self.decoding.clone(),
-            provider.to_string(),
-        );
-        let image = tokio::task::spawn_blocking(move || {
-            let _one = decoding.lock().unwrap_or_else(|p| p.into_inner());
-            prepare_for_provider(&bytes.0, &provider, max_base64)
-        })
-        .await
-        // Ein Absturz des Dekoders gilt als nicht dekodierbar.
-        .unwrap_or(Err(AiStatus::SkippedUnsupportedFormat))
-        .map_err(|status| ImageRefusal::NotUsable(status, loaded_bytes))?;
+        let image = prepared(&lease, &self.decoding, provider, max_base64)
+            .await
+            .map_err(|status| ImageRefusal::NotUsable(status, loaded_bytes))?;
         Ok(ReadyLease {
             image,
             loaded_bytes,
             _hold: lease.hold,
         })
     }
+}
+
+/// Bereitet ein geladenes Bild für `provider` auf; über `decoding` wird höchstens eines gleichzeitig dekodiert.
+pub(crate) async fn prepared(
+    lease: &ImageLease,
+    decoding: &Arc<Mutex<()>>,
+    provider: &str,
+    max_base64: u64,
+) -> Result<ReadyImage, AiStatus> {
+    let (bytes, decoding, provider) = (lease.bytes.clone(), decoding.clone(), provider.to_string());
+    tokio::task::spawn_blocking(move || {
+        let _one = decoding.lock().unwrap_or_else(|p| p.into_inner());
+        prepare_for_provider(&bytes.0, &provider, max_base64)
+    })
+    .await
+    // Ein Absturz des Dekoders gilt als nicht dekodierbar.
+    .unwrap_or(Err(AiStatus::SkippedUnsupportedFormat))
 }
 
 impl ImageLoader for SharedImages {
