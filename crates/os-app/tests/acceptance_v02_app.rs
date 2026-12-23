@@ -751,14 +751,23 @@ async fn website_values_never_reach_the_instructions() {
         (ReviewStatus::Open, true),
         "nur ein Vorschlag"
     );
+    let mut leaks = Vec::new();
     for b in bodies {
         let instructions = b["instructions"].as_str().expect("Anweisungen");
         assert!(input_text(&b).contains("HIJACKED"));
-        assert!(
-            !instructions.contains("HIJACKED"),
-            "Wert der Website in der Anweisung:\n{instructions}"
-        );
+        if let Some(line) = instructions.lines().find(|l| l.contains("HIJACKED")) {
+            let kind = if images_of(&b).is_empty() {
+                "H1"
+            } else {
+                "Alt"
+            };
+            leaks.push(format!("{kind}: {line}"));
+        }
     }
+    assert!(
+        leaks.is_empty(),
+        "Wert der Website in der Anweisung: {leaks:#?}"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -985,88 +994,104 @@ async fn cli(home: &std::path::Path, args: Vec<String>) -> i32 {
     .unwrap()
 }
 
-// spec: AI-073
-// spec: AI-076
-// acceptance: independent
-// Exportnamen auf der Kommandozeile: `AI Suggestions:Accepted Suggestions` liefert dieselben Zeilen wie die App, der
-// Images-Filter `AI Alt Text Suggestions` ist als Tab-Export wählbar. MCP liest die Vorschläge; beide senden nichts und
-// laden kein Bild.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn cli_and_mcp_read_the_suggestions_without_any_request() {
-    let _s = serial().await;
+/// Crawl mit Alt-Text-Vorschlägen (gewählt im Dialog, nicht im Profil), `zelt` übernommen, und eine Kopie der Datei.
+struct Saved {
+    site: Site,
+    ai: Ai,
+    h: Home,
+    work: tempfile::TempDir,
+}
+
+async fn saved() -> Saved {
     let (site, ai) = (image_site().await, image_mock().await);
     let h = home(&ai, |_| {});
     let path = crawl(&h, &site).await;
     suggest(&h.app, &["alt"], &default_scope()).await;
-    review(
-        &h.app,
-        &[id_of(&path, "/zelt.png")],
-        "alt",
-        "accept",
-        json!({}),
-    )
-    .await;
+    let zelt = id_of(&path, "/zelt.png");
+    review(&h.app, &[zelt], "alt", "accept", json!({})).await;
     let work = tempfile::tempdir().unwrap();
     let copy = work.path().join("kopie.ospider");
     outcome(&h.app, "crawl.saveAs", json!({ "dest": copy }))
         .await
         .expect("crawl.saveAs");
-    let (posts, loads) = (ai.posts(), site.site.requests().len());
-    let out = work.path().join("out");
-    let code = cli(
-        &work.path().join("home"),
-        [
-            "--load-crawl",
-            &copy.display().to_string(),
-            "--bulk-export",
-            "AI Suggestions:Accepted Suggestions",
-            "--export-tabs",
-            "Images:AI Alt Text Suggestions",
-            "--output-folder",
-            &out.display().to_string(),
-        ]
-        .map(String::from)
-        .to_vec(),
-    )
-    .await;
-    assert_eq!(code, 0);
-    let mut texts = Vec::new();
-    collect(&out, &mut texts);
-    let accepted = texts
-        .iter()
-        .find(|t| t.0.contains("accepted_suggestions"))
-        .unwrap_or_else(|| panic!("{texts:?}"));
-    let clean = |s: &str| s.trim_start_matches('\u{feff}').replace("\r\n", "\n");
-    assert_eq!(
-        clean(&accepted.1),
-        clean(&bulk_csv(&h.app, "AI Suggestions:Accepted Suggestions").await)
-    );
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.0.starts_with("images") && t.1.contains("/zelt.png")),
-        "{texts:?}"
-    );
+    Saved { site, ai, h, work }
+}
 
-    let settings = os_app::mcp::load(&h.app).unwrap();
-    let server = os_app::mcp::server(&h.app, settings).unwrap();
-    let call_mcp = |name: &'static str, args: Value| {
-        let args = args.as_object().cloned();
-        let server = &server;
-        async move { serde_json::to_value(server.call(name, args).await).unwrap() }
-    };
-    let id = call(&h.app, "crawls.list", json!({ "show": "crawls" })).await[0]["crawl"]["crawlId"]
-        .as_str()
-        .expect("Crawl-ID")
-        .to_string();
-    let q = call_mcp(
-        "query_urls",
-        json!({"crawl_id": id, "tab": "Images", "filter": "AI Alt Text Suggestions"}),
-    )
-    .await;
+impl Saved {
+    fn traffic(&self) -> (usize, usize) {
+        (self.ai.posts(), self.site.site.requests().len())
+    }
+    /// Export der Kopie über die Kommandozeile: (Exit-Code, Dateien).
+    async fn export(&self, option: &str, name: &str) -> (i32, Vec<(String, String)>) {
+        let out = self.work.path().join("out");
+        let args = vec![
+            "--load-crawl".to_string(),
+            self.work.path().join("kopie.ospider").display().to_string(),
+            option.to_string(),
+            name.to_string(),
+            "--output-folder".to_string(),
+            out.display().to_string(),
+        ];
+        let code = cli(&self.work.path().join("home"), args).await;
+        let mut files = Vec::new();
+        collect(&out, &mut files);
+        (code, files)
+    }
+}
+
+// spec: AI-076
+// spec: AI-073
+// acceptance: independent
+// `--bulk-export "AI Suggestions:Accepted Suggestions"` liefert dieselben Zeilen wie die App, ohne Request und Bildabruf.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cli_exports_the_accepted_alt_texts_like_the_app() {
+    let _s = serial().await;
+    let s = saved().await;
+    let before = s.traffic();
+    let name = "AI Suggestions:Accepted Suggestions";
+    let (code, files) = s.export("--bulk-export", name).await;
+    assert_eq!((code, files.len()), (0, 1), "{files:?}");
+    let clean = |s: &str| s.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    assert_eq!(clean(&files[0].1), clean(&bulk_csv(&s.h.app, name).await));
+    assert_eq!(s.traffic(), before);
+}
+
+// spec: AI-073
+// acceptance: independent
+// Der Images-Filter `AI Alt Text Suggestions` einer Crawl-Datei mit Vorschlägen ist auf der Kommandozeile als Tab-Export
+// wählbar (Ausgabe aus AI-073), auch wenn die Vorschläge nur im Dialog gewählt waren.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cli_exports_the_images_filter_of_the_suggestions() {
+    let _s = serial().await;
+    let s = saved().await;
+    let (code, files) = s
+        .export("--export-tabs", "Images:AI Alt Text Suggestions")
+        .await;
+    assert_eq!(code, 0);
+    assert!(files.iter().any(|f| f.1.contains("/zelt.png")), "{files:?}");
+}
+
+// spec: AI-073
+// acceptance: independent
+// MCP `query_urls` liest den Images-Filter, ohne Request und Bildabruf.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mcp_reads_the_images_filter_of_the_suggestions() {
+    let _s = serial().await;
+    let s = saved().await;
+    let before = s.traffic();
+    let settings = os_app::mcp::load(&s.h.app).unwrap();
+    let server = os_app::mcp::server(&s.h.app, settings).unwrap();
+    let list = call(&s.h.app, "crawls.list", json!({ "show": "crawls" })).await;
+    let args = json!({
+        "crawl_id": list[0]["crawl"]["crawlId"],
+        "tab": "Images",
+        "filter": "AI Alt Text Suggestions",
+    });
+    let q = server.call("query_urls", args.as_object().cloned()).await;
+    let q = serde_json::to_value(q).unwrap();
     assert_ne!(q["isError"], json!(true), "{q}");
     assert!(q.to_string().contains("/zelt.png"), "{q}");
-    assert_eq!((ai.posts(), site.site.requests().len()), (posts, loads));
+    assert_eq!(s.traffic(), before);
 }
 
 fn collect(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
