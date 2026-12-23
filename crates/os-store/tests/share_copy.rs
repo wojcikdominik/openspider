@@ -86,9 +86,7 @@ const NOT_SHARED: &[&str] = &[
     "social_images",
     "social_tags",
     "spelling_findings",
-    "trap_evidence",
     "url_ext_data",
-    "url_flags",
     "url_segments",
     "view_cache",
 ];
@@ -134,6 +132,11 @@ const KEPT_COLUMNS: &[(&str, &str)] = &[
         "robots_files",
         "origin robots_url fetch_status status_code attempts body fetched_at",
     ),
+    (
+        "trap_evidence",
+        "id signal pattern admitted detail examples first_seen_at",
+    ),
+    ("url_flags", "url_id flag value"),
     ("page_html", "url_id encoding body compression body_bytes truncated"),
     ("http_headers", "url_id direction position name value"),
     ("crawl_config", "id osconfig updated_at"),
@@ -387,6 +390,7 @@ fn mark_every_table(conn: &Connection) -> BTreeMap<String, Vec<String>> {
                     ("page_html", "compression", _) => Value::Null,
                     ("page_html", "body_bytes", _) => Value::Integer(mark_len("body")),
                     // Sonst wäre es die robots.txt eines fremden Hosts.
+                    ("url_flags", "flag", _) => Value::Text("trap_evidence".into()),
                     ("robots_files", "origin", _) => Value::Text("mk-urls-origin-km".into()),
                     (_, _, "TEXT") => {
                         own.push(mark.clone());
@@ -881,8 +885,6 @@ fn compare_read_api(source: &Path, result: &Built) {
         let (a, b) = (all_rows(original.conn(), &view), all_rows(&copy, &view));
         match view.as_str() {
             "q_manifest" | "q_config" => {}
-            // Liest `trap_evidence`, nicht auf der Positivliste.
-            "q_trap_evidence" => assert!(b.is_empty(), "{view}"),
             "q_response_headers" => {
                 let kept: Vec<_> = a
                     .into_iter()
@@ -951,15 +953,62 @@ fn the_read_api_deviates_exactly_where_the_spec_says() {
         }
         file.set_meta("analysis_state", "completed").unwrap();
         assert!(file.manifest().unwrap().iter().all(|(_, v)| v.is_some()));
-        file.conn()
-            .execute(
-                "INSERT INTO trap_evidence (signal, pattern, admitted, detail, examples, first_seen_at) \
-                 VALUES ('cap', '/x', 1, '{}', '[]', '2026-10-13T07:35:00.000Z')",
-                [],
-            )
-            .unwrap();
+        add_trap_evidence(file.conn(), "https://site.test/x?p=1");
     }
-    compare_read_api(&path, &built(&path));
+    let result = built(&path);
+    compare_read_api(&path, &result);
+    assert_eq!(
+        strings(
+            &result.conn(),
+            "SELECT pattern || ' ' || admitted || ' ' || rejected || ' ' || examples FROM q_trap_evidence"
+        ),
+        ["site.test/x?p= 30 1 [\"https://site.test/x?p=1\"]"]
+    );
+}
+
+/// Ein Beleg des Musterdeckels mit einer abgewiesenen URL, dazu ein Kennzeichen, das nicht mitgeht.
+fn add_trap_evidence(conn: &Connection, example: &str) {
+    conn.execute(
+        "INSERT INTO trap_evidence (id, signal, pattern, admitted, detail, examples, first_seen_at) \
+         VALUES (5, 'cap', 'site.test/x?p=', 30, '{}', json_array(?1), '2026-10-13T07:35:00.000Z')",
+        [example],
+    )
+    .unwrap();
+    conn.execute_batch(
+        "INSERT INTO urls (id, url, address, origin, is_internal, state, not_crawled_reason, discovered_via, folder_depth, url_length)
+         VALUES (30, 'https://site.test/x?p=1', 'https://site.test/x?p=1', 'https://site.test', 1, 'discovered', 'pattern_cap',
+                 'link', 0, 23);
+         INSERT INTO url_flags VALUES (30, 'trap_evidence', '5'), (30, 'mk-fremdes-kennzeichen-km', 'mk-flag-km');",
+    )
+    .unwrap();
+}
+
+// spec: CLOUD-011
+// spec: CLOUD-014
+#[test]
+fn trap_evidence_travels_without_credentials_and_other_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    let without = build(&path, &[]).unwrap().content_sha256;
+    add_trap_evidence(
+        &Connection::open(&path).unwrap(),
+        "https://nutzer:kennwort%40site.test/x?p=1",
+    );
+    let result = built(&path);
+    assert_ne!(result.copy.content_sha256, without);
+    assert_eq!(
+        strings(&result.conn(), "SELECT examples FROM q_trap_evidence"),
+        ["[\"https://<entfernt>%40site.test/x?p=1\"]"]
+    );
+    let bytes = std::fs::read(&result.file).unwrap();
+    for part in [
+        "nutzer",
+        "kennwort",
+        "mk-fremdes-kennzeichen-km",
+        "mk-flag-km",
+    ] {
+        assert!(!contains(&bytes, part.as_bytes()), "{part}");
+    }
 }
 
 // spec: CLOUD-011
@@ -1230,6 +1279,11 @@ fn credentials_in_response_headers_and_robots_txt_are_removed_without_refusing()
             "Location",
             "https://sso.test/?next=https%3A%2F%2Fnutzer%3Akennwort%40host.test%2Fa&mail=a%40b.test",
             "https://sso.test/?next=https%3A%2F%2F<entfernt>%40host.test%2Fa&mail=a%40b.test",
+        ),
+        (
+            "Location",
+            "https://sso.test/?next=https://nutzer:kennwort%40host.test/a&mail=a%40b.test",
+            "https://sso.test/?next=https://<entfernt>%40host.test/a&mail=a%40b.test",
         ),
         (
             "Link",

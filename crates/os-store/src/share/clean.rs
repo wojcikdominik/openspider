@@ -23,6 +23,8 @@ pub const SHARED_TABLES: &[&str] = &[
     "sitemaps",
     "sitemap_entries",
     "robots_files",
+    "trap_evidence",
+    "url_flags",
     "page_html",
     "http_headers",
     "crawl_config",
@@ -280,6 +282,10 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         &format!("DELETE FROM http_headers WHERE {}", unlisted_header_sql()),
         [],
     )?;
+    tx.execute(
+        &format!("DELETE FROM url_flags WHERE {UNLISTED_FLAGS_SQL}"),
+        [],
+    )?;
     for (table, foreign) in foreign_rows() {
         tx.execute(&format!("DELETE FROM {table} WHERE {foreign}"), [])?;
     }
@@ -315,7 +321,15 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
     Ok(origin)
 }
 
-/// Ersetzt Zugangsdaten in den Adressen der Antwort-Header und der robots.txt. Die Website liefert sie selbst aus, deshalb wird
+/// Texte, in deren Adressen die Bereinigung Zugangsdaten ersetzt, neben den Antwort-Headern.
+pub(super) const REDACTED_COLUMNS: &[(&str, &str)] = &[
+    ("robots_files", "body"),
+    ("trap_evidence", "pattern"),
+    ("trap_evidence", "detail"),
+    ("trap_evidence", "examples"),
+];
+
+/// Ersetzt Zugangsdaten in den Adressen der Antwort-Header, der robots.txt und der Belege des Fallenwächters. Die Website liefert sie selbst aus, deshalb wird
 /// das Senden dafür nicht verweigert.
 fn remove_userinfo(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function(
@@ -336,11 +350,16 @@ fn remove_userinfo(conn: &Connection) -> rusqlite::Result<()> {
           WHERE instr(value, '@') > 0 OR instr(value, '%') > 0",
         [],
     )?;
-    conn.execute(
-        "UPDATE robots_files SET body = ohne_zugangsdaten(body, 0) \
-          WHERE instr(body, '@') > 0 OR instr(body, '%') > 0",
-        [],
-    )?;
+    for (table, column) in REDACTED_COLUMNS {
+        // `IGNORE`: Fielen dadurch zwei Muster zusammen, bliebe die Zeile stehen und der Nachweis verweigerte.
+        conn.execute(
+            &format!(
+                "UPDATE OR IGNORE {table} SET {column} = ohne_zugangsdaten({column}, 0) \
+                  WHERE instr({column}, '@') > 0 OR instr({column}, '%') > 0"
+            ),
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -424,6 +443,9 @@ fn clear_foreign_content(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     Ok(())
 }
+
+/// Trifft Zeilen von `url_flags`, die nicht mitgehen. Aus den übrigen zählt `q_trap_evidence` die abgewiesenen Adressen.
+pub(super) const UNLISTED_FLAGS_SQL: &str = "flag <> 'trap_evidence'";
 
 /// Trifft Zeilen von `http_headers`, die nicht mitgehen: Anfrage-Header und Namen außerhalb der Liste.
 pub(super) fn unlisted_header_sql() -> String {
