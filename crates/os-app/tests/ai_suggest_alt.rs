@@ -344,9 +344,29 @@ async fn images_tab_lists_the_suggestions() {
             .iter()
             .any(|f| f["id"] == "AI Alt Text Suggestions")
     };
+    let visible = |columns: Value| -> Vec<String> {
+        columns
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["defaultVisible"] == true)
+            .map(|c| c["key"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let images = json!({ "tab": "Images" });
+    let before = visible(h.call("catalog.columns", images.clone()).await);
+    assert!(!before.iter().any(|k| k.contains("Suggest")), "{before:?}");
     assert!(!offered(h.call("catalog.tabs", Value::Null).await));
     h.run(&alt("default")).await;
     assert!(offered(h.call("catalog.tabs", Value::Null).await));
+    // Mit Vorschlägen sind ihre Spalten sichtbar, beginnend mit dem aktuellen Alt-Text.
+    let after = visible(h.call("catalog.columns", images).await);
+    let at = after.iter().position(|k| k == "Alt Text").unwrap();
+    assert_eq!(after[..at], before[..at]);
+    assert_eq!(
+        after[at + 1..at + 4],
+        ["Pages", "Decorative Suggested", "Alt Text Suggestion 1"]
+    );
     let cfg = h.file().config().unwrap();
     let tabs = os_analyze::tabs::configured_for_switch(&cfg, Some(&h.file()), true);
     for (tab, filter) in [

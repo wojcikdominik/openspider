@@ -213,14 +213,10 @@ test("Alt-Texte: Dialog, Datenfluss, Voranschlag, Lauf, Bild anzeigen und Prüfe
   await page.keyboard.press("Enter");
   await expect(panel.getByTestId("ai-sugg-review")).toHaveText("Rejected");
 
-  // Die Spalten der Alt-Texte stehen rechts von denen für Title, Meta Description und H1; die Tabelle zeichnet nur den sichtbaren Teil.
-  const suggestion = page.locator("#data-panel").getByRole("columnheader", { name: "Alt Text Suggestion 1", exact: true });
-  await grid.hover({ position: { x: 160, y: 46 } });
-  await expect.poll(async () => {
-    if (await suggestion.count()) return true;
-    await page.mouse.wheel(300, 0);
-    return false;
-  }, { timeout: 30_000, intervals: [100] }).toBe(true);
+  // Beim Filter „Alt Text“ stehen dessen Spalten ohne Scrollen direkt nach der Adresse.
+  const headers = page.locator("#data-panel").getByRole("columnheader");
+  await expect(headers.nth(0)).toHaveText("Address");
+  await expect(headers.nth(1)).toHaveText("Alt Text");
   await language(page, "de");
   await shot(page, "7-tab-vorschlaege");
   await language(page, "en");
@@ -228,6 +224,7 @@ test("Alt-Texte: Dialog, Datenfluss, Voranschlag, Lauf, Bild anzeigen und Prüfe
   await openTab(page, "content", "Images");
   await chooseFilter(page, "AI Alt Text Suggestions");
   await expect(page.locator("#data-panel").getByRole("gridcell", { name: /zelt\.png$/ })).toBeAttached({ timeout: 20_000 });
+  await expect(headers.nth(1)).toHaveText("Alt Text");
   await language(page, "de");
   await shot(page, "8-tab-bilder");
   await language(page, "en");
