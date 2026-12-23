@@ -59,8 +59,8 @@ function rowClick(activate: () => void) {
 /** UI-060 (Nachtrag 11.12.2026): Summary rows that navigate, to tab + filter `All`; the other Summary rows stay plain. */
 const SUMMARY_NAVIGATION: Readonly<Record<string, string>> = { "Total Internal URLs": "Internal", "Total External URLs": "External" };
 
-/** What the search and the collapsed state change on a mounted filter row (UI-149). */
-type PaintRow = (visible: boolean, highlight: string, lang: string) => void;
+/** What the search and the collapsed state change on a mounted filter row (UI-149). `highlight` null: written later. */
+type PaintRow = (visible: boolean, highlight: string | null, lang: string) => void;
 /** The mounted filter rows by entry key. */
 type Rows = Map<string, PaintRow>;
 
@@ -87,12 +87,13 @@ const FilterRow = memo(function FilterRow({ tab, filter, label, rows, staleStep,
   const activate = () => { select(entry); useSidebarNavigation.getState().navigate(tab, filter.id); };
   useLayoutEffect(() => {
     let painted: { visible: boolean; highlight: string } | null = null;
-    const paint: PaintRow = (visible, highlight, lang) => {
+    const paint: PaintRow = (visible, next, lang) => {
       if (!row.current || !button.current) return;
       if (painted?.visible !== visible) {
         row.current.hidden = !visible;
         if (visible) button.current.dataset.ovcEntry = key; else delete button.current.dataset.ovcEntry;
       }
+      const highlight = next ?? painted?.highlight ?? "";
       if (painted?.highlight !== highlight) writeHighlighted(button.current, label, highlight, lang);
       painted = { visible, highlight };
     };
@@ -155,29 +156,49 @@ function SummaryCaption() {
 const MIN_HEADER = 28;
 const MIN_ROW = 24;
 
+/** From this many appearing rows on, laying out only the blocks in view first is worth its own cost. */
+const MANY_ROWS = 100;
+
 /**
- * UI-149: a broad search shows hundreds of rows at once, most of them below the visible part. For the first frame of a new
- * search text the browser lays out only the blocks in view (`content-visibility`, CSS), the others in the next frame. Only at
- * the top of the tree, where the height of the blocks below cannot move what is visible. `rowsOf`: visible rows of each block in
- * order. The browser picks the blocks in view by the reserved height; it must not exceed the real one, or a block that moves
- * up into view would stay empty for that frame. Returns the `onScroll` handler of the tree: reading `scrollTop` right after the
- * change would force the layout this avoids.
+ * UI-149: a broad search changes hundreds of rows at once, most of them below the visible part. In the first frame of a new
+ * search text every row appears or disappears, but only rows in view get their highlight, and if many rows appear, the
+ * browser lays out only the blocks in view (`content-visibility`, CSS); the rest follows in the next frame. Only at the top of
+ * the tree, where the height of the blocks below cannot move what is visible.
+ *
+ * `paint(height)` writes all rows, highlights those that can lie within `height` pixels, and returns how many rows each block
+ * shows and how many of them are new. It uses lower bounds of the real heights, like the height reserved for the blocks:
+ * otherwise a block that moves up into view would stay empty for that frame. Returns the `onScroll` handler of the tree:
+ * reading `scrollTop` right after the change would force the layout this avoids.
  */
-function useVisibleFirst(tree: RefObject<HTMLElement | null>, search: string, rowsOf: () => number[]): (e: UIEvent<HTMLElement>) => void {
+function useVisibleFirst(tree: RefObject<HTMLElement | null>, search: string, paint: (height: number) => { rows: number[]; added: number }): (e: UIEvent<HTMLElement>) => void {
+  const latest = useRef(paint);
+  latest.current = paint;
   const before = useRef(search);
   const scrolled = useRef(false);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  // Runs after the effects of the rows, before the browser paints: new rows and new names are written in the same frame.
   useLayoutEffect(() => {
     const host = tree.current;
-    if (!host || before.current === search) return;
+    const changed = before.current !== search;
     before.current = search;
-    if (scrolled.current) return;
-    const rows = rowsOf();
-    host.querySelectorAll<HTMLElement>(":scope > section").forEach((block, i) => block.style.setProperty("contain-intrinsic-block-size", `${MIN_HEADER + (rows[i] ?? 0) * MIN_ROW}px`));
-    host.dataset.ovcVisibleFirst = "";
-    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { delete host.dataset.ovcVisibleFirst; }); });
-    return () => { cancelAnimationFrame(frame); delete host.dataset.ovcVisibleFirst; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `rowsOf` belongs to the render of this search text.
-  }, [tree, search]);
+    if (changed) {
+      cancelAnimationFrame(frame.current);
+      delete host?.dataset.ovcVisibleFirst;
+    }
+    if (!changed || scrolled.current || !host) { paint(Infinity); return; }
+    const { rows, added } = paint(window.innerHeight);
+    if (added >= MANY_ROWS) {
+      host.querySelectorAll<HTMLElement>(":scope > section").forEach((block, i) => block.style.setProperty("contain-intrinsic-block-size", `${MIN_HEADER + (rows[i] ?? 0) * MIN_ROW}px`));
+      host.dataset.ovcVisibleFirst = "";
+    }
+    frame.current = requestAnimationFrame(() => {
+      frame.current = requestAnimationFrame(() => {
+        latest.current(Infinity);
+        delete host.dataset.ovcVisibleFirst;
+      });
+    });
+  });
   return useCallback(e => { scrolled.current = e.currentTarget.scrollTop > 0; }, []);
 }
 
@@ -225,19 +246,30 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
   });
   const onStartAnalysis = useLatest(startAnalysis);
   const [rows] = useState<Rows>(() => new Map());
-  // Runs after the effects of the rows, before the browser paints: new rows and new names are written in the same frame.
-  useLayoutEffect(() => {
-    for (const tab of data.tabs) {
+  const visibleRows = useRef<ReadonlySet<string>>(new Set());
+  const onScroll = useVisibleFirst(tree, search, height => {
+    let left = height;
+    let added = 0;
+    const now = new Set<string>();
+    const counts = data.tabs.map(tab => {
       const shown = matches ? matches.tabs.get(tab.tab) : tab.filters;
       const open = !!shown && !shownCollapsed.includes(tab.tab);
-      const visible = open && shown.length < tab.filters.length ? new Set(shown.map(filter => filter.id)) : null;
+      const some = open && shown.length < tab.filters.length ? new Set(shown.map(filter => filter.id)) : null;
+      if (shown) left -= MIN_HEADER;
       for (const filter of tab.filters) {
-        const show = open && (!visible || visible.has(filter.id));
-        rows.get(entryKey({ kind: "filter", tab: tab.tab, filter: filter.id }))?.(show, show ? highlightOf(filterName(t, lang, filter), search, lang) : "", lang);
+        const key = entryKey({ kind: "filter", tab: tab.tab, filter: filter.id });
+        const show = open && (!some || some.has(filter.id));
+        rows.get(key)?.(show, left <= 0 ? null : show ? highlightOf(filterName(t, lang, filter), search, lang) : "", lang);
+        if (!show) continue;
+        left -= MIN_ROW;
+        now.add(key);
+        if (!visibleRows.current.has(key)) added++;
       }
-    }
+      return open ? shown.length : 0;
+    });
+    visibleRows.current = now;
+    return { rows: counts, added };
   });
-  const onScroll = useVisibleFirst(tree, search, () => data.tabs.map(tab => shownCollapsed.includes(tab.tab) ? 0 : (matches ? matches.tabs.get(tab.tab) : tab.filters)?.length ?? 0));
   const activeComparison = useComparison(s => !!s.session);
   const navigate = useSidebarNavigation(s => s.navigate);
   const crawl = useSession(s => s.crawl?.crawlId ?? null);

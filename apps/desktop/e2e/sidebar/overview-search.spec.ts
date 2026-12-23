@@ -152,7 +152,7 @@ for (const height of [800, 1600]) {
       const input = document.querySelector<HTMLInputElement>(".os-ovc-search input")!;
       const host = document.querySelector<HTMLElement>(".os-sidebar-overview")!;
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      const out: { text: string; inView: number; empty: number; later: boolean }[] = [];
+      const out: { text: string; inView: number; empty: number; rewritten: number; later: boolean }[] = [];
       for (const text of ["e", "missing", "i", "du", "dup", "over", "er", "", "x", "d", "t", "canonical", "a", ""]) {
         setValue.call(input, text);
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -165,15 +165,32 @@ for (const height of [800, 1600]) {
         });
         const rows = view();
         const empty = rows.filter(row => !row.checkVisibility({ contentVisibilityAuto: true } as CheckVisibilityOptions)).length;
+        // Names with their highlight, of the rows inside the visible part: later frames must not change them.
+        const names = rows.filter(row => { const r = row.getBoundingClientRect(); return r.bottom > area.top && r.top < area.bottom; }).map(row => [row, row.innerHTML] as const);
         for (let i = 0; i < 3; i++) await new Promise(resolve => requestAnimationFrame(resolve));
-        out.push({ text, inView: rows.length, empty, later: host.dataset.ovcVisibleFirst !== undefined });
+        const rewritten = names.filter(([row, html]) => row.innerHTML !== html).length;
+        out.push({ text, inView: rows.length, empty, rewritten, later: host.dataset.ovcVisibleFirst !== undefined });
       }
       return out;
     });
     expect(frames.filter(f => f.text !== "").every(f => f.inView > 0)).toBe(true);
-    expect(frames.filter(f => f.empty > 0 || f.later)).toEqual([]);
+    expect(frames.filter(f => f.empty > 0 || f.rewritten > 0 || f.later)).toEqual([]);
   });
 }
+
+// spec: UI-149
+test("all tabs: after the first frames every match is highlighted, also below the visible part", async ({ page }) => {
+  await open(page, { phase: "completed", all: true });
+  for (const text of ["e", "i", "", "missing", "i"]) {
+    await field(page).fill(text);
+    const wrong = () => tree(page).evaluate((host, search) => [...host.querySelectorAll<HTMLElement>('[data-ovc-entry^="filter:"]')].filter(row => {
+      const marks = [...row.querySelectorAll("mark")].map(mark => mark.textContent!.toLowerCase());
+      const hits = search ? row.textContent!.toLowerCase().split(search).length - 1 : 0;
+      return marks.length !== hits || marks.some(mark => mark !== search);
+    }).length, text);
+    await expect.poll(wrong, text).toBe(0);
+  }
+});
 
 // spec: UI-149
 test("shows the result within 50 ms after the last input (all tabs, median of 20 inputs)", { tag: "@zeitbudget" }, async ({ page }) => {
