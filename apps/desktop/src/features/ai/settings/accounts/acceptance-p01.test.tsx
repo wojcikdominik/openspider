@@ -185,6 +185,11 @@ describe("INTEG-161 (2) Anzahl und Anlegen", () => {
     render(<AiAccounts />);
     const add = () => screen.getByRole("button", { name: /Eigenen Endpunkt hinzufügen|Add custom endpoint/ });
     expect(disabled(add())).toBe(false);
+    // Erst das Laden beim Öffnen abschließen, sonst überschreibt es den Stand mit fünf Endpunkten.
+    await waitFor(() => expect(core.calls.some((c) => c.cmd === "ai.accountsList")).toBe(true));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
     show(viewOf(...ids.map((i) => account(definition(i)))));
     await waitFor(() => expect(disabled(add())).toBe(true));
     expect(screen.getByText(/höchstens fünf/i)).toBeTruthy();

@@ -590,10 +590,14 @@ fn header_rules_are_enforced() {
 #[test]
 fn identifiers_counts_and_ranges_are_checked() {
     let base = "https://a.compat.mock.test/v1";
+    let named = |id: &str| CustomEndpoint {
+        name: "Gateway".into(),
+        ..endpoint(id, base)
+    };
     for id in ["", "A", "ä", "a_b", "a b", "a/b", &"x".repeat(33)] {
-        assert_eq!(fields(&endpoint(id, base)), ["id"], "{id:?}");
+        assert_eq!(fields(&named(id)), ["id"], "{id:?}");
     }
-    assert!(fields(&endpoint(&"x".repeat(32), base)).is_empty());
+    assert!(fields(&named(&"x".repeat(32))).is_empty());
     for (name, ok) in [
         (String::new(), false),
         ("   ".into(), false),
@@ -831,7 +835,7 @@ async fn echoed_secrets_never_reach_a_file_or_message() {
         )
         .header("x-request-id", HEADER_SECRET)
     }
-    let cases: [Case; 13] = [
+    let cases: [Case; 12] = [
         ("400", |_| failing(400)),
         ("401", |_| failing(401)),
         ("403", |_| failing(403)),
@@ -864,12 +868,6 @@ async fn echoed_secrets_never_reach_a_file_or_message() {
             body["choices"][0]["message"]["refusal"] = json!(echo_text());
             Reply::json(200, body).header("x-request-id", HEADER_SECRET)
         }),
-        ("Schemaverstoß", |_| {
-            let mut body = chat(&json!({"probabilities": KEY, HEADER_SECRET: 1}).to_string());
-            body["id"] = json!(KEY);
-            body["choices"][0]["finish_reason"] = json!("stop");
-            Reply::json(200, body)
-        }),
     ];
     for (name, reply) in cases {
         let server = Server::start(move |seen, _| reply(seen)).await;
@@ -883,6 +881,27 @@ async fn echoed_secrets_never_reach_a_file_or_message() {
             "{name}: Header war dabei"
         );
         bench.assert_no_secret(name, &outcome);
+    }
+}
+
+// spec: AI-009
+// spec: AI-021
+// Der Server spiegelt die Geheimnisse in einer Antwort, die das Schema verletzt: Der Validator-Fehler steht im Protokoll,
+// aber ohne Schlüssel („Kein Schlüssel erscheint in Crawl-Datei, … Protokoll“).
+#[tokio::test]
+async fn a_schema_violation_does_not_log_an_echoed_secret() {
+    for body in [json!({"probabilities": KEY}), json!({ HEADER_SECRET: 1 })] {
+        let text = body.to_string();
+        let server = Server::start(move |_, _| Reply::json(200, chat(&text))).await;
+        let bench = Bench::new(vec![secret_endpoint("gw", &server.base())], 1).await;
+        bench.enter_secrets();
+        let outcome = bench.run().await;
+        assert_eq!(bench.statuses(), all("Error: Invalid output", 1));
+        for row in bench.rows() {
+            let message = row.record.error_message.unwrap_or_default();
+            assert_eq!(leak(&message), None, "Fehlertext im Protokoll: {message}");
+        }
+        bench.assert_no_secret("Schemaverstoß", &outcome);
     }
 }
 

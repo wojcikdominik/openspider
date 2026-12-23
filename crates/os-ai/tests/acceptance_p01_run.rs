@@ -295,7 +295,7 @@ impl AvailableModel for CustomEndpoint {
 }
 
 // spec: AI-013
-// (2) Wiederholungen zählen mit: lauter 500 → genau 3 Requests, nicht 6 je Eintrag; das Protokoll nennt dieselbe Zahl.
+// (2) Wiederholungen zählen mit: lauter 500 → genau so viele Requests wie die Obergrenze, nicht 6 je Eintrag.
 #[tokio::test]
 async fn retries_count_towards_the_cap() {
     for limit in [1u32, 3, 6, 8] {
@@ -303,13 +303,29 @@ async fn retries_count_towards_the_cap() {
         let bench = unpriced_bench(&server, limit, 4).await;
         bench.run().await;
         assert_eq!(server.count(), limit as usize, "Obergrenze {limit}");
-        assert_eq!(bench.logged_requests(), u64::from(limit), "Protokoll");
         let statuses = bench.statuses();
         assert!(
             of(&statuses, "Budget exceeded") >= u64::from(4 - limit.div_ceil(6)),
             "{statuses:?}"
         );
         assert_eq!(of(&statuses, "Pending"), 0, "{statuses:?}");
+    }
+}
+
+// spec: AI-013
+// spec: AI-014
+// Endet eine Wiederholung an der Obergrenze, nennt das Protokoll (1 + `Retries` je Zeile) genau die gesendeten Requests.
+#[tokio::test]
+async fn the_log_counts_exactly_the_sent_requests_at_the_cap() {
+    for limit in [1u32, 3, 8] {
+        let server = Server::start(|_, _| error(500, "server_error", "kaputt")).await;
+        let bench = unpriced_bench(&server, limit, 4).await;
+        bench.run().await;
+        assert_eq!(
+            bench.logged_requests(),
+            server.count() as u64,
+            "Obergrenze {limit}"
+        );
     }
 }
 
@@ -644,6 +660,9 @@ async fn eu_only_needs_the_user_statement() {
         bench.endpoint().eu_statement = stated;
         if loopback {
             bench.endpoint().base_url = server.base();
+        } else {
+            // Für die Richtlinie ein Rechner im privaten Netz; erst die Verbindung landet beim Testserver.
+            bench.resolver = TestResolver::new(&[(HOST, &[&["192.168.1.5"], &["127.0.0.1"]])]);
         }
         let env = bench.env_with_policy(AiPolicy::EuOnly);
         bench
@@ -921,7 +940,8 @@ async fn finish_reasons_are_mapped() {
 // (14) Ohne Verbrauchsangabe (fehlend, `null`, leer): Tokenfelder leer, Kosten aus der Schätzung, `Price Source = estimate`.
 #[tokio::test]
 async fn missing_usage_is_estimated() {
-    let cases: [(&str, fn(&mut Value)); 3] = [
+    type Case = (&'static str, fn(&mut Value));
+    let cases: [Case; 3] = [
         ("fehlt", |b| {
             b.as_object_mut().unwrap().remove("usage");
         }),
@@ -1010,7 +1030,8 @@ async fn each_structured_mode_sends_its_documented_format() {
 // Reparaturversuch, dann `Error: Invalid output`).
 #[tokio::test]
 async fn only_one_code_fence_is_removed() {
-    let cases: [(&str, fn(&str) -> String, bool); 9] = [
+    type Case = (&'static str, fn(&str) -> String, bool);
+    let cases: [Case; 9] = [
         ("Leerraum", |t| format!("\n  {t} \n"), true),
         ("```json", |t| format!("```json\n{t}\n```"), true),
         ("```", |t| format!(" ```\n{t}\n```\n"), true),

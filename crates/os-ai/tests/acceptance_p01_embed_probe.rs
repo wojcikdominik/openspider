@@ -247,18 +247,19 @@ async fn embedding_caches_are_separate_per_endpoint_and_address() {
     assert_eq!(b.count(), 1, "andere Adresse");
 }
 
+/// Endpunkt ohne Preis mit Obergrenze 2.
+fn unpriced(base: &str) -> CustomEndpoint {
+    let mut e = endpoint("gw", base);
+    e.models[0].billing = Some(CustomBilling::Unpriced);
+    e.unpriced_request_limit = 2;
+    e
+}
+
 // spec: AI-013
 // spec: AI-008
-// Obergrenze ohne Preis: 2 von 5 Einzelanfragen, dann `Budget exceeded`; Wiederholungen zählen mit, und das Protokoll des
-// Laufs nennt jeden gesendeten Request.
+// Obergrenze ohne Preis: 2 von 5 Einzelanfragen, dann `Budget exceeded`.
 #[tokio::test]
 async fn embeddings_respect_the_cap_without_a_price() {
-    let unpriced = |base: &str| {
-        let mut e = endpoint("gw", base);
-        e.models[0].billing = Some(CustomBilling::Unpriced);
-        e.unpriced_request_limit = 2;
-        e
-    };
     let server = Server::ok().await;
     let run = embed(
         &adapter_of(&unpriced(&server.base())),
@@ -279,7 +280,13 @@ async fn embeddings_respect_the_cap_without_a_price() {
         ]
     );
     assert_eq!(run.requests.len(), 2);
+}
 
+// spec: AI-013
+// spec: AI-014
+// Wiederholungen zählen mit, und die Protokolleinträge des Laufs nennen jeden gesendeten Request.
+#[tokio::test]
+async fn embedding_retries_at_the_cap_are_logged() {
     let server = Server::start(|_, _| error(500, "server_error", "kaputt")).await;
     let run = embed(
         &adapter_of(&unpriced(&server.base())),
