@@ -12,7 +12,6 @@ authors.workspace = true
 linfa.workspace = true
 linfa-clustering.workspace = true
 bhtsne.workspace = true
-space.workspace = true
 rayon.workspace = true
 hdbscan.workspace = true
 ndarray.workspace = true
