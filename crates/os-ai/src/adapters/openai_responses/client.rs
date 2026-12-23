@@ -199,6 +199,10 @@ impl OpenAiHttp {
     pub(crate) fn redact(&self, text: &str) -> String {
         crate::keys::redact_key(text, self.config.api_key.expose())
     }
+    /// Inhalt einer Antwort ohne den Schlüssel ([`crate::keys::redact_content`]).
+    pub(crate) fn redact_content(&self, text: &str) -> String {
+        crate::keys::redact_content(text, self.config.api_key.expose())
+    }
     /// KEY-N3: Modell-IDs ohne Einträge, deren ID den Schlüssel des Kontos enthält ([`crate::adapters::shared::screen_models`]).
     pub(crate) fn screen_model_ids<'a>(&self, ids: Vec<&'a str>) -> Vec<&'a str> {
         crate::adapters::shared::screen_models(

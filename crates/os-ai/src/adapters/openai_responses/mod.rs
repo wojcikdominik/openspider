@@ -259,10 +259,11 @@ pub fn parse_responses(reply: &HttpReply) -> ResponsesReply {
 }
 
 /// K4-102 (KEY-N2): Begleittexte einer 2xx-Antwort ohne Schlüssel – Refusal-Text, Abbruchgrund, Lesefehler und die
-/// Request-ID (auch die Ersatz-`id` aus dem Körper). Der Antworttext des Modells (`Text`) bleibt unverändert.
+/// Request-ID (auch die Ersatz-`id` aus dem Körper). Im Antworttext (`Text`) werden ganze Vorkommen ersetzt,
+/// bevor die Schemaprüfung ihn in ihrer Meldung zitiert.
 fn redact_responses(mut reply: ResponsesReply, http: &OpenAiHttp) -> ResponsesReply {
     reply.output = match reply.output {
-        ResponsesOutput::Text(text) => ResponsesOutput::Text(text),
+        ResponsesOutput::Text(t) => ResponsesOutput::Text(http.redact_content(&t)),
         ResponsesOutput::Refusal(t) => ResponsesOutput::Refusal(http.redact(&t)),
         ResponsesOutput::Incomplete(t) => ResponsesOutput::Incomplete(http.redact(&t)),
         ResponsesOutput::OutputLimit(t) => ResponsesOutput::OutputLimit(http.redact(&t)),

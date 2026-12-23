@@ -413,18 +413,22 @@ pub(crate) fn redact_failure(mut failure: AttemptFailure, key: &str) -> AttemptF
 }
 
 /// K4-102: Antwort eines Versuchs ohne Schlüssel in den Begleittexten (Refusal-Grund, Stoppgrund, Request-ID,
-/// Parse-Fehler). Der Antworttext des Modells selbst bleibt unverändert (Bericht, verwandte Lecks).
+/// Parse-Fehler) und – ganze Vorkommen – im Antworttext selbst, bevor er geprüft, gespeichert oder angezeigt wird
+/// (AI-009).
 pub(crate) fn redact_reply(mut reply: AdapterReply, key: &str) -> AdapterReply {
     let r = |text: Option<String>| text.map(|t| crate::keys::redact_key(&t, key));
     reply.refusal_reason = r(reply.refusal_reason);
     reply.stop_reason = r(reply.stop_reason);
     reply.provider_request_id = r(reply.provider_request_id);
     reply.output_limit = r(reply.output_limit);
-    if let RawAnswer::Unparsable { detail } = reply.raw {
-        reply.raw = RawAnswer::Unparsable {
+    reply.raw = match reply.raw {
+        RawAnswer::Unparsable { detail } => RawAnswer::Unparsable {
             detail: crate::keys::redact_key(&detail, key),
-        };
-    }
+        },
+        RawAnswer::Json(value) => RawAnswer::Json(crate::keys::redact_json(value, key)),
+        RawAnswer::Text(text) => RawAnswer::Text(crate::keys::redact_content(&text, key)),
+        RawAnswer::Refusal => RawAnswer::Refusal,
+    };
     reply
 }
 
@@ -589,6 +593,43 @@ pub(crate) fn raw_from_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // spec: AI-009
+    // Anthropic und OpenRouter: Die Meldung der Schemaprüfung zitiert die Antwort; der Schlüssel darin ist geschwärzt.
+    #[test]
+    fn an_echoed_key_is_masked_before_the_schema_check_quotes_the_answer() {
+        const KEY: &str = "sk-TEST-invented-Zq8Lm4Wx3Vb7";
+        let schema = crate::schema::ResponseSchema::new(serde_json::json!({
+            "type": "object", "properties": {"ok": {"type": "boolean"}},
+            "required": ["ok"], "additionalProperties": false
+        }))
+        .unwrap();
+        let reply = |raw| AdapterReply {
+            raw,
+            usage: Usage::default(),
+            refusal_reason: None,
+            stop_reason: None,
+            provider_request_id: None,
+            http_status: 200,
+            duration_ms: 0,
+            structured: true,
+            output_limit: None,
+            reported_cost: None,
+        };
+        for body in [
+            serde_json::json!({"ok": KEY}),
+            serde_json::json!({ KEY: [KEY] }),
+        ] {
+            let RawAnswer::Json(value) = redact_reply(reply(RawAnswer::Json(body)), KEY).raw else {
+                panic!("JSON bleibt JSON");
+            };
+            let message = schema.validate(&value).unwrap_err().join("; ");
+            assert!(message.contains("••••••••"), "zitiert die Antwort");
+            assert!(!message.contains(KEY));
+        }
+        let text = redact_reply(reply(RawAnswer::Text(format!("a {KEY} b"))), KEY).raw;
+        assert_eq!(text, RawAnswer::Text("a ••••••••3Vb7 b".into()));
+    }
 
     #[test]
     fn base64_matches_rfc_4648_vectors() {
