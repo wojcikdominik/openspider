@@ -137,6 +137,9 @@ pub mod update_network;
 #[path = "../update_stubs.rs"]
 pub mod update_stubs;
 
+#[path = "../viz_cluster.rs"]
+pub mod viz_cluster;
+
 #[path = "../whatsnew.rs"]
 pub mod whatsnew;
 

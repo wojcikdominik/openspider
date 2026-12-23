@@ -9,6 +9,7 @@ import { parseThreshold } from "../../ai/semantic/EmbeddingsSettings";
 import { SemanticGuide } from "../../ai/semantic/SemanticGuide";
 import { SetSelect } from "../../ai/semantic/SetSelect";
 import { errorText, useSemanticStatus } from "../../ai/semantic/state";
+import { openExport } from "../../export/model";
 import { saveFile } from "../../detail/rendered/common";
 import { navigateToTable } from "../site-structure/navigate";
 import "../../ai/semantic/semantic.css";
@@ -87,6 +88,7 @@ export function SemanticSearch() {
     {error && <p className="os-error" role="alert">{error}</p>}
     {/* OUT-025: ohne Abfrage nichts zu exportieren. */}
     <Button variant="tool" isDisabled={!visible} onPress={() => { if (visible) saveFile("semantic_search.csv", searchCsv(visible), "text/csv;charset=utf-8"); }}>{t("sidebar-export")}</Button>
+    <Button variant="tool" isDisabled={!visible} onPress={() => openExport({ kind: "sidebar", which: "semanticSearch", format: "xlsx" })}>{t("semantic-export-xlsx")}</Button>
     {visible && <>
       <p role="status" className="os-hint">{t("semantic-results", { shown: visible.result.hits.length, total: visible.result.total })}</p>
       {visible.result.hits.length > 0 && <table className="os-fach-table" aria-label={t("sidebar-tab-semanticSearch")}>

@@ -77,6 +77,7 @@ impl Site {
                     .map(|id| (*id, texts.get(id).cloned().flatten()))
                     .collect())
             }),
+            pages: None,
             confirmation: JobConfirmation::Unconfirmed,
             selection,
         }

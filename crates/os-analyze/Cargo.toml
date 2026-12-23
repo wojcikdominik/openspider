@@ -83,6 +83,7 @@ test = [
   { name = "pending_w1_k16", test = false },
   { name = "prepared_entries", test = false },
   { name = "search_rules", test = false },
+  { name = "semantic_cluster", test = false },
   { name = "semantic_core", test = false },
   { name = "semantic_scale", test = false },
   { name = "semantic_step", test = false },
@@ -149,14 +150,8 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
-# M4 semantic algorithms (K4-09); implementations belong to E01/E02.
-linfa.workspace = true
-linfa-clustering.workspace = true
-bhtsne.workspace = true
+# M4-E02: Cluster-Diagramm (INTEG-186)
 rayon.workspace = true
-hdbscan.workspace = true
-ndarray.workspace = true
-rand.workspace = true
 fancy-regex.workspace = true
 
 os-model.workspace = true

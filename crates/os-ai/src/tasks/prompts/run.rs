@@ -17,7 +17,7 @@ use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLedger, BudgetScope, MicroUsd, Reservation, AREA_AI};
 use os_model::CrawlConfig;
 use os_store::ai::cache::{self, CacheRow, Connection, STATUS_REFUSAL, STATUS_SUCCESS};
-use os_store::ai::embeddings::EmbeddingSource;
+use os_store::ai::embeddings::{self as vectors, EmbeddingSource};
 use os_store::ai::prompt_results::{self as store, PromptCommit, PromptResult};
 use os_store::ai::{answers, requests};
 use os_store::{CrawlFile, OpenMode, StoreError};
@@ -41,6 +41,7 @@ use crate::cost::{
     OutcomeDetails, PriceBasis, PriceSource, Rates,
 };
 use crate::decisions::exec::{Confirmation, ControlState, RunControl, RunEnd, Selection};
+use crate::embeddings::run::InputContext;
 use crate::embeddings::{
     embed_texts_gated, gemini::GeminiEmbeddings, openai::OpenAiEmbeddings,
     openai::OpenRouterEmbeddings, EmbeddingProvider, EmbeddingSettings, NoEmbeddingCache,
@@ -158,6 +159,8 @@ struct Planned {
     fields: FieldSet,
     model: Result<PromptModel, AiStatus>,
     price: Option<Price>,
+    /// Was bei Embeddings außer dem Text in den Vektor eingeht (INTEG-180).
+    context: InputContext,
 }
 
 impl Planned {
@@ -170,6 +173,7 @@ impl Planned {
             fields: input::fields(def),
             model: model_of(env, def),
             price: Price::of(env, adapters, def, category),
+            context: InputContext::of(adapters, &def.provider, &def.model),
             def: def.clone(),
         })
     }
@@ -628,13 +632,13 @@ impl<'a> Session<'a> {
                 };
                 if p.category == PromptCategory::Embeddings {
                     let text = input.text();
-                    let hash = text_hash(&text);
+                    let hash = p.context.hash_of(&text);
                     let known = self.known_vector(conn, i, &hash)?.is_some();
                     if known || !seen[i].insert(hash) {
                         out[i].requests.push(free());
                     } else {
                         texts.entry(i).or_default().push(PlannedEntry {
-                            question_chars: char_count(&text),
+                            question_chars: char_count(&p.context.wrap(&text)),
                             ..PlannedEntry::default()
                         });
                     }
@@ -960,7 +964,7 @@ impl<'a> Session<'a> {
             dimensions: p.def.dimensions(),
             ..EmbeddingSettings::new(&p.def.model)
         };
-        let sent: Vec<String> = texts.iter().map(|t| t.text.clone()).collect();
+        let sent: Vec<String> = texts.iter().map(|t| p.context.wrap(&t.text)).collect();
         let answer = embed_texts_gated(
             provider.provider(),
             &self.tools.limiter,
@@ -1040,6 +1044,10 @@ impl<'a> Session<'a> {
             for (id, hash, _) in &rows {
                 known.entry(hash.clone()).or_insert((*id, dimensions));
             }
+            let inputs = rows
+                .iter()
+                .map(|(id, hash, _)| (*id, vectors::text_hash(hash).to_string()));
+            commit.inputs = Some((p.def.id.clone(), inputs.collect()));
             commit.vectors = Some((p.source(dimensions), rows));
         }
         if let Err(e) = store::commit(run.conn, &commit) {
@@ -1098,6 +1106,10 @@ impl<'a> Session<'a> {
             &PromptCommit {
                 requests: vec![(row, requests::RequestDetails::default())],
                 vectors,
+                inputs: Some((
+                    p.def.id.clone(),
+                    vec![(url_id, vectors::text_hash(hash).to_string())],
+                )),
                 results: vec![p.result(
                     url_id,
                     &AiStatus::SuccessCached,
@@ -1153,7 +1165,7 @@ impl<'a> Session<'a> {
                 continue;
             }
             let text = input.text();
-            let hash = text_hash(&text);
+            let hash = p.context.hash_of(&text);
             if let Some(known) = self.known_vector(run.conn, i, &hash)? {
                 self.reuse(run, p, id, (&hash, input.redactions), known)?;
                 continue;
@@ -1274,6 +1286,11 @@ impl<'a> Session<'a> {
             }
         }
         self.set_all(run.conn, &work, &AiStatus::Pending)?;
+        for p in &self.prompts {
+            if p.category == PromptCategory::Embeddings {
+                vectors::set_suffix(run.conn, &p.source(0).label(), p.context.suffix())?;
+            }
+        }
         for a in &self.tools.adapters.custom {
             // Ein Lesefehler der Zählung darf die Obergrenze ohne Preis nicht aufheben (AI-013).
             a.resume_unpriced(
@@ -1342,10 +1359,6 @@ impl Planned {
             dimensions,
         }
     }
-}
-
-fn text_hash(text: &str) -> String {
-    input_hash(&[Input::Text { text: text.into() }])
 }
 
 /// Datei, Budget und Steuerung eines Laufs.
@@ -1507,6 +1520,11 @@ async fn run_owned(
         outcome.run_id = Some(run_id);
         outcome.requests = run.requests.get();
         outcome.commit_errors = run.errors.take();
+        // Neue Vektoren der Embedding-Quelle machen die gespeicherte Analyse alt (INTEG-180).
+        let source = job.config.embeddings.prompt_id();
+        if job.config.embeddings.enabled && session.prompts.iter().any(|p| p.def.id == source) {
+            vectors::mark_analysis_stale(conn)?;
+        }
     }
     for p in &session.prompts {
         outcome.statuses.insert(

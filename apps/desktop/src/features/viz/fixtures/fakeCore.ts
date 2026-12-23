@@ -2,6 +2,7 @@
 // Antworten mit der Semantik des Kerns (Budget, Teilbaum öffnen, Fehler), Ereignisse an Fenster.
 import type { CmdError } from "../../../ipc/gen/CmdError";
 import type { GraphDto } from "../../../ipc/gen/GraphDto";
+import type { OpStatus } from "../../../ipc/gen/OpStatus";
 import type { UiEvent } from "../../../ipc/gen/UiEvent";
 import type { VizExportArgs } from "../../../ipc/gen/VizExportArgs";
 import type { VizGraphArgs } from "../../../ipc/gen/VizGraphArgs";
@@ -10,6 +11,8 @@ import type { VizWordsArgs } from "../../../ipc/gen/VizWordsArgs";
 import type { WordFreq } from "../../../ipc/gen/WordFreq";
 import type { Transport } from "../../../ipc/transport/types";
 import { windowLabelFor } from "../labels";
+import type { ClusterInfo, ClusterOptions, ClusterResult, LinkMode } from "../cluster/model";
+import { clusterInfo, clusterLinks, clusterResult } from "./cluster";
 import { fxUiBasic, fxUiBodyWords, fxUiDirs, fxUiWords, selectGraph, selectLinks, type SynthTree } from "./synthetic";
 
 export interface FakeCall {
@@ -40,6 +43,12 @@ export class FakeVizCore {
   delayMs = 0;
   /** Body-Wortwolke (UI-100): Begriffe der Zielseite; `false` = kein HTML gespeichert. */
   bodyWords: (() => WordFreq[]) | false = fxUiBodyWords;
+
+  /** Cluster-Diagramm (UI-101): Zahl der Punkte, Angaben der Datei, Laufzeit einer Rechnung (`null` = endet nur durch Abbruch). */
+  clusterPoints = 200;
+  clusterInfo: () => ClusterInfo = () => clusterInfo(this.clusterPoints);
+  clusterMs: number | null = 5;
+  private readonly clusters = new Map<string, ClusterResult>();
 
   constructor(
     public crawl: () => SynthTree = fxUiBasic,
@@ -83,6 +92,20 @@ export class FakeVizCore {
         return this.exportCsv(args as VizExportArgs);
       case "viz.focusInMain":
         return null;
+      case "viz.clusterInfo":
+        return this.clusterInfo();
+      case "viz.cluster":
+        return this.cluster(args as { snapshotId: string; options: ClusterOptions });
+      case "viz.clusterResult":
+        return this.clusters.get((args as { snapshotId: string }).snapshotId) ?? null;
+      case "viz.clusterLinks": {
+        const a = args as { snapshotId: string; urlId: number; mode: LinkMode };
+        return clusterLinks(this.clusters.get(a.snapshotId)!, a.urlId, a.mode);
+      }
+      case "viz.clusterCsv": {
+        const r = this.clusters.get((args as { snapshotId: string }).snapshotId)!;
+        return ["# Method=UMAP", "Address,x,y,Cluster", ...r.addresses.map((a, i) => `${a},${r.x[i]},${r.y[i]},${r.cluster[i]}`), ""].join("\r\n");
+      }
       case "settings.get":
       case "uistate.load":
         throw err("Unsupported", "err-unsupported");
@@ -156,15 +179,26 @@ export class FakeVizCore {
     if (!s?.last || a.nodes.length !== s.last.nodes.length || a.edges.length !== s.last.edges.length) throw err("InvalidInput", "err-invalid-input", "nodes");
     this.lastExport = a;
     const opId = `op-${++this.op}`;
-    // Operationen stehen wie im Kern im Tick jedes Fensters.
-    setTimeout(() => {
-      for (const window of this.subs.keys())
-        this.emit(window, {
-          kind: "tick",
-          tick: { seq: this.op, at: "2026-10-19T00:00:00Z", views: [], countsVersion: 0, issuesVersion: 0, sidebarVersion: 0, notices: [], ops: [{ opId, labelKey: "op-viz-export", done: 1, total: 1, state: "done", result: { path: a.dir, bytes: 1 } }] },
-        });
-    }, 5);
+    setTimeout(() => this.tick({ opId, labelKey: "op-viz-export", done: 1, total: 1, state: "done", result: { path: a.dir, bytes: 1 } }), 5);
     return { opId, labelKey: "op-viz-export", cancellable: true };
+  }
+
+  /** Operationen stehen wie im Kern im Tick jedes Fensters. */
+  private tick(status: OpStatus): void {
+    for (const window of this.subs.keys())
+      this.emit(window, { kind: "tick", tick: { seq: this.op, at: "2026-10-19T00:00:00Z", views: [], countsVersion: 0, issuesVersion: 0, sidebarVersion: 0, notices: [], ops: [status] } });
+  }
+
+  private cluster(a: { snapshotId: string; options: ClusterOptions }): { opId: string; labelKey: string; cancellable: boolean } {
+    const labelKey = "op-viz-cluster";
+    const opId = `op-${++this.op}`;
+    setTimeout(() => this.tick({ opId, labelKey, done: 40, total: 100, state: "running" }), 1);
+    if (this.clusterMs !== null)
+      setTimeout(() => {
+        this.clusters.set(a.snapshotId, clusterResult(this.clusterPoints, a.options));
+        this.tick({ opId, labelKey, done: 100, total: 100, state: "done", result: {} });
+      }, this.clusterMs);
+    return { opId, labelKey, cancellable: true };
   }
 
   transport(window = "main"): Transport {

@@ -202,6 +202,8 @@ pub enum PanelKind {
     Api,
     /// Rechtschreib- und Grammatikbefunde.
     SpellingGrammar,
+    /// Trefferliste der semantischen Suche (UI-072, OUT-025).
+    SemanticSearch,
 }
 
 /// Argument von `export.issues` und `export.sidebar`.

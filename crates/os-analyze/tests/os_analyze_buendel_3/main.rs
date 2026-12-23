@@ -53,6 +53,9 @@ pub mod pending_w1_d07;
 #[path = "../semantic_step.rs"]
 pub mod semantic_step;
 
+#[path = "../semantic_cluster.rs"]
+pub mod semantic_cluster;
+
 #[path = "../semantic_stored.rs"]
 pub mod semantic_stored;
 

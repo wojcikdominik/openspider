@@ -1,7 +1,9 @@
 //! Anbieterlauf für die Seitenvektoren einer Crawl-Datei (04 INTEG-180, INTEG-188; 08 AI-008, AI-012, AI-013, AI-018, AI-020).
 //!
 //! Quelle ist der mitgelieferte Prompt [`PAGE_EMBEDDING_PROMPT`]: Seitentext des Inhaltsbereichs, geschwärzt (AI-024), danach auf
-//! 5.000 Codepoints gekürzt. Anbieter und Modell kommen aus der Modellwahl der Aufgabe `embedding` (AI-011).
+//! 5.000 Codepoints gekürzt. Anbieter und Modell kommen aus der Modellwahl der Aufgabe `embedding` (AI-011). Ist unter
+//! `embeddings.source_prompt` ein eigener Prompt der Kategorie Embeddings gewählt, kommen Eingabe, Begrenzung, Anbieter, Modell und
+//! Dimension von ihm ([`Source`]); alles Übrige ist gleich.
 //!
 //! * **Wer eine Anfrage braucht:** Seiten der Vergleichsmenge (INTEG-184) ohne Vektor zum heutigen Text. Gleicher Text-Hash heißt
 //!   keine Anfrage, auch nach einem Modellwechsel und zurück, weil jeder Satz stehen bleibt. Gleiche Texte mehrerer Seiten gehen
@@ -16,6 +18,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 
 use os_model::ai::hook::PageTextReader;
+use os_model::ai::prompts::{
+    embedding_prompt, PromptDef, PromptIssue, PromptNeeds, PromptPageReader,
+};
 use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLedger, BudgetScope, MicroUsd, Reservation, AREA_AI};
 use os_model::config::{
@@ -25,6 +30,7 @@ use os_model::CrawlConfig;
 use os_store::ai::embeddings::{
     self as store, Connection, EmbeddingSource, NewEmbedding, SentText,
 };
+use os_store::ai::prompt_results::{self, version_of, PromptCommit, PromptResult};
 use os_store::ai::{answers, requests};
 use os_store::{CrawlFile, OpenMode, StoreError};
 
@@ -53,6 +59,7 @@ use crate::run::env::{AdapterSet, RunEnv};
 use crate::run::job::{self, JobConfirmation, JobError, RunNotice};
 use crate::run_owner::RunOwner;
 use crate::tasks::prompts::run::{Embedder, Embedders};
+use crate::tasks::prompts::{input, model_of};
 
 /// Texte je Lesevorgang beim Vorbereiten.
 const READ_CHUNK: usize = 256;
@@ -84,12 +91,23 @@ impl InputContext {
             suffix: store::input_suffix(prefix, origin),
         }
     }
-    fn of(adapters: &AdapterSet, provider: &str, model: &str) -> Self {
+    pub(crate) fn of(adapters: &AdapterSet, provider: &str, model: &str) -> Self {
         Self::new(provider, model, origin_of(adapters, provider).as_deref())
     }
     /// Gehören die Vektoren des Satzes `source` zu diesen Angaben? Nein nach einer Adressänderung des Endpunkts.
     pub fn matches(&self, conn: &Connection, source: &EmbeddingSource) -> Result<bool, StoreError> {
         Ok(store::stored_suffix(conn, &source.label())? == self.suffix)
+    }
+    /// Hash neben dem Vektor eines Texts, den ein Prompt-Lauf sendet; derselbe wie im Embedding-Lauf.
+    pub(crate) fn hash_of(&self, text: &str) -> String {
+        let input = Input::Text { text: text.into() };
+        format!("{}{}", input_hash(&[input]), self.suffix)
+    }
+    pub(crate) fn wrap(&self, text: &str) -> String {
+        format!("{}{text}", self.prefix)
+    }
+    pub(crate) fn suffix(&self) -> &str {
+        &self.suffix
     }
     fn hash(&self, text: &PreparedText) -> String {
         format!("{}{}", text.hash, self.suffix)
@@ -133,12 +151,112 @@ pub fn prepare_text(page_text: &str, redactor: &Redactor) -> Option<PreparedText
     })
 }
 
+/// Embedding-Quelle (INTEG-180): der mitgelieferte Prompt oder ein eigener.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Source {
+    pub prompt_id: String,
+    pub prompt_version: String,
+    /// `None` = mitgelieferter Prompt.
+    own: Option<PromptDef>,
+}
+
+/// Aufbereitete Texte je Seite oder der Status, mit dem für sie nichts gesendet wird.
+type PageTexts = Vec<(i64, Result<PreparedText, AiStatus>)>;
+
+impl Source {
+    /// Quelle mit dieser Kennung. Ein Prompt mit Fehlern wird nie durch den mitgelieferten ersetzt.
+    pub fn find(config: &CrawlConfig, prompt_id: &str) -> Result<Self, EmbeddingJobError> {
+        if prompt_id == PAGE_EMBEDDING_PROMPT {
+            return Ok(Self {
+                prompt_id: prompt_id.into(),
+                prompt_version: PAGE_EMBEDDING_VERSION.into(),
+                own: None,
+            });
+        }
+        let unknown = || EmbeddingJobError::UnknownPrompt(prompt_id.to_string());
+        let entry = embedding_prompt(config, prompt_id).ok_or_else(unknown)?;
+        if let Some(issue) = entry.issues.iter().find(|i| i.blocks()) {
+            return Err(EmbeddingJobError::UnusablePrompt {
+                name: entry.display_name,
+                issue: issue.clone(),
+            });
+        }
+        let def = entry.def.ok_or_else(unknown)?;
+        Ok(Self {
+            prompt_id: prompt_id.into(),
+            prompt_version: version_of(&def),
+            own: Some(def),
+        })
+    }
+
+    /// Gesendete Felder (Einwilligung, AI-018).
+    pub fn fields(&self) -> FieldSet {
+        self.own.as_ref().map_or_else(sent_fields, input::fields)
+    }
+
+    /// Modell der Quelle oder der Status, den alle Einträge ohne Modell erhalten.
+    fn model(&self, env: &RunEnv) -> Result<Model, AiStatus> {
+        match &self.own {
+            None => plan(env).map(|p| p.model),
+            Some(def) => model_of(env, def).map(|m| m.model),
+        }
+    }
+
+    fn settings(&self, model: &str) -> EmbeddingSettings {
+        EmbeddingSettings {
+            dimensions: self.own.as_ref().and_then(PromptDef::dimensions),
+            ..EmbeddingSettings::new(model)
+        }
+    }
+
+    /// Liest und bereitet die Texte der Seiten auf, wie sie gesendet würden.
+    pub fn texts(
+        &self,
+        job: &EmbeddingJob,
+        redactor: &Redactor,
+        ids: &[i64],
+    ) -> Result<PageTexts, String> {
+        let Some(def) = &self.own else {
+            let texts = (job.texts)(&job.crawl_path, &job.config, ids)?;
+            let prepare = |text: Option<String>| {
+                let text = text.ok_or(AiStatus::SkippedInputUnavailable)?;
+                prepare_text(&text, redactor).ok_or(AiStatus::SkippedEmptyInput)
+            };
+            return Ok(texts.into_iter().map(|(id, t)| (id, prepare(t))).collect());
+        };
+        let reader = job.pages.as_ref().ok_or("Leser für eigene Prompts fehlt")?;
+        let mut needs = PromptNeeds::default();
+        def.needs(&mut needs);
+        let mut pages: HashMap<i64, _> = reader(&job.crawl_path, &job.config, &needs, ids)?
+            .into_iter()
+            .map(|p| (p.url_id, p))
+            .collect();
+        let mut prepare = |id: &i64| {
+            let page = pages.remove(id).ok_or(AiStatus::SkippedInputUnavailable)?;
+            let composed = input::compose(def, &page, redactor)?;
+            let text = composed.text();
+            Ok(PreparedText {
+                hash: input_hash(&[Input::Text { text: text.clone() }]),
+                sent: SentText {
+                    chars: crate::cost::tokens::char_count(&text),
+                    truncated: composed.truncated,
+                },
+                text,
+                redactions: composed.redactions,
+            })
+        };
+        Ok(ids.iter().map(|id| (*id, prepare(id))).collect())
+    }
+}
+
 /// Auftrag eines Laufs.
 #[derive(Clone)]
 pub struct EmbeddingJob {
     pub crawl_path: PathBuf,
     pub config: CrawlConfig,
     pub texts: PageTextReader,
+    /// Leser für eigene Prompts; ohne ihn läuft nur der mitgelieferte.
+    pub pages: Option<PromptPageReader>,
     pub confirmation: JobConfirmation,
     /// `Open`: Seiten ohne aktuellen Vektor, deren letzte Anfrage nicht gescheitert ist. `Failed`: nur die gescheiterten.
     /// `BudgetExceeded`: nur die am Budget gescheiterten. `All`: beides. Seiten mit aktuellem Vektor sendet keine Auswahl.
@@ -152,6 +270,11 @@ pub enum EmbeddingJobError {
     Disabled,
     /// Der eingestellte Prompt existiert nicht; kein stiller Wechsel auf den mitgelieferten.
     UnknownPrompt(String),
+    /// Der eingestellte eigene Prompt kann so nicht laufen.
+    UnusablePrompt {
+        name: String,
+        issue: PromptIssue,
+    },
     /// Die Crawl-Datei enthält nach diesen Einstellungen keine Seitentexte ([`CrawlConfig::missing_embedding_text`]).
     MissingText(&'static str),
     /// Ungültige Regel (INTEG-184).
@@ -167,6 +290,7 @@ impl std::fmt::Display for EmbeddingJobError {
         match self {
             Self::Disabled => f.write_str("embeddings.enabled ist aus"),
             Self::UnknownPrompt(id) => write!(f, "Embedding-Prompt nicht gefunden: {id}"),
+            Self::UnusablePrompt { name, issue } => write!(f, "{name}: {}", issue.message_de()),
             Self::MissingText(keys) => write!(f, "Embeddings benötigt: {keys}"),
             Self::InvalidRule { key, message } => write!(f, "{key}: {message}"),
             Self::Job(e) => e.fmt(f),
@@ -202,11 +326,9 @@ pub fn check(config: &CrawlConfig) -> Result<EmbeddingScope, EmbeddingJobError> 
     if !config.embeddings.enabled {
         return Err(EmbeddingJobError::Disabled);
     }
-    let prompt = config.embeddings.prompt_id();
-    if prompt != PAGE_EMBEDDING_PROMPT {
-        return Err(EmbeddingJobError::UnknownPrompt(prompt.to_string()));
-    }
-    if let Some(keys) = config.missing_embedding_text() {
+    let source = Source::find(config, config.embeddings.prompt_id())?;
+    // Ein eigener Prompt nennt fehlende Eingaben je Seite; er braucht nicht unbedingt einen Seitentext.
+    if let (None, Some(keys)) = (&source.own, config.missing_embedding_text()) {
         return Err(EmbeddingJobError::MissingText(keys));
     }
     EmbeddingScope::compile(&config.embeddings)
@@ -230,8 +352,8 @@ pub fn plan(env: &RunEnv) -> Result<TaskPlan, AiStatus> {
 }
 
 /// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu.
-fn consent_key(adapters: &AdapterSet, provider: &str) -> ConsentKey {
-    ConsentKey::new(provider, TASK, sent_fields()).with_origin(origin_of(adapters, provider))
+fn consent_key(adapters: &AdapterSet, provider: &str, fields: FieldSet) -> ConsentKey {
+    ConsentKey::new(provider, TASK, fields).with_origin(origin_of(adapters, provider))
 }
 
 /// Adresse eines eigenen Endpunkts; `None` bei festen Anbietern.
@@ -314,14 +436,15 @@ struct Work {
 /// Der Satz dieses Modells in der Datei; bei mehreren Dimensionen der größte.
 fn stored_source(
     conn: &Connection,
+    origin: &Source,
     provider: &str,
     model: &str,
 ) -> Result<Option<EmbeddingSource>, StoreError> {
     Ok(store::sets(conn)?
         .into_iter()
         .filter(|s| {
-            s.source.prompt_id == PAGE_EMBEDDING_PROMPT
-                && s.source.prompt_version == PAGE_EMBEDDING_VERSION
+            s.source.prompt_id == origin.prompt_id
+                && s.source.prompt_version == origin.prompt_version
                 && s.source.provider == provider
                 && s.source.model == model
         })
@@ -333,6 +456,7 @@ fn collect(
     conn: &Connection,
     job: &EmbeddingJob,
     scope: &EmbeddingScope,
+    origin: &Source,
     model: Option<(&str, &str)>,
     adapters: &AdapterSet,
     redactor: &Redactor,
@@ -340,13 +464,8 @@ fn collect(
     let (provider, model) = model.unwrap_or_default();
     let context = InputContext::of(adapters, provider, model);
     let mut work = Work {
-        set: store::set_label(
-            PAGE_EMBEDDING_PROMPT,
-            PAGE_EMBEDDING_VERSION,
-            provider,
-            model,
-        ),
-        source: stored_source(conn, provider, model)?,
+        set: store::set_label(&origin.prompt_id, &origin.prompt_version, provider, model),
+        source: stored_source(conn, origin, provider, model)?,
         context,
         ..Work::default()
     };
@@ -373,19 +492,17 @@ fn collect(
     let mut groups: Vec<Group> = Vec::new();
     let mut by_hash: HashMap<String, usize> = HashMap::new();
     for ids in in_scope.chunks(READ_CHUNK) {
-        let texts = (job.texts)(&job.crawl_path, &job.config, ids)
+        let texts = origin
+            .texts(job, redactor, ids)
             .map_err(|e| EmbeddingJobError::Job(JobError::Store(e)))?;
         for (url_id, text) in texts {
-            let Some(text) = text else {
-                work.inputs.push((url_id, String::new()));
-                work.decided
-                    .push((url_id, AiStatus::SkippedInputUnavailable));
-                continue;
-            };
-            let Some(prepared) = prepare_text(&text, redactor) else {
-                work.inputs.push((url_id, String::new()));
-                work.decided.push((url_id, AiStatus::SkippedEmptyInput));
-                continue;
+            let prepared = match text {
+                Ok(prepared) => prepared,
+                Err(status) => {
+                    work.inputs.push((url_id, String::new()));
+                    work.decided.push((url_id, status));
+                    continue;
+                }
             };
             let hash = work.context.hash(&prepared);
             work.inputs.push((url_id, prepared.hash));
@@ -434,7 +551,7 @@ fn collect(
 fn estimate_work(
     file: &CrawlFile,
     env: &RunEnv,
-    plan: Option<&TaskPlan>,
+    model: Option<&Model>,
     price: Option<&Price>,
     work: &Work,
 ) -> Result<RequestTaskEstimate, StoreError> {
@@ -472,7 +589,7 @@ fn estimate_work(
         ..PlannedRequest::default()
     });
     let cached: BTreeSet<String> = [String::new()].into();
-    let (provider, model) = plan.map_or(("", ""), |p| (&*p.model.provider, &*p.model.id));
+    let (provider, model) = model.map_or(("", ""), |m| (&*m.provider, &*m.id));
     Ok(estimate_requests(
         &RequestEstimateInput {
             task: TASK.into(),
@@ -513,19 +630,28 @@ pub fn estimate_embeddings(
 ) -> Result<RequestTaskEstimate, EmbeddingJobError> {
     let scope = check(&job.config)?;
     let file = open_for_estimate(env, &job.crawl_path).map_err(EmbeddingJobError::Job)?;
-    let plan = plan(env).ok();
+    let origin = Source::find(&job.config, job.config.embeddings.prompt_id())?;
+    let chosen = origin.model(env).ok();
     let adapters = env.providers.adapters();
     let embedders = Embedders::new(env, &adapters);
-    let model = plan.as_ref().map(|p| (&*p.model.provider, &*p.model.id));
-    let work = collect(file.conn(), job, &scope, model, &adapters, &env.redactor())?;
-    let price = plan.as_ref().and_then(|p| {
-        let embedder = embedders.get(&p.model.provider, &p.model.id)?;
-        Price::of(env, &adapters, embedder.provider(), &p.model)
+    let model = chosen.as_ref().map(|m| (&*m.provider, &*m.id));
+    let work = collect(
+        file.conn(),
+        job,
+        &scope,
+        &origin,
+        model,
+        &adapters,
+        &env.redactor(),
+    )?;
+    let price = chosen.as_ref().and_then(|m| {
+        let embedder = embedders.get(&m.provider, &m.id)?;
+        Price::of(env, &adapters, embedder.provider(), m)
     });
     Ok(estimate_work(
         &file,
         env,
-        plan.as_ref(),
+        chosen.as_ref(),
         price.as_ref(),
         &work,
     )?)
@@ -585,7 +711,8 @@ struct Runner<'a> {
     job: &'a EmbeddingJob,
     conn: &'a Connection,
     provider: &'a dyn EmbeddingProvider,
-    plan: &'a TaskPlan,
+    origin: &'a Source,
+    model: &'a Model,
     consent: ConsentKey,
     price: PriceBasis<'a>,
     limiter: &'a Limiter,
@@ -608,10 +735,10 @@ struct Runner<'a> {
 impl Runner<'_> {
     fn source(&self, dimensions: u32) -> EmbeddingSource {
         EmbeddingSource {
-            prompt_id: PAGE_EMBEDDING_PROMPT.into(),
-            prompt_version: PAGE_EMBEDDING_VERSION.into(),
-            provider: self.plan.model.provider.clone(),
-            model: self.plan.model.id.clone(),
+            prompt_id: self.origin.prompt_id.clone(),
+            prompt_version: self.origin.prompt_version.clone(),
+            provider: self.model.provider.clone(),
+            model: self.model.id.clone(),
             dimensions,
         }
     }
@@ -621,11 +748,11 @@ impl Runner<'_> {
             run_id: self.run_id,
             timestamp: self.env.clock.now().to_db(),
             task: TASK.into(),
-            provider: self.plan.model.provider.clone(),
-            model: self.plan.model.id.clone(),
+            provider: self.model.provider.clone(),
+            model: self.model.id.clone(),
             endpoint: super::ENDPOINT.into(),
             url_id,
-            definition_version: Some(PAGE_EMBEDDING_VERSION.into()),
+            definition_version: Some(self.origin.prompt_version.clone()),
             batch_id: None,
             redactions,
         }
@@ -655,12 +782,13 @@ impl Runner<'_> {
 
     async fn bundle(&self, bundle: &[Group]) -> Result<(), StoreError> {
         let ids: Vec<i64> = bundle.iter().map(|g| g.pages[0]).collect();
-        let mut texts: HashMap<i64, PreparedText> =
-            (self.job.texts)(&self.job.crawl_path, &self.job.config, &ids)
-                .map_err(StoreError::InvalidInput)?
-                .into_iter()
-                .filter_map(|(id, text)| Some((id, prepare_text(&text?, self.redactor)?)))
-                .collect();
+        let mut texts: HashMap<i64, PreparedText> = self
+            .origin
+            .texts(self.job, self.redactor, &ids)
+            .map_err(StoreError::InvalidInput)?
+            .into_iter()
+            .filter_map(|(id, text)| Some((id, text.ok()?)))
+            .collect();
         // Was sich seit dem Vorbereiten geändert hat, bleibt offen: Voranschlag und Einwilligung galten dem alten Text.
         let ready: Vec<(&Group, PreparedText)> = bundle
             .iter()
@@ -682,7 +810,7 @@ impl Runner<'_> {
             open: RefCell::new(None),
             sent: RefCell::new(Vec::new()),
         };
-        let settings = EmbeddingSettings::new(&self.plan.model.id);
+        let settings = self.origin.settings(&self.model.id);
         let sent: Vec<String> = ready.iter().map(|(_, t)| self.context.text(t)).collect();
         let run = embed_texts_gated(
             self.provider,
@@ -772,6 +900,7 @@ impl Runner<'_> {
             }
         }
         store::set_statuses(&tx, self.set, &statuses)?;
+        self.record(&tx, &statuses, dimensions)?;
         tx.commit()?;
         self.dimensions.set(dimensions);
         self.requests
@@ -790,6 +919,34 @@ impl Runner<'_> {
             self.halt.borrow_mut().get_or_insert_with(|| status.clone());
         }
         Ok(())
+    }
+
+    /// Bei einem eigenen Prompt erscheinen die Ergebnisse auch in seiner Spalte im Tab „AI“ (INTEG-174).
+    fn record(
+        &self,
+        conn: &Connection,
+        statuses: &[(i64, String)],
+        dimensions: Option<u32>,
+    ) -> Result<(), StoreError> {
+        if self.origin.own.is_none() {
+            return Ok(());
+        }
+        let result = |(url_id, status): &(i64, String)| PromptResult {
+            url_id: *url_id,
+            prompt_id: self.origin.prompt_id.clone(),
+            prompt_version: self.origin.prompt_version.clone(),
+            result: dimensions
+                .filter(|_| status.starts_with("Success"))
+                .map(|n| serde_json::json!({ "dimensions": n })),
+            status: status.clone(),
+            model: Some(self.model.id.clone()),
+            request_id: None,
+        };
+        let commit = PromptCommit {
+            results: statuses.iter().map(result).collect(),
+            ..PromptCommit::default()
+        };
+        prompt_results::commit(conn, &commit)
     }
 
     /// Protokollzeile eines Eintrags ohne Request.
@@ -830,6 +987,7 @@ impl Runner<'_> {
             }
         }
         store::set_statuses(&tx, self.set, &statuses)?;
+        self.record(&tx, &statuses, Some(source.dimensions))?;
         tx.commit()?;
         self.vectors.set(self.vectors.get() + statuses.len() as u64);
         Ok(())
@@ -883,22 +1041,20 @@ async fn run_owned(
     let lock = crate::run::queue::file_lock(&job.crawl_path);
     let _turn = lock.lock().await;
 
-    let planned = plan(env);
+    let origin = Source::find(&job.config, job.config.embeddings.prompt_id())?;
+    let planned = origin.model(env);
     let adapters = env.providers.adapters();
     let embedders = Embedders::new(env, &adapters);
     let redactor = env.redactor();
-    let model = planned
-        .as_ref()
-        .ok()
-        .map(|p| (&*p.model.provider, &*p.model.id));
-    let work = collect(conn, job, scope, model, &adapters, &redactor)?;
+    let model = planned.as_ref().ok().map(|m| (&*m.provider, &*m.id));
+    let work = collect(conn, job, scope, &origin, model, &adapters, &redactor)?;
     let embedder = model.and_then(|(provider, id)| embedders.get(provider, id));
     let provider = embedder.as_ref().map(Embedder::provider);
     let price = planned
         .as_ref()
         .ok()
         .zip(provider)
-        .and_then(|(plan, p)| Price::of(env, &adapters, p, &plan.model));
+        .and_then(|(model, p)| Price::of(env, &adapters, p, model));
     let estimate = estimate_work(&file, env, planned.as_ref().ok(), price.as_ref(), &work)?;
 
     let decided: Vec<(i64, String)> = work
@@ -907,7 +1063,7 @@ async fn run_owned(
         .map(|(id, s)| (*id, s.to_string()))
         .collect();
     store::set_statuses(conn, &work.set, &decided)?;
-    let texts_changed = store::set_current_inputs(conn, &work.inputs)?;
+    let texts_changed = store::set_inputs_of(conn, &origin.prompt_id, &work.inputs)?;
     if store::set_suffix(conn, &work.set, &work.context.suffix)? || texts_changed {
         store::mark_analysis_stale(conn)?;
     }
@@ -944,7 +1100,7 @@ async fn run_owned(
     if work.groups.is_empty() && work.reusable.is_empty() {
         return done(None, RunEnd::Completed, 0, 0, Vec::new(), Vec::new());
     }
-    let (Ok(plan), Some(provider), Some(price)) = (&planned, provider, &price) else {
+    let (Ok(model), Some(provider), Some(price)) = (&planned, provider, &price) else {
         unreachable!("oben behandelt");
     };
 
@@ -965,14 +1121,15 @@ async fn run_owned(
         };
     let limiter = std::sync::Arc::new(env.limiter());
     let _limiter = crate::run::controls().register_limiter(&job.crawl_path, limiter.clone());
-    let settings = EmbeddingSettings::new(&plan.model.id);
+    let settings = origin.settings(&model.id);
     let runner = Runner {
         env,
         job,
         conn,
         provider,
-        plan,
-        consent: consent_key(&adapters, &plan.model.provider),
+        origin: &origin,
+        model,
+        consent: consent_key(&adapters, &model.provider, origin.fields()),
         price: price.basis(),
         limiter: &limiter,
         redactor: &redactor,
@@ -998,7 +1155,7 @@ async fn run_owned(
             runner.reuse(source, &work.reusable)?;
         }
         store::set_statuses(conn, &work.set, &status_rows(open(), &AiStatus::Pending))?;
-        let workers = env.workers(&plan.model.provider);
+        let workers = env.workers(&model.provider);
         let all = crate::tasks::suggest::run::join_all(
             (0..workers).map(|_| runner.worker()).collect::<Vec<_>>(),
         );
@@ -1156,7 +1313,10 @@ pub async fn embed_query(
 ) -> Result<QueryVector, QueryError> {
     let status = |s| Err(QueryError::Status(s));
     let adapters = env.providers.adapters();
-    let key = consent_key(&adapters, &source.provider);
+    let Ok(origin) = Source::find(config, &source.prompt_id) else {
+        return status(AiStatus::SkippedNoCapableModel);
+    };
+    let key = consent_key(&adapters, &source.provider, origin.fields());
     if !env.switch.is_on() || !env.consent.check(&key).is_granted() {
         return status(AiStatus::PendingConsent);
     }
@@ -1237,7 +1397,7 @@ pub async fn embed_query(
             open: RefCell::new(None),
             sent: RefCell::new(Vec::new()),
         };
-        let settings = EmbeddingSettings::new(&source.model);
+        let settings = origin.settings(&source.model);
         let run = embed_texts_gated(
             provider,
             &env.limiter(),

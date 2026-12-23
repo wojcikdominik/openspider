@@ -25,8 +25,8 @@ use os_ai::tasks::prompts::{
     active_prompts, endpoint_of, input, task_of, PromptNotice, SELECT_PREFIX, TASK_CHAT,
 };
 use os_model::ai::prompts::{
-    extractor_names, prompt_categories, provider_label, read_prompts, PromptDef, PromptEntry,
-    PromptIssue, UrlDetail, DEFAULT_CONTENT_CHARS, MAX_PROMPTS, PLACEHOLDERS,
+    embedding_prompt, extractor_names, prompt_categories, provider_label, read_prompts, PromptDef,
+    PromptEntry, PromptIssue, UrlDetail, DEFAULT_CONTENT_CHARS, MAX_PROMPTS, PLACEHOLDERS,
 };
 use os_model::config::AiAppSettings;
 use os_model::CrawlConfig;
@@ -264,7 +264,18 @@ fn prompts_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
 /// Datenflüsse der ausführbaren Prompts (08 AI-018), je Anbieter und Aufgabe eine Zeile mit allen Feldern.
 pub(crate) fn flows(cfg: &CrawlConfig, settings: &AiAppSettings) -> Vec<TaskDataFlow> {
     let mut rows: BTreeMap<(String, &'static str), TaskDataFlow> = BTreeMap::new();
-    for def in active_prompts(cfg, &[]).prompts {
+    let mut prompts = active_prompts(cfg, &[]).prompts;
+    // Die Embedding-Quelle sendet auch dann, wenn der Prompt selbst ausgeschaltet ist (04 INTEG-180).
+    if cfg.embeddings.enabled {
+        let source = embedding_prompt(cfg, cfg.embeddings.prompt_id());
+        prompts.extend(
+            source
+                .filter(|p| !p.issues.iter().any(PromptIssue::blocks))
+                .and_then(|p| p.def)
+                .filter(|def| !prompts.iter().any(|p| p.id == def.id)),
+        );
+    }
+    for def in prompts {
         let Some(category) = def.category() else {
             continue;
         };

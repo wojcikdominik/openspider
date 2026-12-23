@@ -321,7 +321,7 @@ fn semantic_rows(
         ));
         return Ok(out);
     }
-    let prompt = cfg.embeddings.prompt_id();
+    let prompt = crate::semantic::result_prompt(file, cfg)?;
     out.total = file.conn().query_row(
         "SELECT COUNT(*) FROM semantic_pairs p JOIN urls u ON u.id = p.other_id \
          WHERE p.prompt_id = ?1 AND p.url_id = ?2",
@@ -365,7 +365,7 @@ pub fn similar_count(
 ) -> Result<u64, crate::ViewError> {
     Ok(file.conn().query_row(
         "SELECT COALESCE((SELECT similar_count FROM semantic_results WHERE prompt_id = ?1 AND url_id = ?2), 0)",
-        rusqlite::params![cfg.embeddings.prompt_id(), url_id],
+        rusqlite::params![crate::semantic::result_prompt(file, cfg)?, url_id],
         |r| r.get(0),
     )?)
 }

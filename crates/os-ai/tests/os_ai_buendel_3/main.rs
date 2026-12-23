@@ -71,6 +71,9 @@ pub mod decisions_exec;
 #[path = "../decisions_fallback.rs"]
 pub mod decisions_fallback;
 
+#[path = "../embeddings_own_prompt.rs"]
+pub mod embeddings_own_prompt;
+
 #[path = "../limits_rates.rs"]
 pub mod limits_rates;
 

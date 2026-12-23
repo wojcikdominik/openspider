@@ -8,7 +8,7 @@ export type LocalFormat = "csv" | "xlsx";
 export type ExportRequest =
   | ({ kind: "view"; tab: string; filter: string } & Omit<ExportViewArgs, "path" | "format" | "allColumns">)
   | ({ kind: "detail"; disabledReason?: string } & Omit<ExportDetailArgs, "path" | "format">)
-  | { kind: "sidebar" | "issues"; which: PanelKind }
+  | { kind: "sidebar" | "issues"; which: PanelKind; /** Vorbelegung statt des zuletzt benutzten Formats. */ format?: LocalFormat }
   | { kind: "bulk" | "report"; name: string }
   | { kind: "multi" }
   | { kind: "sitemap"; sitemapKind: "pages" | "images"; listMode: boolean; hreflangAvailable: boolean };

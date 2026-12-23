@@ -3,4 +3,4 @@
 /**
  * Art der Visualisierung.
  */
-export type VizKind = "crawlTree" | "crawlGraph" | "directoryTree" | "directoryGraph" | "crawlGraph3d" | "directoryGraph3d" | "anchorWords" | "bodyWords";
+export type VizKind = "crawlTree" | "crawlGraph" | "directoryTree" | "directoryGraph" | "crawlGraph3d" | "directoryGraph3d" | "anchorWords" | "bodyWords" | "contentCluster";

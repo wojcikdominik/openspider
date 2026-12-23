@@ -12,8 +12,9 @@
 //!
 //! Ergebnisse sind unabhängig von Threadzahl, URL-Kennungen und Reihenfolge der Vektoren in der Datei.
 //!
-//! STUB(M4-E02): Cluster und Dimensionsreduktion; linfa-clustering, bhtsne und hdbscan (K4-09), UMAP als eigene Umsetzung.
+//! [`cluster`] rechnet das Content-Cluster-Diagramm (INTEG-186, INTEG-189).
 mod ann;
+pub mod cluster;
 mod relevance;
 mod rules;
 pub mod search;
@@ -24,7 +25,7 @@ mod vectors;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
-use os_model::config::{EmbeddingsConfig, PAGE_EMBEDDING_VERSION};
+use os_model::config::{EmbeddingsConfig, PAGE_EMBEDDING_PROMPT};
 use os_model::{CancelToken, Cancelled, CrawlConfig, StepState};
 use os_store::ai::embeddings::{self, EmbeddingRow, EmbeddingSource};
 use os_store::{CrawlFile, StoreError};
@@ -508,34 +509,40 @@ fn page_numbers(entries: &[(String, i64, u32)]) -> Vec<u32> {
 
 /// Der Satz, mit dem die Analyse dieser Datei rechnet; `None` ohne passende Vektoren.
 ///
-/// Rangfolge: der zur heutigen Modellwahl gewählte Satz (letzter Lauf oder Auswahl in der Oberfläche, INTEG-188), sonst der größte
-/// Satz des ausdrücklich gewählten Modells. Ist kein Modell gewählt und keine Wahl gespeichert, zählt ein Satz nur, wenn er der
-/// einzige ist: Welches Modell der Standard ist, weiß diese Schicht nicht.
+/// Rangfolge: der zur heutigen Quelle und Modellwahl gewählte Satz (letzter Lauf oder Auswahl in der Oberfläche, auch der eines
+/// anderen Prompts, INTEG-188), sonst der größte Satz der eingestellten Quelle mit dem ausdrücklich gewählten Modell. Ist kein Modell
+/// gewählt und keine Wahl gespeichert, zählt ein Satz nur, wenn er der einzige ist: Welches Modell der Standard ist, weiß diese
+/// Schicht nicht. Ein eigener Prompt nennt sein Modell selbst.
 pub fn active_set(
     conn: &embeddings::Connection,
     cfg: &CrawlConfig,
 ) -> Result<Option<EmbeddingSource>, StoreError> {
     let prompt = cfg.embeddings.prompt_id();
-    let mut sets: Vec<_> = embeddings::sets(conn)?
-        .into_iter()
-        .filter(|s| {
-            s.source.prompt_id == prompt && s.source.prompt_version == PAGE_EMBEDDING_VERSION
-        })
-        .collect();
+    let mut sets = embeddings::current_sets(conn, cfg)?;
     let choice = cfg.embedding_choice();
     if let Some(selected) = embeddings::selected(conn, &choice)? {
         if sets.iter().any(|s| s.source == selected) {
             return Ok(Some(selected));
         }
     }
+    sets.retain(|s| s.source.prompt_id == prompt);
     if choice.is_empty() {
         return Ok((sets.len() == 1).then(|| sets.remove(0).source));
     }
     Ok(sets
         .into_iter()
-        .filter(|s| format!("{}/{}", s.source.provider, s.source.model) == choice)
+        .filter(|s| {
+            prompt != PAGE_EMBEDDING_PROMPT
+                || format!("{}/{}", s.source.provider, s.source.model) == choice
+        })
         .max_by_key(|s| (s.vectors, s.source.dimensions))
         .map(|s| s.source))
+}
+
+/// `prompt_id` der gespeicherten Ergebnisse, die Tabs, Filter, Detailansicht und Exporte zeigen: der des gewählten Satzes.
+pub fn result_prompt(file: &CrawlFile, cfg: &CrawlConfig) -> Result<String, StoreError> {
+    Ok(active_set(file.conn(), cfg)?
+        .map_or_else(|| cfg.embeddings.prompt_id().to_string(), |s| s.prompt_id))
 }
 
 /// Name der Voraussetzung „Vektoren vorhanden“ in [`os_model::FilterState::NeedsConfig`]. Kein Schlüssel der Konfiguration: Es
@@ -554,11 +561,11 @@ pub fn missing_prerequisite(
     if active_set(file.conn(), cfg)?.is_some() {
         return Ok(None);
     }
-    Ok(Some(
-        cfg.missing_embedding_text()
-            .unwrap_or(VECTORS_MISSING)
-            .to_string(),
-    ))
+    // Ein eigener Prompt braucht nicht unbedingt einen Seitentext.
+    let text = (cfg.embeddings.prompt_id() == PAGE_EMBEDDING_PROMPT)
+        .then(|| cfg.missing_embedding_text())
+        .flatten();
+    Ok(Some(text.unwrap_or(VECTORS_MISSING).to_string()))
 }
 
 /// Teilschritt „Embeddings“ der Crawl-Analyse: rechnet mit den gespeicherten Vektoren des gewählten Satzes und speichert das

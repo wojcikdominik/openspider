@@ -115,6 +115,8 @@ pub struct PromptCommit {
     pub requests: Vec<(RequestRecord, RequestDetails)>,
     pub cache: Vec<CacheRow>,
     pub vectors: Option<(EmbeddingSource, Vec<PageVector>)>,
+    /// Embedding-Prompt und Hash des heutigen Texts je Seite; macht die Vektoren für die semantische Analyse aktuell (INTEG-188).
+    pub inputs: Option<(String, Vec<(i64, String)>)>,
     /// Zeilen ohne `request_id` erhalten die letzte neue Protokollzeile, wenn es eine gibt.
     pub results: Vec<PromptResult>,
 }
@@ -140,6 +142,9 @@ pub fn commit(conn: &Connection, c: &PromptCommit) -> Result<(), StoreError> {
                 })
                 .collect();
             embeddings::put(conn, source, &rows)?;
+        }
+        if let Some((prompt, rows)) = &c.inputs {
+            embeddings::set_inputs_of(conn, prompt, rows)?;
         }
         for r in &c.results {
             write(

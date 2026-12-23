@@ -840,6 +840,36 @@
     "longRunning": false
   },
   {
+    "name": "viz.clusterInfo",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.cluster",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": true
+  },
+  {
+    "name": "viz.clusterResult",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.clusterLinks",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.clusterCsv",
+    "args": "JsonValue",
+    "ret": "string",
+    "longRunning": false
+  },
+  {
     "name": "mcp.status",
     "args": "void",
     "ret": "McpStatus",
