@@ -605,6 +605,7 @@ impl Worker {
             run_id,
             confirmed,
             awaiting_confirmation: false,
+            expected: std::cell::Cell::new(MicroUsd(0)),
         })
     }
 
@@ -638,7 +639,7 @@ impl Worker {
         } else if state.awaiting_confirmation {
             Confirmation::AskAbove(MicroUsd(0))
         } else {
-            Confirmation::AskAbove(env.threshold)
+            state.ask_above(env.threshold)
         };
         // Wie bei den Fragen: Besitzerangaben erst nach dem Ende der Engine.
         let mut owner = None;
@@ -676,6 +677,7 @@ impl Worker {
                 }
             }
         };
+        state.count(run.expected.get());
         for e in run.errors.take() {
             super::note(format!("Antwort nicht übernommen: {e}"));
         }
@@ -719,7 +721,7 @@ impl Worker {
             // Nach einem Voranschlag über der Schwelle warten auch die Einträge späterer Seiten auf „Starten“.
             Confirmation::AskAbove(MicroUsd(0))
         } else {
-            Confirmation::AskAbove(env.threshold)
+            state.ask_above(env.threshold)
         };
         // Während des eigenen Crawls schreibt allein die Engine die Besitzerangaben (08 AI-020, „Wer schreibt“); erst
         // nach ihrem Ende (Warteschlange läuft leer) trägt sich der KI-Lauf selbst ein.
@@ -760,6 +762,9 @@ impl Worker {
                 for e in &report.commit_errors {
                     super::note(format!("Antwort nicht übernommen: {}", e));
                 }
+                if let Some(estimate) = &report.estimate {
+                    state.count(estimate.totals.expected);
+                }
                 Some(report.end)
             }
             Err(e) => {
@@ -775,6 +780,22 @@ struct RunState {
     run_id: i64,
     confirmed: bool,
     awaiting_confirmation: bool,
+    /// Erwartete Kosten aller Teil-Läufe dieser Sitzung (AI-012: Die Schwelle gilt für die Summe).
+    expected: std::cell::Cell<MicroUsd>,
+}
+
+impl RunState {
+    fn ask_above(&self, threshold: MicroUsd) -> Confirmation {
+        Confirmation::AskAboveInCrawl {
+            threshold,
+            earlier: self.expected.get(),
+        }
+    }
+
+    fn count(&self, expected: MicroUsd) {
+        let sum = self.expected.get().0.saturating_add(expected.0);
+        self.expected.set(MicroUsd(sum));
+    }
 }
 
 #[cfg(test)]

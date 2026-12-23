@@ -464,3 +464,62 @@ async fn end_closes_the_inputs_connection() {
     assert_eq!(stored_inputs(&path), 23);
     drop(session);
 }
+
+// spec: AI-012 [M4]
+// Die Schwelle gilt für die Summe des Crawls: Kommen die Seiten einzeln, liegt jeder Teil-Lauf darunter, die Summe darüber.
+// Die übrigen Einträge warten, der Crawl läuft weiter; nach „Starten“ gehen alle hinaus.
+#[tokio::test]
+async fn the_threshold_counts_all_parts_of_the_crawl() {
+    let mock = Mock::start().await;
+    let dir = tmp("d05-q-sum");
+    let pages = parsed(site_pages("site"));
+    let path = crawl_file(&dir.0, &pages);
+    let cfg = config(&[t_page_type()], 5_000_000);
+    // Rund 5 der 22 Einträge.
+    let whole = os_ai::run::estimate_decisions(
+        &env(&mock, &["openai"], NO_CONFIRMATION),
+        &job(
+            &path,
+            &cfg,
+            &pages,
+            os_ai::run::JobConfirmation::Unconfirmed,
+        ),
+    )
+    .unwrap()
+    .totals
+    .expected;
+    let threshold = os_model::budget::MicroUsd(whole.0 / 4);
+    let session = queue(env(&mock, &["openai"], threshold))
+        .begin(start(&path, &cfg, false, None))
+        .unwrap();
+    let count = |status: &str| {
+        counts(&path, "t-page-type")
+            .get(status)
+            .copied()
+            .unwrap_or(0)
+    };
+    let decided = || {
+        counts(&path, "t-page-type")
+            .iter()
+            .filter(|(s, _)| *s != "Pending")
+            .map(|(_, n)| *n)
+            .sum::<u64>()
+    };
+    for p in &pages {
+        let before = decided();
+        session.page(p.clone());
+        for _ in 0..100 {
+            if decided() > before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    let sent = decisions_posts(&mock);
+    assert!((1..=8).contains(&sent), "{sent} Requests ohne Bestätigung");
+    assert_eq!(count("Pending (confirmation)"), 22 - sent as u64);
+    assert!(os_ai::run::confirm_running(&path));
+    session.end(AiQueueEnd::Drain).await;
+    assert_eq!(count("Success"), 22);
+    assert_eq!(decisions_posts(&mock), 22);
+}

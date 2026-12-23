@@ -2,7 +2,7 @@
 use super::formula::{cost_of, FeeCounts, TokenCounts};
 use super::rates::{Rates, PPM};
 use super::tokens::estimate_input_tokens;
-use os_model::budget::MicroUsd;
+use os_model::budget::{BudgetSnapshot, MicroUsd};
 use std::collections::{BTreeSet, HashSet};
 
 /// Ob ein Eintrag schon im Ergebnis-Cache liegt (AI-015). Die Implementierung liefert der Cache (M4-K06); der
@@ -291,6 +291,25 @@ pub fn confirmation_required(
     remaining: Option<MicroUsd>,
 ) -> bool {
     expected >= threshold || remaining.is_some_and(|r| u128::from(expected.0) * 2 > u128::from(r.0))
+}
+
+/// [`confirmation_required`] für einen Teil-Lauf während des Crawls (AI-012: Schwelle und Restbudget gelten für den ganzen
+/// Crawl, nicht je Teil-Lauf). Zu den erwarteten Kosten des Teils zählt der höhere Wert aus den erwarteten Kosten der früheren
+/// Teile (`earlier`) und dem, was der Crawl schon verbraucht und reserviert hat. Ein Teil ohne erwartete Kosten (kostenlos
+/// oder aus dem Cache) braucht keine Bestätigung.
+pub fn confirmation_required_in_crawl(
+    expected: MicroUsd,
+    earlier: MicroUsd,
+    threshold: MicroUsd,
+    snapshot: Option<&BudgetSnapshot>,
+) -> bool {
+    let consumed = snapshot.map_or(0, |s| s.consumption().0);
+    let remaining = snapshot
+        .and_then(|s| s.remaining)
+        .map(|r| MicroUsd(r.0.saturating_add(consumed)));
+    let total = MicroUsd(expected.0.saturating_add(consumed.max(earlier.0)));
+    confirmation_required(expected, threshold, None)
+        || expected.0 > 0 && confirmation_required(total, threshold, remaining)
 }
 
 /// Ein Eintrag eines geplanten Requests (AI-012, Nachtrag 24.11.2026, Q00): z. B. eine Frage zu einer URL.

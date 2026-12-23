@@ -1011,12 +1011,6 @@ impl Engine<'_> {
             if self.control.is_stopped() {
                 break;
             }
-            if let Some(status) = self.halted(halt) {
-                record.status = status.to_string();
-                record.provisional = false;
-                self.commit(Vec::new(), Vec::new(), &record, &[]).await;
-                break;
-            }
             let instructions = match &feedback {
                 Some(f) => format!("{base}\n\n{f}"),
                 None => base.clone(),
@@ -1036,6 +1030,13 @@ impl Engine<'_> {
             };
             let cached =
                 cached.filter(|c| !(self.cache.retry_refusals && *c == CachedAnswer::Refusal));
+            // Cache-Treffer laufen auch nach erreichtem Budget (AI-013, K4-60).
+            if let (None, Some(status)) = (&cached, self.halted(halt)) {
+                record.status = status.to_string();
+                record.provisional = false;
+                self.commit(Vec::new(), Vec::new(), &record, &[]).await;
+                break;
+            }
             let result = if let Some(hit) = cached {
                 cache_hits += 1;
                 let mut row = cache_hit_record(

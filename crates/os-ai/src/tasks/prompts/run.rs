@@ -32,8 +32,8 @@ use crate::cache::{canonical_json, input_hash, CacheKey, CacheKeyInput};
 use crate::catalog::reasoning::CHAT_PROMPT_ANSWER_TOKENS;
 use crate::catalog::{chat_prompt_max_tokens, AnswerTokens};
 use crate::cost::estimate::{
-    confirmation_required, estimate_requests, Calibration, EstimatePath, EstimateTotals,
-    PlannedEntry, PlannedRequest, RequestEstimateInput, RequestTaskEstimate, CALIBRATION_WINDOW,
+    estimate_requests, Calibration, EstimatePath, EstimateTotals, PlannedEntry, PlannedRequest,
+    RequestEstimateInput, RequestTaskEstimate, CALIBRATION_WINDOW,
 };
 use crate::cost::tokens::{char_count, estimate_input_tokens};
 use crate::cost::{
@@ -463,12 +463,11 @@ impl<'a> Session<'a> {
         if p.price.is_none() {
             return Some(AiStatus::SkippedPriceUnknown);
         }
+        // Ein erreichtes Budget steht hier nicht: Cache-Treffer und kostenlose Einträge laufen weiter ([`Session::reserve`]).
         let halts = self.halts.borrow();
         halts
-            .all
-            .as_ref()
-            .or_else(|| halts.tasks.get(p.task))
-            .or_else(|| halts.providers.get(&p.def.provider))
+            .providers
+            .get(&p.def.provider)
             .cloned()
             .or_else(|| (!self.consented(p)).then_some(AiStatus::PendingConsent))
     }
@@ -494,6 +493,13 @@ impl<'a> Session<'a> {
                 reservation_for(price.basis(), input_tokens, p.max_tokens(), 0, false)
             })
             .ok_or(AiStatus::SkippedPriceUnknown)?;
+        // Nach erreichtem Budget bzw. der Sperre laufen nur Einträge mit Reservierung 0 weiter (AI-013, K4-60).
+        if amount.0 > 0 {
+            let halts = self.halts.borrow();
+            if let Some(status) = halts.all.as_ref().or_else(|| halts.tasks.get(p.task)) {
+                return Err(status.clone());
+            }
+        }
         let reservation = ledger
             .reserve(BudgetScope::task(AREA_AI, p.task), amount)
             .map_err(|e| {
@@ -1219,7 +1225,7 @@ impl<'a> Session<'a> {
         &self,
         run: &Run<'_>,
         work: &[(i64, Vec<usize>)],
-        threshold: MicroUsd,
+        required: impl Fn(MicroUsd) -> bool,
     ) -> Result<bool, StoreError> {
         let surveys = self.survey(run.conn, work, run.retry_refusals)?;
         let rows = self.estimates(run.conn, &surveys)?;
@@ -1229,9 +1235,8 @@ impl<'a> Session<'a> {
             .any(|r| r.requests > 0 && r.estimate.runs_unpriced());
         let tasks: Vec<_> = rows.into_iter().map(|r| r.estimate).collect();
         let expected = EstimateTotals::of_tasks(&tasks).expected;
-        let remaining = run.ledger.snapshot().ok().and_then(|s| s.remaining);
-        let wait =
-            unpriced || (requests > 0 && confirmation_required(expected, threshold, remaining));
+        run.expected.set(expected);
+        let wait = unpriced || (requests > 0 && required(expected));
         if !wait {
             return Ok(false);
         }
@@ -1263,8 +1268,8 @@ impl<'a> Session<'a> {
         if work.is_empty() || !self.env.switch.is_on() {
             return Ok(RunEnd::Completed);
         }
-        if let Confirmation::AskAbove(threshold) = confirmation {
-            if self.must_wait(run, &work, threshold)? {
+        if let Some(required) = confirmation.required(run.ledger) {
+            if self.must_wait(run, &work, required)? {
                 return Ok(RunEnd::NeedsConfirmation);
             }
         }
@@ -1353,6 +1358,8 @@ pub(crate) struct Run<'a> {
     pub retry_refusals: bool,
     pub requests: Cell<u64>,
     pub errors: RefCell<Vec<String>>,
+    /// Erwartete Kosten laut Voranschlag; 0 ohne Voranschlag.
+    pub expected: Cell<MicroUsd>,
 }
 
 impl<'a> Run<'a> {
@@ -1371,6 +1378,7 @@ impl<'a> Run<'a> {
             retry_refusals: selection == Selection::Refusals,
             requests: Cell::new(0),
             errors: RefCell::default(),
+            expected: Cell::new(MicroUsd(0)),
         }
     }
 }

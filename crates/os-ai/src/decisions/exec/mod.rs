@@ -228,6 +228,30 @@ pub enum Confirmation {
     /// Neuer Lauf: Voranschlag; erreicht er die Schwelle (≥, Nachtrag 26.11.2026) oder liegt er über 50 % des
     /// Restbudgets, werden die Einträge `Pending (confirmation)` und nichts wird gesendet.
     AskAbove(MicroUsd),
+    /// Teil-Lauf während des Crawls: wie [`Confirmation::AskAbove`], aber für die Summe des Crawls
+    /// ([`cost::confirmation_required_in_crawl`]). `earlier` = erwartete Kosten der früheren Teile.
+    AskAboveInCrawl {
+        threshold: MicroUsd,
+        earlier: MicroUsd,
+    },
+}
+
+impl Confirmation {
+    /// Verlangen die erwarteten Kosten eine Bestätigung? `None`: ohne Voranschlag.
+    pub(crate) fn required(self, ledger: &dyn BudgetLedger) -> Option<impl Fn(MicroUsd) -> bool> {
+        let snapshot = ledger.snapshot().ok();
+        let remaining = snapshot.as_ref().and_then(|s| s.remaining);
+        (self != Self::Granted).then_some(move |expected| match self {
+            Self::Granted => false,
+            Self::AskAbove(threshold) => confirmation_required(expected, threshold, remaining),
+            Self::AskAboveInCrawl { threshold, earlier } => cost::confirmation_required_in_crawl(
+                expected,
+                earlier,
+                threshold,
+                snapshot.as_ref(),
+            ),
+        })
+    }
 }
 
 /// Einstellungen eines Laufs.
@@ -673,11 +697,10 @@ impl<'a> DecisionRun<'a> {
         }
         let plan = self.plan();
         let wave1 = self.build_wave(&plan, false, true)?;
-        if let Confirmation::AskAbove(threshold) = self.options.confirmation {
+        if let Some(required) = self.options.confirmation.required(self.ledger) {
             let mut all = wave1.clone();
             all.extend(self.build_wave(&plan, true, true)?);
             let estimate = self.estimate_bundles(&plan, &all);
-            let remaining = self.ledger.snapshot().ok().and_then(|s| s.remaining);
             // AI-012, Nachtrag 26.11.2026: „Bestätigung verlangen ab“ gilt einschließlich (≥ Schwelle); die Regel
             // „über 50 % des Restbudgets“ bleibt echt größer (`cost::confirmation_required`, Kostenkern K05).
             // Ohne Preis immer (AI-013, Nachtrag 22.12.2026).
@@ -685,9 +708,7 @@ impl<'a> DecisionRun<'a> {
                 .tasks
                 .iter()
                 .any(|t| t.requests > 0 && t.estimate.runs_unpriced());
-            let needs = unpriced
-                || !all.is_empty() && estimate.totals.expected >= threshold
-                || confirmation_required(estimate.totals.expected, threshold, remaining);
+            let needs = unpriced || !all.is_empty() && required(estimate.totals.expected);
             report.estimate = Some(estimate);
             if needs {
                 let rows: Vec<AnswerRow> = all
