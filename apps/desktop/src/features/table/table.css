@@ -58,3 +58,6 @@
 
 /* B4-CMPUI2 (A8): carries `id="data-panel"` around the overview dashboard without changing its layout. */
 .u10-panel-contents { display: contents; }
+
+/* UI-114: address of the only URL in the question before „Remove“; shown in full. */
+.u10-remove-address { overflow-wrap: anywhere; user-select: text; }

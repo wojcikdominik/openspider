@@ -18,6 +18,7 @@ use futures_util::future::BoxFuture;
 use os_ai::decisions::exec::Selection;
 use os_ai::policy::{FieldSet, InputField, TaskDataFlow};
 use os_ai::run::job::RunNotice;
+use os_ai::run::loss::RunLoss;
 use os_ai::run::JobConfirmation;
 use os_ai::tasks::prompts::run::{
     estimate_prompts_with, run_prompts_blocking, PromptsError, PromptsJob, PromptsOutcome,
@@ -424,6 +425,11 @@ fn notice_json(id: &str, de: String, en: String) -> Value {
     json!({ "prompt": id, "de": de, "en": en })
 }
 
+/// Verlorene Ergebnisse eines KI-Laufs, übersetzt; `detail` ist der technische Wortlaut.
+pub(super) fn loss_json(loss: &RunLoss) -> Value {
+    json!({ "de": loss.message_de(), "en": loss.message_en(), "detail": loss.detail() })
+}
+
 fn outcome_json(o: &PromptsOutcome) -> Value {
     let own = |n: &PromptNotice| notice_json(&n.id, n.message_de(), n.message_en());
     let mut notices: Vec<Value> = o.notices.iter().map(own).collect();
@@ -442,7 +448,11 @@ fn outcome_json(o: &PromptsOutcome) -> Value {
         "requests": o.requests,
         "statuses": o.statuses,
         "notices": notices,
-        "commitErrors": o.commit_errors,
+        "commitErrors": o
+            .commit_errors
+            .iter()
+            .map(|e| loss_json(&RunLoss::NotSaved { detail: e.clone() }))
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -550,6 +560,20 @@ mod tests {
         assert_eq!(flows[1].fields.ids(), ["url", "title", "page_text"]);
         assert_eq!(flows[1].model, "m1, m2");
         assert_eq!(flows[1].max_chars, None);
+    }
+
+    // spec: INTEG-180
+    #[test]
+    fn lost_results_are_told_in_both_languages() {
+        let detail = "SQLite-Fehler: database is locked".to_string();
+        assert_eq!(
+            loss_json(&RunLoss::NotSaved { detail }),
+            json!({
+                "de": "Ergebnisse nicht gespeichert (die Crawl-Datei war gesperrt)",
+                "en": "results could not be saved (the crawl file was locked)",
+                "detail": "SQLite-Fehler: database is locked",
+            })
+        );
     }
 
     // spec: INTEG-162

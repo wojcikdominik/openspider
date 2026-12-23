@@ -30,7 +30,10 @@ const ENTRIES: &[TableEntry] = &[
         file_stem: "Content:Near Duplicates Pairs",
         header: &["Address", "Near Duplicate Address", "Similarity"],
         header_fn: None,
-        requires: &[ReportRequirement::CrawlAnalysis],
+        requires: &[ReportRequirement::Filter {
+            tab: "Content",
+            filter: "Near Duplicates",
+        }],
         owner: "M2-D02",
         run: near_pairs,
     },
@@ -405,6 +408,43 @@ mod tests {
             }
         }
     }
+    // spec: OUT-052
+    // Nur der Schritt „Near Duplicates“ zählt; alle anderen Schritte der Crawl-Analyse bleiben offen.
+    #[tokio::test]
+    async fn near_duplicates_depend_only_on_their_own_step() {
+        let mut cfg = os_model::CrawlConfig::default();
+        cfg.duplicates.near_enabled = true;
+        cfg.analysis.auto_at_end = false;
+        let fx = os_engine::testing::crawl_fixture("onpage-m2-content", cfg).await;
+        let mut cfg = fx.file.config().unwrap();
+        let entry = super::ENTRIES
+            .iter()
+            .find(|e| e.aliases.contains(&"Content:Near Duplicates"))
+            .unwrap();
+        let state = |cfg: &os_model::CrawlConfig| {
+            crate::reports::prereq::availability(entry.name, entry.requires, &fx.file, cfg)
+        };
+        let reason = state(&cfg).reason.unwrap();
+        assert!(reason.contains("run the crawl analysis first"), "{reason}");
+
+        os_analyze::analysis::runner::run_only(
+            &fx.file,
+            &cfg,
+            &os_model::CancelToken::new(),
+            &|_, _| {},
+            &[os_model::AnalysisStep::NearDuplicates],
+        )
+        .unwrap();
+        let pending = crate::reports::prereq::pending_analysis_for_file(&fx.file, &cfg).unwrap();
+        assert!(!pending.is_empty(), "andere Schritte sind offen");
+        assert!(state(&cfg).enabled, "{:?}", state(&cfg));
+
+        cfg.duplicates.near_enabled = false;
+        let reason = state(&cfg).reason.unwrap();
+        assert!(reason.contains("duplicates.near_enabled"), "{reason}");
+        assert!(!reason.contains("crawl analysis"), "{reason}");
+    }
+
     // spec: OUT-052
     // spec: ONPAGE-165
     #[tokio::test]

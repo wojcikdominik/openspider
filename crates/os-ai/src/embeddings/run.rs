@@ -57,6 +57,7 @@ use crate::policy::{ConsentKey, FieldSet, FieldValues, InputField, PreparedInput
 use crate::provider::{AiProvider, Input, Model};
 use crate::run::env::{AdapterSet, RunEnv};
 use crate::run::job::{self, JobConfirmation, JobError, RunNotice};
+use crate::run::loss::RunLoss;
 use crate::run_owner::RunOwner;
 use crate::tasks::prompts::run::{Embedder, Embedders};
 use crate::tasks::prompts::{input, model_of};
@@ -341,7 +342,7 @@ pub struct EmbeddingOutcome {
     /// Statuszählung der Seiten der Grundmenge.
     pub statuses: BTreeMap<String, u64>,
     /// Warum Seiten trotz Auftrag ohne Ergebnis blieben: Lese- und Schreibfehler der Crawl-Datei, geänderte Texte.
-    pub commit_errors: Vec<String>,
+    pub commit_errors: Vec<RunLoss>,
     pub notices: Vec<RunNotice>,
 }
 
@@ -751,7 +752,7 @@ struct Runner<'a> {
     queue: RefCell<VecDeque<Vec<Group>>>,
     requests: Cell<u64>,
     vectors: Cell<u64>,
-    errors: RefCell<Vec<String>>,
+    errors: RefCell<Vec<RunLoss>>,
 }
 
 impl Runner<'_> {
@@ -797,35 +798,32 @@ impl Runner<'_> {
                 return;
             };
             if let Err(e) = self.bundle(&bundle).await {
-                self.errors.borrow_mut().push(e.to_string());
+                self.errors.borrow_mut().push(e);
             }
         }
     }
 
     /// Liest die Texte eines Bündels; ein Fehler gilt erst nach den Wartezeiten aus [`READ_RETRIES`].
-    async fn read(&self, ids: &[i64]) -> Result<PageTexts, StoreError> {
+    async fn read(&self, ids: &[i64]) -> Result<PageTexts, String> {
         let mut waits = READ_RETRIES.iter();
         loop {
             match self.origin.texts(self.job, self.redactor, ids) {
                 Ok(texts) => return Ok(texts),
                 Err(e) => match waits.next() {
                     Some(wait) => tokio::time::sleep(*wait).await,
-                    None => {
-                        return Err(StoreError::InvalidInput(format!(
-                            "{} Texte nicht gelesen: {e}",
-                            ids.len()
-                        )))
-                    }
+                    None => return Err(e),
                 },
             }
         }
     }
 
-    async fn bundle(&self, bundle: &[Group]) -> Result<(), StoreError> {
+    async fn bundle(&self, bundle: &[Group]) -> Result<(), RunLoss> {
+        let pages = bundle.iter().map(|g| g.pages.len()).sum::<usize>();
         let ids: Vec<i64> = bundle.iter().map(|g| g.pages[0]).collect();
         let mut texts: HashMap<i64, PreparedText> = self
             .read(&ids)
-            .await?
+            .await
+            .map_err(|detail| RunLoss::NotRead { pages, detail })?
             .into_iter()
             .filter_map(|(id, text)| Some((id, text.ok()?)))
             .collect();
@@ -841,12 +839,10 @@ impl Runner<'_> {
                 ))
             })
             .collect();
-        let changed: usize = bundle.iter().map(|g| g.pages.len()).sum::<usize>()
-            - ready.iter().map(|(g, _)| g.pages.len()).sum::<usize>();
+        let changed = pages - ready.iter().map(|(g, _)| g.pages.len()).sum::<usize>();
         if changed > 0 {
-            self.errors.borrow_mut().push(format!(
-                "{changed} Seiten nicht gesendet: Der Text hat sich während des Laufs geändert"
-            ));
+            let loss = RunLoss::TextChanged { pages: changed };
+            self.errors.borrow_mut().push(loss);
         }
         if ready.is_empty() {
             return Ok(());
@@ -868,7 +864,7 @@ impl Runner<'_> {
             &sent,
         )
         .await?;
-        self.commit(&ready, &run, &gate)
+        Ok(self.commit(&ready, &run, &gate)?)
     }
 
     /// Schreibt Protokollzeilen, Vektoren und Status eines Bündels in einer Transaktion und rechnet danach ab.

@@ -189,6 +189,12 @@ fn prepared_keys_are_in_no_list_suggestion_or_section() {
     assert!(offered_keys().all(|k| !is_prepared_key(k)));
     assert_eq!(offered_keys().count() + keys.len(), settable_keys().len());
     assert!(!is_prepared_key("social_other"));
+    // AI-026 ist seit 1.2 gebaut: Hilfe und Vorschläge nennen die Option.
+    assert!(offered_keys().any(|k| k == "ai.images.include_external"));
+    assert_eq!(
+        suggest_key("ai.images.include_externl").as_deref(),
+        Some("ai.images.include_external")
+    );
     // Ein Tippfehler verrät keinen vorbereiteten Schlüssel, ein übergeordneter Abschnitt auch nicht.
     for typo in [
         "dataforseo.sandbx",
