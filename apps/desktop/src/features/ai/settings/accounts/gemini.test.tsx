@@ -81,8 +81,8 @@ describe("KI-Konto Gemini", () => {
     act(() => openApiAccess("ga4"));
     const dialog = await screen.findByRole("dialog", { name: "API access" });
     const tabs = () => within(within(dialog).getByRole("tablist", { name: "Integrations" })).getAllByRole("tab");
-    await waitFor(() => expect(tabs()).toHaveLength(11));
-    expect(tabs().slice(6).map((t) => t.textContent)).toEqual(["Anthropic", "OpenAI", "OpenRouter", "Ollama", "Gemini"].map((n) => `AI${n}Not connected`));
+    await waitFor(() => expect(tabs()).toHaveLength(12));
+    expect(tabs().slice(6).map((t) => t.textContent)).toEqual([...["Anthropic", "OpenAI", "OpenRouter", "Ollama", "Gemini"].map((n) => `AI${n}Not connected`), "AccountevnxtNot connected"]);
   });
 
   // spec: AI-007
