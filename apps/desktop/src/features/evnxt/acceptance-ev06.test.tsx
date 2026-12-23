@@ -90,7 +90,7 @@ beforeEach(async () => {
   uploads = [];
   sends = [];
   preview = {
-    crawlId: CRAWL, name: "Alpha", startUrl: "https://example.org/", finalUrl: null, startedAt: "2026-12-22T08:00:00Z", endedAt: "2026-12-22T09:00:00Z", urls: 1234, incomplete: false,
+    crawlId: CRAWL, name: "Alpha", startUrl: "https://example.org/", finalUrl: null, startedAt: "2026-12-22T08:00:00Z", endedAt: "2026-12-22T09:00:00Z", urls: 1234, urlsCrawled: 1234, incomplete: false,
     sensitiveUrls: 0, estimatedBytes: 5_000_000, notSendable: null, offersRestart: false, confirmations: [], account, maxBytes: 2_000_000_000,
     websites: [{ website: website("35", "example.org"), quotaBlocked: false }], preselected: "35", consentGranted: true, accountError: null,
   };
