@@ -212,6 +212,34 @@ async fn failures_have_the_detail_of_the_spec() {
 }
 
 // spec: AI-026
+// spec: AI-018
+// Weiterleitung eines internen Bildes auf einen fremden Host nur mit Option und Einwilligung (`foreign_redirects`); fehlt
+// eines, geht dort nichts ein, auch keine robots.txt.
+#[tokio::test]
+async fn redirects_to_foreign_hosts_need_the_option_and_the_consent() {
+    let (fx, path) = crawl(base_config()).await;
+    let from = url("/weiter/extern");
+    for (option, consent) in [(false, false), (false, true), (true, false)] {
+        let mut cfg = base_config();
+        cfg.ai.images.include_external = option;
+        let l = loader(&fx, &path, &cfg, &MemorySecretStore::new());
+        assert_eq!(
+            l.load_following(&from, consent).await,
+            Err(ImageLoadError::Redirects),
+            "{option} {consent}"
+        );
+        assert_eq!(l.load(&from).await, Err(ImageLoadError::Redirects));
+    }
+    let foreign = |r: &os_testsite::RequestRecord| r.host == EXTERN;
+    assert_eq!(fx.site.requests().iter().filter(|r| foreign(r)).count(), 0);
+    let mut cfg = base_config();
+    cfg.ai.images.include_external = true;
+    let l = loader(&fx, &path, &cfg, &MemorySecretStore::new());
+    assert_eq!(l.load_following(&from, true).await.unwrap().0.len(), 1_024);
+    assert_eq!(fx.site.count(EXTERN, "/robots.txt"), 1);
+}
+
+// spec: AI-026
 // Fehlt das Kennwort des Crawls, wird der Host nicht abgerufen: `auth`, 0 Abrufe, auch keine robots.txt.
 #[tokio::test]
 async fn hosts_with_missing_credentials_are_not_contacted() {
@@ -321,7 +349,7 @@ async fn protected_crawls_never_connect_to_private_targets() {
     net.treat_as_public(fx.site.addr().ip());
     let l = build(&with_site(&cfg, &fx.site), &net);
     assert_eq!(
-        l.load(&url("/weiter/privat")).await,
+        l.load_following(&url("/weiter/privat"), true).await,
         Err(ImageLoadError::PrivateTarget)
     );
     assert_eq!(fx.site.count(HOST, "/weiter/privat"), 1);

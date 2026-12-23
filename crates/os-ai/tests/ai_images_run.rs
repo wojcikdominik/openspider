@@ -45,6 +45,8 @@ struct Loader {
     calls: Mutex<Vec<String>>,
     /// Abrufe antworten nie (Prüfung des Abbruchs).
     hang: bool,
+    /// Alle Bilder leiten auf einen fremden Host weiter.
+    foreign_target: bool,
     dropped: Arc<AtomicUsize>,
 }
 
@@ -81,6 +83,13 @@ impl ImageLoader for Loader {
                 .unwrap_or_else(|| Ok(png(64, 10)))
                 .map(ImageBytes)
         })
+    }
+
+    fn load_following<'a>(&'a self, url: &'a str, foreign_redirects: bool) -> ImageLoad<'a> {
+        if self.foreign_target && !foreign_redirects {
+            return Box::pin(async { Err(ImageLoadError::Redirects) });
+        }
+        self.load(url)
     }
 }
 
@@ -487,6 +496,77 @@ async fn external_images_need_the_option_and_their_own_consent() {
     k.run().await;
     assert_eq!(k.counts(ALT), map(&[("Success", 2)]));
     assert_eq!(k.loader.calls()[1], "http://cdn-extern.test/x.png");
+}
+
+// spec: AI-018
+// spec: AI-026
+// Ein internes Bild leitet auf einen fremden Host weiter: nur mit Option und Einwilligung für `external_image`, sonst
+// `Skipped (image unavailable)` mit `redirects` und ohne Request.
+#[tokio::test]
+async fn foreign_redirects_need_the_option_and_the_consent() {
+    let own = [InputField::Image, InputField::Alt, InputField::ImageContext];
+    let all = [own[0], own[1], own[2], InputField::ExternalImage];
+    for (option, fields, allowed) in [
+        (false, &all[..], false),
+        (true, &own[..], false),
+        (true, &all[..], true),
+    ] {
+        let loader = Loader {
+            foreign_target: true,
+            ..Loader::default()
+        };
+        let mut k = kit(vec![entry(101, "pack.png", Some("Eigen"))], loader).await;
+        k.external = option;
+        k.env.consent = consent(fields);
+        k.run().await;
+        if allowed {
+            assert_eq!(k.counts(ALT), map(&[("Success", 1)]));
+        } else {
+            assert_eq!(k.counts(ALT), map(&[("Skipped (image unavailable)", 1)]));
+            assert_eq!(k.detail(101, "Eigen").as_deref(), Some("redirects"));
+            assert_eq!((k.loader.calls().len(), k.requests()), (0, 0));
+        }
+    }
+}
+
+// spec: AI-018
+// spec: AI-026
+// Zwei Fragen zu einem Bild, nur eine mit Einwilligung für fremde Hosts: Das Bild vom fremden Host geht nur für sie hinaus.
+#[tokio::test]
+async fn a_foreign_image_is_sent_only_for_the_questions_with_that_consent() {
+    let loader = Loader {
+        foreign_target: true,
+        ..Loader::default()
+    };
+    let mut k = kit(vec![entry(101, "pack.png", Some("Eigen"))], loader).await;
+    let mut plain = question_json("alt-fits");
+    plain["id"] = json!("shows-product");
+    plain["name"] = json!("Shows Product");
+    plain["inputs"] = json!(["image", "url"]);
+    k.cfg = config(&[library_question(ALT), plain], 5_000_000);
+    k.external = true;
+    k.env.consent = consent(&[
+        InputField::Image,
+        InputField::Alt,
+        InputField::ImageContext,
+        InputField::ExternalImage,
+    ]);
+    let without = FieldSet::new([InputField::Image, InputField::Url]);
+    k.env
+        .consent
+        .grant(
+            ConsentKey::new("openai", "decision-vision", without),
+            2,
+            None,
+        )
+        .unwrap();
+    k.run().await;
+    assert_eq!(k.counts(ALT), map(&[("Success", 1)]));
+    assert_eq!(
+        k.counts("shows-product"),
+        map(&[("Skipped (image unavailable)", 1)])
+    );
+    assert_eq!((k.loader.calls().len(), k.requests()), (1, 1));
 }
 
 // spec: AI-026

@@ -380,7 +380,8 @@ impl CrawlImageLoader {
 
     /// Darf dieses Ziel (Bild oder Weiterleitungsziel) abgerufen werden? Zielschutz vor robots.txt, damit auch deren
     /// Abruf nie an eine gesperrte Adresse geht.
-    async fn check(&self, url: &Url) -> Result<(), ImageLoadError> {
+    /// `foreign`: Fremde Hosts sind für diesen Abruf erlaubt.
+    async fn check(&self, url: &Url, foreign: bool) -> Result<(), ImageLoadError> {
         if self.fetch.is_internal(url) {
             if self.access.missing.contains(&host_key(url)) {
                 return Err(ImageLoadError::Auth);
@@ -394,8 +395,8 @@ impl CrawlImageLoader {
             {
                 return Err(ImageLoadError::Redirects);
             }
-        } else if !self.cfg.ai.images.include_external {
-            // Weiterleitung auf einen fremden Host: ohne „Externe Bilder einbeziehen“ kein Abruf dort.
+        } else if !(foreign && self.cfg.ai.images.include_external) {
+            // Fremder Host ohne „Externe Bilder einbeziehen“ oder ohne Einwilligung: kein Abruf dort, auch keine robots.txt.
             return Err(ImageLoadError::Redirects);
         }
         if self.fetch.target_denial(url).await.is_some() {
@@ -449,16 +450,22 @@ impl CrawlImageLoader {
         }
     }
 
-    async fn load_image(&self, address: &str) -> Result<ImageBytes, ImageLoadError> {
+    async fn load_image(
+        &self,
+        address: &str,
+        foreign_redirects: bool,
+    ) -> Result<ImageBytes, ImageLoadError> {
         let _slot = self
             .slots
             .acquire()
             .await
             .map_err(|_| ImageLoadError::Connection)?;
         let mut url = Url::parse(address).map_err(|_| ImageLoadError::Connection)?;
+        // Ein externes Bild ist schon als solches freigegeben; ein internes braucht dafür die Zusage des Aufrufers.
+        let foreign = foreign_redirects || !self.fetch.is_internal(&url);
         let mut hops = 0;
         loop {
-            self.check(&url).await?;
+            self.check(&url, foreign).await?;
             let response = match self.fetch_target(&url).await.outcome {
                 FetchOutcome::Response(r) => r,
                 FetchOutcome::NoResponse { reason, .. } => {
@@ -495,6 +502,10 @@ impl CrawlImageLoader {
 
 impl ImageLoader for CrawlImageLoader {
     fn load<'a>(&'a self, url: &'a str) -> ImageLoad<'a> {
-        Box::pin(self.load_image(url))
+        Box::pin(self.load_image(url, false))
+    }
+
+    fn load_following<'a>(&'a self, url: &'a str, foreign_redirects: bool) -> ImageLoad<'a> {
+        Box::pin(self.load_image(url, foreign_redirects))
     }
 }
