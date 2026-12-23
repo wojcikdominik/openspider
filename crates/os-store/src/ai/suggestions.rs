@@ -131,7 +131,7 @@ pub struct AcceptedValue {
 }
 
 /// Einbindung, aus der der Kontext eines Alt-Text-Vorschlags stammt (AI-073, Nachtrag 22.12.2026).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct AltSubject {
     /// Alt-Text dieser Einbindung (normalisiert); `None` = kein Attribut.
     pub alt: Option<String>,
@@ -142,6 +142,20 @@ pub struct AltSubject {
     /// Adresse und Sprache der Seite, aus der Titel, Umgebungstext und Sprache stammen.
     pub page: String,
     pub language: Option<String>,
+}
+
+/// Zeigt nur Größen, nie den Inhalt (AI-026, Nachtrag 23.12.2026, Punkt 14).
+impl std::fmt::Debug for AltSubject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use os_model::ai::sizes;
+        f.debug_struct("AltSubject")
+            .field("alt", &sizes::optional(&self.alt))
+            .field("more", &self.more)
+            .field("pages", &self.pages)
+            .field("page", &sizes::text(&self.page))
+            .field("language", &self.language)
+            .finish()
+    }
 }
 
 impl AltSubject {

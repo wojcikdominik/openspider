@@ -24,7 +24,7 @@ use std::pin::Pin;
 use std::sync::Mutex;
 use std::task::Poll;
 
-use os_model::ai::AiStatus;
+use os_model::ai::{sizes, AiStatus};
 use os_model::budget::{BudgetLedger, BudgetScope, MicroUsd, Reservation};
 use os_model::time::Clock;
 use os_store::ai::cache::{CacheRow, STATUS_REFUSAL, STATUS_SUCCESS};
@@ -158,7 +158,7 @@ impl SuggestStore for FileStore {
 }
 
 /// Eingabe einer Seite (Kontext nach AI-070). Der Seitentext ist bereits nach INTEG-172 gekürzt.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct PageInput {
     pub url_id: i64,
     pub address: String,
@@ -175,6 +175,24 @@ pub struct PageInput {
     pub search_intent: Option<String>,
     /// Fokus-Begriff (CSV-Import `Address,Keyword`).
     pub focus: Option<String>,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for PageInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PageInput")
+            .field("url_id", &self.url_id)
+            .field("address", &sizes::text(&self.address))
+            .field("title", &sizes::optional(&self.title))
+            .field("meta_description", &sizes::optional(&self.meta_description))
+            .field("h1", &sizes::optional(&self.h1))
+            .field("text", &sizes::optional(&self.text))
+            .field("language", &sizes::optional(&self.language))
+            .field("page_type", &sizes::optional(&self.page_type))
+            .field("search_intent", &sizes::optional(&self.search_intent))
+            .field("focus", &sizes::optional(&self.focus))
+            .finish()
+    }
 }
 
 impl PageInput {
@@ -1003,11 +1021,6 @@ impl Engine<'_> {
                 if let ImageRefusal::NotUsable(_, bytes) = refusal {
                     count(bytes);
                 }
-                if status == AiStatus::SkippedImageUnavailable {
-                    stats.unavailable += 1;
-                } else {
-                    stats.skipped += 1;
-                }
                 ImageStep::Status(status, detail)
             }
         }
@@ -1231,6 +1244,12 @@ impl Engine<'_> {
                 }
                 ImageStep::Status(status, detail) => {
                     record.status = status.to_string();
+                    // AI-026, Nachtrag 23.12.2026, Punkt 13: auch die aus dem Crawl bekannten Ausschlüsse.
+                    if status == AiStatus::SkippedImageUnavailable {
+                        stats.lock().unwrap_or_else(|p| p.into_inner()).unavailable += 1;
+                    } else if record.status.starts_with("Skipped (") {
+                        stats.lock().unwrap_or_else(|p| p.into_inner()).skipped += 1;
+                    }
                     record.status_detail = detail;
                     record.provisional = false;
                     self.commit(Vec::new(), Vec::new(), &record, &[]).await;

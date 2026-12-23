@@ -2,15 +2,19 @@
 //!
 //! Das Format bestimmen die ersten Bytes, nie der behauptete Medientyp. Vor dem Dekodieren werden Dateigröße, Maße laut
 //! Dateikopf (höchstens 50 Megapixel, mindestens 10 px je Richtung) geprüft; danach wird jedes Bild probeweise dekodiert.
-//! Gelingt das nicht, geht nichts an den Anbieter. Alles geschieht im Arbeitsspeicher.
+//! Gelingt das nicht, geht nichts an den Anbieter. Metadaten entfallen ([`image_blocks`]). Alles geschieht im Arbeitsspeicher.
 use std::io::Cursor;
 
-use image::codecs::{gif::GifDecoder, jpeg::JpegEncoder, webp::WebPDecoder};
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::{PngDecoder, PngEncoder};
+use image::codecs::webp::WebPDecoder;
 use image::{
-    imageops::FilterType, AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader,
+    imageops::FilterType, metadata::Orientation, AnimationDecoder, DynamicImage, ImageDecoder,
+    ImageEncoder, ImageFormat, ImageReader,
 };
 use os_model::ai::AiStatus;
 
+use super::image_blocks::{self, Blocks};
 use super::{image_dimensions, resized_dimensions, MAX_IMAGE_EDGE};
 use crate::adapters::openai_responses::image::{sniff_media_type, MAX_IMAGE_BYTES};
 
@@ -57,69 +61,68 @@ fn base64_len(bytes: usize) -> u64 {
 
 struct Decoded {
     image: DynamicImage,
-    animated: bool,
+    /// Eine Drehung aus den Metadaten ist angewandt; die Datei selbst zeigt das Bild gedreht.
+    turned: bool,
+    /// Farbprofil für RGB; andere passen nicht zu den neu kodierten Bildpunkten.
+    profile: Option<Vec<u8>>,
 }
 
-/// Reicht das JPEG bis zu seiner Endmarke (EOI)? Der Dekoder füllt fehlende Bilddaten auf und meldet ein abgeschnittenes
-/// Bild deshalb nicht. Abgelaufen werden die Segmente, weil ein eingebettetes Vorschaubild eine eigene Endmarke hat.
-fn jpeg_is_complete(bytes: &[u8]) -> bool {
-    let mut i = 2;
-    loop {
-        // Marken beginnen mit 0xff; davor stehen nur Bilddaten (0xff 0x00, Neustartmarken) bzw. Füllbytes.
-        while bytes.get(i).is_some_and(|b| *b != 0xff) {
-            i += 1;
-        }
-        let Some(&marker) = bytes.get(i + 1) else {
-            return false;
-        };
-        match marker {
-            0xd9 => return true,
-            0xff => i += 1,
-            0x00 | 0x01 | 0xd0..=0xd8 => i += 2,
-            _ => match (bytes.get(i + 2), bytes.get(i + 3)) {
-                (Some(&hi), Some(&lo)) => i += 2 + usize::from(u16::from_be_bytes([hi, lo])),
-                _ => return false,
-            },
-        }
-    }
-}
-
-fn decode(bytes: &[u8], format: ImageFormat) -> Option<Decoded> {
-    if format == ImageFormat::Jpeg && !jpeg_is_complete(bytes) {
-        return None;
-    }
-    let animated = match format {
-        ImageFormat::Gif => {
-            GifDecoder::new(Cursor::new(bytes))
-                .ok()?
-                .into_frames()
-                .take(2)
-                .filter(Result::is_ok)
-                .count()
-                > 1
-        }
-        ImageFormat::WebP => WebPDecoder::new(Cursor::new(bytes)).ok()?.has_animation(),
-        _ => false,
-    };
-    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format)
-        .into_decoder()
-        .ok()?;
+fn decode_with(mut decoder: impl ImageDecoder) -> Option<Decoded> {
     let orientation = decoder.orientation().ok()?;
+    let profile = decoder
+        .icc_profile()
+        .ok()
+        .flatten()
+        .filter(|p| p.get(16..20) == Some(b"RGB "));
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
     image.apply_orientation(orientation);
-    Some(Decoded { image, animated })
+    Some(Decoded {
+        image,
+        turned: orientation != Orientation::NoTransforms,
+        profile,
+    })
 }
 
-fn png(image: &DynamicImage) -> Option<Vec<u8>> {
+/// Dekodiert das Bild, bei Animationen das erste (Nachtrag 23.12.2026, Punkte 9 und 10).
+fn decode(bytes: &[u8], format: ImageFormat, blocks: Option<&Blocks>) -> Option<Decoded> {
+    match format {
+        // Der Dekoder füllt fehlende Bilddaten auf und meldet ein abgeschnittenes JPEG deshalb nicht.
+        ImageFormat::Jpeg => {
+            blocks?;
+        }
+        ImageFormat::Png if blocks.is_some_and(|b| b.separate_default_image) => {
+            let decoder =
+                PngDecoder::with_limits(Cursor::new(bytes), image::Limits::default()).ok()?;
+            let frame = decoder.apng().ok()?.into_frames().next()?.ok()?;
+            return Some(Decoded {
+                image: DynamicImage::ImageRgba8(frame.into_buffer()),
+                turned: false,
+                profile: None,
+            });
+        }
+        ImageFormat::WebP => {
+            if let Some(first) = image_blocks::webp_first_frame(bytes) {
+                return decode_with(WebPDecoder::new(Cursor::new(first)).ok()?);
+            }
+        }
+        _ => {}
+    }
+    let reader = ImageReader::with_format(Cursor::new(bytes), format);
+    decode_with(reader.into_decoder().ok()?)
+}
+
+fn png(image: &DynamicImage, profile: Option<&Vec<u8>>) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    image
-        .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
-        .ok()?;
+    let mut encoder = PngEncoder::new(&mut out);
+    if let Some(p) = profile.filter(|_| image.color().has_color()) {
+        encoder.set_icc_profile(p.clone()).ok()?;
+    }
+    image.write_with_encoder(encoder).ok()?;
     Some(out)
 }
 
 /// JPEG mit Qualität 85 auf weißem Grund.
-fn jpeg(image: &DynamicImage) -> Option<Vec<u8>> {
+fn jpeg(image: &DynamicImage, profile: Option<&Vec<u8>>) -> Option<Vec<u8>> {
     let mut rgb = image::RgbImage::new(image.width(), image.height());
     if image.color().has_alpha() {
         for (to, from) in rgb.pixels_mut().zip(image.to_rgba8().pixels()) {
@@ -133,9 +136,11 @@ fn jpeg(image: &DynamicImage) -> Option<Vec<u8>> {
         rgb = image.to_rgb8();
     }
     let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
-        .encode_image(&rgb)
-        .ok()?;
+    let mut encoder = JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY);
+    if let Some(p) = profile.filter(|_| image.color().has_color()) {
+        encoder.set_icc_profile(p.clone()).ok()?;
+    }
+    encoder.encode_image(&rgb).ok()?;
     Some(out)
 }
 
@@ -164,41 +169,39 @@ pub fn prepare_for_provider(
         _ => ImageFormat::WebP,
     };
     let unsupported = || AiStatus::SkippedUnsupportedFormat;
-    let Decoded { image, animated } = decode(bytes, format).ok_or_else(unsupported)?;
+    let blocks = image_blocks::read(bytes, format);
+    let decoded = decode(bytes, format, blocks.as_ref()).ok_or_else(unsupported)?;
+    let (image, profile) = (decoded.image, decoded.profile.as_ref());
     let size = (image.width(), image.height());
     let target = resized_dimensions(size.0, size.1, MAX_IMAGE_EDGE);
     let shrunk =
         (target != size).then(|| image.resize_exact(target.0, target.1, FilterType::Triangle));
     let current = shrunk.as_ref().unwrap_or(&image);
-    // Animierte Bilder (nur das erste Bild) und Formate, die der Anbieter nicht annimmt (Gemini: GIF), gehen als PNG hinaus
-    // (AI-026, Nachtrag 23.12.2026).
-    let mut ready = if animated || !provider_accepts(provider, media_type) {
-        ReadyImage {
-            media_type: "image/png",
-            bytes: png(current).ok_or_else(unsupported)?,
+    // Unverändert bis auf die Metadaten geht nur hinaus, was weder verkleinert noch gedreht noch animiert ist und der
+    // Anbieter annimmt (Gemini: kein GIF). Ist der Aufbau der Datei nicht lesbar, wird neu kodiert, damit keine Metadaten
+    // mitgehen (AI-026, Nachtrag 23.12.2026).
+    let as_is = blocks.filter(|b| {
+        shrunk.is_none() && !decoded.turned && !b.animated && provider_accepts(provider, media_type)
+    });
+    let mut ready = match as_is {
+        Some(blocks) => ReadyImage {
+            media_type,
+            bytes: blocks.assemble(bytes),
+            dimensions: size,
+        },
+        None if format == ImageFormat::Jpeg => ReadyImage {
+            media_type: "image/jpeg",
+            bytes: jpeg(current, profile).ok_or_else(unsupported)?,
             dimensions: target,
-        }
-    } else {
-        match &shrunk {
-            None => ReadyImage {
-                media_type,
-                bytes: bytes.to_vec(),
-                dimensions: size,
-            },
-            Some(small) if format == ImageFormat::Jpeg => ReadyImage {
-                media_type: "image/jpeg",
-                bytes: jpeg(small).ok_or_else(unsupported)?,
-                dimensions: target,
-            },
-            Some(small) => ReadyImage {
-                media_type: "image/png",
-                bytes: png(small).ok_or_else(unsupported)?,
-                dimensions: target,
-            },
-        }
+        },
+        None => ReadyImage {
+            media_type: "image/png",
+            bytes: png(current, profile).ok_or_else(unsupported)?,
+            dimensions: target,
+        },
     };
     if base64_len(ready.bytes.len()) > max_base64 {
-        ready.bytes = jpeg(current).ok_or_else(unsupported)?;
+        ready.bytes = jpeg(current, profile).ok_or_else(unsupported)?;
         ready.media_type = "image/jpeg";
         ready.dimensions = target;
         if base64_len(ready.bytes.len()) > max_base64 {

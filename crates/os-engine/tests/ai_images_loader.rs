@@ -241,6 +241,31 @@ async fn an_expired_form_session_stops_loading_from_its_hosts() {
 }
 
 // spec: AI-026
+// spec: CRAWL-120
+// Nachtrag 23.12.2026, Punkt 12: Sperrt der Sitzungsschutz die Bildadresse selbst → `auth`, ein Weiterleitungsziel →
+// `redirects`; in beiden Fällen kein Abruf der gesperrten Adresse.
+#[tokio::test]
+async fn the_session_guard_names_the_reason() {
+    let (fx, path) = crawl(base_config()).await;
+    let mut cfg = base_config();
+    cfg.auth.session_guard = vec![".*/img/a\\.png".into()];
+    cfg.auth.form = vec![os_model::config::FormLogin {
+        login_url: url("/anmelden"),
+        profile: Some("mitglied".into()),
+        ..Default::default()
+    }];
+    let secrets = MemorySecretStore::new();
+    let session = serde_json::json!({ "finalUrl": "", "cookies": [], "storage": [] });
+    secrets.set("form-session/mitglied", &session.to_string());
+    let l = loader(&fx, &path, &cfg, &secrets);
+    let direct = l.load(&url("/img/a.png")).await;
+    let redirected = l.load(&url("/weiter/ok")).await;
+    assert_eq!(direct, Err(ImageLoadError::Auth));
+    assert_eq!(redirected, Err(ImageLoadError::Redirects));
+    assert_eq!(fx.site.count(HOST, "/img/a.png"), 0);
+}
+
+// spec: AI-026
 // robots.txt sperrt → kein Abruf des Bildes, auch als Ziel einer Weiterleitung; Modus „ignorieren“ → geladen.
 #[tokio::test]
 async fn robots_txt_is_checked_for_every_target() {

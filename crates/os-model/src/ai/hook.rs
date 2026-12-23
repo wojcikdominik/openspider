@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 
+use super::sizes;
 use crate::CrawlConfig;
 
 /// Höchstlänge von `image_context` (AI-032).
@@ -20,7 +21,7 @@ pub const IMAGE_CONTEXT_MAX_CHARS: usize = 300;
 pub const STORED_PAGE_TEXT_MAX_CHARS: usize = 20_000;
 
 /// Bildkontext eines Bildes der Seite (AI-032 `image_context`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct ImageAiContext {
     /// Aufgelöste Bildadresse (sonst der Rohwert von `src`).
     pub src: String,
@@ -28,6 +29,17 @@ pub struct ImageAiContext {
     pub alt: Option<String>,
     /// Bildunterschrift bzw. umgebender Text, höchstens [`IMAGE_CONTEXT_MAX_CHARS`] Zeichen.
     pub context: Option<String>,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for ImageAiContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImageAiContext")
+            .field("src", &sizes::text(&self.src))
+            .field("alt", &sizes::optional(&self.alt))
+            .field("context", &sizes::optional(&self.context))
+            .finish()
+    }
 }
 
 /// Woher die Felder kommen, die 1.0 nicht in eigenen Spalten speichert (Text des Inhaltsbereichs, alle H2,
@@ -46,7 +58,7 @@ pub enum InputSource {
 }
 
 /// Eingabefelder einer Seiten-URL der Grundmenge G (AI-032) samt den Angaben für den Geltungsbereich.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct PageAiFields {
     /// Kennung in `urls`.
     pub url_id: i64,
@@ -76,6 +88,33 @@ pub struct PageAiFields {
     pub images: Vec<ImageAiContext>,
     /// Quelle der Felder ohne eigene Spalte.
     pub source: InputSource,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for PageAiFields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PageAiFields")
+            .field("url_id", &self.url_id)
+            .field("url", &sizes::text(&self.url))
+            .field("content_class", &self.content_class)
+            .field("status_code", &self.status_code)
+            .field("indexable", &self.indexable)
+            .field("title", &sizes::optional(&self.title))
+            .field("meta_description", &sizes::optional(&self.meta_description))
+            .field("h1", &sizes::texts(&self.h1))
+            .field("h2", &sizes::texts(&self.h2))
+            .field("page_text", &sizes::optional(&self.page_text))
+            .field("word_count", &self.word_count)
+            .field("html_lang", &sizes::optional(&self.html_lang))
+            .field("hreflang_self", &sizes::texts(&self.hreflang_self))
+            .field(
+                "structured_data_types",
+                &self.structured_data_types.as_deref().map(sizes::texts),
+            )
+            .field("images", &self.images)
+            .field("source", &self.source)
+            .finish()
+    }
 }
 
 impl PageAiFields {
@@ -188,7 +227,7 @@ pub type ImageLeaseFuture<'a> =
     Pin<Box<dyn Future<Output = Result<ImageLease, ImageLoadError>> + Send + 'a>>;
 
 /// Ein Eintrag je eindeutigem Paar (Bild-URL, Alt-Text) aus der Crawl-Datei (AI-026, AI-030, AI-056).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct ImageAiFields {
     /// Kennung des Bildes in `urls`.
     pub url_id: i64,
@@ -213,6 +252,27 @@ pub struct ImageAiFields {
     pub pages: u64,
     /// Kennungen dieser Seiten (Zählung über mehrere Alt-Texte eines Bildes, AI-073).
     pub page_ids: Vec<i64>,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for ImageAiFields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImageAiFields")
+            .field("url_id", &self.url_id)
+            .field("url", &sizes::text(&self.url))
+            .field("internal", &self.internal)
+            .field("status_code", &self.status_code)
+            .field("content_type", &self.content_type)
+            .field("size_bytes", &self.size_bytes)
+            .field("dimensions", &self.dimensions)
+            .field("alt", &sizes::optional(&self.alt))
+            .field("context", &sizes::optional(&self.context))
+            .field("page_url", &sizes::text(&self.page_url))
+            .field("page_title", &sizes::optional(&self.page_title))
+            .field("page_lang", &sizes::optional(&self.page_lang))
+            .field("pages", &self.pages)
+            .finish()
+    }
 }
 
 impl ImageAiFields {

@@ -533,7 +533,8 @@ async fn unusable_images_get_their_status_and_reason() {
             loaded: 2,
             bytes: 15 + png(1).len() as u64,
             unavailable: 1,
-            skipped: 2
+            // Mit den aus dem Crawl bekannten Ausschlüssen (SVG, zu groß).
+            skipped: 4
         }
     );
     assert_eq!(summary.notices.len(), 1);
@@ -718,4 +719,20 @@ async fn h1_suggestions_follow_length_and_title_option() {
     assert_eq!(r.candidates[2].violations, ["same_as_title"]);
     assert!(r.candidates[3].valid);
     assert!(provider.calls()[0].1.contains("must not be the same"));
+}
+
+// spec: AI-026
+// Punkt 14: Debug-Ausgaben der Eingaben nennen nur Größen, nie Texte der Seite.
+#[test]
+fn debug_output_never_shows_page_texts() {
+    let images = alt_images(
+        &[pair(FIRST, "geheim.png", Some("Geheimer Alt-Text"), &[1])],
+        &BTreeSet::new(),
+        5,
+        false,
+    );
+    let shown = format!("{:?} {:?}", images[&FIRST], images[&FIRST].input());
+    for secret in ["Geheim", "geheim", "Zelte für", "Übernachten"] {
+        assert!(!shown.contains(secret), "{secret}: {shown}");
+    }
 }

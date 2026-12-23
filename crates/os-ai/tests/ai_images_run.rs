@@ -252,6 +252,8 @@ async fn six_images_give_three_requests_and_one_load_each() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].params_json, r#"{"alt":"Wanderrucksack"}"#);
     assert_eq!(out.images.loaded, 3);
+    // Nachtrag 23.12.2026, Punkt 13: auch die schon aus dem Crawl bekannten Ausschlüsse (dekorativ, ohne Alt, SVG).
+    assert_eq!(out.images.skipped, 3);
     assert!(out
         .notices
         .contains(&RunNotice::ImagesLoaded { stats: out.images }));
@@ -758,11 +760,11 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 // Laufverzeichnis, in den Notizen des Laufs oder in `Debug`-Ausgaben.
 #[tokio::test]
 async fn image_bytes_never_reach_the_disk_or_debug_output() {
-    // Textblock vor IEND: Das Bild bleibt gültig und geht unverändert hinaus.
+    // Eigener Block vor IEND (keine Metadaten nach AI-026): Das Bild bleibt gültig und geht unverändert hinaus.
     let marker = b"MARK-IMG-026-MARK-IMG-026-MARK-IMG-026";
     let mut bytes = png(64, 200);
     let mut chunk = (marker.len() as u32 + 2).to_be_bytes().to_vec();
-    let mut body = b"tEXtc\0".to_vec();
+    let mut body = b"abNac\0".to_vec();
     body.extend_from_slice(marker);
     let crc = {
         let mut c = !0u32;

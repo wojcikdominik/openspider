@@ -13,6 +13,7 @@
 pub mod answer;
 pub mod question;
 
+use os_model::ai::sizes;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -58,10 +59,20 @@ pub const DECISIONS_CAPABILITIES: Capabilities = Capabilities {
 };
 
 /// Teil der Eingabe.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum InputPart {
     Text(String),
     Image(PreparedImage),
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for InputPart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(text) => f.debug_tuple("Text").field(&sizes::text(text)).finish(),
+            Self::Image(image) => f.debug_tuple("Image").field(image).finish(),
+        }
+    }
 }
 
 /// Eingabe eines Requests (für alle Fragen eines Requests gleich).
