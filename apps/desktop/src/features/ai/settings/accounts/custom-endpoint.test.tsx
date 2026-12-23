@@ -141,7 +141,7 @@ describe("Eigene Endpunkte", () => {
     act(() => openApiAccess("ga4"));
     const dialog = await screen.findByRole("dialog", { name: "API access" });
     const tabs = () => within(within(dialog).getByRole("tablist", { name: "Integrations" })).getAllByRole("tab");
-    // Elf feste Einträge, der eigene Endpunkt, zuletzt evnxt (CLOUD-010).
+    // Elf feste Einträge, der eigene Endpunkt, zuletzt evnxt (CLOUD-002).
     await waitFor(() => expect(tabs()).toHaveLength(13));
     expect(tabs()[11]).toHaveTextContent("AI · Custom endpointsGatewayError: Address changed – enter the key again");
   });
