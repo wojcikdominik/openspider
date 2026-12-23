@@ -159,12 +159,11 @@ test("Alt-Texte: Dialog, Datenfluss, Voranschlag, Lauf, Bild anzeigen und Prüfe
   expect(hits.filter((h) => h.startsWith("/images/")).sort()).toEqual(["/images/linie.png", "/images/zelt.png"]);
   hits.length = 0;
 
-  // Filter „Alt Text“ mit seinen Standardspalten; Zeilen nach Adresse: linie.png, zelt.png.
+  // Filter „Alt Text“; Zeilen nach Adresse: linie.png, zelt.png.
   const panel = page.locator("aside.os-ai-sugg");
   const grid = page.locator("#data-panel .os-data-grid");
   await chooseFilter(page, "Alt Text");
   await expect(page.locator("#data-panel").getByRole("gridcell", { name: /zelt\.png$/ })).toBeAttached({ timeout: 20_000 });
-  await expect(page.locator("#data-panel").getByRole("columnheader", { name: "Alt Text", exact: true })).toBeAttached();
   await grid.click({ position: { x: 160, y: 46 } });
   await expect(panel.locator(".os-ai-sugg-address")).toContainText("linie.png", { timeout: 20_000 });
   await expect(panel.getByTestId("ai-sugg-decorative")).toBeVisible();
@@ -214,10 +213,22 @@ test("Alt-Texte: Dialog, Datenfluss, Voranschlag, Lauf, Bild anzeigen und Prüfe
   await page.keyboard.press("Enter");
   await expect(panel.getByTestId("ai-sugg-review")).toHaveText("Rejected");
 
+  // Die Spalten der Alt-Texte stehen rechts von denen für Title, Meta Description und H1; die Tabelle zeichnet nur den sichtbaren Teil.
+  const suggestion = page.locator("#data-panel").getByRole("columnheader", { name: "Alt Text Suggestion 1", exact: true });
+  await grid.hover({ position: { x: 160, y: 46 } });
+  await expect.poll(async () => {
+    if (await suggestion.count()) return true;
+    await page.mouse.wheel(300, 0);
+    return false;
+  }, { timeout: 30_000, intervals: [100] }).toBe(true);
+  await language(page, "de");
+  await shot(page, "7-tab-vorschlaege");
+  await language(page, "en");
+
   await openTab(page, "content", "Images");
   await chooseFilter(page, "AI Alt Text Suggestions");
   await expect(page.locator("#data-panel").getByRole("gridcell", { name: /zelt\.png$/ })).toBeAttached({ timeout: 20_000 });
   await language(page, "de");
-  await shot(page, "7-tab-bilder");
+  await shot(page, "8-tab-bilder");
   await language(page, "en");
 });

@@ -176,8 +176,8 @@ export function ReviewPanel({ urlId, selected }: ReviewPanelProps) {
         <dt>{t("ai-suggestions-review")}</dt>
         <dd data-testid="ai-sugg-review">{t(`ai-suggestions-review-${(el.review ?? "Open").toLowerCase()}`)}</dd>
         <dt>{t("ai-suggestions-current")}</dt>
-        <dd>{element === "alt" && !el.current
-          ? t(el.image?.alt === "" ? "ai-suggestions-alt-empty" : "ai-suggestions-alt-missing")
+        <dd>{element === "alt" && !el.image?.alt
+          ? [t(el.image?.alt === "" ? "ai-suggestions-alt-empty" : "ai-suggestions-alt-missing"), el.current].filter(Boolean).join(" ")
           : el.current ?? t("ai-suggestions-empty")}{el.currentPixelWidth ? ` · ${el.currentPixelWidth} px` : ""}</dd>
         {el.image && <><dt>{t("ai-suggestions-pages")}</dt><dd data-testid="ai-sugg-pages">{t("ai-suggestions-pages-count", { count: el.image.pages })}</dd>
           <dt>{t("ai-suggestions-context-page")}</dt><dd>{el.image.page}</dd></>}

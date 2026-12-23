@@ -306,9 +306,9 @@ pub fn tab() -> TabDef {
     let mut columns = tab.columns;
     columns.extend(element_columns(&TITLE, true));
     columns.extend(element_columns(&META, true));
-    // H1 und Alt-Text sind Standardspalten ihrer Filter; in „All“ bleiben sie einblendbar.
-    columns.extend(element_columns(&H1, false));
-    columns.extend(element_columns(&ALT, false));
+    // Auch H1 und Alt-Text sichtbar: Die Tabelle der App zeigt je Tab dieselben Spalten, nicht die Standardspalten des Filters.
+    columns.extend(element_columns(&H1, true));
+    columns.extend(element_columns(&ALT, true));
     tab.columns = columns;
     let [title_cols, meta_cols, h1_cols, alt_cols] = default_columns();
     let real = "s.element IN ('title', 'meta_description', 'h1', 'alt')";
@@ -450,6 +450,25 @@ mod tests {
         assert!(!titles
             .default_columns
             .contains(&"Meta Description Suggestion 1"));
+    }
+
+    // spec: AI-073
+    // spec: AI-074
+    // Vorschläge für H1 und Alt-Text stehen ohne weitere Einstellung in der Tabelle des Tabs.
+    #[test]
+    fn h1_and_alt_columns_are_visible_by_default() {
+        let tab = tab();
+        for key in [
+            "H1 Suggestion 1",
+            "H1 Review Status",
+            "Alt Text",
+            "Alt Text Suggestion 1",
+            "Decorative Suggested",
+            "Alt Text Review Status",
+        ] {
+            let column = tab.columns.iter().find(|c| c.key == key).unwrap();
+            assert!(column.default_visible, "{key}");
+        }
     }
 
     // spec: AI-020 [M4]

@@ -67,6 +67,13 @@ describe("Prüfbereich für Bilder", () => {
     expect(calls("detail.serpMeasure")).toHaveLength(0);
   });
 
+  // spec: AI-073
+  it("nennt einen fehlenden oder leeren Alt-Text auch bei weiteren abweichenden Einbindungen", async () => {
+    current = image({ current: "(+1)", image: { alt: "", more: 1, pages: 2, page: "http://ai.test/" } });
+    render(<ReviewPanel urlId={9} selected={[9]} />);
+    expect(await screen.findByText('(leer, alt="") (+1)')).toBeInTheDocument();
+  });
+
   // spec: AI-026
   it("lädt das Bild nur auf Klick, blendet es wieder aus und nennt sonst den Grund", async () => {
     render(<ReviewPanel urlId={9} selected={[9]} />);
