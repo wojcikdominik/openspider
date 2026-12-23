@@ -10,6 +10,9 @@
 //! * `candidate = k ≥ 1` – der k-te Kandidat in der Reihenfolge der Antworten (alle Runden nacheinander, AI-070):
 //!   `value`, `status` (`valid`/`invalid`), `violations_json` = Liste der Verstöße, `length`, `pixel_width`, `round`,
 //!   `model`, `request_id`.
+//! * Element `alt` (AI-073, M4-V02): `url_id` ist das Bild; `value` des Elementeintrags trägt die Angaben der Einbindung,
+//!   aus der der Kontext stammt ([`AltSubject`], JSON), `decorative` die Einschätzung des Modells und `status_detail` den
+//!   Grund eines nicht ladbaren Bildes (AI-020).
 //! * Element `focus` mit `candidate = 0` – importierter Fokus-Begriff je URL (CSV `Address,Keyword`, AI-070).
 //!
 //! [`commit`] schreibt Protokollzeilen (`ai_requests`), Cache-Einträge (`ai_cache`) und den Elementeintrag in **einer**
@@ -27,7 +30,7 @@ pub const TABLE: &str = "ai_suggestions";
 /// Elementkennungen in `ai_suggestions.element`.
 pub const ELEMENT_TITLE: &str = "title";
 pub const ELEMENT_META_DESCRIPTION: &str = "meta_description";
-/// Reserviert für M4-V02 (AI-074, AI-073).
+/// M4-V02 (AI-074, AI-073).
 pub const ELEMENT_H1: &str = "h1";
 pub const ELEMENT_ALT: &str = "alt";
 /// Pseudo-Element für importierte Fokus-Begriffe (kein Vorschlag).
@@ -127,6 +130,52 @@ pub struct AcceptedValue {
     pub at: String,
 }
 
+/// Einbindung, aus der der Kontext eines Alt-Text-Vorschlags stammt (AI-073, Nachtrag 22.12.2026).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AltSubject {
+    /// Alt-Text dieser Einbindung (normalisiert); `None` = kein Attribut.
+    pub alt: Option<String>,
+    /// Weitere verschiedene betroffene Alt-Texte (Anzeige „(+n)“).
+    pub more: u32,
+    /// Seiten mit einer betroffenen Einbindung (Spalte `Pages`).
+    pub pages: u32,
+    /// Adresse und Sprache der Seite, aus der Titel, Umgebungstext und Sprache stammen.
+    pub page: String,
+    pub language: Option<String>,
+}
+
+impl AltSubject {
+    fn to_json(&self) -> String {
+        serde_json::json!({
+            "alt": self.alt, "more": self.more, "pages": self.pages, "page": self.page, "lang": self.language,
+        })
+        .to_string()
+    }
+    fn parse(text: &str) -> Option<Self> {
+        let v: Value = serde_json::from_str(text).ok()?;
+        let text = |k: &str| v[k].as_str().map(str::to_string);
+        let number = |k: &str| v[k].as_u64().and_then(|n| u32::try_from(n).ok());
+        Some(Self {
+            alt: text("alt"),
+            more: number("more")?,
+            pages: number("pages")?,
+            page: text("page")?,
+            language: text("lang"),
+        })
+    }
+    /// `Alt Text` mit dem Zusatz „(+n)“; `None` ohne Attribut und ohne weitere Texte.
+    pub fn display(&self) -> Option<String> {
+        match (&self.alt, self.more) {
+            (alt, 0) => alt.clone(),
+            (alt, n) => Some(
+                format!("{} (+{n})", alt.as_deref().unwrap_or(""))
+                    .trim_start()
+                    .to_string(),
+            ),
+        }
+    }
+}
+
 /// Der Elementeintrag einer URL mit allen Kandidaten.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElementRecord {
@@ -152,6 +201,12 @@ pub struct ElementRecord {
     pub run_id: Option<i64>,
     pub review: ReviewStatus,
     pub accepted: Option<AcceptedValue>,
+    /// Detailgrund zu `Skipped (image unavailable)` (AI-020, Nachtrag 22.12.2026).
+    pub status_detail: Option<String>,
+    /// `Decorative Suggested` (AI-073); `None` ohne Einschätzung bzw. bei anderen Elementen.
+    pub decorative: Option<bool>,
+    /// Nur bei `alt`.
+    pub subject: Option<AltSubject>,
 }
 
 impl ElementRecord {
@@ -174,6 +229,9 @@ impl ElementRecord {
             run_id: None,
             review: ReviewStatus::Open,
             accepted: None,
+            status_detail: None,
+            decorative: None,
+            subject: None,
         }
     }
 
@@ -258,8 +316,9 @@ pub fn save(conn: &Connection, r: &ElementRecord) -> Result<(), StoreError> {
         "INSERT INTO ai_suggestions(url_id, element, candidate, value, status, violations_json, review_status, \
          accepted_value, model, request_id, provisional, generated_at, display_order, selected, focus, rounds, run_id, \
          accepted_length, accepted_pixel_width, accepted_violations_json, accepted_origin, accepted_candidate, \
-         accepted_at) \
-         VALUES (?1, ?2, 0, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+         accepted_at, status_detail, decorative) \
+         VALUES (?1, ?2, 0, ?22, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, \
+         ?23, ?24)",
     )?
     .execute(params![
         r.url_id,
@@ -283,6 +342,9 @@ pub fn save(conn: &Connection, r: &ElementRecord) -> Result<(), StoreError> {
         accepted.map(|a| a.origin.as_str()),
         accepted.and_then(|a| a.candidate),
         accepted.map(|a| a.at.clone()),
+        r.subject.as_ref().map(AltSubject::to_json),
+        r.status_detail,
+        r.decorative,
     ])?;
     let mut insert = conn.prepare_cached(
         "INSERT INTO ai_suggestions(url_id, element, candidate, value, status, violations_json, model, request_id, \
@@ -334,6 +396,8 @@ struct RawRow {
     accepted_origin: Option<String>,
     accepted_candidate: Option<i64>,
     accepted_at: Option<String>,
+    status_detail: Option<String>,
+    decorative: Option<bool>,
 }
 
 fn assemble(rows: Vec<RawRow>) -> Vec<ElementRecord> {
@@ -364,6 +428,9 @@ fn assemble(rows: Vec<RawRow>) -> Vec<ElementRecord> {
                         .collect()
                 })
                 .unwrap_or_default();
+            let subject = (row.element == ELEMENT_ALT)
+                .then(|| row.value.as_deref().and_then(AltSubject::parse))
+                .flatten();
             out.push(ElementRecord {
                 url_id: row.url_id,
                 element: row.element,
@@ -381,6 +448,9 @@ fn assemble(rows: Vec<RawRow>) -> Vec<ElementRecord> {
                 run_id: row.run_id,
                 review: ReviewStatus::parse(&row.review),
                 accepted,
+                status_detail: row.status_detail,
+                decorative: row.decorative,
+                subject,
             });
         } else if let Some(last) = out
             .last_mut()
@@ -403,8 +473,8 @@ fn assemble(rows: Vec<RawRow>) -> Vec<ElementRecord> {
 const SELECT: &str =
     "SELECT url_id, element, candidate, value, status, violations_json, review_status, accepted_value, model, \
     request_id, length, pixel_width, round, provisional, generated_at, display_order, selected, focus, rounds, run_id, \
-    accepted_length, accepted_pixel_width, accepted_violations_json, accepted_origin, accepted_candidate, accepted_at \
-    FROM ai_suggestions";
+    accepted_length, accepted_pixel_width, accepted_violations_json, accepted_origin, accepted_candidate, accepted_at, \
+    status_detail, decorative FROM ai_suggestions";
 
 fn query(
     conn: &Connection,
@@ -441,6 +511,8 @@ fn query(
                 accepted_origin: r.get(23)?,
                 accepted_candidate: r.get(24)?,
                 accepted_at: r.get(25)?,
+                status_detail: r.get(26)?,
+                decorative: r.get(27)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -536,6 +608,7 @@ pub fn mark_pending(
             if let Some(old) = old {
                 r.review = old.review;
                 r.accepted = old.accepted;
+                r.subject = old.subject;
             }
             save(conn, &r)?;
         }
@@ -716,6 +789,38 @@ pub fn answers(conn: &Connection, question_id: &str) -> Result<Vec<(i64, Value)>
         .collect())
 }
 
+/// Antworten einer Bildfrage je Paar (Bild, Alt-Text) mit Wahrscheinlichkeit (AI-056; Geltungsbereich der
+/// Alt-Text-Vorschläge, AI-073).
+pub fn image_answers(
+    conn: &Connection,
+    question_id: &str,
+) -> Result<Vec<(i64, Option<String>, f64)>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT url_id, json_extract(params_json, '$.alt'), json_extract(answer_json, '$.probability') \
+         FROM ai_answers WHERE question_id = ?1 AND status IN ('Success', 'Success (cached)') \
+         AND json_extract(answer_json, '$.probability') IS NOT NULL ORDER BY url_id",
+    )?;
+    let rows = stmt
+        .query_map([question_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Adressen zu URL-IDs.
+pub fn addresses(
+    conn: &Connection,
+    url_ids: &[i64],
+) -> Result<std::collections::BTreeMap<i64, String>, StoreError> {
+    let mut stmt = conn.prepare_cached("SELECT address FROM urls WHERE id = ?1")?;
+    let mut out = std::collections::BTreeMap::new();
+    for id in url_ids {
+        if let Some(address) = stmt.query_row([id], |r| r.get(0)).optional()? {
+            out.insert(*id, address);
+        }
+    }
+    Ok(out)
+}
+
 /// URLs eines Segments (CRAWL-134), aufsteigend.
 pub fn segment_url_ids(conn: &Connection, segment_id: i64) -> Result<Vec<i64>, StoreError> {
     let mut stmt =
@@ -803,6 +908,10 @@ pub fn export_records(conn: &Connection, element: &str) -> Result<Vec<ExportReco
                 )
                 .optional()?,
             None => None,
+        };
+        let current = match &record.subject {
+            Some(subject) => subject.display(),
+            None => current,
         };
         out.push(ExportRecord {
             address,
