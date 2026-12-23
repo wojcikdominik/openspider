@@ -1181,6 +1181,8 @@ enum SuggestEnd {
 struct QueueStore {
     app: App,
     key: crate::pool::CrawlKey,
+    /// Einträge, die die Crawl-Datei nicht annahm (jeder Wortlaut einmal). Der Lauf geht weiter; sie bleiben `Pending`.
+    lost: std::sync::Mutex<Vec<String>>,
 }
 
 impl QueueStore {
@@ -1216,7 +1218,16 @@ impl sg::SuggestStore for QueueStore {
         })
     }
     fn commit(&self, commit: store::SuggestionCommit) -> sg::run::StoreFuture<'_, Vec<i64>> {
-        self.submit(move |conn| store::commit(conn, &commit))
+        Box::pin(async move {
+            let result = self.submit(move |conn| store::commit(conn, &commit)).await;
+            if let Err(e) = &result {
+                let mut lost = self.lost.lock().unwrap_or_else(|p| p.into_inner());
+                if !lost.contains(e) {
+                    lost.push(e.clone());
+                }
+            }
+            result
+        })
     }
     fn load_all(&self, element: Element) -> sg::run::StoreFuture<'_, Vec<store::ElementRecord>> {
         self.submit(move |conn| store::load_all(conn, element.id()))
@@ -1242,6 +1253,7 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
     let fs = QueueStore {
         app: job.app.clone(),
         key: job.key.clone(),
+        lost: std::sync::Mutex::default(),
     };
     let (path, run_env, config) = (job.path.clone(), env.clone(), job.config.clone());
     let (ledger, run_id) = fs
@@ -1344,6 +1356,9 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
             "de": n.message_de(),
             "en": n.message_en(),
         })).collect::<Vec<_>>(),
+        "commitErrors": super::ai_prompts::not_saved(
+            &fs.lost.lock().unwrap_or_else(|p| p.into_inner()),
+        ),
         "elements": elements.iter().map(|(e, s)| json!({
             "element": e.id(),
             "task": e.task().as_str(),
