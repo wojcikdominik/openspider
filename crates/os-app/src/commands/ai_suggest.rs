@@ -14,8 +14,15 @@
 //! * `ai.suggestCheck`: Live-Prüfung eines bearbeiteten Texts inkl. Pixelbreite (AI-076, UI-038 im Kern).
 //! * `ai.suggestRecheck`: Neuprüfung aller Kandidaten mit den aktuellen Grenzwerten ohne Request (AI-075).
 //! * `ai.suggestFocusImport`: Fokus-Begriffe aus einer CSV `Address,Keyword` (AI-070).
+//! * `ai.suggestImage`: „Bild anzeigen“ im Prüfbereich ([`images`], AI-026).
+//! * `ai.suggestImplementation`: Umsetzungskontrolle gegen einen früheren Crawl ([`recrawl`], AI-078).
+//!
+//! H1 (AI-074) läuft wie Title; Einträge für Alt-Texte (AI-073) sind Bilder und kommen aus [`images`].
 //!
 //! Pixelbreiten berechnet ausschließlich `os_parse::pixel::width_px` (UI-038); das Frontend misst nie selbst.
+mod images;
+mod recrawl;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::future::BoxFuture;
@@ -141,6 +148,21 @@ impl SiteContext {
             .map(|(id, p)| (*id, p.language.clone()))
             .collect()
     }
+
+    /// „H1 darf Title gleichen“ ist aus (AI-074): aktueller und übernommener Title jeder Seite sind für ihre H1 gesperrt.
+    fn forbid_h1_like_title(&mut self, titles: &[store::ElementRecord]) {
+        for row in &self.rows {
+            let accepted = titles
+                .iter()
+                .find(|r| r.url_id == row.url_id)
+                .and_then(|r| r.accepted.as_ref())
+                .map(|a| a.value.clone());
+            let titles: Vec<String> = row.title.clone().into_iter().chain(accepted).collect();
+            if !titles.is_empty() {
+                self.index.forbid_titles(row.url_id, titles);
+            }
+        }
+    }
 }
 
 /// Seitensprache (`html_lang`) und Text des Inhaltsbereichs einer Seite nach der Quellenreihenfolge aus 08 AI-032
@@ -208,12 +230,16 @@ pub fn site_context(
 macro_rules! read_context {
     ($file:expr, $cfg:expr) => {{
         let file = $file;
-        site_context(
+        let mut ctx = site_context(
             store::site_data(file, false)?,
             &os_store::ai::inputs::read_all(file.conn())?,
             &|id| os_store::queries::stored_html(file, os_model::UrlId(id)),
             $cfg,
-        )?
+        )?;
+        if !$cfg.ai.suggestions.h1_may_equal_title.get() {
+            ctx.forbid_h1_like_title(&store::load_all(file.conn(), Element::Title.id())?);
+        }
+        ctx
     }};
 }
 
@@ -251,20 +277,17 @@ pub fn context_with(data: store::SiteData, sources: &BTreeMap<i64, PageSource>) 
             .as_deref()
             .map(excerpt)
             .filter(|t| !t.is_empty());
-        let mut language = source.html_lang;
-        if language.is_none() {
-            let sample = [
-                text.as_deref(),
-                row.title.as_deref(),
-                row.h1.as_deref(),
-                row.meta_description.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-            language = sg::lang::detect(&sample, sg::lang::MIN_CONFIDENCE);
-        }
+        let sample = [
+            text.as_deref(),
+            row.title.as_deref(),
+            row.h1.as_deref(),
+            row.meta_description.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+        let language = os_ai::prompt_text::page_language(source.html_lang.as_deref(), &sample);
         inputs.insert(
             row.url_id,
             PageInput {
@@ -324,6 +347,14 @@ pub const META_FILTERS: [&str; 6] = [
     "Below {meta_description.min_px} Pixels",
 ];
 
+/// Problemfilter der H1 (AI-074: ONPAGE-121 bis 124).
+pub const H1_FILTERS: [&str; 4] = [
+    "Missing",
+    "Duplicate",
+    "Over {h1.max_chars} Characters",
+    "Multiple",
+];
+
 /// Mitgliedschaften der Filter eines Tabs unter den URL-IDs (im Pool: `os_analyze::views::filter_members_in`).
 pub type MembersFn<'a> =
     &'a dyn Fn(os_analyze::defs::TabDef, &[i64]) -> Result<Vec<FilterMembers>, CmdError>;
@@ -376,6 +407,9 @@ pub fn scope_ids_at(
                 Element::MetaDescription => {
                     (os_analyze::tabs::meta_description::tab(), &META_FILTERS)
                 }
+                Element::H1 => (os_analyze::tabs::h1::tab(), &H1_FILTERS),
+                // Bilder haben ihren eigenen Geltungsbereich ([`images::scope_ids`]).
+                Element::Alt => return Ok(Vec::new()),
             };
             let mut set: BTreeSet<i64> = members(tab, &s)?
                 .into_iter()
@@ -526,14 +560,44 @@ fn has_key(app: &App, provider: &str) -> bool {
 /// Argumenten des Laufs; der Schätzer für `ai.costEstimate` (der nur `AiRunArgs` erhält) rechnet damit, sodass Voranschlag
 /// und Lauf dieselben Einträge zählen (AI-012). Ohne vorherige Planung gilt der Standard-Geltungsbereich.
 #[derive(Default)]
-struct LastPlan(std::sync::Mutex<std::collections::HashMap<String, PlanArgs>>);
+struct LastPlan(std::sync::Mutex<std::collections::HashMap<String, WindowPlan>>);
+
+/// Letzte Planung eines Fensters.
+#[derive(Clone, Default)]
+struct WindowPlan {
+    args: PlanArgs,
+    /// Bilder, Hosts und davon externe Bilder, die der geplante Lauf neu laden würde (AI-018, Nachtrag 22.12.2026).
+    images: Option<(u64, u64, u64)>,
+}
+
+impl LastPlan {
+    fn get(&self, window: &crate::WindowId) -> Option<WindowPlan> {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&window.0)
+            .cloned()
+    }
+    fn set(&self, window: &crate::WindowId, plan: WindowPlan) {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(window.0.clone(), plan);
+    }
+}
+
+/// Bilder, Hosts und davon externe Bilder des in diesem Fenster geplanten Vorschlagslaufs.
+pub(super) fn planned_images(app: &App, window: &crate::WindowId) -> Option<(u64, u64, u64)> {
+    app.ext::<LastPlan>().get(window)?.images
+}
 
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct PlanArgs {
-    /// Elementkennungen (`title`, `meta_description`); leer = die im Profil aktiven, sonst beide.
+    /// Elementkennungen (`title`, `meta_description`, `h1`, `alt`); leer = die im Profil aktiven, sonst Title und Meta
+    /// Description.
     elements: Vec<String>,
-    /// Aufgaben wie in `AiRunArgs.tasks` (`suggest-title`, `suggest-meta`).
+    /// Aufgaben wie in `AiRunArgs.tasks` (`suggest-title`, `suggest-meta`, `suggest-h1`, `suggest-alt`).
     tasks: Vec<String>,
     scope: Scope,
     sample: Option<u32>,
@@ -545,7 +609,10 @@ fn elements_of(args: &PlanArgs, cfg: &CrawlConfig) -> Result<Vec<Element>, CmdEr
         out.push(element_of(id)?);
     }
     for task in &args.tasks {
-        match Element::ALL.into_iter().find(|e| e.task().as_str() == task) {
+        match Element::EVERY
+            .into_iter()
+            .find(|e| e.task().as_str() == task)
+        {
             Some(e) => out.push(e),
             None if task.starts_with("suggest-") => {
                 return Err(CmdError::invalid_input("err-suggest-element", "tasks")
@@ -555,12 +622,7 @@ fn elements_of(args: &PlanArgs, cfg: &CrawlConfig) -> Result<Vec<Element>, CmdEr
         }
     }
     if out.is_empty() {
-        if cfg.ai.suggestions.title {
-            out.push(Element::Title);
-        }
-        if cfg.ai.suggestions.meta {
-            out.push(Element::MetaDescription);
-        }
+        out.extend(profile_elements(cfg));
     }
     if out.is_empty() {
         out = Element::ALL.to_vec();
@@ -568,6 +630,16 @@ fn elements_of(args: &PlanArgs, cfg: &CrawlConfig) -> Result<Vec<Element>, CmdEr
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+/// Im Profil eingeschaltete Elemente (`ai.suggestions.title`, `meta`, `h1`, `alt`).
+fn profile_elements(cfg: &CrawlConfig) -> impl Iterator<Item = Element> {
+    let s = &cfg.ai.suggestions;
+    let on = [s.title, s.meta, s.h1, s.alt];
+    Element::EVERY
+        .into_iter()
+        .zip(on)
+        .filter_map(|(e, on)| on.then_some(e))
 }
 
 /// Geltungsbereiche je Element.
@@ -579,17 +651,30 @@ type Skipped = BTreeMap<Element, BTreeSet<i64>>;
 /// Übernommene URLs je Element aus der Crawl-Datei (lesend).
 fn skipped_in(conn: &os_store::ai::cache::Connection) -> Result<Skipped, os_store::StoreError> {
     let mut out = BTreeMap::new();
-    for element in Element::ALL {
+    for element in Element::EVERY {
         let records = store::load_all(conn, element.id())?;
         out.insert(element, sg::estimate::taken_over_ids(&records));
     }
     Ok(out)
 }
 
+/// Ergebnis der Planung ([`plan`]).
+struct Planned {
+    json: Value,
+    scopes: Scopes,
+    /// Zeilen für `ai.costEstimate` (AI-012).
+    entries: Vec<super::ai_cost::EstimateEntry>,
+    /// Bilder, die der Lauf neu laden würde.
+    reload: Option<os_ai::decisions::exec::ImageReload>,
+    /// Davon Bilder fremder Hosts.
+    external: u64,
+}
+
 /// Geltungsbereich und Voranschlag je Element; dazu die Zeilen für `ai.costEstimate` (AI-012).
 #[allow(clippy::too_many_arguments)]
 fn plan(
     ctx: &SiteContext,
+    images: &images::Images,
     cfg: &CrawlConfig,
     args: &PlanArgs,
     key_for: &dyn Fn(&str) -> bool,
@@ -597,7 +682,7 @@ fn plan(
     members: MembersFn<'_>,
     segment: SegmentFn<'_>,
     skipped: &Skipped,
-) -> Result<(Value, Scopes, Vec<super::ai_cost::EstimateEntry>), CmdError> {
+) -> Result<Planned, CmdError> {
     let options = options_from(cfg).validated().map_err(|e| {
         CmdError::invalid_input("err-suggest-options", "ai.suggestions").with_detail(e.0)
     })?;
@@ -606,9 +691,15 @@ fn plan(
     let mut scopes = Vec::new();
     let mut entries = Vec::new();
     let mut total = 0u64;
+    let mut reload = None;
+    let mut external = 0u64;
     for element in elements_of(args, cfg)? {
-        let true_at = mismatch_true_at(cfg, element.mismatch_question());
-        let mut ids = scope_ids_at(ctx, element, &args.scope, members, segment, true_at)?;
+        let mut ids = if element == Element::Alt {
+            images::scope_ids(images, &args.scope, segment)?
+        } else {
+            let true_at = mismatch_true_at(cfg, element.mismatch_question());
+            scope_ids_at(ctx, element, &args.scope, members, segment, true_at)?
+        };
         // AI-071, Nachtrag K4-33 (ergänzt 28.11.2026): übernommene URLs sind kein Eintrag des Laufs, auch nicht im
         // Voranschlag.
         if let Some(skip) = skipped.get(&element) {
@@ -621,24 +712,38 @@ fn plan(
             .iter()
             .filter_map(|id| ctx.inputs.get(id).cloned())
             .collect();
+        // AI-012, Nachtrag 22.12.2026: ohne die aus dem Crawl bekannten Ausschlüsse (SVG, über 20 MiB); im Lauf erhalten
+        // sie ihren Status.
+        let sendable: Vec<&sg::alt::AltImage> = if element == Element::Alt {
+            ids.iter()
+                .filter_map(|id| images.get(id))
+                .filter(|i| i.excluded().is_none())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let estimate = element_plan(element, cfg, settings).map(|(plan, rates, overhead)| {
-            let e = sg::estimate::estimate(
-                &SuggestEstimate {
-                    element,
-                    pages: &pages,
-                    limits: ElementLimits::from_config(element, cfg),
-                    options,
-                    plan: &plan,
-                    basis: rates.as_ref().map(PriceBasis::Rates),
-                    api_key_present: key_for(&plan.model.provider),
-                    schema_overhead_tokens: overhead,
-                    calibration: Calibration::UNCALIBRATED,
-                    output_calibration: Calibration::UNCALIBRATED,
-                    redactor: &redactor,
-                    style: &NoStyleRules,
-                },
-                &NoCache,
-            );
+            let input = SuggestEstimate {
+                element,
+                pages: &pages,
+                limits: ElementLimits::from_config(element, cfg),
+                options,
+                plan: &plan,
+                basis: rates.as_ref().map(PriceBasis::Rates),
+                api_key_present: key_for(&plan.model.provider),
+                schema_overhead_tokens: overhead,
+                calibration: Calibration::UNCALIBRATED,
+                output_calibration: Calibration::UNCALIBRATED,
+                redactor: &redactor,
+                style: &NoStyleRules,
+            };
+            let e = if element == Element::Alt {
+                let tokens = images::catalog_image_tokens(&plan);
+                reload = Some(sg::alt::reload(sendable.iter().copied(), tokens.as_ref()));
+                sg::estimate::estimate_images(&input, &sendable, tokens.as_ref(), &NoCache)
+            } else {
+                sg::estimate::estimate(&input, &NoCache)
+            };
             total = total.saturating_add(e.estimate.expected.map_or(0, |m| m.0));
             entries.push((e.estimate.clone(), e.reasoning, Some(e.requests)));
             json!({
@@ -658,6 +763,12 @@ fn plan(
                 "calibrated": e.estimate.calibrated,
             })
         });
+        external += sendable.iter().filter(|i| !i.image.internal).count() as u64;
+        let counted: Vec<i64> = if element == Element::Alt {
+            sendable.iter().map(|i| i.image.url_id).collect()
+        } else {
+            ids.clone()
+        };
         if estimate.is_none() {
             // Eigener Endpunkt, der hier nicht eingerichtet ist (INTEG-161 (15)).
             let task = element.task().as_str();
@@ -669,7 +780,7 @@ fn plan(
                 let row = RequestTaskEstimate::missing_key(
                     task.to_string(),
                     m.model.clone(),
-                    ids.len() as u64,
+                    counted.len() as u64,
                 );
                 entries.push((row.estimate, row.reasoning, Some(row.requests)));
             }
@@ -677,8 +788,9 @@ fn plan(
         elements.push(json!({
             "element": element.id(),
             "task": element.task().as_str(),
-            "entries": ids.len(),
-            "urlIds": ids,
+            "entries": counted.len(),
+            "excluded": ids.len() - counted.len(),
+            "urlIds": counted,
             "estimate": estimate,
         }));
         scopes.push((element, ids));
@@ -690,8 +802,8 @@ fn plan(
             settings.confirmation_threshold,
             None,
         );
-    Ok((
-        json!({
+    Ok(Planned {
+        json: json!({
             "elements": elements,
             "expectedMicroUsd": total,
             "confirmationRequired": confirmation,
@@ -700,7 +812,9 @@ fn plan(
         }),
         scopes,
         entries,
-    ))
+        reload,
+        external,
+    })
 }
 
 fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture<'a, CmdResult> {
@@ -715,21 +829,24 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
             parse_args(args)?
         };
         // M4-V01c: Bereich und Elemente für den folgenden Voranschlag (siehe `LastPlan`).
-        app.ext::<LastPlan>()
-            .0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(ctx.window.0.clone(), args.clone());
+        let last = app.ext::<LastPlan>();
+        let mut window_plan = WindowPlan {
+            args: args.clone(),
+            images: None,
+        };
+        last.set(&ctx.window, window_plan.clone());
+        let images = images::read_for(app, &s, &args).await?;
         let cfg = s.config.clone();
         let app2 = app.clone();
         let ai_app = app.settings_snapshot().ai_app;
-        let (plan, scopes, _) = app
+        let planned = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
                 let ctx = read_context!(file, &cfg);
                 let skipped = skipped_in(file.conn())?;
                 Ok(plan(
                     &ctx,
+                    &images,
                     &cfg,
                     &args,
                     &|p| has_key(&app2, p),
@@ -745,6 +862,15 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                 ))
             })
             .await??;
+        let Planned {
+            json: plan,
+            scopes,
+            reload,
+            external,
+            ..
+        } = planned;
+        window_plan.images = reload.map(|r| (r.images, r.hosts, external));
+        last.set(&ctx.window, window_plan);
         if run {
             if !s.writable {
                 return Err(CmdError::new(ErrorCode::Permission, "err-db-read-only"));
@@ -869,6 +995,8 @@ struct SuggestJob {
     /// Seiten je Element (Geltungsbereich ohne übernommene URLs).
     scopes: Vec<(Element, Vec<PageInput>)>,
     index: SiteIndex,
+    /// Bilder der Alt-Text-Vorschläge.
+    images: images::Images,
 }
 
 /// Bestätigter Vorschlagslauf: Vorprüfung, Geltungsbereich, Operation `op-ai-suggest` über den Laufrahmen.
@@ -897,13 +1025,15 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
     let read_cfg = cfg.clone();
     let app2 = app.clone();
     let ai_app = app.settings_snapshot().ai_app;
-    let (scopes, context) = app
+    let images = images::read_for(app, &s, &args).await?;
+    let (scopes, context, images) = app
         .read_pool()
         .run_snapshot(s.key.clone(), move |file, _| {
             let ctx = read_context!(file, &read_cfg);
             let skipped = skipped_in(file.conn())?;
             let planned = plan(
                 &ctx,
+                &images,
                 &read_cfg,
                 &args,
                 &|p| has_key(&app2, p),
@@ -917,7 +1047,7 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
                 },
                 &skipped,
             );
-            Ok(planned.map(|(_, scopes, _)| (scopes, ctx)))
+            Ok(planned.map(|p| (p.scopes, ctx, images)))
         })
         .await??;
     let fresh = {
@@ -930,6 +1060,12 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
     }
     let guard = RunningGuard(app.clone(), s.path.clone());
     let env = super::ai_run::run_env(app, &cfg).map_err(|e| internal("ai suggest env", e))?;
+    let mut index = context.index;
+    index.add_addresses(
+        images
+            .values()
+            .map(|i| (i.image.url_id, i.image.url.clone())),
+    );
     let job = SuggestJob {
         app: app.clone(),
         key: s.key.clone(),
@@ -939,12 +1075,16 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
             .map(|(element, ids)| {
                 let pages = ids
                     .iter()
-                    .filter_map(|id| context.inputs.get(id).cloned())
+                    .filter_map(|id| match element {
+                        Element::Alt => images.get(id).map(sg::alt::AltImage::input),
+                        _ => context.inputs.get(id).cloned(),
+                    })
                     .collect();
                 (element, pages)
             })
             .collect(),
-        index: context.index,
+        index,
+        images,
         config: cfg,
     };
     let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
@@ -1270,6 +1410,12 @@ async fn run_element(
             sg::finish_without_request(fs, element, &open, &status, run_id)
                 .await
                 .map_err(|e| internal("ai suggest", e))?;
+            if element == Element::Alt {
+                let ids: Vec<i64> = open.iter().map(|p| p.url_id).collect();
+                sg::run::store_subjects(fs, &job.images, &ids)
+                    .await
+                    .map_err(|e| internal("ai suggest", e))?;
+            }
             return Ok(sg::RunSummary {
                 entries: open.len(),
                 statuses: BTreeMap::from([(status.to_string(), open.len())]),
@@ -1314,22 +1460,43 @@ async fn run_element(
         schema_overhead_tokens: overhead,
         workers: env.workers(&plan.model.provider),
     };
-    engine
-        .run(&sg::ElementJob {
-            element,
-            pages,
-            index: &job.index,
-            limits: ElementLimits::from_config(element, &job.config),
-            options,
-        })
-        .await
-        .map_err(|e| match e {
-            sg::RunError::PreviewOff => CmdError::new(ErrorCode::Unsupported, "err-ai-preview-off"),
-            sg::RunError::Options(d) => {
-                CmdError::invalid_input("err-suggest-options", "ai.suggestions").with_detail(d)
-            }
-            sg::RunError::Store(d) => CmdError::new(ErrorCode::Store, "err-ai-run").with_detail(d),
-        })
+    let element_job = sg::ElementJob {
+        element,
+        pages,
+        index: &job.index,
+        limits: ElementLimits::from_config(element, &job.config),
+        options,
+    };
+    let summary = if element == Element::Alt {
+        let shared = crate::session::protection::shared_images(&job.app, &job.path, &job.config)?;
+        engine
+            .run_images(
+                &element_job,
+                &sg::alt::AltRun {
+                    images: &job.images,
+                    shared: &shared,
+                    include_external: job.config.ai.images.include_external,
+                    image_tokens: env.prices.image_tokens(
+                        &plan.model.provider,
+                        &plan.model.id,
+                        &plan.model.endpoint,
+                    ),
+                    max_base64: ProviderLimitsFile::bundled()
+                        .map(|l| l.max_image_base64(&plan.model.provider))
+                        .unwrap_or(os_ai::catalog::limits::DEFAULT_MAX_IMAGE_BASE64_BYTES),
+                },
+            )
+            .await
+    } else {
+        engine.run(&element_job).await
+    };
+    summary.map_err(|e| match e {
+        sg::RunError::PreviewOff => CmdError::new(ErrorCode::Unsupported, "err-ai-preview-off"),
+        sg::RunError::Options(d) => {
+            CmdError::invalid_input("err-suggest-options", "ai.suggestions").with_detail(d)
+        }
+        sg::RunError::Store(d) => CmdError::new(ErrorCode::Store, "err-ai-run").with_detail(d),
+    })
 }
 
 /// Meldet einmal je App den Schätzer der Vorschläge (`ai.costEstimate`, AI-012) und die Feldmengen der Vorschläge
@@ -1358,38 +1525,32 @@ fn window_flow_fields(
     window: &crate::WindowId,
     cfg: &CrawlConfig,
 ) -> Vec<super::ai_consent::TaskFields> {
-    let planned = app
-        .ext::<LastPlan>()
-        .0
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get(&window.0)
-        .cloned();
-    match planned.and_then(|p| elements_of(&p, cfg).ok()) {
-        Some(elements) => task_fields(elements),
-        None => flow_fields(cfg),
+    let planned = app.ext::<LastPlan>().get(window);
+    match planned.and_then(|p| elements_of(&p.args, cfg).ok()) {
+        Some(elements) => task_fields(elements, cfg),
+        None => task_fields(profile_elements(cfg), cfg),
     }
 }
 
-/// Feldmengen der im Profil aktiven Vorschlagselemente (`ai.suggestions.title`/`meta`), Seitentext höchstens
-/// [`TEXT_EXCERPT_CHARS`] Zeichen.
-fn flow_fields(cfg: &CrawlConfig) -> Vec<super::ai_consent::TaskFields> {
-    task_fields(Element::ALL.into_iter().filter(|e| match e {
-        Element::Title => cfg.ai.suggestions.title,
-        Element::MetaDescription => cfg.ai.suggestions.meta,
-    }))
-}
-
-fn task_fields(elements: impl IntoIterator<Item = Element>) -> Vec<super::ai_consent::TaskFields> {
+/// Feldmengen der Elemente, Seitentext höchstens [`TEXT_EXCERPT_CHARS`] Zeichen; Alt-Texte mit Bild, fremde Bilder als
+/// eigenes Feld (AI-018, Nachtrag 22.12.2026).
+fn task_fields(
+    elements: impl IntoIterator<Item = Element>,
+    cfg: &CrawlConfig,
+) -> Vec<super::ai_consent::TaskFields> {
     let mut out: Vec<super::ai_consent::TaskFields> = Vec::new();
     for e in elements {
         if out.iter().any(|f| f.task == e.task()) {
             continue;
         }
+        let mut fields = e.fields();
+        if e == Element::Alt && cfg.ai.images.include_external {
+            fields.insert(os_ai::policy::InputField::ExternalImage);
+        }
         out.push(super::ai_consent::TaskFields {
             task: e.task(),
-            fields: e.fields(),
-            max_chars: Some(TEXT_EXCERPT_CHARS as u32),
+            fields,
+            max_chars: (e != Element::Alt).then_some(TEXT_EXCERPT_CHARS as u32),
         });
     }
     out
@@ -1417,12 +1578,9 @@ fn estimate_entries(
         let ai_app = app.settings_snapshot().ai_app;
         let last = app
             .ext::<LastPlan>()
-            .0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&ctx.window.0)
-            .filter(|p| p.tasks == args.tasks)
-            .cloned();
+            .get(&ctx.window)
+            .map(|p| p.args)
+            .filter(|p| p.tasks == args.tasks);
         let plan_args = PlanArgs {
             tasks: args.tasks.clone(),
             sample: args.sample,
@@ -1433,13 +1591,15 @@ fn estimate_entries(
             scope: last.map(|p| p.scope).unwrap_or_default(),
         };
         let app2 = app.clone();
-        let (_, _, entries) = app
+        let images = images::read_for(&app, &s, &plan_args).await?;
+        let planned = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
                 let ctx = read_context!(file, &cfg);
                 let skipped = skipped_in(file.conn())?;
                 Ok(plan(
                     &ctx,
+                    &images,
                     &cfg,
                     &plan_args,
                     &|p| has_key(&app2, p),
@@ -1455,7 +1615,10 @@ fn estimate_entries(
                 ))
             })
             .await??;
-        Ok(entries)
+        if let Some(reload) = planned.reload.filter(|r| r.images > 0) {
+            super::ai_run::put_image_reload(&app, &ctx.window, reload);
+        }
+        Ok(planned.entries)
     })
 }
 
@@ -1470,7 +1633,10 @@ fn element_json(
     r: Option<&store::ElementRecord>,
     current_px: Option<u32>,
 ) -> Value {
-    let current = page.and_then(|p| element.current(p)).map(str::to_string);
+    let current = match r.and_then(|r| r.subject.as_ref()) {
+        Some(subject) => subject.display(),
+        None => page.and_then(|p| element.current(p)).map(str::to_string),
+    };
     let Some(r) = r else {
         return json!({
             "element": element.id(),
@@ -1503,6 +1669,14 @@ fn element_json(
         "current": current,
         "currentPixelWidth": current_px,
         "status": r.status,
+        "statusDetail": r.status_detail,
+        "decorative": r.decorative,
+        "image": r.subject.as_ref().map(|s| json!({
+            "alt": s.alt,
+            "more": s.more,
+            "pages": s.pages,
+            "page": s.page,
+        })),
         "provisional": r.provisional,
         "violations": r.violations,
         "review": r.review.label(),
@@ -1550,21 +1724,30 @@ fn suggest_detail<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, 
                     ..PageInput::default()
                 });
                 let mut elements = Vec::new();
-                for element in Element::ALL {
+                for element in Element::EVERY {
                     let record = store::load(conn, a.url_id, element.id())?;
+                    // Eine Seite hat Title, Meta Description und H1, ein Bild den Alt-Text.
+                    if record.is_none() && (element == Element::Alt) == page.is_some() {
+                        continue;
+                    }
                     let px = row.and_then(|r| match element {
                         Element::Title => r.title_px,
                         Element::MetaDescription => r.meta_description_px,
+                        Element::H1 | Element::Alt => None,
                     });
                     elements.push(element_json(element, page.as_ref(), record.as_ref(), px));
                 }
-                let limits: Vec<Value> = Element::ALL
+                let limits: Vec<Value> = Element::EVERY
                     .into_iter()
                     .map(|e| json!({"element": e.id(), "limits": ElementLimits::from_config(e, &cfg)}))
                     .collect();
+                let address = match row {
+                    Some(r) => Some(r.address.clone()),
+                    None => store::addresses(conn, &[a.url_id])?.remove(&a.url_id),
+                };
                 Ok(json!({
                     "urlId": a.url_id,
-                    "address": row.map(|r| r.address.clone()),
+                    "address": address,
                     "elements": elements,
                     "limits": limits,
                 }))
@@ -1632,7 +1815,15 @@ fn suggest_review<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, 
                         records.push(r);
                     }
                 }
-                let languages = context.languages();
+                let mut context = context;
+                let languages = if element == Element::Alt {
+                    context
+                        .index
+                        .add_addresses(store::addresses(conn, &a.url_ids)?);
+                    images::languages(&records)
+                } else {
+                    context.languages()
+                };
                 let check = checker(element, &cfg, &context.index);
                 let mut errors = Vec::new();
                 let bulk = match &action {
@@ -1652,6 +1843,7 @@ fn suggest_review<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, 
                     "updated": records.len() - errors.len(),
                     "accepted": bulk.as_ref().map(|b| b.accepted),
                     "skipped": bulk.as_ref().map(|b| b.skipped),
+                    "decorative": bulk.as_ref().map(|b| b.decorative),
                     "skippedUrlIds": bulk.as_ref().map(|b| b.skipped_url_ids.clone()),
                     "errors": errors,
                 }))
@@ -1681,14 +1873,23 @@ fn suggest_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let cfg = s.config.clone();
         app.read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
-                let context = read_context!(file, &cfg);
-                let lang = context
+                let mut context = read_context!(file, &cfg);
+                let mut lang = context
                     .inputs
                     .get(&a.url_id)
                     .and_then(|p| p.language.clone());
-                let c = sg::check_text(
+                let record = store::load(file.conn(), a.url_id, element.id())?;
+                if element == Element::Alt {
+                    context
+                        .index
+                        .add_addresses(store::addresses(file.conn(), &[a.url_id])?);
+                    let subject = record.as_ref().and_then(|r| r.subject.as_ref());
+                    lang = subject.and_then(|s| s.language.clone());
+                }
+                let c = sg::review::check_value(
+                    &record
+                        .unwrap_or_else(|| store::ElementRecord::pending(a.url_id, element.id())),
                     &checker(element, &cfg, &context.index),
-                    a.url_id,
                     lang.as_deref(),
                     &a.value,
                 );
@@ -1732,13 +1933,20 @@ async fn recheck(
         .await?;
     app.write_queue()
         .submit(key, move |conn| {
+            let mut context = context;
             let mut updated = 0usize;
-            for element in Element::ALL {
+            for element in Element::EVERY {
                 let records = store::load_all(conn, element.id())?;
                 updated += records.len();
+                let languages = if element == Element::Alt {
+                    let ids: Vec<i64> = records.iter().map(|r| r.url_id).collect();
+                    context.index.add_addresses(store::addresses(conn, &ids)?);
+                    images::languages(&records)
+                } else {
+                    context.languages()
+                };
                 let check = checker(element, &cfg, &context.index);
-                let rechecked =
-                    sg::revalidate(records, &check, &context.languages(), &context.index);
+                let rechecked = sg::revalidate(records, &check, &languages, &context.index);
                 store::save_all(conn, &rechecked)?;
             }
             Ok(updated)
@@ -1777,9 +1985,10 @@ pub fn on_config_changed(
     new: &std::sync::Arc<CrawlConfig>,
 ) {
     if !ai_preview::switch(app).is_on()
-        || Element::ALL
-            .iter()
-            .all(|e| ElementLimits::from_config(*e, old) == ElementLimits::from_config(*e, new))
+        || (old.ai.suggestions.h1_may_equal_title == new.ai.suggestions.h1_may_equal_title
+            && Element::EVERY.iter().all(|e| {
+                ElementLimits::from_config(*e, old) == ElementLimits::from_config(*e, new)
+            }))
     {
         return;
     }
@@ -1879,6 +2088,8 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("ai.suggestCheck", "JsonValue", "JsonValue"),
     ("ai.suggestRecheck", "void", "JsonValue"),
     ("ai.suggestFocusImport", "JsonValue", "JsonValue"),
+    ("ai.suggestImage", "JsonValue", "JsonValue"),
+    ("ai.suggestImplementation", "JsonValue", "JsonValue"),
 ];
 
 /// Handler der Commands dieses Moduls im KI-Katalog von M4-F02 (`ai_catalog::implemented`, wie `ai_run::handler`).
@@ -1898,6 +2109,8 @@ pub fn register(r: &mut Registry) {
             "ai.suggestReview" => suggest_review,
             "ai.suggestCheck" => suggest_check,
             "ai.suggestRecheck" => suggest_recheck,
+            "ai.suggestImage" => images::suggest_image,
+            "ai.suggestImplementation" => recrawl::suggest_implementation,
             _ => suggest_focus_import,
         };
         r.register(

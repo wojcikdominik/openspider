@@ -19,6 +19,7 @@ title = false
 meta = false
 h1 = false
 alt = false
+h1_may_equal_title = true
 candidates = 3
 repair_rounds = 2
 

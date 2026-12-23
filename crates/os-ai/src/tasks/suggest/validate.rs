@@ -2,16 +2,17 @@
 //!
 //! Verstoßcodes (Spalte `… Violations`, mit `; ` verbunden): `empty`, `length>{max}`, `length<{min}`,
 //! `pixel_width>{max}`, `pixel_width<{min}`, `duplicate_of:<Adresse>` (Stufe 1), `duplicate_candidate:<Adresse>`
-//! (Stufe 2, [`super::dedupe::post_pass`]), `placeholder`, `line_break`, `quotes`, `language:<Code>`; Stil- und
-//! Markenregeln (AI-077) ergänzen weitere Codes über [`super::style::StyleRules`].
+//! (Stufe 2, [`super::dedupe::post_pass`]), `placeholder`, `line_break`, `quotes`, `language:<Code>`; H1 dazu
+//! `same_as_title` (AI-074), Alt-Text `prefix:<Vorsatz>` und `filename` (AI-073); Stil- und Markenregeln (AI-077)
+//! ergänzen weitere Codes über [`super::style::StyleRules`].
 //!
 //! Pixelbreiten liefert ausschließlich die Funktion aus UI-038 (`os-parse`), eingebunden über [`PixelMeter`]; das
 //! Frontend misst nie selbst.
 use super::dedupe::SiteIndex;
 use super::element::Element;
-use super::lang;
 use super::limits::{ElementLimits, RuleSet};
 use super::style::StyleRules;
+use super::{alt, h1, lang};
 
 pub const EMPTY: &str = "empty";
 pub const DUPLICATE_OF: &str = "duplicate_of";
@@ -77,7 +78,7 @@ fn strip_quotes(text: &str) -> String {
 /// nach Regel (4) (keine stille Korrektur).
 pub fn prepare(element: Element, raw: &str) -> String {
     match element {
-        Element::Title => raw.trim().to_string(),
+        Element::Title | Element::H1 | Element::Alt => raw.trim().to_string(),
         Element::MetaDescription => strip_quotes(&raw.replace(['\r', '\n'], " "))
             .trim()
             .to_string(),
@@ -102,7 +103,7 @@ pub struct Checked {
     pub value: String,
     /// Zeichen nach Whitespace-Normalisierung.
     pub length: u32,
-    /// Pixelbreite nach UI-038.
+    /// Pixelbreite nach UI-038; 0 bei Elementen ohne Pixelregel.
     pub pixel_width: u32,
     pub violations: Vec<String>,
 }
@@ -129,7 +130,11 @@ impl Checker<'_> {
         let value = prepare(self.element, raw);
         let measured = collapse_whitespace(&value);
         let length = u32::try_from(measured.chars().count()).unwrap_or(u32::MAX);
-        let pixel_width = self.meter.width(&measured, self.element.font_px());
+        let pixel_width = if self.element.has_pixel_rule() {
+            self.meter.width(&measured, self.element.font_px())
+        } else {
+            0
+        };
         let l = self.limits;
         let mut violations = Vec::new();
         if length == 0 {
@@ -152,10 +157,30 @@ impl Checker<'_> {
             violations.push(format!("pixel_width<{}", l.min_px));
         }
         // (3) Stufe 1 der Dublettenprüfung.
-        if self.rules.duplicates && length > 0 {
+        if self.rules.duplicates && self.element.has_duplicate_rule() && length > 0 {
             if let Some(address) = self.index.duplicate_of(self.element, url_id, &measured) {
                 violations.push(format!("{DUPLICATE_OF}:{address}"));
             }
+        }
+        // AI-074 bzw. AI-073: eigene Regeln des Elements, nicht abschaltbar.
+        match self.element {
+            Element::H1 if h1::same_as_title(self.index.forbidden_titles(url_id), &measured) => {
+                violations.push(h1::SAME_AS_TITLE.to_string());
+            }
+            Element::Alt => {
+                if let Some(prefix) = alt::prefix_of(&measured) {
+                    violations.push(format!("{}:{prefix}", alt::PREFIX));
+                }
+                if length > 0
+                    && self
+                        .index
+                        .address(url_id)
+                        .is_some_and(|a| alt::is_filename(a, &measured))
+                {
+                    violations.push(alt::FILENAME.to_string());
+                }
+            }
+            _ => {}
         }
         // (4) Platzhalter, Zeilenumbruch, umschließendes Anführungszeichenpaar.
         if self.rules.format {
@@ -209,6 +234,9 @@ pub fn describe(violation: &str, checked_length: u32, checked_px: u32) -> String
         PLACEHOLDER => "contains an unresolved placeholder".into(),
         LINE_BREAK => "contains a line break".into(),
         QUOTES => "is wrapped in quotation marks".into(),
+        h1::SAME_AS_TITLE => "same as the page title".into(),
+        alt::PREFIX => format!("starts with \"{arg}\"; name the subject directly"),
+        alt::FILENAME => "is only the file name".into(),
         "language" => format!("written in language {arg} instead of the page language"),
         _ => violation.to_string(),
     }

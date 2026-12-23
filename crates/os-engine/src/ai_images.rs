@@ -100,6 +100,7 @@ pub fn load_images(path: &Path, pages: &[PageAiFields]) -> Result<Vec<ImageAiFie
                         .or(r.get::<_, Option<String>>(11)?),
                     page_lang: page.and_then(|p| p.html_lang.clone()),
                     pages: 0,
+                    page_ids: Vec::new(),
                     alt: alt.clone(),
                     url,
                 });
@@ -111,6 +112,7 @@ pub fn load_images(path: &Path, pages: &[PageAiFields]) -> Result<Vec<ImageAiFie
         };
         if seen_pages.insert((entry, page_id)) {
             out[entry].pages += 1;
+            out[entry].page_ids.push(page_id);
         }
     }
     Ok(out)

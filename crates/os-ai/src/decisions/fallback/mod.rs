@@ -82,6 +82,8 @@ pub fn instructions(questions: &[&QuestionDef]) -> String {
          question add up to 1. Base the answer only on the observable input. If the input does not allow an answer, \
          set abstain to true. Reply with JSON that matches the schema exactly.",
     );
+    text.push(' ');
+    text.push_str(crate::prompt_text::CONTENT_ONLY);
     let bundled = questions.len() > 1;
     for q in questions {
         text.push_str("\n\n");

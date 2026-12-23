@@ -64,6 +64,10 @@ export const ai = {
   suggestRecheck: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestRecheck", undefined, signal),
   /** `ai.suggestFocusImport` */
   suggestFocusImport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestFocusImport", args, signal),
+  /** `ai.suggestImage` */
+  suggestImage: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestImage", args, signal),
+  /** `ai.suggestImplementation` */
+  suggestImplementation: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestImplementation", args, signal),
   /** `ai.questionsSave` */
   questionsSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsSave", args, signal),
   /** `ai.questionsActivate` */

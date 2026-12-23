@@ -1,6 +1,7 @@
 //! Tab „AI Suggestions“ (08 AI-070 … AI-076; M4-V01): eine Zeile je URL mit Vorschlägen, Spalten je Element mit
-//! Präfix (`Title Suggestion …`, AI-071; `Meta Description Suggestion …`, AI-072), Filter je Element und je
-//! Prüfstatus.
+//! Präfix (`Title Suggestion …`, AI-071; `Meta Description Suggestion …`, AI-072; `H1 Suggestion …`, AI-074;
+//! `Alt Text Suggestion …`, AI-073), Filter je Element und je Prüfstatus. Zeilen mit Alt-Text-Vorschlägen sind Bilder;
+//! dieselben Spalten und den Filter `AI Alt Text Suggestions` trägt auch der Tab „Images“ ([`image_columns`]).
 //!
 //! Die Daten stehen in `ai_suggestions` (Zeilenaufbau siehe `os_store::ai::suggestions`): `candidate = 0` ist der
 //! Elementeintrag, `candidate ≥ 1` die Kandidaten in Antwortreihenfolge; `Suggestion 1` ist der gewählte bzw. sichtbare
@@ -36,8 +37,11 @@ struct ElementColumns {
     id: &'static str,
     /// `Title` bzw. `Meta Description`.
     prefix: &'static str,
+    /// Basisspalte mit dem aktuellen Wert.
+    base_key: &'static str,
     base: &'static str,
-    base_px: &'static str,
+    /// Pixelbreite des aktuellen Werts; `None` ohne Pixelregel (H1, Alt-Text).
+    base_px: Option<&'static str>,
     review: &'static str,
     accepted: &'static str,
 }
@@ -45,8 +49,9 @@ struct ElementColumns {
 const TITLE: ElementColumns = ElementColumns {
     id: "title",
     prefix: "Title",
+    base_key: "Title 1",
     base: "u.title_1",
-    base_px: "COALESCE(u.title_1_px, 0)",
+    base_px: Some("COALESCE(u.title_1_px, 0)"),
     // AI-071 nennt die Spalte `Review Status` ohne Präfix.
     review: "Review Status",
     accepted: "Accepted Title",
@@ -55,11 +60,40 @@ const TITLE: ElementColumns = ElementColumns {
 const META: ElementColumns = ElementColumns {
     id: "meta_description",
     prefix: "Meta Description",
+    base_key: "Meta Description 1",
     base: "u.meta_desc_1",
-    base_px: "COALESCE(u.meta_desc_1_px, 0)",
+    base_px: Some("COALESCE(u.meta_desc_1_px, 0)"),
     review: "Meta Description Review Status",
     accepted: "Accepted Meta Description",
 };
+
+const H1: ElementColumns = ElementColumns {
+    id: "h1",
+    prefix: "H1",
+    base_key: "H1-1",
+    base: "u.h1_1",
+    base_px: None,
+    review: "H1 Review Status",
+    accepted: "Accepted H1",
+};
+
+const ALT: ElementColumns = ElementColumns {
+    id: "alt",
+    prefix: "Alt Text",
+    base_key: "Alt Text",
+    base: "",
+    base_px: None,
+    review: "Alt Text Review Status",
+    accepted: "Accepted Alt Text",
+};
+
+/// Filter des Tabs „Images“ (AI-073).
+pub const IMAGE_FILTER: &str = "AI Alt Text Suggestions";
+
+/// Alt-Text der maßgeblichen Einbindung mit „(+n)“ bei weiteren betroffenen Texten (`AltSubject` in os-store).
+const ALT_SHOWN: &str = "CASE WHEN json_extract(r.value, '$.more') > 0 \
+    THEN trim(COALESCE(json_extract(r.value, '$.alt'), '') || ' (+' || json_extract(r.value, '$.more') || ')') \
+    ELSE json_extract(r.value, '$.alt') END";
 
 fn record(element: &str, expr: &str) -> String {
     format!(
@@ -89,15 +123,40 @@ fn candidate(element: &str, slot: usize, expr: &str) -> String {
 
 fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
     let p = e.prefix;
-    let mut columns = vec![
-        ColumnDef::dynamic(&format!("{p} 1"), e.base, ColumnKind::Text, visible),
-        ColumnDef::dynamic(
+    let alt = e.id == ALT.id;
+    let base = if alt {
+        record(e.id, ALT_SHOWN)
+    } else {
+        e.base.to_string()
+    };
+    let mut columns = vec![ColumnDef::dynamic(
+        e.base_key,
+        &base,
+        ColumnKind::Text,
+        visible,
+    )];
+    if let Some(px) = e.base_px {
+        columns.push(ColumnDef::dynamic(
             &format!("{p} 1 Pixel Width"),
-            e.base_px,
+            px,
             ColumnKind::Int,
             visible,
-        ),
-    ];
+        ));
+    }
+    if alt {
+        columns.push(ColumnDef::dynamic(
+            "Pages",
+            &record(e.id, "json_extract(r.value, '$.pages')"),
+            ColumnKind::Int,
+            visible,
+        ));
+        columns.push(ColumnDef::dynamic(
+            "Decorative Suggested",
+            &record(e.id, "r.decorative"),
+            ColumnKind::Bool,
+            visible,
+        ));
+    }
     for k in 1..=MAX_CANDIDATES {
         let shown = visible && k <= 3;
         columns.push(ColumnDef::dynamic(
@@ -112,12 +171,14 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
             ColumnKind::Int,
             shown,
         ));
-        columns.push(ColumnDef::dynamic(
-            &format!("{p} Suggestion {k} Pixel Width"),
-            &candidate(e.id, k, "c.pixel_width"),
-            ColumnKind::Int,
-            shown,
-        ));
+        if e.base_px.is_some() {
+            columns.push(ColumnDef::dynamic(
+                &format!("{p} Suggestion {k} Pixel Width"),
+                &candidate(e.id, k, "c.pixel_width"),
+                ColumnKind::Int,
+                shown,
+            ));
+        }
         // AI-075: Kennzeichnung je Kandidat (gültig/ungültig).
         columns.push(ColumnDef::dynamic(
             &format!("{p} Suggestion {k} Valid"),
@@ -135,6 +196,15 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
             visible,
         )
     });
+    if alt {
+        // AI-020, Nachtrag 22.12.2026: Detailgrund zu `Skipped (image unavailable)`.
+        columns.push(ColumnDef::dynamic(
+            &format!("{p} Suggestion Status Detail"),
+            &record(e.id, "r.status_detail"),
+            ColumnKind::Text,
+            visible,
+        ));
+    }
     // AI-071: Status und Kandidat 1 sind bis zum Nachlauf vorläufig.
     columns.push(ColumnDef::dynamic(
         &format!("{p} Suggestion Provisional"),
@@ -174,9 +244,9 @@ fn keys(columns: &[ColumnDef]) -> Vec<&'static str> {
     columns.iter().map(|c| c.key).collect()
 }
 
-/// Standardspalten der Filter `Titles` und `Meta Descriptions` (einmal je Prozess festgehalten).
-fn default_columns() -> &'static (Vec<&'static str>, Vec<&'static str>) {
-    static COLUMNS: OnceLock<(Vec<&'static str>, Vec<&'static str>)> = OnceLock::new();
+/// Standardspalten der Elementfilter `Titles`, `Meta Descriptions`, `H1`, `Alt Text` (einmal je Prozess festgehalten).
+fn default_columns() -> &'static [Vec<&'static str>; 4] {
+    static COLUMNS: OnceLock<[Vec<&'static str>; 4]> = OnceLock::new();
     COLUMNS.get_or_init(|| {
         let pick = |e: &ElementColumns| {
             let mut v = vec!["Address"];
@@ -191,7 +261,7 @@ fn default_columns() -> &'static (Vec<&'static str>, Vec<&'static str>) {
             });
             v
         };
-        (pick(&TITLE), pick(&META))
+        [pick(&TITLE), pick(&META), pick(&H1), pick(&ALT)]
     })
 }
 
@@ -211,9 +281,17 @@ fn filter(id: &'static str, predicate: &'static str) -> FilterDef {
 /// Element-Filter eines Vorschlagstyps: mit Auswertung nur, wenn die zugehörige Vorschlagsaufgabe in Release 1.1 Funktion
 /// hat (`os_model::config::task_offered`; 05 UI-004, Nachtrag K4-106, K4-106-N2). Sonst ist er ein Platzhalter
 /// (Prädikat `0`) und wird nicht angeboten (`tabs::without_ai_placeholders`); registriert bleibt er.
-fn element_filter(id: &'static str, element: &str, task: &str) -> FilterDef {
+fn element_filter(
+    id: &'static str,
+    element: &str,
+    task: &str,
+    columns: &'static [&'static str],
+) -> FilterDef {
     if os_model::config::task_offered(task) {
-        filter(id, exists(&format!("s.element = '{element}'")))
+        FilterDef {
+            default_columns: columns,
+            ..filter(id, exists(&format!("s.element = '{element}'")))
+        }
     } else {
         FilterDef::placeholder(id, FilterKind::Live, &[])
     }
@@ -222,14 +300,17 @@ fn element_filter(id: &'static str, element: &str, task: &str) -> FilterDef {
 /// Definition des Tabs „AI Suggestions“.
 pub fn tab() -> TabDef {
     let mut tab = super::stub_tab("AI Suggestions");
-    tab.population =
-        "u.is_internal = 1 AND EXISTS (SELECT 1 FROM ai_suggestions s WHERE s.url_id = u.id \
+    // Fremde Bilder nur, wenn ein Lauf mit „Externe Bilder einbeziehen“ sie aufgenommen hat (AI-026).
+    tab.population = "EXISTS (SELECT 1 FROM ai_suggestions s WHERE s.url_id = u.id \
          AND s.candidate = 0 AND s.element IN ('title', 'meta_description', 'h1', 'alt'))";
     let mut columns = tab.columns;
     columns.extend(element_columns(&TITLE, true));
     columns.extend(element_columns(&META, true));
+    // Auch H1 und Alt-Text sichtbar: Die Tabelle der App zeigt je Tab dieselben Spalten, nicht die Standardspalten des Filters.
+    columns.extend(element_columns(&H1, true));
+    columns.extend(element_columns(&ALT, true));
     tab.columns = columns;
-    let (title_cols, meta_cols) = default_columns();
+    let [title_cols, meta_cols, h1_cols, alt_cols] = default_columns();
     let real = "s.element IN ('title', 'meta_description', 'h1', 'alt')";
     let mut titles = filter("Titles", exists("s.element = 'title'"));
     titles.default_columns = title_cols.as_slice();
@@ -242,9 +323,8 @@ pub fn tab() -> TabDef {
         FilterDef::placeholder("All", FilterKind::Live, &[]),
         titles,
         metas,
-        // H1 (AI-074) und Alt-Text (AI-073) füllt M4-V02; bis dahin Platzhalter (K4-106-N2).
-        element_filter("H1", "h1", "suggest-h1"),
-        element_filter("Alt Text", "alt", "suggest-alt"),
+        element_filter("H1", "h1", "suggest-h1", h1_cols),
+        element_filter("Alt Text", "alt", "suggest-alt", alt_cols),
         filter(
             "No Valid Suggestion",
             exists(&format!("{real} AND s.status = 'No valid suggestion'")),
@@ -273,6 +353,37 @@ pub fn tab() -> TabDef {
         ),
     ];
     tab
+}
+
+/// Zeigt der Tab „Images“ die Alt-Text-Vorschläge? Nur, wenn das Profil sie einschaltet oder die Crawl-Datei welche hat;
+/// sonst bleiben seine Spalten und Exporte unverändert.
+pub fn alt_active(cfg: &os_model::CrawlConfig, file: Option<&os_store::CrawlFile>) -> bool {
+    (cfg.ai.enabled && cfg.ai.suggestions.alt)
+        || file.is_some_and(|f| {
+            f.conn()
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM ai_suggestions WHERE element = 'alt' AND candidate = 0)",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false)
+        })
+}
+
+/// Spalten der Alt-Text-Vorschläge im Tab „Images“ (AI-073; gemeldet über `ai_decisions::image_column_source`).
+pub fn image_columns() -> Vec<ColumnDef> {
+    element_columns(&ALT, false)
+}
+
+/// Filter der Alt-Text-Vorschläge im Tab „Images“.
+pub fn image_filter() -> FilterDef {
+    let [_, _, _, alt_cols] = default_columns();
+    element_filter(IMAGE_FILTER, "alt", "suggest-alt", alt_cols)
+}
+
+/// Spalten- bzw. Filterausdruck der Vorschläge (Schalter „KI“ aus: `ai_decisions::strip_ai_columns`).
+pub fn is_suggestion_sql(sql: &str) -> bool {
+    sql.contains("FROM ai_suggestions ")
 }
 
 #[cfg(test)]
@@ -341,6 +452,25 @@ mod tests {
             .contains(&"Meta Description Suggestion 1"));
     }
 
+    // spec: AI-073
+    // spec: AI-074
+    // Vorschläge für H1 und Alt-Text stehen ohne weitere Einstellung in der Tabelle des Tabs.
+    #[test]
+    fn h1_and_alt_columns_are_visible_by_default() {
+        let tab = tab();
+        for key in [
+            "H1 Suggestion 1",
+            "H1 Review Status",
+            "Alt Text",
+            "Alt Text Suggestion 1",
+            "Decorative Suggested",
+            "Alt Text Review Status",
+        ] {
+            let column = tab.columns.iter().find(|c| c.key == key).unwrap();
+            assert!(column.default_visible, "{key}");
+        }
+    }
+
     // spec: AI-020 [M4]
     // Nachtrag 28.11.2026 (K4-38): Die Spaltenangaben des Tabs tragen an den Statusspalten die Zuordnung Statuswert →
     // Hinweis-ID (`Error: Output limit reached`, `Skipped (input unavailable)`); `Valid` und die übrigen Spalten keine.
@@ -348,8 +478,13 @@ mod tests {
     fn status_columns_carry_the_hint_ids() {
         let tab = tab();
         for c in &tab.columns {
-            let status =
-                c.key == "Title Suggestion Status" || c.key == "Meta Description Suggestion Status";
+            let status = [
+                "Title Suggestion Status",
+                "Meta Description Suggestion Status",
+                "H1 Suggestion Status",
+                "Alt Text Suggestion Status",
+            ]
+            .contains(&c.key);
             if status {
                 let hints: std::collections::BTreeMap<&str, &str> =
                     c.status_hints.iter().copied().collect();

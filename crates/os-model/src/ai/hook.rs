@@ -200,7 +200,31 @@ pub trait ImageLoader: Send + Sync {
         let _ = foreign_redirects;
         self.load(url)
     }
+
+    /// Bild mit seinem Platz im Arbeitsspeicher. Ein Lader, den sich mehrere Verbraucher teilen
+    /// (`os_ai::run::images::SharedImages`), gibt hier dasselbe Bild mehrfach heraus und zählt es, solange ein
+    /// [`ImageLease::hold`] lebt; sonst ist es ein Abruf ohne gemeinsamen Platz.
+    fn lease<'a>(&'a self, url: &'a str, foreign_redirects: bool) -> ImageLeaseFuture<'a> {
+        Box::pin(async move {
+            Ok(ImageLease {
+                bytes: Arc::new(self.load_following(url, foreign_redirects).await?),
+                hold: None,
+            })
+        })
+    }
 }
+
+/// Geladenes Bild und sein Platz im Arbeitsspeicher (AI-026: höchstens vier Bilder zugleich).
+#[derive(Clone)]
+pub struct ImageLease {
+    pub bytes: Arc<ImageBytes>,
+    /// Belegt den Platz, solange der Verbraucher das Bild (auch in aufbereiteter Form) hält.
+    pub hold: Option<Arc<dyn std::any::Any + Send + Sync>>,
+}
+
+/// Zukunft von [`ImageLoader::lease`]; Verwerfen gibt den Platz frei.
+pub type ImageLeaseFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<ImageLease, ImageLoadError>> + Send + 'a>>;
 
 /// Ein Eintrag je eindeutigem Paar (Bild-URL, Alt-Text) aus der Crawl-Datei (AI-026, AI-030, AI-056).
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -226,6 +250,8 @@ pub struct ImageAiFields {
     pub page_lang: Option<String>,
     /// Zahl der Seiten mit diesem Paar.
     pub pages: u64,
+    /// Kennungen dieser Seiten (Zählung über mehrere Alt-Texte eines Bildes, AI-073).
+    pub page_ids: Vec<i64>,
 }
 
 /// Nur Art und Größe (AI-026).

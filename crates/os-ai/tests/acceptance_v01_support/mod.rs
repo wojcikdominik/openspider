@@ -472,6 +472,7 @@ pub fn plan(element: Element, model: Model) -> TaskPlan {
         task: match element {
             Element::Title => TaskType::SuggestTitle,
             Element::MetaDescription => TaskType::SuggestMeta,
+            _ => unreachable!("nur Title und Meta Description"),
         },
         model_ref: ModelRef::new(&model.provider, &model.id, Endpoint::Messages),
         model,
@@ -585,6 +586,7 @@ impl Kit {
             limits: match element {
                 Element::Title => TITLE_LIMITS,
                 Element::MetaDescription => META_LIMITS,
+                _ => unreachable!("nur Title und Meta Description"),
             },
             options,
         }

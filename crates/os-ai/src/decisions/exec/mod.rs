@@ -539,6 +539,17 @@ struct DeferredImage {
 #[derive(Debug)]
 struct LiveImage {
     ready: HashMap<String, Result<ReadyImage, AiStatus>>,
+    /// Platz im gemeinsamen Bildspeicher ([`crate::run::images::SharedImages`]).
+    _hold: Hold,
+}
+
+/// Belegter Platz eines Bildes; `None` bei einem Lader ohne gemeinsamen Speicher.
+struct Hold(Option<Arc<dyn std::any::Any + Send + Sync>>);
+
+impl std::fmt::Debug for Hold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Hold").field(&self.0.is_some()).finish()
+    }
 }
 
 /// Ergebnis eines Bildabrufs für alle Bündel derselben Bild-URL.
@@ -1789,9 +1800,10 @@ impl<'a> DecisionRun<'a> {
             .collect();
         let decoding = decoding.clone();
         Ok(Some(Box::pin(async move {
-            let result = match loader.load_following(&url, foreign_redirects).await {
+            let result = match loader.lease(&url, foreign_redirects).await {
                 Err(e) => Err(e),
-                Ok(bytes) => {
+                Ok(lease) => {
+                    let (bytes, hold) = (lease.bytes, Hold(lease.hold));
                     let size = bytes.0.len() as u64;
                     let ready = tokio::task::spawn_blocking(move || {
                         let _one = decoding.lock().unwrap_or_else(|p| p.into_inner());
@@ -1806,7 +1818,7 @@ impl<'a> DecisionRun<'a> {
                     .await
                     // Ein Absturz des Dekoders gilt als nicht dekodierbar.
                     .unwrap_or_default();
-                    Ok((Arc::new(LiveImage { ready }), size))
+                    Ok((Arc::new(LiveImage { ready, _hold: hold }), size))
                 }
             };
             LoadedGroup { bundles, result }

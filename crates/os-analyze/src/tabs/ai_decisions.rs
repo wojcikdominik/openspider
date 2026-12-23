@@ -766,22 +766,44 @@ fn image_filters(questions: &[Question]) -> Vec<FilterDef> {
     out
 }
 
+/// Spalten der Bildfragen, dahinter die der Alt-Text-Vorschläge (AI-073), sobald es sie gibt (`suggested`).
+fn with_suggestions(mut columns: Vec<ColumnDef>, suggested: bool) -> Vec<ColumnDef> {
+    if suggested {
+        columns.extend(super::ai_suggestions::image_columns());
+    }
+    columns
+}
+
 impl ColumnSource for ImageSource {
     fn columns(&self, cfg: &CrawlConfig) -> Vec<ColumnDef> {
-        image_columns(&active_images(cfg))
+        with_suggestions(
+            image_columns(&active_images(cfg)),
+            super::ai_suggestions::alt_active(cfg, None),
+        )
     }
     fn columns_for_file(&self, cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<ColumnDef> {
-        image_columns(&with_versions(active_images(cfg), file))
+        with_suggestions(
+            image_columns(&with_versions(active_images(cfg), file)),
+            super::ai_suggestions::alt_active(cfg, Some(file)),
+        )
     }
     fn filters(&self, cfg: &CrawlConfig) -> Vec<FilterDef> {
-        image_filters(&active_images(cfg))
+        let mut filters = image_filters(&active_images(cfg));
+        if super::ai_suggestions::alt_active(cfg, None) {
+            filters.push(super::ai_suggestions::image_filter());
+        }
+        filters
     }
     fn file_filters(&self, cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<FilterDef> {
-        image_filters(&with_versions(active_images(cfg), file))
+        let mut filters = image_filters(&with_versions(active_images(cfg), file));
+        if super::ai_suggestions::alt_active(cfg, Some(file)) {
+            filters.push(super::ai_suggestions::image_filter());
+        }
+        filters
     }
 }
 
-/// Quelle der Spalten und Filter aktiver Bildfragen im Tab „Images“ (AI-039, AI-056).
+/// Quelle der Spalten und Filter aktiver Bildfragen und der Alt-Text-Vorschläge im Tab „Images“ (AI-039, AI-056, AI-073).
 pub fn image_column_source() -> Option<Box<dyn ColumnSource>> {
     Some(Box::new(ImageSource))
 }
@@ -790,7 +812,9 @@ pub fn image_column_source() -> Option<Box<dyn ColumnSource>> {
 /// Datenquelle des SQL-Ausdrucks; gilt in jedem Tab (Internal und „AI Decisions“).
 pub fn is_ai_column(c: &ColumnDef) -> bool {
     matches!(c.sql, ColumnSql::Expr(sql)
-        if sql.contains("FROM ai_answers a WHERE") || sql.contains("f.flag = 'ai_blocked_"))
+        if sql.contains("FROM ai_answers a WHERE")
+            || sql.contains("f.flag = 'ai_blocked_")
+            || super::ai_suggestions::is_suggestion_sql(sql))
 }
 
 /// Namen der KI-Spalten, die das Register für `cfg` in Tabs außerhalb der KI-Tabs führen kann (Fragenspalten der aktiven
@@ -808,6 +832,7 @@ pub fn ai_column_keys(cfg: &CrawlConfig) -> Vec<&'static str> {
             .iter()
             .map(|(k, _)| *k),
     );
+    keys.extend(super::ai_suggestions::image_columns().iter().map(|c| c.key));
     keys
 }
 
@@ -832,9 +857,11 @@ pub fn default_export_columns(tab: &TabDef) -> Option<Vec<String>> {
 pub fn strip_ai_columns(tabs: &mut [TabDef]) {
     for tab in tabs {
         tab.columns.retain(|c| !is_ai_column(c));
-        // Filter der Bildfragen im Tab „Images“ (AI-056).
-        tab.filters
-            .retain(|f| !f.predicate.contains("FROM ai_answers a WHERE"));
+        // Filter der Bildfragen (AI-056) und der Alt-Text-Vorschläge (AI-073) im Tab „Images“.
+        tab.filters.retain(|f| {
+            !f.predicate.contains("FROM ai_answers a WHERE")
+                && !super::ai_suggestions::is_suggestion_sql(f.predicate)
+        });
     }
 }
 

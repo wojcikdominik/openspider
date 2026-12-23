@@ -294,6 +294,7 @@ filter-self-reported-probabilities = Selbst gemeldete Wahrscheinlichkeiten
 filter-titles = Seitentitel
 filter-meta-descriptions = Meta-Beschreibungen
 filter-h1 = H1
+filter-ai-alt-text-suggestions = KI-Vorschläge für Alt-Texte
 filter-alt-text = Alt-Text
 filter-no-valid-suggestion = Kein gültiger Vorschlag
 filter-accepted = Übernommen

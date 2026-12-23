@@ -202,6 +202,19 @@ struct ImageReloads(
     >,
 );
 
+/// Legt die Bildzeile eines Schätzers ab ([`ImageReloads`]).
+pub(super) fn put_image_reload(
+    app: &App,
+    window: &crate::WindowId,
+    reload: os_ai::decisions::exec::ImageReload,
+) {
+    app.ext::<ImageReloads>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(window.clone(), reload);
+}
+
 /// Nimmt die Bildzeile des Fensters ([`ImageReloads`]).
 pub fn take_image_reload(
     app: &App,
@@ -270,11 +283,7 @@ fn estimate(
         .await
         .map_err(|e| internal("ai estimate", e.to_string()))??;
         if let Some(reload) = estimate.images.filter(|r| r.images > 0) {
-            app.ext::<ImageReloads>()
-                .0
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .insert(ctx.window.clone(), reload);
+            put_image_reload(&app, &ctx.window, reload);
         }
         Ok(estimate
             .tasks
@@ -512,7 +521,7 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                 let outcome = tokio::task::spawn_blocking(move || {
                     let mut images = images(&job)?;
                     if let Some(images) = &mut images {
-                        images.loader = Some(crate::session::protection::image_loader(
+                        images.loader = Some(crate::session::protection::shared_images(
                             &app2,
                             &job.crawl_path,
                             &job.config,

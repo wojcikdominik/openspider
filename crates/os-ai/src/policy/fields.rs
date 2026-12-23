@@ -108,18 +108,18 @@ impl InputField {
         }
     }
 
-    /// Text fields that AI-024 redacts before sending.
+    /// Text fields that AI-024 redacts before sending: every text of the website (Nachtrag 23.12.2026). Exempt are
+    /// addresses (they name the page), numbers, language codes, the fixed page types and images.
     pub fn is_redacted(self) -> bool {
-        matches!(
+        !matches!(
             self,
-            Self::PageText
-                | Self::H2
-                | Self::ImageContext
-                | Self::MetaDescription
-                | Self::Title
-                | Self::H1
-                | Self::Html
-                | Self::CustomExtraction
+            Self::Url
+                | Self::WordCount
+                | Self::HtmlLang
+                | Self::HreflangSelf
+                | Self::PageType
+                | Self::Image
+                | Self::ExternalImage
         )
     }
 

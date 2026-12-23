@@ -444,6 +444,7 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     // M4-N01 B16 (AI-070, Nachtrag K4-35): Optionen der Vorschläge im Profil.
     c.ai.suggestions.candidates = 2;
     c.ai.suggestions.repair_rounds = 0;
+    c.ai.suggestions.h1_may_equal_title = os_model::config::DefaultOn(false);
     // Regel (2) `pixel_width` ist nicht abschaltbar (AI-075): `false` ist ein Speicherfehler, bleibt hier also „an“.
     c.ai.suggestions.rules.length = os_model::config::DefaultOn(false);
     c.ai.suggestions.rules.duplicates = os_model::config::DefaultOn(false);
