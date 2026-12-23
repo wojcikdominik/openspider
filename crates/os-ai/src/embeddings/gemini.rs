@@ -86,13 +86,14 @@ impl GeminiEmbeddings {
         texts: &[String],
         dimensions: Option<u32>,
     ) -> Result<EmbeddingBatchReply, AttemptFailure> {
+        let sent = request_body(model, texts, dimensions);
         let builder = self
             .client
             .post(self.config.method_url(model, "batchEmbedContents"))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(request_body(model, texts, dimensions).to_string());
+            .body(sent.to_string());
         // K4-102: Anbietertext ohne Schlüssel.
-        let reply = exchange(builder, &self.config, &self.latch, None)
+        let reply = exchange(builder, Some(&sent), &self.config, &self.latch, None)
             .await
             .map_err(|f| redact_failure(f, self.config.api_key.expose()))?;
         let (vectors, usage) = reply
