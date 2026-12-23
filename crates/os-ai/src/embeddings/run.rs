@@ -105,8 +105,7 @@ impl InputContext {
     /// Gehören die Vektoren des Satzes `source` zu diesen Angaben? Nein nach einer Adressänderung des Endpunkts, auch wenn ein
     /// Lauf ohne Vektoren (z. B. ohne Einwilligung) die neue Adresse schon vermerkt hat.
     pub fn matches(&self, conn: &Connection, source: &EmbeddingSource) -> Result<bool, StoreError> {
-        Ok(store::stored_suffix(conn, &source.label())? == self.suffix
-            && store::any_with_suffix(conn, source, &self.suffix)?)
+        Ok(store::stored_suffix(conn, &source.label())? == self.suffix)
     }
     /// Hash neben dem Vektor eines Texts, den ein Prompt-Lauf sendet; derselbe wie im Embedding-Lauf.
     pub(crate) fn hash_of(&self, text: &str) -> String {
