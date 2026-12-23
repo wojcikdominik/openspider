@@ -27,7 +27,7 @@ use os_model::ai::hook::{
 };
 use os_model::budget::MicroUsd;
 use os_model::CrawlConfig;
-use os_store::ai::inputs::{self, StoredImage, StoredInputs};
+use os_store::ai::inputs::{self, StoredInputs};
 use os_store::{CrawlFile, OpenMode};
 use tokio::sync::{mpsc, watch};
 
@@ -62,21 +62,7 @@ impl DecisionQueue {
 
 /// Gespeicherte KI-Eingaben aus den Feldern einer geparsten Seite.
 pub fn stored_inputs(page: &PageAiFields) -> StoredInputs {
-    StoredInputs {
-        page_text: page.page_text.clone(),
-        h2: page.h2.clone(),
-        images: page
-            .images
-            .iter()
-            .map(|i| StoredImage {
-                src: i.src.clone(),
-                alt: i.alt.clone(),
-                context: i.context.clone(),
-            })
-            .collect(),
-        html_lang: page.html_lang.clone(),
-        structured_data_types: page.structured_data_types.clone(),
-    }
+    page.into()
 }
 
 /// Je Crawl-Datei höchstens ein sendender KI-Lauf über die Decision-Fragen (eine Sitzung nach dem Fortsetzen bzw. ein

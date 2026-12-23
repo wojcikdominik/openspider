@@ -292,6 +292,8 @@ fn hreflang_self(file: &CrawlFile) -> Result<BTreeMap<i64, Vec<String>>, StoreEr
 /// Eingabefelder aller Seiten-URLs der Grundmenge G einer Crawl-Datei (Reihenfolge nach `urls.id`).
 pub fn load_pages(path: &Path, cfg: &CrawlConfig) -> Result<Vec<PageAiFields>, StoreError> {
     let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
+    // Ein Lesestand für alle Abfragen: „Neu crawlen“ kann währenddessen Seiten samt KI-Eingaben ersetzen.
+    let _snapshot = file.conn().unchecked_transaction()?;
     let stored = os_store::ai::inputs::read_all(file.conn())?;
     let hreflang = hreflang_self(&file)?;
     let pcfg = ParseConfig::from_crawl_config(cfg);

@@ -5,7 +5,9 @@
 //!   Inlink-Zähler anderer URLs; neue Outlinks im Bereich werden in die Warteschlange der Datei eingereiht
 //!   (sie werden beim Fortsetzen abgerufen), entfallene verschwinden. Der Lauf geht über denselben Writer wie
 //!   ein Crawl und stempelt `change_seq` im Änderungsfeed. Mehrere URLs laufen gebündelt mit den
-//!   `speed.threads` der Konfiguration.
+//!   `speed.threads` der Konfiguration. Die gespeicherten KI-Eingaben der URL (08 AI-032) werden mitersetzt: in derselben
+//!   Transaktion gelöscht und – mit KI-Warteschlange in den `EngineDeps` (Schalter an) und Option „KI-Eingaben speichern“ –
+//!   neu geschrieben. Das Neu-Crawlen beginnt keine Sitzung der KI-Warteschlange und sendet keinen KI-Request.
 //! * **Entfernen** ([`remove_urls`]): Die URL und ihre ausgehenden Links verschwinden; Links anderer Seiten
 //!   auf sie bleiben als Links ohne Ziel (und damit ohne Statuscode) stehen, Zähler der betroffenen URLs werden
 //!   neu berechnet. Die Änderung erhöht `crawl_meta.change_seq` und setzt `reset_seq` auf denselben Wert
@@ -220,6 +222,9 @@ pub async fn recrawl_urls<F: Fetch>(
         primed_origins,
     });
 
+    let store_ai_inputs = deps.ai_queue.is_some() && sh.cfg.ai.store_inputs.get();
+    sh.store_ai_inputs
+        .store(store_ai_inputs, std::sync::atomic::Ordering::Relaxed);
     if let Some(renderer) = &deps.renderer {
         let _ = sh.render_session.injected.set(renderer.clone());
     }
@@ -277,6 +282,7 @@ const OWNED: &[(&str, &str)] = &[
     ("queue", "url_id"),
     ("sitemap_entries", "url_id"),
     ("page_html", "url_id"),
+    ("page_ai_inputs", "url_id"),
 ];
 
 /// Tabellen mit Verweisen auf eine URL, die beim Entfernen auf NULL gesetzt werden: `(Tabelle, Spalte)`.
