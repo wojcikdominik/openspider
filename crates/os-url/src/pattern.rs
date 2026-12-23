@@ -32,30 +32,30 @@ pub struct PatternKey {
 }
 
 impl PatternKey {
-    /// Pfad und Parameternamen des Schlüssels; bei einer Vorrangregel leer.
-    fn parts(&self) -> (&str, Option<&str>) {
+    /// Pfad des Schlüssels; bei einer Vorrangregel leer.
+    fn path(&self) -> &str {
         if self.by_rule {
-            return ("", None);
+            return "";
         }
-        let (stem, query) = match self.text.split_once('?') {
-            Some((stem, query)) => (stem, Some(query)),
-            None => (self.text.as_str(), None),
-        };
-        (stem.split_once('/').map_or("", |(_, path)| path), query)
+        let stem = self.text.split('?').next().unwrap_or_default();
+        stem.split_once('/').map_or("", |(_, path)| path)
     }
 
     /// Zwei `{n}`-Segmente unmittelbar hintereinander (Jahr und Monat eines Archivs).
     pub fn numeric_pair(&self) -> bool {
-        let segments: Vec<&str> = self.parts().0.split('/').collect();
+        let segments: Vec<&str> = self.path().split('/').collect();
         segments
             .windows(2)
             .any(|w| w[0] == NUMBER && w[1] == NUMBER)
     }
 
-    /// Erster Parametername des Schlüssels, der in `names` steht (ohne Groß-/Kleinschreibung), in der Schreibweise der
-    /// URL.
-    pub fn counter_name(&self, names: &[String]) -> Option<&str> {
-        self.parts().1?.split('&').find(|param| {
+    /// Erster Parametername in der Reihenfolge der URL `url`, der in `names` steht (ohne Groß-/Kleinschreibung), in ihrer
+    /// Schreibweise. `None` bei einer Vorrangregel.
+    pub fn counter_name<'u>(&self, url: &'u Url, names: &[String]) -> Option<&'u str> {
+        if self.by_rule {
+            return None;
+        }
+        raw_names(url).find(|param| {
             let decoded = percent_encoding::percent_decode_str(param)
                 .decode_utf8_lossy()
                 .to_lowercase();
@@ -136,16 +136,18 @@ pub fn path_segments(url: &Url) -> Vec<&str> {
 
 /// Namen der Query-Parameter in kodierter Schreibweise, sortiert und ohne Doppelte.
 pub fn param_names(url: &Url) -> Vec<&str> {
-    let mut names: Vec<&str> = url
-        .query()
-        .unwrap_or_default()
-        .split('&')
-        .filter(|p| !p.is_empty())
-        .map(|p| p.split_once('=').map_or(p, |(name, _)| name))
-        .collect();
+    let mut names: Vec<&str> = raw_names(url).collect();
     names.sort_unstable();
     names.dedup();
     names
+}
+
+/// Namen der Query-Parameter in der Reihenfolge der URL, auch doppelte.
+fn raw_names(url: &Url) -> impl Iterator<Item = &str> {
+    let pairs = url.query().unwrap_or_default().split('&');
+    pairs
+        .filter(|p| !p.is_empty())
+        .map(|p| p.split_once('=').map_or(p, |(name, _)| name))
 }
 
 /// Host und Pfad mit Platzhaltern; der zweite Wert sagt, ob ein Platzhalter vorkommt.
