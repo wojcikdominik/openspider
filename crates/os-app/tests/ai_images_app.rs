@@ -106,7 +106,10 @@ async fn alt_text_question_runs_from_consent_to_answers() {
     assert_eq!(key["task"], "decision-vision");
     assert_eq!(key["fields"], json!(["image", "alt", "image_context"]));
     // Ohne SVG, dekoratives Bild und Bild ohne Alt-Attribut, wie im Voranschlag.
-    assert_eq!(view["images"], json!({ "count": 3, "hosts": 1 }));
+    assert_eq!(
+        view["images"],
+        json!({ "count": 3, "hosts": 1, "external": 0 })
+    );
 
     let estimate = call(&h.app, "ai.costEstimate", Value::Null).await.unwrap();
     let row = &estimate["sections"][0]["rows"][0];
@@ -198,6 +201,8 @@ async fn switching_on_external_images_asks_again() {
         view["requests"][0]["addedFields"],
         json!(["external_image"])
     );
+    // Der Dialog unterscheidet externe Bilder im Crawl von möglichen Weiterleitungen eigener Bilder.
+    assert!(view["images"]["external"].is_u64(), "{view}");
     assert_eq!(h.fx.site.total_requests(), 0);
 }
 

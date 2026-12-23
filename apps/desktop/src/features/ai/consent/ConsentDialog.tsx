@@ -73,7 +73,9 @@ export function ConsentBody({ view }: { view: ConsentView }) {
           {view.images && <p>{t("ai-consent-images-count", { images: view.images.count, hosts: view.images.hosts })}</p>}
           <p>{t("ai-consent-images-transient")}</p>
           <p>{t("ai-consent-images-not-redacted")}</p>
-          {asks("external_image") && <p data-ai-consent-external>{t("ai-consent-images-external")}</p>}
+          {/* Auch ohne externe Bilder im Crawl wird gefragt: Weiterleitungen kennt erst der Abruf (AI-026). */}
+          {asks("external_image") && view.images?.external !== 0 && <p data-ai-consent-external>{t("ai-consent-images-external")}</p>}
+          {asks("external_image") && <p data-ai-consent-redirects>{t("ai-consent-images-redirects")}</p>}
         </div>
       )}
       {pii && <p className="os-hint" role="note" data-ai-pii-notice>{t("ai-consent-pii-notice")}</p>}
