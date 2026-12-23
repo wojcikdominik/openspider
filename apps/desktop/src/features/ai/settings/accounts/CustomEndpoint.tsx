@@ -149,24 +149,26 @@ function EndpointForm({ account, onSaved }: { account: AccountView | null; onSav
   const stored = account?.custom?.definition ?? null;
   const [d, setD] = useState<CustomDefinition>(stored ?? newDefinition());
   const [key, setKey] = useState("");
-  const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [remember, setRemember] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [modelName, setModelName] = useState("");
   const set = (change: Partial<CustomDefinition>) => setD((cur) => ({ ...cur, ...change }));
-  const dirty = stored === null || JSON.stringify(stored) !== JSON.stringify(d) || key !== "" || Object.values(secrets).some((v) => v !== "");
+  const dirty = stored === null || JSON.stringify(stored) !== JSON.stringify(d) || key !== "";
   const setModel = (i: number, m: CustomModel) => set({ models: d.models.map((x, j) => (j === i ? m : x)) });
   const addModels = (names: string[]) => set({ models: [...d.models, ...names.filter((n) => !d.models.some((m) => m.name === n)).map(newModel)] });
   const discovered = (account?.custom?.discovered ?? []).filter((n) => !d.models.some((m) => m.name === n));
   const save = async () => {
     setBusy(true);
-    const err = await runAccountAction({ action: "saveEndpoint", create: stored === null, endpointDefinition: d, ...(key ? { key } : {}), secretHeaders: secrets, remember });
+    // Geheime Werte gehen getrennt von der Definition an den Kern; der Name gilt erst beim Speichern.
+    const secretHeaders = Object.fromEntries(d.headers.filter((h) => h.secret && h.value !== "").map((h) => [h.name, h.value]));
+    const endpointDefinition = { ...d, headers: d.headers.map((h) => (h.secret ? { ...h, value: "" } : h)) };
+    const err = await runAccountAction({ action: "saveEndpoint", create: stored === null, endpointDefinition, ...(key ? { key } : {}), secretHeaders, remember });
     setBusy(false);
     if (err && err.messageKey !== "err-ai-keychain-session") return setErrors(saveErrors(t, err));
     setErrors(err ? saveErrors(t, err) : {});
     setKey("");
-    setSecrets({});
+    setD(endpointDefinition);
     onSaved?.(`custom:${d.id}`);
   };
   const k = account?.key;
@@ -215,9 +217,9 @@ function EndpointForm({ account, onSaved }: { account: AccountView | null; onSav
               <TextField
                 label={t("ai-ep-header-value", { n: i + 1 })}
                 type={h.secret ? "password" : "text"}
-                value={h.secret ? (secrets[h.name] ?? "") : h.value}
+                value={h.value}
                 description={h.secret ? t("ai-ep-header-secret-hint") : undefined}
-                onChange={(v) => (h.secret ? setSecrets((s) => ({ ...s, [h.name]: v })) : change({ value: v }))}
+                onChange={(value) => change({ value })}
               />
               <Checkbox isSelected={h.secret} onChange={(secret) => change({ secret, value: "" })}>{t("ai-ep-header-secret")}</Checkbox>
               <Button variant="tool" aria-label={t("ai-ep-header-remove", { n: i + 1 })} onPress={() => set({ headers: d.headers.filter((_, j) => j !== i) })}>×</Button>
