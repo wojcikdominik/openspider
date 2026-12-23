@@ -116,6 +116,43 @@ async fn automatic_run_drains_before_the_end_is_reported() {
     assert_eq!(logged(&path), 22);
 }
 
+// spec: AI-020
+// Klarstellung 23.12.2026: Der Crawl ist ein Lauf. Nach drei nicht gespeicherten Antworten in Folge geht auch für später gemeldete
+// Seiten nichts mehr hinaus; alle Einträge bleiben offen und das Crawl-Ende wartet nicht.
+#[tokio::test]
+async fn the_crawl_sends_nothing_after_three_answers_the_file_did_not_take() {
+    let mock = Mock::start().await;
+    let dir = tmp("queue-save-failed");
+    let pages = parsed(site_pages("site"));
+    let path = crawl_file(&dir.0, &pages);
+    os_store::CrawlFile::open(&path, os_store::OpenMode::ReadWrite)
+        .unwrap()
+        .conn()
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON ai_requests
+             BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+        )
+        .unwrap();
+    let cfg = config(&[t_page_type()], 5_000_000);
+    let session = queue(env(&mock, &["openai"], NO_CONFIRMATION))
+        .begin(start(&path, &cfg, false, None))
+        .unwrap();
+    let (early, late) = pages.split_at(12);
+    for p in early {
+        session.page(p.clone());
+    }
+    mock.until("drei Anfragen", |m| decisions_posts(m) >= 3)
+        .await;
+    for p in late {
+        session.page(p.clone());
+    }
+    session.end(AiQueueEnd::Drain).await;
+    assert_eq!(decisions_posts(&mock), 3);
+    let c = counts(&path, "t-page-type");
+    assert_eq!(c.get("Pending"), Some(&22), "{c:?}");
+    assert_eq!(c.get("Success"), None, "{c:?}");
+}
+
 // spec: AI-039 [M4]
 // Option „automatische Ausführung“ aus → 0 Requests bis „KI-Analyse starten“ (die Eingaben werden trotzdem gespeichert).
 #[tokio::test]
