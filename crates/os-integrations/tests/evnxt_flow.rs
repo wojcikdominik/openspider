@@ -1092,6 +1092,47 @@ async fn two_crawls_of_one_account_run_one_after_the_other() {
     assert_eq!(s.used(), 5);
 }
 
+// spec: CLOUD-015
+#[tokio::test]
+async fn waiting_for_a_busy_account_ends_after_the_given_time() {
+    let s = Setup::new().await;
+    let (one, two) = (s.crawl(1), s.crawl(2));
+    let (other, connection) = (s.restarted(), s.connect(mock::KEY_GOOD));
+    // Die erste Übertragung kommt während des Tests nicht voran und hält das Konto.
+    s.mock.set_scenario(Scenario::SlowPart);
+    s.mock.set_slow_part(1, secs(3600));
+    let first = Control::default();
+    let mut limited = order(&two);
+    limited.max_halt = Some(secs(600));
+    let waiting = async {
+        while s.mock.count(Endpoint::Part) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let before = s.clock.slept().len();
+        let result = other
+            .send(&connection, limited.clone(), &Control::default())
+            .await;
+        let slept = s.clock.slept()[before..].to_vec();
+        first.cancel();
+        (result, slept)
+    };
+    let (ended, (result, slept)) =
+        tokio::join!(s.evnxt.send(&connection, order(&one), &first), waiting);
+    assert!(matches!(ended, Err(SendError::Cancelled)), "{ended:?}");
+    let e = result.unwrap_err();
+    assert!(matches!(e, SendError::AccountBusy), "{e}");
+    assert_eq!(e.code(), "account_busy");
+    assert_eq!(slept.iter().sum::<Duration>(), secs(600));
+    assert!(s.entries(&two).is_empty() && s.temp_files().is_empty());
+    assert_eq!(s.mock.count(Endpoint::Announce), 1);
+
+    s.mock.set_scenario(Scenario::Ok);
+    other
+        .send(&connection, limited, &Control::default())
+        .await
+        .unwrap();
+}
+
 // spec: CLOUD-012
 #[tokio::test]
 async fn discarding_removes_the_copy_and_tells_the_service() {

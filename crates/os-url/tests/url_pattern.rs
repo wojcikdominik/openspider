@@ -139,17 +139,23 @@ fn counters_and_numeric_pairs_are_recognised_in_the_key() {
         .iter()
         .map(|s| s.to_string())
         .collect();
-    let k = key("http://site.test/kalender?Monat=3&ansicht=liste");
-    assert_eq!(k.counter_name(&names), Some("Monat"));
-    assert!(!k.numeric_pair());
-    assert_eq!(
-        key("http://site.test/termine?ansicht=3").counter_name(&names),
-        None
-    );
-    assert_eq!(key("http://site.test/page/3").counter_name(&names), None);
+    let counter = |k: &os_url::PatternKey, address: &str| {
+        let url = url::Url::parse(address).unwrap();
+        k.counter_name(&url, &names).map(str::to_string)
+    };
+    let of = |address: &str| counter(&key(address), address);
+    let monat = "http://site.test/kalender?Monat=3&ansicht=liste";
+    assert_eq!(of(monat).as_deref(), Some("Monat"));
+    assert!(!key(monat).numeric_pair());
+    assert_eq!(of("http://site.test/termine?ansicht=3"), None);
+    assert_eq!(of("http://site.test/page/3"), None);
+    // Mehrere Zählparameter: der erste in der Reihenfolge der URL, nicht des sortierten Schlüssels.
+    let first = of("http://site.test/a?x=1&year=2025&month=3&day=1");
+    assert_eq!(first.as_deref(), Some("year"));
     assert!(key("http://site.test/archiv/2024/12/").numeric_pair());
     assert!(!key("http://site.test/archiv/2024/x/12/").numeric_pair());
     // Der Schlüssel einer Vorrangregel ist ein Regex, kein Pfad.
-    let k = key_with(&keyer(&[r".*\?page=.*"], 20), "http://site.test/a?page=1");
-    assert!(k.by_rule && k.counter_name(&names).is_none() && !k.numeric_pair());
+    let address = "http://site.test/a?page=1";
+    let k = key_with(&keyer(&[r".*\?page=.*"], 20), address);
+    assert!(k.by_rule && counter(&k, address).is_none() && !k.numeric_pair());
 }

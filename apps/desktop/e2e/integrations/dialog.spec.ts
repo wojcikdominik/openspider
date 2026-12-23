@@ -24,6 +24,7 @@ test("six integrations, connect with exactly one request, disconnect; Escape ret
     "MajesticNot connected",
     "AhrefsNot connected",
     "MozNot connected",
+    "AccountevnxtNot connected",
   ]);
   await list.getByRole("tab", { name: /Moz/ }).click();
   await dialog.getByLabel("API key").fill("sk-TEST-INTEG-002");

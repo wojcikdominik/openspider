@@ -226,15 +226,15 @@ async fn filter_combinations_get_fifty_more_urls() {
         .into_iter()
         .partition(|path| !path.contains('&'));
     assert_eq!(single.len(), 6 * 3);
-    // Neun Kombinationen vor der Schwelle und fünfzig URLs ab ihr.
-    assert_eq!(combined.len(), 9 + 50);
-    // Alle 57 Kombinationen und zwei zweite Werte sind aufgenommen, abgewiesen ist der nächste Wert von 57 Seiten.
+    // 29 Kombinationen vor der Schwelle und fünfzig URLs ab ihr.
+    assert_eq!(combined.len(), 29 + 50);
+    // Alle 57 Kombinationen und 22 zweite Werte sind aufgenommen, abgewiesen ist der nächste Wert der übrigen 57 Seiten.
     let all = evidence(&fx.file);
     let params: Vec<_> = all.iter().filter(|e| e.signal == "params").collect();
     assert_eq!(params.len(), 1);
     assert_eq!(params[0].pattern, "site.test/suche");
-    assert_eq!((params[0].admitted, params[0].rejected), (59, 57));
-    assert_eq!(params[0].detail, serde_json::json!({"param_sets": 10}));
+    assert_eq!((params[0].admitted, params[0].rejected), (79, 57));
+    assert_eq!(params[0].detail, serde_json::json!({"param_sets": 30}));
     assert_eq!(params[0].examples.len(), 5);
     assert_eq!(all.len(), 1 + 6);
 
@@ -244,7 +244,7 @@ async fn filter_combinations_get_fifty_more_urls() {
         let all = fetched(&fx.site, "/suche?");
         all.iter().filter(|path| path.contains('&')).count()
     };
-    assert_eq!(count(&fx), 9, "ab der zehnten Kombination");
+    assert_eq!(count(&fx), 29, "ab der dreißigsten Kombination");
     cfg.trap_guard.param_sets = 3;
     assert_eq!(count(&crawl("params", cfg).await), 2);
 }
@@ -397,7 +397,7 @@ async fn guard_and_cap_end_the_whole_site_on_both_hosts() {
         row("cap", "/termine?ansicht", 50, 2),
         row("content", "/gleich/{n}", 20, 180),
         row("depth", "/t/a1/b2/c3/d4/e5/f6/g7/h8/i9", 3, 1),
-        row("params", "/suche", 59, 57),
+        row("params", "/suche", 79, 57),
         row("repeat", "/a/b/", 3, 1),
         row("repeat", "/vor/a/b/", 3, 1),
         row("repeat", "/x/", 3, 1),
@@ -459,7 +459,7 @@ async fn with_ten_threads_the_limits_hold() {
     let mut cfg = ten();
     cfg.limits.max_urls_per_pattern = 3;
     let fx = crawl("params", cfg).await;
-    assert_eq!(fetched(&fx.site, "/suche").len(), 1 + 18 + 59);
+    assert_eq!(fetched(&fx.site, "/suche").len(), 1 + 18 + 79);
     let fx = crawl("same-content", ten()).await;
     let pages = fetched(&fx.site, "/gleich/").len() - 20;
     assert!((20..=60).contains(&pages), "{pages}");
@@ -526,7 +526,7 @@ async fn resuming_inside_a_trap_ends_like_a_crawl_without_a_pause() {
     for (area, prefix, cuts) in [
         ("repeat", "/", vec![24, 27, 30, 33]),
         ("depth", "/t/", vec![25, 31, 32]),
-        ("params", "/suche", vec![23, 31, 40, 79, 86]),
+        ("params", "/suche", vec![23, 31, 40, 86, 110]),
         ("same-content", "/gleich/", vec![30, 42, 44, 50]),
     ] {
         let mut cfg = guarded();
@@ -886,6 +886,54 @@ async fn a_category_with_many_filters_keeps_its_pages() {
         cfg.speed.threads = threads;
         let (_dir, file, got) = crawl_sim(shop.clone(), cfg, spider(), test_deps()).await;
         assert_eq!(got.len(), 2 + 100 + 11 * 11);
+        assert_eq!(evidence(&file), []);
+    }
+}
+
+// spec: CRAWL-153
+#[tokio::test]
+async fn a_shop_behind_one_script_keeps_its_pages() {
+    // Fünfzehn Kombinationen aus zwei bis vier Namen auf demselben Pfad; eine davon trägt die 300 Produkte.
+    let mut queries: Vec<String> = (1..=300)
+        .map(|id| format!("option=shop&view=produkt&id={id}"))
+        .collect();
+    for name in ["lang", "tpl", "task", "sort", "filter", "cat", "tag"] {
+        queries.push(format!("option=shop&{name}=1"));
+        queries.push(format!("option=shop&view=liste&{name}=1&id=7"));
+    }
+    let combinations: BTreeSet<Vec<&str>> = queries
+        .iter()
+        .map(|q| {
+            let names = q.split('&').map(|p| p.split('=').next().unwrap());
+            let mut names: Vec<&str> = names.collect();
+            names.sort_unstable();
+            names
+        })
+        .collect();
+    assert_eq!(combinations.len(), 15);
+    // Je Seite zehn weitere Links: Die Produkte werden erst gefunden, wenn alle Kombinationen längst bekannt sind.
+    queries.rotate_left(300);
+    let path = |i: usize| format!("/index.php?{}", queries[i]);
+    let links = |range: std::ops::Range<usize>| -> String {
+        let hrefs = range
+            .filter(|i| *i < 314)
+            .map(|i| path(i).replace('&', "&amp;"));
+        hrefs.map(|h| format!("<a href=\"{h}\">Link</a>")).collect()
+    };
+    let mut shop = SimSite::new().page(&start_url(), &links(0..14));
+    for i in 0..314 {
+        let first = 14 + i * 10;
+        let body = format!(
+            "<h1>Seite {i}</h1><p>{SENTENCE}</p>{}",
+            links(first..first + 10)
+        );
+        shop = shop.page(&url(&path(i)), &body);
+    }
+    for threads in [1, 8] {
+        let mut cfg = guarded();
+        cfg.speed.threads = threads;
+        let (_dir, file, got) = crawl_sim(shop.clone(), cfg, spider(), test_deps()).await;
+        assert_eq!(got.len(), 1 + 314);
         assert_eq!(evidence(&file), []);
     }
 }

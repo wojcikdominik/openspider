@@ -135,6 +135,8 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_accounts::handler(name))
         // M4-E01: Seitenvektoren (`ai.semanticRun`).
         .or_else(|| super::ai_semantic::handler(name))
+        // M4-P02: eigene Prompts (`ai.promptsList`).
+        .or_else(|| super::ai_prompts::handler(name))
 }
 
 /// Commands des Katalogs, deren Handler noch der Stub ist (K4-28: der Stub-Test aus F02 prüft genau diese).

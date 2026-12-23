@@ -4,6 +4,7 @@ pub mod batch;
 pub mod cache;
 pub mod catalog;
 pub mod cost;
+pub mod custom;
 pub mod decisions;
 pub mod embeddings;
 pub mod http;

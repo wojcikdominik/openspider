@@ -8,7 +8,7 @@
 //!    Unterbefehl `mcp` ohne Crawl; für Läufe baut [`plan::build`] den Ablaufplan. **Bis dahin gibt es keinen
 //!    Netzzugriff** (OUT-203).
 //! 3. [`exec::execute`] crawlt (oder lädt), startet die Crawl-Analyse über den Engine-Hook (CRAWL-141), führt
-//!    die Exporte aus und speichert.
+//!    die Exporte aus, speichert und sendet mit `--send-evnxt` an evnxt ([`evnxt`], CLOUD-015).
 //!
 //! stdout trägt nur Nutzdaten; Hinweise, Warnungen, Fortschritt und die Schlusszeile gehen nach stderr. Die
 //! letzte stderr-Zeile fasst Ergebnis und Exit-Code zusammen (OUT-204).
@@ -18,6 +18,7 @@ pub mod args;
 pub mod auth;
 pub mod browser;
 mod column_headers;
+pub mod evnxt;
 pub mod exec;
 pub mod exit;
 pub mod google;

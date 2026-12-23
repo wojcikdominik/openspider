@@ -53,6 +53,41 @@ impl RunResult {
     }
 }
 
+/// Ergebnis des Sendens an evnxt (CLOUD-015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvnxtRunState {
+    /// Übertragen und bestätigt.
+    Sent,
+    /// Unveränderter Inhalt, der Crawl liegt schon in evnxt; nichts übertragen.
+    AlreadySent,
+    /// Gescheitert; „Senden ausstehend“.
+    Failed,
+    /// Abgebrochen.
+    Cancelled,
+}
+
+/// Senden an evnxt nach einem Lauf; auch das Feld `evnxt` der JSON-Fortschrittszeilen. Enthält nie den Schlüssel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvnxtRun {
+    /// ID der Website; war der Dienst nicht erreichbar, die Angabe der Aufgabe.
+    pub website: String,
+    /// Ergebnis.
+    pub state: EvnxtRunState,
+    /// Kennung des Uploads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_id: Option<String>,
+    /// Geprüfte Adresse der Auswertung, sobald es eine gibt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_url: Option<String>,
+    /// Fehlercode (Abschnitt F, F7, sonst ein eigener).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Meldung zum Fehler, redigiert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 /// Ein Lauf einer Aufgabe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRecord {
@@ -100,6 +135,9 @@ pub struct RunRecord {
     /// Manuell gestartet („Jetzt ausführen“) statt vom Planer.
     #[serde(default)]
     pub manual: bool,
+    /// Senden an evnxt, wenn es versucht wurde (CLOUD-015).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evnxt: Option<EvnxtRun>,
 }
 
 impl RunRecord {
@@ -123,6 +161,7 @@ impl RunRecord {
             message: None,
             log_path: None,
             manual: false,
+            evnxt: None,
         }
     }
 

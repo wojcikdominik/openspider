@@ -138,6 +138,15 @@ impl ModelLists {
         Self { by_provider }
     }
 
+    /// Ergänzt die Modelle der eigenen Endpunkte aus den App-Einstellungen (04 INTEG-161 (10)).
+    pub fn with_custom(mut self, settings: &AiAppSettings) -> Self {
+        for (provider, state) in os_ai::custom::provider_states(settings, |_| true) {
+            let models = state.models.into_iter().map(|m| (m, ModelSource::Live));
+            self.by_provider.insert(provider, models.collect());
+        }
+        self
+    }
+
     /// Hat dieser Anbieter eine geladene Liste (Katalog oder live)?
     pub fn list_known(&self, provider: &str) -> bool {
         self.by_provider
@@ -160,13 +169,19 @@ impl ModelLists {
     ) -> BTreeMap<String, ProviderState> {
         PROVIDERS
             .iter()
+            .copied()
+            .chain(
+                keys.keys()
+                    .map(String::as_str)
+                    .filter(|p| os_ai::custom::is_custom(p)),
+            )
             .map(|p| {
                 let models = self
                     .by_provider
-                    .get(*p)
+                    .get(p)
                     .map(|l| l.iter().map(|(m, _)| m.clone()).collect())
                     .unwrap_or_default();
-                let has_key = keys.get(*p).copied().unwrap_or(false);
+                let has_key = keys.get(p).copied().unwrap_or(false);
                 (p.to_string(), ProviderState { has_key, models })
             })
             .collect()
@@ -615,6 +630,27 @@ pub fn key_states(store: &AiKeyStore) -> (BTreeMap<String, String>, BTreeMap<Str
     (text, has)
 }
 
+/// Wie [`key_states`], dazu die eigenen Endpunkte: `present` (nutzbar, auch ohne Schlüssel), `missing`,
+/// `origin-changed` bzw. `keychain-unavailable`.
+pub fn app_key_states(app: &App) -> (BTreeMap<String, String>, BTreeMap<String, bool>) {
+    use os_ai::keys::custom::CustomSecrets;
+    let store = super::ai_accounts::key_store(app);
+    let (mut text, mut has) = key_states(&store);
+    let settings = app.settings_snapshot().ai_app;
+    for e in os_ai::custom::usable(&settings).0 {
+        let secrets = store.resolve_custom(e);
+        has.insert(e.provider_id(), secrets.is_ready());
+        let state = match secrets {
+            CustomSecrets::Ready { .. } => "present",
+            CustomSecrets::Missing => "missing",
+            CustomSecrets::OriginChanged => "origin-changed",
+            CustomSecrets::KeychainUnavailable(_) => "keychain-unavailable",
+        };
+        text.insert(e.provider_id(), state.to_string());
+    }
+    (text, has)
+}
+
 /// Baut die Sicht (reine Funktion; Tests rufen sie mit Fixtures auf).
 #[allow(clippy::too_many_arguments)]
 pub fn settings_view(
@@ -673,9 +709,57 @@ async fn crawl_limits(app: &App, ctx: &CallCtx) -> Result<Option<BudgetLimits>, 
         .await
 }
 
-fn lists_for(app: &App) -> Result<ModelLists, CmdError> {
+pub(crate) fn lists_for(app: &App) -> Result<ModelLists, CmdError> {
     let pricing = PriceTable::bundled().map_err(catalog_error)?;
-    Ok(ModelLists::build(&pricing, &live_models(app).all()))
+    Ok(ModelLists::build(&pricing, &live_models(app).all())
+        .with_custom(&app.settings_snapshot().ai_app))
+}
+
+/// Ergebnis von „Für alle Aufgaben verwenden“ (08 AI-011, Nachtrag 22.12.2026).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UseForAll {
+    pub ai: AiConfig,
+    /// Umgestellte Aufgaben.
+    pub changed: Vec<TaskType>,
+    /// Aufgaben, deren Fähigkeiten dem Modell fehlen; sie bleiben unverändert.
+    pub unchanged: Vec<TaskType>,
+}
+
+/// Setzt das Modell `model` von `provider` für jede Aufgabe, deren Fähigkeiten es hat, und leert deren Ersatzliste, damit
+/// nichts an einen anderen Anbieter geht. Rechnet nur; gespeichert wird mit dem Konfigurationsdialog.
+pub fn use_for_all(ai: &AiConfig, lists: &ModelLists, provider: &str, model: &str) -> UseForAll {
+    let candidates: Vec<&Model> = lists
+        .by_provider
+        .get(provider)
+        .into_iter()
+        .flatten()
+        .map(|(m, _)| &m.model)
+        .filter(|m| m.id == model)
+        .collect();
+    let mut out = UseForAll {
+        ai: ai.clone(),
+        changed: Vec::new(),
+        unchanged: Vec::new(),
+    };
+    for task in TaskType::ALL {
+        let fits = candidates.iter().find(|m| {
+            let embedding = m.endpoint == Endpoint::Embeddings.as_str();
+            embedding == (task == TaskType::Embedding) && validate_assignment(task, m).is_ok()
+        });
+        let Some(found) = fits else {
+            out.unchanged.push(task);
+            continue;
+        };
+        let entry = out.ai.tasks.entry(task.as_str().to_string()).or_default();
+        entry.model = Some(os_model::config::ModelChoice {
+            provider: provider.to_string(),
+            model: model.to_string(),
+            endpoint: found.endpoint.clone(),
+        });
+        entry.fallback = Vec::new();
+        out.changed.push(task);
+    }
+    out
 }
 
 fn settings_get<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
@@ -684,7 +768,7 @@ fn settings_get<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdRe
         let crawl_budget = crawl_limits(app, &ctx).await.unwrap_or(None);
         let defaults = TaskDefaults::bundled().map_err(catalog_error)?;
         let lists = lists_for(app)?;
-        let keys = key_states(&super::ai_accounts::key_store(app));
+        let keys = app_key_states(app);
         let view = settings_view(
             &app.settings_snapshot().ai_app,
             &config,
@@ -703,10 +787,21 @@ fn settings_get<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdRe
 pub struct SettingsSetArgs {
     /// Abschnitt `ai` eines Konfigurationsentwurfs: prüfen und Zeilen liefern.
     pub ai: Option<Value>,
+    /// Nur mit `ai`: „Für alle Aufgaben verwenden“. Antwort zusätzlich mit dem geänderten Abschnitt `ai`, `changed` und
+    /// `unchanged`; nichts wird gespeichert.
+    pub use_for_all: Option<UseForAllArgs>,
     /// Schwärzungsmuster, eine Regex je Zeile (AI-024): prüfen und speichern.
     pub redaction_patterns: Option<String>,
     /// Neue Grenzen der geöffneten Crawl-Datei („Budget erhöhen und fortsetzen“).
     pub raise_budget: Option<BudgetLimits>,
+}
+
+/// Modell für „Für alle Aufgaben verwenden“.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UseForAllArgs {
+    pub provider: String,
+    pub model: String,
 }
 
 /// Prüft die Zuweisungen eines Entwurfs: ein Modell ohne benötigte Fähigkeit (AI-011) ist ein Fehler mit Feld
@@ -766,7 +861,24 @@ fn settings_set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
             check_policy(&ai.policy)?;
             let defaults = TaskDefaults::bundled().map_err(catalog_error)?;
             let lists = lists_for(app)?;
-            let (_, has) = key_states(&super::ai_accounts::key_store(app));
+            let (_, has) = app_key_states(app);
+            if let Some(target) = args.use_for_all {
+                let known = lists.by_provider.get(&target.provider);
+                if !known.is_some_and(|l| l.iter().any(|(m, _)| m.model.id == target.model)) {
+                    return Err(CmdError::invalid_input(
+                        "err-ai-price-model",
+                        "useForAll.model",
+                    ));
+                }
+                let result = use_for_all(&ai, &lists, &target.provider, &target.model);
+                let rows = task_rows(&result.ai, &defaults, &lists, &has)?;
+                return to_json(&json!({
+                    "ai": result.ai,
+                    "tasks": rows,
+                    "changed": result.changed,
+                    "unchanged": result.unchanged,
+                }));
+            }
             let rows = task_rows(&ai, &defaults, &lists, &has)?;
             check_assignments(&rows)?;
             return to_json(&json!({ "tasks": rows }));

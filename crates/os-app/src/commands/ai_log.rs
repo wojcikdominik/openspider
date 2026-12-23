@@ -172,6 +172,8 @@ fn totals_dto(t: &RequestTotals) -> CostLogTotals {
     CostLogTotals {
         task: t.task.clone(),
         model: t.model.clone(),
+        provider: t.provider.clone(),
+        price_unknown: t.price_unknown,
         requests: t.requests,
         input_tokens: t.input_tokens,
         cached_input_tokens: t.cached_input_tokens,
@@ -191,6 +193,7 @@ fn totals_dto(t: &RequestTotals) -> CostLogTotals {
 pub fn grand_total(groups: &[CostLogTotals]) -> CostLogTotals {
     groups.iter().fold(CostLogTotals::default(), |mut a, g| {
         a.requests += g.requests;
+        a.price_unknown += g.price_unknown;
         a.input_tokens += g.input_tokens;
         a.cached_input_tokens += g.cached_input_tokens;
         a.cache_write_tokens += g.cache_write_tokens;

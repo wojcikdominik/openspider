@@ -27,6 +27,51 @@ pub fn on_startup(app: &App) {
         .previous = Some(app.settings_snapshot());
     app.settings().add_validator(check_ai_concurrency);
     app.settings().add_validator(check_ollama_url);
+    app.settings().add_validator(check_custom_endpoints);
+    app.settings().add_validator(check_ai_timeout);
+}
+
+/// Request-Timeout je KI-Anbieter (04 INTEG-179): 10–3.600 s, für jeden Schreibweg über `settings.set`.
+fn check_ai_timeout(settings: &AppSettings) -> Result<(), CmdError> {
+    let range = os_ai::custom::TIMEOUT_RANGE;
+    for (provider, endpoint) in &settings.ai_app.provider_endpoints {
+        if !range.contains(&endpoint.timeout_seconds) {
+            let path = format!("ai_app.provider_endpoints.{provider}.timeout_seconds");
+            let message = format!("muss zwischen {} und {} liegen", range.start(), range.end());
+            return Err(CmdError::invalid_input("err-invalid-setting", path.clone())
+                .with_arg(
+                    "issues",
+                    serde_json::json!([{ "path": path, "message": message }]),
+                )
+                .with_detail(message));
+        }
+    }
+    Ok(())
+}
+
+/// Eigene KI-Endpunkte (04 INTEG-161): Jeder Schreibweg prüft Adresse, Pfade, Header und Anzahl; bei einem Fehler wird
+/// nichts gespeichert.
+fn check_custom_endpoints(settings: &AppSettings) -> Result<(), CmdError> {
+    let list = &settings.ai_app.custom_endpoints;
+    for (i, e) in list.iter().enumerate() {
+        let before: Vec<&os_model::config::CustomEndpoint> = list[..i].iter().collect();
+        let errors = os_ai::custom::validate_among(e, &before);
+        if !errors.is_empty() {
+            return Err(endpoint_errors(&errors));
+        }
+    }
+    Ok(())
+}
+
+/// Abgelehnte Felder eines Endpunkts: `issues` mit Feld und Grund je Eintrag, ohne die eingegebenen Werte.
+pub(crate) fn endpoint_errors(errors: &[os_ai::custom::FieldError]) -> CmdError {
+    let first = errors.first().map_or("", |e| e.field.as_str());
+    let issues: Vec<serde_json::Value> = errors
+        .iter()
+        .map(|e| serde_json::json!({ "path": e.field, "message": e.code }))
+        .collect();
+    CmdError::invalid_input("err-ai-endpoint-invalid", first)
+        .with_arg("issues", serde_json::Value::Array(issues))
 }
 
 /// Server-URL von Ollama (08 AI-006, Nachtrag 28.11.2026; M4-U03): `settings.set` nimmt

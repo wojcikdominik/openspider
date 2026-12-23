@@ -13,6 +13,9 @@ export const PROVIDER_NAME: Record<string, string> = {
   gemini: "Gemini",
 };
 
+/** Anzeigename eines Kontos (eigene Endpunkte: Name aus der Definition). */
+export const accountName = (a: AccountView): string => a.custom?.definition.name ?? PROVIDER_NAME[a.provider] ?? a.provider;
+
 /** Meldungsteil von `Fehler: <Meldung>`. */
 export function errorMessage(t: TFn, e: AccountError | null): string {
   if (!e) return t("integ-error-unknown");
@@ -27,6 +30,14 @@ export function errorMessage(t: TFn, e: AccountError | null): string {
       return t("ai-acc-err-missing-key");
     case "failed":
       return e.message;
+    case "origin-changed":
+      return t("ai-ep-err-origin");
+    case "not-compatible":
+      return t("ai-ep-err-not-compatible");
+    case "models-not-found":
+      return t("ai-ep-err-models-404", { message: e.message });
+    case "no-model":
+      return t("ai-ep-err-no-model");
   }
 }
 
@@ -35,10 +46,14 @@ export function statusText(t: TFn, account: AccountView, pending = false): strin
   const state: AccountState = pending ? "connecting" : account.state;
   switch (state) {
     case "disconnected":
-      return t("integ-status-disconnected");
+      // Adresse geändert (INTEG-161 (7)): Der Zustand gilt auch ohne „Verbinden“.
+      return account.key.status === "origin-changed"
+        ? t("integ-status-error", { message: t("ai-ep-err-origin") })
+        : t("integ-status-disconnected");
     case "connecting":
       return t("integ-status-connecting");
     case "connected":
+      if (account.custom) return t("integ-status-connected-as", { account: account.custom.definition.name });
       return account.modelCount !== null
         ? t("integ-status-connected-as", { account: t("ai-acc-models", { count: account.modelCount }) })
         : t("integ-status-connected");

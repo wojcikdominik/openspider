@@ -79,4 +79,9 @@ pub struct AiCostSnapshot {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub halted: bool,
+    /// Die Crawl-Datei enthält Requests ohne bekannten Preis: Der Betrag trägt den Zusatz „+ unbekannt“ (AI-013, Nachtrag
+    /// 22.12.2026). Fehlt = nein.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional = nullable)]
+    pub price_unknown: bool,
 }

@@ -153,6 +153,8 @@ pub trait AiQueueSession: Send + Sync {
     fn page(&self, page: PageAiFields);
     /// Übergibt den Leser der Seitentexte (gleich nach dem Beginn); die Sitzung braucht ihn erst nach dem Crawl.
     fn page_texts(&self, _reader: PageTextReader) {}
+    /// Übergibt den Leser der Seitenangaben für eigene Prompts (04 INTEG-163), gleich nach dem Beginn.
+    fn prompt_pages(&self, _reader: super::prompts::PromptPageReader) {}
     /// Ende des Crawl-Laufs; bei [`AiQueueEnd::Drain`] wird die Zukunft erst mit leerer Warteschlange fertig.
     fn end(&self, end: AiQueueEnd) -> AiQueueDone;
     /// Fertig, sobald die gespeicherten KI-Eingaben (08 AI-032 Punkt 1) aller bisher übergebenen Seiten in der

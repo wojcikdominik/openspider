@@ -476,8 +476,18 @@ impl RequestMeta {
             ),
             _ => (exec.http_status(), None, None, false),
         };
+        // Eigener Endpunkt (INTEG-161, AI-013): Obergrenze ohne Preis bzw. Richtlinie hielt den letzten Versuch zurück; nur
+        // frühere Versuche gingen hinaus.
+        let held_back = matches!(
+            &exec.result,
+            Err(e) if matches!(e.error, ProviderError::BudgetExceeded | ProviderError::Policy)
+        );
         Self {
-            attempts: if sent { exec.attempts } else { 0 },
+            attempts: match (sent, held_back) {
+                (false, _) => 0,
+                (true, true) => exec.attempts.saturating_sub(1),
+                (true, false) => exec.attempts,
+            },
             retries: exec.retries(),
             http_status,
             error_code: exec.error_code().map(str::to_string),

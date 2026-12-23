@@ -29,9 +29,7 @@ use os_model::config::{AiAppSettings, AiPolicy, CrawlConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::ai_settings::{
-    key_states, live_models, window_config, ModelLists, AI_019_ENABLED, EU_ENDPOINTS,
-};
+use super::ai_settings::{window_config, ModelLists, AI_019_ENABLED, EU_ENDPOINTS};
 use crate::dto::{CmdError, ErrorCode};
 use crate::registry::{CmdResult, Handler};
 use crate::runtime::error::{internal, parse_args, to_json};
@@ -55,6 +53,10 @@ pub fn default_base_url(provider: &str) -> &'static str {
 /// Basis-URL und Region eines Anbieters laut App-Einstellungen: eigene `base_url` (Tests, INTEG-019) vor dem
 /// EU-Endpunkt (Schalter „EU-Endpunkt verwenden“, AI-019) vor dem Standard. Region `EU` nur über den EU-Endpunkt.
 pub fn endpoint_of(provider: &str, app: &AiAppSettings) -> (String, Option<String>) {
+    if let Some(custom) = os_ai::custom::find(app, provider) {
+        use os_ai::custom::EndpointExt;
+        return (custom.base_url.clone(), Some(custom.region().to_string()));
+    }
     let mut e = app
         .provider_endpoints
         .get(provider)
@@ -237,6 +239,9 @@ pub struct KeyView {
     pub provider: String,
     pub task: String,
     pub fields: Vec<String>,
+    /// Ursprung eines eigenen Endpunkts; die Einwilligung gilt nur für ihn (AI-018, Nachtrag 22.12.2026).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 impl From<&ConsentKey> for KeyView {
@@ -245,6 +250,7 @@ impl From<&ConsentKey> for KeyView {
             provider: k.provider.clone(),
             task: k.task.clone(),
             fields: k.fields.ids().into_iter().map(str::to_string).collect(),
+            origin: k.origin.clone(),
         }
     }
 }
@@ -257,6 +263,12 @@ pub struct RowView {
     pub cells: Vec<String>,
     pub pii_notice: bool,
     pub consent_given: bool,
+    /// Eigener Endpunkt: „OpenSpider kennt die Bedingungen dieses Betreibers nicht“.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub custom_endpoint: bool,
+    /// `http` außerhalb dieses Rechners: „unverschlüsselt“.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unencrypted: bool,
 }
 
 impl RowView {
@@ -266,6 +278,8 @@ impl RowView {
             cells: row.cells().to_vec(),
             pii_notice: row.pii_notice(),
             consent_given: row.consent_given_at_ms.is_some(),
+            custom_endpoint: row.origin.is_some(),
+            unencrypted: row.unencrypted(),
         }
     }
 }
@@ -463,13 +477,24 @@ async fn window_flows(
     }
     let fields = merge_fields(fields);
     let defaults = TaskDefaults::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
-    let pricing =
-        os_ai::catalog::PriceTable::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
-    let lists = ModelLists::build(&pricing, &live_models(app).all());
+    let lists = super::ai_settings::lists_for(app)?;
     // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
-    let (_, has) = key_states(&super::ai_accounts::key_store(app));
-    let flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
+    let (_, has) = super::ai_settings::app_key_states(app);
+    let mut flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
+    // Eigene Prompts nennen ihr Modell selbst und haben keine Modellwahl je Aufgabe.
+    flows.extend(super::ai_prompts::flows(&config, &settings));
     Ok((config, flows))
+}
+
+/// Anbieterrichtlinien mit den Anzeigenamen der eigenen Endpunkte.
+fn policies(app: &App) -> ProviderPolicies {
+    let mut out = ProviderPolicies::embedded();
+    out.labels = os_ai::custom::usable(&app.settings_snapshot().ai_app)
+        .0
+        .into_iter()
+        .map(|e| (e.provider_id(), format!("{} (custom endpoint)", e.name)))
+        .collect();
+    out
 }
 
 async fn status_of(app: &App, ctx: &CallCtx) -> Result<(ConsentView, Vec<TaskDataFlow>), CmdError> {
@@ -478,7 +503,7 @@ async fn status_of(app: &App, ctx: &CallCtx) -> Result<(ConsentView, Vec<TaskDat
     let redaction = app.settings_snapshot().ai_app.redact_personal_data;
     let view = consent_view(
         &flows,
-        &ProviderPolicies::embedded(),
+        &policies(app),
         &gate,
         redaction,
         config.ai.policy.clone(),
@@ -517,7 +542,7 @@ pub fn grant_keys(
     for k in keys {
         let fields = FieldSet::from_ids(k.fields.iter().map(String::as_str))
             .map_err(|_| CmdError::invalid_input("err-ai-consent-fields", "grant.fields"))?;
-        let key = ConsentKey::new(&k.provider, &k.task, fields);
+        let key = ConsentKey::new(&k.provider, &k.task, fields).with_origin(k.origin.clone());
         let Some(flow) = flows.iter().find(|f| f.consent_key() == key) else {
             return Err(CmdError::invalid_input("err-ai-consent-unknown", "grant")
                 .with_arg("task", k.task.clone())
@@ -536,7 +561,7 @@ fn consent_grant<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let gate = consent_gate(app)?;
         let (_, flows) = status_of(app, &ctx).await?;
         let redaction = app.settings_snapshot().ai_app.redact_personal_data;
-        let policies = ProviderPolicies::embedded();
+        let policies = policies(app);
         grant_keys(
             &gate,
             &flows,

@@ -12,6 +12,7 @@ use os_model::config::AiAppSettings;
 use os_model::Clock;
 
 use crate::adapters::anthropic::{AnthropicAdapter, AnthropicConfig};
+use crate::adapters::custom::CustomAdapter;
 use crate::adapters::gemini::{GeminiAdapter, GeminiConfig};
 use crate::adapters::ollama::{OllamaAdapter, OllamaConfig};
 use crate::adapters::openai_decisions::OpenAiDecisions;
@@ -21,6 +22,8 @@ use crate::catalog::{
     Endpoint, PriceKey, PriceTable, ProviderState, TaskDefaults, TaskSettings, TaskType,
 };
 use crate::cost::Rates;
+use crate::custom::net::{resolves_to_loopback, NetGuard};
+use crate::custom::{CustomSetup, EndpointExt};
 use crate::decisions::exec::{Adapters, PriceLookup};
 use crate::decisions::routing::{RoutingContext, RoutingPolicy};
 use crate::keys::{AiKeyProvider, AiKeyStore};
@@ -49,6 +52,8 @@ pub struct ProviderSetup {
     pub base_urls: BTreeMap<String, String>,
     /// Ollama verwenden (lokal, ohne Schlüssel).
     pub ollama: bool,
+    /// Eigene Endpunkte mit Schlüsseln und Netzregel (INTEG-161).
+    pub custom: CustomSetup,
 }
 
 impl std::fmt::Debug for ProviderSetup {
@@ -64,13 +69,16 @@ impl std::fmt::Debug for ProviderSetup {
                     .collect::<Vec<_>>(),
             )
             .field("ollama", &self.ollama)
+            .field("custom", &self.custom)
             .finish()
     }
 }
 
 impl ProviderSetup {
     /// Schlüssel aus dem Schlüsselbund bzw. `OPENSPIDER_AI_KEY_<ANBIETER>` (AI-009), Basis-URLs aus den App-Einstellungen
-    /// (`provider_endpoints[..].base_url`) und – nur in Test- und Debug-Builds – aus `OPENSPIDER_API_BASE_<ANBIETER>`.
+    /// (`provider_endpoints[..].base_url`) und – nur in Test- und Debug-Builds – aus `OPENSPIDER_API_BASE_<ANBIETER>`. Eine
+    /// Basis-URL der festen Anbieter in den Einstellungen gilt ebenfalls nur in Test- und Debug-Builds; sonst wird sie
+    /// ignoriert und gemeldet (INTEG-161 (1)). Die Server-URL von Ollama gilt immer.
     pub fn from_store(keys: &AiKeyStore, settings: &AiAppSettings) -> Self {
         let mut found = BTreeMap::new();
         for p in AiKeyProvider::ALL {
@@ -86,7 +94,8 @@ impl ProviderSetup {
                 .and_then(|e| e.base_url.as_deref())
                 .map(str::trim)
                 .filter(|u| !u.is_empty())
-                .map(str::to_string);
+                .map(str::to_string)
+                .filter(|_| base_url_allowed(p, cfg!(debug_assertions)));
             let env = cfg!(debug_assertions)
                 .then(|| std::env::var(base_url_env(p)).ok())
                 .flatten()
@@ -95,11 +104,42 @@ impl ProviderSetup {
                 base_urls.insert(p.to_string(), url);
             }
         }
+        for note in ignored_base_urls(settings, cfg!(debug_assertions)) {
+            crate::run::note(note);
+        }
+        let (endpoints, notes) = crate::custom::usable(settings);
+        for note in notes {
+            crate::run::note(note);
+        }
         Self {
             client: crate::http::client(),
             keys: found,
             ollama: base_urls.contains_key("ollama"),
             base_urls,
+            custom: CustomSetup {
+                endpoints: endpoints
+                    .into_iter()
+                    .map(|e| (e.clone(), keys.resolve_custom(e)))
+                    .collect(),
+                ..CustomSetup::default()
+            },
+        }
+    }
+
+    /// Server-URL von Ollama.
+    fn ollama_url(&self) -> &str {
+        self.base_urls
+            .get("ollama")
+            .map_or(crate::adapters::ollama::DEFAULT_BASE_URL, String::as_str)
+    }
+
+    /// HTTP-Client für Ollama: unter „Nur lokal“ verbindet er nur mit Loopback (AI-019).
+    fn ollama_client(&self) -> reqwest::Client {
+        match reqwest::Url::parse(self.ollama_url()) {
+            Ok(url) if self.custom.local_only => {
+                NetGuard::for_url(&url, true, self.custom.resolver.clone()).client()
+            }
+            _ => self.client.clone(),
         }
     }
 
@@ -107,7 +147,10 @@ impl ProviderSetup {
     pub fn has_key(&self, provider: &str) -> bool {
         match provider {
             "ollama" => self.ollama,
-            p => self.keys.contains_key(p),
+            p => self
+                .custom
+                .ready(p)
+                .unwrap_or_else(|| self.keys.contains_key(p)),
         }
     }
 
@@ -146,7 +189,7 @@ impl ProviderSetup {
                 if let Some(url) = base("ollama") {
                     config = config.with_base_url(url);
                 }
-                OllamaAdapter::new(self.client.clone(), config)
+                OllamaAdapter::new(self.ollama_client(), config)
             }),
             gemini: self.keys.get("gemini").map(|key| {
                 let mut config =
@@ -156,6 +199,7 @@ impl ProviderSetup {
                 }
                 GeminiAdapter::new(self.client.clone(), config)
             }),
+            custom: self.custom.adapters(),
         }
     }
 }
@@ -168,6 +212,8 @@ pub struct AdapterSet {
     pub openrouter: Option<OpenRouterAdapter>,
     pub ollama: Option<OllamaAdapter>,
     pub gemini: Option<GeminiAdapter>,
+    /// Eigene Endpunkte (INTEG-161).
+    pub custom: Vec<CustomAdapter>,
 }
 
 impl AdapterSet {
@@ -180,12 +226,13 @@ impl AdapterSet {
             openrouter: self.openrouter.as_ref(),
             ollama: self.ollama.as_ref(),
             gemini: self.gemini.as_ref(),
+            custom: &self.custom,
         }
     }
 
     /// Kontoablehnungen dieses Laufs je Anbieter (K4-54 (a)) für die Meldung an den Nutzer; die Meldung des Anbieters
     /// ist bereits ohne Schlüssel (K4-102).
-    pub fn rejections(&self) -> Vec<(&'static str, crate::adapters::shared::Rejection)> {
+    pub fn rejections(&self) -> Vec<(String, crate::adapters::shared::Rejection)> {
         let openai = self
             .decisions
             .as_ref()
@@ -211,6 +258,12 @@ impl AdapterSet {
             ),
         ]
         .into_iter()
+        .map(|(p, r)| (p.to_string(), r))
+        .chain(
+            self.custom
+                .iter()
+                .map(|a| (a.endpoint().name.clone(), a.quota().rejection())),
+        )
         .filter_map(|(p, r)| r.map(|r| (p, r)))
         .collect()
     }
@@ -236,6 +289,52 @@ impl PriceLookup for TablePrices {
             .get(&PriceKey::new(provider, model, endpoint))
             .and_then(|e| e.rates(None).ok())
     }
+}
+
+/// Gilt die Basis-URL eines Anbieters aus den Einstellungen? Feste Anbieter nur in Test- und Debug-Builds: Ihr Schlüssel
+/// geht sonst nur an die offizielle Adresse (INTEG-161 (1)).
+pub fn base_url_allowed(provider: &str, debug_build: bool) -> bool {
+    provider == "ollama" || debug_build
+}
+
+/// Meldungen zu ignorierten Basis-URLs fester Anbieter (nennen den Anbieter, nicht die Adresse).
+pub fn ignored_base_urls(settings: &AiAppSettings, debug_build: bool) -> Vec<String> {
+    settings
+        .provider_endpoints
+        .iter()
+        .filter(|(p, e)| {
+            !base_url_allowed(p, debug_build)
+                && e.base_url.as_deref().is_some_and(|u| !u.trim().is_empty())
+        })
+        .map(|(p, _)| {
+            format!("Basis-URL für {p} in den Einstellungen ignoriert: feste Adresse; andere Adressen als eigenen Endpunkt einrichten")
+        })
+        .collect()
+}
+
+struct CustomPrices {
+    inner: Arc<dyn PriceLookup + Send + Sync>,
+    settings: AiAppSettings,
+}
+
+impl PriceLookup for CustomPrices {
+    fn rates(&self, provider: &str, model: &str, endpoint: &str) -> Option<Rates> {
+        if crate::custom::is_custom(provider) {
+            return crate::custom::rates(&self.settings, provider, model);
+        }
+        self.inner.rates(provider, model, endpoint)
+    }
+}
+
+/// Preisquelle mit der Preiswahl der eigenen Endpunkte (AI-010, Nachtrag 22.12.2026); für sie gilt `inner` nie.
+pub fn with_custom_prices(
+    inner: Arc<dyn PriceLookup + Send + Sync>,
+    settings: &AiAppSettings,
+) -> Arc<dyn PriceLookup + Send + Sync> {
+    Arc::new(CustomPrices {
+        inner,
+        settings: settings.clone(),
+    })
 }
 
 /// Alles, was ein KI-Lauf über die Crawl-Datei hinaus braucht. Wird je Lauf bzw. je Sitzung der Warteschlange gebaut.
@@ -322,6 +421,15 @@ impl RunEnv {
                 )
             })
             .collect();
+        for (endpoint, secrets) in &providers.custom.endpoints {
+            out.insert(
+                endpoint.provider_id(),
+                ProviderState {
+                    has_key: secrets.is_ready(),
+                    models: endpoint.available(),
+                },
+            );
+        }
         for entry in prices.entries() {
             let Some(caps) = entry.capabilities else {
                 continue;
@@ -357,13 +465,24 @@ impl RunEnv {
         let prices = TablePrices::load()?;
         let provider_states = Self::catalog_states(&prices.0, &providers);
         let limits = LimitsConfig::from_app_settings(settings);
+        let concurrency = PROVIDERS
+            .iter()
+            .map(|p| limits.concurrent_requests(p))
+            .chain(
+                providers
+                    .custom
+                    .endpoints
+                    .iter()
+                    .map(|(e, _)| usize::from(e.effective_concurrency())),
+            )
+            .sum();
         Ok(Self {
             provider_states,
             defaults: TaskDefaults::bundled().map_err(|e| e.to_string())?,
             task_settings: crate::catalog::choice::settings_from_profile(&config.ai.tasks)
                 .map_err(|e| e.to_string())?,
-            policy: RoutingPolicy::default(),
-            prices: Arc::new(prices),
+            policy: RoutingPolicy::from_config(&config.ai.policy),
+            prices: with_custom_prices(Arc::new(prices), settings),
             consent,
             switch: PreviewSwitch::from_ai_settings(settings),
             redaction: RedactionSettings::from_app_settings(settings).unwrap_or_else(|_| {
@@ -377,14 +496,43 @@ impl RunEnv {
                 .unwrap_or_else(|_| RedactionSettings::off())
             }),
             threshold: settings.confirmation_threshold,
-            concurrency: PROVIDERS
-                .iter()
-                .map(|p| limits.concurrent_requests(p))
-                .sum(),
+            concurrency,
             limits,
             providers,
             clock,
             owner_kind,
-        })
+        }
+        .with_policy())
+    }
+
+    /// Setzt die Richtlinie aus [`RunEnv::policy`] am Netz und am Anbieterzustand durch (AI-019, Nachtrag 22.12.2026). Nach
+    /// jeder Änderung von `provider_states` oder `providers` erneut aufrufen. Ollama auf einem anderen Rechner ist nicht
+    /// lokal.
+    pub fn with_policy(mut self) -> Self {
+        self.providers.custom.local_only = self.policy.local_only;
+        if self.policy == RoutingPolicy::default() {
+            return self;
+        }
+        let resolver = self.providers.custom.resolver.clone();
+        let mut not_local = Vec::new();
+        if !resolves_to_loopback(self.providers.ollama_url(), &*resolver) {
+            not_local.push("ollama".to_string());
+        }
+        for (e, _) in &self.providers.custom.endpoints {
+            let local = resolves_to_loopback(&e.base_url, &*resolver);
+            if let Some(state) = self.provider_states.get_mut(&e.provider_id()) {
+                for m in &mut state.models {
+                    m.model.capabilities.local = local;
+                }
+            }
+        }
+        for provider in not_local {
+            if let Some(state) = self.provider_states.get_mut(&provider) {
+                for m in &mut state.models {
+                    m.model.capabilities.local = false;
+                }
+            }
+        }
+        self
     }
 }
