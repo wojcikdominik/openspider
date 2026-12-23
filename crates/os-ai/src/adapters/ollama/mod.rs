@@ -31,6 +31,7 @@ use tokio::sync::watch;
 
 use crate::adapters::anthropic::shared::{elapsed_ms, http_failure, opt_u64, raw_from_text};
 pub use crate::adapters::anthropic::shared::{image_input, AdapterReply};
+use crate::adapters::echo::hide_input;
 use crate::cost::{PriceSource, Rates};
 use crate::embeddings::{EmbedFuture, EmbeddingBatchReply, EmbeddingProvider};
 use crate::limits::{
@@ -621,7 +622,7 @@ impl OllamaAdapter {
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {
-            let body = parsed.unwrap_or(Value::Null);
+            let body = hide_input(parsed.unwrap_or(Value::Null), &body);
             // INTEG-005 (Entscheidung 02.12.2026, Abnahme K08-Retry B-1): `Retry-After` gilt auch für den lokalen Server;
             // ein HTTP-Datum rechnet der Limiter gegen seine Uhr um.
             let (after, at) = headers

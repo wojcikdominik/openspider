@@ -20,6 +20,7 @@ use reqwest::header::HeaderMap;
 use reqwest::StatusCode;
 use serde_json::{json, Map, Value};
 
+use crate::adapters::echo::hide_input;
 use crate::limits::{AttemptFailure, Limiter};
 use crate::provider::{
     resolve_reasoning_level, AiProvider, Capabilities, CapabilitySource, Input, Model,
@@ -544,7 +545,9 @@ impl AnthropicAdapter {
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
         let duration_ms = elapsed_ms(started);
         if !status.is_success() {
-            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let sent = body;
+            let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let body = hide_input(body, &sent);
             return Err(self
                 .classify_error(status, &headers, &body)
                 .with_request_id(request_id(&headers, &body)));

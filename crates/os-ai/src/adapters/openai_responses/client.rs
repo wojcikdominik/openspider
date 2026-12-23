@@ -8,6 +8,7 @@ use os_model::ai::AiStatus;
 use reqwest::header::{HeaderMap, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 
+use crate::adapters::echo::hide_input;
 use crate::adapters::shared::{redact_failure, Rejection};
 use crate::cost::{RequestOutcome, UsageReport};
 use crate::limits::{parse_retry_after, AttemptFailure, Execution, Limiter};
@@ -256,7 +257,7 @@ impl OpenAiHttp {
             .request(reqwest::Method::POST, path)
             .header(CONTENT_TYPE, "application/json")
             .body(serde_json::to_vec(body).unwrap_or_default());
-        self.send(builder, observer).await
+        self.send(builder, Some(body), observer).await
     }
 
     /// `GET <basis>/<path>`.
@@ -266,7 +267,7 @@ impl OpenAiHttp {
         observer: Option<&Limiter>,
     ) -> Result<HttpReply, AttemptFailure> {
         self.preflight()?;
-        self.send(self.request(reqwest::Method::GET, path), observer)
+        self.send(self.request(reqwest::Method::GET, path), None, observer)
             .await
     }
 
@@ -275,11 +276,12 @@ impl OpenAiHttp {
     async fn send(
         &self,
         builder: reqwest::RequestBuilder,
+        sent: Option<&Value>,
         observer: Option<&Limiter>,
     ) -> Result<HttpReply, AttemptFailure> {
         let key = self.config.api_key.expose();
         let result = self
-            .send_unmasked(builder, observer)
+            .send_unmasked(builder, sent, observer)
             .await
             .map(|mut reply| {
                 reply.request_id = reply.request_id.map(|id| crate::keys::redact_key(&id, key));
@@ -295,6 +297,7 @@ impl OpenAiHttp {
     async fn send_unmasked(
         &self,
         builder: reqwest::RequestBuilder,
+        sent: Option<&Value>,
         observer: Option<&Limiter>,
     ) -> Result<HttpReply, AttemptFailure> {
         let response = builder
@@ -312,6 +315,10 @@ impl OpenAiHttp {
             .map_err(|e| AttemptFailure::from_reqwest(&e))?
             .to_vec();
         if !(200..300).contains(&status) {
+            let body = match (sent, serde_json::from_slice(&body)) {
+                (Some(sent), Ok(reply)) => hide_input(reply, sent).to_string().into_bytes(),
+                _ => body,
+            };
             let now = observer
                 .or(self.limiter())
                 .map(|l| l.clock().wall_unix_millis())

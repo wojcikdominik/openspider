@@ -1035,7 +1035,11 @@ fn interrupted(last: Option<AttemptFailure>) -> FinalError {
     }
 }
 
-fn final_error(failure: AttemptFailure) -> FinalError {
+fn final_error(mut failure: AttemptFailure) -> FinalError {
+    // AI-014: Eine Anbietermeldung kann Teile der Eingabe enthalten; nur ihr Anfang geht in Status und Protokoll.
+    if let ProviderError::Http { message, .. } = &mut failure.error {
+        *message = crate::adapters::echo::shorten(message);
+    }
     let http_status = failure.status_code();
     let error_code = failure
         .error_code
