@@ -87,7 +87,9 @@ pub async fn execute(
             details: Default::default(),
         };
     }
-    let key = input.consent_key(&request.model.provider, task);
+    let key = input
+        .consent_key(&request.model.provider, task)
+        .with_origin(provider.origin());
     if !consent.check(&key).is_granted() {
         return GuardedOutcome {
             outcome: Outcome::Status(AiStatus::PendingConsent),

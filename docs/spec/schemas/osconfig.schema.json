@@ -4763,7 +4763,7 @@
           "type": "integer"
         },
         "param_sets": {
-          "default": 10,
+          "default": 30,
           "description": "`params`: Zahl verschiedener Mengen von Parameternamen je Pfadstamm, ab der das Signal greift.",
           "format": "uint32",
           "maximum": 1000,
@@ -6033,7 +6033,7 @@
         "level_share": 80,
         "max_path_segments": 10,
         "param_extra_urls": 50,
-        "param_sets": 10,
+        "param_sets": 30,
         "signals": [
           "repeat",
           "depth",
