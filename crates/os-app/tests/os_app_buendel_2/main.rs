@@ -38,6 +38,9 @@ pub mod ai_cost_budget;
 #[path = "../ai_cost_consent.rs"]
 pub mod ai_cost_consent;
 
+#[path = "../ai_custom_endpoints.rs"]
+pub mod ai_custom_endpoints;
+
 #[path = "../ai_preview_export_multi_compare.rs"]
 pub mod ai_preview_export_multi_compare;
 

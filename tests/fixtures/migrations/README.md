@@ -4,7 +4,9 @@ K3-11: Ab `1.0.0-beta.1` gehört jede veröffentlichte Version hierher. Vorherig
 Schemastände sind synthetische, kleine Dateien aus dem eigenen Code. Schema blieb
 nach K2-99 bis 1.0 bei **v5**; **v6** kommt mit M4-F01 (`0006_ai.sql`, KI-Tabellen), **v7** mit S2
 (`0007_read_views.sql`, Lesesichten für Quelltext und Antwort-Header), **v8** mit S1d (`0008_private_targets.sql`,
-Manifest-Schlüssel des Zielschutzes), **v9** mit S3 (`0009_restrictions.sql`, Abweisungszähler im Manifest).
+Manifest-Schlüssel des Zielschutzes), **v9** mit S3 (`0009_restrictions.sql`, Abweisungszähler im Manifest), **v10** mit S2b
+(`0010_site_file_views.sql`, Lesesichten für robots.txt und Sitemap-Dateien), **v11** mit S45-0 (`0011_trap_evidence.sql`, Belege von Musterdeckel und
+Fallenwächter), **v12** mit M4-R0a (`0012_bundle_1_2.sql`, leere Tabellen und Spalten für Release 1.2).
 Keine Kunden- oder Referenzproduktdaten.
 
 Alle folgenden Quellen stammen aus Commit
@@ -25,6 +27,12 @@ Alle folgenden Quellen stammen aus Commit
 | `schema-v8/internal_all.csv` | Kopie von `schema-v7/internal_all.csv` (gleiche Nutzdaten) |
 | `schema-v9/crawl.ospider` | S3 (CRAWL-154): wie v8, zusätzlich `0009_restrictions.sql` aus dem ausgecheckten Stand (`q_manifest` mit den siebzehn Abweisungszählern, in dieser Datei NULL wie nach einer Migration); erzeugt mit `generate.py --only-schema 9`, v1–v8 dabei unverändert |
 | `schema-v9/internal_all.csv` | Kopie von `schema-v8/internal_all.csv` (gleiche Nutzdaten) |
+| `schema-v10/crawl.ospider` | S2b (OUT-277): wie v9, zusätzlich `0010_site_file_views.sql` aus dem ausgecheckten Stand (Lesesichten `q_robots_files`, `q_sitemaps`, neue Spalten von `q_sitemap_urls`, Spalte `sitemaps.final_url`); erzeugt mit `generate.py --only-schema 10`, v1–v9 dabei unverändert |
+| `schema-v10/internal_all.csv` | Kopie von `schema-v9/internal_all.csv` (gleiche Nutzdaten) |
+| `schema-v11/crawl.ospider` | S45-0 (CRAWL-153, CRAWL-156, CRAWL-157): wie v10, zusätzlich `0011_trap_evidence.sql` aus dem ausgecheckten Stand (leere Tabelle `trap_evidence`, Sicht `q_trap_evidence`, sechs weitere Manifest-Schlüssel, in dieser Datei NULL wie nach einer Migration); erzeugt mit `generate.py --only-schema 11`, v1–v10 dabei unverändert |
+| `schema-v11/internal_all.csv` | Kopie von `schema-v10/internal_all.csv` (gleiche Nutzdaten) |
+| `schema-v12/crawl.ospider` | M4-R0a (docs/plan/M4.md 4.7.1): wie v11, zusätzlich `0012_bundle_1_2.sql` aus dem ausgecheckten Stand (zwölf leere Tabellen, acht neue Spalten, neuer Schlüssel der leeren Tabelle `ai_embeddings`); erzeugt mit `generate.py --only-schema 12`, v1–v11 dabei unverändert |
+| `schema-v12/internal_all.csv` | Kopie von `schema-v11/internal_all.csv` (gleiche Nutzdaten) |
 | `schema-v*/internal_all.csv` | Einmalig mit aktueller CLI aus obigen Dateien exportiert; Erwartung nach M2-Integration (int-e), K2-63; eingecheckte Sollwerte, Normalisierung gemäß Spec 06 Abschnitt 0 durch `os_testsite::golden::normalize` |
 | `config-v1/profile.osconfig` | Unverändert aus `tests/fixtures/config/v1/default.osconfig` |
 | `config-v2/profile.osconfig` | Unverändert aus `tests/fixtures/config/default.osconfig` |

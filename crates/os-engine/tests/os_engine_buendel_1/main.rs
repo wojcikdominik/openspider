@@ -41,6 +41,15 @@ pub mod core_writer;
 #[path = "../decide_crawl.rs"]
 pub mod decide_crawl;
 
+#[path = "../external_budget.rs"]
+pub mod external_budget;
+
+#[path = "../fallenwaechter.rs"]
+pub mod fallenwaechter;
+
+#[path = "../fundament_s45.rs"]
+pub mod fundament_s45;
+
 #[path = "../host_pace_independent_1211.rs"]
 pub mod host_pace_independent_1211;
 
@@ -68,6 +77,9 @@ pub mod lifecycle_support;
 #[path = "../list_m2.rs"]
 pub mod list_m2;
 
+#[path = "../musterdeckel.rs"]
+pub mod musterdeckel;
+
 #[path = "../pending_w1_d02.rs"]
 pub mod pending_w1_d02;
 
@@ -85,6 +97,9 @@ pub mod recompute_w1;
 
 #[path = "../render_links.rs"]
 pub mod render_links;
+
+#[path = "../resource_limits.rs"]
+pub mod resource_limits;
 
 #[path = "../robots_step_visibility.rs"]
 pub mod robots_step_visibility;

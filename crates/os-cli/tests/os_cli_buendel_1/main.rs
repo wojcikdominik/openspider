@@ -11,6 +11,9 @@ pub mod acceptance_f02_ai_switch;
 #[path = "../acceptance_fix_segment_busy_rules_cli.rs"]
 pub mod acceptance_fix_segment_busy_rules_cli;
 
+#[path = "../acceptance_g01_gemini_cli.rs"]
+pub mod acceptance_g01_gemini_cli;
+
 #[path = "../acceptance_k4_106_mcp.rs"]
 pub mod acceptance_k4_106_mcp;
 

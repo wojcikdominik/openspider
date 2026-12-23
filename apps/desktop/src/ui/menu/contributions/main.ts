@@ -70,7 +70,7 @@ export function mainMenuContributions(state: MainMenuState): MenuContribution[] 
     group("visualisations", "graphs", 10, ["crawlTree", "crawlGraph", "directoryTree", "directoryGraph", "crawlGraph3d", "directoryGraph3d", "anchorWords", "bodyWords", "contentCluster"].map((s) => action(`viz.${s}`, data))),
     group("help", "help", 11, [
       action("help.manual"), { ...action("help.shortcuts"), labelKey: "menu-item-shortcuts" }, action("help.usage"),
-      action("help.debug"), action("help.logs"), action("help.updates"), action("help.feedback"), action("help.crashReports"),
+      action("help.debug"), action("help.logs"), action("help.updates"), item("help.whatsNew", "whatsnew-menu"), action("help.feedback"), action("help.crashReports"),
       { ...action("app.about"), id: "help.about", labelKey: "menu-item-about" },
     ]),
   ];

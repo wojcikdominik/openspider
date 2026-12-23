@@ -83,6 +83,9 @@ pub mod pending_w1_d08;
 #[path = "../search_rules.rs"]
 pub mod search_rules;
 
+#[path = "../semantic_core.rs"]
+pub mod semantic_core;
+
 #[path = "../tab_h1.rs"]
 pub mod tab_h1;
 

@@ -20,6 +20,9 @@ pub mod acceptance_d02b_core;
 #[path = "../acceptance_f01_status.rs"]
 pub mod acceptance_f01_status;
 
+#[path = "../acceptance_g01_adapter.rs"]
+pub mod acceptance_g01_adapter;
+
 #[path = "../acceptance_k02_responses.rs"]
 pub mod acceptance_k02_responses;
 
@@ -59,8 +62,14 @@ pub mod decisions_bundled_library;
 #[path = "../decisions_format.rs"]
 pub mod decisions_format;
 
+#[path = "../decisions_gemini.rs"]
+pub mod decisions_gemini;
+
 #[path = "../decisions_lifecycle.rs"]
 pub mod decisions_lifecycle;
+
+#[path = "../embeddings_gemini.rs"]
+pub mod embeddings_gemini;
 
 #[path = "../fix_ai_key_echo_ollama.rs"]
 pub mod fix_ai_key_echo_ollama;

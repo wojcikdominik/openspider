@@ -23,6 +23,9 @@ pub mod acceptance_v01_store;
 #[path = "../ai_budget.rs"]
 pub mod ai_budget;
 
+#[path = "../ai_embeddings.rs"]
+pub mod ai_embeddings;
+
 #[path = "../ai_inputs_store.rs"]
 pub mod ai_inputs_store;
 
@@ -64,6 +67,9 @@ pub mod schema_open;
 
 #[path = "../schema_v3_tables.rs"]
 pub mod schema_v3_tables;
+
+#[path = "../share_copy.rs"]
+pub mod share_copy;
 
 #[path = "../view_cache_roundtrip.rs"]
 pub mod view_cache_roundtrip;

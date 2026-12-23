@@ -14,6 +14,9 @@ pub mod acceptance_f01_preview;
 #[path = "../acceptance_fix111_page_type.rs"]
 pub mod acceptance_fix111_page_type;
 
+#[path = "../acceptance_g01_run.rs"]
+pub mod acceptance_g01_run;
+
 #[path = "../acceptance_k01_anthropic.rs"]
 pub mod acceptance_k01_anthropic;
 
@@ -65,6 +68,9 @@ pub mod decisions_library;
 #[path = "../decisions_support.rs"]
 pub mod decisions_support;
 
+#[path = "../fix_usage_missing.rs"]
+pub mod fix_usage_missing;
+
 #[path = "../library_image_questions_n01.rs"]
 pub mod library_image_questions_n01;
 
@@ -85,6 +91,9 @@ pub mod status_values;
 
 #[path = "../status_values_n01.rs"]
 pub mod status_values_n01;
+
+#[path = "../stop_during_wait.rs"]
+pub mod stop_during_wait;
 
 #[path = "../suggest_mock.rs"]
 pub mod suggest_mock;

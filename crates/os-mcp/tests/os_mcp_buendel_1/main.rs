@@ -65,6 +65,9 @@ pub mod m2_http;
 #[path = "../m2_metadata.rs"]
 pub mod m2_metadata;
 
+#[path = "../prepared_entries.rs"]
+pub mod prepared_entries;
+
 #[path = "../server_print_config.rs"]
 pub mod server_print_config;
 

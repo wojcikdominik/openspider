@@ -1,14 +1,16 @@
 //! Schlüsselverwaltung der KI-Anbieter (AI-009, Ablageschema INTEG-002, Entscheidung K4-12).
 //!
 //! - Ablage nur über [`SecretStoreMut`] (Regel C13): Dienst `OpenSpider` (der Dienstname des
-//!   [`os_fetch::secrets::KeyringSecretStore`]), Konto `ai.<anbieter>` (`ai.anthropic`, `ai.openai`, `ai.openrouter`),
-//!   Wert = der Schlüssel als Klartext-Zeichenkette (kein JSON). 04 und 08 teilen sich denselben Eintrag.
+//!   [`os_fetch::secrets::KeyringSecretStore`]), Konto `ai.<anbieter>` (`ai.anthropic`, `ai.openai`, `ai.openrouter`,
+//!   `ai.gemini`), Wert = der Schlüssel als Klartext-Zeichenkette (kein JSON). 04 und 08 teilen sich denselben Eintrag.
 //! - Umgebungsvariablen `OPENSPIDER_AI_KEY_<ANBIETER>` haben Vorrang, wenn gesetzt, und werden nie in den Schlüsselbund
 //!   geschrieben (Headless-Läufe; unter Linux/Docker der einzige Weg, E-7 a).
 //! - „Schlüssel merken“ aus bzw. gesperrter Schlüsselbund: Schlüssel nur für die laufende Sitzung im Speicher
 //!   (INTEG-002).
 //! - Kein Typ dieses Moduls zeigt einen Schlüssel in `Debug`, `Display` oder Fehlertexten; es gibt keine
 //!   Längenannahme (Schlüssel über 128 Zeichen sind üblich, Live-Probe Q00).
+pub mod custom;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -24,18 +26,25 @@ pub enum AiKeyProvider {
     Anthropic,
     OpenAi,
     OpenRouter,
+    Gemini,
 }
 
 impl AiKeyProvider {
     /// Alle Anbieter in Anzeigereihenfolge.
-    pub const ALL: [AiKeyProvider; 3] = [Self::Anthropic, Self::OpenAi, Self::OpenRouter];
+    pub const ALL: [AiKeyProvider; 4] = [
+        Self::Anthropic,
+        Self::OpenAi,
+        Self::OpenRouter,
+        Self::Gemini,
+    ];
 
-    /// Anbieterkennung wie in `provider::Model::provider` (`anthropic`, `openai`, `openrouter`).
+    /// Anbieterkennung wie in `provider::Model::provider` (`anthropic`, `openai`, `openrouter`, `gemini`).
     pub fn id(self) -> &'static str {
         match self {
             Self::Anthropic => "anthropic",
             Self::OpenAi => "openai",
             Self::OpenRouter => "openrouter",
+            Self::Gemini => "gemini",
         }
     }
 
@@ -50,6 +59,7 @@ impl AiKeyProvider {
             Self::Anthropic => "ai.anthropic",
             Self::OpenAi => "ai.openai",
             Self::OpenRouter => "ai.openrouter",
+            Self::Gemini => "ai.gemini",
         }
     }
 
@@ -59,6 +69,7 @@ impl AiKeyProvider {
             Self::Anthropic => "OPENSPIDER_AI_KEY_ANTHROPIC",
             Self::OpenAi => "OPENSPIDER_AI_KEY_OPENAI",
             Self::OpenRouter => "OPENSPIDER_AI_KEY_OPENROUTER",
+            Self::Gemini => "OPENSPIDER_AI_KEY_GEMINI",
         }
     }
 }
@@ -156,7 +167,7 @@ pub fn redact_key(text: &str, key: &str) -> String {
 }
 
 /// Prozentkodierung aller Bytes außer `A-Z a-z 0-9 - . _ ~` (RFC 3986, „unreserved“).
-fn percent_encode(text: &str) -> String {
+pub(crate) fn percent_encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
@@ -257,6 +268,8 @@ pub struct AiKeyStore {
     store: Arc<dyn SecretStoreMut>,
     env: EnvLookup,
     session: Mutex<BTreeMap<AiKeyProvider, ApiKeySecret>>,
+    /// Sitzungsschlüssel eigener Endpunkte (Kennung → Eintrag).
+    custom_session: Mutex<BTreeMap<String, custom::StoredCustomKey>>,
 }
 
 impl std::fmt::Debug for AiKeyStore {
@@ -281,6 +294,7 @@ impl AiKeyStore {
             store,
             env,
             session: Mutex::new(BTreeMap::new()),
+            custom_session: Mutex::new(BTreeMap::new()),
         }
     }
 

@@ -11,6 +11,9 @@ pub mod acceptance_fix_segment_busy;
 #[path = "../acceptance_fix_sel_mutations.rs"]
 pub mod acceptance_fix_sel_mutations;
 
+#[path = "../acceptance_g01_gemini_account.rs"]
+pub mod acceptance_g01_gemini_account;
+
 #[path = "../acceptance_u01_cost.rs"]
 pub mod acceptance_u01_cost;
 
@@ -40,6 +43,9 @@ pub mod ai_decisions_run_stop;
 
 #[path = "../ai_log.rs"]
 pub mod ai_log;
+
+#[path = "../ai_redirects.rs"]
+pub mod ai_redirects;
 
 #[path = "../ai_search_s02.rs"]
 pub mod ai_search_s02;
@@ -103,6 +109,9 @@ pub mod pending_w1_k02;
 
 #[path = "../pending_w1_k07.rs"]
 pub mod pending_w1_k07;
+
+#[path = "../prepared_entries.rs"]
+pub mod prepared_entries;
 
 #[path = "../quit_cmd_lifecycle.rs"]
 pub mod quit_cmd_lifecycle;

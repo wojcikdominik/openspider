@@ -113,6 +113,8 @@ pub struct Plan {
     pub paths: AppPaths,
     /// Zielschutz des Aufrufs (OUT-275): aus Schalter und Umgebung, nie aus der Konfiguration.
     pub protection: crate::targets::Protection,
+    /// Sendeauftrag an evnxt (CLOUD-015).
+    pub evnxt: Option<crate::evnxt::SendRequest>,
     /// Testschnittstelle des Zielschutzes (OUT-275 „Testfixture“). [`build`] und alle anderen Bauwege setzen
     /// `None`; kein Argument, keine Umgebungsvariable und keine Konfigurationsdatei erreicht das Feld. Nur
     /// Rust-Tests hängen hier ein Testnetz an (Quelltextprüfung in `tests/zielschutz_cli.rs`).
@@ -468,6 +470,7 @@ fn build_impl(
         )));
     }
 
+    let evnxt = crate::evnxt::request(args)?;
     let compare_with_previous = match args.project_crawl_comparison.as_ref() {
         None => args.compare_with_previous,
         Some(None) => true,
@@ -651,6 +654,17 @@ fn build_impl(
                 )
             }
         };
+
+    if evnxt.is_some() {
+        if matches!(source, Source::Spider { .. }) {
+            crate::evnxt::store_sources(&mut config, &args.set, rep)?;
+        } else if args.resume && !(config.extraction.store_html && config.extraction.http_headers) {
+            // Nachträglich eingeschaltet fehlten beide für die schon gecrawlten Seiten; das Audit wäre stillschweigend lückenhaft.
+            rep.info(
+                "Hinweis: Dieser Crawl speichert Quelltext und Antwort-Header nicht vollständig; für evnxt neu crawlen",
+            );
+        }
+    }
 
     let task_mode = batch.is_some();
     let mut effective = args.clone();
@@ -860,6 +874,7 @@ fn build_impl(
         name,
         paths,
         protection,
+        evnxt,
         test_network: None,
     })
 }

@@ -38,6 +38,9 @@ pub mod acceptance_k4_73;
 #[path = "../acceptance_key_echo_adapters.rs"]
 pub mod acceptance_key_echo_adapters;
 
+#[path = "../adapter_gemini.rs"]
+pub mod adapter_gemini;
+
 #[path = "../ai_decisions_run_selection.rs"]
 pub mod ai_decisions_run_selection;
 
@@ -77,6 +80,9 @@ pub mod pending_m4_k07;
 #[path = "../policy_consent.rs"]
 pub mod policy_consent;
 
+#[path = "../redirects.rs"]
+pub mod redirects;
+
 #[path = "../run_job.rs"]
 pub mod run_job;
 
@@ -89,8 +95,14 @@ pub mod run_queue_retention;
 #[path = "../schema_strict.rs"]
 pub mod schema_strict;
 
+#[path = "../stop_during_wait_queue.rs"]
+pub mod stop_during_wait_queue;
+
 #[path = "../suggest_post_pass.rs"]
 pub mod suggest_post_pass;
 
 #[path = "../suggest_review.rs"]
 pub mod suggest_review;
+
+#[path = "../suggest_usage_missing.rs"]
+pub mod suggest_usage_missing;

@@ -41,6 +41,9 @@ pub mod paths_fs;
 #[path = "../pipeline_m2.rs"]
 pub mod pipeline_m2;
 
+#[path = "../prepared_exports.rs"]
+pub mod prepared_exports;
+
 #[path = "../report_cookies_m2.rs"]
 pub mod report_cookies_m2;
 

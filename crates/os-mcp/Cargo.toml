@@ -21,6 +21,7 @@ test = [
   { name = "ki_schalter_k4_19", test = false },
   { name = "m2_http", test = false },
   { name = "m2_metadata", test = false },
+  { name = "prepared_entries", test = false },
   { name = "server_print_config", test = false },
   { name = "server_process", test = false },
   { name = "server_protocol", test = false },

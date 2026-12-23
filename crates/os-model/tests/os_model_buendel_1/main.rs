@@ -5,6 +5,9 @@
 #[path = "../../../../tests/buendel/waechter.rs"]
 mod buendel_waechter;
 
+#[path = "../acceptance_ev00_contract.rs"]
+pub mod acceptance_ev00_contract;
+
 #[path = "../acceptance_f01_ai_config.rs"]
 pub mod acceptance_f01_ai_config;
 
@@ -25,6 +28,12 @@ pub mod compat_archive;
 
 #[path = "../config_io.rs"]
 pub mod config_io;
+
+#[path = "../config_prepared.rs"]
+pub mod config_prepared;
+
+#[path = "../config_s45.rs"]
+pub mod config_s45;
 
 #[path = "../config_schema.rs"]
 pub mod config_schema;

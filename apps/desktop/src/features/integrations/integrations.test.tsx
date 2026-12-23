@@ -111,6 +111,7 @@ describe("API-Zugriffsdialog", () => {
       "MajesticNot connected",
       "AhrefsNot connected",
       "MozNot connected",
+      "AccountevnxtNot connected",
     ]);
     expect(within(dialog).getByRole("tab", { name: /Google Analytics 4/ })).toHaveAttribute("aria-selected", "true");
   });

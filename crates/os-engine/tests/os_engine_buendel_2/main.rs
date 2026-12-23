@@ -11,6 +11,15 @@ pub mod abweisungszaehler;
 #[path = "../acceptance_s1a_redirect_crawl.rs"]
 pub mod acceptance_s1a_redirect_crawl;
 
+#[path = "../acceptance_s4a_pattern_cap.rs"]
+pub mod acceptance_s4a_pattern_cap;
+
+#[path = "../acceptance_s5a_recrawl.rs"]
+pub mod acceptance_s5a_recrawl;
+
+#[path = "../acceptance_s5a_support.rs"]
+pub mod acceptance_s5a_support;
+
 #[path = "../active_owner_engine.rs"]
 pub mod active_owner_engine;
 
@@ -76,6 +85,9 @@ pub mod perf_store;
 
 #[path = "../read_views_out276.rs"]
 pub mod read_views_out276;
+
+#[path = "../read_views_out277.rs"]
+pub mod read_views_out277;
 
 #[path = "../recompute_d02_content.rs"]
 pub mod recompute_d02_content;

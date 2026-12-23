@@ -62,6 +62,16 @@ fn scalar_text(v: &toml::Value) -> Option<String> {
     }
 }
 
+/// Bytewerte, die Filternamen und Texte in MB nennen.
+fn shown_in_mb(path: &str) -> bool {
+    matches!(
+        path,
+        "validation.html_doc_max_bytes"
+            | "validation.resource_max_bytes"
+            | "social.image_max_bytes"
+    )
+}
+
 /// Standardwert eines Konfigurationspfads (`title.max_chars`) als Text.
 pub(crate) fn default_value(path: &str) -> Option<String> {
     let mut parts = path.split('.');
@@ -69,10 +79,7 @@ pub(crate) fn default_value(path: &str) -> Option<String> {
     for p in parts {
         cur = cur.as_table()?.get(p)?;
     }
-    if matches!(
-        path,
-        "validation.html_doc_max_bytes" | "validation.resource_max_bytes"
-    ) {
+    if shown_in_mb(path) {
         return cur.as_integer().map(|v| float_text(v as f64 / 1_048_576.0));
     }
     scalar_text(cur)
@@ -96,12 +103,7 @@ fn resolve(path: &str, params: &[(&str, Value)]) -> Option<String> {
     for (name, value) in params {
         if norm(name) == want {
             match value {
-                Value::Int(i)
-                    if matches!(
-                        path,
-                        "validation.html_doc_max_bytes" | "validation.resource_max_bytes"
-                    ) =>
-                {
+                Value::Int(i) if shown_in_mb(path) => {
                     return Some(float_text(*i as f64 / 1_048_576.0))
                 }
                 Value::Int(i) => return Some(i.to_string()),

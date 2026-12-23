@@ -27,6 +27,7 @@ test("the core lists six integrations, all not connected; options are saved with
     "MajesticNot connected",
     "AhrefsNot connected",
     "MozNot connected",
+    "AccountevnxtNot connected",
   ]);
   await dialog.getByLabel("API key").fill("sk-TEST-INTEG-002");
   await dialog.getByText("Fetch data from this source during crawls").click();

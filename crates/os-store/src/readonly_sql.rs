@@ -335,6 +335,20 @@ pub fn schema(path: &Path) -> Result<Value, String> {
     )
 }
 
+/// Names of everything in `sqlite_master` that [`schema`] does not describe (indexes and triggers).
+pub fn index_names(path: &Path) -> Result<Vec<String>, String> {
+    let conn = open(path)?;
+    let mut stmt = conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type NOT IN ('table','view') ORDER BY name")
+        .map_err(err)?;
+    let names = stmt
+        .query_map([], |r| r.get(0))
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    Ok(names)
+}
+
 /// Run the sandbox in a separate executable. Options: limit (1..500), offset, timeout_ms (<=10s),
 /// heap_bytes (<=256MiB), and optional allowed_views (q_ allowlist for AI-102; WITH clauses
 /// are rejected in that mode to prevent CTE names from shadowing the allowed schema views).
@@ -551,6 +565,38 @@ mod tests {
             evaluate(&path, "SELECT count(*) FROM q_urls", &allow).unwrap()["rows"],
             json!([[0]])
         );
+    }
+    // spec: OUT-277
+    // spec: AI-102
+    #[test]
+    fn the_ai_query_allowlist_rejects_the_robots_txt_and_allows_the_sitemap_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crawl.ospider");
+        let mut conn = Connection::open(&path).unwrap();
+        crate::schema::migrate(&mut conn, 0, crate::MIGRATIONS).unwrap();
+        drop(conn);
+        let allow = json!({ "allowed_views": crate::read_api::AI_QUERY_VIEWS });
+        evaluate(&path, "SELECT body FROM q_robots_files", &json!({})).unwrap();
+        for sql in [
+            "SELECT body FROM q_robots_files",
+            "SELECT (SELECT count(*) FROM q_robots_files)",
+            "SELECT body FROM robots_files",
+        ] {
+            let error = evaluate(&path, sql, &allow).unwrap_err();
+            assert!(
+                error.contains("not authorized") || error.contains("prohibited"),
+                "{sql}: {error}"
+            );
+        }
+        evaluate(&path, "SELECT final_url FROM q_sitemaps", &allow).unwrap();
+        // Spalten aus allen drei Tabellen der Sicht: Eine Tabelle, von der keine Spalte gebraucht wird, meldet SQLite dem
+        // Sandkasten ohne Namen der Sicht, und er weist sie ab (gilt genauso für `q_links`).
+        evaluate(
+            &path,
+            "SELECT sitemap_url, address, loc_raw FROM q_sitemap_urls",
+            &allow,
+        )
+        .unwrap();
     }
     // spec: AGENT-014
     #[test]

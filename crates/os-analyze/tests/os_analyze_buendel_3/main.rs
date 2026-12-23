@@ -50,6 +50,9 @@ pub mod pending_m4_s01;
 #[path = "../pending_w1_d07.rs"]
 pub mod pending_w1_d07;
 
+#[path = "../semantic_stored.rs"]
+pub mod semantic_stored;
+
 #[path = "../tab_analytics.rs"]
 pub mod tab_analytics;
 

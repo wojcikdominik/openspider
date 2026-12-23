@@ -53,6 +53,9 @@ pub mod macos_bundle;
 #[path = "../read_api_export.rs"]
 pub mod read_api_export;
 
+#[path = "../read_views_out277.rs"]
+pub mod read_views_out277;
+
 #[path = "../uninstall_cleanup.rs"]
 pub mod uninstall_cleanup;
 

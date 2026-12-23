@@ -18,6 +18,10 @@ pub struct ConsentKey {
     pub provider: String,
     pub task: String,
     pub fields: FieldSet,
+    /// Ursprung eines eigenen Endpunkts (Schema, Host, Port): Eine geänderte Adresse braucht eine neue Einwilligung
+    /// (AI-018, Nachtrag 22.12.2026). Feste Anbieter: `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 impl ConsentKey {
@@ -26,7 +30,17 @@ impl ConsentKey {
             provider: provider.into(),
             task: task.into(),
             fields,
+            origin: None,
         }
+    }
+
+    pub fn with_origin(mut self, origin: Option<String>) -> Self {
+        self.origin = origin;
+        self
+    }
+
+    fn same_recipient(&self, other: &Self) -> bool {
+        self.provider == other.provider && self.task == other.task && self.origin == other.origin
     }
 }
 
@@ -135,16 +149,24 @@ impl ConsentBook {
         task: &str,
         fields: &FieldSet,
     ) -> Option<&ConsentRecord> {
+        self.covering_key(&ConsentKey::new(provider, task, fields.clone()))
+    }
+
+    /// Like [`ConsentBook::covering`], including the origin of a custom endpoint.
+    pub fn covering_key(&self, key: &ConsentKey) -> Option<&ConsentRecord> {
         self.records
             .iter()
-            .filter(|r| {
-                r.key.provider == provider && r.key.task == task && r.key.fields.covers(fields)
-            })
+            .filter(|r| r.key.same_recipient(key) && r.key.fields.covers(&key.fields))
             .max_by_key(|r| r.given_at_ms)
     }
 
     pub fn check(&self, provider: &str, task: &str, fields: &FieldSet) -> ConsentCheck {
-        if let Some(r) = self.covering(provider, task, fields) {
+        self.check_key(&ConsentKey::new(provider, task, fields.clone()))
+    }
+
+    /// Like [`ConsentBook::check`], including the origin of a custom endpoint.
+    pub fn check_key(&self, key: &ConsentKey) -> ConsentCheck {
+        if let Some(r) = self.covering_key(key) {
             return ConsentCheck::Granted {
                 given_at_ms: Some(r.given_at_ms),
             };
@@ -152,12 +174,12 @@ impl ConsentBook {
         let previous = self
             .records
             .iter()
-            .filter(|r| r.key.provider == provider && r.key.task == task)
+            .filter(|r| r.key.same_recipient(key))
             .max_by_key(|r| r.given_at_ms)
             .map(|r| r.key.fields.clone());
         let added = match &previous {
-            Some(p) => fields.added_to(p),
-            None => fields.clone(),
+            Some(p) => key.fields.added_to(p),
+            None => key.fields.clone(),
         };
         ConsentCheck::Required { previous, added }
     }
@@ -280,7 +302,7 @@ impl ConsentGate {
                 previous: None,
                 added: key.fields.clone(),
             },
-            ConsentMode::Dialog => s.book.check(&key.provider, &key.task, &key.fields),
+            ConsentMode::Dialog => s.book.check_key(key),
         }
     }
 

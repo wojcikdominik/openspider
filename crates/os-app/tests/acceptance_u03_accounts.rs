@@ -139,7 +139,7 @@ async fn switch_off_every_command_and_action_fails_like_the_other_ai_commands() 
     .await
     .unwrap();
     let view = list(&app).await;
-    assert_eq!(view["accounts"].as_array().unwrap().len(), 4);
+    assert_eq!(view["accounts"].as_array().unwrap().len(), 5);
     call(
         &app,
         "settings.set",
@@ -173,8 +173,11 @@ async fn the_ki_group_holds_exactly_the_four_1_1_providers_not_connected() {
         .map(|a| a["provider"].as_str().unwrap())
         .collect();
     providers.sort();
-    assert_eq!(providers, ["anthropic", "ollama", "openai", "openrouter"]);
-    for p in ["anthropic", "openai", "openrouter", "ollama"] {
+    assert_eq!(
+        providers,
+        ["anthropic", "gemini", "ollama", "openai", "openrouter"]
+    );
+    for p in ["anthropic", "openai", "openrouter", "ollama", "gemini"] {
         assert_eq!(state(&view, p), "disconnected", "{p}");
         assert!(
             account(&view, p)["modelCount"].is_null(),
@@ -182,8 +185,8 @@ async fn the_ki_group_holds_exactly_the_four_1_1_providers_not_connected() {
         );
     }
     assert!(
-        !view.to_string().to_lowercase().contains("gemini"),
-        "Gemini gehört nicht zu 1.1"
+        view.to_string().to_lowercase().contains("gemini"),
+        "Gemini gehört ab 1.2 dazu"
     );
 }
 

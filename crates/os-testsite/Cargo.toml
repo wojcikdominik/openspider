@@ -4,7 +4,9 @@ test = [
   # M1-P10/N01: Fixture-Test der Referenz-Sites des Paritätsabgleichs; braucht die Repo-Wurzel (CARGO_MANIFEST_DIR/../..)
   { name = "parity_fixtures", path = "../../tests/parity/fixtures_check.rs" },
   { name = "acceptance_d01_hold", test = false },
+  { name = "acceptance_ev02_evnxt_mock", test = false },
   { name = "ai_mock_contract", test = false },
+  { name = "ai_mock_gemini", test = false },
   { name = "ai_mock_hold", test = false },
   { name = "ai_mock_q00", test = false },
   { name = "ai_mock_strict", test = false },
@@ -19,6 +21,7 @@ test = [
   { name = "synthetic", test = false },
   { name = "tls", test = false },
   { name = "tls_m2", test = false },
+  { name = "trap", test = false },
   { name = "wire_log", test = false },
 ]
 

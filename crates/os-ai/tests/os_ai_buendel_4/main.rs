@@ -68,6 +68,12 @@ pub mod cache_keys;
 #[path = "../cache_reasoning.rs"]
 pub mod cache_reasoning;
 
+#[path = "../custom_endpoint.rs"]
+pub mod custom_endpoint;
+
+#[path = "../custom_support.rs"]
+pub mod custom_support;
+
 #[path = "../decisions_input.rs"]
 pub mod decisions_input;
 
@@ -85,6 +91,9 @@ pub mod library_page_type_v110;
 
 #[path = "../pending_m4_k05.rs"]
 pub mod pending_m4_k05;
+
+#[path = "../redirects_gemini.rs"]
+pub mod redirects_gemini;
 
 #[path = "../run_queue.rs"]
 pub mod run_queue;

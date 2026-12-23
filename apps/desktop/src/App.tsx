@@ -1,4 +1,5 @@
 import { UpdateHost } from "./features/update/UpdateHost";
+import { WhatsNewHost } from "./features/update/WhatsNew";
 import { CrashHost } from "./features/crash/CrashHost";
 import { CrawlsHost } from "./features/crawls";
 import { ConfigHost } from "./features/config/frame";
@@ -16,6 +17,7 @@ import { MenuAvailability } from "./features/help/MenuAvailability";
 import { HelpDialogs } from "./features/help/HelpDialogs";
 import { VizHost } from "./features/viz";
 import { useEffect, useState } from "react";
+import { EvnxtHost } from "./features/evnxt";
 import { SegmentsDialogHost } from "./features/segments-dialog";
 import { RegionBoundary } from "./app/ErrorBoundary";
 import { useWindowTitle } from "./app/windowTitle";
@@ -60,8 +62,10 @@ export function App() {
       <AiLogHost />
       <HelpDialogs />
       <UpdateHost />
+      <WhatsNewHost />
       <CrashHost />
       <CrawlsHost />
+      <EvnxtHost />
       <VizHost />
       <SegmentsDialogHost />
       <div className="os-app">

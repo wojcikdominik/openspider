@@ -120,9 +120,9 @@ test("Einstellungen KI: Reiter in einer Zeile, Übernehmen neben dem Eingabefeld
 
   await area.getByRole("tab", { name: "Erweitert" }).click();
   const rows = area.locator("[data-ai-advanced-row]");
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(5);
   const widths: number[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const row = rows.nth(i);
     const field = row.getByRole("textbox");
     await besideInput(field, row.getByRole("button", { name: "Übernehmen" }), `Erweitert Zeile ${i}`);
@@ -145,8 +145,8 @@ test("Einstellungen KI › Konten: Status unter dem Namen, Schlüssel speichern 
   await area.getByRole("tab", { name: "Konten", exact: true }).click();
   const accounts = area.locator("[data-ai-accounts]");
   const providers = accounts.getByRole("tab");
-  await expect(providers).toHaveCount(4);
-  for (const p of ["anthropic", "openai", "openrouter", "ollama"]) {
+  await expect(providers).toHaveCount(5);
+  for (const p of ["anthropic", "openai", "openrouter", "ollama", "gemini"]) {
     const status = accounts.getByTestId(`ai-account-entry-${p}`);
     const name = status.locator("xpath=preceding-sibling::*[1]");
     await expect(status).toHaveText("Nicht verbunden");
@@ -154,8 +154,8 @@ test("Einstellungen KI › Konten: Status unter dem Namen, Schlüssel speichern 
     const s = await box(status);
     expect.soft(s.y, `${p}: Status unter dem Namen`).toBeGreaterThanOrEqual(n.y + n.height - 1);
   }
-  const provBoxes = await Promise.all([0, 1, 2, 3].map((i) => box(providers.nth(i))));
-  for (let i = 1; i < 4; i++) expect.soft(provBoxes[i].y, "Anbieterliste bleibt senkrecht").toBeGreaterThan(provBoxes[i - 1].y);
+  const provBoxes = await Promise.all([0, 1, 2, 3, 4].map((i) => box(providers.nth(i))));
+  for (let i = 1; i < 5; i++) expect.soft(provBoxes[i].y, "Anbieterliste bleibt senkrecht").toBeGreaterThan(provBoxes[i - 1].y);
 
   const save = accounts.getByRole("button", { name: "Schlüssel speichern" });
   const b = await box(save);

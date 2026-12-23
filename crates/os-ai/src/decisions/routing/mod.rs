@@ -41,10 +41,91 @@ pub enum RoutingSetting {
 /// Richtlinie (AI-019, Release 1.2; hier nur die Wirkung auf das Routing).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoutingPolicy {
-    /// „Nur lokal“: nur Ollama.
+    /// „Nur lokal“: nur Ollama und eigene Endpunkte auf diesem Rechner.
     pub local_only: bool,
     /// Die Richtlinie verbietet die Decisions API (z. B. EU-Verarbeitung ohne EU-Endpunkt).
     pub decisions_forbidden: bool,
+    /// „EU-Verarbeitung erzwingen“: nur Modelle auf diesem Rechner und eigene Endpunkte mit der Angabe des Nutzers. Die
+    /// EU-Hosts von OpenAI und OpenRouter wertet der Laufweg noch nicht aus; ohne sie gilt hier `Skipped (policy)`.
+    pub eu_only: bool,
+}
+
+impl RoutingPolicy {
+    /// Richtlinie des Profils (AI-019).
+    pub fn from_config(policy: &os_model::config::AiPolicy) -> Self {
+        use os_model::config::AiPolicy;
+        Self {
+            local_only: *policy == AiPolicy::LocalOnly,
+            decisions_forbidden: *policy != AiPolicy::Unrestricted,
+            eu_only: *policy == AiPolicy::EuOnly,
+        }
+    }
+
+    fn restricted(self) -> bool {
+        self.local_only || self.eu_only
+    }
+
+    /// Darf ein Request an dieses Modell gehen?
+    pub fn allows(self, model: &crate::provider::Model) -> bool {
+        use crate::provider::CapabilitySource;
+        let local = model.capabilities.local;
+        (!self.local_only || local)
+            && (!self.eu_only
+                || local
+                || model.capability_source == CapabilitySource::CustomEndpoint { eu: true })
+    }
+}
+
+/// Modellwahl einer Aufgabe unter der Richtlinie (AI-011, AI-019): wie [`plan_task`], aber nur mit zulässigen Modellen.
+/// Bleibt unter einer Richtlinie kein zulässiger Kandidat, gilt `Skipped (policy)`. Unter „Nur lokal“ folgt nach den
+/// gewählten Modellen das erste passende Ollama-Modell; auf einen eigenen Endpunkt wechselt nichts von selbst.
+pub fn plan_with_policy(
+    task: TaskType,
+    settings: &TaskSettings,
+    defaults: &TaskDefaults,
+    providers: &BTreeMap<String, ProviderState>,
+    policy: RoutingPolicy,
+) -> Result<TaskPlan, AiStatus> {
+    if !policy.restricted() {
+        return plan_task(task, settings, defaults, providers);
+    }
+    let default = defaults.get(task);
+    let candidates: Vec<ModelRef> = match &settings.model {
+        Some(model) => std::iter::once(model.clone())
+            .chain(settings.fallback.iter().cloned())
+            .collect(),
+        None => default
+            .model
+            .iter()
+            .chain(default.fallback.iter())
+            .cloned()
+            .collect(),
+    };
+    let ollama = providers
+        .get(OLLAMA)
+        .into_iter()
+        .flat_map(|s| &s.models)
+        .filter_map(|m| {
+            let endpoint = Endpoint::parse(&m.model.endpoint)?;
+            Some(ModelRef::new(OLLAMA, &m.model.id, endpoint))
+        });
+    let allowed = |r: &ModelRef| {
+        providers.get(&r.provider).is_some_and(|s| {
+            s.models
+                .iter()
+                .any(|m| r.matches(&m.model) && policy.allows(&m.model))
+        })
+    };
+    let mut iter = candidates
+        .into_iter()
+        .chain(ollama.filter(|_| policy.local_only))
+        .filter(allowed);
+    let restricted = TaskSettings {
+        model: Some(iter.next().ok_or(AiStatus::SkippedPolicy)?),
+        fallback: iter.collect(),
+        ..settings.clone()
+    };
+    plan_task(task, &restricted, defaults, providers).map_err(|_| AiStatus::SkippedPolicy)
 }
 
 /// Aufgabentyp einer Frage: `decision` bzw. `decision-vision`.
@@ -120,8 +201,9 @@ pub fn route(
             if ctx.policy.decisions_forbidden {
                 candidates.retain(|c| c.endpoint != Endpoint::Decisions);
             }
-            if ctx.policy.local_only {
-                return route_local(task, &base, ctx);
+            if ctx.policy.restricted() {
+                let plan = plan_with_policy(task, &base, ctx.defaults, ctx.providers, ctx.policy)?;
+                return Ok(Route { task, plan });
             }
             let mut iter = candidates.into_iter();
             settings.model = iter.next();
@@ -131,7 +213,7 @@ pub fn route(
             }
         }
         RoutingSetting::DecisionsApi => {
-            if ctx.policy.local_only || ctx.policy.decisions_forbidden {
+            if ctx.policy.restricted() || ctx.policy.decisions_forbidden {
                 return Err(AiStatus::SkippedPolicy);
             }
             let model = match &base.model {
@@ -148,36 +230,20 @@ pub fn route(
             if model.endpoint == Endpoint::Decisions {
                 return Err(AiStatus::SkippedNoCapableModel);
             }
-            if ctx.policy.local_only && model.provider != OLLAMA {
-                return Err(AiStatus::SkippedPolicy);
-            }
             settings.model = Some(model.clone());
             settings.fallback = Vec::new();
+            if ctx.policy.restricted() {
+                let known = ctx.providers.get(&model.provider).is_some_and(|s| {
+                    s.models
+                        .iter()
+                        .any(|m| model.matches(&m.model) && ctx.policy.allows(&m.model))
+                });
+                if !known && !(ctx.policy.local_only && model.provider == OLLAMA) {
+                    return Err(AiStatus::SkippedPolicy);
+                }
+            }
         }
     }
     let plan = plan_task(task, &settings, ctx.defaults, ctx.providers)?;
     Ok(Route { task, plan })
-}
-
-/// „Nur lokal“: erstes Ollama-Modell der Live-Liste mit den Fähigkeiten der Aufgabe; sonst `Skipped (policy)`.
-fn route_local(
-    task: TaskType,
-    base: &TaskSettings,
-    ctx: &RoutingContext<'_>,
-) -> Result<Route, AiStatus> {
-    let Some(state) = ctx.providers.get(OLLAMA).filter(|s| s.has_key) else {
-        return Err(AiStatus::SkippedPolicy);
-    };
-    for available in &state.models {
-        let Some(endpoint) = Endpoint::parse(&available.model.endpoint) else {
-            continue;
-        };
-        let mut settings = base.clone();
-        settings.model = Some(ModelRef::new(OLLAMA, &available.model.id, endpoint));
-        settings.fallback = Vec::new();
-        if let Ok(plan) = plan_task(task, &settings, ctx.defaults, ctx.providers) {
-            return Ok(Route { task, plan });
-        }
-    }
-    Err(AiStatus::SkippedPolicy)
 }
