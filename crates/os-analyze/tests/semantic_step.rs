@@ -449,3 +449,57 @@ fn approximation_is_recorded_and_a_changed_address_makes_vectors_outdated() {
     assert!(embeddings::set_suffix(site.file.conn(), &set.label(), &suffix).unwrap());
     assert_eq!(hits(), 0);
 }
+
+// spec: INTEG-184, INTEG-185
+// Nachträgliche Regeln: Suche, `total` und `searched` zählen nur die Vergleichsmenge; die Sicht „Zentroid“ gilt bis zur nächsten
+// Rechnung als veraltet und lässt die Seiten danach weg.
+#[test]
+fn later_rules_limit_the_search_and_the_centroid_view() {
+    let (addresses, vectors) = fixture();
+    let site = Site::new(&addresses);
+    let s = source("a", 8);
+    site.vectors(&s, &vectors);
+    let mut cfg = config();
+    site.analyse(&cfg);
+    let cancel = CancelToken::new();
+    let conn = site.file.conn();
+    let found = |cfg: &CrawlConfig| {
+        let scope = search::Scope::of(&site.file, cfg, &cancel).unwrap();
+        let hits = search::search_in(conn, &scope, &s, &vectors[0], 0.0, 100, &cancel).unwrap();
+        (hits, scope.is_searchable(conn, &s).unwrap())
+    };
+    let without = |hits: &search::Hits, page: &str| {
+        assert!(
+            hits.hits.iter().all(|h| !h.address.ends_with(page)),
+            "{hits:?}"
+        );
+        (hits.total, hits.searched)
+    };
+    assert_eq!(found(&cfg).0.searched, 10);
+    let rule = |regex: &str| os_model::config::EmbeddingRule {
+        mode: os_model::config::EmbeddingRuleMode::Exclude,
+        regex: regex.into(),
+    };
+    cfg.embeddings.rules = vec![rule("laufschuhe-b$")];
+    assert_eq!(without(&found(&cfg).0, "laufschuhe-b"), (9, 9));
+    assert_eq!(site.state(&cfg, LOW), FilterState::Stale);
+
+    conn.execute(
+        "UPDATE urls SET indexability = 'Non-Indexable' WHERE address LIKE '%laufschuhe-a'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(without(&found(&cfg).0, "laufschuhe-a"), (8, 8));
+    site.analyse(&cfg);
+    let view = search::by_centroid(conn, PAGE_EMBEDDING_PROMPT, false, 100).unwrap();
+    assert_eq!(without(&view, "laufschuhe-a"), (8, 8));
+    assert_eq!(without(&view, "laufschuhe-b"), (8, 8));
+    cfg.embeddings.only_indexable = false;
+    assert_eq!(found(&cfg).0.searched, 9);
+
+    cfg.embeddings.rules = vec![rule(".")];
+    let (hits, searchable) = found(&cfg);
+    assert_eq!((hits.searched, searchable), (0, false));
+    cfg.embeddings.rules = vec![rule("(")];
+    assert!(search::Scope::of(&site.file, &cfg, &cancel).is_err());
+}

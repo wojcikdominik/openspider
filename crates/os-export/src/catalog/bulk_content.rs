@@ -49,7 +49,10 @@ const ENTRIES: &[TableEntry] = &[
                 key: "embeddings.enabled",
                 what: "embeddings",
             },
-            ReportRequirement::CrawlAnalysis,
+            ReportRequirement::Filter {
+                tab: "Content",
+                filter: os_analyze::tabs::content::SIMILAR_FILTER,
+            },
         ],
         owner: "M4-E01",
         run: semantic_pairs,
@@ -65,7 +68,10 @@ const ENTRIES: &[TableEntry] = &[
                 key: "embeddings.enabled",
                 what: "embeddings",
             },
-            ReportRequirement::CrawlAnalysis,
+            ReportRequirement::Filter {
+                tab: "Content",
+                filter: os_analyze::tabs::content::LOW_RELEVANCE_FILTER,
+            },
         ],
         owner: "M4-E01",
         run: low_relevance,

@@ -20,6 +20,7 @@ semantic-open = { $count ->
     [one] One page is waiting for “Compute embeddings”.
    *[other] { $count } pages are waiting for “Compute embeddings”.
 }
+semantic-run-incomplete = Some pages still have no embeddings: { $detail }. Start “Compute embeddings” again.
 semantic-open-cluster = Show content clusters
 semantic-stale = The results are out of date. Run the crawl analysis again.
 semantic-address-changed = The address of the endpoint has changed, so the embeddings are out of date. Compute them again.
@@ -89,6 +90,7 @@ semantic-err-prompt-unusable = The prompt “{ $prompt }” cannot run: { $reaso
 semantic-err-text = The crawl file contains no page text. Turn on { $settings } and crawl again.
 semantic-err-rule = Invalid regular expression in { $key }.
 semantic-err-no-vectors = This crawl has no embeddings yet. Start “Compute embeddings” first.
+semantic-err-no-current = No page in the comparison set has current embeddings. Compute the embeddings again or check the include and exclude rules.
 semantic-err-no-provider = The provider of this embedding set is not connected. Connect it under Settings → AI.
 semantic-err-no-relevance = The centroid view needs “Find off-topic pages” and an up-to-date crawl analysis.
 semantic-err-consent = Without your consent to the data transfer, no search query is sent to the provider.
