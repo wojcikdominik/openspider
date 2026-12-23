@@ -491,3 +491,56 @@ async fn accepted_values_are_checked_against_a_later_crawl() {
     assert_eq!(rows["linie.png"], "URL not found");
     assert_eq!(std::fs::read(&h.path).unwrap(), before);
 }
+
+// spec: AI-078
+// Ein Bild mit zwei verschiedenen betroffenen Alt-Texten (fehlt auf /, leer auf /a/): umgesetzt erst, wenn beide geändert sind.
+#[tokio::test]
+async fn a_partly_changed_image_is_not_implemented() {
+    let h = home(|_| {}).await;
+    h.run(&alt("default")).await;
+    let tent = h.image("zelt.png");
+    h.call(
+        "ai.suggestReview",
+        json!({ "urlIds": [tent], "element": "alt", "action": "accept" }),
+    )
+    .await;
+    let new = "Grünes Zelt am Seeufer vor zwei Bergen";
+    for (left, status) in [
+        (None, "Implemented"),
+        (Some(Some("")), "Not Implemented"),
+        (Some(Some("Etwas anderes")), "Changed Differently"),
+    ] {
+        let now = h.dir.path().join(format!("{status}.ospider"));
+        CrawlFile::open(&h.path, OpenMode::ReadWrite)
+            .unwrap()
+            .checkpoint_and_truncate()
+            .unwrap();
+        std::fs::copy(&h.path, &now).unwrap();
+        let f = CrawlFile::open(&now, OpenMode::ReadWrite).unwrap();
+        f.conn()
+            .execute(
+                "UPDATE image_instances SET alt_present = 1, alt = ?2 \
+                 WHERE image_id = ?1 AND COALESCE(alt, '') = ''",
+                (tent, new),
+            )
+            .unwrap();
+        if let Some(text) = left {
+            f.conn()
+                .execute(
+                    "UPDATE image_instances SET alt = ?2 WHERE image_id = ?1 AND page_id = ?3",
+                    (tent, text, h.id("http://ai.test/a/")),
+                )
+                .unwrap();
+        }
+        f.checkpoint_and_truncate().unwrap();
+        drop(f);
+        open_in(&h.app, &now);
+        let result = h
+            .call(
+                "ai.suggestImplementation",
+                json!({ "previous": h.path.to_string_lossy() }),
+            )
+            .await;
+        assert_eq!(result["rows"][0]["status"], status, "{left:?}");
+    }
+}
