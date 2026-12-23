@@ -11,3 +11,5 @@
 .os-semantic-score { width: var(--os-space-64); text-align: end; font-variant-numeric: tabular-nums; }
 /* Die Seitenleiste vererbt ihre Textfarbe an Schaltflächen; auf der Akzentfarbe reicht deren Kontrast nicht (UI-126). */
 .os-sidebar .os-btn-primary:not([data-disabled]) { color: var(--os-text-on-accent); }
+/* Abstand für den Fokusrahmen: ohne ihn verdeckt er das Ende der Beschriftung. */
+[data-embeddings-settings] .os-label > .os-input { margin-inline-start: var(--os-space-8); }
