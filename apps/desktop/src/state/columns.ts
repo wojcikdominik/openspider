@@ -36,12 +36,18 @@ const ELEMENT_COLUMNS: Record<string, Record<string, [string, string]>> = {
   },
   Images: { "AI Alt Text Suggestions": ["Alt Text", "Accepted Alt Text"] },
 };
-/** Columns as the table shows them: with an element filter its columns follow `Address`. An order the user chose stays. */
+/** INTEG-174: the tab „AI“ lists the results of own prompts between its base columns and the segment. */
+function resultColumns(meta: ColumnMeta[]): [number, number] {
+  const from = meta.findIndex(c => c.key === "Indexability Status") + 1;
+  const segment = meta.findIndex((c, i) => i >= from && c.key === "Segment");
+  return from === 0 ? [-1, -1] : [from, (segment < 0 ? meta.length : segment) - 1];
+}
+/** Columns as the table shows them: with an element filter its columns follow `Address`, in the tab „AI“ always the results. An order the user chose stays. */
 export function columnsForFilter(tab: string, filter: string, meta: ColumnMeta[], columns: ColumnState[]): ColumnState[] {
   const block = ELEMENT_COLUMNS[tab]?.[filter];
-  if (!block) return columns;
+  if (!block && tab !== "AI") return columns;
   const index = new Map(meta.map((c, i) => [c.key, i]));
-  const [from, to] = block.map(key => index.get(key) ?? -1);
+  const [from, to] = block ? block.map(key => index.get(key) ?? -1) : resultColumns(meta);
   if (from < 0 || to < from) return columns;
   const shown = columns.filter(c => c.visible && c.key !== "Row" && c.key !== "Address").map(c => index.get(c.key) ?? -1);
   if (shown.some((at, i) => i > 0 && at < shown[i - 1])) return columns;

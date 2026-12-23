@@ -30,6 +30,19 @@ describe("Spalten je Elementfilter", () => {
     expect(exportColumns(shown("Alt Text", hidden)).slice(0, 3)).toEqual(["Address", "Alt Text", "Alt Text Suggestion 1"]);
   });
 
+  // spec: INTEG-174
+  it("stellt im Tab „AI“ die Ergebnisse der Prompts bei jedem Filter hinter die Adresse", () => {
+    const base = ["Content Type", "Status Code", "Status", "Indexability", "Indexability Status"];
+    const ai = (keys: string[]) => keys.map((key) => ({ key, defaultVisible: true, defaultWidth: 100 }) as unknown as ColumnMeta);
+    const order = (keys: string[], filter: string) => exportColumns(columnsForFilter("AI", filter, ai(keys), normalizeColumns(ai(keys))));
+    const results = ["Sprache", "Sprache Status"];
+    for (const filter of ["All", "Errors", "Sprache"]) {
+      expect(order(["Address", ...base, ...results, "Segment"], filter)).toEqual(["Address", ...results, ...base, "Segment"]);
+    }
+    expect(order(["Address", ...base, "Segment"], "All")).toEqual(["Address", ...base, "Segment"]);
+    expect(order(["Address", ...base, ...results], "All")).toEqual(["Address", ...results, ...base]);
+  });
+
   // spec: UI-008
   it("speichert eine neue Breite ohne die gezeigte Reihenfolge, eine verschobene Spalte mit ihr", () => {
     const view = shown("Alt Text");
