@@ -627,6 +627,17 @@ async fn a_crash_does_not_reset_the_resource_limits() {
 // Echter Browser
 // ---------------------------------------------------------------------------------------------------------
 
+/// Wie `support::crawl`, aber mit der Umgebung des Testlaufs: `OPENSPIDER_CHROMIUM` nennt dort den Browser, `support::run`
+/// entfernt die Variable.
+async fn crawl_in_browser(fx: &Fixture, sets: &[&str]) -> Done {
+    let env = Env::new();
+    let args = crawl_args("http://site.test/", &resolve(&fx.site), sets, &[]);
+    let r = env.run_async(args).await;
+    assert_eq!(r.code, 0, "{}", r.dump());
+    let file = only_file(&env);
+    Done { env, file }
+}
+
 // spec: CRAWL-153
 // spec: CRAWL-157
 // spec: CRAWL-041
@@ -679,7 +690,7 @@ async fn requires_chromium_an_app_keeps_its_products_and_the_browser_its_scripts
             .filter(|k| k.ends_with(".js"))
             .collect()
     };
-    let open = crawl(&fx, &render).await;
+    let open = crawl_in_browser(&fx, &render).await;
     assert_eq!(count(&fx, "/produkt/"), 12);
     assert!(
         evidence(&open.file).is_empty(),
@@ -689,7 +700,7 @@ async fn requires_chromium_an_app_keeps_its_products_and_the_browser_its_scripts
 
     let mut limited = render.to_vec();
     limited.push("limits.max_javascript_urls=1");
-    let c = crawl(&fx, &limited).await;
+    let c = crawl_in_browser(&fx, &limited).await;
     assert!(evidence(&c.file).is_empty());
     let products = rows(&c.file)
         .into_iter()
