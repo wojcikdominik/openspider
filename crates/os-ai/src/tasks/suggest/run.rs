@@ -321,9 +321,9 @@ pub async fn join_all<F: Future<Output = ()>>(futures: Vec<F>) {
 
 /// Protokolldaten des letzten Requests des Adapters hinter [`Metered`].
 #[derive(Debug, Clone, Default)]
-struct Captured {
-    meta: Option<RequestMeta>,
-    final_error: Option<FinalError>,
+pub(crate) struct Captured {
+    pub(crate) meta: Option<RequestMeta>,
+    pub(crate) final_error: Option<FinalError>,
     /// Angaben des letzten Versuchs aus `execute_detailed` (M4-N01 B11/B12).
     details: crate::provider::ExecutionDetails,
 }
@@ -331,7 +331,7 @@ struct Captured {
 /// Adapter mit Wiederholungen, Timeout und Schutzschalter über den [`Limiter`] (AI-017) und Protokolldaten je Request
 /// ([`RequestMeta`]). Steht hinter [`guard::execute`], damit Einwilligung, Routing und Schwärzung unverändert vorher
 /// greifen.
-struct Metered<'a> {
+pub(crate) struct Metered<'a> {
     inner: &'a dyn AiProvider,
     limiter: &'a Limiter,
     estimated_input_tokens: u64,
@@ -339,7 +339,11 @@ struct Metered<'a> {
 }
 
 impl<'a> Metered<'a> {
-    fn new(inner: &'a dyn AiProvider, limiter: &'a Limiter, estimated_input_tokens: u64) -> Self {
+    pub(crate) fn new(
+        inner: &'a dyn AiProvider,
+        limiter: &'a Limiter,
+        estimated_input_tokens: u64,
+    ) -> Self {
         Self {
             inner,
             limiter,
@@ -347,7 +351,7 @@ impl<'a> Metered<'a> {
             captured: Mutex::new(Captured::default()),
         }
     }
-    fn take(&self) -> Captured {
+    pub(crate) fn take(&self) -> Captured {
         std::mem::take(&mut *self.captured.lock().unwrap_or_else(|p| p.into_inner()))
     }
 }
@@ -448,7 +452,10 @@ impl AiProvider for Metered<'_> {
 /// Ergänzt die Protokolldaten eines Requests um die Angaben aus `execute_detailed` (M4-N01 B11/B12): gemeldete Tokens
 /// einer 2xx-Antwort (auch beim Abbruch an der Ausgabegrenze; die Tokens werden verbucht, AI-020), fehlende Request-ID
 /// und den Refusal-Text, gekürzt auf 500 Zeichen an einer Zeichengrenze (AI-014).
-fn with_details(mut meta: RequestMeta, details: &crate::provider::ExecutionDetails) -> RequestMeta {
+pub(crate) fn with_details(
+    mut meta: RequestMeta,
+    details: &crate::provider::ExecutionDetails,
+) -> RequestMeta {
     let success = details.http_status.is_some_and(|s| (200..300).contains(&s));
     if meta.usage.is_none() && success {
         // Auch ohne `usage` kam eine Antwort: Kosten aus der Schätzung (AI-014).

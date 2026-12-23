@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::Arc;
 
+use os_fetch::robots::RobotsGate;
 use os_model::ext::{FLAG_CONTENT_HASH, FLAG_PATTERN_SLOT};
 use os_model::{
     Clock, CrawlConfig, CrawlMode, LinkType, NotCrawledReason, RedirectType, RenderingMode,
@@ -111,6 +112,10 @@ pub(crate) struct PatternGuard {
     keyer: PatternKeyer,
     exempt_sitemap_urls: bool,
     counter_names: Vec<String>,
+    /// robots.txt des Laufs: Was eine schon bekannte Datei sperrt, belegt keinen Platz und wird nicht abgewiesen.
+    robots: Option<Arc<RobotsGate>>,
+    /// Belege, die beim Fortsetzen mit geänderten Schwellen entstanden sind, bis der erste Batch des Laufs sie übernimmt.
+    restored: WriteBatch,
     clock: Arc<dyn Clock>,
     /// Aufgenommene URLs je verfolgtem Muster (für den Deckel und das Signal `content`).
     admitted: PatternMap<u32>,
@@ -136,6 +141,8 @@ impl PatternGuard {
                 .map_err(|e| EngineError::Invalid(format!("limits.pattern_rules: {e}")))?,
             exempt_sitemap_urls: l.pattern_exempt_sitemap_urls,
             counter_names: l.pattern_counter_names.clone(),
+            robots: None,
+            restored: WriteBatch::default(),
             clock,
             admitted: PatternMap::default(),
             evidence: PatternMap::default(),
@@ -145,6 +152,14 @@ impl PatternGuard {
             rejected: IdSet::default(),
             trapped: IdSet::default(),
         })
+    }
+
+    pub(crate) fn take_evidence(&mut self) -> Vec<TrapEvidenceWrite> {
+        std::mem::take(&mut self.restored.trap_evidence)
+    }
+
+    pub(crate) fn set_robots(&mut self, gate: Arc<RobotsGate>) {
+        self.robots = Some(gate);
     }
 
     /// Deckel oder Fallenwächter sind eingeschaltet.
@@ -227,6 +242,17 @@ impl PatternGuard {
             if key.is_some() || self.trap.is_some() {
                 push_slot(id, false, batch);
             }
+            return None;
+        }
+        // Sperrt die schon bekannte robots.txt die URL, wird sie eingereiht und beim Abruf wie sonst als gesperrt geführt.
+        if (key.is_some() || self.trap.is_some())
+            && !capped_before
+            && self
+                .robots
+                .as_ref()
+                .is_some_and(|gate| gate.blocks_already(&c.norm.url))
+        {
+            push_slot(id, false, batch);
             return None;
         }
         let address = self.addresses.as_ref().map(|known| {
@@ -550,6 +576,9 @@ pub(crate) fn restore(
         for row in &late {
             guard.replay(row);
         }
+        if let Some(trap) = &mut guard.trap {
+            trap.finish_replay(&guard.admitted, &mut guard.restored);
+        }
     }
     core.pattern_guard = Some(Box::new(guard));
     Ok(())
@@ -558,11 +587,12 @@ pub(crate) fn restore(
 impl PatternGuard {
     /// Vollzieht eine URL aus der Datei nach.
     fn replay(&mut self, row: &UrlRow) {
-        let pattern = self
+        let key = self
             .counts_patterns()
             .then(|| self.keyer.key(&row.url, &row.encoded))
-            .filter(|key| key.tracked)
-            .map(|key| PatternId::of(&key.text));
+            .filter(|key| key.tracked);
+        let key = key.as_ref();
+        let pattern = key.map(|key| PatternId::of(&key.text));
         let rejected = if self.trapped.get(row.id) {
             Address::Trapped
         } else {
@@ -581,7 +611,7 @@ impl PatternGuard {
                     if pattern.is_some() {
                         trap.join(row.id);
                     }
-                    trap.replay_page(row, pattern);
+                    trap.replay_page(row, key);
                 }
                 return;
             }
@@ -593,7 +623,7 @@ impl PatternGuard {
         if let Some(trap) = &mut self.trap {
             trap.replay(row, pattern, &self.keyer);
             if row.counted {
-                trap.replay_page(row, pattern);
+                trap.replay_page(row, key);
             }
         }
     }

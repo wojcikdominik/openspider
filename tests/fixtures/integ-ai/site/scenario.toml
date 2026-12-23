@@ -1,0 +1,37 @@
+# 04 INTEG-163, INTEG-173: fünf Seiten mit Navigation und Fußzeile; `/rucksack` hat keinen Preis, `/leer` keinen Text im
+# Inhaltsbereich. Der Preis steht in `.preis` (Extraktor der Tests), auf `/zelt` zweimal.
+
+[[route]]
+path = "/"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Start</title></head><body><nav>NAV-TEXT <a href="/">Start</a> <a href="/zelt">Zelt</a> <a href="/kocher">Kocher</a> <a href="/rucksack">Rucksack</a> <a href="/leer">Leer</a></nav><main><h1>Start</h1><p>Ausrüstung für draußen.</p></main><footer>FOOTER-TEXT</footer></body></html>
+'''
+
+[[route]]
+path = "/zelt"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Zelt</title></head><body><nav>NAV-TEXT <a href="/">Start</a> <a href="/zelt">Zelt</a> <a href="/kocher">Kocher</a> <a href="/rucksack">Rucksack</a> <a href="/leer">Leer</a></nav><main><h1>Zelt</h1><p>Ein leichtes Zelt.</p><span class="preis">199 EUR</span><span class="preis">219 EUR</span></main><footer>FOOTER-TEXT</footer></body></html>
+'''
+
+[[route]]
+path = "/kocher"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Kocher</title></head><body><nav>NAV-TEXT <a href="/">Start</a> <a href="/zelt">Zelt</a> <a href="/kocher">Kocher</a> <a href="/rucksack">Rucksack</a> <a href="/leer">Leer</a></nav><main><h1>Kocher</h1><p>Ein kleiner Kocher.</p><span class="preis">49 EUR</span></main><footer>FOOTER-TEXT</footer></body></html>
+'''
+
+[[route]]
+path = "/rucksack"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Rucksack</title></head><body><nav>NAV-TEXT <a href="/">Start</a> <a href="/zelt">Zelt</a> <a href="/kocher">Kocher</a> <a href="/rucksack">Rucksack</a> <a href="/leer">Leer</a></nav><main><h1>Rucksack</h1><p>Ein großer Rucksack.</p></main><footer>FOOTER-TEXT</footer></body></html>
+'''
+
+[[route]]
+path = "/leer"
+status = 200
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Leer</title></head><body><nav>NAV-TEXT <a href="/">Start</a> <a href="/zelt">Zelt</a> <a href="/kocher">Kocher</a> <a href="/rucksack">Rucksack</a> <a href="/leer">Leer</a></nav><main></main><footer>FOOTER-TEXT</footer></body></html>
+'''

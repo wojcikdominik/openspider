@@ -1,0 +1,894 @@
+//! Eigene KI-Prompts (04 INTEG-162, -163, -164, -166, -172, -173): Form im Profil (`ai.prompts`), Prüfung und die Angaben, die ein
+//! Lauf je Seite braucht. Hier, weil Lauf (`os-ai`), Leser (`os-engine`), Tab (`os-analyze`) und App dieselbe Form lesen.
+//!
+//! Ein Eintrag bleibt im Profil ein JSON-Objekt mit den Feldnamen des Exports aus INTEG-169. Unbekannte Felder und entfallene
+//! Kategorien bleiben erhalten; ein Prompt, den dieser Stand nicht ausführen kann, läuft nicht und wird gemeldet.
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{CrawlConfig, RenderingMode};
+
+/// Höchstzahl Prompts über alle Anbieter (INTEG-162).
+pub const MAX_PROMPTS: usize = 100;
+/// Standard der Inhaltsbegrenzung in Zeichen (INTEG-172).
+pub const DEFAULT_CONTENT_CHARS: u32 = 5_000;
+
+/// Kategorie eines Prompts (INTEG-166, Nachtrag 22.12.2026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PromptCategory {
+    Chat,
+    Embeddings,
+    Moderation,
+}
+
+impl PromptCategory {
+    /// Schreibweise im Profil.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Embeddings => "embeddings",
+            Self::Moderation => "moderation",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Chat, Self::Embeddings, Self::Moderation]
+            .into_iter()
+            .find(|c| c.as_str() == text)
+    }
+}
+
+/// Kategorien eines Anbieters in der Reihenfolge des Dropdowns; leer = unbekannter Anbieter.
+pub fn prompt_categories(provider: &str) -> &'static [PromptCategory] {
+    use PromptCategory::{Chat, Embeddings, Moderation};
+    match provider {
+        "openai" => &[Chat, Embeddings, Moderation],
+        "anthropic" => &[Chat],
+        "gemini" | "ollama" | "openrouter" => &[Chat, Embeddings],
+        p if p.strip_prefix("custom:").is_some_and(|id| !id.is_empty()) => &[Chat, Embeddings],
+        _ => &[],
+    }
+}
+
+/// Felder der Eingabe „URL Details“ (INTEG-163), mit den kanonischen Spaltennamen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum UrlDetail {
+    Address,
+    #[serde(rename = "Title 1")]
+    Title1,
+    #[serde(rename = "Title 2")]
+    Title2,
+    #[serde(rename = "Meta Description 1")]
+    MetaDescription1,
+    #[serde(rename = "Meta Description 2")]
+    MetaDescription2,
+    #[serde(rename = "H1-1")]
+    H1First,
+    #[serde(rename = "H1-2")]
+    H1Second,
+    #[serde(rename = "H2-1")]
+    H2First,
+    #[serde(rename = "H2-2")]
+    H2Second,
+    #[serde(rename = "Word Count")]
+    WordCount,
+}
+
+impl UrlDetail {
+    pub const ALL: [Self; 10] = [
+        Self::Address,
+        Self::Title1,
+        Self::Title2,
+        Self::MetaDescription1,
+        Self::MetaDescription2,
+        Self::H1First,
+        Self::H1Second,
+        Self::H2First,
+        Self::H2Second,
+        Self::WordCount,
+    ];
+
+    /// Kanonischer Spaltenname.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Address => "Address",
+            Self::Title1 => "Title 1",
+            Self::Title2 => "Title 2",
+            Self::MetaDescription1 => "Meta Description 1",
+            Self::MetaDescription2 => "Meta Description 2",
+            Self::H1First => "H1-1",
+            Self::H1Second => "H1-2",
+            Self::H2First => "H2-1",
+            Self::H2Second => "H2-2",
+            Self::WordCount => "Word Count",
+        }
+    }
+}
+
+/// Inhaltseingabe (INTEG-163).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum PromptInput {
+    /// Text des Inhaltsbereichs aus dem gespeicherten (gerenderten) HTML.
+    PageText,
+    /// Gespeichertes HTML, im Rendering-Modus das gerenderte.
+    Html,
+    /// Alle Werte eines Extraktors, durch Zeilenumbruch getrennt.
+    CustomExtraction { extractor: String },
+    /// Felder der URL, je Zeile `Name: Wert`.
+    UrlDetails { fields: Vec<UrlDetail> },
+    /// Das Bild einer Bild-URL.
+    Image,
+    /// Nur der Prompt-Text.
+    #[default]
+    None,
+}
+
+/// Platzhalter im Prompt-Text (INTEG-164).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Placeholder {
+    Detail(UrlDetail),
+    PageText,
+    Html,
+    Extraction(String),
+}
+
+/// Platzhalter ohne Argument; dazu kommt `extraction:<Name>`.
+pub const PLACEHOLDERS: [(&str, Placeholder); 8] = [
+    ("url", Placeholder::Detail(UrlDetail::Address)),
+    ("title", Placeholder::Detail(UrlDetail::Title1)),
+    (
+        "meta_description",
+        Placeholder::Detail(UrlDetail::MetaDescription1),
+    ),
+    ("h1", Placeholder::Detail(UrlDetail::H1First)),
+    ("h2", Placeholder::Detail(UrlDetail::H2First)),
+    ("word_count", Placeholder::Detail(UrlDetail::WordCount)),
+    ("page_text", Placeholder::PageText),
+    ("html", Placeholder::Html),
+];
+
+impl Placeholder {
+    fn parse(name: &str) -> Option<Self> {
+        if let Some(extractor) = name.strip_prefix("extraction:") {
+            let extractor = extractor.trim();
+            return (!extractor.is_empty()).then(|| Self::Extraction(extractor.to_string()));
+        }
+        PLACEHOLDERS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, p)| p.clone())
+    }
+}
+
+/// Teil eines Prompt-Texts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TemplatePart {
+    Text(String),
+    Placeholder(Placeholder),
+    /// `{{…}}` mit unbekanntem Namen.
+    Unknown(String),
+}
+
+/// Zerlegt einen Prompt-Text in Text und Platzhalter. Eingesetzte Werte werden nie erneut zerlegt.
+pub fn parse_template(text: &str) -> Vec<TemplatePart> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some((before, tail)) = rest.split_once("{{") {
+        let Some((name, after)) = tail.split_once("}}") else {
+            break;
+        };
+        if !before.is_empty() {
+            out.push(TemplatePart::Text(before.to_string()));
+        }
+        let name = name.trim();
+        out.push(match Placeholder::parse(name) {
+            Some(p) => TemplatePart::Placeholder(p),
+            None => TemplatePart::Unknown(name.to_string()),
+        });
+        rest = after;
+    }
+    if !rest.is_empty() {
+        out.push(TemplatePart::Text(rest.to_string()));
+    }
+    out
+}
+
+/// Modellparameter (INTEG-175).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptParameter {
+    pub name: String,
+    pub value: Value,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Ein Prompt im Profil.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptDef {
+    /// Unveränderliche Kennung (`[a-z0-9-]`, 1–64 Zeichen); Schlüssel der Ergebnisse.
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    pub provider: String,
+    /// Siehe [`PromptCategory`]; als Text, damit entfallene Kategorien ladbar bleiben.
+    pub category: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub input: PromptInput,
+    #[serde(default)]
+    pub prompt: String,
+    /// System-Prompt nur dieses Prompts (INTEG-164).
+    #[serde(default)]
+    pub system_prompt: String,
+    #[serde(default)]
+    pub parameters: Vec<PromptParameter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub segment: Option<String>,
+    /// „Seiteninhalt begrenzen“ (INTEG-172); fehlt die Angabe, ist es an, bei Embeddings aus (INTEG-180).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_content: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_content_chars: Option<u32>,
+    /// Felder, die dieser Stand nicht kennt.
+    #[serde(flatten)]
+    pub other: BTreeMap<String, Value>,
+}
+
+/// Anzeigename eines Anbieters.
+pub fn provider_label(provider: &str) -> &str {
+    match provider {
+        "openai" => "OpenAI",
+        "anthropic" => "Anthropic",
+        "gemini" => "Gemini",
+        "ollama" => "Ollama",
+        "openrouter" => "OpenRouter",
+        other => other.strip_prefix("custom:").unwrap_or(other),
+    }
+}
+
+impl PromptDef {
+    pub fn category(&self) -> Option<PromptCategory> {
+        PromptCategory::parse(&self.category)
+    }
+
+    /// Name, unbenannt `<Anbieter>: <Position>`; `position` zählt ab 1 über alle Prompts (INTEG-162).
+    pub fn display_name(&self, position: usize) -> String {
+        match self.name.trim() {
+            "" => format!("{}: {position}", provider_label(&self.provider)),
+            name => name.to_string(),
+        }
+    }
+
+    /// Wirksame Inhaltsbegrenzung in Zeichen; `None` = ungekürzt.
+    pub fn content_limit(&self) -> Option<usize> {
+        let on = self
+            .limit_content
+            .unwrap_or(self.category() != Some(PromptCategory::Embeddings));
+        let chars = self.max_content_chars.unwrap_or(DEFAULT_CONTENT_CHARS);
+        on.then(|| usize::try_from(chars).unwrap_or(usize::MAX))
+    }
+
+    /// Alle Platzhalter des Prompt-Texts.
+    pub fn placeholders(&self) -> Vec<Placeholder> {
+        parse_template(&self.prompt)
+            .into_iter()
+            .filter_map(|p| match p {
+                TemplatePart::Placeholder(p) => Some(p),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Zahl eines Parameters unter einem der Namen.
+    pub fn number(&self, names: &[&str]) -> Option<&serde_json::Number> {
+        self.parameters
+            .iter()
+            .find(|p| names.contains(&p.name.as_str()))
+            .and_then(|p| p.value.as_number())
+    }
+
+    /// Nutzerwert der Ausgabegrenze.
+    pub fn max_tokens(&self) -> Option<u64> {
+        self.number(&["max_tokens", "max_output_tokens"])?.as_u64()
+    }
+
+    pub fn temperature(&self) -> Option<f64> {
+        self.number(&["temperature"])?.as_f64()
+    }
+
+    /// Vektordimension (INTEG-187).
+    pub fn dimensions(&self) -> Option<u32> {
+        let n = self
+            .number(&["dimensions", "outputDimensionality"])?
+            .as_u64()?;
+        u32::try_from(n).ok()
+    }
+
+    /// Was der Leser je Seite liefern muss.
+    pub fn needs(&self, needs: &mut PromptNeeds) {
+        let mut add = |p: Placeholder| match p {
+            Placeholder::PageText => needs.page_text = true,
+            Placeholder::Html => needs.html = true,
+            Placeholder::Extraction(name) => {
+                if !needs.extractors.contains(&name) {
+                    needs.extractors.push(name);
+                }
+            }
+            Placeholder::Detail(_) => {}
+        };
+        match &self.input {
+            PromptInput::PageText => add(Placeholder::PageText),
+            PromptInput::Html => add(Placeholder::Html),
+            PromptInput::CustomExtraction { extractor } => {
+                add(Placeholder::Extraction(extractor.trim().to_string()));
+            }
+            PromptInput::UrlDetails { .. } | PromptInput::Image | PromptInput::None => {}
+        }
+        self.placeholders().into_iter().for_each(add);
+    }
+
+    fn parameter_issue(&self, p: &PromptParameter) -> Option<PromptIssue> {
+        let positive = p.value.as_u64().is_some_and(|n| n > 0);
+        let valid = match (self.category(), p.name.as_str()) {
+            (Some(PromptCategory::Chat), "max_tokens" | "max_output_tokens") => positive,
+            (Some(PromptCategory::Chat), "temperature") => {
+                p.value.as_f64().is_some_and(|t| t >= 0.0)
+            }
+            (Some(PromptCategory::Embeddings), "dimensions" | "outputDimensionality") => {
+                positive && self.dimensions().is_some()
+            }
+            _ => return Some(PromptIssue::ParameterUnsupported(p.name.clone())),
+        };
+        (!valid).then(|| PromptIssue::ParameterInvalid(p.name.clone()))
+    }
+
+    /// Prüft den Prompt gegen das Profil. Hinweise, die einen Lauf verhindern, haben [`PromptIssue::blocks`].
+    pub fn issues(&self, cfg: &CrawlConfig) -> Vec<PromptIssue> {
+        let mut out = Vec::new();
+        let id_ok = (1..=64).contains(&self.id.len())
+            && self
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !id_ok {
+            out.push(PromptIssue::InvalidId);
+        }
+        let offered = prompt_categories(&self.provider);
+        if offered.is_empty() {
+            out.push(PromptIssue::UnknownProvider(self.provider.clone()));
+        } else if !self.category().is_some_and(|c| offered.contains(&c)) {
+            out.push(PromptIssue::CategoryUnavailable(self.category.clone()));
+        }
+        if self.model.trim().is_empty() {
+            out.push(PromptIssue::MissingModel);
+        }
+        let known = extractor_names(cfg);
+        let mut extractors = Vec::new();
+        match &self.input {
+            PromptInput::CustomExtraction { extractor } => {
+                extractors.push(extractor.trim().to_string())
+            }
+            PromptInput::UrlDetails { fields } if fields.is_empty() => {
+                out.push(PromptIssue::NoFields)
+            }
+            PromptInput::Image => out.push(PromptIssue::ImageInputUnavailable),
+            _ => {}
+        }
+        for part in parse_template(&self.prompt) {
+            match part {
+                TemplatePart::Unknown(name) => out.push(PromptIssue::UnknownPlaceholder(name)),
+                TemplatePart::Placeholder(Placeholder::Extraction(name)) => extractors.push(name),
+                _ => {}
+            }
+        }
+        extractors.dedup();
+        out.extend(
+            extractors
+                .into_iter()
+                .filter(|n| !known.contains(n))
+                .map(PromptIssue::UnknownExtractor),
+        );
+        let no_input = self.input == PromptInput::None;
+        if self.prompt.trim().is_empty() && (no_input || self.category == "chat") {
+            out.push(PromptIssue::EmptyPrompt);
+        }
+        if self.max_content_chars == Some(0) {
+            out.push(PromptIssue::InvalidLimit);
+        }
+        if self.segment.as_deref().is_some_and(|s| !s.is_empty()) {
+            out.push(PromptIssue::SegmentUnsupported);
+        }
+        out.extend(
+            self.parameters
+                .iter()
+                .filter_map(|p| self.parameter_issue(p)),
+        );
+        let mut needs = PromptNeeds::default();
+        self.needs(&mut needs);
+        if needs.page_text || needs.html {
+            let rendering = cfg.rendering.mode == RenderingMode::JavaScript;
+            let mut missing = Vec::new();
+            if !cfg.extraction.store_html {
+                missing.push("extraction.store_html");
+            }
+            if rendering && !cfg.extraction.store_rendered_html {
+                missing.push("extraction.store_rendered_html");
+            }
+            if !missing.is_empty() {
+                out.push(PromptIssue::HtmlNotStored(missing));
+            }
+        }
+        out
+    }
+}
+
+/// Namen der Extraktoren in Spaltenreihenfolge, unbenannte als `Extractor <n>` (INTEG-040).
+pub fn extractor_names(cfg: &CrawlConfig) -> Vec<String> {
+    let extractors = &cfg.custom_extraction.extractors;
+    extractors
+        .iter()
+        .enumerate()
+        .map(|(i, e)| match e.name.trim() {
+            "" => format!("Extractor {}", i + 1),
+            name => name.to_string(),
+        })
+        .collect()
+}
+
+/// Befund zu einem Prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PromptIssue {
+    /// Kein lesbarer Prompt; technische Ursache.
+    Malformed(String),
+    InvalidId,
+    DuplicateId,
+    UnknownProvider(String),
+    CategoryUnavailable(String),
+    MissingModel,
+    NoFields,
+    EmptyPrompt,
+    UnknownPlaceholder(String),
+    UnknownExtractor(String),
+    ParameterUnsupported(String),
+    ParameterInvalid(String),
+    InvalidLimit,
+    SegmentUnsupported,
+    ImageInputUnavailable,
+    /// Die Eingabe braucht gespeichertes HTML; Konfigurationsschlüssel der ausgeschalteten Einstellungen.
+    HtmlNotStored(Vec<&'static str>),
+}
+
+impl PromptIssue {
+    /// Der Prompt läuft nicht. Ohne gespeichertes HTML läuft er, seine Einträge werden aber übersprungen.
+    pub fn blocks(&self) -> bool {
+        !matches!(self, Self::HtmlNotStored(_))
+    }
+
+    /// Kennung für die Oberfläche.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Malformed(_) => "malformed",
+            Self::InvalidId => "invalidId",
+            Self::DuplicateId => "duplicateId",
+            Self::UnknownProvider(_) => "unknownProvider",
+            Self::CategoryUnavailable(_) => "categoryUnavailable",
+            Self::MissingModel => "missingModel",
+            Self::NoFields => "noFields",
+            Self::EmptyPrompt => "emptyPrompt",
+            Self::UnknownPlaceholder(_) => "unknownPlaceholder",
+            Self::UnknownExtractor(_) => "unknownExtractor",
+            Self::ParameterUnsupported(_) => "parameterUnsupported",
+            Self::ParameterInvalid(_) => "parameterInvalid",
+            Self::InvalidLimit => "invalidLimit",
+            Self::SegmentUnsupported => "segmentUnsupported",
+            Self::ImageInputUnavailable => "imageInputUnavailable",
+            Self::HtmlNotStored(_) => "htmlNotStored",
+        }
+    }
+
+    /// Feld des Prompts, an dem der Befund steht.
+    pub fn field(&self) -> &'static str {
+        match self {
+            Self::Malformed(_) => "",
+            Self::InvalidId | Self::DuplicateId => "id",
+            Self::UnknownProvider(_) => "provider",
+            Self::CategoryUnavailable(_) => "category",
+            Self::MissingModel => "model",
+            Self::NoFields
+            | Self::UnknownExtractor(_)
+            | Self::ImageInputUnavailable
+            | Self::HtmlNotStored(_) => "input",
+            Self::EmptyPrompt | Self::UnknownPlaceholder(_) => "prompt",
+            Self::ParameterUnsupported(_) | Self::ParameterInvalid(_) => "parameters",
+            Self::InvalidLimit => "maxContentChars",
+            Self::SegmentUnsupported => "segment",
+        }
+    }
+
+    /// Der betroffene Wert (Platzhalter, Extraktor, Parameter, Konfigurationsschlüssel).
+    pub fn value(&self) -> String {
+        match self {
+            Self::Malformed(v)
+            | Self::UnknownProvider(v)
+            | Self::CategoryUnavailable(v)
+            | Self::UnknownPlaceholder(v)
+            | Self::UnknownExtractor(v)
+            | Self::ParameterUnsupported(v)
+            | Self::ParameterInvalid(v) => v.clone(),
+            Self::HtmlNotStored(keys) => keys.join(" + "),
+            _ => String::new(),
+        }
+    }
+
+    pub fn message_de(&self) -> String {
+        let v = self.value();
+        match self {
+            Self::Malformed(_) => format!("Prompt nicht lesbar: {v}"),
+            Self::InvalidId => "Kennung: 1 bis 64 Zeichen aus a–z, 0–9 und -".into(),
+            Self::DuplicateId => "Kennung ist nicht eindeutig".into(),
+            Self::UnknownProvider(_) => format!("Unbekannter Anbieter: {v}"),
+            Self::CategoryUnavailable(_) => {
+                format!("Kategorie wird für diesen Anbieter nicht unterstützt: {v}")
+            }
+            Self::MissingModel => "Kein Modell gewählt".into(),
+            Self::NoFields => "Kein Feld der URL-Details gewählt".into(),
+            Self::EmptyPrompt => "Prompt-Text ist leer".into(),
+            Self::UnknownPlaceholder(_) => format!("Unbekannter Platzhalter: {{{{{v}}}}}"),
+            Self::UnknownExtractor(_) => format!("Extraktor nicht vorhanden: {v}"),
+            Self::ParameterUnsupported(_) => {
+                format!("Modellparameter wird noch nicht unterstützt: {v}")
+            }
+            Self::ParameterInvalid(_) => format!("Modellparameter hat keinen gültigen Wert: {v}"),
+            Self::InvalidLimit => "Inhaltsbegrenzung muss mindestens 1 Zeichen sein".into(),
+            Self::SegmentUnsupported => {
+                "Beschränkung auf ein Segment wird noch nicht unterstützt".into()
+            }
+            Self::ImageInputUnavailable => {
+                "Bilder als Eingabe werden noch nicht unterstützt".into()
+            }
+            Self::HtmlNotStored(_) => format!("Eingabe benötigt gespeichertes HTML: {v}"),
+        }
+    }
+
+    pub fn message_en(&self) -> String {
+        let v = self.value();
+        match self {
+            Self::Malformed(_) => format!("Prompt cannot be read: {v}"),
+            Self::InvalidId => "ID: 1 to 64 characters from a–z, 0–9 and -".into(),
+            Self::DuplicateId => "ID is not unique".into(),
+            Self::UnknownProvider(_) => format!("Unknown provider: {v}"),
+            Self::CategoryUnavailable(_) => {
+                format!("Category is not supported for this provider: {v}")
+            }
+            Self::MissingModel => "No model selected".into(),
+            Self::NoFields => "No URL detail field selected".into(),
+            Self::EmptyPrompt => "Prompt text is empty".into(),
+            Self::UnknownPlaceholder(_) => format!("Unknown placeholder: {{{{{v}}}}}"),
+            Self::UnknownExtractor(_) => format!("Extractor does not exist: {v}"),
+            Self::ParameterUnsupported(_) => format!("Model parameter is not supported yet: {v}"),
+            Self::ParameterInvalid(_) => format!("Model parameter has no valid value: {v}"),
+            Self::InvalidLimit => "Content limit must be at least 1 character".into(),
+            Self::SegmentUnsupported => {
+                "Limiting a prompt to a segment is not supported yet".into()
+            }
+            Self::ImageInputUnavailable => "Images as input are not supported yet".into(),
+            Self::HtmlNotStored(_) => format!("Input requires stored HTML: {v}"),
+        }
+    }
+}
+
+/// Ein Eintrag aus `ai.prompts` mit seinen Befunden.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PromptEntry {
+    /// Kennung laut Profil; leer, wenn sie fehlt.
+    pub id: String,
+    pub display_name: String,
+    /// `None` = nicht lesbar.
+    pub def: Option<PromptDef>,
+    pub issues: Vec<PromptIssue>,
+}
+
+impl PromptEntry {
+    /// Eingeschaltet und ausführbar.
+    pub fn runnable(&self) -> Option<&PromptDef> {
+        self.def
+            .as_ref()
+            .filter(|d| d.enabled && !self.issues.iter().any(PromptIssue::blocks))
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.def.as_ref().is_none_or(|d| d.enabled)
+    }
+}
+
+/// Liest und prüft Prompts in der Reihenfolge des Profils.
+pub fn read_prompts(cfg: &CrawlConfig, prompts: &[Value]) -> Vec<PromptEntry> {
+    let mut seen = std::collections::BTreeSet::new();
+    prompts
+        .iter()
+        .enumerate()
+        .map(|(i, value)| {
+            let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
+            let id = text("id").to_string();
+            let (display_name, def, mut issues) =
+                match serde_json::from_value::<PromptDef>(value.clone()) {
+                    Ok(def) => (def.display_name(i + 1), Some(def.clone()), def.issues(cfg)),
+                    Err(e) => {
+                        let name = [text("name"), &id]
+                            .into_iter()
+                            .find(|n| !n.trim().is_empty())
+                            .map_or_else(|| format!("#{}", i + 1), str::to_string);
+                        (name, None, vec![PromptIssue::Malformed(e.to_string())])
+                    }
+                };
+            if !id.is_empty() && !seen.insert(id.clone()) {
+                issues.push(PromptIssue::DuplicateId);
+            }
+            PromptEntry {
+                id,
+                display_name,
+                def,
+                issues,
+            }
+        })
+        .collect()
+}
+
+/// Regeln, die schon das Speichern des Profils verhindern: Anzahl und eindeutige Kennungen (Feldpfad, Meldung).
+pub(crate) fn save_issues(prompts: &[Value]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if prompts.len() > MAX_PROMPTS {
+        out.push((
+            "ai.prompts".into(),
+            format!("Maximal {MAX_PROMPTS} Prompts"),
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for (i, id) in prompts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| Some((i, p.get("id")?.as_str()?)))
+    {
+        if !seen.insert(id) {
+            out.push((
+                format!("ai.prompts[{i}].id"),
+                PromptIssue::DuplicateId.message_de(),
+            ));
+        }
+    }
+    out
+}
+
+/// Welche Angaben der Leser über die Spalten der URL hinaus laden muss.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PromptNeeds {
+    pub page_text: bool,
+    pub html: bool,
+    /// Namen nach [`extractor_names`].
+    pub extractors: Vec<String>,
+}
+
+/// Angaben einer internen HTML-Seite mit Status 200. `Debug` zeigt nie Inhalt (08 AI-026, Klarstellung 14).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PromptPage {
+    pub url_id: i64,
+    /// Nur vorhandene Werte.
+    pub details: BTreeMap<UrlDetail, String>,
+    /// `None` = kein gespeichertes HTML (oder nicht angefordert).
+    pub page_text: Option<String>,
+    pub html: Option<String>,
+    /// Werte je angefordertem Extraktor.
+    pub extractions: BTreeMap<String, String>,
+}
+
+impl std::fmt::Debug for PromptPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PromptPage")
+            .field("url_id", &self.url_id)
+            .field("details", &self.details.keys())
+            .field("page_text", &self.page_text.as_ref().map(String::len))
+            .field("html", &self.html.as_ref().map(String::len))
+            .field("extractions", &self.extractions.keys())
+            .finish()
+    }
+}
+
+/// Liest die Angaben einzelner Seiten aus der Crawl-Datei. Andere Kennungen (extern, kein HTML, Status ungleich 200) fehlen im
+/// Ergebnis. Umsetzung: `os_engine::prompt_input`.
+pub type PromptPageReader = Arc<
+    dyn Fn(&Path, &CrawlConfig, &PromptNeeds, &[i64]) -> Result<Vec<PromptPage>, String>
+        + Send
+        + Sync,
+>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn prompt(patch: Value) -> Value {
+        let mut p = json!({"id": "p", "provider": "openai", "category": "chat", "model": "m", "prompt": "Text"});
+        for (k, v) in patch.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    }
+
+    fn codes(cfg: &CrawlConfig, patch: Value) -> Vec<&'static str> {
+        let entries = read_prompts(cfg, &[prompt(patch)]);
+        entries[0].issues.iter().map(PromptIssue::code).collect()
+    }
+
+    // spec: INTEG-162
+    #[test]
+    fn the_101st_prompt_and_a_repeated_id_are_rejected() {
+        let mut cfg = CrawlConfig::default();
+        cfg.ai.prompts = (0..100)
+            .map(|i| prompt(json!({"id": format!("p{i}")})))
+            .collect();
+        assert!(cfg.validate().is_ok());
+        cfg.ai.prompts.push(prompt(json!({"id": "p100"})));
+        assert_eq!(cfg.validate().errors[0].path, "ai.prompts");
+        cfg.ai.prompts.truncate(1);
+        cfg.ai.prompts.push(prompt(json!({"id": "p0"})));
+        assert_eq!(cfg.validate().errors[0].path, "ai.prompts[1].id");
+    }
+
+    // spec: INTEG-162
+    #[test]
+    fn unnamed_prompts_are_named_after_provider_and_position() {
+        let cfg = CrawlConfig::default();
+        let entries = read_prompts(
+            &cfg,
+            &[
+                prompt(json!({})),
+                prompt(json!({"id": "b", "name": "Sprache"})),
+                prompt(json!({"id": "c", "provider": "gemini"})),
+            ],
+        );
+        let names: Vec<_> = entries.iter().map(|e| e.display_name.as_str()).collect();
+        assert_eq!(names, ["OpenAI: 1", "Sprache", "Gemini: 3"]);
+    }
+
+    // spec: INTEG-162
+    // spec: INTEG-163
+    #[test]
+    fn inputs_from_html_warn_while_html_is_not_stored() {
+        let mut cfg = CrawlConfig::default();
+        for patch in [
+            json!({"input": {"type": "pageText"}}),
+            json!({"input": {"type": "html"}}),
+            json!({"prompt": "{{ page_text }}"}),
+        ] {
+            assert_eq!(codes(&cfg, patch.clone()), ["htmlNotStored"], "{patch}");
+        }
+        let page_text = json!({"input": {"type": "pageText"}});
+        assert!(read_prompts(&cfg, &[prompt(page_text.clone())])[0]
+            .runnable()
+            .is_some());
+        cfg.extraction.store_html = true;
+        assert!(codes(&cfg, page_text.clone()).is_empty());
+        cfg.rendering.mode = RenderingMode::JavaScript;
+        let entry = &read_prompts(&cfg, &[prompt(page_text)])[0];
+        assert_eq!(entry.issues[0].value(), "extraction.store_rendered_html");
+    }
+
+    // spec: INTEG-166
+    #[test]
+    fn categories_per_provider() {
+        for (provider, n) in [
+            ("openai", 3),
+            ("gemini", 2),
+            ("ollama", 2),
+            ("openrouter", 2),
+            ("custom:test", 2),
+            ("anthropic", 1),
+            ("custom:", 0),
+        ] {
+            assert_eq!(prompt_categories(provider).len(), n, "{provider}");
+        }
+        let cfg = CrawlConfig::default();
+        for (provider, category) in [
+            ("anthropic", "embeddings"),
+            ("ollama", "moderation"),
+            ("openai", "imageGeneration"),
+        ] {
+            let patch = json!({"provider": provider, "category": category});
+            assert_eq!(codes(&cfg, patch), ["categoryUnavailable"]);
+        }
+    }
+
+    // spec: INTEG-164
+    #[test]
+    fn templates_split_into_text_and_placeholders() {
+        assert_eq!(
+            parse_template("Titel: {{title}} / {{ extraction:Preis }} {{foo}} {{offen"),
+            [
+                TemplatePart::Text("Titel: ".into()),
+                TemplatePart::Placeholder(Placeholder::Detail(UrlDetail::Title1)),
+                TemplatePart::Text(" / ".into()),
+                TemplatePart::Placeholder(Placeholder::Extraction("Preis".into())),
+                TemplatePart::Text(" ".into()),
+                TemplatePart::Unknown("foo".into()),
+                TemplatePart::Text(" {{offen".into()),
+            ]
+        );
+        let mut cfg = CrawlConfig::default();
+        let text = json!({"prompt": "{{foo}} {{extraction:Preis}}"});
+        assert_eq!(
+            codes(&cfg, text.clone()),
+            ["unknownPlaceholder", "unknownExtractor"]
+        );
+        cfg.custom_extraction.extractors.push(crate::Extractor {
+            name: "Preis".into(),
+            ..Default::default()
+        });
+        assert_eq!(codes(&cfg, text), ["unknownPlaceholder"]);
+    }
+
+    // spec: INTEG-172
+    // spec: INTEG-180
+    #[test]
+    fn content_limit_is_on_for_chat_and_off_for_embeddings() {
+        let limit = |patch| {
+            serde_json::from_value::<PromptDef>(prompt(patch))
+                .unwrap()
+                .content_limit()
+        };
+        assert_eq!(limit(json!({})), Some(5_000));
+        assert_eq!(limit(json!({"category": "embeddings"})), None);
+        assert_eq!(
+            limit(json!({"category": "embeddings", "limitContent": true, "maxContentChars": 20})),
+            Some(20)
+        );
+        assert_eq!(limit(json!({"limitContent": false})), None);
+    }
+
+    // spec: INTEG-162
+    // Nicht umgesetzte Angaben dürfen nicht still entfallen: Der Prompt liefe sonst anders oder auf mehr Seiten.
+    #[test]
+    fn settings_this_version_cannot_honour_stop_the_prompt() {
+        let cfg = CrawlConfig::default();
+        let parameter =
+            |name: &str, value: Value| json!({"parameters": [{"name": name, "value": value}]});
+        assert!(codes(&cfg, parameter("max_tokens", json!(300))).is_empty());
+        assert_eq!(
+            codes(&cfg, parameter("max_tokens", json!("300"))),
+            ["parameterInvalid"]
+        );
+        assert_eq!(
+            codes(&cfg, parameter("reasoning_effort", json!("low"))),
+            ["parameterUnsupported"]
+        );
+        assert_eq!(
+            codes(&cfg, json!({"segment": "Blog"})),
+            ["segmentUnsupported"]
+        );
+        assert_eq!(
+            codes(&cfg, json!({"input": {"type": "image"}})),
+            ["imageInputUnavailable"]
+        );
+    }
+
+    // spec: INTEG-169
+    #[test]
+    fn reading_and_writing_keeps_unknown_fields() {
+        let value = prompt(json!({
+            "name": "N", "enabled": true, "input": {"type": "urlDetails", "fields": ["Title 1", "H1-1"]},
+            "systemPrompt": "S", "parameters": [], "sendEmptyInput": "send", "version": "1.0.0"
+        }));
+        let def: PromptDef = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&def).unwrap(), value);
+    }
+}

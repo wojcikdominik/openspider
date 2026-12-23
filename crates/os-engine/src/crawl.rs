@@ -190,8 +190,20 @@ impl CrawlHandle {
 
 /// Baut das robots.txt-Gate ausschließlich über `RobotsGateConfig::from_crawl_config` (M1-N04: ohne Uhr,
 /// Token aus `user_agents::resolve`, nie die Preset-Kennung; kein Struct-Literal).
-fn build_gate(cfg: &CrawlConfig) -> RobotsGate {
-    RobotsGate::new(RobotsGateConfig::from_crawl_config(cfg))
+/// robots-Gate des Laufs; Musterdeckel, Fallenwächter und Ressourcengrenzen fragen es bei der Aufnahme nach schon bekannten
+/// Regeln. Ein fortgesetzter Crawl kennt die gespeicherten Dateien sofort.
+fn build_gate(cfg: &CrawlConfig, core: &mut Core) -> Arc<RobotsGate> {
+    let mut gate = RobotsGate::new(RobotsGateConfig::from_crawl_config(cfg));
+    let files = std::mem::take(&mut core.known_robots);
+    if core.pattern_guard.is_some() || core.resource_limits.active() {
+        gate.remember(files);
+    }
+    let gate = Arc::new(gate);
+    if let Some(guard) = &mut core.pattern_guard {
+        guard.set_robots(Arc::clone(&gate));
+    }
+    core.resource_limits.set_robots(&gate);
+    gate
 }
 
 /// Parse-Konfiguration: Pixelbreiten an, Token wie das robots-Gate.
@@ -756,7 +768,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         sitemap_ingest_lock: Default::default(),
         add_rx: tokio::sync::Mutex::new(add_rx),
         fetcher: init.fetcher,
-        gate: build_gate(&init.cfg),
+        gate: build_gate(&init.cfg, &mut init.core),
         pcfg: parse_config(&init.cfg),
         clock: init.clock,
         scope: init.scope,

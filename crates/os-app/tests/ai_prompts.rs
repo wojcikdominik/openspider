@@ -1,0 +1,237 @@
+//! Eigene Prompts in der App (04 INTEG-162, -163, -166, -173; 08 AI-012, AI-018): Liste, Prüfung, Voranschlag, Einwilligung und Lauf
+//! über eine gecrawlte Fixture-Site gegen den ai-mock.
+#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+#[path = "ai_run_support.rs"]
+mod support;
+
+use os_app::dto::OpState;
+use os_app::App;
+use os_model::{CrawlConfig, ExtractorMode};
+use serde_json::{json, Value};
+use support::{app_with, call, open_in, wait_op, Mock, NO_CONFIRMATION};
+
+const RESPONSES: &str = "/openai/v1/responses";
+const MODERATIONS: &str = "/openai/v1/moderations";
+
+fn cfg() -> CrawlConfig {
+    let mut cfg = CrawlConfig::default();
+    cfg.ai.enabled = true;
+    cfg.extraction.store_html = true;
+    cfg.custom_extraction.extractors.push(os_model::Extractor {
+        name: "Preis".into(),
+        mode: ExtractorMode::Css,
+        expression: ".preis".into(),
+        output: os_model::ExtractorOutput::Text,
+        ..Default::default()
+    });
+    cfg.ai.prompts = vec![
+        json!({"id": "preis", "provider": "openai", "category": "chat", "model": "gpt-6-luna",
+            "prompt": "Preis von {{title}}:", "input": {"type": "customExtraction", "extractor": "Preis"}}),
+        json!({"id": "pruefung", "name": "Prüfung", "provider": "openai", "category": "moderation",
+            "model": "omni-moderation-latest", "input": {"type": "pageText"}}),
+        json!({"id": "ton", "name": "Ton", "provider": "openai", "category": "textToSpeech", "model": "m"}),
+    ];
+    cfg
+}
+
+struct Bench {
+    _dir: tempfile::TempDir,
+    mock: Mock,
+    app: App,
+    path: std::path::PathBuf,
+}
+
+impl Bench {
+    async fn new(threshold: u64) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let mock = Mock::start().await;
+        let fx = os_engine::testing::crawl_fixture_with(
+            "integ-ai/site",
+            "/",
+            cfg(),
+            os_engine::testing::test_deps(),
+        )
+        .await;
+        fx.file.checkpoint_and_truncate().unwrap();
+        drop(fx.file);
+        let path = dir.path().join("crawl.ospider");
+        std::fs::copy(fx.dir.path().join("crawl.ospider"), &path).unwrap();
+        let app = app_with(&dir.path().join("home"), &mock, true, threshold);
+        open_in(&app, &path);
+        Self {
+            _dir: dir,
+            mock,
+            app,
+            path,
+        }
+    }
+
+    async fn call(&self, name: &str, args: Value) -> Value {
+        call(&self.app, name, args).await.unwrap()
+    }
+
+    async fn consent(&self) {
+        let view = self.call("ai.consentStatus", Value::Null).await;
+        let requests = view["requests"].as_array().unwrap();
+        let grant: Vec<&Value> = requests.iter().map(|r| &r["row"]["key"]).collect();
+        self.call("ai.consentGrant", json!({ "grant": grant }))
+            .await;
+    }
+
+    async fn run(&self, args: Value) -> Value {
+        let op = self.call("ai.promptsRun", args).await;
+        let status = wait_op(&self.app, &op).await;
+        assert_eq!(status.state, OpState::Done, "{status:?}");
+        status.result.unwrap()
+    }
+
+    fn requests(&self, path: &str) -> usize {
+        self.mock.log().iter().filter(|r| r.path == path).count()
+    }
+}
+
+// spec: INTEG-162
+// spec: INTEG-163
+// spec: INTEG-166
+// spec: INTEG-173
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prompts_run_over_the_crawled_pages_after_consent() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    let view = b.call("ai.consentStatus", Value::Null).await;
+    let keys: Vec<(&str, &Value)> = view["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["row"]["key"])
+        .map(|k| (k["task"].as_str().unwrap(), &k["fields"]))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("moderation", &json!(["page_text"])),
+            ("prompt", &json!(["title", "custom_extraction"])),
+        ]
+    );
+    let without = b.run(json!({"tasks": [], "confirmed": true})).await;
+    assert_eq!(without["requests"], 0, "ohne Einwilligung");
+    b.consent().await;
+
+    let estimate = b
+        .call("ai.costEstimate", json!({"tasks": ["prompt"]}))
+        .await;
+    let rows = estimate["sections"][0]["rows"].as_array().unwrap().clone();
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|r| (r["task"].as_str().unwrap(), r["requests"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(rows, [("prompt:preis", 2), ("prompt:pruefung", 4)]);
+    let plain = b.call("ai.costEstimate", json!({"tasks": []})).await;
+    assert_eq!(plain["sections"][0]["rows"], json!([]));
+
+    let result = b
+        .run(json!({"tasks": ["prompt:preis"], "confirmed": true}))
+        .await;
+    assert_eq!(result["requests"], 2);
+    assert_eq!((b.requests(RESPONSES), b.requests(MODERATIONS)), (2, 0));
+    let sent: Vec<String> = b.mock.log().into_iter().map(|r| r.body).collect();
+    assert!(sent
+        .iter()
+        .any(|t| t.contains("Preis von Zelt:") && t.contains("199 EUR\\n219 EUR")));
+
+    let result = b.run(json!({"tasks": [], "confirmed": true})).await;
+    assert_eq!((b.requests(RESPONSES), b.requests(MODERATIONS)), (2, 4));
+    assert_eq!(
+        result["statuses"]["preis"],
+        json!({"Success": 2, "Skipped (empty input)": 3})
+    );
+    assert_eq!(
+        result["statuses"]["pruefung"],
+        json!({"Success": 4, "Skipped (empty input)": 1})
+    );
+    assert_eq!(result["notices"][0]["prompt"], "ton");
+
+    let list = b.call("ai.promptsList", Value::Null).await;
+    assert_eq!(list["prompts"][0]["displayName"], "OpenAI: 1");
+    assert_eq!(list["prompts"][0]["statuses"]["Success"], 2);
+    assert_eq!(list["prompts"][2]["runnable"], false);
+    assert_eq!(
+        list["prompts"][2]["issues"][0]["code"],
+        "categoryUnavailable"
+    );
+    assert_eq!(list["extractors"], json!(["Preis"]));
+    let file = os_store::CrawlFile::open(&b.path, os_store::OpenMode::ReadOnly).unwrap();
+    assert_eq!(file.get_meta("owner_pid").unwrap().unwrap_or_default(), "");
+}
+
+// spec: AI-012
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unconfirmed_run_above_the_threshold_sends_nothing() {
+    let b = Bench::new(1).await;
+    b.consent().await;
+    let result = b.run(json!({"tasks": ["prompt:preis"]})).await;
+    assert_eq!(result["end"], "NeedsConfirmation");
+    assert_eq!(b.mock.log().len(), 0);
+}
+
+// spec: INTEG-162
+// spec: INTEG-164
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_draft_is_checked_without_saving() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    let draft = json!({"id": "neu", "provider": "openai", "category": "chat", "model": "m", "prompt": "{{foo}}"});
+    let view = b
+        .call("ai.promptsCheck", json!({ "prompts": [draft.clone()] }))
+        .await;
+    let issue = &view["prompts"][0]["issues"][0];
+    assert_eq!(
+        (&issue["code"], &issue["value"]),
+        (&json!("unknownPlaceholder"), &json!("foo"))
+    );
+    assert_eq!(issue["field"], "prompt");
+    let list = b.call("ai.promptsList", Value::Null).await;
+    assert_eq!(list["prompts"].as_array().unwrap().len(), 3);
+    let many = vec![draft; 101];
+    let error = call(&b.app, "ai.promptsCheck", json!({ "prompts": many }))
+        .await
+        .unwrap_err();
+    assert_eq!(error.message_key, "err-ai-prompts-limit");
+    let error = call(&b.app, "ai.promptsRun", json!({"tasks": ["prompt:ton"]}))
+        .await
+        .unwrap_err();
+    assert_eq!(error.message_key, "err-ai-prompts-none");
+}
+
+// spec: INTEG-162
+// spec: AI-039
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prompts_run_during_the_crawl() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Mock::start().await;
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    let gate = os_app::commands::ai_consent::consent_gate(&app).unwrap();
+    for (task, fields) in [
+        ("prompt", ["title", "custom_extraction"].as_slice()),
+        ("moderation", &["page_text"]),
+    ] {
+        let fields = os_ai::policy::FieldSet::from_ids(fields.iter().copied()).unwrap();
+        gate.grant(
+            os_ai::policy::ConsentKey::new("openai", task, fields),
+            1,
+            None,
+        )
+        .unwrap();
+    }
+    let mut deps = os_engine::testing::test_deps();
+    deps.clock = std::sync::Arc::new(os_model::SystemClock);
+    deps.owner_kind = "app";
+    deps.ai_queue = os_app::commands::ai_run::app_queue(&app);
+    let fx = os_engine::testing::crawl_fixture_with("integ-ai/site", "/", cfg(), deps).await;
+    let sent = |path: &str| mock.log().iter().filter(|r| r.path == path).count();
+    assert_eq!((sent(RESPONSES), sent(MODERATIONS)), (2, 4));
+    let def = serde_json::from_value(cfg().ai.prompts[0].clone()).unwrap();
+    let version = os_store::ai::prompt_results::version_of(&def);
+    let counts =
+        os_store::ai::prompt_results::status_counts(fx.file.conn(), "preis", &version).unwrap();
+    let want = [("Skipped (empty input)", 3), ("Success", 2)];
+    assert_eq!(counts, want.map(|(s, n)| (s.to_string(), n)).into());
+}
