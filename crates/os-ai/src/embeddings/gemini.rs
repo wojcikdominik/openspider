@@ -13,11 +13,31 @@ use crate::limits::{AttemptFailure, FinalError};
 use crate::provider::{ProviderError, Usage};
 use os_model::ai::AiStatus;
 
+/// Aufgabentyp der Vektoren (04 INTEG-168): OpenSpider vergleicht Seiten miteinander.
+const TASK_TYPE: &str = "SEMANTIC_SIMILARITY";
+
+/// Kennt das Modell den Parameter `taskType`? Laut Dokumentation (<https://aistudio.google.com/docs/embeddings.md>, abgerufen am
+/// 22.12.2026) gilt er für `gemini-embedding-001`, für `gemini-embedding-2` ausdrücklich nicht; dort steht die Aufgabe im Text ([`task_prefix`]).
+fn has_task_type(model: &str) -> bool {
+    bare_id(model) == "gemini-embedding-001"
+}
+
+/// Aufgabe als Text vor der Eingabe für Modelle ohne den Parameter (04 INTEG-180, Klarstellung 23.12.2026; dieselbe Quelle).
+pub fn task_prefix(model: &str) -> &'static str {
+    match bare_id(model) {
+        "gemini-embedding-2" => "task: sentence similarity | query: ",
+        _ => "",
+    }
+}
+
 /// Request-Körper. `autoTruncate: false`, damit ein zu langer Text einen Fehler ergibt (AI-008) und nicht unbemerkt
 /// gekürzt wird.
 pub fn request_body(model: &str, texts: &[String], dimensions: Option<u32>) -> Value {
     let name = format!("models/{}", bare_id(model));
     let mut config = json!({"autoTruncate": false});
+    if has_task_type(model) {
+        config["taskType"] = json!(TASK_TYPE);
+    }
     if let Some(dimensions) = dimensions {
         config["outputDimensionality"] = json!(dimensions);
     }
@@ -157,5 +177,24 @@ impl EmbeddingProvider for GeminiEmbeddings {
         dimensions: Option<u32>,
     ) -> EmbedFuture<'a> {
         Box::pin(self.embed_once(model, texts, dimensions))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: INTEG-168
+    #[test]
+    fn the_task_type_is_sent_only_to_models_that_know_it() {
+        let config = |model: &str| {
+            request_body(model, &["Text".into()], Some(256))["requests"][0]["embedContentConfig"]
+                .clone()
+        };
+        assert_eq!(
+            config("models/gemini-embedding-001"),
+            json!({"autoTruncate": false, "taskType": "SEMANTIC_SIMILARITY", "outputDimensionality": 256})
+        );
+        assert!(config("gemini-embedding-2").get("taskType").is_none());
     }
 }

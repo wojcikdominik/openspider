@@ -260,8 +260,8 @@ fn the_stub_table_is_the_m2_registry_file() {
     );
     assert_eq!(
         M2_FILTERS.len(),
-        199,
-        "199 statische Filter von M2 (205 Einträge abzüglich 6 dynamischer Platzhalter; +2 Change Detection, TECH-309/310)"
+        201,
+        "201 statische Filter des Registers (207 Einträge abzüglich 6 dynamischer Platzhalter; +2 Change Detection, TECH-309/310; +2 Embeddings, INTEG-181/182)"
     );
 }
 
@@ -478,6 +478,8 @@ fn dynamic_column_sources_are_registered_per_tab_and_names_are_interned() {
             // M4-D02a (E3): Fragenspalten des Tabs „AI Decisions“ und KI-Spalten in Internal.
             "AI Decisions",
             "Analytics",
+            // M4-E01: `Embedding Status` (INTEG-180, Nachtrag 22.12.2026).
+            "Content",
             "Custom Extraction",
             "Custom JavaScript",
             "Custom Search",

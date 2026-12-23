@@ -9,6 +9,8 @@
 //!   (INTEG-002).
 //! - Kein Typ dieses Moduls zeigt einen Schlüssel in `Debug`, `Display` oder Fehlertexten; es gibt keine
 //!   Längenannahme (Schlüssel über 128 Zeichen sind üblich, Live-Probe Q00).
+pub mod custom;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -164,6 +166,38 @@ pub fn redact_key(text: &str, key: &str) -> String {
     out
 }
 
+/// Entfernt einen Schlüssel aus dem **Inhalt** einer Antwort (INTEG-161 (16)): nur ganze Vorkommen, im Klartext und
+/// URL-kodiert. [`redact_key`] maskiert auch Teilstücke und träfe hier gewöhnliche Wörter eines Vorschlags. Ein Schlüssel
+/// unter [`REDACT_MIN_RUN`] Zeichen (Platzhalter wie `x`) bleibt im Inhalt stehen; er würde sonst Antwortwerte zerstören.
+pub(crate) fn redact_content(text: &str, key: &str) -> String {
+    let Some(secret) = ApiKeySecret::new(key) else {
+        return text.to_string();
+    };
+    if secret.expose().chars().count() < REDACT_MIN_RUN {
+        return text.to_string();
+    }
+    let mask = secret.masked();
+    text.replace(secret.expose(), &mask)
+        .replace(&percent_encode(secret.expose()), &mask)
+}
+
+/// [`redact_content`] für alle Zeichenketten und Objektschlüssel eines JSON-Werts.
+pub(crate) fn redact_json(value: serde_json::Value, key: &str) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::String(s) => Value::String(redact_content(&s, key)),
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(|v| redact_json(v, key)).collect())
+        }
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| (redact_content(&k, key), redact_json(v, key)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 /// Prozentkodierung aller Bytes außer `A-Z a-z 0-9 - . _ ~` (RFC 3986, „unreserved“).
 pub(crate) fn percent_encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -266,6 +300,8 @@ pub struct AiKeyStore {
     store: Arc<dyn SecretStoreMut>,
     env: EnvLookup,
     session: Mutex<BTreeMap<AiKeyProvider, ApiKeySecret>>,
+    /// Sitzungsschlüssel eigener Endpunkte (Kennung → Eintrag).
+    custom_session: Mutex<BTreeMap<String, custom::StoredCustomKey>>,
 }
 
 impl std::fmt::Debug for AiKeyStore {
@@ -290,6 +326,7 @@ impl AiKeyStore {
             store,
             env,
             session: Mutex::new(BTreeMap::new()),
+            custom_session: Mutex::new(BTreeMap::new()),
         }
     }
 

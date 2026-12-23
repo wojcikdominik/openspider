@@ -226,6 +226,33 @@ pub struct Output {
     /// Exporte auf ein Segment beschränken (OUT-011).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub segment: Option<String>,
+    /// Nach dem Abschluss an evnxt senden (CLOUD-015); fehlt = nicht senden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evnxt: Option<EvnxtSend>,
+}
+
+/// „An die Cloud senden“ einer Aufgabe (CLOUD-015). Der Schlüssel steht nie hier.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct EvnxtSend {
+    /// ID oder Domain der Website.
+    pub website: String,
+    /// Entspricht `--accept-publish-warning`: auch bei Anmeldung, privater Adresse, Cookie-Fund oder
+    /// dem Wert eines eigenen Request-Headers im Quelltext senden.
+    #[serde(default)]
+    pub accept_publish_warning: bool,
+    /// Einwilligung für Rechner ohne App (entspricht `--evnxt-consent`); sonst gilt die in der App erteilte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent: Option<EvnxtConsent>,
+}
+
+/// Einwilligung einer Aufgabe. Wie in der App gilt sie je Konto und Version der Inhaltsliste (CLOUD-017): Ein anderes Konto
+/// oder eine erweiterte Liste braucht eine neue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvnxtConsent {
+    /// Konto-ID in evnxt.
+    pub account_id: String,
+    /// Version der Inhaltsliste (`os_integrations::evnxt::consent::CONTENT_VERSION`).
+    pub content_version: u32,
 }
 
 /// Looker-Studio-Zeitreihe (OUT-210).

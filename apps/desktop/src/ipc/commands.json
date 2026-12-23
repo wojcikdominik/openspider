@@ -139,7 +139,7 @@
   },
   {
     "name": "crawl.start",
-    "args": "StartRequest",
+    "args": "CrawlStartArgs",
     "ret": "CrawlRef",
     "longRunning": false
   },
@@ -1410,6 +1410,24 @@
     "longRunning": false
   },
   {
+    "name": "ai.semanticStatus",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticSelect",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticSearch",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
     "name": "ai.questionsSave",
     "args": "JsonValue",
     "ret": "JsonValue",
@@ -1455,6 +1473,132 @@
     "name": "ai.questionsDiff",
     "args": "JsonValue",
     "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.promptsCheck",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.promptsRun",
+    "args": "AiRunArgs",
+    "ret": "JsonValue",
+    "longRunning": true
+  },
+  {
+    "name": "evnxt.status",
+    "args": "void",
+    "ret": "EvnxtStatus",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.connect",
+    "args": "EvnxtConnectArgs",
+    "ret": "EvnxtStatus",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.disconnect",
+    "args": "void",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.refresh",
+    "args": "void",
+    "ret": "EvnxtStatus",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.openService",
+    "args": "void",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.consentStatus",
+    "args": "void",
+    "ret": "EvnxtConsentStatus",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.consentGrant",
+    "args": "EvnxtConsentArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.consentWithdraw",
+    "args": "void",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.prepare",
+    "args": "EvnxtCrawlArgs",
+    "ret": "EvnxtSendPreview",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.send",
+    "args": "EvnxtSendArgs",
+    "ret": "EvnxtSendDto",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.resume",
+    "args": "EvnxtResumeArgs",
+    "ret": "EvnxtSendDto",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.cancel",
+    "args": "EvnxtCrawlArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.retryNow",
+    "args": "EvnxtCrawlArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.answer",
+    "args": "EvnxtAnswerArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.discard",
+    "args": "EvnxtDiscardArgs",
+    "ret": "EvnxtDiscardResult",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.sends",
+    "args": "void",
+    "ret": "EvnxtSendDto[]",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.uploads",
+    "args": "void",
+    "ret": "EvnxtUploadDto[]",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.openReport",
+    "args": "EvnxtReportArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.cloudCrawlPreview",
+    "args": "EvnxtCloudCrawlArgs",
+    "ret": "EvnxtCloudCrawlPreview",
     "longRunning": false
   }
 ]

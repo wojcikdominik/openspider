@@ -81,10 +81,16 @@ pub fn run_env(app: &App, cfg: &CrawlConfig) -> Result<RunEnv, String> {
     let lists = super::ai_settings::ModelLists::build(
         &pricing,
         &super::ai_settings::live_models(app).all(),
-    );
+    )
+    .with_custom(&settings);
     let keys = os_ai::run::env::PROVIDERS
         .iter()
-        .map(|p| (p.to_string(), providers.has_key(p)))
+        .map(|p| p.to_string())
+        .chain(settings.custom_endpoints.iter().map(|e| e.provider_id()))
+        .map(|p| {
+            let has = providers.has_key(&p);
+            (p, has)
+        })
         .collect();
     let consent = super::ai_consent::consent_gate(app).map_err(|e| e.message_key.clone())?;
     let base = RunEnv::from_settings(
@@ -98,10 +104,14 @@ pub fn run_env(app: &App, cfg: &CrawlConfig) -> Result<RunEnv, String> {
     Ok(RunEnv {
         provider_states: lists.provider_states(&keys),
         providers,
-        prices: super::ai_accounts::price_lookup(app).map_err(|e| e.message_key)?,
+        prices: os_ai::run::env::with_custom_prices(
+            super::ai_accounts::price_lookup(app).map_err(|e| e.message_key)?,
+            &settings,
+        ),
         defaults: TaskDefaults::bundled().map_err(|e| e.to_string())?,
         ..base
-    })
+    }
+    .with_policy())
 }
 
 /// KI-Warteschlange der App für `EngineDeps::ai_queue`; `None` mit Schalter „KI (Vorschau)“ aus (Verhalten von 1.0).
@@ -126,6 +136,8 @@ pub fn ensure_registered(app: &App) {
     let once = app.ext::<Registered>();
     once.0.get_or_init(|| {
         super::ai_cost::register_estimator(app, Arc::new(estimate));
+        super::ai_semantic::register_sources(app);
+        super::ai_prompts::register_sources(app);
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
         // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
         // Pfade `segments.<s>.groups.<g>.conditions.<c>`). Der Leser läuft im Laufrahmen auf dessen Datei (Lint 2.3:
@@ -287,7 +299,7 @@ pub fn config_for_run(cfg: &CrawlConfig, model: Option<&AiRunModel>) -> CrawlCon
 
 /// Läuft der eigene Crawl der Sitzung (Engine-Handle gesetzt bzw. gespeicherter Zustand `Running`)? Eine Crawl-Pause
 /// zählt nicht (08 AI-020, Nachtrag 28.11.2026, Ergänzung (a)).
-fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
+pub(crate) fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
     let engine_running = s
         .engine
         .as_ref()
@@ -362,7 +374,10 @@ pub(crate) async fn guard_ai_action(
 }
 
 /// Vorprüfung ohne Schreibzugriff: unterbrochen → Meldung, fremd geführt → `busy` (die Datei bleibt byte-gleich).
-async fn precheck(app: &App, s: &crate::runtime::sessions::SessionInfo) -> Result<(), CmdError> {
+pub(crate) async fn precheck(
+    app: &App,
+    s: &crate::runtime::sessions::SessionInfo,
+) -> Result<(), CmdError> {
     let clock = app.config().clock.clone();
     let checked = app
         .read_pool()

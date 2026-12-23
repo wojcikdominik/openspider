@@ -12,7 +12,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod ai;
+mod ai_custom;
 pub use ai::*;
+mod embeddings;
+pub use ai_custom::*;
+pub use embeddings::*;
 mod io;
 mod migrate;
 mod prepared;

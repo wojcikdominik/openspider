@@ -223,6 +223,69 @@ pub(super) fn exact(
     Ok(total.iter().map(Similar::from).collect())
 }
 
+/// Bringt Partner in die Reihenfolge der Detailansicht: Wert absteigend, bei Gleichstand Adresse aufsteigend. Gleichstand heißt
+/// höchstens [`SCORE_TOLERANCE`] unter dem höchsten Wert, der noch nicht einsortiert ist; der erste Eintrag ist deshalb immer der
+/// Gewinner aus [`Best`].
+fn order(rows: &mut [(usize, f64)]) {
+    rows.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut start = 0;
+    while let Some((_, lead)) = rows.get(start).copied() {
+        let tied = rows[start..].partition_point(|(_, score)| *score >= lead - SCORE_TOLERANCE);
+        rows[start..start + tied].sort_unstable_by_key(|(position, _)| *position);
+        start += tied;
+    }
+}
+
+/// Partner je **Seite** für `source`, wenn die Vergleichsmenge Adressen enthält, die sich nur im Fragment unterscheiden (INTEG-181,
+/// Nachtrag 22.12.2026, Punkt 1): Sie sind zusammen ein Partner unter ihrer kleinsten Adresse; es gilt der höchste ihrer Werte.
+/// `pages` ist Arbeitsspeicher des Aufrufers.
+fn page_partners(
+    corpus: &Corpus,
+    source: usize,
+    pages: &mut Vec<Option<(usize, f64)>>,
+) -> Vec<(usize, f64)> {
+    pages.clear();
+    pages.resize(corpus.len(), None);
+    for target in 0..corpus.len() {
+        if corpus.allows(source, target) {
+            let score = corpus.cosine(source, target);
+            let entry = pages[corpus.page(target)].get_or_insert((target, score));
+            entry.1 = entry.1.max(score);
+        }
+    }
+    pages.iter().flatten().copied().collect()
+}
+
+/// Wie [`exact`] für Vergleichsmengen mit Fragment-Varianten. Der Weg ist langsamer, weil er je Quelle rechnet; solche Mengen gibt
+/// es nur in Dateien, deren Adressen Fragmente tragen, obwohl sie nicht unterschieden werden sollen.
+pub(super) fn exact_by_page(
+    corpus: &Corpus,
+    threshold: Threshold,
+    threads: usize,
+    cancel: &CancelToken,
+    progress: (f32, f32),
+) -> Result<Vec<Similar>, SemanticError> {
+    let states = parallel(
+        corpus.len(),
+        threads,
+        cancel,
+        progress,
+        || (Vec::new(), Vec::new()),
+        |source, (pages, out): &mut (Vec<_>, Vec<(usize, Similar)>)| {
+            let mut found = Found::default();
+            for (target, score) in page_partners(corpus, source, pages) {
+                #[allow(clippy::cast_possible_truncation)]
+                found.best.insert(score, target as u32);
+                found.similar += u32::from(threshold.reached(score));
+            }
+            out.push((source, Similar::from(&found)));
+        },
+    )?;
+    let mut rows: Vec<_> = states.into_iter().flat_map(|(_, out)| out).collect();
+    rows.sort_unstable_by_key(|(source, _)| *source);
+    Ok(rows.into_iter().map(|(_, similar)| similar).collect())
+}
+
 /// Alle Partner von `source` ab der Schwelle, absteigend nach Wert, bei Gleichstand nach Adresse (INTEG-183). Betrachtet dieselben
 /// Kandidaten wie die Zählung; die Zeilenzahl entspricht deshalb immer `No. Semantically Similar`.
 pub(super) fn partners(
@@ -231,6 +294,12 @@ pub(super) fn partners(
     threshold: Threshold,
     source: usize,
 ) -> Vec<(usize, f64)> {
+    if corpus.has_page_variants() {
+        let mut rows = page_partners(corpus, source, &mut Vec::new());
+        rows.retain(|(_, score)| threshold.reached(*score));
+        order(&mut rows);
+        return rows;
+    }
     let mut hits = Vec::new();
     match index {
         Some(index) => {
@@ -254,7 +323,7 @@ pub(super) fn partners(
         .into_iter()
         .map(|p| (p, corpus.cosine(source, p)))
         .collect();
-    rows.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    order(&mut rows);
     rows
 }
 
@@ -296,6 +365,41 @@ mod tests {
             }
             right.merge(&left);
             assert_eq!(right.winner(), Some((1, 0.9 + step)), "{order:?}");
+        }
+    }
+
+    // spec: INTEG-181, INTEG-183
+    // Nachtrag 22.12.2026, Punkte 2 und 4: Die Liste ist eine Funktion der Menge, auch wenn Fast-Gleichstände eine Kette bilden, und
+    // beginnt immer mit dem genannten nächsten Partner.
+    #[test]
+    fn partner_order_is_unique_where_near_ties_chain() {
+        let step = SCORE_TOLERANCE * 0.75;
+        // Je zwei Nachbarn sind gleichauf, Position 0 und 4 aber nicht. Position 9 liegt klar darunter.
+        let entries = [
+            (0, 0.9),
+            (4, 0.9 + 2.0 * step),
+            (2, 0.9 + step),
+            (7, 0.9 + 2.0 * step),
+            (9, 0.8),
+        ];
+        let expected = [2, 4, 7, 0, 9];
+        for turn in 0..entries.len() {
+            for reverse in [false, true] {
+                let mut rows = entries.to_vec();
+                rows.rotate_left(turn);
+                if reverse {
+                    rows.reverse();
+                }
+                order(&mut rows);
+                let positions: Vec<usize> = rows.iter().map(|r| r.0).collect();
+                assert_eq!(positions, expected);
+                let mut best = Best::default();
+                for (position, score) in entries {
+                    #[allow(clippy::cast_possible_truncation)]
+                    best.insert(score, position as u32);
+                }
+                assert_eq!(best.winner().map(|w| w.0), Some(positions[0]));
+            }
         }
     }
 }

@@ -25,10 +25,12 @@ pub(crate) const PCT_OF_TOTAL: &str =
      (SELECT COUNT(*) FROM urls h WHERE h.is_internal = 1 AND h.content_class = 'HTML' AND \
      h.status_code BETWEEN 200 AND 299) END";
 
-/// `Status`. URLs ohne Abruf haben keinen; zwei Gründe stehen trotzdem in der Liste und nennen sich: „Externe Links crawlen“
-/// ist aus („Not Checked“, A-11) oder das Budget der externen Prüfungen war erschöpft (CRAWL-156, Klärung 13 zu S4/S5).
+/// `Status`. URLs ohne Abruf haben keinen; drei Gründe stehen trotzdem in der Liste und nennen sich: „Externe Links crawlen“
+/// ist aus („Not Checked“, A-11) oder das Budget der externen Prüfungen war erschöpft (CRAWL-156) oder die
+/// Grenze eines Ressourcentyps (CRAWL-157, Klärung 13 zu S4/S5).
 pub(crate) const STATUS: &str = "COALESCE(u.status, CASE u.not_crawled_reason \
-     WHEN 'external_not_checked' THEN 'Not Checked' WHEN 'external_budget' THEN 'Not Checked (Budget)' END)";
+     WHEN 'external_not_checked' THEN 'Not Checked' WHEN 'external_budget' THEN 'Not Checked (Budget)' \
+     WHEN 'resource_limit' THEN 'Not Crawled (Resource Limit)' END)";
 
 /// `Redirect Type` in der Bezeichnung der Tabs (ONPAGE-018, K-03).
 pub(crate) const REDIRECT_TYPE: &str = "CASE u.redirect_type WHEN 'http' THEN 'HTTP Redirect' \
@@ -37,11 +39,22 @@ pub(crate) const REDIRECT_TYPE: &str = "CASE u.redirect_type WHEN 'http' THEN 'H
      ELSE NULL END";
 
 /// `Size (bytes)` (ONPAGE-012, A-6): HTML und Bilder = Länge des dekomprimierten Bodys; alle anderen
-/// Ressourcen = Wert des `Content-Length`-Headers, ohne Header 0 (z. B. chunked PDF).
+/// Ressourcen = Wert des `Content-Length`-Headers, ohne Header 0 (z. B. chunked PDF). Quelle ist der gespeicherte Header,
+/// sonst der Zusatzfakt `http.content_length`, den der Crawl auch ohne „HTTP-Header“ schreibt. Dateien älterer Versionen
+/// haben beides oft nicht: Sind zur URL Antwort-Header gespeichert, fehlte dieser (0); sonst gelten die übertragenen Bytes,
+/// bei abgeschnittener Antwort die gespeicherte Größe; ohne jede Angabe bleibt die Zelle leer – außer der Crawl hat Header
+/// gespeichert und die Datei ist eine bereinigte Kopie (dann 0). Derselbe Ausdruck steht in der Sicht `q_urls`.
 const SIZE: &str =
     "CASE WHEN u.size_bytes IS NULL OR u.content_class IN ('HTML', 'Images') THEN u.size_bytes \
      ELSE COALESCE((SELECT CAST(h.value AS INTEGER) FROM http_headers h WHERE h.url_id = u.id AND \
-     h.direction = 'response' AND lower(h.name) = 'content-length' LIMIT 1), 0) END";
+     h.direction = 'response' AND lower(h.name) = 'content-length' LIMIT 1), \
+     (SELECT e.v_int FROM url_ext_data e WHERE e.url_id = u.id AND \
+     e.key_id = (SELECT id FROM ext_keys WHERE key = 'http.content_length')), \
+     (SELECT 0 FROM http_headers h WHERE h.url_id = u.id AND h.direction = 'response' LIMIT 1), \
+     (SELECT u.size_bytes FROM url_ext_data e WHERE e.url_id = u.id AND e.v_int = 1 AND \
+     e.key_id = (SELECT id FROM ext_keys WHERE key = 'crawl.truncated')), \
+     u.transferred_bytes, \
+     (SELECT 0 FROM crawl_meta WHERE key = 'response_headers_stored' AND value = '1')) END";
 
 /// `HTTP Version` ohne Präfix: `1.1`, `2` (ONPAGE-018); gespeichert ist die Form `HTTP/1.1`.
 const HTTP_VERSION: &str = "CASE WHEN u.http_version LIKE 'HTTP/%' THEN substr(u.http_version, 6) \

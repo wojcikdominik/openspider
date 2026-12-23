@@ -142,3 +142,18 @@ async fn only_the_desktop_start_announces_or_stores() {
     let app = App::new(config).unwrap();
     assert_eq!(info(&app).await["whatsNew"], json!({"previous": null}));
 }
+
+// spec: OUT-257 (Nachtrag 22.12.2026)
+#[tokio::test]
+async fn after_a_fallback_to_an_older_version_the_next_update_announces_again() {
+    let dir = profile("same");
+    let older = start(dir.path(), "1.0.0-beta.3");
+    assert!(info(&older).await.get("whatsNew").is_none());
+    drop(older);
+    assert_eq!(stored(dir.path()).as_deref(), Some("1.0.0-beta.3"));
+    let again = start(dir.path(), "1.0.0-beta.4");
+    assert_eq!(
+        info(&again).await["whatsNew"],
+        json!({"previous": "1.0.0-beta.3"})
+    );
+}

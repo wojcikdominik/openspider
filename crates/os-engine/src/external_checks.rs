@@ -9,8 +9,8 @@
 //! ab – nach derselben Regel wie `Core::discover` – und nennt sie als [`OwnHostChecks::backfill`], damit der fortgesetzte
 //! Lauf die Flaggen nachträgt.
 
-use os_model::ext::FLAG_EXTERNAL_CHECK;
-use os_model::{CrawlConfig, CrawlMode, LinkType, UrlId, WriteBatch};
+use os_model::ext::{EXTERNAL_CHECK_RESOURCE, FLAG_EXTERNAL_CHECK};
+use os_model::{CrawlConfig, CrawlMode, LinkType, ResourceKind, UrlId, WriteBatch};
 use os_store::{CrawlFile, StoreError};
 
 use crate::error::EngineError;
@@ -23,11 +23,12 @@ pub(crate) fn start_folder(start: &str) -> Option<String> {
     Some(path.rfind('/').map_or("/", |i| &path[..=i]).to_string())
 }
 
-/// Merkt die URL als externe Prüfung auf dem eigenen Host vor.
-pub(crate) fn mark(batch: &mut WriteBatch, id: UrlId) {
+/// Merkt die URL als externe Prüfung auf dem eigenen Host vor; `resource`: Sie ist das Ziel einer weitergeleiteten Ressource.
+pub(crate) fn mark(batch: &mut WriteBatch, id: UrlId, resource: bool) {
+    let value = resource.then(|| EXTERNAL_CHECK_RESOURCE.to_string());
     batch
         .url_flags
-        .push((id, FLAG_EXTERNAL_CHECK.to_string(), None));
+        .push((id, FLAG_EXTERNAL_CHECK.to_string(), value));
 }
 
 /// Die externen Prüfungen auf dem eigenen Host, die in einer Crawl-Datei stehen (wartend oder abgerufen).
@@ -105,15 +106,15 @@ fn query(
             Some(link) => link
                 .and_then(|l| l.parse::<LinkType>().ok())
                 .is_some_and(|l| {
-                    l.is_resource()
-                        || l == LinkType::Other
+                    // Rahmen sind Seiten (CRAWL-156, Nachtrag Punkt 4).
+                    ResourceKind::of_link(l).is_some()
                         || (cfg.advanced.always_follow_canonicals
                             && matches!(l, LinkType::Canonical | LinkType::HttpCanonical))
                 }),
             // Vor Schema 4 gibt es keine Fundwege: Ressourcen nach den Linktypen wie beim Laden der Warteschlange.
             None => {
                 if resources.is_none() {
-                    resources = Some(crate::queue_disk::resource_targets(file)?);
+                    resources = Some(crate::queue_disk::resource_targets(file, false)?);
                 }
                 resources.as_ref().is_some_and(|r| r.get(id))
             }

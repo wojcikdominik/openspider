@@ -4,6 +4,7 @@ import type { ConfigPage } from "../../config/frame/types";
 import type { SettingsSection } from "../../settings/frame/types";
 import type { AiArea } from "../areas";
 import { QuestionsSection } from "../questions";
+import { EmbeddingsSettings } from "../semantic/EmbeddingsSettings";
 import { AiSettingsSection } from "./AiSettingsSection";
 import { AI_019_ENABLED } from "./api";
 import { BudgetSetting, PolicySetting } from "./PolicyBudget";
@@ -30,6 +31,8 @@ function AiConfig() {
       <BudgetSetting />
       <StoreInputsSetting />
       <SuggestionOptions />
+      {/* M4-E01 (additiv, E3): Embeddings (04 INTEG-180 bis INTEG-184). */}
+      <EmbeddingsSettings />
       {/* M4-D06 (additiv, E3): Fragenbibliothek und Fragen-Editor (08 AI-030, AI-031). */}
       <QuestionsSection />
     </section>

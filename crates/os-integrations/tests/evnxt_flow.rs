@@ -373,6 +373,65 @@ async fn site_cookies_in_the_source_are_asked_about() {
     }
 }
 
+// Eine Bestätigung zu Cookies gilt nicht für eigene Header und umgekehrt; gefragt wird nur, was noch fehlt.
+// spec: CLOUD-011
+#[tokio::test]
+async fn harmless_own_headers_have_their_own_confirmation() {
+    let s = Setup::new().await;
+    let value = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    let crawl = Crawl::with_config(s.dir.path(), 1, "https://example.org/", |c| {
+        c.http.headers = vec![os_model::HeaderEntry {
+            name: "X-Env".into(),
+            value: "staging1".into(),
+            host: None,
+        }];
+    });
+    crawl.set_html(&format!("<p>staging1 {value}</p>"));
+    crawl.edit(&format!(
+        "INSERT INTO cookies (url_id, position, origin, name, value, secure, http_only, raw)
+         VALUES (1, 0, 'https://example.org', 'sid', '{value}', 0, 0, 'sid={value}')"
+    ));
+    let send = |confirmed: &[Confirmation], control: Control, ask: bool| {
+        let mut order = order(&crawl);
+        order.confirmed = confirmed.iter().copied().collect();
+        order.ask_about_cookies = ask;
+        let connection = s.connect(mock::KEY_GOOD);
+        let evnxt = &s.evnxt;
+        async move { evnxt.send(&connection, order, &control).await }
+    };
+    use Confirmation::{OwnHeaders, SiteCookies};
+    for (given, open) in [
+        (&[][..], &[SiteCookies, OwnHeaders][..]),
+        (&[SiteCookies][..], &[OwnHeaders][..]),
+        (&[OwnHeaders][..], &[SiteCookies][..]),
+    ] {
+        // Ohne Bedienung gilt die fehlende Bestätigung als Nein.
+        let e = send(given, Control::default(), false).await.unwrap_err();
+        assert!(
+            matches!(&e, SendError::ConfirmationMissing(m) if m[..] == *open),
+            "{given:?}: {e:?}"
+        );
+        let asked = Arc::new(Mutex::new(0));
+        let seen = asked.clone();
+        let control = watching(move |control, status| {
+            if !status.question.is_empty() {
+                let shown = format!("{status:?}");
+                assert!(!shown.contains("staging1") && !shown.contains("a1b2c3d4"));
+                *seen.lock().unwrap() = status.question.len();
+                control.answer(false);
+            }
+        });
+        send(given, control, true).await.unwrap_err();
+        assert_eq!(*asked.lock().unwrap(), open.len(), "{given:?}");
+    }
+    assert_eq!(s.writes(), 0);
+    assert_eq!(s.temp_files(), [""; 0]);
+    send(&[SiteCookies, OwnHeaders], Control::default(), false)
+        .await
+        .unwrap();
+    assert_eq!(s.mock.uploads().len(), 1);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // CLOUD-012: Fehlertabelle
 
@@ -406,6 +465,44 @@ async fn too_little_space_builds_nothing_and_a_full_disk_leaves_nothing() {
     assert_eq!(s.temp_files(), [""; 0]);
     assert_eq!(crawl.bytes(), before);
     assert_eq!(s.writes(), 0);
+}
+
+// Eine neue Version der Bereinigungsregeln ändert die Inhaltskennung jedes Crawls: Die neue Fassung wird übertragen und ersetzt
+// die alte, zählt aber nicht erneut.
+// spec: CLOUD-014
+#[tokio::test]
+async fn new_cleaning_rules_replace_the_upload_without_counting_again() {
+    let old_rules = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let old = old_rules.clone();
+    let s = Setup::with(move |mut env| {
+        env.build = Arc::new(move |request: &os_store::share::CopyRequest<'_>| {
+            let mut copy = os_store::share::build_copy(request)?;
+            if old.load(Ordering::SeqCst) {
+                // Dieselbe Kopie, wie sie eine frühere Regelversion gekennzeichnet hätte.
+                copy.content_sha256 = "3".repeat(64);
+            }
+            Ok(copy)
+        });
+        env
+    })
+    .await;
+    let crawl = s.crawl(1);
+    let first = s.send(&crawl).await.unwrap();
+    assert!(matches!(first, SendOutcome::Sent(_)));
+    let used = s.used();
+    s.ready(&upload_id(&first));
+
+    old_rules.store(false, Ordering::SeqCst);
+    let second = s.send(&crawl).await.unwrap();
+    assert!(matches!(second, SendOutcome::Sent(_)), "{second:?}");
+    assert_ne!(upload_id(&first), upload_id(&second));
+    assert_eq!(s.used(), used, "derselbe Crawl zählt nie doppelt");
+
+    // Mit unveränderten Regeln fließt danach nichts mehr.
+    let sent = s.parts_sent().len();
+    let third = s.send(&crawl).await.unwrap();
+    assert!(!matches!(third, SendOutcome::Sent(_)), "{third:?}");
+    assert_eq!((s.parts_sent().len(), s.used()), (sent, used));
 }
 
 // spec: CLOUD-012
@@ -1031,6 +1128,47 @@ async fn two_crawls_of_one_account_run_one_after_the_other() {
     runs.dedup();
     assert_eq!(runs.len(), 2, "verschränkt: {order:?}");
     assert_eq!(s.used(), 5);
+}
+
+// spec: CLOUD-015
+#[tokio::test]
+async fn waiting_for_a_busy_account_ends_after_the_given_time() {
+    let s = Setup::new().await;
+    let (one, two) = (s.crawl(1), s.crawl(2));
+    let (other, connection) = (s.restarted(), s.connect(mock::KEY_GOOD));
+    // Die erste Übertragung kommt während des Tests nicht voran und hält das Konto.
+    s.mock.set_scenario(Scenario::SlowPart);
+    s.mock.set_slow_part(1, secs(3600));
+    let first = Control::default();
+    let mut limited = order(&two);
+    limited.max_halt = Some(secs(600));
+    let waiting = async {
+        while s.mock.count(Endpoint::Part) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let before = s.clock.slept().len();
+        let result = other
+            .send(&connection, limited.clone(), &Control::default())
+            .await;
+        let slept = s.clock.slept()[before..].to_vec();
+        first.cancel();
+        (result, slept)
+    };
+    let (ended, (result, slept)) =
+        tokio::join!(s.evnxt.send(&connection, order(&one), &first), waiting);
+    assert!(matches!(ended, Err(SendError::Cancelled)), "{ended:?}");
+    let e = result.unwrap_err();
+    assert!(matches!(e, SendError::AccountBusy), "{e}");
+    assert_eq!(e.code(), "account_busy");
+    assert_eq!(slept.iter().sum::<Duration>(), secs(600));
+    assert!(s.entries(&two).is_empty() && s.temp_files().is_empty());
+    assert_eq!(s.mock.count(Endpoint::Announce), 1);
+
+    s.mock.set_scenario(Scenario::Ok);
+    other
+        .send(&connection, limited, &Control::default())
+        .await
+        .unwrap();
 }
 
 // spec: CLOUD-012

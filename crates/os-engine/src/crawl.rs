@@ -190,8 +190,20 @@ impl CrawlHandle {
 
 /// Baut das robots.txt-Gate ausschließlich über `RobotsGateConfig::from_crawl_config` (M1-N04: ohne Uhr,
 /// Token aus `user_agents::resolve`, nie die Preset-Kennung; kein Struct-Literal).
-fn build_gate(cfg: &CrawlConfig) -> RobotsGate {
-    RobotsGate::new(RobotsGateConfig::from_crawl_config(cfg))
+/// robots-Gate des Laufs; Musterdeckel, Fallenwächter und Ressourcengrenzen fragen es bei der Aufnahme nach schon bekannten
+/// Regeln. Ein fortgesetzter Crawl kennt die gespeicherten Dateien sofort.
+fn build_gate(cfg: &CrawlConfig, core: &mut Core) -> Arc<RobotsGate> {
+    let mut gate = RobotsGate::new(RobotsGateConfig::from_crawl_config(cfg));
+    let files = std::mem::take(&mut core.known_robots);
+    if core.pattern_guard.is_some() || core.resource_limits.active() {
+        gate.remember(files);
+    }
+    let gate = Arc::new(gate);
+    if let Some(guard) = &mut core.pattern_guard {
+        guard.set_robots(Arc::clone(&gate));
+    }
+    core.resource_limits.set_robots(&gate);
+    gate
 }
 
 /// Parse-Konfiguration: Pixelbreiten an, Token wie das robots-Gate.
@@ -680,7 +692,7 @@ async fn start_serp<F: Fetch>(
     }))
 }
 
-fn writer_error(e: Option<os_store::StoreError>) -> EngineError {
+pub(crate) fn writer_error(e: Option<os_store::StoreError>) -> EngineError {
     match e {
         Some(e) => EngineError::Store(e),
         None => EngineError::Join("Writer-Thread ist beendet".to_string()),
@@ -727,6 +739,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
     crate::memory::set_system_probe(crate::render_glue::process_memory_sample);
     init.core.limits = init.cfg.limits.clone();
     init.core.external_budget.configure(&init.cfg.limits);
+    init.core.resource_limits.configure(&init.cfg.limits);
     init.core.always_follow_redirects = init.cfg.advanced.always_follow_redirects;
     init.core.always_follow_canonicals = init.cfg.advanced.always_follow_canonicals;
     init.core.render_fragments = init.cfg.rendering.mode == RenderingMode::JavaScript;
@@ -755,7 +768,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         sitemap_ingest_lock: Default::default(),
         add_rx: tokio::sync::Mutex::new(add_rx),
         fetcher: init.fetcher,
-        gate: build_gate(&init.cfg),
+        gate: build_gate(&init.cfg, &mut init.core),
         pcfg: parse_config(&init.cfg),
         clock: init.clock,
         scope: init.scope,
@@ -818,6 +831,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
     tracing::info!(%crawl_id, threads = cfg.speed.threads, "Crawl gestartet");
     // OUT-240 (K2-61): additional, secret-free configuration summary at initialization.
     tracing::info!(%crawl_id, mode = ?cfg.mode, start_url = %os_fetch::redact::url(&start_encoded), limits = ?cfg.limits, rendering = ?cfg.rendering.mode, "Crawl-Konfiguration Start");
+    crate::trap_guard::log_hints(&cfg);
     // RAM-Fenster der Warteschlange (K-78 b); beim Fortsetzen hat `resume::restore` es schon eingeschaltet
     if !core.frontier.spill_enabled() {
         core.frontier
@@ -1214,6 +1228,15 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     }
 
     let mut last = WriteBatch::default();
+    // CRAWL-153: Das Signal `level` entsteht bei jedem Ende durch die Engine, nicht bei Pause oder Fehler.
+    if state == CrawlState::Completed && crate::trap_guard::wants_level(&sh.cfg) {
+        let written = sh.writer.flush().await.is_ok();
+        let evidence =
+            || crate::trap_guard::level_evidence(file.clone(), Arc::clone(&sh.cfg), clock.clone());
+        if written {
+            last.trap_evidence = crate::heap(evidence).await;
+        }
+    }
     last.meta
         .push(("state".to_string(), state.as_str().to_string()));
     last.meta.push((

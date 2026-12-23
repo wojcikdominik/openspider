@@ -24,9 +24,16 @@ pub enum InputField {
     Image,
     Alt,
     ImageContext,
+    /// Page source of own prompts (04 INTEG-163); never an input of a question.
+    Html,
+    /// Values of a custom extractor in own prompts (04 INTEG-163); never an input of a question.
+    CustomExtraction,
 }
 
 impl InputField {
+    /// Fields that exist only in own prompts and their consent.
+    pub(crate) const PROMPT_ONLY: [InputField; 2] = [Self::Html, Self::CustomExtraction];
+    /// Input fields of questions (AI-032).
     pub const ALL: [InputField; 14] = [
         Self::Url,
         Self::Title,
@@ -61,11 +68,16 @@ impl InputField {
             Self::Image => "image",
             Self::Alt => "alt",
             Self::ImageContext => "image_context",
+            Self::Html => "html",
+            Self::CustomExtraction => "custom_extraction",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|f| f.id() == id)
+        Self::ALL
+            .into_iter()
+            .chain(Self::PROMPT_ONLY)
+            .find(|f| f.id() == id)
     }
 
     /// English label for the overview, the CSV export and the labelled text block.
@@ -85,6 +97,8 @@ impl InputField {
             Self::Image => "Image",
             Self::Alt => "Alt",
             Self::ImageContext => "Image Context",
+            Self::Html => "HTML",
+            Self::CustomExtraction => "Custom Extraction",
         }
     }
 
@@ -98,12 +112,17 @@ impl InputField {
                 | Self::MetaDescription
                 | Self::Title
                 | Self::H1
+                | Self::Html
+                | Self::CustomExtraction
         )
     }
 
     /// Fields that trigger the PII notice when redaction is off (AI-018).
     pub fn may_carry_contact_data(self) -> bool {
-        matches!(self, Self::PageText | Self::H2 | Self::ImageContext)
+        matches!(
+            self,
+            Self::PageText | Self::H2 | Self::ImageContext | Self::Html | Self::CustomExtraction
+        )
     }
 }
 

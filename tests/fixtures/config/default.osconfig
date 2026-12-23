@@ -55,9 +55,9 @@ include_external = false
 
 [embeddings]
 enabled = false
-similarity_enabled = false
+similarity_enabled = true
 similarity_threshold = 0.95
-low_relevance_enabled = false
+low_relevance_enabled = true
 low_relevance_threshold = 0.4
 only_indexable = true
 rules = []
@@ -176,7 +176,7 @@ signals = [
 ]
 evidence_pages = 3
 max_path_segments = 10
-param_sets = 10
+param_sets = 30
 param_extra_urls = 50
 content_min_pages = 20
 content_share = 80

@@ -3,18 +3,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::types::ValueRef;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use super::body::{self, MAX_BODY_BYTES};
 use super::clean::{
     foreign_content_sql, foreign_rows, meta_allowed, meta_cleared, table_names,
-    unlisted_header_sql, Origin, CLEARED_COLUMNS,
+    unlisted_header_sql, Origin, CLEARED_COLUMNS, REDACTED_COLUMNS, UNLISTED_FLAGS_SQL,
 };
 use super::needles::{Buffers, Builder, Needles, Tag};
-use super::{quoted, Ctx, Finding, FindingKind, Phase, ShareError, SHARED_TABLES};
+use super::userinfo;
+use super::{quoted, Ctx, Finding, FindingKind, KnownSecret, Phase, ShareError, SHARED_TABLES};
 
 /// Kürzere Werte kommen zufällig vor und werden nicht gesucht.
 const MIN_SECRET_CHARS: usize = 8;
+
+/// So viele Funde je Spalte werden nach einer verweisenden Seite gefragt; danach bleibt die Quelle leer.
+const MAX_SOURCE_TRIES: u64 = 50;
 
 /// Speichergrenze der Suchmuster. Passen die Cookie-Werte nicht hinein, läuft die Suche in mehreren Durchgängen.
 const MAX_PATTERN_BYTES: usize = 48 << 20;
@@ -35,7 +39,7 @@ const ADDRESS_COLUMNS: &[(&str, &[&str])] = &[
     ("robots_files", &["origin", "robots_url"]),
 ];
 
-/// Liefert die Cookie-Funde, die der Nutzer bestätigen muss; alles andere ist ein Fehler.
+/// Liefert die Funde, die der Nutzer bestätigen muss (Cookies der Website, harmlose eigene Header); alles andere ist ein Fehler.
 pub(super) fn prove(
     conn: &Connection,
     cookies: &Connection,
@@ -44,9 +48,21 @@ pub(super) fn prove(
 ) -> Result<Vec<Finding>, ShareError> {
     ctx.report(Phase::Verify, 0, None);
     structure(conn)?;
-    let mut findings = userinfo(conn, ctx)?;
+    let mut findings = addresses(conn, ctx)?;
+    let secrets: Vec<_> = ctx
+        .request
+        .secrets
+        .iter()
+        .chain(&origin.header_secrets)
+        .chain(&origin.plain_headers)
+        .collect();
+    drop_secret_sources(&mut findings, &secrets);
     findings.extend(known_values(conn, cookies, origin, ctx)?);
-    let refuses = |f: &Finding| f.kind != FindingKind::SiteCookie || origin.with_login;
+    let refuses = |f: &Finding| match f.kind {
+        FindingKind::SiteCookie => origin.with_login,
+        FindingKind::OwnHeader { .. } => false,
+        FindingKind::Userinfo { .. } | FindingKind::Secret { .. } => true,
+    };
     if findings.iter().any(refuses) {
         return Err(ShareError::Refused(findings));
     }
@@ -77,6 +93,11 @@ fn structure(conn: &Connection) -> Result<(), ShareError> {
         unlisted_header_sql()
     ))? {
         return fail("http_headers", "Header außerhalb der Liste");
+    }
+    if exists(&format!(
+        "SELECT 1 FROM url_flags WHERE {UNLISTED_FLAGS_SQL}"
+    ))? {
+        return fail("url_flags", "Kennzeichen außerhalb der Positivliste");
     }
     for (table, foreign) in foreign_rows() {
         if exists(&format!("SELECT 1 FROM {table} WHERE {foreign}"))? {
@@ -118,12 +139,12 @@ fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-fn userinfo(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError> {
+fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError> {
     let mut findings = Vec::new();
-    let mut add = |table: &str, column: &str, count: u64| {
+    let mut add = |table: &str, column: &str, count: u64, source: Option<String>| {
         if count > 0 {
             findings.push(Finding {
-                kind: FindingKind::Userinfo,
+                kind: FindingKind::Userinfo { source },
                 table: table.to_string(),
                 column: column.to_string(),
                 count,
@@ -133,19 +154,62 @@ fn userinfo(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError
     for (table, wanted) in ADDRESS_COLUMNS {
         let present = columns(conn, table)?;
         for column in wanted.iter().filter(|c| present.iter().any(|p| p == *c)) {
+            // Zeile der betroffenen Adresse oder der Seite, auf der sie steht.
+            let id = match *table {
+                "urls" => "id",
+                "links" => "source_id",
+                "canonicals" => "url_id",
+                _ => "NULL",
+            };
             let mut stmt = conn.prepare(&format!(
-                "SELECT {column} FROM {table} WHERE instr({column}, '@') > 0"
+                "SELECT {column}, {id} FROM {table} \
+                  WHERE instr({column}, '@') > 0 OR (instr({column}, '%') > 0 AND instr({column}, '40') > 0)"
             ))?;
             let mut rows = stmt.query([])?;
             let mut count = 0;
+            let mut source = None;
             while let Some(row) = rows.next()? {
                 ctx.check()?;
-                if let ValueRef::Text(t) = row.get_ref(0)? {
-                    count += u64::from(has_userinfo(&String::from_utf8_lossy(t)));
+                let ValueRef::Text(t) = row.get_ref(0)? else {
+                    continue;
+                };
+                if !names_credentials(&String::from_utf8_lossy(t)) {
+                    continue;
+                }
+                count += 1;
+                if count > MAX_SOURCE_TRIES || source.is_some() {
+                    continue;
+                }
+                if let Some(id) = row.get::<_, Option<i64>>(1)? {
+                    let is_target = *table == "urls" && *column != "redirect_url";
+                    source = referring_page(conn, id, is_target)?;
                 }
             }
-            add(table, column, count);
+            add(table, column, count, source);
         }
+    }
+    // Hier hat die Bereinigung ersetzt; es darf nichts mehr übrig sein.
+    let redacted = REDACTED_COLUMNS
+        .iter()
+        .map(|(table, column)| (*table, *column, "0"));
+    for (table, column, single) in [("http_headers", "value", "lower(name) = 'location'")]
+        .into_iter()
+        .chain(redacted)
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {column}, {single} FROM {table} \
+              WHERE instr({column}, '@') > 0 OR instr({column}, '%') > 0"
+        ))?;
+        let mut rows = stmt.query([])?;
+        let mut count = 0;
+        while let Some(row) = rows.next()? {
+            ctx.check()?;
+            if let ValueRef::Text(t) = row.get_ref(0)? {
+                let text = String::from_utf8_lossy(t);
+                count += u64::from(userinfo::redact(&text, row.get(1)?).is_some());
+            }
+        }
+        add(table, column, count, None);
     }
     let start: Option<String> = conn.query_row(
         "SELECT MAX(value) FROM crawl_meta WHERE key = 'start_url'",
@@ -155,7 +219,8 @@ fn userinfo(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError
     add(
         "crawl_meta",
         "start_url",
-        u64::from(start.is_some_and(|u| has_userinfo(&u))),
+        u64::from(start.is_some_and(|u| names_credentials(&u))),
+        None,
     );
     let osconfig: String = conn.query_row("SELECT osconfig FROM crawl_config", [], |r| r.get(0))?;
     // In der Konfiguration steht eine Adresse irgendwo im Text (Regeln, User-Agent).
@@ -163,8 +228,37 @@ fn userinfo(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError
         .match_indices("://")
         .filter(|(at, _)| authority_has_userinfo(&osconfig[at + 3..]))
         .count();
-    add("crawl_config", "osconfig", count as u64);
+    add("crawl_config", "osconfig", count as u64, None);
     Ok(findings)
+}
+
+/// Seite, die auf eine Adresse mit Zugangsdaten verweist, ohne Zugangsdaten in ihrer eigenen Adresse. `id` ist diese Seite oder,
+/// mit `is_target`, die Zeile der betroffenen Adresse; dann gilt eine Weiterleitung vor einem Link.
+fn referring_page(conn: &Connection, id: i64, is_target: bool) -> rusqlite::Result<Option<String>> {
+    let queries: &[&str] = if is_target {
+        &[
+            "SELECT s.address FROM urls s WHERE s.redirect_target_id = ?1 ORDER BY s.id LIMIT 1",
+            "SELECT s.address FROM links l JOIN urls s ON s.id = l.source_id WHERE l.target_id = ?1 LIMIT 1",
+        ]
+    } else {
+        &["SELECT address FROM urls WHERE id = ?1"]
+    };
+    for sql in queries {
+        let address: Option<String> = conn
+            .prepare_cached(sql)?
+            .query_row([id], |r| r.get(0))
+            .optional()?;
+        if let Some(address) = address {
+            return Ok(Some(userinfo::redact(&address, true).unwrap_or(address)));
+        }
+    }
+    Ok(None)
+}
+
+/// Ob eine Adresse Zugangsdaten nennt: vor ihrem eigenen Host oder in einer zweiten Adresse in Pfad oder Abfrage, auch
+/// prozentkodiert (dieselbe Erkennung wie bei Antwort-Headern und robots.txt).
+fn names_credentials(address: &str) -> bool {
+    has_userinfo(address) || userinfo::redact(address, true).is_some()
 }
 
 /// Ob eine Adresse, auch eine rohe aus dem Quelltext, vor dem Host Zugangsdaten nennt. `mailto:` und andere Schemata ohne `//`
@@ -209,20 +303,10 @@ fn authority_has_userinfo(rest: &str) -> bool {
         .is_some_and(|(user, _)| user.chars().any(|c| c != ':'))
 }
 
-fn known_values(
-    conn: &Connection,
-    cookies: &Connection,
-    origin: &Origin,
-    ctx: &Ctx<'_>,
-) -> Result<Vec<Finding>, ShareError> {
-    let secrets: Vec<_> = ctx
-        .request
-        .secrets
-        .iter()
-        .chain(&origin.header_secrets)
-        .collect();
+/// Suchmuster der Geheimnisse; die Kennung ist ihre Stelle in `secrets`, ab 1.
+fn secret_needles(secrets: &[&KnownSecret]) -> Builder {
     let mut builder = Builder::default();
-    for (tag, secret) in (COOKIE + 1..).zip(&secrets) {
+    for (tag, secret) in (COOKIE + 1..).zip(secrets) {
         if secret.value.chars().count() >= MIN_SECRET_CHARS && secret.value != REDACTED {
             builder.add_value(tag, &secret.value);
         }
@@ -234,6 +318,40 @@ fn known_values(
             }
         }
     }
+    builder
+}
+
+/// Entfernt Quelladressen, in denen selbst ein bekanntes Geheimnis steht, etwa ein Token in der Abfrage.
+fn drop_secret_sources(findings: &mut [Finding], secrets: &[&KnownSecret]) {
+    let needles = secret_needles(secrets).build();
+    for finding in findings {
+        if let FindingKind::Userinfo { source } = &mut finding.kind {
+            let mut hits = BTreeSet::new();
+            if let Some(address) = source {
+                needles.scan(address.as_bytes(), &mut Vec::new(), &mut hits);
+            }
+            if !hits.is_empty() {
+                *source = None;
+            }
+        }
+    }
+}
+
+fn known_values(
+    conn: &Connection,
+    cookies: &Connection,
+    origin: &Origin,
+    ctx: &Ctx<'_>,
+) -> Result<Vec<Finding>, ShareError> {
+    let mut secrets: Vec<_> = ctx
+        .request
+        .secrets
+        .iter()
+        .chain(&origin.header_secrets)
+        .collect();
+    let refusing = secrets.len();
+    secrets.extend(&origin.plain_headers);
+    let mut builder = secret_needles(&secrets);
 
     let mut counts: BTreeMap<(Tag, String, String), u64> = BTreeMap::new();
     let mut stmt = cookies.prepare("SELECT value FROM cookie_values")?;
@@ -263,9 +381,15 @@ fn known_values(
     for ((tag, table, column), count) in counts {
         let kind = match tag {
             COOKIE => FindingKind::SiteCookie,
-            _ => FindingKind::Secret {
-                label: secrets[tag as usize - 1].label.clone(),
-            },
+            _ => {
+                let index = tag as usize - 1;
+                let label = secrets[index].label.clone();
+                if index < refusing {
+                    FindingKind::Secret { label }
+                } else {
+                    FindingKind::OwnHeader { name: label }
+                }
+            }
         };
         let entry = merged.entry((kind, table, column)).or_default();
         *entry = (*entry).max(count);
@@ -347,6 +471,8 @@ mod tests {
     fn rows_of_foreign_hosts_fail_the_structure_check() {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::schema::migrate(&mut conn, 0, crate::schema::MIGRATIONS).unwrap();
+        // Wie die Kopie selbst (`VACUUM INTO`): Die Migrationen lassen eine freie Seite zurück.
+        conn.execute_batch("VACUUM").unwrap();
         let table = |conn: &Connection| match structure(conn) {
             Err(ShareError::Structure { table, .. }) => table,
             other => panic!("{other:?}"),

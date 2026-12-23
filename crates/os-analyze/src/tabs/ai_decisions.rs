@@ -724,6 +724,7 @@ pub fn default_export_columns(tab: &TabDef) -> Option<Vec<String>> {
 pub fn strip_ai_columns(tabs: &mut [TabDef]) {
     for tab in tabs {
         tab.columns.retain(|c| !is_ai_column(c));
+        super::content::strip_semantic(tab);
     }
 }
 

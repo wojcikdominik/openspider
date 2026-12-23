@@ -17,6 +17,8 @@ const api = {
   setDestination: fixture.setDestination,
   /** CRAWL-127: seeds the one recent list (UI state), as opening crawls would. */
   seedRecent: (paths: string[]) => updateRecent(() => paths.map(path => ({ path }))),
+  /** Moves the file of a crawl, e.g. to a Windows path; the management shows it after a refresh. */
+  setFile: (name: string, file: string) => fixture.setRows(fixture.rows().map(row => row.crawl.name === name ? { ...row, crawl: { ...row.crawl, file } } : row)),
   corrupt() { fixture.core.handlers.set("crawl.open", () => { throw new IpcError(localError("Store", "err-crawl-corrupt")); }); },
   complete(result: { path: string; integrityOk: boolean; usable: boolean; lostRows: number } | null = null) {
     const h = fixture.handle()!;

@@ -285,9 +285,10 @@ impl Default for EmbeddingsConfig {
         Self {
             enabled: false,
             source_prompt: None,
-            similarity_enabled: false,
+            // INTEG-180, Nachtrag 22.12.2026: Der Hauptschalter allein genügt für beide Teilfunktionen.
+            similarity_enabled: true,
             similarity_threshold: 0.95,
-            low_relevance_enabled: false,
+            low_relevance_enabled: true,
             low_relevance_threshold: 0.4,
             only_indexable: true,
             rules: Vec::new(),
@@ -316,7 +317,7 @@ pub struct EmbeddingPairRule {
 /// K4-106 – keine Platzhalter). **Die eine Stelle** für „Aufgabe in 1.1 angeboten“: Modellwahl und Teilbudgets der App
 /// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
-pub const TASKS_OFFERED_1_1: [&str; 3] = ["decision", "suggest-title", "suggest-meta"];
+pub const TASKS_OFFERED_1_1: [&str; 4] = ["decision", "suggest-title", "suggest-meta", "embedding"];
 
 /// Ist die Aufgabe (`decision`, `suggest-h1`, …) in Release 1.1 angeboten ([`TASKS_OFFERED_1_1`])?
 pub fn task_offered(task: &str) -> bool {
@@ -337,6 +338,9 @@ pub struct AiAppSettings {
     pub redaction_patterns: Vec<String>,
     pub system_prompt: String,
     pub provider_endpoints: BTreeMap<String, ProviderEndpoint>,
+    /// Eigene Endpunkte (04 INTEG-161), höchstens fünf. Ohne eigenen Endpunkt fehlt der Schlüssel in der Datei.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_endpoints: Vec<super::ai_custom::CustomEndpoint>,
 }
 impl Default for AiAppSettings {
     fn default() -> Self {
@@ -355,6 +359,7 @@ impl Default for AiAppSettings {
                     ..ProviderEndpoint::default()
                 },
             )]),
+            custom_endpoints: Vec::new(),
         }
     }
 }

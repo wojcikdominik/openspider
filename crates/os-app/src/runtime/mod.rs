@@ -128,6 +128,9 @@ pub struct AppConfig {
     /// `Some(false)` im Konstruktor für Tests und die Bridge (Testumgebung ohne KI, sofern ein Test nichts anderes
     /// verlangt), `None` in `from_env` (Standard der Einstellung: an). Siehe [`AppConfig::with_setting_ai_default`].
     pub ai_switch_if_unset: Option<bool>,
+    /// evnxt-Mock und Umgebung des Ablaufs (nur Tests, 12-evnxt.md); `None` = der echte Dienst.
+    #[doc(hidden)]
+    pub evnxt_test_service: Option<crate::evnxt::TestService>,
 }
 
 impl std::fmt::Debug for AppConfig {
@@ -161,6 +164,7 @@ impl AppConfig {
             read_connections: DEFAULT_READ_CONNECTIONS,
             check_updates_on_startup: false,
             ai_switch_if_unset: Some(false),
+            evnxt_test_service: None,
         }
     }
 
@@ -184,6 +188,7 @@ impl AppConfig {
             read_connections: DEFAULT_READ_CONNECTIONS,
             check_updates_on_startup: true,
             ai_switch_if_unset: None,
+            evnxt_test_service: None,
         }
     }
 
@@ -197,6 +202,13 @@ impl AppConfig {
     /// Ersetzt die Uhr.
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> AppConfig {
         self.clock = clock;
+        self
+    }
+
+    /// Leitet evnxt auf einen Mock um (Tests).
+    #[doc(hidden)]
+    pub fn with_evnxt_test_service(mut self, service: crate::evnxt::TestService) -> AppConfig {
+        self.evnxt_test_service = Some(service);
         self
     }
 
@@ -669,6 +681,9 @@ impl App {
                     }
                     if merged.mcp.is_none() {
                         merged.mcp = old.mcp.clone();
+                    }
+                    if merged.evnxt.is_none() {
+                        merged.evnxt = old.evnxt.clone();
                     }
                     for view in &old.views {
                         if !merged.views.iter().any(|v| v.view_id == view.view_id) {

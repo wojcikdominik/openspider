@@ -241,6 +241,7 @@ pub fn column_sources() -> Vec<(&'static str, Box<dyn ColumnSource>)> {
     add("Internal", dynamic_api::column_source());
     add("Internal", custom_extraction::internal_column_source());
     add("Internal", links::column_source());
+    add("Content", content::column_source());
     add("Structured Data", structured_data::column_source());
     add("Internal", internal_crawl::column_source());
     add("Internal", internal::rendering_column_source());
@@ -474,6 +475,20 @@ pub const M2_FILTERS: &[M2FilterRow] = &[
         "Grammar Errors",
         None,
         &["grammar.enabled"],
+        false,
+    ),
+    (
+        "Content",
+        "Semantically Similar",
+        Some(AnalysisStep::Embeddings),
+        &["embeddings.enabled", "embeddings.similarity_enabled"],
+        false,
+    ),
+    (
+        "Content",
+        "Low Relevance Content",
+        Some(AnalysisStep::Embeddings),
+        &["embeddings.enabled", "embeddings.low_relevance_enabled"],
         false,
     ),
     (
@@ -1259,6 +1274,7 @@ fn configure_sources(
         }
     }
     for tab in &mut tabs {
+        content::show_semantic(tab, cfg);
         tab.columns.extend(crate::segments::columns(cfg));
         apply_meta_defaults(&mut tab.columns);
     }

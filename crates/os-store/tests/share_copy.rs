@@ -86,9 +86,7 @@ const NOT_SHARED: &[&str] = &[
     "social_images",
     "social_tags",
     "spelling_findings",
-    "trap_evidence",
     "url_ext_data",
-    "url_flags",
     "url_segments",
     "view_cache",
 ];
@@ -134,6 +132,11 @@ const KEPT_COLUMNS: &[(&str, &str)] = &[
         "robots_files",
         "origin robots_url fetch_status status_code attempts body fetched_at",
     ),
+    (
+        "trap_evidence",
+        "id signal pattern admitted detail examples first_seen_at",
+    ),
+    ("url_flags", "url_id flag value"),
     ("page_html", "url_id encoding body compression body_bytes truncated"),
     ("http_headers", "url_id direction position name value"),
     ("crawl_config", "id osconfig updated_at"),
@@ -387,6 +390,7 @@ fn mark_every_table(conn: &Connection) -> BTreeMap<String, Vec<String>> {
                     ("page_html", "compression", _) => Value::Null,
                     ("page_html", "body_bytes", _) => Value::Integer(mark_len("body")),
                     // Sonst wäre es die robots.txt eines fremden Hosts.
+                    ("url_flags", "flag", _) => Value::Text("trap_evidence".into()),
                     ("robots_files", "origin", _) => Value::Text("mk-urls-origin-km".into()),
                     (_, _, "TEXT") => {
                         own.push(mark.clone());
@@ -881,8 +885,6 @@ fn compare_read_api(source: &Path, result: &Built) {
         let (a, b) = (all_rows(original.conn(), &view), all_rows(&copy, &view));
         match view.as_str() {
             "q_manifest" | "q_config" => {}
-            // Liest `trap_evidence`, nicht auf der Positivliste.
-            "q_trap_evidence" => assert!(b.is_empty(), "{view}"),
             "q_response_headers" => {
                 let kept: Vec<_> = a
                     .into_iter()
@@ -951,15 +953,62 @@ fn the_read_api_deviates_exactly_where_the_spec_says() {
         }
         file.set_meta("analysis_state", "completed").unwrap();
         assert!(file.manifest().unwrap().iter().all(|(_, v)| v.is_some()));
-        file.conn()
-            .execute(
-                "INSERT INTO trap_evidence (signal, pattern, admitted, detail, examples, first_seen_at) \
-                 VALUES ('cap', '/x', 1, '{}', '[]', '2026-10-13T07:35:00.000Z')",
-                [],
-            )
-            .unwrap();
+        add_trap_evidence(file.conn(), "https://site.test/x?p=1");
     }
-    compare_read_api(&path, &built(&path));
+    let result = built(&path);
+    compare_read_api(&path, &result);
+    assert_eq!(
+        strings(
+            &result.conn(),
+            "SELECT pattern || ' ' || admitted || ' ' || rejected || ' ' || examples FROM q_trap_evidence"
+        ),
+        ["site.test/x?p= 30 1 [\"https://site.test/x?p=1\"]"]
+    );
+}
+
+/// Ein Beleg des Musterdeckels mit einer abgewiesenen URL, dazu ein Kennzeichen, das nicht mitgeht.
+fn add_trap_evidence(conn: &Connection, example: &str) {
+    conn.execute(
+        "INSERT INTO trap_evidence (id, signal, pattern, admitted, detail, examples, first_seen_at) \
+         VALUES (5, 'cap', 'site.test/x?p=', 30, '{}', json_array(?1), '2026-10-13T07:35:00.000Z')",
+        [example],
+    )
+    .unwrap();
+    conn.execute_batch(
+        "INSERT INTO urls (id, url, address, origin, is_internal, state, not_crawled_reason, discovered_via, folder_depth, url_length)
+         VALUES (30, 'https://site.test/x?p=1', 'https://site.test/x?p=1', 'https://site.test', 1, 'discovered', 'pattern_cap',
+                 'link', 0, 23);
+         INSERT INTO url_flags VALUES (30, 'trap_evidence', '5'), (30, 'mk-fremdes-kennzeichen-km', 'mk-flag-km');",
+    )
+    .unwrap();
+}
+
+// spec: CLOUD-011
+// spec: CLOUD-014
+#[test]
+fn trap_evidence_travels_without_credentials_and_other_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    let without = build(&path, &[]).unwrap().content_sha256;
+    add_trap_evidence(
+        &Connection::open(&path).unwrap(),
+        "https://nutzer:kennwort%40site.test/x?p=1",
+    );
+    let result = built(&path);
+    assert_ne!(result.copy.content_sha256, without);
+    assert_eq!(
+        strings(&result.conn(), "SELECT examples FROM q_trap_evidence"),
+        ["[\"https://<entfernt>%40site.test/x?p=1\"]"]
+    );
+    let bytes = std::fs::read(&result.file).unwrap();
+    for part in [
+        "nutzer",
+        "kennwort",
+        "mk-fremdes-kennzeichen-km",
+        "mk-flag-km",
+    ] {
+        assert!(!contains(&bytes, part.as_bytes()), "{part}");
+    }
 }
 
 // spec: CLOUD-011
@@ -1159,6 +1208,179 @@ fn values_of_own_request_headers_are_searched_without_the_caller() {
     assert!(findings[0].to_string().contains("Authorization"));
 }
 
+// spec: CLOUD-011
+#[test]
+fn harmless_own_headers_need_confirmation_instead_of_refusing() {
+    let dir = tempfile::tempdir().unwrap();
+    let header = |name: &str, value: &str| HeaderEntry {
+        name: name.into(),
+        value: value.into(),
+        host: None,
+    };
+    let html: &[u8] = b"<body class='staging1'>env=staging1</body>";
+    // Auch mit Anmeldung nur ein Hinweis; anders als bei Cookies hängt das nicht am Crawl.
+    for login in [false, true] {
+        let mut config = stored();
+        config.http.headers = vec![header("X-Env", "staging1")];
+        if login {
+            config.auth.form = vec![FormLogin::default()];
+        }
+        let path = crawl(dir.path(), &format!("{login}.ospider"), config);
+        assert!(build(&path, &[]).unwrap().needs_confirmation.is_empty());
+        set_html(&Connection::open(&path).unwrap(), html);
+        let copy = build(&path, &[]).unwrap();
+        assert_eq!(places(&copy.needs_confirmation), [("page_html", "body", 1)]);
+        let kind = FindingKind::OwnHeader {
+            name: "X-Env".into(),
+        };
+        assert_eq!(copy.needs_confirmation[0].kind, kind);
+        let shown = format!(
+            "{} {:?}",
+            copy.needs_confirmation[0], copy.needs_confirmation
+        );
+        assert!(
+            shown.contains("X-Env") && !shown.contains("staging1"),
+            "{shown}"
+        );
+        // Die Header selbst gehen nie mit.
+        let result = built(&path);
+        assert!(!strings(&result.conn(), "SELECT osconfig FROM q_config")[0].contains("X-Env"));
+    }
+    // Derselbe Wert unter einem Namen für Zugangsdaten verweigert, auch neben einem harmlosen Header.
+    let mut config = stored();
+    config.http.headers = vec![header("X-Env", "staging1"), header("X-Api-Key", "staging1")];
+    let path = crawl(dir.path(), "name.ospider", config);
+    set_html(&Connection::open(&path).unwrap(), html);
+    let findings = refused(build(&path, &[]));
+    assert!(findings
+        .iter()
+        .any(|f| matches!(&f.kind, FindingKind::Secret { label } if label.contains("X-Api-Key"))));
+    // Ebenso ein Wert, der wie ein Token aussieht.
+    let mut config = stored();
+    config.http.headers = vec![header("X-Env", "a1b2c3d4e5f6a7b8")];
+    let path = crawl(dir.path(), "form.ospider", config);
+    set_html(&Connection::open(&path).unwrap(), b"a1b2c3d4e5f6a7b8");
+    assert_eq!(
+        places(&refused(build(&path, &[]))),
+        [("page_html", "body", 1)]
+    );
+}
+
+// spec: CLOUD-011
+#[test]
+fn credentials_in_response_headers_and_robots_txt_are_removed_without_refusing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    let headers = [
+        ("Location", "HTTPS://nutzer:kennwort@host.test/a?x=1#y", "HTTPS://<entfernt>@host.test/a?x=1#y"),
+        ("Location", "//nutzer:kennwort@host.test/a", "//<entfernt>@host.test/a"),
+        ("Location", "https://nut zer:kenn'wort@host.test/a", "https://<entfernt>@host.test/a"),
+        (
+            "Location",
+            "https://sso.test/?next=https%3A%2F%2Fnutzer%3Akennwort%40host.test%2Fa&mail=a%40b.test",
+            "https://sso.test/?next=https%3A%2F%2F<entfernt>%40host.test%2Fa&mail=a%40b.test",
+        ),
+        (
+            "Location",
+            "https://sso.test/?next=https://nutzer:kennwort%40host.test/a&mail=a%40b.test",
+            "https://sso.test/?next=https://<entfernt>%40host.test/a&mail=a%40b.test",
+        ),
+        (
+            "Link",
+            "<https://nutzer:kennwort@host.test/a>; rel=\"next\", <https://nutzer@host.test/b>; rel=prev",
+            "<https://<entfernt>@host.test/a>; rel=\"next\", <https://<entfernt>@host.test/b>; rel=prev",
+        ),
+        (
+            "Refresh",
+            "0; url='https://nutzer:kenn%2Fwort%40@host.test/a'",
+            "0; url='https://<entfernt>@host.test/a'",
+        ),
+        (
+            "Content-Security-Policy",
+            "default-src 'self' https: *.host.test; report-uri https://nutzer:kennwort@host.test/r",
+            "default-src 'self' https: *.host.test; report-uri https://<entfernt>@host.test/r",
+        ),
+        // Keine Zugangsdaten: bleibt Zeichen für Zeichen.
+        (
+            "Link",
+            "<https://host.test/@name//x@y?mail=a@b.test>, <mailto:a@b.test>",
+            "<https://host.test/@name//x@y?mail=a@b.test>, <mailto:a@b.test>",
+        ),
+    ];
+    let robots = "# kontakt@example.org\nUser-agent: *\nDisallow: /a//b@c\n\
+                  Sitemap: https://nutzer:kennwort@host.test/s.xml\n# Größe 100%\n";
+    {
+        let conn = Connection::open(&path).unwrap();
+        for (position, (name, value, _)) in (10i64..).zip(&headers) {
+            conn.execute(
+                "INSERT INTO http_headers VALUES (1, 'response', ?1, ?2, ?3)",
+                params![position, name, value],
+            )
+            .unwrap();
+        }
+        conn.execute("UPDATE robots_files SET body = ?1", [robots])
+            .unwrap();
+    }
+    let result = built(&path);
+    let conn = result.conn();
+    let expected: Vec<&str> = headers.iter().map(|h| h.2).collect();
+    assert_eq!(
+        strings(
+            &conn,
+            "SELECT value FROM q_response_headers WHERE position >= 10 ORDER BY position"
+        ),
+        expected
+    );
+    assert_eq!(
+        strings(&conn, "SELECT body FROM robots_files"),
+        [robots.replace("nutzer:kennwort", "<entfernt>")]
+    );
+    let bytes = std::fs::read(&result.file).unwrap();
+    for part in ["nutzer", "kennwort", "nut zer", "kenn'wort"] {
+        assert!(!contains(&bytes, part.as_bytes()), "{part}");
+    }
+}
+
+// spec: CLOUD-011
+#[test]
+fn every_value_of_an_own_cookie_header_is_searched() {
+    let dir = tempfile::tempdir().unwrap();
+    let sid = "a1b2c3d4e5f6a7b8c9d0";
+    let source = |name: &str, cookie: String, html: &str| {
+        let mut config = stored();
+        config.http.headers = vec![HeaderEntry {
+            name: "cookie".into(),
+            value: cookie,
+            host: None,
+        }];
+        let path = crawl(dir.path(), name, config);
+        set_html(&Connection::open(&path).unwrap(), html.as_bytes());
+        path
+    };
+    let path = source(
+        "sid.ospider",
+        format!("lang=de; sid={sid}"),
+        &format!("de {sid}"),
+    );
+    let findings = refused(build(&path, &[]));
+    assert_eq!(places(&findings), [("page_html", "body", 1)]);
+    assert!(matches!(findings[0].kind, FindingKind::Secret { .. }));
+
+    let path = source(
+        "consent.ospider",
+        "consent=accepted; lang=de".into(),
+        "accepted de",
+    );
+    let copy = build(&path, &[]).unwrap();
+    assert_eq!(places(&copy.needs_confirmation), [("page_html", "body", 1)]);
+    assert_eq!(
+        copy.needs_confirmation[0].kind,
+        FindingKind::OwnHeader {
+            name: "cookie".into()
+        }
+    );
+}
+
 fn with_cookie(path: &Path, value: &str) {
     Connection::open(path)
         .unwrap()
@@ -1264,7 +1486,13 @@ fn userinfo_in_any_address_refuses_the_copy() {
         assert!(!format!("{error} {error:?}").contains("user:pass"));
         let findings = refused(Err(error));
         assert_eq!(places(&findings), [(table, column, 1)]);
-        assert_eq!(findings[0].kind, FindingKind::Userinfo);
+        // Die Seite, die weiterleitet, verlinkt oder die Adresse als Canonical nennt.
+        let source = match (table, column) {
+            ("urls", "redirect_url") => Some("https://site.test/alt".to_string()),
+            ("urls" | "links" | "canonicals", _) => Some("https://site.test/".to_string()),
+            _ => None,
+        };
+        assert_eq!(findings[0].kind, FindingKind::Userinfo { source });
     }
     let mut config = stored();
     config.scope.exclude = vec![format!("^{address}"), "https://site.test/a".into()];
@@ -1281,6 +1509,127 @@ fn userinfo_in_any_address_refuses_the_copy() {
     );
     set_html(&Connection::open(&path).unwrap(), address.as_bytes());
     build(&path, &[]).unwrap();
+}
+
+// spec: CLOUD-011
+#[test]
+fn a_second_address_with_credentials_inside_an_address_refuses_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut n = 0;
+    let mut run = |address: &str| {
+        n += 1;
+        let path = crawl(dir.path(), &format!("{n}.ospider"), stored());
+        let conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "UPDATE urls SET url = ?1, address = ?1 WHERE id = 2",
+            [address],
+        )
+        .unwrap();
+        conn.execute("UPDATE links SET target_raw = ?1 WHERE id = 1", [address])
+            .unwrap();
+        drop(conn);
+        build(&path, &[])
+    };
+    for address in [
+        "https://site.test/login?weiter=https://nutzer:kennwort@ziel.test/x",
+        "https://site.test/login?weiter=https://nutzer:kennwort%40ziel.test/x&a=1",
+        "https://site.test/login?weiter=https%3A%2F%2Fnutzer%3Akennwort%40ziel.test%2Fx",
+        "https://site.test/login?weiter=https%253A%252F%252Fnutzer%253Akennwort%2540ziel.test",
+        "https://site.test/archiv/https://nutzer:kennwort@ziel.test/x",
+        "/login?weiter=//nutzer:kennwort@ziel.test/x",
+    ] {
+        let error = run(address).unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(
+            !shown.contains("nutzer") && !shown.contains("kennwort"),
+            "{shown}"
+        );
+        assert!(shown.contains("Verweis von https://site.test/"), "{shown}");
+        assert_eq!(
+            places(&refused(Err(error))),
+            [
+                ("urls", "url", 1),
+                ("urls", "address", 1),
+                ("links", "target_raw", 1)
+            ],
+            "{address}"
+        );
+    }
+    for address in [
+        "https://site.test/?mail=a%40b.example",
+        "https://site.test/?mail=a@b.example",
+        "https://site.test/@name",
+        "https://site.test/a:b@c",
+        "https://site.test/a%3Ab%40c?u=https%3A%2F%2Fziel.test%2F%40name&mail=a%2540b.example",
+        "https://site.test/?u=https://ziel.test&mail=a@b.example",
+        "mailto:a@b.example",
+    ] {
+        run(address).unwrap_or_else(|e| panic!("{address}: {e}"));
+    }
+}
+
+// spec: CLOUD-011
+#[test]
+fn the_page_redirecting_to_credentials_is_named_without_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = |name: &str, page: &str, secrets: &[KnownSecret]| {
+        let path = crawl(dir.path(), name, stored());
+        edit(
+            &path,
+            &format!(
+                "INSERT INTO urls (id, url, address, origin, is_internal, state, discovered_via, folder_depth, url_length)
+                 VALUES (3, 'https://nutzer:kennwort@site.test/ziel', 'https://nutzer:kennwort@site.test/ziel', 'https://site.test',
+                         1, 'done', 'redirect', 0, 38);
+                 UPDATE urls SET redirect_url = 'https://nutzer:kennwort@site.test/ziel', redirect_target_id = 3, url = '{page}',
+                                 address = '{page}' WHERE id = 2;"
+            ),
+        );
+        let error = build(&path, secrets).unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(
+            !shown.contains("nutzer") && !shown.contains("kennwort"),
+            "{shown}"
+        );
+        let findings = refused(Err(error));
+        let sources: Vec<(String, Option<String>)> = findings
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FindingKind::Userinfo { source } => Some((f.column.clone(), source.clone())),
+                _ => None,
+            })
+            .collect();
+        (sources, shown)
+    };
+    let page = Some("https://site.test/alt?x=1".to_string());
+    let (sources, shown) = source("a.ospider", "https://site.test/alt?x=1", &[]);
+    assert_eq!(
+        sources,
+        ["url", "address", "redirect_url"].map(|c| (c.to_string(), page.clone()))
+    );
+    assert!(shown.contains("Verweis von https://site.test/alt?x=1"));
+
+    // Steht die Quelle selbst mit Zugangsdaten da, sind sie ersetzt. Bei `url` ist sie dann auch selbst betroffen; genannt wird
+    // die Seite, die auf sie verlinkt.
+    let (sources, _) = source("b.ospider", "https://nutzer:kennwort@site.test/alt", &[]);
+    assert_eq!(
+        sources,
+        [
+            ("url", "https://site.test/"),
+            ("address", "https://site.test/"),
+            ("redirect_url", "https://<entfernt>@site.test/alt"),
+        ]
+        .map(|(c, s)| (c.to_string(), Some(s.to_string())))
+    );
+
+    // Ein bekanntes Geheimnis in der Quelladresse: lieber keine Quelle.
+    let secret = [KnownSecret::new("Test", "token-0815-4711")];
+    let (sources, shown) = source(
+        "c.ospider",
+        "https://site.test/alt?t=token-0815-4711",
+        &secret,
+    );
+    assert!(sources.iter().all(|(_, s)| s.is_none()), "{sources:?}");
+    assert!(!shown.contains("token-0815"));
 }
 
 // spec: CLOUD-011
@@ -1624,6 +1973,8 @@ fn foreign_missing_and_newer_files_are_errors() {
 // ---------------------------------------------------------------------------------------------------------------
 // Messung
 
+/// `OS_BENCH_ENCODED=1`: jede Linkadresse mit prozentkodierter Abfrage, der teure Fall der Prüfung auf Zugangsdaten.
+///
 /// Synthetischer Crawl: `OS_BENCH_PAGES` Seiten (Standard 20 000) mit je 30 Links und rund `OS_BENCH_KB` KB Quelltext
 /// (Standard 100). Schreibt Dauer je Abschnitt und Größen auf stdout. Der Speicherbedarf ist von außen zu messen
 /// (`/usr/bin/time -l`); `OS_BENCH_PACKED` legt die gepackte Kopie ab, `OS_BENCH_KEEP` die entpackte (für `scripts/ci/read_api_smoke.py`).
@@ -1638,6 +1989,16 @@ fn bench_copy_of_a_large_crawl() {
             .unwrap_or(default)
     };
     let (pages, kb) = (number("OS_BENCH_PAGES", 20_000), number("OS_BENCH_KB", 100));
+    let encoded = number("OS_BENCH_ENCODED", 0) == 1;
+    let raw_target = |id: u64, position: u64| {
+        if encoded {
+            format!(
+                "/seite-{position}?mail=a%40b.example&weiter=https%3A%2F%2Fziel.test%2Fpfad%2F{id}"
+            )
+        } else {
+            format!("/seite-{position}")
+        }
+    };
     let dir = match std::env::var_os("OS_BENCH_DIR") {
         Some(d) => tempfile::tempdir_in(d).unwrap(),
         None => tempfile::tempdir().unwrap(),
@@ -1692,7 +2053,7 @@ fn bench_copy_of_a_large_crawl() {
                      VALUES (?1, ?2, ?3, 'Hyperlink', ?4, 'Weiter', 1, '/html/body/div[3]/p/a')",
                 )
                 .unwrap()
-                .execute(params![id, random() % pages + 3, format!("/seite-{position}"), position])
+                .execute(params![id, random() % pages + 3, raw_target(id, position), position])
                 .unwrap();
             }
             for (position, name) in ["content-type", "server", "date", "x-cache"]

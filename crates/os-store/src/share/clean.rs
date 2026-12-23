@@ -4,8 +4,10 @@ use std::path::Path;
 
 use os_model::{CrawlConfig, RenderingConfig, RobotsConfig};
 use rusqlite::config::DbConfig;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection};
 
+use super::userinfo;
 use super::{crawled_with_login, quoted, KnownSecret, ShareError};
 use crate::error::StoreError;
 use crate::meta;
@@ -21,6 +23,8 @@ pub const SHARED_TABLES: &[&str] = &[
     "sitemaps",
     "sitemap_entries",
     "robots_files",
+    "trap_evidence",
+    "url_flags",
     "page_html",
     "http_headers",
     "crawl_config",
@@ -206,8 +210,10 @@ pub(super) fn meta_cleared(key: &str) -> bool {
 pub(super) struct Origin {
     /// Der Crawl lief mit Anmeldung.
     pub(super) with_login: bool,
-    /// Werte der eigenen Request-Header.
+    /// Werte eigener Request-Header, die Zugangsdaten tragen; ein Fund verweigert das Senden.
     pub(super) header_secrets: Vec<KnownSecret>,
+    /// Werte der übrigen eigenen Request-Header, benannt nach dem Header; ein Fund ist ein Hinweis.
+    pub(super) plain_headers: Vec<KnownSecret>,
 }
 
 /// Konfiguration der Kopie: Übernommen wird nur, was CLOUD-011 nennt; alles andere steht auf dem Standardwert.
@@ -255,9 +261,11 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
     let config =
         CrawlConfig::from_toml_str(&meta::raw_config(conn)?.ok_or(ShareError::ConfigUnreadable)?)
             .map_err(|_| ShareError::ConfigUnreadable)?;
+    let (header_secrets, plain_headers) = own_headers(&config);
     let origin = Origin {
         with_login: crawled_with_login(&config),
-        header_secrets: header_secrets(&config),
+        header_secrets,
+        plain_headers,
     };
     collect_cookies(conn, cookies)?;
 
@@ -274,6 +282,10 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         &format!("DELETE FROM http_headers WHERE {}", unlisted_header_sql()),
         [],
     )?;
+    tx.execute(
+        &format!("DELETE FROM url_flags WHERE {UNLISTED_FLAGS_SQL}"),
+        [],
+    )?;
     for (table, foreign) in foreign_rows() {
         tx.execute(&format!("DELETE FROM {table} WHERE {foreign}"), [])?;
     }
@@ -287,6 +299,7 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         "UPDATE robots_files SET body = NULL WHERE fetch_status = 'custom'",
         [],
     )?;
+    remove_userinfo(&tx)?;
     let keys = tx
         .prepare("SELECT key FROM crawl_meta")?
         .query_map([], |r| r.get::<_, String>(0))?
@@ -306,6 +319,48 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
     meta::stamp_writer(&tx)?;
     tx.commit()?;
     Ok(origin)
+}
+
+/// Texte, in deren Adressen die Bereinigung Zugangsdaten ersetzt, neben den Antwort-Headern.
+pub(super) const REDACTED_COLUMNS: &[(&str, &str)] = &[
+    ("robots_files", "body"),
+    ("trap_evidence", "pattern"),
+    ("trap_evidence", "detail"),
+    ("trap_evidence", "examples"),
+];
+
+/// Ersetzt Zugangsdaten in den Adressen der Antwort-Header, der robots.txt und der Belege des Fallenwächters. Die Website liefert sie selbst aus, deshalb wird
+/// das Senden dafür nicht verweigert.
+fn remove_userinfo(conn: &Connection) -> rusqlite::Result<()> {
+    conn.create_scalar_function(
+        "ohne_zugangsdaten",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |args| {
+            let raw = args
+                .get_raw(0)
+                .as_bytes()
+                .map_err(|e| rusqlite::Error::UserFunctionError(e.into()))?;
+            let text = String::from_utf8_lossy(raw).into_owned();
+            Ok(userinfo::redact(&text, args.get(1)?).unwrap_or(text))
+        },
+    )?;
+    conn.execute(
+        "UPDATE http_headers SET value = ohne_zugangsdaten(value, lower(name) = 'location') \
+          WHERE instr(value, '@') > 0 OR instr(value, '%') > 0",
+        [],
+    )?;
+    for (table, column) in REDACTED_COLUMNS {
+        // `IGNORE`: Fielen dadurch zwei Muster zusammen, bliebe die Zeile stehen und der Nachweis verweigerte.
+        conn.execute(
+            &format!(
+                "UPDATE OR IGNORE {table} SET {column} = ohne_zugangsdaten({column}, 0) \
+                  WHERE instr({column}, '@') > 0 OR instr({column}, '%') > 0"
+            ),
+            [],
+        )?;
+    }
+    Ok(())
 }
 
 /// Alle Tabellen der Datei, auch die von SQLite angelegten (`sqlite_stat1` kann Inhalte nennen).
@@ -389,6 +444,9 @@ fn clear_foreign_content(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Trifft Zeilen von `url_flags`, die nicht mitgehen. Aus den übrigen zählt `q_trap_evidence` die abgewiesenen Adressen.
+pub(super) const UNLISTED_FLAGS_SQL: &str = "flag <> 'trap_evidence'";
+
 /// Trifft Zeilen von `http_headers`, die nicht mitgehen: Anfrage-Header und Namen außerhalb der Liste.
 pub(super) fn unlisted_header_sql() -> String {
     let names: Vec<String> = RESPONSE_HEADERS.iter().map(|h| format!("'{h}'")).collect();
@@ -398,20 +456,66 @@ pub(super) fn unlisted_header_sql() -> String {
     )
 }
 
-/// Werte der eigenen Request-Header; bei `Authorization: <Schema> <Token>` auch das Token allein.
-fn header_secrets(config: &CrawlConfig) -> Vec<KnownSecret> {
-    let mut secrets = Vec::new();
+/// Werte der eigenen Request-Header: zuerst die mit Zugangsdaten, bei `Authorization: <Schema> <Token>` auch das Token
+/// allein, dann die übrigen.
+fn own_headers(config: &CrawlConfig) -> (Vec<KnownSecret>, Vec<KnownSecret>) {
+    let (mut secrets, mut plain) = (Vec::new(), Vec::new());
     for header in &config.http.headers {
-        let label = format!("Request-Header {}", header.name);
         let value = header.value.trim();
-        secrets.push(KnownSecret::new(label.as_str(), value));
-        if let Some((scheme, token)) = value.split_once(' ') {
-            if ["bearer", "basic", "token"].contains(&scheme.to_ascii_lowercase().as_str()) {
-                secrets.push(KnownSecret::new(label, token.trim()));
+        let token = value.split_once(' ').and_then(|(scheme, token)| {
+            ["bearer", "basic", "token"]
+                .contains(&scheme.to_ascii_lowercase().as_str())
+                .then(|| token.trim())
+        });
+        if token.is_none() && !carries_credentials(&header.name, value) {
+            plain.push(KnownSecret::new(header.name.as_str(), value));
+            continue;
+        }
+        let label = format!("Request-Header {}", header.name);
+        if header.name.trim().eq_ignore_ascii_case("cookie") {
+            // Neben dem ganzen Wert jeder einzelne Cookie: Im Quelltext steht meist nur einer.
+            for cookie in value.split(';') {
+                let single = cookie.split_once('=').map_or(cookie, |(_, v)| v);
+                let single = single.trim().trim_matches('"');
+                if looks_like_token(single) {
+                    secrets.push(KnownSecret::new(label.as_str(), single));
+                } else {
+                    plain.push(KnownSecret::new(header.name.as_str(), single));
+                }
             }
         }
+        secrets.push(KnownSecret::new(label.as_str(), value));
+        if let Some(token) = token {
+            secrets.push(KnownSecret::new(label, token));
+        }
     }
-    secrets
+    (secrets, plain)
+}
+
+/// Ob ein eigener Request-Header nach Namen oder Form Zugangsdaten trägt (CLOUD-011, „Eigene Request-Header“).
+fn carries_credentials(name: &str, value: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    // `auth` deckt `Authorization` und `Proxy-Authorization` ab.
+    let by_name = name == "cookie"
+        || [
+            "key",
+            "token",
+            "secret",
+            "auth",
+            "pass",
+            "session",
+            "signature",
+        ]
+        .iter()
+        .any(|part| name.contains(part));
+    by_name || looks_like_token(value)
+}
+
+/// Mindestens 16 Zeichen mit Buchstaben und Ziffern.
+fn looks_like_token(value: &str) -> bool {
+    value.chars().count() >= 16
+        && value.chars().any(char::is_alphabetic)
+        && value.chars().any(|c| c.is_ascii_digit())
 }
 
 /// Cookie-Werte ab 16 Zeichen mit Buchstaben und Ziffern, ohne Doppelte, in eine eigene Datei: Der Nachweis läuft erst nach
@@ -433,4 +537,39 @@ fn collect_cookies(conn: &Connection, path: &Path) -> Result<(), ShareError> {
          DETACH DATABASE found;",
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: CLOUD-011
+    #[test]
+    fn own_headers_carry_credentials_by_name_or_by_form() {
+        for (name, value) in [
+            ("Authorization", "kurz"),
+            ("proxy-authorization", "kurz"),
+            ("COOKIE", "a=b"),
+            ("X-Api-Key", "staging1"),
+            ("X-CSRF-Token", "staging1"),
+            ("Client-Secret", "staging1"),
+            ("X-Auth-User", "staging1"),
+            ("X-Password", "staging1"),
+            ("X-Session-Id", "staging1"),
+            ("X-Hub-Signature", "staging1"),
+            ("X-Env", "abcdefghijklmno1"),
+        ] {
+            assert!(carries_credentials(name, value), "{name}: {value}");
+        }
+        for (name, value) in [
+            ("X-Env", "staging1"),
+            ("X-Env", "abcdefghijklmn1"),
+            ("X-Env", "abcdefghijklmnopqrstuvwxyz"),
+            ("X-Env", "1234567890123456"),
+            ("X-Cookie-Banner", "disabled"),
+            ("Accept", "text/html"),
+        ] {
+            assert!(!carries_credentials(name, value), "{name}: {value}");
+        }
+    }
 }

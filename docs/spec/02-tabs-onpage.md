@@ -421,6 +421,8 @@ Grundmenge („All“): alle internen URLs, die gecrawlt oder entdeckt wurden �
   - [ ] PDF ohne Content-Length (chunked): Size = 0 (A-6).
   - [ ] Ohne Rendering: Total Transferred = Transferred.
   - [ ] [P1] Mit Rendering und 2 Bildern à 5 000 Byte: Total Transferred ≥ Transferred + 10 000 (Total Transferred mit Ressourcen setzt JS-Rendering voraus).
+- **Klarstellung 23.12.2026:** Der Wert hängt nicht davon ab, ob „HTTP-Header“ gespeichert wird. `q_urls.size_bytes` liefert denselben Wert wie Tab und Export. In Crawl-Dateien aus Versionen vor 1.2, die den Header nicht gespeichert haben, steht bei vollständig geladenen Antworten die Zahl der übertragenen Bytes, bei abgeschnittenen die gespeicherte Größe, sonst nichts; 0 nur, wenn bekannt ist, dass der Header fehlte.
+  - [ ] CSS-Datei mit 65 Byte und `Content-Length`, Grundeinstellung (Header nicht gespeichert) → `Size (bytes)` = 65 in Tab, CSV und `q_urls`; dieselbe Zahl mit gespeicherten Headern.
 - **Testfixture:** `onpage-internal/size-10k.html` (exakt 10 000 Byte), Route `/size-10k-gz` (F-RAW gzip), Route `/chunked.pdf`.
 
 ### ONPAGE-013 Internal: Word Count, Text Ratio

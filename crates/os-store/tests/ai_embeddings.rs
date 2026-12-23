@@ -247,3 +247,93 @@ fn damaged_bytes_are_reported_and_leave_the_buffer_unchanged() {
         assert_eq!(out, [7.0]);
     }
 }
+
+// spec: AI-015, INTEG-180
+// Übernahme aus einer anderen Crawl-Datei: Zuordnung über die Adresse, vorhandene Vektoren bleiben, die Quelle bleibt unverändert.
+#[test]
+fn vectors_of_another_crawl_are_taken_over_by_address() {
+    let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let set = source("satz", "1", "modell", 2);
+    let old = crawl(there.path(), 3);
+    embeddings::put(
+        old.conn(),
+        &set,
+        &[
+            new(1, "alt1", &[1.0, 0.0]),
+            new(2, "alt2", &[0.0, 1.0]),
+            new(3, "alt3", &[0.0, 1.0]),
+        ],
+    )
+    .unwrap();
+    let path = old.path().to_path_buf();
+    old.checkpoint_and_truncate().unwrap();
+    drop(old);
+    let before = std::fs::read(&path).unwrap();
+    let file = crawl(here.path(), 2);
+    // Dieselbe Seite trägt im neuen Crawl eine andere Kennung.
+    file.conn()
+        .execute("UPDATE urls SET id = 20 WHERE id = 2", [])
+        .unwrap();
+    embeddings::put(file.conn(), &set, &[new(1, "neu1", &[0.6, 0.8])]).unwrap();
+    assert_eq!(embeddings::import_from(file.conn(), &path).unwrap(), 1);
+    let hashes = embeddings::input_hashes(file.conn(), &set).unwrap();
+    assert_eq!(
+        hashes.into_iter().collect::<Vec<_>>(),
+        [(1, "neu1".to_string()), (20, "alt2".to_string())]
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(
+        !path.with_extension("ospider-wal").exists(),
+        "keine Begleitdatei an der Quelle"
+    );
+}
+
+// spec: INTEG-180, INTEG-188, CRAWL-141
+#[test]
+fn status_selection_and_stale_mark_are_kept_per_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = crawl(dir.path(), 2);
+    let conn = file.conn();
+    embeddings::set_statuses(
+        conn,
+        "a",
+        &[(1, "Success".into()), (2, "Error: 400 x".into())],
+    )
+    .unwrap();
+    embeddings::set_statuses(conn, "b", &[(2, "Success".into())]).unwrap();
+    assert_eq!(embeddings::statuses(conn, "a").unwrap().len(), 1);
+    assert_eq!(embeddings::statuses(conn, "b").unwrap()[&2], "Success");
+    assert_eq!(embeddings::status_counts(conn).unwrap()["Success"], 2);
+
+    let (first, second) = (
+        source("satz", "1", "eins", 2),
+        source("satz", "1", "zwei", 3),
+    );
+    embeddings::select(conn, "", &first).unwrap();
+    embeddings::select(conn, "openai/zwei", &second).unwrap();
+    assert_eq!(embeddings::selected(conn, "").unwrap(), Some(first));
+    assert_eq!(
+        embeddings::selected(conn, "openai/zwei").unwrap(),
+        Some(second)
+    );
+    assert_eq!(embeddings::selected(conn, "openai/drei").unwrap(), None);
+
+    for (before, after) in [
+        ("0", "embeddings"),
+        ("links", "links,embeddings"),
+        ("links,embeddings", "links,embeddings"),
+        ("1", "1"),
+    ] {
+        file.set_meta("analysis_stale", before).unwrap();
+        file.set_meta("analysis_state", "completed").unwrap();
+        embeddings::mark_analysis_stale(conn).unwrap();
+        assert_eq!(
+            file.get_meta("analysis_stale").unwrap().as_deref(),
+            Some(after)
+        );
+        assert_eq!(
+            file.get_meta("analysis_state").unwrap().as_deref(),
+            Some("stale")
+        );
+    }
+}

@@ -57,6 +57,10 @@ import { formatRule } from "../table-advanced/query";
 import { segmentColor, useSearchHistory, useSegments } from "../table-advanced/stores";
 import { isAiTab } from "../ai/preview";
 import "./table.css";
+import { SemanticBar } from "../ai/semantic/SemanticBar";
+import { SemanticGuide } from "../ai/semantic/SemanticGuide";
+
+const SEMANTIC_FILTERS: readonly string[] = ["Semantically Similar", "Low Relevance Content"];
 
 const ignoreSelection = () => undefined;
 const ignoreContext = () => undefined;
@@ -335,6 +339,8 @@ function RegularUpperTable() {
     activeFilter?.state.kind === "needsConfig" ? { code: "FEATURE_DISABLED" as const, arg: activeFilter.state.key } :
     activeFilter?.state.kind === "needsRendering" ? { code: "NEEDS_JS_RENDERING" as const } :
     noCrawl ? { code: "NO_DATA_YET" as const } : null;
+  // INTEG-180: Die Embedding-Filter brauchen einen Anbieterlauf oder gespeicherte Texte; der Hinweis nennt die Schritte.
+  const semanticMissing = tabs.active === "Content" && activeFilter?.state.kind === "needsConfig" && SEMANTIC_FILTERS.includes(activeFilter.id) ? activeFilter.state.key : null;
   return <section className="u10-table" data-shortcut-scope="table" role="tabpanel" id="data-panel" aria-labelledby={tabs.view === "tabs" ? tabId("data-panel", tabs.active) : undefined} aria-label={tabs.view === "tabs" ? undefined : t("u10-table")}>
     <div className="u10-toolbar" key={tabs.active}>
       <LiveViewTotal source={source} enabled={liveCountEnabled} runningOnly>{liveTotal => {
@@ -395,8 +401,10 @@ function RegularUpperTable() {
       <span>{new Intl.NumberFormat(locale).format(status?.done ?? 0)} / {new Intl.NumberFormat(locale).format(status?.total ?? operation.total)}</span>
       {busy && <Button onPress={() => void op.cancel({ opId: operation.id }).catch(fail)}>{t("u10-cancel")}</Button>}
     </div>}
+    {/* M4-E01: Leiste der Embeddings über dem Raster des Tabs „Content“; im Leerzustand übernimmt die Anleitung ihre Aufgaben. */}
+    {!semanticMissing && <SemanticBar />}
     <div className="u10-grid-host" data-tab-panel={TabPanel ? tabs.active : undefined}>
-      {empty ? <EmptyState state={empty} /> : source && columns.length > 0 ? <>
+      {empty ? semanticMissing ? <SemanticGuide missing={semanticMissing} /> : <EmptyState state={empty} /> : source && columns.length > 0 ? <>
         {/* While hidden, the table shows the state without a crawl; the grid stays mounted (columns, scroll) but out of reach. */}
         {hidden && <EmptyState state={{ code: "NO_DATA_YET" }} />}
         <div hidden={hidden} style={hidden ? undefined : { display: "contents" }}>
