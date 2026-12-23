@@ -276,6 +276,9 @@ const CATALOG_M4: &[&str] = &[
     "ai.questionsImport",
     "ai.questionsExport",
     "ai.questionsDiff",
+    // M4-P02 (INTEG-162): Prüfung im Editor und Lauf der eigenen Prompts.
+    "ai.promptsCheck",
+    "ai.promptsRun",
 ];
 
 /// evnxt (12-evnxt.md, Abschnitt E, Zeile EV-04): Befehle zu CLOUD-001 bis 003, 010 bis 014, 017 und 018.
@@ -351,6 +354,7 @@ const LONG_RUNNING: &[&str] = &[
     "ai.auditRun",
     "ai.semanticRun",
     "ai.searchRun",
+    "ai.promptsRun",
 ];
 
 fn names() -> Vec<&'static str> {
