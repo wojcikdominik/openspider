@@ -59,8 +59,8 @@ export function SemanticSearch() {
     } catch (e) {
       const cmd = toCmdError(e);
       if (cmd.messageKey === "err-embeddings-confirm") {
-        const cost = Number((cmd.args as Record<string, unknown> | null)?.costMicroUsd ?? 0) / 1e6;
-        setConfirm(number(cost, 4, 6));
+        const cost = (cmd.args as { costMicroUsd?: number | null } | null)?.costMicroUsd;
+        setConfirm(typeof cost === "number" ? t("semantic-confirm", { cost: number(cost / 1e6, 4, 6) }) : t("semantic-confirm-unpriced"));
       } else setError(errorText(e));
     } finally { setBusy(false); }
   };
@@ -81,7 +81,7 @@ export function SemanticSearch() {
       <label className="os-label" htmlFor={`${id}-min`}>{t("semantic-min-score")}
         <input id={`${id}-min`} className="os-input" inputMode="decimal" value={minText} aria-invalid={min === null || undefined} onChange={(e) => setMinScore(e.target.value)} /></label>
       {min === null && <p className="os-error" role="alert">{t("semantic-threshold-invalid", { min: number(0), max: number(1) })}</p>}
-      {confirm !== null && <p role="alert">{t("semantic-confirm", { cost: confirm })}</p>}
+      {confirm !== null && <p role="alert">{confirm}</p>}
       <Button type="submit" variant="primary" isDisabled={busy || running || min === null || !query.trim()}>{t(confirm !== null ? "semantic-search-confirm" : "semantic-search")}</Button>
     </form>}
     {error && <p className="os-error" role="alert">{error}</p>}

@@ -449,7 +449,7 @@ fn query_error(e: QueryError) -> CmdError {
         QueryError::Job(e) => job_error(e),
         QueryError::NeedsConfirmation(cost) => {
             CmdError::new(ErrorCode::InvalidInput, "err-embeddings-confirm")
-                .with_arg("costMicroUsd", cost.0)
+                .with_arg("costMicroUsd", cost.map(|c| c.0))
         }
         QueryError::Status(AiStatus::PendingConsent) => {
             CmdError::new(ErrorCode::Permission, "err-embeddings-consent")

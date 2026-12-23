@@ -1,27 +1,28 @@
 //! Lauf der Seitenvektoren gegen den ai-mock (04 INTEG-180, INTEG-184, INTEG-185, INTEG-188; 08 AI-008, AI-012, AI-013, AI-018).
-#[path = "run_support.rs"]
-mod support;
+#[path = "custom_support.rs"]
+mod custom;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use custom::rs::*;
+use custom::{base, endpoint, keys, Names};
 use os_ai::catalog::{AvailableModel, TaskSettings, TaskType};
 use os_ai::decisions::exec::{RunControl, RunEnd, Selection};
 use os_ai::embeddings::run::{
-    embed_query, estimate_embeddings, run_embeddings, EmbeddingJob, EmbeddingJobError,
+    embed_query, estimate_embeddings, run_embeddings, sent_fields, EmbeddingJob, EmbeddingJobError,
     EmbeddingOutcome, QueryError,
 };
-use os_ai::policy::{ConsentGate, RedactionSettings};
+use os_ai::policy::{ConsentBook, ConsentGate, ConsentKey, RedactionSettings};
 use os_ai::provider::Capabilities;
 use os_ai::run::{JobConfirmation, RunEnv};
 use os_model::ai::AiStatus;
 use os_model::budget::MicroUsd;
-use os_model::config::{EmbeddingRule, EmbeddingRuleMode};
+use os_model::config::{CustomBilling, EmbeddingRule, EmbeddingRuleMode};
 use os_model::CrawlConfig;
 use os_store::ai::embeddings as store;
 use os_store::{CrawlFile, OpenMode};
-use support::*;
 
 const PATH: &str = "/openai/v1/embeddings";
 
@@ -130,9 +131,13 @@ fn embed_env(mock: &Mock) -> RunEnv {
     }
 }
 
-fn with_model(mut env: RunEnv, site: &mut Site, id: &str) -> RunEnv {
+fn with_model(env: RunEnv, site: &mut Site, id: &str) -> RunEnv {
+    with_choice(env, site, "openai", id)
+}
+
+fn with_choice(mut env: RunEnv, site: &mut Site, provider: &str, id: &str) -> RunEnv {
     let model = os_model::config::ModelChoice {
-        provider: "openai".into(),
+        provider: provider.into(),
         model: id.into(),
         endpoint: "embeddings".into(),
     };
@@ -512,4 +517,110 @@ async fn a_stopped_run_leaves_the_pages_open() {
     assert_eq!((run.end, run.requests), (RunEnd::Stopped, 0));
     assert_eq!(site.status(1), "Pending");
     assert_eq!(site.run(&env).await.vectors, 1);
+}
+
+const COMPAT: &str = "/compat/v1/embeddings";
+
+/// OpenAI und der eigene Endpunkt `custom:test` mit dem Modell `embed-only`.
+fn custom_env(mock: &Mock, billing: CustomBilling) -> RunEnv {
+    let model = os_model::config::CustomModel {
+        billing: Some(billing),
+        ..custom::embedding_model("embed-only")
+    };
+    let e = endpoint("test", &base(mock, "compat.mock.test"), vec![model]);
+    let mut env = custom::env(mock, &["openai"], &[e], &keys(), Names::mock());
+    env.provider_states.extend(embed_env(mock).provider_states);
+    env
+}
+
+// spec: INTEG-180, INTEG-161, INTEG-188
+// Modellwahl auf den eigenen Endpunkt: alle Requests gehen dorthin; zurück auf OpenAI gilt der frühere Satz ohne Request.
+#[tokio::test]
+async fn a_custom_endpoint_gets_the_requests_and_switching_back_needs_none() {
+    let mock = Mock::start().await;
+    let mut site = Site::new(&["Eins", "Zwei"]);
+    let env = custom_env(&mock, CustomBilling::Free);
+    let openai = with_model(env.clone(), &mut site, "text-embedding-3-small");
+    site.run(&openai).await;
+    assert_eq!(mock.posts(PATH).len(), 1);
+    let own = with_choice(env, &mut site, "custom:test", "embed-only");
+    let run = site.run(&own).await;
+    assert_eq!((run.end, run.vectors), (RunEnd::Completed, 2));
+    assert_eq!((mock.posts(PATH).len(), mock.posts(COMPAT).len()), (1, 1));
+    let file = site.file();
+    let source = store::selected(file.conn(), "custom:test/embed-only")
+        .unwrap()
+        .unwrap();
+    assert_eq!(source.provider, "custom:test");
+    let found = embed_query(&own, &site.path, &site.cfg, &source, "Laufschuhe", false)
+        .await
+        .unwrap();
+    assert_eq!(found.vector.len(), source.dimensions as usize);
+    let back = with_model(openai, &mut site, "text-embedding-3-small");
+    assert_eq!(site.run(&back).await.requests, 0);
+    assert_eq!((mock.posts(PATH).len(), mock.posts(COMPAT).len()), (1, 2));
+}
+
+// spec: AI-013, AI-018
+// Ohne Preis fragt jeder Lauf nach, unabhängig von der Schwelle; die Einwilligung gilt nur für die Adresse des Endpunkts.
+#[tokio::test]
+async fn unpriced_endpoints_always_ask_and_need_consent_for_their_address() {
+    let mock = Mock::start().await;
+    let mut site = Site::new(&["Eins"]);
+    let env = custom_env(&mock, CustomBilling::Unpriced);
+    let env = with_choice(env, &mut site, "custom:test", "embed-only");
+    let waiting = site.run(&env).await;
+    assert_eq!(
+        (waiting.end, waiting.requests),
+        (RunEnd::NeedsConfirmation, 0)
+    );
+    let mut job = site.job(Selection::Open);
+    job.confirmation = JobConfirmation::Confirmed;
+
+    let gate = ConsentGate::dialog(ConsentBook::new());
+    let key = ConsentKey::new("custom:test", "embedding", sent_fields());
+    gate.grant(key.clone(), 0, None).unwrap();
+    let strict = RunEnv {
+        consent: gate.clone(),
+        ..env.clone()
+    };
+    let refused = run_embeddings(&strict, &job, RunControl::new())
+        .await
+        .unwrap();
+    assert_eq!((refused.requests, mock.posts(COMPAT).len()), (0, 0));
+    assert_eq!(site.status(1), "Pending (consent)");
+    let origin = format!("http://compat.mock.test:{}", mock.addr().port());
+    gate.grant(key.with_origin(Some(origin)), 0, None).unwrap();
+    let run = run_embeddings(&strict, &job, RunControl::new())
+        .await
+        .unwrap();
+    assert_eq!((run.requests, run.vectors), (1, 1));
+
+    let file = site.file();
+    let source = store::selected(file.conn(), "custom:test/embed-only")
+        .unwrap()
+        .unwrap();
+    let error = embed_query(&strict, &site.path, &site.cfg, &source, "Frage", false).await;
+    assert_eq!(error, Err(QueryError::NeedsConfirmation(None)));
+    assert_eq!(mock.posts(COMPAT).len(), 1);
+}
+
+// spec: AI-019
+// „Nur lokal“: weder Seiten noch Suchanfragen gehen an einen fremden Anbieter.
+#[tokio::test]
+async fn a_local_only_policy_blocks_pages_and_queries() {
+    let mock = Mock::start().await;
+    let site = Site::new(&["Eins"]);
+    let env = embed_env(&mock);
+    site.run(&env).await;
+    let file = site.file();
+    let source = store::selected(file.conn(), "").unwrap().unwrap();
+    let mut local = env;
+    local.policy.local_only = true;
+    let local = local.with_policy();
+    site.texts.lock().unwrap().insert(1, Some("Neu".into()));
+    assert_eq!(site.run(&local).await.requests, 0);
+    let error = embed_query(&local, &site.path, &site.cfg, &source, "Frage", true).await;
+    assert_eq!(error, Err(QueryError::Status(AiStatus::SkippedPolicy)));
+    assert_eq!(mock.posts(PATH).len(), 1);
 }

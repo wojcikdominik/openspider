@@ -29,14 +29,12 @@ use os_store::ai::{answers, requests};
 use os_store::{CrawlFile, OpenMode, StoreError};
 
 use super::{
-    embed_texts_gated, gemini::GeminiEmbeddings, openai::OpenAiEmbeddings,
-    openai::OpenRouterEmbeddings, EmbeddingProvider, EmbeddingRun, EmbeddingSettings,
-    NoEmbeddingCache, RequestGate, TASK,
+    embed_texts_gated, EmbeddingProvider, EmbeddingRun, EmbeddingSettings, NoEmbeddingCache,
+    RequestGate, TASK,
 };
-use crate::adapters::ollama::OllamaAdapter;
 use crate::adapters::openrouter::OpenRouterModel;
 use crate::cache::input_hash;
-use crate::catalog::{plan_task, TaskPlan, TaskSettings, TaskType};
+use crate::catalog::{TaskPlan, TaskSettings, TaskType};
 use crate::cost::estimate::{
     confirmation_required, estimate_requests, Calibration, EstimatePath, EstimateTotals,
     PlannedEntry, PlannedRequest, RequestEstimateInput, RequestTaskEstimate,
@@ -47,12 +45,14 @@ use crate::cost::{
 };
 use crate::decisions::exec::{Confirmation, ControlState, RunControl, RunEnd, Selection};
 use crate::decisions::input::truncate_chars;
+use crate::decisions::routing::plan_with_policy;
 use crate::limits::Limiter;
 use crate::policy::{ConsentKey, FieldSet, FieldValues, InputField, PreparedInput, Redactor};
-use crate::provider::Input;
+use crate::provider::{AiProvider, Input, Model};
 use crate::run::env::{AdapterSet, RunEnv};
 use crate::run::job::{self, JobConfirmation, JobError, RunNotice};
 use crate::run_owner::RunOwner;
+use crate::tasks::prompts::run::{Embedder, Embedders};
 
 /// Texte je Lesevorgang beim Vorbereiten.
 const READ_CHUNK: usize = 256;
@@ -180,53 +180,25 @@ pub fn plan(env: &RunEnv) -> Result<TaskPlan, AiStatus> {
         .task_settings
         .get(&TaskType::Embedding)
         .unwrap_or(&default);
-    plan_task(
+    plan_with_policy(
         TaskType::Embedding,
         settings,
         &env.defaults,
         &env.provider_states,
+        env.policy,
     )
 }
 
-/// Embedding-Zugänge eines Laufs; sie teilen Sperren und Konten mit den Text-Adaptern desselben [`AdapterSet`].
-struct Providers<'a> {
-    openai: Option<OpenAiEmbeddings>,
-    openrouter: Option<OpenRouterEmbeddings>,
-    gemini: Option<GeminiEmbeddings>,
-    ollama: Option<&'a OllamaAdapter>,
+/// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu.
+fn consent_key(adapters: &AdapterSet, provider: &str) -> ConsentKey {
+    let custom = adapters.custom.iter().find(|a| a.id() == provider);
+    ConsentKey::new(provider, TASK, sent_fields()).with_origin(custom.and_then(AiProvider::origin))
 }
 
-impl<'a> Providers<'a> {
-    fn new(env: &RunEnv, adapters: &'a AdapterSet) -> Self {
-        let client = &env.providers.client;
-        Self {
-            openai: adapters
-                .decisions
-                .as_ref()
-                .map(|d| OpenAiEmbeddings::new(d.http().clone())),
-            openrouter: adapters.openrouter.as_ref().map(|a| {
-                OpenRouterEmbeddings::new(client.clone(), a.config().clone())
-                    .with_quota(a.quota().clone())
-            }),
-            gemini: adapters.gemini.as_ref().map(|a| {
-                GeminiEmbeddings::new(client.clone(), a.config().clone())
-                    .with_quota(a.quota().clone())
-            }),
-            ollama: adapters.ollama.as_ref(),
-        }
-    }
-
-    fn get(&self, id: &str) -> Option<&dyn EmbeddingProvider> {
-        fn view<P: EmbeddingProvider>(p: &Option<P>) -> Option<&dyn EmbeddingProvider> {
-            p.as_ref().map(|p| p as &dyn EmbeddingProvider)
-        }
-        match id {
-            "openai" => view(&self.openai),
-            "openrouter" => view(&self.openrouter),
-            "gemini" => view(&self.gemini),
-            "ollama" => self.ollama.map(|p| p as &dyn EmbeddingProvider),
-            _ => None,
-        }
+/// Setzt die Zählung der Requests ohne Preis fort (AI-013); ein Lesefehler darf die Obergrenze nicht aufheben.
+fn resume_unpriced(conn: &Connection, adapters: &AdapterSet, run_id: i64) {
+    for a in &adapters.custom {
+        a.resume_unpriced(requests::unpriced_requests(conn, run_id, a.id()).unwrap_or(u32::MAX));
     }
 }
 
@@ -241,9 +213,8 @@ impl Price {
         env: &RunEnv,
         adapters: &AdapterSet,
         provider: &dyn EmbeddingProvider,
-        plan: &TaskPlan,
+        model: &Model,
     ) -> Option<Self> {
-        let model = &plan.model;
         if let Some(rates) = provider.rates() {
             return Some(Self::Rates(rates));
         }
@@ -494,12 +465,13 @@ pub fn estimate_embeddings(
     let file = open_for_estimate(env, &job.crawl_path).map_err(EmbeddingJobError::Job)?;
     let plan = plan(env).ok();
     let adapters = env.providers.adapters();
-    let providers = Providers::new(env, &adapters);
+    let embedders = Embedders::new(env, &adapters);
     let model = plan.as_ref().map(|p| (&*p.model.provider, &*p.model.id));
     let work = collect(file.conn(), job, &scope, model, &env.redactor())?;
-    let price = plan
-        .as_ref()
-        .and_then(|p| Price::of(env, &adapters, providers.get(&p.model.provider)?, p));
+    let price = plan.as_ref().and_then(|p| {
+        let embedder = embedders.get(&p.model.provider, &p.model.id)?;
+        Price::of(env, &adapters, embedder.provider(), &p.model)
+    });
     Ok(estimate_work(
         &file,
         env,
@@ -564,6 +536,7 @@ struct Runner<'a> {
     conn: &'a Connection,
     provider: &'a dyn EmbeddingProvider,
     plan: &'a TaskPlan,
+    consent: ConsentKey,
     price: PriceBasis<'a>,
     limiter: &'a Limiter,
     redactor: &'a Redactor,
@@ -611,8 +584,7 @@ impl Runner<'_> {
         if self.halt.borrow().is_some() || self.control.state() != ControlState::Running {
             return false;
         }
-        let key = ConsentKey::new(&self.plan.model.provider, TASK, sent_fields());
-        if !self.env.switch.is_on() || !self.env.consent.check(&key).is_granted() {
+        if !self.env.switch.is_on() || !self.env.consent.check(&self.consent).is_granted() {
             *self.halt.borrow_mut() = Some(AiStatus::PendingConsent);
             return false;
         }
@@ -855,22 +827,20 @@ async fn run_owned(
 
     let planned = plan(env);
     let adapters = env.providers.adapters();
-    let providers = Providers::new(env, &adapters);
+    let embedders = Embedders::new(env, &adapters);
     let redactor = env.redactor();
     let model = planned
         .as_ref()
         .ok()
         .map(|p| (&*p.model.provider, &*p.model.id));
     let work = collect(conn, job, scope, model, &redactor)?;
-    let provider = planned
-        .as_ref()
-        .ok()
-        .and_then(|p| providers.get(&p.model.provider));
+    let embedder = model.and_then(|(provider, id)| embedders.get(provider, id));
+    let provider = embedder.as_ref().map(Embedder::provider);
     let price = planned
         .as_ref()
         .ok()
         .zip(provider)
-        .and_then(|(plan, p)| Price::of(env, &adapters, p, plan));
+        .and_then(|(plan, p)| Price::of(env, &adapters, p, &plan.model));
     let estimate = estimate_work(&file, env, planned.as_ref().ok(), price.as_ref(), &work)?;
 
     let decided: Vec<(i64, String)> = work
@@ -922,13 +892,16 @@ async fn run_owned(
     let ledger = job::shared_ledger(&job.crawl_path, conn, &job.config.ai.budget)?;
     let run_id = job::begin_run(conn, env, &job.config, &*ledger)?;
     let confirmation = job::confirmation_for(conn, env, run_id, job.confirmation)?;
+    resume_unpriced(conn, &adapters, run_id);
     let expected = EstimateTotals::of_tasks(std::slice::from_ref(&estimate.estimate)).expected;
     let remaining = ledger.snapshot().ok().and_then(|s| s.remaining);
     let must_wait = estimate.requests > 0
         && match confirmation {
             Confirmation::Granted => false,
+            // Ohne Preis immer nachfragen (AI-013, Nachtrag 22.12.2026).
             Confirmation::AskAbove(threshold) => {
-                confirmation_required(expected, threshold, remaining)
+                estimate.estimate.runs_unpriced()
+                    || confirmation_required(expected, threshold, remaining)
             }
         };
     let limiter = std::sync::Arc::new(env.limiter());
@@ -940,6 +913,7 @@ async fn run_owned(
         conn,
         provider,
         plan,
+        consent: consent_key(&adapters, &plan.model.provider),
         price: price.basis(),
         limiter: &limiter,
         redactor: &redactor,
@@ -1095,8 +1069,8 @@ pub struct QueryVector {
 /// Warum eine Suchanfrage keinen Vektor hat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryError {
-    /// Die Anfrage liegt über der Bestätigungsschwelle (AI-012); erwartete Kosten.
-    NeedsConfirmation(MicroUsd),
+    /// Die Anfrage liegt über der Bestätigungsschwelle (AI-012); erwartete Kosten, `None` ohne bekannten Preis (AI-013).
+    NeedsConfirmation(Option<MicroUsd>),
     /// Status nach AI-020 (z. B. `Pending (consent)`, `Error: Missing API key`, `Budget exceeded`).
     Status(AiStatus),
     Job(JobError),
@@ -1119,33 +1093,48 @@ pub async fn embed_query(
     confirmed: bool,
 ) -> Result<QueryVector, QueryError> {
     let status = |s| Err(QueryError::Status(s));
-    let key = ConsentKey::new(&source.provider, TASK, sent_fields());
+    let adapters = env.providers.adapters();
+    let key = consent_key(&adapters, &source.provider);
     if !env.switch.is_on() || !env.consent.check(&key).is_granted() {
         return status(AiStatus::PendingConsent);
     }
     let Some(text) = prepare_text(query, &env.redactor()) else {
         return status(AiStatus::SkippedEmptyInput);
     };
-    let adapters = env.providers.adapters();
-    let providers = Providers::new(env, &adapters);
-    let Some(provider) = providers.get(&source.provider) else {
+    let embedders = Embedders::new(env, &adapters);
+    let Some(embedder) = embedders.get(&source.provider, &source.model) else {
         return status(AiStatus::MissingApiKey);
     };
+    let provider = embedder.provider();
     // Ein Modell, das der Anbieter nicht mehr führt, scheitert dort mit seiner eigenen Meldung.
-    let plan = TaskPlan {
-        model: crate::provider::Model {
-            provider: source.provider.clone(),
-            id: source.model.clone(),
-            endpoint: super::ENDPOINT.into(),
-            capabilities: Default::default(),
-            capability_source: crate::provider::CapabilitySource::ModelCatalog,
-            reasoning_levels: Vec::new(),
-        },
-        ..plan(env).map_err(QueryError::Status)?
-    };
-    let Some(price) = Price::of(env, &adapters, provider, &plan) else {
+    let model = env
+        .provider_states
+        .get(&source.provider)
+        .and_then(|s| {
+            s.models
+                .iter()
+                .find(|m| m.model.id == source.model && m.model.endpoint == super::ENDPOINT)
+        })
+        .map_or_else(
+            || Model {
+                provider: source.provider.clone(),
+                id: source.model.clone(),
+                endpoint: super::ENDPOINT.into(),
+                capabilities: Default::default(),
+                capability_source: crate::provider::CapabilitySource::ModelCatalog,
+                reasoning_levels: Vec::new(),
+            },
+            |m| m.model.clone(),
+        );
+    if !env.policy.allows(&model) {
+        return status(AiStatus::SkippedPolicy);
+    }
+    let Some(price) = Price::of(env, &adapters, provider, &model) else {
         return status(AiStatus::SkippedPriceUnknown);
     };
+    if !confirmed && price.basis().is_unpriced() {
+        return Err(QueryError::NeedsConfirmation(None));
+    }
     if !confirmed {
         let tokens = crate::cost::tokens::text_tokens(text.sent.chars);
         let expected = price
@@ -1166,7 +1155,7 @@ pub async fn embed_query(
         let remaining = ledger.snapshot().ok().and_then(|s| s.remaining);
         // Kostenlose Modelle (Ollama) fragen nie nach.
         if expected.0 > 0 && confirmation_required(expected, env.threshold, remaining) {
-            return Err(QueryError::NeedsConfirmation(expected));
+            return Err(QueryError::NeedsConfirmation(Some(expected)));
         }
     }
     let owner = RunOwner::start(path, env.owner_kind, env.clock.clone())?;
@@ -1175,6 +1164,7 @@ pub async fn embed_query(
         let conn = file.conn();
         let ledger = job::shared_ledger(path, conn, &config.ai.budget)?;
         let run_id = job::begin_run(conn, env, config, &*ledger)?;
+        resume_unpriced(conn, &adapters, run_id);
         let gate = Gate {
             ledger: &*ledger,
             price: price.basis(),

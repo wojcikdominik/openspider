@@ -65,6 +65,14 @@ describe("semantic search panel", () => {
     expect(calls).toBe(2);
     expect(screen.getByText("No page reaches the minimum score.")).toBeInTheDocument();
   });
+  // spec: AI-013
+  it("asks without an amount when the price is unknown", async () => {
+    ctx.core.handlers.set("ai.semanticSearch", () => { throw { code: "InvalidInput", messageKey: "err-embeddings-confirm", args: { costMicroUsd: null }, detail: null }; });
+    render(<SemanticSearch />); await settle(50);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search query" }), { target: { value: "shoes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" })); await settle(50);
+    expect(screen.getByRole("alert")).toHaveTextContent("The price of this search is unknown.");
+  });
   // spec: INTEG-180, UI-016
   it("explains the steps instead of an empty list while there are no vectors", async () => {
     status = { ...status, missing: "embeddings.vectors", sets: [] };

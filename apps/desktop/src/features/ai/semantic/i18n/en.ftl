@@ -70,6 +70,7 @@ semantic-query = Search query
 semantic-min-score = Minimum score
 semantic-search = Search
 semantic-confirm = This search is expected to cost { $cost } USD, which is above your confirmation threshold.
+semantic-confirm-unpriced = The price of this search is unknown. The budget does not limit it.
 semantic-search-confirm = Search anyway
 semantic-results = { $total ->
     [0] No page reaches the minimum score.
