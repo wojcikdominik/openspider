@@ -1,15 +1,15 @@
 # Unabhängige Abnahme EV-01 und EV-03 (Kopie und Sendeablauf für evnxt)
 
-Stand 22.12.2026. Grundlage: `docs/spec/12-evnxt.md`, CLOUD-010 bis CLOUD-014, CLOUD-017, CLOUD-018 und Abschnitt F. Tests und Berichte des Bauers wurden nicht gelesen. Der Produktcode wurde für Aufrufe gelesen, dabei auch Teile der Umsetzung (`share/clean.rs`, `evnxt/flow.rs`, `evnxt/transfer.rs`); erwartetes Verhalten stammt nur aus der Spec.
+Stand 23.12.2026. Grundlage: `docs/spec/12-evnxt.md`, CLOUD-010 bis CLOUD-014, CLOUD-017, CLOUD-018 und Abschnitt F. Tests und Berichte des Bauers wurden nicht gelesen. Der Produktcode wurde für Aufrufe gelesen, dabei auch Teile der Umsetzung (`share/clean.rs`, `evnxt/flow.rs`, `evnxt/transfer.rs`); erwartetes Verhalten stammt nur aus der Spec.
 
-Ergebnis auf dem Mac mini (Dev-Profil): 97 von 99 Tests grün auf `int/1222` (`d4f65d5b`). Rot sind die zwei Tests zu eigenen Request-Headern; zusammen mit `fix/ev-eigene-header` sind alle 99 grün. Clippy für diese Testprogramme: sauber.
+Ergebnis auf dem Mac mini (Dev-Profil, 23.12.2026, 05:03, Commit `93bbf5a1d` mit `int/1222`): 106 von 107 Tests grün, einer rot (Befund 5). Clippy für diese fünf Testprogramme: sauber. Unter Linux (GitHub, `389c6fb4c`) waren die 62 Tests aus `os-integrations` ebenfalls grün; die Tests aus `os-store` übersetzten dort wegen eines inzwischen behobenen Fehlers im Test nicht.
 
 | Testprogramm | Tests | Inhalt |
 |---|---|---|
-| `crates/os-store/tests/acceptance_ev01_copy.rs` | 21 | Inhalt der Kopie |
-| `crates/os-store/tests/acceptance_ev01_proof.rs` | 18 | Nachweis, Inhaltskennung, Erkennung |
+| `crates/os-store/tests/acceptance_ev01_copy.rs` | 26 | Inhalt der Kopie |
+| `crates/os-store/tests/acceptance_ev01_proof.rs` | 19 | Nachweis, Inhaltskennung, Erkennung |
 | `crates/os-integrations/tests/acceptance_ev03_flow.rs` | 37 | Ablauf gegen einen eigenen Testserver |
-| `crates/os-integrations/tests/acceptance_ev03_privacy.rs` | 17 | Schlüssel, Geheimnisse, Bestätigungen, Stand, Zuordnung |
+| `crates/os-integrations/tests/acceptance_ev03_privacy.rs` | 19 | Schlüssel, Geheimnisse, Bestätigungen, Stand, Zuordnung |
 | `crates/os-integrations/tests/acceptance_ev03_answers.rs` | 6 | Ablauf mit den echten Antworten des Dienstes |
 
 ## Kriterium → Test
@@ -24,7 +24,11 @@ Ergebnis auf dem Mac mini (Dev-Profil): 97 von 99 Tests grün auf `int/1222` (`d
 | CLOUD-011 Zugangsdaten in Adressen | `credentials_in_addresses_are_refused_with_table_and_count`, `every_spelling_of_userinfo_is_found`, `an_at_sign_elsewhere_does_not_block`, `credentials_in_an_address_stop_the_upload` | grün |
 | CLOUD-011 bekannte Geheimnisse in drei Schreibweisen, Mindestlänge, Blockgrenzen | `a_known_secret_is_found_in_every_column_and_spelling`, `a_known_secret_is_found_in_the_page_source`, `a_secret_across_block_boundaries_is_found`, `the_minimum_length_is_eight` | grün |
 | CLOUD-011 Cookies mit und ohne Anmeldung | `a_site_cookie_needs_confirmation_without_login_and_blocks_with_login`, `short_or_plain_cookies_are_no_finding`, `a_site_cookie_in_the_source_is_never_sent_unasked` | grün |
-| CLOUD-011 eigene Request-Header | `own_headers_refuse_or_ask_depending_on_name_and_value`, `a_harmless_own_header_asks_before_sending` | rot bis `fix/ev-eigene-header` |
+| CLOUD-011 eigene Request-Header | `own_headers_refuse_or_ask_depending_on_name_and_value`, `a_harmless_own_header_asks_before_sending` | grün |
+| CLOUD-011 eigener `Cookie`-Header, jeder Einzelwert | `every_value_of_an_own_cookie_header_is_searched` | grün |
+| CLOUD-011 Zugangsdaten in Antwort-Headern und robots.txt | `credentials_in_headers_and_robots_are_redacted`, `credentials_in_schemeless_addresses_are_redacted`, `only_the_credentials_of_a_robots_file_change`, `an_at_sign_without_credentials_is_left_alone`, `credentials_served_by_the_site_never_reach_the_service` | grün |
+| CLOUD-011 prozentkodierte Adressen mit Zugangsdaten | `credentials_in_percent_encoded_addresses_do_not_travel` | **rot** (Befund 5) |
+| CLOUD-011 Verweigerung nennt die weiterleitende Seite | `a_redirect_to_credentials_is_refused_with_its_source` | grün |
 | CLOUD-014 Inhaltskennung | `the_content_id_ignores_what_does_not_matter`, `the_content_id_sees_every_change` | grün |
 | CLOUD-018, CLOUD-010 nur fertige, sendbare Crawls | `only_completed_spider_crawls_can_be_sent`, `stored_source_and_headers_decide`, `unsendable_crawls_cause_no_request` | grün |
 | CLOUD-010 passende Website, Kontingent an beiden Stellen, Größe | `only_a_matching_and_enabled_website_is_accepted`, `an_exhausted_quota_is_caught_at_both_checks`, `a_copy_over_the_limit_is_never_announced` | grün |
@@ -44,10 +48,9 @@ Ergebnis auf dem Mac mini (Dev-Profil): 97 von 99 Tests grün auf `int/1222` (`d
 
 1. **Behoben.** Seit Schema 11 fehlten sechs Manifest-Schlüssel in der Kopie (CLOUD-011, `crawl_meta`).
 2. **Behoben.** Derselbe Crawl an zwei Websites ergab nur einen Eintrag im Verlauf (CLOUD-013).
-3. **Offen, Entscheidung zur Spec nötig.** Zugangsdaten in den Antwort-Headern `Location` und `Link` sowie in `robots_files.body` gehen ohne Meldung mit. CLOUD-011 nennt diese Stellen nicht.
-4. **Offen, Entscheidung zur Spec nötig.** Von einem eigenen `Cookie`-Header wird nur der ganze Wert gesucht. Ein einzelner Cookie-Wert daraus im Quelltext bleibt unbemerkt.
-
-3 und 4 sind mit einer Wegwerfprobe gemessen, nicht mit einem Abnahmetest.
+3. **Behoben.** Zugangsdaten in den Antwort-Headern `Location` und `Link` sowie in `robots_files.body` gingen ohne Meldung mit. Die Spec nannte diese Stellen nicht; sie werden jetzt durch `<entfernt>` ersetzt.
+4. **Behoben.** Von einem eigenen `Cookie`-Header wurde nur der ganze Wert gesucht, nicht der einzelne Cookie-Wert.
+5. **Offen.** Ist in einer Adresse nur das `@` kodiert (`https://nutzer:kennwort%40host/` in der Query einer `Location`), gehen Benutzername und Kennwort mit, ohne Ersatz und ohne Verweigerung (CLOUD-011, „auch prozentkodiert“). Vollständig kodierte Adressen werden ersetzt.
 
 ## Lücken der Spec
 
