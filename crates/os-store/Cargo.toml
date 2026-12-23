@@ -2,6 +2,7 @@
 # von scripts/ci/testbuendel.py --write. Neue Testdateien brauchen hier keinen Eintrag und laufen von selbst.
 test = [
   { name = "acceptance_d01_questions", test = false },
+  { name = "acceptance_e01_embeddings", test = false },
   { name = "acceptance_ev00_journal", test = false },
   { name = "acceptance_ev01_copy", test = false },
   { name = "acceptance_ev01_proof", test = false },
