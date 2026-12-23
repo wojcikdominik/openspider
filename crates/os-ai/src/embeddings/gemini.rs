@@ -17,9 +17,17 @@ use os_model::ai::AiStatus;
 const TASK_TYPE: &str = "SEMANTIC_SIMILARITY";
 
 /// Kennt das Modell den Parameter `taskType`? Laut Dokumentation (<https://aistudio.google.com/docs/embeddings.md>, abgerufen am
-/// 22.12.2026) gilt er für `gemini-embedding-001`, für `gemini-embedding-2` ausdrücklich nicht; dort stünde die Aufgabe im Text.
+/// 22.12.2026) gilt er für `gemini-embedding-001`, für `gemini-embedding-2` ausdrücklich nicht; dort steht die Aufgabe im Text ([`task_prefix`]).
 fn has_task_type(model: &str) -> bool {
     bare_id(model) == "gemini-embedding-001"
+}
+
+/// Aufgabe als Text vor der Eingabe für Modelle ohne den Parameter (04 INTEG-180, Klarstellung 23.12.2026; dieselbe Quelle).
+pub fn task_prefix(model: &str) -> &'static str {
+    match bare_id(model) {
+        "gemini-embedding-2" => "task: sentence similarity | query: ",
+        _ => "",
+    }
 }
 
 /// Request-Körper. `autoTruncate: false`, damit ein zu langer Text einen Fehler ergibt (AI-008) und nicht unbemerkt

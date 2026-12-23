@@ -418,3 +418,34 @@ fn the_centroid_view_sorts_by_relevance_in_both_directions() {
     assert_eq!(view(false)[0].address, "https://embed.test/laufschuhe-a");
     assert_eq!(view(true)[0].address, "https://embed.test/steuerrecht");
 }
+
+// spec: INTEG-181, INTEG-180
+// Die Leiste nennt eine Näherung; ein Hash mit Endung zählt nur, solange der Satz diese Endung trägt (Adresse, Aufgabentext).
+#[test]
+fn approximation_is_recorded_and_a_changed_address_makes_vectors_outdated() {
+    let (addresses, vectors) = fixture();
+    let site = Site::new(&addresses);
+    let set = source("a", 8);
+    site.vectors(&set, &vectors);
+    let cfg = config();
+    let options = |exact_limit| semantic::SearchOptions {
+        exact_limit,
+        ..Default::default()
+    };
+    let approximate = |limit| {
+        semantic::run_with(&site.file, &cfg, options(limit), &CancelToken::new()).unwrap();
+        semantic::stored_is_approximate(&site.file, PAGE_EMBEDDING_PROMPT).unwrap()
+    };
+    assert!(!approximate(10));
+    assert!(approximate(9));
+    let hits = || {
+        let query = &vectors[0];
+        semantic::search::search(site.file.conn(), &set, query, 0.0, 100, &CancelToken::new())
+            .unwrap()
+            .searched
+    };
+    assert_eq!(hits(), 10);
+    let suffix = embeddings::input_suffix("", Some("https://ki.test"));
+    assert!(embeddings::set_suffix(site.file.conn(), &set.label(), &suffix).unwrap());
+    assert_eq!(hits(), 0);
+}
