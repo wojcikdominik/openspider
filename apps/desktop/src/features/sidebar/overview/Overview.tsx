@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject, type UIEvent } from "react";
 import { ComparisonNumbers } from "../../compare/ComparisonNumbers";
 import { useComparison } from "../../compare/model";
 import { useT, useFormat, useLanguageStore, type TFn } from "../../../i18n";
@@ -14,7 +14,6 @@ import { useSidebarNavigation } from "../frame/state";
 import { ChartPane } from "../overview-chart/ChartPane";
 import { OverviewChartArea } from "../overview-chart/OverviewChart";
 import { highlighted, NoMatches, OverviewSearch, writeHighlighted } from "./OverviewSearch";
-import { useLazyBlocks } from "./lazyBlocks";
 import { filterName, highlightOf, searchOverview, tabName, useOverviewSearch } from "./search";
 import { entryKey, SUMMARY_KEYS, useOverviewSelection, type EntryRef } from "./selection";
 
@@ -138,10 +137,6 @@ const TabSection = memo(function TabSection({ tab, hidden, highlight, collapsed,
   </section>;
 });
 
-/** Does the row have a second line: issue badge, status or stale mark? */
-const hasSecondLine = (filter: FilterInfo, staleSteps: readonly string[]): boolean =>
-  filter.state.kind !== "ready" || !!filter.issue && !!filter.count || staleSteps.includes(filter.analysisStep ?? "");
-
 function percent(f: Formatters, n?: number | null): string {
   return n == null ? "–" : `${f.decimal(n, 1)} %`;
 }
@@ -154,6 +149,27 @@ function SummaryCaption() {
   const t = useT();
   const selected = useSelected(SUMMARY);
   return <caption><button type="button" data-ovc-entry="summary" aria-current={selected || undefined} onClick={() => select(SUMMARY)}>{t("sidebar-summary")}</button></caption>;
+}
+
+/**
+ * UI-149: a broad search shows hundreds of rows at once, most of them below the visible part. For the first frame of a new
+ * search text the browser lays out only the blocks in view (`content-visibility`, CSS), the others in the next frame. Only at
+ * the top of the tree, where the height of the blocks below cannot move what is visible. Returns the `onScroll` handler of the
+ * tree: reading `scrollTop` right after the change would force the layout this avoids.
+ */
+function useVisibleFirst(tree: RefObject<HTMLElement | null>, search: string): (e: UIEvent<HTMLElement>) => void {
+  const before = useRef(search);
+  const scrolled = useRef(false);
+  useLayoutEffect(() => {
+    const host = tree.current;
+    if (!host || before.current === search) return;
+    before.current = search;
+    if (scrolled.current) return;
+    host.dataset.ovcVisibleFirst = "";
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { delete host.dataset.ovcVisibleFirst; }); });
+    return () => { cancelAnimationFrame(frame); delete host.dataset.ovcVisibleFirst; };
+  }, [tree, search]);
+  return useCallback(e => { scrolled.current = e.currentTarget.scrollTop > 0; }, []);
 }
 
 /** Tree keyboard (UI-102): arrow up/down moves the selection, arrow right/left expands/collapses a tab block. */
@@ -199,10 +215,6 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
     else toggle(id);
   });
   const onStartAnalysis = useLatest(startAnalysis);
-  const sizes = useMemo(() => data.tabs.map(tab => {
-    const shown = matches ? matches.tabs.get(tab.tab) ?? [] : tab.filters;
-    return { rows: shown.length, twoLine: shown.filter(filter => hasSecondLine(filter, staleSteps)).length, collapsed: shownCollapsed.includes(tab.tab) };
-  }), [data, matches, staleSteps, shownCollapsed]);
   const [rows] = useState<Rows>(() => new Map());
   // Runs after the effects of the rows, before the browser paints: new rows and new names are written in the same frame.
   useLayoutEffect(() => {
@@ -216,7 +228,7 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
       }
     }
   });
-  useLazyBlocks(tree, sizes);
+  const onScroll = useVisibleFirst(tree, search);
   const activeComparison = useComparison(s => !!s.session);
   const navigate = useSidebarNavigation(s => s.navigate);
   const crawl = useSession(s => s.crawl?.crawlId ?? null);
@@ -224,7 +236,7 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
   useEffect(() => useOverviewSelection.getState().forCrawl(crawl), [crawl]);
   const encountered = data.summary.find(r => r.key === SUMMARY_KEYS[0])?.count ?? 0;
   if (activeComparison) return <ComparisonNumbers />;
-  const content = <div ref={tree} className="os-sidebar-overview" data-searching={matches ? "" : undefined} onKeyDown={e => onTreeKey(e, onToggle, shownCollapsed)}>
+  const content = <div ref={tree} className="os-sidebar-overview" data-searching={matches ? "" : undefined} onScroll={onScroll} onKeyDown={e => onTreeKey(e, onToggle, shownCollapsed)}>
     {(!matches || matches.summary.size > 0) && <table className="os-sidebar-table"><SummaryCaption /><TableHead /><tbody>
       {SUMMARY_KEYS.map((key, i) => {
         const row = data.summary.find(r => r.key === key); if (!row || (matches && !matches.summary.has(key))) return null;

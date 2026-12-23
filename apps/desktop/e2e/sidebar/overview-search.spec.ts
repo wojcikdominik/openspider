@@ -116,7 +116,7 @@ test("all tabs: scrolling through the tree and back moves the rows evenly, with 
       const area = host.getBoundingClientRect();
       const middle = () => document.elementFromPoint(area.left + 40, area.top + area.height / 2)?.closest("tr, .os-ovc-group-row");
       const jumps: number[] = [];
-      const reserved = host.scrollHeight;
+      const initial = host.scrollHeight;
       const go = async (delta: number) => {
         for (let guard = 0; guard < 400; guard++) {
           const row = middle();
@@ -132,14 +132,14 @@ test("all tabs: scrolling through the tree and back moves the rows evenly, with 
       const last = [...host.querySelectorAll<HTMLElement>("[data-ovc-entry]")].at(-1)!.getBoundingClientRect();
       const end = { reached: last.bottom <= area.bottom + 1, height: host.scrollHeight };
       await go(-97);
-      return { steps: jumps.length, worst: Math.max(0, ...jumps), reserved, ...end, top: host.scrollTop };
+      return { steps: jumps.length, worst: Math.max(0, ...jumps), initial, ...end, top: host.scrollTop };
     });
     await test.info().attach(`scroll-${text || "all"}`, { body: JSON.stringify(result), contentType: "application/json" });
     expect(result.reached, text).toBe(true);
     expect(result.top, text).toBe(0);
     expect(result.worst, text).toBeLessThanOrEqual(2);
-    // The scrollbar shows the right length before the rows have been laid out.
-    expect(Math.abs(result.height - result.reserved) / result.height, text).toBeLessThan(0.05);
+    // All blocks have their final height after the first frames, not only when scrolled to.
+    expect(result.initial, text).toBe(result.height);
   }
 });
 

@@ -14,7 +14,6 @@ import tick from "../../../ipc/__fixtures__/Tick.json";
 import fixture from "../../../../e2e/sidebar/sidebar-dto.json";
 import { SidebarFrame } from "../frame/SidebarFrame";
 import { useSidebarNavigation } from "../frame/state";
-import { blockHeight } from "./lazyBlocks";
 import { matchParts, searchOverview, useOverviewSearch } from "./search";
 import { useOverviewSelection } from "./selection";
 
@@ -223,11 +222,4 @@ it("a change of the UI language renames mounted rows and keeps the search", asyn
   type("");
   expect(marks()).toEqual([]);
   expect(screen.getByRole("button", { name: "Beinahe-Duplikate" })).toBeVisible();
-});
-
-// spec: UI-149
-it("reserves the height of a block from its rows, second lines and collapsed state", () => {
-  const heights = { header: 34, titles: 27, row: 30, line: 18 };
-  expect(blockHeight({ rows: 10, twoLine: 2, collapsed: false }, heights)).toBe(34 + 27 + 300 + 36);
-  expect(blockHeight({ rows: 10, twoLine: 2, collapsed: true }, heights)).toBe(34);
 });
