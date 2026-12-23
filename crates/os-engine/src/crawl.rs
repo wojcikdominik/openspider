@@ -190,8 +190,16 @@ impl CrawlHandle {
 
 /// Baut das robots.txt-Gate ausschließlich über `RobotsGateConfig::from_crawl_config` (M1-N04: ohne Uhr,
 /// Token aus `user_agents::resolve`, nie die Preset-Kennung; kein Struct-Literal).
-fn build_gate(cfg: &CrawlConfig) -> RobotsGate {
-    RobotsGate::new(RobotsGateConfig::from_crawl_config(cfg))
+/// robots-Gate des Laufs; Musterdeckel und Fallenwächter fragen es bei der Aufnahme nach schon bekannten Regeln.
+fn build_gate(cfg: &CrawlConfig, core: &mut Core) -> Arc<RobotsGate> {
+    let mut gate = RobotsGate::new(RobotsGateConfig::from_crawl_config(cfg));
+    let Some(guard) = &mut core.pattern_guard else {
+        return Arc::new(gate);
+    };
+    gate.remember(guard.take_robots_files());
+    let gate = Arc::new(gate);
+    guard.set_robots(Arc::clone(&gate));
+    gate
 }
 
 /// Parse-Konfiguration: Pixelbreiten an, Token wie das robots-Gate.
@@ -755,7 +763,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         sitemap_ingest_lock: Default::default(),
         add_rx: tokio::sync::Mutex::new(add_rx),
         fetcher: init.fetcher,
-        gate: build_gate(&init.cfg),
+        gate: build_gate(&init.cfg, &mut init.core),
         pcfg: parse_config(&init.cfg),
         clock: init.clock,
         scope: init.scope,

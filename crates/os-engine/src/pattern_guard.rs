@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::Arc;
 
+use os_fetch::robots::RobotsGate;
 use os_model::ext::{FLAG_CONTENT_HASH, FLAG_PATTERN_SLOT};
 use os_model::{
     Clock, CrawlConfig, CrawlMode, LinkType, NotCrawledReason, RedirectType, RenderingMode,
@@ -111,6 +112,10 @@ pub(crate) struct PatternGuard {
     keyer: PatternKeyer,
     exempt_sitemap_urls: bool,
     counter_names: Vec<String>,
+    /// robots.txt des Laufs: Was eine schon bekannte Datei sperrt, belegt keinen Platz und wird nicht abgewiesen.
+    robots: Option<Arc<RobotsGate>>,
+    /// Gespeicherte robots.txt-Dateien (Origin, Inhalt) eines fortgesetzten Crawls, bis das Gate sie übernimmt.
+    robots_files: Vec<(String, String)>,
     clock: Arc<dyn Clock>,
     /// Aufgenommene URLs je verfolgtem Muster (für den Deckel und das Signal `content`).
     admitted: PatternMap<u32>,
@@ -136,6 +141,8 @@ impl PatternGuard {
                 .map_err(|e| EngineError::Invalid(format!("limits.pattern_rules: {e}")))?,
             exempt_sitemap_urls: l.pattern_exempt_sitemap_urls,
             counter_names: l.pattern_counter_names.clone(),
+            robots: None,
+            robots_files: Vec::new(),
             clock,
             admitted: PatternMap::default(),
             evidence: PatternMap::default(),
@@ -145,6 +152,14 @@ impl PatternGuard {
             rejected: IdSet::default(),
             trapped: IdSet::default(),
         })
+    }
+
+    pub(crate) fn take_robots_files(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.robots_files)
+    }
+
+    pub(crate) fn set_robots(&mut self, gate: Arc<RobotsGate>) {
+        self.robots = Some(gate);
     }
 
     /// Deckel oder Fallenwächter sind eingeschaltet.
@@ -227,6 +242,17 @@ impl PatternGuard {
             if key.is_some() || self.trap.is_some() {
                 push_slot(id, false, batch);
             }
+            return None;
+        }
+        // Sperrt die schon bekannte robots.txt die URL, wird sie eingereiht und beim Abruf wie sonst als gesperrt geführt.
+        if (key.is_some() || self.trap.is_some())
+            && !capped_before
+            && self
+                .robots
+                .as_ref()
+                .is_some_and(|gate| gate.blocks_already(&c.norm.url))
+        {
+            push_slot(id, false, batch);
             return None;
         }
         let address = self.addresses.as_ref().map(|known| {
@@ -537,6 +563,13 @@ pub(crate) fn restore(
         }
     }
     if guard.is_active() {
+        each_row!(
+            file,
+            "SELECT origin, body FROM robots_files WHERE fetch_status = 'ok' AND body IS NOT NULL",
+            |r| {
+                guard.robots_files.push((db(r.get(0))?, db(r.get(1))?));
+            }
+        );
         // Eine URL, die beim Aufnehmen schon bekannt war, trägt eine ältere Kennung: Sie kommt nach allen anderen, damit der
         // Wächter nach der Pause nie mehr aufnimmt als ohne sie.
         let mut late: Vec<UrlRow> = Vec::new();

@@ -172,7 +172,8 @@ pub const FLAG_LINKS_CAPPED: &str = "links_capped";
 pub const FLAG_TRAP_EVIDENCE: &str = "trap_evidence";
 /// URL-Flag einer aufgenommenen URL: Sie belegt einen Platz ihres Musters (`1`) oder keinen (`0`) (CRAWL-152). Die Engine
 /// schreibt es bei eingeschaltetem Musterdeckel oder Fallenwächter nur, wo sich das beim Fortsetzen nicht aus dem ersten
-/// Fundweg der URL ergibt: für URLs, die schon bekannt waren, und für Ziele weitergeleiteter Ressourcen.
+/// Fundweg der URL ergibt: für URLs, die schon bekannt waren, für Ziele weitergeleiteter Ressourcen und für URLs, die eine
+/// bekannte robots.txt sperrt.
 pub const FLAG_PATTERN_SLOT: &str = "pattern_slot";
 /// URL-Flag einer Seite, die der Fallenwächter für das Signal `content` gezählt hat (CRAWL-153): Wert ist der gezählte
 /// Hash (32 Hexziffern). Die Engine schreibt es mit der Seite, nur bei eingeschaltetem Signal; das Fortsetzen liest es,
