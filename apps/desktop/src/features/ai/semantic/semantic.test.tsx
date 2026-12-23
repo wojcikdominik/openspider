@@ -17,7 +17,7 @@ vi.mock("../consent/ConsentDialog", () => ({ requestConsent: vi.fn().mockResolve
 
 const SMALL = { promptId: "system:page-embedding", promptVersion: "1", provider: "openai", model: "text-embedding-3-small", dimensions: 1536, vectors: 10, selected: true };
 const LOCAL = { ...SMALL, provider: "ollama", model: "nomic", dimensions: 768, selected: false };
-const READY = { enabled: true, missing: null as string | null, sets: [SMALL, LOCAL], statuses: { Success: 10 } as Record<string, number>, similarState: "ready", relevanceState: "ready", minScore: 0.5 };
+const READY = { enabled: true, missing: null as string | null, sets: [SMALL, LOCAL], statuses: { Success: 10 } as Record<string, number>, similarState: "ready", relevanceState: "ready", addressChanged: false, approximateAbove: null as number | null, minScore: 0.5 };
 
 let ctx: ReturnType<typeof setup>;
 let status: typeof READY;
@@ -92,6 +92,19 @@ describe("bar of the Content tab", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Embedding set" }), { target: { value: "system:page-embedding|1|ollama|nomic|768" } }); await settle(50);
     expect(callsOf(ctx.core, "ai.semanticSelect")).toEqual([LOCAL]);
     expect(callsOf(ctx.core, "ai.semanticRun")).toEqual([]);
+  });
+  // spec: INTEG-180, INTEG-181
+  it("names an approximation and a changed endpoint address", async () => {
+    status = { ...status, approximateAbove: 100_000 };
+    useTabs.setState({ active: "Content" });
+    const first = render(<SemanticBar />); await settle(50);
+    expect(screen.getByText("Approximation above 100,000 pages")).toBeInTheDocument();
+    first.unmount();
+    status = { ...status, approximateAbove: null, addressChanged: true };
+    await lang("de");
+    render(<SemanticBar />); await settle(50);
+    expect(screen.queryByText(/Näherung/)).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Die Adresse des Endpunkts hat sich geändert");
   });
   // spec: AI-020
   it("names the most common reason for pages without a vector and offers to request them again", async () => {

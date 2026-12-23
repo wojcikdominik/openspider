@@ -32,6 +32,10 @@ export interface SemanticStatus {
   statuses: Record<string, number>;
   similarState: string | null;
   relevanceState: string | null;
+  /** Die Vektoren stammen von einer früheren Adresse des eigenen Endpunkts. */
+  addressChanged: boolean;
+  /** Das gespeicherte Ergebnis ist genähert, weil mehr als so viele Seiten verglichen wurden. */
+  approximateAbove: number | null;
   minScore: number;
 }
 export interface SearchHit { urlId: number; address: string; title: string | null; score: number }
@@ -69,6 +73,7 @@ export function semanticMessage(error: CmdError, t: TFn): string | null {
     case "err-embeddings-text": return t("semantic-err-text", { settings: String(args.settings ?? "") });
     case "err-embeddings-rule": return t("semantic-err-rule", { key: String(args.key ?? "") });
     case "err-embeddings-no-vectors": return t("semantic-err-no-vectors");
+    case "err-embeddings-address": return t("semantic-address-changed");
     case "err-embeddings-no-provider": return t("semantic-err-no-provider");
     case "err-embeddings-no-relevance": return t("semantic-err-no-relevance");
     case "err-embeddings-consent": return t("semantic-err-consent");

@@ -31,10 +31,12 @@ export function SemanticBar() {
     {summary.failed > 0 && <Button variant="secondary" isDisabled={blocked} onPress={() => start("failed")}>{t("semantic-retry", { count: summary.failed })}</Button>}
     <p className="os-hint" role="status">
       {!avail.enabled ? avail.reason
+        : status.addressChanged ? t("semantic-address-changed")
         : summary.failed > 0 ? t("semantic-failed", { count: summary.failed, reason: summary.reason ?? "" })
         : summary.open > 0 ? t("semantic-open", { count: summary.open })
         : status.similarState === "stale" || status.relevanceState === "stale" ? t("semantic-stale") : ""}
     </p>
+    {status.approximateAbove !== null && <p className="os-hint">{t("semantic-approximate", { limit: status.approximateAbove })}</p>}
     {error && <p className="os-error" role="alert">{error}</p>}
   </section>;
 }
