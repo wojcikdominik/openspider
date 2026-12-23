@@ -7,7 +7,6 @@ import { useColumns } from "../../../state/columns";
 import { useSession } from "../../../state/session";
 import { useTabs } from "../../../state/tabs";
 import { Button, Select } from "../../../ui/primitives";
-import { EmptyState } from "../../../ui/primitives/EmptyState";
 import { openConfig, useConfigDialog } from "../../config/frame/store";
 import { useDetailSelection } from "../../detail/frame/selection";
 import { CostHaltedHint } from "../cost/halted";
@@ -36,7 +35,7 @@ function runProblem(run: OpStatus | undefined, lang: string): string[] {
 }
 
 /** Prompts des Fensters, neu gelesen nach Crawl-Wechsel, Lauf, Zähländerung und Schließen der Konfiguration. */
-function usePrompts(): PromptsView | null {
+export function usePrompts(): PromptsView | null {
   const crawl = useSession((s) => s.crawl?.crawlId ?? null);
   const counts = useSession((s) => s.countsVersion);
   const run = useSession((s) => lastRun(s.ops)?.opId);
@@ -164,12 +163,13 @@ export function PromptsPanel() {
   const t = useT();
   const view = usePrompts();
   useCatalogSync(view?.prompts);
-  if (!view?.prompts.length) {
+  if (!view) return null;
+  if (!view.prompts.length) {
     return (
-      <EmptyState state={{ code: "NO_DATA_YET" }}>
+      <div className="os-ai-prompts-run">
         <p>{t("ai-prompts-none")}</p>
-        <Button data-ai-prompts="edit" onPress={() => openConfig({ anchor: "ai.prompts" })}>{t("ai-prompts-create")}</Button>
-      </EmptyState>
+        <div><Button data-ai-prompts="edit" onPress={() => openConfig({ anchor: "ai.prompts" })}>{t("ai-prompts-create")}</Button></div>
+      </div>
     );
   }
   return (

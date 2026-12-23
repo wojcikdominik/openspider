@@ -38,7 +38,7 @@ ai-prompts-input-none = Nur den Prompt
 ai-prompts-unavailable = { $value } (noch nicht verfügbar)
 ai-prompts-extractor = Extraktor
 ai-prompts-fields = Angaben
-ai-prompts-text = Prompt
+ai-prompts-text = Prompt-Text
 ai-prompts-text-hint = Platzhalter in doppelten Klammern werden für jede Seite ersetzt.
 ai-prompts-insert = Platzhalter einfügen
 ai-prompts-insert-choose = Auswählen …
@@ -57,7 +57,7 @@ ai-prompts-open-html = Zur Einstellung
 ## Bereich am Tab „KI“
 ai-prompts-run-region = Prompts ausführen
 ai-prompts-run = Prompts ausführen
-ai-prompts-run-which = Prompt
+ai-prompts-run-which = Welcher Prompt
 ai-prompts-run-all = Alle Prompts
 ai-prompts-run-failed = Fehlgeschlagene neu anfordern
 ai-prompts-ctx-failed = KI → Fehlgeschlagene neu anfordern

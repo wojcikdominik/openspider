@@ -57,7 +57,7 @@ ai-prompts-open-html = Go to setting
 ## Panel next to the “AI” tab
 ai-prompts-run-region = Run prompts
 ai-prompts-run = Run prompts
-ai-prompts-run-which = Prompt
+ai-prompts-run-which = Which prompt
 ai-prompts-run-all = All prompts
 ai-prompts-run-failed = Request failed ones again
 ai-prompts-ctx-failed = AI → Request failed ones again
