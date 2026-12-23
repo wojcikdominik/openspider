@@ -1,7 +1,7 @@
 //! Tab „AI Suggestions“ (08 AI-070 … AI-076; M4-V01): eine Zeile je URL mit Vorschlägen, Spalten je Element mit
 //! Präfix (`Title Suggestion …`, AI-071; `Meta Description Suggestion …`, AI-072; `H1 Suggestion …`, AI-074;
 //! `Alt Text Suggestion …`, AI-073), Filter je Element und je Prüfstatus. Zeilen mit Alt-Text-Vorschlägen sind Bilder;
-//! dieselben Spalten und den Filter `AI Alt Text Suggestions` trägt auch der Tab „Images“ ([`image_column_source`]).
+//! dieselben Spalten und den Filter `AI Alt Text Suggestions` trägt auch der Tab „Images“ ([`image_columns`]).
 //!
 //! Die Daten stehen in `ai_suggestions` (Zeilenaufbau siehe `os_store::ai::suggestions`): `candidate = 0` ist der
 //! Elementeintrag, `candidate ≥ 1` die Kandidaten in Antwortreihenfolge; `Suggestion 1` ist der gewählte bzw. sichtbare
@@ -9,9 +9,7 @@
 //! eingeschaltetem Schalter „KI (Vorschau)“ sichtbar (os-app `commands::ai_preview`).
 use std::sync::OnceLock;
 
-use os_model::CrawlConfig;
-
-use crate::defs::{ColumnDef, ColumnKind, ColumnSource, FilterDef, FilterKind, TabDef};
+use crate::defs::{ColumnDef, ColumnKind, FilterDef, FilterKind, TabDef};
 
 /// Hinweise an den Statuszellen der KI-Tabs (08 AI-020, Nachtrag 28.11.2026, K4-38): Statuswert → Hinweis-ID, keine
 /// Texte. Dieselbe Zuordnung gilt für alle Statusspalten des Bereichs (auch „AI Decisions“, M4-D02); die Texte (de, en)
@@ -357,26 +355,30 @@ pub fn tab() -> TabDef {
     tab
 }
 
-struct ImageSource;
-
-impl ColumnSource for ImageSource {
-    fn columns(&self, _cfg: &CrawlConfig) -> Vec<ColumnDef> {
-        element_columns(&ALT, false)
-    }
-    fn filters(&self, _cfg: &CrawlConfig) -> Vec<FilterDef> {
-        let [_, _, _, alt_cols] = default_columns();
-        vec![element_filter(IMAGE_FILTER, "alt", "suggest-alt", alt_cols)]
-    }
+/// Zeigt der Tab „Images“ die Alt-Text-Vorschläge? Nur, wenn das Profil sie einschaltet oder die Crawl-Datei welche hat;
+/// sonst bleiben seine Spalten und Exporte unverändert.
+pub fn alt_active(cfg: &os_model::CrawlConfig, file: Option<&os_store::CrawlFile>) -> bool {
+    (cfg.ai.enabled && cfg.ai.suggestions.alt)
+        || file.is_some_and(|f| {
+            f.conn()
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM ai_suggestions WHERE element = 'alt' AND candidate = 0)",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false)
+        })
 }
 
-/// Spalten und Filter der Alt-Text-Vorschläge im Tab „Images“ (AI-073).
-pub fn image_column_source() -> Option<Box<dyn ColumnSource>> {
-    Some(Box::new(ImageSource))
+/// Spalten der Alt-Text-Vorschläge im Tab „Images“ (AI-073; gemeldet über `ai_decisions::image_column_source`).
+pub fn image_columns() -> Vec<ColumnDef> {
+    element_columns(&ALT, false)
 }
 
-/// Namen der Spalten aus [`image_column_source`].
-pub fn image_column_keys() -> Vec<&'static str> {
-    keys(&element_columns(&ALT, false))
+/// Filter der Alt-Text-Vorschläge im Tab „Images“.
+pub fn image_filter() -> FilterDef {
+    let [_, _, _, alt_cols] = default_columns();
+    element_filter(IMAGE_FILTER, "alt", "suggest-alt", alt_cols)
 }
 
 /// Spalten- bzw. Filterausdruck der Vorschläge (Schalter „KI“ aus: `ai_decisions::strip_ai_columns`).
