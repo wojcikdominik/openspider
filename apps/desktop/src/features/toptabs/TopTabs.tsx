@@ -41,6 +41,8 @@ export function DataTabs() {
     if (useSession.getState().crawl?.crawlId !== event.crawlId) return;
     useTabs.getState().focus(event.isInternal ? "Internal" : "External", event.urlId);
   }), []);
+  // URL ids belong to one crawl: a jump that has not reached the table yet ends with it.
+  useEffect(() => () => useTabs.getState().endFocus(), [crawlId]);
   useEffect(() => registerMenuContributions("toptabs", [{ menu: "view", group: "tabs", order: 30, items: [
     { id: "view.resetTabs", labelKey: "u10-tabs-reset", action: "view.resetTabs" },
   ] }]), []);
