@@ -24,6 +24,7 @@ pub mod list_input;
 pub mod memory;
 pub(crate) mod pattern_guard;
 pub mod progress;
+pub mod prompt_input;
 pub mod queue;
 pub(crate) mod queue_disk;
 pub(crate) mod queue_maint;

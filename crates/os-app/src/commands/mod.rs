@@ -19,6 +19,8 @@ pub mod ai_decisions;
 pub mod ai_log;
 /// Schalter „KI (Vorschau)“ in der Service-Schicht (M4-F02).
 pub mod ai_preview;
+/// Eigene KI-Prompts je URL (M4-P02, INTEG-162 ff.).
+pub mod ai_prompts;
 /// Fragen-Oberfläche: Bibliotheksdialog und Fragen-Editor (M4-D06, AI-030/AI-031).
 pub mod ai_questions;
 /// KI-Lauf der Decision-Fragen: `ai.decisionsRun`, KI-Warteschlange der App, Schätzer (M4-D05).
@@ -115,6 +117,7 @@ pub fn register_all(r: &mut Registry) {
     ai_suggest::register(r);
     // M4-D06 (additiv, E3): Fragen-Commands des Bibliotheksdialogs und des Fragen-Editors.
     ai_questions::register(r);
+    ai_prompts::register(r);
     // EV-04 (additiv): evnxt-Konto, „An die Cloud senden“, Cloud-Crawl.
     evnxt::register(r);
 }
