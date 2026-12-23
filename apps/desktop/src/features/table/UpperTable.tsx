@@ -14,6 +14,7 @@ import { crawl } from "../../ipc/crawl";
 import { eventBus } from "../../ipc/events";
 import { toCmdError } from "../../ipc/errors";
 import { op } from "../../ipc/op";
+import type { Selection } from "../../ipc/gen/Selection";
 import type { ViewSpec } from "../../ipc/gen/ViewSpec";
 import { columnsForFilter, exportColumns, storedColumns, useColumns } from "../../state/columns";
 import { usePrefs } from "../../state/prefs";
@@ -62,6 +63,8 @@ import { SemanticGuide } from "../ai/semantic/SemanticGuide";
 
 const SEMANTIC_FILTERS: readonly string[] = ["Semantically Similar", "Low Relevance Content"];
 
+/** The URLs an action was requested for, with their number and the crawl they belong to. */
+type PickedSelection = { selection: Selection; total: number; crawlId?: string };
 const ignoreSelection = () => undefined;
 const ignoreContext = () => undefined;
 export function UpperTable() {
@@ -101,7 +104,7 @@ function RegularUpperTable() {
   const status = useSession(s => operation ? s.ops[operation.id] : undefined);
   const analysis = useSession(s => s.analysis);
   const [stale, setStale] = useState(false);
-  const [remove, setRemove] = useState(false); const [skipRemoval, setSkipRemoval] = useState(false);
+  const [remove, setRemove] = useState(false); const [removal, setRemoval] = useState<PickedSelection>(); const [skipRemoval, setSkipRemoval] = useState(false);
   const [copyConfirm, setCopyConfirm] = useState(false);
   const copyResolve = useRef<((ok: boolean) => void) | undefined>(undefined);
   const confirmLargeCopy = () => new Promise<boolean>(resolve => { copyResolve.current?.(false); copyResolve.current = resolve; setCopyConfirm(true); });
@@ -215,36 +218,57 @@ function RegularUpperTable() {
   // M4-N01 C10 (AI-076, K4-39): panel registered for the active tab, shown next to the grid.
   useSyncExternalStore(tabPanelStore.subscribe, tabPanelStore.version);
   const TabPanel = tabPanel(tabs.active);
-  // A new view (tab, query, crawl) or a focus request shows the focus row. A silent replacement of the same view
-  // (UI-142) is no such event: the selection keeps its rows and anchor, the table its position (UI-012, UI-018).
-  const focused = useRef<{ source?: ViewDataSource; request?: number }>({});
+  // A new view (tab, query, crawl) or a jump (`tabs.focusId`, UI-090) shows the focus row. A silent replacement of the
+  // same view (UI-142) is no such event: the selection keeps its rows and anchor, the table its position (UI-012, UI-018).
+  // A jump counts once: it waits for the view it asked for and ends there; `select`, `query` and a selection by the user
+  // end it earlier. Otherwise every later view put the selection back on the old URL, and „Remove“ (UI-114) deleted it.
+  const rowSet = JSON.stringify([tabs.active, query.filter, query.search, query.rules ?? null, segmentKey, crawlId ?? null]);
+  const focused = useRef<{ source?: ViewDataSource; rowSet?: string }>({});
+  const jumpVersion = tabs.focusId === undefined ? undefined : source?.version;
   useEffect(() => {
-    const previous = focused.current; focused.current = { source, request: tabs.focusRequest };
-    if (source && previous.source && source.continues(previous.source) && previous.request === tabs.focusRequest) return;
-    const id = tabs.focusId ?? controller.selection.focus;
-    if (id === undefined || !source) return;
+    // The controller already opens another view: its source follows and runs this effect again.
+    if (!source || controller.source !== source) return;
+    const previous = focused.current; focused.current = { source, rowSet };
+    const jump = useTabs.getState().focusId;
+    if (jump === undefined && previous.source && source.continues(previous.source)) return;
+    const id = jump ?? controller.selection.focus;
+    if (id === undefined) return;
+    const version = source.version;
     let live = true;
-    void controller.focus(id).then(row => { if (live && row !== null) grid.current?.scrollTo(row); }).catch(fail);
+    // Another sort order shows the same rows: a multi-selection stays complete (UI-004, UI-114).
+    void controller.focus(id, jump === undefined && previous.rowSet === rowSet).then(row => {
+      if (!live) return;
+      // Not found because view or version changed meanwhile: the jump stays open for the next run.
+      if (jump !== undefined && (row !== null || (controller.source === source && source.version === version))) useTabs.getState().endFocus();
+      if (row !== null) grid.current?.scrollTo(row);
+    }).catch(fail);
     return () => { live = false; };
-  }, [source, tabs.focusRequest]);
+  }, [source, tabs.focusRequest, jumpVersion]);
   useEffect(() => { if (status?.state === "failed" && status.error) fail(status.error); }, [status]);
   useEffect(() => { if (hidden) setContext(undefined); }, [hidden]);
   // UI-114: removed URLs cannot stay selected; the counter would otherwise keep showing "1 selected" for an empty table.
   useEffect(() => { if (operation?.action === "remove" && status?.state === "done") controller.setSelection(SelectionModel.empty()); }, [operation, status?.state, controller]);
   useEffect(() => { if (analysis && !analysis.running && analysis.steps.length && analysis.steps.every(step => !step.stale)) setStale(false); }, [analysis]);
   const busy = operation !== undefined && (!status || status.state === "running");
-  const actOnSelection = async (action: "recrawl" | "remove") => {
-    if (!source || !count || busy) return;
+  /** The marked URLs as they are now. A select-all names its view and version: the core refuses an outdated one. */
+  const pickSelection = (): PickedSelection | undefined => {
+    if (!source || !count || busy) return undefined;
     const selection = controller.selection.forVersion(source.viewId, source.version);
-    const total = selection.count(source.total); if (!total) return;
+    const total = selection.count(source.total);
+    return total ? { selection: selection.value, total, ...(source.crawlId ? { crawlId: source.crawlId } : {}) } : undefined;
+  };
+  // UI-114: the action runs for the URLs marked when it was requested, also if the table changes behind the dialog.
+  const actOnSelection = async (action: "recrawl" | "remove", picked = pickSelection()) => {
+    if (!picked || busy) return;
     // CRAWL-131, UI-018 (fix-sel): the core refuses the action if it no longer holds the crawl the rows came from.
-    const result = await crawl[action]({ selection: selection.value, ...(source.crawlId ? { crawlId: source.crawlId } : {}) });
-    setOperation({ id: result.opId, total, action }); setStale(true); setRemove(false); setContext(undefined);
+    const result = await crawl[action]({ selection: picked.selection, ...(picked.crawlId ? { crawlId: picked.crawlId } : {}) });
+    setOperation({ id: result.opId, total: picked.total, action }); setStale(true); setContext(undefined);
   };
   const requestRemoval = async (fromKeyboard = false) => {
-    if (!count || busy) return;
-    if (!fromKeyboard && !await confirmsRemoval()) await actOnSelection("remove");
-    else { setSkipRemoval(false); setRemove(true); }
+    const picked = pickSelection();
+    if (!picked) return;
+    if (!fromKeyboard && !await confirmsRemoval()) await actOnSelection("remove", picked);
+    else { setSkipRemoval(false); setRemoval(picked); setRemove(true); }
   };
   const copy = (keys: string[], cell = false) => {
     if (!source) return;
@@ -442,8 +466,8 @@ function RegularUpperTable() {
     </Dialog>
     <Dialog title={t("u10-remove")} isOpen={remove} onOpenChange={setRemove}
       footer={<DialogFooter okLabel={t("u10-remove")} cancelLabel={t("u10-cancel")} okVariant="danger"
-        onOk={() => void (async () => { if (skipRemoval) await saveTableState({ tableConfirmRemove: false }); await actOnSelection("remove"); })().catch(fail)} onCancel={() => setRemove(false)} />}>
-      <p>{t("u10-remove-confirm", { count })}</p>
+        onOk={() => { setRemove(false); void (async () => { if (skipRemoval) await saveTableState({ tableConfirmRemove: false }); if (removal) await actOnSelection("remove", removal); })().catch(fail); }} onCancel={() => setRemove(false)} />}>
+      <p>{t("u10-remove-confirm", { count: removal?.total ?? 0 })}</p>
       <Checkbox isSelected={skipRemoval} onChange={setSkipRemoval}>{t("u10-dont-ask")}</Checkbox>
     </Dialog>
     <Dialog title={t("u10-copy-rows")} isOpen={copyConfirm} onOpenChange={open => { setCopyConfirm(open); if (!open) copyResolve.current?.(false); }}
