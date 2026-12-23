@@ -107,7 +107,7 @@ pub(crate) struct Shared<F: Fetch> {
     pub clock: Arc<dyn Clock>,
     pub scope: CrawlScope,
     pub rules: os_url::RuleSet,
-    pub gate: RobotsGate,
+    pub gate: Arc<RobotsGate>,
     pub pcfg: ParseConfig,
     pub core: Mutex<Core>,
     pub ctl: Arc<Control>,

@@ -409,6 +409,9 @@ fn prepare(
     };
     // OUT-275 (Klärung 8): Zielschutz über alle Läufe; ein fehlender Wert (ältere Datei) gilt als `allow`.
     first.meta.extend(file.protection_after_run(run)?);
+    if let Some(guard) = &mut restored.core.pattern_guard {
+        first.trap_evidence = guard.take_evidence();
+    }
     // CRAWL-010: Datei einer älteren Version, die externe Prüfungen auf dem eigenen Host noch nicht kennzeichnet.
     for id in &restored.own_checks.backfill {
         let resource = restored.core.resource_limits.kind_of(*id).is_some();

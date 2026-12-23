@@ -389,7 +389,7 @@ pub enum EvnxtFindingKind {
 pub struct EvnxtFinding {
     /// Art.
     pub kind: EvnxtFindingKind,
-    /// Herkunft: Name der Integration bzw. des Profils, bei `ownHeader` der Name des Headers, bei `userinfo` die weiterleitende Seite.
+    /// Herkunft: Name der Integration bzw. des Profils, bei `ownHeader` der Name des Headers, bei `userinfo` die verweisende Seite.
     pub label: Option<String>,
     /// Tabelle.
     pub table: String,
