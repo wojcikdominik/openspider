@@ -17,6 +17,9 @@ use super::{quoted, Ctx, Finding, FindingKind, KnownSecret, Phase, ShareError, S
 /// Kürzere Werte kommen zufällig vor und werden nicht gesucht.
 const MIN_SECRET_CHARS: usize = 8;
 
+/// So viele Funde je Spalte werden nach einer verweisenden Seite gefragt; danach bleibt die Quelle leer.
+const MAX_SOURCE_TRIES: u64 = 50;
+
 /// Speichergrenze der Suchmuster. Passen die Cookie-Werte nicht hinein, läuft die Suche in mehreren Durchgängen.
 const MAX_PATTERN_BYTES: usize = 48 << 20;
 
@@ -151,9 +154,16 @@ fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareErro
     for (table, wanted) in ADDRESS_COLUMNS {
         let present = columns(conn, table)?;
         for column in wanted.iter().filter(|c| present.iter().any(|p| p == *c)) {
-            let id = if *table == "urls" { "id" } else { "NULL" };
+            // Zeile der betroffenen Adresse oder der Seite, auf der sie steht.
+            let id = match *table {
+                "urls" => "id",
+                "links" => "source_id",
+                "canonicals" => "url_id",
+                _ => "NULL",
+            };
             let mut stmt = conn.prepare(&format!(
-                "SELECT {column}, {id} FROM {table} WHERE instr({column}, '@') > 0"
+                "SELECT {column}, {id} FROM {table} \
+                  WHERE instr({column}, '@') > 0 OR (instr({column}, '%') > 0 AND instr({column}, '40') > 0)"
             ))?;
             let mut rows = stmt.query([])?;
             let mut count = 0;
@@ -163,12 +173,16 @@ fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareErro
                 let ValueRef::Text(t) = row.get_ref(0)? else {
                     continue;
                 };
-                if !has_userinfo(&String::from_utf8_lossy(t)) {
+                if !names_credentials(&String::from_utf8_lossy(t)) {
                     continue;
                 }
                 count += 1;
-                if let (None, Some(id)) = (&source, row.get::<_, Option<i64>>(1)?) {
-                    source = redirecting_page(conn, id, *column == "redirect_url")?;
+                if count > MAX_SOURCE_TRIES || source.is_some() {
+                    continue;
+                }
+                if let Some(id) = row.get::<_, Option<i64>>(1)? {
+                    let is_target = *table == "urls" && *column != "redirect_url";
+                    source = referring_page(conn, id, is_target)?;
                 }
             }
             add(table, column, count, source);
@@ -205,7 +219,7 @@ fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareErro
     add(
         "crawl_meta",
         "start_url",
-        u64::from(start.is_some_and(|u| has_userinfo(&u))),
+        u64::from(start.is_some_and(|u| names_credentials(&u))),
         None,
     );
     let osconfig: String = conn.query_row("SELECT osconfig FROM crawl_config", [], |r| r.get(0))?;
@@ -218,23 +232,33 @@ fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareErro
     Ok(findings)
 }
 
-/// Seite, die auf eine Adresse mit Zugangsdaten weiterleitet, ohne Zugangsdaten in ihrer eigenen Adresse. `id` ist die Zeile des
-/// Funds: bei `redirect_url` die Seite selbst, sonst das Ziel.
-fn redirecting_page(
-    conn: &Connection,
-    id: i64,
-    is_source: bool,
-) -> rusqlite::Result<Option<String>> {
-    let sql = if is_source {
-        "SELECT address FROM urls WHERE id = ?1"
+/// Seite, die auf eine Adresse mit Zugangsdaten verweist, ohne Zugangsdaten in ihrer eigenen Adresse. `id` ist diese Seite oder,
+/// mit `is_target`, die Zeile der betroffenen Adresse; dann gilt eine Weiterleitung vor einem Link.
+fn referring_page(conn: &Connection, id: i64, is_target: bool) -> rusqlite::Result<Option<String>> {
+    let queries: &[&str] = if is_target {
+        &[
+            "SELECT s.address FROM urls s WHERE s.redirect_target_id = ?1 ORDER BY s.id LIMIT 1",
+            "SELECT s.address FROM links l JOIN urls s ON s.id = l.source_id WHERE l.target_id = ?1 LIMIT 1",
+        ]
     } else {
-        "SELECT s.address FROM urls s WHERE s.redirect_target_id = ?1 ORDER BY s.id LIMIT 1"
+        &["SELECT address FROM urls WHERE id = ?1"]
     };
-    let address: Option<String> = conn
-        .prepare_cached(sql)?
-        .query_row([id], |r| r.get(0))
-        .optional()?;
-    Ok(address.map(|a| userinfo::redact(&a, true).unwrap_or(a)))
+    for sql in queries {
+        let address: Option<String> = conn
+            .prepare_cached(sql)?
+            .query_row([id], |r| r.get(0))
+            .optional()?;
+        if let Some(address) = address {
+            return Ok(Some(userinfo::redact(&address, true).unwrap_or(address)));
+        }
+    }
+    Ok(None)
+}
+
+/// Ob eine Adresse Zugangsdaten nennt: vor ihrem eigenen Host oder in einer zweiten Adresse in Pfad oder Abfrage, auch
+/// prozentkodiert (dieselbe Erkennung wie bei Antwort-Headern und robots.txt).
+fn names_credentials(address: &str) -> bool {
+    has_userinfo(address) || userinfo::redact(address, true).is_some()
 }
 
 /// Ob eine Adresse, auch eine rohe aus dem Quelltext, vor dem Host Zugangsdaten nennt. `mailto:` und andere Schemata ohne `//`
@@ -447,6 +471,8 @@ mod tests {
     fn rows_of_foreign_hosts_fail_the_structure_check() {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::schema::migrate(&mut conn, 0, crate::schema::MIGRATIONS).unwrap();
+        // Wie die Kopie selbst (`VACUUM INTO`): Die Migrationen lassen eine freie Seite zurück.
+        conn.execute_batch("VACUUM").unwrap();
         let table = |conn: &Connection| match structure(conn) {
             Err(ShareError::Structure { table, .. }) => table,
             other => panic!("{other:?}"),
