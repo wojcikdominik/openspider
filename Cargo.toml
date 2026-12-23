@@ -174,13 +174,7 @@ md4 = "0.11"
 jsonschema = { version = "=0.20.0", default-features = false, features = ["draft201909", "draft202012"] }
 docx-rs = { version = "=0.4.22", default-features = false }
 pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] }
-# Embedding-Analysen in os-analyze::semantic (INTEG-181/186/189); UMAP ist eine eigene Implementierung (kein Crate).
-space = { version = "=0.17.0", default-features = false, features = ["alloc"] }
-linfa = { version = "=0.8.1", default-features = false }
-linfa-clustering = { version = "=0.8.1", default-features = false }
-bhtsne = { version = "=0.7.14", default-features = false }
-hdbscan = { version = "=0.12.0", default-features = false, features = ["serial", "parallel"] }
-ndarray = { version = "0.16", default-features = false, features = ["std"] }
+# Die Embedding-Analysen (INTEG-181/186/189) sind eigene Umsetzungen in os-analyze::semantic.
 rand = "0.8"
 rayon = "1"
 # M4-N01 (A1): Bilddekoder als Workspace-Abhängigkeit (bisher nur in os-export); os-ai ergänzt `gif`/`webp` für die

@@ -90,7 +90,7 @@ impl Corpus {
 }
 
 /// Länge in `f64`, vorab durch den größten Betrag geteilt: auch sehr kleine und sehr große `f32`-Werte bleiben genau.
-fn normalize(vector: &mut [f32]) {
+pub(super) fn normalize(vector: &mut [f32]) {
     let max = vector.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
     if max == 0.0 {
         return;
