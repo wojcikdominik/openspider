@@ -1486,8 +1486,12 @@ fn userinfo_in_any_address_refuses_the_copy() {
         assert!(!format!("{error} {error:?}").contains("user:pass"));
         let findings = refused(Err(error));
         assert_eq!(places(&findings), [(table, column, 1)]);
-        // Nur bei einer Weiterleitung gibt es eine Seite zu nennen.
-        let source = (column == "redirect_url").then(|| "https://site.test/alt".to_string());
+        // Die Seite, die weiterleitet, verlinkt oder die Adresse als Canonical nennt.
+        let source = match (table, column) {
+            ("urls", "redirect_url") => Some("https://site.test/alt".to_string()),
+            ("urls" | "links" | "canonicals", _) => Some("https://site.test/".to_string()),
+            _ => None,
+        };
         assert_eq!(findings[0].kind, FindingKind::Userinfo { source });
     }
     let mut config = stored();
@@ -1505,6 +1509,63 @@ fn userinfo_in_any_address_refuses_the_copy() {
     );
     set_html(&Connection::open(&path).unwrap(), address.as_bytes());
     build(&path, &[]).unwrap();
+}
+
+// spec: CLOUD-011
+#[test]
+fn a_second_address_with_credentials_inside_an_address_refuses_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut n = 0;
+    let mut run = |address: &str| {
+        n += 1;
+        let path = crawl(dir.path(), &format!("{n}.ospider"), stored());
+        let conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "UPDATE urls SET url = ?1, address = ?1 WHERE id = 2",
+            [address],
+        )
+        .unwrap();
+        conn.execute("UPDATE links SET target_raw = ?1 WHERE id = 1", [address])
+            .unwrap();
+        drop(conn);
+        build(&path, &[])
+    };
+    for address in [
+        "https://site.test/login?weiter=https://nutzer:kennwort@ziel.test/x",
+        "https://site.test/login?weiter=https://nutzer:kennwort%40ziel.test/x&a=1",
+        "https://site.test/login?weiter=https%3A%2F%2Fnutzer%3Akennwort%40ziel.test%2Fx",
+        "https://site.test/login?weiter=https%253A%252F%252Fnutzer%253Akennwort%2540ziel.test",
+        "https://site.test/archiv/https://nutzer:kennwort@ziel.test/x",
+        "/login?weiter=//nutzer:kennwort@ziel.test/x",
+    ] {
+        let error = run(address).unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(
+            !shown.contains("nutzer") && !shown.contains("kennwort"),
+            "{shown}"
+        );
+        assert!(shown.contains("Verweis von https://site.test/"), "{shown}");
+        assert_eq!(
+            places(&refused(Err(error))),
+            [
+                ("urls", "url", 1),
+                ("urls", "address", 1),
+                ("links", "target_raw", 1)
+            ],
+            "{address}"
+        );
+    }
+    for address in [
+        "https://site.test/?mail=a%40b.example",
+        "https://site.test/?mail=a@b.example",
+        "https://site.test/@name",
+        "https://site.test/a:b@c",
+        "https://site.test/a%3Ab%40c?u=https%3A%2F%2Fziel.test%2F%40name&mail=a%2540b.example",
+        "https://site.test/?u=https://ziel.test&mail=a@b.example",
+        "mailto:a@b.example",
+    ] {
+        run(address).unwrap_or_else(|e| panic!("{address}: {e}"));
+    }
 }
 
 // spec: CLOUD-011
@@ -1545,7 +1606,7 @@ fn the_page_redirecting_to_credentials_is_named_without_credentials() {
         sources,
         ["url", "address", "redirect_url"].map(|c| (c.to_string(), page.clone()))
     );
-    assert!(shown.contains("Weiterleitung von https://site.test/alt?x=1"));
+    assert!(shown.contains("Verweis von https://site.test/alt?x=1"));
 
     // Steht die Quelle selbst mit Zugangsdaten da, sind sie ersetzt.
     let (sources, _) = source("b.ospider", "https://nutzer:kennwort@site.test/alt", &[]);
@@ -1906,6 +1967,8 @@ fn foreign_missing_and_newer_files_are_errors() {
 // ---------------------------------------------------------------------------------------------------------------
 // Messung
 
+/// `OS_BENCH_ENCODED=1`: jede Linkadresse mit prozentkodierter Abfrage, der teure Fall der Prüfung auf Zugangsdaten.
+///
 /// Synthetischer Crawl: `OS_BENCH_PAGES` Seiten (Standard 20 000) mit je 30 Links und rund `OS_BENCH_KB` KB Quelltext
 /// (Standard 100). Schreibt Dauer je Abschnitt und Größen auf stdout. Der Speicherbedarf ist von außen zu messen
 /// (`/usr/bin/time -l`); `OS_BENCH_PACKED` legt die gepackte Kopie ab, `OS_BENCH_KEEP` die entpackte (für `scripts/ci/read_api_smoke.py`).
@@ -1920,6 +1983,16 @@ fn bench_copy_of_a_large_crawl() {
             .unwrap_or(default)
     };
     let (pages, kb) = (number("OS_BENCH_PAGES", 20_000), number("OS_BENCH_KB", 100));
+    let encoded = number("OS_BENCH_ENCODED", 0) == 1;
+    let raw_target = |id: u64, position: u64| {
+        if encoded {
+            format!(
+                "/seite-{position}?mail=a%40b.example&weiter=https%3A%2F%2Fziel.test%2Fpfad%2F{id}"
+            )
+        } else {
+            format!("/seite-{position}")
+        }
+    };
     let dir = match std::env::var_os("OS_BENCH_DIR") {
         Some(d) => tempfile::tempdir_in(d).unwrap(),
         None => tempfile::tempdir().unwrap(),
@@ -1974,7 +2047,7 @@ fn bench_copy_of_a_large_crawl() {
                      VALUES (?1, ?2, ?3, 'Hyperlink', ?4, 'Weiter', 1, '/html/body/div[3]/p/a')",
                 )
                 .unwrap()
-                .execute(params![id, random() % pages + 3, format!("/seite-{position}"), position])
+                .execute(params![id, random() % pages + 3, raw_target(id, position), position])
                 .unwrap();
             }
             for (position, name) in ["content-type", "server", "date", "x-cache"]
