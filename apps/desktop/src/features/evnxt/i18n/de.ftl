@@ -114,7 +114,7 @@ evnxt-block-consent = Deine Zustimmung fehlt.
 evnxt-block-confirm = Bestätige die Hinweise oben.
 evnxt-restart = Als Cloud Crawl neu starten…
 evnxt-open-access = API-Zugriff öffnen
-evnxt-details = Einzelheiten
+evnxt-details = Details
 
 ## Warum ein Crawl nicht sendbar ist
 evnxt-select-one = Wähle genau einen Crawl aus.
