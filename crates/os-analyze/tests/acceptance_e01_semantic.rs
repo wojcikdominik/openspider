@@ -291,7 +291,7 @@ fn fragment_variants_count_as_one_partner_of_a_third_page() {
     let site = Site::new(&pages(&[("/b#y", v), ("/a", v), ("/b#x", v)]));
     let cfg = config();
     assert!(!cfg.advanced.crawl_fragments);
-    for exact_limit in [50_000, 0] {
+    for exact_limit in [100_000, 0] {
         let options = SearchOptions {
             exact_limit,
             ..SearchOptions::default()

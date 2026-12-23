@@ -23,11 +23,13 @@ fn approximate() -> SearchOptions {
 
 // spec: INTEG-181
 // acceptance: independent
-// „Bis 50.000 URLs wird exakt gerechnet“, darüber genähert: Die Grenze selbst gehört noch zur exakten Rechnung.
+// Festlegung 23.12.2026: bis 100.000 Seiten exakt, darüber genähert mit einem Budget von 32.768. Die Grenze selbst gehört noch
+// zur exakten Rechnung.
 #[test]
 fn the_switch_happens_above_the_limit() {
-    assert_eq!(EXACT_LIMIT, 50_000);
-    assert_eq!(SearchOptions::default().exact_limit, 50_000);
+    assert_eq!(EXACT_LIMIT, 100_000);
+    assert_eq!(SearchOptions::default().exact_limit, 100_000);
+    assert_eq!(SearchOptions::default().candidate_budget, 32_768);
     let site = Site::new(&ten_pages());
     let cfg = config();
     for (exact_limit, approximate) in [(9, true), (10, false), (11, false)] {
@@ -72,7 +74,7 @@ fn the_approximation_reaches_the_recall_of_the_spec() {
     let site = Site::new(&data.pages);
     let cfg = config();
     let rows = run(&site.load_with(&cfg, &source(48), approximate()), &cfg);
-    check_recall(&data, &rows);
+    check_recall(&data, &rows, true);
 }
 
 // spec: INTEG-184
@@ -207,7 +209,9 @@ fn reference_closest(pages: &[(String, Vec<f32>)]) -> Vec<usize> {
     closest
 }
 
-fn check_recall(data: &Clustered, rows: &[Out]) {
+/// Mindestens 99 % der eingebetteten Paare (die einzigen ab der Schwelle), je Seite als nächster Partner. Mit `every_closest` auch
+/// 99 % aller nächsten Partner; ohne darf er unterhalb der Schwelle abweichen (Festlegung 23.12.2026) und wird nur gemeldet.
+fn check_recall(data: &Clustered, rows: &[Out], every_closest: bool) {
     assert_eq!(rows.len(), data.pages.len());
     let closest = reference_closest(&data.pages);
     let mut same = 0;
@@ -226,6 +230,7 @@ fn check_recall(data: &Clustered, rows: &[Out]) {
             is_similar(find(a))
                 && is_similar(find(b))
                 && find(a).closest.as_ref().map(|c| &c.0) == Some(b)
+                && find(b).closest.as_ref().map(|c| &c.0) == Some(a)
         })
         .count();
     println!(
@@ -233,38 +238,45 @@ fn check_recall(data: &Clustered, rows: &[Out]) {
         rows.len(),
         data.pairs.len()
     );
-    assert!(same * 100 >= rows.len() * 99, "{same} von {}", rows.len());
+    if every_closest {
+        assert!(same * 100 >= rows.len() * 99, "{same} von {}", rows.len());
+    }
     assert!(pairs * 100 >= data.pairs.len() * 99, "{pairs} Paare");
 }
 
-fn large(count: usize) {
+fn large(count: usize, options: SearchOptions, approximate: bool) {
     let data = clustered(count, 256, 1_000, 60);
     let site = Site::new(&data.pages);
     let cfg = config();
-    let analysis = site.load(&cfg, &source(256));
-    assert!(analysis.is_approximate());
+    let analysis = site.load_with(&cfg, &source(256), options);
+    assert_eq!(analysis.is_approximate(), approximate);
     let start = Instant::now();
     let rows = run(&analysis, &cfg);
-    println!("{count} URLs genähert: {:?}", start.elapsed());
-    check_recall(&data, &rows);
+    println!(
+        "{count} URLs, genähert {approximate}: {:?}",
+        start.elapsed()
+    );
+    check_recall(&data, &rows, !approximate);
 }
 
 // spec: INTEG-181
 // acceptance: independent
-// Eigener Datensatz nach der Beschreibung von `embed-bench-60k`: 60.000 Vektoren, Gruppen, 1.000 Paare ≥ 0,95, fester Seed.
+// Eigener Datensatz nach der Beschreibung von `embed-bench-60k`: 60.000 Vektoren mit 256 Dimensionen, Gruppen, 1.000 Paare
+// ≥ 0,95, fester Seed. Im Produkt rechnet diese Menge seit der Festlegung vom 23.12.2026 exakt; die Näherung wird erzwungen.
 #[test]
 #[ignore = "Benchmark: 60.000 Vektoren, Vergleich über alle Paare, nur im Release-Profil sinnvoll"]
 fn benchmark_60k_reaches_the_recall_of_the_spec() {
-    large(60_000);
+    large(60_000, SearchOptions::default(), false);
+    large(60_000, approximate(), true);
 }
 
 // spec: INTEG-181
 // acceptance: independent
-// Dieselbe Quote deutlich über der Grenze, wo die Näherung nicht mehr jedes Paar ansehen kann.
+// Dieselbe Quote der Paare über der Grenze von 100.000, wo das Produkt von selbst nähert.
 #[test]
 #[ignore = "Benchmark: 150.000 Vektoren, Vergleich über alle Paare, nur im Release-Profil sinnvoll"]
 fn benchmark_150k_reaches_the_recall_of_the_spec() {
-    large(150_000);
+    large(150_000, SearchOptions::default(), true);
 }
 
 // spec: INTEG-181
