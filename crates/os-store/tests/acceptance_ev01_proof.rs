@@ -87,7 +87,7 @@ fn credentials_in_addresses_are_refused_with_table_and_count() {
         let findings = refused(&site, &[], &["geheimwort", "nutzer:"]);
         let found = findings
             .iter()
-            .find(|f| f.table == *table && f.kind == FindingKind::Userinfo)
+            .find(|f| f.table == *table && matches!(f.kind, FindingKind::Userinfo { .. }))
             .unwrap_or_else(|| panic!("{sql}: {findings:?}"));
         assert_eq!(found.count, *count, "{sql}");
         let message = ShareError::Refused(findings.clone()).to_string();
