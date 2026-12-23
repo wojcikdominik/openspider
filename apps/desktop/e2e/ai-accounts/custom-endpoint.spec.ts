@@ -55,7 +55,7 @@ test("Eigenen Endpunkt anlegen, verbinden, Modell übernehmen, Adresse ändern u
   await form.getByLabel("Key header").fill("api-key");
   await form.getByRole("button", { name: "Create endpoint" }).click();
   await expect(form).toBeHidden();
-  await expect(tabs).toHaveCount(12);
+  await expect(tabs).toHaveCount(13);
   expect(hits).toHaveLength(0);
 
   const status = dialog.getByTestId("ai-account-status-custom:gw");
