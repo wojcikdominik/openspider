@@ -983,14 +983,13 @@ impl<'a> Session<'a> {
             commit.results.push(p.result(url_id, &status, result));
         }
         let saved = store::commit(run.conn, &commit);
+        // Auch eine nicht gespeicherte Antwort ist bezahlt und zählt zum Budget (AI-013, Klarstellung 23.12.2026).
         if sent > 0 {
             self.tools.limiter.note_save(saved.is_ok());
+            hold.settle(cost);
         }
         saved?;
         run.requests.set(run.requests.get() + sent);
-        if sent > 0 {
-            hold.settle(cost);
-        }
         Ok(())
     }
 
@@ -1113,18 +1112,19 @@ impl<'a> Session<'a> {
             commit.vectors = Some((p.source(dimensions), rows));
         }
         let saved = store::commit(run.conn, &commit);
-        if !costs.is_empty() {
+        let sent = costs.len() as u64;
+        if sent > 0 {
             self.tools.limiter.note_save(saved.is_ok());
+        }
+        for (hold, cost) in holds.into_iter().zip(costs) {
+            hold.settle(cost);
         }
         if let Err(e) = saved {
             // Der Vektorindex nennt sonst Vektoren, die nicht gespeichert sind.
             self.vectors.borrow_mut().remove(&index);
             return Err(e);
         }
-        run.requests.set(run.requests.get() + costs.len() as u64);
-        for (hold, cost) in holds.into_iter().zip(costs) {
-            hold.settle(cost);
-        }
+        run.requests.set(run.requests.get() + sent);
         // Abgelehnter Schlüssel: Kein weiteres Bündel dieses Anbieters.
         for (_, rejection) in self
             .tools

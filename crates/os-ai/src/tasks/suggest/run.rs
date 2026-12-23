@@ -903,13 +903,14 @@ impl Engine<'_> {
         if sent.iter().any(|s| s.sent) {
             self.limiter.note_save(result.is_ok());
         }
-        // Verbuchung nach dem Commit: gesendete Requests mit ihren Ist-Kosten, nicht gesendete werden freigegeben.
+        // Gesendete Requests zählen mit ihren Ist-Kosten, auch wenn die Antwort nicht gespeichert ist (AI-013, Klarstellung
+        // 23.12.2026); nicht gesendete werden freigegeben.
         let mut cost = costs.into_iter();
         for s in sent {
             let Some(reservation) = &s.reservation else {
                 continue;
             };
-            if s.sent && result.is_ok() {
+            if s.sent {
                 let actual = cost.next().unwrap_or(MicroUsd(0));
                 let _ = self.ledger.settle(reservation.id, actual);
             } else {

@@ -2557,25 +2557,19 @@ impl<'a> DecisionRun<'a> {
         });
         let logged = rows.len() as u64;
         let saved = self.commit_marked(&rows, &answer_rows, &cache_rows, any_normalized);
-        if logged > 0 {
+        // Auch eine nicht gespeicherte Antwort ist bezahlt und zählt zum Budget (AI-013, Klarstellung 23.12.2026).
+        if logged == 0 {
+            release(done.reservation);
+        } else {
             self.limiter.note_save(saved.is_ok());
+            if let Some((id, _)) = done.reservation {
+                let _ = self.ledger.settle(id, total);
+            }
         }
         match saved {
-            Ok(_) => {
-                report.requests_logged += logged;
-                if let Some((id, _)) = done.reservation {
-                    if logged == 0 {
-                        let _ = self.ledger.release(id);
-                    } else {
-                        let _ = self.ledger.settle(id, total);
-                    }
-                }
-            }
-            Err(e) => {
-                // Antwort nicht übernommen: Einträge bleiben `Pending`, Reservierung verfällt (AI-020).
-                release(done.reservation);
-                report.commit_errors.push(e.to_string());
-            }
+            Ok(_) => report.requests_logged += logged,
+            // Die Einträge bleiben `Pending` (AI-020).
+            Err(e) => report.commit_errors.push(e.to_string()),
         }
         Ok(())
     }

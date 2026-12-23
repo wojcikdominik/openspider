@@ -5,6 +5,7 @@
 mod support;
 
 use os_app::App;
+use os_model::budget::{BudgetLedger, MicroUsd};
 use os_model::CrawlConfig;
 use os_store::{CrawlFile, OpenMode};
 use serde_json::{json, Value};
@@ -25,6 +26,7 @@ fn sql(path: &std::path::Path, text: &str) {
 }
 
 // spec: AI-020
+// spec: AI-013
 // spec: AI-070
 // spec: INTEG-162
 // Antwort, Cache-Eintrag und Protokollzeile stehen in einer Transaktion; scheitert sie, bleibt der Eintrag offen und der nächste Lauf
@@ -70,11 +72,24 @@ async fn every_run_names_answers_the_crawl_file_did_not_take() {
              BEGIN SELECT RAISE(ABORT, 'database is locked'); END;",
         );
         let before = sent();
+        // Das Budget der Datei bleibt über den Lauf hinaus offen: Es zählt auch die nicht gespeicherten, bezahlten Antworten
+        // (AI-013, Klarstellung 23.12.2026); nach dem erneuten Öffnen zählen nur die Protokollzeilen.
+        let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+        let open_ledger =
+            || os_ai::run::job::shared_ledger(&path, file.conn(), &cfg.ai.budget).unwrap();
+        let ledger = open_ledger();
+        let saved = ledger.snapshot().unwrap().spent;
         let result = finished(&app, command, args).await;
         let first = sent() - before;
         // Nach der dritten nicht gespeicherten Antwort in Folge geht nichts mehr hinaus.
         assert_eq!(first, 3 * per_answer, "{command}: {result}");
         assert_eq!(result["end"], "SaveFailed", "{command}: {result}");
+        let now = ledger.snapshot().unwrap();
+        assert!(now.spent > saved, "{command}: {saved:?}");
+        assert_eq!(now.reserved, MicroUsd(0), "{command}");
+        drop(ledger);
+        assert_eq!(open_ledger().snapshot().unwrap().spent, saved, "{command}");
+        drop(file);
         let notices = result["notices"].as_array().unwrap();
         let told = |lang: &str, text: &str| {
             notices
