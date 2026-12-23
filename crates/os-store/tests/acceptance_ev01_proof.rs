@@ -113,7 +113,8 @@ fn credentials_in_the_configuration_are_refused() {
 
 // spec: CLOUD-011
 // acceptance: independent
-// `user@` und `user:pass@` in allen Schreibweisen, die ein Browser als Zugangsdaten liest.
+// `user@` und `user:pass@` in allen Schreibweisen, die ein Browser als Zugangsdaten liest, auch in einer zweiten Adresse in Pfad oder
+// Abfrage; dort sind `:`, `/` und `@` je einzeln im Klartext, einfach oder doppelt kodiert (Nachtrag 23.12.2026).
 #[test]
 fn every_spelling_of_userinfo_is_found() {
     let mut missed = Vec::new();
@@ -131,6 +132,13 @@ fn every_spelling_of_userinfo_is_found() {
         "https:\\\\nutzer:kennwort@example.org/",
         "https://nutzer:kennwort@[::1]/",
         "https://nutzer:kennwort@example.org?x",
+        "https://example.org?u=https://a:b@c/",
+        "https://example.org/a?weiter=https://nutzer:kennwort%40ziel.example/x",
+        "https://example.org/a?weiter=https%3A//nutzer%3akennwort@ziel.example/x",
+        "https://example.org/a?weiter=https%3A%2F%2Fnutzer%3Akennwort%40ziel.example%2Fx",
+        "https://example.org/a?weiter=https%253A%252F%252Fnutzer%253Akennwort%2540ziel.example",
+        "https://example.org/umleiten/https://nutzer:kennwort@ziel.example/x",
+        "/umleiten/https%3A%2F%2Fnutzer%40ziel.example",
     ] {
         let site = Site::new();
         site.edit(|c| {
@@ -158,7 +166,9 @@ fn an_at_sign_elsewhere_does_not_block() {
         "/bild@2x.png",
         "bild@2x.png",
         "tel:+49@1",
-        "https://example.org?u=https://a:b@c/",
+        "https://example.org/a?weiter=https://ziel.example/x&mail=info@example.org",
+        "https://example.org/a?weiter=https%3A%2F%2Fziel.example%2F%40nutzer",
+        "https://example.org/umleiten/https://ziel.example/@nutzer",
     ] {
         let site = Site::new();
         site.edit(|c| {
@@ -175,6 +185,44 @@ fn an_at_sign_elsewhere_does_not_block() {
         }
     }
     assert!(wrong.is_empty(), "zu Unrecht verweigert: {wrong:#?}");
+}
+
+// spec: CLOUD-011
+// acceptance: independent
+// Führt ein Link auf eine Adresse mit Zugangsdaten in der Abfrage, nennt die Meldung die Seite mit dem Link. Trägt diese Seite selbst
+// Zugangsdaten in ihrer Adresse, erscheinen auch die nicht.
+#[test]
+fn a_link_to_credentials_is_refused_with_its_source() {
+    const TARGET: &str = "https://example.org/a?weiter=https://nutzer:geheimwort@ziel.example/x";
+    for (page, named) in [
+        (
+            "https://shop.example.org/angebot",
+            "https://shop.example.org/angebot",
+        ),
+        (
+            "https://shop.example.org/start?von=https://zweiter:kennwort77@ziel.example/y",
+            "shop.example.org/start",
+        ),
+    ] {
+        let site = Site::new();
+        site.edit(|c| {
+            c.execute("UPDATE urls SET url=?1, address=?1 WHERE id=3", [page])
+                .unwrap();
+            add_url(c, 9, TARGET, true);
+            c.execute(
+                "INSERT INTO links(source_id,target_id,target_raw,link_type,position,follow,link_origin)
+                 VALUES (3,9,?1,'Hyperlink',0,1,'HTML')",
+                [TARGET],
+            )
+            .unwrap();
+        });
+        let findings = refused(&site, &[], &["geheimwort", "nutzer:", "kennwort77"]);
+        let message = ShareError::Refused(findings).to_string();
+        assert!(
+            message.contains(named),
+            "die verlinkende Seite fehlt: {message}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
