@@ -286,7 +286,7 @@ impl Sample {
         let conn = file.conn();
         let rules = CompiledRules::compile(&cfg.embeddings)?;
         let pages = super::pages(file, cfg, &rules, cancel)?;
-        let inputs = embeddings::inputs_of(conn, &source.prompt_id)?;
+        let inputs = embeddings::expected_inputs(conn, source)?;
         let members: Option<HashSet<i64>> = match options.segment {
             Some(segment) => Some(
                 conn.prepare("SELECT url_id FROM url_segments WHERE segment_id = ?1")?

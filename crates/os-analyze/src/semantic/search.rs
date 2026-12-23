@@ -63,7 +63,7 @@ pub fn search(
     if norm == 0.0 || query.len() != source.dimensions as usize {
         return Ok(Hits::default());
     }
-    let inputs = embeddings::inputs_of(conn, &source.prompt_id)?;
+    let inputs = embeddings::expected_inputs(conn, source)?;
     let floor = if min_score <= 0.0 {
         f64::NEG_INFINITY
     } else {

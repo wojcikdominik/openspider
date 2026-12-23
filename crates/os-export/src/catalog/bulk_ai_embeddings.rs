@@ -71,7 +71,7 @@ fn run(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportEr
         .into_iter()
         .find(|p| p.id == source.prompt_id)
         .map_or_else(|| source.prompt_id.clone(), |p| p.display_name);
-    let current = embeddings::inputs_of(conn, &source.prompt_id)?;
+    let current = embeddings::expected_inputs(conn, &source)?;
     let mut pages: Vec<(String, i64)> = Vec::new();
     {
         let mut address =

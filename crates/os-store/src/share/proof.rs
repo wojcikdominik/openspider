@@ -471,6 +471,8 @@ mod tests {
     fn rows_of_foreign_hosts_fail_the_structure_check() {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::schema::migrate(&mut conn, 0, crate::schema::MIGRATIONS).unwrap();
+        // Wie die Kopie selbst (`VACUUM INTO`): Die Migrationen lassen eine freie Seite zurück.
+        conn.execute_batch("VACUUM").unwrap();
         let table = |conn: &Connection| match structure(conn) {
             Err(ShareError::Structure { table, .. }) => table,
             other => panic!("{other:?}"),

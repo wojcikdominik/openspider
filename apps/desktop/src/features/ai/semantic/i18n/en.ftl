@@ -22,6 +22,8 @@ semantic-open = { $count ->
 }
 semantic-open-cluster = Show content clusters
 semantic-stale = The results are out of date. Run the crawl analysis again.
+semantic-address-changed = The address of the endpoint has changed, so the embeddings are out of date. Compute them again.
+semantic-approximate = Approximation above { $limit } pages
 semantic-set = Embedding set
 semantic-set-none = No set selected
 semantic-set-option = { $provider } · { $model } · { NUMBER($dimensions, useGrouping: "false") } dimensions · { $vectors ->

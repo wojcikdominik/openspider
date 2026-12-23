@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
+use os_ai::custom::EndpointExt;
 use os_ai::embeddings::run::{
     embed_query_blocking, estimate_embeddings, run_embeddings_blocking, sent_fields, EmbeddingJob,
-    EmbeddingJobError, QueryError, Source,
+    EmbeddingJobError, InputContext, QueryError, Source,
 };
 use os_ai::run::JobConfirmation;
 use os_analyze::defs::ColumnKind;
@@ -20,7 +21,7 @@ use os_analyze::semantic::{self, search};
 use os_export::{ExportError, Format, TableWriter};
 use os_model::ai::prompts::embedding_prompt;
 use os_model::ai::AiStatus;
-use os_model::config::{PAGE_EMBEDDING_MAX_CHARS, PAGE_EMBEDDING_PROMPT};
+use os_model::config::{CUSTOM_PREFIX, PAGE_EMBEDDING_MAX_CHARS, PAGE_EMBEDDING_PROMPT};
 use os_model::{AnalysisStep, CrawlConfig, FilterState, Value as Cell};
 use os_store::ai::embeddings::{self as store, EmbeddingSource};
 use serde::{Deserialize, Serialize};
@@ -305,17 +306,19 @@ impl SetView {
     }
 }
 
-/// `ai.semanticStatus` → `{enabled, missing, sets, statuses, similarState, relevanceState, minScore}`. `missing`: fehlende
+/// `ai.semanticStatus` → `{enabled, missing, sets, statuses, similarState, relevanceState, addressChanged,
+/// approximateAbove, minScore}`. `missing`: fehlende
 /// Voraussetzung (`embeddings.enabled`, Speicher-Einstellungen, `embeddings.vectors`) oder `null`.
 fn semantic_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
         let Some(s) = app.sessions().current(&ctx.window) else {
             return to_json(
-                &json!({ "enabled": false, "missing": null, "sets": [], "statuses": {}, "similarState": null, "relevanceState": null, "minScore": search::DEFAULT_MIN_SCORE }),
+                &json!({ "enabled": false, "missing": null, "sets": [], "statuses": {}, "similarState": null, "relevanceState": null, "addressChanged": false, "approximateAbove": null, "minScore": search::DEFAULT_MIN_SCORE }),
             );
         };
         let cfg = s.config.clone();
+        let endpoints = app.settings_snapshot().ai_app.custom_endpoints.clone();
         let view = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
@@ -331,8 +334,29 @@ fn semantic_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, Cm
                         .map(|s| s.as_str().to_string())
                         .ok()
                 };
+                let address_changed = match &active {
+                    Some(source) => {
+                        let origin = endpoints
+                            .iter()
+                            .find(|e| e.provider_id() == source.provider)
+                            .map(EndpointExt::origin);
+                        // Ein gelöschter Endpunkt hat keine Adresse, die sich geändert haben könnte.
+                        (origin.is_some() || !source.provider.starts_with(CUSTOM_PREFIX))
+                            && !InputContext::new(
+                                &source.provider,
+                                &source.model,
+                                origin.as_deref(),
+                            )
+                            .matches(file.conn(), source)?
+                    }
+                    None => false,
+                };
+                let approximate =
+                    semantic::stored_is_approximate(file, &semantic::result_prompt(file, &cfg)?)?;
                 Ok(json!({
                     "enabled": cfg.embeddings.enabled,
+                    "addressChanged": address_changed,
+                    "approximateAbove": approximate.then_some(semantic::EXACT_LIMIT),
                     "missing": missing,
                     "sets": sets,
                     "statuses": store::status_counts(file.conn())?,
@@ -574,6 +598,7 @@ fn query_error(e: QueryError) -> CmdError {
             CmdError::new(ErrorCode::InvalidInput, "err-embeddings-confirm")
                 .with_arg("costMicroUsd", cost.map(|c| c.0))
         }
+        QueryError::Outdated => CmdError::new(ErrorCode::Stale, "err-embeddings-address"),
         QueryError::Status(AiStatus::PendingConsent) => {
             CmdError::new(ErrorCode::Permission, "err-embeddings-consent")
         }
@@ -688,7 +713,7 @@ pub(crate) async fn duplicates(app: &App, s: SessionInfo, a: DuplicatesArgs) -> 
                 let matching = stored
                     .as_ref()
                     .zip(today)
-                    .filter(|((hash, _), today)| *hash == today.hash)
+                    .filter(|((hash, _), today)| store::text_hash(hash) == today.hash)
                     .map(|(_, today)| today);
                 let end = offset.saturating_add(partners.len() as u64);
                 to_json(&DuplicatesResult {

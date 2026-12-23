@@ -625,3 +625,94 @@ async fn a_local_only_policy_blocks_pages_and_queries() {
     assert_eq!(error, Err(QueryError::Status(AiStatus::SkippedPolicy)));
     assert_eq!(mock.posts(PATH).len(), 1);
 }
+
+// spec: INTEG-180, INTEG-161
+// Neue Adresse desselben Endpunkts: Die Suche vergleicht nicht mit alten Vektoren, der nächste Lauf fordert sie neu an.
+#[tokio::test]
+async fn a_new_address_of_a_custom_endpoint_makes_the_vectors_outdated() {
+    let mock = Mock::start().await;
+    let mut site = Site::new(&["Eins", "Zwei"]);
+    let env = |host: &str| {
+        let e = endpoint(
+            "test",
+            &base(&mock, host),
+            vec![custom::embedding_model("embed-only")],
+        );
+        custom::env(&mock, &[], &[e], &keys(), Names::mock())
+    };
+    let first = with_choice(
+        env("a.compat.mock.test"),
+        &mut site,
+        "custom:test",
+        "embed-only",
+    );
+    assert_eq!(site.run(&first).await.vectors, 2);
+    assert_eq!(site.run(&first).await.requests, 0);
+    let moved = with_choice(
+        env("b.compat.mock.test"),
+        &mut site,
+        "custom:test",
+        "embed-only",
+    );
+    let file = site.file();
+    let source = store::selected(file.conn(), "custom:test/embed-only")
+        .unwrap()
+        .unwrap();
+    file.set_meta("analysis_stale", "0").unwrap();
+    let error = embed_query(&moved, &site.path, &site.cfg, &source, "Frage", true).await;
+    assert_eq!(error, Err(QueryError::Outdated));
+    assert_eq!(mock.posts(COMPAT).len(), 1);
+    let run = site.run(&moved).await;
+    assert_eq!((run.requests, run.vectors), (1, 2));
+    assert_eq!(
+        file.get_meta("analysis_stale").unwrap().unwrap(),
+        "embeddings"
+    );
+    let found = embed_query(&moved, &site.path, &site.cfg, &source, "Frage", true).await;
+    assert!(found.is_ok(), "{found:?}");
+}
+
+// spec: INTEG-180
+// `gemini-embedding-2` erhält die Aufgabe im Text, für Seite und Anfrage gleich; die Grenze von 5.000 Zeichen gilt dem Seitentext.
+#[tokio::test]
+async fn gemini_embedding_2_gets_the_task_as_a_prefix() {
+    let mock = Mock::start().await;
+    let mut site = Site::new(&[&"x".repeat(6_000)]);
+    let mut model = embedding_model("gemini-embedding-2");
+    model.model.provider = "gemini".into();
+    let mut env = RunEnv {
+        provider_states: d01::providers(&["gemini"], vec![model]),
+        ..env(&mock, &["gemini"], NO_CONFIRMATION)
+    };
+    env.providers
+        .keys
+        .insert("gemini".into(), "TEST-E01-gemini".into());
+    env.providers
+        .base_urls
+        .insert("gemini".into(), mock.url("/gemini/v1beta"));
+    let env = with_choice(env, &mut site, "gemini", "gemini-embedding-2");
+    let estimate = estimate_embeddings(&env, &site.job(Selection::Open)).unwrap();
+    let run = site.run(&env).await;
+    assert_eq!(run.vectors, 1, "{:?}", run.statuses);
+    // 5.000 Zeichen und die 35 des Vorspanns.
+    assert_eq!(
+        estimate.estimate.est_input_tokens,
+        os_ai::cost::tokens::text_tokens(5_035)
+    );
+    let file = site.file();
+    let source = store::selected(file.conn(), "gemini/gemini-embedding-2")
+        .unwrap()
+        .unwrap();
+    embed_query(&env, &site.path, &site.cfg, &source, "Laufschuhe", true)
+        .await
+        .unwrap();
+    let bodies = mock.bodies("/gemini/v1beta/models/gemini-embedding-2:batchEmbedContents");
+    let text = |i: usize| bodies[i]["requests"][0]["content"]["parts"][0]["text"].clone();
+    let prefix = "task: sentence similarity | query: ";
+    assert_eq!(prefix.len(), 35);
+    assert_eq!(text(0), format!("{prefix}{}", "x".repeat(5_000)));
+    assert_eq!(text(1), format!("{prefix}Laufschuhe"));
+    let expected = store::expected_inputs(file.conn(), &source).unwrap();
+    assert_eq!(store::input_hashes(file.conn(), &source).unwrap(), expected);
+    assert!(expected[&1].contains('+'));
+}

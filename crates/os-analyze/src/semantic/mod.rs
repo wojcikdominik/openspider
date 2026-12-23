@@ -38,11 +38,20 @@ use similarity::Threshold;
 use vectors::Corpus;
 
 /// Bis zu dieser Zahl von URLs wird jedes Paar gerechnet, darüber genähert (INTEG-181).
-pub const EXACT_LIMIT: usize = 50_000;
+pub const EXACT_LIMIT: usize = 100_000;
 
-/// Näherung: So viele Ziele vergleicht eine Quelle mindestens, bevor sie aufhört. Liegt über [`EXACT_LIMIT`], damit das Ergebnis
-/// kurz oberhalb der Grenze noch dem exakten entspricht; darüber wächst der Aufwand nur noch linear.
-pub const CANDIDATE_BUDGET: usize = 65_536;
+/// Näherung: So viele Ziele vergleicht eine Quelle mindestens, bevor sie aufhört. Gemessen am 22.12.2026 auf dem Mac mini
+/// (`tests/semantic_scale.rs`): findet mindestens 99 % der Paare über der Schwelle und ist über [`EXACT_LIMIT`] schneller als die
+/// exakte Rechnung. Der nächste Partner unterhalb der Schwelle kann abweichen (INTEG-181, Festlegung 23.12.2026).
+pub const CANDIDATE_BUDGET: usize = 32_768;
+
+/// Schlüssel in `crawl_meta`: Satz (`prompt_id`), dessen gespeichertes Ergebnis genähert ist; leer = exakt.
+const APPROXIMATE_KEY: &str = "embeddings.approximate";
+
+/// Ist das gespeicherte Ergebnis des Satzes eine Näherung?
+pub fn stored_is_approximate(file: &CrawlFile, prompt_id: &str) -> Result<bool, StoreError> {
+    Ok(file.get_meta(APPROXIMATE_KEY)?.as_deref() == Some(prompt_id))
+}
 
 /// Spielraum beim Vergleich zweier Werte. Gespeichert wird `f32`; die Rundung beider Vektoren verschiebt den Kosinus um höchstens
 /// diesen Betrag. Ein Paar, dessen Vektoren auf genau 0,95 ausgelegt sind, erreicht so die Schwelle 0,95 (INTEG-181).
@@ -566,6 +575,16 @@ pub fn run(
     cfg: &CrawlConfig,
     cancel: &CancelToken,
 ) -> Result<StepState, crate::AnalyzeError> {
+    run_with(file, cfg, SearchOptions::default(), cancel)
+}
+
+/// Wie [`run`] mit eigenen Rechenoptionen.
+pub fn run_with(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    options: SearchOptions,
+    cancel: &CancelToken,
+) -> Result<StepState, crate::AnalyzeError> {
     let e = &cfg.embeddings;
     if !e.enabled || !(e.similarity_enabled || e.low_relevance_enabled) {
         return Ok(StepState::NotApplicable);
@@ -573,7 +592,7 @@ pub fn run(
     let Some(source) = active_set(file.conn(), cfg)? else {
         return Ok(StepState::NotApplicable);
     };
-    match compute(file, cfg, &source, cancel) {
+    match compute(file, cfg, &source, options, cancel) {
         Ok(()) => Ok(StepState::Done),
         Err(SemanticError::Cancelled(_)) => Ok(StepState::Pending),
         Err(error) => Err(match error {
@@ -589,23 +608,17 @@ fn compute(
     file: &CrawlFile,
     cfg: &CrawlConfig,
     source: &EmbeddingSource,
+    options: SearchOptions,
     cancel: &CancelToken,
 ) -> Result<(), SemanticError> {
-    let inputs = embeddings::inputs_of(file.conn(), &source.prompt_id)?;
+    let inputs = embeddings::expected_inputs(file.conn(), source)?;
     // Der Fortschritt der Crawl-Analyse zählt Teilschritte; der eigene bliebe sonst in deren Anzeige stehen.
     let own = CancelToken::new();
     let _linked = cancel.on_cancel({
         let own = own.clone();
         move || own.cancel()
     });
-    let analysis = SemanticAnalysis::load(
-        file,
-        cfg,
-        source,
-        Some(&inputs),
-        SearchOptions::default(),
-        &own,
-    )?;
+    let analysis = SemanticAnalysis::load(file, cfg, source, Some(&inputs), options, &own)?;
     let rows = analysis.run(&cfg.embeddings, &own)?;
     let mut partners = analysis.partners_of(&rows, stored::MAX_PARTNERS, &cfg.embeddings, &own)?;
     own.checkpoint()?;
@@ -616,6 +629,11 @@ fn compute(
         &rows,
         |row| Ok(partners.remove(&row.url_id).unwrap_or_default()),
         os_model::Clock::now(&os_model::SystemClock),
+    )?;
+    let approximate = cfg.embeddings.similarity_enabled && analysis.is_approximate();
+    file.set_meta(
+        APPROXIMATE_KEY,
+        if approximate { &source.prompt_id } else { "" },
     )?;
     let changed: Vec<i64> = rows.iter().map(|r| r.url_id).collect();
     os_store::ai::suggestions::mark_changed(file.conn(), &changed)?;

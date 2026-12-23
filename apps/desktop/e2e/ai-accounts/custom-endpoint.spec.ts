@@ -34,7 +34,8 @@ test("Eigenen Endpunkt anlegen, verbinden, Modell übernehmen, Adresse ändern u
   });
   const dialog = page.getByRole("dialog", { name: "API access" });
   const tabs = dialog.getByRole("tablist", { name: "Integrations" }).getByRole("tab");
-  await expect(tabs).toHaveCount(11);
+  // Elf feste Einträge und evnxt (CLOUD-002).
+  await expect(tabs).toHaveCount(12);
   await dialog.getByRole("button", { name: "Add custom endpoint …" }).click();
 
   const form = page.getByRole("dialog", { name: "Add custom endpoint" });
@@ -72,5 +73,5 @@ test("Eigenen Endpunkt anlegen, verbinden, Modell übernehmen, Adresse ändern u
 
   await dialog.getByRole("button", { name: "Delete endpoint" }).click();
   await page.getByRole("dialog", { name: "Delete Gateway?" }).getByRole("button", { name: "Delete endpoint" }).click();
-  await expect(tabs).toHaveCount(11);
+  await expect(tabs).toHaveCount(12);
 });

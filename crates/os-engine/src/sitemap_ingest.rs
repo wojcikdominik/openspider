@@ -187,6 +187,9 @@ fn build_authorized_batch(
                     });
                     let mut page = plain_page(id, &fs.fetch, cfg);
                     page.headers = header_rows(&fs.fetch, cfg);
+                    batch
+                        .ext
+                        .extend(crate::worker::content_length_fact(id, &fs.fetch, cfg));
                     batch.pages.push(page);
                     url_id = Some(id);
                 }

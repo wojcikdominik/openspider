@@ -69,11 +69,62 @@ pub fn sent_fields() -> FieldSet {
     FieldSet::new([InputField::PageText])
 }
 
+/// Was außer dem Seitentext in den Vektor eingeht (INTEG-180, Klarstellung 23.12.2026).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InputContext {
+    /// Aufgabe als Text vor der Eingabe; zählt zur Tokenschätzung, nicht zur Zeichengrenze.
+    prefix: &'static str,
+    /// Endung des Text-Hashs ([`store::input_suffix`]).
+    suffix: String,
+}
+
+impl InputContext {
+    /// `origin`: Adresse eines eigenen Endpunkts (Schema, Host, Port); bei festen Anbietern `None`, EU und global gelten als
+    /// derselbe Satz.
+    pub fn new(provider: &str, model: &str, origin: Option<&str>) -> Self {
+        let prefix = match provider {
+            crate::adapters::gemini::PROVIDER_ID => super::gemini::task_prefix(model),
+            _ => "",
+        };
+        Self {
+            prefix,
+            suffix: store::input_suffix(prefix, origin),
+        }
+    }
+    pub(crate) fn of(adapters: &AdapterSet, provider: &str, model: &str) -> Self {
+        Self::new(provider, model, origin_of(adapters, provider).as_deref())
+    }
+    /// Gehören die Vektoren des Satzes `source` zu diesen Angaben? Nein nach einer Adressänderung des Endpunkts.
+    pub fn matches(&self, conn: &Connection, source: &EmbeddingSource) -> Result<bool, StoreError> {
+        Ok(store::stored_suffix(conn, &source.label())? == self.suffix)
+    }
+    /// Hash neben dem Vektor eines Texts, den ein Prompt-Lauf sendet; derselbe wie im Embedding-Lauf.
+    pub(crate) fn hash_of(&self, text: &str) -> String {
+        let input = Input::Text { text: text.into() };
+        format!("{}{}", input_hash(&[input]), self.suffix)
+    }
+    pub(crate) fn wrap(&self, text: &str) -> String {
+        format!("{}{text}", self.prefix)
+    }
+    pub(crate) fn suffix(&self) -> &str {
+        &self.suffix
+    }
+    fn hash(&self, text: &PreparedText) -> String {
+        format!("{}{}", text.hash, self.suffix)
+    }
+    fn text(&self, text: &PreparedText) -> String {
+        format!("{}{}", self.prefix, text.text)
+    }
+    fn chars(&self, sent: SentText) -> u64 {
+        sent.chars + self.prefix.len() as u64
+    }
+}
+
 /// Der Text, der für eine Seite gesendet wird.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreparedText {
     pub text: String,
-    /// SHA-256 (hex) des Texts; steht neben dem Vektor.
+    /// SHA-256 (hex) des Texts; steht mit der Endung aus [`InputContext`] neben dem Vektor.
     pub hash: String,
     pub sent: SentText,
     pub redactions: u32,
@@ -302,8 +353,13 @@ pub fn plan(env: &RunEnv) -> Result<TaskPlan, AiStatus> {
 
 /// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu.
 fn consent_key(adapters: &AdapterSet, provider: &str, fields: FieldSet) -> ConsentKey {
+    ConsentKey::new(provider, TASK, fields).with_origin(origin_of(adapters, provider))
+}
+
+/// Adresse eines eigenen Endpunkts; `None` bei festen Anbietern.
+fn origin_of(adapters: &AdapterSet, provider: &str) -> Option<String> {
     let custom = adapters.custom.iter().find(|a| a.id() == provider);
-    ConsentKey::new(provider, TASK, fields).with_origin(custom.and_then(AiProvider::origin))
+    custom.and_then(AiProvider::origin)
 }
 
 /// Setzt die Zählung der Requests ohne Preis fort (AI-013); ein Lesefehler darf die Obergrenze nicht aufheben.
@@ -362,9 +418,10 @@ struct Group {
 #[derive(Debug, Default)]
 struct Work {
     set: String,
+    context: InputContext,
     /// Vorhandener Satz dieses Modells; `None` vor dem ersten Vektor.
     source: Option<EmbeddingSource>,
-    /// Hash des heutigen Texts je Seite der Vergleichsmenge; leer ohne Text.
+    /// Hash des heutigen Texts (ohne Endung) je Seite der Vergleichsmenge; leer ohne Text.
     inputs: Vec<(i64, String)>,
     /// Status, die ohne Anfrage feststehen.
     decided: Vec<(i64, AiStatus)>,
@@ -401,12 +458,15 @@ fn collect(
     scope: &EmbeddingScope,
     origin: &Source,
     model: Option<(&str, &str)>,
+    adapters: &AdapterSet,
     redactor: &Redactor,
 ) -> Result<Work, EmbeddingJobError> {
     let (provider, model) = model.unwrap_or_default();
+    let context = InputContext::of(adapters, provider, model);
     let mut work = Work {
         set: store::set_label(&origin.prompt_id, &origin.prompt_version, provider, model),
         source: stored_source(conn, origin, provider, model)?,
+        context,
         ..Work::default()
     };
     let hashes = match &work.source {
@@ -444,8 +504,9 @@ fn collect(
                     continue;
                 }
             };
-            work.inputs.push((url_id, prepared.hash.clone()));
-            if hashes.get(&url_id) == Some(&prepared.hash) {
+            let hash = work.context.hash(&prepared);
+            work.inputs.push((url_id, prepared.hash));
+            if hashes.get(&url_id) == Some(&hash) {
                 work.current += 1;
                 // Der Vektor zählt, auch wenn eine spätere Anfrage zu einem anderen Stand gescheitert war.
                 if !statuses
@@ -469,9 +530,9 @@ fn collect(
             if !selected {
                 continue;
             }
-            let index = *by_hash.entry(prepared.hash.clone()).or_insert_with(|| {
+            let index = *by_hash.entry(hash.clone()).or_insert_with(|| {
                 groups.push(Group {
-                    hash: prepared.hash.clone(),
+                    hash,
                     sent: prepared.sent,
                     pages: Vec::new(),
                 });
@@ -519,7 +580,7 @@ fn estimate_work(
             images: 0,
             entries: bundle
                 .iter()
-                .map(|g| entry(&g.hash, g.sent.chars))
+                .map(|g| entry(&g.hash, work.context.chars(g.sent)))
                 .collect(),
         })
         .collect();
@@ -574,7 +635,15 @@ pub fn estimate_embeddings(
     let adapters = env.providers.adapters();
     let embedders = Embedders::new(env, &adapters);
     let model = chosen.as_ref().map(|m| (&*m.provider, &*m.id));
-    let work = collect(file.conn(), job, &scope, &origin, model, &env.redactor())?;
+    let work = collect(
+        file.conn(),
+        job,
+        &scope,
+        &origin,
+        model,
+        &adapters,
+        &env.redactor(),
+    )?;
     let price = chosen.as_ref().and_then(|m| {
         let embedder = embedders.get(&m.provider, &m.id)?;
         Price::of(env, &adapters, embedder.provider(), m)
@@ -652,6 +721,7 @@ struct Runner<'a> {
     control: &'a RunControl,
     run_id: i64,
     set: &'a str,
+    context: &'a InputContext,
     /// Dimension des Satzes; `None` bis zum ersten Vektor.
     dimensions: Cell<Option<u32>>,
     /// Status aller noch nicht gesendeten Seiten, sobald kein Request mehr hinausgehen darf.
@@ -722,7 +792,14 @@ impl Runner<'_> {
         // Was sich seit dem Vorbereiten geändert hat, bleibt offen: Voranschlag und Einwilligung galten dem alten Text.
         let ready: Vec<(&Group, PreparedText)> = bundle
             .iter()
-            .filter_map(|g| Some((g, texts.remove(&g.pages[0]).filter(|t| t.hash == g.hash)?)))
+            .filter_map(|g| {
+                Some((
+                    g,
+                    texts
+                        .remove(&g.pages[0])
+                        .filter(|t| self.context.hash(t) == g.hash)?,
+                ))
+            })
             .collect();
         if ready.is_empty() {
             return Ok(());
@@ -734,7 +811,7 @@ impl Runner<'_> {
             sent: RefCell::new(Vec::new()),
         };
         let settings = self.origin.settings(&self.model.id);
-        let sent: Vec<String> = ready.iter().map(|(_, t)| t.text.clone()).collect();
+        let sent: Vec<String> = ready.iter().map(|(_, t)| self.context.text(t)).collect();
         let run = embed_texts_gated(
             self.provider,
             self.limiter,
@@ -970,7 +1047,7 @@ async fn run_owned(
     let embedders = Embedders::new(env, &adapters);
     let redactor = env.redactor();
     let model = planned.as_ref().ok().map(|m| (&*m.provider, &*m.id));
-    let work = collect(conn, job, scope, &origin, model, &redactor)?;
+    let work = collect(conn, job, scope, &origin, model, &adapters, &redactor)?;
     let embedder = model.and_then(|(provider, id)| embedders.get(provider, id));
     let provider = embedder.as_ref().map(Embedder::provider);
     let price = planned
@@ -986,7 +1063,8 @@ async fn run_owned(
         .map(|(id, s)| (*id, s.to_string()))
         .collect();
     store::set_statuses(conn, &work.set, &decided)?;
-    if store::set_inputs_of(conn, &origin.prompt_id, &work.inputs)? {
+    let texts_changed = store::set_inputs_of(conn, &origin.prompt_id, &work.inputs)?;
+    if store::set_suffix(conn, &work.set, &work.context.suffix)? || texts_changed {
         store::mark_analysis_stale(conn)?;
     }
     let done = |run_id, end, requests, vectors, commit_errors, notices| {
@@ -1059,6 +1137,7 @@ async fn run_owned(
         control: &control,
         run_id,
         set: &work.set,
+        context: &work.context,
         dimensions: Cell::new(work.source.as_ref().map(|s| s.dimensions)),
         halt: RefCell::new(must_wait.then_some(AiStatus::PendingConfirmation)),
         queue: RefCell::new(
@@ -1209,6 +1288,8 @@ pub struct QueryVector {
 pub enum QueryError {
     /// Die Anfrage liegt über der Bestätigungsschwelle (AI-012); erwartete Kosten, `None` ohne bekannten Preis (AI-013).
     NeedsConfirmation(Option<MicroUsd>),
+    /// Die Vektoren des Satzes stammen von einer anderen Adresse des Endpunkts; ein Vergleich wäre sinnlos.
+    Outdated,
     /// Status nach AI-020 (z. B. `Pending (consent)`, `Error: Missing API key`, `Budget exceeded`).
     Status(AiStatus),
     Job(JobError),
@@ -1273,11 +1354,15 @@ pub async fn embed_query(
     let Some(price) = Price::of(env, &adapters, provider, &model) else {
         return status(AiStatus::SkippedPriceUnknown);
     };
+    let context = InputContext::of(&adapters, &source.provider, &source.model);
+    if !context.matches(CrawlFile::open(path, OpenMode::ReadOnly)?.conn(), source)? {
+        return Err(QueryError::Outdated);
+    }
     if !confirmed && price.basis().is_unpriced() {
         return Err(QueryError::NeedsConfirmation(None));
     }
     if !confirmed {
-        let tokens = crate::cost::tokens::text_tokens(text.sent.chars);
+        let tokens = crate::cost::tokens::text_tokens(context.chars(text.sent));
         let expected = price
             .basis()
             .estimate_rates(tokens)
@@ -1319,7 +1404,7 @@ pub async fn embed_query(
             &NoEmbeddingCache,
             &gate,
             &settings,
-            std::slice::from_ref(&text.text),
+            &[context.text(&text)],
         )
         .await?;
         let mut cost = MicroUsd(0);

@@ -36,11 +36,23 @@ pub struct EmbeddingSource {
     pub dimensions: u32,
 }
 
+impl EmbeddingSource {
+    /// [`set_label`] dieses Satzes.
+    pub fn label(&self) -> String {
+        set_label(
+            &self.prompt_id,
+            &self.prompt_version,
+            &self.provider,
+            &self.model,
+        )
+    }
+}
+
 /// Eine Zeile zum Schreiben.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NewEmbedding<'a> {
     pub url_id: i64,
-    /// SHA-256 (hex) des gesendeten Texts (INTEG-180: unveränderter Text → keine neue Anfrage).
+    /// SHA-256 (hex) des gesendeten Texts (INTEG-180: unveränderter Text → keine neue Anfrage), dazu [`input_suffix`].
     pub input_hash: &'a str,
     pub vector: &'a [f32],
 }
@@ -468,6 +480,68 @@ pub fn current_sets(conn: &Connection, cfg: &CrawlConfig) -> Result<Vec<StoredSe
         version_in(cfg, &s.source.prompt_id).as_deref() == Some(s.source.prompt_version.as_str())
     });
     Ok(all)
+}
+
+/// Schlüssel in `crawl_meta`: je Satz ([`set_label`]) die Endung, die seine Text-Hashes heute tragen (JSON-Objekt).
+pub const INPUT_SUFFIX_KEY: &str = "embeddings.input_suffix";
+
+/// Endung eines Text-Hashs für alles, was außer dem Seitentext in den Vektor eingeht (INTEG-180, Klarstellung 23.12.2026): der
+/// Aufgabentext vor dem Seitentext und die Adresse eines eigenen Endpunkts. Leer ohne beides. [`INPUT_KEY`] nennt den Hash ohne
+/// Endung, damit ein Wechsel des Satzes die übrigen nicht veralten lässt.
+pub fn input_suffix(prefix: &str, origin: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+    if prefix.is_empty() && origin.is_none() {
+        return String::new();
+    }
+    let text = serde_json::json!([prefix, origin]).to_string();
+    format!("+{}", &hex::encode(Sha256::digest(text.as_bytes()))[..16])
+}
+
+/// Der Hash des Seitentexts ohne Endung.
+pub fn text_hash(input_hash: &str) -> &str {
+    input_hash.split_once('+').map_or(input_hash, |(h, _)| h)
+}
+
+fn suffixes(conn: &Connection) -> Result<BTreeMap<String, String>, StoreError> {
+    let json: Option<String> = conn
+        .prepare_cached("SELECT value FROM crawl_meta WHERE key = ?1")?
+        .query_row([INPUT_SUFFIX_KEY], |r| r.get(0))
+        .optional()?;
+    Ok(json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
+/// Endung eines Satzes beim letzten Lauf.
+pub fn stored_suffix(conn: &Connection, set: &str) -> Result<String, StoreError> {
+    Ok(suffixes(conn)?.remove(set).unwrap_or_default())
+}
+
+/// Merkt die Endung eines Satzes. Rückgabe: Hat sie sich geändert?
+pub fn set_suffix(conn: &Connection, set: &str, suffix: &str) -> Result<bool, StoreError> {
+    let mut map = suffixes(conn)?;
+    if map.get(set).map_or("", String::as_str) == suffix {
+        return Ok(false);
+    }
+    map.insert(set.into(), suffix.into());
+    conn.execute(
+        "INSERT INTO crawl_meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![INPUT_SUFFIX_KEY, serde_json::json!(map).to_string()],
+    )?;
+    Ok(true)
+}
+
+/// Text-Hash, den ein aktueller Vektor des Satzes `source` je URL trägt.
+pub fn expected_inputs(
+    conn: &Connection,
+    source: &EmbeddingSource,
+) -> Result<BTreeMap<i64, String>, StoreError> {
+    let mut inputs = inputs_of(conn, &source.prompt_id)?;
+    let suffix = stored_suffix(conn, &source.label())?;
+    if !suffix.is_empty() {
+        inputs.values_mut().for_each(|h| h.push_str(&suffix));
+    }
+    Ok(inputs)
 }
 
 fn put_ext(conn: &Connection, url_id: i64, key: &str, value: &str) -> Result<(), StoreError> {

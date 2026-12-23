@@ -33,10 +33,12 @@ export function SemanticBar() {
     {status.sets.length > 0 && <Button variant="secondary" onPress={() => void openVisualisation("contentCluster").then(() => setError(null), (e: unknown) => setError(errorText(e)))}>{t("semantic-open-cluster")}</Button>}
     <p className="os-hint" role="status">
       {!avail.enabled ? avail.reason
+        : status.addressChanged ? t("semantic-address-changed")
         : summary.failed > 0 ? t("semantic-failed", { count: summary.failed, reason: summary.reason ?? "" })
         : summary.open > 0 ? t("semantic-open", { count: summary.open })
         : status.similarState === "stale" || status.relevanceState === "stale" ? t("semantic-stale") : ""}
     </p>
+    {status.approximateAbove !== null && <p className="os-hint">{t("semantic-approximate", { limit: status.approximateAbove })}</p>}
     {error && <p className="os-error" role="alert">{error}</p>}
   </section>;
 }

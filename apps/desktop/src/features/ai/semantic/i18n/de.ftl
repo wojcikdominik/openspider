@@ -22,6 +22,8 @@ semantic-open = { $count ->
 }
 semantic-open-cluster = Content-Cluster zeigen
 semantic-stale = Die Ergebnisse sind veraltet. Starte die Crawl-Analyse neu.
+semantic-address-changed = Die Adresse des Endpunkts hat sich geändert, die Embeddings sind veraltet. Berechne sie neu.
+semantic-approximate = Näherung über { $limit } Seiten
 semantic-set = Embedding-Satz
 semantic-set-none = Kein Satz gewählt
 semantic-set-option = { $provider } · { $model } · { NUMBER($dimensions, useGrouping: "false") } Dimensionen · { $vectors ->
