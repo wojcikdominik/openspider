@@ -155,9 +155,9 @@ describe("Konfigurationsseite", () => {
   // spec: INTEG-187
   it("stellt die Dimension von Embeddings ein, nennt den Parameter wie der Anbieter und entfernt ihn wieder", async () => {
     const keep = { name: "x", value: 1 };
-    const p = page([{ ...SPRACHE, category: "embeddings", parameters: [keep] }, { ...SPRACHE, id: "g", name: "Gemini", provider: "gemini", category: "embeddings" }, { ...SPRACHE, id: "c", name: "Chat" }]);
+    const p = page([{ ...SPRACHE, category: "embeddings", parameters: [keep] }]);
     fireEvent.click(await screen.findByRole("button", { name: /^Sprache/ }));
-    const field = () => screen.getByRole("textbox", { name: "Dimension" });
+    const field = () => screen.getByRole("textbox", { name: "Dimensions" });
     fireEvent.change(field(), { target: { value: "256" } });
     expect(p.prompts()[0]!.parameters).toEqual([keep, { name: "dimensions", value: 256 }]);
     expect(field()).toHaveValue("256");
@@ -165,14 +165,15 @@ describe("Konfigurationsseite", () => {
     expect(field()).toHaveValue("256");
     fireEvent.change(field(), { target: { value: "" } });
     expect(p.prompts()[0]!.parameters).toEqual([keep]);
-    fireEvent.click(screen.getByRole("button", { name: /^Gemini/ }));
-    await waitFor(() => expect(screen.getAllByRole("textbox", { name: "Dimension" }).length).toBeGreaterThan(0));
-    fireEvent.change(screen.getAllByRole("textbox", { name: "Dimension" }).at(-1)!, { target: { value: "768" } });
-    expect(p.prompts()[1]!.parameters).toEqual([{ name: "outputDimensionality", value: 768 }]);
+    cleanup();
+    const gemini = page([{ ...SPRACHE, provider: "gemini", category: "embeddings" }]);
+    fireEvent.click(await screen.findByRole("button", { name: /^Sprache/ }));
+    fireEvent.change(field(), { target: { value: "768" } });
+    expect(gemini.prompts()[0]!.parameters).toEqual([{ name: "outputDimensionality", value: 768 }]);
     cleanup();
     page([SPRACHE]);
     fireEvent.click(await screen.findByRole("button", { name: /^Sprache/ }));
-    expect(screen.queryByRole("textbox", { name: "Dimension" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Dimensions" })).toBeNull();
   });
 
   // spec: INTEG-163
