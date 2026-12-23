@@ -71,7 +71,7 @@ use crate::provider::{
     AiProvider, Capabilities, Input, Model, Outcome, ProviderError, ProviderFuture, Request,
     Response,
 };
-use crate::schema::{run_with_repair, RepairAttempts, ResponseSchema, StructuredOutcome};
+use crate::schema::{run_with_repair_redacted, RepairAttempts, ResponseSchema, StructuredOutcome};
 
 /// Höchstzahl Fragen je gebündeltem Request im Ersatzweg (wie die Decisions API bis zur GA; Auslegung, Bericht d01).
 pub const MAX_FALLBACK_BUNDLE: usize = 10;
@@ -121,6 +121,21 @@ impl<'a> Adapters<'a> {
     /// Adapter eines eigenen Endpunkts zur Anbieterkennung `custom:<kennung>`.
     pub fn custom(&self, provider: &str) -> Option<&'a CustomAdapter> {
         self.custom.iter().find(|a| a.id() == provider)
+    }
+
+    /// Meldung zu einer Antwort ohne die Geheimnisse des Anbieters (INTEG-161 (16)).
+    fn redact(&self, provider: &str, text: String) -> String {
+        let adapter: Option<&dyn AiProvider> = match provider {
+            "openai" => self.responses.map(|a| a as &dyn AiProvider),
+            "anthropic" => self.anthropic.map(|a| a as &dyn AiProvider),
+            "openrouter" => self.openrouter.map(|a| a as &dyn AiProvider),
+            "gemini" => self.gemini.map(|a| a as &dyn AiProvider),
+            _ => self.custom(provider).map(|a| a as &dyn AiProvider),
+        };
+        match adapter {
+            Some(a) => a.redact(&text),
+            None => text,
+        }
     }
 }
 
@@ -316,7 +331,7 @@ impl RunControl {
             }
         });
     }
-    fn subscribe(&self) -> watch::Receiver<ControlState> {
+    pub(crate) fn subscribe(&self) -> watch::Receiver<ControlState> {
         self.0.subscribe()
     }
 }
@@ -2008,7 +2023,8 @@ impl WireProvider<'_> {
             };
             return Wire::Structured { requests, outcome };
         }
-        let run = run_with_repair(&schema, self.ctx.repairs, |repair| {
+        let redact = |text: String| a.redact(&provider, text);
+        let run = run_with_repair_redacted(&schema, self.ctx.repairs, redact, |repair| {
             let request = request.clone();
             let provider = provider.clone();
             async move {

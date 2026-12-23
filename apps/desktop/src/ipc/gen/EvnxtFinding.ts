@@ -10,7 +10,7 @@ export type EvnxtFinding = {
  */
 kind: EvnxtFindingKind, 
 /**
- * Herkunft: Name der Integration bzw. des Profils, bei `ownHeader` der Name des Headers, bei `userinfo` die weiterleitende Seite.
+ * Herkunft: Name der Integration bzw. des Profils, bei `ownHeader` der Name des Headers, bei `userinfo` die verweisende Seite.
  */
 label?: string | null, 
 /**

@@ -722,6 +722,12 @@ fn core_errors(def: &QuestionDef) -> Vec<FieldError> {
                 format!("duplicate input field {}", input.field.id()),
             );
         }
+        if InputField::PROMPT_ONLY.contains(&input.field) {
+            err(
+                &format!("/inputs/{i}"),
+                format!("{} is not an input field of a question", input.field.id()),
+            );
+        }
         if input.max_chars.is_some() && input.field != InputField::PageText {
             err(
                 &format!("/inputs/{i}/max_chars"),

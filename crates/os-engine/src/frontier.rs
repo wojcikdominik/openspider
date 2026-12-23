@@ -368,6 +368,8 @@ pub struct Core {
     pub auxiliary: std::collections::HashSet<UrlId>,
     /// Budget der externen Prüfungen (CRAWL-156).
     pub(crate) external_budget: crate::budget::ExternalBudget,
+    /// Beim Fortsetzen gespeicherte robots.txt-Dateien (Origin, Inhalt), bis das robots-Gate des Laufs sie übernimmt.
+    pub(crate) known_robots: Vec<(String, String)>,
     /// Klassen und Grenzen der Ressourcen (CRAWL-157).
     pub(crate) resource_limits: crate::resource_limits::ResourceLimits,
     /// Musterdeckel und Fallenwächter (CRAWL-152/153); `None`, wenn beide aus sind und nie etwas abgewiesen haben.
@@ -452,6 +454,7 @@ impl Core {
             list_mode: false,
             auxiliary: std::collections::HashSet::new(),
             external_budget: Default::default(),
+            known_robots: Vec::new(),
             resource_limits: Default::default(),
             pattern_guard: None,
             #[cfg(test)]

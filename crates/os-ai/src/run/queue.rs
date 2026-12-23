@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use os_model::ai::hook::{
     AiQueue, AiQueueDone, AiQueueEnd, AiQueueSession, AiQueueStart, InputSource, PageAiFields,
 };
+use os_model::ai::prompts::{PromptDef, PromptPageReader};
 use os_model::budget::MicroUsd;
 use os_model::CrawlConfig;
 use os_store::ai::inputs::{self, StoredImage, StoredInputs};
@@ -37,6 +38,10 @@ use super::job::{self, Tools};
 use crate::decisions::exec::{
     ActiveQuestion, Confirmation, ControlState, RunControl, RunEnd, RunItem, Selection,
 };
+use crate::tasks::prompts::{self, run as prompt_run};
+
+/// Pause vor dem nächsten Blick auf Seiten, deren Zeile der Crawl noch nicht geschrieben hat.
+const UNWRITTEN_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Baut die Umgebung eines Laufs aus der Konfiguration des Crawls und der Besitzerart.
 pub type EnvFactory =
@@ -101,6 +106,8 @@ enum Msg {
     Confirm,
     /// Antwortet, sobald die gespeicherten KI-Eingaben aller vorher übergebenen Seiten geschrieben sind.
     Stored(tokio::sync::oneshot::Sender<()>),
+    /// Leser der Seitenangaben für eigene Prompts (04 INTEG-163).
+    PromptPages(PromptPageReader),
 }
 
 /// Sitzung im Register: Kennung, Kanal und „wartet auf die Kostenbestätigung“.
@@ -154,6 +161,10 @@ struct Session {
 impl AiQueueSession for Session {
     fn page(&self, page: PageAiFields) {
         let _ = self.tx.send(Msg::Page(Box::new(page)));
+    }
+
+    fn prompt_pages(&self, reader: PromptPageReader) {
+        let _ = self.tx.send(Msg::PromptPages(reader));
     }
 
     fn inputs_stored(&self) -> AiQueueDone {
@@ -214,7 +225,11 @@ impl AiQueue for DecisionQueue {
             }
             segment.is_none()
         });
-        let auto = cfg.ai.auto_run.get() && !questions.is_empty();
+        let active = prompts::active_prompts(cfg, &[]);
+        for notice in &active.notices {
+            super::note(format!("KI-Prompt {}", notice.message_de()));
+        }
+        let auto = cfg.ai.auto_run.get() && !(questions.is_empty() && active.prompts.is_empty());
         let store = cfg.ai.store_inputs.get();
         if !auto && !store {
             return None;
@@ -247,6 +262,7 @@ impl AiQueue for DecisionQueue {
             awaiting,
             env,
             questions,
+            prompts: active.prompts,
             store,
             start,
             control: control.clone(),
@@ -282,6 +298,8 @@ struct Worker {
     /// Wartet auf die Kostenbestätigung (für [`confirm_running`]).
     awaiting: Arc<AtomicBool>,
     questions: Vec<ActiveQuestion>,
+    /// Eigene Prompts (04 INTEG-162).
+    prompts: Vec<PromptDef>,
     store: bool,
     start: AiQueueStart,
     control: RunControl,
@@ -331,6 +349,11 @@ struct Inbox {
     stored: Vec<tokio::sync::oneshot::Sender<()>>,
     end: Option<AiQueueEnd>,
     confirm: bool,
+    prompt_pages: Option<PromptPageReader>,
+    /// HTML-Seiten, für die die eigenen Prompts noch laufen.
+    prompt_ids: Vec<i64>,
+    /// Davon wartend auf die Kostenbestätigung.
+    prompt_waiting: Vec<i64>,
 }
 
 impl Inbox {
@@ -352,6 +375,7 @@ impl Inbox {
             }
             Msg::Confirm => self.confirm = true,
             Msg::Stored(reply) => self.stored.push(reply),
+            Msg::PromptPages(reader) => self.prompt_pages = Some(reader),
         }
     }
 }
@@ -421,6 +445,8 @@ impl Worker {
         let _limiter = tools
             .as_ref()
             .map(|t| super::controls().register_limiter(&path, t.limiter.clone()));
+        let prompt_env = self.env.as_ref().filter(|_| !self.prompts.is_empty());
+        let mut session: Option<prompt_run::Session<'_>> = None;
         let mut completed = false;
         loop {
             while let Ok(msg) = rx.try_recv() {
@@ -441,12 +467,21 @@ impl Worker {
                 self.awaiting.store(false, Ordering::SeqCst);
                 let waiting = std::mem::take(&mut inbox.waiting);
                 inbox.pending.extend(waiting);
+                let waiting = std::mem::take(&mut inbox.prompt_waiting);
+                inbox.prompt_ids.extend(waiting);
             }
             let sending = self.control.state() == ControlState::Running;
             if let (Some(state), true, false) = (run.as_mut(), sending, inbox.pending.is_empty()) {
                 let env = self.env.as_ref().expect("KI-Umgebung");
                 let tools = tools.as_ref().expect("Werkzeuge des KI-Laufs");
                 let chunk = std::mem::take(&mut inbox.pending);
+                if prompt_env.is_some() {
+                    let html = chunk.iter().filter(|p| p.is_html_200());
+                    inbox.prompt_ids.extend(html.map(|p| p.url_id));
+                }
+                if self.questions.is_empty() {
+                    continue;
+                }
                 let end = self
                     .dispatch(env, tools, state, conn, &chunk, &mut rx, &mut inbox, ki)
                     .await;
@@ -457,10 +492,43 @@ impl Worker {
                 }
                 continue;
             }
+            let ready = sending && !inbox.prompt_ids.is_empty();
+            if let (Some(env), Some(tools), Some(state), true) =
+                (prompt_env, tools.as_ref(), run.as_mut(), ready)
+            {
+                if session.is_none() {
+                    session = inbox.prompt_pages.clone().map(|reader| {
+                        let cfg = &self.start.config;
+                        prompt_run::Session::new(env, tools, &path, cfg, reader, &self.prompts)
+                    });
+                }
+                let Some(session) = &session else {
+                    super::note("KI-Prompts ohne Leser der Seiten".to_string());
+                    inbox.prompt_ids.clear();
+                    continue;
+                };
+                // Vor dem Ende des Crawls kann die Zeile einer gemeldeten Seite noch fehlen; danach steht alles in der Datei.
+                let crawling = inbox.end.is_none();
+                let ids = std::mem::take(&mut inbox.prompt_ids);
+                let (unwritten, ids): (Vec<i64>, Vec<i64>) = ids.into_iter().partition(|id| {
+                    crawling
+                        && matches!(os_store::ai::prompt_results::in_scope(conn, *id), Ok(None))
+                });
+                inbox.prompt_ids = unwritten;
+                if !ids.is_empty() {
+                    self.run_prompts(env, session, state, conn, ids, &mut rx, &mut inbox, ki)
+                        .await;
+                } else if let Ok(Some(msg)) = tokio::time::timeout(UNWRITTEN_WAIT, rx.recv()).await
+                {
+                    inbox.take(msg, self.store, ki);
+                }
+                continue;
+            }
             match inbox.end {
                 // Ende ohne Stoppen: leer = fertig; sonst wurde inzwischen pausiert bzw. gestoppt (nichts mehr senden).
                 Some(AiQueueEnd::Drain) => {
-                    completed = inbox.pending.is_empty() || run.is_none();
+                    completed =
+                        (inbox.pending.is_empty() && inbox.prompt_ids.is_empty()) || run.is_none();
                     break;
                 }
                 Some(_) => break,
@@ -479,6 +547,19 @@ impl Worker {
         // „Ein offener Eintrag ist eine Zeile“ (08 AI-020, Nachtrag 28.11.2026): Seiten, die nach Pause, Stopp, Abbruch
         // bzw. SIGINT nicht mehr gesendet wurden, erhalten ihre Zeile (`Pending`, außerhalb des Geltungsbereichs
         // `Skipped (scope)`), ohne Request und ohne Reservierung – gemeinsam für App, CLI und MCP.
+        if let (Some(env), Some(tools), true) = (prompt_env, tools.as_ref(), run.is_some()) {
+            let html = inbox.pending.iter().filter(|p| p.is_html_200());
+            let mut ids: Vec<i64> = html.map(|p| p.url_id).collect();
+            ids.append(&mut inbox.prompt_ids);
+            if let (false, Some(reader)) = (ids.is_empty(), inbox.prompt_pages.clone()) {
+                let cfg = &self.start.config;
+                let session =
+                    prompt_run::Session::new(env, tools, &path, cfg, reader, &self.prompts);
+                if let Err(e) = session.mark_open(conn, &ids) {
+                    super::note(format!("Offene KI-Prompts nicht geschrieben: {e}"));
+                }
+            }
+        }
         if run.is_some() && !inbox.pending.is_empty() {
             if let Err(e) = items::mark_open(conn, &self.questions, &inbox.pending) {
                 super::note(format!("Offene KI-Einträge nicht geschrieben: {}", e));
@@ -536,6 +617,79 @@ impl Worker {
         }
         for reply in inbox.stored.drain(..) {
             let _ = reply.send(());
+        }
+    }
+
+    /// Eigene Prompts über die Seiten `ids`; nimmt währenddessen weitere Nachrichten an.
+    #[allow(clippy::too_many_arguments)]
+    async fn run_prompts(
+        &self,
+        env: &RunEnv,
+        session: &prompt_run::Session<'_>,
+        state: &mut RunState,
+        conn: &os_store::ai::cache::Connection,
+        ids: Vec<i64>,
+        rx: &mut mpsc::UnboundedReceiver<Msg>,
+        inbox: &mut Inbox,
+        ki: bool,
+    ) {
+        let confirmation = if state.confirmed {
+            Confirmation::Granted
+        } else if state.awaiting_confirmation {
+            Confirmation::AskAbove(MicroUsd(0))
+        } else {
+            Confirmation::AskAbove(env.threshold)
+        };
+        // Wie bei den Fragen: Besitzerangaben erst nach dem Ende der Engine.
+        let mut owner = None;
+        if inbox.end == Some(AiQueueEnd::Drain) {
+            let file = self.start.crawl_file.clone();
+            let start = job::owner_start(file, self.start.owner_kind, env.clock.clone());
+            match start() {
+                Ok(lease) => owner = Some(lease),
+                Err(e) => {
+                    super::note(format!("KI-Prompts nicht ausgeführt: {e}"));
+                    return;
+                }
+            }
+        }
+        let run = prompt_run::Run::new(
+            conn,
+            &*state.ledger,
+            state.run_id,
+            self.control.clone(),
+            Selection::Open,
+        );
+        let result = {
+            let fut = async {
+                let work = session.work(conn, &ids, Selection::Open)?;
+                session.run(&run, work, confirmation).await
+            };
+            tokio::pin!(fut);
+            loop {
+                tokio::select! {
+                    result = &mut fut => break result,
+                    Some(msg) = rx.recv() => {
+                        inbox.take(msg, self.store, ki);
+                        self.flush(conn, inbox);
+                    }
+                }
+            }
+        };
+        for e in run.errors.take() {
+            super::note(format!("Antwort nicht übernommen: {e}"));
+        }
+        if let Some(Err(e)) = owner.map(|o| o.finish()) {
+            super::note(format!("Besitz des KI-Laufs nicht freigegeben: {e}"));
+        }
+        match result {
+            Ok(RunEnd::NeedsConfirmation) => {
+                state.awaiting_confirmation = true;
+                self.awaiting.store(true, Ordering::SeqCst);
+                inbox.prompt_waiting.extend(ids);
+            }
+            Ok(_) => {}
+            Err(e) => super::note(format!("KI-Prompts fehlgeschlagen: {e}")),
         }
     }
 
