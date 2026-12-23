@@ -584,3 +584,63 @@ async fn a_new_address_is_named_even_after_a_run_without_consent() {
         .unwrap()
         .is_empty());
 }
+
+// spec: INTEG-180, AI-020
+// „Embeddings berechnen“ unmittelbar nach dem Crawl-Ende, während die App noch nacharbeitet: Entweder haben danach alle Seiten einen
+// Vektor, oder das Ergebnis nennt den Grund. Ein Lauf geht nie still verloren.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_right_after_the_crawl_is_never_lost_silently() {
+    use os_app::dto::{StartRequest, StartScope, StartSource};
+    let site = os_testsite::TestSite::start_dir(repo("tests/fixtures/integ-embed/crawl"), 0)
+        .await
+        .unwrap();
+    for round in 0..8 {
+        let server = Embedder::start().await;
+        let home = tempfile::tempdir().unwrap();
+        let app = app_for(home.path(), &server);
+        let mut cfg = config();
+        cfg.robots.retries = 0;
+        cfg.save_default(&app.config().paths.settings).unwrap();
+        let start = StartRequest {
+            source: StartSource::Spider {
+                url: format!("http://{}/", site.addr()),
+            },
+            scope: StartScope::Domain,
+            profile: None,
+        };
+        call(&app, "crawl.start", serde_json::to_value(start).unwrap())
+            .await
+            .unwrap();
+        let window = os_app::WindowId("main".into());
+        let begin = std::time::Instant::now();
+        loop {
+            let _ = os_app::session::poll(&app).await;
+            let state = app.sessions().current(&window).map(|s| s.state);
+            if state == Some(os_model::CrawlState::Completed) {
+                break;
+            }
+            assert!(begin.elapsed() < Duration::from_secs(120), "{state:?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        consent(&app);
+        let args = json!({"tasks": ["embedding"], "confirmed": true});
+        // Eine Absage („gesperrt“, „läuft schon“) ist eine Meldung, kein stiller Verlust.
+        let handle = match call(&app, "ai.semanticRun", args).await {
+            Ok(handle) => handle,
+            Err(e) => {
+                eprintln!("Runde {round}: {e:?}");
+                continue;
+            }
+        };
+        let done = finished(&app, &handle).await;
+        let result = &done["result"];
+        let told = !done["error"].is_null()
+            || [&result["notices"], &result["commitErrors"]]
+                .iter()
+                .any(|list| list.as_array().is_some_and(|l| !l.is_empty()));
+        assert!(
+            told || result["statuses"]["Success"] == 10,
+            "Runde {round}: still verloren: {done}"
+        );
+    }
+}
