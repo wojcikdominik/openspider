@@ -20,6 +20,7 @@ semantic-open = { $count ->
     [one] Eine Seite wartet auf „Embeddings berechnen“.
    *[other] { $count } Seiten warten auf „Embeddings berechnen“.
 }
+semantic-run-incomplete = Einige Seiten haben noch keine Embeddings: { $detail }. Starte „Embeddings berechnen“ erneut.
 semantic-open-cluster = Content-Cluster zeigen
 semantic-stale = Die Ergebnisse sind veraltet. Starte die Crawl-Analyse neu.
 semantic-address-changed = Die Adresse des Endpunkts hat sich geändert, die Embeddings sind veraltet. Berechne sie neu.
@@ -89,6 +90,7 @@ semantic-err-prompt-unusable = Der Prompt „{ $prompt }“ kann nicht laufen: {
 semantic-err-text = Die Crawl-Datei enthält keine Seitentexte. Schalte { $settings } ein und crawle erneut.
 semantic-err-rule = Ungültiger regulärer Ausdruck in { $key }.
 semantic-err-no-vectors = Dieser Crawl hat noch keine Embeddings. Starte zuerst „Embeddings berechnen“.
+semantic-err-no-current = Keine Seite der Vergleichsmenge hat aktuelle Embeddings. Berechne die Embeddings neu oder prüfe die Ein- und Ausschlussregeln.
 semantic-err-no-provider = Der Anbieter dieses Embedding-Satzes ist nicht verbunden. Verbinde ihn unter Einstellungen → KI.
 semantic-err-no-relevance = Die Ansicht „Zentroid“ braucht die Funktion „Themenfremde Seiten finden“ und eine aktuelle Crawl-Analyse.
 semantic-err-consent = Ohne deine Zustimmung zur Datenübertragung geht keine Suchanfrage an den Anbieter.

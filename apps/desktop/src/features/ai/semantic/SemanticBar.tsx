@@ -10,7 +10,7 @@ import { openVisualisation } from "../../viz/open";
 import { statusSummary } from "./api";
 import { SetSelect } from "./SetSelect";
 import { startEmbeddings } from "./SemanticGuide";
-import { errorText, useSemanticStatus } from "./state";
+import { errorText, runProblems, useSemanticStatus } from "./state";
 import "./semantic.css";
 
 export const CONTENT_TAB = "Content";
@@ -19,6 +19,7 @@ export function SemanticBar() {
   const t = useT();
   const active = useTabs((s) => s.active);
   const crawl = useSession((s) => s.crawl);
+  const ops = useSession((s) => s.ops);
   const { status, running, reload } = useSemanticStatus();
   const [error, setError] = useState<string | null>(null);
   if (active !== CONTENT_TAB || !crawl || !status?.enabled) return null;
@@ -39,6 +40,7 @@ export function SemanticBar() {
         : status.similarState === "stale" || status.relevanceState === "stale" ? t("semantic-stale") : ""}
     </p>
     {status.approximateAbove !== null && <p className="os-hint">{t("semantic-approximate", { limit: status.approximateAbove })}</p>}
+    {!running && runProblems(ops).map((p) => <p key={p} className="os-error" role="alert">{p}</p>)}
     {error && <p className="os-error" role="alert">{error}</p>}
   </section>;
 }

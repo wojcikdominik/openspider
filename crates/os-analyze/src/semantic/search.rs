@@ -1,13 +1,14 @@
 //! Semantische Suche (INTEG-185) und die Sicht „Zentroid“ über gespeicherte Vektoren und Ergebnisse, ohne Anbieter.
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashSet};
 
-use os_model::CancelToken;
+use os_model::{CancelToken, CrawlConfig};
 use os_store::ai::embeddings::{self, Connection, EmbeddingSource};
+use os_store::CrawlFile;
 use rusqlite::params;
 
 use super::vectors::{dot32, dot_exact};
-use super::{SemanticError, SCORE_TOLERANCE};
+use super::{CompiledRules, SemanticError, SCORE_TOLERANCE};
 
 /// Standard des Mindestscores (INTEG-185).
 pub const DEFAULT_MIN_SCORE: f64 = 0.5;
@@ -29,7 +30,7 @@ pub struct Hit {
 pub struct Hits {
     pub hits: Vec<Hit>,
     pub total: u64,
-    /// Seiten mit einem Vektor dieses Satzes.
+    /// Durchsuchte Seiten: Vergleichsmenge mit aktuellem Vektor dieses Satzes.
     pub searched: u64,
 }
 
@@ -49,10 +50,65 @@ impl Ord for Worst {
     }
 }
 
+/// Vergleichsmenge (INTEG-184) nach den Regeln aus `cfg`: Einschluss, Ausschluss, „nur indexierbare Seiten“.
+#[derive(Debug)]
+pub struct Scope(HashSet<i64>);
+
+impl Scope {
+    pub fn of(
+        file: &CrawlFile,
+        cfg: &CrawlConfig,
+        cancel: &CancelToken,
+    ) -> Result<Self, SemanticError> {
+        let rules = CompiledRules::compile(&cfg.embeddings)?;
+        let pages = super::pages(file, cfg, &rules, cancel)?;
+        Ok(Self(pages.into_keys().collect()))
+    }
+
+    /// Gibt es in dieser Menge eine Seite mit aktuellem Vektor? Ohne eine lohnt keine Suchanfrage.
+    pub fn is_searchable(
+        &self,
+        conn: &Connection,
+        source: &EmbeddingSource,
+    ) -> Result<bool, SemanticError> {
+        let today = embeddings::expected_inputs(conn, source)?;
+        Ok(embeddings::input_hashes(conn, source)?
+            .iter()
+            .any(|(id, hash)| self.0.contains(id) && today.get(id) == Some(hash)))
+    }
+}
+
+/// Wie [`search`], nur über die Seiten der Vergleichsmenge `scope`; auch `searched` und `total` zählen nur sie.
+#[allow(clippy::too_many_arguments)]
+pub fn search_in(
+    conn: &Connection,
+    scope: &Scope,
+    source: &EmbeddingSource,
+    query: &[f32],
+    min_score: f64,
+    limit: usize,
+    cancel: &CancelToken,
+) -> Result<Hits, SemanticError> {
+    run(conn, Some(scope), source, query, min_score, limit, cancel)
+}
+
 /// Seiten nach Ähnlichkeit zu `query`, absteigend, bei Gleichstand nach Adresse. Treffer ab `min_score`; `0` zeigt alle Seiten mit
-/// Vektor, auch solche mit negativem Wert. Veraltete Vektoren nehmen nicht teil.
+/// Vektor, auch solche mit negativem Wert. Veraltete Vektoren nehmen nicht teil. Ohne Vergleichsmenge; die App sucht mit
+/// [`search_in`].
 pub fn search(
     conn: &Connection,
+    source: &EmbeddingSource,
+    query: &[f32],
+    min_score: f64,
+    limit: usize,
+    cancel: &CancelToken,
+) -> Result<Hits, SemanticError> {
+    run(conn, None, source, query, min_score, limit, cancel)
+}
+
+fn run(
+    conn: &Connection,
+    scope: Option<&Scope>,
     source: &EmbeddingSource,
     query: &[f32],
     min_score: f64,
@@ -75,7 +131,8 @@ pub fn search(
     let mut cancelled = Ok(());
     embeddings::for_each(conn, source, |row| {
         cancelled = cancel.checkpoint();
-        let current = row.prompt_version == source.prompt_version
+        let current = scope.is_none_or(|s| s.0.contains(&row.url_id))
+            && row.prompt_version == source.prompt_version
             && inputs.get(&row.url_id).map(String::as_str) == Some(row.input_hash);
         vector.clear();
         if cancelled.is_ok()

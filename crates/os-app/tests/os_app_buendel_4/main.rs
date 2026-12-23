@@ -8,6 +8,9 @@ mod buendel_waechter;
 #[path = "../acceptance_d02b_suggest.rs"]
 pub mod acceptance_d02b_suggest;
 
+#[path = "../acceptance_e_stale.rs"]
+pub mod acceptance_e_stale;
+
 #[path = "../acceptance_fix_segment_busy_rules.rs"]
 pub mod acceptance_fix_segment_busy_rules;
 

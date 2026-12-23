@@ -8,6 +8,9 @@ mod buendel_waechter;
 #[path = "../acceptance_d06_commands.rs"]
 pub mod acceptance_d06_commands;
 
+#[path = "../acceptance_e_send.rs"]
+pub mod acceptance_e_send;
+
 #[path = "../acceptance_ev06_cloud_crawl.rs"]
 pub mod acceptance_ev06_cloud_crawl;
 
