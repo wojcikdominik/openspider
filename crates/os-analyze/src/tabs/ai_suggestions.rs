@@ -143,20 +143,6 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
             visible,
         ));
     }
-    if alt {
-        columns.push(ColumnDef::dynamic(
-            "Pages",
-            &record(e.id, "json_extract(r.value, '$.pages')"),
-            ColumnKind::Int,
-            visible,
-        ));
-        columns.push(ColumnDef::dynamic(
-            "Decorative Suggested",
-            &record(e.id, "r.decorative"),
-            ColumnKind::Bool,
-            visible,
-        ));
-    }
     for k in 1..=MAX_CANDIDATES {
         let shown = visible && k <= 3;
         columns.push(ColumnDef::dynamic(
@@ -185,6 +171,21 @@ fn element_columns(e: &ElementColumns, visible: bool) -> Vec<ColumnDef> {
             &candidate(e.id, k, "(c.status = 'valid')"),
             ColumnKind::Bool,
             false,
+        ));
+    }
+    if alt {
+        // Reihenfolge nach AI-073: hinter den Vorschlägen, vor Status und Prüfung.
+        columns.push(ColumnDef::dynamic(
+            "Decorative Suggested",
+            &record(e.id, "r.decorative"),
+            ColumnKind::Bool,
+            visible,
+        ));
+        columns.push(ColumnDef::dynamic(
+            "Pages",
+            &record(e.id, "json_extract(r.value, '$.pages')"),
+            ColumnKind::Int,
+            visible,
         ));
     }
     columns.push(ColumnDef {

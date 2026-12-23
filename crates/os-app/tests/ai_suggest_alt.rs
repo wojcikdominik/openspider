@@ -363,9 +363,23 @@ async fn images_tab_lists_the_suggestions() {
     let after = visible(h.call("catalog.columns", images).await);
     let at = after.iter().position(|k| k == "Alt Text").unwrap();
     assert_eq!(after[..at], before[..at]);
+    // Reihenfolge nach AI-073: Vorschläge, dann dekorativ und Seiten, danach Status und Prüfung.
+    let block: Vec<&str> = after[at + 1..]
+        .iter()
+        .map(String::as_str)
+        .filter(|k| !k.ends_with(" Length"))
+        .take(6)
+        .collect();
     assert_eq!(
-        after[at + 1..at + 4],
-        ["Pages", "Decorative Suggested", "Alt Text Suggestion 1"]
+        block,
+        [
+            "Alt Text Suggestion 1",
+            "Alt Text Suggestion 2",
+            "Alt Text Suggestion 3",
+            "Decorative Suggested",
+            "Pages",
+            "Alt Text Suggestion Status"
+        ]
     );
     let cfg = h.file().config().unwrap();
     let tabs = os_analyze::tabs::configured_for_switch(&cfg, Some(&h.file()), true);
