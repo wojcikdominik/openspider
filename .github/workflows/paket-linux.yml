@@ -72,6 +72,10 @@ jobs:
         if: matrix.kind == 'lint'
         run: scripts/ci/linux-core.sh fmt clippy
 
+      - name: Sammelprogramme der Integrationstests prüfen
+        if: matrix.kind == 'lint'
+        run: scripts/ci/testbuendel.py --check
+
       - name: Chromium headless
         if: matrix.kind != 'lint'
         run: scripts/ci/linux-core.sh chromium

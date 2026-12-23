@@ -1,3 +1,26 @@
+# Testdateien, die in einem Sammelprogramm (tests/*_buendel_*/main.rs) laufen statt als eigenes Programm; geschrieben
+# von scripts/ci/testbuendel.py --write. Neue Testdateien brauchen hier keinen Eintrag und laufen von selbst.
+test = [
+  { name = "acceptance_s01_presets", test = false },
+  { name = "acceptance_s01_robots_ai_tokens", test = false },
+  { name = "acceptance_s1a_address_classes", test = false },
+  { name = "acceptance_s1a_protected_fetch", test = false },
+  { name = "ai_mock_hosts", test = false },
+  { name = "ai_user_agents", test = false },
+  { name = "guard_protection", test = false },
+  { name = "http_fetch", test = false },
+  { name = "http_m2", test = false },
+  { name = "http_m2_proxy", test = false },
+  { name = "http_p09", test = false },
+  { name = "http_reason", test = false },
+  { name = "http_status", test = false },
+  { name = "http_support", test = false },
+  { name = "http_wire", test = false },
+  { name = "ntlm_client_cache", test = false },
+  { name = "robots_gate", test = false },
+  { name = "robots_parser", test = false },
+]
+
 [package]
 name = "os-fetch"
 description = "OpenSpider: HTTP-Client, robots.txt, Rate-Limit, Auth, Proxy, Cookies"
