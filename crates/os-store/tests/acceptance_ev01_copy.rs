@@ -114,6 +114,17 @@ const TEXT_COLUMNS: &[(&str, &[(&str, Use)])] = &[
         ],
     ),
     (
+        "trap_evidence",
+        &[
+            ("signal", Read),
+            ("pattern", Read),
+            ("detail", Read),
+            ("examples", Read),
+            ("first_seen_at", Read),
+        ],
+    ),
+    ("url_flags", &[("flag", Read), ("value", Read)]),
+    (
         "page_html",
         &[("encoding", Read), ("body", Read), ("compression", Read)],
     ),
@@ -246,6 +257,7 @@ fn marked_crawl(config: CrawlConfig) -> Site {
                     ("status_code", Value::Integer(200)),
                 ],
                 "links" => vec![("id", Value::Integer(100))],
+                "url_flags" => vec![("flag", text("trap_evidence"))],
                 "robots_files" => vec![
                     ("origin", text("https://example.org")),
                     ("fetch_status", text("ok")),
