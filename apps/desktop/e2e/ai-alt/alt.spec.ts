@@ -114,6 +114,11 @@ async function openTab(page: Page, group: string, name: string) {
   await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
+async function chooseFilter(page: Page, name: string) {
+  await page.locator("#data-panel").getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("option", { name: new RegExp(`^${name}`) }).first().click();
+}
+
 // spec: AI-070
 // spec: AI-073
 // spec: AI-012
@@ -154,9 +159,12 @@ test("Alt-Texte: Dialog, Datenfluss, Voranschlag, Lauf, Bild anzeigen und Prüfe
   expect(hits.filter((h) => h.startsWith("/images/")).sort()).toEqual(["/images/linie.png", "/images/zelt.png"]);
   hits.length = 0;
 
-  // Zweite Zeile nach Adresse: zelt.png.
+  // Filter „Alt Text“ mit seinen Standardspalten; Zeilen nach Adresse: linie.png, zelt.png.
   const panel = page.locator("aside.os-ai-sugg");
   const grid = page.locator("#data-panel .os-data-grid");
+  await chooseFilter(page, "Alt Text");
+  await expect(page.locator("#data-panel").getByRole("gridcell", { name: /zelt\.png$/ })).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator("#data-panel").getByRole("columnheader", { name: "Alt Text", exact: true })).toBeAttached();
   await grid.click({ position: { x: 160, y: 46 } });
   await expect(panel.locator(".os-ai-sugg-address")).toContainText("linie.png", { timeout: 20_000 });
   await expect(panel.getByTestId("ai-sugg-decorative")).toBeVisible();
@@ -207,7 +215,8 @@ test("Alt-Texte: Dialog, Datenfluss, Voranschlag, Lauf, Bild anzeigen und Prüfe
   await expect(panel.getByTestId("ai-sugg-review")).toHaveText("Rejected");
 
   await openTab(page, "content", "Images");
-  await expect(page.locator("#data-panel")).toBeVisible();
+  await chooseFilter(page, "AI Alt Text Suggestions");
+  await expect(page.locator("#data-panel").getByRole("gridcell", { name: /zelt\.png$/ })).toBeAttached({ timeout: 20_000 });
   await language(page, "de");
   await shot(page, "7-tab-bilder");
   await language(page, "en");
