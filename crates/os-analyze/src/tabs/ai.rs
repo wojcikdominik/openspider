@@ -1,7 +1,8 @@
 //! Tab „AI“ (04 INTEG-174): Ergebnisse der eigenen Prompts, je Prompt eine Ergebnis- und eine Statusspalte und ein Filter gleichen
 //! Namens; dieselben Spalten stehen im Tab „Internal“.
 //!
-//! * **Zeilen:** die Seiten, für die Prompts laufen (INTEG-162), dazu interne Bild-URLs, sobald ein Prompt ein Bild als Eingabe hat.
+//! * **Zeilen:** die Seiten, für die Prompts laufen (INTEG-162), dazu interne Bild-URLs, sobald ein Prompt ein Bild als Eingabe
+//!   hat, und externe Bilder, die ein Lauf aufgenommen hat (08 AI-026).
 //! * **Stand:** Es gelten die Ergebnisse des aktuellen Stands eines Prompts (`os_store::ai::prompt_results::version_of`), wie bei den
 //!   Statuszahlen der App. Nach einer Änderung an Text, Modell oder Eingabe sind die Zellen leer, bis der Prompt neu gelaufen ist.
 //! * **Ausgeschaltete Prompts** behalten ihre Spalten; nicht lesbare Einträge und entfallene Kategorien (INTEG-166) haben keine.
@@ -18,8 +19,11 @@ use crate::defs::{
 pub const ID: &str = "AI";
 
 const PAGES: &str = "u.is_internal = 1 AND u.content_class = 'HTML' AND u.status_code = 200";
+/// Externe Bilder nur mit eigenem Ergebnis: Ein Lauf nimmt sie mit „Externe Bilder einbeziehen“ auf (08 AI-026); ohne die
+/// Option steht für sie höchstens `Skipped (scope)`.
 const PAGES_AND_IMAGES: &str =
-    "u.is_internal = 1 AND u.content_class IN ('HTML', 'Images') AND u.status_code = 200";
+    "u.status_code = 200 AND ((u.is_internal = 1 AND u.content_class IN ('HTML', 'Images')) \
+     OR EXISTS (SELECT 1 FROM ai_prompt_results x WHERE x.url_id = u.id AND x.status <> 'Skipped (scope)'))";
 
 /// Quelle der Werte; daran erkennt [`super::ai_decisions::is_ai_column`] die Spalten.
 pub(super) const SOURCE: &str = "FROM ai_prompt_results r WHERE";

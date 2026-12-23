@@ -8,10 +8,9 @@ import { getT, type TFn } from "../../../i18n";
 import { useSession } from "../../../state/session";
 import { useTabs } from "../../../state/tabs";
 import type { MenuEntry } from "../../../ui/primitives/Menu";
-import { useDetailSelection } from "../../detail/frame/selection";
 import { aiPreviewNow } from "../preview";
 import { SUGGESTIONS_TAB, type ElementId } from "./model";
-import { openSuggestStart, startBlocked } from "./start";
+import { openSuggestStart, startBlocked, withMarkedUrls } from "./start";
 
 // M4-V02: dazu „Images“ für markierte Bilder (AI-070, Nachtrag 22.12.2026), mit dem Element Alt-Text vorgewählt.
 
@@ -34,12 +33,11 @@ export function suggestContextEntries(t: TFn = getT(), tab?: string): MenuEntry[
   return [{
     id: "ai-suggest-start", label: t(tab === "Images" ? "ai-suggestions-ctx-start-images" : "ai-suggestions-ctx-start"), separatorBefore: true,
     isDisabled: !!blocked, disabledReason: blocked,
-    onAction: () => {
-      // Beim Auslösen ist die Auswahl des geöffneten Menüs veröffentlicht; sie geht vor dem Tabwechsel in den Dialog.
-      const { urlIds } = useDetailSelection.getState().selection;
+    // Beim Auslösen ist die Auswahl des geöffneten Menüs veröffentlicht; sie geht vor dem Tabwechsel in den Dialog.
+    onAction: () => withMarkedUrls((urlIds) => {
       const select = () => { if (useTabs.getState().active !== SUGGESTIONS_TAB) useTabs.getState().select(SUGGESTIONS_TAB); };
       // Erst nach dem Schließen des Menüs öffnen (sonst schließt die Rückgabe des Fokus den Dialog gleich wieder).
-      const open = () => setTimeout(() => openSuggestStart({ scope: "selected", urlIds: [...urlIds], ...(elements ? { elements } : {}) }), 0);
+      const open = () => setTimeout(() => openSuggestStart({ scope: "selected", urlIds, ...(elements ? { elements } : {}) }), 0);
       select();
       if (useTabs.getState().active === SUGGESTIONS_TAB || hasSuggestionsTab()) {
         open();
@@ -49,7 +47,7 @@ export function suggestContextEntries(t: TFn = getT(), tab?: string): MenuEntry[
       // lädt nach, `useAiTabsSync`); `select` ging ins Leere und der Dialog hing in einem nicht gezeigten Bereich. Auf den
       // neuesten Katalog warten (`load` liefert erst, wenn der zuletzt gestartete Ladevorgang übernommen ist), dann wechseln.
       void useTabs.getState().load().then(() => { select(); open(); });
-    },
+    }),
   }];
 }
 
