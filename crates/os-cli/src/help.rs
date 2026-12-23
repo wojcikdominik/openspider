@@ -54,7 +54,7 @@ pub fn topic(name: &str, as_json: bool) -> Result<String, CliError> {
         "bulk-export" => registry::names(Kind::Bulk),
         "save-report" => registry::names(Kind::Report),
         "export-custom-summary" => registry::metric_names_with(registry::preview()),
-        "set" => os_model::settable_keys().to_vec(),
+        "set" => os_model::config::offered_keys().cloned().collect(),
         other => {
             return Err(CliError::usage(format!(
                 "unbekanntes Hilfethema '{other}' – gültig: {}",

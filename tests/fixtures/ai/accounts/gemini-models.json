@@ -1,0 +1,23 @@
+{
+  "models": [
+    {
+      "name": "models/gemini-3.5-flash-lite",
+      "baseModelId": "gemini-3.5-flash-lite",
+      "version": "001",
+      "displayName": "Fixture Flash-Lite",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": ["generateContent"],
+      "thinking": true
+    },
+    {
+      "name": "models/gemini-embedding-001",
+      "baseModelId": "gemini-embedding-001",
+      "version": "001",
+      "displayName": "Fixture Embedding",
+      "inputTokenLimit": 2048,
+      "outputTokenLimit": 1,
+      "supportedGenerationMethods": ["embedContent"]
+    }
+  ]
+}

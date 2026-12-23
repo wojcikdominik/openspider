@@ -17,7 +17,6 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::task::Poll;
 
@@ -28,6 +27,7 @@ use os_store::ai::cache::{CacheRow, STATUS_REFUSAL, STATUS_SUCCESS};
 use os_store::ai::requests::{RequestDetails, RequestRecord};
 use os_store::ai::suggestions::{ElementRecord, StoredCandidate, SuggestionCommit};
 use serde_json::{json, Value};
+use tokio::sync::watch;
 
 use super::dedupe::{post_pass, post_pass_run, select, SiteIndex};
 use super::element::Element;
@@ -194,18 +194,31 @@ impl PageInput {
 }
 
 /// Steuerung eines laufenden Laufs (Pause und Stoppen nach AI-020, Nachtrag 26.11.2026).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct RunControl {
-    stopped: AtomicBool,
+    stopped: watch::Sender<bool>,
+}
+
+impl Default for RunControl {
+    fn default() -> Self {
+        Self {
+            stopped: watch::Sender::new(false),
+        }
+    }
 }
 
 impl RunControl {
-    /// Ab jetzt kein neuer Request; laufende werden abgewartet und übernommen.
+    /// Ab jetzt kein neuer Request, auch keine Wiederholung; Wartezeiten enden. Laufende werden abgewartet und
+    /// übernommen.
     pub fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
+        self.stopped.send_replace(true);
     }
     pub fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::SeqCst)
+        *self.stopped.borrow()
+    }
+    async fn until_stopped(&self) {
+        let mut stopped = self.stopped.subscribe();
+        let _ = stopped.wait_for(|s| *s).await;
     }
 }
 
@@ -355,6 +368,12 @@ impl AiProvider for Metered<'_> {
     fn provider_id(&self) -> &str {
         self.inner.provider_id()
     }
+    fn origin(&self) -> Option<String> {
+        self.inner.origin()
+    }
+    fn cache_params(&self, model: &str) -> Value {
+        self.inner.cache_params(model)
+    }
     /// Wie `execute`; reicht die Angaben des letzten Versuchs weiter (M4-N01 B11/B12).
     fn execute_detailed(&self, request: Request) -> crate::provider::DetailedFuture<'_> {
         Box::pin(async move {
@@ -432,10 +451,9 @@ impl AiProvider for Metered<'_> {
 fn with_details(mut meta: RequestMeta, details: &crate::provider::ExecutionDetails) -> RequestMeta {
     let success = details.http_status.is_some_and(|s| (200..300).contains(&s));
     if meta.usage.is_none() && success {
-        if let Some(usage) = &details.usage {
-            meta.usage = Some(usage.clone());
-            meta.response_received = true;
-        }
+        // Auch ohne `usage` kam eine Antwort: Kosten aus der Schätzung (AI-014).
+        meta.usage = details.usage.clone();
+        meta.response_received = true;
     }
     if meta.provider_request_id.is_none() {
         meta.provider_request_id = details.provider_request_id.clone();
@@ -467,7 +485,7 @@ struct Sent {
 struct RoundFailure {
     status: AiStatus,
     sent: Option<Sent>,
-    /// Stoppen vor dem Senden (Eintrag bleibt `Pending`).
+    /// Stoppen vor dem Senden bzw. in einer Wartezeit (Eintrag bleibt `Pending`).
     stopped: bool,
 }
 
@@ -553,7 +571,20 @@ impl Engine<'_> {
                 c.1 += hits;
             }
         };
-        join_all((0..workers).map(|_| worker()).collect()).await;
+        self.limiter.set_halted(self.control.is_stopped());
+        {
+            let work = join_all((0..workers).map(|_| worker()).collect());
+            tokio::pin!(work);
+            tokio::select! {
+                () = &mut work => {}
+                () = self.control.until_stopped() => {
+                    // Wartezeiten enden, laufende Requests werden zu Ende geführt (AI-020).
+                    self.limiter.set_halted(true);
+                    work.await;
+                }
+            }
+        }
+        self.limiter.set_halted(false);
         let stopped = self.control.is_stopped();
         let records = if stopped {
             self.store
@@ -693,7 +724,7 @@ impl Engine<'_> {
             model: self.plan.model.id.clone(),
             // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
             endpoint: crate::adapters::shared::strip_userinfo(&self.base_url),
-            result_params: json!({}),
+            result_params: self.provider.cache_params(&self.plan.model.id),
             input_hash: input_hash(&prepared.inputs()),
         };
         CacheKey::with_reasoning(input, self.plan.reasoning.effective)
@@ -866,7 +897,7 @@ impl Engine<'_> {
                     estimated_input_tokens,
                     estimated_output_tokens,
                     redactions: guarded.redactions,
-                    sent: guarded.sent && meta.is_some(),
+                    sent: guarded.sent && meta.as_ref().is_some_and(|m| m.attempts > 0),
                     meta,
                 };
                 let fail = |status: AiStatus, sent: Sent| RoundFailure {
@@ -874,6 +905,15 @@ impl Engine<'_> {
                     sent: Some(sent),
                     stopped: false,
                 };
+                // Pause bzw. Stopp während der Wartezeit: Der Eintrag bleibt offen, der gelaufene Versuch steht mit
+                // seinem Fehler im Protokoll.
+                if let Some(e) = captured.final_error.as_ref().filter(|e| e.is_interrupted()) {
+                    return Err(RoundFailure {
+                        status: e.log_status(),
+                        sent: Some(sent),
+                        stopped: true,
+                    });
+                }
                 match guarded.outcome {
                     Outcome::Completed(response) => match response.content {
                         Some(value) => Ok((RawAnswer::Json(value), sent)),

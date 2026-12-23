@@ -1,6 +1,7 @@
 //! Ablauf eines Laufs: Crawl (neu, fortgesetzt oder geladen) → Crawl-Analyse → Exporte → Speichern.
 //!
-//! Phasen für `--json-progress`: `validate` (in `lib.rs`), `crawl`, `analysis`, `export`, `done`.
+//! Phasen für `--json-progress`: `validate` (in `lib.rs`), `crawl`, `analysis`, `export`, `send` (nur mit
+//! `--send-evnxt`), `notify`, `done`.
 //! Reihenfolge der Schlusszeile: Sie ist immer die letzte Zeile auf stderr und nennt Ergebnis und
 //! Exit-Code.
 
@@ -19,6 +20,7 @@ use os_fetch::SecretStore;
 use os_model::{
     Clock, CrawlConfig, CrawlId, CrawlState, IdSource, Progress, RandomIds, SystemClock, Timestamp,
 };
+use os_sched::history::{EvnxtRun, EvnxtRunState};
 use os_store::{queries, registry, CrawlFile, OpenMode, StorageProfile};
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
@@ -48,6 +50,8 @@ pub struct Outcome {
     pub crawl_failed: Option<String>,
     /// Der Auto-Vergleich entfiel, weil der Crawl fehlschlug (`COMPARE_SKIPPED_FAILED`, OUT-152).
     pub compare_skipped: bool,
+    /// Ergebnis des Sendens an evnxt, wenn es versucht wurde (CLOUD-015).
+    pub evnxt: Option<EvnxtRun>,
 }
 
 impl Outcome {
@@ -62,6 +66,7 @@ impl Outcome {
             mail_completion: None,
             crawl_failed: None,
             compare_skipped: false,
+            evnxt: None,
         }
     }
 
@@ -128,17 +133,21 @@ pub async fn execute(plan: Plan, rep: Arc<Reporter>, signals: Signals) -> Outcom
 }
 
 async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outcome, CliError> {
+    let before_start = || Outcome::new(Exit::Interrupted, "Unterbrochen vor dem Start des Crawls");
     if signals.is_interrupted() {
-        return Ok(Outcome::new(
-            Exit::Interrupted,
-            "Unterbrochen vor dem Start des Crawls",
-        ));
+        return Ok(before_start());
     }
+    crate::evnxt::tidy(&plan.paths.crawls);
 
     // INTEG-017 / OUT-201: credentials are validated against the host's store before any crawl.
     if plan.resume || !matches!(plan.source, Source::Load { .. }) {
         preflight_apis(plan, rep)?;
         warn_segment_questions(plan, rep);
+    }
+    let secrets = api_secrets(plan);
+    let evnxt = Box::pin(crate::evnxt::prepare(plan, &secrets, rep, signals)).await?;
+    if signals.is_interrupted() {
+        return Ok(before_start());
     }
 
     let crawled = match (&plan.source, plan.resume) {
@@ -273,6 +282,34 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
         }
     }
 
+    let sent = match &evnxt {
+        Some(evnxt) => {
+            let work = evnxt.send(&crawled.path, &secrets, &plan.paths, rep, signals);
+            Some(Box::pin(work).await)
+        }
+        None => None,
+    };
+    // Ein gespeicherter Crawl ohne neuen Crawl: Das Senden war der Auftrag, sein Scheitern ergibt Exit-Code 4.
+    let mut send_failed = false;
+    if let Some(run) = &sent {
+        let text = crate::evnxt::summary(run, &crawled.path);
+        match run.state {
+            EvnxtRunState::Sent | EvnxtRunState::AlreadySent => rep.info(text),
+            EvnxtRunState::Failed if matches!(plan.source, Source::Load { .. }) && !plan.resume => {
+                rep.error(text);
+                send_failed = true;
+            }
+            EvnxtRunState::Failed => rep.failed_step(text),
+            EvnxtRunState::Cancelled => {
+                let mut outcome = Outcome::new(Exit::Interrupted, text)
+                    .with_crawl(&crawled.path, Some(crawled.crawled));
+                outcome.crawl_failed = crawl_failed;
+                outcome.evnxt = sent.clone();
+                return Ok(outcome);
+            }
+        }
+    }
+
     let mail_completion = if plan.no_store {
         crate::mail::capture_before_discard(&plan.paths.settings, &crawled.path)
     } else {
@@ -295,6 +332,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
         outcome.mail_completion = mail_completion.clone();
         outcome.crawl_failed = crawl_failed.clone();
         outcome.compare_skipped = plan.compare_with_previous && crawled.failed;
+        outcome.evnxt = sent.clone();
         outcome
     };
     // Ein als `Failed` beendeter Crawl meldet seinen Fehler, nie „Crawl erfolgreich“ (OS-Festlegung 09.11.2026). Exit-Code wie
@@ -314,6 +352,17 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
             (Exit::Ok, format!("{error} ({base})"))
         };
         return Ok(crawl_info(Outcome::new(exit, message)));
+    }
+    if send_failed {
+        let exports = if failures > 0 {
+            format!(" und {failures} Export(e)")
+        } else {
+            String::new()
+        };
+        return Ok(crawl_info(Outcome::new(
+            Exit::ExportFailed,
+            format!("Senden an evnxt{exports} fehlgeschlagen ({base})"),
+        )));
     }
     if failures > 0 {
         let message = if comparison_failed {
@@ -692,6 +741,10 @@ async fn monitor(
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut error_reader: Option<CrawlFile> = None;
     let mut paused_by_signal = false;
+    // 08 AI-017: Pausen der KI-Anbieter, auch wenn nur noch die KI-Warteschlange läuft.
+    let mut ai_pauses = crate::ai_pauses::AiPauses::default();
+    let mut ai_tick = interval_at(Instant::now(), Duration::from_secs(1));
+    ai_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     if signals.is_interrupted() {
         handle.pause();
@@ -711,6 +764,7 @@ async fn monitor(
                     let errors = count_errors.then(|| error_count(&mut error_reader, path));
                     rep.progress("crawl", &snapshot, errors.flatten());
                 }
+                _ = ai_tick.tick() => ai_pauses.report(path, rep),
                 changed = progress.changed() => {
                     if changed.is_err() || is_terminal(&progress.borrow()) {
                         break;
@@ -735,6 +789,7 @@ async fn monitor(
     loop {
         tokio::select! {
             result = &mut wait => return result,
+            _ = ai_tick.tick() => ai_pauses.report(path, rep),
             changed = first.changed(), if !paused_by_signal => {
                 if changed.is_ok() && *first.borrow() {
                     pause();

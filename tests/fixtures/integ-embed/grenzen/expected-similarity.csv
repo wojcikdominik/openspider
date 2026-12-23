@@ -1,0 +1,10 @@
+Address,Closest Semantically Similar Address,Semantic Similarity Score,No. Semantically Similar,Semantic Relevance Score
+https://embed.test/gleich-a,https://embed.test/gleich-b,1.000000,1,0.441909
+https://embed.test/gleich-b,https://embed.test/gleich-a,1.000000,1,0.441909
+https://embed.test/gleichstand-a,https://embed.test/gleichstand-b,0.960000,2,0.645188
+https://embed.test/gleichstand-b,https://embed.test/gleichstand-a,0.960000,1,0.636703
+https://embed.test/gleichstand-c,https://embed.test/gleichstand-a,0.960000,1,0.636703
+https://embed.test/grenze-0949-a,https://embed.test/grenze-0949-b,0.949900,0,0.430840
+https://embed.test/grenze-0949-b,https://embed.test/grenze-0949-a,0.949900,0,0.430840
+https://embed.test/grenze-0950-a,https://embed.test/grenze-0950-b,0.950000,1,0.430862
+https://embed.test/grenze-0950-b,https://embed.test/grenze-0950-a,0.950000,1,0.430862

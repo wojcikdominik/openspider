@@ -2,6 +2,7 @@
 import type { AddUrlsArgs } from "./gen/AddUrlsArgs";
 import type { CrawlPathDto } from "./gen/CrawlPathDto";
 import type { CrawlRef } from "./gen/CrawlRef";
+import type { CrawlStartArgs } from "./gen/CrawlStartArgs";
 import type { CrawlSummaryDto } from "./gen/CrawlSummaryDto";
 import type { ListPreview } from "./gen/ListPreview";
 import type { ListSource } from "./gen/ListSource";
@@ -10,7 +11,6 @@ import type { OpHandle } from "./gen/OpHandle";
 import type { OpenCrawlArgs } from "./gen/OpenCrawlArgs";
 import type { SaveAsArgs } from "./gen/SaveAsArgs";
 import type { SelectionArgs } from "./gen/SelectionArgs";
-import type { StartRequest } from "./gen/StartRequest";
 import type { UrlIdArgs } from "./gen/UrlIdArgs";
 import type { ValidateStartUrlArgs } from "./gen/ValidateStartUrlArgs";
 import { client } from "./client";
@@ -21,7 +21,7 @@ export const crawl = {
   /** `crawl.parseList` */
   parseList: (args: ListSource, signal?: AbortSignal) => client.invoke<ListPreview>("crawl.parseList", args, signal),
   /** `crawl.start` */
-  start: (args: StartRequest, signal?: AbortSignal) => client.invoke<CrawlRef>("crawl.start", args, signal),
+  start: (args: CrawlStartArgs, signal?: AbortSignal) => client.invoke<CrawlRef>("crawl.start", args, signal),
   /** `crawl.pause` */
   pause: (signal?: AbortSignal) => client.invoke<void>("crawl.pause", undefined, signal),
   /** `crawl.resume` */

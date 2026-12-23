@@ -1,6 +1,7 @@
 // Formen der KI-Konten (M4-U03): `ai.accountsList` (Sicht) und `ai.accountsTest` (eine Aktion je Aufruf, lang laufend:
 // `OpHandle`, Ergebnis die neue Sicht über `Tick.ops`). Der Kern liefert JSON nach `crates/os-app/src/dto/ai_accounts.rs`;
 // Status, Preise und Fähigkeiten rechnet der Kern, die Oberfläche zeigt sie nur an. Kein Feld enthält einen Schlüssel.
+import { useMemo } from "react";
 import { create } from "zustand";
 import { ai } from "../../../../ipc/ai";
 import { IpcError, localError, toCmdError } from "../../../../ipc/errors";
@@ -9,9 +10,14 @@ import type { OpStatus } from "../../../../ipc/gen/OpStatus";
 import type { JsonValue } from "../../../../ipc/gen/serde_json/JsonValue";
 import { useSession } from "../../../../state/session";
 
-export type Provider = "anthropic" | "openai" | "openrouter" | "ollama";
-/** Die vier KI-Einträge in 1.1 (AI-009, Nachtrag 28.11.2026: Gemini folgt mit 1.2). */
-export const PROVIDERS: readonly Provider[] = ["anthropic", "openai", "openrouter", "ollama"];
+export type Provider = "anthropic" | "openai" | "openrouter" | "ollama" | "gemini";
+/** Die fünf KI-Einträge (AI-009, Nachtrag 28.11.2026: Gemini ab 1.2). */
+export const PROVIDERS: readonly Provider[] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];
+
+/** Anbieterkennung eines eigenen Endpunkts (04 INTEG-161). */
+export type CustomId = `custom:${string}`;
+export type AccountId = Provider | CustomId;
+export const isCustom = (id: string): id is CustomId => id.startsWith("custom:");
 
 export type AccountState = "disconnected" | "connecting" | "connected" | "error";
 
@@ -20,10 +26,14 @@ export type AccountError =
   | { kind: "timeout"; seconds: number }
   | { kind: "unreachable"; url: string }
   | { kind: "missing-key" }
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; message: string }
+  | { kind: "origin-changed" }
+  | { kind: "not-compatible" }
+  | { kind: "models-not-found"; message: string }
+  | { kind: "no-model" };
 
 export interface KeyView {
-  status: "present" | "missing" | "keychain-unavailable" | "not-required";
+  status: "present" | "missing" | "keychain-unavailable" | "not-required" | "origin-changed";
   source: "environment" | "session" | "keychain" | null;
   masked: string | null;
   envVar: string | null;
@@ -42,8 +52,63 @@ export interface BalanceView {
   error: string | null;
 }
 
+export type StructuredMode = "schema" | "json" | "none";
+export interface CustomCapabilities {
+  text: boolean | null;
+  structured: StructuredMode | null;
+  vision: boolean | null;
+  embeddings: boolean | null;
+}
+export type CustomBilling = { mode: "price"; inputPerMillion: string; outputPerMillion: string } | { mode: "free" } | { mode: "unpriced" };
+export interface CustomModel {
+  name: string;
+  /** Eigene Angaben; sie gelten vor der Prüfung. */
+  stated: CustomCapabilities;
+  checked: CustomCapabilities;
+  checkedAt: string | null;
+  maxOutputTokens: number | null;
+  contextLength: number | null;
+  limitParam: "max_tokens" | "max_completion_tokens";
+  billing: CustomBilling | null;
+  rpm: number | null;
+}
+export interface CustomHeader {
+  name: string;
+  /** Bei `secret` immer leer; der Wert liegt im Schlüsselbund. */
+  value: string;
+  secret: boolean;
+}
+/** Definition eines eigenen Endpunkts (`aiApp.customEndpoints[]`). */
+export interface CustomDefinition {
+  id: string;
+  name: string;
+  baseUrl: string;
+  modelsPath: string;
+  chatPath: string;
+  embeddingsPath: string;
+  usesKey: boolean;
+  keyHeader: string;
+  headers: CustomHeader[];
+  models: CustomModel[];
+  concurrentRequests: number | null;
+  timeoutSeconds: number | null;
+  euStatement: boolean;
+  unpricedRequestLimit: number;
+}
+export interface CustomEndpointView {
+  definition: CustomDefinition;
+  origin: string;
+  host: string;
+  loopback: boolean;
+  unencrypted: boolean;
+  concurrentRequests: number;
+  timeoutSeconds: number;
+  discovered?: string[];
+  models: { name: string; text: boolean; structured: StructuredMode; vision: boolean; embeddings: boolean; billing: "price" | "free" | "unpriced" | "unknown" }[];
+}
+
 export interface AccountView {
-  provider: Provider;
+  provider: AccountId;
   state: AccountState;
   error: AccountError | null;
   key: KeyView;
@@ -52,6 +117,7 @@ export interface AccountView {
   serverUrl: string | null;
   defaultServerUrl: string | null;
   live: boolean;
+  custom?: CustomEndpointView;
 }
 
 export interface PriceView {
@@ -89,7 +155,9 @@ export interface ModelView {
   live: boolean;
   capabilities: CapabilitiesView;
   capabilitiesKnown: boolean;
-  capabilitySource: "live" | "catalog";
+  capabilitySource: "live" | "catalog" | "custom";
+  /** Eigener Endpunkt: Weg der strukturierten Ausgabe. */
+  structuredMode?: StructuredMode;
   price: PriceView | null;
   overridden: boolean;
 }
@@ -110,10 +178,13 @@ export interface PriceInput {
 }
 
 export type AccountAction =
-  | { action: "connect"; provider: Provider }
-  | { action: "disconnect"; provider: Provider }
-  | { action: "saveKey"; provider: Provider; key: string; remember: boolean }
-  | { action: "removeKey"; provider: Provider }
+  | { action: "connect"; provider: AccountId }
+  | { action: "disconnect"; provider: AccountId }
+  | { action: "saveEndpoint"; create: boolean; endpointDefinition: CustomDefinition; key?: string; secretHeaders: Record<string, string>; remember: boolean }
+  | { action: "removeEndpoint"; provider: CustomId }
+  | { action: "checkCapabilities"; provider: CustomId; model: string }
+  | { action: "saveKey"; provider: AccountId; key: string; remember: boolean }
+  | { action: "removeKey"; provider: AccountId }
   | { action: "setPrice"; provider: string; model: string; endpoint: string; price: PriceInput }
   | { action: "removePrice"; provider: string; model: string; endpoint: string }
   | { action: "resetPrices" };
@@ -154,11 +225,18 @@ interface AccountsStore {
   view: AccountsView | null;
   error: CmdError | null;
   /** Anbieter mit laufendem „Verbinden“ (Anzeige `Verbinde…` bis zum Ende der Operation). */
-  pending: Partial<Record<Provider, boolean>>;
+  pending: Partial<Record<AccountId, boolean>>;
 }
 
 /** Fensterweiter Stand der Konten: dieselbe Komponente im Dialog „API-Zugriff“ und im Reiter „Konten“. */
 export const useAccounts = create<AccountsStore>(() => ({ view: null, error: null, pending: {} }));
+
+const NO_ACCOUNTS: AccountView[] = [];
+/** Eingerichtete eigene Endpunkte in der Reihenfolge der Einstellungen. */
+export function useCustomAccounts(): AccountView[] {
+  const accounts = useAccounts((s) => s.view?.accounts ?? NO_ACCOUNTS);
+  return useMemo(() => accounts.filter((a) => a.custom), [accounts]);
+}
 
 export async function reloadAccounts(): Promise<AccountsView | null> {
   try {

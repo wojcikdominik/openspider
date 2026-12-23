@@ -38,7 +38,7 @@ use crate::decide::{self, LinkDecision};
 use crate::diag;
 use crate::error::EngineError;
 use crate::frontier::{
-    Cand, Core, CrawlScope, Purpose, QueueItem, COUNTER_REDIRECT_LIMIT, F_IN_TABLES,
+    Cand, Core, CrawlScope, FoundVia, Purpose, QueueItem, COUNTER_REDIRECT_LIMIT, F_IN_TABLES,
 };
 use crate::progress::ProgressTracker;
 use crate::redirect::{self, RedirectTarget};
@@ -83,6 +83,17 @@ pub(crate) fn page_body_limit(cfg: &CrawlConfig) -> u64 {
     match cfg.limits.max_page_kb {
         0 => u64::MAX,
         kb => kb.saturating_mul(1024),
+    }
+}
+
+/// Body-Grenze eines Abrufs: Von einer externen Prüfung wird nur der Status gebraucht (CRAWL-156,
+/// `limits.external_body_kb`); wird eine externe Seite wegen „immer folgen“ ausgewertet, gilt „Max. Seitengröße“
+/// (Klärung 6). Der kleinere der beiden Werte gewinnt.
+fn body_limit(cfg: &CrawlConfig, purpose: Purpose) -> u64 {
+    let page = page_body_limit(cfg);
+    match cfg.limits.external_body_kb {
+        kb if kb != 0 && purpose == Purpose::External => page.min(kb.saturating_mul(1024)),
+        _ => page,
     }
 }
 
@@ -257,10 +268,10 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
             url: url.clone(),
             purpose: item.purpose.fetch_purpose(),
             cookies,
-            max_body_bytes: page_body_limit(cfg),
+            max_body_bytes: body_limit(cfg, item.purpose),
             attempt: item.attempt,
             body_limit: os_fetch::BodyLimit {
-                max_decoded_bytes: page_body_limit(cfg),
+                max_decoded_bytes: body_limit(cfg, item.purpose),
                 abort_media_after: Some(64 * 1024),
             },
         })
@@ -1634,8 +1645,19 @@ async fn assemble<F: Fetch>(
     let mut redirect_id: Option<UrlId> = None;
     // Weiterleitungs-Flags (CRAWL-017, CRAWL-072) gehen mit der Seite in den Writer (M1.md 3.11).
     let mut url_flags: Vec<(UrlId, String, Option<String>)> = Vec::new();
+    let content_page = {
+        let render_status = extra.render.last().map(|r| r.status.as_str());
+        crate::trap_guard::content_page(cfg, item, &facts, parsed.as_ref(), render_status)
+    };
     {
         let mut core = sh.lock_core();
+        // CRAWL-153, Signal `content`: vor den Links der Seite, damit eine Sperre schon für sie gilt.
+        if let (Some((url, hash)), Some(guard)) = (content_page, &mut core.pattern_guard) {
+            if guard.page_fetched(item.id, &url, &item.url, hash, &mut disc) {
+                let flag = os_model::ext::FLAG_CONTENT_HASH.to_string();
+                url_flags.push((item.id, flag, Some(hash.to_hex())));
+            }
+        }
         for (ri, r) in refs.iter().enumerate() {
             let d = &r.decision;
             let Some(ti) = r.norm else {
@@ -1649,7 +1671,9 @@ async fn assemble<F: Fetch>(
             let (norm, internal) = &targets.list[ti];
             let lt = r.ext.link_type;
             let resource_like = lt.is_resource() || lt == LinkType::Other;
-            let outside_folder = *internal && !resource_like && outside_start_folder(sh, norm);
+            // Rahmen sind Seiten, keine Ressourcen (CRAWL-156, Nachtrag Punkt 4).
+            let page_like = !resource_like || lt == LinkType::Iframe;
+            let outside_folder = *internal && page_like && outside_start_folder(sh, norm);
             let follow_canonical = cfg.advanced.always_follow_canonicals
                 && matches!(lt, LinkType::Canonical | LinkType::HttpCanonical);
             let canonical_limit = follow_canonical
@@ -1674,6 +1698,8 @@ async fn assemble<F: Fetch>(
                 norm,
                 internal: *internal,
                 kind: DiscoveryKind::Link,
+                via: FoundVia::Link,
+                resource: os_model::ResourceKind::of_link(lt),
                 store: d.store
                     && !r.captured_only
                     && !hreflang_only
@@ -1779,10 +1805,20 @@ async fn assemble<F: Fetch>(
                     url_flags.push((item.id, redirect::FLAG_LIMIT.to_string(), None));
                 }
                 if store || crawl || limit_hit {
+                    // CRAWL-157: Der Typ einer Ressource geht über die ganze Kette mit (nur HTTP-Weiterleitungen, wie die
+                    // Ausnahme in CRAWL-152).
+                    let resource = core.resource_limits.kind_of(item.id).filter(|_| {
+                        matches!(r.kind, RedirectType::Http | RedirectType::HstsPolicy)
+                    });
                     let cand = Cand {
                         norm,
                         internal,
                         kind: DiscoveryKind::Redirect,
+                        via: FoundVia::Redirect {
+                            kind: r.kind,
+                            from_resource: item.purpose == Purpose::Resource || resource.is_some(),
+                        },
+                        resource,
                         store: store && !limit_hit,
                         crawl,
                         reason,

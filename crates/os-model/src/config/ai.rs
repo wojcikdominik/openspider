@@ -16,6 +16,8 @@ pub struct AiConfig {
     pub suggestions: SuggestionConfig,
     pub policy: AiPolicy,
     pub budget: BudgetLimits,
+    /// Bilder für KI-Läufe (08 AI-026).
+    pub images: super::AiImagesConfig,
     /// Automatische Ausführung der aktiven Fragen während des Crawls (08 AI-039, Nutzerentscheidung E-6 a; M4-D05):
     /// Standard an – wirkt, sobald Fragen aktiv sind; aus = erst „KI-Analyse starten“.
     pub auto_run: DefaultOn,
@@ -335,6 +337,9 @@ pub struct AiAppSettings {
     pub redaction_patterns: Vec<String>,
     pub system_prompt: String,
     pub provider_endpoints: BTreeMap<String, ProviderEndpoint>,
+    /// Eigene Endpunkte (04 INTEG-161), höchstens fünf. Ohne eigenen Endpunkt fehlt der Schlüssel in der Datei.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_endpoints: Vec<super::ai_custom::CustomEndpoint>,
 }
 impl Default for AiAppSettings {
     fn default() -> Self {
@@ -353,6 +358,7 @@ impl Default for AiAppSettings {
                     ..ProviderEndpoint::default()
                 },
             )]),
+            custom_endpoints: Vec::new(),
         }
     }
 }

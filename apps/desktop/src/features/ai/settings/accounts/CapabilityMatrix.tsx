@@ -40,10 +40,10 @@ export function CapabilityMatrix({ models }: { models: ModelView[] }) {
               <th scope="row">{m.model} <span className="os-ai-acc-group">{m.endpoint}</span></th>
               {CAPABILITY_COLUMNS.map(([c, k]) => (
                 <td key={c} data-col={c}>
-                  {m.capabilitiesKnown ? (m.capabilities[k] ? t("ai-acc-yes") : t("ai-acc-no")) : t("ai-acc-unknown")}
+                  {k === "structuredOutput" && m.structuredMode && m.structuredMode !== "schema" ? t("ai-ep-checked-json") : m.capabilitiesKnown ? (m.capabilities[k] ? t("ai-acc-yes") : t("ai-acc-no")) : t("ai-acc-unknown")}
                 </td>
               ))}
-              <td data-col="Source">{m.capabilitySource === "live" ? t("ai-acc-source-live") : t("ai-acc-source-catalog")}</td>
+              <td data-col="Source">{t(m.capabilitySource === "live" ? "ai-acc-source-live" : m.capabilitySource === "custom" ? "ai-ep-source" : "ai-acc-source-catalog")}</td>
             </tr>
           ))}
         </tbody>

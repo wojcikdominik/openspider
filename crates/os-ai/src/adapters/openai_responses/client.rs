@@ -368,7 +368,7 @@ impl OpenAiHttp {
                     .unwrap_or("")
                     .to_string()
             });
-            AttemptFailure::from(ProviderError::Http { status, message })
+            crate::adapters::shared::http_failure(status, message, None)
         };
         failure.retry_after = retry_after;
         failure.error_code = log_code;
@@ -460,6 +460,11 @@ impl RequestMeta {
         exec: &Execution<T>,
         reply: Option<(u16, Option<Usage>, Option<String>)>,
     ) -> Self {
+        // Nicht gesendet (Bildformat, das der Anbieter nicht annimmt): keine Protokollzeile (AI-014).
+        let sent = !matches!(
+            &exec.result,
+            Err(e) if matches!(e.error, ProviderError::UnsupportedImageFormat { .. })
+        );
         let (http_status, usage, request_id, received) = match (&exec.result, reply) {
             (Ok(_), Some((status, usage, id))) => (Some(status), usage, id, true),
             // Fehlerantwort: Request-ID der letzten Antwort (M4-K09, Befund B1).
@@ -471,8 +476,18 @@ impl RequestMeta {
             ),
             _ => (exec.http_status(), None, None, false),
         };
+        // Eigener Endpunkt (INTEG-161, AI-013): Obergrenze ohne Preis bzw. Richtlinie hielt den letzten Versuch zurück; nur
+        // frühere Versuche gingen hinaus.
+        let held_back = matches!(
+            &exec.result,
+            Err(e) if matches!(e.error, ProviderError::BudgetExceeded | ProviderError::Policy)
+        );
         Self {
-            attempts: exec.attempts,
+            attempts: match (sent, held_back) {
+                (false, _) => 0,
+                (true, true) => exec.attempts.saturating_sub(1),
+                (true, false) => exec.attempts,
+            },
             retries: exec.retries(),
             http_status,
             error_code: exec.error_code().map(str::to_string),
@@ -485,15 +500,21 @@ impl RequestMeta {
         }
     }
 
-    /// `usage` für das Kostenprotokoll: gemeldet → übernommen; Antwort ohne `usage` → Schätzung (`Price Source =
-    /// estimate`, Tokenfelder `null`, AI-004/AI-014); keine Antwort → Kosten 0.
+    /// `usage` für das Kostenprotokoll: gemeldet → übernommen; 2xx-Antwort ohne `usage` ([`UsageReport::of_reply`]) →
+    /// Schätzung (`Price Source = estimate`, Tokenfelder `null`, AI-004/AI-014); keine Antwort → Kosten 0. Eine
+    /// Verweigerung mit HTTP-Fehlerstatus (OpenRouter, AI-005 Form b) wird nicht geschätzt.
     pub fn usage_report(
         &self,
         estimated_input_tokens: u64,
         estimated_output_tokens: u64,
     ) -> UsageReport {
         match (&self.usage, self.response_received) {
-            (Some(usage), true) => UsageReport::Reported(usage.clone()),
+            (Some(usage), true) if self.http_status.is_some_and(|s| s >= 300) => {
+                UsageReport::Reported(usage.clone())
+            }
+            (Some(usage), true) => {
+                UsageReport::of_reply(usage, estimated_input_tokens, estimated_output_tokens)
+            }
             (None, true) => UsageReport::Missing {
                 estimated_input_tokens,
                 estimated_output_tokens,

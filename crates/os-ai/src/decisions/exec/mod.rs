@@ -45,6 +45,8 @@ use super::library;
 use super::routing::{self, Route, RoutingContext, RoutingSetting};
 use crate::adapters::anthropic::shared::ReportedCost;
 use crate::adapters::anthropic::{AdapterReply, AnthropicAdapter, OutputLimitReached};
+use crate::adapters::custom::CustomAdapter;
+use crate::adapters::gemini::GeminiAdapter;
 use crate::adapters::ollama::OllamaAdapter;
 use crate::adapters::openai_decisions::{
     decisions_billing_rates, DecisionAnswer, DecisionInput, DecisionsReply, InputPart,
@@ -110,6 +112,16 @@ pub struct Adapters<'a> {
     pub anthropic: Option<&'a AnthropicAdapter>,
     pub openrouter: Option<&'a OpenRouterAdapter>,
     pub ollama: Option<&'a OllamaAdapter>,
+    pub gemini: Option<&'a GeminiAdapter>,
+    /// Eigene Endpunkte (INTEG-161).
+    pub custom: &'a [CustomAdapter],
+}
+
+impl<'a> Adapters<'a> {
+    /// Adapter eines eigenen Endpunkts zur Anbieterkennung `custom:<kennung>`.
+    pub fn custom(&self, provider: &str) -> Option<&'a CustomAdapter> {
+        self.custom.iter().find(|a| a.id() == provider)
+    }
 }
 
 /// Preisgrundlage je (Anbieter, Modell, Endpunkt); OpenRouter zusätzlich über die Modellliste des Adapters.
@@ -425,7 +437,10 @@ struct SentRequest {
     meta: RequestMeta,
     reported_cost: Option<ReportedCost>,
     validator_error: Option<String>,
+    /// Status der Protokollzeile bei einem Fehler.
     final_status: Option<AiStatus>,
+    /// Durch Pause bzw. Stopp beendet: Der Eintrag bleibt offen (AI-020).
+    interrupted: bool,
 }
 
 struct Done {
@@ -527,7 +542,16 @@ impl<'a> DecisionRun<'a> {
                 .ollama
                 .map(|a| a.config().base_url.clone())
                 .unwrap_or_default(),
-            _ => String::new(),
+            "gemini" => self
+                .adapters
+                .gemini
+                .map(|a| a.config().base_url.clone())
+                .unwrap_or_default(),
+            _ => self
+                .adapters
+                .custom(provider)
+                .map(CustomAdapter::cache_endpoint)
+                .unwrap_or_default(),
         }
     }
 
@@ -613,6 +637,13 @@ impl<'a> DecisionRun<'a> {
         if !self.options.keep_latches {
             self.reset_run_latches();
         }
+        for a in self.adapters.custom {
+            // Ein Lesefehler der Zählung darf die Obergrenze nicht aufheben.
+            a.resume_unpriced(
+                os_store::ai::requests::unpriced_requests(self.conn, self.run_id, a.id())
+                    .unwrap_or(u32::MAX),
+            );
+        }
         let result = self.run_owned(&mut report).await;
         // `finish` in jedem Ende-Pfad: fertig, Pause, Stopp, Budget, Bestätigung, Abbruch und Fehler des Laufs.
         let finished = lease.map(|l| l.finish()).transpose();
@@ -634,7 +665,13 @@ impl<'a> DecisionRun<'a> {
             let remaining = self.ledger.snapshot().ok().and_then(|s| s.remaining);
             // AI-012, Nachtrag 26.11.2026: „Bestätigung verlangen ab“ gilt einschließlich (≥ Schwelle); die Regel
             // „über 50 % des Restbudgets“ bleibt echt größer (`cost::confirmation_required`, Kostenkern K05).
-            let needs = !all.is_empty() && estimate.totals.expected >= threshold
+            // Ohne Preis immer (AI-013, Nachtrag 22.12.2026).
+            let unpriced = estimate
+                .tasks
+                .iter()
+                .any(|t| t.requests > 0 && t.estimate.runs_unpriced());
+            let needs = unpriced
+                || !all.is_empty() && estimate.totals.expected >= threshold
                 || confirmation_required(estimate.totals.expected, threshold, remaining);
             report.estimate = Some(estimate);
             if needs {
@@ -878,7 +915,10 @@ impl<'a> DecisionRun<'a> {
                 model: m.id.clone(),
                 // KEY-N5: Kennung ohne Benutzerinfo (Zugangsdaten nie in `ai_cache`).
                 endpoint: crate::adapters::shared::strip_userinfo(&self.endpoint_base(&m.provider)),
-                result_params: json!({}),
+                result_params: self
+                    .adapters
+                    .custom(&m.provider)
+                    .map_or_else(|| json!({}), |a| a.cache_params(&m.id)),
                 input_hash: input_hash.to_string(),
             },
             route.plan.reasoning.effective,
@@ -1027,8 +1067,11 @@ impl<'a> DecisionRun<'a> {
         let mut inflight: Vec<InFlight<'_>> = Vec::new();
         let reservations: RefCell<Vec<ReservationId>> = RefCell::new(Vec::new());
         let mut control = self.control.subscribe();
+        let _release = ReleaseLimiter(self.limiter);
         loop {
             let state = *control.borrow_and_update();
+            // Pause bzw. Stopp: Wartezeiten enden, Wiederholungen und Reparaturversuche gehen nicht mehr hinaus.
+            self.limiter.set_halted(state != ControlState::Running);
             if state == ControlState::Aborted {
                 // Laufende Requests abbrechen (Verbindung schließen), nicht übernehmen; Reservierungen verfallen.
                 drop(std::mem::take(&mut inflight));
@@ -1069,6 +1112,15 @@ impl<'a> DecisionRun<'a> {
                 _ = control.changed() => {}
             }
         }
+    }
+}
+
+/// Gibt die Begrenzung am Ende einer Welle wieder frei; sie kann einem weiteren Lauf dienen.
+struct ReleaseLimiter<'a>(&'a Limiter);
+
+impl Drop for ReleaseLimiter<'_> {
+    fn drop(&mut self) {
+        self.0.set_halted(false);
     }
 }
 
@@ -1184,8 +1236,14 @@ impl<'a> DecisionRun<'a> {
         if let Some(a) = self.adapters.openrouter {
             a.quota().reset();
         }
+        if let Some(a) = self.adapters.gemini {
+            a.quota().reset();
+        }
         if let Some(a) = self.adapters.ollama {
             a.unreachable().reset();
+        }
+        for a in self.adapters.custom {
+            a.reset_run();
         }
         if let Some(d) = self.adapters.decisions {
             d.http().account().clear_quota_stop();
@@ -1205,6 +1263,7 @@ impl<'a> DecisionRun<'a> {
                 .adapters
                 .openrouter
                 .is_some_and(|a| a.quota().is_tripped()),
+            "gemini" => self.adapters.gemini.is_some_and(|a| a.quota().is_tripped()),
             "openai" => self
                 .adapters
                 .decisions
@@ -1215,7 +1274,10 @@ impl<'a> DecisionRun<'a> {
                         .map(|r| r.http().account().quota_stop().is_some())
                 })
                 .unwrap_or(false),
-            _ => false,
+            _ => self
+                .adapters
+                .custom(provider)
+                .is_some_and(|a| a.quota().is_tripped()),
         }
     }
 
@@ -1225,6 +1287,7 @@ impl<'a> DecisionRun<'a> {
         match provider {
             "anthropic" => self.adapters.anthropic.and_then(|a| a.quota().rejection()),
             "openrouter" => self.adapters.openrouter.and_then(|a| a.quota().rejection()),
+            "gemini" => self.adapters.gemini.and_then(|a| a.quota().rejection()),
             "openai" => self
                 .adapters
                 .decisions
@@ -1234,7 +1297,10 @@ impl<'a> DecisionRun<'a> {
                         .responses
                         .and_then(|r| r.http().account().rejection())
                 }),
-            _ => None,
+            _ => self
+                .adapters
+                .custom(provider)
+                .and_then(|a| a.quota().rejection()),
         }
     }
 
@@ -1384,6 +1450,15 @@ impl<'a> DecisionRun<'a> {
             self.write_status(&bundle.entries, &rejection.status())?;
             return Ok(None);
         }
+        // AI-013, Nachtrag 22.12.2026: Obergrenze der Requests ohne Preis je Lauf.
+        if self
+            .adapters
+            .custom(route.provider())
+            .is_some_and(|a| a.unpriced_exhausted(route.model_id()))
+        {
+            self.write_status(&bundle.entries, &AiStatus::BudgetExceeded)?;
+            return Ok(None);
+        }
         let (request, estimated_input_tokens, estimated_output_tokens, images) =
             self.build_request(&route, &bundle);
         let basis = self.basis(&route);
@@ -1519,6 +1594,11 @@ impl<'a> DecisionRun<'a> {
                               answer: Option<Value>,
                               raw_confidence: Option<f64>| {
             let mut row = self.status_row(entry, &status);
+            if status == AiStatus::Pending {
+                // Durch Pause bzw. Stopp unterbrochen: offen wie ein nicht begonnener Eintrag (AI-020).
+                answer_rows.push(row);
+                return;
+            }
             row.source = Some(source.clone());
             row.model = Some(model.clone());
             row.raw_confidence = raw_confidence;
@@ -1557,7 +1637,7 @@ impl<'a> DecisionRun<'a> {
                 let status = match reply.as_ref() {
                     Ok(r) if r.readable => AiStatus::Success,
                     Ok(_) => AiStatus::InvalidOutput,
-                    Err(e) => e.status.clone(),
+                    Err(e) => e.log_status(),
                 };
                 let mut mismatch = false;
                 match *reply {
@@ -1680,10 +1760,12 @@ impl<'a> DecisionRun<'a> {
                         }
                     }
                     StructuredOutcome::Failed(_) => {
-                        let status = requests
-                            .last()
-                            .and_then(|r| r.final_status.clone())
-                            .unwrap_or(AiStatus::ConnectionFailed);
+                        let status = match requests.last() {
+                            Some(r) if r.interrupted => AiStatus::Pending,
+                            last => last
+                                .and_then(|r| r.final_status.clone())
+                                .unwrap_or(AiStatus::ConnectionFailed),
+                        };
                         for (entry, key) in &done.bundle.entries {
                             add_answer(entry, key, status.clone(), None, None);
                         }
@@ -1703,12 +1785,15 @@ impl<'a> DecisionRun<'a> {
                     } else {
                         AiStatus::Success
                     };
-                    let mut outcome = sent.meta.request_outcome(
-                        status,
-                        done.estimated_input_tokens,
-                        done.estimated_output_tokens.unwrap_or(0),
-                        images,
-                    );
+                    let mut outcome = sent
+                        .meta
+                        .request_outcome(
+                            status,
+                            done.estimated_input_tokens,
+                            done.estimated_output_tokens.unwrap_or(0),
+                            images,
+                        )
+                        .with_reported_cost(sent.reported_cost);
                     // AI-021: der Validator-Fehler steht im Protokoll (Spalte `Error Message`).
                     if let Some(error) = &sent.validator_error {
                         outcome.error_message = Some(format!("schema violation: {error}"));
@@ -1901,6 +1986,7 @@ impl WireProvider<'_> {
                     reported_cost: None,
                     validator_error: r.validator_error,
                     final_status: None,
+                    interrupted: false,
                 })
                 .collect();
             let outcome = match run.outcome {
@@ -1909,7 +1995,8 @@ impl WireProvider<'_> {
                         meta: f.meta,
                         reported_cost: None,
                         validator_error: None,
-                        final_status: Some(f.error.status.clone()),
+                        final_status: Some(f.error.log_status()),
+                        interrupted: f.error.is_interrupted(),
                     });
                     StructuredOutcome::Failed(f.error.message)
                 }
@@ -1959,6 +2046,22 @@ impl WireProvider<'_> {
                             })
                         }
                     },
+                    "gemini" => match a.gemini {
+                        Some(adapter) => {
+                            limiter
+                                .run_classified(
+                                    &spec,
+                                    |_| adapter.send(&request, repair.as_ref()),
+                                    breaker_effect,
+                                )
+                                .await
+                        }
+                        None => {
+                            return Err(StructFail {
+                                sent: missing_sent(),
+                            })
+                        }
+                    },
                     "ollama" => match a.ollama {
                         Some(adapter) => adapter.run(limiter, &request, repair.as_ref(), est).await,
                         None => {
@@ -1967,11 +2070,22 @@ impl WireProvider<'_> {
                             })
                         }
                     },
-                    _ => {
-                        return Err(StructFail {
-                            sent: missing_sent(),
-                        })
-                    }
+                    other => match a.custom(other) {
+                        Some(adapter) => {
+                            limiter
+                                .run_classified(
+                                    &spec,
+                                    |_| adapter.send(&request, repair.as_ref()),
+                                    breaker_effect,
+                                )
+                                .await
+                        }
+                        None => {
+                            return Err(StructFail {
+                                sent: missing_sent(),
+                            })
+                        }
+                    },
                 };
                 let mut meta = RequestMeta::from_execution(
                     &exec,
@@ -1995,6 +2109,7 @@ impl WireProvider<'_> {
                                     reported_cost,
                                     validator_error: None,
                                     final_status: None,
+                                    interrupted: false,
                                 },
                             )),
                             Err(limit) => Err(StructFail {
@@ -2007,7 +2122,8 @@ impl WireProvider<'_> {
                             meta,
                             reported_cost: None,
                             validator_error: None,
-                            final_status: Some(error.status),
+                            final_status: Some(error.log_status()),
+                            interrupted: error.is_interrupted(),
                         },
                     }),
                 }
@@ -2047,6 +2163,7 @@ fn missing_sent() -> SentRequest {
         reported_cost: None,
         validator_error: None,
         final_status: Some(AiStatus::MissingApiKey),
+        interrupted: false,
     }
 }
 
@@ -2073,12 +2190,20 @@ fn output_limit_sent(
         reported_cost,
         validator_error: None,
         final_status: Some(AiStatus::OutputLimitReached),
+        interrupted: false,
     }
 }
 
 impl AiProvider for WireProvider<'_> {
     fn provider_id(&self) -> &str {
         &self.provider
+    }
+
+    fn origin(&self) -> Option<String> {
+        self.ctx
+            .adapters
+            .custom(&self.provider)
+            .and_then(AiProvider::origin)
     }
 
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {

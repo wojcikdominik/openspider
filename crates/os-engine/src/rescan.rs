@@ -62,6 +62,8 @@ struct RecrawlPrep {
     scope: CrawlScope,
     start_encoded: String,
     items: Vec<QueueItem>,
+    /// Flaggen nachgeholter URLs, vor dem ersten Abruf zu schreiben.
+    first: os_model::WriteBatch,
     started_at: os_model::Timestamp,
 }
 
@@ -86,6 +88,7 @@ fn prepare_recrawl(
     )
     .map_err(|e| EngineError::Invalid(e.to_string()))?;
     let mut restored = resume::restore(&file, &cfg, meta.mode, false)?;
+    crate::pattern_guard::restore(&mut restored.core, &file, &cfg, deps.clock.clone())?;
     let (scope, start_encoded) = match meta.mode {
         CrawlMode::Serp => return Err(EngineError::Invalid(
             "SERP-Entwürfe werden offline importiert; für neue Werte die Datei erneut hochladen"
@@ -119,9 +122,12 @@ fn prepare_recrawl(
     };
 
     let mut items = Vec::new();
+    let mut first = os_model::WriteBatch::default();
     {
         let mut stmt = db(file.conn().prepare(
-            "SELECT url, crawl_depth, is_internal, content_class FROM urls WHERE id = ?1",
+            "SELECT u.url, u.crawl_depth, u.is_internal, u.content_class, u.not_crawled_reason, f.value, \
+                    u.discovered_via = 'redirect' \
+               FROM urls u LEFT JOIN url_flags f ON f.url_id = u.id AND f.flag = 'resource_limit' WHERE u.id = ?1",
         ))?;
         let mut seen = BTreeSet::new();
         for id in urls {
@@ -136,8 +142,33 @@ fn prepare_recrawl(
             let depth: Option<i64> = db(row.get(1))?;
             let internal: i64 = db(row.get(2))?;
             let class: String = db(row.get(3))?;
-            let purpose = if internal == 0 {
+            // Übersprungene URLs holt „Neu crawlen“ nach (CRAWL-156/157). Sie waren nie eingereiht, ihren Zweck nennt deshalb
+            // der Grund: Am Budget übersprungen wird auf dem eigenen Host nur eine externe Prüfung.
+            let reason: Option<String> = db(row.get(4))?;
+            let kind: Option<String> = db(row.get(5))?;
+            let skipped_resource = kind
+                .filter(|_| reason.as_deref() == Some("resource_limit"))
+                .and_then(|k| k.parse::<os_model::ResourceKind>().ok());
+            let redirected: bool = db(row.get(6))?;
+            let outside = restored.own_checks.folder.as_ref().is_some_and(|folder| {
+                url::Url::parse(&url).is_ok_and(|u| !u.path().starts_with(folder))
+            });
+            let skipped_check = internal != 0
+                && (reason.as_deref() == Some("external_budget")
+                    || (skipped_resource.is_some() && redirected && outside));
+            if skipped_check {
+                crate::external_checks::mark(&mut first, *id, skipped_resource.is_some());
+            }
+            if let Some(kind) = skipped_resource {
+                restored
+                    .core
+                    .resource_limits
+                    .adopt(*id, kind, internal != 0);
+            }
+            let purpose = if internal == 0 || skipped_check || restored.own_checks.ids.get(id.0) {
                 Purpose::External
+            } else if skipped_resource.is_some() {
+                Purpose::Resource
             } else if matches!(class.as_str(), "HTML" | "Unknown" | "PDF" | "XML" | "Other") {
                 Purpose::Page
             } else {
@@ -170,6 +201,7 @@ fn prepare_recrawl(
         scope,
         start_encoded,
         items,
+        first,
         started_at: meta.started_at.unwrap_or_else(|| deps.clock.now()),
     })
 }
@@ -198,12 +230,16 @@ pub async fn recrawl_urls<F: Fetch>(
         scope,
         start_encoded,
         items,
+        first,
         started_at,
     } = prep;
     if items.is_empty() {
         return Ok(());
     }
     let writer = crate::writer_thread::WriterThread::spawn(crawl::open_sink(&deps, file)?);
+    if !first.url_flags.is_empty() && writer.sender().send(first).await.is_err() {
+        return Err(crawl::writer_error(writer.finish().err()));
+    }
     let primed_origins = restored
         .primed
         .iter()
@@ -271,6 +307,8 @@ pub async fn recrawl_urls<F: Fetch>(
         ));
     }
     let handle = CrawlFile::open(file, OpenMode::ReadWrite)?;
+    // CRAWL-156 (Nachtrag Punkt 6): Eine nachgeholte URL zählt als geprüft und nicht mehr als übersprungen.
+    os_store::restrictions::refresh_skips(handle.conn())?;
     mark_analysis_stale(&handle)?;
     Ok(())
 }
@@ -417,6 +455,7 @@ pub fn remove_urls(file: &Path, urls: &[UrlId]) -> Result<(), EngineError> {
         }
         handle.set_meta("change_seq", &seq.to_string())?;
         handle.set_meta("reset_seq", &seq.to_string())?;
+        os_store::restrictions::refresh_skips(conn)?;
         mark_analysis_stale(&handle)?;
         Ok(())
     })();

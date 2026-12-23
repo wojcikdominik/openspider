@@ -94,11 +94,11 @@ test("Dialog API-Zugriff: ohne Schalter sechs Einträge, mit Schalter zehn (vier
   await alpha.open();
   let dialog = await openApiAccess(page);
   const tabs = dialog.getByRole("tablist", { name: "Integrations" }).getByRole("tab");
-  await expect(tabs).toHaveCount(6);
+  await expect(tabs).toHaveCount(7);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await setPreview(alpha, true);
   dialog = await openApiAccess(page);
-  await expect(tabs).toHaveCount(10);
+  await expect(tabs).toHaveCount(12);
   await expect(tabs.nth(6)).toHaveText("AIAnthropicNot connected");
   await expect(tabs.nth(9)).toHaveText("AIOllamaNot connected");
   await dialog.getByRole("tab", { name: /OpenRouter/ }).click();
@@ -109,7 +109,7 @@ test("Dialog API-Zugriff: ohne Schalter sechs Einträge, mit Schalter zehn (vier
   await axe(page, "[role='dialog']");
   await language(page, "en");
   await setPreview(alpha, false);
-  await expect(tabs).toHaveCount(6);
+  await expect(tabs).toHaveCount(7);
 });
 
 // spec: INTEG-001 [M4]

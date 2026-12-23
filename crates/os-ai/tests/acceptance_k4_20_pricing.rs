@@ -253,9 +253,11 @@ fn data_schemas_exist_exactly_once_under_resources() {
 // acceptance: independent
 #[test]
 fn verification_dates_of_defaults_and_prices_are_recent() {
-    // Release-Check: kein verwendeter Preis und kein Standardmodell älter als 120 Tage. Bezugstag ist der
-    // Bestätigungstag der Liste (25.11.2026); dazu: kein Prüfdatum in der Zukunft.
-    let day = CivilDate::parse("2026-11-25").unwrap();
+    // Release-Check: kein verwendeter Preis und kein Standardmodell älter als 120 Tage; dazu: kein Prüfdatum in der
+    // Zukunft. Bezugstag ist der Tag der letzten tatsächlich durchgeführten Preisprüfung (22.12.2026, Gemini-Preise).
+    // Regel (Ja des Nutzers vom 22.12.2026): Er darf künftig auf den Tag der jeweils letzten tatsächlich
+    // durchgeführten Preisprüfung wandern, nie weiter.
+    let day = CivilDate::parse("2026-12-22").unwrap();
     for e in table().entries() {
         let v = CivilDate::parse(&e.verified_at).unwrap();
         let age = day.days_since(v);

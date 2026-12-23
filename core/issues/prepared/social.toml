@@ -1,0 +1,125 @@
+# Vorbereitete Issues (M4-R0a, docs/plan/M4.md 4.7.1): Ein Eintrag gehört zum Katalog, sobald sein Filter eine Auswertung hat.
+schema = 1
+
+[[issue]]
+id = "social-open-graph-missing"
+tab = "Social"
+filter = "Open Graph Missing"
+type = "Opportunity"
+priority = "Low"
+type_rule = "T-O2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-open-graph-missing"
+
+[[issue]]
+id = "social-open-graph-incomplete"
+tab = "Social"
+filter = "Open Graph Incomplete"
+type = "Issue"
+priority = "Low"
+type_rule = "T-I2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-open-graph-incomplete"
+
+[[issue]]
+id = "social-open-graph-relative-url"
+tab = "Social"
+filter = "Open Graph Relative URL"
+type = "Issue"
+priority = "Low"
+type_rule = "T-I2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-open-graph-relative-url"
+
+[[issue]]
+id = "social-twitter-card-missing"
+tab = "Social"
+filter = "Twitter Card Missing"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-twitter-card-missing"
+
+[[issue]]
+id = "social-twitter-card-invalid-type"
+tab = "Social"
+filter = "Twitter Card Invalid Type"
+type = "Issue"
+priority = "Low"
+type_rule = "T-I2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-twitter-card-invalid-type"
+
+[[issue]]
+id = "social-twitter-card-incomplete"
+tab = "Social"
+filter = "Twitter Card Incomplete"
+type = "Issue"
+priority = "Low"
+type_rule = "T-I2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-twitter-card-incomplete"
+
+[[issue]]
+id = "social-social-image-not-200"
+tab = "Social"
+filter = "Social Image Not 200"
+type = "Issue"
+priority = "Low"
+type_rule = "T-I1"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-social-image-not-200"
+
+[[issue]]
+id = "social-social-image-unsupported-format"
+tab = "Social"
+filter = "Social Image Unsupported Format"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-social-image-unsupported-format"
+
+[[issue]]
+id = "social-social-image-below-minimum-size"
+tab = "Social"
+filter = "Social Image Below Minimum Size"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-social-image-below-minimum-size"
+text_params = { min = "social.image_min_px" }
+
+[[issue]]
+id = "social-social-image-below-recommended-size"
+tab = "Social"
+filter = "Social Image Below Recommended Size"
+type = "Opportunity"
+priority = "Low"
+type_rule = "T-O1"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-social-image-below-recommended-size"
+
+[[issue]]
+id = "social-social-image-over-max-mb"
+tab = "Social"
+filter = "Social Image Over {social.image_max_bytes} MB"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W2"
+priority_rule = "P-L2"
+needs_crawl_analysis = false
+doc_key = "social-social-image-over-max-mb"
+text_params = { max = "social.image_max_bytes" }

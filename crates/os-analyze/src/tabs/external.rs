@@ -2,7 +2,7 @@
 //!
 //! Grundmenge: alle externen URLs, die in den Tabellen erscheinen (`in_tables = 1`, K-40): über Hyperlinks
 //! oder Ressourcen-Referenzen interner Seiten gefunden, nur geprüft (Statuscode), nie weiter gecrawlt. Ist
-//! „Externe Links crawlen“ aus, aber „Speichern“ an, stehen die URLs ohne Status in der Liste; die robots.txt
+//! „Externe Links crawlen“ aus, aber „Speichern“ an, stehen die URLs ohne Statuscode in der Liste; die robots.txt
 //! externer Hosts hat `in_tables = 0` und fehlt.
 //!
 //! Paritätsspalten in der Reihenfolge der Spec; `Response Time`, `Redirect URL` und `Redirect Type` sind
@@ -12,15 +12,10 @@
 //! Other enthält ausschließlich die Klasse Other (SQ-07).
 
 use crate::defs::{ColumnKind, FilterDef, FilterKind, TabDef};
-use crate::tabs::internal::{class_filters, col, ext_col, unknown_filter, REDIRECT_TYPE};
+use crate::tabs::internal::{class_filters, col, ext_col, unknown_filter, REDIRECT_TYPE, STATUS};
 
 /// Grundmenge der externen URLs.
 const POPULATION: &str = "u.is_internal = 0 AND u.in_tables = 1";
-
-/// `Status`; ist „Externe Links crawlen“ aus, stehen die URLs ohne Abruf in der Liste (A-11): Status
-/// „Not Checked“.
-const STATUS: &str = "COALESCE(u.status, CASE WHEN u.not_crawled_reason = 'external_not_checked' \
-     THEN 'Not Checked' END)";
 
 fn filter(id: &'static str, predicate: &'static str) -> FilterDef {
     FilterDef {
