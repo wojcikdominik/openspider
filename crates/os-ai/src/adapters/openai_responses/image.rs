@@ -1,6 +1,7 @@
 //! Bildeingaben der OpenAI-Adapter: ausschließlich als `data:<mime>;base64,…` (AI-003, AI-004), nie als HTTP-URL
 //! oder `file_id`. Bilder über 20 MB werden nicht gesendet (`Skipped (image too large)`, AI-004). Der Adapter lädt selbst
 //! kein Bild: Bytes kommen über `os_model::ai::hook::ImageLoader` nach den Regeln des Crawls (AI-026).
+use os_model::ai::sizes::Size;
 use os_model::ai::AiStatus;
 
 /// Größte zulässige Bildgröße in Byte (dekodiert): 20 MB = 20 × 1024 × 1024 Byte (Auslegung, siehe Bericht).
@@ -10,7 +11,7 @@ pub const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 pub const SUPPORTED_MEDIA_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 /// Herkunft eines Bildes vor der Aufbereitung.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ImageSource {
     /// Bereits eine Data-URL.
     DataUrl(String),
@@ -23,12 +24,44 @@ pub enum ImageSource {
     },
 }
 
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for ImageSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DataUrl(url) => f
+                .debug_tuple("DataUrl")
+                .field(&Size::Bytes(url.len()))
+                .finish(),
+            Self::Base64 { media_type, base64 } => f
+                .debug_struct("Base64")
+                .field("media_type", media_type)
+                .field("base64", &Size::Bytes(base64.len()))
+                .finish(),
+            Self::Bytes { media_type, bytes } => f
+                .debug_struct("Bytes")
+                .field("media_type", media_type)
+                .field("bytes", &Size::Bytes(bytes.len()))
+                .finish(),
+        }
+    }
+}
+
 /// Sendefertiges Bild.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PreparedImage {
     media_type: String,
     data_url: String,
     bytes: u64,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for PreparedImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedImage")
+            .field("media_type", &self.media_type)
+            .field("bytes", &self.bytes)
+            .finish()
+    }
 }
 
 impl PreparedImage {

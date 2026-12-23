@@ -418,6 +418,7 @@ pub struct ImageStats {
     pub loaded: u64,
     pub bytes: u64,
     pub unavailable: u64,
+    /// Bilder mit einem in diesem Lauf geschriebenen `Skipped (…)` außer `Skipped (image unavailable)`.
     pub skipped: u64,
 }
 
@@ -592,6 +593,8 @@ impl Basis {
 
 struct Plan {
     routes: Vec<Result<Route, AiStatus>>,
+    /// Bilder, die dieser Lauf mit `Skipped (…)` geschrieben hat ([`ImageStats::skipped`]).
+    skipped_images: RefCell<BTreeSet<i64>>,
 }
 
 impl<'a> DecisionRun<'a> {
@@ -699,6 +702,7 @@ impl<'a> DecisionRun<'a> {
                 .iter()
                 .map(|q| routing::route(&q.def, &q.routing, &self.routing))
                 .collect(),
+            skipped_images: RefCell::default(),
         }
     }
 
@@ -754,11 +758,18 @@ impl<'a> DecisionRun<'a> {
             library::record_used(self.conn, &q.def)?;
         }
         let plan = self.plan();
-        let wave1 = self.build_wave(&plan, false, true)?;
+        let result = self.run_waves(&plan, report).await;
+        let skipped = plan.skipped_images.borrow().len();
+        report.images.skipped = u64::try_from(skipped).unwrap_or(u64::MAX);
+        result
+    }
+
+    async fn run_waves(&self, plan: &Plan, report: &mut RunReport) -> Result<(), StoreError> {
+        let wave1 = self.build_wave(plan, false, true)?;
         if let Confirmation::AskAbove(threshold) = self.options.confirmation {
             let mut all = wave1.clone();
-            all.extend(self.build_wave(&plan, true, true)?);
-            let estimate = self.estimate_bundles(&plan, &all);
+            all.extend(self.build_wave(plan, true, true)?);
+            let estimate = self.estimate_bundles(plan, &all);
             let remaining = self.ledger.snapshot().ok().and_then(|s| s.remaining);
             // AI-012, Nachtrag 26.11.2026: „Bestätigung verlangen ab“ gilt einschließlich (≥ Schwelle); die Regel
             // „über 50 % des Restbudgets“ bleibt echt größer (`cost::confirmation_required`, Kostenkern K05).
@@ -782,14 +793,14 @@ impl<'a> DecisionRun<'a> {
                 return Ok(());
             }
         }
-        let end = self.dispatch(&plan, wave1, report).await?;
+        let end = self.dispatch(plan, wave1, report).await?;
         if end != RunEnd::Completed {
             report.end = end;
             return Ok(());
         }
         // Zweite Welle: Fragen mit Eingabefeld `page_type` nach den Antworten der Seitentyp-Frage (AI-032).
-        let wave2 = self.build_wave(&plan, true, true)?;
-        report.end = self.dispatch(&plan, wave2, report).await?;
+        let wave2 = self.build_wave(plan, true, true)?;
+        report.end = self.dispatch(plan, wave2, report).await?;
         Ok(())
     }
 
@@ -1041,6 +1052,7 @@ impl<'a> DecisionRun<'a> {
             }
         }
         if write {
+            self.note_skipped(plan, &rows);
             answers::upsert_all(self.conn, &rows)?;
         }
         Ok(bundles)
@@ -1538,6 +1550,7 @@ impl<'a> DecisionRun<'a> {
     /// Status für alle Einträge eines Bündels ohne Request schreiben.
     fn write_status(
         &self,
+        plan: &Plan,
         entries: &[(Entry, CacheKey)],
         status: &AiStatus,
     ) -> Result<(), StoreError> {
@@ -1545,7 +1558,25 @@ impl<'a> DecisionRun<'a> {
             .iter()
             .map(|(e, _)| self.status_row(e, status))
             .collect();
+        self.note_skipped(plan, &rows);
         answers::upsert_all(self.conn, &rows)
+    }
+
+    /// Merkt die Bilder geschriebener Zeilen mit `Skipped (…)` außer `Skipped (image unavailable)`, auch die schon aus dem
+    /// Crawl bekannten Ausschlüsse (AI-026, Nachtrag 23.12.2026, Punkt 13).
+    fn note_skipped(&self, plan: &Plan, rows: &[AnswerRow]) {
+        let unavailable = AiStatus::SkippedImageUnavailable.to_string();
+        let of_image = |id: &str| {
+            self.questions
+                .iter()
+                .any(|q| q.def.id == id && q.def.subject == format::Subject::Image)
+        };
+        plan.skipped_images.borrow_mut().extend(
+            rows.iter()
+                .filter(|r| r.status.starts_with("Skipped (") && r.status != unavailable)
+                .filter(|r| of_image(&r.question_id))
+                .map(|r| r.url_id),
+        );
     }
 
     /// Schritte vor dem Bildabruf (AI-026, „Reihenfolge“): Schalter, Einwilligung, Sperren des Anbieters, Preis und
@@ -1562,7 +1593,7 @@ impl<'a> DecisionRun<'a> {
             return Ok(false);
         }
         let refuse = |status: &AiStatus| {
-            self.write_status(&bundle.entries, status)?;
+            self.write_status(plan, &bundle.entries, status)?;
             Ok(false)
         };
         // Eigene Endpunkte: Die Einwilligung gilt je Ursprung (AI-018), wie in `policy::guard::execute`.
@@ -1726,29 +1757,25 @@ impl<'a> DecisionRun<'a> {
         let (image, size) = match group.result {
             Ok(v) => v,
             Err(error) => {
-                let (status, count) = match error {
-                    ImageLoadError::TooLarge => {
-                        (AiStatus::SkippedImageTooLarge, &mut report.images.skipped)
-                    }
-                    _ => (
-                        AiStatus::SkippedImageUnavailable,
-                        &mut report.images.unavailable,
-                    ),
+                let status = if error == ImageLoadError::TooLarge {
+                    AiStatus::SkippedImageTooLarge
+                } else {
+                    report.images.unavailable += 1;
+                    AiStatus::SkippedImageUnavailable
                 };
-                *count += 1;
                 let rows: Vec<AnswerRow> = group
                     .bundles
                     .iter()
                     .flat_map(|b| b.entries.iter())
                     .map(|(e, _)| self.status_row(e, &status))
                     .collect();
+                self.note_skipped(plan, &rows);
                 answers::upsert_with_details(self.conn, &rows, error.detail().as_deref())?;
                 return Ok(None);
             }
         };
         report.images.loaded += 1;
         report.images.bytes = report.images.bytes.saturating_add(size);
-        let mut refused = false;
         for mut b in group.bundles.into_iter().rev() {
             let route = self.route_of(plan, &b);
             match image.ready.get(route.provider()) {
@@ -1759,7 +1786,6 @@ impl<'a> DecisionRun<'a> {
                     queue.push_front(b);
                 }
                 other => {
-                    refused = true;
                     let status = match other {
                         Some(Err(s)) => s.clone(),
                         _ => AiStatus::SkippedUnsupportedFormat,
@@ -1773,11 +1799,11 @@ impl<'a> DecisionRun<'a> {
                             ..self.status_row(e, &status)
                         })
                         .collect();
+                    self.note_skipped(plan, &rows);
                     answers::upsert_all(self.conn, &rows)?;
                 }
             }
         }
-        report.images.skipped += u64::from(refused);
         Ok(Some(Arc::downgrade(&image)))
     }
 
@@ -2053,12 +2079,12 @@ impl<'a> DecisionRun<'a> {
             return Ok(None);
         }
         if self.quota_blocked(route.provider()) {
-            self.write_status(&bundle.entries, &AiStatus::QuotaExceeded)?;
+            self.write_status(plan, &bundle.entries, &AiStatus::QuotaExceeded)?;
             return Ok(None);
         }
         // K4-54 (a): Kontoablehnung (HTTP 401) – wie die Kontingentsperre ohne Request und ohne Protokollzeile.
         if let Some(rejection) = self.rejection(route.provider()) {
-            self.write_status(&bundle.entries, &rejection.status())?;
+            self.write_status(plan, &bundle.entries, &rejection.status())?;
             return Ok(None);
         }
         // AI-013, Nachtrag 22.12.2026: Obergrenze der Requests ohne Preis je Lauf.
@@ -2067,7 +2093,7 @@ impl<'a> DecisionRun<'a> {
             .custom(route.provider())
             .is_some_and(|a| a.unpriced_exhausted(route.model_id()))
         {
-            self.write_status(&bundle.entries, &AiStatus::BudgetExceeded)?;
+            self.write_status(plan, &bundle.entries, &AiStatus::BudgetExceeded)?;
             return Ok(None);
         }
         let (request, estimated_input_tokens, estimated_output_tokens, images) =
@@ -2076,7 +2102,7 @@ impl<'a> DecisionRun<'a> {
         // Reservierung unmittelbar vor dem Senden (AI-013).
         let Some(basis) = basis else {
             // Preis unbekannt: nicht ausführbar (AI-012 „Price unknown“; AI-020, Nachtrag 26.11.2026).
-            self.write_status(&bundle.entries, &AiStatus::SkippedPriceUnknown)?;
+            self.write_status(plan, &bundle.entries, &AiStatus::SkippedPriceUnknown)?;
             return Ok(None);
         };
         let Some(amount) = cost::reservation_for(
@@ -2086,7 +2112,7 @@ impl<'a> DecisionRun<'a> {
             images,
             false,
         ) else {
-            self.write_status(&bundle.entries, &AiStatus::SkippedPriceUnknown)?;
+            self.write_status(plan, &bundle.entries, &AiStatus::SkippedPriceUnknown)?;
             return Ok(None);
         };
         let reservation = match self
@@ -2096,7 +2122,7 @@ impl<'a> DecisionRun<'a> {
             Ok(r) => (r.id, amount),
             Err(error) => {
                 let status = cost::reserve::status_for(&error).unwrap_or(AiStatus::BudgetExceeded);
-                self.write_status(&bundle.entries, &status)?;
+                self.write_status(plan, &bundle.entries, &status)?;
                 // Crawl-Budget, „KI gesamt“ oder Sperre: alle offenen KI-Einträge; Teilbudget: die der Aufgabe.
                 // Entscheidung K4-60 (a): Cache-Treffer und Einträge mit Reservierung 0 (lokaler Anbieter, Preis 0)
                 // laufen weiter; `Budget exceeded` bekommen nur offene Einträge mit Reservierung > 0.
@@ -2121,7 +2147,7 @@ impl<'a> DecisionRun<'a> {
                             .reservation_amount(&route, &b, image_tokens)
                             .is_some_and(|m| m.0 > 0)
                         {
-                            self.write_status(&b.entries, &status)?;
+                            self.write_status(plan, &b.entries, &status)?;
                         } else {
                             kept.push_back(b);
                         }
@@ -2190,7 +2216,7 @@ impl<'a> DecisionRun<'a> {
                     Outcome::ProviderFailure(e) => e.status().unwrap_or(AiStatus::ConnectionFailed),
                     Outcome::Completed(_) => AiStatus::InvalidOutput,
                 };
-                return self.write_status(&done.bundle.entries, &status);
+                return self.write_status(plan, &done.bundle.entries, &status);
             }
         };
         let basis = self.basis(&route);

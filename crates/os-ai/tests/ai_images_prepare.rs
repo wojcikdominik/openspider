@@ -220,6 +220,273 @@ fn an_image_over_the_provider_limit_is_recoded_once_as_jpeg_on_white() {
     assert_eq!(limits.max_image_base64("openai"), 20 * 1024 * 1024);
 }
 
+const SECRET: &[u8] = b"GPS-52.5200-13.4050";
+
+fn contains(bytes: &[u8], needle: &[u8]) -> bool {
+    bytes.windows(needle.len()).any(|w| w == needle)
+}
+
+fn insert(bytes: &[u8], at: usize, block: &[u8]) -> Vec<u8> {
+    [&bytes[..at], block, &bytes[at..]].concat()
+}
+
+fn segment(marker: u8, content: &[u8]) -> Vec<u8> {
+    let length = u16::try_from(content.len() + 2).unwrap().to_be_bytes();
+    [&[0xff, marker][..], &length, content].concat()
+}
+
+/// EXIF mit Drehung und Aufnahmeort.
+fn exif(orientation: u8) -> Vec<u8> {
+    let head = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0";
+    let mut content = head.to_vec();
+    content.extend([orientation, 0, 0, 0, 0, 0, 0]);
+    content.extend(SECRET);
+    segment(0xe1, &content)
+}
+
+fn chunk(kind: &[u8; 4], content: &[u8]) -> Vec<u8> {
+    let body = [&kind[..], content].concat();
+    let mut crc = u32::MAX;
+    for b in &body {
+        crc ^= u32::from(*b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(crc & 1));
+        }
+    }
+    let length = u32::try_from(content.len()).unwrap().to_be_bytes();
+    [&length[..], &body, &(!crc).to_be_bytes()].concat()
+}
+
+/// Inhalt aller `IDAT` eines PNG.
+fn idat(png: &[u8]) -> Vec<u8> {
+    let (mut i, mut out) = (8, Vec::new());
+    while i < png.len() {
+        let length = u32::from_be_bytes(png[i..i + 4].try_into().unwrap()) as usize;
+        if &png[i + 4..i + 8] == b"IDAT" {
+            out.extend(&png[i + 8..i + 8 + length]);
+        }
+        i += length + 12;
+    }
+    out
+}
+
+fn solid(color: [u8; 3]) -> Vec<u8> {
+    encode(
+        &DynamicImage::ImageRgb8(RgbImage::from_pixel(40, 30, Rgb(color))),
+        ImageFormat::Png,
+    )
+}
+
+fn riff(kind: &[u8; 4], content: &[u8]) -> Vec<u8> {
+    let length = u32::try_from(content.len()).unwrap().to_le_bytes();
+    let pad = vec![0; content.len() % 2];
+    [&kind[..], &length, content, &pad].concat()
+}
+
+fn webp_file(chunks: &[Vec<u8>]) -> Vec<u8> {
+    let body = [b"WEBP".to_vec(), chunks.concat()].concat();
+    riff(b"RIFF", &body)
+}
+
+// spec: AI-026
+// Nachtrag 23.12.2026, Punkt 8: Metadaten entfallen, sonst bleibt die Datei Byte für Byte gleich (nicht neu kodiert); das
+// Farbprofil bleibt.
+#[test]
+fn metadata_is_removed_without_recoding() {
+    let plain = encode(&gradient(64, 48), ImageFormat::Jpeg);
+    let profile = segment(0xe2, b"ICC_PROFILE\0\x01\x01profil");
+    let clean = insert(&plain, 2, &profile);
+    let mut loaded = insert(&plain, 2, &exif(1));
+    for (marker, head) in [
+        (0xe1, &b"http://ns.adobe.com/xap/1.0/\0"[..]),
+        (0xed, b"Photoshop 3.0\0"),
+        (0xfe, b"Kommentar "),
+    ] {
+        loaded = insert(&loaded, 2, &segment(marker, &[head, SECRET].concat()));
+    }
+    let mut loaded = insert(&loaded, 2, &profile);
+    loaded.extend(SECRET);
+
+    let png = encode(&gradient(64, 48), ImageFormat::Png);
+    let mut noted = png.clone();
+    for kind in [b"tEXt", b"iTXt", b"zTXt", b"eXIf"] {
+        noted = insert(&noted, 33, &chunk(kind, &[b"Ort\0", SECRET].concat()));
+    }
+
+    let simple = encode(&gradient(64, 48), ImageFormat::WebP);
+    let image = simple[12..].to_vec();
+    let head = |flags: u8| riff(b"VP8X", &[flags, 0, 0, 0, 63, 0, 0, 47, 0, 0]);
+    let webp = webp_file(&[head(0), image.clone()]);
+    let tagged = webp_file(&[
+        head(0x0c),
+        image,
+        riff(b"EXIF", SECRET),
+        riff(b"XMP ", SECRET),
+    ]);
+
+    let gif = gif(1, 60);
+    let comment = [&[0x21, 0xfe, SECRET.len() as u8][..], SECRET, &[0]].concat();
+    let table = 13 + (3 << ((gif[10] & 7) + 1)) * usize::from(gif[10] >> 7);
+    let commented = insert(&gif, table, &comment);
+
+    for (name, input, expected) in [
+        ("JPEG", loaded, clean),
+        ("PNG", noted, png),
+        ("WebP", tagged, webp),
+        ("GIF", commented, gif),
+    ] {
+        assert!(contains(&input, SECRET), "{name}");
+        let sent = prepare_for_provider(&input, "openai", MAX).unwrap();
+        assert!(sent.bytes == expected, "{name}");
+        assert_eq!(
+            image::load_from_memory(&sent.bytes).unwrap(),
+            image::load_from_memory(&input).unwrap(),
+            "{name}: gleiche Bildpunkte"
+        );
+    }
+}
+
+// spec: AI-026
+// Punkt 8: EXIF-Drehung 6 bei einem kleinen JPEG → aufrecht neu kodiert, ohne Metadaten.
+#[test]
+fn a_small_jpeg_with_exif_orientation_is_sent_upright() {
+    let half = DynamicImage::ImageRgb8(RgbImage::from_fn(80, 40, |x, _| {
+        Rgb(if x < 40 { [255, 0, 0] } else { [0, 0, 255] })
+    }));
+    let turned = insert(&encode(&half, ImageFormat::Jpeg), 2, &exif(6));
+    let sent = prepare_for_provider(&turned, "openai", MAX).unwrap();
+    assert_eq!((sent.media_type, sent.dimensions), ("image/jpeg", (40, 80)));
+    assert!(!contains(&sent.bytes, SECRET) && !contains(&sent.bytes, b"Exif"));
+    let image = image::load_from_memory(&sent.bytes).unwrap().to_rgb8();
+    assert!(image.get_pixel(20, 10)[0] > 200, "oben rot");
+    assert!(image.get_pixel(20, 70)[2] > 200, "unten blau");
+}
+
+// spec: AI-026
+// Punkte 9 und 10: Animierte PNG gehen als PNG des ersten Bildes hinaus, auch wenn ein späteres Bild beschädigt ist; ein
+// GIF, dessen zweites Bild abbricht, ebenso. Ist das erste Bild unvollständig, geht nichts hinaus.
+#[test]
+fn animations_are_sent_as_png_of_the_first_frame() {
+    let (red, blue) = (solid([255, 0, 0]), solid([0, 0, 255]));
+    let control = |n: u32| {
+        let mut c = n.to_be_bytes().to_vec();
+        for v in [40u32, 30, 0, 0] {
+            c.extend(v.to_be_bytes());
+        }
+        c.extend([0, 1, 0, 10, 0, 0]);
+        chunk(b"fcTL", &c)
+    };
+    let data = |n: u32, png: &[u8]| chunk(b"fdAT", &[&n.to_be_bytes()[..], &idat(png)].concat());
+    let head = |frames: u32| chunk(b"acTL", &[frames.to_be_bytes(), [0; 4]].concat());
+    let (start, end) = (&red[..33], chunk(b"IEND", b""));
+    let part = |png: &[u8]| chunk(b"IDAT", &idat(png));
+
+    let whole = [
+        start,
+        &head(2),
+        &control(0),
+        &part(&red),
+        &control(1),
+        &data(2, &blue),
+        &end,
+    ]
+    .concat();
+    let thumbnail = [
+        start,
+        &head(1),
+        &part(&blue),
+        &control(0),
+        &data(1, &red),
+        &end,
+    ]
+    .concat();
+    let cut = whole[..whole.len() - 30].to_vec();
+    let gif = gif(2, 100);
+    let cases = [
+        ("APNG", whole, [255, 0, 0]),
+        ("APNG mit eigenem Vorschaubild", thumbnail, [255, 0, 0]),
+        ("APNG, zweites Bild abgebrochen", cut, [255, 0, 0]),
+        (
+            "GIF, zweites Bild abgebrochen",
+            gif[..gif.len() * 3 / 4].to_vec(),
+            [0, 40, 200],
+        ),
+    ];
+    for (name, bytes, color) in cases {
+        let sent = prepare_for_provider(&bytes, "openai", MAX).expect(name);
+        assert_eq!(sent.media_type, "image/png", "{name}");
+        assert!(!contains(&sent.bytes, b"acTL"), "{name}");
+        let first = image::load_from_memory(&sent.bytes).unwrap().to_rgb8();
+        assert!(
+            first
+                .pixels()
+                .all(|p| p.0.iter().zip(color).all(|(a, b)| a.abs_diff(b) < 8)),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        status(&gif[..gif.len() / 4]),
+        AiStatus::SkippedUnsupportedFormat
+    );
+}
+
+// spec: AI-026
+// Punkt 10 für WebP: Zweites Bild abgebrochen → PNG des ersten.
+#[test]
+fn a_broken_later_webp_frame_does_not_stop_the_first() {
+    let frame = |color: [u8; 4]| {
+        let image = DynamicImage::ImageRgba8(RgbaImage::from_pixel(40, 30, Rgba(color)));
+        let mut content = vec![0, 0, 0, 0, 0, 0, 39, 0, 0, 29, 0, 0, 100, 0, 0, 0];
+        content.extend(&encode(&image, ImageFormat::WebP)[12..]);
+        riff(b"ANMF", &content)
+    };
+    let whole = webp_file(&[
+        riff(b"VP8X", &[0x12, 0, 0, 0, 39, 0, 0, 29, 0, 0]),
+        riff(b"ANIM", &[0; 6]),
+        frame([255, 0, 0, 255]),
+        frame([0, 0, 255, 255]),
+    ]);
+    for bytes in [&whole[..], &whole[..whole.len() - 10]] {
+        let sent = prepare_for_provider(bytes, "openai", MAX).unwrap();
+        assert_eq!((sent.media_type, sent.dimensions), ("image/png", (40, 30)));
+        let first = image::load_from_memory(&sent.bytes).unwrap().to_rgb8();
+        let [r, g, b] = first.get_pixel(20, 15).0;
+        assert!(r > 250 && g < 5 && b < 5, "erstes Bild: {r} {g} {b}");
+    }
+}
+
+// spec: AI-026
+// Punkt 14: Debug-Ausgaben der Typen auf dem Weg zum Anbieter zeigen Art und Größe, nie Texte oder Bilddaten.
+#[test]
+fn debug_output_shows_sizes_only() {
+    use os_ai::decisions::input::SubjectData;
+    use os_ai::policy::{FieldValues, InputField};
+    use os_ai::provider::Input;
+    use os_model::ai::hook::{ImageAiFields, PageAiFields};
+    let secret = || "Geheimer Seitentext".to_string();
+    let text = format!(
+        "{:?} {:?} {:?} {:?} {:?}",
+        FieldValues::new().with_text(InputField::PageText, secret()),
+        Input::Text { text: secret() },
+        SubjectData {
+            page_text: Some(secret()),
+            h1: vec![secret()],
+            ..Default::default()
+        },
+        PageAiFields {
+            page_text: Some(secret()),
+            title: Some(secret()),
+            ..Default::default()
+        },
+        ImageAiFields {
+            context: Some(secret()),
+            ..Default::default()
+        },
+    );
+    assert!(!text.contains("Geheim"), "{text}");
+    assert!(text.contains("19 chars"), "{text}");
+}
+
 // spec: AI-010
 // Prüfwerte des Rasters 28/1/2.576/4.784 (Anthropic) und vorsichtiger Wert ohne Beleg (`gpt-6-luna`, K4-112).
 #[test]
