@@ -12,6 +12,7 @@ use crate::adapters::anthropic::shared::{
     elapsed_ms, error_message, http_failure, opt_u64, quota_failure, rate_limited, redact_failure,
     retry_after, wall_millis, QuotaLatch, QuotaStop,
 };
+use crate::adapters::echo::hide_input;
 use crate::adapters::openai_responses::client::OpenAiHttp;
 use crate::adapters::openrouter::{OpenRouterConfig, FINAL_403_SOURCES, IN_FLIGHT_BUDGET};
 use crate::limits::{AttemptFailure, FinalError};
@@ -258,13 +259,14 @@ impl OpenRouterEmbeddings {
         if let Some(blocked) = self.latch.blocked_failure() {
             return Err(blocked);
         }
+        let sent = request_body(model, texts, dimensions);
         let started = Instant::now();
         let response = self
             .client
             .post(self.url())
             .bearer_auth(self.config.api_key.expose())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(request_body(model, texts, dimensions).to_string())
+            .body(sent.to_string())
             .send()
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
@@ -276,7 +278,7 @@ impl OpenRouterEmbeddings {
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
-            return Err(self.classify(status, &headers, &body));
+            return Err(self.classify(status, &headers, &hide_input(body, &sent)));
         }
         let (vectors, usage) = parse_response(&body)
             .ok_or_else(|| AttemptFailure::from(ProviderError::InvalidOutput))?;

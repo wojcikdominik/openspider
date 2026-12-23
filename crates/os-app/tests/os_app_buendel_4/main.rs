@@ -35,6 +35,9 @@ pub mod ai_accounts_run;
 #[path = "../ai_accounts_support.rs"]
 pub mod ai_accounts_support;
 
+#[path = "../ai_images_app.rs"]
+pub mod ai_images_app;
+
 #[path = "../ai_run_support.rs"]
 pub mod ai_run_support;
 
@@ -124,6 +127,9 @@ pub mod psi_local_connect_indep;
 
 #[path = "../runtime_events.rs"]
 pub mod runtime_events;
+
+#[path = "../semantic_sets.rs"]
+pub mod semantic_sets;
 
 #[path = "../suggest_page_source.rs"]
 pub mod suggest_page_source;

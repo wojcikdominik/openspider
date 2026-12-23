@@ -326,7 +326,12 @@ fn cache_import<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
         let report = app
             .write_queue()
             .submit(s.key.clone(), move |conn| {
-                os_store::ai::cache::import_checked(conn, &source)
+                let mut report = os_store::ai::cache::import_checked(conn, &source)?;
+                // Vektoren stehen nicht in `ai_cache`, sondern in ihrer eigenen Tabelle (04 INTEG-180).
+                let vectors = os_store::ai::embeddings::import_from(conn, &source)?;
+                report.read += vectors;
+                report.imported += vectors;
+                Ok(report)
             })
             .await?;
         to_json(&CacheImportResult {

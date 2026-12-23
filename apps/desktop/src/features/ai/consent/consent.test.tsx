@@ -6,7 +6,7 @@ import { setLanguage } from "../../../i18n";
 import { createClient, setClient } from "../../../ipc/client";
 import { MockCore } from "../../../ipc/transport/mock";
 import type { ConsentView } from "../settings/api";
-import { ConsentDialog, requestConsent } from "./ConsentDialog";
+import { ConsentBody, ConsentDialog, requestConsent } from "./ConsentDialog";
 import { DataFlowOverview } from "./Overview";
 
 const COLUMNS = ["Task", "Provider", "Model", "Host", "Region", "Fields Sent", "Max Chars", "Images", "Redaction", "Training Use (per provider policy)", "Stored by Provider", "Consent Given At"];
@@ -123,5 +123,59 @@ describe("Übersicht KI-Datenfluss", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revoke consent for OpenAI" }));
     await waitFor(() => expect(core.calls.some((c) => c.cmd === "ai.consentGrant" && (c.args as { revokeProvider?: string }).revokeProvider === "openai")).toBe(true));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke consent for OpenAI" })).toBeNull());
+  });
+});
+
+describe("Bilder (M4-BILD)", () => {
+  // spec: AI-018
+  // spec: AI-026
+  it("nennt Bilder ausdrücklich, dass sie nicht gespeichert und nicht geschwärzt werden, und fremde Hosts", async () => {
+    await act(async () => {
+      await setLanguage("de");
+    });
+    const fields = ["image", "alt", "external_image"];
+    const vision = row("decision-vision", "gpt-6-luna", "unknown", fields, "Image, Alt, External Images", "");
+    const base = view(false);
+    const withImages: ConsentView = {
+      ...base,
+      rows: [vision],
+      requests: [{ row: vision, previousFields: ["image", "alt"], addedFields: ["external_image"], piiNotice: false }],
+      images: { count: 4, hosts: 2 },
+    };
+    const { container, rerender } = render(<ConsentBody view={withImages} />);
+    const note = container.querySelector("[data-ai-consent-images]")!;
+    for (const text of [
+      "Bilder, die neu geladen werden: 4 (Hosts: 2)",
+      "Die Bilder werden dafür kurz von der Website geladen und nicht gespeichert.",
+      "Bilder werden nicht geschwärzt; sie können Personen zeigen.",
+      "Darunter sind Bilder fremder Hosts",
+    ]) expect(note.textContent).toContain(text);
+    expect(container.textContent).toContain("neu hinzugekommen – Bilder fremder Hosts");
+    expect(note.textContent).toContain("Bilder deiner Website können auf fremde Hosts weiterleiten.");
+    rerender(<ConsentBody view={base} />);
+    expect(container.querySelector("[data-ai-consent-images]")).toBeNull();
+  });
+
+  // spec: AI-018
+  // spec: AI-026
+  it("fragt bei eingeschalteter Option auch ohne externe Bilder und nennt mögliche Weiterleitungen als Grund", async () => {
+    await act(async () => {
+      await setLanguage("de");
+    });
+    const vision = row("decision-vision", "gpt-6-luna", "unknown", ["image", "external_image"], "Image, External Images", "");
+    const { container } = render(
+      <ConsentBody
+        view={{
+          ...view(false),
+          rows: [vision],
+          requests: [{ row: vision, previousFields: null, addedFields: ["image", "external_image"], piiNotice: false }],
+          images: { count: 4, hosts: 1, external: 0 },
+        }}
+      />,
+    );
+    expect(container.querySelector("[data-ai-consent-external]")).toBeNull();
+    expect(container.querySelector("[data-ai-consent-redirects]")!.textContent).toBe(
+      "„Externe Bilder einbeziehen“ ist eingeschaltet: Bilder deiner Website können auf fremde Hosts weiterleiten.",
+    );
   });
 });

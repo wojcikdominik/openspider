@@ -1,0 +1,43 @@
+# Fixture zu 08 AI-073 (M4-V02): Alt-Text-Vorschläge. Die Bilder unter `images/` sind erzeugte Grafiken, keine Fotos.
+#
+# zelt.png steht auf drei Seiten: ohne Attribut (/), mit alt="" (/a/) und mit passendem Text (/b/) → 2 betroffene Seiten.
+[[route]]
+host = "ai.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = """<!doctype html><html lang="de"><head><title>Zelte für zwei Personen im großen Vergleich</title></head>
+<body><h1>Zelte für zwei</h1><p>Unsere Auswahl. MOCK-ID:v02-start</p>
+<figure><img src="/images/zelt.png"><figcaption>Übernachten am See. MOCK-ID:v02-zelt</figcaption></figure>
+<figure><img src="/images/linie.png" alt=""><figcaption>MOCK-ID:v02-linie</figcaption></figure>
+<figure><img src="/images/logo.png" alt="Logo des Wanderladens"><figcaption>MOCK-ID:v02-logo</figcaption></figure>
+<figure><img src="/images/karte.svg"><figcaption>Karte</figcaption></figure>
+<figure><img src="http://bilder-extern.test/fremd.png"><figcaption>MOCK-ID:v02-fremd</figcaption></figure>
+<a href="/a/">Rucksäcke</a> <a href="/b/">Am See</a></body></html>"""
+
+[[route]]
+host = "ai.test"
+path = "/a/"
+content_type = "text/html; charset=utf-8"
+body = """<!doctype html><html lang="de"><head><title>Kurz</title></head>
+<body><h1>Rucksäcke</h1><p>Rucksäcke für jede Tour. MOCK-ID:v02-a</p>
+<figure><img src="/images/rucksack.png"><figcaption>Für Tagestouren. MOCK-ID:v02-rucksack</figcaption></figure>
+<figure><img src="/images/zelt.png" alt=""><figcaption>Zelt</figcaption></figure></body></html>"""
+
+[[route]]
+host = "ai.test"
+path = "/b/"
+content_type = "text/html; charset=utf-8"
+body = """<!doctype html><html lang="de"><head><title>Mit dem Zelt am See übernachten</title></head>
+<body><p>Ohne Hauptüberschrift. MOCK-ID:v02-b</p>
+<figure><img src="/images/zelt.png" alt="Grünes Zelt am Seeufer"><figcaption>Zelt am See</figcaption></figure></body></html>"""
+
+[[route]]
+host = "ai.test"
+path = "/images/karte.svg"
+content_type = "image/svg+xml"
+body = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"/>"
+
+[[route]]
+host = "bilder-extern.test"
+path = "/fremd.png"
+png_size = 512

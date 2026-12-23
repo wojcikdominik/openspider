@@ -174,7 +174,8 @@ fn the_exact_limit_is_inclusive() {
     let (_dir, file, source) = store(&generate(20, 4, 0, false));
     assert!(!load(&file, &source, options(20, 5, 1)).is_approximate());
     assert!(load(&file, &source, options(19, 5, 1)).is_approximate());
-    assert_eq!(SearchOptions::default().exact_limit, 50_000);
+    assert_eq!(SearchOptions::default().exact_limit, 100_000);
+    assert_eq!(SearchOptions::default().candidate_budget, 32_768);
 }
 
 // spec: INTEG-181
@@ -279,7 +280,7 @@ fn bench_exact_10k() {
 
 // spec: INTEG-181
 #[test]
-#[ignore = "Benchmark: 50.000 URLs × 768 Dimensionen exakt (Grenze der exakten Rechnung), Release-Profil, Mac mini"]
+#[ignore = "Benchmark: 50.000 URLs × 768 Dimensionen exakt, Release-Profil, Mac mini"]
 fn bench_exact_50k() {
     let (_dir, file, source) = store(&generate(50_000, 768, 1_000, true));
     let analysis = load(&file, &source, SearchOptions::default());
@@ -288,16 +289,17 @@ fn bench_exact_50k() {
 
 // spec: INTEG-181
 #[test]
-#[ignore = "Benchmark: embed-bench-60k, Näherung gegen exakte Rechnung, Release-Profil, Mac mini"]
-fn bench_approximate_60k() {
-    let (_dir, file, source) = store(&generate(60_000, 768, 1_000, true));
+#[ignore = "Benchmark: 110.000 URLs × 256 Dimensionen, Näherung gegen exakte Rechnung, Release-Profil, Mac mini"]
+fn bench_approximate_110k() {
+    let (_dir, file, source) = store(&generate(110_000, 256, 1_000, true));
     let exact = load(&file, &source, options(usize::MAX, 1, 0));
-    let expected = timed("60k exakt", &exact);
+    let expected = timed("110k exakt", &exact);
     let analysis = load(&file, &source, SearchOptions::default());
     assert!(analysis.is_approximate());
-    let (closest, pairs) = agreement(&expected, &timed("60k Näherung", &analysis));
-    println!("E01 60k Näherung: gleiche Partner {closest:.4}, Paare {pairs}/1000");
-    assert!(closest >= 0.99 && pairs >= 990);
+    let (closest, pairs) = agreement(&expected, &timed("110k Näherung", &analysis));
+    println!("E01 110k Näherung: gleiche Partner {closest:.4}, Paare {pairs}/1000");
+    // Festlegung 23.12.2026: Gemessen werden die Paare über der Schwelle; darunter kann der nächste Partner abweichen.
+    assert!(pairs >= 990);
 }
 
 // spec: INTEG-181
@@ -323,4 +325,60 @@ fn bench_approximate_200k() {
     let (_, pairs) = agreement(&rows, &rows);
     println!("E01 200k Näherung: Paare {pairs}/1000");
     assert!(pairs >= 990);
+}
+
+/// Vergleich für den Vorschlag einer Schwelle: exakt gegen Näherung mit mehreren Budgets, ohne Grenzen zu prüfen.
+fn compare_ways(n: usize, d: usize, budgets: &[usize]) {
+    let (_dir, file, source) = store(&generate(n, d, 1_000, true));
+    let exact = load(&file, &source, options(usize::MAX, 1, 0));
+    let expected = timed(&format!("{n} x {d} exakt"), &exact);
+    for budget in budgets {
+        let analysis = load(&file, &source, options(1, *budget, 0));
+        let label = format!("{n} x {d} Budget {budget}");
+        let (closest, pairs) = agreement(&expected, &timed(&label, &analysis));
+        println!("E01 {label}: gleiche Partner {closest:.4}, Paare {pairs}/1000");
+    }
+}
+
+// spec: INTEG-181
+#[test]
+#[ignore = "Benchmark: exakt gegen Näherung bei 60.000, 100.000 und 150.000 URLs, Release-Profil, Mac mini"]
+fn bench_crossover() {
+    compare_ways(60_000, 256, &[65_536, 32_768, 16_384]);
+    compare_ways(100_000, 256, &[65_536, 32_768, 16_384]);
+    compare_ways(150_000, 256, &[65_536, 32_768]);
+    compare_ways(60_000, 1_536, &[65_536, 32_768]);
+    compare_ways(100_000, 1_536, &[65_536, 32_768]);
+}
+
+// spec: UI-072
+#[test]
+#[ignore = "Benchmark: Suche über 100.000 Vektoren × 768 Dimensionen, Release-Profil, Mac mini"]
+fn bench_search_100k() {
+    let vectors = generate(100_000, 768, 1_000, true);
+    let (_dir, file, source) = store(&vectors);
+    let inputs: Vec<_> = (1..=100_000_i64)
+        .map(|id| (id, "hash".to_string()))
+        .collect();
+    embeddings::set_current_inputs(file.conn(), &inputs).unwrap();
+    for round in 0..3 {
+        let start = Instant::now();
+        let hits = os_analyze::semantic::search::search(
+            file.conn(),
+            &source,
+            &vectors[0].1,
+            0.5,
+            100,
+            &CancelToken::new(),
+        )
+        .unwrap();
+        let took = start.elapsed();
+        println!(
+            "E01 Suche 100k, Lauf {round}: {} ms, {} Treffer",
+            took.as_millis(),
+            hits.total
+        );
+        // Der erste Lauf liest die Datei von der Platte.
+        assert!(round == 0 || took.as_millis() < 500);
+    }
 }

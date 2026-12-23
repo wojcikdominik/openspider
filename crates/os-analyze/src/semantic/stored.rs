@@ -9,7 +9,7 @@ use rusqlite::{params, OptionalExtension};
 use super::{Partner, SemanticError, SemanticRow};
 
 /// Höchstzahl gespeicherter Partner je URL; gespeichert werden die ähnlichsten. [`SemanticRow::similar`] zählt weiter alle, die
-/// übrigen liefert [`super::SemanticAnalysis::partners`]. Vorschlag, die Spec nennt keine Obergrenze (INTEG-183).
+/// übrigen liefert [`super::SemanticAnalysis::partners`]. (INTEG-183, Nachtrag 22.12.2026).
 pub const MAX_PARTNERS: usize = 100;
 
 /// Womit und wann ein gespeichertes Ergebnis gerechnet wurde.

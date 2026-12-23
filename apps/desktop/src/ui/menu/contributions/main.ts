@@ -67,7 +67,7 @@ export function mainMenuContributions(state: MainMenuState): MenuContribution[] 
       { id: "mcp.configure", labelKey: "u04-mcp-configure", items: [action("mcp.tools")] },
       { ...action("mcp.autostart"), checked: () => state.mcpAutostart }, action("mcp.markdown"),
     ]),
-    group("visualisations", "graphs", 10, ["crawlTree", "crawlGraph", "directoryTree", "directoryGraph", "crawlGraph3d", "directoryGraph3d", "anchorWords", "bodyWords", "contentCluster"].map((s) => action(`viz.${s}`, data))),
+    group("visualisations", "graphs", 10, ["crawlTree", "crawlGraph", "directoryTree", "directoryGraph", "crawlGraph3d", "directoryGraph3d", "anchorWords", "bodyWords", ...(state.aiEnabled === false ? [] : ["contentCluster"])].map((s) => action(`viz.${s}`, data))),
     group("help", "help", 11, [
       action("help.manual"), { ...action("help.shortcuts"), labelKey: "menu-item-shortcuts" }, action("help.usage"),
       action("help.debug"), action("help.logs"), action("help.updates"), item("help.whatsNew", "whatsnew-menu"), action("help.feedback"), action("help.crashReports"),

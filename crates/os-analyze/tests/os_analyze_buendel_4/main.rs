@@ -95,6 +95,9 @@ pub mod tab_hreflang;
 #[path = "../tab_hreflang_m2.rs"]
 pub mod tab_hreflang_m2;
 
+#[path = "../tab_images_ai.rs"]
+pub mod tab_images_ai;
+
 #[path = "../tab_internal_d02.rs"]
 pub mod tab_internal_d02;
 

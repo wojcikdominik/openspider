@@ -164,3 +164,68 @@ viz-legend-high = Hoch
 viz-legend-path-short = Verzeichnis
 viz-word-tip = { $term }: { $count }
 viz-3d-context-lost = Der Grafikkontext ging verloren und wird wiederhergestellt …
+
+## Content-Cluster (INTEG-186, INTEG-188, INTEG-189, UI-101)
+viz-kind-contentCluster = Content-Cluster
+cluster-canvas = Content-Cluster mit { $count } Seiten. Bild ab und Bild auf wechseln den Punkt, Umschalt+F10 öffnet das Menü dazu. Plus und Minus zoomen, Pfeiltasten verschieben.
+cluster-section-data = Daten
+cluster-segment = Segment
+cluster-segment-all = Alle Seiten
+cluster-settings-open = Einstellungen …
+cluster-settings = Einstellungen des Cluster-Diagramms
+cluster-apply = Neu berechnen
+cluster-sample = Größe der Stichprobe ({ $min } bis { $max } Seiten)
+cluster-projection = Projektion
+cluster-preset = Voreinstellung
+cluster-preset-local = Lokal: kleine, dichte Gruppen
+cluster-preset-balanced = Ausgewogen
+cluster-preset-global = Global: Überblick über die ganze Website
+cluster-preset-custom = Benutzerdefiniert
+cluster-n-neighbors = Nachbarn je Seite (n_neighbors)
+cluster-min-dist = Mindestabstand (min_dist)
+cluster-perplexity = Perplexität (perplexity)
+cluster-clustering = Clusterverfahren
+cluster-clustering-kmeans = k-means (auf den Vektoren)
+cluster-clustering-hdbscan = Dichtebasiert, HDBSCAN (auf der Projektion)
+cluster-hdbscan-hint = Andere Projektion, andere Cluster
+cluster-k-automatic = Zahl der Cluster automatisch wählen
+cluster-k = Zahl der Cluster (k)
+cluster-min-size = Mindestgröße eines Clusters
+cluster-seed = Zufallsstartwert (gleicher Wert, gleiches Bild)
+cluster-name = Cluster { $id }
+cluster-noise = Ausreißer
+cluster-legend-hint = Klick blendet einen Cluster aus oder ein. Mit gedrückter Alt- oder Optionstaste bleibt nur dieser sichtbar.
+cluster-color-cluster = Cluster
+cluster-menu = Aktionen zur Seite
+cluster-links-inlinks = Inlinks zeigen
+cluster-links-outlinks = Outlinks zeigen
+cluster-links-inlinksWithinCluster = Inlinks aus demselben Cluster zeigen
+cluster-section-links = Links einer Seite
+cluster-links-reset = Links ausblenden
+cluster-links-none = Rechtsklick auf einen Punkt zeigt die internen Links der Seite.
+cluster-links-none-within = Keine Inlinks aus demselben Cluster
+cluster-links-shown = { $mode }: { $shown }
+cluster-links-outside = { $count ->
+    [one] Eine weitere Seite ist nicht im Diagramm.
+   *[other] { $count } weitere Seiten sind nicht im Diagramm.
+}
+cluster-export-hint = SVG und PNG zeigen den Ausschnitt ohne ausgeblendete Cluster. Die CSV enthält immer alle Punkte.
+cluster-running = Diagramm wird berechnet
+cluster-progress = Diagramm wird berechnet: { $percent } %
+cluster-cancel = Abbrechen
+cluster-cancelled = Berechnung abgebrochen.
+cluster-again = Erneut berechnen
+cluster-count = { $count ->
+    [one] 1 Seite
+   *[other] { $count } Seiten
+}
+cluster-point = { $address } · { $cluster }
+cluster-empty = Für diese Auswahl gibt es keine Seiten mit aktuellem Vektor. Starte im Hauptfenster „Embeddings berechnen“ oder wähle ein anderes Segment.
+cluster-missing-vectors = Berechne zuerst im Hauptfenster die Embeddings: Tab „Content“, Schaltfläche „Embeddings berechnen“.
+cluster-missing-setting = Schalte die Funktion im Hauptfenster in der Crawl-Konfiguration unter KI ein.
+cluster-notice-sampled = Das Diagramm zeigt eine zufällige Stichprobe: { $shown } von { $total } Seiten. Die Größe steht in den Einstellungen.
+cluster-notice-perplexityLimited = Perplexität von { $from } auf { $to } begrenzt, weil es nur wenige Seiten gibt.
+cluster-notice-neighborsLimited = Nachbarn je Seite von { $from } auf { $to } begrenzt, weil es nur wenige Seiten gibt.
+cluster-notice-clustersLimited = Zahl der Cluster von { $from } auf { $to } begrenzt: So viele verschiedene Vektoren gibt es.
+cluster-notice-noClusters = Keine Gruppe ist dicht genug. Wähle eine kleinere Mindestgröße oder k-means.
+err-viz-cluster-range = Der Wert von { $field } muss zwischen { $min } und { $max } liegen.

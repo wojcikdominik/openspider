@@ -31,4 +31,12 @@ ai-field-page-type = Page type
 ai-field-image = Image
 ai-field-alt = Alt text
 ai-field-image-context = Image context
+ai-field-external-image = Images on other hosts
+
+## Images (AI-018, AI-026)
+ai-consent-images-count = Images to be reloaded: { $images } (hosts: { $hosts })
+ai-consent-images-transient = The images are briefly loaded from the website for this and are not stored.
+ai-consent-images-not-redacted = Images are not redacted; they may show people.
+ai-consent-images-external = This includes images on other hosts (“Include external images”).
+ai-consent-images-redirects = “Include external images” is on: images on your website can redirect to other hosts.
 ai-consent-unencrypted = unencrypted

@@ -1,0 +1,96 @@
+{
+  "prompts": [
+    {
+      "id": "sprache",
+      "displayName": "Sprache",
+      "enabled": true,
+      "runnable": true,
+      "column": "Sprache",
+      "version": "abc",
+      "contentLimit": 5000,
+      "issues": [
+        {
+          "code": "htmlNotStored",
+          "field": "input",
+          "value": "extraction.store_html",
+          "blocking": false,
+          "de": "Eingabe benötigt gespeichertes HTML: extraction.store_html",
+          "en": "Input requires stored HTML: extraction.store_html"
+        }
+      ],
+      "statuses": {
+        "Success": 2,
+        "Success (cached)": 1,
+        "Error: 400 context length": 1,
+        "Skipped (empty input)": 1
+      }
+    },
+    {
+      "id": "pruefung",
+      "displayName": "Prüfung",
+      "enabled": true,
+      "runnable": true,
+      "column": "Prüfung",
+      "version": "abc",
+      "contentLimit": 5000,
+      "issues": [],
+      "statuses": {}
+    },
+    {
+      "id": "bild",
+      "displayName": "Bild",
+      "enabled": true,
+      "runnable": false,
+      "column": "Bild",
+      "version": "abc",
+      "contentLimit": 5000,
+      "issues": [
+        {
+          "code": "imageInputUnavailable",
+          "field": "input",
+          "value": "",
+          "blocking": true,
+          "de": "Bilder als Eingabe werden noch nicht unterstützt",
+          "en": "Images as input are not supported yet"
+        }
+      ],
+      "statuses": {}
+    }
+  ],
+  "maxPrompts": 100,
+  "defaultContentChars": 5000,
+  "categories": {
+    "anthropic": [
+      "chat"
+    ],
+    "custom:eigener": [
+      "chat",
+      "embeddings"
+    ],
+    "openai": [
+      "chat",
+      "embeddings",
+      "moderation"
+    ]
+  },
+  "providerNames": {
+    "anthropic": "Anthropic",
+    "custom:eigener": "Eigener Server",
+    "openai": "OpenAI"
+  },
+  "urlDetails": [
+    "Address",
+    "Title 1",
+    "Meta Description 1",
+    "H1-1",
+    "Word Count"
+  ],
+  "placeholders": [
+    "{{url}}",
+    "{{title}}",
+    "{{page_text}}"
+  ],
+  "extractors": [
+    "Preis"
+  ]
+}

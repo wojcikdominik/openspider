@@ -14,6 +14,7 @@ import { QueryFeedback } from "./QueryFeedback";
 import { CountProgress } from "./CountProgress";
 import { PanelActions } from "./PanelActions";
 import { OverviewAge } from "../overview-age/OverviewAge";
+import { useSemanticStatus } from "../../ai/semantic/state";
 import { RegionBoundary } from "../../../app/ErrorBoundary";
 import "../../shell/tabbar.css";
 import "./sidebar.css";
@@ -24,7 +25,10 @@ const modules = import.meta.glob<{ panel?: SidebarPanel }>("../*/index.tsx", { e
 const MANDATORY = "overview";
 const BASE = ["overview", "issues", "siteStructure", "segments", "responseTimes", "api", "spellingGrammar"];
 
-export function SidebarFrame({ panels = Object.values(modules).flatMap(m => m.panel ? [m.panel] : []), embeddingsEnabled = false }: { panels?: readonly SidebarPanel[]; embeddingsEnabled?: boolean }) {
+export function SidebarFrame({ panels = Object.values(modules).flatMap(m => m.panel ? [m.panel] : []), embeddingsEnabled: forced }: { panels?: readonly SidebarPanel[]; embeddingsEnabled?: boolean }) {
+  // UI-072: Ohne eingeschaltete Embeddings erscheint der Tab der semantischen Suche nicht.
+  const semantic = useSemanticStatus();
+  const embeddingsEnabled = forced ?? semantic.status?.enabled === true;
   const activeComparison = useComparison(s => !!s.session);
   const t = useT();
   const { layout, setLayout, loaded, error } = useSidebarLayout();

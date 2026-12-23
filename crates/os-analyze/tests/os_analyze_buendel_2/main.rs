@@ -5,6 +5,9 @@
 #[path = "../../../../tests/buendel/waechter.rs"]
 mod buendel_waechter;
 
+#[path = "../acceptance_e01_ann.rs"]
+pub mod acceptance_e01_ann;
+
 #[path = "../acceptance_f01_ai_tabs.rs"]
 pub mod acceptance_f01_ai_tabs;
 
@@ -76,6 +79,9 @@ pub mod serp_edits;
 
 #[path = "../size_without_headers.rs"]
 pub mod size_without_headers;
+
+#[path = "../tab_ai_prompts.rs"]
+pub mod tab_ai_prompts;
 
 #[path = "../tab_content.rs"]
 pub mod tab_content;

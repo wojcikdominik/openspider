@@ -2,30 +2,24 @@
 //!
 //! Die Muster gelten als Teiltreffer auf `Address` und werden je URL genau einmal ausgewertet; für ein Paar genügt danach der
 //! Vergleich zweier Bitfelder.
-use fancy_regex::{Regex, RegexBuilder};
-use os_model::config::{EmbeddingRuleMode, EmbeddingsConfig};
+use fancy_regex::Regex;
+use os_model::config::{compile_embedding_rule, EmbeddingScope, EmbeddingsConfig};
 
 use super::SemanticError;
-
-const BACKTRACK_LIMIT: usize = 1_000_000;
 
 /// Übersetzte Regeln.
 #[derive(Debug)]
 pub struct CompiledRules {
-    include: Vec<Regex>,
-    exclude: Vec<Regex>,
+    scope: EmbeddingScope,
     pairs: Vec<(Regex, Regex)>,
     within_rule: bool,
 }
 
 fn compile(key: &str, pattern: &str) -> Result<Regex, SemanticError> {
-    RegexBuilder::new(pattern)
-        .backtrack_limit(BACKTRACK_LIMIT)
-        .build()
-        .map_err(|e| SemanticError::InvalidRule {
-            key: key.into(),
-            message: e.to_string(),
-        })
+    compile_embedding_rule(pattern).map_err(|message| SemanticError::InvalidRule {
+        key: key.into(),
+        message,
+    })
 }
 
 /// Erreicht ein Muster die Schrittgrenze, ist das Ergebnis unbekannt: Fehler statt stillschweigend „kein Treffer“.
@@ -41,14 +35,8 @@ fn matches(regex: &Regex, address: &str) -> Result<bool, SemanticError> {
 impl CompiledRules {
     /// Übersetzt die Regeln; die erste ungültige bricht mit ihrem Konfigurationsschlüssel ab.
     pub fn compile(cfg: &EmbeddingsConfig) -> Result<Self, SemanticError> {
-        let (mut include, mut exclude) = (Vec::new(), Vec::new());
-        for (i, rule) in cfg.rules.iter().enumerate() {
-            let regex = compile(&format!("embeddings.rules[{i}].regex"), &rule.regex)?;
-            match rule.mode {
-                EmbeddingRuleMode::Include => include.push(regex),
-                EmbeddingRuleMode::Exclude => exclude.push(regex),
-            }
-        }
+        let scope = EmbeddingScope::compile(cfg)
+            .map_err(|(key, message)| SemanticError::InvalidRule { key, message })?;
         let pairs = cfg
             .pair_rules
             .iter()
@@ -62,8 +50,7 @@ impl CompiledRules {
             })
             .collect::<Result<_, SemanticError>>()?;
         Ok(Self {
-            include,
-            exclude,
+            scope,
             pairs,
             within_rule: cfg.compare_within_rule,
         })
@@ -71,17 +58,12 @@ impl CompiledRules {
 
     /// Gehört die Adresse nach den Ein- und Ausschlussregeln zur Vergleichsmenge? Ausschluss hat Vorrang.
     pub fn in_scope(&self, address: &str) -> Result<bool, SemanticError> {
-        for regex in &self.exclude {
-            if matches(regex, address)? {
-                return Ok(false);
-            }
-        }
-        for regex in &self.include {
-            if matches(regex, address)? {
-                return Ok(true);
-            }
-        }
-        Ok(self.include.is_empty())
+        self.scope
+            .contains(address)
+            .map_err(|message| SemanticError::RuleEvaluation {
+                address: address.into(),
+                message,
+            })
     }
 
     /// Wertet die Paarbedingungen für die Vergleichsmenge aus.
@@ -92,7 +74,7 @@ impl CompiledRules {
         let mut filter = PairFilter {
             groups: self
                 .within_rule
-                .then(|| BitRows::new(self.include.len().max(1))),
+                .then(|| BitRows::new(self.scope.include.len().max(1))),
             pairs: (!self.pairs.is_empty()).then(|| {
                 (
                     BitRows::new(self.pairs.len()),
@@ -102,7 +84,7 @@ impl CompiledRules {
         };
         for address in addresses {
             if let Some(groups) = &mut filter.groups {
-                groups.push(self.include.iter().map(|r| matches(r, address)))?;
+                groups.push(self.scope.include.iter().map(|r| matches(r, address)))?;
             }
             if let Some((source, target)) = &mut filter.pairs {
                 source.push(self.pairs.iter().map(|(s, _)| matches(s, address)))?;

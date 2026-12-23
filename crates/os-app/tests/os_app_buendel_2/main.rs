@@ -20,6 +20,9 @@ pub mod acceptance_fix_sel_api;
 #[path = "../acceptance_fix_sel_export.rs"]
 pub mod acceptance_fix_sel_export;
 
+#[path = "../acceptance_p02a_app.rs"]
+pub mod acceptance_p02a_app;
+
 #[path = "../acceptance_startfix.rs"]
 pub mod acceptance_startfix;
 
@@ -52,6 +55,9 @@ pub mod ai_run_app;
 
 #[path = "../ai_run_session.rs"]
 pub mod ai_run_session;
+
+#[path = "../ai_semantic.rs"]
+pub mod ai_semantic;
 
 #[path = "../b4_lagfix2.rs"]
 pub mod b4_lagfix2;

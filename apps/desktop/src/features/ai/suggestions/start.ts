@@ -16,6 +16,8 @@ export type ScopeKind = SuggestScope["kind"];
 export interface StartPreset {
   scope: ScopeKind;
   urlIds: number[];
+  /** Vorgewählte Elemente statt derer des Profils (Tab „Images“). */
+  elements?: ElementId[];
 }
 
 export const useSuggestStart = create<{ open: boolean; preset: StartPreset }>(() => ({
@@ -25,7 +27,7 @@ export const useSuggestStart = create<{ open: boolean; preset: StartPreset }>(()
 
 /** Öffnet den Dialog „Vorschläge erzeugen“. */
 export function openSuggestStart(preset: Partial<StartPreset> = {}): void {
-  useSuggestStart.setState({ open: true, preset: { scope: preset.scope ?? "default", urlIds: preset.urlIds ?? [] } });
+  useSuggestStart.setState({ open: true, preset: { ...preset, scope: preset.scope ?? "default", urlIds: preset.urlIds ?? [] } });
 }
 
 export function closeSuggestStart(): void {
@@ -42,7 +44,7 @@ export function startBlocked(crawl: CrawlStatus | null | undefined, ops: Record<
 }
 
 /** Aufgabe eines Elements (`AiRunArgs.tasks`). */
-export const TASK_OF: Record<ElementId, string> = { title: "suggest-title", meta_description: "suggest-meta" };
+export const TASK_OF: Record<ElementId, string> = { title: "suggest-title", meta_description: "suggest-meta", h1: "suggest-h1", alt: "suggest-alt" };
 
 /** Geltungsbereich aus der Wahl im Dialog. */
 export function scopeOf(kind: ScopeKind, urlIds: number[], segmentId: number | null): SuggestScope {
@@ -63,12 +65,14 @@ export function runArgsOf(elements: ElementId[], scope: SuggestScope): SuggestRu
   return { tasks: elements.map((e) => TASK_OF[e]), elements, scope };
 }
 
-/** Elemente der Vorbelegung aus dem Profil (`ai.suggestions.title`/`meta`); ohne Angabe Title. */
+/** Elemente der Vorbelegung aus dem Profil (`ai.suggestions.title`/`meta`/`h1`/`alt`); ohne Angabe Title. */
 export function profileElements(config: unknown): ElementId[] {
-  const s = ((config as { ai?: { suggestions?: { title?: boolean; meta?: boolean } } })?.ai?.suggestions) ?? {};
+  const s = ((config as { ai?: { suggestions?: { title?: boolean; meta?: boolean; h1?: boolean; alt?: boolean } } })?.ai?.suggestions) ?? {};
   const out: ElementId[] = [];
   if (s.title !== false) out.push("title");
   if (s.meta === true) out.push("meta_description");
+  if (s.h1 === true) out.push("h1");
+  if (s.alt === true) out.push("alt");
   return out.length ? out : ["title"];
 }
 

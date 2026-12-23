@@ -294,6 +294,7 @@ filter-self-reported-probabilities = Selbst gemeldete Wahrscheinlichkeiten
 filter-titles = Seitentitel
 filter-meta-descriptions = Meta-Beschreibungen
 filter-h1 = H1
+filter-ai-alt-text-suggestions = KI-Vorschläge für Alt-Texte
 filter-alt-text = Alt-Text
 filter-no-valid-suggestion = Kein gültiger Vorschlag
 filter-accepted = Übernommen
@@ -311,6 +312,8 @@ filter-blocked-for-ai-crawlers-by-server = Vom Server für KI-Crawler gesperrt
 filter-low-content-without-javascript = Wenig Inhalt ohne JavaScript
 filter-links-only-via-javascript = Links nur per JavaScript
 filter-headings-only-via-javascript = Überschriften nur per JavaScript
+filter-low-relevance-content = Inhalt mit geringer Relevanz
+filter-semantically-similar = Semantisch ähnlich
 filter-structured-data-only-via-javascript = Strukturierte Daten nur per JavaScript
 
 ## Spaltenköpfe der Tabellen
@@ -371,6 +374,7 @@ column-duplicated-javascript-savings-bytes = Doppeltes JavaScript – Einsparung
 column-effective-follow = Follow (effektiv)
 column-effective-index = Index (effektiv)
 column-efficient-cache-policy-savings-bytes = Effiziente Cache-Richtlinie – Einsparung (Bytes)
+column-embedding-status = Embedding-Status
 column-errors = Fehler
 column-expected-content-type = Erwarteter Inhaltstyp
 column-external-outlinks = Externe ausgehende Links
@@ -574,4 +578,5 @@ column-x-robots-tag = X-Robots-Tag
 
 ## Hinweise an Statuszellen (08 AI-020, Nachtrag 28.11.2026, K4-38): Hinweis-IDs aus den Spaltenangaben des Kerns
 status-hint-output-limit-reached = Ausgabegrenze erreicht – max_tokens erhöhen oder Reasoning-Stufe senken (KI › Modellwahl)
+status-hint-image-unavailable = Bild war beim KI-Lauf nicht abrufbar – Grund in der Spalte „Status Detail“; ein neuer KI-Lauf versucht es wieder
 status-hint-input-unavailable = Für diese Frage fehlen gespeicherte Seiteninhalte – Seiten erneut crawlen

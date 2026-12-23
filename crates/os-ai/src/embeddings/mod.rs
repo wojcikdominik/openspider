@@ -12,9 +12,11 @@
 //! * Je HTTP-Eintrag eine [`EmbeddingRequestLog`] mit [`EmbeddingRequestLog::outcome`] für das Kostenprotokoll
 //!   (AI-014, [`crate::cost::log::request_record`]).
 //!
-//! Vektoren werden als `f32` geliefert (INTEG-180), Speicherung und Anzeige je (URL, Embedding-Satz) gehören M4-E01.
+//! Vektoren werden als `f32` geliefert (INTEG-180). Der Lauf über die Seiten einer Crawl-Datei mit Budget, Einwilligung,
+//! Protokoll und Speicherung steht in [`run`].
 pub mod gemini;
 pub mod openai;
+pub mod run;
 
 use std::collections::HashMap;
 use std::future::Future;

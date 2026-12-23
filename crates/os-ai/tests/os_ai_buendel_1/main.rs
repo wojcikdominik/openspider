@@ -32,6 +32,9 @@ pub mod acceptance_k09_contract;
 #[path = "../acceptance_k09_decisions.rs"]
 pub mod acceptance_k09_decisions;
 
+#[path = "../acceptance_p02a_run.rs"]
+pub mod acceptance_p02a_run;
+
 #[path = "../acceptance_v01_core.rs"]
 pub mod acceptance_v01_core;
 
@@ -64,6 +67,9 @@ pub mod decisions_routing;
 
 #[path = "../embeddings.rs"]
 pub mod embeddings;
+
+#[path = "../embeddings_run.rs"]
+pub mod embeddings_run;
 
 #[path = "../fix_k4_73.rs"]
 pub mod fix_k4_73;

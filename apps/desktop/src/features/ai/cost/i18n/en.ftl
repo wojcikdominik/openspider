@@ -15,6 +15,7 @@ ai-estimate-section-sum = Section total
 ai-estimate-no-tasks = No AI tasks are planned for this run.
 ai-estimate-yes = yes
 ai-estimate-no = no ({ $reason })
+ai-estimate-endpoint-missing = Endpoint { $endpoint } is not set up on this computer
 ai-estimate-total = Total (low / expected / high)
 ai-estimate-budget = Crawl budget
 ai-estimate-consumed = Consumed
@@ -24,6 +25,10 @@ ai-estimate-confirm-hint = The expected cost is above the confirmation threshold
 ai-estimate-halted = A response exceeded its reservation. Paid requests only start again once a budget is raised.
 ai-estimate-start = Start
 ai-estimate-cancel = Cancel
+
+## Images (AI-012, AI-026)
+ai-estimate-images = Images will be reloaded: { $images } from { $hosts } hosts, about { $size } MB
+ai-estimate-images-rough = Image tokens are a rough estimate
 
 ## Requests ohne bekannten Preis (AI-013, Nachtrag 22.12.2026)
 ai-cost-unknown-suffix = + unknown

@@ -14,6 +14,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Url;
 use serde_json::{json, Map, Value};
 
+use crate::adapters::echo::{hide_input, shorten_with_hint};
 use crate::adapters::openrouter::{parse_completion, usage_from_json};
 use crate::adapters::shared::{
     detailed_from_reply, elapsed_ms, http_failure, quota_failure, rate_limited, redact_attempt,
@@ -315,10 +316,14 @@ impl CustomAdapter {
             }
             bytes.extend_from_slice(&chunk);
         }
+        let mut answer: Option<Value> = serde_json::from_slice(&bytes).ok();
+        if let (false, Some(sent)) = (status.is_success(), body) {
+            answer = answer.map(|a| hide_input(a, sent));
+        }
         Ok(Reply {
             status,
             headers,
-            body: serde_json::from_slice(&bytes).ok(),
+            body: answer,
             duration_ms: elapsed_ms(started),
         })
     }
@@ -344,9 +349,9 @@ impl CustomAdapter {
         } else if code == 429 {
             rate_limited(retry, code)
         } else {
-            let mut message = message_of(body, reply.status);
+            let mut message = self.redact_secrets(&message_of(body, reply.status));
             if code == 400 && schema_sent {
-                message = format!("{message} ({CHECK_CAPABILITIES_HINT})");
+                message = shorten_with_hint(&message, CHECK_CAPABILITIES_HINT);
             }
             http_failure(code, message, retry)
         };

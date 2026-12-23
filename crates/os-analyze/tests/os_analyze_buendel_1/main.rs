@@ -5,6 +5,9 @@
 #[path = "../../../../tests/buendel/waechter.rs"]
 mod buendel_waechter;
 
+#[path = "../acceptance_e01_semantic.rs"]
+pub mod acceptance_e01_semantic;
+
 #[path = "../acceptance_s01_catalog.rs"]
 pub mod acceptance_s01_catalog;
 
@@ -64,6 +67,9 @@ pub mod pending_w1_k16;
 
 #[path = "../semantic_scale.rs"]
 pub mod semantic_scale;
+
+#[path = "../semantic_step.rs"]
+pub mod semantic_step;
 
 #[path = "../tab_custom_search.rs"]
 pub mod tab_custom_search;

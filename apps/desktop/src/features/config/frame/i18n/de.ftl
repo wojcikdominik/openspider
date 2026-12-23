@@ -89,6 +89,7 @@ config-msg-config-pause-required = Crawl pausieren, um diese Einstellung zu änd
 config-msg-config-new-crawl-required = Diese Einstellung lässt sich nur in einem neuen Crawl ändern.
 config-msg-config-type = Ein Wert hat den falschen Typ.
 config-msg-config-recompute = Die geänderten Einstellungen ließen sich nicht auf die gespeicherten Daten anwenden.
+config-msg-regex = Ungültiger regulärer Ausdruck: { $detail }
 config-msg-rule-pattern = Ein regulärer Ausdruck ist ungültig.
 config-msg-robots-load = Die robots.txt konnte nicht geladen werden. { $detail }
 config-msg-url = Die URL ist ungültig. { $detail }

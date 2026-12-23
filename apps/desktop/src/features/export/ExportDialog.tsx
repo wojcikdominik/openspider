@@ -1,3 +1,4 @@
+import { semanticApi } from "../ai/semantic/api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT, i18n, currentLanguage } from "../../i18n";
 import { config } from "../../ipc/config";
@@ -13,6 +14,10 @@ import { defaultSitemapOptions, sitemapSchema } from "./sitemap";
 import { SitemapOptions } from "./SitemapOptions";
 import { MultiExportDialog, type StartInfo } from "./MultiExportDialog";
 
+/** Name des Vektor-Exports und die größte Dimension, deren JSON-Array sicher in eine Excel-Zelle passt (je Wert höchstens 16 Zeichen). */
+const VECTOR_EXPORT = "AI:Embeddings";
+const XLSX_DIMENSIONS = 2_047;
+
 export function ExportDialog(props: {
   request: ExportRequest; onClose(): void; onStarted(handles: OpHandle[], path: string, info?: StartInfo): void; desktop?: ExportDesktop;
 }) {
@@ -25,7 +30,7 @@ function SingleExportDialog({ request, onClose, onStarted, desktop = nativeExpor
 }) {
   const t = useT();
   const prefs = usePrefs(s => s.dto?.export);
-  const [choices, setChoices] = useState<ExportChoices>(() => ({ format: prefs?.format === "xlsx" ? "xlsx" : "csv", allColumns: false,
+  const [choices, setChoices] = useState<ExportChoices>(() => ({ format: ("format" in request ? request.format : undefined) ?? (prefs?.format === "xlsx" ? "xlsx" : "csv"), allColumns: false,
     preserveUploadOrder: request.kind === "view" ? request.preserveUploadOrder !== false : true,
     singleWorkbook: false, skipEmpty: false, items: [], sitemap: defaultSitemapOptions() }));
   const [ready, setReady] = useState(request.kind !== "multi" && request.kind !== "sitemap");
@@ -62,6 +67,18 @@ function SingleExportDialog({ request, onClose, onStarted, desktop = nativeExpor
     else setName("multi");
     return () => { live = false; };
   }, [request, choices.format, showError, attempt]);
+  // OUT-069: Lange Vektoren passen nicht in eine Excel-Zelle; dann nur CSV.
+  const [csvOnly, setCsvOnly] = useState(false);
+  useEffect(() => {
+    if (request.kind !== "bulk" || request.name !== VECTOR_EXPORT) return;
+    const abort = new AbortController();
+    semanticApi.status(abort.signal).then(s => {
+      if (abort.signal.aborted || (s.sets.find(set => set.selected)?.dimensions ?? 0) <= XLSX_DIMENSIONS) return;
+      setCsvOnly(true);
+      setChoices(v => ({ ...v, format: "csv" }));
+    }).catch(() => undefined);
+    return () => abort.abort();
+  }, [request]);
   const folder = request.kind === "bulk" || request.kind === "report" || request.kind === "multi" || request.kind === "sitemap";
   const valid = request.kind !== "sitemap" || sitemapSchema.safeParse(choices.sitemap).success;
   const disabled = request.kind === "detail" && !!request.disabledReason;
@@ -83,8 +100,9 @@ function SingleExportDialog({ request, onClose, onStarted, desktop = nativeExpor
   return <Dialog title={t(request.kind === "sitemap" ? "export-sitemap-title" : "export-title")} isOpen onOpenChange={open => { if (!open && !lock.current) onClose(); }} isDismissable={!busy} size="large"
     footer={<DialogFooter okLabel={t("export-save")} cancelLabel={t("ui-dialog-cancel")} okDisabled={busy || !ready || !name || !valid || disabled || (request.kind === "multi" && !choices.items.length)} onOk={() => void start()} onCancel={() => { if (!lock.current) onClose(); }} />}>
     <div className="os-export-fields" aria-busy={busy}>
-      {request.kind !== "sitemap" && <Select label={t("export-format")} value={choices.format} options={[{ value: "csv", label: "CSV" }, { value: "xlsx", label: "Excel Workbook (.xlsx)" }]} isDisabled={busy}
+      {request.kind !== "sitemap" && <Select label={t("export-format")} value={choices.format} options={[{ value: "csv", label: "CSV" }, { value: "xlsx", label: "Excel Workbook (.xlsx)" }].slice(0, csvOnly ? 1 : 2)} isDisabled={busy}
         onChange={format => setChoices(v => ({ ...v, format: format as LocalFormat }))} />}
+      {csvOnly && <p role="note">{t("export-vectors-csv-only")}</p>}
       {request.kind === "view" && <>
         <Checkbox isSelected={choices.allColumns} onChange={allColumns => setChoices(v => ({ ...v, allColumns }))}>{t("export-all-columns")}</Checkbox>
         <Checkbox isSelected={choices.preserveUploadOrder} onChange={preserveUploadOrder => setChoices(v => ({ ...v, preserveUploadOrder }))}>{t("export-upload-order")}</Checkbox>

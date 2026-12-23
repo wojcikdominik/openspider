@@ -23,6 +23,9 @@ pub mod acceptance_v01_e2e_fixture;
 #[path = "../acceptance_v01c.rs"]
 pub mod acceptance_v01c;
 
+#[path = "../acceptance_whatsnew_independent.rs"]
+pub mod acceptance_whatsnew_independent;
+
 #[path = "../ai_accounts_gemini.rs"]
 pub mod ai_accounts_gemini;
 
@@ -133,6 +136,9 @@ pub mod update_network;
 
 #[path = "../update_stubs.rs"]
 pub mod update_stubs;
+
+#[path = "../viz_cluster.rs"]
+pub mod viz_cluster;
 
 #[path = "../whatsnew.rs"]
 pub mod whatsnew;

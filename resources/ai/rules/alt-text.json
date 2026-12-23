@@ -1,0 +1,21 @@
+{
+  "prefixes": {
+    "de": [
+      "Bild von", "Bild vom", "Bild einer", "Bild eines", "Bild des", "Bild der", "Bild mit", "Bild zeigt", "Bild:",
+      "Foto von", "Foto vom", "Foto einer", "Foto eines", "Foto des", "Foto der", "Foto mit", "Foto zeigt", "Foto:",
+      "Grafik von", "Grafik zeigt", "Abbildung von", "Abbildung zeigt"
+    ],
+    "en": [
+      "image of", "image shows", "image showing", "image:", "photo of", "photo shows", "photo showing", "photo:",
+      "photograph of", "picture of", "picture shows", "picture showing", "graphic of", "graphic showing"
+    ],
+    "fr": ["image de", "image du", "image d'", "photo de", "photo du", "photo d'"],
+    "es": ["imagen de", "imagen del", "foto de", "foto del", "fotografía de"],
+    "it": ["immagine di", "immagine del", "foto di", "foto del"],
+    "nl": ["afbeelding van", "foto van"]
+  },
+  "articles": [
+    "das", "ein", "dieses", "the", "a", "an", "this", "une", "la", "le", "cette", "una", "el", "un", "esta",
+    "questa", "l'", "een", "de", "deze"
+  ]
+}

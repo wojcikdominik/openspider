@@ -13,13 +13,17 @@ use crate::policy::{FieldSet, InputField, Redactor};
 use crate::provider::Input;
 
 /// Gesendete Eingabe. `Debug` zeigt nie Inhalt (08 AI-026, Klarstellung 14).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct Composed {
     /// System-Prompt; leer = keiner.
     pub system: String,
     /// Prompt-Text und Inhalt als eigene Teile.
     pub parts: Vec<String>,
+    /// Bild und seine geschätzten Tokens; steht erst nach dem Abruf fest (08 AI-026).
+    pub image: Option<(Input, u64)>,
     pub redactions: u32,
+    /// Die Inhaltsbegrenzung hat etwas abgeschnitten.
+    pub truncated: bool,
 }
 
 impl std::fmt::Debug for Composed {
@@ -30,6 +34,7 @@ impl std::fmt::Debug for Composed {
                 "parts",
                 &self.parts.iter().map(String::len).collect::<Vec<_>>(),
             )
+            .field("image", &self.image)
             .field("redactions", &self.redactions)
             .finish()
     }
@@ -45,7 +50,14 @@ impl Composed {
         self.parts
             .iter()
             .map(|text| Input::Text { text: text.clone() })
+            .chain(self.image.iter().map(|(image, _)| image.clone()))
             .collect()
+    }
+
+    /// Geschätzte Eingabe-Tokens (08 AI-012).
+    pub fn tokens(&self) -> u64 {
+        let image = self.image.as_ref().map_or(0, |(_, tokens)| *tokens);
+        crate::cost::tokens::estimate_input_tokens(self.chars(), 0, 0, image)
     }
 
     pub fn chars(&self) -> u64 {
@@ -90,12 +102,14 @@ fn content_values(input: &PromptInput) -> Vec<Placeholder> {
     }
 }
 
-/// Felder, die der Prompt sendet (Einwilligung, 08 AI-018).
+/// Felder, die der Prompt sendet (Einwilligung, 08 AI-018). Bilder fremder Hosts sind ein eigenes Feld
+/// ([`InputField::ExternalImage`]), das der Aufrufer ergänzt.
 pub fn fields(def: &PromptDef) -> FieldSet {
     content_values(&def.input)
         .iter()
         .chain(&def.placeholders())
         .map(field_of)
+        .chain(def.takes_image().then_some(InputField::Image))
         .collect()
 }
 
@@ -104,6 +118,7 @@ struct Reader<'a> {
     redactor: &'a Redactor,
     limit: Option<usize>,
     redactions: u32,
+    truncated: bool,
 }
 
 impl Reader<'_> {
@@ -133,11 +148,13 @@ impl Reader<'_> {
         Ok(text)
     }
 
-    fn limited(&self, text: String) -> String {
-        match self.limit {
-            Some(limit) => truncate_chars(&text, limit).to_string(),
-            None => text,
-        }
+    fn limited(&mut self, text: String) -> String {
+        let Some(limit) = self.limit else {
+            return text;
+        };
+        let short = truncate_chars(&text, limit);
+        self.truncated |= short.len() < text.len();
+        short.to_string()
     }
 }
 
@@ -154,10 +171,11 @@ pub fn compose(
         redactor,
         limit: def.content_limit(),
         redactions: 0,
+        truncated: false,
     };
     let content = match &def.input {
-        PromptInput::Image => return Err(AiStatus::SkippedInputUnavailable),
-        PromptInput::None => None,
+        // Das Bild selbst kommt erst nach dem Abruf dazu.
+        PromptInput::Image | PromptInput::None => None,
         PromptInput::UrlDetails { fields } => {
             let mut lines = Vec::new();
             for field in fields {
@@ -194,7 +212,7 @@ pub fn compose(
     }
     let empty = match &content {
         Some(content) => content.trim().is_empty(),
-        None => placeholders > 0 && filled == 0,
+        None => !def.takes_image() && placeholders > 0 && filled == 0,
     };
     let parts: Vec<String> = [Some(prompt), content]
         .into_iter()
@@ -211,7 +229,9 @@ pub fn compose(
     Ok(Composed {
         system,
         parts,
+        image: None,
         redactions: reader.redactions,
+        truncated: reader.truncated,
     })
 }
 

@@ -260,8 +260,8 @@ fn the_stub_table_is_the_m2_registry_file() {
     );
     assert_eq!(
         M2_FILTERS.len(),
-        199,
-        "199 statische Filter von M2 (205 Einträge abzüglich 6 dynamischer Platzhalter; +2 Change Detection, TECH-309/310)"
+        201,
+        "201 statische Filter des Registers (207 Einträge abzüglich 6 dynamischer Platzhalter; +2 Change Detection, TECH-309/310; +2 Embeddings, INTEG-181/182)"
     );
 }
 
@@ -319,8 +319,9 @@ fn every_tab_is_a_real_definition_or_a_marked_stub() {
     // M2-I05 ersetzt den Link-Metrics-Stub (K2-60, INTEG-151). M4-V01 setzt AI Suggestions um.
     // M4-S02b (K4-77, E20): AI Search ist kein Stub-Tab mehr (3 → 2: AI, AI Decisions).
     // M4-D02a (K4-77, E20): AI Decisions ist kein Stub-Tab mehr (2 → 1: AI).
+    // M4-P02 (K4-77, E20): AI ist kein Stub-Tab mehr (1 → 0).
     assert_eq!(
-        stubs, 1,
+        stubs, 0,
         "Stub-Tabs (Structured Data: M2-D09, Validation: M2-D10, Custom Extraction: M2-D15)"
     );
 }
@@ -352,9 +353,9 @@ fn stub_filters_are_marked_by_predicate_zero_and_never_all() {
     // M4-V01: die neun Filter von AI Suggestions außer `All` sind umgesetzt (27 − 9 = 18 M4-Stubs).
     // M4-S02b (K4-77, E20): die vier llms.txt-Filter von AI Search sind umgesetzt (18 − 4 = 14 M4-Stubs).
     // M4-D02a (K4-77, E20): die vier Filter von AI Decisions außer `All` sind umgesetzt (14 − 4 = 10 M4-Stubs).
-    // K4-106-N2 (05 UI-004, Nachtrag K4-106): „H1“ und „Alt Text“ von AI Suggestions sind Platzhalter, solange ihre
-    // Aufgaben in 1.1 keine Funktion haben (10 + 2 = 12 M4-Stubs; vorher 10).
-    assert_eq!(stub_filters + real_new, m2_without_all + 12);
+    // M4-P02 (K4-77, E20): `Errors` von AI ist umgesetzt (10 − 1 = 9 M4-Stubs).
+    // M4-V02 (AI-073, AI-074): „H1“ und „Alt Text“ von AI Suggestions sind umgesetzt (in 1.1 Platzhalter, K4-106-N2).
+    assert_eq!(stub_filters + real_new, m2_without_all + 9);
     assert!(stub_filters > 0);
 }
 
@@ -475,12 +476,19 @@ fn dynamic_column_sources_are_registered_per_tab_and_names_are_interned() {
     assert_eq!(
         sources,
         [
+            // M4-P02 (INTEG-174): Spalten der eigenen Prompts im Tab „AI“ und in Internal.
+            "AI",
             // M4-D02a (E3): Fragenspalten des Tabs „AI Decisions“ und KI-Spalten in Internal.
             "AI Decisions",
             "Analytics",
+            // M4-E01: `Embedding Status` (INTEG-180, Nachtrag 22.12.2026).
+            "Content",
             "Custom Extraction",
             "Custom JavaScript",
             "Custom Search",
+            // Bildfragen (08 AI-039, AI-056; Ja des Nutzers vom 22.12.2026, K2-63, Listen in Tests).
+            "Images",
+            "Internal",
             "Internal",
             "Internal",
             "Internal",

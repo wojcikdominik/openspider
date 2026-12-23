@@ -12,6 +12,28 @@ needs_crawl_analysis = true
 doc_key = "content-near-duplicates"
 
 [[issue]]
+id = "content-semantically-similar"
+tab = "Content"
+filter = "Semantically Similar"
+type = "Warning"
+priority = "Medium"
+type_rule = "T-W2"
+priority_rule = "P-M1"
+needs_crawl_analysis = true
+doc_key = "content-semantically-similar"
+
+[[issue]]
+id = "content-low-relevance-content"
+tab = "Content"
+filter = "Low Relevance Content"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W2"
+priority_rule = "P-L1"
+needs_crawl_analysis = true
+doc_key = "content-low-relevance-content"
+
+[[issue]]
 id = "content-soft-404-pages"
 tab = "Content"
 filter = "Soft 404 Pages"

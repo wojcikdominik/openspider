@@ -5,7 +5,7 @@ mod words;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-pub use links::{LinkDirection, LinkOverlay, LinkOverlayOptions};
+pub use links::{linked_pages, LinkDirection, LinkOverlay, LinkOverlayOptions};
 pub use words::{body_terms, BodyWordOptions, WordOptions, WordUnit};
 
 /// Größtes Knotenbudget der 2D-Darstellungen (UI-096).
@@ -172,6 +172,11 @@ impl Snapshot {
         scope: CaptureScope,
     ) -> Result<Self, os_store::StoreError> {
         load::capture(file, scope)
+    }
+
+    /// Nur der Stand der Datei, ohne Knoten: für Fenster, die ihre Punkte selbst laden (Cluster-Diagramm, INTEG-186).
+    pub fn stamp(file: &os_store::CrawlFile) -> Result<Self, os_store::StoreError> {
+        load::stamp(file)
     }
 
     /// Direkte Kinder eines Knotens im Entdeckungs- bzw. Verzeichnisbaum (Reihenfolge der Entdeckung).

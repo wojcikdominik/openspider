@@ -142,6 +142,9 @@ impl TableWriter for GuardedWriter {
         self.check()?;
         self.inner.finish()
     }
+    fn format(&self) -> Option<Format> {
+        self.inner.format()
+    }
 }
 impl GuardedWriter {
     fn check(&self) -> Result<(), ExportError> {
@@ -1036,6 +1039,15 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
         let s = catalog::session(app, &ctx)?;
         // M4-S02b (E-2 b, UI-064 [M4]): wie `sidebar.issues`/`sidebar.overview` ohne KI-Tabs bei Schalter aus.
         let preview = super::ai_preview::switch(app);
+        // OUT-025: die zuletzt im Fenster gezeigte Trefferliste, nicht eine neue Abfrage.
+        let search = match args.which {
+            PanelKind::SemanticSearch => Some(
+                super::ai_semantic::last_search(app, &ctx.window, &s.key).ok_or_else(|| {
+                    CmdError::new(ErrorCode::Unsupported, "err-embeddings-no-search")
+                })?,
+            ),
+            _ => None,
+        };
         let worker = app.clone();
         let op = app
             .ops()
@@ -1075,6 +1087,11 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
                                     skipped: vec![],
                                 };
                                 match args.which {
+                                    PanelKind::SemanticSearch => {
+                                        if let Some(search) = &search {
+                                            search.write(out.as_mut()).map_err(export_error)?;
+                                        }
+                                    }
                                     PanelKind::Issues => {
                                         core::bulk_issues::export_to(
                                             &job,

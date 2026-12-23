@@ -294,6 +294,7 @@ filter-self-reported-probabilities = Self-reported Probabilities
 filter-titles = Titles
 filter-meta-descriptions = Meta Descriptions
 filter-h1 = H1
+filter-ai-alt-text-suggestions = AI Alt Text Suggestions
 filter-alt-text = Alt Text
 filter-no-valid-suggestion = No Valid Suggestion
 filter-accepted = Accepted
@@ -311,6 +312,8 @@ filter-blocked-for-ai-crawlers-by-server = Blocked For AI Crawlers By Server
 filter-low-content-without-javascript = Low Content Without JavaScript
 filter-links-only-via-javascript = Links Only Via JavaScript
 filter-headings-only-via-javascript = Headings Only Via JavaScript
+filter-low-relevance-content = Low Relevance Content
+filter-semantically-similar = Semantically Similar
 filter-structured-data-only-via-javascript = Structured Data Only Via JavaScript
 
 ## Spaltenköpfe der Tabellen
@@ -371,6 +374,7 @@ column-duplicated-javascript-savings-bytes = Duplicated JavaScript Savings (Byte
 column-effective-follow = Effective Follow
 column-effective-index = Effective Index
 column-efficient-cache-policy-savings-bytes = Efficient Cache Policy Savings (Bytes)
+column-embedding-status = Embedding Status
 column-errors = Errors
 column-expected-content-type = Expected Content Type
 column-external-outlinks = External Outlinks
@@ -574,4 +578,5 @@ column-x-robots-tag = X-Robots-Tag
 
 ## Status cell hints (08 AI-020, addendum 28.11.2026, K4-38): hint IDs from the core's column metadata
 status-hint-output-limit-reached = Output limit reached – raise max_tokens or lower the reasoning level (AI › Model choice)
+status-hint-image-unavailable = Image could not be loaded for the AI run – see the “Status Detail” column for the reason; a new AI run tries again
 status-hint-input-unavailable = Stored page content is missing for this question – crawl the pages again

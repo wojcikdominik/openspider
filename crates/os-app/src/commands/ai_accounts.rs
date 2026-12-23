@@ -370,17 +370,33 @@ pub fn price_catalog(app: &App) -> Result<PriceCatalog, CmdError> {
 pub fn price_lookup(
     app: &App,
 ) -> Result<Arc<dyn os_ai::decisions::exec::PriceLookup + Send + Sync>, CmdError> {
-    let catalog = price_catalog(app)?;
-    Ok(Arc::new(
-        move |provider: &str, model: &str, endpoint: &str| {
-            let endpoint = Endpoint::parse(endpoint)?;
-            catalog
-                .resolve(&PriceKey::new(provider, model, endpoint), None)
-                .ok()
-                .flatten()
-                .map(|p| p.rates)
-        },
-    ))
+    Ok(Arc::new(CatalogPrices(price_catalog(app)?)))
+}
+
+/// [`price_lookup`]: aufgelöste Preise und der belegte Bild-Token-Schätzwert des Katalogs (AI-010).
+struct CatalogPrices(PriceCatalog);
+
+impl os_ai::decisions::exec::PriceLookup for CatalogPrices {
+    fn rates(&self, provider: &str, model: &str, endpoint: &str) -> Option<os_ai::cost::Rates> {
+        let endpoint = Endpoint::parse(endpoint)?;
+        self.0
+            .resolve(&PriceKey::new(provider, model, endpoint), None)
+            .ok()
+            .flatten()
+            .map(|p| p.rates)
+    }
+
+    fn image_tokens(
+        &self,
+        provider: &str,
+        model: &str,
+        endpoint: &str,
+    ) -> Option<os_ai::catalog::ImageTokens> {
+        let endpoint = Endpoint::parse(endpoint)?;
+        self.0
+            .image_tokens(&PriceKey::new(provider, model, endpoint))
+            .cloned()
+    }
 }
 
 /// Prädikat (Aufgabe, Modell) → Hinweis „Preis möglicherweise veraltet“.

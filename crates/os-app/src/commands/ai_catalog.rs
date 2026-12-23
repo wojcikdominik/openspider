@@ -133,6 +133,8 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_questions::handler(name))
         // M4-U03: KI-Konten (`ai.accountsList`, `ai.accountsTest`).
         .or_else(|| super::ai_accounts::handler(name))
+        // M4-E01: Seitenvektoren (`ai.semanticRun`).
+        .or_else(|| super::ai_semantic::handler(name))
         // M4-P02: eigene Prompts (`ai.promptsList`).
         .or_else(|| super::ai_prompts::handler(name))
 }

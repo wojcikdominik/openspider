@@ -133,9 +133,11 @@ Content:Exact Duplicates
 Content:Grammar Errors
 Content:Lorem Ipsum Placeholder
 Content:Low Content Pages
+Content:Low Relevance Content
 Content:Near Duplicates
 Content:Readability Difficult
 Content:Readability Very Difficult
+Content:Semantically Similar
 Content:Soft 404 Pages
 Content:Spelling Errors
 Custom Extraction:All

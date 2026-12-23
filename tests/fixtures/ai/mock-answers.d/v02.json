@@ -1,0 +1,34 @@
+{
+  "v02-zelt": {
+    "default": {"decorative": false, "candidates": [
+      "Grünes Zelt am Seeufer vor zwei Bergen",
+      "Zelt auf einer Wiese an einem Bergsee",
+      "Aufgebautes Zelt am Wasser bei Sonnenschein"
+    ]}
+  },
+  "v02-rucksack": {
+    "default": {"decorative": false, "candidates": [
+      "Foto von einem Rucksack",
+      "Roter Rucksack mit dunklen Trageriemen",
+      "Rucksack mit Vortasche und Deckelfach"
+    ]}
+  },
+  "v02-linie": {
+    "default": {"decorative": true, "candidates": []}
+  },
+  "v02-logo": {
+    "default": {"decorative": false, "candidates": ["Logo des Wanderladens mit Bergsymbol"]}
+  },
+  "v02-fremd": {
+    "default": {"decorative": true, "candidates": []}
+  },
+  "v02-start": {
+    "default": {"candidates": ["Zelte für zwei Personen im Vergleich"]}
+  },
+  "v02-a": {
+    "default": {"candidates": ["Leichte Rucksäcke für Tagestouren im Vergleich"]}
+  },
+  "v02-b": {
+    "default": {"candidates": ["Mit dem Zelt am See übernachten", "Zelten am See: Plätze, Regeln und Tipps"]}
+  }
+}

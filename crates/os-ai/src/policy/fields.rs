@@ -3,6 +3,7 @@
 //! Field identifiers follow the list of available inputs in 08 (AI-030). Only fields contained in a task's
 //! [`FieldSet`] ever leave [`FieldValues::select`]; this is the guarantee behind "the listed fields are exactly the
 //! sent fields" (AI-018).
+use os_model::ai::sizes::{self, Size};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,12 +29,14 @@ pub enum InputField {
     Html,
     /// Values of a custom extractor in own prompts (04 INTEG-163); never an input of a question.
     CustomExtraction,
+    /// Bild eines fremden Hosts (AI-018, AI-026): eigenes Feld der Einwilligung, nie Eingabefeld einer Frage.
+    ExternalImage,
 }
 
 impl InputField {
     /// Fields that exist only in own prompts and their consent.
     pub(crate) const PROMPT_ONLY: [InputField; 2] = [Self::Html, Self::CustomExtraction];
-    /// Input fields of questions (AI-032).
+    /// Input fields of questions (AI-032); [`InputField::ExternalImage`] exists only in consent.
     pub const ALL: [InputField; 14] = [
         Self::Url,
         Self::Title,
@@ -70,6 +73,7 @@ impl InputField {
             Self::ImageContext => "image_context",
             Self::Html => "html",
             Self::CustomExtraction => "custom_extraction",
+            Self::ExternalImage => "external_image",
         }
     }
 
@@ -77,6 +81,7 @@ impl InputField {
         Self::ALL
             .into_iter()
             .chain(Self::PROMPT_ONLY)
+            .chain([Self::ExternalImage])
             .find(|f| f.id() == id)
     }
 
@@ -99,21 +104,22 @@ impl InputField {
             Self::ImageContext => "Image Context",
             Self::Html => "HTML",
             Self::CustomExtraction => "Custom Extraction",
+            Self::ExternalImage => "External Images",
         }
     }
 
-    /// Text fields that AI-024 redacts before sending.
+    /// Text fields that AI-024 redacts before sending: every text of the website (Nachtrag 23.12.2026). Exempt are
+    /// addresses (they name the page), numbers, language codes, the fixed page types and images.
     pub fn is_redacted(self) -> bool {
-        matches!(
+        !matches!(
             self,
-            Self::PageText
-                | Self::H2
-                | Self::ImageContext
-                | Self::MetaDescription
-                | Self::Title
-                | Self::H1
-                | Self::Html
-                | Self::CustomExtraction
+            Self::Url
+                | Self::WordCount
+                | Self::HtmlLang
+                | Self::HreflangSelf
+                | Self::PageType
+                | Self::Image
+                | Self::ExternalImage
         )
     }
 
@@ -199,7 +205,7 @@ impl FromIterator<InputField> for FieldSet {
 
 /// Value of one field as extracted by the caller (D01 builds them from the crawl; INTEG-172 truncation is applied
 /// there before redaction).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum FieldValue {
     Text(String),
@@ -208,6 +214,20 @@ pub enum FieldValue {
         media_type: String,
         base64: String,
     },
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for FieldValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(text) => f.debug_tuple("Text").field(&sizes::text(text)).finish(),
+            Self::Image { media_type, base64 } => f
+                .debug_struct("Image")
+                .field("media_type", media_type)
+                .field("base64", &Size::Bytes(base64.len()))
+                .finish(),
+        }
+    }
 }
 
 /// Field values of one entry (URL or image).

@@ -26,12 +26,14 @@ export interface FachConfig {
   structuredData: { jsonLd: boolean; microdata: boolean; rdfa: boolean };
   exactDuplicates: boolean;
   nearDuplicates: boolean;
+  embeddings: boolean;
+  semanticSimilarity: boolean;
   spelling: boolean;
   grammar: boolean;
 }
 const OFF: Omit<FachConfig, "loaded"> = {
   rendering: false, screenshots: true, jsErrors: false, storeHtml: false, storeRenderedHtml: false, accessibility: false,
-  structuredData: { jsonLd: false, microdata: false, rdfa: false }, exactDuplicates: true, nearDuplicates: false, spelling: false, grammar: false,
+  structuredData: { jsonLd: false, microdata: false, rdfa: false }, exactDuplicates: true, nearDuplicates: false, embeddings: false, semanticSimilarity: false, spelling: false, grammar: false,
 };
 type Json = Record<string, unknown>;
 const obj = (value: unknown): Json => value && typeof value === "object" && !Array.isArray(value) ? value as Json : {};
@@ -43,6 +45,7 @@ export function parseFachConfig(raw: unknown): Omit<FachConfig, "loaded"> {
     storeHtml: extraction.store_html === true, storeRenderedHtml: extraction.store_rendered_html === true, accessibility: extraction.accessibility === true,
     structuredData: { jsonLd: sd.json_ld === true, microdata: sd.microdata === true, rdfa: sd.rdfa === true },
     exactDuplicates: duplicates.exact_enabled !== false, nearDuplicates: duplicates.near_enabled === true,
+    embeddings: obj(cfg.embeddings).enabled === true, semanticSimilarity: obj(cfg.embeddings).similarity_enabled !== false,
     spelling: obj(cfg.spelling).enabled === true, grammar: obj(cfg.grammar).enabled === true,
   };
 }

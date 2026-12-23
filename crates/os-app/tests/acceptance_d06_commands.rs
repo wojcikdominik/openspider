@@ -37,10 +37,6 @@ const SHADOWED_DE: &str =
 const SHADOWED_EN: &str =
     "Profile entry with the id of a system question is not used; the system question applies";
 
-/// Hinweis zu Bildfragen (08 AI-030, Nachtrag 28.11.2026, Auslegung (a)).
-const IMAGE_DE: &str = "Bildfragen werden in dieser Version nicht unterstützt";
-const IMAGE_EN: &str = "Image questions are not supported in this version";
-
 fn repo(rel: &str) -> PathBuf {
     let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     p.pop();
@@ -669,17 +665,19 @@ async fn activate_user_question_enables_ai_too() {
 // spec: AI-031 [M4]
 // spec: AI-030 [M4]
 // acceptance: independent
-// Scheitert das Aktivieren (unbekannte `id`, Bildfrage im Profil – in 1.1 nicht wählbar –, doppelter Name), wird nichts
-// gespeichert: `ai.active_questions` und `ai.enabled` bleiben (K4-98: nur „derselbe Speichervorgang“ setzt das Feld).
+// Scheitert das Aktivieren (unbekannte `id`, ungültige Bildfrage im Profil, doppelter Name), wird nichts gespeichert: `ai.active_questions` und `ai.enabled` bleiben (K4-98: nur „derselbe Speichervorgang“ setzt das Feld).
 #[tokio::test]
 async fn failed_activation_changes_neither_active_questions_nor_enabled() {
     let t = start(true).await;
+    // Ohne das Feld `image` ist eine Bildfrage ungültig (gültige sind seit 1.2 wählbar, AI-030).
+    let mut broken_image = value(&ui("image-alt"));
+    broken_image["inputs"] = json!(["alt"]);
     t.profile(
         false,
         vec![
             value(&own_q("alpha")),
             value(&own_q("beta-same-name")),
-            value(&ui("image-alt")),
+            broken_image,
         ],
         &["alpha"],
     )
@@ -874,34 +872,44 @@ async fn import_of_broken_or_foreign_json_adds_nothing() {
 
 // spec: AI-030 [M4]
 // acceptance: independent
-// Kriterium (6) (08 AI-030, Nachtrag 28.11.2026, (a)): Import und Speichern einer gültigen Bildfrage → Fehler mit
-// Feldangabe `subject` und dem Hinweis de/en; die Benutzerbibliothek ist unverändert.
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Kriterium (6): Import und Speichern einer gültigen Bildfrage → in der Benutzerbibliothek, wählbar; eine Bildfrage ohne
+// Feld `image` → Fehler mit Feldangabe `inputs`, nichts gespeichert.
 #[tokio::test]
-async fn image_question_import_and_save_are_rejected_at_subject() {
+async fn image_question_import_and_save_are_accepted_and_broken_ones_rejected() {
     let t = start(true).await;
     t.profile(true, vec![value(&own_q("alpha"))], &[]).await;
-    let before = t.ai().await;
     let image = ui("image-alt");
-    let check = |what: &str, out: &Value| {
-        assert!(
-            fields(out).iter().any(|f| f.ends_with("subject")),
-            "{what}: Feldangabe subject: {out}"
-        );
-        let text = out["errors"].to_string();
-        assert!(text.contains(IMAGE_EN), "{what}: {out}");
-        assert!(text.contains(IMAGE_DE), "{what}: {out}");
-    };
-    for choice in [None, Some("copy"), Some("replace")] {
-        let out = t.import(&image, choice).await.expect("Import antwortet");
-        assert!(!wrote(&Ok(out.clone())), "{choice:?}: {out}");
-        check(&format!("Import {choice:?}"), &out);
-    }
-    for dry in [true, false] {
-        let out = t.save(&image, None, dry).await;
-        assert_eq!(out["saved"], json!(false), "{out}");
-        check(&format!("Speichern dry={dry}"), &out);
-    }
+    let mut broken = value(&image);
+    broken["inputs"] = json!(["alt"]);
+    let before = t.ai().await;
+    let out = t
+        .import(&broken.to_string(), None)
+        .await
+        .expect("Import antwortet");
+    assert!(!wrote(&Ok(out.clone())), "{out}");
+    assert!(
+        fields(&out).iter().any(|f| f.contains("inputs")),
+        "Feldangabe inputs: {out}"
+    );
+    let out = t.save(&image, None, true).await;
+    assert_eq!(out["ok"], json!(true), "Prüfung ohne Speichern: {out}");
     assert_eq!(t.ai().await, before);
+
+    t.import(&image, None).await.expect("Import antwortet");
+    assert_eq!(t.profile_entry("image-alt").await, Some(value(&image)));
+    let out = t
+        .call(
+            "ai.questionsActivate",
+            json!({ "id": "image-alt", "active": true }),
+        )
+        .await;
+    assert_eq!(out["ok"], json!(true), "wählbar: {out}");
+    let mut second = value(&image);
+    second["id"] = json!("image-alt-two");
+    second["name"] = json!("Alt Text Matches Two");
+    let out = t.save(&second.to_string(), None, false).await;
+    assert_eq!(out["saved"], json!(true), "{out}");
 }
 
 // spec: AI-030 [M4]
