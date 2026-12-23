@@ -128,9 +128,10 @@ fn undecodable_images_are_never_sent() {
 }
 
 // spec: AI-026
-// Animiertes GIF → PNG des ersten Bildes, auch klein und auch für Gemini; ein einfaches GIF nimmt Gemini nicht.
+// Animiertes GIF → PNG des ersten Bildes, auch klein; ein statisches GIF geht nur bei Anbietern ohne GIF (Gemini) als PNG
+// hinaus, sonst unverändert (Nachtrag 23.12.2026). Nicht dekodierbar bleibt `Skipped (unsupported format)`.
 #[test]
-fn animated_gif_becomes_png_and_gemini_refuses_a_still_gif() {
+fn gifs_become_png_when_animated_or_not_accepted_by_the_provider() {
     for provider in ["openai", "gemini"] {
         let ready = prepare_for_provider(&gif(3, 100), provider, MAX).unwrap();
         assert_eq!(ready.media_type, "image/png");
@@ -138,14 +139,27 @@ fn animated_gif_becomes_png_and_gemini_refuses_a_still_gif() {
         let first = image::load_from_memory(&ready.bytes).unwrap().to_rgba8();
         assert_eq!(first.get_pixel(5, 5)[0], 0, "erstes Bild");
     }
+    let still = gif(1, 100);
+    let kept = prepare_for_provider(&still, "openai", MAX).unwrap();
+    assert_eq!((kept.media_type, &kept.bytes), ("image/gif", &still));
+    let sent = prepare_for_provider(&still, "gemini", MAX).unwrap();
     assert_eq!(
-        prepare_for_provider(&gif(1, 100), "gemini", MAX).unwrap_err(),
-        AiStatus::SkippedUnsupportedFormat
+        (sent.media_type, sent.dimensions),
+        ("image/png", (100, 100))
     );
-    // Der Status hängt nicht an der Bildgröße.
-    let large = encode(&gradient(2_100, 20), ImageFormat::Gif);
     assert_eq!(
-        prepare_for_provider(&large, "gemini", MAX).unwrap_err(),
+        image::load_from_memory(&sent.bytes).unwrap().to_rgba8(),
+        image::load_from_memory(&still).unwrap().to_rgba8(),
+        "gleiche Pixel"
+    );
+    let large = encode(&gradient(2_100, 40), ImageFormat::Gif);
+    let sent = prepare_for_provider(&large, "gemini", MAX).unwrap();
+    assert_eq!(
+        (sent.media_type, sent.dimensions),
+        ("image/png", (2_048, 39))
+    );
+    assert_eq!(
+        prepare_for_provider(&still[..still.len() / 2], "gemini", MAX).unwrap_err(),
         AiStatus::SkippedUnsupportedFormat
     );
     assert!(provider_accepts("anthropic", "image/gif"));

@@ -170,18 +170,15 @@ pub fn prepare_for_provider(
     let shrunk =
         (target != size).then(|| image.resize_exact(target.0, target.1, FilterType::Triangle));
     let current = shrunk.as_ref().unwrap_or(&image);
-    let mut ready = if animated {
+    // Animierte Bilder (nur das erste Bild) und Formate, die der Anbieter nicht annimmt (Gemini: GIF), gehen als PNG hinaus
+    // (AI-026, Nachtrag 23.12.2026).
+    let mut ready = if animated || !provider_accepts(provider, media_type) {
         ReadyImage {
             media_type: "image/png",
             bytes: png(current).ok_or_else(unsupported)?,
             dimensions: target,
         }
     } else {
-        // Ein Format, das der Anbieter nicht annimmt, geht nicht hinaus – auch nicht nach einer Verkleinerung, die es
-        // zufällig in PNG wandeln würde (sonst hinge der Status von der Bildgröße ab).
-        if !provider_accepts(provider, media_type) {
-            return Err(AiStatus::SkippedUnsupportedFormat);
-        }
         match &shrunk {
             None => ReadyImage {
                 media_type,
