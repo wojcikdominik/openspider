@@ -291,6 +291,9 @@ enum Item {
     Bundle(Vec<SharedText>),
 }
 
+/// Zu Sendendes je Anbieter, mit der Position des Prompts.
+type Queues = BTreeMap<String, VecDeque<(usize, Item)>>;
+
 /// Reservierung eines Requests; beim Verwerfen freigegeben.
 struct Hold<'a> {
     ledger: &'a dyn BudgetLedger,
@@ -341,7 +344,7 @@ pub(crate) struct Session<'a> {
     embedders: Embedders<'a>,
     halts: RefCell<Halts>,
     /// Je Embedding-Prompt die vorhandenen Vektoren nach Text-Hash; beim ersten Zugriff gelesen.
-    vectors: RefCell<BTreeMap<usize, BTreeMap<String, (i64, u32)>>>,
+    vectors: RefCell<BTreeMap<usize, store::TextIndex>>,
 }
 
 impl<'a> Session<'a> {
@@ -1100,11 +1103,7 @@ impl<'a> Session<'a> {
     }
 
     /// Verteilt einen Seitenblock auf die Warteschlangen der Anbieter; Einträge ohne Request sind danach geschrieben.
-    fn queue(
-        &self,
-        run: &Run<'_>,
-        block: &[(i64, Vec<usize>)],
-    ) -> Result<BTreeMap<String, VecDeque<(usize, Item)>>, StoreError> {
+    fn queue(&self, run: &Run<'_>, block: &[(i64, Vec<usize>)]) -> Result<Queues, StoreError> {
         let mut decided: BTreeMap<(usize, String), Vec<i64>> = BTreeMap::new();
         let standing: Vec<Option<AiStatus>> =
             self.prompts.iter().map(|p| self.standing(p)).collect();
@@ -1124,7 +1123,7 @@ impl<'a> Session<'a> {
                 open.push((*id, send));
             }
         }
-        let mut queues: BTreeMap<String, VecDeque<(usize, Item)>> = BTreeMap::new();
+        let mut queues: Queues = BTreeMap::new();
         let mut texts: BTreeMap<usize, Vec<SharedText>> = BTreeMap::new();
         let inputs = if open.is_empty() {
             Vec::new()

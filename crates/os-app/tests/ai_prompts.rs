@@ -222,6 +222,8 @@ async fn prompts_run_during_the_crawl() {
         .unwrap();
     }
     let mut deps = os_engine::testing::test_deps();
+    deps.clock = std::sync::Arc::new(os_model::SystemClock);
+    deps.owner_kind = "app";
     deps.ai_queue = os_app::commands::ai_run::app_queue(&app);
     let fx = os_engine::testing::crawl_fixture_with("integ-ai/site", "/", cfg(), deps).await;
     let sent = |path: &str| mock.log().iter().filter(|r| r.path == path).count();

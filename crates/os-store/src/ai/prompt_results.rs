@@ -106,13 +106,15 @@ fn savepoint<T>(
     result
 }
 
+/// Vektor einer Seite: Kennung, Hash des gesendeten Texts, Werte.
+pub type PageVector = (i64, String, Vec<f32>);
+
 /// Was eine verarbeitete Antwort schreibt.
 #[derive(Debug, Clone, Default)]
 pub struct PromptCommit {
     pub requests: Vec<(RequestRecord, RequestDetails)>,
     pub cache: Vec<CacheRow>,
-    /// Herkunft und je URL (Kennung, Text-Hash, Vektor).
-    pub vectors: Option<(EmbeddingSource, Vec<(i64, String, Vec<f32>)>)>,
+    pub vectors: Option<(EmbeddingSource, Vec<PageVector>)>,
     /// Zeilen ohne `request_id` erhalten die letzte neue Protokollzeile, wenn es eine gibt.
     pub results: Vec<PromptResult>,
 }
@@ -262,7 +264,10 @@ pub fn in_scope(conn: &Connection, url_id: i64) -> Result<Option<bool>, StoreErr
     Ok(rows.next().transpose()?)
 }
 
-/// Vorhandene Vektoren eines Prompt-Stands auf einem Modell: Text-Hash → (URL, Dimension). Gleicher Text braucht keine neue
+/// Text-Hash → (URL, Dimension).
+pub type TextIndex = BTreeMap<String, (i64, u32)>;
+
+/// Vorhandene Vektoren eines Prompt-Stands auf einem Modell. Gleicher Text braucht keine neue
 /// Anfrage (08 AI-008).
 pub fn vectors_by_text(
     conn: &Connection,
@@ -270,7 +275,7 @@ pub fn vectors_by_text(
     prompt_version: &str,
     provider: &str,
     model: &str,
-) -> Result<BTreeMap<String, (i64, u32)>, StoreError> {
+) -> Result<TextIndex, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT input_hash, url_id, dimensions FROM ai_embeddings \
          WHERE prompt_id = ?1 AND prompt_version = ?2 AND provider = ?3 AND model = ?4",
