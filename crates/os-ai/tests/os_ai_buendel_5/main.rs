@@ -83,6 +83,9 @@ pub mod pending_m4_k01;
 #[path = "../pending_m4_k06.rs"]
 pub mod pending_m4_k06;
 
+#[path = "../prompts_run.rs"]
+pub mod prompts_run;
+
 #[path = "../provider_matrix.rs"]
 pub mod provider_matrix;
 

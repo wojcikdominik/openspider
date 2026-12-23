@@ -74,6 +74,9 @@ pub mod prepared_entries;
 #[path = "../serp_edits.rs"]
 pub mod serp_edits;
 
+#[path = "../size_without_headers.rs"]
+pub mod size_without_headers;
+
 #[path = "../tab_content.rs"]
 pub mod tab_content;
 

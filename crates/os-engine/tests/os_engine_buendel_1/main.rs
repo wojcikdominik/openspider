@@ -11,6 +11,12 @@ pub mod acceptance_d01b_first_title;
 #[path = "../acceptance_k11_engine.rs"]
 pub mod acceptance_k11_engine;
 
+#[path = "../acceptance_s4b_echte_seiten.rs"]
+pub mod acceptance_s4b_echte_seiten;
+
+#[path = "../acceptance_s5b_ressourcen.rs"]
+pub mod acceptance_s5b_ressourcen;
+
 #[path = "../ai_input_render.rs"]
 pub mod ai_input_render;
 
@@ -85,6 +91,9 @@ pub mod pending_w1_d02;
 
 #[path = "../perf_backpressure.rs"]
 pub mod perf_backpressure;
+
+#[path = "../prompt_input.rs"]
+pub mod prompt_input;
 
 #[path = "../recompute_d06_directives.rs"]
 pub mod recompute_d06_directives;

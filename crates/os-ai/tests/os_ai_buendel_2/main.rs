@@ -44,6 +44,9 @@ pub mod acceptance_k10_defaults;
 #[path = "../acceptance_k10_log.rs"]
 pub mod acceptance_k10_log;
 
+#[path = "../acceptance_p01_embed_probe.rs"]
+pub mod acceptance_p01_embed_probe;
+
 #[path = "../adapter_openai_decisions.rs"]
 pub mod adapter_openai_decisions;
 

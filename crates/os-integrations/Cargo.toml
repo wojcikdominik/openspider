@@ -1,6 +1,8 @@
 # Testdateien, die in einem Sammelprogramm (tests/*_buendel_*/main.rs) laufen statt als eigenes Programm; geschrieben
 # von scripts/ci/testbuendel.py --write. Neue Testdateien brauchen hier keinen Eintrag und laufen von selbst.
 test = [
+  { name = "acceptance_ev03_answers", test = false },
+  { name = "acceptance_ev03_flow", test = false },
   { name = "api_framework", test = false },
   { name = "drive_support", test = false },
   { name = "drive_transport", test = false },

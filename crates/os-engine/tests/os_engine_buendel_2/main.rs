@@ -14,6 +14,12 @@ pub mod acceptance_s1a_redirect_crawl;
 #[path = "../acceptance_s4a_pattern_cap.rs"]
 pub mod acceptance_s4a_pattern_cap;
 
+#[path = "../acceptance_s4b_fallen.rs"]
+pub mod acceptance_s4b_fallen;
+
+#[path = "../acceptance_s4b_pause.rs"]
+pub mod acceptance_s4b_pause;
+
 #[path = "../acceptance_s5a_recrawl.rs"]
 pub mod acceptance_s5a_recrawl;
 

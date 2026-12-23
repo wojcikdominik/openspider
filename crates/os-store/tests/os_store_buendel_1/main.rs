@@ -11,6 +11,9 @@ pub mod acceptance_d01_questions;
 #[path = "../acceptance_ev00_journal.rs"]
 pub mod acceptance_ev00_journal;
 
+#[path = "../acceptance_ev01_copy.rs"]
+pub mod acceptance_ev01_copy;
+
 #[path = "../acceptance_k11_claim.rs"]
 pub mod acceptance_k11_claim;
 

@@ -68,6 +68,9 @@ pub mod cache_keys;
 #[path = "../cache_reasoning.rs"]
 pub mod cache_reasoning;
 
+#[path = "../custom_answers.rs"]
+pub mod custom_answers;
+
 #[path = "../custom_endpoint.rs"]
 pub mod custom_endpoint;
 

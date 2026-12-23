@@ -86,6 +86,9 @@ pub mod policy_mock;
 #[path = "../policy_redaction.rs"]
 pub mod policy_redaction;
 
+#[path = "../prompts_queue.rs"]
+pub mod prompts_queue;
+
 #[path = "../run_owner_paths.rs"]
 pub mod run_owner_paths;
 

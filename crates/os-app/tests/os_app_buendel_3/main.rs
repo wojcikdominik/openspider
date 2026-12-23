@@ -8,6 +8,9 @@ mod buendel_waechter;
 #[path = "../acceptance_d06_commands.rs"]
 pub mod acceptance_d06_commands;
 
+#[path = "../acceptance_ev06_cloud_crawl.rs"]
+pub mod acceptance_ev06_cloud_crawl;
+
 #[path = "../acceptance_maintenance_teardown.rs"]
 pub mod acceptance_maintenance_teardown;
 
@@ -40,6 +43,9 @@ pub mod ai_log_support;
 
 #[path = "../ai_preview_export_multi.rs"]
 pub mod ai_preview_export_multi;
+
+#[path = "../ai_prompts.rs"]
+pub mod ai_prompts;
 
 #[path = "../ai_questions_d06.rs"]
 pub mod ai_questions_d06;
