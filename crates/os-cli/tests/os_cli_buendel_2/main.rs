@@ -20,6 +20,9 @@ pub mod acceptance_k4_19_mcp;
 #[path = "../acceptance_s2_read_views.rs"]
 pub mod acceptance_s2_read_views;
 
+#[path = "../acceptance_whatsnew_cli.rs"]
+pub mod acceptance_whatsnew_cli;
+
 #[path = "../active_owner_cli.rs"]
 pub mod active_owner_cli;
 

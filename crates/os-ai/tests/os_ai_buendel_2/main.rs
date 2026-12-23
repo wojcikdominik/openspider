@@ -95,6 +95,9 @@ pub mod pending_m4_k09;
 #[path = "../policy_storage.rs"]
 pub mod policy_storage;
 
+#[path = "../provider_echo.rs"]
+pub mod provider_echo;
+
 #[path = "../questions_library.rs"]
 pub mod questions_library;
 

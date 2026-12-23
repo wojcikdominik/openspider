@@ -23,6 +23,9 @@ pub mod acceptance_v01_e2e_fixture;
 #[path = "../acceptance_v01c.rs"]
 pub mod acceptance_v01c;
 
+#[path = "../acceptance_whatsnew_independent.rs"]
+pub mod acceptance_whatsnew_independent;
+
 #[path = "../ai_accounts_gemini.rs"]
 pub mod ai_accounts_gemini;
 

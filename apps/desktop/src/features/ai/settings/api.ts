@@ -147,6 +147,8 @@ export interface EstimateRow {
   reason: string;
   calibrated: boolean;
   requests: number | null;
+  /** Kennung eines eigenen Endpunkts, der auf diesem Rechner nicht eingerichtet ist (INTEG-161 (15)). */
+  missingEndpoint?: string;
 }
 
 export interface Totals {

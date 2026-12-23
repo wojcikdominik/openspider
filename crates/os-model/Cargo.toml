@@ -4,6 +4,7 @@ test = [
   { name = "acceptance_ev00_contract", test = false },
   { name = "acceptance_f01_ai_config", test = false },
   { name = "acceptance_k05_ledger", test = false },
+  { name = "acceptance_p02a_prompts", test = false },
   { name = "ai_suggestion_options", test = false },
   { name = "build_number", test = false },
   { name = "c151_connections", test = false },

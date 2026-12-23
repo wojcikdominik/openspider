@@ -23,7 +23,7 @@ use os_ai::catalog::{
     choose_reasoning, AnswerTokens, ModelRef, PriceKey, PriceTable, ProviderLimitsFile,
     TaskDefaults, TaskPlan,
 };
-use os_ai::cost::{Calibration, NoCache, PriceBasis, Rates};
+use os_ai::cost::{Calibration, NoCache, PriceBasis, Rates, RequestTaskEstimate};
 use os_ai::provider::{CapabilitySource, Model};
 use os_ai::tasks::suggest::{
     self as sg, estimate::SuggestEstimate, Checker, Element, ElementLimits, NoStyleRules,
@@ -658,6 +658,22 @@ fn plan(
                 "calibrated": e.estimate.calibrated,
             })
         });
+        if estimate.is_none() {
+            // Eigener Endpunkt, der hier nicht eingerichtet ist (INTEG-161 (15)).
+            let task = element.task().as_str();
+            let model = cfg.ai.tasks.get(task).and_then(|t| t.model.as_ref());
+            if let Some(m) = model.filter(|m| {
+                os_ai::custom::is_custom(&m.provider)
+                    && os_ai::custom::find(settings, &m.provider).is_none()
+            }) {
+                let row = RequestTaskEstimate::missing_key(
+                    task.to_string(),
+                    m.model.clone(),
+                    ids.len() as u64,
+                );
+                entries.push((row.estimate, row.reasoning, Some(row.requests)));
+            }
+        }
         elements.push(json!({
             "element": element.id(),
             "task": element.task().as_str(),
