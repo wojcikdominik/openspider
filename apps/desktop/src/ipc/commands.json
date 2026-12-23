@@ -1458,6 +1458,18 @@
     "longRunning": false
   },
   {
+    "name": "ai.promptsCheck",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.promptsRun",
+    "args": "AiRunArgs",
+    "ret": "JsonValue",
+    "longRunning": true
+  },
+  {
     "name": "evnxt.status",
     "args": "void",
     "ret": "EvnxtStatus",

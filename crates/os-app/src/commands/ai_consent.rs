@@ -480,7 +480,9 @@ async fn window_flows(
     let lists = super::ai_settings::lists_for(app)?;
     // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
     let (_, has) = super::ai_settings::app_key_states(app);
-    let flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
+    let mut flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
+    // Eigene Prompts nennen ihr Modell selbst und haben keine Modellwahl je Aufgabe.
+    flows.extend(super::ai_prompts::flows(&config, &settings));
     Ok((config, flows))
 }
 
