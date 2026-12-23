@@ -316,7 +316,13 @@ pub struct EmbeddingPairRule {
 /// K4-106 – keine Platzhalter). **Die eine Stelle** für „Aufgabe in 1.1 angeboten“: Modellwahl und Teilbudgets der App
 /// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
-pub const TASKS_OFFERED_1_1: [&str; 3] = ["decision", "suggest-title", "suggest-meta"];
+/// Seit 1.2 auch `decision-vision` (Bildfragen, 08 AI-030, Nachtrag 22.12.2026).
+pub const TASKS_OFFERED_1_1: [&str; 4] = [
+    "decision",
+    "decision-vision",
+    "suggest-title",
+    "suggest-meta",
+];
 
 /// Ist die Aufgabe (`decision`, `suggest-h1`, …) in Release 1.1 angeboten ([`TASKS_OFFERED_1_1`])?
 pub fn task_offered(task: &str) -> bool {

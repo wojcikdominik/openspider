@@ -26,6 +26,10 @@ ai-estimate-halted = Eine Antwort hat ihre Reservierung überschritten. Bezahlte
 ai-estimate-start = Starten
 ai-estimate-cancel = Abbrechen
 
+## Bilder (AI-012, AI-026)
+ai-estimate-images = Bilder werden neu geladen: { $images } von { $hosts } Hosts, etwa { $size } MB
+ai-estimate-images-rough = Bild-Tokens grob geschätzt
+
 ## Requests ohne bekannten Preis (AI-013, Nachtrag 22.12.2026)
 ai-cost-unknown-suffix = + unbekannt
 ai-cost-plus-unknown = { $amount } + unbekannt

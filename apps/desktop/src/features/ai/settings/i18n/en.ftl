@@ -118,3 +118,8 @@ ai-sugg-options-rule-format = Placeholders, line breaks and quotation marks
 ai-sugg-options-rule-language = Language matches the page language
 ai-sugg-options-rule-style = Style and brand rules
 ai-sugg-options-rule-fixed = The pixel width check cannot be switched off.
+
+## Images for AI runs (AI-026)
+ai-external-images-title = Images for AI runs
+ai-external-images-label = Include external images
+ai-external-images-hint = Image questions only briefly reload images of your own website. With this option on, images on other hosts are also loaded and sent to the AI provider if the crawl checked them with status 200.

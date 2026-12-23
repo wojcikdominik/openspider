@@ -17,13 +17,19 @@ use crate::decisions::library;
 use crate::decisions::routing::RoutingSetting;
 use crate::policy::InputField;
 
-/// Hinweis zu einer Bildfrage (`subject = image`) im Profil, deutsch (08 AI-030, Nachtrag 28.11.2026, N01 E17,
-/// Auslegung (b)): In 1.1 laufen Bildfragen nicht; sie werden nicht abgelehnt, sind aber in keinem KI-Lauf aktiv.
+/// Hinweis zu einer Bildfrage (`subject = image`), deutsch: Der Aufrufer des Laufs kann keine Bilder laden (kein
+/// `RunImages`); die Frage erhält in diesem Lauf keine Einträge. Text aus 08 AI-030, Nachtrag 28.11.2026.
 pub const IMAGE_QUESTIONS_UNSUPPORTED_DE: &str =
     "Bildfragen werden in dieser Version nicht unterstützt";
 /// Derselbe Hinweis, englisch.
 pub const IMAGE_QUESTIONS_UNSUPPORTED_EN: &str =
     "Image questions are not supported in this version";
+
+/// Hinweis zu Bildfragen während des Crawls, deutsch (08 AI-026, „Wann“): Erst danach sind alle Einbindungen bekannt.
+pub const IMAGE_AFTER_CRAWL_DE: &str =
+    "Bildfragen laufen erst nach dem Crawl (KI-Analyse starten).";
+/// Derselbe Hinweis, englisch.
+pub const IMAGE_AFTER_CRAWL_EN: &str = "Image questions run after the crawl (Start AI analysis).";
 
 /// Hinweis zu einem Profileintrag (`ai.questions`) mit der `id` einer Systemfrage, deutsch (08 AI-031, Nachtrag
 /// 29.11.2026, K4-63): Der Eintrag wird nicht verwendet, es gilt die mitgelieferte Systemfrage. Wortlaut: Auslegung
@@ -39,7 +45,7 @@ pub const PROFILE_ENTRY_SHADOWED_EN: &str =
 pub struct ActiveQuestions {
     /// Aktive Fragen in Reihenfolge von `ai.active_questions`.
     pub questions: Vec<ActiveQuestion>,
-    /// Nicht auflösbare bzw. ungültige Fragen und Bildfragen (`<id>: <Meldung>`).
+    /// Nicht auflösbare bzw. ungültige Fragen (`<id>: <Meldung>`).
     pub errors: Vec<String>,
     /// Kennungen aktiver Systemfragen, deren Profileintrag in `ai.questions` nicht verwendet wird (08 AI-031, Nachtrag
     /// 29.11.2026, K4-63); die Frage selbst läuft (als Systemfrage, in [`ActiveQuestions::questions`]).
@@ -54,10 +60,8 @@ pub struct ActiveQuestions {
 /// Systemfrage: Ein Profileintrag mit der `id` einer aktiven Systemfrage wird nicht verwendet; seine Kennung steht in
 /// [`ActiveQuestions::shadowed`], der Lauf meldet ihn in `notices` (08 AI-020, Nachtrag 28.11.2026 (d)).
 ///
-/// Bildfragen (`subject = image`) sind in 1.1 in keinem Lauf aktiv (08 AI-030, Nachtrag 28.11.2026, N01 E17, (b)):
-/// Sie stehen mit dem Hinweis [`IMAGE_QUESTIONS_UNSUPPORTED_DE`] in [`ActiveQuestions::errors`] (`<id>: <Hinweis>`);
-/// der Start eines Laufs meldet sie damit. Das ist die einzige Stelle dieser Abweisung im Laufrahmen (in 1.2 mit
-/// AI-056 zu entfernen).
+/// Bildfragen (`subject = image`) sind seit 1.2 aktiv wie Seitenfragen (08 AI-030, Nachtrag 22.12.2026). Während des
+/// Crawls und in einem Lauf ohne Bilder ([`super::images`]) hält der Laufrahmen sie zurück und meldet sie.
 pub fn resolve_active_questions(cfg: &CrawlConfig, only: &[String]) -> ActiveQuestions {
     let mut out = ActiveQuestions::default();
     if !cfg.ai.enabled {
@@ -95,10 +99,6 @@ pub fn resolve_active_questions(cfg: &CrawlConfig, only: &[String]) -> ActiveQue
             }
         };
         match parsed {
-            Ok(def) if def.subject == Subject::Image => {
-                out.errors
-                    .push(format!("{id}: {IMAGE_QUESTIONS_UNSUPPORTED_DE}"));
-            }
             Ok(def) => out.questions.push(ActiveQuestion {
                 def,
                 routing: RoutingSetting::Automatic,
@@ -137,7 +137,7 @@ fn truncate(text: &str, max: usize) -> String {
     }
 }
 
-/// Eintrag eines Decision-Laufs für eine Seiten-URL (Bildfragen: siehe Bericht, nicht in D05).
+/// Eintrag eines Decision-Laufs für eine Seiten-URL (Bilder: [`super::images`]).
 pub fn run_item(page: &PageAiFields) -> RunItem {
     // Bildkontext einer Seitenfrage gibt es nicht (AI-030: `image_context` nur für Bildfragen); die Kontexte stehen in
     // den gespeicherten Eingaben für spätere Bildfragen bereit.

@@ -22,11 +22,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::future::BoxFuture;
-use os_ai::decisions::format::{self, FieldError, QuestionDef, Subject, Version};
-use os_ai::decisions::library::{
-    self, Import, ImportChoice, Library, LibraryError, Origin, IMAGE_UNSUPPORTED_DE,
-    IMAGE_UNSUPPORTED_EN, IMAGE_UNSUPPORTED_FIELD,
-};
+use os_ai::decisions::format::{self, FieldError, QuestionDef, Version};
+use os_ai::decisions::library::{self, Import, ImportChoice, Library, LibraryError, Origin};
 use os_ai::run::job::RunNotice;
 use os_model::CrawlConfig;
 use serde::Deserialize;
@@ -136,7 +133,6 @@ enum Entry {
     /// In der Benutzerbibliothek (gültig).
     Ok,
     Invalid(Vec<QuestionFieldError>),
-    Image(Box<QuestionDef>),
     /// `id` einer Systemfrage; Definition, falls lesbar.
     Shadowed(Option<Box<QuestionDef>>),
 }
@@ -178,7 +174,6 @@ impl Lib {
             } else {
                 match format::parse_value(value) {
                     Err(errors) => Entry::Invalid(parse_errors(&value.to_string(), &errors)),
-                    Ok(def) if def.subject == Subject::Image => Entry::Image(Box::new(def)),
                     Ok(def) => match library.save_user(def) {
                         Ok(_) => Entry::Ok,
                         Err(e) => Entry::Invalid(lib_errors(&e)),
@@ -215,7 +210,6 @@ impl Lib {
             .iter()
             .find(|r| r.id == id)
             .and_then(|r| match &r.entry {
-                Entry::Image(d) => Some((**d).clone()),
                 Entry::Shadowed(Some(d)) => Some((**d).clone()),
                 _ => None,
             })
@@ -231,12 +225,11 @@ impl Lib {
 }
 
 fn field_error(e: &FieldError) -> QuestionFieldError {
-    let image = e.field == IMAGE_UNSUPPORTED_FIELD && e.message == IMAGE_UNSUPPORTED_EN;
     QuestionFieldError {
         field: e.field.clone(),
         message: e.message.clone(),
-        message_de: image.then(|| IMAGE_UNSUPPORTED_DE.to_string()),
-        code: image.then_some("image"),
+        message_de: None,
+        code: None,
     }
 }
 
@@ -393,17 +386,6 @@ fn shadowed_notice() -> QuestionNotice {
     }
 }
 
-fn image_notice() -> QuestionNotice {
-    let n = RunNotice::ImageUnsupported {
-        question: String::new(),
-    };
-    QuestionNotice {
-        kind: "image-unsupported",
-        de: n.message_de(),
-        en: n.message_en(),
-    }
-}
-
 fn row(def: &QuestionDef, origin: Origin, active: &[String]) -> QuestionRow {
     QuestionRow {
         id: def.id.clone(),
@@ -484,16 +466,6 @@ async fn view(app: &App, ctx: &CallCtx) -> Result<QuestionsView, CmdError> {
                 errors: errors.clone(),
                 ..raw_row(r, &p.active)
             },
-            Entry::Image(def) => {
-                let mut row = row(def, Origin::User, &p.active);
-                row.state = RowState::Image;
-                row.notices.push(image_notice());
-                row.errors = vec![field_error(&FieldError::new(
-                    IMAGE_UNSUPPORTED_FIELD,
-                    IMAGE_UNSUPPORTED_EN,
-                ))];
-                row
-            }
             Entry::Shadowed(def) => {
                 let mut row = match def {
                     Some(d) => row(d, Origin::User, &p.active),
@@ -670,7 +642,7 @@ fn not_found(id: &str) -> CmdError {
 /// `ai.questionsActivate`: ändert `ai.active_questions` (08 AI-031, Nachtrag 29.11.2026: eine Systemfrage nur mit ihrer
 /// `id`, keine Definition nach `ai.questions`). Aktivieren setzt im selben `config.set` `ai.enabled = true`, falls es aus
 /// ist; Deaktivieren – auch der letzten Frage – lässt `ai.enabled` unverändert (08 AI-031, Nachtrag 30.11.2026, K4-98).
-/// Bildfragen sind in 1.1 nicht wählbar (AI-030, Nachtrag 28.11.2026); ungültige Einträge ebenso.
+/// Bildfragen sind seit 1.2 wählbar (AI-030, Nachtrag 22.12.2026); ungültige Einträge nicht.
 async fn activate(app: &App, ctx: &CallCtx, args: ActivateArgs) -> Result<Value, CmdError> {
     let mut p = Profile::load(app, ctx).await?;
     let lib = Lib::build(&p.questions)?;
@@ -678,10 +650,6 @@ async fn activate(app: &App, ctx: &CallCtx, args: ActivateArgs) -> Result<Value,
     if args.active {
         if lib.library.get(&args.id).is_none() {
             let errors = match lib.raw.iter().find(|r| r.id == args.id).map(|r| &r.entry) {
-                Some(Entry::Image(_)) => vec![field_error(&FieldError::new(
-                    IMAGE_UNSUPPORTED_FIELD,
-                    IMAGE_UNSUPPORTED_EN,
-                ))],
                 Some(Entry::Invalid(errors)) => errors.clone(),
                 _ => return Err(not_found(&args.id)),
             };

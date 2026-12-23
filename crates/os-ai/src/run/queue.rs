@@ -229,6 +229,18 @@ impl AiQueue for DecisionQueue {
         for notice in &active.notices {
             super::note(format!("KI-Prompt {}", notice.message_de()));
         }
+        // AI-026, „Wann“: Bilder werden nie während des laufenden Crawls geladen.
+        questions.retain(|q| {
+            let image = q.def.subject == crate::decisions::format::Subject::Image;
+            if image {
+                super::note(format!(
+                    "KI-Frage {} läuft erst nach dem Crawl: {}",
+                    q.def.id,
+                    items::IMAGE_AFTER_CRAWL_DE
+                ));
+            }
+            !image
+        });
         let auto = cfg.ai.auto_run.get() && !(questions.is_empty() && active.prompts.is_empty());
         let store = cfg.ai.store_inputs.get();
         if !auto && !store {
@@ -746,6 +758,7 @@ impl Worker {
             owner,
             // Kontingentsperre je KI-Lauf, über alle Seitenblöcke dieser Sitzung (AI-020, Nachtrag 26.11.2026).
             true,
+            None,
         );
         tokio::pin!(fut);
         let result = loop {

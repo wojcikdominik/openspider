@@ -35,6 +35,8 @@ const IDS: [&str; 5] = [
     "title-matches-content",
     "meta-description-matches-content",
 ];
+/// Bildfrage AI-056 (ab 1.2).
+const ALT_TEXT: &str = "alt-text-describes-image";
 /// Die drei URLs der Fixture-Site außerhalb von S (noindex 200, 404, 301).
 const OUTSIDE_S: [&str; 3] = ["noindex", "error", "redirect"];
 
@@ -293,15 +295,21 @@ fn page_text(max: u32) -> (InputField, Option<u32>) {
 // Schema und Regeln (AI-030), Version 1.0.0 (`page-type` 1.1.0, AI-050 Nachtrag 09.12.2026), Seitenfragen (keine
 // Bildfrage in 1.1, AI-030 Nachtrag 28.11.2026), keine Vorlage; `scope` nur bei AI-053 (Abweichung vom Standard),
 // `thresholds` bei keiner (K4-45).
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Dazu die Bildfrage AI-056 (`alt-text-describes-image`), ebenfalls Version 1.0.0, ohne `scope` und `thresholds`.
 #[test]
-fn library_holds_the_five_questions_of_release_1_1() {
+fn library_holds_the_five_page_questions_and_the_alt_text_question() {
     let dir = repo_root().join(LIBRARY);
     let mut files: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     files.sort();
-    let mut expected: Vec<String> = IDS.iter().map(|id| format!("{id}{FILE_SUFFIX}")).collect();
+    let mut expected: Vec<String> = IDS
+        .iter()
+        .chain([&ALT_TEXT])
+        .map(|id| format!("{id}{FILE_SUFFIX}"))
+        .collect();
     expected.sort();
     assert_eq!(files, expected);
     let questions = library();
@@ -314,7 +322,12 @@ fn library_holds_the_five_questions_of_release_1_1() {
             "1.0.0"
         };
         assert_eq!(q.version.to_string(), version, "{}", q.id);
-        assert_eq!(q.subject, Subject::Page, "{}", q.id);
+        let subject = if q.id == ALT_TEXT {
+            Subject::Image
+        } else {
+            Subject::Page
+        };
+        assert_eq!(q.subject, subject, "{}", q.id);
         assert!(!q.is_template(), "{}", q.id);
         assert!(q.thresholds.is_none(), "{}: thresholds", q.id);
         let expected_scope = if q.id == "soft-404" {

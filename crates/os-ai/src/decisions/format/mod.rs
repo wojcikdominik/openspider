@@ -748,7 +748,12 @@ fn core_errors(def: &QuestionDef) -> Vec<FieldError> {
                     input.field.id()
                 ),
             ),
-            Subject::Page if matches!(input.field, InputField::Alt | InputField::ImageContext) => {
+            Subject::Page
+                if matches!(
+                    input.field,
+                    InputField::Alt | InputField::ImageContext | InputField::ExternalImage
+                ) =>
+            {
                 err(
                     &format!("/inputs/{i}"),
                     format!("{} belongs to image questions", input.field.id()),

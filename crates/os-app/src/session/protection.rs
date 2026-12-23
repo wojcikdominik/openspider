@@ -143,3 +143,59 @@ pub async fn ui_fetcher(
     .map_err(|e| crate::runtime::error::internal("protected fetcher", e.to_string()))?
     .map_err(|e| CmdError::new(ErrorCode::InvalidInput, "err-fetch-config").with_detail(e))
 }
+
+/// Bildlader eines KI-Laufs (08 AI-026): Abrufkonfiguration aus der gespeicherten Konfiguration des Crawls und den
+/// Netzwerkeinstellungen der App (Proxy). Ein mit `block` begonnener Crawl lädt geschützt und ohne Positivliste, auch
+/// wenn er eine hatte (OUT-275, Klärung 7): Ein Bild auf einem nur dort freigegebenen Host ist dann `private_target`.
+///
+/// # Errors
+/// `err-fetch-config` mit der Ursache.
+pub fn image_loader(
+    app: &App,
+    path: &std::path::Path,
+    config: &CrawlConfig,
+) -> Result<Arc<dyn os_model::ai::hook::ImageLoader>, CmdError> {
+    use os_engine::ai_images::{CrawlImageLoader, ImageFetchPlan};
+    use os_fetch::{guard, Fetch, FetchConfig, HttpFetcher};
+    let failed =
+        |e: String| CmdError::new(ErrorCode::InvalidInput, "err-fetch-config").with_detail(e);
+    let clock = app.config().clock.clone();
+    let secrets = super::control::deps(app).secrets;
+    let plan =
+        ImageFetchPlan::new(config, &*secrets, clock.clone()).map_err(|e| failed(e.to_string()))?;
+    let network = app.settings_snapshot().network;
+    let password = app
+        .config()
+        .secrets
+        .try_get(os_fetch::net::PROXY_PASSWORD)
+        .map_err(|e| failed(e.to_string()))?;
+    let protected = os_engine::ai_images::needs_protection(path)
+        .map_err(|e| crate::runtime::error::store_error(&e))?;
+    let test = app
+        .ext::<TestNetworkSlot>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let build = |cfg: &FetchConfig| -> Result<Arc<dyn Fetch>, String> {
+        let mut cfg = cfg.clone().with_network(&network);
+        cfg.proxy_password = password.clone();
+        let inner = HttpFetcher::new(cfg)
+            .map_err(|e| e.to_string())?
+            .refusing_declared_oversize();
+        if !protected {
+            return Ok(Arc::new(inner));
+        }
+        let rule = guard::GuardRule::new(PrivateTargets::Block);
+        let guarded = match test.clone() {
+            Some(test) => guard::ProtectedFetcher::with_test_network(inner, rule, test),
+            None => guard::ProtectedFetcher::from_fetcher(inner, rule),
+        };
+        Ok(Arc::new(guarded.map_err(|e| e.to_string())?))
+    };
+    let internal = build(&plan.internal).map_err(failed)?;
+    let external = build(&plan.external).map_err(failed)?;
+    CrawlImageLoader::new(path, config, plan, internal, external, clock)
+        .map(|l| Arc::new(l) as Arc<dyn os_model::ai::hook::ImageLoader>)
+        .map_err(|e| failed(e.to_string()))
+}

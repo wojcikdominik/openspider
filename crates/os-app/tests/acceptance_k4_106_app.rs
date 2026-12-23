@@ -478,8 +478,8 @@ async fn hidden_names_are_rejected_like_unknown_names_and_write_no_file() {
 // spec: AI-013 [M4]
 // acceptance: independent
 // Modellwahl/Teilbudgets: Die Zeilen der Modellwahl kennzeichnen das Angebot (`offered`); angeboten sind die Aufgaben mit
-// Funktion in 1.1 – sicher `decision` (AI-039), `suggest-title` (AI-071), `suggest-meta` (AI-072); nicht angeboten
-// `decision-vision` (Bildfragen laufen in 1.1 nicht, AI-030 Nachtrag 28.11.2026). Ein Profil mit Werten für ausgeblendete
+// Funktion in 1.1 – sicher `decision` (AI-039), `suggest-title` (AI-071), `suggest-meta` (AI-072), seit 1.2
+// `decision-vision` (AI-056); nicht angeboten `suggest-alt` und `suggest-h1`. Ein Profil mit Werten für ausgeblendete
 // Aufgaben (Modell, Parameter, Teilbudgets, Regel (6)) wird gespeichert, gelesen, geprüft, mit einer Änderung an einer
 // angebotenen Aufgabe wieder gespeichert, exportiert, importiert und gelesen – die Werte bleiben unverändert.
 #[tokio::test]
@@ -503,14 +503,23 @@ async fn task_rows_mark_the_offer_and_profiles_keep_values_of_hidden_tasks() {
             )
         })
         .collect();
-    for t in ["decision", "suggest-title", "suggest-meta"] {
+    // `decision-vision` seit 1.2 angeboten (Bildfragen, AI-030 Nachtrag 22.12.2026; umgeschrieben mit Ja des Nutzers vom
+    // 22.12.2026, K2-63); Aufgaben ohne Funktion bleiben ausgeblendet.
+    for t in [
+        "decision",
+        "decision-vision",
+        "suggest-title",
+        "suggest-meta",
+    ] {
         assert_eq!(offered.get(t), Some(&true), "{t} angeboten: {offered:?}");
     }
-    assert_eq!(
-        offered.get("decision-vision"),
-        Some(&false),
-        "decision-vision (Bildfragen 1.2)"
-    );
+    for t in ["suggest-alt", "suggest-h1"] {
+        assert_eq!(
+            offered.get(t),
+            Some(&false),
+            "{t} ausgeblendet: {offered:?}"
+        );
+    }
 
     // Profil mit Werten für ausgeblendete Aufgaben.
     let dto = call(&h.app, "config.get", Value::Null).await;

@@ -25,9 +25,10 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::task::Poll;
 
+use os_model::ai::hook::{ImageLoadError, ImageLoader, IMAGE_MAX_BYTES};
 use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLedger, BudgetScope, MicroUsd, ReservationId, AREA_AI};
 use os_model::Timestamp;
@@ -40,6 +41,7 @@ use tokio::sync::watch;
 
 use super::fallback::{self, FallbackResult};
 use super::format::{self, ParamValues, QuestionDef};
+use super::input::images::{prepare_for_provider, ReadyImage};
 use super::input::{self, ImageResizer, SubjectData};
 use super::library;
 use super::routing::{self, Route, RoutingContext, RoutingSetting};
@@ -58,20 +60,25 @@ use crate::adapters::openrouter::{OpenRouterAdapter, OpenRouterModel};
 use crate::cache::{
     input_hash, CacheKey, CacheKeyInput, CacheOptions, ExecutionPath, Lookup, ResultCache,
 };
-use crate::catalog::{AnswerTokens, Endpoint, ProviderLimitsFile, TaskType};
+use crate::catalog::pricing::{DEFAULT_IMAGE_TOKENS, UNKNOWN_IMAGE_DIMENSIONS};
+use crate::catalog::{AnswerTokens, Endpoint, ImageTokens, ProviderLimitsFile, TaskType};
 use crate::cost::{
-    self, cache_hit_record, confirmation_required, detailed_request_record, estimate_requests,
-    Calibration, EstimatePath, EstimateTotals, LogContext, OutcomeDetails, PlannedEntry,
-    PlannedRequest, PriceBasis, PriceSource, Rates, RequestEstimateInput, RequestTaskEstimate,
+    self, cache_hit_record, confirmation_required, detailed_request_record,
+    estimate_requests_sized, Calibration, EstimatePath, EstimateTotals, LogContext, OutcomeDetails,
+    PlannedEntry, PlannedRequest, PriceBasis, PriceSource, Rates, RequestEstimateInput,
+    RequestTaskEstimate,
 };
 use crate::limits::{BreakerEffect, FinalError, Limiter, RequestSpec};
-use crate::policy::{self, ConsentGate, PreparedInput, Redactor};
+use crate::policy::{self, ConsentGate, FieldValue, InputField, PreparedInput, Redactor};
 use crate::preview::PreviewSwitch;
 use crate::provider::{
     AiProvider, Capabilities, Input, Model, Outcome, ProviderError, ProviderFuture, Request,
     Response,
 };
 use crate::schema::{run_with_repair_redacted, RepairAttempts, ResponseSchema, StructuredOutcome};
+
+/// Höchstzahl gleichzeitig gehaltener Bilder eines Laufs (AI-026).
+pub const MAX_LIVE_IMAGES: usize = 4;
 
 /// Höchstzahl Fragen je gebündeltem Request im Ersatzweg (wie die Decisions API bis zur GA; Auslegung, Bericht d01).
 pub const MAX_FALLBACK_BUNDLE: usize = 10;
@@ -143,6 +150,30 @@ impl<'a> Adapters<'a> {
 pub trait PriceLookup {
     /// Aufgelöste Sätze (Preistabelle, Nutzerüberschreibung); `None` = Preis unbekannt.
     fn rates(&self, provider: &str, model: &str, endpoint: &str) -> Option<Rates>;
+    /// Belegter Bild-Token-Schätzwert des Modells (AI-010); `None` = nicht belegt.
+    fn image_tokens(&self, _provider: &str, _model: &str, _endpoint: &str) -> Option<ImageTokens> {
+        None
+    }
+}
+
+/// Was der Crawl über ein Bild weiß (AI-012, AI-026): Ausschlüsse und Maße, ohne das Bild zu laden.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KnownImage {
+    pub internal: bool,
+    pub svg: bool,
+    pub size_bytes: Option<u64>,
+    pub dimensions: Option<(u32, u32)>,
+}
+
+/// Bilder eines Laufs (AI-026): Bildfragen laden ihr Bild erst unmittelbar vor dem Request.
+#[derive(Clone, Default)]
+pub struct ImageRun {
+    /// Lader nach den Regeln des Crawls; `None` nur im Voranschlag (der lädt nichts).
+    pub loader: Option<Arc<dyn ImageLoader>>,
+    /// „Externe Bilder einbeziehen“.
+    pub include_external: bool,
+    /// Je `url_id` des Bildes.
+    pub known: Arc<HashMap<i64, KnownImage>>,
 }
 
 impl<F> PriceLookup for F
@@ -204,7 +235,12 @@ impl Selection {
             // K4-100 (08 AI-010, 01.12.2026): `Skipped (price unknown)` ist kein Endstatus; ein neuer Lauf nimmt den
             // Eintrag wieder auf – ohne Preis setzt die Route denselben Status wieder.
             (Some(status), Self::Open) => {
-                is_open_status(status) || status == "Skipped (price unknown)"
+                // AI-020, Nachtrag 22.12.2026: ebenso `Skipped (image unavailable)`.
+                is_open_status(status)
+                    || matches!(
+                        status,
+                        "Skipped (price unknown)" | "Skipped (image unavailable)"
+                    )
             }
             (Some(status), Self::Failed) => is_failed_status(status),
             (Some(status), Self::BudgetExceeded) => status == "Budget exceeded",
@@ -274,6 +310,8 @@ pub struct RunOptions {
     /// mit denselben Adapter-Instanzen (KI-Warteschlange während des Crawls, M4-D05; AI-020, Nachtrag 26.11.2026
     /// „Kontingentsperre … gilt je KI-Lauf“). Standard `false` (jeder `DecisionRun` ist ein eigener Lauf).
     pub keep_latches: bool,
+    /// Bilder dieses Laufs (AI-026); `None` = Bildfragen laufen nur mit Bytes in [`RunItem::data`].
+    pub images: Option<ImageRun>,
 }
 
 impl Default for RunOptions {
@@ -288,6 +326,7 @@ impl Default for RunOptions {
             confirmation: Confirmation::Granted,
             resizer: None,
             keep_latches: false,
+            images: None,
         }
     }
 }
@@ -397,6 +436,29 @@ pub enum RunEnd {
 pub struct RunEstimate {
     pub tasks: Vec<RequestTaskEstimate>,
     pub totals: EstimateTotals,
+    /// Bilder, die der Lauf neu laden würde (AI-012, Nachtrag 22.12.2026); `None` ohne Bildfrage.
+    pub images: Option<ImageReload>,
+}
+
+/// Zeile „Bilder werden neu geladen“ des Voranschlags. Der Voranschlag lädt selbst kein Bild.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ImageReload {
+    pub images: u64,
+    pub hosts: u64,
+    /// Summe der Größen laut Crawl.
+    pub bytes: u64,
+    /// Bild-Tokens mindestens eines Modells nicht belegt (vorsichtiger Wert, K4-112).
+    pub rough_tokens: bool,
+}
+
+/// Bildabrufe eines Laufs (AI-026, „Ausgabe“).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ImageStats {
+    pub loaded: u64,
+    pub bytes: u64,
+    pub unavailable: u64,
+    /// Bilder mit einem in diesem Lauf geschriebenen `Skipped (…)` außer `Skipped (image unavailable)`.
+    pub skipped: u64,
 }
 
 /// Bericht eines Laufs.
@@ -409,6 +471,8 @@ pub struct RunReport {
     pub estimate: Option<RunEstimate>,
     /// Fehler beim Schreiben einer Antwort (Eintrag bleibt `Pending`).
     pub commit_errors: Vec<String>,
+    /// Bildabrufe dieses Laufs (AI-026).
+    pub images: ImageStats,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -457,6 +521,39 @@ struct Bundle {
     question_route: usize,
     entries: Vec<(Entry, CacheKey)>,
     prepared: PreparedInput,
+    /// Bild, das erst vor dem Request geladen wird (AI-026).
+    image: Option<DeferredImage>,
+}
+
+/// Bild eines Bündels.
+#[derive(Debug, Clone)]
+struct DeferredImage {
+    url_id: i64,
+    url: String,
+    known: KnownImage,
+    /// Nach dem Laden. Solange ein Bündel lebt, zählt das Bild zu [`MAX_LIVE_IMAGES`].
+    live: Option<Arc<LiveImage>>,
+}
+
+/// Geladenes Bild, je Anbieter der Gruppe aufbereitet; verworfen mit dem letzten Request der Gruppe.
+#[derive(Debug)]
+struct LiveImage {
+    ready: HashMap<String, Result<ReadyImage, AiStatus>>,
+}
+
+/// Ergebnis eines Bildabrufs für alle Bündel derselben Bild-URL.
+struct LoadedGroup {
+    bundles: Vec<Bundle>,
+    result: Result<(Arc<LiveImage>, u64), ImageLoadError>,
+}
+
+type Loading<'f> = Pin<Box<dyn Future<Output = LoadedGroup> + 'f>>;
+
+/// Ausgeschöpftes Budget: Bildeinträge erhalten den Status, ohne dass ihr Bild geladen wird (AI-026).
+struct BudgetStop {
+    /// `None` = alle KI-Einträge, sonst nur die Aufgabe.
+    task: Option<String>,
+    status: AiStatus,
 }
 
 /// Zuordnung der Ergebnisse eines Requests.
@@ -494,7 +591,7 @@ struct Done {
 type InFlight<'f> = Pin<Box<dyn Future<Output = Done> + 'f>>;
 
 /// Wartet auf das nächste fertige Element (einfacher Ersatz für `FuturesUnordered`, ohne neue Abhängigkeit).
-async fn next_done(set: &mut Vec<InFlight<'_>>) -> Done {
+async fn next_done<T>(set: &mut Vec<Pin<Box<dyn Future<Output = T> + '_>>>) -> T {
     std::future::poll_fn(|cx| {
         for i in 0..set.len() {
             if let Poll::Ready(done) = set[i].as_mut().poll(cx) {
@@ -537,6 +634,8 @@ struct Plan {
     routes: Vec<Result<Route, AiStatus>>,
     /// Einträge ohne Anbieter je Frage (nur im Voranschlag gelesen).
     unrouted: RefCell<BTreeMap<usize, u64>>,
+    /// Bilder, die dieser Lauf mit `Skipped (…)` geschrieben hat ([`ImageStats::skipped`]).
+    skipped_images: RefCell<BTreeSet<i64>>,
 }
 
 impl<'a> DecisionRun<'a> {
@@ -672,6 +771,7 @@ impl<'a> DecisionRun<'a> {
                 .map(|q| routing::route(&q.def, &q.routing, &self.routing))
                 .collect(),
             unrouted: RefCell::default(),
+            skipped_images: RefCell::default(),
         }
     }
 
@@ -682,6 +782,7 @@ impl<'a> DecisionRun<'a> {
             requests_logged: 0,
             estimate: None,
             commit_errors: Vec::new(),
+            images: ImageStats::default(),
         };
         if let Err(errors) = format::validate_active(
             &self
@@ -726,11 +827,18 @@ impl<'a> DecisionRun<'a> {
             library::record_used(self.conn, &q.def)?;
         }
         let plan = self.plan();
-        let wave1 = self.build_wave(&plan, false, true)?;
+        let result = self.run_waves(&plan, report).await;
+        let skipped = plan.skipped_images.borrow().len();
+        report.images.skipped = u64::try_from(skipped).unwrap_or(u64::MAX);
+        result
+    }
+
+    async fn run_waves(&self, plan: &Plan, report: &mut RunReport) -> Result<(), StoreError> {
+        let wave1 = self.build_wave(plan, false, true)?;
         if let Some(required) = self.options.confirmation.required(self.ledger) {
             let mut all = wave1.clone();
-            all.extend(self.build_wave(&plan, true, true)?);
-            let estimate = self.estimate_bundles(&plan, &all);
+            all.extend(self.build_wave(plan, true, true)?);
+            let estimate = self.estimate_bundles(plan, &all);
             // AI-012, Nachtrag 26.11.2026: „Bestätigung verlangen ab“ gilt einschließlich (≥ Schwelle); die Regel
             // „über 50 % des Restbudgets“ bleibt echt größer (`cost::confirmation_required`, Kostenkern K05).
             // Ohne Preis immer (AI-013, Nachtrag 22.12.2026).
@@ -751,14 +859,14 @@ impl<'a> DecisionRun<'a> {
                 return Ok(());
             }
         }
-        let end = self.dispatch(&plan, wave1, report).await?;
+        let end = self.dispatch(plan, wave1, report).await?;
         if end != RunEnd::Completed {
             report.end = end;
             return Ok(());
         }
         // Zweite Welle: Fragen mit Eingabefeld `page_type` nach den Antworten der Seitentyp-Frage (AI-032).
-        let wave2 = self.build_wave(&plan, true, true)?;
-        report.end = self.dispatch(&plan, wave2, report).await?;
+        let wave2 = self.build_wave(plan, true, true)?;
+        report.end = self.dispatch(plan, wave2, report).await?;
         Ok(())
     }
 
@@ -791,6 +899,7 @@ impl<'a> DecisionRun<'a> {
         for (ii, item) in self.items.iter().enumerate() {
             last_item.insert((item.url_id, item.is_image), ii);
         }
+        let mut image_entries: HashSet<(usize, i64, String)> = HashSet::new();
         for (qi, q) in self.questions.iter().enumerate() {
             let uses_page_type = q
                 .def
@@ -803,11 +912,21 @@ impl<'a> DecisionRun<'a> {
             let scope = q.def.scope();
             let image_question = q.def.subject == format::Subject::Image;
             for (ii, item) in self.items.iter().enumerate() {
+                // AI-026: Einträge je Paar (Bild-URL, Alt-Text); das Bild wird erst vor dem Request geladen.
+                let deferred = self
+                    .options
+                    .images
+                    .as_ref()
+                    .filter(|_| image_question && item.data.image.is_none());
                 if item.is_image != image_question
-                    || last_item.get(&(item.url_id, item.is_image)) != Some(&ii)
+                    || (deferred.is_none()
+                        && last_item.get(&(item.url_id, item.is_image)) != Some(&ii))
                 {
                     continue;
                 }
+                let known = deferred
+                    .and_then(|r| r.known.get(&item.url_id).copied())
+                    .unwrap_or_default();
                 let (instance, params_hash, params_json) = if q.def.is_template() {
                     let Some(values) = item.params.get(&q.def.id) else {
                         continue;
@@ -821,9 +940,23 @@ impl<'a> DecisionRun<'a> {
                         ),
                         Err(_) => continue,
                     }
+                } else if deferred.is_some() && q.def.field_set().contains(InputField::Alt) {
+                    // 08 AI-030, Nachtrag 22.12.2026: Alt-Text in `params_json` (`null` = kein Attribut).
+                    let json = json!({"alt": item.data.alt});
+                    (
+                        q.def.clone(),
+                        crate::cache::params_hash(&json),
+                        crate::cache::canonical_json(&json),
+                    )
                 } else {
                     (q.def.clone(), String::new(), "{}".to_string())
                 };
+                // Ohne Feld `alt` ein Eintrag je Bild-URL: das erste Element (kleinste Seitenadresse).
+                if deferred.is_some()
+                    && !image_entries.insert((qi, item.url_id, params_hash.clone()))
+                {
+                    continue;
+                }
                 let entry = Entry {
                     item: ii,
                     instance,
@@ -835,7 +968,8 @@ impl<'a> DecisionRun<'a> {
                     && item
                         .status_code
                         .is_some_and(|c| scope.status_codes.contains(&c))
-                    && (!scope.indexable_only || item.indexable);
+                    && (!scope.indexable_only || item.indexable)
+                    && deferred.is_none_or(|r| known.internal || r.include_external);
                 let in_segment = scope
                     .segment
                     .as_ref()
@@ -870,9 +1004,29 @@ impl<'a> DecisionRun<'a> {
                 let selected = self
                     .options
                     .selection
-                    .selects(existing.as_ref().map(|r| r.status.as_str()));
+                    .selects(existing.as_ref().map(|r| r.status.as_str()))
+                    || deferred.is_some() && self.reopens(existing.as_ref(), &plan.routes[qi]);
                 if !selected {
                     continue;
+                }
+                // AI-026: schon aus dem Crawl bekannte Ausschlüsse vor Anbieter, Einwilligung und Abruf.
+                let mut later = None;
+                if deferred.is_some() {
+                    let excluded = match input::build_deferred_values(&entry.instance, &item.data) {
+                        Err(status) => Some(status),
+                        Ok(_) if known.svg => Some(AiStatus::SkippedUnsupportedFormat),
+                        Ok(_) if known.size_bytes.is_some_and(|n| n > IMAGE_MAX_BYTES) => {
+                            Some(AiStatus::SkippedImageTooLarge)
+                        }
+                        Ok(values) => {
+                            later = Some(values);
+                            None
+                        }
+                    };
+                    if let Some(status) = excluded {
+                        rows.push(self.status_row(&entry, &status));
+                        continue;
+                    }
                 }
                 let route = match &plan.routes[qi] {
                     Ok(route) => route,
@@ -893,23 +1047,41 @@ impl<'a> DecisionRun<'a> {
                     .settings
                     .get(&route.task)
                     .and_then(|s| s.max_input_chars);
-                let values = match input::build_values(
-                    &entry.instance,
-                    &item.data,
-                    page_type.as_deref(),
-                    max_input,
-                    self.options.resizer.as_deref(),
-                ) {
+                let built = match later {
+                    Some(values) => Ok(values),
+                    None => input::build_values(
+                        &entry.instance,
+                        &item.data,
+                        page_type.as_deref(),
+                        max_input,
+                        self.options.resizer.as_deref(),
+                    ),
+                };
+                let values = match built {
                     Ok(v) => v,
                     Err(status) => {
                         rows.push(self.status_row(&entry, &status));
                         continue;
                     }
                 };
-                let prepared =
+                let mut prepared =
                     PreparedInput::new(&values, &entry.instance.field_set(), self.redactor);
                 let hash = input_hash(&prepared.inputs());
-                let key = self.cache_key(&entry, route, &hash);
+                let image = deferred.map(|_| DeferredImage {
+                    url_id: item.url_id,
+                    url: item.data.url.clone(),
+                    known,
+                    live: None,
+                });
+                let key = match &image {
+                    // Der Byte-Hash steht erst nach dem Laden fest; bis dahin ein eindeutiger Platzhalter.
+                    Some(i) => self.cache_key(&entry, route, &format!("image:{}:{hash}", i.url_id)),
+                    None => self.cache_key(&entry, route, &hash),
+                };
+                if image.is_some() && !known.internal {
+                    // AI-018, Nachtrag 22.12.2026: fremde Bilder verlangen eine eigene Einwilligung.
+                    prepared.fields.insert(InputField::ExternalImage);
+                }
                 rows.push(self.status_row(&entry, &AiStatus::Pending));
                 let bundle_key = input::bundle_key(
                     &hash,
@@ -940,12 +1112,14 @@ impl<'a> DecisionRun<'a> {
                             question_route: qi,
                             entries: vec![(entry, key)],
                             prepared,
+                            image,
                         });
                     }
                 }
             }
         }
         if write {
+            self.note_skipped(plan, &rows);
             answers::upsert_all(self.conn, &rows)?;
         }
         Ok(bundles)
@@ -1033,13 +1207,32 @@ impl<'a> DecisionRun<'a> {
             .flat_map(|b| b.entries.iter())
             .filter(|(_, key)| matches!(cache.lookup(key), Ok(Lookup::Hit { .. })))
             .map(|(_, key)| key.as_str().to_string())
+            .chain(self.cached_image_entries(plan, bundles))
             .collect();
-        let mut groups: BTreeMap<(String, String, String), (Route, Vec<PlannedRequest>)> =
-            BTreeMap::new();
+        let mut reload = ImageReload::default();
+        let mut hosts: HashSet<&str> = HashSet::new();
+        let mut reloaded: HashSet<i64> = HashSet::new();
+        type Group = (Route, Vec<PlannedRequest>, Vec<Option<u64>>);
+        let mut groups: BTreeMap<(String, String, String), Group> = BTreeMap::new();
         for b in bundles {
             let route = self.route_of(plan, b);
             let input_chars = cost::tokens::char_count(&b.prepared.values.text_block());
-            let images = b.prepared.values.images().len() as u64;
+            let images = image_count(b);
+            let image_tokens = b.image.as_ref().map(|i| {
+                let (tokens, documented) = self.image_tokens(
+                    &route,
+                    i.known.dimensions.unwrap_or(UNKNOWN_IMAGE_DIMENSIONS),
+                );
+                if b.entries.iter().any(|(_, k)| !cached.contains(k.as_str())) {
+                    reload.rough_tokens |= !documented;
+                    if reloaded.insert(i.url_id) {
+                        reload.images += 1;
+                        reload.bytes = reload.bytes.saturating_add(i.known.size_bytes.unwrap_or(0));
+                        hosts.insert(host_of(&i.url));
+                    }
+                }
+                tokens
+            });
             let entries = b
                 .entries
                 .iter()
@@ -1052,23 +1245,23 @@ impl<'a> DecisionRun<'a> {
                     }
                 })
                 .collect();
-            groups
+            let group = groups
                 .entry((
                     route.task.as_str().to_string(),
                     route.provider().to_string(),
                     route.model_id().to_string(),
                 ))
-                .or_insert_with(|| (route.clone(), Vec::new()))
-                .1
-                .push(PlannedRequest {
-                    input_chars,
-                    images,
-                    entries,
-                });
+                .or_insert_with(|| (route.clone(), Vec::new(), Vec::new()));
+            group.1.push(PlannedRequest {
+                input_chars,
+                images,
+                entries,
+            });
+            group.2.push(image_tokens);
         }
         let limits = ProviderLimitsFile::bundled().ok();
         let mut tasks = Vec::new();
-        for ((task, _, model), (route, requests)) in groups {
+        for ((task, _, model), (route, requests, image_tokens)) in groups {
             let basis = self.basis(&route);
             let path = match route.path() {
                 ExecutionPath::DecisionsApi => EstimatePath::DecisionsApi {
@@ -1098,11 +1291,75 @@ impl<'a> DecisionRun<'a> {
                 output_calibration: self.output_calibration(&route),
                 batch_capable: false,
             };
-            tasks.push(estimate_requests(&input, &cached));
+            tasks.push(estimate_requests_sized(&input, &image_tokens, &cached));
         }
         let totals =
             EstimateTotals::of_tasks(&tasks.iter().map(|t| t.estimate.clone()).collect::<Vec<_>>());
-        RunEstimate { tasks, totals }
+        reload.hosts = hosts.len() as u64;
+        RunEstimate {
+            tasks,
+            totals,
+            images: bundles.iter().any(|b| b.image.is_some()).then_some(reload),
+        }
+    }
+
+    /// Bildeinträge, für die schon ein gültiges Ergebnis derselben Frageversion, desselben Modells und Alt-Texts vorliegt
+    /// (AI-012, Nachtrag 22.12.2026: der Byte-Hash ist vor dem Laden unbekannt).
+    fn cached_image_entries(&self, plan: &Plan, bundles: &[Bundle]) -> Vec<String> {
+        let mut out = Vec::new();
+        for b in bundles.iter().filter(|b| b.image.is_some()) {
+            let route = self.route_of(plan, b);
+            for (e, key) in &b.entries {
+                let row = answers::get(
+                    self.conn,
+                    self.items[e.item].url_id,
+                    &e.instance.id,
+                    &e.instance.version.to_string(),
+                    &e.params_hash,
+                );
+                if let Ok(Some(row)) = row {
+                    if row.status.starts_with("Success")
+                        && row.model.as_deref() == Some(route.model_id())
+                    {
+                        out.push(key.as_str().to_string());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Tokens eines Bildes mit den Maßen `dimensions` und ob der Wert für das Modell belegt ist (AI-010, AI-012): Raster
+    /// bzw. fester Wert der Preistabelle, sonst der vorsichtige Wert ([`DEFAULT_IMAGE_TOKENS`], K4-112).
+    fn image_tokens(&self, route: &Route, dimensions: (u32, u32)) -> (u64, bool) {
+        let m = &route.plan.model;
+        match self
+            .prices
+            .image_tokens(&m.provider, &m.id, &m.endpoint)
+            .and_then(|t| t.tokens(dimensions))
+        {
+            Some(tokens) => (tokens, true),
+            None => (DEFAULT_IMAGE_TOKENS, false),
+        }
+    }
+
+    /// Ein neuer Lauf nimmt einen Bildeintrag wieder auf, wenn der Grund seines Ausschlusses entfallen ist (AI-020,
+    /// Nachtrag 22.12.2026: „bis … die Einstellung geändert ist“): Er liegt jetzt im Geltungsbereich (externe Bilder
+    /// eingeschaltet, Segment), oder Format bzw. Größe waren am früheren Modell gescheitert und das Modell ist ein anderes.
+    fn reopens(&self, existing: Option<&AnswerRow>, route: &Result<Route, AiStatus>) -> bool {
+        let Some(row) = existing.filter(|_| self.options.selection.sends_open()) else {
+            return false;
+        };
+        match row.status.as_str() {
+            "Skipped (scope)" | "Skipped (segment)" => true,
+            "Skipped (unsupported format)" | "Skipped (image too large)" => {
+                match (&row.model, route) {
+                    (Some(model), Ok(route)) => model != route.model_id(),
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
     }
 
     /// Gleichzeitige Requests für `bundles`: Summe der Einstellungen „gleichzeitige Anfragen“ (INTEG-005) der Anbieter,
@@ -1130,13 +1387,23 @@ impl<'a> DecisionRun<'a> {
         report: &mut RunReport,
     ) -> Result<RunEnd, StoreError> {
         let concurrency = self.concurrency_for(plan, &bundles);
+        let (mut groups, bundles) = image_groups(bundles);
         let mut queue: VecDeque<Bundle> = bundles.into();
+        let mut loading: Vec<Loading<'_>> = Vec::new();
+        let mut live: Vec<Weak<LiveImage>> = Vec::new();
+        let mut stops: Vec<BudgetStop> = Vec::new();
+        // Höchstens ein Bild wird gleichzeitig dekodiert (Speicherspitze).
+        let decoding = Arc::new(Mutex::new(()));
         let mut inflight: Vec<InFlight<'_>> = Vec::new();
         let reservations: RefCell<Vec<ReservationId>> = RefCell::new(Vec::new());
         let mut control = self.control.subscribe();
         let _release = ReleaseLimiter(self.limiter);
         loop {
             let state = *control.borrow_and_update();
+            if state != ControlState::Running {
+                // AI-026: Pause, Stopp und Abbruch beenden Bildabrufe und Wartezeiten sofort; die Einträge sind `Pending`.
+                loading.clear();
+            }
             // Pause bzw. Stopp: Wartezeiten enden, Wiederholungen und Reparaturversuche gehen nicht mehr hinaus.
             self.limiter.set_halted(state != ControlState::Running);
             if state == ControlState::Aborted {
@@ -1152,17 +1419,33 @@ impl<'a> DecisionRun<'a> {
                     let Some(bundle) = queue.pop_front() else {
                         break;
                     };
-                    if let Some(fut) = self.prepare(plan, bundle, &mut queue)? {
+                    if let Some(fut) = self.prepare(plan, bundle, &mut queue, &mut stops)? {
                         if let Some((id, _)) = fut.reservation {
                             reservations.borrow_mut().push(id);
                         }
                         inflight.push(fut.future);
                     }
                 }
+                live.retain(|l| l.strong_count() > 0);
+                while loading.len() + live.len() < MAX_LIVE_IMAGES {
+                    let Some(group) = groups.pop_front() else {
+                        break;
+                    };
+                    let (group, foreign, rest) = self.split_by_external_consent(plan, group);
+                    if let Some(rest) = rest {
+                        groups.push_front(rest);
+                    }
+                    let load = self.start_load(plan, group, foreign, &decoding, &mut stops)?;
+                    if let Some(load) = load {
+                        loading.push(load);
+                    }
+                }
             }
-            if inflight.is_empty() {
+            if inflight.is_empty() && loading.is_empty() {
                 return Ok(match state {
-                    ControlState::Running if queue.is_empty() => RunEnd::Completed,
+                    ControlState::Running if queue.is_empty() && groups.is_empty() => {
+                        RunEnd::Completed
+                    }
                     ControlState::Running => continue,
                     ControlState::Paused => RunEnd::Paused,
                     ControlState::Stopped => RunEnd::Stopped,
@@ -1176,10 +1459,49 @@ impl<'a> DecisionRun<'a> {
                     }
                     self.finish(plan, done, report)?;
                 }
+                group = next_done(&mut loading) => {
+                    if let Some(image) = self.accept_image(plan, group, &mut queue, report)? {
+                        live.push(image);
+                    }
+                }
                 _ = control.changed() => {}
             }
         }
     }
+}
+
+/// Bilder eines Bündels: gesendete bzw. noch zu ladendes.
+fn image_count(bundle: &Bundle) -> u64 {
+    match bundle.image {
+        Some(_) => 1,
+        None => bundle.prepared.values.images().len() as u64,
+    }
+}
+
+/// Host (mit Port) einer Adresse.
+fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
+/// Trennt Bündel mit noch zu ladendem Bild ab, gruppiert nach Bild-URL (AI-026: ein Abruf je Bild-URL und Lauf).
+fn image_groups(bundles: Vec<Bundle>) -> (VecDeque<Vec<Bundle>>, Vec<Bundle>) {
+    let mut groups: VecDeque<Vec<Bundle>> = VecDeque::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut rest = Vec::new();
+    for b in bundles {
+        match &b.image {
+            None => rest.push(b),
+            Some(i) => match index.get(&i.url) {
+                Some(&g) => groups[g].push(b),
+                None => {
+                    index.insert(i.url.clone(), groups.len());
+                    groups.push_back(vec![b]);
+                }
+            },
+        }
+    }
+    (groups, rest)
 }
 
 /// Gibt die Begrenzung am Ende einer Welle wieder frei; sie kann einem weiteren Lauf dienen.
@@ -1194,6 +1516,18 @@ impl Drop for ReleaseLimiter<'_> {
 /// Zeichen der festen Systemanweisung des Ersatzwegs (ohne Fragentexte) für die Schätzung.
 fn fallback_instruction_chars() -> u64 {
     cost::tokens::char_count(&fallback::instructions(&[]))
+}
+
+impl BudgetStop {
+    /// Ausgeschöpftes Crawl-Budget bzw. „KI gesamt“ (alle Einträge) oder Teilbudget (nur die Aufgabe).
+    fn of(error: &os_model::budget::BudgetError, status: &AiStatus) -> Option<Self> {
+        let all = cost::reserve::stops_all_ai_entries(error);
+        let task = cost::reserve::exhausted_task(error).map(str::to_string);
+        (all || task.is_some()).then(|| Self {
+            task: if all { None } else { task },
+            status: status.clone(),
+        })
+    }
 }
 
 struct Prepared<'f> {
@@ -1283,6 +1617,7 @@ impl<'a> DecisionRun<'a> {
     /// Status für alle Einträge eines Bündels ohne Request schreiben.
     fn write_status(
         &self,
+        plan: &Plan,
         entries: &[(Entry, CacheKey)],
         status: &AiStatus,
     ) -> Result<(), StoreError> {
@@ -1290,7 +1625,300 @@ impl<'a> DecisionRun<'a> {
             .iter()
             .map(|(e, _)| self.status_row(e, status))
             .collect();
+        self.note_skipped(plan, &rows);
         answers::upsert_all(self.conn, &rows)
+    }
+
+    /// Merkt die Bilder geschriebener Zeilen mit `Skipped (…)` außer `Skipped (image unavailable)`, auch die schon aus dem
+    /// Crawl bekannten Ausschlüsse (AI-026, Nachtrag 23.12.2026, Punkt 13).
+    fn note_skipped(&self, plan: &Plan, rows: &[AnswerRow]) {
+        let unavailable = AiStatus::SkippedImageUnavailable.to_string();
+        let of_image = |id: &str| {
+            self.questions
+                .iter()
+                .any(|q| q.def.id == id && q.def.subject == format::Subject::Image)
+        };
+        plan.skipped_images.borrow_mut().extend(
+            rows.iter()
+                .filter(|r| r.status.starts_with("Skipped (") && r.status != unavailable)
+                .filter(|r| of_image(&r.question_id))
+                .map(|r| r.url_id),
+        );
+    }
+
+    /// Schritte vor dem Bildabruf (AI-026, „Reihenfolge“): Schalter, Einwilligung, Sperren des Anbieters, Preis und
+    /// Budget. Scheitert einer, erhalten die Einträge ihren Status und das Bild wird für sie nicht geladen.
+    fn may_load(
+        &self,
+        plan: &Plan,
+        bundle: &Bundle,
+        stops: &mut Vec<BudgetStop>,
+    ) -> Result<bool, StoreError> {
+        let route = self.route_of(plan, bundle);
+        let task = route.task.as_str();
+        if !self.switch.is_on() {
+            return Ok(false);
+        }
+        let refuse = |status: &AiStatus| {
+            self.write_status(plan, &bundle.entries, status)?;
+            Ok(false)
+        };
+        // Eigene Endpunkte: Die Einwilligung gilt je Ursprung (AI-018), wie in `policy::guard::execute`.
+        let consent = bundle
+            .prepared
+            .consent_key(route.provider(), task)
+            .with_origin(self.origin_of(&route));
+        if !self.consent.check(&consent).is_granted() {
+            return refuse(&AiStatus::PendingConsent);
+        }
+        if self.quota_blocked(route.provider()) {
+            return refuse(&AiStatus::QuotaExceeded);
+        }
+        if let Some(rejection) = self.rejection(route.provider()) {
+            return refuse(&rejection.status());
+        }
+        // Untergrenze der Reservierung (ohne Bild-Tokens): Passt sie nicht, kann der Request nie hinausgehen.
+        let Some(least) = self.reservation_amount(&route, bundle, 0) else {
+            return refuse(&AiStatus::SkippedPriceUnknown);
+        };
+        if least.0 == 0 {
+            return Ok(true);
+        }
+        if let Some(stop) = stops
+            .iter()
+            .find(|s| s.task.as_deref().is_none_or(|t| t == task))
+        {
+            return refuse(&stop.status);
+        }
+        match self.ledger.reserve(BudgetScope::task(AREA_AI, task), least) {
+            Ok(probe) => {
+                let _ = self.ledger.release(probe.id);
+                Ok(true)
+            }
+            Err(error) => {
+                let status = cost::reserve::status_for(&error).unwrap_or(AiStatus::BudgetExceeded);
+                if let Some(stop) = BudgetStop::of(&error, &status) {
+                    stops.push(stop);
+                }
+                refuse(&status)
+            }
+        }
+    }
+
+    /// Ursprung eines eigenen Endpunkts für den Einwilligungsschlüssel (AI-018).
+    fn origin_of(&self, route: &Route) -> Option<String> {
+        self.adapters
+            .custom(route.provider())
+            .and_then(|a| a.origin())
+    }
+
+    /// Decken Option und Einwilligung für dieses Bündel auch Bilder fremder Hosts (`external_image`)? Nur dann darf sein
+    /// Bild auf einen fremden Host weiterleiten (AI-018, AI-026).
+    fn may_go_foreign(&self, plan: &Plan, bundle: &Bundle) -> bool {
+        if !self
+            .options
+            .images
+            .as_ref()
+            .is_some_and(|i| i.include_external)
+        {
+            return false;
+        }
+        let route = self.route_of(plan, bundle);
+        let mut key = bundle
+            .prepared
+            .consent_key(route.provider(), route.task.as_str())
+            .with_origin(self.origin_of(&route));
+        key.fields.insert(InputField::ExternalImage);
+        self.consent.check(&key).is_granted()
+    }
+
+    /// Teilt eine Gruppe, deren Bündel verschieden weit eingewilligt sind (mehrere Anbieter bzw. Aufgaben): zuerst die
+    /// Bündel mit Einwilligung für fremde Hosts, der Rest als eigene Gruppe mit eigenem Abruf. So erhält kein Anbieter ein
+    /// Bild von einem fremden Host, für den seine Einwilligung fehlt.
+    fn split_by_external_consent(
+        &self,
+        plan: &Plan,
+        group: Vec<Bundle>,
+    ) -> (Vec<Bundle>, bool, Option<Vec<Bundle>>) {
+        let (foreign, own): (Vec<_>, Vec<_>) = group
+            .into_iter()
+            .partition(|b| self.may_go_foreign(plan, b));
+        match (foreign.is_empty(), own.is_empty()) {
+            (true, _) => (own, false, None),
+            (false, true) => (foreign, true, None),
+            (false, false) => (foreign, true, Some(own)),
+        }
+    }
+
+    /// Beginnt den Abruf des Bildes einer Gruppe; `None`, wenn kein Eintrag das Bild braucht.
+    fn start_load(
+        &self,
+        plan: &Plan,
+        group: Vec<Bundle>,
+        foreign_redirects: bool,
+        decoding: &Arc<Mutex<()>>,
+        stops: &mut Vec<BudgetStop>,
+    ) -> Result<Option<Loading<'a>>, StoreError> {
+        let mut bundles = Vec::new();
+        for b in group {
+            if self.may_load(plan, &b, stops)? {
+                bundles.push(b);
+            }
+        }
+        let loader = self.options.images.as_ref().and_then(|i| i.loader.clone());
+        let (Some(loader), Some(url)) = (
+            loader,
+            bundles
+                .first()
+                .and_then(|b| b.image.as_ref())
+                .map(|i| i.url.clone()),
+        ) else {
+            return Ok(None);
+        };
+        let limits = ProviderLimitsFile::bundled().ok();
+        let providers: BTreeMap<String, u64> = bundles
+            .iter()
+            .map(|b| {
+                let provider = self.route_of(plan, b).provider().to_string();
+                let max = limits.as_ref().map_or(
+                    crate::catalog::limits::DEFAULT_MAX_IMAGE_BASE64_BYTES,
+                    |l| l.max_image_base64(&provider),
+                );
+                (provider, max)
+            })
+            .collect();
+        let decoding = decoding.clone();
+        Ok(Some(Box::pin(async move {
+            let result = match loader.load_following(&url, foreign_redirects).await {
+                Err(e) => Err(e),
+                Ok(bytes) => {
+                    let size = bytes.0.len() as u64;
+                    let ready = tokio::task::spawn_blocking(move || {
+                        let _one = decoding.lock().unwrap_or_else(|p| p.into_inner());
+                        providers
+                            .into_iter()
+                            .map(|(p, max)| {
+                                let r = prepare_for_provider(&bytes.0, &p, max);
+                                (p, r)
+                            })
+                            .collect::<HashMap<_, _>>()
+                    })
+                    .await
+                    // Ein Absturz des Dekoders gilt als nicht dekodierbar.
+                    .unwrap_or_default();
+                    Ok((Arc::new(LiveImage { ready }), size))
+                }
+            };
+            LoadedGroup { bundles, result }
+        })))
+    }
+
+    /// Übernimmt einen beendeten Bildabruf: sendefähige Bündel an den Anfang der Warteschlange, sonst der Status.
+    fn accept_image(
+        &self,
+        plan: &Plan,
+        group: LoadedGroup,
+        queue: &mut VecDeque<Bundle>,
+        report: &mut RunReport,
+    ) -> Result<Option<Weak<LiveImage>>, StoreError> {
+        let (image, size) = match group.result {
+            Ok(v) => v,
+            Err(error) => {
+                let status = if error == ImageLoadError::TooLarge {
+                    AiStatus::SkippedImageTooLarge
+                } else {
+                    report.images.unavailable += 1;
+                    AiStatus::SkippedImageUnavailable
+                };
+                let rows: Vec<AnswerRow> = group
+                    .bundles
+                    .iter()
+                    .flat_map(|b| b.entries.iter())
+                    .map(|(e, _)| self.status_row(e, &status))
+                    .collect();
+                self.note_skipped(plan, &rows);
+                answers::upsert_with_details(self.conn, &rows, error.detail().as_deref())?;
+                return Ok(None);
+            }
+        };
+        report.images.loaded += 1;
+        report.images.bytes = report.images.bytes.saturating_add(size);
+        for mut b in group.bundles.into_iter().rev() {
+            let route = self.route_of(plan, &b);
+            match image.ready.get(route.provider()) {
+                Some(Ok(_)) => {
+                    if let Some(i) = &mut b.image {
+                        i.live = Some(image.clone());
+                    }
+                    queue.push_front(b);
+                }
+                other => {
+                    let status = match other {
+                        Some(Err(s)) => s.clone(),
+                        _ => AiStatus::SkippedUnsupportedFormat,
+                    };
+                    // Das Modell steht dabei, damit ein Lauf mit einem anderen Modell den Eintrag wieder aufnimmt.
+                    let rows: Vec<AnswerRow> = b
+                        .entries
+                        .iter()
+                        .map(|(e, _)| AnswerRow {
+                            model: Some(route.model_id().to_string()),
+                            ..self.status_row(e, &status)
+                        })
+                        .collect();
+                    self.note_skipped(plan, &rows);
+                    answers::upsert_all(self.conn, &rows)?;
+                }
+            }
+        }
+        Ok(Some(Arc::downgrade(&image)))
+    }
+
+    /// Setzt das geladene Bild in die Eingabe ein und bildet die Cache-Schlüssel über die gesendeten Bytes (AI-015).
+    fn attach_image(&self, route: &Route, bundle: &mut Bundle) {
+        let Some(ready) = bundle
+            .image
+            .as_ref()
+            .and_then(|i| i.live.as_ref())
+            .and_then(|l| l.ready.get(route.provider()))
+            .and_then(|r| r.as_ref().ok())
+        else {
+            return;
+        };
+        bundle.prepared.values.insert(
+            InputField::Image,
+            FieldValue::Image {
+                media_type: ready.media_type.to_string(),
+                base64: crate::adapters::openai_responses::image::encode_base64(&ready.bytes),
+            },
+        );
+        let hash = input_hash(&bundle.prepared.inputs());
+        for (entry, key) in &mut bundle.entries {
+            *key = self.cache_key(entry, route, &hash);
+        }
+    }
+
+    /// Bild-Tokens eines Bündels für Schätzung und Reservierung: nach dem Laden mit den Maßen des gesendeten Bildes.
+    fn bundle_image_tokens(&self, route: &Route, bundle: &Bundle) -> u64 {
+        match &bundle.image {
+            Some(i) => {
+                let sent = i
+                    .live
+                    .as_ref()
+                    .and_then(|l| l.ready.get(route.provider()))
+                    .and_then(|r| r.as_ref().ok())
+                    .map(|r| r.dimensions);
+                let dims = sent
+                    .or(i.known.dimensions)
+                    .unwrap_or(UNKNOWN_IMAGE_DIMENSIONS);
+                self.image_tokens(route, dims).0
+            }
+            None => self
+                .basis(route)
+                .as_ref()
+                .and_then(|b| b.as_basis().estimate_rates(0))
+                .map_or(0, |r| r.image_token_estimate),
+        }
     }
 
     /// Kontingent- und Erreichbarkeitssperren gelten je KI-Lauf (AI-020, Entscheidung 27.11.2026): Die Sperren liegen
@@ -1407,19 +2035,20 @@ impl<'a> DecisionRun<'a> {
     }
 
     /// Request eines Bündels mit geschätzten Eingabe- und Ausgabe-Tokens und Bildzahl (Grundlage der Reservierung).
-    fn build_request(&self, route: &Route, bundle: &Bundle) -> (Request, u64, Option<u64>, u64) {
+    /// `image_estimate`: Tokens je Bild ([`Self::bundle_image_tokens`]).
+    fn build_request(
+        &self,
+        route: &Route,
+        bundle: &Bundle,
+        image_estimate: u64,
+    ) -> (Request, u64, Option<u64>, u64) {
         // Request zusammenstellen.
         let defs: Vec<&QuestionDef> = bundle.entries.iter().map(|(e, _)| &e.instance).collect();
         let decisions = route.path() == ExecutionPath::DecisionsApi;
         let wires: Vec<Value> = defs.iter().map(|d| d.wire_json()).collect();
         let weight = crate::catalog::reasoning::request_weight(&wires);
-        let images = bundle.prepared.values.images().len() as u64;
+        let images = image_count(bundle);
         let text_chars = cost::tokens::char_count(&bundle.prepared.values.text_block());
-        let basis = self.basis(route);
-        let image_estimate = basis
-            .as_ref()
-            .and_then(|b| b.as_basis().estimate_rates(0))
-            .map_or(0, |r| r.image_token_estimate);
         let mut request = Request {
             model: route.plan.model.clone(),
             required: route.task.required_capabilities(
@@ -1484,8 +2113,14 @@ impl<'a> DecisionRun<'a> {
     }
 
     /// Reservierung, die das Bündel vor dem Senden bräuchte (AI-013); `None` bei unbekanntem Preis.
-    fn reservation_amount(&self, route: &Route, bundle: &Bundle) -> Option<MicroUsd> {
-        let (request, estimated_input_tokens, _, images) = self.build_request(route, bundle);
+    fn reservation_amount(
+        &self,
+        route: &Route,
+        bundle: &Bundle,
+        image_estimate: u64,
+    ) -> Option<MicroUsd> {
+        let (request, estimated_input_tokens, _, images) =
+            self.build_request(route, bundle, image_estimate);
         let basis = self.basis(route)?;
         cost::reservation_for(
             basis.as_basis(),
@@ -1502,19 +2137,21 @@ impl<'a> DecisionRun<'a> {
         plan: &Plan,
         mut bundle: Bundle,
         queue: &mut VecDeque<Bundle>,
+        stops: &mut Vec<BudgetStop>,
     ) -> Result<Option<Prepared<'a>>, StoreError> {
         let route = self.route_of(plan, &bundle);
+        self.attach_image(&route, &mut bundle);
         self.serve_cached(&route, &mut bundle)?;
         if bundle.entries.is_empty() {
             return Ok(None);
         }
         if self.quota_blocked(route.provider()) {
-            self.write_status(&bundle.entries, &AiStatus::QuotaExceeded)?;
+            self.write_status(plan, &bundle.entries, &AiStatus::QuotaExceeded)?;
             return Ok(None);
         }
         // K4-54 (a): Kontoablehnung (HTTP 401) – wie die Kontingentsperre ohne Request und ohne Protokollzeile.
         if let Some(rejection) = self.rejection(route.provider()) {
-            self.write_status(&bundle.entries, &rejection.status())?;
+            self.write_status(plan, &bundle.entries, &rejection.status())?;
             return Ok(None);
         }
         // AI-013, Nachtrag 22.12.2026: Obergrenze der Requests ohne Preis je Lauf.
@@ -1523,16 +2160,16 @@ impl<'a> DecisionRun<'a> {
             .custom(route.provider())
             .is_some_and(|a| a.unpriced_exhausted(route.model_id()))
         {
-            self.write_status(&bundle.entries, &AiStatus::BudgetExceeded)?;
+            self.write_status(plan, &bundle.entries, &AiStatus::BudgetExceeded)?;
             return Ok(None);
         }
         let (request, estimated_input_tokens, estimated_output_tokens, images) =
-            self.build_request(&route, &bundle);
+            self.build_request(&route, &bundle, self.bundle_image_tokens(&route, &bundle));
         let basis = self.basis(&route);
         // Reservierung unmittelbar vor dem Senden (AI-013).
         let Some(basis) = basis else {
             // Preis unbekannt: nicht ausführbar (AI-012 „Price unknown“; AI-020, Nachtrag 26.11.2026).
-            self.write_status(&bundle.entries, &AiStatus::SkippedPriceUnknown)?;
+            self.write_status(plan, &bundle.entries, &AiStatus::SkippedPriceUnknown)?;
             return Ok(None);
         };
         let Some(amount) = cost::reservation_for(
@@ -1542,7 +2179,7 @@ impl<'a> DecisionRun<'a> {
             images,
             false,
         ) else {
-            self.write_status(&bundle.entries, &AiStatus::SkippedPriceUnknown)?;
+            self.write_status(plan, &bundle.entries, &AiStatus::SkippedPriceUnknown)?;
             return Ok(None);
         };
         let reservation = match self
@@ -1552,12 +2189,13 @@ impl<'a> DecisionRun<'a> {
             Ok(r) => (r.id, amount),
             Err(error) => {
                 let status = cost::reserve::status_for(&error).unwrap_or(AiStatus::BudgetExceeded);
-                self.write_status(&bundle.entries, &status)?;
+                self.write_status(plan, &bundle.entries, &status)?;
                 // Crawl-Budget, „KI gesamt“ oder Sperre: alle offenen KI-Einträge; Teilbudget: die der Aufgabe.
                 // Entscheidung K4-60 (a): Cache-Treffer und Einträge mit Reservierung 0 (lokaler Anbieter, Preis 0)
                 // laufen weiter; `Budget exceeded` bekommen nur offene Einträge mit Reservierung > 0.
                 let all = cost::reserve::stops_all_ai_entries(&error);
                 let task = cost::reserve::exhausted_task(&error).map(str::to_string);
+                stops.extend(BudgetStop::of(&error, &status));
                 if all || task.is_some() {
                     let mut kept = VecDeque::new();
                     for mut b in queue.drain(..) {
@@ -1566,12 +2204,17 @@ impl<'a> DecisionRun<'a> {
                             kept.push_back(b);
                             continue;
                         }
+                        self.attach_image(&route, &mut b);
                         self.serve_cached(&route, &mut b)?;
                         if b.entries.is_empty() {
                             continue;
                         }
-                        if self.reservation_amount(&route, &b).is_some_and(|m| m.0 > 0) {
-                            self.write_status(&b.entries, &status)?;
+                        let image_tokens = self.bundle_image_tokens(&route, &b);
+                        if self
+                            .reservation_amount(&route, &b, image_tokens)
+                            .is_some_and(|m| m.0 > 0)
+                        {
+                            self.write_status(plan, &b.entries, &status)?;
                         } else {
                             kept.push_back(b);
                         }
@@ -1640,7 +2283,7 @@ impl<'a> DecisionRun<'a> {
                     Outcome::ProviderFailure(e) => e.status().unwrap_or(AiStatus::ConnectionFailed),
                     Outcome::Completed(_) => AiStatus::InvalidOutput,
                 };
-                return self.write_status(&done.bundle.entries, &status);
+                return self.write_status(plan, &done.bundle.entries, &status);
             }
         };
         let basis = self.basis(&route);

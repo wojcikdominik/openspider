@@ -129,7 +129,8 @@ pub fn register_window_flow_source(app: &App, source: WindowFlowSource) {
 /// "required"}`), und bei gleicher `id` gilt die Systemfrage. Je Frage `QuestionDef::field_set()` – genau die Menge, die
 /// der Lauf als Einwilligungsschlüssel prüft (`PreparedInput`, `policy::guard`) – unter ihrer Aufgabe
 /// (`routing::task_of`); `max_chars` ist die Grenze, mit der der Lauf `page_text` kürzt (`input::page_text_limit`).
-/// Bildfragen laufen in 1.1 nicht (AI-030, Nachtrag 28.11.2026) und fehlen deshalb. Nur bei `ai.enabled`.
+/// Bildfragen (seit 1.2) tragen das Feld `image`, mit „Externe Bilder einbeziehen“ dazu `external_image`. Nur bei
+/// `ai.enabled`.
 /// (Befund A4-07: zuvor las diese Funktion nur `ai.questions` mit Text-`inputs`; Systemfragen fehlten.)
 pub fn profile_question_fields(config: &CrawlConfig) -> Vec<TaskFields> {
     let resolved = os_ai::run::items::resolve_active_questions(config, &[]);
@@ -139,7 +140,11 @@ pub fn profile_question_fields(config: &CrawlConfig) -> Vec<TaskFields> {
         .iter()
         .map(|q| {
             let task = os_ai::decisions::routing::task_of(&q.def);
-            let fields = q.def.field_set();
+            let mut fields = q.def.field_set();
+            // AI-018, Nachtrag 22.12.2026: fremde Bilder sind ein eigenes Feld; wer sie einschaltet, wird erneut gefragt.
+            if fields.has_images() && config.ai.images.include_external {
+                fields.insert(InputField::ExternalImage);
+            }
             let max_chars = fields.contains(InputField::PageText).then(|| {
                 let model_setting = settings
                     .as_ref()
@@ -511,8 +516,70 @@ async fn status_of(app: &App, ctx: &CallCtx) -> Result<(ConsentView, Vec<TaskDat
     Ok((view, flows))
 }
 
+/// Bilder, die ein Lauf neu laden würde: Zahl, Hosts und davon externe Bilder (AI-018, Nachtrag 22.12.2026), aus der geöffneten Crawl-Datei
+/// und ohne Abruf; ohne die schon bekannten Ausschlüsse wie im Voranschlag. `None` ohne offene Anfrage mit dem Feld
+/// `image` bzw. ohne Crawl.
+async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u64, u64, u64)> {
+    use os_ai::decisions::{format::Subject, input};
+    let asks = view
+        .requests
+        .iter()
+        .any(|r| r.row.key.fields.iter().any(|f| f == InputField::Image.id()));
+    if !asks {
+        return None;
+    }
+    let path = app.sessions().current(&ctx.window)?.path.clone();
+    let config = window_config(app, ctx).await.ok()?;
+    let external = config.ai.images.include_external;
+    let questions: Vec<_> = os_ai::run::items::resolve_active_questions(&config, &[])
+        .questions
+        .into_iter()
+        .filter(|q| q.def.subject == Subject::Image)
+        .collect();
+    let entries =
+        tokio::task::spawn_blocking(move || os_engine::ai_images::load_images(&path, &[]))
+            .await
+            .ok()?
+            .ok()?;
+    let mut urls = std::collections::BTreeSet::new();
+    let mut hosts = std::collections::BTreeSet::new();
+    let mut foreign = std::collections::BTreeSet::new();
+    for e in &entries {
+        let data = input::SubjectData {
+            url: e.url.clone(),
+            alt: e.alt.clone(),
+            ..Default::default()
+        };
+        let wanted = e.status_code == Some(200)
+            && (e.internal || external)
+            && !e.is_svg()
+            && questions
+                .iter()
+                .any(|q| input::build_deferred_values(&q.def, &data).is_ok());
+        if wanted {
+            urls.insert(e.url_id);
+            hosts.insert(e.host());
+            if !e.internal {
+                foreign.insert(e.url_id);
+            }
+        }
+    }
+    Some((urls.len() as u64, hosts.len() as u64, foreign.len() as u64))
+}
+
 fn consent_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
-    Box::pin(async move { to_json(&status_of(app, &ctx).await?.0) })
+    Box::pin(async move {
+        let view = status_of(app, &ctx).await?.0;
+        let images = image_counts(app, &flow_ctx(app, &ctx), &view).await;
+        let mut json = to_json(&view)?;
+        if let (Some((count, hosts, external)), Some(obj)) = (images, json.as_object_mut()) {
+            obj.insert(
+                "images".into(),
+                serde_json::json!({ "count": count, "hosts": hosts, "external": external }),
+            );
+        }
+        Ok(json)
+    })
 }
 
 /// Argumente von `ai.consentGrant`.

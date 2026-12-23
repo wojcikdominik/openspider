@@ -153,6 +153,12 @@ export function EstimateBody({ view }: { view: CostEstimateView }) {
           </section>
         );
       })}
+      {view.images && (
+        <div role="note" data-ai-estimate-images>
+          <p>{t("ai-estimate-images", { images: view.images.count, hosts: view.images.hosts, size: fmt.decimal(view.images.bytes / 1_000_000, 1) })}</p>
+          {view.images.roughTokens && <p className="os-hint" data-ai-estimate-images-rough>{t("ai-estimate-images-rough")}</p>}
+        </div>
+      )}
       <dl className="os-ai-estimate-summary">
         <dt>{t("ai-estimate-total")}</dt>
         <dd data-ai-estimate-total><TotalsCell totals={view.totals} /> USD{view.priceUnknown && ` ${t("ai-cost-unknown-suffix")}`}</dd>

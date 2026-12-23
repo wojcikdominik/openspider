@@ -3,6 +3,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 pub mod hook;
 pub mod prompts;
+pub mod sizes;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum AiStatus {
     #[serde(rename = "Success")]
@@ -63,6 +64,13 @@ pub enum AiStatus {
     /// Voranschlag zeigt `Price unknown`, AI-012). Zählt nicht zum Filter „Errors“.
     #[serde(rename = "Skipped (price unknown)")]
     SkippedPriceUnknown,
+    /// Bild beim KI-Lauf nicht abrufbar (AI-020, Nachtrag 22.12.2026); der Grund steht in `status_detail`
+    /// ([`hook::ImageLoadError::detail`]). Kein Endstatus: ein neuer KI-Lauf versucht den Eintrag wieder.
+    #[serde(rename = "Skipped (image unavailable)")]
+    SkippedImageUnavailable,
+    /// Bild kleiner als 10 px in einer Richtung (Zählpixel; AI-020, AI-026).
+    #[serde(rename = "Skipped (image too small)")]
+    SkippedImageTooSmall,
     Timeout {
         seconds: u64,
     },
@@ -117,6 +125,8 @@ impl std::fmt::Display for AiStatus {
             Self::OutputLimitReached => f.write_str("Error: Output limit reached"),
             Self::SkippedInputUnavailable => f.write_str("Skipped (input unavailable)"),
             Self::SkippedPriceUnknown => f.write_str("Skipped (price unknown)"),
+            Self::SkippedImageUnavailable => f.write_str("Skipped (image unavailable)"),
+            Self::SkippedImageTooSmall => f.write_str("Skipped (image too small)"),
             Self::Timeout { seconds } => write!(f, "Error: Timeout nach {seconds} s"),
             Self::HttpError { code, message } => write!(f, "Error: {code} {message}"),
         }

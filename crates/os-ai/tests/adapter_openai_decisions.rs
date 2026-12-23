@@ -21,7 +21,7 @@ use os_model::budget::{BudgetLedger, BudgetLimits, BudgetScope, CrawlBudgetLedge
 use os_testsite::mocks::ai::decisions_input_tokens;
 use proptest::prelude::*;
 use serde_json::{json, Value};
-use support::{limiter, limiter_timeout, route_site, test_price, Mock, EU_HOST, GLOBAL_HOST};
+use support::{limiter, limiter_timeout, test_price, Mock, EU_HOST, GLOBAL_HOST};
 
 const DECISIONS: &str = "/openai/v1/decisions";
 
@@ -506,71 +506,26 @@ async fn unknown_fields_are_ignored_and_an_unknown_type_is_invalid_for_that_ques
 }
 
 // spec: AI-004
-// Bildeingaben, die nicht als Data-URL vorliegen, werden vor dem Senden geladen und kodiert (im Request nur
-// `data:`-URLs, nie die HTTP-Adresse); Bilder über 20 MB → `Skipped (image too large)` ohne Request.
+// Bildeingaben, die nicht als Data-URL vorliegen, werden vor dem Senden kodiert (im Request nur `data:`-URLs); Bilder
+// über 20 MB → `Skipped (image too large)` ohne Request. Der Abruf per HTTP-Adresse ist entfallen (Ja des Nutzers vom
+// 22.12.2026, K2-63); das Laden prüfen `ai_images_run.rs` und `ai_images_loader.rs` (AI-026).
 #[tokio::test]
-async fn images_are_loaded_and_encoded_and_oversized_images_are_skipped() {
-    let site = route_site(
-        "images",
-        &format!(
-            r#"
-[[route]]
-host = "ai.test"
-path = "/images/pack.png"
-status = 200
-content_type = "image/png"
-png_size = 4096
-
-[[route]]
-host = "ai.test"
-path = "/images/limit.png"
-status = 200
-content_type = "image/png"
-png_size = {limit}
-
-[[route]]
-host = "ai.test"
-path = "/images/huge.png"
-status = 200
-content_type = "image/png"
-png_size = {huge}
-
-[[route]]
-host = "ai.test"
-path = "/images/map.svg"
-status = 200
-content_type = "image/svg+xml"
-body = "<svg xmlns='http://www.w3.org/2000/svg'/>"
-"#,
-            limit = MAX_IMAGE_BYTES,
-            huge = MAX_IMAGE_BYTES + 1
-        ),
-    )
-    .await;
+async fn images_are_encoded_and_oversized_images_are_skipped() {
+    let png = |size: u64| ImageSource::Bytes {
+        media_type: None,
+        bytes: os_testsite::png_of_size(size as usize).unwrap(),
+    };
     let mock = Mock::start().await;
-    // Zwei Server: ai-mock für OpenAI, die Route-Site für ai.test.
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .resolve(GLOBAL_HOST, mock.addr())
-        .resolve("ai.test", site.addr())
-        .build()
-        .unwrap();
-    let http = os_ai::adapters::openai_responses::OpenAiHttp::new(
-        client,
-        mock.config(GLOBAL_HOST),
-        os_ai::adapters::openai_responses::OpenAiAccount::new(),
-    );
-    let adapter = OpenAiDecisions::new(http);
+    let adapter = OpenAiDecisions::new(mock.http(GLOBAL_HOST));
     let alt = [Question::predicate(
         "alt_matches",
         "Does the alt text describe the image?",
     )];
-    let url = |path: &str| format!("http://ai.test:{}{path}", site.port());
     let run = adapter
         .decide_with_images(
             &limiter(),
             Some("Alt: Wanderrucksack".into()),
-            vec![ImageSource::Url(url("/images/pack.png"))],
+            vec![png(4096)],
             &alt,
             &DecideOptions::default(),
         )
@@ -589,21 +544,14 @@ body = "<svg xmlns='http://www.w3.org/2000/svg'/>"
         data_url.len(),
         "data:image/png;base64,".len() + 4096usize.div_ceil(3) * 4
     );
-    assert!(!mock.requests_to(DECISIONS)[0].body.contains("ai.test"));
     assert_eq!(run.requests[0].images, 1);
 
     // Genau 20 MB werden noch gesendet (Grenze einschließlich) – hier nur aufbereitet, nicht gesendet.
-    let limit = DecisionInput::with_images(
-        adapter.http().client(),
-        None,
-        vec![ImageSource::Url(url("/images/limit.png"))],
-    )
-    .await
-    .unwrap();
+    let limit = DecisionInput::with_images(None, vec![png(MAX_IMAGE_BYTES)]).unwrap();
     assert_eq!(limit.image_count(), 1);
 
     for source in [
-        ImageSource::Url(url("/images/huge.png")),
+        png(MAX_IMAGE_BYTES + 1),
         ImageSource::Bytes {
             media_type: Some("image/png".into()),
             bytes: vec![0u8; (MAX_IMAGE_BYTES + 1) as usize],
@@ -632,13 +580,11 @@ body = "<svg xmlns='http://www.w3.org/2000/svg'/>"
         assert_eq!(mock.requests_to(DECISIONS).len(), before, "no request");
     }
 
-    let err = DecisionInput::with_images(
-        adapter.http().client(),
-        None,
-        vec![ImageSource::Url(url("/images/map.svg"))],
-    )
-    .await
-    .unwrap_err();
+    let svg = ImageSource::Bytes {
+        media_type: Some("image/svg+xml".into()),
+        bytes: b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec(),
+    };
+    let err = DecisionInput::with_images(None, vec![svg]).unwrap_err();
     assert!(matches!(err, ImageError::UnsupportedFormat { .. }));
 }
 

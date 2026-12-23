@@ -445,6 +445,16 @@ pub fn estimate_requests(
     input: &RequestEstimateInput<'_>,
     cache: &dyn CachedLookup,
 ) -> RequestTaskEstimate {
+    estimate_requests_sized(input, &[], cache)
+}
+
+/// Wie [`estimate_requests`] mit eigenem Bild-Schätzwert je Request (Tokens je Bild nach dessen Maßen, AI-010/AI-012,
+/// Nachtrag 22.12.2026), in der Reihenfolge von `input.requests`; ohne Angabe gilt der Schätzwert der Preisgrundlage.
+pub fn estimate_requests_sized(
+    input: &RequestEstimateInput<'_>,
+    image_tokens: &[Option<u64>],
+    cache: &dyn CachedLookup,
+) -> RequestTaskEstimate {
     let image_estimate = input
         .basis
         .and_then(|b| b.estimate_rates(0))
@@ -453,7 +463,12 @@ pub fn estimate_requests(
     let (mut tokens_in, mut tokens_out) = (0u64, 0u64);
     let (mut sync, mut batch) = (MicroUsd(0), MicroUsd(0));
     let mut priced = input.basis.is_some();
-    for request in input.requests {
+    for (index, request) in input.requests.iter().enumerate() {
+        let image_estimate = image_tokens
+            .get(index)
+            .copied()
+            .flatten()
+            .unwrap_or(image_estimate);
         items += request.entries.len() as u64;
         let uncached: Vec<&PlannedEntry> = request
             .entries

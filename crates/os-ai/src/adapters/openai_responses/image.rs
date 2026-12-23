@@ -1,9 +1,8 @@
 //! Bildeingaben der OpenAI-Adapter: ausschließlich als `data:<mime>;base64,…` (AI-003, AI-004), nie als HTTP-URL
-//! oder `file_id`. Bilder, die nicht als Data-URL vorliegen, werden vor dem Senden geladen und kodiert; Bilder über
-//! 20 MB werden nicht gesendet (`Skipped (image too large)`, AI-004).
+//! oder `file_id`. Bilder über 20 MB werden nicht gesendet (`Skipped (image too large)`, AI-004). Der Adapter lädt selbst
+//! kein Bild: Bytes kommen über `os_model::ai::hook::ImageLoader` nach den Regeln des Crawls (AI-026).
+use os_model::ai::sizes::Size;
 use os_model::ai::AiStatus;
-
-use crate::limits::AttemptFailure;
 
 /// Größte zulässige Bildgröße in Byte (dekodiert): 20 MB = 20 × 1024 × 1024 Byte (Auslegung, siehe Bericht).
 pub const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
@@ -12,7 +11,7 @@ pub const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 pub const SUPPORTED_MEDIA_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 /// Herkunft eines Bildes vor der Aufbereitung.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ImageSource {
     /// Bereits eine Data-URL.
     DataUrl(String),
@@ -23,16 +22,46 @@ pub enum ImageSource {
         media_type: Option<String>,
         bytes: Vec<u8>,
     },
-    /// HTTP(S)-Adresse: wird vor dem Senden geladen und als Data-URL kodiert.
-    Url(String),
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for ImageSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DataUrl(url) => f
+                .debug_tuple("DataUrl")
+                .field(&Size::Bytes(url.len()))
+                .finish(),
+            Self::Base64 { media_type, base64 } => f
+                .debug_struct("Base64")
+                .field("media_type", media_type)
+                .field("base64", &Size::Bytes(base64.len()))
+                .finish(),
+            Self::Bytes { media_type, bytes } => f
+                .debug_struct("Bytes")
+                .field("media_type", media_type)
+                .field("bytes", &Size::Bytes(bytes.len()))
+                .finish(),
+        }
+    }
 }
 
 /// Sendefertiges Bild.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PreparedImage {
     media_type: String,
     data_url: String,
     bytes: u64,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for PreparedImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedImage")
+            .field("media_type", &self.media_type)
+            .field("bytes", &self.bytes)
+            .finish()
+    }
 }
 
 impl PreparedImage {
@@ -56,8 +85,6 @@ pub enum ImageError {
     TooLarge { bytes: u64 },
     /// Kein unterstütztes Bildformat bzw. keine gültige Base64-Kodierung → `Skipped (unsupported format)`.
     UnsupportedFormat { detail: String },
-    /// Laden fehlgeschlagen (HTTP-Fehler, Verbindung).
-    Load(AttemptFailure),
 }
 
 impl ImageError {
@@ -66,24 +93,16 @@ impl ImageError {
         match self {
             Self::TooLarge { .. } => AiStatus::SkippedImageTooLarge,
             Self::UnsupportedFormat { .. } => AiStatus::SkippedUnsupportedFormat,
-            Self::Load(failure) => failure.error.status().unwrap_or(AiStatus::ConnectionFailed),
         }
     }
 }
 
-/// Bereitet ein Bild auf: Data-URL prüfen bzw. Bytes laden und kodieren, Größe und Format prüfen.
-pub async fn prepare_image(
-    client: &reqwest::Client,
-    source: ImageSource,
-) -> Result<PreparedImage, ImageError> {
+/// Bereitet ein Bild auf: Data-URL prüfen bzw. Bytes kodieren, Größe und Format prüfen.
+pub fn prepare_image(source: ImageSource) -> Result<PreparedImage, ImageError> {
     match source {
         ImageSource::DataUrl(url) => from_data_url(&url),
         ImageSource::Base64 { media_type, base64 } => from_base64(&media_type, &base64),
         ImageSource::Bytes { media_type, bytes } => from_bytes(media_type.as_deref(), &bytes),
-        ImageSource::Url(url) => {
-            let (media_type, bytes) = load(client, &url).await?;
-            from_bytes(media_type.as_deref(), &bytes)
-        }
     }
 }
 
@@ -156,51 +175,6 @@ fn check_media_type(media_type: &str) -> Result<(), ImageError> {
             detail: format!("unsupported image type {media_type:?}"),
         })
     }
-}
-
-/// Lädt ein Bild; bricht ab, sobald mehr als [`MAX_IMAGE_BYTES`] angekündigt oder empfangen wurden.
-async fn load(
-    client: &reqwest::Client,
-    url: &str,
-) -> Result<(Option<String>, Vec<u8>), ImageError> {
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| ImageError::Load(AttemptFailure::from_reqwest(&e)))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(ImageError::Load(AttemptFailure::from(
-            crate::provider::ProviderError::Http {
-                status: status.as_u16(),
-                message: status.canonical_reason().unwrap_or("").to_string(),
-            },
-        )));
-    }
-    if let Some(len) = response.content_length() {
-        if len > MAX_IMAGE_BYTES {
-            return Err(ImageError::TooLarge { bytes: len });
-        }
-    }
-    let media_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|e| ImageError::Load(AttemptFailure::from_reqwest(&e)))?
-    {
-        bytes.extend_from_slice(&chunk);
-        if bytes.len() as u64 > MAX_IMAGE_BYTES {
-            return Err(ImageError::TooLarge {
-                bytes: bytes.len() as u64,
-            });
-        }
-    }
-    Ok((media_type, bytes))
 }
 
 /// Medientyp aus den ersten Bytes (PNG, JPEG, GIF, WebP).

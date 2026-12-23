@@ -14,6 +14,7 @@
 //! (Pause bzw. „Gestoppt (endgültig)“) geht kein weiterer Request hinaus; laufende werden abgewartet und übernommen,
 //! offene bleiben `Pending` und belegen keine Reservierung (reserviert wird unmittelbar vor dem Senden). Bricht der
 //! Prozess ab, fehlt für einen nicht übernommenen Request jede Spur (keine Protokollzeile, keine Kosten).
+use os_model::ai::sizes;
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
@@ -152,7 +153,7 @@ impl SuggestStore for FileStore {
 }
 
 /// Eingabe einer Seite (Kontext nach AI-070). Der Seitentext ist bereits nach INTEG-172 gekürzt.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct PageInput {
     pub url_id: i64,
     pub address: String,
@@ -169,6 +170,24 @@ pub struct PageInput {
     pub search_intent: Option<String>,
     /// Fokus-Begriff (CSV-Import `Address,Keyword`).
     pub focus: Option<String>,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for PageInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PageInput")
+            .field("url_id", &self.url_id)
+            .field("address", &sizes::text(&self.address))
+            .field("title", &sizes::optional(&self.title))
+            .field("meta_description", &sizes::optional(&self.meta_description))
+            .field("h1", &sizes::optional(&self.h1))
+            .field("text", &sizes::optional(&self.text))
+            .field("language", &sizes::optional(&self.language))
+            .field("page_type", &sizes::optional(&self.page_type))
+            .field("search_intent", &sizes::optional(&self.search_intent))
+            .field("focus", &sizes::optional(&self.focus))
+            .finish()
+    }
 }
 
 impl PageInput {
