@@ -13,6 +13,7 @@ import { CostHaltedHint, refreshCostHalted } from "../../cost/halted";
 import { useAiPreview } from "../../preview";
 import { confirmCrawlCosts, hasPrompts } from "../../prompts/run";
 import { useAiRunMessage } from "../../run";
+import { RunProblems } from "../../run/problems";
 import type { BudgetLimits, ModelRef } from "../../settings/api";
 import { storedVersions } from "../api";
 import { activeQuestions, outdated } from "../model";
@@ -145,6 +146,8 @@ export function DecisionsRunBar() {
       void saveAutoRun(v).then(setDto, (e: unknown) => setSaveError(t("ai-run-failed", { detail: String((e as { messageKey?: string })?.messageKey ?? e) })));
     }}>{t("ai-run-bar-auto")}</Checkbox>
     {(message || saveError) && <p className="os-ai-run-bar-message" role="alert">{saveError ?? message}</p>}
+    {/* Die `notices` des Laufs zeigt `DecisionsPanel`. */}
+    <RunProblems op="op-ai-decisions" />
     <BudgetDialog />
     <ModelDialog />
   </section>;
