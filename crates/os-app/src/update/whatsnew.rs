@@ -27,7 +27,8 @@ struct Installation {
 pub enum Decision {
     /// Same version as last time.
     Nothing,
-    /// No dialog, but the stored version changes: first installation or an older version than last time.
+    /// No dialog, but the stored version changes: first installation, an older version than last time, or an unreadable
+    /// stored version.
     Store,
     /// First start of a newer version. `None`: the last version is unknown (update from a version without this
     /// function), so only the notes of the current version are shown.
@@ -35,7 +36,8 @@ pub enum Decision {
 }
 
 /// Pure decision by SemVer precedence, pre-releases included (`1.0.0-beta.3 < 1.0.0-beta.10 < 1.0.0-rc.1 < 1.0.0`);
-/// build metadata does not matter. An unreadable stored value counts as unknown.
+/// build metadata does not matter. After an older version the next update announces again. An unreadable stored value counts
+/// as unknown: nothing is shown, the running version is stored (Nachtrag 22.12.2026).
 pub fn decide(current: &Version, stored: Option<&str>, installed_before: bool) -> Decision {
     use std::cmp::Ordering;
     match stored.map(|raw| Version::parse(raw.trim())) {
@@ -44,7 +46,7 @@ pub fn decide(current: &Version, stored: Option<&str>, installed_before: bool) -
             Ordering::Equal => Decision::Nothing,
             Ordering::Greater => Decision::Store,
         },
-        Some(Err(_)) => Decision::Announce(None),
+        Some(Err(_)) => Decision::Store,
         None if installed_before => Decision::Announce(None),
         None => Decision::Store,
     }
