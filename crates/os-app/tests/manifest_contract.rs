@@ -121,6 +121,12 @@ const CATALOG_4_4: &[&str] = &[
     "viz.words",
     "viz.exportCsv",
     "viz.focusInMain",
+    // M4-E02 (UI-101, INTEG-186)
+    "viz.clusterInfo",
+    "viz.cluster",
+    "viz.clusterResult",
+    "viz.clusterLinks",
+    "viz.clusterCsv",
     "mcp.status",
     "mcp.start",
     "mcp.stop",
@@ -347,6 +353,7 @@ const LONG_RUNNING: &[&str] = &[
     "export.issues",
     "export.sidebar",
     "viz.exportCsv",
+    "viz.cluster",
     // Plan M4 3.3 (M4-F02): KI-Läufe
     "ai.accountsTest",
     "ai.decisionsRun",

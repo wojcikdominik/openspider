@@ -5,19 +5,23 @@
 //! * `ai.semanticStatus`: Sätze der Datei, gewählter Satz, was fehlt.
 //! * `ai.semanticSelect`: anderen Satz wählen; die Analyse rechnet neu, ohne Anfrage.
 //! * `ai.semanticSearch`: Suche (genau eine Anfrage) bzw. Sicht „Zentroid“ (keine Anfrage).
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
 use os_ai::embeddings::run::{
     embed_query_blocking, estimate_embeddings, run_embeddings_blocking, sent_fields, EmbeddingJob,
-    EmbeddingJobError, QueryError,
+    EmbeddingJobError, QueryError, Source,
 };
 use os_ai::run::JobConfirmation;
+use os_analyze::defs::ColumnKind;
 use os_analyze::semantic::{self, search};
+use os_export::{ExportError, Format, TableWriter};
+use os_model::ai::prompts::embedding_prompt;
 use os_model::ai::AiStatus;
-use os_model::config::PAGE_EMBEDDING_MAX_CHARS;
-use os_model::{AnalysisStep, CrawlConfig, FilterState};
+use os_model::config::{PAGE_EMBEDDING_MAX_CHARS, PAGE_EMBEDDING_PROMPT};
+use os_model::{AnalysisStep, CrawlConfig, FilterState, Value as Cell};
 use os_store::ai::embeddings::{self as store, EmbeddingSource};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -26,10 +30,11 @@ use super::ai_run::{job_error, own_crawl_running, precheck, preview_required, ru
 use super::catalog::view_error;
 use crate::dto::ai::AiRunArgs;
 use crate::dto::{CmdError, DupPartner, DuplicatesArgs, DuplicatesResult, ErrorCode};
+use crate::pool::CrawlKey;
 use crate::registry::{CmdResult, CommandMeta, Handler, Registry};
 use crate::runtime::error::{internal, parse_args, store_error, to_json};
 use crate::runtime::sessions::SessionInfo;
-use crate::{App, CallCtx};
+use crate::{App, CallCtx, WindowId};
 
 /// Bezeichnung der Operation.
 pub const OP_LABEL: &str = "op-ai-embeddings";
@@ -73,7 +78,9 @@ pub(crate) fn register_sources(app: &App) {
     super::ai_consent::register_flow_source(
         app,
         Arc::new(|cfg: &CrawlConfig| {
-            if !cfg.embeddings.enabled {
+            // Den Datenfluss eines eigenen Prompts nennt `ai_prompts::flows` mit dessen Anbieter und Modell.
+            let own = cfg.embeddings.prompt_id() != PAGE_EMBEDDING_PROMPT;
+            if !cfg.embeddings.enabled || own {
                 return Vec::new();
             }
             vec![super::ai_consent::TaskFields {
@@ -99,6 +106,12 @@ fn embedding_error(e: EmbeddingJobError) -> CmdError {
         EmbeddingJobError::UnknownPrompt(id) => {
             invalid("err-embeddings-prompt").with_arg("prompt", id)
         }
+        EmbeddingJobError::UnusablePrompt { name, issue } => {
+            invalid("err-embeddings-prompt-unusable")
+                .with_arg("prompt", name)
+                .with_arg("de", issue.message_de())
+                .with_arg("en", issue.message_en())
+        }
         EmbeddingJobError::MissingText(keys) => {
             invalid("err-embeddings-text").with_arg("settings", keys)
         }
@@ -115,6 +128,7 @@ fn job(s: &SessionInfo, args: &AiRunArgs, confirmation: JobConfirmation) -> Embe
         crawl_path: s.path.clone(),
         config: (*s.config).clone(),
         texts: os_engine::ai_input::page_text_reader(),
+        pages: Some(os_engine::prompt_input::reader()),
         confirmation,
         selection: super::ai_run::selection_of(args),
     }
@@ -245,6 +259,9 @@ fn semantic_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
 pub struct SetView {
     pub prompt_id: String,
     pub prompt_version: String,
+    /// Name eines eigenen Prompts; `null` beim mitgelieferten.
+    #[serde(default)]
+    pub prompt_name: Option<String>,
     pub provider: String,
     pub model: String,
     pub dimensions: u32,
@@ -255,11 +272,12 @@ pub struct SetView {
 }
 
 impl SetView {
-    fn of(set: &store::StoredSet, active: Option<&EmbeddingSource>) -> Self {
+    fn of(set: &store::StoredSet, cfg: &CrawlConfig, active: Option<&EmbeddingSource>) -> Self {
         let s = &set.source;
         Self {
             prompt_id: s.prompt_id.clone(),
             prompt_version: s.prompt_version.clone(),
+            prompt_name: embedding_prompt(cfg, &s.prompt_id).map(|p| p.display_name),
             provider: s.provider.clone(),
             model: s.model.clone(),
             dimensions: s.dimensions,
@@ -267,7 +285,16 @@ impl SetView {
             selected: active == Some(s),
         }
     }
-    fn source(&self) -> EmbeddingSource {
+    /// Wählbare Sätze der Datei: der mitgelieferte Prompt und die eigenen in ihrem heutigen Stand (INTEG-188).
+    pub(super) fn all(
+        conn: &store::Connection,
+        cfg: &CrawlConfig,
+        active: Option<&EmbeddingSource>,
+    ) -> Result<Vec<Self>, os_store::StoreError> {
+        let sets = store::current_sets(conn, cfg)?;
+        Ok(sets.iter().map(|s| Self::of(s, cfg, active)).collect())
+    }
+    pub(super) fn source(&self) -> EmbeddingSource {
         EmbeddingSource {
             prompt_id: self.prompt_id.clone(),
             prompt_version: self.prompt_version.clone(),
@@ -293,10 +320,7 @@ fn semantic_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, Cm
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
                 let active = semantic::active_set(file.conn(), &cfg)?;
-                let sets: Vec<SetView> = store::sets(file.conn())?
-                    .iter()
-                    .map(|set| SetView::of(set, active.as_ref()))
-                    .collect();
+                let sets = SetView::all(file.conn(), &cfg, active.as_ref())?;
                 let missing = if cfg.embeddings.enabled {
                     semantic::missing_prerequisite(file, &cfg)?
                 } else {
@@ -329,10 +353,14 @@ fn semantic_select<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
         let s = writable_session(app, &ctx).await?;
         let choice = s.config.embedding_choice();
         let source = set.source();
+        let cfg = s.config.clone();
         let known = app
             .write_queue()
             .submit(s.key.clone(), move |conn| {
-                if !store::sets(conn)?.iter().any(|s| s.source == source) {
+                if !store::current_sets(conn, &cfg)?
+                    .iter()
+                    .any(|s| s.source == source)
+                {
                     return Ok(false);
                 }
                 store::select(conn, &choice, &source)?;
@@ -357,6 +385,83 @@ struct SearchArgs {
     min_score: Option<f64>,
     limit: Option<usize>,
     confirmed: bool,
+}
+
+/// Zuletzt gezeigte Trefferliste eines Fensters, Grundlage des Exports (OUT-025).
+#[derive(Debug, Clone)]
+pub(crate) struct LastSearch {
+    crawl: CrawlKey,
+    /// `None` in der Sicht „Zentroid“.
+    query: Option<String>,
+    model: String,
+    hits: Vec<search::Hit>,
+}
+
+#[derive(Default)]
+struct LastSearches(Mutex<HashMap<WindowId, LastSearch>>);
+
+impl LastSearches {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<WindowId, LastSearch>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+fn remember(app: &App, window: &WindowId, search: LastSearch) {
+    app.ext::<LastSearches>()
+        .lock()
+        .insert(window.clone(), search);
+}
+
+/// Die letzte Trefferliste dieses Fensters zu diesem Crawl.
+pub(crate) fn last_search(app: &App, window: &WindowId, crawl: &CrawlKey) -> Option<LastSearch> {
+    let all = app.ext::<LastSearches>();
+    let found = all.lock().get(window).cloned();
+    found.filter(|s| &s.crawl == crawl)
+}
+
+impl LastSearch {
+    /// Spalten nach OUT-025; die Werte so genau wie in den übrigen Exporten.
+    pub(crate) fn write(&self, out: &mut dyn TableWriter) -> Result<(), ExportError> {
+        const SCORE: ColumnKind = ColumnKind::Float { decimals: 9 };
+        let score = |h: &search::Hit| Cell::Float(h.score);
+        let Some(query) = &self.query else {
+            out.header(&["Address".into(), "Semantic Relevance Score".into()])?;
+            for h in &self.hits {
+                out.row(
+                    &[ColumnKind::Url, SCORE],
+                    &[Cell::Text(h.address.clone()), score(h)],
+                )?;
+            }
+            return Ok(());
+        };
+        out.header(&["Query", "Rank", "Address", "Score", "Embedding Model"].map(String::from))?;
+        // Eine Anfrage kann mit einem Zeichen beginnen, das eine Tabellenkalkulation als Formel läse (OUT-016).
+        let formula = query.starts_with(['=', '+', '-', '@', '\t', '\r']);
+        let query = if formula && out.format() == Some(Format::Csv) {
+            format!("'{query}")
+        } else {
+            query.clone()
+        };
+        for (rank, h) in (1..).zip(&self.hits) {
+            out.row(
+                &[
+                    ColumnKind::Text,
+                    ColumnKind::Int,
+                    ColumnKind::Url,
+                    SCORE,
+                    ColumnKind::Text,
+                ],
+                &[
+                    Cell::Text(query.clone()),
+                    Cell::Int(rank),
+                    Cell::Text(h.address.clone()),
+                    score(h),
+                    Cell::Text(self.model.clone()),
+                ],
+            )?;
+        }
+        Ok(())
+    }
 }
 
 fn hits_json(hits: &search::Hits, source: Option<&EmbeddingSource>, cost: u64) -> Value {
@@ -400,7 +505,8 @@ fn semantic_search<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
                     if !ready {
                         return Ok(None);
                     }
-                    search::by_centroid(file.conn(), cfg.embeddings.prompt_id(), farthest, limit)
+                    let prompt = semantic::result_prompt(file, &cfg)?;
+                    search::by_centroid(file.conn(), &prompt, farthest, limit)
                         .map(Some)
                         .map_err(|e| os_store::StoreError::InvalidInput(e.to_string()))
                 })
@@ -408,7 +514,15 @@ fn semantic_search<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
                 .ok_or_else(|| {
                     CmdError::new(ErrorCode::Unsupported, "err-embeddings-no-relevance")
                 })?;
-            return to_json(&hits_json(&hits, None, 0));
+            let view = hits_json(&hits, None, 0);
+            let last = LastSearch {
+                crawl: s.key,
+                query: None,
+                model: String::new(),
+                hits: hits.hits,
+            };
+            remember(app, &ctx.window, last);
+            return to_json(&view);
         }
         if args.query.trim().is_empty() {
             return Err(CmdError::invalid_input("err-embeddings-query", "query"));
@@ -424,6 +538,7 @@ fn semantic_search<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
         let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
         let (path, config, set) = (s.path.clone(), (*s.config).clone(), source.clone());
         let query = args.query;
+        let asked = query.trim().to_string();
         let confirmed = args.confirmed;
         let found = tokio::task::spawn_blocking(move || {
             embed_query_blocking(env, path, config, set, query, confirmed)
@@ -440,7 +555,15 @@ fn semantic_search<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
                     .map_err(|e| os_store::StoreError::InvalidInput(e.to_string()))
             })
             .await?;
-        to_json(&hits_json(&hits, Some(&source), cost))
+        let view = hits_json(&hits, Some(&source), cost);
+        let last = LastSearch {
+            crawl: s.key,
+            query: Some(asked),
+            model: format!("{}/{}", source.provider, source.model),
+            hits: hits.hits,
+        };
+        remember(app, &ctx.window, last);
+        to_json(&view)
     })
 }
 
@@ -549,11 +672,19 @@ pub(crate) async fn duplicates(app: &App, s: SessionInfo, a: DuplicatesArgs) -> 
                 // Der Text wird nicht gespeichert, sondern wie beim Senden aufbereitet und am Hash geprüft: Gezeigt wird nur,
                 // was byte-gleich gesendet wurde.
                 let redactor = os_ai::policy::Redactor::new(redaction);
-                let today = os_engine::ai_input::page_texts(&path, &cfg, &[a.url_id])
-                    .map_err(|e| store_error(&e))?
-                    .into_iter()
-                    .find_map(|(_, text)| text)
-                    .and_then(|t| os_ai::embeddings::run::prepare_text(&t, &redactor));
+                let today = source.as_ref().and_then(|source| {
+                    let origin = Source::find(&cfg, &source.prompt_id).ok()?;
+                    let job = EmbeddingJob {
+                        crawl_path: path,
+                        config: (*cfg).clone(),
+                        texts: os_engine::ai_input::page_text_reader(),
+                        pages: Some(os_engine::prompt_input::reader()),
+                        confirmation: JobConfirmation::Unconfirmed,
+                        selection: Default::default(),
+                    };
+                    let texts = origin.texts(&job, &redactor, &[a.url_id]).ok()?;
+                    texts.into_iter().find_map(|(_, text)| text.ok())
+                });
                 let matching = stored
                     .as_ref()
                     .zip(today)

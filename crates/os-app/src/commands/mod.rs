@@ -66,6 +66,7 @@ pub mod tasks;
 pub mod uistate;
 pub mod view;
 pub mod viz;
+pub mod viz_cluster;
 
 use crate::registry::Registry;
 
@@ -103,6 +104,7 @@ pub fn register_all(r: &mut Registry) {
     export_summary::register(r);
     compare::register(r);
     viz::register(r);
+    viz_cluster::register(r);
     mcp::register(r);
     api::register(r);
     tasks::register(r);
