@@ -7,7 +7,8 @@
 //! * **Tempo:** eine gemeinsame Grenze „URLs je Sekunde“ über alle Abrufe (robots.txt eingeschlossen), je Host höchstens
 //!   zwei gleichzeitige Abrufe, Crawl-delay und Drosselung über [`HostPacer`].
 //! * **Anmeldung:** Basic, Digest und Sitzung des Crawls nur an interne Ursprünge des Crawls. Fremde Hosts laufen über
-//!   einen eigenen Abrufer ohne Anmeldung, Cookies und eigene Header. Fehlt eine Anmeldung, wird der Host nicht abgerufen.
+//!   einen eigenen Abrufer ohne Anmeldung, Cookies und eigene Header. Fehlt eine Anmeldung oder ist ihre Sitzung abgelaufen
+//!   (CRAWL-120), wird der Host nicht abgerufen (`auth`).
 //! * **Zielschutz** (OUT-275): Der Aufrufer liefert die Abrufer; ein mit `block` begonnener Crawl verlangt geschützte.
 //! * Bytes stehen nur im Arbeitsspeicher. Wird die Zukunft eines Abrufs verworfen, enden Abruf und Wartezeiten sofort.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -163,8 +164,57 @@ struct Access {
     jar: Option<Arc<CookieJar>>,
     /// Hosts, deren Anmeldung nicht mehr verfügbar ist.
     missing: BTreeSet<String>,
+    /// Übernommene Formularsitzungen mit Ablaufdatum.
+    sessions: Vec<Session>,
     /// Sitzungsschutz (CRAWL-120), nur bei aktiver Formularsitzung.
     session_rules: Option<RuleSet>,
+}
+
+/// Formularsitzung, die abläuft (CRAWL-120: sobald das früheste Ablaufdatum ihrer Cookies überschritten ist). Cookies ohne
+/// Ablaufdatum gelten weiter; eine Sitzung nur aus solchen steht hier nicht.
+struct Session {
+    /// Unix-Sekunden.
+    expires: i64,
+    /// Betroffene Hosts: Host der Login-URL und die Domains der Cookies (mit führendem Punkt samt Unterdomains).
+    domains: BTreeSet<String>,
+}
+
+impl Session {
+    fn of(login_url: &str, captured: &os_render::login::CapturedSession) -> Option<Self> {
+        let expires = captured.cookies.iter().filter_map(|c| c.expires).min()?;
+        let login = Url::parse(login_url).ok().map(|u| host_key(&u));
+        Some(Self {
+            expires,
+            domains: captured
+                .cookies
+                .iter()
+                .map(|c| c.domain.to_ascii_lowercase())
+                .chain(login)
+                .filter(|d| !d.is_empty())
+                .collect(),
+        })
+    }
+
+    fn covers(&self, host: &str) -> bool {
+        self.domains.iter().any(|d| match d.strip_prefix('.') {
+            Some(base) => host == base || host.ends_with(d.as_str()),
+            None => host == d,
+        })
+    }
+}
+
+impl Access {
+    /// Ist die Anmeldung für diesen internen Host nicht (mehr) verfügbar?
+    fn lost(&self, url: &Url, clock: &dyn Clock) -> bool {
+        let host = host_key(url);
+        if self.missing.contains(&host) {
+            return true;
+        }
+        let now = clock.now().unix_millis() / 1000;
+        self.sessions
+            .iter()
+            .any(|s| s.expires <= now && s.covers(&host))
+    }
 }
 
 fn host_key(url: &Url) -> String {
@@ -208,6 +258,7 @@ impl ImageFetchPlan {
             known
         });
         let mut jar = Arc::new(CookieJar::new());
+        let mut sessions = Vec::new();
         let mut session = false;
         for form in &cfg.auth.form {
             let Some(name) = &form.profile else {
@@ -219,6 +270,7 @@ impl ImageFetchPlan {
                 .and_then(|s| serde_json::from_str(&s).ok())
             {
                 Some(captured) => {
+                    sessions.extend(Session::of(&form.login_url, &captured));
                     crate::session_guard::restore_cookies(&jar, &captured, clock.now());
                 }
                 None => note(&form.login_url),
@@ -241,6 +293,7 @@ impl ImageFetchPlan {
             access: Access {
                 jar: Some(jar),
                 missing,
+                sessions,
                 session_rules,
             },
         })
@@ -383,7 +436,7 @@ impl CrawlImageLoader {
     /// `foreign`: Fremde Hosts sind für diesen Abruf erlaubt.
     async fn check(&self, url: &Url, foreign: bool) -> Result<(), ImageLoadError> {
         if self.fetch.is_internal(url) {
-            if self.access.missing.contains(&host_key(url)) {
+            if self.access.lost(url, &*self.clock) {
                 return Err(ImageLoadError::Auth);
             }
             // CRAWL-120: Eine Adresse, die die Sitzung beenden würde, wird nie abgerufen.
@@ -408,8 +461,9 @@ impl CrawlImageLoader {
         }
     }
 
-    /// Ein Ziel mit allen Wiederholungen (CRAWL-096, CRAWL-097).
-    async fn fetch_target(&self, url: &Url) -> FetchResult {
+    /// Ein Ziel mit allen Wiederholungen (CRAWL-096, CRAWL-097). Läuft die Anmeldung während einer Wartezeit ab, geht
+    /// kein weiterer Abruf hinaus.
+    async fn fetch_target(&self, url: &Url) -> Result<FetchResult, ImageLoadError> {
         let delay = self.robots.crawl_delay(&url.origin().ascii_serialization());
         let cookies = if self.fetch.is_internal(url) {
             self.access.jar.clone()
@@ -423,6 +477,9 @@ impl CrawlImageLoader {
                 self.pacer
                     .before_fetch(url, delay, &self.cfg, &*self.clock)
                     .await;
+                if self.fetch.is_internal(url) && self.access.lost(url, &*self.clock) {
+                    return Err(ImageLoadError::Auth);
+                }
                 let result = self
                     .fetch
                     .fetch(FetchRequest {
@@ -441,7 +498,7 @@ impl CrawlImageLoader {
                 result
             };
             match retry::decide(&result, attempt, &self.cfg) {
-                RetryDecision::Done => return result,
+                RetryDecision::Done => return Ok(result),
                 RetryDecision::RetryAfter(wait) => {
                     attempt += 1;
                     tokio::time::sleep(wait).await;
@@ -466,7 +523,7 @@ impl CrawlImageLoader {
         let mut hops = 0;
         loop {
             self.check(&url, foreign).await?;
-            let response = match self.fetch_target(&url).await.outcome {
+            let response = match self.fetch_target(&url).await?.outcome {
                 FetchOutcome::Response(r) => r,
                 FetchOutcome::NoResponse { reason, .. } => {
                     return Err(match reason {
