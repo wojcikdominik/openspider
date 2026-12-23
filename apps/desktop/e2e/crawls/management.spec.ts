@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import type {} from "./harness";
 
@@ -218,4 +219,19 @@ test("recent entries show name and date, shorten long paths in the middle and ke
   expect(layout.tailText).toBe("/crawls/01a18894-1234-7000-8000-bbfe3c06b178.ospider");
   expect(layout.tailRight).toBeLessThanOrEqual(layout.button.right);
   expect(layout.button.right).toBeLessThanOrEqual(layout.body.right);
+});
+
+// spec: CRAWL-127
+// spec: UI-126
+// A Windows path has no leading separator: title and path must still be separate words of the visible label, or it is not
+// part of the accessible name (axe "label-content-name-mismatch", int/1222 on Windows, 23.12.2026).
+test("the visible label of a recent entry with a Windows path is part of its accessible name", async ({ page }) => {
+  const path = "C:\\Users\\kim\\Crawls\\Beta.ospider";
+  await page.evaluate(path => { window.crawlsFixture.setFile("Beta", path); return window.crawlsFixture.seedRecent([path]); }, path);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const entry = page.getByRole("navigation", { name: "Recently opened" }).getByRole("button");
+  await expect(entry).toHaveAccessibleName(/^Beta – .+, C:\\Users\\kim\\Crawls\\Beta\.ospider$/);
+  const result = await new AxeBuilder({ page }).include(".os-crawls-recent").withRules(["label-content-name-mismatch"]).analyze();
+  expect(result.violations.flatMap(v => v.nodes.map(n => `${v.id}: ${n.html}`))).toEqual([]);
+  expect(result.passes.map(p => p.id)).toEqual(["label-content-name-mismatch"]);
 });

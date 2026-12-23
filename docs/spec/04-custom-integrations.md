@@ -1999,7 +1999,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 - **Beschreibung:** Option „Seiteninhalt begrenzen" kürzt die Inhaltseingabe auf eine Höchstzahl Zeichen (Standard 5.000, je Modell einstellbar), um Token-Limits und Kosten einzuhalten. Überschreitet eine Anfrage dennoch das Kontextlimit, wird der Fehler gespeichert; betroffene URLs lassen sich nach Anpassung gesammelt neu anfordern.
 - **Eingaben/Konfiguration:** Checkbox + Zahl (Zeichen) je Modell.
 - **Ausgabe:** Fehlerstatus `Error: context length exceeded`.
-- **Klarstellung 23.12.2026:** Führend ist die Form aus 08 (AI-020): `Error: 400 <Meldung des Anbieters>`; `Error: context length exceeded` entfällt als eigener Wert. Die Grenze ist eine Eigenschaft des Prompts, nicht des Modells (Standard an mit 5.000 Zeichen, bei Embeddings aus). Zuerst wird geschwärzt, dann gekürzt; die Grenze gilt je Inhaltswert, auch für Platzhalter.
+- **Klarstellung 23.12.2026:** Führend ist die Form aus 08 (AI-020): `Error: 400 <Meldung des Anbieters>`; `Error: context length exceeded` entfällt als eigener Wert. Die Grenze ist eine Eigenschaft des Prompts, nicht des Modells (Standard an mit 5.000 Zeichen, bei Embeddings aus). Zuerst wird geschwärzt, dann gekürzt; die Grenze gilt je Inhaltswert, auch für Platzhalter. Bei „URL Details“ zählt der zusammengesetzte Text als ein Inhaltswert. Platzhalter im System-Prompt werden nicht ersetzt; Seiteninhalt gelangt nie in die Anweisung (08 AI-070).
 - **Akzeptanzkriterien:**
   - [ ] Mit Limit 5.000 empfängt der Mock bei einer Seite mit 20.000 Zeichen Text genau 5.000 Zeichen Inhalt (zzgl. Prompt-Text).
   - [ ] Gekürzt wird an einer Unicode-Zeichengrenze (keine zerbrochenen Multibyte-Zeichen).
