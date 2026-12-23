@@ -53,6 +53,9 @@ pub mod ai_run_app;
 #[path = "../ai_run_session.rs"]
 pub mod ai_run_session;
 
+#[path = "../ai_semantic.rs"]
+pub mod ai_semantic;
+
 #[path = "../b4_lagfix2.rs"]
 pub mod b4_lagfix2;
 

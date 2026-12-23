@@ -61,6 +61,7 @@ test = [
   { name = "ai_run_support", test = false },
   { name = "ai_search_s02", test = false },
   { name = "ai_search_s02b", test = false },
+  { name = "ai_semantic", test = false },
   { name = "ai_suggest_concurrency", test = false },
   { name = "ai_suggest_estimate_scope", test = false },
   { name = "ai_suggest_v01", test = false },

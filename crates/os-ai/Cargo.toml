@@ -113,6 +113,7 @@ test = [
   { name = "decisions_support", test = false },
   { name = "embeddings", test = false },
   { name = "embeddings_gemini", test = false },
+  { name = "embeddings_run", test = false },
   { name = "fix_ai_key_echo_ollama", test = false },
   { name = "fix_k4_73", test = false },
   { name = "fix_usage_missing", test = false },
