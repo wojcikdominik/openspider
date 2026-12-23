@@ -434,7 +434,13 @@ impl CrawlImageLoader {
     /// Darf dieses Ziel (Bild oder Weiterleitungsziel) abgerufen werden? Zielschutz vor robots.txt, damit auch deren
     /// Abruf nie an eine gesperrte Adresse geht.
     /// `foreign`: Fremde Hosts sind für diesen Abruf erlaubt.
-    async fn check(&self, url: &Url, foreign: bool) -> Result<(), ImageLoadError> {
+    /// `redirected`: Ziel einer Weiterleitung, nicht die Bildadresse selbst.
+    async fn check(
+        &self,
+        url: &Url,
+        foreign: bool,
+        redirected: bool,
+    ) -> Result<(), ImageLoadError> {
         if self.fetch.is_internal(url) {
             if self.access.lost(url, &*self.clock) {
                 return Err(ImageLoadError::Auth);
@@ -446,7 +452,11 @@ impl CrawlImageLoader {
                 .as_ref()
                 .is_some_and(|r| matches!(r.decide(url.as_str()), RuleDecision::Excluded(_)))
             {
-                return Err(ImageLoadError::Redirects);
+                return Err(if redirected {
+                    ImageLoadError::Redirects
+                } else {
+                    ImageLoadError::Auth
+                });
             }
         } else if !(foreign && self.cfg.ai.images.include_external) {
             // Fremder Host ohne „Externe Bilder einbeziehen“ oder ohne Einwilligung: kein Abruf dort, auch keine robots.txt.
@@ -522,7 +532,7 @@ impl CrawlImageLoader {
         let foreign = foreign_redirects || !self.fetch.is_internal(&url);
         let mut hops = 0;
         loop {
-            self.check(&url, foreign).await?;
+            self.check(&url, foreign, hops > 0).await?;
             let response = match self.fetch_target(&url).await?.outcome {
                 FetchOutcome::Response(r) => r,
                 FetchOutcome::NoResponse { reason, .. } => {
