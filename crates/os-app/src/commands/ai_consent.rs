@@ -490,7 +490,7 @@ fn policies(app: &App) -> ProviderPolicies {
     out.labels = os_ai::custom::usable(&app.settings_snapshot().ai_app)
         .0
         .into_iter()
-        .map(|e| (e.provider_id(), format!("{} (eigener Endpunkt)", e.name)))
+        .map(|e| (e.provider_id(), format!("{} (custom endpoint)", e.name)))
         .collect();
     out
 }

@@ -263,7 +263,7 @@ async fn an_unpriced_suggestion_run_needs_consent_and_confirmation_and_stops() {
         .iter()
         .map(|c| c.as_str().unwrap())
         .collect();
-    assert_eq!(cells[1], "Firmen-Gateway (eigener Endpunkt)");
+    assert_eq!(cells[1], "Firmen-Gateway (custom endpoint)");
     assert!(cells[3].starts_with("127.0.0.1:"));
     assert_eq!((cells[4], cells[9], cells[10]), ("local", "local", "local"));
     let key = request["row"]["key"].clone();

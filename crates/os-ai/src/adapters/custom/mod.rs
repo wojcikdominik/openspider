@@ -31,7 +31,7 @@ use crate::provider::{
 use crate::schema::{RawAnswer, RepairRequest};
 
 /// Hinweis an einer 400 auf ein Schema-Format (AI-021: kein stiller Wechsel des Formats).
-pub const CHECK_CAPABILITIES_HINT: &str = "Fähigkeiten des Modells prüfen";
+pub const CHECK_CAPABILITIES_HINT: &str = "check the model capabilities";
 /// Größte gelesene Antwort; ein fehlgeleiteter Endpunkt soll den Speicher nicht füllen.
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 

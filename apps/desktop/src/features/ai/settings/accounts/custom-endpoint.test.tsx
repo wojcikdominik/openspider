@@ -217,7 +217,7 @@ describe("Eigene Endpunkte", () => {
   // spec: AI-018
   it("Datenfluss: Empfänger mit Adresse, unverschlüsselt und Hinweis auf den Betreiber", () => {
     const columns = ["Task", "Provider", "Model", "Host"];
-    const row = { key: { provider: "custom:gw", task: "decision", fields: ["url"], origin: "http://192.168.1.5:8080" }, cells: ["decision", "Gateway (eigener Endpunkt)", "m", "192.168.1.5:8080"], piiNotice: false, consentGiven: false, customEndpoint: true, unencrypted: true };
+    const row = { key: { provider: "custom:gw", task: "decision", fields: ["url"], origin: "http://192.168.1.5:8080" }, cells: ["decision", "Gateway (custom endpoint)", "m", "192.168.1.5:8080"], piiNotice: false, consentGiven: false, customEndpoint: true, unencrypted: true };
     const consent: ConsentView = { columns, rows: [row], requests: [{ row, previousFields: null, addedFields: ["url"], piiNotice: false }], redaction: true, policy: "unrestricted", consentedProviders: [], csv: "" };
     render(<ConsentBody view={consent} />);
     expect(document.querySelector('td[data-col="Host"]')).toHaveTextContent("192.168.1.5:8080 (unencrypted)");
