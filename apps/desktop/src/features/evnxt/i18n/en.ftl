@@ -82,6 +82,7 @@ evnxt-crawl-start = Start URL
 evnxt-crawl-period = Period
 evnxt-crawl-period-value = { $from } to { $to }
 evnxt-crawl-urls = Number of URLs
+evnxt-crawl-urls-both = { $crawled } crawled, { $found } found
 evnxt-crawl-size = Upload size
 evnxt-size-about = approx. { $size }
 evnxt-website = Website in evnxt that this crawl belongs to

@@ -34,9 +34,13 @@ startedAt?: string | null,
  */
 endedAt?: string | null, 
 /**
- * URLs.
+ * Gefundene URLs (`urls_total`).
  */
 urls: number, 
+/**
+ * Davon gecrawlt (`urls_crawled`); nur diese wertet evnxt aus.
+ */
+urlsCrawled: number, 
 /**
  * Unvollständig (Grenze, „Stopp“, Einschränkungen): sendbar mit Hinweis.
  */

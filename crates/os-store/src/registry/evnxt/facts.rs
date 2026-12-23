@@ -31,6 +31,8 @@ pub struct UploadFacts {
     pub ended_at: Option<Timestamp>,
     /// URLs wie `urls_total` im Manifest.
     pub urls_total: u64,
+    /// Davon abgerufen, wie `urls_crawled` im Manifest; nur diese wertet evnxt aus.
+    pub urls_crawled: u64,
     /// Endete an einer Grenze, durch „Stopp“ oder meldet Einschränkungen (CRAWL-154).
     pub incomplete: bool,
     /// URLs, für die `sensitive` zutrifft.
@@ -119,6 +121,7 @@ fn read(
         started_at: meta.started_at,
         ended_at: meta.ended_at,
         urls_total: count("SELECT COUNT(*) FROM urls WHERE in_tables = 1")?,
+        urls_crawled: count("SELECT COUNT(*) FROM urls WHERE in_tables = 1 AND state = 'done'")?,
         incomplete: meta.end_reason != Some(EndReason::QueueEmpty)
             || restricted.as_deref() == Some("1"),
         sensitive_urls,
