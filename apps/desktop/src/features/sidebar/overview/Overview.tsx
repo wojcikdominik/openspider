@@ -259,7 +259,7 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
       for (const filter of tab.filters) {
         const key = entryKey({ kind: "filter", tab: tab.tab, filter: filter.id });
         const show = open && (!some || some.has(filter.id));
-        rows.get(key)?.(show, !show ? "" : left > 0 ? highlightOf(filterName(t, lang, filter), search, lang) : null, lang);
+        rows.get(key)?.(show, left <= 0 ? null : show ? highlightOf(filterName(t, lang, filter), search, lang) : "", lang);
         if (!show) continue;
         left -= MIN_ROW;
         now.add(key);
