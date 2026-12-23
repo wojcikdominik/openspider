@@ -196,18 +196,20 @@ test("Prompt anlegen, ausführen, Antworten im Tab AI lesen und Fehlgeschlagene 
 
 // spec: INTEG-162
 // spec: INTEG-163
-test("Warnung bei nicht gespeichertem HTML führt zur Einstellung; Bild-Eingabe als noch nicht verfügbar", async ({ alpha }) => {
+test("Warnung bei nicht gespeichertem HTML führt zur Einstellung; Bild-Eingabe ist wählbar und braucht kein HTML", async ({ alpha }) => {
   test.setTimeout(90_000);
   const { page } = alpha;
   const prompt = (id: string, input: object) => ({ id, name: id, provider: "openai", category: "chat", model: "gpt-6-luna", input, prompt: "x" });
   await crawled(alpha, { ai: { ...PROFILE.ai, prompts: [prompt("text", { type: "pageText" }), prompt("bild", { type: "image" })] }, extraction: { store_html: false } });
   await alpha.selectTab("AI");
   const panel = page.getByRole("complementary", { name: "AI prompts" });
-  await expect(panel.locator('[data-prompt="bild"]')).toContainText("Images as input are not supported yet");
+  await expect(panel.locator('[data-prompt="bild"]')).toHaveText("bildNot run yet");
   await panel.getByRole("button", { name: "Edit prompts …" }).click();
   const config = page.locator('[data-page-id="ai-prompts"].os-cfg-page');
   await config.getByRole("button", { name: /^bild / }).click();
-  await expect(config.getByRole("button", { name: /What the AI gets/ })).toContainText("Image (not available yet)");
+  await expect(config.getByRole("button", { name: /What the AI gets/ })).toContainText("Image");
+  await expect(config).not.toContainText("not available yet");
+  await expect(config.getByText(/once per image instead of once per page/)).toBeVisible();
   await axe(page, ".os-config-dialog");
   await config.getByRole("button", { name: /^text / }).click();
   await config.getByRole("button", { name: "Go to setting" }).click();
