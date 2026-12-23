@@ -201,6 +201,12 @@ pub enum Confirmation {
     /// Neuer Lauf: Voranschlag; erreicht er die Schwelle (≥, Nachtrag 26.11.2026) oder liegt er über 50 % des
     /// Restbudgets, werden die Einträge `Pending (confirmation)` und nichts wird gesendet.
     AskAbove(MicroUsd),
+    /// Teil-Lauf während des Crawls: wie [`Confirmation::AskAbove`], aber für die Summe des Crawls
+    /// ([`cost::confirmation_required_in_crawl`]). `earlier` = erwartete Kosten der früheren Teile.
+    AskAboveInCrawl {
+        threshold: MicroUsd,
+        earlier: MicroUsd,
+    },
 }
 
 /// Einstellungen eines Laufs.
@@ -630,15 +636,34 @@ impl<'a> DecisionRun<'a> {
         }
         let plan = self.plan();
         let wave1 = self.build_wave(&plan, false, true)?;
-        if let Confirmation::AskAbove(threshold) = self.options.confirmation {
+        let (threshold, earlier) = match self.options.confirmation {
+            Confirmation::Granted => (None, None),
+            Confirmation::AskAbove(threshold) => (Some(threshold), None),
+            Confirmation::AskAboveInCrawl { threshold, earlier } => {
+                (Some(threshold), Some(earlier))
+            }
+        };
+        if let Some(threshold) = threshold {
             let mut all = wave1.clone();
             all.extend(self.build_wave(&plan, true, true)?);
             let estimate = self.estimate_bundles(&plan, &all);
-            let remaining = self.ledger.snapshot().ok().and_then(|s| s.remaining);
+            let snapshot = self.ledger.snapshot().ok();
+            let expected = estimate.totals.expected;
             // AI-012, Nachtrag 26.11.2026: „Bestätigung verlangen ab“ gilt einschließlich (≥ Schwelle); die Regel
             // „über 50 % des Restbudgets“ bleibt echt größer (`cost::confirmation_required`, Kostenkern K05).
-            let needs = !all.is_empty() && estimate.totals.expected >= threshold
-                || confirmation_required(estimate.totals.expected, threshold, remaining);
+            let needs = !all.is_empty()
+                && match earlier {
+                    Some(earlier) => cost::confirmation_required_in_crawl(
+                        expected,
+                        earlier,
+                        threshold,
+                        snapshot.as_ref(),
+                    ),
+                    None => {
+                        let remaining = snapshot.as_ref().and_then(|s| s.remaining);
+                        confirmation_required(expected, threshold, remaining)
+                    }
+                };
             report.estimate = Some(estimate);
             if needs {
                 let rows: Vec<AnswerRow> = all

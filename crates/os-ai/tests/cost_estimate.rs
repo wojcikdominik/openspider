@@ -419,3 +419,81 @@ fn calibration_read_from_the_request_log_brings_the_estimate_within_5_percent() 
     assert!((lo / est.expected.unwrap().0 as f64 - 0.9).abs() < 0.01);
     assert!((hi / est.expected.unwrap().0 as f64 - 1.1).abs() < 0.01);
 }
+
+// spec: AI-012
+// Während des Crawls zählen Verbrauch und offene Reservierungen des ganzen Crawls, für die Schwelle (einschließlich) und für die
+// Hälfte des Restbudgets; ein Teil ohne erwartete Kosten braucht keine Bestätigung.
+#[test]
+fn parts_of_a_crawl_count_together() {
+    use os_ai::cost::confirmation_required_in_crawl as required;
+    use os_model::budget::{BudgetLedger, BudgetLimits, BudgetScope, CrawlBudgetLedger};
+    let ledger = |crawl: u64, unlimited: bool| {
+        let l = CrawlBudgetLedger::new(BudgetLimits {
+            crawl: MicroUsd(crawl),
+            unlimited,
+            ..BudgetLimits::default()
+        });
+        let done = l
+            .reserve(BudgetScope::task("ai", "decision"), MicroUsd(300))
+            .unwrap();
+        l.settle(done.id, MicroUsd(300)).unwrap();
+        l.reserve(BudgetScope::task("ai", "prompt"), MicroUsd(200))
+            .unwrap();
+        l.snapshot().unwrap()
+    };
+    let open = ledger(0, true);
+    assert!(!required(
+        MicroUsd(99),
+        MicroUsd(0),
+        MicroUsd(600),
+        Some(&open)
+    ));
+    assert!(required(
+        MicroUsd(100),
+        MicroUsd(0),
+        MicroUsd(600),
+        Some(&open)
+    ));
+    assert!(!required(
+        MicroUsd(0),
+        MicroUsd(0),
+        MicroUsd(400),
+        Some(&open)
+    ));
+    // Budget 1.200: Die Hälfte ist mit 500 + 100 erreicht, erst darüber ist die Bestätigung nötig.
+    let limited = ledger(1_200, false);
+    assert!(!required(
+        MicroUsd(100),
+        MicroUsd(0),
+        MicroUsd(u64::MAX),
+        Some(&limited)
+    ));
+    assert!(required(
+        MicroUsd(101),
+        MicroUsd(0),
+        MicroUsd(u64::MAX),
+        Some(&limited)
+    ));
+    // Kosteten die früheren Teile weniger als erwartet, zählt der erwartete Wert, sonst der Verbrauch.
+    assert!(required(
+        MicroUsd(100),
+        MicroUsd(900),
+        MicroUsd(1_000),
+        Some(&open)
+    ));
+    assert!(!required(
+        MicroUsd(99),
+        MicroUsd(900),
+        MicroUsd(1_000),
+        Some(&open)
+    ));
+    assert!(required(
+        MicroUsd(100),
+        MicroUsd(10),
+        MicroUsd(600),
+        Some(&open)
+    ));
+    // Ohne Verbrauch wie bisher.
+    assert!(required(MicroUsd(5), MicroUsd(0), MicroUsd(5), None));
+    assert!(!required(MicroUsd(4), MicroUsd(0), MicroUsd(5), None));
+}
