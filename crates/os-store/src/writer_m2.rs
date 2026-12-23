@@ -19,6 +19,7 @@
 //! | `spelling` | ersetzt je `(URL, kind)` |
 //! | `custom_search`, `custom_extraction`, `custom_js`, `forms` | ersetzen je URL die Zeilen der Tabelle |
 //! | `minhash` | Upsert je URL |
+//! | `ai_inputs` | Upsert je URL (`page_ai_inputs`, 08 AI-032) |
 //! | `api_values` | Upsert je `(URL, Quelle, Metrik, Ebene)`; Werte ohne bekannte URL (`url_id = None`) landen in `api_urls` |
 //!
 //! Ein `PageWrite` mit `replace` löscht außerdem die Zeilen dieser Tabellen der URL (außer `url_ext`, `api_values`,
@@ -49,6 +50,7 @@ pub(crate) fn parts_empty(batch: &WriteBatch) -> bool {
         && batch.forms.is_empty()
         && batch.minhash.is_empty()
         && batch.api_values.is_empty()
+        && batch.ai_inputs.is_empty()
 }
 
 /// Löscht die seitenbezogenen M2-Zeilen einer URL (`PageWrite.replace`).
@@ -71,6 +73,7 @@ pub(crate) fn clear_page_children(tx: &Connection, id: i64) -> Result<(), StoreE
         "DELETE FROM screenshots WHERE url_id = ?1",
         "DELETE FROM minhash WHERE url_id = ?1",
         "DELETE FROM page_html WHERE url_id = ?1",
+        "DELETE FROM page_ai_inputs WHERE url_id = ?1",
     ] {
         tx.prepare_cached(sql)?.execute([id])?;
     }
@@ -142,6 +145,9 @@ pub(crate) fn write(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(),
     write_forms(tx, batch, seq)?;
     write_minhash(tx, batch, seq)?;
     write_api_values(tx, batch, seq)?;
+    for page in &batch.ai_inputs {
+        crate::ai::inputs::write(tx, page.url_id, &page.into())?;
+    }
     Ok(())
 }
 

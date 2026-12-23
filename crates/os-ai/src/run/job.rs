@@ -16,7 +16,8 @@
 //!    deren URL jetzt im Segment liegt. Ausnahme: Ist die Crawl-Analyse (CRAWL-141) nicht abgeschlossen und hat ein
 //!    verwendetes Segment ausstehende Bedingungen ([`set_segment_gate`]), entstehen für diese Frage in diesem Lauf keine
 //!    Einträge; der Lauf meldet sie ([`RunNotice::SegmentPending`]).
-//! 5. `Skipped (input unavailable)` für Einträge ohne gespeicherte bzw. ableitbare Eingabe (AI-032, Punkt 3).
+//! 5. `Skipped (input unavailable)` für Einträge ohne gespeicherte bzw. ableitbare Eingabe (AI-032, Punkt 3); ein neuer Lauf
+//!    öffnet solche Einträge wieder, deren Eingaben inzwischen vorliegen (AI-032, „Neu crawlen“).
 //! 6. [`DecisionRun`] mit eigenen Adapter-Instanzen (Auflage E8) und dem Besitz als [`OwnerLease`] (`finish` in jedem
 //!    Ende-Pfad); Pause, Stopp und Abbruch über das Register ([`super::controls`]).
 //! 7. Ende: fertig bzw. gestoppt → `finish_run` (die Zeile ist abgeschlossen); Pause, Abbruch und ausstehende
@@ -322,6 +323,46 @@ fn reopen_segment_skips(
     Ok(rows)
 }
 
+/// AI-032, „Neu crawlen“ (23.12.2026): `Skipped (input unavailable)` wird wieder offen, wenn die Eingaben der Seite inzwischen
+/// vorliegen. Entschieden wird an den Seiten dieses Laufs, nicht beim Neu-Crawlen: So sendet ein Lauf, der noch mit dem
+/// Stand davor arbeitet, den Eintrag nicht ohne Eingabe.
+fn reopen_input_skips(
+    conn: &Connection,
+    questions: &[ActiveQuestion],
+    pages: &[PageAiFields],
+    write: bool,
+) -> Result<Vec<AnswerRow>, StoreError> {
+    let skipped = os_model::ai::AiStatus::SkippedInputUnavailable.to_string();
+    let pending = os_model::ai::AiStatus::Pending.to_string();
+    let by_id: BTreeMap<i64, &PageAiFields> = pages.iter().map(|p| (p.url_id, p)).collect();
+    let mut stmt = conn.prepare(
+        "SELECT url_id FROM ai_answers \
+         WHERE question_id = ?1 AND question_version = ?2 AND params_hash = '' AND status = ?3",
+    )?;
+    let mut rows = Vec::new();
+    for q in questions.iter().filter(|q| !q.def.is_template()) {
+        let version = q.def.version.to_string();
+        let ids = stmt
+            .query_map([q.def.id.as_str(), version.as_str(), &skipped], |r| {
+                r.get::<_, i64>(0)
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.extend(
+            ids.into_iter()
+                .filter(|id| {
+                    by_id
+                        .get(id)
+                        .is_some_and(|p| !items::input_unavailable(&q.def, p))
+                })
+                .map(|id| AnswerRow::status_only(id, &q.def.id, &version, "", "{}", &pending)),
+        );
+    }
+    if write && !rows.is_empty() {
+        answers::upsert_all(conn, &rows)?;
+    }
+    Ok(rows)
+}
+
 /// Status eines Eintrags mit den noch nicht geschriebenen Zeilen `pending` (Voranschlag, M4-D02b-N1).
 fn status_with(
     conn: &Connection,
@@ -482,6 +523,12 @@ fn prepare_segments(
     // M4-D02b).
     if job.confirmation != JobConfirmation::Resume && job.selection.sends_open() {
         rows = reopen_segment_skips(file.conn(), questions, &job.pages, &segments, write)?;
+        rows.extend(reopen_input_skips(
+            file.conn(),
+            questions,
+            &job.pages,
+            write,
+        )?);
     }
     let unavailable =
         mark_unavailable_in_segments(file.conn(), questions, &job.pages, &segments, &rows, write)?;

@@ -784,6 +784,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         cfg: init.cfg,
         primed_origins: init.primed_origins,
         ai: Default::default(),
+        store_ai_inputs: AtomicBool::new(false),
     });
     sh.host_pacer.configure(&sh.cfg);
     (sh, control)
