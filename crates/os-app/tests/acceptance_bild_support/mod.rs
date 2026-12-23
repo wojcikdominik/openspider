@@ -499,11 +499,15 @@ pub fn crawl_daten(datei: &Path) -> Vec<String> {
             .conn()
             .prepare(&format!("SELECT * FROM {tabelle}"))
             .unwrap_or_else(|e| panic!("{tabelle}: {e}"));
-        let spalten = stmt.column_count();
+        // `change_seq` ist der interne Änderungszähler der Ansichten: Ihn erhöht auch eine KI-Antwort zum Bild.
+        let spalten: Vec<usize> = (0..stmt.column_count())
+            .filter(|i| stmt.column_name(*i).unwrap() != "change_seq")
+            .collect();
         let mut zeilen = stmt.query([]).unwrap();
         while let Some(z) = zeilen.next().unwrap() {
-            let werte: Vec<String> = (0..spalten)
-                .map(|i| format!("{:?}", z.get_ref(i).unwrap()))
+            let werte: Vec<String> = spalten
+                .iter()
+                .map(|i| format!("{:?}", z.get_ref(*i).unwrap()))
                 .collect();
             out.push(format!("{tabelle}: {}", werte.join("|")));
         }

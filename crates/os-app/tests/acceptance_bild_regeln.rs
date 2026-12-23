@@ -562,9 +562,19 @@ struct Geschuetzt {
     ki: Ki,
     www: Bildserver,
     app: os_app::App,
-    netz: TestNetwork,
     datei: std::path::PathBuf,
     _dir: tempfile::TempDir,
+}
+
+/// Neues Testnetz für den KI-Lauf: `www` bleibt erreichbar, der Bildhost zeigt jetzt auf `bilder`. Ein neues Netz, weil
+/// das alte seine früheren Antworten der Reihe nach abarbeitet.
+fn neues_netz(app: &os_app::App, bilder: IpAddr) -> TestNetwork {
+    let netz = TestNetwork::new();
+    netz.answer("www.site.test", [IpAddr::V4(Ipv4Addr::LOCALHOST)]);
+    netz.answer("bilder.site.test", [bilder]);
+    netz.treat_as_public(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    os_app::session::protection::attach_test_network(app, netz.clone());
+    netz
 }
 
 /// Mit `block` begonnener Crawl von `www.site.test` (über den MCP-Dienst der App) mit Bildern auf `www` und `bilder`;
@@ -630,7 +640,6 @@ async fn geschuetzter_crawl() -> Geschuetzt {
         ki,
         www,
         app,
-        netz,
         datei,
         _dir: dir,
     }
@@ -654,8 +663,7 @@ async fn zielschutz_des_crawls_gilt_fuer_bilder_und_weiterleitungen() {
     let g = geschuetzter_crawl().await;
     let privat = Bildserver::start_an("[::1]:0");
     // Der Bildhost zeigt inzwischen auf eine private Adresse.
-    g.netz
-        .answer("bilder.site.test", [IpAddr::V6(Ipv6Addr::LOCALHOST)]);
+    let netz = neues_netz(&g.app, IpAddr::V6(Ipv6Addr::LOCALHOST));
     let (p, i) = (g.www.port, privat.port);
     g.www.setze(
         "www.site.test",
@@ -676,7 +684,6 @@ async fn zielschutz_des_crawls_gilt_fuer_bilder_und_weiterleitungen() {
         json!({"schemaVersion": dto["schemaVersion"], "generator": dto["generator"], "config": dto["config"]}),
     )
     .await;
-    let vorher = g.netz.connection_attempts();
     d05::run_ai(&g.app, true).await.expect("KI-Lauf");
     let e = je_alt(&g.datei);
     assert_eq!(e["Gut"], ("Success".into(), None));
@@ -690,7 +697,7 @@ async fn zielschutz_des_crawls_gilt_fuer_bilder_und_weiterleitungen() {
     assert_eq!(privat.abrufe().len(), 0, "0 Verbindungen zum privaten Ziel");
     assert_eq!(g.www.zahl_host("bilder.site.test"), 0);
     // Höchstens die vier Abrufe auf www: robots.txt, gut, um, zahl.
-    assert!(g.netz.connection_attempts() - vorher <= 4);
+    assert!(netz.connection_attempts() <= 4);
     assert_eq!(g.ki.anfragen().len(), 1);
 }
 
@@ -707,9 +714,7 @@ async fn geschuetzter_crawl_mit_positivliste_laedt_ohne_sie() {
         let f = os_store::CrawlFile::open(&g.datei, os_store::OpenMode::ReadWrite).unwrap();
         f.set_meta("private_targets_exceptions", "1").unwrap();
     }
-    g.netz
-        .answer("bilder.site.test", [IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))]);
-    let vorher = g.netz.connection_attempts();
+    let netz = neues_netz(&g.app, IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)));
     d05::run_ai(&g.app, true).await.expect("KI-Lauf");
     let e = je_alt(&g.datei);
     assert_eq!(e["Gut"], ("Success".into(), None), "geschützt geladen");
@@ -719,7 +724,7 @@ async fn geschuetzter_crawl_mit_positivliste_laedt_ohne_sie() {
     );
     assert_eq!(g.www.zahl_host("bilder.site.test"), 0);
     assert!(
-        g.netz.connection_attempts() - vorher <= 4,
+        netz.connection_attempts() <= 4,
         "kein Verbindungsversuch zu 10.0.0.5"
     );
 }

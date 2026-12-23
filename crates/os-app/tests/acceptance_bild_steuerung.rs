@@ -230,7 +230,7 @@ async fn bilder_tab(f: &Fall) -> (Vec<String>, Vec<String>) {
         .collect();
     assert!(!spalten.is_empty(), "Spalten der Frage im Tab Images");
     spalten.insert(0, "Address".into());
-    let spec = json!({"kind": "tab", "tab": "Images", "filter": "All", "search": null, "sort": null, "segment": null, "compare": null});
+    let spec = json!({"kind": "tab", "tab": "Images", "filter": "All", "search": null, "sort": [], "segment": null, "compare": null});
     let mut h = d05::call(
         &f.app,
         "view.open",

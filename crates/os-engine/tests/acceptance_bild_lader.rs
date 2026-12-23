@@ -312,7 +312,7 @@ fn mit_sitzung(sitzung: Option<Vec<LoginCookie>>) -> (Bildserver, CrawlImageLoad
         profile: Some("mitglied".into()),
         ..FormLogin::default()
     }];
-    cfg.auth.session_guard = vec!["abmelden".into()];
+    cfg.auth.session_guard = vec![".*abmelden.*".into()];
     let geheimnisse = MemorySecretStore::new();
     if let Some(cookies) = sitzung {
         let c = CapturedSession {
@@ -364,7 +364,9 @@ async fn ohne_gespeicherte_sitzung_wird_der_host_nicht_abgerufen() {
 }
 
 // spec: AI-026
-// Dieselbe Regel für eine abgelaufene Sitzung: Sie ist nicht mehr verfügbar; ein Abruf ohne ihre Cookies liefe anonym
+// spec: CRAWL-120
+// Dieselbe Regel für eine abgelaufene Sitzung („Abgelaufen“, sobald das früheste Ablaufdatum der übernommenen Cookies
+// überschritten ist, CRAWL-120): Sie ist nicht mehr verfügbar; ein Abruf ohne ihre Cookies liefe anonym
 // gegen den geschützten Bereich.
 #[tokio::test]
 async fn mit_abgelaufener_sitzung_wird_der_host_nicht_abgerufen() {

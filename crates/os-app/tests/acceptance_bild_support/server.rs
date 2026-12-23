@@ -353,8 +353,11 @@ fn bediene(mut s: TcpStream, z: &Zustand) -> std::io::Result<()> {
         return s.shutdown(std::net::Shutdown::Write);
     }
     if let Art::NurAngekuendigt { .. } = antwort.art {
-        while !z.ende.load(Ordering::SeqCst) && !geschlossen(&mut s) {}
-        return Ok(());
+        loop {
+            if z.ende.load(Ordering::SeqCst) || geschlossen(&mut s) {
+                return Ok(());
+            }
+        }
     }
     let gesamt = match antwort.art {
         Art::OhneLaenge { bytes } => bytes.max(antwort.koerper.len() as u64),
