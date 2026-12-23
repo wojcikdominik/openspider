@@ -45,6 +45,7 @@ import { useSharedFilterCount } from "../sidebar/frame/useSidebarQuery";
 import { openExport as openExportDialog, registerExportContext } from "../export/model";
 import { SelectionModel } from "../../state/selection";
 import { contextSelection, openSelected, launchBrowser } from "./actions";
+import { allSelectedIds } from "./selection";
 import { hasAction, runAction } from "../../ui/actions";
 import { registerMenuContributions } from "../../ui/menu/registry";
 import { viz } from "../../ipc/viz";
@@ -64,7 +65,19 @@ import { SemanticGuide } from "../ai/semantic/SemanticGuide";
 const SEMANTIC_FILTERS: readonly string[] = ["Semantically Similar", "Low Relevance Content"];
 
 /** The URLs an action was requested for, with their number and the crawl they belong to. */
-type PickedSelection = { selection: Selection; total: number; crawlId?: string };
+type PickedSelection = { selection: Selection; total: number; crawlId?: string; address?: string };
+/** UI-114: the address of a selection of exactly one URL; `undefined` if it is not (or no longer) in this view. */
+async function singleAddress(source: ViewDataSource, { selection, total }: PickedSelection): Promise<string | undefined> {
+  if (total !== 1) return undefined;
+  try {
+    const id = selection.kind === "ids" ? selection.ids[0] : (await allSelectedIds())?.[0];
+    const row = id === undefined ? null : await source.locate(id);
+    if (row === null) return undefined;
+    const rows = await view.rows({ viewId: source.viewId, version: source.version, offset: row, limit: 1, columns: ["Address"] });
+    const address = rows.cells[0]?.[0];
+    return rows.rowKeys[0] === id && typeof address === "string" ? address : undefined;
+  } catch { return undefined; } // The question also works without the address.
+}
 const ignoreSelection = () => undefined;
 const ignoreContext = () => undefined;
 export function UpperTable() {
@@ -267,8 +280,9 @@ function RegularUpperTable() {
   const requestRemoval = async (fromKeyboard = false) => {
     const picked = pickSelection();
     if (!picked) return;
-    if (!fromKeyboard && !await confirmsRemoval()) await actOnSelection("remove", picked);
-    else { setSkipRemoval(false); setRemoval(picked); setRemove(true); }
+    const [asks, address] = await Promise.all([fromKeyboard || confirmsRemoval(), source ? singleAddress(source, picked) : undefined]);
+    if (!asks) await actOnSelection("remove", picked);
+    else { setSkipRemoval(false); setRemoval({ ...picked, address }); setRemove(true); }
   };
   const copy = (keys: string[], cell = false) => {
     if (!source) return;
@@ -468,6 +482,7 @@ function RegularUpperTable() {
       footer={<DialogFooter okLabel={t("u10-remove")} cancelLabel={t("u10-cancel")} okVariant="danger"
         onOk={() => { setRemove(false); void (async () => { if (skipRemoval) await saveTableState({ tableConfirmRemove: false }); if (removal) await actOnSelection("remove", removal); })().catch(fail); }} onCancel={() => setRemove(false)} />}>
       <p>{t("u10-remove-confirm", { count: removal?.total ?? 0 })}</p>
+      {removal?.address !== undefined && <p className="u10-remove-address">{removal.address}</p>}
       <Checkbox isSelected={skipRemoval} onChange={setSkipRemoval}>{t("u10-dont-ask")}</Checkbox>
     </Dialog>
     <Dialog title={t("u10-copy-rows")} isOpen={copyConfirm} onOpenChange={open => { setCopyConfirm(open); if (!open) copyResolve.current?.(false); }}

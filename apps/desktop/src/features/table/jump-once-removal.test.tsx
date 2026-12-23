@@ -191,3 +191,26 @@ it("Recrawl after a jump and a new sort order runs for all marked URLs", async (
   fireEvent.click(await screen.findByRole("menuitem", { name: "Recrawl" }));
   await waitFor(() => expect(fx.core.calls.filter(c => c.cmd === "crawl.recrawl").map(c => c.args)).toEqual([{ selection: { kind: "ids", ids: [3, 4, 5] } }]));
 });
+
+// spec: UI-114
+it("the question names the address of exactly one URL, and only the number of several", async () => {
+  await mounted(); mark(3);
+  await openRemove(3);
+  const dialog = screen.getByRole("dialog", { name: "Remove" });
+  expect(dialog).toHaveTextContent("Remove 1 selected URLs from this crawl?");
+  expect(dialog).toHaveTextContent("https://fixture.invalid/3");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" })); await settle();
+  mark(3, 4);
+  await openRemove(4);
+  expect(screen.getByRole("dialog", { name: "Remove" })).not.toHaveTextContent("https://fixture.invalid/");
+});
+
+// spec: UI-114
+it("the question names the address of the only row of a select-all", async () => {
+  fx.replaceRows([row(7)]);
+  render(<UpperTable />); await waitFor(() => expect(capture.grid?.source.rowKey(0)).toBe(7));
+  const { viewId, version } = capture.grid!.source;
+  act(() => capture.grid!.onSelectionChange(SelectionModel.empty().all(viewId, version)));
+  await openRemove(7);
+  expect(screen.getByRole("dialog", { name: "Remove" })).toHaveTextContent("https://fixture.invalid/7");
+});
