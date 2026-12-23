@@ -329,7 +329,24 @@ async fn the_preview_loads_exactly_one_image_on_request() {
 #[tokio::test]
 async fn images_tab_lists_the_suggestions() {
     let h = home(|_| {}).await;
+    // Die Tab-Liste der App nennt den Filter, sobald die Crawl-Datei Vorschläge hat.
+    let offered = |tabs: Value| {
+        let images = tabs
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "Images")
+            .unwrap()
+            .clone();
+        images["filters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["id"] == "AI Alt Text Suggestions")
+    };
+    assert!(!offered(h.call("catalog.tabs", Value::Null).await));
     h.run(&alt("default")).await;
+    assert!(offered(h.call("catalog.tabs", Value::Null).await));
     let cfg = h.file().config().unwrap();
     let tabs = os_analyze::tabs::configured_for_switch(&cfg, Some(&h.file()), true);
     for (tab, filter) in [

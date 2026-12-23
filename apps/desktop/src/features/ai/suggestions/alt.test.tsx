@@ -168,10 +168,14 @@ it("lädt den Tab-Katalog nach dem Lauf neu, solange „Images“ den Filter nic
   expect(loads).toBe(0);
   useSession.setState({ ops: op("done") } as never);
   expect(loads).toBe(1);
+  // Ein Lauf, der zwischen zwei Ticks endet, war nie als „running“ zu sehen.
+  const second = { b: { labelKey: "op-ai-suggest", state: "done" } };
+  useSession.setState({ ops: { ...op("done"), ...second } } as never);
+  expect(loads).toBe(2);
   useTabs.setState({ catalog: images(["All", "AI Alt Text Suggestions"]) } as never);
   useSession.setState({ ops: op("running") } as never);
-  useSession.setState({ ops: {} } as never);
-  expect(loads).toBe(1);
+  useSession.setState({ ops: op("done") } as never);
+  expect(loads).toBe(2);
   off();
 });
 

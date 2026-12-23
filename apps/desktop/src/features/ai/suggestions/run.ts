@@ -38,10 +38,12 @@ export function startSuggestRun(args: SuggestRunArgs = { tasks: ["suggest-title"
  * hat (AI-073): Der Kern führt ihn erst, sobald die Crawl-Datei Alt-Text-Vorschläge enthält. Liefert die Abmeldung.
  */
 export function reloadTabsAfterSuggestRun(): () => void {
-  const running = (ops: ReturnType<typeof useSession.getState>["ops"]) =>
-    Object.values(ops).some((o) => o.labelKey === "op-ai-suggest" && o.state === "running");
+  // Ein kurzer Lauf kann zwischen zwei Ticks enden und ist dann nie als „running“ zu sehen: jedes neue Ende zählt.
   return useSession.subscribe((s, prev) => {
-    if (s.ops === prev.ops || !running(prev.ops) || running(s.ops)) return;
+    if (s.ops === prev.ops) return;
+    const ended = Object.entries(s.ops).some(([id, o]) =>
+      o.labelKey === "op-ai-suggest" && o.state !== "running" && (prev.ops[id]?.state ?? "running") === "running");
+    if (!ended) return;
     const { loaded, catalog, load } = useTabs.getState();
     const images = catalog.find((t) => t.id === "Images");
     if (loaded && images && !images.filters.some((f) => f.id === "AI Alt Text Suggestions")) void load();
