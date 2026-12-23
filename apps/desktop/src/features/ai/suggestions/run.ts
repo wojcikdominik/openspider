@@ -16,7 +16,7 @@ export type SuggestScope =
 
 /** Argumente von {@link startSuggestRun}. */
 export interface SuggestRunArgs {
-  /** Aufgaben `suggest-title`, `suggest-meta` (wie `AiRunArgs.tasks`). */
+  /** Aufgaben `suggest-title`, `suggest-meta`, `suggest-h1`, `suggest-alt` (wie `AiRunArgs.tasks`). */
   tasks: string[];
   elements?: ElementId[];
   scope?: SuggestScope;

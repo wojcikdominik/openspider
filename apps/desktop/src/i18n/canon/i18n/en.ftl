@@ -294,6 +294,7 @@ filter-self-reported-probabilities = Self-reported Probabilities
 filter-titles = Titles
 filter-meta-descriptions = Meta Descriptions
 filter-h1 = H1
+filter-ai-alt-text-suggestions = AI Alt Text Suggestions
 filter-alt-text = Alt Text
 filter-no-valid-suggestion = No Valid Suggestion
 filter-accepted = Accepted

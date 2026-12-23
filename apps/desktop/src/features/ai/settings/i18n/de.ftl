@@ -108,6 +108,7 @@ ai-sugg-options-title = Optimierungsvorschläge
 ai-sugg-options-candidates = Kandidaten je URL und Element (1–5)
 ai-sugg-options-repair-rounds = Reparaturrunden der Validierung (0–3)
 ai-sugg-options-range = Bitte eine ganze Zahl von { $min } bis { $max } eingeben.
+ai-sugg-options-h1-may-equal-title = H1 darf dem Seitentitel gleichen
 ai-sugg-options-rules = Prüfregeln der Validierung
 ai-sugg-options-rule = ({ $n }) { $name }
 ai-sugg-options-rule-length = Zeichenlänge
