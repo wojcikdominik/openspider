@@ -612,18 +612,19 @@ impl Worker {
         drop((run, _turn));
         if inbox.end == Some(AiQueueEnd::Drain) && self.control.state() == ControlState::Running {
             if let (Some(env), Some(texts)) = (&self.embeddings, inbox.texts.take()) {
-                self.embed(env, texts).await;
+                self.embed(env, texts, inbox.prompt_pages.take()).await;
             }
         }
     }
 
     /// Fordert die Seitenvektoren an, bevor die Crawl-Analyse beginnt (04 INTEG-180). Ohne Kostenbestätigung bleiben die
     /// Seiten über der Schwelle offen (`Pending (confirmation)`).
-    async fn embed(&self, env: &RunEnv, texts: PageTextReader) {
+    async fn embed(&self, env: &RunEnv, texts: PageTextReader, pages: Option<PromptPageReader>) {
         let job = crate::embeddings::run::EmbeddingJob {
             crawl_path: self.start.crawl_file.clone(),
             config: self.start.config.clone(),
             texts,
+            pages,
             confirmation: job::JobConfirmation::Unconfirmed,
             selection: Selection::Open,
         };

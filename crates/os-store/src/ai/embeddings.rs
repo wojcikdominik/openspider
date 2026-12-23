@@ -10,6 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use os_model::config::{PAGE_EMBEDDING_PROMPT, PAGE_EMBEDDING_VERSION};
+use os_model::CrawlConfig;
 use rusqlite::OptionalExtension;
 
 use crate::error::StoreError;
@@ -22,7 +24,7 @@ pub type Connection = rusqlite::Connection;
 
 /// Herkunft eines Vektors: Embedding-Satz (Prompt), sein Stand sowie Anbieter, Modell und Dimension.
 ///
-/// Eigene Embedding-Prompts (INTEG-166) fehlen noch; heute gibt es nur den mitgelieferten (INTEG-180).
+/// Der mitgelieferte Prompt hat eine feste Version, ein eigener die Kennung seines Inhalts ([`version_in`]).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EmbeddingSource {
     /// Kennung des Embedding-Satzes (`embeddings.source_prompt`).
@@ -403,6 +405,69 @@ pub fn set_current_inputs(conn: &Connection, rows: &[(i64, String)]) -> Result<b
     }
     tx.commit()?;
     Ok(changed)
+}
+
+/// `url_ext`-Schlüssel des heutigen Eingabetexts eines Prompts. Eigene Prompts senden andere Texte als der mitgelieferte und haben
+/// deshalb je einen Schlüssel; auch sie liegen im Namensraum `content`.
+fn input_key(prompt_id: &str) -> String {
+    if prompt_id == PAGE_EMBEDDING_PROMPT {
+        return INPUT_KEY.into();
+    }
+    // Kennungen enthalten keinen Unterstrich, der Ersatz ist also umkehrbar.
+    format!("{INPUT_KEY}_{}", prompt_id.replace('-', "_"))
+}
+
+/// Wie [`current_inputs`] für den Prompt eines Satzes.
+pub fn inputs_of(conn: &Connection, prompt_id: &str) -> Result<BTreeMap<i64, String>, StoreError> {
+    let mut stmt =
+        conn.prepare_cached("SELECT url_id, v_text FROM url_ext WHERE key = ?1 AND v_text <> ''")?;
+    let rows = stmt.query_map([input_key(prompt_id)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let own: BTreeMap<i64, String> = rows.collect::<Result<_, _>>()?;
+    if own.is_empty() {
+        // Ohne eigene Angaben zählt ein Vektor nur, wenn er zum mitgelieferten Seitentext gehört.
+        return current_inputs(conn);
+    }
+    Ok(own)
+}
+
+/// Wie [`set_current_inputs`] für den Prompt eines Satzes. Läuft auch innerhalb einer Transaktion des Aufrufers.
+pub fn set_inputs_of(
+    conn: &Connection,
+    prompt_id: &str,
+    rows: &[(i64, String)],
+) -> Result<bool, StoreError> {
+    let key = input_key(prompt_id);
+    let mut known =
+        conn.prepare_cached("SELECT v_text FROM url_ext WHERE url_id = ?1 AND key = ?2")?;
+    let mut changed = false;
+    for (url_id, hash) in rows {
+        let old: Option<Option<String>> = known
+            .query_row(rusqlite::params![url_id, key], |r| r.get(0))
+            .optional()?;
+        if old.flatten().unwrap_or_default() != *hash {
+            put_ext(conn, *url_id, &key, hash)?;
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
+/// Heutiger Stand (`prompt_version`) eines Embedding-Prompts in dieser Konfiguration; `None`, wenn es ihn nicht gibt.
+pub fn version_in(cfg: &CrawlConfig, prompt_id: &str) -> Option<String> {
+    if prompt_id == PAGE_EMBEDDING_PROMPT {
+        return Some(PAGE_EMBEDDING_VERSION.into());
+    }
+    let prompt = os_model::ai::prompts::embedding_prompt(cfg, prompt_id)?;
+    prompt.def.as_ref().map(super::prompt_results::version_of)
+}
+
+/// Sätze, die zur heutigen Konfiguration gehören: zum mitgelieferten Prompt und zu den eigenen in ihrem heutigen Stand (INTEG-188).
+pub fn current_sets(conn: &Connection, cfg: &CrawlConfig) -> Result<Vec<StoredSet>, StoreError> {
+    let mut all = sets(conn)?;
+    all.retain(|s| {
+        version_in(cfg, &s.source.prompt_id).as_deref() == Some(s.source.prompt_version.as_str())
+    });
+    Ok(all)
 }
 
 fn put_ext(conn: &Connection, url_id: i64, key: &str, value: &str) -> Result<(), StoreError> {

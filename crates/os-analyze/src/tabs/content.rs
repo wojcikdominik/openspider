@@ -533,6 +533,12 @@ pub fn bind_analysis_params(
         };
         *value = Value::Bool(state(SIMILAR_FILTER)? || state(LOW_RELEVANCE_FILTER)?);
     }
+    if let Some((_, value)) = params
+        .iter_mut()
+        .find(|(name, _)| cfg.embeddings.enabled && name == ":semantic_prompt")
+    {
+        *value = Value::Text(crate::semantic::result_prompt(file, cfg)?);
+    }
     if let Some((_, value)) = params.iter_mut().find(|(name, _)| name == ":near_ready") {
         // `state_of_in` vermeidet einen rekursiven Aufbau der konfigurierten Registry.
         *value = Value::Bool(

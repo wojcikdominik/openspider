@@ -20,6 +20,8 @@ pub struct Composed {
     /// Prompt-Text und Inhalt als eigene Teile.
     pub parts: Vec<String>,
     pub redactions: u32,
+    /// Die Inhaltsbegrenzung hat etwas abgeschnitten.
+    pub truncated: bool,
 }
 
 impl std::fmt::Debug for Composed {
@@ -104,6 +106,7 @@ struct Reader<'a> {
     redactor: &'a Redactor,
     limit: Option<usize>,
     redactions: u32,
+    truncated: bool,
 }
 
 impl Reader<'_> {
@@ -133,11 +136,13 @@ impl Reader<'_> {
         Ok(text)
     }
 
-    fn limited(&self, text: String) -> String {
-        match self.limit {
-            Some(limit) => truncate_chars(&text, limit).to_string(),
-            None => text,
-        }
+    fn limited(&mut self, text: String) -> String {
+        let Some(limit) = self.limit else {
+            return text;
+        };
+        let short = truncate_chars(&text, limit);
+        self.truncated |= short.len() < text.len();
+        short.to_string()
     }
 }
 
@@ -154,6 +159,7 @@ pub fn compose(
         redactor,
         limit: def.content_limit(),
         redactions: 0,
+        truncated: false,
     };
     let content = match &def.input {
         PromptInput::Image => return Err(AiStatus::SkippedInputUnavailable),
@@ -212,6 +218,7 @@ pub fn compose(
         system,
         parts,
         redactions: reader.redactions,
+        truncated: reader.truncated,
     })
 }
 

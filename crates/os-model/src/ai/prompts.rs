@@ -433,6 +433,17 @@ impl PromptDef {
     }
 }
 
+/// Eigener Prompt der Kategorie Embeddings mit dieser Kennung als Quelle der semantischen Analyse (INTEG-180, INTEG-188). `None` =
+/// kein solcher Prompt. Der Schalter des Prompts zählt nicht: Die Quelle ist ausdrücklich gewählt.
+pub fn embedding_prompt(cfg: &CrawlConfig, id: &str) -> Option<PromptEntry> {
+    read_prompts(cfg, &cfg.ai.prompts).into_iter().find(|p| {
+        p.id == id
+            && p.def
+                .as_ref()
+                .is_some_and(|d| d.category() == Some(PromptCategory::Embeddings))
+    })
+}
+
 /// Namen der Extraktoren in Spaltenreihenfolge, unbenannte als `Extractor <n>` (INTEG-040).
 pub fn extractor_names(cfg: &CrawlConfig) -> Vec<String> {
     let extractors = &cfg.custom_extraction.extractors;

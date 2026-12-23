@@ -1034,6 +1034,8 @@ impl<'a> Session<'a> {
             for (id, hash, _) in &rows {
                 known.entry(hash.clone()).or_insert((*id, dimensions));
             }
+            let inputs = rows.iter().map(|(id, hash, _)| (*id, hash.clone()));
+            commit.inputs = Some((p.def.id.clone(), inputs.collect()));
             commit.vectors = Some((p.source(dimensions), rows));
         }
         if let Err(e) = store::commit(run.conn, &commit) {
@@ -1092,6 +1094,7 @@ impl<'a> Session<'a> {
             &PromptCommit {
                 requests: vec![(row, requests::RequestDetails::default())],
                 vectors,
+                inputs: Some((p.def.id.clone(), vec![(url_id, hash.to_string())])),
                 results: vec![p.result(
                     url_id,
                     &AiStatus::SuccessCached,
@@ -1499,6 +1502,11 @@ async fn run_owned(
         outcome.run_id = Some(run_id);
         outcome.requests = run.requests.get();
         outcome.commit_errors = run.errors.take();
+        // Neue Vektoren der Embedding-Quelle machen die gespeicherte Analyse alt (INTEG-180).
+        let source = job.config.embeddings.prompt_id();
+        if job.config.embeddings.enabled && session.prompts.iter().any(|p| p.def.id == source) {
+            os_store::ai::embeddings::mark_analysis_stale(conn)?;
+        }
     }
     for p in &session.prompts {
         outcome.statuses.insert(

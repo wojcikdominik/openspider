@@ -95,8 +95,13 @@ impl EmbeddingsConfig {
 }
 
 impl CrawlConfig {
-    /// Ausdrückliche Modellwahl der Aufgabe `embedding` als `anbieter/modell`; leer = Standardmodell (08 AI-011).
+    /// Ausdrückliche Modellwahl der Aufgabe `embedding` als `anbieter/modell`; leer = Standardmodell (08 AI-011). Ein eigener
+    /// Prompt als Quelle nennt sein Modell selbst; dann steht hier `prompt:<Kennung>`.
     pub fn embedding_choice(&self) -> String {
+        let prompt = self.embeddings.prompt_id();
+        if prompt != PAGE_EMBEDDING_PROMPT {
+            return format!("prompt:{prompt}");
+        }
         self.ai
             .tasks
             .get("embedding")

@@ -218,7 +218,8 @@ fn semantic_rows(
         return Ok(0);
     }
     let mut stmt = crate::links_export::sql(job.file.conn().prepare(sql))?;
-    let mut rows = crate::links_export::sql(stmt.query([job.cfg.embeddings.prompt_id()]))?;
+    let prompt = os_analyze::semantic::result_prompt(job.file, job.cfg)?;
+    let mut rows = crate::links_export::sql(stmt.query([prompt]))?;
     let mut count = 0;
     while let Some(row) = crate::links_export::sql(rows.next())? {
         let mut values = Vec::with_capacity(kinds.len());
