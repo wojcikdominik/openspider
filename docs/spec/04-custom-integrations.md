@@ -2205,7 +2205,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 ### INTEG-184 Embedding-Filterregeln
 - **Priorität:** P1
 - **Beschreibung:** Regeln legen fest, welche URLs in die Analyse eingehen und welche Paare verglichen werden. Zwei Regelarten sind kombinierbar:
-  - **Einschluss-/Ausschlussregeln** (Regex auf `Address`) bestimmen die Vergleichsmenge für Ähnlichkeit, Zentroid und Low Relevance. Gibt es mindestens eine Einschlussregel, gehören nur passende URLs dazu; eine Ausschlussregel hat Vorrang vor einer Einschlussregel. Option „nur innerhalb gleicher Regel vergleichen": Ein Paar wird nur verglichen, wenn beide URLs dieselbe Einschlussregel erfüllen (z. B. nur `/blog/` mit `/blog/`).
+  - **Einschluss-/Ausschlussregeln** (Regex auf `Address`) bestimmen die Vergleichsmenge für Ähnlichkeit, Zentroid, Low Relevance, semantische Suche (INTEG-185) und Cluster-Diagramm (INTEG-186). **Klarstellung 23.12.2026 (OS-Festlegung):** Maßgeblich sind die Regeln zum Zeitpunkt der Abfrage; eine nachträglich ergänzte Regel wirkt auch auf bereits vorhandene Vektoren. Gibt es mindestens eine Einschlussregel, gehören nur passende URLs dazu; eine Ausschlussregel hat Vorrang vor einer Einschlussregel. Option „nur innerhalb gleicher Regel vergleichen": Ein Paar wird nur verglichen, wenn beide URLs dieselbe Einschlussregel erfüllen (z. B. nur `/blog/` mit `/blog/`).
   - **Quell-/Zielmuster-Paare** (je Regel ein Regex für die Quelle und eines für das Ziel): Gibt es mindestens eine Paarregel, werden nur gerichtete Paare (A, B) verglichen, bei denen A das Quell- und B das Zielmuster derselben Regel erfüllt. Anwendungsfälle: Weiterleitungs-Mapping „alte Struktur → neue Struktur", Staging nur gegen Live. Paarregeln wirken nur auf INTEG-181/183, nicht auf Zentroid und Low Relevance.
   - **Nur indexierbare Seiten** (Standard an) **(OpenSpider-Erweiterung):** Nicht indexierbare URLs gehören nicht zur Vergleichsmenge und werden nicht an den Anbieter gesendet. Die Referenz-Doku beschreibt eine solche Option nur für Duplikate, nicht für Embeddings (Annahme: die Referenz analysiert alle Seiten mit Embedding; der Paritäts-Standard wäre dann „aus").
   - Auswertung: Ein Paar (A, B) wird verglichen, wenn beide URLs zur Vergleichsmenge gehören, eine vorhandene Paarregel für (A, B) zutrifft und – bei aktiver Option – A und B eine gemeinsame Einschlussregel erfüllen.
@@ -2229,7 +2229,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 - **Akzeptanzkriterien:**
   - [ ] Frische Installation: Mindestscore 0,5.
   - [ ] Anfrage „Laufschuhe für Marathon" listet die 3 Laufschuh-Seiten oben (Mock-Vektor der Anfrage vordefiniert).
-  - [ ] Mindestscore 0,5 blendet alle Treffer < 0,5 aus; ein Treffer mit genau 0,5 bleibt sichtbar. Mindestscore 0,0 zeigt alle URLs mit Vektor.
+  - [ ] Mindestscore 0,5 blendet alle Treffer < 0,5 aus; ein Treffer mit genau 0,5 bleibt sichtbar. Mindestscore 0,0 zeigt alle URLs der Vergleichsmenge (INTEG-184) mit Vektor.
   - [ ] Ansicht „Zentroid" sortiert nach `Semantic Relevance Score`.
   - [ ] Die Anfrage verbraucht genau 1 Embedding-Request.
 - **Testfixture:** wie INTEG-181 + vordefinierter Anfrage-Vektor.
