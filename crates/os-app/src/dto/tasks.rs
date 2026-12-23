@@ -191,8 +191,7 @@ pub struct TaskDef {
     pub evnxt: Option<TaskEvnxt>,
 }
 
-/// „An die Cloud senden“ einer Aufgabe (CLOUD-015). Eine eigene Einwilligung der Aufgabe (Rechner ohne App) zeigt und setzt der
-/// Dialog nicht; beim Speichern bleibt sie erhalten.
+/// „An die Cloud senden“ einer Aufgabe (CLOUD-015).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskEvnxt {
@@ -200,6 +199,21 @@ pub struct TaskEvnxt {
     pub website: String,
     /// Auch bei Anmeldung, privater Adresse oder Cookie-Fund senden (`--accept-publish-warning`).
     pub accept_publish_warning: bool,
+    /// Eigene Einwilligung der Aufgabe (Rechner ohne App). Nur Anzeige: Beim Speichern zählt die der gespeicherten Aufgabe,
+    /// eine hier mitgegebene wird übergangen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub consent: Option<TaskEvnxtConsent>,
+}
+
+/// Eigene Einwilligung einer Aufgabe; sie gilt je Konto und Version der Inhaltsliste (CLOUD-017).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskEvnxtConsent {
+    /// Konto-ID in evnxt.
+    pub account_id: String,
+    /// Version der Inhaltsliste.
+    pub content_version: u32,
 }
 
 /// Ergebnis des Sendens nach einem Lauf.

@@ -467,6 +467,44 @@ async fn too_little_space_builds_nothing_and_a_full_disk_leaves_nothing() {
     assert_eq!(s.writes(), 0);
 }
 
+// Eine neue Version der Bereinigungsregeln ändert die Inhaltskennung jedes Crawls: Die neue Fassung wird übertragen und ersetzt
+// die alte, zählt aber nicht erneut.
+// spec: CLOUD-014
+#[tokio::test]
+async fn new_cleaning_rules_replace_the_upload_without_counting_again() {
+    let old_rules = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let old = old_rules.clone();
+    let s = Setup::with(move |mut env| {
+        env.build = Arc::new(move |request: &os_store::share::CopyRequest<'_>| {
+            let mut copy = os_store::share::build_copy(request)?;
+            if old.load(Ordering::SeqCst) {
+                // Dieselbe Kopie, wie sie eine frühere Regelversion gekennzeichnet hätte.
+                copy.content_sha256 = "3".repeat(64);
+            }
+            Ok(copy)
+        });
+        env
+    })
+    .await;
+    let crawl = s.crawl(1);
+    let first = s.send(&crawl).await.unwrap();
+    assert!(matches!(first, SendOutcome::Sent(_)));
+    let used = s.used();
+    s.ready(&upload_id(&first));
+
+    old_rules.store(false, Ordering::SeqCst);
+    let second = s.send(&crawl).await.unwrap();
+    assert!(matches!(second, SendOutcome::Sent(_)), "{second:?}");
+    assert_ne!(upload_id(&first), upload_id(&second));
+    assert_eq!(s.used(), used, "derselbe Crawl zählt nie doppelt");
+
+    // Mit unveränderten Regeln fließt danach nichts mehr.
+    let sent = s.parts_sent().len();
+    let third = s.send(&crawl).await.unwrap();
+    assert!(!matches!(third, SendOutcome::Sent(_)), "{third:?}");
+    assert_eq!((s.parts_sent().len(), s.used()), (sent, used));
+}
+
 // spec: CLOUD-012
 #[tokio::test]
 async fn changing_or_deleting_the_original_after_the_snapshot_has_no_effect() {

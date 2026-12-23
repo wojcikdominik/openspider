@@ -396,6 +396,11 @@ pub trait AiProvider: Send + Sync {
     fn origin(&self) -> Option<String> {
         None
     }
+    /// Text aus einer Antwort ohne die Geheimnisse dieses Kontos (K4-102, INTEG-161 (16)); Standard: unverändert (Anbieter
+    /// ohne Schlüssel).
+    fn redact(&self, text: &str) -> String {
+        text.to_string()
+    }
     /// Zusätzliche Bestandteile des Cache-Schlüssels je Modell (eigene Endpunkte: Weg der strukturierten Ausgabe, AI-021).
     fn cache_params(&self, model: &str) -> Value {
         let _ = model;
