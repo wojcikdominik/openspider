@@ -78,8 +78,8 @@ pub fn estimate(input: &SuggestEstimate<'_>, cache: &dyn CachedLookup) -> Reques
         .pages
         .iter()
         .map(|page| Entry {
-            page: page.clone(),
-            values: page.field_values(),
+            values: page.checked().field_values(),
+            page: page.checked(),
             fields: input.element.fields(),
             image_tokens: None,
         })

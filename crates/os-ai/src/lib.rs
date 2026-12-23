@@ -12,6 +12,7 @@ pub mod keys;
 pub mod limits;
 pub mod policy;
 pub mod preview;
+pub mod prompt_text;
 pub mod provider;
 pub mod run;
 pub mod run_owner;

@@ -984,6 +984,16 @@ pub fn instantiate(
 ) -> Result<QuestionDef, FieldError> {
     for p in &template.params {
         match (p.kind, values.get(&p.name)) {
+            // AI-070, Nachtrag 23.12.2026: Aus der Website gelangt nur ein geprüfter Sprachcode in die Anweisung.
+            (ParamType::String, Some(ParamValue::String(v)))
+                if crate::policy::InputField::from_id(&p.source).is_some()
+                    && crate::prompt_text::language_code(v).is_none() =>
+            {
+                return Err(FieldError::new(
+                    "/params",
+                    format!("value of parameter {:?} is not a language code", p.name),
+                ))
+            }
             (ParamType::String, Some(ParamValue::String(_)))
             | (ParamType::Candidates, Some(ParamValue::Candidates(_))) => {}
             _ => {

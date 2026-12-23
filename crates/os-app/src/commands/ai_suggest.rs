@@ -277,20 +277,17 @@ pub fn context_with(data: store::SiteData, sources: &BTreeMap<i64, PageSource>) 
             .as_deref()
             .map(excerpt)
             .filter(|t| !t.is_empty());
-        let mut language = source.html_lang;
-        if language.is_none() {
-            let sample = [
-                text.as_deref(),
-                row.title.as_deref(),
-                row.h1.as_deref(),
-                row.meta_description.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-            language = sg::lang::detect(&sample, sg::lang::MIN_CONFIDENCE);
-        }
+        let sample = [
+            text.as_deref(),
+            row.title.as_deref(),
+            row.h1.as_deref(),
+            row.meta_description.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+        let language = os_ai::prompt_text::page_language(source.html_lang.as_deref(), &sample);
         inputs.insert(
             row.url_id,
             PageInput {

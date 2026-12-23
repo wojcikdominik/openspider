@@ -196,6 +196,28 @@ impl std::fmt::Debug for PageInput {
 }
 
 impl PageInput {
+    /// Werte, die auch in der Anweisung stehen dürfen (AI-070, Nachtrag 23.12.2026): `html_lang` nur als Sprachcode,
+    /// sonst lokale Erkennung; Fokus-Keyword einzeilig und gekürzt; Suchabsicht nur aus den festen Werten.
+    pub fn checked(&self) -> Self {
+        use crate::prompt_text;
+        let sample = [&self.text, &self.title, &self.h1, &self.meta_description];
+        let sample: Vec<&str> = sample.into_iter().filter_map(|t| t.as_deref()).collect();
+        let declared = self.language.as_deref();
+        Self {
+            language: declared.and_then(|l| prompt_text::page_language(Some(l), &sample.join(" "))),
+            focus: self
+                .focus
+                .as_deref()
+                .map(|f| prompt_text::single_line(f, prompt_text::MAX_USER_TEXT)),
+            search_intent: self
+                .search_intent
+                .as_deref()
+                .and_then(prompt_text::search_intent)
+                .map(str::to_string),
+            ..self.clone()
+        }
+    }
+
     /// Feldwerte vor Feldauswahl und Schwärzung.
     pub fn field_values(&self) -> FieldValues {
         let mut v = FieldValues::new();
@@ -1195,6 +1217,7 @@ impl Engine<'_> {
         let mut record = ElementRecord::pending(page.url_id, element.id());
         record.run_id = Some(self.run_id);
         record.focus = page.focus.clone();
+        let page = &page.checked();
         record.model = Some(self.plan.model.id.clone());
         record.provisional = true;
         let image = alt.and_then(|a| a.images.get(&page.url_id));
