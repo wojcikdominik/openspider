@@ -12,14 +12,27 @@ use crate::decisions::input::truncate_chars;
 use crate::policy::{FieldSet, InputField, Redactor};
 use crate::provider::Input;
 
-/// Gesendete Eingabe.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Gesendete Eingabe. `Debug` zeigt nie Inhalt (08 AI-026, Klarstellung 14).
+#[derive(Clone, PartialEq, Eq)]
 pub struct Composed {
     /// System-Prompt; leer = keiner.
     pub system: String,
     /// Prompt-Text und Inhalt als eigene Teile.
     pub parts: Vec<String>,
     pub redactions: u32,
+}
+
+impl std::fmt::Debug for Composed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Composed")
+            .field("system", &self.system.len())
+            .field(
+                "parts",
+                &self.parts.iter().map(String::len).collect::<Vec<_>>(),
+            )
+            .field("redactions", &self.redactions)
+            .finish()
+    }
 }
 
 impl Composed {
@@ -325,6 +338,18 @@ mod tests {
         assert!(!composed.text().contains("info@example.com"));
         assert_eq!(composed.redactions, 1);
         assert_eq!(fields(&def).ids(), ["url", "html", "custom_extraction"]);
+    }
+
+    // spec: AI-026
+    #[test]
+    fn debug_output_shows_sizes_not_content() {
+        let page = page();
+        let composed =
+            compose(&def(json!({"input": {"type": "pageText"}})), &page, &off()).unwrap();
+        let text = format!("{page:?} {composed:?}");
+        for content in ["Schuhe", "a.test", "Prüfe", "\"Text\""] {
+            assert!(!text.contains(content), "{text}");
+        }
     }
 
     // spec: INTEG-164

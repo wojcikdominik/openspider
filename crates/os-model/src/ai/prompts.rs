@@ -679,8 +679,8 @@ pub struct PromptNeeds {
     pub extractors: Vec<String>,
 }
 
-/// Angaben einer internen HTML-Seite mit Status 200.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// Angaben einer internen HTML-Seite mit Status 200. `Debug` zeigt nie Inhalt (08 AI-026, Klarstellung 14).
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct PromptPage {
     pub url_id: i64,
     /// Nur vorhandene Werte.
@@ -690,6 +690,18 @@ pub struct PromptPage {
     pub html: Option<String>,
     /// Werte je angefordertem Extraktor.
     pub extractions: BTreeMap<String, String>,
+}
+
+impl std::fmt::Debug for PromptPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PromptPage")
+            .field("url_id", &self.url_id)
+            .field("details", &self.details.keys())
+            .field("page_text", &self.page_text.as_ref().map(String::len))
+            .field("html", &self.html.as_ref().map(String::len))
+            .field("extractions", &self.extractions.keys())
+            .finish()
+    }
 }
 
 /// Liest die Angaben einzelner Seiten aus der Crawl-Datei. Andere Kennungen (extern, kein HTML, Status ungleich 200) fehlen im
