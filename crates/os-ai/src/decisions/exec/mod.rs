@@ -429,6 +429,8 @@ pub enum RunEnd {
     Aborted,
     /// Kostenvoranschlag über der Schwelle: Einträge `Pending (confirmation)`, nichts gesendet.
     NeedsConfirmation,
+    /// Die Crawl-Datei nahm wiederholt keine Antwort an ([`Limiter::saves_exhausted`]); offene Einträge bleiben `Pending`.
+    SaveFailed,
 }
 
 /// Voranschlag eines Laufs (AI-012, Abschnitt „KI“), je (Aufgabe, Modell).
@@ -829,7 +831,9 @@ impl<'a> DecisionRun<'a> {
         // `finish` in jedem Ende-Pfad: fertig, Pause, Stopp, Budget, Bestätigung, Abbruch und Fehler des Laufs.
         let finished = lease.map(|l| l.finish()).transpose();
         result?;
-        finished?;
+        if report.end != RunEnd::SaveFailed {
+            finished?;
+        }
         Ok(report)
     }
 
@@ -1411,7 +1415,9 @@ impl<'a> DecisionRun<'a> {
         let _release = ReleaseLimiter(self.limiter);
         loop {
             let state = *control.borrow_and_update();
-            if state != ControlState::Running {
+            let failed = self.limiter.saves_exhausted();
+            let sending = state == ControlState::Running && !failed;
+            if !sending {
                 // AI-026: Pause, Stopp und Abbruch beenden Bildabrufe und Wartezeiten sofort; die Einträge sind `Pending`.
                 loading.clear();
             }
@@ -1425,7 +1431,7 @@ impl<'a> DecisionRun<'a> {
                 }
                 return Ok(RunEnd::Aborted);
             }
-            if state == ControlState::Running {
+            if sending {
                 while inflight.len() < concurrency {
                     let Some(bundle) = queue.pop_front() else {
                         break;
@@ -1454,6 +1460,7 @@ impl<'a> DecisionRun<'a> {
             }
             if inflight.is_empty() && loading.is_empty() {
                 return Ok(match state {
+                    _ if failed => RunEnd::SaveFailed,
                     ControlState::Running if queue.is_empty() && groups.is_empty() => {
                         RunEnd::Completed
                     }
@@ -2549,7 +2556,11 @@ impl<'a> DecisionRun<'a> {
             acc.checked_add(r.cost).unwrap_or(acc)
         });
         let logged = rows.len() as u64;
-        match self.commit_marked(&rows, &answer_rows, &cache_rows, any_normalized) {
+        let saved = self.commit_marked(&rows, &answer_rows, &cache_rows, any_normalized);
+        if logged > 0 {
+            self.limiter.note_save(saved.is_ok());
+        }
+        match saved {
             Ok(_) => {
                 report.requests_logged += logged;
                 if let Some((id, _)) = done.reservation {

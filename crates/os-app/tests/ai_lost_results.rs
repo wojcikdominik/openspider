@@ -28,7 +28,7 @@ fn sql(path: &std::path::Path, text: &str) {
 // spec: AI-070
 // spec: INTEG-162
 // Antwort, Cache-Eintrag und Protokollzeile stehen in einer Transaktion; scheitert sie, bleibt der Eintrag offen und der nächste Lauf
-// fragt ihn neu an.
+// fragt ihn neu an. Klarstellung 23.12.2026: Nach drei solchen Fehlern in Folge endet der Lauf mit einer Meldung.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_run_names_answers_the_crawl_file_did_not_take() {
     let dir = tempfile::tempdir().unwrap();
@@ -45,7 +45,7 @@ async fn every_run_names_answers_the_crawl_file_did_not_take() {
     let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
     open_in(&app, &path);
     grant(&app, &[page_type()]);
-    let suggest = json!({"tasks": ["suggest-title"], "scope": {"kind": "all"}, "sample": 2, "confirmed": true});
+    let suggest = json!({"tasks": ["suggest-title"], "scope": {"kind": "all"}, "confirmed": true});
     call(&app, "ai.suggestPlan", suggest.clone()).await.unwrap();
     let view = call(&app, "ai.consentStatus", Value::Null).await.unwrap();
     let requests = view["requests"].as_array().unwrap();
@@ -55,21 +55,37 @@ async fn every_run_names_answers_the_crawl_file_did_not_take() {
         .unwrap();
 
     let all = json!({"tasks": [], "confirmed": true});
-    for (command, args) in [
-        ("ai.decisionsRun", &all),
-        ("ai.promptsRun", &all),
-        ("ai.suggestRun", &suggest),
+    // Der Mock liefert keine gültigen Titel: Je Vorschlag gehört ein Reparaturversuch (AI-021) zur selben Antwort.
+    for (command, args, per_answer) in [
+        ("ai.decisionsRun", &all, 1),
+        ("ai.promptsRun", &all, 1),
+        ("ai.suggestRun", &suggest, 2),
     ] {
         let sent = || mock.log().len();
         sql(
             &path,
             "CREATE TRIGGER full BEFORE INSERT ON ai_requests WHEN NEW.cache_hit = 0 \
+             BEGIN SELECT RAISE(ABORT, 'database is locked'); END;
+             CREATE TRIGGER full_run BEFORE UPDATE OF ended_at ON ai_runs \
              BEGIN SELECT RAISE(ABORT, 'database is locked'); END;",
         );
         let before = sent();
         let result = finished(&app, command, args).await;
         let first = sent() - before;
-        assert!(first > 0, "{command}: nichts gesendet: {result}");
+        // Nach der dritten nicht gespeicherten Antwort in Folge geht nichts mehr hinaus.
+        assert_eq!(first, 3 * per_answer, "{command}: {result}");
+        assert_eq!(result["end"], "SaveFailed", "{command}: {result}");
+        let notices = result["notices"].as_array().unwrap();
+        let told = |lang: &str, text: &str| {
+            notices
+                .iter()
+                .any(|n| n[lang].as_str().is_some_and(|m| m.starts_with(text)))
+        };
+        assert!(
+            told("de", "Lauf beendet: Drei Antworten hintereinander")
+                && told("en", "Run ended: three answers in a row"),
+            "{command}: {result}"
+        );
         let lost = &result["commitErrors"][0];
         assert_eq!(
             (lost["de"].as_str(), lost["en"].as_str()),
@@ -80,9 +96,24 @@ async fn every_run_names_answers_the_crawl_file_did_not_take() {
             "{command}: {result}"
         );
 
-        sql(&path, "DROP TRIGGER full;");
+        sql(&path, "DROP TRIGGER full; DROP TRIGGER full_run;");
+        let open = counts(&path);
         let result = finished(&app, command, args).await;
         assert_eq!(result["commitErrors"], json!([]), "{command}");
-        assert_eq!(sent() - before, 2 * first, "{command}: {result}");
+        assert_eq!(result["end"], "Completed", "{command}: {result}");
+        let second = sent() - before - first;
+        assert!(second > first, "{command}: {result}");
+        if command == "ai.decisionsRun" {
+            assert_eq!(open.get("Pending"), Some(&22), "{open:?}");
+            assert_eq!(open.get("Success"), None, "{open:?}");
+            assert_eq!(second, 22, "alle offenen Einträge: {result}");
+        }
+        if command == "ai.suggestRun" {
+            assert_eq!(second, 22 * per_answer, "alle offenen Einträge: {result}");
+        } else {
+            // Kein Eintrag blieb offen: Ein dritter Lauf sendet nichts.
+            finished(&app, command, args).await;
+            assert_eq!(sent() - before, first + second, "{command}");
+        }
     }
 }

@@ -29,6 +29,9 @@ pub use headers::{RateLimitSnapshot, TokenRounding};
 
 use crate::provider::{AiProvider, ProviderError, Request, Response};
 
+/// Nach so vielen Antworten in Folge, die die Crawl-Datei nicht annahm, endet der Lauf (AI-020, Klarstellung 23.12.2026).
+pub const MAX_FAILED_SAVES: u32 = 3;
+
 /// Länge des Fensters für Anfragen und Tokens je Minute.
 pub const WINDOW: Duration = Duration::from_secs(60);
 
@@ -651,6 +654,8 @@ pub struct Limiter {
     semaphores: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
     /// Lauf pausiert bzw. gestoppt ([`Limiter::set_halted`]).
     halted: tokio::sync::watch::Sender<bool>,
+    /// Nicht gespeicherte Antworten in Folge ([`Limiter::note_save`]).
+    failed_saves: Mutex<u32>,
 }
 
 impl Limiter {
@@ -672,6 +677,7 @@ impl Limiter {
             state: Mutex::new(State::default()),
             semaphores: Mutex::new(HashMap::new()),
             halted: tokio::sync::watch::Sender::new(false),
+            failed_saves: Mutex::new(0),
         }
     }
 
@@ -679,7 +685,24 @@ impl Limiter {
     /// Versuch mehr, auch keine Wiederholung; Wartezeiten (Backoff, `Retry-After`, Schutzschalter, RPM/TPM, freier
     /// Platz) enden sofort mit [`ProviderError::Interrupted`]. Ein laufender Versuch läuft zu Ende.
     pub fn set_halted(&self, halted: bool) {
-        self.halted.send_replace(halted);
+        self.halted.send_replace(halted || self.saves_exhausted());
+    }
+
+    /// Meldet, ob die Crawl-Datei eine bezahlte Antwort annahm. Eine Sperre der Datei kommt hier erst an, wenn die Wartezeit der
+    /// Verbindung (`busy_timeout`) abgelaufen ist. Mit dem [`MAX_FAILED_SAVES`]. Fehler in Folge bleibt die Begrenzung angehalten.
+    pub fn note_save(&self, saved: bool) {
+        let mut failed = self.failed_saves.lock().unwrap_or_else(|p| p.into_inner());
+        if *failed < MAX_FAILED_SAVES {
+            *failed = if saved { 0 } else { *failed + 1 };
+        }
+        if *failed == MAX_FAILED_SAVES {
+            self.halted.send_replace(true);
+        }
+    }
+
+    /// Der Lauf sendet nichts mehr, weil sich Antworten nicht speichern lassen.
+    pub fn saves_exhausted(&self) -> bool {
+        *self.failed_saves.lock().unwrap_or_else(|p| p.into_inner()) >= MAX_FAILED_SAVES
     }
 
     fn is_halted(&self) -> bool {
