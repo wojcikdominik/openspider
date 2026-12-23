@@ -80,6 +80,7 @@ export function semanticMessage(error: CmdError, t: TFn): string | null {
     case "err-embeddings-text": return t("semantic-err-text", { settings: String(args.settings ?? "") });
     case "err-embeddings-rule": return t("semantic-err-rule", { key: String(args.key ?? "") });
     case "err-embeddings-no-vectors": return t("semantic-err-no-vectors");
+    case "err-embeddings-no-current": return t("semantic-err-no-current");
     case "err-embeddings-address": return t("semantic-address-changed");
     case "err-embeddings-no-provider": return t("semantic-err-no-provider");
     case "err-embeddings-no-relevance": return t("semantic-err-no-relevance");
