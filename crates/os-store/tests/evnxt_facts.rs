@@ -3,7 +3,7 @@ mod store_common;
 
 use std::path::{Path, PathBuf};
 
-use os_store::registry::evnxt::upload_facts;
+use os_store::registry::evnxt::{crawl_config, upload_facts};
 use os_store::{CrawlFile, StorageProfile, StoreError};
 use store_common::*;
 
@@ -109,6 +109,36 @@ fn an_unreadable_configuration_is_reported_without_its_text() {
         .unwrap();
     drop(file);
     let e = upload_facts(&path, &never).unwrap_err();
+    assert!(matches!(e, StoreError::MissingConfig));
+    assert!(!format!("{e} {e:?}").contains("geheim"));
+}
+
+// spec: CLOUD-011
+#[test]
+fn the_embedded_configuration_is_read_from_every_schema_without_change() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["schema-v1.ospider", "schema-v6-html.ospider"] {
+        let path = dir.path().join(name);
+        std::fs::copy(fixture(name), &path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        crawl_config(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before, "{name}");
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+
+    let path = dir.path().join("neu.ospider");
+    let mut init = init(1);
+    init.config.auth.profile_refs = vec!["kunde".into()];
+    let file = CrawlFile::create(&path, &init, StorageProfile::Balanced).unwrap();
+    assert_eq!(
+        crawl_config(&path).unwrap().auth.profile_refs,
+        ["kunde".to_string()]
+    );
+    file.conn()
+        .execute_batch("UPDATE crawl_config SET osconfig = 'kennwort = geheim-4711'")
+        .unwrap();
+    drop(file);
+    let e = crawl_config(&path).unwrap_err();
     assert!(matches!(e, StoreError::MissingConfig));
     assert!(!format!("{e} {e:?}").contains("geheim"));
 }

@@ -107,7 +107,8 @@ pub struct SendOrder {
     pub consent: ConsentSource,
     /// Auf eine gerade beschriebene Crawl-Datei warten statt mit „belegt“ zu enden.
     pub wait_if_busy: bool,
-    /// Längste Zeit `angehalten`, danach endet der Vorgang mit [`SendError::Halted`] (CLI: 10 min). `None`: unbegrenzt.
+    /// Längste Zeit `angehalten`, danach endet der Vorgang mit [`SendError::Halted`] (CLI: 10 min). So lange wartet er auch
+    /// auf eine andere Übertragung des Kontos, danach [`SendError::AccountBusy`]. `None`: unbegrenzt.
     pub max_halt: Option<Duration>,
 }
 
@@ -206,6 +207,27 @@ impl Evnxt {
 
     pub(super) fn now(&self) -> Timestamp {
         self.0.env.clock.now()
+    }
+
+    /// Konto, Rechte und Websites (F1) mit denselben Wiederholungen und derselben Wartezeit wie ein Vorgang; für Läufe ohne
+    /// Bedienung, die das Konto vor [`Evnxt::send`] noch nicht erreicht haben (CLOUD-015).
+    pub async fn account(
+        &self,
+        connection: &EvnxtConnection,
+        control: &Control,
+        max_halt: Option<Duration>,
+    ) -> Result<AccountInfo, SendError> {
+        control.begin();
+        Run::new(
+            self,
+            &connection.client,
+            control,
+            "",
+            ConsentSource::ThisCall,
+            max_halt,
+        )
+        .account()
+        .await
     }
 
     /// Sendet einen Crawl. Endet mit dem bestätigten Abschluss, nicht erst mit der Verarbeitung in evnxt.

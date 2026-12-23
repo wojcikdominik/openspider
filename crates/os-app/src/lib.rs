@@ -32,6 +32,8 @@ pub mod crash;
 pub mod diag;
 pub mod dto;
 pub mod events;
+/// evnxt-Konto und „An die Cloud senden“ (12-evnxt.md, EV-04).
+pub mod evnxt;
 pub mod logging;
 pub mod mcp;
 pub mod ops;
