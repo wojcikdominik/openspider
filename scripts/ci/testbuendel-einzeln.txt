@@ -14,9 +14,12 @@ os-app/ai_run_crawl | liest die prozessweiten Laufnotizen (os_ai::run::notes)
 os-app/ai_run_segments | liest die prozessweiten Laufnotizen (os_ai::run::notes)
 os-app/cmd_detail_ext_service | prozessweite Wörterbuchorte (dictionary::configure über das Command)
 os-app/fix_ai_key_echo_app | liest die prozessweiten Laufnotizen (os_ai::run::notes)
+os-app/fix_tx_analysis | prüft ein leeres WAL nach dem Crawl-Ende; unter paralleler Last kann die Vorberechnung der Seitenleiste danach noch schreiben
+os-app/pause_merge | prüft ein leeres WAL nach dem Crawl-Ende; unter paralleler Last kann die Vorberechnung der Seitenleiste danach noch schreiben
 os-app/rc1_clear_releases_file | zählt offene Dateien des Prozesses
 os-app/runtime_lint | startet cargo als Kindprozess
 os-app/settings_store | ändert die prozessweite RAM-Grenze über die Einstellungen
+os-app/stop_analysis_merge | prüft ein leeres WAL nach dem Crawl-Ende; unter paralleler Last kann die Vorberechnung der Seitenleiste danach noch schreiben
 os-cli/linux_server | läuft im Schritt golden (linux-core.sh) einzeln gegen die Release-Binärdatei
 os-cli/run_task_cli | startet Chromium
 os-cli/run_task_inproc | führt den Taskplaner-Lauf im eigenen Prozess aus (prozessweiter Geheimnisspeicher)

@@ -98,9 +98,6 @@ pub mod n25_export_catalog_cost;
 #[path = "../ops_cancel.rs"]
 pub mod ops_cancel;
 
-#[path = "../pause_merge.rs"]
-pub mod pause_merge;
-
 #[path = "../pending_w1_i01.rs"]
 pub mod pending_w1_i01;
 
