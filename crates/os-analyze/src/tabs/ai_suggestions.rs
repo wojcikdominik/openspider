@@ -459,8 +459,13 @@ mod tests {
     fn status_columns_carry_the_hint_ids() {
         let tab = tab();
         for c in &tab.columns {
-            let status =
-                c.key == "Title Suggestion Status" || c.key == "Meta Description Suggestion Status";
+            let status = [
+                "Title Suggestion Status",
+                "Meta Description Suggestion Status",
+                "H1 Suggestion Status",
+                "Alt Text Suggestion Status",
+            ]
+            .contains(&c.key);
             if status {
                 let hints: std::collections::BTreeMap<&str, &str> =
                     c.status_hints.iter().copied().collect();
