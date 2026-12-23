@@ -4,6 +4,34 @@
 
 - Frühe Beta für SEO-Agenturen in Vorbereitung. Plattform-Smoke, Archiv-Kompatibilität und noch offene M2-Parität bleiben vor der Freigabe zu prüfen.
 
+## [1.1.3] - 2026-12-23
+
+OpenSpider 1.1.3 fixes problems with selected pages in the table, in AI runs and in the size of files. It contains no new features.
+
+- Instruction to the AI: content and the language setting of a crawled page could become part of the instruction to the AI; page content is now sent only as data, and the language only as a checked code.
+- API keys in AI answers: if a provider repeated your API key in an answer that did not have the expected format, the key could appear in the error message; it is now masked there.
+- "Remove" and "Re-crawl": both now act on exactly the pages that were selected when you started them; after a jump from a visualization, a different page could be removed before.
+- Sorting the table: if several pages are selected, all of them now stay selected when you change the sort order.
+- AI suggestions for selected pages: with "Select all", and rarely also with individually selected pages, the dialog received only one page; all selected pages now count.
+- "Re-crawl" and AI: open and new questions and suggestions now use the new text of the page instead of the text from the first crawl; existing answers stay as they are.
+- Confirmation of AI costs: during a crawl, the threshold was checked for each part of the AI run separately, so the total could exceed it without a question; it now counts the whole crawl.
+- Error messages from AI providers: they could repeat long passages of the page text that had been sent; they are now one line of at most 300 characters without this text.
+- Size of CSS, JavaScript, PDF and other files: "Size (bytes)" always showed 0 unless HTTP headers were stored; the size now appears with the default settings too.
+
+### Deutsch
+
+OpenSpider 1.1.3 behebt Probleme mit markierten Seiten in der Tabelle, bei KI-Läufen und bei der Größe von Dateien. Neue Funktionen enthält die Version nicht.
+
+- Anweisung an die KI: Inhalte und die Sprachangabe einer gecrawlten Seite konnten Teil der Anweisung an die KI werden; Seiteninhalte gehen jetzt nur noch als Daten hinaus, die Sprache nur als geprüfter Code.
+- API-Schlüssel in KI-Antworten: Wiederholte ein Anbieter Ihren API-Schlüssel in einer Antwort, die nicht das erwartete Format hatte, konnte der Schlüssel in der Fehlermeldung stehen; dort ist er jetzt geschwärzt.
+- „Entfernen“ und „Neu crawlen“: Beides wirkt jetzt genau auf die Seiten, die beim Auslösen markiert waren; nach einem Sprung aus einer Visualisierung konnte vorher eine andere Seite entfernt werden.
+- Tabelle sortieren: Sind mehrere Seiten markiert, bleiben beim Umsortieren jetzt alle markiert.
+- KI-Vorschläge für markierte Seiten: Bei „Alles markieren“, selten auch bei einzeln markierten Seiten, bekam der Dialog nur eine Seite; jetzt gelten alle markierten.
+- „Neu crawlen“ und KI: Offene und neue Fragen sowie Vorschläge arbeiten jetzt mit dem neuen Text der Seite statt mit dem Text des ersten Crawls; vorhandene Antworten bleiben, wie sie sind.
+- Bestätigung von KI-Kosten: Während eines Crawls wurde die Schwelle für jeden Teil des KI-Laufs einzeln geprüft, die Summe konnte sie also ohne Nachfrage überschreiten; jetzt zählt der ganze Crawl.
+- Fehlermeldungen der KI-Anbieter: Sie konnten lange Passagen des gesendeten Seitentexts wiederholen; jetzt sind sie einzeilig, höchstens 300 Zeichen lang und ohne diesen Text.
+- Größe von CSS, JavaScript, PDF und anderen Dateien: „Größe (Bytes)“ zeigte immer 0, wenn keine HTTP-Header gespeichert wurden; die Größe erscheint jetzt auch mit den Standardeinstellungen.
+
 ## [1.1.2] - 2026-12-23
 
 OpenSpider 1.1.2 fixes problems in AI runs, in subfolder crawls, in JavaScript rendering of pages in the local network and in the protection of crawls started over MCP. It contains no new features. Crawl files keep their format, and your settings stay as they are.
