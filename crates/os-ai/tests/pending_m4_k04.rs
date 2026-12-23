@@ -59,12 +59,5 @@ fn missing_model_is_reported_like_integ_160() {
 // Decisions“); den Ersatzweg (`self-reported`) prüfen `acceptance_d01_fallback` bzw. die Spalten
 // `os_analyze::tabs::ai_decisions` (Bericht `docs/plan/M4-reports/d02a.md`).
 
-// spec: INTEG-162 [M4]
-// Chat-Prompt über den Anthropic-Mock → `max_tokens = 6144` ohne `thinking`; über OpenAI Responses
-// `max_output_tokens = 6144` ohne `reasoning`; Modell mit Grenze 4.000 → 4.000 (Mock-Log). Die Regel
-// `chat_prompt_max_tokens` ist geprüft.
-#[test]
-#[ignore = "wartet auf M4-P02: Ausführung der Chat-Prompts aus 04"]
-fn chat_prompt_requests_carry_the_output_limit() {
-    panic!("Mock-Log eines Chat-Prompts (INTEG-162, Nachtrag)");
-}
+// Platzhalter zu INTEG-162 gelöscht von M4-P02a (Rumpf `panic!`): Die Ausgabegrenze der Chat-Prompts prüft `prompts_run`,
+// `chat_requests_carry_the_output_limit_and_no_reasoning`.
