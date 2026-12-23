@@ -46,6 +46,14 @@ Keine Wanduhr-Budgets, nur Wartepunkte.
 | Pausen, erhöhte Grenze, „Neu crawlen“, harter Abbruch | `pauses_do_not_reset_…`, `a_limit_raised_…`, `recrawling_fetches_…`, `a_crash_does_not_…` | grün |
 | Statustext in beiden Sprachen, Zeilen ohne Statuscode, Rendering mit einem Skript | `skipped_resources_…`, `with_rendering_the_limit_…` | grün |
 
+## Lauf
+
+GitHub-Lauf 51224940357 (`pkg/s45b-tests`, Linux): die 74 Tests der Engine grün bis auf Befund 1, die 11 Tests der
+Kommandozeile grün bis auf `requires_chromium_an_app_…`. Der war dort ein Testfehler: Eine Hilfe entfernte
+`OPENSPIDER_CHROMIUM`, sodass ein Browser ohne nutzbare Sandbox startete. Er ist berichtigt und unter macOS grün, unter Linux danach nicht
+erneut gelaufen.
+Außerhalb dieses Pakets rot: `custom-endpoint.test.tsx` (13 statt 12 Einträge), aus `int/1222`.
+
 ## Befunde gegen die Spec
 
 1. **`content_min_pages` in der Pause gesenkt wirkt zu spät** (`a_lower_content_minimum_applies_from_the_resume_on`, rot;
