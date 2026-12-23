@@ -262,6 +262,9 @@ const CATALOG_M4: &[&str] = &[
     "ai.suggestCheck",
     "ai.suggestRecheck",
     "ai.suggestFocusImport",
+    // M4-V02 (additiv): „Bild anzeigen“ (AI-026), Umsetzungskontrolle (AI-078).
+    "ai.suggestImage",
+    "ai.suggestImplementation",
     // M4-D02b (additiv): Zustand der KI-Läufe (Stoppen, Kostenbestätigung, Rate-Limit-Hinweis).
     "ai.runStatus",
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
