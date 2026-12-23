@@ -109,7 +109,7 @@ export class TableController {
     if (begin.revision !== this.beginSeen) {
       this.beginSeen = begin.revision; this.settledSeen = false;
       this.countsEpoch++; this.countsRequest++; this.countsTick = -1; this.counts = { version: -1, filters: [] };
-      this.setSelection(SelectionModel.empty());
+      this.applySelection(SelectionModel.empty());
     }
     if (this.settledSeen || !crawlBegin.settled()) return;
     this.settledSeen = true;
@@ -125,7 +125,7 @@ export class TableController {
     if (trusted || !this.current) { this.emit(); return; }
     const discarded = this.source ? origin : this.inflight;
     if (discarded && discarded.revision === begin.revision && !discarded.settled) this.doubt = begin.revision;
-    this.setSelection(SelectionModel.empty());
+    this.applySelection(SelectionModel.empty());
     void this.open(this.current.tab, this.current.query);
   };
   /**
@@ -143,7 +143,11 @@ export class TableController {
     if (this.source?.crawlId !== undefined) return this.source.crawlId === next;
     return first && this.doubt !== begin.revision && this.source !== undefined && continuesCrawl(next, begin, this.openedAt);
   }
-  setSelection = (selection: SelectionModel) => { this.selection = selection; useTableSelection.setState({ selection, viewId: this.source?.viewId, version: this.source?.version }); this.emit(); };
+  /** Selections made by the user (click, keyboard, context menu); see `focus`. */
+  private userSelections = 0;
+  /** The user's selection. Changes by the table itself go through `applySelection`. */
+  setSelection = (selection: SelectionModel) => { this.userSelections++; this.applySelection(selection); };
+  private applySelection(selection: SelectionModel) { this.selection = selection; useTableSelection.setState({ selection, viewId: this.source?.viewId, version: this.source?.version }); this.emit(); }
   activate() { this.disposed = false; }
   /**
    * The window's crawl changed. `keepSelection`: the table already shows this crawl (see `continuesCrawl`), so the
@@ -151,7 +155,7 @@ export class TableController {
    */
   resetCrawl(keepSelection = false) {
     this.countsEpoch++; this.countsRequest++; this.countsTick = -1; this.counts = { version: -1, filters: [] };
-    if (!keepSelection) this.setSelection(SelectionModel.empty());
+    if (!keepSelection) this.applySelection(SelectionModel.empty());
   }
   /**
    * Opens a view for tab and query. With `keepRows` (same view, new crawl) the rows on screen stay until the new view
@@ -172,7 +176,7 @@ export class TableController {
     }
     this.source = undefined; this.openedAt = undefined; this.unsubscribe?.(); this.pending = true; this.error = null; this.emit();
     // Retain explicit URL ids across tabs; an all-selection belongs to its old snapshot.
-    if (this.selection.value.kind === "all") this.setSelection(SelectionModel.empty());
+    if (this.selection.value.kind === "all") this.applySelection(SelectionModel.empty());
     if (previous) void previous.dispose().catch(this.fail);
     const job = async () => {
       try {
@@ -188,7 +192,7 @@ export class TableController {
         if (!handle || generation !== this.generation || this.disposed) { await view.close({ viewId: opened.viewId }); return; }
         const source = this.adopt(handle, query);
         // URL ids of one crawl mean other URLs in another: a view of another crawl starts without selection.
-        if (otherCrawl(previous, source)) this.setSelection(SelectionModel.empty());
+        if (otherCrawl(previous, source)) this.applySelection(SelectionModel.empty());
         this.source = source; this.openedAt = requested; this.unsubscribe = source.subscribe(() => this.emit());
         useTableSelection.setState({ selection: this.selection, viewId: source.viewId, version: source.version });
         this.pending = false; this.emit();
@@ -284,7 +288,7 @@ export class TableController {
     this.source = source; this.openedAt = openedAt; this.unsubscribe = source.subscribe(() => this.emit());
     this.pending = false;
     // A silent replacement may come from content that replaced the crawl meanwhile (another window, CLI/MCP, scheduler).
-    if (this.selection.value.kind === "all" || otherCrawl(released, source)) this.setSelection(SelectionModel.empty());
+    if (this.selection.value.kind === "all" || otherCrawl(released, source)) this.applySelection(SelectionModel.empty());
     else useTableSelection.setState({ selection: this.selection, viewId: source.viewId, version: source.version });
     if (isViewGone(this.error)) this.error = null;
     this.emit();
@@ -368,18 +372,24 @@ export class TableController {
     const changed = tick.views.find(v => v.viewId === source?.viewId);
     if (source && changed) jobs.push(source.onViewChanged(changed.version, changed.total ?? source.total));
     await Promise.all(jobs);
-    if (source && source === this.source) this.setSelection(this.selection.forVersion(source.viewId, source.version));
+    if (source && source === this.source) this.applySelection(this.selection.forVersion(source.viewId, source.version));
   }
+  /**
+   * Selects the row of `id` and returns its position. Finding it takes several requests; a selection the user makes
+   * meanwhile is newer and stays as it is (UI-012): otherwise seven marked URLs shrank to one, also in an open context
+   * menu, and actions such as AI suggestions (AI-070) ran for the wrong URLs.
+   */
   async focus(id: number): Promise<number | null> {
+    const asked = this.userSelections;
     await this.opening;
     const source = this.source;
     if (!source) return null;
     const row = await source.locate(id);
-    if (source !== this.source) return null;
-    if (row === null) { if (this.selection.value.kind === "ids" && this.selection.value.ids.length === 1) this.setSelection(SelectionModel.empty()); return null; }
+    if (source !== this.source || asked !== this.userSelections) return null;
+    if (row === null) { if (this.selection.value.kind === "ids" && this.selection.value.ids.length === 1) this.applySelection(SelectionModel.empty()); return null; }
     await source.ensureRow(row);
-    if (source !== this.source) return null;
-    this.setSelection(this.selection.select(id)); source.setFocus(id, row);
+    if (source !== this.source || asked !== this.userSelections) return null;
+    this.applySelection(this.selection.select(id)); source.setFocus(id, row);
     return row;
   }
   dispose() {

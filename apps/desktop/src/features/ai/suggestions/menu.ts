@@ -8,10 +8,9 @@ import { getT, type TFn } from "../../../i18n";
 import { useSession } from "../../../state/session";
 import { useTabs } from "../../../state/tabs";
 import type { MenuEntry } from "../../../ui/primitives/Menu";
-import { useDetailSelection } from "../../detail/frame/selection";
 import { aiPreviewNow } from "../preview";
 import { SUGGESTIONS_TAB } from "./model";
-import { openSuggestStart, startBlocked } from "./start";
+import { openSuggestStart, startBlocked, withMarkedUrls } from "./start";
 
 /** Tabs mit dem Eintrag. */
 export const START_TABS: readonly string[] = ["Page Titles", "Meta Description", SUGGESTIONS_TAB];
@@ -28,12 +27,11 @@ export function suggestContextEntries(t: TFn = getT()): MenuEntry[] {
   return [{
     id: "ai-suggest-start", label: t("ai-suggestions-ctx-start"), separatorBefore: true,
     isDisabled: !!blocked, disabledReason: blocked,
-    onAction: () => {
-      // Beim Auslösen ist die Auswahl des geöffneten Menüs veröffentlicht; sie geht vor dem Tabwechsel in den Dialog.
-      const { urlIds } = useDetailSelection.getState().selection;
+    // Beim Auslösen ist die Auswahl des geöffneten Menüs veröffentlicht; sie geht vor dem Tabwechsel in den Dialog.
+    onAction: () => withMarkedUrls((urlIds) => {
       const select = () => { if (useTabs.getState().active !== SUGGESTIONS_TAB) useTabs.getState().select(SUGGESTIONS_TAB); };
       // Erst nach dem Schließen des Menüs öffnen (sonst schließt die Rückgabe des Fokus den Dialog gleich wieder).
-      const open = () => setTimeout(() => openSuggestStart({ scope: "selected", urlIds: [...urlIds] }), 0);
+      const open = () => setTimeout(() => openSuggestStart({ scope: "selected", urlIds }), 0);
       select();
       if (useTabs.getState().active === SUGGESTIONS_TAB || hasSuggestionsTab()) {
         open();
@@ -43,7 +41,7 @@ export function suggestContextEntries(t: TFn = getT()): MenuEntry[] {
       // lädt nach, `useAiTabsSync`); `select` ging ins Leere und der Dialog hing in einem nicht gezeigten Bereich. Auf den
       // neuesten Katalog warten (`load` liefert erst, wenn der zuletzt gestartete Ladevorgang übernommen ist), dann wechseln.
       void useTabs.getState().load().then(() => { select(); open(); });
-    },
+    }),
   }];
 }
 

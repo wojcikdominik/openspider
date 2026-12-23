@@ -15,7 +15,7 @@ import { SUGGESTIONS_TAB } from "./model";
 import { ReviewPanel } from "./ReviewPanel";
 // M4-V01c (K4-105): Start eines Vorschlagslaufs.
 import { StartDialog } from "./StartDialog";
-import { openSuggestStart, startBlocked } from "./start";
+import { openSuggestStart, startBlocked, withMarkedUrls } from "./start";
 
 /**
  * Der Bereich selbst: sichtbar nur mit Schalter an und aktivem Tab „AI Suggestions“; einklappbar. Eingeklappt (AI-076,
@@ -54,7 +54,7 @@ export function SuggestionsReviewHost() {
     <div className="os-ai-sugg-head">
       <h2>{t("ai-suggestions-review-title")}</h2>
       <Button isDisabled={!!blocked} aria-describedby={blocked ? "os-ai-sugg-start-reason" : undefined}
-        onPress={() => openSuggestStart(selection.urlIds.length ? { scope: "default", urlIds: [...selection.urlIds] } : {})}
+        onPress={() => withMarkedUrls((urlIds) => openSuggestStart({ urlIds }))}
         data-ai-suggest="start">{t("ai-suggestions-start")}</Button>
       <button type="button" className="os-btn" aria-expanded={true} onClick={() => toggle(false)} data-ai-suggest="collapse">
         {t("ai-suggestions-collapse")}
