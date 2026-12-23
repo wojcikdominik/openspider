@@ -17,6 +17,7 @@ import { setAiPreview } from "../../preview";
 import type { ConsentView, CostEstimateView } from "../api";
 import { AiSettingsSection } from "../AiSettingsSection";
 import { UseForAll } from "../UseForAll";
+import { AccountPanel } from "./AccountPanel";
 import { AiAccounts } from "./AiAccounts";
 import { CapabilityMatrix } from "./CapabilityMatrix";
 import { newDefinition, newModel } from "./CustomEndpoint";
@@ -92,6 +93,27 @@ function finish(result: AccountsView) {
 const lastAction = () => core.calls.filter((c) => c.cmd === "ai.accountsTest").at(-1)?.args as Record<string, unknown> | undefined;
 
 describe("Eigene Endpunkte", () => {
+  // spec: INTEG-161
+  it("behält einen geheimen Header-Wert, wenn der Name erst danach eingegeben oder geändert wird", async () => {
+    current = view(custom());
+    useAccounts.setState({ view: current });
+    render(<AccountPanel provider="custom:gw" />);
+    document.querySelectorAll("details").forEach((d) => (d.open = true));
+    const add = screen.getByRole("button", { name: "Add header" });
+    const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    change("Value of header 1", "erster-wert");
+    change("Value of header 2", "zweiter-wert");
+    change("Name of header 1", "X-Eins");
+    change("Name of header 2", "X-Zwei");
+    fireEvent.click(screen.getByRole("button", { name: "Remove header 1" }));
+    change("Name of header 1", "X-Neu");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(lastAction()).toMatchObject({ action: "saveEndpoint", secretHeaders: { "X-Neu": "zweiter-wert" } }));
+    expect(JSON.stringify(lastAction()?.endpointDefinition)).not.toContain("-wert");
+  });
+
   // spec: INTEG-161
   it("anlegen: Definition, Schlüssel und Modell gehen an den Kern; danach steht der Eintrag in der Liste", async () => {
     render(<AiAccounts />);

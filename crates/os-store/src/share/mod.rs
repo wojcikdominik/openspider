@@ -130,9 +130,9 @@ impl fmt::Debug for KnownSecret {
 /// Art eines Funds.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FindingKind {
-    /// Zugangsdaten in einer Adresse (`user@` oder `user:pass@`). In Antwort-Headern und robots.txt ersetzt sie die Bereinigung.
+    /// Zugangsdaten in einer Adresse (`user@` oder `user:pass@`) oder in einer zweiten Adresse in ihrem Pfad oder ihrer Abfrage. In Antwort-Headern und robots.txt ersetzt sie die Bereinigung.
     Userinfo {
-        /// Eine Seite, die auf die betroffene Adresse weiterleitet (Funde in `urls`); Zugangsdaten in ihrer eigenen Adresse sind
+        /// Eine Seite, die auf die betroffene Adresse weiterleitet oder verlinkt; Zugangsdaten in ihrer eigenen Adresse sind
         /// ersetzt.
         source: Option<String>,
     },
@@ -169,7 +169,7 @@ impl fmt::Display for Finding {
             FindingKind::Userinfo { source: None } => f.write_str("Zugangsdaten in Adressen")?,
             FindingKind::Userinfo {
                 source: Some(source),
-            } => write!(f, "Zugangsdaten in Adressen (Weiterleitung von {source})")?,
+            } => write!(f, "Zugangsdaten in Adressen (Verweis von {source})")?,
             FindingKind::Secret { label } => write!(f, "bekanntes Geheimnis ({label})")?,
             FindingKind::SiteCookie => f.write_str("Cookie-Wert der Website")?,
             FindingKind::OwnHeader { name } => {
