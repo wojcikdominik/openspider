@@ -50,8 +50,10 @@ export function runProblems(ops: Record<string, OpStatus>): string[] {
   const run = Object.values(ops).filter((o) => o.labelKey === EMBEDDING_OP && o.state !== "running").at(-1);
   if (run?.state === "cancelled") return [];
   if (run?.error) return [errorText(run.error)];
-  const result = run?.result as { notices?: { de: string; en: string }[]; commitErrors?: string[] } | null | undefined;
-  const notices = (result?.notices ?? []).map((n) => (currentLanguage() === "de" ? n.de : n.en));
-  const lost = [...new Set(result?.commitErrors ?? [])];
+  type Message = { de: string; en: string };
+  const result = run?.result as { notices?: Message[]; commitErrors?: Message[] } | null | undefined;
+  const texts = (list?: Message[]) => (list ?? []).map((m) => (currentLanguage() === "de" ? m.de : m.en));
+  const notices = texts(result?.notices);
+  const lost = [...new Set(texts(result?.commitErrors))];
   return lost.length ? [...notices, getT()("semantic-run-incomplete", { detail: lost.join("; ") })] : notices;
 }

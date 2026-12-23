@@ -16,6 +16,7 @@ use os_ai::embeddings::run::{
 };
 use os_ai::policy::{ConsentBook, ConsentGate, ConsentKey, RedactionSettings};
 use os_ai::provider::Capabilities;
+use os_ai::run::loss::RunLoss;
 use os_ai::run::{JobConfirmation, RunEnv};
 use os_model::ai::AiStatus;
 use os_model::budget::MicroUsd;
@@ -816,8 +817,16 @@ async fn a_bundle_that_cannot_be_read_is_retried_and_never_lost_silently() {
         .await
         .unwrap();
     assert_eq!((run.requests, run.vectors), (0, 0));
-    assert_eq!(run.commit_errors.len(), 1);
-    assert!(run.commit_errors[0].contains("database is locked"));
+    let lost = |run: &os_ai::embeddings::run::EmbeddingOutcome| {
+        let text = |l: &RunLoss| (l.message_de(), l.message_en());
+        run.commit_errors.iter().map(text).collect::<Vec<_>>()
+    };
+    let locked = (
+        "Texte von 2 Seiten nicht lesbar (die Crawl-Datei war gesperrt)".to_string(),
+        "text of 2 pages could not be read (the crawl file was locked)".to_string(),
+    );
+    assert_eq!(lost(&run), [locked]);
+    assert_eq!(run.commit_errors[0].detail(), Some("database is locked"));
     assert_eq!(site.status(1), "Pending");
     assert_eq!(site.run(&env).await.vectors, 2);
 
@@ -836,9 +845,9 @@ async fn a_bundle_that_cannot_be_read_is_retried_and_never_lost_silently() {
     };
     let run = run_embeddings(&env, &job, RunControl::new()).await.unwrap();
     assert_eq!(run.requests, 0);
-    assert!(
-        run.commit_errors[0].contains("geändert"),
-        "{:?}",
-        run.commit_errors
+    let changed = (
+        "1 Seite nicht gesendet, weil sich ihr Text während des Laufs geändert hat".to_string(),
+        "1 page not sent because its text changed during the run".to_string(),
     );
+    assert_eq!(lost(&run), [changed]);
 }

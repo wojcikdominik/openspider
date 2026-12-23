@@ -116,13 +116,18 @@ describe("bar of the Content tab", () => {
     expect(statusSummary({ "Pending (consent)": 2, Success: 1 })).toEqual({ failed: 0, open: 2, reason: null });
   });
   // spec: INTEG-180
-  it("shows notices and pages that stayed without a result after a run", async () => {
+  it.each([
+    ["en", ["No request", "Some pages still have no embeddings: 2 pages not sent; results could not be saved. Start “Compute embeddings” again."]],
+    ["de", ["Keine Anfrage", "Einige Seiten haben noch keine Embeddings: 2 Seiten nicht gesendet; Ergebnisse nicht gespeichert. Starte „Embeddings berechnen“ erneut."]],
+  ] as const)("shows notices and pages that stayed without a result after a run (%s)", async (language, shown) => {
+    await lang(language);
     const op = { opId: "op-5", labelKey: "op-ai-embeddings", done: 0, state: "done" };
-    const result = { notices: [{ de: "Keine Anfrage", en: "No request" }], commitErrors: ["database is locked", "database is locked"] };
+    const saved = { de: "Ergebnisse nicht gespeichert", en: "results could not be saved", detail: "SQLite-Fehler: database is locked" };
+    const result = { notices: [{ de: "Keine Anfrage", en: "No request" }], commitErrors: [{ de: "2 Seiten nicht gesendet", en: "2 pages not sent", detail: null }, saved, saved] };
     useSession.setState({ ops: { "op-5": { ...op, result } } as never });
     useTabs.setState({ active: "Content" });
     render(<SemanticBar />); await settle(50);
-    expect(screen.getAllByRole("alert").map((e) => e.textContent)).toEqual(["No request", "Some pages still have no embeddings: database is locked. Start “Compute embeddings” again."]);
+    expect(screen.getAllByRole("alert").map((e) => e.textContent)).toEqual(shown);
     act(() => useSession.setState({ ops: { "op-5": { ...op, state: "running" } } as never }));
     expect(screen.queryByRole("alert")).toBeNull();
     useSession.setState({ ops: {} });
