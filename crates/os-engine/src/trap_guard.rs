@@ -786,7 +786,14 @@ impl TrapGuard {
         self.evidence[slot(signal)].insert(pattern, Evidence { measure, examples });
     }
 
-    /// Vollzieht Fund, Aufnahme und Abruf einer URL aus der Datei nach.
+    /// Eine weitere Adresse mit oder ohne Fragment teilt sich den Platz einer aufgenommenen: Nur ihre Seite kann noch zählen.
+    pub(crate) fn join(&mut self, id: i64) {
+        if self.content_on {
+            self.members.set(id);
+        }
+    }
+
+    /// Vollzieht Fund und Aufnahme einer URL aus der Datei nach.
     pub(crate) fn replay(
         &mut self,
         row: &UrlRow,
@@ -798,6 +805,10 @@ impl TrapGuard {
             return;
         }
         self.count(row.id, &finding, pattern.is_some());
+    }
+
+    /// Vollzieht den Abruf einer aufgenommenen URL aus der Datei nach.
+    pub(crate) fn replay_page(&mut self, row: &UrlRow, pattern: Option<PatternId>) {
         let page = row.content_hash.as_deref().and_then(PageHash::from_hex);
         if let (true, Some(pattern), Some(hash)) = (self.content_on, pattern, page) {
             if !self.locked.contains_key(&pattern) {

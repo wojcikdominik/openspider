@@ -7,6 +7,10 @@ use os_model::{CrawlConfig, Value};
 
 /// Zeilen des Tabs mit dem Statustext, alle ohne Statuscode.
 fn skipped(fx: &FixtureCrawl, cfg: &CrawlConfig, tab: &str) -> usize {
+    with_status(fx, cfg, tab, "Not Checked (Budget)")
+}
+
+fn with_status(fx: &FixtureCrawl, cfg: &CrawlConfig, tab: &str, text: &str) -> usize {
     let mut q = ViewQuery::new(tab, "All");
     q.columns = ColumnSelection::Named(vec!["Status Code".into(), "Status".into()]);
     q.limit = 500;
@@ -16,7 +20,7 @@ fn skipped(fx: &FixtureCrawl, cfg: &CrawlConfig, tab: &str) -> usize {
     let rows: Vec<_> = page
         .rows
         .iter()
-        .filter(|r| r[status] == Value::Text("Not Checked (Budget)".into()))
+        .filter(|r| r[status] == Value::Text(text.into()))
         .collect();
     assert!(rows.iter().all(|r| r[code] == Value::Null));
     rows.len()
@@ -41,4 +45,14 @@ async fn skipped_urls_are_rows_with_their_own_status_text() {
     )
     .await;
     assert_eq!(skipped(&fx, &cfg, "Internal"), 5);
+}
+
+// spec: CRAWL-157
+#[tokio::test]
+async fn resources_over_their_limit_are_rows_with_their_own_status_text() {
+    let mut cfg = CrawlConfig::default();
+    cfg.limits.max_javascript_urls = 1;
+    let fx = crawl_fixture_from("crawl-limits/ressourcen", "http://site.test/", cfg.clone()).await;
+    let text = "Not Crawled (Resource Limit)";
+    assert_eq!(with_status(&fx, &cfg, "Internal", text), 3);
 }
