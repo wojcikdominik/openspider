@@ -149,27 +149,6 @@ async fn the_preview_names_exactly_what_differs() {
     drop(home);
 }
 
-/// Inhalt der geschlossenen Datei, sobald die App ihre Nacharbeit (Ansichts-Cache, Zusammenführen des WAL) beendet hat:
-/// kein WAL mit Inhalt und eine Sekunde lang keine Änderung.
-async fn resting(file: &std::path::Path) -> Vec<u8> {
-    let wal = std::path::PathBuf::from(format!("{}-wal", file.display()));
-    let start = std::time::Instant::now();
-    let mut last = std::fs::read(file).unwrap();
-    let mut since = std::time::Instant::now();
-    loop {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let now = std::fs::read(file).unwrap();
-        let pending = std::fs::metadata(&wal).is_ok_and(|m| m.len() > 0);
-        if now != last || pending {
-            last = now;
-            since = std::time::Instant::now();
-        } else if since.elapsed().as_secs() >= 1 {
-            return last;
-        }
-        assert!(start.elapsed().as_secs() < 30, "Datei kommt nicht zur Ruhe");
-    }
-}
-
 // spec: CLOUD-018
 // acceptance: independent
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -183,7 +162,7 @@ async fn restarting_an_old_crawl_takes_its_configuration_and_leaves_it_alone() {
     .await;
     let (old, old_file) = ui.crawl(spider(START)).await;
     ui.call("crawl.clear", Value::Null).await;
-    let old_bytes = resting(&old_file).await;
+    let old_content = content(&old_file);
     // Inzwischen gilt ein anderes Standardprofil.
     let profile = home.save_default(&plain(&site));
 
@@ -209,7 +188,8 @@ async fn restarting_an_old_crawl_takes_its_configuration_and_leaves_it_alone() {
     expected.advanced.always_follow_redirects = true;
     expected.http.retries_5xx = 2;
     assert_eq!(embedded(&new_file), expected);
-    assert_eq!(std::fs::read(&old_file).unwrap(), old_bytes);
+    // Bytes taugen hier nicht: Nach dem Schließen schreibt die App noch Ableitbares in die Datei (siehe `content`).
+    assert_same_content(&old_content, &content(&old_file));
     assert_eq!(home.default_profile(), profile);
     ui.call(
         "evnxt.send",
@@ -218,6 +198,45 @@ async fn restarting_an_old_crawl_takes_its_configuration_and_leaves_it_alone() {
     .await;
     assert_eq!(ui.send_ended(&new).await["state"], "sent");
     assert_eq!(service.mock.uploads().len(), 1);
+}
+
+/// Gegenprobe zu `content`: Jede Änderung an Crawl-Daten fällt auf, nur das Ableitbare nicht.
+// spec: CLOUD-018
+// acceptance: independent
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_content_comparison_misses_no_change_of_the_crawl() {
+    let (_site, _service, home, ui, _) = setup(|s| config(s, true)).await;
+    let (id, _) = ui.crawl(spider(START)).await;
+    ui.call("crawl.clear", Value::Null).await;
+    let (_, file) = ui.untouched_copy(&id).await;
+    let before = content(&file);
+    let other = home.path().join("probe.ospider");
+    let changed = |sql: &str| {
+        std::fs::copy(&file, &other).unwrap();
+        let f = os_store::CrawlFile::open(&other, os_store::OpenMode::ReadWrite).unwrap();
+        assert!(
+            f.conn().execute(sql, []).unwrap() > 0,
+            "ohne Wirkung: {sql}"
+        );
+        drop(f);
+        content(&other) != before
+    };
+    for sql in [
+        "UPDATE crawl_config SET osconfig = osconfig || ' '",
+        "UPDATE urls SET status_code = 599 WHERE id = (SELECT min(id) FROM urls)",
+        "DELETE FROM links WHERE rowid = (SELECT min(rowid) FROM links)",
+        "UPDATE page_html SET body = body || x'00' WHERE url_id = (SELECT min(url_id) FROM page_html)",
+        "UPDATE http_headers SET value = value || ' ' WHERE url_id = (SELECT min(url_id) FROM http_headers)",
+        "UPDATE crawl_meta SET value = 'anders' WHERE key = 'name'",
+    ] {
+        assert!(changed(sql), "nicht bemerkt: {sql}");
+    }
+    for sql in [
+        "INSERT INTO view_cache (key, params_hash, step_stamp, built_seq, data) VALUES ('n21:probe', '', '', 0, x'00')",
+        "INSERT OR REPLACE INTO crawl_meta (key, value) VALUES ('progress_snapshot', '{\"probe\":1}')",
+    ] {
+        assert!(!changed(sql), "zu streng: {sql}");
+    }
 }
 
 // spec: CLOUD-018
