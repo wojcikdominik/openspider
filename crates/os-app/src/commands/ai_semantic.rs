@@ -273,7 +273,11 @@ fn semantic_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
                     "vectors": outcome.vectors,
                     "statuses": outcome.statuses,
                     "notices": notices,
-                    "commitErrors": outcome.commit_errors,
+                    "commitErrors": outcome
+                        .commit_errors
+                        .iter()
+                        .map(super::ai_prompts::loss_json)
+                        .collect::<Vec<_>>(),
                     "analysis": analysis,
                 }))
             })

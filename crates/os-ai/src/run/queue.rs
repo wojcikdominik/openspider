@@ -644,7 +644,10 @@ impl Worker {
         match crate::embeddings::run::run_embeddings(env, &job, self.control.clone()).await {
             Ok(outcome) => {
                 for e in &outcome.commit_errors {
-                    super::note(format!("Embeddings nicht übernommen: {e}"));
+                    super::note(format!(
+                        "Embeddings nicht übernommen: {}",
+                        e.diagnostic_de()
+                    ));
                 }
                 for n in &outcome.notices {
                     super::note(n.diagnostic_de());

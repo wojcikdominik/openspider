@@ -21,6 +21,7 @@ pub mod env;
 pub mod images;
 pub mod items;
 pub mod job;
+pub mod loss;
 pub mod queue;
 
 pub use consent_file::{FileConsentStore, CONSENT_FILE};
