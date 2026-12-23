@@ -488,7 +488,8 @@ async fn accepted_values_are_checked_against_a_later_crawl() {
         .collect();
     assert_eq!(rows["zelt.png"], "Implemented");
     assert_eq!(rows["rucksack.png"], "Not Implemented");
-    assert_eq!(rows["linie.png"], "URL not found");
+    // Nicht mehr eingebunden: Der Alt-Text zählt als leerer Wert, übernommen war „leer lassen“.
+    assert_eq!(rows["linie.png"], "Implemented");
     assert_eq!(std::fs::read(&h.path).unwrap(), before);
 }
 
@@ -542,5 +543,47 @@ async fn a_partly_changed_image_is_not_implemented() {
             )
             .await;
         assert_eq!(result["rows"][0]["status"], status, "{left:?}");
+    }
+}
+
+// spec: AI-078
+// Klarstellung 23.12.2026: vorhandene URL ohne Status 200 bzw. fehlende URL; ein fehlendes Element zählt als leerer Wert.
+#[tokio::test]
+async fn unavailable_urls_and_missing_elements_have_their_own_status() {
+    let h = home(|_| {}).await;
+    let args =
+        json!({ "tasks": ["suggest-title"], "elements": ["title"], "scope": { "kind": "all" } });
+    h.run(&args).await;
+    let page = h.id("http://ai.test/a/");
+    let review = h
+        .call(
+            "ai.suggestReview",
+            json!({ "urlIds": [page], "element": "title", "action": "accept" }),
+        )
+        .await;
+    assert_eq!(review["errors"], json!([]));
+    for (sql, status) in [
+        ("UPDATE urls SET status_code = 404 WHERE id = ?1", "URL not available (404)"),
+        ("UPDATE urls SET title_1 = NULL WHERE id = ?1", "Changed Differently"),
+        ("UPDATE urls SET url = 'http://ai.test/neu/', address = 'http://ai.test/neu/' WHERE id = ?1", "URL not found"),
+    ] {
+        CrawlFile::open(&h.path, OpenMode::ReadWrite)
+            .unwrap()
+            .checkpoint_and_truncate()
+            .unwrap();
+        let now = h.dir.path().join(format!("{}.ospider", status.len()));
+        std::fs::copy(&h.path, &now).unwrap();
+        let f = CrawlFile::open(&now, OpenMode::ReadWrite).unwrap();
+        f.conn().execute(sql, [page]).unwrap();
+        f.checkpoint_and_truncate().unwrap();
+        drop(f);
+        open_in(&h.app, &now);
+        let result = h
+            .call(
+                "ai.suggestImplementation",
+                json!({ "previous": h.path.to_string_lossy() }),
+            )
+            .await;
+        assert_eq!(result["rows"][0]["status"], status);
     }
 }

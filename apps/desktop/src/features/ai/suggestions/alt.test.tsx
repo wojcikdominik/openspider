@@ -174,7 +174,7 @@ describe("Umsetzung prüfen", () => {
     const listing = (crawlId: string, name: string, startedAt: string) => ({ crawl: { crawlId, name, startedAt } });
     core.handlers.set("crawls.list", () => [listing("now", "Heute", "2026-12-23"), listing("old", "Vorher", "2026-12-01")]);
     core.handlers.set("ai.suggestImplementation", () => ({ rows: [
-      { address: "http://ai.test/images/linie.png", element: "alt", accepted: "", current: null, status: "URL not found" },
+      { address: "http://ai.test/images/linie.png", element: "alt", accepted: "", current: null, status: "URL not available (404)" },
       { address: "http://ai.test/images/zelt.png", element: "alt", accepted: "Zelt", current: "Zelt", status: "Implemented" },
     ] }));
     render(<ImplementationDialog currentId="now" onClose={() => undefined} />);
@@ -184,6 +184,8 @@ describe("Umsetzung prüfen", () => {
     expect(await screen.findByText("2 übernommene Vorschläge geprüft")).toBeInTheDocument();
     expect(calls("ai.suggestImplementation")[0]!.args).toEqual({ previous: "old" });
     expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByRole("cell", { name: "URL nicht verfügbar (404)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "URL nicht verfügbar (1)" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Umgesetzt (1)" }));
     expect(screen.getAllByRole("row")).toHaveLength(2);
     expect(screen.getByRole("cell", { name: "Umgesetzt" })).toBeInTheDocument();

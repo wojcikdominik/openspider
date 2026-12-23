@@ -10,7 +10,9 @@ import { useSession } from "../../../state/session";
 import { Button, Dialog, DialogFooter, Select } from "../../../ui/primitives";
 import { candidateText, suggestApi, type ImplementationRow } from "./model";
 
-const STATUSES = ["Implemented", "Not Implemented", "Changed Differently", "URL not found"] as const;
+const STATUSES = ["Implemented", "Not Implemented", "Changed Differently", "URL not found", "URL not available"] as const;
+/** Filter eines Ergebnisses: `URL not available (404)` → `URL not available`. */
+const groupOf = (status: string) => status.replace(/ \(\d+\)$/, "");
 const key = (status: string) => `ai-suggestions-impl-${status.toLowerCase().replaceAll(" ", "-")}`;
 
 export function ImplementationButton() {
@@ -56,7 +58,7 @@ export function ImplementationDialog({ currentId, onClose }: { currentId?: strin
     }
   };
 
-  const shown = rows?.filter((r) => filter === null || r.status === filter) ?? [];
+  const shown = rows?.filter((r) => filter === null || groupOf(r.status) === filter) ?? [];
   return <Dialog title={t("ai-suggestions-impl-title")} isOpen onOpenChange={(o) => { if (!o) onClose(); }}
     footer={<DialogFooter okLabel={t("ai-suggestions-impl-run")} cancelLabel={t("ai-suggestions-impl-close")} onOk={() => void check()} onCancel={onClose} okDisabled={!previous || busy} />}>
     <div className="os-ai-sugg-impl">
@@ -69,7 +71,7 @@ export function ImplementationDialog({ currentId, onClose }: { currentId?: strin
         <div role="group" aria-label={t("ai-suggestions-impl-filter")} className="os-ai-sugg-elements">
           <button type="button" className="os-btn" aria-pressed={filter === null} onClick={() => setFilter(null)}>{t("ai-suggestions-impl-all")} ({rows.length})</button>
           {STATUSES.map((s) => <button key={s} type="button" className="os-btn" aria-pressed={filter === s} onClick={() => setFilter(s)}>
-            {t(key(s))} ({rows.filter((r) => r.status === s).length})
+            {t(key(s))} ({rows.filter((r) => groupOf(r.status) === s).length})
           </button>)}
         </div>
         {/* Rollbarer Bereich: per Tastatur erreichbar. */}
@@ -81,7 +83,7 @@ export function ImplementationDialog({ currentId, onClose }: { currentId?: strin
               <td>{t(`ai-suggestions-element-${r.element}`)}</td>
               <td>{candidateText(t, r.element, r.accepted)}</td>
               <td>{r.current ?? t("ai-suggestions-empty")}</td>
-              <td>{t(key(r.status))}</td>
+              <td>{t(key(groupOf(r.status)))}{/ \(\d+\)$/.exec(r.status)?.[0] ?? ""}</td>
             </tr>)}</tbody>
           </table>
         </div>

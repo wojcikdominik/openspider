@@ -774,3 +774,28 @@ async fn website_values_never_reach_the_instructions() {
         }
     }
 }
+
+// spec: AI-024
+// Nachtrag 23.12.2026: Auch der aktuelle Alt-Text und der Bildkontext gehen geschwärzt hinaus; die Bildadresse bleibt.
+#[tokio::test]
+async fn contact_data_in_alt_texts_is_redacted() {
+    let mut one = pair(FIRST, "zelt.png", None, &[1]);
+    one.alt = Some(format!(
+        "Schreiben Sie an max@example.com {}",
+        "x".repeat(100)
+    ));
+    one.context = Some("Fragen an anna@example.com. MOCK-ID:zelt.png".into());
+    let a = alt_kit(&[one], Loader::default(), Kit::unlimited());
+    let provider = recording(
+        Scripted::new().answer("zelt.png", vec![answer(false, &["Grünes Zelt am Seeufer"])]),
+    );
+    a.run(&provider).await;
+    let sent = provider.requests.lock().unwrap();
+    let Input::Text { text } = &sent[0].input[0] else {
+        panic!("{:?}", sent[0].input[0]);
+    };
+    assert!(!text.contains("@example.com"), "{text}");
+    assert_eq!(text.matches("[EMAIL]").count(), 2, "{text}");
+    assert!(text.contains("images/zelt.png"));
+    assert_eq!(a.kit.log("suggest-alt")[0].record.redactions, 2);
+}

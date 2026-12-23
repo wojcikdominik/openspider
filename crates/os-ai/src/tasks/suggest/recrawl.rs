@@ -17,6 +17,8 @@ pub enum Implementation {
     NotImplemented,
     ChangedDifferently,
     UrlNotFound,
+    /// Im neuen Crawl vorhanden, aber nicht mit Status 200 (0 = keine Antwort).
+    UrlNotAvailable(u16),
 }
 
 impl Implementation {
@@ -26,6 +28,15 @@ impl Implementation {
             Self::NotImplemented => "Not Implemented",
             Self::ChangedDifferently => "Changed Differently",
             Self::UrlNotFound => "URL not found",
+            Self::UrlNotAvailable(_) => "URL not available",
+        }
+    }
+
+    /// Wert der Spalte `Implementation Status`, bei nicht verfügbaren URLs mit Statuscode.
+    pub fn label(self) -> String {
+        match self {
+            Self::UrlNotAvailable(code) => format!("{} ({code})", self.as_str()),
+            _ => self.as_str().to_string(),
         }
     }
 }
@@ -112,10 +123,11 @@ fn alt_values(
     before: &Connection,
     now: &Connection,
     address: &str,
-) -> Result<Option<(BTreeSet<Option<String>>, BTreeSet<Option<String>>)>, StoreError> {
-    let current = alt_by_page(now, address)?;
+) -> Result<(BTreeSet<Option<String>>, BTreeSet<Option<String>>), StoreError> {
+    let mut current = alt_by_page(now, address)?;
     if current.is_empty() {
-        return Ok(None);
+        // Nicht mehr eingebunden: Das Element fehlt und zählt als leerer Wert.
+        current.insert(String::new(), BTreeSet::from([Some(String::new())]));
     }
     let config = stored_config(before)?;
     let question = Element::Alt.mismatch_question();
@@ -160,7 +172,7 @@ fn alt_values(
     if new.is_empty() {
         new = current.into_values().flatten().collect();
     }
-    Ok(Some((old, new)))
+    Ok((old, new))
 }
 
 fn stored_config(conn: &Connection) -> Result<CrawlConfig, StoreError> {
@@ -171,25 +183,36 @@ fn stored_config(conn: &Connection) -> Result<CrawlConfig, StoreError> {
     Ok(CrawlConfig::from_toml_str(&text).unwrap_or_default())
 }
 
-/// Werte eines Elements an der Adresse; `None`, wenn der Crawl die Adresse nicht hat.
-fn values(
+/// Wert eines Seitenelements; ein fehlendes Element zählt als leerer Wert.
+fn page_value(conn: &Connection, id: i64, element: Element) -> Result<String, StoreError> {
+    let column = match element.id() {
+        ELEMENT_META_DESCRIPTION => "meta_desc_1",
+        ELEMENT_H1 => "h1_1",
+        _ => "title_1",
+    };
+    let sql = format!("SELECT COALESCE({column}, '') FROM urls WHERE id = ?1");
+    Ok(conn.query_row(&sql, [id], |r| r.get(0))?)
+}
+
+/// Warum die Adresse im neuen Crawl nicht zu prüfen ist.
+fn unavailable(
     conn: &Connection,
     address: &str,
     element: Element,
-) -> Result<Option<BTreeSet<Option<String>>>, StoreError> {
+) -> Result<Result<i64, Implementation>, StoreError> {
     let Some(id) = suggestions::url_id_of(conn, address)? else {
-        return Ok(None);
+        return Ok(Err(Implementation::UrlNotFound));
     };
-    let sql = match element.id() {
-        ELEMENT_META_DESCRIPTION => "SELECT meta_desc_1 FROM urls WHERE id = ?1",
-        ELEMENT_H1 => "SELECT h1_1 FROM urls WHERE id = ?1",
-        _ => "SELECT title_1 FROM urls WHERE id = ?1",
-    };
-    let mut stmt = conn.prepare_cached(sql)?;
-    let rows = stmt
-        .query_map([id], |r| r.get::<_, Option<String>>(0))?
-        .collect::<Result<BTreeSet<_>, _>>()?;
-    Ok((!rows.is_empty()).then_some(rows))
+    let status: Option<u16> =
+        conn.query_row("SELECT status_code FROM urls WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })?;
+    Ok(match status {
+        Some(200) => Ok(id),
+        // Ein Bild, das der Crawl nicht selbst abgerufen hat, lässt sich an seinen Einbindungen prüfen.
+        None if element == Element::Alt => Ok(id),
+        code => Err(Implementation::UrlNotAvailable(code.unwrap_or(0))),
+    })
 }
 
 /// Alle übernommenen Werte aus `before` gegen den Crawl `now`, nach Adresse und Element.
@@ -203,24 +226,26 @@ pub fn compare(
             let Some(accepted) = &entry.record.accepted else {
                 continue;
             };
-            let (old, current) = if element == Element::Alt {
-                // Ein Bild ohne Einbindung mehr ist im neuen Crawl nicht zu prüfen.
-                alt_values(before, now, &entry.address)?
-                    .map_or((BTreeSet::new(), None), |(old, new)| (old, Some(new)))
-            } else {
-                (
-                    BTreeSet::from([entry.current_value.clone()]),
-                    values(now, &entry.address, element)?,
-                )
+            let (status, current) = match unavailable(now, &entry.address, element)? {
+                Err(status) => (status, BTreeSet::new()),
+                Ok(id) => {
+                    let (old, current) = if element == Element::Alt {
+                        alt_values(before, now, &entry.address)?
+                    } else {
+                        let old = entry.current_value.clone().unwrap_or_default();
+                        let new = page_value(now, id, element)?;
+                        (BTreeSet::from([Some(old)]), BTreeSet::from([Some(new)]))
+                    };
+                    (status_among(&accepted.value, &old, &current), current)
+                }
             };
+            let texts: Vec<String> = current.into_iter().flatten().collect();
             out.push(ImplementationRow {
-                status: current.as_ref().map_or(Implementation::UrlNotFound, |c| {
-                    status_among(&accepted.value, &old, c)
-                }),
-                current: current.and_then(|c| {
-                    let texts: Vec<String> = c.into_iter().flatten().collect();
-                    (!texts.is_empty()).then(|| texts.join(" | "))
-                }),
+                status,
+                current: texts
+                    .iter()
+                    .any(|t| !t.is_empty())
+                    .then(|| texts.join(" | ")),
                 address: entry.address,
                 element,
                 accepted: accepted.value.clone(),

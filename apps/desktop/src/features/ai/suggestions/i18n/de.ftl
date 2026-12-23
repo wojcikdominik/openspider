@@ -141,6 +141,7 @@ ai-suggestions-impl-implemented = Umgesetzt
 ai-suggestions-impl-not-implemented = Nicht umgesetzt
 ai-suggestions-impl-changed-differently = Anders geändert
 ai-suggestions-impl-url-not-found = URL nicht gefunden
+ai-suggestions-impl-url-not-available = URL nicht verfügbar
 ai-suggestions-impl-col-address = Adresse
 ai-suggestions-impl-col-element = Seitenelement
 ai-suggestions-impl-col-accepted = Übernommener Wert

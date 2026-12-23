@@ -96,7 +96,8 @@ export interface ImplementationRow {
   element: ElementId;
   accepted: string;
   current: string | null;
-  status: "Implemented" | "Not Implemented" | "Changed Differently" | "URL not found";
+  /** Dazu `URL not available (<Statuscode>)`, wenn die URL im neuen Crawl nicht 200 liefert. */
+  status: "Implemented" | "Not Implemented" | "Changed Differently" | "URL not found" | `URL not available (${number})`;
 }
 
 export type ReviewAction = "accept" | "edit" | "reject" | "reset" | "acceptFirst";

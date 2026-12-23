@@ -52,7 +52,7 @@ pub(super) fn suggest_implementation<'a>(
                 "element": r.element.id(),
                 "accepted": r.accepted,
                 "current": r.current,
-                "status": r.status.as_str(),
+                "status": r.status.label(),
             })).collect::<Vec<_>>(),
         }))
     })
