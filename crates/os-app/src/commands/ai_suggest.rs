@@ -1499,13 +1499,23 @@ async fn run_element(
     })
 }
 
+/// Meldet einmal je App den Schätzer der Vorschläge an. `ai.costEstimate` ruft das selbst auf, damit der erste Voranschlag auch ohne
+/// vorherige Planung Zeilen hat (AI-012).
+pub(crate) fn register_estimates(app: &App) {
+    #[derive(Default)]
+    struct Estimates(std::sync::OnceLock<()>);
+    app.ext::<Estimates>().0.get_or_init(|| {
+        super::ai_cost::register_estimator(app, std::sync::Arc::new(estimate_entries));
+    });
+}
+
 /// Meldet einmal je App den Schätzer der Vorschläge (`ai.costEstimate`, AI-012) und die Feldmengen der Vorschläge
 /// (Dialog „Datenfluss bestätigen“, AI-018) an.
 pub fn ensure_registered(app: &App) {
     #[derive(Default)]
     struct Registered(std::sync::OnceLock<()>);
+    register_estimates(app);
     app.ext::<Registered>().0.get_or_init(|| {
-        super::ai_cost::register_estimator(app, std::sync::Arc::new(estimate_entries));
         // M4-V01c-N2 (B1): Feldmengen je Fenster – die Elemente des dort geplanten Laufs, sonst die des Profils.
         super::ai_consent::register_window_flow_source(
             app,
