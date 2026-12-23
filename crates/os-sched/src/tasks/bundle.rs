@@ -53,7 +53,8 @@ pub fn strip_userinfo(text: &str) -> String {
     }
 }
 
-/// Entfernt Geheimnisse aus einer Aufgabe.
+/// Entfernt Geheimnisse aus einer Aufgabe, dazu Einwilligung und Bestätigung zum Senden an evnxt: Sie gelten je Installation
+/// (CLOUD-017) und dürfen nicht mit einer fremden Datei kommen.
 pub fn scrub(task: &mut Task) {
     task.crawl.overrides.retain(|k, _| !is_secret_key(k));
     for value in task.crawl.overrides.values_mut() {
@@ -68,6 +69,10 @@ pub fn scrub(task: &mut Task) {
                 .collect::<Vec<_>>()
                 .join("\n");
         }
+    }
+    if let Some(evnxt) = &mut task.output.evnxt {
+        evnxt.consent = None;
+        evnxt.accept_publish_warning = false;
     }
     if let Some(config) = &mut task.crawl.config {
         *config = strip_userinfo(config);

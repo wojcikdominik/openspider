@@ -45,6 +45,7 @@ pub mod detail_ext;
 pub mod detail_spelling;
 pub mod diag;
 pub mod events;
+pub mod evnxt;
 pub mod export;
 pub mod mail;
 pub mod mcp;
@@ -113,6 +114,8 @@ pub fn register_all(r: &mut Registry) {
     ai_suggest::register(r);
     // M4-D06 (additiv, E3): Fragen-Commands des Bibliotheksdialogs und des Fragen-Editors.
     ai_questions::register(r);
+    // EV-04 (additiv): evnxt-Konto, „An die Cloud senden“, Cloud-Crawl.
+    evnxt::register(r);
 }
 
 pub mod app_quit;

@@ -51,7 +51,9 @@ fn parse_list<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFut
     })
 }
 fn start<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
-    Box::pin(async move { to_json(&control::start(app, ctx, parse_args(args)?).await?) })
+    Box::pin(async move {
+        to_json(&crate::evnxt::cloud_crawl::start(app, ctx, parse_args(args)?).await?)
+    })
 }
 fn pause<'a>(app: &'a App, ctx: CallCtx, _: serde_json::Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
@@ -301,7 +303,7 @@ pub fn register(r: &mut Registry) {
             false,
             parse_list,
         ),
-        ("crawl.start", "StartRequest", "CrawlRef", false, start),
+        ("crawl.start", "CrawlStartArgs", "CrawlRef", false, start),
         ("crawl.pause", "void", "void", false, pause),
         ("crawl.resume", "void", "void", false, resume),
         ("crawl.stop", "void", "void", false, stop),
