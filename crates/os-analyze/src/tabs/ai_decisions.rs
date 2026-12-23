@@ -766,25 +766,30 @@ fn image_filters(questions: &[Question]) -> Vec<FilterDef> {
     out
 }
 
-/// Spalten der Bildfragen, dahinter die der Alt-Text-Vorschläge (AI-073), sobald es sie gibt (`suggested`).
-fn with_suggestions(mut columns: Vec<ColumnDef>, suggested: bool) -> Vec<ColumnDef> {
-    if suggested {
-        columns.extend(super::ai_suggestions::image_columns());
+/// Spalten der Bildfragen, dahinter die der Alt-Text-Vorschläge (AI-073): bei eingeschaltetem Profil einblendbar, sichtbar
+/// erst, wenn die Crawl-Datei Vorschläge enthält.
+fn with_suggestions(
+    mut columns: Vec<ColumnDef>,
+    cfg: &CrawlConfig,
+    file: Option<&os_store::CrawlFile>,
+) -> Vec<ColumnDef> {
+    use super::ai_suggestions::{alt_active, has_alt, image_columns};
+    let present = file.is_some_and(has_alt);
+    if present || alt_active(cfg, None) {
+        columns.extend(image_columns(present));
     }
     columns
 }
 
 impl ColumnSource for ImageSource {
     fn columns(&self, cfg: &CrawlConfig) -> Vec<ColumnDef> {
-        with_suggestions(
-            image_columns(&active_images(cfg)),
-            super::ai_suggestions::alt_active(cfg, None),
-        )
+        with_suggestions(image_columns(&active_images(cfg)), cfg, None)
     }
     fn columns_for_file(&self, cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<ColumnDef> {
         with_suggestions(
             image_columns(&with_versions(active_images(cfg), file)),
-            super::ai_suggestions::alt_active(cfg, Some(file)),
+            cfg,
+            Some(file),
         )
     }
     fn filters(&self, cfg: &CrawlConfig) -> Vec<FilterDef> {
@@ -833,7 +838,11 @@ pub fn ai_column_keys(cfg: &CrawlConfig) -> Vec<&'static str> {
             .iter()
             .map(|(k, _)| *k),
     );
-    keys.extend(super::ai_suggestions::image_columns().iter().map(|c| c.key));
+    keys.extend(
+        super::ai_suggestions::image_columns(false)
+            .iter()
+            .map(|c| c.key),
+    );
     keys.extend(
         super::dynamic_columns(super::ai::ID, cfg)
             .iter()

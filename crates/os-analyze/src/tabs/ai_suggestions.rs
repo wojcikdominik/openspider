@@ -358,21 +358,24 @@ pub fn tab() -> TabDef {
 /// Zeigt der Tab „Images“ die Alt-Text-Vorschläge? Nur, wenn das Profil sie einschaltet oder die Crawl-Datei welche hat;
 /// sonst bleiben seine Spalten und Exporte unverändert.
 pub fn alt_active(cfg: &os_model::CrawlConfig, file: Option<&os_store::CrawlFile>) -> bool {
-    (cfg.ai.enabled && cfg.ai.suggestions.alt)
-        || file.is_some_and(|f| {
-            f.conn()
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM ai_suggestions WHERE element = 'alt' AND candidate = 0)",
-                    [],
-                    |r| r.get(0),
-                )
-                .unwrap_or(false)
-        })
+    (cfg.ai.enabled && cfg.ai.suggestions.alt) || file.is_some_and(has_alt)
+}
+
+/// Enthält die Crawl-Datei Alt-Text-Vorschläge?
+pub fn has_alt(file: &os_store::CrawlFile) -> bool {
+    file.conn()
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM ai_suggestions WHERE element = 'alt' AND candidate = 0)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false)
 }
 
 /// Spalten der Alt-Text-Vorschläge im Tab „Images“ (AI-073; gemeldet über `ai_decisions::image_column_source`).
-pub fn image_columns() -> Vec<ColumnDef> {
-    element_columns(&ALT, false)
+/// Sichtbar (`visible`), sobald die Crawl-Datei Vorschläge enthält; sonst nur einblendbar.
+pub fn image_columns(visible: bool) -> Vec<ColumnDef> {
+    element_columns(&ALT, visible)
 }
 
 /// Filter der Alt-Text-Vorschläge im Tab „Images“.
