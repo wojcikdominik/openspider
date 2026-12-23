@@ -39,6 +39,7 @@ pub struct PromptColumns {
     /// Name der Ergebnisspalte und des Filters.
     pub name: &'static str,
     pub category: PromptCategory,
+    takes_image: bool,
     version: String,
 }
 
@@ -83,7 +84,11 @@ impl PromptColumns {
             ],
         };
         out.push(ColumnDef {
-            status_hints: super::ai_suggestions::AI_STATUS_HINTS,
+            status_hints: if self.takes_image {
+                super::ai_suggestions::AI_STATUS_HINTS
+            } else {
+                super::ai_suggestions::PROMPT_STATUS_HINTS
+            },
             ..text(&status_name(self.name), &self.pick("r.status"))
         });
         out
@@ -141,6 +146,7 @@ pub fn prompt_columns(cfg: &CrawlConfig) -> Vec<PromptColumns> {
             id: def.id.clone(),
             name: intern(&name),
             category,
+            takes_image: def.input == PromptInput::Image,
             version: version_of(def),
         };
         taken.columns.extend(prompt.columns());

@@ -580,3 +580,4 @@ column-x-robots-tag = X-Robots-Tag
 status-hint-output-limit-reached = Output limit reached – raise max_tokens or lower the reasoning level (AI › Model choice)
 status-hint-image-unavailable = Image could not be loaded for the AI run – see the “Status Detail” column for the reason; a new AI run tries again
 status-hint-input-unavailable = Stored page content is missing for this question – crawl the pages again
+status-hint-stored-html-missing = Stored HTML is missing for this prompt – crawl the pages again with “Store HTML” turned on (with JavaScript rendering: “Store rendered HTML”)
