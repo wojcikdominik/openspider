@@ -85,7 +85,7 @@ pub struct PromptsOutcome {
     pub statuses: BTreeMap<String, BTreeMap<String, u64>>,
     pub commit_errors: Vec<String>,
     pub notices: Vec<PromptNotice>,
-    /// Anbieter, die den Schlüssel abgelehnt haben.
+    /// Anbieter, die den Schlüssel abgelehnt haben, und ein vorzeitiges Ende ([`RunNotice::SaveFailed`]).
     pub rejected: Vec<RunNotice>,
     /// Bildabrufe (08 AI-026); `None` ohne Prompt mit Bild-Eingabe.
     pub images: Option<ImageStats>,
@@ -982,7 +982,11 @@ impl<'a> Session<'a> {
             }
             commit.results.push(p.result(url_id, &status, result));
         }
-        store::commit(run.conn, &commit)?;
+        let saved = store::commit(run.conn, &commit);
+        if sent > 0 {
+            self.tools.limiter.note_save(saved.is_ok());
+        }
+        saved?;
         run.requests.set(run.requests.get() + sent);
         if sent > 0 {
             hold.settle(cost);
@@ -1108,7 +1112,11 @@ impl<'a> Session<'a> {
             commit.inputs = Some((p.def.id.clone(), inputs.collect()));
             commit.vectors = Some((p.source(dimensions), rows));
         }
-        if let Err(e) = store::commit(run.conn, &commit) {
+        let saved = store::commit(run.conn, &commit);
+        if !costs.is_empty() {
+            self.tools.limiter.note_save(saved.is_ok());
+        }
+        if let Err(e) = saved {
             // Der Vektorindex nennt sonst Vektoren, die nicht gespeichert sind.
             self.vectors.borrow_mut().remove(&index);
             return Err(e);
@@ -1271,8 +1279,13 @@ impl<'a> Session<'a> {
         Ok(queues)
     }
 
+    /// Weder angehalten noch wegen nicht gespeicherter Antworten am Ende.
+    pub(super) fn may_send(&self, run: &Run<'_>) -> bool {
+        run.control.state() == ControlState::Running && !self.tools.limiter.saves_exhausted()
+    }
+
     async fn worker(&self, run: &Run<'_>, queue: &RefCell<VecDeque<(usize, Item)>>) {
-        while run.control.state() == ControlState::Running {
+        while self.may_send(run) {
             let Some((index, item)) = queue.borrow_mut().pop_front() else {
                 return;
             };
@@ -1370,7 +1383,7 @@ impl<'a> Session<'a> {
             );
         }
         for block in work.chunks(PAGES_PER_READ) {
-            if run.control.state() != ControlState::Running {
+            if !self.may_send(run) {
                 break;
             }
             let queues: Vec<_> = self
@@ -1390,6 +1403,7 @@ impl<'a> Session<'a> {
         }
         self.tools.limiter.set_halted(false);
         Ok(match run.control.state() {
+            _ if self.tools.limiter.saves_exhausted() => RunEnd::SaveFailed,
             ControlState::Running => RunEnd::Completed,
             ControlState::Paused => RunEnd::Paused,
             ControlState::Stopped => RunEnd::Stopped,
@@ -1573,7 +1587,9 @@ pub async fn run_prompts_with(
     let result = run_owned(env, job, active, images).await;
     let finished = owner.finish();
     let outcome = result?;
-    finished?;
+    if outcome.end != RunEnd::SaveFailed {
+        finished?;
+    }
     Ok(outcome)
 }
 
@@ -1620,15 +1636,23 @@ async fn run_owned(
             Err(e) => Err(e),
         };
         // Immer abschließen: „Fortsetzen“ der Decision-Fragen nimmt die jüngste offene Laufzeile.
-        answers::finish_run(conn, run_id, &env.clock.now().to_db())?;
+        let closed = answers::finish_run(conn, run_id, &env.clock.now().to_db());
         outcome.end = end?;
+        // Nimmt die Datei nichts mehr an, zählt die Meldung, nicht der Fehler der Laufzeile.
+        let failed = outcome.end == RunEnd::SaveFailed;
+        if !failed {
+            closed?;
+        }
         outcome.run_id = Some(run_id);
         outcome.requests = run.requests.get();
         outcome.commit_errors = run.errors.take();
         // Neue Vektoren der Embedding-Quelle machen die gespeicherte Analyse alt (INTEG-180).
         let source = job.config.embeddings.prompt_id();
         if job.config.embeddings.enabled && session.prompts.iter().any(|p| p.def.id == source) {
-            vectors::mark_analysis_stale(conn)?;
+            let marked = vectors::mark_analysis_stale(conn);
+            if !failed {
+                marked?;
+            }
         }
     }
     for p in &session.prompts {
@@ -1638,6 +1662,9 @@ async fn run_owned(
         );
     }
     outcome.rejected = rejections(&tools.adapters);
+    if outcome.end == RunEnd::SaveFailed {
+        outcome.rejected.push(RunNotice::SaveFailed);
+    }
     outcome.images = session.pictures.as_ref().map(Pictures::stats);
     Ok(outcome)
 }
