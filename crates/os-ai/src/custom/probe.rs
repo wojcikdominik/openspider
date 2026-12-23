@@ -195,12 +195,51 @@ pub fn probe_image() -> Vec<u8> {
     out.into_inner()
 }
 
-/// Ist die Antwort ohne Satzzeichen und Leerraum genau `word` (INTEG-161 (16))?
-fn is_word(text: &str, word: &str) -> bool {
-    text.chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect::<String>()
-        .eq_ignore_ascii_case(word)
+/// Farbwörter, nach denen die Vision-Prüfung sucht (INTEG-161 (16)).
+const COLORS: [&str; 25] = [
+    "red",
+    "orange",
+    "yellow",
+    "green",
+    "blue",
+    "purple",
+    "violet",
+    "pink",
+    "brown",
+    "black",
+    "white",
+    "gray",
+    "grey",
+    "cyan",
+    "magenta",
+    "teal",
+    "turquoise",
+    "indigo",
+    "maroon",
+    "beige",
+    "gold",
+    "silver",
+    "lime",
+    "navy",
+    "olive",
+];
+
+/// Nennt die Antwort `color` als ganzes Wort, kein anderes Farbwort und keine Verneinung (INTEG-161 (16))?
+fn names_only_color(text: &str, color: &str) -> bool {
+    let text = text.to_lowercase().replace('’', "'");
+    let mut found = false;
+    for word in text.split(|c: char| !c.is_alphanumeric() && c != '\'') {
+        let word = word.trim_matches('\'');
+        if matches!(word, "not" | "cannot" | "unable" | "no") || word.ends_with("n't") {
+            return false;
+        }
+        if word == color {
+            found = true;
+        } else if COLORS.contains(&word) {
+            return false;
+        }
+    }
+    found
 }
 
 struct Checker<'a> {
@@ -323,7 +362,7 @@ pub async fn check_capabilities(
         vision = answer
             .as_ref()
             .and_then(text_of)
-            .is_some_and(|t| is_word(&t, "red"));
+            .is_some_and(|t| names_only_color(&t, "red"));
     }
     c.requests += 1;
     let answer = c.judge(embed(adapter, model).await)?;
@@ -338,4 +377,32 @@ pub async fn check_capabilities(
         limit_param: limit,
         requests: c.requests,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: INTEG-161
+    #[test]
+    fn the_color_counts_as_a_whole_word_without_other_colors_or_negation() {
+        for (text, expected) in [
+            ("red", true),
+            ("Red.", true),
+            ("The image is **RED**.", true),
+            ("It's 'red'", true),
+            ("", false),
+            ("Blue", false),
+            ("The image could not be rendered.", false),
+            ("Red or blue", false),
+            ("red-orange", false),
+            ("I cannot see red", false),
+            ("I can’t tell, maybe red", false),
+            ("It isn't red", false),
+            ("No red", false),
+            ("Unable to say: red", false),
+        ] {
+            assert_eq!(names_only_color(text, "red"), expected, "{text:?}");
+        }
+    }
 }
