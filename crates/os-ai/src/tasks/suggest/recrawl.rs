@@ -59,14 +59,20 @@ pub fn status_of(
     before: Option<&str>,
     current: &BTreeSet<Option<String>>,
 ) -> Implementation {
-    status_among(
-        accepted,
-        &BTreeSet::from([before.map(str::to_string)]),
-        current,
-    )
+    let accepted = Some(collapse_whitespace(accepted));
+    let before = before.map(collapse_whitespace);
+    let current = normalized(current);
+    if before != accepted && current.contains(&before) {
+        Implementation::NotImplemented
+    } else if current.contains(&accepted) {
+        Implementation::Implemented
+    } else {
+        Implementation::ChangedDifferently
+    }
 }
 
-/// Wie [`status_of`] mit mehreren früheren Werten: umgesetzt nur, wenn alle Werte dem übernommenen gleichen.
+/// Status über die betroffenen Einbindungen allein ([`alt_values`]): umgesetzt nur, wenn alle dem übernommenen Wert gleichen.
+/// [`status_of`] kennt die Einbindungen nicht und lässt fremde Werte deshalb gelten.
 fn status_among(
     accepted: &str,
     before: &BTreeSet<Option<String>>,

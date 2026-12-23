@@ -799,3 +799,22 @@ async fn contact_data_in_alt_texts_is_redacted() {
     assert!(text.contains("images/zelt.png"));
     assert_eq!(a.kit.log("suggest-alt")[0].record.redactions, 2);
 }
+
+// spec: AI-024
+// spec: AI-056
+// Dieselbe Regel für die Bildfrage (`decision-vision`): Alt-Text und Bildkontext geschwärzt.
+#[test]
+fn contact_data_of_image_questions_is_redacted() {
+    use os_ai::policy::{FieldValues, InputField, PreparedInput};
+    let question = os_ai::decisions::library::bundled()
+        .unwrap()
+        .into_iter()
+        .find(|q| q.id == "alt-text-describes-image")
+        .unwrap();
+    let values = FieldValues::new()
+        .with_text(InputField::Alt, "Team, team@example.com")
+        .with_text(InputField::ImageContext, "Kontakt: anna@example.com");
+    let sent = PreparedInput::new(&values, &question.field_set(), &redactor());
+    assert_eq!(sent.values.text(InputField::Alt), Some("Team, [EMAIL]"));
+    assert_eq!(sent.redactions.total(), 2);
+}
