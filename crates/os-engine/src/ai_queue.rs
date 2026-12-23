@@ -49,6 +49,7 @@ pub(crate) fn begin(
         owner_kind,
         existing: None,
     })?;
+    session.page_texts(crate::ai_input::page_text_reader());
     session.prompt_pages(crate::prompt_input::reader());
     Some(session)
 }

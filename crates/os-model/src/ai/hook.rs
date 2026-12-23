@@ -318,6 +318,12 @@ impl std::fmt::Debug for RunImages {
     }
 }
 
+/// Liest den Text des Inhaltsbereichs einzelner Seiten aus der Crawl-Datei (Embeddings, 04 INTEG-180), ohne alle Seiten auf einmal
+/// im Speicher zu halten. Je angefragter Kennung ein Eintrag; `None` = Text weder gespeichert noch ableitbar.
+pub type PageTextReader = Arc<
+    dyn Fn(&Path, &CrawlConfig, &[i64]) -> Result<Vec<(i64, Option<String>)>, String> + Send + Sync,
+>;
+
 /// Beginn einer Sitzung der KI-Warteschlange (Start bzw. Fortsetzen eines Crawls).
 #[derive(Clone)]
 pub struct AiQueueStart {
@@ -369,6 +375,8 @@ pub trait AiQueue: Send + Sync {
 pub trait AiQueueSession: Send + Sync {
     /// Eine gecrawlte interne Seiten-URL (blockiert nicht).
     fn page(&self, page: PageAiFields);
+    /// Übergibt den Leser der Seitentexte (gleich nach dem Beginn); die Sitzung braucht ihn erst nach dem Crawl.
+    fn page_texts(&self, _reader: PageTextReader) {}
     /// Übergibt den Leser der Seitenangaben für eigene Prompts (04 INTEG-163), gleich nach dem Beginn.
     fn prompt_pages(&self, _reader: super::prompts::PromptPageReader) {}
     /// Ende des Crawl-Laufs; bei [`AiQueueEnd::Drain`] wird die Zukunft erst mit leerer Warteschlange fertig.

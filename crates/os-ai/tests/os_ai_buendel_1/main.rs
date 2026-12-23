@@ -68,6 +68,9 @@ pub mod decisions_routing;
 #[path = "../embeddings.rs"]
 pub mod embeddings;
 
+#[path = "../embeddings_run.rs"]
+pub mod embeddings_run;
+
 #[path = "../fix_k4_73.rs"]
 pub mod fix_k4_73;
 

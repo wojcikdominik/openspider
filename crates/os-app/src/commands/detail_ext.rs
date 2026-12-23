@@ -280,6 +280,9 @@ fn dispatch<'a>(
             }
             "detail.duplicates" => {
                 let a: DuplicatesArgs = parse_args(args)?;
+                if a.kind == DupKind::Semantic {
+                    return super::ai_semantic::duplicates(app, s, a).await;
+                }
                 app.read_pool()
                     .run_cached(
                         s.key,
@@ -321,6 +324,7 @@ fn dispatch<'a>(
                                 let mode = match a.kind {
                                     DupKind::Exact => "Exact",
                                     DupKind::Near => "Near",
+                                    DupKind::Semantic => "Semantic",
                                 };
                                 let params = serde_json::json!({"filter":mode});
                                 let ids = [UrlId(a.url_id)];
@@ -395,6 +399,9 @@ fn dispatch<'a>(
                                         .then_some(end),
                                     partners,
                                     text: focus,
+                                    similar_total: None,
+                                    truncated_chars: None,
+                                    text_outdated: None,
                                 })
                             })())
                         },

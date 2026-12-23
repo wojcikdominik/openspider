@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use os_model::ai::hook::{
     AiQueue, AiQueueDone, AiQueueEnd, AiQueueSession, AiQueueStart, InputSource, PageAiFields,
+    PageTextReader,
 };
 use os_model::ai::prompts::{PromptDef, PromptPageReader};
 use os_model::budget::MicroUsd;
@@ -106,6 +107,8 @@ enum Msg {
     Confirm,
     /// Antwortet, sobald die gespeicherten KI-Eingaben aller vorher übergebenen Seiten geschrieben sind.
     Stored(tokio::sync::oneshot::Sender<()>),
+    /// Leser der Seitentexte für den Embedding-Lauf nach dem Crawl (04 INTEG-180).
+    Texts(PageTextReader),
     /// Leser der Seitenangaben für eigene Prompts (04 INTEG-163).
     PromptPages(PromptPageReader),
 }
@@ -181,6 +184,10 @@ impl AiQueueSession for Session {
         })
     }
 
+    fn page_texts(&self, reader: PageTextReader) {
+        let _ = self.tx.send(Msg::Texts(reader));
+    }
+
     fn end(&self, end: AiQueueEnd) -> AiQueueDone {
         // Sofort wirksam (auch wenn die Zukunft nie abgewartet wird): kein neuer Request ab jetzt.
         match end {
@@ -243,10 +250,20 @@ impl AiQueue for DecisionQueue {
         });
         let auto = cfg.ai.auto_run.get() && !(questions.is_empty() && active.prompts.is_empty());
         let store = cfg.ai.store_inputs.get();
-        if !auto && !store {
+        // Seitenvektoren entstehen nach dem Crawl in einem Zug (04 INTEG-180): Erst dann stehen Indexierbarkeit und Texte fest.
+        let embeddings = cfg.ai.auto_run.get()
+            && match crate::embeddings::run::check(cfg) {
+                Ok(_) => true,
+                Err(crate::embeddings::run::EmbeddingJobError::Disabled) => false,
+                Err(e) => {
+                    super::note(format!("Keine Embeddings: {e}"));
+                    false
+                }
+            };
+        if !auto && !store && !embeddings {
             return None;
         }
-        let env = if auto {
+        let env = if auto || embeddings {
             match (self.env)(cfg, start.owner_kind) {
                 Ok(env) => Some(env),
                 Err(e) => {
@@ -272,7 +289,8 @@ impl AiQueue for DecisionQueue {
         );
         let worker = Worker {
             awaiting,
-            env,
+            embeddings: env.clone().filter(|_| embeddings),
+            env: env.filter(|_| auto),
             questions,
             prompts: active.prompts,
             store,
@@ -307,6 +325,8 @@ impl AiQueue for DecisionQueue {
 
 struct Worker {
     env: Option<RunEnv>,
+    /// Umgebung des Embedding-Laufs nach dem Crawl; leer = keiner.
+    embeddings: Option<RunEnv>,
     /// Wartet auf die Kostenbestätigung (für [`confirm_running`]).
     awaiting: Arc<AtomicBool>,
     questions: Vec<ActiveQuestion>,
@@ -359,6 +379,7 @@ struct Inbox {
     to_store: Vec<(i64, StoredInputs)>,
     /// Warten auf das Schreiben der gespeicherten KI-Eingaben ([`Msg::Stored`]).
     stored: Vec<tokio::sync::oneshot::Sender<()>>,
+    texts: Option<PageTextReader>,
     end: Option<AiQueueEnd>,
     confirm: bool,
     prompt_pages: Option<PromptPageReader>,
@@ -387,6 +408,7 @@ impl Inbox {
             }
             Msg::Confirm => self.confirm = true,
             Msg::Stored(reply) => self.stored.push(reply),
+            Msg::Texts(reader) => self.texts = Some(reader),
             Msg::PromptPages(reader) => self.prompt_pages = Some(reader),
         }
     }
@@ -597,6 +619,36 @@ impl Worker {
                     super::note(format!("Laufzeile nicht abgeschlossen: {}", e));
                 }
             }
+        }
+        // Der Embedding-Lauf nimmt das Lauf-Schloss selbst.
+        drop((run, _turn));
+        if inbox.end == Some(AiQueueEnd::Drain) && self.control.state() == ControlState::Running {
+            if let (Some(env), Some(texts)) = (&self.embeddings, inbox.texts.take()) {
+                self.embed(env, texts).await;
+            }
+        }
+    }
+
+    /// Fordert die Seitenvektoren an, bevor die Crawl-Analyse beginnt (04 INTEG-180). Ohne Kostenbestätigung bleiben die
+    /// Seiten über der Schwelle offen (`Pending (confirmation)`).
+    async fn embed(&self, env: &RunEnv, texts: PageTextReader) {
+        let job = crate::embeddings::run::EmbeddingJob {
+            crawl_path: self.start.crawl_file.clone(),
+            config: self.start.config.clone(),
+            texts,
+            confirmation: job::JobConfirmation::Unconfirmed,
+            selection: Selection::Open,
+        };
+        match crate::embeddings::run::run_embeddings(env, &job, self.control.clone()).await {
+            Ok(outcome) => {
+                for e in &outcome.commit_errors {
+                    super::note(format!("Embeddings nicht übernommen: {e}"));
+                }
+                for n in &outcome.notices {
+                    super::note(n.diagnostic_de());
+                }
+            }
+            Err(e) => super::note(format!("Embedding-Lauf nicht möglich: {e}")),
         }
     }
 

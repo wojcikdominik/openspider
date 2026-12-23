@@ -212,7 +212,7 @@ impl Planned {
 }
 
 /// Embedding-Zugänge; sie teilen Sperren und Konten mit den Text-Adaptern desselben Laufs.
-struct Embedders<'a> {
+pub(crate) struct Embedders<'a> {
     adapters: &'a AdapterSet,
     openai: Option<OpenAiEmbeddings>,
     openrouter: Option<OpenRouterEmbeddings>,
@@ -220,7 +220,7 @@ struct Embedders<'a> {
 }
 
 impl<'a> Embedders<'a> {
-    fn new(env: &RunEnv, adapters: &'a AdapterSet) -> Self {
+    pub(crate) fn new(env: &RunEnv, adapters: &'a AdapterSet) -> Self {
         let client = &env.providers.client;
         Self {
             adapters,
@@ -239,7 +239,7 @@ impl<'a> Embedders<'a> {
         }
     }
 
-    fn get<'s>(&'s self, provider: &str, model: &'s str) -> Option<Embedder<'s>> {
+    pub(crate) fn get<'s>(&'s self, provider: &str, model: &'s str) -> Option<Embedder<'s>> {
         fn shared<P: EmbeddingProvider>(p: &Option<P>) -> Option<Embedder<'_>> {
             p.as_ref().map(|p| Embedder::Shared(p))
         }
@@ -256,13 +256,13 @@ impl<'a> Embedders<'a> {
     }
 }
 
-enum Embedder<'s> {
+pub(crate) enum Embedder<'s> {
     Shared(&'s dyn EmbeddingProvider),
     Custom(CustomEmbeddings<'s>),
 }
 
 impl Embedder<'_> {
-    fn provider(&self) -> &dyn EmbeddingProvider {
+    pub(crate) fn provider(&self) -> &dyn EmbeddingProvider {
         match self {
             Self::Shared(p) => *p,
             Self::Custom(p) => p,

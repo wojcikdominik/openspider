@@ -56,9 +56,9 @@ include_external = false
 
 [embeddings]
 enabled = false
-similarity_enabled = false
+similarity_enabled = true
 similarity_threshold = 0.95
-low_relevance_enabled = false
+low_relevance_enabled = true
 low_relevance_threshold = 0.4
 only_indexable = true
 rules = []

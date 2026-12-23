@@ -47,6 +47,9 @@ pub(crate) fn filter_warning(tab: &str, filter: &str, state: &FilterState) -> St
         }
         FilterState::NeedsCrawlAnalysis => "Crawl-Analyse ausführen".to_string(),
         FilterState::Stale => "Crawl-Analyse veraltet, erneut ausführen".to_string(),
+        FilterState::NeedsConfig(key) if key == os_analyze::semantic::VECTORS_MISSING => {
+            os_analyze::semantic::VECTORS_MISSING_HINT.to_string()
+        }
         FilterState::NeedsConfig(key) => format!("Einstellung {key} einschalten"),
         FilterState::NeedsRendering => "JavaScript-Rendering erforderlich".to_string(),
     };
@@ -61,6 +64,13 @@ fn column_kind(tab: &TabDef, name: &str) -> ColumnKind {
             .iter()
             .find(|c| c.key.eq_ignore_ascii_case(name))
     });
+    // INTEG-181: Das Raster zeigt drei Nachkommastellen, der Export den ungerundeten Wert.
+    if matches!(
+        by_key.map(|c| c.key),
+        Some("Semantic Similarity Score" | "Semantic Relevance Score")
+    ) {
+        return crate::catalog::bulk_content::SCORE_KIND;
+    }
     if let Some(c) = by_key {
         return c.kind;
     }

@@ -868,6 +868,7 @@ pub fn strip_ai_columns(tabs: &mut [TabDef]) {
             !f.predicate.contains("FROM ai_answers a WHERE")
                 && !super::ai_suggestions::is_suggestion_sql(f.predicate)
         });
+        super::content::strip_semantic(tab);
     }
 }
 

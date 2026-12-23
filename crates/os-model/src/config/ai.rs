@@ -288,9 +288,10 @@ impl Default for EmbeddingsConfig {
         Self {
             enabled: false,
             source_prompt: None,
-            similarity_enabled: false,
+            // INTEG-180, Nachtrag 22.12.2026: Der Hauptschalter allein genügt für beide Teilfunktionen.
+            similarity_enabled: true,
             similarity_threshold: 0.95,
-            low_relevance_enabled: false,
+            low_relevance_enabled: true,
             low_relevance_threshold: 0.4,
             only_indexable: true,
             rules: Vec::new(),
@@ -320,14 +321,15 @@ pub struct EmbeddingPairRule {
 /// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
 /// Seit 1.2 auch `decision-vision` (Bildfragen, 08 AI-030, Nachtrag 22.12.2026), `suggest-h1` (AI-074) und `suggest-alt`
-/// (AI-073).
-pub const TASKS_OFFERED_1_1: [&str; 6] = [
+/// (AI-073) sowie die Embeddings (04 INTEG-180).
+pub const TASKS_OFFERED_1_1: [&str; 7] = [
     "decision",
     "decision-vision",
     "suggest-title",
     "suggest-meta",
     "suggest-h1",
     "suggest-alt",
+    "embedding",
 ];
 
 /// Ist die Aufgabe (`decision`, `suggest-h1`, …) in Release 1.1 angeboten ([`TASKS_OFFERED_1_1`])?

@@ -63,5 +63,8 @@ export function messageText(t: TFn, key: string, args: Record<string, unknown> =
 
 export function issueText(t: TFn, issue: Pick<ValidationIssue, "messageKey" | "args">): string {
   const reason = typeof issue.args.reason === "string" ? issue.args.reason : undefined;
+  // Der Kern nennt keinen eigenen Schlüssel für ungültige Muster; seinen deutschen Vorspann ersetzt die Oberflächensprache.
+  const regex = reason?.match(/^ungültiger regulärer Ausdruck(?:: (.*))?$/s);
+  if (regex) return regex[1] ? t("config-msg-regex", { detail: regex[1] }) : t("config-msg-rule-pattern");
   return messageText(t, issue.messageKey, issue.args as Record<string, unknown>, reason);
 }

@@ -172,6 +172,22 @@ fn p1_column(key: &'static str, kind: ColumnKind) -> ColumnDef {
                 AnalysisStep::NearDuplicates,
             )),
         ),
+        "Closest Semantically Similar Address" => (
+            "(SELECT c.address FROM semantic_results s JOIN urls c ON c.id=s.closest_id WHERE s.prompt_id=:semantic_prompt AND s.url_id=u.id)",
+            Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings)),
+        ),
+        "Semantic Similarity Score" => (
+            "(SELECT score FROM semantic_results WHERE prompt_id=:semantic_prompt AND url_id=u.id)",
+            Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings)),
+        ),
+        "No. Semantically Similar" => (
+            "(SELECT similar_count FROM semantic_results WHERE prompt_id=:semantic_prompt AND url_id=u.id)",
+            Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings)),
+        ),
+        "Semantic Relevance Score" => (
+            "(SELECT relevance FROM semantic_results WHERE prompt_id=:semantic_prompt AND url_id=u.id)",
+            Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings)),
+        ),
         "Total Language Errors" => (
             "(SELECT SUM(v_int) FROM url_ext WHERE url_id=u.id AND ((key='spelling.spelling_errors' AND :spelling_enabled=1) OR (key='spelling.grammar_errors' AND :grammar_enabled=1)))",
             Some(crate::defs::Needs::AnyConfig(&["spelling.enabled", "grammar.enabled"])),
@@ -194,12 +210,18 @@ fn p1_column(key: &'static str, kind: ColumnKind) -> ColumnDef {
         Some(crate::defs::Needs::Config("extraction.readability")) => {
             crate::defs::intern(&format!("CASE WHEN :readability_enabled=1 THEN {sql} END"))
         }
+        Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings)) => {
+            crate::defs::intern(&format!("CASE WHEN :semantic_ready=1 THEN {sql} END"))
+        }
         Some(crate::defs::Needs::CrawlAnalysis(_)) => {
             crate::defs::intern(&format!("CASE WHEN :near_ready=1 THEN {sql} END"))
         }
         _ => sql,
     };
-    let mut out = column(key, sql, kind, needs.is_some());
+    // Die Embedding-Spalten sind erst mit der Funktion sichtbar ([`show_semantic`], ONPAGE-142).
+    let visible = needs.is_some()
+        && needs != Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings));
+    let mut out = column(key, sql, kind, visible);
     out.needs = needs;
     out
 }
@@ -300,6 +322,18 @@ pub fn tab() -> TabDef {
             content_filter("Readability Very Difficult", "(SELECT v_real FROM url_ext WHERE url_id=u.id AND key='readability.flesch') < 30", &["extraction.readability"], &[]),
             content_filter("Spelling Errors", SPELLING_ERRORS, &["spelling.enabled"], &["Address", "Spelling Errors", "Language", "Indexability", "Indexability Status"]),
             content_filter("Grammar Errors", GRAMMAR_ERRORS, &["grammar.enabled"], &["Address", "Grammar Errors", "Language", "Indexability", "Indexability Status"]),
+            semantic_filter(
+                SIMILAR_FILTER,
+                "EXISTS (SELECT 1 FROM semantic_results s WHERE s.prompt_id=:semantic_prompt AND s.url_id=u.id AND s.similar_count > 0)",
+                "embeddings.similarity_enabled",
+                &["Address", "Closest Semantically Similar Address", "Semantic Similarity Score", "No. Semantically Similar", "Indexability", "Indexability Status"],
+            ),
+            semantic_filter(
+                LOW_RELEVANCE_FILTER,
+                "EXISTS (SELECT 1 FROM semantic_results s WHERE s.prompt_id=:semantic_prompt AND s.url_id=u.id AND s.low_relevance = 1)",
+                "embeddings.low_relevance_enabled",
+                &["Address", "Semantic Relevance Score", "Indexability", "Indexability Status"],
+            ),
         ],
         default_sort: vec![SortKey {
             column: "Address".to_string(),
@@ -359,6 +393,85 @@ fn near_filter() -> FilterDef {
     f.ignore_non_indexable = false;
     f
 }
+/// Filter „Semantically Similar“ (INTEG-181).
+pub const SIMILAR_FILTER: &str = "Semantically Similar";
+/// Filter „Low Relevance Content“ (INTEG-182).
+pub const LOW_RELEVANCE_FILTER: &str = "Low Relevance Content";
+/// Spalte mit dem Stand der Anfrage je Seite (INTEG-180, Nachtrag 22.12.2026).
+pub const EMBEDDING_STATUS: &str = "Embedding Status";
+
+fn semantic_filter(
+    id: &'static str,
+    predicate: &'static str,
+    feature: &'static str,
+    columns: &'static [&'static str],
+) -> FilterDef {
+    FilterDef {
+        id,
+        predicate,
+        kind: FilterKind::PostCrawl(AnalysisStep::Embeddings),
+        requires: vec![
+            Requirement::Config("embeddings.enabled"),
+            Requirement::Config(feature),
+        ],
+        // Welche Seiten zählen, regelt `embeddings.only_indexable` (INTEG-184).
+        ignore_non_indexable: false,
+        default_columns: columns,
+    }
+}
+
+/// Ist das ein Filter der Embedding-Analysen?
+pub fn is_semantic_filter(def: &FilterDef, tab: &TabDef) -> bool {
+    tab.id == "Content" && matches!(def.id, SIMILAR_FILTER | LOW_RELEVANCE_FILTER)
+}
+
+/// Entfernt Filter und Statusspalte der Embedding-Analysen (Schalter „KI“ aus, 05 UI-004). Die vier Ergebnisspalten bleiben wie
+/// seit 1.0 leer stehen.
+pub(super) fn strip_semantic(tab: &mut TabDef) {
+    if tab.id != "Content" {
+        return;
+    }
+    tab.filters
+        .retain(|f| !matches!(f.id, SIMILAR_FILTER | LOW_RELEVANCE_FILTER));
+    tab.columns.retain(|c| c.key != EMBEDDING_STATUS);
+}
+
+/// Zeigt die Ergebnisspalten mit eingeschalteter Funktion.
+pub(super) fn show_semantic(tab: &mut TabDef, cfg: &os_model::CrawlConfig) {
+    if tab.id != "Content" || !cfg.embeddings.enabled {
+        return;
+    }
+    for column in &mut tab.columns {
+        if column.needs == Some(crate::defs::Needs::CrawlAnalysis(AnalysisStep::Embeddings)) {
+            column.default_visible = true;
+        }
+    }
+}
+
+/// `Embedding Status` erscheint nur mit eingeschalteter Funktion.
+struct StatusColumn;
+
+impl crate::defs::ColumnSource for StatusColumn {
+    fn columns(&self, cfg: &os_model::CrawlConfig) -> Vec<ColumnDef> {
+        if !cfg.embeddings.enabled {
+            return Vec::new();
+        }
+        let mut status = column(
+            EMBEDDING_STATUS,
+            "(SELECT v_text FROM url_ext WHERE url_id=u.id AND key='content.embedding_status')",
+            ColumnKind::Text,
+            true,
+        );
+        status.needs = Some(crate::defs::Needs::Config("embeddings.enabled"));
+        vec![status]
+    }
+}
+
+/// Konfigurationsabhängige Spalten des Tabs.
+pub(super) fn column_source() -> Option<Box<dyn crate::defs::ColumnSource>> {
+    Some(Box::new(StatusColumn))
+}
+
 /// Gemeinsame Spalten für Internal und Content.
 pub fn analysis_columns() -> Vec<ColumnDef> {
     tab()
@@ -392,6 +505,11 @@ pub fn analysis_params(cfg: &os_model::CrawlConfig) -> Vec<(&'static str, Value)
         ),
         // Ohne Crawl-Datei ist die Bereitschaft unbekannt. Vor Ausführung auflösen.
         ("near_ready", Value::Bool(false)),
+        ("semantic_ready", Value::Bool(false)),
+        (
+            "semantic_prompt",
+            Value::Text(cfg.embeddings.prompt_id().to_string()),
+        ),
         ("spelling_enabled", Value::Bool(cfg.spelling.enabled)),
         ("grammar_enabled", Value::Bool(cfg.grammar.enabled)),
     ]
@@ -404,6 +522,17 @@ pub fn bind_analysis_params(
     file: &os_store::CrawlFile,
     cfg: &os_model::CrawlConfig,
 ) -> Result<(), crate::error::ViewError> {
+    if let Some((_, value)) = params
+        .iter_mut()
+        .find(|(name, _)| cfg.embeddings.enabled && name == ":semantic_ready")
+    {
+        // Beide Filter hängen am selben Teilschritt; eine ausgeschaltete Teilfunktion hinterlässt leere Werte.
+        let state = |filter: &str| {
+            crate::views::state_of_in(&[tab()], file, cfg, "Content", filter)
+                .map(|s| s == os_model::FilterState::Ready)
+        };
+        *value = Value::Bool(state(SIMILAR_FILTER)? || state(LOW_RELEVANCE_FILTER)?);
+    }
     if let Some((_, value)) = params.iter_mut().find(|(name, _)| name == ":near_ready") {
         // `state_of_in` vermeidet einen rekursiven Aufbau der konfigurierten Registry.
         *value = Value::Bool(

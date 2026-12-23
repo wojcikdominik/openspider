@@ -68,6 +68,12 @@ export const ai = {
   suggestImage: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestImage", args, signal),
   /** `ai.suggestImplementation` */
   suggestImplementation: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestImplementation", args, signal),
+  /** `ai.semanticStatus` */
+  semanticStatus: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticStatus", undefined, signal),
+  /** `ai.semanticSelect` */
+  semanticSelect: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticSelect", args, signal),
+  /** `ai.semanticSearch` */
+  semanticSearch: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticSearch", args, signal),
   /** `ai.questionsSave` */
   questionsSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsSave", args, signal),
   /** `ai.questionsActivate` */

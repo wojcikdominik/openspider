@@ -312,6 +312,8 @@ filter-blocked-for-ai-crawlers-by-server = Blocked For AI Crawlers By Server
 filter-low-content-without-javascript = Low Content Without JavaScript
 filter-links-only-via-javascript = Links Only Via JavaScript
 filter-headings-only-via-javascript = Headings Only Via JavaScript
+filter-low-relevance-content = Low Relevance Content
+filter-semantically-similar = Semantically Similar
 filter-structured-data-only-via-javascript = Structured Data Only Via JavaScript
 
 ## Spaltenköpfe der Tabellen
@@ -372,6 +374,7 @@ column-duplicated-javascript-savings-bytes = Duplicated JavaScript Savings (Byte
 column-effective-follow = Effective Follow
 column-effective-index = Effective Index
 column-efficient-cache-policy-savings-bytes = Efficient Cache Policy Savings (Bytes)
+column-embedding-status = Embedding Status
 column-errors = Errors
 column-expected-content-type = Expected Content Type
 column-external-outlinks = External Outlinks
