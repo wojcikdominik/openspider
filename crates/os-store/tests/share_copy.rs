@@ -1608,11 +1608,17 @@ fn the_page_redirecting_to_credentials_is_named_without_credentials() {
     );
     assert!(shown.contains("Verweis von https://site.test/alt?x=1"));
 
-    // Steht die Quelle selbst mit Zugangsdaten da, sind sie ersetzt.
+    // Steht die Quelle selbst mit Zugangsdaten da, sind sie ersetzt. Bei `url` ist sie dann auch selbst betroffen; genannt wird
+    // die Seite, die auf sie verlinkt.
     let (sources, _) = source("b.ospider", "https://nutzer:kennwort@site.test/alt", &[]);
     assert_eq!(
-        sources[0].1.as_deref(),
-        Some("https://<entfernt>@site.test/alt")
+        sources,
+        [
+            ("url", "https://site.test/"),
+            ("address", "https://site.test/"),
+            ("redirect_url", "https://<entfernt>@site.test/alt"),
+        ]
+        .map(|(c, s)| (c.to_string(), Some(s.to_string())))
     );
 
     // Ein bekanntes Geheimnis in der Quelladresse: lieber keine Quelle.
