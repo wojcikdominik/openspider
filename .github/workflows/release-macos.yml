@@ -158,7 +158,7 @@ jobs:
           PART: ${{ matrix.part }}
         # fix-budget-lane: Wanduhr-Zeitbudgets (Modul `zeitbudget`) nach dem Hauptlauf seriell, ohne parallele Last.
         # Paketgruppen je Teil (siehe Matrix): `app` und `ai` sind zusammen die vier Crates, die ci.yml unter Windows in den
-        # Job `ci-tests-b` legt, `rest` ist die Auswahl des Windows-Jobs `ci`. zeitbudget.sh bekommt dieselbe Auswahl und
+        # Job `ci-tests-b` (Teil B) legt, `rest` ist Teil A und C zusammen. zeitbudget.sh bekommt dieselbe Auswahl und
         # verwendet die Testprogramme des Hauptlaufs wieder.
         run: |
           case "$PART" in
