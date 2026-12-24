@@ -445,7 +445,8 @@ impl Bench {
                 .current(&WindowId("main".into()))
                 .map(|s| s.state);
             if state == Some(CrawlState::Completed) {
-                return self.resting().await;
+                self.resting().await;
+                return self.complete();
             }
             assert!(
                 begin.elapsed() < Duration::from_secs(120),
@@ -453,6 +454,38 @@ impl Bench {
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    /// Jede interne Adresse des Crawls hat eine Antwort. Sonst fehlten im Embedding-Lauf Seiten, und der Test meldete nur
+    /// die Folge.
+    fn complete(&self) {
+        let f = self.file();
+        let mut stmt = f
+            .conn()
+            .prepare("SELECT address, state, status_code, status, no_response_reason FROM urls WHERE is_internal = 1 ORDER BY id")
+            .unwrap();
+        let rows = stmt
+            .query_map([], |r| {
+                let code: Option<i64> = r.get(2)?;
+                let line = format!(
+                    "{} {} {code:?} {:?} {:?}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?
+                );
+                Ok((code.is_some(), line))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let open: Vec<&String> = rows.iter().filter(|r| !r.0).map(|r| &r.1).collect();
+        println!(
+            "Crawl: {} interne Adressen, {} ohne Antwort",
+            rows.len(),
+            open.len()
+        );
+        assert!(open.is_empty(), "Crawl unvollständig: {open:#?}");
     }
 
     /// Wartet, bis die App ihre Nacharbeit am Crawl-Ende beendet hat; bis dahin ist die Datei zeitweise gesperrt.
@@ -577,10 +610,16 @@ impl Bench {
         Ok(r)
     }
 
+    /// Der Lauf endet vollständig, und die Datei hat jede Antwort übernommen; Seiten- und Statuszahlen stehen in der Ausgabe.
     pub async fn run(&self) -> Value {
-        self.try_run("open")
+        let r = self
+            .try_run("open")
             .await
-            .unwrap_or_else(|e| panic!("ai.semanticRun: {e:?}"))
+            .unwrap_or_else(|e| panic!("ai.semanticRun: {e:?}"));
+        println!("Embedding-Lauf: {r}");
+        assert_eq!(r["end"], "Completed", "{r}");
+        assert_eq!(r["commitErrors"], json!([]), "{r}");
+        r
     }
 
     /// Crawl-Analyse, nur der Teilschritt der Embeddings.

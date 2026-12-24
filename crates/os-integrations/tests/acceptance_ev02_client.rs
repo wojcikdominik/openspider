@@ -1753,7 +1753,6 @@ async fn a_part_without_any_byte_for_60_seconds_is_given_up() {
 // acceptance: independent
 #[tokio::test]
 async fn a_slow_but_steady_part_has_no_total_limit() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     const MIB: usize = 1024 * 1024;
     const SIZE: usize = 16 * MIB;
     let dir = tempfile::tempdir().unwrap();
@@ -1763,37 +1762,40 @@ async fn a_slow_but_steady_part_has_no_total_limit() {
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
     socket.set_recv_buffer_size(64 * 1024).unwrap();
     socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let listener = socket.listen(8).unwrap();
+    let listener = socket.listen(8).unwrap().into_std().unwrap();
+    listener.set_nonblocking(false).unwrap();
     let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        let (mut s, _) = listener.accept().await.unwrap();
-        let mut first = true;
-        loop {
-            let mut head = Vec::new();
-            while !head.ends_with(b"\r\n\r\n") {
-                head.push(s.read_u8().await.unwrap());
-            }
-            if first {
-                first = false;
-                s.write_all(&reply_json(200, &account_body()))
-                    .await
-                    .unwrap();
-                continue;
-            }
-            let mut block = vec![0u8; MIB];
-            for _ in 0..SIZE / MIB {
-                s.read_exact(&mut block).await.unwrap();
-                // Echte Pause, damit der Kernel die Puffer weitergibt; solange springt die simulierte Uhr nicht.
-                tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(20)))
-                    .await
-                    .unwrap();
-                tokio::time::sleep(Duration::from_secs(5)).await;
-            }
-            s.write_all(&reply_json(200, &status_body("announced")))
-                .await
-                .unwrap();
-            return;
+    // Die Gegenstelle läuft als `spawn_blocking`: Solange sie arbeitet, springt die simulierte Uhr nicht von selbst. Sonst
+    // spränge sie auf die Frist des Clients, während die Gegenstelle auf Bytes wartet, die der Kernel noch nicht zugestellt
+    // hat. Zeit vergeht nur in den Pausen der Gegenstelle, je 5 s nach jedem MiB.
+    let (pause, mut pauses) = tokio::sync::mpsc::channel::<std::sync::mpsc::Sender<()>>(1);
+    tokio::spawn(async move {
+        while let Some(over) = pauses.recv().await {
+            tokio::time::advance(Duration::from_secs(5)).await;
+            let _ = over.send(());
         }
+    });
+    let server = tokio::task::spawn_blocking(move || {
+        fn read_head(s: &mut TcpStream) {
+            let (mut head, mut byte) = (Vec::new(), [0u8; 1]);
+            while !head.ends_with(b"\r\n\r\n") {
+                s.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+        }
+        let (mut s, _) = listener.accept().unwrap();
+        read_head(&mut s);
+        s.write_all(&reply_json(200, &account_body())).unwrap();
+        read_head(&mut s);
+        let mut block = vec![0u8; MIB];
+        for _ in 0..SIZE / MIB {
+            s.read_exact(&mut block).unwrap();
+            let (over, wait) = std::sync::mpsc::channel();
+            pause.blocking_send(over).unwrap();
+            wait.recv().unwrap();
+        }
+        s.write_all(&reply_json(200, &status_body("announced")))
+            .unwrap();
     });
     let c = EvnxtClient::with_base(&ctx(true), key(), &format!("http://{addr}")).unwrap();
     c.account().await.unwrap();

@@ -8,9 +8,6 @@ mod buendel_waechter;
 #[path = "../acceptance_e_results.rs"]
 pub mod acceptance_e_results;
 
-#[path = "../acceptance_ev06_app.rs"]
-pub mod acceptance_ev06_app;
-
 #[path = "../acceptance_fix_segment_busy.rs"]
 pub mod acceptance_fix_segment_busy;
 
@@ -118,9 +115,6 @@ pub mod pending_w1_k07;
 
 #[path = "../prepared_entries.rs"]
 pub mod prepared_entries;
-
-#[path = "../quit_cmd_lifecycle.rs"]
-pub mod quit_cmd_lifecycle;
 
 #[path = "../runtime_common.rs"]
 pub mod runtime_common;
