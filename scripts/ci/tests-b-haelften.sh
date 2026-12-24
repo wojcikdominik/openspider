@@ -2,10 +2,12 @@
 # Rust-Tests Teil 2 unter macOS (alle Crates außer os-app, Job `ci-tests-b-macos` in .github/workflows/ci.yml) in zwei
 # Hälften (24.12.2026): Unter macos-arm64 lief der Testschritt auf int/1222 ohne hängenden Test in seine Grenze von 60 min.
 # Nach den Entscheidungen des Nutzers vom 17.12. und 21.12.2026 wird in solchen Fällen der Job geteilt, nicht die Grenze
-# angehoben. Diese Datei ist die einzige Quelle der Paketauswahl; Bau, Tests und Zeitbudget-Spur benutzen dieselbe.
+# angehoben. Für macOS Intel gelten dieselben Hälften. Diese Datei ist die einzige Quelle der Paketauswahl; Bau, Tests und
+# Zeitbudget-Spur benutzen dieselbe.
 #
 # Aufruf:  scripts/ci/tests-b-haelften.sh --check                     prüft die Teilung (Fehler: Exit 1), nennt die Zahlen
 #          scripts/ci/tests-b-haelften.sh --cargo-args A|B|alle       cargo-Paketauswahl in einer Zeile
+#                                                                     (`alle`: Vergleichswert für --check)
 #
 # Hälfte A nennt ihre Crates, Hälfte B ist der ganze Rest (`--workspace --exclude …`): Ein neues Crate läuft damit von selbst
 # in Hälfte B und kann nicht herausfallen. `alle` ist Teil 2 ungeteilt. `--check` liest die erzeugten Auswahlen wieder ein und

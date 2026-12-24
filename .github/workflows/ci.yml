@@ -92,8 +92,8 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       others: ${{ steps.matrix.outputs.others }}
-      # Nur die macOS-Plattformen, für Teil 2 der Rust-Tests im Job `ci-tests-b-macos` (21.12.2026); macos-arm64 in zwei
-      # Hälften, macOS Intel ungeteilt (`haelfte`: A, B oder alle; 24.12.2026, Begründung dort).
+      # Nur die macOS-Plattformen, für Teil 2 der Rust-Tests im Job `ci-tests-b-macos` (21.12.2026), je Plattform in
+      # zwei Hälften (`haelfte`: A oder B; 24.12.2026, Begründung dort).
       macos: ${{ steps.matrix.outputs.macos }}
     steps:
       - id: matrix
@@ -110,7 +110,7 @@ jobs:
           x64='{"name":"macos-x64","os":"macos-15-intel"}'
           win='{"name":"windows-x64","os":"windows-latest"}'
           arm_b='{"name":"macos-arm64","os":"macos-15","haelfte":"A"},{"name":"macos-arm64","os":"macos-15","haelfte":"B"}'
-          x64_b='{"name":"macos-x64","os":"macos-15-intel","haelfte":"alle"}'
+          x64_b='{"name":"macos-x64","os":"macos-15-intel","haelfte":"A"},{"name":"macos-x64","os":"macos-15-intel","haelfte":"B"}'
           if [ "$intel" = "true" ]; then
             matrix="[$arm,$x64,$win]"
             macos="[$arm_b,$x64_b]"
@@ -492,8 +492,8 @@ jobs:
       # Server-Messung der übrigen Szenarien. Bericht: target/loadtest/report.json (plus ein Bericht je Szenario).
       # Die Großvarianten (1 Mio. Seiten) laufen nicht in der CI, sondern vor Meilensteinen per
       # `cargo run --release -p os-loadtest -- run --scenario perf-001 --size large --work-dir <ordner>`. ---
-      # 22.12.2026: Unter macOS Intel im Job `ci-tests-b (macos-x64)`: Allein der Release-Bau brauchte dort 29 min, und dieser
-      # Job lief im Nachtlauf 51004128618 genau darin ins Job-Limit von 180 min. Umfang unverändert.
+      # 22.12.2026: Unter macOS Intel im Job `ci-tests-b (macos-x64, Hälfte A)`: Allein der Release-Bau brauchte dort
+      # 29 min, und dieser Job lief im Nachtlauf 51004128618 genau darin ins Job-Limit von 180 min. Umfang unverändert.
       - name: Build loadtest (release)
         if: ${{ !cancelled() && matrix.name != 'macos-x64' }}
         run: |
@@ -629,11 +629,16 @@ jobs:
   # os-mcp 189 s, os-integrations 148 s, os-export 111 s, os-render über 104 s, alle anderen je unter 50 s.
   # Hälfte A: os-engine und os-cli (rund 33 min), Hälfte B: alle übrigen außer os-app (rund 30 min). Die Auswahl steht in
   # scripts/ci/tests-b-haelften.sh; `--check` (Job `fmt` und hier) vergleicht sie mit dem Workspace. Alle Grenzen sind
-  # unverändert. macOS Intel bleibt ungeteilt (90 min, Ja des Nutzers vom 22.12.2026); zum Teilen genügt dort `x64_b` im Job
-  # `plan`. Hälfte A braucht kein Frontend (kein `openspider-desktop`) und hat einen eigenen Cache-Schlüssel, weil sie mit
+  # unverändert.
+  # Dieselben Hälften gelten für macOS Intel (Entscheidung des Nutzers vom 21.12.2026: Intel-CI-Job teilen): ungeteilt hätte
+  # der Testschritt dort nach der Messung auf arm64 rund 85 von 90 min gebraucht (auf main 57 zu 42 min, Faktor 1,35), der Job
+  # mit Bau und Lasttest nahezu seine 180 min. Geteilt sind es rund 45 und 41 min. Der Lasttest für Intel (Release-Bau
+  # rund 29 min, Lauf höchstens 10 min) läuft nur in Hälfte A: ihr Job ist trotz der etwas längeren Tests der kürzere, weil
+  # npm, Vite-Build und der Bau von `openspider-desktop` und der übrigen Crates dort entfallen.
+  # Hälfte A braucht kein Frontend (kein `openspider-desktop`) und hat einen eigenen Cache-Schlüssel, weil sie mit
   # weniger Abhängigkeiten baut; sonst legte nur der schnellere Job seinen Cache unter dem gemeinsamen Schlüssel ab.
   ci-tests-b-macos:
-    name: ci-tests-b (${{ matrix.name }}${{ matrix.haelfte != 'alle' && format(', Hälfte {0}', matrix.haelfte) || '' }})
+    name: ci-tests-b (${{ matrix.name }}, Hälfte ${{ matrix.haelfte }})
     needs: plan
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.name == 'macos-x64' && 180 || 150 }}
@@ -658,16 +663,16 @@ jobs:
         with:
           key: tests-b-macos${{ matrix.haelfte == 'A' && '-a' || '' }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: ${{ matrix.haelfte != 'A' }}
+        if: ${{ matrix.haelfte == 'B' }}
         timeout-minutes: 10
         with:
           node-version: 22
           cache: npm
       - name: npm ci
-        if: ${{ matrix.haelfte != 'A' }}
+        if: ${{ matrix.haelfte == 'B' }}
         run: npm ci
       - name: Vite-Build (Hauptfenster, Einstellungen, Visualisierungen)
-        if: ${{ matrix.haelfte != 'A' }}
+        if: ${{ matrix.haelfte == 'B' }}
         run: npm run -w apps/desktop build
       - name: Paketauswahl bestimmen und prüfen
         env:
@@ -696,24 +701,25 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # Paketauswahl absichtlich in Wörter zerlegt
           scripts/ci/zeitbudget.sh ${TESTS_B_PAKETE:?Paketauswahl fehlt}
-      # Lasttest-Suite für macOS Intel, hierher verschoben aus dem Job `ci` (22.12.2026, Begründung dort).
+      # Lasttest-Suite für macOS Intel, hierher verschoben aus dem Job `ci` (22.12.2026, Begründung dort); nur in Hälfte A
+      # (24.12.2026, Begründung über dem Job).
       - name: Build loadtest (release)
-        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
+        if: ${{ !cancelled() && matrix.name == 'macos-x64' && matrix.haelfte == 'A' }}
         run: |
           cargo build --release --locked -p os-loadtest
           cargo build --release --locked -p os-engine --example crawl_child
 
       - name: Lasttest small (PERF-001, PERF-003, PERF-005, PERF-009)
-        if: ${{ !cancelled() && matrix.name == 'macos-x64' }}
+        if: ${{ !cancelled() && matrix.name == 'macos-x64' && matrix.haelfte == 'A' }}
         timeout-minutes: 10
         run: cargo run --release --locked -p os-loadtest -- run --scenario all --size small --out target/loadtest/report.json
 
       - name: Bericht anzeigen
-        if: ${{ always() && matrix.name == 'macos-x64' }}
+        if: ${{ always() && matrix.name == 'macos-x64' && matrix.haelfte == 'A' }}
         run: cat target/loadtest/report.json || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ always() && matrix.name == 'macos-x64' }}
+        if: ${{ always() && matrix.name == 'macos-x64' && matrix.haelfte == 'A' }}
         with:
           name: loadtest-small-${{ matrix.name }}
           path: target/loadtest/
