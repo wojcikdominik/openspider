@@ -17,6 +17,11 @@ import type { ViewOpenArgs } from "../../src/ipc/gen/ViewOpenArgs";
 import type { ViewSpec } from "../../src/ipc/gen/ViewSpec";
 import { startFakeBridge, type FakeBridge } from "../support/fake-bridge";
 
+// UI-149, 50 ms: Mit OS_UI149_ADVISORY=1 warnt die Grenze nur (Ja des Nutzers vom 24.12.2026). Gesetzt ist das allein in den
+// WebKit-Zeitbudget-Jobs auf den geteilten GitHub-Rechnern (dort 52 bis 111 ms, auf dem Mac mini höchstens 34 ms). Verbindlich
+// bleibt der strenge Lauf je Kandidat auf dem Mini (OS_VIZ_STRICT_BUDGETS=1, docs/release/checkliste-release.md).
+const SEARCH_ADVISORY = process.env.OS_UI149_ADVISORY === "1" && process.env.OS_VIZ_STRICT_BUDGETS !== "1";
+
 let bridge: FakeBridge;
 let answer: OverviewDto;
 let seq: number;
@@ -280,6 +285,15 @@ test("all tabs: the result is on screen within 50 ms of the last input, without 
   expect(samples.find(s => s.text === "dup")!.rows).toBeGreaterThan(0);
   expect(samples.find(s => s.text === "xyz")!.rows).toBe(0);
   // Das Leeren („“) steht nur im Anhang: Die Grenze gilt dem Suchergebnis.
-  for (const { text, ms } of samples.filter(s => s.text !== "")) expect(ms, `Suche „${text}“`).toBeLessThanOrEqual(50);
+  for (const { text, ms } of samples.filter(s => s.text !== "")) {
+    // Ein im gemessenen Bild unvollständiges Ergebnis (ms = unendlich) ist nie nur eine Warnung.
+    if (SEARCH_ADVISORY && Number.isFinite(ms) && ms > 50) {
+      const warning = `UI-149: Suche „${text}“ ${ms.toFixed(0)} ms über 50 ms (nur Warnung, OS_UI149_ADVISORY=1)`;
+      test.info().annotations.push({ type: "warning", description: warning });
+      console.log(`::warning title=UI-149 Suche::${warning}`);
+    } else {
+      expect(ms, `Suche „${text}“`).toBeLessThanOrEqual(50);
+    }
+  }
   expect(bridge.core.calls.slice(before).filter(c => /^(sidebar|catalog|view)\./.test(c.cmd))).toEqual([]);
 });
