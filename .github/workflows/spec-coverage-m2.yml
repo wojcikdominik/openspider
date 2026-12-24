@@ -355,6 +355,8 @@ jobs:
         env:
           OS_E2E_PROJECTS: ${{ matrix.projects }}
           OS_VIZ_FPS_ADVISORY: ${{ matrix.fps_advisory && '1' || '' }}
+          # UI-149 (50 ms) warnt in WebKit auf den geteilten Rechnern nur (Ja des Nutzers vom 24.12.2026); hart auf dem Mini.
+          OS_UI149_ADVISORY: ${{ matrix.projects == 'webkit' && '1' || '' }}
           CI: 'true'
           OS_DIAG_SLOW_MS: ${{ runner.os == 'Windows' && '500' || '' }}
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ../../playwright-m2-perf.xml

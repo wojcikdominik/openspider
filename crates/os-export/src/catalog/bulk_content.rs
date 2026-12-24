@@ -30,9 +30,54 @@ const ENTRIES: &[TableEntry] = &[
         file_stem: "Content:Near Duplicates Pairs",
         header: &["Address", "Near Duplicate Address", "Similarity"],
         header_fn: None,
-        requires: &[ReportRequirement::CrawlAnalysis],
+        requires: &[ReportRequirement::Filter {
+            tab: "Content",
+            filter: "Near Duplicates",
+        }],
         owner: "M2-D02",
         run: near_pairs,
+    },
+    TableEntry {
+        name: "Content:Semantically Similar Pairs",
+        aliases: &["Content:Semantically Similar"],
+        file_stem: "Content:Semantically Similar Pairs",
+        header: &[
+            "Address",
+            "Closest Semantically Similar Address",
+            "Semantic Similarity Score",
+        ],
+        header_fn: None,
+        requires: &[
+            ReportRequirement::Config {
+                key: "embeddings.enabled",
+                what: "embeddings",
+            },
+            ReportRequirement::Filter {
+                tab: "Content",
+                filter: os_analyze::tabs::content::SIMILAR_FILTER,
+            },
+        ],
+        owner: "M4-E01",
+        run: semantic_pairs,
+    },
+    TableEntry {
+        name: "Content:Low Relevance Content Scores",
+        aliases: &["Content:Low Relevance Content"],
+        file_stem: "Content:Low Relevance Content Scores",
+        header: &["Address", "Semantic Relevance Score"],
+        header_fn: None,
+        requires: &[
+            ReportRequirement::Config {
+                key: "embeddings.enabled",
+                what: "embeddings",
+            },
+            ReportRequirement::Filter {
+                tab: "Content",
+                filter: os_analyze::tabs::content::LOW_RELEVANCE_FILTER,
+            },
+        ],
+        owner: "M4-E01",
+        run: low_relevance,
     },
     TableEntry {
         name: "Content:Spelling Errors Details",
@@ -135,6 +180,68 @@ fn near_pairs(job: &super::TableJob<'_>, writer: &mut dyn TableWriter) -> Result
         return Ok(0);
     }
     pairs(job,writer,"SELECT a.address,b.address,CAST(ROUND(n.similarity*100) AS INTEGER) FROM near_duplicates n JOIN urls a ON a.id=n.url_id JOIN urls b ON b.id=n.other_id WHERE (?1=0 OR (COALESCE(a.indexability,'')<>'Non-Indexable' AND COALESCE(b.indexability,'')<>'Non-Indexable')) ORDER BY a.address COLLATE BINARY,b.address COLLATE BINARY",true)
+}
+/// Nachkommastellen der Kosinus-Werte im Export: so genau, wie die gespeicherten `f32`-Vektoren tragen (INTEG-181 verlangt sechs).
+pub(crate) const SCORE_KIND: ColumnKind = ColumnKind::Float { decimals: 9 };
+
+/// Partner ab der Schwelle, je URL höchstens die 100 ähnlichsten (INTEG-183), in der Reihenfolge der Detailansicht.
+fn semantic_pairs(
+    job: &super::TableJob<'_>,
+    writer: &mut dyn TableWriter,
+) -> Result<u64, ExportError> {
+    semantic_rows(
+        job,
+        writer,
+        os_analyze::tabs::content::SIMILAR_FILTER,
+        "SELECT u.address, o.address, p.score FROM semantic_pairs p JOIN urls u ON u.id = p.url_id \
+         JOIN urls o ON o.id = p.other_id WHERE p.prompt_id = ?1 ORDER BY u.address COLLATE BINARY, p.rank",
+        &[ColumnKind::Url, ColumnKind::Url, SCORE_KIND],
+    )
+}
+
+fn low_relevance(
+    job: &super::TableJob<'_>,
+    writer: &mut dyn TableWriter,
+) -> Result<u64, ExportError> {
+    semantic_rows(
+        job,
+        writer,
+        os_analyze::tabs::content::LOW_RELEVANCE_FILTER,
+        "SELECT u.address, s.relevance FROM semantic_results s JOIN urls u ON u.id = s.url_id \
+         WHERE s.prompt_id = ?1 AND s.low_relevance = 1 ORDER BY u.address COLLATE BINARY",
+        &[ColumnKind::Url, SCORE_KIND],
+    )
+}
+
+/// Schreibt Adressen und zuletzt den Wert, wenn der zugehörige Filter bereit ist.
+fn semantic_rows(
+    job: &super::TableJob<'_>,
+    writer: &mut dyn TableWriter,
+    filter: &str,
+    sql: &str,
+    kinds: &[ColumnKind],
+) -> Result<u64, ExportError> {
+    if os_analyze::views::state_of(job.file, job.cfg, "Content", filter)?
+        != os_model::FilterState::Ready
+    {
+        return Ok(0);
+    }
+    let mut stmt = crate::links_export::sql(job.file.conn().prepare(sql))?;
+    let prompt = os_analyze::semantic::result_prompt(job.file, job.cfg)?;
+    let mut rows = crate::links_export::sql(stmt.query([prompt]))?;
+    let mut count = 0;
+    while let Some(row) = crate::links_export::sql(rows.next())? {
+        let mut values = Vec::with_capacity(kinds.len());
+        for i in 0..kinds.len() - 1 {
+            values.push(Value::Text(crate::links_export::sql(row.get(i))?));
+        }
+        values.push(Value::Float(crate::links_export::sql(
+            row.get(kinds.len() - 1),
+        )?));
+        writer.row(kinds, &values)?;
+        count += 1;
+    }
+    Ok(count)
 }
 fn pairs(
     job: &super::TableJob<'_>,
@@ -301,6 +408,43 @@ mod tests {
             }
         }
     }
+    // spec: OUT-052
+    // Nur der Schritt „Near Duplicates“ zählt; alle anderen Schritte der Crawl-Analyse bleiben offen.
+    #[tokio::test]
+    async fn near_duplicates_depend_only_on_their_own_step() {
+        let mut cfg = os_model::CrawlConfig::default();
+        cfg.duplicates.near_enabled = true;
+        cfg.analysis.auto_at_end = false;
+        let fx = os_engine::testing::crawl_fixture("onpage-m2-content", cfg).await;
+        let mut cfg = fx.file.config().unwrap();
+        let entry = super::ENTRIES
+            .iter()
+            .find(|e| e.aliases.contains(&"Content:Near Duplicates"))
+            .unwrap();
+        let state = |cfg: &os_model::CrawlConfig| {
+            crate::reports::prereq::availability(entry.name, entry.requires, &fx.file, cfg)
+        };
+        let reason = state(&cfg).reason.unwrap();
+        assert!(reason.contains("run the crawl analysis first"), "{reason}");
+
+        os_analyze::analysis::runner::run_only(
+            &fx.file,
+            &cfg,
+            &os_model::CancelToken::new(),
+            &|_, _| {},
+            &[os_model::AnalysisStep::NearDuplicates],
+        )
+        .unwrap();
+        let pending = crate::reports::prereq::pending_analysis_for_file(&fx.file, &cfg).unwrap();
+        assert!(!pending.is_empty(), "andere Schritte sind offen");
+        assert!(state(&cfg).enabled, "{:?}", state(&cfg));
+
+        cfg.duplicates.near_enabled = false;
+        let reason = state(&cfg).reason.unwrap();
+        assert!(reason.contains("duplicates.near_enabled"), "{reason}");
+        assert!(!reason.contains("crawl analysis"), "{reason}");
+    }
+
     // spec: OUT-052
     // spec: ONPAGE-165
     #[tokio::test]

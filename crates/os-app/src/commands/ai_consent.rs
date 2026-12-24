@@ -29,9 +29,7 @@ use os_model::config::{AiAppSettings, AiPolicy, CrawlConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::ai_settings::{
-    key_states, live_models, window_config, ModelLists, AI_019_ENABLED, EU_ENDPOINTS,
-};
+use super::ai_settings::{window_config, ModelLists, AI_019_ENABLED, EU_ENDPOINTS};
 use crate::dto::{CmdError, ErrorCode};
 use crate::registry::{CmdResult, Handler};
 use crate::runtime::error::{internal, parse_args, to_json};
@@ -47,6 +45,7 @@ pub fn default_base_url(provider: &str) -> &'static str {
         "openai" => os_ai::adapters::openai_responses::client::DEFAULT_BASE_URL,
         "openrouter" => os_ai::adapters::openrouter::DEFAULT_BASE_URL,
         "ollama" => os_ai::adapters::ollama::DEFAULT_BASE_URL,
+        "gemini" => os_ai::adapters::gemini::DEFAULT_BASE_URL,
         _ => "",
     }
 }
@@ -54,6 +53,10 @@ pub fn default_base_url(provider: &str) -> &'static str {
 /// Basis-URL und Region eines Anbieters laut App-Einstellungen: eigene `base_url` (Tests, INTEG-019) vor dem
 /// EU-Endpunkt (Schalter „EU-Endpunkt verwenden“, AI-019) vor dem Standard. Region `EU` nur über den EU-Endpunkt.
 pub fn endpoint_of(provider: &str, app: &AiAppSettings) -> (String, Option<String>) {
+    if let Some(custom) = os_ai::custom::find(app, provider) {
+        use os_ai::custom::EndpointExt;
+        return (custom.base_url.clone(), Some(custom.region().to_string()));
+    }
     let mut e = app
         .provider_endpoints
         .get(provider)
@@ -126,7 +129,8 @@ pub fn register_window_flow_source(app: &App, source: WindowFlowSource) {
 /// "required"}`), und bei gleicher `id` gilt die Systemfrage. Je Frage `QuestionDef::field_set()` – genau die Menge, die
 /// der Lauf als Einwilligungsschlüssel prüft (`PreparedInput`, `policy::guard`) – unter ihrer Aufgabe
 /// (`routing::task_of`); `max_chars` ist die Grenze, mit der der Lauf `page_text` kürzt (`input::page_text_limit`).
-/// Bildfragen laufen in 1.1 nicht (AI-030, Nachtrag 28.11.2026) und fehlen deshalb. Nur bei `ai.enabled`.
+/// Bildfragen (seit 1.2) tragen das Feld `image`, mit „Externe Bilder einbeziehen“ dazu `external_image`. Nur bei
+/// `ai.enabled`.
 /// (Befund A4-07: zuvor las diese Funktion nur `ai.questions` mit Text-`inputs`; Systemfragen fehlten.)
 pub fn profile_question_fields(config: &CrawlConfig) -> Vec<TaskFields> {
     let resolved = os_ai::run::items::resolve_active_questions(config, &[]);
@@ -136,7 +140,11 @@ pub fn profile_question_fields(config: &CrawlConfig) -> Vec<TaskFields> {
         .iter()
         .map(|q| {
             let task = os_ai::decisions::routing::task_of(&q.def);
-            let fields = q.def.field_set();
+            let mut fields = q.def.field_set();
+            // AI-018, Nachtrag 22.12.2026: fremde Bilder sind ein eigenes Feld; wer sie einschaltet, wird erneut gefragt.
+            if fields.has_images() && config.ai.images.include_external {
+                fields.insert(InputField::ExternalImage);
+            }
             let max_chars = fields.contains(InputField::PageText).then(|| {
                 let model_setting = settings
                     .as_ref()
@@ -236,6 +244,9 @@ pub struct KeyView {
     pub provider: String,
     pub task: String,
     pub fields: Vec<String>,
+    /// Ursprung eines eigenen Endpunkts; die Einwilligung gilt nur für ihn (AI-018, Nachtrag 22.12.2026).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 impl From<&ConsentKey> for KeyView {
@@ -244,6 +255,7 @@ impl From<&ConsentKey> for KeyView {
             provider: k.provider.clone(),
             task: k.task.clone(),
             fields: k.fields.ids().into_iter().map(str::to_string).collect(),
+            origin: k.origin.clone(),
         }
     }
 }
@@ -256,6 +268,12 @@ pub struct RowView {
     pub cells: Vec<String>,
     pub pii_notice: bool,
     pub consent_given: bool,
+    /// Eigener Endpunkt: „OpenSpider kennt die Bedingungen dieses Betreibers nicht“.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub custom_endpoint: bool,
+    /// `http` außerhalb dieses Rechners: „unverschlüsselt“.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unencrypted: bool,
 }
 
 impl RowView {
@@ -265,6 +283,8 @@ impl RowView {
             cells: row.cells().to_vec(),
             pii_notice: row.pii_notice(),
             consent_given: row.consent_given_at_ms.is_some(),
+            custom_endpoint: row.origin.is_some(),
+            unencrypted: row.unencrypted(),
         }
     }
 }
@@ -462,13 +482,24 @@ async fn window_flows(
     }
     let fields = merge_fields(fields);
     let defaults = TaskDefaults::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
-    let pricing =
-        os_ai::catalog::PriceTable::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
-    let lists = ModelLists::build(&pricing, &live_models(app).all());
+    let lists = super::ai_settings::lists_for(app)?;
     // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
-    let (_, has) = key_states(&super::ai_accounts::key_store(app));
-    let flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
+    let (_, has) = super::ai_settings::app_key_states(app);
+    let mut flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
+    // Eigene Prompts nennen ihr Modell selbst und haben keine Modellwahl je Aufgabe.
+    flows.extend(super::ai_prompts::flows(&config, &settings));
     Ok((config, flows))
+}
+
+/// Anbieterrichtlinien mit den Anzeigenamen der eigenen Endpunkte.
+fn policies(app: &App) -> ProviderPolicies {
+    let mut out = ProviderPolicies::embedded();
+    out.labels = os_ai::custom::usable(&app.settings_snapshot().ai_app)
+        .0
+        .into_iter()
+        .map(|e| (e.provider_id(), format!("{} (custom endpoint)", e.name)))
+        .collect();
+    out
 }
 
 async fn status_of(app: &App, ctx: &CallCtx) -> Result<(ConsentView, Vec<TaskDataFlow>), CmdError> {
@@ -477,7 +508,7 @@ async fn status_of(app: &App, ctx: &CallCtx) -> Result<(ConsentView, Vec<TaskDat
     let redaction = app.settings_snapshot().ai_app.redact_personal_data;
     let view = consent_view(
         &flows,
-        &ProviderPolicies::embedded(),
+        &policies(app),
         &gate,
         redaction,
         config.ai.policy.clone(),
@@ -485,8 +516,80 @@ async fn status_of(app: &App, ctx: &CallCtx) -> Result<(ConsentView, Vec<TaskDat
     Ok((view, flows))
 }
 
+/// Bilder, die ein Lauf neu laden würde: Zahl, Hosts und davon externe Bilder (AI-018, Nachtrag 22.12.2026), aus der geöffneten Crawl-Datei
+/// und ohne Abruf; ohne die schon bekannten Ausschlüsse wie im Voranschlag. `None` ohne offene Anfrage mit dem Feld
+/// `image` bzw. ohne Crawl.
+async fn image_counts(app: &App, ctx: &CallCtx, view: &ConsentView) -> Option<(u64, u64, u64)> {
+    use os_ai::decisions::{format::Subject, input};
+    let asks = view
+        .requests
+        .iter()
+        .any(|r| r.row.key.fields.iter().any(|f| f == InputField::Image.id()));
+    if !asks {
+        return None;
+    }
+    // Der Dialog „Vorschläge erzeugen“ hat seine Bilder schon gezählt (AI-073).
+    let alt = os_ai::catalog::TaskType::SuggestAlt.as_str();
+    if view.requests.iter().any(|r| r.row.key.task == alt) {
+        if let Some(planned) = super::ai_suggest::planned_images(app, &ctx.window) {
+            return Some(planned);
+        }
+    }
+    let path = app.sessions().current(&ctx.window)?.path.clone();
+    let config = window_config(app, ctx).await.ok()?;
+    let external = config.ai.images.include_external;
+    let questions: Vec<_> = os_ai::run::items::resolve_active_questions(&config, &[])
+        .questions
+        .into_iter()
+        .filter(|q| q.def.subject == Subject::Image)
+        .collect();
+    // Eigene Prompts mit Bild-Eingabe brauchen jedes Bild, auch ohne Alt-Text (04 INTEG-163).
+    let by_prompt = super::ai_prompts::takes_images(&config);
+    let entries =
+        tokio::task::spawn_blocking(move || os_engine::ai_images::load_images(&path, &[]))
+            .await
+            .ok()?
+            .ok()?;
+    let mut urls = std::collections::BTreeSet::new();
+    let mut hosts = std::collections::BTreeSet::new();
+    let mut foreign = std::collections::BTreeSet::new();
+    for e in &entries {
+        let data = input::SubjectData {
+            url: e.url.clone(),
+            alt: e.alt.clone(),
+            ..Default::default()
+        };
+        let wanted = e.status_code == Some(200)
+            && (e.internal || external)
+            && !e.is_svg()
+            && (by_prompt
+                || questions
+                    .iter()
+                    .any(|q| input::build_deferred_values(&q.def, &data).is_ok()));
+        if wanted {
+            urls.insert(e.url_id);
+            hosts.insert(e.host());
+            if !e.internal {
+                foreign.insert(e.url_id);
+            }
+        }
+    }
+    Some((urls.len() as u64, hosts.len() as u64, foreign.len() as u64))
+}
+
 fn consent_status<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
-    Box::pin(async move { to_json(&status_of(app, &ctx).await?.0) })
+    Box::pin(async move {
+        let view = status_of(app, &ctx).await?.0;
+        let images = image_counts(app, &flow_ctx(app, &ctx), &view).await;
+        let mut json = to_json(&view)?;
+        if let (Some((count, hosts, external)), Some(obj)) = (images, json.as_object_mut()) {
+            obj.insert(
+                "images".into(),
+                serde_json::json!({ "count": count, "hosts": hosts, "external": external }),
+            );
+        }
+        Ok(json)
+    })
 }
 
 /// Argumente von `ai.consentGrant`.
@@ -516,7 +619,7 @@ pub fn grant_keys(
     for k in keys {
         let fields = FieldSet::from_ids(k.fields.iter().map(String::as_str))
             .map_err(|_| CmdError::invalid_input("err-ai-consent-fields", "grant.fields"))?;
-        let key = ConsentKey::new(&k.provider, &k.task, fields);
+        let key = ConsentKey::new(&k.provider, &k.task, fields).with_origin(k.origin.clone());
         let Some(flow) = flows.iter().find(|f| f.consent_key() == key) else {
             return Err(CmdError::invalid_input("err-ai-consent-unknown", "grant")
                 .with_arg("task", k.task.clone())
@@ -535,7 +638,7 @@ fn consent_grant<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let gate = consent_gate(app)?;
         let (_, flows) = status_of(app, &ctx).await?;
         let redaction = app.settings_snapshot().ai_app.redact_personal_data;
-        let policies = ProviderPolicies::embedded();
+        let policies = policies(app);
         grant_keys(
             &gate,
             &flows,

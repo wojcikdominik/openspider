@@ -39,6 +39,7 @@ export-name-incomplete = Incomplete
 export-name-insecure-content = Insecure Content
 export-name-internal-external = Internal & External
 export-name-issues = Issues
+export-name-low-relevance-content-scores = Low Relevance Content Scores
 export-name-near-duplicates-pairs = Near Duplicates Pairs
 export-name-noodp = NoODP
 export-name-noydir = NoYDIR
@@ -77,6 +78,7 @@ export-name-extractor = Extractor { $n }
 export-name-images-over-kb = Images Over { $n } KB
 export-name-images-alt-over-characters = Images With Alt Text Over { $n } Characters
 export-name-all-hreflang-urls = All Hreflang URLs
+export-name-semantically-similar-pairs = Semantically Similar Pairs
 export-name-sidebar = Sidebar
 export-name-overview = Overview
 export-name-site-structure = Site Structure
@@ -122,3 +124,21 @@ export-name-ai-search-readiness = AI Search Readiness
 export-name-request-log = Request Log
 # M4-S02: Report „AI Crawler Access“ (AI-121)
 export-name-ai-crawler-access = AI Crawler Access
+
+# M4-R0a: vorbereitete Exporte und Reports (docs/plan/M4.md 4.7.1)
+export-name-social = Social
+export-name-all-social-images = All Social Images
+export-name-images-missing-title-attribute = Images Missing Title Attribute
+export-name-dataforseo = DataForSEO
+export-name-all-ranked-keywords = All Ranked Keywords
+export-name-all-serp-results = All SERP Results
+export-name-ai-overview-references = AI Overview References
+export-name-backlinks-to-error-pages = Backlinks To Error Pages
+export-name-keyword-cannibalization = Keyword Cannibalization
+export-name-dataforseo-relevant-pages = DataForSEO Relevant Pages
+export-name-llm-share-of-voice = LLM Share of Voice
+export-name-llm-top-domains-per-keyword = LLM Top Domains per Keyword
+export-name-llm-top-pages-per-keyword = LLM Top Pages per Keyword
+export-name-llm-co-cited-pages = LLM Co-Cited Pages
+export-name-llm-mentions-history = LLM Mentions History
+export-name-dataforseo-cost-log = DataForSEO Cost Log

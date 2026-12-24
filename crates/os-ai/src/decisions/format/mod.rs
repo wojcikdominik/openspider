@@ -722,6 +722,12 @@ fn core_errors(def: &QuestionDef) -> Vec<FieldError> {
                 format!("duplicate input field {}", input.field.id()),
             );
         }
+        if InputField::PROMPT_ONLY.contains(&input.field) {
+            err(
+                &format!("/inputs/{i}"),
+                format!("{} is not an input field of a question", input.field.id()),
+            );
+        }
         if input.max_chars.is_some() && input.field != InputField::PageText {
             err(
                 &format!("/inputs/{i}/max_chars"),
@@ -742,7 +748,12 @@ fn core_errors(def: &QuestionDef) -> Vec<FieldError> {
                     input.field.id()
                 ),
             ),
-            Subject::Page if matches!(input.field, InputField::Alt | InputField::ImageContext) => {
+            Subject::Page
+                if matches!(
+                    input.field,
+                    InputField::Alt | InputField::ImageContext | InputField::ExternalImage
+                ) =>
+            {
                 err(
                     &format!("/inputs/{i}"),
                     format!("{} belongs to image questions", input.field.id()),
@@ -979,6 +990,16 @@ pub fn instantiate(
 ) -> Result<QuestionDef, FieldError> {
     for p in &template.params {
         match (p.kind, values.get(&p.name)) {
+            // AI-070, Nachtrag 23.12.2026: Aus der Website gelangt nur ein geprüfter Sprachcode in die Anweisung.
+            (ParamType::String, Some(ParamValue::String(v)))
+                if crate::policy::InputField::from_id(&p.source).is_some()
+                    && crate::prompt_text::language_code(v).is_none() =>
+            {
+                return Err(FieldError::new(
+                    "/params",
+                    format!("value of parameter {:?} is not a language code", p.name),
+                ))
+            }
             (ParamType::String, Some(ParamValue::String(_)))
             | (ParamType::Candidates, Some(ParamValue::Candidates(_))) => {}
             _ => {

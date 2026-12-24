@@ -239,6 +239,8 @@ jobs:
           OS_E2E_PROJECTS: ${{ matrix.projects }}
           CI: "true"
           OS_VIZ_FPS_ADVISORY: ${{ matrix.fps_advisory && '1' || '' }}
+          # UI-149 (50 ms) warnt in WebKit auf den geteilten Rechnern nur (Ja des Nutzers vom 24.12.2026); hart auf dem Mini.
+          OS_UI149_ADVISORY: ${{ matrix.projects == 'webkit' && '1' || '' }}
           OS_DIAG_SLOW_MS: ${{ runner.os == 'Windows' && '500' || '' }}
         run: npm run -w apps/desktop e2e -- --project=${{ matrix.projects }}-perf --no-deps --workers=1 2>&1 | tee e2e.log
 

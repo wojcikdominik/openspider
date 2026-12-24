@@ -36,6 +36,12 @@ describe("canonical names in the UI language (A02-04)", () => {
     expect(filterLabel(getT(), { id: "Over 60 Characters", labelTemplate: "Over {title.max_chars} Characters" })).toBe("Over 60 Characters");
   });
 
+  // spec: AI-020 (addendum 23.12.2026): own prompts read stored HTML only, so the hint names the setting.
+  it("tells which setting an own prompt without stored HTML needs", () => {
+    expect(i18n.translate("de", "status-hint-stored-html-missing")).toBe("Für diesen Prompt fehlt gespeichertes HTML – Seiten erneut crawlen, dabei muss „HTML speichern“ an sein (bei JavaScript-Rendering „Gerendertes HTML speichern“)");
+    expect(i18n.translate("en", "status-hint-stored-html-missing")).toBe("Stored HTML is missing for this prompt – crawl the pages again with “Store HTML” turned on (with JavaScript rendering: “Store rendered HTML”)");
+  });
+
   // spec: UI-121
   it("translates every canonical key of the catalog into German", () => {
     const keys = ["tab-", "filter-", "column-"];

@@ -41,6 +41,7 @@ pub fn cost_snapshot(s: &BudgetSnapshot) -> AiCostSnapshot {
         // M4-N01 C1: Warnung und Sperre aus dem Ledger (Grenzen der Crawl-Datei), nicht aus der Fensterkonfiguration.
         warning: s.warning,
         halted: s.halted,
+        price_unknown: false,
     }
 }
 
@@ -97,7 +98,18 @@ pub async fn window_snapshot(app: &App, ctx: &CallCtx) -> Result<BudgetSnapshot,
 }
 
 fn cost_budget<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
-    Box::pin(async move { to_json(&cost_snapshot(&window_snapshot(app, &ctx).await?)) })
+    Box::pin(async move {
+        let mut view = cost_snapshot(&window_snapshot(app, &ctx).await?);
+        if let Some(session) = app.sessions().current(&ctx.window) {
+            view.price_unknown = app
+                .read_pool()
+                .run(session.key.clone(), |file, _| {
+                    os_store::ai::requests::has_unknown_price(file.conn())
+                })
+                .await?;
+        }
+        to_json(&view)
+    })
 }
 
 /// Eine Zeile des Abschnitts „KI“ (Spalten aus AI-012: `Task`, `Model`, `Reasoning` zwischen `Model` und `Items`
@@ -209,8 +221,12 @@ pub struct CostEstimateView {
     pub totals: Totals,
     pub budget: BudgetLine,
     pub threshold_micro_usd: u64,
-    /// Erwartete Summe über der Schwelle oder über 50 % des Restbudgets → kein KI-Request vor „Starten“.
+    /// Erwartete Summe über der Schwelle oder über 50 % des Restbudgets → kein KI-Request vor „Starten“. Mit einer Aufgabe
+    /// ohne Preis immer (AI-013, Nachtrag 22.12.2026).
     pub confirmation_required: bool,
+    /// Mindestens eine Aufgabe läuft ohne bekannten Preis: Summe „+ unbekannt“, das Budget begrenzt sie nicht.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub price_unknown: bool,
 }
 
 /// Baut den Dialoginhalt aus den KI-Zeilen (Kernschätzungen), dem Ledger-Stand und der Bestätigungsschwelle. Weitere
@@ -244,12 +260,14 @@ pub fn estimate_view(
         },
         threshold_micro_usd: threshold.0,
         confirmation_required: false,
+        price_unknown: estimates.iter().any(TaskEstimate::runs_unpriced),
     };
-    view.confirmation_required = confirmation_required(
-        MicroUsd(view.totals.expected_micro_usd),
-        threshold,
-        snapshot.remaining,
-    );
+    view.confirmation_required = view.price_unknown
+        || confirmation_required(
+            MicroUsd(view.totals.expected_micro_usd),
+            threshold,
+            snapshot.remaining,
+        );
     view
 }
 
@@ -277,11 +295,12 @@ impl CostEstimateView {
                 .saturating_add(section.totals.high_micro_usd),
         };
         self.sections.push(section);
-        self.confirmation_required = confirmation_required(
-            MicroUsd(self.totals.expected_micro_usd),
-            threshold,
-            remaining,
-        );
+        self.confirmation_required = self.price_unknown
+            || confirmation_required(
+                MicroUsd(self.totals.expected_micro_usd),
+                threshold,
+                remaining,
+            );
         self
     }
 }
@@ -320,6 +339,7 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         // M4-U03-N5 (Befund O-1, freigegeben 01.12.2026): erst die Schätzer anmelden, dann sammeln – sonst liefert der erste
         // Aufruf einer frisch gestarteten App keine KI-Zeilen.
         super::ai_run::ensure_registered(app);
+        super::ai_suggest::register_estimates(app);
         let estimators: Vec<Estimator> = app
             .ext::<Estimators>()
             .0
@@ -327,6 +347,7 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
             .unwrap_or_else(|p| p.into_inner())
             .clone();
         let mut entries = Vec::new();
+        let _ = super::ai_run::take_image_reload(app, &ctx.window);
         for e in estimators {
             entries.extend(e(app.clone(), ctx.clone(), args.clone()).await?);
         }
@@ -334,10 +355,30 @@ fn cost_estimate<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
         let view = estimate_view(&entries, &snapshot, threshold);
         let mut json = to_json(&view).map_err(|e| internal("ai.costEstimate", e.message_key))?;
+        // AI-012, Nachtrag 22.12.2026: „Bilder werden neu geladen: <n> von <h> Hosts, etwa <x> MB“.
+        if let (Some(r), Some(obj)) = (
+            super::ai_run::take_image_reload(app, &ctx.window),
+            json.as_object_mut(),
+        ) {
+            obj.insert(
+                "images".into(),
+                serde_json::json!({
+                    "count": r.images,
+                    "hosts": r.hosts,
+                    "bytes": r.bytes,
+                    "roughTokens": r.rough_tokens,
+                }),
+            );
+        }
         // M4-U03-N4: Hinweis nur für den Tabellenpreis, den die Zeile tatsächlich verwendet (Anbieter, Modell, Endpunkt).
         if let Ok(cfg) = super::ai_settings::window_config(app, &ctx).await {
             let stale = super::ai_accounts::stale_price_used(app, &cfg);
             mark_stale_prices(&mut json, &*stale);
+        }
+        // Die Schätzer rechnen mit dem Profil des geöffneten Crawls, nicht mit dem des Fensters.
+        if let Some(session) = app.sessions().current(&ctx.window) {
+            let cfg = super::ai_run::config_for_run(&session.config, args.model.as_ref());
+            mark_missing_endpoints(&mut json, &cfg, &app.settings_snapshot().ai_app);
         }
         Ok(json)
     })
@@ -368,6 +409,59 @@ pub fn mark_stale_prices(view: &mut Value, stale: &dyn Fn(&str, &str) -> bool) {
                     obj.insert("priceStale".into(), Value::Bool(true));
                 }
             }
+        }
+    }
+}
+
+/// INTEG-161 (15): Zeilen mit `Missing API key`, deren Aufgabe bzw. Prompt einen eigenen Endpunkt nennt, der auf diesem
+/// Rechner nicht eingerichtet ist, erhalten `missingEndpoint: <kennung>` (Hinweis im Dialog).
+pub fn mark_missing_endpoints(
+    view: &mut Value,
+    cfg: &os_model::CrawlConfig,
+    settings: &os_model::config::AiAppSettings,
+) {
+    let of_prompt = |id: &str| {
+        let found = cfg.ai.prompts.iter().find(|p| p["id"] == id);
+        found.and_then(|p| p["provider"].as_str().map(str::to_string))
+    };
+    let source = cfg.embeddings.prompt_id();
+    let provider = |task: &str| match task.strip_prefix(os_ai::tasks::prompts::SELECT_PREFIX) {
+        Some(id) => of_prompt(id),
+        // Mit eigenem Prompt als Quelle nennt er Anbieter und Modell (INTEG-180).
+        None if task == os_ai::embeddings::TASK
+            && source != os_model::config::PAGE_EMBEDDING_PROMPT =>
+        {
+            of_prompt(source)
+        }
+        None => cfg
+            .ai
+            .tasks
+            .get(task)
+            .and_then(|t| t.model.as_ref())
+            .map(|m| m.provider.clone()),
+    };
+    for row in view
+        .get_mut("sections")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter(|s| s.get("id").and_then(Value::as_str) == Some(AREA_AI))
+        .filter_map(|s| s.get_mut("rows").and_then(Value::as_array_mut))
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        let text = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
+        if text("reason") != os_ai::cost::Executable::MissingApiKey.reason() {
+            continue;
+        }
+        let missing = provider(text("task")).and_then(|p| {
+            let id = p.strip_prefix(os_model::config::CUSTOM_PREFIX)?;
+            os_ai::custom::find(settings, &p)
+                .is_none()
+                .then(|| id.to_string())
+        });
+        if let Some(id) = missing {
+            row.insert("missingEndpoint".into(), Value::String(id));
         }
     }
 }

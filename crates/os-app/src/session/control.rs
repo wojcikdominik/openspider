@@ -162,6 +162,8 @@ pub async fn replace_allowed(app: &App, ctx: &CallCtx) -> Result<(), CmdError> {
         || app.ops().active_statuses().iter().any(|op| {
             op.label_key != crate::commands::ai_run::OP_LABEL
                 && op.label_key != crate::commands::ai_suggest::OP_LABEL
+                && op.label_key != crate::commands::ai_semantic::OP_LABEL
+                && op.label_key != crate::commands::ai_prompts::OP_LABEL
         })
     {
         return Err(super::busy());
@@ -183,12 +185,24 @@ pub async fn replace_allowed(app: &App, ctx: &CallCtx) -> Result<(), CmdError> {
 }
 
 pub async fn start(app: &App, ctx: CallCtx, req: StartRequest) -> Result<CrawlRef, CmdError> {
-    let mut cfg = config(app, &ctx, req.profile.clone()).await?;
+    let cfg = config(app, &ctx, req.profile.clone()).await?;
+    start_with_config(app, ctx, req, cfg, |_| {}).await
+}
+
+/// Wie [`start`] mit gegebener Konfiguration; `adjust` ändert sie nach der Anfrage nur für diesen Crawl (CLOUD-018).
+pub(crate) async fn start_with_config(
+    app: &App,
+    ctx: CallCtx,
+    req: StartRequest,
+    mut cfg: CrawlConfig,
+    adjust: impl FnOnce(&mut CrawlConfig),
+) -> Result<CrawlRef, CmdError> {
     cfg.scope.all_subdomains = req.scope == StartScope::Subdomains;
     cfg.scope.crawl_outside_start_folder = req.scope != StartScope::Folder;
     if let StartSource::List { .. } = &req.source {
         cfg = os_engine::list_input::list_config(cfg);
     }
+    adjust(&mut cfg);
     // CRAWL-122: app-wide proxy settings reach the crawl; an unreachable proxy fails here, before any session or file exists.
     let fetch = Arc::new(crate::commands::settings_network::crawl_fetcher(app, &cfg).await?);
     let result = start_with_fetcher(app, ctx, req, cfg, fetch.clone()).await?;

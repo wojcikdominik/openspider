@@ -11,7 +11,7 @@ pub mod sitemaps;
 
 pub mod images;
 
-/// STUB(M4-E01): embedding step, implementation in semantic.
+/// Embeddings (INTEG-181, INTEG-182); Umsetzung in `semantic`.
 pub mod embeddings {
     pub use crate::semantic::run;
 }

@@ -113,6 +113,8 @@ pub struct Plan {
     pub paths: AppPaths,
     /// Zielschutz des Aufrufs (OUT-275): aus Schalter und Umgebung, nie aus der Konfiguration.
     pub protection: crate::targets::Protection,
+    /// Sendeauftrag an evnxt (CLOUD-015).
+    pub evnxt: Option<crate::evnxt::SendRequest>,
     /// Testschnittstelle des Zielschutzes (OUT-275 „Testfixture“). [`build`] und alle anderen Bauwege setzen
     /// `None`; kein Argument, keine Umgebungsvariable und keine Konfigurationsdatei erreicht das Feld. Nur
     /// Rust-Tests hängen hier ein Testnetz an (Quelltextprüfung in `tests/zielschutz_cli.rs`).
@@ -306,6 +308,26 @@ fn output_mode(args: &RunArgs, rep: &Reporter) -> OutputMode {
     }
 }
 
+/// Konfiguration, gegen die Exportnamen aufgelöst werden: Enthält der geladene Crawl Alt-Text-Vorschläge, gilt der Filter
+/// `Images:AI Alt Text Suggestions` als vorhanden, auch wenn sein Profil sie nicht einschaltet (08 AI-073).
+fn config_for_names(
+    args: &RunArgs,
+    paths: &AppPaths,
+    config: &CrawlConfig,
+) -> Result<CrawlConfig, CliError> {
+    let mut named = config.clone();
+    if let Some(arg) = &args.load_crawl {
+        let (path, _) = open_loaded(arg, paths)?;
+        let file = CrawlFile::open(&path, OpenMode::ReadOnly)
+            .map_err(|e| CliError::usage(e.to_string()))?;
+        if os_analyze::tabs::ai_suggestions::alt_active(config, Some(&file)) {
+            named.ai.enabled = true;
+            named.ai.suggestions.alt = true;
+        }
+    }
+    Ok(named)
+}
+
 fn resolve_exports(
     args: &RunArgs,
     cfg: &os_model::CrawlConfig,
@@ -468,6 +490,7 @@ fn build_impl(
         )));
     }
 
+    let evnxt = crate::evnxt::request(args)?;
     let compare_with_previous = match args.project_crawl_comparison.as_ref() {
         None => args.compare_with_previous,
         Some(None) => true,
@@ -652,6 +675,17 @@ fn build_impl(
             }
         };
 
+    if evnxt.is_some() {
+        if matches!(source, Source::Spider { .. }) {
+            crate::evnxt::store_sources(&mut config, &args.set, rep)?;
+        } else if args.resume && !(config.extraction.store_html && config.extraction.http_headers) {
+            // Nachträglich eingeschaltet fehlten beide für die schon gecrawlten Seiten; das Audit wäre stillschweigend lückenhaft.
+            rep.info(
+                "Hinweis: Dieser Crawl speichert Quelltext und Antwort-Header nicht vollständig; für evnxt neu crawlen",
+            );
+        }
+    }
+
     let task_mode = batch.is_some();
     let mut effective = args.clone();
     let mut batch = batch;
@@ -694,9 +728,10 @@ fn build_impl(
         settings.single_workbook |= args.single_workbook;
         settings.skip_empty |= args.skip_empty_exports;
     }
+    let named = config_for_names(args, &paths, &config)?;
     let exports = resolve_exports(
         &effective,
-        &config,
+        &named,
         preview,
         args.export_preset
             .is_some()
@@ -715,7 +750,7 @@ fn build_impl(
         .collect::<Result<Vec<_>, _>>()?;
     // Explicit CLI names always fail before a crawl, including when a preset is used.
     if !task_mode {
-        resolve_exports(args, &config, preview, None)?;
+        resolve_exports(args, &named, preview, None)?;
     }
     if batch.is_some_and(|b| b.single_workbook) && xls {
         return Err(CliError::usage(
@@ -860,6 +895,7 @@ fn build_impl(
         name,
         paths,
         protection,
+        evnxt,
         test_network: None,
     })
 }

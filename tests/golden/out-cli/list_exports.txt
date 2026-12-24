@@ -162,10 +162,14 @@ Content:Grammar Errors
 Content:Grammar Errors Details
 Content:Lorem Ipsum Placeholder
 Content:Low Content Pages
+Content:Low Relevance Content
+Content:Low Relevance Content Scores
 Content:Near Duplicates
 Content:Near Duplicates Pairs
 Content:Readability Difficult
 Content:Readability Very Difficult
+Content:Semantically Similar
+Content:Semantically Similar Pairs
 Content:Soft 404 Inlinks
 Content:Soft 404 Pages
 Content:Spelling & Grammar Errors

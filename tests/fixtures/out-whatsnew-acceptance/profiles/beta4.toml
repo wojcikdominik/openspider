@@ -1,0 +1,8 @@
+# Einstellungen einer früheren Installation (OUT-257, unabhängige Abnahme).
+[general]
+language = "en"
+
+[updates]
+check = false
+skipped_version = "9.9.9"
+last_started_version = "1.0.0-beta.4"

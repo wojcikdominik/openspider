@@ -11,7 +11,11 @@ use crate::runtime::info::app_info;
 use crate::runtime::{App, CallCtx};
 
 fn info<'a>(app: &'a App, _ctx: CallCtx, _args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
-    Box::pin(async move { to_json(&app_info(app.config(), &app.settings_snapshot())) })
+    Box::pin(async move {
+        let mut info = app_info(app.config(), &app.settings_snapshot());
+        info.whats_new = crate::update::whatsnew::pending(app);
+        to_json(&info)
+    })
 }
 
 /// Trägt die Commands dieser Domäne in die Registry ein.

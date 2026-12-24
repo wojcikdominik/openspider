@@ -14,8 +14,9 @@ import { crawl } from "../../ipc/crawl";
 import { eventBus } from "../../ipc/events";
 import { toCmdError } from "../../ipc/errors";
 import { op } from "../../ipc/op";
+import type { Selection } from "../../ipc/gen/Selection";
 import type { ViewSpec } from "../../ipc/gen/ViewSpec";
-import { useColumns, exportColumns } from "../../state/columns";
+import { columnsForFilter, exportColumns, storedColumns, useColumns } from "../../state/columns";
 import { usePrefs } from "../../state/prefs";
 import { useSession } from "../../state/session";
 import { cycleSort, defaultQuery, useTabs } from "../../state/tabs";
@@ -44,6 +45,7 @@ import { useSharedFilterCount } from "../sidebar/frame/useSidebarQuery";
 import { openExport as openExportDialog, registerExportContext } from "../export/model";
 import { SelectionModel } from "../../state/selection";
 import { contextSelection, openSelected, launchBrowser } from "./actions";
+import { allSelectedIds } from "./selection";
 import { hasAction, runAction } from "../../ui/actions";
 import { registerMenuContributions } from "../../ui/menu/registry";
 import { viz } from "../../ipc/viz";
@@ -57,7 +59,25 @@ import { formatRule } from "../table-advanced/query";
 import { segmentColor, useSearchHistory, useSegments } from "../table-advanced/stores";
 import { isAiTab } from "../ai/preview";
 import "./table.css";
+import { SemanticBar } from "../ai/semantic/SemanticBar";
+import { SemanticGuide } from "../ai/semantic/SemanticGuide";
 
+const SEMANTIC_FILTERS: readonly string[] = ["Semantically Similar", "Low Relevance Content"];
+
+/** The URLs an action was requested for, with their number and the crawl they belong to. */
+type PickedSelection = { selection: Selection; total: number; crawlId?: string; address?: string };
+/** UI-114: the address of a selection of exactly one URL; `undefined` if it is not (or no longer) in this view. */
+async function singleAddress(source: ViewDataSource, { selection, total }: PickedSelection): Promise<string | undefined> {
+  if (total !== 1) return undefined;
+  try {
+    const id = selection.kind === "ids" ? selection.ids[0] : (await allSelectedIds())?.[0];
+    const row = id === undefined ? null : await source.locate(id);
+    if (row === null) return undefined;
+    const rows = await view.rows({ viewId: source.viewId, version: source.version, offset: row, limit: 1, columns: ["Address"] });
+    const address = rows.cells[0]?.[0];
+    return rows.rowKeys[0] === id && typeof address === "string" ? address : undefined;
+  } catch { return undefined; } // The question also works without the address.
+}
 const ignoreSelection = () => undefined;
 const ignoreContext = () => undefined;
 export function UpperTable() {
@@ -75,6 +95,7 @@ function RegularUpperTable() {
   const crawlId = useSession(s => s.crawl?.crawlId);
   const columnState = useColumns();
   const columns = columnState.byTab[tabs.active] ?? [];
+  const shownColumns = columnsForFilter(tabs.active, query.filter, columnState.metadata[tabs.active] ?? [], columns);
   const segments = useSegments();
   const segmentKey = `${JSON.stringify(segments.filter)}:${segments.revision}`;
   const [advanced, setAdvanced] = useState(false);
@@ -96,7 +117,7 @@ function RegularUpperTable() {
   const status = useSession(s => operation ? s.ops[operation.id] : undefined);
   const analysis = useSession(s => s.analysis);
   const [stale, setStale] = useState(false);
-  const [remove, setRemove] = useState(false); const [skipRemoval, setSkipRemoval] = useState(false);
+  const [remove, setRemove] = useState(false); const [removal, setRemoval] = useState<PickedSelection>(); const [skipRemoval, setSkipRemoval] = useState(false);
   const [copyConfirm, setCopyConfirm] = useState(false);
   const copyResolve = useRef<((ok: boolean) => void) | undefined>(undefined);
   const confirmLargeCopy = () => new Promise<boolean>(resolve => { copyResolve.current?.(false); copyResolve.current = resolve; setCopyConfirm(true); });
@@ -210,36 +231,58 @@ function RegularUpperTable() {
   // M4-N01 C10 (AI-076, K4-39): panel registered for the active tab, shown next to the grid.
   useSyncExternalStore(tabPanelStore.subscribe, tabPanelStore.version);
   const TabPanel = tabPanel(tabs.active);
-  // A new view (tab, query, crawl) or a focus request shows the focus row. A silent replacement of the same view
-  // (UI-142) is no such event: the selection keeps its rows and anchor, the table its position (UI-012, UI-018).
-  const focused = useRef<{ source?: ViewDataSource; request?: number }>({});
+  // A new view (tab, query, crawl) or a jump (`tabs.focusId`, UI-090) shows the focus row. A silent replacement of the
+  // same view (UI-142) is no such event: the selection keeps its rows and anchor, the table its position (UI-012, UI-018).
+  // A jump counts once: it waits for the view it asked for and ends there; `select`, `query` and a selection by the user
+  // end it earlier. Otherwise every later view put the selection back on the old URL, and „Remove“ (UI-114) deleted it.
+  const rowSet = JSON.stringify([tabs.active, query.filter, query.search, query.rules ?? null, segmentKey, crawlId ?? null]);
+  const focused = useRef<{ source?: ViewDataSource; rowSet?: string }>({});
+  const jumpVersion = tabs.focusId === undefined ? undefined : source?.version;
   useEffect(() => {
-    const previous = focused.current; focused.current = { source, request: tabs.focusRequest };
-    if (source && previous.source && source.continues(previous.source) && previous.request === tabs.focusRequest) return;
-    const id = tabs.focusId ?? controller.selection.focus;
-    if (id === undefined || !source) return;
+    // The controller already opens another view: its source follows and runs this effect again.
+    if (!source || controller.source !== source) return;
+    const previous = focused.current; focused.current = { source, rowSet };
+    const jump = useTabs.getState().focusId;
+    if (jump === undefined && previous.source && source.continues(previous.source)) return;
+    const id = jump ?? controller.selection.focus;
+    if (id === undefined) return;
+    const version = source.version;
     let live = true;
-    void controller.focus(id).then(row => { if (live && row !== null) grid.current?.scrollTo(row); }).catch(fail);
+    // Another sort order shows the same rows: a multi-selection stays complete (UI-004, UI-114).
+    void controller.focus(id, jump === undefined && previous.rowSet === rowSet).then(row => {
+      if (!live) return;
+      // Not found because view or version changed meanwhile: the jump stays open for the next run.
+      if (jump !== undefined && (row !== null || (controller.source === source && source.version === version))) useTabs.getState().endFocus();
+      if (row !== null) grid.current?.scrollTo(row);
+    }).catch(fail);
     return () => { live = false; };
-  }, [source, tabs.focusRequest]);
+  }, [source, tabs.focusRequest, jumpVersion]);
   useEffect(() => { if (status?.state === "failed" && status.error) fail(status.error); }, [status]);
   useEffect(() => { if (hidden) setContext(undefined); }, [hidden]);
   // UI-114: removed URLs cannot stay selected; the counter would otherwise keep showing "1 selected" for an empty table.
   useEffect(() => { if (operation?.action === "remove" && status?.state === "done") controller.setSelection(SelectionModel.empty()); }, [operation, status?.state, controller]);
   useEffect(() => { if (analysis && !analysis.running && analysis.steps.length && analysis.steps.every(step => !step.stale)) setStale(false); }, [analysis]);
   const busy = operation !== undefined && (!status || status.state === "running");
-  const actOnSelection = async (action: "recrawl" | "remove") => {
-    if (!source || !count || busy) return;
+  /** The marked URLs as they are now. A select-all names its view and version: the core refuses an outdated one. */
+  const pickSelection = (): PickedSelection | undefined => {
+    if (!source || !count || busy) return undefined;
     const selection = controller.selection.forVersion(source.viewId, source.version);
-    const total = selection.count(source.total); if (!total) return;
+    const total = selection.count(source.total);
+    return total ? { selection: selection.value, total, ...(source.crawlId ? { crawlId: source.crawlId } : {}) } : undefined;
+  };
+  // UI-114: the action runs for the URLs marked when it was requested, also if the table changes behind the dialog.
+  const actOnSelection = async (action: "recrawl" | "remove", picked = pickSelection()) => {
+    if (!picked || busy) return;
     // CRAWL-131, UI-018 (fix-sel): the core refuses the action if it no longer holds the crawl the rows came from.
-    const result = await crawl[action]({ selection: selection.value, ...(source.crawlId ? { crawlId: source.crawlId } : {}) });
-    setOperation({ id: result.opId, total, action }); setStale(true); setRemove(false); setContext(undefined);
+    const result = await crawl[action]({ selection: picked.selection, ...(picked.crawlId ? { crawlId: picked.crawlId } : {}) });
+    setOperation({ id: result.opId, total: picked.total, action }); setStale(true); setContext(undefined);
   };
   const requestRemoval = async (fromKeyboard = false) => {
-    if (!count || busy) return;
-    if (!fromKeyboard && !await confirmsRemoval()) await actOnSelection("remove");
-    else { setSkipRemoval(false); setRemove(true); }
+    const picked = pickSelection();
+    if (!picked) return;
+    const [asks, address] = await Promise.all([fromKeyboard || confirmsRemoval(), source ? singleAddress(source, picked) : undefined]);
+    if (!asks) await actOnSelection("remove", picked);
+    else { setSkipRemoval(false); setRemoval({ ...picked, address }); setRemove(true); }
   };
   const copy = (keys: string[], cell = false) => {
     if (!source) return;
@@ -254,7 +297,7 @@ function RegularUpperTable() {
   // OUT-006/UI-015: every table export goes through the shared export dialog (format choice, suggested name, status);
   // the same snapshot backs the toolbar button, the large export button and Mod+E (A01-14).
   // fix-sel: hidden rows (old content after a begin) are not exported either.
-  const exportView = source && !hidden ? { kind: "view" as const, tab: tabs.active, filter: query.filter, viewId: source.viewId, version: source.version, columns: exportColumns(columns) } : null;
+  const exportView = source && !hidden ? { kind: "view" as const, tab: tabs.active, filter: query.filter, viewId: source.viewId, version: source.version, columns: exportColumns(shownColumns) } : null;
   const exportKey = JSON.stringify(exportView);
   useEffect(() => exportView ? registerExportContext("view", exportView) : undefined, [exportKey]);
   const openExport = (spec?: ViewSpec) => {
@@ -306,7 +349,7 @@ function RegularUpperTable() {
     { id: "columns-configure", label: t("u20-columns-title"), onAction: () => setConfigurator(true) },
     { id: "columns-reset-all", label: t("u20-columns-reset-all"), onAction: () => setResetAll(true) },
   ] : [
-    { id: "copy-rows", label: t("u10-copy-rows"), onAction: () => copy(exportColumns(columns)) },
+    { id: "copy-rows", label: t("u10-copy-rows"), onAction: () => copy(exportColumns(shownColumns)) },
     { id: "copy-url", label: t("u10-copy-url"), onAction: () => copy(["Address"]) },
     { id: "copy-cell", label: t("u10-copy-cell"), onAction: () => copy([context?.column ?? "Address"], true) },
     { id: "copy-column", label: t("u10-copy-column"), onAction: () => copy([context?.column ?? "Address"]) },
@@ -335,6 +378,8 @@ function RegularUpperTable() {
     activeFilter?.state.kind === "needsConfig" ? { code: "FEATURE_DISABLED" as const, arg: activeFilter.state.key } :
     activeFilter?.state.kind === "needsRendering" ? { code: "NEEDS_JS_RENDERING" as const } :
     noCrawl ? { code: "NO_DATA_YET" as const } : null;
+  // INTEG-180: Die Embedding-Filter brauchen einen Anbieterlauf oder gespeicherte Texte; der Hinweis nennt die Schritte.
+  const semanticMissing = tabs.active === "Content" && activeFilter?.state.kind === "needsConfig" && SEMANTIC_FILTERS.includes(activeFilter.id) ? activeFilter.state.key : null;
   return <section className="u10-table" data-shortcut-scope="table" role="tabpanel" id="data-panel" aria-labelledby={tabs.view === "tabs" ? tabId("data-panel", tabs.active) : undefined} aria-label={tabs.view === "tabs" ? undefined : t("u10-table")}>
     <div className="u10-toolbar" key={tabs.active}>
       <LiveViewTotal source={source} enabled={liveCountEnabled} runningOnly>{liveTotal => {
@@ -395,17 +440,19 @@ function RegularUpperTable() {
       <span>{new Intl.NumberFormat(locale).format(status?.done ?? 0)} / {new Intl.NumberFormat(locale).format(status?.total ?? operation.total)}</span>
       {busy && <Button onPress={() => void op.cancel({ opId: operation.id }).catch(fail)}>{t("u10-cancel")}</Button>}
     </div>}
+    {/* M4-E01: Leiste der Embeddings über dem Raster des Tabs „Content“; im Leerzustand übernimmt die Anleitung ihre Aufgaben. */}
+    {!semanticMissing && <SemanticBar />}
     <div className="u10-grid-host" data-tab-panel={TabPanel ? tabs.active : undefined}>
-      {empty ? <EmptyState state={empty} /> : source && columns.length > 0 ? <>
+      {empty ? semanticMissing ? <SemanticGuide missing={semanticMissing} /> : <EmptyState state={empty} /> : source && columns.length > 0 ? <>
         {/* While hidden, the table shows the state without a crawl; the grid stays mounted (columns, scroll) but out of reach. */}
         {hidden && <EmptyState state={{ code: "NO_DATA_YET" }} />}
         <div hidden={hidden} style={hidden ? undefined : { display: "contents" }}>
-        <DataGrid source={source} columns={columns.map(c => ({ ...c, sort: query.sort.find(s => s.column === c.key)?.dir }))}
+        <DataGrid source={source} columns={shownColumns.map(c => ({ ...c, sort: query.sort.find(s => s.column === c.key)?.dir }))}
           selection={controller.selection} onSelectionChange={hidden ? ignoreSelection : controller.setSelection}
           cellColors={cellColors} cellHint={cellHint}
           onSortChange={sort => tabs.query({ sort })} onSortGesture={(column, extend) => tabs.query({ sort: cycleSort(query.sort, column, extend) })}
           headerTitle={column => { const index = query.sort.findIndex(s => s.column === column); const title = columnLabel(t, column); return index < 0 ? title : `${title} ${query.sort[index].dir === "asc" ? "↑" : "↓"}${query.sort.length > 1 ? index + 1 : ""}`; }}
-          onColumnsChange={next => void columnState.change(tabs.active, next).catch(fail)}
+          onColumnsChange={next => void columnState.change(tabs.active, storedColumns(columns, shownColumns, next)).catch(fail)}
           onContextMenu={hidden ? ignoreContext : showContext} onActivate={() => undefined} onError={fail} controller={setGrid}
           confirmLargeCopy={confirmLargeCopy} onExportSelection={() => openExport()}
           rowHeight={SIZES.rowHeight[appearance.density]} locale={locale} ariaLabel={t("u10-table")}
@@ -433,8 +480,9 @@ function RegularUpperTable() {
     </Dialog>
     <Dialog title={t("u10-remove")} isOpen={remove} onOpenChange={setRemove}
       footer={<DialogFooter okLabel={t("u10-remove")} cancelLabel={t("u10-cancel")} okVariant="danger"
-        onOk={() => void (async () => { if (skipRemoval) await saveTableState({ tableConfirmRemove: false }); await actOnSelection("remove"); })().catch(fail)} onCancel={() => setRemove(false)} />}>
-      <p>{t("u10-remove-confirm", { count })}</p>
+        onOk={() => { setRemove(false); void (async () => { if (skipRemoval) await saveTableState({ tableConfirmRemove: false }); if (removal) await actOnSelection("remove", removal); })().catch(fail); }} onCancel={() => setRemove(false)} />}>
+      <p>{t("u10-remove-confirm", { count: removal?.total ?? 0 })}</p>
+      {removal?.address !== undefined && <p className="u10-remove-address">{removal.address}</p>}
       <Checkbox isSelected={skipRemoval} onChange={setSkipRemoval}>{t("u10-dont-ask")}</Checkbox>
     </Dialog>
     <Dialog title={t("u10-copy-rows")} isOpen={copyConfirm} onOpenChange={open => { setCopyConfirm(open); if (!open) copyResolve.current?.(false); }}

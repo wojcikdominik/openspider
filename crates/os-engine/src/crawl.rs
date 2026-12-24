@@ -37,7 +37,7 @@ use url::Url;
 
 use crate::diag;
 use crate::error::EngineError;
-use crate::frontier::{Cand, Core, CrawlScope, Pop, Purpose};
+use crate::frontier::{Cand, Core, CrawlScope, FoundVia, Pop, Purpose};
 use crate::list_input::{self, ListOutcome};
 use crate::progress::ProgressTracker;
 use crate::sitemaps::SitemapSeed;
@@ -190,8 +190,20 @@ impl CrawlHandle {
 
 /// Baut das robots.txt-Gate ausschließlich über `RobotsGateConfig::from_crawl_config` (M1-N04: ohne Uhr,
 /// Token aus `user_agents::resolve`, nie die Preset-Kennung; kein Struct-Literal).
-fn build_gate(cfg: &CrawlConfig) -> RobotsGate {
-    RobotsGate::new(RobotsGateConfig::from_crawl_config(cfg))
+/// robots-Gate des Laufs; Musterdeckel, Fallenwächter und Ressourcengrenzen fragen es bei der Aufnahme nach schon bekannten
+/// Regeln. Ein fortgesetzter Crawl kennt die gespeicherten Dateien sofort.
+fn build_gate(cfg: &CrawlConfig, core: &mut Core) -> Arc<RobotsGate> {
+    let mut gate = RobotsGate::new(RobotsGateConfig::from_crawl_config(cfg));
+    let files = std::mem::take(&mut core.known_robots);
+    if core.pattern_guard.is_some() || core.resource_limits.active() {
+        gate.remember(files);
+    }
+    let gate = Arc::new(gate);
+    if let Some(guard) = &mut core.pattern_guard {
+        guard.set_robots(Arc::clone(&gate));
+    }
+    core.resource_limits.set_robots(&gate);
+    gate
 }
 
 /// Parse-Konfiguration: Pixelbreiten an, Token wie das robots-Gate.
@@ -367,6 +379,7 @@ async fn start_spider<F: Fetch>(
         core.sessions[0] = Some(Arc::new(CookieJar::new()));
     }
     crate::session_guard::initialize(&mut core, &cfg, &deps)?;
+    crate::pattern_guard::initialize(&mut core, &cfg, deps.clock.clone())?;
     let scope = CrawlScope::new(Scope::new(&start, &cfg.scope).with_cdns(&cfg.cdns));
 
     // Start-URL und Metadaten. Ist die Start-URL eine Sitemap-Datei, holt sie ausschließlich der Sitemap-Ingest
@@ -380,6 +393,8 @@ async fn start_spider<F: Fetch>(
                 norm: &start,
                 internal: true,
                 kind: DiscoveryKind::Start,
+                via: FoundVia::Start,
+                resource: None,
                 store: true,
                 crawl: true,
                 reason: None,
@@ -480,6 +495,7 @@ async fn start_list<F: Fetch>(
         core.sessions[0] = Some(Arc::new(CookieJar::new()));
     }
     crate::session_guard::initialize(&mut core, &cfg, &deps)?;
+    crate::pattern_guard::initialize(&mut core, &cfg, deps.clock.clone())?;
     let mut scope = CrawlScope::new(Scope::new(&anchor, &cfg.scope).with_cdns(&cfg.cdns));
     for e in &plan.entries {
         if let Some(u) = &e.url {
@@ -514,6 +530,8 @@ async fn start_list<F: Fetch>(
                             norm,
                             internal: true,
                             kind: DiscoveryKind::ListInput,
+                            via: FoundVia::List,
+                            resource: None,
                             store: true,
                             crawl: true,
                             reason: None,
@@ -674,7 +692,7 @@ async fn start_serp<F: Fetch>(
     }))
 }
 
-fn writer_error(e: Option<os_store::StoreError>) -> EngineError {
+pub(crate) fn writer_error(e: Option<os_store::StoreError>) -> EngineError {
     match e {
         Some(e) => EngineError::Store(e),
         None => EngineError::Join("Writer-Thread ist beendet".to_string()),
@@ -720,13 +738,13 @@ pub(crate) struct SharedInit<F: Fetch> {
 pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>, Arc<Control>) {
     crate::memory::set_system_probe(crate::render_glue::process_memory_sample);
     init.core.limits = init.cfg.limits.clone();
+    init.core.external_budget.configure(&init.cfg.limits);
+    init.core.resource_limits.configure(&init.cfg.limits);
     init.core.always_follow_redirects = init.cfg.advanced.always_follow_redirects;
     init.core.always_follow_canonicals = init.cfg.advanced.always_follow_canonicals;
     init.core.render_fragments = init.cfg.rendering.mode == RenderingMode::JavaScript;
     if init.cfg.scope.subfolder_only {
-        if let Ok(start) = Url::parse(&init.start_encoded) {
-            let path = start.path();
-            let folder = path.rfind('/').map_or("/", |i| &path[..=i]).to_string();
+        if let Some(folder) = crate::external_checks::start_folder(&init.start_encoded) {
             init.core.folder_policy = Some((folder, init.cfg.scope.crawl_outside_start_folder));
         }
     }
@@ -750,7 +768,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         sitemap_ingest_lock: Default::default(),
         add_rx: tokio::sync::Mutex::new(add_rx),
         fetcher: init.fetcher,
-        gate: build_gate(&init.cfg),
+        gate: build_gate(&init.cfg, &mut init.core),
         pcfg: parse_config(&init.cfg),
         clock: init.clock,
         scope: init.scope,
@@ -766,6 +784,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         cfg: init.cfg,
         primed_origins: init.primed_origins,
         ai: Default::default(),
+        store_ai_inputs: AtomicBool::new(false),
     });
     sh.host_pacer.configure(&sh.cfg);
     (sh, control)
@@ -813,6 +832,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
     tracing::info!(%crawl_id, threads = cfg.speed.threads, "Crawl gestartet");
     // OUT-240 (K2-61): additional, secret-free configuration summary at initialization.
     tracing::info!(%crawl_id, mode = ?cfg.mode, start_url = %os_fetch::redact::url(&start_encoded), limits = ?cfg.limits, rendering = ?cfg.rendering.mode, "Crawl-Konfiguration Start");
+    crate::trap_guard::log_hints(&cfg);
     // RAM-Fenster der Warteschlange (K-78 b); beim Fortsetzen hat `resume::restore` es schon eingeschaltet
     if !core.frontier.spill_enabled() {
         core.frontier
@@ -943,11 +963,20 @@ fn publish<F: Fetch>(sh: &Shared<F>, tx: &watch::Sender<Progress>) {
 }
 
 fn rule_events<F: Fetch>(sh: &Shared<F>, batch: &mut WriteBatch) {
-    for w in sh.rules.take_warnings() {
+    let pattern_rules = {
+        let core = sh.lock_core();
+        core.pattern_guard
+            .as_ref()
+            .map_or_else(Vec::new, |g| g.take_warnings())
+    };
+    let rules = sh.rules.take_warnings().into_iter().map(|w| {
         let list = match w.kind {
             os_url::RuleKind::Include => "Include",
             os_url::RuleKind::Exclude => "Exclude",
         };
+        (list, w)
+    });
+    for (list, w) in rules.chain(pattern_rules.into_iter().map(|w| ("Vorrangregel", w))) {
         batch
             .counters
             .push((format!("regex_too_complex:{}", w.pattern), 1));
@@ -1200,6 +1229,15 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     }
 
     let mut last = WriteBatch::default();
+    // CRAWL-153: Das Signal `level` entsteht bei jedem Ende durch die Engine, nicht bei Pause oder Fehler.
+    if state == CrawlState::Completed && crate::trap_guard::wants_level(&sh.cfg) {
+        let written = sh.writer.flush().await.is_ok();
+        let evidence =
+            || crate::trap_guard::level_evidence(file.clone(), Arc::clone(&sh.cfg), clock.clone());
+        if written {
+            last.trap_evidence = crate::heap(evidence).await;
+        }
+    }
     last.meta
         .push(("state".to_string(), state.as_str().to_string()));
     last.meta.push((
@@ -1573,6 +1611,8 @@ async fn initialize_apis<F: Fetch>(
                     norm: &norm,
                     internal: true,
                     kind: DiscoveryKind::Link,
+                    via: FoundVia::Api,
+                    resource: None,
                     store: true,
                     crawl: true,
                     reason: None,

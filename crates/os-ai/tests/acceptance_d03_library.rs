@@ -278,30 +278,28 @@ fn the_five_questions_exist_with_spec_ids_and_names() {
 
 // spec: AI-030 [M4]
 // acceptance: independent
-// Nachtrag 28.11.2026 (N01 E17): „die Bibliothek von 1.1 enthält keine Bildfrage (AI-056 gehört zu 1.2)“.
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Die Bibliothek enthält genau eine Bildfrage, `alt-text-describes-image` (AI-056); nur sie nutzt Bildfelder, und Bild
+// und Alt-Text sind Pflichtfelder (dekorative Bilder und Bilder ohne Alt-Attribut werden nicht bewertet).
 #[test]
-fn the_1_1_library_contains_no_image_question() {
+fn only_the_alt_text_question_is_an_image_question() {
+    let mut images = Vec::new();
     for q in load_dir(&library_dir()).unwrap() {
-        assert_eq!(q.subject, Subject::Page, "{}: subject = image in 1.1", q.id);
-        let fields: Vec<String> = q
-            .inputs
-            .iter()
-            .map(|i| {
-                serde_json::to_value(i.field)
-                    .unwrap()
-                    .as_str()
-                    .unwrap()
-                    .to_string()
-            })
-            .collect();
+        let fields: Vec<&str> = q.inputs.iter().map(|i| i.field.id()).collect();
+        if q.subject == Subject::Image {
+            assert_eq!(fields, ["image", "alt", "image_context"]);
+            for i in &q.inputs {
+                assert_eq!(q.is_required(i.field), i.field.id() != "image_context");
+            }
+            images.push(q.id);
+            continue;
+        }
         for f in ["image", "alt", "image_context"] {
-            assert!(!fields.iter().any(|x| x == f), "{}: Bildfeld {f}", q.id);
+            assert!(!fields.contains(&f), "{}: Bildfeld {f}", q.id);
         }
     }
-    assert!(
-        !file_of("alt-text-describes-image").exists(),
-        "AI-056 gehört zu 1.2"
-    );
+    assert_eq!(images, ["alt-text-describes-image"]);
+    assert!(file_of("alt-text-describes-image").exists());
 }
 
 // spec: AI-050 [M4]

@@ -23,9 +23,10 @@ ai-settings-redaction-switch = Redact personal data before sending
 ai-settings-patterns = Own patterns (one regular expression per line)
 ai-settings-patterns-save = Save patterns
 ai-settings-pattern-invalid = Invalid pattern in line { $line }, position { $position }.
-ai-settings-advanced-hint = Concurrent requests per AI provider. Providers with their own default show that default.
+ai-settings-advanced-hint = Concurrent requests and request timeout per AI provider. Providers with their own default show that default.
 ai-settings-concurrency = Concurrent requests to { $provider }
 ai-settings-concurrency-hint = Default: { $standard } · range { $min }–{ $max }
+ai-settings-timeout = Request timeout for { $provider } (seconds)
 ai-settings-concurrency-invalid = Please enter a whole number from { $min } to { $max }.
 
 ## Configuration page AI: model choice per task (AI-011)
@@ -108,6 +109,7 @@ ai-sugg-options-title = Optimization suggestions
 ai-sugg-options-candidates = Candidates per URL and element (1–5)
 ai-sugg-options-repair-rounds = Repair rounds of the validation (0–3)
 ai-sugg-options-range = Please enter a whole number from { $min } to { $max }.
+ai-sugg-options-h1-may-equal-title = H1 may equal the page title
 ai-sugg-options-rules = Validation rules
 ai-sugg-options-rule = ({ $n }) { $name }
 ai-sugg-options-rule-length = Character length
@@ -117,3 +119,8 @@ ai-sugg-options-rule-format = Placeholders, line breaks and quotation marks
 ai-sugg-options-rule-language = Language matches the page language
 ai-sugg-options-rule-style = Style and brand rules
 ai-sugg-options-rule-fixed = The pixel width check cannot be switched off.
+
+## Images for AI runs (AI-026)
+ai-external-images-title = Images for AI runs
+ai-external-images-label = Include external images
+ai-external-images-hint = Image questions only briefly reload images of your own website. With this option on, images on other hosts are also loaded and sent to the AI provider if the crawl checked them with status 200.

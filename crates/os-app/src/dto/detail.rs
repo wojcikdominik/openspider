@@ -390,6 +390,8 @@ pub enum DupKind {
     Exact,
     /// Nahezu-Duplikate.
     Near,
+    /// Semantisch ähnliche Seiten (INTEG-183).
+    Semantic,
 }
 
 /// Argumente von `detail.duplicates`.
@@ -433,7 +435,7 @@ pub struct DupPartner {
     pub url_id: i64,
     /// Adresse.
     pub address: String,
-    /// Ähnlichkeit in Prozent (nur Nahezu-Duplikate).
+    /// Ähnlichkeit in Prozent (Nahezu-Duplikate) bzw. Kosinus-Ähnlichkeit (semantisch).
     pub similarity: Option<f64>,
 }
 
@@ -451,8 +453,17 @@ pub struct DuplicatesResult {
     pub next_offset: Option<u64>,
     /// Partner.
     pub partners: Vec<DupPartner>,
-    /// Text des Inhaltsbereichs der Fokus-URL.
+    /// Text des Inhaltsbereichs der Fokus-URL; bei `semantic` der an das Modell gesendete Text.
     pub text: Option<String>,
+    /// `semantic`: Zahl aller Partner ab der Schwelle; mehr als `total`, wenn die Datei nur die ähnlichsten hält.
+    #[serde(default)]
+    pub similar_total: Option<u64>,
+    /// `semantic`: Zeichen, auf die der Text für das Modell gekürzt wurde; fehlt, wenn er vollständig ist.
+    #[serde(default)]
+    pub truncated_chars: Option<u64>,
+    /// `semantic`: Der Text gehört nicht mehr zum gespeicherten Vektor und wird deshalb nicht gezeigt.
+    #[serde(default)]
+    pub text_outdated: Option<bool>,
 }
 
 /// Argumente von `detail.lighthouse` (P2).

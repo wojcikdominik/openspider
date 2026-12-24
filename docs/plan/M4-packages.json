@@ -533,6 +533,45 @@
   "release": "1.1"
  },
  {
+  "id": "M4-R0a",
+  "kind": "package",
+  "model": "opus",
+  "wave": "8a",
+  "size": "M",
+  "runner": "local-mac+ci",
+  "title": "Bündelpaket Release 1.2: eine Migration der Crawl-Datei (DataForSEO, Social, Bild-title, KI-Spalten), Konfigurationsschlüssel und unsichtbare Registereinträge",
+  "spec_ids": [],
+  "extra_spec_ids": [
+   "AI-013",
+   "AI-020"
+  ],
+  "depends_on": [
+   "M4-R11"
+  ],
+  "start_condition": "S45-0 (docs/plan/serverbetrieb.md, Migration 0011) ist gemergt; sonst Nummer nach M4.md 4.7.1",
+  "owns": [
+   "crates/os-store/migrations/0012_bundle_1_2.sql (neu; Nummer nach Merge-Reihenfolge)",
+   "crates/os-store/src/schema.rs (nur Registrierung)",
+   "crates/os-store/src/share/** (nur Einstufung der neuen Tabellen, sobald vorhanden)",
+   "crates/os-store/tests/** (nur Schemaversion und neue Migrationstests)",
+   "crates/os-model/src/config/** (nur neue Schlüssel nach M4.md 4.7.1)",
+   "docs/spec/schemas/** (nur Neuerzeugung)",
+   "crates/os-analyze/src/tabs/mod.rs (nur Stubs und Ausblendung)",
+   "crates/os-analyze/src/defs.rs (nur neue IDs)",
+   "core/issues/catalog.d/{social,dataforseo,images,ai}.toml (nur neue Einträge)",
+   "core/issues/texts/{de,en}.d/{social,dataforseo,images,ai}.toml (nur neue Einträge)",
+   "crates/os-export/src/catalog/** (nur Stubs und Ausblendung)",
+   "crates/os-export/tests/catalog_stubs.rs (nur M5-Pakete als Besitzer)",
+   "crates/os-mcp/src/server.rs (nur Schema-Ausgabe, omitted)",
+   "docs/plan/M5-filters.toml (neu)",
+   "docs/plan/M4-filters.toml (nur neue Einträge)",
+   "docs/handbook/src/architecture/crawl-file.md (nur Schema 12)",
+   "tests/fixtures/migrations/schema-v12/** (neu)"
+  ],
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2, docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen Mocks testen, nie echte Anbieter (E6). Unabhängiger Testagent wie üblich (E12). Inhalt, SQL, Schlüssel, Registereinträge und Abnahmekriterien stehen vollständig in docs/plan/M4.md 4.7.1 und 4.7.2. Keine Wirkung: alle Bestandsexporte byte-gleich, alle neuen Einträge unsichtbar (K4-106). Einstufung für den Upload: docs/spec/12-evnxt.md CLOUD-011.",
+  "release": "1.2"
+ },
+ {
   "id": "M4-E01",
   "kind": "package",
   "model": "opus",
@@ -562,7 +601,8 @@
    "M4-K05",
    "M4-K06",
    "M4-K07",
-   "M4-F02"
+   "M4-F02",
+   "M4-R0a"
   ],
   "owns": [
    "crates/os-analyze/src/semantic/{similarity,relevance,rules,ann}.rs",
@@ -798,7 +838,8 @@
    "M4-K03",
    "M4-K04",
    "M4-K07",
-   "M4-F02"
+   "M4-F02",
+   "M4-R0a"
   ],
   "owns": [
    "crates/os-integrations/src/ai_accounts/** (neu)",
@@ -1744,6 +1785,53 @@
   "release": "1.2 (P1) bzw. nach 1.2 (P2-IDs), E-1 b"
  },
  {
+  "id": "M4-BILD",
+  "kind": "package",
+  "model": "opus",
+  "wave": "9b",
+  "size": "L",
+  "runner": "local-mac+ci",
+  "title": "Bilder für KI-Läufe laden (Regeln des Crawls, nichts auf der Platte), Bildfragen im Laufrahmen, Alt-Text-Frage AI-056",
+  "spec_ids": [
+   "AI-026"
+  ],
+  "extra_spec_ids": [
+   "AI-004",
+   "AI-010",
+   "AI-012",
+   "AI-020",
+   "AI-030",
+   "AI-032",
+   "AI-056"
+  ],
+  "depends_on": [
+   "M4-R0a",
+   "M4-D03",
+   "M4-D05",
+   "M4-N01"
+  ],
+  "owns": [
+   "crates/os-engine/src/ai_images.rs (neu)",
+   "crates/os-fetch/src/** (nur Schnittstelle für Hilfsabrufe mit den Regeln eines gespeicherten Crawls)",
+   "crates/os-ai/src/run/** (nur Einträge je Bild und Bildlader-Schnittstelle)",
+   "crates/os-ai/src/decisions/input/** (nur Aufbereitung von Bildern)",
+   "crates/os-ai/src/adapters/openai_responses/image.rs (nur Entfernen des Bildabrufs)",
+   "crates/os-ai/src/catalog/pricing.rs (nur image_tokens)",
+   "crates/os-ai/src/cost/** (nur Bild-Tokens und Bildzeile)",
+   "resources/ai/{pricing,provider-limits}.json (nur image_tokens, max_image_base64_bytes)",
+   "resources/ai/schemas/{pricing,provider-limits}.schema.json (nur diese Felder)",
+   "resources/ai/questions/library/alt-text-describes-image.json (neu)",
+   "crates/os-analyze/src/tabs/images.rs (nur KI-Spalten und -Filter zu AI-056)",
+   "apps/desktop/src/features/ai/{cost,consent}/** (nur Bildzeilen)",
+   "crates/{os-ai,os-engine,os-app}/tests/ai_images*.rs (neu)",
+   "tests/fixtures/ai/images/** (neu)",
+   "tests/fixtures/ai/mock-answers.d/bild.json",
+   "apps/desktop/e2e/ai-images/** (neu)"
+  ],
+  "prompt_notes": "Regeln: docs/plan/M4.md Abschnitt 2, docs/plan/M3.md Abschnitt 2 (D1–D14) und M2.md Abschnitt 2/2a; nur Dateien aus owns ändern, sonst abbrechen und melden (Datei, Diff-Auszug, Grund). Bericht docs/plan/M4-reports/<kurz-id>.md. Nur gegen Mocks testen, nie echte Anbieter (E6). Unabhängiger Testagent wie üblich (E12). Führend 08 AI-026 und die Nachträge vom 22.12.2026 der extra_spec_ids; Einordnung docs/plan/M4.md 4.7. Kein eigener Website-Client in os-ai. Hebt N01 E17 auf, entscheidet K4-55 (b). Bildabrufe immer über den geschützten Weg aus OUT-275. AI-056 bleibt in spec_ids von M4-D03 (release_split 1.2) und wird hier gebaut.",
+  "release": "1.2"
+ },
+ {
   "id": "M4-V02",
   "kind": "package",
   "model": "opus",
@@ -1758,7 +1846,8 @@
   ],
   "depends_on": [
    "M4-V01",
-   "M4-D03"
+   "M4-D03",
+   "M4-BILD"
   ],
   "owns": [
    "crates/os-ai/src/tasks/suggest/{alt,h1,recrawl}.rs",
@@ -1922,7 +2011,8 @@
    "M4-C01",
    "M4-V02",
    "M4-D04",
-   "M4-C02"
+   "M4-C02",
+   "M4-BILD"
   ],
   "owns": [
    "crates/*/tests/pending_m4_*.rs",

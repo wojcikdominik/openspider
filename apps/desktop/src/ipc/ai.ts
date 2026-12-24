@@ -64,6 +64,16 @@ export const ai = {
   suggestRecheck: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestRecheck", undefined, signal),
   /** `ai.suggestFocusImport` */
   suggestFocusImport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestFocusImport", args, signal),
+  /** `ai.suggestImage` */
+  suggestImage: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestImage", args, signal),
+  /** `ai.suggestImplementation` */
+  suggestImplementation: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestImplementation", args, signal),
+  /** `ai.semanticStatus` */
+  semanticStatus: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticStatus", undefined, signal),
+  /** `ai.semanticSelect` */
+  semanticSelect: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticSelect", args, signal),
+  /** `ai.semanticSearch` */
+  semanticSearch: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticSearch", args, signal),
   /** `ai.questionsSave` */
   questionsSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsSave", args, signal),
   /** `ai.questionsActivate` */
@@ -80,4 +90,8 @@ export const ai = {
   questionsExport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsExport", args, signal),
   /** `ai.questionsDiff` */
   questionsDiff: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsDiff", args, signal),
+  /** `ai.promptsCheck` */
+  promptsCheck: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.promptsCheck", args, signal),
+  /** `ai.promptsRun` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
+  promptsRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.promptsRun", args, signal),
 } as const;

@@ -24,6 +24,7 @@ pub use crate::adapters::anthropic::shared::{
     AdapterReply, ApiKey, OutputLimitReached, QuotaLatch, QuotaStop, ReportedCost,
 };
 pub use crate::adapters::anthropic::Selectability;
+use crate::adapters::echo::hide_input;
 use crate::cost::rates::{parse_decimal_scaled, usd_to_pico};
 use crate::cost::{PriceSource, Rates};
 use crate::limits::{AttemptFailure, Limiter};
@@ -782,7 +783,7 @@ impl OpenRouterAdapter {
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {
-            let body = parsed.unwrap_or(Value::Null);
+            let body = hide_input(parsed.unwrap_or(Value::Null), &body);
             if status == StatusCode::FORBIDDEN
                 && body.pointer("/error/type").and_then(Value::as_str) == Some("refusal")
             {
@@ -944,7 +945,7 @@ pub fn usage_from_json(usage: Option<&Value>) -> Usage {
 
 /// Erfolgsantwort von `POST /chat/completions` → [`AdapterReply`]. Form a: `message.refusal` (Text) oder
 /// `finish_reason = "content_filter"`; Grund = Refusal-Text, ohne Text `content_filter`; kein Parse-Versuch.
-fn parse_completion(
+pub(crate) fn parse_completion(
     body: &Value,
     headers: &HeaderMap,
     http_status: u16,
@@ -1001,6 +1002,10 @@ fn parse_completion(
 impl AiProvider for OpenRouterAdapter {
     fn provider_id(&self) -> &str {
         PROVIDER_ID
+    }
+
+    fn redact(&self, text: &str) -> String {
+        crate::keys::redact_key(text, self.config.api_key.expose())
     }
 
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {

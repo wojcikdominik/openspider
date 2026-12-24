@@ -23,6 +23,8 @@ pub enum VizKind {
     AnchorWords,
     /// Body-Text-Wortwolke (UI-100).
     BodyWords,
+    /// Content-Cluster-Diagramm (UI-101, INTEG-186).
+    ContentCluster,
 }
 
 /// Argument von `viz.open`.

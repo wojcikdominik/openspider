@@ -31,6 +31,7 @@ use tokio::sync::watch;
 
 use crate::adapters::anthropic::shared::{elapsed_ms, http_failure, opt_u64, raw_from_text};
 pub use crate::adapters::anthropic::shared::{image_input, AdapterReply};
+use crate::adapters::echo::hide_input;
 use crate::cost::{PriceSource, Rates};
 use crate::embeddings::{EmbedFuture, EmbeddingBatchReply, EmbeddingProvider};
 use crate::limits::{
@@ -621,7 +622,7 @@ impl OllamaAdapter {
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {
-            let body = parsed.unwrap_or(Value::Null);
+            let body = hide_input(parsed.unwrap_or(Value::Null), &body);
             // INTEG-005 (Entscheidung 02.12.2026, Abnahme K08-Retry B-1): `Retry-After` gilt auch für den lokalen Server;
             // ein HTTP-Datum rechnet der Limiter gegen seine Uhr um.
             let (after, at) = headers
@@ -835,12 +836,13 @@ impl OllamaAdapter {
         texts: &[String],
         dimensions: Option<u32>,
     ) -> Result<EmbeddingBatchReply, AttemptFailure> {
+        let sent = self.embed_body(model, texts, dimensions);
         let started = Instant::now();
         let response = self
             .client
             .post(self.config.url("/api/embed"))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(self.embed_body(model, texts, dimensions).to_string())
+            .body(sent.to_string())
             .send()
             .await
             .map_err(|e| self.transport_failure(&e))?;
@@ -852,6 +854,7 @@ impl OllamaAdapter {
             .map_err(|e| self.transport_failure(&e))?;
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
+            let body = hide_input(body, &sent);
             return Err(http_failure(
                 status.as_u16(),
                 self.hide_credentials(&error_message(&body, status)),

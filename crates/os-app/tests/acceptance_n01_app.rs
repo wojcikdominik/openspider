@@ -1,5 +1,5 @@
 //! Unabhängige Abnahme M4-N01 (os-app): Entscheidungslauf über `ai.decisionsRun` mit den Nachträgen vom 27. und
-//! 28.11.2026 – Fragen mit Segment-Bereich (AI-020, N01 E19 mit K4-56, Ergänzungen (a)–(d) zu Teil 3), Bildfragen in 1.1
+//! 28.11.2026 – Fragen mit Segment-Bereich (AI-020, N01 E19 mit K4-56, Ergänzungen (a)–(d) zu Teil 3), Bildfragen
 //! (AI-030, N01 E17, Auslegung (b)), kalibrierter Voranschlag (AI-012), Bereichsprüfung der Vorschlagsoptionen (AI-070,
 //! K4-35) und die Datenflussübersicht des zuletzt fokussierten Hauptfensters (AI-018, Nachtrag 26.11.2026).
 //!
@@ -25,9 +25,6 @@ const SEGMENT_HINT_DE: &str =
     "Fragen mit Segment-Bereich laufen erst nach dem Crawl (KI-Analyse starten).";
 const SEGMENT_HINT_EN: &str =
     "Questions limited to a segment run after the crawl (Start AI analysis).";
-/// Hinweis zu Bildfragen in 1.1 (08 AI-030, Nachtrag 28.11.2026, Auslegung (a)/(b)).
-const IMAGE_HINT_DE: &str = "Bildfragen werden in dieser Version nicht unterstützt";
-const IMAGE_HINT_EN: &str = "Image questions are not supported in this version";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Hilfen
@@ -586,7 +583,7 @@ async fn e19_a_run_in_the_crawl_pause_counts_as_a_run_after_the_crawl() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// AI-030, Nachtrag 28.11.2026 (N01 E17) – Bildfragen in 1.1
+// AI-030, Nachtrag 22.12.2026 (hebt N01 E17 auf) – Bildfragen ab 1.2
 
 fn image_question(id: &str) -> Value {
     json!({
@@ -612,8 +609,11 @@ fn has_image_part(v: &Value) -> bool {
 }
 
 // spec: AI-030 [M4]
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Während des Crawls hat die Bildfrage weiter keine Einträge (AI-026); im KI-Lauf danach läuft sie, je Request ein Bild.
+// Ohne bildfähiges Modell hat jeder Eintrag den Grund als Status, ohne Request.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn e17_b_image_question_in_the_profile_is_active_in_no_run() {
+async fn image_question_in_the_profile_runs_after_the_crawl() {
     let _s = serial().await;
     let mock = Mock::start().await;
     let site = ai_site().await;
@@ -653,44 +653,66 @@ async fn e17_b_image_question_in_the_profile_is_active_in_no_run() {
         .count();
     assert_eq!(image_requests, 0, "Mock-Log ohne Bild-Request");
 
-    // Der Start eines Laufs meldet die Bildfrage als nicht unterstützt.
-    let result = run_ai(&h.app, true).await.expect("Lauf");
-    let notice = notices(&result)
-        .into_iter()
-        .find(|n| n["question"] == image)
-        .unwrap_or_else(|| panic!("Lauf meldet die Bildfrage: {result}"));
-    assert!(
-        notice["de"]
-            .as_str()
-            .is_some_and(|t| t.contains(IMAGE_HINT_DE))
-            && notice["en"]
-                .as_str()
-                .is_some_and(|t| t.contains(IMAGE_HINT_EN)),
-        "Meldung enthält den Hinweis (de/en): {notice}"
-    );
-    assert!(entries(&path, image).is_empty());
+    // Der Datenfluss mit Bildern verlangt eine eigene Einwilligung (AI-018).
+    let view = call(&h.app, "ai.consentStatus", Value::Null).await;
+    let keys: Vec<Value> = view["requests"]
+        .as_array()
+        .expect("offene Anfragen")
+        .iter()
+        .map(|r| r["row"]["key"].clone())
+        .collect();
+    assert_eq!(keys[0]["task"], "decision-vision", "{view}");
+    call(&h.app, "ai.consentGrant", json!({ "grant": keys })).await;
 
-    // Nur die Bildfrage aktiv: der Start meldet sie mit demselben Hinweis; keine Einträge, kein Request.
+    // Lauf nach dem Crawl: sechs Bilder der Startseite, vier davon sendefähig; Zählpixel und SVG mit eigenem Grund.
+    let result = run_ai(&h.app, true).await.expect("Lauf");
+    assert_eq!(result["end"], "Completed", "{result}");
+    let e = entries(&path, image);
+    let with = |status: &str| e.values().filter(|s| *s == status).count();
+    assert_eq!(e.len(), 6, "{e:?}");
+    assert_eq!(with("Success"), 4, "{e:?}");
+    assert_eq!(with("Skipped (image too small)"), 1, "{e:?}");
+    assert_eq!(with("Skipped (unsupported format)"), 1, "{e:?}");
+    assert!(
+        e.keys().all(|a| a.contains("/images/")),
+        "an der Bild-URL: {e:?}"
+    );
+    let image_bodies: Vec<Value> = mock.log().iter().map(body).filter(has_image_part).collect();
+    assert_eq!(image_bodies.len(), 4);
+    assert_eq!(
+        count_status(&path, page, "Success"),
+        22,
+        "Seitenfrage unverändert"
+    );
+
+    // Ohne bildfähiges Modell: Status mit Grund, kein Request.
+    let blind = "n01-blind";
     let mut only = config_get(&h.app, "main").await;
-    only.ai.active_questions = vec![image.into()];
+    only.ai.questions.push(image_question(blind));
+    only.ai.active_questions = vec![blind.into()];
+    only.ai
+        .tasks
+        .entry("decision-vision".into())
+        .or_default()
+        .model = Some(os_model::config::ModelChoice {
+        provider: "openai".into(),
+        model: "text-embedding-3-small".into(),
+        endpoint: "embeddings".into(),
+    });
     config_set(&h.app, "main", &only)
         .await
         .expect("Profil nur mit Bildfrage");
     let requests = mock.provider_requests();
-    let started = run_ai(&h.app, true).await;
-    let text = match &started {
-        Ok(v) => v.to_string(),
-        Err(e) => format!("{e:?}"),
-    };
-    assert!(
-        text.contains(IMAGE_HINT_DE) || text.contains(IMAGE_HINT_EN),
-        "Start meldet die Bildfrage mit dem Hinweis: {text}"
+    run_ai(&h.app, true).await.expect("Lauf ohne Modell");
+    let e = entries(&path, blind);
+    assert_eq!(
+        e.values()
+            .filter(|s| *s == "Skipped (no capable model)")
+            .count(),
+        5,
+        "{e:?}"
     );
     assert_eq!(mock.provider_requests(), requests, "kein Request");
-    assert!(entries(&path, image).is_empty());
-    // Text der Meldung = Hinweis aus 08 AI-030 (Nachtrag 28.11.2026), Frage und Text getrennt (AI-020 Punkt (d)).
-    assert_eq!(notice["de"], IMAGE_HINT_DE, "Text der Meldung (de)");
-    assert_eq!(notice["en"], IMAGE_HINT_EN, "Text der Meldung (en)");
 }
 
 // ---------------------------------------------------------------------------------------------------------------

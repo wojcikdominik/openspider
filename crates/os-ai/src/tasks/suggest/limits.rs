@@ -20,9 +20,18 @@ pub struct ElementLimits {
 impl ElementLimits {
     /// Aktuelle Grenzwerte aus der Crawl-Konfiguration (Preferences).
     pub fn from_config(element: Element, cfg: &CrawlConfig) -> Self {
+        // H1 (AI-074) und Alt-Text (AI-073): nur eine Höchstlänge (ONPAGE-123, ONPAGE-177), keine Pixelregel.
+        let only_max = |max_chars: u32| Self {
+            min_chars: 0,
+            max_chars,
+            min_px: 0,
+            max_px: u32::MAX,
+        };
         let t = match element {
             Element::Title => &cfg.title,
             Element::MetaDescription => &cfg.meta_description,
+            Element::H1 => return only_max(cfg.h1.max_chars),
+            Element::Alt => return only_max(cfg.image.alt_max_chars),
         };
         Self {
             min_chars: t.min_chars,

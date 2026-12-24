@@ -26,6 +26,41 @@ export function normalizeColumns(meta: ColumnMeta[], saved: ColumnState[] = [], 
 export function exportColumns(columns: ColumnState[]): string[] {
   return columns.filter(c => c.visible && c.key !== "Row").map(c => c.key);
 }
+/** AI-070/AI-073: element filters and the first and last column of their element (the core lists each element as one block). */
+const ELEMENT_COLUMNS: Record<string, Record<string, [string, string]>> = {
+  "AI Suggestions": {
+    Titles: ["Title 1", "Accepted Title"],
+    "Meta Descriptions": ["Meta Description 1", "Accepted Meta Description"],
+    H1: ["H1-1", "Accepted H1"],
+    "Alt Text": ["Alt Text", "Accepted Alt Text"],
+  },
+  Images: { "AI Alt Text Suggestions": ["Alt Text", "Accepted Alt Text"] },
+};
+/** INTEG-174: the tab „AI“ lists the results of own prompts between its base columns and the segment. */
+function resultColumns(meta: ColumnMeta[]): [number, number] {
+  const from = meta.findIndex(c => c.key === "Indexability Status") + 1;
+  const segment = meta.findIndex((c, i) => i >= from && c.key === "Segment");
+  return from === 0 ? [-1, -1] : [from, (segment < 0 ? meta.length : segment) - 1];
+}
+/** Columns as the table shows them: with an element filter its columns follow `Address`, in the tab „AI“ always the results. An order the user chose stays. */
+export function columnsForFilter(tab: string, filter: string, meta: ColumnMeta[], columns: ColumnState[]): ColumnState[] {
+  const block = ELEMENT_COLUMNS[tab]?.[filter];
+  if (!block && tab !== "AI") return columns;
+  const index = new Map(meta.map((c, i) => [c.key, i]));
+  const [from, to] = block ? block.map(key => index.get(key) ?? -1) : resultColumns(meta);
+  if (from < 0 || to < from) return columns;
+  const shown = columns.filter(c => c.visible && c.key !== "Row" && c.key !== "Address").map(c => index.get(c.key) ?? -1);
+  if (shown.some((at, i) => i > 0 && at < shown[i - 1])) return columns;
+  const fixed = (c: ColumnState) => c.key === "Row" || c.key === "Address";
+  const own = (c: ColumnState) => { const at = index.get(c.key) ?? -1; return !fixed(c) && at >= from && at <= to; };
+  return [...columns.filter(fixed), ...columns.filter(own), ...columns.filter(c => !fixed(c) && !own(c))];
+}
+/** A change made in the shown order: only a moved column makes that order the user's; a new width keeps the stored one. */
+export function storedColumns(stored: ColumnState[], shown: ColumnState[], next: ColumnState[]): ColumnState[] {
+  if (next.length !== shown.length || next.some((c, i) => c.key !== shown[i].key)) return next;
+  const byKey = new Map(next.map(c => [c.key, c]));
+  return stored.map(c => byKey.get(c.key) ?? c);
+}
 /** Named column template (UI-009): ordered visible column keys; survives „reset all tables“ (UI-021). */
 export interface ColumnTemplate { name: string; columns: string[] }
 /** Apply a template to a tab's columns: unknown keys are ignored and reported as `missing`. */

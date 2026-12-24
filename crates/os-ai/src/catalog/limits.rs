@@ -52,7 +52,23 @@ pub struct ProviderLimitsFile {
     pub note: Option<String>,
     pub decisions_question_overhead_tokens: SourcedValue,
     pub schema_overhead_tokens: SchemaOverhead,
+    /// Größte Base64-Länge eines Bildes je Anbieter (AI-026); ohne Eintrag 20 MiB.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub max_image_base64_bytes: Vec<ImageLimit>,
 }
+
+/// Bildgrenze eines Anbieters mit Quelle und Prüfdatum (AI-026).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageLimit {
+    pub provider: String,
+    pub bytes: u64,
+    pub source_url: String,
+    pub verified_at: String,
+}
+
+/// Bildgrenze (Base64) ohne eigenen Eintrag: 20 MiB (AI-026).
+pub const DEFAULT_MAX_IMAGE_BASE64_BYTES: u64 = 20 * 1024 * 1024;
 
 impl ProviderLimitsFile {
     pub fn from_json_str(text: &str) -> Result<Self, CatalogError> {
@@ -69,7 +85,10 @@ impl ProviderLimitsFile {
         for date in [
             &file.decisions_question_overhead_tokens.verified_at,
             &file.schema_overhead_tokens.verified_at,
-        ] {
+        ]
+        .into_iter()
+        .chain(file.max_image_base64_bytes.iter().map(|l| &l.verified_at))
+        {
             if CivilDate::parse(date).is_none() {
                 return Err(CatalogError::Invalid(format!(
                     "verified_at {date:?} ist kein Datum"
@@ -86,6 +105,14 @@ impl ProviderLimitsFile {
     /// Grundanteil G je Decisions-Frage (Standard 100).
     pub fn decisions_question_overhead(&self) -> u64 {
         self.decisions_question_overhead_tokens.value
+    }
+
+    /// Größte Base64-Länge eines Bildes für `provider` (AI-026).
+    pub fn max_image_base64(&self, provider: &str) -> u64 {
+        self.max_image_base64_bytes
+            .iter()
+            .find(|l| l.provider == provider)
+            .map_or(DEFAULT_MAX_IMAGE_BASE64_BYTES, |l| l.bytes)
     }
 
     /// Schema-Zuschlag für eine Schema-Aufgabe auf (Anbieter, Endpunkt, Modell).

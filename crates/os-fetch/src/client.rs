@@ -213,6 +213,8 @@ pub struct HttpFetcher {
     limiter: Option<RateLimiter>,
     /// Gemeinsamer Speicher für `CookieMode::Persistent`, wenn die Anfrage keinen mitbringt.
     global_jar: Arc<CookieJar>,
+    /// Kündigt `Content-Length` mehr als die Body-Grenze an, wird kein Body gelesen ([`Self::refusing_declared_oversize`]).
+    refuse_declared_oversize: bool,
 }
 
 // Deliberately has no Debug implementation: it owns authenticated connections.
@@ -331,7 +333,15 @@ impl HttpFetcher {
             auth_ids: Arc::new(os_model::RandomIds),
             limiter,
             global_jar: Arc::new(CookieJar::new()),
+            refuse_declared_oversize: false,
         })
+    }
+
+    /// Hilfsabrufe (AI-026): Meldet `Content-Length` mehr als die Body-Grenze der Anfrage, endet der Abruf ohne ein
+    /// gelesenes Byte des Körpers (`truncated`, leerer `body`). Der Crawl selbst liest weiter bis zur Grenze.
+    pub fn refusing_declared_oversize(mut self) -> Self {
+        self.refuse_declared_oversize = true;
+        self
     }
 
     /// Abrufer mit einem auf `addresses` festgelegten Client (AGENT-020, OUT-275), ohne eigenes Rate-Limit.
@@ -379,6 +389,7 @@ impl HttpFetcher {
             hsts: self.hsts.clone(),
             limiter: None,
             global_jar: self.global_jar.clone(),
+            refuse_declared_oversize: self.refuse_declared_oversize,
         })
     }
 
@@ -915,9 +926,28 @@ impl HttpFetcher {
         } else {
             max_body
         };
-        let (decoded, wire_body_bytes) = decode::stream(&mut response, &encodings, max_body)
-            .await
-            .map_err(|e| classify(&e))?;
+        // CRAWL-156: Bei einer externen Prüfung mit kleiner Body-Grenze endet der Empfang an der Grenze, gleich welche
+        // Länge der Server ankündigt.
+        let read_small_whole = purpose != FetchPurpose::External || max_body >= decode::SMALL_BODY;
+        let declared_oversize = self.refuse_declared_oversize
+            && raw_headers
+                .iter()
+                .filter(|(n, _)| n == "content-length")
+                .filter_map(|(_, v)| v.trim().parse::<u64>().ok())
+                .any(|n| n > max_body);
+        let (decoded, wire_body_bytes) = if declared_oversize {
+            (
+                decode::Decoded {
+                    truncated: true,
+                    ..decode::Decoded::default()
+                },
+                0,
+            )
+        } else {
+            decode::stream(&mut response, &encodings, max_body, read_small_whole)
+                .await
+                .map_err(|e| classify(&e))?
+        };
         let raw_body = decoded.body;
         let truncated = decoded.truncated;
         let decode_error = decoded.error;

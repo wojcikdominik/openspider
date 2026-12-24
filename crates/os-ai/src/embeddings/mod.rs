@@ -1,9 +1,9 @@
 //! Embedding-Anbieter (AI-008): gemeinsame Schnittstelle für OpenAI (`/v1/embeddings`), OpenRouter
-//! (`/api/v1/embeddings`, nur Modelle mit Embeddings-Fähigkeit) und Ollama (`/api/embed`); Gemini folgt mit AI-007
-//! (P2, nach 1.2). Anthropic bietet keine Embeddings an und erscheint nie in der Embedding-Modellwahl.
+//! (`/api/v1/embeddings`, nur Modelle mit Embeddings-Fähigkeit), Ollama (`/api/embed`) und Gemini
+//! (`:batchEmbedContents`, AI-007). Anthropic bietet keine Embeddings an und erscheint nie in der Embedding-Modellwahl.
 //!
 //! * [`EmbeddingProvider`] – ein Versuch eines Anbieters für ein Bündel Texte ([`openai::OpenAiEmbeddings`],
-//!   [`openai::OpenRouterEmbeddings`], [`crate::adapters::ollama::OllamaAdapter`]).
+//!   [`openai::OpenRouterEmbeddings`], [`gemini::GeminiEmbeddings`], [`crate::adapters::ollama::OllamaAdapter`]).
 //! * [`embed_texts`] – Ausführung für viele Texte: Cache-Abfrage (gleicher Inhalts-Hash, gleiches Modell, gleiche
 //!   Dimensionen → kein Request), Bündelung (Standard 64 Texte je Request, höchstens Anbieterlimit), Wiederholungen und
 //!   Drosselung über [`Limiter::run`], L2-Normalisierung, Einzelversuch nach einem Fehler des ganzen Bündels.
@@ -12,8 +12,11 @@
 //! * Je HTTP-Eintrag eine [`EmbeddingRequestLog`] mit [`EmbeddingRequestLog::outcome`] für das Kostenprotokoll
 //!   (AI-014, [`crate::cost::log::request_record`]).
 //!
-//! Vektoren werden als `f32` geliefert (INTEG-180), Speicherung und Anzeige je (URL, Embedding-Satz) gehören M4-E01.
+//! Vektoren werden als `f32` geliefert (INTEG-180). Der Lauf über die Seiten einer Crawl-Datei mit Budget, Einwilligung,
+//! Protokoll und Speicherung steht in [`run`].
+pub mod gemini;
 pub mod openai;
+pub mod run;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -37,18 +40,19 @@ pub const TASK: &str = "embedding";
 pub const ENDPOINT: &str = "embeddings";
 /// Standard-Bündelgröße (AI-008).
 pub const DEFAULT_BATCH_SIZE: usize = 64;
-/// Anbieter, die in der Embedding-Modellwahl erscheinen (1.1: ohne Gemini, AI-007 ist P2).
-pub const EMBEDDING_PROVIDERS: [&str; 3] = ["openai", "openrouter", "ollama"];
+/// Anbieter, die in der Embedding-Modellwahl erscheinen.
+pub const EMBEDDING_PROVIDERS: [&str; 4] = ["openai", "openrouter", "ollama", "gemini"];
 /// Toleranz der Einheitslänge (AI-008: L2-Norm 1 ± 1e-6).
 pub const NORM_TOLERANCE: f64 = 1e-6;
 
-/// Ob ein Anbieter Embeddings liefern kann. Anthropic nie (AI-008); Gemini erst mit AI-007.
+/// Ob ein Anbieter Embeddings liefern kann: die festen aus [`EMBEDDING_PROVIDERS`] und eigene Endpunkte (INTEG-161).
+/// Anthropic nie (AI-008).
 pub fn provider_offers_embeddings(provider: &str) -> bool {
-    EMBEDDING_PROVIDERS.contains(&provider)
+    EMBEDDING_PROVIDERS.contains(&provider) || crate::custom::is_custom(provider)
 }
 
-/// Modelle für die Embedding-Modellwahl (AI-011, Aufgabe `embedding`): Anbieter aus [`EMBEDDING_PROVIDERS`] und
-/// Fähigkeit `embeddings` laut Quelle des Modells (AI-001). Anthropic-Modelle fallen immer heraus, auch wenn eine Quelle
+/// Modelle für die Embedding-Modellwahl (AI-011, Aufgabe `embedding`): Anbieter nach
+/// [`provider_offers_embeddings`] und Fähigkeit `embeddings` laut Quelle des Modells (AI-001). Anthropic-Modelle fallen immer heraus, auch wenn eine Quelle
 /// sie fälschlich als embedding-fähig meldet.
 pub fn embedding_models(models: &[Model]) -> Vec<Model> {
     models
@@ -137,7 +141,7 @@ pub type EmbedFuture<'a> =
 
 /// Ein Embedding-Anbieter (ein HTTP-Request je Aufruf, ohne Wiederholung).
 pub trait EmbeddingProvider: Send + Sync {
-    /// Anbieterkennung (`openai`, `openrouter`, `ollama`).
+    /// Anbieterkennung (`openai`, `openrouter`, `ollama`, `gemini`).
     fn provider_id(&self) -> &str;
     /// Endpunkt-URL (Teil des Cache-Schlüssels, AI-015: globaler bzw. EU-Endpunkt).
     fn endpoint_url(&self) -> String;
@@ -197,6 +201,10 @@ pub trait EmbeddingProvider: Send + Sync {
     /// Feste Preissätze, falls der Anbieter sie selbst kennt (Ollama: 0); sonst `None` (Katalog bzw. API, M4-K04).
     fn rates(&self) -> Option<Rates> {
         None
+    }
+    /// Ob nach einem Fehler des ganzen Bündels die Texte einzeln versucht werden (Standard: [`retry_individually`]).
+    fn retry_individually(&self, error: &FinalError) -> bool {
+        retry_individually(error)
     }
 }
 
@@ -429,6 +437,8 @@ pub struct EmbeddingRequestLog {
     /// Gesendete Requests (1 + Wiederholungen).
     pub attempts: u32,
     pub duration_ms: u64,
+    /// Geschätzte Eingabe-Tokens (AI-012); Kostengrundlage, wenn der Anbieter keine `usage` liefert (AI-014).
+    pub estimated_input_tokens: u64,
     /// Antwortdaten bzw. endgültiger Fehler.
     pub result: Result<EmbeddingReplyMeta, FinalError>,
 }
@@ -448,13 +458,14 @@ impl EmbeddingRequestLog {
         match &self.result {
             Ok(meta) => {
                 let mut outcome = RequestOutcome::success(meta.usage.clone(), 0, self.duration_ms);
+                outcome.usage = UsageReport::of_reply(&meta.usage, self.estimated_input_tokens, 0);
                 outcome.http_status = Some(meta.http_status);
                 outcome.provider_request_id = meta.provider_request_id.clone();
                 outcome.retries = self.attempts.saturating_sub(1);
                 outcome
             }
             Err(error) => RequestOutcome {
-                status: error.status.clone(),
+                status: error.log_status(),
                 usage: UsageReport::NoResponse,
                 images: 0,
                 batch: false,
@@ -518,14 +529,48 @@ fn invalid_output(message: String, http_status: Option<u16>) -> FinalError {
     }
 }
 
-/// Embeddings für `texts`. Je Text: leerer Text → `Skipped (empty input)` ohne Request (INTEG-180); Cache-Treffer →
-/// `Success (cached)` ohne Request; sonst gebündelt gesendet. Ein Fehler des ganzen Bündels führt (nach
-/// [`retry_individually`]) zu Einzelversuchen; nur die tatsächlich fehlerhaften Texte erhalten einen Fehlerstatus.
-/// Erfolgreiche Vektoren werden L2-normalisiert und in `cache` abgelegt. `Err` nur bei Fehlern des Caches.
+/// Freigabe je HTTP-Eintrag, unmittelbar vor dem Senden (Budget, AI-013). Ohne Freigabe geht nichts hinaus.
+pub trait RequestGate {
+    /// Reserviert für einen Request mit dieser Schätzung; `Err` = Status der betroffenen Texte (`Budget exceeded`).
+    fn reserve(&self, estimated_input_tokens: u64) -> Result<(), AiStatus>;
+    /// Der zuletzt freigegebene Request wurde gesendet und steht als letzter in [`EmbeddingRun::requests`].
+    fn sent(&self);
+    /// Der zuletzt freigegebene Request wurde nicht gesendet.
+    fn unsent(&self);
+}
+
+/// Freigabe ohne Budget (Prüfungen, Aufrufer mit eigener Abrechnung).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OpenGate;
+
+impl RequestGate for OpenGate {
+    fn reserve(&self, _: u64) -> Result<(), AiStatus> {
+        Ok(())
+    }
+    fn sent(&self) {}
+    fn unsent(&self) {}
+}
+
+/// Wie [`embed_texts_gated`] ohne Budget.
 pub async fn embed_texts(
     provider: &dyn EmbeddingProvider,
     limiter: &Limiter,
     cache: &dyn EmbeddingCache,
+    settings: &EmbeddingSettings,
+    texts: &[String],
+) -> Result<EmbeddingRun, StoreError> {
+    embed_texts_gated(provider, limiter, cache, &OpenGate, settings, texts).await
+}
+
+/// Embeddings für `texts`. Je Text: leerer Text → `Skipped (empty input)` ohne Request (INTEG-180); Cache-Treffer →
+/// `Success (cached)` ohne Request; sonst gebündelt gesendet. Ein Fehler des ganzen Bündels führt (nach
+/// [`retry_individually`]) zu Einzelversuchen; nur die tatsächlich fehlerhaften Texte erhalten einen Fehlerstatus.
+/// Erfolgreiche Vektoren werden L2-normalisiert und in `cache` abgelegt. `Err` nur bei Fehlern des Caches.
+pub async fn embed_texts_gated(
+    provider: &dyn EmbeddingProvider,
+    limiter: &Limiter,
+    cache: &dyn EmbeddingCache,
+    gate: &dyn RequestGate,
     settings: &EmbeddingSettings,
     texts: &[String],
 ) -> Result<EmbeddingRun, StoreError> {
@@ -554,15 +599,20 @@ pub async fn embed_texts(
         provider,
         limiter,
         cache,
+        gate,
         settings,
         texts,
         keys: &keys,
         results: &mut results,
         requests: Vec::new(),
     };
-    let batch_size = settings.effective_batch_size(provider);
-    for batch in pending.chunks(batch_size) {
+    // Je Bündel neu: Ein eigener Endpunkt, der Bündel ablehnt, erhält die übrigen Texte sofort einzeln (AI-008).
+    let mut rest = pending.as_slice();
+    while !rest.is_empty() {
+        let size = settings.effective_batch_size(provider).min(rest.len());
+        let (batch, tail) = rest.split_at(size);
         run.batch(batch).await?;
+        rest = tail;
     }
     let requests = run.requests;
     Ok(EmbeddingRun {
@@ -590,6 +640,7 @@ struct Runner<'a> {
     provider: &'a dyn EmbeddingProvider,
     limiter: &'a Limiter,
     cache: &'a dyn EmbeddingCache,
+    gate: &'a dyn RequestGate,
     settings: &'a EmbeddingSettings,
     texts: &'a [String],
     keys: &'a [Option<EmbeddingKey>],
@@ -602,7 +653,7 @@ impl Runner<'_> {
         let Some((error, request)) = self.send(batch, false).await? else {
             return Ok(());
         };
-        if batch.len() > 1 && retry_individually(&error) {
+        if batch.len() > 1 && self.provider.retry_individually(&error) {
             for index in batch {
                 if let Some((error, request)) = self.send(std::slice::from_ref(index), true).await?
                 {
@@ -635,11 +686,26 @@ impl Runner<'_> {
             .iter()
             .map(|t| crate::cost::tokens::char_count(t))
             .sum();
+        let estimated_input_tokens = crate::cost::tokens::text_tokens(chars);
         let spec = RequestSpec::new(
             self.provider.provider_id(),
             self.settings.model.clone(),
-            crate::cost::tokens::text_tokens(chars),
+            estimated_input_tokens,
         );
+        if let Err(status) = self.gate.reserve(estimated_input_tokens) {
+            return Ok(Some((
+                FinalError {
+                    // Nicht einzeln wiederholen ([`retry_individually`]): Das Budget reicht für kleinere Bündel genauso wenig.
+                    error: ProviderError::QuotaExceeded,
+                    message: status.to_string(),
+                    status,
+                    http_status: None,
+                    error_code: None,
+                    provider_request_id: None,
+                },
+                None,
+            )));
+        }
         let provider = self.provider;
         let model = self.settings.model.as_str();
         let dimensions = self.settings.dimensions;
@@ -666,6 +732,7 @@ impl Runner<'_> {
                 let sent = attempts > 0 && self.provider.was_sent(&error);
                 let error = self.provider.finalize(error);
                 if !sent {
+                    self.gate.unsent();
                     return Ok(Some((error, None)));
                 }
                 self.requests.push(EmbeddingRequestLog {
@@ -673,8 +740,10 @@ impl Runner<'_> {
                     single_retry,
                     attempts,
                     duration_ms,
+                    estimated_input_tokens,
                     result: Err(error.clone()),
                 });
+                self.gate.sent();
                 return Ok(Some((error, Some(self.requests.len() - 1))));
             }
         };
@@ -684,12 +753,14 @@ impl Runner<'_> {
             single_retry,
             attempts,
             duration_ms,
+            estimated_input_tokens,
             result: Ok(EmbeddingReplyMeta {
                 usage: reply.usage.clone(),
                 provider_request_id: reply.provider_request_id.clone(),
                 http_status: reply.http_status,
             }),
         });
+        self.gate.sent();
         if reply.vectors.len() != batch.len() {
             return Ok(Some((
                 invalid_output(

@@ -27,27 +27,13 @@ pub const CUSTOM_SUFFIX: &str = "-custom";
 /// Suffix einer beim Import „als Kopie“ gespeicherten Frage (Auslegung, Bericht d01).
 pub const COPY_SUFFIX: &str = "-copy";
 
-/// Hinweis für Bildfragen in 1.1 (08 AI-030, Nachtrag 28.11.2026, N01 E17), deutsch.
+/// Hinweis für Bildfragen in 1.1 (08 AI-030, Nachtrag 28.11.2026, N01 E17), deutsch. Seit 1.2 (Nachtrag 22.12.2026)
+/// weist die Bibliothek Bildfragen nicht mehr ab; der Text bleibt für Aufrufer, die keine Bilder laden können.
 pub const IMAGE_UNSUPPORTED_DE: &str = "Bildfragen werden in dieser Version nicht unterstützt";
 /// Hinweis für Bildfragen in 1.1 (08 AI-030, Nachtrag 28.11.2026, N01 E17), englisch; Text des [`FieldError`].
 pub const IMAGE_UNSUPPORTED_EN: &str = "Image questions are not supported in this version";
 /// Feld des Fehlers (JSON-Pointer wie in [`FieldError`]).
 pub const IMAGE_UNSUPPORTED_FIELD: &str = "/subject";
-
-/// Einzige Stelle der Abweisung von Bildfragen in der Benutzerbibliothek (Speichern und Import, 08 AI-030, Nachtrag
-/// 28.11.2026, N01 E17). 1.2 (AI-056) entfernt diese Prüfung; Format und Prüfregeln der Bildfragen bleiben gebaut.
-fn reject_image_question(question: &QuestionDef, source: &str) -> Result<(), LibraryError> {
-    if question.subject == format::Subject::Image {
-        return Err(LibraryError::Invalid {
-            source: source.to_string(),
-            errors: vec![FieldError::new(
-                IMAGE_UNSUPPORTED_FIELD,
-                IMAGE_UNSUPPORTED_EN,
-            )],
-        });
-    }
-    Ok(())
-}
 
 /// Herkunft einer Frage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,7 +116,13 @@ pub fn load_dir(dir: &Path) -> Result<Vec<QuestionDef>, LibraryError> {
 /// Mitgelieferte Systemfragen (AI-031; Inhalte M4-D03), eingebettet wie die übrigen Ressourcen (z. B.
 /// `catalog::pricing::BUNDLED_PRICING`): Dateiname unter `resources/ai/questions/library/` und Inhalt, sortiert nach
 /// Dateiname wie [`load_dir`] (08 AI-031, Nachtrag 29.11.2026, K4-63).
-pub const BUNDLED: [(&str, &str); 5] = [
+pub const BUNDLED: [(&str, &str); 6] = [
+    (
+        "alt-text-describes-image.question.json",
+        include_str!(
+            "../../../../../resources/ai/questions/library/alt-text-describes-image.question.json"
+        ),
+    ),
     (
         "meta-description-matches-content.question.json",
         include_str!(
@@ -220,7 +212,6 @@ impl Library {
             source: question.id.clone(),
             errors,
         })?;
-        reject_image_question(&question, &question.id)?;
         if let Some(old) = self.user.get(&question.id) {
             question.version = next_version(old, &question);
         }
@@ -267,7 +258,6 @@ impl Library {
             source: "import".into(),
             errors,
         })?;
-        reject_image_question(&question, "import")?;
         match self.get(&question.id) {
             None => {
                 self.save_user(question.clone())?;

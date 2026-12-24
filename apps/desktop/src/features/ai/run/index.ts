@@ -38,6 +38,10 @@ export function runMessage(error: CmdError, t: TFn = getT()): string {
       return t("ai-run-crawl-running");
     case "err-ai-run-no-questions":
       return t("ai-run-no-questions");
+    case "err-ai-prompts-none":
+      return t("ai-prompts-err-none");
+    case "err-ai-prompts-limit":
+      return t("ai-prompts-err-limit", { max: String(args.max ?? "") });
     case "err-ai-preview-off":
       return t("ai-run-preview-off");
     default:
@@ -46,7 +50,7 @@ export function runMessage(error: CmdError, t: TFn = getT()): string {
 }
 
 /** Lang laufende Commands eines KI-Laufs, die {@link startAiRun} startet. */
-export type AiRunCommand = "ai.decisionsRun" | "ai.suggestRun";
+export type AiRunCommand = "ai.decisionsRun" | "ai.suggestRun" | "ai.promptsRun" | "ai.semanticRun";
 
 /** Zusätze eines Laufstarts. */
 export interface AiRunOptions {

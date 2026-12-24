@@ -6,6 +6,8 @@ import { create } from "zustand";
 import type { TFn } from "../../../i18n";
 import type { CrawlStatus } from "../../../ipc/gen/CrawlStatus";
 import type { OpStatus } from "../../../ipc/gen/OpStatus";
+import { useDetailSelection } from "../../detail/frame/selection";
+import { allSelectedIds } from "../../table/selection";
 import { aiOpRunning, availability } from "../decisions/run/model";
 import type { ElementId } from "./model";
 import type { SuggestRunArgs, SuggestScope } from "./run";
@@ -16,6 +18,8 @@ export type ScopeKind = SuggestScope["kind"];
 export interface StartPreset {
   scope: ScopeKind;
   urlIds: number[];
+  /** Vorgewählte Elemente statt derer des Profils (Tab „Images“). */
+  elements?: ElementId[];
 }
 
 export const useSuggestStart = create<{ open: boolean; preset: StartPreset }>(() => ({
@@ -25,7 +29,18 @@ export const useSuggestStart = create<{ open: boolean; preset: StartPreset }>(()
 
 /** Öffnet den Dialog „Vorschläge erzeugen“. */
 export function openSuggestStart(preset: Partial<StartPreset> = {}): void {
-  useSuggestStart.setState({ open: true, preset: { scope: preset.scope ?? "default", urlIds: preset.urlIds ?? [] } });
+  useSuggestStart.setState({ open: true, preset: { ...preset, scope: preset.scope ?? "default", urlIds: preset.urlIds ?? [] } });
+}
+
+/**
+ * Ruft `then` mit den Kennungen der markierten URLs auf, sofort oder – bei „Alles markieren“ (UI-012) – sobald sie gelesen
+ * sind: Die Detailauswahl nennt dann nur die Fokuszeile. Lassen sie sich nicht lesen, ist die Liste leer; der Dialog zeigt
+ * 0 Einträge und startet nichts.
+ */
+export function withMarkedUrls(then: (urlIds: number[]) => void): void {
+  const all = allSelectedIds();
+  if (all) void all.catch(() => []).then(then);
+  else then([...useDetailSelection.getState().selection.urlIds]);
 }
 
 export function closeSuggestStart(): void {
@@ -42,7 +57,7 @@ export function startBlocked(crawl: CrawlStatus | null | undefined, ops: Record<
 }
 
 /** Aufgabe eines Elements (`AiRunArgs.tasks`). */
-export const TASK_OF: Record<ElementId, string> = { title: "suggest-title", meta_description: "suggest-meta" };
+export const TASK_OF: Record<ElementId, string> = { title: "suggest-title", meta_description: "suggest-meta", h1: "suggest-h1", alt: "suggest-alt" };
 
 /** Geltungsbereich aus der Wahl im Dialog. */
 export function scopeOf(kind: ScopeKind, urlIds: number[], segmentId: number | null): SuggestScope {
@@ -63,12 +78,14 @@ export function runArgsOf(elements: ElementId[], scope: SuggestScope): SuggestRu
   return { tasks: elements.map((e) => TASK_OF[e]), elements, scope };
 }
 
-/** Elemente der Vorbelegung aus dem Profil (`ai.suggestions.title`/`meta`); ohne Angabe Title. */
+/** Elemente der Vorbelegung aus dem Profil (`ai.suggestions.title`/`meta`/`h1`/`alt`); ohne Angabe Title. */
 export function profileElements(config: unknown): ElementId[] {
-  const s = ((config as { ai?: { suggestions?: { title?: boolean; meta?: boolean } } })?.ai?.suggestions) ?? {};
+  const s = ((config as { ai?: { suggestions?: { title?: boolean; meta?: boolean; h1?: boolean; alt?: boolean } } })?.ai?.suggestions) ?? {};
   const out: ElementId[] = [];
   if (s.title !== false) out.push("title");
   if (s.meta === true) out.push("meta_description");
+  if (s.h1 === true) out.push("h1");
+  if (s.alt === true) out.push("alt");
   return out.length ? out : ["title"];
 }
 

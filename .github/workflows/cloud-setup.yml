@@ -6,6 +6,9 @@ name: cloud-setup
 
 on:
   push:
+    # Paketzweige prüft paket-linux.yml (22.12.2026); `tags` hält die Läufe auf Tags wie bisher.
+    branches-ignore: ["pkg/**"]
+    tags: ["**"]
     paths:
       - "scripts/cloud/**"
       - "rust-toolchain.toml"

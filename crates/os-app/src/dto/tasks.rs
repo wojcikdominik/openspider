@@ -185,6 +185,64 @@ pub struct TaskDef {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub custom_summary: Option<super::export::CustomSummaryArgs>,
+
+    /// Nach dem Lauf „An die Cloud senden“ (CLOUD-015); fehlt oder `null` = nicht senden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evnxt: Option<TaskEvnxt>,
+}
+
+/// „An die Cloud senden“ einer Aufgabe (CLOUD-015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskEvnxt {
+    /// ID oder Domain der Website.
+    pub website: String,
+    /// Auch bei Anmeldung, privater Adresse oder Cookie-Fund senden (`--accept-publish-warning`).
+    pub accept_publish_warning: bool,
+    /// Eigene Einwilligung der Aufgabe (Rechner ohne App). Nur Anzeige: Beim Speichern zählt die der gespeicherten Aufgabe,
+    /// eine hier mitgegebene wird übergangen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub consent: Option<TaskEvnxtConsent>,
+}
+
+/// Eigene Einwilligung einer Aufgabe; sie gilt je Konto und Version der Inhaltsliste (CLOUD-017).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskEvnxtConsent {
+    /// Konto-ID in evnxt.
+    pub account_id: String,
+    /// Version der Inhaltsliste.
+    pub content_version: u32,
+}
+
+/// Ergebnis des Sendens nach einem Lauf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskEvnxtState {
+    /// Übertragen und bestätigt.
+    Sent,
+    /// Unverändert schon in evnxt; nichts übertragen.
+    AlreadySent,
+    /// Gescheitert; „Senden ausstehend“.
+    Failed,
+    /// Abgebrochen.
+    Cancelled,
+}
+
+/// Senden an evnxt nach einem Lauf (CLOUD-015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields = nullable)]
+pub struct TaskEvnxtRun {
+    /// ID der Website; war der Dienst nicht erreichbar, die Angabe der Aufgabe.
+    pub website: String,
+    /// Ergebnis.
+    pub state: TaskEvnxtState,
+    /// Fehlercode wie `args.code` der `err-evnxt-*`-Fehler.
+    pub error: Option<String>,
+    /// Meldung zum Fehler (redigiert).
+    pub message: Option<String>,
 }
 
 /// Zustand eines Laufs.
@@ -238,6 +296,9 @@ pub struct TaskRunRow {
     /// Lauf-Logdatei; `tasks.openLog` löst die Laufkennung im Kern auf.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_path: Option<String>,
+    /// Senden an evnxt, wenn es versucht wurde (CLOUD-015).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evnxt: Option<TaskEvnxtRun>,
 }
 
 /// Eintrag von `tasks.list`.

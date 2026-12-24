@@ -18,16 +18,19 @@
 pub mod consent_file;
 pub mod control;
 pub mod env;
+pub mod images;
 pub mod items;
 pub mod job;
+pub mod loss;
 pub mod queue;
 
 pub use consent_file::{FileConsentStore, CONSENT_FILE};
 pub use control::{controls, ControlGuard, ControlRegistry, LedgerGuard};
 pub use env::{AdapterSet, ProviderSetup, RunEnv, TablePrices};
 pub use job::{
-    estimate_decisions, run_decisions, run_decisions_blocking, DecisionsJob, JobConfirmation,
-    JobError, JobOutcome, INTERRUPTED_DE, INTERRUPTED_EN,
+    estimate_decisions, estimate_decisions_with, run_decisions, run_decisions_blocking,
+    run_decisions_blocking_with, run_decisions_with, DecisionsJob, JobConfirmation, JobError,
+    JobOutcome, INTERRUPTED_DE, INTERRUPTED_EN,
 };
 pub use queue::{confirm_running, DecisionQueue, EnvFactory};
 

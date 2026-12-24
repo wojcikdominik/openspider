@@ -6,6 +6,7 @@ import { tabLabel } from "../../i18n/canon";
 import { openConfig } from "../config/frame/store";
 import { KNOWN_PAGES, groupTitleKey, pageTitleKey, type KnownPage } from "../config/frame/types";
 import { aiPreviewNow, useAiPreview } from "../ai/preview";
+import { promptsConfigPage } from "../ai/prompts/PromptsPage";
 import { aiConfigPages } from "../ai/settings";
 import { TAB_GROUPS, groupOf, groupTabs, useTabs, type TabGroupId } from "../../state/tabs";
 import { Menu, type MenuEntry } from "../../ui/primitives/Menu";
@@ -22,7 +23,7 @@ const ICONS: Record<TabGroupId | "overview" | "config", ComponentType<{ size?: n
 export function configEntries(t: ReturnType<typeof useT>, aiPreview: boolean = aiPreviewNow()): MenuEntry[] {
   let previous: string | undefined;
   const pages: readonly KnownPage[] = aiPreview
-    ? [...KNOWN_PAGES, ...aiConfigPages.map(({ id, group, order }) => ({ id, group, order }))].sort((a, b) => a.order - b.order)
+    ? [...KNOWN_PAGES, ...[...aiConfigPages, promptsConfigPage].map(({ id, group, order }) => ({ id, group, order }))].sort((a, b) => a.order - b.order)
     : KNOWN_PAGES;
   return pages.map((page) => {
     const group = page.group ?? page.id;

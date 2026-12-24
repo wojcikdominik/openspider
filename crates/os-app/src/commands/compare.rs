@@ -198,7 +198,11 @@ pub fn active_version(app: &App, window: &WindowId) -> Option<u64> {
 }
 
 /// Löst eine Auswahl auf: vorhandene Datei oder Kennung aus der Crawl-Verwaltung.
-async fn resolve(app: &App, selection: &str, field: &'static str) -> Result<PathBuf, CmdError> {
+pub(super) async fn resolve(
+    app: &App,
+    selection: &str,
+    field: &'static str,
+) -> Result<PathBuf, CmdError> {
     let path = Path::new(selection);
     if tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file()) {
         return Ok(path.to_path_buf());
@@ -322,7 +326,7 @@ fn rules(mapping: &[MappingRuleDto]) -> Vec<MappingRule> {
         .collect()
 }
 
-fn remove_copies(copies: &[PathBuf]) {
+pub(super) fn remove_copies(copies: &[PathBuf]) {
     for copy in copies {
         for suffix in ["", "-wal", "-shm"] {
             let mut p = copy.as_os_str().to_owned();
@@ -606,16 +610,33 @@ impl ActiveComparison {
 
 /// Tab-Metadaten im Vergleich; außerhalb des Vergleichs ist Change Detection verborgen (TECH-300/301).
 pub async fn change_tabs(app: &App, ctx: &CallCtx) -> Result<Vec<TabInfo>, CmdError> {
-    let cfg = app
-        .sessions()
-        .current(&ctx.window)
-        .map(|s| s.config)
+    let current = app.sessions().current(&ctx.window);
+    let cfg = current
+        .as_ref()
+        .map(|s| s.config.clone())
         .unwrap_or_default();
+    let switch = super::ai_preview::switch(app);
+    let mut tabs = os_analyze::tabs::configured(&cfg);
+    // AI-073: Der Filter der Alt-Text-Vorschläge im Tab „Images“ hängt auch am Inhalt der Crawl-Datei. Ist sie gerade nicht
+    // lesbar, bleibt die Liste ohne ihn.
+    if let (Some(s), true) = (&current, switch.is_on()) {
+        use os_analyze::tabs::ai_suggestions::{alt_active, image_filter, IMAGE_FILTER};
+        let read_cfg = s.config.clone();
+        let suggested = app
+            .read_pool()
+            .run(s.key.clone(), move |file, _| {
+                Ok(alt_active(&read_cfg, Some(file)))
+            })
+            .await
+            .unwrap_or(false);
+        if let Some(images) = tabs.iter_mut().find(|t| t.id == "Images") {
+            if suggested && !images.filters.iter().any(|f| f.id == IMAGE_FILTER) {
+                images.filters.push(image_filter());
+            }
+        }
+    }
     // Plan M4 E1 (E-2 b, M4-F02): ohne Schalter „KI (Vorschau)“ keine KI-Tabs.
-    let tabs = super::ai_preview::visible_tabs(
-        super::ai_preview::switch(app),
-        os_analyze::tabs::configured(&cfg),
-    );
+    let tabs = super::ai_preview::visible_tabs(switch, tabs);
     let mut result: Vec<TabInfo> = tabs
         .iter()
         .filter(|t| t.id != "Change Detection")

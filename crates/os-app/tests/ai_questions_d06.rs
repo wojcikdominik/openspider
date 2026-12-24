@@ -528,62 +528,53 @@ async fn diff_shows_the_changed_fields() {
 }
 
 // spec: AI-030 [M4]
-// Kriterium (6) (08 AI-030, Nachtrag 28.11.2026, Kriterium (a)): Import einer Bildfrage → Fehler mit Feldangabe
-// `subject` und dem Hinweis de/en, Bibliothek unverändert; ebenso Speichern im Editor. Eine Bildfrage im Profil
-// (Weg (b)) erscheint mit Hinweis und ist nicht aktivierbar.
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Kriterium (6): Import und Speichern einer Bildfrage sind zulässig, die Zeile ist wählbar und ohne Hinweis; eine
+// ungültige Bildfrage wird mit Feldangabe abgelehnt, die Bibliothek bleibt unverändert.
 #[tokio::test]
-async fn image_questions_are_rejected_on_import_and_save() {
+async fn image_questions_can_be_imported_saved_and_activated() {
     let home = tempfile::tempdir().unwrap();
     let app = on_app(home.path()).await;
     let before = profile_ai(&app).await;
-    let r = ok(
+    let mut broken: Value = serde_json::from_str(&fixture("image-alt.question.json")).unwrap();
+    broken["inputs"] = json!(["alt"]);
+    for command in ["ai.questionsImport", "ai.questionsSave"] {
+        let r = ok(&app, command, json!({"text": broken.to_string()})).await;
+        assert!(
+            r["errors"][0]["field"].as_str().unwrap().contains("inputs"),
+            "{command}: {r}"
+        );
+    }
+    assert_eq!(profile_ai(&app).await, before);
+    ok(
         &app,
         "ai.questionsImport",
         json!({"text": fixture("image-alt.question.json")}),
     )
     .await;
-    assert_eq!(r["state"], json!("invalid"));
-    assert_eq!(r["errors"][0]["field"], json!("/subject"));
-    assert_eq!(
-        r["errors"][0]["message"],
-        json!("Image questions are not supported in this version")
-    );
-    assert_eq!(
-        r["errors"][0]["messageDe"],
-        json!("Bildfragen werden in dieser Version nicht unterstützt")
-    );
+    let list = ok(&app, "ai.questionsList", Value::Null).await;
+    let r = row(&list, "user", "image-alt");
+    assert_eq!(r["state"], json!("ok"));
+    assert_eq!(r["subject"], json!("image"));
+    assert_eq!(r["notices"], json!([]));
     let r = ok(
         &app,
         "ai.questionsSave",
-        json!({"text": fixture("image-alt.question.json")}),
+        json!({"text": fixture("image-alt.question.json").replace("what the image shows", "the image"), "previousId": "image-alt"}),
     )
     .await;
-    assert_eq!(
-        (r["ok"].clone(), r["errors"][0]["field"].clone()),
-        (json!(false), json!("/subject"))
-    );
-    assert_eq!(profile_ai(&app).await, before);
-    // Im Profil (über `config.set`) bleibt sie stehen, ist aber nicht wählbar.
-    let image: Value = serde_json::from_str(&fixture("image-alt.question.json")).unwrap();
-    set_profile(&app, |c| c["ai"]["questions"] = json!([image])).await;
-    let list = ok(&app, "ai.questionsList", Value::Null).await;
-    let r = row(&list, "user", "image-alt");
-    assert_eq!(r["state"], json!("image"));
-    assert_eq!(
-        r["notices"][0]["en"],
-        json!("Image questions are not supported in this version")
-    );
+    assert_eq!(r["ok"], json!(true), "{r}");
     let r = ok(
         &app,
         "ai.questionsActivate",
         json!({"id": "image-alt", "active": true}),
     )
     .await;
+    assert_eq!(r["ok"], json!(true), "{r}");
     assert_eq!(
-        (r["ok"].clone(), r["errors"][0]["field"].clone()),
-        (json!(false), json!("/subject"))
+        profile_ai(&app).await["active_questions"],
+        json!(["image-alt"])
     );
-    assert_eq!(profile_ai(&app).await["active_questions"], json!([]));
 }
 
 // spec: AI-030 [M4]

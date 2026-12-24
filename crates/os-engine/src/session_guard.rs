@@ -67,6 +67,50 @@ impl EngineDeps {
         self
     }
 }
+/// Übernimmt die gültigen Cookies einer gespeicherten Formularsitzung.
+pub(crate) fn restore_cookies(
+    jar: &CookieJar,
+    session: &CapturedSession,
+    now: os_model::Timestamp,
+) {
+    for c in &session.cookies {
+        let host = c.domain.trim_start_matches('.');
+        let Ok(origin) = url::Url::parse(&format!(
+            "{}://{host}/",
+            if c.secure { "https" } else { "http" }
+        )) else {
+            continue;
+        };
+        let mut raw = format!("{}={}; Path={}", c.name, c.value, c.path);
+        if c.domain.starts_with('.') {
+            raw.push_str(&format!("; Domain={}", c.domain));
+        }
+        if c.secure {
+            raw.push_str("; Secure");
+        }
+        if c.http_only {
+            raw.push_str("; HttpOnly");
+        }
+        if let Some(expires) = c.expires {
+            raw.push_str(&format!(
+                "; Max-Age={}",
+                expires.saturating_sub(now.unix_millis() / 1000).max(0)
+            ));
+        }
+        jar.insert_raw(&origin, &raw);
+    }
+}
+/// Regeln des Sitzungsschutzes (URLs, die eine aktive Sitzung beenden würden).
+pub(crate) fn guard_rules(cfg: &CrawlConfig) -> Result<RuleSet, EngineError> {
+    let patterns = cfg
+        .auth
+        .session_guard
+        .iter()
+        .map(|p| format!("(?i){p}"))
+        .collect::<Vec<_>>();
+    RuleSet::compile(&[], &patterns, false)
+        .map_err(|_| EngineError::Invalid("Ungültiges Sitzungsschutz-Muster".into()))
+}
 pub(crate) fn initialize(
     core: &mut Core,
     cfg: &CrawlConfig,
@@ -81,14 +125,7 @@ pub(crate) fn initialize(
     if active.is_empty() {
         return Ok(());
     }
-    let patterns = cfg
-        .auth
-        .session_guard
-        .iter()
-        .map(|p| format!("(?i){p}"))
-        .collect::<Vec<_>>();
-    let rules = RuleSet::compile(&[], &patterns, false)
-        .map_err(|_| EngineError::Invalid("Ungültiges Sitzungsschutz-Muster".into()))?;
+    let rules = guard_rules(cfg)?;
     let mut sessions = Vec::new();
     let mut urls = Vec::new();
     for form in active {
@@ -117,34 +154,7 @@ pub(crate) fn initialize(
     let jar = Arc::new(CookieJar::new());
     let mut storage = Vec::new();
     for session in sessions {
-        for c in session.cookies {
-            let host = c.domain.trim_start_matches('.');
-            let Ok(origin) = url::Url::parse(&format!(
-                "{}://{host}/",
-                if c.secure { "https" } else { "http" }
-            )) else {
-                continue;
-            };
-            let mut raw = format!("{}={}; Path={}", c.name, c.value, c.path);
-            if c.domain.starts_with('.') {
-                raw.push_str(&format!("; Domain={}", c.domain));
-            }
-            if c.secure {
-                raw.push_str("; Secure");
-            }
-            if c.http_only {
-                raw.push_str("; HttpOnly");
-            }
-            if let Some(expires) = c.expires {
-                raw.push_str(&format!(
-                    "; Max-Age={}",
-                    expires
-                        .saturating_sub(deps.clock.now().unix_millis() / 1000)
-                        .max(0)
-                ));
-            }
-            jar.insert_raw(&origin, &raw);
-        }
+        restore_cookies(&jar, &session, deps.clock.now());
         storage.extend(session.storage);
     }
     // Active form logins share the authenticated browser session across crawl seeds.

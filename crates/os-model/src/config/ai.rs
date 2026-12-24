@@ -16,6 +16,8 @@ pub struct AiConfig {
     pub suggestions: SuggestionConfig,
     pub policy: AiPolicy,
     pub budget: BudgetLimits,
+    /// Bilder für KI-Läufe (08 AI-026).
+    pub images: super::AiImagesConfig,
     /// Automatische Ausführung der aktiven Fragen während des Crawls (08 AI-039, Nutzerentscheidung E-6 a; M4-D05):
     /// Standard an – wirkt, sobald Fragen aktiv sind; aus = erst „KI-Analyse starten“.
     pub auto_run: DefaultOn,
@@ -145,6 +147,8 @@ pub struct SuggestionConfig {
     pub meta: bool,
     pub h1: bool,
     pub alt: bool,
+    /// „H1 darf Title gleichen“ (08 AI-074), Standard an.
+    pub h1_may_equal_title: DefaultOn,
     pub style: StyleRules,
     pub segment_styles: BTreeMap<String, StyleRules>,
     /// Kandidaten je URL und Element (08 AI-070, Nachtrag K4-35): Bereich 1–5, Standard 3.
@@ -162,6 +166,7 @@ impl Default for SuggestionConfig {
             meta: false,
             h1: false,
             alt: false,
+            h1_may_equal_title: DefaultOn::default(),
             style: StyleRules::default(),
             segment_styles: BTreeMap::new(),
             candidates: Self::CANDIDATES_DEFAULT,
@@ -283,9 +288,10 @@ impl Default for EmbeddingsConfig {
         Self {
             enabled: false,
             source_prompt: None,
-            similarity_enabled: false,
+            // INTEG-180, Nachtrag 22.12.2026: Der Hauptschalter allein genügt für beide Teilfunktionen.
+            similarity_enabled: true,
             similarity_threshold: 0.95,
-            low_relevance_enabled: false,
+            low_relevance_enabled: true,
             low_relevance_threshold: 0.4,
             only_indexable: true,
             rules: Vec::new(),
@@ -314,7 +320,17 @@ pub struct EmbeddingPairRule {
 /// K4-106 – keine Platzhalter). **Die eine Stelle** für „Aufgabe in 1.1 angeboten“: Modellwahl und Teilbudgets der App
 /// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
-pub const TASKS_OFFERED_1_1: [&str; 3] = ["decision", "suggest-title", "suggest-meta"];
+/// Seit 1.2 auch `decision-vision` (Bildfragen, 08 AI-030, Nachtrag 22.12.2026), `suggest-h1` (AI-074) und `suggest-alt`
+/// (AI-073) sowie die Embeddings (04 INTEG-180).
+pub const TASKS_OFFERED_1_1: [&str; 7] = [
+    "decision",
+    "decision-vision",
+    "suggest-title",
+    "suggest-meta",
+    "suggest-h1",
+    "suggest-alt",
+    "embedding",
+];
 
 /// Ist die Aufgabe (`decision`, `suggest-h1`, …) in Release 1.1 angeboten ([`TASKS_OFFERED_1_1`])?
 pub fn task_offered(task: &str) -> bool {
@@ -335,6 +351,9 @@ pub struct AiAppSettings {
     pub redaction_patterns: Vec<String>,
     pub system_prompt: String,
     pub provider_endpoints: BTreeMap<String, ProviderEndpoint>,
+    /// Eigene Endpunkte (04 INTEG-161), höchstens fünf. Ohne eigenen Endpunkt fehlt der Schlüssel in der Datei.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_endpoints: Vec<super::ai_custom::CustomEndpoint>,
 }
 impl Default for AiAppSettings {
     fn default() -> Self {
@@ -353,6 +372,7 @@ impl Default for AiAppSettings {
                     ..ProviderEndpoint::default()
                 },
             )]),
+            custom_endpoints: Vec::new(),
         }
     }
 }

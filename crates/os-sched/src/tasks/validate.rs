@@ -296,6 +296,32 @@ pub fn validate(task: &Task, env: &dyn Env) -> Vec<Issue> {
         }
     }
 
+    // Senden an evnxt (CLOUD-015). Schlüssel, Konto und Einwilligung prüft der Lauf; sie stehen erst mit dem Dienst fest.
+    if let Some(evnxt) = &task.output.evnxt {
+        if evnxt.website.trim().is_empty() {
+            out.push(Issue::error(
+                "evnxt.website",
+                "tasks-issue-evnxt-website-missing",
+            ));
+        }
+        if matches!(task.crawl.source, Source::List { .. }) {
+            out.push(Issue::error("evnxt", "tasks-issue-evnxt-list-mode"));
+        }
+        for key in ["extraction.store_html", "extraction.http_headers"] {
+            if task
+                .crawl
+                .overrides
+                .get(key)
+                .is_some_and(|v| v.trim() == "false")
+            {
+                out.push(
+                    Issue::error("crawl.overrides", "tasks-issue-evnxt-source-off")
+                        .with("key", key),
+                );
+            }
+        }
+    }
+
     // Benachrichtigung
     if (task.notify.on_success || task.notify.on_failure)
         && task.notify.to.iter().any(|a| !a.trim().is_empty())

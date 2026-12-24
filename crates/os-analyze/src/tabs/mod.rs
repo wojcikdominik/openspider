@@ -35,16 +35,21 @@ pub mod internal_crawl;
 pub mod javascript;
 pub mod link_metrics;
 pub mod links;
+pub mod llm_mentions;
 pub mod meta_description;
 pub mod meta_keywords;
 pub mod mobile;
+pub mod organic_keywords;
 pub mod page_titles;
 pub mod pagespeed;
 pub mod pagination;
+pub mod prepared;
+pub mod rankings;
 pub mod response_codes;
 pub mod search_console;
 pub mod security;
 pub mod sitemaps;
+pub mod social;
 pub mod structured_data;
 pub mod url;
 pub mod validation;
@@ -68,8 +73,14 @@ pub fn all() -> Vec<TabDef> {
 }
 
 /// Alle registrierten Tabs einschließlich der KI-Platzhalter, die Release 1.1 nicht anbietet (K4-106). Nur für den
-/// Wächtertest und für das Paket, das einen Platzhalter baut; jeder Ausgabeweg nimmt [`all`].
+/// Wächtertest und für das Paket, das einen Platzhalter baut; jeder Ausgabeweg nimmt [`all`]. Ohne die vorbereiteten
+/// Einträge, die noch kein Paket gebaut hat ([`prepared`]).
 pub fn all_registered() -> Vec<TabDef> {
+    prepared::without_unbuilt(all_with_prepared())
+}
+
+/// Wie [`all_registered`], dazu die vorbereiteten Einträge ([`prepared`]). Nur für deren Wächtertest.
+pub fn all_with_prepared() -> Vec<TabDef> {
     let mut tabs = vec![
         internal::tab(),
         external::tab(),
@@ -90,6 +101,7 @@ pub fn all_registered() -> Vec<TabDef> {
         javascript::tab(),
         links::tab(),
         structured_data::tab(),
+        social::tab(),
         sitemaps::tab(),
         pagespeed::tab(),
         mobile::tab(),
@@ -105,10 +117,14 @@ pub fn all_registered() -> Vec<TabDef> {
         ai_decisions::tab(),
         ai_suggestions::tab(),
         ai_search::tab(),
+        organic_keywords::tab(),
+        rankings::tab(),
+        llm_mentions::tab(),
         change_detection::tab(),
     ];
     for tab in &mut tabs {
         add_stub_filters(tab);
+        prepared::add_filters(tab);
         if tab.id == "Response Codes" {
             response_codes::configure_filters(tab);
         }
@@ -225,6 +241,7 @@ pub fn column_sources() -> Vec<(&'static str, Box<dyn ColumnSource>)> {
     add("Internal", dynamic_api::column_source());
     add("Internal", custom_extraction::internal_column_source());
     add("Internal", links::column_source());
+    add("Content", content::column_source());
     add("Structured Data", structured_data::column_source());
     add("Internal", internal_crawl::column_source());
     add("Internal", internal::rendering_column_source());
@@ -232,6 +249,11 @@ pub fn column_sources() -> Vec<(&'static str, Box<dyn ColumnSource>)> {
     // (AI-036, AI-121).
     add("AI Decisions", ai_decisions::column_source());
     add("Internal", internal::ai_column_source());
+    // M4-BILD (AI-039, AI-056): Bildfragen stehen an der Bild-URL im Tab „Images“.
+    add("Images", ai_decisions::image_column_source());
+    // M4-P02 (INTEG-174): Ergebnisspalten und Filter der eigenen Prompts.
+    add("AI", ai::column_source());
+    add("Internal", ai::internal_column_source());
     add("PageSpeed", pagespeed::column_source());
     add("Mobile", mobile::column_source());
     #[cfg(feature = "testing")]
@@ -458,6 +480,20 @@ pub const M2_FILTERS: &[M2FilterRow] = &[
         "Grammar Errors",
         None,
         &["grammar.enabled"],
+        false,
+    ),
+    (
+        "Content",
+        "Semantically Similar",
+        Some(AnalysisStep::Embeddings),
+        &["embeddings.enabled", "embeddings.similarity_enabled"],
+        false,
+    ),
+    (
+        "Content",
+        "Low Relevance Content",
+        Some(AnalysisStep::Embeddings),
+        &["embeddings.enabled", "embeddings.low_relevance_enabled"],
         false,
     ),
     (
@@ -1202,6 +1238,9 @@ pub fn configured_for_file(cfg: &os_model::CrawlConfig, file: &os_store::CrawlFi
 }
 fn configure(cfg: &os_model::CrawlConfig, file: Option<&os_store::CrawlFile>) -> Vec<TabDef> {
     let mut tabs = configure_sources(cfg, file, column_sources());
+    if let Some(tab) = tabs.iter_mut().find(|t| t.id == ai::ID) {
+        tab.population = ai::population(cfg);
+    }
     // 05 UI-145 (Nachtrag 11.12.2026, Ergänzung): die Form der KI-Grundmenge nach `links_target` der geöffneten Datei.
     if let Some(file) = file {
         if let Some(tab) = tabs.iter_mut().find(|t| t.id == ai_decisions::ID) {
@@ -1243,25 +1282,22 @@ fn configure_sources(
         }
     }
     for tab in &mut tabs {
+        content::show_semantic(tab, cfg);
         tab.columns.extend(crate::segments::columns(cfg));
         apply_meta_defaults(&mut tab.columns);
     }
     // K4-106: auch Filter, die eine Quelle beiträgt, erscheinen in 1.1 nur mit Auswertung.
-    without_ai_placeholders(tabs)
+    without_ai_placeholders(prepared::without_unbuilt(tabs))
 }
 
 #[cfg(test)]
 mod k4_106_placeholders {
     use super::*;
 
-    /// In Release 1.1 nicht angebotene KI-Platzhalter (05 UI-004, Nachtrag K4-106): `(Tab, None)` = ganzer Tab,
+    /// Nicht angebotene KI-Platzhalter (05 UI-004, Nachtrag K4-106): `(Tab, None)` = ganzer Tab,
     /// `(Tab, Some(Filter))` = einzelner Filter. Baut ein Paket einen davon, wird der Wächter rot und der Eintrag
     /// fällt hier weg.
-    const HIDDEN: [(&str, Option<&str>); 12] = [
-        ("AI", None),
-        // K4-106-N2: Element-Filter ohne Funktion in 1.1 (`suggest-h1`, `suggest-alt`).
-        ("AI Suggestions", Some("H1")),
-        ("AI Suggestions", Some("Alt Text")),
+    const HIDDEN: [(&str, Option<&str>); 9] = [
         ("AI Search", Some("Blocked For AI Search Bots")),
         ("AI Search", Some("Blocked For AI User Fetchers")),
         ("AI Search", Some("Blocked For AI Training Only")),
@@ -1338,13 +1374,13 @@ mod k4_106_placeholders {
                 "{t} {f:?} ist kein Platzhalter mehr: wieder anbieten"
             );
         }
-        // Drei KI-Tabs in 1.1; die übrigen Tabs unverändert gegenüber dem Register.
+        // Vier KI-Tabs, „AI“ seit 1.2 (INTEG-174); die übrigen Tabs unverändert gegenüber dem Register.
         let ai: Vec<&str> = all()
             .iter()
             .filter(|t| crate::compare::is_ai_task_tab(t.id))
             .map(|t| t.id)
             .collect();
-        assert_eq!(ai, ["AI Decisions", "AI Suggestions", "AI Search"]);
+        assert_eq!(ai, ["AI", "AI Decisions", "AI Suggestions", "AI Search"]);
         let plain = |tabs: Vec<TabDef>| -> Vec<(&'static str, Vec<&'static str>)> {
             tabs.into_iter()
                 .filter(|t| !crate::compare::is_ai_task_tab(t.id))

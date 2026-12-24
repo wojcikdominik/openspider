@@ -8,6 +8,7 @@ use os_model::ai::AiStatus;
 use reqwest::header::{HeaderMap, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 
+use crate::adapters::echo::hide_input;
 use crate::adapters::shared::{redact_failure, Rejection};
 use crate::cost::{RequestOutcome, UsageReport};
 use crate::limits::{parse_retry_after, AttemptFailure, Execution, Limiter};
@@ -199,6 +200,10 @@ impl OpenAiHttp {
     pub(crate) fn redact(&self, text: &str) -> String {
         crate::keys::redact_key(text, self.config.api_key.expose())
     }
+    /// Inhalt einer Antwort ohne den Schlüssel ([`crate::keys::redact_content`]).
+    pub(crate) fn redact_content(&self, text: &str) -> String {
+        crate::keys::redact_content(text, self.config.api_key.expose())
+    }
     /// KEY-N3: Modell-IDs ohne Einträge, deren ID den Schlüssel des Kontos enthält ([`crate::adapters::shared::screen_models`]).
     pub(crate) fn screen_model_ids<'a>(&self, ids: Vec<&'a str>) -> Vec<&'a str> {
         crate::adapters::shared::screen_models(
@@ -252,7 +257,7 @@ impl OpenAiHttp {
             .request(reqwest::Method::POST, path)
             .header(CONTENT_TYPE, "application/json")
             .body(serde_json::to_vec(body).unwrap_or_default());
-        self.send(builder, observer).await
+        self.send(builder, Some(body), observer).await
     }
 
     /// `GET <basis>/<path>`.
@@ -262,7 +267,7 @@ impl OpenAiHttp {
         observer: Option<&Limiter>,
     ) -> Result<HttpReply, AttemptFailure> {
         self.preflight()?;
-        self.send(self.request(reqwest::Method::GET, path), observer)
+        self.send(self.request(reqwest::Method::GET, path), None, observer)
             .await
     }
 
@@ -271,11 +276,12 @@ impl OpenAiHttp {
     async fn send(
         &self,
         builder: reqwest::RequestBuilder,
+        sent: Option<&Value>,
         observer: Option<&Limiter>,
     ) -> Result<HttpReply, AttemptFailure> {
         let key = self.config.api_key.expose();
         let result = self
-            .send_unmasked(builder, observer)
+            .send_unmasked(builder, sent, observer)
             .await
             .map(|mut reply| {
                 reply.request_id = reply.request_id.map(|id| crate::keys::redact_key(&id, key));
@@ -291,6 +297,7 @@ impl OpenAiHttp {
     async fn send_unmasked(
         &self,
         builder: reqwest::RequestBuilder,
+        sent: Option<&Value>,
         observer: Option<&Limiter>,
     ) -> Result<HttpReply, AttemptFailure> {
         let response = builder
@@ -308,6 +315,10 @@ impl OpenAiHttp {
             .map_err(|e| AttemptFailure::from_reqwest(&e))?
             .to_vec();
         if !(200..300).contains(&status) {
+            let body = match (sent, serde_json::from_slice(&body)) {
+                (Some(sent), Ok(reply)) => hide_input(reply, sent).to_string().into_bytes(),
+                _ => body,
+            };
             let now = observer
                 .or(self.limiter())
                 .map(|l| l.clock().wall_unix_millis())
@@ -368,7 +379,7 @@ impl OpenAiHttp {
                     .unwrap_or("")
                     .to_string()
             });
-            AttemptFailure::from(ProviderError::Http { status, message })
+            crate::adapters::shared::http_failure(status, message, None)
         };
         failure.retry_after = retry_after;
         failure.error_code = log_code;
@@ -460,6 +471,11 @@ impl RequestMeta {
         exec: &Execution<T>,
         reply: Option<(u16, Option<Usage>, Option<String>)>,
     ) -> Self {
+        // Nicht gesendet (Bildformat, das der Anbieter nicht annimmt): keine Protokollzeile (AI-014).
+        let sent = !matches!(
+            &exec.result,
+            Err(e) if matches!(e.error, ProviderError::UnsupportedImageFormat { .. })
+        );
         let (http_status, usage, request_id, received) = match (&exec.result, reply) {
             (Ok(_), Some((status, usage, id))) => (Some(status), usage, id, true),
             // Fehlerantwort: Request-ID der letzten Antwort (M4-K09, Befund B1).
@@ -472,7 +488,7 @@ impl RequestMeta {
             _ => (exec.http_status(), None, None, false),
         };
         Self {
-            attempts: exec.attempts,
+            attempts: if sent { exec.attempts } else { 0 },
             retries: exec.retries(),
             http_status,
             error_code: exec.error_code().map(str::to_string),
@@ -485,15 +501,21 @@ impl RequestMeta {
         }
     }
 
-    /// `usage` für das Kostenprotokoll: gemeldet → übernommen; Antwort ohne `usage` → Schätzung (`Price Source =
-    /// estimate`, Tokenfelder `null`, AI-004/AI-014); keine Antwort → Kosten 0.
+    /// `usage` für das Kostenprotokoll: gemeldet → übernommen; 2xx-Antwort ohne `usage` ([`UsageReport::of_reply`]) →
+    /// Schätzung (`Price Source = estimate`, Tokenfelder `null`, AI-004/AI-014); keine Antwort → Kosten 0. Eine
+    /// Verweigerung mit HTTP-Fehlerstatus (OpenRouter, AI-005 Form b) wird nicht geschätzt.
     pub fn usage_report(
         &self,
         estimated_input_tokens: u64,
         estimated_output_tokens: u64,
     ) -> UsageReport {
         match (&self.usage, self.response_received) {
-            (Some(usage), true) => UsageReport::Reported(usage.clone()),
+            (Some(usage), true) if self.http_status.is_some_and(|s| s >= 300) => {
+                UsageReport::Reported(usage.clone())
+            }
+            (Some(usage), true) => {
+                UsageReport::of_reply(usage, estimated_input_tokens, estimated_output_tokens)
+            }
             (None, true) => UsageReport::Missing {
                 estimated_input_tokens,
                 estimated_output_tokens,

@@ -188,10 +188,11 @@ test("from the moment crawl.start is sent the old rows are out of reach, and no 
   const address = site.address(); if (!address || typeof address === "string") throw new Error("Fixture server has no port");
   const base = `http://127.0.0.1:${address.port}`;
   const items = (prefix: string) => Array.from({ length: 4 }, (_, i) => `${base}/${prefix}${i + 1}`);
+  // `null` while the core still builds the view (build longer than its synchronous window, UI-141).
   const total = () => page.evaluate(async () => {
     const { view } = await import(/* @vite-ignore */ String("/src/ipc/view.ts"));
     const handle = await view.open({ spec: { kind: "tab", tab: "Internal", filter: "All", search: null, sort: [] }, columns: ["Address"] });
-    try { return handle.total as number; } finally { await view.close({ viewId: handle.viewId }); }
+    try { return handle.total as number | null; } finally { await view.close({ viewId: handle.viewId }); }
   });
   try {
     const events = await holdEvents(page, bridge!.url);
@@ -244,7 +245,9 @@ test("from the moment crawl.start is sent the old rows are out of reach, and no 
     await expect(grid).toContainText(`${base}/a1`);
     await expect(grid).not.toContainText(`${base}/z1`);
     await expect(grid.locator('[role=row][aria-selected="true"]')).toHaveCount(0);
-    expect(await total()).toBe(4);
+    let after: number | null = null;
+    await expect.poll(async () => (after = await total()) !== null, { timeout: 20_000, message: "the core answers with a finished view" }).toBe(true);
+    expect(after).toBe(4);
   } finally {
     await bridge?.stop(); await new Promise<void>(resolve => site.close(() => resolve()));
   }

@@ -8,13 +8,13 @@ Sammelstelle für Funktionen, die bewusst **nach 1.0** kommen. Ausspezifiziert w
 | R2 | DataForSEO (Keywords, Backlinks, SERP, LLM Mentions) | Nutzer 13.10. | `docs/spec/09-dataforseo.md` – M5 |
 | R3 | Fokussierter Crawl nach Seitentyp („nur Produktseiten“) | Nutzer 16.10. | `docs/spec/10-agent-interface.md` AGENT-060–062 – mit M4 |
 | R4a | Server-Betrieb: OpenSpider als Crawl-Engine von Autonomo SEO (Cloud-Variante unter evnxt), Etappen E0–E3 | Nutzer 14./16.10. | `docs/plan/autonomo-abgleich.md` – **parallel zu M2/M3** (Go 16.10.) |
-| R4b | Verbindung Desktop ↔ Cloud (E4) | Nutzer 14.10. | nach 1.0 |
+| R4b | Verbindung Desktop ↔ Cloud (E4): evnxt-Konto verbinden, Crawl an evnxt senden, Cloud-Crawls nur auf bestätigte Domains | Nutzer 14.10., 28.11., 08.12., 14.12., 22.12. | `docs/spec/12-evnxt.md` (Entwurf Rev. 2) – erster Schnitt (Konto verbinden, Crawl senden) in **1.2, vor den Embeddings** (Nutzer 22.12.) |
 | R5 | Mobile App als Viewer/Steuerung für Crawls auf Desktop/Server (Tauri iOS/Android) | Nutzer 15.10. | setzt R4a/R4b voraus |
 | R6 | Monitoring-Modus (siehe Abschnitt Audisto) | Abgleich Audisto 16.10. | in evnxt/Autonomo (E5), setzt R4a voraus |
 | R8 | Logfile-Analyse lokal (Bot-Verifizierung, Abgleich mit Crawl) | Abgleich Autonomo 16.10. | Kandidat für 1.x; Server-Zulauf bleibt Cloud |
 | R9 | Crawl-Qualität aus Autonomo: Indexierungsregeln mit „gewollt“-Ausnahmen, Fallenwächter, Soft-404-Probe | Abgleich Autonomo 16.10. | Kandidat für 1.x |
 | R7 | Erweiterte Struktur- und Linkanalysen (siehe Abschnitt Audisto) | Abgleich Audisto 16.10. | Kandidat für 1.x |
-| R10 | Teams: Crawls im Team teilen – Stufe 1 Team-Ordner (frei), Stufe 2 OpenSpider Teams über evnxt-Account (bezahlt); gecrawlt wird weiter lokal | Nutzer 09.11. | `docs/spec/11-teams.md` (Entwurf) |
+| R10 | Teams: Crawls im Team teilen – Stufe 1 Team-Ordner (frei), Stufe 2 OpenSpider Teams über evnxt-Account (bezahlt, seit 14.12. gemeinsam mit den Cloud-Crawls aus R4b); im Team-Ordner wird weiter lokal gecrawlt | Nutzer 09.11., 14.12. | `docs/spec/11-teams.md` (Entwurf), Stufe 2 fortgeführt in `docs/spec/12-evnxt.md` (Entwurf) |
 | R11 | Funktionsideen 1.x (JSON-Profile, Crawl-Diagnose per MCP, eigene Dashboards, konfigurierbare Issues, Social-Tab, Markdown u. a.) | Nutzer 09.11. | ausspezifiziert, siehe Abschnitt „Nachtrag 09.11.2026“ unten |
 
 ## Nachtrag 09.11.2026: Funktionsideen 1.x

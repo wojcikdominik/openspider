@@ -282,8 +282,8 @@ impl Redactor {
         (out, counts)
     }
 
-    /// Redact all text fields named by AI-024 (`page_text`, `h2`, `image_context`, `meta_description`, `title`,
-    /// `h1`) in place; other fields stay unchanged. Returns the counts for the request (`Redactions`).
+    /// Redact every text of the website (AI-024, [`super::InputField::is_redacted`]) in place, including `alt`;
+    /// addresses and codes stay unchanged. Returns the counts for the request (`Redactions`).
     pub fn redact_fields(&self, values: &mut FieldValues) -> RedactionCounts {
         let mut counts = RedactionCounts::default();
         if !self.settings.enabled {

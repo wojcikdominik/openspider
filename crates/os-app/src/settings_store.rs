@@ -14,9 +14,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
 
+use os_model::config::AiAppSettings;
 use os_model::settings::{AppSettings, SETTINGS_FILE};
 use serde_json::{Map, Value};
 
+use crate::commands::ai_settings::PROVIDERS;
 use crate::dto::{AppSettingsDto, CmdError, ErrorCode, Notice, NoticeLevel};
 
 /// Ergebnis eines angewendeten Patches.
@@ -167,7 +169,7 @@ impl SettingsStore {
     pub fn apply_patch(&self, patch: &Value) -> Result<SettingsChange, CmdError> {
         let _guard = self.write.lock().unwrap_or_else(|p| p.into_inner());
         let old = self.get();
-        let old_json = serde_json::to_value(&old).map_err(internal_json)?;
+        let mut old_json = serde_json::to_value(&old).map_err(internal_json)?;
 
         let Value::Object(raw) = camel_to_snake_keys(patch) else {
             return Err(CmdError::invalid_input(
@@ -181,6 +183,7 @@ impl SettingsStore {
         pmap.remove("restart_required");
         let patch = Value::Object(pmap);
 
+        add_known_providers(&mut old_json, &patch)?;
         check_known(&old_json, &patch, "")?;
         let merged = merge_patch(old_json.clone(), &patch);
         let new: AppSettings = match serde_json::from_value(merged) {
@@ -284,7 +287,7 @@ fn test_ai_switch(
     if_unset: Option<bool>,
 ) -> AppSettings {
     if let Some(value) = if_unset {
-        if !text.is_some_and(os_model::config::AiAppSettings::switch_stored_in) {
+        if !text.is_some_and(AiAppSettings::switch_stored_in) {
             settings.ai_app.preview_enabled = value;
         }
     }
@@ -351,15 +354,16 @@ fn map_keys(v: &Value, f: &dyn Fn(&str) -> String) -> Value {
                 .map(|(k, child)| (f(k), map_keys(child, f)))
                 .collect::<Map<String, Value>>(),
         ),
+        Value::Array(items) => Value::Array(items.iter().map(|i| map_keys(i, f)).collect()),
         other => other.clone(),
     }
 }
 
-fn snake_to_camel_keys(v: &Value) -> Value {
+pub(crate) fn snake_to_camel_keys(v: &Value) -> Value {
     map_keys(v, &to_camel)
 }
 
-fn camel_to_snake_keys(v: &Value) -> Value {
+pub(crate) fn camel_to_snake_keys(v: &Value) -> Value {
     map_keys(v, &to_snake)
 }
 
@@ -389,6 +393,42 @@ fn join(prefix: &str, key: &str) -> String {
     } else {
         format!("{prefix}.{key}")
     }
+}
+
+/// `ai_app.provider_endpoints` ist die einzige Zuordnung der App-Einstellungen mit Anbieterkennungen als Schlüssel; ab
+/// Werk steht dort nur Ollama. Nennt der Patch einen Anbieter der App ([`PROVIDERS`]), der noch keinen Eintrag hat,
+/// bekommt das Ziel dessen Standardwerte, damit [`check_known`] ihn und seine Felder prüfen kann. Unbekannte Anbieter
+/// bleiben ohne Eintrag und werden dort abgelehnt.
+///
+/// Ebenso `ai_app.custom_endpoints` (INTEG-161): Der Schlüssel fehlt, solange es keinen eigenen Endpunkt gibt.
+fn add_known_providers(target: &mut Value, patch: &Value) -> Result<(), CmdError> {
+    if patch.pointer("/ai_app/custom_endpoints").is_some() {
+        if let Some(ai) = target.pointer_mut("/ai_app").and_then(Value::as_object_mut) {
+            ai.entry("custom_endpoints")
+                .or_insert_with(|| Value::Array(Vec::new()));
+        }
+    }
+    let Some(named) = patch
+        .pointer("/ai_app/provider_endpoints")
+        .and_then(Value::as_object)
+    else {
+        return Ok(());
+    };
+    let Some(entries) = target
+        .pointer_mut("/ai_app/provider_endpoints")
+        .and_then(Value::as_object_mut)
+    else {
+        return Ok(());
+    };
+    let defaults = AiAppSettings::default().provider_endpoints;
+    for provider in PROVIDERS {
+        if named.contains_key(provider) && !entries.contains_key(provider) {
+            let endpoint = defaults.get(provider).cloned().unwrap_or_default();
+            let endpoint = serde_json::to_value(endpoint).map_err(internal_json)?;
+            entries.insert(provider.to_string(), endpoint);
+        }
+    }
+    Ok(())
 }
 
 /// Jeder Schlüssel des Patches muss im Modell vorkommen.

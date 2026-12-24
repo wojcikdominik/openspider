@@ -542,15 +542,18 @@ async fn ai024_eigene_muster_werden_ersetzt_und_gezaehlt() {
 }
 
 // spec: AI-024
-// Festlegung: `alt` gehört nicht zu den sechs Textfeldern und wird nicht geschwärzt.
+// Nachtrag 23.12.2026: jeder Text der Website wird geschwärzt, auch `alt`.
 #[test]
-fn ai024_alt_wird_nicht_geschwaerzt() {
+fn ai024_alt_wird_geschwaerzt() {
     let redactor = default_redactor();
     let alt = "Team-Foto, Kontakt team@example.com, +49 30 1234567";
     let values = FieldValues::new().with_text(Alt, alt);
     let p = PreparedInput::new(&values, &fields(&[Alt]), &redactor);
-    assert_eq!(p.values.text(Alt), Some(alt));
-    assert_eq!(p.redactions.total(), 0);
+    assert_eq!(
+        p.values.text(Alt),
+        Some("Team-Foto, Kontakt [EMAIL], [PHONE]")
+    );
+    assert_eq!(p.redactions.total(), 2);
 }
 
 // spec: AI-024

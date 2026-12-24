@@ -19,11 +19,13 @@
 //! | `spelling` | ersetzt je `(URL, kind)` |
 //! | `custom_search`, `custom_extraction`, `custom_js`, `forms` | ersetzen je URL die Zeilen der Tabelle |
 //! | `minhash` | Upsert je URL |
+//! | `ai_inputs` | Upsert je URL (`page_ai_inputs`, 08 AI-032) |
 //! | `api_values` | Upsert je `(URL, Quelle, Metrik, Ebene)`; Werte ohne bekannte URL (`url_id = None`) landen in `api_urls` |
 //!
 //! Ein `PageWrite` mit `replace` löscht außerdem die Zeilen dieser Tabellen der URL (außer `url_ext`, `api_values`,
 //! `serp_edits`, `url_segments`, `near_duplicates`), damit ein erneuter Abruf keine Reste des alten Abrufs behält.
 
+use os_model::ai::AiStatus;
 use os_model::{ExtKey, SdIssueWrite, UrlId, Value as ModelValue, WriteBatch};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -49,6 +51,7 @@ pub(crate) fn parts_empty(batch: &WriteBatch) -> bool {
         && batch.forms.is_empty()
         && batch.minhash.is_empty()
         && batch.api_values.is_empty()
+        && batch.ai_inputs.is_empty()
 }
 
 /// Löscht die seitenbezogenen M2-Zeilen einer URL (`PageWrite.replace`).
@@ -71,9 +74,23 @@ pub(crate) fn clear_page_children(tx: &Connection, id: i64) -> Result<(), StoreE
         "DELETE FROM screenshots WHERE url_id = ?1",
         "DELETE FROM minhash WHERE url_id = ?1",
         "DELETE FROM page_html WHERE url_id = ?1",
+        "DELETE FROM page_ai_inputs WHERE url_id = ?1",
     ] {
         tx.prepare_cached(sql)?.execute([id])?;
     }
+    reopen_input_skips(tx, id)
+}
+
+/// Einträge der URL mit `Skipped (input unavailable)` sind nach dem Neu-Crawlen wieder offen (08 AI-032, „Neu crawlen“): Fragen
+/// mit offener Zeile, eigene Prompts ohne Zeile. Nur hier und nicht beim Start eines KI-Laufs, denn der stellt vorhandene
+/// Einträge nicht um (K4-73); fehlt die Eingabe weiterhin, setzt er den Status neu.
+fn reopen_input_skips(tx: &Connection, id: i64) -> Result<(), StoreError> {
+    let skipped = AiStatus::SkippedInputUnavailable.to_string();
+    let open = AiStatus::Pending.to_string();
+    tx.prepare_cached("UPDATE ai_answers SET status = ?3 WHERE url_id = ?1 AND status = ?2")?
+        .execute(params![id, skipped, open])?;
+    tx.prepare_cached("DELETE FROM ai_prompt_results WHERE url_id = ?1 AND status = ?2")?
+        .execute(params![id, skipped])?;
     Ok(())
 }
 
@@ -142,6 +159,9 @@ pub(crate) fn write(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(),
     write_forms(tx, batch, seq)?;
     write_minhash(tx, batch, seq)?;
     write_api_values(tx, batch, seq)?;
+    for page in &batch.ai_inputs {
+        crate::ai::inputs::write(tx, page.url_id, &page.into())?;
+    }
     Ok(())
 }
 

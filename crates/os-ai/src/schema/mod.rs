@@ -171,7 +171,7 @@ impl RepairRequest {
         format!(
             "The previous answer was rejected by the JSON schema validator: {}. Answer again with JSON that \
              matches the schema exactly.",
-            self.validator_error
+            crate::prompt_text::single_line(&self.validator_error, 300)
         )
     }
 }
@@ -291,6 +291,21 @@ pub struct StructuredRun<R, E> {
 pub async fn run_with_repair<R, E, F, Fut>(
     schema: &ResponseSchema,
     repairs: RepairAttempts,
+    send: F,
+) -> StructuredRun<R, E>
+where
+    F: FnMut(Option<RepairRequest>) -> Fut,
+    Fut: Future<Output = Result<(RawAnswer, R), E>>,
+{
+    run_with_repair_redacted(schema, repairs, |text| text, send).await
+}
+
+/// Wie [`run_with_repair`]; jede Meldung der Prüfung läuft durch `redact`, bevor sie ins Protokoll oder in den
+/// Reparaturversuch gelangt: Sie zitiert den Inhalt der Antwort (INTEG-161 (16)).
+pub async fn run_with_repair_redacted<R, E, F, Fut>(
+    schema: &ResponseSchema,
+    repairs: RepairAttempts,
+    redact: impl Fn(String) -> String,
     mut send: F,
 ) -> StructuredRun<R, E>
 where
@@ -309,7 +324,7 @@ where
                 }
             }
         };
-        match evaluate(schema, raw) {
+        match evaluate(schema, raw).map_err(&redact) {
             Ok(Some(value)) => {
                 requests.push(ValidatedRequest {
                     meta,

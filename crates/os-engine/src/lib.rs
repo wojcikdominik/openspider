@@ -8,19 +8,24 @@
 //! Ab M2 (M2-F02): Rendering-Hook ([`Renderer`], `EngineDeps.renderer`, `render_glue`), [`add_urls`] und `memory`
 //! (Ressourcenschutz, CRAWL-129) als Stubs der Pakete E02/E05.
 
+pub mod ai_images;
 pub mod ai_input;
 pub mod ai_queue;
+pub(crate) mod budget;
 pub mod config_check;
 pub mod crawl;
 pub mod decide;
 pub mod diag;
 pub mod disk_guard;
 pub mod error;
+pub(crate) mod external_checks;
 pub mod frontier;
 pub mod lifecycle;
 pub mod list_input;
 pub mod memory;
+pub(crate) mod pattern_guard;
 pub mod progress;
+pub mod prompt_input;
 pub mod queue;
 pub(crate) mod queue_disk;
 pub(crate) mod queue_maint;
@@ -28,10 +33,12 @@ pub mod recompute;
 pub mod redirect;
 pub mod render_glue;
 pub mod rescan;
+pub(crate) mod resource_limits;
 pub mod resume;
 pub mod robots_glue;
 pub mod seen;
 pub mod sitemaps;
+pub(crate) mod trap_guard;
 pub mod types;
 pub mod worker;
 pub mod writer_thread;

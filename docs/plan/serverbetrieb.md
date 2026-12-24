@@ -16,6 +16,8 @@ Das Linux-CLI soll auf einem Server als Crawl-Arbeiter der Cloud-Variante laufen
 6. Geplante Läufe bekommen den Schutz im ersten Schnitt nur aus der Umgebung ihres Prozesses.
 7. Zielschutz zusammen mit einem Proxy wird abgelehnt.
 
+Nachtrag 22.12.2026: S4 und S5 werden jetzt gebaut, parallel zur Anbindung an evnxt, die vor den Embeddings kommt. S6 bleibt das letzte Paket und ist noch nicht gestartet.
+
 ## Pakete
 
 | Paket | Inhalt | Spec | Hängt ab von | Kanal |
@@ -25,6 +27,7 @@ Das Linux-CLI soll auf einem Server als Crawl-Arbeiter der Cloud-Variante laufen
 | S1e | Desktop-App führt einen geschützten Crawl geschützt weiter, statt abzulehnen (Nutzerentscheidung 14.12.2026) | OUT-275 Klärung 7 | S1d | Beta |
 | F2 | Rendering von Seiten auf nicht öffentlichen Adressen lädt Unterressourcen im Browser; öffentliche Seiten bleiben abgeschottet (Altfehler seit Einführung des Renderings, Befund aus S1c) | CRAWL-078 Nachtrag | – | stabil, 1.1.2 |
 | S2 | Lesesichten für Quelltext und Antwort-Header | OUT-276 | – | Beta |
+| S2b | Lesesichten für robots.txt und Sitemap-Dateien (Nachtrag 22.12.2026, vor S45-0) | OUT-277 | S2 | Beta |
 | S3 | Abweisungszähler und Einschränkungen im Manifest | CRAWL-154 | – | Beta |
 | S4 | Musterschlüssel, Musterdeckel und Fallenwächter | CRAWL-152, CRAWL-153 | S3 | Beta |
 | S5 | Budget und Body-Grenze für externe Prüfungen, Grenzen je Ressourcentyp | CRAWL-156 (`limits.*`), CRAWL-157 | S3 | Beta |
@@ -43,7 +46,21 @@ S1 wird in vier Teilpaketen nacheinander gebaut. Der gemeinsame Schutz liegt in 
 
 S2 läuft parallel zu S1a (andere Crates) und bekommt die nächste Migrationsnummer; S1d folgt danach.
 
-S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 bis S6 folgen danach; ob sie vor oder nach anderen Vorhaben gebaut werden, entscheidet die Planrunde.
+S1 bis S3 reichen der Cloud-Seite für den Schattenbetrieb. S4 und S5 sind seit dem 22.12.2026 zum Bau freigegeben; S6 folgt danach.
+
+### Teilpakete von S4 und S5 (Umsetzungsplan 22.12.2026)
+
+S4 und S5 greifen an denselben Stellen der Engine ein. Ein gemeinsames Fundament kommt zuerst, damit es nur eine Migration gibt.
+
+| Teilpaket | Inhalt | Hängt ab von | Migration |
+|---|---|---|---|
+| S45-0 | Fundament ohne Wirkung: Konfigurationsschlüssel, Gründe, Belegtabelle, Sicht `q_trap_evidence`, Manifest-Schlüssel, gemeinsame Einhängestelle in der Aufnahme | S2b | ja (Schema 11, nach S2b) |
+| S4a | Musterschlüssel, Musterdeckel, Beleg `cap`, Fortsetzen, Fixture `crawl-trap` (CRAWL-152) | S45-0 | nein |
+| S4b | Fallenwächter mit fünf Signalen (CRAWL-153) | S4a | nein |
+| S5a | Zweck „extern“ bleibt erhalten, Budget und Body-Grenze (CRAWL-156 `limits.*`) | S45-0 | nein |
+| S5b | Grenzen je Ressourcentyp (CRAWL-157) | S5a | nein |
+
+S4a und S5a laufen parallel; gemergt wird in der Reihenfolge S45-0, S4a, S5a, S4b, S5b. S45-0 wird nicht allein ausgeliefert, weil die Schalter bis zum jeweiligen Paket nichts bewirken.
 
 ## Ausführungsregeln
 

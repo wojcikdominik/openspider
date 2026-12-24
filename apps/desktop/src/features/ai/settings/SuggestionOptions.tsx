@@ -4,7 +4,7 @@
 // Werte außerhalb des Bereichs zeigt das Feld als Fehler und schreibt sie nicht in den Entwurf.
 import { useEffect, useState } from "react";
 import { useT } from "../../../i18n";
-import { Switch, TextField } from "../../../ui/primitives";
+import { Checkbox, Switch, TextField } from "../../../ui/primitives";
 import { useConfig } from "../../config/frame/context";
 
 /** Regeln aus 08 AI-075 in der Reihenfolge (1)–(6), Schlüssel wie `SuggestionRules` im Profil. */
@@ -20,7 +20,7 @@ export const CANDIDATES_RANGE = [1, 5] as const;
 export const REPAIR_ROUNDS_RANGE = [0, 3] as const;
 const DEFAULTS = { candidates: 3, repair_rounds: 2 };
 
-type Suggestions = Record<string, unknown> & { candidates?: number; repair_rounds?: number; rules?: Partial<Record<SuggestionRule, boolean>> };
+type Suggestions = Record<string, unknown> & { candidates?: number; repair_rounds?: number; h1_may_equal_title?: boolean; rules?: Partial<Record<SuggestionRule, boolean>> };
 
 function IntField({ label, value, range, anchor, onChange }: { label: string; value: number; range: readonly [number, number]; anchor: string; onChange: (v: number) => void }) {
   const t = useT();
@@ -71,6 +71,14 @@ export function SuggestionOptions() {
         anchor="ai.suggestions.repair_rounds"
         onChange={(repair_rounds) => set({ repair_rounds })}
       />
+      {/* AI-074: Standard an, der Standardwert steht nicht im Profil. */}
+      <Checkbox
+        anchor="ai.suggestions.h1_may_equal_title"
+        isSelected={current.h1_may_equal_title !== false}
+        onChange={(on) => set({ h1_may_equal_title: on })}
+      >
+        {t("ai-sugg-options-h1-may-equal-title")}
+      </Checkbox>
       <fieldset className="os-ai-fieldset" data-ai-suggestion-rules>
         <legend>{t("ai-sugg-options-rules")}</legend>
         {SUGGESTION_RULES.map((rule, i) => {

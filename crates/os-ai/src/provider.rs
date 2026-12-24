@@ -1,5 +1,6 @@
 //! Common contracts (AI-001). Model capabilities come from their declared source.
 use crate::preview::PreviewSwitch;
+use os_model::ai::sizes::{self, Size};
 use os_model::ai::AiStatus;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -35,6 +36,11 @@ pub enum CapabilitySource {
     AnthropicModels,
     OpenRouterModels,
     ModelCatalog,
+    /// Eigener Endpunkt (INTEG-161): Prüfung bzw. Angabe des Nutzers. `eu` = Angabe „Der Betreiber verarbeitet und
+    /// speichert in der EU“ (AI-019).
+    CustomEndpoint {
+        eu: bool,
+    },
 }
 /// Reasoning-Stufe einer Aufgabe (AI-011, Nachtrag 24.11.2026, Q00). Ordnung nur über [`ReasoningLevel::rank`]:
 /// `ModelDefault` steht außerhalb der Skala (kein Parameter, Verhalten des Modells). Serde-, Anzeige- und
@@ -166,13 +172,30 @@ pub struct Model {
     #[serde(default)]
     pub reasoning_levels: Vec<ReasoningLevel>,
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Input {
     Text { text: String },
     Image { media_type: String, base64: String },
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for Input {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text { text } => f
+                .debug_struct("Text")
+                .field("text", &sizes::text(text))
+                .finish(),
+            Self::Image { media_type, base64 } => f
+                .debug_struct("Image")
+                .field("media_type", media_type)
+                .field("base64", &Size::Bytes(base64.len()))
+                .finish(),
+        }
+    }
+}
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     pub model: Model,
     pub required: Capabilities,
@@ -188,6 +211,24 @@ pub struct Request {
     /// [`resolve_reasoning_level`]; der Adapter übersetzt sie (AI-002, AI-003, AI-005). Standard `ModelDefault`.
     #[serde(default)]
     pub reasoning: ReasoningLevel,
+}
+
+/// Nur Art und Größe (AI-026).
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Request")
+            .field("model", &self.model)
+            .field("required", &self.required)
+            .field("input", &self.input)
+            .field("instructions", &sizes::text(&self.instructions))
+            .field("questions", &self.questions.len())
+            .field("response_schema", &self.response_schema.is_some())
+            .field("max_tokens", &self.max_tokens)
+            .field("temperature", &self.temperature)
+            .field("effort", &self.effort)
+            .field("reasoning", &self.reasoning)
+            .finish()
+    }
 }
 impl Request {
     /// Derive mandatory requirements from the payload too, preventing a misdeclared image request.
@@ -249,6 +290,18 @@ pub enum ProviderError {
     OutputLimitReached {
         reason: String,
     },
+    /// Der Anbieter nimmt das Bildformat nicht an (AI-007: GIF bei Gemini); der Adapter hat nichts gesendet. Ob das Bild
+    /// umgewandelt oder übersprungen wird, entscheidet der Aufrufer.
+    UnsupportedImageFormat {
+        media_type: String,
+    },
+    /// Obergrenze der Requests ohne Preis erreicht (AI-013, Nachtrag 22.12.2026); nichts gesendet.
+    BudgetExceeded,
+    /// Der Lauf wurde pausiert bzw. gestoppt, bevor der Eintrag fertig war (AI-020): kein weiterer Versuch, der Eintrag
+    /// bleibt offen (`Pending`). `last` ist die Fehlerantwort des letzten gelaufenen Versuchs (`None` = nichts gesendet).
+    Interrupted {
+        last: Option<Box<ProviderError>>,
+    },
 }
 impl ProviderError {
     /// Fehlerklasse „Abbruch an der Ausgabegrenze“ mit dem Grund des Anbieters (M4-K10).
@@ -285,6 +338,9 @@ impl ProviderError {
             },
             Self::Transport { .. } => AiStatus::ConnectionFailed,
             Self::OutputLimitReached { .. } => AiStatus::OutputLimitReached,
+            Self::UnsupportedImageFormat { .. } => AiStatus::SkippedUnsupportedFormat,
+            Self::BudgetExceeded => AiStatus::BudgetExceeded,
+            Self::Interrupted { .. } => AiStatus::Pending,
         })
     }
 }
@@ -370,6 +426,21 @@ pub trait AiProvider: Send + Sync {
     /// Standard: keine (Anbieter ohne Schlüssel).
     fn rejection(&self) -> Option<crate::adapters::shared::Rejection> {
         None
+    }
+    /// Ursprung (Schema, Host, Port), an den die Einwilligung gebunden ist (AI-018, Nachtrag 22.12.2026); nur bei eigenen
+    /// Endpunkten.
+    fn origin(&self) -> Option<String> {
+        None
+    }
+    /// Text aus einer Antwort ohne die Geheimnisse dieses Kontos (K4-102, INTEG-161 (16)); Standard: unverändert (Anbieter
+    /// ohne Schlüssel).
+    fn redact(&self, text: &str) -> String {
+        text.to_string()
+    }
+    /// Zusätzliche Bestandteile des Cache-Schlüssels je Modell (eigene Endpunkte: Weg der strukturierten Ausgabe, AI-021).
+    fn cache_params(&self, model: &str) -> Value {
+        let _ = model;
+        Value::Object(Default::default())
     }
 }
 #[derive(Debug, Clone, PartialEq)]

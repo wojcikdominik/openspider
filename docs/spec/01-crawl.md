@@ -2314,6 +2314,22 @@ Grundsätze:
   - [ ] Pausieren nach 30 aufgenommenen URLs eines Musters und Fortsetzen: insgesamt werden 50 aufgenommen, nicht 80. Wird der Deckel in der Pause auf 80 erhöht, werden danach bis zu 30 weitere neu gefundene URLs aufgenommen; vorher abgewiesene werden nicht nachgeholt.
   - [ ] Muster `/kalender?monat=<n>` mit Deckel 50 → Beleg `cap` mit `counter_name = "monat"`; `/archiv/<jahr>/<monat>/` → `numeric_pair = true`; derselbe Aufbau mit einem Parameternamen außerhalb der Liste → Beleg `cap` ohne `counter_name`.
 - **Testfixture:** `crawl-trap`: Bereich `/liste/` mit 500 durchnummerierten Seiten, die aufeinander verlinken, Bereiche `calendar`, `filter`, `static`, Weiterleitungs- und Meta-Refresh-Kette, daneben 20 gewöhnliche Seiten.
+- **Nachtrag 22.12.2026 (Lücken aus dem Bau von S4a, vom Orchestrator bestätigt):**
+  1. Mit `pattern_exempt_sitemap_urls` werden Sitemap-URLs nie abgewiesen, zählen aber für ihr Muster mit.
+  2. Von Hand hinzugefügte URLs belegen keinen Platz. Eine am Deckel abgewiesene URL gilt beim Hinzufügen nicht als Duplikat und wird abgerufen.
+  3. Ressourcen und die Ziele ihrer HTTP-Weiterleitungen belegen keinen Platz, auch nicht nach dem Fortsetzen.
+  4. Früher abgewiesene URLs bleiben abgewiesen, auch wenn der Deckel in einer Pause erhöht oder ausgeschaltet wird; „Neu crawlen“ und das Hinzufügen von Hand holen sie nach.
+  5. Trifft eine Vorrangregel, bleibt `detail` im Beleg leer; `counter_name` steht in der Schreibweise der URL.
+  6. URLs des eigenen Hosts außerhalb des Startordners sind externe Prüfungen (CRAWL-156) und haben kein Muster.
+  7. Ein neuer Beleg schreibt eine `warn`-Zeile ins Log, kein Ereignis in die Crawl-Datei.
+  8. **Fragmente:** `/a`, `/a#x` und `/a#y` belegen zusammen einen Platz und zählen in Beleg und Manifest einmal, auch wenn sie mit „Fragmente crawlen“ mehrere Zeilen haben.
+  9. **Deckel in der Pause gesenkt:** URLs, die schon warten, werden noch abgerufen; abgewiesen werden nur neue Funde.
+  10. **Schlüsselregeln in der Pause geändert:** Beim Fortsetzen wird der Zählerstand nach den neuen Regeln aus der Datei neu gebildet.
+  11. **Vorrangregeln** treffen immer auf die ganze Adresse; `scope.regex_partial_match` gilt für sie nicht.
+  12. **Erst als Ressource, dann als Link gefunden:** Der Platz wird belegt, sobald die URL als Seite eingereiht wird.
+  13. **Mehrere Zählparameter:** `counter_name` nennt den ersten in der Reihenfolge der URL.
+  14. **robots.txt (Nachtrag 23.12.2026):** Ist die robots.txt des Hosts bei der Aufnahme schon bekannt und sperrt sie die URL, belegt die URL keinen Platz und wird weder vom Deckel noch vom Fallenwächter abgewiesen; sie bekommt wie sonst „Blocked by Robots.txt“ und zählt in `blocked_robots`. Ist die robots.txt noch nicht bekannt, belegt die URL einen Platz. Im Modus „robots.txt ignorieren“ ändert sich nichts. Grund: Sonst meldete das Manifest eine Einschränkung, obwohl nur fehlt, was die Website ohnehin sperrt.
+    - [ ] Startseite mit 500 Links auf `/suche?q=<n>`, `Disallow: /suche`, Deckel 50 → 500 Zeilen „Blocked by Robots.txt“, `blocked_robots` = 500, `discarded_pattern_cap` = 0, `restricted` = 0. Dasselbe nach Pause und Fortsetzen.
 
 ### CRAWL-153 Fallenwächter
 - **Priorität:** P1
@@ -2329,7 +2345,7 @@ Grundsätze:
   | `level` | Am Ende des Crawls: Eine Crawl-Tiefe hat mehr als `level_factor`-mal so viele abgerufene interne HTML-Seiten wie die vorige, mindestens `level_min_urls`, und mindestens `level_share` Prozent davon gehören zu einem Muster. | der Musterschlüssel | Nur Beleg, keine Bremse. Berechnet wird einmal am Ende aus den gespeicherten Daten; die Mindesttiefe einer URL kann sich während des Crawls noch ändern. |
 
   Reihenfolge, Ausnahmen und Zählregel wie in CRAWL-152: Der Wächter prüft nach den bestehenden Grenzen und vor dem Musterdeckel; Start-URL, Listen-URLs, Ressourcen und Ziele von HTTP-Weiterleitungen weist er nie ab; für Sitemap-URLs gilt derselbe Schalter. Trägt eine URL mehrere Signale, gilt das erste der Reihenfolge `repeat`, `depth`, `params`, `content`. Sitzungskennungen in URLs erkennt der Wächter nicht eigens; sie fallen über Musterschlüssel, Musterdeckel und `params` auf.
-- **Eingaben/Konfiguration:** `trap_guard.enabled` (Standard `false`); `trap_guard.signals` (Liste aus `repeat`, `depth`, `params`, `content`, `level`; Standard alle; ein unbekannter Name → Exit-Code 2); `trap_guard.evidence_pages` (0 – 1 000, Standard 3; `0` = ab der ersten URL abweisen); `trap_guard.max_path_segments` (2 – 100, Standard 10); `trap_guard.param_sets` (2 – 1 000, Standard 10); `trap_guard.param_extra_urls` (0 – 100 000, Standard 50); `trap_guard.content_min_pages` (2 – 100 000, Standard 20); `trap_guard.content_share` (1 – 100, Standard 80); `trap_guard.level_factor` (Dezimalzahl > 1, Standard 8); `trap_guard.level_min_urls` (≥ 1, Standard 1 000); `trap_guard.level_share` (1 – 100, Standard 80).
+- **Eingaben/Konfiguration:** `trap_guard.enabled` (Standard `false`); `trap_guard.signals` (Liste aus `repeat`, `depth`, `params`, `content`, `level`; Standard alle; ein unbekannter Name → Exit-Code 2); `trap_guard.evidence_pages` (0 – 1 000, Standard 3; `0` = ab der ersten URL abweisen); `trap_guard.max_path_segments` (2 – 100, Standard 10); `trap_guard.param_sets` (2 – 1 000, Standard 30); `trap_guard.param_extra_urls` (0 – 100 000, Standard 50); `trap_guard.content_min_pages` (2 – 100 000, Standard 20); `trap_guard.content_share` (1 – 100, Standard 80); `trap_guard.level_factor` (Dezimalzahl > 1, Standard 8); `trap_guard.level_min_urls` (≥ 1, Standard 1 000); `trap_guard.level_share` (1 – 100, Standard 80).
 - **Ausgabe:**
   - Je Muster und Signal ein Beleg in der Crawl-Datei. Ein Muster kann Belege mehrerer Signale haben.
   - Neue Lesesicht `q_trap_evidence` (additiv nach OUT-234, in `q_columns` beschrieben), eine Zeile je Beleg:
@@ -2363,6 +2379,20 @@ Grundsätze:
   - [ ] `q_trap_evidence` liefert für die Fixture die erwarteten Zeilen (Golden nach Normalisierung der Zeiten). Je Beleg entspricht `rejected` der Zahl der verschiedenen Link-Ziele des Musters in den ausgelieferten Seiten abzüglich der abgerufenen; die Sicht ist ohne OpenSpider-Code lesbar (Beispielleser).
   - [ ] Start-URL, Listen-URLs, Ressourcen und Ziele von HTTP-Weiterleitungen werden von keinem Signal abgewiesen; Sitemap-URLs nur mit `limits.pattern_exempt_sitemap_urls = true` nicht.
 - **Testfixture:** `crawl-trap` mit den Bereichen `repeat`, `depth`, `params`, `calendar`, `same-content`, `same-404`, `level` und 20 gewöhnlichen Seiten, auf zwei Hosts; alle Bereiche werden vom Fixture-Server erzeugt und sind ohne Ende verlinkt.
+- **Nachtrag 22.12.2026 (Entscheidungen des Orchestrators nach dem Bau von S4b) – keine echten Seiten verlieren:** Der Bau zeigte zwei Fälle, in denen gewöhnliche Websites Seiten verlieren. Es gilt deshalb abweichend von der Tabelle:
+  1. **`params` zählt nur Kombinationen:** Vor dem Zählen fallen Namen der Blätterung weg (`page`, `p`, `paged`, `seite`, `pg`, `offset`, `start`, ohne Rücksicht auf Groß- und Kleinschreibung). Eine Namensmenge zählt nur, wenn danach mindestens **zwei** Namen übrig sind. URLs mit keinem oder einem übrigen Namen zählen nicht und werden von `params` nie abgewiesen.
+  Die Schwelle `param_sets` steigt von 10 auf **30**, weil manche Systeme alle Seiten über ein einziges Skript ausliefern (`/index.php?…`) und dabei leicht mehr als zehn Kombinationen benutzen. Das Kriterium oben mit sechs Parameternamen gilt mit 30 statt zehn.
+  2. **`content` zählt nur Seiten mit Inhalt:** Seiten mit weniger als 10 Wörtern sichtbarem Text im Quelltext zählen nicht (leere Gerüste, deren Inhalt erst im Browser entsteht). Mit JavaScript-Rendering ist der Hash des sichtbaren Texts nach dem Rendern maßgeblich, nicht der des Quelltexts; der letzte Satz des Kriteriums „Mit Rendering und nachgeladenem … greift das Signal ebenfalls“ entfällt.
+  3. Bestätigte Festlegungen aus dem Bau: Von `repeat`, `depth`, `params` entscheidet das erste Signal; `content` merkt sich höchstens 128 Hashes je Muster und sperrt nie zu früh; Fragment-URLs und „Neu crawlen“ zählen für `content` nicht; `level` zählt HTML-Antworten ohne 3xx; die Schlüssel in `detail` stehen im Handbuch.
+  - [ ] Kategorie mit elf einzelnen Filtern und 100 Blätterseiten, dazu jeder Filter mit Blätterung → keine Abweisung. Alle Kombinationen aus sechs Namen → `params` greift ab der dreißigsten Kombination mit mindestens zwei Namen (57 sind möglich).
+  - [ ] Shop, dessen Seiten alle unter `/index.php` liegen, mit 15 verschiedenen Kombinationen aus zwei bis vier Namen und 300 Produkten → keine Abweisung.
+  - [ ] 60 Produkte mit gleichem, fast leerem Quelltext und verschiedenem Inhalt nach dem Rendern → alle abgerufen, mit und ohne Rendering. 60 Seiten mit gleichem sichtbarem Text → `content` greift.
+- **Klarstellungen 23.12.2026 (nach der unabhängigen Abnahme):**
+  1. **Sichtbarer Text** für `content` ist der Text des Inhaltsbereichs (`content.area`): ohne `script`, `style`, `noscript`, `template` und `svg`, nach der Vorgabe auch ohne `nav`, `footer`, `header` und `aside`.
+  2. Das Muster von `depth` endet ohne Schrägstrich, das von `repeat` mit einem.
+  3. `admitted` zählt bei `repeat`, `depth` und `params` nur aufgenommene URLs, die das Signal tragen, bei `params` auch die vor der Schwelle; eine URL mit `repeat` und `depth` zählt nur bei `repeat`.
+  4. **Geänderte Schwellen** gelten beim Fortsetzen sofort, gemessen an den gespeicherten Zählständen. Wird der Wächter erst in der Pause eingeschaltet, zählen frühere Seiten für `content` nicht, frühere URLs für `repeat`, `depth` und `params` schon.
+  5. **Später (eigenes Paket, nicht 1.2):** Bei gesperrtem `content`-Muster jede n-te neue Adresse als Stichprobe abrufen und die Sperre aufheben, wenn der Inhalt abweicht. Bis dahin gilt: Zwanzig gleiche Platzhalterseiten am Anfang eines Musters sperren auch die echten Seiten dahinter; die Datei weist das aus (`restricted`, `q_trap_evidence`).
 
 ### CRAWL-154 Abweisungszähler und Einschränkungen im Manifest
 - **Priorität:** P1
@@ -2475,6 +2505,14 @@ Grundsätze:
   - [ ] Die Seitengrenze aus CRAWL-155 wird durch externe Prüfungen nicht verbraucht; nach Erreichen der Seitengrenze werden die externen Ziele der bereits abgerufenen Seiten noch im Rahmen des Budgets geprüft.
   - [ ] Pause per Signal während laufender externer Prüfungen: Der Crawl endet sauber (OUT-206), `external_urls_checked` und `external_urls_skipped` nennen den Stand. Ein erschöpftes Budget setzt `restricted` nicht.
 - **Testfixture:** `crawl-scope-basic` um zwei weitere fremde Hosts, eine Seite mit 300 externen Links, ein großes externes Ziel und fremde Hosts mit sperrender bzw. nicht erreichbarer robots.txt erweitert.
+- **Nachtrag 22.12.2026 (Lücken aus dem Bau von S5a, vom Orchestrator bestätigt):**
+  1. Am Budget übersprungene URLs bleiben übersprungen, auch wenn es in einer Pause erhöht wird; „Neu crawlen“ holt sie nach (wie CRAWL-152).
+  2. Abgeschnittene Antworten externer Prüfungen auf dem eigenen Host zählen nicht in `pages_truncated`.
+  3. Eine externe Prüfung bleibt eine: Pausieren, Fortsetzen, Absturz, Auslagern der Warteschlange und „Neu crawlen“ machen aus ihr keine ausgewertete Seite. Dateien älterer Versionen leiten das aus Startordner und erstem Fundweg ab.
+  4. **Rahmen (`iframe`, `frame`) sind Seiten, keine Ressourcen:** Liegt ihre Adresse auf dem eigenen Host außerhalb des Startordners, sind sie externe Prüfungen: abgerufen, aber nicht ausgewertet, und ihre Links werden nicht verfolgt. Innerhalb des Startordners werden sie wie bisher als Seiten ausgewertet. Klärung 2 („Ressourcen“) meint Bilder, CSS, JavaScript, Medien und Schriften. Das ändert ab 1.2 das Ergebnis von Unterordner-Crawls mit solchen Rahmen.
+  5. **Wiederholungen:** Für externe Prüfungen gelten die Wiederholungsregeln aus CRAWL-097 unverändert, auch bei 429 mit `Retry-After`. Der Satz, eine abgewiesene URL werde nicht erneut abgerufen, meint die Abweisung am Budget. Eine Wiederholung belegt keinen weiteren Platz und zählt die URL nur einmal.
+  6. **Zähler nach „Neu crawlen“:** `external_urls_checked` und `external_urls_skipped` beschreiben immer den heutigen Stand der Datei: Eine übersprungene URL, die „Neu crawlen“ prüft, wechselt vom zweiten in den ersten Zähler.
+  7. **Statustext:** Für am Budget übersprungene URLs „Not Checked (Budget)“, in beiden Sprachen und allen Tabs gleich.
 
 ### CRAWL-157 Grenzen für Ressourcen
 - **Priorität:** P1
@@ -2499,6 +2537,23 @@ Grundsätze:
   - [ ] Mit JavaScript-Rendering und `max_javascript_urls = 1`: Der Crawler ruft höchstens 1 Skript selbst ab; die Zeilen der vom Browser geladenen Skripte sind dieselben wie ohne Grenze.
 - **Testfixture:** `crawl-limits` (Website mit vielen Bildern, mehreren CSS-, JavaScript-, Schrift- und Mediendateien).
 
+**Klärungen vor dem Bau von S4 und S5** (Orchestrator, 22.12.2026, aus dem Umsetzungsplan; der Nutzer kann jede davon ändern):
+1. **URLs des eigenen Hosts außerhalb des Startordners** (CRAWL-010, CRAWL-156) sind externe Prüfungen, und zwar vom Fund bis zum Ende des Crawls: Der Zweck „extern“ bleibt beim Pausieren, Fortsetzen und beim Auslagern der Warteschlange erhalten. Bis hierher ging er dabei verloren, und die URL wurde wie eine Seite des Crawls ausgewertet; das ist ein Fehler und wird mit S5a behoben. Die Anzeige im Tab „Intern“ und der Zähler `queue_remaining` (CRAWL-154) ändern sich nicht.
+2. **Ressourcen des eigenen Hosts außerhalb des Startordners** sind gewöhnliche interne Ressourcen (CRAWL-010) und zählen gegen die Grenzen aus CRAWL-157, nicht ins Budget aus CRAWL-156.
+3. **Was als geprüft zählt:** `external_urls_checked` zählt externe URLs mit versuchtem Abruf. Eine per robots.txt gesperrte externe URL belegt einen Platz im Budget, zählt aber nicht als geprüft. Dasselbe gilt für eine vom Zielschutz abgelehnte externe URL (OUT-275): Sie belegt einen Platz, zählt aber nicht als geprüft, weil keine Verbindung entstand. Abrufe von robots.txt und Sitemaps zählen nie.
+4. **Budget und Weiterleitungen:** Das Budget gilt auch für externe Weiterleitungsziele, auch mit „Weiterleitungen immer folgen“ (CRAWL-030). Ist es erschöpft, endet die Kette dort, und das Ziel zählt als übersprungen. Dasselbe gilt für die Grenzen aus CRAWL-157.
+5. **Budget je Host:** Maßgeblich ist der Hostname ohne Schema und Port.
+6. **Body-Grenze:** `limits.external_body_kb` gilt für Abrufe, von denen nur der Status gebraucht wird. Werden externe Seiten wegen „immer folgen“ ausgewertet, gilt für sie „Max. Seitengröße“. Es gilt immer der kleinere der beiden Werte. Die Grenze gilt auch für komprimierte Antworten: Der Body wird im Strom gelesen und nach der Grenze abgebrochen, gleich welche Länge der Server ankündigt.
+7. **Grund einer Abweisung:** Wird eine URL, die schon mit einem anderen Grund in der Datei steht, später am Musterdeckel oder vom Fallenwächter abgewiesen, gilt der neue Grund. `rejected` und die Zähler aus CRAWL-154 stimmen so überein.
+8. **Eingebettete Rahmen** (`iframe`, `frame`) werden vom Musterdeckel und vom Fallenwächter wie Links behandelt; in CRAWL-157 zählen sie zu keinem Typ. `object`, `embed` und `preload` ohne erkennbaren Typ hängen am Schalter CSS und zählen gegen die CSS-Grenze. **URLs aus API-Quellen und hreflang-Ziele aus Sitemaps** werden gedeckelt; `limits.pattern_exempt_sitemap_urls` nimmt nur die Einträge `<loc>` aus.
+9. **Eine URL mit Fragment** belegt höchstens einen Platz im Deckel, auch wenn sie mit und ohne Fragment geprüft wird. Die Umleitung auf `https` nach HSTS gilt wie eine HTTP-Weiterleitung und ist vom Deckel ausgenommen.
+10. **Zeitpunkt der Belege:** `repeat`, `depth` und `params` entstehen mit der ersten Abweisung, `content` mit der Sperre des Musters. `level` entsteht bei jedem Ende des Crawls durch die Engine, nicht bei einer Pause; endet ein fortgesetzter Crawl erneut, ersetzt der neue Beleg den alten. Wird ein pausierter Crawl gestoppt, ohne dass die Engine läuft, entsteht kein Beleg `level`.
+11. **`params`:** Das Signal tragen nur URLs mit Parametern. Trifft eine Vorrangregel, ist der Pfadstamm trotzdem der des normalen Musterschlüssels. Das `detail` nennt die Zahl der Namensmengen beim Erreichen der Schwelle.
+12. **`content` ohne Hash:** Ist das Speichern des Hash abgeschaltet (`extraction.hash = false`), wirkt das Signal nicht; beim Start steht dazu ein Hinweis im Log. Je Muster merkt sich der Wächter nur eine begrenzte Zahl von Hashes; ob ein Anteil von `content_share` erreicht ist, muss er trotzdem richtig erkennen.
+13. **Anzeige:** Am Musterdeckel und vom Fallenwächter abgewiesene URLs erscheinen wie die an anderen Limits abgewiesenen nicht in den Tabellen. Wegen eines Budgets oder einer Ressourcengrenze übersprungene URLs erscheinen dort als Zeilen ohne Statuscode, mit einem eigenen Statustext.
+14. **`q_trap_evidence`** enthält Adressen fremder Websites und steht deshalb wie `q_page_html` nicht auf der Positivliste der KI-Abfrage; das MCP-Werkzeug `sql_query` (AGENT-014) kann sie wie jede andere Sicht lesen.
+15. **Oberfläche:** Die neuen Einstellungen sind nur über Konfigurationsdatei und `--set` erreichbar.
+
 **Offene Punkte dieses Nachtrags:**
 1. Geklärt (Abgleich mit der Cloud-Seite, 14.12.2026): Die Regel des Musterschlüssels entspricht der des bisherigen Crawlers bis auf drei gewollte Unterschiede – der Host gehört zum Schlüssel, Vorrangregeln sind Regex nach den Konventionen dieses Kapitels statt Teilzeichenketten, und abgewiesene URLs werden als verschiedene URLs gezählt, nicht je Abweisung.
 2. Geklärt (unabhängige Prüfung, 14.12.2026): Die Zähler brauchen kein eigenes Gedächtnis und keine Untergrenzen; abgewiesene URLs stehen schon in der Datei, und es sind nur so viele, wie die abgerufenen Seiten verlinken.
@@ -2510,3 +2565,4 @@ Grundsätze:
 8. Offen: `urls_crawled` im Manifest zählt bearbeitete Zeilen einschließlich solcher ohne HTTP-Antwort (beobachtet am 14.12.2026); an der Gesamtgrenze gibt nur eine robots-Sperre ihren Platz zurück, andere Zeilen ohne Antwort verbrauchen ihn. Ob das so bleiben soll, ist nicht entschieden.
 9. Interne Nicht-HTML-Ziele (PDF, Archive) werden bis „Max. Seitengröße“ geladen. Eine eigene Body-Grenze dafür ist nicht vorgesehen, weil Größe und Hash den vollen Body brauchen.
 10. robots.txt mit mehr als 5 Weiterleitungen gilt nach CRAWL-100 wie 404 (alles erlaubt). Für fremde Hosts im Serverbetrieb wäre die strengere Lesart „nicht erreichbar“ denkbar, als weiterer Wert von `robots.unreachable_policy` oder als eigener Fall. Wunsch der Cloud-Seite, kein Muss; nicht Teil dieses Nachtrags.
+- **Klarstellung 23.12.2026:** Eine Ressource über ihrer Grenze trägt den Statustext „Not Crawled (Resource Limit)“. Sperrt eine schon bekannte robots.txt die Ressource, belegt sie keinen Platz (wie CRAWL-152, Punkt 14).
