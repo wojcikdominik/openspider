@@ -45,6 +45,17 @@ async function crawled(alpha: Alpha, threshold: number) {
   await alpha.selectTab("AI Decisions");
 }
 
+/** Wählt die erste Zeile, sobald sie geladen ist. Vorher geht der Klick ins Leere, und ohne ausgewählte Zeile öffnet Shift+F10 kein
+ *  Menü (Windows-CI 24.12.2026; mit 600 ms verzögerten Antworten auf `view.open`/`view.rows` nachgestellt). */
+async function selectFirstRow(page: Page) {
+  await expect(page.getByTestId("analysis-feedback")).toHaveText("Analysis completed", { timeout: 20_000 });
+  const grid = page.locator(".os-data-grid");
+  const row = grid.locator('[role=row][aria-rowindex="2"]');
+  await expect(row).toHaveAttribute("aria-busy", "false");
+  await grid.click({ position: { x: 225, y: 43 } });
+  await expect(row).toHaveAttribute("aria-selected", "true");
+}
+
 // spec: AI-039 [M4]
 // spec: AI-012 [M4]
 // spec: AI-018 [M4]
@@ -108,7 +119,7 @@ test("automatische Ausführung, Kontextmenü KI und Schalter aus", async ({ alph
     return dto.config.ai?.auto_run;
   }).toBe(true);
 
-  await page.locator(".os-data-grid").click({ position: { x: 225, y: 43 } });
+  await selectFirstRow(page);
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("menuitem", { name: "AI → Retry failed requests", exact: true })).toBeEnabled();
   await expect(page.getByRole("menuitem", { name: "AI → Retry refusals", exact: true })).toBeEnabled();
@@ -126,7 +137,7 @@ test("automatische Ausführung, Kontextmenü KI und Schalter aus", async ({ alph
   await alpha.invoke("settings.set", { patch: { aiApp: { previewEnabled: false } } });
   await expect(bar).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "AI Decisions" })).toHaveCount(0);
-  await page.locator(".os-data-grid").click({ position: { x: 225, y: 43 } });
+  await selectFirstRow(page);
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("menuitem", { name: "Copy rows", exact: true })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^AI →/ })).toHaveCount(0);
