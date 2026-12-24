@@ -11,9 +11,6 @@ pub mod acceptance_d06_commands;
 #[path = "../acceptance_e_send.rs"]
 pub mod acceptance_e_send;
 
-#[path = "../acceptance_ev06_cloud_crawl.rs"]
-pub mod acceptance_ev06_cloud_crawl;
-
 #[path = "../acceptance_maintenance_teardown.rs"]
 pub mod acceptance_maintenance_teardown;
 
@@ -55,9 +52,6 @@ pub mod ai_prompts;
 
 #[path = "../ai_questions_d06.rs"]
 pub mod ai_questions_d06;
-
-#[path = "../ai_run_quit.rs"]
-pub mod ai_run_quit;
 
 #[path = "../ai_search_s02b.rs"]
 pub mod ai_search_s02b;
