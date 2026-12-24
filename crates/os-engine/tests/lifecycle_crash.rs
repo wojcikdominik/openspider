@@ -325,14 +325,9 @@ async fn a_killed_crawl_is_incomplete_and_consistent_and_resumes_to_the_referenc
     check_repeats(&before, &stored, &site.request_counts());
 }
 
-/// Verzögerung je Batch der Prüfsenke im Ursachentest. Nach jeder `STORED`-Zeile folgt der nächste Commit frühestens
-/// so viel später (die Senke wartet vor dem Schreiben); in dieser Zeit rufen die Worker weiter ab und füllen den
-/// Kanal (Rückstau, `CHANNEL_CAPACITY`).
-const SLOW_SINK_MS: u64 = 5_000;
-/// Sicheres Fenster nach einer `STORED`-Zeile, in dem der Test abbricht: deutlich unter [`SLOW_SINK_MS`], damit
-/// beim Abbruch genau der gemeldete Stand gespeichert ist.
-const KILL_WINDOW: Duration = Duration::from_millis(SLOW_SINK_MS - 1_500);
-/// Seiten, die beim Abbruch des Ursachentests mindestens gespeichert sind (damit (a) viele URLs prüft).
+/// Seiten, die beim Abbruch des Ursachentests mindestens gespeichert sind (damit (a) viele URLs prüft). Ab diesem
+/// Stand schreibt die Prüfsenke des Kindes nichts mehr fest; die Worker rufen weiter ab und füllen den Kanal
+/// (Rückstau, `CHANNEL_CAPACITY`).
 const STORED_BEFORE_KILL: u64 = 100;
 /// Abgerufen, aber nicht gespeichert, beim Abbruch mindestens (gemeldet `crawled` − gespeicherte Seiten): klar über
 /// der früheren Planzahl Threads + 200.
@@ -340,7 +335,7 @@ const GAP_AT_KILL: u64 = 300;
 
 // Ursache der früheren roten Läufe („wiederholte Abrufe über Threads + 200“): Was beim Abbruch abgerufen, aber
 // noch nicht festgeschrieben ist, liegt im Kanal und im offenen Batch und darf nach K-49 bis zu Threads +
-// `CHANNEL_CAPACITY` + `BATCH_PAGES_BACKLOG` groß sein. Eine verzögerte Senke macht diese Lücke gezielt größer als
+// `CHANNEL_CAPACITY` + `BATCH_PAGES_BACKLOG` groß sein. Eine angehaltene Senke macht diese Lücke gezielt größer als
 // 200; (a)–(d) gelten trotzdem, das Fortsetzen ergibt den Referenzcrawl.
 // spec: CRAWL-125, PERF-005
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -365,20 +360,21 @@ async fn with_a_slow_store_the_gap_at_the_kill_exceeds_200_and_only_unstored_url
         .args(["--start", &start_url()])
         .args(["--resolve", &format!("*.test={}", site.addr())])
         .args(["--threads", &THREADS.to_string()])
-        .args(["--slow-sink-ms", &SLOW_SINK_MS.to_string()])
+        .args(["--hold-sink-after", &STORED_BEFORE_KILL.to_string()])
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
         .expect("crawl_child startet");
     let lines = lines_of(&mut child);
 
-    // Abbruch im sicheren Fenster nach einem Commit (bis dahin kein weiterer Commit), sobald genug gespeichert ist
-    // und das Kind mindestens GAP_AT_KILL Seiten mehr abgerufen als gespeichert hat. Hängt nicht von der
-    // Abrufgeschwindigkeit ab: Reicht ein Fenster nicht, wartet der Test auf den nächsten Commit.
+    // Abbruch, sobald die Senke angehalten ist (kein weiterer Commit) und das Kind mindestens GAP_AT_KILL Seiten mehr
+    // abgerufen als gespeichert hat. Hängt nicht von der Abrufgeschwindigkeit ab: Solange die Senke hält, kann der
+    // Crawl nicht enden (vorher eine Senke mit 5 s Verzögerung je Batch; auf langsamen macOS-Runnern war das Kind am
+    // 03.12., 08.12. und 24.12.2026 fertig, bevor die Lücke groß genug war).
     let deadline = Instant::now() + CHILD_DEADLINE;
     let mut last: Option<String> = None;
     let mut crawled = 0;
-    let mut commit: Option<(Instant, u64)> = None;
+    let mut stored = 0;
     let stored_at_kill = loop {
         let line = lines
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -394,18 +390,13 @@ async fn with_a_slow_store_the_gap_at_the_kill_exceeds_200_and_only_unstored_url
             .and_then(|r| r.split_whitespace().next())
             .and_then(|n| n.parse::<u64>().ok())
         {
-            commit = Some((Instant::now(), pages));
+            stored = pages;
         }
         if let Some(n) = crawled_of(&line) {
             crawled = n;
         }
-        if let Some((at, pages)) = commit {
-            if pages >= STORED_BEFORE_KILL
-                && crawled >= pages + GAP_AT_KILL
-                && at.elapsed() < KILL_WINDOW
-            {
-                break pages;
-            }
+        if stored >= STORED_BEFORE_KILL && crawled >= stored + GAP_AT_KILL {
+            break stored;
         }
         last = Some(line);
     };
@@ -448,7 +439,7 @@ async fn with_a_slow_store_the_gap_at_the_kill_exceeds_200_and_only_unstored_url
 
     let t_resume = t0.elapsed() - t_ref - t_child;
     eprintln!(
-        "lifecycle_crash (langsame Senke): Abbruch bei {crawled} gemeldet, {stored_at_kill} Seiten gespeichert; \
+        "lifecycle_crash (angehaltene Senke): Abbruch bei {crawled} gemeldet, {stored_at_kill} Seiten gespeichert; \
          Referenz {t_ref:.1?}, Kind {t_child:.1?}, Fortsetzen {t_resume:.1?}"
     );
     let repeats = check_repeats(&before, &stored, &site.request_counts());
