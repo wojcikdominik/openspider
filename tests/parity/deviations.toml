@@ -448,7 +448,7 @@ kind = "OS-Festlegung"
 export = "crawl_overview"
 reason = "OUT-080: needs_config/needs_rendering liefert einen leeren Zähler, keine aktivierte Analyse. Nur Nullwerte der Referenz werden entschuldigt."
 column = "URLs"
-key_prefixes = ["content | near duplicates", "images | background images", "images | incorrectly sized images", "url | broken bookmark"]
+key_prefixes = ["content | near duplicates", "content | semantically similar", "content | low relevance content", "images | background images", "images | incorrectly sized images", "url | broken bookmark"]
 ref = "0"
 os = ""
 
