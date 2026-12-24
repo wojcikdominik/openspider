@@ -61,6 +61,8 @@ MARKERS = [
     (r"\bcrash::", "Absturzbehandlung mit prozessweitem Zustand"),
     (r"\bdiag::\{?[^;]*\b(reset|snapshot)\b", "liest oder leert prozessweite Zähler"),
     (r"\bsecret_store_from_env\(|\bAppConfig::from_env\(", "prozessweiter Geheimnisspeicher"),
+    (r"\bquit::confirm\([^;]*?\btrue\s*,?\s*\)|\bconfirmQuit\b[^;]*?\btrue\b|\babort_all\(",
+     "beendet eine App und bricht damit alle KI-Läufe des Prozesses ab"),
     (r"\bstatic \w+: *((tokio::sync|std::sync)::)?Mutex<\(\)>", "Tests laufen absichtlich nacheinander (Sperre je Programm)"),
 ]
 
