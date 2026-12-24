@@ -686,6 +686,12 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # Paketauswahl absichtlich in Wörter zerlegt
           cargo test --locked --no-run ${TESTS_B_PAKETE:?Paketauswahl fehlt}
+      # 24.12.2026: `m2_process` (os-mcp) und `acceptance_s2_page_html_bodies` (os-store) starten die CLI. Ungeteilt entstand sie
+      # nebenbei mit den Tests von os-cli; die laufen jetzt in Hälfte A, also baut Hälfte B die Programme selbst
+      # (wie paket-linux.yml).
+      - name: CLI und Testserver bauen (Hälfte B)
+        if: ${{ matrix.haelfte == 'B' }}
+        run: cargo build --locked -p os-cli --bin openspider -p os-testsite --bin os-testsite
       - name: Rust tests, Teil 2
         # 60 min wie zuvor im Job `ci` (Ja des Nutzers vom 16.12.2026, K2-63). 22.12.2026: unter macOS Intel 90 min (Ja des
         # Nutzers vom 22.12.2026, K2-63); gemessen waren dort 56 min 40 s von 60 min, ohne roten Test. macos-arm64
