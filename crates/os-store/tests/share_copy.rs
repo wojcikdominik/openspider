@@ -2122,8 +2122,8 @@ fn bench_copy_of_a_large_crawl() {
 }
 
 /// Packt eine vorhandene Crawl-Datei (`OS_SHARE_SOURCE`) nach `OS_SHARE_DEST`, für Beispieldateien an den Empfänger. Daneben
-/// entstehen `<ziel>.json` mit den Angaben der Anmeldung und `<ziel>.entpackt` zum Nachlesen.
-// spec: CLOUD-011
+/// entstehen `<ziel>.json` mit den Angaben der Anmeldung und `<ziel>.entpackt` zum Nachlesen. Werkzeug, kein Nachweis: deshalb
+/// ohne Spec-Tag (CLOUD-011 prüfen die Tests oben und `acceptance_ev01_copy.rs`).
 #[test]
 #[ignore = "Manuell (EV-01): Beispieldatei packen (OS_SHARE_SOURCE, OS_SHARE_DEST)"]
 fn pack_a_given_crawl() {

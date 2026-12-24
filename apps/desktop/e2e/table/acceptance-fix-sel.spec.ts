@@ -240,12 +240,26 @@ test("P2: start, open and clear in this window leave no selection, at once and a
   await expectNoSelection(page, "after clearing");
 });
 
-/** Total of Internal/All in the core's current content for this window. */
+/**
+ * Total of Internal/All in the core's current content for this window. A build that outlasts the core's synchronous window
+ * (300 ms, UI-141) is answered with `building` and no total; the number then comes with the result of the build operation,
+ * which is awaited like the table does. A build that fails, is cancelled or does not end in time throws.
+ */
 async function coreTotal(page: Page): Promise<number> {
   return page.evaluate(async () => {
-    const { view } = await import("/src/ipc/view.ts" as string);
+    const [{ view }, { useSession }] = await Promise.all(["/src/ipc/view.ts", "/src/state/session.ts"].map(m => import(m)));
     const handle = await view.open({ spec: { kind: "tab", tab: "Internal", filter: "All", sort: [] }, columns: ["Address"] });
-    try { return handle.total as number; } finally { await view.close({ viewId: handle.viewId }); }
+    try {
+      if (handle.state !== "building") return handle.total as number;
+      const opId = handle.op.opId as string; const deadline = performance.now() + 20_000;
+      for (;;) {
+        const status = useSession.getState().ops[opId];
+        if (status?.state === "done") return status.result.total as number;
+        if (status && status.state !== "running") throw new Error(`view build ${status.state}: ${JSON.stringify(status.error ?? null)}`);
+        if (performance.now() > deadline) throw new Error(`view build not finished after 20 s: ${JSON.stringify(status ?? null)}`);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    } finally { await view.close({ viewId: handle.viewId }); }
   });
 }
 const rowAction = (page: Page) => page.getByRole("menuitem", { name: /^(Recrawl|Remove)$/ });
