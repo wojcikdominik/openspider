@@ -121,12 +121,26 @@ export function ReviewPanel({ urlId, selected }: ReviewPanelProps) {
     return () => controller.abort();
   }, [serp.title, serp.description, data, element]);
 
-  // Nach einer Aktion verschwindet deren Schaltfläche oft (Bearbeiten → Übernehmen); der Fokus bleibt dann im Bereich.
+  // Nach einer Aktion ist deren Schaltfläche oft weg oder gesperrt (Bearbeiten → Übernehmen); der Fokus bleibt dann im Bereich.
+  // Geprüft wird nach jedem Commit, nicht über einen Timer: der kann vor dem Commit laufen, der die Schaltflächen wieder
+  // freigibt, und fände dann keine. So gilt es auch, wenn erst der nachgeladene Stand die fokussierte Schaltfläche sperrt.
+  // Es endet, sobald der Fokus woanders ist oder der Nutzer klickt.
   const actions = useRef<HTMLDivElement>(null);
-  const keepFocus = () => setTimeout(() => {
+  const keepFocus = useRef(false);
+  useEffect(() => {
+    if (!keepFocus.current || busy) return;
     const at = document.activeElement;
-    if (!at || at === document.body) actions.current?.querySelector<HTMLElement>("button:not([disabled])")?.focus();
-  }, 0);
+    if (at && at !== document.body && !at.matches(":disabled")) {
+      if (!actions.current?.contains(at)) keepFocus.current = false;
+      return;
+    }
+    actions.current?.querySelector<HTMLElement>("button:not([disabled])")?.focus();
+  });
+  useEffect(() => {
+    const release = () => { keepFocus.current = false; };
+    document.addEventListener("pointerdown", release, true);
+    return () => document.removeEventListener("pointerdown", release, true);
+  }, []);
 
   const act = async (action: "accept" | "edit" | "reject" | "reset" | "acceptFirst", extra: { candidate?: number; value?: string } = {}) => {
     if (urlId === undefined) return;
@@ -145,8 +159,8 @@ export function ReviewPanel({ urlId, selected }: ReviewPanelProps) {
     } catch (e) {
       setMessage(t(toCmdError(e).messageKey));
     } finally {
+      keepFocus.current = true;
       setBusy(false);
-      keepFocus();
     }
   };
 
@@ -213,7 +227,7 @@ export function ReviewPanel({ urlId, selected }: ReviewPanelProps) {
           : <Button variant="primary" isDisabled={busy} onPress={() => void act("edit", { value: editing })}>{t("ai-suggestions-save-edit")}</Button>}
         {editing === null
           ? <Button isDisabled={busy} onPress={() => setEditing(candidate?.value ?? el.accepted?.value ?? (element === "alt" ? el.image?.alt : el.current) ?? "")}>{t("ai-suggestions-edit")}</Button>
-          : <Button isDisabled={busy} onPress={() => { setEditing(null); setCheck(undefined); keepFocus(); }}>{t("ai-suggestions-cancel-edit")}</Button>}
+          : <Button isDisabled={busy} onPress={() => { keepFocus.current = true; setEditing(null); setCheck(undefined); }}>{t("ai-suggestions-cancel-edit")}</Button>}
         <Button isDisabled={busy} onPress={() => void act("reject")}>{t("ai-suggestions-reject")}</Button>
         <Button isDisabled={busy} onPress={() => void act("reset")}>{t("ai-suggestions-reset")}</Button>
       </div>
