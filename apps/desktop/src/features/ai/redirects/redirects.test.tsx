@@ -137,6 +137,28 @@ describe("Ansicht „Redirect-Mapping“", () => {
   });
 
   // spec: AI-080
+  it.each([
+    ["de", "err-crawl-corrupt", "alt.ospider ist beschädigt und kann nicht gelesen werden."],
+    ["de", "err-crawl-newer-version", "alt.ospider wurde mit einer neueren Version von OpenSpider gespeichert."],
+    ["de", "err-crawl-migration-required", "alt.ospider ist zu alt und kann nicht gelesen werden."],
+    ["de", "err-not-a-crawl-file", "alt.ospider ist keine Crawl-Datei."],
+    ["en", "err-crawl-corrupt", "alt.ospider is damaged and cannot be read."],
+    ["en", "err-crawl-newer-version", "alt.ospider was saved with a newer version of OpenSpider."],
+    ["en", "err-crawl-migration-required", "alt.ospider is too old and cannot be read."],
+    ["en", "err-not-a-crawl-file", "alt.ospider is not a crawl file."],
+  ] as const)("nennt eine unlesbare Quelle verständlich (%s, %s)", async (lang, key, expected) => {
+    usePrefs.setState({ language: lang });
+    await setLanguage(lang);
+    list = filled();
+    core.handlers.set("ai.redirectsList", () => { throw new IpcError({ ...localError("Store", key, { path: "alt.ospider" }), detail: "SQLITE_ROH 11" }); });
+    render(<RedirectsBody />);
+    // Fluent umschließt eingesetzte Werte mit Richtungszeichen.
+    const text = (await screen.findByRole("alert")).textContent!.replace(/[\u2068\u2069]/g, "");
+    expect(text.startsWith(expected)).toBe(true);
+    expect(text).not.toContain("SQLITE_ROH");
+  });
+
+  // spec: AI-080
   it("bietet Menüeintrag und Dialog nur mit eingeschalteter KI an", async () => {
     render(<AiRedirectsHost />);
     const items = () => allMenuContributions().flatMap((c) => c.items).filter((i) => "id" in i && i.id === "view.aiRedirects");

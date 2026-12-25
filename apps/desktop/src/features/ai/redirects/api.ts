@@ -159,6 +159,10 @@ export function redirectsErrorText(t: TFn, e: CmdError): string {
     case "err-ai-redirects-no-mapping": return t("ai-redirects-err-no-mapping");
     case "err-crawl-readonly": return t("ai-redirects-err-readonly");
     case "err-not-a-crawl-file": return t("ai-redirects-err-not-crawl", { path });
+    case "err-crawl-corrupt": return t("ai-redirects-err-corrupt", { path });
+    case "err-crawl-newer-version": return t("ai-redirects-err-newer", { path });
+    case "err-crawl-migration-required": return t("ai-redirects-err-old", { path });
+    case "err-ai-redirects-disk-full": return t("ai-redirects-err-disk-full");
     case "err-file-not-found": return t("ai-redirects-err-missing", { path });
     case "err-io": return t("ai-redirects-err-io", { path });
     case "err-no-crawl": return t("ai-redirects-no-crawl");
