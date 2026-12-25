@@ -137,6 +137,7 @@ pub fn ensure_registered(app: &App) {
     once.0.get_or_init(|| {
         super::ai_cost::register_estimator(app, Arc::new(estimate));
         super::ai_semantic::register_sources(app);
+        super::ai_redirects::register_sources(app);
         super::ai_prompts::register_sources(app);
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
         // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
