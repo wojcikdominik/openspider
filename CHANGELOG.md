@@ -17,6 +17,7 @@ OpenSpider 1.1.3 fixes problems with selected pages in the table, in AI runs and
 - Confirmation of AI costs: during a crawl, the threshold was checked for each part of the AI run separately, so the total could exceed it without a question; it now counts the whole crawl.
 - Error messages from AI providers: they could repeat long passages of the page text that had been sent; they are now one line of at most 300 characters without this text.
 - Size of CSS, JavaScript, PDF and other files: "Size (bytes)" always showed 0 unless HTTP headers were stored; the size now appears with the default settings too.
+- Clearing a crawl while a table was still loading: OpenSpider could keep the crawl file open, and Windows then refused to delete the file; the file is now released.
 
 ### Deutsch
 
@@ -31,6 +32,7 @@ OpenSpider 1.1.3 behebt Probleme mit markierten Seiten in der Tabelle, bei KI-L�
 - Bestätigung von KI-Kosten: Während eines Crawls wurde die Schwelle für jeden Teil des KI-Laufs einzeln geprüft, die Summe konnte sie also ohne Nachfrage überschreiten; jetzt zählt der ganze Crawl.
 - Fehlermeldungen der KI-Anbieter: Sie konnten lange Passagen des gesendeten Seitentexts wiederholen; jetzt sind sie einzeilig, höchstens 300 Zeichen lang und ohne diesen Text.
 - Größe von CSS, JavaScript, PDF und anderen Dateien: „Größe (Bytes)“ zeigte immer 0, wenn keine HTTP-Header gespeichert wurden; die Größe erscheint jetzt auch mit den Standardeinstellungen.
+- Crawl leeren, während eine Tabelle noch lädt: OpenSpider konnte die Crawl-Datei geöffnet halten, unter Windows ließ sie sich dann nicht löschen; jetzt wird die Datei freigegeben.
 
 ## [1.1.2] - 2026-12-23
 
