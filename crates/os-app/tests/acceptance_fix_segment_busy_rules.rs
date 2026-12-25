@@ -190,8 +190,18 @@ async fn sidebar_stale_at_call_uses_the_rule_committed_while_it_waited() {
                 println!("Versuch {attempt}: Tor vor dem Aufruf entfernt, Versuch ungültig");
                 continue;
             }
-            Attempt::Valid(result, _) => {
-                result.unwrap_or_else(|e| panic!("sidebar.segments: {e:?}"))
+            Attempt::Valid(result, waited) => {
+                let rows = result.unwrap_or_else(|e| panic!("sidebar.segments: {e:?}"));
+                // Die Live-Zuordnung (Takt 250 ms) kann B genau zwischen dem Festschreiben und der Sperre zuordnen; dann
+                // ist beim Aufruf nichts veraltet, er wartet nicht, und C folgt erst danach (Windows-CI 25.12.2026).
+                // Die Lage ist dann nicht nachgestellt: frischer Versuch, mindestens einer muss gewartet haben.
+                if !waited {
+                    println!(
+                        "Versuch {attempt}: nicht gewartet (B schon vor der Sperre zugeordnet)"
+                    );
+                    continue;
+                }
+                rows
             }
         };
         let side: std::collections::BTreeMap<Option<String>, u64> = rows
@@ -213,7 +223,7 @@ async fn sidebar_stale_at_call_uses_the_rule_committed_while_it_waited() {
         assert_rules(&path, &[("Shop", "/blog/")], "Seitenleiste nach dem Warten");
         return;
     }
-    panic!("in {ATTEMPTS} Versuchen wurde das Tor jedes Mal vor dem Aufruf entfernt");
+    panic!("in {ATTEMPTS} Versuchen hat die Seitenleiste nie an der Sperre gewartet");
 }
 
 // spec: CRAWL-134

@@ -73,6 +73,8 @@ jobs:
       - run: scripts/ci/testbuendel.py --check
       # Rust-Tests Teil 2 unter macOS in Hälften: kein Paket darf herausfallen oder doppelt laufen.
       - run: scripts/ci/tests-b-haelften.sh --check
+      # Dasselbe für die drei Teile unter Windows.
+      - run: scripts/ci/tests-windows-teile.sh --check
 
   deny:
     name: cargo-deny (licenses, bans, sources, advisories)
@@ -286,6 +288,12 @@ jobs:
             : "${OS_APP_A:?os-app-Hälften fehlen}"
             # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
             cargo test --locked --no-run -p os-app $OS_APP_A
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            # 25.12.2026: nur Teil A (scripts/ci/tests-windows-teile.sh). `m2_process` (os-mcp) startet die CLI; die entstand
+            # vorher nebenbei mit den Tests von os-cli, die jetzt in Teil C laufen.
+            # shellcheck disable=SC2046 # Paketauswahl absichtlich in Wörter zerlegt
+            cargo test --locked --no-run $(scripts/ci/tests-windows-teile.sh --cargo-args A)
+            cargo build --locked -p os-cli --bin openspider -p os-testsite --bin os-testsite
           else
             cargo test --workspace --locked --no-run
           fi
@@ -324,11 +332,14 @@ jobs:
         # os-export und os-ai (zusammen rund 43 % der Laufzeit). macOS läuft in zwei Teilen (Plattenplatz, siehe oben):
         # hier os-app (in zwei Hälften); der Rest im Job `ci-tests-b-macos` (macos-arm64 seit 17.12.2026, macOS Intel seit
         # 21.12.2026).
+        # 25.12.2026: Windows in drei Teilen auf drei Jobs; os-cli und os-store laufen jetzt in `ci-tests-b (windows-x64, Teil C)`.
+        # Die Auswahl steht in scripts/ci/tests-windows-teile.sh, alle Grenzen sind unverändert.
         # 30.11.2026 (fix-budget-lane, Entscheidung des Nutzers): Wanduhr-Zeitbudgets stehen im Modul `zeitbudget` und laufen
         # nicht hier unter paralleler Last, sondern im folgenden Schritt „Rust Zeitbudgets“ seriell (scripts/ci/zeitbudget.sh).
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cargo test --workspace --locked --no-fail-fast --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai -- --skip zeitbudget::
+            # shellcheck disable=SC2046 # Paketauswahl absichtlich in Wörter zerlegt
+            cargo test --locked --no-fail-fast $(scripts/ci/tests-windows-teile.sh --cargo-args A) -- --skip zeitbudget::
           elif [ "$RUNNER_OS" = "macOS" ]; then
             : "${OS_APP_A:?os-app-Hälften fehlen}"
             start="$(date +%s)"
@@ -355,7 +366,8 @@ jobs:
         timeout-minutes: ${{ runner.os == 'macOS' && 5 || 10 }}
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            scripts/ci/zeitbudget.sh --workspace --exclude os-analyze --exclude os-app --exclude os-export --exclude os-ai
+            # shellcheck disable=SC2046 # Paketauswahl absichtlich in Wörter zerlegt
+            scripts/ci/zeitbudget.sh $(scripts/ci/tests-windows-teile.sh --cargo-args A)
           elif [ "$RUNNER_OS" = "macOS" ]; then
             : "${OS_APP_A:?os-app-Hälften fehlen}"
             scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$OS_APP_A"
@@ -574,12 +586,18 @@ jobs:
           fi
           echo "--- Ende ---"
 
-  # Zweiter Teil der Rust-Tests unter Windows (27.11.2026, s. Schritt "Rust tests" im Job `ci`): os-analyze, os-app, os-export,
-  # os-ai. Gleiche Grenze von 50 min für die reine Testausführung; Kompilieren in einem eigenen Schritt.
+  # Weitere Teile der Rust-Tests unter Windows (27.11.2026, s. Schritt "Rust tests" im Job `ci`). 25.12.2026: zwei Teile
+  # statt einem (B: os-analyze, os-app, os-export, os-ai; C: os-cli, os-store), Auswahl und Messwerte in
+  # scripts/ci/tests-windows-teile.sh. Gleiche Grenze von 50 min für die reine Testausführung je Teil; Kompilieren in einem
+  # eigenen Schritt.
   ci-tests-b:
-    name: ci-tests-b (windows-x64)
+    name: ci-tests-b (windows-x64, Teil ${{ matrix.teil }})
     runs-on: windows-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: [B, C]
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
@@ -592,17 +610,35 @@ jobs:
           toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: tests-b
+          key: tests-b${{ matrix.teil == 'C' && '-c' || '' }}
+      - name: Paketauswahl bestimmen und prüfen
+        env:
+          TEIL: ${{ matrix.teil }}
+        run: |
+          scripts/ci/tests-windows-teile.sh --check
+          pakete="$(scripts/ci/tests-windows-teile.sh --cargo-args "$TEIL")"
+          echo "TESTS_WIN_PAKETE=$pakete" >> "$GITHUB_ENV"
+          echo "Auswahl ($TEIL): $pakete"
       - name: Rust tests (build)
-        run: cargo test --locked --no-run -p os-analyze -p os-app -p os-export -p os-ai
+        run: |
+          # shellcheck disable=SC2086 # Paketauswahl absichtlich in Wörter zerlegt
+          cargo test --locked --no-run ${TESTS_WIN_PAKETE:?Paketauswahl fehlt}
+      # `acceptance_s2_page_html_bodies` (os-store) startet die CLI, wie in Hälfte B unter macOS.
+      - name: CLI und Testserver bauen (Teil C)
+        if: ${{ matrix.teil == 'C' }}
+        run: cargo build --locked -p os-cli --bin openspider -p os-testsite --bin os-testsite
       - name: Rust tests
         timeout-minutes: 50
-        run: "cargo test --locked --no-fail-fast -p os-analyze -p os-app -p os-export -p os-ai -- --skip zeitbudget::"
+        run: |
+          # shellcheck disable=SC2086 # Paketauswahl absichtlich in Wörter zerlegt
+          cargo test --locked --no-fail-fast ${TESTS_WIN_PAKETE:?Paketauswahl fehlt} -- --skip zeitbudget::
       # Zeitbudget-Spur wie im Job `ci` (fix-budget-lane): nur die Budget-Tests, seriell, gleiche Paketauswahl.
       - name: Rust Zeitbudgets
         if: ${{ !cancelled() }}
         timeout-minutes: 10
-        run: scripts/ci/zeitbudget.sh -p os-analyze -p os-app -p os-export -p os-ai
+        run: |
+          # shellcheck disable=SC2086 # Paketauswahl absichtlich in Wörter zerlegt
+          scripts/ci/zeitbudget.sh ${TESTS_WIN_PAKETE:?Paketauswahl fehlt}
 
   # Zweiter Teil der Rust-Tests unter macos-arm64 (17.12.2026, Entscheidung des Nutzers: Job teilen statt Job-Limit anheben;
   # s. Schritt "Rust tests (build)" im Job `ci`): alle Crates außer os-app, dieselbe Auswahl und dieselben Grenzen wie vorher
