@@ -75,6 +75,8 @@ jobs:
       - run: scripts/ci/tests-b-haelften.sh --check
       # Dasselbe für die drei Teile unter Windows.
       - run: scripts/ci/tests-windows-teile.sh --check
+      # Auswahl im nächtlichen Lauf (Job `plan`): was der Push-Lauf desselben Commits schon bestanden hat.
+      - run: scripts/ci/schon-geprueft.py --selftest
 
   deny:
     name: cargo-deny (licenses, bans, sources, advisories)
@@ -91,15 +93,46 @@ jobs:
     name: plan (Plattform-Matrix)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Nur lesend: Jobliste des Push-Laufs desselben Commits (nächtliche Auswahl).
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       others: ${{ steps.matrix.outputs.others }}
       # Nur die macOS-Plattformen, für Teil 2 der Rust-Tests im Job `ci-tests-b-macos` (21.12.2026), je Plattform in
       # zwei Hälften (`haelfte`: A oder B; 24.12.2026, Begründung dort).
       macos: ${{ steps.matrix.outputs.macos }}
+      # Nächtlich: `true`, wenn der Push-Lauf desselben Commits spec-coverage schon bestanden hat.
+      abdeckung: ${{ steps.vorlauf.outputs.abdeckung }}
+      # Nächtlich: Push-Lauf, aus dem `crawlfile load` die Crawl-Datei von macOS arm64 nimmt (leer = aus diesem Lauf).
+      vorlauf: ${{ steps.vorlauf.outputs.ci == 'true' && steps.vorlauf.outputs.lauf || '' }}
     steps:
+      # 25.12.2026 (Entscheidung des Nutzers): Die macOS-Jobs sind knapp (höchstens fünf gleichzeitig). Der nächtliche Lauf
+      # wiederholt deshalb keine arm64-Jobs, die der Push-Lauf desselben Commits schon bestanden hat; Intel und Windows laufen
+      # immer. Scheitert die Abfrage, läuft alles wie bisher.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: ${{ github.event_name == 'schedule' }}
+      - id: vorlauf
+        if: ${{ github.event_name == 'schedule' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          lauf="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          if [ -z "$lauf" ]; then echo "Kein Push-Lauf zu $SHA" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          gh api --paginate "repos/$REPO/actions/runs/$lauf/jobs?per_page=100&filter=all" \
+            --jq '.jobs[] | {name, conclusion, run_attempt} | @json' > "$RUNNER_TEMP/jobs.jsonl"
+          scripts/ci/schon-geprueft.py < "$RUNNER_TEMP/jobs.jsonl" > "$RUNNER_TEMP/geprueft.txt"
+          { echo "lauf=$lauf"; cat "$RUNNER_TEMP/geprueft.txt"; } >> "$GITHUB_OUTPUT"
+          { echo "Schon bestanden im Push-Lauf $lauf (macOS arm64):"; cat "$RUNNER_TEMP/geprueft.txt"; } >> "$GITHUB_STEP_SUMMARY"
       - id: matrix
         env:
+          CI_FERTIG: ${{ steps.vorlauf.outputs.ci }}
+          HAELFTEN_FERTIG: ${{ steps.vorlauf.outputs.haelften }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           INTEL_INPUT: ${{ inputs.intel }}
@@ -122,6 +155,9 @@ jobs:
             macos="[$arm_b]"
             others=1
           fi
+          # Nur im nächtlichen Lauf gesetzt (Schritt `vorlauf`); Intel ist dann immer dabei, keine Liste wird leer.
+          if [ "$intel" = "true" ] && [ "$CI_FERTIG" = "true" ]; then matrix="[$x64,$win]"; fi
+          if [ "$intel" = "true" ] && [ "$HAELFTEN_FERTIG" = "true" ]; then macos="[$x64_b]"; fi
           {
             echo "matrix=$matrix"
             echo "macos=$macos"
@@ -780,6 +816,10 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # `actions: read` nur für die Crawl-Datei aus dem Push-Lauf (nächtliche Auswahl, Job `plan`).
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -797,6 +837,15 @@ jobs:
         with:
           pattern: crawlfile-*
           path: crawlfiles
+
+      # Nächtlich ohne eigenen arm64-Job: dieselbe Datei aus dem Push-Lauf desselben Commits; der Vergleich bleibt vollständig.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: ${{ needs.plan.outputs.vorlauf != '' }}
+        with:
+          name: crawlfile-macos-arm64
+          path: crawlfiles/crawlfile-macos-arm64
+          run-id: ${{ needs.plan.outputs.vorlauf }}
+          github-token: ${{ github.token }}
 
       - name: Crawl-Dateien der anderen Plattformen laden und byte-gleich exportieren
         env:
@@ -828,6 +877,9 @@ jobs:
   # fehl, wenn eine M1-ID den Status `open` hat; `--strict` zusätzlich bei ignorierten Tests ohne gültigen Grund.
   spec-coverage:
     name: spec-coverage
+    # Nächtlich nicht noch einmal, wenn der Push-Lauf desselben Commits sie schon bestanden hat (Job `plan`).
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.abdeckung != 'true' }}
     runs-on: macos-15
     # Grüne Läufe brauchen 50–58 min; bei 60 min brach der Job wiederholt ab (int-24/int-25). Nur das Job-Limit, K2-63.
     # 29.11.2026: Grüne Läufe brauchen inzwischen 70–82 min, zwei Abbrüche am Limit von 90 min an einem Tag

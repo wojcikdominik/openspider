@@ -870,7 +870,8 @@ impl Runner<'_> {
         Ok(self.commit(&ready, &run, &gate)?)
     }
 
-    /// Schreibt ein Bündel und rechnet danach seine Requests ab.
+    /// Schreibt ein Bündel und rechnet seine Requests ab. Auch nicht gespeicherte Antworten sind bezahlt und zählen zum Budget
+    /// (AI-013, Klarstellung 23.12.2026).
     fn commit(
         &self,
         ready: &[(&Group, PreparedText)],
@@ -901,10 +902,10 @@ impl Runner<'_> {
         if !rows.is_empty() {
             self.limiter.note_save(saved.is_ok());
         }
-        saved?;
         for (reservation, (record, _)) in gate.sent.borrow_mut().drain(..).zip(&rows) {
             let _ = self.ledger.settle(reservation.id, record.cost);
         }
+        saved?;
         // Budget und Kontingent gelten für alle weiteren Bündel gleich: kein weiterer Versuch in diesem Lauf.
         if let Some(status) = run
             .results

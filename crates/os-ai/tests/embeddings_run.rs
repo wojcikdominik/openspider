@@ -19,7 +19,7 @@ use os_ai::provider::Capabilities;
 use os_ai::run::loss::RunLoss;
 use os_ai::run::{JobConfirmation, RunEnv};
 use os_model::ai::AiStatus;
-use os_model::budget::MicroUsd;
+use os_model::budget::{BudgetLedger, MicroUsd};
 use os_model::config::{CustomBilling, EmbeddingRule, EmbeddingRuleMode};
 use os_model::CrawlConfig;
 use os_store::ai::embeddings as store;
@@ -896,4 +896,30 @@ async fn a_run_ends_after_three_answers_the_file_did_not_take() {
         let next = site.run(&env).await;
         assert_eq!((next.end, next.vectors), (RunEnd::Completed, 64 * 9));
     }
+}
+
+// spec: AI-013, INTEG-180
+// Klarstellung 23.12.2026: Auch nicht gespeicherte Vektoren sind bezahlt und zählen, solange das Budget der Datei offen ist.
+#[tokio::test]
+async fn unsaved_vectors_count_towards_the_budget() {
+    let mock = Mock::start().await;
+    let site = Site::new(&["Ein Text mit mehr als einem Token."]);
+    let env = embed_env(&mock);
+    let file = site.file();
+    let open =
+        || os_ai::run::job::shared_ledger(&site.path, file.conn(), &site.cfg.ai.budget).unwrap();
+    let ledger = open();
+    file.conn()
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON ai_requests
+             BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+        )
+        .unwrap();
+    assert_eq!(site.run(&env).await.commit_errors.len(), 1);
+    assert_eq!(mock.posts(PATH).len(), 1);
+    let now = ledger.snapshot().unwrap();
+    assert!(now.spent > MicroUsd(0));
+    assert_eq!(now.reserved, MicroUsd(0));
+    drop(ledger);
+    assert_eq!(open().snapshot().unwrap().spent, MicroUsd(0));
 }
