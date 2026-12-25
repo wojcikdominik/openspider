@@ -553,13 +553,14 @@ describe("Fortschritt (CLOUD-012)", () => {
 describe("Texte zu Fehlern (Abschnitt F)", () => {
   const known = ["unauthenticated", "key_revoked", "insufficient_scope", "quota_exhausted", "rate_limit_exceeded", "validation_failed", "not_available", "invalid_state", "temporarily_unavailable",
     "not_found", "too_large", "already_exists", "unsupported_file", "source_not_stored", "crawl_not_finished", "domain_mismatch", "idempotency_mismatch", "part_checksum_mismatch", "parts_missing", "checksum_mismatch"];
-  // spec: CLOUD-010
-  // spec: CLOUD-012
-  // acceptance: independent
-  it.each(["de", "en"] as const)("jeder Code hat einen eigenen Text, die Meldung des Dienstes steht nicht im Vordergrund (%s)", async (lang) => {
-    status = connected();
+  // Ein Test je Code: Alle zwanzig Dialoge in einem Test brauchten auf dem Intel-Runner über 30 s (25.12.2026).
+  describe.each(["de", "en"] as const)("jeder Code hat einen eigenen Text, die Meldung des Dienstes steht nicht im Vordergrund (%s)", (lang) => {
     const texts = new Map<string, string>();
-    for (const code of known) {
+    // spec: CLOUD-010
+    // spec: CLOUD-012
+    // acceptance: independent
+    it.each(known)("%s", async (code) => {
+      status = connected();
       core.handlers.set("evnxt.send", () => { throw new IpcError(error(code, { message: "SERVICE TEXT", status: 422 })); });
       const box = await openDialog(lang);
       await press(button(box, SEND[lang]));
@@ -568,19 +569,22 @@ describe("Texte zu Fehlern (Abschnitt F)", () => {
       expect(alert).toBeTruthy();
       const text = alert!.textContent!;
       expect(text, code).not.toMatch(/SERVICE TEXT|err-|_/);
-      expect([...texts.values()], code).not.toContain(text);
       texts.set(code, text);
-      cleanup();
-      resetEvnxt();
-      core.calls.length = 0;
-      useCrawlsDialog.setState({ open: false });
-    }
-    if (lang === "de") {
-      expect(texts.get("not_available")).toContain("Für diese Website in evnxt nicht freigeschaltet");
-      expect(texts.get("validation_failed")).toContain("Die Angaben wurden nicht angenommen");
-      expect(texts.get("unsupported_file")).toContain("evnxt kann diese Datei noch nicht lesen");
-      expect(texts.get("quota_exhausted")).toContain("Kontingent verbraucht");
-    }
+    });
+
+    // spec: CLOUD-010
+    // spec: CLOUD-012
+    // acceptance: independent
+    it("alle Texte sind verschieden und nennen den Grund", () => {
+      expect([...texts.keys()]).toEqual(known);
+      expect(new Set(texts.values()).size).toBe(known.length);
+      if (lang === "de") {
+        expect(texts.get("not_available")).toContain("Für diese Website in evnxt nicht freigeschaltet");
+        expect(texts.get("validation_failed")).toContain("Die Angaben wurden nicht angenommen");
+        expect(texts.get("unsupported_file")).toContain("evnxt kann diese Datei noch nicht lesen");
+        expect(texts.get("quota_exhausted")).toContain("Kontingent verbraucht");
+      }
+    });
   });
 
   // spec: CLOUD-013
