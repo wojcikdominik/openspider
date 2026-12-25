@@ -509,3 +509,99 @@ async fn wrong_settings_and_missing_files_are_refused_before_a_run() {
     );
     assert!(b.new.exists());
 }
+
+/// Kopie der Archivdatei mit Schema `version` (`tests/fixtures/migrations`): eine Seite mit 200, eine mit 404.
+fn archived(dir: &Path, version: u32) -> PathBuf {
+    let to = dir.join(format!("alt-v{version}.ospider"));
+    let from = format!("tests/fixtures/migrations/schema-v{version}/crawl.ospider");
+    std::fs::copy(repo(&from), &to).unwrap();
+    to
+}
+
+// spec: AI-080, CRAWL-127
+#[tokio::test]
+async fn crawl_files_of_older_versions_are_a_source_and_stay_unchanged() {
+    let b = bench(false).await;
+    let rewrite = json!([{"from": "compat.test", "to": "www.neu.test"}]);
+    for version in [5, 6, 9] {
+        let old = archived(b.dir.path(), version);
+        let before = std::fs::read(&old).unwrap();
+        let settings = json!({"source": {"kind": "crawl", "path": old}, "hostRewrites": rewrite});
+        let result = b
+            .mapped(settings, json!({"tasks": [], "withoutAi": true}))
+            .await;
+        assert_eq!(result["end"], "Completed", "Schema {version}: {result}");
+        let list = b.list().await;
+        let rows = list["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "Schema {version}");
+        assert_eq!(rows[0]["oldAddress"], "https://compat.test/");
+        assert_eq!(rows[0]["oldTitle"], "Archiv – Start");
+        // https → http: gleiche Seite, andere Adresse.
+        assert_eq!(rows[0]["newAddress"], format!("{NEW}/"));
+        assert_eq!(rows[0]["mappingStatus"], "Mapped");
+        assert_eq!(std::fs::read(&old).unwrap(), before, "Schema {version}");
+        let name = format!("alt-v{version}.v{version}.bak.ospider");
+        assert!(!b.dir.path().join(name).exists());
+    }
+}
+
+// spec: AI-080, AI-082, CRAWL-127
+#[tokio::test]
+async fn an_older_file_also_serves_as_target_and_for_the_ai_step() {
+    let b = bench(true).await;
+    let (old, target) = (archived(b.dir.path(), 5), archived(b.dir.path(), 6));
+    let settings = json!({
+        "source": {"kind": "crawl", "path": old},
+        "target": target,
+        "hostRewrites": [{"from": "compat.test", "to": "www.anders.test"}],
+        // Ohne sichere Verfahren bleibt die Zeile offen; dann liest der Lauf Texte und Vektoren beider Dateien.
+        "methods": {"exactPath": false, "slug": false, "title": false, "embedding": true},
+    });
+    b.call("ai.redirectsPlan", settings).await;
+    b.grant().await;
+    let args = json!({"tasks": ["redirect-confirm"]});
+    b.call("ai.costEstimate", args).await;
+    let run = json!({"tasks": ["redirect-confirm"], "confirmed": true});
+    assert_eq!(b.run(run).await["end"], "Completed");
+    let list = b.list().await;
+    assert_eq!(list["total"], 1, "{list}");
+    assert_eq!(list["rows"][0]["mappingStatus"], "Unmapped", "{list}");
+}
+
+// spec: AI-080, CRAWL-127
+#[tokio::test]
+async fn an_unreadable_source_is_named_with_its_reason() {
+    let b = bench(false).await;
+    let dir = b.dir.path();
+    let damaged = archived(dir, 5);
+    let mut bytes = std::fs::read(&damaged).unwrap();
+    bytes[4096..].fill(0xA5);
+    std::fs::write(&damaged, bytes).unwrap();
+    let newer = archived(dir, 12);
+    let mut bytes = std::fs::read(&newer).unwrap();
+    // `user_version` im Dateikopf (Versatz 60, 4 Byte, Big Endian).
+    bytes[60..64].copy_from_slice(&999u32.to_be_bytes());
+    std::fs::write(&newer, bytes).unwrap();
+    let foreign = dir.join("notiz.ospider");
+    std::fs::write(&foreign, "keine Crawl-Datei").unwrap();
+    for (path, key) in [
+        (&damaged, "err-crawl-corrupt"),
+        (&newer, "err-crawl-newer-version"),
+        (&foreign, "err-not-a-crawl-file"),
+    ] {
+        let settings = json!({"source": {"kind": "crawl", "path": path}});
+        let e = call(&b.app, "ai.redirectsPlan", settings)
+            .await
+            .unwrap_err();
+        assert_eq!(e.message_key, key, "{e:?}");
+        assert_eq!(e.args["path"], json!(path), "{e:?}");
+    }
+    // Auch eine erst nach dem Vormerken beschädigte Datei wird vor dem Lauf benannt.
+    let later = archived(dir, 9);
+    let settings = json!({"source": {"kind": "crawl", "path": later}});
+    b.call("ai.redirectsPlan", settings).await;
+    std::fs::copy(&foreign, &later).unwrap();
+    let args = json!({"tasks": [], "withoutAi": true});
+    let e = call(&b.app, "ai.redirectsRun", args).await.unwrap_err();
+    assert_eq!(e.message_key, "err-not-a-crawl-file", "{e:?}");
+}

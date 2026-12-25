@@ -21,6 +21,7 @@ use os_store::{CrawlFile, OpenMode, StoreError};
 use serde::{Deserialize, Serialize};
 
 use super::candidates::{add_similar, deterministic, Candidate, Targets, Vectors};
+use super::files::Copies;
 use super::resolve::{resolve, Hint, Mapping, Row, State};
 use super::{
     normalize, question, source, NewPage, OldPage, RedirectSettings, SourceSpec, Thresholds,
@@ -58,6 +59,8 @@ pub struct RedirectJob {
     pub config: CrawlConfig,
     pub settings: RedirectSettings,
     pub loader: PageLoader,
+    /// Kopien älterer Crawl-Dateien.
+    pub copies: Arc<Copies>,
     /// Wählt den Satz der Seitenvektoren in der Ziel-Datei; `None` ohne Embeddings.
     pub vectors: Option<VectorChooser>,
     /// Kosten bestätigt (AI-012).
@@ -161,7 +164,10 @@ pub fn targets_of(file: &CrawlFile, settings: &RedirectSettings) -> Result<Targe
     Ok(Targets::new(pages, store::live_addresses(file.conn())?))
 }
 
-fn load_old(settings: &RedirectSettings) -> Result<(Vec<OldPage>, Notes), StoreError> {
+fn load_old(
+    settings: &RedirectSettings,
+    copies: &Copies,
+) -> Result<(Vec<OldPage>, Notes), StoreError> {
     let by_regex = filter(&settings.source_regex)?;
     let mut notes = Notes::default();
     let mut pages = match &settings.source {
@@ -174,7 +180,7 @@ fn load_old(settings: &RedirectSettings) -> Result<(Vec<OldPage>, Notes), StoreE
             list.pages
         }
         SourceSpec::Crawl { path } => {
-            let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
+            let file = copies.open(path)?;
             let by_segment = in_segment(&file, &settings.source_segment)?;
             store::html_pages_200(file.conn())?
                 .into_iter()
@@ -204,11 +210,10 @@ fn target_path(job_path: &Path, settings: &RedirectSettings) -> PathBuf {
 }
 
 fn load(job: &RedirectJob) -> Result<Loaded, StoreError> {
-    let (old, notes) = load_old(&job.settings)?;
-    let file = CrawlFile::open(
-        &target_path(&job.crawl_path, &job.settings),
-        OpenMode::ReadOnly,
-    )?;
+    let (old, notes) = load_old(&job.settings, &job.copies)?;
+    let file = job
+        .copies
+        .open(&target_path(&job.crawl_path, &job.settings))?;
     let targets = targets_of(&file, &job.settings)?;
     Ok(Loaded {
         old,
@@ -219,11 +224,12 @@ fn load(job: &RedirectJob) -> Result<Loaded, StoreError> {
 
 /// Vektoren des Satzes `source` in einer Datei; leer, wenn sie zu einer anderen Adresse des Endpunkts gehören.
 fn stored_vectors(
+    copies: &Copies,
     path: &Path,
     source: &EmbeddingSource,
     context: &InputContext,
 ) -> Result<Vectors, StoreError> {
-    let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
+    let file = copies.open(path)?;
     let mut out = Vectors::new();
     if !context.matches(file.conn(), source)? {
         return Ok(out);
@@ -301,7 +307,7 @@ impl Prepared {
         let source = match &job.vectors {
             Some(choose) if job.settings.methods.embedding && !job.without_ai => {
                 let path = target_path(&job.crawl_path, &job.settings);
-                let file = CrawlFile::open(&path, OpenMode::ReadOnly)?;
+                let file = job.copies.open(&path)?;
                 choose(file.conn(), &job.config)?
             }
             _ => None,
@@ -312,7 +318,10 @@ impl Prepared {
         let mut excerpts = HashMap::new();
         notes.no_embeddings = source.is_none();
         if mappings.iter().any(open) && !job.without_ai {
-            let load = |path: &Path| (job.loader)(path).map_err(invalid);
+            let load = |path: &Path| {
+                let path = job.copies.readable(path)?;
+                (job.loader)(&path).map_err(invalid)
+            };
             if let SourceSpec::Crawl { path } = &job.settings.source {
                 let mut texts: HashMap<i64, String> = load(path)?
                     .into_iter()
@@ -336,10 +345,12 @@ impl Prepared {
             if let Some(source) = &source {
                 let adapters = env.providers.adapters();
                 let context = InputContext::of(&adapters, &source.provider, &source.model);
-                out_vectors = stored_vectors(&target_file, source, &context)?;
+                out_vectors = stored_vectors(&job.copies, &target_file, source, &context)?;
                 notes.no_embeddings = out_vectors.is_empty();
                 let known = match &job.settings.source {
-                    SourceSpec::Crawl { path } => stored_vectors(path, source, &context)?,
+                    SourceSpec::Crawl { path } => {
+                        stored_vectors(&job.copies, path, source, &context)?
+                    }
                     SourceSpec::List { .. } => Vectors::new(),
                 };
                 for (i, m) in mappings.iter_mut().enumerate() {
@@ -886,18 +897,22 @@ pub fn config_of(path: &Path) -> Result<CrawlConfig, StoreError> {
     CrawlFile::open(path, OpenMode::ReadOnly)?.config()
 }
 
-/// Lassen sich Quelle und Ziel öffnen?
-pub fn check_files(settings: &RedirectSettings) -> Result<(), StoreError> {
+/// Lassen sich Quelle und Ziel lesen? Ältere Crawl-Dateien werden dabei als Kopie migriert.
+pub fn check_files(settings: &RedirectSettings, copies: &Copies) -> Result<(), StoreError> {
+    let crawl = |path: &Path| {
+        let file = copies.open(path)?;
+        file.config()
+            .and_then(|_| store::html_pages_200(file.conn()))
+            .map(drop)
+            .map_err(|e| store::read_error(path, e))
+    };
     match &settings.source {
-        SourceSpec::Crawl { path } => drop(CrawlFile::open(path, OpenMode::ReadOnly)?),
+        SourceSpec::Crawl { path } => crawl(path)?,
         SourceSpec::List { path } => {
             std::fs::File::open(path).map_err(|e| file_error(path, e))?;
         }
     }
-    if let Some(path) = &settings.target {
-        CrawlFile::open(path, OpenMode::ReadOnly)?;
-    }
-    Ok(())
+    settings.target.as_deref().map_or(Ok(()), crawl)
 }
 
 /// Gespeicherte Zuordnung.
@@ -915,19 +930,23 @@ pub fn stored_settings(file: &CrawlFile) -> Result<Option<RedirectSettings>, Sto
         .and_then(|j| serde_json::from_str(&j).ok()))
 }
 
-fn targets_for(file: &CrawlFile, settings: &RedirectSettings) -> Result<Targets, StoreError> {
+fn targets_for(
+    file: &CrawlFile,
+    settings: &RedirectSettings,
+    copies: &Copies,
+) -> Result<Targets, StoreError> {
     match &settings.target {
         None => targets_of(file, settings),
-        Some(path) => targets_of(&CrawlFile::open(path, OpenMode::ReadOnly)?, settings),
+        Some(path) => targets_of(&copies.open(path)?, settings),
     }
 }
 
 /// Liest die Zuordnung der Datei. `None` vor dem ersten Mapping.
-pub fn view(file: &CrawlFile) -> Result<Option<View>, StoreError> {
+pub fn view(file: &CrawlFile, copies: &Copies) -> Result<Option<View>, StoreError> {
     let Some(settings) = stored_settings(file)? else {
         return Ok(None);
     };
-    let targets = targets_for(file, &settings)?;
+    let targets = targets_for(file, &settings, copies)?;
     let rows = store::all(file.conn())?
         .iter()
         .map(|row| {
@@ -964,13 +983,13 @@ pub enum Change {
 }
 
 /// Wendet eine Änderung an. `false` ohne Mapping bzw. ohne diese Zeile.
-pub fn change(path: &Path, change: &Change) -> Result<bool, StoreError> {
+pub fn change(path: &Path, change: &Change, copies: &Copies) -> Result<bool, StoreError> {
     let file = CrawlFile::open(path, OpenMode::ReadWrite)?;
     let conn = file.conn();
     let Some(mut settings) = stored_settings(&file)? else {
         return Ok(false);
     };
-    let targets = targets_for(&file, &settings)?;
+    let targets = targets_for(&file, &settings, copies)?;
     if let Change::Thresholds(t) = change {
         settings.thresholds = t.clone();
     }

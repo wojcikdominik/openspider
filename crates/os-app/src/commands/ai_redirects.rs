@@ -8,11 +8,12 @@
 //! * `ai.redirectsCheck`, `ai.redirectsExport`: Prüfbericht und Datei (AI-084).
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
 use os_ai::tasks::redirects::export::{self, ExportOptions, Issue, Rendered};
+use os_ai::tasks::redirects::files::Copies;
 use os_ai::tasks::redirects::resolve::{MappingStatus, Row};
 use os_ai::tasks::redirects::run::{
     change, check_files, config_of, embedding_fields, estimate as estimate_job, file_error,
@@ -22,6 +23,7 @@ use os_ai::tasks::redirects::{self, normalize, RedirectSettings, Thresholds};
 use os_analyze::semantic;
 use os_model::config::PAGE_EMBEDDING_MAX_CHARS;
 use os_model::CrawlConfig;
+use os_store::StoreError;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -77,6 +79,35 @@ fn planned(app: &App, window: &WindowId, crawl: &Path) -> Option<RedirectSetting
         .get(window)
         .filter(|(path, _)| path == crawl)
         .map(|(_, s)| s.clone())
+}
+
+/// Kopien älterer Crawl-Dateien im Cache-Ordner, gemeinsam für alle Fenster.
+#[derive(Default)]
+struct SharedCopies(OnceLock<Arc<Copies>>);
+
+fn copies(app: &App) -> Arc<Copies> {
+    let dir = || app.config().paths.cache.join("ai-redirects");
+    let shared = app.ext::<SharedCopies>();
+    shared
+        .0
+        .get_or_init(|| Arc::new(Copies::new(dir())))
+        .clone()
+}
+
+/// Fehler einer Quell- oder Zieldatei.
+fn source_error(e: &StoreError) -> CmdError {
+    match e {
+        StoreError::Io { source, .. } if source.kind() == std::io::ErrorKind::StorageFull => {
+            CmdError::new(ErrorCode::Io, "err-ai-redirects-disk-full")
+        }
+        _ => store_error(e),
+    }
+}
+
+/// Prüft Quelle und Ziel vor dem Lauf, damit die Ansicht die Datei und den Grund nennen kann.
+async fn check(settings: &RedirectSettings, copies: &Arc<Copies>) -> Result<(), CmdError> {
+    let (settings, copies) = (settings.clone(), copies.clone());
+    blocking(move || check_files(&settings, &copies).map_err(|e| source_error(&e))).await
 }
 
 /// Meldet Voranschlag und Datenfluss an (einmal je App, `ai_run::ensure_registered`).
@@ -153,7 +184,12 @@ struct Choice {
     without_ai: bool,
 }
 
-fn job(s: &SessionInfo, settings: RedirectSettings, choice: &Choice) -> RedirectJob {
+fn job(
+    s: &SessionInfo,
+    settings: RedirectSettings,
+    copies: Arc<Copies>,
+    choice: &Choice,
+) -> RedirectJob {
     RedirectJob {
         crawl_path: s.path.clone(),
         config: (*s.config).clone(),
@@ -164,6 +200,7 @@ fn job(s: &SessionInfo, settings: RedirectSettings, choice: &Choice) -> Redirect
             .then(|| Arc::new(semantic::active_set) as VectorChooser),
         settings,
         loader: page_loader(),
+        copies,
         confirmed: choice.confirmed,
         retry_refusals: choice.retry_refusals,
         without_ai: choice.without_ai,
@@ -201,13 +238,15 @@ fn estimate(
             return Ok(Vec::new());
         };
         let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let copies = copies(&app);
+        check(&settings, &copies).await?;
         let rows = blocking(move || {
             let choice = Choice {
                 confirmed: false,
                 retry_refusals: args.selection == Some(AiRunSelection::Refusals),
                 without_ai: false,
             };
-            let job = job(&s, settings, &choice);
+            let job = job(&s, settings, copies, &choice);
             estimate_job(&env, &job).map_err(job_error)
         })
         .await?;
@@ -228,8 +267,7 @@ fn redirects_plan<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, 
         if let Some(field) = settings.invalid_field() {
             return Err(CmdError::invalid_input("err-ai-redirects-setting", field));
         }
-        let checked = settings.clone();
-        blocking(move || check_files(&checked).map_err(|e| store_error(&e))).await?;
+        check(&settings, &copies(app)).await?;
         app.ext::<Planned>()
             .0
             .lock()
@@ -261,6 +299,8 @@ fn redirects_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let settings = settings_for(app, &ctx.window, &s)
             .await?
             .ok_or_else(|| CmdError::new(ErrorCode::InvalidInput, "err-ai-redirects-no-source"))?;
+        let copies = copies(app);
+        check(&settings, &copies).await?;
         let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
         let choice = Choice {
             confirmed: args.confirmed,
@@ -272,7 +312,7 @@ fn redirects_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                 let abort_path = s.path.clone();
                 let cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
                 let outcome = blocking(move || {
-                    let job = job(&s, settings, &choice);
+                    let job = job(&s, settings, copies, &choice);
                     run_blocking(env, job).map_err(job_error)
                 })
                 .await?;
@@ -293,7 +333,12 @@ fn redirects_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
 /// Liest die Zuordnung der Datei des Fensters.
 async fn load(app: &App, ctx: &CallCtx) -> Result<Option<View>, CmdError> {
     let s = session(app, ctx)?;
-    app.read_pool().run(s.key, |file, _| view(file)).await
+    let copies = copies(app);
+    // Der Fehler einer gesonderten Zieldatei behält Pfad und Grund.
+    app.read_pool()
+        .run(s.key, move |file, _| Ok(view(file, &copies)))
+        .await?
+        .map_err(|e| source_error(&e))
 }
 
 async fn required(app: &App, ctx: &CallCtx) -> Result<View, CmdError> {
@@ -401,7 +446,10 @@ fn redirects_set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         };
         let path = s.path.clone();
         let applied = wanted.clone();
-        let found = blocking(move || change(&path, &applied).map_err(|e| store_error(&e))).await?;
+        let copies = copies(app);
+        let found =
+            blocking(move || change(&path, &applied, &copies).map_err(|e| source_error(&e)))
+                .await?;
         if !found {
             return Err(CmdError::new(
                 ErrorCode::NotFound,

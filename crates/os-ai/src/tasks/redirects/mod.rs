@@ -1,5 +1,6 @@
 //! Redirect-Mapping für Relaunches (08 AI-080 bis AI-084): alte Adressen, passende neue Adressen, Prüfung und Export.
 //!
+//! * [`files`]: Quelle und Ziel aus älteren Crawl-Dateien.
 //! * [`normalize`]: Host-Umschreibung und Vergleichsformen von Pfad, Slug und Title.
 //! * [`source`]: alte Adressen aus einer Liste (TXT/CSV).
 //! * [`candidates`]: Kandidaten in der Reihenfolge `exact-path`, `slug`, `title`, `embedding` (AI-081).
@@ -8,6 +9,7 @@
 //! * [`run`]: Lauf mit Embeddings und KI-Bestätigung über die Decision-Engine (AI-082).
 pub mod candidates;
 pub mod export;
+pub mod files;
 pub mod normalize;
 pub mod resolve;
 pub mod run;

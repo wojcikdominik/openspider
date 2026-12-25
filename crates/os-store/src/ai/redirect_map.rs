@@ -3,8 +3,9 @@
 //! Die Tabelle hat keine Spalten für Verfahren, Ähnlichkeit und Herkunft der Wahrscheinlichkeit. Diese Angaben stehen mit den
 //! Kandidaten als JSON-Objekt in `candidates_json`; seinen Aufbau kennt `os_ai::tasks::redirects`.
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
-use rusqlite::params;
+use rusqlite::{params, ErrorCode};
 
 pub use rusqlite::Connection;
 
@@ -16,6 +17,34 @@ pub const TABLE: &str = "ai_redirect_map";
 pub const REVIEW_MANUAL: &str = "manual";
 /// Wert von `review_status` ohne manuelle Zuordnung.
 pub const REVIEW_NONE: &str = "unreviewed";
+
+/// Ordnet Fehler beim Lesen einer Quell- oder Zieldatei der Datei zu: Was SQLite an ihrem Inhalt oder Aufbau bemängelt, heißt
+/// „beschädigt“, ein voller Datenträger beim Kopieren ist ein Dateifehler. Alles andere (gesperrt, kein Zugriff) bleibt.
+pub fn read_error(path: &Path, e: StoreError) -> StoreError {
+    let damaged = match &e {
+        StoreError::Sqlite(inner) => match inner.sqlite_error_code() {
+            Some(ErrorCode::DiskFull) => {
+                return StoreError::io(path, std::io::ErrorKind::StorageFull.into());
+            }
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase | ErrorCode::Unknown)
+            | None => true,
+            Some(_) => false,
+        },
+        StoreError::MissingMeta(_)
+        | StoreError::InvalidMeta { .. }
+        | StoreError::MissingConfig
+        | StoreError::Model(_) => true,
+        _ => false,
+    };
+    if damaged {
+        StoreError::Corrupt {
+            path: path.to_path_buf(),
+            detail: e.to_string(),
+        }
+    } else {
+        e
+    }
+}
 
 /// Eine Zeile der Zuordnung.
 #[derive(Debug, Clone, PartialEq)]
