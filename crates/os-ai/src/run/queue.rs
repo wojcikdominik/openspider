@@ -620,8 +620,10 @@ impl Worker {
                 earlier: state.as_ref().map_or(MicroUsd(0), |s| s.expected.get()),
             },
         };
-        // Der Embedding-Lauf nimmt das Lauf-Schloss selbst.
-        drop((run, _turn));
+        // Der Embedding-Lauf nimmt das Lauf-Schloss selbst. Das Budget des Crawls bleibt offen, damit auch nicht gespeicherte
+        // Kosten weiter zählen (AI-013, Klarstellung 23.12.2026).
+        let _ledger = run.map(|state| state.ledger);
+        drop(_turn);
         if inbox.end == Some(AiQueueEnd::Drain)
             && self.control.state() == ControlState::Running
             && !save_failed

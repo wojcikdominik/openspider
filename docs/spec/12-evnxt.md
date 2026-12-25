@@ -167,7 +167,7 @@ Verhältnis zu anderen Kapiteln:
   7. Lokale Kopie und Zwischendateien löschen.
 - **Anzeige:** Dialog bzw. Statusleiste zeigen die Phase (Prüfen, Kopieren, Prüfsumme, Anmelden, Übertragen, Abschließen; Wortlaut berichtigt am 23.12.2026) und den Fortschritt der Übertragung in Bytes.
 - **Journal:** Vor der Anmeldung schreibt die App dauerhaft auf: Crawl-ID, Konto-ID, Website, Wiederholungsschlüssel, Größe, SHA-256 und Inhaltskennung, danach `upload_id`, `expires_at` und bestätigte Teile. Der evnxt-Schlüssel steht nicht darin. Es ist Grundlage für jedes Fortsetzen.
-- **Zeitlimits:** Die 30 s aus INTEG-001 gelten für Anfragen ohne Crawl-Daten. Für einen Teil gilt keine Gesamtdauer; abgebrochen wird er, wenn 60 s lang kein Byte fließt. Bleibt beim Abschluss die Antwort aus, fragt die App den Zustand ab (F4), statt neu zu beginnen.
+- **Zeitlimits:** Die 30 s aus INTEG-001 gelten für Anfragen ohne Crawl-Daten. Für einen Teil gilt keine Gesamtdauer; abgebrochen wird er, wenn 60 s lang kein Byte fließt. **Bekannte Grenze (Entscheidung des Nutzers vom 25.12.2026, gilt für die Beta):** Gemessen wird, wann die Verbindung Daten von der App annimmt, nicht wann sie beim Dienst ankommen. Auf einer sehr langsamen Leitung kann der Sendepuffer länger als 60 s zum Leeren brauchen; der Teil gilt dann als stehend, obwohl noch Daten fließen, und wird wie ein Verbindungsfehler wiederholt. Bleibt beim Abschluss die Antwort aus, fragt die App den Zustand ab (F4), statt neu zu beginnen.
 - **Fehlerfälle:**
 
   | Fall | Verhalten |
