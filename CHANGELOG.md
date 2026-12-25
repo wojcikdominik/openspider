@@ -4,7 +4,7 @@
 
 - Frühe Beta für SEO-Agenturen in Vorbereitung. Plattform-Smoke, Archiv-Kompatibilität und noch offene M2-Parität bleiben vor der Freigabe zu prüfen.
 
-## [1.1.3] - 2026-12-23
+## [1.1.3] - 2026-12-25
 
 OpenSpider 1.1.3 fixes problems with selected pages in the table, in AI runs and in the size of files. It contains no new features.
 
