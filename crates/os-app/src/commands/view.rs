@@ -1101,12 +1101,23 @@ async fn link_ids(app: &App, v: &OpenView, links: &LinkView) -> Result<Arc<Vec<i
     let (selection, page) = link_selection(&v.spec, &v.session.config, 0, 1)?;
     links.ids(app, selection, page).await
 }
+/// Whether the window of the view still shows its crawl. Ask while holding the lock of the map the view goes into:
+/// closing a crawl first takes the session away and then clears both maps, so a view that is still allowed in here is
+/// found there.
+fn shown(app: &App, view: &OpenView) -> bool {
+    app.sessions()
+        .current(&view.owner)
+        .is_some_and(|s| s.key == view.session.key)
+}
+/// Registers an opened view. A crawl closed or cleared while the view was being built keeps nothing of it (UI-003,
+/// OUT-228): its data holds a connection to the crawl file, which on Windows could then not be deleted. The caller sees
+/// the same as for a crawl closed right after opening the view: the handle is unknown.
 fn insert(app: &App, id: String, view: OpenView) {
-    registry(app)
-        .entries
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .insert(id, view);
+    let views = registry(app);
+    let mut entries = views.entries.lock().unwrap_or_else(|p| p.into_inner());
+    if shown(app, &view) {
+        entries.insert(id, view);
+    }
 }
 type Building = tokio::task::JoinHandle<Result<Built, CmdError>>;
 /// Starts a private build; the published view stays readable until it succeeds (double buffer).
@@ -1579,6 +1590,9 @@ fn close<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
             .is_some_and(|p| p.spec == v.spec)
         {
             let mut dormant = views.dormant.lock().unwrap_or_else(|p| p.into_inner());
+            if !shown(app, &v) {
+                return to_json(&());
+            }
             // Bound handle metadata too; materialized data obeys the shared LRU.
             if dormant.len() >= 32 {
                 if let Some(oldest) = dormant
