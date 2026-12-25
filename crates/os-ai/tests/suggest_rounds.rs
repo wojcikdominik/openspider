@@ -497,7 +497,7 @@ impl SuggestStore for Failing<'_> {
 
 // spec: AI-020 [M4]
 // Atomarität: Scheitert der Commit nach dem Empfang, gibt es für den Eintrag weder Ergebnis noch Cache-Eintrag noch
-// Protokollzeile noch verbuchte Kosten; ohne Injektion alle vier.
+// Protokollzeile. Die bezahlte Antwort zählt zum Budget (AI-013, Klarstellung 23.12.2026; Ja des Nutzers vom 25.12.2026).
 #[tokio::test]
 async fn a_failed_commit_leaves_no_trace_of_the_answer() {
     let dir = TempDir::new("rounds-atomic");
@@ -537,7 +537,7 @@ async fn a_failed_commit_leaves_no_trace_of_the_answer() {
     assert_eq!(log[0].record.url_id, Some(2));
     let snapshot = kit.ledger.snapshot().unwrap();
     assert_eq!(snapshot.reserved, MicroUsd(0));
-    assert_eq!(snapshot.spent, log[0].record.cost);
+    assert!(snapshot.spent > log[0].record.cost);
     let cached: i64 = kit.store.with(|f| {
         f.conn()
             .query_row("SELECT count(*) FROM ai_cache", [], |r| r.get(0))
