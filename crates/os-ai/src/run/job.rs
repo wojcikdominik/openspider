@@ -252,7 +252,10 @@ fn hold_pending(
 
 /// Namen der Segmente in der Reihenfolge der gespeicherten Zuordnung (`segment_id` = Position): die Definitionen,
 /// mit denen `url_segments` zuletzt geschrieben wurde (`crawl_meta.segments.definitions`), sonst die des Laufs.
-fn segment_names(file: &CrawlFile, config: &CrawlConfig) -> Result<Vec<String>, StoreError> {
+pub(crate) fn segment_names(
+    file: &CrawlFile,
+    config: &CrawlConfig,
+) -> Result<Vec<String>, StoreError> {
     let list = match file.get_meta("segments.definitions")? {
         Some(json) => {
             serde_json::from_str::<os_model::config::SegmentsConfig>(&json)
@@ -632,7 +635,7 @@ impl Tools {
 
 /// Cache-Optionen eines Laufs: „Refusals erneut versuchen“ umgeht den Cache nur für Refusals (08 AI-015), in Lauf und
 /// Voranschlag gleich (M4-D02b).
-fn cache_options(selection: Selection) -> crate::cache::CacheOptions {
+pub(crate) fn cache_options(selection: Selection) -> crate::cache::CacheOptions {
     crate::cache::CacheOptions {
         retry_refusals: selection == Selection::Refusals,
         ..crate::cache::CacheOptions::default()
@@ -656,6 +659,44 @@ pub(crate) async fn run_chunk(
     keep_latches: bool,
     images: Option<ImageRun>,
 ) -> Result<RunReport, StoreError> {
+    let cache = cache_options(selection);
+    run_chunk_with_cache(
+        env,
+        tools,
+        conn,
+        ledger,
+        run_id,
+        questions,
+        items,
+        selection,
+        cache,
+        confirmation,
+        control,
+        owner,
+        keep_latches,
+        images,
+    )
+    .await
+}
+
+/// Wie [`run_chunk`] mit eigenen Cache-Optionen (Redirect-Mapping: „Refusals erneut versuchen“ ohne gespeicherte Antworten).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_chunk_with_cache(
+    env: &RunEnv,
+    tools: &Tools,
+    conn: &Connection,
+    ledger: &dyn BudgetLedger,
+    run_id: i64,
+    questions: &[ActiveQuestion],
+    items: &[RunItem],
+    selection: Selection,
+    cache: crate::cache::CacheOptions,
+    confirmation: Confirmation,
+    control: RunControl,
+    owner: Option<OwnerStart<'_>>,
+    keep_latches: bool,
+    images: Option<ImageRun>,
+) -> Result<RunReport, StoreError> {
     let now = || env.clock.now();
     let run = DecisionRun {
         conn,
@@ -673,7 +714,7 @@ pub(crate) async fn run_chunk(
         control,
         options: RunOptions {
             concurrency: env.concurrency.max(1),
-            cache: cache_options(selection),
+            cache,
             selection,
             confirmation,
             keep_latches,

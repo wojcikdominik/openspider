@@ -128,9 +128,11 @@ pub fn plan_with_policy(
     plan_task(task, &restricted, defaults, providers).map_err(|_| AiStatus::SkippedPolicy)
 }
 
-/// Aufgabentyp einer Frage: `decision` bzw. `decision-vision`.
+/// Aufgabentyp einer Frage: `decision` bzw. `decision-vision`; die mitgelieferte Vorlage des Redirect-Mappings
+/// hat eine eigene Aufgabe (AI-082).
 pub fn task_of(question: &QuestionDef) -> TaskType {
     match question.subject {
+        _ if crate::tasks::redirects::is_question(question) => TaskType::RedirectConfirm,
         Subject::Page => TaskType::Decision,
         Subject::Image => TaskType::DecisionVision,
     }

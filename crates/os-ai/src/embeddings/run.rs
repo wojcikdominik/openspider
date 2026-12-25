@@ -1559,3 +1559,302 @@ pub fn embed_query_blocking(
     })
     .unwrap_or_else(|e| Err(QueryError::Job(JobError::Store(e))))
 }
+
+/// Texte außerhalb der Seitenvektoren, die mit dem Modell des Satzes `source` eingebettet werden (alte Adressen des
+/// Redirect-Mappings, 08 AI-081). Der Zwischenspeicher ist `ai_cache`.
+pub(crate) struct ExtraTexts<'a> {
+    pub env: &'a RunEnv,
+    pub adapters: &'a AdapterSet,
+    pub conn: &'a Connection,
+    pub config: &'a CrawlConfig,
+    pub source: &'a EmbeddingSource,
+    /// Gesendete Felder (Einwilligung, AI-018).
+    pub fields: FieldSet,
+}
+
+/// Je Text der schon bezahlte Vektor.
+type CachedVectors = Vec<Option<Vec<f32>>>;
+
+/// Kennung der Definition im Zwischenspeicher.
+const EXTRA_DEFINITION: &str = "embedding-text";
+
+impl ExtraTexts<'_> {
+    fn model(&self) -> Model {
+        let known = self
+            .env
+            .provider_states
+            .get(&self.source.provider)
+            .and_then(|s| {
+                s.models.iter().find(|m| {
+                    m.model.id == self.source.model && m.model.endpoint == super::ENDPOINT
+                })
+            });
+        known.map_or_else(
+            || Model {
+                provider: self.source.provider.clone(),
+                id: self.source.model.clone(),
+                endpoint: super::ENDPOINT.into(),
+                capabilities: Default::default(),
+                capability_source: crate::provider::CapabilitySource::ModelCatalog,
+                reasoning_levels: Vec::new(),
+            },
+            |m| m.model.clone(),
+        )
+    }
+
+    fn context(&self) -> InputContext {
+        InputContext::of(self.adapters, &self.source.provider, &self.source.model)
+    }
+
+    fn settings(&self) -> Result<EmbeddingSettings, AiStatus> {
+        Source::find(self.config, &self.source.prompt_id)
+            .map(|origin| origin.settings(&self.source.model))
+            .map_err(|_| AiStatus::SkippedNoCapableModel)
+    }
+
+    /// Wie gesendet: geschwärzt, gekürzt, mit der Aufgabe des Modells.
+    fn prepared(&self, texts: &[String]) -> Vec<Option<PreparedText>> {
+        let redactor = self.env.redactor();
+        texts.iter().map(|t| prepare_text(t, &redactor)).collect()
+    }
+
+    /// Schon bezahlte Vektoren je Text; Fehler des Zwischenspeichers zählen als Fehltreffer.
+    fn cached(
+        &self,
+        provider: &dyn EmbeddingProvider,
+        settings: &EmbeddingSettings,
+        texts: &[Option<PreparedText>],
+    ) -> Result<CachedVectors, StoreError> {
+        let results = crate::cache::ResultCache::new(self.conn, Default::default());
+        let cache = self.cache(&results);
+        let context = self.context();
+        texts
+            .iter()
+            .map(|t| match t {
+                Some(t) => super::EmbeddingCache::get(
+                    &cache,
+                    &super::EmbeddingKey::new(provider, settings, &context.text(t)),
+                ),
+                None => Ok(None),
+            })
+            .collect()
+    }
+
+    fn cache<'c>(
+        &self,
+        results: &'c crate::cache::ResultCache<'c>,
+    ) -> super::StoredEmbeddingCache<'c> {
+        // Die Adresse eines eigenen Endpunkts gehört zum Vektor (INTEG-180, Klarstellung 23.12.2026).
+        let version = format!("{}{}", self.source.prompt_version, self.context().suffix());
+        super::StoredEmbeddingCache::new(results, EXTRA_DEFINITION, version, self.env.clock.now())
+    }
+
+    /// Voranschlag samt den Vektoren, die ohne Anfrage da sind. `None` ohne Zeile: Es ist nichts zu senden.
+    pub fn estimate(
+        &self,
+        file: &CrawlFile,
+        texts: &[String],
+    ) -> Result<(CachedVectors, Option<RequestTaskEstimate>), StoreError> {
+        let nothing = || vec![None; texts.len()];
+        let embedders = Embedders::new(self.env, self.adapters);
+        let (Some(embedder), Ok(settings)) = (
+            embedders.get(&self.source.provider, &self.source.model),
+            self.settings(),
+        ) else {
+            let row = RequestTaskEstimate::missing_key(
+                TASK.into(),
+                self.source.model.clone(),
+                texts.len() as u64,
+            );
+            return Ok((nothing(), (!texts.is_empty()).then_some(row)));
+        };
+        let provider = embedder.provider();
+        let prepared = self.prepared(texts);
+        let vectors = self.cached(provider, &settings, &prepared)?;
+        let context = self.context();
+        let open: Vec<&PreparedText> = prepared
+            .iter()
+            .zip(&vectors)
+            .filter_map(|(t, v)| t.as_ref().filter(|_| v.is_none()))
+            .collect();
+        if open.is_empty() {
+            return Ok((vectors, None));
+        }
+        let planned: Vec<PlannedRequest> = open
+            .chunks(settings.effective_batch_size(provider))
+            .map(|bundle| PlannedRequest {
+                entries: bundle
+                    .iter()
+                    .map(|t| PlannedEntry {
+                        cache_key: Some(t.hash.clone()),
+                        question_chars: context.chars(t.sent),
+                        weight: 0,
+                    })
+                    .collect(),
+                ..PlannedRequest::default()
+            })
+            .collect();
+        let price = Price::of(self.env, self.adapters, provider, &self.model());
+        let row = estimate_requests(
+            &RequestEstimateInput {
+                task: TASK.into(),
+                model: self.source.model.clone(),
+                requests: &planned,
+                path: EstimatePath::DecisionsApi {
+                    question_overhead_tokens: 0,
+                },
+                basis: price.as_ref().map(Price::basis),
+                api_key_present: self.env.providers.has_key(&self.source.provider),
+                calibration: Calibration::from_log(
+                    file,
+                    &self.source.provider,
+                    &self.source.model,
+                )?,
+                output_calibration: Calibration::UNCALIBRATED,
+                batch_capable: false,
+            },
+            &BTreeSet::<String>::new(),
+        );
+        Ok((vectors, Some(row)))
+    }
+
+    /// Bettet die Texte im laufenden KI-Lauf `run_id` ein: bündelweise mit Einwilligung, Budget, Protokoll und
+    /// Zwischenspeicher. Nach Pause, Stopp oder Abbruch bleiben die übrigen Texte `Pending`.
+    pub async fn embed(
+        &self,
+        ledger: &dyn BudgetLedger,
+        run_id: i64,
+        control: &RunControl,
+        limiter: &Limiter,
+        texts: &[String],
+    ) -> Result<(Vec<Result<Vec<f32>, AiStatus>>, u64), StoreError> {
+        let all = |status: AiStatus| Ok((vec![Err(status); texts.len()], 0));
+        let settings = match self.settings() {
+            Ok(s) => s,
+            Err(status) => return all(status),
+        };
+        let embedders = Embedders::new(self.env, self.adapters);
+        let Some(embedder) = embedders.get(&self.source.provider, &self.source.model) else {
+            return all(AiStatus::MissingApiKey);
+        };
+        let provider = embedder.provider();
+        let model = self.model();
+        if !self.env.policy.allows(&model) {
+            return all(AiStatus::SkippedPolicy);
+        }
+        let Some(price) = Price::of(self.env, self.adapters, provider, &model) else {
+            return all(AiStatus::SkippedPriceUnknown);
+        };
+        resume_unpriced(self.conn, self.adapters, run_id);
+        let key = consent_key(self.adapters, &self.source.provider, self.fields.clone());
+        let context = self.context();
+        let prepared = self.prepared(texts);
+        let mut out: Vec<Result<Vec<f32>, AiStatus>> = self
+            .cached(provider, &settings, &prepared)?
+            .into_iter()
+            .zip(&prepared)
+            .map(|(vector, text)| match (vector, text) {
+                (Some(v), _) => Ok(v),
+                (None, Some(_)) => Err(AiStatus::Pending),
+                (None, None) => Err(AiStatus::SkippedEmptyInput),
+            })
+            .collect();
+        let open: Vec<usize> = (0..out.len())
+            .filter(|&i| out[i] == Err(AiStatus::Pending))
+            .collect();
+        let mut sent = 0;
+        for bundle in open.chunks(settings.effective_batch_size(provider)) {
+            if control.state() != ControlState::Running {
+                break;
+            }
+            if !self.env.switch.is_on() || !self.env.consent.check(&key).is_granted() {
+                for &i in bundle {
+                    out[i] = Err(AiStatus::PendingConsent);
+                }
+                continue;
+            }
+            let bundle_texts: Vec<String> = bundle
+                .iter()
+                .filter_map(|&i| prepared[i].as_ref())
+                .map(|t| context.text(t))
+                .collect();
+            let gate = Gate {
+                ledger,
+                price: price.basis(),
+                open: RefCell::new(None),
+                sent: RefCell::new(Vec::new()),
+            };
+            let run = embed_texts_gated(
+                provider,
+                limiter,
+                &NoEmbeddingCache,
+                &gate,
+                &settings,
+                &bundle_texts,
+            )
+            .await?;
+            let mut rows = Vec::new();
+            let reservations: Vec<Reservation> = gate.sent.borrow_mut().drain(..).collect();
+            for (request, reservation) in run.requests.iter().zip(reservations) {
+                sent += 1;
+                let log = LogContext {
+                    run_id,
+                    timestamp: self.env.clock.now().to_db(),
+                    task: TASK.into(),
+                    provider: self.source.provider.clone(),
+                    model: self.source.model.clone(),
+                    endpoint: super::ENDPOINT.into(),
+                    url_id: None,
+                    definition_version: Some(self.source.prompt_version.clone()),
+                    batch_id: None,
+                    redactions: request
+                        .texts
+                        .iter()
+                        .filter_map(|&t| prepared[bundle[t]].as_ref())
+                        .map(|t| t.redactions)
+                        .sum(),
+                };
+                let Some(rates) = price.basis().actual_rates(request.estimated_input_tokens) else {
+                    let _ = ledger.settle(reservation.id, reservation.maximum);
+                    continue;
+                };
+                let row = detailed_request_record(
+                    &log,
+                    &rates,
+                    reservation.maximum,
+                    &request
+                        .outcome()
+                        .with_estimate(request.estimated_input_tokens),
+                    &OutcomeDetails::default(),
+                );
+                // Bezahlt ist bezahlt, auch wenn das Speichern danach scheitert (AI-013).
+                let _ = ledger.settle(reservation.id, row.record.cost);
+                rows.push(row);
+            }
+            let tx = self.conn.unchecked_transaction()?;
+            for row in &rows {
+                requests::insert_with_details(&tx, &row.record, &row.details)?;
+            }
+            {
+                let results = crate::cache::ResultCache::new(&tx, Default::default());
+                let cache = self.cache(&results);
+                for ((&i, text), result) in bundle.iter().zip(&bundle_texts).zip(run.results) {
+                    out[i] = match result.vector {
+                        Some(v) if v.len() == self.source.dimensions as usize => {
+                            super::EmbeddingCache::put(
+                                &cache,
+                                &super::EmbeddingKey::new(provider, &settings, text),
+                                &v,
+                            )?;
+                            Ok(v)
+                        }
+                        Some(_) => Err(AiStatus::InvalidOutput),
+                        None => Err(result.status),
+                    };
+                }
+            }
+            tx.commit()?;
+        }
+        Ok((out, sent))
+    }
+}

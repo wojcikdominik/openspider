@@ -1625,7 +1625,8 @@ impl<'a> DecisionRun<'a> {
             provider: route.provider().to_string(),
             model: route.model_id().to_string(),
             endpoint: route.plan.model.endpoint.clone(),
-            url_id: Some(self.items[bundle.item].url_id),
+            // Alte Adressen eines Relaunches haben keine Zeile in `urls` und tragen eine negative Kennung (AI-082).
+            url_id: Some(self.items[bundle.item].url_id).filter(|id| *id > 0),
             definition_version: Some(versions.into_iter().collect::<Vec<_>>().join(",")),
             batch_id: None,
             redactions,
