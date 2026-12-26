@@ -45,10 +45,16 @@ def main():
     if load >= max_load:
         raise RuntimeError(f'load >= {max_load} after waiting {wait_s:.0f} s: {uptime}')
     if min_idle:
-        top = subprocess.check_output(['top', '-l', '2', '-s', '1', '-n', '0'], text=True)
-        idle = float(re.findall(r'([0-9.]+)% idle', top)[-1])
+        # A one-second sample can hit a short burst of system work; wait within the same bound, the limit stays.
+        while True:
+            top = subprocess.check_output(['top', '-l', '2', '-s', '1', '-n', '0'], text=True)
+            idle = float(re.findall(r'([0-9.]+)% idle', top)[-1])
+            if idle >= min_idle or time.monotonic() + poll_s > deadline:
+                break
+            print(f'CPU idle {idle}% < {min_idle}%, waiting {poll_s:.0f} s', file=sys.stderr, flush=True)
+            time.sleep(poll_s)
         if idle < min_idle:
-            raise RuntimeError(f'CPU idle {idle}% < {min_idle}%')
+            raise RuntimeError(f'CPU idle {idle}% < {min_idle}% after waiting {wait_s:.0f} s')
     spec = importlib.util.spec_from_file_location('dbstat', SCALE / 'dbstat.py')
     dbstat = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dbstat)
