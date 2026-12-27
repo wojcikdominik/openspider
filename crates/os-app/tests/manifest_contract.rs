@@ -283,6 +283,8 @@ const CATALOG_M4: &[&str] = &[
     // M4-D06 (AI-030/AI-031, additiv): Fragenbibliothek und Fragen-Editor.
     "ai.questionsSave",
     "ai.questionsActivate",
+    // M4-D06b (AI-035, additiv): Ausführung je Frage, auch für Systemfragen.
+    "ai.questionsRouting",
     "ai.questionsCopy",
     "ai.questionsEditCopy",
     "ai.questionsDelete",

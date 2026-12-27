@@ -78,6 +78,8 @@ export const ai = {
   questionsSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsSave", args, signal),
   /** `ai.questionsActivate` */
   questionsActivate: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsActivate", args, signal),
+  /** `ai.questionsRouting` */
+  questionsRouting: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsRouting", args, signal),
   /** `ai.questionsCopy` */
   questionsCopy: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsCopy", args, signal),
   /** `ai.questionsEditCopy` */

@@ -1482,6 +1482,12 @@
     "longRunning": false
   },
   {
+    "name": "ai.questionsRouting",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
     "name": "ai.questionsCopy",
     "args": "JsonValue",
     "ret": "JsonValue",

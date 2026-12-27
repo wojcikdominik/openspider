@@ -15,6 +15,8 @@
 //!   `dryRun` = Live-Prüfung; `routing` = Ausführung der Frage (AI-035), steht im Profil unter `ai.routing.<id>` und nicht
 //!   in der Fragendatei; ohne Angabe bleibt sie unverändert.
 //! - `ai.questionsActivate` `{id, active}`: schreibt nur `ai.active_questions` (bei Systemfragen nur die `id`).
+//! - `ai.questionsRouting` `{id, routing}`: Ausführung einer Frage (AI-035) ohne ihre Definition, auch für Systemfragen;
+//!   schreibt nur `ai.routing.<id>`, „automatisch“ entfernt den Eintrag.
 //! - `ai.questionsCopy` `{id}`: Kopie unter `<id>-copy` (bzw. `-copy-2` …).
 //! - `ai.questionsEditCopy` `{id}`: „Bearbeiten“ einer Systemfrage → Benutzerkopie `<id>-custom`, „<Name> (custom)“.
 //! - `ai.questionsDelete` `{id}`: Löschen einer eigenen Frage (Systemfragen sind schreibgeschützt).
@@ -47,6 +49,7 @@ use crate::{App, CallCtx};
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("ai.questionsSave", "JsonValue", "JsonValue"),
     ("ai.questionsActivate", "JsonValue", "JsonValue"),
+    ("ai.questionsRouting", "JsonValue", "JsonValue"),
     ("ai.questionsCopy", "JsonValue", "JsonValue"),
     ("ai.questionsEditCopy", "JsonValue", "JsonValue"),
     ("ai.questionsDelete", "JsonValue", "JsonValue"),
@@ -607,9 +610,7 @@ async fn save(app: &App, ctx: &CallCtx, args: SaveArgs) -> Result<SaveResult, Cm
         }
     }
     let mut errors = active_errors(&lib.active_defs(&active), &saved.id);
-    if let Err(message) = RoutingSetting::from_profile(args.routing.as_ref()) {
-        errors.push(coded("/routing/model", message, "routing-model"));
-    }
+    errors.extend(routing_error(args.routing.as_ref()));
     if !errors.is_empty() {
         return Ok(failed(errors, warnings));
     }
@@ -662,6 +663,44 @@ async fn save(app: &App, ctx: &CallCtx, args: SaveArgs) -> Result<SaveResult, Cm
         errors: Vec::new(),
         warnings,
     })
+}
+
+/// Modellprüfung der Ausführung (AI-035), gleich für `ai.questionsSave` und `ai.questionsRouting`.
+fn routing_error(routing: Option<&QuestionRouting>) -> Option<QuestionFieldError> {
+    let message = RoutingSetting::from_profile(routing).err()?;
+    Some(coded("/routing/model", message, "routing-model"))
+}
+
+#[derive(Debug, Deserialize)]
+struct RoutingArgs {
+    id: String,
+    routing: QuestionRouting,
+}
+
+/// `ai.questionsRouting`: Ausführung einer Frage der Bibliothek (AI-035 „je Frage“), auch einer schreibgeschützten
+/// Systemfrage. Weder die Frage noch `ai.questions` ändert sich; es entsteht keine Kopie.
+async fn set_routing(app: &App, ctx: &CallCtx, args: RoutingArgs) -> Result<Value, CmdError> {
+    let mut p = Profile::load(app, ctx).await?;
+    let lib = Lib::build(&p.questions)?;
+    if lib.library.get(&args.id).is_none() && !lib.raw.iter().any(|r| r.id == args.id) {
+        return Err(not_found(&args.id));
+    }
+    let before = p.routing();
+    if let Some(error) = routing_error(Some(&args.routing)) {
+        return Ok(json!({ "ok": false, "errors": [error], "routing": before }));
+    }
+    p.edit_routing(|routing| {
+        if args.routing.mode == QuestionRoutingMode::Automatic {
+            routing.remove(&args.id);
+        } else {
+            routing.insert(args.id.clone(), args.routing);
+        }
+    });
+    let after = p.routing();
+    if after != before {
+        p.store(app, ctx, None, None).await?;
+    }
+    Ok(json!({ "ok": true, "errors": [], "routing": after }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1058,6 +1097,7 @@ macro_rules! command {
 
 command!(questions_save, save, SaveArgs);
 command!(questions_activate, activate, ActivateArgs);
+command!(questions_routing, set_routing, RoutingArgs);
 command!(questions_copy, copy, IdArgs);
 command!(questions_edit_copy, edit_copy, IdArgs);
 command!(questions_delete, delete, IdArgs);
@@ -1079,6 +1119,7 @@ pub fn register(r: &mut Registry) {
         let handler: Handler = match *name {
             "ai.questionsSave" => questions_save,
             "ai.questionsActivate" => questions_activate,
+            "ai.questionsRouting" => questions_routing,
             "ai.questionsCopy" => questions_copy,
             "ai.questionsEditCopy" => questions_edit_copy,
             "ai.questionsDelete" => questions_delete,

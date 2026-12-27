@@ -337,3 +337,79 @@ fn the_model_of_a_run_overrides_the_fixed_routing() {
         "anthropic"
     );
 }
+
+// spec: AI-035 [M4]
+// spec: AI-031 [M4]
+// `ai.questionsRouting`: Ausführung einer mitgelieferten Frage ohne Kopie und ohne Änderung der Frage; dieselbe
+// Modellprüfung wie beim Speichern; „automatisch“ entfernt den Eintrag; unbekannte `id` → Fehler. Lauf und Einwilligung
+// richten sich danach.
+#[tokio::test]
+async fn routing_of_a_system_question_is_set_without_a_copy() {
+    let home = tempfile::tempdir().unwrap();
+    let app = on_app(home.path()).await;
+    ok(
+        &app,
+        "ai.questionsActivate",
+        json!({"id": "page-type", "active": true}),
+    )
+    .await;
+    let before = ok(&app, "ai.questionsList", Value::Null).await;
+
+    for routing in [
+        json!({"mode": "structured-output"}),
+        json!({"mode": "structured-output",
+               "model": {"provider": "openai", "model": "gpt-6-luna", "endpoint": "decisions"}}),
+    ] {
+        let r = ok(
+            &app,
+            "ai.questionsRouting",
+            json!({"id": "page-type", "routing": routing}),
+        )
+        .await;
+        assert_eq!(r["ok"], json!(false), "{r}");
+        assert_eq!(r["errors"][0]["field"], "/routing/model", "{r}");
+        assert_eq!(r["errors"][0]["code"], "routing-model", "{r}");
+    }
+    assert_eq!(ok(&app, "ai.questionsList", Value::Null).await, before);
+
+    let set = ok(
+        &app,
+        "ai.questionsRouting",
+        json!({"id": "page-type", "routing": claude()}),
+    )
+    .await;
+    assert_eq!(set["ok"], json!(true), "{set}");
+    assert_eq!(set["routing"], json!({"page-type": claude()}));
+    let ai = profile_ai(&app).await;
+    assert_eq!(ai["routing"], json!({"page-type": claude()}));
+    assert_eq!(ai["questions"], json!([]), "keine Kopie");
+    let after = ok(&app, "ai.questionsList", Value::Null).await;
+    assert_eq!(after["system"], before["system"], "Frage unverändert");
+    let consent = ok(&app, "ai.consentStatus", Value::Null).await;
+    assert!(
+        consent["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["row"]["key"]["provider"] == "anthropic"),
+        "{consent}"
+    );
+
+    ok(
+        &app,
+        "ai.questionsRouting",
+        json!({"id": "page-type", "routing": {"mode": "automatic"}}),
+    )
+    .await;
+    assert_eq!(ok(&app, "ai.questionsList", Value::Null).await, before);
+
+    let unknown = app
+        .dispatch(
+            CallCtx::for_window("main"),
+            "ai.questionsRouting",
+            json!({"id": "gone", "routing": {"mode": "decisions-api"}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.message_key, "err-ai-question-unknown");
+}
