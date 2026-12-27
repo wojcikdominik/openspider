@@ -32,7 +32,7 @@
     { "task": "redirect-confirm", "offered": false },
     { "task": "link-anchor", "offered": false },
     { "task": "ask-sql", "offered": false },
-    { "task": "audit-summary", "offered": false },
+    { "task": "audit-summary", "offered": true },
     { "task": "llms-summary", "offered": false },
     { "task": "embedding", "offered": true }
   ]
