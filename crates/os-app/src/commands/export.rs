@@ -1048,6 +1048,15 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
             ),
             _ => None,
         };
+        // AI-103: das zuletzt gezeigte Ergebnis; das Blatt heißt wie der Export „Ask the Crawl – <Name>“.
+        let answer = match args.which {
+            PanelKind::AskCrawl => Some(
+                super::ai_ask::last_result(app, &ctx.window, &s.key)
+                    .ok_or_else(|| CmdError::new(ErrorCode::Unsupported, "err-ask-no-result"))?,
+            ),
+            _ => None,
+        };
+        let sheet = answer.as_ref().map_or("Export".into(), |a| a.sheet());
         let worker = app.clone();
         let op = app
             .ops()
@@ -1067,7 +1076,7 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
                                     &s.config,
                                     &work_token,
                                     &progress,
-                                    "Export",
+                                    &sheet,
                                 )
                                 .map_err(export_error)?;
                                 let tabs = // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
@@ -1090,6 +1099,11 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
                                     PanelKind::SemanticSearch => {
                                         if let Some(search) = &search {
                                             search.write(out.as_mut()).map_err(export_error)?;
+                                        }
+                                    }
+                                    PanelKind::AskCrawl => {
+                                        if let Some(answer) = &answer {
+                                            answer.write(out.as_mut()).map_err(export_error)?;
                                         }
                                     }
                                     PanelKind::Issues => {

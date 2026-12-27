@@ -6,6 +6,7 @@
 
 /// KI-Konten: Schlüssel, Verbindungstest, Fähigkeiten, Preise (M4-U03, AI-009/INTEG-001).
 pub mod ai_accounts;
+pub mod ai_ask;
 /// KI-Command-Katalog (M4-F02, Plan M4 3.3).
 pub mod ai_catalog;
 /// KI-Einwilligung und Datenflussübersicht (M4-U01).
@@ -123,6 +124,7 @@ pub fn register_all(r: &mut Registry) {
     // M4-D06 (additiv, E3): Fragen-Commands des Bibliotheksdialogs und des Fragen-Editors.
     ai_questions::register(r);
     ai_prompts::register(r);
+    ai_ask::register(r);
     // EV-04 (additiv): evnxt-Konto, „An die Cloud senden“, Cloud-Crawl.
     evnxt::register(r);
 }

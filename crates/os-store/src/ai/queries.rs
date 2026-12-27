@@ -13,6 +13,17 @@ pub const SAMPLES_PER_COLUMN: usize = 3;
 /// Größte Länge eines Namens in Zeichen.
 pub const MAX_NAME_CHARS: usize = 200;
 
+/// Wie viele der Adressen der Crawl als interne URL kennt (AI-103: Wahl des Tabs der Filteransicht).
+pub fn internal_count(conn: &Connection, addresses: &[&str]) -> Result<u64, StoreError> {
+    let list = serde_json::Value::from(addresses).to_string();
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM urls WHERE is_internal = 1 AND address IN (SELECT value FROM json_each(?1))",
+        [list],
+        |r| r.get(0),
+    )?;
+    Ok(n.unsigned_abs())
+}
+
 /// Werte der Spalte `status`: vom Nutzer benannt bzw. Eintrag des Verlaufs mit technischem Namen.
 const SAVED: &str = "saved";
 const HISTORY: &str = "history";

@@ -83,6 +83,13 @@ fn install_fixture(name: &str, crawls_dir: &Path) {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // SQL-Hilfsprozess von „Frag den Crawl“ (08 AI-102): Neben der Bridge liegt nicht immer ein `openspider`.
+    if std::env::args().nth(1).as_deref() == Some("--sql-worker") {
+        return match os_store::readonly_sql::worker_main() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(msg) => {
@@ -109,6 +116,9 @@ async fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    if let Ok(exe) = std::env::current_exe() {
+        os_app::commands::ai_ask::set_sql_worker(&app, exe, vec!["--sql-worker".into()]);
+    }
     let handle = match bridge::start(app).await {
         Ok(h) => h,
         Err(e) => {
