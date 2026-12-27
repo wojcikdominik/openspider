@@ -21,8 +21,6 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::{plan_task, ModelRef, TaskDefaults, TaskSettings, TaskType};
-use os_ai::decisions::format::QuestionDef;
-use os_ai::decisions::routing::{self, RoutingSetting};
 use os_ai::policy::{
     ConsentBook, ConsentGate, ConsentKey, ConsentStore, DataFlowOverview, DataFlowRow, FieldSet,
     InputField, ProviderPolicies, TaskDataFlow, COLUMNS,
@@ -31,7 +29,7 @@ use os_model::config::{AiAppSettings, AiPolicy, CrawlConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::ai_settings::{window_config, ModelLists, AI_019_ENABLED, EU_ENDPOINTS};
+use super::ai_settings::{window_config, ModelLists};
 use crate::dto::{CmdError, ErrorCode};
 use crate::registry::{CmdResult, Handler};
 use crate::runtime::error::{internal, parse_args, to_json};
@@ -40,54 +38,11 @@ use crate::{App, CallCtx};
 /// Dateiname des Einwilligungsbuchs im Einstellungsordner (je Installation).
 pub const CONSENT_FILE: &str = "ai-consent.json";
 
-/// Standard-Basis-URLs der Anbieter (Konstanten der Adapter).
-pub fn default_base_url(provider: &str) -> &'static str {
-    match provider {
-        "anthropic" => os_ai::adapters::anthropic::DEFAULT_BASE_URL,
-        "openai" => os_ai::adapters::openai_responses::client::DEFAULT_BASE_URL,
-        "openrouter" => os_ai::adapters::openrouter::DEFAULT_BASE_URL,
-        "ollama" => os_ai::adapters::ollama::DEFAULT_BASE_URL,
-        "gemini" => os_ai::adapters::gemini::DEFAULT_BASE_URL,
-        _ => "",
-    }
-}
-
-/// Basis-URL und Region eines Anbieters laut App-Einstellungen: eigene `base_url` (Tests, INTEG-019) vor dem
-/// EU-Endpunkt (Schalter „EU-Endpunkt verwenden“, AI-019) vor dem Standard. Region `EU` nur über den EU-Endpunkt.
-pub fn endpoint_of(provider: &str, app: &AiAppSettings) -> (String, Option<String>) {
-    if let Some(custom) = os_ai::custom::find(app, provider) {
-        use os_ai::custom::EndpointExt;
-        return (custom.base_url.clone(), Some(custom.region().to_string()));
-    }
-    let mut e = app
-        .provider_endpoints
-        .get(provider)
-        .cloned()
-        .unwrap_or_default();
-    // AI-019 erst mit 1.2: ohne Durchsetzung keine EU-Angabe in der Übersicht (Host und Region wie gesendet).
-    e.use_eu_endpoint &= AI_019_ENABLED;
-    let eu = EU_ENDPOINTS
-        .iter()
-        .find(|(p, _)| *p == provider)
-        .map(|(_, url)| *url);
-    match (e.base_url, eu) {
-        (Some(url), _) if !url.trim().is_empty() => {
-            let region = (e.use_eu_endpoint && eu.is_some()).then(|| "EU".to_string());
-            (url, region)
-        }
-        (_, Some(url)) if e.use_eu_endpoint => (url.to_string(), Some("EU".to_string())),
-        _ => (default_base_url(provider).to_string(), None),
-    }
-}
-
-/// Feldmenge einer Aufgabe (Eingabe der Übersicht).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskFields {
-    pub task: TaskType,
-    pub fields: FieldSet,
-    /// Höchstzahl Zeichen von `page_text`.
-    pub max_chars: Option<u32>,
-}
+// Der gemeinsame Teil mit den KI-Werkzeugen des MCP-Servers liegt in `os-ai`.
+pub use os_ai::run::dataflow::{
+    add_flow, default_base_url, endpoint_of, flow_of, merge_fields, profile_question_fields,
+    routed_question_flows, TaskFields,
+};
 
 /// Quelle von Feldmengen eines Fachpakets.
 pub type FlowSource = Arc<dyn Fn(&CrawlConfig) -> Vec<TaskFields> + Send + Sync>;
@@ -123,141 +78,6 @@ pub fn register_window_flow_source(app: &App, source: WindowFlowSource) {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .push(source);
-}
-
-/// Feldmengen der aktiven Fragen (AI-018, AI-030/AI-032) aus **derselben Auflösung wie der KI-Lauf**
-/// (`os_ai::run::items::resolve_active_questions`): Systemfragen der mitgelieferten Bibliothek (nur `id` in
-/// `ai.active_questions`, K4-63), Profilfragen mit `inputs` als Feldname oder Objekt (`{"field", "max_chars",
-/// "required"}`), und bei gleicher `id` gilt die Systemfrage. Je Frage `QuestionDef::field_set()` – genau die Menge, die
-/// der Lauf als Einwilligungsschlüssel prüft (`PreparedInput`, `policy::guard`) – unter ihrer Aufgabe
-/// (`routing::task_of`); `max_chars` ist die Grenze, mit der der Lauf `page_text` kürzt (`input::page_text_limit`).
-/// Bildfragen (seit 1.2) tragen das Feld `image`, mit „Externe Bilder einbeziehen“ dazu `external_image`. Nur bei
-/// `ai.enabled`.
-/// (Befund A4-07: zuvor las diese Funktion nur `ai.questions` mit Text-`inputs`; Systemfragen fehlten.)
-///
-/// Nur Fragen mit Ausführung „automatisch“ (AI-035): Sie folgen der Modellwahl der Aufgabe. Fragen mit fester Ausführung
-/// liefert [`routed_question_flows`].
-pub fn profile_question_fields(config: &CrawlConfig) -> Vec<TaskFields> {
-    let settings = os_ai::catalog::choice::settings_from_profile(&config.ai.tasks).ok();
-    let items = os_ai::run::items::resolve_active_questions(config, &[])
-        .questions
-        .iter()
-        .filter(|q| q.routing == RoutingSetting::Automatic)
-        .map(|q| question_fields(config, settings.as_ref(), &q.def))
-        .collect();
-    merge_fields(items)
-}
-
-/// Feldmenge einer Frage unter ihrer Aufgabe ([`profile_question_fields`]).
-fn question_fields(
-    config: &CrawlConfig,
-    settings: Option<&BTreeMap<TaskType, TaskSettings>>,
-    def: &QuestionDef,
-) -> TaskFields {
-    let task = routing::task_of(def);
-    let mut fields = def.field_set();
-    // AI-018, Nachtrag 22.12.2026: fremde Bilder sind ein eigenes Feld; wer sie einschaltet, wird erneut gefragt.
-    if fields.has_images() && config.ai.images.include_external {
-        fields.insert(InputField::ExternalImage);
-    }
-    let max_chars = fields.contains(InputField::PageText).then(|| {
-        let model_setting = settings
-            .and_then(|s| s.get(&task))
-            .and_then(|s| s.max_input_chars);
-        let limit = os_ai::decisions::input::page_text_limit(def, model_setting);
-        u32::try_from(limit).unwrap_or(u32::MAX)
-    });
-    TaskFields {
-        task,
-        fields,
-        max_chars,
-    }
-}
-
-/// Datenfluss der aktiven Fragen mit fester Ausführung (AI-035, `ai.routing.<id>`; M4-D06b): „immer Decisions API“ und
-/// „immer strukturierte Ausgabe mit Modell X“ gehen an ihren eigenen Empfänger, unabhängig von der Modellwahl der Aufgabe.
-/// Ohne diese Zeilen fragte der Dialog nie nach der Einwilligung für diesen Anbieter, und die Einträge blieben auf
-/// `Pending (consent)`.
-pub fn routed_question_flows(
-    config: &CrawlConfig,
-    app: &AiAppSettings,
-    defaults: &TaskDefaults,
-) -> Vec<TaskDataFlow> {
-    let settings =
-        os_ai::catalog::choice::settings_from_profile(&config.ai.tasks).unwrap_or_default();
-    os_ai::run::items::resolve_active_questions(config, &[])
-        .questions
-        .iter()
-        .filter_map(|q| {
-            let tf = question_fields(config, Some(&settings), &q.def);
-            let model = match &q.routing {
-                RoutingSetting::Automatic => return None,
-                RoutingSetting::DecisionsApi => routing::decisions_model(
-                    &settings.get(&tf.task).cloned().unwrap_or_default(),
-                    defaults.get(tf.task),
-                ),
-                RoutingSetting::StructuredOutput { model } => model.clone(),
-            };
-            let (endpoint, region) = endpoint_of(&model.provider, app);
-            Some(TaskDataFlow {
-                task: tf.task.as_str().to_string(),
-                provider: model.provider,
-                model: model.model,
-                endpoint,
-                region,
-                fields: tf.fields,
-                max_chars: tf.max_chars,
-                api: Some(model.endpoint.as_str().to_string()),
-            })
-        })
-        .collect()
-}
-
-/// Nimmt `flow` in die Übersicht auf: eine Zeile je Empfänger (Anbieter, Endpunkt) und Aufgabe, weil die Einwilligung genau
-/// dafür gilt. Felder werden vereinigt, Modelle aufgezählt; laufen beide über verschiedene API-Arten, steht deren
-/// Speicherung nicht einheitlich fest (`api = None`, Anzeige `unknown`).
-pub fn add_flow(flows: &mut Vec<TaskDataFlow>, flow: TaskDataFlow) {
-    let Some(row) = flows.iter_mut().find(|f| {
-        f.provider == flow.provider && f.task == flow.task && f.endpoint == flow.endpoint
-    }) else {
-        flows.push(flow);
-        return;
-    };
-    for field in flow.fields.iter() {
-        row.fields.insert(field);
-    }
-    row.max_chars = match (row.max_chars, flow.max_chars) {
-        (Some(a), Some(b)) => Some(a.max(b)),
-        (a, b) => a.or(b),
-    };
-    if !row.model.split(", ").any(|m| m == flow.model) {
-        row.model = format!("{}, {}", row.model, flow.model);
-    }
-    if row.api != flow.api {
-        row.api = None;
-    }
-}
-
-/// Führt Feldmengen derselben Aufgabe zusammen (Vereinigung, größte Zeichengrenze).
-pub fn merge_fields(items: Vec<TaskFields>) -> Vec<TaskFields> {
-    let mut map: BTreeMap<TaskType, TaskFields> = BTreeMap::new();
-    for item in items {
-        match map.get_mut(&item.task) {
-            Some(cur) => {
-                for f in item.fields.iter() {
-                    cur.fields.insert(f);
-                }
-                cur.max_chars = match (cur.max_chars, item.max_chars) {
-                    (Some(a), Some(b)) => Some(a.max(b)),
-                    (a, b) => a.or(b),
-                };
-            }
-            None => {
-                map.insert(item.task, item);
-            }
-        }
-    }
-    map.into_values().filter(|t| !t.fields.is_empty()).collect()
 }
 
 /// Modell einer Aufgabe für die Übersicht: das, über das sie jetzt liefe, sonst der erste Kandidat (gewählt bzw.
@@ -297,17 +117,7 @@ pub fn task_flows(
         .filter_map(|tf| {
             let s = settings.get(&tf.task).cloned().unwrap_or_default();
             let model = flow_model(tf.task, &s, defaults, lists, has_key)?;
-            let (endpoint, region) = endpoint_of(&model.provider, app);
-            Some(TaskDataFlow {
-                task: tf.task.as_str().to_string(),
-                provider: model.provider.clone(),
-                model: model.model.clone(),
-                endpoint,
-                region,
-                fields: tf.fields.clone(),
-                max_chars: tf.max_chars,
-                api: Some(model.endpoint.as_str().to_string()),
-            })
+            Some(flow_of(tf, model, app))
         })
         .collect())
 }
