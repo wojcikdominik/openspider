@@ -1,0 +1,80 @@
+//! M4-D03, zweite Etappe, über die App gegen ai-mock und die KI-Fixture-Site (Schlüssel nur erfunden): die mitgelieferten
+//! Fragen AI-052, AI-057 und AI-058 ergeben ihre Issues (AI-041); der Fragentester stellt die Sprachfrage auch dort, wo die
+//! lokale Vorprüfung im Lauf antwortet.
+#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+#[path = "ai_run_support.rs"]
+mod support;
+
+use os_app::dto::OpState;
+use os_model::CrawlConfig;
+use serde_json::{json, Value};
+use support::*;
+
+async fn done(app: &os_app::App, name: &str, args: Value) -> Value {
+    let op = call(app, name, args).await.unwrap();
+    let status = wait_op(app, &op).await;
+    assert_eq!(status.state, OpState::Done, "{status:?}");
+    serde_json::to_value(status.result).unwrap()
+}
+
+// spec: AI-041
+// spec: AI-052
+// spec: AI-057
+// spec: AI-058
+// Sprache: englischer Text mit `lang="de"` und deutscher Text mit hreflang `fr`; Qualität: Soft-404, Platzhalter, Kontakt,
+// Impressum, Gesundheitsratgeber; kombiniert: Gesundheitsratgeber.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_bundled_questions_raise_their_issues_on_the_fixture_site() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Mock::start().await;
+    let questions = [
+        "language-matches-html-lang",
+        "language-matches-hreflang",
+        "content-quality",
+        "ymyl",
+    ]
+    .map(|id| {
+        question(&format!(
+            "resources/ai/questions/library/{id}.question.json"
+        ))
+    });
+    let mut cfg = CrawlConfig::default();
+    cfg.extraction.store_html = true;
+    with_questions(&mut cfg, &questions);
+    cfg.ai.questions = Vec::new();
+    cfg.ai.auto_run.0 = false;
+    let path = crawled(dir.path(), &cfg).await;
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    open_in(&app, &path);
+    grant(&app, &questions);
+    done(
+        &app,
+        "ai.decisionsRun",
+        json!({"tasks": [], "confirmed": true}),
+    )
+    .await;
+    let rows = call(&app, "sidebar.issues", json!({})).await.unwrap();
+    for (filter, n) in [
+        ("Language Mismatch (AI)", 2),
+        ("Low Content Quality (AI)", 5),
+        ("YMYL With Low Content Quality (AI)", 1),
+    ] {
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["filter"] == filter)
+            .unwrap_or_else(|| panic!("{filter} fehlt: {rows}"));
+        assert_eq!(row["count"], n, "{filter}");
+        assert_eq!(row["detection"], "AI", "{filter}");
+    }
+
+    let out = done(
+        &app,
+        "ai.testerRun",
+        json!({"question": "language-matches-html-lang", "paths": ["fallback"],
+               "urls": ["http://ai.test/guides/1"]}),
+    )
+    .await;
+    assert_eq!(out["results"][0]["source"], "self-reported", "{out}");
+}

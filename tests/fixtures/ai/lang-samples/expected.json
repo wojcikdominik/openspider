@@ -1,0 +1,42 @@
+{
+  "de-1": {
+    "language": "de",
+    "confident": true
+  },
+  "de-2": {
+    "language": "de",
+    "confident": true
+  },
+  "de-3": {
+    "language": "de",
+    "confident": true
+  },
+  "en-1": {
+    "language": "en",
+    "confident": true
+  },
+  "en-2": {
+    "language": "en",
+    "confident": true
+  },
+  "en-3": {
+    "language": "en",
+    "confident": true
+  },
+  "fr-1": {
+    "language": "fr",
+    "confident": true
+  },
+  "fr-2": {
+    "language": "fr",
+    "confident": true
+  },
+  "mixed": {
+    "language": "de",
+    "confident": false
+  },
+  "short": {
+    "language": "de",
+    "confident": false
+  }
+}
