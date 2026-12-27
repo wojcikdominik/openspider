@@ -693,71 +693,131 @@ async fn a_second_run_on_the_same_file_sends_nothing() {
 // 4. Preis erst mit der Modellliste bekannt
 // ---------------------------------------------------------------------------------------------------------------------
 
+/// Crawl mit der Seitentyp-Frage auf `model`, Budget 100 USD und Export; Crawl und Export laufen in jedem Fall durch.
+async fn priced_run(threshold: MicroUsd, model: Option<ModelChoice>) -> (Lab, Run) {
+    let lab = Lab::new().await;
+    lab.settings(|s| s.ai_app.confirmation_threshold = threshold);
+    let mut table = pricing();
+    table["prices"][0]["per_request"] = json!(0.10);
+    std::fs::write(lab.pricing(), table.to_string()).unwrap();
+    lab.mock.set_models(
+        "openrouter",
+        json!({"data": [{
+            "id": "mock/text", "name": "Mock text", "context_length": 200000,
+            "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+            "supported_parameters": ["response_format", "structured_outputs"],
+            "pricing": {"prompt": "0", "completion": "0", "request": "0.10", "image": "0"}
+        }]}),
+    );
+    let mut cfg = config();
+    cfg.ai.tasks.insert(
+        "decision".into(),
+        TaskModelConfig {
+            model,
+            ..Default::default()
+        },
+    );
+    let profile = lab.profile(&cfg);
+    let out = lab.env.out().display().to_string();
+    let extra = [
+        "--ai-tasks",
+        "decisions",
+        "--ai-consent",
+        "--api-budget",
+        "100",
+        "--output-folder",
+        &out,
+        "--export-tabs",
+        "Internal:All",
+    ];
+    let run = lab.run(lab.crawl(&profile, &extra)).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert_eq!(file_names(&lab.env.out()), ["internal_all.csv"]);
+    (lab, run)
+}
+
+/// Protokollzeilen (Status, Reservierung, Kosten, Fehler) für Fehlermeldungen.
+fn log_rows(file: &Path) -> Vec<String> {
+    let f = CrawlFile::open(file, OpenMode::ReadOnly).unwrap();
+    let mut stmt = f.conn().prepare("SELECT * FROM ai_requests").unwrap();
+    let names: Vec<String> = stmt.column_names().iter().map(|n| n.to_string()).collect();
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| format!("{n}={:?}", r.get_ref(i).unwrap()))
+                .collect::<Vec<_>>()
+                .join(" "))
+        })
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+fn openrouter() -> Option<ModelChoice> {
+    Some(ModelChoice {
+        provider: "openrouter".into(),
+        model: "mock/text".into(),
+        endpoint: "chat-completions".into(),
+    })
+}
+
+fn assert_waits(lab: &Lab, run: &Run) {
+    let file = lab.only_file();
+    assert_eq!(
+        lab.paid(),
+        0,
+        "Request ohne Bestätigung; {:?}\n{}",
+        log_rows(&file),
+        run.dump()
+    );
+    assert_eq!(
+        count(&file, "Pending (confirmation)"),
+        IN_SCOPE,
+        "{:?}",
+        counts(&file)
+    );
+}
+
 // spec: AI-012 [M4]
 // spec: AI-011 [M4]
 // acceptance: independent
 // OpenRouter-Preise stehen nur in der Modellliste des Anbieters. 22 × 0,10 USD = 2,20 USD erwartet: über der Schwelle
 // 1,00 USD (Standard) startet kein KI-Request, die Einträge stehen auf `Pending (confirmation)` und der Crawl läuft durch.
-// Gegenprobe ohne Schwelle: 22 Requests, Kosten nach dem Preis der Liste.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_price_from_the_model_list_above_the_threshold_waits_for_confirmation() {
-    for (threshold, requests) in [(MicroUsd(1_000_000), 0), (NO_CONFIRMATION, IN_SCOPE)] {
-        let lab = Lab::new().await;
-        lab.settings(|s| s.ai_app.confirmation_threshold = threshold);
-        lab.mock.set_models(
-            "openrouter",
-            json!({"data": [{
-                "id": "mock/text", "name": "Mock text", "context_length": 200000,
-                "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
-                "supported_parameters": ["response_format", "structured_outputs"],
-                "pricing": {"prompt": "0", "completion": "0", "request": "0.10", "image": "0"}
-            }]}),
-        );
-        let mut cfg = config();
-        cfg.ai.tasks.insert(
-            "decision".into(),
-            TaskModelConfig {
-                model: Some(ModelChoice {
-                    provider: "openrouter".into(),
-                    model: "mock/text".into(),
-                    endpoint: "chat-completions".into(),
-                }),
-                ..Default::default()
-            },
-        );
-        let profile = lab.profile(&cfg);
-        let out = lab.env.out().display().to_string();
-        let run = lab
-            .run(lab.crawl(
-                &profile,
-                &[
-                    "--ai-tasks",
-                    "decisions",
-                    "--ai-consent",
-                    "--api-budget",
-                    "100",
-                    "--output-folder",
-                    &out,
-                    "--export-tabs",
-                    "Internal:All",
-                ],
-            ))
-            .await;
-        assert_eq!(run.code, 0, "{}", run.dump());
-        assert_eq!(lab.sent(CHAT).len() as u64, requests, "{}", run.dump());
-        assert_eq!(file_names(&lab.env.out()), ["internal_all.csv"]);
-        let file = lab.only_file();
-        if requests == 0 {
-            assert_eq!(
-                count(&file, "Pending (confirmation)"),
-                IN_SCOPE,
-                "{:?}",
-                counts(&file)
-            );
-        } else {
-            assert_eq!(count(&file, "Success"), IN_SCOPE, "{:?}", counts(&file));
-        }
-    }
+    let (lab, run) = priced_run(MicroUsd(1_000_000), openrouter()).await;
+    assert_waits(&lab, &run);
+}
+
+// spec: AI-012 [M4]
+// acceptance: independent
+// Dieselbe Regel mit einem Preis aus der Preistabelle, der schon vor dem Lauf bekannt ist.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_price_above_the_threshold_waits_for_confirmation() {
+    let (lab, run) = priced_run(MicroUsd(1_000_000), None).await;
+    assert_waits(&lab, &run);
+}
+
+// spec: AI-012 [M4]
+// spec: AI-013 [M4]
+// acceptance: independent
+// Gegenprobe unter der Schwelle: Der Preis aus der Modellliste gilt (Budget 100 USD reicht für alle 22 Seiten), jede Seite
+// geht hinaus und kostet 0,10 USD je Request; kein Eintrag endet mit `Budget exceeded`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_price_from_the_model_list_below_the_threshold_runs() {
+    let (lab, run) = priced_run(NO_CONFIRMATION, openrouter()).await;
+    let file = lab.only_file();
+    let sent = lab.sent(CHAT);
+    assert_eq!(
+        count(&file, "Budget exceeded"),
+        0,
+        "{:?}\n{}",
+        log_rows(&file),
+        run.dump()
+    );
+    assert_eq!(unique(&pages(&sent)).len() as u64, IN_SCOPE);
+    assert_eq!(spent(&file), sent.len() as u64 * 100_000);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
