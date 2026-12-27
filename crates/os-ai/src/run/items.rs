@@ -278,15 +278,18 @@ pub fn mark_unavailable(
 /// Entfernt zu Beginn eines Laufs die Einträge zu einer früher deklarierten Sprache (08 AI-057, Nachtrag 27.12.2026): Es
 /// gilt nur die Antwort zur aktuellen. Spalten und Export prüfen das selbst; der Lauf räumt auf, damit alte offene Einträge
 /// nicht mitzählen und auch Seiten ohne gespeicherte KI-Eingaben (Sprache nur aus dem HTML ableitbar) stimmen. Vorlagen,
-/// die der Aufrufer füllt, bleiben unberührt. Rückgabe: Zahl der gelöschten Einträge.
+/// die der Aufrufer füllt, bleiben unberührt. `hreflang_stored`: Speichert der Crawl hreflang-Angaben
+/// (`spider.hreflang.store`)? Rückgabe: Zahl der gelöschten Einträge.
 pub fn forget_superseded(
     conn: &Connection,
     questions: &[ActiveQuestion],
     pages: &[PageAiFields],
+    hreflang_stored: bool,
 ) -> Result<usize, StoreError> {
     let mut deleted = 0;
     for q in questions.iter().filter(|q| q.def.is_template()) {
-        // Ohne gespeicherte hreflang-Angaben (Einstellung des Crawls) sagt ein fehlender Code nichts über die Seite.
+        // Die hreflang-Angaben stehen in der Crawl-Datei; fehlen sie, hat die Seite keine mehr. Nur ohne Speichern sagt ein
+        // fehlender Code nichts aus. `<html lang>` ist nur mit den KI-Eingaben der Seite bekannt.
         let hreflang = q
             .def
             .params
@@ -294,7 +297,13 @@ pub fn forget_superseded(
             .any(|p| InputField::from_id(&p.source) == Some(InputField::HreflangSelf));
         let current: Vec<(i64, String)> = pages
             .iter()
-            .filter(|p| p.has_page_inputs() && !(hreflang && p.hreflang_self.is_empty()))
+            .filter(|p| {
+                if hreflang {
+                    hreflang_stored || !p.hreflang_self.is_empty()
+                } else {
+                    p.has_page_inputs()
+                }
+            })
             .filter_map(|p| Some((p.url_id, row_key(&q.def, p)?.0)))
             .collect();
         deleted += answers::delete_superseded(conn, &q.def.id, &current)?;
