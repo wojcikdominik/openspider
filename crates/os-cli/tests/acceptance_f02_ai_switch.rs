@@ -39,9 +39,10 @@ const AI_FLAGS: [&str; 9] = [
     "--export-query",
 ];
 
-/// Gebaute KI-Werkzeuge; `suggest_metadata` ist noch ein Platzhalter und wird nie angeboten (PLUGIN-N1).
-const BUILT_AI_TOOLS: [&str; 3] = [
+/// Gebaute KI-Werkzeuge (AGENT-030).
+const BUILT_AI_TOOLS: [&str; 4] = [
     "run_decisions",
+    "suggest_metadata",
     "redirect_mapping",
     "internal_link_suggestions",
 ];

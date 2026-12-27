@@ -2,7 +2,7 @@
 //! Einstellung und demselben Standard wie die App – Datenordner ohne `settings.toml` (neue Installation) und
 //! Einstellungsdatei einer 1.0.x-Installation ohne den Schlüssel → Schalter an; gespeichertes „aus“ → aus. Geprüft über
 //! den Prozess von außen (JSON-RPC über STDIO) an `list_catalog` (`kind: tabs`); `tools/list` nennt die
-//! gebauten KI-Werkzeuge nur bei Schalter an (AGENT-030), den Platzhalter `suggest_metadata` nie (PLUGIN-N1).
+//! gebauten KI-Werkzeuge nur bei Schalter an (AGENT-030).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -15,9 +15,10 @@ use serde_json::{json, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_openspider-mcp");
 const WAIT: Duration = Duration::from_secs(60);
-/// Gebaute KI-Werkzeuge; `suggest_metadata` ist noch ein Platzhalter und wird nie angeboten (PLUGIN-N1).
-const BUILT_AI_TOOLS: [&str; 3] = [
+/// Gebaute KI-Werkzeuge (AGENT-030).
+const BUILT_AI_TOOLS: [&str; 4] = [
     "run_decisions",
+    "suggest_metadata",
     "redirect_mapping",
     "internal_link_suggestions",
 ];

@@ -179,8 +179,8 @@ pub trait Tool: Send + Sync {
     ) -> Option<Result<rmcp::model::CallToolResult, ToolError>> {
         None
     }
-    /// Ob das Werkzeug gebaut ist und angeboten wird (AGENT-042, PLUGIN-N1). Platzhalter (heute
-    /// `suggest_metadata`) liefern `false`: Sie bleiben registriert ([`crate::tools::all`]), erscheinen aber in
+    /// Ob das Werkzeug gebaut ist und angeboten wird (AGENT-042, PLUGIN-N1). Platzhalter liefern
+    /// `false`: Sie bleiben registriert ([`crate::tools::all`]), erscheinen aber in
     /// keiner Schalterstellung in `tools/list` und sind nicht aufrufbar (Antwort wie bei einem unbekannten Namen).
     /// Ein fertig gebautes Werkzeug wird hier eingeschaltet.
     fn available(&self) -> bool {

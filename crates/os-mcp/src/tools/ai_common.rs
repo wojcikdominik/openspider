@@ -7,6 +7,7 @@
 //! 4. mit `confirm: true` fehlende Modelllisten (AI-011) und der Lauf.
 //!
 //! `cursor` blättert nur in gespeicherten Ergebnissen.
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -16,11 +17,13 @@ use os_ai::policy::{
     ConsentBook, ConsentGate, ConsentRequest, DataFlowOverview, ProviderPolicies, TaskDataFlow,
 };
 use os_ai::run::dataflow::add_flow;
+use os_ai::run::job::SEGMENT_AFTER_CRAWL_EN;
 use os_ai::run::lists::needs_live_list;
 use os_ai::run::{controls, JobError, ModelListLoader, ModelNeed, RunEnv, INTERRUPTED_EN};
 use os_model::budget::{BudgetLedger, MicroUsd};
 use os_model::config::AiAppSettings;
-use os_model::{CrawlConfig, CrawlState};
+use os_model::{CancelToken, CrawlConfig, CrawlState};
+use os_store::ai::suggestions;
 use os_store::{CrawlFile, OpenMode};
 use serde_json::{json, Map, Value};
 
@@ -340,8 +343,22 @@ fn consent_error(missing: &[ConsentRequest]) -> ToolError {
 }
 
 /// Betrag in USD.
-fn usd(amount: MicroUsd) -> Value {
+pub(super) fn usd(amount: MicroUsd) -> Value {
     json!(amount.0 as f64 / 1_000_000.0)
+}
+
+/// Budget des Crawls (AI-013) nach dem Stand der Datei.
+pub(super) fn budget_summary(file: &CrawlFile, cfg: &CrawlConfig) -> Result<Value, ToolError> {
+    let budget = os_store::ai::budget::open_ledger(file.conn(), cfg.ai.budget.clone(), &[])
+        .map_err(internal)?
+        .snapshot()
+        .map_err(internal)?;
+    Ok(json!({
+        "limit": (!budget.limits.unlimited).then(|| usd(budget.limits.crawl)),
+        "spent": usd(budget.consumption()),
+        "remaining": budget.remaining.map(usd),
+        "exhausted": budget.halted,
+    }))
 }
 
 fn estimate_summary(
@@ -353,10 +370,6 @@ fn estimate_summary(
     let totals = EstimateTotals::of_tasks(&tasks);
     let unpriced = tasks.iter().any(TaskEstimate::runs_unpriced);
     let file = CrawlFile::open(path, OpenMode::ReadOnly).map_err(internal)?;
-    let budget = os_store::ai::budget::open_ledger(file.conn(), cfg.ai.budget.clone(), &[])
-        .map_err(internal)?
-        .snapshot()
-        .map_err(internal)?;
     let rows: Vec<Value> = estimate
         .rows
         .iter()
@@ -386,12 +399,7 @@ fn estimate_summary(
         "price_unknown": unpriced,
         "requests": estimate.rows.iter().map(|r| r.requests).sum::<u64>(),
         "tasks": rows,
-        "budget": {
-            "limit": (!budget.limits.unlimited).then(|| usd(budget.limits.crawl)),
-            "spent": usd(budget.consumption()),
-            "remaining": budget.remaining.map(usd),
-            "exhausted": budget.halted,
-        },
+        "budget": budget_summary(&file, cfg)?,
     });
     if let Some(body) = body.as_object_mut() {
         body.extend(estimate.extra.clone());
@@ -439,6 +447,52 @@ pub(super) fn register_segment_gate() {
             os_analyze::segments::pending_segments(file, cfg).map_err(|e| e.to_string())
         })));
     });
+}
+
+/// URLs des Segments `segment`; `None` ohne Einschränkung. Mit `refresh` wird eine veraltete Zuordnung zuerst neu berechnet.
+pub(super) fn segment_urls(
+    call: &Call<'_>,
+    segment: Option<&str>,
+    refresh: bool,
+) -> Result<Option<HashSet<i64>>, ToolError> {
+    let list = &call.cfg.segments.list;
+    let index = segment
+        .map(|name| {
+            list.iter().position(|s| s.name == name).ok_or_else(|| {
+                let names: Vec<&str> = list.iter().map(|s| s.name.as_str()).collect();
+                ToolError::InvalidArguments(format!(
+                    "unknown segment. Segments of this crawl: {}.",
+                    if names.is_empty() {
+                        "none".into()
+                    } else {
+                        names.join(", ")
+                    }
+                ))
+            })
+        })
+        .transpose()?;
+    if refresh {
+        let file = CrawlFile::open(&call.path, OpenMode::ReadWrite).map_err(internal)?;
+        os_analyze::segments::refresh_current(&file, &CancelToken::new()).map_err(internal)?;
+    }
+    let Some(index) = index else {
+        return Ok(None);
+    };
+    let file = CrawlFile::open(&call.path, OpenMode::ReadOnly).map_err(internal)?;
+    let analysed = file
+        .get_meta("analysis_state")
+        .map_err(internal)?
+        .as_deref()
+        == Some("completed");
+    if !analysed
+        && os_analyze::segments::pending_segments(&file, &call.cfg)
+            .map_err(internal)?
+            .contains(&list[index].name)
+    {
+        return Err(ToolError::InvalidArguments(SEGMENT_AFTER_CRAWL_EN.into()));
+    }
+    let ids = suggestions::segment_url_ids(file.conn(), index as i64).map_err(internal)?;
+    Ok(Some(ids.into_iter().collect()))
 }
 
 /// Schemaeigenschaften, die alle KI-Werkzeuge haben.

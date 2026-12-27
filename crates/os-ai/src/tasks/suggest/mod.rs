@@ -8,6 +8,8 @@
 //! * [`dedupe`]: Dublettenprüfung in zwei Stufen (AI-071).
 //! * [`prompt`]: Aufgabenvorlage, Antwortschema `{"candidates": [...]}`, Rückmeldung der Reparaturrunde.
 //! * [`run`]: Ablauf eines Laufs über `policy::guard::execute` mit Cache, Budget, Protokoll und Nachlauf.
+//! * [`scope`]: Geltungsbereich und Eingaben der Einträge (App, CLI, MCP).
+//! * [`job`]: Lauf eines Elements mit Modellwahl, Preis und Adapter; für CLI und MCP der ganze Lauf auf der Crawl-Datei.
 //! * [`review`]: Prüfen, Übernehmen, Bearbeiten, Ablehnen, Massenaktion, Neuprüfung ohne Request (AI-076, AI-075).
 //! * [`estimate`]: Zahlen des Kostenvoranschlags (AI-012) für den Dialog von M4-U01.
 //! * [`style`]: Anschluss der Stil- und Markenregeln (AI-077, Release 1.2).
@@ -20,12 +22,14 @@ pub mod dedupe;
 pub mod element;
 pub mod estimate;
 pub mod h1;
+pub mod job;
 pub mod lang;
 pub mod limits;
 pub mod prompt;
 pub mod recrawl;
 pub mod review;
 pub mod run;
+pub mod scope;
 pub mod style;
 pub mod validate;
 

@@ -22,9 +22,10 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-/// Gebaute KI-Werkzeuge; `suggest_metadata` ist noch ein Platzhalter und wird nie angeboten (PLUGIN-N1).
-const BUILT_AI_TOOLS: [&str; 3] = [
+/// Gebaute KI-Werkzeuge (AGENT-030).
+const BUILT_AI_TOOLS: [&str; 4] = [
     "run_decisions",
+    "suggest_metadata",
     "redirect_mapping",
     "internal_link_suggestions",
 ];
@@ -246,7 +247,7 @@ fn tools_list_offers_the_built_ai_tools_only_when_the_switch_is_on() {
     let mut s_off = off.server();
     let tools_off = s_off.tools();
 
-    assert_eq!(tools_on.len(), 20, "Schalter an: {tools_on:?}");
+    assert_eq!(tools_on.len(), 21, "Schalter an: {tools_on:?}");
     assert_eq!(tools_off.len(), 17, "Schalter aus: {tools_off:?}");
     for t in AI_TOOLS {
         assert_eq!(

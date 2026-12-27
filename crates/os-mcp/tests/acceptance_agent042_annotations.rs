@@ -56,9 +56,8 @@ const READ_ONLY: [&str; 11] = [
 
 /// Werkzeuge, die etwas starten, verändern, Kosten auslösen oder Dateien schreiben: AGENT-020 (`start_crawl`,
 /// `pause_crawl`, `stop_crawl`, `resume_crawl`), AGENT-021 (`export` schreibt Dateien), AGENT-003 Klasse `cost`
-/// (`fetch_link_metrics`; mit Schalter „KI“ die KI-Werkzeuge aus AGENT-030). `suggest_metadata` ist noch ein Platzhalter,
-/// wird nach PLUGIN-N1 in keiner Schalterstellung angeboten und steht deshalb nicht in dieser Liste.
-const CHANGING: [&str; 9] = [
+/// (`fetch_link_metrics`; mit Schalter „KI“ die KI-Werkzeuge aus AGENT-030).
+const CHANGING: [&str; 10] = [
     "start_crawl",
     "pause_crawl",
     "stop_crawl",
@@ -66,6 +65,7 @@ const CHANGING: [&str; 9] = [
     "export",
     "fetch_link_metrics",
     "run_decisions",
+    "suggest_metadata",
     "redirect_mapping",
     "internal_link_suggestions",
 ];
@@ -297,8 +297,7 @@ async fn full_listing(preview: bool) -> Vec<Value> {
 // acceptance: independent
 // Prüfpunkt 1: Bei voller Freigabe (mit und ohne Schalter „KI (Vorschau)“) hat jedes Werkzeug
 // `annotations.title` (nicht leer, englisch), `readOnlyHint` und `destructiveHint` als Wahrheitswerte; jedes
-// gelistete Werkzeug ist in dieser Abnahme eingestuft, und mit Schalter an erscheinen alle 20 (der
-// KI-Platzhalter `suggest_metadata` nicht, PLUGIN-N1).
+// gelistete Werkzeug ist in dieser Abnahme eingestuft, und mit Schalter an erscheinen alle 21.
 #[tokio::test]
 async fn every_tool_carries_title_read_only_and_destructive_hints() {
     for preview in [false, true] {

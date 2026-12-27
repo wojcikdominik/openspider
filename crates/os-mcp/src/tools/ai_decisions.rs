@@ -7,7 +7,6 @@ use os_ai::decisions::format::Subject;
 use os_ai::policy::{ConsentRequest, TaskDataFlow};
 use os_ai::run::dataflow::{env_flows, profile_question_fields, routed_question_flows};
 use os_ai::run::items::active_questions;
-use os_ai::run::job::SEGMENT_AFTER_CRAWL_EN;
 use os_ai::run::lists::question_needs;
 use os_ai::run::{
     estimate_decisions_with, run_decisions_blocking_with, DecisionsJob, JobConfirmation, JobError,
@@ -15,12 +14,14 @@ use os_ai::run::{
 };
 use os_model::ai::hook::{PageAiFields, RunImages};
 use os_model::config::AiAppSettings;
-use os_model::{CancelToken, CrawlConfig};
-use os_store::ai::{answers, suggestions};
+use os_model::CrawlConfig;
+use os_store::ai::answers;
 use os_store::{CrawlFile, OpenMode};
 use serde_json::{json, Map, Value};
 
-use super::ai_common::{count_statuses, job_error, with_common_schema, AiTask, Call, Estimate};
+use super::ai_common::{
+    count_statuses, job_error, segment_urls, with_common_schema, AiTask, Call, Estimate,
+};
 use super::common::{internal, opt_str, reject_unknown};
 use crate::{Tool, ToolClass, ToolContext, ToolError, ToolOutput};
 
@@ -67,7 +68,9 @@ impl Tool for AiTool {
         }
         let questions = select(questions, &wanted)?;
         let reads_only = args.get("cursor").is_some_and(|c| !c.is_null());
-        let urls = scope(&call, &questions, segment, !reads_only)?;
+        // Auch Fragen mit eigenem Segment-Bereich brauchen eine aktuelle Zuordnung (08 AI-020, Nachtrag 28.11.2026).
+        let scoped = segment.is_some() || questions.iter().any(|q| q.def.scope().segment.is_some());
+        let urls = segment_urls(&call, segment, !reads_only && scoped)?;
         let mut pages = Vec::new();
         let mut images = None;
         if !reads_only || urls.is_some() {
@@ -135,54 +138,6 @@ fn select(
         .into_iter()
         .filter(|q| wanted.is_empty() || wanted.contains(&q.def.id))
         .collect())
-}
-
-/// URLs des Segments `segment`; `None` ohne Einschränkung. Mit `refresh` wird eine veraltete Zuordnung zuerst neu berechnet,
-/// auch für Fragen mit eigenem Segment-Bereich (08 AI-020, Nachtrag 28.11.2026).
-fn scope(
-    call: &Call<'_>,
-    questions: &[ActiveQuestion],
-    segment: Option<&str>,
-    refresh: bool,
-) -> Result<Option<HashSet<i64>>, ToolError> {
-    let list = &call.cfg.segments.list;
-    let index = segment
-        .map(|name| {
-            list.iter().position(|s| s.name == name).ok_or_else(|| {
-                let names: Vec<&str> = list.iter().map(|s| s.name.as_str()).collect();
-                ToolError::InvalidArguments(format!(
-                    "unknown segment. Segments of this crawl: {}.",
-                    if names.is_empty() {
-                        "none".into()
-                    } else {
-                        names.join(", ")
-                    }
-                ))
-            })
-        })
-        .transpose()?;
-    if refresh && (index.is_some() || questions.iter().any(|q| q.def.scope().segment.is_some())) {
-        let file = CrawlFile::open(&call.path, OpenMode::ReadWrite).map_err(internal)?;
-        os_analyze::segments::refresh_current(&file, &CancelToken::new()).map_err(internal)?;
-    }
-    let Some(index) = index else {
-        return Ok(None);
-    };
-    let file = CrawlFile::open(&call.path, OpenMode::ReadOnly).map_err(internal)?;
-    let analysed = file
-        .get_meta("analysis_state")
-        .map_err(internal)?
-        .as_deref()
-        == Some("completed");
-    if !analysed
-        && os_analyze::segments::pending_segments(&file, &call.cfg)
-            .map_err(internal)?
-            .contains(&list[index].name)
-    {
-        return Err(ToolError::InvalidArguments(SEGMENT_AFTER_CRAWL_EN.into()));
-    }
-    let ids = suggestions::segment_url_ids(file.conn(), index as i64).map_err(internal)?;
-    Ok(Some(ids.into_iter().collect()))
 }
 
 struct Decisions<'a> {
