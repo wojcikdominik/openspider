@@ -368,6 +368,15 @@ pub fn decided_pairs(conn: &Connection) -> Result<BTreeSet<(i64, i64)>, StoreErr
         .collect())
 }
 
+/// Vom Nutzer abgelehnte Paare; sie sind keine Kandidaten mehr (AI-093).
+pub fn rejected_pairs(conn: &Connection) -> Result<BTreeSet<(i64, i64)>, StoreError> {
+    Ok(all(conn)?
+        .into_iter()
+        .filter(|s| s.details.review == ReviewStatus::Rejected)
+        .map(|s| (s.source, s.target))
+        .collect())
+}
+
 /// Beginnt einen Lauf über `pairs` und liefert die zu bearbeitenden Zeilen in derselben Reihenfolge. Offene Zeilen anderer Paare
 /// entfallen, entschiedene bleiben; ein vorhandener Vorschlag bleibt sichtbar, bis seine neue Antwort da ist.
 pub fn begin(
@@ -787,6 +796,7 @@ mod tests {
         review(&conn, &ids[..1], ReviewStatus::Rejected).unwrap();
         let done = review(&conn, &ids[1..], ReviewStatus::Accepted).unwrap();
         assert_eq!((done.changed, done.over_limit), (1, 0));
+        assert_eq!(rejected_pairs(&conn).unwrap(), [(1, 8)].into());
         assert!(begin(&conn, &pairs, settings).unwrap().is_empty());
         assert_eq!(all(&conn).unwrap().len(), 2);
     }

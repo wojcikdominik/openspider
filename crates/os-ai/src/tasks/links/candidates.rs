@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use os_model::CrawlConfig;
 use os_store::ai::embeddings::{self as vectors, EmbeddingSource};
 use os_store::ai::link_suggestions::{
-    high_outlink_pages, linked_targets, pages, LinkPage, Pair, Routes,
+    high_outlink_pages, linked_targets, pages, rejected_pairs, LinkPage, Pair, Routes,
 };
 use os_store::{CrawlFile, StoreError};
 
@@ -84,6 +84,8 @@ pub struct Graph {
     pub pages: Vec<LinkPage>,
     /// (Quelle, Ziel), auch über Weiterleitung und Canonical.
     pub linked: BTreeSet<(i64, i64)>,
+    /// (Quelle, Ziel), die der Nutzer abgelehnt hat; sie belegen keinen Kandidatenplatz.
+    pub rejected: BTreeSet<(i64, i64)>,
     /// Seiten über der Schwelle aus TECH-138.
     pub full_sources: BTreeSet<i64>,
     pub segments: BTreeMap<i64, BTreeSet<String>>,
@@ -165,6 +167,7 @@ impl Graph {
         Ok(Self {
             pages,
             linked,
+            rejected: rejected_pairs(conn)?,
             full_sources: high_outlink_pages(conn, config.links.high_internal_outlinks)?,
             segments,
             vectors,
@@ -199,6 +202,7 @@ impl Graph {
             })
             .filter(|(_, s)| {
                 !self.linked.contains(&(s.url_id, target.url_id))
+                    && !self.rejected.contains(&(s.url_id, target.url_id))
                     && self.segments_allow(&settings.segment_rule, s.url_id, target.url_id)
             })
             .collect();
@@ -359,6 +363,26 @@ mod tests {
             ..s
         };
         assert_eq!(ids(&segment), [3]);
+    }
+
+    // spec: AI-090, AI-093
+    // Zehn abgelehnte Quellen belegen keinen Platz: Die elfte rückt nach.
+    #[test]
+    fn rejected_sources_make_room_for_the_next_candidate() {
+        let mut g = Graph {
+            pages: vec![page(1, 10, 9)],
+            ..Graph::default()
+        };
+        g.vectors.insert(1, &[1.0, 0.0]);
+        for id in 2..=12 {
+            g.pages.push(page(id, 100, 9));
+            #[allow(clippy::cast_precision_loss)]
+            g.vectors.insert(id, &[1.0, id as f32 / 100.0]);
+        }
+        let s = LinkSettings::default();
+        assert_eq!(sources(&g, &s), (2..=11).collect::<Vec<_>>());
+        g.rejected = (2..=11).map(|id| (id, 1)).collect();
+        assert_eq!(sources(&g, &s), [12]);
     }
 
     // spec: AI-090, AI-093
