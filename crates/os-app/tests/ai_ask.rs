@@ -407,7 +407,7 @@ async fn a_query_of_a_profile_runs_on_another_crawl_without_the_model() {
                "sql": "SELECT address FROM q_urls WHERE status_code = 404"})
     };
     assert!(call(&b.app, "ai.askSave", save("Shop")).await.is_err());
-    let config = b.call("config.get", Value::Null).await["config"].clone();
+    let config = b.call("config.get", Value::Null).await;
     let profile = json!({"name": "Shop", "config": config, "overwrite": true});
     b.call("profile.save", profile.clone()).await;
     b.call("ai.askSave", save("Shop")).await;
