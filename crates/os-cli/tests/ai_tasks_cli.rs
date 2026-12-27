@@ -65,7 +65,7 @@ impl Setup {
         cfg.ai.queries = vec![os_model::config::SavedQuery {
             name: "Seiten ohne H1".into(),
             question: String::new(),
-            sql: "SELECT '=1+1' AS \"Formel\", COUNT(*) AS \"Anzahl\" FROM urls".into(),
+            sql: "SELECT '=1+1' AS \"Formel\", COUNT(*) AS \"Anzahl\" FROM q_urls".into(),
         }];
         let profile = env.work.path().join("ai.osconfig");
         std::fs::write(&profile, cfg.to_osconfig_string().unwrap()).unwrap();
@@ -179,7 +179,7 @@ async fn requested_decisions_run_after_the_crawl_and_are_never_paid_twice() {
     assert_eq!(counts(&first).get("Success"), Some(&(PAGES as u64)));
     let all = run.dump();
     assert!(
-        all.contains(&format!("KI decisions: {PAGES} Success ({PAGES} Anfragen)")),
+        all.contains(&format!(" {PAGES} Success ({PAGES} Anfragen)")),
         "{all}"
     );
     assert!(
@@ -278,9 +278,8 @@ async fn a_rejected_key_is_a_warning() {
 async fn usage_errors_come_before_the_crawl() {
     let s = Setup::new().await;
     for (args, expected) in [
-        (&["--ai-tasks", "decisions", "--ai-consent"][..], "Budget"),
         (
-            &["--ai-tasks", "decisions", "--api-budget", "1"],
+            &["--ai-tasks", "decisions", "--api-budget", "1"][..],
             "--ai-consent",
         ),
         (
@@ -308,6 +307,13 @@ async fn usage_errors_come_before_the_crawl() {
         assert_eq!(run.code, 2, "{args:?}: {}", run.dump());
         assert!(run.stderr.contains(expected), "{args:?}: {}", run.dump());
     }
+    // Ein vollständig gespeichertes Profil nennt ein Budget; ohne Profil fehlt es.
+    let ask = ["--ai-questions", "page-type", "--ai-consent"];
+    let run = s
+        .run(&[&["--crawl", "http://ai.test/"], &ask[..]].concat())
+        .await;
+    assert_eq!(run.code, 2, "{}", run.dump());
+    assert!(run.stderr.contains("Budget"), "{}", run.dump());
     assert!(s.env.crawl_files().is_empty());
     assert_eq!(s.site.total_requests(), 0);
     assert!(s.sent().is_empty());
@@ -442,6 +448,18 @@ async fn suggestions_run_on_a_saved_crawl() {
         // Ergebnisse der Fixture entfernen, damit alle Einträge offen sind.
         let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
         f.conn().execute("DELETE FROM ai_suggestions", []).unwrap();
+        // Seitentexte mit MOCK-ID, wie sie „KI-Eingaben speichern“ ablegt; die URL-IDs folgen der Reihenfolge der Fixture.
+        let pages = std::fs::read_to_string(repo("tests/fixtures/ai/suggest/pages.json")).unwrap();
+        let pages: Value = serde_json::from_str(&pages).unwrap();
+        for (i, page) in pages["pages"].as_array().unwrap().iter().enumerate() {
+            let text = |key: &str| page[key].as_str().map(str::to_string);
+            let inputs = os_store::ai::inputs::StoredInputs {
+                page_text: text("text"),
+                html_lang: text("lang"),
+                ..Default::default()
+            };
+            os_store::ai::inputs::write(f.conn(), i as i64 + 1, &inputs).unwrap();
+        }
     }
     let file = path.display().to_string();
     let args = [
@@ -465,6 +483,49 @@ async fn suggestions_run_on_a_saved_crawl() {
     let run = s.run(&args).await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(s.sent().len(), sent);
+}
+
+// spec: OUT-201 [M4]
+// spec: AI-021 [M4]
+// `--use-ai` führt die Prompts des Profils aus, `--use-embeddings` die Embeddings, `audit-summary` die Zusammenfassung; alle
+// drei nacheinander in einem Lauf und ohne die Fragen des Profils.
+#[tokio::test(flavor = "multi_thread")]
+async fn prompts_embeddings_and_the_summary_run_in_one_call() {
+    let s = Setup::new().await;
+    let mut cfg = CrawlConfig::load_file(&s.profile).unwrap().config;
+    cfg.ai.prompts = vec![json!({
+        "id": "kurz", "provider": "openai", "category": "chat", "model": "gpt-6-luna",
+        "prompt": "Beschreibe:", "input": {"type": "pageText"}
+    })];
+    cfg.embeddings.enabled = true;
+    cfg.extraction.store_html = true;
+    std::fs::write(&s.profile, cfg.to_osconfig_string().unwrap()).unwrap();
+    let args = [
+        "--use-ai",
+        "--use-embeddings",
+        "--ai-tasks",
+        "audit-summary",
+        "--ai-consent",
+        "--api-budget",
+        "5",
+    ];
+    let run = s.crawl(&args).await;
+    let all = run.dump();
+    assert_eq!(run.code, 0, "{all}");
+    for name in ["prompts", "embeddings"] {
+        let line = all.lines().find(|l| l.starts_with(&format!("KI {name}: ")));
+        assert!(
+            line.is_some_and(|l| l.contains(" Success")),
+            "{name}: {all}"
+        );
+    }
+    assert!(all.contains("KI audit-summary: "), "{all}");
+    assert!(!all.contains("KI decisions: "), "{all}");
+    assert!(s
+        .mock
+        .requests()
+        .iter()
+        .all(|r| !r.path.ends_with("/decisions")));
 }
 
 // spec: AI-022 [M4]

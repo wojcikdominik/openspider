@@ -625,13 +625,12 @@ fn prepare(
     let file = CrawlFile::open(&ctx.path, OpenMode::ReadWrite).map_err(store_text)?;
     let mut notes = Vec::new();
     if ai.budget.given() {
-        let tx = os_store::owner::immediate(file.conn()).map_err(store_text)?;
-        let mut limits = os_store::ai::budget::load_limits(&tx)
+        // `save_limits` schreibt in einer eigenen Transaktion.
+        let mut limits = os_store::ai::budget::load_limits(file.conn())
             .map_err(store_text)?
             .unwrap_or_else(|| plan.config.ai.budget.clone());
         ai.budget.apply(&mut limits);
-        os_store::ai::budget::save_limits(&tx, &limits).map_err(store_text)?;
-        tx.commit().map_err(|e| store_text(e.into()))?;
+        os_store::ai::budget::save_limits(file.conn(), &limits).map_err(store_text)?;
     }
     if let Some(source) = &ai.reuse_cache {
         let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b);
@@ -969,9 +968,8 @@ fn decisions(env: RunEnv, ctx: &Context) -> Result<TaskEnd, JobError> {
     let outcome = os_ai::run::run_decisions_blocking_with(env, job, images)?;
     if !rest.is_empty() {
         let file = CrawlFile::open(&ctx.path, OpenMode::ReadWrite).map_err(failed)?;
-        let tx = os_store::owner::immediate(file.conn()).map_err(failed)?;
-        items::mark_open(&tx, &active, &rest).map_err(failed)?;
-        tx.commit().map_err(failed)?;
+        // Schreibt in eigenen Transaktionen; vorhandene Antworten bleiben.
+        items::mark_open(file.conn(), &active, &rest).map_err(failed)?;
     }
     let mut end = TaskEnd::new(outcome.end, outcome.requests, merged(&outcome.statuses));
     end.sampled_from = sampled_from;
