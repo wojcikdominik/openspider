@@ -108,6 +108,43 @@ impl Setup {
         self.run(&[&base[..], args].concat()).await
     }
 
+    /// Speichert die Aufgabe `ki` für `site`.
+    fn schedule(&self, site: &TestSite, ai: AiRun) {
+        let task = Task {
+            id: "ki".into(),
+            name: "KI".into(),
+            project: "Shop".into(),
+            description: String::new(),
+            enabled: true,
+            schedule: Schedule::Daily {
+                time: "03:00".into(),
+                from: None,
+            },
+            crawl: CrawlSpec {
+                source: Source::Spider {
+                    url: format!("{}/", site.base_url()),
+                },
+                config: Some(self.profile.display().to_string()),
+                auth_profile: None,
+                overrides: BTreeMap::new(),
+            },
+            execution: Execution::default(),
+            apis: Vec::new(),
+            output: Output {
+                ai: Some(ai),
+                ..Output::default()
+            },
+            exports: Vec::new(),
+            export_options: None,
+            preset: None,
+            custom_summary: None,
+            notify: Notify::default(),
+        };
+        TaskStore::in_settings(self.env.home.path())
+            .save(task)
+            .unwrap();
+    }
+
     /// „Bestätigung verlangen ab“ in Mikro-USD.
     fn threshold(&self, micro: u64) {
         let mut settings = os_model::settings::AppSettings::load(self.env.home.path()).unwrap();
@@ -573,44 +610,15 @@ async fn prompts_embeddings_and_the_summary_run_in_one_call() {
 async fn a_scheduled_task_sends_only_with_its_consent() {
     let s = Setup::new().await;
     let save = |consent: bool| {
-        let task = Task {
-            id: "ki".into(),
-            name: "KI".into(),
-            project: "Shop".into(),
-            description: String::new(),
-            enabled: true,
-            schedule: Schedule::Daily {
-                time: "03:00".into(),
-                from: None,
+        s.schedule(
+            &s.site,
+            AiRun {
+                consent,
+                tasks: vec!["decisions".into()],
+                api_budget: Some("1".into()),
+                ..AiRun::default()
             },
-            crawl: CrawlSpec {
-                source: Source::Spider {
-                    url: format!("{}/", s.site.base_url()),
-                },
-                config: Some(s.profile.display().to_string()),
-                auth_profile: None,
-                overrides: BTreeMap::new(),
-            },
-            execution: Execution::default(),
-            apis: Vec::new(),
-            output: Output {
-                ai: Some(AiRun {
-                    consent,
-                    tasks: vec!["decisions".into()],
-                    api_budget: Some("1".into()),
-                    ..AiRun::default()
-                }),
-                ..Output::default()
-            },
-            exports: Vec::new(),
-            export_options: None,
-            preset: None,
-            custom_summary: None,
-            notify: Notify::default(),
-        };
-        TaskStore::in_settings(s.env.home.path())
-            .save(task)
-            .unwrap();
+        )
     };
     save(false);
     let run = s.run(&["--run-task", "ki"]).await;
@@ -621,6 +629,59 @@ async fn a_scheduled_task_sends_only_with_its_consent() {
     let run = s.run(&["--run-task", "ki"]).await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert!(!s.sent().is_empty(), "{}", run.dump());
+}
+
+// spec: AI-022 [M4]
+// spec: AI-023 [M4]
+// Klarstellung 27.12.2026: Ein geplanter Lauf mit `reuse_cache` fragt nur geänderte Seiten an (AI-015); die Angaben zur
+// Stichprobe gelten auch dort.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scheduled_task_reuses_the_cache_and_draws_samples() {
+    let s = Setup::new().await;
+    let dir = s.env.work.path().join("site");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, body: &str| {
+        let html = format!(
+            "<!doctype html><html lang=\"de\"><head><title>{name}</title></head><body><main>\
+             <h1>{name}</h1><p>MOCK-ID:product-1 Rucksack {name}. {body}</p></main></body></html>"
+        );
+        std::fs::write(dir.join(format!("{name}.html")), html).unwrap();
+    };
+    let pages: Vec<String> = (1..=8).map(|n| format!("seite-{n}")).collect();
+    let links = pages
+        .iter()
+        .map(|p| format!("<a href=\"/{p}.html\">{p}</a> "));
+    write("index", &links.collect::<String>());
+    pages.iter().for_each(|p| write(p, "Auf Lager."));
+    let site = TestSite::start_dir(&dir, 0).await.unwrap();
+    let ai = |sample: Option<u16>, reuse_cache: Option<PathBuf>| AiRun {
+        consent: true,
+        tasks: vec!["decisions".into()],
+        api_budget: Some("1".into()),
+        sample,
+        sample_seed: sample.map(|_| 7),
+        reuse_cache,
+        ..AiRun::default()
+    };
+    s.schedule(&site, ai(None, None));
+    let run = s.run(&["--run-task", "ki"]).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    let first = s.only_crawl();
+    let all = s.sent().len();
+    assert_eq!(all, pages.len() + 1, "{}", run.dump());
+
+    let changed = &pages[..3];
+    changed.iter().for_each(|p| write(p, "Ausverkauft."));
+    s.schedule(&site, ai(None, Some(first)));
+    let run = s.run(&["--run-task", "ki"]).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert_eq!(s.sent().len() - all, changed.len(), "{}", run.dump());
+
+    let before = s.sent().len();
+    s.schedule(&site, ai(Some(5), None));
+    let run = s.run(&["--run-task", "ki"]).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert_eq!(s.sent().len() - before, 5, "{}", run.dump());
 }
 
 // spec: AI-012 [M4]
