@@ -1,5 +1,9 @@
 //! Ziele und Kandidaten (AI-090, Regeln AI-093). Rechnet auf gespeicherten Vektoren und dem Linkgraph; sendet nie etwas.
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use os_model::CrawlConfig;
 use os_store::ai::embeddings::{self as vectors, EmbeddingSource};
@@ -20,7 +24,12 @@ pub struct Vectors {
 }
 
 impl Vectors {
-    pub fn load(file: &CrawlFile, source: &EmbeddingSource) -> Result<Self, StoreError> {
+    /// Endet vorzeitig, sobald `stopped` gilt.
+    pub fn load(
+        file: &CrawlFile,
+        source: &EmbeddingSource,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Self, StoreError> {
         let mut out = Self {
             dimensions: source.dimensions as usize,
             ..Self::default()
@@ -32,7 +41,7 @@ impl Vectors {
                     out.insert(row.url_id, &vector);
                 }
             }
-            true
+            !stopped()
         })?;
         Ok(out)
     }
@@ -59,17 +68,74 @@ impl Vectors {
     }
 }
 
-/// Kosinus zweier normierter Vektoren. Acht Teilsummen lassen den Compiler Vektorbefehle verwenden.
+/// Kosinus zweier normierter Vektoren; maßgeblich für jeden Vergleich und jeden gespeicherten Wert.
 fn similarity(a: &[f32], b: &[f32]) -> f64 {
-    let mut sums = [0f32; 8];
-    let (left, right) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    let sum: f64 = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| f64::from(*x) * f64::from(*y))
+        .sum();
+    sum.clamp(-1.0, 1.0)
+}
+
+const LANES: usize = 32;
+
+/// Schnelles Skalarprodukt, nur zur Vorauswahl. Die Teilsummen lassen den Compiler Vektorbefehle verwenden.
+fn rough(a: &[f32], b: &[f32]) -> f32 {
+    let mut sums = [0f32; LANES];
+    let (left, right) = (a.as_chunks::<LANES>(), b.as_chunks::<LANES>());
     for (x, y) in left.0.iter().zip(right.0) {
-        for i in 0..8 {
+        for i in 0..LANES {
             sums[i] += x[i] * y[i];
         }
     }
     let rest: f32 = left.1.iter().zip(right.1).map(|(x, y)| x * y).sum();
-    f64::from(sums.iter().sum::<f32>() + rest).clamp(-1.0, 1.0)
+    sums.iter().sum::<f32>() + rest
+}
+
+/// Obere Schranke für den Fehler von [`rough`] gegenüber [`similarity`] bei normierten Vektoren.
+fn margin(dimensions: usize) -> f32 {
+    (dimensions / LANES + 2 * LANES) as f32 * f32::EPSILON
+}
+
+/// Seite mit ihrem Vektor.
+type Placed<'a> = (&'a LinkPage, &'a [f32]);
+
+/// Ziele und Quellen je Kachel; beide zusammen passen in den Cache eines Kerns.
+const TARGET_TILE: usize = 32;
+const SOURCE_TILE: usize = 64;
+/// Einheiten der Fortschrittsmeldung.
+const PROGRESS: u64 = 1000;
+
+/// Vorauswahl der Quellen eines Ziels: verwirft nur, was auch mit dem größten Rechenfehler nicht unter die ersten `keep` kommt.
+struct Shortlist<'a> {
+    hits: Vec<(f32, Placed<'a>)>,
+    floor: f32,
+    limit: usize,
+}
+
+impl<'a> Shortlist<'a> {
+    fn new(floor: f32, keep: usize) -> Self {
+        Self {
+            hits: Vec::new(),
+            floor,
+            limit: 4 * keep + 64,
+        }
+    }
+
+    fn push(&mut self, score: f32, source: Placed<'a>, keep: usize, margin: f32) {
+        self.hits.push((score, source));
+        if self.hits.len() < self.limit || self.hits.len() <= keep {
+            return;
+        }
+        let (_, last, _) = self
+            .hits
+            .select_nth_unstable_by(keep.max(1) - 1, |a, b| b.0.total_cmp(&a.0));
+        self.floor = self.floor.max(last.0 - 2.0 * margin);
+        let floor = self.floor;
+        self.hits.retain(|h| h.0 >= floor);
+        self.limit = self.limit.max(2 * self.hits.len());
+    }
 }
 
 /// Rang eines Paars: Ähnlichkeit × (0,5 + 0,5 × Link Score der Quelle ÷ 100). Ohne Link Score zählt 0.
@@ -188,23 +254,20 @@ impl Graph {
 
     /// Die `candidates` ähnlichsten Quellen eines Ziels; bei gleicher Ähnlichkeit die mit höherem Link Score zuerst, danach nach
     /// Adresse.
-    fn sources_of(&self, target: &LinkPage, settings: &LinkSettings) -> Vec<Pair> {
-        let Some(wanted) = self.vectors.get(target.url_id) else {
-            return Vec::new();
-        };
-        let mut hits: Vec<(f64, &LinkPage)> = self
-            .pages
-            .iter()
-            .filter(|s| s.url_id != target.url_id && !self.full_sources.contains(&s.url_id))
-            .filter_map(|s| {
-                let similarity = similarity(self.vectors.get(s.url_id)?, wanted);
-                (similarity >= settings.min_similarity).then_some((similarity, s))
-            })
-            .filter(|(_, s)| {
-                !self.linked.contains(&(s.url_id, target.url_id))
-                    && !self.rejected.contains(&(s.url_id, target.url_id))
-                    && self.segments_allow(&settings.segment_rule, s.url_id, target.url_id)
-            })
+    fn allowed(&self, source: &LinkPage, target: &LinkPage, settings: &LinkSettings) -> bool {
+        let pair = (source.url_id, target.url_id);
+        source.url_id != target.url_id
+            && !self.linked.contains(&pair)
+            && !self.rejected.contains(&pair)
+            && self.segments_allow(&settings.segment_rule, source.url_id, target.url_id)
+    }
+
+    /// Die besten Quellen eines Ziels nach genauer Ähnlichkeit, dann Link Score, dann Adresse.
+    fn best(target: Placed<'_>, sources: Vec<Placed<'_>>, settings: &LinkSettings) -> Vec<Pair> {
+        let mut hits: Vec<(f64, &LinkPage)> = sources
+            .into_iter()
+            .map(|(page, vector)| (similarity(vector, target.1), page))
+            .filter(|(similarity, _)| *similarity >= settings.min_similarity)
             .collect();
         hits.sort_by(|(a, x), (b, y)| {
             b.total_cmp(a)
@@ -215,37 +278,103 @@ impl Graph {
         hits.into_iter()
             .map(|(similarity, s)| Pair {
                 source: s.url_id,
-                target: target.url_id,
+                target: target.0.url_id,
                 similarity,
                 rank: rank(similarity, s.link_score),
             })
             .collect()
     }
 
-    /// Alle Kandidatenpaare, absteigend nach Rang, bei Gleichstand nach Adresse von Quelle und Ziel. `None`, wenn `stopped` die Rechnung beendet hat.
+    /// Quellen für die Ziele einer Kachel; `None`, wenn `step` die Rechnung beendet. `step` läuft nach jeder Kachel der Quellen.
+    fn search(
+        &self,
+        targets: &[Placed<'_>],
+        sources: &[Placed<'_>],
+        settings: &LinkSettings,
+        step: &dyn Fn() -> bool,
+    ) -> Option<Vec<Pair>> {
+        let margin = margin(self.vectors.dimensions);
+        let floor = settings.min_similarity as f32 - margin;
+        let keep = settings.candidates;
+        let mut lists: Vec<Shortlist<'_>> = targets
+            .iter()
+            .map(|_| Shortlist::new(floor, keep))
+            .collect();
+        for tile in sources.chunks(SOURCE_TILE) {
+            for (target, list) in targets.iter().zip(&mut lists) {
+                for source in tile {
+                    let score = rough(source.1, target.1);
+                    if score >= list.floor && self.allowed(source.0, target.0, settings) {
+                        list.push(score, *source, keep, margin);
+                    }
+                }
+            }
+            if !step() {
+                return None;
+            }
+        }
+        let best = targets.iter().zip(lists).flat_map(|(target, list)| {
+            let sources = list.hits.into_iter().map(|(_, s)| s).collect();
+            Self::best(*target, sources, settings)
+        });
+        Some(best.collect())
+    }
+
+    /// Alle Kandidatenpaare, absteigend nach Rang, bei Gleichstand nach Adresse von Quelle und Ziel. `None`, wenn `stopped` die Rechnung
+    /// beendet hat; gefragt wird alle paar Millisekunden. `progress` erhält (erledigt, gesamt), aufsteigend bis zum Ende.
     pub fn pairs(
         &self,
         settings: &LinkSettings,
         stopped: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(u64, u64) + Sync),
     ) -> Option<Vec<Pair>> {
-        let targets = targets(&self.pages, settings, &self.segments);
+        let placed = |p: &'_ LinkPage| self.vectors.get(p.url_id);
+        let targets: Vec<Placed<'_>> = targets(&self.pages, settings, &self.segments)
+            .into_iter()
+            .filter_map(|p| Some((p, placed(p)?)))
+            .collect();
+        let sources: Vec<Placed<'_>> = self
+            .pages
+            .iter()
+            .filter(|p| !self.full_sources.contains(&p.url_id))
+            .filter_map(|p| Some((p, placed(p)?)))
+            .collect();
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let size = targets.len().div_ceil(threads).max(1);
+        let tiles: Vec<_> = targets.chunks(TARGET_TILE).collect();
+        let total = (tiles.len() * sources.len().div_ceil(SOURCE_TILE)) as u64;
+        let (next, steps) = (AtomicUsize::new(0), Mutex::new(0u64));
+        let step = || {
+            // Unter der Sperre melden, damit die Werte nie zurückspringen.
+            let mut done = steps.lock().unwrap_or_else(|p| p.into_inner());
+            let before = *done * PROGRESS / total;
+            *done += 1;
+            let now = *done * PROGRESS / total;
+            if now > before {
+                progress(now, PROGRESS);
+            }
+            drop(done);
+            !stopped()
+        };
+        let work = || {
+            let mut found = Vec::new();
+            while let Some(tile) = tiles.get(next.fetch_add(1, Ordering::Relaxed)) {
+                if stopped() {
+                    break;
+                }
+                let Some(pairs) = self.search(tile, &sources, settings, &step) else {
+                    break;
+                };
+                found.extend(pairs);
+            }
+            found
+        };
         let mut out: Vec<Pair> = std::thread::scope(|scope| {
-            let parts: Vec<_> = targets
-                .chunks(size)
-                .map(|part| {
-                    scope.spawn(move || {
-                        part.iter()
-                            .take_while(|_| !stopped())
-                            .flat_map(|t| self.sources_of(t, settings))
-                            .collect::<Vec<_>>()
-                    })
-                })
+            let workers: Vec<_> = (0..threads.min(tiles.len()))
+                .map(|_| scope.spawn(work))
                 .collect();
-            parts
+            workers
                 .into_iter()
-                .flat_map(|p| p.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
                 .collect()
         });
         if stopped() {
@@ -261,6 +390,40 @@ impl Graph {
             b.rank.total_cmp(&a.rank).then_with(|| key(a).cmp(&key(b)))
         });
         Some(out)
+    }
+
+    /// Wie [`Graph::pairs`], merkt sich aber das letzte Ergebnis: Der Lauf rechnet nicht noch einmal, was der Voranschlag gerade berechnet
+    /// hat. Es gilt nur für genau dieselben Seiten, Links, Vektoren und Einstellungen.
+    pub fn remembered_pairs(
+        &self,
+        settings: &LinkSettings,
+        stopped: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(u64, u64) + Sync),
+    ) -> Option<Vec<Pair>> {
+        static LAST: Mutex<Option<(u64, Vec<Pair>)>> = Mutex::new(None);
+        let last = || LAST.lock().unwrap_or_else(|p| p.into_inner());
+        let key = self.fingerprint(settings);
+        if let Some((_, pairs)) = last().as_ref().filter(|(k, _)| *k == key) {
+            return Some(pairs.clone());
+        }
+        let pairs = self.pairs(settings, stopped, progress)?;
+        *last() = Some((key, pairs.clone()));
+        Some(pairs)
+    }
+
+    fn fingerprint(&self, settings: &LinkSettings) -> u64 {
+        let mut h = DefaultHasher::new();
+        format!("{settings:?}").hash(&mut h);
+        for p in &self.pages {
+            format!("{p:?}").hash(&mut h);
+            self.vectors.index.get(&p.url_id).hash(&mut h);
+        }
+        (&self.linked, &self.rejected, &self.full_sources).hash(&mut h);
+        (&self.segments, self.vectors.dimensions).hash(&mut h);
+        for x in &self.vectors.values {
+            h.write_u32(x.to_bits());
+        }
+        h.finish()
     }
 }
 
@@ -305,7 +468,7 @@ mod tests {
     }
 
     fn sources(g: &Graph, s: &LinkSettings) -> Vec<i64> {
-        g.pairs(s, &|| false)
+        g.pairs(s, &|| false, &|_, _| {})
             .unwrap()
             .iter()
             .map(|p| p.source)
@@ -317,7 +480,7 @@ mod tests {
     fn equal_similarity_puts_the_higher_link_score_first_and_rank_weighs_it() {
         let g = graph();
         let s = LinkSettings::default();
-        let pairs = g.pairs(&s, &|| false).unwrap();
+        let pairs = g.pairs(&s, &|| false, &|_, _| {}).unwrap();
         assert_eq!(
             pairs
                 .iter()
@@ -333,7 +496,146 @@ mod tests {
             ..s.clone()
         };
         assert_eq!(sources(&g, &one), [3]);
-        assert!(g.pairs(&s, &|| true).is_none());
+        assert!(g.pairs(&s, &|| true, &|_, _| {}).is_none());
+    }
+
+    /// Zufällige Seiten in wenigen Gruppen. Viele Vektoren gleichen einem anderen genau oder bis auf die letzten Stellen.
+    fn crowded(n: i64, dimensions: usize) -> Graph {
+        let mut x = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut g = Graph::default();
+        let mut vectors: Vec<Vec<f32>> = Vec::new();
+        for id in 0..n {
+            let mut v: Vec<f32> = match vectors.len() {
+                len if len > 4 => vectors[next() as usize % len].clone(),
+                _ => (0..dimensions)
+                    .map(|_| (next() % 2001) as f32 / 1000.0 - 1.0)
+                    .collect(),
+            };
+            match next() % 4 {
+                0 => {}
+                1 => {
+                    let i = next() as usize % dimensions;
+                    v[i] = v[i].next_up();
+                }
+                2 => v.iter_mut().for_each(|x| *x *= 1.1),
+                _ => {
+                    let i = next() as usize % dimensions;
+                    v[i] += (next() % 1000) as f32 / 1000.0;
+                }
+            }
+            g.vectors.insert(id, &v);
+            vectors.push(v);
+            g.pages
+                .push(page(id, (next() % 3) as i64 * 50, (next() % 6) as i64));
+            g.linked.insert(((next() % n as u64) as i64, id));
+            g.rejected.insert(((next() % n as u64) as i64, id));
+        }
+        g.full_sources = [3, 5].into();
+        g
+    }
+
+    /// Dasselbe Ergebnis ohne Kacheln und Vorauswahl: jedes Ziel gegen jede Seite.
+    fn simple(g: &Graph, s: &LinkSettings) -> Vec<Pair> {
+        let mut out: Vec<(Pair, String, String)> = Vec::new();
+        for t in targets(&g.pages, s, &g.segments) {
+            let mut hits: Vec<(f64, &LinkPage)> = Vec::new();
+            for p in &g.pages {
+                let value = similarity(
+                    g.vectors.get(p.url_id).unwrap(),
+                    g.vectors.get(t.url_id).unwrap(),
+                );
+                let used = [&g.linked, &g.rejected]
+                    .iter()
+                    .any(|l| l.contains(&(p.url_id, t.url_id)));
+                if p.url_id != t.url_id
+                    && value >= s.min_similarity
+                    && !used
+                    && !g.full_sources.contains(&p.url_id)
+                {
+                    hits.push((value, p));
+                }
+            }
+            hits.sort_by(|a, b| {
+                b.0.total_cmp(&a.0)
+                    .then(b.1.link_score.cmp(&a.1.link_score))
+                    .then(a.1.address.cmp(&b.1.address))
+            });
+            for (similarity, p) in hits.into_iter().take(s.candidates) {
+                let pair = Pair {
+                    source: p.url_id,
+                    target: t.url_id,
+                    similarity,
+                    rank: rank(similarity, p.link_score),
+                };
+                out.push((pair, p.address.clone(), t.address.clone()));
+            }
+        }
+        out.sort_by(|a, b| {
+            b.0.rank
+                .total_cmp(&a.0.rank)
+                .then((&a.1, &a.2).cmp(&(&b.1, &b.2)))
+        });
+        out.into_iter().map(|(p, _, _)| p).collect()
+    }
+
+    // spec: AI-090, AI-092
+    // Kacheln und Vorauswahl ändern nichts: dieselben Paare, Werte und Reihenfolge wie die einfache Rechnung.
+    #[test]
+    fn tiles_give_the_same_pairs_in_the_same_order_as_the_simple_calculation() {
+        for (n, dimensions) in [(400, 3), (400, 40), (300, 200)] {
+            let g = crowded(n, dimensions);
+            for (candidates, min_similarity) in [(1, 0.6), (10, 0.6), (50, 0.0), (10, 0.999_999)] {
+                let s = LinkSettings {
+                    candidates,
+                    min_similarity,
+                    ..LinkSettings::default()
+                };
+                let expected = simple(&g, &s);
+                assert!(expected.len() > 100, "{n} {dimensions} {candidates}");
+                let found = g.pairs(&s, &|| false, &|_, _| {}).unwrap();
+                assert!(
+                    found == expected,
+                    "{n} Seiten, {dimensions} Dimensionen, {candidates} Kandidaten, ab {min_similarity}"
+                );
+            }
+        }
+    }
+
+    // spec: AI-090
+    #[test]
+    fn the_search_reports_progress_and_stops_in_the_middle() {
+        let g = crowded(700, 40);
+        let s = LinkSettings::default();
+        let seen = Mutex::new(Vec::new());
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let report = |done, total| seen.lock().unwrap().push((done, total));
+        let all = g.pairs(&s, &|| false, &report).unwrap();
+        let steps = std::mem::take(&mut *seen.lock().unwrap());
+        assert!(steps.len() > 10 && steps.is_sorted());
+        assert_eq!(steps.last(), Some(&(PROGRESS, PROGRESS)));
+
+        let stopping = |done, total| {
+            report(done, total);
+            stop.store(true, Ordering::SeqCst);
+        };
+        assert!(g
+            .pairs(&s, &|| stop.load(Ordering::SeqCst), &stopping)
+            .is_none());
+        assert!(seen.lock().unwrap().last().unwrap().0 < PROGRESS);
+
+        // Ein abgebrochener Versuch wird nicht gemerkt, ein fertiger gilt nur für denselben Stand.
+        let mut g = g;
+        assert!(g.remembered_pairs(&s, &|| true, &|_, _| {}).is_none());
+        assert_eq!(g.remembered_pairs(&s, &|| false, &|_, _| {}).unwrap(), all);
+        g.rejected.insert((all[0].source, all[0].target));
+        let after = g.remembered_pairs(&s, &|| false, &|_, _| {}).unwrap();
+        assert!(!after.contains(&all[0]));
     }
 
     // spec: AI-090

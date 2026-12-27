@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use os_ai::decisions::exec::RunEnd;
 use os_ai::run::RunEnv;
-use os_ai::tasks::links::run::{run, LinksError, LinksJob, LinksOutcome};
+use os_ai::tasks::links::run::{run, LinksError, LinksJob, LinksOutcome, SearchHooks};
 use os_ai::tasks::links::LinkSettings;
 use os_model::budget::MicroUsd;
 use os_store::ai::embeddings::{put, EmbeddingSource, NewEmbedding};
@@ -154,6 +154,7 @@ impl Bench {
             settings: LinkSettings::default(),
             loader: Arc::new(move |_: &Path| Ok(pages.clone())),
             linked_text: Arc::new(|_: &Path, _| Ok(None)),
+            search: SearchHooks::default(),
             vectors: Some(Arc::new(|_: &_, _: &_| Ok(Some(source())))),
             confirmed: false,
             retry_refusals: false,

@@ -75,6 +75,22 @@ pub type VectorChooser = Arc<
     dyn Fn(&Connection, &CrawlConfig) -> Result<Option<EmbeddingSource>, StoreError> + Send + Sync,
 >;
 
+/// Verbindung der Paarsuche zur App: Abbruch und Fortschritt (erledigt, gesamt).
+#[derive(Clone)]
+pub struct SearchHooks {
+    pub cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    pub progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
+}
+
+impl Default for SearchHooks {
+    fn default() -> Self {
+        Self {
+            cancelled: Arc::new(|| false),
+            progress: Arc::new(|_, _| {}),
+        }
+    }
+}
+
 /// Auftrag.
 #[derive(Clone)]
 pub struct LinksJob {
@@ -89,6 +105,7 @@ pub struct LinksJob {
     pub confirmed: bool,
     /// Auch verweigerte Antworten erneut anfragen (AI-015).
     pub retry_refusals: bool,
+    pub search: SearchHooks,
 }
 
 /// Ergebnis eines Laufs.
@@ -115,6 +132,8 @@ pub enum LinksError {
     /// Die Einstellungen nennen ein Segment, das es nicht mehr gibt, oder einen ungültigen Wert.
     Settings(String),
     Job(JobError),
+    /// Der Voranschlag wurde abgebrochen.
+    Cancelled,
 }
 
 impl std::fmt::Display for LinksError {
@@ -123,6 +142,7 @@ impl std::fmt::Display for LinksError {
             Self::NoEmbeddings => f.write_str("keine Embeddings in der Crawl-Datei"),
             Self::Settings(e) => f.write_str(e),
             Self::Job(e) => e.fmt(f),
+            Self::Cancelled => f.write_str("abgebrochen"),
         }
     }
 }
@@ -183,7 +203,10 @@ fn prepare(
     }
     let source =
         vector_source(&tools.adapters, file.conn(), job)?.ok_or(LinksError::NoEmbeddings)?;
-    let vectors = Vectors::load(file, &source)?;
+    let vectors = Vectors::load(file, &source, stopped)?;
+    if stopped() {
+        return Ok(None);
+    }
     if vectors.is_empty() {
         return Err(LinksError::NoEmbeddings);
     }
@@ -191,7 +214,8 @@ fn prepare(
         StoreError::InvalidInput(e) => LinksError::Settings(e),
         e => e.into(),
     })?;
-    let Some(mut pairs) = graph.pairs(&job.settings, stopped) else {
+    let Some(mut pairs) = graph.remembered_pairs(&job.settings, stopped, &*job.search.progress)
+    else {
         return Ok(None);
     };
     let decided = store::decided_pairs(file.conn())?;
@@ -208,6 +232,9 @@ fn prepare(
             .filter_map(|p| Some((p.url_id, p.page_text?)))
             .collect()
     };
+    if stopped() {
+        return Ok(None);
+    }
     Ok(Some(Prepared {
         pages: graph
             .pages
@@ -1147,8 +1174,8 @@ pub fn estimate(env: &RunEnv, job: &LinksJob) -> Result<Vec<RequestTaskEstimate>
         return Err(LinksError::Job(JobError::Interrupted));
     }
     let tools = Tools::new(env);
-    let Some(prepared) = prepare(&tools, &file, job, &|| false)? else {
-        return Ok(Vec::new());
+    let Some(prepared) = prepare(&tools, &file, job, &*job.search.cancelled)? else {
+        return Err(LinksError::Cancelled);
     };
     let session = Session::new(env, &tools, job, &prepared);
     Ok(session.estimate(&file)?.into_iter().collect())
@@ -1172,6 +1199,10 @@ async fn run_owned(env: &RunEnv, job: &LinksJob) -> Result<LinksOutcome, LinksEr
     let conn = file.conn();
     let control = RunControl::new();
     let _registered = crate::run::controls().register(&job.crawl_path, control.clone());
+    // Ein Abbruch vor der Anmeldung erreicht `controls().abort` nicht.
+    if (job.search.cancelled)() {
+        control.abort();
+    }
     let lock = crate::run::queue::file_lock(&job.crawl_path);
     let _turn = lock.lock().await;
     let tools = Tools::new(env);
