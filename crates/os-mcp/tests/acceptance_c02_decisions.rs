@@ -70,7 +70,35 @@ struct Mock {
 
 impl Mock {
     async fn start() -> Self {
-        let mock = AiMock::fixtures().unwrap();
+        Self::with(AiMock::fixtures().unwrap()).await
+    }
+
+    /// Antwortet auf jede Seite der Fixture-Site nach dem Schema einer `predicate`-Frage (AI-034).
+    async fn predicates() -> Self {
+        let mut ids = BTreeSet::new();
+        let mut open = vec![support::fixtures_dir().join("ai/site")];
+        while let Some(dir) = open.pop() {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    open.push(path);
+                } else if let Ok(text) = std::fs::read_to_string(&path) {
+                    ids.extend(text.split("MOCK-ID:").skip(1).map(|t| {
+                        t.chars()
+                            .take_while(|c| c.is_ascii_alphanumeric() || "-_".contains(*c))
+                            .collect::<String>()
+                    }));
+                }
+            }
+        }
+        let answer = json!({"default": {"probability": 0.9, "abstain": false}});
+        let book: BTreeMap<_, _> = ids.into_iter().map(|id| (id, answer.clone())).collect();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("c02.json"), json!(book).to_string()).unwrap();
+        Self::with(AiMock::from_fragments(dir.path()).unwrap()).await
+    }
+
+    async fn with(mock: AiMock) -> Self {
         let server = MockServer::start(mock.registrations()).await.unwrap();
         Mock { mock, server }
     }
@@ -172,8 +200,12 @@ struct Bench {
 
 impl Bench {
     async fn new() -> Self {
+        Self::with(Mock::start().await).await
+    }
+
+    async fn with(mock: Mock) -> Self {
         let b = Bench {
-            mock: Mock::start().await,
+            mock,
             home: tempfile::tempdir().unwrap(),
             world: World::new(),
         };
@@ -288,18 +320,6 @@ fn config(questions: &[Value]) -> CrawlConfig {
     c
 }
 
-const PAGE_FIELDS: [&str; 10] = [
-    "url",
-    "title",
-    "meta_description",
-    "h1",
-    "h2",
-    "page_text",
-    "word_count",
-    "html_lang",
-    "hreflang_self",
-    "structured_data_types",
-];
 const NARROW: [&str; 2] = ["url", "title"];
 
 fn narrow(id: &str) -> Value {
@@ -972,13 +992,13 @@ async fn a_reached_budget_stops_the_run() {
 // bestätigt, hat die Kosten nicht bestätigt: neuer Voranschlag statt Lauf – mit und ohne überschrittene Schwelle.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_price_known_only_after_the_list_needs_a_new_confirmation() {
+    // Der Seitentext trägt das Kennzeichen, an dem der ai-mock die Antwort findet.
+    let fields = ["url", "title", "page_text"];
     for threshold in [1, 1_000_000] {
-        let b = Bench::new().await;
+        let b = Bench::with(Mock::predicates().await).await;
         b.settings(true, threshold);
-        b.grant("openrouter", &PAGE_FIELDS);
-        // Systemfrage: Für sie hat der ai-mock eine Antwort nach Schema (sonst käme je Seite eine Reparatur dazu).
-        let mut cfg = config(&[]);
-        cfg.ai.active_questions = vec!["page-type".into()];
+        b.grant("openrouter", &fields);
+        let mut cfg = config(&[question("c02-a", &fields)]);
         cfg.ai.tasks.insert(
             "decision".into(),
             TaskModelConfig {
