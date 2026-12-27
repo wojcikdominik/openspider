@@ -573,7 +573,7 @@ async fn resuming_and_quitting_are_not_blocked_by_a_table_build() {
     let (fx, slow, op) = fx_building().await;
     // A stopped crawl: `resume` gets past the check for running operations and is refused for this reason only, so the
     // test sends no request.
-    fx.write("INSERT OR REPLACE INTO crawl_meta(key,value) VALUES ('state','Completed'),('end_reason','Stopped')");
+    fx.write("INSERT OR REPLACE INTO crawl_meta(key,value) VALUES ('state','Completed'),('end_reason','stopped')");
     let e = try_call(&fx, "crawl.resume", Value::Null)
         .await
         .unwrap_err();
