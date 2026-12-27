@@ -48,7 +48,10 @@ impl Lab {
     }
 
     async fn with_site(dir: &Path) -> Lab {
-        let mock = AiMock::fixtures().unwrap();
+        Lab::with_mock(dir, AiMock::fixtures().unwrap()).await
+    }
+
+    async fn with_mock(dir: &Path, mock: AiMock) -> Lab {
         let server = MockServer::start(mock.registrations()).await.unwrap();
         let lab = Lab {
             env: Env::new(),
@@ -694,8 +697,8 @@ async fn a_second_run_on_the_same_file_sends_nothing() {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// Crawl mit der Seitentyp-Frage auf `model`, Budget 100 USD und Export; Crawl und Export laufen in jedem Fall durch.
-async fn priced_run(threshold: MicroUsd, model: Option<ModelChoice>) -> (Lab, Run) {
-    let lab = Lab::new().await;
+async fn priced_run(threshold: MicroUsd, model: Option<ModelChoice>, mock: AiMock) -> (Lab, Run) {
+    let lab = Lab::with_mock(&fixtures_root().join("ai/site"), mock).await;
     lab.settings(|s| s.ai_app.confirmation_threshold = threshold);
     let mut table = pricing();
     table["prices"][0]["per_request"] = json!(0.10);
@@ -739,19 +742,46 @@ async fn priced_run(threshold: MicroUsd, model: Option<ModelChoice>) -> (Lab, Ru
 /// Protokollzeilen (Status, Reservierung, Kosten, Fehler) für Fehlermeldungen.
 fn log_rows(file: &Path) -> Vec<String> {
     let f = CrawlFile::open(file, OpenMode::ReadOnly).unwrap();
-    let mut stmt = f.conn().prepare("SELECT * FROM ai_requests").unwrap();
-    let names: Vec<String> = stmt.column_names().iter().map(|n| n.to_string()).collect();
+    let mut stmt = f.conn().prepare("SELECT url_id, status, reservation_microusd, cost_microusd, over_reservation FROM ai_requests").unwrap();
+    let names: Vec<String> = stmt.column_names().map(|n| n.to_string()).collect();
     let rows = stmt
         .query_map([], |r| {
             Ok(names
                 .iter()
                 .enumerate()
-                .map(|(i, n)| format!("{n}={:?}", r.get_ref(i).unwrap()))
+                .map(|(i, n)| {
+                    format!(
+                        "{n}={}",
+                        match r.get_ref(i).unwrap().as_str() {
+                            Ok(t) => t.to_string(),
+                            Err(_) => format!("{:?}", r.get_ref(i).unwrap()),
+                        }
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(" "))
         })
         .unwrap();
     rows.map(Result::unwrap).collect()
+}
+
+/// Mock, der für jede Seite der Fixture-Site eine gültige strukturierte Antwort auf die Seitentyp-Frage liefert.
+fn valid_answers() -> AiMock {
+    let site = std::fs::read_to_string(fixtures_root().join("ai/site/scenario.toml")).unwrap();
+    let mut probabilities = serde_json::Map::new();
+    for value in config().ai.questions[0]["choices"].as_array().unwrap() {
+        probabilities.insert(value["value"].as_str().unwrap().into(), json!(0.0));
+    }
+    probabilities["product"] = json!(1.0);
+    let answer = json!({"default": {"probabilities": probabilities, "abstain": false}});
+    let book: serde_json::Map<String, Value> = site
+        .split("MOCK-ID:")
+        .skip(1)
+        .map(|t| (t.split('<').next().unwrap().to_string(), answer.clone()))
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("c01.json"), Value::Object(book).to_string()).unwrap();
+    AiMock::from_fragments(dir.path()).unwrap()
 }
 
 fn openrouter() -> Option<ModelChoice> {
@@ -786,7 +816,7 @@ fn assert_waits(lab: &Lab, run: &Run) {
 // 1,00 USD (Standard) startet kein KI-Request, die Einträge stehen auf `Pending (confirmation)` und der Crawl läuft durch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_price_from_the_model_list_above_the_threshold_waits_for_confirmation() {
-    let (lab, run) = priced_run(MicroUsd(1_000_000), openrouter()).await;
+    let (lab, run) = priced_run(MicroUsd(1_000_000), openrouter(), valid_answers()).await;
     assert_waits(&lab, &run);
 }
 
@@ -795,7 +825,7 @@ async fn a_price_from_the_model_list_above_the_threshold_waits_for_confirmation(
 // Dieselbe Regel mit einem Preis aus der Preistabelle, der schon vor dem Lauf bekannt ist.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_table_price_above_the_threshold_waits_for_confirmation() {
-    let (lab, run) = priced_run(MicroUsd(1_000_000), None).await;
+    let (lab, run) = priced_run(MicroUsd(1_000_000), None, AiMock::fixtures().unwrap()).await;
     assert_waits(&lab, &run);
 }
 
@@ -806,7 +836,7 @@ async fn a_table_price_above_the_threshold_waits_for_confirmation() {
 // geht hinaus und kostet 0,10 USD je Request; kein Eintrag endet mit `Budget exceeded`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_price_from_the_model_list_below_the_threshold_runs() {
-    let (lab, run) = priced_run(NO_CONFIRMATION, openrouter()).await;
+    let (lab, run) = priced_run(NO_CONFIRMATION, openrouter(), valid_answers()).await;
     let file = lab.only_file();
     let sent = lab.sent(CHAT);
     assert_eq!(
@@ -816,8 +846,28 @@ async fn a_price_from_the_model_list_below_the_threshold_runs() {
         log_rows(&file),
         run.dump()
     );
+    assert_eq!(count(&file, "Success"), IN_SCOPE, "{}", run.dump());
     assert_eq!(unique(&pages(&sent)).len() as u64, IN_SCOPE);
     assert_eq!(spent(&file), sent.len() as u64 * 100_000);
+}
+
+// spec: AI-013 [M4]
+// spec: AI-020 [M4]
+// acceptance: independent
+// Unbrauchbare Antworten (die Standardantwort des Mocks verletzt das Schema) sind Teilfehler je Eintrag: Solange das Budget
+// von 100 USD reicht und keine Reservierung überschritten ist, erhält kein Eintrag `Budget exceeded`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_answers_do_not_exhaust_the_budget() {
+    let (lab, run) = priced_run(NO_CONFIRMATION, openrouter(), AiMock::fixtures().unwrap()).await;
+    let file = lab.only_file();
+    assert_eq!(
+        count(&file, "Budget exceeded"),
+        0,
+        "{:?}\n{}",
+        log_rows(&file),
+        run.dump()
+    );
+    assert_eq!(unique(&pages(&lab.sent(CHAT))).len() as u64, IN_SCOPE);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
