@@ -375,13 +375,16 @@ fn html_of(
     }
 }
 
+/// Text einer Seite mit den Stellen (Bytes) ihrer Links darin.
+pub type LinkedText = (String, Vec<std::ops::Range<usize>>);
+
 /// Text des Inhaltsbereichs einer Seite mit den Stellen ihrer Links darin (AI-091), aus gespeichertem HTML wie [`load_pages`];
 /// `None` ohne gespeichertes HTML.
 pub fn linked_text(
     path: &Path,
     cfg: &CrawlConfig,
     id: i64,
-) -> Result<Option<(String, Vec<std::ops::Range<usize>>)>, StoreError> {
+) -> Result<Option<LinkedText>, StoreError> {
     let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
     let rendering = cfg.rendering.mode == os_model::RenderingMode::JavaScript;
     let Some(html) = html_of(&file, id, rendering)? else {
