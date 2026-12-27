@@ -198,15 +198,45 @@ pub fn tab() -> TabDef {
     }
 }
 
+/// Ankertext (sonst Alt-Text) des Links `l` steht in der Phrasenliste (TECH-136). Die Liste ist je Abfrage einmal
+/// aufbereitet, je Link folgt eine Suche darin. Der Vergleich Phrase für Phrase kostete bei 2 Mio. Links 26 × 2 Mio.
+/// Normalisierungen (UI-145).
+macro_rules! non_descriptive_text {
+    () => {
+        "os_anchor_phrase(CASE WHEN COALESCE(l.anchor, '') COLLATE OS_ANCHOR = '' THEN COALESCE(l.alt_text, '') \
+          ELSE l.anchor END) IN (SELECT os_anchor_phrase(p.value) FROM json_each(:anchor_phrases) p \
+          WHERE os_anchor_phrase(p.value) <> '')"
+    };
+}
+
 /// Stored score is published atomically by the analysis step.
 pub const SCORE_SQL: &str =
     "CASE WHEN NOT EXISTS (SELECT 1 FROM analysis_steps WHERE step = 'link_score' AND state <> 'done') THEN (SELECT v_int FROM url_ext WHERE url_id = u.id AND key = 'linkscore.score') END";
-pub const NON_DESCRIPTIVE_LINK: &str = "l.link_type = 'Hyperlink' AND l.crawlable = 1 AND t.is_internal = 1 AND EXISTS (SELECT 1 FROM json_each(:anchor_phrases) p WHERE (CASE WHEN COALESCE(l.anchor, '') COLLATE OS_ANCHOR = '' THEN COALESCE(l.alt_text, '') ELSE l.anchor END) COLLATE OS_ANCHOR_PHRASE = p.value AND p.value COLLATE OS_ANCHOR_PHRASE <> '')";
-const NON_DESCRIPTIVE_PAGE: &str = "EXISTS (SELECT 1 FROM links l JOIN urls t ON t.id = l.target_id, json_each(:anchor_phrases) p WHERE l.source_id = u.id AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND t.is_internal = 1 AND (CASE WHEN COALESCE(l.anchor, '') COLLATE OS_ANCHOR = '' THEN COALESCE(l.alt_text, '') ELSE l.anchor END) COLLATE OS_ANCHOR_PHRASE = p.value AND p.value COLLATE OS_ANCHOR_PHRASE <> '')";
-const HIGH_EXTERNAL: &str = "u.id IN (SELECT l.source_id FROM links l JOIN urls t ON t.id = l.target_id WHERE l.link_type = 'Hyperlink' AND l.crawlable = 1 AND l.follow = 1 AND t.is_internal = 0 GROUP BY l.source_id HAVING COUNT(*) >= :high_external_outlinks)";
-const HIGH_INTERNAL: &str = "u.id IN (SELECT l.source_id FROM links l JOIN urls t ON t.id = l.target_id WHERE l.link_type = 'Hyperlink' AND l.crawlable = 1 AND l.follow = 1 AND t.is_internal = 1 AND l.source_id <> l.target_id GROUP BY l.source_id HAVING COUNT(*) >= :high_internal_outlinks)";
+pub const NON_DESCRIPTIVE_LINK: &str = concat!(
+    "l.link_type = 'Hyperlink' AND l.crawlable = 1 AND t.is_internal = 1 AND ",
+    non_descriptive_text!()
+);
+const NON_DESCRIPTIVE_PAGE: &str = concat!(
+    "EXISTS (SELECT 1 FROM links l JOIN urls t ON t.id = l.target_id WHERE l.source_id = u.id \
+     AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND t.is_internal = 1 AND ",
+    non_descriptive_text!(),
+    ")"
+);
+/// Seiten ab der Schwelle (TECH-137/138). Vorauswahl allein aus dem Index `links_source`: Wer weniger Links als die
+/// Schwelle hat, kann sie nicht erreichen; nur für die übrigen Seiten wird je Link die Ziel-URL gelesen (UI-145).
+const HIGH_EXTERNAL: &str = "u.id IN (SELECT l.source_id FROM links l JOIN urls t ON t.id = l.target_id \
+    WHERE l.source_id IN (SELECT m.source_id FROM links m GROUP BY m.source_id HAVING COUNT(*) >= :high_external_outlinks) \
+    AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND l.follow = 1 AND t.is_internal = 0 \
+    GROUP BY l.source_id HAVING COUNT(*) >= :high_external_outlinks)";
+const HIGH_INTERNAL: &str = "u.id IN (SELECT l.source_id FROM links l JOIN urls t ON t.id = l.target_id \
+    WHERE l.source_id IN (SELECT m.source_id FROM links m GROUP BY m.source_id HAVING COUNT(*) >= :high_internal_outlinks) \
+    AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND l.follow = 1 AND t.is_internal = 1 AND l.source_id <> l.target_id \
+    GROUP BY l.source_id HAVING COUNT(*) >= :high_internal_outlinks)";
 pub const LOCALHOST_LINK: &str = "os_is_loopback(t.address) AND NOT (os_is_loopback((SELECT value FROM crawl_meta WHERE key = 'start_url')) AND os_authority(t.address) = os_authority((SELECT value FROM crawl_meta WHERE key = 'start_url')))";
-const LOCALHOST_PAGE: &str = "EXISTS (SELECT 1 FROM links l JOIN urls t ON t.id = l.target_id WHERE l.source_id = u.id AND os_is_loopback(t.address) AND NOT (os_is_loopback((SELECT value FROM crawl_meta WHERE key = 'start_url')) AND os_authority(t.address) = os_authority((SELECT value FROM crawl_meta WHERE key = 'start_url'))))";
+/// Seiten mit Link auf Localhost (TECH-141): je URL statt je Link prüfen, ob sie auf Localhost liegt (UI-145).
+const LOCALHOST_PAGE: &str = "u.id IN (SELECT l.source_id FROM links l WHERE l.target_id IN (SELECT t.id FROM urls t \
+    WHERE os_is_loopback(t.address) AND NOT (os_is_loopback((SELECT value FROM crawl_meta WHERE key = 'start_url')) \
+    AND os_authority(t.address) = os_authority((SELECT value FROM crawl_meta WHERE key = 'start_url')))))";
 const UNCRAWLABLE_PAGE: &str = ":store_uncrawlable_links = 1 AND EXISTS (SELECT 1 FROM links l JOIN urls t ON t.id = l.target_id WHERE l.source_id = u.id AND l.link_type = 'Hyperlink' AND l.crawlable = 0 AND t.is_internal = 1)";
 
 fn post_filter(id: &'static str, key: &str) -> FilterDef {
