@@ -129,7 +129,7 @@ fn execute(path: &Path, sql: &str) -> Result<String, AiQueryError> {
         .conn()
         .prepare(sql)
         .map_err(|e| sql_error(e.to_string()))?;
-    let columns: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+    let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
     let quote = |s: String| {
         if s.contains([',', '"', '\n']) {
             format!("\"{}\"", s.replace('"', "\"\""))
@@ -426,7 +426,7 @@ async fn an_answer_without_a_query_is_invalid_output() {
 #[test]
 fn the_description_names_every_column_with_its_meaning() {
     let dir = rs::tmp("ask-schema");
-    let file = CrawlFile::open(crawl(&dir.0), OpenMode::ReadOnly).unwrap();
+    let file = CrawlFile::open(&crawl(&dir.0), OpenMode::ReadOnly).unwrap();
     let columns = read_api::columns(file.conn()).unwrap();
     let text = describe(&columns);
     for view in read_api::AI_QUERY_VIEWS {
