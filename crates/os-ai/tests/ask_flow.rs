@@ -128,7 +128,8 @@ fn execute(path: &Path, sql: &str) -> Result<String, AiQueryError> {
     let mut stmt = file
         .conn()
         .prepare(sql)
-        .map_err(|e| sql_error(e.to_string()))?;
+        // Wie der Sandkasten nur die Meldung von SQLite, ohne den Zusatz von rusqlite.
+        .map_err(|e| sql_error(e.to_string().split(" in SELECT").next().unwrap().into()))?;
     let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
     let quote = |s: String| {
         if s.contains([',', '"', '\n']) {
