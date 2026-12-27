@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use os_ai::cost::{EstimateTotals, RequestTaskEstimate};
 use os_ai::decisions::exec::{ActiveQuestion, RunEnd, Selection};
 use os_ai::decisions::format::Subject;
 use os_ai::embeddings::run::{self as embeddings, EmbeddingJob, EmbeddingJobError};
@@ -26,14 +27,17 @@ use os_ai::run::{
     items, lists, DecisionsJob, JobConfirmation, JobError, ModelListLoader, ModelNeed, RunEnv,
 };
 use os_ai::sample::{self, Candidate, SampleSpec};
-use os_ai::tasks::audit::run::{run_audit_blocking, AuditJob};
-use os_ai::tasks::prompts::run::{run_prompts_blocking, PromptsJob};
+use os_ai::tasks::audit::run::{estimate_audit, run_audit_blocking, AuditJob};
+use os_ai::tasks::prompts::run::{
+    estimate_prompts_with, run_prompts_blocking, PromptsError, PromptsJob,
+};
 use os_ai::tasks::prompts::{active_prompts, model_need};
 use os_ai::tasks::suggest::Element;
 use os_model::ai::hook::{
     AiQueue, AiQueueSession, AiQueueStart, ImageLoader, PageAiFields, RunImages,
 };
 use os_model::ai::prompts::PromptDef;
+use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLimits, MicroUsd, AREA_AI};
 use os_model::{Clock, CrawlConfig, CrawlState, SystemClock};
 use os_store::{CrawlFile, OpenMode, StoreError};
@@ -86,6 +90,7 @@ pub struct BudgetFlags {
 }
 
 impl BudgetFlags {
+    /// Ein ausdrücklich genanntes Budget; es bestätigt die Kosten bis zu diesem Betrag (AI-022).
     fn given(self) -> bool {
         self.crawl.is_some() || self.ai.is_some()
     }
@@ -425,10 +430,40 @@ struct TaskEnd {
     notes: Vec<String>,
     /// Zahl der Einträge, aus denen die Stichprobe stammt.
     sampled_from: Option<u64>,
+    /// Der Lauf wartet auf die Kostenbestätigung und hat nichts gesendet (AI-012).
+    unconfirmed: Option<Estimated>,
+}
+
+/// Erwartete Kosten eines wartenden Laufs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Estimated {
+    Cost(MicroUsd),
+    /// Der Preis mindestens eines Modells ist unbekannt.
+    Unknown,
+}
+
+impl Estimated {
+    fn of<'a>(tasks: impl IntoIterator<Item = &'a RequestTaskEstimate>) -> Self {
+        let rows: Vec<_> = tasks.into_iter().map(|t| t.estimate.clone()).collect();
+        match rows.iter().any(|t| t.runs_unpriced()) {
+            true => Self::Unknown,
+            false => Self::Cost(EstimateTotals::of_tasks(&rows).expected),
+        }
+    }
+
+    fn warning(self) -> String {
+        let cost = match self {
+            Self::Cost(cost) => format!("erwartete Kosten {}", usd(cost)),
+            Self::Unknown => "Preis unbekannt".to_string(),
+        };
+        format!(
+            "{cost} – ohne Bestätigung wurde nichts gesendet; mit --api-budget <usd> bestätigen Sie die Kosten bis zu diesem Betrag"
+        )
+    }
 }
 
 impl TaskEnd {
-    fn new(end: RunEnd, requests: u64, statuses: BTreeMap<String, u64>) -> Self {
+    fn new(end: &RunEnd, requests: u64, statuses: BTreeMap<String, u64>) -> Self {
         Self {
             statuses,
             requests,
@@ -483,6 +518,7 @@ pub(crate) struct Context {
     pub cfg: CrawlConfig,
     pub sample: Option<SampleSpec>,
     pub questions: Vec<String>,
+    pub confirmation: JobConfirmation,
     protected: Option<os_fetch::guard::GuardRule>,
     test_network: Option<os_fetch::guard::TestNetwork>,
     secrets: Arc<dyn os_fetch::SecretStore>,
@@ -625,12 +661,18 @@ fn prepare(
     let file = CrawlFile::open(&ctx.path, OpenMode::ReadWrite).map_err(store_text)?;
     let mut notes = Vec::new();
     if ai.budget.given() {
-        // `save_limits` schreibt in einer eigenen Transaktion.
-        let mut limits = os_store::ai::budget::load_limits(file.conn())
+        // `raise_limits` schreibt in einer eigenen Transaktion und hebt eine Sperre nach Überschreitung auf, wenn das
+        // neue Budget höher ist („Budget erhöhen und fortsetzen“, AI-013).
+        use os_store::ai::budget as store;
+        let mut limits = store::load_limits(file.conn())
             .map_err(store_text)?
             .unwrap_or_else(|| plan.config.ai.budget.clone());
-        ai.budget.apply(&mut limits);
-        os_store::ai::budget::save_limits(file.conn(), &limits).map_err(store_text)?;
+        store::open_ledger(file.conn(), limits.clone(), &[])
+            .and_then(|ledger| {
+                ai.budget.apply(&mut limits);
+                store::raise_limits(file.conn(), &ledger, limits)
+            })
+            .map_err(store_text)?;
     }
     if let Some(source) = &ai.reuse_cache {
         let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b);
@@ -682,6 +724,10 @@ pub async fn run(
         cfg: plan.config.clone(),
         sample: ai.sample,
         questions: ai.questions.clone(),
+        confirmation: match ai.budget.given() {
+            true => JobConfirmation::Confirmed,
+            false => JobConfirmation::Unconfirmed,
+        },
         protected: plan.protection.blocks().then(|| plan.protection.rule()),
         test_network: plan.test_network.clone(),
         secrets,
@@ -733,7 +779,14 @@ pub async fn run(
             end.interrupted = true;
             break;
         };
-        let (job_ctx, job_env, cancel) = (ctx.clone(), prepared.env, signals.cancel_token());
+        let (job_ctx, mut job_env, cancel) = (ctx.clone(), prepared.env, signals.cancel_token());
+        if job_env.threshold.0 > 0 {
+            // Die Schwelle gilt für den ganzen Lauf, nicht je Aufgabe: Schon Ausgegebenes zählt mit (AI-012).
+            let rest = job_env
+                .threshold
+                .saturating_sub(before.0.saturating_sub(start));
+            job_env.threshold = rest.max(MicroUsd(1));
+        }
         let work = tokio::task::spawn_blocking(move || match task {
             AiTask::Decisions => decisions(job_env, &job_ctx),
             AiTask::Prompts => prompts(job_env, &job_ctx),
@@ -756,7 +809,8 @@ pub async fn run(
                 for note in &done.notes {
                     rep.info(format!("Hinweis: {note}"));
                 }
-                for warning in &done.warnings {
+                let unconfirmed = done.unconfirmed.map(Estimated::warning);
+                for warning in done.warnings.iter().chain(&unconfirmed) {
                     rep.warn(format!("KI-Aufgabe {}: {warning}", task.name()));
                 }
                 if !done.paused {
@@ -910,6 +964,19 @@ fn install_segment_gate() {
     os_ai::run::job::set_segment_gate(Some(gate));
 }
 
+/// Schreibt den Maßnahmenplan des letzten Laufs als Markdown (AI-107, OUT-194); `None`, wenn die Crawl-Datei keinen hat.
+pub fn export_action_plan(file: &CrawlFile, out: &Path) -> Result<Option<PathBuf>, String> {
+    use os_ai::tasks::audit::run::load_plan;
+    use os_export::ai_report;
+    let Some(plan) = load_plan(file).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let path = out.join(ai_report::file_name(&plan, "md"));
+    std::fs::write(&path, ai_report::to_markdown(&plan))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(path))
+}
+
 fn failed(e: impl std::fmt::Display) -> JobError {
     JobError::Store(e.to_string())
 }
@@ -962,8 +1029,8 @@ fn decisions(env: RunEnv, ctx: &Context) -> Result<TaskEnd, JobError> {
         config: ctx.cfg.clone(),
         questions: ctx.questions.clone(),
         pages,
-        confirmation: JobConfirmation::Confirmed,
-        selection: Selection::Open,
+        confirmation: ctx.confirmation,
+        selection: Selection::OpenAndBudget,
     };
     let outcome = os_ai::run::run_decisions_blocking_with(env, job, images)?;
     if !rest.is_empty() {
@@ -971,8 +1038,12 @@ fn decisions(env: RunEnv, ctx: &Context) -> Result<TaskEnd, JobError> {
         // Schreibt in eigenen Transaktionen; vorhandene Antworten bleiben.
         items::mark_open(file.conn(), &active, &rest).map_err(failed)?;
     }
-    let mut end = TaskEnd::new(outcome.end, outcome.requests, merged(&outcome.statuses));
+    let mut end = TaskEnd::new(&outcome.end, outcome.requests, merged(&outcome.statuses));
     end.sampled_from = sampled_from;
+    if outcome.end == RunEnd::NeedsConfirmation {
+        let estimate = outcome.estimate.as_ref();
+        end.unconfirmed = estimate.map(|e| Estimated::of(&e.tasks));
+    }
     end.notices(&outcome.notices);
     end.warnings.extend(outcome.commit_errors);
     Ok(end)
@@ -1007,14 +1078,20 @@ fn prompts(env: RunEnv, ctx: &Context) -> Result<TaskEnd, JobError> {
         config: ctx.cfg.clone(),
         only: Vec::new(),
         pages: os_engine::prompt_input::reader(),
-        confirmation: JobConfirmation::Confirmed,
-        selection: Selection::Open,
+        confirmation: ctx.confirmation,
+        selection: Selection::OpenAndBudget,
     };
-    let outcome = run_prompts_blocking(env, job, images).map_err(|e| match e {
-        os_ai::tasks::prompts::run::PromptsError::Job(e) => e,
+    let text = |e| match e {
+        PromptsError::Job(e) => e,
         other => failed(other),
-    })?;
-    let mut end = TaskEnd::new(outcome.end, outcome.requests, merged(&outcome.statuses));
+    };
+    let outcome = run_prompts_blocking(env.clone(), job.clone(), images).map_err(text)?;
+    let mut end = TaskEnd::new(&outcome.end, outcome.requests, merged(&outcome.statuses));
+    if outcome.end == RunEnd::NeedsConfirmation {
+        let images = ctx.images(with_images, &[]).map_err(failed)?;
+        let rows = estimate_prompts_with(&env, &job, images.as_ref()).map_err(text)?;
+        end.unconfirmed = Some(Estimated::of(&rows.0));
+    }
     end.notices(&outcome.rejected);
     end.warnings
         .extend(outcome.notices.iter().map(|n| n.message_de()));
@@ -1028,14 +1105,17 @@ fn vectors(env: RunEnv, ctx: &Context) -> Result<TaskEnd, JobError> {
         config: ctx.cfg.clone(),
         texts: os_engine::ai_input::page_text_reader(),
         pages: Some(os_engine::prompt_input::reader()),
-        confirmation: JobConfirmation::Confirmed,
-        selection: Selection::Open,
+        confirmation: ctx.confirmation,
+        selection: Selection::OpenAndBudget,
     };
     let outcome = embeddings::run_embeddings_blocking(env, job).map_err(|e| match e {
         EmbeddingJobError::Job(e) => e,
         other => failed(other),
     })?;
-    let mut end = TaskEnd::new(outcome.end, outcome.requests, outcome.statuses);
+    let mut end = TaskEnd::new(&outcome.end, outcome.requests, outcome.statuses);
+    if outcome.end == RunEnd::NeedsConfirmation {
+        end.unconfirmed = Some(Estimated::of([&outcome.estimate]));
+    }
     end.notices(&outcome.notices);
     end.warnings
         .extend(outcome.commit_errors.iter().map(|l| l.message_de()));
@@ -1055,16 +1135,24 @@ fn audit(env: RunEnv, ctx: &Context, cancel: &os_model::CancelToken) -> Result<T
         os_export::ai_report::collect(&file, &ctx.cfg, &options, &|tabs| tabs, cancel)
             .map_err(failed)?
     };
-    let outcome = run_audit_blocking(
-        env,
-        AuditJob {
-            crawl_path: ctx.path.clone(),
-            config: ctx.cfg.clone(),
-            input,
-            confirmation: JobConfirmation::Confirmed,
-        },
-    )?;
-    let mut end = TaskEnd::new(outcome.end, outcome.requests, outcome.statuses);
+    let estimate_env = (ctx.confirmation != JobConfirmation::Confirmed).then(|| env.clone());
+    let job = AuditJob {
+        crawl_path: ctx.path.clone(),
+        config: ctx.cfg.clone(),
+        input,
+        confirmation: ctx.confirmation,
+    };
+    let estimate = estimate_env
+        .map(|env| estimate_audit(&env, &job))
+        .transpose()?;
+    let outcome = run_audit_blocking(env, job)?;
+    let waiting = outcome.end == RunEnd::NeedsConfirmation;
+    let mut end = TaskEnd::new(&outcome.end, outcome.requests, outcome.statuses);
+    if let Some(estimate) = estimate.filter(|_| waiting) {
+        let status = AiStatus::PendingConfirmation.to_string();
+        end.statuses.insert(status, estimate.estimate.items);
+        end.unconfirmed = Some(Estimated::of([&estimate]));
+    }
     end.notices(&outcome.notices);
     end.warnings.extend(outcome.commit_errors);
     Ok(end)

@@ -4,10 +4,9 @@ mod common;
 use common::Env;
 
 /// Die nicht angebotenen KI-Platzhalter (Exporte, Berichte, Filter).
-const HIDDEN: [&str; 14] = [
+const HIDDEN: [&str; 13] = [
     "AI:All Generated Images",
     "AI:All Generated Audio",
-    "AI:Action Plan",
     "AI:AI Crawler Accessibility",
     "AI:AI Search Readiness",
     "AI Search:Blocked For AI Search Bots",
@@ -71,6 +70,7 @@ fn the_cli_lists_no_ai_placeholder_with_the_switch_on() {
         "AI:All",
         "AI:Errors",
         "AI:Embeddings",
+        "AI:Action Plan",
         "AI Suggestions:H1",
         "AI Suggestions:Alt Text",
     ] {

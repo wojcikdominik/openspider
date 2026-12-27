@@ -117,6 +117,8 @@ pub struct Plan {
     pub evnxt: Option<crate::evnxt::SendRequest>,
     /// KI-Auftrag des Aufrufs (AI-022); `None` ohne KI-Optionen.
     pub ai: Option<crate::ai::AiPlan>,
+    /// Maßnahmenplan der KI-Zusammenfassung schreiben (`--save-report "AI:Action Plan"`); steht nicht in `exports`.
+    pub action_plan: bool,
     /// Gespeicherte Abfrage für `--export-query`.
     pub export_query: Option<crate::ai::query::ExportQuery>,
     /// Testschnittstelle des Zielschutzes (OUT-275 „Testfixture“). [`build`] und alle anderen Bauwege setzen
@@ -782,7 +784,7 @@ fn build_impl(
         settings.skip_empty |= args.skip_empty_exports;
     }
     let named = config_for_names(args, &paths, &config)?;
-    let exports = resolve_exports(
+    let mut exports = resolve_exports(
         &effective,
         &named,
         preview,
@@ -919,6 +921,10 @@ fn build_impl(
         .or(project_default_name)
         .unwrap_or_default();
 
+    let tables = exports.len();
+    exports.retain(|e| !matches!(e, Resolved::Report(name) if name == names::ACTION_PLAN));
+    let action_plan = exports.len() < tables;
+
     Ok(Plan {
         api_secrets: None,
         require_apis: args.require_apis,
@@ -951,6 +957,7 @@ fn build_impl(
         protection,
         evnxt,
         ai,
+        action_plan,
         export_query,
         test_network: None,
     })

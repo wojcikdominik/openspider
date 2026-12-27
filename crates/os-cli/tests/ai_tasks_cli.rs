@@ -108,6 +108,50 @@ impl Setup {
         self.run(&[&base[..], args].concat()).await
     }
 
+    /// Speichert die Aufgabe `ki` für `site`.
+    fn schedule(&self, site: &TestSite, ai: AiRun) {
+        let task = Task {
+            id: "ki".into(),
+            name: "KI".into(),
+            project: "Shop".into(),
+            description: String::new(),
+            enabled: true,
+            schedule: Schedule::Daily {
+                time: "03:00".into(),
+                from: None,
+            },
+            crawl: CrawlSpec {
+                source: Source::Spider {
+                    url: format!("{}/", site.base_url()),
+                },
+                config: Some(self.profile.display().to_string()),
+                auth_profile: None,
+                overrides: BTreeMap::new(),
+            },
+            execution: Execution::default(),
+            apis: Vec::new(),
+            output: Output {
+                ai: Some(ai),
+                ..Output::default()
+            },
+            exports: Vec::new(),
+            export_options: None,
+            preset: None,
+            custom_summary: None,
+            notify: Notify::default(),
+        };
+        TaskStore::in_settings(self.env.home.path())
+            .save(task)
+            .unwrap();
+    }
+
+    /// „Bestätigung verlangen ab“ in Mikro-USD.
+    fn threshold(&self, micro: u64) {
+        let mut settings = os_model::settings::AppSettings::load(self.env.home.path()).unwrap();
+        settings.ai_app.confirmation_threshold = os_model::budget::MicroUsd(micro);
+        settings.save(self.env.home.path()).unwrap();
+    }
+
     fn sent(&self) -> Vec<RequestRecord> {
         self.mock
             .requests()
@@ -255,6 +299,31 @@ async fn an_exhausted_budget_stops_only_the_ai() {
     );
     let table = read_csv(&s.env.out().join("internal_all.csv"));
     assert!(table.len() > PAGES, "{} Zeilen", table.len());
+}
+
+// spec: AI-013 [M4]
+// spec: AI-022 [M4]
+// „Budget erhöhen und fortsetzen“ auf der Kommandozeile: Ein weiterer Lauf mit höherem `--api-budget` holt die Einträge mit
+// `Budget exceeded` nach, ein dritter sendet nichts mehr.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_higher_budget_continues_where_the_last_one_ended() {
+    let s = Setup::new().await;
+    let ask = ["--ai-tasks", "decisions", "--ai-consent", "--api-budget"];
+    let run = s.crawl(&[&ask[..], &["0.000001"]].concat()).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert!(s.sent().is_empty());
+    let path = s.only_crawl();
+    let all = Some(&(PAGES as u64));
+    assert_eq!(counts(&path).get("Budget exceeded"), all);
+    let file = path.display().to_string();
+    for _ in 0..2 {
+        let run = s
+            .run(&[&["--load-crawl", &file], &ask[..], &["1.00"]].concat())
+            .await;
+        assert_eq!(run.code, 0, "{}", run.dump());
+        assert_eq!(s.sent().len(), PAGES, "{}", run.dump());
+        assert_eq!(counts(&path).get("Success"), all);
+    }
 }
 
 // spec: AI-022 [M4]
@@ -541,44 +610,15 @@ async fn prompts_embeddings_and_the_summary_run_in_one_call() {
 async fn a_scheduled_task_sends_only_with_its_consent() {
     let s = Setup::new().await;
     let save = |consent: bool| {
-        let task = Task {
-            id: "ki".into(),
-            name: "KI".into(),
-            project: "Shop".into(),
-            description: String::new(),
-            enabled: true,
-            schedule: Schedule::Daily {
-                time: "03:00".into(),
-                from: None,
+        s.schedule(
+            &s.site,
+            AiRun {
+                consent,
+                tasks: vec!["decisions".into()],
+                api_budget: Some("1".into()),
+                ..AiRun::default()
             },
-            crawl: CrawlSpec {
-                source: Source::Spider {
-                    url: format!("{}/", s.site.base_url()),
-                },
-                config: Some(s.profile.display().to_string()),
-                auth_profile: None,
-                overrides: BTreeMap::new(),
-            },
-            execution: Execution::default(),
-            apis: Vec::new(),
-            output: Output {
-                ai: Some(AiRun {
-                    consent,
-                    tasks: vec!["decisions".into()],
-                    api_budget: Some("1".into()),
-                    ..AiRun::default()
-                }),
-                ..Output::default()
-            },
-            exports: Vec::new(),
-            export_options: None,
-            preset: None,
-            custom_summary: None,
-            notify: Notify::default(),
-        };
-        TaskStore::in_settings(s.env.home.path())
-            .save(task)
-            .unwrap();
+        )
     };
     save(false);
     let run = s.run(&["--run-task", "ki"]).await;
@@ -589,4 +629,189 @@ async fn a_scheduled_task_sends_only_with_its_consent() {
     let run = s.run(&["--run-task", "ki"]).await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert!(!s.sent().is_empty(), "{}", run.dump());
+}
+
+// spec: AI-022 [M4]
+// spec: AI-023 [M4]
+// Klarstellung 27.12.2026: Ein geplanter Lauf mit `reuse_cache` fragt nur geänderte Seiten an (AI-015); die Angaben zur
+// Stichprobe gelten auch dort.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scheduled_task_reuses_the_cache_and_draws_samples() {
+    let s = Setup::new().await;
+    let dir = s.env.work.path().join("site");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, body: &str| {
+        let html = format!(
+            "<!doctype html><html lang=\"de\"><head><title>{name}</title></head><body><main>\
+             <h1>{name}</h1><p>MOCK-ID:product-1 Rucksack {name}. {body}</p></main></body></html>"
+        );
+        std::fs::write(dir.join(format!("{name}.html")), html).unwrap();
+    };
+    let pages: Vec<String> = (1..=8).map(|n| format!("seite-{n}")).collect();
+    let links = pages
+        .iter()
+        .map(|p| format!("<a href=\"/{p}.html\">{p}</a> "));
+    write("index", &links.collect::<String>());
+    pages.iter().for_each(|p| write(p, "Auf Lager."));
+    let site = TestSite::start_dir(&dir, 0).await.unwrap();
+    let ai = |sample: Option<u16>, reuse_cache: Option<PathBuf>| AiRun {
+        consent: true,
+        tasks: vec!["decisions".into()],
+        api_budget: Some("1".into()),
+        sample,
+        sample_seed: sample.map(|_| 7),
+        reuse_cache,
+        ..AiRun::default()
+    };
+    s.schedule(&site, ai(None, None));
+    let run = s.run(&["--run-task", "ki"]).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    let first = s.only_crawl();
+    let all = s.sent().len();
+    assert_eq!(all, pages.len() + 1, "{}", run.dump());
+
+    let changed = &pages[..3];
+    changed.iter().for_each(|p| write(p, "Ausverkauft."));
+    s.schedule(&site, ai(None, Some(first)));
+    let run = s.run(&["--run-task", "ki"]).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert_eq!(s.sent().len() - all, changed.len(), "{}", run.dump());
+
+    let before = s.sent().len();
+    s.schedule(&site, ai(Some(5), None));
+    let run = s.run(&["--run-task", "ki"]).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert_eq!(s.sent().len() - before, 5, "{}", run.dump());
+}
+
+// spec: AI-012 [M4]
+// spec: AI-022 [M4]
+// Klarstellung 27.12.2026: Ein Budget nur aus dem Profil bestätigt die Kosten nicht: ab der Schwelle geht nichts hinaus, die
+// Warnung nennt Betrag und `--api-budget`. Ein ausdrücklich genanntes Budget bestätigt sie.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_an_explicit_budget_confirms_the_cost() {
+    let s = Setup::new().await;
+    s.threshold(1);
+    let run = s.crawl(&["--ai-tasks", "decisions", "--ai-consent"]).await;
+    let all = run.dump();
+    assert_eq!(run.code, 0, "{all}");
+    assert!(s.sent().is_empty(), "{all}");
+    let path = s.only_crawl();
+    let pages = Some(&(PAGES as u64));
+    assert_eq!(counts(&path).get("Pending (confirmation)"), pages, "{all}");
+    let warning = all.lines().find(|l| l.contains("erwartete Kosten 0."));
+    assert!(
+        warning.is_some_and(|l| l.contains(" USD") && l.contains("--api-budget")),
+        "{all}"
+    );
+
+    let file = path.display().to_string();
+    let load = ["--load-crawl", &file];
+    let run = s.run(&[&load[..], &DECISIONS[..]].concat()).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert_eq!(s.sent().len(), PAGES);
+    assert_eq!(counts(&path).get("Success"), pages);
+}
+
+// spec: AI-012 [M4]
+// spec: AI-022 [M4]
+// Die übrigen Aufgaben warten ebenso; unter der Schwelle laufen sie ohne Rückfrage.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_task_waits_for_the_confirmation() {
+    let s = Setup::new().await;
+    let mut cfg = CrawlConfig::load_file(&s.profile).unwrap().config;
+    cfg.ai.prompts = vec![json!({
+        "id": "kurz", "provider": "openai", "category": "chat", "model": "gpt-6-luna",
+        "prompt": "Beschreibe:", "input": {"type": "pageText"}
+    })];
+    cfg.embeddings.enabled = true;
+    cfg.extraction.store_html = true;
+    std::fs::write(&s.profile, cfg.to_osconfig_string().unwrap()).unwrap();
+    s.threshold(1);
+    let args = [
+        "--use-ai",
+        "--use-embeddings",
+        "--ai-tasks",
+        "suggest-title,audit-summary",
+        "--ai-consent",
+    ];
+    let run = s.crawl(&args).await;
+    let all = run.dump();
+    assert_eq!(run.code, 0, "{all}");
+    let posts = || {
+        let requests = s.mock.requests();
+        requests.iter().filter(|r| r.method == "POST").count()
+    };
+    assert_eq!(posts(), 0, "{all}");
+    for name in ["prompts", "embeddings", "suggest-title", "audit-summary"] {
+        let line = all.lines().find(|l| l.starts_with(&format!("KI {name}: ")));
+        assert!(
+            line.is_some_and(|l| l.contains(" Pending (confirmation)")),
+            "{name}: {all}"
+        );
+        let warning = format!("KI-Aufgabe {name}: erwartete Kosten ");
+        assert!(all.contains(&warning), "{name}: {all}");
+    }
+    s.threshold(1_000_000);
+    let run = s.crawl(&args).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert!(posts() > 0, "{}", run.dump());
+    assert!(!run.dump().contains("Pending (confirmation)"));
+}
+
+// spec: OUT-194 [M4]
+// spec: AI-107 [M4]
+// `AI:Action Plan` schreibt den Maßnahmenplan nach `audit-summary` als Markdown; ohne KI-Lauf im Crawl: Warnung, kein Abbruch.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_action_plan_is_saved_after_the_summary() {
+    let s = Setup::new().await;
+    let mut cfg = CrawlConfig::load_file(&s.profile).unwrap().config;
+    // Der Name des Segments steht in den Fakten und wählt die Antwort des Mocks.
+    cfg.segments.list = serde_json::from_value(json!([{
+        "name": "MOCK-ID:m01-plan",
+        "color": "#336699",
+        "groups": [{"conditions": [{"field": "Address", "op": "contains", "value": "/"}]}]
+    }]))
+    .unwrap();
+    std::fs::write(&s.profile, cfg.to_osconfig_string().unwrap()).unwrap();
+    std::fs::create_dir_all(s.env.out()).unwrap();
+    let out = s.env.out().display().to_string();
+    let save = ["--save-report", "AI:Action Plan", "--output-folder", &out];
+    let target = s.env.out().join("ai_action_plan.md");
+    let run = s.crawl(&[&save[..], &["--strict"]].concat()).await;
+    assert_eq!(run.code, 4, "{}", run.dump());
+    let warning = "report 'AI:Action Plan' requires an AI audit summary";
+    assert!(run.dump().contains(warning), "{}", run.dump());
+    assert!(!target.exists());
+
+    let file = s.only_crawl().display().to_string();
+    let args = [
+        "--load-crawl",
+        &file,
+        "--ai-tasks",
+        "audit-summary",
+        "--ai-consent",
+        "--api-budget",
+        "1",
+    ];
+    let run = s.run(&[&args[..], &save[..]].concat()).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    let f = CrawlFile::open(Path::new(&file), OpenMode::ReadWrite).unwrap();
+    let plan = os_ai::tasks::audit::run::load_plan(&f).unwrap();
+    let plan = plan.unwrap_or_else(|| panic!("kein Plan: {}", run.dump()));
+    let saved = || std::fs::read_to_string(&target).unwrap();
+    assert_eq!(saved(), os_export::ai_report::to_markdown(&plan));
+
+    // Derselbe Plan wie bei der Vorlage ergibt dieselbe Datei.
+    let read = |rel: &str| std::fs::read_to_string(repo(rel)).unwrap();
+    let plan = read("tests/fixtures/ai/audit/plan.json");
+    f.set_meta(os_model::ai::audit::PLAN_META_KEY, &plan)
+        .unwrap();
+    drop(f);
+    let load = ["--load-crawl", &file, "--overwrite"];
+    let run = s.run(&[&load[..], &save[..]].concat()).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    let golden = read("tests/golden/ai/action-plan.md").replace("\r\n", "\n");
+    let names = common::file_names(&s.env.out());
+    assert_eq!(saved(), golden, "{names:?}");
 }

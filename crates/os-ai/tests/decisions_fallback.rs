@@ -590,3 +590,99 @@ async fn output_limit_on_the_site_never_trips_the_breaker() {
     assert_eq!(env.mock.posts(MESSAGES).len(), 22);
     assert!(!env.limiter.breaker_open("anthropic"));
 }
+
+/// Lange Seite, deren Antwort zweimal das Schema verletzt: Die Eingabe bestimmt die Kosten, zwei Requests kosten also mehr
+/// als der Höchstbetrag eines einzelnen.
+fn long_invalid_item(url_id: i64) -> RunItem {
+    let text = format!("MOCK-ID:d01-fb-noabstain {}", "Seite ".repeat(6_000));
+    text_item(url_id, &text)
+}
+
+/// Seitentyp-Frage, die den langen Text vollständig sendet.
+fn long_text_question() -> QuestionDef {
+    let mut def = question("page-type");
+    for input in &mut def.inputs {
+        input.max_chars = input.max_chars.map(|_| 40_000);
+    }
+    def
+}
+
+// spec: AI-013 [M4]
+// spec: AI-020 [M4]
+// spec: AI-021 [M4]
+// Der Reparaturversuch hat seine eigene Reservierung: Kosten zweier Requests zählen nicht als Überschreitung einer einzigen,
+// die übrigen Einträge laufen weiter.
+#[tokio::test]
+async fn an_invalid_answer_does_not_stop_the_other_entries() {
+    let env = env_with_live_models().await;
+    let or_model = env.openrouter.list_models().await.unwrap()[0].id.clone();
+    let pt = long_text_question();
+    for (provider, model, endpoint) in [
+        ("openrouter", or_model.as_str(), Endpoint::ChatCompletions),
+        ("openai", "gpt-6-luna", Endpoint::Responses),
+        ("anthropic", "mock-claude", Endpoint::Messages),
+    ] {
+        let qs = [structured(pt.clone(), provider, model, endpoint)];
+        let mut items = vec![long_invalid_item(1)];
+        items.extend((2..=12).map(|id| text_item(id, "MOCK-ID:d01-fb-choice Seite")));
+        let options = RunOptions {
+            concurrency: 1,
+            ..RunOptions::default()
+        };
+        let (_d, file) = run_one(&env, &qs, &items, options).await;
+        let first: Vec<_> = logged(file.conn())
+            .into_iter()
+            .filter(|r| r.record.url_id == Some(1))
+            .collect();
+        assert_eq!(first.len(), 2, "{provider}: ein Reparaturversuch");
+        assert!(first.iter().all(|r| !r.record.over_reservation));
+        let counts = counts(file.conn(), &pt);
+        assert_eq!(counts.get("Success"), Some(&11), "{provider}: {counts:?}");
+        assert_eq!(counts.get("Error: Invalid output"), Some(&1), "{provider}");
+    }
+}
+
+// spec: AI-013 [M4]
+// Reicht das Budget nur für den ersten Request, geht der Reparaturversuch nicht hinaus; der Eintrag endet mit
+// `Budget exceeded` und das Budget bleibt eingehalten.
+#[tokio::test]
+async fn a_repair_attempt_never_exceeds_the_budget() {
+    let env = env_with_live_models().await;
+    let pt = long_text_question();
+    for (provider, model, endpoint) in [
+        ("openai", "gpt-6-luna", Endpoint::Responses),
+        ("anthropic", "mock-claude", Endpoint::Messages),
+    ] {
+        let qs = [structured(pt.clone(), provider, model, endpoint)];
+        let items = [long_invalid_item(1)];
+        // Kleinstes Budget (in Schritten von 10 %), bei dem ein Request hinausgeht.
+        let mut budget = 100u64;
+        loop {
+            assert!(budget < 5_000_000, "{provider}: kein Request");
+            let dir = TempDir::new("fb-budget");
+            let (file, run) = crawl_file(&dir.0, &items);
+            let ledger = support::ledger(file.conn(), budget);
+            env.run(
+                file.conn(),
+                run,
+                &qs,
+                &items,
+                &ledger,
+                RunControl::new(),
+                RunOptions::default(),
+            )
+            .run()
+            .await
+            .unwrap();
+            let sent = logged(file.conn());
+            assert_eq!(row(&file, 1, &pt).status, "Budget exceeded", "{provider}");
+            if sent.is_empty() {
+                budget += budget / 10;
+                continue;
+            }
+            assert_eq!(sent.len(), 1, "{provider}: Budget {budget}");
+            assert!(sent[0].record.cost.0 <= budget);
+            break;
+        }
+    }
+}

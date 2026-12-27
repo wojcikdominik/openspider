@@ -4,24 +4,26 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use os_ai::catalog::{Endpoint, ProviderLimitsFile, TaskPlan};
-use os_ai::cost::PriceBasis;
+use os_ai::cost::{confirmation_required, Calibration, NoCache, PriceBasis};
 use os_ai::decisions::exec::{ControlState, RunControl};
 use os_ai::provider::AiProvider;
 use os_ai::run::images::SharedImages;
-use os_ai::run::{AdapterSet, JobError, RunEnv};
+use os_ai::run::{AdapterSet, JobConfirmation, JobError, RunEnv};
 use os_ai::tasks::suggest::alt::{alt_images, AltImage, AltRun};
+use os_ai::tasks::suggest::estimate::SuggestEstimate;
 use os_ai::tasks::suggest::{
     self as sg, Element, ElementLimits, NoStyleRules, PageInput, RuleSet, SiteIndex,
     SuggestOptions, SuggestStore,
 };
 use os_analyze::tabs;
 use os_model::ai::AiStatus;
+use os_model::budget::BudgetLedger;
 use os_model::CrawlConfig;
 use os_store::ai::suggestions as store;
 use os_store::{CrawlFile, OpenMode};
 use serde_json::Value;
 
-use super::{failed, Context, TaskEnd};
+use super::{failed, Context, Estimated, TaskEnd};
 
 /// Höchstlänge des Seitentext-Auszugs im Kontext (Zeichen, AI-070).
 const EXCERPT_CHARS: usize = 2_000;
@@ -298,8 +300,7 @@ async fn send(
     let conn = file.conn();
     let ledger = os_ai::run::job::shared_ledger(&ctx.path, conn, &ctx.cfg.ai.budget)?;
     let run_id = os_ai::run::job::begin_run(conn, env, &ctx.cfg, &*ledger)?;
-    let confirmed = os_ai::run::JobConfirmation::Confirmed;
-    os_ai::run::job::confirmation_for(conn, env, run_id, confirmed)?;
+    os_ai::run::job::confirmation_for(conn, env, run_id, ctx.confirmation)?;
     let known: BTreeSet<i64> = store::load_all(conn, element.id())?
         .iter()
         .map(|r| r.url_id)
@@ -384,6 +385,70 @@ async fn send(
         .unwrap_or_else(|| default_base_url(name).to_string());
     let limits = ProviderLimitsFile::bundled().ok();
     let model = &plan.model_ref;
+    let schema_overhead_tokens = limits.as_ref().map_or(0, |l| {
+        l.schema_overhead(&model.provider, model.endpoint, &model.model)
+    });
+    if ctx.confirmation != JobConfirmation::Confirmed {
+        let records = files.load_all(element).await.map_err(failed)?;
+        let skip = sg::estimate::taken_over_ids(&records);
+        let open = scope.pages.iter().filter(|p| !skip.contains(&p.url_id));
+        let open: Vec<PageInput> = open.cloned().collect();
+        let input = SuggestEstimate {
+            element,
+            pages: &open,
+            limits: ElementLimits::from_config(element, &ctx.cfg),
+            options: options.clone(),
+            plan: &plan,
+            basis: Some(PriceBasis::Rates(&rates)),
+            api_key_present: true,
+            schema_overhead_tokens,
+            calibration: Calibration::UNCALIBRATED,
+            output_calibration: Calibration::UNCALIBRATED,
+            redactor: &redactor,
+            style: &NoStyleRules,
+        };
+        let estimate = if element == Element::Alt {
+            let tokens = env
+                .prices
+                .image_tokens(name, &plan.model.id, &plan.model.endpoint);
+            let images: Vec<&AltImage> = open
+                .iter()
+                .filter_map(|p| scope.images.get(&p.url_id))
+                .filter(|i| i.excluded().is_none())
+                .collect();
+            sg::estimate::estimate_images(&input, &images, tokens.as_ref(), &NoCache)
+        } else {
+            sg::estimate::estimate(&input, &NoCache)
+        };
+        let expected = Estimated::of([&estimate]);
+        let remaining = ledger.snapshot().map_err(failed)?.remaining;
+        let waits = match expected {
+            Estimated::Unknown => true,
+            Estimated::Cost(cost) => confirmation_required(cost, env.threshold, remaining),
+        };
+        if estimate.requests > 0 && waits {
+            // Vorhandene Ergebnisse bleiben stehen; ohne Bestätigung ändert sich an ihnen nichts.
+            let status = AiStatus::PendingConfirmation.to_string();
+            let waiting = |r: &&store::ElementRecord| r.status.starts_with("Pending");
+            let known: BTreeSet<i64> = records.iter().map(|r| r.url_id).collect();
+            let mut ids: Vec<i64> = open.iter().map(|p| p.url_id).collect();
+            ids.retain(|id| !known.contains(id));
+            files.with(|f| store::mark_pending(f.conn(), element.id(), &ids, Some(run_id)))?;
+            let mut marked: Vec<_> = records.iter().filter(waiting).cloned().collect();
+            for id in &ids {
+                marked.extend(files.with(|f| store::load(f.conn(), *id, element.id()))?);
+            }
+            marked.retain(|r| open.iter().any(|p| p.url_id == r.url_id));
+            for record in &mut marked {
+                record.status.clone_from(&status);
+            }
+            files.with(|f| store::save_all(f.conn(), &marked))?;
+            end.statuses.insert(status, open.len() as u64);
+            end.unconfirmed = Some(expected);
+            finish(&files)?;
+            return Ok(end);
+        }
+    }
     let engine = sg::Engine {
         switch: env.switch,
         consent: &env.consent,
@@ -401,9 +466,7 @@ async fn send(
         run_id,
         base_url,
         cache: os_ai::cache::CacheOptions::default(),
-        schema_overhead_tokens: limits.as_ref().map_or(0, |l| {
-            l.schema_overhead(&model.provider, model.endpoint, &model.model)
-        }),
+        schema_overhead_tokens,
         workers: env.workers(name),
     };
     let job = sg::ElementJob {

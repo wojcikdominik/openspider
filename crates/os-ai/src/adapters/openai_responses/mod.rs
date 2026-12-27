@@ -399,6 +399,29 @@ impl OpenAiResponses {
         repairs: RepairAttempts,
         estimated_input_tokens: u64,
     ) -> StructuredRun<RequestMeta, RequestFailure> {
+        self.run_structured_gated(
+            limiter,
+            request,
+            schema,
+            repairs,
+            estimated_input_tokens,
+            |_| Ok(()),
+        )
+        .await
+    }
+
+    /// Wie [`Self::run_structured`]; `gate` entscheidet vor jedem Reparaturversuch (Reservierung, AI-013). Lehnt es ab, geht
+    /// der Versuch nicht hinaus und der Eintrag endet mit diesem Status.
+    pub async fn run_structured_gated(
+        &self,
+        limiter: &Limiter,
+        request: &Request,
+        schema: &ResponseSchema,
+        repairs: RepairAttempts,
+        estimated_input_tokens: u64,
+        gate: impl Fn(&RepairRequest) -> Result<(), AiStatus>,
+    ) -> StructuredRun<RequestMeta, RequestFailure> {
+        let gate = &gate;
         let mut request = request.clone();
         request.response_schema = Some(schema.schema().clone());
         let request = &request;
@@ -407,6 +430,19 @@ impl OpenAiResponses {
             repairs,
             |text| self.http.redact(&text),
             |repair| async move {
+                if let Some(Err(status)) = repair.as_ref().map(gate) {
+                    return Err(RequestFailure {
+                        error: FinalError {
+                            error: ProviderError::BudgetExceeded,
+                            status,
+                            http_status: None,
+                            error_code: None,
+                            message: String::new(),
+                            provider_request_id: None,
+                        },
+                        meta: RequestMeta::default(),
+                    });
+                }
                 let (result, meta) = self
                     .run_once(limiter, request, repair.as_ref(), estimated_input_tokens)
                     .await;

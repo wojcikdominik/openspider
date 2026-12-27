@@ -397,6 +397,10 @@ fn to_run_args(task: &Task, paths: &AppPaths, exports: &ExportPlan, export_dir: 
         args.use_embeddings = ai.embeddings;
         args.api_budget = ai.api_budget.clone();
         args.ai_budget = ai.ai_budget.clone();
+        args.ai_reuse_cache = ai.reuse_cache.clone();
+        args.ai_sample = ai.sample;
+        args.ai_sample_seed = ai.sample_seed;
+        args.ai_sample_by_segment = ai.sample_by_segment;
     }
     let base = exports
         .dir
@@ -767,6 +771,10 @@ pub async fn run_in(
             again.use_embeddings = false;
             again.api_budget = None;
             again.ai_budget = None;
+            again.ai_reuse_cache = None;
+            again.ai_sample = None;
+            again.ai_sample_seed = None;
+            again.ai_sample_by_segment = false;
             if let Ok(second) = plan::build_for_task(&again, ctx.paths.clone(), &rep, exports.batch)
             {
                 let crawled = outcome.crawled;
