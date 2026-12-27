@@ -5,6 +5,7 @@ import { useFormat, useLanguageStore, useT } from "../../../i18n";
 import { toCmdError, type CmdError } from "../../../ipc/errors";
 import { useSession } from "../../../state/session";
 import { Button, Checkbox, RadioGroup, Select, TextField } from "../../../ui/primitives";
+import { EmptyState } from "../../../ui/primitives/EmptyState";
 import { requestConsent } from "../consent/ConsentDialog";
 import { microToUsd, usdToMicro } from "../decisions/run/model";
 import { questionsApi, type QuestionRow } from "../questions/api";
@@ -190,6 +191,7 @@ export function QuestionTester() {
     <div><Button variant="primary" isDisabled={!ready || busy || exhausted} onPress={() => void start()}>{t("ai-tester-run")}</Button></div>
     {busy && <p role="status">{t("ai-tester-busy")}</p>}
     {error && <p role="alert">{error}</p>}
+    {!outcome && !busy && !error && <EmptyState state={{ code: "NO_DATA_YET" }}><p>{t("ai-tester-none")}</p></EmptyState>}
     {outcome && <div aria-label={t("ai-tester-results")} role="region">
       {byItem(outcome.results).map((group, i) => <article key={i}>
         <h4>{group[0]!.url || t("ai-tester-mode-sample")}</h4>

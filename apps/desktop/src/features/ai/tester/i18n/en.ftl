@@ -23,6 +23,7 @@ ai-tester-budget-spent = Used: { $spent } of { $limit } USD
 ai-tester-budget-reached = The test budget has been reached. Increase it to continue testing.
 ai-tester-run = Test
 ai-tester-busy = Test is running…
+ai-tester-none = Choose a question and an input and start the test.
 ai-tester-results = Test results
 ai-tester-source = Source
 ai-tester-model = Model
