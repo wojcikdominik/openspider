@@ -277,6 +277,11 @@ const CATALOG_M4: &[&str] = &[
     "ai.semanticStatus",
     "ai.semanticSelect",
     "ai.semanticSearch",
+    // M4-L01: interne Linkvorschläge (AI-090 bis AI-093).
+    "ai.linksPlan",
+    "ai.linksList",
+    "ai.linksSet",
+    "ai.linksReview",
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
     "ai.cacheImport",
     "ai.cacheClear",
