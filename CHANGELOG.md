@@ -4,6 +4,26 @@
 
 - Frühe Beta für SEO-Agenturen in Vorbereitung. Plattform-Smoke, Archiv-Kompatibilität und noch offene M2-Parität bleiben vor der Freigabe zu prüfen.
 
+## [1.1.4] - 2026-12-28
+
+OpenSpider 1.1.4 fixes problems with AI runs after a restart, with "Re-crawl", with large tables and with slow drives. It contains no new features.
+
+- AI after a restart: OpenSpider knew the models of Anthropic, OpenRouter and Ollama only after you had clicked "Connect". After every restart, AI questions were therefore skipped with "Skipped (no capable model)". The list of models is now loaded before an AI run if it is missing, but only for providers you have allowed for this task. If loading fails, the pages show the reason.
+- Prices from OpenRouter: if a price becomes known only when the list is loaded and the cost is above your threshold, OpenSpider asks again before it sends anything.
+- "Re-crawl" of pages that no longer respond: the retries set in the configuration were not carried out, and the old data stayed in the table without a message. The retries now run, and the last result is saved, even if there is no response.
+- Large tables: while a large table was being built, deleting, opening, starting and continuing a crawl and quitting the app were blocked. This is no longer the case.
+- Slow drives: if a drive wrote very slowly, OpenSpider kept fetching pages, and a crash could then cost more than the last two seconds. It now waits with new requests until the pages already fetched have been saved.
+
+### Deutsch
+
+OpenSpider 1.1.4 behebt Probleme bei KI-Läufen nach einem Neustart, bei „Neu crawlen“, bei großen Tabellen und auf langsamen Laufwerken. Neue Funktionen enthält die Version nicht.
+
+- KI nach einem Neustart: OpenSpider kannte die Modelle von Anthropic, OpenRouter und Ollama erst, nachdem Sie auf „Verbinden“ geklickt hatten. Nach jedem Neustart wurden KI-Fragen deshalb mit „Skipped (no capable model)“ übersprungen. Fehlt die Modellliste, wird sie jetzt vor dem KI-Lauf geladen, aber nur bei Anbietern, denen Sie für diese Aufgabe zugestimmt haben. Schlägt das Laden fehl, steht der Grund bei den Seiten.
+- Preise von OpenRouter: Wird ein Preis erst mit der Liste bekannt und liegen die Kosten über Ihrer Schwelle, fragt OpenSpider noch einmal nach, bevor etwas gesendet wird.
+- „Neu crawlen“ bei Seiten, die nicht mehr antworten: Die in der Konfiguration eingestellten Wiederholungen liefen nicht, und die alten Daten blieben ohne Hinweis in der Tabelle. Jetzt laufen die Wiederholungen, und das letzte Ergebnis wird gespeichert, auch wenn keine Antwort kommt.
+- Große Tabellen: Während eine große Tabelle aufgebaut wurde, waren Löschen, Öffnen, Starten und Fortsetzen eines Crawls sowie das Beenden der App gesperrt. Das ist nicht mehr so.
+- Langsame Laufwerke: Schrieb ein Laufwerk sehr langsam, rief OpenSpider trotzdem weiter Seiten ab; ein Absturz konnte dann mehr als die letzten zwei Sekunden kosten. Jetzt warten neue Abrufe, bis die schon abgerufenen Seiten gespeichert sind.
+
 ## [1.1.3] - 2026-12-25
 
 OpenSpider 1.1.3 fixes problems with selected pages in the table, in AI runs and in the size of files. It contains no new features.
