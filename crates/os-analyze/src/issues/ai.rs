@@ -1,8 +1,8 @@
 //! Issues aus Antworten der Decision-Fragen (08 AI-041).
 //!
 //! Die Issues mitgelieferter Fragen stehen in `core/issues/prepared/ai.toml` mit `requires = ["ai-question:<id>"]`. Ohne
-//! aktive Frage kennt das Register ihren Filter nicht; der feste Katalog ([`super::catalog`]) nennt sie deshalb nie. Regeln eigener Fragen stehen im Profil (`ai.questions[].issues`) und kommen
-//! über [`Issues`] dazu. Jede Issue-Liste nimmt daher [`Issues::new`] mit der Konfiguration des Crawls.
+//! aktive Frage kennt das Register ihren Filter nicht; der feste Katalog ([`super::catalog`]) nennt sie deshalb nie.
+//! Regeln eigener Fragen stehen im Profil (`ai.questions[].issues`) und kommen über [`Issues`] dazu. Jede Issue-Liste nimmt daher [`Issues::new`] mit der Konfiguration des Crawls.
 use os_model::ai::issue_rules;
 use os_model::{CrawlConfig, Value};
 use serde_json::Value as Json;

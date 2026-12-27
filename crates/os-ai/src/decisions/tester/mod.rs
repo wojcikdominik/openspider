@@ -80,29 +80,40 @@ pub struct TestResult<D> {
     pub derived: D,
 }
 
-/// Ausführungseinstellung zum gewählten Weg: im Ersatzweg das erste nutzbare Modell der Aufgabe ohne Decisions API.
+/// Modelle für den Ersatzweg: die der Aufgabe ohne Decisions API in ihrer Reihenfolge, danach das Decisions-Modell über
+/// OpenAI Responses (AI-034 nennt Responses als Ersatzweg), damit der Vergleich auch mit nur einem OpenAI-Schlüssel geht.
+/// Hat der Nutzer ein Modell gewählt, zählen nur seine Angaben; auf einen anderen Anbieter wechselt nichts (AI-011).
+fn fallback_candidates(env: &RunEnv, question: &QuestionDef) -> Vec<ModelRef> {
+    let task = routing::task_of(question);
+    let default = env.defaults.get(task);
+    let models: Vec<&ModelRef> = match env.task_settings.get(&task) {
+        Some(s) if s.model.is_some() => s.model.iter().chain(&s.fallback).collect(),
+        _ => default.model.iter().chain(&default.fallback).collect(),
+    };
+    let (decisions, others): (Vec<_>, Vec<_>) = models
+        .into_iter()
+        .partition(|m| m.endpoint == Endpoint::Decisions);
+    let over_responses = decisions
+        .into_iter()
+        .map(|m| ModelRef::new(&m.provider, &m.model, Endpoint::Responses));
+    others.into_iter().cloned().chain(over_responses).collect()
+}
+
+/// Ausführungseinstellung zum gewählten Weg: im Ersatzweg das erste nutzbare Modell aus [`fallback_candidates`].
 fn setting(env: &RunEnv, question: &QuestionDef, path: TestPath) -> RoutingSetting {
     if path == TestPath::Decisions {
         return RoutingSetting::DecisionsApi;
     }
-    let task = routing::task_of(question);
-    let chosen = env.task_settings.get(&task);
-    let default = env.defaults.get(task);
-    let candidates: Vec<&ModelRef> = chosen
-        .into_iter()
-        .flat_map(|s| s.model.iter().chain(&s.fallback))
-        .chain(default.model.iter().chain(&default.fallback))
-        .filter(|m| m.endpoint != Endpoint::Decisions)
-        .collect();
+    let candidates = fallback_candidates(env, question);
     let usable = candidates.iter().find(|m| {
         let setting = RoutingSetting::StructuredOutput {
-            model: (**m).clone(),
+            model: (*m).clone(),
         };
         routing::route(question, &setting, &env.routing()).is_ok()
     });
     match usable.or(candidates.first()) {
         Some(model) => RoutingSetting::StructuredOutput {
-            model: (*model).clone(),
+            model: model.clone(),
         },
         // Ohne Kandidaten meldet das Routing „kein geeignetes Modell“.
         None => RoutingSetting::StructuredOutput {
