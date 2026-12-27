@@ -948,4 +948,8 @@ pub const TYPE_NAMES: &[&str] = &[
     "TaskEvnxtConsent",
     "TaskEvnxtState",
     "TaskEvnxtRun",
+    "LinkingPages",
+    "ErrorRecheckArgs",
+    "ErrorRecheckPreview",
+    "ErrorRecheckResult",
 ];
