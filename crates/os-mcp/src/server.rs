@@ -555,7 +555,9 @@ impl ServerHandler for McpServer {
         request: rmcp::model::GetPromptRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::GetPromptResponse, ErrorData> {
-        crate::prompts::get(request).map(Into::into)
+        let tools = self.list();
+        let offered: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+        crate::prompts::get(request, &offered).map(Into::into)
     }
 
     async fn list_prompts(
