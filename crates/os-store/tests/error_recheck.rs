@@ -3,7 +3,9 @@
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
 
 use os_model::{CrawlConfig, CrawlMode, IdSource, RandomIds, Timestamp, UrlId};
-use os_store::queries::error_recheck::{counts, plan, ErrorCounts, ErrorGroups, ErrorPage};
+use os_store::queries::error_recheck::{
+    counts, outcome, plan, ErrorCounts, ErrorGroups, ErrorPage, RecheckOutcome,
+};
 use os_store::{link_index, CrawlFile, CrawlInit, StorageProfile};
 
 const ALL: ErrorGroups = ErrorGroups {
@@ -218,4 +220,43 @@ fn linking_pages_are_limited_per_error_ordered_and_unique_with_and_without_the_i
             ]
         );
     }
+}
+
+// spec: CRAWL-131
+#[test]
+fn a_page_linking_only_to_itself_is_not_linked() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    page(&f, 1, 200);
+    page(&f, 2, 404); // nur Links auf sich selbst
+    page(&f, 3, 404); // auf sich selbst und von Seite 1
+    for (from, to) in [(2, 2), (2, 2), (3, 3), (1, 3)] {
+        link(&f, from, to);
+    }
+    let error = |id, linked, incomplete| ErrorPage {
+        id: UrlId(id),
+        linked,
+        incomplete,
+    };
+    let none = plan(f.conn(), ALL, Some(0)).unwrap();
+    assert_eq!(none.errors, [error(2, false, false), error(3, true, true)]);
+    // Der Link auf sich selbst belegt keinen Platz der Höchstzahl.
+    let one = plan(f.conn(), ALL, Some(1)).unwrap();
+    assert_eq!(ids(&one.linking), [1]);
+    assert_eq!(one.errors, [error(2, false, false), error(3, true, false)]);
+    // Seite 1 verlinkt nicht mehr auf 3: Der Link auf sich selbst hält sie nicht „verlinkt“.
+    f.conn()
+        .execute_batch(
+            "DELETE FROM links WHERE source_id = 1; \
+             UPDATE url_counters SET inlinks_all = inlinks_all - 1 WHERE url_id = 3;",
+        )
+        .unwrap();
+    assert_eq!(
+        outcome(f.conn(), &one.errors).unwrap(),
+        RecheckOutcome {
+            fixed: 0,
+            unlinked: 1,
+            failing: 1
+        }
+    );
 }

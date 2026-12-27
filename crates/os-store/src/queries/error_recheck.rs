@@ -8,7 +8,8 @@
 //! Links liest [`plan`] in **einer** Abfrage über alle gewählten Fehlerseiten: mit dem Index `links_target` über ihre
 //! Kennungen, ohne ihn (K-74: pausierter Crawl, nach „Neu crawlen“) mit einem Lauf über `links`, nie einem je
 //! Fehlerseite. Sortiert und zusammengefasst wird in SQLite; im Speicher stehen nur die Kennungen der gewählten
-//! Seiten, keine Linkzeilen. Ob eine URL verlinkt ist, sagt der Zähler `inlinks_all` (Links interner Seiten).
+//! Seiten, keine Linkzeilen. Ob eine URL verlinkt ist, sagt der Zähler `inlinks_all` (Links interner Seiten) ohne ihre
+//! Links auf sich selbst: Verlinkt eine Fehlerseite nur auf sich selbst, gilt sie als nicht verlinkt.
 
 use os_model::UrlId;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -42,7 +43,7 @@ pub struct ErrorCounts {
 pub struct ErrorPage {
     /// Kennung.
     pub id: UrlId,
-    /// Mindestens eine gespeicherte interne Seite verlinkte vor der Prüfung auf sie.
+    /// Mindestens eine andere gespeicherte interne Seite verlinkte vor der Prüfung auf sie.
     pub linked: bool,
     /// Wegen der Höchstzahl werden nicht alle verlinkenden Seiten abgerufen.
     pub incomplete: bool,
@@ -69,7 +70,7 @@ impl RecheckPlan {
 pub struct RecheckOutcome {
     /// Statuscode jetzt 2xx oder 3xx.
     pub fixed: u64,
-    /// Weiterhin Fehler, aber keine gespeicherte Seite verlinkt mehr auf sie; vorher tat es mindestens eine.
+    /// Weiterhin Fehler, aber keine andere gespeicherte Seite verlinkt mehr auf sie; vorher tat es mindestens eine.
     pub unlinked: u64,
     /// Alle übrigen.
     pub failing: u64,
@@ -114,6 +115,15 @@ macro_rules! selected {
     };
 }
 
+/// Mindestens eine andere gespeicherte interne Seite verlinkt auf `u`. Die Links auf sich selbst liest SQLite über
+/// `links_source`, also nur die ausgehenden Links dieser einen Seite, und nur, wenn es überhaupt eingehende gibt.
+macro_rules! linked {
+    () => {
+        "(COALESCE(c.inlinks_all, 0) > 0 AND c.inlinks_all > (SELECT COUNT(*) FROM links o INDEXED BY links_source \
+          WHERE o.source_id = u.id AND o.target_id = u.id AND o.crawlable = 1 AND u.is_internal = 1))"
+    };
+}
+
 /// Zählt die Fehlerseiten je Gruppe.
 pub fn counts(conn: &Connection) -> Result<ErrorCounts, StoreError> {
     let n = |v: i64| u64::try_from(v).unwrap_or(0);
@@ -151,7 +161,9 @@ pub fn plan(
     let mut plan = RecheckPlan::default();
     {
         let mut stmt = conn.prepare(concat!(
-            "SELECT u.id, COALESCE(c.inlinks_all, 0) > 0 FROM urls u LEFT JOIN url_counters c ON c.url_id = u.id WHERE ",
+            "SELECT u.id, ",
+            linked!(),
+            " FROM urls u LEFT JOIN url_counters c ON c.url_id = u.id WHERE ",
             selected!(),
             " ORDER BY u.id"
         ))?;
@@ -176,7 +188,7 @@ pub fn plan(
     };
     let mut stmt = conn.prepare(&format!(
         "SELECT l.source_id, l.target_id FROM links l {access} CROSS JOIN urls s ON s.id = l.source_id \
-          WHERE l.target_id IN (SELECT u.id FROM urls u WHERE {}) AND l.crawlable = 1 AND s.is_internal = 1 \
+          WHERE l.target_id IN (SELECT u.id FROM urls u WHERE {}) AND l.source_id <> l.target_id AND l.crawlable = 1 AND s.is_internal = 1 \
           GROUP BY l.source_id, l.target_id ORDER BY l.source_id, l.target_id",
         selected!()
     ))?;
@@ -242,10 +254,11 @@ impl Picker<'_> {
 
 /// Ordnet die geprüften Fehlerseiten nach dem jetzigen Stand der Datei ein.
 pub fn outcome(conn: &Connection, checked: &[ErrorPage]) -> Result<RecheckOutcome, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT u.status_code BETWEEN 200 AND 399, COALESCE(c.inlinks_all, 0) > 0 \
-           FROM urls u LEFT JOIN url_counters c ON c.url_id = u.id WHERE u.id = ?1",
-    )?;
+    let mut stmt = conn.prepare(concat!(
+        "SELECT u.status_code BETWEEN 200 AND 399, ",
+        linked!(),
+        " FROM urls u LEFT JOIN url_counters c ON c.url_id = u.id WHERE u.id = ?1"
+    ))?;
     let mut out = RecheckOutcome::default();
     for page in checked {
         let (fixed, linked) = stmt

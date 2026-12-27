@@ -366,3 +366,26 @@ async fn without_errors_or_with_another_crawl_nothing_is_fetched() {
     }
     assert_eq!(w.fetched(), Vec::<String>::new());
 }
+
+// spec: CRAWL-131
+#[tokio::test]
+async fn an_error_page_linking_only_to_itself_is_no_longer_linked_once_the_other_link_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    html(dir.path(), "index.html", &["/selbst"]);
+    let w = crawled(
+        dir,
+        "[[route]]\npath = \"/selbst\"\nstatus = 404\n\
+         body = \"<html><body><a href='/selbst'>Ich</a></body></html>\"\n",
+    )
+    .await;
+    assert_eq!(
+        w.number("SELECT COUNT(*) FROM links WHERE source_id = target_id")
+            .await,
+        1,
+        "der Link der Fehlerseite auf sich selbst ist gespeichert"
+    );
+    html(w.pages.path(), "index.html", &[]);
+    assert_eq!(w.recheck(ALL, "ten").await, result(1, 0, 1, 0));
+    // Beim nächsten Mal verlinkte sie schon vorher niemand mehr: weiterhin Fehler, nichts unvollständig.
+    assert_eq!(w.recheck(ALL, "none").await, result(1, 0, 0, 1));
+}
