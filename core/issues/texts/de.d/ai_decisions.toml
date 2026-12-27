@@ -1,1 +1,30 @@
-# STUB(M4-D04): empty per-tab text registry (de).
+# Texte der Issues aus Antworten der Decision-Fragen (08 AI-041; M4-D04).
+[issues.ai-decisions-soft-404-placeholder-ai]
+what = "Nach Einschätzung des KI-Modells ist die Seite eine Fehler- oder Platzhalterseite, obwohl sie den Status 200 liefert."
+why = "Suchmaschinen können solche Seiten als Soft 404 behandeln und nicht indexieren; Besucher finden keinen Inhalt."
+fix = "Prüfe die Seite. Liefere für fehlende Inhalte den Status 404 oder 410, leite auf eine passende Seite weiter oder ergänze den Inhalt."
+
+[issues.ai-decisions-title-not-matching-content-ai]
+what = "Nach Einschätzung des KI-Modells passt der Seitentitel nicht zum Hauptinhalt der Seite."
+why = "Ein unpassender Titel weckt im Suchergebnis falsche Erwartungen, und Suchmaschinen ersetzen ihn eher durch einen eigenen."
+fix = "Vergleiche Titel und Inhalt und formuliere den Titel so, dass er das Thema der Seite benennt."
+
+[issues.ai-decisions-meta-description-not-matching-content-ai]
+what = "Nach Einschätzung des KI-Modells passt die Meta Description nicht zum Hauptinhalt der Seite."
+why = "Eine unpassende Beschreibung verspricht im Suchergebnis etwas anderes, als die Seite bietet."
+fix = "Vergleiche Beschreibung und Inhalt und fasse in der Beschreibung zusammen, was die Seite tatsächlich bietet."
+
+[issues.ai-decisions-language-mismatch-ai]
+what = "Nach Einschätzung des KI-Modells ist der Hauptinhalt nicht in der Sprache geschrieben, die das lang-Attribut oder die hreflang-Angabe der Seite nennt."
+why = "Widersprüchliche Sprachangaben können dazu führen, dass die falsche Sprachversion ausgespielt oder der Text falsch vorgelesen wird."
+fix = "Gleiche lang-Attribut und hreflang-Angaben mit der tatsächlichen Sprache des Inhalts ab oder übersetze den Inhalt."
+
+[issues.ai-decisions-low-content-quality-ai]
+what = "Das KI-Modell bewertet den Hauptinhalt der Seite unter dem eingestellten Schwellwert für hilfreiche Inhalte."
+why = "Inhalte, die die Frage der Besucher kaum beantworten, schneiden in der Suche schlechter ab und werden seltener zitiert."
+fix = "Beantworte die Kernfrage der Seite vollständig und ergänze konkrete Angaben, Belege oder eigene Informationen."
+
+[issues.ai-decisions-ymyl-with-low-content-quality-ai]
+what = "Das KI-Modell ordnet die Seite einem sensiblen Thema wie Gesundheit, Finanzen, Recht oder Sicherheit zu und bewertet ihren Inhalt unter dem Schwellwert."
+why = "Bei diesen Themen kann schwacher Inhalt Besuchern schaden, und Suchmaschinen legen strengere Maßstäbe an."
+fix = "Überarbeite diese Seiten zuerst: Lass die Angaben fachlich prüfen, nenne Quellen und Verantwortliche und ergänze fehlende Informationen."

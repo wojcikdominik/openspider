@@ -12,6 +12,7 @@
 //! Schreibweisen mit `_` statt `.` und ein führendes `:` (benannter SQL-Parameter) gelten gleich. Fehlt der
 //! Parameter, gilt der Standardwert aus `CrawlConfig::default()`.
 
+mod ai;
 mod catalog;
 mod render;
 
@@ -21,6 +22,8 @@ use os_model::{IssuePriority, IssueType, Value};
 
 use crate::views::FilterCount;
 
+pub(crate) use ai::required_questions;
+pub use ai::{Issues, DETECTION, DETECTION_AI};
 pub use catalog::{
     m1_source, override_share, parse_catalog, prepared_entries, texts_m1_source, validate,
     CatalogError, CatalogProblem, SplitFiles, ALLOWED_PLACEHOLDERS, OVERRIDE_REASON_PREFIXES,
@@ -69,6 +72,8 @@ pub struct CatalogEntry {
     pub priority_rule: String,
     /// Begründung, wenn der Benchmark von der Herleitung abweicht.
     pub override_reason: Option<String>,
+    /// Voraussetzungen (`ai-question:<id>`, 08 AI-041); mit `|` getrennte Fragen sind Alternativen.
+    pub requires: Vec<String>,
     /// Filter braucht die Crawl-Analyse.
     pub needs_crawl_analysis: bool,
     /// Schlüssel der Texte.
@@ -78,6 +83,13 @@ pub struct CatalogEntry {
     pub text_params: Vec<(String, String)>,
     /// Ab Werk eingeschaltet (UI-151); sonst erscheint der Befund erst, wenn der Nutzer ihn einschaltet.
     pub default_enabled: bool,
+}
+
+impl CatalogEntry {
+    /// Kennzeichen `Detection` (08 AI-041): `AI` für Issues aus KI-Antworten.
+    pub fn detection(&self) -> Option<&'static str> {
+        required_questions(self).next().map(|_| DETECTION_AI)
+    }
 }
 
 /// Beschreibung und Behebung eines Issues.
@@ -170,8 +182,16 @@ fn priority_order(p: IssuePriority) -> u8 {
 }
 
 /// Issue-Zeilen aus den Filterzählern (nur Zähler > 0 im Zustand „bereit“), sortiert nach Typ
-/// (Issue → Warning → Opportunity), Priorität (High → Medium → Low), `count` absteigend, Name (UI-062).
+/// (Issue → Warning → Opportunity), Priorität (High → Medium → Low), `count` absteigend, Name (UI-062). Nur der
+/// mitgelieferte Katalog; Ausgabewege mit Konfiguration nehmen [`Issues::from_counts`].
 pub fn issues_from_counts(counts: &[FilterCount]) -> Vec<IssueRow> {
+    rows_from_counts(counts, &|tab, filter| entry_for(tab, filter))
+}
+
+fn rows_from_counts<'a>(
+    counts: &[FilterCount],
+    entry_for: &dyn Fn(&str, &str) -> Option<&'a CatalogEntry>,
+) -> Vec<IssueRow> {
     let mut rows: Vec<IssueRow> = counts
         .iter()
         .filter(|c| c.state.yields_rows())

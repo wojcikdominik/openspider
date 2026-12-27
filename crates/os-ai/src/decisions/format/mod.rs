@@ -608,6 +608,7 @@ pub const IMAGE_FIELDS: [InputField; 4] = [
 pub fn validate(def: &QuestionDef) -> Result<(), Vec<FieldError>> {
     let mut errors = core_errors(def);
     errors.extend(template_errors(def));
+    errors.extend(super::issues::rule_errors(def));
     if errors.is_empty() {
         Ok(())
     } else {

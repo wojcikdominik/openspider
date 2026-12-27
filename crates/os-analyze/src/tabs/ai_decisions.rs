@@ -196,7 +196,7 @@ fn plain(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
 }
 
-fn id_ok(id: &str) -> bool {
+pub(crate) fn id_ok(id: &str) -> bool {
     let mut chars = id.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -267,11 +267,14 @@ fn parse_subject(
     })
 }
 
-fn bundled() -> Vec<Value> {
-    LIBRARY
-        .iter()
-        .filter_map(|text| serde_json::from_str(text).ok())
-        .collect()
+fn bundled() -> &'static [Value] {
+    static BUNDLED: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    BUNDLED.get_or_init(|| {
+        LIBRARY
+            .iter()
+            .filter_map(|text| serde_json::from_str(text).ok())
+            .collect()
+    })
 }
 
 /// Kennungen der mitgelieferten Systemfragen (für den Gleichheitstest gegen `os_ai::decisions::library::bundled`).
@@ -314,6 +317,74 @@ fn active_subject(cfg: &CrawlConfig, subject: &str) -> Vec<Question> {
         }
     }
     out
+}
+
+/// Alle bekannten Fragen für Segmentregeln: aktive zuerst, dahinter die übrigen Systemfragen und eigenen Fragen. Eine
+/// Regel auf die Spalte einer abgewählten Frage bleibt damit gültig (08 AI-040).
+fn known(cfg: &CrawlConfig, file: Option<&os_store::CrawlFile>) -> Vec<Question> {
+    let mut out = active(cfg);
+    out.extend(active_images(cfg));
+    for def in bundled().iter().chain(&cfg.ai.questions) {
+        for subject in ["page", "image"] {
+            let id = def.get("id").and_then(Value::as_str).unwrap_or_default();
+            if let Some(q) = parse_subject(def, cfg.ai.thresholds.get(id), subject) {
+                if out.iter().all(|o| o.id != q.id && o.name != q.name) {
+                    out.push(q);
+                }
+            }
+        }
+    }
+    match file {
+        Some(file) => with_versions(out, file),
+        None => out,
+    }
+}
+
+/// Spalten aller bekannten Fragen ([`known`]).
+pub(crate) fn known_columns(
+    cfg: &CrawlConfig,
+    file: Option<&os_store::CrawlFile>,
+) -> Vec<ColumnDef> {
+    known(cfg, file)
+        .iter()
+        .flat_map(|q| question_columns(q, false))
+        .collect()
+}
+
+/// Ergebnisspalten der Frage `id`, auch wenn sie nicht aktiv ist (Fragentester, 08 AI-042).
+pub fn columns_of(cfg: &CrawlConfig, id: &str) -> Vec<ColumnDef> {
+    known(cfg, None)
+        .iter()
+        .find(|q| q.id == id)
+        .map(|q| question_columns(q, false))
+        .unwrap_or_default()
+}
+
+/// Kennung der Frage, zu der die KI-Spalte `column` gehört.
+pub(crate) fn question_of_column(cfg: &CrawlConfig, column: &str) -> Option<String> {
+    known(cfg, None)
+        .into_iter()
+        .find(|q| {
+            question_columns(q, false)
+                .iter()
+                .any(|c| c.key.eq_ignore_ascii_case(column))
+        })
+        .map(|q| q.id)
+}
+
+/// SQL über `u`: Stand der Frage für die URL – 0 beantwortet (auch `Refusal`, Fehler, übersprungen), 1 ohne Eintrag,
+/// 2 offen (`Pending …`). Grundlage für „ausstehend“ in Segmentregeln (08 AI-040).
+pub(crate) fn answer_state_sql(
+    cfg: &CrawlConfig,
+    file: &os_store::CrawlFile,
+    id: &str,
+) -> Option<String> {
+    known(cfg, Some(file)).iter().find(|q| q.id == id).map(|q| {
+        format!(
+            "COALESCE({}, 1)",
+            q.pick("CASE WHEN a.status LIKE 'Pending%' THEN 2 ELSE 0 END")
+        )
+    })
 }
 
 fn semver_key(v: &str) -> Vec<u64> {
@@ -634,6 +705,89 @@ pub fn question_filters(q: &Question) -> Vec<FilterDef> {
     out
 }
 
+/// Issue-Filter mitgelieferter Fragen im Tab „AI Decisions“ (AI-041), in der Reihenfolge der Spec.
+pub const ISSUE_FILTERS: [&str; 6] = [
+    "Soft 404 / Placeholder (AI)",
+    "Title Not Matching Content (AI)",
+    "Meta Description Not Matching Content (AI)",
+    "Language Mismatch (AI)",
+    "Low Content Quality (AI)",
+    "YMYL With Low Content Quality (AI)",
+];
+
+/// Registriert die Issue-Filter (Katalog und Register nennen sie auch ohne aktive Frage). Angeboten werden sie nur mit
+/// Bedingung: [`ColumnSource::keeps_filter`] nimmt sie sonst heraus.
+pub(super) fn add_issue_filters(tab: &mut TabDef) {
+    const NEVER: &str = "0 AND EXISTS (SELECT 1 FROM ai_answers a WHERE a.url_id = u.id)";
+    let ids: &[&str] = match tab.id {
+        ID => &ISSUE_FILTERS,
+        "Images" => &[ALT_TEXT_FILTER],
+        _ => return,
+    };
+    tab.filters.extend(ids.iter().map(|id| filter(id, NEVER)));
+}
+
+/// Bedingung eines Issue-Filters über die aktiven Systemfragen; `None`, wenn eine nötige Frage nicht aktiv ist.
+fn issue_predicate(id: &str, questions: &[Question]) -> Option<String> {
+    let find = |id: &str| questions.iter().find(|q| q.id == id);
+    let answer = |id: &str, value: bool| {
+        find(id).map(|q| {
+            q.holds(&format!(
+                "{OK} AND json_extract(a.answer_json, '$.probability') {} {}",
+                if value { ">=" } else { "<" },
+                q.thresholds.true_at
+            ))
+        })
+    };
+    let low_quality = || {
+        let q = find("content-quality")?;
+        let below = q.thresholds.below?;
+        Some(q.holds(&format!(
+            "{OK} AND json_extract(a.answer_json, '$.score') < {below}"
+        )))
+    };
+    match id {
+        "Soft 404 / Placeholder (AI)" => answer(SOFT_404, true),
+        "Title Not Matching Content (AI)" => answer("title-matches-content", false),
+        "Meta Description Not Matching Content (AI)" => {
+            answer("meta-description-matches-content", false)
+        }
+        "Language Mismatch (AI)" => {
+            let parts: Vec<String> = ["language-matches-html-lang", "language-matches-hreflang"]
+                .iter()
+                .filter_map(|id| answer(id, false))
+                .map(|sql| format!("({sql})"))
+                .collect();
+            (!parts.is_empty()).then(|| parts.join(" OR "))
+        }
+        "Low Content Quality (AI)" => low_quality(),
+        "YMYL With Low Content Quality (AI)" => Some(format!(
+            "({}) AND ({})",
+            answer("ymyl", true)?,
+            low_quality()?
+        )),
+        _ => None,
+    }
+}
+
+/// Issue-Filter der aktiven Systemfragen. Eine eigene Frage mit der `id` einer Systemfrage, die es (noch) nicht gibt, zählt
+/// nicht.
+fn issue_filters(questions: &[Question]) -> Vec<FilterDef> {
+    let system: Vec<Question> = questions
+        .iter()
+        .filter(|q| {
+            bundled()
+                .iter()
+                .any(|v| v.get("id").and_then(Value::as_str) == Some(q.id.as_str()))
+        })
+        .cloned()
+        .collect();
+    ISSUE_FILTERS
+        .iter()
+        .filter_map(|id| Some(filter(id, &issue_predicate(id, &system)?)))
+        .collect()
+}
+
 /// Bedingung „mindestens eine aktive Frage erfüllt `cond`“; ohne bekannte Fragen (Tab ohne Konfiguration) über alle
 /// gespeicherten Einträge der URL.
 fn any(questions: &[Question], cond: &str) -> String {
@@ -700,14 +854,20 @@ impl ColumnSource for Source {
     fn filters(&self, cfg: &CrawlConfig) -> Vec<FilterDef> {
         let questions = active(cfg);
         let mut out = shared_filters(&questions);
+        out.extend(issue_filters(&questions));
         out.extend(questions.iter().flat_map(question_filters));
         out
     }
     fn file_filters(&self, cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<FilterDef> {
         let questions = active_for_file(cfg, file);
         let mut out = shared_filters(&questions);
+        out.extend(issue_filters(&questions));
         out.extend(questions.iter().flat_map(question_filters));
         out
+    }
+    /// Issue-Filter nur bei aktiver Frage (AI-041).
+    fn keeps_filter(&self, cfg: &CrawlConfig, id: &str) -> bool {
+        !ISSUE_FILTERS.contains(&id) || issue_filters(&active(cfg)).iter().any(|f| f.id == id)
     }
 }
 
@@ -805,6 +965,10 @@ impl ColumnSource for ImageSource {
             filters.push(super::ai_suggestions::image_filter());
         }
         filters
+    }
+    /// Issue-Filter nur bei aktiver Frage (AI-041).
+    fn keeps_filter(&self, cfg: &CrawlConfig, id: &str) -> bool {
+        id != ALT_TEXT_FILTER || active_images(cfg).iter().any(|q| q.id == ALT_TEXT_MATCHES)
     }
 }
 

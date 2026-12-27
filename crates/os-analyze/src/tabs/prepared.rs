@@ -24,7 +24,6 @@ pub const FILTERS: &[(&str, &str, &[&str], &str)] = &[
     ("Social", "Social Image Below Recommended Size", &["extraction.social_images"], "M4-R0a"),
     ("Social", "Social Image Over {social.image_max_bytes} MB", &["extraction.social_images"], "M4-R0a"),
     ("Images", "Missing Title Attribute", &[], "M4-R0a"),
-    ("Images", "Alt Text Not Describing Image (AI)", &[], "M4-BILD"),
     ("Images", "AI Alt Text Suggestions", &[], "M4-V02"),
     ("Organic Keywords", "All", &["dataforseo.labs.enabled"], "M5-L01"),
     ("Organic Keywords", "With Rankings", &["dataforseo.labs.enabled"], "M5-L01"),

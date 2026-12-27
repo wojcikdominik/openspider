@@ -32,6 +32,32 @@ kind = "live"
 id = "Self-reported Probabilities"
 kind = "live"
 
+# M4-D04 (AI-041): Issue-Filter mitgelieferter Fragen; angeboten nur bei aktiver Frage.
+[[tab.filters]]
+id = "Soft 404 / Placeholder (AI)"
+kind = "live"
+issue = true
+[[tab.filters]]
+id = "Title Not Matching Content (AI)"
+kind = "live"
+issue = true
+[[tab.filters]]
+id = "Meta Description Not Matching Content (AI)"
+kind = "live"
+issue = true
+[[tab.filters]]
+id = "Language Mismatch (AI)"
+kind = "live"
+issue = true
+[[tab.filters]]
+id = "Low Content Quality (AI)"
+kind = "live"
+issue = true
+[[tab.filters]]
+id = "YMYL With Low Content Quality (AI)"
+kind = "live"
+issue = true
+
 [[tab]]
 id = "AI Suggestions"
 module = "ai_suggestions"
@@ -117,6 +143,16 @@ kind = "live"
 [[tab.filters]]
 id = "Structured Data Only Via JavaScript"
 kind = "live"
+
+# M4-D04 (AI-041): Issue-Filter der Bildfrage AI-056 im Tab „Images“ aus M1; angeboten nur bei aktiver Frage.
+[[tab]]
+id = "Images"
+module = "images"
+package = "M4-D04"
+[[tab.filters]]
+id = "Alt Text Not Describing Image (AI)"
+kind = "live"
+issue = true
 
 # Vorbereitete Einträge (M4-R0a, docs/plan/M4.md 4.7.1): Kennungen, die registriert, aber auf keinem Ausgabeweg angeboten
 # werden (05 UI-004, K4-106). Eigener Abschnitt `prepared`, weil `tab` die angebotenen bzw. gebauten Register beschreibt.
@@ -215,12 +251,6 @@ id = "Images"
 [[prepared.filters]]
 id = "Missing Title Attribute"
 package = "M4-R0a"
-kind = "live"
-issue = true
-
-[[prepared.filters]]
-id = "Alt Text Not Describing Image (AI)"
-package = "M4-BILD"
 kind = "live"
 issue = true
 

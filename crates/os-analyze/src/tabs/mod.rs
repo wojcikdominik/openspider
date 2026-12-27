@@ -124,6 +124,7 @@ pub fn all_with_prepared() -> Vec<TabDef> {
     ];
     for tab in &mut tabs {
         add_stub_filters(tab);
+        ai_decisions::add_issue_filters(tab);
         prepared::add_filters(tab);
         if tab.id == "Response Codes" {
             response_codes::configure_filters(tab);

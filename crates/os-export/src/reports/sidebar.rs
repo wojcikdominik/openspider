@@ -452,7 +452,7 @@ fn api(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportEr
 }
 fn segments(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportError> {
     let counts = views::filter_counts_in(job.tabs, job.file, job.cfg)?;
-    let issues = issues::issues_from_counts(&counts);
+    let issues = issues::Issues::new(job.cfg).from_counts(&counts);
     for (id, segment) in job.cfg.segments.list.iter().enumerate() {
         let scope = format!(
             "u.in_tables=1 AND u.id IN (SELECT url_id FROM url_segments WHERE segment_id={id})"

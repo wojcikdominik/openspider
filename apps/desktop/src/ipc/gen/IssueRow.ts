@@ -42,4 +42,8 @@ segmentShares: Array<SegmentShare>,
 /**
  * Im Vergleichsmodus: Differenz zum Vergleichscrawl.
  */
-delta?: number | null, };
+delta?: number | null, 
+/**
+ * `AI` für Issues aus KI-Antworten (08 AI-041), sonst nicht gesetzt.
+ */
+detection?: string | null, };

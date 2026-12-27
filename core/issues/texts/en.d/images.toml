@@ -14,3 +14,8 @@ fix = "Set width and height on each img element using the correct aspect ratio. 
 what = "At least one visible image instance loads more pixels than its display size requires."
 why = "An appropriately sized image can reduce transferred bytes. Savings are estimated from the ratio of display area to image area."
 fix = "Deliver appropriately sized images and use srcset and sizes for different display sizes."
+
+[issues.images-alt-text-not-describing-image-ai]
+what = "According to the AI model, the alternative text does not describe the image."
+why = "People who cannot see the image get no information or the wrong one."
+fix = "Check the image and briefly describe its content or function in the alternative text."

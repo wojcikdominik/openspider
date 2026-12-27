@@ -409,7 +409,20 @@ pub fn live_snapshot(file: &CrawlFile, since: u64) -> Result<Option<LiveSnapshot
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let fingerprint = serde_json::to_string(&(analysis, api, cfg.segments)).expect("fingerprint");
+    // AI-040: Schwellwerte und Definitionen bestimmen die Werte der KI-Spalten und -Issues. Ohne aktive Fragen bleibt der
+    // Fingerabdruck wie bisher.
+    let fingerprint = if cfg.ai.active_questions.is_empty() {
+        serde_json::to_string(&(analysis, api, cfg.segments))
+    } else {
+        let ai = (
+            cfg.ai.enabled,
+            &cfg.ai.active_questions,
+            &cfg.ai.thresholds,
+            &cfg.ai.questions,
+        );
+        serde_json::to_string(&(analysis, api, &cfg.segments, ai))
+    }
+    .expect("fingerprint");
     let sequence = file
         .get_meta("change_seq")?
         .and_then(|s| s.parse::<u64>().ok())

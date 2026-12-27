@@ -32,8 +32,8 @@ pub const PRIORITY_RULES: &[(&str, IssuePriority)] = &[
     ("P-L2", IssuePriority::Low),
 ];
 
-/// Erlaubte Anfänge einer `override_reason` (UI-063: u. a. `benchmark-parity`).
-pub const OVERRIDE_REASON_PREFIXES: &[&str] = &["benchmark-parity"];
+/// Erlaubte Anfänge einer `override_reason` (UI-063: u. a. `benchmark-parity`; 08 AI-041: `ymyl-impact`).
+pub const OVERRIDE_REASON_PREFIXES: &[&str] = &["benchmark-parity", "ymyl-impact"];
 
 /// Erlaubte Platzhalter in `text_params` und in den Texten.
 pub const ALLOWED_PLACEHOLDERS: &[&str] = &["max", "min", "unit", "threshold"];
@@ -79,6 +79,8 @@ struct RawEntry {
     #[serde(default)]
     override_reason: Option<String>,
     #[serde(default)]
+    requires: Vec<String>,
+    #[serde(default)]
     needs_crawl_analysis: bool,
     doc_key: String,
     #[serde(default)]
@@ -106,6 +108,7 @@ pub fn parse_catalog(src: &str) -> Result<Vec<CatalogEntry>, CatalogError> {
             type_rule: r.type_rule,
             priority_rule: r.priority_rule,
             override_reason: r.override_reason,
+            requires: r.requires,
             needs_crawl_analysis: r.needs_crawl_analysis,
             doc_key: r.doc_key,
             text_params: r.text_params.into_iter().collect(),
@@ -198,6 +201,12 @@ pub fn validate(entries: &[CatalogEntry]) -> Vec<CatalogProblem> {
                 "override_reason ohne Abweichung von den Regeln".into(),
             ),
             (None, false) => {}
+        }
+
+        for r in &e.requires {
+            if !super::ai::valid_requirement(r) {
+                add(&e.id, format!("unzulässige Voraussetzung {r:?}"));
+            }
         }
 
         for (placeholder, path) in &e.text_params {
@@ -485,12 +494,6 @@ pub const PREPARED_FILES: &[SplitFiles] = &[
         catalog: include_str!("../../../../core/issues/prepared/images.toml"),
         de: include_str!("../../../../core/issues/prepared/images.de.toml"),
         en: include_str!("../../../../core/issues/prepared/images.en.toml"),
-    },
-    SplitFiles {
-        module: "ai",
-        catalog: include_str!("../../../../core/issues/prepared/ai.toml"),
-        de: include_str!("../../../../core/issues/prepared/ai.de.toml"),
-        en: include_str!("../../../../core/issues/prepared/ai.en.toml"),
     },
     SplitFiles {
         module: "dataforseo",
