@@ -389,6 +389,17 @@ async fn error_messages_do_not_carry_crawl_content_to_the_provider() {
         let v = b.ask(id, json!({ "confirm": false })).await.unwrap();
         assert!(!attempts(&v)[0]["error"].is_null(), "{id} scheitert: {v}");
     }
+    // Je Spalte melden, welcher Wert in welcher Meldung stand.
+    let mut leaks = Vec::new();
+    for body in b.ai.bodies() {
+        let input = body["input"].to_string();
+        for needle in CONTENT {
+            if input.contains(needle) {
+                leaks.push(format!("{needle}: {input}"));
+            }
+        }
+    }
+    assert!(leaks.is_empty(), "{}", leaks.join("\n"));
     assert!(
         b.ai.posts() > 3,
         "mindestens eine Korrekturrunde lief ({} Requests)",
