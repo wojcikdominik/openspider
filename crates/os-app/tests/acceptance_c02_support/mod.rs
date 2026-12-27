@@ -9,8 +9,9 @@ use os_app::{App, CallCtx};
 use os_mcp::server::{UNTRUSTED_BEGIN, UNTRUSTED_END};
 use serde_json::{json, Value};
 
-pub const BUILT: [&str; 3] = [
+pub const BUILT: [&str; 4] = [
     "run_decisions",
+    "suggest_metadata",
     "redirect_mapping",
     "internal_link_suggestions",
 ];
