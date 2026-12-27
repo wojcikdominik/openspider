@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use os_ai::cost::estimate::Executable;
-use os_ai::cost::{confirmation_required, EstimateTotals, RequestTaskEstimate, TaskEstimate};
+use os_ai::cost::{EstimateTotals, RequestTaskEstimate, TaskEstimate};
 use os_ai::policy::{
     ConsentBook, ConsentGate, ConsentRequest, DataFlowOverview, ProviderPolicies, TaskDataFlow,
 };
@@ -178,7 +178,8 @@ impl<'a> Call<'a> {
         // Erst jetzt bekannte Listen können Modell und Preis ändern; beides war nicht Teil der Bestätigung.
         if prepared.new_prices || task.flows(&prepared.env, &settings)? != planned.flows {
             let renewed = self.plan(task, &prepared.env, &lists, &needs, &settings)?;
-            if prepared.new_prices && renewed.required {
+            // Wer den Lauf bestätigt hat, kannte den Preis nicht: immer erst der neue Voranschlag (AGENT-003).
+            if prepared.new_prices {
                 let mut summary = renewed.estimate;
                 summary.insert("price_changed".into(), json!(true));
                 return Ok(estimate_output(summary));
@@ -216,12 +217,8 @@ impl<'a> Call<'a> {
             }
             return Err(consent_error(&missing));
         }
-        let (estimate, required) = estimate_summary(&estimate, &self.path, &self.cfg, env)?;
-        Ok(Plan {
-            estimate,
-            required,
-            flows,
-        })
+        let estimate = estimate_summary(&estimate, &self.path, &self.cfg)?;
+        Ok(Plan { estimate, flows })
     }
 
     fn answer(
@@ -262,8 +259,6 @@ fn missing_consent(flows: &[TaskDataFlow], env: &RunEnv, redaction: bool) -> Vec
 
 struct Plan {
     estimate: Map<String, Value>,
-    /// Kosten ab der Schwelle, über 50 % des Restbudgets oder unbekannt (AI-012).
-    required: bool,
     flows: Vec<TaskDataFlow>,
 }
 
@@ -353,8 +348,7 @@ fn estimate_summary(
     estimate: &Estimate,
     path: &Path,
     cfg: &CrawlConfig,
-    env: &RunEnv,
-) -> Result<(Map<String, Value>, bool), ToolError> {
+) -> Result<Map<String, Value>, ToolError> {
     let tasks: Vec<TaskEstimate> = estimate.rows.iter().map(|r| r.estimate.clone()).collect();
     let totals = EstimateTotals::of_tasks(&tasks);
     let unpriced = tasks.iter().any(TaskEstimate::runs_unpriced);
@@ -363,9 +357,6 @@ fn estimate_summary(
         .map_err(internal)?
         .snapshot()
         .map_err(internal)?;
-    let required = unpriced
-        || totals.expected.0 > 0
-            && confirmation_required(totals.expected, env.threshold, budget.remaining);
     let rows: Vec<Value> = estimate
         .rows
         .iter()
@@ -408,7 +399,7 @@ fn estimate_summary(
     let mut summary = Map::new();
     summary.insert("estimate".into(), body);
     summary.insert("confirmation_required".into(), json!(true));
-    Ok((summary, required))
+    Ok(summary)
 }
 
 fn estimate_output(summary: Map<String, Value>) -> ToolOutput {
