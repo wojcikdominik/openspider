@@ -124,3 +124,10 @@ ai-sugg-options-rule-fixed = Die Prüfung der Pixelbreite lässt sich nicht absc
 ai-external-images-title = Bilder für KI-Läufe
 ai-external-images-label = Externe Bilder einbeziehen
 ai-external-images-hint = Bildfragen laden nur Bilder der eigenen Website kurz neu. Ist die Option an, werden auch Bilder fremder Hosts geladen und an den KI-Anbieter gesendet, sofern der Crawl sie mit Status 200 geprüft hat.
+
+## Lokale Vorprüfung der Seitensprache (AI-057)
+ai-language-check-title = Lokale Vorprüfung
+ai-language-check-label = Seitensprache zuerst lokal prüfen
+ai-language-check-hint = Gilt für die mitgelieferten Fragen zur Seitensprache. Erkennt OpenSpider die angegebene Sprache auf diesem Rechner sicher genug, geht für diese Seite keine Anfrage an den KI-Anbieter.
+ai-language-check-min = Mindestkonfidenz (0 bis 1)
+ai-language-check-invalid = Gib eine Zahl von 0 bis 1 ein.
