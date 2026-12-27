@@ -142,21 +142,21 @@ fn switch_off_general_help_names_no_ai_option() {
 
 // spec: UI-004 [M4]
 // acceptance: independent
-// 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: mit Schalter an nennt die Gesamthilfe die KI-Optionen aus
-// OUT-201/AI-022): In 1.1 sind die KI-Optionen ohne Funktion und auch mit Schalter an nicht in der Gesamthilfe.
+// 08 AI-022, Nachtrag 02.12.2026: Ab 1.2 nennt die Gesamthilfe mit Schalter an die KI-Optionen aus OUT-201/AI-022 (in 1.1
+// waren sie auch dann ausgeblendet, K4-106).
 #[test]
 fn switch_on_general_help_names_the_ai_options() {
     let env = env_with(true);
     let run = env.run(&["--help"]);
     assert_eq!(run.code, 0, "{}", run.dump());
-    let shown: Vec<&str> = AI_FLAGS
+    let missing: Vec<&str> = AI_FLAGS
         .iter()
         .copied()
-        .filter(|f| mentions_flag(&run.stdout, f))
+        .filter(|f| !mentions_flag(&run.stdout, f))
         .collect();
     assert!(
-        shown.is_empty(),
-        "KI-Optionen in --help bei Schalter an (in 1.1 ausgeblendet): {shown:?}"
+        missing.is_empty(),
+        "KI-Optionen fehlen in --help bei Schalter an: {missing:?}"
     );
 }
 
