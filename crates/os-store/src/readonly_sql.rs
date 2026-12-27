@@ -168,8 +168,10 @@ struct Setup {
 }
 
 /// Evaluates the issues for `q_issues` (AI-100) on a read-only file; `true` = with those of the AI tabs. The rules live in
-/// `os-analyze`, which builds on this crate, so the program of the worker hands them in.
-pub type IssueSource = fn(&crate::CrawlFile, bool) -> Result<Vec<IssueHits>, String>;
+/// `os-analyze`, which builds on this crate, so the program of the worker hands them in. The evaluation may read on several
+/// connections; the token ends all of them at the time limit.
+pub type IssueSource =
+    fn(&crate::CrawlFile, bool, &os_model::CancelToken) -> Result<Vec<IssueHits>, String>;
 
 /// Fills `q_issues`. The evaluation stops at `deadline` like the query itself.
 fn load_issues(
@@ -192,7 +194,20 @@ fn load_issues(
         let data = std::ptr::from_ref(&deadline).cast_mut().cast();
         ffi::sqlite3_progress_handler(file.conn().handle(), 1000, Some(stop), data);
     }
-    let issues = source(&file, setup.ai_views);
+    let cancel = os_model::CancelToken::new();
+    let issues = std::thread::scope(|scope| {
+        let (done, ended) = std::sync::mpsc::channel::<()>();
+        let token = &cancel;
+        scope.spawn(move || {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if ended.recv_timeout(left) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                token.cancel();
+            }
+        });
+        let issues = source(&file, setup.ai_views, &cancel);
+        drop(done);
+        issues
+    });
     // SAFETY: valid connection handle.
     unsafe {
         ffi::sqlite3_progress_handler(file.conn().handle(), 0, None, std::ptr::null_mut());
@@ -645,7 +660,8 @@ pub fn worker_main(issues: Option<IssueSource>) -> Result<(), String> {
             .as_i64()
             .unwrap_or(DEFAULT_HEAP_BYTES)
             .clamp(1024 * 1024, DEFAULT_HEAP_BYTES);
-        // SAFETY: isolated short-lived worker, no other SQLite connections or application threads.
+        // SAFETY: isolated short-lived worker, no SQLite connection is open yet. The limit holds for the whole process, so
+        // the connections that evaluate `q_issues` share it.
         unsafe {
             ffi::sqlite3_hard_heap_limit64(heap);
         }

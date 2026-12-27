@@ -197,3 +197,51 @@ fn every_column_of_the_views_is_described_with_a_type() {
         }
     }
 }
+
+/// 100.000 Seiten mit 2 Mio. Links, dazu 5.000 Fehlerseiten und 15.000 Bilder.
+fn large_crawl(dir: &Path) -> PathBuf {
+    let path = crawl(dir);
+    let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+    file.conn()
+        .execute_batch(include_str!(
+            "../../../tests/fixtures/ai/ask/issues-100k.sql"
+        ))
+        .unwrap();
+    file.set_meta("state", "Completed").unwrap();
+    let cancel = os_analyze::analysis::CancelToken::new();
+    os_analyze::analysis::run(&file, &file.config().unwrap(), &cancel, &|_, _| {}).unwrap();
+    assert!(file.checkpoint_and_truncate().unwrap());
+    path
+}
+
+// spec: AI-100
+// spec: AGENT-014
+#[test]
+#[ignore = "Benchmark (M4-B01): q_issues mit 100.000 Seiten, nur Messwerte, im Release-Profil"]
+fn issues_of_100k_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = large_crawl(dir.path());
+    let measure = |counts: &str| {
+        for sql in [
+            "SELECT issue_id, count(*) FROM q_issues GROUP BY 1",
+            "SELECT * FROM q_issues LIMIT 100",
+        ] {
+            for run in 1..=3 {
+                let start = std::time::Instant::now();
+                let result = query_ai(&mut worker(), &path, sql, AiQueryLimits::default());
+                let rows = result.map(|r| r.rows.len());
+                eprintln!("{counts}, Lauf {run}: {:?} {rows:?} {sql}", start.elapsed());
+            }
+        }
+    };
+    measure("ohne gespeicherte Zähler");
+    let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+    let cfg = file.config().unwrap();
+    os_analyze::views::overview_facts(&file, &cfg, &os_model::CancelToken::new()).unwrap();
+    assert!(os_analyze::views::persist_facts(&file).unwrap());
+    drop(file);
+    measure("mit gespeicherten Zählern");
+    if let Some(keep) = std::env::var_os("OS_BENCH_KEEP") {
+        std::fs::copy(&path, keep).unwrap();
+    }
+}
