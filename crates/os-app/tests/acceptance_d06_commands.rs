@@ -304,6 +304,10 @@ async fn switch_off_every_question_command_fails_like_other_ai_commands_and_writ
             "ai.questionsActivate",
             json!({ "id": "alpha", "active": false }),
         ),
+        (
+            "ai.questionsRouting",
+            json!({ "id": "page-type", "routing": { "mode": "decisions-api" } }),
+        ),
         ("ai.questionsCopy", json!({ "id": "alpha" })),
         ("ai.questionsEditCopy", json!({ "id": "page-type" })),
         ("ai.questionsDelete", json!({ "id": "alpha" })),
