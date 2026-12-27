@@ -31,7 +31,6 @@ pub struct AiRun {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::tasks::Output;
 
     // spec: AI-022 [M4]
