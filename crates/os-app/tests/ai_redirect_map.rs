@@ -383,6 +383,49 @@ async fn manual_targets_survive_a_new_run_and_thresholds_need_no_request() {
     assert_eq!(b.requests(), 0);
 }
 
+/// Hält die Schreibsperre der Crawl-Datei auf einer zweiten Verbindung und schreibt am Ende selbst.
+fn writer_for(path: &Path, hold: std::time::Duration) -> std::thread::JoinHandle<()> {
+    let path = path.to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let file = os_store::CrawlFile::open(&path, os_store::OpenMode::ReadWrite).unwrap();
+        let lock = os_store::owner::immediate(file.conn()).unwrap();
+        os_store::meta::set_meta(&lock, "test.writer", "1").unwrap();
+        tx.send(()).unwrap();
+        std::thread::sleep(hold);
+        lock.commit().unwrap();
+    });
+    rx.recv().unwrap();
+    writer
+}
+
+// spec: AI-081, AI-083
+// Schreibt gerade jemand anderes in die Datei, warten Lauf und Änderung, statt mit „database is locked“ abzubrechen.
+#[tokio::test]
+async fn runs_and_changes_wait_for_another_writer() {
+    let b = bench(false).await;
+    b.mapped(b.settings(), json!({"tasks": [], "withoutAi": true}))
+        .await;
+    let hold = std::time::Duration::from_secs(1);
+    let writer = writer_for(&b.new, hold);
+    let source = format!("{OLD}/archiv/n1.html");
+    let target = format!("{NEW}/ratgeber/packliste.html");
+    b.call(
+        "ai.redirectsSet",
+        json!({"manual": {"source": source, "target": target}}),
+    )
+    .await;
+    writer.join().unwrap();
+    let writer = writer_for(&b.new, hold);
+    let result = b.run(json!({"tasks": [], "withoutAi": true})).await;
+    writer.join().unwrap();
+    assert_eq!(result["end"], "Completed");
+    assert_eq!(
+        summary(&b.list().await, "/archiv/n1.html").1,
+        json!("manual")
+    );
+}
+
 // spec: AI-080, AI-081
 #[tokio::test]
 async fn a_url_list_is_merged_and_the_view_says_that_only_addresses_count() {

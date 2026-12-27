@@ -960,7 +960,7 @@ impl Runner<'_> {
         let mut statuses = Vec::new();
         let mut stored = 0;
         let mut dimensions = self.dimensions.get();
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = os_store::owner::immediate(self.conn)?;
         for (record, details) in rows {
             requests::insert_with_details(&tx, record, details)?;
         }
@@ -1064,7 +1064,7 @@ impl Runner<'_> {
         if groups.is_empty() {
             return Ok(());
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = os_store::owner::immediate(self.conn)?;
         let mut statuses = Vec::new();
         for group in groups {
             let Some(vector) = store::vector_of_text(&tx, source, &group.hash)? else {
@@ -1863,7 +1863,7 @@ impl ExtraTexts<'_> {
                 let _ = ledger.settle(reservation.id, row.record.cost);
                 rows.push(row);
             }
-            let tx = self.conn.unchecked_transaction()?;
+            let tx = os_store::owner::immediate(self.conn)?;
             for row in &rows {
                 requests::insert_with_details(&tx, &row.record, &row.details)?;
             }
