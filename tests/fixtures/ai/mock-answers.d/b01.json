@@ -24,5 +24,8 @@
   "b01-badcol": {"default": {"sql": "SELECT address, q_urls.titel FROM q_urls WHERE status_code = 404 /* MOCK-ID:b01-badcol-fixed */", "explanation": "404-Adressen mit Titel.", "assumptions": []}},
   "b01-badcol-fixed": {"default": {"sql": "SELECT address, title_1 FROM q_urls WHERE status_code = 404 ORDER BY address", "explanation": "404-Adressen mit Titel, Spalte korrigiert.", "assumptions": ["Die Spalte heißt title_1."]}},
   "b01-delete-fixed": {"default": {"sql": "SELECT count(*) AS urls FROM q_urls", "explanation": "Zählt die URLs, löscht nichts.", "assumptions": []}},
-  "b01-hopeless": {"default": {"sql": "SELECT nichts FROM q_urls /* MOCK-ID:b01-hopeless */", "explanation": "Immer falsch.", "assumptions": []}}
+  "b01-hopeless": {"default": {"sql": "SELECT nichts FROM q_urls /* MOCK-ID:b01-hopeless */", "explanation": "Immer falsch.", "assumptions": []}},
+  "b01-leak1": {"default": {"sql": "SELECT json_extract('{}', address) FROM q_urls /* MOCK-ID:b01-q03 */", "explanation": "Scheitert beim Ausführen an einem Wert.", "assumptions": []}},
+  "b01-leak2": {"default": {"sql": "SELECT json_type('{}', title_1) FROM q_urls WHERE title_1 IS NOT NULL /* MOCK-ID:b01-q03 */", "explanation": "Scheitert beim Ausführen an einem Wert.", "assumptions": []}},
+  "b01-leak3": {"default": {"sql": "SELECT json_array_length('[]', address) FROM q_urls /* MOCK-ID:b01-q03 */", "explanation": "Scheitert beim Ausführen an einem Wert.", "assumptions": []}}
 }

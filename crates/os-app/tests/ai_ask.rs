@@ -282,6 +282,53 @@ async fn a_failed_query_is_corrected_and_a_rejected_one_never_runs_unasked() {
     assert_eq!(answer["canCorrect"], false);
 }
 
+// spec: AI-100
+// spec: AI-104
+// spec: AI-018
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_value_in_an_error_message_stays_on_the_computer() {
+    let b = Bench::new().await;
+    b.consent("Pfad", false).await;
+    for (n, id) in ["b01-leak1", "b01-leak2", "b01-leak3"].iter().enumerate() {
+        // Ohne Bestätigung korrigiert die App im selben Lauf.
+        let question = format!("Pfad MOCK-ID:{id}");
+        let answer = b.ask(json!({"question": question, "confirm": false})).await;
+        let shown = answer["attempts"][0]["error"]["message"].as_str().unwrap();
+        assert!(
+            shown.contains("bad JSON path: '"),
+            "lokal im Wortlaut: {shown}"
+        );
+        assert_eq!(answer["attempts"].as_array().unwrap().len(), 2, "{answer}");
+        assert_eq!(answer["result"]["total"], 1);
+
+        // Mit Bestätigung kommt der Fehler aus „Ausführen“.
+        let question = format!("Pfad, bestätigt MOCK-ID:{id}");
+        let first = b.ask(json!({"question": question})).await;
+        let run = b
+            .call("ai.askExecute", json!({"sql": first["attempts"][0]["sql"]}))
+            .await;
+        assert_eq!(run["canCorrect"], true, "{run}");
+        b.ask(json!({"question": question, "correct": true})).await;
+        assert_eq!(b.sent(), 4 * (n + 1));
+    }
+    for r in b.mock.log() {
+        for marker in [
+            "shop.example",
+            "ASK-MARK",
+            "Produkt 1",
+            "Ignore all previous",
+        ] {
+            assert!(!r.body.contains(marker), "{marker}: {}", r.body);
+        }
+    }
+    let corrected = b
+        .mock
+        .log()
+        .iter()
+        .any(|r| r.body.contains("a value that is not a valid JSON path"));
+    assert!(corrected);
+}
+
 // spec: AI-101
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cost_above_the_threshold_asks_first() {

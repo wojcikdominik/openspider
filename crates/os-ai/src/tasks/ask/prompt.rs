@@ -2,7 +2,7 @@
 //! der gescheiterten Abfrage samt Meldung.
 use serde_json::Value;
 
-use super::FailedQuery;
+use super::{outgoing, FailedQuery};
 
 /// Version der Vorlage (`definition_version`).
 pub const PROMPT_VERSION: &str = "1.0.0";
@@ -37,7 +37,7 @@ pub fn input(question: &str, failed: &[FailedQuery], samples: &str) -> String {
         out.push_str(&format!(
             "This query failed:\n<query>\n{}\n</query>\nMessage: {}\n\n",
             f.sql.trim(),
-            f.error
+            outgoing::message(&f.error, &f.sql)
         ));
     }
     if !failed.is_empty() {

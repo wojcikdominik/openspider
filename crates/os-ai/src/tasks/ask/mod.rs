@@ -8,6 +8,7 @@
 //!
 //! Die Ausführung selbst gibt der Aufrufer hinein; der Sandkasten liegt in `os_store::readonly_sql` (AI-102). Ergebniszeilen
 //! gehen nie an das Modell.
+mod outgoing;
 mod prompt;
 mod run;
 mod schema;
