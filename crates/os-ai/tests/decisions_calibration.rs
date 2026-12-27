@@ -43,8 +43,9 @@ fn precision_and_recall_match_the_reference() {
 // spec: AI-043 [M4]
 #[test]
 fn the_suggestion_minimises_the_weighted_cost_and_prefers_the_middle() {
-    // Kosten 2 bei 0,35, 0,40, 0,60, 0,75 und 0,80; am nächsten an 0,5 liegen 0,40 und 0,60, der kleinere gewinnt.
-    assert_eq!(suggestion(&examples(), Weights::default()), Some(0.4));
+    // Kosten 2 in (0,30; 0,40], (0,55; 0,62] und (0,70; 0,80]. Näher an 0,5 als 0,40 und 0,60 liegt die Mitte 0,585.
+    let middle = suggestion(&examples(), Weights::default()).unwrap();
+    assert!((middle - 0.585).abs() < 1e-9, "{middle}");
     // Falsch-positiv dreifach: ohne falsch-positive ab 0,75 mit Kosten 2.
     let strict = Weights {
         false_positive: 3.0,
@@ -57,6 +58,22 @@ fn the_suggestion_minimises_the_weighted_cost_and_prefers_the_middle() {
         false_negative: 1.0,
     };
     assert_eq!(suggestion(&examples(), double), Some(0.75));
+}
+
+// spec: AI-043 [M4]
+// Die trennende Lücke liegt zwischen zwei Tabellenschritten, einmal über und einmal unter 0,5.
+#[test]
+fn a_gap_between_two_table_steps_is_found() {
+    for (low, high) in [(0.61, 0.64), (0.36, 0.39)] {
+        let list: Vec<Example> = (0..10)
+            .map(|i| Example {
+                label: i >= 5,
+                probability: if i >= 5 { high } else { low },
+            })
+            .collect();
+        let at = suggestion(&list, Weights::default()).unwrap();
+        assert!(at > low && at <= high, "{at}");
+    }
 }
 
 // spec: AI-043 [M4]

@@ -81,16 +81,32 @@ pub fn table(examples: &[Example], weights: Weights) -> Vec<Row> {
         .collect()
 }
 
-/// Vorgeschlagener Schwellwert: kleinste gewichtete Kosten, bei Gleichstand näher an 0,5, dann der kleinere. `None` unter
-/// [`MIN_LABELS`] Beispielen.
+/// Schwellwerte, unter denen der Vorschlag wählt, aufsteigend. Die Kosten ändern sich nur an den Wahrscheinlichkeiten der
+/// Beispiele: Diese selbst und die Mitte je zweier Nachbarn (dazu 0 und 1) decken jede mögliche Aufteilung ab, auch eine
+/// schmale Lücke zwischen zwei Tabellenschritten. Die Tabellenschritte bieten bei Gleichstand runde Werte nahe 0,5.
+fn candidates(examples: &[Example]) -> Vec<f64> {
+    let mut edges: Vec<f64> = examples.iter().map(|e| e.probability).collect();
+    edges.extend([0.0, 1.0]);
+    edges.sort_by(f64::total_cmp);
+    let mut out: Vec<f64> = (1..20).map(|step| f64::from(step) / 20.0).collect();
+    out.extend(edges.windows(2).map(|p| (p[0] + p[1]) / 2.0));
+    out.extend(examples.iter().map(|e| e.probability));
+    out.sort_by(f64::total_cmp);
+    out.dedup();
+    out
+}
+
+/// Vorgeschlagener Schwellwert: kleinste gewichtete Kosten über alle [`candidates`], bei Gleichstand näher an 0,5, dann der
+/// kleinere. `None` unter [`MIN_LABELS`] Beispielen.
 pub fn suggestion(examples: &[Example], weights: Weights) -> Option<f64> {
     if examples.len() < MIN_LABELS {
         return None;
     }
-    // Abstand in ganzen Schritten: Fließkommareste entscheiden keinen Gleichstand.
-    let distance = |r: &Row| ((r.threshold - 0.5).abs() * 20.0).round() as i64;
-    table(examples, weights)
+    // Abstand in Milliardsteln: Fließkommareste entscheiden keinen Gleichstand.
+    let distance = |r: &Row| ((r.threshold - 0.5).abs() * 1e9).round() as i64;
+    candidates(examples)
         .into_iter()
+        .map(|threshold| row(examples, threshold, weights))
         .min_by(|a, b| {
             a.weighted_cost
                 .total_cmp(&b.weighted_cost)
