@@ -117,7 +117,7 @@ pub fn mask(v: &str) -> String {
 
 /// Maskiert nur im CSV (OUT-016, für die Vorschlagsexporte immer an); im XLSX bleibt der Wert unverändert als Textzelle
 /// (OUT-003). Unbekanntes Format zählt als CSV.
-fn masks(writer: &dyn TableWriter) -> bool {
+pub(super) fn masks(writer: &dyn TableWriter) -> bool {
     writer.format() != Some(crate::types::Format::Xlsx)
 }
 
