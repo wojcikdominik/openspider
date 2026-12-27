@@ -397,7 +397,7 @@ async fn send(
             element,
             pages: &open,
             limits: ElementLimits::from_config(element, &ctx.cfg),
-            options: options.clone(),
+            options,
             plan: &plan,
             basis: Some(PriceBasis::Rates(&rates)),
             api_key_present: true,
