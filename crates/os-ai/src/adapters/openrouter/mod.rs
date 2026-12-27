@@ -305,7 +305,12 @@ impl OpenRouterModel {
         Model {
             provider: PROVIDER_ID.into(),
             id: self.id.clone(),
-            endpoint: ENDPOINT.into(),
+            endpoint: if self.embeddings() && !self.text() {
+                crate::embeddings::ENDPOINT
+            } else {
+                ENDPOINT
+            }
+            .into(),
             capabilities: self.capabilities(),
             capability_source: CapabilitySource::OpenRouterModels,
             reasoning_levels: self.reasoning_levels(),
