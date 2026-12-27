@@ -4,7 +4,6 @@
 //! Den Lauf macht `os_ai::decisions::tester` mit derselben Umgebung wie ein KI-Lauf ([`super::ai_run::run_env`]); hier
 //! stehen Argumente, Auswahl der Elemente, das Testbudget der Sitzung und die Antwort für die Oberfläche. Antworten landen
 //! nicht in den Ergebnisspalten; Protokollzeilen (Lauf „Test“) und Cache-Einträge stehen in der Crawl-Datei.
-use std::path::PathBuf;
 use std::sync::Mutex;
 
 use base64::Engine as _;
@@ -13,17 +12,11 @@ use os_ai::decisions::exec::{RunControl, RunItem};
 use os_ai::decisions::format::{self, QuestionDef, Subject};
 use os_ai::decisions::input::{ImageData, SubjectData};
 use os_ai::decisions::library;
-use os_ai::decisions::tester::{self, TestPath, TestResult, DEFAULT_BUDGET, MAX_ITEMS};
-use os_ai::run::RunEnv;
-use os_analyze::defs::ColumnSql;
+use os_ai::decisions::tester::{self, TestJob, TestPath, TestResult, DEFAULT_BUDGET, MAX_ITEMS};
 use os_analyze::tabs::ai_decisions;
-use os_analyze::ColumnKind;
 use os_model::ai::hook::RunImages;
 use os_model::budget::{BudgetLedger, CrawlBudgetLedger, MicroUsd};
 use os_model::CrawlConfig;
-use os_store::{CrawlFile, OpenMode, StoreError};
-use rusqlite::types::ValueRef;
-use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -219,36 +212,7 @@ fn url_items(
     Ok((items, images))
 }
 
-/// Abgeleitete Spaltenwerte (AI-036) der Frage für ein Element aus den Antworttabellen der Verbindung.
-fn derived(
-    cfg: &CrawlConfig,
-    id: &str,
-    conn: &Connection,
-    url_id: i64,
-) -> Result<Vec<Value>, StoreError> {
-    ai_decisions::columns_of(cfg, id)
-        .iter()
-        .map(|column| {
-            let ColumnSql::Expr(expr) = &column.sql else {
-                return Ok(json!({"column": column.key, "value": null}));
-            };
-            // Die Spalten einer Frage lesen von der URL nur die Kennung; eine Probe hat keine Zeile in `urls`.
-            let sql = format!("SELECT {expr} FROM (SELECT ?1 AS id) u");
-            let value = conn.query_row(&sql, [url_id], |r| {
-                Ok(match r.get_ref(0)? {
-                    ValueRef::Null | ValueRef::Blob(_) => Value::Null,
-                    ValueRef::Integer(v) if column.kind == ColumnKind::Bool => json!(v != 0),
-                    ValueRef::Integer(v) => json!(v),
-                    ValueRef::Real(v) => json!(v),
-                    ValueRef::Text(t) => json!(String::from_utf8_lossy(t)),
-                })
-            })?;
-            Ok(json!({"column": column.key, "value": value}))
-        })
-        .collect()
-}
-
-fn result_json(r: TestResult<Vec<Value>>) -> Value {
+fn result_json(r: TestResult<Vec<(&'static str, Value)>>) -> Value {
     let sum = |f: fn(&os_store::ai::requests::RequestRecord) -> Option<u64>| {
         r.requests.iter().filter_map(|q| f(&q.record)).sum::<u64>()
     };
@@ -272,7 +236,13 @@ fn result_json(r: TestResult<Vec<Value>>) -> Value {
             .map(|e| json!({"body": e.body, "reply": e.reply}))
             .collect(),
     );
-    out.insert("columns".into(), Value::Array(r.derived));
+    out.insert(
+        "columns".into(),
+        r.derived
+            .into_iter()
+            .map(|(column, value)| json!({"column": column, "value": value}))
+            .collect(),
+    );
     out.insert(
         "cacheHit".into(),
         json!(!r.requests.is_empty() && r.requests.iter().all(|q| q.record.cache_hit)),
@@ -288,43 +258,6 @@ fn result_json(r: TestResult<Vec<Value>>) -> Value {
             .any(|q| q.record.price_source == os_store::ai::requests::PriceSource::Unpriced)),
     );
     Value::Object(out)
-}
-
-/// Ein Test auf eigener Verbindung und eigenem Thread (der Mitschnitt gilt je Thread).
-struct Job {
-    env: RunEnv,
-    path: PathBuf,
-    cfg: CrawlConfig,
-    question: QuestionDef,
-    paths: Vec<TestPath>,
-    items: Vec<RunItem>,
-    images: Option<RunImages>,
-    control: RunControl,
-}
-
-impl Job {
-    fn run(self, ledger: &dyn BudgetLedger) -> Result<Vec<Value>, CmdError> {
-        let file = CrawlFile::open(&self.path, OpenMode::ReadWrite).map_err(|e| store_error(&e))?;
-        let derive =
-            |conn: &Connection, url_id: i64| derived(&self.cfg, &self.question.id, conn, url_id);
-        let results = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| internal("ai tester", e.to_string()))?
-            .block_on(tester::run(
-                &self.env,
-                file.conn(),
-                ledger,
-                &self.question,
-                &self.paths,
-                &self.items,
-                self.images.as_ref(),
-                &self.control,
-                &derive,
-            ))
-            .map_err(|e| store_error(&e))?;
-        Ok(results.into_iter().map(result_json).collect())
-    }
 }
 
 /// `ai.testerRun` → Operation; Ergebnis `{question, results, budget}` (`results`: je Element und Weg `path`, `url`, `alt`,
@@ -390,17 +323,21 @@ fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
                         Some(sample) => (vec![sample_item(sample, image)?], None),
                         None => url_items(&owned, &s.path, &cfg, &urls, image)?,
                     };
-                    Job {
-                        env,
-                        path: s.path.clone(),
-                        cfg,
-                        question,
-                        paths,
-                        items,
-                        images,
-                        control,
-                    }
-                    .run(&ledger.ledger)
+                    // Die Verbindung öffnet os-ai wie für jeden KI-Lauf; das SQL der Spaltenwerte steht in os-analyze.
+                    let job = TestJob {
+                        env: &env,
+                        ledger: &ledger.ledger,
+                        question: &question,
+                        paths: &paths,
+                        items: &items,
+                        images: images.as_ref(),
+                        control: &control,
+                    };
+                    let results = tester::run_blocking(&job, &s.path, &|conn, url_id| {
+                        ai_decisions::answer_values(conn, &cfg, &question.id, url_id)
+                    })
+                    .map_err(super::ai_run::job_error)?;
+                    Ok::<_, CmdError>(results.into_iter().map(result_json).collect::<Vec<_>>())
                 })
                 .await
                 .map_err(|e| internal("ai tester", e.to_string()))??;

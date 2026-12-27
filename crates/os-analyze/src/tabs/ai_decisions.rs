@@ -360,6 +360,36 @@ pub fn columns_of(cfg: &CrawlConfig, id: &str) -> Vec<ColumnDef> {
         .unwrap_or_default()
 }
 
+/// Werte der Ergebnisspalten (AI-036) der Frage `id` für einen Eintrag aus den Antworttabellen der Verbindung
+/// (Fragentester, 08 AI-042). Eine eingefügte Probe (Kennung 0) hat keine Zeile in `urls`.
+pub fn answer_values(
+    conn: &os_store::ai::cache::Connection,
+    cfg: &CrawlConfig,
+    id: &str,
+    url_id: i64,
+) -> Result<Vec<(&'static str, Value)>, os_store::StoreError> {
+    use rusqlite::types::ValueRef;
+    let mut out = Vec::new();
+    for column in columns_of(cfg, id) {
+        let crate::defs::ColumnSql::Expr(expr) = column.sql else {
+            continue;
+        };
+        // Die Spalten einer Frage lesen von der URL nur die Kennung.
+        let sql = format!("SELECT {expr} FROM (SELECT ?1 AS id) u");
+        let value = conn.query_row(&sql, [url_id], |r| {
+            Ok(match r.get_ref(0)? {
+                ValueRef::Null | ValueRef::Blob(_) => Value::Null,
+                ValueRef::Integer(v) if column.kind == ColumnKind::Bool => Value::from(v != 0),
+                ValueRef::Integer(v) => Value::from(v),
+                ValueRef::Real(v) => Value::from(v),
+                ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t)),
+            })
+        })?;
+        out.push((column.key, value));
+    }
+    Ok(out)
+}
+
 /// Kennung der Frage, zu der die KI-Spalte `column` gehört.
 pub(crate) fn question_of_column(cfg: &CrawlConfig, column: &str) -> Option<String> {
     known(cfg, None)

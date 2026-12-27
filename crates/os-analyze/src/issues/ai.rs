@@ -29,10 +29,8 @@ pub(crate) fn required_questions(entry: &CatalogEntry) -> impl Iterator<Item = V
 
 /// Ist `text` eine zulässige Voraussetzung?
 pub(super) fn valid_requirement(text: &str) -> bool {
-    text.strip_prefix(REQUIRES_PREFIX).is_some_and(|ids| {
-        ids.split('|')
-            .all(|id| crate::tabs::ai_decisions::id_ok(id))
-    })
+    text.strip_prefix(REQUIRES_PREFIX)
+        .is_some_and(|ids| ids.split('|').all(crate::tabs::ai_decisions::id_ok))
 }
 
 /// Eintrag je Issue-Regel der eigenen Fragen (Systemfragen gewinnen bei gleicher `id`, K4-63).
