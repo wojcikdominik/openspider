@@ -187,7 +187,14 @@ pub fn input_unavailable(question: &QuestionDef, page: &PageAiFields) -> bool {
         // Bildbytes speichert die Crawl-Datei nicht; ein KI-Lauf ruft keine Seiten bzw. Bilder neu ab (INTEG-008).
         InputField::Image => question.subject == Subject::Page,
         _ => false,
+    }) || question.params.iter().any(|p| {
+        InputField::from_id(&p.source) == Some(InputField::HtmlLang) && !page.has_page_inputs()
     })
+}
+
+/// `params_hash` und `params_json` des Eintrags (Seite, Frage); `None` bei Vorlagen, die der Aufrufer selbst füllt.
+pub(crate) fn row_key(question: &QuestionDef, page: &PageAiFields) -> Option<(String, String)> {
+    crate::decisions::params::row_key(question, page.html_lang.as_deref(), &page.hreflang_self)
 }
 
 /// `structured_data_types` nach 08 AI-032, Nachtrag 01.12.2026 (K4-73, Variante (b)): Die Erhebung ist eine
@@ -236,13 +243,16 @@ pub fn mark_unavailable(
 ) -> Result<usize, StoreError> {
     let mut rows = Vec::new();
     let status = AiStatus::SkippedInputUnavailable.to_string();
-    for q in questions.iter().filter(|q| !q.def.is_template()) {
+    for q in questions {
         let version = q.def.version.to_string();
         for page in pages {
             if !input_unavailable(&q.def, page) || !in_scope(&q.def, &run_item(page)) {
                 continue;
             }
-            let existing = answers::get(conn, page.url_id, &q.def.id, &version, "")?;
+            let Some((hash, json)) = row_key(&q.def, page) else {
+                continue;
+            };
+            let existing = answers::get(conn, page.url_id, &q.def.id, &version, &hash)?;
             if existing.as_ref().is_some_and(|r| !is_open(&r.status)) {
                 continue;
             }
@@ -250,8 +260,8 @@ pub fn mark_unavailable(
                 page.url_id,
                 &q.def.id,
                 &version,
-                "",
-                "{}",
+                &hash,
+                &json,
                 &status,
             ));
         }
@@ -282,13 +292,17 @@ pub fn mark_open(
 ) -> Result<usize, StoreError> {
     let unavailable = mark_unavailable(conn, questions, pages)?;
     let mut rows = Vec::new();
-    for q in questions.iter().filter(|q| {
-        !q.def.is_template() && q.def.subject != Subject::Image && q.def.scope().segment.is_none()
-    }) {
+    for q in questions
+        .iter()
+        .filter(|q| q.def.subject != Subject::Image && q.def.scope().segment.is_none())
+    {
         let version = q.def.version.to_string();
         let scope = q.def.scope();
         for page in pages {
-            if answers::get(conn, page.url_id, &q.def.id, &version, "")?.is_some() {
+            let Some((hash, json)) = row_key(&q.def, page) else {
+                continue;
+            };
+            if answers::get(conn, page.url_id, &q.def.id, &version, &hash)?.is_some() {
                 continue;
             }
             let item = run_item(page);
@@ -306,8 +320,8 @@ pub fn mark_open(
                 page.url_id,
                 &q.def.id,
                 &version,
-                "",
-                "{}",
+                &hash,
+                &json,
                 &status.to_string(),
             ));
         }

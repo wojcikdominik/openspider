@@ -75,7 +75,7 @@ const WORST_PAIR: &str = ", (a.answer_json IS NULL), json_extract(a.answer_json,
 pub const DECIMALS: u8 = 4;
 
 /// Mitgelieferte Systemfragen (dieselben Dateien wie `os_ai::decisions::library::bundled`).
-const LIBRARY: [&str; 6] = [
+const LIBRARY: [&str; 10] = [
     include_str!(
         "../../../../resources/ai/questions/library/alt-text-describes-image.question.json"
     ),
@@ -86,6 +86,14 @@ const LIBRARY: [&str; 6] = [
     include_str!(
         "../../../../resources/ai/questions/library/meta-description-matches-content.question.json"
     ),
+    include_str!("../../../../resources/ai/questions/library/content-quality.question.json"),
+    include_str!(
+        "../../../../resources/ai/questions/library/language-matches-hreflang.question.json"
+    ),
+    include_str!(
+        "../../../../resources/ai/questions/library/language-matches-html-lang.question.json"
+    ),
+    include_str!("../../../../resources/ai/questions/library/ymyl.question.json"),
 ];
 
 /// Kennung der Systemfrage AI-056 (Filter [`ALT_TEXT_FILTER`]).
@@ -208,7 +216,9 @@ fn lit(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
-/// Liest eine Definition (Dateiform AI-030) als [`Question`]; `None` bei Bildfragen, Vorlagen und unlesbaren Einträgen.
+/// Liest eine Definition (Dateiform AI-030) als [`Question`]; `None` bei Bildfragen, Vorlagen
+/// mit Kandidaten (AI-082, mehrere Einträge je URL) und unlesbaren Einträgen. Vorlagen mit einem Wert der Seite (AI-057) haben
+/// je URL einen Eintrag und damit Spalten wie jede andere Frage.
 pub fn parse_definition(v: &Value, profile: Option<&QuestionThresholds>) -> Option<Question> {
     parse_subject(v, profile, "page")
 }
@@ -228,10 +238,10 @@ fn parse_subject(
     if v.get("subject").and_then(Value::as_str) != Some(subject) {
         return None;
     }
-    if v.get("params")
-        .and_then(Value::as_array)
-        .is_some_and(|p| !p.is_empty())
-    {
+    if v.get("params").and_then(Value::as_array).is_some_and(|p| {
+        p.iter()
+            .any(|p| p.get("type").and_then(Value::as_str) != Some("string"))
+    }) {
         return None;
     }
     let (kind, values) = match v.get("type")?.as_str()? {

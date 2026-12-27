@@ -116,11 +116,27 @@ pub fn load_dir(dir: &Path) -> Result<Vec<QuestionDef>, LibraryError> {
 /// Mitgelieferte Systemfragen (AI-031; Inhalte M4-D03), eingebettet wie die übrigen Ressourcen (z. B.
 /// `catalog::pricing::BUNDLED_PRICING`): Dateiname unter `resources/ai/questions/library/` und Inhalt, sortiert nach
 /// Dateiname wie [`load_dir`] (08 AI-031, Nachtrag 29.11.2026, K4-63).
-pub const BUNDLED: [(&str, &str); 6] = [
+pub const BUNDLED: [(&str, &str); 10] = [
     (
         "alt-text-describes-image.question.json",
         include_str!(
             "../../../../../resources/ai/questions/library/alt-text-describes-image.question.json"
+        ),
+    ),
+    (
+        "content-quality.question.json",
+        include_str!("../../../../../resources/ai/questions/library/content-quality.question.json"),
+    ),
+    (
+        "language-matches-hreflang.question.json",
+        include_str!(
+            "../../../../../resources/ai/questions/library/language-matches-hreflang.question.json"
+        ),
+    ),
+    (
+        "language-matches-html-lang.question.json",
+        include_str!(
+            "../../../../../resources/ai/questions/library/language-matches-html-lang.question.json"
         ),
     ),
     (
@@ -146,6 +162,10 @@ pub const BUNDLED: [(&str, &str); 6] = [
         include_str!(
             "../../../../../resources/ai/questions/library/title-matches-content.question.json"
         ),
+    ),
+    (
+        "ymyl.question.json",
+        include_str!("../../../../../resources/ai/questions/library/ymyl.question.json"),
     ),
 ];
 

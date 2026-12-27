@@ -306,7 +306,7 @@ fn reopen_segment_skips(
     let skipped = os_model::ai::AiStatus::SkippedSegment.to_string();
     let pending = os_model::ai::AiStatus::Pending.to_string();
     let mut rows = Vec::new();
-    for q in questions.iter().filter(|q| !q.def.is_template()) {
+    for q in questions {
         let Some(segment) = segment_of(q) else {
             continue;
         };
@@ -315,14 +315,17 @@ fn reopen_segment_skips(
             if !in_segment(segments, page.url_id, &segment) {
                 continue;
             }
-            let existing = answers::get(conn, page.url_id, &q.def.id, &version, "")?;
+            let Some((hash, json)) = items::row_key(&q.def, page) else {
+                continue;
+            };
+            let existing = answers::get(conn, page.url_id, &q.def.id, &version, &hash)?;
             if existing.is_some_and(|r| r.status == skipped) {
                 rows.push(AnswerRow::status_only(
                     page.url_id,
                     &q.def.id,
                     &version,
-                    "",
-                    "{}",
+                    &hash,
+                    &json,
                     &pending,
                 ));
             }
@@ -341,16 +344,17 @@ fn status_with(
     url_id: i64,
     id: &str,
     version: &str,
+    params_hash: &str,
 ) -> Result<Option<String>, StoreError> {
     if let Some(r) = pending.iter().rev().find(|r| {
         r.url_id == url_id
             && r.question_id == id
             && r.question_version == version
-            && r.params_hash.is_empty()
+            && r.params_hash == params_hash
     }) {
         return Ok(Some(r.status.clone()));
     }
-    Ok(answers::get(conn, url_id, id, version, "")?.map(|r| r.status))
+    Ok(answers::get(conn, url_id, id, version, params_hash)?.map(|r| r.status))
 }
 
 fn is_open_status(status: &str) -> bool {
@@ -374,7 +378,7 @@ fn mark_unavailable_in_segments(
     let status = os_model::ai::AiStatus::SkippedInputUnavailable.to_string();
     let mut rows = Vec::new();
     let mut used = Vec::new();
-    for q in questions.iter().filter(|q| !q.def.is_template()) {
+    for q in questions {
         let Some(segment) = segment_of(q) else {
             continue;
         };
@@ -395,15 +399,18 @@ fn mark_unavailable_in_segments(
             if !in_type {
                 continue;
             }
-            let existing = status_with(conn, pending, page.url_id, &q.def.id, &version)?;
+            let Some((hash, json)) = items::row_key(&q.def, page) else {
+                continue;
+            };
+            let existing = status_with(conn, pending, page.url_id, &q.def.id, &version, &hash)?;
             let open = existing.as_deref().is_none_or(is_open_status);
             if open {
                 rows.push(AnswerRow::status_only(
                     page.url_id,
                     &q.def.id,
                     &version,
-                    "",
-                    "{}",
+                    &hash,
+                    &json,
                     &status,
                 ));
             }
@@ -431,7 +438,7 @@ fn unavailable_rows(
 ) -> Result<Vec<AnswerRow>, StoreError> {
     let status = os_model::ai::AiStatus::SkippedInputUnavailable.to_string();
     let mut rows = Vec::new();
-    for q in questions.iter().filter(|q| !q.def.is_template()) {
+    for q in questions {
         let version = q.def.version.to_string();
         for page in pages {
             if !items::input_unavailable(&q.def, page)
@@ -439,7 +446,10 @@ fn unavailable_rows(
             {
                 continue;
             }
-            let existing = status_with(conn, pending, page.url_id, &q.def.id, &version)?;
+            let Some((hash, json)) = items::row_key(&q.def, page) else {
+                continue;
+            };
+            let existing = status_with(conn, pending, page.url_id, &q.def.id, &version, &hash)?;
             if existing.as_deref().is_some_and(|s| !is_open_status(s)) {
                 continue;
             }
@@ -447,8 +457,8 @@ fn unavailable_rows(
                 page.url_id,
                 &q.def.id,
                 &version,
-                "",
-                "{}",
+                &hash,
+                &json,
                 &status,
             ));
         }

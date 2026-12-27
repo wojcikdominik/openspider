@@ -113,6 +113,14 @@ pub fn detect(text: &str, min_confidence: f64) -> Option<String> {
     (info.confidence() >= min_confidence).then(|| code_of(info.lang()))
 }
 
+/// Ob der Detektor im Text die Sprache `code` mit Konfidenz ≥ `min_confidence` erkennt (AI-057, lokale Vorprüfung).
+pub fn confirms(text: &str, code: &str, min_confidence: f64) -> bool {
+    lang_of(code).is_some_and(|declared| {
+        whatlang::detect(text)
+            .is_some_and(|i| i.lang() == declared && i.confidence() >= min_confidence)
+    })
+}
+
 /// Verstoß `language:<erkannt>` nach AI-075 (5): nur bei mindestens [`MIN_CHARS`] Zeichen, bekannter Seitensprache
 /// und einer **anderen** erkannten Sprache mit Konfidenz ≥ [`MIN_CONFIDENCE`].
 pub fn violation(candidate: &str, page_language: Option<&str>) -> Option<String> {
