@@ -37,7 +37,7 @@ struct Policy {
     recursive: bool,
     /// Table-valued functions the statement may read from.
     table_functions: HashSet<String>,
-    /// Tables whose zero-column read (`count(*)` through a view) is allowed, see [`tokens::Text::unnamed_tables`].
+    /// Tables whose zero-column read (`count(*)` through a view) is allowed, see [`tokens::Text::foreign_table`].
     unnamed: HashSet<String>,
     deadline: Instant,
 }
@@ -245,6 +245,10 @@ fn sandboxed<T>(
     if sql.len() > 1_000_000 {
         return Err(Failure::Other("SQL text limit".into()));
     }
+    // SQLite would stop reading there and silently drop the rest.
+    if sql.contains('\0') {
+        return Err(Failure::Denied("invalid character".into()));
+    }
     let deadline = Instant::now() + setup.timeout;
     let conn = open(path, setup.ai_views, |conn| {
         if sql.to_ascii_lowercase().contains(live::ISSUES) {
@@ -263,7 +267,7 @@ fn sandboxed<T>(
         .map(|n| (*n).to_owned())
         .collect();
     if let Some(views) = &setup.views {
-        let objects = conn
+        let tables = conn
             .prepare(
                 "SELECT lower(name) FROM sqlite_schema WHERE type IN ('table','view') \
                  UNION SELECT lower(name) FROM sqlite_temp_schema WHERE type IN ('table','view')",
@@ -271,14 +275,30 @@ fn sandboxed<T>(
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<Result<HashSet<_>, _>>()?;
         // A table of the file with such a name is an internal table.
-        table_functions.retain(|name| !objects.contains(name));
+        table_functions.retain(|name| !tables.contains(name));
+        let modules = conn
+            .prepare("SELECT lower(name) FROM pragma_module_list")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<HashSet<_>, _>>()?;
+        let objects: HashSet<String> = tables
+            .into_iter()
+            .chain(modules)
+            .filter(|name| !table_functions.contains(name))
+            .collect();
         let text = tokens::Text::new(sql);
+        if text.has_parameter() {
+            return Err(Failure::Denied("parameters are not supported".into()));
+        }
         if let Some(name) = text.shadowed(views) {
             return Err(Failure::Denied(format!(
                 "WITH must not define the name of the view {name}"
             )));
         }
-        unnamed = text.unnamed_tables(views, &objects);
+        if let Some(name) = text.foreign_table(views, &objects) {
+            return Err(Failure::Denied(format!("no access to the table {name}")));
+        }
+        // From here on only an allowed view can lead to a table outside the allowlist.
+        unnamed = objects.into_iter().chain(text.ctes()).collect();
         let mut bodies =
             conn.prepare("SELECT lower(name), sql FROM sqlite_schema WHERE type = 'view' \
                           UNION ALL SELECT lower(name), sql FROM sqlite_temp_schema WHERE type = 'view'")?;

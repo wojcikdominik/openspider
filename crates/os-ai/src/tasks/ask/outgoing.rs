@@ -19,6 +19,7 @@ const FROM_QUERY: &[(&str, &str)] = &[
     ("wrong number of arguments to function ", "()"),
     ("not authorized to use function: ", ""),
     ("access to ", " is prohibited"),
+    ("no access to the table ", ""),
     ("WITH must not define the name of the view ", ""),
 ];
 
@@ -31,6 +32,7 @@ const FIXED: &[&str] = &[
     "only one statement is allowed",
     "SELECT required",
     "invalid character",
+    "parameters are not supported",
     "query text is too long",
     "a GROUP BY clause is required before HAVING",
     "HAVING clause on a non-aggregate query",

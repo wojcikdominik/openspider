@@ -103,6 +103,10 @@ fn every_allowed_view_can_be_listed_and_counted_in_any_spelling() {
     ] {
         assert!(ai(&path, sql).is_err(), "{sql}");
     }
+    // Names of internal tables are free for a CTE that covers the whole statement.
+    let same = "WITH links AS (SELECT source_url_id AS id FROM q_links), urls AS (SELECT url_id AS id FROM q_urls)
+                SELECT (SELECT count(*) FROM urls), (SELECT count(*) FROM links JOIN urls USING (id))";
+    assert_eq!(ai(&path, same).unwrap().rows, [[json!(48), json!(98)]]);
     let own = "WITH m AS (SELECT address FROM q_urls) SELECT count(*) AS links FROM m";
     assert_eq!(ai(&path, own).unwrap().rows.len(), 1);
     // Without the text rule a count over an internal table would look the same to the authorizer.
@@ -199,4 +203,42 @@ fn json_tables_take_apart_values_of_the_query() {
     assert_eq!(ai(&path, each).unwrap().rows, [[json!(2)], [json!(3)]]);
     let tree = "SELECT count(*) FROM q_urls u JOIN json_tree('{\"a\":[' || u.url_id || ']}') t ON t.type = 'integer'";
     assert_eq!(ai(&path, tree).unwrap().rows, [[json!(48)]]);
+}
+
+// spec: AI-102
+// spec: AGENT-014
+#[test]
+fn a_nul_character_hides_no_second_statement() {
+    let (_dir, path) = fixture();
+    for sql in [
+        "SELECT 1\0; DELETE FROM urls",
+        "SELECT 1;\0DELETE FROM urls",
+        "SELECT 1\0",
+    ] {
+        let error = ai(&path, sql).unwrap_err();
+        assert!(
+            matches!(error, AiQueryError::Rejected(_)),
+            "{sql:?}: {error}"
+        );
+        let error = evaluate(&path, sql, &json!({}), None).unwrap_err();
+        assert!(
+            error.contains("not authorized: invalid character"),
+            "{sql:?}: {error}"
+        );
+    }
+}
+
+// spec: AI-100
+#[test]
+fn a_cte_of_the_statement_does_not_reach_into_a_view() {
+    let (_dir, path) = fixture();
+    let sql = "WITH urls AS (SELECT 101 AS id, 'x' AS address)
+               SELECT address, redirect_url FROM q_redirects, urls u WHERE u.id = 101";
+    let error = ai(&path, sql).unwrap_err();
+    assert!(error.to_string().contains("ambiguous"), "{error}");
+    let sql = sql.replace("SELECT address, redirect_url", "SELECT q_redirects.address");
+    assert_eq!(
+        ai(&path, &sql).unwrap().rows,
+        [[json!("https://shop.example/alt")]]
+    );
 }

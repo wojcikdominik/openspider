@@ -1,10 +1,9 @@
 //! Reading the words of an SQL statement for the allowlist rules of [`super`] (AI-102).
 //!
 //! SQLite reports a table read inside a view or a common table expression (CTE) with the *name* of that view or CTE
-//! as `source`. Two rules therefore need the statement text: a CTE must not carry the name of an allowed view, and a
-//! read without any column (`count(*)`), which SQLite reports without `source`, may only be allowed if the text does not
-//! name the table itself. Word boundaries follow the SQLite tokenizer; string literals count as names because SQLite
-//! accepts them as table names.
+//! as `source`, and does not report every table (see [`Text::foreign_table`]). Two rules therefore need the statement
+//! text: a CTE must not carry the name of an allowed view, and the text names no table outside the allowlist.
+//! Word boundaries follow the SQLite tokenizer; string literals count as names because SQLite accepts them as table names.
 use std::collections::HashSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +31,9 @@ pub(super) fn tokenize(sql: &str) -> Vec<Token> {
         let c = b[i];
         if c.is_ascii_whitespace() || c == 0x0b {
             i += 1;
+        } else if b[i..].starts_with(b"\xEF\xBB\xBF") {
+            // SQLite skips a byte order mark between words like a space.
+            i += 3;
         } else if b[i..].starts_with(b"--") {
             while i < b.len() && b[i] != b'\n' {
                 i += 1;
@@ -129,35 +131,30 @@ impl Text {
         None
     }
 
-    /// Names in the position of a CTE definition: `name [(columns)] AS [[NOT] MATERIALIZED] (`.
-    fn cte_names(&self) -> HashSet<&str> {
-        let mut names = HashSet::new();
-        for (i, token) in self.0.iter().enumerate() {
-            let (Token::Word(name) | Token::Quoted(name)) = token else {
-                continue;
-            };
-            let mut j = i + 1;
-            if self.0.get(j) == Some(&Token::Symbol(b'(')) {
-                match self.after_group(j) {
-                    Some(end) => j = end,
-                    None => continue,
-                }
-            }
-            if !self.word_at(j, "as") {
-                continue;
-            }
-            j += 1;
-            if self.word_at(j, "not") {
-                j += 1;
-            }
-            if self.word_at(j, "materialized") {
-                j += 1;
-            }
-            if self.0.get(j) == Some(&Token::Symbol(b'(')) {
-                names.insert(name.as_str());
-            }
+    /// The name at `i`, if a CTE definition starts there: `name [(columns)] AS [[NOT] MATERIALIZED] (`.
+    fn cte_at(&self, i: usize) -> Option<&str> {
+        let (Token::Word(name) | Token::Quoted(name)) = self.0.get(i)? else {
+            return None;
+        };
+        let mut j = i + 1;
+        if self.0.get(j) == Some(&Token::Symbol(b'(')) {
+            j = self.after_group(j)?;
         }
-        names
+        if !self.word_at(j, "as") {
+            return None;
+        }
+        j += 1;
+        if self.word_at(j, "not") {
+            j += 1;
+        }
+        if self.word_at(j, "materialized") {
+            j += 1;
+        }
+        (self.0.get(j) == Some(&Token::Symbol(b'('))).then_some(name.as_str())
+    }
+
+    fn cte_names(&self) -> HashSet<&str> {
+        (0..self.0.len()).filter_map(|i| self.cte_at(i)).collect()
     }
 
     /// Allowed view whose name a CTE of the statement takes (lowercase).
@@ -173,9 +170,38 @@ impl Text {
         self.cte_names().into_iter().map(str::to_owned).collect()
     }
 
-    /// Every name where the grammar allows a table: after `FROM`, `JOIN` and `IN`, and after `,`, `(` and `.` inside a
-    /// `FROM` clause (also with its `ON` conditions). Aliases such as `count(*) AS links` do not count.
-    fn table_names(&self) -> Vec<&str> {
+    /// Names of the CTEs of a `WITH` at the start of the statement: Their scope is the whole statement.
+    fn outer_ctes(&self) -> HashSet<&str> {
+        if !self.word_at(0, "with") {
+            return HashSet::new();
+        }
+        let mut depth = 0usize;
+        let mut top = Vec::new();
+        for (i, token) in self.0.iter().enumerate() {
+            match token {
+                Token::Symbol(b'(') => depth += 1,
+                Token::Symbol(b')') => depth = depth.saturating_sub(1),
+                Token::Word(w) if depth == 0 && w == "select" => break,
+                _ if depth == 0 => top.extend(self.cte_at(i)),
+                _ => {}
+            }
+        }
+        top.into_iter().collect()
+    }
+
+    /// Bind parameters (`?`, `:a`, `@a`, `#a`, `$a`) have no value here, and their names would blur the word rules.
+    pub(super) fn has_parameter(&self) -> bool {
+        self.0.iter().any(|t| match t {
+            Token::Symbol(s) => matches!(s, b'?' | b':' | b'@' | b'#'),
+            Token::Word(w) => w.starts_with('$'),
+            Token::Quoted(_) => false,
+        })
+    }
+
+    /// Every name where the grammar allows a table, and whether a schema precedes it: after `FROM`, `JOIN` and `IN`, and
+    /// after `,`, `(` and `.` inside a `FROM` clause (also with its `ON` conditions). Aliases such as `count(*) AS links`
+    /// do not count, nor does a name before a `.` (schema or alias).
+    fn table_names(&self) -> Vec<(&str, bool)> {
         let mut names = Vec::new();
         // One entry per open parenthesis: are we inside a `FROM` clause? A new group starts like its surroundings.
         let mut from = vec![false];
@@ -190,7 +216,11 @@ impl Text {
                 _ => false,
             };
             match token {
-                Token::Word(w) | Token::Quoted(w) if position => names.push(w.as_str()),
+                Token::Word(w) | Token::Quoted(w)
+                    if position && self.0.get(i + 1) != Some(&Token::Symbol(b'.')) =>
+                {
+                    names.push((w.as_str(), previous == Some(&Token::Symbol(b'.'))));
+                }
                 _ => {}
             }
             match token {
@@ -215,21 +245,25 @@ impl Text {
         names
     }
 
-    /// Tables whose read without a column is harmless: If the statement reads from no object of the file outside
-    /// `views` (and from no system table), only an allowed view can have led to one; otherwise nothing is allowed.
-    pub(super) fn unnamed_tables(
+    /// First table of the statement that is neither an allowed view nor a CTE. The authorizer alone is not enough: SQLite
+    /// does not ask it about the columns that `NATURAL JOIN` and `USING` compare, and reports a table without any read
+    /// column (`count(*)`) without telling who reads it. `closed` are all objects and modules of the connection.
+    pub(super) fn foreign_table(
         &self,
         views: &HashSet<String>,
-        objects: &HashSet<String>,
-    ) -> HashSet<String> {
-        let clean = self.table_names().into_iter().all(|w| {
-            views.contains(w)
-                || !(objects.contains(w) || w.starts_with("sqlite_") || w.starts_with("pragma_"))
-        });
-        if !clean {
-            return HashSet::new();
-        }
-        objects.iter().cloned().chain(self.ctes()).collect()
+        closed: &HashSet<String>,
+    ) -> Option<String> {
+        let ctes = self.outer_ctes();
+        self.table_names()
+            .into_iter()
+            .find(|(name, qualified)| {
+                !views.contains(*name)
+                    && (*qualified || !ctes.contains(name))
+                    && (closed.contains(*name)
+                        || name.starts_with("sqlite_")
+                        || name.starts_with("pragma_"))
+            })
+            .map(|(name, _)| name.to_owned())
     }
 }
 
@@ -271,17 +305,16 @@ mod tests {
 
     // spec: AI-102
     #[test]
-    fn a_table_named_in_the_text_closes_the_count_rule() {
+    fn a_table_outside_the_allowlist_is_found_in_every_position() {
         let views = set(&["q_urls"]);
-        let objects = set(&["q_urls", "urls", "q_page_html"]);
-        let open = Text::new("SELECT count(*) FROM q_urls").unnamed_tables(&views, &objects);
-        assert!(open.contains("urls"));
+        let closed = set(&["q_urls", "urls", "q_page_html", "links", "dbstat"]);
         for sql in [
             "SELECT count(*) FROM URLS",
             "SELECT count(*) FROM 'urls'",
             "SELECT count(*) FROM main.[urls], q_urls",
             "SELECT count(*) FROM q_page_html",
             "SELECT count(*) FROM sqlite_schema",
+            "SELECT count(*) FROM dbstat",
             "SELECT count(*) FROM (urls)",
             "SELECT count(*) FROM (q_urls, urls)",
             "SELECT count(*) FROM q_urls a JOIN q_urls b ON a.x = b.x, urls",
@@ -290,16 +323,50 @@ mod tests {
             "SELECT 1 IN main.urls FROM q_urls",
             "SELECT count(*) FROM q_urls window, urls",
             "SELECT count(*) FROM q_urls WHERE 1 UNION SELECT count(*) FROM/**/urls",
+            "SELECT q.address FROM q_urls AS q NATURAL JOIN urls",
+            "SELECT 1 FROM q_urls JOIN urls USING (address)",
+            "SELECT 1 FROM q_urls WHERE EXISTS (SELECT 1 FROM urls)",
+            "SELECT count(*) FROM \u{feff}urls",
+            "SELECT count(*) FROM \u{feff} \u{feff}urls",
+            "WITH links AS (SELECT 1) SELECT 1 FROM main.links",
+            "WITH a AS (WITH links AS (SELECT 1) SELECT 1) SELECT 1 FROM q_urls NATURAL JOIN links",
+            "SELECT (WITH links AS (SELECT 1) SELECT 1) FROM q_urls NATURAL JOIN links",
+            "WITH a AS (SELECT 1) SELECT 1 FROM links, (SELECT 1 AS links)",
         ] {
-            let tables = Text::new(sql).unnamed_tables(&views, &objects);
-            assert!(tables.is_empty(), "{sql}");
+            assert!(
+                Text::new(sql).foreign_table(&views, &closed).is_some(),
+                "{sql}"
+            );
         }
         for sql in [
             "SELECT a, count(*) AS urls FROM q_urls GROUP BY a ORDER BY a, urls",
             "WITH t AS (SELECT count(*) AS urls FROM q_urls) SELECT 1, t.urls, urls FROM t",
+            "WITH links AS (SELECT 1 AS id), urls(id) AS (SELECT 2) SELECT 1 FROM urls JOIN links ON (links.id = 1)",
+            "SELECT 1 FROM main.q_urls links JOIN q_urls b ON (links.x = b.x)",
         ] {
-            let tables = Text::new(sql).unnamed_tables(&views, &objects);
-            assert!(!tables.is_empty(), "{sql}");
+            assert_eq!(Text::new(sql).foreign_table(&views, &closed), None, "{sql}");
+        }
+    }
+
+    // spec: AI-102
+    #[test]
+    fn bind_parameters_are_found() {
+        for sql in [
+            "SELECT ?",
+            "SELECT ?1",
+            "SELECT :select",
+            "SELECT @a",
+            "SELECT $a",
+            "SELECT #1",
+        ] {
+            assert!(Text::new(sql).has_parameter(), "{sql}");
+        }
+        for sql in [
+            "SELECT ':a' || \"$b\"",
+            "SELECT a$b FROM q_urls",
+            "SELECT a ->> '$.x'",
+        ] {
+            assert!(!Text::new(sql).has_parameter(), "{sql}");
         }
     }
 

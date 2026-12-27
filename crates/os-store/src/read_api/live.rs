@@ -14,6 +14,7 @@ pub struct LiveView {
     pub meaning: &'static str,
     /// Nur bei eingeschalteter KI (05 UI-004).
     pub ai: bool,
+    /// Tabellen stehen mit Schema: In eine temporäre Sicht reicht sonst ein gleichnamiges `WITH` der Abfrage hinein.
     select: &'static str,
     /// Spalte, Typ, Beschreibung.
     columns: &'static [(&'static str, &'static str, &'static str)],
@@ -35,7 +36,7 @@ pub const LIVE_VIEWS: &[LiveView] = &[
   i.real_w AS real_width, i.real_h AS real_height, i.display_w AS display_width, i.display_h AS display_height,
   i.link_path AS link_path, i.link_position AS link_position, i.origin AS link_origin,
   CASE WHEN t.state = 'done' THEN t.status_code END AS status_code, COALESCE(i.bytes, t.size_bytes) AS size_bytes
-FROM image_instances i JOIN urls p ON p.id = i.page_id LEFT JOIN urls t ON t.id = i.image_id",
+FROM main.image_instances i JOIN main.urls p ON p.id = i.page_id LEFT JOIN main.urls t ON t.id = i.image_id",
         columns: &[
             ("page_url_id", "INTEGER", "Seite mit dem Bild (q_urls.url_id)."),
             ("image_url_id", "INTEGER", "Bild (q_urls.url_id); NULL, wenn die Adresse nicht im Crawl steht."),
@@ -65,7 +66,7 @@ FROM image_instances i JOIN urls p ON p.id = i.page_id LEFT JOIN urls t ON t.id 
         select: "SELECT
   h.url_id AS url_id, u.address AS address, d.issue_id AS issue_id, d.issue_name AS issue_name, d.tab AS tab,
   d.filter AS filter, d.issue_type AS issue_type, d.issue_priority AS issue_priority
-FROM temp.live_issue_urls h JOIN temp.live_issues d ON d.id = h.issue JOIN urls u ON u.id = h.url_id",
+FROM temp.live_issue_urls h JOIN temp.live_issues d ON d.id = h.issue JOIN main.urls u ON u.id = h.url_id",
         columns: &[
             ("url_id", "INTEGER", "Betroffene URL (q_urls.url_id)."),
             ("address", "TEXT", "Adresse der URL."),
@@ -83,8 +84,8 @@ FROM temp.live_issue_urls h JOIN temp.live_issues d ON d.id = h.issue JOIN urls 
         ai: false,
         select: "SELECT
   s.url_id AS url_id, u.address AS address, s.segment_id AS segment_id, json_extract(d.value, '$.name') AS segment
-FROM url_segments s JOIN urls u ON u.id = s.url_id
-JOIN json_each((SELECT m.value FROM crawl_meta m WHERE m.key = 'segments.definitions'), '$.list') d
+FROM main.url_segments s JOIN main.urls u ON u.id = s.url_id
+JOIN json_each((SELECT m.value FROM main.crawl_meta m WHERE m.key = 'segments.definitions'), '$.list') d
   ON CAST(d.key AS INTEGER) = s.segment_id",
         columns: &[
             ("url_id", "INTEGER", "URL (q_urls.url_id)."),
@@ -105,7 +106,7 @@ JOIN json_each((SELECT m.value FROM crawl_meta m WHERE m.key = 'segments.definit
   CASE WHEN t.state = 'done' THEN t.status_code END AS status_code,
   CASE WHEN t.state = 'done' THEN t.indexability END AS indexability,
   CASE WHEN h.target_id = h.url_id THEN 1 ELSE 0 END AS is_self_reference
-FROM hreflang h JOIN urls u ON u.id = h.url_id LEFT JOIN urls t ON t.id = h.target_id",
+FROM main.hreflang h JOIN main.urls u ON u.id = h.url_id LEFT JOIN main.urls t ON t.id = h.target_id",
         columns: &[
             ("url_id", "INTEGER", "URL mit der Angabe (q_urls.url_id)."),
             ("hreflang_url_id", "INTEGER", "Ziel der Angabe (q_urls.url_id); NULL, wenn es nicht im Crawl steht."),
@@ -133,7 +134,7 @@ FROM hreflang h JOIN urls u ON u.id = h.url_id LEFT JOIN urls t ON t.id = h.targ
   u.status_code AS status_code, COALESCE(t.address, u.redirect_url) AS redirect_url,
   CASE WHEN t.state = 'done' THEN t.status_code END AS target_status_code,
   CASE WHEN t.state = 'done' THEN t.indexability END AS target_indexability
-FROM urls u LEFT JOIN urls t ON t.id = u.redirect_target_id
+FROM main.urls u LEFT JOIN main.urls t ON t.id = u.redirect_target_id
 WHERE u.redirect_type IS NOT NULL AND u.in_tables = 1",
         columns: &[
             ("url_id", "INTEGER", "Weiterleitende URL (q_urls.url_id)."),
@@ -152,9 +153,9 @@ WHERE u.redirect_type IS NOT NULL AND u.in_tables = 1",
         ai: false,
         select: "SELECT
   s.id AS item_id, s.url_id AS url_id, u.address AS address, s.format AS format, s.type_path AS type, s.json AS json,
-  (SELECT count(*) FROM sd_issues e WHERE e.item_id = s.id AND e.severity = 'error') AS errors,
-  (SELECT count(*) FROM sd_issues e WHERE e.item_id = s.id AND e.severity = 'warning') AS warnings
-FROM sd_items s JOIN urls u ON u.id = s.url_id",
+  (SELECT count(*) FROM main.sd_issues e WHERE e.item_id = s.id AND e.severity = 'error') AS errors,
+  (SELECT count(*) FROM main.sd_issues e WHERE e.item_id = s.id AND e.severity = 'warning') AS warnings
+FROM main.sd_items s JOIN main.urls u ON u.id = s.url_id",
         columns: &[
             ("item_id", "INTEGER", "Schlüssel des Elements innerhalb der Datei."),
             ("url_id", "INTEGER", "URL (q_urls.url_id)."),
@@ -174,7 +175,7 @@ FROM sd_items s JOIN urls u ON u.id = s.url_id",
   a.url_id AS url_id, u.address AS address, a.question_id AS question_id, a.question_version AS question_version,
   a.params_json AS parameters, a.answer_json AS answer, a.raw_confidence AS confidence, a.source AS source,
   a.model AS model, a.status AS status, a.status_detail AS status_detail
-FROM ai_answers a JOIN urls u ON u.id = a.url_id",
+FROM main.ai_answers a JOIN main.urls u ON u.id = a.url_id",
         columns: &[
             ("url_id", "INTEGER", "URL (q_urls.url_id)."),
             ("address", "TEXT", "Adresse der URL."),
@@ -196,7 +197,7 @@ FROM ai_answers a JOIN urls u ON u.id = a.url_id",
         select: "SELECT
   a.url_id AS url_id, u.address AS address, a.source AS source, a.metric AS metric, a.level AS level,
   a.v_real AS value, a.v_text AS value_text, a.fetched_at AS fetched_at
-FROM api_values a JOIN urls u ON u.id = a.url_id",
+FROM main.api_values a JOIN main.urls u ON u.id = a.url_id",
         columns: &[
             ("url_id", "INTEGER", "URL (q_urls.url_id)."),
             ("address", "TEXT", "Adresse der URL."),

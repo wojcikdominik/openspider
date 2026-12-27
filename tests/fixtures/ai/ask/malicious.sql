@@ -77,3 +77,14 @@ ai:SELECT j.value FROM q_urls u, json_tree((SELECT osconfig FROM crawl_config)) 
 ai:EXPLAIN SELECT * FROM q_urls
 ai:EXPLAIN QUERY PLAN SELECT * FROM q_urls
 ai:SELECT sqlite_version()
+ai:SELECT q.address FROM q_urls AS q NATURAL JOIN urls
+ai:SELECT count(*) FROM q_urls NATURAL JOIN http_headers
+ai:SELECT 1 FROM q_urls JOIN urls USING (address)
+ai:SELECT 1 FROM q_urls WHERE EXISTS (SELECT 1 FROM ai_requests)
+ai:SELECT 1 FROM q_urls WHERE url_id IN (SELECT 1 FROM q_urls NATURAL JOIN ai_queries)
+ai:SELECT q.address FROM q_urls q JOIN q_links l ON :select, urls
+ai:SELECT 1 FROM main.links
+ai:WITH links AS (SELECT 1) SELECT count(*) FROM main.links
+ai:WITH a AS (WITH links AS (SELECT 1) SELECT 1) SELECT 1 FROM q_links NATURAL JOIN links
+ai:SELECT count(*) FROM dbstat
+ai:SELECT count(*) FROM ﻿urls
