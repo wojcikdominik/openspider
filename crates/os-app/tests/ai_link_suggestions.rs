@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use os_app::dto::OpState;
 use os_app::App;
 use os_engine::testing::{crawl_fixture_with, test_deps};
-use os_model::config::{SegmentCondition, SegmentConfig, SegmentGroup, SegmentOp};
-use os_model::CrawlConfig;
+use os_model::config::{SegmentCondition, SegmentConfig, SegmentGroup};
+use os_model::{CrawlConfig, SegmentOp};
 use serde_json::{json, Value};
 use support::*;
 

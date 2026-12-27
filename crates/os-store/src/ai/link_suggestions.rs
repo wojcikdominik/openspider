@@ -82,6 +82,11 @@ pub fn settings(conn: &Connection) -> Result<Option<String>, StoreError> {
         .optional()?)
 }
 
+/// Speichert die Einstellungen als JSON.
+pub fn set_settings(conn: &Connection, json: &str) -> Result<(), StoreError> {
+    crate::meta::set_meta(conn, SETTINGS_KEY, json)
+}
+
 /// Seite, die Quelle oder Ziel sein kann: internes HTML mit Status 200, indexierbar.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LinkPage {
@@ -370,7 +375,7 @@ pub fn begin(
     settings_json: &str,
 ) -> Result<Vec<Suggestion>, StoreError> {
     savepoint(conn, || {
-        crate::meta::set_meta(conn, SETTINGS_KEY, settings_json)?;
+        set_settings(conn, settings_json)?;
         let wanted: BTreeSet<(i64, i64)> = pairs.iter().map(|p| (p.source, p.target)).collect();
         let mut known: BTreeMap<(i64, i64), Suggestion> = BTreeMap::new();
         for s in all(conn)? {

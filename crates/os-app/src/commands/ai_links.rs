@@ -22,9 +22,8 @@ use os_ai::tasks::links::run::{
 use os_ai::tasks::links::LinkSettings;
 use os_analyze::semantic;
 use os_model::CrawlConfig;
-use os_store::ai::link_suggestions::{self as store, ViewRow, SETTINGS_KEY};
+use os_store::ai::link_suggestions::{self as store, ViewRow};
 use os_store::ai::suggestions::ReviewStatus;
-use os_store::{CrawlFile, OpenMode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -168,9 +167,9 @@ fn job(s: &SessionInfo, settings: LinkSettings, confirmed: bool, retry_refusals:
     }
 }
 
-fn stored_settings(file: &CrawlFile) -> Result<Option<LinkSettings>, os_store::StoreError> {
-    // Eine neuere Version kann Werte schreiben, die diese nicht kennt; dann gilt die Vorgabe.
-    Ok(store::settings(file.conn())?.and_then(|json| serde_json::from_str(&json).ok()))
+/// Eine neuere Version kann Werte schreiben, die diese nicht kennt; dann gilt die Vorgabe.
+fn parse_settings(json: Option<String>) -> Option<LinkSettings> {
+    json.and_then(|json| serde_json::from_str(&json).ok())
 }
 
 /// Einstellungen des nächsten Laufs: die vorgemerkten, sonst die gespeicherten, sonst die Vorgaben.
@@ -184,7 +183,9 @@ async fn settings_for(
     }
     Ok(app
         .read_pool()
-        .run(s.key.clone(), |file, _| stored_settings(file))
+        .run(s.key.clone(), |file, _| {
+            Ok(parse_settings(store::settings(file.conn())?))
+        })
         .await?
         .unwrap_or_default())
 }
@@ -373,7 +374,7 @@ fn links_list<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
             .read_pool()
             .run(s.key, move |file, _| {
                 Ok((
-                    stored_settings(file)?,
+                    parse_settings(store::settings(file.conn())?),
                     segments(file, &config)?,
                     store::status_counts(file.conn())?,
                     store::view(file.conn())?,
@@ -431,26 +432,25 @@ fn links_set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
     Box::pin(async move {
         let args: SetArgs = parse_args(args)?;
         let s = writable_session(app, &ctx).await?;
-        blocking(move || {
-            let file =
-                CrawlFile::open(&s.path, OpenMode::ReadWrite).map_err(|e| store_error(&e))?;
-            let settings = LinkSettings {
-                min_fit: args.min_fit,
-                max_per_target: args.max_per_target,
-                max_per_source: args.max_per_source,
-                ..stored_settings(&file)
-                    .map_err(|e| store_error(&e))?
-                    .unwrap_or_default()
-            };
-            if let Some(field) = settings.invalid_field() {
-                return Err(setting_error(field));
-            }
-            let json = serde_json::to_string(&settings)
-                .map_err(|e| internal("ai links", e.to_string()))?;
-            file.set_meta(SETTINGS_KEY, &json)
-                .map_err(|e| store_error(&e))
-        })
-        .await?;
+        let invalid = app
+            .write_queue()
+            .submit(s.key.clone(), move |conn| {
+                let settings = LinkSettings {
+                    min_fit: args.min_fit,
+                    max_per_target: args.max_per_target,
+                    max_per_source: args.max_per_source,
+                    ..parse_settings(store::settings(conn)?).unwrap_or_default()
+                };
+                let invalid = settings.invalid_field();
+                if invalid.is_none() {
+                    store::set_settings(conn, &json!(settings).to_string())?;
+                }
+                Ok(invalid)
+            })
+            .await?;
+        if let Some(field) = invalid {
+            return Err(setting_error(field));
+        }
         Ok(Value::Null)
     })
 }
@@ -480,12 +480,12 @@ fn links_review<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
             Decision::Reject => ReviewStatus::Rejected,
             Decision::Reset => ReviewStatus::Open,
         };
-        let r = blocking(move || {
-            let file =
-                CrawlFile::open(&s.path, OpenMode::ReadWrite).map_err(|e| store_error(&e))?;
-            store::review(file.conn(), &args.ids, to).map_err(|e| store_error(&e))
-        })
-        .await?;
+        let r = app
+            .write_queue()
+            .submit(s.key.clone(), move |conn| {
+                store::review(conn, &args.ids, to)
+            })
+            .await?;
         Ok(json!({ "changed": r.changed, "overLimit": r.over_limit }))
     })
 }
