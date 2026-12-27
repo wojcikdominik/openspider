@@ -81,7 +81,6 @@ impl Estimate {
 
 /// Aufruf eines KI-Werkzeugs auf einer Crawl-Datei.
 pub(super) struct Call<'a> {
-    pub ctx: &'a ToolContext,
     pub host: Arc<dyn AiHost>,
     pub id: String,
     pub path: PathBuf,
@@ -144,7 +143,6 @@ impl<'a> Call<'a> {
             }
         }
         Ok(Self {
-            ctx,
             host,
             path,
             cfg,

@@ -142,10 +142,12 @@ impl Bench {
         call(self.ctx.clone(), tool, args).await
     }
 
-    /// Anfragen, die Seiteninhalte tragen (ohne das Laden der Modellliste).
+    /// Anfragen, die Seiteninhalte tragen (ohne das Laden der Modellliste und die Steuerung des Mocks).
     fn posts(&self) -> usize {
         let log = self.mock.requests();
-        log.iter().filter(|r| r.method == "POST").count()
+        log.iter()
+            .filter(|r| r.method == "POST" && !r.path.starts_with("/__mock/"))
+            .count()
     }
 
     fn file(&self, id: &str, mode: OpenMode) -> CrawlFile {
@@ -287,7 +289,13 @@ async fn without_consent_nothing_is_sent_and_entries_stay_pending() {
         assert_eq!(error.code(), "consent_required");
         assert!(!error.retryable());
         let text = error.to_string();
-        let mut parts = vec!["OpenAI", "model: ", &host, "decision", "Confirm data flow"];
+        let mut parts = vec![
+            "provider: openai",
+            "model: ",
+            &host,
+            "decision",
+            "Confirm data flow",
+        ];
         let fields = question_fields().ids();
         parts.extend(fields.iter().map(|f| &f[..]));
         for part in parts {

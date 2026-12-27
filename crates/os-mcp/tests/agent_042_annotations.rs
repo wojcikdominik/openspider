@@ -220,7 +220,7 @@ async fn tool_and_parameter_descriptions_in_tools_list_are_english() {
 /// - verändert Zustand: startet/steuert Crawls, schreibt Dateien oder löst Anbieteraufrufe aus;
 /// - kann zerstören: beendet, löscht oder überschreibt unwiderruflich (`stop_crawl`; `export` überschreibt nie);
 /// - wirkt nach außen: kann Anfragen an fremde Server senden (Crawl, Linkmetrik-/KI-Anbieter) → `openWorldHint`.
-const CLASSIFICATION: [(&str, bool, bool, bool, bool); 17] = [
+const CLASSIFICATION: [(&str, bool, bool, bool, bool); 20] = [
     ("list_crawls", true, false, false, false),
     ("crawl_overview", true, false, false, false),
     ("query_urls", true, false, false, false),
