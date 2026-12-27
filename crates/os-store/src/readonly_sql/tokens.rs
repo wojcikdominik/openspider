@@ -168,30 +168,68 @@ impl Text {
             .map(str::to_owned)
     }
 
-    /// Tables whose read without a column is harmless: If the text names no object of the file outside `views` (and no
-    /// system table), only an allowed view can have led to one; otherwise nothing is allowed.
+    /// Names of the common table expressions, for the bodies of the allowed views and for the statement itself.
+    pub(super) fn ctes(&self) -> HashSet<String> {
+        self.cte_names().into_iter().map(str::to_owned).collect()
+    }
+
+    /// Every name where the grammar allows a table: after `FROM`, `JOIN` and `IN`, and after `,`, `(` and `.` inside a
+    /// `FROM` clause (also with its `ON` conditions). Aliases such as `count(*) AS links` do not count.
+    fn table_names(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        // One entry per open parenthesis: are we inside a `FROM` clause? A new group starts like its surroundings.
+        let mut from = vec![false];
+        for (i, token) in self.0.iter().enumerate() {
+            let inside = from.last().copied().unwrap_or(true);
+            let previous = i.checked_sub(1).and_then(|j| self.0.get(j));
+            let after_in = |j: Option<usize>| j.is_some_and(|j| self.word_at(j, "in"));
+            let position = match previous {
+                Some(Token::Word(w)) => matches!(w.as_str(), "from" | "join" | "in"),
+                Some(Token::Symbol(b',' | b'(')) => inside,
+                Some(Token::Symbol(b'.')) => inside || after_in(i.checked_sub(3)),
+                _ => false,
+            };
+            match token {
+                Token::Word(w) | Token::Quoted(w) if position => names.push(w.as_str()),
+                _ => {}
+            }
+            match token {
+                Token::Symbol(b'(') => from.push(inside),
+                Token::Symbol(b')') if from.len() > 1 => {
+                    from.pop();
+                }
+                // Reserved words only; words SQLite also takes as names (`window`) must not end the clause.
+                Token::Word(w) => {
+                    if let Some(state) = from.last_mut() {
+                        match w.as_str() {
+                            "from" | "join" => *state = true,
+                            "select" | "where" | "group" | "order" | "having" | "limit"
+                            | "union" | "except" | "intersect" => *state = false,
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        names
+    }
+
+    /// Tables whose read without a column is harmless: If the statement reads from no object of the file outside
+    /// `views` (and from no system table), only an allowed view can have led to one; otherwise nothing is allowed.
     pub(super) fn unnamed_tables(
         &self,
         views: &HashSet<String>,
         objects: &HashSet<String>,
     ) -> HashSet<String> {
-        let clean = self.0.iter().all(|t| match t {
-            Token::Word(w) | Token::Quoted(w) => {
-                views.contains(w)
-                    || !(objects.contains(w)
-                        || w.starts_with("sqlite_")
-                        || w.starts_with("pragma_"))
-            }
-            Token::Symbol(_) => true,
+        let clean = self.table_names().into_iter().all(|w| {
+            views.contains(w)
+                || !(objects.contains(w) || w.starts_with("sqlite_") || w.starts_with("pragma_"))
         });
         if !clean {
             return HashSet::new();
         }
-        objects
-            .iter()
-            .cloned()
-            .chain(self.cte_names().into_iter().map(str::to_owned))
-            .collect()
+        objects.iter().cloned().chain(self.ctes()).collect()
     }
 }
 
@@ -244,9 +282,24 @@ mod tests {
             "SELECT count(*) FROM main.[urls], q_urls",
             "SELECT count(*) FROM q_page_html",
             "SELECT count(*) FROM sqlite_schema",
+            "SELECT count(*) FROM (urls)",
+            "SELECT count(*) FROM (q_urls, urls)",
+            "SELECT count(*) FROM q_urls a JOIN q_urls b ON a.x = b.x, urls",
+            "SELECT (SELECT count(*) FROM urls), 1 FROM q_urls",
+            "SELECT 1 IN urls FROM q_urls",
+            "SELECT 1 IN main.urls FROM q_urls",
+            "SELECT count(*) FROM q_urls window, urls",
+            "SELECT count(*) FROM q_urls WHERE 1 UNION SELECT count(*) FROM/**/urls",
         ] {
             let tables = Text::new(sql).unnamed_tables(&views, &objects);
             assert!(tables.is_empty(), "{sql}");
+        }
+        for sql in [
+            "SELECT a, count(*) AS urls FROM q_urls GROUP BY a ORDER BY a, urls",
+            "WITH t AS (SELECT count(*) AS urls FROM q_urls) SELECT 1, t.urls, urls FROM t",
+        ] {
+            let tables = Text::new(sql).unnamed_tables(&views, &objects);
+            assert!(!tables.is_empty(), "{sql}");
         }
     }
 

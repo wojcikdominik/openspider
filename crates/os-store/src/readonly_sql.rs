@@ -26,6 +26,9 @@ struct Policy {
     functions: HashSet<String>,
     /// Lowercase names of the readable `q_` views; `None` = no allowlist (AGENT-014).
     views: Option<HashSet<String>>,
+    /// Names of the CTEs in the bodies of `views`, without those the statement defines itself: SQLite reports what such
+    /// a CTE reads with its name as `source` (`q_manifest`).
+    inner: HashSet<String>,
     /// Functions the statement itself may call (AI-102); view bodies may use every builtin.
     own_functions: Option<HashSet<String>>,
     /// `SQLITE_RECURSIVE` (recursive CTE) is allowed; only with the AI-102 configuration.
@@ -40,6 +43,11 @@ impl Policy {
         self.views
             .as_ref()
             .is_some_and(|views| views.contains(&name.to_ascii_lowercase()))
+    }
+
+    /// Does the access come from the body of an allowed view?
+    fn from_view(&self, source: &str) -> bool {
+        self.is_view(source) || self.inner.contains(&source.to_ascii_lowercase())
     }
 }
 
@@ -66,10 +74,9 @@ unsafe extern "C" fn authorize(
         ffi::SQLITE_SELECT => ffi::SQLITE_OK,
         ffi::SQLITE_FUNCTION => {
             let name = unsafe { ctext(b) }.to_ascii_lowercase();
-            let listed = policy
-                .own_functions
-                .as_ref()
-                .is_none_or(|own| own.contains(&name) || policy.is_view(&unsafe { ctext(source) }));
+            let listed = policy.own_functions.as_ref().is_none_or(|own| {
+                own.contains(&name) || policy.from_view(&unsafe { ctext(source) })
+            });
             if listed && policy.functions.contains(&name) && name != "load_extension" {
                 ffi::SQLITE_OK
             } else {
@@ -82,7 +89,7 @@ unsafe extern "C" fn authorize(
             let column = unsafe { ctext(b) };
             if policy.views.is_none()
                 || policy.is_view(&table)
-                || policy.is_view(&source)
+                || policy.from_view(&source)
                 || (column.is_empty() && policy.unnamed.contains(&table.to_ascii_lowercase()))
             {
                 ffi::SQLITE_OK
@@ -186,7 +193,7 @@ fn sandboxed<T>(
         .prepare("SELECT lower(name) FROM pragma_function_list WHERE builtin=1")?
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<Result<HashSet<_>, _>>()?;
-    let mut unnamed = HashSet::new();
+    let (mut unnamed, mut inner) = (HashSet::new(), HashSet::new());
     if let Some(views) = &setup.views {
         let objects = conn
             .prepare("SELECT lower(name) FROM sqlite_schema WHERE type IN ('table','view')")?
@@ -199,10 +206,22 @@ fn sandboxed<T>(
             )));
         }
         unnamed = text.unnamed_tables(views, &objects);
+        let mut bodies =
+            conn.prepare("SELECT lower(name), sql FROM sqlite_schema WHERE type = 'view'")?;
+        let mut rows = bodies.query([])?;
+        while let Some(row) = rows.next()? {
+            if views.contains(&row.get::<_, String>(0)?) {
+                inner.extend(tokens::Text::new(&row.get::<_, String>(1)?).ctes());
+            }
+        }
+        for own in text.ctes() {
+            inner.remove(&own);
+        }
     }
     let policy = Box::new(Policy {
         functions,
         views: setup.views,
+        inner,
         own_functions: setup.own_functions,
         recursive: setup.recursive,
         unnamed,

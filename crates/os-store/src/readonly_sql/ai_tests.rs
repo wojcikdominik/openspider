@@ -84,6 +84,17 @@ fn every_allowed_view_can_be_listed_and_counted_in_any_spelling() {
     }
     let joined = "WITH t AS (SELECT * FROM q_urls) SELECT count(*) FROM t JOIN q_links l ON l.target_url_id = t.url_id";
     assert_eq!(ai(&path, joined).unwrap().rows, [[json!(98)]]);
+    // `q_manifest` reads through a CTE `m` of its own; a CTE of the statement with that name opens nothing.
+    for sql in [
+        "WITH m AS (SELECT * FROM urls) SELECT * FROM m",
+        "WITH m AS (SELECT * FROM crawl_meta) SELECT * FROM m",
+        "WITH m AS (SELECT readfile('x') AS a) SELECT a FROM m",
+        "WITH m(a) AS (SELECT count(*) FROM links) SELECT a FROM m, q_manifest",
+    ] {
+        assert!(ai(&path, sql).is_err(), "{sql}");
+    }
+    let own = "WITH m AS (SELECT address FROM q_urls) SELECT count(*) AS links FROM m";
+    assert_eq!(ai(&path, own).unwrap().rows.len(), 1);
     // Without the text rule a count over an internal table would look the same to the authorizer.
     assert!(ai(&path, "SELECT count(*) FROM links").is_err());
 }

@@ -298,11 +298,7 @@ pub(super) fn evaluate(
     };
     sandboxed(path, sql, setup, |stmt, deadline| {
         let mut result = AiQueryResult {
-            columns: stmt
-                .column_names()
-                .iter()
-                .map(|c| (*c).to_owned())
-                .collect(),
+            columns: stmt.column_names().map(str::to_owned).collect(),
             ..AiQueryResult::default()
         };
         let mut bytes = json!(result.columns).to_string().len();
