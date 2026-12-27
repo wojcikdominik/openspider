@@ -582,9 +582,15 @@ pub fn commit(conn: &Connection, c: &SuggestionCommit) -> Result<Vec<i64>, Store
         if let Some(last) = ids.last() {
             record.request_id = Some(*last);
         }
-        // Nutzerentscheidungen ändert nur die Prüfung (AI-076), nie ein Lauf.
+        // Nutzerentscheidungen ändert nur die Prüfung (AI-076), nie ein Lauf. Ausnahme: Abgelehnt waren die alten
+        // Kandidaten; neue vom Anbieter sind wieder offen. Aus dem Cache kommen dieselben, sie bleiben abgelehnt.
         if let Some(old) = load(conn, record.url_id, &record.element)? {
-            record.review = old.review;
+            let new_answer = !record.candidates.is_empty()
+                && c.requests.iter().any(|(request, _)| !request.cache_hit);
+            record.review = match old.review {
+                ReviewStatus::Rejected if new_answer => ReviewStatus::Open,
+                kept => kept,
+            };
             record.accepted = old.accepted;
         }
         save(conn, &record)?;
@@ -604,8 +610,7 @@ pub fn commit(conn: &Connection, c: &SuggestionCommit) -> Result<Vec<i64>, Store
 }
 
 /// Legt Einträge `Pending` für die URLs des Geltungsbereichs an (vor dem Senden, AI-020: offen). Vorhandene
-/// Nutzerentscheidungen (Review, übernommener Wert) und Fokus-Begriffe bleiben erhalten; nur `Rejected` wird `Open`, weil
-/// die abgelehnten Kandidaten ersetzt werden.
+/// Nutzerentscheidungen (Review, übernommener Wert) und Fokus-Begriffe bleiben erhalten.
 pub fn mark_pending(
     conn: &Connection,
     element: &str,
@@ -621,11 +626,7 @@ pub fn mark_pending(
             r.run_id = run_id;
             r.focus = focus.get(&url_id).cloned();
             if let Some(old) = old {
-                // Abgelehnt waren die alten Kandidaten; die neuen gehören wieder in die Arbeitsliste `Open` (AI-076).
-                r.review = match old.review {
-                    ReviewStatus::Rejected => ReviewStatus::Open,
-                    kept => kept,
-                };
+                r.review = old.review;
                 r.accepted = old.accepted;
                 r.subject = old.subject;
             }
@@ -1034,12 +1035,8 @@ mod tests {
             .is_empty());
     }
 
-    // spec: AI-020 [M4]
-    // Nachtrag 26.11.2026: Protokollzeile, Cache-Eintrag und Ergebnis entstehen gemeinsam oder gar nicht.
-    #[test]
-    fn commit_is_atomic_and_sets_the_last_request_id() {
-        let conn = db();
-        let req = RequestRecord {
+    fn request() -> RequestRecord {
+        RequestRecord {
             run_id: 1,
             timestamp: "2026-11-26T08:00:01Z".into(),
             task: "suggest-title".into(),
@@ -1073,7 +1070,53 @@ mod tests {
             over_reservation: false,
             confidence_mismatch: false,
             estimated_input_tokens: Some(90),
-        };
+        }
+    }
+
+    // spec: AI-076 [M4]
+    // Neue Kandidaten vom Anbieter stehen nach einer Ablehnung wieder unter `Open`; dieselben aus dem Cache und Einträge
+    // ohne Kandidaten bleiben `Rejected`, übernommene bleiben übernommen.
+    #[test]
+    fn only_new_candidates_reopen_a_rejected_entry() {
+        for (review, cache_hit, with_candidates, expected) in [
+            (ReviewStatus::Rejected, false, true, ReviewStatus::Open),
+            (ReviewStatus::Rejected, true, true, ReviewStatus::Rejected),
+            (ReviewStatus::Rejected, false, false, ReviewStatus::Rejected),
+            (ReviewStatus::Accepted, false, true, ReviewStatus::Accepted),
+            (ReviewStatus::Edited, false, true, ReviewStatus::Edited),
+        ] {
+            let conn = db();
+            let mut old = record();
+            old.review = review;
+            save(&conn, &old).unwrap();
+            mark_pending(&conn, ELEMENT_TITLE, &[1], None).unwrap();
+            let mut req = request();
+            req.cache_hit = cache_hit;
+            let mut answer = record();
+            assert!(!answer.candidates.is_empty());
+            if !with_candidates {
+                answer.candidates.clear();
+            }
+            let answer = SuggestionCommit {
+                requests: vec![(req, RequestDetails::default())],
+                cache: Vec::new(),
+                record: answer,
+            };
+            commit(&conn, &answer).unwrap();
+            let stored = load(&conn, 1, ELEMENT_TITLE).unwrap().unwrap();
+            assert_eq!(
+                stored.review, expected,
+                "{review:?}, Cache {cache_hit}, Kandidaten {with_candidates}"
+            );
+        }
+    }
+
+    // spec: AI-020 [M4]
+    // Nachtrag 26.11.2026: Protokollzeile, Cache-Eintrag und Ergebnis entstehen gemeinsam oder gar nicht.
+    #[test]
+    fn commit_is_atomic_and_sets_the_last_request_id() {
+        let conn = db();
+        let req = request();
         let ok = SuggestionCommit {
             requests: vec![(req.clone(), RequestDetails::default())],
             cache: Vec::new(),
@@ -1094,28 +1137,6 @@ mod tests {
             .unwrap();
         assert_eq!(requests, 1);
         assert!(load(&conn, 99, ELEMENT_TITLE).unwrap().is_none());
-    }
-
-    // spec: AI-076 [M4]
-    // Ein neuer Lauf ersetzt abgelehnte Kandidaten: Der Eintrag ist danach wieder `Open`, auch nach dem Speichern der Antwort.
-    #[test]
-    fn a_new_run_reopens_a_rejected_entry() {
-        let conn = db();
-        let mut r = record();
-        r.review = ReviewStatus::Rejected;
-        save(&conn, &r).unwrap();
-        mark_pending(&conn, ELEMENT_TITLE, &[1], None).unwrap();
-        let pending = load(&conn, 1, ELEMENT_TITLE).unwrap().unwrap();
-        assert_eq!(pending.review, ReviewStatus::Open);
-        let answer = SuggestionCommit {
-            requests: Vec::new(),
-            cache: Vec::new(),
-            record: record(),
-        };
-        commit(&conn, &answer).unwrap();
-        let done = load(&conn, 1, ELEMENT_TITLE).unwrap().unwrap();
-        assert_eq!(done.review, ReviewStatus::Open);
-        assert!(!done.candidates.is_empty());
     }
 
     // spec: AI-070 [M4]
