@@ -635,7 +635,12 @@ async fn redirect_mapping_names_the_provider_of_an_own_embedding_prompt() {
     b.grant_to("openrouter", TaskType::Embedding, fields);
     b.call("redirect_mapping", args).await.unwrap();
     assert_eq!(b.posts(), 0, "Voranschlag");
-    let run = b.call("redirect_mapping", confirmed).await.unwrap();
+    let mut run = b.call("redirect_mapping", confirmed.clone()).await.unwrap();
+    if run.summary["price_changed"] == true {
+        // Den Preis nennt erst die jetzt geladene Liste.
+        assert_eq!(b.posts(), 0, "{}", run.summary);
+        run = b.call("redirect_mapping", confirmed).await.unwrap();
+    }
     assert_eq!(run.summary["end"], "Completed", "{}", run.summary);
     let log = b.mock.requests();
     let vectors: Vec<_> = log
