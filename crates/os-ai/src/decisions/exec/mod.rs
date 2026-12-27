@@ -316,6 +316,9 @@ pub struct RunOptions {
     /// Lokale Vorprüfung der Sprache (AI-057, Standard an) mit ihrer Mindestkonfidenz: bestätigt der Detektor die
     /// deklarierte Sprache, wird die Frage ohne Request mit `true` beantwortet. `None` = aus.
     pub local_language: Option<f64>,
+    /// Kennzeichen einer noch nicht gespeicherten Fassung (Fragentester, AI-042) im Cache-Schlüssel: Ihre Version ist noch
+    /// nicht vergeben, die Antworten gelten nur für genau diesen Entwurf.
+    pub draft: Option<String>,
 }
 
 impl Default for RunOptions {
@@ -332,6 +335,7 @@ impl Default for RunOptions {
             keep_latches: false,
             images: None,
             local_language: Some(crate::tasks::suggest::lang::MIN_CONFIDENCE),
+            draft: None,
         }
     }
 }
@@ -1208,7 +1212,10 @@ impl<'a> DecisionRun<'a> {
             CacheKeyInput {
                 task: route.task.as_str().to_string(),
                 definition_id: entry.instance.id.clone(),
-                definition_version: entry.instance.version.to_string(),
+                definition_version: match &self.options.draft {
+                    Some(tag) => format!("{}+draft.{tag}", entry.instance.version),
+                    None => entry.instance.version.to_string(),
+                },
                 params,
                 path: Some(route.path()),
                 provider: m.provider.clone(),

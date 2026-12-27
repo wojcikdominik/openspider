@@ -268,3 +268,76 @@ async fn a_pasted_sample_works_and_foreign_urls_are_refused() {
     assert_eq!(error.message_key, "err-ai-tester-count");
     assert_eq!(mock.log().len(), 1);
 }
+
+// spec: AI-042 [M4]
+// Entwurf aus dem Fragen-Editor: Die Einwilligung fragt nach seinen Feldern, gesendet wird die bearbeitete Fassung, das Profil
+// bleibt unverändert, und der Cache gilt nur für genau diese Fassung.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unsaved_draft_is_tested_as_edited() {
+    let (_dir, mock, app, path) = setup(NO_CONFIRMATION).await;
+    let draft = |instructions: &str| {
+        let mut q = page_type();
+        q["instructions"] = json!(instructions);
+        q["name"] = json!("Edited Type");
+        q["inputs"] = json!([
+            "url",
+            "title",
+            "meta_description",
+            "h1",
+            "h2",
+            "word_count",
+            "page_text"
+        ]);
+        q
+    };
+    let args =
+        |q: &Value| json!({"definition": q.to_string(), "paths": ["decisions"], "urls": [PAGE]});
+    let requests =
+        || async { call(&app, "ai.consentStatus", json!({})).await.unwrap()["requests"].clone() };
+    let first = draft("Which type is it? Draft one.");
+    assert_eq!(
+        requests().await,
+        json!([]),
+        "gespeicherte Frage ist bestätigt"
+    );
+    let mut prepare = args(&first);
+    prepare["prepare"] = json!(true);
+    done(&app, "ai.testerRun", prepare).await;
+    let asked = requests().await;
+    assert_eq!(asked.as_array().unwrap().len(), 1, "{asked}");
+    assert!(asked.to_string().contains("word_count"), "{asked}");
+    done(&app, "ai.testerRun", json!({})).await;
+    assert_eq!(requests().await, json!([]), "Vormerkung verworfen");
+    assert_eq!(mock.log().len(), 0);
+
+    grant(&app, std::slice::from_ref(&first));
+    let out = done(&app, "ai.testerRun", args(&first)).await;
+    let result = &out["results"][0];
+    assert_eq!(result["status"], "Success", "{out}");
+    let columns = result["columns"].as_array().unwrap();
+    assert!(
+        columns
+            .iter()
+            .any(|c| c["column"] == "Edited Type" && c["value"].is_string()),
+        "{columns:?}"
+    );
+    assert!(mock.log()[0].body.contains("Draft one."));
+
+    let again = done(&app, "ai.testerRun", args(&first)).await;
+    assert_eq!(again["results"][0]["cacheHit"], true, "{again}");
+    let second = done(&app, "ai.testerRun", args(&draft("Draft two."))).await;
+    assert_eq!(second["results"][0]["cacheHit"], false, "{second}");
+    let log = mock.log();
+    assert_eq!(log.len(), 2);
+    assert!(log[1].body.contains("Draft two."));
+
+    assert_eq!(counts(&path), Default::default());
+    let saved = CrawlFile::open(&path, OpenMode::ReadOnly).unwrap();
+    assert_eq!(saved.config().unwrap().ai.questions, [page_type()]);
+
+    // Systemfragen sind schreibgeschützt; ein Entwurf mit ihrer Kennung ist wie beim Speichern ungültig.
+    let mut system = first;
+    system["id"] = json!("soft-404");
+    let error = call(&app, "ai.testerRun", args(&system)).await.unwrap_err();
+    assert_eq!(error.message_key, "err-ai-tester-question");
+}

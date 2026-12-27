@@ -159,6 +159,8 @@ pub struct TestJob<'a> {
     /// Testbudget der Sitzung, nicht das Crawl-Budget.
     pub ledger: &'a dyn BudgetLedger,
     pub question: &'a QuestionDef,
+    /// Die Frage ist ein noch nicht gespeicherter Entwurf: Ihre Cache-Einträge gelten nur für genau diese Fassung.
+    pub draft: bool,
     pub paths: &'a [TestPath],
     pub items: &'a [RunItem],
     pub images: Option<&'a RunImages>,
@@ -177,11 +179,16 @@ pub async fn run<D>(
         env,
         ledger,
         question,
+        draft,
         paths,
         items,
         images,
         control,
     } = *job;
+    let draft = draft.then(|| {
+        let json = serde_json::to_value(question).unwrap_or_default();
+        crate::cache::params_hash(&json)
+    });
     runs::shadow_answers(conn, (question.id != PAGE_TYPE).then_some(PAGE_TYPE))?;
     let budget = ledger
         .snapshot()
@@ -234,6 +241,7 @@ pub async fn run<D>(
                         .map(|i| crate::run::images::image_run(i, true)),
                     // Der Test vergleicht gewählte Wege; die lokale Vorprüfung (AI-057) käme ihnen zuvor.
                     local_language: None,
+                    draft: draft.clone(),
                     ..RunOptions::default()
                 },
                 now: &now,

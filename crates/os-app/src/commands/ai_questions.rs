@@ -665,6 +665,29 @@ async fn save(app: &App, ctx: &CallCtx, args: SaveArgs) -> Result<SaveResult, Cm
     })
 }
 
+/// Entwurf des Fragen-Editors für den Fragentester (AI-042): geprüft wie beim Speichern, mit der Version, die er dabei
+/// bekäme. `true`, wenn er von der gespeicherten Frage abweicht.
+pub(super) fn draft(questions: &[Value], text: &str) -> Result<(QuestionDef, bool), CmdError> {
+    let invalid = |errors: Vec<QuestionFieldError>| {
+        let detail: Vec<String> = errors
+            .iter()
+            .map(|e| format!("{}: {}", e.field, e.message))
+            .collect();
+        CmdError::new(ErrorCode::InvalidInput, "err-ai-tester-question")
+            .with_detail(detail.join("; "))
+    };
+    let mut lib = Lib::build(questions)?;
+    let def = format::parse(text).map_err(|e| invalid(parse_errors(text, &e)))?;
+    let old = lib.library.get(&def.id).map(|(_, q)| q.clone());
+    let def = lib
+        .library
+        .save_user(def)
+        .map_err(|e| invalid(lib_errors(&e)))?
+        .clone();
+    let changed = old.as_ref() != Some(&def);
+    Ok((def, changed))
+}
+
 /// Modellprüfung der Ausführung (AI-035), gleich für `ai.questionsSave` und `ai.questionsRouting`.
 fn routing_error(routing: Option<&QuestionRouting>) -> Option<QuestionFieldError> {
     let message = RoutingSetting::from_profile(routing).err()?;

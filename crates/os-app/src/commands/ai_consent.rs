@@ -149,7 +149,7 @@ pub fn profile_question_fields(config: &CrawlConfig) -> Vec<TaskFields> {
 }
 
 /// Feldmenge einer Frage unter ihrer Aufgabe ([`profile_question_fields`]).
-fn question_fields(
+pub(super) fn question_fields(
     config: &CrawlConfig,
     settings: Option<&BTreeMap<TaskType, TaskSettings>>,
     def: &QuestionDef,
