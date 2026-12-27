@@ -160,10 +160,15 @@ pub fn add_flow(flows: &mut Vec<TaskDataFlow>, flow: TaskDataFlow) {
         flows.push(flow);
         return;
     };
+    let unlimited = [&*row, &flow]
+        .iter()
+        .any(|f| f.fields.contains(InputField::PageText) && f.max_chars.is_none());
     for field in flow.fields.iter() {
         row.fields.insert(field);
     }
+    // Sendet eine der beiden Zeilen den Seitentext ungekürzt, gilt das für die ganze Zeile.
     row.max_chars = match (row.max_chars, flow.max_chars) {
+        _ if unlimited => None,
         (Some(a), Some(b)) => Some(a.max(b)),
         (a, b) => a.or(b),
     };

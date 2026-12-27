@@ -13,6 +13,7 @@ use std::sync::Arc;
 use os_model::ai::hook::PageAiFields;
 use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLedger, MicroUsd};
+use os_model::config::{AiAppSettings, PAGE_EMBEDDING_MAX_CHARS};
 use os_model::CrawlConfig;
 use os_store::ai::answers;
 use os_store::ai::embeddings::{self as vectors, EmbeddingSource};
@@ -27,7 +28,7 @@ use super::{
     normalize, question, source, NewPage, OldPage, RedirectSettings, SourceSpec, Thresholds,
     QUESTION_ID, SETTINGS_KEY,
 };
-use crate::catalog::TaskType;
+use crate::catalog::{Endpoint, ModelRef, TaskType};
 use crate::cost::estimate::{confirmation_required, EstimateTotals, RequestTaskEstimate};
 use crate::decisions::exec::{
     ActiveQuestion, Confirmation, DecisionRun, RunControl, RunEnd, RunItem, RunOptions, Selection,
@@ -36,7 +37,8 @@ use crate::decisions::format::{self, ParamValue, ParamValues};
 use crate::decisions::input::{truncate_chars, SubjectData};
 use crate::decisions::routing::RoutingSetting;
 use crate::embeddings::run::{source_need, ExtraTexts, InputContext};
-use crate::policy::{FieldSet, FieldValues, InputField, PreparedInput, Redactor};
+use crate::policy::{FieldSet, FieldValues, InputField, PreparedInput, Redactor, TaskDataFlow};
+use crate::run::dataflow::{flow_of, TaskFields};
 use crate::run::env::RunEnv;
 use crate::run::job::{self, JobConfirmation, JobError, Tools};
 use crate::run::lists::{task_need, ModelNeed};
@@ -306,14 +308,7 @@ impl Prepared {
             .map(|p| Mapping::new(p, deterministic(p, &targets, &job.settings)))
             .collect();
         let open = |m: &Mapping| m.state == State::Open;
-        let source = match &job.vectors {
-            Some(choose) if job.settings.methods.embedding && !job.without_ai => {
-                let path = target_path(&job.crawl_path, &job.settings);
-                let file = job.copies.open(&path)?;
-                choose(file.conn(), &job.config)?
-            }
-            _ => None,
-        };
+        let source = embedding_source(job)?;
         let mut out_vectors = Vectors::new();
         let mut missing = Vec::new();
         let mut fields = FieldSet::new([]);
@@ -515,6 +510,34 @@ fn questions() -> [ActiveQuestion; 1] {
     }]
 }
 
+/// Datenfluss der Vektoren alter Adressen (AI-018). Sie entstehen mit Anbieter und Modell der vorhandenen Seitenvektoren, auch
+/// wenn die Modellwahl der Aufgabe andere nennt (eigener Prompt, INTEG-180). `None`, wenn der Lauf keine Vektoren holt.
+pub fn embedding_flow(
+    job: &RedirectJob,
+    app: &AiAppSettings,
+) -> Result<Option<TaskDataFlow>, StoreError> {
+    let fields = TaskFields {
+        task: TaskType::Embedding,
+        fields: embedding_fields(),
+        max_chars: u32::try_from(PAGE_EMBEDDING_MAX_CHARS).ok(),
+    };
+    Ok(embedding_source(job)?.map(|s| {
+        let model = ModelRef::new(&s.provider, &s.model, Endpoint::Embeddings);
+        flow_of(&fields, model, app)
+    }))
+}
+
+/// Satz der Seitenvektoren in der Ziel-Datei, falls der Lauf nach Ähnlichkeit sucht.
+fn embedding_source(job: &RedirectJob) -> Result<Option<EmbeddingSource>, StoreError> {
+    match &job.vectors {
+        Some(choose) if job.settings.methods.embedding && !job.without_ai => {
+            let path = target_path(&job.crawl_path, &job.settings);
+            choose(job.copies.open(&path)?.conn(), &job.config)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Modelle, die der Lauf braucht (AI-011). Bleibt nach den Verfahren ohne KI keine Adresse offen, braucht er keines.
 pub fn model_needs(env: &RunEnv, job: &RedirectJob) -> Result<Vec<ModelNeed>, JobError> {
     if job.without_ai {
@@ -527,17 +550,7 @@ pub fn model_needs(env: &RunEnv, job: &RedirectJob) -> Result<Vec<ModelNeed>, Jo
     if !old.iter().any(open) {
         return Ok(Vec::new());
     }
-    let mut needs = Vec::new();
-    if let Some(choose) = job
-        .vectors
-        .as_ref()
-        .filter(|_| job.settings.methods.embedding)
-    {
-        let file = job
-            .copies
-            .open(&target_path(&job.crawl_path, &job.settings))?;
-        needs.extend(choose(file.conn(), &job.config)?.as_ref().map(source_need));
-    }
+    let mut needs: Vec<ModelNeed> = embedding_source(job)?.iter().map(source_need).collect();
     needs.push(task_need(env, TaskType::RedirectConfirm));
     Ok(needs)
 }

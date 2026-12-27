@@ -12,19 +12,18 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
-use os_ai::embeddings::run::model_need as embedding_need;
-use os_ai::run::lists::task_need;
+use os_ai::policy::TaskDataFlow;
+use os_ai::run::RunEnv;
 use os_ai::tasks::redirects::export::{self, ExportOptions, Issue, Rendered};
 use os_ai::tasks::redirects::files::Copies;
 use os_ai::tasks::redirects::resolve::{MappingStatus, Row};
 use os_ai::tasks::redirects::run::{
-    change, check_files, config_of, embedding_fields, estimate as estimate_job, file_error,
+    change, check_files, config_of, embedding_flow, estimate as estimate_job, file_error,
     model_needs, run_blocking, stored_settings, view, Change, PageLoader, RedirectJob,
     VectorChooser, View,
 };
 use os_ai::tasks::redirects::{self, normalize, RedirectSettings, Thresholds};
 use os_analyze::semantic;
-use os_model::config::PAGE_EMBEDDING_MAX_CHARS;
 use os_model::CrawlConfig;
 use os_store::StoreError;
 use serde::Deserialize;
@@ -125,21 +124,38 @@ pub(crate) fn register_sources(app: &App) {
             let Some(settings) = planned(app, window, &s.path) else {
                 return Vec::new();
             };
-            let mut flows = vec![super::ai_consent::TaskFields {
+            vec![super::ai_consent::TaskFields {
                 task: TaskType::RedirectConfirm,
                 fields: redirects::question().field_set(),
                 max_chars: Some(settings.excerpt_chars),
-            }];
-            if settings.methods.embedding && s.config.embeddings.enabled {
-                flows.push(super::ai_consent::TaskFields {
-                    task: TaskType::Embedding,
-                    fields: embedding_fields(),
-                    max_chars: u32::try_from(PAGE_EMBEDDING_MAX_CHARS).ok(),
-                });
-            }
-            flows
+            }]
         }),
     );
+    super::ai_consent::register_window_recipient_source(app, Arc::new(embedding_recipient));
+}
+
+/// Empfänger der Vektoren alter Adressen im geplanten Mapping des Fensters.
+fn embedding_recipient(app: &App, window: &WindowId) -> Vec<TaskDataFlow> {
+    let Some(s) = app.sessions().current(window) else {
+        return Vec::new();
+    };
+    let Some(settings) = planned(app, window, &s.path) else {
+        return Vec::new();
+    };
+    let choice = Choice {
+        confirmed: false,
+        retry_refusals: false,
+        without_ai: false,
+    };
+    let job = job(&s, settings, copies(app), &choice);
+    embedding_flow(&job, &app.settings_snapshot().ai_app)
+        .unwrap_or_else(|e| {
+            // Ohne lesbare Datei startet auch kein Lauf.
+            tracing::warn!(error = %e, "Datenfluss des Redirect-Mappings nicht ermittelt");
+            None
+        })
+        .into_iter()
+        .collect()
 }
 
 fn session(app: &App, ctx: &CallCtx) -> Result<SessionInfo, CmdError> {
@@ -240,13 +256,6 @@ fn estimate(
         let Some(settings) = settings_for(&app, &ctx.window, &s).await? else {
             return Ok(Vec::new());
         };
-        let env = super::ai_models::estimate_env(&app, &s.config, |env| {
-            embedding_need(env, &s.config)
-                .into_iter()
-                .chain([task_need(env, TaskType::RedirectConfirm)])
-                .collect()
-        })
-        .map_err(|e| internal("ai run env", e))?;
         let copies = copies(&app);
         check(&settings, &copies).await?;
         let rows = blocking(move || {
@@ -256,6 +265,10 @@ fn estimate(
                 without_ai: false,
             };
             let job = job(&s, settings, copies, &choice);
+            // Einen Dateifehler meldet der Voranschlag selbst.
+            let needs = |env: &RunEnv| model_needs(env, &job).unwrap_or_default();
+            let env = super::ai_models::estimate_env(&app, &s.config, needs)
+                .map_err(|e| internal("ai run env", e))?;
             estimate_job(&env, &job).map_err(job_error)
         })
         .await?;

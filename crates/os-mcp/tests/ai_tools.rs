@@ -93,6 +93,14 @@ impl Bench {
                 ..Default::default()
             },
         );
+        settings.ai_app.provider_endpoints.insert(
+            "openrouter".into(),
+            ProviderEndpoint {
+                concurrent_requests: 1,
+                base_url: Some(server.base_url("openrouter")),
+                ..Default::default()
+            },
+        );
         settings.save(home.path()).unwrap();
         let ctx = Arc::new(Self::context(&world, home.path().into()));
         Self {
@@ -110,7 +118,10 @@ impl Bench {
         ctx.settings_dir = home.clone();
         let keys = AiKeyStore::with_env(
             Arc::new(MemorySecretStore::new()),
-            Arc::new(|name| (name == "OPENSPIDER_AI_KEY_OPENAI").then(|| KEY.into())),
+            Arc::new(|name| {
+                let known = ["OPENSPIDER_AI_KEY_OPENAI", "OPENSPIDER_AI_KEY_OPENROUTER"];
+                known.contains(&name).then(|| KEY.into())
+            }),
         );
         ctx.ai_host = Some(Arc::new(
             Standalone::new(home, Arc::new(SystemClock), DomainPolicy::default())
@@ -127,11 +138,15 @@ impl Bench {
     }
 
     fn grant(&self, task: TaskType, fields: FieldSet) {
+        self.grant_to("openai", task, fields);
+    }
+
+    fn grant_to(&self, provider: &str, task: TaskType, fields: FieldSet) {
         let store = FileConsentStore::new(self.home.path().join(CONSENT_FILE));
         ConsentGate::with_store(Arc::new(store))
             .unwrap()
             .grant(
-                ConsentKey::new("openai", task.as_str(), fields),
+                ConsentKey::new(provider, task.as_str(), fields),
                 1_764_000_000_000,
                 None,
             )
@@ -528,6 +543,107 @@ async fn redirect_mapping_estimates_asks_and_stores_the_mapping_in_the_new_crawl
         .query_row("SELECT COUNT(*) FROM ai_redirect_map", [], |r| r.get(0))
         .unwrap();
     assert_eq!(Some(rows), run.total);
+}
+
+// spec: AGENT-030
+// spec: AI-018 [M4]
+// spec: AI-081 [M4]
+// Vektoren über einen eigenen Prompt bei OpenRouter, die Aufgabe nennt OpenAI: Das Werkzeug fragt nach dem Anbieter des
+// Prompts und sendet ohne dessen Zustimmung nichts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn redirect_mapping_names_the_provider_of_an_own_embedding_prompt() {
+    use os_store::ai::embeddings as vectors;
+    let b = Bench::new().await;
+    let mut cfg = CrawlConfig::default();
+    cfg.extraction.store_html = true;
+    cfg.ai.enabled = true;
+    cfg.embeddings.enabled = true;
+    cfg.embeddings.source_prompt = Some("thema".into());
+    cfg.ai.prompts = vec![json!({
+        "id": "thema", "name": "Thema", "provider": "openrouter", "category": "embeddings",
+        "model": "mock/embedding", "input": {"type": "pageText"},
+    })];
+    for (task, model, endpoint) in [
+        ("redirect-confirm", "gpt-6-luna", "decisions"),
+        ("embedding", "text-embedding-3-small", "embeddings"),
+    ] {
+        let model = os_model::config::ModelChoice {
+            provider: "openai".into(),
+            model: model.into(),
+            endpoint: endpoint.into(),
+        };
+        let task_config = TaskModelConfig {
+            model: Some(model),
+            ..Default::default()
+        };
+        cfg.ai.tasks.insert(task.into(), task_config);
+    }
+    let old = b
+        .world
+        .add("ai/relaunch/old", "http://www.alt.test/", cfg.clone(), 1);
+    let old = old.await.id;
+    let new = b
+        .world
+        .add("ai/relaunch/new", "http://www.neu.test/", cfg.clone(), 2);
+    let new = new.await.id;
+    {
+        let file = b.file(&new, OpenMode::ReadWrite);
+        let source = vectors::EmbeddingSource {
+            prompt_id: "thema".into(),
+            prompt_version: vectors::version_in(&cfg, "thema").unwrap(),
+            provider: "openrouter".into(),
+            model: "mock/embedding".into(),
+            dimensions: 8,
+        };
+        let vector = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let pages = vectors::html_pages(file.conn()).unwrap();
+        let rows: Vec<_> = pages
+            .iter()
+            .map(|p| vectors::NewEmbedding {
+                url_id: p.url_id,
+                input_hash: "fixture",
+                vector: &vector,
+            })
+            .collect();
+        assert!(!rows.is_empty());
+        vectors::put(file.conn(), &source, &rows).unwrap();
+    }
+    let args = json!({"old_crawl": old, "new_crawl": new});
+    let mut confirmed = args.clone();
+    confirmed["confirm"] = true.into();
+    b.grant(
+        TaskType::RedirectConfirm,
+        os_ai::tasks::redirects::question().field_set(),
+    );
+    // Zustimmungen für die Aufgabe bei OpenAI und für den Prompt selbst (nur Seitentext) genügen nicht.
+    let fields = os_ai::tasks::redirects::run::embedding_fields();
+    b.grant(TaskType::Embedding, fields.clone());
+    let page_text = FieldSet::new([os_ai::policy::InputField::PageText]);
+    b.grant_to("openrouter", TaskType::Embedding, page_text);
+    for args in [&args, &confirmed] {
+        let error = b
+            .call("redirect_mapping", args.clone())
+            .await
+            .expect_err("ohne Zustimmung");
+        assert_eq!(error.code(), "consent_required", "{error}");
+        let text = error.to_string().to_lowercase();
+        assert!(text.contains("openrouter"), "{text}");
+        assert!(!text.contains("openai"), "{text}");
+    }
+    assert_eq!(b.posts(), 0);
+
+    b.grant_to("openrouter", TaskType::Embedding, fields);
+    b.call("redirect_mapping", args).await.unwrap();
+    assert_eq!(b.posts(), 0, "Voranschlag");
+    let run = b.call("redirect_mapping", confirmed).await.unwrap();
+    assert_eq!(run.summary["end"], "Completed", "{}", run.summary);
+    let log = b.mock.requests();
+    let vectors: Vec<_> = log
+        .iter()
+        .filter(|r| r.path.ends_with("/embeddings"))
+        .collect();
+    assert!(!vectors.is_empty(), "{}", run.summary);
+    assert!(vectors.iter().all(|r| r.path.starts_with("/openrouter/")));
 }
 
 // spec: AGENT-030

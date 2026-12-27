@@ -68,9 +68,13 @@ fn config() -> CrawlConfig {
 impl Bench {
     /// Gecrawlte Website, deren Seiten Vektoren haben.
     async fn new() -> Self {
+        Self::with(config()).await
+    }
+
+    async fn with(cfg: CrawlConfig) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mock = Mock::start().await;
-        let fx = crawl_fixture_with("ai/links", "http://www.links.test/", config(), test_deps());
+        let fx = crawl_fixture_with("ai/links", "http://www.links.test/", cfg, test_deps());
         let fx = fx.await;
         fx.file.checkpoint_and_truncate().unwrap();
         drop(fx.file);
@@ -354,4 +358,85 @@ async fn the_action_plan_loads_the_missing_list() {
 async fn the_action_plan_runs_without_connecting() {
     let b = Bench::new().await;
     runs_at_once(&b, audit()).await;
+}
+
+/// Vektoren über den eigenen Prompt „Thema“ bei OpenRouter; die Aufgabe selbst nennt OpenAI.
+fn own_prompt_config() -> CrawlConfig {
+    let mut cfg = config();
+    cfg.ai.prompts = vec![json!({
+        "id": "thema", "name": "Thema", "provider": "openrouter", "category": "embeddings",
+        "model": "mock/embedding", "input": {"type": "pageText"},
+    })];
+    cfg.embeddings.source_prompt = Some("thema".into());
+    let task = cfg.ai.tasks.get_mut("embedding").unwrap();
+    task.model = Some(ModelChoice {
+        provider: "openai".into(),
+        model: "text-embedding-3-small".into(),
+        endpoint: "embeddings".into(),
+    });
+    cfg
+}
+
+/// Zeilen der offenen Anfragen für Embeddings: Anbieter und Felder.
+async fn asked_for_vectors(app: &App) -> Vec<(String, Vec<String>)> {
+    ok(app, "ai.costBudget", Value::Null).await;
+    let status = ok(app, "ai.consentStatus", Value::Null).await;
+    let rows = status["requests"].as_array().unwrap().iter();
+    rows.map(|r| &r["row"]["key"])
+        .filter(|k| k["task"] == "embedding")
+        .map(|k| {
+            let fields = serde_json::from_value(k["fields"].clone()).unwrap();
+            (k["provider"].as_str().unwrap().to_string(), fields)
+        })
+        .collect()
+}
+
+// spec: AI-018 [M4]
+// spec: AI-081 [M4]
+// spec: INTEG-180 [M4]
+// Der Dialog nennt den Anbieter der vorhandenen Vektoren, nicht den der Aufgabe. Ohne diese Zustimmung geht kein Text hinaus.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_dialog_names_the_provider_of_an_own_embedding_prompt() {
+    let b = Bench::with(own_prompt_config()).await;
+    let task = redirects(&b);
+    let app = b.start(NO_CONFIRMATION);
+    ok(&app, task.plan, task.settings.clone()).await;
+    let asked = asked_for_vectors(&app).await;
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let (provider, fields) = &asked[0];
+    assert_eq!(provider, "openrouter");
+    for field in ["url", "title", "h1", "page_text"] {
+        assert!(fields.iter().any(|f| f == field), "{field}: {fields:?}");
+    }
+
+    // Die Zustimmung für den Prompt selbst (nur Seitentext) genügt für Titel und Adressen nicht.
+    grant(&app, task.id).await;
+    let (_, chat, embed) = b.sent();
+    let op = run(&app, &task).await;
+    assert_eq!((b.count(CHAT), b.count(EMBED)), (chat, embed), "{op:?}");
+
+    grant(&app, "embedding").await;
+    assert_eq!(asked_for_vectors(&app).await, []);
+    let op = run(&app, &task).await;
+    assert!(
+        b.count(EMBED) > embed,
+        "Vektoren der alten Adressen: {op:?}"
+    );
+    assert!(b.count(CHAT) > chat, "Bestätigung: {op:?}");
+    let others = b.mock.log();
+    assert!(others.iter().all(|r| r.path.starts_with("/openrouter/")));
+}
+
+// spec: AI-018 [M4]
+// spec: AI-081 [M4]
+// Ohne die Suche nach Ähnlichkeit verlässt kein Text für Vektoren den Rechner; der Dialog fragt nicht danach.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mapping_without_similarity_asks_for_no_vectors() {
+    let b = Bench::with(own_prompt_config()).await;
+    let mut task = redirects(&b);
+    task.settings["methods"] =
+        json!({"exactPath": true, "slug": true, "title": true, "embedding": false});
+    let app = b.start(NO_CONFIRMATION);
+    ok(&app, task.plan, task.settings.clone()).await;
+    assert_eq!(asked_for_vectors(&app).await, []);
 }
