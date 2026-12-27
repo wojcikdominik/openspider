@@ -47,6 +47,18 @@ const BUILT: [&str; 3] = [
 const FOREIGN_PID: &str = "4194303";
 /// Seiten im Standard-Geltungsbereich der Fixture-Site (08 Konventionen).
 const PAGES: u64 = 22;
+/// Weitere Seiten der Grundmenge: `noindex`, 404 und 301, je `Skipped (scope)` ohne Request.
+const SKIPPED: u64 = 3;
+
+/// Erwartete Status einer Frage; die drei Seiten außerhalb des Geltungsbereichs kommen dazu.
+fn expected(pairs: &[(&str, u64)]) -> BTreeMap<String, u64> {
+    pairs
+        .iter()
+        .chain(&[("Skipped (scope)", SKIPPED)])
+        .filter(|p| p.1 > 0)
+        .map(|(s, n)| (s.to_string(), *n))
+        .collect()
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // ai-mock
@@ -276,6 +288,18 @@ fn config(questions: &[Value]) -> CrawlConfig {
     c
 }
 
+const PAGE_FIELDS: [&str; 10] = [
+    "url",
+    "title",
+    "meta_description",
+    "h1",
+    "h2",
+    "page_text",
+    "word_count",
+    "html_lang",
+    "hreflang_self",
+    "structured_data_types",
+];
 const NARROW: [&str; 2] = ["url", "title"];
 
 fn narrow(id: &str) -> Value {
@@ -585,12 +609,12 @@ async fn only_a_confirmed_call_sends_requests() {
 
     let a = s.decisions(&c, json!({"confirm": true}));
     assert_eq!(a.done()["requests"], PAGES, "{}", a.done());
-    assert_eq!(a.done()["statuses"], json!({"Success": PAGES}));
-    assert_eq!(b.mock.posts().len() as u64, PAGES);
     assert_eq!(
-        c.statuses("c02-a"),
-        BTreeMap::from([("Success".into(), PAGES)])
+        a.done()["statuses"],
+        json!({"c02-a": expected(&[("Success", PAGES)])})
     );
+    assert_eq!(b.mock.posts().len() as u64, PAGES);
+    assert_eq!(c.statuses("c02-a"), expected(&[("Success", PAGES)]));
     let owner = CrawlFile::open(&c.path, OpenMode::ReadOnly)
         .unwrap()
         .get_meta("owner_pid")
@@ -621,7 +645,7 @@ async fn confirm_does_not_replace_the_consent() {
     assert!(b.mock.log().is_empty(), "auch keine Modellliste");
     assert_eq!(
         c.statuses("c02-a"),
-        BTreeMap::from([("Pending (consent)".into(), PAGES)])
+        expected(&[("Pending (consent)", PAGES)])
     );
     // Die Einwilligung lässt sich nicht als Parameter mitgeben.
     for name in ["consent", "ai_consent"] {
@@ -632,7 +656,10 @@ async fn confirm_does_not_replace_the_consent() {
 
     b.grant("openai", &NARROW);
     let a = s.decisions(&c, json!({"confirm": true}));
-    assert_eq!(a.done()["statuses"], json!({"Success": PAGES}));
+    assert_eq!(
+        a.done()["statuses"],
+        json!({"c02-a": expected(&[("Success", PAGES)])})
+    );
 }
 
 // spec: AGENT-030 [M4]
@@ -653,11 +680,14 @@ async fn a_wider_field_set_needs_a_new_consent() {
     assert!(b.mock.log().is_empty());
     assert_eq!(
         c.statuses("c02-w"),
-        BTreeMap::from([("Pending (consent)".into(), PAGES)])
+        expected(&[("Pending (consent)", PAGES)])
     );
 
     let a = s.decisions(&c, json!({"question_set": ["c02-a"], "confirm": true}));
-    assert_eq!(a.done()["statuses"], json!({"Success": PAGES}));
+    assert_eq!(
+        a.done()["statuses"],
+        json!({"c02-a": expected(&[("Success", PAGES)])})
+    );
     assert!(
         b.mock
             .posts()
@@ -669,7 +699,10 @@ async fn a_wider_field_set_needs_a_new_consent() {
     b.grant("openai", &wide);
     let before = b.mock.posts().len() as u64;
     let a = s.decisions(&c, json!({"question_set": ["c02-w"], "confirm": true}));
-    assert_eq!(a.done()["statuses"], json!({"Success": PAGES}));
+    assert_eq!(
+        a.done()["statuses"],
+        json!({"c02-w": expected(&[("Success", PAGES)])})
+    );
     assert_eq!(b.mock.posts().len() as u64 - before, PAGES);
 }
 
@@ -811,10 +844,16 @@ async fn two_servers_on_one_file_take_turns() {
     }
     assert_eq!(during, sent, "B sendet nichts");
     let a = first.answer(run);
-    assert_eq!(a.done()["statuses"], json!({"Success": PAGES}));
+    assert_eq!(
+        a.done()["statuses"],
+        json!({"c02-a": expected(&[("Success", PAGES)])})
+    );
 
     let a = second.decisions(&c, other(true));
-    assert_eq!(a.done()["statuses"], json!({"Success": PAGES}));
+    assert_eq!(
+        a.done()["statuses"],
+        json!({"c02-b": expected(&[("Success", PAGES)])})
+    );
     assert_eq!(b.mock.posts().len() as u64, 2 * PAGES);
 }
 
@@ -874,10 +913,7 @@ async fn a_stopped_crawl_asks_only_the_sixteen_open_entries() {
     let rest = asked(&all[6..]);
     assert_eq!(rest.len(), 16, "jede Seite einmal");
     assert!(rest.is_disjoint(&six), "`Success` nicht erneut");
-    assert_eq!(
-        c.statuses("c02-a"),
-        BTreeMap::from([("Success".into(), PAGES)])
-    );
+    assert_eq!(c.statuses("c02-a"), expected(&[("Success", PAGES)]));
 
     s.decisions(&c, json!({"confirm": true}));
     assert_eq!(b.mock.posts().len(), 22, "nichts mehr offen");
@@ -919,12 +955,9 @@ async fn a_reached_budget_stops_the_run() {
         } else {
             assert!(0 < sent && sent < PAGES, "{what}");
         }
-        let mut want = BTreeMap::from([("Budget exceeded".to_string(), PAGES - sent)]);
-        if sent > 0 {
-            want.insert("Success".into(), sent);
-        }
+        let want = expected(&[("Budget exceeded", PAGES - sent), ("Success", sent)]);
         assert_eq!(c.statuses("c02-a"), want, "{what}");
-        assert_eq!(a.done()["statuses"], json!(want), "{what}");
+        assert_eq!(a.done()["statuses"], json!({"c02-a": want}), "{what}");
         let spent = c.count("SELECT SUM(cost_microusd) FROM ai_requests") as u64;
         assert!(spent <= limit, "{spent} über dem Budget: {what}");
     }
@@ -942,8 +975,10 @@ async fn a_price_known_only_after_the_list_needs_a_new_confirmation() {
     for threshold in [1, 1_000_000] {
         let b = Bench::new().await;
         b.settings(true, threshold);
-        b.grant("openrouter", &NARROW);
-        let mut cfg = config(&[narrow("c02-a")]);
+        b.grant("openrouter", &PAGE_FIELDS);
+        // Systemfrage: Für sie hat der ai-mock eine Antwort nach Schema (sonst käme je Seite eine Reparatur dazu).
+        let mut cfg = config(&[]);
+        cfg.ai.active_questions = vec!["page-type".into()];
         cfg.ai.tasks.insert(
             "decision".into(),
             TaskModelConfig {
@@ -1001,7 +1036,7 @@ async fn paging_reads_stored_results_and_sends_nothing() {
     let mut seen = Vec::new();
     let mut first_cursor = None;
     loop {
-        assert_eq!(a.reply.total(), Some(PAGES));
+        assert_eq!(a.reply.total(), Some(PAGES + SKIPPED));
         let rows = a.results();
         assert!(!rows.is_empty() && rows.len() <= 5);
         seen.extend(rows.iter().map(|r| r["url"].as_str().unwrap().to_string()));
@@ -1010,7 +1045,10 @@ async fn paging_reads_stored_results_and_sends_nothing() {
             break;
         };
         first_cursor.get_or_insert_with(|| cursor.clone());
-        assert!(seen.len() <= PAGES as usize, "Blättern endet nicht");
+        assert!(
+            seen.len() <= (PAGES + SKIPPED) as usize,
+            "Blättern endet nicht"
+        );
         // Auch mit `confirm: true` liest eine Folgeseite nur.
         let confirm = seen.len() > 5;
         a = s.decisions(
@@ -1018,8 +1056,11 @@ async fn paging_reads_stored_results_and_sends_nothing() {
             json!({"question_set": ["c02-a"], "limit": 5, "cursor": cursor, "confirm": confirm}),
         );
     }
-    assert_eq!(seen.len() as u64, PAGES);
-    assert_eq!(seen.iter().collect::<BTreeSet<_>>().len() as u64, PAGES);
+    assert_eq!(seen.len() as u64, PAGES + SKIPPED);
+    assert_eq!(
+        seen.iter().collect::<BTreeSet<_>>().len() as u64,
+        PAGES + SKIPPED
+    );
     assert_eq!(b.mock.log().len(), sent, "Blättern sendet nichts");
     assert_eq!(c.entries(), log, "Blättern legt nichts an");
 
