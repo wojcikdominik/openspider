@@ -473,17 +473,34 @@ pub fn catalog_plan(element: Element, cfg: &CrawlConfig) -> Option<(TaskPlan, Ra
     Some((plan, rates, overhead))
 }
 
+const OLLAMA: &str = os_ai::adapters::ollama::PROVIDER_ID;
+
 /// Modell, Preis und Schema-Zuschlag einer Aufgabe im Voranschlag.
 type ElementPlan = (TaskPlan, Rates, u64);
 
-/// Zuordnungen, die über OpenRouter laufen: Dessen Preise kennt nur die geladene Modellliste, nicht der Katalog (AI-005).
-/// Leer, solange keine geladen ist; sendet nichts.
+/// Ist ein Ollama-Server eingerichtet? Einen Schlüssel braucht er nicht (AI-006).
+fn has_local_server(app: &App) -> bool {
+    let settings = app.settings_snapshot().ai_app;
+    let endpoint = settings.provider_endpoints.get(OLLAMA);
+    endpoint
+        .and_then(|e| e.base_url.as_deref())
+        .is_some_and(|url| !url.trim().is_empty())
+}
+
+/// Zuordnungen, die über OpenRouter oder Ollama laufen: Deren Modelle stehen nicht im Katalog. Preise von OpenRouter kennt
+/// nur die geladene Modellliste (AI-005), Ollama kostet nichts (AI-006). Sendet nichts.
 fn known_plans(app: &App, cfg: &CrawlConfig) -> BTreeMap<Element, ElementPlan> {
     let live = super::ai_settings::live_models(app);
-    if !live.all().contains_key("openrouter") {
+    if !live.all().contains_key("openrouter") && !has_local_server(app) {
         return BTreeMap::new();
     }
-    let Ok(env) = super::ai_run::run_env(app, cfg) else {
+    let needs = |env: &os_ai::run::RunEnv| {
+        let tasks = Element::ALL.into_iter().map(Element::task);
+        tasks
+            .map(|t| os_ai::run::lists::task_need(env, t))
+            .collect()
+    };
+    let Ok(env) = super::ai_models::estimate_env(app, cfg, needs) else {
         return BTreeMap::new();
     };
     let limits = ProviderLimitsFile::bundled().ok();
@@ -492,18 +509,22 @@ fn known_plans(app: &App, cfg: &CrawlConfig) -> BTreeMap<Element, ElementPlan> {
         let settings = env.task_settings.get(&task).cloned().unwrap_or_default();
         let plan = os_ai::catalog::plan_task(task, &settings, &env.defaults, &env.provider_states)
             .ok()
-            .filter(|p| p.model.provider == "openrouter")?;
+            .filter(|p| matches!(p.model.provider.as_str(), "openrouter" | OLLAMA))?;
+        let provider = plan.model.provider.as_str();
         let (id, endpoint) = (&plan.model_ref.model, plan.model_ref.endpoint);
-        let rates = env.prices.rates("openrouter", id, endpoint.as_str())?;
+        let rates = env.prices.rates(provider, id, endpoint.as_str())?;
         let overhead = limits
             .as_ref()
-            .map_or(0, |l| l.schema_overhead("openrouter", endpoint, id));
+            .map_or(0, |l| l.schema_overhead(provider, endpoint, id));
         Some((element, (plan, rates, overhead)))
     };
     Element::ALL.into_iter().filter_map(plan_of).collect()
 }
 
 fn has_key(app: &App, provider: &str) -> bool {
+    if provider == OLLAMA {
+        return has_local_server(app);
+    }
     os_ai::keys::AiKeyProvider::from_id(provider)
         // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
         .is_some_and(|p| super::ai_accounts::key_store(app).has_key(p))

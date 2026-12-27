@@ -216,6 +216,10 @@ impl TablePrices {
 
 impl PriceLookup for TablePrices {
     fn rates(&self, provider: &str, model: &str, endpoint: &str) -> Option<Rates> {
+        // Lokale Modelle kosten nichts; in der Tabelle stehen sie nicht (AI-006).
+        if provider == crate::adapters::ollama::PROVIDER_ID {
+            return Some(crate::adapters::ollama::rates());
+        }
         let endpoint = Endpoint::parse(endpoint)?;
         self.0
             .get(&PriceKey::new(provider, model, endpoint))

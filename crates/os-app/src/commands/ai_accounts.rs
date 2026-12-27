@@ -367,6 +367,10 @@ pub fn price_lookup(
     let catalog = price_catalog(app)?;
     Ok(Arc::new(
         move |provider: &str, model: &str, endpoint: &str| {
+            // Lokale Modelle kosten nichts, auch mit hinterlegtem eigenem Preis (AI-006).
+            if provider == os_ai::adapters::ollama::PROVIDER_ID {
+                return Some(os_ai::adapters::ollama::rates());
+            }
             let endpoint = Endpoint::parse(endpoint)?;
             catalog
                 .resolve(&PriceKey::new(provider, model, endpoint), None)
