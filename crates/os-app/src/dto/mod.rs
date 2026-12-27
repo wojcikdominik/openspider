@@ -29,6 +29,8 @@ pub mod config;
 /// Absturzberichte (M3-C01, K2-61 additiv).
 pub mod crash;
 pub mod crawl;
+/// „Fehler erneut prüfen“ (CRAWL-131, Nachtrag 27.12.2026, additiv).
+pub mod crawl_errors;
 pub mod crawls;
 pub mod detail;
 pub mod error;
@@ -57,6 +59,7 @@ pub use compare::*;
 pub use config::*;
 pub use crash::*;
 pub use crawl::*;
+pub use crawl_errors::*;
 pub use crawls::*;
 pub use detail::*;
 pub use error::*;
@@ -489,6 +492,11 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         TaskEvnxtConsent,
         TaskEvnxtState,
         TaskEvnxtRun,
+        // CRAWL-131 (Nachtrag 27.12.2026, additiv): Fehler erneut prüfen.
+        LinkingPages,
+        ErrorRecheckArgs,
+        ErrorRecheckPreview,
+        ErrorRecheckResult,
     )
 }
 
@@ -940,4 +948,8 @@ pub const TYPE_NAMES: &[&str] = &[
     "TaskEvnxtConsent",
     "TaskEvnxtState",
     "TaskEvnxtRun",
+    "LinkingPages",
+    "ErrorRecheckArgs",
+    "ErrorRecheckPreview",
+    "ErrorRecheckResult",
 ];

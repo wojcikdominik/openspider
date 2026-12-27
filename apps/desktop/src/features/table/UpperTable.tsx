@@ -1,6 +1,7 @@
 import { LiveViewTotal } from "./LiveViewTotal";
 import { tabId } from "../../ui/primitives/TabBar";
 import { Dashboard } from "../dashboard/Dashboard";
+import { RecheckBar, useRecheck } from "../recheck";
 import { ComparisonOverviewUnavailable, ComparisonTable } from "../compare/ComparisonTable";
 import { useComparison } from "../compare/model";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -117,6 +118,7 @@ function RegularUpperTable() {
   const status = useSession(s => operation ? s.ops[operation.id] : undefined);
   const analysis = useSession(s => s.analysis);
   const [stale, setStale] = useState(false);
+  const recheckStale = useRecheck(s => s.stale); // UI-114: „Fehler erneut prüfen“ makes the analysis outdated like a recrawl.
   const [remove, setRemove] = useState(false); const [removal, setRemoval] = useState<PickedSelection>(); const [skipRemoval, setSkipRemoval] = useState(false);
   const [copyConfirm, setCopyConfirm] = useState(false);
   const copyResolve = useRef<((ok: boolean) => void) | undefined>(undefined);
@@ -433,7 +435,8 @@ function RegularUpperTable() {
     {/* B3-UI: messages above the table use the Banner primitive inside the toolbar's inline padding (tokens). */}
     {controller.error != null && !noCrawl && <div className="u10-message"><Banner kind="error">{/^err-search/.test(toCmdError(controller.error).messageKey) || toCmdError(controller.error).code === "Timeout"
       ? searchErrorText(t, controller.error) : t(toCmdError(controller.error).messageKey, toCmdError(controller.error).args)}</Banner></div>}
-    {stale && <p role="status" className="u10-message">{t("u10-stale")}</p>}
+    <RecheckBar />
+    {(stale || recheckStale) && <p role="status" className="u10-message">{t("u10-stale")}</p>}
     {operation && <div role="status" className="u10-operation">
       <span>{t(`u10-op-${status?.state ?? "running"}`)}</span>
       <progress max={status?.total ?? operation.total} value={status?.done ?? 0} />
