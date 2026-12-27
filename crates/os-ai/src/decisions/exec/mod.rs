@@ -195,6 +195,9 @@ pub enum Selection {
     /// „Fortsetzen“, „KI-Analyse starten“ nach dem Stoppen.
     #[default]
     Open,
+    /// [`Self::Open`] und `Budget exceeded`: ein neuer Lauf der Kommandozeile bzw. einer geplanten Aufgabe holt auch nach,
+    /// was am Budget des vorigen scheiterte (AI-013, AI-022).
+    OpenAndBudget,
     /// „Fehlgeschlagene erneut anfragen“: nur `Error: …`, `Quota exceeded`, `Budget exceeded` (AI-020).
     Failed,
     /// „Neu analysieren“: alle Einträge im Geltungsbereich (erfolgreiche Ergebnisse kommen aus dem Cache).
@@ -233,7 +236,7 @@ impl Selection {
     /// Wählt die Auswahl einen Eintrag mit dem gespeicherten Status `existing` (`None` = noch keine Zeile)?
     pub fn selects(self, existing: Option<&str>) -> bool {
         match (existing, self) {
-            (None, Self::Open | Self::All) => true,
+            (None, Self::Open | Self::OpenAndBudget | Self::All) => true,
             (None, Self::Failed | Self::BudgetExceeded | Self::Refusals) => false,
             // K4-100 (08 AI-010, 01.12.2026): `Skipped (price unknown)` ist kein Endstatus; ein neuer Lauf nimmt den
             // Eintrag wieder auf – ohne Preis setzt die Route denselben Status wieder.
@@ -245,6 +248,9 @@ impl Selection {
                         "Skipped (price unknown)" | "Skipped (image unavailable)"
                     )
             }
+            (Some(status), Self::OpenAndBudget) => {
+                Self::Open.selects(Some(status)) || Self::BudgetExceeded.selects(Some(status))
+            }
             (Some(status), Self::Failed) => is_failed_status(status),
             (Some(status), Self::BudgetExceeded) => status == "Budget exceeded",
             (Some(status), Self::Refusals) => status == "Refusal",
@@ -255,7 +261,7 @@ impl Selection {
     /// Die Auswahl sendet keine offenen Einträge: keine Neubewertung von `Skipped (segment)` vor dem Lauf
     /// (08 AI-020, Nachtrag 28.11.2026 (c) 5; wie „Fehlgeschlagene erneut anfragen“).
     pub fn sends_open(self) -> bool {
-        matches!(self, Self::Open | Self::All)
+        matches!(self, Self::Open | Self::OpenAndBudget | Self::All)
     }
 }
 

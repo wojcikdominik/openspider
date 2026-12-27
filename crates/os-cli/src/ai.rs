@@ -625,12 +625,18 @@ fn prepare(
     let file = CrawlFile::open(&ctx.path, OpenMode::ReadWrite).map_err(store_text)?;
     let mut notes = Vec::new();
     if ai.budget.given() {
-        // `save_limits` schreibt in einer eigenen Transaktion.
-        let mut limits = os_store::ai::budget::load_limits(file.conn())
+        // `raise_limits` schreibt in einer eigenen Transaktion und hebt eine Sperre nach Überschreitung auf, wenn das
+        // neue Budget höher ist („Budget erhöhen und fortsetzen“, AI-013).
+        use os_store::ai::budget as store;
+        let mut limits = store::load_limits(file.conn())
             .map_err(store_text)?
             .unwrap_or_else(|| plan.config.ai.budget.clone());
-        ai.budget.apply(&mut limits);
-        os_store::ai::budget::save_limits(file.conn(), &limits).map_err(store_text)?;
+        store::open_ledger(file.conn(), limits.clone(), &[])
+            .and_then(|ledger| {
+                ai.budget.apply(&mut limits);
+                store::raise_limits(file.conn(), &ledger, limits)
+            })
+            .map_err(store_text)?;
     }
     if let Some(source) = &ai.reuse_cache {
         let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b);
@@ -963,7 +969,7 @@ fn decisions(env: RunEnv, ctx: &Context) -> Result<TaskEnd, JobError> {
         questions: ctx.questions.clone(),
         pages,
         confirmation: JobConfirmation::Confirmed,
-        selection: Selection::Open,
+        selection: Selection::OpenAndBudget,
     };
     let outcome = os_ai::run::run_decisions_blocking_with(env, job, images)?;
     if !rest.is_empty() {
@@ -1008,7 +1014,7 @@ fn prompts(env: RunEnv, ctx: &Context) -> Result<TaskEnd, JobError> {
         only: Vec::new(),
         pages: os_engine::prompt_input::reader(),
         confirmation: JobConfirmation::Confirmed,
-        selection: Selection::Open,
+        selection: Selection::OpenAndBudget,
     };
     let outcome = run_prompts_blocking(env, job, images).map_err(|e| match e {
         os_ai::tasks::prompts::run::PromptsError::Job(e) => e,
@@ -1029,7 +1035,7 @@ fn vectors(env: RunEnv, ctx: &Context) -> Result<TaskEnd, JobError> {
         texts: os_engine::ai_input::page_text_reader(),
         pages: Some(os_engine::prompt_input::reader()),
         confirmation: JobConfirmation::Confirmed,
-        selection: Selection::Open,
+        selection: Selection::OpenAndBudget,
     };
     let outcome = embeddings::run_embeddings_blocking(env, job).map_err(|e| match e {
         EmbeddingJobError::Job(e) => e,

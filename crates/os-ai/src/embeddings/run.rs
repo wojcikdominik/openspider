@@ -574,15 +574,16 @@ fn collect(
                 }
                 continue;
             }
-            let failed = statuses
-                .get(&url_id)
-                .is_some_and(|s| Selection::Failed.selects(Some(s)));
+            let has = |of: Selection| {
+                let status = statuses.get(&url_id);
+                status.is_some_and(|s| of.selects(Some(s)))
+            };
+            let failed = has(Selection::Failed);
             let selected = match job.selection {
                 Selection::Open => !failed,
+                Selection::OpenAndBudget => !failed || has(Selection::BudgetExceeded),
                 Selection::All => true,
-                other => statuses
-                    .get(&url_id)
-                    .is_some_and(|s| other.selects(Some(s))),
+                other => has(other),
             };
             if !selected {
                 continue;

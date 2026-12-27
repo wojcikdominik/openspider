@@ -257,6 +257,31 @@ async fn an_exhausted_budget_stops_only_the_ai() {
     assert!(table.len() > PAGES, "{} Zeilen", table.len());
 }
 
+// spec: AI-013 [M4]
+// spec: AI-022 [M4]
+// „Budget erhöhen und fortsetzen“ auf der Kommandozeile: Ein weiterer Lauf mit höherem `--api-budget` holt die Einträge mit
+// `Budget exceeded` nach, ein dritter sendet nichts mehr.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_higher_budget_continues_where_the_last_one_ended() {
+    let s = Setup::new().await;
+    let ask = ["--ai-tasks", "decisions", "--ai-consent", "--api-budget"];
+    let run = s.crawl(&[&ask[..], &["0.000001"]].concat()).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert!(s.sent().is_empty());
+    let path = s.only_crawl();
+    let all = Some(&(PAGES as u64));
+    assert_eq!(counts(&path).get("Budget exceeded"), all);
+    let file = path.display().to_string();
+    for _ in 0..2 {
+        let run = s
+            .run(&[&["--load-crawl", &file], &ask[..], &["1.00"]].concat())
+            .await;
+        assert_eq!(run.code, 0, "{}", run.dump());
+        assert_eq!(s.sent().len(), PAGES, "{}", run.dump());
+        assert_eq!(counts(&path).get("Success"), all);
+    }
+}
+
 // spec: AI-022 [M4]
 // 401 des Anbieters: Exit 0 mit Warnung; die Zusammenfassung nennt die Zahl der Einträge mit diesem Fehler.
 #[tokio::test(flavor = "multi_thread")]
