@@ -431,6 +431,11 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     // M4-D05 (AI-039, AI-032): additive Optionen mit Standard „an“.
     c.ai.auto_run = os_model::config::DefaultOn(false);
     c.ai.store_inputs = os_model::config::DefaultOn(false);
+    // AI-057: lokale Vorprüfung der Seitensprache.
+    c.ai.language_check = os_model::config::LanguageCheck {
+        enabled: false,
+        min_confidence: 0.9,
+    };
     // M4-D02a (K4-72): Schwellwerte je Frage-id im Profil.
     c.ai.thresholds.insert(
         "page-type".into(),

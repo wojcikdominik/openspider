@@ -986,6 +986,10 @@ impl CrawlConfig {
         for (path, msg) in self.ai.routing_issues() {
             bad(rep, path, msg);
         }
+        // 08 AI-057: lokale Vorprüfung der Seitensprache.
+        for (path, msg) in self.ai.language_check.issues() {
+            bad(rep, path, msg);
+        }
         for (path, msg) in self.embeddings.rule_issues() {
             bad(rep, path, msg);
         }
