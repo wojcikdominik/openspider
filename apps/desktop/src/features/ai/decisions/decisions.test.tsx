@@ -88,7 +88,8 @@ describe("Modell", () => {
   // K4-72: Profil vor Definition vor Standard (je Feld), gleiche Regel wie der Kern; Systemfrage gewinnt (K4-63).
   it("löst Schwellwerte und aktive Fragen wie der Kern auf", () => {
     expect(libraryQuestions().map((q) => q.id).sort()).toEqual([
-      "meta-description-matches-content", "page-type", "search-intent", "soft-404", "title-matches-content",
+      "content-quality", "language-matches-hreflang", "language-matches-html-lang", "meta-description-matches-content", "page-type",
+      "search-intent", "soft-404", "title-matches-content", "ymyl",
     ]);
     const cfg = { ai: { enabled: true, active_questions: ["soft-404", "own"], questions: [
       { id: "soft-404", version: "9.0.0", name: "Other", type: "predicate", subject: "page" },

@@ -25,6 +25,8 @@ use crate::catalog::{
 pub const SOURCE_DECISIONS: &str = "decisions-api";
 /// `<Q> Source` im Ersatzweg (Selbsteinschätzung des Modells, AI-034).
 pub const SOURCE_SELF_REPORTED: &str = "self-reported";
+/// `<Q> Source` der lokalen Vorprüfung der Sprache (AI-057), ohne Request.
+pub const SOURCE_LOCAL_DETECTOR: &str = "local-detector";
 
 /// Dropdown „Ausführung“ je Frage.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
