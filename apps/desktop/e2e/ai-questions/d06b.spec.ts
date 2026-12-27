@@ -84,3 +84,33 @@ test("Fragen-Editor: Formular und JSON-Ansicht zeigen dieselbe Frage; Ausführun
   await expect(editorDe.locator("[data-ai-question-form]")).toBeVisible();
   await axe(page, "[data-ai-question-editor]");
 });
+
+// spec: AI-035 [M4]
+// spec: AI-031 [M4]
+test("Fragenbibliothek: Ausführung einer Systemfrage landet im Profil, ohne Kopie", async ({ alpha }) => {
+  // Obergrenze für die Schritte (kein Zeitbudget; gewartet wird auf Zustände).
+  test.setTimeout(120_000);
+  const { page } = alpha;
+  await alpha.open();
+  await alpha.invoke("settings.set", { patch: { aiApp: { previewEnabled: true } } });
+  await language(page, "en");
+  await page.evaluate(async () => {
+    const path = "/src/features/config/frame/store.ts";
+    (await import(/* @vite-ignore */ path)).openConfig({ anchor: "ai.questions" });
+  });
+  await page.getByRole("button", { name: "Open question library …" }).click();
+  const library = page.getByRole("dialog", { name: "Question library" });
+  const execution = library.locator('tr[data-question-id="soft-404"] [data-ai-question-routing]').getByRole("button");
+  await expect(execution).toContainText("Automatic");
+  await execution.click();
+  await page.getByRole("option", { name: "Always Decisions API" }).click();
+  await expect(execution).toContainText("Always Decisions API");
+  await axe(page, "[data-ai-question-library]");
+  const ai = await profileAi(alpha);
+  expect(ai.routing).toEqual({ "soft-404": { mode: "decisions-api" } });
+  expect(ai.questions).toEqual([]);
+  await execution.click();
+  await page.getByRole("option", { name: "Automatic" }).click();
+  await expect(execution).toContainText("Automatic");
+  expect((await profileAi(alpha)).routing ?? {}).toEqual({});
+});

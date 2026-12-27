@@ -105,6 +105,12 @@ export interface ActivateResult {
   active: string[];
 }
 
+export interface RoutingResult {
+  ok: boolean;
+  errors: QuestionFieldError[];
+  routing: Record<string, QuestionRouting>;
+}
+
 export interface DiffSide {
   id: string;
   version?: string | null;
@@ -116,6 +122,8 @@ export const questionsApi = {
   /** `routing` fehlt = Ausführung unverändert. */
   save: (args: { text: string; previousId?: string | null; dryRun?: boolean; routing?: QuestionRouting }) => client.invoke<SaveResult>("ai.questionsSave", args),
   activate: (id: string, active: boolean) => client.invoke<ActivateResult>("ai.questionsActivate", { id, active }),
+  /** Ausführung einer Frage ohne ihre Definition (auch Systemfragen); „automatic“ entfernt den Eintrag. */
+  routing: (id: string, routing: QuestionRouting) => client.invoke<RoutingResult>("ai.questionsRouting", { id, routing }),
   copy: (id: string) => client.invoke<{ ok: boolean; id?: string; errors: QuestionFieldError[] }>("ai.questionsCopy", { id }),
   editCopy: (id: string) => client.invoke<{ ok?: boolean; id: string; created: boolean; errors?: QuestionFieldError[] }>("ai.questionsEditCopy", { id }),
   remove: (id: string) => client.invoke<{ ok: boolean; id: string }>("ai.questionsDelete", { id }),

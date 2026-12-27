@@ -9,9 +9,10 @@ import { createClient, setClient } from "../../../ipc/client";
 import { MockCore } from "../../../ipc/transport/mock";
 import { usePrefs } from "../../../state/prefs";
 import { DEFAULT_APPEARANCE } from "../../../ui/tokens/theme";
-import { definitionText, type QuestionFieldError, type QuestionRouting } from "./api";
+import { setAiPreview } from "../preview";
+import { definitionText, type QuestionFieldError, type QuestionRouting, type QuestionsView } from "./api";
 import { editInput, jsonOnlyKeys, readDefinition, selectInput, toText, withKey, withScope, withSubject, withType, type Json, type Stash } from "./definition";
-import { NEW_QUESTION } from "./LibraryDialog";
+import { NEW_QUESTION, openQuestionLibrary, QuestionLibraryDialog, useQuestionLibrary } from "./LibraryDialog";
 import { QuestionEditor } from "./QuestionEditor";
 
 const file = (name: string): string => readFileSync(resolve(process.cwd(), "../../tests/fixtures/ai/questions-ui", `${name}.question.json`), "utf8");
@@ -248,5 +249,56 @@ describe("Ausführung", () => {
     expect(await screen.findByRole("button", { name: /old-model \(responses\) Execution$/ })).toBeInTheDocument();
     await waitFor(() => expect(saves().length).toBeGreaterThan(0));
     expect(saves().every((s) => s.routing === undefined)).toBe(true);
+  });
+
+  // spec: AI-035 [M4]
+  // spec: AI-031 [M4]
+  it("lässt sich bei einer Systemfrage in der Bibliothek stellen, ohne Kopie; Fehler des Kerns erscheinen im Dialog", async () => {
+    const definition = { ...parsed("product-page"), id: "soft-404", name: "Soft 404" };
+    const view: QuestionsView = {
+      system: [{ id: "soft-404", name: "Soft 404", version: "1.0.0", type: "predicate", subject: "page", origin: "system", active: false, state: "ok", segment: null, template: false, notices: [], errors: [], definition }],
+      user: [],
+      active: [],
+      segments: [],
+      storedVersions: {},
+      routing: {},
+    };
+    let reject = false;
+    core.handlers.set("ai.questionsList", () => structuredClone(view));
+    core.handlers.set("ai.questionsRouting", (a) => {
+      const { id, routing } = a as { id: string; routing: QuestionRouting };
+      if (reject) return { ok: false, errors: [{ field: "/routing/model", message: "no model", code: "routing-model" }], routing: view.routing };
+      view.routing = routing.mode === "automatic" ? {} : { [id]: routing };
+      return { ok: true, errors: [], routing: view.routing };
+    });
+    const onChanged = vi.fn();
+    await act(async () => {
+      await setAiPreview(true);
+    });
+    render(<QuestionLibraryDialog />);
+    act(() => openQuestionLibrary(onChanged));
+    const select = () => screen.findByRole("button", { name: /Execution: Soft 404$/ });
+    const pick = async (name: RegExp) => {
+      fireEvent.click(await select());
+      fireEvent.click(await screen.findByRole("option", { name }));
+    };
+    expect(await select()).toHaveTextContent("Automatic");
+    await act(async () => undefined);
+    await pick(/claude-haiku-5-5/);
+    await waitFor(async () => expect(await select()).toHaveTextContent("claude-haiku-5-5"));
+    await pick(/^Automatic$/);
+    await waitFor(async () => expect(await select()).toHaveTextContent("Automatic"));
+    const calls = () => core.calls.filter((c) => c.cmd.startsWith("ai.questions") && c.cmd !== "ai.questionsList");
+    expect(calls().map((c) => [c.cmd, c.args])).toEqual([
+      ["ai.questionsRouting", { id: "soft-404", routing: { mode: "structured-output", model: { provider: "anthropic", model: "claude-haiku-5-5", endpoint: "messages" } } }],
+      ["ai.questionsRouting", { id: "soft-404", routing: { mode: "automatic" } }],
+    ]);
+    expect(onChanged).toHaveBeenCalledTimes(2);
+
+    reject = true;
+    await pick(/^Always Decisions API$/);
+    await waitFor(() => expect(document.querySelector('[data-ai-question-library] [data-field="/routing/model"]')).not.toBeNull());
+    expect(await select()).toHaveTextContent("Automatic");
+    act(() => useQuestionLibrary.setState({ open: false, onChanged: null }));
   });
 });

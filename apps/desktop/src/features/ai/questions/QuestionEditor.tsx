@@ -10,7 +10,7 @@ import { Dialog, DialogFooter, Tabs } from "../../../ui/primitives";
 import { questionsApi, segmentOf, type QuestionRouting, type SaveResult } from "./api";
 import { readDefinition, toText } from "./definition";
 import { QuestionForm } from "./QuestionForm";
-import { RoutingSelect } from "./RoutingSelect";
+import { AUTOMATIC, RoutingSelect, useRoutingTasks } from "./RoutingSelect";
 import { fieldErrorText, warningText } from "./text";
 
 /** Verzögerung der Live-Prüfung nach der letzten Eingabe. */
@@ -25,7 +25,6 @@ export interface EditorTarget {
   routing?: QuestionRouting;
 }
 
-const AUTOMATIC: QuestionRouting = { mode: "automatic" };
 
 export function QuestionEditor({ target, segments, onClose, onSaved, track }: {
   target: EditorTarget;
@@ -43,6 +42,7 @@ export function QuestionEditor({ target, segments, onClose, onSaved, track }: {
   const [view, setView] = useState<"json" | "form">(() => (readDefinition(target.text) ? "form" : "json"));
   // Nur eine im Dialog geänderte Ausführung wird mitgesendet; sonst bleibt der Profileintrag, wie er ist.
   const [routing, setRouting] = useState<QuestionRouting | null>(null);
+  const tasks = useRoutingTasks();
   const [check, setCheck] = useState<SaveResult | null>(null);
   const [checking, setChecking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -147,6 +147,7 @@ export function QuestionEditor({ target, segments, onClose, onSaved, track }: {
         <RoutingSelect
           value={routing ?? target.routing ?? AUTOMATIC}
           subject={typeof def?.subject === "string" ? def.subject : "page"}
+          tasks={tasks}
           error={routingError && fieldErrorText(t, lang, routingError)}
           onChange={setRouting}
         />

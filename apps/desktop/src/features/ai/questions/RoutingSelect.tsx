@@ -10,13 +10,10 @@ import type { QuestionRouting } from "./api";
 
 const keyOf = (r: QuestionRouting): string => (r.mode === "structured-output" && r.model ? refKey(r.model as ModelRef) : r.mode);
 
-export function RoutingSelect({ value, subject, error, onChange }: {
-  value: QuestionRouting;
-  subject: string;
-  error?: string;
-  onChange: (next: QuestionRouting) => void;
-}) {
-  const t = useT();
+export const AUTOMATIC: QuestionRouting = { mode: "automatic" };
+
+/** Aufgabenzeilen mit den wählbaren Modellen; `null`, solange sie laden, leer ohne Auskunft des Kerns. */
+export function useRoutingTasks(): TaskRow[] | null {
   const [tasks, setTasks] = useState<TaskRow[] | null>(null);
   useEffect(() => {
     let alive = true;
@@ -28,6 +25,22 @@ export function RoutingSelect({ value, subject, error, onChange }: {
       alive = false;
     };
   }, []);
+  return tasks;
+}
+
+export function RoutingSelect({ value, subject, tasks, label, error, compact = false, onChange }: {
+  value: QuestionRouting;
+  subject: string;
+  /** Aus [`useRoutingTasks`] (einmal je Dialog). */
+  tasks: TaskRow[] | null;
+  /** Beschriftung; Standard „Ausführung“. */
+  label?: string;
+  error?: string;
+  /** Ohne Hinweise (Zeile der Bibliothek; dort stehen sie einmal über der Tabelle). */
+  compact?: boolean;
+  onChange: (next: QuestionRouting) => void;
+}) {
+  const t = useT();
   const row = tasks?.find((r) => r.task === (subject === "image" ? "decision-vision" : "decision"));
   const models: ModelRef[] = (row?.models ?? [])
     .filter((m) => m.assignable && m.endpoint !== "decisions" && m.endpoint !== "embeddings")
@@ -45,7 +58,7 @@ export function RoutingSelect({ value, subject, error, onChange }: {
   return (
     <div data-ai-question-routing>
       <Select
-        label={t("ai-q-routing")}
+        label={label ?? t("ai-q-routing")}
         value={keyOf(value)}
         options={options}
         onChange={(v) => {
@@ -54,8 +67,8 @@ export function RoutingSelect({ value, subject, error, onChange }: {
           else if (v === "automatic" || v === "decisions-api") onChange({ mode: v });
         }}
       />
-      <p className="os-hint">{t("ai-q-routing-hint")}</p>
-      {tasks !== null && models.length === 0 && <p className="os-hint">{t("ai-q-routing-no-models")}</p>}
+      {!compact && <p className="os-hint">{t("ai-q-routing-hint")}</p>}
+      {!compact && tasks !== null && models.length === 0 && <p className="os-hint">{t("ai-q-routing-no-models")}</p>}
       {error && <p className="os-field-error">{error}</p>}
     </div>
   );
