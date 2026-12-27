@@ -3,8 +3,8 @@
 //! Vorlagen mit Kandidaten (AI-082) füllt der Aufrufer selbst ([`super::exec::RunItem::params`]).
 use super::format::{self, ParamType, ParamValue, ParamValues, QuestionDef};
 use crate::policy::InputField;
-use crate::prompt_text::language_code;
 use crate::tasks::suggest::lang;
+use os_model::ai::language::declared_language;
 
 /// Systemfragen mit lokaler Vorprüfung der Sprache (AI-057). Benutzerkopien können die Frage umkehren und werden immer
 /// gestellt.
@@ -26,14 +26,15 @@ pub fn declared(def: &QuestionDef, html_lang: Option<&str>, hreflang_self: &[Str
     if def.params.is_empty() {
         return Declared::Unsupported;
     }
-    let primary = |v: &str| language_code(v).and_then(lang::primary_subtag);
     let mut values = ParamValues::new();
     let mut missing = false;
     for p in &def.params {
         let code = match (p.kind, InputField::from_id(&p.source)) {
-            (ParamType::String, Some(InputField::HtmlLang)) => html_lang.and_then(primary),
+            (ParamType::String, Some(InputField::HtmlLang)) => {
+                html_lang.and_then(declared_language)
+            }
             (ParamType::String, Some(InputField::HreflangSelf)) => {
-                hreflang_self.iter().find_map(|v| primary(v))
+                hreflang_self.iter().find_map(|v| declared_language(v))
             }
             _ => return Declared::Unsupported,
         };
@@ -77,8 +78,8 @@ pub fn hashed(values: &ParamValues) -> (String, String) {
     )
 }
 
-/// Lokale Vorprüfung (AI-057): Erkennt der Detektor im gesendeten Ausschnitt von `page_text` die deklarierte Sprache mit
-/// Konfidenz ≥ `min_confidence`? Nur Systemfragen; alles andere entscheidet das Modell.
+/// Lokale Vorprüfung (AI-057): Ist der gesendete Ausschnitt von `page_text` eindeutig in der deklarierten Sprache
+/// geschrieben ([`lang::clearly`])? Nur Systemfragen; alles andere entscheidet das Modell.
 pub fn confirmed_locally(
     def: &QuestionDef,
     values: &ParamValues,
@@ -93,5 +94,5 @@ pub fn confirmed_locally(
     };
     let max = def.page_text_max_chars().map_or(usize::MAX, |n| n as usize);
     let sent: String = text.chars().take(max).collect();
-    lang::confirms(&sent, code, min_confidence)
+    lang::clearly(&sent, code, min_confidence)
 }
