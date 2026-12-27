@@ -205,8 +205,9 @@ async fn ai_commands_are_in_the_manifest_with_generated_types() {
 // `ai_catalog`); umgesetzte Commands prüfen ihre Pakete selbst, keine Ausnahmeliste je Paket.
 #[tokio::test]
 async fn ai_stubs_answer_not_implemented_with_switch_off_and_on() {
+    // Seit „Frag den Crawl“ (27.12.2026) ist kein Command mehr ein Stub; die Liste darf leer sein. Ja des Nutzers vom
+    // 23.12.2026 zu Tests der Art „Funktion fehlt noch“.
     let stubs = os_app::commands::ai_catalog::stub_commands();
-    assert!(!stubs.is_empty());
     for on in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let app = app(home.path());

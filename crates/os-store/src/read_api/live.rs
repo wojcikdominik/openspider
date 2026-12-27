@@ -240,7 +240,7 @@ pub(super) fn docs(ai_on: bool) -> impl Iterator<Item = ColumnDoc> {
 }
 
 /// Legt die Sichten auf `conn` an; muss vor `PRAGMA query_only=ON` laufen. Eine Sicht, deren Tabellen die Datei nicht
-/// hat, entfällt.
+/// hat, entfällt; `q_issues` auch ohne `crawl_meta`, denn dann ist die Datei kein Crawl und nicht auswertbar.
 pub(crate) fn attach(conn: &Connection, ai_on: bool) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE TEMP TABLE live_issues (id INTEGER PRIMARY KEY, issue_id TEXT, issue_name TEXT, tab TEXT, filter TEXT,
@@ -251,7 +251,8 @@ pub(crate) fn attach(conn: &Connection, ai_on: bool) -> rusqlite::Result<()> {
     for view in live_views(ai_on) {
         let name = view.name;
         conn.execute_batch(&format!("CREATE TEMP VIEW {name} AS {}", view.select))?;
-        if conn.prepare(&format!("SELECT * FROM {name}")).is_err() {
+        let evaluable = name != ISSUES || conn.prepare("SELECT 1 FROM main.crawl_meta").is_ok();
+        if !evaluable || conn.prepare(&format!("SELECT * FROM {name}")).is_err() {
             conn.execute_batch(&format!("DROP VIEW temp.{name}"))?;
             continue;
         }

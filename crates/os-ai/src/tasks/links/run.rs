@@ -1341,7 +1341,7 @@ pub fn run_blocking(env: RunEnv, job: LinksJob) -> Result<LinksOutcome, LinksErr
 /// Hat die Datei passende Seitenvektoren? Davon hängt ab, ob die Funktion angeboten wird (AI-090).
 pub fn has_vectors(env: &RunEnv, job: &LinksJob) -> Result<bool, StoreError> {
     let file = CrawlFile::open(&job.crawl_path, OpenMode::ReadOnly)?;
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     Ok(vector_source(&adapters, file.conn(), job)?.is_some())
 }
 

@@ -554,10 +554,11 @@ async fn fetch(adapters: AdapterSet, provider: &str) -> Result<CachedList, AiSta
         OLLAMA => {
             let a = adapters.ollama.as_ref().ok_or(AiStatus::MissingApiKey)?;
             for m in a.list_models().await.map_err(status_of)? {
-                list.models.push(AvailableModel {
-                    model: a.to_model(&m.name),
-                    max_output_tokens: None,
-                });
+                list.models
+                    .extend(a.choices(&m).into_iter().map(|model| AvailableModel {
+                        model,
+                        max_output_tokens: None,
+                    }));
             }
         }
         _ => return Err(AiStatus::SkippedNoCapableModel),

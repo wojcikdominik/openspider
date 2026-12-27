@@ -334,11 +334,16 @@ impl PriceLookup for CustomPrices {
         if crate::custom::is_custom(provider) {
             return crate::custom::rates(&self.settings, provider, model);
         }
+        // Lokale Modelle kosten nichts; in der Preistabelle stehen sie nicht (AI-006).
+        if provider == crate::adapters::ollama::PROVIDER_ID {
+            return Some(crate::adapters::ollama::rates());
+        }
         self.inner.rates(provider, model, endpoint)
     }
 }
 
-/// Preisquelle mit der Preiswahl der eigenen Endpunkte (AI-010, Nachtrag 22.12.2026); für sie gilt `inner` nie.
+/// Preisquelle mit der Preiswahl der eigenen Endpunkte (AI-010, Nachtrag 22.12.2026) und Kosten 0 für Ollama (AI-006); für
+/// beide gilt `inner` nie.
 pub fn with_custom_prices(
     inner: Arc<dyn PriceLookup + Send + Sync>,
     settings: &AiAppSettings,
