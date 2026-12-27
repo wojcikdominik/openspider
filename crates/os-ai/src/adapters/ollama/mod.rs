@@ -604,6 +604,7 @@ impl OllamaAdapter {
     ) -> Result<AdapterReply, AttemptFailure> {
         let body = self.request_body(request, repair);
         let structured = request.response_schema.is_some();
+        crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let response = self
             .client
@@ -619,6 +620,7 @@ impl OllamaAdapter {
             .bytes()
             .await
             .map_err(|e| self.transport_failure(&e))?;
+        crate::decisions::tester::probe::reply(&bytes);
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {

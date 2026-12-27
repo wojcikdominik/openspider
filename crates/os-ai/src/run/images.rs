@@ -196,7 +196,7 @@ impl ImageLoader for SharedImages {
 
 /// Einträge der Bilder: `url_id` ist das Bild, nicht die Seite. Je Bild steht das Paar mit der kleinsten Seitenadresse
 /// vorn (eine Frage ohne `alt` hat je Bild-URL nur diesen einen Eintrag).
-pub(crate) fn run_items(images: &RunImages, segments: &BTreeMap<i64, Vec<String>>) -> Vec<RunItem> {
+pub fn run_items(images: &RunImages, segments: &BTreeMap<i64, Vec<String>>) -> Vec<RunItem> {
     let mut entries: Vec<&ImageAiFields> = images.entries.iter().collect();
     entries.sort_by(|a, b| (a.url_id, &a.page_url, &a.alt).cmp(&(b.url_id, &b.page_url, &b.alt)));
     entries

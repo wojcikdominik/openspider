@@ -538,6 +538,9 @@ pub(crate) async fn exchange(
     if let Some(blocked) = latch.blocked_failure() {
         return Err(blocked);
     }
+    if let Some(sent) = sent {
+        crate::decisions::tester::probe::sent(sent);
+    }
     let started = Instant::now();
     let response = builder
         .header(API_KEY_HEADER, config.api_key.expose())
@@ -550,6 +553,7 @@ pub(crate) async fn exchange(
         .bytes()
         .await
         .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+    crate::decisions::tester::probe::reply(&bytes);
     let body: Result<Value, String> = serde_json::from_slice(&bytes).map_err(|e| e.to_string());
     if !status.is_success() {
         let body = body.unwrap_or(Value::Null);

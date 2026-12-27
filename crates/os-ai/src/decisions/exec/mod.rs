@@ -131,7 +131,7 @@ impl<'a> Adapters<'a> {
     }
 
     /// Meldung zu einer Antwort ohne die Geheimnisse des Anbieters (INTEG-161 (16)).
-    fn redact(&self, provider: &str, text: String) -> String {
+    pub(crate) fn redact(&self, provider: &str, text: String) -> String {
         let adapter: Option<&dyn AiProvider> = match provider {
             "openai" => self.responses.map(|a| a as &dyn AiProvider),
             "anthropic" => self.anthropic.map(|a| a as &dyn AiProvider),
@@ -1625,7 +1625,8 @@ impl<'a> DecisionRun<'a> {
             provider: route.provider().to_string(),
             model: route.model_id().to_string(),
             endpoint: route.plan.model.endpoint.clone(),
-            url_id: Some(self.items[bundle.item].url_id),
+            // Eine eingefügte Probe des Fragentesters (AI-042) hat keine URL (Kennung 0).
+            url_id: Some(self.items[bundle.item].url_id).filter(|id| *id > 0),
             definition_version: Some(versions.into_iter().collect::<Vec<_>>().join(",")),
             batch_id: None,
             redactions,
@@ -2940,6 +2941,7 @@ impl AiProvider for WireProvider<'_> {
 
     fn execute(&self, request: Request) -> ProviderFuture<'_, Response> {
         Box::pin(async move {
+            super::tester::probe::input(&request.input);
             let wire = if request.model.endpoint == crate::adapters::openai_decisions::ENDPOINT {
                 match self.ctx.adapters.decisions {
                     Some(d) => self.decisions(d, &request).await,
