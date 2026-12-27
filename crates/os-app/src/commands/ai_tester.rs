@@ -15,6 +15,7 @@ use os_ai::decisions::input::{ImageData, SubjectData};
 use os_ai::decisions::library;
 use os_ai::decisions::tester::{self, TestPath, TestResult, DEFAULT_BUDGET, MAX_ITEMS};
 use os_ai::run::RunEnv;
+use os_analyze::defs::ColumnSql;
 use os_analyze::tabs::ai_decisions;
 use os_analyze::ColumnKind;
 use os_model::ai::hook::RunImages;
@@ -228,8 +229,11 @@ fn derived(
     ai_decisions::columns_of(cfg, id)
         .iter()
         .map(|column| {
+            let ColumnSql::Expr(expr) = &column.sql else {
+                return Ok(json!({"column": column.key, "value": null}));
+            };
             // Die Spalten einer Frage lesen von der URL nur die Kennung; eine Probe hat keine Zeile in `urls`.
-            let sql = format!("SELECT {} FROM (SELECT ?1 AS id) u", column.sql);
+            let sql = format!("SELECT {expr} FROM (SELECT ?1 AS id) u");
             let value = conn.query_row(&sql, [url_id], |r| {
                 Ok(match r.get_ref(0)? {
                     ValueRef::Null | ValueRef::Blob(_) => Value::Null,
@@ -349,7 +353,7 @@ fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
         if !s.writable {
             return Err(CmdError::new(ErrorCode::Permission, "err-crawl-readonly"));
         }
-        let cfg = s.config.clone();
+        let cfg = (*s.config).clone();
         let question = question(&cfg, &args.question)?;
         let paths: Vec<TestPath> = args
             .paths

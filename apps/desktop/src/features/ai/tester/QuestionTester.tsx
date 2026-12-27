@@ -12,7 +12,13 @@ import { runMessage } from "../run";
 import { MAX_URLS, parseUrls, PENDING_CONSENT, byItem, readBudget, runTest, useTestBudget, type TestOutcome, type TestPath, type TestResult, type TestSample } from "./api";
 import "./tester.css";
 
-const NOTHING = new Set(["ok", "image"]);
+const USABLE = new Set(["ok", "image"]);
+
+/** Kosten einer Anfrage: oft unter 0,0001 USD, daher sechs Nachkommastellen. */
+function costUsd(micro: number, lang: string): string {
+  const text = (micro / 1_000_000).toFixed(6);
+  return lang === "de" ? text.replace(".", ",") : text;
+}
 
 function useMessage() {
   const t = useT();
@@ -38,7 +44,7 @@ function Result({ result }: { result: TestResult }) {
   const t = useT();
   const fmt = useFormat();
   const lang = useLanguageStore((s) => s.lang);
-  const cost = result.priceUnknown ? t("ai-tester-cost-unknown") : t("ai-tester-usd", { value: microToUsd(result.costMicroUsd, lang) });
+  const cost = result.priceUnknown ? t("ai-tester-cost-unknown") : costUsd(result.costMicroUsd, lang);
   return <section className="os-ai-tester-result" data-path={result.path} aria-label={t(`ai-tester-path-${result.path}`)}>
     <h5>{t(`ai-tester-path-${result.path}`)}</h5>
     <dl>
@@ -106,7 +112,7 @@ export function QuestionTester() {
     let live = true;
     questionsApi.list().then((view) => {
       if (!live) return;
-      const rows = [...view.system, ...view.user].filter((q) => NOTHING.has(q.state));
+      const rows = [...view.system, ...view.user].filter((q) => USABLE.has(q.state));
       setQuestions(rows);
       setQuestion((cur) => cur || (rows.find((q) => q.active) ?? rows[0])?.id || "");
     }, (e: unknown) => { if (live) setError(message(toCmdError(e))); });
