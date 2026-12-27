@@ -199,6 +199,8 @@ struct Run<'a> {
     control: &'a RunControl,
     requests: Cell<u64>,
     errors: RefCell<Vec<String>>,
+    /// Status nach erreichtem Budget: Danach laufen nur Requests mit Reservierung 0 und Cache-Treffer weiter (AI-013, K4-60).
+    exhausted: RefCell<Option<AiStatus>>,
 }
 
 /// Ergebnis eines Blocks; `None` = offen (Pause oder Stopp).
@@ -388,12 +390,17 @@ impl<'a> Session<'a> {
             .unwrap_or(output_tokens.saturating_mul(2));
         let amount = reservation_for(price.basis(), input_tokens, max_tokens, 0, false)
             .ok_or_else(|| stopped(AiStatus::SkippedPriceUnknown, false))?;
+        if let Some(status) = run.exhausted.borrow().clone().filter(|_| amount.0 > 0) {
+            return Err(stopped(status, false));
+        }
         let reservation = run
             .ledger
             .reserve(BudgetScope::task(AREA_AI, TASK), amount)
             .map_err(|e| {
-                let status = crate::cost::reserve::status_for(&e);
-                stopped(status.unwrap_or(AiStatus::BudgetExceeded), false)
+                let status =
+                    crate::cost::reserve::status_for(&e).unwrap_or(AiStatus::BudgetExceeded);
+                *run.exhausted.borrow_mut() = Some(status.clone());
+                stopped(status, false)
             })?;
         let hold = Hold {
             ledger: run.ledger,
@@ -745,6 +752,7 @@ async fn run_owned(env: &RunEnv, job: &AuditJob, path: &Path) -> Result<AuditOut
         control: &control,
         requests: Cell::new(0),
         errors: RefCell::default(),
+        exhausted: RefCell::default(),
     };
     let results = RefCell::new(Vec::new());
     let end = execute(env, job, &file, &session, &run, &results).await;

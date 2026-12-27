@@ -177,7 +177,7 @@ async fn without_examples_no_address_of_the_crawl_is_sent() {
 // spec: AI-106, AI-018, AI-012, AI-013
 #[tokio::test]
 async fn nothing_is_sent_without_consent_confirmation_or_budget() {
-    let mut b = Bench::new().await;
+    let b = Bench::new().await;
     let mut env = b.env(NO_CONFIRMATION);
     env.consent = ConsentGate::dialog(ConsentBook::new());
     let outcome = b.run(&env, input()).await;
@@ -189,11 +189,36 @@ async fn nothing_is_sent_without_consent_confirmation_or_budget() {
         .unwrap();
     assert_eq!((outcome.end, b.sent()), (RunEnd::NeedsConfirmation, 0));
 
-    b.config = config(&[], 1);
-    let outcome = b.run(&b.env(NO_CONFIRMATION), input()).await;
-    assert_eq!((outcome.plan, b.sent()), (None, 0));
-    assert_eq!(outcome.statuses.get("Budget exceeded"), Some(&1));
-    assert_eq!(b.stored(), None);
+    // Der erste Lauf speichert die Grenzen in der Crawl-Datei, danach gelten diese (`shared_ledger`). Jede Grenze braucht
+    // deshalb eine eigene Datei: erst das Budget des Crawls, dann nur das Teilbudget der Aufgabe.
+    let whole = config(&[], 1);
+    let mut task = config(&[], 5_000_000);
+    let part = BTreeMap::from([("audit-summary".to_string(), MicroUsd(1))]);
+    task.ai.budget.tasks.insert("ai".into(), part);
+    for limited in [whole, task] {
+        let mut b = Bench::new().await;
+        b.config = limited;
+        // Zwei Blöcke: Nach dem ersten Treffer auf die Grenze versucht der Lauf den zweiten nicht mehr zu bezahlen.
+        let mut long = input();
+        for i in 0..20 {
+            let mut issue = long.issues[2].clone();
+            issue.id = format!("weiteres-{i}");
+            long.issues.push(issue);
+        }
+        let outcome = b.run(&b.env(NO_CONFIRMATION), long).await;
+        assert_eq!((outcome.plan, b.sent()), (None, 0));
+        assert_eq!(outcome.requests, 0);
+        assert!(
+            outcome
+                .statuses
+                .keys()
+                .all(|s| s.starts_with("Budget exceeded")),
+            "{:?}",
+            outcome.statuses
+        );
+        assert_eq!(outcome.statuses.values().sum::<u64>(), 2);
+        assert_eq!(b.stored(), None);
+    }
 }
 
 // spec: AI-106, AI-020
