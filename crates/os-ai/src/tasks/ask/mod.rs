@@ -19,7 +19,7 @@ use os_store::readonly_sql::AiQueryError;
 use os_store::StoreError;
 
 pub use prompt::{answer_schema, PROMPT_VERSION};
-pub use run::{ask, converse, converse_blocking, estimate_ask};
+pub use run::{ask, converse, converse_blocking, estimate_ask, valid_question};
 pub use schema::{describe, sent_fields, SAMPLE_COLUMNS, TEMPLATE};
 
 use crate::run::JobError;

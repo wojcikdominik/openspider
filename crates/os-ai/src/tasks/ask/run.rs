@@ -121,6 +121,12 @@ struct Prepared {
     redactions: u32,
 }
 
+/// Ist die Frage weder leer noch zu lang?
+pub fn valid_question(question: &str) -> bool {
+    let question = question.trim();
+    !question.is_empty() && question.chars().count() <= MAX_QUESTION_CHARS
+}
+
 fn prepare(
     env: &RunEnv,
     file: &CrawlFile,
@@ -129,7 +135,7 @@ fn prepare(
     samples: bool,
 ) -> Result<Prepared, AskError> {
     let question = question.trim();
-    if question.is_empty() || question.chars().count() > MAX_QUESTION_CHARS {
+    if !valid_question(question) {
         return Err(AskError::Question);
     }
     let redactor = env.redactor();
@@ -177,7 +183,7 @@ pub async fn ask(
         return status(AiStatus::Pending);
     }
     let plan = plan(env).map_err(AskError::Status)?;
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     let Some((provider, base_url)) = adapter(&adapters, &plan.model.provider) else {
         return status(AiStatus::MissingApiKey);
     };
@@ -469,7 +475,7 @@ pub fn estimate_ask(
         }
         Err(status) => return Err(AskError::Status(status)),
     };
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     let price = Price::of(env, &adapters, &plan);
     let planned = [PlannedRequest {
         input_chars: char_count(&input.instructions) + char_count(&input.text),

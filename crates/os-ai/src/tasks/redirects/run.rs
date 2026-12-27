@@ -27,6 +27,7 @@ use super::{
     normalize, question, source, NewPage, OldPage, RedirectSettings, SourceSpec, Thresholds,
     QUESTION_ID, SETTINGS_KEY,
 };
+use crate::catalog::TaskType;
 use crate::cost::estimate::{confirmation_required, EstimateTotals, RequestTaskEstimate};
 use crate::decisions::exec::{
     ActiveQuestion, Confirmation, DecisionRun, RunControl, RunEnd, RunItem, RunOptions, Selection,
@@ -34,10 +35,11 @@ use crate::decisions::exec::{
 use crate::decisions::format::{self, ParamValue, ParamValues};
 use crate::decisions::input::{truncate_chars, SubjectData};
 use crate::decisions::routing::RoutingSetting;
-use crate::embeddings::run::{ExtraTexts, InputContext};
+use crate::embeddings::run::{source_need, ExtraTexts, InputContext};
 use crate::policy::{FieldSet, FieldValues, InputField, PreparedInput, Redactor};
 use crate::run::env::RunEnv;
 use crate::run::job::{self, JobConfirmation, JobError, Tools};
+use crate::run::lists::{task_need, ModelNeed};
 use crate::run_owner::RunOwner;
 
 /// Schlüssel in `crawl_meta`: Angaben zur letzten Berechnung ([`Notes`]).
@@ -343,7 +345,7 @@ impl Prepared {
                 }
             }
             if let Some(source) = &source {
-                let adapters = env.providers.adapters();
+                let adapters = env.adapters();
                 let context = InputContext::of(&adapters, &source.provider, &source.model);
                 out_vectors = stored_vectors(&job.copies, &target_file, source, &context)?;
                 notes.no_embeddings = out_vectors.is_empty();
@@ -511,6 +513,33 @@ fn questions() -> [ActiveQuestion; 1] {
         def: question().clone(),
         routing: RoutingSetting::Automatic,
     }]
+}
+
+/// Modelle, die der Lauf braucht (AI-011). Bleibt nach den Verfahren ohne KI keine Adresse offen, braucht er keines.
+pub fn model_needs(env: &RunEnv, job: &RedirectJob) -> Result<Vec<ModelNeed>, JobError> {
+    if job.without_ai {
+        return Ok(Vec::new());
+    }
+    let Loaded { old, targets, .. } = load(job)?;
+    let open = |p: &OldPage| {
+        Mapping::new(p, deterministic(p, &targets, &job.settings)).state == State::Open
+    };
+    if !old.iter().any(open) {
+        return Ok(Vec::new());
+    }
+    let mut needs = Vec::new();
+    if let Some(choose) = job
+        .vectors
+        .as_ref()
+        .filter(|_| job.settings.methods.embedding)
+    {
+        let file = job
+            .copies
+            .open(&target_path(&job.crawl_path, &job.settings))?;
+        needs.extend(choose(file.conn(), &job.config)?.as_ref().map(source_need));
+    }
+    needs.push(task_need(env, TaskType::RedirectConfirm));
+    Ok(needs)
 }
 
 /// Voranschlag (AI-012): Zeilen je Aufgabe; sendet und schreibt nichts.
