@@ -556,8 +556,15 @@ async fn window_flows(
         fields.extend(s(app, &flow_ctx.window, &config));
     }
     let fields = merge_fields(fields);
+    use os_ai::run::lists::candidates;
     let defaults = TaskDefaults::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
-    let lists = super::ai_settings::lists_for(app)?;
+    let tasks = os_ai::catalog::choice::settings_from_profile(&config.ai.tasks).unwrap_or_default();
+    let lists = super::ai_settings::lists_for(app)?.with_expected(
+        &super::ai_settings::live_models(app),
+        fields
+            .iter()
+            .flat_map(|f| candidates(&defaults, tasks.get(&f.task), f.task)),
+    );
     // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
     let (_, has) = super::ai_settings::app_key_states(app);
     let mut flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;

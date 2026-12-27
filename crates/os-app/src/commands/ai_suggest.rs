@@ -1092,6 +1092,14 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
             let _guard = guard;
             let abort_path = job.path.clone();
             let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+            let needs: Vec<_> = job
+                .scopes
+                .iter()
+                .map(|(element, _)| os_ai::run::lists::task_need(&env, element.task()))
+                .collect();
+            let env = super::ai_models::prepare(&job.app, env, &needs, &job.path)
+                .await?
+                .env;
             tokio::task::spawn_blocking(move || run_blocking(env, job))
                 .await
                 .map_err(|e| internal("ai suggest run", e.to_string()))?
@@ -1272,7 +1280,7 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
         })
         .await
         .map_err(|e| internal("ai suggest run row", e))?;
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     // M4-D02b (owns-Zusatz 01.12.2026): Begrenzung im Register der Laufsteuerung (Rate-Limit-Hinweis, 08 AI-017).
     let limiter = std::sync::Arc::new(env.limiter());
     let _limiter = os_ai::run::controls().register_limiter(&job.path, limiter.clone());

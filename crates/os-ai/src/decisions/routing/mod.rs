@@ -146,12 +146,17 @@ pub fn plan_with_policy(
                 .any(|m| r.matches(&m.model) && policy.allows(&m.model))
         })
     };
+    // Nur Ollama hat eine Liste, die unter einer Richtlinie fehlen kann.
+    let unlisted = (policy.local_only || candidates.iter().any(|c| c.provider == OLLAMA))
+        .then(|| defaults.list_error(OLLAMA).cloned())
+        .flatten()
+        .unwrap_or(AiStatus::SkippedPolicy);
     let mut iter = candidates
         .into_iter()
         .chain(ollama.filter(|_| policy.local_only))
         .filter(allowed);
     let restricted = TaskSettings {
-        model: Some(iter.next().ok_or(AiStatus::SkippedPolicy)?),
+        model: Some(iter.next().ok_or(unlisted)?),
         fallback: iter.collect(),
         ..settings.clone()
     };

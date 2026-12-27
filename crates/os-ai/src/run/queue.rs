@@ -36,6 +36,7 @@ use tokio::sync::{mpsc, watch};
 use super::env::RunEnv;
 use super::items;
 use super::job::{self, Tools};
+use super::lists::{self, ModelListLoader, ModelNeed};
 use crate::decisions::exec::{
     ActiveQuestion, Confirmation, ControlState, RunControl, RunEnd, RunItem, Selection,
 };
@@ -52,6 +53,7 @@ pub type EnvFactory =
 #[derive(Clone)]
 pub struct DecisionQueue {
     env: EnvFactory,
+    lists: Option<ModelListLoader>,
 }
 
 impl std::fmt::Debug for DecisionQueue {
@@ -62,7 +64,14 @@ impl std::fmt::Debug for DecisionQueue {
 
 impl DecisionQueue {
     pub fn new(env: EnvFactory) -> Self {
-        Self { env }
+        Self { env, lists: None }
+    }
+
+    /// Lädt fehlende Modelllisten auf dem Thread der Sitzung, bevor die ersten Einträge hinausgehen (AI-011, Klarstellung
+    /// 27.12.2026). Der Crawl wartet nicht darauf.
+    pub fn with_lists(mut self, lists: ModelListLoader) -> Self {
+        self.lists = Some(lists);
+        self
     }
 }
 
@@ -275,6 +284,7 @@ impl AiQueue for DecisionQueue {
             (id, tx.clone(), awaiting.clone()),
         );
         let worker = Worker {
+            lists: self.lists.clone(),
             awaiting,
             embeddings: env.clone().filter(|_| embeddings),
             env: env.filter(|_| auto),
@@ -311,6 +321,7 @@ impl AiQueue for DecisionQueue {
 }
 
 struct Worker {
+    lists: Option<ModelListLoader>,
     env: Option<RunEnv>,
     /// Umgebung des Embedding-Laufs nach dem Crawl; leer = keiner.
     embeddings: Option<RunEnv>,
@@ -402,7 +413,7 @@ impl Inbox {
 }
 
 impl Worker {
-    async fn run(self, mut rx: mpsc::UnboundedReceiver<Msg>) {
+    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Msg>) {
         let path = self.start.crawl_file.clone();
         let _registered = super::controls().register(&path, self.control.clone());
         let mut inbox = Inbox::default();
@@ -438,6 +449,7 @@ impl Worker {
                 }
             }
         };
+        self.load_lists(conn, &mut rx, &mut inbox).await;
         let ki = self.env.is_some();
         let mut run = None;
         if let Some(env) = &self.env {
@@ -631,6 +643,51 @@ impl Worker {
             if let (Some(env), Some(texts)) = (&self.embeddings, inbox.texts.take()) {
                 self.embed(env, texts, inbox.prompt_pages.take(), confirmation)
                     .await;
+            }
+        }
+    }
+
+    /// Lädt die Modelllisten, die den Fragen, Prompts und Embeddings dieser Sitzung fehlen, und nimmt währenddessen weitere
+    /// Nachrichten an. Pause, Stopp und Abbruch beenden das Warten; dann geht ohnehin nichts mehr hinaus.
+    async fn load_lists(
+        &mut self,
+        conn: &os_store::ai::cache::Connection,
+        rx: &mut mpsc::UnboundedReceiver<Msg>,
+        inbox: &mut Inbox,
+    ) {
+        let Some(loader) = self.lists.take() else {
+            return;
+        };
+        let Some(env) = self.env.as_ref().or(self.embeddings.as_ref()).cloned() else {
+            return;
+        };
+        let mut needs: Vec<ModelNeed> = Vec::new();
+        if self.env.is_some() {
+            needs.extend(lists::question_needs(&env, &self.questions));
+            needs.extend(self.prompts.iter().filter_map(prompts::model_need));
+        }
+        if self.embeddings.is_some() {
+            needs.extend(crate::embeddings::run::model_need(&env, &self.start.config));
+        }
+        let ki = self.env.is_some();
+        let mut state = self.control.subscribe();
+        let env = {
+            let prepare = loader.prepare(env, &needs);
+            tokio::pin!(prepare);
+            loop {
+                tokio::select! {
+                    prepared = &mut prepare => break prepared.env,
+                    Some(msg) = rx.recv() => {
+                        inbox.take(msg, self.store, ki);
+                        self.flush(conn, inbox);
+                    }
+                    _ = state.wait_for(|s| *s != ControlState::Running) => return,
+                }
+            }
+        };
+        for slot in [&mut self.env, &mut self.embeddings] {
+            if slot.is_some() {
+                *slot = Some(env.clone());
             }
         }
     }
