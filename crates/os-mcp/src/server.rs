@@ -114,18 +114,24 @@ impl McpServer {
         self.exposed().map(|t| t.name()).collect()
     }
 
-    fn exposed(&self) -> impl Iterator<Item = &Arc<dyn Tool>> {
+    /// Bekannte Werkzeuge: ohne Schalter „KI“ gibt es die KI-Werkzeuge nicht (AGENT-030). Der Schalter wird bei jedem Aufruf
+    /// gelesen, ein Wechsel wirkt ohne Neustart.
+    fn known(&self) -> impl Iterator<Item = &Arc<dyn Tool>> {
+        let ai = (self.inner.ctx.ai_preview)().is_on();
         self.inner
             .tools
             .iter()
+            .filter(move |t| ai || !crate::tools::AI_TOOLS.contains(&t.name()))
+    }
+
+    fn exposed(&self) -> impl Iterator<Item = &Arc<dyn Tool>> {
+        self.known()
             .filter(|t| self.permissions().access(t.as_ref()) == Access::Allowed)
     }
 
     /// Local UI catalogue includes disabled tools so they can be enabled again.
     pub fn catalog(&self) -> Vec<(McpTool, ToolClass, bool)> {
-        self.inner
-            .tools
-            .iter()
+        self.known()
             .map(|t| {
                 (
                     describe(t.as_ref()),
@@ -185,7 +191,7 @@ impl McpServer {
     }
 
     async fn call_inner(&self, name: &str, args: Option<Map<String, Value>>) -> CallToolResult {
-        let Some(tool) = self.inner.tools.iter().find(|t| t.name() == name) else {
+        let Some(tool) = self.known().find(|t| t.name() == name) else {
             let available = self.exposed_tool_names().join(", ");
             return tool_error(format!(
                 "Unbekanntes Werkzeug \"{name}\". Verfügbare Werkzeuge: {available}."
@@ -320,7 +326,9 @@ fn tool_error(message: String) -> CallToolResult {
 
 fn tool_error_text(e: &ToolError) -> String {
     match e {
-        ToolError::InvalidArguments(_) | ToolError::NotFound(_) => e.to_string(),
+        ToolError::InvalidArguments(_) | ToolError::NotFound(_) | ToolError::ConsentRequired(_) => {
+            e.to_string()
+        }
         ToolError::Internal(_) => format!("{e}. Details stehen im Protokoll des Servers (stderr)."),
         ToolError::Busy(_) => {
             format!("{e} (retryable: call again with the same arguments in a few seconds)")

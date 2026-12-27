@@ -7,6 +7,7 @@
 //! Oberfläche und Export (`os_analyze::views`, `os_analyze::issues`, `os_export::reports`): keine zweite
 //! Zählung, keine eigene Sortierung.
 
+mod ai_common;
 pub mod ai_decisions;
 pub mod ai_links;
 pub mod ai_redirects;
@@ -28,7 +29,7 @@ pub mod url_screenshot;
 
 use crate::tool::Tool;
 
-/// KI-Werkzeuge der Klasse `cost` (AGENT-030); Stubs bis M4-C02.
+/// KI-Werkzeuge der Klasse `cost` (AGENT-030). `suggest_metadata` ist noch ein Platzhalter und wird nicht angeboten.
 pub const AI_TOOLS: [&str; 4] = [
     "run_decisions",
     "suggest_metadata",
@@ -55,7 +56,7 @@ pub fn offered(preview: os_ai::PreviewSwitch) -> Vec<Box<dyn Tool>> {
 }
 
 /// Die Werkzeuge eines ausgelieferten Servers mit Schalterquelle ([`crate::ToolContext::ai_preview`]): alle verfügbaren
-/// (PLUGIN-N1, K4-104: die Liste hängt nicht am Schalter). Ob KI-Tabs, -Spalten, -Exporte und -Issues erscheinen,
+/// (PLUGIN-N1, K4-104); die KI-Werkzeuge blendet [`crate::server::McpServer`] ohne Schalter aus. Ob KI-Tabs, -Spalten, -Exporte und -Issues erscheinen,
 /// entscheidet jedes Werkzeug bei jedem Aufruf aus dem aktuellen Schalterstand (05 UI-004, K4-89 „zum Zeitpunkt der
 /// Ausgabe“; SCHALTER-N3) – anders als [`offered`], das `list_catalog` beim Start auf den Startzustand festlegt.
 pub fn offered_live() -> Vec<Box<dyn Tool>> {
@@ -120,8 +121,7 @@ const fn hints(
 /// `destructive` nur, wenn das Werkzeug etwas unwiderruflich beendet, löscht oder überschreibt: `stop_crawl`
 /// beendet endgültig; `export` legt bei vorhandener Zieldatei einen neuen Namen an und überschreibt nie.
 /// `open_world` für Werkzeuge, die fremde Server erreichen können: `start_crawl`/`resume_crawl` (Anfragen an die
-/// gecrawlten Websites), `fetch_link_metrics` (Linkmetrik-Anbieter) und die KI-Werkzeuge (KI-Anbieter; als Stubs
-/// heute ohne Aufruf, die Annotation beschreibt die vorgesehene Wirkung).
+/// gecrawlten Websites), `fetch_link_metrics` (Linkmetrik-Anbieter) und die KI-Werkzeuge (KI-Anbieter).
 pub const HINTS: [(&str, ToolHints); 21] = [
     (
         "run_decisions",
