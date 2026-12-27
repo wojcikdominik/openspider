@@ -1,0 +1,5 @@
+/* M4-M01: Ansicht „Audit und Maßnahmenplan“ – nur Anordnung; Farben, Abstände und Schrift aus den Tokens. */
+.os-ai-audit { display:flex; flex-direction:column; gap:var(--os-space-8); min-width:0; }
+.os-ai-audit-row { display:flex; flex-wrap:wrap; gap:var(--os-space-8); align-items:flex-end; }
+.os-ai-audit .os-field:not(.os-select) { max-width:var(--os-size-240); }
+.os-ai-audit-report { max-height:50vh; overflow:auto; overflow-wrap:anywhere; }
