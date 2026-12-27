@@ -143,13 +143,21 @@ pub async fn ensure_idle(app: &App, s: &SessionInfo) -> Result<(), CmdError> {
     }
     Ok(())
 }
+/// Whether an operation runs that must end before a crawl starts or resumes; a table build only reads (UI-003).
+pub(crate) fn busy_operations(app: &App) -> bool {
+    app.ops()
+        .active_statuses()
+        .iter()
+        .any(|op| !crate::commands::view::ends_with_its_crawl(op))
+}
 pub async fn replace_allowed(app: &App, ctx: &CallCtx) -> Result<(), CmdError> {
     if app
         .ext::<SessionService>()
         .quitting
         .load(std::sync::atomic::Ordering::SeqCst)
         || app.ops().active_statuses().iter().any(|op| {
-            op.label_key != crate::commands::ai_run::OP_LABEL
+            !crate::commands::view::ends_with_its_crawl(op)
+                && op.label_key != crate::commands::ai_run::OP_LABEL
                 && op.label_key != crate::commands::ai_suggest::OP_LABEL
         })
     {
@@ -157,7 +165,8 @@ pub async fn replace_allowed(app: &App, ctx: &CallCtx) -> Result<(), CmdError> {
     }
     // M4-D05 (08 AI-020 [M4], Nachtrag K4-13): Ein laufender KI-Lauf sperrt das Schließen bzw. Ersetzen der Crawl-Datei
     // nicht; `close` bricht seine laufenden Requests ab (Einträge `Pending`, keine Protokollzeile, Reservierung
-    // verfällt). Das gilt für Entscheidungs- und Vorschlagsläufe (M4-N01 Teil 4, C5). Andere Operationen behalten ihre
+    // verfällt). Das gilt für Entscheidungs- und Vorschlagsläufe (M4-N01 Teil 4, C5). Auch ein länger dauernder
+    // Tabellenaufbau sperrt nicht (UI-003): Er liest nur, und `close` bricht ihn ab. Andere Operationen behalten ihre
     // Sperre.
     if let Some(s) = app.sessions().current(&ctx.window) {
         // Foreign sessions can be detached, but an owned engine must first stop.
@@ -423,7 +432,7 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
     let _guard = service.mutation.lock().await;
     let s = super::current(app, &ctx.window)?;
     ensure_idle(app, &s).await?;
-    if app.ops().running() > 0 {
+    if busy_operations(app) {
         return Err(super::busy());
     }
     // A background WAL merge must not compete with the resumed writer (CRAWL-126).
