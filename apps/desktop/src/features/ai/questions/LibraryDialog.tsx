@@ -149,13 +149,13 @@ function LibraryBody() {
         setView(v);
         setTab("user");
         const copyRow = v.user.find((u) => u.id === r.id);
-        if (copyRow) setEditor({ previousId: copyRow.id, name: copyRow.name, text: definitionText(copyRow.definition) });
+        if (copyRow) setEditor({ previousId: copyRow.id, name: copyRow.name, text: definitionText(copyRow.definition), routing: v.routing?.[copyRow.id] });
       } catch (e) {
         setMessage({ kind: "error", text: errorMessage(t, e) });
       }
       return;
     }
-    setEditor({ previousId: row.id, name: row.name, text: definitionText(row.definition) });
+    setEditor({ previousId: row.id, name: row.name, text: definitionText(row.definition), routing: view?.routing?.[row.id] });
   };
 
   const table = (rows: QuestionRow[]) => (
@@ -210,6 +210,7 @@ function LibraryBody() {
       {editor && (
         <QuestionEditor
           target={editor}
+          segments={view?.segments ?? []}
           track={track}
           onClose={() => setEditor(null)}
           onSaved={(r) => {
