@@ -124,3 +124,10 @@ ai-sugg-options-rule-fixed = The pixel width check cannot be switched off.
 ai-external-images-title = Images for AI runs
 ai-external-images-label = Include external images
 ai-external-images-hint = Image questions only briefly reload images of your own website. With this option on, images on other hosts are also loaded and sent to the AI provider if the crawl checked them with status 200.
+
+## Local check of the page language (AI-057)
+ai-language-check-title = Local check
+ai-language-check-label = Check the page language locally first
+ai-language-check-hint = Applies to the built-in questions about the page language. If OpenSpider recognizes the declared language on this computer with enough confidence, no request is sent to the AI provider for that page.
+ai-language-check-min = Minimum confidence (0 to 1)
+ai-language-check-invalid = Enter a number from 0 to 1.

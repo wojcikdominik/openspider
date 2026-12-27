@@ -218,6 +218,60 @@ fn answers_stay_when_the_declared_language_is_not_stored() {
     assert_eq!(filled.current(), None);
 }
 
+// spec: AI-057
+// spec: AI-040
+// spec: AI-041
+// Die Datei enthält gar keine hreflang-Angaben, der Crawl speichert sie aber: Die alte Antwort gilt nirgends mehr, weder in
+// Issue, Filter und Spalten noch in der Segmentregel. Werden Angaben nicht gespeichert, gilt sie überall.
+#[test]
+fn without_any_hreflang_the_old_answer_counts_nowhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = world(dir.path());
+    answer(&file, 1, HREFLANG, "de", "decisions-api", predicate(0.02));
+    let column = "AI Language Matches hreflang";
+    let mut cfg = cfg(&[HREFLANG]);
+    cfg.segments.list = vec![os_model::SegmentConfig {
+        name: "Wrong language".into(),
+        color: "#336699".into(),
+        groups: vec![os_model::SegmentGroup {
+            conditions: vec![os_model::SegmentCondition {
+                field: column.into(),
+                op: os_model::SegmentOp::Equals,
+                value: "false".into(),
+            }],
+        }],
+    }];
+    let mut fingerprints = Vec::new();
+    for (store, pages) in [(true, 0), (false, 1)] {
+        cfg.spider.hreflang.store = store;
+        let name = "Language Mismatch (AI)";
+        assert_eq!(issue(&file, &cfg, name).unwrap_or(0), pages, "{store}");
+        for filter in [name.to_string(), format!("{column}: False")] {
+            let view = views::ViewQuery::new("AI Decisions", &filter);
+            let total = views::query_view(&file, &cfg, &view).unwrap().total;
+            assert_eq!(total, pages, "{store} {filter}");
+        }
+        let mut view = views::ViewQuery::new("Internal", "All");
+        view.columns = views::ColumnSelection::Named(vec![column.into()]);
+        let rows = views::query_view(&file, &cfg, &view).unwrap().rows;
+        let filled = rows
+            .iter()
+            .filter(|r| matches!(r[0], os_model::Value::Bool(_)))
+            .count();
+        assert_eq!(filled as u64, pages, "{store}: {rows:?}");
+        let preview =
+            os_analyze::segments::preview(&file, &cfg, &os_model::CancelToken::new()).unwrap();
+        assert_eq!(preview.segments[0].len(), pages, "{store}: Segment");
+        file.set_config(&cfg).unwrap();
+        let snapshot = os_analyze::segments::live_snapshot(&file, 0).unwrap();
+        fingerprints.push(snapshot.unwrap().fingerprint);
+    }
+    assert_ne!(
+        fingerprints[0], fingerprints[1],
+        "Zuordnung wird neu berechnet"
+    );
+}
+
 // spec: AI-041
 // spec: AI-052
 // Schwellwert der mitgelieferten Frage: unter 1,5 (1,5 selbst nicht); gleich dem Filter `Below Threshold`.

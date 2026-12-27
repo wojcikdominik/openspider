@@ -419,6 +419,8 @@ pub fn live_snapshot(file: &CrawlFile, since: u64) -> Result<Option<LiveSnapshot
             &cfg.ai.active_questions,
             &cfg.ai.thresholds,
             &cfg.ai.questions,
+            // AI-057: Ohne gespeicherte hreflang-Angaben gelten andere Antworten.
+            cfg.spider.hreflang.store,
         );
         serde_json::to_string(&(analysis, api, &cfg.segments, ai))
     }

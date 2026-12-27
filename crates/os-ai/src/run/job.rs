@@ -729,6 +729,7 @@ pub(crate) async fn run_chunk_with_cache(
             confirmation,
             keep_latches,
             images,
+            local_language: env.language_check,
             ..RunOptions::default()
         },
         now: &now,
@@ -1067,6 +1068,7 @@ pub fn estimate_decisions_with(
             selection: job.selection,
             confirmation: Confirmation::AskAbove(MicroUsd(u64::MAX)),
             images: images.map(|i| images::image_run(i, false)),
+            local_language: env.language_check,
             ..RunOptions::default()
         },
         now: &now,

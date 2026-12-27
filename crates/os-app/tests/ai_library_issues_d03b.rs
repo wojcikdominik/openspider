@@ -36,6 +36,12 @@ fn copy_dir(from: &Path, to: &Path) {
 /// `http://ai.test:<Port>/french`; bei einem Crawl ab `http://ai.test/` ist das eine andere URL und damit nach AI-057 kein
 /// Selbstverweis (`Skipped (no declared language)`). Die Kopie nennt die Adresse ohne Port.
 async fn crawled_with_self_reference(dir: &Path, cfg: &CrawlConfig) -> PathBuf {
+    let (from, to) = ("http://ai.test:{{PORT}}/french", "http://ai.test/french");
+    crawled_with(dir, cfg, from, to).await
+}
+
+/// Crawl einer Kopie der Fixture-Site, in der `from` durch `to` ersetzt ist.
+async fn crawled_with(dir: &Path, cfg: &CrawlConfig, from: &str, to: &str) -> PathBuf {
     let site = dir.join("site");
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ai/site"),
@@ -43,7 +49,7 @@ async fn crawled_with_self_reference(dir: &Path, cfg: &CrawlConfig) -> PathBuf {
     );
     let scenario = site.join("scenario.toml");
     let text = std::fs::read_to_string(&scenario).unwrap();
-    let own = text.replace("http://ai.test:{{PORT}}/french", "http://ai.test/french");
+    let own = text.replace(from, to);
     assert_ne!(own, text);
     std::fs::write(&scenario, own).unwrap();
     let fx = os_engine::testing::crawl_dir_with(
@@ -126,4 +132,55 @@ async fn the_bundled_questions_raise_their_issues_on_the_fixture_site() {
     )
     .await;
     assert_eq!(out["results"][0]["source"], "decisions-api", "{out}");
+}
+
+/// Text der drei Kategorieseiten der Fixture, zu kurz für die Vorprüfung (ab 200 Zeichen), und sein Ersatz.
+const SHORT: &str = "Entdecke unsere Outdoor-Ausrüstung.</p>";
+const GERMAN: &str = "Der Rundweg beginnt am Parkplatz hinter der alten Mühle und führt durch den Wald, bis man nach einer \
+    Stunde die Hütte erreicht. Dort gibt es im Sommer frisches Brot und eine Aussicht über das ganze Tal, die sich auch \
+    für eine längere Pause lohnt.";
+
+// spec: AI-057
+// „Lokale Vorprüfung“ aus dem Profil: an (Standard) antwortet der Detektor für eindeutige Seiten, aus geht jede Seite mit
+// deklarierter Sprache an das Modell.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_profile_switches_the_local_language_check() {
+    let q = question("resources/ai/questions/library/language-matches-html-lang.question.json");
+    let mut sent = Vec::new();
+    for enabled in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mock = Mock::start().await;
+        let mut cfg = CrawlConfig::default();
+        cfg.extraction.store_html = true;
+        with_questions(&mut cfg, std::slice::from_ref(&q));
+        cfg.ai.questions = Vec::new();
+        cfg.ai.auto_run.0 = false;
+        cfg.ai.language_check.enabled = enabled;
+        let long = format!("{GERMAN}</p>");
+        let path = crawled_with(dir.path(), &cfg, SHORT, &long).await;
+        let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+        open_in(&app, &path);
+        grant(&app, std::slice::from_ref(&q));
+        done(
+            &app,
+            "ai.decisionsRun",
+            json!({"tasks": [], "confirmed": true}),
+        )
+        .await;
+        let local: i64 = os_store::CrawlFile::open(&path, os_store::OpenMode::ReadOnly)
+            .unwrap()
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM ai_answers WHERE source = 'local-detector'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(local, if enabled { 3 } else { 0 });
+        sent.push((mock.decisions() as i64, local));
+    }
+    let [(on, local), (off, _)] = sent[..] else {
+        unreachable!()
+    };
+    assert_eq!(off, on + local, "{sent:?}");
 }

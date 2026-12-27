@@ -4,7 +4,8 @@
 //! Den Lauf macht `os_ai::decisions::tester` mit derselben Umgebung wie ein KI-Lauf ([`super::ai_run::run_env`]); hier
 //! stehen Argumente, Auswahl der Elemente, das Testbudget der Sitzung und die Antwort für die Oberfläche. Antworten landen
 //! nicht in den Ergebnisspalten; Protokollzeilen (Lauf „Test“) und Cache-Einträge stehen in der Crawl-Datei.
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use futures_util::future::BoxFuture;
@@ -23,7 +24,7 @@ use serde_json::{json, Map, Value};
 use crate::dto::{CmdError, ErrorCode};
 use crate::registry::{CmdResult, Handler};
 use crate::runtime::error::{internal, parse_args, store_error, to_json};
-use crate::{App, CallCtx};
+use crate::{App, CallCtx, WindowId};
 
 /// Bezeichnung der Operation.
 pub const OP_LABEL: &str = "op-ai-tester";
@@ -37,6 +38,10 @@ const BUDGET_EXCEEDED: &str = "Budget exceeded";
 struct TesterArgs {
     /// Kennung einer System- oder Benutzerfrage.
     question: String,
+    /// Noch nicht gespeicherte Fassung aus dem Fragen-Editor (JSON-Text) statt `question`.
+    definition: Option<String>,
+    /// Nur mit `definition`: Entwurf für die Einwilligung (AI-018) vormerken, nichts senden.
+    prepare: bool,
     /// `decisions`, `fallback` oder beide (Vergleich).
     paths: Vec<String>,
     /// Adressen des Crawls (Seiten bzw. Bilder), höchstens [`MAX_ITEMS`].
@@ -109,6 +114,38 @@ impl Budget {
             "exhausted": self.is_exhausted(),
         })
     }
+}
+
+/// Entwürfe, für die ein Fenster gerade die Einwilligung einholt.
+#[derive(Default)]
+struct Planned(Mutex<HashMap<WindowId, QuestionDef>>);
+
+/// Merkt den Entwurf des Fensters für die Datenflussübersicht (AI-018) vor bzw. verwirft ihn. Ohne Vormerkung fragte der
+/// Dialog nur nach den Feldern der aktiven Fragen, und der Entwurf bliebe auf `Pending (consent)`.
+fn plan(app: &App, window: &WindowId, def: Option<QuestionDef>) {
+    #[derive(Default)]
+    struct Registered(std::sync::OnceLock<()>);
+    app.ext::<Registered>().0.get_or_init(|| {
+        super::ai_consent::register_window_flow_source(
+            app,
+            Arc::new(|app: &App, window: &WindowId, cfg: &CrawlConfig| {
+                let settings = os_ai::catalog::choice::settings_from_profile(&cfg.ai.tasks).ok();
+                let plans = app.ext::<Planned>();
+                let plans = plans.0.lock().unwrap_or_else(|p| p.into_inner());
+                plans
+                    .get(window)
+                    .map(|def| super::ai_consent::question_fields(cfg, settings.as_ref(), def))
+                    .into_iter()
+                    .collect()
+            }),
+        );
+    });
+    let plans = app.ext::<Planned>();
+    let mut plans = plans.0.lock().unwrap_or_else(|p| p.into_inner());
+    match def {
+        Some(def) => plans.insert(window.clone(), def),
+        None => plans.remove(window),
+    };
 }
 
 /// Handler der Commands dieses Moduls.
@@ -263,7 +300,8 @@ fn result_json(r: TestResult<Vec<(&'static str, Value)>>) -> Value {
 /// `ai.testerRun` → Operation; Ergebnis `{question, results, budget}` (`results`: je Element und Weg `path`, `url`, `alt`,
 /// `status`, `source`, `model`, `input`, `exchanges` (`body`, `reply`), `columns`, `cacheHit`, `inputTokens`,
 /// `outputTokens`, `costMicroUsd`, `priceUnknown`; `budget`: `limitMicroUsd`, `spentMicroUsd`, `exhausted`). Ohne Frage
-/// liefert die Operation nur den Stand des Testbudgets.
+/// liefert die Operation nur den Stand des Testbudgets. `definition` testet den Entwurf des Fragen-Editors; mit `prepare`
+/// wird er nur für die Einwilligung vorgemerkt, jeder andere Aufruf des Fensters verwirft die Vormerkung.
 fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         super::ai_run::preview_required(app)?;
@@ -272,11 +310,16 @@ fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
         if let Some(limit) = args.budget_micro_usd {
             budget.set_limit(MicroUsd(limit));
         }
-        if args.question.is_empty() {
+        plan(app, &ctx.window, None);
+        let budget_only = args.question.is_empty() && args.definition.is_none();
+        let report = |budget: Arc<Budget>| {
             let handle = app.ops().spawn(OP_LABEL, false, move |_, _| {
                 Box::pin(async move { Ok(json!({"results": [], "budget": budget.json()})) })
             });
-            return to_json(&handle);
+            to_json(&handle)
+        };
+        if budget_only {
+            return report(budget);
         }
         let s = app
             .sessions()
@@ -286,8 +329,26 @@ fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
         if !s.writable {
             return Err(CmdError::new(ErrorCode::Permission, "err-crawl-readonly"));
         }
-        let cfg = (*s.config).clone();
-        let question = question(&cfg, &args.question)?;
+        let mut cfg = (*s.config).clone();
+        let (question, draft) = match &args.definition {
+            Some(text) => super::ai_questions::draft(&cfg.ai.questions, text)?,
+            None => (question(&cfg, &args.question)?, false),
+        };
+        if args.prepare {
+            plan(app, &ctx.window, Some(question));
+            return report(budget);
+        }
+        if draft {
+            // Die Spaltenwerte lesen Name, Typ und Schwellwerte aus dem Profil: dort steht für den Test der Entwurf.
+            let id = Some(question.id.as_str());
+            cfg.ai
+                .questions
+                .retain(|q| q.get("id").and_then(Value::as_str) != id);
+            cfg.ai.questions.push(
+                serde_json::to_value(&question)
+                    .map_err(|e| internal("ai tester", e.to_string()))?,
+            );
+        }
         let paths: Vec<TestPath> = args
             .paths
             .iter()
@@ -314,20 +375,43 @@ fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
                 }
                 let control = RunControl::new();
                 let abort = control.clone();
-                let _cancel = token.on_cancel(move || abort.abort());
+                let cancelled = Arc::new(tokio::sync::Notify::new());
+                let notify = cancelled.clone();
+                let _cancel = token.on_cancel(move || {
+                    abort.abort();
+                    notify.notify_one();
+                });
                 let ledger = budget.clone();
                 let id = question.id.clone();
-                let results = tokio::task::spawn_blocking(move || {
-                    let image = question.subject == Subject::Image;
+                // Erst die Eingabe: Ein ungültiger Test sendet nichts, auch keinen Abruf einer Modellliste.
+                let image = question.subject == Subject::Image;
+                let (app, path) = (owned.clone(), s.path.clone());
+                let (items, images, cfg) = tokio::task::spawn_blocking(move || {
                     let (items, images) = match args.sample {
                         Some(sample) => (vec![sample_item(sample, image)?], None),
-                        None => url_items(&owned, &s.path, &cfg, &urls, image)?,
+                        None => url_items(&app, &path, &cfg, &urls, image)?,
                     };
+                    Ok::<_, CmdError>((items, images, cfg))
+                })
+                .await
+                .map_err(|e| internal("ai tester", e.to_string()))??;
+                // Einen Voranschlag mit Bestätigung hat der Tester nicht, ihn begrenzt das Testbudget (AI-042). Ein erst
+                // jetzt bekannter Preis hebt deshalb nichts auf; er gilt schon für die Reservierung.
+                let needs = tester::model_needs(&env, &question, &paths);
+                let prepared = tokio::select! {
+                    prepared = super::ai_models::prepare(&owned, env, &needs, &s.path) => prepared?,
+                    _ = cancelled.notified() => {
+                        return Err(CmdError::new(ErrorCode::Cancelled, "err-cancelled"));
+                    }
+                };
+                let env = prepared.env;
+                let results = tokio::task::spawn_blocking(move || {
                     // Die Verbindung öffnet os-ai wie für jeden KI-Lauf; das SQL der Spaltenwerte steht in os-analyze.
                     let job = TestJob {
                         env: &env,
                         ledger: &ledger.ledger,
                         question: &question,
+                        draft,
                         paths: &paths,
                         items: &items,
                         images: images.as_ref(),

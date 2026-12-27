@@ -21,7 +21,7 @@ use super::routing::{self, RoutingSetting};
 use crate::cache::CacheOptions;
 use crate::catalog::{Endpoint, ModelRef};
 use crate::run::job::Tools;
-use crate::run::{JobError, RunEnv};
+use crate::run::{lists::task_need, JobError, ModelNeed, RunEnv};
 use probe::Capture;
 
 /// Höchstzahl URLs je Test.
@@ -99,6 +99,18 @@ fn fallback_candidates(env: &RunEnv, question: &QuestionDef) -> Vec<ModelRef> {
     others.into_iter().cloned().chain(over_responses).collect()
 }
 
+/// Modelllisten, die ein Test braucht (AI-011): im Ersatzweg die für alle Modelle aus [`fallback_candidates`]. Der Weg
+/// Decisions nutzt nur OpenAI-Modelle, die der Katalog kennt; für ihn wird keine Liste geladen.
+pub fn model_needs(env: &RunEnv, question: &QuestionDef, paths: &[TestPath]) -> Vec<ModelNeed> {
+    if !paths.contains(&TestPath::Fallback) {
+        return Vec::new();
+    }
+    vec![ModelNeed {
+        candidates: fallback_candidates(env, question),
+        ..task_need(env, routing::task_of(question))
+    }]
+}
+
 /// Ausführungseinstellung zum gewählten Weg: im Ersatzweg das erste nutzbare Modell aus [`fallback_candidates`].
 fn setting(env: &RunEnv, question: &QuestionDef, path: TestPath) -> RoutingSetting {
     if path == TestPath::Decisions {
@@ -159,6 +171,8 @@ pub struct TestJob<'a> {
     /// Testbudget der Sitzung, nicht das Crawl-Budget.
     pub ledger: &'a dyn BudgetLedger,
     pub question: &'a QuestionDef,
+    /// Die Frage ist ein noch nicht gespeicherter Entwurf: Ihre Cache-Einträge gelten nur für genau diese Fassung.
+    pub draft: bool,
     pub paths: &'a [TestPath],
     pub items: &'a [RunItem],
     pub images: Option<&'a RunImages>,
@@ -177,11 +191,16 @@ pub async fn run<D>(
         env,
         ledger,
         question,
+        draft,
         paths,
         items,
         images,
         control,
     } = *job;
+    let draft = draft.then(|| {
+        let json = serde_json::to_value(question).unwrap_or_default();
+        crate::cache::params_hash(&json)
+    });
     runs::shadow_answers(conn, (question.id != PAGE_TYPE).then_some(PAGE_TYPE))?;
     let budget = ledger
         .snapshot()
@@ -234,6 +253,7 @@ pub async fn run<D>(
                         .map(|i| crate::run::images::image_run(i, true)),
                     // Der Test vergleicht gewählte Wege; die lokale Vorprüfung (AI-057) käme ihnen zuvor.
                     local_language: None,
+                    draft: draft.clone(),
                     ..RunOptions::default()
                 },
                 now: &now,

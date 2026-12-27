@@ -1,5 +1,5 @@
 // Fragentester (08 AI-042, M4-D04): eigene Komponente neben dem Fragen-Editor. Testet gespeicherte Fragen der Bibliothek und
-// des Profils; gerechnet und gesendet wird nur im Kern (`ai.testerRun`).
+// des Profils, aus dem Fragen-Editor dessen Entwurf (`draft`); gerechnet und gesendet wird nur im Kern (`ai.testerRun`).
 import { useEffect, useState } from "react";
 import { useFormat, useLanguageStore, useT } from "../../../i18n";
 import { toCmdError, type CmdError } from "../../../ipc/errors";
@@ -10,7 +10,7 @@ import { requestConsent } from "../consent/ConsentDialog";
 import { microToUsd, usdToMicro } from "../decisions/run/model";
 import { questionsApi, type QuestionRow } from "../questions/api";
 import { runMessage } from "../run";
-import { MAX_URLS, parseUrls, PENDING_CONSENT, byItem, readBudget, runTest, useTestBudget, type TestOutcome, type TestPath, type TestResult, type TestSample } from "./api";
+import { MAX_URLS, parseUrls, PENDING_CONSENT, byItem, readBudget, runTest, useTestBudget, type TestDraft, type TestOutcome, type TestPath, type TestResult, type TestSample } from "./api";
 import "./tester.css";
 
 const USABLE = new Set(["ok", "image"]);
@@ -41,7 +41,7 @@ function useMessage() {
   };
 }
 
-function Result({ result }: { result: TestResult }) {
+function Result({ result, draft }: { result: TestResult; draft: boolean }) {
   const t = useT();
   const fmt = useFormat();
   const lang = useLanguageStore((s) => s.lang);
@@ -55,7 +55,7 @@ function Result({ result }: { result: TestResult }) {
       <dt>{t("ai-tester-tokens")}</dt><dd>{t("ai-tester-tokens-value", { input: fmt.integer(result.inputTokens), output: fmt.integer(result.outputTokens) })}</dd>
       <dt>{t("ai-tester-cost")}</dt><dd>{cost}</dd>
     </dl>
-    {result.status === PENDING_CONSENT && <p role="status">{t("ai-tester-consent")}</p>}
+    {result.status === PENDING_CONSENT && <p role="status">{t(draft ? "ai-tester-consent-draft" : "ai-tester-consent")}</p>}
     {result.cacheHit && <p role="status">{t("ai-tester-cached")}</p>}
     <table><caption>{t("ai-tester-columns")}</caption><tbody>
       {result.columns.map((c) => <tr key={c.column}><th scope="row">{c.column}</th><td>{c.value === null ? "–" : String(c.value)}</td></tr>)}
@@ -93,7 +93,7 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export function QuestionTester() {
+export function QuestionTester({ draft }: { draft?: TestDraft } = {}) {
   const t = useT();
   const message = useMessage();
   const exhausted = useTestBudget((s) => s.exhausted);
@@ -111,7 +111,7 @@ export function QuestionTester() {
 
   useEffect(() => {
     let live = true;
-    questionsApi.list().then((view) => {
+    if (!draft) questionsApi.list().then((view) => {
       if (!live) return;
       const rows = [...view.system, ...view.user].filter((q) => USABLE.has(q.state));
       setQuestions(rows);
@@ -132,11 +132,11 @@ export function QuestionTester() {
   }, [status]);
 
   const row = questions.find((q) => q.id === question);
-  const image = row?.subject === "image";
+  const image = (draft ?? row)?.subject === "image";
   const list = parseUrls(urls);
   const chosen = (["decisions", "fallback"] as const).filter((p) => paths[p]);
   const filled = image ? !!sample.imageBase64 : [sample.title, sample.metaDescription, sample.h1, sample.text].some((v) => v?.trim());
-  const ready = !!row && chosen.length > 0 && (mode === "urls" ? list.length > 0 && list.length <= MAX_URLS : filled);
+  const ready = (!!draft || !!row) && chosen.length > 0 && (mode === "urls" ? list.length > 0 && list.length <= MAX_URLS : filled);
   const busy = starting || opId !== null;
 
   const start = async () => {
@@ -144,8 +144,16 @@ export function QuestionTester() {
     setOutcome(null);
     setStarting(true);
     try {
-      if (!(await requestConsent())) return;
-      const handle = await runTest({ question, paths: chosen, ...(mode === "urls" ? { urls: list } : { sample }) });
+      // Der Dialog fragt nach den Feldern des Entwurfs, solange er im Kern vorgemerkt ist; der Test hebt das wieder auf.
+      if (draft) await runTest({ definition: draft.text, prepare: true, paths: chosen });
+      let granted = false;
+      try {
+        granted = await requestConsent();
+      } finally {
+        if (draft && !granted) await readBudget();
+      }
+      if (!granted) return;
+      const handle = await runTest({ ...(draft ? { definition: draft.text } : { question }), paths: chosen, ...(mode === "urls" ? { urls: list } : { sample }) });
       setOpId(handle.opId);
     } catch (e) {
       setError(message(toCmdError(e)));
@@ -160,8 +168,8 @@ export function QuestionTester() {
   const field = (key: "title" | "metaDescription" | "h1" | "alt") => <TextField label={t(`ai-tester-sample-${key}`)} value={sample[key] ?? ""} onChange={(v) => setSample((s) => ({ ...s, [key]: v }))} />;
 
   return <div className="os-ai-tester">
-    <p className="os-hint">{t("ai-tester-help")}</p>
-    <Select label={t("ai-tester-question")} value={question} onChange={(v) => { setQuestion(v); setOutcome(null); }} options={questions.map((q) => ({ value: q.id, label: q.name }))} />
+    <p className="os-hint">{t(draft ? "ai-tester-help-draft" : "ai-tester-help")}</p>
+    {!draft && <Select label={t("ai-tester-question")} value={question} onChange={(v) => { setQuestion(v); setOutcome(null); }} options={questions.map((q) => ({ value: q.id, label: q.name }))} />}
     <fieldset><legend>{t("ai-tester-paths")}</legend>
       {(["decisions", "fallback"] as const).map((p) => <Checkbox key={p} isSelected={paths[p]} onChange={(on) => setPaths((cur) => ({ ...cur, [p]: on }))}>{t(`ai-tester-path-${p}`)}</Checkbox>)}
     </fieldset>
@@ -191,11 +199,11 @@ export function QuestionTester() {
     <div><Button variant="primary" isDisabled={!ready || busy || exhausted} onPress={() => void start()}>{t("ai-tester-run")}</Button></div>
     {busy && <p role="status">{t("ai-tester-busy")}</p>}
     {error && <p role="alert">{error}</p>}
-    {!outcome && !busy && !error && <EmptyState state={{ code: "NO_DATA_YET" }}><p>{t("ai-tester-none")}</p></EmptyState>}
+    {!outcome && !busy && !error && <EmptyState state={{ code: "NO_DATA_YET" }}><p>{t(draft ? "ai-tester-none-draft" : "ai-tester-none")}</p></EmptyState>}
     {outcome && <div aria-label={t("ai-tester-results")} role="region">
       {byItem(outcome.results).map((group, i) => <article key={i}>
         <h4>{group[0]!.url || t("ai-tester-mode-sample")}</h4>
-        <div className="os-ai-tester-compare">{group.map((r) => <Result key={r.path} result={r} />)}</div>
+        <div className="os-ai-tester-compare">{group.map((r) => <Result key={r.path} result={r} draft={!!draft} />)}</div>
       </article>)}
     </div>}
   </div>;

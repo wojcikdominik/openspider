@@ -41,7 +41,7 @@ pub const CONSENT_FILE: &str = "ai-consent.json";
 // Der gemeinsame Teil mit den KI-Werkzeugen des MCP-Servers liegt in `os-ai`.
 pub use os_ai::run::dataflow::{
     add_flow, default_base_url, endpoint_of, flow_of, merge_fields, profile_question_fields,
-    routed_question_flows, TaskFields,
+    question_fields, routed_question_flows, TaskFields,
 };
 
 /// Quelle von Feldmengen eines Fachpakets.

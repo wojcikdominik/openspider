@@ -38,6 +38,45 @@ pub struct AiConfig {
     /// ohne zugehörige aktive Frage bleiben ohne Wirkung. Leer wird nicht geschrieben.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub routing: BTreeMap<String, QuestionRouting>,
+    /// „Lokale Vorprüfung“ der Seitensprache (08 AI-057).
+    pub language_check: LanguageCheck,
+}
+
+/// „Lokale Vorprüfung“ (08 AI-057): Bestätigt der Sprachdetektor die deklarierte Sprache, wird kein Request gesendet.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct LanguageCheck {
+    pub enabled: bool,
+    /// Mindestkonfidenz des Detektors, 0 bis 1.
+    pub min_confidence: f64,
+}
+
+impl Default for LanguageCheck {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_confidence: 0.95,
+        }
+    }
+}
+
+impl LanguageCheck {
+    /// Mindestkonfidenz, wenn die Vorprüfung an ist.
+    pub fn active(&self) -> Option<f64> {
+        self.enabled.then_some(self.min_confidence)
+    }
+
+    /// Prüfung beim Speichern: Feldpfad und Meldung (deutsch).
+    pub fn issues(&self) -> Vec<(&'static str, String)> {
+        let v = self.min_confidence;
+        if (0.0..=1.0).contains(&v) {
+            return Vec::new();
+        }
+        vec![(
+            "ai.language_check.min_confidence",
+            format!("muss zwischen 0 und 1 liegen (ist {v})"),
+        )]
+    }
 }
 
 /// Eine im Profil gespeicherte Abfrage (08 AI-105); der Name ist innerhalb des Profils eindeutig.
@@ -639,6 +678,36 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
         assert!(upgraded.contains("[ai]"));
         assert!(upgraded.contains("[embeddings]"));
         assert_eq!(CrawlConfig::load_str(&upgraded).unwrap().config, old);
+    }
+
+    // spec: AI-057
+    #[test]
+    fn local_language_check_is_on_by_default_and_checks_its_range() {
+        let default = CrawlConfig::default();
+        assert_eq!(default.ai.language_check.active(), Some(0.95));
+
+        let fixture = "schema_version = 2\n[ai.language_check]\nenabled = false\n";
+        let mut cfg = CrawlConfig::load_str(fixture).unwrap().config;
+        assert_eq!(cfg.ai.language_check.active(), None);
+        assert_eq!(cfg.ai.language_check.min_confidence, 0.95);
+        let text = cfg.to_osconfig_string().unwrap();
+        assert_eq!(CrawlConfig::load_str(&text).unwrap().config, cfg);
+
+        for (value, valid) in [
+            (0.0, true),
+            (1.0, true),
+            (-0.1, false),
+            (1.1, false),
+            (f64::NAN, false),
+        ] {
+            cfg.ai.language_check.min_confidence = value;
+            let reported = cfg
+                .validate()
+                .errors
+                .iter()
+                .any(|e| e.path == "ai.language_check.min_confidence");
+            assert_eq!(reported, !valid, "{value}");
+        }
     }
 
     // spec: AI-035 [M4]
