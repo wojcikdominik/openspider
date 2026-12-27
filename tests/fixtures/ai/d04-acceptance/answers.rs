@@ -5,8 +5,7 @@
 //! erfunden; die erwarteten Mengen je Issue stehen in [`EXPECTED`] und folgen allein aus der Tabelle in AI-041 und den
 //! Schwellwerten aus AI-037 (`true_at` 0,5 einschließlich, `below` 1,5 ausschließlich) bzw. AI-052.
 //!
-//! Die Fragen AI-052, AI-057 und AI-058 liefert die Bibliothek dieses Stands nicht mit; sie stehen hier mit der `id` und dem
-//! `name` aus der Spec im Profil.
+//! Alle Fragen außer der eigenen stammen aus der mitgelieferten Bibliothek (AI-050 bis AI-058).
 #![allow(dead_code)]
 
 use std::path::Path;
@@ -129,34 +128,13 @@ pub fn id(path: &str) -> i64 {
         + 1
 }
 
-fn predicate(id: &str, name: &str) -> Value {
-    json!({
-        "id": id, "version": "1.0.0", "name": name, "type": "predicate",
-        "instructions": format!("Abnahmefrage D04: {name}?"),
-        "subject": "page", "inputs": ["title", "page_text"]
-    })
-}
-
 /// Eigene Frage mit Issue-Regel „`false` → Warning/Low“ (Kriterium AI-041).
 pub fn own_def() -> Value {
-    let mut q = predicate(OWN, OWN_NAME);
-    q["issues"] = json!([{ "filter": "False", "type": "Warning", "priority": "Low" }]);
-    q
-}
-
-pub fn quality_def() -> Value {
     json!({
-        "id": QUALITY, "version": "1.0.0", "name": "AI Content Quality", "type": "score",
-        "instructions": "Abnahmefrage D04: Wie hilfreich ist der Hauptinhalt?",
+        "id": OWN, "version": "1.0.0", "name": OWN_NAME, "type": "predicate",
+        "instructions": "Abnahmefrage D04: Nennt die Seite einen Preis?",
         "subject": "page", "inputs": ["title", "page_text"],
-        "levels": [
-            {"label": "unhelpful", "description": "kein eigener Inhalt"},
-            {"label": "thin", "description": "kurz"},
-            {"label": "adequate", "description": "Kernfrage beantwortet"},
-            {"label": "good", "description": "vollständig"},
-            {"label": "excellent", "description": "umfassend"}
-        ],
-        "thresholds": {"below": 1.5}
+        "issues": [{ "filter": "False", "type": "Warning", "priority": "Low" }]
     })
 }
 
@@ -171,15 +149,9 @@ fn library(id: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap()
 }
 
-/// Fragen des Profils, die die Bibliothek nicht mitliefert.
+/// Fragen des Profils: nur die eigene.
 pub fn profile_questions() -> Vec<Value> {
-    vec![
-        quality_def(),
-        predicate(YMYL, "AI YMYL"),
-        predicate(LANG_HTML, "AI Language Matches html lang"),
-        predicate(LANG_HREFLANG, "AI Language Matches hreflang"),
-        own_def(),
-    ]
+    vec![own_def()]
 }
 
 /// Profil mit eingeschalteter KI und den aktiven Fragen `active`.
@@ -293,7 +265,7 @@ fn seed_urls(conn: &Connection) {
         put(id(path), path, "text/html; charset=utf-8", "HTML", title);
     }
     for path in IMAGES {
-        put(id(path), path, "image/png", "Image", None);
+        put(id(path), path, "image/png", "Images", None);
     }
     conn.execute_batch(&sql).unwrap();
 }
@@ -312,9 +284,14 @@ fn seed_answers(conn: &Connection) {
         ))
         .unwrap();
     }
-    let none = ("", "{}");
     for q in ALL.into_iter().filter(|q| *q != ALT) {
         let v = version(q);
+        // Die Sprachfragen sind parametrisiert (AI-057, Parameter `code`); je Seite steht genau ein Code.
+        let params = if [LANG_HTML, LANG_HREFLANG].contains(&q) {
+            ("de", r#"{"code":"de"}"#)
+        } else {
+            ("", "{}")
+        };
         for r in &ROWS {
             let value = match q {
                 SOFT404 => p(r.soft404),
@@ -332,10 +309,10 @@ fn seed_answers(conn: &Connection) {
             } else {
                 "Success"
             };
-            answer(conn, id(r.path), q, &v, none, status, Some(value));
+            answer(conn, id(r.path), q, &v, params, status, Some(value));
         }
         for (path, status) in NO_RESULT {
-            answer(conn, id(path), q, &v, none, status, None);
+            answer(conn, id(path), q, &v, params, status, None);
         }
     }
     // Bildfrage (AI-056): je Paar (Bild, Alt-Text) ein Eintrag. `bad.png` hat zwei unpassende und einen passenden Text.

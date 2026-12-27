@@ -79,23 +79,27 @@ fn file(cfg: &CrawlConfig, with_answers: bool) -> (tempfile::TempDir, CrawlFile)
 // `override_reason` wie in der Tabelle AI-041; Kennzeichen „AI“ genau an diesen sieben Einträgen; Texte de/en nicht leer.
 #[test]
 fn catalog_matches_the_table_of_ai_041() {
-    let ai: BTreeSet<&str> = issues::catalog()
+    let cfg = config(&ALL);
+    let catalog = Issues::new(&cfg);
+    // Die eigene Frage der Fixture trägt das Kennzeichen ebenfalls; sie steht nicht in der Tabelle.
+    let ai: BTreeSet<&str> = catalog
         .iter()
-        .filter(|e| e.detection() == Some("AI"))
+        .filter(|e| e.detection() == Some("AI") && !e.filter.contains(OWN_NAME))
         .map(|e| e.filter.as_str())
         .collect();
-    assert_eq!(
-        ai,
-        EXPECTED
-            .iter()
-            .map(|e| e.filter)
-            .collect::<BTreeSet<&str>>()
-    );
+    let table: BTreeSet<&str> = EXPECTED.iter().map(|e| e.filter).collect();
+    assert_eq!(ai, table);
+    // Ohne aktive Frage steht keines davon im Katalog.
+    let inactive = config(&[]);
+    for e in Issues::new(&inactive).iter() {
+        assert!(
+            e.detection().is_none() && !table.contains(e.filter.as_str()),
+            "{}",
+            e.filter
+        );
+    }
     for want in &EXPECTED {
-        let found: Vec<_> = issues::catalog()
-            .iter()
-            .filter(|e| e.filter == want.filter)
-            .collect();
+        let found: Vec<_> = catalog.iter().filter(|e| e.filter == want.filter).collect();
         assert_eq!(found.len(), 1, "{}", want.filter);
         let e = found[0];
         assert_eq!(e.issue_type.as_str(), want.issue_type, "{}", want.filter);
