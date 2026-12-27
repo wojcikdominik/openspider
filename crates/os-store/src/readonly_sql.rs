@@ -420,7 +420,13 @@ pub fn query_isolated(
             .clamp(1, 10_000),
     );
     let request = json!({"path":path,"sql":sql,"options":options});
-    let response = run_worker(command, &request, timeout, 1_000_000).map_err(|e| match e {
+    let response = run_worker(
+        command,
+        &request,
+        timeout + Duration::from_secs(2),
+        1_000_000,
+    )
+    .map_err(|e| match e {
         WorkerFailure::Timeout => err("worker time limit"),
         WorkerFailure::Crashed => err("worker failed (memory limit)"),
         WorkerFailure::Io(message) => err(message),
@@ -438,15 +444,16 @@ enum WorkerFailure {
     Io(String),
 }
 
-/// Starts the worker, hands over `request` and reads at most `max_bytes` of answer. The worker stops itself at
-/// `timeout`; 2 s later it is killed.
+/// Starts the worker, hands over `request` and reads at most `max_bytes` of answer. The worker stops itself at its time
+/// limit; `kill_after` its start it is killed.
 fn run_worker(
     command: &mut Command,
     request: &Value,
-    timeout: Duration,
+    kill_after: Duration,
     max_bytes: u64,
 ) -> Result<Value, WorkerFailure> {
     let io = |e: std::io::Error| WorkerFailure::Io(e.to_string());
+    let deadline = Instant::now() + kill_after;
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -469,7 +476,6 @@ fn run_worker(
         let mut body = Vec::new();
         stdout.take(max_bytes).read_to_end(&mut body).map(|_| body)
     });
-    let deadline = Instant::now() + timeout + Duration::from_secs(2);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),

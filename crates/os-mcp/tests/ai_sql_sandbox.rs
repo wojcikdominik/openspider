@@ -139,4 +139,24 @@ mod zeitbudget {
             "{took:?}"
         );
     }
+
+    // spec: AI-102
+    #[test]
+    fn a_single_long_function_call_is_stopped_at_the_time_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = crawl(dir.path());
+        let sql = "SELECT printf('%.400000c', 'a') LIKE '%a%a%a%a%b'";
+        for timeout_secs in [1, 2] {
+            let limits = AiQueryLimits {
+                timeout_secs,
+                ..AiQueryLimits::default()
+            };
+            let started = Instant::now();
+            let error = query_ai(&mut worker(), &path, sql, limits).unwrap_err();
+            let took = started.elapsed();
+            assert_eq!(error, AiQueryError::TimedOut(timeout_secs.into()));
+            let limit = Duration::from_secs(timeout_secs.into());
+            assert!(took <= limit + Duration::from_secs(1), "{took:?}");
+        }
+    }
 }

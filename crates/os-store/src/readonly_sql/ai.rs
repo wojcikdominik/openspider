@@ -16,6 +16,10 @@ pub const AI_ROW_LIMIT: (u32, std::ops::RangeInclusive<u32>) = (10_000, 100..=1_
 /// Upper bound of the result handed over by the worker (serialised rows). Further rows are cut like at the row limit.
 const MAX_RESULT_BYTES: usize = 32 * 1024 * 1024;
 
+/// A single long function call does not reach the progress handler. The worker is killed this long after the time limit,
+/// start of the process included, which keeps the tolerance of AI-102 (1 s) on slow machines, too.
+const KILL_AFTER: Duration = Duration::from_millis(500);
+
 /// Functions a query may call. Anything else SQLite has built in (file, page, debug and extension functions) is
 /// rejected; the bodies of the `q_` views are not affected.
 pub const AI_FUNCTIONS: &[&str] = &[
@@ -235,14 +239,11 @@ fn sqlite_error(e: rusqlite::Error, timeout: u32, heap: i64) -> AiQueryError {
         }
         other => return AiQueryError::Sql(short(&other.to_string())),
     };
-    let denied = [
-        "not authorized",
-        "is prohibited",
-        "cannot modify",
-        "may not be",
-    ]
-    .iter()
-    .any(|text| message.contains(text));
+    // Only the wording of SQLite itself: a message can also carry a value of the crawl.
+    let denied = message.starts_with("not authorized")
+        || message.starts_with("cannot modify")
+        || (message.starts_with("access to ") && message.ends_with("is prohibited"))
+        || (message.starts_with("table ") && message.contains(" may not be "));
     match error.extended_code & 0xff {
         ffi::SQLITE_INTERRUPT => AiQueryError::TimedOut(timeout.into()),
         ffi::SQLITE_NOMEM => AiQueryError::MemoryLimit(megabytes(heap)),
@@ -371,11 +372,12 @@ pub fn query_ai(
     let timeout = Duration::from_secs(limits.timeout_secs.into());
     // Rows, columns and the envelope.
     let max_bytes = 2 * MAX_RESULT_BYTES as u64;
-    let mut response = run_worker(command, &request, timeout, max_bytes).map_err(|e| match e {
-        WorkerFailure::Timeout => AiQueryError::TimedOut(limits.timeout_secs.into()),
-        WorkerFailure::Crashed => AiQueryError::Failed("the worker process ended early".into()),
-        WorkerFailure::Io(message) => AiQueryError::Failed(short(&message)),
-    })?;
+    let mut response =
+        run_worker(command, &request, timeout + KILL_AFTER, max_bytes).map_err(|e| match e {
+            WorkerFailure::Timeout => AiQueryError::TimedOut(limits.timeout_secs.into()),
+            WorkerFailure::Crashed => AiQueryError::Failed("the worker process ended early".into()),
+            WorkerFailure::Io(message) => AiQueryError::Failed(short(&message)),
+        })?;
     if let Some(failure) = response.get("failure") {
         return Err(AiQueryError::from_json(failure));
     }
