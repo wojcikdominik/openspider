@@ -441,6 +441,18 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             below: Some(1.5),
         },
     );
+    // M4-D06b (AI-035): Ausführung je Frage-id im Profil.
+    c.ai.routing.insert(
+        "page-type".into(),
+        os_model::config::QuestionRouting {
+            mode: os_model::config::QuestionRoutingMode::StructuredOutput,
+            model: Some(ModelChoice {
+                provider: "anthropic".into(),
+                model: "fixture".into(),
+                endpoint: "messages".into(),
+            }),
+        },
+    );
     // M4-N01 B16 (AI-070, Nachtrag K4-35): Optionen der Vorschläge im Profil.
     c.ai.suggestions.candidates = 2;
     c.ai.suggestions.repair_rounds = 0;
