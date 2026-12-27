@@ -196,6 +196,9 @@ impl Bench {
 
     /// Crawl der Bilder aus `ai/alt`.
     async fn images(&self, cfg: CrawlConfig, seed: u64) -> Crawl {
+        // Die Testsite liegt auf 127.0.0.1; ohne Freigabe schützt der MCP-Server private Ziele (AGENT-020).
+        let settings = "allow_private_targets = true\n";
+        std::fs::write(self.home.path().join("mcp.toml"), settings).unwrap();
         let mut deps = test_deps();
         deps.ids = Arc::new(SeededIds::new(seed));
         self.keep(crawl_fixture_with("ai/alt", "http://ai.test/", cfg, deps).await)
@@ -598,6 +601,7 @@ async fn confirm_does_not_replace_the_consent() {
 async fn the_selection_decides_which_pages_are_asked() {
     let b = Bench::new().await;
     b.grant("suggest-title", &FIELDS);
+    b.grant("suggest-meta", &FIELDS);
     let mut cfg = config();
     cfg.segments.list = vec![segment("Licht und Wasser", &["/m1/", "/m2/"])];
     let c = b.pages(cfg, 1).await;
@@ -728,10 +732,11 @@ async fn accepted_and_edited_suggestions_stay_untouched() {
     for path in ["/c/", "/d/"] {
         let (old, new) = (&decided[&addr(path)], &after[&addr(path)]);
         assert_ne!(new.run_id, old.run_id, "{path}: neu erzeugt");
-        assert_eq!(new.review, ReviewStatus::Open, "{path}");
         assert_eq!(new.status, "Valid", "{path}");
         assert!(new.accepted.is_none(), "{path}");
     }
+    // Welchen `Review Status` der neu erzeugte Vorschlag von `/c/` trägt, sagt die Spec nicht (gemeldet, nicht geprüft).
+    assert_eq!(after[&addr("/d/")].review, ReviewStatus::Open);
     let again = asked(&b.mock.posts()[before..]);
     assert!(again.is_subset(&addrs(&["/c/", "/d/"])), "{again:?}");
 }
