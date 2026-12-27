@@ -496,6 +496,12 @@ pub const PREPARED_FILES: &[SplitFiles] = &[
         en: include_str!("../../../../core/issues/prepared/images.en.toml"),
     },
     SplitFiles {
+        module: "ai",
+        catalog: include_str!("../../../../core/issues/prepared/ai.toml"),
+        de: include_str!("../../../../core/issues/prepared/ai.de.toml"),
+        en: include_str!("../../../../core/issues/prepared/ai.en.toml"),
+    },
+    SplitFiles {
         module: "dataforseo",
         catalog: include_str!("../../../../core/issues/prepared/dataforseo.toml"),
         de: include_str!("../../../../core/issues/prepared/dataforseo.de.toml"),
@@ -513,6 +519,21 @@ pub fn prepared_entries(tabs: &[crate::defs::TabDef]) -> Result<Vec<CatalogEntry
             entries
                 .into_iter()
                 .filter(|e| !crate::tabs::prepared::is_unbuilt(tabs, &e.tab, &e.filter)),
+        );
+    }
+    Ok(out)
+}
+
+/// Die vorbereiteten Einträge mit Voraussetzung (`requires`, 08 AI-041): Ihr Filter hat erst mit aktiver Frage eine
+/// Auswertung, sie stehen deshalb nie im festen Katalog.
+pub(super) fn load_conditional() -> Result<Vec<CatalogEntry>, CatalogError> {
+    let mut out = Vec::new();
+    for f in PREPARED_FILES {
+        out.extend(
+            parse_catalog(f.catalog)
+                .map_err(|e| CatalogError::Parse(format!("prepared/{}.toml: {e}", f.module)))?
+                .into_iter()
+                .filter(|e| !e.requires.is_empty()),
         );
     }
     Ok(out)

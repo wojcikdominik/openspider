@@ -14,8 +14,3 @@ fix = "An jedem img-Element width und height mit dem passenden Seitenverhältnis
 what = "Mindestens eine sichtbare Bildeinbindung lädt mehr Pixel als für ihre Anzeige nötig."
 why = "Eine passend skalierte Bilddatei kann die übertragene Datenmenge verringern. Die Einsparung ist eine Schätzung anhand des Flächenverhältnisses."
 fix = "Bilder in passenden Abmessungen ausliefern und für verschiedene Anzeigegrößen srcset und sizes verwenden."
-
-[issues.images-alt-text-not-describing-image-ai]
-what = "Nach Einschätzung des KI-Modells beschreibt der Alternativtext das Bild nicht."
-why = "Wer das Bild nicht sieht, erhält dadurch keine oder eine falsche Information."
-fix = "Prüfe das Bild und beschreibe im Alternativtext kurz Inhalt oder Funktion."

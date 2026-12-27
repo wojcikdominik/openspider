@@ -135,9 +135,21 @@ pub fn catalog() -> &'static [CatalogEntry] {
     })
 }
 
-/// Der Katalogeintrag zu einem `doc_key`.
+/// Einträge, die nur bei aktiver Frage gelten (08 AI-041). Ausgabewege nehmen [`Issues`], nie diese Liste.
+fn conditional() -> &'static [CatalogEntry] {
+    static ENTRIES: OnceLock<Vec<CatalogEntry>> = OnceLock::new();
+    ENTRIES.get_or_init(|| match catalog::load_conditional() {
+        Ok(entries) => entries,
+        Err(e) => panic!("Issue-Katalog ist ungültig: {e}"),
+    })
+}
+
+/// Der Katalogeintrag zu einem `doc_key`, auch der eines Issues, das eine aktive Frage voraussetzt.
 pub fn entry_by_doc_key(doc_key: &str) -> Option<&'static CatalogEntry> {
-    catalog().iter().find(|e| e.doc_key == doc_key)
+    catalog()
+        .iter()
+        .chain(conditional())
+        .find(|e| e.doc_key == doc_key)
 }
 
 /// Der Katalogeintrag zu Tab und Filter. Der Filtername darf der Katalogschreibweise mit Platzhaltern

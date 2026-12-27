@@ -745,16 +745,14 @@ pub const ISSUE_FILTERS: [&str; 6] = [
     "YMYL With Low Content Quality (AI)",
 ];
 
-/// Registriert die Issue-Filter (Katalog und Register nennen sie auch ohne aktive Frage). Angeboten werden sie nur mit
-/// Bedingung: [`ColumnSource::keeps_filter`] nimmt sie sonst heraus.
-pub(super) fn add_issue_filters(tab: &mut TabDef) {
-    const NEVER: &str = "0 AND EXISTS (SELECT 1 FROM ai_answers a WHERE a.url_id = u.id)";
-    let ids: &[&str] = match tab.id {
-        ID => &ISSUE_FILTERS,
-        "Images" => &[ALT_TEXT_FILTER],
-        _ => return,
-    };
-    tab.filters.extend(ids.iter().map(|id| filter(id, NEVER)));
+/// Bietet das Register den Issue-Filter `id` mit dieser Konfiguration an? Ohne aktive Frage kennt ihn kein Ausgabeweg
+/// (AI-041; `tabs::prepared` führt ihn nur als vorbereitet).
+pub(crate) fn offers_issue_filter(cfg: &CrawlConfig, id: &str) -> bool {
+    if id == ALT_TEXT_FILTER {
+        active_images(cfg).iter().any(|q| q.id == ALT_TEXT_MATCHES)
+    } else {
+        issue_filters(&active(cfg)).iter().any(|f| f.id == id)
+    }
 }
 
 /// Bedingung eines Issue-Filters über die aktiven Systemfragen; `None`, wenn eine nötige Frage nicht aktiv ist.
@@ -895,10 +893,6 @@ impl ColumnSource for Source {
         out.extend(questions.iter().flat_map(question_filters));
         out
     }
-    /// Issue-Filter nur bei aktiver Frage (AI-041).
-    fn keeps_filter(&self, cfg: &CrawlConfig, id: &str) -> bool {
-        !ISSUE_FILTERS.contains(&id) || issue_filters(&active(cfg)).iter().any(|f| f.id == id)
-    }
 }
 
 /// Quelle der Fragenspalten und -filter des Tabs (`tabs::column_sources`).
@@ -995,10 +989,6 @@ impl ColumnSource for ImageSource {
             filters.push(super::ai_suggestions::image_filter());
         }
         filters
-    }
-    /// Issue-Filter nur bei aktiver Frage (AI-041).
-    fn keeps_filter(&self, cfg: &CrawlConfig, id: &str) -> bool {
-        id != ALT_TEXT_FILTER || active_images(cfg).iter().any(|q| q.id == ALT_TEXT_MATCHES)
     }
 }
 
