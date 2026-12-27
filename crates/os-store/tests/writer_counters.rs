@@ -559,3 +559,63 @@ fn the_writer_creates_the_counter_rows_itself_and_restores_the_insert_trigger_at
         0
     );
 }
+
+// spec: UI-032
+// spec: CRAWL-053
+#[test]
+fn uncrawlable_links_count_in_no_counter_neither_while_writing_nor_when_recomputed() {
+    let uncrawlable = |target, kind, position| {
+        let mut l = link(Some(target), kind, position);
+        l.crawlable = false;
+        l.uncrawlable_reason = Some(UncrawlableReason::NonAnchorHref);
+        l
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (path, mut sink) = setup(dir.path(), &[(1, true), (2, true), (3, true), (4, false)]);
+    let write = |sink: &mut os_store::SqliteSink, links, replace| {
+        let mut p = page(1, links);
+        p.replace = replace;
+        sink.write(WriteBatch {
+            pages: vec![p],
+            ..WriteBatch::default()
+        })
+        .unwrap();
+    };
+    // Beide Wege liefern für jede URL dieselben zwölf Zähler.
+    let same = |file: &CrawlFile| {
+        assert!(counters::verify_all(file.conn()).unwrap().is_empty());
+        let again = counters::recompute_many(file.conn(), &[1, 2, 3, 4]).unwrap();
+        for id in 1..=4 {
+            assert_eq!(again[&id], counters_of(file, id), "URL {id}");
+        }
+    };
+    write(
+        &mut sink,
+        vec![
+            hyperlink(2, 0),
+            uncrawlable(2, LinkType::Hyperlink, 1),
+            uncrawlable(3, LinkType::Hyperlink, 2),
+            uncrawlable(3, LinkType::Image, 3),
+            uncrawlable(1, LinkType::Hyperlink, 4),
+            uncrawlable(4, LinkType::Hyperlink, 5),
+        ],
+        false,
+    );
+    let file = reader(&path);
+    assert_eq!(counters_of(&file, 2).inlinks_all, 1);
+    assert_eq!(counters_of(&file, 3), RecomputedCounters::default());
+    assert_eq!(counters_of(&file, 4), RecomputedCounters::default());
+    same(&file);
+    // Nach dem erneuten Schreiben der Seite ebenso.
+    write(
+        &mut sink,
+        vec![
+            uncrawlable(2, LinkType::Hyperlink, 0),
+            link(Some(3), LinkType::Css, 1),
+        ],
+        true,
+    );
+    assert_eq!(counters_of(&file, 2), RecomputedCounters::default());
+    assert_eq!(counters_of(&file, 3).inlinks_all, 1);
+    same(&file);
+}
