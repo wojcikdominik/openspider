@@ -88,7 +88,7 @@ test("prüft alle Fehlerseiten; Zusammenfassung, Tabelle und Seitenleiste zeigen
     const path = "/src/state/tabs.ts";
     (await import(/* @vite-ignore */ path)).useTabs.getState().select("Response Codes", "Client Error (4XX)");
   });
-  await expect(page.getByText("Showing: 2 of 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("Showing: 2 of 5", { exact: true })).toBeVisible();
   // Der Link auf /weg ist inzwischen entfernt, /wechsel antwortet wieder.
   site.pages.set("/", { status: 200, links: ["/wechsel", "/kaputt", "/seite"] });
   site.pages.set("/wechsel", { status: 200, links: [] });
@@ -110,7 +110,7 @@ test("prüft alle Fehlerseiten; Zusammenfassung, Tabelle und Seitenleiste zeigen
   await summary.getByRole("button", { name: "Close" }).last().click();
   await expect(summary).toHaveCount(0);
 
-  await expect(page.getByText("Showing: 1 of 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Showing: 1 of 5", { exact: true })).toBeVisible();
   await expect(page.getByText("Crawl analysis outdated")).toBeVisible();
   expect(await rows(page, "Client Error (4XX)")).toBe(1);
   expect(await rows(page, "Server Error (5XX)")).toBe(1);
