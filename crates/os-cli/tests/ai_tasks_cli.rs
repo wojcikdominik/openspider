@@ -758,3 +758,60 @@ async fn every_task_waits_for_the_confirmation() {
     assert!(posts() > 0, "{}", run.dump());
     assert!(!run.dump().contains("Pending (confirmation)"));
 }
+
+// spec: OUT-194 [M4]
+// spec: AI-107 [M4]
+// `AI:Action Plan` schreibt den Maßnahmenplan nach `audit-summary` als Markdown; ohne KI-Lauf im Crawl: Warnung, kein Abbruch.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_action_plan_is_saved_after_the_summary() {
+    let s = Setup::new().await;
+    let mut cfg = CrawlConfig::load_file(&s.profile).unwrap().config;
+    // Der Name des Segments steht in den Fakten und wählt die Antwort des Mocks.
+    cfg.segments.list = serde_json::from_value(json!([{
+        "name": "MOCK-ID:m01-plan",
+        "color": "#336699",
+        "groups": [{"conditions": [{"field": "Address", "op": "contains", "value": "/"}]}]
+    }]))
+    .unwrap();
+    std::fs::write(&s.profile, cfg.to_osconfig_string().unwrap()).unwrap();
+    std::fs::create_dir_all(s.env.out()).unwrap();
+    let out = s.env.out().display().to_string();
+    let save = ["--save-report", "AI:Action Plan", "--output-folder", &out];
+    let target = s.env.out().join("ai_action_plan.md");
+    let run = s.crawl(&[&save[..], &["--strict"]].concat()).await;
+    assert_eq!(run.code, 4, "{}", run.dump());
+    let warning = "report 'AI:Action Plan' requires an AI audit summary";
+    assert!(run.dump().contains(warning), "{}", run.dump());
+    assert!(!target.exists());
+
+    let file = s.only_crawl().display().to_string();
+    let args = [
+        "--load-crawl",
+        &file,
+        "--ai-tasks",
+        "audit-summary",
+        "--ai-consent",
+        "--api-budget",
+        "1",
+    ];
+    let run = s.run(&[&args[..], &save[..]].concat()).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    let f = CrawlFile::open(Path::new(&file), OpenMode::ReadWrite).unwrap();
+    let plan = os_ai::tasks::audit::run::load_plan(&f).unwrap();
+    let plan = plan.unwrap_or_else(|| panic!("kein Plan: {}", run.dump()));
+    let saved = || std::fs::read_to_string(&target).unwrap();
+    assert_eq!(saved(), os_export::ai_report::to_markdown(&plan));
+
+    // Derselbe Plan wie bei der Vorlage ergibt dieselbe Datei.
+    let read = |rel: &str| std::fs::read_to_string(repo(rel)).unwrap();
+    let plan = read("tests/fixtures/ai/audit/plan.json");
+    f.set_meta(os_model::ai::audit::PLAN_META_KEY, &plan)
+        .unwrap();
+    drop(f);
+    let load = ["--load-crawl", &file, "--overwrite"];
+    let run = s.run(&[&load[..], &save[..]].concat()).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    let golden = read("tests/golden/ai/action-plan.md").replace("\r\n", "\n");
+    let names = common::file_names(&s.env.out());
+    assert_eq!(saved(), golden, "{names:?}");
+}

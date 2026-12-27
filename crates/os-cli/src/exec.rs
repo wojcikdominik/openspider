@@ -1277,6 +1277,24 @@ async fn export_phase(
     if signals.is_interrupted() {
         return ExportEnd::Interrupted;
     }
+    if plan.action_plan {
+        let name = crate::registry::ACTION_PLAN;
+        match crate::ai::export_action_plan(&file, out) {
+            Ok(Some(path)) => {
+                rep.note_export(&path);
+                rep.info(format!("Export: {}", path.display()));
+                files += 1;
+            }
+            // OUT-194: fehlende Voraussetzung ist eine Warnung.
+            Ok(None) => rep.warn(format!(
+                "report '{name}' requires an AI audit summary (--ai-tasks audit-summary)"
+            )),
+            Err(message) => {
+                failures += 1;
+                rep.error(format!("Export '{name}' fehlgeschlagen: {message}"));
+            }
+        }
+    }
     for images in [false, true] {
         if if images {
             !plan.create_images_sitemap

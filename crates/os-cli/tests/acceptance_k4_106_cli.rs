@@ -20,13 +20,9 @@ use std::process::Command;
 
 /// Katalognamen der ausgeblendeten Bulk-Exporte und Berichte (Kennung im Katalog nachgeschlagen).
 const HIDDEN_BULK: [&str; 2] = ["AI:All Generated Images", "AI:All Generated Audio"];
-/// Seit 1.2 gebaut (INTEG-174, OUT-069): bei Schalter an gelistet, bei Schalter aus nicht.
-const BUILT_SINCE_1_2: [&str; 3] = ["AI:Embeddings", "AI:All", "AI:Errors"];
-const HIDDEN_REPORTS: [&str; 3] = [
-    "AI:Action Plan",
-    "AI:AI Crawler Accessibility",
-    "AI:AI Search Readiness",
-];
+/// Seit 1.2 gebaut (INTEG-174, OUT-069, OUT-194): bei Schalter an gelistet, bei Schalter aus nicht.
+const BUILT_SINCE_1_2: [&str; 4] = ["AI:Embeddings", "AI:All", "AI:Errors", "AI:Action Plan"];
+const HIDDEN_REPORTS: [&str; 2] = ["AI:AI Crawler Accessibility", "AI:AI Search Readiness"];
 /// Die neun Filter von „AI Search“ ohne Auswertung in 1.1 (AI-122, AI-125, AI-126).
 const HIDDEN_SEARCH_FILTERS: [&str; 9] = [
     "Blocked For AI Search Bots",
@@ -131,10 +127,8 @@ fn is_hidden_export(name: &str) -> bool {
         || [
             "generated image",
             "generated audio",
-            "action plan",
             "crawler accessibility",
             "search readiness",
-            "maßnahmenplan",
             "zugänglichkeit",
         ]
         .iter()

@@ -964,6 +964,19 @@ fn install_segment_gate() {
     os_ai::run::job::set_segment_gate(Some(gate));
 }
 
+/// Schreibt den Maßnahmenplan des letzten Laufs als Markdown (AI-107, OUT-194); `None`, wenn die Crawl-Datei keinen hat.
+pub fn export_action_plan(file: &CrawlFile, out: &Path) -> Result<Option<PathBuf>, String> {
+    use os_ai::tasks::audit::run::load_plan;
+    use os_export::ai_report;
+    let Some(plan) = load_plan(file).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let path = out.join(ai_report::file_name(&plan, "md"));
+    std::fs::write(&path, ai_report::to_markdown(&plan))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(path))
+}
+
 fn failed(e: impl std::fmt::Display) -> JobError {
     JobError::Store(e.to_string())
 }
