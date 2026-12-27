@@ -271,7 +271,11 @@ async fn questions_during_the_crawl_wait_for_the_list_but_the_crawl_does_not() {
         Duration::from_secs(90),
     )
     .await;
-    assert_eq!(only_status(&path), "Success");
+    // Die KI-Warteschlange darf nach dem Crawl-Ende noch arbeiten.
+    wait_until("Frage beantwortet", Duration::from_secs(60), || {
+        only_status(&path) == "Success"
+    })
+    .await;
     assert_eq!((count(&mock, MODELS), count(&mock, MESSAGES)), (1, 1));
 }
 
