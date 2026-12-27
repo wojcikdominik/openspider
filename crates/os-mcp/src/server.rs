@@ -661,11 +661,19 @@ mod tests {
         let shown = names(&value["latest"]["schema"]["objects"]);
         let omitted = names(&value["omitted"]);
         assert_eq!(&shown[..2], ["urls", "crawl_meta"]);
-        for view in all.iter().filter(|n| n.starts_with("q_")) {
-            assert!(shown.contains(view), "{view}");
+        let live = os_store::read_api::LIVE_VIEWS.iter().map(|v| v.name);
+        let stored = all.iter().map(String::as_str);
+        for view in stored.filter(|n| n.starts_with("q_")).chain(live) {
+            assert!(shown.iter().any(|n| n == view), "{view}");
         }
         assert!(!shown.iter().any(|n| n.starts_with("dfs_")), "{shown:?}");
         let mut both: Vec<String> = shown.into_iter().chain(omitted).collect();
+        // Dazu genau die temporären Sichten der Abfrage-Schicht (08 AI-100), die nicht in der Datei stehen.
+        all.extend(
+            os_store::read_api::LIVE_VIEWS
+                .iter()
+                .map(|v| v.name.to_owned()),
+        );
         both.sort();
         all.sort();
         assert_eq!(both, all);
