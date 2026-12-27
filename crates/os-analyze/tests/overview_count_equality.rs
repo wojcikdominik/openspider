@@ -1,5 +1,5 @@
-//! 05 UI-145: Die beschleunigten Prädikate des Tabs „Links“ wählen dieselben URLs wie zuvor, mit und ohne
-//! `links_target`. Vergleichsmaß ist der Wortlaut der Prädikate vor der Änderung (main `fc0301b53`).
+//! 05 UI-145: Die beschleunigten Prädikate der Tabs „Links“ und „URL“ wählen dieselben URLs wie zuvor, mit und ohne
+//! `links_target`. Vergleichsmaß für „Links“ ist der Wortlaut der Prädikate vor der Änderung (main `fc0301b53`).
 #[path = "tab_links_support.rs"]
 mod support;
 use os_analyze::views::{filter_counts, query_view, ViewQuery};
@@ -187,4 +187,108 @@ fn link_filters_select_the_same_urls_as_before_with_and_without_the_link_index()
         }
     }
     assert!(hits.iter().all(|n| *n > 0), "jeder Filter trifft: {hits:?}");
+}
+
+/// Dekodiert gültige Prozent-Bytes genau einmal.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = bytes
+            .get(at + 1..at + 3)
+            .filter(|h| bytes[at] == b'%' && h.iter().all(u8::is_ascii_hexdigit));
+        if let Some(hex) = hex {
+            out.push(u8::from_str_radix(std::str::from_utf8(hex).unwrap(), 16).unwrap());
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).unwrap()
+}
+
+/// Filter „Internal Search“ ohne Vorauswahl und ohne SQL: ganze Segmente bzw. Parameter mit Wert.
+fn is_search(path: &str, cfg: &CrawlConfig) -> bool {
+    let hit = |list: &[String], text: &str| list.iter().any(|c| c.eq_ignore_ascii_case(text));
+    let path = path.split('#').next().unwrap();
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    path.split('/')
+        .any(|s| !s.is_empty() && hit(&cfg.url.internal_search_segments, &decode(s)))
+        || query.split('&').any(|part| {
+            part.split_once('=').is_some_and(|(name, value)| {
+                !value.is_empty()
+                    && hit(
+                        &cfg.url.internal_search_params,
+                        &decode(&name.replace('+', " ")),
+                    )
+            })
+        })
+}
+
+// spec: UI-145
+// spec: ONPAGE-077
+#[test]
+fn internal_search_prefilter_keeps_every_segment_and_parameter() {
+    const PARTS: [&str; 24] = [
+        "/",
+        "search",
+        "SEARCH",
+        "/search/",
+        "/research/",
+        "/s%65arch",
+        "%53earch/",
+        "%2573earch",
+        "/suche",
+        "?",
+        "q=1",
+        "&q=",
+        "&Q=x",
+        "&s%20t=1",
+        "s+t=2",
+        "&",
+        "=",
+        "#",
+        "#/search/",
+        "?q=2",
+        "/gr%C3%BC%C3%9Fe/",
+        "/grüße",
+        "%zz",
+        "/a/b",
+    ];
+    let (_dir, file) = file();
+    let mut state = 77_u64;
+    let mut paths = std::collections::BTreeSet::new();
+    while paths.len() < 450 {
+        let mut path = String::from("/");
+        for _ in 0..5 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            path.push_str(PARTS[((state >> 33) % 24) as usize]);
+        }
+        paths.insert(path);
+    }
+    let paths: Vec<String> = paths.into_iter().collect();
+    for (id, path) in paths.iter().enumerate() {
+        file.conn().execute("INSERT INTO urls (id,url,address,origin,is_internal,state,discovered_via,folder_depth,url_length,content_class,status_code) VALUES (?1,?2,?2,'https://site.test',1,'done','link',0,1,'HTML',200)", rusqlite::params![id as i64 + 1, format!("https://site.test{path}")]).unwrap();
+    }
+    let mut custom = CrawlConfig::default();
+    custom.url.internal_search_segments = vec!["Grüße".into(), "%73earch".into(), "".into()];
+    custom.url.internal_search_params = vec!["s t".into()];
+    for cfg in [CrawlConfig::default(), custom] {
+        let expected: Vec<i64> = (1..)
+            .zip(&paths)
+            .filter(|(_, path)| is_search(path, &cfg))
+            .map(|(id, _)| id)
+            .collect();
+        assert!(!expected.is_empty() && expected.len() < paths.len());
+        let mut query = ViewQuery::new("URL", "Internal Search");
+        query.limit = 500;
+        let page = query_view(&file, &cfg, &query).unwrap();
+        let mut actual: Vec<i64> = page.row_keys.iter().map(|id| id.0).collect();
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
+    }
 }

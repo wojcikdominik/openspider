@@ -9,12 +9,26 @@ pub fn normalize(text: &str) -> String {
 }
 
 /// TECH-136: exact phrase comparison, ignoring trailing punctuation.
+/// Runs once per link in the shared count (UI-145), hence one buffer instead of a list of words.
 pub fn phrase(text: &str) -> String {
-    normalize(text)
-        .to_lowercase()
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    if out.is_ascii() {
+        out.make_ascii_lowercase();
+    } else {
+        out = out.to_lowercase();
+    }
+    let end = out
         .trim_end_matches(['.', ',', ':', ';', '!', '?', '…', '»', '›', '→'])
         .trim_end()
-        .to_owned()
+        .len();
+    out.truncate(end);
+    out
 }
 
 /// Scheme and authority of a URL without userinfo, as written.
@@ -103,7 +117,10 @@ pub fn register_collations(conn: &rusqlite::Connection) -> Result<(), crate::Sto
     })?;
     // TECH-136: the compared form of a phrase; looked up in the configured set instead of compared phrase by phrase.
     conn.create_scalar_function("os_anchor_phrase", 1, flags, |ctx| {
-        Ok(ctx.get::<Option<String>>(0)?.map(|text| phrase(&text)))
+        Ok(match ctx.get_raw(0) {
+            rusqlite::types::ValueRef::Null => None,
+            text => Some(phrase(text.as_str()?)),
+        })
     })?;
     conn.create_scalar_function("os_is_loopback", 1, flags, |ctx| {
         Ok(ctx
@@ -371,6 +388,35 @@ mod tests {
             || host
                 .parse::<std::net::IpAddr>()
                 .is_ok_and(|ip| ip.is_loopback())
+    }
+
+    // spec: UI-145
+    // spec: TECH-136
+    #[test]
+    fn phrase_matches_the_former_definition() {
+        for text in [
+            "",
+            " ",
+            "Click  Here",
+            "MEHR »",
+            " hier . ",
+            "a\u{b}B\tc",
+            "ÄNDERUNG!?",
+            "ΟΔΟΣ…",
+            "!!!",
+            "a. b.",
+            "İ x",
+            "\u{2003}Mehr\u{a0}Info → ",
+            "日本 語",
+            "a\u{85}b;",
+        ] {
+            let old = normalize(text)
+                .to_lowercase()
+                .trim_end_matches(['.', ',', ':', ';', '!', '?', '…', '»', '›', '→'])
+                .trim_end()
+                .to_owned();
+            assert_eq!(phrase(text), old, "{text:?}");
+        }
     }
 
     // spec: UI-145

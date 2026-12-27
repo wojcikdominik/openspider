@@ -222,16 +222,14 @@ const NON_DESCRIPTIVE_PAGE: &str = concat!(
     non_descriptive_text!(),
     ")"
 );
-/// Seiten ab der Schwelle (TECH-137/138). Vorauswahl ohne Ziel-URL: Wer weniger Links als die Schwelle hat, kann sie
-/// nicht erreichen; nur für die übrigen Seiten wird je Link die Ziel-URL gelesen (UI-145).
+/// Seiten ab der Schwelle (TECH-137/138). Vorauswahl allein aus dem Index `links_source`: Wer weniger Links als die
+/// Schwelle hat, kann sie nicht erreichen; nur für die übrigen Seiten wird je Link die Ziel-URL gelesen (UI-145).
 const HIGH_EXTERNAL: &str = "u.id IN (SELECT l.source_id FROM links l JOIN urls t ON t.id = l.target_id \
-    WHERE l.source_id IN (SELECT m.source_id FROM links m WHERE m.link_type = 'Hyperlink' AND m.crawlable = 1 \
-        AND m.follow = 1 GROUP BY m.source_id HAVING COUNT(*) >= :high_external_outlinks) \
+    WHERE l.source_id IN (SELECT m.source_id FROM links m GROUP BY m.source_id HAVING COUNT(*) >= :high_external_outlinks) \
     AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND l.follow = 1 AND t.is_internal = 0 \
     GROUP BY l.source_id HAVING COUNT(*) >= :high_external_outlinks)";
 const HIGH_INTERNAL: &str = "u.id IN (SELECT l.source_id FROM links l JOIN urls t ON t.id = l.target_id \
-    WHERE l.source_id IN (SELECT m.source_id FROM links m WHERE m.link_type = 'Hyperlink' AND m.crawlable = 1 \
-        AND m.follow = 1 GROUP BY m.source_id HAVING COUNT(*) >= :high_internal_outlinks) \
+    WHERE l.source_id IN (SELECT m.source_id FROM links m GROUP BY m.source_id HAVING COUNT(*) >= :high_internal_outlinks) \
     AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND l.follow = 1 AND t.is_internal = 1 AND l.source_id <> l.target_id \
     GROUP BY l.source_id HAVING COUNT(*) >= :high_internal_outlinks)";
 pub const LOCALHOST_LINK: &str = "os_is_loopback(t.address) AND NOT (os_is_loopback((SELECT value FROM crawl_meta WHERE key = 'start_url')) AND os_authority(t.address) = os_authority((SELECT value FROM crawl_meta WHERE key = 'start_url')))";
