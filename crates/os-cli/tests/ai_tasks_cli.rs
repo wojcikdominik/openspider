@@ -213,7 +213,13 @@ async fn requested_decisions_run_after_the_crawl_and_are_never_paid_twice() {
         .into_iter()
         .find(|p| *p != first)
         .unwrap();
-    assert_eq!(counts(&second).get("Success"), Some(&(PAGES as u64)));
+    let statuses = counts(&second);
+    assert_eq!(
+        statuses.get("Success (cached)"),
+        Some(&(PAGES as u64)),
+        "{statuses:?}: {}",
+        run.dump()
+    );
 }
 
 // spec: AI-022 [M4]
