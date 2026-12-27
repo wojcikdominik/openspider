@@ -59,6 +59,8 @@ async fn bench(embeddings: bool) -> Bench {
         app,
         path,
     };
+    // Link Score (TECH-145), wie ihn die Crawl-Analyse nach jedem Crawl berechnet.
+    bench.op("analysis.start", json!({"steps": null})).await;
     if embeddings {
         bench.grant().await;
         bench
