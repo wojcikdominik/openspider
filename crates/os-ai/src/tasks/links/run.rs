@@ -1274,3 +1274,8 @@ pub fn has_vectors(env: &RunEnv, job: &LinksJob) -> Result<bool, StoreError> {
     let adapters = env.providers.adapters();
     Ok(vector_source(env, &adapters, file.conn(), job)?.is_some())
 }
+
+/// Namen der Segmente der Datei, zur Auswahl der Ziele (AI-090) und der Segmentpaare (AI-093).
+pub fn segments(file: &CrawlFile, config: &CrawlConfig) -> Result<Vec<String>, StoreError> {
+    job::segment_names(file, config)
+}
