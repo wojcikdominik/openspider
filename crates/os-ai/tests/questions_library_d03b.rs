@@ -10,7 +10,7 @@ use os_ai::decisions::exec::{RunControl, RunEnd, RunItem, RunOptions, Selection}
 use os_ai::decisions::format::{QuestionDef, QuestionType, ScopeDef, Subject};
 use os_ai::decisions::library::bundled;
 use os_ai::policy::InputField;
-use os_ai::run::items::mark_open;
+use os_ai::run::items::{forget_superseded, mark_open};
 use os_ai::tasks::suggest::lang;
 use os_model::ai::hook::{InputSource, PageAiFields};
 use os_store::ai::answers::{self, AnswerRow};
@@ -20,6 +20,14 @@ use support::*;
 const HTML_LANG: &str = "language-matches-html-lang";
 const HREFLANG: &str = "language-matches-hreflang";
 const NO_LANGUAGE: &str = "Skipped (no declared language)";
+
+/// 253 bzw. 246 Zeichen Fließtext.
+const GERMAN: &str = "Der Rundweg beginnt am Parkplatz hinter der alten Mühle und führt durch den Wald, bis man nach einer \
+    Stunde die Hütte erreicht. Dort gibt es im Sommer frisches Brot und eine Aussicht über das ganze Tal, die sich auch \
+    für eine längere Pause lohnt.";
+const ENGLISH: &str = "The trail starts at the car park behind the old mill and leads through the forest until you reach the \
+    hut after about an hour. In summer they serve fresh bread there, and the view across the whole valley is well worth \
+    a longer break for everyone.";
 
 fn lib(id: &str) -> QuestionDef {
     bundled()
@@ -308,16 +316,23 @@ async fn without_the_local_check_every_page_with_a_declared_language_is_asked() 
 #[tokio::test]
 async fn the_local_check_answers_clearly_german_pages_without_a_request() {
     let q = lib(HTML_LANG);
-    let items = site();
+    let mut items = site();
+    // Die Texte der Fixture-Site sind kürzer als 200 Zeichen; die Ratgeberseiten erhalten hier einen längeren.
+    for id in ["guide-1", "guide-2"].map(id_of) {
+        let item = items.iter_mut().find(|i| i.url_id == id).unwrap();
+        let text = item.data.page_text.as_deref().unwrap();
+        item.data.page_text = Some(format!("{GERMAN} {text}"));
+    }
     let clear: BTreeSet<i64> = items
         .iter()
         .filter(|i| i.indexable && i.status_code == Some(200) && i.data.html_lang.is_some())
         .filter(|i| {
-            lang::detect(i.data.page_text.as_deref().unwrap(), 0.95).as_deref() == Some("de")
+            let text = i.data.page_text.as_deref().unwrap();
+            text.chars().count() >= 200 && lang::detect(text, 0.95).as_deref() == Some("de")
         })
         .map(|i| i.url_id)
         .collect();
-    assert!(!clear.is_empty() && clear.len() < 21, "{clear:?}");
+    assert_eq!(clear, BTreeSet::from(["guide-1", "guide-2"].map(id_of)));
     let site = Site::new(&items, &["openai"]).await;
     site.run(std::slice::from_ref(&q), &items, RunOptions::default())
         .await;
@@ -353,8 +368,7 @@ async fn the_local_check_answers_clearly_german_pages_without_a_request() {
 async fn the_local_check_needs_no_provider_and_skips_user_copies() {
     let mut item = text_item(1, "");
     item.data.html_lang = Some("de".into());
-    item.data.page_text =
-        Some("Der Rundweg beginnt am Parkplatz hinter der alten Mühle und führt durch den Wald, bis man nach einer Stunde die Hütte erreicht.".into());
+    item.data.page_text = Some(GERMAN.into());
     let items = [item];
     let q = lib(HTML_LANG);
     let site = Site::new(&items, &[]).await;
@@ -469,4 +483,85 @@ fn the_detector_matches_the_expected_samples() {
         );
         assert!(!lang::confirms(&text, "nl", 0.0), "{name}");
     }
+}
+
+// spec: AI-057
+// Nachtrag 27.12.2026: unter 200 Zeichen nie lokal; ein Text, dessen Hälften verschiedene Sprachen haben, geht an das Modell,
+// auch wenn der Detektor im Ganzen sicher ist.
+#[test]
+fn the_local_check_needs_enough_text_in_one_language() {
+    assert!(lang::clearly(GERMAN, "de", 0.95));
+    assert!(lang::clearly(ENGLISH, "en", 0.95));
+    assert!(!lang::clearly(GERMAN, "en", 0.95));
+
+    let cut = |n: usize| GERMAN.chars().take(n).collect::<String>();
+    assert!(lang::confirms(&cut(199), "de", 0.95));
+    assert!(!lang::clearly(&cut(199), "de", 0.95));
+    // Leerraum zählt nicht als Text.
+    assert!(!lang::clearly(&cut(150).replace(' ', "   "), "de", 0.95));
+
+    // Erst deutsch, dann gleich viel Englisch: Im Ganzen ist der Detektor sicher, erst die Hälften zeigen den Mischtext.
+    let mixed = format!("{GERMAN} {GERMAN} {ENGLISH} {ENGLISH}");
+    assert!(lang::confirms(&mixed, "de", 0.95));
+    assert!(!lang::clearly(&mixed, "de", 0.95) && !lang::clearly(&mixed, "en", 0.95));
+}
+
+// spec: AI-057
+// Neuer Lauf nach einem Sprachwechsel: Es bleibt nur der Eintrag zur aktuellen Sprache, in beide Richtungen; andere Fragen
+// und Seiten ohne Sprachwechsel behalten ihre Einträge.
+#[test]
+fn a_run_forgets_the_entries_of_the_former_language() {
+    let q = active(lib(HTML_LANG));
+    let other = active(lib("ymyl"));
+    let page = |url_id: i64, code: &str| PageAiFields {
+        url_id,
+        html_lang: Some(code.into()),
+        source: InputSource::Derived,
+        content_class: "html".into(),
+        status_code: Some(200),
+        indexable: true,
+        ..PageAiFields::default()
+    };
+    let items = [text_item(1, "a"), text_item(2, "b")];
+    let dir = TempDir::new("d03b-switch");
+    let (file, _) = crawl_file(&dir.0, &items);
+    let questions = [q, other];
+    let codes = || -> Vec<(i64, String)> {
+        let mut stmt = file
+            .conn()
+            .prepare(
+                "SELECT url_id, json_extract(params_json, '$.code') FROM ai_answers \
+                 WHERE question_id = 'language-matches-html-lang' ORDER BY 1, 2",
+            )
+            .unwrap();
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        rows
+    };
+    let mut before = "de";
+    mark_open(file.conn(), &questions, &[page(1, "de"), page(2, "de")]).unwrap();
+    for now in ["en", "de"] {
+        let pages = [page(1, now), page(2, "de")];
+        mark_open(file.conn(), &questions, &pages).unwrap();
+        let both = BTreeSet::from([before, now]);
+        assert_eq!(codes().len(), both.len() + 1);
+        assert_eq!(
+            forget_superseded(file.conn(), &questions, &pages).unwrap(),
+            1
+        );
+        assert_eq!(codes(), [(1, now.to_string()), (2, "de".to_string())]);
+        before = now;
+    }
+    let ymyl: i64 = file
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM ai_answers WHERE question_id = 'ymyl'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(ymyl, 2);
 }

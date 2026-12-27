@@ -71,6 +71,41 @@ fn answer(file: &CrawlFile, url: i64, id: &str, code: &str, source: &str, value:
         .unwrap();
 }
 
+/// Aktuell deklarierte Sprachen einer Seite, wie sie ein (Neu-)Crawl ablegt.
+fn declare(file: &CrawlFile, url: i64, html_lang: Option<&str>, hreflang: &[&str]) {
+    let c = file.conn();
+    c.execute(
+        "INSERT OR REPLACE INTO page_ai_inputs(url_id, body, html_lang) VALUES(?1, x'00', ?2)",
+        rusqlite::params![url, html_lang],
+    )
+    .unwrap();
+    c.execute("DELETE FROM hreflang WHERE url_id = ?1", [url])
+        .unwrap();
+    for (n, code) in hreflang.iter().enumerate() {
+        c.execute(
+            "INSERT INTO hreflang(url_id, source, position, code_raw, code_norm, code_valid, href_raw, url, target_id, in_head) \
+             VALUES(?1, 'html', ?2, ?3, ?3, 1, 'x', 'x', ?1, 1)",
+            rusqlite::params![url, n as i64, code],
+        )
+        .unwrap();
+    }
+}
+
+/// `params_json` der maßgeblichen Antwort je Seite; `None` = offen.
+fn picked(file: &CrawlFile, cfg: &CrawlConfig, id: &str) -> Vec<Option<String>> {
+    let q = os_analyze::tabs::ai_decisions::active_for_file(cfg, file)
+        .into_iter()
+        .find(|q| q.id == id)
+        .unwrap();
+    let sql = format!(
+        "SELECT {} FROM urls u ORDER BY u.id",
+        q.pick("json_extract(a.params_json, '$.code')")
+    );
+    let mut stmt = file.conn().prepare(&sql).unwrap();
+    let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+    rows.collect::<Result<_, _>>().unwrap()
+}
+
 fn predicate(p: f64) -> Option<Value> {
     Some(json!({"type": "predicate", "probability": p}))
 }
@@ -100,6 +135,10 @@ fn issue(file: &CrawlFile, cfg: &CrawlConfig, filter: &str) -> Option<u64> {
 fn language_mismatch_counts_pages_of_both_language_questions_once() {
     let dir = tempfile::tempdir().unwrap();
     let file = world(dir.path());
+    declare(&file, 1, Some("de"), &["x-default", "de"]);
+    declare(&file, 2, Some("de-AT"), &["fr-FR"]);
+    declare(&file, 3, Some("en"), &[]);
+    declare(&file, 4, None, &[]);
     answer(&file, 1, HTML_LANG, "de", "decisions-api", predicate(0.03));
     answer(&file, 1, HREFLANG, "de", "decisions-api", predicate(0.05));
     answer(&file, 2, HTML_LANG, "de", "local-detector", predicate(1.0));
@@ -110,6 +149,73 @@ fn language_mismatch_counts_pages_of_both_language_questions_once() {
     assert_eq!(issue(&file, &cfg(&[HTML_LANG, HREFLANG]), name), Some(2));
     assert_eq!(issue(&file, &cfg(&[HTML_LANG]), name), Some(1));
     assert_eq!(issue(&file, &cfg(&[YMYL]), name), None);
+}
+
+// spec: AI-057
+// spec: AI-041
+// Nachtrag 27.12.2026: Es gilt nur die Antwort zur aktuell deklarierten Sprache, gleich in welcher Richtung sie wechselt; gibt
+// es keine, ist die Seite offen. Beide Lesewege (eine bzw. mehrere gespeicherte Versionen der Frage).
+#[test]
+fn only_the_answer_for_the_currently_declared_language_counts() {
+    let name = "Language Mismatch (AI)";
+    for (id, versions) in [(HTML_LANG, 1), (HREFLANG, 1), (HTML_LANG, 2), (HREFLANG, 2)] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = world(dir.path());
+        if versions == 2 {
+            file.conn()
+                .execute(
+                    "INSERT INTO ai_questions(id, version, definition_json) VALUES(?1, '0.9.0', ?2)",
+                    rusqlite::params![id, system(id).to_string()],
+                )
+                .unwrap();
+        }
+        let cfg = cfg(&[id]);
+        // Deutscher Text: mit `de` richtig, mit `en` falsch deklariert.
+        answer(&file, 1, id, "de", "decisions-api", predicate(0.97));
+        answer(&file, 1, id, "en", "decisions-api", predicate(0.02));
+        for (code, mismatch) in [("de", 0), ("en-GB", 1), ("de-AT", 0)] {
+            declare(&file, 1, Some(code), &[code]);
+            assert_eq!(picked(&file, &cfg, id)[0].as_deref(), Some(&code[..2]));
+            assert_eq!(
+                issue(&file, &cfg, name).unwrap_or(0),
+                mismatch,
+                "{id} {code}"
+            );
+        }
+        // Noch keine Antwort zur neuen Sprache bzw. keine (gültige) Sprache mehr: offen, kein Issue.
+        for code in ["fr", "de_DE", "und"] {
+            declare(&file, 1, Some(code), &[code]);
+            assert_eq!(picked(&file, &cfg, id)[0], None, "{id} {code}");
+            assert_eq!(issue(&file, &cfg, name), None, "{id} {code}");
+        }
+    }
+}
+
+// spec: AI-057
+// Ohne gespeicherte KI-Eingaben bzw. ohne gespeicherte hreflang-Angaben ist die aktuelle Sprache nicht nachlesbar: Die
+// vorhandene Antwort gilt weiter. Fragen ohne Sprachparameter haben keine Bedingung.
+#[test]
+fn answers_stay_when_the_declared_language_is_not_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = world(dir.path());
+    let mut cfg = cfg(&[HTML_LANG, HREFLANG, YMYL]);
+    answer(&file, 1, HTML_LANG, "de", "decisions-api", predicate(0.97));
+    answer(&file, 1, HREFLANG, "de", "decisions-api", predicate(0.97));
+    assert_eq!(picked(&file, &cfg, HTML_LANG)[0].as_deref(), Some("de"));
+    assert_eq!(picked(&file, &cfg, HREFLANG)[0], None);
+    cfg.spider.hreflang.store = false;
+    assert_eq!(picked(&file, &cfg, HREFLANG)[0].as_deref(), Some("de"));
+
+    let ymyl = os_analyze::tabs::ai_decisions::active(&cfg)
+        .into_iter()
+        .find(|q| q.id == YMYL)
+        .unwrap();
+    assert_eq!(ymyl.current(), None);
+    // Vorlage, deren Wert der Aufrufer füllt: keine Bindung an die Sprache der Seite.
+    let mut filled = system(HTML_LANG);
+    filled["params"][0]["source"] = json!("task");
+    let filled = os_analyze::tabs::ai_decisions::parse_definition(&filled, None).unwrap();
+    assert_eq!(filled.current(), None);
 }
 
 // spec: AI-041
