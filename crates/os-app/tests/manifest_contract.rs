@@ -277,6 +277,11 @@ const CATALOG_M4: &[&str] = &[
     "ai.semanticStatus",
     "ai.semanticSelect",
     "ai.semanticSearch",
+    // M4-L01: interne Linkvorschläge (AI-090 bis AI-093).
+    "ai.linksPlan",
+    "ai.linksList",
+    "ai.linksSet",
+    "ai.linksReview",
     // M4-R01: Redirect-Mapping (AI-080 bis AI-084).
     "ai.redirectsPlan",
     "ai.redirectsList",

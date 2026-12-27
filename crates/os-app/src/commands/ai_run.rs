@@ -142,6 +142,7 @@ pub fn ensure_registered(app: &App) {
         super::ai_redirects::register_sources(app);
         super::ai_audit::register_sources(app);
         super::ai_prompts::register_sources(app);
+        super::ai_links::register_sources(app);
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
         // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
         // Pfade `segments.<s>.groups.<g>.conditions.<c>`). Der Leser läuft im Laufrahmen auf dessen Datei (Lint 2.3:

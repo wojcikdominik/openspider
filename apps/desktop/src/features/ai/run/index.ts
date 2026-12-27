@@ -56,7 +56,8 @@ export type AiRunCommand =
   | "ai.promptsRun"
   | "ai.semanticRun"
   | "ai.redirectsRun"
-  | "ai.auditRun";
+  | "ai.auditRun"
+  | "ai.linksRun";
 
 /** Zusätze eines Laufstarts. */
 export interface AiRunOptions {
