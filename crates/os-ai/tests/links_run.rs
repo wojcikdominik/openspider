@@ -121,6 +121,8 @@ async fn bench(url: &str, threshold: MicroUsd) -> Bench {
     env.providers.base_urls.insert("openai".into(), url.into());
     for m in &mut env.provider_states.get_mut("openai").unwrap().models {
         m.model.endpoint = "responses".into();
+        m.model.capabilities.text = true;
+        m.model.capabilities.structured_output = true;
     }
     Bench {
         _dir: dir,
