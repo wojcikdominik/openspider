@@ -215,25 +215,41 @@ pub(crate) async fn existing_urls(
         .await
 }
 /// Fetches one batch again (CRAWL-131); the only way to the engine for `crawl.recrawl` and `crawl.errorRecheck`. The
-/// caller holds the mutation lock.
+/// caller holds the mutation lock. With `cancel` no new request starts after a cancellation; the result names the URLs
+/// whose data was replaced. Without it every URL of the batch is drained.
 pub(crate) async fn recrawl_batch(
     app: &App,
     s: &SessionInfo,
     continuation: Continuation,
     urls: &[os_model::UrlId],
-) -> Result<(), CmdError> {
-    let deps = control::deps(app);
+    cancel: Option<&os_model::CancelToken>,
+) -> Result<Vec<os_model::UrlId>, CmdError> {
     match continuation {
         Continuation::Protected => {
             let fetcher = session::protection::ui_fetcher(app, &s.config).await?;
-            os_engine::recrawl_urls(fetcher, &s.path, urls, deps).await
+            fetch_again(fetcher, app, s, urls, cancel).await
         }
         Continuation::Unprotected => {
             let fetcher = control::fetcher(app, &s.config)?;
-            os_engine::recrawl_urls(fetcher, &s.path, urls, deps).await
+            fetch_again(fetcher, app, s, urls, cancel).await
         }
     }
     .map_err(control::engine_error)
+}
+async fn fetch_again<F: os_fetch::Fetch>(
+    fetcher: std::sync::Arc<F>,
+    app: &App,
+    s: &SessionInfo,
+    urls: &[os_model::UrlId],
+    cancel: Option<&os_model::CancelToken>,
+) -> Result<Vec<os_model::UrlId>, os_engine::EngineError> {
+    let deps = control::deps(app);
+    match cancel {
+        Some(cancel) => os_engine::recrawl_urls_until(fetcher, &s.path, urls, deps, cancel).await,
+        None => os_engine::recrawl_urls(fetcher, &s.path, urls, deps)
+            .await
+            .map(|()| urls.to_vec()),
+    }
 }
 fn mutate<'a>(
     app: &'a App,
@@ -282,7 +298,7 @@ fn mutate<'a>(
                         let existing = existing_urls(&app, &s, batch).await?;
                         let n = existing.len() as u64;
                         if let Some(continuation) = continuation {
-                            recrawl_batch(&app, &s, continuation, &existing).await?;
+                            recrawl_batch(&app, &s, continuation, &existing, None).await?;
                         } else {
                             app.write_queue()
                                 .submit_file(&s.key, move |f| {

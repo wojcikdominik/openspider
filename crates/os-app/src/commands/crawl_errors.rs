@@ -1,5 +1,7 @@
 //! „Fehler erneut prüfen“ (CRAWL-131 und UI-114, Nachtrag 27.12.2026): Vorschau der Anzahl und Lauf. Die Auswahl trifft
 //! `os_store::queries::error_recheck`, abgerufen wird über denselben Weg wie `crawl.recrawl`.
+use std::collections::HashSet;
+
 use futures_util::future::BoxFuture;
 use os_analyze::analysis::CancelToken;
 use os_store::queries::error_recheck::{self, ErrorGroups, RecheckPlan};
@@ -17,7 +19,7 @@ use crate::{
     App, CallCtx, CmdError,
 };
 
-/// URLs je Abschnitt zwischen zwei Prüfungen auf Abbruch, wie bei `crawl.recrawl`.
+/// URLs je Lauf der Engine, wie bei `crawl.recrawl`. Der Abbruch greift innerhalb des Abschnitts.
 const BATCH: usize = 100;
 
 fn groups(a: &ErrorRecheckArgs) -> ErrorGroups {
@@ -103,8 +105,8 @@ fn recheck<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
     })
 }
 
-/// Ruft erst die Fehlerseiten, dann die verlinkenden Seiten ab. Nach einem Abbruch endet der laufende Abschnitt noch;
-/// die Zusammenfassung zählt dann nur die abgerufenen Fehlerseiten.
+/// Ruft erst die Fehlerseiten, dann die verlinkenden Seiten ab. Nach einem Abbruch beginnt kein
+/// Abruf mehr, laufende enden noch; die Zusammenfassung zählt nur Fehlerseiten, deren Daten die Engine ersetzt hat.
 async fn run(
     app: &App,
     s: &SessionInfo,
@@ -114,7 +116,7 @@ async fn run(
     progress: &ProgressSink,
 ) -> Result<ErrorRecheckResult, CmdError> {
     let total = plan.urls();
-    let mut done = 0u64;
+    let mut fetched = HashSet::new();
     progress.report(0, Some(total));
     let urls: Vec<os_model::UrlId> = plan
         .errors
@@ -130,13 +132,12 @@ async fn run(
             Err(e) if e.code == ErrorCode::Cancelled => break,
             other => other?,
         };
-        recrawl_batch(app, s, continuation, &existing).await?;
-        done += batch.len() as u64;
-        progress.report(done, Some(total));
+        fetched.extend(recrawl_batch(app, s, continuation, &existing, Some(cancel)).await?);
+        progress.report(fetched.len() as u64, Some(total));
     }
     let planned = plan.errors.len();
     let mut checked = plan.errors;
-    checked.truncate(usize::try_from(done).unwrap_or(usize::MAX));
+    checked.retain(|e| fetched.contains(&e.id));
     let n = checked.len() as u64;
     let incomplete_links = checked.iter().filter(|e| e.incomplete).count() as u64;
     // Eigene Marke: Nach einem Abbruch wäre die der Operation schon gesetzt.
@@ -153,7 +154,7 @@ async fn run(
         failing: outcome.failing,
         incomplete_links,
         unchecked: planned as u64 - n,
-        cancelled: done < total,
+        cancelled: cancel.is_cancelled() && (fetched.len() as u64) < total,
     })
 }
 

@@ -169,6 +169,11 @@ impl<F: Fetch> Drop for ActiveGuard<F> {
 
 /// Bearbeitet eine URL der Warteschlange (der Abruf ist bereits reserviert, `active` erhöht).
 pub(crate) async fn process<F: Fetch>(sh: Arc<Shared<F>>, item: QueueItem) {
+    process_stored(sh, item).await;
+}
+
+/// Wie [`process`]; `true`, wenn neue Daten der URL an den Writer gingen (Neu crawlen mit Abbruch, CRAWL-131).
+pub(crate) async fn process_stored<F: Fetch>(sh: Arc<Shared<F>>, item: QueueItem) -> bool {
     let _guard = ActiveGuard {
         page: item.priority == 0,
         sh: Arc::clone(&sh),
@@ -179,12 +184,13 @@ pub(crate) async fn process<F: Fetch>(sh: Arc<Shared<F>>, item: QueueItem) {
     diag::inc(&diag::STATS.items);
     diag::add(&diag::STATS.item_ns, started);
     match outcome {
-        Ok(()) => {}
+        Ok(stored) => return stored,
         Err(Failure::Writer) => {
             sh.abort.store(true, Ordering::SeqCst);
         }
         Err(Failure::Engine(e)) => sh.fail(e),
     }
+    false
 }
 
 pub(crate) enum Failure {
@@ -199,7 +205,8 @@ impl From<WriterGone> for Failure {
     }
 }
 
-async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(), Failure> {
+/// `true`, wenn neue Daten der URL gespeichert sind; `false`, wenn sie unverändert blieb (Pause, Stopp, Wiederholung folgt).
+async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<bool, Failure> {
     let url = Url::parse(&item.url)
         .map_err(|e| Failure::Engine(EngineError::Invalid(format!("{}: {e}", item.url))))?;
     let cfg = &*sh.cfg;
@@ -209,11 +216,11 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
 
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
-        return Ok(());
+        return Ok(false);
     }
     // Optional fetcher policy: preserve an explicit target denial instead of masking it as robots failure.
     if crate::heap(|| record_target_denial(sh, item, &url)).await? {
-        return Ok(());
+        return Ok(true);
     }
     // 1. robots.txt
     let t = std::time::Instant::now();
@@ -225,16 +232,16 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     }
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
-        return Ok(());
+        return Ok(false);
     }
     // DNS may have changed while robots.txt was fetched; check the policy again before its decision.
     if crate::heap(|| record_target_denial(sh, item, &url)).await? {
-        return Ok(());
+        return Ok(true);
     }
     match &check.decision {
         RobotsDecision::Blocked { .. } => {
             crate::heap(|| crate::robots_glue::record_blocked(sh, item, &check.decision)).await?;
-            return Ok(());
+            return Ok(true);
         }
         RobotsDecision::Allowed | RobotsDecision::ReportOnly { .. } => {}
     }
@@ -244,7 +251,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     // Stop is checked again after byte backpressure, before opening a request.
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
-        return Ok(());
+        return Ok(false);
     }
     sh.host_pacer
         .before_fetch(
@@ -256,7 +263,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
         .await;
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
-        return Ok(());
+        return Ok(false);
     }
     // CRAWL-113/126: wait for the transport's global start slot here, where pause and stop still
     // cancel the wait. Inside `fetch` the request would start after the pause had been requested.
@@ -265,7 +272,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
         sh.host_pacer.sleep_unless_cancelled(start_delay).await;
         if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
             sh.lock_core().requeue(item.clone());
-            return Ok(());
+            return Ok(false);
         }
     }
     let cookies = sh.lock_core().session_jar(item.session);
@@ -302,15 +309,18 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
         fetched_bytes,
     );
     sh.host_pacer.on_result(&url, &result, cfg, &*sh.clock);
-    if let crate::retry::RetryDecision::RetryAfter(delay) =
-        crate::retry::decide(&result, item.attempt, cfg)
+    // Neu crawlen (`replace`) hat keine Warteschlange zum Fortsetzen: Nach einem Abbruch gilt das Ergebnis des laufenden
+    // Abrufs und wird gespeichert, statt auf eine Wiederholung zu warten (CRAWL-131 Nr. 5).
+    let last = item.replace && sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE;
+    if let (false, crate::retry::RetryDecision::RetryAfter(delay)) =
+        (last, crate::retry::decide(&result, item.attempt, cfg))
     {
         let mut retry = item.clone();
         retry.attempt = retry.attempt.saturating_add(1);
         sh.lock_core()
             .defer(retry, sh.clock_mono().saturating_add(delay));
         sh.ctl.notify.notify_one();
-        return Ok(());
+        return Ok(false);
     }
     // 3. Auswertung
     let mut parse_stage = diag::StageGuard::new(
@@ -395,7 +405,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     if !sitemap_seeds.is_empty() && sh.ctl.stop.load(Ordering::SeqCst) == STOP_NONE {
         crate::heap(|| ingest_sitemaps(sh, sitemap_seeds)).await?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Additive policy hook; no effect for existing Fetch implementations (default: no denial).

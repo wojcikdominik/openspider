@@ -13,6 +13,9 @@
 //!   neu berechnet. Die Änderung erhöht `crawl_meta.change_seq` und setzt `reset_seq` auf denselben Wert
 //!   (Löschungen sind im Änderungsfeed sonst unsichtbar).
 //!
+//! * **Neu crawlen mit Abbruch** ([`recrawl_urls_until`]): derselbe Lauf für „Fehler erneut prüfen“; meldet zurück, welche
+//!   URLs ersetzt sind.
+//!
 //! Beide Aktionen machen die Crawl-Analyse **veraltet** (`analysis_stale = 1`, `analysis_state = stale`); sie
 //! startet nicht von selbst (CRAWL-131, CRAWL-141 Punkt 6). Sie verlangen, dass kein Prozess den Crawl gerade
 //! abarbeitet.
@@ -23,13 +26,15 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use os_fetch::Fetch;
-use os_model::{CrawlMode, UrlId};
+use os_model::{CancelToken, CrawlMode, UrlId};
 use os_store::{CrawlFile, OpenMode};
 use os_url::Scope;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use crate::crawl::{self, SharedInit};
 use crate::error::EngineError;
@@ -37,7 +42,7 @@ use crate::frontier::{CrawlScope, Purpose, QueueItem};
 use crate::lifecycle::ensure_not_running;
 use crate::resume::{self, PrimedFetch};
 use crate::types::EngineDeps;
-use crate::worker;
+use crate::worker::{self, STOP_NONE, STOP_STOP};
 
 fn db<T, E: Into<os_store::StoreError>>(r: Result<T, E>) -> Result<T, EngineError> {
     r.map_err(|e| EngineError::Store(e.into()))
@@ -215,8 +220,34 @@ pub async fn recrawl_urls<F: Fetch>(
     urls: &[UrlId],
     deps: EngineDeps,
 ) -> Result<(), EngineError> {
-    if urls.is_empty() {
-        return Ok(());
+    recrawl(fetcher, file, urls, deps, None).await.map(|_| ())
+}
+
+/// Wie [`recrawl_urls`], aber mit Abbruch (CRAWL-131, Nachtrag 27.12.2026, Nr. 5): Nach `cancel` beginnt kein neuer Abruf
+/// mehr; laufende enden und werden gespeichert. Liefert die URLs, deren Daten ersetzt sind, in der Reihenfolge der
+/// Kennungen; alle anderen behalten ihre alten Daten, weil erst das Schreiben der neuen Seite die alten ersetzt.
+///
+/// Wiederholungen nach `http.retries_*` laufen hier mit. Wird abgebrochen, während eine URL auf ihre
+/// Wiederholung wartet, behält sie ihre alten Daten und fehlt im Ergebnis.
+pub async fn recrawl_urls_until<F: Fetch>(
+    fetcher: Arc<F>,
+    file: &Path,
+    urls: &[UrlId],
+    deps: EngineDeps,
+    cancel: &CancelToken,
+) -> Result<Vec<UrlId>, EngineError> {
+    recrawl(fetcher, file, urls, deps, Some(cancel)).await
+}
+
+async fn recrawl<F: Fetch>(
+    fetcher: Arc<F>,
+    file: &Path,
+    urls: &[UrlId],
+    deps: EngineDeps,
+    cancel: Option<&CancelToken>,
+) -> Result<Vec<UrlId>, EngineError> {
+    if urls.is_empty() || cancel.is_some_and(CancelToken::is_cancelled) {
+        return Ok(Vec::new());
     }
     let run = crate::lifecycle::run_protection(fetcher.target_protection());
     let prep = {
@@ -236,7 +267,7 @@ pub async fn recrawl_urls<F: Fetch>(
         started_at,
     } = prep;
     if items.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let writer = crate::writer_thread::WriterThread::spawn(crawl::open_sink(&deps, file)?);
     if !first.url_flags.is_empty() && writer.sender().send(first).await.is_err() {
@@ -259,7 +290,7 @@ pub async fn recrawl_urls<F: Fetch>(
         0,
         std::time::Duration::ZERO,
     );
-    let (sh, _control) = crawl::make_shared(SharedInit {
+    let (sh, control) = crawl::make_shared(SharedInit {
         fetcher,
         cfg,
         clock: deps.clock.clone(),
@@ -278,25 +309,69 @@ pub async fn recrawl_urls<F: Fetch>(
     if let Some(renderer) = &deps.renderer {
         let _ = sh.render_session.injected.set(renderer.clone());
     }
-    let mut set: JoinSet<()> = JoinSet::new();
+    // Dieselben Schalter wie „Stopp“ eines Crawls: Der Worker prüft sie vor jedem Abruf, auch nach dem Warten auf den Host.
+    let _cancel = cancel.map(|c| {
+        let waits = sh.host_pacer.cancellation();
+        c.on_cancel(move || {
+            control.stop.store(STOP_STOP, Ordering::SeqCst);
+            waits.cancel();
+            control.notify.notify_one();
+        })
+    });
+    let mut set: JoinSet<Option<UrlId>> = JoinSet::new();
     let mut pending = items.into_iter();
+    let mut retries: Vec<(Instant, QueueItem)> = Vec::new();
+    let mut stored = Vec::new();
     loop {
+        let stopped = sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE;
+        if cancel.is_some() {
+            let now = sh.clock_mono();
+            let deferred = std::mem::take(&mut sh.lock_core().deferred);
+            retries.extend(
+                deferred
+                    .into_iter()
+                    .map(|(due, item)| (Instant::now() + due.saturating_sub(now), item)),
+            );
+        }
+        if stopped {
+            pending = Vec::new().into_iter();
+            retries.clear();
+        }
         while set.len() < threads {
-            let Some(item) = pending.next() else { break };
+            let now = Instant::now();
+            let due = retries.iter().position(|(at, _)| *at <= now);
+            let next = due
+                .map(|i| retries.swap_remove(i).1)
+                .or_else(|| pending.next());
+            let Some(item) = next else { break };
             {
                 let mut core = sh.core.lock().unwrap_or_else(|p| p.into_inner());
                 core.start_worker(item.priority == 0);
             }
-            set.spawn(worker::process(Arc::clone(&sh), item));
+            let sh = Arc::clone(&sh);
+            set.spawn(async move {
+                let id = item.id;
+                worker::process_stored(sh, item).await.then_some(id)
+            });
         }
-        match set.join_next().await {
-            Some(Err(e)) if e.is_panic() => {
-                sh.fail(EngineError::Join(format!("Worker abgestürzt: {e}")));
-            }
-            Some(_) => {}
-            None => break,
+        let retry_at = retries.iter().map(|(at, _)| *at).min();
+        if set.is_empty() && retry_at.is_none() {
+            break;
+        }
+        tokio::select! {
+            Some(joined) = set.join_next(), if !set.is_empty() => match joined {
+                Ok(id) => stored.extend(id),
+                Err(e) if e.is_panic() => {
+                    sh.fail(EngineError::Join(format!("Worker abgestürzt: {e}")));
+                }
+                Err(_) => {}
+            },
+            _ = tokio::time::sleep_until(retry_at.unwrap_or_else(Instant::now)),
+                if retry_at.is_some() && set.len() < threads => {}
+            _ = sh.ctl.notify.notified(), if cancel.is_some() && !stopped => {}
         }
     }
+    stored.sort_unstable_by_key(|id| id.0);
 
     let flushed = writer.flush().await.is_ok() && writer.checkpoint().await.is_ok();
     let shared_error = sh.error.lock().unwrap_or_else(|p| p.into_inner()).take();
@@ -311,11 +386,14 @@ pub async fn recrawl_urls<F: Fetch>(
             "Neu crawlen wegen eines Fehlers beim Schreiben abgebrochen".to_string(),
         ));
     }
+    if cancel.is_some() && stored.is_empty() {
+        return Ok(stored);
+    }
     let handle = CrawlFile::open(file, OpenMode::ReadWrite)?;
     // CRAWL-156 (Nachtrag Punkt 6): Eine nachgeholte URL zählt als geprüft und nicht mehr als übersprungen.
     os_store::restrictions::refresh_skips(handle.conn())?;
     mark_analysis_stale(&handle)?;
-    Ok(())
+    Ok(stored)
 }
 
 /// Tabellen mit einer Spalte, die auf eine URL zeigt und beim Entfernen der URL zeilenweise gelöscht wird.

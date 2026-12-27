@@ -175,13 +175,13 @@ test("ein Crawl ohne Fehlerseiten sagt das auf Deutsch und lässt sich nicht sta
 // spec: UI-114
 // spec: CRAWL-131
 test("Fortschritt und Abbruch: die Zusammenfassung nennt auf Deutsch die nicht geprüften Fehlerseiten", async ({ page, site, start }) => {
-  site.pages.set("/", { status: 200, links: Array.from({ length: 150 }, (_, i) => `/weg-${i}`) });
+  site.pages.set("/", { status: 200, links: Array.from({ length: 60 }, (_, i) => `/weg-${i}`) });
   await start("de");
   let release = () => {};
   site.hold = new Promise<void>((done) => { release = done; });
   await open(page);
   const dialog = page.getByRole("dialog", { name: "Fehler erneut prüfen" });
-  await expect(dialog.getByTestId("recheck-urls")).toHaveText("151 URLs werden abgerufen.");
+  await expect(dialog.getByTestId("recheck-urls")).toHaveText("61 URLs werden abgerufen.");
   await axe(page);
   await dialog.getByRole("button", { name: "Prüfung starten" }).click();
   await expect(page.getByRole("progressbar", { name: "Fehler werden erneut geprüft" })).toBeVisible();
@@ -190,7 +190,13 @@ test("Fortschritt und Abbruch: die Zusammenfassung nennt auf Deutsch die nicht g
   await expect(page.getByText("Wird abgebrochen…")).toBeVisible();
   release();
   const summary = page.getByRole("dialog", { name: "Fehler erneut geprüft" });
-  await expect(summary.getByText("100 Fehlerseiten geprüft.")).toBeVisible();
-  await expect(summary.getByText("Abgebrochen. 50 Fehlerseiten sind nicht geprüft und behalten ihre alten Daten.")).toBeVisible();
+  // Nur die beim Abbruch laufenden Abrufe enden noch: Zusammenfassung und Anfragen am Server nennen dieselbe Zahl.
+  const checked = summary.getByText(/^\d+ Fehlerseiten? geprüft\.$/);
+  await expect(checked).toBeVisible();
+  const asked = new Set(site.requests).size;
+  expect(asked).toBeLessThan(60);
+  expect(Number.parseInt(await checked.innerText(), 10)).toBe(asked);
+  await expect(summary.getByText(`Abgebrochen. ${60 - asked} Fehlerseiten sind nicht geprüft und behalten ihre alten Daten.`)).toBeVisible();
+  expect(await rows(page, "Client Error (4XX)")).toBe(60);
   await axe(page);
 });
