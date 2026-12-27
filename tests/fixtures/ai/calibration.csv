@@ -1,0 +1,11 @@
+url,label,probability
+https://calibration.example/01,true,0.95
+https://calibration.example/02,true,0.90
+https://calibration.example/03,true,0.80
+https://calibration.example/04,true,0.62
+https://calibration.example/05,true,0.40
+https://calibration.example/06,false,0.70
+https://calibration.example/07,false,0.55
+https://calibration.example/08,false,0.30
+https://calibration.example/09,false,0.10
+https://calibration.example/10,false,0.05
