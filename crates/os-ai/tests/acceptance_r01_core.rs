@@ -269,18 +269,20 @@ fn slug_normalisation_covers_every_rule_of_the_spec() {
 
 // spec: AI-081
 // acceptance: independent
-// Der Slug ist der letzte Pfadabschnitt; eine Query der alten Adresse gehört nicht dazu.
+// Klarstellung 27.12.2026: Der Query-String bestimmt oft die Seite, ein Slug-Treffer ist dann nicht eindeutig.
 #[test]
-fn unique_slug_is_certain_although_the_old_address_has_a_query() {
-    let t = targets(&[("/shop/gruene-jacke/", "", "")]);
-    let o = old(
-        "https://www.alt.example/p/gruene-jacke.html?farbe=rot",
-        "",
-        "",
-    );
+fn slug_of_an_address_with_query_needs_confirmation() {
+    let t = targets(&[("/shop/produkt/", "", "")]);
+    for query in ["?id=5", "?farbe=rot&x=1"] {
+        let address = format!("https://www.alt.example/produkt.php{query}");
+        let c = open(deterministic(&old(&address, "", ""), &t, &moved()));
+        assert_eq!(addresses(&c), [new("/shop/produkt/")]);
+        assert_eq!(c[0].method, Method::Slug);
+    }
+    let o = old("https://www.alt.example/produkt.php", "", "");
     assert_eq!(
         certain(&deterministic(&o, &t, &moved())),
-        (new("/shop/gruene-jacke/"), Method::Slug)
+        (new("/shop/produkt/"), Method::Slug)
     );
 }
 
