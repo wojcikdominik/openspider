@@ -15,6 +15,8 @@ pub mod ai_cost;
 // M4-D02a (additiv, E3): Ergebnisse der Decision-Fragen (Prüfungen über die ganze Kette, Schwellwertregel).
 pub mod ai_custom;
 pub mod ai_decisions;
+/// Interne Linkvorschläge (M4-L01, AI-090 bis AI-093).
+pub mod ai_links;
 /// Ansicht „KI-Protokoll“ und KI-Cache: `ai.costLog`, `ai.cacheImport`, `ai.cacheClear` (M4-U02).
 pub mod ai_log;
 /// Schalter „KI (Vorschau)“ in der Service-Schicht (M4-F02).
@@ -123,6 +125,7 @@ pub fn register_all(r: &mut Registry) {
     // M4-D06 (additiv, E3): Fragen-Commands des Bibliotheksdialogs und des Fragen-Editors.
     ai_questions::register(r);
     ai_prompts::register(r);
+    ai_links::register(r);
     // EV-04 (additiv): evnxt-Konto, „An die Cloud senden“, Cloud-Crawl.
     evnxt::register(r);
 }
