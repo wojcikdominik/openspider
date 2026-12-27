@@ -135,6 +135,8 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_accounts::handler(name))
         // M4-E01: Seitenvektoren (`ai.semanticRun`).
         .or_else(|| super::ai_semantic::handler(name))
+        // M4-R01: Redirect-Mapping (`ai.redirectsRun`).
+        .or_else(|| super::ai_redirects::handler(name))
         // M4-P02: eigene Prompts (`ai.promptsList`).
         .or_else(|| super::ai_prompts::handler(name))
 }

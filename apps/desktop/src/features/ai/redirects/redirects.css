@@ -1,0 +1,9 @@
+/* M4-R01: Ansicht „Redirect-Mapping“ – nur Anordnung; Farben, Abstände und Schrift aus den Tokens. */
+.os-ai-redirects { display:flex; flex-direction:column; gap:var(--os-space-8); min-width:0; }
+.os-ai-redirects fieldset { display:flex; flex-wrap:wrap; gap:var(--os-space-8); align-items:flex-end; border:0; padding:0; margin:0; }
+.os-ai-redirects legend { font-weight:600; padding:0; margin-bottom:var(--os-space-4); }
+.os-ai-redirects .os-field:not(.os-select) { max-width:var(--os-size-240); }
+.os-ai-redirects-row { display:flex; flex-wrap:wrap; gap:var(--os-space-8); align-items:flex-end; }
+.os-ai-redirects-scroll { max-height:50vh; }
+.os-ai-redirects-table td, .os-ai-redirects-table th { white-space:nowrap; }
+.os-ai-redirects-detail { overflow-wrap:anywhere; }

@@ -277,6 +277,12 @@ const CATALOG_M4: &[&str] = &[
     "ai.semanticStatus",
     "ai.semanticSelect",
     "ai.semanticSearch",
+    // M4-R01: Redirect-Mapping (AI-080 bis AI-084).
+    "ai.redirectsPlan",
+    "ai.redirectsList",
+    "ai.redirectsSet",
+    "ai.redirectsCheck",
+    "ai.redirectsExport",
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
     "ai.cacheImport",
     "ai.cacheClear",
