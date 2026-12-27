@@ -12,12 +12,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
+use os_ai::embeddings::run::model_need as embedding_need;
+use os_ai::run::lists::task_need;
 use os_ai::tasks::redirects::export::{self, ExportOptions, Issue, Rendered};
 use os_ai::tasks::redirects::files::Copies;
 use os_ai::tasks::redirects::resolve::{MappingStatus, Row};
 use os_ai::tasks::redirects::run::{
     change, check_files, config_of, embedding_fields, estimate as estimate_job, file_error,
-    run_blocking, stored_settings, view, Change, PageLoader, RedirectJob, VectorChooser, View,
+    model_needs, run_blocking, stored_settings, view, Change, PageLoader, RedirectJob,
+    VectorChooser, View,
 };
 use os_ai::tasks::redirects::{self, normalize, RedirectSettings, Thresholds};
 use os_analyze::semantic;
@@ -237,7 +240,13 @@ fn estimate(
         let Some(settings) = settings_for(&app, &ctx.window, &s).await? else {
             return Ok(Vec::new());
         };
-        let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &s.config, |env| {
+            embedding_need(env, &s.config)
+                .into_iter()
+                .chain([task_need(env, TaskType::RedirectConfirm)])
+                .collect()
+        })
+        .map_err(|e| internal("ai run env", e))?;
         let copies = copies(&app);
         check(&settings, &copies).await?;
         let rows = blocking(move || {
@@ -302,15 +311,25 @@ fn redirects_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         let copies = copies(app);
         check(&settings, &copies).await?;
         let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
-        let choice = Choice {
+        let mut choice = Choice {
             confirmed: args.confirmed,
             retry_refusals: args.run.selection == Some(AiRunSelection::Refusals),
             without_ai: args.without_ai,
         };
+        let app2 = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
             Box::pin(async move {
                 let abort_path = s.path.clone();
                 let cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+                let probe = job(&s, settings.clone(), copies.clone(), &choice);
+                let (env, needs) = blocking(move || {
+                    let needs = model_needs(&env, &probe).map_err(job_error)?;
+                    Ok((env, needs))
+                })
+                .await?;
+                let prepared = super::ai_models::prepare(&app2, env, &needs, &s.path).await?;
+                choice.confirmed &= !prepared.new_prices;
+                let env = prepared.env;
                 let outcome = blocking(move || {
                     let job = job(&s, settings, copies, &choice);
                     run_blocking(env, job).map_err(job_error)

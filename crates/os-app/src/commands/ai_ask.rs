@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
+use os_ai::run::lists::task_need;
 use os_ai::tasks::ask::{
     converse_blocking, correctable, describe, estimate_ask, sent_fields, AskAnswer, AskError,
     AskOptions, Attempt, Conversation, FailedQuery, ROUNDS,
@@ -316,7 +317,10 @@ fn estimate(
         let (Some(planned), Some(s)) = (planned, session) else {
             return Ok(Vec::new());
         };
-        let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &s.config, |env| {
+            vec![task_need(env, TaskType::AskSql)]
+        })
+        .map_err(|e| internal("ai run env", e))?;
         let row = tokio::task::spawn_blocking(move || {
             estimate_ask(&env, &s.path, &planned.question, planned.samples)
         })
@@ -421,7 +425,7 @@ fn ask_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
         };
         // Jeder Fehler geht einmal zurück (AI-104); auch eine Antwort aus dem Zwischenspeicher ist keine weitere Runde.
         let used_up = args.correct && corrected >= earlier.len();
-        let options = AskOptions {
+        let mut options = AskOptions {
             samples: args.samples,
             confirm: args.confirm,
             rounds: args.rounds,
@@ -434,6 +438,14 @@ fn ask_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
                     return Err(ask_error(AskError::RoundsUsed));
                 }
                 let app = worker_app;
+                // Eine unzulässige Frage sendet nichts, also auch keinen Abruf der Modellliste.
+                let needs: Vec<_> = valid_question(&args.question)
+                    .then(|| task_need(&env, TaskType::AskSql))
+                    .into_iter()
+                    .collect();
+                let prepared = super::ai_models::prepare(&app, env, &needs, &s.path).await?;
+                options.cost_confirmed &= !prepared.new_prices;
+                let env = prepared.env;
                 let (path, config) = (s.path.clone(), (*s.config).clone());
                 let (question, failed) = (args.question.clone(), earlier.clone());
                 let sql_path = s.path.clone();

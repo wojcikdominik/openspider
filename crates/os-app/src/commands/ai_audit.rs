@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
 use os_ai::run::job::JobConfirmation;
+use os_ai::run::lists::task_need;
 use os_ai::tasks::audit::run::{estimate_audit, load_plan, run_audit_blocking, AuditJob};
 use os_ai::tasks::audit::{self, TASK};
 use os_export::ai_report::{self, Logo, Style, StyleError, MAX_LOGO_BYTES};
@@ -200,7 +201,10 @@ fn estimate(
             return Ok(Vec::new());
         };
         let options = planned(&app, &ctx.window, &s.path).unwrap_or_default();
-        let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &s.config, |env| {
+            vec![task_need(env, TaskType::AuditSummary)]
+        })
+        .map_err(|e| internal("ai run env", e))?;
         let (input, _) = collect(&app, &s, options, CancelToken::new()).await?;
         let row = blocking(move || estimate_audit(&env, &job(&s, input, false)).map_err(job_error))
             .await?;
@@ -252,8 +256,15 @@ fn audit_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
                 let (input, pending) = collect(&owned, &s, options, token.clone()).await?;
                 let abort_path = s.path.clone();
                 let cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+                // Ohne Befund gibt es nichts zusammenzufassen und nichts zu senden.
+                let needs: Vec<_> = (!input.issues.is_empty())
+                    .then(|| task_need(&env, TaskType::AuditSummary))
+                    .into_iter()
+                    .collect();
+                let prepared = super::ai_models::prepare(&owned, env, &needs, &s.path).await?;
+                let (env, confirmed) = (prepared.env, args.confirmed && !prepared.new_prices);
                 let outcome = blocking(move || {
-                    run_audit_blocking(env, job(&s, input, args.confirmed)).map_err(job_error)
+                    run_audit_blocking(env, job(&s, input, confirmed)).map_err(job_error)
                 })
                 .await?;
                 drop(cancel);

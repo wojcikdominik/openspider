@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
+use os_ai::run::lists::task_need;
 use os_ai::tasks::links::run::{
     estimate as estimate_job, fields, has_vectors, run_blocking, segments, LinksError, LinksJob,
     PageLoader, SearchHooks, VectorChooser,
@@ -235,7 +236,10 @@ fn estimate(
             return Ok(Vec::new());
         };
         let settings = settings_for(&app, &ctx.window, &s).await?;
-        let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &s.config, |env| {
+            vec![task_need(env, TaskType::LinkAnchor)]
+        })
+        .map_err(|e| internal("ai run env", e))?;
         let retry = args.selection == Some(AiRunSelection::Refusals);
         // Die Paarsuche dauert bei großen Crawls Minuten: eigene Operation mit Fortschritt und Abbruch.
         let (send, rows) = tokio::sync::oneshot::channel();
@@ -303,13 +307,27 @@ fn links_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
         let settings = settings_for(app, &ctx.window, &s).await?;
         let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
         let retry = args.run.selection == Some(AiRunSelection::Refusals);
+        let app2 = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, progress| {
             Box::pin(async move {
                 let abort_path = s.path.clone();
                 let cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
                 let search = hooks(token.clone(), progress);
+                // Ohne Seitenvektoren gibt es keine Paare und nichts zu senden (AI-090).
+                let probe = job(&s, LinkSettings::default(), false, false);
+                let (env, ready) = blocking(move || {
+                    let ready = has_vectors(&env, &probe).map_err(|e| store_error(&e))?;
+                    Ok((env, ready))
+                })
+                .await?;
+                let needs: Vec<_> = ready
+                    .then(|| task_need(&env, TaskType::LinkAnchor))
+                    .into_iter()
+                    .collect();
+                let prepared = super::ai_models::prepare(&app2, env, &needs, &s.path).await?;
+                let (env, confirmed) = (prepared.env, args.confirmed && !prepared.new_prices);
                 let outcome = blocking(move || {
-                    let mut job = job(&s, settings, args.confirmed, retry);
+                    let mut job = job(&s, settings, confirmed, retry);
                     job.search = search;
                     run_blocking(env, job).map_err(links_error)
                 })
