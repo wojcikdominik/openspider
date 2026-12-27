@@ -675,8 +675,10 @@ async fn wrong_parameters_are_errors_and_send_nothing() {
 // spec: AGENT-030 [M4]
 // spec: AI-071 [M4]
 // spec: AI-076 [M4]
+// spec: AI-015 [M4]
 // acceptance: independent
-// `/a/` übernommen, `/b/` bearbeitet, `/c/` abgelehnt, `/d/` offen: Der zweite Lauf erneuert nur `/c/` und `/d/`.
+// `/a/` übernommen, `/b/` bearbeitet, `/c/` abgelehnt, `/d/` offen: Weitere Läufe betreffen nur `/c/` und `/d/`. `/c/` wird
+// erst mit neuen Kandidaten des Anbieters wieder `Open`, nicht mit denselben aus dem Cache (AI-076, 28.12.2026; AI-015).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn accepted_and_edited_suggestions_stay_untouched() {
     let b = Bench::new().await;
@@ -721,24 +723,40 @@ async fn accepted_and_edited_suggestions_stay_untouched() {
     drop(f);
     let decided = c.records("title");
     assert_eq!(decided[&addr("/c/")].review, ReviewStatus::Rejected);
-    let before = b.mock.posts().len();
 
-    let a = s.suggest(&c, "title", args(false));
-    assert_eq!(a.estimate()["tasks"][0]["items"], 2, "{}", a.estimate());
-    s.suggest(&c, "title", args(true)).done();
-    let after = c.records("title");
-    for path in ["/a/", "/b/"] {
-        assert_eq!(after[&addr(path)], decided[&addr(path)], "{path}");
+    // Erst unveränderte Eingabe (Antworten aus dem Cache), dann eine andere Tonalität im Profil (Teil der Anweisung).
+    for (changed, review) in [(false, ReviewStatus::Rejected), (true, ReviewStatus::Open)] {
+        if changed {
+            let f = c.open(OpenMode::ReadWrite);
+            let mut cfg = f.config().unwrap();
+            cfg.ai.suggestions.style.tone = "sachlich, Sie-Form".into();
+            f.set_config(&cfg).unwrap();
+            f.checkpoint_and_truncate().unwrap();
+        }
+        let before = b.mock.posts().len();
+        let a = s.suggest(&c, "title", args(false));
+        assert_eq!(a.estimate()["tasks"][0]["items"], 2, "{}", a.estimate());
+        s.suggest(&c, "title", args(true)).done();
+        let sent = b.mock.posts().split_off(before);
+        if changed {
+            assert_eq!(sent.len(), 2, "je Eintrag ein Request");
+            assert_eq!(asked(&sent), addrs(&["/c/", "/d/"]));
+        } else {
+            assert!(sent.is_empty(), "unveränderte Eingabe: {}", sent.len());
+        }
+
+        let after = c.records("title");
+        for path in ["/a/", "/b/"] {
+            let (old, new) = (&decided[&addr(path)], &after[&addr(path)]);
+            assert_eq!(new, old, "{path}, geändert: {changed}");
+        }
+        for (path, review) in [("/c/", review), ("/d/", ReviewStatus::Open)] {
+            let new = &after[&addr(path)];
+            assert_eq!(new.review, review, "{path}, geändert: {changed}");
+            assert_eq!(new.status, "Valid", "{path}, geändert: {changed}");
+            assert!(new.accepted.is_none(), "{path}, geändert: {changed}");
+        }
     }
-    for path in ["/c/", "/d/"] {
-        let (old, new) = (&decided[&addr(path)], &after[&addr(path)]);
-        assert_ne!(new.run_id, old.run_id, "{path}: neu erzeugt");
-        assert_eq!(new.review, ReviewStatus::Open, "{path}");
-        assert_eq!(new.status, "Valid", "{path}");
-        assert!(new.accepted.is_none(), "{path}");
-    }
-    let again = asked(&b.mock.posts()[before..]);
-    assert!(again.is_subset(&addrs(&["/c/", "/d/"])), "{again:?}");
 }
 
 // spec: AGENT-030 [M4]
