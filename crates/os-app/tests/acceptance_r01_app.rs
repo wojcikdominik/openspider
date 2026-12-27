@@ -29,8 +29,8 @@ use serde_json::{json, Value};
 
 const OLD: &str = "http://www.alt.example";
 const NEW: &str = "http://www.neu.example";
-/// Dimensionen von `text-embedding-3-small`.
-const DIMS: usize = 1536;
+/// Dimensionen des ai-mock ohne Angabe in der Anfrage.
+const DIMS: usize = 768;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Websites
@@ -790,9 +790,11 @@ async fn estimate_counts_the_unclear_pages_and_confirmation_is_required() {
         .find(|r| r["task"] == "redirect-confirm")
         .unwrap_or_else(|| panic!("{e}"));
     assert_eq!(row["items"], 3, "{e}");
-    let out = outcome(&b.app, "ai.redirectsRun", json!({ "confirmed": false })).await;
-    assert_eq!(b.sent(), 0, "{out:?}");
-    assert_waiting(&b, "Pending (confirmation)").await;
+    // Der Kostenvoranschlag ist offen: kein Request und keine Zuordnung, bis der Nutzer bestätigt.
+    let out = outcome(&b.app, "ai.redirectsRun", json!({ "confirmed": false }))
+        .await
+        .unwrap();
+    assert_eq!((b.sent(), &out["end"]), (0, &json!("NeedsConfirmation")));
     b.run().await;
     assert_eq!(b.sent(), 3);
 }
