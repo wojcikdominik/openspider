@@ -32,7 +32,11 @@ fn ai(path: &Path, sql: &str) -> Result<AiQueryResult, AiQueryError> {
     )
 }
 
-fn no_issues(_: &crate::CrawlFile, _: bool) -> Result<Vec<IssueHits>, String> {
+fn no_issues(
+    _: &crate::CrawlFile,
+    _: bool,
+    _: &os_model::CancelToken,
+) -> Result<Vec<IssueHits>, String> {
     Ok(Vec::new())
 }
 

@@ -193,37 +193,42 @@ fn priority_order(p: IssuePriority) -> u8 {
     }
 }
 
-/// Alle Befunde mit den betroffenen URLs, aus denselben Filtern wie [`issues_from_counts`]: Quelle der Sicht `q_issues`
-/// (08 AI-100, [`os_store::readonly_sql::IssueSource`]). `ai_on` = Schalter „KI (Vorschau)“.
+/// Alle Befunde mit den betroffenen URLs, aus denselben Filtern wie [`Issues::from_counts`]: Quelle der Sicht `q_issues`
+/// (08 AI-100, [`os_store::readonly_sql::IssueSource`]). `ai_on` = Schalter „KI (Vorschau)“. Ausgewertet werden nur
+/// Filter mit Eintrag im Katalog, und davon nicht die, deren gespeicherter Zähler für genau diesen Datenstand 0 ist.
 pub fn hits(
     file: &os_store::CrawlFile,
     ai_on: bool,
+    cancel: &os_model::CancelToken,
 ) -> Result<Vec<os_store::read_api::IssueHits>, String> {
     let text = |e: &dyn std::fmt::Display| e.to_string();
+    // Zähler und Auswertung sehen denselben Stand.
+    let _snapshot = file.conn().unchecked_transaction().map_err(|e| text(&e))?;
     let cfg = file.config().map_err(|e| text(&e))?;
     let mut tabs = crate::tabs::configured_for_switch(&cfg, Some(file), ai_on);
+    let issues = Issues::new(&cfg);
     let entry = |tab: &str, filter: &str, label: &str| {
-        entry_for(tab, filter)
-            .or_else(|| entry_for(tab, label))
+        issues
+            .entry_for(tab, filter)
+            .or_else(|| issues.entry_for(tab, label))
             .filter(|e| e.default_enabled)
     };
     let cfg_json = serde_json::to_value(&cfg).map_err(|e| text(&e))?;
-    // Tabs ohne Befund kosten nur Zeit.
-    tabs.retain(|t| {
-        t.filters.iter().any(|f| {
+    for tab in &mut tabs {
+        let counts = crate::views::stored_counts(file, &cfg, tab).map_err(|e| text(&e))?;
+        let empty = |filter: &str| {
+            let mut counts = counts.iter().flatten();
+            counts.any(|c| c.filter == filter && c.count == Some(0))
+        };
+        let id = tab.id;
+        tab.filters.retain(|f| {
             let label = crate::names::label_with(f.id, &cfg_json);
-            entry(t.id, f.id, &label).is_some()
-        })
-    });
-    let ids = file
-        .conn()
-        .prepare("SELECT id FROM urls WHERE in_tables = 1")
-        .and_then(|mut s| {
-            s.query_map([], |r| r.get(0))?
-                .collect::<Result<Vec<i64>, _>>()
-        })
-        .map_err(|e| text(&e))?;
-    let members = crate::views::filter_members_in(&tabs, file, &cfg, &ids).map_err(|e| text(&e))?;
+            entry(id, f.id, &label).is_some() && !empty(f.id)
+        });
+    }
+    tabs.retain(|t| !t.filters.is_empty());
+    let members =
+        crate::views::filter_members_all(&tabs, file, &cfg, cancel).map_err(|e| text(&e))?;
     Ok(members
         .into_iter()
         .filter(|m| !m.ids.is_empty())
