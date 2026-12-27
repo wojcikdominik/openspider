@@ -5,8 +5,9 @@
 //!   Inlink-Zähler anderer URLs; neue Outlinks im Bereich werden in die Warteschlange der Datei eingereiht
 //!   (sie werden beim Fortsetzen abgerufen), entfallene verschwinden. Der Lauf geht über denselben Writer wie
 //!   ein Crawl und stempelt `change_seq` im Änderungsfeed. Mehrere URLs laufen gebündelt mit den
-//!   `speed.threads` der Konfiguration. Die gespeicherten KI-Eingaben der URL (08 AI-032) werden mitersetzt: in derselben
-//!   Transaktion gelöscht und – mit KI-Warteschlange in den `EngineDeps` (Schalter an) und Option „KI-Eingaben speichern“ –
+//!   `speed.threads` der Konfiguration. Wiederholungen nach `http.retries_*` laufen mit; gespeichert wird das letzte
+//!   Ergebnis, auch wenn die Seite nicht mehr antwortet. Die gespeicherten KI-Eingaben der URL (08 AI-032) werden
+//!   mitersetzt: in derselben Transaktion gelöscht und – mit KI-Warteschlange in den `EngineDeps` (Schalter an) und Option „KI-Eingaben speichern“ –
 //!   neu geschrieben. Das Neu-Crawlen beginnt keine Sitzung der KI-Warteschlange und sendet keinen KI-Request.
 //! * **Entfernen** ([`remove_urls`]): Die URL und ihre ausgehenden Links verschwinden; Links anderer Seiten
 //!   auf sie bleiben als Links ohne Ziel (und damit ohne Statuscode) stehen, Zähler der betroffenen URLs werden
@@ -227,8 +228,7 @@ pub async fn recrawl_urls<F: Fetch>(
 /// mehr; laufende enden und werden gespeichert. Liefert die URLs, deren Daten ersetzt sind, in der Reihenfolge der
 /// Kennungen; alle anderen behalten ihre alten Daten, weil erst das Schreiben der neuen Seite die alten ersetzt.
 ///
-/// Wiederholungen nach `http.retries_*` laufen hier mit. Wird abgebrochen, während eine URL auf ihre
-/// Wiederholung wartet, behält sie ihre alten Daten und fehlt im Ergebnis.
+/// Wird abgebrochen, während eine URL auf ihre Wiederholung wartet, behält sie ihre alten Daten und fehlt im Ergebnis.
 pub async fn recrawl_urls_until<F: Fetch>(
     fetcher: Arc<F>,
     file: &Path,
@@ -320,19 +320,19 @@ async fn recrawl<F: Fetch>(
     });
     let mut set: JoinSet<Option<UrlId>> = JoinSet::new();
     let mut pending = items.into_iter();
+    // Wiederholungen nach `http.retries_*` legt der Worker im Kern ab; ohne sie bliebe von einer Seite, die nicht mehr
+    // antwortet, das alte Ergebnis stehen.
     let mut retries: Vec<(Instant, QueueItem)> = Vec::new();
     let mut stored = Vec::new();
     loop {
         let stopped = sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE;
-        if cancel.is_some() {
-            let now = sh.clock_mono();
-            let deferred = std::mem::take(&mut sh.lock_core().deferred);
-            retries.extend(
-                deferred
-                    .into_iter()
-                    .map(|(due, item)| (Instant::now() + due.saturating_sub(now), item)),
-            );
-        }
+        let now = sh.clock_mono();
+        let deferred = std::mem::take(&mut sh.lock_core().deferred);
+        retries.extend(
+            deferred
+                .into_iter()
+                .map(|(due, item)| (Instant::now() + due.saturating_sub(now), item)),
+        );
         if stopped {
             pending = Vec::new().into_iter();
             retries.clear();
