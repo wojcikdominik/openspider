@@ -139,7 +139,6 @@ pub fn fields() -> FieldSet {
 
 /// Satz der Seitenvektoren, mit dem gerechnet wird; `None` ohne Embeddings oder nach einem Wechsel des Endpunkts.
 fn vector_source(
-    env: &RunEnv,
     adapters: &AdapterSet,
     conn: &Connection,
     job: &LinksJob,
@@ -168,7 +167,6 @@ struct Prepared {
 
 /// `None`, wenn `stopped` die Rechnung beendet hat.
 fn prepare(
-    env: &RunEnv,
     tools: &Tools,
     file: &CrawlFile,
     job: &LinksJob,
@@ -178,7 +176,7 @@ fn prepare(
         return Err(LinksError::Settings(field.into()));
     }
     let source =
-        vector_source(env, &tools.adapters, file.conn(), job)?.ok_or(LinksError::NoEmbeddings)?;
+        vector_source(&tools.adapters, file.conn(), job)?.ok_or(LinksError::NoEmbeddings)?;
     let vectors = Vectors::load(file, &source)?;
     if vectors.is_empty() {
         return Err(LinksError::NoEmbeddings);
@@ -325,7 +323,7 @@ struct Sent<'a> {
 
 struct Failure<'a> {
     status: AiStatus,
-    sent: Option<Sent<'a>>,
+    sent: Option<Box<Sent<'a>>>,
     /// Pause oder Stopp: Das Paar bleibt offen.
     interrupted: bool,
 }
@@ -564,9 +562,9 @@ impl<'a> Session<'a> {
         input: &Composed,
         instructions: String,
     ) -> Result<(RawAnswer, Sent<'l>), Failure<'l>> {
-        let fail = |status, sent| Failure {
+        let fail = |status, sent: Option<Sent<'l>>| Failure {
             status,
-            sent,
+            sent: sent.map(Box::new),
             interrupted: false,
         };
         if !self.may_send(run) {
@@ -783,7 +781,7 @@ impl<'a> Session<'a> {
             StructuredOutcome::Refusal => Round::Status(AiStatus::Refusal),
             StructuredOutcome::InvalidOutput { .. } => Round::Status(AiStatus::InvalidOutput),
             StructuredOutcome::Failed(f) => {
-                sent.extend(f.sent.map(|s| (s, f.status.clone(), None)));
+                sent.extend(f.sent.map(|s| (*s, f.status.clone(), None)));
                 if f.interrupted {
                     Round::Open
                 } else {
@@ -853,10 +851,8 @@ impl<'a> Session<'a> {
         };
         let plan = match (&self.plan, self.standing()) {
             (Ok(plan), None) => plan,
-            (_, Some(status)) | (Err(status), None) => {
-                let status = status.clone();
-                return only_status(&mut row, status);
-            }
+            (_, Some(status)) => return only_status(&mut row, status),
+            (Err(status), None) => return only_status(&mut row, status.clone()),
         };
         row.details.model = Some(plan.model.id.clone());
         let source = self.source(run.conn, row.source)?;
@@ -1132,7 +1128,7 @@ pub fn estimate(env: &RunEnv, job: &LinksJob) -> Result<Vec<RequestTaskEstimate>
         return Err(LinksError::Job(JobError::Interrupted));
     }
     let tools = Tools::new(env);
-    let Some(prepared) = prepare(env, &tools, &file, job, &|| false)? else {
+    let Some(prepared) = prepare(&tools, &file, job, &|| false)? else {
         return Ok(Vec::new());
     };
     let session = Session::new(env, &tools, job, &prepared);
@@ -1171,7 +1167,7 @@ async fn run_owned(env: &RunEnv, job: &LinksJob) -> Result<LinksOutcome, LinksEr
         notices: Vec::new(),
     };
     let stopped = || control.state() != ControlState::Running;
-    let Some(prepared) = prepare(env, &tools, &file, job, &stopped)? else {
+    let Some(prepared) = prepare(&tools, &file, job, &stopped)? else {
         outcome.end = end_of(control.state());
         return Ok(outcome);
     };
@@ -1272,7 +1268,7 @@ pub fn run_blocking(env: RunEnv, job: LinksJob) -> Result<LinksOutcome, LinksErr
 pub fn has_vectors(env: &RunEnv, job: &LinksJob) -> Result<bool, StoreError> {
     let file = CrawlFile::open(&job.crawl_path, OpenMode::ReadOnly)?;
     let adapters = env.providers.adapters();
-    Ok(vector_source(env, &adapters, file.conn(), job)?.is_some())
+    Ok(vector_source(&adapters, file.conn(), job)?.is_some())
 }
 
 /// Namen der Segmente der Datei, zur Auswahl der Ziele (AI-090) und der Segmentpaare (AI-093).

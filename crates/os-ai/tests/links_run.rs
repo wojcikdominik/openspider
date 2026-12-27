@@ -119,6 +119,9 @@ async fn bench(url: &str, threshold: MicroUsd) -> Bench {
     let mock = rs::Mock::start().await;
     let mut env = rs::env(&mock, &["openai"], threshold);
     env.providers.base_urls.insert("openai".into(), url.into());
+    for m in &mut env.provider_states.get_mut("openai").unwrap().models {
+        m.model.endpoint = "responses".into();
+    }
     Bench {
         _dir: dir,
         path,
@@ -180,8 +183,8 @@ async fn an_invalid_sentence_is_repaired_once_and_the_second_run_sends_nothing()
     let b = bench(&server.url, rs::NO_CONFIRMATION).await;
     let first = b.run().await;
     assert_eq!(
-        (first.end, first.requests, first.pairs),
-        (RunEnd::Completed, 2, 1),
+        (&first.end, first.requests, first.pairs),
+        (&RunEnd::Completed, 2, 1),
         "{first:?} {:?}",
         b.row()
     );
