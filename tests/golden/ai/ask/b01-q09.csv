@@ -1,0 +1,2 @@
+address,redirect_url,redirect_type
+https://shop.example/alt,https://shop.example/produkt/1,HTTP Redirect

@@ -126,6 +126,7 @@ Meilensteine (OS-Festlegung, einzige Quelle der Zuordnung): **M1** (headless, ST
   - [ ] Zeitlimit (Standard 10 s, Abbruch per Fortschritts-Handler) und Zeilenlimit (AGENT-005, max. 500 Zeilen je Seite); Antwortgröße max. 50.000 Zeichen (AGENT-005); Speicher begrenzt (Standard 256 MB): die Abfrage läuft in einem eigenen Hilfsprozess mit `sqlite3_hard_heap_limit64`, weil dieses Limit prozessweit gilt; `temp_store=MEMORY` und `cache_size` werden vor dem Setzen des Autorisierers festgelegt. Überschreitung → Fehler mit Hinweis auf das Limit, kein Absturz.
   - [ ] Schema-Ressource ist aus dem tatsächlichen Datenbankschema generiert (Test: jede Tabelle/Spalte dokumentiert).
   - [ ] [M4] Die Testfälle dieses Eintrags und die Angriffsliste `tests/fixtures/ai/ask/malicious.sql` aus AI-102 laufen gegen dieselbe Implementierung in `os-store`, je einmal mit der Konfiguration von AGENT-014 und von AI-102.
+- **Klarstellung 27.12.2026 (Festlegung des Orchestrators nach der Abnahme von M4-B01):** Rekursives `WITH` ist hier nicht erlaubt (`not authorized`), weil SQLite dafür eine eigene Aktion meldet, die nicht in der Liste oben steht; gewöhnliches `WITH` läuft. „Frag den Crawl“ (AI-102) erlaubt rekursives `WITH`. Ein `WITH` darf hier auch wie eine `q_`-Sicht heißen, weil diese Konfiguration ohnehin alle Tabellen lesen darf; „Frag den Crawl“ lehnt das ab, weil die Unterabfrage dort als freigegebene Sicht gälte. Für Zeit- und Speichergrenze genügt ein allgemeiner Hinweis auf das Limit ohne Zahl.
 
 ### AGENT-015 Crawls vergleichen
 - **Priorität:** P1

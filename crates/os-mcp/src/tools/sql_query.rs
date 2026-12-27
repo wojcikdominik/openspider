@@ -50,7 +50,7 @@ impl Tool for SqlQuery {
             &mut command,
             crawl.file.path(),
             sql,
-            &json!({"limit":page.limit,"offset":offset}),
+            &json!({"limit":page.limit,"offset":offset,"ai_views":(ctx.ai_preview)().is_on()}),
         )
         .map_err(ToolError::InvalidArguments)?;
         Ok(ToolOutput {

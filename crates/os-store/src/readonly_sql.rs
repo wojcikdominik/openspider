@@ -12,13 +12,47 @@ use std::time::{Duration, Instant};
 use rusqlite::{ffi, types::ValueRef, Connection, OpenFlags};
 use serde_json::{json, Value};
 
+use crate::read_api::{live, IssueHits};
+
 /// Default SQLite heap budget (256 MiB), applied only in the worker.
 pub const DEFAULT_HEAP_BYTES: i64 = 256 * 1024 * 1024;
 
+mod ai;
+mod tokens;
+pub use ai::{
+    check_ai_limits, query_ai, AiQueryError, AiQueryLimits, AiQueryResult, AI_FUNCTIONS,
+    AI_ROW_LIMIT, AI_TIMEOUT_SECS,
+};
+
 struct Policy {
     functions: HashSet<String>,
+    /// Lowercase names of the readable `q_` views; `None` = no allowlist (AGENT-014).
     views: Option<HashSet<String>>,
+    /// Names of the CTEs in the bodies of `views`, without those the statement defines itself: SQLite reports what such
+    /// a CTE reads with its name as `source` (`q_manifest`).
+    inner: HashSet<String>,
+    /// Functions the statement itself may call (AI-102); view bodies may use every builtin.
+    own_functions: Option<HashSet<String>>,
+    /// `SQLITE_RECURSIVE` (recursive CTE) is allowed; only with the AI-102 configuration.
+    recursive: bool,
+    /// Table-valued functions the statement may read from.
+    table_functions: HashSet<String>,
+    /// Tables whose zero-column read (`count(*)` through a view) is allowed, see [`tokens::Text::foreign_table`].
+    unnamed: HashSet<String>,
     deadline: Instant,
+}
+
+impl Policy {
+    fn is_view(&self, name: &str) -> bool {
+        self.views
+            .as_ref()
+            .is_some_and(|views| views.contains(&name.to_ascii_lowercase()))
+    }
+
+    /// Does the access come from the body of an allowed view?
+    fn is_view_source(&self, source: &str) -> bool {
+        self.is_view(source) || self.inner.contains(&source.to_ascii_lowercase())
+    }
 }
 
 unsafe fn ctext(p: *const c_char) -> String {
@@ -44,7 +78,10 @@ unsafe extern "C" fn authorize(
         ffi::SQLITE_SELECT => ffi::SQLITE_OK,
         ffi::SQLITE_FUNCTION => {
             let name = unsafe { ctext(b) }.to_ascii_lowercase();
-            if policy.functions.contains(&name) && name != "load_extension" {
+            let listed = policy.own_functions.as_ref().is_none_or(|own| {
+                own.contains(&name) || policy.is_view_source(&unsafe { ctext(source) })
+            });
+            if listed && policy.functions.contains(&name) && name != "load_extension" {
                 ffi::SQLITE_OK
             } else {
                 ffi::SQLITE_DENY
@@ -53,16 +90,19 @@ unsafe extern "C" fn authorize(
         ffi::SQLITE_READ => {
             let table = unsafe { ctext(a) };
             let source = unsafe { ctext(source) };
-            if policy
-                .views
-                .as_ref()
-                .is_none_or(|views| views.contains(&table) || views.contains(&source))
+            let column = unsafe { ctext(b) };
+            if policy.views.is_none()
+                || policy.is_view(&table)
+                || policy.table_functions.contains(&table.to_ascii_lowercase())
+                || policy.is_view_source(&source)
+                || (column.is_empty() && policy.unnamed.contains(&table.to_ascii_lowercase()))
             {
                 ffi::SQLITE_OK
             } else {
                 ffi::SQLITE_DENY
             }
         }
+        ffi::SQLITE_RECURSIVE if policy.recursive => ffi::SQLITE_OK,
         _ => ffi::SQLITE_DENY,
     }
 }
@@ -82,15 +122,23 @@ fn err(e: impl std::fmt::Display) -> String {
     format!("SQL sandbox: {short}; time, memory or result limit may have been exceeded. Use a smaller query.")
 }
 
-fn open(path: &Path) -> Result<Connection, String> {
+/// Opens the file for reading and adds the temporary views of the query layer (AI-100). `prepare` may fill temporary
+/// tables; afterwards the connection is read-only.
+fn open(
+    path: &Path,
+    ai_views: bool,
+    prepare: impl FnOnce(&Connection) -> Result<(), Failure>,
+) -> Result<Connection, Failure> {
     let conn = crate::open::open_sqlite(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(err)?;
-    crate::collation::ensure(&conn).map_err(err)?;
-    conn.execute_batch("PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4096;")
-        .map_err(err)?;
+    .map_err(|e| Failure::Other(e.to_string()))?;
+    crate::collation::ensure(&conn).map_err(|e| Failure::Other(e.to_string()))?;
+    conn.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4096;")?;
+    live::attach(&conn, ai_views)?;
+    prepare(&conn)?;
+    conn.execute_batch("PRAGMA query_only=ON;")?;
     // SAFETY: valid connection handle, documented db_config varargs: int input, int* output.
     let rc = unsafe {
         ffi::sqlite3_db_config(
@@ -101,83 +149,213 @@ fn open(path: &Path) -> Result<Connection, String> {
         )
     };
     if rc != ffi::SQLITE_OK {
-        return Err(err("cannot disable extension loading"));
+        return Err(Failure::Other("cannot disable extension loading".into()));
     }
     Ok(conn)
 }
 
-// CTE names can shadow schema views and are reported as the authorizer's `source`, too.
-// View-allowlist mode therefore rejects WITH clauses, including nested CTEs. Ignore quoted
-// strings/identifiers and comments so ordinary data such as 'with' remains queryable.
-fn contains_with(sql: &str) -> bool {
-    let b = sql.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i..].starts_with(b"--") {
-            while i < b.len() && b[i] != b'\n' {
-                i += 1;
-            }
-        } else if b[i..].starts_with(b"/*") {
-            i += 2;
-            while i < b.len() && !b[i..].starts_with(b"*/") {
-                i += 1;
-            }
-            i = (i + 2).min(b.len());
-        } else if matches!(b[i], b'\'' | b'"' | b'`' | b'[') {
-            let close = if b[i] == b'[' { b']' } else { b[i] };
-            i += 1;
-            while i < b.len() {
-                if b[i] == close {
-                    i += 1;
-                    if i < b.len() && b[i] == close {
-                        i += 1;
-                    } else {
-                        break;
-                    }
-                } else {
-                    i += 1;
-                }
-            }
-        } else if b[i].is_ascii_alphabetic() || b[i] == b'_' {
-            let start = i;
-            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
-                i += 1;
-            }
-            if b[start..i].eq_ignore_ascii_case(b"with") {
-                return true;
-            }
-        } else {
-            i += 1;
-        }
-    }
-    false
+/// Everything the two configurations (AGENT-014 and AI-102) set differently.
+struct Setup {
+    /// Readable views (allowlist); `None` = everything in the file.
+    views: Option<HashSet<String>>,
+    own_functions: Option<HashSet<String>>,
+    recursive: bool,
+    table_functions: &'static [&'static str],
+    /// The views of the AI answers exist (switch „KI (Vorschau)“, UI-004).
+    ai_views: bool,
+    issues: Option<IssueSource>,
+    timeout: Duration,
 }
 
-fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
+/// Evaluates the issues for `q_issues` (AI-100) on a read-only file; `true` = with those of the AI tabs. The rules live in
+/// `os-analyze`, which builds on this crate, so the program of the worker hands them in.
+pub type IssueSource = fn(&crate::CrawlFile, bool) -> Result<Vec<IssueHits>, String>;
+
+/// Fills `q_issues`. The evaluation stops at `deadline` like the query itself.
+fn load_issues(
+    path: &Path,
+    conn: &Connection,
+    setup: &Setup,
+    deadline: Instant,
+) -> Result<(), Failure> {
+    let Some(source) = setup.issues else {
+        return Err(Failure::Other("q_issues is not available here".into()));
+    };
+    let file = crate::CrawlFile::open(path, crate::OpenMode::ReadOnly)
+        .map_err(|e| Failure::Other(e.to_string()))?;
+    unsafe extern "C" fn stop(deadline: *mut c_void) -> c_int {
+        // SAFETY: `deadline` outlives `file`, see below.
+        c_int::from(Instant::now() >= unsafe { *deadline.cast::<Instant>() })
+    }
+    // SAFETY: `deadline` lives until the end of this function, the handler is removed before.
+    unsafe {
+        let data = std::ptr::from_ref(&deadline).cast_mut().cast();
+        ffi::sqlite3_progress_handler(file.conn().handle(), 1000, Some(stop), data);
+    }
+    let issues = source(&file, setup.ai_views);
+    // SAFETY: valid connection handle.
+    unsafe {
+        ffi::sqlite3_progress_handler(file.conn().handle(), 0, None, std::ptr::null_mut());
+    }
+    match issues {
+        _ if Instant::now() >= deadline => Err(Failure::Timeout),
+        Ok(issues) => Ok(live::fill_issues(conn, &issues)?),
+        Err(e) if e.contains("out of memory") => Err(Failure::Sqlite(
+            rusqlite::Error::SqliteFailure(ffi::Error::new(ffi::SQLITE_NOMEM), None),
+        )),
+        Err(e) => Err(Failure::Other(e)),
+    }
+}
+
+/// Failure inside the sandbox before it is worded for the caller.
+enum Failure {
+    /// Forbidden by the sandbox rules.
+    Denied(String),
+    Sqlite(rusqlite::Error),
+    Timeout,
+    Other(String),
+}
+
+impl From<rusqlite::Error> for Failure {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Sqlite(e)
+    }
+}
+
+impl Failure {
+    /// Wording of the MCP tool (AGENT-014).
+    fn agent_message(self) -> String {
+        match self {
+            Self::Denied(reason) => err(format!("not authorized: {reason}")),
+            Self::Sqlite(e) => err(e),
+            Self::Timeout => err("time limit exceeded"),
+            Self::Other(message) => err(message),
+        }
+    }
+}
+
+/// The only place where user SQL is prepared: read-only connection, authorizer, progress handler, one statement.
+/// `read` steps the statement; it gets the deadline to check between rows.
+fn sandboxed<T>(
+    path: &Path,
+    sql: &str,
+    setup: Setup,
+    read: impl FnOnce(&mut rusqlite::Statement<'_>, Instant) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    if sql.len() > 1_000_000 {
+        return Err(Failure::Other("SQL text limit".into()));
+    }
+    // SQLite would stop reading there and silently drop the rest.
+    if sql.contains('\0') {
+        return Err(Failure::Denied("invalid character".into()));
+    }
+    let deadline = Instant::now() + setup.timeout;
+    let conn = open(path, setup.ai_views, |conn| {
+        if sql.to_ascii_lowercase().contains(live::ISSUES) {
+            load_issues(path, conn, &setup, deadline)?;
+        }
+        Ok(())
+    })?;
+    let functions = conn
+        .prepare("SELECT lower(name) FROM pragma_function_list WHERE builtin=1")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<Result<HashSet<_>, _>>()?;
+    let (mut unnamed, mut inner) = (HashSet::new(), HashSet::new());
+    let mut table_functions: HashSet<String> = setup
+        .table_functions
+        .iter()
+        .map(|n| (*n).to_owned())
+        .collect();
+    if let Some(views) = &setup.views {
+        let tables = conn
+            .prepare(
+                "SELECT lower(name) FROM sqlite_schema WHERE type IN ('table','view') \
+                 UNION SELECT lower(name) FROM sqlite_temp_schema WHERE type IN ('table','view')",
+            )?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<HashSet<_>, _>>()?;
+        // A table of the file with such a name is an internal table.
+        table_functions.retain(|name| !tables.contains(name));
+        let modules = conn
+            .prepare("SELECT lower(name) FROM pragma_module_list")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<HashSet<_>, _>>()?;
+        let objects: HashSet<String> = tables
+            .into_iter()
+            .chain(modules)
+            .filter(|name| !table_functions.contains(name))
+            .collect();
+        let text = tokens::Text::new(sql);
+        if text.has_parameter() {
+            return Err(Failure::Denied("parameters are not supported".into()));
+        }
+        if let Some(name) = text.shadowed(views) {
+            return Err(Failure::Denied(format!(
+                "WITH must not define the name of the view {name}"
+            )));
+        }
+        if let Some(name) = text.foreign_table(views, &objects) {
+            return Err(Failure::Denied(format!("no access to the table {name}")));
+        }
+        // From here on only an allowed view can lead to a table outside the allowlist.
+        unnamed = objects.into_iter().chain(text.ctes()).collect();
+        let mut bodies =
+            conn.prepare("SELECT lower(name), sql FROM sqlite_schema WHERE type = 'view' \
+                          UNION ALL SELECT lower(name), sql FROM sqlite_temp_schema WHERE type = 'view'")?;
+        let mut rows = bodies.query([])?;
+        while let Some(row) = rows.next()? {
+            if views.contains(&row.get::<_, String>(0)?) {
+                inner.extend(tokens::Text::new(&row.get::<_, String>(1)?).ctes());
+            }
+        }
+        for own in text.ctes() {
+            inner.remove(&own);
+        }
+    }
+    let policy = Box::new(Policy {
+        functions,
+        views: setup.views,
+        inner,
+        own_functions: setup.own_functions,
+        recursive: setup.recursive,
+        table_functions,
+        unnamed,
+        deadline,
+    });
+    // SAFETY: callbacks borrow a stable boxed policy; connection/statements are dropped before it.
+    unsafe {
+        let data = std::ptr::from_ref::<Policy>(&policy).cast_mut().cast();
+        ffi::sqlite3_set_authorizer(conn.handle(), Some(authorize), data);
+        ffi::sqlite3_progress_handler(conn.handle(), 1000, Some(progress), data);
+    }
+    // Keep connection destruction before policy destruction even on early errors.
+    let result = (|| {
+        let mut stmt = conn.prepare(sql)?;
+        if stmt.column_count() == 0 || !stmt.readonly() {
+            return Err(Failure::Denied("SELECT required".into()));
+        }
+        read(&mut stmt, deadline)
+    })();
+    drop(conn);
+    drop(policy);
+    result
+}
+
+fn evaluate(
+    path: &Path,
+    sql: &str,
+    options: &Value,
+    issues: Option<IssueSource>,
+) -> Result<Value, String> {
     let limit = options["limit"].as_u64().unwrap_or(50);
     if !(1..=500).contains(&limit) {
         return Err(err("limit must be 1..500"));
-    }
-    if sql.len() > 1_000_000 {
-        return Err(err("SQL text limit"));
     }
     let offset = options["offset"].as_u64().unwrap_or(0);
     let millis = options["timeout_ms"]
         .as_u64()
         .unwrap_or(10_000)
         .clamp(1, 10_000);
-    let conn = open(path)?;
-    let functions = {
-        let mut stmt = conn
-            .prepare("SELECT name FROM pragma_function_list WHERE builtin=1")
-            .map_err(err)?;
-        let names = stmt
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(err)?
-            .collect::<Result<HashSet<_>, _>>()
-            .map_err(err)?;
-        names
-    };
     let views = match options.get("allowed_views") {
         None | Some(Value::Null) => None,
         Some(Value::Array(names)) => Some(
@@ -186,48 +364,30 @@ fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
                 .map(|n| {
                     n.as_str()
                         .filter(|n| n.starts_with("q_"))
-                        .map(str::to_owned)
+                        .map(str::to_ascii_lowercase)
                         .ok_or_else(|| err("allowed_views must contain q_ names"))
                 })
                 .collect::<Result<HashSet<_>, _>>()?,
         ),
         _ => return Err(err("allowed_views must be an array")),
     };
-    if views.is_some() && contains_with(sql) {
-        return Err(err(
-            "not authorized: WITH is unavailable with a q_ view allowlist (CTE name shadowing)",
-        ));
-    }
-    let mut policy = Box::new(Policy {
-        functions,
+    let setup = Setup {
         views,
-        deadline: Instant::now() + Duration::from_millis(millis),
-    });
-    // SAFETY: callbacks borrow a stable boxed policy; connection/statements are dropped before it.
-    unsafe {
-        ffi::sqlite3_set_authorizer(
-            conn.handle(),
-            Some(authorize),
-            (&mut *policy as *mut Policy).cast(),
-        );
-        ffi::sqlite3_progress_handler(
-            conn.handle(),
-            1000,
-            Some(progress),
-            (&mut *policy as *mut Policy).cast(),
-        );
-    }
-    // Keep connection destruction before policy destruction even on early errors.
-    let result = (|| {
-        let mut stmt = conn.prepare(sql).map_err(err)?;
-        if stmt.column_count() == 0 || !stmt.readonly() {
-            return Err(err("not authorized: SELECT required"));
-        }
+        own_functions: None,
+        recursive: false,
+        table_functions: &[],
+        // Without a word of the caller as little as possible.
+        ai_views: options["ai_views"].as_bool().unwrap_or(false),
+        issues,
+        timeout: Duration::from_millis(millis),
+    };
+    sandboxed(path, sql, setup, |stmt, deadline| {
+        let limit_error = |message: &str| Failure::Other(message.to_owned());
         let columns = stmt
             .column_names()
             .map(|s| s.to_string())
             .collect::<Vec<_>>();
-        let mut rows = stmt.query([]).map_err(err)?;
+        let mut rows = stmt.query([])?;
         let mut total = 0u64;
         let mut output = Vec::new();
         let escaped_len = |v: &Value| {
@@ -239,34 +399,34 @@ fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
         };
         let mut chars = escaped_len(&json!(columns));
         if chars > 10_000 {
-            return Err(err("column names exceed the result limit"));
+            return Err(limit_error("column names exceed the result limit"));
         }
         let mut more = false;
-        while let Some(row) = rows.next().map_err(err)? {
+        while let Some(row) = rows.next()? {
             if total >= offset && output.len() < limit as usize && !more {
                 let mut cells = Vec::with_capacity(columns.len());
                 let mut row_chars = 0usize;
                 for i in 0..columns.len() {
-                    let cell = match row.get_ref(i).map_err(err)? {
+                    let cell = match row.get_ref(i)? {
                         ValueRef::Null => Value::Null,
                         ValueRef::Integer(n) => json!(n),
                         ValueRef::Real(n) => json!(n),
                         ValueRef::Text(s) => {
                             if s.len() > 160_000 {
-                                return Err(err("cell exceeds the result limit"));
+                                return Err(limit_error("cell exceeds the result limit"));
                             }
                             json!(String::from_utf8_lossy(s))
                         }
                         ValueRef::Blob(b) => {
                             if b.len() > 20_000 {
-                                return Err(err("blob exceeds the result limit"));
+                                return Err(limit_error("blob exceeds the result limit"));
                             }
                             json!({"hex": hex::encode(b)})
                         }
                     };
                     row_chars += escaped_len(&cell);
                     if row_chars > 40_000 {
-                        return Err(err(
+                        return Err(limit_error(
                             "row exceeds the result limit; select fewer columns or substr()",
                         ));
                     }
@@ -276,7 +436,7 @@ fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
                 let len = escaped_len(&cellrow);
                 if chars + len > 40_000 {
                     if output.is_empty() {
-                        return Err(err("row exceeds 40,000 character result limit; select fewer columns or substr()"));
+                        return Err(limit_error("row exceeds 40,000 character result limit; select fewer columns or substr()"));
                     }
                     more = true;
                 } else {
@@ -285,26 +445,26 @@ fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
                 }
             }
             total += 1;
-            if Instant::now() >= policy.deadline {
-                return Err(err("time limit exceeded"));
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout);
             }
         }
         let next = offset.saturating_add(output.len() as u64);
         Ok(
             json!({"columns":columns,"rows":output,"total":total,"next_offset":(next < total).then_some(next)}),
         )
-    })();
-    drop(conn);
-    drop(policy);
-    result
+    })
+    .map_err(Failure::agent_message)
 }
 
-/// Generate a schema description from every actual table/view and column, without executing user SQL.
-pub fn schema(path: &Path) -> Result<Value, String> {
-    let conn = open(path)?;
+/// Generate a schema description from every actual table/view and column, without executing user SQL. It includes the
+/// temporary views of the query layer (AI-100), those of the AI answers only with `ai_views`.
+pub fn schema(path: &Path, ai_views: bool) -> Result<Value, String> {
+    let conn = open(path, ai_views, |_| Ok(())).map_err(Failure::agent_message)?;
     let mut stmt = conn
         .prepare(
-            "SELECT name, type FROM sqlite_schema WHERE type IN ('table','view') ORDER BY name",
+            "SELECT name, type FROM sqlite_schema WHERE type IN ('table','view') \
+             UNION SELECT name, type FROM sqlite_temp_schema WHERE type = 'view' ORDER BY name",
         )
         .map_err(err)?;
     let descriptions = crate::read_api::columns(&conn)
@@ -337,7 +497,7 @@ pub fn schema(path: &Path) -> Result<Value, String> {
 
 /// Names of everything in `sqlite_master` that [`schema`] does not describe (indexes and triggers).
 pub fn index_names(path: &Path) -> Result<Vec<String>, String> {
-    let conn = open(path)?;
+    let conn = open(path, false, |_| Ok(())).map_err(Failure::agent_message)?;
     let mut stmt = conn
         .prepare("SELECT name FROM sqlite_schema WHERE type NOT IN ('table','view') ORDER BY name")
         .map_err(err)?;
@@ -350,63 +510,32 @@ pub fn index_names(path: &Path) -> Result<Vec<String>, String> {
 }
 
 /// Run the sandbox in a separate executable. Options: limit (1..500), offset, timeout_ms (<=10s),
-/// heap_bytes (<=256MiB), and optional allowed_views (q_ allowlist for AI-102; WITH clauses
-/// are rejected in that mode to prevent CTE names from shadowing the allowed schema views).
+/// heap_bytes (<=256MiB), ai_views (the views of the AI answers exist), and optional allowed_views (q_ allowlist). The AI-102 configuration has its own entry,
+/// [`query_ai`], over the same worker and the same sandbox.
 pub fn query_isolated(
     command: &mut Command,
     path: &Path,
     sql: &str,
     options: &Value,
 ) -> Result<Value, String> {
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(err)?;
+    let timeout = Duration::from_millis(
+        options["timeout_ms"]
+            .as_u64()
+            .unwrap_or(10_000)
+            .clamp(1, 10_000),
+    );
     let request = json!({"path":path,"sql":sql,"options":options});
-    if let Err(e) = child
-        .stdin
-        .take()
-        .ok_or_else(|| err("worker stdin"))?
-        .write_all(request.to_string().as_bytes())
-    {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(err(e));
-    }
-    let stdout = child.stdout.take().ok_or_else(|| err("worker stdout"))?;
-    let reader = std::thread::spawn(move || {
-        let mut body = Vec::new();
-        stdout.take(1_000_000).read_to_end(&mut body).map(|_| body)
-    });
-    let deadline = Instant::now()
-        + Duration::from_millis(
-            options["timeout_ms"]
-                .as_u64()
-                .unwrap_or(10_000)
-                .clamp(1, 10_000),
-        )
-        + Duration::from_secs(2);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
-            other => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break Err(err(format!("worker time limit or failure: {other:?}")));
-            }
-        }
-    };
-    let body = reader
-        .join()
-        .map_err(|_| err("worker reader"))?
-        .map_err(err)?;
-    if !status?.success() {
-        return Err(err("worker failed (memory limit)"));
-    }
-    let response: Value = serde_json::from_slice(&body).map_err(err)?;
+    let response = run_worker(
+        command,
+        &request,
+        timeout + Duration::from_secs(2),
+        1_000_000,
+    )
+    .map_err(|e| match e {
+        WorkerFailure::Timeout => err("worker time limit"),
+        WorkerFailure::Crashed => err("worker failed (memory limit)"),
+        WorkerFailure::Io(message) => err(message),
+    })?;
     if let Some(message) = response["error"].as_str() {
         Err(message.to_owned())
     } else {
@@ -414,8 +543,93 @@ pub fn query_isolated(
     }
 }
 
+/// How long the start of the worker process may take.
+const START_LIMIT: Duration = Duration::from_secs(60);
+
+enum WorkerFailure {
+    Timeout,
+    Crashed,
+    Io(String),
+}
+
+/// Starts the worker, hands over `request` and reads at most `max_bytes` of answer. The worker stops itself at its time
+/// limit; `kill_after` it is killed, counted from the moment it reports that it runs: The first start of a program can take
+/// seconds (virus scan, signature check) and is not time of the query. A worker that does not start within
+/// [`START_LIMIT`] is given up.
+fn run_worker(
+    command: &mut Command,
+    request: &Value,
+    kill_after: Duration,
+    max_bytes: u64,
+) -> Result<Value, WorkerFailure> {
+    let io = |e: std::io::Error| WorkerFailure::Io(e.to_string());
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(io)?;
+    let pipes = (child.stdin.take(), child.stdout.take());
+    let (Some(mut stdin), Some(stdout)) = pipes else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(WorkerFailure::Io("worker pipes".into()));
+    };
+    if let Err(e) = stdin.write_all(request.to_string().as_bytes()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(io(e));
+    }
+    drop(stdin);
+    let (ready, started) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut stdout = stdout.take(max_bytes);
+        let mut body = vec![0];
+        // The blank that `worker_main` writes first; JSON ignores it.
+        let first = stdout.read_exact(&mut body);
+        let _ = ready.send(());
+        match first {
+            Ok(()) => stdout.read_to_end(&mut body).map(|_| body),
+            // Ended without a word: the exit status tells.
+            Err(_) => Ok(Vec::new()),
+        }
+    });
+    let runs = started.recv_timeout(START_LIMIT).is_ok();
+    let deadline = Instant::now() + if runs { kill_after } else { Duration::ZERO };
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            other => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(match other {
+                    Err(e) => io(e),
+                    Ok(_) if !runs => WorkerFailure::Io("the worker did not start".into()),
+                    Ok(_) => WorkerFailure::Timeout,
+                });
+            }
+        }
+    };
+    let body = reader
+        .join()
+        .map_err(|_| WorkerFailure::Io("worker reader".into()))?
+        .map_err(io)?;
+    if !status?.success() {
+        return Err(WorkerFailure::Crashed);
+    }
+    serde_json::from_slice(&body).map_err(|e| WorkerFailure::Io(e.to_string()))
+}
+
 /// Entry point for the disposable SQL worker; never call this in the application/server process.
-pub fn worker_main() -> Result<(), String> {
+/// `issues` evaluates `q_issues`; without it a query on that view fails.
+pub fn worker_main(issues: Option<IssueSource>) -> Result<(), String> {
+    // Tells the caller that the process runs; its time limit starts now.
+    let mut stdout = std::io::stdout();
+    stdout
+        .write_all(b" ")
+        .and_then(|()| stdout.flush())
+        .map_err(err)?;
     let mut body = Vec::new();
     std::io::stdin()
         .take(2_000_000)
@@ -435,20 +649,29 @@ pub fn worker_main() -> Result<(), String> {
         unsafe {
             ffi::sqlite3_hard_heap_limit64(heap);
         }
-        evaluate(Path::new(path), sql, &request["options"])
+        if let Some(limits) = request.get("ai") {
+            return Ok(ai::worker(Path::new(path), sql, limits, heap, issues));
+        }
+        evaluate(Path::new(path), sql, &request["options"], issues)
+            .map(|result| json!({"result":result}))
     })();
     let response = match response {
-        Ok(result) => json!({"result":result}),
+        Ok(response) => response,
         Err(error) => json!({"error":error}),
     };
-    std::io::stdout()
+    stdout
         .write_all(response.to_string().as_bytes())
         .map_err(err)
 }
 
 #[cfg(test)]
+mod ai_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
+    fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
+        super::evaluate(path, sql, options, None)
+    }
     fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("fixture.ospider");

@@ -173,7 +173,7 @@ struct RunArgs {
 }
 
 /// Schreibende KI-Aktion auf der Datei des Fensters: Schalter an, nicht unterbrochen, nicht fremd geführt, kein eigener Crawl.
-async fn writable_session(app: &App, ctx: &CallCtx) -> Result<SessionInfo, CmdError> {
+pub(super) async fn writable_session(app: &App, ctx: &CallCtx) -> Result<SessionInfo, CmdError> {
     preview_required(app)?;
     super::ai_run::ensure_registered(app);
     let s = session(app, ctx)?;

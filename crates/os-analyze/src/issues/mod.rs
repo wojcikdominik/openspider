@@ -169,6 +169,56 @@ fn priority_order(p: IssuePriority) -> u8 {
     }
 }
 
+/// Alle Befunde mit den betroffenen URLs, aus denselben Filtern wie [`issues_from_counts`]: Quelle der Sicht `q_issues`
+/// (08 AI-100, [`os_store::readonly_sql::IssueSource`]). `ai_on` = Schalter „KI (Vorschau)“.
+pub fn hits(
+    file: &os_store::CrawlFile,
+    ai_on: bool,
+) -> Result<Vec<os_store::read_api::IssueHits>, String> {
+    let text = |e: &dyn std::fmt::Display| e.to_string();
+    let cfg = file.config().map_err(|e| text(&e))?;
+    let mut tabs = crate::tabs::configured_for_switch(&cfg, Some(file), ai_on);
+    let entry = |tab: &str, filter: &str, label: &str| {
+        entry_for(tab, filter)
+            .or_else(|| entry_for(tab, label))
+            .filter(|e| e.default_enabled)
+    };
+    let cfg_json = serde_json::to_value(&cfg).map_err(|e| text(&e))?;
+    // Tabs ohne Befund kosten nur Zeit.
+    tabs.retain(|t| {
+        t.filters.iter().any(|f| {
+            let label = crate::names::label_with(f.id, &cfg_json);
+            entry(t.id, f.id, &label).is_some()
+        })
+    });
+    let ids = file
+        .conn()
+        .prepare("SELECT id FROM urls WHERE in_tables = 1")
+        .and_then(|mut s| {
+            s.query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<i64>, _>>()
+        })
+        .map_err(|e| text(&e))?;
+    let members = crate::views::filter_members_in(&tabs, file, &cfg, &ids).map_err(|e| text(&e))?;
+    Ok(members
+        .into_iter()
+        .filter(|m| !m.ids.is_empty())
+        .filter_map(|m| {
+            let label = crate::names::label_with(&m.filter, &cfg_json);
+            let entry = entry(&m.tab, &m.filter, &label)?;
+            Some(os_store::read_api::IssueHits {
+                issue_id: entry.id.clone(),
+                issue_name: format!("{}: {label}", m.tab),
+                tab: m.tab,
+                filter: label,
+                issue_type: entry.issue_type.to_string(),
+                issue_priority: entry.priority.to_string(),
+                url_ids: m.ids,
+            })
+        })
+        .collect())
+}
+
 /// Issue-Zeilen aus den Filterzählern (nur Zähler > 0 im Zustand „bereit“), sortiert nach Typ
 /// (Issue → Warning → Opportunity), Priorität (High → Medium → Low), `count` absteigend, Name (UI-062).
 pub fn issues_from_counts(counts: &[FilterCount]) -> Vec<IssueRow> {
