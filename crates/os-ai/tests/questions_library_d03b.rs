@@ -10,7 +10,7 @@ use os_ai::decisions::exec::{RunControl, RunEnd, RunItem, RunOptions, Selection}
 use os_ai::decisions::format::{QuestionDef, QuestionType, ScopeDef, Subject};
 use os_ai::decisions::library::bundled;
 use os_ai::policy::InputField;
-use os_ai::run::items::{forget_superseded, mark_open};
+use os_ai::run::items::{forget_superseded, language_is_stored, mark_open};
 use os_ai::tasks::suggest::lang;
 use os_model::ai::hook::{InputSource, PageAiFields};
 use os_store::ai::answers::{self, AnswerRow};
@@ -549,7 +549,7 @@ fn a_run_forgets_the_entries_of_the_former_language() {
         let both = BTreeSet::from([before, now]);
         assert_eq!(codes().len(), both.len() + 1);
         assert_eq!(
-            forget_superseded(file.conn(), &questions, &pages, true).unwrap(),
+            forget_superseded(file.conn(), &questions, &pages).unwrap(),
             1
         );
         assert_eq!(codes(), [(1, now.to_string()), (2, "de".to_string())]);
@@ -585,7 +585,14 @@ fn a_run_forgets_the_entry_when_hreflang_is_gone_and_would_be_stored() {
         let dir = TempDir::new("d03b-hreflang-gone");
         let (file, _) = crawl_file(&dir.0, &[text_item(1, "a")]);
         mark_open(file.conn(), &questions, &[page(&["en"])]).unwrap();
-        forget_superseded(file.conn(), &questions, &[page(&[])], stored).unwrap();
+        let mut cfg = os_model::CrawlConfig::default();
+        cfg.spider.hreflang.store = stored;
+        let asked: Vec<_> = questions
+            .iter()
+            .filter(|q| language_is_stored(&q.def, &cfg))
+            .cloned()
+            .collect();
+        forget_superseded(file.conn(), &asked, &[page(&[])]).unwrap();
         mark_open(file.conn(), &questions, &[page(&[])]).unwrap();
         let count = |json: &str| -> i64 {
             file.conn()

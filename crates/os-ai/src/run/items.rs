@@ -275,35 +275,37 @@ pub fn mark_unavailable(
     Ok(rows.len())
 }
 
+fn reads_hreflang(question: &QuestionDef) -> bool {
+    question
+        .params
+        .iter()
+        .any(|p| InputField::from_id(&p.source) == Some(InputField::HreflangSelf))
+}
+
+/// Lässt sich nach dem Crawl feststellen, dass eine Seite die Sprache dieser Frage nicht mehr deklariert? Nicht bei
+/// hreflang-Fragen, wenn der Crawl hreflang-Angaben nicht speichert: Dann sagt ihr Fehlen nichts aus.
+pub fn language_is_stored(question: &QuestionDef, config: &CrawlConfig) -> bool {
+    config.spider.hreflang.store || !reads_hreflang(question)
+}
+
 /// Entfernt zu Beginn eines Laufs die Einträge zu einer früher deklarierten Sprache (08 AI-057, Nachtrag 27.12.2026): Es
 /// gilt nur die Antwort zur aktuellen. Spalten und Export prüfen das selbst; der Lauf räumt auf, damit alte offene Einträge
 /// nicht mitzählen und auch Seiten ohne gespeicherte KI-Eingaben (Sprache nur aus dem HTML ableitbar) stimmen. Vorlagen,
-/// die der Aufrufer füllt, bleiben unberührt. `hreflang_stored`: Speichert der Crawl hreflang-Angaben
-/// (`spider.hreflang.store`)? Rückgabe: Zahl der gelöschten Einträge.
+/// die der Aufrufer füllt, bleiben unberührt. Eine Seite ohne hreflang-Angabe hat keine mehr; speichert der Crawl sie nicht
+/// (`spider.hreflang.store`), gehört die Frage deshalb nicht in `questions` ([`language_is_stored`]). Rückgabe: Zahl der
+/// gelöschten Einträge.
 pub fn forget_superseded(
     conn: &Connection,
     questions: &[ActiveQuestion],
     pages: &[PageAiFields],
-    hreflang_stored: bool,
 ) -> Result<usize, StoreError> {
     let mut deleted = 0;
     for q in questions.iter().filter(|q| q.def.is_template()) {
-        // Die hreflang-Angaben stehen in der Crawl-Datei; fehlen sie, hat die Seite keine mehr. Nur ohne Speichern sagt ein
-        // fehlender Code nichts aus. `<html lang>` ist nur mit den KI-Eingaben der Seite bekannt.
-        let hreflang = q
-            .def
-            .params
-            .iter()
-            .any(|p| InputField::from_id(&p.source) == Some(InputField::HreflangSelf));
+        // `<html lang>` ist nur mit den KI-Eingaben der Seite bekannt, hreflang steht in der Crawl-Datei.
+        let hreflang = reads_hreflang(&q.def);
         let current: Vec<(i64, String)> = pages
             .iter()
-            .filter(|p| {
-                if hreflang {
-                    hreflang_stored || !p.hreflang_self.is_empty()
-                } else {
-                    p.has_page_inputs()
-                }
-            })
+            .filter(|p| hreflang || p.has_page_inputs())
             .filter_map(|p| Some((p.url_id, row_key(&q.def, p)?.0)))
             .collect();
         deleted += answers::delete_superseded(conn, &q.def.id, &current)?;
