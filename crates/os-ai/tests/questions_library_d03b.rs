@@ -10,7 +10,7 @@ use os_ai::decisions::exec::{RunControl, RunEnd, RunItem, RunOptions, Selection}
 use os_ai::decisions::format::{QuestionDef, QuestionType, ScopeDef, Subject};
 use os_ai::decisions::library::bundled;
 use os_ai::policy::InputField;
-use os_ai::run::items::{forget_superseded, mark_open};
+use os_ai::run::items::{forget_superseded, language_is_stored, mark_open};
 use os_ai::tasks::suggest::lang;
 use os_model::ai::hook::{InputSource, PageAiFields};
 use os_store::ai::answers::{self, AnswerRow};
@@ -564,4 +564,46 @@ fn a_run_forgets_the_entries_of_the_former_language() {
         )
         .unwrap();
     assert_eq!(ymyl, 2);
+}
+
+// spec: AI-057
+// Fällt die hreflang-Angabe beim Neu-Crawlen ganz weg, bleibt nur der Eintrag ohne Code. Speichert der Crawl hreflang nicht,
+// ist das Fehlen keine Aussage: Der vorhandene Eintrag bleibt.
+#[test]
+fn a_run_forgets_the_entry_when_hreflang_is_gone_and_would_be_stored() {
+    let questions = [active(lib(HREFLANG))];
+    let page = |codes: &[&str]| PageAiFields {
+        url_id: 1,
+        hreflang_self: codes.iter().map(|c| c.to_string()).collect(),
+        source: InputSource::Stored,
+        content_class: "html".into(),
+        status_code: Some(200),
+        indexable: true,
+        ..PageAiFields::default()
+    };
+    for (stored, want) in [(true, 0), (false, 1)] {
+        let dir = TempDir::new("d03b-hreflang-gone");
+        let (file, _) = crawl_file(&dir.0, &[text_item(1, "a")]);
+        mark_open(file.conn(), &questions, &[page(&["en"])]).unwrap();
+        let mut cfg = os_model::CrawlConfig::default();
+        cfg.spider.hreflang.store = stored;
+        let asked: Vec<_> = questions
+            .iter()
+            .filter(|q| language_is_stored(&q.def, &cfg))
+            .cloned()
+            .collect();
+        forget_superseded(file.conn(), &asked, &[page(&[])]).unwrap();
+        mark_open(file.conn(), &questions, &[page(&[])]).unwrap();
+        let count = |json: &str| -> i64 {
+            file.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM ai_answers WHERE params_json = ?1",
+                    [json],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(count("{}"), 1, "{stored}");
+        assert_eq!(count(r#"{"code":"en"}"#), want, "{stored}");
+    }
 }

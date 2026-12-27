@@ -14,9 +14,13 @@ use answers::{
     addresses, create, id, I_LANG, I_QUALITY, I_YMYL, LANG_HREFLANG, LANG_HTML, QUALITY, YMYL,
 };
 use os_analyze::issues::Issues;
+use os_analyze::segments;
 use os_analyze::views::{filter_counts, query_view, ColumnSelection, ViewQuery};
 use os_model::config::QuestionThresholds;
-use os_model::{CrawlConfig, Value};
+use os_model::{
+    CancelToken, CrawlConfig, SegmentCondition, SegmentConfig, SegmentGroup, SegmentOp, Value,
+};
+use os_store::ai::inputs::{self, StoredInputs};
 use os_store::CrawlFile;
 use serde_json::json;
 
@@ -68,7 +72,66 @@ impl File {
         File { f, _dir: dir }
     }
 
+    /// Speichert `<html lang>` der Seite (KI-Eingaben, AI-032).
+    fn html_lang(&self, path: &str, lang: Option<&str>) {
+        let inputs = StoredInputs {
+            page_text: Some("Text".into()),
+            html_lang: lang.map(str::to_string),
+            ..StoredInputs::default()
+        };
+        inputs::write(self.f.conn(), id(path), &inputs).unwrap();
+        self.changed();
+    }
+
+    /// Speichert die selbstreferenzierenden hreflang-Angaben der Seite (TECH-070), dazu eine auf eine andere Seite.
+    fn hreflang(&self, path: &str, codes: &[&str]) {
+        let conn = self.f.conn();
+        let row = |position: usize, code: &str, target: &str| {
+            conn.execute_batch(&format!(
+                "INSERT INTO hreflang (url_id, source, position, code_raw, code_norm, code_valid, href_raw, url, \
+                 target_id, in_head) VALUES ({}, 'html', {position}, '{code}', '{}', 1, '{a}', '{a}', {}, 1);",
+                id(path),
+                code.to_lowercase(),
+                id(target),
+                a = answers::address(target),
+            ))
+            .unwrap();
+        };
+        conn.execute_batch(&format!(
+            "DELETE FROM hreflang WHERE url_id = {};",
+            id(path)
+        ))
+        .unwrap();
+        row(0, "it", "/none");
+        for (i, code) in codes.iter().enumerate() {
+            row(i + 1, code, path);
+        }
+        self.changed();
+    }
+
+    fn changed(&self) {
+        self.f
+            .conn()
+            .execute_batch(
+                "UPDATE crawl_meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'change_seq';",
+            )
+            .unwrap();
+    }
+
+    /// Antwort zur deklarierten Sprache `de` (die Seite deklariert sie auch) bzw. ohne deklarierte Sprache.
     fn put(&self, path: &str, question: &str, version: &str, answer: A) {
+        let none = matches!(answer, S("Skipped (no declared language)"));
+        match question {
+            LANG_HTML => self.html_lang(path, (!none).then_some("de-AT")),
+            LANG_HREFLANG if none => self.hreflang(path, &[]),
+            LANG_HREFLANG => self.hreflang(path, &["x-default", "de-AT"]),
+            _ => {}
+        }
+        let code = (question.starts_with("language-") && !none).then_some("de");
+        self.put_code(path, question, version, answer, code);
+    }
+
+    fn put_code(&self, path: &str, question: &str, version: &str, answer: A, code: Option<&str>) {
         let mut def = library(question);
         def["version"] = json!(version);
         let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
@@ -94,12 +157,9 @@ impl File {
             ),
         };
         // Vorlagen (AI-057) tragen den eingesetzten Code (AI-030).
-        let params =
-            if question.starts_with("language-") && status != "Skipped (no declared language)" {
-                ("d03b-de", r#"{"code":"de"}"#)
-            } else {
-                ("", "{}")
-            };
+        let params = code.map_or((String::new(), "{}".to_string()), |c| {
+            (format!("d03b-{c}"), json!({ "code": c }).to_string())
+        });
         self.f
             .conn()
             .execute_batch(&format!(
@@ -357,4 +417,133 @@ fn nothing_of_a_deselected_question_is_left() {
     let mut off = config(&[]);
     off.ai.enabled = false;
     check(&off, &[], &[]);
+}
+
+/// Zahl der Seiten in `AI Language Matches …: False` und im Issue.
+#[track_caller]
+fn expect_mismatch(file: &File, cfg: &CrawlConfig, name: &str, paths: &[&str], why: &str) {
+    let filter = format!("{name}: False");
+    assert_eq!(file.rows(cfg, &filter), addresses(paths), "{why}: {filter}");
+    assert_eq!(file.rows(cfg, I_LANG), addresses(paths), "{why}: {I_LANG}");
+    let want = (!paths.is_empty()).then_some(paths.len() as u64);
+    assert_eq!(file.issue(cfg, I_LANG), want, "{why}: Issue");
+}
+
+/// Werte der Spalten einer Frage für eine Seite.
+fn cells(file: &File, cfg: &CrawlConfig, tab: &str, name: &str, path: &str) -> Vec<Value> {
+    let mut q = ViewQuery::new(tab, "All");
+    q.columns = ColumnSelection::Named(vec![
+        "Address".into(),
+        name.into(),
+        format!("{name} Probability"),
+        format!("{name} Source"),
+    ]);
+    q.limit = 500;
+    let page = query_view(&file.f, cfg, &q).unwrap();
+    let address = Value::Text(answers::address(path));
+    let row = page.rows.iter().find(|r| r[0] == address).unwrap();
+    row[1..].to_vec()
+}
+
+// spec: AI-057 [M4]
+// spec: AI-041 [M4]
+// spec: AI-036 [M4]
+// spec: AI-040 [M4]
+// acceptance: independent
+// Nachtrag 27.12.2026, „Sprachwechsel“: In Spalten, Filtern, Issues und Segmenten gilt nur die Antwort zur aktuell
+// deklarierten Sprache; ohne sie ist die Seite offen. Beide Richtungen, beide Fragen, regionale Schreibweisen.
+#[test]
+fn only_the_answer_to_the_current_language_counts() {
+    for (question, name) in [
+        (LANG_HTML, "AI Language Matches html lang"),
+        (LANG_HREFLANG, "AI Language Matches hreflang"),
+    ] {
+        let file = File::new();
+        let version = current(question);
+        let declare = |path: &str, code: Option<&str>| match question {
+            LANG_HTML => file.html_lang(path, code),
+            _ => file.hreflang(path, &code.into_iter().collect::<Vec<_>>()),
+        };
+        let mut cfg = config(&[question]);
+        cfg.segments.list = vec![SegmentConfig {
+            name: "Falsche Sprache".into(),
+            color: "#336699".into(),
+            groups: vec![SegmentGroup {
+                conditions: vec![SegmentCondition {
+                    field: name.into(),
+                    op: SegmentOp::Equals,
+                    value: "false".into(),
+                }],
+            }],
+        }];
+        let in_segment = || -> Vec<i64> {
+            let a = segments::preview(&file.f, &cfg, &CancelToken::new()).unwrap();
+            a.segments[0].iter().map(i64::from).collect()
+        };
+
+        // /c und /d haben Antworten zu beiden Sprachen, mit vertauschtem Ergebnis.
+        for (path, de, fr) in [("/c", 0.1, 0.9), ("/d", 0.9, 0.1)] {
+            file.put_code(path, question, &version, V(de), Some("de"));
+            file.put_code(path, question, &version, V(fr), Some("fr"));
+        }
+        for (code, paths) in [
+            ("de", ["/c"]),
+            ("fr-CA", ["/d"]),
+            ("DE-at", ["/c"]),
+            ("FR", ["/d"]),
+        ] {
+            declare("/c", Some(code));
+            declare("/d", Some(code));
+            expect_mismatch(&file, &cfg, name, &paths, code);
+            assert_eq!(in_segment(), [id(paths[0])], "{question} {code}: Segment");
+            assert_eq!(
+                file.rows(&cfg, &format!("{name}: True")).len(),
+                1,
+                "{question} {code}"
+            );
+        }
+        // Zur neuen Sprache gibt es keine Antwort, die Angabe ist ungültig oder fehlt: offen, keine alten Werte.
+        for code in [Some("es"), Some("de_DE"), Some("und"), None] {
+            declare("/c", code);
+            declare("/d", code);
+            let why = format!("{question} {code:?}");
+            expect_mismatch(&file, &cfg, name, &[], &why);
+            assert!(
+                file.rows(&cfg, &format!("{name}: True")).is_empty(),
+                "{why}"
+            );
+            assert!(in_segment().is_empty(), "{why}: Segment");
+            for tab in [TAB, "Internal"] {
+                for cell in cells(&file, &cfg, tab, name, "/c") {
+                    let empty = matches!(&cell, Value::Null)
+                        || matches!(&cell, Value::Text(t) if t.is_empty());
+                    assert!(empty, "{why} {tab}: {cell:?}");
+                }
+            }
+        }
+        // Offen heißt: Die Segmentregel steht für die Seiten noch aus (AI-040).
+        declare("/c", Some("es"));
+        let a = segments::preview(&file.f, &cfg, &CancelToken::new()).unwrap();
+        assert!(!a.pending.is_empty(), "{question}: ausstehend");
+    }
+}
+
+// spec: AI-057 [M4]
+// spec: AI-041 [M4]
+// acceptance: independent
+// „Ist die aktuelle Angabe nicht gespeichert (`<html lang>` ohne gespeicherte KI-Eingaben nach AI-032, hreflang bei
+// ausgeschaltetem Speichern), gilt die vorhandene Antwort“. Bei eingeschaltetem Speichern heißt keine Angabe: keine
+// Sprache deklariert.
+#[test]
+fn without_a_stored_declaration_the_existing_answer_counts() {
+    let file = File::new();
+    for q in [LANG_HTML, LANG_HREFLANG] {
+        file.put_code("/c", q, &current(q), V(0.1), Some("de"));
+    }
+    file.expect(&config(&[LANG_HTML]), I_LANG, &["/c"]);
+    let mut cfg = config(&[LANG_HREFLANG]);
+    assert!(cfg.spider.hreflang.store, "Standard an (TECH-070)");
+    file.expect(&cfg, I_LANG, &[]);
+    cfg.spider.hreflang.store = false;
+    file.expect(&cfg, I_LANG, &["/c"]);
 }

@@ -250,5 +250,11 @@
    "type": "predicate",
    "probability": 0.97
   }
+ },
+ "d03bt-copy": {
+  "language_matches_html_lang_custom": {
+   "type": "predicate",
+   "probability": 0.07
+  }
  }
 }

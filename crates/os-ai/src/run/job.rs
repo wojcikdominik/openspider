@@ -848,7 +848,12 @@ pub async fn run_decisions_with(
         };
         let confirmation = confirmation_for(conn, env, run_id, job.confirmation)?;
         let (segments, held, in_segments, _) = prepare_segments(&file, &job, &mut questions, true)?;
-        items::forget_superseded(conn, &questions, &job.pages)?;
+        let stored: Vec<ActiveQuestion> = questions
+            .iter()
+            .filter(|q| items::language_is_stored(&q.def, &job.config))
+            .cloned()
+            .collect();
+        items::forget_superseded(conn, &stored, &job.pages)?;
         let unavailable = items::mark_unavailable(conn, &questions, &job.pages)? + in_segments;
         Ok::<_, StoreError>((ledger, run_id, confirmation, unavailable, segments, held))
     }
