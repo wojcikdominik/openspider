@@ -79,6 +79,11 @@ impl Targets {
         &self.pages
     }
 
+    /// Alle Adressen, die mit 200 antworten, auch die außerhalb des Ziel-Filters.
+    pub fn live(&self) -> impl Iterator<Item = &str> {
+        self.live.iter().map(String::as_str)
+    }
+
     pub fn is_live(&self, key: &str) -> bool {
         self.live.contains(key)
     }

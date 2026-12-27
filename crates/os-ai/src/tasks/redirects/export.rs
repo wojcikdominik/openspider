@@ -1,11 +1,13 @@
 //! Prüfungen und Ausgabe der Weiterleitungen (AI-084).
 //!
-//! * `.htaccess`: `Redirect` vergleicht nur den Anfang des Pfads. Liegt eine bekannte Adresse unterhalb einer Quelle, wird die
-//!   Quelle deshalb als `RewriteRule` mit genauem Pfad ausgegeben, ebenso jede Quelle mit Query-String.
-//! * nginx: `location = …` je Pfad (Datei gehört in den `server`-Block), ab [`MAP_FROM`] Einträgen ein `map`-Block (gehört in
-//!   den `http`-Block; die eine Zeile für den `server`-Block steht als Kommentar dabei).
+//! * `.htaccess`: `Redirect` vergleicht nur den Anfang des Pfads und steht deshalb nur bei Dateien, unter denen keine bekannte
+//!   Adresse liegt. Verzeichnisse und Pfade ohne Dateiendung bekommen `RedirectMatch` mit genauem Pfad, Quellen mit
+//!   Query-String `RewriteRule`.
+//! * nginx: `location = …` je Pfad (Datei gehört in den `server`-Block), ab [`MAP_FROM`] Einträgen `map` (gehört in den
+//!   `http`-Block; die eine Zeile für den `server`-Block steht als Kommentar dabei). `map` vergleicht ohne Groß- und
+//!   Kleinschreibung; Adressen, die sich von einer bekannten nur darin unterscheiden, stehen dort als regulärer Ausdruck.
 //! * Alle Adressen gehen durch den URL-Parser; Zeilenumbrüche und andere Steuerzeichen können die Ausgabe nicht verlassen.
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use reqwest::Url;
@@ -250,7 +252,8 @@ pub struct Rendered {
     pub issues: Vec<Issue>,
 }
 
-/// Schreibt die geprüften Einträge. `known` sind weitere Adressen der neuen Website, die eine Regel nicht treffen darf.
+/// Schreibt die geprüften Einträge. `known` sind weitere Adressen (erreichbare Seiten der neuen Website, übrige alte Adressen),
+/// die eine Regel nicht treffen darf.
 pub fn render<'a>(
     entries: &'a [Entry],
     options: &ExportOptions,
@@ -264,17 +267,21 @@ pub fn render<'a>(
         };
     }
     let (rules, conflicts) = rules(entries, options.relative);
+    let known: Vec<Url> = known
+        .into_iter()
+        .chain(entries.iter().map(|e| &*e.target))
+        .filter_map(normalize::parse)
+        .collect();
+    let status = options.status_code;
     let text = match options.format {
-        ExportFormat::Nginx if rules.len() >= MAP_FROM => nginx_map(&rules, options.status_code),
-        ExportFormat::Nginx => nginx_locations(&rules, options.status_code),
+        ExportFormat::Nginx if rules.len() >= MAP_FROM => nginx_map(&rules, status, &known),
+        ExportFormat::Nginx => nginx_locations(&rules, status),
         _ => {
             let paths = known
-                .into_iter()
-                .chain(entries.iter().map(|e| &*e.target))
-                .filter_map(normalize::parse)
+                .iter()
                 .map(|u| normalize::percent_decode(u.path()))
                 .collect();
-            htaccess(&rules, options.status_code, paths)
+            htaccess(&rules, status, paths)
         }
     };
     Rendered {
@@ -321,13 +328,14 @@ fn regex_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
-            '"' | ' ' | '#' => {
+            // Der Rückstrich, weil Apache `\\` in Anführungszeichen schon beim Lesen der Datei verkürzt.
+            '"' | ' ' | '#' | '\\' => {
                 let _ = write!(out, "\\x{:02X}", c as u32);
             }
             c if c.is_ascii_control() => {
                 let _ = write!(out, "\\x{:02X}", c as u32);
             }
-            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' => {
+            '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' => {
                 out.push('\\');
                 out.push(c);
             }
@@ -350,21 +358,45 @@ fn covers_other(path: &str, paths: &BTreeSet<String>) -> bool {
         .any(|p| p != path)
 }
 
+/// Endet der Pfad auf einen Dateinamen mit Endung? Nur dann hat er üblicherweise keine Unterseiten.
+fn is_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or("");
+    name.rsplit_once('.').is_some_and(|(_, end)| {
+        (1..=5).contains(&end.len())
+            && end.chars().all(|c| c.is_ascii_alphanumeric())
+            && end.contains(|c: char| c.is_ascii_alphabetic())
+    })
+}
+
+/// Lässt `RedirectMatch` das Ziel unverändert? Apache kodiert dort den Teil vor dem Query-String neu (aus `%C3` würde `%25C3`)
+/// und ersetzt `$1`.
+fn fits_redirect_match(target: &str) -> bool {
+    let path = target.split('?').next().unwrap_or("");
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.+!*'(),:@&=/~".contains(c);
+    path.chars().all(plain) && !target.contains(['$', '\\', '#'])
+}
+
 fn htaccess(rules: &[Rule], status: u16, mut paths: BTreeSet<String>) -> String {
     paths.extend(rules.iter().map(|r| r.path.clone()));
-    let (exact, plain): (Vec<&Rule>, Vec<&Rule>) = rules.iter().partition(|r| {
-        r.query.is_some()
-            || r.path.contains(|c: char| c.is_control())
-            || covers_other(&r.path, &paths)
-    });
+    let (mut rewrite, mut exact, mut plain) = (Vec::new(), Vec::new(), Vec::new());
+    for r in rules {
+        if r.query.is_some() || r.path.contains(|c: char| c.is_control()) {
+            rewrite.push(r);
+        } else if is_file(&r.path) && !covers_other(&r.path, &paths) {
+            plain.push(r);
+        } else if fits_redirect_match(&r.target) {
+            exact.push(r);
+        } else {
+            rewrite.push(r);
+        }
+    }
     let mut out = String::from("# OpenSpider redirect mapping\n");
-    if !exact.is_empty() {
+    if !rewrite.is_empty() {
         out.push_str("RewriteEngine On\n");
     }
     // Mit Query-String zuerst: Die Regel ohne Query träfe sonst auch diese Aufrufe.
-    let (with_query, without): (Vec<&Rule>, Vec<&Rule>) =
-        exact.into_iter().partition(|r| r.query.is_some());
-    for r in with_query.into_iter().chain(without) {
+    rewrite.sort_by_key(|r| r.query.is_none());
+    for r in rewrite {
         // Der Pfad steht in `.htaccess` ohne führenden Schrägstrich; `%` und `$` wären im Ziel Rückverweise.
         let path = regex_escape(r.path.strip_prefix('/').unwrap_or(&r.path));
         let target = r
@@ -383,9 +415,6 @@ fn htaccess(rules: &[Rule], status: u16, mut paths: BTreeSet<String>) -> String 
         }
         let _ = writeln!(out, "RewriteRule \"^{path}$\" \"{target}\" [{flags}]");
     }
-    // Längere Pfade zuerst: Apache nimmt den ersten Treffer.
-    let mut plain = plain;
-    plain.sort_by(|a, b| b.path.len().cmp(&a.path.len()).then(a.path.cmp(&b.path)));
     let quoted = |text: &str| {
         if text.contains([' ', '"', '\'', '\\', '#']) {
             format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
@@ -393,6 +422,16 @@ fn htaccess(rules: &[Rule], status: u16, mut paths: BTreeSet<String>) -> String 
             text.to_string()
         }
     };
+    // Apache nimmt den ersten Treffer: genaue Pfade zuerst, danach längere vor kürzeren.
+    for r in exact {
+        let _ = writeln!(
+            out,
+            "RedirectMatch {status} \"^{}$\" {}",
+            regex_escape(&r.path),
+            quoted(&r.target)
+        );
+    }
+    plain.sort_by(|a, b| b.path.len().cmp(&a.path.len()).then(a.path.cmp(&b.path)));
     for r in plain {
         let _ = writeln!(
             out,
@@ -414,22 +453,32 @@ fn nginx_target(text: &str) -> String {
     nginx_quote(&text.replace('$', "%24"))
 }
 
+/// Braucht die Regel den unveränderten Aufruf (`$request_uri`)? Der Pfad, den `location` und `$uri` sehen, ist dekodiert, hat
+/// keinen Query-String und keine doppelten Schrägstriche.
+fn needs_raw(r: &Rule) -> bool {
+    r.query.is_some() || r.path.contains("//") || r.path.contains(|c: char| c.is_control())
+}
+
+/// Muster für `$request_uri`; ohne eigenen Query-String gilt die Regel mit jedem angehängten.
+fn raw_pattern(r: &Rule) -> String {
+    let end = if r.query.is_some() { "$" } else { "(\\?|$)" };
+    format!("^{}{end}", regex_escape(&r.request_uri()))
+}
+
 fn nginx_locations(rules: &[Rule], status: u16) -> String {
     let mut out =
         String::from("# OpenSpider redirect mapping: include this file in the \"server\" block.\n");
-    // `location` sieht weder Query-Strings noch doppelte Schrägstriche; dafür gilt der unveränderte Aufruf.
-    let raw = |r: &Rule| {
-        r.query.is_some() || r.path.contains("//") || r.path.contains(|c: char| c.is_control())
-    };
-    for r in rules.iter().filter(|r| raw(r)) {
-        let pattern = nginx_quote(&format!("^{}$", regex_escape(&r.request_uri())));
+    let (mut raw, plain): (Vec<&Rule>, Vec<&Rule>) = rules.iter().partition(|r| needs_raw(r));
+    raw.sort_by_key(|r| r.query.is_none());
+    for r in raw {
         let _ = writeln!(
             out,
-            "if ($request_uri ~ {pattern}) {{ return {status} {}; }}",
+            "if ($request_uri ~ {}) {{ return {status} {}; }}",
+            nginx_quote(&raw_pattern(r)),
             nginx_target(&r.target)
         );
     }
-    for r in rules.iter().filter(|r| !raw(r)) {
+    for r in plain {
         let _ = writeln!(
             out,
             "location = {} {{ return {status} {}; }}",
@@ -440,7 +489,62 @@ fn nginx_locations(rules: &[Rule], status: u16) -> String {
     out
 }
 
-fn nginx_map(rules: &[Rule], status: u16) -> String {
+/// Zeilen eines `map`-Blocks. nginx vergleicht Schlüssel ohne Groß- und Kleinschreibung und sieht sie vor den regulären
+/// Ausdrücken an; ein Schlüssel ist deshalb nur erlaubt, wenn keine bekannte Adresse ihm sonst gleicht.
+struct MapLines {
+    /// Kleingeschriebene Form → eine Schreibweise; `None` bei mehreren.
+    spellings: HashMap<String, Option<String>>,
+    keys: Vec<String>,
+    patterns: Vec<String>,
+    longest: usize,
+}
+
+impl MapLines {
+    fn new(addresses: impl Iterator<Item = String>) -> Self {
+        let mut spellings: HashMap<String, Option<String>> = HashMap::new();
+        for a in addresses {
+            let known = spellings
+                .entry(a.to_ascii_lowercase())
+                .or_insert_with(|| Some(a.clone()));
+            if known.as_ref().is_some_and(|k| *k != a) {
+                *known = None;
+            }
+        }
+        Self {
+            spellings,
+            keys: Vec::new(),
+            patterns: Vec::new(),
+            longest: 0,
+        }
+    }
+    fn add(&mut self, address: &str, target: &str) {
+        let alone = self.spellings.get(&address.to_ascii_lowercase());
+        if alone.is_some_and(Option::is_none) {
+            self.add_pattern(&format!("^{}$", regex_escape(address)), target);
+        } else {
+            self.longest = self.longest.max(address.len());
+            self.keys.push(Self::line(address, target));
+        }
+    }
+    fn add_pattern(&mut self, pattern: &str, target: &str) {
+        self.patterns
+            .push(Self::line(&format!("~{pattern}"), target));
+    }
+    fn line(key: &str, target: &str) -> String {
+        format!("    {} {};\n", nginx_quote(key), nginx_target(target))
+    }
+    fn is_empty(&self) -> bool {
+        self.keys.is_empty() && self.patterns.is_empty()
+    }
+    fn write(&self, out: &mut String) {
+        self.keys
+            .iter()
+            .chain(&self.patterns)
+            .for_each(|l| out.push_str(l));
+    }
+}
+
+fn nginx_map(rules: &[Rule], status: u16, known: &[Url]) -> String {
     let mut out = String::from(
         "# OpenSpider redirect mapping: include this file in the \"http\" block and add this line to the \"server\" block:\n",
     );
@@ -448,23 +552,52 @@ fn nginx_map(rules: &[Rule], status: u16) -> String {
         out,
         "#   if ($openspider_redirect) {{ return {status} $openspider_redirect; }}"
     );
-    let entries: BTreeMap<String, &str> = rules
-        .iter()
-        .map(|r| (r.request_uri(), &*r.target))
-        .collect();
-    let longest = entries.keys().map(String::len).max().unwrap_or(0);
+    let mut by_path = MapLines::new(
+        rules
+            .iter()
+            .map(|r| r.path.clone())
+            .chain(known.iter().map(|u| normalize::percent_decode(u.path()))),
+    );
+    let mut by_request = MapLines::new(
+        rules.iter().map(Rule::request_uri).chain(
+            known
+                .iter()
+                .filter_map(|u| Some(format!("{}?{}", u.path(), u.query()?))),
+        ),
+    );
+    for r in rules {
+        if r.query.is_some() {
+            by_request.add(&r.request_uri(), &r.target);
+        } else if !needs_raw(r) {
+            by_path.add(&r.path, &r.target);
+        }
+    }
+    // Nach allen Zeilen mit Query-String: Diese Muster gelten auch mit angehängtem.
+    for r in rules.iter().filter(|r| r.query.is_none() && needs_raw(r)) {
+        by_request.add_pattern(&raw_pattern(r), &r.target);
+    }
+    let longest = by_path.longest.max(by_request.longest);
     let bucket = (longest + 32).next_power_of_two().max(128);
     let _ = writeln!(out, "map_hash_bucket_size {bucket};");
     let _ = writeln!(
         out,
         "map_hash_max_size {};",
-        (entries.len() * 2).next_power_of_two().max(2048)
+        (rules.len() * 2).next_power_of_two().max(2048)
     );
-    out.push_str("map $request_uri $openspider_redirect {\n    default \"\";\n");
-    for (uri, target) in entries {
-        let _ = writeln!(out, "    {} {};", nginx_quote(&uri), nginx_target(target));
+    if by_request.is_empty() {
+        out.push_str("map $uri $openspider_redirect {\n    default \"\";\n");
+        by_path.write(&mut out);
+        out.push_str("}\n");
+        return out;
     }
-    out.push_str("}\n");
+    // Adressen mit Query-String haben Vorrang; ohne Treffer ist der Wert leer.
+    out.push_str("map $request_uri $openspider_by_request {\n");
+    by_request.write(&mut out);
+    out.push_str("}\nmap $uri $openspider_by_path {\n");
+    by_path.write(&mut out);
+    out.push_str(
+        "}\nmap $openspider_by_request $openspider_redirect {\n    default $openspider_by_request;\n    \"\" $openspider_by_path;\n}\n",
+    );
     out
 }
 
@@ -588,31 +721,45 @@ mod tests {
              RewriteEngine On\n\
              RewriteCond %{QUERY_STRING} \"^q=schuhe$\"\n\
              RewriteRule \"^suche$\" \"https://www.neu.example/schuhe/?a=1&b=\\%C3\\%A4\" [R=301,NE,L,QSD]\n\
-             RewriteRule \"^alt$\" \"https://www.neu.example/neu\" [R=301,NE,L]\n\
+             RedirectMatch 301 \"^/alt$\" https://www.neu.example/neu\n\
+             RedirectMatch 301 \"^/alt/unter$\" https://www.neu.example/unter\n\
              Redirect 301 \"/Über uns.html\" https://www.neu.example/%C3%BCber-uns\n\
-             Redirect 301 /kontakt.html https://www.neu.example/kontakt\n\
-             Redirect 301 /alt/unter https://www.neu.example/unter\n"
+             Redirect 301 /kontakt.html https://www.neu.example/kontakt\n"
         );
         assert_eq!(out.written, 5);
     }
 
     // spec: AI-084
     #[test]
-    fn htaccess_does_not_redirect_pages_below_a_source() {
+    fn htaccess_rules_apply_to_their_own_address_only() {
         let options = ExportOptions {
             status_code: 308,
             relative: true,
             ..with(ExportFormat::Htaccess)
         };
-        let known = ["https://www.neu.example/schuhe/sneaker"];
-        let out = render(&[entry("/schuhe", "/shop/")], &options, known).text;
-        assert!(
-            out.contains("RewriteRule \"^schuhe$\" \"/shop/\" [R=308,NE,L]"),
-            "{out}"
+        let entries = [
+            entry("/galerie/", "/bilder/"),
+            entry("/v1.2", "/version"),
+            entry("/a+b/x%5Cy", "/ab"),
+            entry("/", "/start"),
+            entry("/ordner/", "/gr%C3%B6%C3%9Fe"),
+            entry("/alt.html", "/neu"),
+            entry("/buch.php", "/buch"),
+        ];
+        // Unter `/buch.php` liegt eine bekannte Seite, unter `/alt.html` keine.
+        let out = render(&entries, &options, ["https://www.neu.example/buch.php/1"]).text;
+        assert_eq!(
+            out,
+            "# OpenSpider redirect mapping\n\
+             RewriteEngine On\n\
+             RewriteRule \"^ordner/$\" \"/gr\\%C3\\%B6\\%C3\\%9Fe\" [R=308,NE,L]\n\
+             RedirectMatch 308 \"^/galerie/$\" /bilder/\n\
+             RedirectMatch 308 \"^/v1\\.2$\" /version\n\
+             RedirectMatch 308 \"^/a\\+b/x\\x5Cy$\" /ab\n\
+             RedirectMatch 308 \"^/$\" /start\n\
+             RedirectMatch 308 \"^/buch\\.php$\" /buch\n\
+             Redirect 308 /alt.html /neu\n"
         );
-        assert!(!out.contains("Redirect "), "{out}");
-        let out = render(&[entry("/", "/start")], &options, []).text;
-        assert!(out.contains("RewriteRule \"^$\" \"/start\""), "{out}");
     }
 
     // spec: AI-084
@@ -638,11 +785,78 @@ mod tests {
             .map(|i| entry(&format!("/alt/{i}"), &format!("/neu/{i}")))
             .collect();
         let few = render(&entries[1..], &with(ExportFormat::Nginx), []).text;
-        assert!(!few.contains("map $request_uri") && few.contains("location = \"/alt/1\""));
+        assert!(!few.contains("map $") && few.contains("location = \"/alt/1\""));
         let many = render(&entries, &with(ExportFormat::Nginx), []).text;
-        assert!(many.contains("map $request_uri $openspider_redirect {"));
+        assert!(many.contains("map $uri $openspider_redirect {"));
         assert!(many.contains("    \"/alt/7\" \"https://www.neu.example/neu/7\";\n"));
         assert!(!many.contains("location ="));
+    }
+
+    fn map_of(entries: &[Entry], known: &[&str]) -> String {
+        let mut all = entries.to_vec();
+        all.extend((0..MAP_FROM).map(|i| entry(&format!("/fuell/{i}"), "/neu")));
+        let known = known.iter().copied();
+        render(&all, &with(ExportFormat::Nginx), known).text
+    }
+
+    // spec: AI-084
+    #[test]
+    fn nginx_map_keeps_addresses_apart_that_differ_only_in_case() {
+        let entries = [
+            entry("/Preise", "/kosten"),
+            entry("/preise", "/tarife"),
+            entry("/Team.html", "/menschen"),
+            entry("/Suche?q=A", "/a"),
+            entry("/Einzeln", "/eins"),
+        ];
+        let known = [
+            "https://www.neu.example/team.html",
+            "https://www.neu.example/suche?q=a",
+        ];
+        let out = map_of(&entries, &known);
+        for line in [
+            r#"    "~^/Preise$" "https://www.neu.example/kosten";"#,
+            r#"    "~^/preise$" "https://www.neu.example/tarife";"#,
+            r#"    "~^/Team\\.html$" "https://www.neu.example/menschen";"#,
+            r#"    "~^/Suche\\?q=A$" "https://www.neu.example/a";"#,
+            r#"    "/Einzeln" "https://www.neu.example/eins";"#,
+        ] {
+            assert!(out.lines().any(|l| l == line), "{line}\n{out}");
+        }
+        for key in [
+            "\"/Preise\"",
+            "\"/preise\"",
+            "\"/Team.html\"",
+            "\"/Suche?q=A\"",
+        ] {
+            assert!(!out.contains(key), "{key}\n{out}");
+        }
+    }
+
+    // spec: AI-084
+    #[test]
+    fn nginx_map_ignores_an_appended_query_and_prefers_entries_with_their_own() {
+        let entries = [
+            entry("/alt%20x.html", "/neu-x"),
+            entry("/alt%20x.html?id=5", "/fuenf"),
+            entry("/a//b", "/ab"),
+        ];
+        let out = map_of(&entries, &[]);
+        let block = |name: &str| {
+            let from = out.find(&format!("map {name} ")).expect("Block");
+            let text = &out[from..];
+            text[..text.find("\n}").expect("Ende")].to_string()
+        };
+        // `$uri` ist dekodiert und ohne Query-String, wie der Pfad bei `location = …`.
+        let path = block("$uri");
+        assert!(path.contains(r#""/alt x.html" "https://www.neu.example/neu-x";"#));
+        assert!(!path.contains("fuenf") && !path.contains("a//b"));
+        let request = block("$request_uri");
+        assert!(request.contains(r#""/alt%20x.html?id=5" "https://www.neu.example/fuenf";"#));
+        assert!(request.contains(r#""~^/a//b(\\?|$)" "https://www.neu.example/ab";"#));
+        let chosen = block("$openspider_by_request");
+        assert!(chosen.contains("default $openspider_by_request;"));
+        assert!(chosen.contains(r#""" $openspider_by_path;"#));
     }
 
     // spec: AI-084

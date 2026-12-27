@@ -24,6 +24,11 @@ fn samples() -> Vec<(&'static str, &'static str)> {
         ("/%C3%BCber%20uns", "/%C3%BCber-uns"),
         ("/preis(alt)+$1.html", "/preis%20100%25"),
         ("/a.b/c", "/c$1"),
+        ("/Preise", "/kosten"),
+        ("/preise", "/tarife"),
+        ("/Team", "/menschen"),
+        ("/ordner/", "/gr%C3%B6%C3%9Fe"),
+        ("/zurueck%5Cstrich", "/strich"),
     ]
 }
 
@@ -84,7 +89,20 @@ async fn check(port: u16, status: u16, what: &str) {
         let location = location.unwrap().replace("%24", "$");
         assert_eq!(location, format!("{NEW}{to}"), "{what} {from}");
     }
-    for other in ["/ohne-regel", "/alt.html/mehr", "/aXb/c", "/schuhe/stiefel"] {
+    let answer = client.get(url("/alt.html?utm_source=x")).send().await;
+    let answer = answer.unwrap();
+    assert_eq!(answer.status().as_u16(), status, "{what} mit Query-String");
+    let location = answer.headers()["location"].to_str().unwrap();
+    assert!(location.starts_with(&format!("{NEW}/neu.html")), "{what}");
+    for other in [
+        "/ohne-regel",
+        "/alt.html/mehr",
+        "/aXb/c",
+        "/schuhe/stiefel",
+        "/ordner/unbekannt",
+        "/suche/unbekannt",
+        "/team",
+    ] {
         let answer = client.get(url(other)).send().await.unwrap();
         assert_eq!(answer.status().as_u16(), 404, "{what} {other}");
     }
@@ -105,6 +123,7 @@ fn text_of(format: ExportFormat, status_code: u16, extra: usize) -> String {
     let known = [
         format!("{NEW}/schuhe/stiefel"),
         format!("{NEW}/alt.html/mehr"),
+        format!("{NEW}/team"),
     ];
     render(&all, &options, known.iter().map(String::as_str)).text
 }

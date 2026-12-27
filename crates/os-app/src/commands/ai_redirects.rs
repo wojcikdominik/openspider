@@ -477,7 +477,11 @@ fn rendered(view: &View, options: &ExportOptions) -> (Vec<Issue>, Rendered) {
         |address| view.targets.page(address).is_some(),
         options.resolve_chains,
     );
-    let known = view.targets.pages().iter().map(|p| &*p.address);
+    // Keine Regel darf eine erreichbare Seite oder eine andere alte Adresse mitnehmen.
+    let known = view
+        .targets
+        .live()
+        .chain(view.rows.iter().map(|r| &*r.old_address));
     let out = export::render(&checked.entries, options, known);
     let mut issues = checked.issues;
     issues.extend(out.issues.iter().cloned());
