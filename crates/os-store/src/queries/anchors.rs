@@ -17,10 +17,16 @@ pub fn phrase(text: &str) -> String {
         .to_owned()
 }
 
-fn authority(url: &str) -> String {
+/// Scheme and authority of a URL without userinfo, as written.
+fn raw_authority(url: &str) -> (&str, &str) {
     let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
     let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let auth = auth.rsplit('@').next().unwrap_or(auth).to_ascii_lowercase();
+    (scheme, auth.rsplit('@').next().unwrap_or(auth))
+}
+
+fn authority(url: &str) -> String {
+    let (scheme, auth) = raw_authority(url);
+    let auth = auth.to_ascii_lowercase();
     let has_port = if auth.starts_with('[') {
         auth.split_once(']')
             .is_some_and(|(_, rest)| rest.starts_with(':'))
@@ -40,36 +46,64 @@ fn authority(url: &str) -> String {
 }
 
 /// Loopback hosts only; private networks are deliberately excluded (TECH-141).
+/// Runs once per URL in the shared count (UI-145): ordinary hosts are rejected without allocating.
 pub fn is_loopback(url: &str) -> bool {
-    let auth = authority(url);
-    let host = if auth.starts_with('[') {
-        auth.split(']').next().unwrap_or("").trim_start_matches('[')
-    } else {
-        auth.split(':').next().unwrap_or("")
-    };
-    host == "localhost"
-        || host.ends_with(".localhost")
+    let (_, raw) = raw_authority(url);
+    if raw.starts_with('[') {
+        let auth = authority(url);
+        return loopback_host(auth.split(']').next().unwrap_or("").trim_start_matches('['));
+    }
+    loopback_host(raw.split(':').next().unwrap_or(""))
+}
+
+fn loopback_host(host: &str) -> bool {
+    let bytes = host.as_bytes();
+    host.eq_ignore_ascii_case("localhost")
+        || bytes
+            .len()
+            .checked_sub(b".localhost".len())
+            .is_some_and(|at| bytes[at..].eq_ignore_ascii_case(b".localhost"))
         || host == "0.0.0.0"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
+        || (bytes
+            .first()
+            .is_some_and(|b| b.is_ascii_digit() || *b == b':')
+            && host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback()))
+}
+
+/// `OS_ANCHOR`: order of the normalized texts. Most comparisons only ask whether a text is blank.
+fn compare_normalized(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let blank = |text: &str| text.chars().all(char::is_whitespace);
+    match (a.is_empty(), b.is_empty()) {
+        (true, true) => Ordering::Equal,
+        (true, false) if blank(b) => Ordering::Equal,
+        (true, false) => Ordering::Less,
+        (false, true) if blank(a) => Ordering::Equal,
+        (false, true) => Ordering::Greater,
+        (false, false) => normalize(a).cmp(&normalize(b)),
+    }
 }
 
 /// Kollationen und skalare Funktionen auf jeder Store-Verbindung, auch nur lesend.
 pub fn register_collations(conn: &rusqlite::Connection) -> Result<(), crate::StoreError> {
-    conn.create_collation("OS_ANCHOR", |a, b| normalize(a).cmp(&normalize(b)))?;
+    conn.create_collation("OS_ANCHOR", compare_normalized)?;
     conn.create_collation("OS_ANCHOR_SORT", |a, b| {
         let a = normalize(a);
         let b = normalize(b);
         crate::collation::compare(&a, &b).then_with(|| a.cmp(&b))
     })?;
-    conn.create_collation("OS_ANCHOR_PHRASE", |a, b| phrase(a).cmp(&phrase(b)))?;
     use rusqlite::functions::FunctionFlags;
     let flags = FunctionFlags::SQLITE_UTF8
         | FunctionFlags::SQLITE_DETERMINISTIC
         | FunctionFlags::SQLITE_INNOCUOUS;
     conn.create_scalar_function("os_authority", 1, flags, |ctx| {
         Ok(ctx.get::<Option<String>>(0)?.map(|url| authority(&url)))
+    })?;
+    // TECH-136: the compared form of a phrase; looked up in the configured set instead of compared phrase by phrase.
+    conn.create_scalar_function("os_anchor_phrase", 1, flags, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.map(|text| phrase(&text)))
     })?;
     conn.create_scalar_function("os_is_loopback", 1, flags, |ctx| {
         Ok(ctx
@@ -317,4 +351,94 @@ pub fn selected_detail_rows(
         search: text("search"),
     };
     aggregate(file, urls, offset, limit, options, &extras, sort)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Wortlaut der Prüfung vor der Beschleunigung (UI-145).
+    fn old_is_loopback(url: &str) -> bool {
+        let auth = authority(url);
+        let host = if auth.starts_with('[') {
+            auth.split(']').next().unwrap_or("").trim_start_matches('[')
+        } else {
+            auth.split(':').next().unwrap_or("")
+        };
+        host == "localhost"
+            || host.ends_with(".localhost")
+            || host == "0.0.0.0"
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    }
+
+    // spec: UI-145
+    // spec: TECH-141
+    #[test]
+    fn loopback_and_blank_comparison_match_the_former_definitions() {
+        let hosts = [
+            "",
+            "localhost",
+            "LocalHost",
+            "a.LOCALHOST",
+            ".localhost",
+            "xlocalhost",
+            "localhost.",
+            "localhost.example",
+            "127.0.0.1",
+            "127.1",
+            "127.255.0.9",
+            "0.0.0.0",
+            "10.0.0.1",
+            "128.0.0.1",
+            "0127.0.0.1",
+            "[::1]",
+            "[::1",
+            "[[::1]",
+            "[localhost]",
+            "[A.localhost]",
+            "[127.0.0.1]",
+            "[0.0.0.0]",
+            "[::ffff:127.0.0.1]",
+            "[2001:db8::1]",
+            "ä.localhost",
+            "äocalhost",
+            "example.com",
+        ];
+        for host in hosts {
+            for (before, after) in [
+                ("http://", "/"),
+                ("HTTPS://", ":8443/a?b#c"),
+                ("http://u:p@", "?x=@localhost"),
+                ("", ""),
+                ("//", "/"),
+                ("mailto:x@", ""),
+            ] {
+                let url = format!("{before}{host}{after}");
+                assert_eq!(is_loopback(&url), old_is_loopback(&url), "{url}");
+            }
+        }
+        let texts = [
+            "",
+            " ",
+            "\u{2003}\n",
+            "a",
+            " a ",
+            "a  b",
+            "a b",
+            "a\u{1}",
+            "\u{1}",
+            "ä",
+        ];
+        for a in texts {
+            for b in texts {
+                assert_eq!(
+                    compare_normalized(a, b),
+                    normalize(a).cmp(&normalize(b)),
+                    "{a:?} {b:?}"
+                );
+            }
+        }
+    }
 }
