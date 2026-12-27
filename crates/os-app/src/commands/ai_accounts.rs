@@ -525,7 +525,7 @@ fn account_view(app: &App, provider: &str, entry: &Entry) -> AccountView {
         error: entry.error.clone(),
         key: key_view(&key_store(app), provider),
         model_count: (entry.state == AccountState::Connected)
-            .then(|| entry.models.as_ref().map(|m| m.len() as u64))
+            .then(|| entry.models.as_deref().map(model_count))
             .flatten(),
         balance: (entry.state == AccountState::Connected)
             .then(|| entry.balance.clone())
@@ -918,9 +918,10 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
             .await?;
             Ok(Tested {
                 models: list
-                    .into_iter()
-                    .map(|m| LiveModel {
-                        model: a.to_model(&m.name),
+                    .iter()
+                    .flat_map(|m| a.choices(m))
+                    .map(|model| LiveModel {
+                        model,
                         name: None,
                         context: None,
                         max_output_tokens: None,
@@ -965,6 +966,12 @@ fn apply(app: &App, provider: &str, event: ConnEvent, update: impl FnOnce(&mut E
         }
         None => false,
     }
+}
+
+/// Zahl der Modelle; ein Ollama-Modell steht je Endpunkt einmal in der Liste.
+fn model_count(models: &[LiveModel]) -> u64 {
+    let ids: std::collections::BTreeSet<_> = models.iter().map(|m| &m.model.id).collect();
+    ids.len() as u64
 }
 
 fn set_live(app: &App, provider: &str, models: Option<&[LiveModel]>) {
