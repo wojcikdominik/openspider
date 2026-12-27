@@ -1,9 +1,9 @@
 //! Zahlprüfung der Modelltexte (08 AI-106): Jede Zahl mit Maßeinheit im Klartext muss in der Faktendatei stehen, sonst weicht
 //! sie „[Zahl entfernt]“. Platzhalter bleiben stehen und werden erst bei der Ausgabe aufgelöst.
 //!
-//! Strenger als der Ausdruck der Spezifikation: ungruppierte Zahlen ab vier Stellen („1234 Seiten“), Bereiche („20–37 Seiten“)
-//! und Ziffern direkt an einem Platzhalter („1{{count:…}}“) zählen mit, und Prozentwerte gelten nur, wenn ein Anteil in den
-//! Fakten so lautet.
+//! Zahlen ab vier Stellen ohne Tausendertrennung („1234 Seiten“) zählen mit; Anteile belegt nur ein Anteil, Anzahlen nur eine
+//! Anzahl (Klarstellung 27.12.2026). Strenger als der Ausdruck der Spezifikation: Auch Bereiche („20–37 Seiten“) und Ziffern
+//! direkt an einem Platzhalter („1{{count:…}}“) werden geprüft.
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
@@ -40,7 +40,7 @@ fn patterns() -> &'static Patterns {
             map.into_values().flatten().collect::<Vec<_>>().join("|")
         };
         let (percent, metric) = (all(units.percent), all(units.units));
-        const N: &str = r"(?:\d{1,3}(?:[.,\x{a0}\x{202f} ]\d{3})+(?!\d)|\d+)(?:[.,]\d+)?";
+        const N: &str = r"(?:\d{1,3}(?:[.,\x{a0}\x{202f} ]\d{3})+|\d+)(?:[.,]\d+)?";
         // Nach `%` steht oft ein Leerzeichen; eine Wortgrenze verlangt der Ausdruck daher nur nach einem Wort.
         let metric = format!(
             r"(?i)(?<![\w-])(?:(?P<from>{N})\s?[-–]\s?)?(?P<to>{N})\s?(?:(?P<pct>%|(?:{percent})\b)|(?:{metric})\b)"
@@ -316,6 +316,34 @@ mod tests {
             "Schritt 2: Weiterleitung setzen",
             "seit 2024",
             "Fehler 404",
+        ] {
+            unchanged(text);
+        }
+    }
+
+    // spec: AI-106 (Klarstellung 27.12.2026)
+    #[test]
+    fn plain_long_numbers_are_checked_and_shares_never_prove_counts() {
+        for (text, expected) in [
+            ("Betrifft 1234 Seiten", "Betrifft [Zahl entfernt]"),
+            ("Betrifft 123456 URLs.", "Betrifft [Zahl entfernt]."),
+            ("Betrifft 1234,5 Seiten", "Betrifft [Zahl entfernt]"),
+            ("Betrifft 1.2345 Seiten", "Betrifft [Zahl entfernt]"),
+            // `count` = 37 belegt keinen Anteil, `pct` = 100 keine Anzahl.
+            ("37 % der Seiten", "[Zahl entfernt] der Seiten"),
+            ("37 Prozent der Seiten", "[Zahl entfernt] der Seiten"),
+            ("37 percent", "[Zahl entfernt]"),
+            ("100 Seiten", "[Zahl entfernt]"),
+            ("12,5 Seiten", "[Zahl entfernt]"),
+        ] {
+            let got = check(text);
+            assert_eq!((got.text.as_str(), got.removed), (expected, 1), "{text}");
+        }
+        for text in [
+            "seit 2024",
+            "Status 404",
+            "Betrifft 1200 Klicks",
+            "100 % der Seiten",
         ] {
             unchanged(text);
         }
