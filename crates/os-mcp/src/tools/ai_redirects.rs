@@ -6,18 +6,18 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use os_ai::catalog::TaskType;
 use os_ai::policy::{ConsentRequest, TaskDataFlow};
-use os_ai::run::dataflow::{endpoint_of, env_flows, TaskFields};
+use os_ai::run::dataflow::{env_flows, TaskFields};
 use os_ai::run::lists::task_need;
 use os_ai::run::{ModelNeed, RunEnv};
 use os_ai::tasks::redirects::files::Copies;
 use os_ai::tasks::redirects::resolve::Hint;
 use os_ai::tasks::redirects::run::{
-    check_files, config_of, embedding_fields, estimate, run_blocking, stored_settings, view,
-    RedirectJob, VectorChooser,
+    check_files, config_of, embedding_flow, estimate, model_needs, run_blocking, stored_settings,
+    view, RedirectJob, VectorChooser,
 };
 use os_ai::tasks::redirects::{question, RedirectSettings, SourceSpec};
 use os_analyze::semantic::active_set;
-use os_model::config::{AiAppSettings, PAGE_EMBEDDING_MAX_CHARS};
+use os_model::config::AiAppSettings;
 use os_store::{CrawlFile, OpenMode};
 use serde_json::{json, Map, Value};
 
@@ -134,7 +134,9 @@ impl Redirects<'_> {
 
 impl AiTask for Redirects<'_> {
     fn needs(&self, env: &RunEnv) -> Vec<ModelNeed> {
-        vec![task_need(env, TaskType::RedirectConfirm)]
+        // Einen Dateifehler meldet der Voranschlag.
+        model_needs(env, &self.job())
+            .unwrap_or_else(|_| vec![task_need(env, TaskType::RedirectConfirm)])
     }
 
     fn estimate(&self, env: &RunEnv) -> Result<Estimate, ToolError> {
@@ -157,23 +159,7 @@ impl AiTask for Redirects<'_> {
                 max_chars: Some(self.settings.excerpt_chars),
             }],
         );
-        if self.settings.methods.embedding && self.call.cfg.embeddings.enabled {
-            let file = CrawlFile::open(&self.call.path, OpenMode::ReadOnly).map_err(internal)?;
-            // Neue Vektoren entstehen mit dem Modell der vorhandenen, nicht mit der Modellwahl der Aufgabe.
-            if let Some(set) = active_set(file.conn(), &self.call.cfg).map_err(internal)? {
-                let (endpoint, region) = endpoint_of(&set.provider, settings);
-                flows.push(TaskDataFlow {
-                    task: TaskType::Embedding.as_str().into(),
-                    provider: set.provider,
-                    model: set.model,
-                    endpoint,
-                    region,
-                    fields: embedding_fields(),
-                    max_chars: u32::try_from(PAGE_EMBEDDING_MAX_CHARS).ok(),
-                    api: Some("embeddings".into()),
-                });
-            }
-        }
+        flows.extend(embedding_flow(&self.job(), settings).map_err(internal)?);
         Ok(flows)
     }
 

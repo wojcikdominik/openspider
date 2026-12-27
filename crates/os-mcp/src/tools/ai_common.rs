@@ -10,11 +10,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use os_ai::cost::estimate::Executable;
 use os_ai::cost::{confirmation_required, EstimateTotals, RequestTaskEstimate, TaskEstimate};
 use os_ai::policy::{
     ConsentBook, ConsentGate, ConsentRequest, DataFlowOverview, ProviderPolicies, TaskDataFlow,
 };
 use os_ai::run::dataflow::add_flow;
+use os_ai::run::lists::needs_live_list;
 use os_ai::run::{controls, JobError, ModelListLoader, ModelNeed, RunEnv, INTERRUPTED_EN};
 use os_model::budget::{BudgetLedger, MicroUsd};
 use os_model::config::AiAppSettings;
@@ -63,16 +65,16 @@ impl From<Vec<RequestTaskEstimate>> for Estimate {
 }
 
 impl Estimate {
-    fn sends(&self) -> impl Iterator<Item = &TaskEstimate> {
-        self.rows
-            .iter()
-            .filter(|r| r.requests > 0 && r.estimate.executable.is_yes())
-            .map(|r| &r.estimate)
-    }
-
-    /// Schickt der Lauf etwas über diesen Datenfluss?
+    /// Schickt der Lauf etwas über diesen Datenfluss? Einen Preis, den erst die Modellliste nennt, lädt der Lauf noch, und
+    /// auch dieser Abruf braucht die Einwilligung (AI-011).
     fn uses(&self, flow: &TaskDataFlow, flows: &[TaskDataFlow]) -> bool {
-        self.sends().filter(|t| t.task == flow.task).any(|t| {
+        let sends = |r: &&RequestTaskEstimate| match r.estimate.executable {
+            Executable::Yes => r.requests > 0,
+            Executable::PriceUnknown => r.requests > 0 && needs_live_list(&flow.provider),
+            Executable::MissingApiKey => false,
+        };
+        let rows = self.rows.iter().filter(sends).map(|r| &r.estimate);
+        rows.filter(|t| t.task == flow.task).any(|t| {
             let known = flows.iter().any(|f| f.task == t.task && f.model == t.model);
             !known || flow.model == t.model
         })
