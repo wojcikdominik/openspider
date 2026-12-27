@@ -154,13 +154,15 @@ test('plugin folder carries a square PNG icon for the directory listing, identic
 });
 
 // spec: AGENT-042, UI-004 [M4]
-test('PLUGIN-N1: placeholder tools are in the catalog in neither switch position', () => {
+test('AI tools are in the catalog only with the switch on, placeholders never (PLUGIN-N1)', () => {
   const off = registry();
   const on = registry(undefined, { preview: true });
-  assert.deepEqual(on, off);
-  assert.equal(Object.keys(on).length, 17);
-  for (const name of ['run_decisions', 'suggest_metadata', 'redirect_mapping', 'internal_link_suggestions']) {
-    assert(!(name in on), name);
+  assert.equal(Object.keys(off).length, 17);
+  assert.equal(Object.keys(on).length, 20);
+  for (const name of ['run_decisions', 'redirect_mapping', 'internal_link_suggestions']) {
+    assert.equal(on[name], 'cost', name);
+    assert(!(name in off), name);
   }
+  assert(!('suggest_metadata' in on));
   assert.equal(on.fetch_link_metrics, 'cost');
 });

@@ -39,17 +39,7 @@ use crate::registry::{CmdResult, Handler};
 use crate::runtime::error::{internal, parse_args, to_json};
 use crate::{App, CallCtx};
 
-/// AI-019 (Richtlinie „EU-Verarbeitung erzwingen“ / „Nur lokal“, EU-Endpunkte) in diesem Release verfügbar? In 1.1 aus:
-/// Der Kern setzt die Richtlinie erst mit der 1.2-Etappe von M4-K07 durch (`release_split`); bis dahin erscheint keine Zusage
-/// zu Datenort oder „nur lokal“, und `ai.settingsSet` lehnt eine andere Richtlinie als „Keine Einschränkung“ ab
-/// (Entscheidung des Orchestrators, 26.11.2026). 1.2 schaltet hier ein.
-pub const AI_019_ENABLED: bool = false;
-
-/// EU-Basis-URLs laut AI-019 (vorbelegt; überschreibbar für Tests nach INTEG-019 über `base_url`).
-pub const EU_ENDPOINTS: [(&str, &str); 2] = [
-    ("openai", "https://eu.api.openai.com"),
-    ("openrouter", "https://eu.openrouter.ai/api/v1"),
-];
+pub use os_ai::run::dataflow::{AI_019_ENABLED, EU_ENDPOINTS};
 
 /// Anbieter des Bereichs in der Reihenfolge der Oberfläche.
 pub const PROVIDERS: [&str; 5] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];

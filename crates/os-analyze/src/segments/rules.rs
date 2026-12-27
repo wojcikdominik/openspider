@@ -370,6 +370,19 @@ fn column_pending(
         _ => false,
     })
 }
+/// Namen der Segmente mit ausstehenden Bedingungen ([`pending_conditions`]).
+pub fn pending_segments(file: &CrawlFile, cfg: &CrawlConfig) -> Result<Vec<String>, SegmentError> {
+    let mut names: Vec<String> = pending_conditions(file, cfg)?
+        .iter()
+        .filter_map(|path| {
+            let index = path.strip_prefix("segments.")?.split('.').next()?;
+            let segment = cfg.segments.list.get(index.parse::<usize>().ok()?)?;
+            Some(segment.name.clone())
+        })
+        .collect();
+    names.dedup();
+    Ok(names)
+}
 pub fn pending_conditions(
     file: &CrawlFile,
     cfg: &CrawlConfig,

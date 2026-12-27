@@ -22,6 +22,12 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+/// Gebaute KI-Werkzeuge; `suggest_metadata` ist noch ein Platzhalter und wird nie angeboten (PLUGIN-N1).
+const BUILT_AI_TOOLS: [&str; 3] = [
+    "run_decisions",
+    "redirect_mapping",
+    "internal_link_suggestions",
+];
 const AI_TOOLS: [&str; 4] = [
     "run_decisions",
     "suggest_metadata",
@@ -227,10 +233,10 @@ fn all_ai_tabs() -> BTreeSet<String> {
 // spec: AGENT-030 [M4]
 // spec: UI-004 [M4]
 // acceptance: independent
-// `tools/list` in beiden Stellungen (Standard an; gespeichertes „aus“): dieselben 17 Werkzeuge, keiner der vier
-// KI-Platzhalter; Aufruf eines Platzhalters wird wie ein unbekanntes Werkzeug abgelehnt.
+// `tools/list` in beiden Stellungen (Standard an; gespeichertes „aus“): dieselben 17 Werkzeuge, bei an dazu die gebauten
+// KI-Werkzeuge; der Aufruf eines nicht angebotenen KI-Werkzeugs wird wie ein unbekanntes Werkzeug abgelehnt.
 #[test]
-fn tools_list_offers_the_same_17_tools_without_ai_placeholders_in_both_positions() {
+fn tools_list_offers_the_built_ai_tools_only_when_the_switch_is_on() {
     let on = Iso::new();
     let mut s_on = on.server();
     let tools_on = s_on.tools();
@@ -240,21 +246,21 @@ fn tools_list_offers_the_same_17_tools_without_ai_placeholders_in_both_positions
     let mut s_off = off.server();
     let tools_off = s_off.tools();
 
-    assert_eq!(tools_on.len(), 17, "Schalter an: {tools_on:?}");
+    assert_eq!(tools_on.len(), 20, "Schalter an: {tools_on:?}");
     assert_eq!(tools_off.len(), 17, "Schalter aus: {tools_off:?}");
-    assert_eq!(
-        tools_on, tools_off,
-        "gleiche Werkzeuge in beiden Stellungen"
-    );
     for t in AI_TOOLS {
-        assert!(!tools_on.contains(t), "{t} angeboten (an)");
+        assert_eq!(
+            tools_on.contains(t),
+            BUILT_AI_TOOLS.contains(&t),
+            "{t} (an): {tools_on:?}"
+        );
         assert!(!tools_off.contains(t), "{t} angeboten (aus)");
     }
 
-    for server in [&mut s_on, &mut s_off] {
+    for (server, built) in [(&mut s_on, &BUILT_AI_TOOLS[..]), (&mut s_off, &[])] {
         let unknown = server.call("k419_unknown_tool", json!({}));
         assert!(is_error(&unknown), "unbekanntes Werkzeug: {unknown}");
-        for t in AI_TOOLS {
+        for t in AI_TOOLS.into_iter().filter(|t| !built.contains(t)) {
             let v = server.call(t, json!({}));
             assert!(is_error(&v), "{t}: {v}");
             assert_eq!(

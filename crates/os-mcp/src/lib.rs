@@ -3,6 +3,7 @@
 //! Modulgerüst nach M1-Plan 3.6 (P00b). Server, Freigaben, Paging und `--print-config`: P18; die lesenden
 //! Werkzeuge (`tools`): P27; Einstellungen (`settings`, Nachtrag P00c): Umsetzung P18. Der Server liest Crawl-Dateien über `os-store`/`os-analyze`/`os-export`.
 
+pub mod ai_host;
 pub mod cli;
 pub mod error;
 pub mod paging;
