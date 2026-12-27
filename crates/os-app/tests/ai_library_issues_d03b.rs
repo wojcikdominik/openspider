@@ -5,6 +5,8 @@
 #[path = "ai_run_support.rs"]
 mod support;
 
+use std::path::{Path, PathBuf};
+
 use os_app::dto::OpState;
 use os_model::CrawlConfig;
 use serde_json::{json, Value};
@@ -15,6 +17,47 @@ async fn done(app: &os_app::App, name: &str, args: Value) -> Value {
     let status = wait_op(app, &op).await;
     assert_eq!(status.state, OpState::Done, "{status:?}");
     serde_json::to_value(status.result).unwrap()
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+/// Crawl der Fixture-Site, deren hreflang-Angabe auf `/french` wirklich auf die Seite selbst zeigt. Die Fixture verweist auf
+/// `http://ai.test:<Port>/french`; bei einem Crawl ab `http://ai.test/` ist das eine andere URL und damit nach AI-057 kein
+/// Selbstverweis (`Skipped (no declared language)`). Die Kopie nennt die Adresse ohne Port.
+async fn crawled_with_self_reference(dir: &Path, cfg: &CrawlConfig) -> PathBuf {
+    let site = dir.join("site");
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ai/site"),
+        &site,
+    );
+    let scenario = site.join("scenario.toml");
+    let text = std::fs::read_to_string(&scenario).unwrap();
+    let own = text.replace("http://ai.test:{{PORT}}/french", "http://ai.test/french");
+    assert_ne!(own, text);
+    std::fs::write(&scenario, own).unwrap();
+    let fx = os_engine::testing::crawl_dir_with(
+        &site,
+        "http://ai.test/",
+        cfg.clone(),
+        os_engine::testing::test_deps(),
+    )
+    .await;
+    let target = dir.join("crawl.ospider");
+    fx.file.checkpoint_and_truncate().unwrap();
+    drop(fx.file);
+    std::fs::copy(fx.dir.path().join("crawl.ospider"), &target).unwrap();
+    target
 }
 
 // spec: AI-041
@@ -43,10 +86,16 @@ async fn the_bundled_questions_raise_their_issues_on_the_fixture_site() {
     with_questions(&mut cfg, &questions);
     cfg.ai.questions = Vec::new();
     cfg.ai.auto_run.0 = false;
-    let path = crawled(dir.path(), &cfg).await;
+    let path = crawled_with_self_reference(dir.path(), &cfg).await;
     let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
     open_in(&app, &path);
-    grant(&app, &questions);
+    // Wie der Dialog der App: eine Einwilligung je Aufgabe über alle Felder der aktiven Fragen. `/french` stellt beide
+    // Sprachfragen in einem Request; einzelne Einwilligungen je Frage decken dessen Felder nicht.
+    let gate = os_app::commands::ai_consent::consent_gate(&app).unwrap();
+    for task in os_app::commands::ai_consent::profile_question_fields(&cfg) {
+        let key = os_ai::policy::ConsentKey::new("openai", task.task.as_str(), task.fields);
+        gate.grant(key, 1_764_000_000_000, None).unwrap();
+    }
     done(
         &app,
         "ai.decisionsRun",
