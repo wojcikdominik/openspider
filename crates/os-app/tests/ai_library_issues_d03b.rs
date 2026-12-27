@@ -72,9 +72,9 @@ async fn the_bundled_questions_raise_their_issues_on_the_fixture_site() {
     let out = done(
         &app,
         "ai.testerRun",
-        json!({"question": "language-matches-html-lang", "paths": ["fallback"],
+        json!({"question": "language-matches-html-lang", "paths": ["decisions"],
                "urls": ["http://ai.test/guides/1"]}),
     )
     .await;
-    assert_eq!(out["results"][0]["source"], "self-reported", "{out}");
+    assert_eq!(out["results"][0]["source"], "decisions-api", "{out}");
 }
