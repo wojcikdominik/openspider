@@ -251,6 +251,8 @@ test("Abbrechen mitten in der Prüfung: Fortschritt, dann Zusammenfassung mit de
   await expect(summary).toContainText(new RegExp(`\\b${9 - fixed}\\b`));
   await expect(result(summary, T.de.failing)).toHaveText("0");
   expect(site.requested.length).toBeLessThanOrEqual(4);
+  await expect(summary, "„keine“: ein Satz statt der Zahl").toContainText(/verlinkende Seiten wurden nicht geprüft/i);
+  await expect(summary).not.toContainText(T.de.incomplete);
   await page.keyboard.press("Escape");
   // Die Tabelle stimmt mit der Zusammenfassung überein: Die übrigen behalten ihre alten Daten.
   await showTable(page, "de");
