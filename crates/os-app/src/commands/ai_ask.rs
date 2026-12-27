@@ -14,8 +14,8 @@ use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
 use os_ai::run::lists::task_need;
 use os_ai::tasks::ask::{
-    converse_blocking, correctable, describe, estimate_ask, sent_fields, AskAnswer, AskError,
-    AskOptions, Attempt, Conversation, FailedQuery, ROUNDS,
+    converse_blocking, correctable, describe, estimate_ask, sent_fields, valid_question, AskAnswer,
+    AskError, AskOptions, Attempt, Conversation, FailedQuery, ROUNDS,
 };
 use os_analyze::defs::ColumnKind;
 use os_export::{ExportError, Format, TableWriter};

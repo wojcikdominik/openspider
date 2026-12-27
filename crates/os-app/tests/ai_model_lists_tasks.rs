@@ -273,6 +273,12 @@ fn redirects(b: &Bench) -> Task {
 async fn a_question_to_the_crawl_loads_the_missing_list() {
     let b = Bench::new().await;
     runs_after_a_restart(&b, ask()).await;
+}
+
+// spec: AI-011 [M4]
+// spec: AI-100 [M4]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_question_to_the_crawl_runs_without_connecting() {
     let b = Bench::new().await;
     runs_at_once(&b, ask()).await;
 }
@@ -284,6 +290,12 @@ async fn a_question_to_the_crawl_loads_the_missing_list() {
 async fn the_redirect_mapping_loads_the_missing_list() {
     let b = Bench::new().await;
     runs_after_a_restart(&b, redirects(&b)).await;
+}
+
+// spec: AI-011 [M4]
+// spec: AI-082 [M4]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_redirect_mapping_runs_without_connecting() {
     let b = Bench::new().await;
     runs_at_once(&b, redirects(&b)).await;
 }
@@ -320,6 +332,12 @@ async fn a_mapping_without_open_addresses_loads_nothing() {
 async fn link_suggestions_load_the_missing_list() {
     let b = Bench::new().await;
     runs_after_a_restart(&b, links()).await;
+}
+
+// spec: AI-011 [M4]
+// spec: AI-091 [M4]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn link_suggestions_runs_without_connecting() {
     let b = Bench::new().await;
     runs_at_once(&b, links()).await;
 }
@@ -331,6 +349,12 @@ async fn link_suggestions_load_the_missing_list() {
 async fn the_action_plan_loads_the_missing_list() {
     let b = Bench::new().await;
     runs_after_a_restart(&b, audit()).await;
+}
+
+// spec: AI-011 [M4]
+// spec: AI-106 [M4]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_action_plan_runs_without_connecting() {
     let b = Bench::new().await;
     runs_at_once(&b, audit()).await;
 }
