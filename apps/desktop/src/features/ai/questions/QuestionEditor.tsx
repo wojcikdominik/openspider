@@ -39,7 +39,8 @@ export function QuestionEditor({ target, segments, onClose, onSaved, track }: {
   const t = useT();
   const lang = useLanguageStore((s) => s.lang);
   const [text, setText] = useState(target.text);
-  const [view, setView] = useState<"json" | "form">("json");
+  // Startet mit dem Formular; was es nicht darstellen kann, öffnet in der JSON-Ansicht mit den Fehlern der Live-Prüfung.
+  const [view, setView] = useState<"json" | "form">(() => (readDefinition(target.text) ? "form" : "json"));
   // Nur eine im Dialog geänderte Ausführung wird mitgesendet; sonst bleibt der Profileintrag, wie er ist.
   const [routing, setRouting] = useState<QuestionRouting | null>(null);
   const [check, setCheck] = useState<SaveResult | null>(null);

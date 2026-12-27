@@ -50,7 +50,7 @@ test("Fragen-Editor: Formular und JSON-Ansicht zeigen dieselbe Frage; Ausführun
   const row = library.locator('tr[data-question-id="product-page"]');
   await row.getByRole("button", { name: "Edit" }).click();
   const editor = page.getByRole("dialog", { name: "Edit question: Product Page" });
-  await editor.getByRole("tab", { name: "Form" }).click();
+  await expect(editor.getByRole("tab", { name: "Form" })).toHaveAttribute("aria-selected", "true");
   await expect(editor.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Product Page");
 
   // Feld wählen, Höchstlänge und Pflichtfeld setzen; die JSON-Ansicht zeigt genau das.
@@ -81,7 +81,6 @@ test("Fragen-Editor: Formular und JSON-Ansicht zeigen dieselbe Frage; Ausführun
   await bibliothek.locator('tr[data-question-id="product-page"]').getByRole("button", { name: "Bearbeiten" }).click();
   const editorDe = page.getByRole("dialog", { name: "Frage bearbeiten: Product Page" });
   await expect(editorDe.locator("[data-ai-question-routing]").getByRole("button")).toContainText("Immer Decisions API");
-  await editorDe.getByRole("tab", { name: "Formular" }).click();
   await expect(editorDe.locator("[data-ai-question-form]")).toBeVisible();
   await axe(page, "[data-ai-question-editor]");
 });

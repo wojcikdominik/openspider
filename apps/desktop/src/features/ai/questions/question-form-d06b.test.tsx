@@ -11,6 +11,7 @@ import { usePrefs } from "../../../state/prefs";
 import { DEFAULT_APPEARANCE } from "../../../ui/tokens/theme";
 import { definitionText, type QuestionFieldError, type QuestionRouting } from "./api";
 import { editInput, jsonOnlyKeys, readDefinition, selectInput, toText, withKey, withScope, withSubject, withType, type Json, type Stash } from "./definition";
+import { NEW_QUESTION } from "./LibraryDialog";
 import { QuestionEditor } from "./QuestionEditor";
 
 const file = (name: string): string => readFileSync(resolve(process.cwd(), "../../tests/fixtures/ai/questions-ui", `${name}.question.json`), "utf8");
@@ -120,6 +121,25 @@ describe("Definition lesen und schreiben", () => {
 
 describe("Formular", () => {
   // spec: AI-030 [M4]
+  it("öffnet mit dem Formular; was es nicht darstellen kann, öffnet in der JSON-Ansicht mit dem Fehler", async () => {
+    const selected = () => screen.getAllByRole("tab").find((x) => x.getAttribute("aria-selected") === "true")!.textContent;
+    for (const text of [NEW_QUESTION, canonical("product-page"), canonical("blog-tone"), canonical("image-alt")]) {
+      await open(text);
+      expect(selected()).toBe("Form");
+      expect(document.querySelector("[data-ai-question-form]")).not.toBeNull();
+      cleanup();
+    }
+    errors = [{ field: "/inputs", message: "expected a list" } as QuestionFieldError];
+    for (const text of ['{ "id": ', '{ "id": "x", "inputs": "url" }']) {
+      await open(text);
+      expect(selected()).toBe("JSON");
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Question file (JSON)" }).value).toBe(text);
+      await waitFor(() => expect(document.querySelector('[data-ai-question-check] [data-field="/inputs"]')).not.toBeNull());
+      cleanup();
+    }
+  });
+
+  // spec: AI-030 [M4]
   // spec: AI-032 [M4]
   it("Feldauswahl, Pflichtfeld und Höchstlänge landen in der JSON-Ansicht; bloßes Ansehen ändert nichts", async () => {
     const text = file("product-page");
@@ -213,8 +233,8 @@ describe("Ausführung", () => {
     await waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    const last = saves().at(-1)!;
-    expect(last.dryRun).not.toBe(true);
+    // Die verzögerte Live-Prüfung kann nach dem Speichern noch laufen; gemeint ist der Aufruf, der speichert.
+    const last = saves().find((s) => !s.dryRun)!;
     expect(last.routing).toEqual({ mode: "structured-output", model: { provider: "anthropic", model: "claude-haiku-5-5", endpoint: "messages" } });
     expect(last.text).toBe(file("product-page"));
   });
