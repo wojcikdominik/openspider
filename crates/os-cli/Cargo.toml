@@ -92,6 +92,8 @@ os-fetch.workspace = true
 os-store.workspace = true
 os-engine.workspace = true
 os-analyze.workspace = true
+# Pixelbreite der Vorschläge (05 UI-038)
+os-parse.workspace = true
 os-export.workspace = true
 os-mcp.workspace = true
 # M2-F01 (3.2): Aufgabenplanung (os-sched, K2-07), API-Quellen und Rendering im CLI; nie os-app

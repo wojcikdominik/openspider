@@ -17,6 +17,7 @@
 //!   `EngineDeps::ai_queue`; ohne Schalter „KI (Vorschau)“ keine Warteschlange).
 pub mod consent_file;
 pub mod control;
+pub mod dataflow;
 pub mod env;
 pub mod images;
 pub mod items;

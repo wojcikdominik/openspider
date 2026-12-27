@@ -61,8 +61,8 @@ decide what Claude may do. Out of the box only **read** tools are enabled. Crawl
 after you tick "Agent may start crawls" in OpenSpider's MCP menu (or add `crawl` to
 `classes` in OpenSpider's `mcp.toml`). Export (`write`) and paid provider calls (`cost`)
 need their own classes, which the plugin's skills do not use. With every class enabled the
-server offers 17 tools. OpenSpider's AI switch only decides whether AI columns, tabs and issues
-appear in the crawl data the tools return; it adds no tools. The plugin never changes these
+server offers 20 tools, or 17 with OpenSpider's AI switch off: the switch also decides whether AI
+columns, tabs and issues appear in the crawl data the tools return. The plugin never changes these
 settings. Private and local network
 targets stay blocked unless you allow them in OpenSpider.
 

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use os_model::budget::MicroUsd;
 use os_model::Progress;
 use serde_json::json;
 
@@ -25,6 +26,8 @@ pub struct Reporter {
     kept_warnings: Mutex<Vec<String>>,
     /// Geschriebene Exportdateien (für die Laufhistorie).
     exported: Mutex<Vec<PathBuf>>,
+    /// Kosten bezahlter Dienste und Budget für die JSON-Zeilen (05 UI-013).
+    cost: Mutex<Option<(MicroUsd, Option<MicroUsd>)>>,
 }
 
 /// Höchstzahl gemerkter Warnungen.
@@ -53,6 +56,7 @@ impl Reporter {
             log_events: AtomicBool::new(false),
             kept_warnings: Mutex::new(Vec::new()),
             exported: Mutex::new(Vec::new()),
+            cost: Mutex::new(None),
         })
     }
 
@@ -148,6 +152,20 @@ impl Reporter {
         self.snapshot.lock().unwrap_or_else(|p| p.into_inner())["evnxt"] = value;
     }
 
+    /// Setzt `cost_usd` und `budget_usd` der folgenden JSON-Zeilen; ohne Budgetgrenze steht dort `null`.
+    pub fn cost(&self, spent: MicroUsd, budget: Option<MicroUsd>) {
+        *self.cost.lock().unwrap_or_else(|p| p.into_inner()) = Some((spent, budget));
+    }
+
+    fn with_cost(&self, mut line: serde_json::Value) -> String {
+        let usd = |m: MicroUsd| m.0 as f64 / MicroUsd::USD as f64;
+        if let Some((spent, budget)) = *self.cost.lock().unwrap_or_else(|p| p.into_inner()) {
+            line["cost_usd"] = json!(usd(spent));
+            line["budget_usd"] = json!(budget.map(usd));
+        }
+        line.to_string()
+    }
+
     /// Fehlermeldung (Export fehlgeschlagen o. Ä.); zählt nicht als Warnung.
     pub fn error(&self, msg: impl AsRef<str>) {
         write_stderr(&format!("Fehler: {}", msg.as_ref()));
@@ -161,7 +179,7 @@ impl Reporter {
         self.warnings.load(Ordering::SeqCst)
     }
 
-    /// Beginn einer Phase (`validate`, `crawl`, `analysis`, `export`, `send`, `notify`, `done`), nur mit
+    /// Beginn einer Phase (`validate`, `crawl`, `analysis`, `ai`, `export`, `send`, `notify`, `done`), nur mit
     /// `--json-progress`.
     pub fn phase(&self, name: &str) {
         if self.json && !self.quiet {
@@ -171,7 +189,7 @@ impl Reporter {
                 .unwrap_or_else(|p| p.into_inner())
                 .clone();
             line["phase"] = json!(name);
-            write_stderr(&line.to_string());
+            write_stderr(&self.with_cost(line));
         }
     }
 
@@ -200,7 +218,7 @@ impl Reporter {
                 "state": p.state.as_str(),
             });
             *self.snapshot.lock().unwrap_or_else(|p| p.into_inner()) = line.clone();
-            write_stderr(&line.to_string());
+            write_stderr(&self.with_cost(line));
         } else {
             write_stderr(&format!(
                 "Crawl: {} gecrawlt, {} in der Warteschlange ({:.1} URLs/s, {} s)",
@@ -223,5 +241,24 @@ mod tests {
         rep.info("c");
         rep.error("d");
         assert_eq!(rep.warnings(), 2);
+    }
+
+    // spec: UI-013 [M4]
+    // `--json-progress` liefert die Kosten als Zahl mit Punkt, unabhängig von der Sprache der Oberfläche; ohne bezahlte
+    // Dienste fehlen die Felder.
+    #[test]
+    fn json_lines_carry_raw_amounts() {
+        let rep = Reporter::new(true);
+        assert_eq!(
+            rep.with_cost(json!({"phase": "crawl"})),
+            r#"{"phase":"crawl"}"#
+        );
+        rep.cost(MicroUsd(3_210_000), Some(MicroUsd(5_000_000)));
+        let line = rep.with_cost(json!({}));
+        assert!(line.contains(r#""cost_usd":3.21"#), "{line}");
+        assert!(line.contains(r#""budget_usd":5.0"#), "{line}");
+        rep.cost(MicroUsd(0), None);
+        let line = rep.with_cost(json!({}));
+        assert!(line.contains(r#""budget_usd":null"#), "{line}");
     }
 }

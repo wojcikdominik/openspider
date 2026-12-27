@@ -18,6 +18,18 @@ pub(crate) struct CrawlService {
     finished: Mutex<HashSet<String>>,
     /// Angeforderte, noch nicht abgeschlossene Pause bzw. Stopp je Crawl (`busy`, AGENT-020).
     settling: Mutex<HashMap<String, &'static str>>,
+    /// Crawls, an denen dieser Prozess gerade arbeitet: KI-Werkzeug bzw. Fortsetzen (`busy`, AGENT-020, AGENT-030).
+    work: Mutex<HashMap<String, &'static str>>,
+}
+
+/// Belegt einen Crawl in [`CrawlService::work`], bis der Wert fällt.
+pub(crate) struct Reservation<'a>(&'a CrawlService, String);
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        let mut work = self.0.work.lock().unwrap_or_else(|p| p.into_inner());
+        work.remove(&self.1);
+    }
 }
 
 /// Was ein Steuerbefehl über einen Crawl dieses Prozesses wissen muss.
@@ -33,6 +45,12 @@ enum Live {
 fn busy_text(id: &str, what: &str) -> ToolError {
     ToolError::Busy(format!(
         "Crawl {id} is {what}; retry when crawl_status no longer reports Running"
+    ))
+}
+
+fn work_text(id: &str, what: &str) -> ToolError {
+    ToolError::Busy(format!(
+        "Crawl {id} is {what}; retry when that has finished"
     ))
 }
 impl std::fmt::Debug for CrawlService {
@@ -71,7 +89,7 @@ impl CrawlService {
             owner_kind: "mcp-stdio",
             renderer: None,
             // M4-D05 (08 AI-020 [M4], AI-039): KI-Warteschlange (automatische Ausführung, Pause/Fortsetzen über die
-            // Engine); ohne Schalter „KI (Vorschau)“ keine. KI-Werkzeuge baut M4-C02.
+            // Engine); ohne Schalter „KI (Vorschau)“ keine.
             ai_queue: os_ai::run::standalone_queue(
                 &os_store::paths::app_paths().settings,
                 "mcp-stdio",
@@ -160,6 +178,42 @@ impl CrawlService {
         } else {
             Live::Closing(handle.progress().state)
         })
+    }
+
+    /// Arbeitet dieser Prozess gerade selbst an dem Crawl (KI-Werkzeug, Fortsetzen)?
+    fn unreserved(&self, id: &str) -> Result<(), ToolError> {
+        let work = self.work.lock().unwrap_or_else(|p| p.into_inner());
+        work.get(id).map_or(Ok(()), |what| Err(work_text(id, what)))
+    }
+
+    fn reserve(&self, id: &str, what: &'static str) -> Result<Reservation<'_>, ToolError> {
+        let mut work = self.work.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(current) = work.get(id) {
+            return Err(work_text(id, current));
+        }
+        work.insert(id.to_owned(), what);
+        Ok(Reservation(self, id.to_owned()))
+    }
+
+    /// Kein laufender, anhaltender oder noch speichernder Crawl dieses Prozesses, kein anderes KI-Werkzeug (AGENT-030).
+    pub(crate) fn ai_check(&self, id: &str) -> Result<(), ToolError> {
+        self.unreserved(id)?;
+        self.engine_idle(id)
+    }
+
+    /// Wie [`Self::ai_check`] und belegt den Crawl für die Dauer des Laufs.
+    pub(crate) fn ai_begin(&self, id: &str) -> Result<Reservation<'_>, ToolError> {
+        let held = self.reserve(id, "used by an AI task")?;
+        self.engine_idle(id)?;
+        Ok(held)
+    }
+
+    fn engine_idle(&self, id: &str) -> Result<(), ToolError> {
+        match self.live(id)? {
+            Live::None => Ok(()),
+            Live::Running(pending) => Err(busy_text(id, pending.unwrap_or("running"))),
+            Live::Closing(_) => Err(busy_text(id, "still saving its final state")),
+        }
     }
 
     /// Sendet Pause bzw. Stopp an die laufende Engine; eine zweite Anforderung während des Anhaltens ist `busy`.
@@ -253,6 +307,8 @@ impl CrawlService {
             }
             Live::Closing(_) | Live::None => {}
         }
+        // Ein Stopp leert die Besitzerangaben, die der KI-Lauf dieses Prozesses gerade hält.
+        self.unreserved(id)?;
         let crawl = super::tools::common::open_crawl(ctx, &json!({"crawl_id":id}))?;
         let state = crawl.file.effective_state(&SystemClock).map_err(invalid)?;
         // 08 AI-020 [M4] (Wirkung b): fremder aktiver Besitzer wie ein fremd laufender Crawl (Fehler ohne `busy`).
@@ -310,6 +366,7 @@ impl CrawlService {
         if matches!(live, Live::Closing(_)) {
             return Err(busy_text(id, "still saving its final state"));
         }
+        let _resuming = self.reserve(id, "being resumed")?;
         let deps = self.deps(None);
         Self::check_browser(&crawl.cfg)?;
         let fetch_cfg =

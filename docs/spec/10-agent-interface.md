@@ -343,6 +343,7 @@ Meilensteine (OS-Festlegung, einzige Quelle der Zuordnung): **M1** (headless, ST
   - [ ] Laufender Crawl im eigenen Prozess → `busy`, 0 Requests; nach dem Pausieren desselben Crawls liefert der erste Aufruf die Kostenschätzung, der zweite mit `confirm: true` führt aus; die Zahl gecrawlter URLs bleibt gleich, `crawl_status` meldet weiter `Paused`.
   - [ ] Gestoppter Crawl (Endgrund `stopped`) mit 16 offenen Einträgen: erster Aufruf liefert die Kostenschätzung über die 16 offenen Einträge, `confirm: true` sendet genau diese 16; Einträge mit `Success` werden nicht erneut angefragt (Mock-Zähler).
   - [ ] Zwei Server auf derselben Crawl-Datei ohne laufenden Besitzer: Während `openspider-mcp` A einen KI-Lauf ausführt (ai-mock `hold`), liefert `run_decisions` über Server B `busy` mit Besitzerangabe; nach dem Ende des Laufs von A gelingt der Aufruf über B.
+- **Klarstellung 27.12.2026 (M4-C02, Parameter):** `question_set` ist eine Liste von IDs aktiver Fragen der Crawl-Konfiguration; ohne Angabe gelten alle aktiven. `segment` ist der genaue Name eines Segments; bei `internal_link_suggestions` begrenzt es die Zielseiten. `redirect_mapping` verhält sich wie ein erneuter Lauf in der App (AI-080 bis AI-083): Gespeicherte Einstellungen und von Hand bestätigte Zuordnungen bleiben, alles andere wird neu berechnet. `suggest_metadata` folgt als eigenes Paket; bis dahin bietet der Server mit eingeschaltetem Schalter die drei anderen an.
 
 ## F. Fokussierter Crawl nach Seitentyp (Idee des Nutzers, 16.10.2026 – Meilenstein: nach 1.0, zusammen mit M4)
 

@@ -39,6 +39,12 @@ const AI_FLAGS: [&str; 9] = [
     "--export-query",
 ];
 
+/// Gebaute KI-Werkzeuge; `suggest_metadata` ist noch ein Platzhalter und wird nie angeboten (PLUGIN-N1).
+const BUILT_AI_TOOLS: [&str; 3] = [
+    "run_decisions",
+    "redirect_mapping",
+    "internal_link_suggestions",
+];
 const AI_TOOLS: [&str; 4] = [
     "run_decisions",
     "suggest_metadata",
@@ -142,21 +148,21 @@ fn switch_off_general_help_names_no_ai_option() {
 
 // spec: UI-004 [M4]
 // acceptance: independent
-// 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: mit Schalter an nennt die Gesamthilfe die KI-Optionen aus
-// OUT-201/AI-022): In 1.1 sind die KI-Optionen ohne Funktion und auch mit Schalter an nicht in der Gesamthilfe.
+// 08 AI-022, Nachtrag 02.12.2026: Ab 1.2 nennt die Gesamthilfe mit Schalter an die KI-Optionen aus OUT-201/AI-022 (in 1.1
+// waren sie auch dann ausgeblendet, K4-106).
 #[test]
 fn switch_on_general_help_names_the_ai_options() {
     let env = env_with(true);
     let run = env.run(&["--help"]);
     assert_eq!(run.code, 0, "{}", run.dump());
-    let shown: Vec<&str> = AI_FLAGS
+    let missing: Vec<&str> = AI_FLAGS
         .iter()
         .copied()
-        .filter(|f| mentions_flag(&run.stdout, f))
+        .filter(|f| !mentions_flag(&run.stdout, f))
         .collect();
     assert!(
-        shown.is_empty(),
-        "KI-Optionen in --help bei Schalter an (in 1.1 ausgeblendet): {shown:?}"
+        missing.is_empty(),
+        "KI-Optionen fehlen in --help bei Schalter an: {missing:?}"
     );
 }
 
@@ -234,15 +240,15 @@ fn normalized(answer: &Value, name: &str) -> String {
 // acceptance: independent
 // spec: AGENT-042
 // spec: UI-004 [M4]
-// `openspider mcp --allow cost`: PLUGIN-N1 (umgestellt) – die vier KI-Werkzeuge sind Platzhalter und stehen in
-// keiner Schalterstellung in `tools/list`; die Liste ist bei Schalter an und aus dieselbe.
+// `openspider mcp --allow cost`: Die gebauten KI-Werkzeuge stehen nur bei Schalter an in `tools/list`, der Platzhalter nie
+// (PLUGIN-N1); sonst ist die Liste dieselbe.
 #[test]
-fn openspider_mcp_lists_the_same_tools_in_both_switch_positions() {
+fn openspider_mcp_lists_the_ai_tools_only_with_the_switch_on() {
     let on = tool_names(&mcp_session(&env_with(true), &["--allow", "cost"], &[])[&2]);
     let off = tool_names(&mcp_session(&env_with(false), &["--allow", "cost"], &[])[&2]);
     for tool in AI_TOOLS {
         assert!(
-            !on.iter().any(|n| n == tool),
+            on.iter().any(|n| n == tool) == BUILT_AI_TOOLS.contains(&tool),
             "{tool} bei Schalter an: {on:?}"
         );
         assert!(
@@ -250,7 +256,9 @@ fn openspider_mcp_lists_the_same_tools_in_both_switch_positions() {
             "{tool} bei Schalter aus: {off:?}"
         );
     }
-    assert_eq!(on, off, "Werkzeugliste hängt vom Schalter ab");
+    let mut rest = on;
+    rest.retain(|n| !BUILT_AI_TOOLS.contains(&&n[..]));
+    assert_eq!(rest, off, "sonst dieselbe Werkzeugliste");
 }
 
 // spec: AGENT-030
