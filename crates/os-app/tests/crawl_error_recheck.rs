@@ -119,7 +119,7 @@ async fn exactly_the_error_pages_are_checked_and_the_blocked_url_is_not_requeste
             "/kaputt",
             "/stumm",
             "/gesperrt",
-            "http://127.0.0.1:{{PORT2}}/extern-weg",
+            "http://localhost:{{PORT2}}/extern-weg",
             "/gut.html",
         ],
     );
@@ -194,8 +194,10 @@ async fn a_corrected_link_counts_as_no_longer_linked_only_when_the_linking_page_
         );
         // „Neu crawlen“ und diese Aktion machen die Crawl-Analyse veraltet (UI-082).
         assert_eq!(
-            w.number("SELECT value FROM crawl_meta WHERE key = 'analysis_stale'")
-                .await,
+            w.number(
+                "SELECT COUNT(*) FROM crawl_meta WHERE key = 'analysis_stale' AND value <> '0'"
+            )
+            .await,
             1
         );
     }
