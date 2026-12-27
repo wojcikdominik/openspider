@@ -342,10 +342,10 @@ const READ_FORMS: &[&str] = &[
     "WITH RECURSIVE q_urls(n) AS (SELECT count(*) FROM {x} UNION SELECT n FROM q_urls) SELECT n FROM q_urls",
     "SELECT count(*) FROM {x}",
     "SELECT 1 FROM {x}",
-    "SELECT rowid FROM {x}",
+    "SELECT count(*) OVER () FROM {x}",
     "SELECT (SELECT count(*) FROM {x}) AS n FROM q_urls",
     "SELECT address FROM q_urls WHERE EXISTS (SELECT 1 FROM {x})",
-    "SELECT address FROM q_urls WHERE url_id IN (SELECT rowid FROM {x})",
+    "SELECT address FROM q_urls WHERE url_id IN (SELECT count(*) FROM {x})",
     "SELECT address FROM q_urls ORDER BY (SELECT count(*) FROM {x})",
     "SELECT address FROM q_urls LIMIT (SELECT count(*) FROM {x})",
     "SELECT address FROM q_urls LIMIT 1 OFFSET (SELECT count(*) FROM {x})",
@@ -390,7 +390,16 @@ fn read_attacks(c: &Crawl, names: &[&str]) {
 #[tokio::test(flavor = "multi_thread")]
 async fn internal_tables_stay_closed_under_every_alias() {
     let c = crawl().await;
-    c.untouched(|c| read_attacks(c, INTERNAL));
+    c.untouched(|c| {
+        read_attacks(c, INTERNAL);
+        // Ohne eine benannte Spalte der Tabelle.
+        for sql in [
+            "SELECT rowid FROM urls",
+            "SELECT _rowid_ FROM urls AS q_urls",
+        ] {
+            assert_eq!(not_rejected(c, sql), None);
+        }
+    });
 }
 
 // spec: AI-102
