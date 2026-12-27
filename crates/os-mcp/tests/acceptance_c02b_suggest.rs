@@ -720,6 +720,7 @@ async fn accepted_and_edited_suggestions_stay_untouched() {
     f.checkpoint_and_truncate().unwrap();
     drop(f);
     let decided = c.records("title");
+    assert_eq!(decided[&addr("/c/")].review, ReviewStatus::Rejected);
     let before = b.mock.posts().len();
 
     let a = s.suggest(&c, "title", args(false));
@@ -732,11 +733,10 @@ async fn accepted_and_edited_suggestions_stay_untouched() {
     for path in ["/c/", "/d/"] {
         let (old, new) = (&decided[&addr(path)], &after[&addr(path)]);
         assert_ne!(new.run_id, old.run_id, "{path}: neu erzeugt");
+        assert_eq!(new.review, ReviewStatus::Open, "{path}");
         assert_eq!(new.status, "Valid", "{path}");
         assert!(new.accepted.is_none(), "{path}");
     }
-    // Welchen `Review Status` der neu erzeugte Vorschlag von `/c/` trägt, sagt die Spec nicht (gemeldet, nicht geprüft).
-    assert_eq!(after[&addr("/d/")].review, ReviewStatus::Open);
     let again = asked(&b.mock.posts()[before..]);
     assert!(again.is_subset(&addrs(&["/c/", "/d/"])), "{again:?}");
 }
