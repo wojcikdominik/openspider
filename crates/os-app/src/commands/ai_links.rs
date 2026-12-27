@@ -17,11 +17,11 @@ use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
 use os_ai::tasks::links::run::{
     estimate as estimate_job, fields, has_vectors, run_blocking, segments, LinksError, LinksJob,
-    PageLoader, VectorChooser,
+    PageLoader, SearchHooks, VectorChooser,
 };
 use os_ai::tasks::links::LinkSettings;
 use os_analyze::semantic;
-use os_model::CrawlConfig;
+use os_model::{CancelToken, CrawlConfig};
 use os_store::ai::link_suggestions::{self as store, ViewRow};
 use os_store::ai::suggestions::ReviewStatus;
 use serde::Deserialize;
@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 use super::ai_run::{job_error, own_crawl_running, precheck, preview_required, run_env};
 use crate::dto::ai::{AiRunArgs, AiRunSelection};
 use crate::dto::{CmdError, ErrorCode};
+use crate::ops::ProgressSink;
 use crate::registry::{CmdResult, CommandMeta, Handler, Registry};
 use crate::runtime::error::{internal, parse_args, store_error, to_json};
 use crate::runtime::sessions::SessionInfo;
@@ -37,6 +38,8 @@ use crate::{App, CallCtx, WindowId};
 
 /// Bezeichnung der Operation.
 pub const OP_LABEL: &str = "op-ai-links";
+/// Bezeichnung der Paarsuche vor dem Voranschlag.
+pub const SEARCH_OP_LABEL: &str = "op-ai-links-search";
 /// Aufgabe in `AiRunArgs::tasks`, mit der der Voranschlag die Linkvorschläge meint.
 pub const TASK: &str = "link-anchor";
 
@@ -141,11 +144,35 @@ fn links_error(e: LinksError) -> CmdError {
             CmdError::new(ErrorCode::InvalidInput, "err-ai-links-settings").with_detail(detail)
         }
         LinksError::Job(e) => job_error(e),
+        LinksError::Cancelled => CmdError::new(ErrorCode::Cancelled, "err-cancelled"),
     }
 }
 
 fn setting_error(field: &str) -> CmdError {
     CmdError::invalid_input("err-ai-links-setting", field)
+}
+
+/// Verbindet die Paarsuche mit einer Operation. Danach ist der Umfang wieder unbekannt.
+fn hooks(token: CancelToken, progress: ProgressSink) -> SearchHooks {
+    SearchHooks {
+        cancelled: Arc::new(move || token.is_cancelled()),
+        progress: Arc::new(move |done, total| {
+            if done < total {
+                progress.report(done, Some(total));
+            } else {
+                progress.report(0, None);
+            }
+        }),
+    }
+}
+
+/// Bricht die Operation ab, wenn niemand mehr auf sie wartet.
+struct CancelOnDrop(App, String);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.ops().cancel(&self.1);
+    }
 }
 
 fn job(s: &SessionInfo, settings: LinkSettings, confirmed: bool, retry_refusals: bool) -> LinksJob {
@@ -167,6 +194,7 @@ fn job(s: &SessionInfo, settings: LinkSettings, confirmed: bool, retry_refusals:
         }),
         confirmed,
         retry_refusals,
+        search: SearchHooks::default(),
     }
 }
 
@@ -209,10 +237,27 @@ fn estimate(
         let settings = settings_for(&app, &ctx.window, &s).await?;
         let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
         let retry = args.selection == Some(AiRunSelection::Refusals);
-        let rows = blocking(move || {
-            estimate_job(&env, &job(&s, settings, false, retry)).map_err(links_error)
-        })
-        .await?;
+        // Die Paarsuche dauert bei großen Crawls Minuten: eigene Operation mit Fortschritt und Abbruch.
+        let (send, rows) = tokio::sync::oneshot::channel();
+        let op = app
+            .ops()
+            .spawn(SEARCH_OP_LABEL, true, move |token, progress| {
+                Box::pin(async move {
+                    let rows = blocking(move || {
+                        let mut job = job(&s, settings, false, retry);
+                        job.search = hooks(token, progress);
+                        estimate_job(&env, &job).map_err(links_error)
+                    })
+                    .await;
+                    let end = rows.as_ref().map(|_| Value::Null).map_err(Clone::clone);
+                    let _ = send.send(rows);
+                    end
+                })
+            });
+        let _cancel = CancelOnDrop(app.clone(), op.op_id);
+        let rows = rows
+            .await
+            .map_err(|e| internal("ai.costEstimate", e.to_string()))??;
         Ok(rows
             .into_iter()
             .map(|r| (r.estimate, r.reasoning, Some(r.requests)))
@@ -258,12 +303,15 @@ fn links_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
         let settings = settings_for(app, &ctx.window, &s).await?;
         let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
         let retry = args.run.selection == Some(AiRunSelection::Refusals);
-        let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
+        let handle = app.ops().spawn(OP_LABEL, true, move |token, progress| {
             Box::pin(async move {
                 let abort_path = s.path.clone();
                 let cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+                let search = hooks(token.clone(), progress);
                 let outcome = blocking(move || {
-                    run_blocking(env, job(&s, settings, args.confirmed, retry)).map_err(links_error)
+                    let mut job = job(&s, settings, args.confirmed, retry);
+                    job.search = search;
+                    run_blocking(env, job).map_err(links_error)
                 })
                 .await?;
                 drop(cancel);

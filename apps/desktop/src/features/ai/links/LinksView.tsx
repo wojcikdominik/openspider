@@ -6,9 +6,9 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useFormat, useT } from "../../../i18n";
 import { toCmdError, type CmdError } from "../../../ipc/errors";
 import { exportApi } from "../../../ipc/export";
-import type { OpHandle } from "../../../ipc/gen/OpHandle";
+import { op } from "../../../ipc/op";
 import { useSession } from "../../../state/session";
-import { Button, Checkbox, Select, TextField } from "../../../ui/primitives";
+import { Button, Checkbox, ProgressBar, Select, TextField } from "../../../ui/primitives";
 import { lockHint, useAiCrawlLock } from "../cost/lock";
 import { startAiRun } from "../run";
 import { waitForOp } from "../search/api";
@@ -16,6 +16,7 @@ import {
   DEFAULT_SETTINGS,
   EXPORT_NAME,
   FILTERS,
+  LINK_OPS,
   PAGE_SIZE,
   linksApi,
   linksErrorText,
@@ -218,8 +219,8 @@ function ExportSection({ chooseFolder, busy, act }: { chooseFolder: ChooseFolder
   const [askPath, setAskPath] = useState(false);
   const [dir, setDir] = useState("");
   const write = (folder: string) => act(async () => {
-    const op = await exportApi.bulk({ name: EXPORT_NAME, dir: folder, format, singleWorkbook: false });
-    const done = await waitForOp(op.opId);
+    const started = await exportApi.bulk({ name: EXPORT_NAME, dir: folder, format, singleWorkbook: false });
+    const done = await waitForOp(started.opId);
     if (done.state !== "done") return { kind: "error", text: done.error ? linksErrorText(t, done.error) : t("ai-links-cancelled") };
     setAskPath(false);
     return { kind: "ok", text: t("ai-links-exported", { path: String((done.result as { path?: string } | null)?.path ?? folder) }) };
@@ -244,6 +245,25 @@ function ExportSection({ chooseFolder, busy, act }: { chooseFolder: ChooseFolder
         </div>
       )}
     </section>
+  );
+}
+
+/** Laufender Vorgang: Fortschritt der Paarsuche, danach nur „Läuft…“; abbrechbar, solange der Kern eine Operation meldet. */
+function Running() {
+  const t = useT();
+  const running = useSession((s) => Object.values(s.ops).find((o) => o.state === "running" && LINK_OPS.includes(o.labelKey)));
+  const [cancelled, setCancelled] = useState<string | null>(null);
+  const percent = running?.total ? Math.floor((running.done / running.total) * 100) : null;
+  return (
+    <div className="os-ai-links" data-ai-links-running>
+      <p className="os-hint" role="status">{t(percent === null ? "ai-links-running" : "ai-links-searching")}</p>
+      {percent !== null && <><ProgressBar label={t("ai-links-searching")} value={percent} /><p className="os-hint">{t("ai-links-percent", { percent })}</p></>}
+      {running && (
+        <div className="os-ai-links-row">
+          <Button isDisabled={cancelled === running.opId} onPress={() => { setCancelled(running.opId); void op.cancel({ opId: running.opId }).catch(() => setCancelled(null)); }}>{t("ai-links-cancel")}</Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -306,8 +326,7 @@ export function LinksBody({ chooseFolder = nativeFolder }: { chooseFolder?: Choo
     const started = await startAiRun({ tasks: ["link-anchor"], sample: null, budgetMicroUsd: null }, "ai.linksRun", { prepare: () => linksApi.plan(settings) });
     if (started.state === "declined") return { kind: "ok", text: t("ai-links-declined") };
     if (started.state === "failed") return { kind: "error", text: linksErrorText(t, started.error) };
-    const op: OpHandle = started.op;
-    const done = await waitForOp(op.opId);
+    const done = await waitForOp(started.op.opId);
     if (done.state !== "done") return { kind: "error", text: done.error ? linksErrorText(t, done.error) : t("ai-links-cancelled") };
     const r = done.result as unknown as RunResult;
     if (r.commitErrors.length > 0) return { kind: "error", text: t("ai-links-save-failed") };
@@ -329,7 +348,7 @@ export function LinksBody({ chooseFolder = nativeFolder }: { chooseFolder?: Choo
     <div className="os-ai-links" data-ai-links aria-busy={busy}>
       {lock && <p className="os-hint" role="note">{lockHint(t, lock)}</p>}
       {message && <p className={message.kind === "error" ? "os-error" : "os-hint"} role={message.kind === "error" ? "alert" : "status"} data-ai-links-message={message.kind}>{message.text}</p>}
-      {busy && <p className="os-hint" role="status">{t("ai-links-running")}</p>}
+      {busy && <Running />}
       {error && <p className="os-error" role="alert" data-ai-links-error>{linksErrorText(t, error)}</p>}
       {!list && !error && <p className="os-hint">{t("ai-links-loading")}</p>}
       {list && !list.available && <p className="os-hint" role="note" data-ai-links-no-embeddings>{t("ai-links-no-embeddings")}</p>}

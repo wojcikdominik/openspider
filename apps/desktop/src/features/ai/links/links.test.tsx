@@ -113,6 +113,24 @@ describe("Ansicht „Interne Linkvorschläge“", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Nicht übernommen: 1");
   });
 
+  // spec: AI-090
+  it("zeigt den Fortschritt der Paarsuche und bricht sie ab", async () => {
+    let fail: (e: unknown) => void = () => {};
+    core.handlers.set("ai.linksPlan", () => new Promise((_, reject) => { fail = reject; }));
+    core.handlers.set("op.cancel", (a) => { calls.push({ name: "op.cancel", args: a as Args }); return null; });
+    render(<LinksBody />);
+    fireEvent.click(await screen.findByRole("button", { name: "Vorschläge erstellen" }));
+    await screen.findByText("Läuft…");
+    act(() => useSession.setState({ ops: { s1: { opId: "s1", labelKey: "op-ai-links-search", done: 425, total: 1000, state: "running" } } }));
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
+    expect(screen.getByText("42 %")).toBeTruthy();
+    fireEvent.click(button("Abbrechen"));
+    await waitFor(() => expect(named("op.cancel")).toEqual([{ opId: "s1" }]));
+    act(() => { useSession.setState({ ops: {} }); fail(new IpcError(localError("Cancelled", "err-cancelled"))); });
+    expect((await screen.findByRole("alert")).textContent).toBe("Der Vorgang wurde abgebrochen.");
+    expect(document.querySelector("[data-ai-links-running]")).toBeNull();
+  });
+
   // spec: AI-091, AI-093
   it("ändert die Auswahl ohne Lauf und meldet ungültige Werte des Kerns", async () => {
     list = filled();

@@ -338,6 +338,34 @@ async fn link_positions_belong_to_the_text_of_the_page() {
     assert_eq!(linked, ["das Zelt"]);
 }
 
+// spec: AI-090, AI-012
+// Die Paarsuche vor dem Voranschlag ist eine eigene Operation; ihr Abbruch beendet den Voranschlag, gesendet wird nichts.
+#[tokio::test]
+async fn the_search_before_the_estimate_is_an_operation_and_can_be_cancelled() {
+    let b = bench(true).await;
+    b.call("ai.linksPlan", json!({})).await;
+    b.grant().await;
+    let before = b.requests();
+    let args = json!({"tasks": ["link-anchor"]});
+    let estimate = b.error("ai.costEstimate", args.clone());
+    let cancel = async {
+        loop {
+            let ops = b.app.ops().active_statuses();
+            if let Some(op) = ops.iter().find(|o| o.label_key == "op-ai-links-search") {
+                return b.app.ops().cancel(&op.op_id);
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    // Ein Thread: Der Abbruch kommt, bevor die eben angemeldete Operation zu rechnen beginnt.
+    let (error, cancelled) = tokio::join!(estimate, cancel);
+    assert!(cancelled);
+    assert_eq!(error.code, os_app::dto::ErrorCode::Cancelled);
+    let view = b.call("ai.costEstimate", args).await;
+    assert!(view.to_string().contains("link-anchor"), "{view}");
+    assert_eq!(b.requests(), before);
+}
+
 // spec: AI-090
 #[tokio::test]
 async fn without_embeddings_the_function_is_not_available() {

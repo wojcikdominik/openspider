@@ -70,6 +70,8 @@ export interface RunResult {
 
 /** Zeilen je Seite der Tabelle. */
 export const PAGE_SIZE = 100;
+/** Operationen der Linkvorschläge im Kern: Paarsuche vor dem Voranschlag und Lauf. */
+export const LINK_OPS: readonly string[] = ["op-ai-links-search", "op-ai-links"];
 /** Name im Exportkatalog. */
 export const EXPORT_NAME = "AI Suggestions:AI Link Suggestions";
 
@@ -124,6 +126,7 @@ export function linksErrorText(t: TFn, e: CmdError): string {
     case "err-ai-links-settings": return t("ai-links-err-settings");
     case "err-ai-links-no-embeddings": return t("ai-links-no-embeddings");
     case "err-crawl-readonly": return t("ai-links-err-readonly");
+    case "err-cancelled": return t("ai-links-cancelled");
     case "err-no-crawl": return t("ai-links-no-crawl");
     default: {
       if (e.messageKey.startsWith("err-ai-")) return runMessage(e, t);
