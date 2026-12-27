@@ -220,7 +220,7 @@ async fn tool_and_parameter_descriptions_in_tools_list_are_english() {
 /// - verändert Zustand: startet/steuert Crawls, schreibt Dateien oder löst Anbieteraufrufe aus;
 /// - kann zerstören: beendet, löscht oder überschreibt unwiderruflich (`stop_crawl`; `export` überschreibt nie);
 /// - wirkt nach außen: kann Anfragen an fremde Server senden (Crawl, Linkmetrik-/KI-Anbieter) → `openWorldHint`.
-const CLASSIFICATION: [(&str, bool, bool, bool, bool); 20] = [
+const CLASSIFICATION: [(&str, bool, bool, bool, bool); 21] = [
     ("list_crawls", true, false, false, false),
     ("crawl_overview", true, false, false, false),
     ("query_urls", true, false, false, false),
@@ -241,8 +241,7 @@ const CLASSIFICATION: [(&str, bool, bool, bool, bool); 20] = [
     ("run_decisions", false, true, false, true),
     ("redirect_mapping", false, true, false, true),
     ("internal_link_suggestions", false, true, false, true),
-    // PLUGIN-N1: `suggest_metadata` ist noch ein Platzhalter und wird nicht angeboten:
-    // ("suggest_metadata", false, true, false, true),
+    ("suggest_metadata", false, true, false, true),
 ];
 
 /// Server mit allen Klassen und den Werkzeugen, die er bei der Schalterstellung `preview` anbietet.
@@ -375,8 +374,9 @@ async fn descriptions_are_english_without_internal_ids_in_both_switch_positions(
 }
 
 /// Mit Schalter „KI“ zusätzlich angebotene Werkzeuge (AGENT-030); sie stehen am Anfang der Liste.
-const OFFERED_AI: [&str; 3] = [
+const OFFERED_AI: [&str; 4] = [
     "run_decisions",
+    "suggest_metadata",
     "redirect_mapping",
     "internal_link_suggestions",
 ];
@@ -422,7 +422,7 @@ async fn normalized_call(client: &RunningService<RoleClient, ()>, name: &str) ->
 // spec: AGENT-030
 // Bei voller Freigabe ist `tools/list` ohne Schalter genau die Liste der 17, mit Schalter kommen die KI-Werkzeuge hinzu.
 // Ein Aufruf eines nicht angebotenen Namens (auch mit `confirm: true`) erhält dieselbe Antwort wie ein Name, den es nie
-// gab; das gilt für den Platzhalter `suggest_metadata` in beiden Stellungen.
+// gab.
 #[tokio::test]
 async fn tools_that_are_not_offered_are_neither_listed_nor_callable() {
     for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {

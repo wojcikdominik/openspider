@@ -19,9 +19,10 @@ use serde_json::{json, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_openspider-mcp");
 const WAIT: Duration = Duration::from_secs(60);
-/// Gebaute KI-Werkzeuge; `suggest_metadata` ist noch ein Platzhalter und wird nie angeboten (PLUGIN-N1).
-const BUILT_AI_TOOLS: [&str; 3] = [
+/// Gebaute KI-Werkzeuge (AGENT-030).
+const BUILT_AI_TOOLS: [&str; 4] = [
     "run_decisions",
+    "suggest_metadata",
     "redirect_mapping",
     "internal_link_suggestions",
 ];
@@ -123,7 +124,7 @@ fn normalized(answer: &Value, name: &str) -> String {
 // acceptance: independent
 // spec: AGENT-042
 // Keine Einstellungsdatei = Standard (seit K4-19 an, 05 UI-004 Nachtrag 01.12.2026). Mit
-// `--allow cost` nennt `tools/list` dann die gebauten KI-Werkzeuge, den Platzhalter `suggest_metadata` nicht (PLUGIN-N1).
+// `--allow cost` nennt `tools/list` dann die KI-Werkzeuge.
 #[test]
 fn the_default_lists_the_built_ai_tools_with_cost_allowed() {
     let home = home_with(None);

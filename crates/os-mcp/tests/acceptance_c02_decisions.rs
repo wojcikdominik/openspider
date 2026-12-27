@@ -38,8 +38,9 @@ const AI_TOOLS: [&str; 4] = [
     "redirect_mapping",
     "internal_link_suggestions",
 ];
-const BUILT: [&str; 3] = [
+const BUILT: [&str; 4] = [
     "run_decisions",
+    "suggest_metadata",
     "redirect_mapping",
     "internal_link_suggestions",
 ];
