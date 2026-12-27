@@ -1,0 +1,29 @@
+.os-ask, .os-ask form, .os-ask-options, .os-ask-save { display: grid; gap: var(--os-space-8); min-width: 0; }
+.os-ask p { margin: 0; }
+.os-ask textarea { width: 100%; resize: vertical; font: inherit; height: auto; }
+.os-ask summary { cursor: pointer; }
+.os-ask-options { padding-block: var(--os-space-8); }
+.os-ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-8); }
+.os-ask-editor { position: relative; border: 1px solid var(--os-border); min-width: 0; }
+.os-ask-editor:focus-within { outline: 2px solid var(--os-focus); outline-offset: 1px; }
+.os-ask-editor .cm-editor { min-height: 96px; max-height: 240px; background: var(--os-bg-surface); color: var(--os-text); }
+.os-ask-editor .cm-editor.cm-focused { outline: none; }
+.os-ask-editor .cm-scroller { overflow: auto; font-family: var(--os-font-mono); }
+.os-ask-editor .cm-content { caret-color: var(--os-text); min-height: 96px; }
+.os-ask-tok-keyword { font-weight: 700; }
+.os-ask-tok-view { text-decoration: underline dotted; }
+.os-ask-tok-string, .os-ask-tok-comment { color: var(--os-text-muted); }
+.os-ask-tok-comment, .os-ask-tok-number { font-style: italic; }
+.os-ask-completions { list-style: none; margin: 0; padding: var(--os-space-4); border-block-start: 1px solid var(--os-border); background: var(--os-bg-surface); max-height: 160px; overflow: auto; font-family: var(--os-font-mono); }
+.os-ask-completions li { padding: var(--os-space-4); cursor: pointer; }
+.os-ask-completions li[aria-selected="true"] { outline: 1px solid var(--os-focus); outline-offset: -1px; font-weight: 700; }
+.os-ask-result { --os-ask-row: 28px; max-height: 320px; overflow: auto; border: 1px solid var(--os-border); }
+.os-ask-result table { border-collapse: collapse; min-width: 100%; }
+.os-ask-result thead th { position: sticky; top: 0; background: var(--os-bg-surface); text-align: start; }
+.os-ask-result th, .os-ask-result td { height: var(--os-ask-row); box-sizing: border-box; padding-block: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-ask-result td[data-number] { text-align: end; font-variant-numeric: tabular-nums; }
+.os-ask pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--os-font-mono); }
+.os-ask-schema { max-height: 320px; overflow: auto; }
+.os-ask-list ul { list-style: none; margin: 0; padding: 0; }
+.os-ask-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--os-space-8); }
+.os-ask-list .os-link { text-align: start; overflow-wrap: anywhere; min-width: 0; }
