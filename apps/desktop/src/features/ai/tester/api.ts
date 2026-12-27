@@ -50,8 +50,18 @@ export interface TestSample {
   imageBase64?: string;
 }
 
+/** Noch nicht gespeicherte Frage aus dem Fragen-Editor (JSON-Text, vom Kern bereits als gültig gemeldet). */
+export interface TestDraft {
+  text: string;
+  subject: string;
+}
+
 export interface TestArgs {
-  question: string;
+  question?: string;
+  /** Entwurf statt `question`. */
+  definition?: string;
+  /** Entwurf nur für die Einwilligung vormerken (AI-018), nichts senden. */
+  prepare?: boolean;
   paths: TestPath[];
   urls?: string[];
   sample?: TestSample;

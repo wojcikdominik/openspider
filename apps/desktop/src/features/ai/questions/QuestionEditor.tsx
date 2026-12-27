@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useLanguageStore, useT } from "../../../i18n";
 import { toCmdError } from "../../../ipc/errors";
 import { Dialog, DialogFooter, Tabs } from "../../../ui/primitives";
+import { TesterButton } from "../tester/TesterButton";
 import { questionsApi, segmentOf, type QuestionRouting, type SaveResult } from "./api";
 import { readDefinition, toText } from "./definition";
 import { QuestionForm } from "./QuestionForm";
@@ -151,6 +152,10 @@ export function QuestionEditor({ target, segments, onClose, onSaved, track }: {
           error={routingError && fieldErrorText(t, lang, routingError)}
           onChange={setRouting}
         />
+        {/* 08 AI-042: testet die Frage, wie sie gerade im Editor steht; dafür muss sie gültig sein. */}
+        <div data-ai-question-test>
+          <TesterButton draft={{ text, subject: typeof def?.subject === "string" ? def.subject : "page" }} isDisabled={checking || !check?.ok} />
+        </div>
         <section aria-label={t("ai-q-editor-scope")} data-ai-question-scope>
           <h4 className="os-ai-q-subhead">{t("ai-q-editor-scope")}</h4>
           {segment !== null ? (
