@@ -357,6 +357,48 @@ pub fn load_pages(path: &Path, cfg: &CrawlConfig) -> Result<Vec<PageAiFields>, S
     Ok(out)
 }
 
+/// Gespeichertes HTML einer Seite, im Rendering-Modus zuerst das gerenderte.
+fn html_of(
+    file: &CrawlFile,
+    id: i64,
+    rendering: bool,
+) -> Result<Option<os_store::queries::StoredHtml>, StoreError> {
+    let url_id = os_model::UrlId(id);
+    let rendered = if rendering {
+        os_store::queries::stored_rendered_html(file, url_id)?
+    } else {
+        None
+    };
+    match rendered {
+        Some(dom) => Ok(Some(dom)),
+        None => os_store::queries::stored_html(file, url_id),
+    }
+}
+
+/// Text des Inhaltsbereichs einer Seite mit den Stellen ihrer Links darin (AI-091), aus gespeichertem HTML wie [`load_pages`];
+/// `None` ohne gespeichertes HTML.
+pub fn linked_text(
+    path: &Path,
+    cfg: &CrawlConfig,
+    id: i64,
+) -> Result<Option<(String, Vec<std::ops::Range<usize>>)>, StoreError> {
+    let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
+    let rendering = cfg.rendering.mode == os_model::RenderingMode::JavaScript;
+    let Some(html) = html_of(&file, id, rendering)? else {
+        return Ok(None);
+    };
+    let content_type = html
+        .charset
+        .as_deref()
+        .map(|c| format!("text/html; charset={c}"));
+    let (text, _) = os_parse::charset::decode(&html.bytes, content_type.as_deref(), &[]);
+    let area = ParseConfig::from_crawl_config(cfg).content_area;
+    Ok(Some(os_parse::content::area_text_with_links(
+        &os_parse::dom::Document::parse(&text),
+        &area,
+    )))
+}
+
 /// Felder aus gespeichertem HTML; im Rendering-Modus zuerst aus dem gespeicherten gerenderten DOM (UTF-8), sonst aus
 /// `page_html`. `None`, wenn kein HTML gespeichert ist.
 fn derive(
@@ -368,16 +410,7 @@ fn derive(
     sd_enabled: bool,
     rendering: bool,
 ) -> Result<Option<PageAiFields>, StoreError> {
-    let url_id = os_model::UrlId(id);
-    let rendered = if rendering {
-        os_store::queries::stored_rendered_html(file, url_id)?
-    } else {
-        None
-    };
-    let html = match rendered {
-        Some(dom) => Some(dom),
-        None => os_store::queries::stored_html(file, url_id)?,
-    };
+    let html = html_of(file, id, rendering)?;
     let (Some(html), Ok(url)) = (html, Url::parse(address)) else {
         return Ok(None);
     };

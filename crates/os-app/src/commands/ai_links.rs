@@ -149,7 +149,7 @@ fn setting_error(field: &str) -> CmdError {
 }
 
 fn job(s: &SessionInfo, settings: LinkSettings, confirmed: bool, retry_refusals: bool) -> LinksJob {
-    let config = s.config.clone();
+    let (config, linked) = (s.config.clone(), s.config.clone());
     LinksJob {
         crawl_path: s.path.clone(),
         config: (*s.config).clone(),
@@ -162,6 +162,9 @@ fn job(s: &SessionInfo, settings: LinkSettings, confirmed: bool, retry_refusals:
         loader: Arc::new(move |path: &Path| {
             os_engine::ai_input::load_pages(path, &config).map_err(|e| e.to_string())
         }) as PageLoader,
+        linked_text: Arc::new(move |path: &Path, id| {
+            os_engine::ai_input::linked_text(path, &linked, id).map_err(|e| e.to_string())
+        }),
         confirmed,
         retry_refusals,
     }

@@ -153,6 +153,7 @@ impl Bench {
             config: rs::config(&[], 1_000_000),
             settings: LinkSettings::default(),
             loader: Arc::new(move |_: &Path| Ok(pages.clone())),
+            linked_text: Arc::new(|_: &Path, _| Ok(None)),
             vectors: Some(Arc::new(|_: &_, _: &_| Ok(Some(source())))),
             confirmed: false,
             retry_refusals: false,
@@ -227,6 +228,49 @@ async fn a_generic_anchor_is_rejected_and_two_failures_leave_no_suggestion() {
     assert_eq!(row.status, STATUS_NO_VALID);
     assert_eq!(row.anchor, None);
     assert_eq!(row.details.violations, ["anchor_not_descriptive"]);
+}
+
+// spec: AI-091
+// Nur der Link im gewählten Satz sperrt den Anker: Die erste Antwort nimmt den verlinkten, die zweite den freien Satz.
+#[tokio::test]
+async fn the_same_words_linked_in_another_sentence_stay_usable() {
+    let (first, second) = ("Ein dichtes Zelt schützt.", "Kauf ein dichtes Zelt.");
+    let text = format!("{first} {second}");
+    let server = Scripted::start(vec![
+        answer(first, "dichtes Zelt"),
+        answer(second, "dichtes Zelt"),
+    ])
+    .await;
+    let b = bench(&server.url, rs::NO_CONFIRMATION).await;
+    let mut job = b.job();
+    let mut pages = rs::site_pages("site");
+    for p in &mut pages {
+        p.page_text = Some(text.clone());
+    }
+    job.loader = Arc::new(move |_: &Path| Ok(pages.clone()));
+    let at = text.find("dichtes Zelt").unwrap();
+    job.linked_text =
+        Arc::new(move |_: &Path, _| Ok(Some((text.clone(), vec![at..at + "dichtes Zelt".len()]))));
+    assert_eq!(run(&b.env, &job).await.unwrap().requests, 2);
+    let row = b.row();
+    assert_eq!(row.status, STATUS_VALID);
+    assert_eq!(row.details.sentence.as_deref(), Some(second));
+}
+
+// spec: AI-091
+#[tokio::test]
+async fn a_fit_outside_zero_to_one_ends_as_invalid_output() {
+    let mut wrong = answer(SENTENCE, "dichtes Zelt");
+    wrong["fit"] = json!(80);
+    let server = Scripted::start(vec![wrong.clone(), wrong]).await;
+    let b = bench(&server.url, rs::NO_CONFIRMATION).await;
+    assert_eq!(b.run().await.requests, 2);
+    let row = b.row();
+    assert_eq!(
+        row.status,
+        os_model::ai::AiStatus::InvalidOutput.to_string()
+    );
+    assert_eq!((row.anchor, row.details.fit), (None, None));
 }
 
 // spec: AI-090, AI-012

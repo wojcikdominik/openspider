@@ -5,6 +5,7 @@
 //! (übernommen, abgelehnt) sind kein Eintrag des Laufs.
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,7 +22,7 @@ use os_store::{CrawlFile, OpenMode, StoreError};
 use serde_json::{json, Value};
 
 use super::candidates::{Graph, Vectors};
-use super::check::{self, Verdict};
+use super::check::{self, Links, Verdict};
 use super::{template, LinkSettings, Template, SCHEMA_JSON};
 use crate::adapters::openrouter::OpenRouterModel;
 use crate::cache::{
@@ -65,6 +66,10 @@ const ROUNDS: usize = 2;
 /// Liest die Seiten einer Crawl-Datei mit Text (App: `os_engine::ai_input::load_pages`).
 pub type PageLoader = Arc<dyn Fn(&Path) -> Result<Vec<PageAiFields>, String> + Send + Sync>;
 
+/// Liest den Text einer Seite mit den Stellen ihrer Links (App: `os_engine::ai_input::linked_text`); `None` ohne gespeichertes HTML.
+pub type LinkedTextReader =
+    Arc<dyn Fn(&Path, i64) -> Result<Option<(String, Vec<Range<usize>>)>, String> + Send + Sync>;
+
 /// Bestimmt den Embedding-Satz einer Datei (App: `os_analyze::semantic::active_set`).
 pub type VectorChooser = Arc<
     dyn Fn(&Connection, &CrawlConfig) -> Result<Option<EmbeddingSource>, StoreError> + Send + Sync,
@@ -77,6 +82,7 @@ pub struct LinksJob {
     pub config: CrawlConfig,
     pub settings: LinkSettings,
     pub loader: PageLoader,
+    pub linked_text: LinkedTextReader,
     /// `None`, wenn Embeddings ausgeschaltet sind.
     pub vectors: Option<VectorChooser>,
     /// Kosten bestätigt (AI-012).
@@ -487,7 +493,15 @@ impl<'a> Session<'a> {
 
     fn source(&self, conn: &Connection, id: i64) -> Result<check::Source, StoreError> {
         let text = self.prepared.texts.get(&id).map_or("", String::as_str);
-        Ok(check::Source::new(text, store::anchors(conn, id)?))
+        let spans = (self.job.linked_text)(&self.job.crawl_path, id)
+            .map_err(StoreError::InvalidInput)?
+            .filter(|(linked, _)| linked == text)
+            .map(|(_, spans)| spans);
+        let links = match spans {
+            Some(spans) => Links::Spans(spans),
+            None => Links::Texts(store::anchors(conn, id)?),
+        };
+        Ok(check::Source::new(text, &links))
     }
 
     /// Status aller Paare, solange nichts gesendet werden darf.
@@ -943,8 +957,13 @@ impl<'a> Session<'a> {
                 Verdict::Invalid(violations) => {
                     feedback = Some(check::repair_feedback(&answer, &violations));
                     if n == ROUNDS {
+                        let status = if violations.contains(&check::FIT_RANGE) {
+                            AiStatus::InvalidOutput.to_string()
+                        } else {
+                            store::STATUS_NO_VALID.into()
+                        };
                         let violations = violations.iter().map(|v| (*v).to_string()).collect();
-                        finish(&mut row, store::STATUS_NO_VALID.into(), violations);
+                        finish(&mut row, status, violations);
                         commit.row = Some(row.clone());
                     }
                     self.save(run, &commit, holds)?;

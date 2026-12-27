@@ -319,6 +319,25 @@ async fn segments_select_targets_and_restrict_sources() {
     assert_eq!(op.error.unwrap().message_key, "err-ai-links-settings");
 }
 
+// spec: AI-091
+// Die Stellen der Links stammen aus dem gespeicherten HTML und gehören zum selben Text, der ans Modell geht.
+#[tokio::test]
+async fn link_positions_belong_to_the_text_of_the_page() {
+    let b = bench(false).await;
+    let cfg = CrawlConfig::default();
+    let pages = os_engine::ai_input::load_pages(&b.path, &cfg).unwrap();
+    let page = pages
+        .iter()
+        .find(|p| p.url.ends_with("/campingplatz.html"))
+        .unwrap();
+    let (text, links) = os_engine::ai_input::linked_text(&b.path, &cfg, page.url_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(Some(&text), page.page_text.as_ref());
+    let linked: Vec<&str> = links.into_iter().map(|l| &text[l]).collect();
+    assert_eq!(linked, ["das Zelt"]);
+}
+
 // spec: AI-090
 #[tokio::test]
 async fn without_embeddings_the_function_is_not_available() {
