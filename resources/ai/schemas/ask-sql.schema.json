@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "sql": {
+      "type": "string"
+    },
+    "explanation": {
+      "type": "string"
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "sql",
+    "explanation",
+    "assumptions"
+  ],
+  "additionalProperties": false
+}

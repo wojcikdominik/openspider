@@ -744,6 +744,7 @@ URLs – nicht einzeln gelistet). **(d)** Wörter, die im Deutschen gleich laute
 | `Refresh` | (b) | etabliertes Kürzel bzw. wörtlicher Protokoll-/Direktivenbegriff |
 | `Rich Results` | (a) | Eigenname eines Produkts, Dienstes oder Standards |
 | `Sitemaps` | (d) | im Deutschen gleichlautend und gebräuchlich |
+| `Schema` | (d) | im Deutschen gleichlautend und gebräuchlich (Dialog „Frag den Crawl › Schema“, 08 AI-100) |
 | `Status` | (d) | im Deutschen gleichlautend und gebräuchlich |
 | `Total Blocking Time (ms)` | (a) | Eigenname eines Produkts, Dienstes oder Standards |
 | `Unavailable_After` | (b) | etabliertes Kürzel bzw. wörtlicher Protokoll-/Direktivenbegriff |
@@ -753,3 +754,4 @@ URLs – nicht einzeln gelistet). **(d)** Wörter, die im Deutschen gleich laute
 | `rel="prev"` | (b) | etabliertes Kürzel bzw. wörtlicher Protokoll-/Direktivenbegriff |
 | `rel="prev" 1` | (b) | etabliertes Kürzel bzw. wörtlicher Protokoll-/Direktivenbegriff |
 | `Cluster` | (d) | im Deutschen gleichlautend und gebräuchlich (Cluster-Diagramm, 04 INTEG-186) |
+| `USD ·` | (b) | Währungscode mit Trennzeichen zwischen Kosten und Modell (08 AI-103) |

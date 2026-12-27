@@ -12,7 +12,7 @@ fn schema_resource_documents_every_actual_table_view_and_column() {
         "../../../tests/fixtures/agent-m2-sql/schema.sql"
     ))
     .unwrap();
-    let schema = readonly_sql::schema(&path).unwrap();
+    let schema = readonly_sql::schema(&path, true).unwrap();
     let objects = schema["objects"].as_array().unwrap();
     assert_eq!(objects.len(), 2);
     for object in objects {

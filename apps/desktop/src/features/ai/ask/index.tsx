@@ -1,9 +1,5 @@
-import { AiPlaceholder } from "../AiPlaceholder";
 import type { AiArea } from "../areas";
+import { AskPanel } from "./AskPanel";
 
-/** Gerüst des KI-Bereichs „Frag den Crawl“ (Plan M4 3.3): Leerzustand bis zur Umsetzung durch das Fachpaket. */
-function AiAsk() {
-  return <AiPlaceholder area="ask" titleKey="ai-ask-title" state={{ code: "NO_DATA_YET" }} />;
-}
-
-export const area: AiArea = { id: "ask", titleKey: "ai-ask-title", Component: AiAsk };
+/** KI-Bereich „Frag den Crawl“ (08 AI-100 bis AI-105); sichtbar in der rechten Seitenleiste (`features/sidebar/ask`). */
+export const area: AiArea = { id: "ask", titleKey: "ai-ask-title", Component: AskPanel };

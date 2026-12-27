@@ -68,7 +68,8 @@ pub fn run(args: McpArgs) -> i32 {
 
 fn execute(args: McpArgs) -> Result<(), McpError> {
     if args.sql_worker {
-        return os_store::readonly_sql::worker_main().map_err(McpError::Transport);
+        return os_store::readonly_sql::worker_main(Some(os_analyze::issues::hits))
+            .map_err(McpError::Transport);
     }
     check_switches(&args)?;
     if let Some(name) = &args.print_config {
