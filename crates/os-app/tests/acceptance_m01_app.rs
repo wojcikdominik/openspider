@@ -549,6 +549,10 @@ async fn numbers_and_order_come_from_the_crawl() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn key_figures_equal_the_crawl_overview() {
     let s = setup().await;
+    // Der Report setzt eine gelaufene Crawl-Analyse voraus; sie läuft vor dem Plan, damit beide denselben Stand zählen.
+    outcome(&s.bench.app, "analysis.start", json!({"steps": null}))
+        .await
+        .unwrap_or_else(|e| panic!("analysis.start: {e:?}"));
     s.plan(&options(json!({}))).await;
     let facts = s.facts().await;
     let dir = tempfile::tempdir().unwrap();
@@ -1123,8 +1127,7 @@ fn bookmarks(bytes: &[u8]) -> Vec<String> {
         .filter_map(|t| {
             let t = t.trim_start();
             if let Some(hex) = t.strip_prefix('<') {
-                let units: Vec<u16> = hex[..hex.find('>')?]
-                    .as_bytes()
+                let units: Vec<u16> = hex.as_bytes()[..hex.find('>')?]
                     .chunks(4)
                     .filter_map(|c| u16::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok())
                     .filter(|u| *u != 0xfeff)
@@ -1142,7 +1145,11 @@ fn bookmarks(bytes: &[u8]) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn requires_chromium_pdf_has_searchable_text_and_bookmarks() {
     let s = setup().await;
-    s.script.set(|ids, _| {
+    // Je Anfrage (höchstens 20 Issues) trägt eine Maßnahme fremdes Markup statt der Marke BETROFFEN.
+    let replaced = Arc::new(Mutex::new(Vec::new()));
+    let log = replaced.clone();
+    s.script.set(move |ids, _| {
+        log.lock().unwrap().push(ids[0].clone());
         let mut actions: Vec<Value> = ids.iter().map(|id| action(id)).collect();
         actions[0]["rationale"] =
             json!("<script>document.title='LIEF'</script><a href=\"https://evil.example/\">x</a>");
@@ -1153,14 +1160,24 @@ async fn requires_chromium_pdf_has_searchable_text_and_bookmarks() {
     assert!(bytes.starts_with(b"%PDF-"));
     let dense = |t: &str| -> String { t.chars().filter(|c| !c.is_whitespace()).collect() };
     let text = dense(&pdf_text(&bytes));
-    let expected = order(&s.texts().await[0].1);
-    assert_eq!(order(&text), expected);
+    let html = dense(&s.texts().await[0].1);
+    assert_eq!(order(&text), order(&html));
+    let replaced = replaced.lock().unwrap().clone();
+    let markup = "document.title='LIEF'";
+    assert_eq!(html.matches(markup).count(), replaced.len(), "{replaced:?}");
+    assert_eq!(text.matches(markup).count(), replaced.len(), "{replaced:?}");
     for (e, count, _) in s.issues().await {
-        if e.id == expected[0] {
-            continue;
-        }
         let mark = format!("BETROFFEN<{}>", e.id);
-        assert_eq!(number_after(&text, &mark), Some(count as f64), "{mark}");
+        let expected = !replaced.contains(&e.id);
+        assert_eq!(html.contains(&mark), expected, "HTML: {mark}");
+        assert_eq!(
+            text.contains(&mark),
+            expected,
+            "PDF, im HTML richtig: {mark}"
+        );
+        if expected {
+            assert_eq!(number_after(&text, &mark), Some(count as f64), "{mark}");
+        }
     }
     assert!(text.contains("FAZITMARKE"));
     let marks = bookmarks(&bytes);
