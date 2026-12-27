@@ -108,6 +108,13 @@ impl Setup {
         self.run(&[&base[..], args].concat()).await
     }
 
+    /// „Bestätigung verlangen ab“ in Mikro-USD.
+    fn threshold(&self, micro: u64) {
+        let mut settings = os_model::settings::AppSettings::load(self.env.home.path()).unwrap();
+        settings.ai_app.confirmation_threshold = os_model::budget::MicroUsd(micro);
+        settings.save(self.env.home.path()).unwrap();
+    }
+
     fn sent(&self) -> Vec<RequestRecord> {
         self.mock
             .requests()
@@ -614,4 +621,79 @@ async fn a_scheduled_task_sends_only_with_its_consent() {
     let run = s.run(&["--run-task", "ki"]).await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert!(!s.sent().is_empty(), "{}", run.dump());
+}
+
+// spec: AI-012 [M4]
+// spec: AI-022 [M4]
+// Klarstellung 27.12.2026: Ein Budget nur aus dem Profil bestätigt die Kosten nicht: ab der Schwelle geht nichts hinaus, die
+// Warnung nennt Betrag und `--api-budget`. Ein ausdrücklich genanntes Budget bestätigt sie.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_an_explicit_budget_confirms_the_cost() {
+    let s = Setup::new().await;
+    s.threshold(1);
+    let run = s.crawl(&["--ai-tasks", "decisions", "--ai-consent"]).await;
+    let all = run.dump();
+    assert_eq!(run.code, 0, "{all}");
+    assert!(s.sent().is_empty(), "{all}");
+    let path = s.only_crawl();
+    let pages = Some(&(PAGES as u64));
+    assert_eq!(counts(&path).get("Pending (confirmation)"), pages, "{all}");
+    let warning = all.lines().find(|l| l.contains("erwartete Kosten 0."));
+    assert!(
+        warning.is_some_and(|l| l.contains(" USD") && l.contains("--api-budget")),
+        "{all}"
+    );
+
+    let file = path.display().to_string();
+    let load = ["--load-crawl", &file];
+    let run = s.run(&[&load[..], &DECISIONS[..]].concat()).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert_eq!(s.sent().len(), PAGES);
+    assert_eq!(counts(&path).get("Success"), pages);
+}
+
+// spec: AI-012 [M4]
+// spec: AI-022 [M4]
+// Die übrigen Aufgaben warten ebenso; unter der Schwelle laufen sie ohne Rückfrage.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_task_waits_for_the_confirmation() {
+    let s = Setup::new().await;
+    let mut cfg = CrawlConfig::load_file(&s.profile).unwrap().config;
+    cfg.ai.prompts = vec![json!({
+        "id": "kurz", "provider": "openai", "category": "chat", "model": "gpt-6-luna",
+        "prompt": "Beschreibe:", "input": {"type": "pageText"}
+    })];
+    cfg.embeddings.enabled = true;
+    cfg.extraction.store_html = true;
+    std::fs::write(&s.profile, cfg.to_osconfig_string().unwrap()).unwrap();
+    s.threshold(1);
+    let args = [
+        "--use-ai",
+        "--use-embeddings",
+        "--ai-tasks",
+        "suggest-title,audit-summary",
+        "--ai-consent",
+    ];
+    let run = s.crawl(&args).await;
+    let all = run.dump();
+    assert_eq!(run.code, 0, "{all}");
+    let posts = || {
+        let requests = s.mock.requests();
+        requests.iter().filter(|r| r.method == "POST").count()
+    };
+    assert_eq!(posts(), 0, "{all}");
+    for name in ["prompts", "embeddings", "suggest-title", "audit-summary"] {
+        let line = all.lines().find(|l| l.starts_with(&format!("KI {name}: ")));
+        assert!(
+            line.is_some_and(|l| l.contains(" Pending (confirmation)")),
+            "{name}: {all}"
+        );
+        let warning = format!("KI-Aufgabe {name}: erwartete Kosten ");
+        assert!(all.contains(&warning), "{name}: {all}");
+    }
+    s.threshold(1_000_000);
+    let run = s.crawl(&args).await;
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert!(posts() > 0, "{}", run.dump());
+    assert!(!run.dump().contains("Pending (confirmation)"));
 }
