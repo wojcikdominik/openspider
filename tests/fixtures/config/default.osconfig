@@ -54,6 +54,10 @@ warning_percent = 80
 [ai.images]
 include_external = false
 
+[ai.language_check]
+enabled = true
+min_confidence = 0.95
+
 [embeddings]
 enabled = false
 similarity_enabled = true

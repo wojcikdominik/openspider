@@ -99,6 +99,14 @@
           },
           "description": "Bilder für KI-Läufe (08 AI-026)."
         },
+        "language_check": {
+          "$ref": "#/$defs/LanguageCheck",
+          "default": {
+            "enabled": true,
+            "min_confidence": 0.95
+          },
+          "description": "„Lokale Vorprüfung“ der Seitensprache (08 AI-057)."
+        },
         "policy": {
           "$ref": "#/$defs/AiPolicy",
           "default": "unrestricted"
@@ -2627,6 +2635,22 @@
       ],
       "type": "string"
     },
+    "LanguageCheck": {
+      "description": "„Lokale Vorprüfung“ (08 AI-057): Bestätigt der Sprachdetektor die deklarierte Sprache, wird kein Request gesendet.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "min_confidence": {
+          "default": 0.95,
+          "description": "Mindestkonfidenz des Detektors, 0 bis 1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "LastmodSource": {
       "enum": [
         "server",
@@ -5074,6 +5098,10 @@
         "enabled": false,
         "images": {
           "include_external": false
+        },
+        "language_check": {
+          "enabled": true,
+          "min_confidence": 0.95
         },
         "policy": "unrestricted",
         "prompts": [],
