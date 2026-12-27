@@ -138,7 +138,9 @@ async function showTable(page: Page, lang: Lang) {
 /** Zeile der oberen Tabelle zu einer Adresse. */
 const row = (page: Page, address: string) =>
   page.locator("#data-panel").getByRole("row").filter({ has: page.getByRole("gridcell", { name: address, exact: true }) });
-const inSidebar = (page: Page, filter: string) => page.locator(".os-sidebar-overview").locator(`[data-ovc-entry="filter:Response Codes\u001f${filter}"]`);
+/** Anzahl eines Filters von „Response Codes“ in der Übersicht der Seitenleiste (erste Zelle nach dem Namen). */
+const inSidebar = (page: Page, filter: string) =>
+  page.locator(".os-sidebar-overview tr").filter({ has: page.locator(`[data-ovc-entry="filter:Response Codes\u001f${filter}"]`) }).getByRole("cell").first();
 const result = (dialog: Locator, name: string) => dialog.locator("dl > div").filter({ hasText: name }).locator("dd");
 
 async function accessible(page: Page) {
@@ -164,7 +166,7 @@ for (const lang of ["de", "en"] as const) {
     await crawled(page, url, site, lang);
     await showTable(page, lang);
     await expect(row(page, `${site.base}/wechsel`)).toContainText("404");
-    await expect(inSidebar(page, "Client Error (4XX)")).toContainText("2");
+    await expect(inSidebar(page, "Client Error (4XX)")).toHaveText("2");
     await page.evaluate(() => { (window as unknown as { sameDocument: boolean }).sameDocument = true; });
 
     site.pages.set("/a", { status: 200 });
@@ -186,10 +188,10 @@ for (const lang of ["de", "en"] as const) {
     await page.keyboard.press("Space");
     await tabTo(page, dialog.getByRole("button", { name: t.linking }));
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("option")).toHaveCount(4);
+    await expect(page.locator("[role=option]")).toHaveCount(4);
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("option")).toHaveCount(0);
+    await expect(page.locator("[role=option]")).toHaveCount(0);
     await expect(dialog).toContainText(/\b7 URLs/);
     const start = dialog.getByRole("button", { name: t.start });
     await expect(start).toBeEnabled();
@@ -211,9 +213,9 @@ for (const lang of ["de", "en"] as const) {
     await expect(row(page, `${site.base}/wechsel`)).toContainText("200");
     await expect(row(page, `${site.base}/weg`)).toContainText("404");
     await expect(row(page, `${site.base}/kaputt`)).toContainText("500");
-    await expect(inSidebar(page, "Client Error (4XX)")).toContainText("1");
-    await expect(inSidebar(page, "Server Error (5XX)")).toContainText("1");
-    await expect(inSidebar(page, "No Response")).toContainText("1");
+    await expect(inSidebar(page, "Client Error (4XX)")).toHaveText("1");
+    await expect(inSidebar(page, "Server Error (5XX)")).toHaveText("1");
+    await expect(inSidebar(page, "No Response")).toHaveText("1");
     await expect(page.getByText(t.stale, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument), "nicht neu geladen").toBe(true);
   });
@@ -236,6 +238,9 @@ test("Abbrechen mitten in der Prüfung: Fortschritt, dann Zusammenfassung mit de
   await expect.poll(() => site.held.length).toBe(1);
   await expect(page.getByRole("progressbar", { name: /Fehler/ })).toBeVisible();
   await page.getByRole("button", { name: T.de.cancel, exact: true }).click();
+  // Erst weiter antworten, wenn der Abbruch im Kern ist: Hin- und Rückweg auf derselben Verbindung, dazu etwas Luft.
+  await invoke(page, "settings.get");
+  await page.waitForTimeout(1_000);
   site.release();
 
   const summary = page.getByRole("dialog").filter({ hasText: T.de.fixed });
@@ -249,7 +254,7 @@ test("Abbrechen mitten in der Prüfung: Fortschritt, dann Zusammenfassung mit de
   await page.keyboard.press("Escape");
   // Die Tabelle stimmt mit der Zusammenfassung überein: Die übrigen behalten ihre alten Daten.
   await showTable(page, "de");
-  await expect(inSidebar(page, "Client Error (4XX)")).toContainText(String(9 - fixed));
+  await expect(inSidebar(page, "Client Error (4XX)")).toHaveText(String(9 - fixed));
 });
 
 // spec: UI-114

@@ -325,7 +325,7 @@ impl Rig {
         self.sql(move |c| {
             let mut out = BTreeMap::new();
             let mut stmt = c.prepare("SELECT * FROM urls")?;
-            let names: Vec<String> = stmt.column_names().iter().map(|n| (*n).to_owned()).collect();
+            let names: Vec<String> = stmt.column_names().map(str::to_owned).collect();
             let rows: Vec<(i64, String, Vec<String>)> = stmt
                 .query_map([], |r| {
                     let mut cells = Vec::new();
@@ -486,7 +486,7 @@ async fn a_timeout_is_an_error_page_but_excluded_and_too_deep_urls_are_not() {
     let mut c = config();
     c.advanced.response_timeout_s = 1;
     c.limits.max_depth = Some(1);
-    c.exclude = vec![".*/ausgenommen.*".into()];
+    c.scope.exclude = vec![".*/ausgenommen.*".into()];
     let rig = crawled_with(
         vec![
             ("/", page("Start", &["/haengt", "/a", "/ausgenommen"])),
@@ -1159,4 +1159,39 @@ async fn cancelling_keeps_replaced_pages_and_leaves_the_rest_as_it_was() {
         (&json!(false), &json!(0))
     );
     assert!(rig.statuses().await.values().all(|s| *s == 200));
+}
+
+// spec: CRAWL-131
+// acceptance: independent
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_a_large_check_counts_the_requested_pages_and_names_the_rest() {
+    // Wie schnell der Abbruch greift, prüft der Test darüber; hier zählt nur, dass die Zahlen und die Daten stimmen.
+    let names: Vec<String> = (1..=600).map(|i| format!("/f{i}")).collect();
+    let links: Vec<&str> = names.iter().map(String::as_str).collect();
+    let rig = crawled(vec![("/", page("Start", &links))]).await;
+    let before = rig.rows().await;
+    for p in &names {
+        rig.site.set(p, page("Wieder da", &[]));
+    }
+    rig.site.hold_after(3);
+    let op = rig.begin(EVERY, "none").await;
+    rig.site.until_held().await;
+    call(&rig.app, "op.cancel", json!({ "opId": op })).await;
+    rig.site.release();
+    let status = rig.end(&op).await;
+    let r = status
+        .result
+        .unwrap_or_else(|| panic!("Zusammenfassung trotz Abbruch ({:?})", status.state));
+    let now = rig.statuses().await;
+    let replaced = names.iter().filter(|p| now[*p] == 200).count();
+    eprintln!("nach dem Abbruch ersetzt: {replaced} von 600, {r}");
+    assert_eq!(r["cancelled"], true, "{r}");
+    assert!(replaced >= 3 && replaced < names.len(), "{replaced}");
+    assert_eq!(r["checked"], replaced as u64);
+    assert_eq!(r["unchecked"], (names.len() - replaced) as u64);
+    assert_eq!(outcome(&r), (replaced as u64, 0, 0));
+    let after = rig.rows().await;
+    for p in names.iter().filter(|p| now[*p] != 200) {
+        assert_eq!(after[p], before[p], "{p} behält die alten Daten");
+    }
 }
