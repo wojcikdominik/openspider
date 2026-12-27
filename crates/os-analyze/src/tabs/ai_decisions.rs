@@ -194,6 +194,53 @@ pub struct Question {
     pub stored_once: bool,
     /// Bildfrage: je Bild-URL eine Zeile je Alt-Text; maßgeblich ist das schlechteste Paar ([`Question::pick`]).
     pub image: bool,
+    /// Frage zur deklarierten Sprache der Seite (AI-057): Es gilt nur die Antwort zur aktuellen Angabe ([`Question::current`]).
+    pub language: Option<LanguageParam>,
+}
+
+/// Parameter einer Vorlage, der aus der deklarierten Sprache der Seite stammt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LanguageParam {
+    /// Name des Parameters in `ai_answers.params_json`.
+    pub name: String,
+    pub source: LanguageSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanguageSource {
+    /// `<html lang>` (`page_ai_inputs.html_lang`).
+    HtmlLang,
+    /// Selbstverweisende hreflang-Angabe.
+    HreflangSelf,
+}
+
+/// Sprachparameter einer Definition; `None` bei Fragen ohne Parameter und bei Vorlagen, die der Aufrufer selbst füllt.
+fn language_param(v: &Value) -> Option<LanguageParam> {
+    let [param] = v.get("params")?.as_array()?.as_slice() else {
+        return None;
+    };
+    let source = match param.get("source")?.as_str()? {
+        "html_lang" => LanguageSource::HtmlLang,
+        "hreflang_self" => LanguageSource::HreflangSelf,
+        _ => return None,
+    };
+    let name = param.get("name")?.as_str()?;
+    name.chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        .then(|| LanguageParam {
+            name: name.to_string(),
+            source,
+        })
+}
+
+/// Ohne gespeicherte hreflang-Angaben (Einstellung des Crawls) lässt sich die aktuelle Angabe nicht nachlesen.
+fn readable(mut q: Question, cfg: &CrawlConfig) -> Question {
+    if !cfg.spider.hreflang.store {
+        q.language = q
+            .language
+            .filter(|l| l.source != LanguageSource::HreflangSelf);
+    }
+    q
 }
 
 /// Zeichen einer Version, die unverändert im SQL stehen dürfen (SemVer).
@@ -274,6 +321,7 @@ fn parse_subject(
         stored_versions: Vec::new(),
         stored_once: false,
         image: subject == "image",
+        language: language_param(v),
     })
 }
 
@@ -322,7 +370,7 @@ fn active_subject(cfg: &CrawlConfig, subject: &str) -> Vec<Question> {
             .or_else(|| cfg.ai.questions.iter().find(by_id));
         if let Some(q) = def.and_then(|d| parse_subject(d, cfg.ai.thresholds.get(id), subject)) {
             if out.iter().all(|o| o.name != q.name) {
-                out.push(q);
+                out.push(readable(q, cfg));
             }
         }
     }
@@ -339,7 +387,7 @@ fn known(cfg: &CrawlConfig, file: Option<&os_store::CrawlFile>) -> Vec<Question>
             let id = def.get("id").and_then(Value::as_str).unwrap_or_default();
             if let Some(q) = parse_subject(def, cfg.ai.thresholds.get(id), subject) {
                 if out.iter().all(|o| o.id != q.id && o.name != q.name) {
-                    out.push(q);
+                    out.push(readable(q, cfg));
                 }
             }
         }
@@ -361,12 +409,21 @@ pub(crate) fn known_columns(
         .collect()
 }
 
-/// Ergebnisspalten der Frage `id`, auch wenn sie nicht aktiv ist (Fragentester, 08 AI-042).
+/// Ergebnisspalten der Frage `id`, auch wenn sie nicht aktiv ist (Fragentester, 08 AI-042). Der Tester hält je Eintrag nur
+/// seine eigene Antwort; eine Probe hat keine gespeicherte Sprache, mit der sich vergleichen ließe.
 pub fn columns_of(cfg: &CrawlConfig, id: &str) -> Vec<ColumnDef> {
     known(cfg, None)
-        .iter()
+        .into_iter()
         .find(|q| q.id == id)
-        .map(|q| question_columns(q, false))
+        .map(|q| {
+            question_columns(
+                &Question {
+                    language: None,
+                    ..q
+                },
+                false,
+            )
+        })
         .unwrap_or_default()
 }
 
@@ -483,6 +540,29 @@ impl Question {
         )
     }
 
+    /// SQL-Bedingung über `ai_answers a`: Der Eintrag gehört zur aktuell deklarierten Sprache der Seite (AI-057, Nachtrag
+    /// 27.12.2026); nach einem Sprachwechsel ist die Seite damit offen, bis es die neue Antwort gibt. Ohne deklarierte
+    /// Sprache gilt der Eintrag ohne Code. Ohne gespeicherte KI-Eingaben ist `<html lang>` hier unbekannt; dann gilt jeder
+    /// Eintrag, und der nächste KI-Lauf entfernt den alten. `None` bei allen anderen Fragen.
+    pub fn current(&self) -> Option<String> {
+        let language = self.language.as_ref()?;
+        let code = format!(
+            "COALESCE(json_extract(a.params_json, '$.{}'), '')",
+            language.name
+        );
+        Some(match language.source {
+            LanguageSource::HtmlLang => format!(
+                "{code} = COALESCE((SELECT COALESCE(os_declared_language(i.html_lang), '') FROM page_ai_inputs i \
+                 WHERE i.url_id = a.url_id), {code})"
+            ),
+            LanguageSource::HreflangSelf => format!(
+                "{code} = COALESCE((SELECT os_declared_language(h.code_raw) FROM hreflang h WHERE h.url_id = a.url_id \
+                 AND (h.target_id = h.url_id OR h.url = (SELECT s.address FROM urls s WHERE s.id = h.url_id)) \
+                 AND os_declared_language(h.code_raw) IS NOT NULL ORDER BY h.source, h.position LIMIT 1), '')"
+            ),
+        })
+    }
+
     /// SQL des Werts `expr` der maßgeblichen Zeile dieser Frage für die URL `u`.
     ///
     /// Liegt in der Crawl-Datei genau eine Version der Frage (`ai_questions`), ist sie die maßgebliche: Jede Zeile in
@@ -491,18 +571,21 @@ impl Question {
     /// Zeilen der URL nach Version zu sortieren (fix-ai037-zeitbudget; Ergebnis gleich). Mit mehreren Versionen oder ohne
     /// Datei gilt die Reihenfolge aus [`Question::rank`].
     pub fn pick(&self, expr: &str) -> String {
+        let current = self
+            .current()
+            .map_or_else(String::new, |c| format!(" AND {c}"));
         if let [only] = self.stored_versions.as_slice() {
             if self.stored_once && !self.image {
                 return format!(
                     "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {} \
-                     AND a.question_version = {} ORDER BY a.params_hash LIMIT 1)",
+                     AND a.question_version = {}{current} ORDER BY a.params_hash LIMIT 1)",
                     lit(&self.id),
                     lit(only)
                 );
             }
         }
         format!(
-            "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {} ORDER BY {} LIMIT 1)",
+            "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {}{current} ORDER BY {} LIMIT 1)",
             lit(&self.id),
             self.rank()
         )

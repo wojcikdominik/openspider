@@ -275,6 +275,33 @@ pub fn mark_unavailable(
     Ok(rows.len())
 }
 
+/// Entfernt zu Beginn eines Laufs die Einträge zu einer früher deklarierten Sprache (08 AI-057, Nachtrag 27.12.2026): Es
+/// gilt nur die Antwort zur aktuellen. Spalten und Export prüfen das selbst; der Lauf räumt auf, damit alte offene Einträge
+/// nicht mitzählen und auch Seiten ohne gespeicherte KI-Eingaben (Sprache nur aus dem HTML ableitbar) stimmen. Vorlagen,
+/// die der Aufrufer füllt, bleiben unberührt. Rückgabe: Zahl der gelöschten Einträge.
+pub fn forget_superseded(
+    conn: &Connection,
+    questions: &[ActiveQuestion],
+    pages: &[PageAiFields],
+) -> Result<usize, StoreError> {
+    let mut deleted = 0;
+    for q in questions.iter().filter(|q| q.def.is_template()) {
+        // Ohne gespeicherte hreflang-Angaben (Einstellung des Crawls) sagt ein fehlender Code nichts über die Seite.
+        let hreflang = q
+            .def
+            .params
+            .iter()
+            .any(|p| InputField::from_id(&p.source) == Some(InputField::HreflangSelf));
+        let current: Vec<(i64, String)> = pages
+            .iter()
+            .filter(|p| p.has_page_inputs() && !(hreflang && p.hreflang_self.is_empty()))
+            .filter_map(|p| Some((p.url_id, row_key(&q.def, p)?.0)))
+            .collect();
+        deleted += answers::delete_superseded(conn, &q.def.id, &current)?;
+    }
+    Ok(deleted)
+}
+
 /// Eine Zeile je Eintrag (08 AI-020, Nachtrag 28.11.2026 „Ein offener Eintrag ist eine Zeile“): Nach dem geordneten Ende
 /// eines Crawl-Laufs hat jede gecrawlte Seite der Grundmenge G für jede aktive Frage ohne Segment-Bereich genau einen
 /// Eintrag. Für die Paare ohne Zeile schreibt diese Funktion den Status, den ein Lauf vor dem Senden setzt:
