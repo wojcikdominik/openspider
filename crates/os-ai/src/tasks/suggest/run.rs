@@ -88,13 +88,20 @@ pub trait SuggestStore: Send + Sync {
 /// [`SuggestStore`] über einer geöffneten Crawl-Datei.
 pub struct FileStore {
     file: Mutex<os_store::CrawlFile>,
+    unsaved: std::sync::atomic::AtomicUsize,
 }
 
 impl FileStore {
     pub fn new(file: os_store::CrawlFile) -> Self {
         Self {
             file: Mutex::new(file),
+            unsaved: Default::default(),
         }
+    }
+
+    /// Zahl der Einträge, die die Datei nicht annahm; sie bleiben `Pending`.
+    pub fn unsaved(&self) -> usize {
+        self.unsaved.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Zugriff auf die Datei (z. B. für Prüfungen in Tests).
@@ -131,6 +138,10 @@ impl SuggestStore for FileStore {
     fn commit(&self, commit: SuggestionCommit) -> StoreFuture<'_, Vec<i64>> {
         let result =
             self.with(|f| os_store::ai::suggestions::commit(f.conn(), &commit).map_err(store_err));
+        if result.is_err() {
+            self.unsaved
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         Box::pin(async move { result })
     }
     fn load_all(&self, element: Element) -> StoreFuture<'_, Vec<ElementRecord>> {
