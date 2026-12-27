@@ -64,6 +64,7 @@ fn the_worker_answers_rejects_and_cuts() {
 }
 
 // spec: AI-102
+// spec: AGENT-014
 #[test]
 fn a_query_over_the_heap_limit_ends_with_the_message_and_the_host_goes_on() {
     let dir = tempfile::tempdir().unwrap();
@@ -79,7 +80,11 @@ fn a_query_over_the_heap_limit_ends_with_the_message_and_the_host_goes_on() {
         "Query aborted: memory limit 256 MB exceeded"
     );
     // Dieselbe Abfrage in der Konfiguration von AGENT-014 scheitert am selben Limit.
-    assert!(query_isolated(&mut worker(), &path, sql, &json!({})).is_err());
+    let error = query_isolated(&mut worker(), &path, sql, &json!({})).unwrap_err();
+    assert!(
+        error.contains("out of memory") && error.contains("memory or result limit"),
+        "{error}"
+    );
     assert!(query_ai(&mut worker(), &path, "SELECT 1", limits).is_ok());
 }
 
