@@ -59,9 +59,6 @@ pub mod k4_106_platzhalter;
 #[path = "../ki_schalter_k4_19.rs"]
 pub mod ki_schalter_k4_19;
 
-#[path = "../m2_http.rs"]
-pub mod m2_http;
-
 #[path = "../m2_metadata.rs"]
 pub mod m2_metadata;
 

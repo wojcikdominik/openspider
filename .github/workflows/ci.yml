@@ -547,6 +547,9 @@ jobs:
         run: |
           cargo build --release --locked -p os-loadtest
           cargo build --release --locked -p os-engine --example crawl_child
+          # 27.12.2026: zuletzt noch einmal genau das Programm, das der Lasttest-Schritt startet: Dort soll nichts mehr
+          # übersetzt werden (Ursache des Neubaus: crates/os-model/build.rs, fehlende `packed-refs`).
+          cargo build --release --locked -p os-loadtest
 
       - name: Lasttest small (PERF-001, PERF-003, PERF-005, PERF-009)
         if: ${{ !cancelled() && matrix.name != 'macos-x64' }}
@@ -773,6 +776,13 @@ jobs:
           # shellcheck disable=SC2086 # Paketauswahl absichtlich in Wörter zerlegt
           cargo test --locked --no-fail-fast ${TESTS_B_PAKETE:?Paketauswahl fehlt} -- --skip zeitbudget::
       # Zeitbudget-Spur wie im Job `ci` (fix-budget-lane): nur die Budget-Tests, seriell, gleiche Paketauswahl.
+      # 27.12.2026: Bau in einem eigenen Schritt. Tests des Hauptlaufs starten selbst cargo (Bau von `crawl_child`); danach
+      # übersetzte dieser Schritt auf macOS Intel gut 6 min lang neu und lief in seine 10 min (Grund: zeitbudget.sh --bauen).
+      - name: Rust Zeitbudgets, Teil 2 (build)
+        if: ${{ !cancelled() }}
+        run: |
+          # shellcheck disable=SC2086 # Paketauswahl absichtlich in Wörter zerlegt
+          scripts/ci/zeitbudget.sh --bauen ${TESTS_B_PAKETE:?Paketauswahl fehlt}
       - name: Rust Zeitbudgets, Teil 2
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -786,6 +796,9 @@ jobs:
         run: |
           cargo build --release --locked -p os-loadtest
           cargo build --release --locked -p os-engine --example crawl_child
+          # 27.12.2026: zuletzt noch einmal genau das Programm, das der Lasttest-Schritt startet: Dort soll nichts mehr
+          # übersetzt werden (Ursache des Neubaus: crates/os-model/build.rs, fehlende `packed-refs`).
+          cargo build --release --locked -p os-loadtest
 
       - name: Lasttest small (PERF-001, PERF-003, PERF-005, PERF-009)
         if: ${{ !cancelled() && matrix.name == 'macos-x64' && matrix.haelfte == 'A' }}
