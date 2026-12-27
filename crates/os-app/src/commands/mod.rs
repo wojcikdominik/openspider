@@ -51,6 +51,7 @@ pub mod compare;
 pub mod config;
 pub mod crawl;
 pub mod crawl_add;
+pub mod crawl_errors;
 pub mod crawls;
 pub mod detail;
 pub mod detail_a11y;
@@ -92,6 +93,7 @@ pub fn register_all(r: &mut Registry) {
     crawl::register(r);
     analysis::register(r);
     crawl_add::register(r);
+    crawl_errors::register(r);
     catalog::register(r);
     view::register(r);
     search::register(r);

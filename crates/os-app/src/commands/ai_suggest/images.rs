@@ -109,7 +109,8 @@ pub(super) fn languages(records: &[store::ElementRecord]) -> BTreeMap<i64, Optio
 /// Liegt die Einwilligung für Alt-Text-Vorschläge mit fremden Bildern beim Anbieter der Modellwahl vor (AI-018)?
 fn external_granted(app: &App, cfg: &CrawlConfig) -> Result<bool, CmdError> {
     let settings = app.settings_snapshot().ai_app;
-    let Some((plan, ..)) = element_plan(Element::Alt, cfg, &settings) else {
+    let Some((plan, ..)) = element_plan(Element::Alt, cfg, &settings, &known_plans(app, cfg))
+    else {
         return Ok(false);
     };
     let mut fields = Element::Alt.fields();

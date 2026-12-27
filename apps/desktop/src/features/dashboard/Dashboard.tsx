@@ -11,6 +11,7 @@ import { useSidebarNavigation } from "../sidebar/frame/state";
 import { issueLabel, sortIssues, useIssueConfig } from "../sidebar/issues/Issues";
 import { IssueBadge } from "../sidebar/issues/IssueBadge";
 import { hasCount } from "../sidebar/analysis/FilterStatus";
+import { RecheckBar } from "../recheck";
 import "./dashboard.css";
 
 /** Dashboard uses the same overview snapshot, issue command and navigation as the sidebar. */
@@ -35,6 +36,7 @@ export function Dashboard() {
   const distribution = data?.tabs.find(tab => tab.tab === "Response Codes")?.filters.filter(row => row.id !== "All") ?? [];
   const top = sortIssues(issues.data ?? []).slice(0, 5);
   return <section className="os-dashboard" aria-label={t("u34-nav-overview")} data-dashboard="">
+    <RecheckBar />
     <QueryFeedback error={overview.error} loading={!data && overview.isPending} retry={() => void overview.refetch()} />
     {data && <OverviewAge ageMs={data.ageMs} receivedAt={overview.dataUpdatedAt} />}
     {data && <>

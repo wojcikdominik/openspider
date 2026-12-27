@@ -13,8 +13,8 @@ use os_ai::catalog::TaskType;
 use os_ai::custom::EndpointExt;
 use os_ai::embeddings::run::{
     address_changed, embed_query_blocking, estimate_embeddings, model_need,
-    run_embeddings_blocking, sent_fields, EmbeddingJob, EmbeddingJobError, EmbeddingOutcome,
-    InputContext, QueryError, Source,
+    run_embeddings_blocking, sent_fields, source_need, EmbeddingJob, EmbeddingJobError,
+    EmbeddingOutcome, InputContext, QueryError, Source,
 };
 use os_ai::run::JobConfirmation;
 use os_analyze::defs::ColumnKind;
@@ -612,11 +612,19 @@ fn semantic_search<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
         let (source, scope) = found
             .ok_or_else(|| CmdError::new(ErrorCode::Unsupported, "err-embeddings-no-vectors"))?;
         let (scope, searchable) = scope.map_err(scope_error)?;
-        let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let mut env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let mut confirmed = args.confirmed;
+        // Ohne aktuellen Vektor geht keine Anfrage hinaus, also auch kein Abruf der Modellliste (08 AI-011).
+        if searchable {
+            let prepared = super::ai_models::loader(app)
+                .prepare(env, &[source_need(&source)])
+                .await;
+            confirmed &= !prepared.new_prices;
+            env = prepared.env;
+        }
         let (path, config, set) = (s.path.clone(), (*s.config).clone(), source.clone());
         let query = args.query;
         let asked = query.trim().to_string();
-        let confirmed = args.confirmed;
         let found = tokio::task::spawn_blocking(move || {
             // Zuerst die Adresse: Sie ist der genauere Grund, warum kein Vektor aktuell ist.
             if !searchable {

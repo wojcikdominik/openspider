@@ -40,7 +40,7 @@ use super::{
 };
 use crate::adapters::openrouter::OpenRouterModel;
 use crate::cache::input_hash;
-use crate::catalog::{TaskPlan, TaskSettings, TaskType};
+use crate::catalog::{Endpoint, ModelRef, TaskPlan, TaskSettings, TaskType};
 use crate::cost::estimate::{
     estimate_requests, Calibration, EstimatePath, EstimateTotals, PlannedEntry, PlannedRequest,
     RequestEstimateInput, RequestTaskEstimate,
@@ -386,6 +386,26 @@ pub fn model_need(env: &RunEnv, config: &CrawlConfig) -> Option<ModelNeed> {
         Some(def) => crate::tasks::prompts::model_need(&def),
         None => Some(crate::run::lists::task_need(env, TaskType::Embedding)),
     }
+}
+
+/// Modell eines gespeicherten Satzes für eine Suchanfrage (INTEG-185).
+pub fn source_need(source: &EmbeddingSource) -> ModelNeed {
+    ModelNeed {
+        consent_task: TASK.to_string(),
+        task: None,
+        candidates: vec![ModelRef::new(
+            &source.provider,
+            &source.model,
+            Endpoint::Embeddings,
+        )],
+        any_ollama: false,
+    }
+}
+
+/// Den Preis nennt bei OpenRouter die Modellliste; ohne sie gilt der Grund ihres Fehlens (AI-011).
+fn price_missing(env: &RunEnv, provider: &str) -> AiStatus {
+    let missing = env.defaults.list_error(provider).cloned();
+    missing.unwrap_or(AiStatus::SkippedPriceUnknown)
 }
 
 /// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu.
@@ -940,7 +960,7 @@ impl Runner<'_> {
         let mut statuses = Vec::new();
         let mut stored = 0;
         let mut dimensions = self.dimensions.get();
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = os_store::owner::immediate(self.conn)?;
         for (record, details) in rows {
             requests::insert_with_details(&tx, record, details)?;
         }
@@ -1044,7 +1064,7 @@ impl Runner<'_> {
         if groups.is_empty() {
             return Ok(());
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = os_store::owner::immediate(self.conn)?;
         let mut statuses = Vec::new();
         for group in groups {
             let Some(vector) = store::vector_of_text(&tx, source, &group.hash)? else {
@@ -1166,7 +1186,7 @@ async fn run_owned(
     let blocked = match (&planned, provider, &price) {
         (Err(status), ..) => Some(status.clone()),
         (Ok(_), None, _) => Some(AiStatus::SkippedNoCapableModel),
-        (Ok(_), Some(_), None) => Some(AiStatus::SkippedPriceUnknown),
+        (Ok(model), Some(_), None) => Some(price_missing(env, &model.provider)),
         _ => None,
     };
     let open = || pages_of(&work.groups);
@@ -1447,7 +1467,7 @@ pub async fn embed_query(
         return status(AiStatus::SkippedPolicy);
     }
     let Some(price) = Price::of(env, &adapters, provider, &model) else {
-        return status(AiStatus::SkippedPriceUnknown);
+        return status(price_missing(env, &source.provider));
     };
     let context = InputContext::of(&adapters, &source.provider, &source.model);
     if !context.matches(CrawlFile::open(path, OpenMode::ReadOnly)?.conn(), source)? {
@@ -1843,7 +1863,7 @@ impl ExtraTexts<'_> {
                 let _ = ledger.settle(reservation.id, row.record.cost);
                 rows.push(row);
             }
-            let tx = self.conn.unchecked_transaction()?;
+            let tx = os_store::owner::immediate(self.conn)?;
             for row in &rows {
                 requests::insert_with_details(&tx, &row.record, &row.details)?;
             }

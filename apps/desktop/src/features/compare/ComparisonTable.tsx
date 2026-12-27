@@ -1,3 +1,4 @@
+import { RecheckBar } from "../recheck";
 import type { ColumnState } from "../../grid/DataGrid";
 import { ComparisonGrid, mergeOrdinaryColumns, splitOrdinaryColumns, useComparisonColumns, useComparisonSource } from "./ComparisonGrid";
 import { downloadComparison } from "./export";
@@ -46,6 +47,7 @@ export function ComparisonTable() {
   // UI-004: the ordinary tab bar controls this panel (`aria-controls="data-panel"`), as it controls the ordinary table.
   const panelTab=useTabs(s=>s.view==="tabs" && s.active===state.query.tab && s.catalog.some(tab=>tab.id===s.active) ? s.active : null);
   return <section className="os-compare-table" role="tabpanel" id="data-panel" aria-labelledby={panelTab ? tabId("data-panel", panelTab) : undefined} aria-label={panelTab ? undefined : t("compare-table")}>
+    <RecheckBar />
     <div className="os-compare-form os-compare-toolbar"><label>{t("compare-filter")}<select aria-label={t("compare-filter")} value={state.query.filter} onChange={e=>{navigateComparison(state.query.tab,e.target.value);if(changed && e.target.value!=="All")useComparison.setState(s=>({query:{...s.query,class:"changed"}}));}}>{[...new Map(options.map(o=>[o.id,o])).values()].map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select></label>
       <label>{t("compare-category")}<select aria-label={t("compare-category")} value={state.query.class ?? ""} onChange={e=>useComparison.setState({query:{...state.query,class:(e.target.value || undefined) as typeof state.query.class},selected:null})}>
         <option value="">{t("compare-all")}</option>{(changed ? ["changed","notChanged"] : CATEGORIES).map(c=><option key={c} value={c}>{classLabel(t,c)}</option>)}</select></label>
@@ -69,5 +71,5 @@ export function ComparisonTable() {
 export function ComparisonOverviewUnavailable() {
   const t=useT();
   // A8: the tab bar's `aria-controls="data-panel"` must point at an element in this view as well.
-  return <section className="os-compare-table" id="data-panel" aria-label={t("compare-table")}><p role="status" className="os-compare-message">{t("compare-overview-unavailable")}</p></section>;
+  return <section className="os-compare-table" id="data-panel" aria-label={t("compare-table")}><RecheckBar /><p role="status" className="os-compare-message">{t("compare-overview-unavailable")}</p></section>;
 }

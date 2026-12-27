@@ -17,6 +17,9 @@
 //! | `html_2xx_sources` | verschiedene interne HTML-Quellseiten mit Status 2xx und mindestens einem Hyperlink (`% of Total`, K-56) |
 //! | `image_link_inlinks` | Link-Instanzen vom Typ `Image` (Images-Grundmenge, ONPAGE-170) |
 //!
+//! Nicht crawlbare Links (`links.crawlable = 0`, CRAWL-053) zählen in keiner Spalte, auch nicht in `inlinks_all`: Sie bilden
+//! keine Kante im Linkgraphen (UI-032). Das gilt für die laufende Zählung und die Neuberechnung.
+//!
 //! Der Writer arbeitet mit Differenzen: Der Beitrag einer Seite (je Ziel: Hyperlink-, Bild- und Gesamtzahl; die
 //! Menge der Bild-Ziele; ob die Seite eine interne HTML-Seite mit Status 2xx ist) wird vor (aus den bisherigen
 //! Kindzeilen und der bisherigen Zeile der Seite, nur bei `replace`) und nach dem Schreiben bestimmt, die Differenz
@@ -505,7 +508,7 @@ fn recompute_sql(filtered: bool) -> String {
                        AND s.status_code BETWEEN 200 AND 299 THEN l.source_id END) AS html_2xx_sources, \
                  SUM(l.link_type = 'Image') AS image_link_inlinks \
                  FROM links l JOIN urls s ON s.id = l.source_id \
-                 WHERE l.target_id IS NOT NULL AND s.is_internal = 1 {in_filter} GROUP BY l.target_id), \
+                 WHERE l.target_id IS NOT NULL AND l.crawlable = 1 AND s.is_internal = 1 {in_filter} GROUP BY l.target_id), \
          outl AS (SELECT l.source_id AS id, \
                  SUM(t.is_internal = 1) AS outlinks, \
                  COUNT(DISTINCT CASE WHEN t.is_internal = 1 THEN l.target_id END) AS unique_outlinks, \

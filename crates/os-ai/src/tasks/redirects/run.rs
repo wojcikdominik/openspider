@@ -847,7 +847,7 @@ fn save(
     request_ids: &BTreeMap<usize, i64>,
     conn: &Connection,
 ) -> Result<BTreeMap<String, u64>, StoreError> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = os_store::owner::immediate(conn)?;
     let mut manual: HashMap<String, String> = HashMap::new();
     for row in store::all(&tx)? {
         if let Some(target) = mapping_of(&row).ok().and_then(|m| m.manual) {
@@ -993,7 +993,7 @@ pub fn change(path: &Path, change: &Change, copies: &Copies) -> Result<bool, Sto
     if let Change::Thresholds(t) = change {
         settings.thresholds = t.clone();
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = os_store::owner::immediate(conn)?;
     let mut found = matches!(change, Change::Thresholds(_));
     let mut rows = store::all(&tx)?;
     for row in &mut rows {

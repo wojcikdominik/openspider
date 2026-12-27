@@ -78,6 +78,12 @@ struct CachedList {
     access: Option<u64>,
 }
 
+impl CachedList {
+    fn serves(&self, raw: bool) -> bool {
+        !raw || self.openrouter.is_some()
+    }
+}
+
 /// Abrufe eines Anbieters: Wer auf einen laufenden Abruf wartet, übernimmt dessen Ergebnis.
 #[derive(Default)]
 struct Slot {
@@ -236,14 +242,18 @@ impl ModelListLoader {
             return PreparedEnv { env, new_prices };
         }
         // Anbieter, deren Abruf in diesem Aufruf schon feststeht (geladen oder gescheitert).
-        let mut settled: BTreeSet<String> = BTreeSet::new();
+        let mut settled: BTreeSet<(String, bool)> = BTreeSet::new();
+        // Davon erst jetzt abgerufen: Preise daraus kannte der Voranschlag nicht.
+        let mut fetched: BTreeSet<String> = BTreeSet::new();
         let mut rates = BTreeMap::new();
         for need in needs {
             for (provider, model) in steps(&env, need) {
                 if let Some(list) = self.cache.get(&provider, access(&env.providers, &provider)) {
                     env.defaults.loaded.keep(&list);
                 }
-                if model.is_some_and(|m| usable(&env, need, m)) {
+                let raw = needs_raw(&provider, model);
+                let priced = !raw || env.defaults.loaded.openrouter.is_some();
+                if priced && model.is_some_and(|m| usable(&env, need, m)) {
                     break;
                 }
                 if !env
@@ -254,10 +264,10 @@ impl ModelListLoader {
                 {
                     continue;
                 }
-                if !settled.contains(&provider) {
+                if !settled.contains(&(provider.clone(), raw)) {
                     let key = ConsentKey::new(&provider, &need.consent_task, FieldSet::default());
                     let access = access(&env.providers, &provider);
-                    let known = self.cache.get(&provider, access);
+                    let known = self.cache.get(&provider, access).filter(|l| l.serves(raw));
                     if known.is_none() && !env.consent.check(&key).is_granted() {
                         env.defaults
                             .loaded
@@ -265,10 +275,13 @@ impl ModelListLoader {
                             .insert(provider.clone(), AiStatus::PendingConsent);
                         continue;
                     }
-                    settled.insert(provider.clone());
+                    settled.insert((provider.clone(), raw));
                     let loaded = match known {
                         Some(list) => Ok(list),
-                        None => self.load(&env.providers, &provider, access).await,
+                        None => {
+                            fetched.insert(provider.clone());
+                            self.load(&env.providers, &provider, access, raw).await
+                        }
                     };
                     match loaded {
                         Ok(list) => {
@@ -285,13 +298,14 @@ impl ModelListLoader {
                     }
                 }
                 let Some(model) = model else { continue };
+                new_prices |= provider == OPENROUTER
+                    && fetched.contains(&provider)
+                    && rates.contains_key(&model.model)
+                    && env
+                        .prices
+                        .rates(&provider, &model.model, model.endpoint.as_str())
+                        .is_none();
                 if usable(&env, need, model) {
-                    new_prices |= provider == OPENROUTER
-                        && rates.contains_key(&model.model)
-                        && env
-                            .prices
-                            .rates(&provider, &model.model, model.endpoint.as_str())
-                            .is_none();
                     break;
                 }
             }
@@ -330,12 +344,14 @@ impl ModelListLoader {
     pub fn assume(&self, mut env: RunEnv, needs: &[ModelNeed]) -> RunEnv {
         for model in needs.iter().flat_map(|n| &n.candidates) {
             let known = |s: &ProviderState| s.models.iter().any(|m| model.matches(&m.model));
-            if !needs_live_list(&model.provider)
-                || self
-                    .cache
-                    .get(&model.provider, access(&env.providers, &model.provider))
-                    .is_some()
+            if !needs_live_list(&model.provider) {
+                continue;
+            }
+            if let Some(list) = self
+                .cache
+                .get(&model.provider, access(&env.providers, &model.provider))
             {
+                env.defaults.loaded.keep(&list);
                 continue;
             }
             if let Some(state) = env.provider_states.get_mut(&model.provider) {
@@ -352,11 +368,12 @@ impl ModelListLoader {
         providers: &ProviderSetup,
         provider: &str,
         access: u64,
+        raw: bool,
     ) -> Result<CachedList, AiStatus> {
         let slot = self.cache.slot(provider, access);
         let before = locked(&slot.last).0;
         let _turn = slot.turn.lock().await;
-        if let Some(list) = self.cache.get(provider, access) {
+        if let Some(list) = self.cache.get(provider, access).filter(|l| l.serves(raw)) {
             return Ok(list);
         }
         {
@@ -392,6 +409,11 @@ impl ModelListLoader {
             }
         }
     }
+}
+
+/// Den Preis eines Embedding-Modells von OpenRouter kennt nur die Liste selbst; „Verbinden“ behält davon die Modelle.
+fn needs_raw(provider: &str, model: Option<&ModelRef>) -> bool {
+    provider == OPENROUTER && model.is_some_and(|m| m.endpoint == Endpoint::Embeddings)
 }
 
 /// Kandidaten in Reihenfolge; ohne Modell steht am Ende Ollama als Ganzes. Unter einer Richtlinie zählen nur Anbieter, die
