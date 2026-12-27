@@ -127,3 +127,47 @@ async fn the_bundled_questions_raise_their_issues_on_the_fixture_site() {
     .await;
     assert_eq!(out["results"][0]["source"], "decisions-api", "{out}");
 }
+
+// spec: AI-057
+// „Lokale Vorprüfung“ aus dem Profil: an (Standard) antwortet der Detektor für eindeutige Seiten, aus geht jede Seite mit
+// deklarierter Sprache an das Modell.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_profile_switches_the_local_language_check() {
+    let q = question("resources/ai/questions/library/language-matches-html-lang.question.json");
+    let mut sent = Vec::new();
+    for enabled in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mock = Mock::start().await;
+        let mut cfg = CrawlConfig::default();
+        cfg.extraction.store_html = true;
+        with_questions(&mut cfg, std::slice::from_ref(&q));
+        cfg.ai.questions = Vec::new();
+        cfg.ai.auto_run.0 = false;
+        cfg.ai.language_check.enabled = enabled;
+        let path = crawled(dir.path(), &cfg).await;
+        let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+        open_in(&app, &path);
+        grant(&app, std::slice::from_ref(&q));
+        done(
+            &app,
+            "ai.decisionsRun",
+            json!({"tasks": [], "confirmed": true}),
+        )
+        .await;
+        let local: i64 = os_store::CrawlFile::open(&path, os_store::OpenMode::ReadOnly)
+            .unwrap()
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM ai_answers WHERE source = 'local-detector'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(local > 0, enabled, "{local}");
+        sent.push((mock.decisions() as i64, local));
+    }
+    let [(on, local), (off, _)] = sent[..] else {
+        unreachable!()
+    };
+    assert_eq!(off, on + local, "{sent:?}");
+}

@@ -358,6 +358,8 @@ pub struct RunEnv {
     pub defaults: TaskDefaults,
     /// Einstellungen je Aufgabe aus dem Profil (`ai.tasks`).
     pub task_settings: BTreeMap<TaskType, TaskSettings>,
+    /// Mindestkonfidenz der lokalen Vorprüfung aus dem Profil (`ai.language_check`, AI-057); `None` = aus.
+    pub language_check: Option<f64>,
     pub policy: RoutingPolicy,
     pub limits: LimitsConfig,
     pub prices: Arc<dyn PriceLookup + Send + Sync>,
@@ -506,6 +508,7 @@ impl RunEnv {
             defaults: TaskDefaults::bundled().map_err(|e| e.to_string())?,
             task_settings: crate::catalog::choice::settings_from_profile(&config.ai.tasks)
                 .map_err(|e| e.to_string())?,
+            language_check: config.ai.language_check.active(),
             policy: RoutingPolicy::from_config(&config.ai.policy),
             prices: with_custom_prices(Arc::new(prices), settings),
             consent,
