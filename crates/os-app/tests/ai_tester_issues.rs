@@ -341,3 +341,81 @@ async fn an_unsaved_draft_is_tested_as_edited() {
     let error = call(&app, "ai.testerRun", args(&system)).await.unwrap_err();
     assert_eq!(error.message_key, "err-ai-tester-question");
 }
+
+// spec: AI-011 [M4]
+// spec: AI-042 [M4]
+// Neustart mit gespeichertem Schlüssel, ohne „Verbinden“: Der Ersatzweg über OpenRouter lädt die Modellliste einmal und fragt
+// dann das Modell. Der Weg Decisions, ein ungültiger Test und ein Test ohne Einwilligung laden keine Liste.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_restart_the_tester_loads_the_missing_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = mock_with_schema_answer(dir.path()).await;
+    let mut cfg = CrawlConfig::default();
+    cfg.extraction.store_html = true;
+    with_questions(&mut cfg, &[page_type()]);
+    let model = os_model::config::TaskModelConfig {
+        model: Some(os_model::config::ModelChoice {
+            provider: "openrouter".into(),
+            model: "mock/text".into(),
+            endpoint: "chat-completions".into(),
+        }),
+        ..Default::default()
+    };
+    cfg.ai.tasks.insert("decision".into(), model);
+    let path = crawled(dir.path(), &cfg).await;
+
+    let home = dir.path().join("home");
+    drop(app_with(&home, &mock, true, NO_CONFIRMATION));
+    let mut settings = os_model::settings::AppSettings::load(&home).unwrap();
+    settings.ai_app.provider_endpoints.insert(
+        "openrouter".into(),
+        os_model::config::ProviderEndpoint {
+            base_url: Some(mock.url("/openrouter/api/v1")),
+            concurrent_requests: 1,
+            ..Default::default()
+        },
+    );
+    settings.save(&home).unwrap();
+    let start = || {
+        let secrets = std::sync::Arc::new(os_fetch::MemorySecretStore::new());
+        secrets.set("ai.openrouter", "sk-or-TEST-D03C");
+        let config = os_app::AppConfig::new(&home).with_secrets(secrets);
+        let app = os_app::App::new(config).expect("App startet");
+        open_in(&app, &path);
+        app
+    };
+    let sent = || {
+        let log = mock.mock.requests();
+        let count = |p: &str| log.iter().filter(|r| r.path.starts_with(p)).count();
+        (
+            count("/openrouter/api/v1/models"),
+            count("/openrouter/api/v1/chat/completions"),
+        )
+    };
+
+    let app = start();
+    done(&app, "ai.testerRun", test_args(&["fallback"])).await;
+    assert_eq!(sent(), (0, 0), "ohne Einwilligung");
+    let def = os_ai::decisions::format::parse(&page_type().to_string()).unwrap();
+    let key = os_ai::policy::ConsentKey::new("openrouter", "decision", def.field_set());
+    os_app::commands::ai_consent::consent_gate(&app)
+        .unwrap()
+        .grant(key, 1_764_000_000_000, None)
+        .unwrap();
+    drop(app);
+
+    let app = start();
+    done(&app, "ai.testerRun", test_args(&["decisions"])).await;
+    let mut foreign = test_args(&["fallback"]);
+    foreign["urls"] = json!(["https://other.example/"]);
+    assert_eq!(failed(&app, foreign).await.message_key, "err-ai-tester-url");
+    assert_eq!(sent(), (0, 0), "kein Bedarf");
+
+    let out = done(&app, "ai.testerRun", test_args(&["decisions", "fallback"])).await;
+    assert_eq!(sent(), (1, 1), "{out}");
+    let fallback = &out["results"][1];
+    assert_eq!(fallback["status"], "Success", "{out}");
+    assert_eq!(fallback["source"], "self-reported", "{out}");
+    done(&app, "ai.testerRun", test_args(&["fallback"])).await;
+    assert_eq!(sent(), (1, 1), "Liste und Antwort liegen schon vor");
+}

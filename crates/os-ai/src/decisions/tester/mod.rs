@@ -21,7 +21,7 @@ use super::routing::{self, RoutingSetting};
 use crate::cache::CacheOptions;
 use crate::catalog::{Endpoint, ModelRef};
 use crate::run::job::Tools;
-use crate::run::{JobError, RunEnv};
+use crate::run::{lists::task_need, JobError, ModelNeed, RunEnv};
 use probe::Capture;
 
 /// Höchstzahl URLs je Test.
@@ -97,6 +97,18 @@ fn fallback_candidates(env: &RunEnv, question: &QuestionDef) -> Vec<ModelRef> {
         .into_iter()
         .map(|m| ModelRef::new(&m.provider, &m.model, Endpoint::Responses));
     others.into_iter().cloned().chain(over_responses).collect()
+}
+
+/// Modelllisten, die ein Test braucht (AI-011): im Ersatzweg die für alle Modelle aus [`fallback_candidates`]. Der Weg
+/// Decisions nutzt nur OpenAI-Modelle, die der Katalog kennt; für ihn wird keine Liste geladen.
+pub fn model_needs(env: &RunEnv, question: &QuestionDef, paths: &[TestPath]) -> Vec<ModelNeed> {
+    if !paths.contains(&TestPath::Fallback) {
+        return Vec::new();
+    }
+    vec![ModelNeed {
+        candidates: fallback_candidates(env, question),
+        ..task_need(env, routing::task_of(question))
+    }]
 }
 
 /// Ausführungseinstellung zum gewählten Weg: im Ersatzweg das erste nutzbare Modell aus [`fallback_candidates`].

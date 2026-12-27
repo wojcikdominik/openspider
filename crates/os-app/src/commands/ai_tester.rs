@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use futures_util::future::BoxFuture;
-use os_ai::decisions::exec::{RunControl, RunItem};
+use os_ai::decisions::exec::{ControlState, RunControl, RunItem};
 use os_ai::decisions::format::{self, QuestionDef, Subject};
 use os_ai::decisions::input::{ImageData, SubjectData};
 use os_ai::decisions::library;
@@ -378,12 +378,30 @@ fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
                 let _cancel = token.on_cancel(move || abort.abort());
                 let ledger = budget.clone();
                 let id = question.id.clone();
-                let results = tokio::task::spawn_blocking(move || {
-                    let image = question.subject == Subject::Image;
+                // Erst die Eingabe: Ein ungültiger Test sendet nichts, auch keinen Abruf einer Modellliste.
+                let image = question.subject == Subject::Image;
+                let (app, path) = (owned.clone(), s.path.clone());
+                let (items, images, cfg) = tokio::task::spawn_blocking(move || {
                     let (items, images) = match args.sample {
                         Some(sample) => (vec![sample_item(sample, image)?], None),
-                        None => url_items(&owned, &s.path, &cfg, &urls, image)?,
+                        None => url_items(&app, &path, &cfg, &urls, image)?,
                     };
+                    Ok::<_, CmdError>((items, images, cfg))
+                })
+                .await
+                .map_err(|e| internal("ai tester", e.to_string()))??;
+                // Einen Voranschlag mit Bestätigung hat der Tester nicht, ihn begrenzt das Testbudget (AI-042). Ein erst
+                // jetzt bekannter Preis hebt deshalb nichts auf; er gilt schon für die Reservierung.
+                let needs = tester::model_needs(&env, &question, &paths);
+                let mut state = control.subscribe();
+                let prepared = tokio::select! {
+                    prepared = super::ai_models::prepare(&owned, env, &needs, &s.path) => prepared?,
+                    _ = state.wait_for(|s| *s != ControlState::Running) => {
+                        return Err(CmdError::new(ErrorCode::Cancelled, "err-cancelled"));
+                    }
+                };
+                let env = prepared.env;
+                let results = tokio::task::spawn_blocking(move || {
                     // Die Verbindung öffnet os-ai wie für jeden KI-Lauf; das SQL der Spaltenwerte steht in os-analyze.
                     let job = TestJob {
                         env: &env,
