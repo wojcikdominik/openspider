@@ -445,6 +445,7 @@ async fn entries_left_open_by_the_crawl_are_continued_by_the_run() {
 
 // spec: AI-057
 // Zehn Texte: erkannte Sprache und Konfidenz-Klasse wie in `expected.json`, bei jeder Wiederholung gleich.
+// Beim Mischtext (de, en, fr) hält `language` nur fest, was der Detektor wählt; maßgeblich ist die Klasse < 0,95.
 #[test]
 fn the_detector_matches_the_expected_samples() {
     let dir = repo_root().join("tests/fixtures/ai/lang-samples");
