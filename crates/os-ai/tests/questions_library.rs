@@ -37,6 +37,12 @@ const IDS: [&str; 5] = [
 ];
 /// Bildfrage AI-056 (ab 1.2).
 const ALT_TEXT: &str = "alt-text-describes-image";
+/// Vorlagen zur Seitensprache AI-057 (ab 1.2).
+const LANGUAGE: [&str; 2] = ["language-matches-html-lang", "language-matches-hreflang"];
+/// Inhaltsqualität AI-052 (ab 1.2), mit `thresholds.below`.
+const QUALITY: &str = "content-quality";
+/// YMYL AI-058 (ab 1.2).
+const YMYL: &str = "ymyl";
 /// Die drei URLs der Fixture-Site außerhalb von S (noindex 200, 404, 301).
 const OUTSIDE_S: [&str; 3] = ["noindex", "error", "redirect"];
 
@@ -297,6 +303,8 @@ fn page_text(max: u32) -> (InputField, Option<u32>) {
 // `thresholds` bei keiner (K4-45).
 // Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
 // Dazu die Bildfrage AI-056 (`alt-text-describes-image`), ebenfalls Version 1.0.0, ohne `scope` und `thresholds`.
+// Liste um die Fragen der zweiten Etappe ergänzt (Ja des Nutzers vom 22.12.2026, Listen in Tests): AI-052 mit Schwellwert
+// `below`, AI-057 als Vorlagen, AI-058.
 #[test]
 fn library_holds_the_five_page_questions_and_the_alt_text_question() {
     let dir = repo_root().join(LIBRARY);
@@ -307,7 +315,8 @@ fn library_holds_the_five_page_questions_and_the_alt_text_question() {
     files.sort();
     let mut expected: Vec<String> = IDS
         .iter()
-        .chain([&ALT_TEXT])
+        .chain([&ALT_TEXT, &QUALITY, &YMYL])
+        .chain(&LANGUAGE)
         .map(|id| format!("{id}{FILE_SUFFIX}"))
         .collect();
     expected.sort();
@@ -328,8 +337,18 @@ fn library_holds_the_five_page_questions_and_the_alt_text_question() {
             Subject::Page
         };
         assert_eq!(q.subject, subject, "{}", q.id);
-        assert!(!q.is_template(), "{}", q.id);
-        assert!(q.thresholds.is_none(), "{}: thresholds", q.id);
+        assert_eq!(
+            q.is_template(),
+            LANGUAGE.contains(&q.id.as_str()),
+            "{}",
+            q.id
+        );
+        assert_eq!(
+            q.thresholds.is_some(),
+            q.id == QUALITY,
+            "{}: thresholds",
+            q.id
+        );
         let expected_scope = if q.id == "soft-404" {
             ScopeDef {
                 indexable_only: Some(false),

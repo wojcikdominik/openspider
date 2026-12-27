@@ -1,0 +1,15 @@
+{
+  "id": "language-matches-html-lang",
+  "version": "1.0.0",
+  "name": "AI Language Matches html lang",
+  "type": "predicate",
+  "instructions": "The page declares the language with the code \"{{code}}\" (ISO 639). Answer true if the main content is predominantly written in this language. Answer false if most of it is written in another language. Ignore regional variants, proper names, brand names, quotations and single foreign words, and decide by the running text; use the title only when there is hardly any text. Do not rate the style or the correctness of the text.",
+  "params": [
+    { "name": "code", "type": "string", "source": "html_lang" }
+  ],
+  "subject": "page",
+  "inputs": [
+    "title",
+    { "field": "page_text", "max_chars": 2000 }
+  ]
+}

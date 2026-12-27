@@ -232,6 +232,8 @@ pub async fn run<D>(
                     images: images
                         .filter(|_| question.subject == Subject::Image)
                         .map(|i| crate::run::images::image_run(i, true)),
+                    // Der Test vergleicht gewählte Wege; die lokale Vorprüfung (AI-057) käme ihnen zuvor.
+                    local_language: None,
                     ..RunOptions::default()
                 },
                 now: &now,

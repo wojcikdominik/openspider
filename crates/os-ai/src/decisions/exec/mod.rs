@@ -44,6 +44,7 @@ use super::format::{self, ParamValues, QuestionDef};
 use super::input::images::{prepare_for_provider, ReadyImage};
 use super::input::{self, ImageResizer, SubjectData};
 use super::library;
+use super::params::{self, Declared};
 use super::routing::{self, Route, RoutingContext, RoutingSetting};
 use crate::adapters::anthropic::shared::ReportedCost;
 use crate::adapters::anthropic::{AdapterReply, AnthropicAdapter, OutputLimitReached};
@@ -312,6 +313,9 @@ pub struct RunOptions {
     pub keep_latches: bool,
     /// Bilder dieses Laufs (AI-026); `None` = Bildfragen laufen nur mit Bytes in [`RunItem::data`].
     pub images: Option<ImageRun>,
+    /// Lokale Vorprüfung der Sprache (AI-057, Standard an) mit ihrer Mindestkonfidenz: bestätigt der Detektor die
+    /// deklarierte Sprache, wird die Frage ohne Request mit `true` beantwortet. `None` = aus.
+    pub local_language: Option<f64>,
 }
 
 impl Default for RunOptions {
@@ -327,6 +331,7 @@ impl Default for RunOptions {
             resizer: None,
             keep_latches: false,
             images: None,
+            local_language: Some(crate::tasks::suggest::lang::MIN_CONFIDENCE),
         }
     }
 }
@@ -339,6 +344,7 @@ impl std::fmt::Debug for RunOptions {
             .field("concurrency", &self.concurrency)
             .field("selection", &self.selection)
             .field("confirmation", &self.confirmation)
+            .field("local_language", &self.local_language)
             .finish_non_exhaustive()
     }
 }
@@ -942,18 +948,26 @@ impl<'a> DecisionRun<'a> {
                 let known = deferred
                     .and_then(|r| r.known.get(&item.url_id).copied())
                     .unwrap_or_default();
+                // Vorlagen: Werte des Aufrufers (AI-082), sonst aus den Feldern der Seite (AI-057).
+                let declared = match item.params.get(&q.def.id) {
+                    Some(values) => Declared::Values(values.clone()),
+                    None => params::declared(
+                        &q.def,
+                        item.data.html_lang.as_deref(),
+                        &item.data.hreflang_self,
+                    ),
+                };
                 let (instance, params_hash, params_json) = if q.def.is_template() {
-                    let Some(values) = item.params.get(&q.def.id) else {
-                        continue;
-                    };
-                    let json = format::params_json(values);
-                    match format::instantiate(&q.def, values) {
-                        Ok(inst) => (
-                            inst,
-                            crate::cache::params_hash(&json),
-                            crate::cache::canonical_json(&json),
-                        ),
-                        Err(_) => continue,
+                    match &declared {
+                        Declared::Unsupported => continue,
+                        Declared::Missing => (q.def.clone(), String::new(), "{}".to_string()),
+                        Declared::Values(values) => match format::instantiate(&q.def, values) {
+                            Ok(inst) => {
+                                let (hash, json) = params::hashed(values);
+                                (inst, hash, json)
+                            }
+                            Err(_) => continue,
+                        },
                     }
                 } else if deferred.is_some() && q.def.field_set().contains(InputField::Alt) {
                     // 08 AI-030, Nachtrag 22.12.2026: Alt-Text in `params_json` (`null` = kein Attribut).
@@ -1024,6 +1038,31 @@ impl<'a> DecisionRun<'a> {
                 if !selected {
                     continue;
                 }
+                // AI-057: ohne deklarierte Sprache keine Frage; die lokale Vorprüfung braucht keinen Anbieter.
+                match (&declared, self.options.local_language) {
+                    (Declared::Missing, _) if q.def.is_template() => {
+                        rows.push(self.status_row(&entry, &AiStatus::SkippedNoDeclaredLanguage));
+                        continue;
+                    }
+                    (Declared::Values(values), Some(min))
+                        if params::confirmed_locally(
+                            &q.def,
+                            values,
+                            item.data.page_text.as_deref(),
+                            min,
+                        ) =>
+                    {
+                        rows.push(AnswerRow {
+                            answer_json: Some(
+                                json!({"type": "predicate", "probability": 1.0}).to_string(),
+                            ),
+                            source: Some(routing::SOURCE_LOCAL_DETECTOR.to_string()),
+                            ..self.status_row(&entry, &AiStatus::Success)
+                        });
+                        continue;
+                    }
+                    _ => {}
+                }
                 // AI-026: schon aus dem Crawl bekannte Ausschlüsse vor Anbieter, Einwilligung und Abruf.
                 let mut later = None;
                 if deferred.is_some() {
@@ -1079,8 +1118,7 @@ impl<'a> DecisionRun<'a> {
                         continue;
                     }
                 };
-                let mut prepared =
-                    PreparedInput::new(&values, &entry.instance.field_set(), self.redactor);
+                let mut prepared = PreparedInput::new(&values, &q.def.field_set(), self.redactor);
                 let hash = input_hash(&prepared.inputs());
                 let image = deferred.map(|_| DeferredImage {
                     url_id: item.url_id,
@@ -1119,7 +1157,13 @@ impl<'a> DecisionRun<'a> {
                     .copied()
                     .filter(|&b| bundles[b].entries.len() < limit)
                 {
-                    Some(b) => bundles[b].entries.push((entry, key)),
+                    Some(b) => {
+                        // Gleiche Eingabe, aber evtl. andere Parameterquellen (AI-057): die Einwilligung umfasst alle.
+                        for field in prepared.fields.iter() {
+                            bundles[b].prepared.fields.insert(field);
+                        }
+                        bundles[b].entries.push((entry, key));
+                    }
                     None => {
                         slots.push(bundles.len());
                         bundles.push(Bundle {

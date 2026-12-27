@@ -21,6 +21,8 @@ use os_app::App;
 use os_model::budget::MicroUsd;
 use os_model::config::ModelChoice;
 use os_model::CrawlConfig;
+use os_testsite::mocks::ai::AiMock;
+use os_testsite::mocks::MockServer;
 use os_testsite::TestSite;
 use serde_json::{json, Value};
 
@@ -43,6 +45,28 @@ fn cfg(site: &TestSite, active: &[&str]) -> CrawlConfig {
         }];
     }
     c
+}
+
+/// ai-mock mit den gemeinsamen Antworten und denen dieser Abnahme: Für den Ersatzweg fehlt dort eine Antwort in der Form
+/// aus AI-034 (`{"probability", "abstain"}`); ohne sie folgte ein Reparaturversuch (AI-021).
+async fn ai_mock() -> Mock {
+    let dir = tempfile::tempdir().unwrap();
+    for (prefix, source) in [
+        ("shared", "tests/fixtures/ai/mock-answers.d"),
+        ("d04", "tests/fixtures/ai/d04-acceptance/mock-answers"),
+    ] {
+        for entry in std::fs::read_dir(repo_file(source)).unwrap() {
+            let entry = entry.unwrap();
+            let name = format!("{prefix}-{}", entry.file_name().to_string_lossy());
+            std::fs::copy(entry.path(), dir.path().join(name)).unwrap();
+        }
+    }
+    let mut mock = Mock::start().await;
+    mock.mock = AiMock::from_fragments(dir.path()).expect("Antworten lesbar");
+    mock.server = MockServer::start(mock.mock.registrations())
+        .await
+        .expect("ai-mock startet");
+    mock
 }
 
 /// Einwilligung auch für Bildfragen (die gemeinsame Hilfe erteilt nur die Aufgabe `decision`).
@@ -150,7 +174,7 @@ fn pages(path: &Path, n: usize) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn shows_the_sent_input_body_reply_values_tokens_and_cost() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     crawled(&h, &cfg(&site, &[])).await;
     assert_eq!(mock.provider_requests(), 0);
@@ -206,7 +230,7 @@ async fn shows_the_sent_input_body_reply_values_tokens_and_cost() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn compares_both_paths_for_the_same_url() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     crawled(&h, &cfg(&site, &[])).await;
     let out = test_urls(&h.app, &["decisions", "fallback"], &[GONE]).await;
@@ -220,6 +244,7 @@ async fn compares_both_paths_for_the_same_url() {
             .find(|r| r["path"] == json!(path))
             .unwrap_or_else(|| panic!("{path}: {out}"));
         assert_eq!(r["url"], json!(GONE), "{path}");
+        assert_eq!(r["status"], json!("Success"), "{path}: {r}");
         assert_eq!(r["source"], json!(source), "{path}: {r}");
         let requests: Vec<_> = sent.iter().filter(|s| s.0.ends_with(endpoint)).collect();
         assert_eq!(requests.len(), 1, "{path}");
@@ -241,7 +266,7 @@ async fn compares_both_paths_for_the_same_url() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn at_most_ten_urls_of_the_crawl() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     let path = crawled(&h, &cfg(&site, &[])).await;
     let args =
@@ -275,7 +300,7 @@ async fn at_most_ten_urls_of_the_crawl() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn without_consent_nothing_is_sent() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     std::fs::remove_file(h.settings_dir().join(os_ai::run::CONSENT_FILE)).unwrap();
     let h = h.restart();
@@ -306,7 +331,7 @@ async fn without_consent_nothing_is_sent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_test_budget_is_never_exceeded() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     let path = crawled(&h, &cfg(&site, &[])).await;
     let first = test_urls(&h.app, &["decisions"], &[GONE]).await;
@@ -369,7 +394,7 @@ async fn the_test_budget_is_never_exceeded() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn tests_are_logged_but_do_not_use_the_crawl_budget() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     let mut c = cfg(&site, &[SOFT404]);
     c.ai.budget.crawl = MicroUsd(1);
@@ -422,7 +447,7 @@ async fn tests_are_logged_but_do_not_use_the_crawl_budget() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn results_go_to_the_cache_and_not_to_the_columns() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     let path = crawled(&h, &cfg(&site, &[SOFT404])).await;
     let before = answers(&path);
@@ -460,7 +485,7 @@ async fn results_go_to_the_cache_and_not_to_the_columns() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn existing_results_survive_a_test() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     let path = crawled(&h, &cfg(&site, &[SOFT404])).await;
     run_ai(&h.app, true).await.expect("KI-Lauf");
@@ -480,7 +505,7 @@ async fn existing_results_survive_a_test() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_pasted_text_or_image_can_be_tested() {
     let _s = serial().await;
-    let (site, mock) = (ai_site().await, Mock::start().await);
+    let (site, mock) = (ai_site().await, ai_mock().await);
     let h = home(&mock, Opts::default());
     grant_vision(&h.settings_dir());
     let h = h.restart();

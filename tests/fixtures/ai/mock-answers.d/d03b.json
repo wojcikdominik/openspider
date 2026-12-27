@@ -1,0 +1,1048 @@
+{
+  "home": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "category-1": {
+    "content_quality": {
+      "type": "score",
+      "score": 1.6,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.4
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.6
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.6
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "category-2": {
+    "content_quality": {
+      "type": "score",
+      "score": 1.6,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.4
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.6
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.6
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "category-3": {
+    "content_quality": {
+      "type": "score",
+      "score": 1.6,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.4
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.6
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.6
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "product-1": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "product-2": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "product-3": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "product-4": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "product-5": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "guide-1": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "guide-2": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "guide-3": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "health": {
+    "content_quality": {
+      "type": "score",
+      "score": 1.2,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0.1
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.6
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.3
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.6
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.95
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "contact": {
+    "content_quality": {
+      "type": "score",
+      "score": 1.0,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0.1
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.8
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.1
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.8
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "legal": {
+    "content_quality": {
+      "type": "score",
+      "score": 1.0,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0.1
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.8
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.1
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.8
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "soft-404": {
+    "content_quality": {
+      "type": "score",
+      "score": 0.3,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0.75
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.2
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.05
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.75
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "placeholder": {
+    "content_quality": {
+      "type": "score",
+      "score": 0.25,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0.8
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.15
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.05
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.8
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "wrong-title": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "wrong-description": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "english": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.03
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "french": {
+    "content_quality": {
+      "type": "score",
+      "score": 2.4,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.05
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.55
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0.35
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0.05
+        }
+      ],
+      "confidence": 0.55
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.04
+    }
+  },
+  "search": {
+    "content_quality": {
+      "type": "score",
+      "score": 1.6,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0.4
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0.6
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 0
+        }
+      ],
+      "confidence": 0.6
+    },
+    "ymyl": {
+      "type": "predicate",
+      "probability": 0.05
+    },
+    "language_matches_html_lang": {
+      "type": "predicate",
+      "probability": 0.96
+    },
+    "language_matches_hreflang": {
+      "type": "predicate",
+      "probability": 0.96
+    }
+  },
+  "d03b-out-of-range": {
+    "content_quality": {
+      "type": "score",
+      "score": 4.5,
+      "probabilities": [
+        {
+          "value": 0,
+          "label": "unhelpful",
+          "probability": 0
+        },
+        {
+          "value": 1,
+          "label": "thin",
+          "probability": 0
+        },
+        {
+          "value": 2,
+          "label": "adequate",
+          "probability": 0
+        },
+        {
+          "value": 3,
+          "label": "good",
+          "probability": 0
+        },
+        {
+          "value": 4,
+          "label": "excellent",
+          "probability": 1.0
+        }
+      ],
+      "confidence": 1.0
+    }
+  }
+}
