@@ -38,8 +38,7 @@ pub struct AiConfig {
     /// ohne zugehörige aktive Frage bleiben ohne Wirkung. Leer wird nicht geschrieben.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub routing: BTreeMap<String, QuestionRouting>,
-    /// „Lokale Vorprüfung“ der Seitensprache (08 AI-057). Der Standard wird nicht geschrieben.
-    #[serde(skip_serializing_if = "LanguageCheck::is_default")]
+    /// „Lokale Vorprüfung“ der Seitensprache (08 AI-057).
     pub language_check: LanguageCheck,
 }
 
@@ -62,10 +61,6 @@ impl Default for LanguageCheck {
 }
 
 impl LanguageCheck {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// Mindestkonfidenz, wenn die Vorprüfung an ist.
     pub fn active(&self) -> Option<f64> {
         self.enabled.then_some(self.min_confidence)
@@ -690,10 +685,6 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
     fn local_language_check_is_on_by_default_and_checks_its_range() {
         let default = CrawlConfig::default();
         assert_eq!(default.ai.language_check.active(), Some(0.95));
-        assert!(!default
-            .to_osconfig_string()
-            .unwrap()
-            .contains("language_check"));
 
         let fixture = "schema_version = 2\n[ai.language_check]\nenabled = false\n";
         let mut cfg = CrawlConfig::load_str(fixture).unwrap().config;
