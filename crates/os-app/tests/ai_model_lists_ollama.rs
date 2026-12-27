@@ -233,6 +233,7 @@ async fn questions_load_the_local_list_after_a_restart() {
     open(&h.app, &path).await;
     assert_eq!(count(&mock, TAGS), 0);
     run_ai(&h.app, true).await.expect("KI-Lauf");
-    assert_eq!(count_status(&path, "page-type", "Success"), 1);
+    let all = statuses(&path, "page-type");
+    assert_eq!(all.get("Success"), Some(&1), "{all:?}");
     assert_eq!((count(&mock, TAGS), count(&mock, CHAT)), (1, 1));
 }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use os_app::dto::{OpState, OpStatus};
 use os_app::{App, AppConfig};
 use os_engine::testing::{crawl_fixture_with, test_deps};
-use os_fetch::{MemorySecretStore, SecretStoreMut};
+use os_fetch::MemorySecretStore;
 use os_model::budget::MicroUsd;
 use os_model::config::{ModelChoice, ProviderEndpoint, TaskModelConfig};
 use os_model::CrawlConfig;
@@ -43,28 +43,25 @@ fn config() -> CrawlConfig {
     let mut cfg = CrawlConfig::default();
     cfg.extraction.store_html = true;
     cfg.ai.enabled = true;
-    for task in [
-        "ask-sql",
-        "redirect-confirm",
-        "link-anchor",
-        "audit-summary",
+    let chat = ("mock/text", "chat-completions");
+    for (task, (model, endpoint)) in [
+        ("ask-sql", chat),
+        ("redirect-confirm", chat),
+        ("link-anchor", chat),
+        ("audit-summary", chat),
+        ("embedding", ("mock/embedding", "embeddings")),
     ] {
         let model = TaskModelConfig {
             model: Some(ModelChoice {
                 provider: "openrouter".into(),
-                model: "mock/text".into(),
-                endpoint: "chat-completions".into(),
+                model: model.into(),
+                endpoint: endpoint.into(),
             }),
             ..TaskModelConfig::default()
         };
         cfg.ai.tasks.insert(task.into(), model);
     }
     cfg.embeddings.enabled = true;
-    cfg.embeddings.source_prompt = Some("thema".into());
-    cfg.ai.prompts = vec![json!({
-        "id": "thema", "name": "Thema", "provider": "openrouter", "category": "embeddings",
-        "model": "mock/embedding", "input": {"type": "pageText"},
-    })];
     cfg
 }
 
@@ -247,13 +244,13 @@ fn audit() -> Task {
     }
 }
 
-/// Zwei alte Adressen, die nur über ihren Vektor Kandidaten bekommen.
+/// Zwei alte Adressen, die nur über ihren Vektor Kandidaten bekommen; die Kennung wählt den Vektor der passenden Seite.
 fn redirects(b: &Bench) -> Task {
     let list = b.dir.path().join("alt.csv");
     std::fs::write(
         &list,
-        "Address,Title\nhttp://www.alt.test/x1.html,Unterwegs bei Regen\n\
-         http://www.alt.test/x2.html,Kochen am Feuer\n",
+        "Address,Title\nhttp://www.alt.test/x1.html,Unterwegs MOCK-ID:l01-zelt\n\
+         http://www.alt.test/x2.html,Kochen MOCK-ID:l01-schlafsack\n",
     )
     .unwrap();
     Task {
