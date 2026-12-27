@@ -166,13 +166,13 @@ impl<'a> Checker<'a> {
         }
         let glued = p
             .glued
-            .replace_all(&marked, |_: &fancy_regex::Captures<'_>| {
+            .replace_all(&marked, |_: &fancy_regex::Captures<'_, str>| {
                 removed_count += 1;
                 String::new()
             });
         let checked = p
             .metric
-            .replace_all(&glued, |c: &fancy_regex::Captures<'_>| {
+            .replace_all(&glued, |c: &fancy_regex::Captures<'_, str>| {
                 let whole = c.get(0).map_or("", |m| m.as_str());
                 let share = c.name("pct").is_some();
                 let known = ["from", "to"].iter().all(|name| {
