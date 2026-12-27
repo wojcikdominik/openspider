@@ -407,9 +407,7 @@ async fn a_cancelled_check(pages: usize, after: usize) -> ErrorRecheckResult {
     let wrong = w
         .app
         .read_pool()
-        .run(key(&w.app), |f, _| {
-            Ok(os_store::counters::verify_all(f.conn())?)
-        })
+        .run(key(&w.app), |f, _| os_store::counters::verify_all(f.conn()))
         .await
         .unwrap();
     assert!(wrong.is_empty(), "{wrong:?}");
@@ -557,4 +555,30 @@ async fn without_linking_pages_the_links_of_checked_error_pages_are_up_to_date()
     html(w.pages.path(), "a.html", &[]);
     assert_eq!(w.recheck(ALL, "none").await, result(2, 0, 1, 1));
     assert_eq!(w.fetched(), ["/a.html", "/b"]);
+}
+
+// spec: CRAWL-131
+#[tokio::test]
+async fn new_links_of_checked_pages_are_queued_and_crawled_when_the_crawl_continues() {
+    let dir = tempfile::tempdir().unwrap();
+    html(dir.path(), "index.html", &["/a.html"]);
+    html(dir.path(), "a.html", &["/weg"]);
+    html(dir.path(), "neu.html", &["/tiefer"]);
+    let w = crawled(dir, "").await;
+    html(w.pages.path(), "a.html", &["/neu.html"]);
+    assert_eq!(w.recheck(ALL, "ten").await, result(1, 0, 1, 0));
+    assert_eq!(w.fetched(), ["/a.html", "/weg"]);
+    assert_eq!(
+        w.number("SELECT COUNT(*) FROM queue q JOIN urls u ON u.id = q.url_id WHERE u.url LIKE '%/neu.html'")
+            .await,
+        1,
+        "eingereiht, noch nicht abgerufen"
+    );
+    // Eine zweite Prüfung verliert den Eintrag nicht.
+    w.recheck(ALL, "ten").await;
+    w.site.reset_request_log();
+    call(&w.app, "crawl.resume", json!(null)).await;
+    completed(&w.app).await;
+    assert_eq!(w.fetched(), ["/neu.html", "/tiefer"]);
+    assert_eq!(w.number("SELECT COUNT(*) FROM queue").await, 0);
 }

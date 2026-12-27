@@ -326,6 +326,33 @@ async fn recrawl_stores_the_answer_of_a_successful_retry() {
 
 // spec: CRAWL-131
 #[tokio::test]
+async fn new_links_found_by_a_retry_are_queued_and_crawled_when_the_crawl_continues() {
+    let c = baseline().await;
+    set_switch(c.dir.path(), false);
+    recrawled_with_route(&c, "fail_first_n = 1\nfail_status = 429").await;
+    let file = CrawlFile::open(&c.path, OpenMode::ReadOnly).unwrap();
+    let neu = id_of(&file, "/neu-c.html");
+    assert_eq!(
+        scalar(
+            &file,
+            &format!("SELECT COUNT(*) FROM queue WHERE url_id = {}", neu.0)
+        ),
+        1,
+        "der neue Link ist eingereiht"
+    );
+    drop(file);
+
+    let site = start_site(c.dir.path()).await;
+    let summary =
+        run_to_end(resume(resume_config(&c.path, &site, |_| {}), &c.path, deps()).await).await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    let file = CrawlFile::open(&c.path, OpenMode::ReadOnly).unwrap();
+    assert_eq!(statuses(&c.path)[&url("/neu-c.html")], 200);
+    assert_eq!(scalar(&file, "SELECT COUNT(*) FROM queue"), 0);
+}
+
+// spec: CRAWL-131
+#[tokio::test]
 async fn a_selection_of_many_urls_is_recrawled_in_one_go() {
     let c = baseline().await;
     let file = CrawlFile::open(&c.path, OpenMode::ReadOnly).unwrap();
