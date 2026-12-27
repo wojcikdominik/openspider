@@ -177,6 +177,15 @@ describe("Ablauf", () => {
   });
 
   // spec: AI-105
+  it("zeigt die Zielauswahl auch ohne benanntes Profil, mit deaktiviertem Eintrag und Hinweis", async () => {
+    render(<AskPanel />);
+    const target = await screen.findByRole("combobox", { name: "Speichern in" });
+    expect(target).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Profil" })).toBeDisabled();
+    expect(target).toHaveAccessibleDescription("Es gibt noch kein gespeichertes Profil.");
+  });
+
+  // spec: AI-105
   it("speichert, führt aus und löscht eine Abfrage im Profil", async () => {
     core.handlers.set("ai.askQueries", () => ({ saved: [], history: [], profiles: ["Shop"], inProfiles: [{ profile: "Shop", name: "Aus dem Profil", question: "", sql: "SELECT 8" }] }));
     core.handlers.set("ai.askSave", () => null);

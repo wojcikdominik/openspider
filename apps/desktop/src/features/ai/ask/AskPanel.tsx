@@ -57,6 +57,7 @@ export function AskPanel() {
 
   const money = (micro: number) => new Intl.NumberFormat(lang, { minimumFractionDigits: 4, maximumFractionDigits: 6 }).format(micro / 1e6);
   const busy = s.busy !== null;
+  const noProfiles = queries.profiles.length === 0;
   const submit = (e: FormEvent) => { e.preventDefault(); setNote(null); void askQuestion().then(reload); };
   const execute = () => { setNote(null); void runQuery().then(reload); };
   const explained = s.answer && s.answer.sql === s.sql ? s.answer : null;
@@ -153,13 +154,15 @@ export function AskPanel() {
     <div className="os-ask-save">
       <label className="os-label">{t("ask-name")}
         <input className="os-input" maxLength={200} value={saveName} onChange={(e) => setSaveName(e.target.value)} /></label>
-      {queries.profiles.length > 0 && <label className="os-label">{t("ask-save-target")}
-        <select className="os-input" value={target} onChange={(e) => setTarget(e.target.value)}>
+      <label className="os-label">{t("ask-save-target")}
+        <select className="os-input" value={target} aria-describedby={noProfiles ? "ask-no-profile" : undefined} onChange={(e) => setTarget(e.target.value)}>
           <option value="">{t("ask-save-crawl")}</option>
+          {noProfiles && <option value="none" disabled>{t("ask-save-any-profile")}</option>}
           {queries.profiles.map((name) => <option key={name} value={name}>{t("ask-save-profile", { name })}</option>)}
-        </select></label>}
+        </select></label>
       <Button variant="secondary" isDisabled={busy || !saveName.trim() || !s.sql.trim()} onPress={save}>{t("ask-save")}</Button>
     </div>
+    {noProfiles && <p id="ask-no-profile" className="os-hint">{t("ask-save-no-profile")}</p>}
     {listed(t("ask-saved-queries"), queries.saved, t("ask-saved-empty"))}
     {queries.inProfiles.length > 0 && <details className="os-ask-list">
       <summary>{t("ask-profile-queries")}</summary>
