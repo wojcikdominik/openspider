@@ -1,6 +1,7 @@
 //! Unabhängige Abnahme „Fehler erneut prüfen“ (Testagent; Grundlage allein die Spec: 01 CRAWL-131 und 05 UI-114, je Nachtrag
 //! 27.12.2026, dazu CRAWL-141 für die Veraltung). Klärungen des Orchestrators: Der Link einer Fehlerseite auf sich selbst zählt
-//! nicht als „verlinkt“; mit „keine“ verlinkenden Seiten ist „nicht mehr verlinkt“ nicht belegbar.
+//! nicht als „verlinkt“; mit „keine“ verlinkenden Seiten gilt der Stand der Links in der Datei nach
+//! der Prüfung (Nr. 4).
 //!
 //! Fixture: ein kleiner Webserver dieser Datei auf Loopback. Seiten lassen sich zwischen Crawl und Prüfung ändern, jede
 //! Anfrage wird gezählt, und Antworten lassen sich ab der n-ten Anfrage anhalten. `localhost` ist für einen Crawl von
@@ -818,7 +819,7 @@ async fn all_requests_every_one_of_25_linking_pages_once() {
 // spec: CRAWL-131
 // acceptance: independent
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn fifty_is_a_limit_of_fifty_and_none_leaves_the_links_unchecked() {
+async fn fifty_is_a_limit_of_fifty_and_none_names_no_incomplete_pages() {
     let rig = crawled_many(55).await;
     let r = rig.recheck("fifty").await;
     assert_eq!(rig.site.paths().len(), 51);
@@ -828,8 +829,8 @@ async fn fifty_is_a_limit_of_fifty_and_none_leaves_the_links_unchecked() {
     assert_eq!(rig.site.paths(), set(&["/weg"]));
     assert_eq!(outcome(&r), (0, 0, 1));
     assert_eq!(
-        r["incompleteLinks"], 1,
-        "wegen „keine“ wurde keine der 55 verlinkenden Seiten geprüft"
+        r["incompleteLinks"], 0,
+        "bei „keine“ entfällt die Zahl, die Zusammenfassung sagt es mit einem Satz"
     );
 }
 
@@ -1119,9 +1120,15 @@ async fn cancelling_keeps_replaced_pages_and_leaves_the_rest_as_it_was() {
     rig.site.hold_after(3);
     let op = rig.begin(EVERY, "none").await;
     rig.site.until_held().await;
+    let started = rig.site.requested();
     call(&rig.app, "op.cancel", json!({ "opId": op })).await;
     rig.site.release();
     let status = rig.end(&op).await;
+    assert_eq!(
+        rig.site.requested(),
+        started,
+        "nach dem Abbruch beginnt kein neuer Abruf"
+    );
     let r = status
         .result
         .unwrap_or_else(|| panic!("Zusammenfassung trotz Abbruch ({:?})", status.state));
@@ -1165,10 +1172,12 @@ async fn cancelling_keeps_replaced_pages_and_leaves_the_rest_as_it_was() {
 // acceptance: independent
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelling_a_large_check_counts_the_requested_pages_and_names_the_rest() {
-    // Wie schnell der Abbruch greift, prüft der Test darüber; hier zählt nur, dass die Zahlen und die Daten stimmen.
+    // Viele Seiten: Der Abbruch wartet auch nicht auf das Ende eines Blocks.
     let names: Vec<String> = (1..=600).map(|i| format!("/f{i}")).collect();
     let links: Vec<&str> = names.iter().map(String::as_str).collect();
-    let rig = crawled(vec![("/", page("Start", &links))]).await;
+    let mut c = config();
+    c.speed.threads = 1;
+    let rig = crawled_with(vec![("/", page("Start", &links))], c).await;
     let before = rig.rows().await;
     for p in &names {
         rig.site.set(p, page("Wieder da", &[]));
@@ -1176,9 +1185,15 @@ async fn cancelling_a_large_check_counts_the_requested_pages_and_names_the_rest(
     rig.site.hold_after(3);
     let op = rig.begin(EVERY, "none").await;
     rig.site.until_held().await;
+    let started = rig.site.requested();
     call(&rig.app, "op.cancel", json!({ "opId": op })).await;
     rig.site.release();
     let status = rig.end(&op).await;
+    assert_eq!(
+        rig.site.requested(),
+        started,
+        "nach dem Abbruch beginnt kein neuer Abruf"
+    );
     let r = status
         .result
         .unwrap_or_else(|| panic!("Zusammenfassung trotz Abbruch ({:?})", status.state));
@@ -1186,7 +1201,7 @@ async fn cancelling_a_large_check_counts_the_requested_pages_and_names_the_rest(
     let replaced = names.iter().filter(|p| now[*p] == 200).count();
     eprintln!("nach dem Abbruch ersetzt: {replaced} von 600, {r}");
     assert_eq!(r["cancelled"], true, "{r}");
-    assert!(replaced >= 3 && replaced < names.len(), "{replaced}");
+    assert!((3..=4).contains(&replaced), "{replaced}");
     assert_eq!(r["checked"], replaced as u64);
     assert_eq!(r["unchecked"], (names.len() - replaced) as u64);
     assert_eq!(outcome(&r), (replaced as u64, 0, 0));
@@ -1194,4 +1209,184 @@ async fn cancelling_a_large_check_counts_the_requested_pages_and_names_the_rest(
     for p in names.iter().filter(|p| now[*p] != 200) {
         assert_eq!(after[p], before[p], "{p} behält die alten Daten");
     }
+}
+
+// spec: CRAWL-131
+// acceptance: independent
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_cancelling_not_even_a_newly_found_link_is_requested() {
+    let mut c = config();
+    c.speed.threads = 1;
+    let rig = crawled_with(vec![("/", page("Start", &["/f1", "/f2", "/f3"]))], c).await;
+    let before = rig.rows().await;
+    // Welche Seite auch zuerst abgerufen wird: Sie verlinkt jetzt auf eine neue.
+    rig.site
+        .set("/", page("Start", &["/f1", "/f2", "/f3", "/neu"]));
+    for p in ["/f1", "/f2", "/f3"] {
+        rig.site.set(p, page("Wieder da", &["/neu"]));
+    }
+    rig.site.set("/neu", page("Neu", &[]));
+    rig.site.hold_after(0);
+    let op = rig.begin(EVERY, "ten").await;
+    rig.site.until_held().await;
+    let started = rig.site.paths();
+    assert_eq!(started.len(), 1);
+    call(&rig.app, "op.cancel", json!({ "opId": op })).await;
+    rig.site.release();
+    let status = rig.end(&op).await;
+    // Falls doch noch etwas nachkommt, soll es hier auffallen.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        rig.site.paths(),
+        started,
+        "kein neuer Abruf, auch nicht /neu"
+    );
+    let r = status.result.expect("Zusammenfassung trotz Abbruch");
+    assert_eq!(r["cancelled"], true);
+    assert_eq!(
+        r["checked"].as_u64().unwrap() + r["unchecked"].as_u64().unwrap(),
+        3,
+        "{r}"
+    );
+    let after = rig.rows().await;
+    for p in ["/", "/f1", "/f2", "/f3"] {
+        if !started.contains(p) {
+            assert_eq!(after[p], before[p], "{p} behält die alten Daten");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- Klarstellungen Nr. 1, 2, 4
+
+// spec: CRAWL-131
+// acceptance: independent
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chain_with_too_many_redirects_is_no_error_page() {
+    let mut c = config();
+    c.limits.max_redirects = 2;
+    let rig = crawled_with(
+        vec![
+            ("/", page("Start", &["/k1", "/weg"])),
+            ("/k1", Page::Redirect("/k2".into())),
+            ("/k2", Page::Redirect("/k3".into())),
+            ("/k3", Page::Redirect("/k4".into())),
+            ("/k4", Page::Redirect("/k5".into())),
+            ("/k5", page("Ziel", &[])),
+        ],
+        c,
+    )
+    .await;
+    let p = rig.preview(EVERY, "none").await;
+    assert_eq!(
+        (
+            &p["clientErrors"],
+            &p["serverErrors"],
+            &p["noResponse"],
+            &p["urls"]
+        ),
+        (&json!(1), &json!(0), &json!(0), &json!(1)),
+        "{p}"
+    );
+    assert_eq!(rig.recheck("none").await["checked"], 1);
+    assert_eq!(rig.site.paths(), set(&["/weg"]));
+}
+
+/// Gibt einer Seite ohne Antwort den gespeicherten Grund `reason`.
+fn set_reason(rig: &Rig, path: &str, reason: &str) {
+    let file = rig.app.sessions().current(&window()).unwrap().path.clone();
+    let conn = rusqlite::Connection::open(file).unwrap();
+    conn.busy_timeout(Duration::from_secs(10)).unwrap();
+    let changed = conn
+        .execute(
+            "UPDATE urls SET no_response_reason = ?1 WHERE url = ?2",
+            [reason, &rig.site.url(path)],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+}
+
+// spec: CRAWL-131
+// acceptance: independent
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_missing_answer_counts_but_not_the_redirect_limit() {
+    // Gründe, die sich mit dem Testserver nicht auslösen lassen, bekommen die Zeilen direkt.
+    let reasons = [
+        ("/dns", "dns_lookup_failed"),
+        ("/tls", "tls_error"),
+        ("/ungueltig", "malformed"),
+        ("/abgelehnt", "connection_refused"),
+        ("/kette", "too_many_redirects"),
+    ];
+    let links: Vec<&str> = reasons.iter().map(|(p, _)| *p).collect();
+    let mut pages = vec![("/", page("Start", &links))];
+    pages.extend(links.iter().map(|p| (*p, Page::Drop)));
+    let rig = crawled(pages).await;
+    for (path, reason) in reasons {
+        set_reason(&rig, path, reason);
+    }
+    let p = rig.preview(EVERY, "none").await;
+    assert_eq!(
+        (&p["noResponse"], &p["urls"]),
+        (&json!(4), &json!(4)),
+        "{p}"
+    );
+    assert_eq!(rig.recheck("none").await["checked"], 4);
+    assert_eq!(
+        rig.site.paths(),
+        set(&["/dns", "/tls", "/ungueltig", "/abgelehnt"])
+    );
+}
+
+// spec: CRAWL-131
+// acceptance: independent
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redirect_alone_is_no_link() {
+    let site = || {
+        vec![
+            ("/", page("Start", &["/a"])),
+            ("/a", page("A", &["/r"])),
+            ("/r", Page::Redirect("/weg".into())),
+        ]
+    };
+    let rig = crawled(site()).await;
+    assert_eq!(
+        rig.preview(EVERY, "ten").await["urls"],
+        1,
+        "weder /r noch /a verlinken /weg direkt"
+    );
+    let r = rig.recheck("ten").await;
+    assert_eq!(rig.site.paths(), set(&["/weg"]));
+    assert_eq!(
+        outcome(&r),
+        (0, 0, 1),
+        "vorher schon von niemandem verlinkt"
+    );
+
+    // Der direkte Link entfällt, die Weiterleitung führt weiter dorthin: nicht mehr verlinkt.
+    let mut pages = site();
+    pages[1] = ("/a", page("A", &["/r", "/weg"]));
+    let rig = crawled(pages).await;
+    rig.site.set("/a", page("A", &["/r"]));
+    let r = rig.recheck("ten").await;
+    assert_eq!(rig.site.paths(), set(&["/a", "/weg"]));
+    assert_eq!(outcome(&r), (0, 1, 0), "{r}");
+}
+
+// spec: CRAWL-131
+// acceptance: independent
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_none_the_links_of_error_pages_checked_along_are_current() {
+    // /f2 ist nur von der Fehlerseite /f1 verlinkt; deren Link entfällt.
+    let rig = crawled(vec![
+        ("/", page("Start", &["/f1"])),
+        ("/f1", error(404, "F1", &["/f2"])),
+    ])
+    .await;
+    if !rig.statuses().await.contains_key("/f2") {
+        panic!("Voraussetzung: Links auf Fehlerseiten werden gespeichert");
+    }
+    rig.site.set("/f1", error(404, "F1", &[]));
+    let r = rig.recheck("none").await;
+    assert_eq!(rig.site.paths(), set(&["/f1", "/f2"]));
+    assert_eq!(outcome(&r), (0, 1, 1), "{r}");
 }

@@ -26,13 +26,13 @@ const T = {
     menu: "Crawl-Analyse", action: "Fehler erneut prüfen…", linking: "Verlinkende Seiten je Fehler", options: ["Keine", "10", "50", "Alle"],
     none: "Keine Antwort", start: "Prüfung starten", cancel: "Abbrechen", close: "Schließen",
     fixed: "Behoben", unlinked: "Nicht mehr verlinkt", failing: "Weiterhin Fehler", empty: /keine Fehlerseiten/i,
-    incomplete: /nicht alle verlinkenden Seiten/i, cancelled: /abgebrochen/i,
+    incomplete: /nicht alle verlinkenden Seiten/i, unchecked: /verlinkende Seiten wurden nicht geprüft.*nicht mehr verlinkt/i, cancelled: /abgebrochen/i,
   },
   en: {
     menu: "Crawl Analysis", action: "Recheck Errors…", linking: "Linking pages per error", options: ["None", "10", "50", "All"],
     none: "No response", start: "Start check", cancel: "Cancel", close: "Close",
     fixed: "Fixed", unlinked: "No longer linked", failing: "Still failing", empty: /no error pages/i,
-    incomplete: /not all linking pages/i, cancelled: /cancelled/i,
+    incomplete: /not all linking pages/i, unchecked: /linking pages were not checked.*no longer linked/i, cancelled: /cancelled/i,
   },
 } as const;
 const LANGS: Lang[] = ["de", "en"];
@@ -85,8 +85,10 @@ function entry(lang: Lang) {
   return { menu, item: menu?.items.find((i) => i.action === "crawl.errorRecheck") };
 }
 /** Prüfung gestartet und beendet; liefert die Zusammenfassung. */
-async function summary(lang: Lang, result: Partial<ErrorRecheckResult>) {
+async function summary(lang: Lang, result: Partial<ErrorRecheckResult>, option = 1) {
   const { dialog } = await openDialog(lang);
+  click(within(dialog).getByRole("button", { name: new RegExp(T[lang].linking) }));
+  click((await screen.findAllByRole("option"))[option]!);
   await waitFor(() => expect(startButton(dialog, lang)).toBeEnabled());
   click(startButton(dialog, lang));
   await waitFor(() => expect(calls("crawl.errorRecheck")).toHaveLength(1));
@@ -210,6 +212,16 @@ describe.each(LANGS)("%s", (lang) => {
     const hint = within(shown).getByText(t.incomplete);
     expect(hint).toHaveTextContent(new RegExp(`\\b${n}\\b`));
     expect(shown).not.toHaveTextContent(t.cancelled);
+  });
+
+  // spec: UI-114
+  // spec: CRAWL-131
+  // acceptance: independent
+  it.each([0, 1, 2, 3])("Einstellung %i: nur bei „keine“ sagt ein Satz, dass verlinkende Seiten nicht geprüft wurden", async (option) => {
+    const { shown } = await summary(lang, { checked: 19, failing: 19 }, option);
+    if (option === 0) expect(shown).toHaveTextContent(t.unchecked);
+    else expect(shown).not.toHaveTextContent(t.unchecked);
+    expect(shown).not.toHaveTextContent(t.incomplete);
   });
 
   // spec: UI-114
