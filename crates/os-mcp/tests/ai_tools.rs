@@ -97,7 +97,7 @@ impl Bench {
             "openrouter".into(),
             ProviderEndpoint {
                 concurrent_requests: 1,
-                base_url: Some(server.base_url("openrouter")),
+                base_url: Some(format!("http://{}/openrouter/api/v1", server.addr())),
                 ..Default::default()
             },
         );
