@@ -74,6 +74,10 @@ pub fn scrub(task: &mut Task) {
         evnxt.consent = None;
         evnxt.accept_publish_warning = false;
     }
+    // Ebenso die Einwilligung für KI-Anbieter (AI-020).
+    if let Some(ai) = &mut task.output.ai {
+        ai.consent = false;
+    }
     if let Some(config) = &mut task.crawl.config {
         *config = strip_userinfo(config);
     }
