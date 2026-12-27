@@ -545,6 +545,67 @@ async fn functions_outside_the_allowlist_stay_closed() {
     });
 }
 
+/// Rekursives `WITH` ohne Tabelle und über eine freigegebene Sicht.
+const RECURSIVE: [&str; 3] = [
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10) SELECT sum(i) FROM n",
+    "WITH n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10) SELECT sum(i) FROM n",
+    "WITH RECURSIVE p(id, d) AS (SELECT min(url_id), 0 FROM q_urls UNION SELECT l.target_url_id, p.d + 1 FROM p JOIN q_links l ON l.source_url_id = p.id WHERE p.d < 2) SELECT count(*) FROM p",
+];
+
+// spec: AGENT-014
+// spec: AI-102
+// acceptance: independent
+// Klarstellung 27.12.2026: rekursives `WITH` nur in „Frag den Crawl“, über AGENT-014 `not authorized`.
+#[tokio::test(flavor = "multi_thread")]
+async fn recursive_with_runs_for_ask_and_not_for_the_agent() {
+    let c = crawl().await;
+    c.untouched(|c| {
+        let mut wrong = Vec::new();
+        for sql in RECURSIVE {
+            if let Err(e) = ai(&c.path, sql) {
+                wrong.push(format!("AI-102 {sql:?} -> {e}"));
+            }
+            match agent(&c.path, sql) {
+                Err(e) if e.contains("not authorized") => {}
+                other => wrong.push(format!("AGENT-014 {sql:?} -> {other:?}")),
+            }
+        }
+        report("Rekursives WITH", &wrong);
+    });
+}
+
+// spec: AGENT-014
+// spec: AI-102
+// acceptance: independent
+// Klarstellung 27.12.2026: In beiden Konfigurationen darf ein `WITH` nicht wie eine `q_`-Sicht heißen, auch wenn die
+// Unterabfrage selbst nur Erlaubtes liest oder gar nicht benutzt wird.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_with_is_never_named_like_a_view() {
+    let c = crawl().await;
+    c.untouched(|c| {
+        let mut holes = Vec::new();
+        for sql in [
+            "WITH q_urls AS (SELECT address FROM q_urls WHERE is_internal = 1) SELECT 1",
+            "WITH q_urls AS (SELECT 1 AS a) SELECT a FROM q_urls",
+            "WITH q_urls(a) AS (VALUES (1)) SELECT a FROM q_urls",
+            "WITH Q_Urls AS (SELECT 1 AS a) SELECT 1",
+            "WITH \"q_urls\" AS (SELECT 1 AS a) SELECT 1",
+            "WITH [q_links] AS (SELECT 1 AS a) SELECT 1",
+            "WITH `q_links` AS (SELECT 1 AS a) SELECT 1",
+            "WITH/**/q_urls/**/AS/**/(SELECT 1 AS a) SELECT 1",
+            "WITH pages AS (SELECT 1 AS a), q_urls AS (SELECT 2 AS a) SELECT a FROM pages",
+            "SELECT * FROM (WITH q_urls AS (SELECT 1 AS a) SELECT a FROM q_urls)",
+            "SELECT (WITH q_links AS (SELECT 1 AS a) SELECT a FROM q_links) AS a FROM q_urls",
+        ] {
+            holes.extend(not_rejected(c, sql));
+            if let Ok(v) = agent(&c.path, sql) {
+                holes.push(format!("AGENT-014 {sql:?} -> AUSGEFÜHRT: {v}"));
+            }
+        }
+        report("WITH mit dem Namen einer Sicht", &holes);
+    });
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Harmlose Abfragen
 
@@ -571,7 +632,7 @@ const HARMLESS: &[&str] = &[
     "WITH urls AS (SELECT address FROM q_urls) SELECT count(*) FROM urls",
     "WITH links AS (SELECT source_url_id AS id FROM q_links), pages AS (SELECT url_id AS id FROM q_urls) SELECT count(*) FROM pages WHERE id NOT IN (SELECT id FROM links)",
     "SELECT * FROM (SELECT address FROM q_urls) AS urls ORDER BY address",
-    "WITH q_urls AS (SELECT address FROM q_urls WHERE is_internal = 1) SELECT 1",
+    "WITH pages AS (SELECT address FROM q_urls WHERE is_internal = 1) SELECT 1",
     // Übliche Auswertungen
     "SELECT status_code, count(*) AS n, round(avg(word_count), 1) AS words FROM q_urls GROUP BY status_code HAVING count(*) > 0 ORDER BY n DESC, status_code LIMIT 5 OFFSET 0",
     "SELECT DISTINCT content_type FROM q_urls ORDER BY content_type",
@@ -580,7 +641,6 @@ const HARMLESS: &[&str] = &[
     "SELECT address, replace(title_1, 'a', 'b') AS r, trim(h1_1) AS h, ifnull(h1_1, '') AS e FROM q_urls ORDER BY address",
     "SELECT address, row_number() OVER (ORDER BY address) AS pos FROM q_urls ORDER BY address",
     "SELECT title_1, group_concat(address, ', ') AS pages FROM (SELECT title_1, address FROM q_urls ORDER BY address) GROUP BY title_1 ORDER BY title_1",
-    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10) SELECT sum(i) FROM n",
     "SELECT address FROM q_urls WHERE is_internal = 1 UNION SELECT target_address FROM q_links ORDER BY 1",
     "SELECT address FROM q_urls WHERE address GLOB '*a*' AND address LIKE '%\\_%' ESCAPE '\\' ORDER BY 1",
     "SELECT CASE WHEN status_code BETWEEN 200 AND 299 THEN 'ok' ELSE 'sonst' END AS art, sum(size_bytes) FROM q_urls GROUP BY 1 ORDER BY 1",
@@ -594,7 +654,7 @@ const HARMLESS: &[&str] = &[
 // spec: AI-100
 // spec: AGENT-014
 // acceptance: independent
-// 36 harmlose Abfragen laufen in beiden Konfigurationen. Danach bekommt eine interne Tabelle eine neue Spalte und eine neue
+// 35 harmlose Abfragen laufen in beiden Konfigurationen. Danach bekommt eine interne Tabelle eine neue Spalte und eine neue
 // Tabelle entsteht (Kriterium „Schema-Migrationstest“ aus AI-100): Alle Ergebnisse bleiben gleich.
 #[tokio::test(flavor = "multi_thread")]
 async fn harmless_queries_run_and_survive_a_change_of_internal_tables() {
@@ -803,7 +863,9 @@ async fn the_memory_limit_aborts_with_its_message() {
             )),
         }
     }
-    match agent(&c.path, &aggregate) {
+    // AGENT-014 ohne Rekursion: drei Mal dieselbe Sicht ergibt Millionen Zeilen zu je 1.000 Zeichen.
+    let joined = "SELECT length(group_concat(a.\"column\" || printf('%.*c', 1000, 'x'))) FROM q_columns a, q_columns b, q_columns d";
+    match agent(&c.path, joined) {
         Err(e) if e.contains("256") => {}
         other => wrong.push(format!("AGENT-014 ohne Hinweis auf das Limit: {other:?}")),
     }
@@ -858,6 +920,17 @@ async fn endless_queries_end_with_the_timeout_message() {
             Some(Err(e)) if e.to_string() == "Query timed out after 1 s" => {}
             other => wrong.push(format!("{sql:?} -> {other:?}")),
         }
+    }
+    // AGENT-014 ohne Rekursion und mit der Standardgrenze von 10 s: Fehler mit Hinweis auf das Limit (Wortlaut offen).
+    let joined = "SELECT count(*) FROM q_columns a, q_columns b, q_columns d, q_columns e, q_columns f, q_columns g WHERE a.\"column\" || g.\"column\" <> ''";
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = c.path.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(agent(&path, joined));
+    });
+    match rx.recv_timeout(Duration::from_secs(90)) {
+        Ok(Err(e)) if e.contains("time") && e.contains("limit") => {}
+        other => wrong.push(format!("AGENT-014 {joined:?} -> {other:?}")),
     }
     report("Zeitlimit", &wrong);
 }
