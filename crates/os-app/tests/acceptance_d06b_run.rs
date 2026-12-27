@@ -58,6 +58,11 @@ fn always_decisions() -> QuestionRouting {
 
 /// App mit Testschlüsseln für `keys` und Einwilligung über alle Felder für `consented`; OpenAI und Anthropic auf dem Mock.
 fn app_for(mock: &Mock, keys: &[&str], consented: &[&str]) -> Home {
+    // Die Standardliste des Mocks kennt Modell X nicht.
+    let models = repo_file("tests/fixtures/ai/k4-20-acceptance/anthropic-models.json");
+    let models = std::fs::read_to_string(models).unwrap();
+    mock.mock
+        .set_models("anthropic", serde_json::from_str(&models).unwrap());
     let dir = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecretStore::new());
     for k in keys {
