@@ -8,7 +8,7 @@ use crate::dto::{CmdError, ErrorCode};
 use crate::App;
 
 /// Lädt in die Listen, die auch „Verbinden“ füllt, mit derselben Frist.
-pub(super) fn loader(app: &App) -> ModelListLoader {
+pub(crate) fn loader(app: &App) -> ModelListLoader {
     ModelListLoader::new(
         super::ai_settings::live_models(app),
         super::ai_accounts::TEST_TIMEOUT,

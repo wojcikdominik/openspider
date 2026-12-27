@@ -22,7 +22,7 @@ pub mod ai_links;
 /// Ansicht „KI-Protokoll“ und KI-Cache: `ai.costLog`, `ai.cacheImport`, `ai.cacheClear` (M4-U02).
 pub mod ai_log;
 /// Schalter „KI (Vorschau)“ in der Service-Schicht (M4-F02).
-mod ai_models;
+pub(crate) mod ai_models;
 pub mod ai_preview;
 /// Eigene KI-Prompts je URL (M4-P02, INTEG-162 ff.).
 pub mod ai_prompts;
