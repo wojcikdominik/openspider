@@ -38,6 +38,7 @@ recheck-summary-checked = { $count ->
 recheck-result-fixed = Fixed
 recheck-result-unlinked = No longer linked
 recheck-result-failing = Still failing
+recheck-linking-unchecked = Linking pages were not checked, so it is not certain whether an error is no longer linked.
 recheck-incomplete = { $count ->
     [one] For { $shown } error page, not all linking pages were checked because of the chosen limit.
    *[other] For { $shown } error pages, not all linking pages were checked because of the chosen limit.

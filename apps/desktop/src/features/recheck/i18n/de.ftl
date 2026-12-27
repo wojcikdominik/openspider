@@ -38,6 +38,7 @@ recheck-summary-checked = { $count ->
 recheck-result-fixed = Behoben
 recheck-result-unlinked = Nicht mehr verlinkt
 recheck-result-failing = Weiterhin Fehler
+recheck-linking-unchecked = Verlinkende Seiten wurden nicht geprüft. Ob ein Fehler nicht mehr verlinkt ist, steht deshalb nicht fest.
 recheck-incomplete = { $count ->
     [one] Bei { $shown } Fehlerseite wurden wegen der eingestellten Höchstzahl nicht alle verlinkenden Seiten geprüft.
    *[other] Bei { $shown } Fehlerseiten wurden wegen der eingestellten Höchstzahl nicht alle verlinkenden Seiten geprüft.

@@ -5,11 +5,16 @@
 //!   wie eingestellt, in der Reihenfolge der gespeicherten Seiten (Kennung).
 //! * [`outcome`]: Einordnung der geprüften Fehlerseiten nach dem neuen Stand der Datei.
 //!
-//! Links liest [`plan`] in **einer** Abfrage über alle gewählten Fehlerseiten: mit dem Index `links_target` über ihre
+//! Links lesen [`plan`] und [`outcome`] in je **einer** Abfrage über alle Fehlerseiten: mit dem Index `links_target` über ihre
 //! Kennungen, ohne ihn (K-74: pausierter Crawl, nach „Neu crawlen“) mit einem Lauf über `links`, nie einem je
 //! Fehlerseite. Sortiert und zusammengefasst wird in SQLite; im Speicher stehen nur die Kennungen der gewählten
-//! Seiten, keine Linkzeilen. Ob eine URL verlinkt ist, sagt der Zähler `inlinks_all` (Links interner Seiten) ohne ihre
-//! Links auf sich selbst: Verlinkt eine Fehlerseite nur auf sich selbst, gilt sie als nicht verlinkt.
+//! Seiten, keine Linkzeilen.
+//!
+//! **Verlinkt** ist eine URL durch einen direkten Link einer anderen internen Seite. Weiterleitungen stehen auch in
+//! `links`, zählen hier aber nicht, ebenso wenig Links einer Seite auf sich selbst. Der Zähler `inlinks_all` enthält
+//! beides und taugt deshalb nicht dafür.
+
+use std::collections::HashSet;
 
 use os_model::UrlId;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -23,7 +28,7 @@ pub struct ErrorGroups {
     pub client: bool,
     /// Statuscode 5xx.
     pub server: bool,
-    /// Ohne Antwort (Verbindungsfehler, Zeitüberschreitung).
+    /// Ohne Antwort: alles, was ohne HTTP-Status endete (Verbindung, Zeitüberschreitung, TLS, DNS, ungültige Antwort).
     pub no_response: bool,
 }
 
@@ -45,7 +50,7 @@ pub struct ErrorPage {
     pub id: UrlId,
     /// Mindestens eine andere gespeicherte interne Seite verlinkte vor der Prüfung auf sie.
     pub linked: bool,
-    /// Wegen der Höchstzahl werden nicht alle verlinkenden Seiten abgerufen.
+    /// Die Höchstzahl reicht nicht für alle verlinkenden Seiten. Bei „keine“ nie: Dann ist keine einzige gewünscht.
     pub incomplete: bool,
 }
 
@@ -115,13 +120,22 @@ macro_rules! selected {
     };
 }
 
-/// Mindestens eine andere gespeicherte interne Seite verlinkt auf `u`. Die Links auf sich selbst liest SQLite über
-/// `links_source`, also nur die ausgehenden Links dieser einen Seite, und nur, wenn es überhaupt eingehende gibt.
-macro_rules! linked {
+/// Direkter Link `l` der internen Seite `s` auf eine andere URL.
+macro_rules! direct_link {
     () => {
-        "(COALESCE(c.inlinks_all, 0) > 0 AND c.inlinks_all > (SELECT COUNT(*) FROM links o INDEXED BY links_source \
-          WHERE o.source_id = u.id AND o.target_id = u.id AND o.crawlable = 1 AND u.is_internal = 1))"
+        "l.source_id <> l.target_id AND l.crawlable = 1 AND s.is_internal = 1 AND l.link_type NOT IN \
+         ('HTTP Redirect', 'HSTS Policy', 'JavaScript Redirect', 'Meta Refresh', 'HTTP Refresh')"
     };
+}
+
+/// Der Zugriffsweg auf `links` steht fest: Ohne Index liefe SQLite sonst je nach Schätzung über `links_source` mit einem
+/// Tabellenzugriff je Link.
+fn access(conn: &Connection) -> Result<&'static str, StoreError> {
+    Ok(if crate::link_index::present(conn)? {
+        "INDEXED BY links_target"
+    } else {
+        "NOT INDEXED"
+    })
 }
 
 /// Zählt die Fehlerseiten je Gruppe.
@@ -161,9 +175,7 @@ pub fn plan(
     let mut plan = RecheckPlan::default();
     {
         let mut stmt = conn.prepare(concat!(
-            "SELECT u.id, ",
-            linked!(),
-            " FROM urls u LEFT JOIN url_counters c ON c.url_id = u.id WHERE ",
+            "SELECT u.id FROM urls u WHERE ",
             selected!(),
             " ORDER BY u.id"
         ))?;
@@ -171,7 +183,7 @@ pub fn plan(
         while let Some(row) = rows.next()? {
             plan.errors.push(ErrorPage {
                 id: UrlId(row.get(0)?),
-                linked: row.get(1)?,
+                linked: false,
                 incomplete: false,
             });
         }
@@ -179,18 +191,13 @@ pub fn plan(
     if plan.errors.is_empty() {
         return Ok(plan);
     }
-    // Der Zugriffsweg steht fest: Ohne Index liefe SQLite sonst je nach Schätzung über `links_source` mit einem
-    // Tabellenzugriff je Link.
-    let access = if crate::link_index::present(conn)? {
-        "INDEXED BY links_target"
-    } else {
-        "NOT INDEXED"
-    };
     let mut stmt = conn.prepare(&format!(
-        "SELECT l.source_id, l.target_id FROM links l {access} CROSS JOIN urls s ON s.id = l.source_id \
-          WHERE l.target_id IN (SELECT u.id FROM urls u WHERE {}) AND l.source_id <> l.target_id AND l.crawlable = 1 AND s.is_internal = 1 \
+        "SELECT l.source_id, l.target_id FROM links l {} CROSS JOIN urls s ON s.id = l.source_id \
+          WHERE l.target_id IN (SELECT u.id FROM urls u WHERE {}) AND {} \
           GROUP BY l.source_id, l.target_id ORDER BY l.source_id, l.target_id",
-        selected!()
+        access(conn)?,
+        selected!(),
+        direct_link!()
     ))?;
     let mut rows = stmt.query(switches)?;
     let mut picker = Picker {
@@ -231,6 +238,7 @@ impl Picker<'_> {
     fn page(&mut self, source: i64, targets: &[usize]) {
         let mut wanted = false;
         for &i in targets {
+            self.plan.errors[i].linked = true;
             wanted |= self.seen[i] < self.max;
             self.seen[i] = self.seen[i].saturating_add(1);
         }
@@ -244,7 +252,7 @@ impl Picker<'_> {
         }
         if wanted {
             self.plan.linking.push(UrlId(source));
-        } else {
+        } else if self.max > 0 {
             for &i in targets {
                 self.plan.errors[i].incomplete = true;
             }
@@ -254,22 +262,30 @@ impl Picker<'_> {
 
 /// Ordnet die geprüften Fehlerseiten nach dem jetzigen Stand der Datei ein.
 pub fn outcome(conn: &Connection, checked: &[ErrorPage]) -> Result<RecheckOutcome, StoreError> {
-    let mut stmt = conn.prepare(concat!(
-        "SELECT u.status_code BETWEEN 200 AND 399, ",
-        linked!(),
-        " FROM urls u LEFT JOIN url_counters c ON c.url_id = u.id WHERE u.id = ?1"
-    ))?;
+    let ids: Vec<String> = checked.iter().map(|e| e.id.0.to_string()).collect();
+    let mut linked = HashSet::new();
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT l.target_id FROM links l {} CROSS JOIN urls s ON s.id = l.source_id \
+              WHERE l.target_id IN (SELECT value FROM json_each(?1)) AND {}",
+            access(conn)?,
+            direct_link!()
+        ))?;
+        let mut rows = stmt.query([format!("[{}]", ids.join(","))])?;
+        while let Some(row) = rows.next()? {
+            linked.insert(UrlId(row.get(0)?));
+        }
+    }
+    let mut stmt =
+        conn.prepare("SELECT status_code BETWEEN 200 AND 399 FROM urls WHERE id = ?1")?;
     let mut out = RecheckOutcome::default();
     for page in checked {
-        let (fixed, linked) = stmt
-            .query_row([page.id.0], |r| {
-                Ok((r.get::<_, Option<bool>>(0)?.unwrap_or(false), r.get(1)?))
-            })
-            .optional()?
-            .unwrap_or((false, true));
-        if fixed {
+        let fixed = stmt
+            .query_row([page.id.0], |r| r.get::<_, Option<bool>>(0))
+            .optional()?;
+        if fixed.flatten() == Some(true) {
             out.fixed += 1;
-        } else if page.linked && !linked {
+        } else if fixed.is_some() && page.linked && !linked.contains(&page.id) {
             out.unlinked += 1;
         } else {
             out.failing += 1;

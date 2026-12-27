@@ -172,6 +172,13 @@ fn linking_pages_are_limited_per_error_ordered_and_unique_with_and_without_the_i
         },
     );
     link(&f, 200, 102); // externe Quelle: keine verlinkende Seite
+    link(&f, 1, 103);
+    f.conn()
+        .execute(
+            "UPDATE links SET link_type = 'HTTP Redirect' WHERE target_id = 103",
+            [],
+        )
+        .unwrap(); // eine Weiterleitung allein verlinkt nicht
     for id in (1..=25).rev() {
         link(&f, id, 101);
         link(&f, id, 101);
@@ -214,8 +221,8 @@ fn linking_pages_are_limited_per_error_ordered_and_unique_with_and_without_the_i
         assert_eq!(
             none.errors,
             [
-                error(101, true, true),
-                error(102, true, true),
+                error(101, true, false),
+                error(102, true, false),
                 error(103, false, false)
             ]
         );
@@ -239,7 +246,7 @@ fn a_page_linking_only_to_itself_is_not_linked() {
         incomplete,
     };
     let none = plan(f.conn(), ALL, Some(0)).unwrap();
-    assert_eq!(none.errors, [error(2, false, false), error(3, true, true)]);
+    assert_eq!(none.errors, [error(2, false, false), error(3, true, false)]);
     // Der Link auf sich selbst belegt keinen Platz der Höchstzahl.
     let one = plan(f.conn(), ALL, Some(1)).unwrap();
     assert_eq!(ids(&one.linking), [1]);

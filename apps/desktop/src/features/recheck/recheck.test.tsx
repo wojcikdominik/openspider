@@ -30,8 +30,12 @@ async function open() {
   act(() => { runAction("crawl.errorRecheck", { source: "menu" }); });
   return screen.findByRole("dialog", { name: "Recheck errors" });
 }
-async function start() {
+async function start(linking?: string) {
   const dialog = await open();
+  if (linking) {
+    fireEvent.click(within(dialog).getByRole("button", { name: /Linking pages per error/ }));
+    fireEvent.click(await screen.findByRole("option", { name: linking }));
+  }
   const button = within(dialog).getByRole("button", { name: "Start check" });
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
@@ -183,6 +187,27 @@ it.each([
   await act(async () => { await setLanguage(lang); });
   op({ state: "done", result: result(over) as never });
   expect(await screen.findByText(text)).toBeInTheDocument();
+});
+
+// spec: CRAWL-131
+// spec: UI-114
+it.each([
+  ["en", "Linking pages were not checked, so it is not certain whether an error is no longer linked."],
+  ["de", "Verlinkende Seiten wurden nicht geprüft. Ob ein Fehler nicht mehr verlinkt ist, steht deshalb nicht fest."],
+] as const)("sagt bei „keine“ (%s) in einem ruhigen Satz, was offen bleibt, sonst nicht", async (lang, text) => {
+  await start("None");
+  await act(async () => { await setLanguage(lang); });
+  op({ state: "done", result: result() as never });
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.queryByText(/Höchstzahl|chosen limit/)).toBeNull();
+  fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: /Close|Schließen/ }).at(-1)!);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  act(() => useSession.setState({ ops: {} }));
+  await act(async () => { await setLanguage("en"); });
+  await start();
+  op({ state: "done", result: result() as never });
+  expect(await screen.findByText("6 error pages checked.")).toBeInTheDocument();
+  expect(screen.queryByText(text)).toBeNull();
 });
 
 // spec: UI-114

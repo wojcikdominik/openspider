@@ -225,13 +225,8 @@ async fn exactly_the_error_pages_are_checked_and_the_blocked_url_is_not_requeste
 async fn a_corrected_link_counts_as_no_longer_linked_only_when_the_linking_page_is_fetched() {
     for (linking, expected) in [
         ("ten", result(1, 0, 1, 0)),
-        (
-            "none",
-            ErrorRecheckResult {
-                incomplete_links: 1,
-                ..result(1, 0, 0, 1)
-            },
-        ),
+        // „keine“ ist die Wahl des Nutzers, kein unvollständig geprüfter Link.
+        ("none", result(1, 0, 0, 1)),
     ] {
         let dir = tempfile::tempdir().unwrap();
         html(dir.path(), "index.html", &["/a.html"]);
@@ -476,12 +471,7 @@ async fn a_retry_that_succeeds_replaces_the_old_data() {
         |c| c.http.retries_5xx = 1,
     )
     .await;
-    assert_eq!(w.recheck(ALL, "none").await, {
-        ErrorRecheckResult {
-            incomplete_links: 1,
-            ..result(1, 1, 0, 0)
-        }
-    });
+    assert_eq!(w.recheck(ALL, "none").await, result(1, 1, 0, 0));
     assert_eq!(w.fetched(), ["/spaet", "/spaet"]);
 }
 
@@ -532,4 +522,39 @@ async fn an_error_page_linking_only_to_itself_is_no_longer_linked_once_the_other
     assert_eq!(w.recheck(ALL, "ten").await, result(1, 0, 1, 0));
     // Beim nächsten Mal verlinkte sie schon vorher niemand mehr: weiterhin Fehler, nichts unvollständig.
     assert_eq!(w.recheck(ALL, "none").await, result(1, 0, 0, 1));
+}
+
+// spec: CRAWL-131
+#[tokio::test]
+async fn a_redirect_alone_does_not_link_an_error_page() {
+    let dir = tempfile::tempdir().unwrap();
+    html(dir.path(), "index.html", &["/alt", "/weg"]);
+    let w = crawled(
+        dir,
+        "[[route]]\npath = \"/alt\"\nstatus = 301\nlocation = \"/weg\"\n",
+    )
+    .await;
+    assert_eq!(
+        w.number("SELECT COUNT(*) FROM links WHERE link_type = 'HTTP Redirect'")
+            .await,
+        1,
+        "die Weiterleitung steht als Zeile in links"
+    );
+    // Der direkte Link fällt weg; `/alt` leitet weiter auf `/weg` und wird selbst nicht als verlinkende Seite abgerufen.
+    html(w.pages.path(), "index.html", &["/alt"]);
+    assert_eq!(w.recheck(ALL, "ten").await, result(1, 0, 1, 0));
+    assert_eq!(w.fetched(), ["/", "/weg"]);
+}
+
+// spec: CRAWL-131
+#[tokio::test]
+async fn without_linking_pages_the_links_of_checked_error_pages_are_up_to_date() {
+    let dir = tempfile::tempdir().unwrap();
+    html(dir.path(), "index.html", &["/a.html"]);
+    html(dir.path(), "a.html", &["/b"]);
+    let w = crawled(dir, "[[route]]\npath = \"/a.html\"\nstatus = 404\n").await;
+    // Nur die Fehlerseite `/a.html` verlinkte auf die Fehlerseite `/b`; jetzt nicht mehr.
+    html(w.pages.path(), "a.html", &[]);
+    assert_eq!(w.recheck(ALL, "none").await, result(2, 0, 1, 1));
+    assert_eq!(w.fetched(), ["/a.html", "/b"]);
 }

@@ -47,7 +47,7 @@ export function RecheckDialog({ crawlId }: { crawlId: string }) {
     setStarting(true);
     try {
       const op = await crawl.errorRecheck({ crawlId, clientErrors, serverErrors, noResponse, linkingPages });
-      useRecheck.setState({ dialog: null, operation: { id: op.opId, total: preview.urls }, stale: true });
+      useRecheck.setState({ dialog: null, operation: { id: op.opId, total: preview.urls, linkingPages }, stale: true });
     } catch (e) {
       setError(toCmdError(e));
       startingRef.current = false;

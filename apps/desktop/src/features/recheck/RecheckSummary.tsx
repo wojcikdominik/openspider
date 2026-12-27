@@ -11,6 +11,7 @@ export function RecheckSummary() {
   const t = useT();
   const f = useFormat();
   const id = useRecheck((s) => s.operation?.id);
+  const linkingPages = useRecheck((s) => s.operation?.linkingPages);
   const status = useSession((s) => (id === undefined ? undefined : s.ops[id]));
   if (!status || status.state === "running") return null;
   // Ohne Ergebnis endete die Prüfung, bevor etwas abgerufen war (Abbruch bei der Auswahl), oder mit einem Fehler.
@@ -29,6 +30,7 @@ export function RecheckSummary() {
           <dl className="os-recheck-results">
             {RESULTS.map((key) => <div key={key}><dt>{t(`recheck-result-${key}`)}</dt><dd data-testid={`recheck-${key}`}>{f.integer(result[key])}</dd></div>)}
           </dl>
+          {linkingPages === "none" && <p className="os-hint">{t("recheck-linking-unchecked")}</p>}
           {result.incompleteLinks > 0 && <Banner>{t("recheck-incomplete", { count: result.incompleteLinks, shown: f.integer(result.incompleteLinks) })}</Banner>}
           {result.cancelled && <Banner kind="warning">{t("recheck-cancelled", { count: result.unchecked, shown: f.integer(result.unchecked) })}</Banner>}
         </>}

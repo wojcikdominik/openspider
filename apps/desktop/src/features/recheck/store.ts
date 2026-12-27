@@ -1,13 +1,14 @@
 // „Fehler erneut prüfen…“ (CRAWL-131, UI-114, Nachtrag 27.12.2026): offener Dialog und laufende Prüfung.
 import { create } from "zustand";
 import type { CrawlStatus } from "../../ipc/gen/CrawlStatus";
+import type { LinkingPages } from "../../ipc/gen/LinkingPages";
 import type { OpStatus } from "../../ipc/gen/OpStatus";
 
 export interface RecheckState {
   /** Crawl, für den der Auswahldialog offen ist. */
   dialog: string | null;
   /** Laufende oder beendete Prüfung, bis der Nutzer die Zusammenfassung schließt. */
-  operation: { id: string; total: number } | null;
+  operation: { id: string; total: number; linkingPages: LinkingPages } | null;
   /** Seit der letzten Prüfung ist die Crawl-Analyse nicht neu gelaufen (Hinweis über der Tabelle). */
   stale: boolean;
 }
