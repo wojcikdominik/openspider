@@ -757,6 +757,16 @@ async fn budget_zero_and_the_cost_threshold_stop_before_sending() {
     assert_eq!(b.ai.posts(), 1);
 }
 
+// spec: AI-101
+// spec: AI-013
+// acceptance: independent
+// AI-101 nennt „Modell (Aufgabe `ask-sql`)“ als Einstellung, AI-013 Teilbudgets je Aufgabentyp: Modellwahl und Teilbudgets
+// bieten nur Aufgaben an, für die `task_offered` gilt.
+#[test]
+fn model_choice_and_task_budget_offer_ask_sql() {
+    assert!(os_model::config::task_offered("ask-sql"));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Verlauf und gespeicherte Abfragen
 
