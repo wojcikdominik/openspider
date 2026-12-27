@@ -376,8 +376,9 @@ fn check_catalog(server: &mut Server, crawl_id: Option<&str>, on: bool) -> Vec<S
 // `tools/list`: aus 17 Werkzeuge, mit Schalter an (Standard) dazu die drei gebauten KI-Werkzeuge (AGENT-030).
 #[test]
 fn tools_list_adds_only_the_ai_tools_with_the_switch_on() {
-    let mut on = Iso::new(true).server();
-    let mut off = Iso::new(false).server();
+    // Der Server liest den Schalter bei jedem Aufruf: Die Einstellungsdatei muss bis zum Ende bestehen.
+    let (iso_on, iso_off) = (Iso::new(true), Iso::new(false));
+    let (mut on, mut off) = (iso_on.server(), iso_off.server());
     let a = on.tools();
     let b = off.tools();
     assert_eq!(b.len(), 17, "aus: {b:?}");

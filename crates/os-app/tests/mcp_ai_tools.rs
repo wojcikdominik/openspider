@@ -71,13 +71,26 @@ async fn link_suggestions_over_mcp_match_the_run_of_the_app() {
     )
     .await;
 
+    let start = std::time::Instant::now();
+    loop {
+        let active: Vec<String> = app
+            .ops()
+            .active_statuses()
+            .iter()
+            .map(|op| op.label_key.to_string())
+            .collect();
+        if active.is_empty() {
+            break;
+        }
+        let waited = start.elapsed();
+        assert!(waited < std::time::Duration::from_secs(60), "{active:?}");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     let before = mock.log().len();
     let name = "internal_link_suggestions";
     let refused = tool(&server, name, json!({ "crawl_id": id })).await;
-    assert_eq!(
-        refused["structuredContent"]["error"]["code"], "consent_required",
-        "{refused}"
-    );
+    assert_eq!(refused["isError"], json!(true), "{refused}");
+    assert!(text(&refused).contains("consent required"), "{refused}");
     call(&app, "ai.linksPlan", json!({})).await.unwrap();
     grant().await;
     let estimate = tool(&server, name, json!({ "crawl_id": id })).await;

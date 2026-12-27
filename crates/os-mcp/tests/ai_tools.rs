@@ -304,10 +304,10 @@ async fn without_consent_nothing_is_sent_and_entries_stay_pending() {
         assert!(!text.contains(KEY));
         let pending = b.statuses(&id);
         if confirm {
-            assert_eq!(
-                pending,
-                BTreeMap::from([("Pending (consent)".into(), PAGES)])
-            );
+            // Die übrigen Seiten liegen wie in jedem Lauf außerhalb des Bereichs der Frage.
+            assert_eq!(pending["Pending (consent)"], PAGES, "{pending:?}");
+            let others = pending.keys().filter(|s| *s != "Pending (consent)");
+            assert_eq!(others.collect::<Vec<_>>(), ["Skipped (scope)"]);
         } else {
             assert!(pending.is_empty(), "{pending:?}");
         }
