@@ -5,7 +5,8 @@
 //!   Inlink-Zähler anderer URLs; neue Outlinks im Bereich werden in die Warteschlange der Datei eingereiht
 //!   (sie werden beim Fortsetzen abgerufen), entfallene verschwinden. Der Lauf geht über denselben Writer wie
 //!   ein Crawl und stempelt `change_seq` im Änderungsfeed. Mehrere URLs laufen gebündelt mit den
-//!   `speed.threads` der Konfiguration. Die gespeicherten KI-Eingaben der URL (08 AI-032) werden mitersetzt: in derselben
+//!   `speed.threads` der Konfiguration. Wiederholungen nach `http.retries_*` laufen mit; gespeichert wird das letzte
+//!   Ergebnis, auch wenn die Seite nicht mehr antwortet. Die gespeicherten KI-Eingaben der URL (08 AI-032) werden mitersetzt: in derselben
 //!   Transaktion gelöscht und – mit KI-Warteschlange in den `EngineDeps` (Schalter an) und Option „KI-Eingaben speichern“ –
 //!   neu geschrieben. Das Neu-Crawlen beginnt keine Sitzung der KI-Warteschlange und sendet keinen KI-Request.
 //! * **Entfernen** ([`remove_urls`]): Die URL und ihre ausgehenden Links verschwinden; Links anderer Seiten
@@ -26,6 +27,7 @@ use os_model::{CrawlMode, UrlId};
 use os_store::{CrawlFile, OpenMode};
 use os_url::Scope;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use crate::crawl::{self, SharedInit};
 use crate::error::EngineError;
@@ -230,21 +232,44 @@ pub async fn recrawl_urls<F: Fetch>(
     }
     let mut set: JoinSet<()> = JoinSet::new();
     let mut pending = items.into_iter();
+    // Wiederholungen nach `http.retries_*` legt der Worker im Kern ab; ohne sie bliebe von einer Seite, die nicht mehr
+    // antwortet, das alte Ergebnis stehen.
+    let mut retries: Vec<(Instant, QueueItem)> = Vec::new();
     loop {
+        let now = sh.clock_mono();
+        let deferred = std::mem::take(&mut sh.lock_core().deferred);
+        retries.extend(
+            deferred
+                .into_iter()
+                .map(|(due, item)| (Instant::now() + due.saturating_sub(now), item)),
+        );
         while set.len() < threads {
-            let Some(item) = pending.next() else { break };
+            let now = Instant::now();
+            let due = retries.iter().position(|(at, _)| *at <= now);
+            let next = due
+                .map(|i| retries.swap_remove(i).1)
+                .or_else(|| pending.next());
+            let Some(item) = next else { break };
             {
                 let mut core = sh.core.lock().unwrap_or_else(|p| p.into_inner());
                 core.start_worker(item.priority == 0);
             }
             set.spawn(worker::process(Arc::clone(&sh), item));
         }
-        match set.join_next().await {
-            Some(Err(e)) if e.is_panic() => {
-                sh.fail(EngineError::Join(format!("Worker abgestürzt: {e}")));
+        let retry_at = retries.iter().map(|(at, _)| *at).min();
+        if set.is_empty() && retry_at.is_none() {
+            break;
+        }
+        tokio::select! {
+            Some(joined) = set.join_next(), if !set.is_empty() => {
+                if let Err(e) = joined {
+                    if e.is_panic() {
+                        sh.fail(EngineError::Join(format!("Worker abgestürzt: {e}")));
+                    }
+                }
             }
-            Some(_) => {}
-            None => break,
+            _ = tokio::time::sleep_until(retry_at.unwrap_or_else(Instant::now)),
+                if retry_at.is_some() && set.len() < threads => {}
         }
     }
 
