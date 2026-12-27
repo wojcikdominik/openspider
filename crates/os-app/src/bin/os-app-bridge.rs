@@ -85,7 +85,7 @@ fn install_fixture(name: &str, crawls_dir: &Path) {
 async fn main() -> ExitCode {
     // SQL-Hilfsprozess von „Frag den Crawl“ (08 AI-102): Neben der Bridge liegt nicht immer ein `openspider`.
     if std::env::args().nth(1).as_deref() == Some("--sql-worker") {
-        return match os_store::readonly_sql::worker_main() {
+        return match os_store::readonly_sql::worker_main(Some(os_analyze::issues::hits)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => ExitCode::FAILURE,
         };

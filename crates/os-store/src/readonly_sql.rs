@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use rusqlite::{ffi, types::ValueRef, Connection, OpenFlags};
 use serde_json::{json, Value};
 
+use crate::read_api::{live, IssueHits};
+
 /// Default SQLite heap budget (256 MiB), applied only in the worker.
 pub const DEFAULT_HEAP_BYTES: i64 = 256 * 1024 * 1024;
 
@@ -33,6 +35,8 @@ struct Policy {
     own_functions: Option<HashSet<String>>,
     /// `SQLITE_RECURSIVE` (recursive CTE) is allowed; only with the AI-102 configuration.
     recursive: bool,
+    /// Table-valued functions the statement may read from.
+    table_functions: HashSet<String>,
     /// Tables whose zero-column read (`count(*)` through a view) is allowed, see [`tokens::Text::unnamed_tables`].
     unnamed: HashSet<String>,
     deadline: Instant,
@@ -89,6 +93,7 @@ unsafe extern "C" fn authorize(
             let column = unsafe { ctext(b) };
             if policy.views.is_none()
                 || policy.is_view(&table)
+                || policy.table_functions.contains(&table.to_ascii_lowercase())
                 || policy.is_view_source(&source)
                 || (column.is_empty() && policy.unnamed.contains(&table.to_ascii_lowercase()))
             {
@@ -117,15 +122,23 @@ fn err(e: impl std::fmt::Display) -> String {
     format!("SQL sandbox: {short}; time, memory or result limit may have been exceeded. Use a smaller query.")
 }
 
-fn open(path: &Path) -> Result<Connection, String> {
+/// Opens the file for reading and adds the temporary views of the query layer (AI-100). `prepare` may fill temporary
+/// tables; afterwards the connection is read-only.
+fn open(
+    path: &Path,
+    ai_views: bool,
+    prepare: impl FnOnce(&Connection) -> Result<(), Failure>,
+) -> Result<Connection, Failure> {
     let conn = crate::open::open_sqlite(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(err)?;
-    crate::collation::ensure(&conn).map_err(err)?;
-    conn.execute_batch("PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4096;")
-        .map_err(err)?;
+    .map_err(|e| Failure::Other(e.to_string()))?;
+    crate::collation::ensure(&conn).map_err(|e| Failure::Other(e.to_string()))?;
+    conn.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4096;")?;
+    live::attach(&conn, ai_views)?;
+    prepare(&conn)?;
+    conn.execute_batch("PRAGMA query_only=ON;")?;
     // SAFETY: valid connection handle, documented db_config varargs: int input, int* output.
     let rc = unsafe {
         ffi::sqlite3_db_config(
@@ -136,7 +149,7 @@ fn open(path: &Path) -> Result<Connection, String> {
         )
     };
     if rc != ffi::SQLITE_OK {
-        return Err(err("cannot disable extension loading"));
+        return Err(Failure::Other("cannot disable extension loading".into()));
     }
     Ok(conn)
 }
@@ -147,7 +160,51 @@ struct Setup {
     views: Option<HashSet<String>>,
     own_functions: Option<HashSet<String>>,
     recursive: bool,
+    table_functions: &'static [&'static str],
+    /// The views of the AI answers exist (switch „KI (Vorschau)“, UI-004).
+    ai_views: bool,
+    issues: Option<IssueSource>,
     timeout: Duration,
+}
+
+/// Evaluates the issues for `q_issues` (AI-100) on a read-only file; `true` = with those of the AI tabs. The rules live in
+/// `os-analyze`, which builds on this crate, so the program of the worker hands them in.
+pub type IssueSource = fn(&crate::CrawlFile, bool) -> Result<Vec<IssueHits>, String>;
+
+/// Fills `q_issues`. The evaluation stops at `deadline` like the query itself.
+fn load_issues(
+    path: &Path,
+    conn: &Connection,
+    setup: &Setup,
+    deadline: Instant,
+) -> Result<(), Failure> {
+    let Some(source) = setup.issues else {
+        return Err(Failure::Other("q_issues is not available here".into()));
+    };
+    let file = crate::CrawlFile::open(path, crate::OpenMode::ReadOnly)
+        .map_err(|e| Failure::Other(e.to_string()))?;
+    unsafe extern "C" fn stop(deadline: *mut c_void) -> c_int {
+        // SAFETY: `deadline` outlives `file`, see below.
+        c_int::from(Instant::now() >= unsafe { *deadline.cast::<Instant>() })
+    }
+    // SAFETY: `deadline` lives until the end of this function, the handler is removed before.
+    unsafe {
+        let data = std::ptr::from_ref(&deadline).cast_mut().cast();
+        ffi::sqlite3_progress_handler(file.conn().handle(), 1000, Some(stop), data);
+    }
+    let issues = source(&file, setup.ai_views);
+    // SAFETY: valid connection handle.
+    unsafe {
+        ffi::sqlite3_progress_handler(file.conn().handle(), 0, None, std::ptr::null_mut());
+    }
+    match issues {
+        _ if Instant::now() >= deadline => Err(Failure::Timeout),
+        Ok(issues) => Ok(live::fill_issues(conn, &issues)?),
+        Err(e) if e.contains("out of memory") => Err(Failure::Sqlite(
+            rusqlite::Error::SqliteFailure(ffi::Error::new(ffi::SQLITE_NOMEM), None),
+        )),
+        Err(e) => Err(Failure::Other(e)),
+    }
 }
 
 /// Failure inside the sandbox before it is worded for the caller.
@@ -188,17 +245,33 @@ fn sandboxed<T>(
     if sql.len() > 1_000_000 {
         return Err(Failure::Other("SQL text limit".into()));
     }
-    let conn = open(path).map_err(Failure::Other)?;
+    let deadline = Instant::now() + setup.timeout;
+    let conn = open(path, setup.ai_views, |conn| {
+        if sql.to_ascii_lowercase().contains(live::ISSUES) {
+            load_issues(path, conn, &setup, deadline)?;
+        }
+        Ok(())
+    })?;
     let functions = conn
         .prepare("SELECT lower(name) FROM pragma_function_list WHERE builtin=1")?
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<Result<HashSet<_>, _>>()?;
     let (mut unnamed, mut inner) = (HashSet::new(), HashSet::new());
+    let mut table_functions: HashSet<String> = setup
+        .table_functions
+        .iter()
+        .map(|n| (*n).to_owned())
+        .collect();
     if let Some(views) = &setup.views {
         let objects = conn
-            .prepare("SELECT lower(name) FROM sqlite_schema WHERE type IN ('table','view')")?
+            .prepare(
+                "SELECT lower(name) FROM sqlite_schema WHERE type IN ('table','view') \
+                 UNION SELECT lower(name) FROM sqlite_temp_schema WHERE type IN ('table','view')",
+            )?
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<Result<HashSet<_>, _>>()?;
+        // A table of the file with such a name is an internal table.
+        table_functions.retain(|name| !objects.contains(name));
         let text = tokens::Text::new(sql);
         if let Some(name) = text.shadowed(views) {
             return Err(Failure::Denied(format!(
@@ -207,7 +280,8 @@ fn sandboxed<T>(
         }
         unnamed = text.unnamed_tables(views, &objects);
         let mut bodies =
-            conn.prepare("SELECT lower(name), sql FROM sqlite_schema WHERE type = 'view'")?;
+            conn.prepare("SELECT lower(name), sql FROM sqlite_schema WHERE type = 'view' \
+                          UNION ALL SELECT lower(name), sql FROM sqlite_temp_schema WHERE type = 'view'")?;
         let mut rows = bodies.query([])?;
         while let Some(row) = rows.next()? {
             if views.contains(&row.get::<_, String>(0)?) {
@@ -224,10 +298,10 @@ fn sandboxed<T>(
         inner,
         own_functions: setup.own_functions,
         recursive: setup.recursive,
+        table_functions,
         unnamed,
-        deadline: Instant::now() + setup.timeout,
+        deadline,
     });
-    let deadline = policy.deadline;
     // SAFETY: callbacks borrow a stable boxed policy; connection/statements are dropped before it.
     unsafe {
         let data = std::ptr::from_ref::<Policy>(&policy).cast_mut().cast();
@@ -247,7 +321,12 @@ fn sandboxed<T>(
     result
 }
 
-fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
+fn evaluate(
+    path: &Path,
+    sql: &str,
+    options: &Value,
+    issues: Option<IssueSource>,
+) -> Result<Value, String> {
     let limit = options["limit"].as_u64().unwrap_or(50);
     if !(1..=500).contains(&limit) {
         return Err(err("limit must be 1..500"));
@@ -276,6 +355,10 @@ fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
         views,
         own_functions: None,
         recursive: false,
+        table_functions: &[],
+        // Without a word of the caller as little as possible.
+        ai_views: options["ai_views"].as_bool().unwrap_or(false),
+        issues,
         timeout: Duration::from_millis(millis),
     };
     sandboxed(path, sql, setup, |stmt, deadline| {
@@ -354,12 +437,14 @@ fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
     .map_err(Failure::agent_message)
 }
 
-/// Generate a schema description from every actual table/view and column, without executing user SQL.
-pub fn schema(path: &Path) -> Result<Value, String> {
-    let conn = open(path)?;
+/// Generate a schema description from every actual table/view and column, without executing user SQL. It includes the
+/// temporary views of the query layer (AI-100), those of the AI answers only with `ai_views`.
+pub fn schema(path: &Path, ai_views: bool) -> Result<Value, String> {
+    let conn = open(path, ai_views, |_| Ok(())).map_err(Failure::agent_message)?;
     let mut stmt = conn
         .prepare(
-            "SELECT name, type FROM sqlite_schema WHERE type IN ('table','view') ORDER BY name",
+            "SELECT name, type FROM sqlite_schema WHERE type IN ('table','view') \
+             UNION SELECT name, type FROM sqlite_temp_schema WHERE type = 'view' ORDER BY name",
         )
         .map_err(err)?;
     let descriptions = crate::read_api::columns(&conn)
@@ -392,7 +477,7 @@ pub fn schema(path: &Path) -> Result<Value, String> {
 
 /// Names of everything in `sqlite_master` that [`schema`] does not describe (indexes and triggers).
 pub fn index_names(path: &Path) -> Result<Vec<String>, String> {
-    let conn = open(path)?;
+    let conn = open(path, false, |_| Ok(())).map_err(Failure::agent_message)?;
     let mut stmt = conn
         .prepare("SELECT name FROM sqlite_schema WHERE type NOT IN ('table','view') ORDER BY name")
         .map_err(err)?;
@@ -405,7 +490,7 @@ pub fn index_names(path: &Path) -> Result<Vec<String>, String> {
 }
 
 /// Run the sandbox in a separate executable. Options: limit (1..500), offset, timeout_ms (<=10s),
-/// heap_bytes (<=256MiB), and optional allowed_views (q_ allowlist). The AI-102 configuration has its own entry,
+/// heap_bytes (<=256MiB), ai_views (the views of the AI answers exist), and optional allowed_views (q_ allowlist). The AI-102 configuration has its own entry,
 /// [`query_ai`], over the same worker and the same sandbox.
 pub fn query_isolated(
     command: &mut Command,
@@ -517,7 +602,8 @@ fn run_worker(
 }
 
 /// Entry point for the disposable SQL worker; never call this in the application/server process.
-pub fn worker_main() -> Result<(), String> {
+/// `issues` evaluates `q_issues`; without it a query on that view fails.
+pub fn worker_main(issues: Option<IssueSource>) -> Result<(), String> {
     // Tells the caller that the process runs; its time limit starts now.
     let mut stdout = std::io::stdout();
     stdout
@@ -544,9 +630,10 @@ pub fn worker_main() -> Result<(), String> {
             ffi::sqlite3_hard_heap_limit64(heap);
         }
         if let Some(limits) = request.get("ai") {
-            return Ok(ai::worker(Path::new(path), sql, limits, heap));
+            return Ok(ai::worker(Path::new(path), sql, limits, heap, issues));
         }
-        evaluate(Path::new(path), sql, &request["options"]).map(|result| json!({"result":result}))
+        evaluate(Path::new(path), sql, &request["options"], issues)
+            .map(|result| json!({"result":result}))
     })();
     let response = match response {
         Ok(response) => response,
@@ -562,6 +649,9 @@ mod ai_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
+        super::evaluate(path, sql, options, None)
+    }
     fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("fixture.ospider");

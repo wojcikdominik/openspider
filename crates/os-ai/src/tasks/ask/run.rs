@@ -71,10 +71,10 @@ impl Price {
 }
 
 fn adapter<'a>(set: &'a AdapterSet, provider: &str) -> Option<(&'a dyn AiProvider, String)> {
-    fn view<'a, P: AiProvider>(
-        p: &'a Option<P>,
+    fn view<P: AiProvider>(
+        p: &Option<P>,
         url: impl Fn(&P) -> String,
-    ) -> Option<(&'a dyn AiProvider, String)> {
+    ) -> Option<(&dyn AiProvider, String)> {
         p.as_ref().map(|p| (p as &dyn AiProvider, url(p)))
     }
     match provider {
@@ -155,7 +155,7 @@ fn prepare(
         })
         .collect();
     Ok(Prepared {
-        instructions: prompt::instructions(&describe(&read_api::columns(file.conn())?)),
+        instructions: prompt::instructions(&describe(&read_api::query_columns(file.conn(), true)?)),
         text: prompt::input(&question, &failed, &examples),
         fields: sent_fields(samples),
         redactions,

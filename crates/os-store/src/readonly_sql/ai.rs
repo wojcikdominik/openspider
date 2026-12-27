@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use rusqlite::{ffi, types::ValueRef};
 use serde_json::{json, Value};
 
-use super::{run_worker, sandboxed, tokens::Text, Failure, Setup, WorkerFailure};
+use super::{run_worker, sandboxed, tokens::Text, Failure, IssueSource, Setup, WorkerFailure};
 
 /// Time limit in seconds: default and range.
 pub const AI_TIMEOUT_SECS: (u32, std::ops::RangeInclusive<u32>) = (10, 1..=120);
@@ -108,6 +108,9 @@ pub const AI_FUNCTIONS: &[&str] = &[
     "json_type",
     "json_valid",
 ];
+
+/// Table-valued functions a query may read from: they only take apart a JSON value that the query itself hands over.
+const AI_TABLE_FUNCTIONS: &[&str] = &["json_each", "json_tree"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AiQueryLimits {
@@ -287,13 +290,20 @@ pub(super) fn evaluate(
     sql: &str,
     limits: AiQueryLimits,
     heap: i64,
+    issues: Option<IssueSource>,
 ) -> Result<AiQueryResult, AiQueryError> {
     check_ai_limits(limits).map_err(AiQueryError::Failed)?;
     precheck(sql)?;
-    let owned = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
     let setup = Setup {
-        views: Some(owned(crate::read_api::AI_QUERY_VIEWS)),
-        own_functions: Some(owned(AI_FUNCTIONS)),
+        views: Some(
+            crate::read_api::ai_query_views()
+                .map(str::to_owned)
+                .collect(),
+        ),
+        own_functions: Some(AI_FUNCTIONS.iter().map(|n| (*n).to_owned()).collect()),
+        table_functions: AI_TABLE_FUNCTIONS,
+        ai_views: true,
+        issues,
         recursive: true,
         timeout: Duration::from_secs(limits.timeout_secs.into()),
     };
@@ -339,14 +349,20 @@ pub(super) fn evaluate(
 }
 
 /// Worker side: answer of one request.
-pub(super) fn worker(path: &Path, sql: &str, limits: &Value, heap: i64) -> Value {
+pub(super) fn worker(
+    path: &Path,
+    sql: &str,
+    limits: &Value,
+    heap: i64,
+    issues: Option<IssueSource>,
+) -> Value {
     let number = |key: &str| limits[key].as_u64().and_then(|n| u32::try_from(n).ok());
     // A missing value is outside every range and therefore rejected.
     let limits = AiQueryLimits {
         timeout_secs: number("timeout_secs").unwrap_or(0),
         row_limit: number("row_limit").unwrap_or(0),
     };
-    match evaluate(path, sql, limits, heap) {
+    match evaluate(path, sql, limits, heap, issues) {
         Ok(r) => {
             json!({"result": {"columns": r.columns, "rows": r.rows, "truncated": r.truncated}})
         }

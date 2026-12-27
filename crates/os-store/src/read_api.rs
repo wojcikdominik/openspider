@@ -31,6 +31,9 @@ pub use crate::schema::READ_API_VERSION;
 /// Wert von `q_manifest.format`.
 pub const FORMAT: &str = "ospider";
 
+pub(crate) mod live;
+pub use live::{live_views, IssueHits, LiveView, LIVE_VIEWS};
+
 /// Version des Manifests (`q_manifest.manifest_version`).
 pub const MANIFEST_VERSION: u32 = 1;
 
@@ -204,6 +207,19 @@ pub fn check(conn: &Connection) -> Result<(), StoreError> {
             version.as_deref().unwrap_or("NULL")
         ))),
     }
+}
+
+/// [`columns`] samt den temporären Sichten ([`LIVE_VIEWS`]), wie sie eine Abfrage im Sandkasten sieht.
+pub fn query_columns(conn: &Connection, ai_on: bool) -> Result<Vec<ColumnDoc>, StoreError> {
+    let mut all = columns(conn)?;
+    all.extend(live::docs(ai_on));
+    Ok(all)
+}
+
+/// Die Sichten, die „Frag den Crawl“ lesen darf: [`AI_QUERY_VIEWS`] und die temporären.
+pub fn ai_query_views() -> impl Iterator<Item = &'static str> {
+    let stored = AI_QUERY_VIEWS.iter().copied();
+    stored.chain(live_views(true).map(|v| v.name))
 }
 
 /// Alle Zeilen von `q_columns` (nach Sicht und Spalte in der Reihenfolge der Sichten).

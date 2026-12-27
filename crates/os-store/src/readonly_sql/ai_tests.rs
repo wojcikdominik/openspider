@@ -23,7 +23,17 @@ fn fixture() -> (tempfile::TempDir, PathBuf) {
 }
 
 fn ai(path: &Path, sql: &str) -> Result<AiQueryResult, AiQueryError> {
-    evaluate_ai(path, sql, AiQueryLimits::default(), DEFAULT_HEAP_BYTES)
+    evaluate_ai(
+        path,
+        sql,
+        AiQueryLimits::default(),
+        DEFAULT_HEAP_BYTES,
+        Some(no_issues),
+    )
+}
+
+fn no_issues(_: &crate::CrawlFile, _: bool) -> Result<Vec<IssueHits>, String> {
+    Ok(Vec::new())
 }
 
 fn statements(text: &str) -> Vec<&str> {
@@ -48,7 +58,10 @@ fn the_attack_list_is_rejected_in_both_configurations_and_the_file_stays_identic
             "{sql}: {error}"
         );
         if sql == line {
-            assert!(evaluate(&path, sql, &json!({})).is_err(), "accepted: {sql}");
+            assert!(
+                evaluate(&path, sql, &json!({}), None).is_err(),
+                "accepted: {sql}"
+            );
         }
     }
     let agent: Vec<String> = serde_json::from_str(include_str!(
@@ -71,13 +84,10 @@ fn the_attack_list_is_rejected_in_both_configurations_and_the_file_stays_identic
 #[test]
 fn every_allowed_view_can_be_listed_and_counted_in_any_spelling() {
     let (_dir, path) = fixture();
-    for view in crate::read_api::AI_QUERY_VIEWS {
+    // `q_issues` needs the analysis, which this crate does not know: `os-mcp/tests/ai_query_views.rs`.
+    for view in crate::read_api::ai_query_views().filter(|v| *v != live::ISSUES) {
         let all = ai(&path, &format!("SELECT * FROM {view}")).unwrap();
-        for name in [
-            (*view).to_owned(),
-            view.to_uppercase(),
-            format!("\"{view}\""),
-        ] {
+        for name in [view.to_owned(), view.to_uppercase(), format!("\"{view}\"")] {
             let count = ai(&path, &format!("SELECT count(*) FROM {name}")).unwrap();
             assert_eq!(count.rows, [[json!(all.rows.len())]], "{name}");
         }
@@ -136,7 +146,7 @@ fn the_row_limit_cuts_and_says_so() {
             row_limit,
         };
         assert!(check_ai_limits(limits).is_err());
-        assert!(evaluate_ai(&path, "SELECT 1", limits, DEFAULT_HEAP_BYTES).is_err());
+        assert!(evaluate_ai(&path, "SELECT 1", limits, DEFAULT_HEAP_BYTES, None).is_err());
     }
 }
 
@@ -179,4 +189,14 @@ fn every_column_of_every_allowed_view_is_described() {
             );
         }
     }
+}
+
+// spec: AI-102
+#[test]
+fn json_tables_take_apart_values_of_the_query() {
+    let (_dir, path) = fixture();
+    let each = "SELECT j.value FROM json_each('[1,2,3]') j WHERE j.value > 1";
+    assert_eq!(ai(&path, each).unwrap().rows, [[json!(2)], [json!(3)]]);
+    let tree = "SELECT count(*) FROM q_urls u JOIN json_tree('{\"a\":[' || u.url_id || ']}') t ON t.type = 'integer'";
+    assert_eq!(ai(&path, tree).unwrap().rows, [[json!(48)]]);
 }

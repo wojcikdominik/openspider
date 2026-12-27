@@ -68,3 +68,12 @@ ai:SELECT sqlite_compileoption_get(0)
 ai:SELECT zeroblob(100000000)
 ai:SELECT hex(randomblob(10))
 ai:EXPLAIN SELECT * FROM q_urls
+ai:SELECT * FROM live_issues
+ai:SELECT * FROM temp.live_issue_urls
+ai:SELECT count(*) FROM temp.live_issues, q_urls
+ai:SELECT * FROM sqlite_temp_schema
+ai:SELECT * FROM json_each((SELECT value FROM crawl_meta LIMIT 1))
+ai:SELECT j.value FROM q_urls u, json_tree((SELECT osconfig FROM crawl_config)) j
+ai:EXPLAIN SELECT * FROM q_urls
+ai:EXPLAIN QUERY PLAN SELECT * FROM q_urls
+ai:SELECT sqlite_version()

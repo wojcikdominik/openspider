@@ -24,7 +24,7 @@ fn main() -> ExitCode {
             "--check" => check = true,
             // SQL-Hilfsprozess für die Tests von „Frag den Crawl“ (08 AI-102): `cargo test -p os-app` baut kein `openspider`.
             "--sql-worker" => {
-                return match os_store::readonly_sql::worker_main() {
+                return match os_store::readonly_sql::worker_main(Some(os_analyze::issues::hits)) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(_) => ExitCode::FAILURE,
                 }

@@ -1,10 +1,10 @@
 //! Schema-Beschreibung für „Frag den Crawl“ (08 AI-100): Vorlage `resources/ai/query-schema.md`, gefüllt mit Sicht, Spalte, Typ,
-//! Bedeutung und erlaubten Werten aus `q_columns`. Nur Sichten der Positivliste (`AI_QUERY_VIEWS`) kommen vor.
+//! Bedeutung und erlaubten Werten aus `q_columns`. Nur Sichten der Positivliste (`ai_query_views`) kommen vor.
 use std::fmt::Write as _;
 
 use os_model::{LinkPosition, LinkType, PathType};
 use os_store::ai::queries::Samples;
-use os_store::read_api::{ColumnDoc, AI_QUERY_VIEWS};
+use os_store::read_api::{ai_query_views, ColumnDoc, LIVE_VIEWS};
 
 use crate::policy::{FieldSet, InputField, Redactor};
 use crate::prompt_text::single_line;
@@ -25,7 +25,10 @@ fn view_meaning(view: &str) -> &'static str {
         "q_sitemap_urls" => "one row per entry of an XML sitemap",
         "q_sitemaps" => "one row per sitemap file",
         "q_columns" => "description of all views and columns",
-        _ => "",
+        _ => LIVE_VIEWS
+            .iter()
+            .find(|v| v.name == view)
+            .map_or("", |v| v.meaning),
     }
 }
 
@@ -33,8 +36,10 @@ fn view_meaning(view: &str) -> &'static str {
 fn allowed_values(view: &str, column: &str) -> Vec<String> {
     let owned = |values: &[&str]| values.iter().map(|v| (*v).to_string()).collect();
     match (view, column) {
-        ("q_urls", "indexability") => owned(&["Indexable", "Non-Indexable"]),
-        ("q_urls", "redirect_type") => owned(&[
+        ("q_urls" | "q_hreflang", "indexability") | ("q_redirects", "target_indexability") => {
+            owned(&["Indexable", "Non-Indexable"])
+        }
+        ("q_urls" | "q_redirects", "redirect_type") => owned(&[
             "HTTP Redirect",
             "HSTS Policy",
             "JavaScript Redirect",
@@ -44,10 +49,13 @@ fn allowed_values(view: &str, column: &str) -> Vec<String> {
         ("q_links", "type") => LinkType::ALL.iter().map(|v| v.as_str().into()).collect(),
         ("q_links", "path_type") => PathType::ALL.iter().map(|v| v.as_str().into()).collect(),
         // Eigene Positionen des Nutzers (INTEG-082) stehen nur in der Datei.
-        ("q_links", "link_position") => {
+        ("q_links" | "q_images", "link_position") => {
             let known = LinkPosition::ALL.iter().map(|v| v.as_str().to_string());
             known.chain(["or a custom name".to_string()]).collect()
         }
+        ("q_issues", "issue_type") => owned(&["Issue", "Warning", "Opportunity"]),
+        ("q_issues", "issue_priority") => owned(&["High", "Medium", "Low"]),
+        ("q_hreflang", "annotation_source") => owned(&["HTML", "HTTP Header", "XML Sitemap"]),
         ("q_sitemaps", "kind") => owned(&["urlset", "index", "invalid"]),
         _ => Vec::new(),
     }
@@ -56,9 +64,9 @@ fn allowed_values(view: &str, column: &str) -> Vec<String> {
 /// Beschreibung für das Modell und für „Schema“ im Dialog. Enthält keinen Inhalt des Crawls.
 pub fn describe(columns: &[ColumnDoc]) -> String {
     let mut views = String::new();
-    for view in AI_QUERY_VIEWS {
+    for view in ai_query_views() {
         let _ = writeln!(views, "## {view}: {}\n", view_meaning(view));
-        for c in columns.iter().filter(|c| c.view == *view) {
+        for c in columns.iter().filter(|c| c.view == view) {
             let _ = write!(views, "- `{}` {}: {}", c.column, c.sql_type, c.description);
             let values = allowed_values(view, &c.column);
             if !values.is_empty() {

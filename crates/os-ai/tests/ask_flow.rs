@@ -427,10 +427,10 @@ async fn an_answer_without_a_query_is_invalid_output() {
 fn the_description_names_every_column_with_its_meaning() {
     let dir = rs::tmp("ask-schema");
     let file = CrawlFile::open(&crawl(&dir.0), OpenMode::ReadOnly).unwrap();
-    let columns = read_api::columns(file.conn()).unwrap();
+    let columns = read_api::query_columns(file.conn(), true).unwrap();
     let text = describe(&columns);
-    for view in read_api::AI_QUERY_VIEWS {
-        let own: Vec<_> = columns.iter().filter(|c| c.view == *view).collect();
+    for view in read_api::ai_query_views() {
+        let own: Vec<_> = columns.iter().filter(|c| c.view == view).collect();
         assert!(!own.is_empty(), "{view}");
         assert!(!text.contains(&format!("## {view}: \n")), "{view}");
         for c in own {
