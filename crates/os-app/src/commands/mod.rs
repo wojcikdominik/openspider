@@ -40,6 +40,8 @@ pub mod ai_semantic;
 pub mod ai_settings;
 /// Optimierungsvorschläge (M4-V01, AI-070 ff.).
 pub mod ai_suggest;
+/// M4-D04: Fragentester (`ai.testerRun`).
+pub mod ai_tester;
 pub mod analysis;
 pub mod api;
 pub mod app;

@@ -447,9 +447,14 @@ impl QuestionDef {
     pub fn is_template(&self) -> bool {
         !self.params.is_empty()
     }
-    /// Feldmenge der Eingabe (Teil des Einwilligungsschlüssels, AI-018).
+    /// Feldmenge der Eingabe (Teil des Einwilligungsschlüssels, AI-018), bei Vorlagen mit den Feldern, aus denen die
+    /// Parameterwerte stammen: sie werden in der Anweisung gesendet.
     pub fn field_set(&self) -> FieldSet {
-        self.inputs.iter().map(|i| i.field).collect()
+        let params = self
+            .params
+            .iter()
+            .filter_map(|p| InputField::from_id(&p.source));
+        self.inputs.iter().map(|i| i.field).chain(params).collect()
     }
     /// Höchstlänge von `page_text`, falls angegeben.
     pub fn page_text_max_chars(&self) -> Option<u32> {
@@ -608,6 +613,7 @@ pub const IMAGE_FIELDS: [InputField; 4] = [
 pub fn validate(def: &QuestionDef) -> Result<(), Vec<FieldError>> {
     let mut errors = core_errors(def);
     errors.extend(template_errors(def));
+    errors.extend(super::issues::rule_errors(def));
     if errors.is_empty() {
         Ok(())
     } else {

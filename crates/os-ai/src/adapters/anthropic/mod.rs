@@ -535,6 +535,7 @@ impl AnthropicAdapter {
             None
         };
         let body = self.request_body(request, repair, model.as_ref());
+        crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let builder = self.client.post(self.config.url("/v1/messages"));
         let response = self
@@ -550,6 +551,7 @@ impl AnthropicAdapter {
             .bytes()
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+        crate::decisions::tester::probe::reply(&bytes);
         let duration_ms = elapsed_ms(started);
         if !status.is_success() {
             let sent = body;

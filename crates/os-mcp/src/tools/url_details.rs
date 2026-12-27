@@ -856,11 +856,12 @@ fn priority_rank(p: IssuePriority) -> u8 {
 fn url_issues(crawl: &OpenCrawl, tab_defs: &[TabDef], id: UrlId) -> Result<UrlIssues, ToolError> {
     let cfg_json = serde_json::to_value(&crawl.cfg).unwrap_or(Json::Null);
     let snapshot = AnalysisSnapshot::load(&crawl.file).map_err(internal)?;
-    let mut found: Vec<(&'static CatalogEntry, &TabDef, String)> = Vec::new();
+    let catalog = issues::Issues::new(&crawl.cfg);
+    let mut found: Vec<(&CatalogEntry, &TabDef, String)> = Vec::new();
     let mut not_evaluated = 0;
     for tab in tab_defs {
         for filter in &tab.filters {
-            let Some(entry) = issues::entry_for(tab.id, filter.id) else {
+            let Some(entry) = catalog.entry_for(tab.id, filter.id) else {
                 continue;
             };
             if filter_state(filter, &crawl.cfg, &cfg_json, &snapshot) != FilterState::Ready {

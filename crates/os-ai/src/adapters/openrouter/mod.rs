@@ -778,6 +778,7 @@ impl OpenRouterAdapter {
         }
         let body = self.request_body(request, repair);
         let structured = request.response_schema.is_some();
+        crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let response = self
             .headers(self.client.post(self.config.url("/chat/completions")))
@@ -792,6 +793,7 @@ impl OpenRouterAdapter {
             .bytes()
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+        crate::decisions::tester::probe::reply(&bytes);
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {

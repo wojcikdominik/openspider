@@ -245,6 +245,8 @@ pub struct LoggedRequest {
     pub details: RequestDetails,
     /// Spalte `normalized` (AI-033, Nachtrag 26.11.2026): Wahrscheinlichkeiten der Decisions-Antwort normiert.
     pub normalized: bool,
+    /// Zeile eines Testlaufs des Fragentesters (08 AI-042): Spalte `Run` = `Test`.
+    pub test: bool,
 }
 
 /// Summenzeile je Aufgabe und Modell (AI-014).
@@ -457,13 +459,16 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<LoggedRequest> {
             estimated_output_tokens: opt_u64(row, "estimated_output_tokens")?,
         },
         normalized: row.get("normalized")?,
+        test: row.get("test_run")?,
     })
 }
 
 /// Zeilen der Ansicht „KI-Protokoll“ in Schreibreihenfolge, gefiltert.
 pub fn list(conn: &Connection, filter: &RequestFilter) -> Result<Vec<LoggedRequest>, StoreError> {
     let mut st = conn.prepare(
-        "SELECT r.*, u.address AS address FROM ai_requests r LEFT JOIN urls u ON u.id = r.url_id
+        "SELECT r.*, u.address AS address, EXISTS(SELECT 1 FROM ai_runs t WHERE t.id = r.run_id
+                AND json_extract(t.config_json, '$.test') = 1) AS test_run
+         FROM ai_requests r LEFT JOIN urls u ON u.id = r.url_id
          WHERE (?1 IS NULL OR r.task = ?1) AND (?2 IS NULL OR r.model = ?2) AND (?3 IS NULL OR r.status = ?3)
            AND (?4 IS NULL OR r.timestamp >= ?4) AND (?5 IS NULL OR r.timestamp <= ?5)
          ORDER BY r.id",
@@ -516,9 +521,13 @@ pub fn totals_by_task_and_model(conn: &Connection) -> Result<Vec<RequestTotals>,
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// KI-Verbrauch je Aufgabe (Summe `Cost (USD)`), Grundlage des Bereichs `ai` im `BudgetLedger`.
+/// KI-Verbrauch je Aufgabe (Summe `Cost (USD)`), Grundlage des Bereichs `ai` im `BudgetLedger`. Ohne die Testläufe des
+/// Fragentesters: Sie zählen in das eigene Testbudget (08 AI-042).
 pub fn spent_by_task(conn: &Connection) -> Result<BTreeMap<String, MicroUsd>, StoreError> {
-    let mut st = conn.prepare("SELECT task, sum(cost_microusd) FROM ai_requests GROUP BY task")?;
+    let mut st = conn.prepare(&format!(
+        "SELECT task, sum(cost_microusd) FROM ai_requests WHERE {} GROUP BY task",
+        super::runs::NOT_A_TEST
+    ))?;
     let rows = st.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -641,7 +650,10 @@ impl SpendSource for AiRequestsSpend<'_> {
 /// Kennung (`id`) der letzten Zeile mit `over_reservation = 1`; `None`, wenn es keine gibt (AI-013).
 pub fn latest_over_reservation(conn: &Connection) -> Result<Option<u64>, StoreError> {
     let v: Option<i64> = conn.query_row(
-        "SELECT max(id) FROM ai_requests WHERE over_reservation = 1",
+        &format!(
+            "SELECT max(id) FROM ai_requests WHERE over_reservation = 1 AND {}",
+            super::runs::NOT_A_TEST
+        ),
         [],
         |r| r.get(0),
     )?;
@@ -682,7 +694,9 @@ pub fn list_view(
     limit: usize,
 ) -> Result<Vec<LoggedRequest>, StoreError> {
     let mut st = conn.prepare(&format!(
-        "SELECT r.*, u.address AS address FROM ai_requests r LEFT JOIN urls u ON u.id = r.url_id
+        "SELECT r.*, u.address AS address, EXISTS(SELECT 1 FROM ai_runs t WHERE t.id = r.run_id
+                AND json_extract(t.config_json, '$.test') = 1) AS test_run
+         FROM ai_requests r LEFT JOIN urls u ON u.id = r.url_id
          WHERE {VIEW_WHERE} ORDER BY r.id LIMIT ?6"
     ))?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);

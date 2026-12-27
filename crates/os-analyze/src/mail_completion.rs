@@ -26,7 +26,7 @@ pub fn snapshot(
         tabs = crate::tabs::without_ai(tabs);
     }
     let counts = crate::views::filter_counts_in(&tabs, &file, &cfg).map_err(|e| e.to_string())?;
-    let issues=crate::issues::issues_from_counts(&counts).into_iter().map(|i|json!({"name":format!("{} / {}",i.tab,i.filter),"kind":i.issue_type.to_string(),"priority":i.priority.to_string(),"urls":i.count})).collect::<Vec<_>>();
+    let issues=crate::issues::Issues::new(&cfg).from_counts(&counts).into_iter().map(|i|json!({"name":format!("{} / {}",i.tab,i.filter),"kind":i.issue_type.to_string(),"priority":i.priority.to_string(),"urls":i.count})).collect::<Vec<_>>();
     let mut changes = None;
     if auto_compare {
         if let Some(previous) = previous {

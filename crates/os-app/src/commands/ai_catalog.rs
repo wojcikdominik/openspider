@@ -131,6 +131,8 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_log::handler(name))
         // M4-D06: Fragenbibliothek (`ai.questionsList`).
         .or_else(|| super::ai_questions::handler(name))
+        // M4-D04: Fragentester (`ai.testerRun`).
+        .or_else(|| super::ai_tester::handler(name))
         // M4-U03: KI-Konten (`ai.accountsList`, `ai.accountsTest`).
         .or_else(|| super::ai_accounts::handler(name))
         // M4-E01: Seitenvektoren (`ai.semanticRun`).

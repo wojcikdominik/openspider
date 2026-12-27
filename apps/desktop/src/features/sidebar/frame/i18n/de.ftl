@@ -52,6 +52,7 @@ sidebar-reanalyze = Neu analysieren
 sidebar-copy = Kopieren
 sidebar-export = Tabelle exportieren
 sidebar-segments = Segmente
+sidebar-detection-ai = Dieses Issue beruht auf Antworten eines KI-Modells.
 sidebar-no-crawl = Einen Crawl öffnen, um seine Zusammenfassung zu sehen.
 sidebar-loading = Wird geladen…
 sidebar-retry = Erneut versuchen

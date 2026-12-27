@@ -95,12 +95,17 @@ const ENTRIES: &[TableEntry] = &[
         &super::overview::HEADER,
         overview
     ),
-    entry!(
-        "Sidebar:Issues",
-        "Sidebar:Issues",
-        &crate::catalog::bulk_issues::OVERVIEW_HEADER,
-        issue_rows
-    ),
+    TableEntry {
+        name: "Sidebar:Issues",
+        aliases: &[],
+        file_stem: "Sidebar:Issues",
+        header: &crate::catalog::bulk_issues::OVERVIEW_HEADER,
+        // Mit KI-Issues eine Spalte mehr (08 AI-041).
+        header_fn: Some(crate::catalog::bulk_issues::table_header),
+        requires: &[],
+        owner: "M2-D17",
+        run: issue_rows,
+    },
     entry!(
         "Sidebar:Site Structure",
         "Sidebar:Site Structure",
@@ -452,7 +457,7 @@ fn api(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportEr
 }
 fn segments(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportError> {
     let counts = views::filter_counts_in(job.tabs, job.file, job.cfg)?;
-    let issues = issues::issues_from_counts(&counts);
+    let issues = issues::Issues::new(job.cfg).from_counts(&counts);
     for (id, segment) in job.cfg.segments.list.iter().enumerate() {
         let scope = format!(
             "u.in_tables=1 AND u.id IN (SELECT url_id FROM url_segments WHERE segment_id={id})"

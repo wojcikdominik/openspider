@@ -289,6 +289,9 @@ impl CustomAdapter {
             self.take_unpriced(model)?;
         }
         let started = Instant::now();
+        if let Some(body) = body {
+            crate::decisions::tester::probe::sent(body);
+        }
         let builder = match body {
             Some(body) => self
                 .client
@@ -316,6 +319,7 @@ impl CustomAdapter {
             }
             bytes.extend_from_slice(&chunk);
         }
+        crate::decisions::tester::probe::reply(&bytes);
         let mut answer: Option<Value> = serde_json::from_slice(&bytes).ok();
         if let (false, Some(sent)) = (status.is_success(), body) {
             answer = answer.map(|a| hide_input(a, sent));

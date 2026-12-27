@@ -1,0 +1,24 @@
+{
+  "id": "content-quality",
+  "version": "1.0.0",
+  "name": "AI Content Quality",
+  "type": "score",
+  "instructions": "Rate how helpful the main content of this page is for a visitor who arrives with the question or task the page appears to address. First identify that question or task from the title, the headings and the text, then pick the level whose criteria fit best. Judge only what the content itself offers: its own substance, completeness, concreteness, structure and evidence. Length alone is no quality. Do not rate visual design, loading speed, spelling or grammar, and ignore navigation, cookie notices and other recurring page elements.",
+  "levels": [
+    { "label": "unhelpful", "description": "There is no content of its own: only boilerplate or placeholders, text that was evidently generated automatically without any value, or misleading statements." },
+    { "label": "thin", "description": "The content is short and generic and hardly answers the question the page raises." },
+    { "label": "adequate", "description": "The content answers the core question but stays on the surface." },
+    { "label": "good", "description": "The content is complete, concrete and well structured; the visitor needs no other source for the core question." },
+    { "label": "excellent", "description": "The content is comprehensive and clearly organised and adds information of its own, evidence or first-hand experience." }
+  ],
+  "subject": "page",
+  "inputs": [
+    "url",
+    "title",
+    "h1",
+    "h2",
+    "word_count",
+    { "field": "page_text", "max_chars": 8000 }
+  ],
+  "thresholds": { "below": 1.5 }
+}

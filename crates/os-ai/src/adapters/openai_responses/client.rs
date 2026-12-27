@@ -300,6 +300,9 @@ impl OpenAiHttp {
         sent: Option<&Value>,
         observer: Option<&Limiter>,
     ) -> Result<HttpReply, AttemptFailure> {
+        if let Some(sent) = sent {
+            crate::decisions::tester::probe::sent(sent);
+        }
         let response = builder
             .send()
             .await
@@ -314,6 +317,7 @@ impl OpenAiHttp {
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?
             .to_vec();
+        crate::decisions::tester::probe::reply(&body);
         if !(200..300).contains(&status) {
             let body = match (sent, serde_json::from_slice(&body)) {
                 (Some(sent), Ok(reply)) => hide_input(reply, sent).to_string().into_bytes(),

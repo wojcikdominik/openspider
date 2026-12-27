@@ -117,6 +117,10 @@ pub struct IssueRow {
     pub segment_shares: Vec<SegmentShare>,
     /// Im Vergleichsmodus: Differenz zum Vergleichscrawl.
     pub delta: Option<i64>,
+    /// `AI` für Issues aus KI-Antworten (08 AI-041), sonst nicht gesetzt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub detection: Option<String>,
 }
 
 /// Argumente von `sidebar.issueExplain`.

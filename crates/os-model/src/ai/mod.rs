@@ -3,6 +3,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 pub mod audit;
 pub mod hook;
+pub mod issue_rules;
+pub mod language;
 pub mod prompts;
 pub mod sizes;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
