@@ -46,7 +46,7 @@ impl Policy {
     }
 
     /// Does the access come from the body of an allowed view?
-    fn from_view(&self, source: &str) -> bool {
+    fn is_view_source(&self, source: &str) -> bool {
         self.is_view(source) || self.inner.contains(&source.to_ascii_lowercase())
     }
 }
@@ -75,7 +75,7 @@ unsafe extern "C" fn authorize(
         ffi::SQLITE_FUNCTION => {
             let name = unsafe { ctext(b) }.to_ascii_lowercase();
             let listed = policy.own_functions.as_ref().is_none_or(|own| {
-                own.contains(&name) || policy.from_view(&unsafe { ctext(source) })
+                own.contains(&name) || policy.is_view_source(&unsafe { ctext(source) })
             });
             if listed && policy.functions.contains(&name) && name != "load_extension" {
                 ffi::SQLITE_OK
@@ -89,7 +89,7 @@ unsafe extern "C" fn authorize(
             let column = unsafe { ctext(b) };
             if policy.views.is_none()
                 || policy.is_view(&table)
-                || policy.from_view(&source)
+                || policy.is_view_source(&source)
                 || (column.is_empty() && policy.unnamed.contains(&table.to_ascii_lowercase()))
             {
                 ffi::SQLITE_OK
