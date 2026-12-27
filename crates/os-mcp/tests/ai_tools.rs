@@ -691,7 +691,7 @@ async fn the_switch_hides_the_ai_tools_of_a_running_server() {
         let ai = names.iter().filter(|n| tools::AI_TOOLS.contains(n));
         ai.count()
     };
-    assert_eq!(listed(server.exposed_tool_names()), 3);
+    assert_eq!(listed(server.exposed_tool_names()), 4);
     on.store(false, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(listed(server.exposed_tool_names()), 0);
     let ask = |name: &'static str| {
