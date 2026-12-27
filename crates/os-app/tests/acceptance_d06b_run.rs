@@ -330,13 +330,20 @@ async fn execution_applies_while_crawling() {
     h.profile(&cfg);
     crawl_to_end(&h.app, START).await;
     let path = crawl_path(&h.app);
-    wait_until("keine offenen Einträge", Duration::from_secs(90), || {
-        q_i64(&path, "SELECT COUNT(*) FROM ai_answers") > 0
-            && q_i64(
-                &path,
-                "SELECT COUNT(*) FROM ai_answers WHERE status LIKE 'Pending%'",
-            ) == 0
-    })
+    // Die Warteschlange läuft in Teilen: Auch zwischen zwei Teilen ist kurz kein Eintrag offen.
+    wait_until(
+        "alle Seiten gesendet, keine offenen Einträge",
+        Duration::from_secs(90),
+        || {
+            let scope = in_scope_addresses(&path);
+            pages_sent(&mock, MESSAGES, "fix") == scope
+                && pages_sent(&mock, DECISIONS, "auto") == scope
+                && q_i64(
+                    &path,
+                    "SELECT COUNT(*) FROM ai_answers WHERE status LIKE 'Pending%'",
+                ) == 0
+        },
+    )
     .await;
     let scope = in_scope_addresses(&path);
     assert_eq!(pages_sent(&mock, MESSAGES, "fix"), scope);

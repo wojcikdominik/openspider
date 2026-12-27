@@ -165,9 +165,13 @@ async fn a_question_waits_for_execute_and_an_edited_query_runs_as_written() {
     );
     let spec = json!({"kind": "tab", "tab": "Internal", "filter": "All", "sort": [],
         "search": {"kind": "rules", "tree": filter["tree"], "caseSensitive": true}});
-    let view = b
-        .call("view.open", json!({"spec": spec, "columns": ["Address"]}))
-        .await;
+    let open = json!({"spec": spec, "columns": ["Address"]});
+    let mut view = b.call("view.open", open.clone()).await;
+    // Eine Sicht, die länger baut, kommt zuerst als `building` mit einer Operation.
+    if view["state"] == "building" {
+        wait_op(&b.app, &view["op"]).await;
+        view = b.call("view.open", open).await;
+    }
     assert_eq!(view["total"], 37, "{view}");
 
     for format in ["csv", "xlsx"] {
