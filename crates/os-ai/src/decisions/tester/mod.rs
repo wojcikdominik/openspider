@@ -12,7 +12,7 @@ use os_store::ai::answers::{self, AnswerRow};
 use os_store::ai::cache::Connection;
 use os_store::ai::requests::LoggedRequest;
 use os_store::ai::runs;
-use os_store::StoreError;
+use os_store::{CrawlFile, OpenMode, StoreError};
 use serde_json::Value;
 
 use super::exec::{ActiveQuestion, Confirmation, DecisionRun, RunControl, RunItem, RunOptions};
@@ -21,7 +21,7 @@ use super::routing::{self, RoutingSetting};
 use crate::cache::CacheOptions;
 use crate::catalog::{Endpoint, ModelRef};
 use crate::run::job::Tools;
-use crate::run::RunEnv;
+use crate::run::{JobError, RunEnv};
 use probe::Capture;
 
 /// Höchstzahl URLs je Test.
@@ -80,29 +80,40 @@ pub struct TestResult<D> {
     pub derived: D,
 }
 
-/// Ausführungseinstellung zum gewählten Weg: im Ersatzweg das erste nutzbare Modell der Aufgabe ohne Decisions API.
+/// Modelle für den Ersatzweg: die der Aufgabe ohne Decisions API in ihrer Reihenfolge, danach das Decisions-Modell über
+/// OpenAI Responses (AI-034 nennt Responses als Ersatzweg), damit der Vergleich auch mit nur einem OpenAI-Schlüssel geht.
+/// Hat der Nutzer ein Modell gewählt, zählen nur seine Angaben; auf einen anderen Anbieter wechselt nichts (AI-011).
+fn fallback_candidates(env: &RunEnv, question: &QuestionDef) -> Vec<ModelRef> {
+    let task = routing::task_of(question);
+    let default = env.defaults.get(task);
+    let models: Vec<&ModelRef> = match env.task_settings.get(&task) {
+        Some(s) if s.model.is_some() => s.model.iter().chain(&s.fallback).collect(),
+        _ => default.model.iter().chain(&default.fallback).collect(),
+    };
+    let (decisions, others): (Vec<_>, Vec<_>) = models
+        .into_iter()
+        .partition(|m| m.endpoint == Endpoint::Decisions);
+    let over_responses = decisions
+        .into_iter()
+        .map(|m| ModelRef::new(&m.provider, &m.model, Endpoint::Responses));
+    others.into_iter().cloned().chain(over_responses).collect()
+}
+
+/// Ausführungseinstellung zum gewählten Weg: im Ersatzweg das erste nutzbare Modell aus [`fallback_candidates`].
 fn setting(env: &RunEnv, question: &QuestionDef, path: TestPath) -> RoutingSetting {
     if path == TestPath::Decisions {
         return RoutingSetting::DecisionsApi;
     }
-    let task = routing::task_of(question);
-    let chosen = env.task_settings.get(&task);
-    let default = env.defaults.get(task);
-    let candidates: Vec<&ModelRef> = chosen
-        .into_iter()
-        .flat_map(|s| s.model.iter().chain(&s.fallback))
-        .chain(default.model.iter().chain(&default.fallback))
-        .filter(|m| m.endpoint != Endpoint::Decisions)
-        .collect();
+    let candidates = fallback_candidates(env, question);
     let usable = candidates.iter().find(|m| {
         let setting = RoutingSetting::StructuredOutput {
-            model: (**m).clone(),
+            model: (*m).clone(),
         };
         routing::route(question, &setting, &env.routing()).is_ok()
     });
     match usable.or(candidates.first()) {
         Some(model) => RoutingSetting::StructuredOutput {
-            model: (*model).clone(),
+            model: model.clone(),
         },
         // Ohne Kandidaten meldet das Routing „kein geeignetes Modell“.
         None => RoutingSetting::StructuredOutput {
@@ -142,21 +153,35 @@ fn mask(value: &mut Value, redact: &dyn Fn(String) -> String) {
     }
 }
 
-/// Testet `question` auf jedem Element über jeden Weg. `conn` ist eine eigene schreibende Verbindung zur Crawl-Datei, deren
+/// Ein Test: Frage, Wege und Elemente mit der Umgebung eines KI-Laufs.
+pub struct TestJob<'a> {
+    pub env: &'a RunEnv,
+    /// Testbudget der Sitzung, nicht das Crawl-Budget.
+    pub ledger: &'a dyn BudgetLedger,
+    pub question: &'a QuestionDef,
+    pub paths: &'a [TestPath],
+    pub items: &'a [RunItem],
+    pub images: Option<&'a RunImages>,
+    pub control: &'a RunControl,
+}
+
+/// Testet die Frage auf jedem Element über jeden Weg. `conn` ist eine eigene schreibende Verbindung zur Crawl-Datei, deren
 /// Antworttabellen dieser Aufruf verdeckt; `derive` liest darauf die Spaltenwerte des Elements. Ein Fehler je Element ist
 /// sein Status, kein Abbruch.
-#[allow(clippy::too_many_arguments)]
 pub async fn run<D>(
-    env: &RunEnv,
+    job: &TestJob<'_>,
     conn: &Connection,
-    ledger: &dyn BudgetLedger,
-    question: &QuestionDef,
-    paths: &[TestPath],
-    items: &[RunItem],
-    images: Option<&RunImages>,
-    control: &RunControl,
     derive: &dyn Fn(&Connection, i64) -> Result<D, StoreError>,
 ) -> Result<Vec<TestResult<D>>, StoreError> {
+    let TestJob {
+        env,
+        ledger,
+        question,
+        paths,
+        items,
+        images,
+        control,
+    } = *job;
     runs::shadow_answers(conn, (question.id != PAGE_TYPE).then_some(PAGE_TYPE))?;
     let budget = ledger
         .snapshot()
@@ -223,7 +248,7 @@ pub async fn run<D>(
             for exchange in &mut capture.exchanges {
                 without_images(&mut exchange.body);
                 mask(&mut exchange.body, &redact);
-                exchange.reply = exchange.reply.take().map(&redact);
+                exchange.reply = exchange.reply.take().map(redact);
             }
             let [item] = one;
             out.push(TestResult {
@@ -240,6 +265,22 @@ pub async fn run<D>(
     }
     answers::finish_run(conn, run_id, &now().to_db())?;
     Ok(out)
+}
+
+/// [`run`] auf einer eigenen Verbindung zur Crawl-Datei und dem Thread des Aufrufers (der Mitschnitt gilt je Thread).
+pub fn run_blocking<D>(
+    job: &TestJob<'_>,
+    path: &std::path::Path,
+    derive: &dyn Fn(&Connection, i64) -> Result<D, StoreError>,
+) -> Result<Vec<TestResult<D>>, JobError> {
+    let store = |e: StoreError| JobError::Store(e.to_string());
+    let file = CrawlFile::open(path, OpenMode::ReadWrite).map_err(store)?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| JobError::Store(e.to_string()))?
+        .block_on(run(job, file.conn(), derive))
+        .map_err(store)
 }
 
 #[cfg(test)]

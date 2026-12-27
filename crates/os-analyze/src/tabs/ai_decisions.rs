@@ -370,6 +370,36 @@ pub fn columns_of(cfg: &CrawlConfig, id: &str) -> Vec<ColumnDef> {
         .unwrap_or_default()
 }
 
+/// Werte der Ergebnisspalten (AI-036) der Frage `id` für einen Eintrag aus den Antworttabellen der Verbindung
+/// (Fragentester, 08 AI-042). Eine eingefügte Probe (Kennung 0) hat keine Zeile in `urls`.
+pub fn answer_values(
+    conn: &os_store::ai::cache::Connection,
+    cfg: &CrawlConfig,
+    id: &str,
+    url_id: i64,
+) -> Result<Vec<(&'static str, Value)>, os_store::StoreError> {
+    use rusqlite::types::ValueRef;
+    let mut out = Vec::new();
+    for column in columns_of(cfg, id) {
+        let crate::defs::ColumnSql::Expr(expr) = column.sql else {
+            continue;
+        };
+        // Die Spalten einer Frage lesen von der URL nur die Kennung.
+        let sql = format!("SELECT {expr} FROM (SELECT ?1 AS id) u");
+        let value = conn.query_row(&sql, [url_id], |r| {
+            Ok(match r.get_ref(0)? {
+                ValueRef::Null | ValueRef::Blob(_) => Value::Null,
+                ValueRef::Integer(v) if column.kind == ColumnKind::Bool => Value::from(v != 0),
+                ValueRef::Integer(v) => Value::from(v),
+                ValueRef::Real(v) => Value::from(v),
+                ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t)),
+            })
+        })?;
+        out.push((column.key, value));
+    }
+    Ok(out)
+}
+
 /// Kennung der Frage, zu der die KI-Spalte `column` gehört.
 pub(crate) fn question_of_column(cfg: &CrawlConfig, column: &str) -> Option<String> {
     known(cfg, None)
@@ -725,16 +755,14 @@ pub const ISSUE_FILTERS: [&str; 6] = [
     "YMYL With Low Content Quality (AI)",
 ];
 
-/// Registriert die Issue-Filter (Katalog und Register nennen sie auch ohne aktive Frage). Angeboten werden sie nur mit
-/// Bedingung: [`ColumnSource::keeps_filter`] nimmt sie sonst heraus.
-pub(super) fn add_issue_filters(tab: &mut TabDef) {
-    const NEVER: &str = "0 AND EXISTS (SELECT 1 FROM ai_answers a WHERE a.url_id = u.id)";
-    let ids: &[&str] = match tab.id {
-        ID => &ISSUE_FILTERS,
-        "Images" => &[ALT_TEXT_FILTER],
-        _ => return,
-    };
-    tab.filters.extend(ids.iter().map(|id| filter(id, NEVER)));
+/// Bietet das Register den Issue-Filter `id` mit dieser Konfiguration an? Ohne aktive Frage kennt ihn kein Ausgabeweg
+/// (AI-041; `tabs::prepared` führt ihn nur als vorbereitet).
+pub(crate) fn offers_issue_filter(cfg: &CrawlConfig, id: &str) -> bool {
+    if id == ALT_TEXT_FILTER {
+        active_images(cfg).iter().any(|q| q.id == ALT_TEXT_MATCHES)
+    } else {
+        issue_filters(&active(cfg)).iter().any(|f| f.id == id)
+    }
 }
 
 /// Bedingung eines Issue-Filters über die aktiven Systemfragen; `None`, wenn eine nötige Frage nicht aktiv ist.
@@ -875,10 +903,6 @@ impl ColumnSource for Source {
         out.extend(questions.iter().flat_map(question_filters));
         out
     }
-    /// Issue-Filter nur bei aktiver Frage (AI-041).
-    fn keeps_filter(&self, cfg: &CrawlConfig, id: &str) -> bool {
-        !ISSUE_FILTERS.contains(&id) || issue_filters(&active(cfg)).iter().any(|f| f.id == id)
-    }
 }
 
 /// Quelle der Fragenspalten und -filter des Tabs (`tabs::column_sources`).
@@ -975,10 +999,6 @@ impl ColumnSource for ImageSource {
             filters.push(super::ai_suggestions::image_filter());
         }
         filters
-    }
-    /// Issue-Filter nur bei aktiver Frage (AI-041).
-    fn keeps_filter(&self, cfg: &CrawlConfig, id: &str) -> bool {
-        id != ALT_TEXT_FILTER || active_images(cfg).iter().any(|q| q.id == ALT_TEXT_MATCHES)
     }
 }
 

@@ -33,15 +33,3 @@ type_rule = "T-O2"
 priority_rule = "P-L1"
 needs_crawl_analysis = true
 doc_key = "images-incorrectly-sized-images"
-
-[[issue]]
-id = "images-alt-text-not-describing-image-ai"
-tab = "Images"
-filter = "Alt Text Not Describing Image (AI)"
-type = "Warning"
-priority = "Low"
-type_rule = "T-W2"
-priority_rule = "P-L1"
-requires = ["ai-question:alt-text-describes-image"]
-needs_crawl_analysis = false
-doc_key = "images-alt-text-not-describing-image-ai"

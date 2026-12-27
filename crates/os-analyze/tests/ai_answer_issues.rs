@@ -142,6 +142,11 @@ fn without_the_active_question_there_is_no_issue() {
     assert_eq!(title_issue(&file, &cfg), None);
     let counts = views::filter_counts(&file, &cfg).unwrap();
     assert!(!counts.iter().any(|c| c.filter.ends_with("(AI)")));
+    // Auch der Katalog und das Register ohne Konfiguration nennen keinen dieser Einträge.
+    assert!(!Issues::new(&cfg).iter().any(|e| e.filter.ends_with("(AI)")));
+    for tab in os_analyze::tabs::all() {
+        assert!(!tab.filters.iter().any(|f| f.id.ends_with("(AI)")));
+    }
 }
 
 // spec: AI-041 [M4]

@@ -32,6 +32,28 @@ fn test_args(paths: &[&str]) -> Value {
     json!({"question": "t-page-type", "paths": paths, "urls": [PAGE]})
 }
 
+/// Mock mit einer Antwort in Schemaform für [`PAGE`] im Ersatzweg (`default`); die Decisions API antwortet wie sonst.
+async fn mock_with_schema_answer(dir: &Path) -> Mock {
+    let mut probabilities = serde_json::Map::new();
+    for choice in page_type()["choices"].as_array().unwrap() {
+        let value = choice["value"].as_str().unwrap();
+        let p = if value == "product" { 1.0 } else { 0.0 };
+        probabilities.insert(value.to_string(), json!(p));
+    }
+    let fragments = dir.join("mock-answers.d");
+    std::fs::create_dir(&fragments).unwrap();
+    let answers = json!({"wrong-title": {
+        "t_page_type": {"ok": true},
+        "default": {"probabilities": probabilities, "abstain": false},
+    }});
+    std::fs::write(fragments.join("d04.json"), answers.to_string()).unwrap();
+    let mock = os_testsite::mocks::ai::AiMock::from_fragments(&fragments).unwrap();
+    let server = os_testsite::mocks::MockServer::start(mock.registrations())
+        .await
+        .unwrap();
+    Mock { mock, server }
+}
+
 fn number(path: &Path, sql: &str) -> i64 {
     CrawlFile::open(path, OpenMode::ReadOnly)
         .unwrap()
@@ -115,7 +137,7 @@ async fn issues_and_segments_from_the_answers_of_the_fixture_site() {
     let row = find(&rows, &format!("{own_name}: product")).unwrap_or_else(|| panic!("{rows}"));
     assert_eq!(
         (&row["type"], &row["priority"], &row["detection"]),
-        (&json!("Warning"), &json!("Low"), &json!("AI"))
+        (&json!("warning"), &json!("low"), &json!("AI"))
     );
 
     let segment = json!({"id": "s1", "name": "AI Page Type: product", "color": "#336699", "order": 0,
@@ -140,7 +162,17 @@ async fn issues_and_segments_from_the_answers_of_the_fixture_site() {
 // Antwort in den Ergebnisspalten, Lauf „Test“ außerhalb des Crawl-Budgets; Wiederholung kommt aus dem Cache.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_test_compares_both_paths_and_leaves_the_results_alone() {
-    let (_dir, mock, app, path) = setup(NO_CONFIRMATION).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mock = mock_with_schema_answer(dir.path()).await;
+    let mut cfg = CrawlConfig::default();
+    cfg.extraction.store_html = true;
+    with_questions(&mut cfg, &[page_type()]);
+    let path = crawled(dir.path(), &cfg).await;
+    // Nur ein OpenAI-Schlüssel: der Ersatzweg geht über OpenAI Responses.
+    let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
+    open_in(&app, &path);
+    grant(&app, &[page_type()]);
+
     let out = done(&app, "ai.testerRun", test_args(&["decisions", "fallback"])).await;
     let results = out["results"].as_array().unwrap().clone();
     assert_eq!(results.len(), 2, "{out}");
@@ -148,7 +180,8 @@ async fn a_test_compares_both_paths_and_leaves_the_results_alone() {
     assert_eq!(sources, ["decisions-api", "self-reported"], "{out}");
 
     let log = mock.log();
-    assert_eq!(log.len(), 2);
+    let sent_to: Vec<&str> = log.iter().map(|r| r.path.as_str()).collect();
+    assert_eq!(sent_to, [DECISIONS, "/openai/v1/responses"], "{out}");
     for (result, request) in results.iter().zip(&log) {
         assert_eq!(result["url"], PAGE);
         assert_eq!(result["status"], "Success", "{result}");

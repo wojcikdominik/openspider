@@ -1,9 +1,8 @@
 //! Issues aus Antworten der Decision-Fragen (08 AI-041).
 //!
-//! Die Issues mitgelieferter Fragen stehen im Katalog (`catalog.d/ai_decisions.toml`, `catalog.d/images.toml`) mit
-//! `requires = ["ai-question:<id>"]`; ihre Filter bietet das Register nur bei aktiver Frage an
-//! (`tabs::ai_decisions::ISSUE_FILTERS`). Regeln eigener Fragen stehen im Profil (`ai.questions[].issues`) und kommen
-//! über [`Issues`] dazu. Jede Issue-Liste nimmt daher [`Issues::new`] mit der Konfiguration des Crawls.
+//! Die Issues mitgelieferter Fragen stehen in `core/issues/prepared/ai.toml` mit `requires = ["ai-question:<id>"]`. Ohne
+//! aktive Frage kennt das Register ihren Filter nicht; der feste Katalog ([`super::catalog`]) nennt sie deshalb nie.
+//! Regeln eigener Fragen stehen im Profil (`ai.questions[].issues`) und kommen über [`Issues`] dazu. Jede Issue-Liste nimmt daher [`Issues::new`] mit der Konfiguration des Crawls.
 use os_model::ai::issue_rules;
 use os_model::{CrawlConfig, Value};
 use serde_json::Value as Json;
@@ -29,10 +28,8 @@ pub(crate) fn required_questions(entry: &CatalogEntry) -> impl Iterator<Item = V
 
 /// Ist `text` eine zulässige Voraussetzung?
 pub(super) fn valid_requirement(text: &str) -> bool {
-    text.strip_prefix(REQUIRES_PREFIX).is_some_and(|ids| {
-        ids.split('|')
-            .all(|id| crate::tabs::ai_decisions::id_ok(id))
-    })
+    text.strip_prefix(REQUIRES_PREFIX)
+        .is_some_and(|ids| ids.split('|').all(crate::tabs::ai_decisions::id_ok))
 }
 
 /// Eintrag je Issue-Regel der eigenen Fragen (Systemfragen gewinnen bei gleicher `id`, K4-63).
@@ -88,33 +85,45 @@ fn user_entries(cfg: &CrawlConfig) -> Vec<CatalogEntry> {
     out
 }
 
-/// Der Issue-Katalog für eine Konfiguration: die mitgelieferten Einträge und die Regeln eigener Fragen.
+/// Der Issue-Katalog für eine Konfiguration: die mitgelieferten Einträge, die Issues aktiver Systemfragen und die Regeln
+/// eigener Fragen.
 #[derive(Debug, Clone, Default)]
 pub struct Issues {
+    active: Vec<&'static CatalogEntry>,
     user: Vec<CatalogEntry>,
 }
 
 impl Issues {
     pub fn new(cfg: &CrawlConfig) -> Self {
         Self {
+            active: super::conditional()
+                .iter()
+                .filter(|e| crate::tabs::ai_decisions::offers_issue_filter(cfg, &e.filter))
+                .collect(),
             user: user_entries(cfg),
         }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &CatalogEntry> {
-        super::catalog().iter().chain(&self.user)
+        super::catalog()
+            .iter()
+            .chain(self.active.iter().copied())
+            .chain(&self.user)
     }
 
-    /// Eintrag zu einer Issue-Kennung.
+    /// Eintrag zu einer Issue-Kennung. Kennt auch Issues abgewählter Systemfragen: Eine gespeicherte Segmentregel darauf
+    /// bleibt gültig und „ausstehend“ (AI-040). Listen nehmen [`Self::iter`].
     pub fn by_id(&self, id: &str) -> Option<&CatalogEntry> {
-        self.iter().find(|e| e.id == id)
+        self.iter().chain(super::conditional()).find(|e| e.id == id)
     }
 
     /// Wie [`super::entry_for`], mit den Regeln eigener Fragen.
     pub fn entry_for(&self, tab: &str, filter: &str) -> Option<&CatalogEntry> {
         super::entry_for(tab, filter).or_else(|| {
-            self.user
+            self.active
                 .iter()
+                .copied()
+                .chain(&self.user)
                 .find(|e| e.tab == tab && e.filter.eq_ignore_ascii_case(filter))
         })
     }
