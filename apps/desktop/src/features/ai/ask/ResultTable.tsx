@@ -5,7 +5,7 @@ import { useT } from "../../../i18n";
 import { askApi, type Cell, type ResultInfo } from "./api";
 
 export const PAGE = 100;
-/** Zeilenhöhe in px, gleich `--os-ask-row` in ask.css. */
+/** Zeilenhöhe in px, gleich `--os-size-28` in ask.css. */
 const ROW = 28;
 const OVERSCAN = 10;
 
