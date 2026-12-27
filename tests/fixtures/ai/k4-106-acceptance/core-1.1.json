@@ -31,7 +31,7 @@
     { "task": "suggest-alt", "offered": true },
     { "task": "redirect-confirm", "offered": false },
     { "task": "link-anchor", "offered": false },
-    { "task": "ask-sql", "offered": false },
+    { "task": "ask-sql", "offered": true },
     { "task": "audit-summary", "offered": false },
     { "task": "llms-summary", "offered": false },
     { "task": "embedding", "offered": true }

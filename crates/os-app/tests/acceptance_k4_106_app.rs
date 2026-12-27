@@ -485,7 +485,7 @@ async fn hidden_names_are_rejected_like_unknown_names_and_write_no_file() {
 // acceptance: independent
 // Modellwahl/Teilbudgets: Die Zeilen der Modellwahl kennzeichnen das Angebot (`offered`); angeboten sind die Aufgaben mit
 // Funktion: `decision` (AI-039), `suggest-title` (AI-071), `suggest-meta` (AI-072), seit 1.2 `decision-vision` (AI-056),
-// `suggest-h1` (AI-074), `suggest-alt` (AI-073) und `embedding` (INTEG-180); nicht angeboten die übrigen fünf. Ein Profil mit Werten für ausgeblendete
+// `suggest-h1` (AI-074), `suggest-alt` (AI-073), `ask-sql` (AI-101) und `embedding` (INTEG-180); nicht angeboten die übrigen vier. Ein Profil mit Werten für ausgeblendete
 // Aufgaben (Modell, Parameter, Teilbudgets, Regel (6)) wird gespeichert, gelesen, geprüft, mit einer Änderung an einer
 // angebotenen Aufgabe wieder gespeichert, exportiert, importiert und gelesen – die Werte bleiben unverändert.
 #[tokio::test]
@@ -518,6 +518,7 @@ async fn task_rows_mark_the_offer_and_profiles_keep_values_of_hidden_tasks() {
         "suggest-meta",
         "suggest-h1",
         "suggest-alt",
+        "ask-sql",
         "embedding",
     ] {
         assert_eq!(offered.get(t), Some(&true), "{t} angeboten: {offered:?}");
@@ -525,7 +526,6 @@ async fn task_rows_mark_the_offer_and_profiles_keep_values_of_hidden_tasks() {
     for t in [
         "redirect-confirm",
         "link-anchor",
-        "ask-sql",
         "audit-summary",
         "llms-summary",
     ] {
@@ -536,7 +536,7 @@ async fn task_rows_mark_the_offer_and_profiles_keep_values_of_hidden_tasks() {
         );
     }
 
-    // Profil mit Werten für eine ausgeblendete Aufgabe (`ask-sql`) und für die seit 1.2 angebotenen.
+    // Profil mit Werten für die seit 1.2 angebotenen Aufgaben (auch `ask-sql`).
     let dto = call(&h.app, "config.get", Value::Null).await;
     let mut cfg: os_model::CrawlConfig =
         serde_json::from_value(dto["config"].clone()).expect("CrawlConfig aus config.get");
@@ -632,7 +632,7 @@ async fn task_rows_mark_the_offer_and_profiles_keep_values_of_hidden_tasks() {
         .iter()
         .find(|r| r["task"] == json!("ask-sql"))
         .expect("Zeile ask-sql");
-    assert_eq!(ask_row["offered"], json!(false), "ask-sql ausgeblendet");
+    assert_eq!(ask_row["offered"], json!(true), "ask-sql angeboten");
     assert_eq!(
         ask_row["model"]["model"],
         json!("claude-sonnet-5-5"),
