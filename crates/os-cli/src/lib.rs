@@ -13,6 +13,7 @@
 //! stdout trägt nur Nutzdaten; Hinweise, Warnungen, Fortschritt und die Schlusszeile gehen nach stderr. Die
 //! letzte stderr-Zeile fasst Ergebnis und Exit-Code zusammen (OUT-204).
 
+pub mod ai;
 mod ai_pauses;
 pub mod args;
 pub mod auth;

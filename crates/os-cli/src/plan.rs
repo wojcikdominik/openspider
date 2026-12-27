@@ -115,6 +115,10 @@ pub struct Plan {
     pub protection: crate::targets::Protection,
     /// Sendeauftrag an evnxt (CLOUD-015).
     pub evnxt: Option<crate::evnxt::SendRequest>,
+    /// KI-Auftrag des Aufrufs (AI-022); `None` ohne KI-Optionen.
+    pub ai: Option<crate::ai::AiPlan>,
+    /// Gespeicherte Abfrage für `--export-query`.
+    pub export_query: Option<crate::ai::query::ExportQuery>,
     /// Testschnittstelle des Zielschutzes (OUT-275 „Testfixture“). [`build`] und alle anderen Bauwege setzen
     /// `None`; kein Argument, keine Umgebungsvariable und keine Konfigurationsdatei erreicht das Feld. Nur
     /// Rust-Tests hängen hier ein Testnetz an (Quelltextprüfung in `tests/zielschutz_cli.rs`).
@@ -268,23 +272,28 @@ fn list_counter_line(c: &ListCounts) -> String {
     )
 }
 
-/// Öffnet den Crawl zu `--load-crawl` (Pfad oder ID) und liefert Pfad und gespeicherte Konfiguration.
-fn open_loaded(arg: &str, paths: &AppPaths) -> Result<(PathBuf, CrawlConfig), CliError> {
+/// Pfad des Crawls zu `--load-crawl` (Pfad oder ID).
+fn locate(arg: &str, paths: &AppPaths) -> Result<PathBuf, CliError> {
     let candidate = Path::new(arg);
-    let path = if candidate.is_file() {
-        candidate.to_path_buf()
+    if candidate.is_file() {
+        Ok(candidate.to_path_buf())
     } else if let Ok(id) = CrawlId::from_str(arg.trim()) {
         registry::find(&paths.crawls, &id).ok_or_else(|| {
             CliError::usage(format!(
                 "Crawl mit der ID {id} nicht gefunden – `openspider --list-crawls` zeigt die vorhandenen Crawls"
             ))
-        })?
+        })
     } else {
-        return Err(CliError::usage(format!(
+        Err(CliError::usage(format!(
             "'{arg}' ist weder eine Crawl-Datei noch eine Crawl-ID – \
              `openspider --list-crawls` zeigt die vorhandenen Crawls"
-        )));
-    };
+        )))
+    }
+}
+
+/// Öffnet den Crawl zu `--load-crawl` (Pfad oder ID) und liefert Pfad und gespeicherte Konfiguration.
+fn open_loaded(arg: &str, paths: &AppPaths) -> Result<(PathBuf, CrawlConfig), CliError> {
+    let path = locate(arg, paths)?;
     let file = CrawlFile::open(&path, OpenMode::ReadWrite)
         .map_err(|e| CliError::usage(format!("Crawl-Datei nicht ladbar: {e}")))?;
     let config = file
@@ -489,6 +498,17 @@ fn build_impl(
             unsupported.join(", ")
         )));
     }
+    let ai = crate::ai::Request::parse(args, preview)?;
+    if args.export_query.is_some() && !preview.is_on() {
+        return Err(CliError::usage(
+            "--export-query: Die KI-Funktionen sind in den Einstellungen ausgeschaltet (Schalter „KI“)",
+        ));
+    }
+    if let (Some(arg), false) = (&args.load_crawl, args.resume) {
+        if ai.as_ref().is_some_and(|ai| ai.may_send()) {
+            crate::ai::refuse_interrupted(&locate(arg, &paths)?)?;
+        }
+    }
 
     let evnxt = crate::evnxt::request(args)?;
     let compare_with_previous = match args.project_crawl_comparison.as_ref() {
@@ -598,9 +618,17 @@ fn build_impl(
         || args.max_urls.is_some()
         || !args.resolve.is_empty();
 
+    // AI-013, AI-022: Ein Budget steht im Profil, wenn dort oder über `--set` eine Grenze genannt ist.
+    let mut budget_known = args.set.iter().any(|a| a.trim().starts_with("ai.budget."));
+    let names_budget = |loaded: &LoadedConfig| {
+        ["crawl", "unlimited", "areas"]
+            .iter()
+            .any(|key| loaded.location(&format!("ai.budget.{key}")).is_some())
+    };
     let (source, mut config, mut resume_config, project_default_name) =
         if let Some(arg) = &args.load_crawl {
             let (path, stored) = open_loaded(arg, &paths)?;
+            budget_known |= crate::ai::budget_in_file(&path);
             let mut resume_config = None;
             let mut config = stored.clone();
             if has_overrides {
@@ -626,6 +654,7 @@ fn build_impl(
                 Some(file) => load_config_file(file)?,
                 None => default_profile(&paths)?,
             };
+            budget_known |= names_budget(&base);
             let mut config = build_config(base, args, list_mode, rep)?;
             if let Some(url) = &args.crawl {
                 if !url.contains("://") {
@@ -685,6 +714,30 @@ fn build_impl(
             );
         }
     }
+
+    let ai = ai
+        .map(|ai| ai.resolve(&mut config, budget_known, args.require_apis, rep))
+        .transpose()?;
+    if args.resume && ai.is_some() {
+        resume_config = Some(config.clone());
+    }
+    let export_query = args
+        .export_query
+        .as_deref()
+        .map(|name| {
+            // Bei einem geladenen Crawl gilt `--config` sonst nicht; seine Abfragen stehen trotzdem zur Wahl.
+            let profile = match &args.config {
+                Some(file) if args.load_crawl.is_some() => Some(load_config_file(file)?.config),
+                _ => None,
+            };
+            let configs: Vec<&CrawlConfig> = profile.iter().chain([&config]).collect();
+            let loaded = match &source {
+                Source::Load { path } => Some(path.as_path()),
+                _ => None,
+            };
+            crate::ai::query::resolve(name, &configs, loaded)
+        })
+        .transpose()?;
 
     let task_mode = batch.is_some();
     let mut effective = args.clone();
@@ -823,6 +876,7 @@ fn build_impl(
         || args.save_crawl
         || args.create_sitemap
         || args.create_images_sitemap
+        || export_query.is_some()
     {
         let mode = output_mode(args, rep);
         let base = match &args.output_folder {
@@ -896,6 +950,8 @@ fn build_impl(
         paths,
         protection,
         evnxt,
+        ai,
+        export_query,
         test_network: None,
     })
 }
