@@ -89,14 +89,11 @@ fn catalog_matches_the_table_of_ai_041() {
         .collect();
     let table: BTreeSet<&str> = EXPECTED.iter().map(|e| e.filter).collect();
     assert_eq!(ai, table);
-    // Ohne aktive Frage steht keines davon im Katalog.
+    // Ohne aktive Frage steht keines der Tabelle im Katalog (die Regel der eigenen Frage prüft
+    // `an_own_question_with_an_issue_rule_appears_after_the_analysis` an der Issue-Liste).
     let inactive = config(&[]);
     for e in Issues::new(&inactive).iter() {
-        assert!(
-            e.detection().is_none() && !table.contains(e.filter.as_str()),
-            "{}",
-            e.filter
-        );
+        assert!(!table.contains(e.filter.as_str()), "{}", e.filter);
     }
     for want in &EXPECTED {
         let found: Vec<_> = catalog.iter().filter(|e| e.filter == want.filter).collect();
@@ -246,6 +243,28 @@ fn language_mismatch_counts_only_the_active_question() {
             "{q}"
         );
     }
+}
+
+// spec: AI-041 [M4]
+// spec: AI-057
+// acceptance: independent
+// AI-057, Nachtrag 27.12.2026: „Es gilt nur die Antwort zur aktuell deklarierten Sprache“, auch in Issues. Deklariert `/e`
+// jetzt `fr`, gibt es dazu keine Antwort; die Seite ist offen und zählt nicht mehr.
+#[test]
+fn language_mismatch_ignores_answers_for_a_former_language() {
+    let cfg = config(&[LANG_HREFLANG]);
+    let (_d, f) = file(&cfg, true);
+    f.conn()
+        .execute_batch(&format!(
+            "UPDATE hreflang SET code_raw = 'fr', code_norm = 'fr' WHERE url_id = {};",
+            id("/e")
+        ))
+        .unwrap();
+    assert_eq!(
+        rows_of(&f, &cfg, "AI Decisions", I_LANG),
+        addresses(&["/shop/a"])
+    );
+    assert_eq!(ai_counts(&f, &cfg).get(I_LANG), Some(&1));
 }
 
 // spec: AI-041 [M4]

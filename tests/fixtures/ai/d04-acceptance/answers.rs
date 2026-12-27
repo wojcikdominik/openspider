@@ -268,6 +268,16 @@ fn seed_urls(conn: &Connection) {
         put(id(path), path, "image/png", "Images", None);
     }
     conn.execute_batch(&sql).unwrap();
+    // Jede Seite deklariert per selbstverweisendem hreflang `de`: Nur Antworten zu dieser Sprache gelten (AI-057, Nachtrag
+    // 27.12.2026).
+    for path in PAGES {
+        let (id, url) = (id(path), quote(Some(&address(path))));
+        conn.execute_batch(&format!(
+            "INSERT INTO hreflang (url_id, source, position, code_raw, code_norm, code_valid, href_raw, url, target_id, \
+             in_head) VALUES ({id}, 'html', 0, 'de', 'de', 1, {url}, {url}, {id}, 1);"
+        ))
+        .unwrap();
+    }
 }
 
 fn seed_answers(conn: &Connection) {
