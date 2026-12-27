@@ -19,7 +19,7 @@
     }
   ],
   "aiExports": {
-    "bulk": ["AI:Request Log", "AI:Embeddings", "AI Decisions:All Answers", "AI Suggestions:Accepted Suggestions", "AI Suggestions:All Suggestions"],
+    "bulk": ["AI:Request Log", "AI:Embeddings", "AI Decisions:All Answers", "AI Suggestions:Accepted Suggestions", "AI Suggestions:All Suggestions", "AI Suggestions:AI Link Suggestions"],
     "reports": ["AI:AI Crawler Access"]
   },
   "tasks": [
