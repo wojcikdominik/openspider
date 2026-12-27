@@ -41,48 +41,63 @@ pub enum Sub {
 #[derive(Debug, Clone, Default, clap::Args)]
 pub struct RunArgs {
     // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
+    /// Die im Profil eingeschalteten KI-Prompts nach dem Crawl ausführen.
     #[arg(long, help_heading = "KI")]
     pub use_ai: bool,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
+
+    /// Embeddings berechnen und semantisch auswerten (Einstellungen aus dem Profil).
     #[arg(long, help_heading = "KI")]
     pub use_embeddings: bool,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// KI-Aufgaben nach dem Crawl, mit Komma getrennt: decisions, suggest-title, suggest-meta, suggest-h1, suggest-alt,
+    /// audit-summary.
+    #[arg(long, help_heading = "KI", value_name = "LISTE")]
     pub ai_tasks: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// Nur diese Fragen stellen (IDs, mit Komma getrennt); sie müssen im Profil nicht aktiv sein.
+    #[arg(long, help_heading = "KI", value_name = "IDS")]
     pub ai_questions: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
+
+    /// Einwilligung für diesen Lauf: Seiteninhalte gehen an die gewählten KI-Anbieter.
     #[arg(long, help_heading = "KI")]
     pub ai_consent: bool,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// KI-Aufgaben nur auf einer Stichprobe ausführen (5 bis 500 Seiten, ohne Zahl 25).
+    #[arg(
+        long,
+        help_heading = "KI",
+        value_name = "ANZAHL",
+        num_args = 0..=1,
+        default_missing_value = "25"
+    )]
     pub ai_sample: Option<u16>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
+
+    /// Startwert der Stichprobe; derselbe Wert ergibt dieselben Seiten (Standard 0).
+    #[arg(long, help_heading = "KI", value_name = "ZAHL")]
+    pub ai_sample_seed: Option<u64>,
+
+    /// Stichprobe nach Segmenten schichten: jedes Segment ist vertreten.
     #[arg(long, help_heading = "KI")]
+    pub ai_sample_by_segment: bool,
+
+    /// Budget aller bezahlten Dienste für diesen Crawl in USD, z. B. 5 oder 0.01.
+    #[arg(long, help_heading = "KI", value_name = "USD")]
     pub api_budget: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// Teilbudget der KI-Funktionen in USD.
+    #[arg(long, help_heading = "KI", value_name = "USD")]
     pub ai_budget: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// Ergebnis einer gespeicherten Abfrage exportieren; sendet nichts an KI-Anbieter.
+    #[arg(long, help_heading = "KI", value_name = "NAME")]
     pub export_query: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI", value_parser = ["auto", "on", "off"])]
+
+    /// Sammelaufträge der KI-Anbieter: auto oder off; on ist noch nicht verfügbar.
+    #[arg(long, help_heading = "KI", value_name = "MODUS", value_parser = ["auto", "on", "off"])]
     pub ai_batch: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// KI-Antworten aus einer anderen Crawl-Datei übernehmen; unveränderte Seiten kosten dann nichts.
+    #[arg(long, help_heading = "KI", value_name = "DATEI")]
     pub ai_reuse_cache: Option<PathBuf>,
 
     /// Prüft manuell auf Updates.
@@ -422,12 +437,13 @@ pub struct RunArgs {
 /// Überschrift der KI-Optionen in der Gesamthilfe.
 pub const AI_HELP_HEADING: &str = "KI";
 
-/// Die Befehlsbeschreibung für die Gesamthilfe. Die KI-Optionen (Überschrift „KI“, AI-022/AI-023) sind in Release 1.1
-/// ausgeblendet, unabhängig vom Schalter „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-106: keine Platzhalter). Sie bleiben
-/// registriert, werden weiter gelesen und mit der bisherigen Meldung („… wird in dieser Version noch nicht
-/// unterstützt“) abgelehnt. Mit dem Bau der KI-Optionen (M4-C01) zeigt der eingeschaltete Schalter sie wieder.
-pub fn command_for(_preview: os_ai::PreviewSwitch) -> clap::Command {
+/// Die Befehlsbeschreibung für die Gesamthilfe. Ist der Schalter „KI“ aus, sind die KI-Optionen (Überschrift „KI“,
+/// AI-022/AI-023) ausgeblendet (05 UI-004); sie bleiben registriert und werden mit einem Hinweis auf den Schalter abgelehnt.
+pub fn command_for(preview: os_ai::PreviewSwitch) -> clap::Command {
     let cmd = Cli::command();
+    if preview.is_on() {
+        return cmd;
+    }
     let ai: Vec<String> = cmd
         .get_arguments()
         .filter(|a| a.get_help_heading() == Some(AI_HELP_HEADING))
@@ -449,33 +465,43 @@ pub fn long_option_names() -> Vec<String> {
 }
 
 impl RunArgs {
-    /// Die noch nicht unterstützten Optionen, die der Aufruf enthält (Namen mit `--`).
-    pub fn unsupported(&self) -> Vec<&'static str> {
-        let checks: [(bool, &'static str); 14] = [
+    /// Die KI-Optionen eines Laufs, die der Aufruf enthält (Namen mit `--`, ohne `--export-query`).
+    pub fn ai_options(&self) -> Vec<&'static str> {
+        present([
             (self.use_ai, "--use-ai"),
             (self.use_embeddings, "--use-embeddings"),
             (self.ai_tasks.is_some(), "--ai-tasks"),
             (self.ai_questions.is_some(), "--ai-questions"),
             (self.ai_consent, "--ai-consent"),
             (self.ai_sample.is_some(), "--ai-sample"),
+            (self.ai_sample_seed.is_some(), "--ai-sample-seed"),
+            (self.ai_sample_by_segment, "--ai-sample-by-segment"),
             (self.api_budget.is_some(), "--api-budget"),
             (self.ai_budget.is_some(), "--ai-budget"),
-            (self.export_query.is_some(), "--export-query"),
             (self.ai_batch.is_some(), "--ai-batch"),
             (self.ai_reuse_cache.is_some(), "--ai-reuse-cache"),
+        ])
+    }
+
+    /// Die noch nicht unterstützten Optionen, die der Aufruf enthält (Namen mit `--`).
+    pub fn unsupported(&self) -> Vec<&'static str> {
+        present([
             (self.crawl_google_sheet.is_some(), "--crawl-google-sheet"),
             (self.email_on_complete.is_some(), "--email-on-complete"),
             (
                 self.export_custom_summary.is_some(),
                 "--export-custom-summary",
             ),
-        ];
-        checks
-            .into_iter()
-            .filter(|(present, _)| *present)
-            .map(|(_, name)| name)
-            .collect()
+        ])
     }
+}
+
+fn present<const N: usize>(checks: [(bool, &'static str); N]) -> Vec<&'static str> {
+    checks
+        .into_iter()
+        .filter(|(present, _)| *present)
+        .map(|(_, name)| name)
+        .collect()
 }
 
 /// Windows-Fallstrick: `--output-folder "C:\out\"` – der Backslash vor dem schließenden Anführungszeichen
@@ -643,11 +669,10 @@ mod preview_tests {
 
     // spec: AI-022
     // spec: UI-004 [M4]
-    // 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: mit Schalter erscheinen die Optionen unter „KI“): Die Gesamthilfe
-    // nennt in 1.1 keine KI-Option und keine Überschrift „KI“ – in beiden Schalterstellungen; registriert und lesbar
-    // bleiben sie (AI-022), und die Hilfe enthält keine interne Kennung.
+    // Seit 1.2 (08 AI-022, Nachtrag 02.12.2026) zeigt der eingeschaltete Schalter die KI-Optionen; ausgeschaltet bleiben sie
+    // verborgen, aber registriert (vorher, K4-106: in beiden Stellungen verborgen).
     #[test]
-    fn ai_options_are_hidden_in_the_help_in_both_switch_positions() {
+    fn ai_options_follow_the_switch_in_the_help() {
         let ai = [
             "--use-ai",
             "--use-embeddings",
@@ -655,6 +680,8 @@ mod preview_tests {
             "--ai-questions",
             "--ai-consent",
             "--ai-sample",
+            "--ai-sample-seed",
+            "--ai-sample-by-segment",
             "--api-budget",
             "--ai-budget",
             "--export-query",
@@ -664,15 +691,12 @@ mod preview_tests {
         for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
             let help = command_for(preview).render_long_help().to_string();
             for flag in ai {
-                assert!(!help.contains(flag), "{flag} sichtbar:\n{help}");
+                assert_eq!(help.contains(flag), preview.is_on(), "{flag}:\n{help}");
                 assert!(long_option_names().contains(&flag.to_string()), "{flag}");
             }
-            assert!(!help.contains("KI:"), "{help}");
+            assert_eq!(help.contains("KI:"), preview.is_on(), "{help}");
             assert!(!help.contains("STUB"), "{help}");
             assert!(help.contains("--crawl"));
         }
     }
 }
-
-#[path = "ai.rs"]
-pub mod ai;

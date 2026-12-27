@@ -229,6 +229,9 @@ pub struct Output {
     /// Nach dem Abschluss an evnxt senden (CLOUD-015); fehlt = nicht senden.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evnxt: Option<EvnxtSend>,
+    /// KI-Aufgaben nach dem Crawl (AI-022); fehlt = keine zusätzlichen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<super::ai::AiRun>,
 }
 
 /// „An die Cloud senden“ einer Aufgabe (CLOUD-015). Der Schlüssel steht nie hier.
