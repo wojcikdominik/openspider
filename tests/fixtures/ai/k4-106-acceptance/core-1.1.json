@@ -30,7 +30,7 @@
     { "task": "suggest-h1", "offered": true },
     { "task": "suggest-alt", "offered": true },
     { "task": "redirect-confirm", "offered": false },
-    { "task": "link-anchor", "offered": false },
+    { "task": "link-anchor", "offered": true },
     { "task": "ask-sql", "offered": false },
     { "task": "audit-summary", "offered": false },
     { "task": "llms-summary", "offered": false },
