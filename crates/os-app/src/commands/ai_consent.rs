@@ -80,6 +80,24 @@ pub fn register_window_flow_source(app: &App, source: WindowFlowSource) {
         .push(source);
 }
 
+/// Fensterquelle fertiger Zeilen: für Läufe, deren Empfänger nicht aus der Modellwahl der Aufgabe folgt. Darf die Crawl-Datei
+/// lesen; läuft in `spawn_blocking`.
+pub type WindowRecipientSource =
+    Arc<dyn Fn(&App, &crate::WindowId) -> Vec<TaskDataFlow> + Send + Sync>;
+
+/// Angemeldete Quellen fertiger Zeilen dieser App.
+#[derive(Default)]
+pub struct WindowRecipientSources(Mutex<Vec<WindowRecipientSource>>);
+
+/// Meldet eine Quelle fertiger Zeilen an (Redirect-Mapping).
+pub fn register_window_recipient_source(app: &App, source: WindowRecipientSource) {
+    app.ext::<WindowRecipientSources>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .push(source);
+}
+
 /// Modell einer Aufgabe für die Übersicht: das, über das sie jetzt liefe, sonst der erste Kandidat (gewählt bzw.
 /// Standard); `None` ohne Kandidaten.
 pub fn flow_model(
@@ -383,6 +401,23 @@ async fn window_flows(
     }
     // Eigene Prompts nennen ihr Modell selbst und haben keine Modellwahl je Aufgabe.
     flows.extend(super::ai_prompts::flows(&config, &settings));
+    let recipients: Vec<WindowRecipientSource> = app
+        .ext::<WindowRecipientSources>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let (app2, window) = (app.clone(), flow_ctx.window.clone());
+    let rows = tokio::task::spawn_blocking(move || {
+        let rows = recipients.iter().flat_map(|s| s(&app2, &window));
+        rows.collect::<Vec<_>>()
+    });
+    for flow in rows
+        .await
+        .map_err(|e| internal("ai.consent", e.to_string()))?
+    {
+        add_flow(&mut flows, flow);
+    }
     Ok((config, flows))
 }
 

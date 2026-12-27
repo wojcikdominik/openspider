@@ -190,8 +190,7 @@ async fn requested_decisions_run_after_the_crawl_and_are_never_paid_twice() {
         .stderr
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|l| l.get("cost_usd").is_some())
-        .next_back()
+        .rfind(|l| l.get("cost_usd").is_some())
         .unwrap_or_else(|| panic!("keine Kosten: {all}"));
     assert!(last["cost_usd"].is_number(), "{last}");
     assert_eq!(last["budget_usd"], json!(1.0));

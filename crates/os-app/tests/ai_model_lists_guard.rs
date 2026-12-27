@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 const SENDS_NOTHING: &[(&str, &str)] = &[
     // Nur, ob die Datei passende Seitenvektoren hat.
     ("ai_links.rs", "links_list"),
-    // Rechnet nur mit einer schon geladenen Liste.
-    ("ai_suggest.rs", "known_plans"),
     // Der Baustein selbst.
     ("ai_models.rs", "estimate_env"),
 ];

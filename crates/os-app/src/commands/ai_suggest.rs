@@ -513,9 +513,20 @@ pub fn catalog_plan(element: Element, cfg: &CrawlConfig) -> Option<(TaskPlan, Ra
 /// Modell, Preis (`None` = unbekannt) und Schema-Zuschlag einer Aufgabe im Voranschlag.
 type ElementPlan = (TaskPlan, Option<Rates>, u64);
 
-/// Zuordnungen, die über OpenRouter laufen: Dessen Preise kennt nur die geladene Modellliste, nicht der Katalog (AI-005).
-/// Leer, solange keine geladen ist.
-fn openrouter_plans(env: &os_ai::run::RunEnv) -> BTreeMap<Element, ElementPlan> {
+const OLLAMA: &str = os_ai::adapters::ollama::PROVIDER_ID;
+
+/// Ist ein Ollama-Server eingerichtet? Einen Schlüssel braucht er nicht (AI-006).
+fn has_local_server(app: &App) -> bool {
+    let settings = app.settings_snapshot().ai_app;
+    let endpoint = settings.provider_endpoints.get(OLLAMA);
+    endpoint
+        .and_then(|e| e.base_url.as_deref())
+        .is_some_and(|url| !url.trim().is_empty())
+}
+
+/// Zuordnungen, die über OpenRouter oder Ollama laufen: Deren Modelle stehen nicht im Katalog. Preise von OpenRouter kennt
+/// nur die geladene Modellliste (AI-005), Ollama kostet nichts (AI-006).
+fn uncatalogued_plans(env: &os_ai::run::RunEnv) -> BTreeMap<Element, ElementPlan> {
     let limits = ProviderLimitsFile::bundled().ok();
     let plan_of = |element: Element| {
         let task = element.task();
@@ -528,29 +539,36 @@ fn openrouter_plans(env: &os_ai::run::RunEnv) -> BTreeMap<Element, ElementPlan> 
             env.policy,
         )
         .ok()
-        .filter(|p| p.model.provider == "openrouter")?;
+        .filter(|p| matches!(p.model.provider.as_str(), "openrouter" | OLLAMA))?;
+        let provider = plan.model.provider.as_str();
         let (id, endpoint) = (&plan.model_ref.model, plan.model_ref.endpoint);
-        let rates = env.prices.rates("openrouter", id, endpoint.as_str())?;
+        let rates = env.prices.rates(provider, id, endpoint.as_str())?;
         let overhead = limits
             .as_ref()
-            .map_or(0, |l| l.schema_overhead("openrouter", endpoint, id));
+            .map_or(0, |l| l.schema_overhead(provider, endpoint, id));
         Some((element, (plan, Some(rates), overhead)))
     };
     Element::EVERY.into_iter().filter_map(plan_of).collect()
 }
 
-/// [`openrouter_plans`] für den Voranschlag eines Fensters; sendet nichts.
+/// [`uncatalogued_plans`] für den Voranschlag eines Fensters; sendet nichts.
 fn known_plans(app: &App, cfg: &CrawlConfig) -> BTreeMap<Element, ElementPlan> {
     let live = super::ai_settings::live_models(app);
-    if !live.all().contains_key("openrouter") {
+    if !live.all().contains_key("openrouter") && !has_local_server(app) {
         return BTreeMap::new();
     }
-    super::ai_run::run_env(app, cfg)
-        .map(|env| openrouter_plans(&env))
+    let needs = |env: &os_ai::run::RunEnv| {
+        let tasks = Element::EVERY.into_iter().map(Element::task);
+        tasks
+            .map(|t| os_ai::run::lists::task_need(env, t))
+            .collect()
+    };
+    super::ai_models::estimate_env(app, cfg, needs)
+        .map(|env| uncatalogued_plans(&env))
         .unwrap_or_default()
 }
 
-/// Wie [`catalog_plan`], dazu Modelle eigener Endpunkte (INTEG-161) mit ihrer Preiswahl und `known` ([`openrouter_plans`]).
+/// Wie [`catalog_plan`], dazu Modelle eigener Endpunkte (INTEG-161) mit ihrer Preiswahl und `known` ([`uncatalogued_plans`]).
 fn element_plan(
     element: Element,
     cfg: &CrawlConfig,
@@ -589,6 +607,9 @@ fn element_plan(
 }
 
 fn has_key(app: &App, provider: &str) -> bool {
+    if provider == OLLAMA {
+        return has_local_server(app);
+    }
     if let Some(e) = os_ai::custom::find(&app.settings_snapshot().ai_app, provider) {
         return super::ai_accounts::key_store(app)
             .resolve_custom(e)
