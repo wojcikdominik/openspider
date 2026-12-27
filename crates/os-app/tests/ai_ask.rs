@@ -212,6 +212,7 @@ async fn the_address_rule_is_a_valid_segment() {
     let b = Bench::new().await;
     let sql = "SELECT address FROM q_urls WHERE address LIKE '%/blog/%'";
     let run = b.call("ai.askExecute", json!({ "sql": sql })).await;
+    assert_eq!(run["error"], Value::Null);
     let id = &run["result"]["resultId"];
     let filter = b.call("ai.askFilter", json!({ "resultId": id })).await;
     let segment = json!({"id": "s1", "name": "Blog", "color": "#1E88E5", "order": 0,
