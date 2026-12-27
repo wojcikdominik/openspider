@@ -237,6 +237,9 @@ pub fn review(input: &AuditInput, chunk: &[AuditIssue], answer: &Value) -> Revie
             ai: true,
         });
     }
+    // Die Reihenfolge der Antwort zählt nicht (AI-106).
+    out.actions
+        .sort_by_key(|a| input.issues.iter().position(|i| i.id == a.main_issue()));
     out
 }
 
