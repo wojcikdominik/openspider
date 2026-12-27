@@ -100,8 +100,8 @@ async fn order_ids_and_numbers_come_from_the_crawl_not_from_the_model() {
     assert_eq!((estimate.requests, b.sent()), (1, 0));
     let outcome = b.run(&env, input()).await;
     assert_eq!(
-        (outcome.end, outcome.requests),
-        (RunEnd::Completed, 1),
+        (&outcome.end, outcome.requests),
+        (&RunEnd::Completed, 1),
         "{outcome:?}"
     );
     assert_eq!(outcome.removed_numbers, 2);
