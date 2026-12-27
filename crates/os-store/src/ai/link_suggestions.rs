@@ -3,6 +3,7 @@
 //! Die Tabelle hat keine Spalten für Passung, Rang und Review. Diese Angaben stehen mit dem Satz als JSON-Objekt in
 //! `context` ([`Details`]); `anchor` und `similarity` haben eigene Spalten. `status` ist [`STATUS_VALID`],
 //! [`STATUS_NO_VALID`], [`STATUS_NONE`] oder ein Status aus AI-020.
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::params;
@@ -506,16 +507,20 @@ pub struct ViewRow {
 }
 
 /// Verteilt die Plätze je Ziel und je Quelle (AI-093): zuerst die übernommenen Vorschläge, dann die offenen nach `Fit × Rang`.
-/// Offene Vorschläge ohne Platz entfallen; abgelehnte und solche unter der Mindestpassung belegen keinen.
-pub fn select(rows: Vec<Suggestion>, limits: Limits) -> Vec<(Suggestion, bool)> {
+/// Offene Vorschläge ohne Platz entfallen; abgelehnte und solche unter der Mindestpassung belegen keinen. Bei Gleichstand
+/// entscheidet die Adresse der Quelle, dann die des Ziels (AI-092, Klarstellung 27.12.2026).
+pub fn select(
+    rows: Vec<Suggestion>,
+    limits: Limits,
+    address: &dyn Fn(i64) -> String,
+) -> Vec<(Suggestion, bool)> {
     let score = |s: &Suggestion| s.details.fit.unwrap_or_default() * s.details.rank;
     let mut rows: Vec<Suggestion> = rows.into_iter().filter(Suggestion::is_valid).collect();
+    rows.sort_by_cached_key(|s| (address(s.source), address(s.target)));
+    // Ab hier nur stabile Sortierungen: Gleichstände behalten die Reihenfolge nach Adressen.
     rows.sort_by(|a, b| {
         let first = |s: &Suggestion| s.details.review != ReviewStatus::Accepted;
-        first(a)
-            .cmp(&first(b))
-            .then(score(b).total_cmp(&score(a)))
-            .then((a.target, a.source).cmp(&(b.target, b.source)))
+        first(a).cmp(&first(b)).then(score(b).total_cmp(&score(a)))
     });
     let (mut by_target, mut by_source) = (HashMap::new(), HashMap::new());
     let mut out = Vec::new();
@@ -534,7 +539,7 @@ pub fn select(rows: Vec<Suggestion>, limits: Limits) -> Vec<(Suggestion, bool)> 
         }
         out.push((s, low));
     }
-    out.sort_by(|(a, _), (b, _)| score(b).total_cmp(&score(a)).then(a.id.cmp(&b.id)));
+    out.sort_by(|(a, _), (b, _)| score(b).total_cmp(&score(a)));
     out
 }
 
@@ -545,19 +550,17 @@ pub fn view(conn: &Connection) -> Result<Vec<ViewRow>, StoreError> {
         "SELECT u.address, {LINK_SCORE}, COALESCE((SELECT c.unique_inlinks FROM url_counters c WHERE c.url_id = u.id), 0) \
          FROM urls u WHERE u.id = ?1"
     ))?;
-    let mut page = |id: i64| {
-        page.query_row([id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Option<i64>>(1)?,
-                r.get::<_, i64>(2)?,
-            ))
-        })
-    };
+    let rows = all(conn)?;
+    let mut pages: HashMap<i64, (String, Option<i64>, i64)> = HashMap::new();
+    for id in rows.iter().flat_map(|s| [s.source, s.target]) {
+        if let Entry::Vacant(free) = pages.entry(id) {
+            free.insert(page.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?);
+        }
+    }
     let mut out = Vec::new();
-    for (s, low_fit) in select(all(conn)?, limits) {
-        let (source_address, source_link_score, _) = page(s.source)?;
-        let (target_address, target_link_score, target_unique_inlinks) = page(s.target)?;
+    for (s, low_fit) in select(rows, limits, &|id| pages[&id].0.clone()) {
+        let (source_address, source_link_score, _) = pages[&s.source].clone();
+        let (target_address, target_link_score, target_unique_inlinks) = pages[&s.target].clone();
         out.push(ViewRow {
             id: s.id,
             source_address,
@@ -698,6 +701,37 @@ mod tests {
     }
 
     // spec: AI-092
+    // Gleichstand: Adresse der Quelle, dann des Ziels, gleich in welcher Reihenfolge die Seiten in der Datei stehen; auch die
+    // Plätze gehen in dieser Reihenfolge weg.
+    #[test]
+    fn a_tie_is_ordered_by_source_then_target_address() {
+        let conn = db();
+        for (id, name) in [(1, "z"), (2, "a"), (8, "y"), (9, "b")] {
+            conn.execute(
+                "UPDATE urls SET address = 'https://example.com/' || ?2 WHERE id = ?1",
+                params![id, name],
+            )
+            .unwrap();
+        }
+        let pairs = [
+            pair(1, 8, 0.9),
+            pair(1, 9, 0.9),
+            pair(2, 8, 0.9),
+            pair(2, 9, 0.9),
+        ];
+        let shown = |settings: &str| -> Vec<String> {
+            fill(&conn, begin(&conn, &pairs, settings).unwrap(), 0.9);
+            view(&conn)
+                .unwrap()
+                .iter()
+                .map(|r| format!("{}{}", &r.source_address[20..], &r.target_address[20..]))
+                .collect()
+        };
+        assert_eq!(shown("{}"), ["ab", "ay", "zb", "zy"]);
+        assert_eq!(shown(r#"{"maxPerTarget":1}"#), ["ab", "ay"]);
+    }
+
+    // spec: AI-092
     #[test]
     fn a_new_run_keeps_decisions_and_drops_open_pairs_that_are_gone() {
         let conn = db();
@@ -741,7 +775,40 @@ mod tests {
         assert_eq!((done.changed, done.over_limit), (1, 1));
     }
 
+    // spec: AI-090, AI-093
+    // Abgelehnte Vorschläge zählen nicht auf die Höchstzahlen und kommen in einem neuen Lauf nicht wieder.
+    #[test]
+    fn rejected_pairs_free_their_place_and_are_not_asked_again() {
+        let conn = db();
+        let pairs = [pair(1, 8, 0.9), pair(1, 9, 0.8)];
+        let settings = r#"{"maxPerSource":1}"#;
+        fill(&conn, begin(&conn, &pairs, settings).unwrap(), 0.9);
+        let ids: Vec<i64> = all(&conn).unwrap().iter().map(|s| s.id).collect();
+        review(&conn, &ids[..1], ReviewStatus::Rejected).unwrap();
+        let done = review(&conn, &ids[1..], ReviewStatus::Accepted).unwrap();
+        assert_eq!((done.changed, done.over_limit), (1, 0));
+        assert!(begin(&conn, &pairs, settings).unwrap().is_empty());
+        assert_eq!(all(&conn).unwrap().len(), 2);
+    }
+
     // spec: AI-090
+    #[test]
+    fn only_reachable_indexable_pages_can_be_sources_or_targets() {
+        let conn = db();
+        conn.execute_batch(
+            "UPDATE urls SET in_tables = 1;
+             UPDATE urls SET status_code = 404, indexability = 'Non-Indexable' WHERE id = 1;
+             UPDATE urls SET indexability = 'Non-Indexable', indexability_status = 'Canonicalised' WHERE id = 2;
+             UPDATE urls SET indexability = 'Non-Indexable', indexability_status = 'noindex' WHERE id = 3;
+             UPDATE urls SET is_internal = 0 WHERE id = 4;",
+        )
+        .unwrap();
+        let ids: Vec<i64> = pages(&conn).unwrap().iter().map(|p| p.url_id).collect();
+        assert_eq!(ids, [5, 6, 7, 8, 9]);
+    }
+
+    // spec: AI-090
+    // Der Link von Seite 2 ist nofollow und zählt trotzdem.
     #[test]
     fn a_link_over_redirect_and_canonical_counts_for_the_target() {
         let conn = db();
@@ -750,7 +817,7 @@ mod tests {
              UPDATE urls SET canonical_target_id = 7 WHERE id = 6;
              UPDATE urls SET canonical_target_id = 7 WHERE id = 7;
              INSERT INTO links(source_id,target_id,target_raw,link_type,position,follow,crawlable) VALUES
-               (1,5,'/5','Hyperlink',1,1,1),(2,6,'/6','Hyperlink',1,1,1),(3,8,'/8','Hyperlink',1,1,1);",
+               (1,5,'/5','Hyperlink',1,1,1),(2,6,'/6','Hyperlink',1,0,1),(3,8,'/8','Hyperlink',1,1,1);",
         )
         .unwrap();
         let routes = Routes::load(&conn).unwrap();

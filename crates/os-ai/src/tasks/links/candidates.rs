@@ -183,7 +183,8 @@ impl Graph {
         }
     }
 
-    /// Die `candidates` ähnlichsten Quellen eines Ziels; bei gleicher Ähnlichkeit die mit höherem Link Score zuerst.
+    /// Die `candidates` ähnlichsten Quellen eines Ziels; bei gleicher Ähnlichkeit die mit höherem Link Score zuerst, danach nach
+    /// Adresse.
     fn sources_of(&self, target: &LinkPage, settings: &LinkSettings) -> Vec<Pair> {
         let Some(wanted) = self.vectors.get(target.url_id) else {
             return Vec::new();
@@ -204,7 +205,7 @@ impl Graph {
         hits.sort_by(|(a, x), (b, y)| {
             b.total_cmp(a)
                 .then(y.link_score.cmp(&x.link_score))
-                .then(x.url_id.cmp(&y.url_id))
+                .then_with(|| x.address.cmp(&y.address))
         });
         hits.truncate(settings.candidates);
         hits.into_iter()
@@ -217,7 +218,7 @@ impl Graph {
             .collect()
     }
 
-    /// Alle Kandidatenpaare, absteigend nach Rang. `None`, wenn `stopped` die Rechnung beendet hat.
+    /// Alle Kandidatenpaare, absteigend nach Rang, bei Gleichstand nach Adresse von Quelle und Ziel. `None`, wenn `stopped` die Rechnung beendet hat.
     pub fn pairs(
         &self,
         settings: &LinkSettings,
@@ -246,10 +247,14 @@ impl Graph {
         if stopped() {
             return None;
         }
+        let address: HashMap<i64, &str> = self
+            .pages
+            .iter()
+            .map(|p| (p.url_id, p.address.as_str()))
+            .collect();
         out.sort_by(|a, b| {
-            b.rank
-                .total_cmp(&a.rank)
-                .then((a.target, a.source).cmp(&(b.target, b.source)))
+            let key = |p: &Pair| (address[&p.source], address[&p.target]);
+            b.rank.total_cmp(&a.rank).then_with(|| key(a).cmp(&key(b)))
         });
         Some(out)
     }
