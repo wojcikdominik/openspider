@@ -168,7 +168,7 @@ struct Sent<'a> {
 
 struct Failure<'a> {
     status: AiStatus,
-    sent: Option<Sent<'a>>,
+    sent: Option<Box<Sent<'a>>>,
     /// Pause oder Stopp: kein Ergebnis.
     open: bool,
 }
@@ -427,7 +427,7 @@ impl<'a> Session<'a> {
         if let Some(e) = captured.final_error.as_ref().filter(|e| e.is_interrupted()) {
             return Err(Failure {
                 status: e.log_status(),
-                sent,
+                sent: sent.map(Box::new),
                 open: true,
             });
         }
@@ -452,7 +452,7 @@ impl<'a> Session<'a> {
         };
         Err(Failure {
             status: captured.final_error.map_or(status, |e| e.status),
-            sent,
+            sent: sent.map(Box::new),
             open: false,
         })
     }
@@ -561,7 +561,7 @@ impl<'a> Session<'a> {
             StructuredOutcome::InvalidOutput { .. } => Some((AiStatus::InvalidOutput, None)),
             StructuredOutcome::Failed(failure) => {
                 if let Some(s) = failure.sent {
-                    sent.push((s, failure.status.clone(), None));
+                    sent.push((*s, failure.status.clone(), None));
                 }
                 (!failure.open).then_some((failure.status, None))
             }
