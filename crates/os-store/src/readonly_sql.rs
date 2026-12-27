@@ -438,6 +438,9 @@ pub fn query_isolated(
     }
 }
 
+/// How long the start of the worker process may take.
+const START_LIMIT: Duration = Duration::from_secs(60);
+
 enum WorkerFailure {
     Timeout,
     Crashed,
@@ -445,7 +448,9 @@ enum WorkerFailure {
 }
 
 /// Starts the worker, hands over `request` and reads at most `max_bytes` of answer. The worker stops itself at its time
-/// limit; `kill_after` its start it is killed.
+/// limit; `kill_after` it is killed, counted from the moment it reports that it runs: The first start of a program can take
+/// seconds (virus scan, signature check) and is not time of the query. A worker that does not start within
+/// [`START_LIMIT`] is given up.
 fn run_worker(
     command: &mut Command,
     request: &Value,
@@ -453,7 +458,6 @@ fn run_worker(
     max_bytes: u64,
 ) -> Result<Value, WorkerFailure> {
     let io = |e: std::io::Error| WorkerFailure::Io(e.to_string());
-    let deadline = Instant::now() + kill_after;
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -472,10 +476,21 @@ fn run_worker(
         return Err(io(e));
     }
     drop(stdin);
+    let (ready, started) = std::sync::mpsc::channel();
     let reader = std::thread::spawn(move || {
-        let mut body = Vec::new();
-        stdout.take(max_bytes).read_to_end(&mut body).map(|_| body)
+        let mut stdout = stdout.take(max_bytes);
+        let mut body = vec![0];
+        // The blank that `worker_main` writes first; JSON ignores it.
+        let first = stdout.read_exact(&mut body);
+        let _ = ready.send(());
+        match first {
+            Ok(()) => stdout.read_to_end(&mut body).map(|_| body),
+            // Ended without a word: the exit status tells.
+            Err(_) => Ok(Vec::new()),
+        }
     });
+    let runs = started.recv_timeout(START_LIMIT).is_ok();
+    let deadline = Instant::now() + if runs { kill_after } else { Duration::ZERO };
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
@@ -485,6 +500,7 @@ fn run_worker(
                 let _ = child.wait();
                 break Err(match other {
                     Err(e) => io(e),
+                    Ok(_) if !runs => WorkerFailure::Io("the worker did not start".into()),
                     Ok(_) => WorkerFailure::Timeout,
                 });
             }
@@ -502,6 +518,12 @@ fn run_worker(
 
 /// Entry point for the disposable SQL worker; never call this in the application/server process.
 pub fn worker_main() -> Result<(), String> {
+    // Tells the caller that the process runs; its time limit starts now.
+    let mut stdout = std::io::stdout();
+    stdout
+        .write_all(b" ")
+        .and_then(|()| stdout.flush())
+        .map_err(err)?;
     let mut body = Vec::new();
     std::io::stdin()
         .take(2_000_000)
@@ -530,7 +552,7 @@ pub fn worker_main() -> Result<(), String> {
         Ok(response) => response,
         Err(error) => json!({"error":error}),
     };
-    std::io::stdout()
+    stdout
         .write_all(response.to_string().as_bytes())
         .map_err(err)
 }

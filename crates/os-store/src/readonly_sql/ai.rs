@@ -17,7 +17,7 @@ pub const AI_ROW_LIMIT: (u32, std::ops::RangeInclusive<u32>) = (10_000, 100..=1_
 const MAX_RESULT_BYTES: usize = 32 * 1024 * 1024;
 
 /// A single long function call does not reach the progress handler. The worker is killed this long after the time limit,
-/// start of the process included, which keeps the tolerance of AI-102 (1 s) on slow machines, too.
+/// counted from the start of its work, which keeps the tolerance of AI-102 (1 s) on slow machines, too.
 const KILL_AFTER: Duration = Duration::from_millis(500);
 
 /// Functions a query may call. Anything else SQLite has built in (file, page, debug and extension functions) is

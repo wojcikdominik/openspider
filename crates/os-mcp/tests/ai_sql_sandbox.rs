@@ -103,6 +103,8 @@ fn a_query_during_a_running_crawl_sees_one_snapshot() {
                     )
                     .unwrap();
                 id += 1;
+                // Sonst wächst die Datei ungebremst, solange der Hilfsprozess startet.
+                std::thread::sleep(std::time::Duration::from_millis(1));
             }
             id - 10_000
         }
@@ -145,7 +147,7 @@ mod zeitbudget {
     fn a_single_long_function_call_is_stopped_at_the_time_limit() {
         let dir = tempfile::tempdir().unwrap();
         let path = crawl(dir.path());
-        let sql = "SELECT printf('%.400000c', 'a') LIKE '%a%a%a%a%b'";
+        let sql = "SELECT printf('%.900000c', 'a') LIKE '%' || printf('%.40000c', 'a') || 'b'";
         for timeout_secs in [1, 2] {
             let limits = AiQueryLimits {
                 timeout_secs,
