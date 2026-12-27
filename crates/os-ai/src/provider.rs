@@ -230,6 +230,8 @@ pub enum ProviderError {
     MissingAnswer,
     BatchExpired,
     QuotaExceeded,
+    /// Das Budget reicht für diesen Request nicht; er ging nicht hinaus (AI-013).
+    BudgetExceeded,
     RateLimited {
         retry_after_seconds: Option<u64>,
     },
@@ -273,6 +275,7 @@ impl ProviderError {
             Self::MissingAnswer => AiStatus::MissingAnswer,
             Self::BatchExpired => AiStatus::BatchExpired,
             Self::QuotaExceeded => AiStatus::QuotaExceeded,
+            Self::BudgetExceeded => AiStatus::BudgetExceeded,
             Self::Refusal => AiStatus::Refusal,
             Self::Policy => AiStatus::SkippedPolicy,
             Self::Http { status, message } => AiStatus::HttpError {

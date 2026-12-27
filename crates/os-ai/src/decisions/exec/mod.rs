@@ -69,7 +69,9 @@ use crate::provider::{
     AiProvider, Capabilities, Input, Model, Outcome, ProviderError, ProviderFuture, Request,
     Response,
 };
-use crate::schema::{run_with_repair, RepairAttempts, ResponseSchema, StructuredOutcome};
+use crate::schema::{
+    run_with_repair, RepairAttempts, RepairRequest, ResponseSchema, StructuredOutcome,
+};
 
 /// Höchstzahl Fragen je gebündeltem Request im Ersatzweg (wie die Decisions API bis zur GA; Auslegung, Bericht d01).
 pub const MAX_FALLBACK_BUNDLE: usize = 10;
@@ -442,8 +444,58 @@ struct Done {
     reservation: Option<(ReservationId, MicroUsd)>,
     guarded: policy::GuardedOutcome,
     wire: Option<Wire>,
+    /// Reservierungen der Reparaturversuche in der Reihenfolge der Requests (ohne den ersten).
+    repairs: Vec<(ReservationId, MicroUsd)>,
     estimated_input_tokens: u64,
     estimated_output_tokens: Option<u64>,
+}
+
+/// Reserviert jeden Reparaturversuch einzeln, bevor er hinausgeht (AI-013: ein Höchstbetrag je Request, AI-021). Verfällt
+/// der Request (Abbruch), gibt `Drop` die Beträge frei.
+struct RepairBudget<'a> {
+    ledger: &'a dyn BudgetLedger,
+    task: String,
+    basis: Basis,
+    estimated_input_tokens: u64,
+    max_tokens: u64,
+    images: u64,
+    held: Mutex<Vec<(ReservationId, MicroUsd)>>,
+}
+
+impl RepairBudget<'_> {
+    fn reserve(&self, repair: &RepairRequest) -> Result<(), AiStatus> {
+        let added = cost::tokens::text_tokens(cost::tokens::char_count(&repair.instruction()));
+        let amount = cost::reservation_for(
+            self.basis.as_basis(),
+            self.estimated_input_tokens.saturating_add(added),
+            self.max_tokens,
+            self.images,
+            false,
+        )
+        .ok_or(AiStatus::SkippedPriceUnknown)?;
+        let reservation = self
+            .ledger
+            .reserve(BudgetScope::task(AREA_AI, &self.task), amount)
+            .map_err(|e| cost::reserve::status_for(&e).unwrap_or(AiStatus::BudgetExceeded))?;
+        self.held().push((reservation.id, amount));
+        Ok(())
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, Vec<(ReservationId, MicroUsd)>> {
+        self.held.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn take(&self) -> Vec<(ReservationId, MicroUsd)> {
+        std::mem::take(&mut *self.held())
+    }
+}
+
+impl Drop for RepairBudget<'_> {
+    fn drop(&mut self) {
+        for (id, _) in self.take() {
+            let _ = self.ledger.release(id);
+        }
+    }
 }
 
 type InFlight<'f> = Pin<Box<dyn Future<Output = Done> + 'f>>;
@@ -1482,6 +1534,15 @@ impl<'a> DecisionRun<'a> {
         let ctx = self.send_ctx();
         let task = route.task.as_str().to_string();
         let schema = request.response_schema.clone();
+        let repair_budget = RepairBudget {
+            ledger: self.ledger,
+            task: task.clone(),
+            basis,
+            estimated_input_tokens,
+            max_tokens: request.max_tokens.unwrap_or(0),
+            images,
+            held: Mutex::default(),
+        };
         let future: InFlight<'a> = Box::pin(async move {
             let wire = WireProvider {
                 ctx,
@@ -1493,6 +1554,7 @@ impl<'a> DecisionRun<'a> {
                     .collect(),
                 estimated_input_tokens,
                 schema,
+                repair_budget,
                 slot: Mutex::new(None),
             };
             let guarded = policy::guard::execute(
@@ -1504,8 +1566,10 @@ impl<'a> DecisionRun<'a> {
                 request,
             )
             .await;
+            let repairs = wire.repair_budget.take();
             let wire = wire.slot.into_inner().unwrap_or_else(|p| p.into_inner());
             Done {
+                repairs,
                 bundle,
                 reservation: Some(reservation),
                 guarded,
@@ -1532,6 +1596,7 @@ impl<'a> DecisionRun<'a> {
             (Outcome::Completed(_), Some(wire)) => wire,
             (outcome, _) => {
                 release(done.reservation);
+                done.repairs.iter().for_each(|r| release(Some(*r)));
                 let status = match outcome {
                     Outcome::Disabled => AiStatus::Pending,
                     Outcome::Status(s) => s.clone(),
@@ -1544,7 +1609,10 @@ impl<'a> DecisionRun<'a> {
         let basis = self.basis(&route);
         let ctx = self.log_context(&done.bundle, &route, done.guarded.redactions);
         let images = u32::try_from(done.bundle.prepared.values.images().len()).unwrap_or(u32::MAX);
-        let reservation = done.reservation.map_or(MicroUsd(0), |r| r.1);
+        // Je gesendetem Request eine Reservierung: der erste, dann die Reparaturversuche.
+        let holds: Vec<_> = done.reservation.into_iter().chain(done.repairs).collect();
+        let reserved = |i: usize| holds.get(i).map_or(MicroUsd(0), |r| r.1);
+        let mut costs: Vec<Option<MicroUsd>> = vec![None; holds.len()];
         let mut rows: Vec<(RequestRecord, RequestDetails)> = Vec::new();
         // AI-033: eine Antwort des Decisions-Wegs wurde normiert → Spalte `normalized` der Protokollzeile.
         let mut any_normalized = false;
@@ -1656,10 +1724,13 @@ impl<'a> DecisionRun<'a> {
                     let row = detailed_request_record(
                         &ctx,
                         &rates,
-                        reservation,
+                        reserved(0),
                         &outcome,
                         &OutcomeDetails::default(),
                     );
+                    if let Some(cost) = costs.first_mut() {
+                        *cost = Some(row.record.cost);
+                    }
                     rows.push((row.record, row.details));
                 }
             }
@@ -1776,7 +1847,7 @@ impl<'a> DecisionRun<'a> {
                     let row = detailed_request_record(
                         &ctx,
                         &rates,
-                        reservation,
+                        reserved(i),
                         &outcome,
                         &OutcomeDetails {
                             reasoning: Some(route.plan.reasoning.effective),
@@ -1784,28 +1855,29 @@ impl<'a> DecisionRun<'a> {
                             estimated_output_tokens: done.estimated_output_tokens,
                         },
                     );
+                    if let Some(cost) = costs.get_mut(i) {
+                        *cost = Some(row.record.cost);
+                    }
                     rows.push((row.record, row.details));
                 }
             }
         }
-        let total = rows.iter().fold(MicroUsd(0), |acc, (r, _)| {
-            acc.checked_add(r.cost).unwrap_or(acc)
-        });
         let logged = rows.len() as u64;
         match self.commit_marked(&rows, &answer_rows, &cache_rows, any_normalized) {
             Ok(_) => {
                 report.requests_logged += logged;
-                if let Some((id, _)) = done.reservation {
-                    if logged == 0 {
-                        let _ = self.ledger.release(id);
-                    } else {
-                        let _ = self.ledger.settle(id, total);
+                for (hold, cost) in holds.iter().zip(costs) {
+                    match cost {
+                        Some(cost) => {
+                            let _ = self.ledger.settle(hold.0, cost);
+                        }
+                        None => release(Some(*hold)),
                     }
                 }
             }
             Err(e) => {
-                // Antwort nicht übernommen: Einträge bleiben `Pending`, Reservierung verfällt (AI-020).
-                release(done.reservation);
+                // Antwort nicht übernommen: Einträge bleiben `Pending`, Reservierungen verfallen (AI-020).
+                holds.iter().for_each(|h| release(Some(*h)));
                 report.commit_errors.push(e.to_string());
             }
         }
@@ -1836,6 +1908,7 @@ struct WireProvider<'a> {
     defs: Vec<QuestionDef>,
     estimated_input_tokens: u64,
     schema: Option<Value>,
+    repair_budget: RepairBudget<'a>,
     slot: Mutex<Option<Wire>>,
 }
 
@@ -1941,7 +2014,9 @@ impl WireProvider<'_> {
                 return missing_adapter();
             };
             let run = responses
-                .run_structured(limiter, request, &schema, self.ctx.repairs, est)
+                .run_structured_gated(limiter, request, &schema, self.ctx.repairs, est, |repair| {
+                    self.repair_budget.reserve(repair)
+                })
                 .await;
             let mut requests: Vec<SentRequest> = run
                 .requests
@@ -1977,6 +2052,14 @@ impl WireProvider<'_> {
             let request = request.clone();
             let provider = provider.clone();
             async move {
+                if let Some(Err(status)) = repair.as_ref().map(|r| self.repair_budget.reserve(r)) {
+                    return Err(StructFail {
+                        sent: SentRequest {
+                            final_status: Some(status),
+                            ..missing_sent()
+                        },
+                    });
+                }
                 let spec = RequestSpec::new(provider.clone(), request.model.id.clone(), est);
                 let exec = match provider.as_str() {
                     "anthropic" => match a.anthropic {

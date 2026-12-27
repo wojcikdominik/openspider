@@ -295,6 +295,7 @@ impl BreakerEffect {
             | ProviderError::InvalidOutput
             | ProviderError::MissingAnswer
             | ProviderError::BatchExpired
+            | ProviderError::BudgetExceeded
             | ProviderError::Interrupted { .. } => Self::Neutral,
         }
     }
