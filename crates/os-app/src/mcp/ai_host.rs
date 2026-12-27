@@ -9,7 +9,7 @@ use os_mcp::ai_host::{AiHost, AiLease};
 use os_model::config::AiAppSettings;
 use os_model::CrawlConfig;
 
-use crate::commands::{ai_links, ai_models, ai_redirects, ai_run};
+use crate::commands::{ai_links, ai_models, ai_redirects, ai_run, ai_suggest};
 use crate::runtime::WeakApp;
 use crate::session::{control, SessionService};
 use crate::{App, CmdError};
@@ -69,6 +69,7 @@ impl AiHost for Host {
         let label = match tool {
             "redirect_mapping" => ai_redirects::OP_LABEL,
             "internal_link_suggestions" => ai_links::OP_LABEL,
+            "suggest_metadata" => ai_suggest::OP_LABEL,
             _ => ai_run::OP_LABEL,
         };
         let service = app.ext::<SessionService>();

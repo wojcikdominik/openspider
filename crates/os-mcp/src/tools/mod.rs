@@ -29,7 +29,7 @@ pub mod url_screenshot;
 
 use crate::tool::Tool;
 
-/// KI-Werkzeuge der Klasse `cost` (AGENT-030). `suggest_metadata` ist noch ein Platzhalter und wird nicht angeboten.
+/// KI-Werkzeuge der Klasse `cost` (AGENT-030).
 pub const AI_TOOLS: [&str; 4] = [
     "run_decisions",
     "suggest_metadata",
@@ -247,14 +247,13 @@ mod tests {
 
 #[cfg(test)]
 mod m4_tests {
-    use crate::{ToolClass, ToolContext, ToolError};
+    use crate::ToolContext;
     use os_ai::PreviewSwitch;
     use serde_json::json;
     // spec: AGENT-030
     // spec: AGENT-042
     // spec: UI-004 [M4]
-    // Mit Schalter kommen die gebauten KI-Werkzeuge zu den 17 übrigen hinzu, ohne ihn keines. `suggest_metadata` ist noch
-    // ein Platzhalter (`available() == false`, PLUGIN-N1) und fehlt in beiden Stellungen.
+    // Mit Schalter kommen die gebauten KI-Werkzeuge zu den 17 übrigen hinzu, ohne ihn keines.
     #[test]
     fn ai_tools_are_offered_only_with_the_switch_and_never_as_placeholders() {
         let names = |preview| {
@@ -266,11 +265,11 @@ mod m4_tests {
         let off = names(PreviewSwitch::OFF);
         let on = names(PreviewSwitch::ON);
         assert_eq!(off.len(), 17);
-        assert_eq!(on.len(), 20);
+        assert_eq!(on.len(), 21);
         for ai in super::AI_TOOLS {
             let tool = super::all().into_iter().find(|t| t.name() == ai).unwrap();
-            assert_eq!(tool.available(), ai != "suggest_metadata", "{ai}");
-            assert_eq!(on.iter().any(|n| n == ai), tool.available(), "{ai}");
+            assert!(tool.available(), "{ai}");
+            assert!(on.iter().any(|n| n == ai), "{ai}");
             assert!(!off.iter().any(|n| n == ai), "{ai}");
         }
         for tool in super::all() {
@@ -280,22 +279,6 @@ mod m4_tests {
         }
         // Die Standardstellung des Schalters prüft `os-model` (`config::ai`); sie ändert sich mit K4-19 (an) und ist
         // für die Werkzeugliste nach PLUGIN-N1 ohne Belang.
-    }
-    // spec: AI-001
-    // spec: AGENT-030
-    #[test]
-    fn cost_stub_fixture_never_executes_even_with_confirmation() {
-        let ctx = ToolContext::new(std::path::PathBuf::from("unused-ai-stub-fixture"));
-        for name in ["suggest_metadata"] {
-            let tool = super::all().into_iter().find(|t| t.name() == name).unwrap();
-            assert_eq!(tool.class(), ToolClass::Cost);
-            for confirm in [false, true] {
-                let result = tool.call(&ctx, json!({"crawl_id":"fixture","confirm":confirm}));
-                assert!(
-                    matches!(result, Err(ToolError::InvalidArguments(message)) if message.contains("STUB(M4-C02)"))
-                );
-            }
-        }
     }
 
     /// Ob ein Aufruf nur den Platzhalter-Fehler liefert (`STUB(…)`, Muster der nicht gebauten Werkzeuge).
