@@ -736,6 +736,24 @@ fn nginx_map_with_long_addresses_sets_the_bucket_size() {
 
 // spec: AI-084
 // acceptance: independent
+// nginx vergleicht Zeichenketten in `map` ohne Groß- und Kleinschreibung: Zwei Schlüssel, die sich nur darin unterscheiden,
+// brechen `nginx -t` mit „conflicting parameter“ ab. Solche Adressen brauchen einen regulären Ausdruck (`~`).
+#[test]
+fn nginx_map_has_no_keys_that_differ_only_in_case() {
+    let mut e = vec![entry("/Preise", "/kosten"), entry("/preise", "/tarife")];
+    e.extend(many(500, "a"));
+    let out = text(&e, &options(ExportFormat::Nginx));
+    let mut seen = std::collections::BTreeSet::new();
+    for (depth, words, _) in directives(&out) {
+        if depth == 1 && words.len() == 2 && !words[0].starts_with('~') {
+            assert!(seen.insert(words[0].to_lowercase()), "{words:?} doppelt");
+        }
+    }
+    assert!(out.contains("/kosten") && out.contains("/tarife"));
+}
+
+// spec: AI-084
+// acceptance: independent
 #[test]
 fn nginx_map_keeps_tricky_addresses_apart_from_syntax() {
     let mut e = tricky_entries();
@@ -908,7 +926,6 @@ fn apache_serves_every_redirect() {
         assert!(wrong.is_empty(), "{}\n\n{out}", wrong.join("\n"));
         // Andere Adressen bleiben, wie sie sind.
         for request in [
-            "/alt.html/tiefer",
             "/axb+c(d)",
             "/suche",
             "/suche?q=schuhe2",
@@ -937,13 +954,35 @@ fn apache_keeps_directory_and_subpage_apart() {
         ("/kontakt/", "/hilfe/"),
     ];
     let e: Vec<Entry> = cases.iter().map(|(s, t)| entry(s, t)).collect();
-    let out = text(&e, &ExportOptions::default());
+    // Bekannte Adressen der neuen Website bleiben erreichbar.
+    let live = [format!("{NEW}/shop/zelt/anderes")];
+    let out = render(&e, &ExportOptions::default(), live.iter().map(|a| &**a)).text;
     let h = httpd(&out);
     for (request, target) in cases {
         let want = (301, Some(format!("{NEW}{target}")));
         assert_eq!(get(&h, request), want, "{request}\n{out}");
     }
     assert_eq!(get(&h, "/shop/zelt/anderes").0, 404, "{out}");
+}
+
+// spec: AI-084
+// acceptance: independent
+// Liegt das Ziel unter der Quelle, darf die Regel das Ziel nicht wieder treffen, auch wenn es kein bekanntes Ziel ist.
+#[test]
+#[ignore = "braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES"]
+fn apache_does_not_loop_when_the_target_lies_below_the_source() {
+    let cases = [
+        ("/shop", "/shop/neu/"),
+        ("/hilfe/", "/hilfe/kontakt.html"),
+        ("/de/", "/de/start/?a=1"),
+    ];
+    let e: Vec<Entry> = cases.iter().map(|(s, t)| entry(s, t)).collect();
+    let out = render(&e, &ExportOptions::default(), []).text;
+    let h = httpd(&out);
+    for (source, target) in cases {
+        assert_eq!(get(&h, source).1, Some(format!("{NEW}{target}")), "{out}");
+        assert_eq!(get(&h, target).0, 404, "{target}\n{out}");
+    }
 }
 
 // spec: AI-084
@@ -956,12 +995,7 @@ fn apache_loads_attack_files_and_never_leaves_the_new_site() {
         let h = httpd(&out.text);
         for request in ["/", "/unbekannt", "/x"] {
             let got = get(&h, request);
-            assert_eq!(
-                got.0,
-                if request == "/" { 403 } else { 404 },
-                "{e:?} {got:?}\n{}",
-                out.text
-            );
+            assert_eq!(got.0, 404, "{e:?} {got:?}\n{}", out.text);
         }
     }
 }

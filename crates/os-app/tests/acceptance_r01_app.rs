@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use acceptance_d05_support::{
     body, call, crawl_path, input_text, outcome, profile, q_i64, repo_file, ro, serial,
-    start_crawl, try_call, wait_state,
+    start_crawl, try_call, wait_op, wait_state,
 };
 use os_app::dto::OpState;
 use os_app::{App, AppConfig};
@@ -587,7 +587,7 @@ async fn crawl_file_holds_one_template_and_one_answer_per_unclear_page() {
     assert_eq!(
         q_i64(
             &b.new,
-            "SELECT COUNT(*) FROM ai_questions WHERE question_id = 'redirect-target'"
+            "SELECT COUNT(*) FROM ai_questions WHERE id = 'redirect-target'"
         ),
         1
     );
@@ -782,13 +782,14 @@ async fn estimate_counts_the_unclear_pages_and_confirmation_is_required() {
         json!({ "tasks": ["redirect-confirm"] }),
     )
     .await;
-    let row = e["rows"]
+    let row = e["sections"]
         .as_array()
         .unwrap()
         .iter()
+        .flat_map(|s| s["rows"].as_array().unwrap())
         .find(|r| r["task"] == "redirect-confirm")
         .unwrap_or_else(|| panic!("{e}"));
-    assert_eq!(row["requests"], 3, "{e}");
+    assert_eq!(row["items"], 3, "{e}");
     let out = outcome(&b.app, "ai.redirectsRun", json!({ "confirmed": false })).await;
     assert_eq!(b.sent(), 0, "{out:?}");
     assert_waiting(&b, "Pending (confirmation)").await;
@@ -949,6 +950,18 @@ async fn embedding_candidates_reach_the_request_in_order() {
         ..Setup::default()
     })
     .await;
+    // Die Vektoren der neuen Website stammen aus der Embedding-Funktion (INTEG-180).
+    b.consent().await;
+    let out = outcome(
+        &b.app,
+        "ai.semanticRun",
+        json!({ "tasks": ["embedding"], "selection": "open", "confirmed": true }),
+    )
+    .await
+    .unwrap();
+    if let Some(op) = out["analysis"]["opId"].as_str() {
+        wait_op(&b.app, op).await.unwrap();
+    }
     b.map(b.settings()).await;
     let r = b.row("/p/1.html").await;
     let got: Vec<&str> = r["candidates"]
@@ -1237,6 +1250,49 @@ async fn checks_cover_manual_targets_and_the_report_file() {
         report.lines().count() - 1,
         out["issues"].as_array().unwrap().len()
     );
+}
+
+// spec: AI-080
+// spec: AI-084
+// acceptance: independent
+// `Redirect` wirkt auf alles unter dem Pfad. Eine Seite darunter, die `Still Live` ist, bekommt keine Weiterleitung, auch
+// wenn sie im Ziel nicht indexierbar ist oder nicht zum Ziel-Filter gehört.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn directory_rule_never_catches_a_page_that_is_still_live() {
+    let _s = serial().await;
+    let b = Bench::new(Setup {
+        old: vec![
+            page("/galerie/", "Alle Bilder", "Bilder"),
+            page("/galerie/archiv.html", "Archiv", "Archiv"),
+            page("/team/", "Unser Team", "Team"),
+            page("/team/chronik.html", "Chronik", "Chronik"),
+        ],
+        new: vec![
+            page("/bilder/", "Alle Bilder", "Bilder"),
+            noindex(page("/galerie/archiv.html", "Archiv", "Archiv")),
+            page("/menschen/", "Unser Team", "Team"),
+            page("/team/chronik.html", "Chronik", "Chronik"),
+        ],
+        ..Setup::default()
+    })
+    .await;
+    let mut s = b.settings();
+    s["targetRegex"] = json!("/(bilder|galerie|menschen)/");
+    b.map(s).await;
+    let live = ["/galerie/archiv.html", "/team/chronik.html"];
+    for path in live {
+        assert_eq!(b.row(path).await["mappingStatus"], "Still Live");
+    }
+    for path in ["/galerie/", "/team/"] {
+        assert_eq!(b.row(path).await["mappingStatus"], "Mapped");
+    }
+    let (_, text) = b.export(json!({ "format": "htaccess" })).await;
+    let mut caught: Vec<&str> = Vec::new();
+    for line in text.lines().filter(|l| l.starts_with("Redirect ")) {
+        let source = line.split_whitespace().nth(2).unwrap().trim_matches('"');
+        caught.extend(live.iter().copied().filter(|p| p.starts_with(source)));
+    }
+    assert!(caught.is_empty(), "weitergeleitet: {caught:?}\n{text}");
 }
 
 // spec: AI-080

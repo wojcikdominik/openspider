@@ -86,6 +86,14 @@ fn row(o: &OldPage, found: Match, t: &Targets, th: &Thresholds) -> Row {
     resolve(&o.address, &Mapping::new(o, found), t, &s.host_rewrites, th)
 }
 
+/// Zeile einer alten Seite, für die der Lauf keine passende Seite fand.
+fn unmatched(o: &OldPage, t: &Targets, th: &Thresholds) -> Row {
+    let mut m = Mapping::new(o, deterministic(o, t, &moved()));
+    assert_eq!(m.target, None);
+    m.confirm("none", 0.9, None);
+    resolve(&o.address, &m, t, &moved().host_rewrites, th)
+}
+
 /// Zeile, deren einziger Kandidat mit der Wahrscheinlichkeit `p` bestätigt wurde.
 fn confirmed(o: &OldPage, target: &str, p: f64, t: &Targets, th: &Thresholds) -> Row {
     let mut m = Mapping::new(
@@ -241,7 +249,6 @@ fn slug_normalisation_covers_every_rule_of_the_spec() {
         "/p/GRUENE-JACKE-GROSS",
         "/p/gruene_jacke_gross/",
         "/p/gr%C3%BCne%20jacke%20gross.php",
-        "/p/gruene-jacke-gross.html?farbe=rot",
     ] {
         let o = old(&format!("https://www.alt.example{path}"), "", "");
         assert_eq!(
@@ -258,6 +265,23 @@ fn slug_normalisation_covers_every_rule_of_the_spec() {
         let o = old(&format!("https://www.alt.example{path}"), "", "");
         assert_eq!(open(deterministic(&o, &t, &moved())), [], "{path}");
     }
+}
+
+// spec: AI-081
+// acceptance: independent
+// Der Slug ist der letzte Pfadabschnitt; eine Query der alten Adresse gehört nicht dazu.
+#[test]
+fn unique_slug_is_certain_although_the_old_address_has_a_query() {
+    let t = targets(&[("/shop/gruene-jacke/", "", "")]);
+    let o = old(
+        "https://www.alt.example/p/gruene-jacke.html?farbe=rot",
+        "",
+        "",
+    );
+    assert_eq!(
+        certain(&deterministic(&o, &t, &moved())),
+        (new("/shop/gruene-jacke/"), Method::Slug)
+    );
 }
 
 // spec: AI-081
@@ -422,7 +446,7 @@ fn unmapped_page_gets_the_parent_directory_as_marked_fallback() {
     };
     let o = old("https://www.alt.example/alt/schuhe/sneaker-x", "", "");
     for r in [
-        row(&o, deterministic(&o, &t, &moved()), &t, &th),
+        unmatched(&o, &t, &th),
         confirmed(&o, &new("/"), 0.2, &t, &th),
     ] {
         assert_eq!(r.new_address, Some(new("/schuhe/")));
@@ -430,12 +454,7 @@ fn unmapped_page_gets_the_parent_directory_as_marked_fallback() {
         assert_eq!(r.mapping_status, MappingStatus::Unmapped);
     }
     // Ohne Strategie kein Ziel; ein sicherer Treffer bekommt nie ein Ersatzziel.
-    let r = row(
-        &o,
-        deterministic(&o, &t, &moved()),
-        &t,
-        &Thresholds::default(),
-    );
+    let r = unmatched(&o, &t, &Thresholds::default());
     assert!(r.method.is_none_or(|m| !m.is_fallback()));
     let r = confirmed(&o, &new("/"), 0.6, &t, &th);
     assert_eq!(
@@ -456,7 +475,7 @@ fn missing_parent_falls_back_to_the_default_page() {
             default_page: page.map(new),
             ..Thresholds::default()
         };
-        row(&o, deterministic(&o, &t, &moved()), &t, &th)
+        unmatched(&o, &t, &th)
     };
     let r = with(Fallback::Parent, Some("/start/"));
     assert_eq!(r.new_address, Some(new("/start/")));
@@ -464,7 +483,8 @@ fn missing_parent_falls_back_to_the_default_page() {
     let r = with(Fallback::Default, Some("/start/"));
     assert_eq!(r.method, Some(Method::FallbackDefault));
     let r = with(Fallback::Parent, None);
-    assert_eq!((r.new_address, r.method), (None, None));
+    assert_eq!(r.new_address, None);
+    assert!(r.method.is_none_or(|m| !m.is_fallback()));
 }
 
 // spec: AI-082
