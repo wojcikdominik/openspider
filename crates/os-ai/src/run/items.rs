@@ -99,10 +99,11 @@ pub fn resolve_active_questions(cfg: &CrawlConfig, only: &[String]) -> ActiveQue
             }
         };
         match parsed {
-            Ok(def) => out.questions.push(ActiveQuestion {
-                def,
-                routing: RoutingSetting::Automatic,
-            }),
+            // Ausführung je Frage aus dem Profil (AI-035, `ai.routing.<id>`); ohne Eintrag „automatisch“.
+            Ok(def) => match RoutingSetting::from_profile(cfg.ai.routing.get(id)) {
+                Ok(routing) => out.questions.push(ActiveQuestion { def, routing }),
+                Err(e) => out.errors.push(format!("{id}: {e}")),
+            },
             Err(e) => out.errors.push(format!(
                 "{id}: {}",
                 e.iter()

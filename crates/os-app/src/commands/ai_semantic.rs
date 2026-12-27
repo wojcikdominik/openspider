@@ -12,9 +12,9 @@ use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
 use os_ai::custom::EndpointExt;
 use os_ai::embeddings::run::{
-    address_changed, embed_query_blocking, estimate_embeddings, run_embeddings_blocking,
-    sent_fields, EmbeddingJob, EmbeddingJobError, EmbeddingOutcome, InputContext, QueryError,
-    Source,
+    address_changed, embed_query_blocking, estimate_embeddings, model_need,
+    run_embeddings_blocking, sent_fields, EmbeddingJob, EmbeddingJobError, EmbeddingOutcome,
+    InputContext, QueryError, Source,
 };
 use os_ai::run::JobConfirmation;
 use os_analyze::defs::ColumnKind;
@@ -150,7 +150,10 @@ fn estimate(
         let Some(s) = app.sessions().current(&ctx.window).filter(|s| s.writable) else {
             return Ok(Vec::new());
         };
-        let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &s.config, |env| {
+            model_need(env, &s.config).into_iter().collect()
+        })
+        .map_err(|e| internal("ai run env", e))?;
         let job = job(&s, &args, JobConfirmation::Unconfirmed);
         let row = tokio::task::spawn_blocking(move || estimate_embeddings(&env, &job))
             .await
@@ -236,12 +239,18 @@ fn semantic_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
         } else {
             JobConfirmation::Unconfirmed
         };
-        let job = job(&s, &args.run, confirmation);
+        let mut job = job(&s, &args.run, confirmation);
         let app2 = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
             Box::pin(async move {
                 let abort_path = s.path.clone();
                 let cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+                let needs: Vec<_> = model_need(&env, &job.config).into_iter().collect();
+                let prepared = super::ai_models::prepare(&app2, env, &needs, &s.path).await?;
+                if prepared.new_prices {
+                    job.confirmation = JobConfirmation::Unconfirmed;
+                }
+                let env = prepared.env;
                 let outcome =
                     tokio::task::spawn_blocking(move || run_embeddings_blocking(env, job))
                         .await

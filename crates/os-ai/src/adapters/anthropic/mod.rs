@@ -306,6 +306,13 @@ impl AnthropicAdapter {
         }
     }
 
+    /// Bereits geladene Modellliste dieses Kontos; der Adapter ruft sie dann nicht selbst ab.
+    pub fn with_models(self, models: &[AnthropicModel]) -> Self {
+        *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(models.iter().map(|m| (m.id.clone(), m.clone())).collect());
+        self
+    }
+
     /// Meldet die Rate-Limit-Header jeder Antwort an `limiter` (AI-017, `Limiter::observe_headers`).
     pub fn with_limiter(mut self, limiter: Arc<Limiter>) -> Self {
         self.limiter = Some(limiter);

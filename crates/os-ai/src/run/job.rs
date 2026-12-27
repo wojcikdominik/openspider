@@ -626,7 +626,7 @@ pub(crate) struct Tools {
 impl Tools {
     pub fn new(env: &RunEnv) -> Self {
         Self {
-            adapters: env.providers.adapters(),
+            adapters: env.adapters(),
             limiter: Arc::new(env.limiter()),
             redactor: env.redactor(),
         }

@@ -3,8 +3,8 @@
 // zeichnet der Abschnitt zusätzlich selbst nichts (05 UI-004, K4-89).
 //
 // Der Dialog schreibt sofort über die Fragen-Commands (Kern: `config.set`). Damit „OK“ des Konfigurationsdialogs die bestätigten
-// Änderungen nicht mit dem älteren Entwurf überschreibt, gleicht die Seite danach `ai.questions`, `ai.active_questions` und
-// `ai.enabled` (K4-98) des Entwurfs mit dem gespeicherten Stand ab.
+// Änderungen nicht mit dem älteren Entwurf überschreibt, gleicht die Seite danach `ai.questions`, `ai.active_questions`,
+// `ai.enabled` (K4-98) und `ai.routing` (AI-035) des Entwurfs mit dem gespeicherten Stand ab.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "../../../i18n";
 import { config as configApi } from "../../../ipc/config";
@@ -43,13 +43,13 @@ function QuestionsSectionBody() {
     if (!open) void load();
   }, [open, load]);
 
-  /** Entwurf an den gespeicherten Stand der Fragen angleichen (`ai.questions`, `ai.active_questions`, `ai.enabled`). */
+  /** Entwurf an den gespeicherten Stand der Fragen angleichen (`ai.questions`, `ai.active_questions`, `ai.enabled`, `ai.routing`). */
   const sync = useCallback(async () => {
     try {
       const ai = obj(obj((await configApi.get()).config).ai);
       const d = draftRef.current;
       // `ai.enabled` mit: Aktivieren schaltet die KI-Aufgaben des Profils ein (08 AI-031, Nachtrag 30.11.2026, K4-98).
-      for (const [path, empty] of [["ai.questions", []], ["ai.active_questions", []], ["ai.enabled", false]] as const) {
+      for (const [path, empty] of [["ai.questions", []], ["ai.active_questions", []], ["ai.enabled", false], ["ai.routing", {}]] as const) {
         const value = ai[path.slice(3)] ?? empty;
         if (JSON.stringify(d.get(path) ?? empty) !== JSON.stringify(value)) d.set(path, value);
       }

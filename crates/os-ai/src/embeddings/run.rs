@@ -57,6 +57,7 @@ use crate::policy::{ConsentKey, FieldSet, FieldValues, InputField, PreparedInput
 use crate::provider::{AiProvider, Input, Model};
 use crate::run::env::{AdapterSet, RunEnv};
 use crate::run::job::{self, JobConfirmation, JobError, RunNotice};
+use crate::run::lists::ModelNeed;
 use crate::run::loss::RunLoss;
 use crate::run_owner::RunOwner;
 use crate::tasks::prompts::run::{Embedder, Embedders};
@@ -376,6 +377,17 @@ pub fn plan(env: &RunEnv) -> Result<TaskPlan, AiStatus> {
     )
 }
 
+/// Modell der Embedding-Quelle für [`crate::run::ModelListLoader`]; `None` ohne brauchbare Quelle.
+pub fn model_need(env: &RunEnv, config: &CrawlConfig) -> Option<ModelNeed> {
+    match Source::find(config, config.embeddings.prompt_id())
+        .ok()?
+        .own
+    {
+        Some(def) => crate::tasks::prompts::model_need(&def),
+        None => Some(crate::run::lists::task_need(env, TaskType::Embedding)),
+    }
+}
+
 /// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu.
 fn consent_key(adapters: &AdapterSet, provider: &str, fields: FieldSet) -> ConsentKey {
     ConsentKey::new(provider, TASK, fields).with_origin(origin_of(adapters, provider))
@@ -657,7 +669,7 @@ pub fn estimate_embeddings(
     let file = open_for_estimate(env, &job.crawl_path).map_err(EmbeddingJobError::Job)?;
     let origin = Source::find(&job.config, job.config.embeddings.prompt_id())?;
     let chosen = origin.model(env).ok();
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     let embedders = Embedders::new(env, &adapters);
     let model = chosen.as_ref().map(|m| (&*m.provider, &*m.id));
     let work = collect(
@@ -1109,7 +1121,7 @@ async fn run_owned(
 
     let origin = Source::find(&job.config, job.config.embeddings.prompt_id())?;
     let planned = origin.model(env);
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     let embedders = Embedders::new(env, &adapters);
     let redactor = env.redactor();
     let model = planned.as_ref().ok().map(|m| (&*m.provider, &*m.id));
@@ -1379,7 +1391,7 @@ pub fn address_changed(
     path: &std::path::Path,
     source: &EmbeddingSource,
 ) -> Result<bool, QueryError> {
-    let context = InputContext::of(&env.providers.adapters(), &source.provider, &source.model);
+    let context = InputContext::of(&env.adapters(), &source.provider, &source.model);
     let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
     Ok(!context.matches(file.conn(), source)?)
 }
@@ -1395,7 +1407,7 @@ pub async fn embed_query(
     confirmed: bool,
 ) -> Result<QueryVector, QueryError> {
     let status = |s| Err(QueryError::Status(s));
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     let Ok(origin) = Source::find(config, &source.prompt_id) else {
         return status(AiStatus::SkippedNoCapableModel);
     };

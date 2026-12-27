@@ -387,6 +387,19 @@ impl std::fmt::Debug for RunEnv {
 }
 
 impl RunEnv {
+    /// Adapter dieses Laufs mit den Modelllisten, die vor ihm geladen wurden ([`super::lists`]).
+    pub fn adapters(&self) -> AdapterSet {
+        let mut set = self.providers.adapters();
+        let lists = &self.defaults.loaded;
+        if let Some(models) = &lists.anthropic {
+            set.anthropic = set.anthropic.map(|a| a.with_models(models));
+        }
+        if let Some(models) = &lists.openrouter {
+            set.openrouter = set.openrouter.map(|a| a.with_models(models));
+        }
+        set
+    }
+
     /// Routing-Kontext (AI-035).
     pub fn routing(&self) -> RoutingContext<'_> {
         RoutingContext {

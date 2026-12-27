@@ -20,6 +20,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use os_ai::catalog::{PriceTable, TaskDefaults};
 use os_ai::decisions::exec::Selection;
+use os_ai::run::lists::question_needs;
 use os_ai::run::{DecisionQueue, DecisionsJob, JobConfirmation, JobError, ProviderSetup, RunEnv};
 use os_model::ai::hook::{AiQueue, RunImages};
 use os_model::CrawlConfig;
@@ -80,7 +81,7 @@ pub fn run_env(app: &App, cfg: &CrawlConfig) -> Result<RunEnv, String> {
     let pricing = PriceTable::load(&|k| std::env::var(k).ok()).map_err(|e| e.to_string())?;
     let lists = super::ai_settings::ModelLists::build(
         &pricing,
-        &super::ai_settings::live_models(app).all(),
+        &super::ai_settings::live_models(app).current(&providers),
     )
     .with_custom(&settings);
     let keys = os_ai::run::env::PROVIDERS
@@ -121,9 +122,10 @@ pub fn app_queue(app: &App) -> Option<Arc<dyn AiQueue>> {
         return None;
     }
     let owned = app.clone();
-    Some(Arc::new(DecisionQueue::new(Arc::new(
-        move |cfg: &CrawlConfig, _kind: &'static str| run_env(&owned, cfg),
-    ))))
+    let queue = DecisionQueue::new(Arc::new(move |cfg: &CrawlConfig, _kind: &'static str| {
+        run_env(&owned, cfg)
+    }));
+    Some(Arc::new(queue.with_lists(super::ai_models::loader(app))))
 }
 
 #[derive(Default)]
@@ -267,7 +269,8 @@ fn estimate(
         } else {
             args.tasks.clone()
         };
-        let env = run_env(&app, &cfg).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &cfg, |env| question_needs(env, &active))
+            .map_err(|e| internal("ai run env", e))?;
         // Derselbe Auftrag wie `ai.decisionsRun` (Neuzuordnung einer veralteten Segmentzuordnung eingeschlossen).
         let job = plan_new_run(
             &app,
@@ -332,10 +335,19 @@ pub fn selection_of(args: &AiRunArgs) -> Selection {
 }
 
 /// Konfiguration eines Laufs: mit `model` gilt das Modell nur für diesen Lauf als Modell der Decision-Fragen (ohne
-/// Ersatzliste; „Refusals mit anderem Modell erneut versuchen“, AI-038). Profil und Crawl-Datei bleiben unverändert.
+/// Ersatzliste; „Refusals mit anderem Modell erneut versuchen“, AI-038). Es geht auch einer festen Ausführung der Frage vor
+/// (AI-035), sonst liefe sie wieder mit dem Modell, das verweigert hat; Bildfragen (`decision-vision`) behalten ihre.
+/// Profil und Crawl-Datei bleiben unverändert.
 pub fn config_for_run(cfg: &CrawlConfig, model: Option<&AiRunModel>) -> CrawlConfig {
     let mut cfg = cfg.clone();
     if let Some(m) = model {
+        let fixed: Vec<String> = os_ai::run::items::active_questions(&cfg, &[])
+            .0
+            .into_iter()
+            .filter(|q| q.def.subject == os_ai::decisions::format::Subject::Page)
+            .map(|q| q.def.id)
+            .collect();
+        cfg.ai.routing.retain(|id, _| !fixed.contains(id));
         let task = cfg
             .ai
             .tasks
@@ -509,7 +521,7 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                     JobConfirmation::Unconfirmed
                 };
                 // Dieselbe Planung wie der Voranschlag (`estimate`).
-                let job = plan_new_run(
+                let mut job = plan_new_run(
                     &app2,
                     &s,
                     cfg,
@@ -521,6 +533,12 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                 .await?;
                 let abort_path = path.clone();
                 let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+                let needs = question_needs(&env, &questions);
+                let prepared = super::ai_models::prepare(&app2, env, &needs, &path).await?;
+                if prepared.new_prices {
+                    job.confirmation = JobConfirmation::Unconfirmed;
+                }
+                let env = prepared.env;
                 let outcome = tokio::task::spawn_blocking(move || {
                     let mut images = images(&job)?;
                     if let Some(images) = &mut images {

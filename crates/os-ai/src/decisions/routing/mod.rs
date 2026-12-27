@@ -38,6 +38,36 @@ pub enum RoutingSetting {
     },
 }
 
+impl RoutingSetting {
+    /// Ausführung einer Frage aus dem Profil (`ai.routing.<id>`, M4-D06b); ohne Eintrag „automatisch“. Ein Eintrag ohne
+    /// brauchbares Modell ist ein Fehler und kein stiller Wechsel auf „automatisch“, der Daten an einen anderen Anbieter
+    /// senden könnte.
+    pub fn from_profile(entry: Option<&os_model::config::QuestionRouting>) -> Result<Self, String> {
+        use os_model::config::QuestionRoutingMode as Mode;
+        let Some(entry) = entry else {
+            return Ok(Self::Automatic);
+        };
+        match entry.mode {
+            Mode::Automatic => Ok(Self::Automatic),
+            Mode::DecisionsApi => Ok(Self::DecisionsApi),
+            Mode::StructuredOutput => {
+                let choice = entry
+                    .model
+                    .as_ref()
+                    .ok_or("Ausführung „strukturierte Ausgabe“ ohne Modell")?;
+                let model = ModelRef::try_from(choice).map_err(|e| format!("Ausführung: {e}"))?;
+                if matches!(model.endpoint, Endpoint::Decisions | Endpoint::Embeddings) {
+                    return Err(format!(
+                        "Ausführung: {} {} liefert keine strukturierte Ausgabe",
+                        model.provider, model.model
+                    ));
+                }
+                Ok(Self::StructuredOutput { model })
+            }
+        }
+    }
+}
+
 /// Richtlinie (AI-019, Release 1.2; hier nur die Wirkung auf das Routing).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoutingPolicy {
@@ -116,12 +146,17 @@ pub fn plan_with_policy(
                 .any(|m| r.matches(&m.model) && policy.allows(&m.model))
         })
     };
+    // Nur Ollama hat eine Liste, die unter einer Richtlinie fehlen kann.
+    let unlisted = (policy.local_only || candidates.iter().any(|c| c.provider == OLLAMA))
+        .then(|| defaults.list_error(OLLAMA).cloned())
+        .flatten()
+        .unwrap_or(AiStatus::SkippedPolicy);
     let mut iter = candidates
         .into_iter()
         .chain(ollama.filter(|_| policy.local_only))
         .filter(allowed);
     let restricted = TaskSettings {
-        model: Some(iter.next().ok_or(AiStatus::SkippedPolicy)?),
+        model: Some(iter.next().ok_or(unlisted)?),
         fallback: iter.collect(),
         ..settings.clone()
     };
@@ -182,6 +217,17 @@ fn decisions_ref() -> ModelRef {
     ModelRef::new(OPENAI, DECISIONS_MODEL, Endpoint::Decisions)
 }
 
+/// Modell bei „immer Decisions API“: das gewählte, sonst das Standardmodell der Aufgabe, soweit es über die Decisions API
+/// läuft.
+pub fn decisions_model(settings: &TaskSettings, default: &crate::catalog::TaskDefault) -> ModelRef {
+    [&settings.model, &default.model]
+        .into_iter()
+        .flatten()
+        .find(|m| m.endpoint == Endpoint::Decisions)
+        .cloned()
+        .unwrap_or_else(decisions_ref)
+}
+
 /// Wählt den Weg einer Frage. Fehler ist der Status aller Einträge der Frage ohne Request.
 pub fn route(
     question: &QuestionDef,
@@ -218,13 +264,7 @@ pub fn route(
             if ctx.policy.restricted() || ctx.policy.decisions_forbidden {
                 return Err(AiStatus::SkippedPolicy);
             }
-            let model = match &base.model {
-                Some(m) if m.endpoint == Endpoint::Decisions => m.clone(),
-                _ => match &default.model {
-                    Some(m) if m.endpoint == Endpoint::Decisions => m.clone(),
-                    _ => decisions_ref(),
-                },
-            };
+            let model = decisions_model(&base, default);
             settings.model = Some(model);
             settings.fallback = Vec::new();
         }

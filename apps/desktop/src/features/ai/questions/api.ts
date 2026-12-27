@@ -6,7 +6,7 @@ export interface QuestionFieldError {
   field: string;
   message: string;
   messageDe?: string;
-  code?: "image" | "read-only" | "template" | "name-taken" | "id-taken" | "duplicate";
+  code?: "image" | "read-only" | "template" | "name-taken" | "id-taken" | "duplicate" | "routing-model";
 }
 
 export interface QuestionNotice {
@@ -34,12 +34,20 @@ export interface QuestionRow {
   definition: unknown;
 }
 
+/** Ausführung einer Frage (08 AI-035), Profil `ai.routing.<id>`. */
+export interface QuestionRouting {
+  mode: "automatic" | "decisions-api" | "structured-output";
+  model?: { provider: string; model: string; endpoint: string } | null;
+}
+
 export interface QuestionsView {
   system: QuestionRow[];
   user: QuestionRow[];
   active: string[];
   segments: string[];
   storedVersions: Record<string, string[]>;
+  /** Ausführung je Frage; ohne Eintrag „automatisch“. */
+  routing?: Record<string, QuestionRouting>;
 }
 
 export interface QuestionWarning {
@@ -97,6 +105,12 @@ export interface ActivateResult {
   active: string[];
 }
 
+export interface RoutingResult {
+  ok: boolean;
+  errors: QuestionFieldError[];
+  routing: Record<string, QuestionRouting>;
+}
+
 export interface DiffSide {
   id: string;
   version?: string | null;
@@ -105,8 +119,11 @@ export interface DiffSide {
 /** Die Fragen-Commands. Kein Abbruchsignal: eine bestätigte Bedienung läuft auch nach dem Schließen zu Ende (UI-125). */
 export const questionsApi = {
   list: () => client.invoke<QuestionsView>("ai.questionsList"),
-  save: (args: { text: string; previousId?: string | null; dryRun?: boolean }) => client.invoke<SaveResult>("ai.questionsSave", args),
+  /** `routing` fehlt = Ausführung unverändert. */
+  save: (args: { text: string; previousId?: string | null; dryRun?: boolean; routing?: QuestionRouting }) => client.invoke<SaveResult>("ai.questionsSave", args),
   activate: (id: string, active: boolean) => client.invoke<ActivateResult>("ai.questionsActivate", { id, active }),
+  /** Ausführung einer Frage ohne ihre Definition (auch Systemfragen); „automatic“ entfernt den Eintrag. */
+  routing: (id: string, routing: QuestionRouting) => client.invoke<RoutingResult>("ai.questionsRouting", { id, routing }),
   copy: (id: string) => client.invoke<{ ok: boolean; id?: string; errors: QuestionFieldError[] }>("ai.questionsCopy", { id }),
   editCopy: (id: string) => client.invoke<{ ok?: boolean; id: string; created: boolean; errors?: QuestionFieldError[] }>("ai.questionsEditCopy", { id }),
   remove: (id: string) => client.invoke<{ ok: boolean; id: string }>("ai.questionsDelete", { id }),

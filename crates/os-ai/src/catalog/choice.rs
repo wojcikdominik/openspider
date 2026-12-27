@@ -288,6 +288,7 @@ impl TaskPlan {
 /// vorliegt, sonst `Skipped (no capable model)` (AI-011). Hat die Aufgabe gar keinen Kandidaten (kein Standardmodell,
 /// keine Ersatzliste, keine Wahl im Profil), gilt `Skipped (no capable model)`, sobald irgendein Anbieter einen
 /// Schlüssel hat, und nur ohne jeden Schlüssel `Error: Missing API key` (Festlegung des Orchestrators, 25.11.2026).
+/// Passt keiner und fehlt die Modellliste eines Kandidaten, gilt der Grund dafür ([`TaskDefaults::list_error`]).
 pub fn plan_task(
     task: TaskType,
     settings: &TaskSettings,
@@ -312,6 +313,7 @@ pub fn plan_task(
         });
     }
     let mut any_key = false;
+    let mut list_error = None;
     for (index, candidate) in candidates.into_iter().enumerate() {
         let Some(state) = providers.get(&candidate.provider) else {
             continue;
@@ -321,6 +323,7 @@ pub fn plan_task(
         }
         any_key = true;
         let Some(found) = state.models.iter().find(|m| candidate.matches(&m.model)) else {
+            list_error = list_error.or_else(|| defaults.list_error(&candidate.provider));
             continue;
         };
         if validate_assignment(task, &found.model).is_err() {
@@ -348,9 +351,9 @@ pub fn plan_task(
             user_max_tokens: settings.max_tokens,
         });
     }
-    Err(if any_key {
-        AiStatus::SkippedNoCapableModel
-    } else {
-        AiStatus::MissingApiKey
+    Err(match list_error {
+        Some(status) => status.clone(),
+        None if any_key => AiStatus::SkippedNoCapableModel,
+        None => AiStatus::MissingApiKey,
     })
 }

@@ -21,6 +21,8 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::{plan_task, ModelRef, TaskDefaults, TaskSettings, TaskType};
+use os_ai::decisions::format::QuestionDef;
+use os_ai::decisions::routing::{self, RoutingSetting};
 use os_ai::policy::{
     ConsentBook, ConsentGate, ConsentKey, ConsentStore, DataFlowOverview, DataFlowRow, FieldSet,
     InputField, ProviderPolicies, TaskDataFlow, COLUMNS,
@@ -132,35 +134,108 @@ pub fn register_window_flow_source(app: &App, source: WindowFlowSource) {
 /// Bildfragen (seit 1.2) tragen das Feld `image`, mit „Externe Bilder einbeziehen“ dazu `external_image`. Nur bei
 /// `ai.enabled`.
 /// (Befund A4-07: zuvor las diese Funktion nur `ai.questions` mit Text-`inputs`; Systemfragen fehlten.)
+///
+/// Nur Fragen mit Ausführung „automatisch“ (AI-035): Sie folgen der Modellwahl der Aufgabe. Fragen mit fester Ausführung
+/// liefert [`routed_question_flows`].
 pub fn profile_question_fields(config: &CrawlConfig) -> Vec<TaskFields> {
-    let resolved = os_ai::run::items::resolve_active_questions(config, &[]);
     let settings = os_ai::catalog::choice::settings_from_profile(&config.ai.tasks).ok();
-    let items = resolved
+    let items = os_ai::run::items::resolve_active_questions(config, &[])
         .questions
         .iter()
-        .map(|q| {
-            let task = os_ai::decisions::routing::task_of(&q.def);
-            let mut fields = q.def.field_set();
-            // AI-018, Nachtrag 22.12.2026: fremde Bilder sind ein eigenes Feld; wer sie einschaltet, wird erneut gefragt.
-            if fields.has_images() && config.ai.images.include_external {
-                fields.insert(InputField::ExternalImage);
-            }
-            let max_chars = fields.contains(InputField::PageText).then(|| {
-                let model_setting = settings
-                    .as_ref()
-                    .and_then(|s| s.get(&task))
-                    .and_then(|s| s.max_input_chars);
-                let limit = os_ai::decisions::input::page_text_limit(&q.def, model_setting);
-                u32::try_from(limit).unwrap_or(u32::MAX)
-            });
-            TaskFields {
-                task,
-                fields,
-                max_chars,
-            }
-        })
+        .filter(|q| q.routing == RoutingSetting::Automatic)
+        .map(|q| question_fields(config, settings.as_ref(), &q.def))
         .collect();
     merge_fields(items)
+}
+
+/// Feldmenge einer Frage unter ihrer Aufgabe ([`profile_question_fields`]).
+fn question_fields(
+    config: &CrawlConfig,
+    settings: Option<&BTreeMap<TaskType, TaskSettings>>,
+    def: &QuestionDef,
+) -> TaskFields {
+    let task = routing::task_of(def);
+    let mut fields = def.field_set();
+    // AI-018, Nachtrag 22.12.2026: fremde Bilder sind ein eigenes Feld; wer sie einschaltet, wird erneut gefragt.
+    if fields.has_images() && config.ai.images.include_external {
+        fields.insert(InputField::ExternalImage);
+    }
+    let max_chars = fields.contains(InputField::PageText).then(|| {
+        let model_setting = settings
+            .and_then(|s| s.get(&task))
+            .and_then(|s| s.max_input_chars);
+        let limit = os_ai::decisions::input::page_text_limit(def, model_setting);
+        u32::try_from(limit).unwrap_or(u32::MAX)
+    });
+    TaskFields {
+        task,
+        fields,
+        max_chars,
+    }
+}
+
+/// Datenfluss der aktiven Fragen mit fester Ausführung (AI-035, `ai.routing.<id>`; M4-D06b): „immer Decisions API“ und
+/// „immer strukturierte Ausgabe mit Modell X“ gehen an ihren eigenen Empfänger, unabhängig von der Modellwahl der Aufgabe.
+/// Ohne diese Zeilen fragte der Dialog nie nach der Einwilligung für diesen Anbieter, und die Einträge blieben auf
+/// `Pending (consent)`.
+pub fn routed_question_flows(
+    config: &CrawlConfig,
+    app: &AiAppSettings,
+    defaults: &TaskDefaults,
+) -> Vec<TaskDataFlow> {
+    let settings =
+        os_ai::catalog::choice::settings_from_profile(&config.ai.tasks).unwrap_or_default();
+    os_ai::run::items::resolve_active_questions(config, &[])
+        .questions
+        .iter()
+        .filter_map(|q| {
+            let tf = question_fields(config, Some(&settings), &q.def);
+            let model = match &q.routing {
+                RoutingSetting::Automatic => return None,
+                RoutingSetting::DecisionsApi => routing::decisions_model(
+                    &settings.get(&tf.task).cloned().unwrap_or_default(),
+                    defaults.get(tf.task),
+                ),
+                RoutingSetting::StructuredOutput { model } => model.clone(),
+            };
+            let (endpoint, region) = endpoint_of(&model.provider, app);
+            Some(TaskDataFlow {
+                task: tf.task.as_str().to_string(),
+                provider: model.provider,
+                model: model.model,
+                endpoint,
+                region,
+                fields: tf.fields,
+                max_chars: tf.max_chars,
+                api: Some(model.endpoint.as_str().to_string()),
+            })
+        })
+        .collect()
+}
+
+/// Nimmt `flow` in die Übersicht auf: eine Zeile je Empfänger (Anbieter, Endpunkt) und Aufgabe, weil die Einwilligung genau
+/// dafür gilt. Felder werden vereinigt, Modelle aufgezählt; laufen beide über verschiedene API-Arten, steht deren
+/// Speicherung nicht einheitlich fest (`api = None`, Anzeige `unknown`).
+pub fn add_flow(flows: &mut Vec<TaskDataFlow>, flow: TaskDataFlow) {
+    let Some(row) = flows.iter_mut().find(|f| {
+        f.provider == flow.provider && f.task == flow.task && f.endpoint == flow.endpoint
+    }) else {
+        flows.push(flow);
+        return;
+    };
+    for field in flow.fields.iter() {
+        row.fields.insert(field);
+    }
+    row.max_chars = match (row.max_chars, flow.max_chars) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    if !row.model.split(", ").any(|m| m == flow.model) {
+        row.model = format!("{}, {}", row.model, flow.model);
+    }
+    if row.api != flow.api {
+        row.api = None;
+    }
 }
 
 /// Führt Feldmengen derselben Aufgabe zusammen (Vereinigung, größte Zeichengrenze).
@@ -481,11 +556,21 @@ async fn window_flows(
         fields.extend(s(app, &flow_ctx.window, &config));
     }
     let fields = merge_fields(fields);
+    use os_ai::run::lists::candidates;
     let defaults = TaskDefaults::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
-    let lists = super::ai_settings::lists_for(app)?;
+    let tasks = os_ai::catalog::choice::settings_from_profile(&config.ai.tasks).unwrap_or_default();
+    let lists = super::ai_settings::lists_for(app)?.with_expected(
+        &super::ai_settings::live_models(app),
+        fields
+            .iter()
+            .flat_map(|f| candidates(&defaults, tasks.get(&f.task), f.task)),
+    );
     // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
     let (_, has) = super::ai_settings::app_key_states(app);
     let mut flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
+    for flow in routed_question_flows(&config, &settings, &defaults) {
+        add_flow(&mut flows, flow);
+    }
     // Eigene Prompts nennen ihr Modell selbst und haben keine Modellwahl je Aufgabe.
     flows.extend(super::ai_prompts::flows(&config, &settings));
     Ok((config, flows))
