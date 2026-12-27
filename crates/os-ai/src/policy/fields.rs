@@ -31,6 +31,8 @@ pub enum InputField {
     CustomExtraction,
     /// Bild eines fremden Hosts (AI-018, AI-026): eigenes Feld der Einwilligung, nie Eingabefeld einer Frage.
     ExternalImage,
+    /// Aggregierte Zahlen des Crawls ohne Seiteninhalt (AI-106): nur im Maßnahmenplan, nie Eingabefeld einer Frage.
+    CrawlFacts,
 }
 
 impl InputField {
@@ -74,6 +76,7 @@ impl InputField {
             Self::Html => "html",
             Self::CustomExtraction => "custom_extraction",
             Self::ExternalImage => "external_image",
+            Self::CrawlFacts => "crawl_facts",
         }
     }
 
@@ -81,7 +84,7 @@ impl InputField {
         Self::ALL
             .into_iter()
             .chain(Self::PROMPT_ONLY)
-            .chain([Self::ExternalImage])
+            .chain([Self::ExternalImage, Self::CrawlFacts])
             .find(|f| f.id() == id)
     }
 
@@ -105,6 +108,7 @@ impl InputField {
             Self::Html => "HTML",
             Self::CustomExtraction => "Custom Extraction",
             Self::ExternalImage => "External Images",
+            Self::CrawlFacts => "Crawl Statistics",
         }
     }
 
@@ -120,6 +124,7 @@ impl InputField {
                 | Self::PageType
                 | Self::Image
                 | Self::ExternalImage
+                | Self::CrawlFacts
         )
     }
 

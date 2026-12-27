@@ -3,6 +3,7 @@
 //! Modulgerüst nach M1-Plan 3.6 (P00b). Formate, Dateinamen und Ausgabeordner: P08; Pipeline, Tab- und
 //! Detail-Export, Links-Bulk-Exporte: P16; Reports, Issues-Export, Sitemap-Generator: P17.
 
+pub mod ai_report;
 pub mod catalog;
 pub mod compare;
 pub mod csv;

@@ -28,3 +28,4 @@ os-export/links_bench | Benchmark, misst den Speicher des Prozesses
 os-export/pipeline_bench | Benchmark, misst den Speicher des Prozesses
 os-export/pipeline_perf | Benchmark, misst den Speicher des Prozesses
 os-mcp/k17_tools | startet Chromium
+os-mcp/m2_http | prüft, dass ein Port nach dem Stopp zu ist; startet ein paralleler Test ein Programm, hält das bis zum exec eine Kopie des Sockets offen

@@ -6,6 +6,8 @@
 
 /// KI-Konten: Schlüssel, Verbindungstest, Fähigkeiten, Preise (M4-U03, AI-009/INTEG-001).
 pub mod ai_accounts;
+/// Maßnahmenplan aus dem Crawl (M4-M01, AI-106, AI-107).
+pub mod ai_audit;
 /// KI-Command-Katalog (M4-F02, Plan M4 3.3).
 pub mod ai_catalog;
 /// KI-Einwilligung und Datenflussübersicht (M4-U01).
@@ -25,6 +27,8 @@ pub mod ai_preview;
 pub mod ai_prompts;
 /// Fragen-Oberfläche: Bibliotheksdialog und Fragen-Editor (M4-D06, AI-030/AI-031).
 pub mod ai_questions;
+/// Redirect-Mapping für Relaunches (M4-R01, AI-080 bis AI-084).
+pub mod ai_redirects;
 /// KI-Lauf der Decision-Fragen: `ai.decisionsRun`, KI-Warteschlange der App, Schätzer (M4-D05).
 pub mod ai_run;
 /// KI-Suche: robots.txt je AI-Crawler und llms.txt (M4-S02, AI-121/AI-123).
@@ -122,6 +126,8 @@ pub fn register_all(r: &mut Registry) {
     // M4-V01 (additiv): Prüfen, Übernehmen, Live-Prüfung und Fokus-Begriffe der Vorschläge.
     ai_suggest::register(r);
     ai_semantic::register(r);
+    ai_redirects::register(r);
+    ai_audit::register(r);
     // M4-D06 (additiv, E3): Fragen-Commands des Bibliotheksdialogs und des Fragen-Editors.
     ai_questions::register(r);
     ai_prompts::register(r);

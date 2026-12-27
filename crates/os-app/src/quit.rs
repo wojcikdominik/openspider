@@ -94,7 +94,13 @@ impl QuitHook for SessionQuit {
             }) {
                 reasons.push(QuitReason::Crawl);
             }
-            for op in app.ops().active_statuses() {
+            // A table still being built is no work to lose: it must not ask "crawl running, quit anyway?".
+            for op in app
+                .ops()
+                .active_statuses()
+                .into_iter()
+                .filter(|op| !crate::commands::view::ends_with_its_crawl(op))
+            {
                 let reason = match op.label_key.as_str() {
                     "op-analysis" => QuitReason::Analysis,
                     "op-export" => QuitReason::Export,

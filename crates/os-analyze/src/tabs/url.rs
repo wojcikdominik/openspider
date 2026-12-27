@@ -233,11 +233,15 @@ fn search_sql() -> &'static str {
         let name = decoded_sql("replace(substr(part, 1, instr(part, '=') - 1), '+', ' ')");
         // SearchAction is read from persisted SD items, including nested potentialAction objects.
         // Glob metacharacters in literals are escaped; only {...} placeholders become wildcards.
-        format!("(EXISTS (SELECT 1 FROM {segments}, json_each(:search_segments) config \
-                    WHERE lower({segment}) = lower(config.value)) \
-             OR EXISTS (SELECT 1 FROM {query}, json_each(:search_params) config \
+        // UI-145: Zerlegt wird nur, was treffen kann. Ein Segment ohne Prozentkodierung steht wörtlich in der Adresse,
+        // Parameter gibt es nur mit `?`.
+        format!("((EXISTS (SELECT 1 FROM json_each(:search_segments) config WHERE instr(u.address, '%') > 0 \
+                        OR instr(lower(u.address), lower(config.value)) > 0) \
+                 AND EXISTS (SELECT 1 FROM {segments}, json_each(:search_segments) config \
+                    WHERE lower({segment}) = lower(config.value))) \
+             OR (instr(u.address, '?') > 0 AND EXISTS (SELECT 1 FROM {query}, json_each(:search_params) config \
                     WHERE instr(part, '=') > 0 AND length(substr(part, instr(part, '=') + 1)) > 0 \
-                    AND lower({name}) = lower(config.value)) \
+                    AND lower({name}) = lower(config.value))) \
              OR EXISTS (SELECT 1 FROM sd_items sd, json_tree(CASE WHEN json_valid(sd.json) THEN sd.json ELSE '{{}}' END) action \
                   WHERE sd.url_id = u.id AND action.type = 'object' \
                   AND EXISTS (SELECT 1 FROM json_each(action.value) typ \

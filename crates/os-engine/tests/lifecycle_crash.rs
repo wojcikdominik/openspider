@@ -192,6 +192,20 @@ fn crawled_of(line: &str) -> Option<u64> {
 // spec: CRAWL-125, CRAWL-128
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_killed_crawl_is_incomplete_and_consistent_and_resumes_to_the_reference_result() {
+    kill_and_resume(None).await;
+}
+
+// Langsame Platte: Jeder Commit dauert 1,5 s länger. Vorher lag eine Seite bis zu zwei Commits plus Sammelzeit (3,5 s)
+// ungeschrieben im Speicher, während der Crawl weiterlief (Nachtlauf 51751264086, macOS Intel: 479 von 482 URLs).
+// spec: CRAWL-125
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_slow_commits_everything_crawled_two_seconds_before_the_kill_is_stored() {
+    kill_and_resume(Some(1_500)).await;
+}
+
+/// Bricht einen Kind-Crawl nach 700 URLs hart ab, prüft die Datei und setzt ihn fort; `slow_sink_ms` verlängert jeden
+/// Commit des Kindes.
+async fn kill_and_resume(slow_sink_ms: Option<u64>) {
     let _serial = SERIAL.lock().await;
     // Referenz: ununterbrochen, im eigenen Prozess
     let ref_site = site().await;
@@ -212,6 +226,9 @@ async fn a_killed_crawl_is_incomplete_and_consistent_and_resumes_to_the_referenc
         .args(["--start", &start_url()])
         .args(["--resolve", &format!("*.test={}", site.addr())])
         .args(["--threads", &THREADS.to_string()])
+        .args(slow_sink_ms.map_or(Vec::new(), |ms| {
+            vec!["--slow-sink-ms".to_string(), ms.to_string()]
+        }))
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
@@ -326,8 +343,7 @@ async fn a_killed_crawl_is_incomplete_and_consistent_and_resumes_to_the_referenc
 }
 
 /// Seiten, die beim Abbruch des Ursachentests mindestens gespeichert sind (damit (a) viele URLs prüft). Ab diesem
-/// Stand schreibt die Prüfsenke des Kindes nichts mehr fest; die Worker rufen weiter ab und füllen den Kanal
-/// (Rückstau, `CHANNEL_CAPACITY`).
+/// Stand schreibt die Prüfsenke des Kindes nichts mehr fest; die Worker rufen weiter ab.
 const STORED_BEFORE_KILL: u64 = 100;
 /// Abgerufen, aber nicht gespeichert, beim Abbruch mindestens (gemeldet `crawled` − gespeicherte Seiten): klar über
 /// der früheren Planzahl Threads + 200.
@@ -335,8 +351,8 @@ const GAP_AT_KILL: u64 = 300;
 
 // Ursache der früheren roten Läufe („wiederholte Abrufe über Threads + 200“): Was beim Abbruch abgerufen, aber
 // noch nicht festgeschrieben ist, liegt im Kanal und im offenen Batch und darf nach K-49 bis zu Threads +
-// `CHANNEL_CAPACITY` + `BATCH_PAGES_BACKLOG` groß sein. Eine angehaltene Senke macht diese Lücke gezielt größer als
-// 200; (a)–(d) gelten trotzdem, das Fortsetzen ergibt den Referenzcrawl.
+// `CHANNEL_CAPACITY` + `BATCH_PAGES_BACKLOG` groß sein. Eine Senke, die ab einem Stand nichts mehr in die Datei schreibt
+// (erst verwirft, dann anhält, `crawl_child.rs`), macht diese Lücke gezielt größer als 200; (a)–(d) gelten trotzdem, das Fortsetzen ergibt den Referenzcrawl.
 // spec: CRAWL-125, PERF-005
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn with_a_slow_store_the_gap_at_the_kill_exceeds_200_and_only_unstored_urls_are_fetched_again(

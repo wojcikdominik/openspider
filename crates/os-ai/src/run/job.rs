@@ -659,6 +659,44 @@ pub(crate) async fn run_chunk(
     keep_latches: bool,
     images: Option<ImageRun>,
 ) -> Result<RunReport, StoreError> {
+    let cache = cache_options(selection);
+    run_chunk_with_cache(
+        env,
+        tools,
+        conn,
+        ledger,
+        run_id,
+        questions,
+        items,
+        selection,
+        cache,
+        confirmation,
+        control,
+        owner,
+        keep_latches,
+        images,
+    )
+    .await
+}
+
+/// Wie [`run_chunk`] mit eigenen Cache-Optionen (Redirect-Mapping: „Refusals erneut versuchen“ ohne gespeicherte Antworten).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_chunk_with_cache(
+    env: &RunEnv,
+    tools: &Tools,
+    conn: &Connection,
+    ledger: &dyn BudgetLedger,
+    run_id: i64,
+    questions: &[ActiveQuestion],
+    items: &[RunItem],
+    selection: Selection,
+    cache: crate::cache::CacheOptions,
+    confirmation: Confirmation,
+    control: RunControl,
+    owner: Option<OwnerStart<'_>>,
+    keep_latches: bool,
+    images: Option<ImageRun>,
+) -> Result<RunReport, StoreError> {
     let now = || env.clock.now();
     let run = DecisionRun {
         conn,
@@ -676,7 +714,7 @@ pub(crate) async fn run_chunk(
         control,
         options: RunOptions {
             concurrency: env.concurrency.max(1),
-            cache: cache_options(selection),
+            cache,
             selection,
             confirmation,
             keep_latches,

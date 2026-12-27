@@ -282,6 +282,16 @@ const CATALOG_M4: &[&str] = &[
     "ai.linksList",
     "ai.linksSet",
     "ai.linksReview",
+    // M4-R01: Redirect-Mapping (AI-080 bis AI-084).
+    "ai.redirectsPlan",
+    "ai.redirectsList",
+    "ai.redirectsSet",
+    "ai.redirectsCheck",
+    "ai.redirectsExport",
+    // M4-M01: Maßnahmenplan (AI-106, AI-107).
+    "ai.auditPlan",
+    "ai.auditGet",
+    "ai.auditExport",
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
     "ai.cacheImport",
     "ai.cacheClear",

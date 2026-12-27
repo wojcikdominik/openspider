@@ -74,6 +74,22 @@ export const ai = {
   semanticSelect: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticSelect", args, signal),
   /** `ai.semanticSearch` */
   semanticSearch: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticSearch", args, signal),
+  /** `ai.redirectsPlan` */
+  redirectsPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsPlan", args, signal),
+  /** `ai.redirectsList` */
+  redirectsList: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsList", args, signal),
+  /** `ai.redirectsSet` */
+  redirectsSet: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsSet", args, signal),
+  /** `ai.redirectsCheck` */
+  redirectsCheck: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsCheck", args, signal),
+  /** `ai.redirectsExport` */
+  redirectsExport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsExport", args, signal),
+  /** `ai.auditPlan` */
+  auditPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.auditPlan", args, signal),
+  /** `ai.auditGet` */
+  auditGet: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.auditGet", args, signal),
+  /** `ai.auditExport` */
+  auditExport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.auditExport", args, signal),
   /** `ai.questionsSave` */
   questionsSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsSave", args, signal),
   /** `ai.questionsActivate` */

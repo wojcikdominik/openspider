@@ -13,7 +13,9 @@ import { SidebarMount } from "./features/sidebar/frame/SidebarMount";
 import { IntegrationsHeaderSlot, IntegrationsHost } from "./features/integrations";
 import { TasksHost } from "./features/tasks";
 import { AiLinksHost } from "./features/ai/links/LinksHost";
+import { AiAuditHost } from "./features/ai/audit/AuditHost";
 import { AiLogHost } from "./features/ai/log";
+import { AiRedirectsHost } from "./features/ai/redirects/RedirectsHost";
 import { MenuAvailability } from "./features/help/MenuAvailability";
 import { HelpDialogs } from "./features/help/HelpDialogs";
 import { VizHost } from "./features/viz";
@@ -62,6 +64,8 @@ export function App() {
       <TasksHost />
       <AiLogHost />
       <AiLinksHost />
+      <AiRedirectsHost />
+      <AiAuditHost />
       <HelpDialogs />
       <UpdateHost />
       <WhatsNewHost />

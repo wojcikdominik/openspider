@@ -1,0 +1,30 @@
+{
+  "m01-plan": {
+    "default": {
+      "summary": "Zuerst fehlen auf {{count:page-titles-missing}} Seiten Titel. Weitere 4711 Seiten sind betroffen.",
+      "actions": [
+        {
+          "issue_ids": ["h1-missing", "gibt-es-nicht"],
+          "title": "Überschriften ergänzen",
+          "rationale": "Auf {{count:h1-missing}} Seiten ({{pct:h1-missing}}) fehlt die H1.",
+          "steps": ["Vorlage prüfen", "H1 setzen"],
+          "effort": "S"
+        },
+        {
+          "issue_ids": ["gibt-es-nicht"],
+          "title": "Erfundene Maßnahme",
+          "rationale": "Dieses Issue gibt es nicht.",
+          "steps": [],
+          "effort": "L"
+        },
+        {
+          "issue_ids": ["page-titles-missing"],
+          "title": "Titel schreiben",
+          "rationale": "37 Seiten haben keinen Titel, das kostet 85 % der Klicks.",
+          "steps": ["Titel für 37 Seiten schreiben"],
+          "effort": "M"
+        }
+      ]
+    }
+  }
+}
