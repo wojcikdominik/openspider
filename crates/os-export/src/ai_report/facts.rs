@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use os_analyze::issues::{self, Lang};
-use os_analyze::segments::{statistics_with_tabs, SegmentFilter};
+use os_analyze::segments::{self, statistics_with_tabs, SegmentFilter};
 use os_analyze::views::{filter_counts_in, query_view_in, PageStart, ViewQuery};
 use os_analyze::TabDef;
 use os_model::ai::audit::{
@@ -73,7 +73,32 @@ fn filter_ids(
     }
 }
 
-/// Erhebt die Eingabe des Plans. `visible` bildet aus den Tabs der Datei die sichtbaren (App: ohne KI-Tabs, solange die KI
+/// Segmente ohne belastbare Zahlen (CRAWL-134): solche mit ausstehenden Bedingungen (Crawl-Analyse, API-Abruf) und alle
+/// danach, denn das erste passende Segment gewinnt.
+pub fn pending_segments(file: &CrawlFile, cfg: &CrawlConfig) -> Result<Vec<String>, ExportError> {
+    let paths = segments::pending_conditions(file, cfg).map_err(segment_error)?;
+    let first = paths
+        .iter()
+        .filter_map(|p| {
+            p.strip_prefix("segments.")?
+                .split('.')
+                .next()?
+                .parse::<usize>()
+                .ok()
+        })
+        .min()
+        .unwrap_or(usize::MAX);
+    let list = cfg.segments.list.iter().skip(first);
+    Ok(list.map(|s| s.name.clone()).collect())
+}
+
+fn segment_error(e: segments::SegmentError) -> ExportError {
+    ExportError::Write(e.to_string())
+}
+
+/// Erhebt die Eingabe des Plans. Die Segmentzuordnung muss zu den Regeln der Datei passen
+/// (`os_analyze::segments::refresh_current` vorher), sonst endet die Erhebung mit einem Fehler statt mit falschen Nullen.
+/// Dasselbe gilt für ein gewähltes Segment aus [`pending_segments`]; ohne Auswahl fehlen diese in den Aggregaten. `visible` bildet aus den Tabs der Datei die sichtbaren (App: ohne KI-Tabs, solange die KI
 /// aus ist).
 pub fn collect(
     file: &CrawlFile,
@@ -83,7 +108,14 @@ pub fn collect(
     cancel: &CancelToken,
 ) -> Result<AuditInput, ExportError> {
     let segment = options.segment.as_deref();
+    if segments::rules_changed(file).map_err(segment_error)? {
+        return Err(ExportError::Write("Segmentzuordnung ist veraltet".into()));
+    }
+    let pending = pending_segments(file, cfg)?;
     if let Some(name) = segment {
+        if pending.iter().any(|p| p == name) {
+            return Err(ExportError::Write(format!("Segment ausstehend: {name}")));
+        }
         if !cfg.segments.list.iter().any(|s| s.name == name) {
             return Err(ExportError::Write(format!("Segment unbekannt: {name}")));
         }
@@ -214,7 +246,8 @@ pub fn collect(
             _ => None,
         })
         .collect();
-    facts.segments = segments(file, cfg, segment, visible, cancel)?;
+    facts.segments = segment_facts(file, cfg, segment, visible, cancel)?;
+    facts.segments.retain(|s| !pending.contains(&s.name));
     let meta = file.meta()?;
     let site = meta.start_url.as_deref().and_then(public_url);
     Ok(AuditInput {
@@ -231,15 +264,14 @@ pub fn collect(
     })
 }
 
-fn segments(
+fn segment_facts(
     file: &CrawlFile,
     cfg: &CrawlConfig,
     only: Option<&str>,
     visible: &dyn Fn(Vec<TabDef>) -> Vec<TabDef>,
     cancel: &CancelToken,
 ) -> Result<Vec<SegmentFact>, ExportError> {
-    let stats = statistics_with_tabs(file, cfg, visible, cancel)
-        .map_err(|e| ExportError::Write(e.to_string()))?;
+    let stats = statistics_with_tabs(file, cfg, visible, cancel).map_err(segment_error)?;
     Ok(stats
         .into_iter()
         .filter_map(|s| {

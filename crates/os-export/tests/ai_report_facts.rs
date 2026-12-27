@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 
 use os_analyze::issues::issues_from_counts;
+use os_analyze::segments::refresh_current;
 use os_analyze::views::filter_counts_in;
 use os_engine::testing::{crawl_fixture, FixtureCrawl};
-use os_export::ai_report::collect;
+use os_export::ai_report::{collect, pending_segments};
 use os_model::ai::audit::{AuditInput, AuditLanguage, AuditOptions, AuditScope};
 use os_model::{
     CancelToken, CrawlConfig, SegmentCondition, SegmentConfig, SegmentGroup, SegmentOp,
@@ -29,6 +30,13 @@ fn config() -> CrawlConfig {
     let mut cfg = CrawlConfig::default();
     cfg.segments.list = vec![segment("Doppelt", "/dup-"), segment("Ohne", "/no-")];
     cfg
+}
+
+/// Crawl der Fixture mit berechneter Segmentzuordnung (in der App erledigt das `ai_audit::collect` vor der Erhebung).
+async fn crawl(cfg: &CrawlConfig) -> FixtureCrawl {
+    let fx = crawl_fixture("out-issues", cfg.clone()).await;
+    refresh_current(&fx.file, &CancelToken::new()).unwrap();
+    fx
 }
 
 fn facts(fx: &FixtureCrawl, cfg: &CrawlConfig, options: AuditOptions) -> AuditInput {
@@ -71,7 +79,7 @@ fn assert_order(input: &AuditInput) {
 #[tokio::test]
 async fn counts_match_the_issues_tab_and_the_order_is_fixed() {
     let cfg = config();
-    let fx = crawl_fixture("out-issues", cfg.clone()).await;
+    let fx = crawl(&cfg).await;
     let input = facts(&fx, &cfg, all());
     let tabs = os_analyze::tabs::configured_for_file(&cfg, &fx.file);
     let rows = issues_from_counts(&filter_counts_in(&tabs, &fx.file, &cfg).unwrap());
@@ -134,7 +142,7 @@ async fn counts_match_the_issues_tab_and_the_order_is_fixed() {
 #[tokio::test]
 async fn clicks_weigh_within_a_priority_and_choose_the_examples() {
     let cfg = config();
-    let fx = crawl_fixture("out-issues", cfg.clone()).await;
+    let fx = crawl(&cfg).await;
     let before = facts(&fx, &cfg, all());
     // Klicks auf eine Seite des letzten Issues mit indexierbaren Treffern: Es steht danach vorn in seiner Priorität.
     let target = before
@@ -174,7 +182,7 @@ async fn clicks_weigh_within_a_priority_and_choose_the_examples() {
 #[tokio::test]
 async fn a_segment_limits_every_number() {
     let cfg = config();
-    let fx = crawl_fixture("out-issues", cfg.clone()).await;
+    let fx = crawl(&cfg).await;
     let options = AuditOptions {
         segment: Some("Doppelt".into()),
         ..all()
@@ -202,4 +210,55 @@ async fn a_segment_limits_every_number() {
         ..all()
     };
     assert!(collect(&fx.file, &cfg, &unknown, &|t| t, &CancelToken::new()).is_err());
+}
+
+// spec: AI-106, CRAWL-134
+// Ohne gültige Zuordnung gibt es einen Fehler oder das Segment fehlt, nie eine 0.
+#[tokio::test]
+async fn stale_and_pending_segments_are_never_counted_as_zero() {
+    let mut cfg = config();
+    let fx = crawl_fixture("out-issues", cfg.clone()).await;
+    let collect = |cfg: &CrawlConfig, segment: Option<&str>| {
+        let options = AuditOptions {
+            segment: segment.map(Into::into),
+            ..all()
+        };
+        collect(&fx.file, cfg, &options, &|t| t, &CancelToken::new())
+    };
+    for segment in [None, Some("Doppelt")] {
+        let error = collect(&cfg, segment).unwrap_err().to_string();
+        assert!(error.contains("veraltet"), "{error}");
+    }
+
+    // Segment 2 hängt am Link Score der noch offenen Crawl-Analyse; Segment 3 könnte dessen URLs enthalten.
+    let mut waiting = segment("Wartet", "0");
+    waiting.groups[0].conditions[0] = SegmentCondition {
+        field: "Link Score".into(),
+        op: SegmentOp::GreaterThan,
+        value: "0".into(),
+    };
+    cfg.segments.list.insert(1, waiting);
+    fx.file.set_config(&cfg).unwrap();
+    fx.file
+        .conn()
+        .execute("DELETE FROM analysis_steps", [])
+        .unwrap();
+    refresh_current(&fx.file, &CancelToken::new()).unwrap();
+    assert_eq!(
+        pending_segments(&fx.file, &cfg).unwrap(),
+        ["Wartet", "Ohne"]
+    );
+    let input = collect(&cfg, None).unwrap();
+    let names: Vec<_> = input
+        .facts
+        .segments
+        .iter()
+        .map(|s| (&*s.name, s.urls))
+        .collect();
+    assert_eq!(names, [("Doppelt", 2)]);
+    assert!(collect(&cfg, Some("Doppelt")).is_ok());
+    for name in ["Wartet", "Ohne"] {
+        let error = collect(&cfg, Some(name)).unwrap_err().to_string();
+        assert!(error.contains("ausstehend"), "{error}");
+    }
 }

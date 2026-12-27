@@ -126,13 +126,14 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Erhebt die Fakten. Eine veraltete Segmentzuordnung (CRAWL-134) wird vorher neu berechnet, damit Voranschlag, Lauf und
-/// Ansicht dieselben Zahlen nennen.
+/// Ansicht dieselben Zahlen nennen. Dazu die Segmente, deren Zahlen noch ausstehen (Crawl-Analyse, API-Abruf); ist eines
+/// davon gewählt, endet die Erhebung mit `err-ai-audit-segment-pending`.
 async fn collect(
     app: &App,
     s: &SessionInfo,
     options: AuditOptions,
     cancel: CancelToken,
-) -> Result<AuditInput, CmdError> {
+) -> Result<(AuditInput, Vec<String>), CmdError> {
     if !s.config.segments.list.is_empty() {
         let cancel = cancel.clone();
         app.write_queue()
@@ -147,10 +148,23 @@ async fn collect(
     let stopped = cancel.clone();
     app.read_pool()
         .run(s.key.clone(), move |file, _| {
+            let pending = match ai_report::pending_segments(file, &config) {
+                Ok(pending) => pending,
+                Err(e) => return Ok(Err(e)),
+            };
+            if options
+                .segment
+                .as_ref()
+                .is_some_and(|s| pending.contains(s))
+            {
+                return Err(CmdError::invalid_input(
+                    "err-ai-audit-segment-pending",
+                    "segment",
+                ));
+            }
             let visible = |tabs| super::ai_preview::visible_tabs(switch, tabs);
-            Ok(ai_report::collect(
-                file, &config, &options, &visible, &cancel,
-            ))
+            let input = ai_report::collect(file, &config, &options, &visible, &cancel);
+            Ok(input.map(|input| (input, pending)))
         })
         .await?
         .map_err(|e| {
@@ -189,7 +203,7 @@ fn estimate(
         };
         let options = planned(&app, &ctx.window, &s.path).unwrap_or_default();
         let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
-        let input = collect(&app, &s, options, CancelToken::new()).await?;
+        let (input, _) = collect(&app, &s, options, CancelToken::new()).await?;
         let row = blocking(move || estimate_audit(&env, &job(&s, input, false)).map_err(job_error))
             .await?;
         Ok(vec![(row.estimate, row.reasoning, Some(row.requests))])
@@ -222,7 +236,8 @@ struct RunArgs {
     confirmed: bool,
 }
 
-/// `ai.auditRun` → Operation; Ergebnis `{runId, end, requests, statuses, removedNumbers, created, commitErrors}`.
+/// `ai.auditRun` → Operation; Ergebnis `{runId, end, requests, statuses, removedNumbers, created, commitErrors,
+/// pendingSegments}`.
 fn audit_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         let args: RunArgs = if args.is_null() {
@@ -236,7 +251,7 @@ fn audit_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
         let owned = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
             Box::pin(async move {
-                let input = collect(&owned, &s, options, token.clone()).await?;
+                let (input, pending) = collect(&owned, &s, options, token.clone()).await?;
                 let abort_path = s.path.clone();
                 let cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
                 let outcome = blocking(move || {
@@ -252,6 +267,7 @@ fn audit_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
                     "removedNumbers": outcome.removed_numbers,
                     "created": outcome.plan.is_some(),
                     "commitErrors": outcome.commit_errors,
+                    "pendingSegments": pending,
                 }))
             })
         });
@@ -263,7 +279,7 @@ fn audit_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
 async fn load(app: &App, ctx: &CallCtx) -> Result<Option<ActionPlan>, CmdError> {
     let s = session(app, ctx)?;
     app.read_pool()
-        .run(s.key, |file, _| Ok(load_plan(file)?))
+        .run(s.key, |file, _| load_plan(file).map_err(Into::into))
         .await
 }
 

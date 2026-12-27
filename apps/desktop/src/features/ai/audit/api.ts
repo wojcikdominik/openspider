@@ -45,6 +45,8 @@ export interface RunResult {
   removedNumbers: number;
   created: boolean;
   commitErrors: string[];
+  /** Segmente, deren Zahlen noch ausstehen und deshalb im Plan fehlen (CRAWL-134). */
+  pendingSegments?: string[];
 }
 
 export const FORMATS = ["html", "pdf", "docx", "markdown", "facts"] as const;
@@ -87,6 +89,7 @@ export const nativeAuditDesktop: AuditDesktop = {
 
 const KEYS: Record<string, string> = {
   "err-ai-audit-segment": "ai-audit-err-segment",
+  "err-ai-audit-segment-pending": "ai-audit-err-segment-pending",
   "err-ai-audit-facts": "ai-audit-err-facts",
   "err-ai-audit-no-plan": "ai-audit-err-no-plan",
   "err-ai-audit-logo": "ai-audit-err-logo",

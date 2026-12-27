@@ -9,7 +9,7 @@ pub mod markdown;
 
 use os_model::ai::audit::ActionPlan;
 
-pub use facts::collect;
+pub use facts::{collect, pending_segments};
 
 /// Kanonischer Name des Berichts; ergibt über [`crate::naming::file_name`] den Dateinamen `ai_action_plan.<ext>` (OUT-008).
 pub const REPORT_NAME: &str = "AI:Action Plan";

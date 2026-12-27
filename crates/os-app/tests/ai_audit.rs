@@ -21,6 +21,10 @@ struct Bench {
 }
 
 async fn bench() -> Bench {
+    bench_with(|_| ()).await
+}
+
+async fn bench_with(change: impl FnOnce(&mut CrawlConfig)) -> Bench {
     let dir = tempfile::tempdir().unwrap();
     let mock = Mock::start().await;
     let mut cfg = CrawlConfig::default();
@@ -38,6 +42,7 @@ async fn bench() -> Bench {
             }],
         }],
     }];
+    change(&mut cfg);
     let path = crawled(dir.path(), &cfg).await;
     let app = app_with(&dir.path().join("home"), &mock, true, NO_CONFIRMATION);
     open_in(&app, &path);
@@ -191,4 +196,34 @@ async fn wrong_settings_and_missing_parts_are_named() {
         "err-ai-audit-logo"
     );
     assert!(!b.file("x").exists());
+}
+
+// spec: AI-106, CRAWL-134
+#[tokio::test]
+async fn segments_waiting_for_the_analysis_are_named_instead_of_counted_as_zero() {
+    let b = bench_with(|cfg| {
+        let mut waiting = cfg.segments.list[0].clone();
+        waiting.name = "Wartet".into();
+        waiting.groups[0].conditions[0] = SegmentCondition {
+            field: "Link Score".into(),
+            op: SegmentOp::GreaterThan,
+            value: "0".into(),
+        };
+        cfg.segments.list.push(waiting);
+    })
+    .await;
+    b.call("ai.auditPlan", json!({"segment": SEGMENT})).await;
+    b.grant().await;
+    let result = b.run().await;
+    assert_eq!(result["pendingSegments"], json!(["Wartet"]), "{result}");
+    let sent = b.mock.log().len();
+
+    b.call("ai.auditPlan", json!({"segment": "Wartet"})).await;
+    let handle = b.call("ai.auditRun", json!({"confirmed": true})).await;
+    let op = wait_op(&b.app, &handle).await;
+    assert_eq!(
+        op.error.unwrap().message_key,
+        "err-ai-audit-segment-pending"
+    );
+    assert_eq!(b.mock.log().len(), sent);
 }

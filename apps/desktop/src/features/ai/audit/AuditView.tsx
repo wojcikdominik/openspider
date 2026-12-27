@@ -184,7 +184,11 @@ export function AuditBody({ desktop = nativeAuditDesktop }: { desktop?: AuditDes
     const r = done.result as unknown as RunResult;
     if (r.commitErrors.length > 0 || !ENDS.includes(r.end)) return { kind: "error", text: t("ai-audit-save-failed") };
     if (r.end !== "Completed") return { kind: "error", text: t(`ai-audit-end-${r.end}`) };
-    if (r.created) return { kind: "ok", text: t(r.removedNumbers > 0 ? "ai-audit-done-checked" : "ai-audit-done", { requests: r.requests, removed: r.removedNumbers }) };
+    if (r.created) {
+      const text = t(r.removedNumbers > 0 ? "ai-audit-done-checked" : "ai-audit-done", { requests: r.requests, removed: r.removedNumbers });
+      const pending = r.pendingSegments ?? [];
+      return { kind: "ok", text: pending.length > 0 ? `${text} ${t("ai-audit-done-pending", { segments: pending.join(", ") })}` : text };
+    }
     const statuses = Object.keys(r.statuses);
     return statuses.length === 0 ? { kind: "ok", text: t("ai-audit-no-issues") } : { kind: "error", text: t("ai-audit-no-answer", { status: statuses.join(", ") }) };
   }, [t]);
