@@ -27,7 +27,10 @@ fn count_costs_per_tab() {
             continue;
         }
         for filter in &tab.filters {
-            let mut single = tab.clone();
+            let mut single = tabs::configured_for_file(&cfg, &file)
+                .into_iter()
+                .find(|t| t.id == tab.id)
+                .unwrap();
             single.filters.retain(|f| f.id == filter.id);
             let started = Instant::now();
             views::filter_counts_in(std::slice::from_ref(&single), &file, &cfg).unwrap();
