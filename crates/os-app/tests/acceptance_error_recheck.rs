@@ -361,6 +361,36 @@ impl Rig {
         })
         .await
     }
+    /// `path` steht wartend in der Datei und wurde nicht angefragt; erst „Fortsetzen“ ruft es ab (Status `status`).
+    async fn waits_until_resume(&self, path: &str, status: i64) {
+        assert!(
+            !self.site.paths().contains(path),
+            "{path} noch nicht abgerufen"
+        );
+        let url = self.site.url(path);
+        let (state, code, queued): (String, Option<i64>, i64) = self
+            .sql(move |c| {
+                c.query_row(
+                    "SELECT state, status_code, (SELECT COUNT(*) FROM queue WHERE url_id = urls.id) FROM urls WHERE url = ?1",
+                    [url],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+            })
+            .await;
+        assert_eq!(
+            (state.as_str(), code, queued),
+            ("queued", None, 1),
+            "{path} wartet"
+        );
+        call(&self.app, "crawl.resume", json!(null)).await;
+        wait_until("die wartende URL wird abgerufen", || {
+            self.site.paths().contains(path)
+        })
+        .await;
+        completed(&self.app).await;
+        assert_eq!(self.statuses().await[path], status, "{path}");
+        assert_eq!(self.site.requested()[path], 1, "{path} einmal abgerufen");
+    }
     /// Pfade aller Seiten, deren Pfad mit `prefix` beginnt, in der Reihenfolge der Speicherung.
     async fn stored_order(&self, prefix: &str) -> Vec<String> {
         let (base, like) = (self.site.url(""), format!("{}%", self.site.url(prefix)));
@@ -872,7 +902,7 @@ async fn a_linking_page_requested_for_another_error_counts_as_checked() {
     )
     .await;
     assert_eq!(s.state, OpState::Done, "{:?}", s.error);
-    assert_eq!(rig.statuses().await["/anders"], 404);
+    rig.waits_until_resume("/anders", 404).await;
     for p in rig.stored_order("/s").await {
         rig.site.set(&p, page("S", &[]));
     }
@@ -942,7 +972,7 @@ async fn pages_that_are_not_requested_keep_their_data() {
 // spec: CRAWL-131
 // acceptance: independent
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn requested_pages_are_replaced_and_their_new_links_are_crawled() {
+async fn requested_pages_are_replaced_and_their_new_links_wait_for_resume() {
     let rig = crawled(link_removed()).await;
     rig.site.set("/a", page("A neu", &["/neu"]));
     rig.site.set("/neu", page("Neu", &[]));
@@ -952,8 +982,11 @@ async fn requested_pages_are_replaced_and_their_new_links_are_crawled() {
         (0, 1, 0),
         "die neue Seite ist keine geprüfte Fehlerseite: {r}"
     );
-    assert_eq!(rig.site.paths(), set(&["/a", "/weg", "/neu"]));
-    assert_eq!(rig.statuses().await["/neu"], 200);
+    assert_eq!(
+        rig.site.paths(),
+        set(&["/a", "/weg"]),
+        "genau die URLs, die der Dialog nennt"
+    );
     let (title, inlinks): (String, i64) = {
         let (a, weg) = (rig.site.url("/a"), rig.site.url("/weg"));
         rig.sql(move |c| {
@@ -967,6 +1000,10 @@ async fn requested_pages_are_replaced_and_their_new_links_are_crawled() {
         .await
     };
     assert_eq!((title.as_str(), inlinks), ("A neu", 0));
+
+    // Ein zweiter Durchlauf verliert die wartende URL nicht und prüft sie auch nicht mit.
+    assert_eq!(rig.recheck("ten").await["checked"], 1);
+    rig.waits_until_resume("/neu", 200).await;
 }
 
 // spec: CRAWL-131
