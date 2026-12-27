@@ -29,6 +29,20 @@ pub struct AiConfig {
     /// gelten aus der Definition bzw. den Standardwerten aus AI-037. Leer wird nicht geschrieben.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub thresholds: BTreeMap<String, QuestionThresholds>,
+    /// Im Profil gespeicherte Abfragen von „Frag den Crawl“ (08 AI-105), auf jeden Crawl anwendbar. Leer wird nicht
+    /// geschrieben.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub queries: Vec<SavedQuery>,
+}
+
+/// Eine im Profil gespeicherte Abfrage (08 AI-105); der Name ist innerhalb des Profils eindeutig.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SavedQuery {
+    pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub question: String,
+    pub sql: String,
 }
 
 /// Schwellwerte einer Frage im Profil (08 AI-037; M4-D02a). Jedes Feld ist optional; ein fehlendes Feld lässt den Wert

@@ -19,8 +19,10 @@ use os_ai::tasks::ask::{
 use os_analyze::defs::ColumnKind;
 use os_export::{ExportError, Format, TableWriter};
 use os_model::ai::AiStatus;
+use os_model::config::SavedQuery;
 use os_model::{CrawlConfig, Value as Cell};
 use os_store::ai::queries;
+use os_store::profile::ConfigProfiles;
 use os_store::read_api;
 use os_store::readonly_sql::{
     check_ai_limits, query_ai, AiQueryError, AiQueryLimits, AiQueryResult, AI_ROW_LIMIT,
@@ -92,6 +94,8 @@ struct Asked {
     question: String,
     sql: String,
     failed: Vec<FailedQuery>,
+    /// Zu so vielen der gescheiterten Abfragen hat das Modell schon eine Korrektur geliefert.
+    corrected: usize,
 }
 
 /// Zuletzt gezeigtes Ergebnis eines Fensters, Grundlage von Paging, Export und Filteransicht.
@@ -174,13 +178,30 @@ impl LastResult {
 
     pub(crate) fn write(&self, out: &mut dyn TableWriter) -> Result<(), ExportError> {
         let csv = out.format() == Some(Format::Csv);
-        out.header(&self.result.columns)?;
+        // Auch die Spaltennamen kommen aus der Abfrage und damit vom Modell.
+        let columns: Vec<String> = self
+            .result
+            .columns
+            .iter()
+            .map(|c| guarded(c, csv))
+            .collect();
+        out.header(&columns)?;
         for row in &self.result.rows {
             let cells: Vec<(ColumnKind, Cell)> = row.iter().map(|v| cell(v, csv)).collect();
             let (kinds, values): (Vec<_>, Vec<_>) = cells.into_iter().unzip();
             out.row(&kinds, &values)?;
         }
         Ok(())
+    }
+}
+
+/// Texte, die beginnen wie eine Formel, maskiert CSV (OUT-016); XLSX kennt eigene Textzellen.
+fn guarded(text: &str, csv: bool) -> String {
+    let formula = csv && text.starts_with(['=', '+', '-', '@', '\t', '\r']);
+    if formula {
+        format!("'{text}")
+    } else {
+        text.to_string()
     }
 }
 
@@ -198,10 +219,7 @@ fn cell(value: &Value, csv: bool) -> (ColumnKind, Cell) {
             let text = other
                 .as_str()
                 .map_or_else(|| other.to_string(), str::to_string);
-            // Werte der Website können beginnen wie eine Formel (OUT-016).
-            let formula = csv && text.starts_with(['=', '+', '-', '@', '\t', '\r']);
-            let text = if formula { format!("'{text}") } else { text };
-            (ColumnKind::Text, Cell::Text(text))
+            (ColumnKind::Text, Cell::Text(guarded(&text, csv)))
         }
     }
 }
@@ -388,19 +406,21 @@ fn ask_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
         let s = super::ai_semantic::writable_session(app, &ctx).await?;
         let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
         let worker = sql_worker(app)?;
-        let earlier = if args.correct {
+        let (earlier, corrected) = if args.correct {
             with_state(app, &ctx.window, |_, state| {
                 state
                     .asked
                     .as_ref()
                     .filter(|a| a.crawl == s.key && a.question == args.question)
-                    .map(|a| a.failed.clone())
+                    .map(|a| (a.failed.clone(), a.corrected))
             })
-            .filter(|failed| !failed.is_empty())
+            .filter(|(failed, _)| !failed.is_empty())
             .ok_or_else(|| CmdError::new(ErrorCode::Stale, "err-ask-nothing-to-correct"))?
         } else {
-            Vec::new()
+            (Vec::new(), 0)
         };
+        // Jeder Fehler geht einmal zurück (AI-104); auch eine Antwort aus dem Zwischenspeicher ist keine weitere Runde.
+        let used_up = args.correct && corrected >= earlier.len();
         let options = AskOptions {
             samples: args.samples,
             confirm: args.confirm,
@@ -410,6 +430,9 @@ fn ask_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResu
         let worker_app = app.clone();
         let handle = app.ops().spawn(OP_LABEL, false, move |_, _| {
             Box::pin(async move {
+                if used_up {
+                    return Err(ask_error(AskError::RoundsUsed));
+                }
                 let app = worker_app;
                 let (path, config) = (s.path.clone(), (*s.config).clone());
                 let (question, failed) = (args.question.clone(), earlier.clone());
@@ -448,6 +471,8 @@ async fn finish(
     let last = done.attempts.last();
     let open = last.is_some_and(|a| a.error.as_ref().is_some_and(correctable));
     let can_correct = open && failed.len() <= usize::from(args.rounds);
+    // Die letzte Antwort ist, wenn sie selbst scheiterte, noch ohne Korrektur.
+    let corrected = failed.len() - usize::from(open);
     let sql = last.map(|a| a.answer.sql.clone()).unwrap_or_default();
     let mut view = json!({
         "attempts": done.attempts.iter().map(attempt_json).collect::<Vec<_>>(),
@@ -466,6 +491,7 @@ async fn finish(
             question: args.question.clone(),
             sql: sql.clone(),
             failed,
+            corrected,
         });
     });
     if !sql.is_empty() {
@@ -556,7 +582,8 @@ fn ask_execute<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cmd
                             error: error.clone(),
                         });
                     }
-                    asked.failed.len() <= usize::from(args.rounds.min(ROUNDS.1))
+                    asked.failed.len() > asked.corrected
+                        && asked.failed.len() <= usize::from(args.rounds.min(ROUNDS.1))
                 });
                 Ok(json!({
                     "result": null, "error": query_error(&error), "canCorrect": can_correct,
@@ -689,8 +716,8 @@ fn ask_schema<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResu
         let s = super::catalog::session(app, &ctx)?;
         app.read_pool()
             .run(s.key, |file, _| {
-                let columns = read_api::columns(file.conn())?;
-                let allowed = |view: &str| os_store::read_api::AI_QUERY_VIEWS.contains(&view);
+                let columns = read_api::query_columns(file.conn(), true)?;
+                let allowed = |view: &str| read_api::ai_query_views().any(|v| v == view);
                 let mut views = serde_json::Map::new();
                 for c in columns.iter().filter(|c| allowed(&c.view)) {
                     let list = views.entry(c.view.clone()).or_insert_with(|| json!([]));
@@ -712,19 +739,43 @@ fn stored_json(q: &queries::StoredQuery) -> Value {
     })
 }
 
-/// `ai.askQueries` → `{saved, history}`.
+fn profiles(app: &App) -> ConfigProfiles {
+    ConfigProfiles::new(&app.config().paths.settings)
+}
+
+/// `ai.askQueries` → `{saved, history, inProfiles, profiles}`: Abfragen des Crawls und aller Profile, dazu die Namen der
+/// Profile als Ziel für „Speichern“.
 fn ask_queries<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
         let s = super::catalog::session(app, &ctx)?;
+        let store = profiles(app);
+        let (names, stored) = app
+            .write_queue()
+            .submit_admin(move || {
+                let error = |e| crate::runtime::error::store_error(&e);
+                Ok((
+                    store.names().map_err(error)?,
+                    store.queries().map_err(error)?,
+                ))
+            })
+            .await?;
+        let stored: Vec<Value> = stored
+            .into_iter()
+            .map(|(profile, q)| {
+                json!({ "profile": profile, "name": q.name, "question": q.question, "sql": q.sql })
+            })
+            .collect();
         app.read_pool()
-            .run(s.key, |file, _| {
+            .run(s.key, move |file, _| {
                 let list = |q: Vec<queries::StoredQuery>| -> Vec<Value> {
                     q.iter().map(stored_json).collect()
                 };
                 Ok(json!({
                     "saved": list(queries::saved(file.conn())?),
                     "history": list(queries::history(file.conn())?),
+                    "inProfiles": stored,
+                    "profiles": names,
                 }))
             })
             .await
@@ -738,19 +789,36 @@ struct SaveArgs {
     #[serde(default)]
     question: String,
     sql: String,
+    /// Name des Profils; ohne Angabe die Crawl-Datei.
+    #[serde(default)]
+    profile: Option<String>,
 }
 
-/// `ai.askSave`: speichert die Abfrage unter ihrem Namen in der Crawl-Datei; derselbe Name ersetzt.
+/// `ai.askSave`: speichert die Abfrage unter ihrem Namen in der Crawl-Datei oder im Profil; derselbe Name ersetzt.
 fn ask_save<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
         let args: SaveArgs = parse_args(args)?;
-        let s = super::catalog::session(app, &ctx)?;
-        crate::session::writable(&s)?;
         let chars = args.name.trim().chars().count();
         if !(1..=queries::MAX_NAME_CHARS).contains(&chars) || args.sql.trim().is_empty() {
             return Err(CmdError::invalid_input("err-ask-name", "name"));
         }
+        if let Some(profile) = args.profile {
+            let query = SavedQuery {
+                name: args.name.trim().to_string(),
+                question: args.question,
+                sql: args.sql,
+            };
+            return change_profile(app, profile, move |all| {
+                match all.iter_mut().find(|q| q.name == query.name) {
+                    Some(present) => *present = query,
+                    None => all.push(query),
+                }
+            })
+            .await;
+        }
+        let s = super::catalog::session(app, &ctx)?;
+        crate::session::writable(&s)?;
         let now = app.config().clock.now().to_db();
         app.write_queue()
             .submit_file(&s.key, move |file| {
@@ -762,22 +830,45 @@ fn ask_save<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRes
     })
 }
 
-#[derive(Debug, Clone, Deserialize)]
-struct DeleteArgs {
-    id: i64,
+async fn change_profile(
+    app: &App,
+    profile: String,
+    change: impl FnOnce(&mut Vec<SavedQuery>) + Send + 'static,
+) -> CmdResult {
+    let store = profiles(app);
+    app.write_queue()
+        .submit_admin(move || {
+            store
+                .update_queries(&profile, change)
+                .map_err(|e| crate::runtime::error::store_error(&e))
+        })
+        .await?;
+    Ok(Value::Null)
 }
 
-/// `ai.askDelete`: entfernt eine gespeicherte Abfrage oder einen Eintrag des Verlaufs.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum DeleteArgs {
+    Stored { id: i64 },
+    InProfile { profile: String, name: String },
+}
+
+/// `ai.askDelete`: entfernt eine gespeicherte Abfrage des Crawls oder eines Profils oder einen Eintrag des Verlaufs.
 fn ask_delete<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
-        let args: DeleteArgs = parse_args(args)?;
+        let id = match parse_args(args)? {
+            DeleteArgs::Stored { id } => id,
+            DeleteArgs::InProfile { profile, name } => {
+                return change_profile(app, profile, move |all| all.retain(|q| q.name != name))
+                    .await
+            }
+        };
         let s = super::catalog::session(app, &ctx)?;
         crate::session::writable(&s)?;
         app.write_queue()
             .submit_file(&s.key, move |file| {
-                queries::delete(file.conn(), args.id)
-                    .map_err(|e| crate::runtime::error::store_error(&e))
+                queries::delete(file.conn(), id).map_err(|e| crate::runtime::error::store_error(&e))
             })
             .await?;
         Ok(Value::Null)
@@ -818,5 +909,7 @@ mod tests {
         assert_eq!(text(&json!("=1+1"), false), Cell::Text("=1+1".into()));
         assert_eq!(text(&json!(-5), true), Cell::Int(-5));
         assert_eq!(text(&Value::Null, true), Cell::Null);
+        assert_eq!(guarded("=kopf", true), "'=kopf");
+        assert_eq!(guarded("=kopf", false), "=kopf");
     }
 }

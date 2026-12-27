@@ -27,6 +27,9 @@ export interface Answer {
 export interface Execution { result: ResultInfo | null; error: QueryError | null; canCorrect: boolean }
 export type Views = Record<string, string[]>;
 export interface StoredQuery { id: number; name: string; question: string; sql: string; createdAt: string }
+/** Im Profil gespeichert, für jeden Crawl (AI-105). */
+export interface ProfileQuery { profile: string; name: string; question: string; sql: string }
+export interface Queries { saved: StoredQuery[]; history: StoredQuery[]; inProfiles: ProfileQuery[]; profiles: string[] }
 export interface Limits { timeoutSecs: number; rowLimit: number }
 export interface AskArgs extends Limits { question: string; samples: boolean; confirm: boolean; rounds: number; correct: boolean; confirmed: boolean }
 export type Cell = string | number | boolean | null;
@@ -42,9 +45,11 @@ export const askApi = {
   execute: (args: Limits & { sql: string; name: string; rounds: number }) => result<Execution>(ai.askExecute(arg(args))),
   rows: (resultId: number, offset: number, limit: number) => result<{ rows: Cell[][] }>(ai.askRows({ resultId, offset, limit })),
   filter: (resultId: number) => result<{ tab: string; tree: RuleNode; addresses: number }>(ai.askFilter({ resultId })),
-  queries: () => result<{ saved: StoredQuery[]; history: StoredQuery[] }>(ai.askQueries()),
-  save: (name: string, question: string, sql: string) => ai.askSave({ name, question, sql }),
+  queries: async (): Promise<Queries> => ({ saved: [], history: [], inProfiles: [], profiles: [], ...(await result<Partial<Queries>>(ai.askQueries())) }),
+  /** `profile` leer: in der Crawl-Datei. */
+  save: (name: string, question: string, sql: string, profile = "") => ai.askSave({ name, question, sql, ...(profile && { profile }) }),
   remove: (id: number) => ai.askDelete({ id }),
+  removeFromProfile: (profile: string, name: string) => ai.askDelete({ profile, name }),
 };
 
 /** Meldungen des Kerns, die `ai/run` nicht kennt; `null` = dort nachsehen. */

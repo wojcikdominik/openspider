@@ -175,6 +175,25 @@ describe("Ablauf", () => {
     expect(await screen.findByText("Abfrage „Neu“ gespeichert.")).toBeVisible();
     expect(calls("ai.askSave")[0]!.args).toEqual({ name: "Neu", question: "", sql: "SELECT 7" });
   });
+
+  // spec: AI-105
+  it("speichert, führt aus und löscht eine Abfrage im Profil", async () => {
+    core.handlers.set("ai.askQueries", () => ({ saved: [], history: [], profiles: ["Shop"], inProfiles: [{ profile: "Shop", name: "Aus dem Profil", question: "", sql: "SELECT 8" }] }));
+    core.handlers.set("ai.askSave", () => null);
+    core.handlers.set("ai.askDelete", () => null);
+    render(<AskPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Aus dem Profil", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Ausführen" }));
+    await screen.findByRole("table");
+    expect(calls("ai.askExecute")[0]!.args).toMatchObject({ sql: "SELECT 8", name: "Aus dem Profil" });
+    expect(calls("ai.askRun")).toHaveLength(0);
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Neu" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Speichern in" }), { target: { value: "Shop" } });
+    fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+    await waitFor(() => expect(calls("ai.askSave")[0]?.args).toEqual({ name: "Neu", question: "", sql: "SELECT 8", profile: "Shop" }));
+    fireEvent.click(screen.getByRole("button", { name: "„Aus dem Profil“ löschen", hidden: true }));
+    await waitFor(() => expect(calls("ai.askDelete")[0]?.args).toEqual({ profile: "Shop", name: "Aus dem Profil" }));
+  });
 });
 
 describe("Filteransicht und Export", () => {

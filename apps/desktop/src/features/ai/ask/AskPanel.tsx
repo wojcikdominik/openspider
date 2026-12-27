@@ -5,9 +5,10 @@ import { useLanguageStore, useT } from "../../../i18n";
 import { segment } from "../../../ipc/segment";
 import { useSession } from "../../../state/session";
 import { Button } from "../../../ui/primitives/Button";
+import { EmptyState } from "../../../ui/primitives/EmptyState";
 import { Checkbox } from "../../../ui/primitives/fields";
 import { openExport } from "../../export/model";
-import { askApi, type StoredQuery, type Views } from "./api";
+import { askApi, type Queries, type StoredQuery, type Views } from "./api";
 import { clearFilterView, openFilterView, useAskFilter, watchFilterView } from "./filterView";
 import { askErrorText, askQuestion, runQuery, showCrawl, useAsk } from "./model";
 import { ResultTable } from "./ResultTable";
@@ -15,6 +16,7 @@ import { SqlEditor } from "./SqlEditor";
 import "./ask.css";
 
 const SEGMENT_COLOR = "#1E88E5";
+const NO_QUERIES: Queries = { saved: [], history: [], inProfiles: [], profiles: [] };
 
 function NumberField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
   const [text, setText] = useState(String(value));
@@ -34,22 +36,24 @@ export function AskPanel() {
   const s = useAsk();
   const filter = useAskFilter((f) => f.open);
   const [schema, setSchema] = useState<{ text: string; views: Views } | null>(null);
-  const [queries, setQueries] = useState<{ saved: StoredQuery[]; history: StoredQuery[] }>({ saved: [], history: [] });
+  const [queries, setQueries] = useState<Queries>(NO_QUERIES);
   const [saveName, setSaveName] = useState("");
+  /** Ziel von „Speichern“: leer = Crawl-Datei, sonst Name des Profils. */
+  const [target, setTarget] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const fail = useCallback((e: unknown) => useAsk.setState({ error: askErrorText(e) }), []);
   const reload = useCallback(() => { askApi.queries().then(setQueries).catch(() => undefined); }, []);
   useEffect(() => watchFilterView(), []);
   useEffect(() => {
     showCrawl(crawl);
-    setSchema(null); setQueries({ saved: [], history: [] }); setNote(null);
+    setSchema(null); setQueries(NO_QUERIES); setNote(null);
     if (crawl === null) return;
     let live = true;
     askApi.schema().then((x) => { if (live) setSchema(x); }).catch((e: unknown) => { if (live) fail(e); });
     askApi.queries().then((x) => { if (live) setQueries(x); }).catch(() => undefined);
     return () => { live = false; };
   }, [crawl, fail]);
-  if (crawl === null) return <p>{t("sidebar-no-crawl")}</p>;
+  if (crawl === null) return <div className="os-ask" data-ai-area="ask"><EmptyState state={{ code: "NO_DATA_YET" }} /></div>;
 
   const money = (micro: number) => new Intl.NumberFormat(lang, { minimumFractionDigits: 4, maximumFractionDigits: 6 }).format(micro / 1e6);
   const busy = s.busy !== null;
@@ -78,21 +82,20 @@ export function AskPanel() {
     await segment.save({ segments: [...list, { id, name, color: SEGMENT_COLOR, order: list.length, rules: f.tree }] });
     return t("ask-segment-saved", { name });
   });
-  const save = () => act(async () => { await askApi.save(saveName.trim(), s.question, s.sql); reload(); return t("ask-saved", { name: saveName.trim() }); });
-  const remove = (id: number) => act(async () => { await askApi.remove(id); reload(); return null; });
-  const load = (q: StoredQuery) => useAsk.setState({ sql: q.sql, question: q.question, name: q.name || q.question, answer: null, steps: [], result: null, queryError: null, error: null, confirmCost: null });
+  const save = () => act(async () => { await askApi.save(saveName.trim(), s.question, s.sql, target); reload(); return t("ask-saved", { name: saveName.trim() }); });
+  const remove = (work: Promise<unknown>) => act(async () => { await work; reload(); return null; });
+  const load = (q: Pick<StoredQuery, "name" | "question" | "sql">) => useAsk.setState({ sql: q.sql, question: q.question, name: q.name || q.question, answer: null, steps: [], result: null, queryError: null, error: null, confirmCost: null });
+  const entry = (key: string | number, title: string, q: Pick<StoredQuery, "name" | "question" | "sql">, onRemove: () => void, hint?: string) => <li key={key}>
+    <button type="button" className="os-link" disabled={busy} title={q.sql} onClick={() => load(q)}>{title}</button>
+    {hint && <span className="os-hint">{hint}</span>}
+    <Button variant="tool" isDisabled={busy} aria-label={t("ask-delete", { name: title })} onPress={onRemove}>{t("ask-delete-short")}</Button>
+  </li>;
   const listed = (label: string, list: StoredQuery[], empty: string) => <details className="os-ask-list">
     <summary>{label}</summary>
-    {list.length === 0 ? <p className="os-hint">{empty}</p> : <ul>{list.map((q) => {
-      const title = q.name || q.question;
-      return <li key={q.id}>
-        <button type="button" className="os-link" disabled={busy} title={q.sql} onClick={() => load(q)}>{title}</button>
-        <Button variant="tool" isDisabled={busy} aria-label={t("ask-delete", { name: title })} onPress={() => remove(q.id)}>{t("ask-delete-short")}</Button>
-      </li>;
-    })}</ul>}
+    {list.length === 0 ? <p className="os-hint">{empty}</p> : <ul>{list.map((q) => entry(q.id, q.name || q.question, q, () => remove(askApi.remove(q.id))))}</ul>}
   </details>;
 
-  return <div className="os-ask" aria-busy={busy}>
+  return <div className="os-ask" data-ai-area="ask" aria-busy={busy}>
     <form onSubmit={submit}>
       <label className="os-label">{t("ask-question")}
         <textarea className="os-input" rows={3} maxLength={2000} value={s.question} onChange={(e) => useAsk.setState({ question: e.target.value, confirmCost: null })}
@@ -150,9 +153,19 @@ export function AskPanel() {
     <div className="os-ask-save">
       <label className="os-label">{t("ask-name")}
         <input className="os-input" maxLength={200} value={saveName} onChange={(e) => setSaveName(e.target.value)} /></label>
+      {queries.profiles.length > 0 && <label className="os-label">{t("ask-save-target")}
+        <select className="os-input" value={target} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">{t("ask-save-crawl")}</option>
+          {queries.profiles.map((name) => <option key={name} value={name}>{t("ask-save-profile", { name })}</option>)}
+        </select></label>}
       <Button variant="secondary" isDisabled={busy || !saveName.trim() || !s.sql.trim()} onPress={save}>{t("ask-save")}</Button>
     </div>
     {listed(t("ask-saved-queries"), queries.saved, t("ask-saved-empty"))}
+    {queries.inProfiles.length > 0 && <details className="os-ask-list">
+      <summary>{t("ask-profile-queries")}</summary>
+      <ul>{queries.inProfiles.map((q) => entry(JSON.stringify([q.profile, q.name]), q.name, q,
+        () => remove(askApi.removeFromProfile(q.profile, q.name)), t("ask-save-profile", { name: q.profile })))}</ul>
+    </details>}
     {listed(t("ask-history"), queries.history, t("ask-history-empty"))}
     <details><summary>{t("ask-schema")}</summary>
       <p className="os-hint">{t("ask-schema-hint")}</p>

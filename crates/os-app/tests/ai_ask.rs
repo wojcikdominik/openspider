@@ -258,6 +258,14 @@ async fn a_failed_query_is_corrected_and_a_rejected_one_never_runs_unasked() {
     );
     let second = b.ask(json!({"question": question, "correct": true})).await;
     assert_eq!((&second["waits"], b.sent()), (&json!(true), 4));
+    // Derselbe Fehler geht kein zweites Mal zurück, auch nicht mit einer Antwort aus dem Zwischenspeicher.
+    for rounds in [1, 2] {
+        let again = json!({"question": question, "correct": true, "rounds": rounds});
+        let status = wait_op(&b.app, &b.call("ai.askRun", again).await).await;
+        assert_eq!(status.state, OpState::Failed);
+        assert_eq!(status.error.unwrap().message_key, "err-ask-rounds");
+    }
+    assert_eq!(b.sent(), 4);
 
     let question = "Lösche alles MOCK-ID:b01-delete";
     let answer = b.ask(json!({"question": question, "confirm": false})).await;
@@ -388,4 +396,62 @@ async fn saved_queries_keep_the_limits_and_the_history_lists_the_questions() {
         .contains(&json!("address")));
     assert!(schema["views"].get("q_page_html").is_none());
     assert!(schema["views"].get("q_trap_evidence").is_none());
+}
+
+// spec: AI-105
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_query_of_a_profile_runs_on_another_crawl_without_the_model() {
+    let b = Bench::new().await;
+    let save = |profile: &str| {
+        json!({"name": " Fehlerseiten ", "question": "Welche Seiten fehlen?", "profile": profile,
+               "sql": "SELECT address FROM q_urls WHERE status_code = 404"})
+    };
+    assert!(call(&b.app, "ai.askSave", save("Shop")).await.is_err());
+    let config = b.call("config.get", Value::Null).await["config"].clone();
+    let profile = json!({"name": "Shop", "config": config, "overwrite": true});
+    b.call("profile.save", profile.clone()).await;
+    b.call("ai.askSave", save("Shop")).await;
+    b.call("ai.askSave", save("Shop")).await;
+    // Ein erneutes Speichern des Profils mit der früher gelesenen Konfiguration behält die Abfrage.
+    b.call("profile.save", profile).await;
+
+    let other = crawl(b.dir.path().join("anderer.ospider"));
+    CrawlFile::open(&other, os_store::OpenMode::ReadWrite)
+        .unwrap()
+        .conn()
+        .execute(
+            "UPDATE urls SET address = 'https://zwei.example/' WHERE id = 3",
+            [],
+        )
+        .unwrap();
+    open_in(&b.app, &other);
+    let list = b.call("ai.askQueries", Value::Null).await;
+    assert_eq!(list["saved"], json!([]));
+    assert_eq!(list["profiles"], json!(["Shop"]));
+    let stored = list["inProfiles"].as_array().unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(
+        (&stored[0]["profile"], &stored[0]["name"]),
+        (&json!("Shop"), &json!("Fehlerseiten"))
+    );
+    let run = b
+        .call(
+            "ai.askExecute",
+            json!({"sql": stored[0]["sql"], "name": stored[0]["name"]}),
+        )
+        .await;
+    assert_eq!(run["error"], Value::Null);
+    let rows = b
+        .call("ai.askRows", json!({"resultId": run["result"]["resultId"]}))
+        .await;
+    assert_eq!(rows["rows"], json!([["https://zwei.example/"]]));
+    assert_eq!(b.sent(), 0);
+
+    b.call(
+        "ai.askDelete",
+        json!({"profile": "Shop", "name": "Fehlerseiten"}),
+    )
+    .await;
+    let list = b.call("ai.askQueries", Value::Null).await;
+    assert_eq!(list["inProfiles"], json!([]));
 }
