@@ -883,6 +883,20 @@ mod zeitbudget {
 
     // spec: AI-102
     // acceptance: independent
+    // Wie `one_slow_function_call_does_not_escape_the_time_limit`, mit der Toleranz der Spec (± 1 s): Auch ein Ergebnis, das
+    // erst nach Ablauf des Limits kommt, ist ein Verstoß. Gemessen wird nur die Abfrage, nicht der Crawl.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_slow_function_call_ends_within_the_tolerance() {
+        let c = crawl().await;
+        let sql = "SELECT instr(printf('%.*c', 6000000, 'a'), printf('%.*c', 3000000, 'a') || 'b')";
+        let start = std::time::Instant::now();
+        let got = answer_within(&c.path, sql, 1, Duration::from_secs(60));
+        let took = start.elapsed().as_secs_f64();
+        assert!(took <= 2.0, "{took:.2} s bei Limit 1 s: {got:?}");
+    }
+
+    // spec: AI-102
+    // acceptance: independent
     // „Eine absichtlich langsame Abfrage (rekursive CTE) wird nach 10 s (± 1 s) abgebrochen“.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_default_time_limit_is_ten_seconds() {
