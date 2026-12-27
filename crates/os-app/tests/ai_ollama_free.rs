@@ -144,6 +144,15 @@ async fn suggest(app: &App, mock: &Mock, path: &Path) {
 
 /// Voranschlag einer Aufgabe: ausführbar, Kosten 0, keine Rückfrage.
 async fn assert_free(app: &App, tasks: Value, task: &str) {
+    if task.starts_with("suggest-") {
+        // Wie der Dialog: Er plant vor dem Voranschlag.
+        let plan = call(app, "ai.suggestPlan", json!({ "tasks": tasks })).await;
+        assert_eq!(plan["expectedMicroUsd"], 0, "{plan}");
+        assert_eq!(
+            plan["elements"][0]["estimate"]["provider"], "ollama",
+            "{plan}"
+        );
+    }
     let view = call(app, "ai.costEstimate", json!({ "tasks": tasks })).await;
     let sections = view["sections"].as_array().expect("Abschnitte").iter();
     let row = sections

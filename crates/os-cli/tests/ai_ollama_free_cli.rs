@@ -121,9 +121,11 @@ async fn a_cli_crawl_asks_a_local_model_for_free() {
         .unwrap();
     let cost: i64 = file
         .conn()
-        .query_row("SELECT SUM(cost_microusd) FROM ai_requests", [], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT COALESCE(SUM(cost_microusd), 0) FROM ai_requests",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!((status.as_str(), sent, cost), ("Success", (1, 1), 0));
 }
