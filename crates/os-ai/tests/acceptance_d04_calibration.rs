@@ -153,7 +153,7 @@ fn a_tie_goes_to_the_value_nearest_to_one_half() {
     let s = suggestion(&split(0.62, 0.93), Weights::default()).unwrap();
     assert!(s > 0.62 && s <= 0.67 + 1e-9, "{s}");
     let s = suggestion(&split(0.08, 0.37), Weights::default()).unwrap();
-    assert!(s <= 0.37 && s >= 0.32 - 1e-9, "{s}");
+    assert!((0.32 - 1e-9..=0.37).contains(&s), "{s}");
 }
 
 // spec: AI-043
