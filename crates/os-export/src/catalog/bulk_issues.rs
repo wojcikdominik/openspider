@@ -57,10 +57,24 @@ pub const OVERVIEW_HEADER: [&str; 8] = [
     "Why It Matters",
 ];
 
-/// Enthält die Liste Issues aus KI-Antworten? Nur dann hat die Übersicht die Spalte `Detection` (08 AI-041); ohne sie bleibt
-/// die Datei wie in OUT-025.
-fn detects(catalog: &issues::Issues, rows: &[IssueRow]) -> bool {
-    rows.iter().any(|r| catalog.detection(&r.id).is_some())
+/// Bietet die Tab-Liste Issues aus KI-Antworten an (aktive Frage, Schalter an)? Nur dann hat die Übersicht die Spalte
+/// `Detection` (08 AI-041); ohne sie bleibt die Datei wie in OUT-025. Hängt nicht an den Zählern, damit Kopfzeile und Zeilen
+/// auch dann zusammenpassen, wenn zwischen beiden Antworten eintreffen.
+fn detects(catalog: &issues::Issues, tabs: &[TabDef]) -> bool {
+    catalog.iter().filter(|e| e.detection().is_some()).any(|e| {
+        tabs.iter().any(|t| {
+            t.id == e.tab
+                && t.filters
+                    .iter()
+                    .any(|f| f.id.eq_ignore_ascii_case(&e.filter))
+        })
+    })
+}
+
+/// Kopfzeile der Übersicht für Kataloge, die Kopf und Zeilen getrennt schreiben (Panel-Export „Sidebar:Issues“).
+pub(crate) fn table_header(job: &crate::catalog::TableJob<'_>) -> Result<Vec<String>, ExportError> {
+    let catalog = issues::Issues::new(job.cfg);
+    Ok(overview_header(detects(&catalog, job.tabs)))
 }
 
 fn overview_header(detection: bool) -> Vec<String> {
@@ -346,7 +360,7 @@ pub fn export_in_with_options(
     let counts = filter_counts_in(tabs, file, cfg)?;
     let catalog = issues::Issues::new(cfg);
     let rows = catalog.from_counts(&counts);
-    let detection = detects(&catalog, &rows);
+    let detection = detects(&catalog, tabs);
     let dir = out_dir.join(DIR_NAME);
     let ext = format.extension();
     let mut out = IssuesExport::default();
@@ -464,7 +478,7 @@ pub fn export_to(
     let counts = filter_counts_in(job.tabs, job.file, job.cfg)?;
     let catalog = issues::Issues::new(job.cfg);
     let rows = catalog.from_counts(&counts);
-    let detection = detects(&catalog, &rows);
+    let detection = detects(&catalog, job.tabs);
     let cfg_json = serde_json::to_value(job.cfg).unwrap_or_default();
     writer.header(&overview_header(detection))?;
     let kinds = overview_kinds(detection);
