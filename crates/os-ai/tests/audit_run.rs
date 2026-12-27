@@ -221,6 +221,52 @@ async fn nothing_is_sent_without_consent_confirmation_or_budget() {
     }
 }
 
+// spec: AI-106, AI-013
+// Der erste Block passt nicht ins Budget, der zweite allein schon: Nach der Ablehnung wird trotzdem nichts gesendet.
+#[tokio::test]
+async fn a_smaller_block_is_not_sent_after_the_budget_rejected_a_larger_one() {
+    let template = input().issues[2].clone();
+    let issues = |count: usize, text: &str| -> Vec<_> {
+        (0..count)
+            .map(|i| {
+                let mut issue = template.clone();
+                issue.id = format!("block-{}-{i}", text.len());
+                issue.description = text.into();
+                issue
+            })
+            .collect()
+    };
+    let with = |issues| AuditInput { issues, ..input() };
+    let large = issues(20, &"Text ".repeat(20_000));
+    let small = issues(1, "Text");
+    let mut both = large.clone();
+    both.extend(small.clone());
+
+    // Grenze: der niedrigste Voranschlag des großen Blocks, seine Reservierung liegt darüber.
+    let mut b = Bench::new().await;
+    let job = b.job(with(large), JobConfirmation::Unconfirmed);
+    let limit = estimate_audit(&b.env(NO_CONFIRMATION), &job)
+        .unwrap()
+        .estimate
+        .low
+        .unwrap();
+    b.config.ai.budget.crawl = limit;
+    let outcome = b.run(&b.env(NO_CONFIRMATION), with(both)).await;
+    assert_eq!((outcome.plan, outcome.requests, b.sent()), (None, 0, 0));
+    assert_eq!(
+        outcome.statuses.get("Budget exceeded"),
+        Some(&2),
+        "{:?}",
+        outcome.statuses
+    );
+
+    // Gegenprobe: Mit derselben Grenze auf einer frischen Datei geht der kleine Block allein hinaus.
+    let mut alone = Bench::new().await;
+    alone.config = b.config.clone();
+    alone.run(&alone.env(NO_CONFIRMATION), with(small)).await;
+    assert_eq!(alone.sent(), 1);
+}
+
 // spec: AI-106, AI-020
 #[tokio::test]
 async fn a_refusal_keeps_the_previous_plan() {
