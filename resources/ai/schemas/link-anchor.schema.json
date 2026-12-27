@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "sentence": {
+      "type": "string"
+    },
+    "anchor": {
+      "type": "string"
+    },
+    "fit": {
+      "type": "number"
+    },
+    "abstain": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "sentence",
+    "anchor",
+    "fit",
+    "abstain"
+  ],
+  "additionalProperties": false
+}

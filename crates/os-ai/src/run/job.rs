@@ -252,7 +252,10 @@ fn hold_pending(
 
 /// Namen der Segmente in der Reihenfolge der gespeicherten Zuordnung (`segment_id` = Position): die Definitionen,
 /// mit denen `url_segments` zuletzt geschrieben wurde (`crawl_meta.segments.definitions`), sonst die des Laufs.
-fn segment_names(file: &CrawlFile, config: &CrawlConfig) -> Result<Vec<String>, StoreError> {
+pub(crate) fn segment_names(
+    file: &CrawlFile,
+    config: &CrawlConfig,
+) -> Result<Vec<String>, StoreError> {
     let list = match file.get_meta("segments.definitions")? {
         Some(json) => {
             serde_json::from_str::<os_model::config::SegmentsConfig>(&json)
@@ -632,7 +635,7 @@ impl Tools {
 
 /// Cache-Optionen eines Laufs: „Refusals erneut versuchen“ umgeht den Cache nur für Refusals (08 AI-015), in Lauf und
 /// Voranschlag gleich (M4-D02b).
-fn cache_options(selection: Selection) -> crate::cache::CacheOptions {
+pub(crate) fn cache_options(selection: Selection) -> crate::cache::CacheOptions {
     crate::cache::CacheOptions {
         retry_refusals: selection == Selection::Refusals,
         ..crate::cache::CacheOptions::default()
