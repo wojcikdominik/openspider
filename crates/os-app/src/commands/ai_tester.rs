@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use futures_util::future::BoxFuture;
-use os_ai::decisions::exec::{ControlState, RunControl, RunItem};
+use os_ai::decisions::exec::{RunControl, RunItem};
 use os_ai::decisions::format::{self, QuestionDef, Subject};
 use os_ai::decisions::input::{ImageData, SubjectData};
 use os_ai::decisions::library;
@@ -375,7 +375,12 @@ fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
                 }
                 let control = RunControl::new();
                 let abort = control.clone();
-                let _cancel = token.on_cancel(move || abort.abort());
+                let cancelled = Arc::new(tokio::sync::Notify::new());
+                let notify = cancelled.clone();
+                let _cancel = token.on_cancel(move || {
+                    abort.abort();
+                    notify.notify_one();
+                });
                 let ledger = budget.clone();
                 let id = question.id.clone();
                 // Erst die Eingabe: Ein ungültiger Test sendet nichts, auch keinen Abruf einer Modellliste.
@@ -393,10 +398,9 @@ fn tester_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdR
                 // Einen Voranschlag mit Bestätigung hat der Tester nicht, ihn begrenzt das Testbudget (AI-042). Ein erst
                 // jetzt bekannter Preis hebt deshalb nichts auf; er gilt schon für die Reservierung.
                 let needs = tester::model_needs(&env, &question, &paths);
-                let mut state = control.subscribe();
                 let prepared = tokio::select! {
                     prepared = super::ai_models::prepare(&owned, env, &needs, &s.path) => prepared?,
-                    _ = state.wait_for(|s| *s != ControlState::Running) => {
+                    _ = cancelled.notified() => {
                         return Err(CmdError::new(ErrorCode::Cancelled, "err-cancelled"));
                     }
                 };
