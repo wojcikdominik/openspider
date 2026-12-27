@@ -157,14 +157,11 @@ async fn collect(
                 .as_ref()
                 .is_some_and(|s| pending.contains(s))
             {
-                return Err(CmdError::invalid_input(
-                    "err-ai-audit-segment-pending",
-                    "segment",
-                ));
+                return Ok(Ok(None));
             }
             let visible = |tabs| super::ai_preview::visible_tabs(switch, tabs);
             let input = ai_report::collect(file, &config, &options, &visible, &cancel);
-            Ok(input.map(|input| (input, pending)))
+            Ok(input.map(|input| Some((input, pending))))
         })
         .await?
         .map_err(|e| {
@@ -173,7 +170,8 @@ async fn collect(
                 false => ErrorCode::Store,
             };
             CmdError::new(code, "err-ai-audit-facts").with_detail(e.to_string())
-        })
+        })?
+        .ok_or_else(|| CmdError::invalid_input("err-ai-audit-segment-pending", "segment"))
 }
 
 fn job(s: &SessionInfo, input: AuditInput, confirmed: bool) -> AuditJob {
@@ -278,9 +276,7 @@ fn audit_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdRe
 /// Der gespeicherte Plan der Datei des Fensters.
 async fn load(app: &App, ctx: &CallCtx) -> Result<Option<ActionPlan>, CmdError> {
     let s = session(app, ctx)?;
-    app.read_pool()
-        .run(s.key, |file, _| load_plan(file).map_err(Into::into))
-        .await
+    app.read_pool().run(s.key, |file, _| load_plan(file)).await
 }
 
 /// `ai.auditGet` → `{segments, plan}`; `plan` ist vor dem ersten Lauf `null`, sonst `{options, title, blocks, fileName}`.
