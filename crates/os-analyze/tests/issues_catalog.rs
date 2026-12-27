@@ -216,7 +216,14 @@ fn rule_prefix_matches_type_and_priority_or_override_is_given() {
             e.id
         );
         if let Some(reason) = &e.override_reason {
-            assert!(reason.starts_with("benchmark-parity"), "{}: {reason}", e.id);
+            // `ymyl-impact`: 08 AI-041 (YMYL With Low Content Quality (AI)).
+            assert!(
+                ["benchmark-parity", "ymyl-impact"]
+                    .iter()
+                    .any(|p| reason.starts_with(p)),
+                "{}: {reason}",
+                e.id
+            );
         }
     }
 }
