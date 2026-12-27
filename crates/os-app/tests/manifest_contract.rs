@@ -42,6 +42,8 @@ const CATALOG_4_4: &[&str] = &[
     "crawl.saveAs",
     "crawl.recrawl",
     "crawl.remove",
+    "crawl.errorRecheckPreview", // CRAWL-131, UI-114 (Nachtrag 27.12.2026)
+    "crawl.errorRecheck",
     "crawl.addUrls",
     "crawl.path",
     "analysis.start",
@@ -340,6 +342,7 @@ const LONG_RUNNING: &[&str] = &[
     "crawl.saveAs",
     "crawl.recrawl",
     "crawl.remove",
+    "crawl.errorRecheck",
     "crawl.addUrls",
     "analysis.start",
     "detail.sourceDiff",
