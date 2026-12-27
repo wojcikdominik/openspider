@@ -604,7 +604,8 @@ pub fn commit(conn: &Connection, c: &SuggestionCommit) -> Result<Vec<i64>, Store
 }
 
 /// Legt Einträge `Pending` für die URLs des Geltungsbereichs an (vor dem Senden, AI-020: offen). Vorhandene
-/// Nutzerentscheidungen (Review, übernommener Wert) und Fokus-Begriffe bleiben erhalten.
+/// Nutzerentscheidungen (Review, übernommener Wert) und Fokus-Begriffe bleiben erhalten; nur `Rejected` wird `Open`, weil
+/// die abgelehnten Kandidaten ersetzt werden.
 pub fn mark_pending(
     conn: &Connection,
     element: &str,
@@ -620,7 +621,11 @@ pub fn mark_pending(
             r.run_id = run_id;
             r.focus = focus.get(&url_id).cloned();
             if let Some(old) = old {
-                r.review = old.review;
+                // Abgelehnt waren die alten Kandidaten; die neuen gehören wieder in die Arbeitsliste `Open` (AI-076).
+                r.review = match old.review {
+                    ReviewStatus::Rejected => ReviewStatus::Open,
+                    kept => kept,
+                };
                 r.accepted = old.accepted;
                 r.subject = old.subject;
             }
@@ -1089,6 +1094,28 @@ mod tests {
             .unwrap();
         assert_eq!(requests, 1);
         assert!(load(&conn, 99, ELEMENT_TITLE).unwrap().is_none());
+    }
+
+    // spec: AI-076 [M4]
+    // Ein neuer Lauf ersetzt abgelehnte Kandidaten: Der Eintrag ist danach wieder `Open`, auch nach dem Speichern der Antwort.
+    #[test]
+    fn a_new_run_reopens_a_rejected_entry() {
+        let conn = db();
+        let mut r = record();
+        r.review = ReviewStatus::Rejected;
+        save(&conn, &r).unwrap();
+        mark_pending(&conn, ELEMENT_TITLE, &[1], None).unwrap();
+        let pending = load(&conn, 1, ELEMENT_TITLE).unwrap().unwrap();
+        assert_eq!(pending.review, ReviewStatus::Open);
+        let answer = SuggestionCommit {
+            requests: Vec::new(),
+            cache: Vec::new(),
+            record: record(),
+        };
+        commit(&conn, &answer).unwrap();
+        let done = load(&conn, 1, ELEMENT_TITLE).unwrap().unwrap();
+        assert_eq!(done.review, ReviewStatus::Open);
+        assert!(!done.candidates.is_empty());
     }
 
     // spec: AI-070 [M4]
