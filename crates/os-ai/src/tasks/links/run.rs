@@ -66,9 +66,12 @@ const ROUNDS: usize = 2;
 /// Liest die Seiten einer Crawl-Datei mit Text (App: `os_engine::ai_input::load_pages`).
 pub type PageLoader = Arc<dyn Fn(&Path) -> Result<Vec<PageAiFields>, String> + Send + Sync>;
 
+/// Text einer Seite mit den Stellen (Bytes) ihrer Links darin.
+pub type LinkedText = (String, Vec<Range<usize>>);
+
 /// Liest den Text einer Seite mit den Stellen ihrer Links (App: `os_engine::ai_input::linked_text`); `None` ohne gespeichertes HTML.
 pub type LinkedTextReader =
-    Arc<dyn Fn(&Path, i64) -> Result<Option<(String, Vec<Range<usize>>)>, String> + Send + Sync>;
+    Arc<dyn Fn(&Path, i64) -> Result<Option<LinkedText>, String> + Send + Sync>;
 
 /// Bestimmt den Embedding-Satz einer Datei (App: `os_analyze::semantic::active_set`).
 pub type VectorChooser = Arc<
@@ -877,7 +880,7 @@ impl<'a> Session<'a> {
             row.details.fit = None;
             row.details.violations = violations;
         };
-        let only_status = |row: &mut Suggestion, status: AiStatus| {
+        let only_status = |row: &mut Suggestion, status: &AiStatus| {
             finish(row, status.to_string(), Vec::new());
             store::commit(
                 run.conn,
@@ -888,15 +891,24 @@ impl<'a> Session<'a> {
             )
         };
         let Some(input) = self.compose(row.source, row.target) else {
-            return only_status(&mut row, AiStatus::SkippedInputUnavailable);
+            return only_status(&mut row, &AiStatus::SkippedInputUnavailable);
         };
-        let plan = match (&self.plan, self.standing()) {
-            (Ok(plan), None) => plan,
-            (_, Some(status)) => return only_status(&mut row, status),
-            (Err(status), None) => return only_status(&mut row, status.clone()),
+        let source = self.source(run.conn, row.source)?;
+        // Ohne neue Antwort bleibt ein fertiger Vorschlag stehen, solange er zum heutigen Text passt.
+        let keep = row.is_valid()
+            && {
+                let stored = json!({"sentence": row.details.sentence, "anchor": row.anchor, "fit": row.details.fit, "abstain": false});
+                matches!(
+                    check::check(&stored, &source, &self.generic),
+                    Verdict::Valid { .. }
+                )
+            };
+        let plan = match &self.plan {
+            Ok(plan) => plan,
+            Err(_) if keep => return Ok(()),
+            Err(status) => return only_status(&mut row, status),
         };
         row.details.model = Some(plan.model.id.clone());
-        let source = self.source(run.conn, row.source)?;
         let cache = ResultCache::new(run.conn, self.cache_options());
         let base = template().instructions();
         let mut feedback: Option<String> = None;
@@ -926,7 +938,16 @@ impl<'a> Session<'a> {
                     };
                     (round, commit, Vec::new())
                 }
+                // Erst hier: Treffer im Cache brauchen weder Einwilligung noch Zugang, es geht nichts hinaus (wie bei Fragen und
+                // Vorschlägen mit Text).
                 Lookup::Miss => {
+                    if let Some(status) = self.standing() {
+                        return if keep {
+                            Ok(())
+                        } else {
+                            only_status(&mut row, &status)
+                        };
+                    }
                     let text = match &feedback {
                         Some(f) => format!("{base}\n\n{f}"),
                         None => base.clone(),
@@ -957,8 +978,11 @@ impl<'a> Session<'a> {
             let answer = match round {
                 Round::Open => return self.save(run, &commit, holds),
                 Round::Status(status) => {
-                    finish(&mut row, status.to_string(), Vec::new());
-                    commit.row = Some(row);
+                    let answered = matches!(status, AiStatus::Refusal | AiStatus::InvalidOutput);
+                    if answered || !keep {
+                        finish(&mut row, status.to_string(), Vec::new());
+                        commit.row = Some(row);
+                    }
                     return self.save(run, &commit, holds);
                 }
                 Round::Answer(answer) => answer,

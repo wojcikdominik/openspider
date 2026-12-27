@@ -250,8 +250,12 @@ async fn the_same_words_linked_in_another_sentence_stay_usable() {
     }
     job.loader = Arc::new(move |_: &Path| Ok(pages.clone()));
     let at = text.find("dichtes Zelt").unwrap();
-    job.linked_text =
-        Arc::new(move |_: &Path, _| Ok(Some((text.clone(), vec![at..at + "dichtes Zelt".len()]))));
+    job.linked_text = Arc::new(move |_: &Path, _| {
+        Ok(Some((
+            text.clone(),
+            std::iter::once(at..at + "dichtes Zelt".len()).collect(),
+        )))
+    });
     assert_eq!(run(&b.env, &job).await.unwrap().requests, 2);
     let row = b.row();
     assert_eq!(row.status, STATUS_VALID);
@@ -272,6 +276,48 @@ async fn a_fit_outside_zero_to_one_ends_as_invalid_output() {
         os_model::ai::AiStatus::InvalidOutput.to_string()
     );
     assert_eq!((row.anchor, row.details.fit), (None, None));
+}
+
+// spec: AI-091, AI-015, AI-018
+// Nach dem Widerruf der Einwilligung geht nichts hinaus. Der fertige Vorschlag bleibt, ob seine Antwort im Cache steht oder nicht;
+// passt er nicht mehr zum Text der Quelle, gilt der Status des Laufs.
+#[tokio::test]
+async fn a_finished_suggestion_survives_a_run_without_consent() {
+    let server = Scripted::start(vec![answer(SENTENCE, "dichtes Zelt")]).await;
+    let mut b = bench(&server.url, rs::NO_CONFIRMATION).await;
+    b.run().await;
+    let finished = b.row();
+    assert_eq!(finished.status, STATUS_VALID);
+
+    b.env.consent = os_ai::policy::ConsentGate::dialog(Default::default());
+    let same = |row: Suggestion| {
+        assert_eq!(row.status, STATUS_VALID);
+        assert_eq!(
+            (row.anchor, row.details),
+            (finished.anchor.clone(), finished.details.clone())
+        );
+    };
+    b.run().await;
+    same(b.row());
+
+    let with_text = |text: &str| {
+        let mut job = b.job();
+        let mut pages = rs::site_pages("site");
+        for p in &mut pages {
+            p.page_text = Some(text.to_string());
+        }
+        job.loader = Arc::new(move |_: &Path| Ok(pages.clone()));
+        job
+    };
+    // Anderer Text, also kein Treffer im Cache; der Satz steht noch darin.
+    let job = with_text(&format!("Neu. {SENTENCE}"));
+    run(&b.env, &job).await.unwrap();
+    same(b.row());
+
+    let job = with_text("Der Satz ist weg.");
+    run(&b.env, &job).await.unwrap();
+    assert_eq!(b.row().status, "Pending (consent)");
+    assert_eq!(server.seen().len(), 1);
 }
 
 // spec: AI-090, AI-012
