@@ -39,9 +39,14 @@ pub fn crawl_id(path: &std::path::Path) -> String {
 }
 
 impl Mcp {
-    /// Gibt die Klasse `cost` frei, startet den Server der App und verbindet sich.
+    /// Gibt die Klassen `cost` und `crawl` (für `crawl_status`) frei, startet den Server der App und verbindet sich.
     pub async fn start(app: &App) -> Self {
-        command(app, "mcp.setClasses", json!({"classes": ["read", "cost"]})).await;
+        command(
+            app,
+            "mcp.setClasses",
+            json!({"classes": ["read", "crawl", "cost"]}),
+        )
+        .await;
         let ready = command(app, "mcp.start", json!({"port": 0})).await;
         let port = ready["port"].as_u64().unwrap_or_else(|| panic!("{ready}"));
         let token = command(app, "mcp.token", json!({"reveal": true})).await;

@@ -157,8 +157,8 @@ async fn decisions_equal_the_run_of_the_app() {
         for row in stored.iter().filter(|_| over_mcp) {
             let r = &listed[&(json!(row[0]).to_string(), json!(row[1]).to_string())];
             assert_eq!(r["status"], row[2].as_str(), "{r}");
-            assert_eq!(r["source"], row[5].as_str(), "{r}");
-            assert_eq!(r["model"], row[6].as_str(), "{r}");
+            assert_eq!(r["source"].as_str().unwrap_or(""), row[5], "{r}");
+            assert_eq!(r["model"].as_str().unwrap_or(""), row[6], "{r}");
         }
         if over_mcp {
             assert_eq!(listed.len(), stored.len());
@@ -379,14 +379,14 @@ impl Relaunch {
         })
     }
 
-    /// Host-Umschreibung wie in der Ansicht eingestellt.
-    async fn plan(&self) {
+    /// Einstellungen der Ansicht für den ersten Crawl der alten Website.
+    async fn plan(&self, rewrites: Value) {
         call(
             &self.app,
             "ai.redirectsPlan",
             json!({
                 "source": {"kind": "crawl", "path": self.paths[0]},
-                "hostRewrites": [{"from": "www.alt.example", "to": "www.neu.example"}],
+                "hostRewrites": rewrites,
             }),
         )
         .await;
@@ -462,7 +462,7 @@ async fn redirect_mapping_runs_like_the_app_and_keeps_manual_targets() {
     let _s = serial().await;
     let b = relaunch().await;
     let mcp = Mcp::start(&b.app).await;
-    b.plan().await;
+    b.plan(json!([])).await;
 
     // Ohne Einwilligung: Datenfluss statt Lauf.
     let a = mcp.call("redirect_mapping", b.args(0, true)).await;
@@ -482,8 +482,10 @@ async fn redirect_mapping_runs_like_the_app_and_keeps_manual_targets() {
     let rows = by_path(&a.results());
     assert_eq!(rows, b.view().await, "dieselben Zeilen wie die Ansicht");
     assert_eq!(rows.len(), OLD_PAGES.len() + 1);
-    assert_row(&rows, "/", "Still Live", None, None);
-    assert_row(&rows, "/kontakt.html", "Still Live", None, None);
+    // Ohne Host-Umschreibung liegt derselbe Pfad auf einem anderen Host und braucht eine Weiterleitung.
+    for path in ["/", "/kontakt.html"] {
+        assert_row(&rows, path, "Mapped", Some("exact-path"), Some(path));
+    }
     assert_row(
         &rows,
         "/p/77.html",
@@ -498,7 +500,15 @@ async fn redirect_mapping_runs_like_the_app_and_keeps_manual_targets() {
         assert!(!a.trusted.contains(part), "{part} außerhalb: {}", a.trusted);
     }
 
-    // Annahmeschwelle, Ersatzziel und eine Zuordnung von Hand.
+    // Der Nutzer stellt in der App die Host-Umschreibung ein und lässt laufen, dann Annahmeschwelle, Ersatzziel und eine
+    // Zuordnung von Hand.
+    b.plan(json!([{"from": "www.alt.example", "to": "www.neu.example"}]))
+        .await;
+    outcome(&b.app, "ai.redirectsRun", json!({"confirmed": true}))
+        .await
+        .expect("Lauf der App");
+    assert_row(&b.view().await, "/kontakt.html", "Still Live", None, None);
+    let sent = b.sent();
     call(
         &b.app,
         "ai.redirectsSet",
@@ -517,7 +527,7 @@ async fn redirect_mapping_runs_like_the_app_and_keeps_manual_targets() {
         .estimate();
     let a = mcp.call("redirect_mapping", b.args(1, true)).await;
     a.done();
-    assert_eq!(b.sent(), 3, "gleiche Seiten und Kandidaten: 0 Requests");
+    assert_eq!(b.sent(), sent, "gleiche Seiten und Kandidaten: 0 Requests");
     let rows = by_path(&a.results());
     assert_eq!(rows, b.view().await);
     assert!(!rows.contains_key("/p/77.html"), "neu berechnet: {rows:?}");
