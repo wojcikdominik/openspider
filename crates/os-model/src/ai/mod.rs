@@ -1,6 +1,7 @@
 //! Shared AI values; usable by analysis and storage without depending on os-ai.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+pub mod audit;
 pub mod hook;
 pub mod prompts;
 pub mod sizes;

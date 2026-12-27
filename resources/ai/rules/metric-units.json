@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "percent": {
+    "de": ["prozent"],
+    "en": ["percent"]
+  },
+  "units": {
+    "de": ["urls?", "seiten", "klicks?", "sessions?", "impressions?", "issues?", "links?", "bilder", "fehler"],
+    "en": ["urls?", "pages?", "clicks?", "sessions?", "impressions?", "issues?", "links?", "images?", "errors?"]
+  }
+}

@@ -283,6 +283,10 @@ const CATALOG_M4: &[&str] = &[
     "ai.redirectsSet",
     "ai.redirectsCheck",
     "ai.redirectsExport",
+    // M4-M01: Maßnahmenplan (AI-106, AI-107).
+    "ai.auditPlan",
+    "ai.auditGet",
+    "ai.auditExport",
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
     "ai.cacheImport",
     "ai.cacheClear",

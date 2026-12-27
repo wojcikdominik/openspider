@@ -1500,6 +1500,24 @@
     "longRunning": false
   },
   {
+    "name": "ai.auditPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.auditGet",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.auditExport",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
     "name": "ai.questionsSave",
     "args": "JsonValue",
     "ret": "JsonValue",

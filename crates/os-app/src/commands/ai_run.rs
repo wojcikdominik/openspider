@@ -138,6 +138,7 @@ pub fn ensure_registered(app: &App) {
         super::ai_cost::register_estimator(app, Arc::new(estimate));
         super::ai_semantic::register_sources(app);
         super::ai_redirects::register_sources(app);
+        super::ai_audit::register_sources(app);
         super::ai_prompts::register_sources(app);
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
         // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
@@ -166,7 +167,7 @@ pub fn ensure_registered(app: &App) {
 }
 
 /// Fehler der Segmentzuordnung als Command-Fehler.
-fn segment_error(e: os_analyze::segments::SegmentError) -> CmdError {
+pub(crate) fn segment_error(e: os_analyze::segments::SegmentError) -> CmdError {
     let code = match e {
         os_analyze::segments::SegmentError::Cancelled => ErrorCode::Cancelled,
         os_analyze::segments::SegmentError::Invalid(_) => ErrorCode::InvalidInput,
