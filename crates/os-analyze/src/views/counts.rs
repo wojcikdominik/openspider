@@ -277,11 +277,13 @@ fn in_parallel<T: Send>(
     let stamp = super::filter_cache_stamp(file)?;
     let next = AtomicUsize::new(0);
     let path = file.path();
-    let results: Vec<Result<Option<Vec<(usize, T)>>, ViewError>> = std::thread::scope(|scope| {
+    /// Results of one connection with the number of their job.
+    type Part<T> = Result<Option<Vec<(usize, T)>>, ViewError>;
+    let results: Vec<Part<T>> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
                 let (next, stamp, run) = (&next, &stamp, &run);
-                scope.spawn(move || -> Result<Option<Vec<(usize, T)>>, ViewError> {
+                scope.spawn(move || -> Part<T> {
                     let worker = CrawlFile::open(path, os_store::OpenMode::ReadOnly)?;
                     let interrupt = worker.conn().get_interrupt_handle();
                     let _registration = cancel.on_cancel(move || interrupt.interrupt());
