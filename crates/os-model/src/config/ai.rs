@@ -321,14 +321,15 @@ pub struct EmbeddingPairRule {
 /// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
 /// Seit 1.2 auch `decision-vision` (Bildfragen, 08 AI-030, Nachtrag 22.12.2026), `suggest-h1` (AI-074) und `suggest-alt`
-/// (AI-073) sowie die Embeddings (04 INTEG-180).
-pub const TASKS_OFFERED_1_1: [&str; 7] = [
+/// (AI-073) sowie die Embeddings (04 INTEG-180) und der Maßnahmenplan `audit-summary` (AI-106).
+pub const TASKS_OFFERED_1_1: [&str; 8] = [
     "decision",
     "decision-vision",
     "suggest-title",
     "suggest-meta",
     "suggest-h1",
     "suggest-alt",
+    "audit-summary",
     "embedding",
 ];
 
