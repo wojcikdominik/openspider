@@ -1229,25 +1229,16 @@ mod scheduled {
         }
     }
 
-    /// Trägt `reuse_cache` in den Abschnitt `[output.ai]` der gespeicherten Aufgabe ein (Schreibweise der Spec).
-    fn set_reuse_cache(dir: &Path, cache: &Path) -> usize {
-        let mut changed = 0;
-        for e in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
-            let p = e.path();
-            if p.is_dir() {
-                changed += set_reuse_cache(&p, cache);
-            } else if let Ok(text) = std::fs::read_to_string(&p) {
-                if text.lines().any(|l| l.trim() == "[output.ai]") {
-                    let line = format!(
-                        "[output.ai]\nreuse_cache = {}",
-                        json!(cache.display().to_string())
-                    );
-                    std::fs::write(&p, text.replacen("[output.ai]", &line, 1)).unwrap();
-                    changed += 1;
-                }
-            }
-        }
-        changed
+    /// Trägt `reuse_cache` in den KI-Abschnitt der gespeicherten Aufgabe ein (in der Datei `[task.output.ai]`).
+    fn set_reuse_cache(file: &Path, cache: &Path) {
+        const SECTION: &str = "[task.output.ai]\n";
+        let text = std::fs::read_to_string(file).unwrap();
+        assert_eq!(text.matches(SECTION).count(), 1, "{text}");
+        let line = format!(
+            "{SECTION}reuse_cache = {}\n",
+            json!(cache.display().to_string())
+        );
+        std::fs::write(file, text.replacen(SECTION, &line, 1)).unwrap();
     }
 
     // spec: AI-022 [M4]
@@ -1274,11 +1265,7 @@ mod scheduled {
         changed_site(changed.path(), &["product-1", "guide-2", "category-3"]);
         lab.site = start_site(changed.path()).await;
         store.save(task(&lab, true)).unwrap();
-        assert_eq!(
-            set_reuse_cache(lab.env.home.path(), &first),
-            1,
-            "Vorbedingung: genau eine Aufgabendatei mit [output.ai]"
-        );
+        set_reuse_cache(&store.path("c01").unwrap(), &first);
         let run = lab.run(run_task()).await;
         assert_eq!(run.code, 0, "{}", run.dump());
         let all = lab.sent(DECISIONS);
