@@ -493,6 +493,100 @@ fn apache_words(line: &str) -> Vec<String> {
     out
 }
 
+/// Verzeichnisse und Pfade ohne Dateiendung, zum Teil ineinander.
+const NESTED: [(&str, &str); 8] = [
+    ("/shop", "/laden/"),
+    ("/shop/zelt", "/laden/zelte/"),
+    ("/shop/zelt/", "/laden/zelte/alle"),
+    ("/shop/zelt?farbe=rot", "/laden/zelte/rot"),
+    ("/", "/start/"),
+    ("/kontakt/", "/hilfe/"),
+    ("/a.b/c+d/", "/zeichen/"),
+    ("/gr%C3%B6%C3%9Fe%20m/", "/groesse/$1/"),
+];
+/// Adressen, die keine der Regeln aus [`NESTED`] treffen darf.
+const NOT_NESTED: [&str; 11] = [
+    "/shop/",
+    "/shop/anderes",
+    "/shops",
+    "/shop/zelt/anderes.html",
+    "/kontakt",
+    "/kontakt/anfahrt/",
+    "/x/kontakt/",
+    "/aXb/c+d/",
+    "/a.b/ccd/",
+    "/gr%C3%B6%C3%9Fe%20m/tabelle",
+    "/index.html",
+];
+
+fn matches(pattern: &str, text: &str) -> bool {
+    fancy_regex::Regex::new(pattern)
+        .unwrap_or_else(|e| panic!("{pattern}: {e}"))
+        .is_match(text)
+        .unwrap()
+}
+
+/// Ziele aller Regeln, die Apache auf die Anfrage anwenden würde (mod_rewrite in `.htaccess`, dann mod_alias).
+fn apache_hits(out: &str, request: &str) -> Vec<String> {
+    let (path, query) = request.split_once('?').unwrap_or((request, ""));
+    let path = decoded(path);
+    let (mut hits, mut condition) = (Vec::new(), true);
+    for line in rules(out) {
+        let w = apache_words(line);
+        match w[0].as_str() {
+            "RewriteCond" => {
+                assert_eq!(w[1], "%{QUERY_STRING}", "{line}");
+                condition &= matches(&w[2], query);
+            }
+            "RewriteRule" => {
+                if std::mem::replace(&mut condition, true) && matches(&w[1], &path[1..]) {
+                    hits.push(w[2].clone());
+                }
+            }
+            "RedirectMatch" if matches(&w[2], &path) => hits.push(w[3].clone()),
+            "Redirect" => {
+                let rest = path.strip_prefix(w[2].as_str());
+                if rest.is_some_and(|r| r.is_empty() || r.starts_with('/') || w[2].ends_with('/')) {
+                    hits.push(w[3].clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    hits
+}
+
+// spec: AI-084
+// acceptance: independent
+// Klarstellung 27.12.2026, wie `apache_keeps_directory_and_subpage_apart`, aber ohne httpd.
+#[test]
+fn htaccess_rule_applies_to_its_own_address_only() {
+    let e: Vec<Entry> = NESTED.iter().map(|(s, t)| entry(s, t)).collect();
+    for code in [301_u16, 308] {
+        let o = ExportOptions {
+            status_code: code,
+            ..ExportOptions::default()
+        };
+        let out = text(&e, &o);
+        for (request, target) in NESTED {
+            let hits = apache_hits(&out, request);
+            let start = target.split('$').next().unwrap();
+            assert!(
+                hits.first()
+                    .is_some_and(|h| h.starts_with(&format!("{NEW}{start}"))),
+                "{request}: {hits:?}\n{out}"
+            );
+        }
+        for request in NOT_NESTED {
+            assert_eq!(apache_hits(&out, request), [""; 0], "{request}\n{out}");
+        }
+        // Verzeichnisse und Pfade ohne Dateiendung stehen nie in `Redirect`.
+        for line in rules(&out) {
+            assert!(!line.starts_with("Redirect "), "{line}");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // nginx
 
@@ -737,19 +831,253 @@ fn nginx_map_with_long_addresses_sets_the_bucket_size() {
 // spec: AI-084
 // acceptance: independent
 // nginx vergleicht Zeichenketten in `map` ohne Groß- und Kleinschreibung: Zwei Schlüssel, die sich nur darin unterscheiden,
-// brechen `nginx -t` mit „conflicting parameter“ ab. Solche Adressen brauchen einen regulären Ausdruck (`~`).
+// brechen `nginx -t` mit „conflicting parameter“ ab.
 #[test]
 fn nginx_map_has_no_keys_that_differ_only_in_case() {
-    let mut e = vec![entry("/Preise", "/kosten"), entry("/preise", "/tarife")];
-    e.extend(many(500, "a"));
-    let out = text(&e, &options(ExportFormat::Nginx));
+    let out = text(
+        &filled(&[
+            ("/Preise", "/kosten"),
+            ("/preise", "/tarife"),
+            ("/PREISE?a=B", "/x"),
+            ("/preise?a=b", "/y"),
+        ]),
+        &options(ExportFormat::Nginx),
+    );
     let mut seen = std::collections::BTreeSet::new();
-    for (depth, words, _) in directives(&out) {
-        if depth == 1 && words.len() == 2 && !words[0].starts_with('~') {
-            assert!(seen.insert(words[0].to_lowercase()), "{words:?} doppelt");
+    for (depth, words, block) in directives(&out) {
+        if block {
+            seen.clear();
+        } else if depth == 1 && words.len() == 2 && !words[0].starts_with('~') {
+            assert!(
+                seen.insert(words[0].to_ascii_lowercase()),
+                "{words:?} doppelt"
+            );
         }
     }
-    assert!(out.contains("/kosten") && out.contains("/tarife"));
+    for (request, target) in [
+        ("/Preise", Some("/kosten")),
+        ("/preise", Some("/tarife")),
+        ("/PREISE", None),
+        ("/PREISE?a=B", Some("/x")),
+        ("/preise?a=b", Some("/y")),
+    ] {
+        assert_eq!(nginx_answer(&out, request), target.map(new), "{request}");
+    }
+}
+
+/// So viele weitere Einträge, dass ein `map`-Block entsteht.
+fn filled(cases: &[(&str, &str)]) -> Vec<Entry> {
+    let mut e: Vec<Entry> = cases.iter().map(|(s, t)| entry(s, t)).collect();
+    e.extend(many(500, "a"));
+    e
+}
+
+fn new(path: &str) -> String {
+    format!("{NEW}{path}")
+}
+
+type Directive = (usize, Vec<String>, bool);
+
+/// Wert einer Variablen für eine Anfrage; `map`-Variablen nach den Regeln von nginx: erst Zeichenketten ohne Groß- und
+/// Kleinschreibung, dann reguläre Ausdrücke in ihrer Reihenfolge, dann `default`.
+fn nginx_value(d: &[Directive], name: &str, request: &str) -> String {
+    let (path, args) = request.split_once('?').unwrap_or((request, ""));
+    match name {
+        "request_uri" => return request.into(),
+        "uri" | "document_uri" => return decoded(path),
+        "args" | "query_string" => return args.into(),
+        "is_args" => return if args.is_empty() { "" } else { "?" }.into(),
+        _ => {}
+    }
+    let at = d
+        .iter()
+        .position(|(_, w, block)| *block && w[0] == "map" && w[2] == format!("${name}"))
+        .unwrap_or_else(|| panic!("unbekannte Variable ${name}"));
+    let source = nginx_text(d, &d[at].1[1], request);
+    let entries: Vec<&Vec<String>> = d[at + 1..]
+        .iter()
+        .take_while(|(depth, _, _)| *depth > d[at].0)
+        .map(|(_, w, _)| w)
+        .filter(|w| w.len() == 2)
+        .collect();
+    let plain = entries.iter().find(|w| {
+        w[0] != "default"
+            && !w[0].starts_with('~')
+            && w[0]
+                .strip_prefix('\\')
+                .unwrap_or(&w[0])
+                .eq_ignore_ascii_case(&source)
+    });
+    let pattern = || {
+        entries.iter().find(|w| match w[0].strip_prefix('~') {
+            Some(p) => match p.strip_prefix('*') {
+                Some(p) => matches(&format!("(?i){p}"), &source),
+                None => matches(p, &source),
+            },
+            None => false,
+        })
+    };
+    plain
+        .or_else(pattern)
+        .or_else(|| entries.iter().find(|w| w[0] == "default"))
+        .map(|w| nginx_text(d, &w[1], request))
+        .unwrap_or_default()
+}
+
+/// Setzt `$name` und `${name}` ein.
+fn nginx_text(d: &[Directive], text: &str, request: &str) -> String {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(i) = rest.find('$') {
+        out.push_str(&rest[..i]);
+        let tail = rest[i + 1..].trim_start_matches('{');
+        let end = tail
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(tail.len());
+        out.push_str(&nginx_value(d, &tail[..end], request));
+        rest = tail[end..].strip_prefix('}').unwrap_or(&tail[end..]);
+    }
+    out + rest
+}
+
+/// Weiterleitungsziel einer Anfrage nach der Datei: erst die `if` des `server`-Blocks (auch die Zeile, die laut Kommentar dort
+/// einzufügen ist), dann `location`.
+fn nginx_answer(out: &str, request: &str) -> Option<String> {
+    let commented: String = out
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix('#'))
+        .filter(|l| l.contains("return"))
+        .map(|l| format!("{}\n", l.trim_start_matches('#')))
+        .collect();
+    let mut d = directives(out);
+    d.extend(directives(&commented));
+    let answer = |i: usize| {
+        let (_, w, _) = &d[i + 1];
+        assert_eq!(w[0], "return", "{w:?}");
+        nginx_text(&d, &w[2], request)
+    };
+    for (i, (_, w, _)) in d.iter().enumerate().filter(|(_, (_, w, _))| w[0] == "if") {
+        let variable = w[1].trim_matches(|c| "($)".contains(c));
+        let value = nginx_value(&d, variable, request);
+        let holds = match w.get(2).map(String::as_str) {
+            None | Some(")") => !value.is_empty() && value != "0",
+            Some("~") => matches(&w[3], &value),
+            Some("~*") => matches(&format!("(?i){}", w[3]), &value),
+            Some("=") => value == w[3],
+            other => panic!("unbekannte Bedingung {other:?}"),
+        };
+        if holds {
+            return Some(answer(i));
+        }
+    }
+    let uri = nginx_value(&d, "uri", request);
+    let at = d.iter().position(|(_, w, _)| {
+        w[0] == "location"
+            && match w[1].as_str() {
+                "=" => w[2] == uri,
+                "~" => matches(&w[2], &uri),
+                other => panic!("unbekannte location {other}"),
+            }
+    })?;
+    Some(answer(at))
+}
+
+// spec: AI-084
+// acceptance: independent
+// Klarstellung 27.12.2026: Der `map`-Block verhält sich wie `location = …`. Ohne Query-String in der alten Adresse zählt nur
+// der Pfad; eine alte Adresse mit Query-String gilt nur für genau diesen und hat Vorrang, gleich in welcher Reihenfolge.
+#[test]
+fn nginx_treats_query_strings_alike_with_and_without_map() {
+    let cases = [
+        ("/suche", "/alle/"),
+        ("/suche?q=schuhe", "/schuhe/"),
+        ("/alt.html", "/neu/"),
+        ("/nur?id=5", "/fuenf/"),
+        ("/gr%C3%B6%C3%9Fe", "/groesse/"),
+        ("/f?id=1", "/eins/"),
+        ("/f", "/f-neu/"),
+    ];
+    let small: Vec<Entry> = cases.iter().map(|(s, t)| entry(s, t)).collect();
+    for e in [small, filled(&cases)] {
+        let out = text(&e, &options(ExportFormat::Nginx));
+        let short = &out[..out.len().min(1500)];
+        for (request, target) in [
+            ("/alt.html", Some("/neu/")),
+            ("/alt.html?utm_source=x", Some("/neu/")),
+            ("/alt.html?utm_source=x&b=%20?", Some("/neu/")),
+            ("/alt.html?", Some("/neu/")),
+            ("/alt.htmlx", None),
+            ("/alt.html/tiefer", None),
+            ("/x/alt.html", None),
+            ("/altXhtml", None),
+            ("/suche", Some("/alle/")),
+            ("/suche?q=schuhe", Some("/schuhe/")),
+            ("/suche?q=hut", Some("/alle/")),
+            ("/suche?q=schuhe&utm_source=x", Some("/alle/")),
+            ("/suche?x=1&q=schuhe", Some("/alle/")),
+            ("/f?id=1", Some("/eins/")),
+            ("/f?id=12", Some("/f-neu/")),
+            ("/nur?id=5", Some("/fuenf/")),
+            ("/nur?id=6", None),
+            ("/nur", None),
+            ("/gr%C3%B6%C3%9Fe?a=1", Some("/groesse/")),
+            // `location` vergleicht den dekodierten Pfad; die Schreibweise der Kodierung spielt keine Rolle.
+            ("/gr%c3%b6%c3%9fe", Some("/groesse/")),
+        ] {
+            assert_eq!(
+                nginx_answer(&out, request),
+                target.map(new),
+                "{request}\n{short}"
+            );
+        }
+    }
+}
+
+// spec: AI-084
+// acceptance: independent
+// Klarstellung 27.12.2026: Die Seite mit `Still Live` unterscheidet sich nur in der Schreibweise von der alten Adresse. Nur die
+// alte Schreibweise wird umgeleitet, sonst entstünde bei gleichem Ziel sogar eine Schleife.
+#[test]
+fn nginx_redirects_only_the_meant_spelling() {
+    let cases = [
+        ("/Kontakt.html", "/kontakt.html"),
+        ("/Team", "/menschen/"),
+        ("/Suche?Q=a", "/treffer/"),
+    ];
+    let small: Vec<Entry> = cases.iter().map(|(s, t)| entry(s, t)).collect();
+    let live = [new("/kontakt.html"), new("/team"), new("/suche?q=a")];
+    for e in [small, filled(&cases)] {
+        let out = render(&e, &options(ExportFormat::Nginx), live.iter().map(|a| &**a)).text;
+        let short = &out[..out.len().min(1500)];
+        for (request, target) in [
+            ("/Kontakt.html", Some("/kontakt.html")),
+            ("/Kontakt.html?utm_source=x", Some("/kontakt.html")),
+            ("/kontakt.html", None),
+            ("/kontakt.html?utm_source=x", None),
+            ("/Team", Some("/menschen/")),
+            ("/team", None),
+            ("/Suche?Q=a", Some("/treffer/")),
+            ("/suche?q=a", None),
+        ] {
+            assert_eq!(
+                nginx_answer(&out, request),
+                target.map(new),
+                "{request}\n{short}"
+            );
+        }
+    }
+}
+
+// spec: AI-084
+// acceptance: independent
+#[test]
+fn nginx_map_redirects_every_tricky_address() {
+    let mut e = tricky_entries();
+    e.extend(many(500, "a"));
+    let out = text(&e, &options(ExportFormat::Nginx));
+    for (_, request, target) in tricky() {
+        let got = nginx_answer(&out, request).unwrap_or_else(|| panic!("{request}\n{out}"));
+        assert_eq!(loose(&got), loose(&new(target)), "{request}");
+    }
 }
 
 // spec: AI-084
@@ -941,28 +1269,22 @@ fn apache_serves_every_redirect() {
 
 // spec: AI-084
 // acceptance: independent
-// `Redirect` wirkt auf alles unter dem Pfad: Verzeichnis und Unterseite brauchen trotzdem je ihr eigenes Ziel.
+// Klarstellung 27.12.2026: Jede Regel gilt nur für ihre alte Adresse, ohne dass der Export die übrigen Adressen kennt.
 #[test]
 #[ignore = "braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES"]
 fn apache_keeps_directory_and_subpage_apart() {
-    let cases = [
-        ("/shop", "/laden/"),
-        ("/shop/zelt", "/laden/zelte/"),
-        ("/shop/zelt/", "/laden/zelte/alle"),
-        ("/shop/zelt?farbe=rot", "/laden/zelte/rot"),
-        ("/", "/start/"),
-        ("/kontakt/", "/hilfe/"),
-    ];
-    let e: Vec<Entry> = cases.iter().map(|(s, t)| entry(s, t)).collect();
-    // Bekannte Adressen der neuen Website bleiben erreichbar.
-    let live = [format!("{NEW}/shop/zelt/anderes")];
-    let out = render(&e, &ExportOptions::default(), live.iter().map(|a| &**a)).text;
+    let e: Vec<Entry> = NESTED.iter().map(|(s, t)| entry(s, t)).collect();
+    let out = text(&e, &ExportOptions::default());
     let h = httpd(&out);
-    for (request, target) in cases {
-        let want = (301, Some(format!("{NEW}{target}")));
-        assert_eq!(get(&h, request), want, "{request}\n{out}");
+    for (request, target) in NESTED {
+        let (status, location) = get(&h, request);
+        let want = (301, Some(loose(&new(target))));
+        let got = (status, location.as_deref().map(loose));
+        assert_eq!(got, want, "{request}\n{out}");
     }
-    assert_eq!(get(&h, "/shop/zelt/anderes").0, 404, "{out}");
+    for request in NOT_NESTED {
+        assert_eq!(get(&h, request).0, 404, "{request}\n{out}");
+    }
 }
 
 // spec: AI-084

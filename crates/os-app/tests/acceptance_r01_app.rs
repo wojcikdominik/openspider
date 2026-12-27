@@ -577,27 +577,32 @@ async fn second_run_sends_nothing_and_new_parameters_send_again() {
 // spec: AI-037
 // spec: AI-082
 // acceptance: independent
-// AI-037: genau 1 Eintrag in `ai_questions` (die Vorlage) und je unklarer Adresse 1 Eintrag in `ai_answers`.
+// Klarstellung 27.12.2026: Ergebnis, Wahrscheinlichkeit und Status stehen im gespeicherten Mapping, nicht in `ai_answers`;
+// Protokoll und Vorlage (`ai_questions`, AI-037) wie bei jeder Entscheidung.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn crawl_file_holds_one_template_and_one_answer_per_unclear_page() {
+async fn result_of_the_confirmation_is_stored_in_the_mapping() {
     let _s = serial().await;
     let b = Bench::new(Setup::default()).await;
     b.map(b.settings()).await;
+    let one = "SELECT COUNT(*) FROM ai_questions WHERE id = 'redirect-target'";
     assert_eq!(q_i64(&b.new, "SELECT COUNT(*) FROM ai_requests"), 3);
-    assert_eq!(
-        q_i64(
-            &b.new,
-            "SELECT COUNT(*) FROM ai_questions WHERE id = 'redirect-target'"
-        ),
-        1
-    );
-    assert_eq!(
-        q_i64(
-            &b.new,
-            "SELECT COUNT(*) FROM ai_answers WHERE question_id = 'redirect-target'"
-        ),
-        3
-    );
+    assert_eq!(q_i64(&b.new, one), 1);
+    assert_eq!(q_i64(&b.new, "SELECT COUNT(*) FROM ai_answers"), 0);
+    let stored = os_store::ai::redirect_map::all(ro(&b.new).conn()).unwrap();
+    for (path, status, p) in [
+        ("/mode/sneaker.html", "Mapped", 0.93),
+        ("/sport/sneaker.html", "Review", 0.6),
+        ("/alt/sneaker.html", "Unmapped", 0.9),
+    ] {
+        let hits: Vec<_> = stored
+            .iter()
+            .filter(|r| r.source_address == format!("{OLD}{path}"))
+            .collect();
+        assert_eq!(hits.len(), 1, "{path}");
+        assert_eq!(hits[0].status, status, "{path}");
+        let confidence = hits[0].confidence.unwrap();
+        assert!((confidence - p).abs() < 1e-9, "{path}: {confidence}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1257,10 +1262,10 @@ async fn checks_cover_manual_targets_and_the_report_file() {
 // spec: AI-080
 // spec: AI-084
 // acceptance: independent
-// `Redirect` wirkt auf alles unter dem Pfad. Eine Seite darunter, die `Still Live` ist, bekommt keine Weiterleitung, auch
-// wenn sie im Ziel nicht indexierbar ist oder nicht zum Ziel-Filter gehört.
+// Klarstellung 27.12.2026: Eine Verzeichnisregel nimmt weder eine Seite mit `Still Live` mit (auch nicht, wenn sie im Ziel nicht
+// indexierbar ist oder nicht zum Ziel-Filter gehört) noch eine nicht zugeordnete Unterseite.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn directory_rule_never_catches_a_page_that_is_still_live() {
+async fn directory_rule_never_catches_another_page() {
     let _s = serial().await;
     let b = Bench::new(Setup {
         old: vec![
@@ -1268,6 +1273,7 @@ async fn directory_rule_never_catches_a_page_that_is_still_live() {
             page("/galerie/archiv.html", "Archiv", "Archiv"),
             page("/team/", "Unser Team", "Team"),
             page("/team/chronik.html", "Chronik", "Chronik"),
+            page("/team/ohne-ziel.html", "Ohne Ziel", "Ohne Ziel"),
         ],
         new: vec![
             page("/bilder/", "Alle Bilder", "Bilder"),
@@ -1289,12 +1295,70 @@ async fn directory_rule_never_catches_a_page_that_is_still_live() {
         assert_eq!(b.row(path).await["mappingStatus"], "Mapped");
     }
     let (_, text) = b.export(json!({ "format": "htaccess" })).await;
+    assert_eq!(
+        b.row("/team/ohne-ziel.html").await["mappingStatus"],
+        "Unmapped"
+    );
+    let others = [live[0], live[1], "/team/ohne-ziel.html"];
     let mut caught: Vec<&str> = Vec::new();
-    for line in text.lines().filter(|l| l.starts_with("Redirect ")) {
-        let source = line.split_whitespace().nth(2).unwrap().trim_matches('"');
-        caught.extend(live.iter().copied().filter(|p| p.starts_with(source)));
+    for line in text.lines() {
+        let mut words = line.split_whitespace().map(|w| w.trim_matches('"'));
+        match words.next() {
+            Some("Redirect") => {
+                let source = words.nth(1).unwrap();
+                caught.extend(others.iter().copied().filter(|p| p.starts_with(source)));
+            }
+            Some("RedirectMatch") => {
+                let pattern = words.nth(1).unwrap();
+                assert!(pattern.starts_with('^') && pattern.ends_with('$'), "{line}");
+                assert!(
+                    ["^/galerie/$", "^/team/$"].contains(&&*pattern.replace('\\', "")),
+                    "{line}"
+                );
+            }
+            _ => {}
+        }
     }
+    assert!(
+        text.contains("/galerie/") && text.contains("/team/"),
+        "{text}"
+    );
     assert!(caught.is_empty(), "weitergeleitet: {caught:?}\n{text}");
+}
+
+// spec: AI-084
+// acceptance: independent
+// Klarstellung 27.12.2026: `/kontakt.html` ist `Still Live`, `/Kontakt.html` wird umgeleitet. Im `map`-Block (ab 500 Einträgen)
+// darf die alte Schreibweise kein Schlüssel ohne regulären Ausdruck sein: nginx leitete sonst die neue Seite auf sich selbst um.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nginx_map_from_the_app_spares_the_live_spelling() {
+    let _s = serial().await;
+    let b = Bench::new(Setup::default()).await;
+    let mut list = format!("{OLD}/Kontakt.html\n{OLD}/kontakt.html\n");
+    for i in 0..500 {
+        list += &format!("{OLD}/ablage/{i}.html\n");
+    }
+    let mut s = b.list("gross.txt", &list);
+    s["thresholds"] = json!({ "fallback": "default", "defaultPage": new("/schuhe/") });
+    b.plan(s).await;
+    outcome(&b.app, "ai.redirectsRun", json!({ "withoutAi": true }))
+        .await
+        .unwrap();
+    assert_eq!(b.row("/kontakt.html").await["mappingStatus"], "Still Live");
+    let r = b.row("/Kontakt.html").await;
+    assert_eq!(r["mappingStatus"], "Mapped", "{r}");
+    assert_eq!(r["newAddress"], new("/kontakt.html"));
+    let (out, text) = b
+        .export(json!({ "format": "nginx", "includeFallback": true }))
+        .await;
+    assert_eq!(out["written"], 501, "{}", out["issues"]);
+    assert!(text.lines().any(|l| l.starts_with("map ")));
+    assert!(text.contains("Kontakt"), "Regel fehlt");
+    for line in text.lines() {
+        let key = line.split_whitespace().next().unwrap_or("");
+        let key = key.trim_matches('"');
+        assert!(!key.eq_ignore_ascii_case("/kontakt.html"), "{line}");
+    }
 }
 
 // spec: AI-080
