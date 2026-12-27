@@ -1,0 +1,4 @@
+address,indexability_status
+https://shop.example/alt,Redirected
+https://shop.example/blog/6,noindex
+https://shop.example/weg,Client Error
