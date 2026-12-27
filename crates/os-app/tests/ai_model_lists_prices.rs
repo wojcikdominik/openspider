@@ -163,6 +163,36 @@ async fn below_the_threshold_the_run_goes_on() {
 
 // spec: AI-011 [M4]
 // spec: AI-012 [M4]
+// spec: AI-070 [M4]
+// Vorschläge ebenso; ihr Voranschlag nennt nach dem Abruf Modell und Kosten.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn suggestions_wait_for_a_new_confirmation_once_the_price_is_known() {
+    let _s = serial().await;
+    let dir = tempfile::tempdir().unwrap();
+    let site = site(dir.path()).await;
+    let mock = Mock::start().await;
+    let (h, path) = crawled(&mock, &site, 1).await;
+    let args = json!({"tasks": ["suggest-title"], "confirmed": true});
+
+    outcome(&h.app, "ai.suggestRun", args.clone())
+        .await
+        .expect("Vorschlagslauf");
+    assert_eq!((count(&mock, MODELS), count(&mock, CHAT)), (1, 0));
+    let waiting = "SELECT COUNT(*) FROM ai_suggestions WHERE status = 'Pending (confirmation)'";
+    assert_eq!(q_i64(&path, waiting), 1);
+
+    let plan = estimate(&h.app, json!(["suggest-title"])).await;
+    assert_eq!(plan["confirmationRequired"], true, "{plan}");
+    assert!(plan.to_string().contains("mock/text"), "{plan}");
+    outcome(&h.app, "ai.suggestRun", args)
+        .await
+        .expect("bestätigter Vorschlagslauf");
+    assert_eq!(count(&mock, MODELS), 1);
+    assert!(count(&mock, CHAT) >= 1);
+}
+
+// spec: AI-011 [M4]
+// spec: AI-012 [M4]
 // spec: INTEG-185 [M4]
 // Semantische Suche nach einem Neustart: Die Anfrage lädt die Liste, fragt mit den Kosten nach und liefert dann Treffer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
