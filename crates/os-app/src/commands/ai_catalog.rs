@@ -137,8 +137,14 @@ fn implemented(name: &str) -> Option<Handler> {
         .or_else(|| super::ai_semantic::handler(name))
         // M4-B01: „Frag den Crawl“ (`ai.askRun`).
         .or_else(|| super::ai_ask::handler(name))
+        // M4-R01: Redirect-Mapping (`ai.redirectsRun`).
+        .or_else(|| super::ai_redirects::handler(name))
+        // M4-M01: Maßnahmenplan (`ai.auditRun`).
+        .or_else(|| super::ai_audit::handler(name))
         // M4-P02: eigene Prompts (`ai.promptsList`).
         .or_else(|| super::ai_prompts::handler(name))
+        // M4-L01: interne Linkvorschläge (`ai.linksRun`).
+        .or_else(|| super::ai_links::handler(name))
 }
 
 /// Commands des Katalogs, deren Handler noch der Stub ist (K4-28: der Stub-Test aus F02 prüft genau diese).

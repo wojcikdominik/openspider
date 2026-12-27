@@ -19,7 +19,7 @@
     }
   ],
   "aiExports": {
-    "bulk": ["AI:Request Log", "AI:Embeddings", "AI Decisions:All Answers", "AI Suggestions:Accepted Suggestions", "AI Suggestions:All Suggestions"],
+    "bulk": ["AI:Request Log", "AI:Embeddings", "AI Decisions:All Answers", "AI Suggestions:Accepted Suggestions", "AI Suggestions:All Suggestions", "AI Suggestions:AI Link Suggestions"],
     "reports": ["AI:AI Crawler Access"]
   },
   "tasks": [
@@ -29,10 +29,10 @@
     { "task": "suggest-meta", "offered": true },
     { "task": "suggest-h1", "offered": true },
     { "task": "suggest-alt", "offered": true },
-    { "task": "redirect-confirm", "offered": false },
-    { "task": "link-anchor", "offered": false },
+    { "task": "redirect-confirm", "offered": true },
+    { "task": "link-anchor", "offered": true },
     { "task": "ask-sql", "offered": true },
-    { "task": "audit-summary", "offered": false },
+    { "task": "audit-summary", "offered": true },
     { "task": "llms-summary", "offered": false },
     { "task": "embedding", "offered": true }
   ]

@@ -369,6 +369,14 @@ fn images(job: &PromptsJob) -> Result<Option<RunImages>, CmdError> {
         .map_err(|e| crate::runtime::error::store_error(&e))
 }
 
+/// Modelle, deren Liste ein Lauf dieser Prompts braucht (08 AI-011).
+fn needs(prompts: &[PromptDef]) -> Vec<os_ai::run::ModelNeed> {
+    prompts
+        .iter()
+        .filter_map(os_ai::tasks::prompts::model_need)
+        .collect()
+}
+
 /// Meldet den Voranschlag an (einmal je App, `ai_run::ensure_registered`).
 pub(crate) fn register_sources(app: &App) {
     super::ai_cost::register_estimator(app, Arc::new(estimate));
@@ -395,7 +403,8 @@ fn estimate(
         if crawling && !active.is_empty() && active.iter().all(PromptDef::takes_image) {
             return Ok(Vec::new());
         }
-        let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &s.config, |_| needs(&active))
+            .map_err(|e| internal("ai run env", e))?;
         let job = job(&s, &args, only, JobConfirmation::Unconfirmed);
         let (rows, reload) = tokio::task::spawn_blocking(move || {
             let images = if crawling { None } else { images(&job)? };
@@ -503,12 +512,18 @@ fn prompts_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cmd
         } else {
             JobConfirmation::Unconfirmed
         };
-        let job = job(&s, &args.run, only, confirmation);
+        let mut job = job(&s, &args.run, only, confirmation);
+        let needs = needs(&active.prompts);
         let app2 = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
             Box::pin(async move {
                 let path = s.path.clone();
                 let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&path));
+                let prepared = super::ai_models::prepare(&app2, env, &needs, &s.path).await?;
+                if prepared.new_prices {
+                    job.confirmation = JobConfirmation::Unconfirmed;
+                }
+                let env = prepared.env;
                 let outcome = tokio::task::spawn_blocking(move || {
                     let mut images = images(&job)?;
                     if let Some(images) = &mut images {

@@ -18,7 +18,7 @@
 //! Kontenbereich (M4-P01) nach dem Verbinden in [`LiveModels`] ein; ohne Liste zeigt die Zeile die gespeicherte Stufe
 //! ohne Prüfung (`levelsKnown = false`) und keine Warnung.
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use os_ai::catalog::reasoning::{choose_reasoning, output_limit, ReasoningWarning};
@@ -57,23 +57,9 @@ pub const PROVIDERS: [&str; 5] = ["anthropic", "openai", "openrouter", "ollama",
 /// Bereich der Einstellung „gleichzeitige Anfragen“ im Reiter „Erweitert“ (INTEG-005).
 pub const CONCURRENCY_RANGE: (u16, u16) = (1, 50);
 
-/// Live-Modelllisten je Anbieter (eine je App; der Kontenbereich M4-P01 trägt sie nach dem Verbinden ein).
-#[derive(Default)]
-pub struct LiveModels(Mutex<BTreeMap<String, Vec<AvailableModel>>>);
-
-impl LiveModels {
-    /// Ersetzt die Liste eines Anbieters.
-    pub fn set(&self, provider: &str, models: Vec<AvailableModel>) {
-        self.0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(provider.to_string(), models);
-    }
-    /// Alle geladenen Listen.
-    pub fn all(&self) -> BTreeMap<String, Vec<AvailableModel>> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).clone()
-    }
-}
+/// Live-Modelllisten je Anbieter (eine je App): vom Verbinden (M4-P01) oder vor einem KI-Lauf geladen (AI-011,
+/// Klarstellung 27.12.2026).
+pub type LiveModels = os_ai::run::ModelListCache;
 
 /// Die Live-Listen dieser App.
 pub fn live_models(app: &App) -> Arc<LiveModels> {
@@ -143,6 +129,28 @@ impl ModelLists {
         for (provider, state) in os_ai::custom::provider_states(settings, |_| true) {
             let models = state.models.into_iter().map(|m| (m, ModelSource::Live));
             self.by_provider.insert(provider, models.collect());
+        }
+        self
+    }
+
+    /// Ergänzt Kandidaten, deren Fähigkeiten erst die noch nicht geladene Liste des Anbieters nennt, als geeignet: für die
+    /// Datenflussübersicht, die vor dem Lauf und damit vor der Liste erscheint.
+    pub fn with_expected<'a>(
+        mut self,
+        live: &LiveModels,
+        candidates: impl IntoIterator<Item = &'a ModelRef>,
+    ) -> Self {
+        let loaded = live.all();
+        for r in candidates {
+            if os_ai::run::lists::needs_live_list(&r.provider)
+                && !loaded.contains_key(&r.provider)
+                && self.find(r).is_none()
+            {
+                self.by_provider
+                    .entry(r.provider.clone())
+                    .or_default()
+                    .push((os_ai::run::lists::assumed_model(r), ModelSource::Defaults));
+            }
         }
         self
     }

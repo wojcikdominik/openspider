@@ -29,6 +29,13 @@ use std::{
 
 /// Builds that take longer return `Building` with a cancellable operation (UI-141: indicator after 300 ms).
 pub const SYNC_BUILD: Duration = Duration::from_millis(300);
+/// Operation of a slow build. It only reads and ends with its crawl, so it blocks neither replacing, clearing or
+/// resuming the crawl nor quitting (see [`ends_with_its_crawl`]).
+pub(crate) const OP_LABEL: &str = "view-build";
+/// Whether the running operation is a table build, which is cancelled when its crawl is closed.
+pub(crate) fn ends_with_its_crawl(op: &OpStatus) -> bool {
+    op.label_key == OP_LABEL
+}
 /// Matches the bounded first block requested by the grid data source.
 const INITIAL_LINK_ROWS: u32 = 200;
 
@@ -61,6 +68,19 @@ struct Views {
     initialized: AtomicBool,
     entries: Mutex<HashMap<String, OpenView>>,
     dormant: Mutex<HashMap<String, (Duration, OpenView)>>,
+    /// Running operations of slow builds: operation ID and crawl.
+    builds: Mutex<Vec<(String, String)>>,
+}
+/// Cancels the slow builds of a closed crawl; they would keep reading its file for nothing.
+fn cancel_builds(app: &App, crawl: &str) {
+    let ended: Vec<_> = {
+        let views = app.ext::<Views>();
+        let mut builds = views.builds.lock().unwrap_or_else(|p| p.into_inner());
+        builds.extract_if(.., |(_, key)| key == crawl).collect()
+    };
+    for (op, _) in ended {
+        app.ops().cancel(&op);
+    }
 }
 /// Closed handles stop serving requests immediately; their tab sessions remain
 /// reusable for the UI-142 idle window and share the core's memory budget.
@@ -100,6 +120,7 @@ fn registry(app: &App) -> std::sync::Arc<Views> {
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
                     .retain(|_, (_, v)| &v.session.key != key);
+                cancel_builds(app, &key.0);
             }
         }));
     }
@@ -1151,7 +1172,7 @@ async fn settle(
         }
         Err(_) => {
             let (view_id, spec, owner) = (id.to_string(), spec.clone(), crawl.clone());
-            let op = app.ops().spawn("view-build", true, move |cancel, _| {
+            let op = app.ops().spawn(OP_LABEL, true, move |cancel, _| {
                 Box::pin(async move {
                     let forward = token.clone();
                     let _bridge = cancel.on_cancel(move || forward.cancel());
@@ -1164,6 +1185,21 @@ async fn settle(
                     to_json(&with_crawl(tab_handle(view_id, &spec, built), &owner))
                 })
             });
+            {
+                let views = registry(app);
+                let mut builds = views.builds.lock().unwrap_or_else(|p| p.into_inner());
+                builds.retain(|(id, _)| {
+                    app.ops()
+                        .status(id)
+                        .is_some_and(|s| s.state == OpState::Running)
+                });
+                builds.push((op.op_id.clone(), crawl.clone()));
+            }
+            // Closing takes the session away first and then cancels the registered builds: a crawl closed before this
+            // build was registered is found here.
+            if !app.sessions().all().iter().any(|s| s.key.0 == crawl) {
+                cancel_builds(app, &crawl);
+            }
             Ok(ViewHandle {
                 initial_rows: None,
                 view_id: id.to_string(),

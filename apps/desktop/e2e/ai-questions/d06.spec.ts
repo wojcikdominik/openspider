@@ -77,6 +77,7 @@ test("Bibliotheksdialog: Aktivieren, Bearbeiten als Kopie, Segment-Hinweis; axe 
   await library.locator('tr[data-question-id="soft-404"]').getByRole("button", { name: "Edit" }).click();
   const editor = page.getByRole("dialog", { name: /^Edit question: / });
   await expect(editor).toBeVisible();
+  await editor.getByRole("tab", { name: "JSON" }).click();
   await expect(editor.getByRole("textbox", { name: "Question file (JSON)" })).toHaveValue(/"soft-404-custom"/);
   await expect(editor.getByText(/^Valid\. Version after saving: /)).toBeVisible();
   await axe(page, "[data-ai-question-editor]");
@@ -140,6 +141,7 @@ test("Fragen-Editor und Import: Feldfehler, Konflikt mit Kopie, Bildfrage import
   // (1) Ungültige Frage: Großbuchstabe in `id`.
   await library.getByRole("button", { name: "New question …" }).click();
   const editor = page.getByRole("dialog", { name: "New question" });
+  await editor.getByRole("tab", { name: "JSON" }).click();
   await editor.getByRole("textbox", { name: "Question file (JSON)" }).fill(fixture("invalid-uppercase-id.question.json"));
   await expect(editor.locator('[data-field="/id"]')).toBeVisible();
   await editor.getByRole("button", { name: "Save" }).click();

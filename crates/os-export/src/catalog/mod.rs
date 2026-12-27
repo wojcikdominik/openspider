@@ -12,6 +12,7 @@
 pub mod bulk_a11y;
 pub mod bulk_ai_decisions;
 pub mod bulk_ai_embeddings;
+pub mod bulk_ai_links;
 pub mod bulk_ai_media;
 pub mod bulk_ai_prompts;
 pub mod bulk_ai_request_log;
@@ -492,6 +493,7 @@ pub fn dynamic_entries(cfg: &CrawlConfig) -> Vec<DynamicEntry> {
     entries.extend(bulk_custom_extraction::dynamic_entries(cfg));
     // M4-V01 (AI-076, additiv): Exporte der Optimierungsvorschläge.
     entries.extend(bulk_ai_suggestions::dynamic_entries(cfg));
+    entries.push(bulk_ai_links::entry());
     entries
 }
 

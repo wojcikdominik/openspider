@@ -40,8 +40,13 @@ fn main() {
             ["rev-parse", "--git-path", "HEAD"],
             ["rev-parse", "--git-path", "packed-refs"],
         ] {
-            if let Some(path) = git(&manifest, &args) {
-                println!("cargo:rerun-if-changed={}", manifest.join(path).display());
+            // Cargo treats a watched file that does not exist as changed on every call. A fresh CI checkout has no
+            // `packed-refs`: each release build then recompiled every crate, also within the time limit of the load test.
+            // Packing the refs later removes the loose file of the branch, which is watched below.
+            if let Some(path) = git(&manifest, &args).map(|p| manifest.join(p)) {
+                if path.exists() {
+                    println!("cargo:rerun-if-changed={}", path.display());
+                }
             }
         }
         if let Some(reference) = git(&manifest, &["symbolic-ref", "-q", "HEAD"]) {

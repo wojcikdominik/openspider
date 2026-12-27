@@ -187,7 +187,7 @@ fn kinds_for(tab: &TabDef, columns: &[String]) -> Vec<ColumnKind> {
 /// Werte der Textplatzhalter eines Issues: erst die Werte der Crawl-Konfiguration unter den Pfaden aus
 /// `CatalogEntry::text_params`, dahinter die Parameter des Tabs. So stimmen die Schwellen in den Texten
 /// unabhängig davon, wie ein Tab seine SQL-Parameter benennt.
-fn text_params(
+pub(crate) fn text_params(
     entry: &CatalogEntry,
     tab: &TabDef,
     cfg: &CrawlConfig,

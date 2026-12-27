@@ -722,7 +722,7 @@ fn core_errors(def: &QuestionDef) -> Vec<FieldError> {
                 format!("duplicate input field {}", input.field.id()),
             );
         }
-        if InputField::PROMPT_ONLY.contains(&input.field) {
+        if InputField::PROMPT_ONLY.contains(&input.field) || input.field == InputField::CrawlFacts {
             err(
                 &format!("/inputs/{i}"),
                 format!("{} is not an input field of a question", input.field.id()),

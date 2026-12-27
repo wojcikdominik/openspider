@@ -982,6 +982,10 @@ impl CrawlConfig {
         for (path, msg) in self.ai.threshold_issues() {
             bad(rep, path, msg);
         }
+        // 08 AI-035 (M4-D06b): Ausführung je Frage im Profil.
+        for (path, msg) in self.ai.routing_issues() {
+            bad(rep, path, msg);
+        }
         for (path, msg) in self.embeddings.rule_issues() {
             bad(rep, path, msg);
         }

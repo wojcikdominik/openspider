@@ -33,6 +33,11 @@ pub struct AiConfig {
     /// geschrieben.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub queries: Vec<SavedQuery>,
+    /// Ausführung je Frage-`id` (08 AI-035, Dropdown „Ausführung“; M4-D06b): steht im Profil und nicht in der Fragendatei,
+    /// weil Fragen geteilt und exportiert werden. Gilt auch für Systemfragen. Ohne Eintrag gilt „automatisch“; Einträge
+    /// ohne zugehörige aktive Frage bleiben ohne Wirkung. Leer wird nicht geschrieben.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub routing: BTreeMap<String, QuestionRouting>,
 }
 
 /// Eine im Profil gespeicherte Abfrage (08 AI-105); der Name ist innerhalb des Profils eindeutig.
@@ -43,6 +48,29 @@ pub struct SavedQuery {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub question: String,
     pub sql: String,
+}
+
+/// Ausführung einer Frage im Profil (08 AI-035; M4-D06b).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct QuestionRouting {
+    pub mode: QuestionRoutingMode,
+    /// Modell X bei `structured-output`; sonst ohne Bedeutung.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelChoice>,
+}
+
+/// Wert des Dropdowns „Ausführung“ (08 AI-035).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum QuestionRoutingMode {
+    /// „automatisch“.
+    #[default]
+    Automatic,
+    /// „immer Decisions API“.
+    DecisionsApi,
+    /// „immer strukturierte Ausgabe mit Modell X“.
+    StructuredOutput,
 }
 
 /// Schwellwerte einer Frage im Profil (08 AI-037; M4-D02a). Jedes Feld ist optional; ein fehlendes Feld lässt den Wert
@@ -65,6 +93,25 @@ pub struct QuestionThresholds {
 }
 
 impl AiConfig {
+    /// Prüfung der Ausführung je Frage (08 AI-035; M4-D06b): „strukturierte Ausgabe“ braucht ein Modell. Geprüft werden nur
+    /// aktive Fragen; ein übrig gebliebener Eintrag einer gelöschten Frage hält das Speichern nicht auf.
+    pub fn routing_issues(&self) -> Vec<(String, String)> {
+        self.routing
+            .iter()
+            .filter(|(id, r)| {
+                r.mode == QuestionRoutingMode::StructuredOutput
+                    && r.model.is_none()
+                    && self.active_questions.contains(id)
+            })
+            .map(|(id, _)| {
+                (
+                    format!("ai.routing.{id}.model"),
+                    "fehlt: „strukturierte Ausgabe“ braucht ein Modell".to_string(),
+                )
+            })
+            .collect()
+    }
+
     /// Prüfung der Schwellwerte je Frage (08 AI-037; Klärung K4-103, Entscheidung des Orchestrators 01.12.2026; M4-D02a-N2
     /// B-6): `true_at`, die Grenzen von `uncertain` und `low_confidence_below` sind Zahlen von 0 bis 1 (einschließlich), das
     /// Band braucht `von ≤ bis`; `below` ist eine Score-Grenze (Level-Index, AI-052 z. B. 1,5) und muss eine endliche Zahl
@@ -335,15 +382,20 @@ pub struct EmbeddingPairRule {
 /// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
 /// Seit 1.2 auch `decision-vision` (Bildfragen, 08 AI-030, Nachtrag 22.12.2026), `suggest-h1` (AI-074) und `suggest-alt`
-/// (AI-073), „Frag den Crawl“ `ask-sql` (AI-101) sowie die Embeddings (04 INTEG-180).
-pub const TASKS_OFFERED_1_1: [&str; 8] = [
+/// (AI-073) sowie die Embeddings (04 INTEG-180), das Redirect-Mapping `redirect-confirm` (AI-082),
+/// die internen Linkvorschläge `link-anchor` (AI-091), „Frag den Crawl“ `ask-sql` (AI-101) und der Maßnahmenplan
+/// `audit-summary` (AI-106).
+pub const TASKS_OFFERED_1_1: [&str; 11] = [
     "decision",
     "decision-vision",
     "suggest-title",
     "suggest-meta",
     "suggest-h1",
     "suggest-alt",
+    "redirect-confirm",
+    "link-anchor",
     "ask-sql",
+    "audit-summary",
     "embedding",
 ];
 
@@ -587,6 +639,52 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
         assert!(upgraded.contains("[ai]"));
         assert!(upgraded.contains("[embeddings]"));
         assert_eq!(CrawlConfig::load_str(&upgraded).unwrap().config, old);
+    }
+
+    // spec: AI-035 [M4]
+    // Ausführung je Frage im Profil: Rundreise über die Datei, ohne Eintrag kein Schlüssel in der Datei; fehlendes Modell
+    // ist nur bei einer aktiven Frage ein Fehler.
+    #[test]
+    fn routing_per_question_roundtrips_and_leftover_entries_do_not_block_saving() {
+        let fixture = r#"schema_version = 2
+[ai]
+active_questions = ["page-type"]
+[ai.routing.page-type]
+mode = "decisions-api"
+[ai.routing.own-question]
+mode = "structured-output"
+model = { provider = "anthropic", model = "mock", endpoint = "messages" }
+[ai.routing.deleted-question]
+mode = "structured-output"
+"#;
+        let mut cfg = CrawlConfig::load_str(fixture).unwrap().config;
+        assert_eq!(
+            cfg.ai.routing["page-type"].mode,
+            QuestionRoutingMode::DecisionsApi
+        );
+        assert_eq!(
+            cfg.ai.routing["own-question"]
+                .model
+                .as_ref()
+                .unwrap()
+                .provider,
+            "anthropic"
+        );
+        let text = cfg.to_osconfig_string().unwrap();
+        assert_eq!(CrawlConfig::load_str(&text).unwrap().config, cfg);
+        let routing_errors = |cfg: &CrawlConfig| {
+            cfg.validate()
+                .errors
+                .into_iter()
+                .filter(|e| e.path.starts_with("ai.routing"))
+                .map(|e| e.path)
+                .collect::<Vec<_>>()
+        };
+        assert!(routing_errors(&cfg).is_empty());
+        cfg.ai.active_questions.push("deleted-question".into());
+        assert_eq!(routing_errors(&cfg), ["ai.routing.deleted-question.model"]);
+        let empty = CrawlConfig::default().to_osconfig_string().unwrap();
+        assert!(!empty.contains("ai.routing"));
     }
 
     // spec: AI-037 [M4]

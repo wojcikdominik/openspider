@@ -5,6 +5,7 @@
 //! Plan K4-20); bis dahin trägt die Datei `"models_status": "pending-confirmation"` und `model: null`.
 use std::collections::BTreeMap;
 
+use os_model::ai::AiStatus;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -159,6 +160,10 @@ pub struct TaskDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     pub tasks: BTreeMap<TaskType, TaskDefault>,
+    /// Ergebnis der Abrufe vor diesem Lauf (AI-011, Klarstellung 27.12.2026). Nicht Teil der Datei: Die Modellwahl erhält
+    /// diese Werte auf jedem Weg, auch in der Warteschlange.
+    #[serde(skip)]
+    pub(crate) loaded: crate::run::lists::LoadedLists,
 }
 
 /// Prüft ein Dokument gegen das Schema und die Regeln, die JSON-Schema nicht ausdrückt (Datum, Standardmodelle bei
@@ -205,6 +210,11 @@ impl TaskDefaults {
     /// Standard einer Aufgabe (nach dem Schema immer vorhanden).
     pub fn get(&self, task: TaskType) -> &TaskDefault {
         &self.tasks[&task]
+    }
+
+    /// Warum die Modellliste eines Anbieters in diesem Lauf fehlt.
+    pub fn list_error(&self, provider: &str) -> Option<&AiStatus> {
+        self.loaded.errors.get(provider)
     }
 
     /// Standard-Reasoning-Stufe (`embedding`: `model-default`).

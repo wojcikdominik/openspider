@@ -485,7 +485,7 @@ async fn hidden_names_are_rejected_like_unknown_names_and_write_no_file() {
 // acceptance: independent
 // Modellwahl/Teilbudgets: Die Zeilen der Modellwahl kennzeichnen das Angebot (`offered`); angeboten sind die Aufgaben mit
 // Funktion: `decision` (AI-039), `suggest-title` (AI-071), `suggest-meta` (AI-072), seit 1.2 `decision-vision` (AI-056),
-// `suggest-h1` (AI-074), `suggest-alt` (AI-073), `ask-sql` (AI-101) und `embedding` (INTEG-180); nicht angeboten die übrigen vier. Ein Profil mit Werten für ausgeblendete
+// `suggest-h1` (AI-074), `suggest-alt` (AI-073), `redirect-confirm` (AI-082), `link-anchor` (AI-091), `ask-sql` (AI-101), `audit-summary` (AI-106) und `embedding` (INTEG-180); nicht angeboten `llms-summary`. Ein Profil mit Werten für ausgeblendete
 // Aufgaben (Modell, Parameter, Teilbudgets, Regel (6)) wird gespeichert, gelesen, geprüft, mit einer Änderung an einer
 // angebotenen Aufgabe wieder gespeichert, exportiert, importiert und gelesen – die Werte bleiben unverändert.
 #[tokio::test]
@@ -518,23 +518,20 @@ async fn task_rows_mark_the_offer_and_profiles_keep_values_of_hidden_tasks() {
         "suggest-meta",
         "suggest-h1",
         "suggest-alt",
+        "redirect-confirm",
+        "link-anchor",
         "ask-sql",
+        "audit-summary",
         "embedding",
     ] {
         assert_eq!(offered.get(t), Some(&true), "{t} angeboten: {offered:?}");
     }
-    for t in [
-        "redirect-confirm",
-        "link-anchor",
-        "audit-summary",
-        "llms-summary",
-    ] {
-        assert_eq!(
-            offered.get(t),
-            Some(&false),
-            "{t} ausgeblendet: {offered:?}"
-        );
-    }
+    let t = "llms-summary";
+    assert_eq!(
+        offered.get(t),
+        Some(&false),
+        "{t} ausgeblendet: {offered:?}"
+    );
 
     // Profil mit Werten für die seit 1.2 angebotenen Aufgaben (auch `ask-sql`).
     let dto = call(&h.app, "config.get", Value::Null).await;

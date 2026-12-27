@@ -5,6 +5,7 @@
 //! Formen von Hand; Prüfregeln, Versionen und Kopien rechnet ausschließlich der Kern (`os_ai::decisions`).
 use std::collections::BTreeMap;
 
+use os_model::config::QuestionRouting;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -19,7 +20,7 @@ pub struct QuestionFieldError {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message_de: Option<String>,
     /// Art des Fehlers, wenn die Oberfläche ihn eigens übersetzt (`image`, `read-only`, `template`, `name-taken`,
-    /// `id-taken`, `duplicate`); sonst der Text des Kerns.
+    /// `id-taken`, `duplicate`, `routing-model`); sonst der Text des Kerns.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<&'static str>,
 }
@@ -86,6 +87,8 @@ pub struct QuestionsView {
     pub segments: Vec<String>,
     /// In der geöffneten Crawl-Datei gespeicherte Versionen je Frage (`ai_questions`, AI-031).
     pub stored_versions: BTreeMap<String, Vec<String>>,
+    /// Ausführung je Frage-`id` (`ai.routing`, AI-035; M4-D06b); ohne Eintrag „automatisch“.
+    pub routing: BTreeMap<String, QuestionRouting>,
 }
 
 /// Warnung beim Speichern (Speichern bleibt möglich).
