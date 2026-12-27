@@ -509,6 +509,90 @@ async fn segment_restrictions_come_from_the_provider_and_finish_in_the_operation
     assert_eq!(fx.rows(&h, 0, 10, json!([])).await["rowKeys"], json!([2]));
 }
 
+/// Fixture whose table build runs as an operation (longer than `SYNC_BUILD`) until `release` is set.
+async fn fx_building() -> (Fx, Arc<Slow>, Value) {
+    let fx = Fx::new();
+    let slow = Arc::new(Slow {
+        ids: vec![2],
+        delay: Duration::from_secs(30),
+        release: AtomicBool::new(false),
+    });
+    os_app::views::set_restrict_provider(&fx.app, Arc::new(Provider(slow.clone())));
+    let building = fx.open_raw(segment_spec(), json!(["Address"])).await;
+    assert_eq!(building["state"], "building");
+    let op = building["op"].clone();
+    let status = fx.app.ops().status(op["opId"].as_str().unwrap()).unwrap();
+    assert_eq!(status.state, OpState::Running);
+    (fx, slow, op)
+}
+
+// The table takes longer than `SYNC_BUILD` (large crawl, slow machine): "Clear" right after the crawl end or after opening
+// answered `Busy` until the table was there (nightly run 52076241446, macOS Intel).
+// spec: UI-003
+// spec: UI-141
+#[tokio::test]
+async fn clearing_a_crawl_while_its_table_is_built_succeeds_and_cancels_the_build() {
+    let (fx, slow, op) = fx_building().await;
+    try_call(&fx, "crawl.clear", Value::Null)
+        .await
+        .expect("a table build does not block clearing");
+    assert!(fx.app.sessions().current(&main()).is_none());
+    assert_eq!(wait_op(&fx, &op).await.state, OpState::Cancelled);
+    slow.release.store(true, Ordering::SeqCst);
+}
+
+// spec: UI-003
+// spec: CRAWL-127
+#[tokio::test]
+async fn opening_another_crawl_while_a_table_is_built_succeeds_and_cancels_the_build() {
+    let (fx, slow, op) = fx_building().await;
+    let other = Fx::new();
+    // A second crawl needs its own ID; the fixture always creates the same one.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("other.ospider");
+    os_store::CrawlFile::open(&other.path, os_store::OpenMode::ReadWrite)
+        .unwrap()
+        .checkpoint_and_truncate()
+        .unwrap();
+    std::fs::copy(&other.path, &path).unwrap();
+    os_store::CrawlFile::open(&path, os_store::OpenMode::ReadWrite)
+        .unwrap()
+        .set_meta("crawl_id", "01900000-0000-7000-8000-000000000002")
+        .unwrap();
+    try_call(&fx, "crawl.open", json!({"kind":"path","path":path}))
+        .await
+        .expect("a table build does not block opening");
+    assert_eq!(wait_op(&fx, &op).await.state, OpState::Cancelled);
+    slow.release.store(true, Ordering::SeqCst);
+}
+
+// spec: UI-003
+// spec: CRAWL-126
+#[tokio::test]
+async fn resuming_and_quitting_are_not_blocked_by_a_table_build() {
+    let (fx, slow, op) = fx_building().await;
+    // A stopped crawl: `resume` gets past the check for running operations and is refused for this reason only, so the
+    // test sends no request.
+    fx.write("INSERT OR REPLACE INTO crawl_meta(key,value) VALUES ('state','Completed'),('end_reason','Stopped')");
+    let e = try_call(&fx, "crawl.resume", Value::Null)
+        .await
+        .unwrap_err();
+    assert_ne!(e.code, ErrorCode::Busy, "{e:?}");
+    assert!(
+        e.detail
+            .as_deref()
+            .is_some_and(|d| d.contains("stopped crawl")),
+        "{e:?}"
+    );
+    let decision = fx.app.request_quit().await;
+    assert!(
+        !matches!(&decision, os_app::dto::QuitDecision::Confirm { .. }),
+        "{decision:?}"
+    );
+    slow.release.store(true, Ordering::SeqCst);
+    wait_op(&fx, &op).await;
+}
+
 // spec: UI-018
 // spec: UI-142
 #[tokio::test]
