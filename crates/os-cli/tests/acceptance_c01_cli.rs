@@ -1494,6 +1494,13 @@ async fn the_action_plan_report_follows_the_audit_summary() {
         let lab = Lab::new().await;
         let mut cfg = CrawlConfig::default();
         cfg.speed.threads = 1;
+        // Der Name des Segments steht in den gesendeten Fakten und wählt die Antwort des Mocks (gültig nach AI-106).
+        cfg.segments.list = serde_json::from_value(json!([{
+            "name": "MOCK-ID:m01-plan",
+            "color": "#336699",
+            "groups": [{"conditions": [{"field": "Address", "op": "contains", "value": "/"}]}]
+        }]))
+        .unwrap();
         let profile = lab.profile(&cfg);
         let out = lab.env.out().display().to_string();
         let mut extra = vec![
