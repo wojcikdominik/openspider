@@ -113,6 +113,7 @@ export-name-filter = Filter { $n }
 # M4-F01: KI-Export- und Report-Stubs (AI-039, AI-106/107, AI-125, AI-127, OUT-065, OUT-069)
 export-name-ai = AI
 export-name-ai-decisions = AI Decisions
+export-name-ai-link-suggestions = AI Link Suggestions
 export-name-all-answers = All Answers
 export-name-embeddings = Embeddings
 export-name-all-generated-images = All Generated Images
