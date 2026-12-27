@@ -540,6 +540,8 @@ fn without_a_stored_declaration_the_existing_answer_counts() {
     for q in [LANG_HTML, LANG_HREFLANG] {
         file.put_code("/c", q, &current(q), V(0.1), Some("de"));
     }
+    // Die gemeinsamen Antwortdaten geben jeder Seite ein hreflang `de`; hier hat „/c“ keine Angabe auf sich selbst.
+    file.hreflang("/c", &[]);
     file.expect(&config(&[LANG_HTML]), I_LANG, &["/c"]);
     let mut cfg = config(&[LANG_HREFLANG]);
     assert!(cfg.spider.hreflang.store, "Standard an (TECH-070)");
