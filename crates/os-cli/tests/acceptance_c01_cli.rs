@@ -696,8 +696,14 @@ async fn a_second_run_on_the_same_file_sends_nothing() {
 // 4. Preis erst mit der Modellliste bekannt
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// Crawl mit der Seitentyp-Frage auf `model`, Budget 100 USD und Export; Crawl und Export laufen in jedem Fall durch.
-async fn priced_run(threshold: MicroUsd, model: Option<ModelChoice>, mock: AiMock) -> (Lab, Run) {
+/// Crawl mit der Seitentyp-Frage auf `model` und Export; Crawl und Export laufen in jedem Fall durch. Das Profil trägt ein
+/// Budget von 100 USD, `budget` sind die ausdrücklichen Budgetangaben des Aufrufs (leer = nur Profilbudget).
+async fn priced_run(
+    threshold: MicroUsd,
+    model: Option<ModelChoice>,
+    mock: AiMock,
+    budget: &[&str],
+) -> (Lab, Run) {
     let lab = Lab::with_mock(&fixtures_root().join("ai/site"), mock).await;
     lab.settings(|s| s.ai_app.confirmation_threshold = threshold);
     let mut table = pricing();
@@ -720,19 +726,19 @@ async fn priced_run(threshold: MicroUsd, model: Option<ModelChoice>, mock: AiMoc
             ..Default::default()
         },
     );
+    cfg.ai.budget.crawl = MicroUsd(100_000_000);
     let profile = lab.profile(&cfg);
     let out = lab.env.out().display().to_string();
-    let extra = [
+    let mut extra = vec![
         "--ai-tasks",
         "decisions",
         "--ai-consent",
-        "--api-budget",
-        "100",
         "--output-folder",
         &out,
         "--export-tabs",
         "Internal:All",
     ];
+    extra.extend(budget);
     let run = lab.run(lab.crawl(&profile, &extra)).await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(file_names(&lab.env.out()), ["internal_all.csv"]);
@@ -807,26 +813,58 @@ fn assert_waits(lab: &Lab, run: &Run) {
         "{:?}",
         counts(&file)
     );
+    assert!(
+        run.stderr
+            .lines()
+            .any(|l| l.contains("--api-budget")
+                && decimals(l).iter().any(|v| (v - 2.2).abs() < 0.005)),
+        "keine Warnung mit erwartetem Betrag 2,20 USD und `--api-budget`: {}",
+        run.dump()
+    );
 }
 
 // spec: AI-012 [M4]
+// spec: AI-022 [M4]
 // spec: AI-011 [M4]
 // acceptance: independent
-// OpenRouter-Preise stehen nur in der Modellliste des Anbieters. 22 × 0,10 USD = 2,20 USD erwartet: über der Schwelle
-// 1,00 USD (Standard) startet kein KI-Request, die Einträge stehen auf `Pending (confirmation)` und der Crawl läuft durch.
+// Klarstellung 27.12.2026 (Kostenbestätigung ohne Dialog): Das Budget steht nur im Profil, 22 × 0,10 USD = 2,20 USD liegen
+// über der Schwelle 1,00 USD → 0 Requests, `Pending (confirmation)`, Warnung mit erwartetem Betrag und `--api-budget`. Gilt
+// für Preise aus der Modellliste (erst beim Lauf bekannt) und aus der Preistabelle.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_price_from_the_model_list_above_the_threshold_waits_for_confirmation() {
-    let (lab, run) = priced_run(MicroUsd(1_000_000), openrouter(), valid_answers()).await;
-    assert_waits(&lab, &run);
+async fn a_profile_budget_above_the_threshold_waits_for_confirmation() {
+    for (model, mock) in [
+        (openrouter(), valid_answers()),
+        (None, AiMock::fixtures().unwrap()),
+    ] {
+        let (lab, run) = priced_run(MicroUsd(1_000_000), model, mock, &[]).await;
+        assert_waits(&lab, &run);
+    }
 }
 
 // spec: AI-012 [M4]
+// spec: AI-022 [M4]
 // acceptance: independent
-// Dieselbe Regel mit einem Preis aus der Preistabelle, der schon vor dem Lauf bekannt ist.
+// Dieselbe Klarstellung: Ein ausdrücklich genanntes Budget bestätigt die Kosten bis zu diesem Betrag. Mit 3,00 USD lägen
+// 2,20 USD über der Schwelle und über 50 % des Budgets; trotzdem gehen alle 22 Seiten ohne Rückfrage hinaus.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_table_price_above_the_threshold_waits_for_confirmation() {
-    let (lab, run) = priced_run(MicroUsd(1_000_000), None, AiMock::fixtures().unwrap()).await;
-    assert_waits(&lab, &run);
+async fn an_explicit_budget_confirms_the_cost() {
+    for option in ["--api-budget", "--ai-budget"] {
+        for (model, mock) in [
+            (openrouter(), valid_answers()),
+            (None, AiMock::fixtures().unwrap()),
+        ] {
+            let (lab, run) = priced_run(MicroUsd(1_000_000), model, mock, &[option, "3.00"]).await;
+            let file = lab.only_file();
+            assert_eq!(
+                count(&file, "Success"),
+                IN_SCOPE,
+                "{option}: {}",
+                run.dump()
+            );
+            assert_eq!(lab.paid() as u64, IN_SCOPE, "{option}");
+            assert_eq!(spent(&file), 2_200_000, "{option}");
+        }
+    }
 }
 
 // spec: AI-012 [M4]
@@ -836,7 +874,13 @@ async fn a_table_price_above_the_threshold_waits_for_confirmation() {
 // geht hinaus und kostet 0,10 USD je Request; kein Eintrag endet mit `Budget exceeded`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_price_from_the_model_list_below_the_threshold_runs() {
-    let (lab, run) = priced_run(NO_CONFIRMATION, openrouter(), valid_answers()).await;
+    let (lab, run) = priced_run(
+        NO_CONFIRMATION,
+        openrouter(),
+        valid_answers(),
+        &["--api-budget", "100"],
+    )
+    .await;
     let file = lab.only_file();
     let sent = lab.sent(CHAT);
     assert_eq!(
@@ -858,7 +902,13 @@ async fn a_price_from_the_model_list_below_the_threshold_runs() {
 // von 100 USD reicht und keine Reservierung überschritten ist, erhält kein Eintrag `Budget exceeded`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn invalid_answers_do_not_exhaust_the_budget() {
-    let (lab, run) = priced_run(NO_CONFIRMATION, openrouter(), AiMock::fixtures().unwrap()).await;
+    let (lab, run) = priced_run(
+        NO_CONFIRMATION,
+        openrouter(),
+        AiMock::fixtures().unwrap(),
+        &["--api-budget", "100"],
+    )
+    .await;
     let file = lab.only_file();
     assert_eq!(
         count(&file, "Budget exceeded"),
@@ -1177,6 +1227,78 @@ mod scheduled {
                 assert_eq!(named, 1, "{:?}", record.warnings);
             }
         }
+    }
+
+    /// Trägt `reuse_cache` in den Abschnitt `[output.ai]` der gespeicherten Aufgabe ein (Schreibweise der Spec).
+    fn set_reuse_cache(dir: &Path, cache: &Path) -> usize {
+        let mut changed = 0;
+        for e in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
+            let p = e.path();
+            if p.is_dir() {
+                changed += set_reuse_cache(&p, cache);
+            } else if let Ok(text) = std::fs::read_to_string(&p) {
+                if text.lines().any(|l| l.trim() == "[output.ai]") {
+                    let line = format!(
+                        "[output.ai]\nreuse_cache = {}",
+                        json!(cache.display().to_string())
+                    );
+                    std::fs::write(&p, text.replacen("[output.ai]", &line, 1)).unwrap();
+                    changed += 1;
+                }
+            }
+        }
+        changed
+    }
+
+    // spec: AI-022 [M4]
+    // spec: AI-015 [M4]
+    // spec: AI-023 [M4]
+    // acceptance: independent
+    // Ein geplanter Lauf mit `reuse_cache` des Vorlaufs sendet nur Requests für die drei geänderten Seiten; der Vorlauf bleibt
+    // byte-identisch.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_task_with_reuse_cache_sends_only_changed_pages() {
+        let mut lab = Lab::new().await;
+        let store = TaskStore::in_settings(lab.env.home.path());
+        store.save(task(&lab, true)).unwrap();
+        let run_task = || vec!["--run-task".to_string(), "c01".into()];
+        let run = lab.run(run_task()).await;
+        assert_eq!(run.code, 0, "{}", run.dump());
+        assert_eq!(lab.sent(DECISIONS).len() as u64, IN_SCOPE);
+        let first = lab.env.work.path().join("vorlauf.ospider");
+        std::fs::copy(lab.only_file(), &first).unwrap();
+        let before = std::fs::read(&first).unwrap();
+        let known = lab.only_file();
+
+        let changed = tempfile::tempdir().unwrap();
+        changed_site(changed.path(), &["product-1", "guide-2", "category-3"]);
+        lab.site = start_site(changed.path()).await;
+        store.save(task(&lab, true)).unwrap();
+        assert_eq!(
+            set_reuse_cache(lab.env.home.path(), &first),
+            1,
+            "Vorbedingung: genau eine Aufgabendatei mit [output.ai]"
+        );
+        let run = lab.run(run_task()).await;
+        assert_eq!(run.code, 0, "{}", run.dump());
+        let all = lab.sent(DECISIONS);
+        assert_eq!(
+            pages(&all[IN_SCOPE as usize..]),
+            ["category-3", "guide-2", "product-1"],
+            "{}",
+            run.dump()
+        );
+        let second = lab
+            .env
+            .crawl_files()
+            .into_iter()
+            .find(|f| *f != known)
+            .unwrap();
+        assert_eq!(count(&second, "Success (cached)"), IN_SCOPE - 3);
+        assert!(
+            before == std::fs::read(&first).unwrap(),
+            "Vorlauf verändert"
+        );
     }
 
     // spec: AI-022 [M4]
