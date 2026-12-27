@@ -196,6 +196,9 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     let _host = sh.host_pacer.acquire(&url).await;
     diag::add(&diag::STATS.host_wait_ns, t);
 
+    // CRAWL-125: keine neue Arbeit, solange Abgerufenes zu lange ungeschrieben ist (langsame Platte). Hier für alle
+    // Wege, die eine URL erledigen (auch Sperren ohne Abruf), und nach dem Warten auf robots.txt noch einmal.
+    sh.writer.wait_for_fresh().await;
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
         return Ok(());
@@ -230,6 +233,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
 
     // 2. Abruf: Tempo-Fachmodul erhält die inzwischen geladene robots.txt sowie die injizierte Uhr.
     sh.writer.wait_for_bytes().await;
+    sh.writer.wait_for_fresh().await;
     // Stop is checked again after byte backpressure, before opening a request.
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
