@@ -70,7 +70,11 @@ async fn segments_become(app: &App, want: &[(&str, u64)]) {
     let want = expected(want);
     let start = Instant::now();
     loop {
-        let have = segments(app).await;
+        // Ein Segment ohne URLs darf in der Liste fehlen; das legt die Spec nicht fest.
+        let mut have = segments(app).await;
+        for name in want.keys() {
+            have.entry(name.clone()).or_insert(0);
+        }
         if have == want {
             return;
         }

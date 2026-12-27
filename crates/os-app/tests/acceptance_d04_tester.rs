@@ -10,9 +10,12 @@
 mod acceptance_d05_support;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use acceptance_d05_support::*;
 use base64::Engine as _;
+use os_ai::policy::{ConsentGate, ConsentKey, FieldSet};
+use os_ai::run::FileConsentStore;
 use os_app::dto::CmdError;
 use os_app::App;
 use os_model::budget::MicroUsd;
@@ -40,6 +43,19 @@ fn cfg(site: &TestSite, active: &[&str]) -> CrawlConfig {
         }];
     }
     c
+}
+
+/// Einwilligung auch für Bildfragen (die gemeinsame Hilfe erteilt nur die Aufgabe `decision`).
+fn grant_vision(settings: &Path) {
+    let store = FileConsentStore::new(settings.join(os_ai::run::CONSENT_FILE));
+    let gate = ConsentGate::with_store(Arc::new(store)).unwrap();
+    let fields = FieldSet::from_ids(ALL_FIELDS.iter().copied()).unwrap();
+    gate.grant(
+        ConsentKey::new("openai", "decision-vision", fields),
+        1,
+        None,
+    )
+    .unwrap();
 }
 
 async fn crawled(h: &Home, c: &CrawlConfig) -> PathBuf {
@@ -242,10 +258,11 @@ async fn at_most_ten_urls_of_the_crawl() {
 
     let ten = pages(&path, 10);
     let out = tester(&h.app, args(&ten)).await.unwrap();
-    let have: Vec<&str> = results(&out)
+    let mut have: Vec<&str> = results(&out)
         .iter()
         .map(|r| r["url"].as_str().unwrap())
         .collect();
+    have.sort_unstable();
     assert_eq!(have, ten.iter().map(String::as_str).collect::<Vec<_>>());
     assert_eq!(sent(&mock).len(), 10);
 }
@@ -465,6 +482,8 @@ async fn a_pasted_text_or_image_can_be_tested() {
     let _s = serial().await;
     let (site, mock) = (ai_site().await, Mock::start().await);
     let h = home(&mock, Opts::default());
+    grant_vision(&h.settings_dir());
+    let h = h.restart();
     let path = crawled(&h, &cfg(&site, &[])).await;
     let urls = count(&path, "urls");
     let probe = "Eingefügte Probe – „Größe“ 42 € für D04";
