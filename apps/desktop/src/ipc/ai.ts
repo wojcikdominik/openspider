@@ -112,6 +112,22 @@ export const ai = {
   promptsCheck: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.promptsCheck", args, signal),
   /** `ai.promptsRun` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
   promptsRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.promptsRun", args, signal),
+  /** `ai.askSchema` */
+  askSchema: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.askSchema", undefined, signal),
+  /** `ai.askPlan` */
+  askPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askPlan", args, signal),
+  /** `ai.askExecute` */
+  askExecute: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askExecute", args, signal),
+  /** `ai.askRows` */
+  askRows: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askRows", args, signal),
+  /** `ai.askFilter` */
+  askFilter: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askFilter", args, signal),
+  /** `ai.askQueries` */
+  askQueries: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.askQueries", undefined, signal),
+  /** `ai.askSave` */
+  askSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askSave", args, signal),
+  /** `ai.askDelete` */
+  askDelete: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askDelete", args, signal),
   /** `ai.linksPlan` */
   linksPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.linksPlan", args, signal),
   /** `ai.linksList` */

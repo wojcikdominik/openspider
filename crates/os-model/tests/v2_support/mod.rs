@@ -453,6 +453,12 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             }),
         },
     );
+    // M4-B01 (AI-105): im Profil gespeicherte Abfragen.
+    c.ai.queries = vec![os_model::config::SavedQuery {
+        name: "Fehlerseiten".into(),
+        question: "Welche Seiten melden 404?".into(),
+        sql: "SELECT address FROM q_urls WHERE status_code = 404".into(),
+    }];
     // M4-N01 B16 (AI-070, Nachtrag K4-35): Optionen der Vorschläge im Profil.
     c.ai.suggestions.candidates = 2;
     c.ai.suggestions.repair_rounds = 0;

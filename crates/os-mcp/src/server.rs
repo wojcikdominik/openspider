@@ -511,8 +511,9 @@ impl ServerHandler for McpServer {
                     .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
                     .crawls;
                 crawls.sort_by_key(|c| (c.meta.started_at, c.meta.crawl_id.to_string()));
+                let ai_views = (self.inner.ctx.ai_preview)().is_on();
                 let latest = crawls.iter().rev().find_map(|crawl| {
-                    let schema = os_store::readonly_sql::schema(&crawl.path).ok()?;
+                    let schema = os_store::readonly_sql::schema(&crawl.path, ai_views).ok()?;
                     let indexes = os_store::readonly_sql::index_names(&crawl.path).ok()?;
                     let latest =
                         json!({"crawl_id":crawl.meta.crawl_id.to_string(), "schema":schema});
@@ -642,7 +643,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        let schema = os_store::readonly_sql::schema(&path).unwrap();
+        let schema = os_store::readonly_sql::schema(&path, true).unwrap();
         let indexes = os_store::readonly_sql::index_names(&path).unwrap();
         let text = bounded_schema(
             json!({"latest": {"crawl_id": "a", "schema": schema}, "omitted": indexes, "crawls": []}),

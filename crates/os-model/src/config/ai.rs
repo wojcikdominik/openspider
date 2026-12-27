@@ -29,11 +29,25 @@ pub struct AiConfig {
     /// gelten aus der Definition bzw. den Standardwerten aus AI-037. Leer wird nicht geschrieben.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub thresholds: BTreeMap<String, QuestionThresholds>,
+    /// Im Profil gespeicherte Abfragen von „Frag den Crawl“ (08 AI-105), auf jeden Crawl anwendbar. Leer wird nicht
+    /// geschrieben.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub queries: Vec<SavedQuery>,
     /// Ausführung je Frage-`id` (08 AI-035, Dropdown „Ausführung“; M4-D06b): steht im Profil und nicht in der Fragendatei,
     /// weil Fragen geteilt und exportiert werden. Gilt auch für Systemfragen. Ohne Eintrag gilt „automatisch“; Einträge
     /// ohne zugehörige aktive Frage bleiben ohne Wirkung. Leer wird nicht geschrieben.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub routing: BTreeMap<String, QuestionRouting>,
+}
+
+/// Eine im Profil gespeicherte Abfrage (08 AI-105); der Name ist innerhalb des Profils eindeutig.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SavedQuery {
+    pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub question: String,
+    pub sql: String,
 }
 
 /// Ausführung einer Frage im Profil (08 AI-035; M4-D06b).
@@ -369,9 +383,9 @@ pub struct EmbeddingPairRule {
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
 /// Seit 1.2 auch `decision-vision` (Bildfragen, 08 AI-030, Nachtrag 22.12.2026), `suggest-h1` (AI-074) und `suggest-alt`
 /// (AI-073) sowie die Embeddings (04 INTEG-180), das Redirect-Mapping `redirect-confirm` (AI-082),
-/// die internen Linkvorschläge `link-anchor` (AI-091) und der Maßnahmenplan
+/// die internen Linkvorschläge `link-anchor` (AI-091), „Frag den Crawl“ `ask-sql` (AI-101) und der Maßnahmenplan
 /// `audit-summary` (AI-106).
-pub const TASKS_OFFERED_1_1: [&str; 10] = [
+pub const TASKS_OFFERED_1_1: [&str; 11] = [
     "decision",
     "decision-vision",
     "suggest-title",
@@ -380,6 +394,7 @@ pub const TASKS_OFFERED_1_1: [&str; 10] = [
     "suggest-alt",
     "redirect-confirm",
     "link-anchor",
+    "ask-sql",
     "audit-summary",
     "embedding",
 ];

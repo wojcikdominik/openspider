@@ -1,0 +1,102 @@
+[
+  {
+    "id": "b01-q01",
+    "language": "de",
+    "question": "Welche indexierbaren Produktseiten haben weniger als 3 interne Inlinks und keinen H1?"
+  },
+  {
+    "id": "b01-q02",
+    "language": "en",
+    "question": "How many internal URLs were crawled?"
+  },
+  {
+    "id": "b01-q03",
+    "language": "de",
+    "question": "Welche URLs liefern 404?"
+  },
+  {
+    "id": "b01-q04",
+    "language": "en",
+    "question": "Which pages link to broken pages?"
+  },
+  {
+    "id": "b01-q05",
+    "language": "de",
+    "question": "Welche Seiten haben denselben Title?"
+  },
+  {
+    "id": "b01-q06",
+    "language": "en",
+    "question": "Which pages have no meta description?"
+  },
+  {
+    "id": "b01-q07",
+    "language": "de",
+    "question": "Was sind die zehn langsamsten Seiten?"
+  },
+  {
+    "id": "b01-q08",
+    "language": "en",
+    "question": "How many URLs are there per status code?"
+  },
+  {
+    "id": "b01-q09",
+    "language": "de",
+    "question": "Welche Weiterleitungen gibt es und wohin führen sie?"
+  },
+  {
+    "id": "b01-q10",
+    "language": "en",
+    "question": "Which indexable pages have fewer than 200 words?"
+  },
+  {
+    "id": "b01-q11",
+    "language": "de",
+    "question": "Welche Seiten sind nicht indexierbar und warum?"
+  },
+  {
+    "id": "b01-q12",
+    "language": "en",
+    "question": "Which internal links have an empty anchor text?"
+  },
+  {
+    "id": "b01-q13",
+    "language": "de",
+    "question": "Wie viele Nofollow-Links gibt es insgesamt?"
+  },
+  {
+    "id": "b01-q14",
+    "language": "en",
+    "question": "Which external sites are linked?"
+  },
+  {
+    "id": "b01-q15",
+    "language": "de",
+    "question": "Wie viele Seiten gibt es je Klicktiefe?"
+  },
+  {
+    "id": "b01-q16",
+    "language": "en",
+    "question": "What are the largest images?"
+  },
+  {
+    "id": "b01-q17",
+    "language": "de",
+    "question": "Welche Produkte haben die meisten Inlinks?"
+  },
+  {
+    "id": "b01-q18",
+    "language": "en",
+    "question": "How does the average word count differ between blog and products?"
+  },
+  {
+    "id": "b01-q19",
+    "language": "de",
+    "question": "Gibt es Links aus dem Footer?"
+  },
+  {
+    "id": "b01-q20",
+    "language": "en",
+    "question": "Which columns describe links?"
+  }
+]

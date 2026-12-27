@@ -108,6 +108,13 @@
           "items": true,
           "type": "array"
         },
+        "queries": {
+          "description": "Im Profil gespeicherte Abfragen von „Frag den Crawl“ (08 AI-105), auf jeden Crawl anwendbar. Leer wird nicht\ngeschrieben.",
+          "items": {
+            "$ref": "#/$defs/SavedQuery"
+          },
+          "type": "array"
+        },
         "questions": {
           "default": [],
           "description": "Definitions remain JSON documents (AI-030); validation belongs to M4-D01.",
@@ -3555,6 +3562,23 @@
         "allow_all"
       ],
       "type": "string"
+    },
+    "SavedQuery": {
+      "description": "Eine im Profil gespeicherte Abfrage (08 AI-105); der Name ist innerhalb des Profils eindeutig.",
+      "properties": {
+        "name": {
+          "default": "",
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "sql": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
     },
     "ScopeConfig": {
       "description": "Bereich des Crawls und Include/Exclude (CRAWL-007/009/109/110).",

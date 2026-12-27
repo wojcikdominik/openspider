@@ -257,7 +257,10 @@ pub fn merge_fields(items: Vec<TaskFields>) -> Vec<TaskFields> {
             }
         }
     }
-    map.into_values().filter(|t| !t.fields.is_empty()).collect()
+    // „Frag den Crawl“ sendet immer die Frage und die Schema-Beschreibung, auch ohne Felder des Crawls (AI-100).
+    map.into_values()
+        .filter(|t| !t.fields.is_empty() || t.task == TaskType::AskSql)
+        .collect()
 }
 
 /// Modell einer Aufgabe für die Übersicht: das, über das sie jetzt liefe, sonst der erste Kandidat (gewählt bzw.

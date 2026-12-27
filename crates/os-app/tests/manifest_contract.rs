@@ -311,6 +311,15 @@ const CATALOG_M4: &[&str] = &[
     // M4-P02 (INTEG-162): Prüfung im Editor und Lauf der eigenen Prompts.
     "ai.promptsCheck",
     "ai.promptsRun",
+    // M4-B01 (AI-100 bis AI-105, additiv): „Frag den Crawl“.
+    "ai.askSchema",
+    "ai.askPlan",
+    "ai.askExecute",
+    "ai.askRows",
+    "ai.askFilter",
+    "ai.askQueries",
+    "ai.askSave",
+    "ai.askDelete",
 ];
 
 /// evnxt (12-evnxt.md, Abschnitt E, Zeile EV-04): Befehle zu CLOUD-001 bis 003, 010 bis 014, 017 und 018.
