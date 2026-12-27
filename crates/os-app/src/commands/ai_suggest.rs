@@ -510,12 +510,56 @@ pub fn catalog_plan(element: Element, cfg: &CrawlConfig) -> Option<(TaskPlan, Ra
     Some((plan, rates, overhead))
 }
 
-/// Wie [`catalog_plan`], dazu Modelle eigener Endpunkte (INTEG-161) mit ihrer Preiswahl; Preis `None` = unbekannt.
+/// Modell, Preis (`None` = unbekannt) und Schema-Zuschlag einer Aufgabe im Voranschlag.
+type ElementPlan = (TaskPlan, Option<Rates>, u64);
+
+/// Zuordnungen, die über OpenRouter laufen: Dessen Preise kennt nur die geladene Modellliste, nicht der Katalog (AI-005).
+/// Leer, solange keine geladen ist.
+fn openrouter_plans(env: &os_ai::run::RunEnv) -> BTreeMap<Element, ElementPlan> {
+    let limits = ProviderLimitsFile::bundled().ok();
+    let plan_of = |element: Element| {
+        let task = element.task();
+        let settings = env.task_settings.get(&task).cloned().unwrap_or_default();
+        let plan = os_ai::decisions::routing::plan_with_policy(
+            task,
+            &settings,
+            &env.defaults,
+            &env.provider_states,
+            env.policy,
+        )
+        .ok()
+        .filter(|p| p.model.provider == "openrouter")?;
+        let (id, endpoint) = (&plan.model_ref.model, plan.model_ref.endpoint);
+        let rates = env.prices.rates("openrouter", id, endpoint.as_str())?;
+        let overhead = limits
+            .as_ref()
+            .map_or(0, |l| l.schema_overhead("openrouter", endpoint, id));
+        Some((element, (plan, Some(rates), overhead)))
+    };
+    Element::EVERY.into_iter().filter_map(plan_of).collect()
+}
+
+/// [`openrouter_plans`] für den Voranschlag eines Fensters; sendet nichts.
+fn known_plans(app: &App, cfg: &CrawlConfig) -> BTreeMap<Element, ElementPlan> {
+    let live = super::ai_settings::live_models(app);
+    if !live.all().contains_key("openrouter") {
+        return BTreeMap::new();
+    }
+    super::ai_run::run_env(app, cfg)
+        .map(|env| openrouter_plans(&env))
+        .unwrap_or_default()
+}
+
+/// Wie [`catalog_plan`], dazu Modelle eigener Endpunkte (INTEG-161) mit ihrer Preiswahl und `known` ([`openrouter_plans`]).
 fn element_plan(
     element: Element,
     cfg: &CrawlConfig,
     settings: &os_model::config::AiAppSettings,
-) -> Option<(TaskPlan, Option<Rates>, u64)> {
+    known: &BTreeMap<Element, ElementPlan>,
+) -> Option<ElementPlan> {
+    if let Some(plan) = known.get(&element) {
+        return Some(plan.clone());
+    }
     let task = element.task();
     let chosen = cfg
         .ai
@@ -679,6 +723,7 @@ fn plan(
     args: &PlanArgs,
     key_for: &dyn Fn(&str) -> bool,
     settings: &os_model::config::AiAppSettings,
+    known: &BTreeMap<Element, ElementPlan>,
     members: MembersFn<'_>,
     segment: SegmentFn<'_>,
     skipped: &Skipped,
@@ -722,47 +767,48 @@ fn plan(
         } else {
             Vec::new()
         };
-        let estimate = element_plan(element, cfg, settings).map(|(plan, rates, overhead)| {
-            let input = SuggestEstimate {
-                element,
-                pages: &pages,
-                limits: ElementLimits::from_config(element, cfg),
-                options,
-                plan: &plan,
-                basis: rates.as_ref().map(PriceBasis::Rates),
-                api_key_present: key_for(&plan.model.provider),
-                schema_overhead_tokens: overhead,
-                calibration: Calibration::UNCALIBRATED,
-                output_calibration: Calibration::UNCALIBRATED,
-                redactor: &redactor,
-                style: &NoStyleRules,
-            };
-            let e = if element == Element::Alt {
-                let tokens = images::catalog_image_tokens(&plan);
-                reload = Some(sg::alt::reload(sendable.iter().copied(), tokens.as_ref()));
-                sg::estimate::estimate_images(&input, &sendable, tokens.as_ref(), &NoCache)
-            } else {
-                sg::estimate::estimate(&input, &NoCache)
-            };
-            total = total.saturating_add(e.estimate.expected.map_or(0, |m| m.0));
-            entries.push((e.estimate.clone(), e.reasoning, Some(e.requests)));
-            json!({
-                "task": e.estimate.task,
-                "model": e.estimate.model,
-                "provider": plan.model.provider,
-                "reasoning": e.reasoning.map(|r| r.as_str()),
-                "items": e.estimate.items,
-                "requests": e.requests,
-                "cached": e.estimate.cached,
-                "estInputTokens": e.estimate.est_input_tokens,
-                "estOutputTokens": e.estimate.est_output_tokens,
-                "lowMicroUsd": e.estimate.low.map(|m| m.0),
-                "expectedMicroUsd": e.estimate.expected.map(|m| m.0),
-                "highMicroUsd": e.estimate.high.map(|m| m.0),
-                "executable": e.estimate.executable.reason(),
-                "calibrated": e.estimate.calibrated,
-            })
-        });
+        let estimate =
+            element_plan(element, cfg, settings, known).map(|(plan, rates, overhead)| {
+                let input = SuggestEstimate {
+                    element,
+                    pages: &pages,
+                    limits: ElementLimits::from_config(element, cfg),
+                    options,
+                    plan: &plan,
+                    basis: rates.as_ref().map(PriceBasis::Rates),
+                    api_key_present: key_for(&plan.model.provider),
+                    schema_overhead_tokens: overhead,
+                    calibration: Calibration::UNCALIBRATED,
+                    output_calibration: Calibration::UNCALIBRATED,
+                    redactor: &redactor,
+                    style: &NoStyleRules,
+                };
+                let e = if element == Element::Alt {
+                    let tokens = images::catalog_image_tokens(&plan);
+                    reload = Some(sg::alt::reload(sendable.iter().copied(), tokens.as_ref()));
+                    sg::estimate::estimate_images(&input, &sendable, tokens.as_ref(), &NoCache)
+                } else {
+                    sg::estimate::estimate(&input, &NoCache)
+                };
+                total = total.saturating_add(e.estimate.expected.map_or(0, |m| m.0));
+                entries.push((e.estimate.clone(), e.reasoning, Some(e.requests)));
+                json!({
+                    "task": e.estimate.task,
+                    "model": e.estimate.model,
+                    "provider": plan.model.provider,
+                    "reasoning": e.reasoning.map(|r| r.as_str()),
+                    "items": e.estimate.items,
+                    "requests": e.requests,
+                    "cached": e.estimate.cached,
+                    "estInputTokens": e.estimate.est_input_tokens,
+                    "estOutputTokens": e.estimate.est_output_tokens,
+                    "lowMicroUsd": e.estimate.low.map(|m| m.0),
+                    "expectedMicroUsd": e.estimate.expected.map(|m| m.0),
+                    "highMicroUsd": e.estimate.high.map(|m| m.0),
+                    "executable": e.estimate.executable.reason(),
+                    "calibrated": e.estimate.calibrated,
+                })
+            });
         external += sendable.iter().filter(|i| !i.image.internal).count() as u64;
         let counted: Vec<i64> = if element == Element::Alt {
             sendable.iter().map(|i| i.image.url_id).collect()
@@ -828,17 +874,46 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
         } else {
             parse_args(args)?
         };
+        let mark = if run { Mark::Always } else { Mark::Never };
+        plan_session(app, &ctx, s, args, mark)
+            .await
+            .map(|(plan, _)| plan)
+    })
+}
+
+/// Setzt eine Planung die Einträge auf `Pending (confirmation)`?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    Never,
+    Always,
+    /// Nur wenn die Kosten eine Bestätigung verlangen (AI-012); lässt [`LastPlan`] unverändert.
+    IfRequired,
+}
+
+/// Voranschlag eines Vorschlagslaufs und ob seine Einträge jetzt auf die Bestätigung warten.
+fn plan_session<'a>(
+    app: &'a App,
+    ctx: &'a CallCtx,
+    s: crate::runtime::sessions::SessionInfo,
+    args: PlanArgs,
+    mark: Mark,
+) -> BoxFuture<'a, Result<(Value, bool), CmdError>> {
+    Box::pin(async move {
         // M4-V01c: Bereich und Elemente für den folgenden Voranschlag (siehe `LastPlan`).
         let last = app.ext::<LastPlan>();
         let mut window_plan = WindowPlan {
             args: args.clone(),
             images: None,
         };
-        last.set(&ctx.window, window_plan.clone());
+        let keep = mark != Mark::IfRequired;
+        if keep {
+            last.set(&ctx.window, window_plan.clone());
+        }
         let images = images::read_for(app, &s, &args).await?;
         let cfg = s.config.clone();
         let app2 = app.clone();
         let ai_app = app.settings_snapshot().ai_app;
+        let known = known_plans(app, &cfg);
         let planned = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
@@ -851,6 +926,7 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                     &args,
                     &|p| has_key(&app2, p),
                     &ai_app,
+                    &known,
                     &|tab, ids| {
                         os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
                             .map_err(super::catalog::view_error)
@@ -870,8 +946,15 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
             ..
         } = planned;
         window_plan.images = reload.map(|r| (r.images, r.hosts, external));
-        last.set(&ctx.window, window_plan);
-        if run {
+        if keep {
+            last.set(&ctx.window, window_plan);
+        }
+        let wait = match mark {
+            Mark::Never => false,
+            Mark::Always => true,
+            Mark::IfRequired => plan["confirmationRequired"] == json!(true),
+        };
+        if wait {
             if !s.writable {
                 return Err(CmdError::new(ErrorCode::Permission, "err-db-read-only"));
             }
@@ -895,9 +978,9 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                 .await?;
             let mut plan = plan;
             plan["state"] = json!("pendingConfirmation");
-            return Ok(plan);
+            return Ok((plan, true));
         }
-        Ok(plan)
+        Ok((plan, false))
     })
 }
 
@@ -1025,7 +1108,9 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
     let read_cfg = cfg.clone();
     let app2 = app.clone();
     let ai_app = app.settings_snapshot().ai_app;
+    let known = known_plans(app, &cfg);
     let images = images::read_for(app, &s, &args).await?;
+    let (window, plan_args) = (ctx.clone(), args.clone());
     let (scopes, context, images) = app
         .read_pool()
         .run_snapshot(s.key.clone(), move |file, _| {
@@ -1038,6 +1123,7 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
                 &args,
                 &|p| has_key(&app2, p),
                 &ai_app,
+                &known,
                 &|tab, ids| {
                     os_analyze::views::filter_members_in(&[tab], file, &read_cfg, ids)
                         .map_err(super::catalog::view_error)
@@ -1097,9 +1183,16 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
                 .iter()
                 .map(|(element, _)| os_ai::run::lists::task_need(&env, element.task()))
                 .collect();
-            let env = super::ai_models::prepare(&job.app, env, &needs, &job.path)
-                .await?
-                .env;
+            let prepared = super::ai_models::prepare(&job.app, env, &needs, &job.path).await?;
+            if prepared.new_prices {
+                // Der bestätigte Voranschlag kannte den Preis nicht: Über der Schwelle gilt die Bestätigung nicht (AI-012).
+                let (plan, waits) =
+                    plan_session(&job.app, &window, s, plan_args, Mark::IfRequired).await?;
+                if waits {
+                    return Ok(plan);
+                }
+            }
+            let env = prepared.env;
             tokio::task::spawn_blocking(move || run_blocking(env, job))
                 .await
                 .map_err(|e| internal("ai suggest run", e.to_string()))?
@@ -1619,6 +1712,7 @@ fn estimate_entries(
         }
         let cfg = s.config.clone();
         let ai_app = app.settings_snapshot().ai_app;
+        let known = known_plans(&app, &cfg);
         let last = app
             .ext::<LastPlan>()
             .get(&ctx.window)
@@ -1647,6 +1741,7 @@ fn estimate_entries(
                     &plan_args,
                     &|p| has_key(&app2, p),
                     &ai_app,
+                    &known,
                     &|tab, ids| {
                         os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
                             .map_err(super::catalog::view_error)
