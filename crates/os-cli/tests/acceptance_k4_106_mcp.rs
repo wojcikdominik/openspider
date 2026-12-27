@@ -373,7 +373,7 @@ fn check_catalog(server: &mut Server, crawl_id: Option<&str>, on: bool) -> Vec<S
 // spec: AGENT-042 [M4]
 // spec: UI-004 [M4]
 // acceptance: independent
-// `tools/list`: aus 17 Werkzeuge, mit Schalter an (Standard) dazu die drei gebauten KI-Werkzeuge (AGENT-030).
+// `tools/list`: aus 17 Werkzeuge, mit Schalter an (Standard) dazu die vier KI-Werkzeuge (AGENT-030).
 #[test]
 fn tools_list_adds_only_the_ai_tools_with_the_switch_on() {
     // Der Server liest den Schalter bei jedem Aufruf: Die Einstellungsdatei muss bis zum Ende bestehen.
@@ -383,8 +383,8 @@ fn tools_list_adds_only_the_ai_tools_with_the_switch_on() {
     let b = off.tools();
     assert_eq!(b.len(), 17, "aus: {b:?}");
     let added: Vec<_> = a.iter().filter(|t| !b.contains(*t)).collect();
-    assert_eq!(added.len(), 3, "an: {a:?}");
-    assert_eq!(a.len(), 20, "an: {a:?}");
+    assert_eq!(added.len(), 4, "an: {a:?}");
+    assert_eq!(a.len(), 21, "an: {a:?}");
 }
 
 // spec: UI-004 [M4]
