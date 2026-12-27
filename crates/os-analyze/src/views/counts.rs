@@ -5,7 +5,6 @@
 
 use os_model::{CrawlConfig, FilterState};
 use os_store::{queries, CrawlFile};
-use rusqlite::OptionalExtension;
 
 use super::build::build;
 use super::exec::bind_named;
@@ -51,8 +50,8 @@ struct TabPlan<'a> {
 struct SumQuery {
     sql: String,
     members: String,
-    /// Like `members` for all URLs of the tables in a range of IDs.
-    range: String,
+    /// Like `members` for all URLs of the tables.
+    all: String,
     params: Vec<(String, os_model::Value)>,
 }
 
@@ -123,8 +122,8 @@ fn sum_query(
         members: format!(
             "SELECT u.id, {flags} FROM {from} WHERE u.id IN (SELECT value FROM json_each(:os_member_ids)) AND {population}"
         ),
-        range: format!(
-            "SELECT u.id, {flags} FROM {from} WHERE u.id BETWEEN :os_first_id AND :os_last_id AND u.in_tables = 1 AND {population}"
+        all: format!(
+            "SELECT u.id, {flags} FROM {from} WHERE u.in_tables = 1 AND {population}"
         ),
         params,
     }
@@ -416,8 +415,12 @@ fn collect_members(plan: &TabPlan<'_>, mut hits: Vec<Vec<i64>>, out: &mut Vec<Fi
 /// Crawls with fewer URLs are evaluated on the caller's connection.
 const PARALLEL_MEMBERS_FROM: i64 = 5_000;
 
-/// Members of every countable filter of `tabs` among all URLs of the tables, on up to four read connections. Every tab is
-/// split into ranges of IDs, because a single tab (Links) can cost as much as all others together.
+/// Tabs with the longest evaluation; they start first, so that none of them runs alone at the end.
+const SLOWEST_TABS: [&str; 2] = ["Links", "URL"];
+
+/// Members of every countable filter of `tabs` among all URLs of the tables, on up to four read connections. Each
+/// connection takes whole tabs: Splitting a tab into ranges of IDs is slower than no split at all (100,000 pages: 10 s
+/// instead of 5 s), because `lower()` and `instr()` request memory behind one lock of the process for every row.
 pub(super) fn members_all(
     tabs: &[TabDef],
     file: &CrawlFile,
@@ -435,6 +438,13 @@ pub(super) fn members_all(
         .iter()
         .map(|tab| plan_tab(tabs, tab, file, cfg, &cfg_json, &analysis))
         .collect::<Result<Vec<_>, _>>()?;
+    let mut jobs: Vec<(usize, &SumQuery)> = plans
+        .iter()
+        .enumerate()
+        .filter_map(|(i, plan)| Some((i, plan.query.as_ref()?)))
+        .collect();
+    let rank = |tab: &str| SLOWEST_TABS.iter().position(|t| *t == tab);
+    jobs.sort_by_key(|(i, _)| rank(plans[*i].tab.id).unwrap_or(SLOWEST_TABS.len()));
     let urls: i64 = conn.query_row("SELECT count(*) FROM urls", [], |r| r.get(0))?;
     let workers = if urls < PARALLEL_MEMBERS_FROM && !super::parallel_forced() {
         1
@@ -442,33 +452,11 @@ pub(super) fn members_all(
         std::thread::available_parallelism()
             .map_or(1, |n| n.get())
             .clamp(1, 4)
+            .min(jobs.len())
     };
-    // Equal shares of the URLs, not of the IDs: These have gaps after URLs were removed.
-    let mut starts = vec![i64::MIN];
-    for part in 1..workers as i64 {
-        let start: Option<i64> = conn
-            .query_row(
-                "SELECT id FROM urls ORDER BY id LIMIT 1 OFFSET ?1",
-                [urls * part / workers as i64],
-                |r| r.get(0),
-            )
-            .optional()?;
-        starts.extend(start);
-    }
-    let ends = starts.iter().skip(1).map(|start| start - 1);
-    let ranges: Vec<(i64, i64)> = starts.iter().copied().zip(ends.chain([i64::MAX])).collect();
-    let jobs: Vec<(&SumQuery, (i64, i64))> = plans
-        .iter()
-        .filter_map(|p| p.query.as_ref())
-        .flat_map(|q| ranges.iter().map(move |r| (q, *r)))
-        .collect();
     let run = |conn: &rusqlite::Connection, job: usize| {
-        let (query, (from, to)) = jobs[job];
-        let bounds = [
-            (":os_first_id".into(), from.into()),
-            (":os_last_id".into(), to.into()),
-        ];
-        run_members(conn, &query.range, &query.params, &bounds, cancel)
+        let query = jobs[job].1;
+        run_members(conn, &query.all, &query.params, &[], cancel)
     };
     let parallel = if workers > 1 {
         let version = queries::change_seq(conn)?;
@@ -485,17 +473,11 @@ pub(super) fn members_all(
             .map(|job| run(conn, job))
             .collect::<Result<Vec<_>, _>>()?,
     };
-    let mut parts = parts.into_iter();
+    let mut hits: Vec<_> = jobs.iter().map(|(i, _)| *i).zip(parts).collect();
+    hits.sort_unstable_by_key(|(i, _)| *i);
     let mut out = Vec::new();
-    for plan in plans.iter().filter(|p| p.query.is_some()) {
-        let mut hits: Vec<Vec<i64>> = Vec::new();
-        for part in parts.by_ref().take(ranges.len()) {
-            hits.resize_with(part.len(), Vec::new);
-            for (all, some) in hits.iter_mut().zip(part) {
-                all.extend(some);
-            }
-        }
-        collect_members(plan, hits, &mut out);
+    for (i, hits) in hits {
+        collect_members(&plans[i], hits, &mut out);
     }
     Ok(out)
 }
