@@ -11,7 +11,9 @@
 //!
 //! Commands (alle nur mit Schalter „KI (Vorschau)“, sonst `err-ai-preview-off` wie die übrigen KI-Commands):
 //! - `ai.questionsList` (void): System- und Benutzerfragen mit Herkunft, Version, aktiv ja/nein, Hinweisen.
-//! - `ai.questionsSave` `{text, previousId?, dryRun?}`: Speichern aus dem Editor (JSON-Ansicht); `dryRun` = Live-Prüfung.
+//! - `ai.questionsSave` `{text, previousId?, dryRun?, routing?}`: Speichern aus dem Editor (Formular und JSON-Ansicht);
+//!   `dryRun` = Live-Prüfung; `routing` = Ausführung der Frage (AI-035), steht im Profil unter `ai.routing.<id>` und nicht
+//!   in der Fragendatei; ohne Angabe bleibt sie unverändert.
 //! - `ai.questionsActivate` `{id, active}`: schreibt nur `ai.active_questions` (bei Systemfragen nur die `id`).
 //! - `ai.questionsCopy` `{id}`: Kopie unter `<id>-copy` (bzw. `-copy-2` …).
 //! - `ai.questionsEditCopy` `{id}`: „Bearbeiten“ einer Systemfrage → Benutzerkopie `<id>-custom`, „<Name> (custom)“.
@@ -24,7 +26,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use futures_util::future::BoxFuture;
 use os_ai::decisions::format::{self, FieldError, QuestionDef, Version};
 use os_ai::decisions::library::{self, Import, ImportChoice, Library, LibraryError, Origin};
+use os_ai::decisions::routing::RoutingSetting;
 use os_ai::run::job::RunNotice;
+use os_model::config::{QuestionRouting, QuestionRoutingMode};
 use os_model::CrawlConfig;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -106,6 +110,18 @@ impl Profile {
     fn config(&self) -> Result<CrawlConfig, CmdError> {
         serde_json::from_value(self.dto["config"].clone())
             .map_err(|e| internal("ai.questions", e.to_string()))
+    }
+
+    /// Ausführung je Frage (`ai.routing`, AI-035).
+    fn routing(&self) -> BTreeMap<String, QuestionRouting> {
+        serde_json::from_value(self.dto["config"]["ai"]["routing"].clone()).unwrap_or_default()
+    }
+
+    /// Ändert `ai.routing` für das nächste [`Profile::store`].
+    fn edit_routing(&mut self, f: impl FnOnce(&mut BTreeMap<String, QuestionRouting>)) {
+        let mut routing = self.routing();
+        f(&mut routing);
+        self.dto["config"]["ai"]["routing"] = json!(routing);
     }
 
     /// Schreibt geänderte Listen über `config.set` (dieselbe Prüfung und dieselben Zustandsregeln wie der Dialog).
@@ -483,6 +499,7 @@ async fn view(app: &App, ctx: &CallCtx) -> Result<QuestionsView, CmdError> {
     Ok(QuestionsView {
         system,
         user,
+        routing: p.routing(),
         active: p.active,
         segments: p.segments,
         stored_versions,
@@ -530,6 +547,9 @@ struct SaveArgs {
     previous_id: Option<String>,
     #[serde(default)]
     dry_run: bool,
+    /// Ausführung (AI-035); fehlt sie, bleibt der Eintrag des Profils.
+    #[serde(default)]
+    routing: Option<QuestionRouting>,
 }
 
 fn failed(errors: Vec<QuestionFieldError>, warnings: Vec<QuestionWarning>) -> SaveResult {
@@ -546,7 +566,7 @@ fn failed(errors: Vec<QuestionFieldError>, warnings: Vec<QuestionWarning>) -> Sa
 /// `ai.questionsSave`: Prüfung wie `library::save_user` (Schema, Regeln, Bildfragen, schreibgeschützte Systemfragen,
 /// Vorlagen, Versionsregel) plus eindeutiger Name unter den aktiven Fragen (AI-030); bei Fehlern wird nichts geschrieben.
 async fn save(app: &App, ctx: &CallCtx, args: SaveArgs) -> Result<SaveResult, CmdError> {
-    let p = Profile::load(app, ctx).await?;
+    let mut p = Profile::load(app, ctx).await?;
     let mut lib = Lib::build(&p.questions)?;
     let def = match format::parse(&args.text) {
         Ok(def) => def,
@@ -586,7 +606,10 @@ async fn save(app: &App, ctx: &CallCtx, args: SaveArgs) -> Result<SaveResult, Cm
             }
         }
     }
-    let errors = active_errors(&lib.active_defs(&active), &saved.id);
+    let mut errors = active_errors(&lib.active_defs(&active), &saved.id);
+    if let Err(message) = RoutingSetting::from_profile(args.routing.as_ref()) {
+        errors.push(coded("/routing/model", message, "routing-model"));
+    }
     if !errors.is_empty() {
         return Ok(failed(errors, warnings));
     }
@@ -611,6 +634,23 @@ async fn save(app: &App, ctx: &CallCtx, args: SaveArgs) -> Result<SaveResult, Cm
         }
     }
     upsert(&mut questions, &saved);
+    // Die Ausführung zieht bei geänderter `id` mit um; der Eintrag einer gelöschten Frage gleicher `id` gilt nicht für eine
+    // neue Frage. Die Ausführung einer Systemfrage bleibt bei der Systemfrage.
+    let system_previous = previous.as_ref().is_some_and(|prev| lib.is_system(prev));
+    p.edit_routing(|routing| {
+        let kept = previous
+            .as_ref()
+            .filter(|_| !system_previous)
+            .and_then(|prev| routing.remove(prev));
+        routing.remove(&saved.id);
+        if let Some(entry) = args
+            .routing
+            .or(kept)
+            .filter(|r| r.mode != QuestionRoutingMode::Automatic)
+        {
+            routing.insert(saved.id.clone(), entry);
+        }
+    });
     let active_changed = active != p.active;
     p.store(app, ctx, Some(questions), active_changed.then_some(active))
         .await?;
@@ -737,11 +777,11 @@ fn custom_id(system_id: &str) -> String {
     format!("{}{}", base.trim_end_matches('-'), library::CUSTOM_SUFFIX)
 }
 
-/// `ai.questionsDelete`: entfernt eine eigene Frage aus `ai.questions` und `ai.active_questions`. Systemfragen sind
+/// `ai.questionsDelete`: entfernt eine eigene Frage aus `ai.questions`, `ai.active_questions` und `ai.routing`. Systemfragen sind
 /// schreibgeschützt; ein nicht verwendeter Profileintrag mit der `id` einer Systemfrage wird nur aus `ai.questions`
 /// entfernt (die Aktivierung gehört der Systemfrage).
 async fn delete(app: &App, ctx: &CallCtx, args: IdArgs) -> Result<Value, CmdError> {
-    let p = Profile::load(app, ctx).await?;
+    let mut p = Profile::load(app, ctx).await?;
     let mut lib = Lib::build(&p.questions)?;
     let in_profile = lib.raw.iter().any(|r| r.id == args.id);
     if lib.is_system(&args.id) && !in_profile {
@@ -763,6 +803,9 @@ async fn delete(app: &App, ctx: &CallCtx, args: IdArgs) -> Result<Value, CmdErro
     let mut active = p.active.clone();
     if !lib.is_system(&args.id) {
         active.retain(|id| id != &args.id);
+        p.edit_routing(|routing| {
+            routing.remove(&args.id);
+        });
     }
     let active_changed = active != p.active;
     p.store(app, ctx, Some(questions), active_changed.then_some(active))

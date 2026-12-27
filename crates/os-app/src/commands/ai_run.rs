@@ -330,10 +330,19 @@ pub fn selection_of(args: &AiRunArgs) -> Selection {
 }
 
 /// Konfiguration eines Laufs: mit `model` gilt das Modell nur für diesen Lauf als Modell der Decision-Fragen (ohne
-/// Ersatzliste; „Refusals mit anderem Modell erneut versuchen“, AI-038). Profil und Crawl-Datei bleiben unverändert.
+/// Ersatzliste; „Refusals mit anderem Modell erneut versuchen“, AI-038). Es geht auch einer festen Ausführung der Frage vor
+/// (AI-035), sonst liefe sie wieder mit dem Modell, das verweigert hat; Bildfragen (`decision-vision`) behalten ihre.
+/// Profil und Crawl-Datei bleiben unverändert.
 pub fn config_for_run(cfg: &CrawlConfig, model: Option<&AiRunModel>) -> CrawlConfig {
     let mut cfg = cfg.clone();
     if let Some(m) = model {
+        let fixed: Vec<String> = os_ai::run::items::active_questions(&cfg, &[])
+            .0
+            .into_iter()
+            .filter(|q| q.def.subject == os_ai::decisions::format::Subject::Page)
+            .map(|q| q.def.id)
+            .collect();
+        cfg.ai.routing.retain(|id, _| !fixed.contains(id));
         let task = cfg
             .ai
             .tasks
