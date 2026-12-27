@@ -89,7 +89,7 @@ fn xml_text(bytes: &[u8]) -> String {
     let mut out = String::new();
     loop {
         match reader.read_event().unwrap() {
-            Event::Text(t) => out.push_str(&String::from_utf8_lossy(t.as_ref())),
+            Event::Text(t) => out.push_str(t.as_ref()),
             Event::End(e) if e.name().as_ref() == "w:p" => out.push('\n'),
             Event::Eof => return out,
             _ => {}
