@@ -253,11 +253,10 @@ mod m4_tests {
     // spec: AGENT-030
     // spec: AGENT-042
     // spec: UI-004 [M4]
-    // PLUGIN-N1: Die vier KI-Werkzeuge sind Platzhalter (`available() == false`) und werden in keiner
-    // Schalterstellung angeboten; die Werkzeugliste ist in beiden Stellungen dieselbe (17 Werkzeuge wie 1.0.4).
-    // Ohne Schalter fehlen KI-Werkzeuge auch dann, wenn sie verfügbar werden (Plan M4 E1, E-2 b).
+    // Mit Schalter kommen die gebauten KI-Werkzeuge zu den 17 übrigen hinzu, ohne ihn keines. `suggest_metadata` ist noch
+    // ein Platzhalter (`available() == false`, PLUGIN-N1) und fehlt in beiden Stellungen.
     #[test]
-    fn placeholder_ai_tools_are_offered_in_neither_switch_position() {
+    fn ai_tools_are_offered_only_with_the_switch_and_never_as_placeholders() {
         let names = |preview| {
             super::offered(preview)
                 .iter()
@@ -266,12 +265,13 @@ mod m4_tests {
         };
         let off = names(PreviewSwitch::OFF);
         let on = names(PreviewSwitch::ON);
-        assert_eq!(on, off);
-        assert_eq!(on.len(), 17);
+        assert_eq!(off.len(), 17);
+        assert_eq!(on.len(), 20);
         for ai in super::AI_TOOLS {
             let tool = super::all().into_iter().find(|t| t.name() == ai).unwrap();
-            assert!(!tool.available(), "{ai}");
-            assert!(!on.iter().any(|n| n == ai), "{ai}");
+            assert_eq!(tool.available(), ai != "suggest_metadata", "{ai}");
+            assert_eq!(on.iter().any(|n| n == ai), tool.available(), "{ai}");
+            assert!(!off.iter().any(|n| n == ai), "{ai}");
         }
         for tool in super::all() {
             if tool.available() {
@@ -286,13 +286,7 @@ mod m4_tests {
     #[test]
     fn cost_stub_fixture_never_executes_even_with_confirmation() {
         let ctx = ToolContext::new(std::path::PathBuf::from("unused-ai-stub-fixture"));
-        let names = [
-            "run_decisions",
-            "suggest_metadata",
-            "redirect_mapping",
-            "internal_link_suggestions",
-        ];
-        for name in names {
+        for name in ["suggest_metadata"] {
             let tool = super::all().into_iter().find(|t| t.name() == name).unwrap();
             assert_eq!(tool.class(), ToolClass::Cost);
             for confirm in [false, true] {

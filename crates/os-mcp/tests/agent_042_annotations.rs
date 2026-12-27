@@ -238,12 +238,11 @@ const CLASSIFICATION: [(&str, bool, bool, bool, bool); 17] = [
     ("stop_crawl", false, true, true, false),
     ("export", false, true, false, false),
     ("fetch_link_metrics", false, true, false, true),
-    // PLUGIN-N1: Die vier KI-Werkzeuge sind Platzhalter und werden nicht angeboten. Eingeordnet sind sie wie
-    // `fetch_link_metrics` (V, A; `tools::HINTS`), sobald M4-C02 sie einschaltet, kommen sie hier wieder hinein:
-    // ("run_decisions", false, true, false, true),
+    ("run_decisions", false, true, false, true),
+    ("redirect_mapping", false, true, false, true),
+    ("internal_link_suggestions", false, true, false, true),
+    // PLUGIN-N1: `suggest_metadata` ist noch ein Platzhalter und wird nicht angeboten:
     // ("suggest_metadata", false, true, false, true),
-    // ("redirect_mapping", false, true, false, true),
-    // ("internal_link_suggestions", false, true, false, true),
 ];
 
 /// Server mit allen Klassen und den Werkzeugen, die er bei der Schalterstellung `preview` anbietet.
@@ -375,7 +374,14 @@ async fn descriptions_are_english_without_internal_ids_in_both_switch_positions(
     }
 }
 
-/// Die 17 angebotenen Werkzeuge (wie OpenSpider 1.0.4), in beiden Stellungen des KI-Schalters.
+/// Mit Schalter „KI“ zusätzlich angebotene Werkzeuge (AGENT-030); sie stehen am Anfang der Liste.
+const OFFERED_AI: [&str; 3] = [
+    "run_decisions",
+    "redirect_mapping",
+    "internal_link_suggestions",
+];
+
+/// Die 17 Werkzeuge ohne Schalter „KI“ (wie OpenSpider 1.0.4).
 const OFFERED: [&str; 17] = [
     "fetch_link_metrics",
     "compare_crawls",
@@ -414,10 +420,11 @@ async fn normalized_call(client: &RunningService<RoleClient, ()>, name: &str) ->
 // spec: AGENT-042
 // spec: UI-004 [M4]
 // spec: AGENT-030
-// PLUGIN-N1: Bei voller Freigabe ist `tools/list` in beiden Schalterstellungen genau die Liste der 17; ein Aufruf
-// eines Platzhalter-Namens (auch mit `confirm: true`) erhält dieselbe Antwort wie ein Name, den es nie gab.
+// Bei voller Freigabe ist `tools/list` ohne Schalter genau die Liste der 17, mit Schalter kommen die KI-Werkzeuge hinzu.
+// Ein Aufruf eines nicht angebotenen Namens (auch mit `confirm: true`) erhält dieselbe Antwort wie ein Name, den es nie
+// gab; das gilt für den Platzhalter `suggest_metadata` in beiden Stellungen.
 #[tokio::test]
-async fn placeholder_tools_are_neither_listed_nor_callable_in_both_switch_positions() {
+async fn tools_that_are_not_offered_are_neither_listed_nor_callable() {
     for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
         let dir = tempfile::tempdir().unwrap();
         let client = connect(offered_server(preview, dir.path())).await;
@@ -428,10 +435,12 @@ async fn placeholder_tools_are_neither_listed_nor_callable_in_both_switch_positi
             .iter()
             .map(|t| t.name.to_string())
             .collect();
-        assert_eq!(listed, OFFERED, "preview={preview:?}");
+        let ai: &[&str] = if preview.is_on() { &OFFERED_AI } else { &[] };
+        let expected: Vec<&str> = ai.iter().chain(&OFFERED).copied().collect();
+        assert_eq!(listed, expected, "preview={preview:?}");
         let unknown = normalized_call(&client, "gibt_es_nicht_n1").await;
         assert!(unknown.contains("isError"), "{unknown}");
-        for name in tools::AI_TOOLS {
+        for name in tools::AI_TOOLS.into_iter().filter(|n| !ai.contains(n)) {
             assert_eq!(
                 normalized_call(&client, name).await,
                 unknown,
@@ -440,7 +449,7 @@ async fn placeholder_tools_are_neither_listed_nor_callable_in_both_switch_positi
         }
         client.cancel().await.unwrap();
     }
-    // Auch ein Server aus allen registrierten Werkzeugen (`tools::all`) nimmt die Platzhalter nicht auf.
+    // Auch ein Server aus allen registrierten Werkzeugen (`tools::all`) nimmt den Platzhalter nicht auf.
     let dir = tempfile::tempdir().unwrap();
     let client = connect(server(
         vec![
@@ -453,6 +462,6 @@ async fn placeholder_tools_are_neither_listed_nor_callable_in_both_switch_positi
     ))
     .await;
     let listed = client.list_all_tools().await.unwrap();
-    assert_eq!(listed.len(), OFFERED.len());
+    assert_eq!(listed.len(), OFFERED.len() + OFFERED_AI.len());
     client.cancel().await.unwrap();
 }
