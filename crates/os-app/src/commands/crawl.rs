@@ -2,7 +2,10 @@
 use crate::{
     dto::*,
     registry::{CmdResult, CommandMeta, Registry},
-    runtime::error::{internal, parse_args, to_json},
+    runtime::{
+        error::{internal, parse_args, to_json},
+        sessions::SessionInfo,
+    },
     session::{self, control, protection::Continuation, SessionService},
     App, CallCtx, CmdError,
 };
@@ -193,6 +196,45 @@ pub(crate) fn ensure_selection_crawl(
 fn remove<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
     mutate(app, ctx, args, true)
 }
+/// The ids of `batch` that the crawl file still holds.
+pub(crate) async fn existing_urls(
+    app: &App,
+    s: &SessionInfo,
+    batch: Vec<os_model::UrlId>,
+) -> Result<Vec<os_model::UrlId>, CmdError> {
+    app.read_pool()
+        .run(s.key.clone(), move |f, _| {
+            let mut found = Vec::new();
+            for id in batch {
+                if os_store::queries::url_by_id(f.conn(), id)?.is_some() {
+                    found.push(id);
+                }
+            }
+            Ok(found)
+        })
+        .await
+}
+/// Fetches one batch again (CRAWL-131); the only way to the engine for `crawl.recrawl` and `crawl.errorRecheck`. The
+/// caller holds the mutation lock.
+pub(crate) async fn recrawl_batch(
+    app: &App,
+    s: &SessionInfo,
+    continuation: Continuation,
+    urls: &[os_model::UrlId],
+) -> Result<(), CmdError> {
+    let deps = control::deps(app);
+    match continuation {
+        Continuation::Protected => {
+            let fetcher = session::protection::ui_fetcher(app, &s.config).await?;
+            os_engine::recrawl_urls(fetcher, &s.path, urls, deps).await
+        }
+        Continuation::Unprotected => {
+            let fetcher = control::fetcher(app, &s.config)?;
+            os_engine::recrawl_urls(fetcher, &s.path, urls, deps).await
+        }
+    }
+    .map_err(control::engine_error)
+}
 fn mutate<'a>(
     app: &'a App,
     ctx: CallCtx,
@@ -237,44 +279,17 @@ fn mutate<'a>(
                         }
                         processed += batch.len() as u64;
                         let batch = batch.to_vec();
-                        let existing = app
-                            .read_pool()
-                            .run(s.key.clone(), move |f, _| {
-                                let mut found = Vec::new();
-                                for id in batch {
-                                    if os_store::queries::url_by_id(f.conn(), id)?.is_some() {
-                                        found.push(id);
-                                    }
-                                }
-                                Ok(found)
-                            })
-                            .await?;
+                        let existing = existing_urls(&app, &s, batch).await?;
                         let n = existing.len() as u64;
-                        if remove {
+                        if let Some(continuation) = continuation {
+                            recrawl_batch(&app, &s, continuation, &existing).await?;
+                        } else {
                             app.write_queue()
                                 .submit_file(&s.key, move |f| {
                                     os_engine::remove_urls(f.path(), &existing)
                                         .map_err(control::engine_error)
                                 })
                                 .await?;
-                        } else if continuation == Some(Continuation::Protected) {
-                            os_engine::recrawl_urls(
-                                session::protection::ui_fetcher(&app, &s.config).await?,
-                                &s.path,
-                                &existing,
-                                control::deps(&app),
-                            )
-                            .await
-                            .map_err(control::engine_error)?;
-                        } else {
-                            os_engine::recrawl_urls(
-                                control::fetcher(&app, &s.config)?,
-                                &s.path,
-                                &existing,
-                                control::deps(&app),
-                            )
-                            .await
-                            .map_err(control::engine_error)?;
                         }
                         count += n;
                         progress.report(processed, Some(ids.len() as u64));

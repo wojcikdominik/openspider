@@ -210,6 +210,18 @@
     "longRunning": true
   },
   {
+    "name": "crawl.errorRecheckPreview",
+    "args": "ErrorRecheckArgs",
+    "ret": "ErrorRecheckPreview",
+    "longRunning": false
+  },
+  {
+    "name": "crawl.errorRecheck",
+    "args": "ErrorRecheckArgs",
+    "ret": "ErrorRecheckResult",
+    "longRunning": true
+  },
+  {
     "name": "catalog.tabs",
     "args": "void",
     "ret": "TabInfo[]",
