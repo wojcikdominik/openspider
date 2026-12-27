@@ -144,26 +144,8 @@ pub fn ensure_registered(app: &App) {
         super::ai_prompts::register_sources(app);
         super::ai_links::register_sources(app);
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
-        // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
-        // Pfade `segments.<s>.groups.<g>.conditions.<c>`). Der Leser läuft im Laufrahmen auf dessen Datei (Lint 2.3:
-        // die Parameter werden hier nicht benannt).
         let gate: os_ai::run::job::SegmentGateFn = Arc::new(|file, cfg| {
-            let pending =
-                os_analyze::segments::pending_conditions(file, cfg).map_err(|e| e.to_string())?;
-            let mut names: Vec<String> = pending
-                .iter()
-                .filter_map(|p| {
-                    let index: usize = p
-                        .strip_prefix("segments.")?
-                        .split('.')
-                        .next()?
-                        .parse()
-                        .ok()?;
-                    cfg.segments.list.get(index).map(|s| s.name.clone())
-                })
-                .collect();
-            names.dedup();
-            Ok(names)
+            os_analyze::segments::pending_segments(file, cfg).map_err(|e| e.to_string())
         });
         os_ai::run::job::set_segment_gate(Some(gate));
     });
