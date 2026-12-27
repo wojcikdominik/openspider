@@ -48,7 +48,7 @@ use crate::{App, CallCtx};
 /// Bezeichnung der Operation von `ai.accountsTest`.
 pub const OP_LABEL: &str = "op-ai-accounts";
 /// Frist des Test-Requests (INTEG-001).
-pub const TEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub const TEST_TIMEOUT: Duration = os_ai::run::LIST_TIMEOUT;
 /// Anbieter des Bereichs „KI“ in 1.1 in Anzeigereihenfolge (AI-009, Nachtrag 28.11.2026: ohne Gemini).
 pub const PROVIDERS: [&str; 4] = ["anthropic", "openai", "openrouter", "ollama"];
 /// Datei der Preisüberschreibungen im Einstellungsordner der App.
@@ -332,6 +332,12 @@ pub fn price_catalog(app: &App) -> Result<PriceCatalog, CmdError> {
     let table = PriceTable::load(&|k| std::env::var(k).ok())
         .map_err(|e| internal("ai pricing", e.to_string()))?;
     let mut catalog = PriceCatalog::new(table);
+    for (model, rates) in super::ai_settings::live_models(app).openrouter_rates() {
+        catalog.set_api_rates(
+            PriceKey::new("openrouter", &model, Endpoint::ChatCompletions),
+            rates,
+        );
+    }
     let live = accounts(app)
         .entries()
         .get("openrouter")
@@ -383,7 +389,12 @@ pub fn stale_price_used(app: &App, cfg: &os_model::CrawlConfig) -> StalePredicat
     let (Some(today), Ok(catalog), Ok(env)) = (
         today(app),
         price_catalog(app),
-        super::ai_run::run_env(app, cfg),
+        super::ai_models::estimate_env(app, cfg, |env| {
+            os_ai::catalog::TaskType::ALL
+                .into_iter()
+                .map(|t| os_ai::run::lists::task_need(env, t))
+                .collect()
+        }),
     ) else {
         return never;
     };
@@ -850,10 +861,14 @@ fn apply(app: &App, provider: &str, event: ConnEvent, update: impl FnOnce(&mut E
 }
 
 fn set_live(app: &App, provider: &str, models: Option<&[LiveModel]>) {
-    super::ai_settings::live_models(app).set(
+    let live = super::ai_settings::live_models(app);
+    let Some(models) = models else {
+        live.remove(provider);
+        return;
+    };
+    live.set(
         provider,
         models
-            .unwrap_or_default()
             .iter()
             .map(|m| AvailableModel {
                 model: m.model.clone(),

@@ -20,6 +20,7 @@ pub mod control;
 pub mod env;
 pub mod items;
 pub mod job;
+pub mod lists;
 pub mod queue;
 
 pub use consent_file::{FileConsentStore, CONSENT_FILE};
@@ -29,6 +30,7 @@ pub use job::{
     estimate_decisions, run_decisions, run_decisions_blocking, DecisionsJob, JobConfirmation,
     JobError, JobOutcome, INTERRUPTED_DE, INTERRUPTED_EN,
 };
+pub use lists::{ModelListCache, ModelListLoader, ModelNeed, PreparedEnv, LIST_TIMEOUT};
 pub use queue::{confirm_running, DecisionQueue, EnvFactory};
 
 /// Letzte Meldungen der KI-Warteschlange (os-ai hat keine Protokollbibliothek; die Anwendung kann sie für die Diagnose
@@ -77,5 +79,9 @@ pub fn standalone_queue(
         RunEnv::from_settings(&settings.ai_app, cfg, &keys, consent, clock.clone(), kind)
     });
     let _ = owner_kind;
-    Some(std::sync::Arc::new(DecisionQueue::new(factory)))
+    static LISTS: std::sync::OnceLock<std::sync::Arc<ModelListCache>> = std::sync::OnceLock::new();
+    let lists = ModelListLoader::new(LISTS.get_or_init(Default::default).clone(), LIST_TIMEOUT);
+    Some(std::sync::Arc::new(
+        DecisionQueue::new(factory).with_lists(lists),
+    ))
 }

@@ -517,6 +517,13 @@ impl OpenRouterAdapter {
         }
     }
 
+    /// Bereits geladene Modellliste dieses Kontos; der Adapter ruft sie dann nicht selbst ab.
+    pub fn with_models(self, models: &[OpenRouterModel]) -> Self {
+        *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(models.iter().map(|m| (m.id.clone(), m.clone())).collect());
+        self
+    }
+
     /// Begrenzung, an die der Adapter die Antwort-Header meldet (AI-017).
     pub fn with_limiter(mut self, limiter: Arc<Limiter>) -> Self {
         self.limiter = Some(limiter);

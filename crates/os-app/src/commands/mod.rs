@@ -16,6 +16,7 @@ pub mod ai_cost;
 pub mod ai_decisions;
 /// Ansicht „KI-Protokoll“ und KI-Cache: `ai.costLog`, `ai.cacheImport`, `ai.cacheClear` (M4-U02).
 pub mod ai_log;
+mod ai_models;
 /// Schalter „KI (Vorschau)“ in der Service-Schicht (M4-F02).
 pub mod ai_preview;
 /// Fragen-Oberfläche: Bibliotheksdialog und Fragen-Editor (M4-D06, AI-030/AI-031).

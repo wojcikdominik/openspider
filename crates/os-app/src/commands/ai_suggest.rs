@@ -473,6 +473,36 @@ pub fn catalog_plan(element: Element, cfg: &CrawlConfig) -> Option<(TaskPlan, Ra
     Some((plan, rates, overhead))
 }
 
+/// Modell, Preis und Schema-Zuschlag einer Aufgabe im Voranschlag.
+type ElementPlan = (TaskPlan, Rates, u64);
+
+/// Zuordnungen, die über OpenRouter laufen: Dessen Preise kennt nur die geladene Modellliste, nicht der Katalog (AI-005).
+/// Leer, solange keine geladen ist; sendet nichts.
+fn known_plans(app: &App, cfg: &CrawlConfig) -> BTreeMap<Element, ElementPlan> {
+    let live = super::ai_settings::live_models(app);
+    if !live.all().contains_key("openrouter") {
+        return BTreeMap::new();
+    }
+    let Ok(env) = super::ai_run::run_env(app, cfg) else {
+        return BTreeMap::new();
+    };
+    let limits = ProviderLimitsFile::bundled().ok();
+    let plan_of = |element: Element| {
+        let task = element.task();
+        let settings = env.task_settings.get(&task).cloned().unwrap_or_default();
+        let plan = os_ai::catalog::plan_task(task, &settings, &env.defaults, &env.provider_states)
+            .ok()
+            .filter(|p| p.model.provider == "openrouter")?;
+        let (id, endpoint) = (&plan.model_ref.model, plan.model_ref.endpoint);
+        let rates = env.prices.rates("openrouter", id, endpoint.as_str())?;
+        let overhead = limits
+            .as_ref()
+            .map_or(0, |l| l.schema_overhead("openrouter", endpoint, id));
+        Some((element, (plan, rates, overhead)))
+    };
+    Element::ALL.into_iter().filter_map(plan_of).collect()
+}
+
 fn has_key(app: &App, provider: &str) -> bool {
     os_ai::keys::AiKeyProvider::from_id(provider)
         // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
@@ -552,6 +582,7 @@ fn plan(
     args: &PlanArgs,
     key_for: &dyn Fn(&str) -> bool,
     threshold: MicroUsd,
+    known: &BTreeMap<Element, ElementPlan>,
     members: MembersFn<'_>,
     segment: SegmentFn<'_>,
     skipped: &Skipped,
@@ -579,7 +610,11 @@ fn plan(
             .iter()
             .filter_map(|id| ctx.inputs.get(id).cloned())
             .collect();
-        let estimate = catalog_plan(element, cfg).map(|(plan, rates, overhead)| {
+        let planned = known
+            .get(&element)
+            .cloned()
+            .or_else(|| catalog_plan(element, cfg));
+        let estimate = planned.map(|(plan, rates, overhead)| {
             let e = sg::estimate::estimate(
                 &SuggestEstimate {
                     element,
@@ -650,13 +685,41 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
         } else {
             parse_args(args)?
         };
+        let mark = if run { Mark::Always } else { Mark::Never };
+        plan_session(app, &ctx, s, args, mark)
+            .await
+            .map(|(plan, _)| plan)
+    })
+}
+
+/// Setzt eine Planung die Einträge auf `Pending (confirmation)`?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    Never,
+    Always,
+    /// Nur wenn die Kosten eine Bestätigung verlangen (AI-012); lässt [`LastPlan`] unverändert.
+    IfRequired,
+}
+
+/// Voranschlag eines Vorschlagslaufs und ob seine Einträge jetzt auf die Bestätigung warten.
+fn plan_session<'a>(
+    app: &'a App,
+    ctx: &'a CallCtx,
+    s: crate::runtime::sessions::SessionInfo,
+    args: PlanArgs,
+    mark: Mark,
+) -> BoxFuture<'a, Result<(Value, bool), CmdError>> {
+    Box::pin(async move {
         // M4-V01c: Bereich und Elemente für den folgenden Voranschlag (siehe `LastPlan`).
-        app.ext::<LastPlan>()
-            .0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(ctx.window.0.clone(), args.clone());
+        if mark != Mark::IfRequired {
+            app.ext::<LastPlan>()
+                .0
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(ctx.window.0.clone(), args.clone());
+        }
         let cfg = s.config.clone();
+        let known = known_plans(app, &cfg);
         let app2 = app.clone();
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
         let (plan, scopes, _) = app
@@ -670,6 +733,7 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                     &args,
                     &|p| has_key(&app2, p),
                     threshold,
+                    &known,
                     &|tab, ids| {
                         os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
                             .map_err(super::catalog::view_error)
@@ -681,7 +745,12 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                 ))
             })
             .await??;
-        if run {
+        let wait = match mark {
+            Mark::Never => false,
+            Mark::Always => true,
+            Mark::IfRequired => plan["confirmationRequired"] == json!(true),
+        };
+        if wait {
             if !s.writable {
                 return Err(CmdError::new(ErrorCode::Permission, "err-db-read-only"));
             }
@@ -705,9 +774,9 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                 .await?;
             let mut plan = plan;
             plan["state"] = json!("pendingConfirmation");
-            return Ok(plan);
+            return Ok((plan, true));
         }
-        Ok(plan)
+        Ok((plan, false))
     })
 }
 
@@ -831,6 +900,8 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
     settled(app, &s.key).await;
     let cfg = (*s.config).clone();
     let read_cfg = cfg.clone();
+    let known = known_plans(app, &cfg);
+    let (window, plan_args) = (ctx.clone(), args.clone());
     let app2 = app.clone();
     let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
     let (scopes, context) = app
@@ -844,6 +915,7 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
                 &args,
                 &|p| has_key(&app2, p),
                 threshold,
+                &known,
                 &|tab, ids| {
                     os_analyze::views::filter_members_in(&[tab], file, &read_cfg, ids)
                         .map_err(super::catalog::view_error)
@@ -888,6 +960,21 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
             let _guard = guard;
             let abort_path = job.path.clone();
             let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+            let needs: Vec<_> = job
+                .scopes
+                .iter()
+                .map(|(element, _)| os_ai::run::lists::task_need(&env, element.task()))
+                .collect();
+            let prepared = super::ai_models::prepare(&job.app, env, &needs, &job.path).await?;
+            if prepared.new_prices {
+                // Der bestätigte Voranschlag kannte den Preis nicht: Über der Schwelle gilt die Bestätigung nicht (AI-012).
+                let (plan, waits) =
+                    plan_session(&job.app, &window, s, plan_args, Mark::IfRequired).await?;
+                if waits {
+                    return Ok(plan);
+                }
+            }
+            let env = prepared.env;
             tokio::task::spawn_blocking(move || run_blocking(env, job))
                 .await
                 .map_err(|e| internal("ai suggest run", e.to_string()))?
@@ -1047,7 +1134,7 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
         })
         .await
         .map_err(|e| internal("ai suggest run row", e))?;
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     // M4-D02b (owns-Zusatz 01.12.2026): Begrenzung im Register der Laufsteuerung (Rate-Limit-Hinweis, 08 AI-017).
     let limiter = std::sync::Arc::new(env.limiter());
     let _limiter = os_ai::run::controls().register_limiter(&job.path, limiter.clone());
@@ -1331,6 +1418,7 @@ fn estimate_entries(
             return Ok(Vec::new());
         }
         let cfg = s.config.clone();
+        let known = known_plans(&app, &cfg);
         let threshold = app.settings_snapshot().ai_app.confirmation_threshold;
         let last = app
             .ext::<LastPlan>()
@@ -1361,6 +1449,7 @@ fn estimate_entries(
                     &plan_args,
                     &|p| has_key(&app2, p),
                     threshold,
+                    &known,
                     &|tab, ids| {
                         os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
                             .map_err(super::catalog::view_error)

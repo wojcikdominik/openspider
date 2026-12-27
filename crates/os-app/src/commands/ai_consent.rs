@@ -464,7 +464,14 @@ async fn window_flows(
     let defaults = TaskDefaults::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
     let pricing =
         os_ai::catalog::PriceTable::bundled().map_err(|e| internal("ai.consent", e.to_string()))?;
-    let lists = ModelLists::build(&pricing, &live_models(app).all());
+    let tasks = os_ai::catalog::choice::settings_from_profile(&config.ai.tasks).unwrap_or_default();
+    let live = live_models(app);
+    let lists = ModelLists::build(&pricing, &live.all()).with_expected(
+        &live,
+        fields
+            .iter()
+            .flat_map(|f| os_ai::run::lists::candidates(&defaults, tasks.get(&f.task), f.task)),
+    );
     // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
     let (_, has) = key_states(&super::ai_accounts::key_store(app));
     let flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
