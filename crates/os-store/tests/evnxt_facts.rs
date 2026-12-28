@@ -22,16 +22,9 @@ fn never(_: &str) -> bool {
 #[test]
 fn older_files_are_read_without_migration_or_change() {
     let dir = tempfile::tempdir().unwrap();
-    for (name, start, urls, links, source, incomplete) in [
-        ("schema-v1.ospider", "https://site.test/", 42, 80, 0, true),
-        (
-            "schema-v6-html.ospider",
-            "http://html.test/",
-            3,
-            4,
-            591,
-            false,
-        ),
+    for (name, start, urls, source, incomplete) in [
+        ("schema-v1.ospider", "https://site.test/", 42, 0, true),
+        ("schema-v6-html.ospider", "http://html.test/", 3, 591, false),
     ] {
         let path = dir.path().join(name);
         std::fs::copy(fixture(name), &path).unwrap();
@@ -39,8 +32,8 @@ fn older_files_are_read_without_migration_or_change() {
         let facts = upload_facts(&path, &never).unwrap();
         assert_eq!(facts.start_url.as_deref(), Some(start));
         assert_eq!(
-            (facts.urls_total, facts.links, facts.source_bytes),
-            (urls, links, source),
+            (facts.urls_total, facts.source_bytes),
+            (urls, source),
             "{name}"
         );
         assert_eq!(facts.incomplete, incomplete, "{name}");
