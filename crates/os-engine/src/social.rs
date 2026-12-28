@@ -102,18 +102,30 @@ impl Social {
     }
 }
 
-struct Running<'a>(&'a Social);
+/// Eine laufende Prüfung. Endet sie, bevor jedes offene Bild ein Ergebnis hat, bleibt Arbeit gemeldet, und zwar bevor sie
+/// als beendet gilt: Sonst sähe die Steuerschleife dazwischen einen fertigen Crawl.
+struct Running<'a> {
+    social: &'a Social,
+    complete: bool,
+}
+
 impl Drop for Running<'_> {
     fn drop(&mut self) {
-        self.0.running.store(false, Ordering::SeqCst);
+        if !self.complete {
+            self.social.pending.store(true, Ordering::SeqCst);
+        }
+        self.social.running.store(false, Ordering::SeqCst);
     }
 }
 
 /// Prüft alle offenen Social-Bilder der Crawl-Datei.
 pub(crate) async fn run<F: Fetch>(sh: Arc<Shared<F>>, file: PathBuf) {
-    let _running = Running(&sh.social);
+    let mut running = Running {
+        social: &sh.social,
+        complete: false,
+    };
     match check_all(&sh, file).await {
-        Ok(()) => {}
+        Ok(complete) => running.complete = complete,
         Err(Failure::Writer) => sh.abort.store(true, Ordering::SeqCst),
         Err(Failure::Engine(e)) => sh.fail(e),
     }
@@ -123,22 +135,34 @@ fn stopped<F: Fetch>(sh: &Shared<F>) -> bool {
     sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE || sh.abort.load(Ordering::SeqCst)
 }
 
-async fn check_all<F: Fetch>(sh: &Arc<Shared<F>>, file: PathBuf) -> Result<(), Failure> {
+/// CRAWL-120: Eine Adresse, die die Sitzung beenden würde, wird nie abgerufen.
+fn guarded<F: Fetch>(sh: &Shared<F>, address: &str) -> bool {
+    let core = sh.lock_core();
+    core.session_guard
+        .as_ref()
+        .is_some_and(|g| g.blocks(address))
+}
+
+/// Liefert, ob jedes offene Bild geprüft ist. Pause und Stopp lassen Bilder offen; vom Sitzungsschutz gesperrte Bilder
+/// zählen nicht als offen, sie bekommen auch später kein Ergebnis.
+async fn check_all<F: Fetch>(sh: &Arc<Shared<F>>, file: PathBuf) -> Result<bool, Failure> {
     sh.writer.flush().await?;
     let cx = Arc::new(Cx {
         store: Arc::new(Mutex::new(blocking(move || Store::open(&file)).await?)),
         hops: Mutex::default(),
     });
     let mut after = String::new();
-    while !stopped(sh) {
+    // Auch nach einem Wunsch wird weiter gelesen: Nur so steht fest, ob noch ein Bild offen ist.
+    loop {
         let from = after.clone();
         let open = cx.read(move |s| s.open_images(&from)).await?;
         let Some(last) = open.last() else {
-            break;
+            return Ok(true);
         };
         after.clone_from(last);
         let mut open = open.into_iter();
-        let mut set: JoinSet<Result<(), Failure>> = JoinSet::new();
+        let mut set: JoinSet<Result<bool, Failure>> = JoinSet::new();
+        let mut complete = true;
         loop {
             let threads = sh.ctl.threads.load(Ordering::SeqCst);
             let threads = threads.min(sh.ctl.memory_threads.load(Ordering::SeqCst));
@@ -153,7 +177,7 @@ async fn check_all<F: Fetch>(sh: &Arc<Shared<F>>, file: PathBuf) -> Result<(), F
             }
             match set.join_next().await {
                 None => break,
-                Some(Ok(result)) => result?,
+                Some(Ok(checked)) => complete &= checked?,
                 Some(Err(e)) => {
                     return Err(Failure::Engine(EngineError::Join(format!(
                         "Prüfung der Social-Bilder: {e}"
@@ -161,20 +185,29 @@ async fn check_all<F: Fetch>(sh: &Arc<Shared<F>>, file: PathBuf) -> Result<(), F
                 }
             }
         }
+        complete &= open.all(|url| guarded(sh, &url));
         // Danach stehen die Ergebnisse in der Datei; im Speicher bleiben nur Ziele von Weiterleitungen.
         sh.writer.flush().await?;
+        if !complete {
+            return Ok(false);
+        }
         cx.lock_hops().retain(|_, h| h.redirected);
     }
-    Ok(())
 }
 
-async fn check_one<F: Fetch>(sh: &Arc<Shared<F>>, cx: &Cx, address: String) -> Result<(), Failure> {
+/// Liefert `false`, wenn das Bild wegen Pause oder Stopp offen bleibt.
+async fn check_one<F: Fetch>(
+    sh: &Arc<Shared<F>>,
+    cx: &Cx,
+    address: String,
+) -> Result<bool, Failure> {
     let mut url = address.clone();
     let mut hops = 0;
     let answer = loop {
         let hop = match cx.hop(sh, &url, hops > 0).await {
             Ok(hop) => hop,
-            Err(Halt::Skip) => return Ok(()),
+            Err(Halt::Interrupted) => return Ok(false),
+            Err(Halt::Guarded) => return Ok(true),
             Err(Halt::Failed(e)) => return Err(e),
         };
         match hop.redirect {
@@ -198,13 +231,15 @@ async fn check_one<F: Fetch>(sh: &Arc<Shared<F>>, cx: &Cx, address: String) -> R
         fetched_at: answer.fetched_at,
     });
     sh.writer.send(batch).await?;
-    Ok(())
+    Ok(true)
 }
 
 /// Warum ein Bild ohne Ergebnis bleibt.
 enum Halt {
-    /// Pause, Stopp oder Sitzungsschutz: kein Abruf, kein Ergebnis.
-    Skip,
+    /// Pause oder Stopp: Das Bild bleibt offen.
+    Interrupted,
+    /// Sitzungsschutz (CRAWL-120): Das Bild bekommt nie ein Ergebnis.
+    Guarded,
     Failed(Failure),
 }
 
@@ -298,19 +333,17 @@ async fn blocking<T: Send + 'static>(
 async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt> {
     let url = Url::parse(address)
         .map_err(|e| Failure::Engine(EngineError::Invalid(format!("Social-Bild: {e}"))))?;
-    let halt = || if stopped(sh) { Err(Halt::Skip) } else { Ok(()) };
-    let (guarded, cookies) = {
-        let core = sh.lock_core();
-        let guard = core.session_guard.as_ref();
-        (
-            guard.is_some_and(|g| g.blocks(address)),
-            core.session_jar(0),
-        )
+    let halt = || {
+        if stopped(sh) {
+            Err(Halt::Interrupted)
+        } else {
+            Ok(())
+        }
     };
-    // CRAWL-120: Eine Adresse, die die Sitzung beenden würde, wird nie abgerufen.
-    if guarded {
-        return Err(Halt::Skip);
+    if guarded(sh, address) {
+        return Err(Halt::Guarded);
     }
+    let cookies = sh.lock_core().session_jar(0);
     let mut attempt = 0;
     loop {
         let wait = {
@@ -521,4 +554,240 @@ fn size(value: Option<i64>) -> Option<u64> {
 
 fn timestamp(text: &str) -> Timestamp {
     Timestamp::from_db(text).unwrap_or(Timestamp::from_unix_millis(0))
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::time::Duration;
+
+    use os_model::{CrawlState, EndReason, Progress};
+    use tokio::sync::watch;
+
+    use super::*;
+    use crate::testing::{test_deps, SimFetcher, SimSite};
+    use crate::worker::{Control, STOP_PAUSE, STOP_STOP};
+    use crate::{resume_crawl, start_crawl, CrawlRequest, CrawlSource, CrawlSummary, EngineDeps};
+
+    const IMAGES: [&str; 3] = [
+        "https://site.test/1.png",
+        "https://site.test/2.png",
+        "https://site.test/3.png",
+    ];
+
+    /// Wann der Wunsch eintrifft.
+    #[derive(Clone, Copy, PartialEq)]
+    enum At {
+        /// Während des Abrufs dieses Bildes; der Abruf endet noch.
+        Fetch(usize),
+        /// Unmittelbar vor dem Abruf dieses Bildes; er beginnt nicht mehr.
+        Before(usize),
+    }
+
+    /// Setzt den Wunsch während der Bildprüfung, ohne die Steuerschleife zu wecken: Sie liest ihn erst, wenn die Prüfung
+    /// zu Ende ist. Dafür liegt der Wunsch kurz nach einem Takt (alle 100 ms), dem einzigen anderen Wecker.
+    struct Interrupting {
+        inner: Arc<SimFetcher>,
+        at: At,
+        request: u8,
+        crawl: Mutex<Option<(Arc<Control>, watch::Receiver<Progress>)>>,
+    }
+
+    impl Interrupting {
+        async fn interrupt(&self) {
+            let (control, mut progress) = loop {
+                let crawl = self.crawl.lock().unwrap().clone();
+                match crawl {
+                    Some(crawl) => break crawl,
+                    None => tokio::time::sleep(Duration::from_millis(1)).await,
+                }
+            };
+            progress.mark_unchanged();
+            progress.changed().await.unwrap();
+            // Die Steuerschleife schließt den Takt ab und wartet wieder.
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            control.stop.store(self.request, Ordering::SeqCst);
+        }
+    }
+
+    impl Fetch for Interrupting {
+        fn target_denial<'a>(
+            &'a self,
+            url: &'a Url,
+        ) -> Pin<Box<dyn Future<Output = Option<FetchResult>> + Send + 'a>> {
+            Box::pin(async move {
+                if matches!(self.at, At::Before(n) if IMAGES[n] == url.as_str()) {
+                    self.interrupt().await;
+                }
+                None
+            })
+        }
+
+        fn fetch(
+            &self,
+            req: FetchRequest,
+        ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+            Box::pin(async move {
+                if matches!(self.at, At::Fetch(n) if IMAGES[n] == req.url.as_str()) {
+                    self.interrupt().await;
+                }
+                self.inner.fetch(req).await
+            })
+        }
+    }
+
+    struct Run {
+        summary: CrawlSummary,
+        fetcher: Arc<SimFetcher>,
+        file: PathBuf,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Run {
+        fn counts(&self) -> [usize; 3] {
+            IMAGES.map(|url| self.fetcher.count(url))
+        }
+
+        fn stored(&self) -> i64 {
+            CrawlFile::open(&self.file, OpenMode::ReadOnly)
+                .unwrap()
+                .conn()
+                .query_row("SELECT COUNT(*) FROM social_images", [], |r| r.get(0))
+                .unwrap()
+        }
+    }
+
+    /// Drei Seiten mit je einem Bild, ein Thread.
+    async fn crawl(at: At, request: u8, cfg: CrawlConfig, deps: EngineDeps) -> Run {
+        let mut site = SimSite::new().page(
+            "https://site.test/",
+            "<a href=\"/1.html\">1</a><a href=\"/2.html\">2</a><a href=\"/3.html\">3</a>",
+        );
+        for (n, image) in (1..).zip(IMAGES) {
+            site = site
+                .page(
+                    &format!("https://site.test/{n}.html"),
+                    &format!("<head><meta property=\"og:image\" content=\"{image}\"></head>"),
+                )
+                .asset(image, "image/png", "PNG");
+        }
+        let inner = SimFetcher::new(site);
+        let fetcher = Arc::new(Interrupting {
+            inner: Arc::clone(&inner),
+            at,
+            request,
+            crawl: Mutex::default(),
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("crawl.ospider");
+        let mut config = cfg;
+        config.speed.threads = 1;
+        let handle = start_crawl(
+            Arc::clone(&fetcher),
+            CrawlRequest {
+                config,
+                source: CrawlSource::Spider {
+                    start_url: "https://site.test/".into(),
+                },
+                file: file.clone(),
+                project: "social".into(),
+                name: "social".into(),
+            },
+            deps,
+        )
+        .await
+        .unwrap();
+        *fetcher.crawl.lock().unwrap() = Some((handle.control(), handle.watch()));
+        Run {
+            summary: handle.wait().await.unwrap(),
+            fetcher: inner,
+            file,
+            _dir: dir,
+        }
+    }
+
+    // spec: TECH-323, CRAWL-126
+    #[tokio::test]
+    async fn a_check_that_ends_by_a_pause_leaves_the_crawl_paused_and_resumable() {
+        for (at, before) in [
+            (At::Fetch(0), [1, 0, 0]),
+            (At::Before(1), [1, 0, 0]),
+            // Nur das zuletzt begonnene Bild bleibt offen.
+            (At::Before(2), [1, 1, 0]),
+        ] {
+            let run = crawl(at, STOP_PAUSE, CrawlConfig::default(), test_deps()).await;
+            assert_eq!(run.summary.state, CrawlState::Paused);
+            assert_eq!(run.counts(), before);
+
+            let resumed = resume_crawl(
+                Arc::clone(&run.fetcher),
+                run.file.clone(),
+                None,
+                test_deps(),
+            )
+            .await
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+            assert_eq!(resumed.state, CrawlState::Completed);
+            assert_eq!(resumed.end_reason, Some(EndReason::QueueEmpty));
+            assert_eq!(run.counts(), [1, 1, 1], "jedes Bild genau einmal");
+            assert_eq!(run.stored(), 3);
+        }
+    }
+
+    // spec: TECH-323, CRAWL-130
+    #[tokio::test]
+    async fn a_check_that_ends_by_a_stop_is_no_natural_end() {
+        let run = crawl(At::Fetch(0), STOP_STOP, CrawlConfig::default(), test_deps()).await;
+        assert_eq!(run.summary.state, CrawlState::Completed);
+        assert_eq!(run.summary.end_reason, Some(EndReason::Stopped));
+        assert_eq!(run.counts(), [1, 0, 0]);
+    }
+
+    // spec: TECH-323, CRAWL-130
+    #[tokio::test]
+    async fn a_pause_during_the_last_image_does_not_change_the_end() {
+        let run = crawl(
+            At::Fetch(2),
+            STOP_PAUSE,
+            CrawlConfig::default(),
+            test_deps(),
+        )
+        .await;
+        assert_eq!(run.summary.state, CrawlState::Completed);
+        assert_eq!(run.summary.end_reason, Some(EndReason::QueueEmpty));
+        assert_eq!(run.stored(), 3);
+    }
+
+    // spec: TECH-323, CRAWL-120
+    #[tokio::test]
+    async fn an_image_blocked_by_the_session_guard_does_not_keep_the_crawl_open() {
+        // Das gesperrte Bild ist beim Wunsch noch nicht an der Reihe.
+        let secrets = os_fetch::secrets::MemorySecretStore::new();
+        secrets.set(
+            "form-session/fixture",
+            r#"{"finalUrl":"https://site.test/","cookies":[],"storage":[]}"#,
+        );
+        let mut deps = test_deps();
+        deps.secrets = Arc::new(secrets);
+        let mut cfg = CrawlConfig::default();
+        cfg.auth.form = vec![os_model::config::FormLogin {
+            login_url: "https://site.test/login".into(),
+            profile: Some("fixture".into()),
+            ..Default::default()
+        }];
+        cfg.auth.session_guard = vec![regex_literal(IMAGES[2])];
+        let run = crawl(At::Fetch(1), STOP_PAUSE, cfg, deps).await;
+        assert_eq!(run.summary.state, CrawlState::Completed);
+        assert_eq!(run.summary.end_reason, Some(EndReason::QueueEmpty));
+        assert_eq!(run.counts(), [1, 1, 0]);
+        assert_eq!(run.stored(), 2);
+    }
+
+    fn regex_literal(url: &str) -> String {
+        url.replace('.', "\\.")
+    }
 }

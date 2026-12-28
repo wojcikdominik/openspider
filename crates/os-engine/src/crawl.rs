@@ -104,6 +104,11 @@ impl CrawlHandle {
             .map_err(|_| EngineError::Invalid("Crawl wurde beendet".into()))?
     }
 
+    #[cfg(test)]
+    pub(crate) fn control(&self) -> Arc<Control> {
+        Arc::clone(&self.control)
+    }
+
     /// Kennung des Crawls.
     pub fn crawl_id(&self) -> CrawlId {
         self.crawl_id
