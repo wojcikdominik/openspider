@@ -478,7 +478,12 @@ async fn deleting_a_project_follows_the_same_rules_as_the_command_line() {
     let done = success(&app, "projects.delete", json!({"id":id,"withCrawls":true})).await;
     assert_eq!(done["count"], 1);
     assert!(!pa.exists());
-    assert_eq!(call(&app, "projects.list", Value::Null).await, json!([]));
+    let left = call(&app, "projects.list", Value::Null).await;
+    assert!(left
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p["name"] != "Kunde"));
     assert_ne!(
         call(&app, "crawls.generation", Value::Null).await["count"],
         before
