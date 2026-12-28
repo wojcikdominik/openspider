@@ -724,12 +724,13 @@ async fn accepted_and_edited_suggestions_stay_untouched() {
     let decided = c.records("title");
     assert_eq!(decided[&addr("/c/")].review, ReviewStatus::Rejected);
 
-    // Erst unveränderte Eingabe (Antworten aus dem Cache), dann eine andere Tonalität im Profil (Teil der Anweisung).
+    // Erst unveränderte Eingabe (Antworten aus dem Cache), dann mehr Vorschläge je Seite (Teil der
+    // Anweisung; die Tonalität aus AI-077 geht noch nicht in die Anfrage ein).
     for (changed, review) in [(false, ReviewStatus::Rejected), (true, ReviewStatus::Open)] {
         if changed {
             let f = c.open(OpenMode::ReadWrite);
             let mut cfg = f.config().unwrap();
-            cfg.ai.suggestions.style.tone = "sachlich, Sie-Form".into();
+            cfg.ai.suggestions.candidates = 4;
             f.set_config(&cfg).unwrap();
             f.checkpoint_and_truncate().unwrap();
         }
