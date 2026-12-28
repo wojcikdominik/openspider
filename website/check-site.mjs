@@ -25,17 +25,20 @@ async function resolve(ref,file,fragment=true){
     if(fragment&&url.hash){const ids=tags(texts.get(target)??'').map(t=>t.a.id);if(!ids.includes(decodeURIComponent(url.hash.slice(1))))fail(file,`missing fragment ${ref}`);}
     return target;
 }
+const contact='dominik@wojcik.de',contactPages=new Set(['/teams/','/enterprise/','/en/teams/','/en/enterprise/']);
 function checkExternal(ref,file,isLink=false){
     if(ref.startsWith('data:')){if(!ref.startsWith('data:image/'))fail(file,'unexpected inline resource');return;}
     let url;try{url=new URL(ref,origin);}catch{fail(file,`invalid resource ${ref}`);return;}
     if(url.origin===origin)return;
     if(isLink&&url.protocol==='https:'&&url.hostname==='github.com')return;
+    // Teams and Enterprise have no form: exactly the address from the legal notice, on exactly these pages.
+    if(isLink&&url.protocol==='mailto:'&&url.pathname===contact&&contactPages.has(new URL(pageURL(file)).pathname))return;
     fail(file,`external resource or disallowed link ${ref}`);
 }
 // Dynamic endpoints served by the web server (website/api), not by static files; forms must POST to them.
 const formEndpoints=new Set(['/api/feedback']);
 // Same-origin progressive enhancement only; every page must work without these scripts.
-const allowedScripts=new Set(['/assets/beta-feedback.js']);
+const allowedScripts=new Set(['/assets/beta-feedback.js','/assets/netz.js']);
 // The current stable version has one source: website/changelog/releases.json. build-changelog.py writes it into every
 // element with data-release; any other text that calls a version "current" must not contradict it.
 const {releases}=JSON.parse(await readFile(new URL('./changelog/releases.json',import.meta.url),'utf8'));
@@ -74,7 +77,7 @@ for(const [file,text] of texts){
         if(t.a.srcset)for(const candidate of t.a.srcset.split(',')){const ref=candidate.trim().split(/\s+/)[0];checkExternal(ref,file);await resolve(ref,file);}
         if(t.a.style&&/url\s*\(|@import/i.test(t.a.style))fail(file,'put resource styles in checked CSS');
         if(t.name==='img'&&!Object.hasOwn(t.a,'alt'))fail(file,'img missing alt');
-        if(t.name==='script'&&t.a.type!=='application/ld+json'&&!allowedScripts.has(t.a.src))fail(file,'unexpected executable script');
+        if(t.name==='script'&&t.a.type!=='application/ld+json'&&!allowedScripts.has(t.a.src?.replace(/\?v=\d+$/,'')))fail(file,'unexpected executable script');
         if(t.name==='form'&&!t.a.action)fail(file,'form without action');
     }
     if(file.endsWith('.css')){

@@ -3,8 +3,8 @@
 `site/` enthält die direkt auslieferbare Website: Deutsch unter `/`, Englisch unter
 `/en/`, jeweils Funktionen, Download/Installation, FAQ, Impressum und Datenschutz und
 404-Seite. Gemeinsames CSS, Bilder und Icons liegen unter `site/assets/`.
-Kein Build-Schritt, keine Laufzeitabhängigkeiten. Einziges Browser-JavaScript ist das optionale
-`assets/beta-feedback.js` (Versionsvorbelegung im Beta-Formular); alle Seiten funktionieren ohne.
+Keine Laufzeitabhängigkeiten. Browser-JavaScript gibt es nur ergänzend: `assets/beta-feedback.js`
+(Versionsvorbelegung im Beta-Formular) und `assets/netz.js` (Szene der Startseite); alle Seiten funktionieren ohne.
 Das Formular sendet an `POST /api/feedback`, siehe `api/README.md` (PHP, nicht Teil von `site/`).
 Die Danke-Seiten `/beta/danke/` und `/en/beta/thanks/` sind `noindex` und stehen nicht in der Sitemap.
 Das bestehende Verzeichnis `placeholder/` bleibt unverändert.
@@ -45,6 +45,20 @@ unter x64-Emulation, und die aktuelle stabile Version. Keine Leistungszahlen ode
 Veröffentlichungstermine. Alle Seiten beschreiben die aktuelle stabile Version; Funktionen, die erst mit
 der nächsten Version kommen, stehen dort noch nicht.
 
+## Neue Gestaltung, gemeinsame Teile und Crawl-Szene
+
+Startseite, `/teams/` und `/enterprise/` nutzen `assets/openspider.css` und `assets/netz.js`; alle übrigen Seiten bleiben
+vorerst bei `assets/site.css`. Kopf und Fuß dieser Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt
+einen echten Crawl von openspider.de aus `website/demo/openspider-de.json`.
+
+```sh
+python3 website/build-demo.py <crawl.ospider>   # nur bei einem neuen Crawl; braucht gespeicherten Quelltext und zstd
+python3 website/build-seiten.py                 # setzt Teile und Daten zwischen <!-- bau:… --> ein
+```
+
+Nach einem neuen Crawl die Winkel in `build-seiten.py` ergänzen und die Zahlen im Fließtext der Startseite prüfen
+(Befunde, Dauer, Antwort des Agenten); sie stehen dort von Hand.
+
 ## Neue Version eintragen
 
 Die aktuelle Version steht nur an einer Stelle: `website/changelog/releases.json`. Bei einem stabilen Release:
@@ -78,16 +92,17 @@ mit Datum, neueste zuerst). Notes, die nur deutsch vorliegen, brauchen
 
 ```sh
 python3 website/build-changelog.py --check
+python3 website/build-seiten.py --check
 node website/check-site.mjs
 bash scripts/check-neutral.sh
 ```
 
-Der Node-Check benötigt keine Abhängigkeiten. Er prüft alle 24 HTML-Seiten,
+Der Node-Check benötigt keine Abhängigkeiten. Er prüft alle HTML-Seiten,
 interne Links einschließlich Sprungmarken, Assets, erlaubte externe Links,
 eindeutige Titel/Beschreibungen, Canonicals, gegenseitige hreflang-Paare,
 Sprachwechsel, Überschriften, alt-Attribute, Social-Metadaten, JSON-LD,
 Sitemap (ohne noindex-Seiten), robots.txt, OG-Bildmaße, das Formularziel `/api/feedback`,
-das einzige erlaubte Skript, die als aktuell genannte Version und das Gewicht beider Startseiten.
+die erlaubten Skripte, die als aktuell genannte Version und das Gewicht beider Startseiten.
 Unkomprimiert einschließlich CSS, Logo, Bildern und aller referenzierten Icons muss jede Startseite
 unter 200.000 Byte bleiben; das Skript gibt die Werte aus.
 Das nur in Metadaten referenzierte OG-Bild wird beim Seitenaufruf nicht geladen.
