@@ -1,6 +1,6 @@
 import { ComparisonNumbers } from "../../compare/ComparisonNumbers";
 import { useComparison } from "../../compare/model";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useT, useFormat, type TFn } from "../../../i18n";
 import { config } from "../../../ipc/config";
@@ -8,6 +8,8 @@ import type { IssueRow } from "../../../ipc/gen/IssueRow";
 import type { IssueTypeDto } from "../../../ipc/gen/IssueTypeDto";
 import type { IssuePriorityDto } from "../../../ipc/gen/IssuePriorityDto";
 import { useSession } from "../../../state/session";
+import { catalogFilterId, useTabs } from "../../../state/tabs";
+import type { TabInfo } from "../../../ipc/gen/TabInfo";
 import { useSidebarNavigation } from "../frame/state";
 import { QueryFeedback } from "../frame/QueryFeedback";
 import { useIssues, useRenderedAnswer } from "../frame/useSidebarQuery";
@@ -20,11 +22,15 @@ import { filterLabel, tabLabel } from "../../../i18n/canon";
 
 const TYPES: IssueTypeDto[] = ["issue", "warning", "opportunity"];
 const PRIORITIES: IssuePriorityDto[] = ["high", "medium", "low"];
-/** Filter ids carry placeholders for configured thresholds (`Below {title.min_chars} Characters`); replace them by the current value (UI-064, A01-13). */
-export function resolveThresholds(name: string, root: unknown): string {
+function configValue(root: unknown, path: string): unknown {
+  let value: unknown = root;
+  for (const key of path.split(".")) value = value !== null && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
+  return value;
+}
+/** Without a catalog entry only: the plain configuration value for a placeholder (UI-064, A01-13). Units (bytes shown as MB) are known to the core alone. */
+function resolveThresholds(name: string, root: unknown): string {
   return name.replace(/\{([A-Za-z0-9_.]+)\}/g, (match, path: string) => {
-    let value: unknown = root;
-    for (const key of path.split(".")) value = value !== null && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
+    const value = configValue(root, path);
     return typeof value === "number" || typeof value === "string" ? String(value) : match;
   });
 }
@@ -32,20 +38,32 @@ export function resolveThresholds(name: string, root: unknown): string {
  * Display name of an issue in the UI language (UI-062, UI-121): tab and filter are canonical English core names and go
  * through the same canon catalog as Overview and Dashboard; the threshold placeholder is resolved first (A01-13).
  */
-export function issueLabel(t: TFn, row: Pick<IssueRow, "tab" | "filter">, root: unknown): string {
-  return `${tabLabel(t, row.tab)}: ${filterLabel(t, { id: resolveThresholds(row.filter, root), labelTemplate: row.filter })}`;
+export function issueLabel(t: TFn, row: Pick<IssueRow, "tab" | "filter">, named: IssueNames): string {
+  return `${tabLabel(t, row.tab)}: ${filterLabel(t, { id: named(row), labelTemplate: row.filter })}`;
 }
 /** Search matches the displayed (translated) name and the canonical name, so English keys keep working in German (UI-121). */
-export function issueMatches(t: TFn, row: Pick<IssueRow, "tab" | "filter">, root: unknown, search: string): boolean {
+export function issueMatches(t: TFn, row: Pick<IssueRow, "tab" | "filter">, named: IssueNames, search: string): boolean {
   const needle = search.trim().toLocaleLowerCase();
   if (!needle) return true;
-  return [issueLabel(t, row, root), `${row.tab}: ${resolveThresholds(row.filter, root)}`].some(name => name.toLocaleLowerCase().includes(needle));
+  return [issueLabel(t, row, named), `${row.tab}: ${named(row)}`].some(name => name.toLocaleLowerCase().includes(needle));
 }
-/** Same crawl configuration query as the issues list; resolves thresholds wherever issue names are shown. */
-export function useIssueConfig(): unknown {
+/** Canonical filter name of an issue with its thresholds resolved (`Over 60 Characters`). */
+export type IssueNames = (row: Pick<IssueRow, "tab" | "filter">) => string;
+/** The catalog resolved its filter names with other thresholds than the configuration has now. */
+const outdated = (catalog: readonly TabInfo[], root: unknown) => catalog.some(tab => tab.filters.some(f =>
+  Object.entries(f.params).some(([path, value]) => { const now = configValue(root, path); return now !== undefined && now !== value; })));
+/**
+ * Names wherever issues are shown (UI-064): the catalog's name, which the core resolves with the unit of the template
+ * (TECH-289: 2097152 bytes → „2MB“), so issue, filter chip and exports agree.
+ */
+export function useIssueNames(): IssueNames {
   const crawl = useSession(s => s.crawl?.crawlId);
+  const catalog = useTabs(s => s.catalog);
   const settings = useQuery({ queryKey: ["sidebar", "issues-config", crawl], queryFn: ({ signal }) => config.get(signal), enabled: !!crawl, gcTime: 0 });
-  return settings.data?.config;
+  const root = settings.data?.config;
+  // Once per configuration answer: changed thresholds need the core's new names.
+  useEffect(() => { const tabs = useTabs.getState(); if (root && tabs.loaded && outdated(tabs.catalog, root)) void tabs.load(); }, [root]);
+  return useCallback(row => resolveThresholds(catalogFilterId(catalog, row.tab, row.filter), root), [catalog, root]);
 }
 export function sortIssues(rows: readonly IssueRow[]): IssueRow[] {
   return rows.filter(r => r.count > 0).slice().sort((a, b) => TYPES.indexOf(a.type) - TYPES.indexOf(b.type) || PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || b.count - a.count || `${a.tab}: ${a.filter}`.localeCompare(`${b.tab}: ${b.filter}`, "en"));
@@ -77,10 +95,9 @@ function RegularIssues({ needsAnalysis }: { needsAnalysis: boolean }) {
   // UI-018 (B4-LAGFIX2): the end barrier waits until this list shows the reloaded answer.
   useRenderedAnswer(query, query.data);
   // Keep the same contract even when a fixture supplies an unfiltered list.
-  const root = useIssueConfig();
-  const named = (name: string) => resolveThresholds(name, root);
-  const label = (row: IssueRow) => issueLabel(t, row, root);
-  const rows = sortIssues(query.data ?? []).filter(r => (!type || r.type === type) && (!priority || r.priority === priority) && issueMatches(t, r, root, search));
+  const named = useIssueNames();
+  const label = (row: IssueRow) => issueLabel(t, row, named);
+  const rows = sortIssues(query.data ?? []).filter(r => (!type || r.type === type) && (!priority || r.priority === priority) && issueMatches(t, r, named, search));
   const issue = rows.find(r => r.id === selected);
   return <>
     <div className="os-sidebar-filters"><label>{t("sidebar-type")}<select aria-label={t("sidebar-type")} value={type} onChange={e => setType(e.target.value as typeof type)}><option value="">{t("sidebar-all")}</option>{TYPES.map(v => <option value={v} key={v}>{t(`sidebar-type-${v}`)}</option>)}</select></label>
@@ -90,7 +107,7 @@ function RegularIssues({ needsAnalysis }: { needsAnalysis: boolean }) {
     <QueryFeedback error={query.error} loading={!!crawl && query.isPending} retry={() => void query.refetch()} />
     {!!crawl && query.isPending && <CountProgress />}
     {!crawl && <p>{t("sidebar-no-crawl")}</p>}
-    {query.data && <><PanelActions which="issues" rows={issueRows(rows.map(r => ({ ...r, filter: named(r.filter) })), t)} /><table className="os-sidebar-table"><thead><tr><th>{t("sidebar-issue-name")}</th><th>{t("sidebar-type")}</th><th>{t("sidebar-priority")}</th><th>{t("sidebar-urls")}</th><th>{t("sidebar-percent-total")}</th></tr></thead><tbody>{rows.map(row => <tr key={row.id} aria-selected={selected === row.id}>
+    {query.data && <><PanelActions which="issues" rows={issueRows(rows.map(r => ({ ...r, filter: named(r) })), t)} /><table className="os-sidebar-table"><thead><tr><th>{t("sidebar-issue-name")}</th><th>{t("sidebar-type")}</th><th>{t("sidebar-priority")}</th><th>{t("sidebar-urls")}</th><th>{t("sidebar-percent-total")}</th></tr></thead><tbody>{rows.map(row => <tr key={row.id} aria-selected={selected === row.id}>
       <th scope="row"><button type="button" onClick={() => { setSelected(row.id); navigate(row.tab, row.filter); }} onDoubleClick={() => navigate(row.tab, row.filter, true)}>{label(row)}</button>{row.detection && <span className="os-sidebar-detection" title={t("sidebar-detection-ai")}>{row.detection}</span>}
       {row.segmentShares.length > 0 && <div className="os-sidebar-segments" aria-label={t("sidebar-segments")}>{row.segmentShares.map((share, i) => <button type="button" key={share.segment} title={`${share.segment}: ${f.integer(share.count)}`} aria-label={`${share.segment}: ${f.integer(share.count)}`} style={{ flexGrow: share.count, background: SEGMENT_PALETTE[i % SEGMENT_PALETTE.length]?.light }} onClick={() => setScope({ ...scope, segment: { kind: "segment", name: share.segment } })} />)}</div>}</th>
       <td><IssueBadge badge={{ issueType: row.type, priority: row.priority }} /></td><td className={`os-sidebar-priority-${row.priority}`}>{t(`sidebar-priority-${row.priority}`)}</td><td>{f.integer(row.count)}</td><td>{row.pct == null ? "–" : `${f.decimal(row.pct, 1)} %`}</td>
