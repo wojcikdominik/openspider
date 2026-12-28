@@ -483,15 +483,15 @@ async fn a_pause_longer_than_allowed_ends_the_run_as_aborted_without_exports() {
             poll: Duration::from_millis(50),
             timeout_scale: 1.0,
         };
-        let running = tokio::spawn(async move {
-            run_in(
+        let runtime = tokio::runtime::Handle::current();
+        let running = std::thread::spawn(move || {
+            runtime.block_on(run_in(
                 &ctx,
                 "nightly",
                 &DefaultHooks,
                 Signals::manual(CancelToken::new()),
                 Reporter::for_task(false),
-            )
-            .await
+            ))
         });
         until("Crawl nimmt Anforderungen an", || {
             site.total_requests() >= 3
@@ -511,10 +511,8 @@ async fn a_pause_longer_than_allowed_ends_the_run_as_aborted_without_exports() {
         tokio::time::sleep(Duration::from_millis(1200)).await;
         assert!(!running.is_finished(), "{max} h sind noch nicht um");
         clock.0.store(max * hour + 60_000, Ordering::SeqCst);
-        let ended = tokio::time::timeout(PATIENCE, running)
-            .await
-            .expect("Lauf endet nach der Höchstdauer")
-            .unwrap();
+        until("Lauf endet nach der Höchstdauer", || running.is_finished()).await;
+        let ended = running.join().unwrap();
         assert_eq!(ended.exit.code(), 130, "{}", ended.summary);
         let record = ended.record.unwrap();
         assert_eq!(record.result, RunResult::Aborted);
