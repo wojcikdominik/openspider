@@ -478,7 +478,7 @@ impl Store {
         }
         let mut stmt = conn.prepare_cached(
             "SELECT u.status_code, u.status, u.content_type, u.size_bytes, t.url, \
-               (SELECT e.v_text FROM url_ext e WHERE e.url_id = u.id AND e.key = 'image.header'), u.crawl_timestamp \
+               (SELECT e.v_text FROM url_ext e WHERE e.url_id = u.id AND e.key = 'social.image_header'), u.crawl_timestamp \
              FROM urls u LEFT JOIN urls t ON t.id = u.redirect_target_id \
              WHERE u.url = ?1 AND u.status_code IS NOT NULL AND u.crawl_timestamp IS NOT NULL",
         )?;

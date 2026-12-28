@@ -228,7 +228,7 @@ pub fn response_facts(
     if extraction.social && extraction.social_images && input.status == 200 {
         if let Some(header) = image_header(input.body) {
             facts.push((
-                os_model::ExtKey::from_static("image.header"),
+                os_model::ExtKey::from_static("social.image_header"),
                 os_model::Value::Text(header_fact(header)),
             ));
         }
@@ -339,7 +339,7 @@ pub fn declared_format(content_type: Option<&str>) -> Option<&'static str> {
         .map(|(format, _)| *format)
 }
 
-/// Wert des Zusatzfakts `image.header`: `PNG 1200x630`, ohne Maße nur `SVG`.
+/// Wert des Zusatzfakts `social.image_header`: `PNG 1200x630`, ohne Maße nur `SVG`.
 fn header_fact(h: ImageHeader) -> String {
     match h.dimensions {
         Some((w, height)) => format!("{} {w}x{height}", h.format),
@@ -347,7 +347,7 @@ fn header_fact(h: ImageHeader) -> String {
     }
 }
 
-/// Umkehrung des Zusatzfakts `image.header`.
+/// Umkehrung des Zusatzfakts `social.image_header`.
 pub fn parse_header_fact(text: &str) -> Option<ImageHeader> {
     let (name, size) = text.split_once(' ').unwrap_or((text, ""));
     let (format, _) = FORMATS.iter().find(|(f, _)| *f == name)?;
