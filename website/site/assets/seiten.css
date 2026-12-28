@@ -4,13 +4,15 @@
 .lese-kopf{padding:clamp(32px,5vw,80px) var(--rand) clamp(40px,5vw,72px)}
 .lese-kopf .gross{margin-top:24px}
 .lese-kopf .taten{margin-top:32px}
-.nachschlagen{display:grid;grid-template-columns:15rem minmax(0,44rem);gap:clamp(40px,7vw,112px);align-items:start;padding:clamp(24px,3vw,48px) var(--rand) 0}
+.nachschlagen{display:grid;grid-template-columns:15rem minmax(0,var(--spalte,40rem));gap:clamp(40px,7vw,112px);align-items:start;padding:clamp(24px,3vw,48px) var(--rand) 0}
 :is(.lese-kopf,header)+.nachschlagen{padding-top:0}
 .inhalt{position:sticky;top:24px;max-height:calc(100svh - 48px);overflow-y:auto;font-size:.9688rem;line-height:1.35;color:var(--leise)}
 .inhalt a{display:flex;align-items:center;min-height:34px;padding:5px 0 5px 16px;border-left:1.5px solid var(--linie);text-decoration:none}
 .inhalt a:hover{color:var(--text)}
 .inhalt a[aria-current]{color:var(--text);border-color:var(--akzent)}
 .inhalt a:focus-visible{outline-offset:-2px}
+article{--spalte:44rem}
+.inhalt button{display:none}
 main.lese{padding-bottom:var(--luft)}
 main.lese:has(.schluss){padding-bottom:0}
 .prosa{font-size:1.0938rem;line-height:1.65;color:#c3cfe1}
@@ -86,7 +88,7 @@ article .prosa{font-size:1.1875rem}
 
 /* Neuigkeiten: Jede Version ist ein Knoten am Faden. */
 .versionen{padding-top:0}
-.versionen section{position:relative;display:grid;grid-template-columns:15rem minmax(0,44rem);gap:20px clamp(40px,7vw,112px);align-items:start}
+.versionen section{position:relative;display:grid;grid-template-columns:15rem minmax(0,40rem);gap:20px clamp(40px,7vw,112px);align-items:start}
 .versionen section+section{margin-top:clamp(56px,6.5vw,96px)}
 .versionen section::before{content:"";position:absolute;left:calc(var(--f) - var(--rl) - 5px);top:clamp(12px,1.7vw,24px);width:10px;height:10px;border-radius:50%;background:var(--text)}
 .versionen .am-faden::before{top:clamp(17px,2vw,29px)}
@@ -113,7 +115,7 @@ article .prosa{font-size:1.1875rem}
 /* Rückmeldung */
 .aufgaben,.rueck{--rl:var(--rand)}
 .aufgaben{padding-top:0;padding-bottom:var(--luft)}
-.aufgaben .gross{margin-top:24px}
+.aufgaben .gross{margin-top:24px}.aufgaben h2{font-size:clamp(2rem,3.6vw,3.2rem)}
 .aufgaben ol{columns:2;column-gap:clamp(40px,6vw,104px);margin:clamp(28px,3vw,44px) 0;list-style:decimal;padding-left:1.4em}
 .aufgaben li{break-inside:avoid;padding:0 0 22px 8px;font-size:clamp(1.125rem,1.6vw,1.5rem);line-height:1.35;letter-spacing:-.01em}
 .aufgaben li::marker{color:var(--akzent);font-weight:650}
@@ -138,7 +140,9 @@ article .prosa{font-size:1.1875rem}
 .feedback-form .knopf{justify-self:start}
 .feedback-form a{color:var(--akzent);text-underline-offset:.22em}
 .form-trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
-.rueck+.nachschlagen{padding-top:var(--luft)}
+.wegweiser{padding:clamp(40px,5vw,72px) var(--rand) var(--luft);line-height:1.9;color:var(--leise)}
+.wegweiser a{color:var(--akzent);padding-block:8px;text-decoration-thickness:1px;text-underline-offset:.25em}
+.lese:has(.wegweiser){padding-bottom:0}
 
 /* Eine Seite, ein Satz: 404 und Danke. Die Spinne hängt am Faden von oben. */
 .allein{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:max(520px,calc(100svh - 330px));padding:40px var(--rand) 80px}
@@ -185,3 +189,51 @@ article .prosa{font-size:1.1875rem}
 @media(max-width:479px){.inhalt ul{columns:1}.prosa pre{font-size:.8438rem;padding:14px 16px}}
 @media(forced-colors:active){.form-error,.holen em{border:1px solid CanvasText}}
 .am-faden>h2+pre{margin-top:clamp(28px,3vw,44px)}
+
+/* Funktionen, kurze Fassung: Text und Beleg nebeneinander */
+.funktionen~*{--luft:clamp(72px,6.8vw,100px)}
+@media(max-width:899px){.funktionen~* .paar>.tafel{order:1}}
+.funktionen~* h2{font-size:clamp(2.2rem,3.9vw,3.6rem)}
+.funktionen~* .paar{align-items:start}
+.funktionen~* .paar .gross{margin-top:24px}
+.funktionen~* .paar>div>.gross:first-child{margin-top:0}
+.paar pre{margin:0 0 14px}
+.am-faden.paar>.tafel{margin:10px 0 0}
+.funktionen~.flaeche{padding-block:clamp(56px,5.4vw,80px)}
+.flaeche .ki.halb{margin-top:clamp(48px,4.6vw,68px);padding-top:clamp(48px,4.6vw,68px)}
+.ki.halb .randnotiz{margin-bottom:0}
+.funktionen~* .sql{padding:0;border:0;background:none;font-size:clamp(.9375rem,1.25vw,1.125rem);color:var(--leise)}
+.funktionen~.schluss h2{font-size:var(--gross)}
+
+/* Verzeichnis auf dem Telefon: eine Leiste, die mitläuft. Vor dem Skript ist ihr Platz schon frei, damit nichts springt. */
+@media(max-width:899px) and (scripting:enabled){.inhalt:not(.leiste){height:45px;overflow:hidden;visibility:hidden}}
+@media(max-width:899px){
+html:has(.inhalt){scroll-padding-top:64px}
+.leiste{position:sticky;top:0;z-index:5;max-height:none;overflow:visible;margin-inline:calc(var(--rand) * -1);padding:0;background:var(--grund);border-block:1px solid var(--linie)}
+.leiste button{display:flex;align-items:center;gap:14px;width:100%;min-height:44px;padding:0 var(--rand);border:0;background:none;color:var(--text);font-weight:600;font-size:1rem;text-align:left;cursor:pointer}
+.leiste button span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400;font-size:.9375rem;color:var(--leise)}
+.leiste button::after{content:"";flex:none;width:8px;height:8px;margin-top:-4px;border:solid var(--akzent);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.leiste button[aria-expanded=true]::after{margin-top:5px;transform:rotate(-135deg)}
+.leiste button:focus-visible{outline-offset:-3px}
+.leiste ul{display:none}
+.leiste button[aria-expanded=true]+ul{display:block;position:absolute;inset:100% 0 auto;max-height:calc(100svh - 45px);overflow-y:auto;overscroll-behavior:contain;padding:8px var(--rand) 20px;background:var(--flaeche);border-bottom:1px solid var(--linie)}
+.leiste a{text-decoration:none;color:var(--text)}
+.leiste a[aria-current]{color:var(--akzent)}
+}
+
+/* Ältere Versionen: eine Zeile, aufklappbar */
+.aeltere{margin-top:clamp(56px,6.5vw,96px)}
+.versionen .aeltere section{display:block;border-top:1px solid var(--linie)}
+.versionen .aeltere section+section{margin-top:0}
+.versionen .aeltere section::before{top:37px}
+.versionen .aeltere h2{font-size:clamp(1.6rem,2.4vw,2.25rem);min-width:min(15rem,50vw)}
+.versionen summary{display:flex;align-items:center;gap:8px clamp(40px,7vw,112px);min-height:84px;list-style:none;cursor:pointer;color:var(--leise)}
+.versionen summary::-webkit-details-marker{display:none}
+.versionen summary::after{content:"";flex:none;width:10px;height:10px;margin:-6px 6px 0 auto;border:solid var(--akzent);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.versionen [open]>summary::after{margin-top:6px;transform:rotate(-135deg)}
+.versionen summary:hover h2{color:var(--akzent)}
+.versionen summary:focus-visible{outline:2px solid var(--akzent);outline-offset:-2px;border-radius:4px}
+.versionen .alt{max-width:calc(40rem + 15rem + clamp(40px,7vw,112px));padding:0 0 56px calc(15rem + clamp(40px,7vw,112px))}
+.versionen .alt>p a{display:inline-flex;align-items:center;min-height:44px;color:var(--akzent);text-underline-offset:.25em;text-decoration-thickness:1px}
+@media(max-width:1023px){.versionen .alt{padding-left:0}}
+@media(max-width:479px){.versionen summary{gap:16px}.versionen .aeltere h2{min-width:0}}
