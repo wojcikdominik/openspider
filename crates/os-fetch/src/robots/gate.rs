@@ -201,6 +201,17 @@ impl RobotsGate {
     /// * `Ignore`: kein Abruf, immer `Allowed`.
     /// * `IgnoreButReport`: wie `Respect`, aber die Entscheidung ist immer `ReportOnly`.
     pub async fn check<F: Fetch + ?Sized>(&self, fetcher: &F, url: &Url) -> RobotsCheck {
+        self.check_scoped(fetcher, url, &|_: &Url| false).await
+    }
+
+    /// Wie [`RobotsGate::check`]; `foreign` sagt je Sprung des Abrufs, ob das Ziel außerhalb der Crawl-Domain liegt und
+    /// deshalb keine eigenen Header bekommt (CRAWL-115, [`Fetch::fetch_foreign`]).
+    pub async fn check_scoped<F: Fetch + ?Sized>(
+        &self,
+        fetcher: &F,
+        url: &Url,
+        foreign: &(dyn Fn(&Url) -> bool + Sync),
+    ) -> RobotsCheck {
         if self.cfg.mode == RobotsMode::Ignore || !matches!(url.scheme(), "http" | "https") {
             return RobotsCheck {
                 decision: RobotsDecision::Allowed,
@@ -215,7 +226,7 @@ impl RobotsGate {
         let mut first_fetch = None;
         let state = cell
             .get_or_init(|| async {
-                let (state, fetched) = self.load(fetcher, url).await;
+                let (state, fetched) = self.load(fetcher, url, foreign).await;
                 first_fetch = fetched;
                 state
             })
@@ -257,6 +268,7 @@ impl RobotsGate {
         &self,
         fetcher: &F,
         url: &Url,
+        foreign: &(dyn Fn(&Url) -> bool + Sync),
     ) -> (OriginState, Option<(FetchResult, RobotsWrite)>) {
         let robots_url = robots_url_for(url);
         if let Some(text) = self
@@ -320,7 +332,7 @@ impl RobotsGate {
         let mut attempt = 0;
         let (first_result, last) = loop {
             attempt += 1;
-            let (first_result, last) = self.fetch_chain(fetcher, &robots_url).await;
+            let (first_result, last) = self.fetch_chain(fetcher, &robots_url, foreign).await;
             if matches!(last, Final::Failed { .. }) && attempt < max_attempts {
                 tracing::debug!(url = %robots_url, attempt, "robots.txt nicht erreichbar, neuer Versuch");
                 tokio::time::sleep(Duration::from_secs(u64::from(self.cfg.retry_delay_s))).await;
@@ -421,20 +433,24 @@ impl RobotsGate {
         &self,
         fetcher: &F,
         robots_url: &Url,
+        foreign: &(dyn Fn(&Url) -> bool + Sync),
     ) -> (FetchResult, Final) {
         let mut current = robots_url.clone();
         let mut first: Option<FetchResult> = None;
         let mut redirects = 0;
         loop {
             let result = fetcher
-                .fetch(FetchRequest {
-                    url: current.clone(),
-                    purpose: FetchPurpose::RobotsTxt,
-                    cookies: None,
-                    max_body_bytes: MAX_BYTES as u64,
-                    attempt: 0,
-                    body_limit: Default::default(),
-                })
+                .fetch_scoped(
+                    FetchRequest {
+                        url: current.clone(),
+                        purpose: FetchPurpose::RobotsTxt,
+                        cookies: None,
+                        max_body_bytes: MAX_BYTES as u64,
+                        attempt: 0,
+                        body_limit: Default::default(),
+                    },
+                    foreign(&current),
+                )
                 .await;
             let step = classify(&result, &current);
             if first.is_none() {

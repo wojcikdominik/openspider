@@ -367,19 +367,31 @@ struct Fetched {
     headers: Vec<(String, String)>,
 }
 
-async fn fetch_once(fetcher: &dyn Fetch, url: &Url, limit: u64) -> Fetched {
+/// Liegt `url` auf keinem Host der internen Ursprünge? Dann gehen keine eigenen Header dorthin (CRAWL-115). Schema und Port
+/// spielen wie beim Crawl-Bereich keine Rolle.
+pub(super) fn foreign<'a>(origins: impl IntoIterator<Item = &'a String>, url: &Url) -> bool {
+    !origins
+        .into_iter()
+        .filter_map(|origin| Url::parse(origin).ok())
+        .any(|origin| origin.host_str() == url.host_str())
+}
+
+async fn fetch_once(fetcher: &dyn Fetch, url: &Url, limit: u64, foreign: bool) -> Fetched {
     let result = fetcher
-        .fetch(FetchRequest {
-            attempt: 0,
-            body_limit: os_fetch::BodyLimit {
-                max_decoded_bytes: limit,
-                abort_media_after: None,
+        .fetch_scoped(
+            FetchRequest {
+                attempt: 0,
+                body_limit: os_fetch::BodyLimit {
+                    max_decoded_bytes: limit,
+                    abort_media_after: None,
+                },
+                url: url.clone(),
+                purpose: os_fetch::FetchPurpose::Page,
+                cookies: None,
+                max_body_bytes: limit,
             },
-            url: url.clone(),
-            purpose: os_fetch::FetchPurpose::Page,
-            cookies: None,
-            max_body_bytes: limit,
-        })
+            foreign,
+        )
         .await;
     match result.outcome {
         FetchOutcome::Response(r) => {
@@ -416,12 +428,17 @@ async fn fetch_once(fetcher: &dyn Fetch, url: &Url, limit: u64) -> Fetched {
     }
 }
 
-/// Abruf mit bis zu [`MAX_REDIRECTS`] Weiterleitungen.
-async fn fetch_following(fetcher: &dyn Fetch, url: &Url, limit: u64) -> Fetched {
+/// Abruf mit bis zu [`MAX_REDIRECTS`] Weiterleitungen; `internal` sind die internen Ursprünge des Crawls.
+async fn fetch_following(
+    fetcher: &dyn Fetch,
+    url: &Url,
+    limit: u64,
+    internal: &BTreeSet<String>,
+) -> Fetched {
     let mut current = url.clone();
     let mut hops = 0;
     loop {
-        let fetched = fetch_once(fetcher, &current, limit).await;
+        let fetched = fetch_once(fetcher, &current, limit, foreign(internal, &current)).await;
         let location = (300..400).contains(&fetched.status).then(|| {
             fetched
                 .headers
@@ -512,7 +529,7 @@ pub async fn run_llms(
                 ));
                 continue;
             }
-            let got = fetch_following(&fetcher, &url, READ_LIMIT_BYTES).await;
+            let got = fetch_following(&fetcher, &url, READ_LIMIT_BYTES, &internal).await;
             if !(200..300).contains(&got.status) {
                 let state = if got.status == 0 {
                     FetchState::NoResponse
@@ -659,7 +676,13 @@ async fn check_links(
             continue;
         };
         let entry = if robots_allows(cfg, robots, token, &target) {
-            let got = fetch_once(fetcher, &target, LINK_BODY_BYTES).await;
+            let got = fetch_once(
+                fetcher,
+                &target,
+                LINK_BODY_BYTES,
+                foreign(internal, &target),
+            )
+            .await;
             let indexable =
                 (200..300).contains(&got.status) && !has_noindex(&got.headers, &got.body);
             (Some(got.status), Some(indexable), LinkSource::Fetched)
