@@ -23,7 +23,7 @@ async fn markdown_export_needs_stored_html_before_the_crawl_starts() {
             out.to_str().unwrap(),
             "--set",
             "spider.external.crawl=false",
-            "--set",
+            "--resolve",
         ]
         .map(String::from)
         .to_vec();

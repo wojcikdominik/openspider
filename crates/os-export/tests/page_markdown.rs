@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use os_engine::testing::FixtureCrawl;
 use os_export::catalog::bulk_web::{self, MARKDOWN};
 use os_export::catalog::page_markdown::{convert, Options};
-use os_export::{export_bulk, Format, OutputFile};
+use os_export::{export_bulk, ExportFileInfo, Format};
 use os_model::{CrawlConfig, UrlId};
 use pulldown_cmark::{Event, HeadingLevel, Options as Cm, Parser, Tag, TagEnd};
 
@@ -34,12 +34,12 @@ async fn crawl(cfg: CrawlConfig) -> FixtureCrawl {
         .await
 }
 
-fn export(fx: &FixtureCrawl, cfg: &CrawlConfig, dir: &Path) -> Vec<OutputFile> {
+fn export(fx: &FixtureCrawl, cfg: &CrawlConfig, dir: &Path) -> Vec<ExportFileInfo> {
     export_bulk(&fx.file, cfg, MARKDOWN, dir, Format::Csv).unwrap()
 }
 
 /// Zeilen der `index.csv` ohne Kopfzeile.
-fn index(files: &[OutputFile]) -> Vec<Vec<String>> {
+fn index(files: &[ExportFileInfo]) -> Vec<Vec<String>> {
     let text = std::fs::read_to_string(&files.last().unwrap().path).unwrap();
     let mut rows = text.trim_start_matches('\u{feff}').lines().map(|l| {
         l.split(',')
