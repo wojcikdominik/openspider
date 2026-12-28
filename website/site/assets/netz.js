@@ -9,11 +9,13 @@
   const svg = netz.querySelector('.faeden'), wege = [...netz.querySelectorAll('.wege path')];
   const ruhig = matchMedia('(prefers-reduced-motion: reduce)'), schmal = matchMedia('(max-width: 899px)'), breit = matchMedia('(min-width: 1200px)');
   const DAUER = 2939;
-  const oeffnen = document.getElementById('oeffnen'), inapp = document.getElementById('inapp'), stil = (e, n) => +e.style.getPropertyValue(n);
+  const oeffnen = document.getElementById('oeffnen'), inapp = document.getElementById('inapp'), stil = (e, n) => +getComputedStyle(e).getPropertyValue(n);
   const fenster = document.getElementById('fenster'), bild = fenster.querySelector('img');
   const knoten = new Map();
   let wahl = null, lauf = 0, uhrLauf = 0;
   auftakt.classList.add('zaehlt');
+  // Sofort auf null: Bis zum ersten Bild der Uhr stünde sonst kurz der Endstand da.
+  if (!ruhig.matches) { document.getElementById('uhr').textContent = '0,00'; document.getElementById('zahl').textContent = '0'; }
 
   // Aus den Links werden Schalter: Auswählen zeigt die Akte, der Link zur Seite steht darin.
   // Das ganze Netz ist ein Tab-Stopp, darin wandern die Pfeiltasten.
@@ -25,7 +27,7 @@
     knopf.innerHTML = link.innerHTML;
     knopf.setAttribute('aria-pressed', 'false');
     const k = { li, knopf, href: link.getAttribute('href'), ...link.dataset, x: stil(li, '--x'), y: stil(li, '--y') };
-    if (k.app) k.app = JSON.parse(k.app);
+    if (k.app) { k.app = JSON.parse(k.app); li.classList.add('mit-app'); }
     if (k.von) k.faden = wege[i++];
     k.zeit = stil(li, '--m');
     link.replaceWith(knopf);
@@ -69,34 +71,51 @@
     const k = alle.find((n) => n.knopf === e.target);
     if (!k) return;
     e.preventDefault();
-    if (fenster.open) fenster.close();
+    schliesse();
     nachbar(k, e.key)?.knopf.focus();
   });
 
-  // Je Adresse gibt es zwei Ansichten aus der App, der Knopf im Fenster wechselt zwischen ihnen.
+  // Das Fenster steht über der Textspalte und hängt an einem Faden, der vom gewählten Knoten kommt. Das Netz bleibt frei.
   const NAME = { url: 'URL-Details', serp: 'Suchergebnis' }, wechsel = document.getElementById('wechsel');
+  const leine = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  leine.setAttribute('class', 'leine');
+  leine.setAttribute('aria-hidden', 'true');
+  leine.innerHTML = '<path pathLength="1"/>';
+  svg.after(leine);
   let ansicht = '';
   function zeige(k, art) {
     ansicht = art;
-    const v = k.app[art];
-    Object.assign(bild, { width: v.width, height: v.height, alt: v.alt, sizes: schmal.matches ? '75svh' : '780px', srcset: v.srcset });
+    const v = (!breit.matches && k.app.hoch) || k.app[art];
+    Object.assign(bild, { width: v.width, height: v.height, alt: v.alt, sizes: schmal.matches ? '100vw' : '620px', srcset: v.srcset });
+    wechsel.hidden = !k.app.url || !breit.matches;
     wechsel.textContent = NAME[art === 'url' ? 'serp' : 'url'];
+  }
+  function spanne() {
+    const s = svg.getBoundingClientRect().width / 1200, n = netz.getBoundingClientRect(), f = fenster.getBoundingClientRect();
+    const x = wahl.x * s, y = wahl.y * s, fx = f.right - n.left, fy = Math.min(Math.max(y, f.top - n.top + 40), f.bottom - n.top - 40);
+    leine.firstChild.setAttribute('d', `M${x} ${y}Q${(x + fx) / 2} ${(y + fy) / 2 + Math.abs(x - fx) * 0.09} ${fx} ${fy}`);
+    leine.classList.remove('an'); void leine.getBoundingClientRect(); leine.classList.add('an');
+    fenster.style.setProperty('--uy', `${fy - (f.top - n.top)}px`);
+  }
+  function schliesse(fokus) {
+    if (!fenster.open) return;
+    fenster.close();
+    leine.classList.remove('an');
+    if (fokus) wahl?.knopf.focus({ preventScroll: true });
   }
   wechsel.addEventListener('click', () => zeige(wahl, ansicht === 'url' ? 'serp' : 'url'));
   function klappeAuf(k) {
-    if (!k.app) return;
-    zeige(k, Object.keys(k.app)[0]);
-    if (fenster.open) return;
-    if (!breit.matches) { fenster.showModal(); return; } // zu wenig Platz neben dem Text
-    fenster.setAttribute('open', ''); // show() würde den Fokus holen und die Seite verschieben
-    const f = fenster.getBoundingClientRect(), p = k.knopf.getBoundingClientRect();
-    fenster.style.setProperty('--ux', `${p.left + 14 - f.left}px`);
-    fenster.style.setProperty('--uy', `${p.top + 14 - f.top}px`);
+    if (!k.app) { schliesse(); return; }
+    zeige(k, 'serp');
+    if (schmal.matches) { fenster.showModal(); return; }
+    if (!fenster.open) fenster.setAttribute('open', ''); // show() würde den Fokus holen und die Seite verschieben
+    spanne();
   }
-  document.getElementById('zu').addEventListener('click', () => { fenster.close(); if (!schmal.matches) wahl?.knopf.focus({ preventScroll: true }); });
-  fenster.addEventListener('click', (e) => { if (e.target === fenster) fenster.close(); });
-  auftakt.addEventListener('keydown', (e) => { if (e.key === 'Escape' && fenster.open) { fenster.close(); wahl?.knopf.focus({ preventScroll: true }); } });
-  auftakt.addEventListener('pointerdown', (e) => { if (fenster.open && !fenster.contains(e.target) && !akte.contains(e.target)) fenster.close(); });
+  document.getElementById('zu').addEventListener('click', () => schliesse(!schmal.matches));
+  fenster.addEventListener('click', (e) => { if (e.target === fenster) schliesse(); });
+  // Am Dokument, weil Safari nach einem Mausklick keinem Knopf den Fokus gibt.
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && fenster.open && !schmal.matches) schliesse(true); });
+  document.addEventListener('pointerdown', (e) => { if (!schmal.matches && !fenster.contains(e.target) && !e.target.closest('.knoten button,#inapp')) schliesse(); });
   inapp.addEventListener('click', () => klappeAuf(wahl));
 
   const wurzel = knoten.get('/');
@@ -176,6 +195,7 @@
     inapp.hidden = !k.app;
     stopp(k);
     inhalt.replaceChildren(...teile);
+    akte.classList.add('gewaehlt');
     spinne.classList.toggle('fern', k !== wurzel);
     laufe(k);
   }
@@ -192,7 +212,7 @@
     for (const w of wege) w.classList.remove('an');
     wahl = null; ort = wurzel; unterwegs = null; setze([0, 0]);
     netz.classList.remove('laeuft'); pupillen.style.transform = '';
-    inhalt.innerHTML = anfang; oeffnen.hidden = true; inapp.hidden = true; if (fenster.open) fenster.close(); spinne.classList.remove('fern');
+    inhalt.innerHTML = anfang; akte.classList.remove('gewaehlt'); oeffnen.hidden = true; inapp.hidden = true; schliesse(); spinne.classList.remove('fern');
     if (ruhig.matches) return;
     auftakt.style.setProperty('--z', faktor);
     auftakt.classList.add('steht');
@@ -218,7 +238,7 @@
   if (ruhig.matches) for (const id of ['nochmal', 'zeitlupe']) document.getElementById(id).hidden = true;
   document.getElementById('nochmal').addEventListener('click', () => crawle(1));
   document.getElementById('zeitlupe').addEventListener('click', () => crawle(10));
-  addEventListener('resize', () => { if (wahl) { cancelAnimationFrame(lauf); netz.classList.remove('laeuft'); ort = wahl; unterwegs = null; setze(punkt(wahl)); } });
+  addEventListener('resize', () => { schliesse(); if (wahl) { cancelAnimationFrame(lauf); netz.classList.remove('laeuft'); ort = wahl; unterwegs = null; setze(punkt(wahl)); } });
   if (ruhig.matches) fertig(); else zaehle(document.getAnimations?.()[0]?.startTime ?? performance.now(), 1);
 })();
 

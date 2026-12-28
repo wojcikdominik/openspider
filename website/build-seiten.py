@@ -69,8 +69,14 @@ def tree():
 def netz():
     entries = tree()
     by_path = {e["pfad"]: e for e in entries}
-    lines, rings, nodes = [], [], []
-    line = lambda d, start, length, cls="": f'<path{cls} pathLength="1" style="--t:{start};--m:{length}" d="{d}"/>'
+    lines, rings, nodes, rules = [], [], [], []
+    # Lage und Zeiten stehen in assets/netz.css statt in style-Attributen, damit eine strenge Content-Security-Policy genügt.
+    rule = lambda selector, group, values: rules.append(f"{selector}:nth-child({len(group) + 1}){{{values}}}")
+
+    def line(d, start, length, cls="", group=lines, selector=".wege path"):
+        rule(selector, group, f"--t:{start};--m:{length}")
+        return f'<path{cls} pathLength="1" d="{d}"/>'
+
     for e in entries:
         if e["von"]:
             (x1, y1), (x2, y2) = point(by_path[e["von"]]), point(e)
@@ -98,7 +104,7 @@ def netz():
             sag = r * math.cos((pb - pa) / 2) - min(16, r * (pb - pa) * 0.16)
             rings.append(line(
                 f"M{r * math.cos(pa):.1f} {r * math.sin(pa):.1f}Q{sag * math.cos(pm):.1f} {sag * math.sin(pm):.1f} {r * math.cos(pb):.1f} {r * math.sin(pb):.1f}",
-                max(ta, tb), 60))
+                max(ta, tb), 60, group=rings, selector=".ringe path"))
     rows, row_of = 0, {}
     for e in entries:
         page = "title" in e
@@ -128,11 +134,12 @@ def netz():
                 facts += f' data-befund="{esc(". ".join(hint))}."'
         if e["pfad"] in BILDER["knoten"]:
             facts += f' data-app="{esc(json.dumps(app_views(BILDER["knoten"][e["pfad"]]), ensure_ascii=False))}"'
+        rule(".knoten li", nodes, f'--x:{x:.1f};--y:{y:.1f};--d:{e["tiefe"]};--hoch:{up};--t:{e["ab"]};--m:{e["dauer"]}')
         nodes.append(
-            f'<li class="{cls}" style="--x:{x:.1f};--y:{y:.1f};--d:{e["tiefe"]};--hoch:{up};--t:{e["ab"]};--m:{e["dauer"]}">'
+            f'<li class="{cls}">'
             f'<a href="{esc(e["pfad"])}" data-pfad="{esc(e["pfad"])}"{facts}><span class="pfad">{esc(name)}</span> <span class="ms">{e["dauer"]} ms</span></a></li>')
     files = sum("title" not in e for e in entries)
-    return (
+    return "/* Aus website/demo/openspider-de.json erzeugt (build-seiten.py), nicht von Hand ändern. */\n" + "\n".join(rules) + "\n", (
         '<svg class="faeden" viewBox="-600 -460 1200 920" aria-hidden="true" focusable="false">\n'
         f'<g class="ringe">{"".join(rings)}</g>\n<g class="wege">{"".join(lines)}</g></svg>\n'
         f'<ul class="knoten" id="knoten" aria-label="Die {len(entries)} Adressen dieser Website, wie der Crawl sie gefunden hat">\n' + "\n".join(nodes)
@@ -177,21 +184,31 @@ def srcset(name, widths):
 
 
 def app_views(entry):
-    """Die beiden App-Ansichten einer Adresse; netz.js setzt sie erst beim Aufklappen ein."""
-    views = {}
-    for kind in (entry["zuerst"], "url" if entry["zuerst"] == "serp" else "serp"):
-        v = entry[kind]
-        views[kind] = {"srcset": srcset(f'{entry["name"]}-{kind}-de', v["breiten"]), "width": v["breiten"][-1], "height": v["hoehe"], "alt": v["alt"]}
-    return views
+    """Die App-Ansichten einer Adresse (serp, hoch fürs Telefon, wo vorhanden url); netz.js setzt sie erst beim Aufklappen ein."""
+    return {kind: {"srcset": srcset(v["name"], v["breiten"]), "width": v["breiten"][-1], "height": v["hoehe"], "alt": v["alt"]} for kind, v in entry.items()}
 
 
-def app_window():
-    b = BILDER["befund"]
-    phone, largest = b["handy"], f'/assets/app/{b["name"]}-{b["breiten"][-1]}.webp'
-    return (
-        f'<figure class="app"><picture><source media="(max-width: 599px)" srcset="/assets/app/{phone["name"]}.webp" width="{phone["breite"]}" height="{phone["hoehe"]}">'
-        f'<img src="{largest}" srcset="{srcset(b["name"], b["breiten"])}" sizes="91vw" width="{b["breite"]}" height="{b["hoehe"]}" alt="{esc(b["alt"])}" loading="lazy" decoding="async"></picture>'
-        f'<figcaption>{esc(b["unterschrift"])}</figcaption></figure>\n')
+# Stellen, an denen der Faden zwischen zwei Abschnitten ankommt, in Prozent der Bildschirmbreite: (breit, schmal).
+# Schmal läuft er immer links. l/r = Rand, n = Netz, z = Zelle „177“, e = Spinne am Ende, d = Säule Dezember 2026 (t: darunter), s = Dateistapel.
+ANKER = {"l": (2.3, 3.6), "r": (97.7, 3.6), "n": (72, 11), "z": (94.3, 3.6), "e": (86, 86), "d": (91.9, 92), "s": (14, 3.6), "t": (91.9, 3.6)}
+
+
+def bogen(von, nach):
+    path = lambda a, b: f"M{a} 0V100" if a == b else f"M{a} 0C{a} 45 {b} 30 {b} 75V100"
+    (a, c), (b, d) = ANKER[von], ANKER[nach]
+    return ('<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
+            f'<path class="breit" d="{path(a, b)}"/><path class="schmal" d="{path(c, d)}"/></svg>\n')
+
+
+def picture(name, sizes):
+    """Ein App-Bild aus app-bilder.json, auf Wunsch mit eigenem Hochkant-Ausschnitt fürs Telefon."""
+    b = BILDER["bilder"][name]
+    img = (f'<img src="/assets/app/{name}-{b["breiten"][-1]}.webp" srcset="{srcset(name, b["breiten"])}" sizes="{sizes}" '
+           f'width="{b["breiten"][-1]}" height="{b["hoehe"]}" alt="{esc(b["alt"])}" loading="lazy" decoding="async">')
+    if "handy" not in b:
+        return img
+    h = b["handy"]
+    return (f'<picture><source media="(max-width: 599px)" srcset="/assets/app/{h["name"]}.webp" width="{h["breite"]}" height="{h["hoehe"]}">{img}</picture>')
 
 
 def contact(url):
@@ -217,21 +234,30 @@ def fill(page, path):
 
     new = html.unescape(own_description(page))
     parts = {
-        "kopf": lambda: part("kopf"), "fuss": lambda: part("fuss"), "netz": netz, "spinne": spinne, "abfrage": abfrage,
-        "appbild": app_window, "kontakt": lambda: contact(url),
+        "kopf": lambda: part("kopf"), "fuss": lambda: part("fuss"), "netz": lambda: netz()[1], "spinne": spinne, "abfrage": abfrage,
+        "kontakt": lambda: contact(url),
         "description": lambda: f'<p class="fundstueck">{description(cut=True)}</p>\n',
         "vergleich": lambda: (
             f'<dl class="vergleich"><div><dt><b>{len(DATA["description_startseite"])}</b> Zeichen im Crawl vom 28. Dezember</dt><dd>{description(cut=True)}</dd></div>'
             f'<div><dt><b>{len(new)}</b> Zeichen auf dieser Seite</dt><dd>{esc(new)}</dd></div></dl>\n'),
     }
-    return MARK.sub(lambda m: f"<!-- bau:{m[1]} -->\n{parts[m[1]]()}<!-- /bau:{m[1]} -->", page)
+
+    def build(name):
+        # bogen-<von>-<nach> zeichnet den Faden zwischen zwei Abschnitten, bild-<name> setzt ein App-Bild ein.
+        if name.startswith("bogen-"):
+            return bogen(*name.split("-")[1:])
+        if name.startswith("bild-"):
+            return picture(name[5:], BILDER["bilder"][name[5:]]["sizes"]) + "\n"
+        return parts[name]()
+
+    return MARK.sub(lambda m: f"<!-- bau:{m[1]} -->\n{build(m[1])}<!-- /bau:{m[1]} -->", page)
 
 
 def main():
     stale = []
-    for path in sorted(SITE.rglob("*.html")):
-        old = path.read_text(encoding="utf-8")
-        new = fill(old, path)
+    for path in [SITE / "assets" / "netz.css", *sorted(SITE.rglob("*.html"))]:
+        old = path.read_text(encoding="utf-8") if path.exists() else ""
+        new = netz()[0] if path.suffix == ".css" else fill(old, path)
         if new == old:
             continue
         if "--check" in sys.argv[1:]:

@@ -5,7 +5,7 @@ color-scheme:dark;
 --text:#edf3fd;--leise:#a3b4cc;--akzent:#77aeff;
 --schrift:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Roboto,sans-serif;
 --mono:SFMono-Regular,Menlo,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
---rand:clamp(20px,4.6vw,72px);--luft:clamp(96px,11vw,168px);--kopf:84px;
+--rand:clamp(20px,4.6vw,100px);--rl:var(--rand);--f:2.3vw;--luft:clamp(96px,11vw,168px);--kopf:84px;
 --riesig:clamp(3.4rem,8.4vw,8.25rem);--gross:clamp(2.4rem,5.4vw,5rem);--mittel:clamp(1.6rem,3.2vw,3rem);--lese:clamp(1.125rem,1.45vw,1.375rem)}
 *{box-sizing:border-box}
 html{background:var(--grund);scroll-padding-top:24px;-webkit-text-size-adjust:100%}
@@ -16,7 +16,7 @@ code,pre{font-family:var(--mono)}
 img{display:block;max-width:100%;height:auto}
 a{color:inherit}
 :is(a,button,pre,input,.zeitachse):focus-visible{outline:2px solid var(--akzent);outline-offset:4px;border-radius:4px}
-main{overflow-x:clip}
+main{position:relative;overflow-x:clip}
 main:focus{outline:none}
 button{font:inherit;color:inherit}
 h1,h2{font-weight:700;letter-spacing:-.045em;line-height:.95;text-wrap:balance}
@@ -71,6 +71,10 @@ h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
 .knoten li{position:absolute;left:calc(var(--x) * var(--s));top:calc(var(--y) * var(--s));width:0;height:0}
 .knoten a,.knoten button{position:absolute;left:-14px;top:-14px;width:28px;height:28px;margin:0;padding:0;border:0;background:none;font:500 .875rem/1 var(--mono);color:var(--text);text-decoration:none;cursor:pointer}
 .knoten li::before{content:"";position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:50%;background:var(--text);pointer-events:none;z-index:1}
+.knoten .mit-app::before{left:-5px;top:-5px;width:10px;height:10px;border:1.5px solid var(--akzent);border-radius:0;background:var(--grund)}
+.nur-js{display:none}
+.zaehlt .nur-js{display:inline}
+.netz.verlassen .spinne{opacity:0}
 .knoten .datei::before{background:var(--grund);border:1.5px solid var(--leise)}
 .pfad{position:absolute;padding:4px 5px;background:var(--grund);white-space:nowrap;letter-spacing:-.02em;--weg:20px}
 .s-r .pfad{left:var(--weg);top:3px}
@@ -106,16 +110,22 @@ h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
 .akte button,.akte-taten a{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--akzent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.3em;cursor:pointer}
 .akte :is(button,a):hover{text-decoration-thickness:2px}
 
-/* Das Netz klappt zur App auf: Das Fenster wächst aus dem gewählten Knoten. */
-.fenster{position:absolute;inset:auto;right:24px;top:50%;width:min(56vw - 24px,(100svh - 170px) * 1.56);max-width:none;margin:0;padding:0;border:1px solid var(--faden);background:var(--grund);color:var(--text);z-index:5;translate:0 -50%;overflow:visible}
-.fenster .roll{margin:0;padding:0}
+/* Das Netz klappt zur App auf: Das Fenster steht über der Textspalte, ein Faden kommt vom gewählten Knoten. */
+.fenster{position:absolute;inset:auto auto calc(100% + 14px) 0;width:min(620px,47.5vw - var(--rand));max-width:none;max-height:none;margin:0;padding:0;border:1px solid var(--faden);border-radius:10px;overflow:hidden;background:var(--grund);color:var(--text);font-size:1rem}
 .fenster img{width:100%}
 .fenster p{display:flex;gap:20px;align-items:center;padding:0 14px;font-size:.9375rem;color:var(--leise)}
 .fenster p>span{margin-right:auto}
-.fenster button{min-height:44px;padding:0;border:0;background:none;color:var(--akzent);text-decoration:underline;text-underline-offset:.3em;cursor:pointer}
-.fenster:modal{position:fixed;inset:0;margin:auto;width:min(92vw,(100svh - 120px) * 1.56,820px);height:fit-content;translate:none}
+.leine{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;fill:none;pointer-events:none;visibility:hidden}
+.leine path{stroke:var(--akzent);stroke-width:1.5;stroke-dasharray:1}
+.leine.an{visibility:visible}
 .fenster::backdrop{background:#060a12e0}
-@media(prefers-reduced-motion:no-preference){.fenster[open]{animation:aufklappen .42s cubic-bezier(.2,.8,.2,1);transform-origin:var(--ux,50%) var(--uy,50%)}@keyframes aufklappen{from{transform:scale(.03)}}}
+html:has(.fenster:modal){overflow:hidden}
+@media(max-width:1199px){.fenster img{max-height:calc(100svh - 372px);object-fit:cover;object-position:0 0}}
+@media(prefers-reduced-motion:no-preference){
+.leine.an path{animation:spinnen .26s ease-out}
+.fenster[open]{animation:aufklappen .34s cubic-bezier(.2,.8,.2,1) .08s backwards;transform-origin:100% var(--uy,50%)}
+@keyframes aufklappen{from{transform:scale(.04)}}
+}
 
 /* Der Crawl in echter Zeit: --t ist der Start der Anfrage, --m die Antwortzeit in ms, --z der Faktor der Zeitlupe. */
 @media(prefers-reduced-motion:no-preference){
@@ -130,31 +140,32 @@ h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
 
 /* Der Faden läuft vom Netz durch die ganze Seite bis zur Spinne am Ende.
    Er hängt in den Pausen zwischen den Abschnitten durch und läuft daneben am Rand entlang. */
-.teil{position:relative;padding:var(--luft) var(--rand) 0}
-.bogen{position:relative;display:block;width:calc(100% + 2 * var(--rand));margin-inline:calc(var(--rand) * -1);height:var(--luft);overflow:visible;fill:none;pointer-events:none}
+.teil{position:relative;padding:var(--luft) var(--rand) 0 var(--rl)}
+.bogen{position:relative;display:block;width:100vw;margin-left:calc(var(--rl) * -1);height:var(--luft);overflow:visible;fill:none;pointer-events:none}
 .teil>.bogen:first-child{position:absolute;left:0;top:0;width:100%;margin:0}
 .bogen path{stroke:var(--faden);stroke-width:1.5;vector-effect:non-scaling-stroke}
 .bogen .schmal{display:none}
 .am-faden{position:relative}
-.am-faden::before{content:"";position:absolute;top:0;bottom:0;left:calc(2.3vw - var(--rand) - .75px);width:1.5px;background:var(--faden)}
-.am-faden.rechts::before{left:auto;right:calc(2.3vw - var(--rand) - .75px)}
+.am-faden::before{content:"";position:absolute;top:0;bottom:0;left:calc(var(--f) - var(--rl) - .75px);width:1.5px;background:var(--faden)}
+.am-faden.rechts::before{left:auto;right:calc(var(--f) - var(--rand) - .75px)}
 
 /* Befund */
 .fundstueck{margin-top:clamp(36px,4.4vw,64px);max-width:70rem;font-size:var(--mittel);line-height:1.2;letter-spacing:-.025em;font-weight:500;text-wrap:pretty}
 del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:.07em}
 .fundstueck+.randnotiz{margin-top:24px}
-/* Die App ist neutral grau, die Seite blau: Das Bild steht mit klarer Kante auf einer eigenen blauen Bahn. */
-.app{position:relative;padding:clamp(20px,3.4vw,52px) 0 clamp(18px,2vw,28px)}
-.app::before{content:"";position:absolute;inset:0 calc(var(--rand) * -1);background:var(--flaeche)}
-.app::after{content:"";position:absolute;left:calc(30vw - var(--rand) - .75px);top:0;width:1.5px;height:clamp(20px,3.4vw,52px);background:var(--faden)}
-.app>*{position:relative}
-.app img{width:100%;border:1px solid #6d86ab}
-.app figcaption{margin-top:14px;font-size:.9375rem;color:var(--leise)}
-.ausreden{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px clamp(32px,6vw,96px)}
-.ausreden dl>div{display:grid;grid-template-columns:1fr 1fr;gap:4px 40px;padding:18px 0;border-top:1px solid var(--linie)}
-.ausreden dl>div:first-child{border-top:0;padding-top:2px}
-.ausreden dd{color:var(--akzent)}
-.ausreden>p{grid-column:2;color:var(--leise)}
+/* App-Bilder stehen ohne Bahn auf dem Seitengrund, mit eigener Kante. */
+.app img{width:100%;border:1px solid #2c4267;border-radius:10px}
+.app figcaption{font-size:.9375rem;color:var(--leise)}
+.zelle{position:relative}
+.zelle::before{content:"";position:absolute;left:98.75%;top:0;height:56%;width:1.5px;margin-left:-.75px;background:var(--akzent)}
+.zelle::after{content:"";position:absolute;left:96.6%;right:-7px;top:56%;height:19%;border:1.5px solid var(--akzent);border-radius:4px}
+.app-unten{position:relative;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:clamp(24px,4vw,64px);align-items:end;padding-top:clamp(20px,2.4vw,36px)}
+.app-unten::before{content:"";position:absolute;left:calc(94.3vw - var(--rand) - .75px);top:0;height:100%;width:1.5px;background:var(--faden)}
+.app-unten figcaption{padding-right:clamp(24px,5vw,80px)}
+.sonst h2{max-width:none}
+.sonst dl{margin-top:clamp(32px,4vw,56px)}
+.sonst dl>div{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:4px clamp(32px,5vw,80px);padding:20px 0;border-top:1px solid var(--linie);font-size:clamp(1.125rem,1.7vw,1.6rem);line-height:1.35;letter-spacing:-.012em}
+.sonst dd{color:var(--akzent)}
 
 /* Datei */
 .datei>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px clamp(40px,6vw,104px);align-items:start}
@@ -174,21 +185,19 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .ergebnis{width:100%;margin:20px 0 14px;border-collapse:collapse;line-height:1.35}
 .ergebnis th{padding:0 0 8px;text-align:left;font-weight:500;font-size:.875rem;color:var(--leise)}
 .ergebnis td{padding:10px 0;border-top:1px solid var(--linie);vertical-align:top}
+.aufruf .ergebnis th:last-child{white-space:normal;padding-left:32px}
 .ergebnis td:first-child{padding-right:20px}
 .ergebnis td>span{white-space:nowrap}
 .ergebnis :is(td,th):last-child{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
 
 /* Eine volle Fläche im zweiten Blau: Agenten und KI */
-.flaeche{position:relative;margin-top:var(--luft);padding:clamp(72px,8vw,128px) var(--rand);background:var(--flaeche);--linie:#2c4267;--faden:#5b79a6}
+.flaeche{position:relative;margin-top:var(--luft);padding:clamp(72px,8vw,128px) var(--rand) clamp(72px,8vw,128px) var(--rl);background:var(--flaeche);--linie:#2c4267;--faden:#5b79a6}
 .halb{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px clamp(40px,7vw,120px)}
 .halb h2+.gross{margin-top:28px}
 .halb .gross{color:#b4c4da}
 .flaeche .randnotiz{color:#b4c4da}
-.gespraech{display:grid;gap:18px;align-content:start}
-.frage{justify-self:end;max-width:24em;padding:14px 20px;border-radius:20px 20px 4px 20px;background:#26406c;font-size:var(--lese);line-height:1.4}
-.werkzeug{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.9375rem;color:#b4c4da}
-.werkzeug code{color:var(--akzent)}
-.antwort{font-size:clamp(1.25rem,1.7vw,1.6rem);line-height:1.4;letter-spacing:-.012em}
+.aufruf .sql{margin-bottom:4px}
+.aufruf .ergebnis td{font-size:1em}
 .adr{font-family:var(--mono);font-size:.88em;letter-spacing:-.03em;white-space:nowrap}
 .ki{margin-top:clamp(72px,8vw,120px);padding-top:clamp(56px,6vw,88px);border-top:1px solid var(--linie)}
 .schwarz{font-size:var(--mittel);line-height:1.35;letter-spacing:-.025em;font-weight:500}
@@ -203,8 +212,10 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .vergleich>div+div b{color:var(--akzent)}
 .vergleich dd{font-size:var(--lese);line-height:1.5}
 .vergleich>div:first-child dd{color:var(--leise)}
+.spalten{display:grid;grid-template-columns:1fr 1fr;gap:16px clamp(40px,7vw,120px)}
+.spalten .gross{max-width:none}
 
-.weiche p:not(.randnotiz) a{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 32px;padding:24px 0;border-top:1px solid var(--linie);font-size:var(--mittel);line-height:1.15;letter-spacing:-.03em;font-weight:600;text-decoration:none}
+.weiche p:not(.randnotiz) a{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px .7em;padding:24px 0;border-top:1px solid var(--linie);font-size:var(--mittel);line-height:1.15;letter-spacing:-.03em;font-weight:600;text-decoration:none}
 .weiche p:not(.randnotiz) span{font-size:var(--lese);font-weight:400;letter-spacing:0;color:var(--akzent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.3em}
 .weiche a:hover{color:var(--akzent)}
 
@@ -215,8 +226,11 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .schluss-text{position:relative;z-index:1;max-width:min(72vw,62rem)}
 .abseilen{position:absolute;top:var(--luft);left:86%;width:112px;height:clamp(200px,20vw,300px);margin-left:-56px;transform-origin:50% 0}
 .abseilen::before{content:"";position:absolute;left:calc(50% - .75px);top:0;bottom:100px;width:1.5px;background:var(--faden)}
-.abseilen img{position:absolute;left:0;bottom:0}
-@media(prefers-reduced-motion:no-preference){.abseilen{animation:pendeln 5s ease-in-out infinite alternate}@keyframes pendeln{from{transform:rotate(-2.2deg)}to{transform:rotate(2.2deg)}}}
+.abseilen svg{position:absolute;left:0;bottom:0;width:112px;height:112px}
+.abseilen.leer svg{visibility:hidden}
+.mitlaeufer{position:absolute;left:0;top:0;z-index:1;width:112px;height:112px;pointer-events:none;visibility:hidden;will-change:transform}
+.mitlaeufer.da{visibility:visible}
+.mitlaeufer svg{display:block;width:100%;height:100%}
 .mitnehmen{display:none}
 @media(hover:none) and (pointer:coarse) and (max-width:950px){
 .mitnehmen{display:block;width:100%}
@@ -225,11 +239,18 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 
 /* Mittlere Breiten: Kopf bleibt eine Zeile. */
 @media(max-width:899px){
-:root{--kopf:64px}
+:root{--kopf:64px;--rl:calc(3.6vw + 28px);--f:3.6vw}
 .kopf{gap:0 18px}
 .kopf nav{gap:0 18px}
 .kopf nav a,.kopf-rechts a{font-size:.9375rem}
 .kopf-rechts{gap:12px}
+
+/* Schmal läuft der Faden immer links, der Text hält Abstand für die Spinne. */
+.am-faden.rechts::before{left:calc(var(--f) - var(--rl) - .75px);right:auto}
+.zelle{display:none}
+.app-unten::before{left:calc(var(--f) - var(--rl) - .75px)}
+.app-unten{grid-template-columns:minmax(0,1fr);padding-top:0}
+.app-unten figcaption{padding-right:0}
 
 /* Der Faden: Das Netz hängt oben, die Adressen hängen untereinander an seinem Faden. */
 .auftakt{height:auto;min-height:0;margin-top:0;padding-top:clamp(20px,5vw,40px);--tx:calc(11vw - var(--rand))}
@@ -238,6 +259,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .auftakt .gross{margin-top:16px;max-width:22em}
 .auftakt .taten{margin-top:18px}
 .szene{display:block;position:relative;padding-bottom:196px}
+.auftakt .lang{display:none}
 .aufhaenger{display:block;margin-top:24px;font-size:.9375rem;color:var(--leise)}
 .netz{position:relative;left:0;top:0;width:100%;height:auto;margin-top:6px}
 .netz::before{left:calc(var(--tx) - .75px);top:22px;height:auto;bottom:-196px}
@@ -246,6 +268,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .knoten .datei{display:none}
 .knoten .wurzel{--px:var(--tx)}
 .knoten li::before{left:calc(var(--tx) + var(--d) * 30px - 4px);top:18px}
+.knoten .mit-app::before{left:calc(var(--tx) + var(--d) * 30px - 5px);top:17px}
 .knoten li:not(.wurzel,.rest)::after{content:"";position:absolute;left:calc(var(--px) - .75px);bottom:21px;width:30px;height:calc(var(--hoch) * 44px);border:solid var(--faden);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:14px;pointer-events:none}
 .knoten a,.knoten button{inset:0;left:0;top:0;display:flex;align-items:center;justify-content:space-between;width:100%;height:44px;padding:0 0 0 calc(var(--tx) + var(--d) * 30px + 11px);font-size:.9375rem;text-align:left}
 .knoten li .pfad,.knoten li:not(.nah,.wurzel) .pfad{position:static;opacity:1;transform:none;background:none;margin-right:auto;transition:none}
@@ -256,17 +279,19 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .spinne{--g:52px;left:var(--tx);top:22px}
 .spinne.fern svg{transform:scale(.82)}
 .knoten li:has(:hover,:focus-visible,[aria-pressed=true]){z-index:auto}
-/* Die Akte heftet sich erst an, wenn fünf Zeilen des Baums im Bild sind. */
-.halter{position:absolute;inset:256px calc(var(--rand) * -1) 0;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end}
+/* Die Akte zeigt am Anfang nur Uhr und Knöpfe, mit einer gewählten Adresse wächst sie nach oben. */
+.halter{position:absolute;inset:max(110px,100svh - 540px) calc(var(--rand) * -1) 0;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end}
 .akte{position:sticky;bottom:0;z-index:4;width:auto;max-width:none;height:180px;margin:0;padding:12px var(--rand) 0;background:var(--flaeche);pointer-events:auto}
-.akte-inhalt{height:121px}
-.fenster:modal{width:100vw;border-width:1px 0}
-.fenster .roll{overflow-x:auto;margin:0;padding:0}
-.fenster img{width:auto;max-width:none;height:47svh}
-.fenster .vorn{display:none}
+.akte-inhalt{height:5lh}
+.akte:not(.gewaehlt){height:92px}
+.akte:not(.gewaehlt) .akte-inhalt{height:32px}
+.akte:not(.gewaehlt) .akte-inhalt p+p{display:none}
+.akte::before{content:"";position:absolute;inset:auto 0 100%;height:36px;background:linear-gradient(#0b122000,var(--grund))}
+.fenster:modal{position:fixed;inset:0;width:100vw;height:fit-content;margin:auto;border-width:1px 0;border-radius:0}
+.fenster:modal img{max-height:calc(100svh - 110px)}
+.leine{display:none}
 .bogen .breit{display:none}.bogen .schmal{display:inline}
-.ausreden,.datei>div,.halb{grid-template-columns:minmax(0,1fr)}
-.ausreden>p{grid-column:1}
+.datei>div,.halb,.spalten{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:679px){
 .kopf{flex-wrap:wrap;padding-top:8px}
@@ -276,13 +301,12 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 }
 @media(max-width:599px){
 :root{--riesig:clamp(3.1rem,15.4vw,5rem);--gross:clamp(2.3rem,11vw,3.4rem)}
-.ausreden dl>div,.vergleich{grid-template-columns:minmax(0,1fr)}
-.app::after{left:calc(50vw - var(--rand) - .75px)}
+.sonst dl>div,.vergleich{grid-template-columns:minmax(0,1fr)}
 .schluss-text{max-width:none}
 .vergleich b{display:block}
 .schluss h2{max-width:78vw}
 .abseilen{width:64px;margin-left:-32px;height:110px}
-.abseilen img{width:64px;height:64px}.abseilen::before{bottom:56px}
+.abseilen svg{width:64px;height:64px}.abseilen::before{bottom:56px}
 .fuss nav{display:grid;grid-template-columns:1fr 1fr;width:100%}
 .fuss a{min-height:44px}
 }
@@ -294,8 +318,9 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .seite-auftakt h1{font-size:clamp(2.9rem,min(8.2vw,13svh),8.25rem)}
 .seite-auftakt .taten{margin-top:24px}
 .stapel-reihe{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px clamp(40px,5vw,80px);align-items:end;margin-top:clamp(28px,6svh,72px)}
-.stapel{font:500 clamp(.875rem,2.35vw,2.25rem)/1.42 var(--mono);letter-spacing:-.045em;white-space:nowrap}
+.stapel{font:500 clamp(.8125rem,2.1vw,2.25rem)/1.42 var(--mono);letter-spacing:-.045em;white-space:nowrap}
 .stapel li{color:#8499b8;padding-left:calc(var(--n) * 1.6vw)}
+.stapel li:nth-child(1){--n:0}.stapel li:nth-child(2){--n:1}.stapel li:nth-child(3){--n:2}.stapel li:nth-child(4){--n:3}.stapel li:nth-child(5){--n:4}
 .stapel li:last-child{color:var(--text)}
 .regal{width:100%;margin-top:clamp(32px,4vw,56px);border-collapse:collapse;font-size:var(--lese)}
 .regal caption{caption-side:bottom;padding-top:16px;text-align:left;font-size:.9375rem;color:var(--leise)}
@@ -309,15 +334,23 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .koffer ul{margin-top:16px}
 .koffer li{padding:14px 0;border-top:1px solid var(--linie);font-size:clamp(1.25rem,2.1vw,1.9rem);line-height:1.25;letter-spacing:-.02em}
 .koffer .bleibt li{color:var(--akzent)}
-.kontakt{padding-bottom:var(--luft)}
+.abstand{margin-top:clamp(28px,3vw,44px)}
+.kontakt h2{max-width:78%;font-size:var(--gross)}
 .kontakt .gross{margin-top:28px}
 .adresse{display:inline-block;margin-top:20px;padding-block:8px;font-size:clamp(1.45rem,4.2vw,3.8rem);line-height:1.2;letter-spacing:-.04em;font-weight:600;color:var(--akzent);text-decoration-thickness:.045em;text-underline-offset:.16em}
 .adresse:hover{color:var(--text)}
 .kontakt .randnotiz{margin-top:20px}
 
+.wechselfaden{display:none}
+/* Der Faden kommt aus der Säule Dezember 2026 und läuft neben dem Satz herunter. */
+.zeitachse{position:relative}
+.zeitachse.lot::before{content:"";position:absolute;left:calc(var(--rand) * -1 + 91.9vw - .75px);bottom:0;height:calc(clamp(12px,2svh,24px) + 2.7 * clamp(1.2rem,1.9vw,1.75rem));width:1.5px;background:var(--faden)}
+@media(min-width:700px){.zeitachse .unterschied{max-width:calc(84vw - var(--rand))}}
+@media(max-width:699px){.zeitachse.lot::before{display:none}}
 /* Zeitachse: zwei echte Schieberegler über dreizehn Säulen */
 .ent-kopf{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px clamp(40px,5vw,80px);align-items:end}
 .ent-kopf h1{font-size:clamp(2.9rem,min(7vw,11.5svh),7rem)}
+.monate{display:contents}
 .zeitachse{margin-top:clamp(24px,4.4svh,48px)}
 .zeit-kopf{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 24px;font-size:.9375rem;color:var(--leise)}
 .zeit-kopf b{color:var(--text);font-weight:650}
@@ -341,7 +374,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .schiene input:focus-visible{outline:none}
 .schiene input:focus-visible::-webkit-slider-thumb{background:radial-gradient(circle at 50% 50%,var(--text) 0 11px,var(--grund) 11.5px 14px,var(--akzent) 14.5px 17px,#0000 17.5px)}
 .schiene input:focus-visible::-moz-range-thumb{background:radial-gradient(circle at 50% 50%,var(--text) 0 11px,var(--grund) 11.5px 14px,var(--akzent) 14.5px 17px,#0000 17.5px)}
-.unterschied{margin-top:clamp(12px,2svh,24px);min-height:2.7em;font-size:clamp(1.2rem,1.9vw,1.75rem);line-height:1.35;letter-spacing:-.018em;font-weight:500}
+.unterschied{margin-top:clamp(12px,2svh,24px);min-height:2.7em;font-size:clamp(1.2rem,1.9vw,1.75rem);line-height:1.35;letter-spacing:-.018em;font-weight:500;text-wrap:pretty}
 .unterschied span{color:var(--leise)}
 
 /* Derselbe Bestand, zwei Personen */
@@ -352,7 +385,43 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .sichten .fehlt{height:180px;align-items:flex-end;padding-bottom:16px;font-size:.9375rem;color:#b4c4da}
 .menge{font-size:var(--mittel);line-height:1.25;letter-spacing:-.03em;font-weight:600;max-width:26em}
 .menge span{color:var(--leise)}
-@media(max-width:899px){.stapel-reihe,.ent-kopf,.paar{grid-template-columns:minmax(0,1fr)}}
+/* Dreizehn Monate als Reihe: Der erste fällt nach einem Jahr heraus. */
+.dreizehn{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:clamp(3px,.5vw,8px);margin:clamp(36px,4.4vw,64px) 0 20px}
+.dreizehn li{padding-top:12px;border-top:clamp(10px,1.6vw,24px) solid #2b4468;font-size:.9375rem;color:var(--leise);white-space:nowrap}
+.dreizehn li:is(:first-child,:last-child){border-color:var(--akzent);color:var(--text)}
+.breitwand img{width:100%;border:1px solid #2c4267;border-radius:10px}
+.breitwand figcaption{margin-top:16px;max-width:44em;font-size:.9375rem;color:var(--leise)}
+.aussage{max-width:25em;margin-top:clamp(28px,3vw,44px);font-size:var(--mittel);line-height:1.22;letter-spacing:-.03em;font-weight:500;text-wrap:pretty}
+.aussage span{color:var(--leise)}
+.aussage+.gross{margin-top:28px}
+@media(max-width:899px){.stapel-reihe,.ent-kopf,.paar{grid-template-columns:minmax(0,1fr)}
+/* Der Faden hängt am letzten Dateinamen und läuft neben dem Text herunter. */
+.stapel-reihe>div{position:relative;padding-left:calc(var(--rl) - var(--rand))}
+.stapel-reihe{padding-bottom:8px}
+.stapel-reihe>div::before{content:"";position:absolute;left:calc(var(--f) - var(--rand) - .75px);top:-28px;bottom:-8px;width:1.5px;background:var(--faden)}
+}
+/* Schmal passt das ganze Jahr ins Bild: Der Vergleich steht unter der Überschrift, die Säulen darunter. */
+@media(max-width:699px){
+.ent-auftakt{display:flex;flex-direction:column}
+.ent-auftakt :is(.ent-kopf,.zeitachse){display:contents}
+.ent-auftakt .unterschied{order:1;margin:16px 0 20px;min-height:4.05em}
+.ent-auftakt .zeit-kopf{order:2}
+.ent-auftakt .roll{order:3;margin:0;padding:0;overflow:visible}
+.ent-auftakt .ent-text{order:5;padding-left:calc(var(--rl) - var(--rand))}
+.ent-auftakt .wechselfaden{order:4;display:block}
+.wechselfaden .bogen{margin-left:calc(var(--rand) * -1)}
+.ent-text{position:relative}
+.ent-text::before{content:"";position:absolute;left:calc(var(--f) - var(--rand) - .75px);top:0;bottom:0;width:1.5px;background:var(--faden)}
+.feld{min-width:0;grid-template-columns:repeat(13,minmax(0,1fr));gap:5px}
+.saeule{grid-template:clamp(130px,24svh,220px) 48px auto/100%;min-width:0}
+.saeule i{width:100%}
+.saeule b{font-size:.8125rem}
+.saeule:not(.gewaehlt,:nth-child(4)) b{display:none}
+.saeule .monat{white-space:nowrap;justify-self:center}
+.saeule:not(:nth-child(3n+1)) .monat,.saeule .jahr{display:none}
+.dreizehn li:not(:first-child,:last-child){font-size:0}
+.dreizehn li:last-child{text-align:right;direction:rtl}
+}
 @media(max-width:599px){
 .sichten,.koffer{grid-template-columns:minmax(0,1fr)}
 .sichten li{height:52px}
@@ -365,8 +434,12 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .regal :is(tbody th,td){border:0;padding:3px 0}
 }
 .flaeche{margin-top:0}
-.flaeche.mit-faden::before{content:"";position:absolute;top:0;bottom:0;right:calc(2.3vw - .75px);width:1.5px;background:var(--faden)}
-.uebergang{padding-inline:var(--rand)}
+.flaeche.mit-faden::before{content:"";position:absolute;top:0;bottom:0;right:calc(var(--f) - .75px);width:1.5px;background:var(--faden)}
+.flaeche.links::before{right:auto;left:calc(var(--f) - .75px)}
+@media(max-width:899px){.flaeche.mit-faden::before{right:auto;left:calc(var(--f) - .75px)}}
+.uebergang{padding-inline:var(--rl) var(--rand)}
 .weiche.teil{padding-top:0;margin-top:0}
 .weiche .am-faden{padding-top:clamp(56px,6vw,88px)}
 @media(max-width:950px) and (max-height:480px){.auftakt h1{font-size:2.6rem}.auftakt{padding-top:12px}.auftakt .gross,.auftakt .taten{margin-top:12px}}
+/* Werte der Beispieldaten auf /enterprise/ */
+.saeule:nth-child(1){--h:0.326}.saeule:nth-child(2){--h:0.315}.saeule:nth-child(3){--h:0.309}.saeule:nth-child(4){--h:1.000}.saeule:nth-child(5){--h:0.856}.saeule:nth-child(6){--h:0.663}.saeule:nth-child(7){--h:0.509}.saeule:nth-child(8){--h:0.405}.saeule:nth-child(9){--h:0.400}.saeule:nth-child(10){--h:0.366}.saeule:nth-child(11){--h:0.251}.saeule:nth-child(12){--h:0.228}.saeule:nth-child(13){--h:0.191}
