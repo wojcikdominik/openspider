@@ -40,7 +40,7 @@ fn bulk(fx: &FixtureCrawl, name: &str) -> (Vec<Vec<String>>, String) {
 
 fn overview(fx: &FixtureCrawl) -> String {
     let out = tempfile::tempdir().unwrap();
-    let files = export_report(
+    let report = export_report(
         &fx.file,
         &fx.file.config().unwrap(),
         "Crawl Overview",
@@ -48,7 +48,7 @@ fn overview(fx: &FixtureCrawl) -> String {
         Format::Csv,
     )
     .unwrap();
-    read_csv(&files[0].path)
+    read_csv(&report.files[0].path)
 }
 
 // spec: INTEG-085

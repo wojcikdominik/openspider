@@ -287,9 +287,9 @@ async fn without_rules_nothing_is_added_to_the_crawl_file() {
         .conn()
         .query_row("SELECT osconfig FROM crawl_config", [], |r| r.get(0))
         .unwrap();
-    assert!(
-        !config.contains("exclude = []\n\n[link") && !config.contains("link_positions.exclude")
-    );
+    let section = config.split("[link_positions]").nth(1).unwrap();
+    assert!(!section.split("\n[").next().unwrap().contains("exclude"));
+    assert!(!config.contains("[[link_positions.exclude]]"));
 }
 
 /// Startet auf einer eigenen Site mit höchstens `limit` Abrufen und setzt mit `then` bis zum Ende fort.
