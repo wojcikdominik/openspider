@@ -5,12 +5,13 @@ import { useT } from "../../../../i18n";
 import { client } from "../../../../ipc/client";
 import { toCmdError } from "../../../../ipc/errors";
 import { profile as profileApi } from "../../../../ipc/profile";
-import { Banner, Button, Checkbox, Dialog, DialogFooter, TextField } from "../../../../ui/primitives";
+import { Banner, Button, Checkbox, Dialog, DialogFooter, RadioGroup, TextField } from "../../../../ui/primitives";
 import { messageText, useConfig } from "../../frame/context";
 import { definePage } from "../../frame/definePage";
 import { useProfileList } from "../../frame/profiles";
 import { pageTitleKey } from "../../frame/types";
 import { PageHeading } from "../../frame/fields";
+import { formatOfPath, withFormat, type ProfileFormat } from "./format";
 
 type Pending = { kind: "overwrite"; name: string } | { kind: "delete"; name: string } | { kind: "resetDefault" } | null;
 
@@ -20,10 +21,15 @@ const formatDate = (iso: string): string => {
 };
 
 /** Nativer Dateidialog (nur im Tauri-Fenster); sonst gibt der Nutzer den Pfad ein. */
-async function pickPath(save: boolean, title: string): Promise<string | null> {
+async function pickImport(title: string): Promise<string | null> {
   if (client.transportName !== "tauri") return null;
-  const options = save ? { title, filters: [{ name: "OpenSpider", extensions: ["osconfig"] }] } : { title, multiple: false, filters: [{ name: "OpenSpider", extensions: ["osconfig"] }] };
-  return client.invoke<string | null>(save ? "dialog.save" : "dialog.open", { options });
+  return client.invoke<string | null>("dialog.open", { options: { title, multiple: false, filters: [{ name: "OpenSpider", extensions: ["osconfig", "json"] }] } });
+}
+
+async function pickExport(title: string, name: string, format: ProfileFormat): Promise<string | null> {
+  if (client.transportName !== "tauri") return null;
+  const defaultPath = `${name}.osconfig${format === "json" ? ".json" : ""}`;
+  return client.invoke<string | null>("dialog.save", { options: { title, defaultPath, filters: [{ name: "OpenSpider", extensions: [format === "json" ? "json" : "osconfig"] }] } });
 }
 
 function ProfilesPage() {
@@ -37,6 +43,7 @@ function ProfilesPage() {
   const [importPath, setImportPath] = useState("");
   const [exportPath, setExportPath] = useState("");
   const [exportName, setExportName] = useState("");
+  const [exportFormat, setExportFormat] = useState<ProfileFormat>("toml");
   const readOnly = runMode === "foreign";
   const loadBlocked = runMode === "running" || runMode === "foreign";
 
@@ -102,9 +109,23 @@ function ProfilesPage() {
       fail(e);
     }
   };
+  const startExport = (profileName: string, format: ProfileFormat) => {
+    setExportName(profileName);
+    setExportPath("");
+    setExportFormat(format);
+  };
+  // Endung und Auswahl sagen immer dasselbe: Der Kern richtet sich nach der Endung (OUT-288).
+  const changeExportPath = (path: string) => {
+    setExportPath(path);
+    if (/\.(osconfig|json)$/i.test(path.trim())) setExportFormat(formatOfPath(path));
+  };
+  const changeExportFormat = (format: ProfileFormat) => {
+    setExportFormat(format);
+    setExportPath((p) => withFormat(p, format));
+  };
   const doExport = async () => {
     try {
-      await profileApi.export({ name: exportName, path: exportPath.trim() });
+      await profileApi.export({ name: exportName, path: withFormat(exportPath, exportFormat) });
       setMessage({ kind: "info", text: t("config-profiles-exported", { name: exportName }) });
     } catch (e) {
       fail(e);
@@ -167,8 +188,11 @@ function ProfilesPage() {
                   <Button variant="secondary" onPress={() => void setDefault(p.name)} isDisabled={readOnly || p.isDefault} aria-label={t("config-profiles-default-n", { name: p.name })}>
                     {t("config-profiles-make-default")}
                   </Button>
-                  <Button variant="secondary" onPress={() => { setExportName(p.name); setExportPath(""); }} aria-label={t("config-profiles-export-n", { name: p.name })}>
+                  <Button variant="secondary" onPress={() => startExport(p.name, "toml")} aria-label={t("config-profiles-export-n", { name: p.name })}>
                     {t("config-profiles-export")}
+                  </Button>
+                  <Button variant="secondary" onPress={() => startExport(p.name, "json")} aria-label={t("config-profiles-export-json-n", { name: p.name })}>
+                    {t("config-profiles-export-json")}
                   </Button>
                   <Button variant="danger" onPress={() => setPending({ kind: "delete", name: p.name })} isDisabled={readOnly} aria-label={t("config-profiles-delete-n", { name: p.name })}>
                     {t("config-profiles-delete")}
@@ -199,7 +223,7 @@ function ProfilesPage() {
       <div className="os-cfg-inline">
         <TextField label={t("config-profiles-import-path")} value={importPath} onChange={setImportPath} className="os-cfg-input os-cfg-wide" />
         {client.transportName === "tauri" && (
-          <Button variant="secondary" onPress={() => void pickPath(false, t("config-profiles-import-title")).then((p) => p && setImportPath(p))}>
+          <Button variant="secondary" onPress={() => void pickImport(t("config-profiles-import-title")).then((p) => p && setImportPath(p))}>
             {t("config-browse")}
           </Button>
         )}
@@ -211,10 +235,25 @@ function ProfilesPage() {
       {exportName !== "" && (
         <>
           <h3 className="os-cfg-section">{t("config-profiles-export-title", { name: exportName })}</h3>
+          <RadioGroup
+            label={t("config-profiles-export-format")}
+            value={exportFormat}
+            onChange={(v) => changeExportFormat(v as ProfileFormat)}
+            orientation="horizontal"
+            options={[
+              { value: "toml", label: t("config-profiles-format-toml") },
+              { value: "json", label: t("config-profiles-format-json") },
+            ]}
+          />
+          {exportFormat === "json" && (
+            <p className="os-hint" data-testid="profiles-json-hint">
+              {t("config-profiles-json-hint")}
+            </p>
+          )}
           <div className="os-cfg-inline">
-            <TextField label={t("config-profiles-export-path")} value={exportPath} onChange={setExportPath} className="os-cfg-input os-cfg-wide" />
+            <TextField label={t("config-profiles-export-path")} value={exportPath} onChange={changeExportPath} className="os-cfg-input os-cfg-wide" />
             {client.transportName === "tauri" && (
-              <Button variant="secondary" onPress={() => void pickPath(true, t("config-profiles-export-title", { name: exportName })).then((p) => p && setExportPath(p))}>
+              <Button variant="secondary" onPress={() => void pickExport(t("config-profiles-export-title", { name: exportName }), exportName, exportFormat).then((p) => p && setExportPath(withFormat(p, exportFormat)))}>
                 {t("config-browse")}
               </Button>
             )}
