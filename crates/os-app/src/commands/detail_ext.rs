@@ -35,6 +35,27 @@ macro_rules! load_source {
         source::load(stored, which)?
     }};
 }
+/// Markdown der geladenen Fassung (OUT-289), dieselbe Umwandlung wie Bulk-Export und MCP.
+fn source_markdown(
+    file: &os_store::CrawlFile,
+    cfg: &os_model::CrawlConfig,
+    id: i64,
+    which: SourceWhich,
+    html: &str,
+    view: SourceMarkdown,
+) -> Result<String, CmdError> {
+    use os_export::catalog::page_markdown::{convert, Options};
+    let source = match which {
+        SourceWhich::Original => "original",
+        SourceWhich::Rendered => "rendered",
+    };
+    let options = Options {
+        content_area: view.content_area,
+        front_matter: view.front_matter,
+    };
+    convert(file, cfg, UrlId(id), html, source, options)
+        .map_err(|e| crate::runtime::error::internal("sourceMarkdown", e.to_string()))
+}
 fn source_gate(cfg: &os_model::CrawlConfig, which: SourceWhich) -> Result<(), CmdError> {
     match which {
         SourceWhich::Original if !cfg.extraction.store_html => {
@@ -120,6 +141,14 @@ fn dispatch<'a>(
                             let text = match a.mode {
                                 SourceMode::Html => html,
                                 SourceMode::Text => source::visible_text(&html),
+                                SourceMode::Markdown => source_markdown(
+                                    file,
+                                    &s.config,
+                                    a.url_id,
+                                    a.which,
+                                    &html,
+                                    a.markdown.unwrap_or_default(),
+                                )?,
                             };
                             to_json(&source::save_file(&a.path, text.as_bytes())?)
                         })())
@@ -161,6 +190,14 @@ fn dispatch<'a>(
                             let html = load_source!(file, a.url_id, a.which);
                             let text = match a.mode {
                                 SourceMode::Text => source::visible_text(&html),
+                                SourceMode::Markdown => source_markdown(
+                                    file,
+                                    &s.config,
+                                    a.url_id,
+                                    a.which,
+                                    &html,
+                                    a.markdown.unwrap_or_default(),
+                                )?,
                                 SourceMode::Html if a.pretty => source::pretty(&html),
                                 _ => html,
                             };
@@ -198,8 +235,17 @@ fn dispatch<'a>(
                                             progress.report(1, Some(3));
                                             let new =
                                                 load_source!(file, a.url_id, SourceWhich::Rendered);
-                                            let (old, new) = match a.mode {
-                                                DiffMode::Words => (
+                                            let markdown = |which, html: &str, view| {
+                                                source_markdown(
+                                                    file, &s.config, a.url_id, which, html, view,
+                                                )
+                                            };
+                                            let (old, new) = match (a.markdown, a.mode) {
+                                                (Some(view), _) => (
+                                                    markdown(SourceWhich::Original, &old, view)?,
+                                                    markdown(SourceWhich::Rendered, &new, view)?,
+                                                ),
+                                                (None, DiffMode::Words) => (
                                                     source::visible_text(&old),
                                                     source::visible_text(&new),
                                                 ),
