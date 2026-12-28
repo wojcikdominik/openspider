@@ -4,6 +4,7 @@
 //! Format, Listen- und Crawl-Dateien sowie der Ausgabeordner werden geprüft. Jeder Fehler ist ein
 //! Aufruffehler (Exit-Code 2); die Meldungen nennen den Namen und – wo möglich – einen Vorschlag.
 
+use os_sched::tasks::model::DEFAULT_MAX_PAUSE_H;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -102,6 +103,8 @@ pub struct Plan {
     pub no_store: bool,
     /// `--resume`.
     pub resume: bool,
+    /// `--max-pause-h` (OUT-286); `None` = unbegrenzt.
+    pub max_pause: Option<std::time::Duration>,
     /// `--fail-on-start-error`.
     pub fail_on_start_error: bool,
     /// `--strict`.
@@ -987,6 +990,10 @@ fn build_impl(
         save_crawl: args.save_crawl,
         no_store: args.no_store,
         resume: args.resume,
+        max_pause: match args.max_pause_h.unwrap_or(DEFAULT_MAX_PAUSE_H) {
+            0 => None,
+            hours => Some(std::time::Duration::from_secs(u64::from(hours) * 3600)),
+        },
         fail_on_start_error: args.fail_on_start_error,
         strict: args.strict,
         project,

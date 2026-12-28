@@ -458,6 +458,16 @@ pub struct RunArgs {
     #[arg(long, value_name = "N", help_heading = "OS-Erweiterungen")]
     pub max_urls: Option<String>,
 
+    /// [OS-Erweiterung] Wartet nach „Pausieren“ aus der App höchstens so viele Stunden auf „Fortsetzen“; danach endet der
+    /// Lauf wie nach Strg+C (Exit-Code 130, der Crawl bleibt pausiert). Standard: 24, 0 = unbegrenzt.
+    #[arg(
+        long,
+        value_name = "N",
+        help_heading = "OS-Erweiterungen",
+        conflicts_with = "run_task"
+    )]
+    pub max_pause_h: Option<u32>,
+
     /// [OS-Erweiterung] Setzt mit `--load-crawl` einen pausierten oder unterbrochenen Crawl fort.
     #[arg(long, help_heading = "OS-Erweiterungen")]
     pub resume: bool,
