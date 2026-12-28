@@ -6,7 +6,7 @@ use std::time::Duration;
 use os_fetch::MemorySecretStore;
 use os_integrations::credentials::{Credential, Credentials};
 use os_integrations::psi::{
-    eta, lighthouse::Cell, remote, settings, settings::Source, PsiSource, Sleep,
+    eta, lighthouse::Cell, local, remote, settings, settings::Source, PsiSource, Sleep,
 };
 use os_integrations::{ApiCtx, ApiError, ApiSource, ApiState, UrlRef};
 use os_model::{ApiKind, CrawlConfig, ManualClock, PsiDevice, Timestamp};
@@ -219,6 +219,27 @@ async fn default_request_uses_strategy_mobile_and_desktop_returns_desktop_field_
     assert_eq!(text(&desktop, "Core Web Vitals Assessment"), "Pass");
     let url = remote::request_url("http://x", "https://a.test/", "k", PsiDevice::Mobile).unwrap();
     assert!(url.query().unwrap().contains("strategy=mobile"));
+    server.stop().await;
+}
+
+// Der Mock übernimmt sein Szenario aus dem Header `X-Scenario`, wenn eine Anfrage ihn enthält, sonst aus der URL.
+// spec: INTEG-132, CRAWL-115
+#[tokio::test]
+async fn the_remote_source_never_sends_own_headers_to_google() {
+    let (server, mock, mut ctx) = setup().await;
+    ctx.cfg.http.headers = vec![os_model::HeaderEntry {
+        name: "X-Scenario".into(),
+        value: "eigener-header".into(),
+        host: None,
+    }];
+    for allowed in [false, true] {
+        ctx.cfg.api.psi.send_headers = allowed;
+        let page = "https://site.test/heavy";
+        PsiSource::new().fetch_outcome(page, &ctx).await.unwrap();
+        assert!(!local::headers_withheld(&ctx.cfg, [page].into_iter()));
+    }
+    let seen: Vec<String> = mock.calls().into_iter().map(|c| c.scenario).collect();
+    assert_eq!(seen, ["heavy", "heavy"]);
     server.stop().await;
 }
 

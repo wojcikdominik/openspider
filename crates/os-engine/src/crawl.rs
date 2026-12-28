@@ -1446,18 +1446,19 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         ));
     }
 
-    let summary = CrawlSummary {
+    let mut summary = CrawlSummary {
         crawl_id,
         file,
         state,
         end_reason: reason,
         crawled,
+        lighthouse_headers_withheld: false,
     };
     if state == CrawlState::Completed {
         if let Some(api_run) = api_run {
             let path = summary.file.clone();
             let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
+            let collected = tokio::task::spawn_blocking(move || {
                 let file = CrawlFile::open(&path, os_store::OpenMode::ReadWrite)?;
                 runtime
                     .block_on(api_run.collect(&file))
@@ -1465,6 +1466,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
             })
             .await
             .map_err(|e| EngineError::Join(e.to_string()))??;
+            summary.lighthouse_headers_withheld = collected.lighthouse_headers_withheld;
         }
     }
     // M4-D05 (08 AI-020 [M4], Nachträge K4-13 und 28.11.2026): Der Endzustand steht in der Datei und ist gemeldet;

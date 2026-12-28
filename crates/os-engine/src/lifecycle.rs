@@ -759,6 +759,7 @@ pub fn stop_unowned(path: &Path, deps: &EngineDeps) -> Result<CrawlSummary, Engi
         state: CrawlState::Completed,
         end_reason: Some(EndReason::Stopped),
         crawled: crawled.max(0) as u64,
+        lighthouse_headers_withheld: false,
     };
     if let Some(hook) = &deps.on_finished {
         hook(&summary);
