@@ -1,0 +1,496 @@
+{
+ "gecrawlt": "2026-12-28T14:26:51.357Z",
+ "dauer": 2939,
+ "adressen": [
+  {
+   "pfad": "/",
+   "tiefe": 0,
+   "status": 200,
+   "von": null,
+   "ab": 258,
+   "dauer": 25,
+   "title": "Der Crawler für die Agentic Ära. | OpenSpider",
+   "woerter": 344,
+   "title_laenge": 45,
+   "description_laenge": 177
+  },
+  {
+   "pfad": "/assets/site.css?v=20261104",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 344,
+   "dauer": 22
+  },
+  {
+   "pfad": "/assets/brand/openspider-mark.svg",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 302,
+   "dauer": 75
+  },
+  {
+   "pfad": "/funktionen/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 301,
+   "dauer": 28,
+   "title": "Funktionen für technische SEO | OpenSpider",
+   "woerter": 903,
+   "title_laenge": 42,
+   "description_laenge": 121
+  },
+  {
+   "pfad": "/download/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 301,
+   "dauer": 28,
+   "title": "Download & Installation | OpenSpider",
+   "woerter": 682,
+   "title_laenge": 36,
+   "description_laenge": 137
+  },
+  {
+   "pfad": "/faq/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 330,
+   "dauer": 27,
+   "title": "Häufige Fragen | OpenSpider",
+   "woerter": 640,
+   "title_laenge": 27,
+   "description_laenge": 131
+  },
+  {
+   "pfad": "/en/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 368,
+   "dauer": 50,
+   "title": "The crawler for the agentic era. | OpenSpider",
+   "woerter": 382,
+   "title_laenge": 45,
+   "description_laenge": 165
+  },
+  {
+   "pfad": "/assets/screenshots/dashboard-de-light.webp",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 368,
+   "dauer": 50
+  },
+  {
+   "pfad": "/assets/screenshots/urls-de-light.webp",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 376,
+   "dauer": 136
+  },
+  {
+   "pfad": "/beta/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 377,
+   "dauer": 28,
+   "title": "Testen und Rückmeldung | OpenSpider",
+   "woerter": 962,
+   "title_laenge": 35,
+   "description_laenge": 123
+  },
+  {
+   "pfad": "/handbuch/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 426,
+   "dauer": 27,
+   "title": "Benutzerhandbuch | OpenSpider",
+   "woerter": 3411,
+   "title_laenge": 29,
+   "description_laenge": 137
+  },
+  {
+   "pfad": "/neuigkeiten/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 429,
+   "dauer": 26,
+   "title": "Neuigkeiten und Changelog | OpenSpider",
+   "woerter": 5633,
+   "title_laenge": 38,
+   "description_laenge": 126
+  },
+  {
+   "pfad": "/impressum/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 481,
+   "dauer": 22,
+   "title": "Impressum | OpenSpider",
+   "woerter": 255,
+   "title_laenge": 22,
+   "description_laenge": 109
+  },
+  {
+   "pfad": "/datenschutz/",
+   "tiefe": 1,
+   "status": 200,
+   "von": "/",
+   "ab": 491,
+   "dauer": 29,
+   "title": "Datenschutz | OpenSpider",
+   "woerter": 1281,
+   "title_laenge": 24,
+   "description_laenge": 133
+  },
+  {
+   "pfad": "/en/download/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/download/",
+   "ab": 509,
+   "dauer": 24,
+   "title": "Download & installation | OpenSpider",
+   "woerter": 755,
+   "title_laenge": 36,
+   "description_laenge": 124
+  },
+  {
+   "pfad": "/en/features/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/funktionen/",
+   "ab": 529,
+   "dauer": 28,
+   "title": "Features for technical SEO | OpenSpider",
+   "woerter": 985,
+   "title_laenge": 39,
+   "description_laenge": 110
+  },
+  {
+   "pfad": "/handbuch/ki/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/funktionen/",
+   "ab": 543,
+   "dauer": 24,
+   "title": "Handbuch KI | OpenSpider",
+   "woerter": 4134,
+   "title_laenge": 24,
+   "description_laenge": 182
+  },
+  {
+   "pfad": "/en/faq/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/faq/",
+   "ab": 568,
+   "dauer": 25,
+   "title": "Frequently asked questions | OpenSpider",
+   "woerter": 707,
+   "title_laenge": 39,
+   "description_laenge": 122
+  },
+  {
+   "pfad": "/assets/beta-feedback.js",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/beta/",
+   "ab": 601,
+   "dauer": 25
+  },
+  {
+   "pfad": "/en/beta/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/beta/",
+   "ab": 601,
+   "dauer": 26,
+   "title": "Try it and send feedback | OpenSpider",
+   "woerter": 1064,
+   "title_laenge": 37,
+   "description_laenge": 108
+  },
+  {
+   "pfad": "/assets/screenshots/dashboard-en-light.webp",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/en/",
+   "ab": 643,
+   "dauer": 28
+  },
+  {
+   "pfad": "/assets/screenshots/urls-en-light.webp",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/en/",
+   "ab": 673,
+   "dauer": 29
+  },
+  {
+   "pfad": "/en/manual/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/en/",
+   "ab": 703,
+   "dauer": 25,
+   "title": "User guide | OpenSpider",
+   "woerter": 3619,
+   "title_laenge": 23,
+   "description_laenge": 127
+  },
+  {
+   "pfad": "/en/changelog/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/en/",
+   "ab": 712,
+   "dauer": 25,
+   "title": "What's new and changelog | OpenSpider",
+   "woerter": 6195,
+   "title_laenge": 37,
+   "description_laenge": 98
+  },
+  {
+   "pfad": "/en/legal/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/en/",
+   "ab": 762,
+   "dauer": 22,
+   "title": "Legal notice | OpenSpider",
+   "woerter": 204,
+   "title_laenge": 25,
+   "description_laenge": 126
+  },
+  {
+   "pfad": "/en/privacy/",
+   "tiefe": 2,
+   "status": 200,
+   "von": "/en/",
+   "ab": 774,
+   "dauer": 24,
+   "title": "Privacy | OpenSpider",
+   "woerter": 1318,
+   "title_laenge": 20,
+   "description_laenge": 120
+  },
+  {
+   "pfad": "/en/manual/ki/",
+   "tiefe": 3,
+   "status": 200,
+   "von": "/en/features/",
+   "ab": 2353,
+   "dauer": 44,
+   "title": "AI user guide | OpenSpider",
+   "woerter": 4582,
+   "title_laenge": 26,
+   "description_laenge": 160
+  }
+ ],
+ "extern": [
+  {
+   "von": "/",
+   "ab": 456,
+   "dauer": 663
+  },
+  {
+   "von": "/",
+   "ab": 456,
+   "dauer": 865
+  },
+  {
+   "von": "/download/",
+   "ab": 514,
+   "dauer": 197
+  },
+  {
+   "von": "/beta/",
+   "ab": 711,
+   "dauer": 561
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1135,
+   "dauer": 434
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1276,
+   "dauer": 396
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1309,
+   "dauer": 528
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1309,
+   "dauer": 491
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1395,
+   "dauer": 401
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1625,
+   "dauer": 548
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1708,
+   "dauer": 416
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1836,
+   "dauer": 443
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1838,
+   "dauer": 503
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 1864,
+   "dauer": 462
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 2190,
+   "dauer": 538
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 2210,
+   "dauer": 516
+  },
+  {
+   "von": "/neuigkeiten/",
+   "ab": 2316,
+   "dauer": 571
+  }
+ ],
+ "befunde": {
+  "description_zu_lang": [
+   "/",
+   "/en/",
+   "/handbuch/ki/",
+   "/en/manual/ki/"
+  ],
+  "title_zu_kurz": [
+   "/faq/",
+   "/handbuch/",
+   "/impressum/",
+   "/datenschutz/",
+   "/handbuch/ki/",
+   "/en/manual/",
+   "/en/legal/",
+   "/en/privacy/",
+   "/en/manual/ki/"
+  ],
+  "title_doppelt": [
+   [
+    "/download/",
+    "/en/download/"
+   ]
+  ],
+  "ohne_csp": 27
+ },
+ "description_startseite": "Websites verstehen. Technische SEO-Probleme finden. Mit Menschen und KI-Agenten zusammenarbeiten. OpenSpider verbindet Crawling und Analyse mit offenen Daten auf deinem Rechner.",
+ "abfragen": [
+  {
+   "frage": "Was ist unsere längste Seite?",
+   "sql": "SELECT address, word_count\nFROM q_urls\nWHERE is_internal = 1\nORDER BY word_count DESC\nLIMIT 5;",
+   "zeilen": [
+    [
+     "/en/changelog/",
+     6195
+    ],
+    [
+     "/neuigkeiten/",
+     5633
+    ],
+    [
+     "/en/manual/ki/",
+     4582
+    ],
+    [
+     "/handbuch/ki/",
+     4134
+    ],
+    [
+     "/en/manual/",
+     3619
+    ]
+   ]
+  },
+  {
+   "frage": "Welcher Title ist am kürzesten?",
+   "sql": "SELECT title_1, length(title_1)\nFROM q_urls\nWHERE title_1 IS NOT NULL\nORDER BY length(title_1)\nLIMIT 5;",
+   "zeilen": [
+    [
+     "Privacy | OpenSpider",
+     20
+    ],
+    [
+     "Impressum | OpenSpider",
+     22
+    ],
+    [
+     "User guide | OpenSpider",
+     23
+    ],
+    [
+     "Datenschutz | OpenSpider",
+     24
+    ],
+    [
+     "Handbuch KI | OpenSpider",
+     24
+    ]
+   ]
+  },
+  {
+   "frage": "Worauf haben wir gewartet?",
+   "sql": "SELECT address, response_time\nFROM q_urls\nWHERE is_internal = 1\nORDER BY response_time DESC\nLIMIT 5;",
+   "zeilen": [
+    [
+     "/assets/screenshots/urls-de-light.webp",
+     0.136
+    ],
+    [
+     "/assets/brand/openspider-mark.svg",
+     0.075
+    ],
+    [
+     "/en/",
+     0.05
+    ],
+    [
+     "/assets/screenshots/dashboard-de-light.webp",
+     0.05
+    ],
+    [
+     "/en/manual/ki/",
+     0.044
+    ]
+   ]
+  }
+ ]
+}
