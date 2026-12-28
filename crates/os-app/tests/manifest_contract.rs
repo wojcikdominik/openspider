@@ -367,6 +367,7 @@ const LONG_RUNNING: &[&str] = &[
     "tasks.run",
     "tasks.export",
     "tasks.import",
+    "projects.delete",
     "segment.preview",
     "segment.reassign",
     "auth.openLogin",
