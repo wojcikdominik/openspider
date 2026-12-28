@@ -10,6 +10,7 @@
 //!   Fehler) baut der Writer ihn in der Transaktion dieses Batches sortiert auf (`CREATE INDEX` sortiert die
 //!   Schlüssel und füllt den Baum in einem Zug). Das Crawl-Ende und der Analyse-Hook verschieben sich um diese Zeit
 //!   (Vorprüfung: 37 s bei 30 Mio. Links).
+//!   Bei vielen Links lesen eigene Leser die Tabelle voraus (`link_readahead`).
 //! * [`ensure`] baut ihn bei Bedarf nach; die Crawl-Analyse und die Exporte einer nicht laufenden Datei rufen
 //!   [`ensure_if_idle`] auf.
 //!
