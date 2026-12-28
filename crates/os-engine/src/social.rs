@@ -3,7 +3,8 @@
 //! Der Abruf ist ein **Hilfsabruf**: Er legt keine Zeile in `urls` an und zählt nirgends mit. Sonst gelten alle Regeln des
 //! Crawls: derselbe Abrufer (User-Agent, Header, Anmeldung, Proxy, „URLs je Sekunde“), Zielschutz vor robots.txt, robots.txt,
 //! Tempo und Obergrenze je Host, Sitzungsschutz, Wiederholungen, Weiterleitungen bis CRAWL-072. Gelesen werden höchstens
-//! `social.image_max_bytes` und das eine Byte (bzw. der Netzblock), an dem die Überschreitung erkennbar ist.
+//! `social.image_max_bytes` und das eine Byte (bzw. der Netzblock), an dem die Überschreitung erkennbar ist. Eigene Header
+//! gehen nur an Hosts der Crawl-Domain (CRAWL-115), je Sprung einer Weiterleitungskette neu entschieden.
 //!
 //! Geprüft wird, wenn die Warteschlange des Crawls leer ist (`crawl::run`), vor dem Endzustand: Dann steht fest, welche
 //! Bilder der Crawl selbst abgerufen hat; deren Antwort wird übernommen. Pause und Stopp wirken vor jedem Abruf; beim
@@ -11,7 +12,9 @@
 //! als gemeinsames Ziel mehrerer Weiterleitungen.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -21,6 +24,7 @@ use os_model::{
     CrawlConfig, CrawlMode, NoResponseReason, ParsedPage, SocialImageWrite, Timestamp, WriteBatch,
 };
 use os_store::{CrawlFile, OpenMode, StoreError};
+use os_url::ScopeClass;
 use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
 use url::Url;
@@ -329,6 +333,35 @@ async fn blocking<T: Send + 'static>(
     }
 }
 
+/// Zweck eines Bildabrufs nach der Zugehörigkeitsregel des Crawls für Ressourcen: Außerhalb der Crawl-Domain gilt
+/// `External`, damit eigene Header und `Accept-Language` nicht an fremde Hosts gehen (CRAWL-115).
+fn purpose<F: Fetch>(sh: &Shared<F>, url: &Url) -> FetchPurpose {
+    let norm = crate::fragments::normalize(url, sh.cfg.advanced.crawl_fragments);
+    if sh.scope.classify(&norm) == ScopeClass::Internal {
+        FetchPurpose::Resource
+    } else {
+        FetchPurpose::External
+    }
+}
+
+/// Abrufer für die robots.txt eines Bild-Hosts: Auch sie bekommt außerhalb der Crawl-Domain keine eigenen Header, je
+/// Sprung ihrer Weiterleitungen (CRAWL-115). Beim Fortsetzen gespeicherte Dateien gelten weiter und werden nicht abgerufen.
+struct RobotsFetcher<F: Fetch>(Arc<Shared<F>>);
+
+impl<F: Fetch> Fetch for RobotsFetcher<F> {
+    fn fetch(
+        &self,
+        mut req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        if purpose(&self.0, &req.url) == FetchPurpose::External
+            && !self.0.fetcher.has_stored_robots(&req.url)
+        {
+            req.purpose = FetchPurpose::External;
+        }
+        self.0.fetcher.fetch(req)
+    }
+}
+
 /// Eine Adresse nach den Regeln des Crawls abrufen (Ablauf wie `worker::run_item`).
 async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt> {
     let url = Url::parse(address)
@@ -344,6 +377,8 @@ async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt
         return Err(Halt::Guarded);
     }
     let cookies = sh.lock_core().session_jar(0);
+    let purpose = purpose(sh, &url);
+    let robots = RobotsFetcher(Arc::clone(sh));
     let mut attempt = 0;
     loop {
         let wait = {
@@ -354,9 +389,7 @@ async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt
             if let Some(denied) = sh.fetcher.target_denial(&url).await {
                 return Ok(hop_of(sh, &url, &denied));
             }
-            let decision = crate::heap(|| sh.gate.check(&*sh.fetcher, &url))
-                .await
-                .decision;
+            let decision = crate::heap(|| sh.gate.check(&robots, &url)).await.decision;
             halt()?;
             if let Some(denied) = sh.fetcher.target_denial(&url).await {
                 return Ok(hop_of(sh, &url, &denied));
@@ -384,7 +417,7 @@ async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt
                 .fetcher
                 .fetch(FetchRequest {
                     url: url.clone(),
-                    purpose: FetchPurpose::Resource,
+                    purpose,
                     cookies: cookies.clone(),
                     max_body_bytes: max,
                     attempt,

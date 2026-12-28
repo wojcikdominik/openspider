@@ -61,6 +61,11 @@ pub trait Fetch: Send + Sync + 'static {
         std::time::Duration::ZERO
     }
 
+    /// Ob dieser Abrufer die robots.txt `url` aus einem gespeicherten Stand beantwortet, also ohne Anfrage (Fortsetzen).
+    fn has_stored_robots(&self, _url: &url::Url) -> bool {
+        false
+    }
+
     /// Ruft die URL ab.
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>>;
 }

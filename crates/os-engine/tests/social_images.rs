@@ -12,7 +12,7 @@ use os_engine::rescan::recrawl_urls;
 use os_engine::{start_crawl, CrawlRequest, CrawlSource};
 use os_fetch::guard::{GuardRule, PrivateTargets, ProtectedFetcher, TestNetwork};
 use os_fetch::{FetchConfig, HttpFetcher};
-use os_model::{CrawlState, EndReason, UrlId};
+use os_model::{CrawlState, EndReason, HeaderEntry, UrlId};
 use support::*;
 
 /// Site aus `(Pfad, Bildadresse)`; die Startseite verlinkt alle Seiten.
@@ -183,4 +183,152 @@ async fn recrawling_a_page_replaces_its_tags_and_checks_the_new_image() {
     );
     assert_eq!(site.count("site.test", "/alt.png"), 1);
     assert_eq!(site.count("site.test", "/neu.png"), 1);
+}
+
+// spec: TECH-323, CRAWL-115, CRAWL-116
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn custom_headers_reach_only_image_hosts_of_the_crawl_domain() {
+    let dir = site_dir(
+        &[
+            ("a.html".into(), "/intern.png".into()),
+            ("b.html".into(), "http://cdn.test/extern.png".into()),
+            // Host und Ziel wechseln innerhalb der Kette.
+            ("c.html".into(), "/nach-aussen.png".into()),
+            ("d.html".into(), "http://cdn.test/nach-innen.png".into()),
+        ],
+        r#"
+[[route]]
+path = "/intern.png"
+png_size = 200
+
+[[route]]
+path = "/extern.png"
+png_size = 3000
+
+[[route]]
+path = "/nach-aussen.png"
+status = 302
+location = "http://img.test/ziel-aussen.png"
+
+[[route]]
+path = "/ziel-aussen.png"
+png_size = 200
+
+[[route]]
+path = "/nach-innen.png"
+status = 302
+location = "http://site.test/ziel-innen.png"
+
+[[route]]
+path = "/ziel-innen.png"
+png_size = 200
+"#,
+    );
+    let site = start_site(dir.path()).await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let mut cfg = config_for(&site, 1);
+    // Die Größengrenze gilt für externe Bilder unverändert.
+    cfg.social.image_max_bytes = 2000;
+    cfg.http.accept_language = Some("de-DE".into());
+    cfg.http.headers = [
+        ("Authorization", "Bearer fixture"),
+        ("X-Fixture", "fixture"),
+        ("Cookie", "fixture=1"),
+    ]
+    .map(|(name, value)| HeaderEntry {
+        name: name.into(),
+        value: value.into(),
+        host: None,
+    })
+    .to_vec();
+    run_to_end(start(cfg, &path, deps()).await).await;
+
+    let requests = site.requests();
+    for name in ["Authorization", "X-Fixture", "Cookie", "Accept-Language"] {
+        for (host, image, sent) in [
+            ("site.test", "/intern.png", true),
+            ("cdn.test", "/extern.png", false),
+            ("site.test", "/nach-aussen.png", true),
+            ("img.test", "/ziel-aussen.png", false),
+            ("cdn.test", "/nach-innen.png", false),
+            ("site.test", "/ziel-innen.png", true),
+        ] {
+            let of_image: Vec<_> = requests
+                .iter()
+                .filter(|r| r.host == host && r.path() == image)
+                .collect();
+            assert_eq!(of_image.len(), 1, "{host}{image}");
+            assert_eq!(
+                of_image[0].header(name).is_some(),
+                sent,
+                "{name} an {host}{image}"
+            );
+        }
+        // Auch die robots.txt der fremden Hosts wird ohne eigene Header geholt.
+        for r in requests.iter().filter(|r| r.host != "site.test") {
+            assert_eq!(r.header(name), None, "{name} an {}{}", r.host, r.path());
+        }
+    }
+    for host in ["cdn.test", "img.test"] {
+        assert_eq!(site.count(host, "/robots.txt"), 1, "{host}");
+    }
+
+    // Status, Format, Größe und Maße stehen für externe Bilder genauso fest.
+    let file = open_ro(&path);
+    assert_eq!(
+        scalar(
+            &file,
+            "SELECT COUNT(*) FROM social_images WHERE status_code = 200 AND format IS NOT NULL \
+             AND width > 0 AND height > 0 AND size_bytes = \
+               CASE WHEN url LIKE '%/extern.png' THEN 3000 ELSE 200 END"
+        ),
+        4
+    );
+}
+
+// spec: TECH-323, CRAWL-115, CRAWL-126
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resumed_crawl_checks_external_images_with_the_stored_robots_file() {
+    let dir = site_dir(
+        &[
+            ("a.html".into(), "/intern.png".into()),
+            ("b.html".into(), "http://cdn.test/extern.png".into()),
+        ],
+        "[[route]]\npath = \"/intern.png\"\npng_size = 200\n\n\
+         [[route]]\npath = \"/extern.png\"\npng_size = 200\n\n\
+         [[route]]\npath = \"/extern.html\"\nbody = \"x\"\ndelay_ms = 500\n",
+    );
+    // Ein externer Link lässt schon den Crawl die robots.txt des Hosts holen und speichern.
+    let index = dir.path().join("index.html");
+    let html = std::fs::read_to_string(&index).unwrap();
+    std::fs::write(
+        &index,
+        html.replace(
+            "</body>",
+            "<a href=\"http://cdn.test/extern.html\">x</a></body>",
+        ),
+    )
+    .unwrap();
+    let site = start_site(dir.path()).await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let handle = start(config_for(&site, 1), &path, deps()).await;
+    // Die Pause trifft die Prüfung des Links; die Bildprüfung hat noch nicht begonnen.
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while site.count("cdn.test", "/extern.html") == 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .expect("der externe Link wird geprüft");
+    handle.pause();
+    let paused = run_to_end(handle).await;
+    assert_eq!(paused.state, CrawlState::Paused);
+
+    let cfg = resume_config(&path, &site, |_| {});
+    let resumed = run_to_end(resume(cfg, &path, deps()).await).await;
+    assert_eq!(resumed.state, CrawlState::Completed);
+    assert_eq!(images(&path).len(), 2);
+    assert_eq!(site.count("cdn.test", "/robots.txt"), 1);
 }
