@@ -9,15 +9,19 @@
   const svg = netz.querySelector('.faeden'), wege = [...netz.querySelectorAll('.wege path')];
   const ruhig = matchMedia('(prefers-reduced-motion: reduce)'), schmal = matchMedia('(max-width: 899px)');
   const DAUER = 2939;
-  const oeffnen = document.getElementById('oeffnen'), stil = (e, n) => +e.style.getPropertyValue(n);
+  const oeffnen = document.getElementById('oeffnen'), inapp = document.getElementById('inapp'), stil = (e, n) => +e.style.getPropertyValue(n);
+  const fenster = document.getElementById('fenster'), bild = fenster.querySelector('img');
   const knoten = new Map();
   let wahl = null, lauf = 0, uhrLauf = 0;
+  auftakt.classList.add('zaehlt');
 
   // Aus den Links werden Schalter: Auswählen zeigt die Akte, der Link zur Seite steht darin.
+  // Das ganze Netz ist ein Tab-Stopp, darin wandern die Pfeiltasten.
   let i = 0;
   for (const li of netz.querySelectorAll('.knoten li:not(.rest)')) {
     const link = li.firstElementChild, knopf = document.createElement('button');
     knopf.type = 'button';
+    knopf.tabIndex = -1;
     knopf.innerHTML = link.innerHTML;
     knopf.setAttribute('aria-pressed', 'false');
     const k = { li, knopf, href: link.getAttribute('href'), ...link.dataset, x: stil(li, '--x'), y: stil(li, '--y') };
@@ -26,11 +30,65 @@
     link.replaceWith(knopf);
     knoten.set(k.pfad, k);
     let warten;
-    li.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !schmal.matches) warten = setTimeout(waehle, 90, k); });
+    li.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !schmal.matches && !fenster.open) warten = setTimeout(waehle, 90, k); });
     li.addEventListener('pointerleave', () => clearTimeout(warten));
-    knopf.addEventListener('focus', () => { if (knopf.matches(':focus-visible')) waehle(k); });
-    knopf.addEventListener('click', () => waehle(k));
+    knopf.addEventListener('focus', () => { stopp(k); if (knopf.matches(':focus-visible')) waehle(k); });
+    // Klick, Enter und Leertaste wählen. Gibt es ein Bild aus der App, klappt es auf dem Rechner gleich auf.
+    knopf.addEventListener('click', () => { clearTimeout(warten); waehle(k); if (!schmal.matches) klappeAuf(k); });
   }
+  const alle = [...knoten.values()];
+  const stopp = (k) => { for (const n of alle) n.knopf.tabIndex = n === k ? 0 : -1; };
+  stopp(alle[0]);
+  const hilfe = document.createElement('p');
+  hilfe.id = 'netz-hilfe'; hilfe.className = 'nur-vorlesen';
+  hilfe.textContent = 'Mit den Pfeiltasten wanderst du durch das Netz, mit Enter wählst du eine Adresse.';
+  netz.append(hilfe);
+  alle[0].knopf.setAttribute('aria-describedby', hilfe.id);
+
+  const RICHTUNG = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  function nachbar(k, taste) {
+    if (taste === 'Home') return alle[0];
+    if (schmal.matches) {
+      const seiten = alle.filter((n) => n.title), n = seiten.indexOf(k);
+      if (taste === 'ArrowUp') return seiten[n - 1];
+      if (taste === 'ArrowDown') return seiten[n + 1];
+      return taste === 'ArrowLeft' ? knoten.get(k.von) : seiten.find((s) => s.von === k.pfad);
+    }
+    // Im Netz zählt, was in Pfeilrichtung am nächsten liegt; Abweichung zur Seite wiegt doppelt.
+    const [dx, dy] = RICHTUNG[taste];
+    let best, wert = Infinity;
+    for (const n of alle) {
+      const x = n.x - k.x, y = n.y - k.y, vor = x * dx + y * dy, quer = Math.abs(x * dy) + Math.abs(y * dx);
+      if (vor > 0.5 && quer <= vor * 1.8 && vor + 2 * quer < wert) { wert = vor + 2 * quer; best = n; }
+    }
+    return best;
+  }
+  document.getElementById('knoten').addEventListener('keydown', (e) => {
+    if (!(e.key in RICHTUNG) && e.key !== 'Home') return;
+    const k = alle.find((n) => n.knopf === e.target);
+    if (!k) return;
+    e.preventDefault();
+    if (fenster.open) fenster.close();
+    nachbar(k, e.key)?.knopf.focus();
+  });
+
+  function klappeAuf(k) {
+    if (!k.bild) return;
+    bild.width = k.breite; bild.height = k.hoehe; bild.alt = k.alt; bild.src = k.bild;
+    if (fenster.open) return;
+    if (schmal.matches) { fenster.showModal(); return; }
+    fenster.setAttribute('open', ''); // show() würde den Fokus holen und die Seite verschieben
+    const f = fenster.getBoundingClientRect(), p = k.knopf.getBoundingClientRect();
+    fenster.style.setProperty('--ux', `${p.left + 14 - f.left}px`);
+    fenster.style.setProperty('--uy', `${p.top + 14 - f.top}px`);
+    k.knopf.focus({ preventScroll: true });
+  }
+  fenster.querySelector('button').addEventListener('click', () => { fenster.close(); if (!schmal.matches) wahl?.knopf.focus({ preventScroll: true }); });
+  fenster.addEventListener('click', (e) => { if (e.target === fenster) fenster.close(); });
+  auftakt.addEventListener('keydown', (e) => { if (e.key === 'Escape' && fenster.open) { fenster.close(); wahl?.knopf.focus({ preventScroll: true }); } });
+  auftakt.addEventListener('pointerdown', (e) => { if (fenster.open && !fenster.contains(e.target) && !akte.contains(e.target)) fenster.close(); });
+  inapp.addEventListener('click', () => klappeAuf(wahl));
+
   const wurzel = knoten.get('/');
   // Zeitpunkte, zu denen eine Antwort da war: eigene Adressen und die Fäden nach draußen.
   const antworten = [...[...knoten.values()].map((k) => k.li), ...wege.filter((w) => w.matches('.fort'))].map((e) => stil(e, '--t') + stil(e, '--m'));
@@ -43,7 +101,7 @@
   }
   const punkt = (k) => {
     if (!schmal.matches) { const s = svg.getBoundingClientRect().width / 1200; return [k.x * s, k.y * s]; }
-    return [k === wurzel ? 0 : 30 * +k.li.style.getPropertyValue('--d'), k.li.offsetTop];
+    return [k === wurzel ? 0 : 30 * stil(k.li, '--d'), k.li.offsetTop];
   };
   // Schmal führt der Weg erst waagerecht zum Faden der Elternseite, dann senkrecht daran entlang.
   function linie(stationen) {
@@ -105,6 +163,8 @@
     if (k.befund) teile.push(zeile(k.befund, 'befundzeile'));
     oeffnen.hidden = !k.title || k === wurzel;
     oeffnen.href = k.href;
+    inapp.hidden = !k.bild;
+    stopp(k);
     inhalt.replaceChildren(...teile);
     spinne.classList.toggle('fern', k !== wurzel);
     laufe(k);
@@ -122,7 +182,7 @@
     for (const w of wege) w.classList.remove('an');
     wahl = null; ort = wurzel; unterwegs = null; setze([0, 0]);
     netz.classList.remove('laeuft'); pupillen.style.transform = '';
-    inhalt.innerHTML = anfang; oeffnen.hidden = true; spinne.classList.remove('fern');
+    inhalt.innerHTML = anfang; oeffnen.hidden = true; inapp.hidden = true; if (fenster.open) fenster.close(); spinne.classList.remove('fern');
     if (ruhig.matches) return;
     auftakt.style.setProperty('--z', faktor);
     auftakt.classList.add('steht');
@@ -145,18 +205,27 @@
 
   const taten = akte.querySelector('.akte-taten');
   taten.hidden = false;
-  if (ruhig.matches) for (const b of taten.querySelectorAll('button')) b.hidden = true;
+  if (ruhig.matches) for (const id of ['nochmal', 'zeitlupe']) document.getElementById(id).hidden = true;
   document.getElementById('nochmal').addEventListener('click', () => crawle(1));
   document.getElementById('zeitlupe').addEventListener('click', () => crawle(10));
   addEventListener('resize', () => { if (wahl) { cancelAnimationFrame(lauf); netz.classList.remove('laeuft'); ort = wahl; unterwegs = null; setze(punkt(wahl)); } });
-  // Auf dem Telefon liegt der Faden unter dem Text: Der Crawl läuft einmal ab, wenn man dort ankommt.
-  if (schmal.matches && !ruhig.matches && 'IntersectionObserver' in window) {
-    const blick = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return;
-      blick.disconnect();
-      if (!wahl && !netz.contains(document.activeElement)) crawle(1);
-    }, { rootMargin: '0px 0px -45% 0px' });
-    blick.observe(netz);
-  }
   if (ruhig.matches) fertig(); else zaehle(document.getAnimations?.()[0]?.startTime ?? performance.now(), 1);
+})();
+
+// Auf dem Telefon nützt eine .dmg nichts: Der Link lässt sich teilen, sonst kopieren, sonst bleibt er ein Link.
+(() => {
+  const knopf = document.getElementById('mitnehmen');
+  if (!knopf) return;
+  knopf.addEventListener('click', async (e) => {
+    const url = knopf.href;
+    if (!navigator.share && !navigator.clipboard) return;
+    e.preventDefault();
+    try {
+      if (navigator.share) { await navigator.share({ title: 'OpenSpider', url }); return; }
+      await navigator.clipboard.writeText(url);
+      knopf.textContent = 'Link kopiert';
+    } catch (fehler) {
+      if (fehler.name !== 'AbortError') location.href = url;
+    }
+  });
 })();

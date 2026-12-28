@@ -12,6 +12,7 @@ import math
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
@@ -20,20 +21,29 @@ MARK = re.compile(r"<!-- bau:([\w-]+) -->\n?.*?<!-- /bau:\1 -->", re.S)
 esc = lambda s: html.escape(str(s))
 number = lambda n: f"{n:,}".replace(",", ".")
 
-# Anordnung des Netzes: Ring = Klicktiefe, Winkel in Grad (0 = rechts, im Uhrzeigersinn). Maße in Pixeln bei 1440 px Breite.
-RINGS = {0: 0, 1: 188, 2: 350, 3: 500}
-ANGLES = {
-    "/impressum/": -80, "/datenschutz/": -71, "/faq/": -58, "/en/faq/": -58,
-    "/download/": -48, "/en/download/": -48,
-    "/funktionen/": -38, "/handbuch/ki/": -41, "/en/features/": -34.5, "/en/manual/ki/": -31.5,
-    "/assets/screenshots/dashboard-de-light.webp": -25,
-    "/en/": -3, "/en/manual/": -18, "/en/changelog/": -12, "/en/privacy/": -6, "/en/legal/": 0,
-    "/assets/screenshots/dashboard-en-light.webp": 6, "/assets/screenshots/urls-en-light.webp": 12,
-    "/assets/screenshots/urls-de-light.webp": 20, "/assets/brand/openspider-mark.svg": 29,
-    "/beta/": 40, "/en/beta/": 37, "/assets/beta-feedback.js": 43,
-    "/assets/site.css?v=20261104": 53, "/handbuch/": 63,
-    "/neuigkeiten/": 118,
+BILDER = json.loads((ROOT / "demo" / "app-bilder.json").read_text(encoding="utf-8"))
+# Einzige Quelle der Kontaktadresse auf /teams/ und /enterprise/; check-site.mjs liest dieselbe Datei.
+KONTAKT = (ROOT / "teile" / "kontakt.txt").read_text(encoding="utf-8").strip()
+MAILS = {
+    "/teams/": ("OpenSpider Teams", ""),
+    "/enterprise/": ("OpenSpider Enterprise", "Wie viele Websites betreut ihr, und wie viele Seiten hat die größte?\n\n\nWer soll welche Website sehen?\n\n\nWie weit wollt ihr zurückschauen, und wofür?\n\n\n"),
 }
+
+# Anordnung des Netzes: Ring = Klicktiefe. Je Pfad Winkel in Grad (0 = rechts, im Uhrzeigersinn) und Seite der
+# waagerechten Beschriftung (r, l, o = darüber, u = darunter, q = darüber und rechtsbündig). 90 Grad bleibt frei, dort läuft der Faden in die Seite.
+EXTERN = 396  # Fäden nach draußen enden lose, noch innerhalb der Szene.
+RINGS = {0: 0, 1: 158, 2: 268, 3: 350}
+LAGE = {
+    "/en/": (-88, "r"), "/en/manual/": (-122, "l"), "/en/changelog/": (-109, "o"), "/en/privacy/": (-96, "o"),
+    "/en/legal/": (-83, "o"), "/assets/screenshots/dashboard-en-light.webp": (-70, "o"), "/assets/screenshots/urls-en-light.webp": (-58, "r"),
+    "/funktionen/": (-20, "r"), "/handbuch/ki/": (-45, "r"), "/en/features/": (-32, "r"), "/en/manual/ki/": (-30, "q"),
+    "/assets/screenshots/dashboard-de-light.webp": (-52, "r"), "/assets/screenshots/urls-de-light.webp": (-4, "r"),
+    "/download/": (17, "r"), "/en/download/": (24, "u"), "/assets/brand/openspider-mark.svg": (32, "r"),
+    "/faq/": (47, "r"), "/en/faq/": (53, "r"), "/beta/": (70, "r"), "/en/beta/": (68, "r"), "/assets/beta-feedback.js": (79, "u"),
+    "/assets/site.css?v=20261104": (109, "u"), "/neuigkeiten/": (134, "l"), "/handbuch/": (163, "l"),
+    "/datenschutz/": (-170, "l"), "/impressum/": (-144, "l"),
+}
+ANGLES = {k: v[0] for k, v in LAGE.items()}
 
 
 def point(entry):
@@ -65,25 +75,22 @@ def netz():
         if e["von"]:
             (x1, y1), (x2, y2) = point(by_path[e["von"]]), point(e)
             lines.append(line(f"M{x1:.1f} {y1:.1f}L{x2:.1f} {y2:.1f}", e["ab"], e["dauer"]))
-    # Externe Adressen: Fäden, die das Bild verlassen. Ihr Name steht bewusst nirgends.
+    # Externe Adressen: Fäden, die lose enden. Ihr Name steht bewusst nirgends.
     groups = {}
     for x in DATA["extern"]:
         groups.setdefault(x["von"], []).append(x)
     for source, group in groups.items():
         x1, y1 = point(by_path[source])
-        spread = {"/neuigkeiten/": (92, 176), "/": (188, 206), "/download/": (-52, -52), "/beta/": (45, 45)}[source]
+        spread = {"/neuigkeiten/": (112, 164), "/": (-129, -121), "/download/": (12, 12), "/beta/": (58, 58)}[source]
         for i, x in enumerate(group):
             a = math.radians(spread[0] + (spread[1] - spread[0]) * (i / (len(group) - 1) if len(group) > 1 else 0))
-            lines.append(line(f"M{x1:.1f} {y1:.1f}l{1300 * math.cos(a):.1f} {1300 * math.sin(a):.1f}", x["ab"], x["dauer"], ' class="fort"'))
+            lines.append(line(f"M{x1:.1f} {y1:.1f}L{EXTERN * math.cos(a):.1f} {EXTERN * math.sin(a):.1f}", x["ab"], x["dauer"], ' class="fort"'))
     # Ringe: Ein Bogen zwischen zwei Nachbarn erscheint, sobald beide geantwortet haben. Links schließt sich das Netz ohne Seiten.
     done = lambda e: e["ab"] + e["dauer"]
     for depth in (1, 2, 3):
         ring = sorted((ANGLES[e["pfad"]], done(e)) for e in entries if e["tiefe"] == depth)
         last = max(t for _, t in ring)
         free = [a for a in range(-180, 180, 15) if all(abs((a - b + 180) % 360 - 180) > 9 for b, _ in ring)]
-        if depth > 1:
-            # Im Fächer nur dort Stützpunkte, wo der Bogen keine Beschriftung kreuzt.
-            free = [a for a in free if not -84 < a < 70] + list((-80, -71, -25, 20, 29, 53, 63) if depth == 2 else (-80, -69, -58, -45, -20, -9, 2, 13, 24, 35, 46, 57, 68))
         points = sorted(ring + [(a, last) for a in free])
         r = RINGS[depth]
         for (a, ta), (b, tb) in zip(points, points[1:] + [(points[0][0] + 360, points[0][1])]):
@@ -96,10 +103,8 @@ def netz():
     for e in entries:
         page = "title" in e
         x, y = point(e)
-        angle = ANGLES.get(e["pfad"], 0)
-        turn, side = (angle, "") if -90 <= angle <= 90 else (angle - 180, " links")
-        children = any(k["von"] == e["pfad"] for k in entries) or e["pfad"] == "/neuigkeiten/"
-        cls = ("seite" if page else "datei") + side + (" weiter" if children else "") + ("" if e["von"] else " wurzel")
+        side = LAGE.get(e["pfad"], (0, "o"))[1]
+        cls = ("seite" if page else "datei") + f" s-{side}" + (" nah" if page and e["tiefe"] == 1 else "") + ("" if e["von"] else " wurzel")
         up = 0
         if page:
             row_of[e["pfad"]] = rows
@@ -121,14 +126,17 @@ def netz():
                 hint.append("Title kommt zweimal vor")
             if hint:
                 facts += f' data-befund="{esc(". ".join(hint))}."'
+        if e["pfad"] in BILDER["knoten"]:
+            b = BILDER["knoten"][e["pfad"]]
+            facts += f' data-bild="{esc(b["datei"])}" data-breite="{b["breite"]}" data-hoehe="{b["hoehe"]}" data-alt="{esc(b["alt"])}"'
         nodes.append(
-            f'<li class="{cls}" style="--x:{x:.1f};--y:{y:.1f};--a:{turn}deg;--d:{e["tiefe"]};--hoch:{up};--t:{e["ab"]};--m:{e["dauer"]}">'
+            f'<li class="{cls}" style="--x:{x:.1f};--y:{y:.1f};--d:{e["tiefe"]};--hoch:{up};--t:{e["ab"]};--m:{e["dauer"]}">'
             f'<a href="{esc(e["pfad"])}" data-pfad="{esc(e["pfad"])}"{facts}><span class="pfad">{esc(name)}</span> <span class="ms">{e["dauer"]} ms</span></a></li>')
     files = sum("title" not in e for e in entries)
     return (
         '<svg class="faeden" viewBox="-600 -460 1200 920" aria-hidden="true" focusable="false">\n'
         f'<g class="ringe">{"".join(rings)}</g>\n<g class="wege">{"".join(lines)}</g></svg>\n'
-        f'<ul class="knoten" aria-label="Die {len(entries)} Adressen dieser Website, wie der Crawl sie gefunden hat">\n' + "\n".join(nodes)
+        f'<ul class="knoten" id="knoten" aria-label="Die {len(entries)} Adressen dieser Website, wie der Crawl sie gefunden hat">\n' + "\n".join(nodes)
         + f'\n<li class="rest">und {files} Dateien: Bilder, Stylesheet, Skript</li>\n</ul>\n')
 
 
@@ -150,7 +158,9 @@ def abfrage():
     for i, q in enumerate(DATA["abfragen"], 1):
         first, second = re.search(r"SELECT (.+)", q["sql"])[1].split(", ")
         value = lambda n: f"{n:.3f}".replace(".", ",") if isinstance(n, float) else number(n)
-        rows = "".join(f"<tr><td>{esc(p)}</td><td>{value(n)}</td></tr>" for p, n in q["zeilen"])
+        # Lange Pfade brechen nur nach einem Schrägstrich um.
+        path = lambda p: "<wbr>".join(f"<span>{esc(t)}</span>" for t in re.findall(r"[^/]*/|[^/]+$", p)) if p.startswith("/") else esc(p)
+        rows = "".join(f"<tr><td>{path(p)}</td><td>{value(n)}</td></tr>" for p, n in q["zeilen"])
         choice.append(f'<label><input type="radio" name="abfrage"{" checked" if i == 1 else ""}><span>{esc(q["frage"])}</span></label>')
         views.append(
             f'<div class="ansicht"><pre class="sql" tabindex="0" aria-label="SQL-Abfrage"><code>{re.sub(keywords, r"<b>\1</b>", esc(q["sql"]))}</code></pre>'
@@ -161,6 +171,21 @@ def abfrage():
 def description(cut=False):
     text = DATA["description_startseite"]
     return f"{esc(text[:155])}<del>{esc(text[155:])}</del>" if cut else esc(text)
+
+
+def app_window():
+    b = BILDER["befund"]
+    if b["datei"]:
+        inner = f'<a href="{b["datei"]}"><img src="{b["datei"]}" width="{b["breite"]}" height="{b["hoehe"]}" alt="{esc(b["alt"])}" loading="lazy" decoding="async"></a>'
+    else:
+        inner = f'<div class="platzhalter" style="aspect-ratio:{b["breite"]}/{b["hoehe"]}">Hier steht das App-Fenster mit genau diesem Befund.</div>'
+    return f'<figure class="app">{inner}<figcaption>{esc(b["unterschrift"])}</figcaption></figure>\n'
+
+
+def contact(url):
+    subject, body = MAILS[url]
+    href = f"mailto:{KONTAKT}?subject={quote(subject)}" + (f"&amp;body={quote(body)}" if body else "")
+    return f'<a class="adresse" href="{href}">{KONTAKT}</a>\n'
 
 
 def own_description(page):
@@ -181,10 +206,11 @@ def fill(page, path):
     new = html.unescape(own_description(page))
     parts = {
         "kopf": lambda: part("kopf"), "fuss": lambda: part("fuss"), "netz": netz, "spinne": spinne, "abfrage": abfrage,
+        "appbild": app_window, "kontakt": lambda: contact(url),
         "description": lambda: f'<p class="fundstueck">{description(cut=True)}</p>\n',
         "vergleich": lambda: (
-            f'<dl class="vergleich"><div><dt>Crawl vom 28. Dezember</dt><dd>{description()} <span>{len(DATA["description_startseite"])} Zeichen</span></dd></div>'
-            f'<div><dt>Diese Seite jetzt</dt><dd>{esc(new)} <span>{len(new)} Zeichen</span></dd></div></dl>\n'),
+            f'<dl class="vergleich"><div><dt><b>{len(DATA["description_startseite"])}</b> Zeichen im Crawl vom 28. Dezember</dt><dd>{description(cut=True)}</dd></div>'
+            f'<div><dt><b>{len(new)}</b> Zeichen auf dieser Seite</dt><dd>{esc(new)}</dd></div></dl>\n'),
     }
     return MARK.sub(lambda m: f"<!-- bau:{m[1]} -->\n{parts[m[1]]()}<!-- /bau:{m[1]} -->", page)
 
