@@ -50,6 +50,7 @@ ai-acc-prices-hint = Prices in USD. Your own entry takes precedence over the pri
 ai-acc-prices-reset = Reset prices
 ai-acc-prices-reset-done = All your own prices have been removed.
 ai-acc-price-unknown = Price unknown
+ai-acc-price-ollama-cloud = Unknown, billed through your Ollama account
 ai-acc-price-stale = Price possibly outdated
 ai-acc-price-edit = Change price of { $model }
 ai-acc-price-enter = Enter price for { $model }

@@ -38,4 +38,4 @@ ai-estimate-requests = { $count ->
    *[other] { $count } Requests
 }
 ai-estimate-no-limit = Das Budget begrenzt diese Aufgabe nicht
-ai-estimate-unpriced = Mindestens eine Aufgabe läuft ohne bekannten Preis. Es gilt nur die Obergrenze der Requests je Lauf aus den Einstellungen des Endpunkts. Ohne „Starten“ wird kein KI-Request gesendet.
+ai-estimate-unpriced = Mindestens eine Aufgabe läuft ohne bekannten Preis. Bei eigenen Endpunkten gilt nur die Obergrenze der Requests je Lauf aus deren Einstellungen. Modelle in Ollamas Cloud laufen über dein Ollama-Konto, ohne Obergrenze. Ohne „Starten“ wird kein KI-Request gesendet.

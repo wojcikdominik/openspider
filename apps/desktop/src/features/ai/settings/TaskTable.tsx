@@ -8,7 +8,7 @@ import { useT, type TFn } from "../../../i18n";
 import { toCmdError } from "../../../ipc/errors";
 import { Button, Select, TextField } from "../../../ui/primitives";
 import { useConfig } from "../../config/frame/context";
-import { aiApi, offeredRows, type Level, type ModelOption, type ModelRef, type TaskRow } from "./api";
+import { aiApi, CLOUD_MARK, offeredRows, type Level, type ModelOption, type ModelRef, type TaskRow } from "./api";
 import type { AccountsView } from "./accounts/api";
 import { ModelPicker, UnavailableNotice, useAccountsView } from "./accounts/ModelPicker";
 import { UseForAll } from "./UseForAll";
@@ -21,7 +21,10 @@ const DEFAULT = "__default";
 const NONE = "__none";
 
 export const refKey = (r: ModelRef): string => `${r.provider}|${r.model}|${r.endpoint}`;
-export const refLabel = (r: ModelRef): string => `${r.provider} · ${r.model} (${r.endpoint})`;
+/** Beschriftung eines Modells; in Ollamas Cloud mit dem Zusatz „Cloud“ (AI-006). */
+export const refLabel = (r: ModelRef & { cloud?: boolean }): string => `${r.provider} · ${r.model} (${r.endpoint})${r.cloud ? ` · ${CLOUD_MARK}` : ""}`;
+/** Wie [`refLabel`] für ein Modell, dessen Angaben nur in der Modellliste der Aufgabe stehen. */
+const rowLabel = (row: TaskRow, r: ModelRef): string => refLabel(row.models.find((m) => refKey(m) === refKey(r)) ?? r);
 const fromKey = (k: string): ModelRef => {
   const [provider, model, endpoint] = k.split("|");
   return { provider, model, endpoint } as ModelRef;
@@ -87,7 +90,7 @@ function FallbackList({ row, onChange }: { row: TaskRow; onChange: (next: ModelR
             }}
             data-model={refKey(r)}
           >
-            <span>{refLabel(r)}</span>
+            <span>{rowLabel(row, r)}</span>
             <Button variant="tool" aria-label={t("ai-task-fallback-up", { model: r.model })} isDisabled={i === 0} onPress={() => move(i, i - 1)}>↑</Button>
             <Button variant="tool" aria-label={t("ai-task-fallback-down", { model: r.model })} isDisabled={i === list.length - 1} onPress={() => move(i, i + 1)}>↓</Button>
             <Button variant="tool" aria-label={t("ai-task-fallback-remove", { model: r.model })} onPress={() => onChange(list.filter((_, j) => j !== i))}>×</Button>
@@ -132,7 +135,7 @@ function MaxTokens({ row, onChange }: { row: TaskRow; onChange: (v: number | nul
 }
 
 function modelOptions(t: TFn, row: TaskRow): { value: string; label: string }[] {
-  const def = row.defaultModel ? refLabel(row.defaultModel) : t("ai-task-no-default");
+  const def = row.defaultModel ? rowLabel(row, row.defaultModel) : t("ai-task-no-default");
   return [
     { value: DEFAULT, label: t("ai-task-model-default", { model: def }) },
     ...row.models.filter((m) => m.assignable).map((m) => ({ value: refKey(m), label: refLabel(m) })),
@@ -176,7 +179,7 @@ function TaskLine({ row, setTask, reset, accounts }: { row: TaskRow; setTask: (c
             <summary className="os-hint">{t("ai-task-unassignable-count", { count: blocked.length })}</summary>
             <div className="os-ai-unassignable-list" role="region" aria-label={t("ai-task-unassignable-count", { count: blocked.length })} tabIndex={0}>
               <p className="os-hint" data-ai-unassignable>
-                {t("ai-task-unassignable", { models: blocked.map((m) => `${m.model} (${m.missing.join(", ")})`).join("; ") })}
+                {t("ai-task-unassignable", { models: blocked.map((m) => `${m.model}${m.cloud ? ` · ${CLOUD_MARK}` : ""} (${m.missing.join(", ")})`).join("; ") })}
               </p>
             </div>
           </details>
@@ -210,7 +213,7 @@ function TaskLine({ row, setTask, reset, accounts }: { row: TaskRow; setTask: (c
         <FallbackList row={row} onChange={(next) => setTask({ model: row.effectiveModel, fallback: next })} />
       </td>
       <td data-col="Status">
-        {row.status ?? (row.plannedModel ? refLabel(row.plannedModel) : "")}
+        {row.status ?? (row.plannedModel ? rowLabel(row, row.plannedModel) : "")}
       </td>
       <td>
         <Button isDisabled={row.isDefault} onPress={reset}>{t("ai-task-reset")}</Button>

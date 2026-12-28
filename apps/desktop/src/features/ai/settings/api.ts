@@ -29,6 +29,8 @@ export interface ModelOption extends ModelRef {
   missing: string[];
   reasoningLevels: Level[];
   maxOutputTokens: number | null;
+  /** Rechnet in Ollamas Cloud statt auf diesem Rechner (AI-006). */
+  cloud?: boolean;
 }
 
 export type ReasoningWarning =
@@ -103,6 +105,8 @@ export interface AdvancedRow {
 
 /** Anzeigenamen der Anbieter (Eigennamen, in allen Sprachen gleich). */
 export const PROVIDER_NAMES: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", openrouter: "OpenRouter", ollama: "Ollama", gemini: "Gemini" };
+/** Kennzeichen eines Modells in Ollamas Cloud (Eigenname, in allen Sprachen gleich). */
+export const CLOUD_MARK = "Cloud";
 export const providerName = (id: string): string => PROVIDER_NAMES[id] ?? id;
 
 /**

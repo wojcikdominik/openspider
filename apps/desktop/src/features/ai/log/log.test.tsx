@@ -348,3 +348,19 @@ describe("Cache-Oberfläche (AI-015)", () => {
     expect(core.calls.some((c) => c.cmd === "ai.cacheClear" || c.cmd === "ai.cacheImport")).toBe(false);
   });
 });
+
+describe("Ollama Cloud", () => {
+  // spec: AI-014
+  // spec: AI-006
+  it("zeigt die Kosten als unbekannt, nie als 0", () => {
+    const cells = row(0).map((c, i) => (COLUMNS[i] === "Provider" ? "Ollama Cloud" : COLUMNS[i].includes("(USD)") ? "" : COLUMNS[i] === "Flags" ? "price_unknown" : c));
+    const cloud = { ...totals(0, 1), provider: "Ollama Cloud", costMicroUsd: 0, priceUnknown: 1 };
+    core.handlers.set("ai.costLog", () => view([cells], cloud));
+    const { container } = render(<LogBody />);
+    return waitFor(() => {
+      expect(container.querySelector('[data-ai-log-row] [data-col="Cost (USD)"]')!.textContent).toBe("unknown");
+      expect(container.querySelector('[data-ai-log-sum="group"] [data-col="Cost (USD)"]')!.textContent).toBe("unknown");
+      expect(container.querySelector('[data-ai-log-sum="group"] [data-col="Provider"]')!.textContent).toBe("Ollama Cloud");
+    });
+  });
+});
