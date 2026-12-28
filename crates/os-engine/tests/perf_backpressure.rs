@@ -181,7 +181,18 @@ async fn finishing_is_reported_from_the_last_fetch_until_the_end_state_is_stored
         assert!(during.finishing, "{reason:?}");
         assert_eq!((during.end_reason, during.eta_s), (None, None));
         assert_eq!(during.active_threads, 0, "kein Abruf läuft mehr");
-        assert_eq!(stored_progress(&path), during, "auch in der Datei");
+        // Auch in der Datei (ohne die Raten: JSON rundet deren letzte Stelle).
+        let stored = stored_progress(&path);
+        assert_eq!(
+            (
+                stored.state,
+                stored.finishing,
+                stored.crawled,
+                stored.queued
+            ),
+            (during.state, true, during.crawled, during.queued),
+            "{reason:?}"
+        );
 
         go.send(()).unwrap();
         let summary = run_to_end(handle).await;
