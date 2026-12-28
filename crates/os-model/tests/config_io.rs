@@ -783,6 +783,15 @@ fn random_config(
                     contains: list!(),
                 })
                 .collect(),
+            exclude: (0..(l.next().unwrap() % 3))
+                .map(|_| LinkPositionExclude {
+                    name: s!(),
+                    positions: list!(),
+                    path_contains: list!(),
+                    allow_url: s!(),
+                    scope: pick!(LinkPositionScope::Internal, LinkPositionScope::All),
+                })
+                .collect(),
         },
         rewrite: RewriteConfig {
             remove_parameters: list!(),

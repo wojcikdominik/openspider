@@ -785,6 +785,48 @@ impl CrawlConfig {
             }
         }
 
+        // „Nicht verfolgen“ (INTEG-085)
+        let mut names = std::collections::HashSet::new();
+        for (i, r) in self.link_positions.exclude.iter().enumerate() {
+            let at = |field: &str| format!("link_positions.exclude[{i}]{field}");
+            if r.name.trim().is_empty() {
+                bad(rep, at(".name"), "darf nicht leer sein");
+            } else if !names.insert(r.name.trim()) {
+                bad(rep, at(".name"), "Name ist nicht eindeutig");
+            }
+            if r.positions.is_empty() && r.path_contains.is_empty() {
+                bad(
+                    rep,
+                    at(""),
+                    "mindestens eine Position oder ein Pfad-Teilstring erforderlich",
+                );
+            }
+            for p in &r.positions {
+                if !self.link_positions.rules.iter().any(|k| k.position == *p) {
+                    bad(
+                        rep,
+                        at(".positions"),
+                        format!("unbekannte Position \"{p}\""),
+                    );
+                }
+            }
+            // Ein leerer Teilstring träfe jeden Link.
+            if r.path_contains.iter().any(|p| p.trim().is_empty()) {
+                bad(
+                    rep,
+                    at(".path_contains"),
+                    "leere Teilstrings sind unzulässig",
+                );
+            }
+            if let Err(e) = fancy_regex::Regex::new(&r.allow_url) {
+                bad(
+                    rep,
+                    at(".allow_url"),
+                    format!("ungültiger regulärer Ausdruck: {e}"),
+                );
+            }
+        }
+
         // Umschreibung, CDNs, Mapping, Sitemap-Ausschlüsse
         for (i, r) in self.rewrite.regex_replace.iter().enumerate() {
             if let Err(e) = fancy_regex::Regex::new(&r.pattern) {
