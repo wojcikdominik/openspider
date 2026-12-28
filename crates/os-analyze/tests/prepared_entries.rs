@@ -196,10 +196,13 @@ fn every_prepared_issue_is_valid_with_texts_in_both_languages() {
 #[test]
 fn an_entry_with_content_is_offered_without_further_changes() {
     let mut list = tabs::all_with_prepared();
-    let social = list.iter_mut().find(|t| t.id == "Social").unwrap();
-    social.population = "u.is_internal = 1";
-    for f in social.filters.iter_mut() {
-        if f.id == "Open Graph Missing" {
+    let keywords = list
+        .iter_mut()
+        .find(|t| t.id == "Organic Keywords")
+        .unwrap();
+    keywords.population = "u.is_internal = 1";
+    for f in keywords.filters.iter_mut() {
+        if f.id == "Cannibalization" {
             f.predicate = "u.id = 1";
         }
     }
@@ -210,9 +213,9 @@ fn an_entry_with_content_is_offered_without_further_changes() {
         }
     }
     let offered = tabs::prepared::without_unbuilt(list);
-    let social = find(&offered, "Social").unwrap();
-    let ids: Vec<&str> = social.filters.iter().map(|f| f.id).collect();
-    assert_eq!(ids, ["All", "Open Graph Missing"]);
+    let keywords = find(&offered, "Organic Keywords").unwrap();
+    let ids: Vec<&str> = keywords.filters.iter().map(|f| f.id).collect();
+    assert_eq!(ids, ["All", "Cannibalization"]);
     assert!(names::resolve_in(&offered, "images:alt text not describing image (ai)").is_ok());
     assert!(find(&offered, "Rankings").is_none());
     let issues: Vec<String> = issues::prepared_entries(&offered)
@@ -223,8 +226,8 @@ fn an_entry_with_content_is_offered_without_further_changes() {
     assert_eq!(
         issues,
         [
-            "social-open-graph-missing",
-            "images-alt-text-not-describing-image-ai"
+            "images-alt-text-not-describing-image-ai",
+            "organic-keywords-cannibalization"
         ]
     );
 }

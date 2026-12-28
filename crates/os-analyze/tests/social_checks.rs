@@ -42,6 +42,15 @@ fn names(fx: &FixtureCrawl, cfg: &CrawlConfig, tab: &str, filter: &str) -> Vec<S
         .collect()
 }
 
+/// Pfade der Adressen eines Filters.
+fn paths(fx: &FixtureCrawl, cfg: &CrawlConfig, tab: &str, filter: &str) -> Vec<String> {
+    page(fx, cfg, tab, filter)
+        .rows
+        .iter()
+        .map(|r| text(&r[0]).trim_start_matches(BASE).to_string())
+        .collect()
+}
+
 fn cell(page: &ViewPage, address: &str, column: &str) -> String {
     let col = page.columns.iter().position(|c| c == column).unwrap();
     let row = page
@@ -82,20 +91,29 @@ async fn self_reference_only_needs_a_self_reference_and_no_alternate_from_any_so
     let cfg = hreflang_cfg(Some("sitemap-selfonly.xml"));
     let start = format!("{BASE}/selfonly/index.html");
     let fx = crawl_fixture_from("tech/hreflang", &start, cfg.clone()).await;
-    let selfonly = names(&fx, &cfg, "Hreflang", FILTER);
-    assert_eq!(selfonly, ["a.html", "b.html"]);
+    let selfonly = paths(&fx, &cfg, "Hreflang", FILTER);
+    // Auch der Rest der Fixture zählt: `/fr/` und `/badcode/` annotieren nur sich selbst, das PDF per Link-Header.
+    let mut expected = vec![
+        "/badcode/",
+        "/fr/",
+        "/pdf-en.pdf",
+        "/selfonly/a.html",
+        "/selfonly/b.html",
+    ];
+    assert_eq!(selfonly, expected);
     // Disjunkt zu TECH-082: `d` hat ein Alternate, aber keine Selbstreferenz.
-    let noself = names(&fx, &cfg, "Hreflang", "Missing Self Reference");
-    assert!(noself.contains(&"d.html".to_string()), "{noself:?}");
+    let noself = paths(&fx, &cfg, "Hreflang", "Missing Self Reference");
+    assert!(
+        noself.contains(&"/selfonly/d.html".to_string()),
+        "{noself:?}"
+    );
     assert!(selfonly.iter().all(|n| !noself.contains(n)));
 
     // Ohne die Sitemap fehlt `e` das Alternate.
     let cfg = hreflang_cfg(None);
     let fx = crawl_fixture_from("tech/hreflang", &start, cfg.clone()).await;
-    assert_eq!(
-        names(&fx, &cfg, "Hreflang", FILTER),
-        ["a.html", "b.html", "e.html"]
-    );
+    expected.push("/selfonly/e.html");
+    assert_eq!(paths(&fx, &cfg, "Hreflang", FILTER), expected);
     let entry = issues::entry_for("Hreflang", FILTER).unwrap();
     assert_eq!(
         (entry.issue_type, entry.priority),
@@ -110,9 +128,10 @@ async fn the_self_code_is_compared_with_the_html_language_by_primary_subtag() {
     let cfg = hreflang_cfg(None);
     let start = format!("{BASE}/lang/index.html");
     let fx = crawl_fixture_from("tech/hreflang", &start, cfg.clone()).await;
+    // `/de/` und `/fr/` tragen in der Fixture `lang="en"`; `/badcode/` hat einen ungültigen Selbstcode.
     assert_eq!(
-        names(&fx, &cfg, "Hreflang", FILTER),
-        ["de-at.html", "english.html"]
+        paths(&fx, &cfg, "Hreflang", FILTER),
+        ["/de/", "/fr/", "/lang/de-at.html", "/lang/english.html"]
     );
     let all = page(&fx, &cfg, "Hreflang", "All");
     for (name, lang, code) in [
@@ -160,7 +179,13 @@ async fn empty_link_elements_are_counted_per_page_and_listed_in_the_outlinks() {
     .await;
     assert_eq!(
         names(&fx, &cfg, "Links", FILTER),
-        ["empty-anchors-external.html", "empty-anchors.html"]
+        [
+            "anchor-alt-empty.html",
+            "anchor-aria.html",
+            "anchor-empty.html",
+            "empty-anchors-external.html",
+            "empty-anchors.html"
+        ]
     );
     let all = page(&fx, &cfg, "Links", "All");
     let count = |name: &str| cell(&all, name, "Empty Anchor Tags");
@@ -170,7 +195,13 @@ async fn empty_link_elements_are_counted_per_page_and_listed_in_the_outlinks() {
     // TECH-135 sieht den nur externen leeren Link nicht.
     assert_eq!(
         names(&fx, &cfg, "Links", "Internal Outlinks With No Anchor Text"),
-        ["empty-anchors.html"]
+        [
+            "anchor-alt-empty.html",
+            "anchor-area.html",
+            "anchor-aria.html",
+            "anchor-empty.html",
+            "empty-anchors.html"
+        ]
     );
     let entry = issues::entry_for("Links", FILTER).unwrap();
     assert_eq!(

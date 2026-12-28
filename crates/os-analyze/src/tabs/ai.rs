@@ -273,6 +273,10 @@ mod tests {
         let tabs = super::super::all_registered();
         for entry in fixture["tab"].as_array().unwrap() {
             let id = entry["id"].as_str().unwrap();
+            // Das Paket `social` ergänzt Tabs außerhalb der KI; geprüft in `tests/filters_registry.rs`.
+            if !id.starts_with("AI") {
+                continue;
+            }
             let tab = tabs.iter().find(|t| t.id == id).unwrap();
             // Von Fachpaketen umgesetzte KI-Tabs sind keine Stubs mehr (M4-V01: AI Suggestions; M4-S02b: AI Search,
             // dort nur die vier llms.txt-Filter, die übrigen bleiben Platzhalter; M4-D02a: AI Decisions, E20; M4-P02: AI).

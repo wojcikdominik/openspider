@@ -2,7 +2,7 @@
 //! direkten Aufruf unbekannt (05 UI-004, K4-106). Sobald ein Paket `run` ersetzt, führen ihn [`super::bulk_tables`] bzw.
 //! `reports::report_tables`.
 //!
-//! Social (03 TECH-320), DataForSEO (09 D4S-072; Namen `DataForSEO:<Eintrag>` nach D4S-073).
+//! DataForSEO (09 D4S-072; Namen `DataForSEO:<Eintrag>` nach D4S-073).
 
 use super::{is_placeholder, stub_run, TableEntry};
 
@@ -13,24 +13,6 @@ pub fn built(entries: &'static [TableEntry]) -> impl Iterator<Item = &'static Ta
 
 /// Bulk-Exporte.
 pub const BULK: &[TableEntry] = &[
-    TableEntry {
-        name: "Social:All Social Images",
-        aliases: &[],
-        file_stem: "Social:All Social Images",
-        header: &[
-            "Address",
-            "Image URL",
-            "Source",
-            "Status Code",
-            "Content Type",
-            "Size",
-            "Dimensions (WxH)",
-        ],
-        header_fn: None,
-        requires: &[],
-        owner: "M4-R0a",
-        run: stub_run,
-    },
     TableEntry {
         name: "DataForSEO:All Ranked Keywords",
         aliases: &[],

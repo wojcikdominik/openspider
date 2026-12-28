@@ -5,24 +5,12 @@
 use crate::defs::{FilterDef, FilterKind, TabDef};
 
 /// Vorbereitete Tabs.
-pub const TABS: [&str; 4] = ["Social", "Organic Keywords", "Rankings", "LLM Mentions"];
+pub const TABS: [&str; 3] = ["Organic Keywords", "Rankings", "LLM Mentions"];
 
 /// `(Tab, Filter, Konfigurationsschlüssel, Paket)`, gleich dem Abschnitt `prepared` in `M4-filters.toml` und
 /// `M5-filters.toml`.
 #[rustfmt::skip]
 pub const FILTERS: &[(&str, &str, &[&str], &str)] = &[
-    ("Social", "All", &["extraction.social"], "M4-R0a"),
-    ("Social", "Open Graph Missing", &["extraction.social"], "M4-R0a"),
-    ("Social", "Open Graph Incomplete", &["extraction.social"], "M4-R0a"),
-    ("Social", "Open Graph Relative URL", &["extraction.social"], "M4-R0a"),
-    ("Social", "Twitter Card Missing", &["extraction.social"], "M4-R0a"),
-    ("Social", "Twitter Card Invalid Type", &["extraction.social"], "M4-R0a"),
-    ("Social", "Twitter Card Incomplete", &["extraction.social"], "M4-R0a"),
-    ("Social", "Social Image Not 200", &["extraction.social_images"], "M4-R0a"),
-    ("Social", "Social Image Unsupported Format", &["extraction.social_images"], "M4-R0a"),
-    ("Social", "Social Image Below Minimum Size", &["extraction.social_images"], "M4-R0a"),
-    ("Social", "Social Image Below Recommended Size", &["extraction.social_images"], "M4-R0a"),
-    ("Social", "Social Image Over {social.image_max_bytes} MB", &["extraction.social_images"], "M4-R0a"),
     ("Images", "Alt Text Not Describing Image (AI)", &[], "M4-BILD"),
     ("Images", "AI Alt Text Suggestions", &[], "M4-V02"),
     ("AI Decisions", "Soft 404 / Placeholder (AI)", &[], "M4-D04"),

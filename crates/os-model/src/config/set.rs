@@ -502,11 +502,13 @@ pub enum PresetGroup {
     Links,
     /// Größengrenzen für den Suchmaschinen-Abruf (`validation.*`).
     SizeLimits,
+    /// Vorschaubilder (`social.*`, TECH-323).
+    Social,
 }
 
 impl PresetGroup {
     /// Alle Gruppen in der Reihenfolge der Oberfläche.
-    pub const ALL: [PresetGroup; 10] = [
+    pub const ALL: [PresetGroup; 11] = [
         PresetGroup::PageTitle,
         PresetGroup::MetaDescription,
         PresetGroup::Url,
@@ -517,6 +519,7 @@ impl PresetGroup {
         PresetGroup::Soft404,
         PresetGroup::Links,
         PresetGroup::SizeLimits,
+        PresetGroup::Social,
     ];
 
     /// Stabile Kennung der Gruppe.
@@ -532,6 +535,7 @@ impl PresetGroup {
             PresetGroup::Soft404 => "soft404",
             PresetGroup::Links => "links",
             PresetGroup::SizeLimits => "validation",
+            PresetGroup::Social => "social",
         }
     }
 
@@ -570,6 +574,12 @@ impl PresetGroup {
             PresetGroup::SizeLimits => &[
                 "validation.html_doc_max_bytes",
                 "validation.resource_max_bytes",
+            ],
+            PresetGroup::Social => &[
+                "social.image_min_px",
+                "social.image_recommended_width",
+                "social.image_recommended_height",
+                "social.image_max_bytes",
             ],
         }
     }
