@@ -140,7 +140,7 @@ async fn a_crawl_of_the_stdio_server_is_paused_and_resumed_by_another_process() 
     let path = registry::path_for(&crawls, &id.parse().unwrap());
     let reachable = || registry::list_crawls(&crawls).unwrap()[0].controllable(SystemClock.now());
     until("Besitzer erreichbar", || {
-        site.total_requests() >= 3 && reachable()
+        site.requests().len() >= 3 && reachable()
     })
     .await;
     let owner = meta(&path, "owner_pid").unwrap();
@@ -149,12 +149,12 @@ async fn a_crawl_of_the_stdio_server_is_paused_and_resumed_by_another_process() 
     until("wartet", || waits(&crawls)).await;
     assert_eq!(meta(&path, "owner_kind").as_deref(), Some("mcp-stdio"));
     assert_eq!(meta(&path, "owner_pid"), Some(owner.clone()));
-    let before = site.total_requests();
+    let before = site.requests().len();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(site.total_requests(), before);
+    assert_eq!(site.requests().len(), before);
 
     ask(&path, Request::Resume).await;
-    until("läuft wieder", || site.total_requests() > before).await;
+    until("läuft wieder", || site.requests().len() > before).await;
     assert_eq!(meta(&path, "owner_pid"), Some(owner));
 
     // Ein zweites Mal pausiert; jetzt setzt ihn das Werkzeug des Servers selbst fort.
