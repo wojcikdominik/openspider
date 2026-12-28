@@ -1,0 +1,275 @@
+/* Neue Gestaltung (ab 28.12.2026). Seiten mit site.css bleiben davon unberührt. */
+:root{
+color-scheme:dark;
+--grund:#0b1220;--flaeche:#111b2e;--linie:#26374f;--faden:#41597c;--ring:#24364f;
+--text:#edf3fd;--leise:#a3b4cc;--akzent:#77aeff;--marke:#3184f5;
+--schrift:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Roboto,sans-serif;
+--mono:"SF Mono",SFMono-Regular,Menlo,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
+--rand:clamp(20px,4.6vw,72px);--luft:clamp(104px,13.5vw,200px);
+--riesig:clamp(3.4rem,8.4vw,8.25rem);--gross:clamp(2.6rem,6.6vw,6.25rem);--lese:clamp(1.125rem,1.45vw,1.375rem)}
+*{box-sizing:border-box}
+html{background:var(--grund);scroll-padding-top:24px;-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--text);font:400 1.0625rem/1.55 var(--schrift);overflow-x:clip}
+h1,h2,h3,p,dl,dd,ul,pre,table{margin:0;padding:0}
+ul,ol{list-style:none;margin:0;padding:0}
+a{color:inherit}
+a:focus-visible,button:focus-visible,pre:focus-visible{outline:2px solid var(--akzent);outline-offset:4px;border-radius:4px}
+main:focus{outline:none}
+button{font:inherit;color:inherit}
+h1,h2{font-weight:700;letter-spacing:-.047em;line-height:.93;text-wrap:balance}
+h1{font-size:var(--riesig)}
+h2{font-size:var(--gross)}
+.rueck{display:inline-block;margin-left:1.35em}
+.gross{font-size:var(--lese);line-height:1.5;color:var(--leise);max-width:34em}
+.randnotiz{font-size:.9375rem;color:var(--leise);max-width:38em}
+.textlink{display:inline-flex;align-items:center;min-height:44px;color:var(--akzent);text-decoration-thickness:1px;text-underline-offset:.3em}
+.textlink:hover{text-decoration-thickness:2px}
+.nur-vorlesen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sprung{position:absolute;left:var(--rand);top:12px;z-index:10;padding:10px 16px;background:var(--text);color:var(--grund);transform:translateY(-200%)}
+.sprung:focus{transform:none}
+.taten{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px}
+.knopf{display:inline-flex;align-items:center;min-height:54px;padding:0 26px;border-radius:8px;background:var(--text);color:var(--grund);font-weight:650;font-size:1.0625rem;text-decoration:none}
+.knopf:hover{background:var(--akzent)}
+
+/* Kopf und Fuß */
+.kopf{position:relative;z-index:3;display:flex;align-items:center;gap:8px 36px;min-height:84px;padding-inline:var(--rand)}
+.marke{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:700;font-size:1.1875rem;letter-spacing:-.02em;text-decoration:none}
+.kopf nav{display:flex;gap:4px 28px;margin-left:auto}
+.kopf nav a,.kopf-rechts a{display:inline-flex;align-items:center;min-height:44px;font-size:.9875rem;color:var(--leise);text-decoration:none}
+.kopf nav a:hover,.kopf-rechts a:hover,.kopf nav a[aria-current]{color:var(--text)}
+.kopf nav a[aria-current]{text-decoration:underline;text-decoration-color:var(--akzent);text-decoration-thickness:2px;text-underline-offset:.45em}
+.kopf-rechts{display:flex;align-items:center;gap:22px}
+.kopf-rechts a:first-child{min-width:32px;justify-content:center}
+.kopf .kopf-laden{color:var(--text);font-weight:600}
+.fuss{display:flex;flex-wrap:wrap;justify-content:space-between;gap:40px;padding:56px var(--rand) 64px;border-top:1px solid var(--linie);color:var(--leise);font-size:.9688rem}
+.fuss nav{display:flex;flex-wrap:wrap;gap:8px clamp(40px,7vw,104px)}
+.fuss a{display:inline-flex;align-items:center;min-height:36px;text-decoration:none}
+.fuss a:hover{color:var(--text);text-decoration:underline;text-underline-offset:.3em}
+
+/* Auftakt: das Netz. --s ist die Länge einer Zeichnungseinheit. */
+.auftakt{--s:clamp(.68px,min(100vw / 1440,(100svh - 84px) / 816),1.28px);position:relative;min-height:calc(816 * var(--s) + 84px);margin-top:-84px;padding:calc(84px + clamp(20px,3.6vw,56px)) var(--rand) 36px;display:flex;flex-direction:column;justify-content:space-between;gap:32px;overflow:clip}
+.auftakt-text{position:relative;z-index:2;max-width:calc(56vw - var(--rand));pointer-events:none}
+.auftakt-text a{pointer-events:auto}
+.auftakt .gross{max-width:25em;margin-top:28px}
+.auftakt .taten{margin-top:28px}
+.szene{display:contents}
+.netz{position:absolute;left:60%;top:calc(84px + 402 * var(--s));width:0;height:0;z-index:1}
+.faeden{position:absolute;left:calc(-600 * var(--s));top:calc(-460 * var(--s));width:calc(1200 * var(--s));height:calc(920 * var(--s));overflow:visible;fill:none;pointer-events:none}
+.faeden path{stroke-dasharray:1;stroke-dashoffset:0}
+.ringe{stroke:var(--ring);stroke-width:1.2}
+.wege{stroke:var(--faden);stroke-width:1.2}
+.wege .fort{stroke:var(--ring);stroke-width:1.2}
+.wege .an{stroke:var(--akzent);stroke-width:2}
+.knoten li{position:absolute;left:calc(var(--x) * var(--s));top:calc(var(--y) * var(--s));width:0;height:0;transform:rotate(var(--a))}
+.knoten a,.knoten button{position:absolute;left:-7px;top:-10px;display:flex;align-items:center;height:20px;margin-block:0;margin-inline:var(--platz,0);padding:0 6px 0 17px;border:0;background:none;font:500 clamp(.72rem,.92vw,.875rem)/1 var(--mono);color:var(--text);white-space:nowrap;text-decoration:none;cursor:pointer}
+.knoten li::before{content:"";position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:50%;background:var(--text)}
+.knoten .datei::before{background:var(--grund);border:1.5px solid var(--leise)}
+.knoten .datei a,.knoten .datei button{color:var(--leise)}
+.knoten .weiter a,.knoten .weiter button{top:-23px;padding-left:11px}
+.knoten .links a,.knoten .links button{left:auto;right:-7px;padding:0 17px 0 6px}
+.knoten .links.weiter a,.knoten .links.weiter button{padding-right:11px}
+.knoten .wurzel::before{display:none}
+.knoten .wurzel a,.knoten .wurzel button{left:0;top:calc(-68px * var(--gr,1));padding:0 6px;transform:translateX(-50%);font-weight:600}
+.knoten a:hover,.knoten button:hover,.knoten [aria-pressed=true]{color:var(--akzent)}
+.knoten li:has([aria-pressed=true])::before{background:var(--akzent);border-color:var(--akzent);transform:scale(1.5)}
+.knoten .ms,.knoten .rest,.knoten .rest::before{display:none}
+.spinne{position:absolute;z-index:2;left:0;top:0;width:84px;height:84px;margin:-42px 0 0 -42px;pointer-events:none;will-change:transform}
+.spinne svg{display:block;width:100%;height:100%;transition:transform .3s}
+.spinne.fern svg{transform:scale(.62)}
+.knoten li:not(.wurzel):has([aria-pressed=true]){--platz:21px}
+.pupillen{transition:transform .18s}
+.bein-l,.bein-r{transform-box:view-box}
+.bein-l{transform-origin:32px 52px}.bein-r{transform-origin:64px 52px}
+.laeuft .bein-l{animation:schritt .16s steps(2,jump-none) infinite alternate}
+.laeuft .bein-r{animation:schritt .16s steps(2,jump-none) .08s infinite alternate}
+@keyframes schritt{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+.akte{position:relative;z-index:2;width:min(100%,27rem);min-height:182px;padding-top:16px;border-top:1px solid var(--faden);font-size:.9688rem;color:var(--leise)}
+.akte-titel{color:var(--text);font-weight:650;font-size:1.0625rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.akte .befundzeile{color:var(--text)}
+.akte-taten{display:flex;gap:24px;white-space:nowrap}
+.akte-taten[hidden]{display:none}
+.breit,.schmal{display:contents}
+.schmal{display:none}
+.akte-taten [hidden]{display:none}
+.akte button,.akte-taten a{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--akzent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.3em;cursor:pointer}
+.akte :is(button,a):hover{text-decoration-thickness:2px}
+
+/* Der Crawl in echter Zeit: --t ist der Start der Anfrage, --m die Antwortzeit in ms, --z der Faktor der Zeitlupe. */
+@media(prefers-reduced-motion:no-preference){
+.faeden path{animation:spinnen calc(var(--m) * var(--z,1) * 1ms) linear calc(var(--t) * var(--z,1) * 1ms) backwards}
+.knoten li{animation:da .01s linear calc((var(--t) + var(--m)) * var(--z,1) * 1ms) backwards}
+.steht .faeden path,.steht .knoten li{animation:none}
+@keyframes spinnen{from{stroke-dashoffset:1}}
+@keyframes da{from{opacity:0}}
+}
+
+/* Abschnitte */
+.teil{padding:var(--luft) var(--rand) 0}
+.befund-text{margin-top:clamp(48px,7vw,104px);max-width:74rem}
+.fundstueck{font-size:clamp(1.6rem,3.5vw,3.35rem);line-height:1.18;letter-spacing:-.025em;font-weight:500;text-wrap:pretty}
+.fundstueck del{color:#7f93b0;text-decoration-color:var(--akzent);text-decoration-thickness:.07em}
+.befund-text .randnotiz{margin-top:24px}
+.ausreden{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px clamp(32px,6vw,96px);margin-top:clamp(72px,9vw,136px)}
+h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
+.ausreden dl>div{display:grid;grid-template-columns:1fr 1fr;gap:4px 40px;padding:20px 0;border-top:1px solid var(--linie)}
+.ausreden dl>div:first-child{border-top:0;padding-top:2px}
+.ausreden dd{color:var(--akzent)}
+.ausreden>p{grid-column:2;color:var(--leise)}
+
+.datei{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:56px clamp(40px,6vw,104px);align-items:end}
+.datei .gross{margin-top:36px}
+.wahl{margin:0 0 36px;padding:0;border:0;display:grid;justify-items:start}
+.wahl label{position:relative;display:inline-flex;align-items:center;min-height:44px;color:var(--leise);font-size:var(--lese);cursor:pointer}
+.wahl input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.wahl span{border-bottom:1px solid transparent}
+.wahl label:hover span{color:var(--text)}
+.wahl :checked+span{color:var(--text);border-color:var(--akzent)}
+.wahl :focus-visible+span{outline:2px solid var(--akzent);outline-offset:5px;border-radius:2px}
+.ansichten{display:grid}
+.ansicht{grid-area:1/1;min-width:0;visibility:hidden}
+.konsole:has(label:nth-of-type(1) :checked) .ansicht:nth-child(1),.konsole:has(label:nth-of-type(2) :checked) .ansicht:nth-child(2),.konsole:has(label:nth-of-type(3) :checked) .ansicht:nth-child(3){visibility:visible}
+.sql{font:500 clamp(1rem,1.5vw,1.375rem)/1.6 var(--mono);overflow-x:auto;color:var(--leise)}
+.sql b{font-weight:500;color:var(--akzent)}
+.ergebnis{width:100%;margin:28px 0 20px;border-collapse:collapse;font:500 clamp(1rem,1.5vw,1.375rem)/1.3 var(--mono)}
+.ergebnis th{padding:0 0 10px;text-align:left;font-weight:500;font-size:.875rem;color:var(--leise)}
+.ergebnis td{padding:11px 0;border-top:1px solid var(--linie)}
+.ergebnis td:first-child{overflow-wrap:anywhere;padding-right:20px}
+.ergebnis :is(td,th):last-child{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+
+.agent{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(48px,6vw,88px) clamp(40px,7vw,120px)}
+.agent h2{grid-column:1/-1}
+.gespraech{display:grid;gap:22px;align-content:start}
+.frage{justify-self:end;max-width:24em;padding:16px 22px;border-radius:20px 20px 4px 20px;background:#1b2d4b;font-size:var(--lese);line-height:1.4}
+.werkzeug{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.9375rem;color:var(--leise)}
+.werkzeug code{font-family:var(--mono);color:var(--akzent)}
+.antwort{font-size:clamp(1.3rem,2.1vw,2rem);line-height:1.35;letter-spacing:-.015em;max-width:26em}
+.adr{font-family:var(--mono);font-size:.86em;letter-spacing:-.03em;white-space:nowrap}
+.freigabe{color:var(--leise)}
+.freigabe table{width:100%;margin:24px 0 12px;border-collapse:collapse}
+.freigabe :is(th,td){padding:13px 0;border-top:1px solid var(--linie);font-weight:400;text-align:left;color:var(--leise)}
+.freigabe td{text-align:right}
+.freigabe th{color:var(--text)}
+.freigabe .an td{color:var(--akzent);font-weight:650}
+
+.schwarz{margin-top:clamp(48px,7vw,104px);font-size:clamp(1.6rem,3.5vw,3.35rem);line-height:1.3;letter-spacing:-.025em;font-weight:500}
+.schwarz code{font:600 .82em/1 var(--mono);letter-spacing:-.03em;padding:.06em .22em;background:var(--text);color:var(--grund)}
+.ki .randnotiz{margin-top:18px}
+.spalten{display:grid;grid-template-columns:1fr 1fr;gap:24px clamp(32px,6vw,96px);max-width:66rem;margin:clamp(40px,5vw,72px) 0 20px;font-size:var(--lese);line-height:1.5;color:var(--leise)}
+
+.nochmal{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:48px clamp(40px,6vw,104px)}
+.vergleich>div{padding:0 0 28px}
+.vergleich>div+div{padding:28px 0 40px;border-top:1px solid var(--linie)}
+.vergleich dt{font-size:.9375rem;color:var(--leise);margin-bottom:8px}
+.vergleich dd{font-size:clamp(1.15rem,1.7vw,1.5rem);line-height:1.4;letter-spacing:-.01em}
+.vergleich>div:first-child dd{color:#8ba0be}
+.vergleich span{white-space:nowrap;color:var(--akzent);font-weight:650}
+.vergleich>div:first-child span{color:var(--leise)}
+
+.weiche p:not(.randnotiz) a{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 32px;padding:28px 0;border-top:1px solid var(--linie);font-size:clamp(1.6rem,3.5vw,3.35rem);line-height:1.15;letter-spacing:-.03em;font-weight:600;text-decoration:none}
+.weiche p:not(.randnotiz) span{font-size:var(--lese);font-weight:400;letter-spacing:0;color:var(--akzent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.3em}
+.weiche a:hover{color:var(--akzent)}
+
+.schluss{position:relative;padding-top:calc(var(--luft) + 40px);padding-bottom:var(--luft)}
+.schluss .gross{margin-top:36px}
+.schluss .taten{margin:32px 0 24px}
+.schluss h2{font-size:var(--riesig)}
+.abseilen{position:absolute;top:calc(var(--luft) * .5);right:clamp(28px,11vw,190px);width:112px;height:calc(var(--luft) + 260px);transform-origin:50% 0}
+.abseilen::before{content:"";position:absolute;left:50%;top:0;bottom:100px;width:1px;background:var(--faden)}
+.abseilen img{position:absolute;left:0;bottom:0}
+@media(prefers-reduced-motion:no-preference){.abseilen{animation:pendeln 7s ease-in-out infinite alternate}@keyframes pendeln{from{transform:rotate(-2.2deg)}to{transform:rotate(2.2deg)}}}
+
+/* Schmal: Das Netz wird zu einem Faden, an dem sich die Spinne abseilt. */
+@media(max-width:899px){
+.kopf{flex-wrap:wrap;gap:0 20px;padding-block:12px 4px}
+.kopf nav{order:3;width:100%;margin:0;justify-content:space-between;gap:0}
+.kopf nav a{min-width:44px}
+.kopf-rechts{margin-left:auto;gap:14px}
+.kopf-rechts a:first-child{min-width:44px}
+.auftakt{min-height:0;display:block;margin-top:0;padding-top:36px;overflow:visible}
+.szene{display:block}
+.auftakt-text{max-width:none}
+.netz{position:relative;left:0;top:0;width:100%;height:auto;margin-top:56px}
+.faeden{display:none}
+.knoten li{position:relative;left:auto;top:auto;width:auto;height:44px;transform:none;--px:calc(22px + (var(--d) - 1) * 30px)}
+.knoten .datei{display:none}
+.knoten .wurzel{--px:22px}
+.knoten li::before{left:calc(22px + var(--d) * 30px - 4px);top:18px;z-index:1}
+.knoten li:not(.wurzel,.rest)::after{content:"";position:absolute;left:var(--px);bottom:21px;width:30px;height:calc(var(--hoch) * 44px);border:solid var(--faden);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:14px;pointer-events:none}
+.knoten a,.knoten button,.knoten .weiter a,.knoten .weiter button,.knoten .links a,.knoten .links button,.knoten .links.weiter a,.knoten .links.weiter button{position:absolute;inset:0;top:0;left:0;right:0;width:100%;height:44px;padding:0 0 0 calc(22px + var(--d) * 30px + 16px);justify-content:space-between;font-size:.9375rem;text-align:left}
+.knoten .wurzel a,.knoten .wurzel button{left:0;top:0;padding-left:54px;transform:none}
+.knoten .ms{display:inline;color:var(--leise);font-size:.8125rem;font-variant-numeric:tabular-nums}
+.knoten .rest{display:flex;align-items:center;padding-left:68px;font-size:.9375rem;color:var(--leise)}
+.spinne{left:22px;top:22px;width:52px;height:52px;margin:-26px 0 0 -26px}
+.akte{position:sticky;bottom:0;z-index:4;width:auto;min-height:0;margin:20px calc(var(--rand) * -1) 0;padding:14px var(--rand) 10px;background:var(--flaeche)}
+.akte-inhalt{min-height:6.2em}
+.breit{display:none}
+.schmal{display:contents}
+.knoten li:not(.wurzel):has([aria-pressed=true]){--platz:0}
+.knoten li:not(.wurzel):has([aria-pressed=true]) .pfad{margin-right:auto;margin-left:14px}
+.spinne.fern svg{transform:scale(.82)}
+.rueck{margin-left:.55em}
+.ausreden,.datei,.agent,.nochmal,.spalten{grid-template-columns:minmax(0,1fr)}
+.ausreden>p{grid-column:1}
+.datei{align-items:start}
+}
+@media(max-width:599px){
+:root{--riesig:clamp(3.4rem,17.4vw,5rem);--gross:clamp(2.6rem,12.4vw,3.6rem)}
+.ausreden dl>div{grid-template-columns:minmax(0,1fr)}
+.schluss .taten .knopf{width:100%;justify-content:center}
+.abseilen{right:12px;width:76px;height:calc(var(--luft) + 8px);top:0}
+.abseilen img{width:76px;height:76px}.abseilen::before{bottom:66px}
+.fuss nav{display:grid;grid-template-columns:1fr 1fr;width:100%}
+.fuss a{min-height:44px}
+}
+@media(max-width:379px){.kopf{column-gap:8px}.kopf-rechts{gap:4px}.marke{gap:7px;font-size:1.0625rem}.akte-taten{gap:18px}}
+@media(forced-colors:active){.knopf,.frage,.schwarz code{border:1px solid}.knoten li::before{background:CanvasText}}
+
+/* Teams und Enterprise */
+.seite-auftakt{padding:clamp(56px,8vw,120px) var(--rand) 0}
+.seite-auftakt .gross{margin-top:32px}
+.seite-auftakt .taten{margin-top:32px}
+.stapel{margin-top:clamp(64px,8vw,120px);font:500 clamp(.78rem,3.5vw,3.1rem)/1.32 var(--mono);letter-spacing:-.045em;overflow-wrap:anywhere}
+.stapel li{color:#7f93b0;padding-left:calc(var(--n) * 2.1vw)}
+.stapel li:last-child{color:var(--text)}
+.regal{width:100%;margin-top:clamp(40px,5vw,72px);border-collapse:collapse;font-size:var(--lese)}
+.regal caption{caption-side:bottom;padding-top:16px;text-align:left;font-size:.9375rem;color:var(--leise)}
+.regal :is(th,td){padding:20px 20px 20px 0;border-top:1px solid var(--linie);text-align:left;font-weight:400;vertical-align:baseline}
+.regal thead th{border:0;padding-block:0 12px;font-size:.9375rem;color:var(--leise)}
+.regal tbody th{font-weight:650}
+.regal .ja{color:var(--akzent)}
+.regal .nein{color:var(--leise)}
+.paar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:40px clamp(40px,6vw,104px)}
+.paar div>p+p{margin-top:20px}
+.koffer{display:grid;grid-template-columns:1fr 1fr;gap:40px clamp(40px,6vw,104px);margin-top:clamp(48px,6vw,88px)}
+.koffer ul{margin-top:20px}
+.koffer li{padding:16px 0;border-top:1px solid var(--linie);font-size:clamp(1.25rem,2.1vw,2rem);line-height:1.25;letter-spacing:-.02em}
+.koffer .bleibt li{color:var(--akzent)}
+.kontakt{padding-bottom:var(--luft)}
+.kontakt .gross{margin-top:36px}
+.adresse{display:inline-block;margin-top:36px;font-size:clamp(1.45rem,4.6vw,4.4rem);line-height:1.2;letter-spacing:-.04em;font-weight:600;color:var(--akzent);text-decoration-thickness:.045em;text-underline-offset:.16em}
+.adresse:hover{color:var(--text)}
+.kontakt .randnotiz{margin-top:24px}
+.monate{display:grid;grid-template-columns:1.45fr repeat(12,1fr);margin-top:clamp(120px,17vw,250px);border-top:1px solid var(--faden)}
+.monate li{position:relative;padding-top:18px;font-size:clamp(.75rem,1.5vw,1.375rem);color:var(--leise)}
+.monate li::before{content:"";position:absolute;left:0;top:-1px;width:1px;height:12px;background:var(--faden)}
+.monate .dez{color:var(--text);font-weight:700}
+.monate .dez::before{width:3px;height:clamp(72px,10vw,150px);top:auto;bottom:100%;background:var(--akzent)}
+.monate span{display:block;font-weight:400;color:var(--leise);font-size:.8em}
+.riesenzahl{font-size:clamp(3.1rem,14.2vw,14rem);line-height:.9;font-weight:700;letter-spacing:-.06em;font-variant-numeric:tabular-nums;margin-left:-.04em}
+@media(max-width:899px){.paar,.koffer{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:599px){
+.monate{grid-template-columns:1fr;border:0;margin-top:72px;border-left:1px solid var(--faden)}
+.monate li{padding:0 0 0 20px;height:30px;line-height:30px;font-size:.9375rem}
+.monate li::before{top:15px;width:10px;height:1px}
+.monate .dez{font-size:1.75rem;height:52px;line-height:52px}
+.monate .dez::before{top:25px;bottom:auto;width:14px;height:4px;left:-1px}
+.monate span{display:inline;margin-left:.5em;font-size:.9375rem}
+.regal thead{display:none}
+.regal :is(tr,th,td){display:block}
+.regal tr{padding:16px 0;border-top:1px solid var(--linie)}
+.regal :is(tbody th,td){border:0;padding:3px 0}
+.regal td[data-spalte]{display:flex;justify-content:space-between}
+.regal td[data-spalte]::before{content:attr(data-spalte);color:var(--leise)}
+}
+@media(min-width:900px) and (max-width:1199px){.netz{left:56.5%}}
+.randnotiz a{padding-block:13px}
