@@ -50,3 +50,23 @@ unchanged. `url_details` returns a cursor for each link section; use `inlinks_cu
 `outlinks_cursor` when requesting both. `query_urls` returns `filter_state`; unavailable
 analysis is a reason to report uncertainty. `list_issues` supports `lang: de|en`,
 `priority: high|medium|low` and `type: issue|warning|opportunity`.
+
+## AI tools
+
+These tools exist from OpenSpider 1.2 and only while the AI switch in OpenSpider's settings
+is on. Use them only if live `tools/list` shows them; otherwise say that they are not
+available and continue with the read tools.
+
+| Tool | Class | Use |
+| --- | --- | --- |
+| `run_decisions` | `cost` | Answer the active AI questions of a saved crawl for its pages and images. |
+| `suggest_metadata` | `cost` | Suggest titles, meta descriptions, H1 headings or image alt texts and check them against the length and duplicate rules. |
+| `redirect_mapping` | `cost` | Map the pages of an old crawl to a new crawl for a relaunch; the mapping is stored in the new crawl. |
+| `internal_link_suggestions` | `cost` | Suggest internal links with source sentence and anchor text; the crawl must contain embeddings. |
+
+The first call returns a cost estimate and sends nothing. Show the user the estimate, the
+provider and the scope, and repeat the same arguments with `confirm: true` only after the
+user has agreed. A request for an audit is not an agreement to AI costs. If the answer says
+that consent is missing, the user gives it in the OpenSpider app; it cannot be given through
+MCP. Suggestions are drafts: OpenSpider does not change the website, so present them for
+review. The crawl must not be running, and only one AI task runs per crawl.
