@@ -16,7 +16,7 @@ pub mod texts;
 
 use std::collections::BTreeMap;
 
-use os_model::{CrawlConfig, CrawlMode, EndReason};
+use os_model::{CrawlConfig, CrawlMode, CrawlState, EndReason, Timestamp};
 use os_store::restrictions::{self, Restrictions};
 use os_store::CrawlFile;
 use rusqlite::{Connection, OptionalExtension};
@@ -633,12 +633,15 @@ pub fn run(
     for finding in &mut findings {
         complete(tabs, file, cfg, search.as_deref(), finding)?;
     }
-    let ended = meta
-        .ended_at
-        .or(file
-            .get_meta("paused_at")?
-            .and_then(|t| os_model::Timestamp::from_db(&t).ok()))
-        .or(meta.heartbeat_at);
+    // Nach dem Fortsetzen kann die Zeit der letzten Pause noch in der Datei stehen: Läuft der Crawl, zählt nur das
+    // letzte Lebenszeichen.
+    let ended = if meta.state == CrawlState::Running {
+        meta.heartbeat_at
+    } else {
+        let paused = file.get_meta("paused_at")?;
+        let paused = paused.and_then(|t| Timestamp::from_db(&t).ok());
+        meta.ended_at.or(paused).or(meta.heartbeat_at)
+    };
     let duration_s = meta.started_at.zip(ended).and_then(|(a, b)| {
         let ms = b.unix_millis() - a.unix_millis();
         (ms >= 0).then_some(ms as f64 / 1000.0)

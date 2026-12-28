@@ -563,7 +563,7 @@ fn insert(file: &CrawlFile, origin: &str, path: &str, status: i64, reason: Optio
                           folder_depth, url_length, status_code, status, no_response_reason, robots_blocked) \
          VALUES (?1, ?1, ?2, 1, 1, 'done', 'link', 1, 1, ?3, ?4, '', ?5, ?6)",
         (
-            url,
+            &url,
             origin,
             url.len() as i64,
             status,
@@ -577,9 +577,14 @@ fn insert(file: &CrawlFile, origin: &str, path: &str, status: i64, reason: Optio
 /// Zeilen eines Reports aus dem Export.
 fn report(s: &Stored, name: &str) -> Vec<Vec<String>> {
     let dir = tempfile::tempdir().unwrap();
-    let info =
-        os_export::export_report(&s.fx.file, &s.cfg, name, dir.path(), os_export::Format::Csv)
-            .unwrap();
+    let info = os_export::pipeline::export_report(
+        &s.fx.file,
+        &s.cfg,
+        name,
+        dir.path(),
+        os_export::Format::Csv,
+    )
+    .unwrap();
     support::Table::read(&info.path).rows
 }
 
