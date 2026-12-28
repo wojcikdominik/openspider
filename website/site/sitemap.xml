@@ -22,4 +22,8 @@
 <url><loc>https://openspider.de/en/changelog/</loc><xhtml:link rel="alternate" hreflang="de" href="https://openspider.de/neuigkeiten/"/><xhtml:link rel="alternate" hreflang="en" href="https://openspider.de/en/changelog/"/></url>
 <url><loc>https://openspider.de/teams/</loc><xhtml:link rel="alternate" hreflang="de" href="https://openspider.de/teams/"/></url>
 <url><loc>https://openspider.de/enterprise/</loc><xhtml:link rel="alternate" hreflang="de" href="https://openspider.de/enterprise/"/></url>
+<url><loc>https://openspider.de/blog/</loc><xhtml:link rel="alternate" hreflang="de" href="https://openspider.de/blog/"/></url>
+<url><loc>https://openspider.de/blog/was-die-ki-von-deinem-crawl-sieht/</loc><xhtml:link rel="alternate" hreflang="de" href="https://openspider.de/blog/was-die-ki-von-deinem-crawl-sieht/"/></url>
+<url><loc>https://openspider.de/blog/eigene-website-gecrawlt/</loc><xhtml:link rel="alternate" hreflang="de" href="https://openspider.de/blog/eigene-website-gecrawlt/"/></url>
+<url><loc>https://openspider.de/blog/dein-crawl-ist-eine-datei/</loc><xhtml:link rel="alternate" hreflang="de" href="https://openspider.de/blog/dein-crawl-ist-eine-datei/"/></url>
 </urlset>

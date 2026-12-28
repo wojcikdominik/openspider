@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wir haben unsere eigene Website gecrawlt | OpenSpider</title>
+<meta name="description" content="OpenSpider meldet zu lange Descriptions. Auf openspider.de hatten wir vier davon, zwei kamen nach der ersten Meldung dazu.">
+<link rel="canonical" href="https://openspider.de/blog/eigene-website-gecrawlt/">
+<link rel="alternate" hreflang="de" href="https://openspider.de/blog/eigene-website-gecrawlt/">
+<link rel="alternate" hreflang="x-default" href="https://openspider.de/blog/eigene-website-gecrawlt/">
+<link rel="alternate" type="application/rss+xml" title="OpenSpider Blog" href="/blog/feed.xml">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612282">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612282">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenSpider">
+<meta property="og:title" content="Wir haben unsere eigene Website gecrawlt | OpenSpider">
+<meta property="og:description" content="OpenSpider meldet zu lange Descriptions. Auf openspider.de hatten wir vier davon, zwei kamen nach der ersten Meldung dazu.">
+<meta property="og:url" content="https://openspider.de/blog/eigene-website-gecrawlt/">
+<meta property="og:locale" content="de_DE">
+<meta property="og:image" content="https://openspider.de/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OpenSpider – Der Crawler für die Agentic Ära.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Wir haben unsere eigene Website gecrawlt | OpenSpider">
+<meta name="twitter:description" content="OpenSpider meldet zu lange Descriptions. Auf openspider.de hatten wir vier davon, zwei kamen nach der ersten Meldung dazu.">
+<meta name="twitter:image" content="https://openspider.de/assets/og.png">
+<meta name="twitter:image:alt" content="OpenSpider logo">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<script src="/assets/inhalt.js?v=202612282" defer></script>
+</head>
+<body>
+<a class="sprung" href="#main">Zum Inhalt</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/" aria-label="OpenSpider, Startseite"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Hauptnavigation"><a href="/funktionen/">Funktionen</a><a href="/teams/">Teams</a><a href="/enterprise/">Enterprise</a><a href="/handbuch/">Handbuch</a></nav>
+<div class="kopf-rechts"><a href="/en/" lang="en" hreflang="en" aria-label="English home page">EN</a><a class="kopf-laden" href="/download/">Herunterladen</a></div>
+</header>
+<!-- /bau:kopf -->
+<main id="main" tabindex="-1" class="lese">
+<article>
+<header class="lese-kopf">
+<p class="zurueck"><a href="/blog/">Blog</a>, <time datetime="2026-12-28">28. Dezember 2026</time></p>
+<h1>Wir haben unsere eigene Website gecrawlt</h1>
+</header>
+<div class="nachschlagen">
+<nav class="inhalt" aria-label="Inhalt"><ul>
+<li><a href="#was-der-crawl-gesehen-hat">Was der Crawl gesehen hat</a></li>
+<li><a href="#was-wir-aendern">Was wir ändern</a></li>
+<li><a href="#was-wir-so-lassen">Was wir so lassen</a></li>
+<li><a href="#warum-aus-zwei-vier-wurden">Warum aus zwei vier wurden</a></li>
+</ul></nav>
+<div class="prosa">
+<p>Am 9. Dezember hat OpenSpider auf openspider.de zwei Meta Descriptions gefunden, die zu lang waren: die der deutschen und die der englischen Startseite. Geändert haben wir an beiden nichts. Stattdessen kam das KI-Handbuch auf die Website, auf Deutsch und auf Englisch, und jede der neuen Seiten brachte wieder eine zu lange Description mit.</p>
+<p>Am 28. Dezember haben wir noch einmal gecrawlt. Aus zwei Treffern waren vier geworden.</p>
+<p>So sieht das als Abfrage an die Crawl-Datei aus:</p>
+<pre tabindex="0"><code>SELECT replace(address, 'https://openspider.de', '') AS seite,
+       length(meta_description_1) AS zeichen
+FROM q_urls
+WHERE length(meta_description_1) &gt; 155
+ORDER BY zeichen DESC;</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col">seite</th><th scope="col" class="zahl">zeichen</th></tr></thead><tbody><tr><td>/handbuch/ki/</td><td class="zahl">182</td></tr><tr><td>/</td><td class="zahl">177</td></tr><tr><td>/en/</td><td class="zahl">165</td></tr><tr><td>/en/manual/ki/</td><td class="zahl">160</td></tr></tbody></table></div>
+<p>Wir schreiben also ein Programm, das zu lange Descriptions meldet, lassen es über unsere Website laufen und veröffentlichen danach zwei neue. Die längste steht ausgerechnet auf der Seite, die eine Funktion erklärt, mit der du dir passende Descriptions vorschlagen lassen kannst.</p>
+<h2 id="was-der-crawl-gesehen-hat">Was der Crawl gesehen hat</h2>
+<p>44 Adressen. 27 gehören uns, davon sind 20 HTML-Seiten. Die übrigen 17 führen zu GitHub, die meisten zu einzelnen Versionen aus unserem Changelog. Unsere 27 haben alle mit Status 200 geantwortet, und jede HTML-Seite zeigt mit ihrem Canonical auf sich selbst.</p>
+<p>Das ist eine kleine Website, und kaputt ist an ihr nichts. Übrig bleibt Kleinkram, bei dem jemand entscheiden muss.</p>
+<h2 id="was-wir-aendern">Was wir ändern</h2>
+<p>Die Description der Startseite ist neu. Vorher zählte sie auf, was OpenSpider alles verbindet, und war damit nach 177 Zeichen fertig. In der Ergebnisvorschau brach sie mitten im letzten Satz ab. Jetzt steht dort in 144 Zeichen, was das Programm tut, was es kostet und worauf es läuft.</p>
+<p>Die anderen drei kürzen wir ebenfalls. Beim KI-Handbuch ist die Ursache leicht zu finden: Die Description ist das Inhaltsverzeichnis der Seite, mit Kommas dazwischen. So etwas schreibt man, wenn das Feld als letztes dran ist.</p>
+<p>Dann die Header. Keine unserer 27 Antworten hat eine <code>Content-Security-Policy</code> oder ein <code>X-Frame-Options</code>. Der erste Header sagt dem Browser, aus welchen Quellen eine Seite Skripte und andere Inhalte laden darf. Der zweite regelt, ob fremde Seiten sie in einen Rahmen einbetten dürfen. OpenSpider stuft beides als Warnung mit niedriger Priorität ein. Für eine Website ohne Login passt das. Den ersten Header rüsten wir trotzdem nach, und seine Regel <code>frame-ancestors</code> erledigt das Thema Rahmen gleich mit.</p>
+<h2 id="was-wir-so-lassen">Was wir so lassen</h2>
+<p>Neun Titles sind kürzer als 30 Zeichen. Einer davon lautet „Impressum | OpenSpider“ und hat 22. Wir könnten ihn auf „Impressum und Anbieterkennzeichnung“ strecken, dann wäre der Filter leer und niemandem geholfen. Wer ein Impressum sucht, sucht das Wort Impressum.</p>
+<p>Die Download-Seite hat auf Deutsch und Englisch denselben Title:</p>
+<pre tabindex="0"><code>SELECT lower(title_1) AS title, count(*) AS seiten
+FROM q_urls
+WHERE title_1 IS NOT NULL
+GROUP BY lower(title_1)
+HAVING count(*) &gt; 1;</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col">title</th><th scope="col" class="zahl">seiten</th></tr></thead><tbody><tr><td>download &amp; installation | openspider</td><td class="zahl">2</td></tr></tbody></table></div>
+<p>Genau genommen unterscheiden sie sich im großen und kleinen I. OpenSpider sieht darüber hinweg, und das ist richtig so, denn in einer Ergebnisliste fällt dieser Unterschied keinem Menschen auf. Die beiden Seiten verweisen aber per hreflang aufeinander, und „Download &amp; Installation“ heißt nun einmal in beiden Sprachen so. Ein doppelter Title ist dann ein Problem, wenn zwei Seiten um dieselbe Suche streiten. Diese hier teilen sich die Arbeit.</p>
+<p>Eine einzige Adresse im Crawl leitet weiter: der Link auf die neueste Version bei GitHub, mit Status 302. Normalerweise würden wir raten, gleich das Ziel zu verlinken. Hier wäre das falsch. Der Link soll ja immer dorthin führen, wo gerade die neueste Version liegt, und am Tag des Crawls war das 1.1.3. Hätten wir das Ziel fest eingetragen, wäre der Link beim nächsten Release veraltet.</p>
+<p>Und ein Beinahe-Treffer: Unser englisches Impressum hat 204 Wörter. Unter 200 meldet OpenSpider eine Seite als inhaltsarm. Ein gestrichener Nebensatz im Haftungsausschluss, und wir hätten offiziell zu wenig Content auf der Seite, die niemand freiwillig liest.</p>
+<h2 id="warum-aus-zwei-vier-wurden">Warum aus zwei vier wurden</h2>
+<p>Der erste Crawl nannte zwei Adressen, und zwei Adressen sehen aus wie eine kleine Aufgabe für irgendwann. Dass uns der Fehler beim Veröffentlichen durchrutscht, stand dort nicht. Das zeigte erst der zweite Crawl: 18 HTML-Seiten am 9. Dezember, 20 am 28. Dezember, und auf beiden zusätzlichen war die Description zu lang geraten.</p>
+<p>Ein zweiter Crawl lohnt sich deshalb vor allem wegen der Treffer an neuen Seiten. Eine alte Seite mit einer zu langen Description musst du einmal reparieren. Zwei neue mit demselben Fehler heißen, dass die dritte ihn auch haben wird, solange niemand vor dem Veröffentlichen nachsieht. OpenSpider kann <a href="/handbuch/#deployment">zwei Crawls vergleichen</a> und zeigt dir, was seit dem letzten dazugekommen ist. Die Funktion gab es am 9. Dezember schon.</p>
+</div>
+</div>
+</article>
+<aside class="weiterlesen" aria-label="Weitere Artikel">
+<ul class="artikel-liste">
+<li><h2><a href="/blog/was-die-ki-von-deinem-crawl-sieht/">Was die KI von deinem Crawl zu sehen bekommt</a></h2><p>Welche Felder OpenSpider an einen KI-Anbieter schickt, was es vorher schwärzt und warum unser eigenes Impressum die Lücke zeigt.</p><time datetime="2026-12-28">28. Dezember 2026</time></li>
+<li><h2><a href="/blog/dein-crawl-ist-eine-datei/">Dein Crawl ist eine Datei</a></h2><p>Ein Crawl von OpenSpider ist eine SQLite-Datei. Fünf Abfragen an unsere eigene Website, mit Ergebnis und Schönheitsfehlern.</p><time datetime="2026-12-28">28. Dezember 2026</time></li>
+</ul>
+</aside>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open Source, Apache-2.0</p>
+<nav aria-label="Weitere Links">
+<ul><li><a href="/funktionen/">Funktionen</a></li><li><a href="/download/">Download</a></li><li><a href="/teams/">Teams</a></li><li><a href="/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/handbuch/">Handbuch</a></li><li><a href="/faq/">Häufige Fragen</a></li><li><a href="/neuigkeiten/">Neuigkeiten</a></li><li><a href="/blog/">Blog</a></li><li><a href="/beta/">Rückmeldung</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/impressum/">Impressum</a></li><li><a href="/datenschutz/">Datenschutz</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
+</body>
+</html>
