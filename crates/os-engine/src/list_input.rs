@@ -23,6 +23,7 @@ use os_model::{CrawlConfig, CrawlMode, RobotsMode};
 use os_url::{NormUrl, RuleDecision, RuleSet};
 
 use crate::error::EngineError;
+use crate::frontier::CrawlScope;
 
 /// Ergebnis des Einlesens einer URL-Liste.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -467,6 +468,21 @@ pub async fn api_plan<F: os_fetch::Fetch>(
         }
     }
     let planned = plan(&expanded, cfg)?;
+    // Crawl-Domain wie im Listenmodus: jeder Host der Liste (CRAWL-028). Nur dorthin gehen eigene Header (CRAWL-115).
+    let mut scope = None;
+    for url in planned.entries.iter().filter_map(|e| e.url.as_ref()) {
+        let scope = scope.get_or_insert_with(|| {
+            CrawlScope::new(os_url::Scope::new(url, &cfg.scope).with_cdns(&cfg.cdns))
+        });
+        if let Some(host) = url.url.host_str() {
+            scope.add_host(host);
+        }
+    }
+    let foreign = |url: &url::Url| {
+        scope
+            .as_ref()
+            .is_none_or(|s| s.classify(&os_url::normalize(url)) != os_url::ScopeClass::Internal)
+    };
     let seeds: Vec<_> = planned
         .entries
         .into_iter()
@@ -482,7 +498,7 @@ pub async fn api_plan<F: os_fetch::Fetch>(
         })
         .collect();
     if !seeds.is_empty() {
-        for map in crate::sitemaps::ingest(fetcher, seeds, 3).await {
+        for map in crate::sitemaps::ingest_scoped(fetcher, seeds, 3, &foreign).await {
             let Some(doc) = map.doc else {
                 return Err(EngineError::Invalid(
                     "API-Listen-Sitemap konnte nicht gelesen werden".into(),

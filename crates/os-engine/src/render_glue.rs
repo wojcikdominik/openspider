@@ -284,7 +284,7 @@ impl<F: Fetch> os_render::api::ResourcePolicy for Policy<F> {
             if sh.fetcher.target_denial(&target).await.is_some() {
                 return Some("excluded");
             }
-            let check = sh.gate.check(&*sh.fetcher, &target).await;
+            let check = crate::robots_glue::check_robots(&sh, &target).await;
             if let Some((result, write)) = check.robots_fetch {
                 if crate::robots_glue::record_robots(&sh, result, write)
                     .await
@@ -345,7 +345,7 @@ impl<F: Fetch> os_render::api::ResourcePolicy for Policy<F> {
             if sh.fetcher.target_denial(&url).await.is_some() {
                 return false;
             }
-            let check = sh.gate.check(&*sh.fetcher, &url).await;
+            let check = crate::robots_glue::check_robots(&sh, &url).await;
             if let Some((result, write)) = check.robots_fetch {
                 if crate::robots_glue::record_robots(&sh, result, write)
                     .await
@@ -395,16 +395,21 @@ impl<F: Fetch> os_render::api::RequestIdentity for Identity<F> {
             let sh = self.sh.upgrade()?;
             let target = Url::parse(url).ok()?;
             self.auth.rendering_credentials(&target)?;
+            // CRAWL-115: Zugangsdaten können auch für einen fremden Host hinterlegt sein; eigene Header bekommt er nicht.
+            let foreign = crate::robots_glue::foreign(&sh, &target);
             let fetched = sh
                 .fetcher
-                .fetch(os_fetch::FetchRequest {
-                    url: target,
-                    purpose: os_fetch::FetchPurpose::Resource,
-                    cookies: self.cookies.clone(),
-                    max_body_bytes: crate::worker::page_body_limit(&sh.cfg),
-                    attempt: 1,
-                    body_limit: Default::default(),
-                })
+                .fetch_scoped(
+                    os_fetch::FetchRequest {
+                        url: target,
+                        purpose: os_fetch::FetchPurpose::Resource,
+                        cookies: self.cookies.clone(),
+                        max_body_bytes: crate::worker::page_body_limit(&sh.cfg),
+                        attempt: 1,
+                        body_limit: Default::default(),
+                    },
+                    foreign,
+                )
                 .await;
             let os_fetch::FetchOutcome::Response(response) = fetched.outcome else {
                 return None;

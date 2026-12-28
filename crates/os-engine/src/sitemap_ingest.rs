@@ -37,7 +37,15 @@ pub(crate) async fn ingest_sitemaps<F: Fetch>(
     if fresh.is_empty() {
         return Ok(());
     }
-    let out = sitemaps::ingest_configured(&*sh.fetcher, fresh, 3, &known, &sh.cfg.rewrite).await;
+    let out = sitemaps::ingest_configured(
+        &*sh.fetcher,
+        fresh,
+        3,
+        &known,
+        &sh.cfg.rewrite,
+        &|url: &Url| crate::robots_glue::foreign(sh, url),
+    )
+    .await;
     let fetched = out.sitemaps;
     if fetched.is_empty() && out.warnings.is_empty() {
         return Ok(());
@@ -81,7 +89,7 @@ pub(crate) async fn ingest_sitemaps<F: Fetch>(
             if target.host_str() == source.host_str() {
                 continue;
             }
-            let check = sh.gate.check(&*sh.fetcher, &target).await;
+            let check = crate::robots_glue::check_robots(sh, &target).await;
             if let Some((fetch, write)) = check.robots_fetch {
                 crate::robots_glue::record_robots(sh, fetch, write).await?;
             }

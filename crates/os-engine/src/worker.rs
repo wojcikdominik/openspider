@@ -209,7 +209,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     }
     // 1. robots.txt
     let t = std::time::Instant::now();
-    let check = crate::heap(|| sh.gate.check(&*sh.fetcher, &url)).await;
+    let check = crate::heap(|| crate::robots_glue::check_robots(sh, &url)).await;
     diag::add(&diag::STATS.robots_ns, t);
     let mut sitemap_seeds = Vec::new();
     if let Some((fetch_result, write)) = check.robots_fetch {
@@ -261,21 +261,27 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
             return Ok(());
         }
     }
+    // CRAWL-115: Auch als Seite behandelte Ziele („Canonicals immer folgen“) können auf fremden Hosts liegen. Externe
+    // Prüfungen senden schon wegen ihres Zwecks keine eigenen Header.
+    let foreign = item.purpose != Purpose::External && crate::robots_glue::foreign(sh, &url);
     let cookies = sh.lock_core().session_jar(item.session);
     let t = std::time::Instant::now();
     let result = sh
         .fetcher
-        .fetch(FetchRequest {
-            url: url.clone(),
-            purpose: item.purpose.fetch_purpose(),
-            cookies,
-            max_body_bytes: page_body_limit(cfg),
-            attempt: item.attempt,
-            body_limit: os_fetch::BodyLimit {
-                max_decoded_bytes: page_body_limit(cfg),
-                abort_media_after: Some(64 * 1024),
+        .fetch_scoped(
+            FetchRequest {
+                url: url.clone(),
+                purpose: item.purpose.fetch_purpose(),
+                cookies,
+                max_body_bytes: page_body_limit(cfg),
+                attempt: item.attempt,
+                body_limit: os_fetch::BodyLimit {
+                    max_decoded_bytes: page_body_limit(cfg),
+                    abort_media_after: Some(64 * 1024),
+                },
             },
-        })
+            foreign,
+        )
         .await;
     let fetched = diag::add_max(&diag::STATS.fetch_ns, &diag::STATS.fetch_max_ns, t);
     if fetched >= diag::SLOW_FETCH_NS {
