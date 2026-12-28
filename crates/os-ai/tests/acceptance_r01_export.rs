@@ -1234,7 +1234,7 @@ fn loose(url: &str) -> String {
 // spec: AI-084
 // acceptance: independent
 #[test]
-#[ignore = "braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES"]
+#[ignore = "Manuell: AI-084 – Protokoll M4-Q02 (braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES)"]
 fn apache_serves_every_redirect() {
     for code in [301_u16, 308] {
         let o = ExportOptions {
@@ -1271,7 +1271,7 @@ fn apache_serves_every_redirect() {
 // acceptance: independent
 // Klarstellung 27.12.2026: Jede Regel gilt nur für ihre alte Adresse, ohne dass der Export die übrigen Adressen kennt.
 #[test]
-#[ignore = "braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES"]
+#[ignore = "Manuell: AI-084 – Protokoll M4-Q02 (braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES)"]
 fn apache_keeps_directory_and_subpage_apart() {
     let e: Vec<Entry> = NESTED.iter().map(|(s, t)| entry(s, t)).collect();
     let out = text(&e, &ExportOptions::default());
@@ -1291,7 +1291,7 @@ fn apache_keeps_directory_and_subpage_apart() {
 // acceptance: independent
 // Liegt das Ziel unter der Quelle, darf die Regel das Ziel nicht wieder treffen, auch wenn es kein bekanntes Ziel ist.
 #[test]
-#[ignore = "braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES"]
+#[ignore = "Manuell: AI-084 – Protokoll M4-Q02 (braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES)"]
 fn apache_does_not_loop_when_the_target_lies_below_the_source() {
     let cases = [
         ("/shop", "/shop/neu/"),
@@ -1310,7 +1310,7 @@ fn apache_does_not_loop_when_the_target_lies_below_the_source() {
 // spec: AI-084
 // acceptance: independent
 #[test]
-#[ignore = "braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES"]
+#[ignore = "Manuell: AI-084 – Protokoll M4-Q02 (braucht httpd: OPENSPIDER_ACCEPT_HTTPD, OPENSPIDER_ACCEPT_HTTPD_MODULES)"]
 fn apache_loads_attack_files_and_never_leaves_the_new_site() {
     for e in attacks() {
         let out = render(std::slice::from_ref(&e), &ExportOptions::default(), []);

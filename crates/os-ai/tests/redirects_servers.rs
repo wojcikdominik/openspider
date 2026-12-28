@@ -134,7 +134,7 @@ fn run(program: &str, args: &[&str]) -> Server {
 
 // spec: AI-084
 #[tokio::test]
-#[ignore = "braucht Apache: OS_TEST_HTTPD, OS_TEST_HTTPD_MODULES"]
+#[ignore = "Manuell: AI-084 – Protokoll M4-Q02 (braucht Apache: OS_TEST_HTTPD, OS_TEST_HTTPD_MODULES)"]
 async fn apache_loads_the_htaccess_and_redirects_as_mapped() {
     let program = std::env::var("OS_TEST_HTTPD").expect("OS_TEST_HTTPD");
     let modules = std::env::var("OS_TEST_HTTPD_MODULES").expect("OS_TEST_HTTPD_MODULES");
@@ -175,7 +175,7 @@ async fn apache_loads_the_htaccess_and_redirects_as_mapped() {
 
 // spec: AI-084
 #[tokio::test]
-#[ignore = "braucht nginx: OS_TEST_NGINX"]
+#[ignore = "Manuell: AI-084 – Protokoll M4-Q02 (braucht nginx: OS_TEST_NGINX)"]
 async fn nginx_accepts_both_forms_and_redirects_as_mapped() {
     let program = std::env::var("OS_TEST_NGINX").expect("OS_TEST_NGINX");
     for (extra, status) in [(0, 301), (MAP_FROM, 308)] {
