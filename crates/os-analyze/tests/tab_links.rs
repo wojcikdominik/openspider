@@ -143,7 +143,8 @@ async fn population_is_internal_html_200_and_counts_exclude_self_links() {
             "Unique JS Outlinks",
             "External Outlinks",
             "Unique External Outlinks",
-            "Unique External JS Outlinks"
+            "Unique External JS Outlinks",
+            "Empty Anchor Tags"
         ]
     );
     let all = page(&fx.file, &cfg, "All", true);

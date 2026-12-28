@@ -59,6 +59,10 @@ export const PRESET_KEYS: readonly string[] = [
   "links.non_descriptive_anchors",
   "validation.html_doc_max_bytes",
   "validation.resource_max_bytes",
+  "social.image_min_px",
+  "social.image_recommended_width",
+  "social.image_recommended_height",
+  "social.image_max_bytes",
 ];
 
 export function isLiveField(path: string): boolean {

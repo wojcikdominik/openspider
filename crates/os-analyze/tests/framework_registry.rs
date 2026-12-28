@@ -140,6 +140,11 @@ fn overview_labels_use_the_current_thresholds_and_states_are_complete() {
             assert!(c.count.is_none() && c.pct.is_none());
             continue;
         }
+        // spec: TECH-320: Die Datei des Tests entstand ohne Social-Erfassung (kein `social_captured`).
+        if c.tab == "Social" {
+            assert_eq!(c.state, FilterState::NeedsRecrawl);
+            continue;
+        }
         assert_eq!(
             c.state,
             if matches!(c.tab.as_str(), "Custom JavaScript" | "JavaScript") {

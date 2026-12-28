@@ -10,7 +10,7 @@ use os_export::reports::report_tables;
 use os_export::types::TableWriter;
 use os_export::{naming, ExportError};
 
-// spec: TECH-320, ONPAGE-182, D4S-072
+// spec: TECH-320, D4S-072
 #[test]
 fn every_prepared_entry_has_an_owner_a_header_and_a_unique_file_name() {
     let mut ids: BTreeSet<String> = BTreeSet::new();
@@ -27,7 +27,7 @@ fn every_prepared_entry_has_an_owner_a_header_and_a_unique_file_name() {
                 .map(|p| p["id"].as_str().unwrap().to_string()),
         );
     }
-    assert_eq!((BULK.len(), REPORTS.len()), (2 + 4, 8));
+    assert_eq!((BULK.len(), REPORTS.len()), (4, 8));
     for e in BULK.iter().chain(REPORTS) {
         assert!(ids.contains(e.owner), "{}: Paket {}", e.name, e.owner);
         assert!(!e.header.is_empty(), "{}", e.name);

@@ -78,6 +78,17 @@ macro_rules! img_instance {
     };
 }
 
+/// Instanz eines `<img>` ohne `title` oder mit leerem `title` (ONPAGE-182); `srcset`-Kandidaten zählen nicht, eine
+/// Instanz aus einer älteren Crawl-Datei (`title_present` leer) auch nicht.
+const MISSING_TITLE: &str =
+    "EXISTS (SELECT 1 FROM image_instances i WHERE i.image_id = u.id AND i.source = 'img' \
+     AND (i.title_present = 0 OR (i.title_present = 1 AND COALESCE(i.title, '') = '')))";
+
+/// Die Datei kennt das `title`-Attribut. Instanz-IDs wachsen nur; die älteste `<img>`-Instanz zeigt deshalb, ob ein Teil
+/// der Seiten noch ohne das Attribut gespeichert ist.
+const TITLE_CAPTURED: &str = "COALESCE((SELECT i.title_present IS NOT NULL FROM image_instances i \
+     WHERE i.source = 'img' ORDER BY i.id LIMIT 1), 1)";
+
 fn column(key: &'static str, sql: &'static str, kind: ColumnKind) -> ColumnDef {
     ColumnDef {
         key,
@@ -136,6 +147,10 @@ pub fn tab() -> TabDef {
             post_filter("Background Images", "EXISTS (SELECT 1 FROM url_flags f WHERE f.url_id=u.id AND f.flag='image_background')", vec![Requirement::RenderingOrConfig("images.parse_inline_css_backgrounds")]),
             filter("Missing Size Attributes", img_instance!("(i.width_attr IS NULL OR trim(i.width_attr) = '' OR i.height_attr IS NULL OR trim(i.height_attr) = '')")),
             post_filter("Incorrectly Sized Images", INCORRECT, vec![Requirement::Rendering]),
+            FilterDef {
+                requires: vec![Requirement::Captured(TITLE_CAPTURED)],
+                ..filter("Missing Title Attribute", MISSING_TITLE)
+            },
         ],
         default_sort: vec![SortKey {
             column: "Address".to_string(),
@@ -197,6 +212,7 @@ pub enum ImageFilter {
     MissingSize,
     IncorrectSize,
     Background,
+    MissingTitle,
 }
 impl ImageFilter {
     pub fn tab_filter(self) -> &'static str {
@@ -209,6 +225,7 @@ impl ImageFilter {
             Self::MissingSize => "Missing Size Attributes",
             Self::IncorrectSize => "Incorrectly Sized Images",
             Self::Background => "Background Images",
+            Self::MissingTitle => "Missing Title Attribute",
         }
     }
     fn predicate(self) -> &'static str {
@@ -221,6 +238,7 @@ impl ImageFilter {
             Self::MissingSize => "source IN ('img','srcset') AND (width_attr IS NULL OR trim(width_attr)='' OR height_attr IS NULL OR trim(height_attr)='')",
             Self::IncorrectSize => "savings>=:min_saving AND (real_w>display_w OR real_h>display_h)",
             Self::Background => "EXISTS (SELECT 1 FROM url_flags f WHERE f.url_id=image_id AND f.flag='image_background')",
+            Self::MissingTitle => "source='img' AND (title_present=0 OR (title_present=1 AND COALESCE(title,'')=''))",
         }
     }
 }
@@ -241,6 +259,7 @@ pub const INSTANCE_COLUMNS: &[(&str, ColumnKind)] = &[
     ("Link Origin", ColumnKind::Text),
     ("Alt Text Length", ColumnKind::Int),
     ("Source", ColumnKind::Text),
+    ("Title Attribute", ColumnKind::Text),
 ];
 
 fn instance_cte() -> String {
@@ -265,7 +284,7 @@ fn instance_cte() -> String {
       savings AS c7,
       CASE WHEN lower(src_raw) LIKE 'http://%' OR lower(src_raw) LIKE 'https://%' THEN 'Absolute'
         WHEN src_raw LIKE '//%' THEN 'Protocol-Relative' WHEN src_raw LIKE '/%' THEN 'Root-Relative' ELSE 'Path-Relative' END AS c8,
-      link_path AS c9, COALESCE(link_position,'Content') AS c10, origin AS c11, alt_len AS c12, source AS c13 FROM selected) "#,
+      link_path AS c9, COALESCE(link_position,'Content') AS c10, origin AS c11, alt_len AS c12, source AS c13, title AS c14 FROM selected) "#,
         size = SIZE,
         savings = savings!()
     )
@@ -417,7 +436,8 @@ pub fn stream_instances<E: From<crate::ViewError>>(
     Ok(count)
 }
 
-/// Paritätsspalten ohne Size; Source und Alt Text Length sind nur mit extensions=true sichtbar.
+/// Paritätsspalten ohne Size; Source und Alt Text Length sind nur mit extensions=true sichtbar, `Title Attribute`
+/// (ONPAGE-182) nur mit title=true. Ohne Parameter bleibt es beim Standard von ONPAGE-172.
 pub fn detail_rows(
     file: &os_store::CrawlFile,
     cfg: &os_model::CrawlConfig,
@@ -436,15 +456,22 @@ pub fn detail_rows(
     } else {
         instance_rows(file, cfg, req, ImageFilter::All)?
     };
-    if req.params.get("extensions").and_then(|v| v.as_bool()) != Some(true) {
-        data.columns.truncate(12);
-        for row in &mut data.rows {
-            row.truncate(12);
-        }
-    }
-    data.columns.remove(3);
+    let wants = |name: &str| req.params.get(name).and_then(|v| v.as_bool()) == Some(true);
+    let (extensions, title) = (wants("extensions"), wants("title"));
+    let keep: Vec<bool> = INSTANCE_COLUMNS
+        .iter()
+        .map(|(name, _)| match *name {
+            "Size" => false,
+            "Alt Text Length" | "Source" => extensions,
+            "Title Attribute" => title,
+            _ => true,
+        })
+        .collect();
+    let mut flags = keep.iter();
+    data.columns.retain(|_| *flags.next().expect("Spalte"));
     for row in &mut data.rows {
-        row.remove(3);
+        let mut flags = keep.iter();
+        row.retain(|_| *flags.next().expect("Zelle"));
     }
     Ok(data)
 }

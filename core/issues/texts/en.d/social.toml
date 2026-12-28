@@ -1,5 +1,5 @@
 [issues.social-open-graph-missing]
-what = "The page has no Open Graph tag at all."
+what = "The page does not contain a single Open Graph tag."
 why = "Social networks and messengers then have to guess the title, text and image of the preview."
 fix = "Add at least og:title, og:type, og:image and og:url to the <head>."
 
@@ -36,12 +36,12 @@ fix = "Correct the image address or allow the image to be fetched."
 [issues.social-social-image-unsupported-format]
 what = "The preview image is not a JPEG, PNG, GIF or WebP file."
 why = "Most preview services do not show other formats such as SVG."
-fix = "Provide the image as JPEG, PNG or WebP."
+fix = "Provide the preview image as a JPEG, PNG or WebP file."
 
 [issues.social-social-image-below-minimum-size]
 what = "The preview image is smaller than {min} pixels in width or height."
 why = "Many platforms do not show images this small."
-fix = "Use a larger image."
+fix = "Use an image that is at least {min} pixels wide and high."
 
 [issues.social-social-image-below-recommended-size]
 what = "The preview image does not reach the recommended dimensions for a large preview."
@@ -49,6 +49,6 @@ why = "It may appear small next to the text or blurred."
 fix = "Provide an image in the recommended dimensions; the limits are part of the configuration."
 
 [issues.social-social-image-over-max-mb]
-what = "The preview image is larger than {max} MB."
+what = "The file of the preview image is larger than {max} MB."
 why = "Files that are too large are rejected or not loaded in time."
 fix = "Reduce the dimensions or compress the image further."

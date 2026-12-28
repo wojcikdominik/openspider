@@ -1228,7 +1228,7 @@ fn insert_images(tx: &Transaction<'_>, id: i64, images: &[ImageRow]) -> Result<(
     }
     let mut stmt = tx.prepare_cached(
         "INSERT INTO image_instances (page_id, image_id, src_raw, source, alt_present, alt, alt_len, \
-         width_attr, height_attr, link_path, position, resolved, link_position, origin, real_w, real_h, display_w, display_h, in_viewport, bytes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+         width_attr, height_attr, link_path, position, resolved, link_position, origin, real_w, real_h, display_w, display_h, in_viewport, bytes, title_present, title) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
     )?;
     for i in images {
         let m = &i.instance;
@@ -1252,7 +1252,9 @@ fn insert_images(tx: &Transaction<'_>, id: i64, images: &[ImageRow]) -> Result<(
             m.render.as_ref().and_then(|r| r.display_w),
             m.render.as_ref().and_then(|r| r.display_h),
             m.render.as_ref().and_then(|r| r.in_viewport),
-            m.render.as_ref().and_then(|r| r.bytes)
+            m.render.as_ref().and_then(|r| r.bytes),
+            m.title_present,
+            m.title
         ])?;
     }
     Ok(())

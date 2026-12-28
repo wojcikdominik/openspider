@@ -1,0 +1,8 @@
+﻿Address,Indexability,Indexability Status,OG Title,OG Description,OG Type,OG URL,OG Image,OG Image Width,OG Image Height,OG Site Name,OG Locale,Twitter Card,Twitter Title,Twitter Description,Twitter Image,Twitter Site,Social Image Status Code,Social Image Content Type,Social Image Size,Social Image Dimensions (WxH),Missing OG Properties,Missing Card Properties
+{BASE}/,Indexable,,,,,,,,,,,,,,,,,,,,"title, type, image, url",
+{BASE}/ok.html,Indexable,,,,,,,,,,,,,,,,,,,,"title, type, image, url",
+{BASE}/no-title.html,Indexable,,,,,,,,,,,,,,,,,,,,"title, type, image, url",
+{BASE}/dup-a.html,Indexable,,,,,,,,,,,,,,,,,,,,"title, type, image, url",
+{BASE}/dup-b.html,Indexable,,,,,,,,,,,,,,,,,,,,"title, type, image, url",
+{BASE}/long-title.html,Indexable,,,,,,,,,,,,,,,,,,,,"title, type, image, url",
+{BASE}/no-h1.html,Indexable,,,,,,,,,,,,,,,,,,,,"title, type, image, url",

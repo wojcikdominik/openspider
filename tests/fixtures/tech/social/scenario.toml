@@ -1,0 +1,28 @@
+# Szenario tech/social (TECH-320 bis TECH-323). Host: site.test, externes Bild auf cdn.social.test.
+# og-*.html: Open-Graph-Filter, card-*.html: Card-Filter, img-*.html: Social-Bilder.
+
+[[route]]
+path = "/images/big-6mb.jpg"
+body_size = 6291456
+
+# Wie big-6mb.jpg, aber ohne Content-Length.
+[[route]]
+path = "/images/big-chunked.jpg"
+png_size = 6291456
+chunked = true
+
+[[route]]
+path = "/moved.jpg"
+status = 301
+location = "/images/ok-1200x630.png"
+
+[[route]]
+path = "/missing.jpg"
+status = 404
+content_type = "text/plain"
+body = "Nicht gefunden"
+
+# Durch robots.txt gesperrt; ein Abruf wäre im Request-Log sichtbar.
+[[route]]
+path = "/private/share.jpg"
+png_size = 1000

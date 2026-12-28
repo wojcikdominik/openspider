@@ -13,6 +13,8 @@ Missing Self Reference: 0
 Not Using Canonical: 0
 Missing X-Default: 2
 Outside <head>: 0
+Self Reference Only: 0
+Hreflang Language Differs From HTML Lang: 1
 All: 5
 URLs In Sitemap: 4
 URLs Not In Sitemap: 1

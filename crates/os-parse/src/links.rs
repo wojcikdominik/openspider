@@ -206,6 +206,17 @@ fn type_for_as(as_value: Option<&str>) -> LinkType {
 
 /// Extrahiert alle Links in Dokumentreihenfolge.
 pub fn extract(doc: &Document, base: &url::Url, cfg: &ParseConfig) -> Vec<ExtractedLink> {
+    extract_counted(doc, base, cfg).0
+}
+
+/// Wie [`extract`], dazu die Zahl der leeren Link-Elemente (TECH-147): `<a href>` ohne Ankertext und ohne `<img>` mit
+/// Alt-Text, unabhängig vom Ziel; `<area>` und `<a>` ohne `href` zählen nicht.
+pub fn extract_counted(
+    doc: &Document,
+    base: &url::Url,
+    cfg: &ParseConfig,
+) -> (Vec<ExtractedLink>, u32) {
+    let mut empty_anchors: u32 = 0;
     let builder = Builder { base, doc };
     let mut out: Vec<ExtractedLink> = Vec::new();
     walk(doc, |el, ordinal, position| {
@@ -218,6 +229,9 @@ pub fn extract(doc: &Document, base: &url::Url, cfg: &ParseConfig) -> Vec<Extrac
                 if let Some(href) = v.attr("href") {
                     let (rel, nofollow, _) = rel_info(el);
                     let (anchor, alt) = anchor_and_alt(el);
+                    if anchor.is_none() && alt.is_none() {
+                        empty_anchors = empty_anchors.saturating_add(1);
+                    }
                     out.push(builder.link(
                         LinkType::Hyperlink,
                         el,
@@ -369,7 +383,7 @@ pub fn extract(doc: &Document, base: &url::Url, cfg: &ParseConfig) -> Vec<Extrac
         link.position =
             crate::link_position::classify(&link.xpath, link.position.clone(), &cfg.link_positions);
     }
-    out
+    (out, empty_anchors)
 }
 
 #[cfg(test)]

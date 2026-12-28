@@ -56,6 +56,7 @@ detail-filter-All = Alle
 detail-filter-Hyperlinks = Nur Hyperlinks
 detail-filter-Internal = Intern
 detail-filter-External = Extern
+detail-filter-EmptyAnchor = Leeres Link-Element
 detail-filter-Uncrawlable = Nur nicht crawlbare
 detail-filter-Blocked = Nur blockierte
 detail-tab-urlDetails = URL-Details

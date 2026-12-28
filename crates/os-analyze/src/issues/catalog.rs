@@ -383,6 +383,12 @@ pub const SPLIT_FILES: &[SplitFiles] = &[
         en: include_str!("../../../../core/issues/texts/en.d/structured_data.toml"),
     },
     SplitFiles {
+        module: "social",
+        catalog: include_str!("../../../../core/issues/catalog.d/social.toml"),
+        de: include_str!("../../../../core/issues/texts/de.d/social.toml"),
+        en: include_str!("../../../../core/issues/texts/en.d/social.toml"),
+    },
+    SplitFiles {
         module: "sitemaps",
         catalog: include_str!("../../../../core/issues/catalog.d/sitemaps.toml"),
         de: include_str!("../../../../core/issues/texts/de.d/sitemaps.toml"),
@@ -483,18 +489,6 @@ pub const SPLIT_FILES: &[SplitFiles] = &[
 /// Vorbereitete Einträge (docs/plan/M4.md 4.7.1): Sie gehören erst zum Katalog, wenn ihr Filter eine Auswertung hat
 /// (`tabs::prepared`, K4-106). Das Paket, das den Filter baut, zieht seinen Eintrag nach `catalog.d/` um.
 pub const PREPARED_FILES: &[SplitFiles] = &[
-    SplitFiles {
-        module: "social",
-        catalog: include_str!("../../../../core/issues/prepared/social.toml"),
-        de: include_str!("../../../../core/issues/prepared/social.de.toml"),
-        en: include_str!("../../../../core/issues/prepared/social.en.toml"),
-    },
-    SplitFiles {
-        module: "images",
-        catalog: include_str!("../../../../core/issues/prepared/images.toml"),
-        de: include_str!("../../../../core/issues/prepared/images.de.toml"),
-        en: include_str!("../../../../core/issues/prepared/images.en.toml"),
-    },
     SplitFiles {
         module: "ai",
         catalog: include_str!("../../../../core/issues/prepared/ai.toml"),

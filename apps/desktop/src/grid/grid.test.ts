@@ -16,6 +16,12 @@ it("formats fx-ui-basic in de/en with raw bytes, precise seconds and empty null 
   const status = { ...handle.columns[0], key: "Status Code" };
   expect(gridCell(404, status, "en", resolveTokens("light", "#2f855a"))).toMatchObject({ text: "404", loading: false });
 });
+// spec: TECH-320
+it("shows the size of a social image in KB with one decimal", () => {
+  const size = { ...handle.columns[2], key: "Social Image Size" };
+  expect(formatCell(102400, size, "de")).toBe("100,0 KB");
+  expect(formatCell(102400, size, "en")).toBe("100.0 KB");
+});
 // spec: UI-012
 it("selects URL ids, toggles, ranges, and all-except without materializing unloaded rows", () => {
   let selection = SelectionModel.empty().select(1).select(3, true);

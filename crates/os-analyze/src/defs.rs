@@ -376,6 +376,9 @@ pub enum Requirement {
     Config(&'static str),
     /// JavaScript-Rendering.
     Rendering,
+    /// Die Crawl-Datei enthält die nötigen Fakten. SQL-Ausdruck mit dem Ergebnis 0, wenn sie vor ihrer Einführung
+    /// gecrawlt wurde; der Filter meldet dann „Neu crawlen erforderlich“ statt 0 Treffer.
+    Captured(&'static str),
 }
 
 type CoverageDomains = std::collections::BTreeMap<(&'static str, &'static str), &'static str>;

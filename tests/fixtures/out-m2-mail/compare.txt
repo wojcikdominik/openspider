@@ -137,11 +137,13 @@ Hreflang / Noindex Return Links | 0 | 0 | +0 |
 Hreflang / Non-200 Hreflang URLs | 0 | 0 | +0 |
 Hreflang / Non-Canonical Return Links | 0 | 0 | +0 |
 Hreflang / Not Using Canonical | 0 | 0 | +0 |
+Hreflang / Self Reference Only | 0 | 0 | +0 |
 Images / All | 0 | 0 | +0 |
 Images / Alt Text Over 100 Characters | 0 | 0 | +0 |
 Images / Missing Alt Attribute | 0 | 0 | +0 |
 Images / Missing Alt Text | 0 | 0 | +0 |
 Images / Missing Size Attributes | 0 | 0 | +0 |
+Images / Missing Title Attribute | 0 | 0 | +0 |
 Images / Over 100 KB | 0 | 0 | +0 |
 Internal / CSS | 0 | 0 | +0 |
 Internal / Fonts | 0 | 0 | +0 |

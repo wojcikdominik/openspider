@@ -7,6 +7,7 @@ config-sec-onpage = Seitenelemente
 config-sec-technical = Technische Daten
 config-sec-store = Zusätzliche Daten speichern
 config-sec-structured = Strukturierte Daten
+config-sec-social = Social
 config-sec-fetch = Abruf
 config-sec-respect = Direktiven beachten
 config-sec-checks = Prüfungen
@@ -19,6 +20,7 @@ config-sec-viewport = Gerät und Fenstergröße
 
 config-hint-cdns = Ein Eintrag pro Zeile, z. B. cdn.other.test oder other.test/assets/. Diese Hosts werden wie interne URLs behandelt.
 config-hint-needs-js = Funktioniert nur mit JavaScript-Rendering.
+config-hint-social-images = Ruft je Seite die angegebenen Vorschaubilder ab, um Status, Format, Größe und Maße zu prüfen.
 config-hint-cert = Nur für Testumgebungen mit selbstsignierten Zertifikaten.
 config-hint-resolve = Ein Eintrag pro Zeile: host=ip oder host=ip:port. *.domain ist erlaubt.
 config-hint-chromium-path = Leer lassen, um ein heruntergeladenes oder auf dem Rechner gefundenes Chromium zu verwenden.
@@ -84,6 +86,8 @@ config-f-extraction-structured-data-rdfa = RDFa
 config-f-extraction-structured-data-case-sensitive = Groß-/Kleinschreibung von Typen und Eigenschaften beachten
 config-f-extraction-structured-data-schema-org-validation = Gegen schema.org validieren
 config-f-extraction-structured-data-rich-results-validation = Gegen die Google-Rich-Result-Regeln validieren
+config-f-extraction-social = Social-Metadaten erfassen
+config-f-extraction-social-images = Social-Bilder prüfen
 
 config-f-limits-max-urls = Maximale URLs
 config-f-limits-max-depth = Max. Crawl-Tiefe
@@ -162,6 +166,7 @@ config-preset-url = URL
 config-preset-h1 = H1
 config-preset-h2 = H2
 config-preset-image = Bilder
+config-preset-social = Vorschaubilder
 config-preset-content = Inhalt
 config-preset-links = Links
 config-preset-validation = Größengrenzen beim Abruf
@@ -185,6 +190,10 @@ config-f-h1-max-chars = H1: max. Zeichen
 config-f-h2-max-chars = H2: max. Zeichen
 config-f-image-max-kb = Max. Bildgröße
 config-f-image-alt-max-chars = Max. Zeichen im Alt-Text
+config-f-social-image-min-px = Kleinste Kantenlänge
+config-f-social-image-recommended-width = Empfohlene Mindestbreite
+config-f-social-image-recommended-height = Empfohlene Mindesthöhe
+config-f-social-image-max-bytes = Höchste Dateigröße
 config-f-content-low-word-count = Wenig Inhalt unterhalb dieser Wortanzahl
 config-f-content-soft404-phrases = Soft-404-Phrasen (eine je Zeile, leer = Filter aus)
 config-f-links-high-crawl-depth = Hohe Crawl-Tiefe ab

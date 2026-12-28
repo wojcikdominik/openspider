@@ -41,6 +41,7 @@ use crate::frontier::{Cand, Core, CrawlScope, FoundVia, Pop, Purpose};
 use crate::list_input::{self, ListOutcome};
 use crate::progress::ProgressTracker;
 use crate::sitemaps::SitemapSeed;
+use crate::social::Next;
 use crate::types::{CrawlRequest, CrawlSource, CrawlSummary, EngineDeps, FinishedHook};
 use crate::worker::{self, Control, Shared, STOP_NONE, STOP_PAUSE, STOP_STOP};
 use crate::writer_thread::WriterThread;
@@ -101,6 +102,11 @@ impl CrawlHandle {
             .map_err(|_| EngineError::Invalid("Crawl nicht mehr aktiv".into()))?;
         rx.await
             .map_err(|_| EngineError::Invalid("Crawl wurde beendet".into()))?
+    }
+
+    #[cfg(test)]
+    pub(crate) fn control(&self) -> Arc<Control> {
+        Arc::clone(&self.control)
     }
 
     /// Kennung des Crawls.
@@ -320,7 +326,11 @@ fn prepare_fresh(
 }
 
 /// Metadaten des ersten Batches.
-fn start_meta(deps: &EngineDeps, now: os_model::Timestamp) -> Vec<(String, String)> {
+fn start_meta(
+    deps: &EngineDeps,
+    cfg: &CrawlConfig,
+    now: os_model::Timestamp,
+) -> Vec<(String, String)> {
     vec![
         (
             "state".to_string(),
@@ -330,6 +340,7 @@ fn start_meta(deps: &EngineDeps, now: os_model::Timestamp) -> Vec<(String, Strin
         ("heartbeat_at".to_string(), now.to_db()),
         ("owner_kind".to_string(), deps.owner_kind.to_string()),
         ("owner_pid".to_string(), std::process::id().to_string()),
+        crate::social::captured_meta(cfg),
     ]
 }
 
@@ -410,7 +421,7 @@ async fn start_spider<F: Fetch>(
             &mut first,
         );
     }
-    first.meta = start_meta(&deps, now);
+    first.meta = start_meta(&deps, &cfg, now);
     first.events.extend(start_disk_event(&req.file, &deps));
     if writer.sender().send(first).await.is_err() {
         return Err(writer_error(writer.finish().err()));
@@ -596,7 +607,7 @@ async fn start_list<F: Fetch>(
     ] {
         first.counters.push((key.to_string(), value as i64));
     }
-    first.meta = start_meta(&deps, now);
+    first.meta = start_meta(&deps, &cfg, now);
     first.events.extend(start_disk_event(&req.file, &deps));
     let writer = WriterThread::spawn(open_sink(&deps, &req.file)?);
     if writer.sender().send(first).await.is_err() {
@@ -666,7 +677,7 @@ async fn start_serp<F: Fetch>(
     let scope = CrawlScope::new(Scope::new(&anchor, &cfg.scope));
     let writer = WriterThread::spawn(open_sink(&deps, &req.file)?);
     let first = WriteBatch {
-        meta: start_meta(&deps, now),
+        meta: start_meta(&deps, &cfg, now),
         ..Default::default()
     };
     if writer.sender().send(first).await.is_err() {
@@ -785,6 +796,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         primed_origins: init.primed_origins,
         ai: Default::default(),
         store_ai_inputs: AtomicBool::new(false),
+        social: Default::default(),
     });
     sh.host_pacer.configure(&sh.cfg);
     (sh, control)
@@ -867,6 +879,10 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         start_encoded,
         primed_origins,
     });
+    // Fortgesetzter Crawl: Aus dem früheren Lauf können Social-Bilder offen sein.
+    if crawled > 0 {
+        sh.social.mark(&sh.cfg);
+    }
     if let Some(renderer) = &deps.renderer {
         let _ = sh.render_session.injected.set(renderer.clone());
     }
@@ -1132,7 +1148,8 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         }
         let requested = ctl.stop.load(Ordering::SeqCst);
         // CRAWL-130: Eine Pause oder ein Stopp nach dem letzten Abruf ändert das Ende des Crawls nicht.
-        if requested != STOP_NONE {
+        // Offene Social-Bilder (TECH-323) sind noch Abrufe.
+        if requested != STOP_NONE && !sh.social.open() {
             if let Some(end) = end_before_request(&sh.lock_core()) {
                 break end;
             }
@@ -1179,7 +1196,14 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
                 ));
             }
             if let Some(end) = natural_end(&core) {
-                break end;
+                match sh.social.next() {
+                    Next::Done => break end,
+                    Next::Start => {
+                        let (sh, file) = (Arc::clone(&sh), file.clone());
+                        set.spawn(crate::heap(move || crate::social::run(sh, file)));
+                    }
+                    Next::Running => {}
+                }
             }
         }
         let due = sh

@@ -22,7 +22,7 @@ const MB = 1_048_576;
 const LIMITS = [
   { tab: "Validation", path: "validation.html_doc_max_bytes", template: "HTML Document Over {validation.html_doc_max_bytes}MB", mb: 2, id: (n: number) => `HTML Document Over ${n}MB`, de: "Validierung: HTML-Dokument über 2MB" },
   { tab: "Validation", path: "validation.resource_max_bytes", template: "Resource Over {validation.resource_max_bytes}MB", mb: 2, id: (n: number) => `Resource Over ${n}MB`, de: "Validierung: Ressource über 2MB" },
-  { tab: "Social", path: "social.image_max_bytes", template: "Social Image Over {social.image_max_bytes} MB", mb: 8, id: (n: number) => `Social Image Over ${n} MB`, de: "Social: Social Image Over 8 MB" },
+  { tab: "Social", path: "social.image_max_bytes", template: "Social Image Over {social.image_max_bytes} MB", mb: 8, id: (n: number) => `Social Image Over ${n} MB`, de: "Social: Vorschaubild über 8 MB" },
 ];
 const catalog = (scale = 1): TabInfo[] => ["Validation", "Social"].map(tab => ({ ...fixtureTabs[0]!, id: tab, filters: LIMITS.filter(l => l.tab === tab)
   .map(l => ({ ...fixtureTabs[0]!.filters[0]!, id: l.id(l.mb * scale), labelTemplate: l.template, params: { [l.path]: l.mb * scale * MB } })) }));

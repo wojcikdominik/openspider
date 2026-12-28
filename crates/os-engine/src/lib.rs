@@ -85,6 +85,7 @@ pub mod host_pace;
 pub mod retry;
 
 mod sitemap_ingest;
+pub(crate) mod social;
 
 /// Offline SERP file import.
 pub mod serp_input;

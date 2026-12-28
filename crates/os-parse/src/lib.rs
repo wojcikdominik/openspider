@@ -34,6 +34,7 @@ pub mod refresh;
 pub mod sd;
 pub mod security;
 pub mod sitemap;
+pub mod social;
 pub mod spelling;
 pub mod switches;
 pub mod text;
@@ -169,7 +170,7 @@ pub fn parse_html(input: &ParseInput) -> ParsedPage {
     let doc = dom::Document::parse(&html);
     let base = base::resolve_base(&doc, input.url);
 
-    let mut links = links::extract(&doc, &base, cfg);
+    let (mut links, empty_anchors) = links::extract_counted(&doc, &base, cfg);
     let (images, image_links) = images::extract_with(&doc, &base, cfg);
     links.extend(image_links);
     if cfg.crawl.spider.store_uncrawlable_links {
@@ -226,6 +227,19 @@ pub fn parse_html(input: &ParseInput) -> ParsedPage {
         ..Default::default()
     };
 
+    // TECH-147: auch 0 wird geschrieben, damit eine ausgewertete Seite von einer älteren Crawl-Datei zu unterscheiden ist.
+    page.ext.push((
+        os_model::ExtKey::from_static("link.empty_anchors"),
+        os_model::Value::Int(i64::from(empty_anchors)),
+    ));
+    // TECH-091: Sprachangabe des `<html>` als Rohwert.
+    if let Some(lang) = spelling::lang::declared_html(&doc) {
+        page.ext.push((
+            os_model::ExtKey::from_static("hreflang.html_lang"),
+            os_model::Value::Text(lang),
+        ));
+    }
+
     headers::merge(&mut page, headers::hints(input.url, input.headers, cfg));
 
     switches::filter_directives(&mut page.directives, cfg);
@@ -273,6 +287,10 @@ pub fn parse_html(input: &ParseInput) -> ParsedPage {
     }
     if (200..300).contains(&input.status) && !cfg.custom_extraction.extractors.is_empty() {
         custom_extract::run(&ctx, &mut page);
+    }
+    // TECH-320: unabhängig von den strukturierten Daten (TECH-182).
+    if cfg.extraction.social {
+        page.social = social::extract(&doc, &base);
     }
     if cfg.structured_data_enabled() {
         sd::run(&ctx, &mut page);

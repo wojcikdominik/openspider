@@ -19,7 +19,7 @@ function RegularLinks(props: DetailPanelProps & { direction: "inlinks" | "outlin
   const { direction } = props; const t = useT();
   const [options, setOptions] = useState(DEFAULT_LINK_OPTIONS); const [search, setSearch] = useState(""); const [sort, setSort] = useState<SortKey[]>([]);
   const spec = linkSpec(direction, props.selection.urlIds, options, search, sort);
-  const filters = ["All", "Hyperlinks", ...(direction === "outlinks" ? ["Internal", "External", ...(props.storeUncrawlable ? ["Uncrawlable"] : [])] : [])];
+  const filters = ["All", "Hyperlinks", ...(direction === "outlinks" ? ["Internal", "External", "EmptyAnchor", ...(props.storeUncrawlable ? ["Uncrawlable"] : [])] : [])];
   return <><div className="os-detail-toolbar">
     <Select label={t("detail-view")} value={options.mode} onChange={value => { setOptions(o => ({ ...o, mode: value as "links" | "anchors", excludeSelf: value === "anchors", anchor: undefined })); setSort([]); }} options={[{ value: "links", label: t("detail-links") }, { value: "anchors", label: "Anchors" }]} />
     <Select label={t("detail-filter")} value={options.id} onChange={id => setOptions(o => ({ ...o, id }))} options={filters.map(value => ({ value, label: t(`detail-filter-${value}`) }))} />

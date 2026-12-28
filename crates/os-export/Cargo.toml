@@ -3,6 +3,9 @@
 test = [
   { name = "abweisungszaehler_uebersicht", test = false },
   { name = "acceptance_d02a_export", test = false },
+  { name = "acceptance_social_checks", test = false },
+  { name = "acceptance_social_images", test = false },
+  { name = "acceptance_social_tags", test = false },
   { name = "acceptance_v01_export", test = false },
   { name = "ai_prompts_export", test = false },
   { name = "b3_diff_exports", test = false },
