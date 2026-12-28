@@ -11,7 +11,7 @@ Open-source website crawler and technical SEO auditor – built for AI agents an
   <img src="https://img.shields.io/badge/platforms-macOS%20(Apple%20Silicon%20%26%20Intel)%20%7C%20Windows-lightgrey.svg" alt="Platforms">
   <img src="https://img.shields.io/badge/core-Rust-orange.svg" alt="Rust">
   <img src="https://img.shields.io/badge/MCP-native-8A2BE2.svg" alt="MCP native">
-  <a href="https://github.com/wojcikdominik/openspider/releases/latest"><img src="https://img.shields.io/badge/status-stable-brightgreen.svg" alt="Status: stable"></a>
+  <a href="https://github.com/wojcikdominik/openspider/releases/latest"><img src="https://img.shields.io/github/v/release/wojcikdominik/openspider?label=stable" alt="Latest stable release"></a>
 </p>
 
 <p align="center">
@@ -36,9 +36,13 @@ Open-source website crawler and technical SEO auditor – built for AI agents an
 
 OpenSpider crawls websites the way a search engine does and finds the technical SEO problems that cost rankings: broken links, redirect chains, canonical and hreflang errors, indexability conflicts, duplicates, thin content and much more.
 
-What makes it different: **AI agents are first-class users.** A built-in MCP server lets Claude, Codex, Cursor and other agents start crawls, ask precise questions about the results and run full audits – safely: by default an agent can only read; starting crawls, writing files or using paid services has to be enabled explicitly. And every crawl is an open SQLite file, so your data never gets locked into a proprietary format. Since 1.1 you can also let an AI model of your choice classify pages and draft titles and meta descriptions – with your own key, your consent and a fixed budget.
+What makes it different: **AI agents are first-class users.** A built-in MCP server lets Claude, Codex, Cursor and other agents start crawls, ask precise questions about the results and work through the issues. By default an agent can only read; starting crawls, writing files or using paid services has to be enabled explicitly. And every crawl is an open SQLite file, so your data never gets locked into a proprietary format. Since 1.1 you can also let an AI model of your choice classify pages and draft titles and meta descriptions – with your own key, your consent and a fixed budget. If you connect your own accounts, OpenSpider also adds data from Google Search Console, Google Analytics 4, PageSpeed Insights and link data providers to the crawled URLs.
 
 ## What's new
+
+**1.1.3** (25 December 2026): "Remove" and "Re-crawl" act on exactly the selected pages, AI suggestions cover all selected pages, content of crawled pages no longer gets into the instruction to the AI, and the size of CSS, JavaScript, PDF and other files is shown with the default settings.
+
+**1.1.2** (23 December 2026): requests to AI providers no longer follow redirects, crawls started over MCP block further private address ranges, and pages on localhost or in the local network render with their scripts and styles.
 
 **1.1.1** (13 December 2026): fixes for problems reported right after 1.1.0 – outdated numbers in "Overview" and the sidebar during a running crawl, the notice when a server throttles the crawl, several points in the sidebar and the table, the page type of homepages and the message after an export.
 
@@ -50,12 +54,13 @@ Full list: [openspider.de/en/changelog](https://openspider.de/en/changelog/) · 
 
 | | |
 |---|---|
-| 🤖 **Agent-native** | Built-in MCP server (STDIO and authenticated local HTTP). Tools are grouped into `read`, `crawl`, `write` and `cost` classes – only `read` is enabled by default. Crawled content is treated as untrusted data, never as instructions (prompt-injection safe outputs). |
-| 🧠 **AI with your own account** | Anthropic, OpenAI, OpenRouter or a local Ollama server. OpenSpider shows which fields are sent and asks for consent first, replaces e-mail addresses, phone numbers and IBANs, and stops at the budget you set. One switch turns all AI features off. |
-| 🐘 **Built for large sites** | Disk-first storage with constant memory and crash-safe resume. **Measured: 1 million URLs in about 4.5 minutes at ~3,600 URLs/s with under 0.5 GB RAM** (Apple M2, synthetic site with 30 links per page). |
+| 🤖 **Agent-native** | Built-in MCP server (STDIO and authenticated local HTTP). Tools are grouped into `read`, `crawl`, `write` and `cost` classes – only `read` is enabled by default. Tool results mark crawled content as untrusted data, separate from OpenSpider's own text. This lowers the risk of prompt injection but cannot rule it out. |
+| 🧠 **AI with your own account** | Anthropic, OpenAI, OpenRouter or a local Ollama server. OpenSpider shows which fields are sent and asks for consent first, replaces e-mail addresses, phone numbers and IBANs by default, and stops at the budget you set. One switch turns all AI features off. |
+| 🐘 **Built for large sites** | Crawl data goes to disk as it arrives, and an interrupted crawl can be resumed from its file. Memory use grows with the size of the crawl; see the measurements under [Performance](#performance). |
 | 📂 **Open data** | One plain SQLite file per crawl (`.ospider`). Query it with SQL, Python, DuckDB, Excel or any BI tool – no export step needed. |
-| 🔍 **Complete technical SEO** | Status codes, redirects, canonicals, hreflang, directives, robots.txt, sitemaps, duplicates, content, images, links, pagination, security headers, structured data – with filters, issue explanations, reports and exports (CSV/XLSX). |
-| 🆓 **Free, no limits** | Apache-2.0. No URL cap, no license key, headless CLI and scheduled crawls included – perfect for CI/CD pipelines. |
+| 🔍 **Technical SEO checks** | Status codes, redirects, canonicals, hreflang, directives, robots.txt, sitemaps, exact duplicates, content, images, links, pagination and security headers – with filters, issue explanations, reports and exports (CSV/XLSX). JavaScript rendering, structured data and near duplicates are available too, but you have to switch them on. Server log files are not analysed. |
+| 📈 **Search and performance data** | Google Search Console, Google Analytics 4, PageSpeed Insights with Core Web Vitals, and link metrics next to your crawled URLs, [with your own accounts](#google-data-pagespeed-and-link-metrics). |
+| 🆓 **Free and open source** | Apache-2.0. No license key and no license-based URL limit; the default maximum of 5 million URLs per crawl can be changed. Headless CLI (for example for CI/CD pipelines) and scheduled crawls included. |
 | ⚡ **Native and fast** | Rust core, Tauri desktop app, small installers for macOS (Apple Silicon & Intel) and Windows. |
 
 ## Screenshots
@@ -117,7 +122,7 @@ Memory for an open view over 5 million rows stays around 60 MB. The table never 
 
 ## Installation
 
-OpenSpider 1.0 is released. Download one file; the links always point to the latest release:
+Download one file; the links always point to the latest stable release:
 
 | System | Download |
 |---|---|
@@ -133,7 +138,8 @@ Linux x86_64 with glibc supports the core and CLI only; Linux desktop,
 Check a download against `SHA256SUMS` before opening it (commands on the [download page](https://openspider.de/en/download/#sha256)).
 The macOS app is signed and notarized; on first launch Gatekeeper asks once, and Windows SmartScreen may warn while the
 signing certificate is new (see the user guide for what to check).
-Version 1.1.1 was released on 13 December 2026; installations of 1.0.x and 1.1.0 receive it as a normal update.
+Installed versions receive new stable versions as a normal update. To get new features earlier, choose the update channel
+"Beta" under Settings → Updates.
 
 **Packages.** The Homebrew tap `wojcikdominik/homebrew-openspider` provides the cask `openspider` for macOS.
 Homebrew loads casks from third-party taps only after you trust the tap explicitly:
@@ -214,6 +220,20 @@ openspider --load-crawl <crawl-id> --headless --output-folder ./out --export-tab
 openspider --help export-tabs            # all valid tab:filter names
 ```
 
+## Google data, PageSpeed and link metrics
+
+These sources are optional. Connect them under **Configuration → API Access**; without a connection OpenSpider does not query them. Keys and tokens are stored in the system keychain.
+
+| Source | What you get per URL | What you need |
+|---|---|---|
+| Google Search Console | Clicks, impressions, CTR, position; optionally URL Inspection details | A Google account with access to the property and your own OAuth client ID from a Google Cloud project |
+| Google Analytics 4 | For example sessions, engagement rate, views, key events and revenue | Same as Search Console |
+| PageSpeed Insights | Lighthouse values and field data for Core Web Vitals (CrUX) | Your own free Google API key |
+| Local Lighthouse | Lighthouse values, no field data | Lighthouse and Chrome installed on your computer, no key |
+| Link metrics | For example backlinks and referring domains, depending on the provider | Your own API access with a supported link data provider |
+
+OpenSpider does not ship a shared Google client ID yet, so Google sign-in needs your own. Setup: [user guide](https://openspider.de/en/manual/#integrations).
+
 ## Use it from your AI agent
 
 The desktop app connects Claude Desktop, Claude Code, Codex and Cursor with one click (menu **MCP**). It backs up the client's config file, adds only its own `openspider` entry and saves your permission settings in the same step. On a server or without the app, the CLI prints a ready-to-paste configuration:
@@ -228,7 +248,7 @@ Then just ask your agent, for example:
 
 > *“List my OpenSpider crawls, show the overview of the latest one and explain the five most important issues with example URLs.”*
 
-Read tools: `list_crawls`, `crawl_overview`, `list_issues`, `query_urls`, `url_details`. With the crawl permission an agent can also use `start_crawl`, `crawl_status`, `pause_crawl`, `resume_crawl` and `stop_crawl`. For Claude there is also a plugin with skills for audits, issue triage, crawl comparisons and crawl monitoring plus the slash commands `/openspider:openspider-audit`, `/openspider:openspider-compare` and `/openspider:openspider-issues`; see the [plugin README](integrations/claude-plugin/README.md) for installation and for what the plugin runs, reads and sends.
+Read tools: `list_crawls`, `crawl_overview`, `list_issues`, `query_urls`, `url_details`, `url_content`, `url_screenshot`, `compare_crawls`, `list_catalog` and `sql_query` (read-only SQL). With the crawl permission an agent can also use `start_crawl`, `crawl_status`, `pause_crawl`, `resume_crawl` and `stop_crawl`. For Claude there is also a plugin with skills for audits, issue triage, crawl comparisons and crawl monitoring plus the slash commands `/openspider:openspider-audit`, `/openspider:openspider-compare` and `/openspider:openspider-issues`; see the [plugin README](integrations/claude-plugin/README.md) for installation and for what the plugin runs, reads and sends.
 
 ## Your crawl is a database
 
@@ -263,12 +283,12 @@ A Cargo workspace of focused crates (`os-fetch`, `os-parse`, `os-render`, `os-st
 | Milestone | Content | Status |
 |---|---|---|
 | **M1** | Crawl core, storage, CLI, MCP (read-only), core analyses | ✅ done |
-| **M2** | Desktop app, all analysis tabs, reports, JavaScript rendering, Google APIs | ✅ done |
+| **M2** | Desktop app, analysis tabs, reports, JavaScript rendering, Google APIs, link metrics | ✅ done |
 | **M3** | Signed installers, auto-update, public beta → **1.0** | ✅ done – 1.0.0 released on 20 November 2026 |
-| **M4** | AI features: page classification, title and meta description suggestions, AI search checks (Anthropic, OpenAI, OpenRouter, Ollama); next: embeddings, more providers | 🚧 in progress – AI core released with 1.1.0 on 9 December 2026 |
+| **M4** | AI features: page classification, title and meta description suggestions, AI search checks (Anthropic, OpenAI, OpenRouter, Ollama) | 🚧 in progress – AI core released with 1.1.0 on 9 December 2026 |
 | **M5** | External SEO data (keywords, backlinks, SERP, LLM mentions) | planned |
 
-OpenSpider stays fully usable without any account. AI features work with your own API keys or local models; external data features will do the same. More: [roadmap after 1.0](docs/plan/ROADMAP-nach-1.0.md).
+OpenSpider stays fully usable without any account. AI features work with your own API keys or local models; external data sources need your own access as well. More: [roadmap after 1.0](docs/plan/ROADMAP-nach-1.0.md).
 
 ## Contributing
 
