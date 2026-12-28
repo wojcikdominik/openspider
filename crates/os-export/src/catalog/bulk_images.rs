@@ -118,7 +118,7 @@ const ENTRIES: &[TableEntry] = &[
         header: crate::catalog::IMAGE_HEADER,
         header_fn: None,
         requires: &[],
-        owner: "social",
+        owner: "M4-R0a",
         run: missing_title,
     },
 ];

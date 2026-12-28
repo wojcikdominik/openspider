@@ -27,7 +27,7 @@ const ENTRIES: &[TableEntry] = &[TableEntry {
     ],
     header_fn: None,
     requires: &[],
-    owner: "social",
+    owner: "M4-R0a",
     run,
 }];
 
