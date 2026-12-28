@@ -62,7 +62,7 @@ async fn site() -> TestSite {
         .unwrap()
 }
 
-/// Hält den letzten Schreibaufruf (Zustand `Completed`) an, bis der Test ihn freigibt: so verhält sich ein großer Crawl,
+/// Hält den letzten Schreibaufruf (Zustand `Completed` oder `Paused`) an, bis der Test ihn freigibt: so verhält sich ein großer Crawl,
 /// dessen letzter Schreibaufruf den Linkindex aufbaut.
 struct HeldEndSink {
     inner: SqliteSink,
@@ -75,7 +75,7 @@ impl CrawlSink for HeldEndSink {
         let ends = batch
             .meta
             .iter()
-            .any(|(key, value)| key == "state" && value == CrawlState::Completed.as_str());
+            .any(|(key, value)| key == "state" && (value == "Completed" || value == "Paused"));
         if ends {
             let _ = self.reached.send(());
             // Endet auch, wenn der Test vorher scheitert und den Absender freigibt.
@@ -121,6 +121,140 @@ async fn every_fetched_url_is_reported_before_the_last_write_of_a_crawl() {
     // AGENT-020: Der Endzustand erscheint erst, wenn er in der Datei steht.
     assert_eq!(during.state, CrawlState::Running);
     assert_eq!(during.end_reason, None);
+}
+
+/// Startet einen Crawl, dessen letzter Schreibaufruf angehalten wird: Handle, Meldung „angehalten“, Freigabe.
+async fn start_held(
+    site: &TestSite,
+    path: &Path,
+    limit: Option<u64>,
+) -> (
+    os_engine::CrawlHandle,
+    tokio::sync::mpsc::UnboundedReceiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (reached, at_end) = tokio::sync::mpsc::unbounded_channel();
+    let (go, release) = std::sync::mpsc::channel();
+    let release = Arc::new(std::sync::Mutex::new(release));
+    let mut d = deps();
+    d.sink_factory = Some(Arc::new(move |path: &Path, profile: StorageProfile| {
+        Ok(Box::new(HeldEndSink {
+            inner: SqliteSink::open(path, profile)?,
+            reached: reached.clone(),
+            release: release.clone(),
+        }) as Box<dyn CrawlSink>)
+    }));
+    let mut cfg = config_for(site, THREADS);
+    if let Some(limit) = limit {
+        cfg.limits.max_urls = limit;
+    }
+    (start(cfg, path, d).await, at_end, go)
+}
+
+/// Fortschritt, wie ihn ein anderer Prozess aus der Crawl-Datei liest.
+fn stored_progress(path: &Path) -> os_model::Progress {
+    let text = open_ro(path).get_meta("progress_snapshot").unwrap();
+    serde_json::from_str(&text.expect("progress_snapshot")).unwrap()
+}
+
+// spec: CRAWL-130
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finishing_is_reported_from_the_last_fetch_until_the_end_state_is_stored() {
+    for (limit, stop, reason) in [
+        (None, false, EndReason::QueueEmpty),
+        (Some(200), false, EndReason::LimitReached),
+        (None, true, EndReason::Stopped),
+    ] {
+        let site = site().await;
+        let work = tempfile::tempdir().unwrap();
+        let path = crawl_file_in(&work, "abschluss.ospider");
+        let (handle, mut at_end, go) = start_held(&site, &path, limit).await;
+        let watch = handle.watch();
+        if stop {
+            until_crawled(&handle, 20).await;
+            handle.stop();
+        }
+        at_end.recv().await.expect("der letzte Schreibaufruf");
+
+        let during = handle.progress();
+        assert_eq!(during.state, CrawlState::Running, "{reason:?}");
+        assert!(during.finishing, "{reason:?}");
+        assert_eq!((during.end_reason, during.eta_s), (None, None));
+        assert_eq!(during.active_threads, 0, "kein Abruf läuft mehr");
+        assert_eq!(stored_progress(&path), during, "auch in der Datei");
+
+        go.send(()).unwrap();
+        let summary = run_to_end(handle).await;
+        assert_eq!(summary.end_reason, Some(reason));
+        assert_eq!(during.crawled, summary.crawled, "alle Abrufe gemeldet");
+        let after = watch.borrow().clone();
+        assert_eq!(after.state, CrawlState::Completed);
+        assert!(!after.finishing, "{reason:?}");
+        assert!(!stored_progress(&path).finishing, "{reason:?}");
+    }
+}
+
+// spec: CRAWL-130
+// spec: CRAWL-126
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pausing_never_reports_finishing() {
+    let site = site().await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "pause.ospider");
+    let (handle, mut at_end, go) = start_held(&site, &path, None).await;
+    // Jeder gemeldete Stand zählt, nicht nur der letzte.
+    let mut watch = handle.watch();
+    let seen = tokio::spawn(async move {
+        let mut finishing = watch.borrow().finishing;
+        while watch.changed().await.is_ok() {
+            finishing |= watch.borrow_and_update().finishing;
+        }
+        finishing
+    });
+    until_crawled(&handle, 20).await;
+    handle.pause();
+    at_end.recv().await.expect("der letzte Schreibaufruf");
+    // Der angehaltene Schreibaufruf hält auch die letzte Meldung davor fest.
+    let during = handle.progress();
+    assert_eq!(during.state, CrawlState::Running);
+    assert!(!during.finishing);
+    go.send(()).unwrap();
+    let summary = run_to_end(handle).await;
+    assert_eq!(summary.state, CrawlState::Paused);
+    assert!(!seen.await.unwrap(), "zu keiner Zeit `finishing`");
+}
+
+// spec: CRAWL-130
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pause_and_stop_after_the_last_fetch_do_not_change_the_end() {
+    for (limit, stop, reason) in [
+        (None, false, EndReason::QueueEmpty),
+        (None, true, EndReason::QueueEmpty),
+        (Some(200), false, EndReason::LimitReached),
+        (Some(200), true, EndReason::LimitReached),
+    ] {
+        let site = site().await;
+        let work = tempfile::tempdir().unwrap();
+        let path = crawl_file_in(&work, "zu-spaet.ospider");
+        let (handle, mut at_end, go) = start_held(&site, &path, limit).await;
+        at_end.recv().await.expect("der letzte Schreibaufruf");
+        if stop {
+            handle.stop();
+        } else {
+            handle.pause();
+        }
+        assert!(handle.progress().finishing);
+        go.send(()).unwrap();
+        let summary = run_to_end(handle).await;
+        let expected = (CrawlState::Completed, Some(reason));
+        assert_eq!(
+            (summary.state, summary.end_reason),
+            expected,
+            "Stopp: {stop}"
+        );
+        let meta = open_ro(&path).meta().unwrap();
+        assert_eq!((meta.state, meta.end_reason), expected, "Stopp: {stop}");
+    }
 }
 
 /// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
