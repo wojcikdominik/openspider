@@ -416,14 +416,7 @@ impl WriterThread {
 
     /// Schreibt ausstehende Daten dauerhaft (WAL-Checkpoint).
     pub async fn checkpoint(&self) -> Result<(), WriterGone> {
-        let (ack, wait) = oneshot::channel();
-        if self.sender.tx.send(Msg::Checkpoint(ack)).await.is_err() {
-            return Err(WriterGone);
-        }
-        match wait.await {
-            Ok(true) => Ok(()),
-            _ => Err(WriterGone),
-        }
+        self.sender.checkpoint().await
     }
 
     /// Beendet den Thread: alle Absender müssen vorher freigegeben sein, sonst wartet `finish` auf sie.
@@ -569,6 +562,19 @@ impl WriterSender {
     pub async fn flush(&self) -> Result<(), WriterGone> {
         let (ack, wait) = oneshot::channel();
         if self.tx.send(Msg::Flush(ack)).await.is_err() {
+            return Err(WriterGone);
+        }
+        match wait.await {
+            Ok(true) => Ok(()),
+            _ => Err(WriterGone),
+        }
+    }
+
+    /// Wie [`flush`](Self::flush), danach stehen die Daten dauerhaft in der Datei (WAL-Checkpoint). Anders als nach
+    /// `flush` sieht sie ein Leser auch dann, wenn die Senke bis zum Checkpoint sammelt.
+    pub async fn checkpoint(&self) -> Result<(), WriterGone> {
+        let (ack, wait) = oneshot::channel();
+        if self.tx.send(Msg::Checkpoint(ack)).await.is_err() {
             return Err(WriterGone);
         }
         match wait.await {

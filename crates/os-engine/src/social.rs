@@ -150,7 +150,8 @@ fn guarded<F: Fetch>(sh: &Shared<F>, address: &str) -> bool {
 /// Liefert, ob jedes offene Bild geprüft ist. Pause und Stopp lassen Bilder offen; vom Sitzungsschutz gesperrte Bilder
 /// zählen nicht als offen, sie bekommen auch später kein Ergebnis.
 async fn check_all<F: Fetch>(sh: &Arc<Shared<F>>, file: PathBuf) -> Result<bool, Failure> {
-    sh.writer.flush().await?;
+    // Checkpoint statt `flush`: Gelesen wird aus der Datei, und eine Senke darf bis zum Checkpoint sammeln (CRAWL-124).
+    sh.writer.checkpoint().await?;
     let cx = Arc::new(Cx {
         store: Arc::new(Mutex::new(blocking(move || Store::open(&file)).await?)),
         hops: Mutex::default(),
@@ -191,7 +192,7 @@ async fn check_all<F: Fetch>(sh: &Arc<Shared<F>>, file: PathBuf) -> Result<bool,
         }
         complete &= open.all(|url| guarded(sh, &url));
         // Danach stehen die Ergebnisse in der Datei; im Speicher bleiben nur Ziele von Weiterleitungen.
-        sh.writer.flush().await?;
+        sh.writer.checkpoint().await?;
         if !complete {
             return Ok(false);
         }

@@ -9,10 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use os_engine::rescan::recrawl_urls;
+use os_engine::testing::coalescing_sink_factory;
 use os_engine::{start_crawl, CrawlRequest, CrawlSource};
 use os_fetch::guard::{GuardRule, PrivateTargets, ProtectedFetcher, TestNetwork};
 use os_fetch::{FetchConfig, HttpFetcher};
-use os_model::{CrawlState, EndReason, HeaderEntry, UrlId};
+use os_model::{CrawlState, EndReason, FixedClock, HeaderEntry, Timestamp, UrlId};
 use support::*;
 
 /// Site aus `(Pfad, Bildadresse)`; die Startseite verlinkt alle Seiten.
@@ -331,4 +332,54 @@ async fn a_resumed_crawl_checks_external_images_with_the_stored_robots_file() {
     assert_eq!(resumed.state, CrawlState::Completed);
     assert_eq!(images(&path).len(), 2);
     assert_eq!(site.count("cdn.test", "/robots.txt"), 1);
+}
+
+// spec: TECH-323, CRAWL-124
+#[tokio::test]
+async fn two_crawls_with_checked_images_are_byte_identical() {
+    let dir = site_dir(
+        &[
+            ("a.html".into(), "/eins.png".into()),
+            ("b.html".into(), "/umgezogen.png".into()),
+            ("c.html".into(), "http://cdn.test/extern.png".into()),
+            ("d.html".into(), "/fehlt.png".into()),
+        ],
+        r#"
+[[route]]
+path = "/eins.png"
+png_size = 200
+
+[[route]]
+path = "/umgezogen.png"
+status = 301
+location = "/eins.png"
+
+[[route]]
+path = "/extern.png"
+png_size = 300
+"#,
+    );
+    // dieselbe Testsite für beide Läufe: gleicher Port, damit auch die gespeicherte Konfiguration übereinstimmt
+    let site = start_site(dir.path()).await;
+    let work = tempfile::tempdir().unwrap();
+    let mut files = Vec::new();
+    for name in ["a.ospider", "b.ospider"] {
+        let path = crawl_file_in(&work, name);
+        let mut d = deps();
+        let start_at = Timestamp::from_db("2026-03-04T05:06:07.000Z").unwrap();
+        d.clock = Arc::new(FixedClock::new(start_at, Duration::ZERO));
+        d.sink_factory = Some(coalescing_sink_factory(d.clock.clone()));
+        let mut cfg = config_for(&site, 1);
+        // die Antwortzeit kommt von der echten Uhr des Servers und ist kein Teil der Determinismus-Zusage
+        cfg.extraction.response_time = false;
+        let summary = run_to_end(start(cfg, &path, d).await).await;
+        assert_eq!(summary.state, CrawlState::Completed);
+        let bytes = std::fs::read(&path).unwrap();
+        let codes: Vec<i64> = images(&path).iter().map(|(_, code, _)| *code).collect();
+        // Reihenfolge der Adressen: cdn.test/extern, site.test/eins, /fehlt, /umgezogen (Endstatus).
+        assert_eq!(codes, [200, 200, 404, 200], "{name}");
+        files.push(bytes);
+    }
+    assert_eq!(files[0].len(), files[1].len());
+    assert!(files[0] == files[1], "die Dateien unterscheiden sich");
 }
