@@ -171,12 +171,51 @@ def page(lang, releases):
 """
 
 
+def page_de(releases):
+    """Die deutsche Seite im neuen Aussehen: jede Version ist ein Knoten am Faden. Kopf, Fuß und Faden setzt build-seiten.py ein."""
+    old = page("de", [])
+    head = old[:old.index("<body>")].replace("/assets/site.css?v=20261228", '/assets/openspider.css?v=202612282">\n<link rel="stylesheet" href="/assets/seiten.css?v=202612282')
+    head = head.replace("</head>", '<script src="/assets/faden.js?v=202612282" defer></script>\n</head>')
+    mark = lambda name: f"<!-- bau:{name} -->\n<!-- /bau:{name} -->\n"
+    sections = "\n".join(
+        f'<section id="v{r["version"].replace(".", "-")}"><div><h2>{r["version"]}</h2>'
+        f'<p><time datetime="{r["date"]}">{date_text(r["date"], "de")}</time></p>'
+        f'<p><a href="{REPO}/releases/tag/v{r["version"]}">Dateien auf GitHub</a></p></div>\n<div class="prosa">{body(r["de"])}</div></section>'
+        for r in releases)
+    text = f"""{head}<body>
+<a class="sprung" href="#main">Zum Inhalt</a>
+{mark("kopf")}<main id="main" tabindex="-1" class="lese">
+<div class="lese-kopf">
+<h1>Neuigkeiten</h1>
+<p class="gross">Alle veröffentlichten Versionen, die neueste zuerst. Wer OpenSpider installiert hat, bekommt neue Versionen in der App angeboten.</p>
+</div>
+<div class="teil versionen"><div class="am-faden">
+{sections}
+</div></div>
+<section class="teil schluss" aria-labelledby="version-titel">
+{mark("bogen-l-e")}<div class="abseilen" aria-hidden="true">
+{mark("spinne")}</div>
+<h2 id="version-titel">Welche hast du?</h2>
+<p class="gross">Das steht in der App unter Hilfe → „Über OpenSpider“. Die neueste gibt es immer auf der <a href="/download/">Download-Seite</a>.</p>
+</section>
+</main>
+{mark("fuss")}</body>
+</html>
+"""
+    # Was build-seiten.py zwischen die Marken gesetzt hat, bleibt stehen, damit --check beider Skripte zugleich grün ist.
+    target = SITE / "neuigkeiten" / "index.html"
+    if target.exists():
+        for m in re.finditer(r"<!-- bau:([\w-]+) -->\n.*?<!-- /bau:\1 -->\n", target.read_text(encoding="utf-8"), re.S):
+            text = text.replace(mark(m[1]), m[0])
+    return text
+
+
 def main():
     check = "--check" in sys.argv[1:]
     releases = json.loads((EXTRA / "releases.json").read_text(encoding="utf-8"))["releases"]
     for r in releases:
         r.update(split_languages(r["version"]))
-    targets = {SITE.joinpath(*p["path"].split("/"), "index.html"): page(lang, releases) for lang, p in PAGES.items()}
+    targets = {SITE.joinpath(*p["path"].split("/"), "index.html"): page_de(releases) if lang == "de" else page(lang, releases) for lang, p in PAGES.items()}
     current = latest_stable(releases)
     for target in sorted(SITE.rglob("*.html")):
         if target not in targets:
