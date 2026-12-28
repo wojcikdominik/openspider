@@ -251,7 +251,7 @@ test("vom Verbinden bis zum gesendeten Crawl; der Schlüssel taucht nirgends auf
 
   await offer.click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByTestId("evnxt-kinds").getByRole("listitem")).toHaveCount(9);
+  await expect(dialog.getByTestId("evnxt-kinds").getByRole("listitem")).toHaveCount(8);
   await dialog.getByRole("button", { name: T.de.agree }).click();
   const send = dialog.getByRole("button", { name: T.de.send, exact: true });
   await expect(dialog.getByRole("radio", { name: /127\.0\.0\.1/ })).toBeChecked();
