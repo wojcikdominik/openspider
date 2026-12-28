@@ -46,3 +46,4 @@ notify-reason-connection_timeout = Zeitüberschreitung beim Verbindungsaufbau
 notify-reason-response_timeout = Zeitüberschreitung bei der Antwort
 notify-reason-connection_error = Verbindungsfehler
 notify-reason-tls_error = TLS-Fehler
+notice-crawl-resumed-without-task = Der Crawl läuft jetzt in der App weiter. Exporte und Benachrichtigungen der Aufgabe „{ $task }“ entstehen dabei nicht.

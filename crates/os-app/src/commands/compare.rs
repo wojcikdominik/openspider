@@ -265,6 +265,8 @@ impl SideInfo {
                 pid: None,
                 live: state == CrawlState::Running,
                 controllable: false,
+                reachable: None,
+                waiting: None,
             },
         }
     }

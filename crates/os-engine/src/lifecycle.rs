@@ -42,6 +42,7 @@ use os_url::{RuleDecision, RuleSet, Scope};
 use crate::crawl::{self, CrawlHandle, Setup, MAX_THREADS};
 use crate::error::EngineError;
 use crate::frontier::{CrawlScope, COUNTER_EXCLUDED, COUNTER_NOT_INCLUDED};
+use crate::position_rules::PositionRules;
 use crate::resume::{self, PrimedFetch};
 use crate::types::{CrawlSummary, EngineDeps};
 
@@ -237,6 +238,7 @@ pub fn apply_paused_config(
     let old = handle.config()?;
     check_config_change(&old, new)?;
     crawl::check_rendering(new)?;
+    PositionRules::compile(new)?;
     let mut cfg = new.clone();
     cfg.speed.threads = cfg.speed.threads.clamp(1, MAX_THREADS);
     // ungültige Regeln vor dem Speichern abweisen
@@ -319,6 +321,7 @@ fn prepare(
     cfg.mode = meta.mode;
     cfg.speed.threads = cfg.speed.threads.clamp(1, MAX_THREADS);
     crawl::check_rendering(&cfg)?;
+    PositionRules::compile(&cfg)?;
     let rules = RuleSet::compile(
         &cfg.scope.include,
         &cfg.scope.exclude,
@@ -413,6 +416,12 @@ fn prepare(
         .get_meta("progress_snapshot")?
         .and_then(|v| serde_json::from_str::<os_model::Progress>(&v).ok())
         .filter(|p| p.finishing);
+    // OUT-286: Der neue Besitzer meldet selbst, ob er Anforderungen annimmt; die Angabe eines früheren gilt nicht weiter.
+    if file.get_meta("control")?.is_some_and(|v| v == "1")
+        && !os_store::owner::is_own_pid(file.get_meta("owner_pid")?.as_deref(), std::process::id())
+    {
+        first.meta.push(("control".to_string(), String::new()));
+    }
     if let Some(mut progress) = stale {
         progress.finishing = false;
         first

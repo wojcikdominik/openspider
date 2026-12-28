@@ -1222,3 +1222,90 @@ async fn dictionary_action_validates_language_and_word_before_starting_an_operat
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
 }
+
+// spec: OUT-289
+// spec: UI-041
+#[tokio::test]
+async fn source_markdown_view_save_and_line_diff_use_the_shared_conversion() {
+    let fx = fixture();
+    let page = |file: &str| {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/out-markdown")
+                .join(file),
+        )
+        .unwrap()
+    };
+    let area = page("area.html");
+    fx.write(&format!(
+        "UPDATE page_html SET body=CAST('{0}' AS BLOB) WHERE url_id=1; UPDATE render_pages SET html=CAST('{1}' AS BLOB) WHERE url_id=1;",
+        area.replace('\'', "''"),
+        area.replace("<h1>Inhalt</h1>", "<h1>Inhalt</h1><p>Nachgeladen</p>").replace('\'', "''"),
+    ));
+    let path = fx.dir.path().join("page.md");
+    let save = |which: &str, markdown: Value| {
+        let mut args = json!({"urlId":1,"which":which,"mode":"markdown","path":path});
+        if !markdown.is_null() {
+            args["markdown"] = markdown;
+        }
+        args
+    };
+    // Vorgaben der Ansicht: Inhaltsbereich an, Kopfdaten aus.
+    fx.call("detail.sourceSave", save("original", Value::Null))
+        .await;
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), page("area.md"));
+    fx.call(
+        "detail.sourceSave",
+        save("rendered", json!({"contentArea":true,"frontMatter":true})),
+    )
+    .await;
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("---\nurl: \""), "{text}");
+    assert!(
+        text.contains("\nsource: rendered\n---\n\n# Inhalt\n\nNachgeladen\n"),
+        "{text}"
+    );
+    fx.call(
+        "detail.sourceSave",
+        save("original", json!({"contentArea":false,"frontMatter":false})),
+    )
+    .await;
+    let whole = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        whole.contains("Navigation") && whole.contains("Fußbereich"),
+        "{whole}"
+    );
+
+    let doc = fx
+        .call(
+            "detail.sourceOpen",
+            json!({"urlId":1,"which":"original","mode":"markdown","pretty":false}),
+        )
+        .await;
+    let lines = fx
+        .call(
+            "detail.sourceLines",
+            json!({"docId":doc["docId"],"from":0,"count":3}),
+        )
+        .await;
+    assert_eq!(lines, json!(["# Inhalt", "", "Sichtbar."]));
+
+    let handle: OpHandle = serde_json::from_value(
+        fx.call(
+            "detail.sourceDiff",
+            json!({"urlId":1,"mode":"lines","markdown":{"contentArea":true,"frontMatter":false}}),
+        )
+        .await,
+    )
+    .unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(10), fx.app.ops().wait(&handle.op_id))
+        .await
+        .unwrap()
+        .unwrap();
+    let result = status.result.unwrap();
+    assert_eq!(
+        (&result["added"], &result["removed"]),
+        (&json!(2), &json!(0)),
+        "{result}"
+    );
+}

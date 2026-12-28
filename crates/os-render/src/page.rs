@@ -1,6 +1,6 @@
 use super::{
     capture::Capture, intercept::Intercept, protocol, Device, RenderError, RenderOpts,
-    RenderedPage, ScreenshotFormat,
+    RenderedPage, ScreenshotFormat, WaitResult,
 };
 use base64::{prelude::BASE64_STANDARD, Engine};
 use chromiumoxide::{
@@ -109,7 +109,7 @@ pub async fn render(
         opts.page_timeout_ms as u64
     } else {
         opts.response_timeout_ms as u64
-            + opts.ajax_timeout_ms as u64
+            + opts.max_wait_ms() as u64
             + opts.screenshot.resize_wait_ms as u64
             + 5_000
     };
@@ -444,14 +444,30 @@ async fn run(
         return Err(RenderError::Timeout(url.into()));
     }
     let load_ms = start.elapsed().as_millis() as u32;
-    let deadline = Instant::now() + Duration::from_millis(opts.ajax_timeout_ms.into());
+    let load_end = Instant::now();
+    let deadline = load_end + Duration::from_millis(opts.max_wait_ms().into());
     capture.data.lock().expect("capture").console_until_ms =
-        Some(load_ms as u64 + opts.ajax_timeout_ms as u64);
+        Some(load_ms as u64 + opts.max_wait_ms() as u64);
     if loaded && opts.device != Device::Fixed {
         let height = read_document(opts, || document_height(page)).await?;
         metrics(page, opts, (opts.viewport.0, height)).await?;
     }
-    tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+    let (wait_result, wait_ms) = match opts.idle {
+        Some(idle) if loaded => super::quiet::wait(page, &capture, idle, load_end.into()).await,
+        // CRAWL-150: Ohne `load` gibt es keine Ruhe; es gilt die Obergrenze.
+        idle => {
+            tokio::time::sleep_until(deadline.into()).await;
+            let result = match idle {
+                Some(_) => WaitResult::MaxReached,
+                None => WaitResult::Fixed,
+            };
+            (result, opts.max_wait_ms())
+        }
+    };
+    if opts.idle.is_some() {
+        capture.data.lock().expect("capture").console_until_ms =
+            Some(u64::from(load_ms) + u64::from(wait_ms));
+    }
     if !loaded {
         page.execute(StopLoadingParams::default())
             .await
@@ -593,10 +609,11 @@ async fn run(
         screenshot_tiles,
         timings: RenderTimings {
             load_ms,
-            wait_ms: opts.ajax_timeout_ms,
+            wait_ms,
             screenshot_ms,
             total_ms: start.elapsed().as_millis() as u32,
         },
+        wait_result,
         load_timed_out: !loaded,
         images,
         resource_images,

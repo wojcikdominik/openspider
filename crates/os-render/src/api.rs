@@ -17,6 +17,8 @@ mod intercept;
 mod memory;
 #[path = "page.rs"]
 mod page;
+#[path = "quiet.rs"]
+mod quiet;
 #[path = "trust.rs"]
 mod trust;
 
@@ -209,6 +211,8 @@ pub struct RenderOpts {
     pub request_identity: Option<Arc<dyn RequestIdentity>>,
     pub viewport: (u32, u32),
     pub ajax_timeout_ms: u32,
+    /// Warten auf Netzwerkruhe statt der festen Wartezeit `ajax_timeout_ms` (CRAWL-150).
+    pub idle: Option<IdleOpts>,
     pub screenshots: bool,
     pub user_agent: Option<String>,
     pub device: Device,
@@ -247,6 +251,7 @@ impl Default for RenderOpts {
             request_identity: None,
             viewport: (411, 731),
             ajax_timeout_ms: 5_000,
+            idle: None,
             screenshots: true,
             user_agent: None,
             device: Device::GooglebotMobile,
@@ -314,6 +319,10 @@ impl RenderOpts {
     }
 }
 impl RenderOpts {
+    /// Längste Wartezeit nach `load`.
+    pub(crate) fn max_wait_ms(&self) -> u32 {
+        self.idle.map_or(self.ajax_timeout_ms, |idle| idle.max_ms)
+    }
     pub fn googlebot_desktop() -> Self {
         Self {
             viewport: (1024, 768),
@@ -341,6 +350,9 @@ impl RenderOpts {
             || !(0.1..=4.0).contains(&self.device_scale_factor)
             || self.ajax_timeout_ms > 60_000
             || !self.ajax_timeout_ms.is_multiple_of(100)
+            || self.idle.is_some_and(|idle| {
+                !(100..=5_000).contains(&idle.window_ms) || !(1_000..=60_000).contains(&idle.max_ms)
+            })
             || self.response_timeout_ms == 0
             || self.response_timeout_ms > 3_600_000
             || self.screenshot.resize_wait_ms > 10_000
@@ -378,6 +390,8 @@ pub struct RenderedPage {
     pub network: Vec<NetworkEntry>,
     pub screenshot_tiles: Vec<ScreenshotTile>,
     pub timings: RenderTimings,
+    /// Womit das Warten nach `load` endete (CRAWL-150); die Dauer steht in `timings.wait_ms`.
+    pub wait_result: WaitResult,
     /// Kein load-Ereignis; das bis dahin verfügbare DOM wird dennoch zurückgegeben.
     pub load_timed_out: bool,
     pub final_url: String,
@@ -390,6 +404,7 @@ pub struct RenderedPage {
 }
 
 pub use browser::Renderer;
+pub use quiet::{IdleOpts, WaitResult};
 
 fn protocol(error: impl std::fmt::Display) -> RenderError {
     RenderError::Protocol(error.to_string())

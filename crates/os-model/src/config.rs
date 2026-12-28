@@ -43,8 +43,8 @@ pub use validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 pub use w1::*;
 
 use crate::enums::{
-    CookieMode, CrawlMode, HreflangOverLimit, LineEnding, RenderingMode, RobotsMode,
-    RobotsUnreachablePolicy,
+    CookieMode, CrawlMode, HreflangOverLimit, LineEnding, RenderWaitStrategy, RenderingMode,
+    RobotsMode, RobotsUnreachablePolicy,
 };
 use crate::error::ModelError;
 use crate::issue::{IssuePriority, IssueType};
@@ -747,6 +747,14 @@ pub struct RenderingConfig {
     pub mode: RenderingMode,
     /// AJAX-Timeout in Sekunden, 0 – 60 (CRAWL-080, ab v2).
     pub ajax_timeout_s: f64,
+    /// Warten nach `load`: feste Zeit (`fixed`, CRAWL-080) oder bis die Seite ruhig ist (`network_idle`, CRAWL-150).
+    pub wait_strategy: RenderWaitStrategy,
+    /// Netzwerkruhe: so lange muss die Seite ruhig sein, in Millisekunden (CRAWL-150).
+    pub idle_window_ms: u32,
+    /// Netzwerkruhe: spätestens so viele Sekunden nach `load` wird das DOM übernommen (CRAWL-150).
+    pub idle_max_s: u32,
+    /// Netzwerkruhe: Anfragen, die länger als so viele Sekunden offen sind, zählen nicht mehr als offen (CRAWL-150).
+    pub idle_ignore_open_s: u32,
     /// JavaScript-Fehlerberichte und Konsolen-Log mitschneiden (CRAWL-084, `rendering.js_error_reporting`, ab v2).
     pub js_error_reporting: bool,
     /// Fenstergröße und Gerät (CRAWL-081, ab v2).
@@ -770,6 +778,10 @@ impl Default for RenderingConfig {
         RenderingConfig {
             mode: RenderingMode::Text,
             ajax_timeout_s: 5.0,
+            wait_strategy: RenderWaitStrategy::Fixed,
+            idle_window_ms: 500,
+            idle_max_s: 10,
+            idle_ignore_open_s: 2,
             js_error_reporting: true,
             viewport: ViewportConfig::default(),
             screenshots: ScreenshotConfig::default(),
@@ -1344,6 +1356,27 @@ pub struct ExportConfig {
     pub line_ending: LineEnding,
     /// Inlink-Exporte für alle Filter anbieten (OUT-066).
     pub inlinks_for_all_filters: bool,
+    /// Bulk-Export „Web: All Page Markdown“ (OUT-289).
+    pub markdown: MarkdownExportConfig,
+}
+
+/// Seiten als Markdown (OUT-289).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MarkdownExportConfig {
+    /// Nur den Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>` umwandeln.
+    pub content_area: bool,
+    /// Kopfdaten (Adresse, Titel, Status, Zeitpunkt, Quelle) als YAML-Block voranstellen.
+    pub front_matter: bool,
+}
+
+impl Default for MarkdownExportConfig {
+    fn default() -> Self {
+        Self {
+            content_area: true,
+            front_matter: true,
+        }
+    }
 }
 
 impl Default for ExportConfig {
@@ -1354,6 +1387,7 @@ impl Default for ExportConfig {
 
             utf8_bom: true,
             line_ending: LineEnding::Crlf,
+            markdown: MarkdownExportConfig::default(),
         }
     }
 }

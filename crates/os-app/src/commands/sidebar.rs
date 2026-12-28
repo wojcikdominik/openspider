@@ -20,10 +20,11 @@ pub(crate) fn summary_rows(summary: Vec<(String, u64)>) -> Vec<SummaryRow> {
     summary
         .into_iter()
         .map(|(key, count)| SummaryRow {
+            // INTEG-085: Der Zähler nennt Links, kein Anteil an den URLs.
+            pct: (encountered > 0 && key != os_store::position_rules::COUNTER)
+                .then(|| (count as f64 * 1000.0 / encountered as f64).round() / 10.0),
             key,
             count,
-            pct: (encountered > 0)
-                .then(|| (count as f64 * 1000.0 / encountered as f64).round() / 10.0),
         })
         .collect()
 }

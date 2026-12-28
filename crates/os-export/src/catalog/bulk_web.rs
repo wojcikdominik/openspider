@@ -7,6 +7,9 @@ use os_model::{CrawlConfig, UrlId, Value};
 use os_store::CrawlFile;
 use std::path::Path;
 
+/// Alle Seiten als Markdown (OUT-289).
+pub const MARKDOWN: &str = "Web:All Page Markdown";
+
 /// Die Einträge dieser Gruppe in Menüreihenfolge.
 pub fn entries() -> &'static [TableEntry] {
     ENTRIES
@@ -36,6 +39,18 @@ const ENTRIES: &[TableEntry] = &[
             key: "extraction.store_html",
             what: "HTML storage",
         }],
+        owner: "M2-D18",
+        run: page_index,
+    },
+    TableEntry {
+        name: MARKDOWN,
+        aliases: &[],
+        file_stem: MARKDOWN,
+        header: &["Address", "File", "Source Type"],
+        header_fn: None,
+        // Es zählt allein, ob die Crawl-Datei HTML enthält (OUT-289): `availability_warnings`.
+        requires: &[],
+        // Eigene Paketkennung gibt es nicht; geführt wird der Eintrag (OUT-289) wie die übrigen Web-Exporte.
         owner: "M2-D18",
         run: page_index,
     },
@@ -129,6 +144,8 @@ pub enum PageExport {
     Original,
     Rendered,
     Text,
+    /// OUT-289; je Seite das gerenderte HTML, falls gespeichert, sonst das Original (wie `url_content`).
+    Markdown,
 }
 
 pub fn page_export(name: &str) -> Option<PageExport> {
@@ -136,22 +153,22 @@ pub fn page_export(name: &str) -> Option<PageExport> {
         "Web:All Page Source" => Some(PageExport::Original),
         "Web:All Rendered Page Source" => Some(PageExport::Rendered),
         "Web:All Page Text" => Some(PageExport::Text),
+        MARKDOWN => Some(PageExport::Markdown),
         _ => None,
     }
 }
 
 /// A rendered source choice requires a stored DOM, including when settings changed after the crawl.
 pub fn availability_warnings(name: &str, file: &CrawlFile) -> Vec<String> {
-    if page_export(name) != Some(PageExport::Rendered) {
-        return Vec::new();
-    }
-    match file.conn().query_row(
-        "SELECT EXISTS(SELECT 1 FROM render_pages r JOIN urls u ON u.id=r.url_id WHERE r.html IS NOT NULL AND u.is_internal=1 AND u.in_tables=1 AND u.content_class='HTML')",
-        [], |r| r.get::<_, bool>(0),
-    ) {
+    let (query, what) = match page_export(name) {
+        Some(PageExport::Rendered) => ("SELECT EXISTS(SELECT 1 FROM render_pages r JOIN urls u ON u.id=r.url_id WHERE r.html IS NOT NULL AND u.is_internal=1 AND u.in_tables=1 AND u.content_class='HTML')", "stored rendered HTML"),
+        Some(PageExport::Markdown) => ("SELECT EXISTS(SELECT 1 FROM urls u WHERE u.is_internal=1 AND u.in_tables=1 AND u.content_class='HTML' AND u.status_code=200 AND (EXISTS(SELECT 1 FROM page_html p WHERE p.url_id=u.id) OR EXISTS(SELECT 1 FROM render_pages r WHERE r.url_id=u.id AND r.html IS NOT NULL)))", "HTML storage"),
+        _ => return Vec::new(),
+    };
+    match file.conn().query_row(query, [], |r| r.get::<_, bool>(0)) {
         Ok(true) => Vec::new(),
-        Ok(false) => vec![format!("report '{name}' requires stored rendered HTML")],
-        Err(error) => vec![format!("report '{name}': rendered HTML availability: {error}")],
+        Ok(false) => vec![format!("report '{name}' requires {what}")],
+        Err(error) => vec![format!("report '{name}': {what}: {error}")],
     }
 }
 
@@ -162,15 +179,17 @@ fn enabled(cfg: &CrawlConfig, kind: PageExport) -> bool {
             cfg.extraction.store_rendered_html
                 && cfg.rendering.mode == os_model::RenderingMode::JavaScript
         }
+        PageExport::Markdown => true,
     }
 }
 
-/// Visits one stored page at a time; raw bytes never pass through a text decoder.
+/// Visits one stored page at a time; raw bytes never pass through a text decoder. The flag tells the visitor whether the
+/// page comes from the rendered DOM.
 fn pages(
     file: &CrawlFile,
     cfg: &CrawlConfig,
     kind: PageExport,
-    mut visit: impl FnMut(i64, String, Vec<u8>) -> Result<(), ExportError>,
+    mut visit: impl FnMut(i64, String, bool, Vec<u8>) -> Result<(), ExportError>,
 ) -> Result<u64, ExportError> {
     if !enabled(cfg, kind) {
         return Ok(0);
@@ -178,17 +197,43 @@ fn pages(
     let mut stmt = crate::links_export::sql(file.conn().prepare(
         "SELECT id,address FROM urls WHERE is_internal=1 AND in_tables=1 AND content_class='HTML' AND (?1=0 OR status_code=200) ORDER BY address COLLATE BINARY,id",
     ))?;
-    let mut rows = crate::links_export::sql(stmt.query([kind == PageExport::Text]))?;
+    let mut rows = crate::links_export::sql(
+        stmt.query([matches!(kind, PageExport::Text | PageExport::Markdown)]),
+    )?;
     let mut count = 0;
     while let Some(row) = crate::links_export::sql(rows.next())? {
         let id = crate::links_export::sql(row.get::<_, i64>(0))?;
-        let html = if kind == PageExport::Rendered {
-            os_store::queries::stored_rendered_html(file, UrlId(id))?
-        } else {
-            os_store::queries::stored_html(file, UrlId(id))?
+        let mut rendered = kind == PageExport::Rendered;
+        let html = match kind {
+            PageExport::Rendered => os_store::queries::stored_rendered_html(file, UrlId(id))?,
+            PageExport::Original | PageExport::Text => {
+                os_store::queries::stored_html(file, UrlId(id))?
+            }
+            PageExport::Markdown => {
+                let dom = os_store::queries::stored_rendered_html(file, UrlId(id))?;
+                rendered = dom.is_some();
+                match dom {
+                    Some(dom) => Some(dom),
+                    None => os_store::queries::stored_html(file, UrlId(id))?,
+                }
+            }
         };
         let Some(html) = html else { continue };
-        let bytes = if kind == PageExport::Text {
+        let bytes = if kind == PageExport::Markdown {
+            let content_type = html
+                .charset
+                .map(|charset| format!("text/html; charset={charset}"));
+            let (decoded, _) = os_parse::charset::decode(&html.bytes, content_type.as_deref(), &[]);
+            crate::catalog::page_markdown::convert(
+                file,
+                cfg,
+                UrlId(id),
+                &decoded,
+                if rendered { "rendered" } else { "original" },
+                crate::catalog::page_markdown::Options::from_config(cfg),
+            )?
+            .into_bytes()
+        } else if kind == PageExport::Text {
             let content_type = html
                 .charset
                 .map(|charset| format!("text/html; charset={charset}"));
@@ -201,30 +246,27 @@ fn pages(
         } else {
             html.bytes
         };
-        visit(id, crate::links_export::sql(row.get(1))?, bytes)?;
+        visit(id, crate::links_export::sql(row.get(1))?, rendered, bytes)?;
         count += 1;
     }
     Ok(count)
 }
 
-fn page_file(id: i64, kind: PageExport) -> String {
+fn page_file(id: i64, kind: PageExport, rendered: bool) -> String {
     match kind {
         PageExport::Original => format!("{id}-original.html"),
         PageExport::Rendered => format!("{id}-rendered.html"),
         PageExport::Text => format!("{id}.txt"),
+        PageExport::Markdown if rendered => format!("{id}-rendered.md"),
+        PageExport::Markdown => format!("{id}-original.md"),
     }
 }
 
-fn index_values(address: String, file: String, kind: PageExport) -> Vec<Value> {
+fn index_values(address: String, file: String, kind: PageExport, rendered: bool) -> Vec<Value> {
     let mut values = vec![Value::Text(address), Value::Text(file)];
     if kind != PageExport::Text {
         values.push(Value::Text(
-            if kind == PageExport::Rendered {
-                "Rendered"
-            } else {
-                "Original"
-            }
-            .into(),
+            if rendered { "Rendered" } else { "Original" }.into(),
         ));
     }
     values
@@ -232,22 +274,27 @@ fn index_values(address: String, file: String, kind: PageExport) -> Vec<Value> {
 
 fn page_index(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportError> {
     let kind = page_export(job.entry_name).unwrap_or(PageExport::Original);
-    pages(job.file, job.cfg, kind, |id, address, _| {
-        let values = index_values(address, page_file(id, kind), kind);
+    pages(job.file, job.cfg, kind, |id, address, rendered, _| {
+        let values = index_values(address, page_file(id, kind, rendered), kind, rendered);
         writer.row(&vec![ColumnKind::Text; values.len()], &values)
     })
 }
 
 fn page_text(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportError> {
-    pages(job.file, job.cfg, PageExport::Text, |_, address, bytes| {
-        writer.row(
-            &[ColumnKind::Url, ColumnKind::Text],
-            &[
-                Value::Text(address),
-                Value::Text(String::from_utf8(bytes).expect("area_text is UTF-8")),
-            ],
-        )
-    })
+    pages(
+        job.file,
+        job.cfg,
+        PageExport::Text,
+        |_, address, _, bytes| {
+            writer.row(
+                &[ColumnKind::Url, ColumnKind::Text],
+                &[
+                    Value::Text(address),
+                    Value::Text(String::from_utf8(bytes).expect("area_text is UTF-8")),
+                ],
+            )
+        },
+    )
 }
 
 /// Writes the requested directory and its CSV index, regardless of table format.
@@ -268,6 +315,7 @@ pub fn export_pages(
         PageExport::Original => directory.join("page_source"),
         PageExport::Rendered => directory.join("page_source").join("rendered"),
         PageExport::Text => directory.join("page_text"),
+        PageExport::Markdown => directory.join("page_markdown"),
     };
     crate::fs_paths::create_dir_all(&dir).map_err(|source| ExportError::Io {
         path: dir.clone(),
@@ -300,11 +348,11 @@ pub fn export_pages(
     };
     let mut files = Vec::new();
     let mut count = 0;
-    pages(file, cfg, kind, |id, address, bytes| {
+    pages(file, cfg, kind, |id, address, rendered, bytes| {
         if let Some(ctx) = ctx {
             ctx.checkpoint()?;
         }
-        let name = page_file(id, kind);
+        let name = page_file(id, kind, rendered);
         let path = dir.join(&name);
         let pending = crate::output::PendingFile::new(&path)?;
         std::fs::write(crate::fs_paths::fs_path(&pending.path), &bytes).map_err(|source| {
@@ -322,7 +370,7 @@ pub fn export_pages(
             bytes: bytes.len() as u64,
             warnings: Vec::new(),
         })?);
-        let values = index_values(address, name, kind);
+        let values = index_values(address, name, kind, rendered);
         if writer.is_none() {
             writer = Some(open_index()?);
         }
