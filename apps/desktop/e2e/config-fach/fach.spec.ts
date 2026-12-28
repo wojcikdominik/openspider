@@ -175,3 +175,22 @@ test("the core refuses incomplete do-not-follow rules and saves a complete one",
   await expect(d).toHaveCount(0);
   expect((await saved(page)).config.link_positions?.exclude).toEqual([{ name: "Footer links", positions: ["Footer"], path_contains: [], allow_url: ".*\\?color=[a-z]+", scope: "internal" }]);
 });
+
+// spec: CRAWL-150
+test("network idle greys out the AJAX timeout and is saved with its limits", async ({ page }) => {
+  const d = await open(page, "rendering.wait_strategy");
+  const ajax = d.getByRole("textbox", { name: "AJAX timeout", exact: true });
+  await expect(ajax).toBeEnabled();
+  await d.getByText("Until the page is quiet (network idle)", { exact: true }).click();
+  await expect(ajax).toBeDisabled();
+  await expect(d.locator('[data-setting-anchor="rendering.ajax_timeout_s"]')).toHaveAttribute("title", /network idle/);
+  const limit = d.getByRole("textbox", { name: "Wait at most", exact: true });
+  await limit.fill("61");
+  await page.clock.runFor(200);
+  await expect(d.getByRole("button", { name: "OK", exact: true })).toBeDisabled();
+  await limit.fill("4");
+  await page.clock.runFor(200);
+  await d.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(d).toHaveCount(0);
+  expect((await saved(page)).config.rendering).toMatchObject({ wait_strategy: "network_idle", idle_window_ms: 500, idle_max_s: 4, idle_ignore_open_s: 2 });
+});
