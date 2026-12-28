@@ -20,10 +20,51 @@ use serde_json::{json, Value};
 
 const PICTURE: i64 = 101;
 
-fn schema() -> jsonschema::Validator {
+fn schema_file() -> Value {
     let path = d01::repo_root().join("resources/ai/schemas/prompt-library.schema.json");
-    let schema: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    jsonschema::validator_for(&schema).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// Schema der mitgelieferten Datei.
+fn schema() -> jsonschema::Validator {
+    jsonschema::validator_for(&schema_file()).unwrap()
+}
+
+/// Schema für Dateien von Benutzern: derselbe Aufbau ohne die Pflicht zu `minAppVersion`.
+fn user_schema() -> jsonschema::Validator {
+    let file = schema_file();
+    let user =
+        json!({"$schema": file["$schema"], "$ref": "#/$defs/userFile", "$defs": file["$defs"]});
+    jsonschema::validator_for(&user).unwrap()
+}
+
+// spec: INTEG-168
+// spec: INTEG-169
+#[test]
+fn only_the_bundled_file_must_name_the_app_version() {
+    let (bundled, user) = (schema(), user_schema());
+    let mut file: Value = serde_json::from_str(BUNDLED).unwrap();
+    assert!(bundled.is_valid(&file));
+    file["prompts"][3]
+        .as_object_mut()
+        .unwrap()
+        .remove("minAppVersion");
+    assert!(!bundled.is_valid(&file));
+    assert!(user.is_valid(&file));
+    // Alle anderen Regeln gelten für beide.
+    file["prompts"][3]["model"] = json!("");
+    assert!(!user.is_valid(&file));
+    let mut extra: Value = serde_json::from_str(BUNDLED).unwrap();
+    extra["apiKey"] = json!("sk-example");
+    assert!(!bundled.is_valid(&extra) && !user.is_valid(&extra));
+    // Eine gespeicherte Vorlage steht ohne die Angabe in der Datei des Benutzers.
+    let mut library = PromptLibrary::default();
+    for p in &PromptLibrary::bundled().unwrap().prompts {
+        library.add(p);
+    }
+    let text = library.to_json();
+    assert!(!text.contains("minAppVersion"));
+    assert!(user.is_valid(&serde_json::from_str(&text).unwrap()));
 }
 
 // spec: INTEG-168
@@ -269,7 +310,7 @@ fn an_exported_file_reads_back_to_the_same_prompts() {
     library.providers.insert("openai".into(), part);
     let text = library.to_json();
     let file: Value = serde_json::from_str(&text).unwrap();
-    let schema = schema();
+    let schema = user_schema();
     if let Err(errors) = schema.validate(&file) {
         panic!("{:?}", errors.map(|e| e.to_string()).collect::<Vec<_>>());
     };

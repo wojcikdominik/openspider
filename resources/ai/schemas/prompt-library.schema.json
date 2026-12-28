@@ -2,43 +2,55 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openspider.de/schemas/prompt-library.schema.json",
   "title": "Prompt-Bibliothek (04 INTEG-168, INTEG-169, INTEG-190)",
-  "description": "Mitgelieferte Vorlagen und exportierte Prompts. Eindeutige Kennungen je Anbieter prüft der Leser (os_ai::tasks::prompts::library).",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "formatVersion",
-    "prompts"
-  ],
+  "description": "Mitgelieferte Vorlagen: eine Bibliotheksdatei, in der jeder Prompt `minAppVersion` nennt. Für gespeicherte und exportierte Prompts gilt `#/$defs/userFile`; dort fehlt die Angabe. Eindeutige Kennungen je Anbieter prüft der Leser (os_ai::tasks::prompts::library).",
+  "$ref": "#/$defs/userFile",
   "properties": {
-    "formatVersion": {
-      "const": 1
-    },
-    "version": {
-      "type": "string"
-    },
-    "providers": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "providerSystemPrompt": {
-            "type": "string"
-          },
-          "providerSendEmptyInput": {
-            "type": "boolean"
-          }
-        }
-      }
-    },
     "prompts": {
-      "type": "array",
       "items": {
-        "$ref": "#/$defs/prompt"
+        "required": [
+          "minAppVersion"
+        ]
       }
     }
   },
   "$defs": {
+    "userFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "formatVersion",
+        "prompts"
+      ],
+      "properties": {
+        "formatVersion": {
+          "const": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "providers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "providerSystemPrompt": {
+                "type": "string"
+              },
+              "providerSendEmptyInput": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "prompts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/prompt"
+          }
+        }
+      }
+    },
     "prompt": {
       "type": "object",
       "additionalProperties": false,

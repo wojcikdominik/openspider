@@ -1,6 +1,6 @@
 //! Prompt-Bibliothek (04 INTEG-168, INTEG-169, INTEG-190): mitgelieferte Vorlagen und das Dateiformat, in dem eigene Prompts
 //! gespeichert, exportiert und importiert werden. Beide sind dieselbe Datei; ihr Schema steht in
-//! `resources/ai/schemas/prompt-library.schema.json`.
+//! `resources/ai/schemas/prompt-library.schema.json` (für Dateien von Benutzern `#/$defs/userFile`).
 //!
 //! Modelle stehen nur in der Datei `resources/ai/prompt-library.json`, nie im Code.
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,8 +16,8 @@ pub const BUNDLED: &str = include_str!("../../../../../resources/ai/prompt-libra
 pub const FORMAT_VERSION: u32 = 1;
 
 /// Felder aus [`PromptDef::other`], die zum Dateiformat gehören. Alles andere bleibt beim Export weg: Ein unbekanntes Feld könnte
-/// Zugangsdaten enthalten.
-const EXPORTED_OTHER: [&str; 3] = ["version", "minAppVersion", "ignoreProviderSystemPrompt"];
+/// Zugangsdaten enthalten. `minAppVersion` steht nur in der mitgelieferten Datei (INTEG-168).
+const EXPORTED_OTHER: [&str; 2] = ["version", "ignoreProviderSystemPrompt"];
 
 /// Angaben eines Anbieters auf oberster Ebene der Datei.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
