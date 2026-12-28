@@ -289,6 +289,34 @@ async fn profiles_carry_the_changes_and_an_unknown_id_only_warns() {
     call(&app, "config.set", with_unknown).await;
 }
 
+/// RFC-4180-Zeilen (Anführungszeichen, Umbrüche in Feldern), BOM verworfen.
+fn parse_csv(text: &str) -> Vec<Vec<String>> {
+    let (mut rows, mut row, mut field) = (Vec::new(), Vec::new(), String::new());
+    let mut quoted = false;
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                field.push('"');
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => row.push(std::mem::take(&mut field)),
+            '\r' if !quoted => {}
+            '\n' if !quoted => {
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+            }
+            other => field.push(other),
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows
+}
+
 // spec: UI-151
 // spec: OUT-025
 // acceptance: independent
@@ -309,14 +337,8 @@ async fn the_panel_export_matches_the_list() {
     )
     .await;
     assert_eq!(result.state, OpState::Done, "{result:?}");
-    let mut reader = csv::Reader::from_path(&path).unwrap();
-    let header: Vec<String> = reader
-        .headers()
-        .unwrap()
-        .iter()
-        .map(|h| h.trim_start_matches('\u{feff}').to_string())
-        .collect();
-    let lines: Vec<csv::StringRecord> = reader.records().map(Result::unwrap).collect();
+    let mut lines = parse_csv(&std::fs::read_to_string(&path).unwrap());
+    let header = lines.remove(0);
     let cells = |name: &str| {
         let row = lines.iter().find(|l| l.iter().any(|c| c == name))?;
         Some(
