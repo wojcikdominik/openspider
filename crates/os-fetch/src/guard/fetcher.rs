@@ -167,7 +167,7 @@ impl ProtectedFetcher {
         }
     }
 
-    async fn fetch_guarded(&self, req: FetchRequest) -> FetchResult {
+    async fn fetch_guarded(&self, req: FetchRequest, foreign: bool) -> FetchResult {
         if let Err(denial) = self.guard.precheck(req.url.as_str()) {
             return self.no_response(req, denial);
         }
@@ -178,7 +178,7 @@ impl ProtectedFetcher {
             .map(str::to_owned)
         else {
             // Nicht abrufbare Adresse: der Abrufer antwortet ohne Verbindung („Malformed“).
-            return self.inner.fetch(req).await;
+            return self.inner.fetch_scoped(req, foreign).await;
         };
         let port = req.url.port_or_known_default().unwrap_or(80);
         let addresses = match self
@@ -191,7 +191,7 @@ impl ProtectedFetcher {
         };
         if self.inner.hsts_upgrade_pending(&req.url) {
             // Synthetische HSTS-Umleitung ohne Verbindung wie im normalen Abruf (CRAWL-018).
-            return self.inner.fetch(req).await;
+            return self.inner.fetch_scoped(req, foreign).await;
         }
         let client = match self.client(&host, port, addresses) {
             Ok(client) => client,
@@ -210,7 +210,9 @@ impl ProtectedFetcher {
             // Gezählt wird deshalb jeder Abruf, der verbinden darf (obere Schranke der Verbindungen).
             self.guard.note_connection_attempt();
         }
-        self.inner.fetch_with_pinned(req, &client).await
+        self.inner
+            .fetch_scoped_with_pinned(req, &client, foreign)
+            .await
     }
 }
 
@@ -264,6 +266,13 @@ impl Fetch for ProtectedFetcher {
     }
 
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
-        Box::pin(self.fetch_guarded(req))
+        Box::pin(self.fetch_guarded(req, false))
+    }
+
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        Box::pin(self.fetch_guarded(req, true))
     }
 }
