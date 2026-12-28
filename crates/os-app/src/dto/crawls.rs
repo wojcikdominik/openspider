@@ -196,3 +196,23 @@ pub struct ProjectDeleteArgs {
     /// Auch die Crawls des Projekts löschen; ohne die Angabe wird nur ein leeres Projekt gelöscht.
     pub with_crawls: bool,
 }
+
+/// Anforderung an den Besitzerprozess eines Crawls (OUT-286).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CrawlControlRequest {
+    /// Anhalten; der Prozess wartet auf das Fortsetzen.
+    Pause,
+    /// Weiter crawlen.
+    Resume,
+}
+
+/// Argument von `crawls.control` (OUT-286).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CrawlControlArgs {
+    /// Crawl.
+    pub id: String,
+    /// Anforderung.
+    pub request: CrawlControlRequest,
+}

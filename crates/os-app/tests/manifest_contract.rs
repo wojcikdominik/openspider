@@ -184,6 +184,7 @@ const CATALOG_3_6A: &[&str] = &[
     "projects.delete",
     "crawls.comparisons",
     "crawls.generation",
+    "crawls.control",
     "export.multi",
     "export.presetList",
     "export.presetSave",

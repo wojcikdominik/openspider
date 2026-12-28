@@ -3,4 +3,4 @@
 /**
  * Zustand eines Laufs.
  */
-export type TaskRunState = "running" | "succeeded" | "failed" | "cancelled" | "skipped";
+export type TaskRunState = "running" | "succeeded" | "failed" | "cancelled" | "skipped" | "paused";

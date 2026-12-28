@@ -624,6 +624,12 @@
     "longRunning": false
   },
   {
+    "name": "crawls.control",
+    "args": "CrawlControlArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
     "name": "crawls.rename",
     "args": "CrawlRenameArgs",
     "ret": "void",

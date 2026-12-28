@@ -185,6 +185,7 @@ async fn listing(app: &App, args: serde_json::Value) -> CmdResult {
         // Nur der neue Teil von (b): ein eigener, gerade angelegter Crawl (gespeichertes `Running` noch ohne
         // `owner_pid`) bleibt wie in 1.0 steuerbar.
         let foreign_led = l.occupancy(now).foreign_active_owner(std::process::id());
+        let (controllable, waiting) = (l.controllable(now), l.waits_for_resume(now));
         let end_reason = l.meta.end_reason.map(|r| r.as_str().to_string());
         let duration_ms = l.duration_ms.or_else(|| {
             l.meta.started_at.map(|start| {
@@ -232,6 +233,8 @@ async fn listing(app: &App, args: serde_json::Value) -> CmdResult {
                         .or(own.then_some(std::process::id())),
                     live,
                     controllable: own && !foreign_led,
+                    reachable: (foreign_led && controllable).then_some(true),
+                    waiting: (foreign_led && waiting).then_some(true),
                 },
             },
             project,
@@ -299,6 +302,48 @@ async fn listing(app: &App, args: serde_json::Value) -> CmdResult {
     to_json(&items)
 }
 
+/// Pausiert einen Crawl, den ein anderer Prozess führt, oder setzt ihn fort (OUT-286). Antwortet nach der Quittung des
+/// Besitzers; den neuen Zustand zeigen Verwaltung und Sitzung, sobald er in der Datei steht.
+async fn control(app: &App, args: CrawlControlArgs) -> CmdResult {
+    use os_store::control::{send_and_wait, ControlError, Request};
+    let open = app
+        .sessions()
+        .all()
+        .into_iter()
+        .find(|s| s.key.0 == args.id);
+    let path = match open {
+        Some(session) => session.path,
+        None => {
+            let id = args
+                .id
+                .parse()
+                .map_err(|_| CmdError::invalid_input("err-crawl-id", "id"))?;
+            path_of(app, id).await?
+        }
+    };
+    let request = match args.request {
+        CrawlControlRequest::Pause => Request::Pause,
+        CrawlControlRequest::Resume => Request::Resume,
+    };
+    let clock = app.config().clock.clone();
+    tokio::task::spawn_blocking(move || send_and_wait(&path, request, clock.as_ref()))
+        .await
+        .map_err(|e| internal("crawls.control", e.to_string()))?
+        .map_err(|e| match e {
+            ControlError::Unreachable => {
+                CmdError::new(ErrorCode::Unsupported, "err-crawl-owner-unreachable")
+            }
+            ControlError::NoAnswer => {
+                CmdError::new(ErrorCode::Timeout, "err-crawl-owner-no-answer").retryable()
+            }
+            ControlError::WrongState(_) => {
+                CmdError::new(ErrorCode::InvalidInput, "err-crawl-control-state")
+            }
+            ControlError::Store(e) => store_error(&e),
+        })?;
+    to_json(&())
+}
+
 async fn short(app: &App, args: serde_json::Value, action: &'static str) -> CmdResult {
     if action == "crawls.list" {
         return listing(app, args).await;
@@ -320,6 +365,9 @@ async fn short(app: &App, args: serde_json::Value, action: &'static str) -> CmdR
                 })
                 .collect::<Vec<_>>(),
         );
+    }
+    if action == "crawls.control" {
+        return control(app, parse_args(args)?).await;
     }
     if action == "crawls.generation" {
         // OUT-287: Die offene Verwaltung fragt damit nach Änderungen anderer Prozesse, ohne die Liste zu laden.
@@ -731,6 +779,7 @@ pub fn register(r: &mut Registry) {
     // OUT-287/OUT-150: Namen der Vergleiche für die Löschrückfrage; Änderungszähler des gemeinsamen Index.
     command!("crawls.comparisons", "IdsArgs", "string[]", false);
     command!("crawls.generation", "void", "CountResult", false);
+    command!("crawls.control", "CrawlControlArgs", "void", false);
     command!("crawls.rename", "CrawlRenameArgs", "void", false);
     command!("crawls.move", "CrawlMoveArgs", "CountResult", true);
     command!("crawls.lock", "IdsArgs", "void", false);
