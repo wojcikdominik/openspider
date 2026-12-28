@@ -249,6 +249,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .knoten .rest{display:flex;align-items:center;padding-left:calc(var(--tx) + 46px);font-size:.9375rem;color:var(--leise)}
 .spinne{--g:52px;left:var(--tx);top:22px}
 .spinne.fern svg{transform:scale(.82)}
+.knoten li:has(:hover,:focus-visible,[aria-pressed=true]){z-index:auto}
 /* Die Akte heftet sich erst an, wenn fünf Zeilen des Baums im Bild sind. */
 .halter{position:absolute;inset:256px calc(var(--rand) * -1) 0;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end}
 .akte{position:sticky;bottom:0;z-index:4;width:auto;max-width:none;height:180px;margin:0;padding:12px var(--rand) 0;background:var(--flaeche);pointer-events:auto}
@@ -278,7 +279,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .fuss nav{display:grid;grid-template-columns:1fr 1fr;width:100%}
 .fuss a{min-height:44px}
 }
-@media(max-width:379px){.kopf{column-gap:8px}.kopf-rechts{gap:4px}.marke{gap:7px;font-size:1.0625rem}.akte-taten{gap:15px}}
+@media(max-width:379px){.kopf{column-gap:8px}.kopf-rechts{gap:4px}.marke{gap:7px;font-size:1.0625rem}.akte-taten{gap:11px;font-size:.9375rem}}
 @media(forced-colors:active){.knopf,.frage,.schwarz code{border:1px solid}.knoten li::before,.saeule i{background:CanvasText}}
 
 /* Teams und Enterprise */
@@ -361,3 +362,4 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .uebergang{padding-inline:var(--rand)}
 .weiche.teil{padding-top:0;margin-top:0}
 .weiche .am-faden{padding-top:clamp(56px,6vw,88px)}
+@media(max-width:950px) and (max-height:480px){.auftakt h1{font-size:2.6rem}.auftakt{padding-top:12px}.auftakt .gross,.auftakt .taten{margin-top:12px}}
