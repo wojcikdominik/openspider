@@ -807,7 +807,10 @@ async fn monitor(
                     let errors = count_errors.then(|| error_count(&mut error_reader, path));
                     rep.progress("crawl", &snapshot, errors.flatten());
                 }
-                _ = ai_tick.tick() => ai_pauses.report(path, rep),
+                _ = ai_tick.tick() => {
+                    ai_pauses.report(path, rep);
+                    report_notices(&handle, rep);
+                }
                 changed = progress.changed() => {
                     if changed.is_err() || is_terminal(&progress.borrow()) {
                         break;
@@ -816,6 +819,7 @@ async fn monitor(
             }
         }
     }
+    report_notices(&handle, rep);
     rep.snapshot(
         &handle.progress(),
         count_errors
@@ -841,6 +845,17 @@ async fn monitor(
                     paused_by_signal = true;
                 }
             }
+        }
+    }
+}
+
+/// Meldungen der laufenden Engine, die auf der Kommandozeile erscheinen: verworfene Sitemap-Angaben (CRAWL-148).
+fn report_notices(handle: &CrawlHandle, rep: &Reporter) {
+    use os_engine::host_pace::NetworkNotice as N;
+    for notice in handle.take_network_notices() {
+        match notice {
+            N::SitemapEntryRejected(rejected) => rep.warn(rejected.message()),
+            N::CrawlDelayCapped { .. } | N::Throttled { .. } | N::ThrottleCleared { .. } => {}
         }
     }
 }

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wojcikdominik/openspider/main/docs/spec/schemas/osconfig.schema.json",
+  "schema_version": 1,
+  "speed": {
+    "threads": -1
+  }
+}

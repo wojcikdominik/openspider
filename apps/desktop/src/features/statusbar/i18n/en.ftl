@@ -42,3 +42,5 @@ u35-card-count = { $done } / { $total } URLs
 u35-card-rate = { $value } URLs/s
 u35-card-elapsed = Elapsed: { $value }
 u35-card-eta = Remaining: { $value }
+status-sitemap-relative = relative sitemap entry without a start URL: { $entry }
+status-sitemap-invalid = invalid sitemap entry: { $entry }

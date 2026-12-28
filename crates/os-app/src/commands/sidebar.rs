@@ -95,10 +95,28 @@ pub(crate) fn issue_rows(
 ) -> Vec<IssueRow> {
     let search = args.search.as_deref().unwrap_or("").to_lowercase();
     let catalog = os_analyze::issues::Issues::new(cfg);
+    let show = match args.show.unwrap_or_default() {
+        IssueShowDto::Found => os_analyze::issues::IssueShow::Found,
+        IssueShowDto::All => os_analyze::issues::IssueShow::All,
+        IssueShowDto::Disabled => os_analyze::issues::IssueShow::Disabled,
+    };
+    // UI-151: Kennzeichen „angepasst“ mit den Standardwerten, Kennzeichen „aus“.
+    let standard = |id: &str| {
+        catalog
+            .is_customised(id)
+            .then(|| catalog.standard().find(|e| e.id == id))
+            .flatten()
+            .map(|e| IssueBadge {
+                issue_type: catalog::issue_type(e.issue_type),
+                priority: catalog::priority(e.priority),
+            })
+    };
     catalog
-        .from_counts(counts)
+        .rows(counts, show)
         .into_iter()
         .map(|r| IssueRow {
+            standard: standard(&r.id),
+            disabled: catalog.by_id(&r.id).is_some_and(|e| !catalog.is_enabled(e)),
             detection: catalog.detection(&r.id).map(str::to_string),
             id: format!("{}/{}", r.tab, r.filter),
             tab: r.tab,

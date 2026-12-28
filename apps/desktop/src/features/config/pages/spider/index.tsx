@@ -3,6 +3,7 @@ import { definePage, f } from "../../frame/definePage";
 import type { ConfigPage, FieldDef } from "../../frame/types";
 import { presetFields, Presets } from "./Presets";
 import { Rendering, renderingFields } from "./Rendering";
+import { SitemapPreview } from "./SitemapPreview";
 
 const crawlFields: FieldDef[] = [
   f("scope.all_subdomains", { sectionKey: "config-sec-scope" }),
@@ -25,6 +26,10 @@ const crawlFields: FieldDef[] = [
   f("spider.javascript", { kind: "storeCrawl" }),
   f("spider.media", { kind: "storeCrawl" }),
   f("spider.iframes", { kind: "storeCrawl" }),
+  // CRAWL-058/059: zuletzt, die Vorschau der relativen Angaben (CRAWL-148) steht direkt unter dem Textfeld.
+  f("sitemaps.crawl_linked", { sectionKey: "config-sec-sitemaps" }),
+  f("sitemaps.auto_discover_robots", { enabledWhen: { path: "sitemaps.crawl_linked", equals: true } }),
+  f("sitemaps.urls", { kind: "lines", hintKey: "config-hint-sitemaps-urls" }),
 ];
 
 const extractionFields: FieldDef[] = [
@@ -94,7 +99,7 @@ const advancedFields: FieldDef[] = [
 ];
 
 export const pages: ConfigPage[] = [
-  definePage({ id: "spider-crawl", group: "spider", order: 10, fields: crawlFields }),
+  definePage({ id: "spider-crawl", group: "spider", order: 10, fields: crawlFields, After: SitemapPreview }),
   definePage({ id: "spider-extraction", group: "spider", order: 20, fields: extractionFields, anchors: ["extraction"] }),
   definePage({ id: "spider-limits", group: "spider", order: 30, fields: limitsFields, anchors: ["limits"] }),
   {

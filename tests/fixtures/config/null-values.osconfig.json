@@ -1,0 +1,11 @@
+{
+  "$schema": "../../../docs/spec/schemas/osconfig.schema.json",
+  "schema_version": null,
+  "limits": {
+    "max_depth": null,
+    "max_urls": 250
+  },
+  "speed": null,
+  "scope": { "include": [], "exclude": [".*/privat/.*"] },
+  "unbekannt": null
+}

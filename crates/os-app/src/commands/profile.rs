@@ -85,7 +85,8 @@ fn load<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
 fn save<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         let args: ProfileSaveArgs = parse_args(args)?;
-        let cfg = decode(args.config)?;
+        let mut cfg = decode(args.config)?;
+        os_analyze::issues::normalize_overrides(&mut cfg);
         valid(&cfg)?;
         let store = store(app);
         app.write_queue()
@@ -141,9 +142,7 @@ fn import<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
             .write_queue()
             .submit_admin(move || {
                 let path = Path::new(&path);
-                let name = path
-                    .file_stem()
-                    .and_then(|n| n.to_str())
+                let name = os_model::config::profile_file_stem(path)
                     .ok_or_else(|| CmdError::invalid_input("err-profile-name", "path"))?;
                 let (loaded, credentials) = read_export(path, password.as_deref())?;
                 valid(&loaded.config)?;
