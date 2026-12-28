@@ -60,7 +60,9 @@ fn refusal(
     now: Timestamp,
 ) -> Option<Reason> {
     let state = l.effective_state(now);
-    if l.occupied(now) && !(action == CrawlAction::Rename && state == CrawlState::Running) {
+    // Umbenennen bleibt erlaubt, solange der Crawl läuft oder sein Besitzer auf das Fortsetzen wartet (OUT-286).
+    let renamable = state == CrawlState::Running || l.waits_for_resume(now);
+    if l.occupied(now) && !(action == CrawlAction::Rename && renamable) {
         return Some(if state == CrawlState::Paused {
             Reason::OwnerWaiting
         } else {

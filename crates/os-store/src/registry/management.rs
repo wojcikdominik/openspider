@@ -352,6 +352,8 @@ impl Manager {
                 }
             }
         }
+        // OUT-286: Eine liegengebliebene Anforderung an den früheren Besitzer gehört zum Crawl.
+        let _ = std::fs::remove_file(crate::control::path_for(&l.path, id));
         self.index.conn.execute(
             "DELETE FROM entries WHERE path=?1",
             [l.path.to_string_lossy().as_ref()],

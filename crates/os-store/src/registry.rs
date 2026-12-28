@@ -55,6 +55,8 @@ pub struct CrawlListing {
     pub duration_ms: Option<u64>,
     /// Anlegezeit als Heartbeat-Rückfall vor dem ersten Engine-Batch.
     pub created_at: Option<Timestamp>,
+    /// Der Besitzerprozess meldet, dass er Anforderungen annimmt (`control` = `1`, OUT-286).
+    pub control: bool,
 }
 
 /// Liste samt der Dateien, die nicht gelesen werden konnten.
@@ -193,6 +195,14 @@ fn read_listing_conn(path: &Path, conn: &Connection) -> Result<CrawlListing, Sto
         )
         .optional()?
         .and_then(|s| Timestamp::from_db(&s).ok());
+    let control = conn
+        .query_row(
+            "SELECT value FROM crawl_meta WHERE key='control'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .is_some_and(|v| v == "1");
     let (file_bytes, modified_ms) = file_stats(path)?;
     Ok(CrawlListing {
         path: path.to_path_buf(),
@@ -204,6 +214,7 @@ fn read_listing_conn(path: &Path, conn: &Connection) -> Result<CrawlListing, Sto
         queued,
         duration_ms,
         created_at,
+        control,
     })
 }
 
@@ -237,6 +248,22 @@ impl CrawlListing {
             owner_kind: self.meta.owner_kind.clone(),
             owner_pid: self.meta.owner_pid.clone(),
         }
+    }
+
+    /// Ob der Besitzerprozess angehalten hat und auf das Fortsetzen wartet (OUT-286): „Pausiert“ mit aktivem Besitzer,
+    /// der Anforderungen annimmt.
+    pub fn waits_for_resume(&self, now: Timestamp) -> bool {
+        self.control && self.meta.state == CrawlState::Paused && self.active_owner(now).is_some()
+    }
+
+    /// Ob sich der Crawl über den Steuerkanal seines Besitzers pausieren oder fortsetzen lässt (OUT-286).
+    pub fn controllable(&self, now: Timestamp) -> bool {
+        crate::control::reachable_at(
+            self.control,
+            self.meta.owner_pid.as_deref(),
+            self.meta.heartbeat_at,
+            now,
+        ) && matches!(self.meta.state, CrawlState::Running | CrawlState::Paused)
     }
 
     /// PID des aktiven Besitzers (`owner_pid` nicht leer, `heartbeat_at` höchstens 10 000 ms alt, unabhängig vom
