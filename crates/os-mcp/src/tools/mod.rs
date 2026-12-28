@@ -1,5 +1,5 @@
 //! Werkzeuge des MCP-Servers (AGENT-004, AGENT-010 … AGENT-013): `list_crawls`, `crawl_overview`,
-//! `query_urls`, `url_details`, `list_issues`. Alle seitenstämmigen Felder (Titel, Texte, Ankertexte, Alt-Texte,
+//! `query_urls`, `url_details`, `list_issues`, dazu `diagnose_crawl` (AGENT-022). Alle seitenstämmigen Felder (Titel, Texte, Ankertexte, Alt-Texte,
 //! Header, Adressen …) stehen ausschließlich in `ToolOutput.untrusted`; die Zusammenfassung enthält nur
 //! Zähler, Zustände und Katalogdaten.
 //!
@@ -234,7 +234,8 @@ mod tests {
                 "export",
                 "list_catalog",
                 "url_content",
-                "url_screenshot"
+                "url_screenshot",
+                "diagnose_crawl"
             ]
         );
         assert_eq!(
@@ -242,7 +243,7 @@ mod tests {
                 .iter()
                 .filter(|t| t.class() == ToolClass::Read)
                 .count(),
-            10
+            11
         );
         for t in &tools {
             assert_eq!(t.input_schema()["type"], "object", "{}", t.name());
@@ -259,7 +260,7 @@ mod m4_tests {
     // spec: AGENT-030
     // spec: AGENT-042
     // spec: UI-004 [M4]
-    // Mit Schalter kommen die gebauten KI-Werkzeuge zu den 17 übrigen hinzu, ohne ihn keines.
+    // Mit Schalter kommen die gebauten KI-Werkzeuge zu den 18 übrigen hinzu, ohne ihn keines.
     #[test]
     fn ai_tools_are_offered_only_with_the_switch_and_never_as_placeholders() {
         let names = |preview| {
@@ -270,8 +271,8 @@ mod m4_tests {
         };
         let off = names(PreviewSwitch::OFF);
         let on = names(PreviewSwitch::ON);
-        assert_eq!(off.len(), 17);
-        assert_eq!(on.len(), 21);
+        assert_eq!(off.len(), 18);
+        assert_eq!(on.len(), 22);
         for ai in super::AI_TOOLS {
             let tool = super::all().into_iter().find(|t| t.name() == ai).unwrap();
             assert!(tool.available(), "{ai}");
