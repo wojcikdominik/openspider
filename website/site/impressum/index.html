@@ -9,7 +9,8 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/impressum/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/legal/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/impressum/">
-<link rel="stylesheet" href="/assets/site.css?v=20261104">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612282">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612282">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Impressum | OpenSpider">
@@ -31,15 +32,19 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 </head>
 <body>
-<a class="skip" href="#main">Zum Inhalt</a>
-<div class="wrap">
-<header class="site-header">
-<a class="brand" href="/" aria-label="OpenSpider · Startseite"><img src="/assets/brand/openspider-mark.svg" width="40" height="40" alt="">OpenSpider</a>
-<nav aria-label="Hauptnavigation"><a href="/funktionen/">Funktionen</a><a href="/download/">Download</a><a href="/faq/">FAQ</a><a class="language" href="/en/legal/" lang="en" hreflang="en" aria-label="Read in English">EN</a></nav>
+<a class="sprung" href="#main">Zum Inhalt</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/" aria-label="OpenSpider, Startseite"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Hauptnavigation"><a href="/funktionen/">Funktionen</a><a href="/teams/">Teams</a><a href="/enterprise/">Enterprise</a><a href="/handbuch/">Handbuch</a></nav>
+<div class="kopf-rechts"><a href="/en/legal/" lang="en" hreflang="en" aria-label="Read in English">EN</a><a class="kopf-laden" href="/download/">Herunterladen</a></div>
 </header>
-<main id="main" tabindex="-1">
-<section class="page-intro"><p class="eyebrow">Rechtliches</p><h1>Impressum</h1></section>
-<section class="legal">
+<!-- /bau:kopf -->
+<main id="main" tabindex="-1" class="lese recht">
+<div class="lese-kopf">
+<h1>Impressum</h1>
+</div>
+<div class="prosa">
 <h2>Angaben gemäß § 5 DDG</h2>
 <p>Wojcik Beratungs und Beteiligungs UG (haftungsbeschränkt)<br>Schönhauser Allee 169a<br>10435 Berlin</p>
 <p>Vertreten durch den Geschäftsführer Dominik Wojcik</p>
@@ -60,9 +65,17 @@
 <h2>Urheberrecht und Lizenz</h2>
 <p>Der Quellcode von OpenSpider steht unter der Apache License 2.0. Name und Logo von OpenSpider sind von dieser Lizenz nicht erfasst. Die übrigen Inhalte dieser Website unterliegen dem deutschen Urheberrecht; ihre Vervielfältigung, Bearbeitung, Verbreitung und jede Art der Verwertung außerhalb der Grenzen des Urheberrechts bedürfen der schriftlichen Zustimmung.</p>
 <p><small>OpenSpider ist ein Angebot der Wojcik Beratungs und Beteiligungs UG (haftungsbeschränkt).</small></p>
-</section>
-</main>
-<footer><div><strong>OpenSpider</strong><p>Für Menschen und KI-Agenten.</p><small>Code: Apache-2.0</small></div><nav aria-label="Weitere Links"><a href="/handbuch/">Handbuch</a><a href="/neuigkeiten/">Neuigkeiten</a><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a><a href="https://github.com/wojcikdominik/openspider">GitHub ↗</a></nav></footer>
 </div>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open Source, Apache-2.0</p>
+<nav aria-label="Weitere Links">
+<ul><li><a href="/funktionen/">Funktionen</a></li><li><a href="/download/">Download</a></li><li><a href="/teams/">Teams</a></li><li><a href="/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/handbuch/">Handbuch</a></li><li><a href="/faq/">Häufige Fragen</a></li><li><a href="/neuigkeiten/">Neuigkeiten</a></li><li><a href="/blog/">Blog</a></li><li><a href="/beta/">Rückmeldung</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/impressum/" aria-current="page">Impressum</a></li><li><a href="/datenschutz/">Datenschutz</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
 </body>
 </html>
