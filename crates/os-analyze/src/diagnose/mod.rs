@@ -438,12 +438,20 @@ fn scan(
     Ok(hosts)
 }
 
+/// Zeile der Start-URL.
+struct StartRow {
+    id: i64,
+    status: Option<i64>,
+    reason: Option<String>,
+    blocked: bool,
+}
+
 /// Zeile der Start-URL im Spider-Modus.
 fn start_row(
     conn: &Connection,
     mode: CrawlMode,
     start_url: Option<&str>,
-) -> Result<Option<(i64, Option<i64>, Option<String>, bool)>, DiagnoseError> {
+) -> Result<Option<StartRow>, DiagnoseError> {
     let (CrawlMode::Spider, Some(url)) = (mode, start_url) else {
         return Ok(None);
     };
@@ -452,7 +460,14 @@ fn start_row(
             "SELECT id, status_code, no_response_reason, robots_blocked FROM urls WHERE crawl_depth = 0 \
               ORDER BY (url = ?1 OR address = ?1) DESC, id LIMIT 1",
             [url],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| {
+                Ok(StartRow {
+                    id: r.get(0)?,
+                    status: r.get(1)?,
+                    reason: r.get(2)?,
+                    blocked: r.get(3)?,
+                })
+            },
         )
         .optional()?)
 }
@@ -586,7 +601,7 @@ pub fn run(
     let meta = file.meta()?;
     let start = start_row(conn, meta.mode, meta.start_url.as_deref())?;
     let conditions = conditions(tabs);
-    let mut hosts = scan(conn, &conditions, start.as_ref().map(|s| s.0))?;
+    let mut hosts = scan(conn, &conditions, start.as_ref().map(|s| s.id))?;
     let mut search = None;
     if let Some(wanted) = &options.host {
         let wanted = wanted.trim().to_ascii_lowercase();
@@ -662,12 +677,18 @@ fn findings(
     run: &Run<'_>,
     conn: &Connection,
     meta: &os_store::CrawlMeta,
-    start: Option<&(i64, Option<i64>, Option<String>, bool)>,
+    start: Option<&StartRow>,
     one_host: bool,
 ) -> Result<Vec<Finding>, DiagnoseError> {
     let mut out = Vec::new();
 
-    if let Some((id, status, reason, blocked)) = start {
+    if let Some(StartRow {
+        id,
+        status,
+        reason,
+        blocked,
+    }) = start
+    {
         let failed = match status {
             Some(0) => true,
             Some(code) => (400..600).contains(code),

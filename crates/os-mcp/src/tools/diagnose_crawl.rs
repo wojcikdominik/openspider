@@ -38,7 +38,7 @@ impl Tool for DiagnoseCrawl {
          numbers, an explanation and suggestions that name the setting. Reads only the crawl file; also works \
          while the crawl is running (numbers are then preliminary). Per finding, metrics.urls is the number \
          of affected URLs and query names the tab and filter for query_urls (total = rows of that filter) or \
-         a report. If the filter also contains other URLs, exact is false and sql (for sql_query) returns \
+         a report (export_kind = kind of the export tool). If the filter also contains other URLs, exact is false and sql (for sql_query) returns \
          exactly the affected URLs. Up to 3 example URLs and hosts per finding are in the marked data block. \
          host restricts everything to one host; then pass query_search from the data block as search to \
          query_urls. max_findings 1 to 20 (default 8); omitted counts the findings left out. lang selects the \
@@ -233,6 +233,13 @@ fn finding(f: &Finding, lang: Lang) -> Json {
     }
     if let Some(report) = f.report {
         query.insert("report".into(), json!(report));
+        // `export` führt „Queued URLs“ als Bulk-Export, „Crawl Overview“ als Report.
+        let kind = if report == "Queued URLs" {
+            "bulk"
+        } else {
+            "report"
+        };
+        query.insert("export_kind".into(), json!(kind));
     }
     query.insert("exact".into(), json!(f.sql.is_none()));
     if let Some(sql) = f.sql.as_deref().filter(|s| !sql_names_hosts(s)) {
