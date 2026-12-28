@@ -1,5 +1,9 @@
 //! CRAWL-115: Abrufe der App außerhalb des Crawls (llms.txt, robots.txt laden, Live-Bild) senden eigene Header und
 //! `Accept-Language` nur an die Hosts des Crawls.
+
+// Test support reads the crawl file directly to find the row of an image.
+#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
