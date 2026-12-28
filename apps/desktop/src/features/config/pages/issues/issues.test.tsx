@@ -109,7 +109,7 @@ describe("Issues-Tab", () => {
     const all = [
       row(DUPLICATE, off ? { disabled: true } : {}),
       row(ALT, { priority: "high", standard: { issueType: "issue", priority: "low" } }),
-      row(OFF, { count: 0, disabled: true }),
+      row(OFF, { count: 0, disabled: !overrides()?.some((o) => o.id === OFF.id && o.enabled) }),
     ];
     return all.filter((r) => (show === "all" ? true : show === "disabled" ? r.disabled : !r.disabled));
   };
@@ -135,6 +135,29 @@ describe("Issues-Tab", () => {
     expect(within(zero).getByText("off")).toBeInTheDocument();
     show("disabled");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Page Titles: Duplicate" })).toBeNull());
+  });
+
+  // spec: UI-151, UI-110
+  it("schaltet ein abgeschaltetes Issue über das Kontextmenü wieder ein", async () => {
+    fake.config = setPath(fake.config, "issues.overrides", [{ id: ALT.id, priority: "High" }]);
+    await mount();
+    const choose = async (issue: string, item: string) => {
+      fireEvent.contextMenu(await screen.findByRole("button", { name: issue }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+    };
+    await choose("Page Titles: Duplicate", "Turn off issue");
+    await waitFor(() => expect(overrides()).toHaveLength(2));
+    show("disabled");
+    // Katalogeintrag: Der Eintrag in der Liste entfällt, andere Anpassungen bleiben.
+    await choose("Page Titles: Duplicate", "Turn on issue");
+    await waitFor(() => expect(overrides()).toEqual([{ id: ALT.id, priority: "High" }]));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Page Titles: Duplicate" })).toBeNull());
+    // Ab Werk abgeschaltet: Das Einschalten steht als Abweichung in der Liste.
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Images: Missing Title Attribute" }));
+    expect(await screen.findByRole("menuitem", { name: "Turn on issue" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Turn off issue" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Turn on issue" }));
+    await waitFor(() => expect(overrides()).toEqual([{ id: ALT.id, priority: "High" }, { id: OFF.id, enabled: true }]));
   });
 
   // spec: UI-151, UI-110
