@@ -79,7 +79,7 @@ async fn images_without_title_are_found_per_instance_and_listed_per_url() {
     assert_eq!(c.hits("Images", TITLE), expected);
 
     let table = c.bulk("Images:Images Missing Title Attribute");
-    let reference = c.bulk("Images:Images Missing Alt Text");
+    let reference = c.bulk("Images:Images Missing Alt Text Inlinks");
     assert_eq!(table[0], reference[0], "Instanzspalten aus ONPAGE-181");
     let at = |name: &str| table[0].iter().position(|h| h == name).unwrap();
     let (from, to) = (at("From"), at("To"));
