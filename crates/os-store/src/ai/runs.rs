@@ -54,6 +54,23 @@ pub fn shadow_answers(conn: &Connection, keep: Option<&str>) -> Result<(), Store
     Ok(())
 }
 
+/// Wie [`shadow_answers`] für eigene Prompts (04 INTEG-170): Ergebnisse, Vektoren und Text-Hashes des Tests stehen nur in leeren
+/// temporären Tabellen dieser Verbindung.
+pub fn shadow_prompt_results(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute_batch(
+        "DROP TABLE IF EXISTS temp.ai_prompt_results;
+         DROP TABLE IF EXISTS temp.ai_embeddings;
+         DROP TABLE IF EXISTS temp.url_ext;
+         CREATE TEMP TABLE ai_prompt_results AS SELECT * FROM main.ai_prompt_results WHERE 0;
+         CREATE UNIQUE INDEX temp.ai_prompt_results_test ON ai_prompt_results(url_id, prompt_id, prompt_version);
+         CREATE TEMP TABLE ai_embeddings AS SELECT * FROM main.ai_embeddings WHERE 0;
+         CREATE UNIQUE INDEX temp.ai_embeddings_test
+           ON ai_embeddings(url_id, prompt_id, prompt_version, provider, model, dimensions);
+         CREATE TEMP TABLE url_ext AS SELECT * FROM main.url_ext WHERE 0;",
+    )?;
+    Ok(())
+}
+
 /// Protokollzeilen eines Laufs in Schreibreihenfolge.
 pub fn requests_of(conn: &Connection, run_id: i64) -> Result<Vec<LoggedRequest>, StoreError> {
     let mut rows = super::requests::list(conn, &RequestFilter::default())?;

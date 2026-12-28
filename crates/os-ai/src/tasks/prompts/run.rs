@@ -401,7 +401,7 @@ impl<'a> Session<'a> {
     }
 
     /// Mit den Bildern des Crawls; ohne sie haben Prompts mit Bild-Eingabe keine Einträge.
-    fn with_images(mut self, images: Option<&RunImages>) -> Self {
+    pub(super) fn with_images(mut self, images: Option<&RunImages>) -> Self {
         self.pictures = images
             .filter(|_| self.prompts.iter().any(Planned::takes_image))
             .map(Pictures::new);
@@ -1184,6 +1184,48 @@ impl<'a> Session<'a> {
                 ..PromptCommit::default()
             },
         )
+    }
+
+    /// Eingabe des ersten Prompts für eine URL und die gesendeten Texte, wie sie der Anbieter bekommt (INTEG-170).
+    pub(super) fn single_input(
+        &self,
+        url_id: i64,
+    ) -> Result<(Result<Composed, AiStatus>, Vec<String>), StoreError> {
+        let Some((_, _, input)) = self.compose(&[(url_id, vec![0])])?.pop() else {
+            return Ok((Err(AiStatus::SkippedInputUnavailable), Vec::new()));
+        };
+        let p = &self.prompts[0];
+        let parts = input.as_ref().map(|input| match p.category {
+            PromptCategory::Chat => input.parts.clone(),
+            PromptCategory::Moderation => vec![input.text()],
+            PromptCategory::Embeddings => vec![p.context.wrap(&input.text())],
+        });
+        let parts = parts.unwrap_or_default();
+        Ok((input, parts))
+    }
+
+    /// Sendet den ersten Prompt für eine URL über denselben Weg wie ein Lauf (INTEG-170).
+    pub(super) async fn single(
+        &self,
+        run: &Run<'_>,
+        url_id: i64,
+        input: Composed,
+    ) -> Result<(), StoreError> {
+        let p = &self.prompts[0];
+        if p.takes_image() {
+            return self.image(run, url_id, vec![(0, input)]).await;
+        }
+        if p.category != PromptCategory::Embeddings {
+            return self.entry(run, 0, url_id, input).await;
+        }
+        let text = input.text();
+        let shared = SharedText {
+            hash: p.context.hash_of(&text),
+            text,
+            redactions: input.redactions,
+            pages: vec![url_id],
+        };
+        self.bundle(run, 0, vec![shared]).await
     }
 
     /// Verteilt einen Seitenblock auf die Warteschlangen der Anbieter; Einträge ohne Request sind danach geschrieben.

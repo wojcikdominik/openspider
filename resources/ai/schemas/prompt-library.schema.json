@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openspider.de/schemas/prompt-library.schema.json",
+  "title": "Prompt-Bibliothek (04 INTEG-168, INTEG-169, INTEG-190)",
+  "description": "Mitgelieferte Vorlagen und exportierte Prompts. Eindeutige Kennungen je Anbieter prüft der Leser (os_ai::tasks::prompts::library).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "formatVersion",
+    "prompts"
+  ],
+  "properties": {
+    "formatVersion": {
+      "const": 1
+    },
+    "version": {
+      "type": "string"
+    },
+    "providers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "providerSystemPrompt": {
+            "type": "string"
+          },
+          "providerSendEmptyInput": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "prompts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/prompt"
+      }
+    }
+  },
+  "$defs": {
+    "prompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "provider",
+        "category",
+        "model",
+        "input"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string",
+          "pattern": "^(openai|anthropic|gemini|ollama|openrouter|custom:.+)$"
+        },
+        "category": {
+          "enum": [
+            "chat",
+            "embeddings",
+            "moderation"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input": {
+          "$ref": "#/$defs/input"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "systemPrompt": {
+          "type": "string"
+        },
+        "ignoreProviderSystemPrompt": {
+          "type": "boolean"
+        },
+        "sendEmptyInput": {
+          "enum": [
+            "inherit",
+            "send",
+            "skip"
+          ]
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "value"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {}
+            }
+          }
+        },
+        "segment": {
+          "type": "string"
+        },
+        "limitContent": {
+          "type": "boolean"
+        },
+        "maxContentChars": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "minAppVersion": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "category": {
+                "const": "moderation"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "provider": {
+                "const": "openai"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "category": {
+                "const": "embeddings"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "provider": {
+                "not": {
+                  "const": "anthropic"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "category": {
+                "enum": [
+                  "embeddings",
+                  "moderation"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "type": {
+                    "not": {
+                      "const": "image"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "category": {
+                "const": "chat"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "prompt"
+            ],
+            "properties": {
+              "prompt": {
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "input": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "pageText",
+                "html",
+                "image",
+                "none"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "extractor"
+          ],
+          "properties": {
+            "type": {
+              "const": "customExtraction"
+            },
+            "extractor": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "fields"
+          ],
+          "properties": {
+            "type": {
+              "const": "urlDetails"
+            },
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "Address",
+                  "Title 1",
+                  "Title 2",
+                  "Meta Description 1",
+                  "Meta Description 2",
+                  "H1-1",
+                  "H1-2",
+                  "H2-1",
+                  "H2-2",
+                  "Word Count"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

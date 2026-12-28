@@ -2,14 +2,18 @@
 //! Einwilligung, den Cache und das Protokoll aller KI-Läufe (08 AI-001).
 //!
 //! * [`input`]: aus Prompt und Seitenangaben die gesendeten Teile (Platzhalter, Schwärzung, Kürzung, leere Eingaben).
+//! * [`library`]: mitgelieferte Vorlagen, eigene Prompts als Datei.
 //! * [`moderation`]: Zugang zur Moderation von OpenAI.
 //! * [`run`]: Voranschlag und Lauf, nach dem Crawl als Auftrag, während des Crawls aus der KI-Warteschlange.
+//! * [`tester`]: ein Prompt für eine URL, ohne die Ergebnisse des Crawls zu ändern.
 //!
 //! Form und Prüfung der Prompts stehen in `os_model::ai::prompts`, die Ergebnisse in `os_store::ai::prompt_results`.
 mod images;
 pub mod input;
+pub mod library;
 pub mod moderation;
 pub mod run;
+pub mod tester;
 
 use os_model::ai::prompts::{read_prompts, PromptCategory, PromptDef, PromptEntry, PromptIssue};
 use os_model::ai::AiStatus;

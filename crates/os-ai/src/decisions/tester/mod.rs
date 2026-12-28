@@ -135,7 +135,7 @@ fn setting(env: &RunEnv, question: &QuestionDef, path: TestPath) -> RoutingSetti
 }
 
 /// Ersetzt Bilddaten im angezeigten Körper durch ihre Größe.
-fn without_images(value: &mut Value) {
+pub(crate) fn without_images(value: &mut Value) {
     match value {
         Value::String(s) => {
             let data = s
@@ -156,7 +156,7 @@ fn without_images(value: &mut Value) {
 }
 
 /// Ersetzt Geheimnisse des Anbieters in allen Texten des angezeigten Körpers (Seiteninhalt kann sie enthalten).
-fn mask(value: &mut Value, redact: &dyn Fn(String) -> String) {
+pub(crate) fn mask(value: &mut Value, redact: &dyn Fn(String) -> String) {
     match value {
         Value::String(s) => *s = redact(std::mem::take(s)),
         Value::Array(items) => items.iter_mut().for_each(|v| mask(v, redact)),
