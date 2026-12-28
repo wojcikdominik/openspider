@@ -372,6 +372,10 @@ async fn recrawl<F: Fetch>(
         }
     }
     stored.sort_unstable_by_key(|id| id.0);
+    // TECH-323: Bilder, die erst die neu gecrawlten Seiten nennen.
+    if matches!(sh.social.next(), crate::social::Next::Start) {
+        crate::heap(|| crate::social::run(Arc::clone(&sh), file.to_path_buf())).await;
+    }
 
     let flushed = writer.flush().await.is_ok() && writer.checkpoint().await.is_ok();
     let shared_error = sh.error.lock().unwrap_or_else(|p| p.into_inner()).take();
@@ -413,6 +417,7 @@ const OWNED: &[(&str, &str)] = &[
     ("sitemap_entries", "url_id"),
     ("page_html", "url_id"),
     ("page_ai_inputs", "url_id"),
+    ("social_tags", "page_id"),
 ];
 
 /// Tabellen mit Verweisen auf eine URL, die beim Entfernen auf NULL gesetzt werden: `(Tabelle, Spalte)`.

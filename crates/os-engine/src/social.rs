@@ -1,0 +1,524 @@
+//! Social-Bilder prüfen (TECH-323): Status, Format, Größe und Maße der Bilder aus `og:image` und `twitter:image`.
+//!
+//! Der Abruf ist ein **Hilfsabruf**: Er legt keine Zeile in `urls` an und zählt nirgends mit. Sonst gelten alle Regeln des
+//! Crawls: derselbe Abrufer (User-Agent, Header, Anmeldung, Proxy, „URLs je Sekunde“), Zielschutz vor robots.txt, robots.txt,
+//! Tempo und Obergrenze je Host, Sitzungsschutz, Wiederholungen, Weiterleitungen bis CRAWL-072. Gelesen werden höchstens
+//! `social.image_max_bytes` und das eine Byte (bzw. der Netzblock), an dem die Überschreitung erkennbar ist.
+//!
+//! Geprüft wird, wenn die Warteschlange des Crawls leer ist (`crawl::run`), vor dem Endzustand: Dann steht fest, welche
+//! Bilder der Crawl selbst abgerufen hat; deren Antwort wird übernommen. Pause und Stopp wirken vor jedem Abruf; beim
+//! Fortsetzen fehlen in `social_images` genau die offenen Bilder. Ein Bild wird je Crawl höchstens einmal abgerufen, auch
+//! als gemeinsames Ziel mehrerer Weiterleitungen.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use os_fetch::robots::RobotsDecision;
+use os_fetch::{BodyLimit, Fetch, FetchOutcome, FetchPurpose, FetchRequest, FetchResult};
+use os_model::{
+    CrawlConfig, CrawlMode, NoResponseReason, ParsedPage, SocialImageWrite, Timestamp, WriteBatch,
+};
+use os_store::{CrawlFile, OpenMode, StoreError};
+use tokio::sync::OnceCell;
+use tokio::task::JoinSet;
+use url::Url;
+
+use crate::error::EngineError;
+use crate::redirect;
+use crate::retry::{self, RetryDecision};
+use crate::worker::{Failure, Shared, STOP_NONE};
+
+/// `crawl_meta`-Schlüssel: Social-Metadaten wurden bei diesem Crawl erhoben (`1`) oder nicht (`0`). Fehlt er, stammt die
+/// Datei aus einer Version ohne diese Erfassung.
+pub(crate) const META_CAPTURED: &str = "social_captured";
+
+/// So viele offene Bilder je Abfrage der Crawl-Datei.
+const PAGE: usize = 500;
+
+/// Meta-Eintrag eines beginnenden Crawls.
+pub(crate) fn captured_meta(cfg: &CrawlConfig) -> (String, String) {
+    let on = cfg.extraction.social && cfg.mode != CrawlMode::Serp;
+    (META_CAPTURED.to_string(), i32::from(on).to_string())
+}
+
+fn enabled(cfg: &CrawlConfig) -> bool {
+    cfg.extraction.social && cfg.extraction.social_images
+}
+
+/// Stand der Prüfung innerhalb eines Laufs.
+#[derive(Debug, Default)]
+pub(crate) struct Social {
+    /// Seit der letzten Prüfung kam eine Seite mit Social-Bild hinzu (oder der Lauf setzt einen Crawl fort).
+    pending: AtomicBool,
+    running: AtomicBool,
+}
+
+/// Was am Ende der Warteschlange zu tun ist.
+pub(crate) enum Next {
+    /// Nichts offen: Der Crawl ist fertig.
+    Done,
+    /// Prüfung jetzt starten.
+    Start,
+    /// Die Prüfung läuft noch.
+    Running,
+}
+
+impl Social {
+    /// Merkt sich, dass offene Bilder in der Datei stehen können.
+    pub(crate) fn mark(&self, cfg: &CrawlConfig) {
+        if enabled(cfg) {
+            self.pending.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Wie [`mark`](Self::mark), wenn die Seite ein Social-Bild nennt.
+    pub(crate) fn note(&self, cfg: &CrawlConfig, page: &ParsedPage) {
+        let image = |p: &str| {
+            page.social
+                .iter()
+                .any(|t| t.property == p && t.url.is_some())
+        };
+        if image("og:image") || image("twitter:image") {
+            self.mark(cfg);
+        }
+    }
+
+    /// Steht noch Arbeit aus? Dann hält ein Pause- oder Stoppwunsch noch etwas an (CRAWL-130).
+    pub(crate) fn open(&self) -> bool {
+        self.running.load(Ordering::SeqCst) || self.pending.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn next(&self) -> Next {
+        if self.running.load(Ordering::SeqCst) {
+            Next::Running
+        } else if self.pending.swap(false, Ordering::SeqCst) {
+            self.running.store(true, Ordering::SeqCst);
+            Next::Start
+        } else {
+            Next::Done
+        }
+    }
+}
+
+struct Running<'a>(&'a Social);
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.running.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Prüft alle offenen Social-Bilder der Crawl-Datei.
+pub(crate) async fn run<F: Fetch>(sh: Arc<Shared<F>>, file: PathBuf) {
+    let _running = Running(&sh.social);
+    match check_all(&sh, file).await {
+        Ok(()) => {}
+        Err(Failure::Writer) => sh.abort.store(true, Ordering::SeqCst),
+        Err(Failure::Engine(e)) => sh.fail(e),
+    }
+}
+
+fn stopped<F: Fetch>(sh: &Shared<F>) -> bool {
+    sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE || sh.abort.load(Ordering::SeqCst)
+}
+
+async fn check_all<F: Fetch>(sh: &Arc<Shared<F>>, file: PathBuf) -> Result<(), Failure> {
+    sh.writer.flush().await?;
+    let cx = Arc::new(Cx {
+        store: Arc::new(Mutex::new(blocking(move || Store::open(&file)).await?)),
+        hops: Mutex::default(),
+    });
+    let mut after = String::new();
+    while !stopped(sh) {
+        let from = after.clone();
+        let open = cx.read(move |s| s.open_images(&from)).await?;
+        let Some(last) = open.last() else {
+            break;
+        };
+        after.clone_from(last);
+        let mut open = open.into_iter();
+        let mut set: JoinSet<Result<(), Failure>> = JoinSet::new();
+        loop {
+            let threads = sh.ctl.threads.load(Ordering::SeqCst);
+            let threads = threads.min(sh.ctl.memory_threads.load(Ordering::SeqCst));
+            while set.len() < threads.max(1) as usize && !stopped(sh) {
+                let Some(url) = open.next() else {
+                    break;
+                };
+                let (sh, cx) = (Arc::clone(sh), Arc::clone(&cx));
+                set.spawn(crate::heap(move || async move {
+                    check_one(&sh, &cx, url).await
+                }));
+            }
+            match set.join_next().await {
+                None => break,
+                Some(Ok(result)) => result?,
+                Some(Err(e)) => {
+                    return Err(Failure::Engine(EngineError::Join(format!(
+                        "Prüfung der Social-Bilder: {e}"
+                    ))))
+                }
+            }
+        }
+        // Danach stehen die Ergebnisse in der Datei; im Speicher bleiben nur Ziele von Weiterleitungen.
+        sh.writer.flush().await?;
+        cx.lock_hops().retain(|_, h| h.redirected);
+    }
+    Ok(())
+}
+
+async fn check_one<F: Fetch>(sh: &Arc<Shared<F>>, cx: &Cx, address: String) -> Result<(), Failure> {
+    let mut url = address.clone();
+    let mut hops = 0;
+    let answer = loop {
+        let hop = match cx.hop(sh, &url, hops > 0).await {
+            Ok(hop) => hop,
+            Err(Halt::Skip) => return Ok(()),
+            Err(Halt::Failed(e)) => return Err(e),
+        };
+        match hop.redirect {
+            Some(target) if hops < sh.cfg.limits.max_redirects => {
+                hops += 1;
+                url = target;
+            }
+            _ => break hop.answer,
+        }
+    };
+    let mut batch = WriteBatch::default();
+    batch.social_images.push(SocialImageWrite {
+        url: address,
+        final_url: answer.final_url.unwrap_or(url),
+        status_code: answer.status_code,
+        status: answer.status,
+        content_type: answer.content_type,
+        format: answer.format,
+        size_bytes: answer.size_bytes,
+        dimensions: answer.dimensions,
+        fetched_at: answer.fetched_at,
+    });
+    sh.writer.send(batch).await?;
+    Ok(())
+}
+
+/// Warum ein Bild ohne Ergebnis bleibt.
+enum Halt {
+    /// Pause, Stopp oder Sitzungsschutz: kein Abruf, kein Ergebnis.
+    Skip,
+    Failed(Failure),
+}
+
+impl From<Failure> for Halt {
+    fn from(e: Failure) -> Self {
+        Halt::Failed(e)
+    }
+}
+
+/// Antwort einer Adresse.
+#[derive(Debug, Clone, PartialEq)]
+struct Answer {
+    /// Abweichende Endadresse einer schon geprüften Weiterleitungskette.
+    final_url: Option<String>,
+    status_code: u16,
+    status: String,
+    content_type: Option<String>,
+    format: Option<String>,
+    size_bytes: Option<u64>,
+    dimensions: Option<(u32, u32)>,
+    fetched_at: Timestamp,
+}
+
+#[derive(Debug, Clone)]
+struct Hop {
+    answer: Answer,
+    /// Ziel, wenn die Antwort weiterleitet.
+    redirect: Option<String>,
+}
+
+#[derive(Default)]
+struct HopEntry {
+    cell: Arc<OnceCell<Hop>>,
+    /// Als Ziel einer Weiterleitung erreicht: kann in einem späteren Abschnitt wieder vorkommen.
+    redirected: bool,
+}
+
+struct Cx {
+    store: Arc<Mutex<Store>>,
+    hops: Mutex<HashMap<String, HopEntry>>,
+}
+
+impl Cx {
+    fn lock_hops(&self) -> std::sync::MutexGuard<'_, HashMap<String, HopEntry>> {
+        self.hops.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    async fn read<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Store) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, Failure> {
+        let store = Arc::clone(&self.store);
+        blocking(move || f(&store.lock().unwrap_or_else(|p| p.into_inner()))).await
+    }
+
+    /// Antwort einer Adresse: aus dem Crawl, sonst durch einen Abruf; gleichzeitige Anfragen teilen sich ihn.
+    async fn hop<F: Fetch>(
+        &self,
+        sh: &Arc<Shared<F>>,
+        url: &str,
+        redirected: bool,
+    ) -> Result<Hop, Halt> {
+        let cell = {
+            let mut hops = self.lock_hops();
+            let entry = hops.entry(url.to_string()).or_default();
+            entry.redirected |= redirected;
+            Arc::clone(&entry.cell)
+        };
+        cell.get_or_try_init(|| async {
+            let address = url.to_string();
+            if let Some(known) = self.read(move |s| s.known(&address)).await? {
+                return Ok(known);
+            }
+            crate::heap(|| fetch(sh, url)).await
+        })
+        .await
+        .cloned()
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, StoreError> + Send + 'static,
+) -> Result<T, Failure> {
+    match tokio::task::spawn_blocking(f).await {
+        Ok(result) => result.map_err(|e| Failure::Engine(EngineError::Store(e))),
+        Err(e) => Err(Failure::Engine(EngineError::Join(e.to_string()))),
+    }
+}
+
+/// Eine Adresse nach den Regeln des Crawls abrufen (Ablauf wie `worker::run_item`).
+async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt> {
+    let url = Url::parse(address)
+        .map_err(|e| Failure::Engine(EngineError::Invalid(format!("Social-Bild: {e}"))))?;
+    let halt = || if stopped(sh) { Err(Halt::Skip) } else { Ok(()) };
+    let (guarded, cookies) = {
+        let core = sh.lock_core();
+        let guard = core.session_guard.as_ref();
+        (
+            guard.is_some_and(|g| g.blocks(address)),
+            core.session_jar(0),
+        )
+    };
+    // CRAWL-120: Eine Adresse, die die Sitzung beenden würde, wird nie abgerufen.
+    if guarded {
+        return Err(Halt::Skip);
+    }
+    let mut attempt = 0;
+    loop {
+        let wait = {
+            let _host = sh.host_pacer.acquire(&url).await;
+            halt()?;
+            // Zielschutz vor robots.txt, damit auch deren Abruf nie an eine gesperrte Adresse geht; danach noch einmal,
+            // weil sich die Auflösung des Namens geändert haben kann.
+            if let Some(denied) = sh.fetcher.target_denial(&url).await {
+                return Ok(hop_of(sh, &url, &denied));
+            }
+            let decision = crate::heap(|| sh.gate.check(&*sh.fetcher, &url))
+                .await
+                .decision;
+            halt()?;
+            if let Some(denied) = sh.fetcher.target_denial(&url).await {
+                return Ok(hop_of(sh, &url, &denied));
+            }
+            if let RobotsDecision::Blocked { unreachable, .. } = decision {
+                let reason = if unreachable {
+                    NoResponseReason::BlockedByRobotsUnreachable
+                } else {
+                    NoResponseReason::BlockedByRobots
+                };
+                return Ok(no_response(reason, sh.clock.now()));
+            }
+            let delay = sh.gate.crawl_delay(&url.origin().ascii_serialization());
+            sh.host_pacer
+                .before_fetch(&url, delay, &sh.cfg, &*sh.clock)
+                .await;
+            halt()?;
+            let start_delay = sh.fetcher.start_delay();
+            if !start_delay.is_zero() {
+                sh.host_pacer.sleep_unless_cancelled(start_delay).await;
+                halt()?;
+            }
+            let max = sh.cfg.social.image_max_bytes;
+            let result = sh
+                .fetcher
+                .fetch(FetchRequest {
+                    url: url.clone(),
+                    purpose: FetchPurpose::Resource,
+                    cookies: cookies.clone(),
+                    max_body_bytes: max,
+                    attempt,
+                    body_limit: BodyLimit {
+                        max_decoded_bytes: max,
+                        abort_media_after: Some(64 * 1024),
+                    },
+                })
+                .await;
+            sh.host_pacer.on_result(&url, &result, &sh.cfg, &*sh.clock);
+            match retry::decide(&result, attempt, &sh.cfg) {
+                RetryDecision::Done => return Ok(hop_of(sh, &url, &result)),
+                RetryDecision::RetryAfter(wait) => wait,
+            }
+        };
+        attempt += 1;
+        sh.host_pacer.sleep_unless_cancelled(wait).await;
+        halt()?;
+    }
+}
+
+fn no_response(reason: NoResponseReason, at: Timestamp) -> Hop {
+    Hop {
+        answer: Answer {
+            final_url: None,
+            status_code: 0,
+            status: reason.status_text().to_string(),
+            content_type: None,
+            format: None,
+            size_bytes: None,
+            dimensions: None,
+            fetched_at: at,
+        },
+        redirect: None,
+    }
+}
+
+fn hop_of<F: Fetch>(sh: &Shared<F>, url: &Url, result: &FetchResult) -> Hop {
+    let r = match &result.outcome {
+        FetchOutcome::NoResponse { reason, .. } => return no_response(*reason, result.started_at),
+        FetchOutcome::Response(r) => r,
+    };
+    let redirect = redirect::is_redirect_status(r.status)
+        .then(|| redirect::http_target(url, &r.headers))
+        .flatten()
+        .map(|t| t.target.encoded);
+    let content_type = r.header("content-type").map(str::to_string);
+    // Eine Fehlerseite oder defekte Kompression sagt nichts über das Bild.
+    let header = (r.status == 200 && r.decode_error.is_none())
+        .then(|| os_parse::images::image_header(&r.body))
+        .flatten();
+    let size = if r.truncated {
+        // Ohne `Content-Length` steht nur fest, dass die Grenze überschritten ist.
+        let over = sh.cfg.social.image_max_bytes.saturating_add(1);
+        r.untruncated_bytes.unwrap_or(over).max(over)
+    } else {
+        r.size_bytes
+    };
+    Hop {
+        answer: Answer {
+            final_url: None,
+            status_code: r.status,
+            status: r.status_text.clone(),
+            format: header
+                .map(|h| h.format)
+                .or_else(|| os_parse::images::declared_format(content_type.as_deref()))
+                .filter(|_| r.status == 200)
+                .map(str::to_string),
+            content_type,
+            size_bytes: Some(size),
+            dimensions: header.and_then(|h| h.dimensions),
+            fetched_at: result.started_at,
+        },
+        redirect,
+    }
+}
+
+/// Lesezugriff auf die Crawl-Datei.
+struct Store(CrawlFile);
+
+impl Store {
+    fn open(path: &Path) -> Result<Self, StoreError> {
+        CrawlFile::open(path, OpenMode::ReadOnly).map(Store)
+    }
+
+    /// Die nächsten offenen Bild-URLs nach `after`: je Seite der Grundmenge (TECH-320) das erste `og:image` und das erste
+    /// `twitter:image`.
+    fn open_images(&self, after: &str) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self.0.conn().prepare_cached(
+            "SELECT DISTINCT t.url FROM social_tags t JOIN urls u ON u.id = t.page_id \
+             WHERE t.url IS NOT NULL AND t.url > ?1 AND t.property IN ('og:image', 'twitter:image') \
+               AND u.is_internal = 1 AND u.content_class = 'HTML' AND u.status_code = 200 \
+               AND NOT EXISTS (SELECT 1 FROM social_tags e WHERE e.page_id = t.page_id \
+                 AND e.property = t.property AND e.position < t.position) \
+               AND NOT EXISTS (SELECT 1 FROM social_images s WHERE s.url = t.url) \
+             ORDER BY t.url LIMIT ?2",
+        )?;
+        let rows = stmt.query_map((after, PAGE as i64), |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Antwort, die diese Prüfung oder der Crawl selbst schon hat.
+    fn known(&self, url: &str) -> Result<Option<Hop>, StoreError> {
+        let conn = self.0.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT final_url, status_code, status, content_type, format, size_bytes, width, height, fetched_at \
+             FROM social_images WHERE url = ?1",
+        )?;
+        if let Some(r) = stmt.query([url])?.next()? {
+            let (width, height): (Option<u32>, Option<u32>) = (r.get(6)?, r.get(7)?);
+            return Ok(Some(Hop {
+                answer: Answer {
+                    final_url: r.get(0)?,
+                    status_code: r.get::<_, Option<u16>>(1)?.unwrap_or(0),
+                    status: r.get(2)?,
+                    content_type: r.get(3)?,
+                    format: r.get(4)?,
+                    size_bytes: size(r.get(5)?),
+                    dimensions: width.zip(height),
+                    fetched_at: timestamp(&r.get::<_, String>(8)?),
+                },
+                redirect: None,
+            }));
+        }
+        let mut stmt = conn.prepare_cached(
+            "SELECT u.status_code, u.status, u.content_type, u.size_bytes, t.url, \
+               (SELECT e.v_text FROM url_ext e WHERE e.url_id = u.id AND e.key = 'image.header'), u.crawl_timestamp \
+             FROM urls u LEFT JOIN urls t ON t.id = u.redirect_target_id \
+             WHERE u.url = ?1 AND u.status_code IS NOT NULL AND u.crawl_timestamp IS NOT NULL",
+        )?;
+        let mut rows = stmt.query([url])?;
+        let Some(r) = rows.next()? else {
+            return Ok(None);
+        };
+        let status_code: u16 = r.get(0)?;
+        let content_type: Option<String> = r.get(2)?;
+        let header: Option<String> = r.get(5)?;
+        let header = header
+            .as_deref()
+            .and_then(os_parse::images::parse_header_fact);
+        Ok(Some(Hop {
+            redirect: r
+                .get::<_, Option<String>>(4)?
+                .filter(|_| redirect::is_redirect_status(status_code)),
+            answer: Answer {
+                final_url: None,
+                status_code,
+                status: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                format: header
+                    .map(|h| h.format)
+                    .or_else(|| os_parse::images::declared_format(content_type.as_deref()))
+                    .filter(|_| status_code == 200)
+                    .map(str::to_string),
+                content_type,
+                // 0 steht hier für „nicht erfasst“ (`extraction.page_size` aus) oder „keine Antwort“.
+                size_bytes: size(r.get(3)?).filter(|n| *n > 0),
+                dimensions: header.and_then(|h| h.dimensions),
+                fetched_at: timestamp(&r.get::<_, String>(6)?),
+            },
+        }))
+    }
+}
+
+fn size(value: Option<i64>) -> Option<u64> {
+    value.and_then(|n| u64::try_from(n).ok())
+}
+
+fn timestamp(text: &str) -> Timestamp {
+    Timestamp::from_db(text).unwrap_or(Timestamp::from_unix_millis(0))
+}

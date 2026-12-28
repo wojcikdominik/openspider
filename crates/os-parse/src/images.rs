@@ -222,24 +222,141 @@ pub fn extract(doc: &Document, base: &url::Url) -> Vec<ImageInstance> {
 pub fn response_facts(
     input: &crate::ResponseInput<'_>,
 ) -> Vec<(os_model::ExtKey, os_model::Value)> {
+    let mut facts = Vec::new();
+    // TECH-323: Wird das Bild auch als Social-Bild genannt, ersetzt diese Angabe einen zweiten Abruf.
+    let extraction = &input.cfg.extraction;
+    if extraction.social && extraction.social_images && input.status == 200 {
+        if let Some(header) = image_header(input.body) {
+            facts.push((
+                os_model::ExtKey::from_static("image.header"),
+                os_model::Value::Text(header_fact(header)),
+            ));
+        }
+    }
     if !input.cfg.crawl.images.real_dimensions_from_header
         || !(200..300).contains(&input.status)
         || input.truncated
     {
-        return Vec::new();
+        return facts;
     }
     let Some((w, h)) = header_dimensions(input.body) else {
-        return Vec::new();
+        return facts;
     };
-    [("image.real_w", w), ("image.real_h", h)]
-        .into_iter()
-        .map(|(key, value)| {
+    facts.extend(
+        [("image.real_w", w), ("image.real_h", h)].map(|(key, value)| {
             (
                 os_model::ExtKey::from_static(key),
                 os_model::Value::Int(i64::from(value)),
             )
-        })
-        .collect()
+        }),
+    );
+    facts
+}
+
+/// Bildformate, die sich am Dateikopf bzw. am `Content-Type` erkennen lassen (TECH-323).
+const FORMATS: [(&str, &[&str]); 9] = [
+    ("JPEG", &["image/jpeg", "image/jpg", "image/pjpeg"]),
+    ("PNG", &["image/png", "image/x-png", "image/apng"]),
+    ("GIF", &["image/gif"]),
+    ("WebP", &["image/webp"]),
+    ("SVG", &["image/svg+xml"]),
+    ("AVIF", &["image/avif"]),
+    ("BMP", &["image/bmp", "image/x-ms-bmp"]),
+    ("ICO", &["image/x-icon", "image/vnd.microsoft.icon"]),
+    ("TIFF", &["image/tiff"]),
+];
+
+/// Angaben aus dem Dateikopf eines Bilds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageHeader {
+    /// Formatname.
+    pub format: &'static str,
+    /// Breite und Höhe, soweit der Kopf sie nennt.
+    pub dimensions: Option<(u32, u32)>,
+}
+
+/// Erkennt das Format an den ersten Bytes (TECH-323); `None`, wenn der Inhalt kein bekanntes Bildformat ist.
+pub fn image_header(b: &[u8]) -> Option<ImageHeader> {
+    let format = if b.starts_with(b"\xff\xd8\xff") {
+        "JPEG"
+    } else if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "PNG"
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        "GIF"
+    } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+        "WebP"
+    } else if b.get(4..8) == Some(b"ftyp") && matches!(b.get(8..12), Some(b"avif" | b"avis")) {
+        "AVIF"
+    } else if b.starts_with(b"BM") && b.get(6..10) == Some(&[0; 4]) {
+        "BMP"
+    } else if b.starts_with(&[0, 0, 1, 0]) {
+        "ICO"
+    } else if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
+        "TIFF"
+    } else if is_svg(b) {
+        "SVG"
+    } else {
+        return None;
+    };
+    Some(ImageHeader {
+        format,
+        dimensions: header_dimensions(b),
+    })
+}
+
+/// Beginnt das Dokument mit `<svg`, abgesehen von XML-Deklaration, Kommentaren und DOCTYPE?
+fn is_svg(b: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&b[..b.len().min(4096)]);
+    let mut rest = head.trim_start_matches('\u{feff}').trim_start();
+    loop {
+        let end = if rest.starts_with("<!--") {
+            "-->"
+        } else if rest.starts_with("<?") || rest.starts_with("<!") {
+            ">"
+        } else {
+            return rest
+                .strip_prefix("<svg")
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_whitespace() || c == '>'));
+        };
+        let Some(at) = rest.find(end) else {
+            return false;
+        };
+        rest = rest[at + end.len()..].trim_start();
+    }
+}
+
+/// Bildformat nach dem `Content-Type`, wenn der Dateikopf keines verrät.
+pub fn declared_format(content_type: Option<&str>) -> Option<&'static str> {
+    let mime = content_type?
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    FORMATS
+        .iter()
+        .find(|(_, types)| types.contains(&mime.as_str()))
+        .map(|(format, _)| *format)
+}
+
+/// Wert des Zusatzfakts `image.header`: `PNG 1200x630`, ohne Maße nur `SVG`.
+fn header_fact(h: ImageHeader) -> String {
+    match h.dimensions {
+        Some((w, height)) => format!("{} {w}x{height}", h.format),
+        None => h.format.to_string(),
+    }
+}
+
+/// Umkehrung des Zusatzfakts `image.header`.
+pub fn parse_header_fact(text: &str) -> Option<ImageHeader> {
+    let (name, size) = text.split_once(' ').unwrap_or((text, ""));
+    let (format, _) = FORMATS.iter().find(|(f, _)| *f == name)?;
+    Some(ImageHeader {
+        format,
+        dimensions: size
+            .split_once('x')
+            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))),
+    })
 }
 
 /// Instanzen bleiben auch bei ausgeschalteter srcset-Entdeckung erhalten.

@@ -250,6 +250,19 @@ pub struct ParsedPage {
     pub custom_extraction: Vec<ExtractedValue>,
     /// MinHash-Signatur des Inhaltsbereichs (ab M2; Nahezu-Duplikate).
     pub minhash: Option<Vec<u32>>,
+    /// Social-Metadaten des `<head>` in Dokumentreihenfolge (TECH-320).
+    pub social: Vec<SocialTag>,
+}
+
+/// Eine Open-Graph- oder Card-Angabe (TECH-320).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SocialTag {
+    /// Name in Kleinschreibung samt Präfix (`og:title`, `twitter:card`).
+    pub property: String,
+    /// Wert, dekodiert und ohne Leerraum am Rand; nie leer.
+    pub content: String,
+    /// Aufgelöste Adresse, nur bei URL-Angaben.
+    pub url: Option<String>,
 }
 
 /// Angaben aus HTTP-Headern (auch für Nicht-HTML).

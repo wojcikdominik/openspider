@@ -1,0 +1,186 @@
+//! Abruf der Social-Bilder (TECH-323): Schutzregeln, Pause und Fortsetzen, Neu crawlen.
+
+#[path = "lifecycle_support.rs"]
+mod support;
+
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use os_engine::rescan::recrawl_urls;
+use os_engine::{start_crawl, CrawlRequest, CrawlSource};
+use os_fetch::guard::{GuardRule, PrivateTargets, ProtectedFetcher, TestNetwork};
+use os_fetch::{FetchConfig, HttpFetcher};
+use os_model::{CrawlState, EndReason, UrlId};
+use support::*;
+
+/// Site aus `(Pfad, Bildadresse)`; die Startseite verlinkt alle Seiten.
+fn site_dir(pages: &[(String, String)], routes: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let html = |head: &str, body: &str| {
+        format!(
+            "<!doctype html><html><head><title>t</title>{head}</head><body>{body}</body></html>"
+        )
+    };
+    let links: String = pages
+        .iter()
+        .map(|(p, _)| format!("<a href=\"/{p}\">p</a>"))
+        .collect();
+    std::fs::write(dir.path().join("index.html"), html("", &links)).unwrap();
+    for (path, image) in pages {
+        let head = format!("<meta property=\"og:image\" content=\"{image}\">");
+        std::fs::write(dir.path().join(path), html(&head, "")).unwrap();
+    }
+    std::fs::write(dir.path().join("scenario.toml"), routes).unwrap();
+    dir
+}
+
+fn images(path: &Path) -> Vec<(String, i64, String)> {
+    let file = open_ro(path);
+    let mut stmt = file
+        .conn()
+        .prepare("SELECT url, status_code, status FROM social_images ORDER BY url")
+        .unwrap();
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    rows.collect::<Result<_, _>>().unwrap()
+}
+
+// spec: TECH-323, OUT-275
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_protected_crawl_never_asks_a_private_image_host() {
+    // `site.test` gilt im Test als öffentlich; das Bild liegt direkt auf einer privaten Adresse.
+    let private = "http://10.0.0.7/share.png";
+    let redirecting = "http://site.test/to-private.png";
+    let dir = site_dir(
+        &[
+            ("a.html".into(), private.into()),
+            ("b.html".into(), redirecting.into()),
+        ],
+        &format!("[[route]]\npath = \"/to-private.png\"\nstatus = 302\nlocation = \"{private}\"\n"),
+    );
+    let site = start_site(dir.path()).await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let cfg = config_for(&site, 1);
+    let d = deps();
+    let inner = HttpFetcher::new(
+        FetchConfig::from_crawl_config(&cfg, &*d.secrets, d.clock.clone()).unwrap(),
+    )
+    .unwrap();
+    let test = TestNetwork::new();
+    test.treat_as_public(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let fetcher =
+        ProtectedFetcher::with_test_network(inner, GuardRule::new(PrivateTargets::Block), test)
+            .unwrap();
+    let request = CrawlRequest {
+        config: cfg,
+        source: CrawlSource::Spider {
+            start_url: "http://site.test/".into(),
+        },
+        file: path.clone(),
+        project: "social".into(),
+        name: "social".into(),
+    };
+    let handle = start_crawl(Arc::new(fetcher), request, d).await.unwrap();
+    let summary = tokio::time::timeout(Duration::from_secs(60), run_to_end(handle))
+        .await
+        .expect("kein Verbindungsversuch zur privaten Adresse");
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    let found = images(&path);
+    assert_eq!(found.len(), 2);
+    let denied = os_model::NoResponseReason::BlockedPrivateTarget.status_text();
+    for (url, code, status) in &found {
+        assert_eq!((*code, status.as_str()), (0, denied), "{url}");
+    }
+    // Weder das Bild noch die robots.txt des gesperrten Hosts wurden angefragt.
+    assert!(site.requests().iter().all(|r| r.host != "10.0.0.7"));
+}
+
+// spec: TECH-323, CRAWL-126
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pausing_during_the_image_check_keeps_the_rest_for_the_resumed_crawl() {
+    const COUNT: usize = 12;
+    let pages: Vec<(String, String)> = (0..COUNT)
+        .map(|n| (format!("p{n:02}.html"), format!("/img/{n:02}.png")))
+        .collect();
+    let routes: String = (0..COUNT)
+        .map(|n| {
+            format!("[[route]]\npath = \"/img/{n:02}.png\"\npng_size = 200\ndelay_ms = 150\n\n")
+        })
+        .collect();
+    let dir = site_dir(&pages, &routes);
+    let site = start_site(dir.path()).await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let handle = start(config_for(&site, 1), &path, deps()).await;
+    // Wartepunkt: Die Prüfung läuft (erster Bildabruf ist eingegangen).
+    let image_requests = || {
+        site.requests()
+            .iter()
+            .filter(|r| r.path().starts_with("/img/"))
+            .count()
+    };
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while image_requests() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("die Bildprüfung beginnt");
+    handle.pause();
+    let paused = run_to_end(handle).await;
+    assert_eq!(paused.state, CrawlState::Paused);
+    let done = images(&path).len();
+    assert!(done < COUNT, "{done}");
+
+    let cfg = resume_config(&path, &site, |_| {});
+    let resumed = run_to_end(resume(cfg, &path, deps()).await).await;
+    assert_eq!(resumed.state, CrawlState::Completed);
+    assert_eq!(resumed.end_reason, Some(EndReason::QueueEmpty));
+    assert_eq!(resumed.crawled, paused.crawled, "keine Seite kommt dazu");
+    let found = images(&path);
+    assert_eq!(found.len(), COUNT);
+    assert!(found.iter().all(|(_, code, _)| *code == 200));
+    assert_eq!(duplicate_requests(&site), vec![], "kein Bild doppelt");
+}
+
+// spec: TECH-320, TECH-323
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recrawling_a_page_replaces_its_tags_and_checks_the_new_image() {
+    let dir = site_dir(
+        &[("a.html".into(), "/alt.png".into())],
+        "[[route]]\npath = \"/alt.png\"\npng_size = 200\n\n[[route]]\npath = \"/neu.png\"\npng_size = 300\n",
+    );
+    let site = start_site(dir.path()).await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let cfg = config_for(&site, 1);
+    run_to_end(start(cfg.clone(), &path, deps()).await).await;
+    assert_eq!(images(&path).len(), 1);
+
+    let page = dir.path().join("a.html");
+    let html = std::fs::read_to_string(&page).unwrap();
+    std::fs::write(&page, html.replace("/alt.png", "/neu.png")).unwrap();
+    let id = scalar(
+        &open_ro(&path),
+        "SELECT id FROM urls WHERE url LIKE '%/a.html'",
+    );
+    recrawl_urls(http_fetcher(&cfg, &deps()), &path, &[UrlId(id)], deps())
+        .await
+        .unwrap();
+    let file = open_ro(&path);
+    assert_eq!(scalar(&file, "SELECT COUNT(*) FROM social_tags"), 1);
+    assert_eq!(
+        scalar(
+            &file,
+            "SELECT COUNT(*) FROM social_tags t JOIN social_images s ON s.url = t.url \
+             WHERE t.url LIKE '%/neu.png' AND s.status_code = 200"
+        ),
+        1
+    );
+    assert_eq!(site.count("site.test", "/alt.png"), 1);
+    assert_eq!(site.count("site.test", "/neu.png"), 1);
+}

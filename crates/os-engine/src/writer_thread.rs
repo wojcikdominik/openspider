@@ -349,6 +349,8 @@ fn is_empty(b: &WriteBatch) -> bool {
         && b.forms.is_empty()
         && b.minhash.is_empty()
         && b.api_values.is_empty()
+        && b.social_tags.is_empty()
+        && b.social_images.is_empty()
 }
 
 /// Der Writer-Thread samt Kanal.
@@ -626,6 +628,8 @@ pub(crate) fn merge(into: &mut WriteBatch, from: WriteBatch) {
     into.minhash.extend(from.minhash);
     into.api_values.extend(from.api_values);
     into.ai_inputs.extend(from.ai_inputs);
+    into.social_tags.extend(from.social_tags);
+    into.social_images.extend(from.social_images);
 }
 
 /// Schätzung der Batch-Nutzdaten: Vektorkapazitäten und die wesentlichen eigenen
@@ -663,6 +667,14 @@ pub(crate) fn estimate_bytes(b: &WriteBatch) -> u64 {
     bytes += b.minhash.capacity() * b.minhash.first().map_or(0, std::mem::size_of_val);
     bytes += b.api_values.capacity() * b.api_values.first().map_or(0, std::mem::size_of_val);
     bytes += b.ai_inputs.capacity() * b.ai_inputs.first().map_or(0, std::mem::size_of_val);
+    bytes += b.social_tags.capacity() * size_of::<os_model::SocialTagsWrite>();
+    for page in &b.social_tags {
+        bytes += page.tags.capacity() * size_of::<os_model::SocialTag>();
+        for tag in &page.tags {
+            bytes += tag.property.capacity() + tag.content.capacity() + opt(&tag.url);
+        }
+    }
+    bytes += b.social_images.capacity() * size_of::<os_model::SocialImageWrite>();
     for page in &b.ai_inputs {
         bytes += opt(&page.page_text) + page.h2.iter().map(String::capacity).sum::<usize>();
         for image in &page.images {
@@ -1820,6 +1832,27 @@ mod w1_contracts {
                 number: 0,
                 value: Some("{}".into()),
                 error: None
+            }
+        );
+        check!(
+            social_tags,
+            os_model::SocialTagsWrite {
+                url_id,
+                tags: vec![]
+            }
+        );
+        check!(
+            social_images,
+            os_model::SocialImageWrite {
+                url: "https://site.test/share.png".into(),
+                final_url: "https://site.test/share.png".into(),
+                status_code: 200,
+                status: "OK".into(),
+                content_type: None,
+                format: None,
+                size_bytes: None,
+                dimensions: None,
+                fetched_at: Timestamp::from_unix_millis(0)
             }
         );
         check!(

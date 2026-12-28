@@ -19,6 +19,8 @@
 //! | `spelling` | ersetzt je `(URL, kind)` |
 //! | `custom_search`, `custom_extraction`, `custom_js`, `forms` | ersetzen je URL die Zeilen der Tabelle |
 //! | `minhash` | Upsert je URL |
+//! | `social_tags` | ersetzt je Seite alle Angaben (03 TECH-320) |
+//! | `social_images` | Upsert je Bild-URL (03 TECH-323); stempelt die Seiten, die das Bild nennen |
 //! | `ai_inputs` | Upsert je URL (`page_ai_inputs`, 08 AI-032) |
 //! | `api_values` | Upsert je `(URL, Quelle, Metrik, Ebene)`; Werte ohne bekannte URL (`url_id = None`) landen in `api_urls` |
 //!
@@ -52,6 +54,8 @@ pub(crate) fn parts_empty(batch: &WriteBatch) -> bool {
         && batch.minhash.is_empty()
         && batch.api_values.is_empty()
         && batch.ai_inputs.is_empty()
+        && batch.social_tags.is_empty()
+        && batch.social_images.is_empty()
 }
 
 /// Löscht die seitenbezogenen M2-Zeilen einer URL (`PageWrite.replace`).
@@ -75,6 +79,7 @@ pub(crate) fn clear_page_children(tx: &Connection, id: i64) -> Result<(), StoreE
         "DELETE FROM minhash WHERE url_id = ?1",
         "DELETE FROM page_html WHERE url_id = ?1",
         "DELETE FROM page_ai_inputs WHERE url_id = ?1",
+        "DELETE FROM social_tags WHERE page_id = ?1",
     ] {
         tx.prepare_cached(sql)?.execute([id])?;
     }
@@ -159,6 +164,7 @@ pub(crate) fn write(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(),
     write_forms(tx, batch, seq)?;
     write_minhash(tx, batch, seq)?;
     write_api_values(tx, batch, seq)?;
+    write_social(tx, batch, seq)?;
     for page in &batch.ai_inputs {
         crate::ai::inputs::write(tx, page.url_id, &page.into())?;
     }
@@ -575,6 +581,54 @@ fn write_forms(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), Stor
     )?;
     for f in &batch.forms {
         insert.execute(params![f.url_id.0, f.idx, f.action, f.method])?;
+    }
+    Ok(())
+}
+
+/// Social-Metadaten je Seite (TECH-320) und geprüfte Social-Bilder (TECH-323).
+fn write_social(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreError> {
+    if !batch.social_tags.is_empty() {
+        let ids = distinct(batch.social_tags.iter().map(|t| t.url_id.0));
+        stamp_urls(tx, "social_tags", &ids, seq)?;
+        let mut del = tx.prepare_cached("DELETE FROM social_tags WHERE page_id = ?1")?;
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO social_tags (page_id, position, property, content, url) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        for page in &batch.social_tags {
+            del.execute([page.url_id.0])?;
+            for (position, tag) in (0_i64..).zip(&page.tags) {
+                insert.execute(params![
+                    page.url_id.0,
+                    position,
+                    tag.property,
+                    tag.content,
+                    tag.url
+                ])?;
+            }
+        }
+    }
+    let mut upsert = tx.prepare_cached(
+        "INSERT OR REPLACE INTO social_images (url, final_url, status_code, status, content_type, format, \
+           size_bytes, width, height, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+    )?;
+    let mut stamp = tx.prepare_cached(
+        "UPDATE urls SET change_seq = ?1 WHERE id IN (SELECT page_id FROM social_tags WHERE url = ?2)",
+    )?;
+    for i in &batch.social_images {
+        upsert.execute(params![
+            i.url,
+            i.final_url,
+            i.status_code,
+            i.status,
+            i.content_type,
+            i.format,
+            i.size_bytes.and_then(|n| i64::try_from(n).ok()),
+            i.dimensions.map(|d| d.0),
+            i.dimensions.map(|d| d.1),
+            i.fetched_at.to_db()
+        ])?;
+        // Die Spalten der einbindenden Seiten ändern sich mit dem Bild (Änderungsfeed).
+        stamp.execute(params![seq, i.url])?;
     }
     Ok(())
 }

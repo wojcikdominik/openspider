@@ -128,6 +128,8 @@ pub(crate) struct Shared<F: Fetch> {
     /// „Neu crawlen“ mit Schalter und Option „KI-Eingaben speichern“ (08 AI-032): Die Eingaben gehen mit der Seite in die
     /// Crawl-Datei; ohne Sitzung, also ohne KI-Request.
     pub store_ai_inputs: AtomicBool,
+    /// Prüfung der Social-Bilder (TECH-323).
+    pub social: crate::social::Social,
 }
 
 impl<F: Fetch> Shared<F> {
@@ -648,7 +650,8 @@ impl Analysis {
                 + vec_bytes(&p.sd_findings)
                 + vec_bytes(&p.forms)
                 + vec_bytes(&p.custom_search)
-                + vec_bytes(&p.custom_extraction);
+                + vec_bytes(&p.custom_extraction)
+                + vec_bytes(&p.social);
             for texts in [
                 &p.titles,
                 &p.meta_descriptions,
@@ -675,6 +678,9 @@ impl Analysis {
                     + opt(&image.width_attr)
                     + opt(&image.height_attr)
                     + image.xpath.capacity();
+            }
+            for tag in &p.social {
+                bytes += tag.property.capacity() + tag.content.capacity() + opt(&tag.url);
             }
             bytes += p.minhash.as_ref().map_or(0, vec_bytes);
             for (_, value) in &p.ext {
@@ -1523,6 +1529,7 @@ async fn assemble<F: Fetch>(
     } = a;
     if let Some(page) = &parsed {
         transport_page(item.id, page, &mut extra);
+        sh.social.note(cfg, page);
     }
     if let Some(target) = &mut redirect {
         let rewritten = os_url::rewrite::apply_discovered(&cfg.rewrite, &target.target.encoded);
@@ -2353,6 +2360,12 @@ fn transport_page(url: UrlId, page: &ParsedPage, batch: &mut WriteBatch) {
         }));
     if let Some(signature) = &page.minhash {
         batch.minhash.push((url, signature.clone()));
+    }
+    if !page.social.is_empty() {
+        batch.social_tags.push(os_model::SocialTagsWrite {
+            url_id: url,
+            tags: page.social.clone(),
+        });
     }
 }
 

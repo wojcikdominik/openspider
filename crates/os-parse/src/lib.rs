@@ -34,6 +34,7 @@ pub mod refresh;
 pub mod sd;
 pub mod security;
 pub mod sitemap;
+pub mod social;
 pub mod spelling;
 pub mod switches;
 pub mod text;
@@ -286,6 +287,10 @@ pub fn parse_html(input: &ParseInput) -> ParsedPage {
     }
     if (200..300).contains(&input.status) && !cfg.custom_extraction.extractors.is_empty() {
         custom_extract::run(&ctx, &mut page);
+    }
+    // TECH-320: unabhängig von den strukturierten Daten (TECH-182).
+    if cfg.extraction.social {
+        page.social = social::extract(&doc, &base);
     }
     if cfg.structured_data_enabled() {
         sd::run(&ctx, &mut page);
