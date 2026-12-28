@@ -1171,7 +1171,10 @@ fn export_batch_in_with_options(
                 skip_empty: ctx.skip_empty,
                 workbook: if matches!(
                     name.as_str(),
-                    "Web:Screenshots" | "Web:All Page Source" | "Web:All Page Text"
+                    "Web:Screenshots"
+                        | "Web:All Page Source"
+                        | "Web:All Page Text"
+                        | catalog::bulk_web::MARKDOWN
                 ) {
                     None
                 } else {

@@ -83,6 +83,7 @@ config-page-segments = Segments
 config-page-analysis = Crawl analysis
 config-page-change-detection = Change detection
 config-page-profiles = Profiles
+config-page-issues = Issues
 
 config-msg-config-validation = { $detail }
 config-msg-config-pause-required = Pause the crawl to change this setting.

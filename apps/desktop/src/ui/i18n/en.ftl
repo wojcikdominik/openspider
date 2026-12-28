@@ -136,3 +136,6 @@ shortcut-zoom-in = Zoom in
 shortcut-zoom-out = Zoom out
 shortcut-zoom-reset = Reset zoom to 100 %
 shortcut-context-menu = Context menu
+err-crawl-owner-unreachable = Owner process not reachable – control not possible
+err-crawl-owner-no-answer = No answer from the owner process
+err-crawl-control-state = The crawl has changed its state in the meantime. Please try again.

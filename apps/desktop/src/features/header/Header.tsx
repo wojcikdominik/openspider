@@ -36,6 +36,7 @@ export function Header() {
     crawlId: s.crawl.crawlId, mode: s.crawl.mode, phase: s.crawl.phase,
     endReason: s.crawl.endReason, activeThreads: s.crawl.activeThreads,
     controllable: s.crawl.owner.controllable, startUrl: s.crawl.startUrl ?? null,
+    live: s.crawl.owner.live, reachable: s.crawl.owner.reachable === true, waiting: s.crawl.owner.waiting === true,
   } : null));
   // CRAWL-130: nothing is left to pause or stop; locked together with the status text, after 1 s.
   const finishing = useSession(finishingShown);
@@ -64,6 +65,10 @@ export function Header() {
   const lockedHint = finishing ? t("status-finishing-locked") : undefined;
   const resumable = status?.phase === "paused" || status?.phase === "incomplete";
   const foreign = !!status && !status.controllable;
+  // OUT-286: a crawl led by another process is paused and resumed there while that process answers; nothing else is.
+  const foreignLed = foreign && status.live && (running || status.waiting);
+  const canPauseResume = !busy && !pending && (foreign ? foreignLed && status.reachable : true);
+  const pauseHint = foreignLed && !status.reachable ? t("err-crawl-owner-unreachable") : lockedHint;
   const hasResults = !!status && status.phase !== "idle";
   const allowed = !busy && !pending && !foreign;
   const comparing = useComparison((c) => !!c.session);
@@ -202,9 +207,10 @@ export function Header() {
   }
 
   const pauseResume = () => {
-    if (!allowed || finishing || (!running && !resumable)) return false;
+    if (!canPauseResume || finishing || (!running && !resumable)) return false;
     if (running) setPending("pause");
-    void perform(() => running ? crawl.pause() : crawl.resume());
+    if (foreign) void perform(() => crawls.control({ id: status!.crawlId, request: running ? "pause" : "resume" }));
+    else void perform(() => running ? crawl.pause() : crawl.resume());
   };
   const stop = () => {
     if (!allowed || finishing || (!running && !resumable)) return false;
@@ -280,7 +286,7 @@ export function Header() {
         </>}
       </>}
       {running || resumable || pending ?
-        <span className="os-header-control" title={lockedHint}><Button variant="primary" aria-describedby={finishing ? "os-finishing-hint" : undefined} isDisabled={!allowed || finishing || (!running && !resumable)} onPress={pauseResume}>{resumable ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}{t(pending === "pause" ? "n03-header-pausing" : resumable ? "header-resume" : "header-pause")}</Button></span> :
+        <span className="os-header-control" title={pauseHint}><Button variant="primary" aria-describedby={finishing ? "os-finishing-hint" : undefined} isDisabled={!canPauseResume || finishing || (!running && !resumable)} onPress={pauseResume}>{resumable ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}{t(pending === "pause" ? "n03-header-pausing" : resumable ? "header-resume" : "header-pause")}</Button></span> :
         <Button variant="primary" type="submit" isDisabled={!canStart}><Play size={16} aria-hidden="true" />{t("header-start")}</Button>}
       <span className="os-header-control" title={lockedHint}><Button aria-describedby={finishing ? "os-finishing-hint" : undefined} isDisabled={!allowed || finishing || (!running && !resumable)} onPress={stop}><Square size={16} aria-hidden="true" />{t(pending === "stop" ? "n03-header-stopping" : "n03-header-stop")}</Button></span>
       {finishing && <span id="os-finishing-hint" className="os-visually-hidden">{lockedHint}</span>}

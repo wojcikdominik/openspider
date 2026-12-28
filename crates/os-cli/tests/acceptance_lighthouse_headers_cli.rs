@@ -43,6 +43,13 @@ body = "<html><head><title>Zwei</title></head><body>x</body></html>"
 
 [[route]]
 host = "site.test"
+path = "/keks"
+content_type = "text/html"
+set_cookie = "sitzung=geheim-4711; Path=/"
+body = "<html><head><title>Keks</title></head><body>x</body></html>"
+
+[[route]]
+host = "site.test"
 path = "/errored"
 content_type = "text/html"
 body = "<html><head><title>Fehler</title></head><body>x</body></html>"
@@ -193,8 +200,23 @@ impl Lab {
     }
 }
 
+/// Zeilen, die genau „Hinweis: …“ lauten (Regel 7). Das mitgeschriebene Protokoll zählt nicht als zweiter Hinweis.
 fn hints(run: &Run) -> usize {
-    run.stdout.matches(HINT).count() + run.stderr.matches(HINT).count()
+    let line = format!("Hinweis: {HINT}");
+    run.stdout
+        .lines()
+        .chain(run.stderr.lines())
+        .filter(|l| l.trim_end() == line)
+        .count()
+}
+
+/// Kein Hinweis, weder als Zeile noch im Protokoll.
+fn assert_no_hint(run: &Run) {
+    assert!(
+        !run.stdout.contains(HINT) && !run.stderr.contains(HINT),
+        "{}",
+        run.dump()
+    );
 }
 
 /// Weder Namen noch Werte der eigenen Header stehen in der Ausgabe.
@@ -317,7 +339,7 @@ async fn allowed_headers_reach_lighthouse_by_page_host_and_the_file_is_deleted()
         );
     }
     assert_eq!(files_with_secret(&lab.tmp), Vec::<PathBuf>::new());
-    assert_eq!(hints(&run), 0, "{}", run.dump());
+    assert_no_hint(&run);
     assert_no_header_in_output(&run);
 }
 
@@ -346,7 +368,11 @@ async fn the_mobile_check_follows_the_same_rule() {
                     assert_without_headers(&call);
                 }
             }
-            assert_eq!(hints(&run), usize::from(!send), "{}", run.dump());
+            if send {
+                assert_no_hint(&run);
+            } else {
+                assert_eq!(hints(&run), 1, "{}", run.dump());
+            }
             assert_eq!(files_with_secret(&lab.tmp), Vec::<PathBuf>::new());
         }
     }
@@ -374,8 +400,32 @@ async fn no_hint_and_no_headers_when_none_apply_to_the_page() {
                 assert_eq!(call.headers, BTreeMap::new(), "{call:#?}");
                 assert!(call.leaks.is_empty(), "{call:#?}");
             }
-            assert_eq!(hints(&run), 0, "an {send}: {}", run.dump());
+            assert_no_hint(&run);
         }
+    }
+}
+
+// Regel 6: `Accept-Language` und Cookies des Crawls gehen nie an Lighthouse und lösen keinen Hinweis aus.
+// spec: INTEG-132
+// acceptance: independent
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn language_and_crawl_cookies_never_reach_lighthouse() {
+    let (_dir, site) = site().await;
+    let urls = ["http://site.test/keks", "http://site.test/zwei"];
+    for send in [false, true] {
+        let lab = Lab::new();
+        let mut cfg = lab.config(Vec::new());
+        cfg.http.accept_language = Some(format!("de-DE,{SECRET}"));
+        cfg.api.psi.send_headers = send;
+        let run = lab
+            .crawl(&site, &cfg.to_osconfig_string().unwrap(), &urls)
+            .await;
+        for call in lab.calls_for(&urls, &run) {
+            assert_eq!(call.headers, BTreeMap::new(), "{call:#?}");
+            assert!(!call.args.iter().any(|a| a.contains(SECRET)), "{call:#?}");
+            assert!(call.leaks.is_empty(), "{call:#?}");
+        }
+        assert_no_hint(&run);
     }
 }
 
@@ -416,6 +466,8 @@ async fn the_remote_source_never_sends_own_headers_to_the_api() {
             }
         }
         assert!(lab.calls().is_empty(), "Lighthouse lokal gestartet");
+        // Regel 7: Der Hinweis erscheint nur bei Quelle Lokal.
+        assert_no_hint(&run);
         assert_no_header_in_output(&run);
     }
 }

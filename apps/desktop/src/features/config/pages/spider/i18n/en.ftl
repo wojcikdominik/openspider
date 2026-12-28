@@ -216,3 +216,10 @@ config-f-duplicates-near-threshold-pct = Near-duplicate threshold
 config-f-duplicates-only-indexable = Compare indexable pages only
 config-f-duplicates-ignore-paginated = Ignore paginated pages
 config-f-issues-ignore-non-indexable = Leave non-indexable URLs out of the issue filters
+
+config-sec-sitemaps = XML sitemaps
+config-f-sitemaps-crawl-linked = Crawl linked XML sitemaps
+config-f-sitemaps-auto-discover-robots = Find XML sitemaps automatically via robots.txt
+config-f-sitemaps-urls = Crawl these sitemaps
+config-hint-sitemaps-urls = One address per line. Relative entries such as /sitemap.xml apply to the website of the start URL.
+config-sitemaps-preview = Relative entries are fetched as:

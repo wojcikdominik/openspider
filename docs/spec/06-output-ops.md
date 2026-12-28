@@ -3091,6 +3091,11 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - **Weiterhin nicht steuerbar** aus der App: Stoppen (für geplante Läufe bleibt „Abbrechen“), Threads, Konfiguration.
   - Das erste SIGINT eines CLI-Laufs pausiert und beendet weiterhin den Prozess (CRAWL-126, OUT-206); der Steuerkanal ändert daran nichts.
 - **Ausgabe:** Schaltflächen „Pausieren“/„Fortsetzen“ für fremde Crawls in der Crawl-Verwaltung (OUT-228), in der Kopfleiste eines geöffneten fremden Crawls (UI-003) und in der Aufgabenliste; Tooltip bei nicht erreichbarem Besitzer „Besitzerprozess nicht erreichbar – Steuerung nicht möglich“. CLI-Lauf: Zeile auf stderr bei Pause und Fortsetzen; `--progress json` (OUT-205) meldet die Phase `paused`.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Zeit in der Pause zählt nicht zur „Max. Laufzeit (h)“ einer Aufgabe (OUT-171); dafür gibt es die eigene Pause-Höchstdauer.
+  - Ein MCP-Server über STDIO hat keine Pause-Höchstdauer: Er endet mit seinem Client, der Crawl bleibt dann ein gewöhnlicher pausierter Crawl.
+  - Umbenennen eines laufenden oder wartenden Crawls ist auf der Kommandozeile erlaubt (OUT-287), in der App bleibt es wie bisher gesperrt.
+  - Wartet ein Crawl nur wegen pausierter Hosts (CRAWL-149, Zustand `Paused` ohne angehaltene Engine), hebt „Fortsetzen“ aus einem anderen Prozess alle Host-Pausen auf.
 - **Akzeptanzkriterien:**
   - [ ] CLI-Crawl von `out-basic-site` (verlangsamt), App „Pausieren“: Innerhalb von 3 s startet keine neue Anfrage (Request-Log), die Verwaltung zeigt `Paused` mit Zusatz, der Prozess läuft weiter, `owner_pid` ist gesetzt.
   - [ ] „Fortsetzen“: Der Prozess crawlt zu Ende, erzeugt die angeforderten Exporte und endet mit Exit-Code 0; URL-Menge, Statuscodes und Tiefen sind identisch mit einem ununterbrochenen Lauf.
@@ -3139,6 +3144,7 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - [ ] Schreibgeschützter Crawl-Ordner: `--delete-crawl` → Exit-Code 3, `reason = io_error`.
   - [ ] Bei geöffneter App erscheint die Änderung innerhalb von 2 s in der Crawl-Verwaltung (E2E-Test).
 - **Testfixture:** Crawl-Verwaltung mit 3 Projekten (eines gesperrt, eines leer) und 6 Crawls (einer gesperrt, einer laufend mit simuliertem Heartbeat, einer in einem gespeicherten Vergleich); schreibgeschützter Ordner.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):** In der App läuft „Projekt löschen“ wie das Löschen von Crawls als Hintergrundauftrag mit Fortschritt.
 
 ### OUT-288 Konfigurationsprofile auch als JSON
 - **Priorität:** P1
@@ -3159,6 +3165,9 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - [ ] `--convert-config a.osconfig b.osconfig.json` schreibt JSON, meldet verlorene Kommentare auf stderr und endet mit Exit-Code 0; ungültige Eingabe → Exit-Code 2 mit Zeile/Spalte.
   - [ ] Keine Geheimnisse in JSON-Dateien (OUT-225, Volltextsuche nach Testgeheimnissen).
 - **Testfixture:** `tests/fixtures/config/` um JSON-Gegenstücke ergänzt; Datei mit Kommentaren; Datei mit `null`-Werten und `$schema`.
+- **Klarstellung 28.12.2026 (Festlegung des Orchestrators):**
+  - `--convert-config` ersetzt eine vorhandene Ausgabedatei nur mit `--overwrite`; ohne die Angabe bleibt sie unverändert und der Aufruf endet mit Exit-Code 2. Lässt sich die Ausgabe nicht schreiben, endet er mit Exit-Code 3.
+  - `null` als Feldwert gilt als fehlendes Feld (Standardwert); `null` als Element einer Liste ist ein Fehler, die Datei wird nicht geladen.
 
 ### OUT-289 Seiten als Markdown: Ansicht, Bulk-Export und MCP
 - **Priorität:** P1
@@ -3184,6 +3193,15 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - **Ansicht (UI-041):** Der Umschalter „HTML | Sichtbarer Text“ erhält „Markdown“; Diff zwischen Original und gerendert zeilenbasiert; Schaltflächen „Kopieren“ und „Als .md speichern“.
   - **Bulk-Export „Web: All Page Markdown“** (Menü Bulk-Export → Web, CLI `--bulk-export "Web:All Page Markdown"`): Ordner `page_markdown/` mit einer `.md`-Datei je interner HTML-URL mit Status 200 und gespeichertem HTML, Dateinamen nach den Regeln von OUT-045, dazu `index.csv` (`Address`, `File`, `Source Type`). Seiten ohne gespeichertes HTML fehlen und werden in `index.csv` nicht aufgeführt; ist für keine Seite HTML gespeichert, ist der Export deaktiviert (CLI: Exit-Code 2 vor dem Crawl nach OUT-203, wenn „HTML speichern“ im Profil aus ist).
   - **MCP:** `url_content(crawl_id, url, format = "markdown")` (AGENT-017) liefert dieselbe Umwandlung (Quelle wie dort: gerendert, falls gespeichert, sonst Original; Umfang Inhaltsbereich; ohne Kopfdaten) im Untrusted-Datenblock (AGENT-004) mit Kürzung nach `max_chars`.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Ein Link, der nur Bilder enthält, wird zum Bild im Link (`[![Alt](Bild)](Ziel)`); der Bild-Alt allein steht nur dann als Linktext, wenn das Bild selbst entfällt (`data:`).
+  - Der Bulk-Export nimmt je Seite das gerenderte HTML, falls gespeichert, sonst das Original (wie MCP); eine eigene Auswahl gibt es nicht. Die Quelle steht in den Kopfdaten und in `index.csv`.
+  - Tabellenzeilen vor der ersten Zeile mit `th` stehen als Absätze vor der Tabelle; Überschriften in Zellen werden Text; leere Listenpunkte entfallen; Links und Bilder in Codeblöcken entfallen, ihr Text bleibt.
+  - Maskiert werden zusätzlich `<`, `&`, `~` und `!`, wo Markdown oder HTML sie sonst deuten würde: Text der Seite wird nie zu wirksamem HTML.
+  - Hervorhebungen müssen nach CommonMark auch als solche lesbar sein, auch wenn direkt an der Grenze ein Satzzeichen steht (`<b>Preis:</b>10`). Lässt sich das mit Sternchen nicht ausdrücken, entfällt die Hervorhebung; sichtbare Sternchen im Fließtext sind ein Fehler.
+  - Leerzeilen in Codeblöcken bleiben, wie sie im Original stehen; „höchstens eine Leerzeile“ gilt außerhalb davon. `data:`-Links werden wie `javascript:`-Links zu reinem Text.
+  - Die Kommandozeile lehnt den Export vor dem Crawl nur ab, wenn das Profil weder Original- noch gerendertes HTML speichert (gerendertes zählt nur mit JavaScript-Rendering). Enthält ein geladener Crawl kein HTML, gilt das Verhalten der übrigen HTML-Exporte (OUT-045): Hinweis, keine Dateien.
+  - Obergrenzen: 64 Verschachtelungsebenen, rund 64 MiB Ausgabe je Seite. Bricht die Ausgabe an der Obergrenze ab, endet sie mit dem eigenen Absatz `[Ausgabe gekürzt]`.
 - **Akzeptanzkriterien:**
   - [ ] Golden-Test: Fixture-Seiten mit Überschriften, verschachtelten Listen, Links (relativ, absolut, `javascript:`, leer mit Bild-Alt), Bildern (mit/ohne Alt, `data:`), Tabellen (mit `th`, `colspan`, einspaltig, verschachtelt), Codeblock mit Sprache, Zitat, Definitionsliste und Sonderzeichen ergeben byte-gleich die erwarteten `.md`-Dateien (macOS, Windows, Linux).
   - [ ] Ein CommonMark/GFM-Parser liest jede erzeugte Datei ohne Fehler; Anzahl und Reihenfolge der Überschriften, Links und Bilder entsprechen dem HTML (Rundreise-Prüfung).

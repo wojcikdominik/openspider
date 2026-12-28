@@ -3,6 +3,7 @@ import type { ConfigDiffArgs } from "./gen/ConfigDiffArgs";
 import type { ConfigSetResult } from "./gen/ConfigSetResult";
 import type { CrawlConfigDto } from "./gen/CrawlConfigDto";
 import type { DiffRow } from "./gen/DiffRow";
+import type { IssueCatalogEntry } from "./gen/IssueCatalogEntry";
 import type { JsonValue } from "./gen/serde_json/JsonValue";
 import type { PositionRulePreview } from "./gen/PositionRulePreview";
 import type { RobotsLoadArgs } from "./gen/RobotsLoadArgs";
@@ -26,6 +27,8 @@ export const config = {
   diff: (args: ConfigDiffArgs, signal?: AbortSignal) => client.invoke<DiffRow[]>("config.diff", args, signal),
   /** `config.testRules` */
   testRules: (args: TestRulesArgs, signal?: AbortSignal) => client.invoke<RuleTrace>("config.testRules", args, signal),
+  /** `config.issueCatalog` */
+  issueCatalog: (signal?: AbortSignal) => client.invoke<IssueCatalogEntry[]>("config.issueCatalog", undefined, signal),
   /** `config.positionRulePreview` */
   positionRulePreview: (args: CrawlConfigDto, signal?: AbortSignal) => client.invoke<PositionRulePreview>("config.positionRulePreview", args, signal),
   /** `config.testRobots` */

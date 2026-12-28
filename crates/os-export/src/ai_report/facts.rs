@@ -152,8 +152,10 @@ pub fn collect(
     let mut facts = AuditFacts::default();
     // (Priorität, Wirkungswert, Issue)
     let mut ranked: Vec<(u8, u64, AuditIssue)> = Vec::new();
-    for row in issues::issues_from_counts(&counts) {
-        let entry = issues::catalog().iter().find(|e| e.id == row.id);
+    // Issues aus KI-Antworten gehen nicht in den Plan; Einstufung und Abschalten wie überall (UI-151).
+    let catalog = issues::Issues::bundled(cfg);
+    for row in catalog.from_counts(&counts) {
+        let entry = catalog.by_id(&row.id);
         let tab = tabs.iter().find(|t| t.id == row.tab);
         let (Some(entry), Some(tab)) = (entry, tab) else {
             continue;

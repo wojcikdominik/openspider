@@ -63,6 +63,19 @@ pub struct OverviewDto {
     pub age_ms: Option<u64>,
 }
 
+/// Auswahl „Anzeigen“ des Issues-Tabs (UI-151).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueShowDto {
+    /// Im Crawl gefunden (Standard).
+    #[default]
+    Found,
+    /// Alle mit erfüllter Voraussetzung, auch mit 0 URLs und abgeschaltete.
+    All,
+    /// Nur abgeschaltete.
+    Disabled,
+}
+
 /// Argumente von `sidebar.issues` (UI-062).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -80,6 +93,9 @@ pub struct IssuesArgs {
     pub segment: Option<SegmentFilter>,
     /// Vergleichsklasse.
     pub compare: Option<CompareClass>,
+    /// Auswahl „Anzeigen“; ohne Wert `found`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<IssueShowDto>,
 }
 
 /// Anteil eines Segments an einem Issue.
@@ -121,6 +137,36 @@ pub struct IssueRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub detection: Option<String>,
+    /// Im Profil oder ab Werk abgeschaltet (UI-151).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub disabled: bool,
+    /// Standard-Typ und -Priorität, wenn das Profil das Issue anpasst (UI-151).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub standard: Option<super::IssueBadge>,
+}
+
+/// Ein Issue des Katalogs mit seinen Standardwerten (`config.issueCatalog`, UI-151).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueCatalogEntry {
+    /// Kennung (`issues.overrides[].id`).
+    pub id: String,
+    /// Tab.
+    pub tab: String,
+    /// Filter mit aufgelösten Schwellen.
+    pub filter: String,
+    /// Vorlage des Filternamens mit Platzhaltern (für Übersetzung).
+    pub label_template: String,
+    /// Standard-Typ.
+    #[serde(rename = "type")]
+    #[ts(rename = "type")]
+    pub issue_type: IssueTypeDto,
+    /// Standard-Priorität.
+    pub priority: IssuePriorityDto,
+    /// Ab Werk eingeschaltet.
+    pub enabled: bool,
 }
 
 /// Argumente von `sidebar.issueExplain`.

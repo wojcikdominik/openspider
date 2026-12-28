@@ -4,6 +4,7 @@
 //! Format, Listen- und Crawl-Dateien sowie der Ausgabeordner werden geprüft. Jeder Fehler ist ein
 //! Aufruffehler (Exit-Code 2); die Meldungen nennen den Namen und – wo möglich – einen Vorschlag.
 
+use os_sched::tasks::model::DEFAULT_MAX_PAUSE_H;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -102,6 +103,8 @@ pub struct Plan {
     pub no_store: bool,
     /// `--resume`.
     pub resume: bool,
+    /// `--max-pause-h` (OUT-286); `None` = unbegrenzt.
+    pub max_pause: Option<std::time::Duration>,
     /// `--fail-on-start-error`.
     pub fail_on_start_error: bool,
     /// `--strict`.
@@ -198,6 +201,11 @@ fn build_config(
         if issue.code == "custom-js-network" {
             rep.warn(format!("Konfiguration: {issue}"));
         }
+    }
+    // UI-151: unbekannte Issue-Kennungen werden übergangen, das Laden geht weiter.
+    for mut issue in os_analyze::issues::override_warnings(&loaded.config) {
+        (issue.line, issue.column) = loaded.location(&issue.path).unzip();
+        rep.warn(format!("Konfiguration: {issue}"));
     }
     // OUT-201 / INTEG-017: apply selections before validating and before creating a crawl.
     apply_api_options(&mut loaded.config, args)?;
@@ -409,6 +417,20 @@ pub fn build_with_env(
 fn checked(plan: Result<Plan, CliError>) -> Result<Plan, CliError> {
     let plan = plan?;
     let comparison = plan.compare_with_previous || plan.explicit_previous.is_some();
+    // Ohne gespeichertes HTML entstünde kein einziges Dokument (OUT-289). Ein geladener Crawl kann HTML enthalten, auch wenn
+    // sein Profil es heute nicht mehr speichert; darüber entscheidet der Export an der Datei.
+    let extraction = &plan.config.extraction;
+    if !matches!(plan.source, Source::Load { .. })
+        && !extraction.store_html
+        && plan.exports.iter().any(
+            |e| matches!(e, Resolved::Bulk(name) if name == os_export::catalog::bulk_web::MARKDOWN),
+        )
+    {
+        return Err(CliError::usage(format!(
+            "'{}' braucht gespeichertes HTML: „HTML speichern“ im Profil einschalten oder --set extraction.store_html=true angeben (OUT-289)",
+            os_export::catalog::bulk_web::MARKDOWN
+        )));
+    }
     for item in &plan.exports {
         if let Resolved::CompareTab { tab, filter, class } = item {
             let name = format!("{tab}:{filter}:{}", class.as_str());
@@ -987,6 +1009,10 @@ fn build_impl(
         save_crawl: args.save_crawl,
         no_store: args.no_store,
         resume: args.resume,
+        max_pause: match args.max_pause_h.unwrap_or(DEFAULT_MAX_PAUSE_H) {
+            0 => None,
+            hours => Some(std::time::Duration::from_secs(u64::from(hours) * 3600)),
+        },
         fail_on_start_error: args.fail_on_start_error,
         strict: args.strict,
         project,

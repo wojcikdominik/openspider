@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>roh</title></head>
+<body><h1>redirect</h1><p id="out"></p>
+<script>
+const seen = [];
+function mark(name) { seen.push(name); document.title = seen.join(" "); document.getElementById("out").textContent = seen.join(" "); }
+const get = (url) => fetch(url).then((r) => r.text());
+addEventListener("load", () => {
+  get("/weiter/1").then(mark);
+});
+</script></body></html>

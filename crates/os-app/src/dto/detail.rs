@@ -161,6 +161,27 @@ pub enum SourceMode {
     Html,
     /// Reiner Text.
     Text,
+    /// Markdown (OUT-289).
+    Markdown,
+}
+
+/// Schalter der Markdown-Ansicht (OUT-289).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceMarkdown {
+    /// Nur der Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>`.
+    pub content_area: bool,
+    /// Kopfdaten als YAML-Block voranstellen.
+    pub front_matter: bool,
+}
+
+impl Default for SourceMarkdown {
+    fn default() -> Self {
+        Self {
+            content_area: true,
+            front_matter: false,
+        }
+    }
 }
 
 /// Argumente von `detail.sourceOpen`.
@@ -175,6 +196,10 @@ pub struct SourceOpenArgs {
     pub mode: SourceMode,
     /// Formatiert ausgeben.
     pub pretty: bool,
+    /// Schalter der Darstellung `markdown` (OUT-289); fehlt die Angabe, gelten die Vorgaben der Ansicht.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub markdown: Option<SourceMarkdown>,
 }
 
 /// Antwort von `detail.sourceOpen` (UI-041; bis 20 MB virtualisiert).
@@ -219,6 +244,10 @@ pub struct SourceDiffArgs {
     pub url_id: i64,
     /// Granularität.
     pub mode: DiffMode,
+    /// Vergleicht die Markdown-Fassungen mit diesen Schaltern statt HTML bzw. Text (OUT-289); `mode` ist dann `lines`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub markdown: Option<SourceMarkdown>,
 }
 
 /// Art einer Diff-Zeile.
@@ -564,8 +593,12 @@ pub struct SourceSaveArgs {
     pub url_id: i64,
     /// Stored version.
     pub which: SourceWhich,
-    /// HTML or visible text.
+    /// HTML, visible text or Markdown.
     pub mode: SourceMode,
+    /// Schalter der Darstellung `markdown` (OUT-289); fehlt die Angabe, gelten die Vorgaben der Ansicht.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub markdown: Option<SourceMarkdown>,
     /// Destination chosen with dialog.save.
     pub path: String,
 }

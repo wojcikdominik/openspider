@@ -76,6 +76,7 @@ export const KNOWN_PAGES: readonly KnownPage[] = [
   { id: "api", order: 140 },
   { id: "auth", order: 150 },
   { id: "segments", order: 160 },
+  { id: "issues", order: 165 },
   { id: "analysis", order: 170 },
   { id: "change-detection", order: 180 },
   { id: "profiles", order: 200 },
