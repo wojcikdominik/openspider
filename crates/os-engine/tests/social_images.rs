@@ -271,6 +271,22 @@ png_size = 200
             assert_eq!(r.header(name), None, "{name} an {}{}", r.host, r.path());
         }
     }
+    // `Accept-Language` gilt ohne Browser wie ein eigener Header (CRAWL-116): genau der eingestellte Wert an die
+    // Crawl-Domain, an fremde Hosts gar keiner.
+    for r in &requests {
+        let expected: &[&str] = if r.host == "site.test" {
+            &["de-DE"]
+        } else {
+            &[]
+        };
+        assert_eq!(
+            r.header_values("accept-language"),
+            expected,
+            "{}{}",
+            r.host,
+            r.path()
+        );
+    }
     for host in ["cdn.test", "img.test"] {
         assert_eq!(site.count(host, "/robots.txt"), 1, "{host}");
     }
