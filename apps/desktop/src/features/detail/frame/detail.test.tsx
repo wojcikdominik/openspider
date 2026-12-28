@@ -246,6 +246,16 @@ describe("paged tables", () => {
     const spec = linkSpec("inlinks", [1], { ...DEFAULT_LINK_OPTIONS, position: "Editorial", excludeNofollow: true }, "", []);
     expect(spec).toMatchObject({ filter: { position: "Editorial", excludeNofollow: true } });
   });
+  // spec: TECH-147
+  it("offers the empty link element filter for outlinks only", async () => {
+    // The dropdown mirrors its options in a hidden native select.
+    const option = () => document.querySelector<HTMLOptionElement>('option[value="EmptyAnchor"]');
+    render(<DetailFrame selection={selection} actions={actions} />); await settle(); await selectTab("Inlinks");
+    expect(document.querySelector('option[value="Hyperlinks"]')).not.toBeNull(); expect(option()).toBeNull();
+    await selectTab("Outlinks"); expect(option()?.textContent).toBe("Empty link element");
+    fireEvent.change(option()!.closest("select")!, { target: { value: "EmptyAnchor" } }); await settle();
+    expect(lastSpec()).toMatchObject({ kind: "outlinks", filter: { id: "EmptyAnchor" } });
+  });
   // spec: UI-034
   it("provides the Links/Anchors switch", async () => {
     render(<DetailFrame selection={selection} actions={actions} />); await settle(); await selectTab("Inlinks");
@@ -447,6 +457,14 @@ describe("headers and images", () => {
     expect(within(table).getAllByRole("columnheader").map(e => e.textContent)).toEqual(IMAGE_COLUMNS);
     expect(screen.getByText("400x300")).toBeInTheDocument(); expect(screen.getByText("HTML")).toBeInTheDocument();
     expect(fixture.core.calls.some(c => c.cmd === "detail.imagePreview")).toBe(false);
+  });
+  // spec: ONPAGE-182
+  it("offers the Title Attribute in the column menu, hidden in the standard layout", async () => {
+    render(<DetailFrame selection={selection} actions={actions} />); await settle(); await selectTab("Image Details");
+    expect(screen.queryByRole("columnheader", { name: "Title Attribute" })).toBeNull();
+    fireEvent.click(screen.getByText("Columns", { selector: "summary" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Title Attribute" })); await settle();
+    expect(screen.getByRole("columnheader", { name: "Title Attribute" })).toBeInTheDocument();
   });
   // spec: UI-111
   it("publishes an address navigation request for the top table to resolve Internal/External", async () => {
