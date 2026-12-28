@@ -112,7 +112,8 @@ impl RoutingPolicy {
 
 /// Modellwahl einer Aufgabe unter der Richtlinie (AI-011, AI-019): wie [`plan_task`], aber nur mit zulässigen Modellen.
 /// Bleibt unter einer Richtlinie kein zulässiger Kandidat, gilt `Skipped (policy)`. Unter „Nur lokal“ folgt nach den
-/// gewählten Modellen das erste passende Ollama-Modell; auf einen eigenen Endpunkt wechselt nichts von selbst.
+/// gewählten Modellen das erste passende Ollama-Modell; auf einen eigenen Endpunkt wechselt nichts von selbst. Wer ein Modell
+/// in Ollamas Cloud eingestellt hat, bekommt den Status statt eines stillen Ersatzes; nur seine Ersatzliste gilt.
 pub fn plan_with_policy(
     task: TaskType,
     settings: &TaskSettings,
@@ -163,9 +164,15 @@ pub fn plan_with_policy(
         .then(|| defaults.list_error(OLLAMA).cloned())
         .flatten()
         .unwrap_or(AiStatus::SkippedPolicy);
+    let chose_cloud = settings.model.as_ref().is_some_and(|c| {
+        let listed = providers.get(&c.provider).into_iter();
+        let mut listed = listed.flat_map(|s| &s.models);
+        OllamaCloud::named(&c.provider, &c.model).is_some()
+            || listed.any(|m| c.matches(&m.model) && OllamaCloud::of(&m.model).is_some())
+    });
     let mut iter = candidates
         .into_iter()
-        .chain(ollama.filter(|_| policy.local_only))
+        .chain(ollama.filter(|_| policy.local_only && !chose_cloud))
         .filter(allowed);
     let restricted = TaskSettings {
         model: Some(iter.next().ok_or(unlisted)?),
