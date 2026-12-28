@@ -31,9 +31,9 @@ fn schema() -> jsonschema::Validator {
 fn the_bundled_file_matches_its_schema_and_ids_are_unique_per_provider() {
     let schema = schema();
     let file: Value = serde_json::from_str(BUNDLED).unwrap();
-    if let Err(e) = schema.validate(&file) {
-        panic!("{e}");
-    }
+    if let Err(errors) = schema.validate(&file) {
+        panic!("{:?}", errors.map(|e| e.to_string()).collect::<Vec<_>>());
+    };
     // Der Leser prüft Kennungen und die Kombinationen von Anbieter, Kategorie und Eingabe (INTEG-163, INTEG-166).
     let library = PromptLibrary::bundled().unwrap();
     for p in &library.prompts {
@@ -270,9 +270,9 @@ fn an_exported_file_reads_back_to_the_same_prompts() {
     let text = library.to_json();
     let file: Value = serde_json::from_str(&text).unwrap();
     let schema = schema();
-    if let Err(e) = schema.validate(&file) {
-        panic!("{e}");
-    }
+    if let Err(errors) = schema.validate(&file) {
+        panic!("{:?}", errors.map(|e| e.to_string()).collect::<Vec<_>>());
+    };
     assert_eq!(file["prompts"][0]["sendEmptyInput"], "skip");
     let read = PromptLibrary::parse(&text, "1.2.0").unwrap();
     assert_eq!(read.prompts, prompts);

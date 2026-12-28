@@ -9,17 +9,20 @@
 //! * Nach einer Absage, die weitere Einträge gleich träfe (Kontingent, abgelehnter Schlüssel, Budget), geht für sie nichts mehr
 //!   hinaus ([`Halts`]). Das gilt über alle Seitenblöcke einer Sitzung.
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use os_model::ai::hook::RunImages;
-use os_model::ai::prompts::{PromptCategory, PromptDef, PromptNeeds, PromptPageReader};
+use os_model::ai::prompts::{
+    PromptCategory, PromptDef, PromptNeeds, PromptPageReader, PromptParameter,
+};
 use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLedger, BudgetScope, MicroUsd, Reservation, AREA_AI};
 use os_model::CrawlConfig;
 use os_store::ai::cache::{self, CacheRow, Connection, STATUS_REFUSAL, STATUS_SUCCESS};
 use os_store::ai::embeddings::{self as vectors, EmbeddingSource};
 use os_store::ai::prompt_results::{self as store, PromptCommit, PromptResult};
+use os_store::ai::suggestions::segment_url_ids;
 use os_store::ai::{answers, requests};
 use os_store::{CrawlFile, OpenMode, StoreError};
 use serde_json::{json, Value};
@@ -29,6 +32,7 @@ use super::input::{self, Composed};
 use super::{active_prompts, endpoint_of, model_of, moderation, task_of, PromptModel};
 use super::{PromptNotice, SELECT_PREFIX};
 use crate::adapters::custom::CustomEmbeddings;
+use crate::adapters::extra;
 use crate::adapters::openrouter::OpenRouterModel;
 use crate::cache::{canonical_json, input_hash, CacheKey, CacheKeyInput};
 use crate::catalog::reasoning::CHAT_PROMPT_ANSWER_TOKENS;
@@ -167,10 +171,21 @@ pub(super) struct Planned {
     price: Option<Price>,
     /// Was bei Embeddings außer dem Text in den Vektor eingeht (INTEG-180).
     context: InputContext,
+    /// Geht auch bei leerer Eingabe hinaus (INTEG-190).
+    pub(super) send_empty: bool,
+    /// Parameter ohne eigenes Feld im Request (INTEG-175).
+    extra: Vec<PromptParameter>,
+    /// URLs des Segments (INTEG-165); `None` = alle.
+    segment: Option<HashSet<i64>>,
 }
 
 impl Planned {
-    fn new(env: &RunEnv, adapters: &AdapterSet, def: &PromptDef) -> Option<Self> {
+    fn new(
+        env: &RunEnv,
+        adapters: &AdapterSet,
+        config: &CrawlConfig,
+        def: &PromptDef,
+    ) -> Option<Self> {
         let category = def.category()?;
         Some(Self {
             category,
@@ -180,6 +195,9 @@ impl Planned {
             model: model_of(env, def),
             price: Price::of(env, adapters, def, category),
             context: InputContext::of(adapters, &def.provider, &def.model),
+            send_empty: def.sends_empty(&config.ai),
+            extra: def.extra_parameters(),
+            segment: None,
             def: def.clone(),
         })
     }
@@ -385,7 +403,7 @@ impl<'a> Session<'a> {
             reader,
             prompts: prompts
                 .iter()
-                .filter_map(|p| Planned::new(env, &tools.adapters, p))
+                .filter_map(|p| Planned::new(env, &tools.adapters, config, p))
                 .collect(),
             needs,
             moderation: tools
@@ -408,6 +426,39 @@ impl<'a> Session<'a> {
         self
     }
 
+    /// Beschränkt Prompts mit Segment auf dessen URLs (INTEG-165, CRAWL-134). Ohne diesen Aufruf gilt ein Prompt für jede URL.
+    fn with_segments(mut self, file: &CrawlFile) -> Result<Self, StoreError> {
+        if self.prompts.iter().all(|p| p.def.segment().is_none()) {
+            return Ok(self);
+        }
+        let names = job::segment_names(file, self.config)?;
+        for p in &mut self.prompts {
+            let Some(segment) = p.def.segment() else {
+                continue;
+            };
+            let index = names.iter().position(|n| n == segment);
+            let index = index.and_then(|i| i64::try_from(i).ok());
+            let ids = index.map(|i| segment_url_ids(file.conn(), i)).transpose()?;
+            p.segment = Some(ids.unwrap_or_default().into_iter().collect());
+        }
+        Ok(self)
+    }
+
+    /// Liegt die URL im Segment des Prompts?
+    fn in_segment(&self, index: usize, url_id: i64) -> bool {
+        let segment = &self.prompts[index].segment;
+        segment.as_ref().is_none_or(|ids| ids.contains(&url_id))
+    }
+
+    /// Ein übersprungener Eintrag, den die heutigen Einstellungen zulassen: die URL liegt inzwischen im Segment (INTEG-165) oder
+    /// der Prompt geht jetzt auch bei leerer Eingabe hinaus (INTEG-190).
+    pub(super) fn reopened(&self, index: usize, url_id: i64, status: Option<&str>) -> bool {
+        let p = &self.prompts[index];
+        let was = |skipped: AiStatus| status == Some(skipped.to_string().as_str());
+        (p.segment.is_some() && was(AiStatus::SkippedSegment) && self.in_segment(index, url_id))
+            || (p.send_empty && was(AiStatus::SkippedEmptyInput))
+    }
+
     /// Einträge, die `selection` wählt: für `ids` die Prompts über Seiten, für die Bilder des Crawls die mit Bild-Eingabe.
     pub(crate) fn work(
         &self,
@@ -423,7 +474,9 @@ impl<'a> Session<'a> {
                     continue;
                 }
                 let row = store::get(conn, *id, &p.def.id, &p.version)?;
-                if selection.selects(row.as_ref().map(|r| r.status.as_str())) {
+                let status = row.as_ref().map(|r| r.status.as_str());
+                let reopened = selection.sends_open() && self.reopened(i, *id, status);
+                if reopened || selection.selects(status) {
                     wanted.push(i);
                 }
             }
@@ -607,10 +660,13 @@ impl<'a> Session<'a> {
         &self,
         block: &[(i64, Vec<usize>)],
     ) -> Result<Vec<(usize, i64, Result<Composed, AiStatus>)>, StoreError> {
-        let of_page = |wanted: &[usize]| wanted.iter().any(|i| !self.prompts[*i].takes_image());
+        let of_page = |id: i64, wanted: &[usize]| {
+            let mut wanted = wanted.iter();
+            wanted.any(|i| !self.prompts[*i].takes_image() && self.in_segment(*i, id))
+        };
         let ids: Vec<i64> = block
             .iter()
-            .filter(|(_, wanted)| of_page(wanted))
+            .filter(|(id, wanted)| of_page(*id, wanted))
             .map(|(id, _)| *id)
             .collect();
         let pages = if ids.is_empty() {
@@ -623,12 +679,19 @@ impl<'a> Session<'a> {
         let mut out = Vec::new();
         for (id, wanted) in block {
             for &i in wanted {
+                if !self.in_segment(i, *id) {
+                    out.push((i, *id, Err(AiStatus::SkippedSegment)));
+                    continue;
+                }
                 if self.prompts[i].takes_image() {
                     out.push((i, *id, self.compose_image(&self.prompts[i], *id)));
                     continue;
                 }
                 let input = match pages.get(id) {
-                    Some(page) => input::compose(&self.prompts[i].def, page, &self.tools.redactor),
+                    Some(page) => {
+                        let p = &self.prompts[i];
+                        input::compose(&p.def, page, &self.tools.redactor, p.send_empty)
+                    }
                     None => Err(AiStatus::SkippedInputUnavailable),
                 };
                 out.push((i, *id, input));
@@ -879,7 +942,7 @@ impl<'a> Session<'a> {
             reasoning: ReasoningLevel::ModelDefault,
         };
         let metered = Metered::new(adapter, &self.tools.limiter, input_tokens);
-        let guarded = guard::execute_parts(
+        let sending = guard::execute_parts(
             self.env.switch,
             &self.env.consent,
             p.task,
@@ -888,8 +951,8 @@ impl<'a> Session<'a> {
             input.redactions,
             &metered,
             request,
-        )
-        .await;
+        );
+        let guarded = extra::with(p.extra.clone(), sending).await;
         let captured = metered.take();
         if let Some(rejection) = adapter.rejection() {
             self.halt_provider(p, &rejection.status());
@@ -1026,15 +1089,15 @@ impl<'a> Session<'a> {
             ..EmbeddingSettings::new(&p.def.model)
         };
         let sent: Vec<String> = texts.iter().map(|t| p.context.wrap(&t.text)).collect();
-        let answer = embed_texts_gated(
+        let sending = embed_texts_gated(
             provider.provider(),
             &self.tools.limiter,
             &NoEmbeddingCache,
             &gate,
             &settings,
             &sent,
-        )
-        .await?;
+        );
+        let answer = extra::with(p.extra.clone(), sending).await?;
         let mut commit = PromptCommit::default();
         let mut costs = Vec::new();
         let holds = gate.sent.take();
@@ -1550,6 +1613,23 @@ impl RequestGate for Gate<'_> {
     }
 }
 
+/// Hält Prompts zurück, deren Segment noch keine Zuordnung hat: die Analyse fehlt oder kannte das Segment nicht.
+fn hold_unassigned(
+    active: &mut super::ActivePrompts,
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+) -> Result<(), StoreError> {
+    let used = active.segments();
+    if used.is_empty() {
+        return Ok(());
+    }
+    let mut pending = job::pending_segments(file, cfg, &used)?;
+    let known = job::segment_names(file, cfg)?;
+    pending.extend(used.into_iter().filter(|s| !known.contains(s)));
+    active.hold_segments(cfg, &pending);
+    Ok(())
+}
+
 fn prepare(
     job: &PromptsJob,
     images: Option<&RunImages>,
@@ -1579,7 +1659,7 @@ pub fn estimate_prompts_with(
     job: &PromptsJob,
     images: Option<&RunImages>,
 ) -> Result<(Vec<RequestTaskEstimate>, Option<ImageReload>), PromptsError> {
-    let active = prepare(job, images)?;
+    let mut active = prepare(job, images)?;
     let file = CrawlFile::open(&job.crawl_path, OpenMode::ReadOnly)?;
     let occupancy = file.occupancy(&*env.clock)?;
     if occupancy.foreign_led(std::process::id()) {
@@ -1593,6 +1673,7 @@ pub fn estimate_prompts_with(
     }
     let conn = file.conn();
     let tools = Tools::new(env);
+    hold_unassigned(&mut active, &file, &job.config)?;
     let session = Session::new(
         env,
         &tools,
@@ -1601,7 +1682,8 @@ pub fn estimate_prompts_with(
         job.pages.clone(),
         &active.prompts,
     )
-    .with_images(images);
+    .with_images(images)
+    .with_segments(&file)?;
     let work = session.work(conn, &store::page_ids(conn)?, job.selection)?;
     let surveys = session.survey(conn, &work, job.selection == Selection::Refusals)?;
     let open = session.prompts.iter().zip(&surveys);
@@ -1638,7 +1720,7 @@ pub async fn run_prompts_with(
 async fn run_owned(
     env: &RunEnv,
     job: &PromptsJob,
-    active: super::ActivePrompts,
+    mut active: super::ActivePrompts,
     images: Option<&RunImages>,
 ) -> Result<PromptsOutcome, PromptsError> {
     let file = CrawlFile::open(&job.crawl_path, OpenMode::ReadWrite)?;
@@ -1647,6 +1729,7 @@ async fn run_owned(
     let _registered = crate::run::controls().register(&job.crawl_path, control.clone());
     let lock = crate::run::queue::file_lock(&job.crawl_path);
     let _turn = lock.lock().await;
+    hold_unassigned(&mut active, &file, &job.config)?;
     let tools = Tools::new(env);
     let _limiter = crate::run::controls().register_limiter(&job.crawl_path, tools.limiter.clone());
     let session = Session::new(
@@ -1657,7 +1740,8 @@ async fn run_owned(
         job.pages.clone(),
         &active.prompts,
     )
-    .with_images(images);
+    .with_images(images)
+    .with_segments(&file)?;
     let work = session.work(conn, &store::page_ids(conn)?, job.selection)?;
     let mut outcome = PromptsOutcome {
         run_id: None,

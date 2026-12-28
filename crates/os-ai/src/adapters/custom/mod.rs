@@ -480,7 +480,8 @@ impl CustomAdapter {
         let url = e
             .path_url(&e.chat_path, &request.model.id)
             .ok_or_else(|| AttemptFailure::from(ProviderError::MissingApiKey))?;
-        let body = self.request_body(request, repair);
+        let mut body = self.request_body(request, repair);
+        crate::adapters::extra::top_level(&mut body);
         let reply = self
             .exchange(url, Some(&body), Some(&request.model.id))
             .await?;
@@ -529,7 +530,8 @@ impl CustomAdapter {
         let url = e
             .path_url(&e.embeddings_path, model)
             .ok_or_else(|| AttemptFailure::from(ProviderError::MissingApiKey))?;
-        let body = crate::embeddings::openai::request_body(model, texts, dimensions);
+        let mut body = crate::embeddings::openai::request_body(model, texts, dimensions);
+        crate::adapters::extra::top_level(&mut body);
         let reply = self.exchange(url, Some(&body), Some(model)).await?;
         if !reply.status.is_success() {
             if texts.len() > 1 && reply.status.as_u16() == 400 {

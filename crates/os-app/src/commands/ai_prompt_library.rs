@@ -19,6 +19,7 @@ use os_ai::tasks::prompts::model_need;
 use os_ai::tasks::prompts::tester::{run_blocking, PromptTest, PromptTestResult};
 use os_model::ai::prompts::{read_prompts, PromptCategory, PromptDef, PromptIssue};
 use os_model::budget::MicroUsd;
+use os_model::config::PromptProvider;
 use os_model::CrawlConfig;
 use os_store::ai::requests::{PriceSource, RequestRecord};
 use os_store::meta::OPENSPIDER_VERSION;
@@ -318,6 +319,8 @@ struct TestArgs {
     /// Prompt im Entwurf; ohne ihn liefert die Operation nur den Stand des Testbudgets.
     prompt: Option<Value>,
     url: String,
+    /// Einstellungen der Anbieter im Entwurf (INTEG-190); ohne Angabe die des Crawls.
+    providers: Option<BTreeMap<String, PromptProvider>>,
     /// Nur für die Einwilligung vormerken (08 AI-018), nichts senden.
     prepare: bool,
     budget_micro_usd: Option<u64>,
@@ -366,6 +369,7 @@ fn result_json(url: &str, r: PromptTestResult) -> Value {
         "url": url,
         "status": r.status,
         "input": r.input,
+        "empty": r.empty.map(|e| json!({"sends": e.sends, "byPrompt": e.by_prompt})),
         "system": r.system,
         "truncated": r.truncated,
         "answer": r.answer,
@@ -411,6 +415,9 @@ fn test<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
         let mut cfg = (*s.config).clone();
         cfg.ai.enabled = true;
         cfg.ai.prompts = vec![prompt];
+        if let Some(providers) = args.providers {
+            cfg.ai.prompt_providers = providers;
+        }
         cfg.embeddings.enabled = false;
         let entry = read_prompts(&cfg, &cfg.ai.prompts).remove(0);
         if let Some(issue) = entry.issues.iter().find(|i| i.blocks()) {

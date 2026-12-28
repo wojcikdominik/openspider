@@ -19,7 +19,7 @@ use std::path::PathBuf;
 
 use os_model::ai::hook::PageTextReader;
 use os_model::ai::prompts::{
-    embedding_prompt, PromptDef, PromptIssue, PromptNeeds, PromptPageReader,
+    embedding_prompt, PromptDef, PromptIssue, PromptNeeds, PromptPageReader, PromptParameter,
 };
 use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLedger, BudgetScope, MicroUsd, Reservation, AREA_AI};
@@ -38,6 +38,7 @@ use super::{
     embed_texts_gated, EmbeddingProvider, EmbeddingRun, EmbeddingSettings, NoEmbeddingCache,
     RequestGate, TASK,
 };
+use crate::adapters::extra;
 use crate::adapters::openrouter::OpenRouterModel;
 use crate::cache::input_hash;
 use crate::catalog::{Endpoint, ModelRef, TaskPlan, TaskSettings, TaskType};
@@ -194,6 +195,13 @@ impl Source {
             });
         }
         let def = entry.def.ok_or_else(unknown)?;
+        // Die Analyse vergleicht alle Seiten; auf ein Segment beschränkte Vektoren ergäben ein falsches Bild.
+        if let Some(segment) = def.segment() {
+            return Err(EmbeddingJobError::UnusablePrompt {
+                name: entry.display_name,
+                issue: PromptIssue::SegmentInAnalysis(segment.to_string()),
+            });
+        }
         Ok(Self {
             prompt_id: prompt_id.into(),
             prompt_version: version_of(&def),
@@ -234,6 +242,12 @@ impl Source {
         }
     }
 
+    /// Modellparameter ohne eigenes Feld (04 INTEG-175).
+    fn extra(&self) -> Vec<PromptParameter> {
+        let own = self.own.as_ref();
+        own.map(PromptDef::extra_parameters).unwrap_or_default()
+    }
+
     /// Liest und bereitet die Texte der Seiten auf, wie sie gesendet würden.
     pub fn texts(
         &self,
@@ -258,7 +272,7 @@ impl Source {
             .collect();
         let mut prepare = |id: &i64| {
             let page = pages.remove(id).ok_or(AiStatus::SkippedInputUnavailable)?;
-            let composed = input::compose(def, &page, redactor)?;
+            let composed = input::compose(def, &page, redactor, def.sends_empty(&job.config.ai))?;
             let text = composed.text();
             Ok(PreparedText {
                 hash: input_hash(&[Input::Text { text: text.clone() }]),
@@ -891,15 +905,15 @@ impl Runner<'_> {
         };
         let settings = self.origin.settings(&self.model.id);
         let sent: Vec<String> = ready.iter().map(|(_, t)| self.context.text(t)).collect();
-        let run = embed_texts_gated(
+        let sending = embed_texts_gated(
             self.provider,
             self.limiter,
             &NoEmbeddingCache,
             &gate,
             &settings,
             &sent,
-        )
-        .await?;
+        );
+        let run = extra::with(self.origin.extra(), sending).await?;
         Ok(self.commit(&ready, &run, &gate)?)
     }
 
@@ -1515,15 +1529,17 @@ pub async fn embed_query(
             sent: RefCell::new(Vec::new()),
         };
         let settings = origin.settings(&source.model);
-        let run = embed_texts_gated(
+        let limiter = env.limiter();
+        let texts = [context.text(&text)];
+        let sending = embed_texts_gated(
             provider,
-            &env.limiter(),
+            &limiter,
             &NoEmbeddingCache,
             &gate,
             &settings,
-            &[context.text(&text)],
-        )
-        .await?;
+            &texts,
+        );
+        let run = extra::with(origin.extra(), sending).await?;
         let mut cost = MicroUsd(0);
         for (request, reservation) in run.requests.iter().zip(gate.sent.borrow_mut().drain(..)) {
             let context = LogContext {

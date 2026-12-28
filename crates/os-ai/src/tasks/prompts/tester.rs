@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use os_model::ai::hook::RunImages;
-use os_model::ai::prompts::{PromptDef, PromptPageReader};
+use os_model::ai::prompts::{PromptDef, PromptPageReader, SendEmptyInput};
 use os_model::ai::AiStatus;
 use os_model::budget::BudgetLedger;
 use os_model::CrawlConfig;
@@ -37,6 +37,14 @@ pub struct PromptTest<'a> {
     pub control: &'a RunControl,
 }
 
+/// Umgang mit einer leeren Eingabe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmptyInput {
+    pub sends: bool,
+    /// Einstellung des Prompts, sonst die des Anbieters.
+    pub by_prompt: bool,
+}
+
 /// Was der Test ergab. `Debug` fehlt absichtlich: Er enthält Seiteninhalt.
 #[derive(Clone, PartialEq)]
 pub struct PromptTestResult {
@@ -44,6 +52,8 @@ pub struct PromptTestResult {
     pub status: String,
     /// Texte der Anfrage in der Reihenfolge, in der der Anbieter sie bekommt; leer, wenn nichts zu senden war.
     pub input: Vec<String>,
+    /// Bei leerer Eingabe: ob der Prompt hinausgeht und welche Einstellung das bestimmt (INTEG-190).
+    pub empty: Option<EmptyInput>,
     /// Gesendeter System-Prompt; leer = keiner.
     pub system: String,
     /// Die Inhaltsbegrenzung hat etwas abgeschnitten (INTEG-172).
@@ -81,12 +91,21 @@ pub async fn run(job: &PromptTest<'_>) -> Result<PromptTestResult, StoreError> {
     let mut out = PromptTestResult {
         status: String::new(),
         input: parts,
+        empty: None,
         system: String::new(),
         truncated: false,
         answer: None,
         exchanges: Vec::new(),
         requests: Vec::new(),
     };
+    let empty = match &input {
+        Ok(input) => input.empty,
+        Err(status) => *status == AiStatus::SkippedEmptyInput,
+    };
+    out.empty = empty.then(|| EmptyInput {
+        sends: planned.send_empty,
+        by_prompt: job.prompt.send_empty_input != SendEmptyInput::Inherit,
+    });
     let input = match input {
         Ok(input) => input,
         Err(status) => {

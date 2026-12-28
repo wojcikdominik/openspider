@@ -534,7 +534,8 @@ impl AnthropicAdapter {
         } else {
             None
         };
-        let body = self.request_body(request, repair, model.as_ref());
+        let mut body = self.request_body(request, repair, model.as_ref());
+        crate::adapters::extra::top_level(&mut body);
         crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let builder = self.client.post(self.config.url("/v1/messages"));

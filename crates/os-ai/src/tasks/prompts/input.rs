@@ -24,6 +24,8 @@ pub struct Composed {
     pub redactions: u32,
     /// Die Inhaltsbegrenzung hat etwas abgeschnitten.
     pub truncated: bool,
+    /// Die Eingabe ist leer und geht trotzdem hinaus (INTEG-190).
+    pub empty: bool,
 }
 
 impl std::fmt::Debug for Composed {
@@ -160,11 +162,13 @@ impl Reader<'_> {
 
 /// Setzt die Eingabe eines Prompts für eine Seite zusammen. Der Fehler ist der Status des Eintrags, für den nichts gesendet wird:
 /// `Skipped (input unavailable)` ohne gespeichertes HTML, `Skipped (empty input)` bei leerer Inhaltseingabe oder wenn ohne
-/// Inhaltseingabe alle Platzhalter leer sind.
+/// Inhaltseingabe alle Platzhalter leer sind. Mit `send_empty` (INTEG-190) geht eine leere Eingabe trotzdem hinaus, dann ohne
+/// Inhaltsblock.
 pub fn compose(
     def: &PromptDef,
     page: &PromptPage,
     redactor: &Redactor,
+    send_empty: bool,
 ) -> Result<Composed, AiStatus> {
     let mut reader = Reader {
         page,
@@ -219,7 +223,7 @@ pub fn compose(
         .flatten()
         .filter(|p| !p.trim().is_empty())
         .collect();
-    if empty || parts.is_empty() {
+    if (empty && !send_empty) || parts.is_empty() {
         return Err(AiStatus::SkippedEmptyInput);
     }
     let system = match def.category() {
@@ -232,6 +236,7 @@ pub fn compose(
         image: None,
         redactions: reader.redactions,
         truncated: reader.truncated,
+        empty,
     })
 }
 
@@ -269,7 +274,7 @@ mod tests {
     }
 
     fn parts(patch: Value) -> Result<Vec<String>, AiStatus> {
-        compose(&def(patch), &page(), &off()).map(|c| c.parts)
+        compose(&def(patch), &page(), &off(), false).map(|c| c.parts)
     }
 
     // spec: INTEG-163
@@ -329,7 +334,7 @@ mod tests {
             page_text: Some(text.to_string()),
             ..page()
         };
-        let sent = |patch| compose(&def(patch), &page, &off()).unwrap().parts[1].clone();
+        let sent = |patch| compose(&def(patch), &page, &off(), false).unwrap().parts[1].clone();
         let input = json!({"type": "pageText"});
         let cut = sent(json!({"input": input}));
         assert_eq!(cut.chars().count(), 5_000);
@@ -354,7 +359,7 @@ mod tests {
             ..page()
         };
         let def = def(json!({"input": {"type": "html"}, "prompt": "{{url}} {{extraction:Preis}}"}));
-        let composed = compose(&def, &page, &redactor).unwrap();
+        let composed = compose(&def, &page, &redactor, false).unwrap();
         assert!(!composed.text().contains("info@example.com"));
         assert_eq!(composed.redactions, 1);
         assert_eq!(fields(&def).ids(), ["url", "html", "custom_extraction"]);
@@ -364,8 +369,13 @@ mod tests {
     #[test]
     fn debug_output_shows_sizes_not_content() {
         let page = page();
-        let composed =
-            compose(&def(json!({"input": {"type": "pageText"}})), &page, &off()).unwrap();
+        let composed = compose(
+            &def(json!({"input": {"type": "pageText"}})),
+            &page,
+            &off(),
+            false,
+        )
+        .unwrap();
         let text = format!("{page:?} {composed:?}");
         for content in ["Schuhe", "a.test", "Prüfe", "\"Text\""] {
             assert!(!text.contains(content), "{text}");
@@ -377,7 +387,7 @@ mod tests {
     fn only_chat_prompts_send_the_system_prompt() {
         let system = |category: &str| {
             let def = def(json!({"category": category, "systemPrompt": " Antworte kurz. "}));
-            compose(&def, &page(), &off()).unwrap().system
+            compose(&def, &page(), &off(), false).unwrap().system
         };
         assert_eq!(system("chat"), "Antworte kurz.");
         assert_eq!(system("embeddings"), "");

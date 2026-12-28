@@ -5,7 +5,7 @@
 //! Modelle stehen nur in der Datei `resources/ai/prompt-library.json`, nie im Code.
 use std::collections::{BTreeMap, BTreeSet};
 
-use os_model::ai::prompts::{PromptDef, PromptIssue};
+use os_model::ai::prompts::{names_a_secret, PromptDef, PromptIssue};
 use os_model::CrawlConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -124,7 +124,9 @@ fn too_new(needed: &str, app: &str) -> bool {
 fn depends_on_profile(issue: &PromptIssue) -> bool {
     matches!(
         issue,
-        PromptIssue::UnknownExtractor(_) | PromptIssue::HtmlNotStored(_)
+        PromptIssue::UnknownExtractor(_)
+            | PromptIssue::UnknownSegment(_)
+            | PromptIssue::HtmlNotStored(_)
     )
 }
 
@@ -230,18 +232,6 @@ fn title(def: &PromptDef) -> String {
         "" => def.id.clone(),
         name => name.to_string(),
     }
-}
-
-/// Klingt der Name eines Parameters nach Zugangsdaten?
-fn names_a_secret(name: &str) -> bool {
-    let plain: String = name
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_ascii_lowercase();
-    ["apikey", "authorization", "secret", "password", "headers"]
-        .iter()
-        .any(|s| plain.contains(s))
 }
 
 /// Ein Prompt mit genau den Feldern des Dateiformats.

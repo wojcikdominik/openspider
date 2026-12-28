@@ -438,6 +438,6 @@ async fn a_run_without_a_runnable_prompt_does_not_start() {
     let PromptsError::NoPrompts(notices) = error else {
         panic!("anderer Fehler");
     };
-    assert_eq!(notices[0].issue, PromptIssue::SegmentUnsupported);
+    assert_eq!(notices[0].issue, PromptIssue::UnknownSegment("Blog".into()));
     assert_eq!(std::fs::read(&b.path).unwrap(), before);
 }

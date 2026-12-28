@@ -1,4 +1,4 @@
-//! Eigene KI-Prompts (04 INTEG-162, -163, -164, -166, -172, -173): Form im Profil (`ai.prompts`), Prüfung und die Angaben, die ein
+//! Eigene KI-Prompts (04 INTEG-162 bis -166, -172, -173, -175, -190): Form im Profil (`ai.prompts`), Prüfung und die Angaben, die ein
 //! Lauf je Seite braucht. Hier, weil Lauf (`os-ai`), Leser (`os-engine`), Tab (`os-analyze`) und App dieselbe Form lesen.
 //!
 //! Ein Eintrag bleibt im Profil ein JSON-Objekt mit den Feldnamen des Exports aus INTEG-169. Unbekannte Felder und entfallene
@@ -10,6 +10,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::config::AiConfig;
 use crate::{CrawlConfig, RenderingMode};
 
 /// Höchstzahl Prompts über alle Anbieter (INTEG-162).
@@ -209,6 +210,97 @@ fn yes() -> bool {
     true
 }
 
+/// „Bei leerer Eingabe“ eines Prompts (INTEG-190); geht der Einstellung des Anbieters vor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SendEmptyInput {
+    /// Wie Anbieter.
+    #[default]
+    Inherit,
+    Send,
+    Skip,
+}
+
+impl SendEmptyInput {
+    fn is_inherit(&self) -> bool {
+        *self == Self::Inherit
+    }
+}
+
+/// Namen der Ausgabegrenze bei den Anbietern; der Adapter sendet sie unter dem Namen des Modells.
+const MAX_TOKENS: [&str; 5] = [
+    "max_tokens",
+    "max_output_tokens",
+    "max_completion_tokens",
+    "maxOutputTokens",
+    "num_predict",
+];
+/// Namen der Vektordimension (INTEG-187).
+const DIMENSIONS: [&str; 2] = ["dimensions", "outputDimensionality"];
+
+/// Parameter, die ein Prompt nicht setzen darf (klein, ohne Trennzeichen): Sie ersetzten Eingabe, Modell oder Datenschutzangaben
+/// dieses Programms, änderten die Form der Antwort oder machten die Reservierung falsch (mehrere Antworten, Werkzeuge, andere Tarife).
+const RESERVED_PARAMETERS: [&str; 44] = [
+    "model",
+    "models",
+    "input",
+    "messages",
+    "contents",
+    "content",
+    "requests",
+    "prompt",
+    "system",
+    "systeminstruction",
+    "instructions",
+    "stream",
+    "streamoptions",
+    "store",
+    "n",
+    "bestof",
+    "candidatecount",
+    "servicetier",
+    "speed",
+    "inferencegeo",
+    "tools",
+    "toolchoice",
+    "toolconfig",
+    "functions",
+    "functioncall",
+    "websearchoptions",
+    "plugins",
+    "mcpservers",
+    "container",
+    "background",
+    "conversation",
+    "previousresponseid",
+    "cachedcontent",
+    "provider",
+    "route",
+    "generationconfig",
+    "embedcontentconfig",
+    "options",
+    "modalities",
+    "responsemodalities",
+    "audio",
+    "encodingformat",
+    "autotruncate",
+    "truncate",
+];
+
+/// Name eines Parameters zum Vergleich: klein, nur Buchstaben und Ziffern.
+fn plain_name(name: &str) -> String {
+    let letters = name.chars().filter(char::is_ascii_alphanumeric);
+    letters.collect::<String>().to_ascii_lowercase()
+}
+
+/// Klingt der Name eines Parameters nach Zugangsdaten? Solche stehen nie in einem Prompt (INTEG-169).
+pub fn names_a_secret(name: &str) -> bool {
+    let plain = plain_name(name);
+    ["apikey", "authorization", "secret", "password", "headers"]
+        .iter()
+        .any(|s| plain.contains(s))
+}
+
 /// Ein Prompt im Profil.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +332,8 @@ pub struct PromptDef {
     pub limit_content: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_content_chars: Option<u32>,
+    #[serde(default, skip_serializing_if = "SendEmptyInput::is_inherit")]
+    pub send_empty_input: SendEmptyInput,
     /// Felder, die dieser Stand nicht kennt.
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
@@ -300,7 +394,7 @@ impl PromptDef {
 
     /// Nutzerwert der Ausgabegrenze.
     pub fn max_tokens(&self) -> Option<u64> {
-        self.number(&["max_tokens", "max_output_tokens"])?.as_u64()
+        self.number(&MAX_TOKENS)?.as_u64()
     }
 
     pub fn temperature(&self) -> Option<f64> {
@@ -309,10 +403,38 @@ impl PromptDef {
 
     /// Vektordimension (INTEG-187).
     pub fn dimensions(&self) -> Option<u32> {
-        let n = self
-            .number(&["dimensions", "outputDimensionality"])?
-            .as_u64()?;
-        u32::try_from(n).ok()
+        u32::try_from(self.number(&DIMENSIONS)?.as_u64()?).ok()
+    }
+
+    /// Parameter ohne eigenes Feld im Request (INTEG-175); der Adapter schreibt sie in den Body.
+    pub fn extra_parameters(&self) -> Vec<PromptParameter> {
+        let known = |name: &str| match self.category() {
+            Some(PromptCategory::Chat) => MAX_TOKENS.contains(&name) || name == "temperature",
+            Some(PromptCategory::Embeddings) => DIMENSIONS.contains(&name),
+            _ => true,
+        };
+        let extra = self.parameters.iter().filter(|p| !known(&p.name));
+        extra.cloned().collect()
+    }
+
+    /// Segment, auf das der Prompt beschränkt ist (INTEG-165).
+    pub fn segment(&self) -> Option<&str> {
+        self.segment
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Geht der Prompt auch bei leerer Eingabe hinaus (INTEG-190)?
+    pub fn sends_empty(&self, ai: &AiConfig) -> bool {
+        match self.send_empty_input {
+            SendEmptyInput::Send => true,
+            SendEmptyInput::Skip => false,
+            SendEmptyInput::Inherit => ai
+                .prompt_providers
+                .get(&self.provider)
+                .is_some_and(|p| p.send_empty_input),
+        }
     }
 
     /// Läuft der Prompt über Bild-URLs statt über Seiten (INTEG-163)?
@@ -345,15 +467,32 @@ impl PromptDef {
 
     fn parameter_issue(&self, p: &PromptParameter) -> Option<PromptIssue> {
         let positive = p.value.as_u64().is_some_and(|n| n > 0);
-        let valid = match (self.category(), p.name.as_str()) {
-            (Some(PromptCategory::Chat), "max_tokens" | "max_output_tokens") => positive,
-            (Some(PromptCategory::Chat), "temperature") => {
-                p.value.as_f64().is_some_and(|t| t >= 0.0)
+        let name = p.name.as_str();
+        let twice = |names: &[&str]| {
+            let same = |x: &&PromptParameter| x.name == name || names.contains(&x.name.as_str());
+            self.parameters.iter().filter(same).count() > 1
+        };
+        let valid = match self.category() {
+            Some(PromptCategory::Chat) if MAX_TOKENS.contains(&name) => {
+                positive && !twice(&MAX_TOKENS)
             }
-            (Some(PromptCategory::Embeddings), "dimensions" | "outputDimensionality") => {
-                positive && self.dimensions().is_some()
+            Some(PromptCategory::Chat) if name == "temperature" => {
+                p.value.as_f64().is_some_and(|t| t >= 0.0) && !twice(&[])
             }
-            _ => return Some(PromptIssue::ParameterUnsupported(p.name.clone())),
+            Some(PromptCategory::Embeddings) if DIMENSIONS.contains(&name) => {
+                positive && self.dimensions().is_some() && !twice(&DIMENSIONS)
+            }
+            // Die Moderation nimmt nur Modell und Eingabe an.
+            Some(PromptCategory::Moderation) => {
+                return Some(PromptIssue::ParameterUnsupported(p.name.clone()))
+            }
+            _ if RESERVED_PARAMETERS.contains(&plain_name(name).as_str())
+                || names_a_secret(name) =>
+            {
+                return Some(PromptIssue::ParameterReserved(p.name.clone()))
+            }
+            // Ein unbekannter Name geht hinaus; ob das Modell ihn kennt, sagt der Anbieter.
+            _ => !name.is_empty() && name.trim() == name && !p.value.is_null() && !twice(&[]),
         };
         (!valid).then(|| PromptIssue::ParameterInvalid(p.name.clone()))
     }
@@ -413,8 +552,10 @@ impl PromptDef {
         if self.max_content_chars == Some(0) {
             out.push(PromptIssue::InvalidLimit);
         }
-        if self.segment.as_deref().is_some_and(|s| !s.is_empty()) {
-            out.push(PromptIssue::SegmentUnsupported);
+        if let Some(segment) = self.segment() {
+            if !cfg.segments.list.iter().any(|s| s.name == segment) {
+                out.push(PromptIssue::UnknownSegment(segment.to_string()));
+            }
         }
         out.extend(
             self.parameters
@@ -479,9 +620,16 @@ pub enum PromptIssue {
     UnknownPlaceholder(String),
     UnknownExtractor(String),
     ParameterUnsupported(String),
+    /// Ein Parameter, den dieses Programm selbst setzt ([`RESERVED_PARAMETERS`]).
+    ParameterReserved(String),
     ParameterInvalid(String),
     InvalidLimit,
-    SegmentUnsupported,
+    /// Das Profil hat kein Segment dieses Namens.
+    UnknownSegment(String),
+    /// Zuordnung der URLs zu diesem Segment steht noch nicht fest; steht nie am Prompt selbst.
+    SegmentPending(String),
+    /// Die semantische Analyse vergleicht alle Seiten; ein Prompt mit Segment ist keine Quelle dafür (INTEG-180).
+    SegmentInAnalysis(String),
     /// Bilder gibt es nur als Eingabe von Chat-Prompts (INTEG-163, INTEG-166).
     ImageInputUnavailable,
     /// Dieser Lauf kann keine Bilder laden (08 AI-026); steht nie am Prompt selbst.
@@ -510,9 +658,12 @@ impl PromptIssue {
             Self::UnknownPlaceholder(_) => "unknownPlaceholder",
             Self::UnknownExtractor(_) => "unknownExtractor",
             Self::ParameterUnsupported(_) => "parameterUnsupported",
+            Self::ParameterReserved(_) => "parameterReserved",
             Self::ParameterInvalid(_) => "parameterInvalid",
             Self::InvalidLimit => "invalidLimit",
-            Self::SegmentUnsupported => "segmentUnsupported",
+            Self::UnknownSegment(_) => "unknownSegment",
+            Self::SegmentPending(_) => "segmentPending",
+            Self::SegmentInAnalysis(_) => "segmentInAnalysis",
             Self::ImageInputUnavailable => "imageInputUnavailable",
             Self::ImagesNotLoadable => "imagesNotLoadable",
             Self::HtmlNotStored(_) => "htmlNotStored",
@@ -533,9 +684,13 @@ impl PromptIssue {
             | Self::ImagesNotLoadable
             | Self::HtmlNotStored(_) => "input",
             Self::EmptyPrompt | Self::UnknownPlaceholder(_) => "prompt",
-            Self::ParameterUnsupported(_) | Self::ParameterInvalid(_) => "parameters",
+            Self::ParameterUnsupported(_)
+            | Self::ParameterReserved(_)
+            | Self::ParameterInvalid(_) => "parameters",
             Self::InvalidLimit => "maxContentChars",
-            Self::SegmentUnsupported => "segment",
+            Self::UnknownSegment(_) | Self::SegmentPending(_) | Self::SegmentInAnalysis(_) => {
+                "segment"
+            }
         }
     }
 
@@ -548,7 +703,11 @@ impl PromptIssue {
             | Self::UnknownPlaceholder(v)
             | Self::UnknownExtractor(v)
             | Self::ParameterUnsupported(v)
-            | Self::ParameterInvalid(v) => v.clone(),
+            | Self::ParameterReserved(v)
+            | Self::ParameterInvalid(v)
+            | Self::UnknownSegment(v)
+            | Self::SegmentPending(v)
+            | Self::SegmentInAnalysis(v) => v.clone(),
             Self::HtmlNotStored(keys) => keys.join(" + "),
             _ => String::new(),
         }
@@ -570,13 +729,20 @@ impl PromptIssue {
             Self::UnknownPlaceholder(_) => format!("Unbekannter Platzhalter: {{{{{v}}}}}"),
             Self::UnknownExtractor(_) => format!("Extraktor nicht vorhanden: {v}"),
             Self::ParameterUnsupported(_) => {
-                format!("Modellparameter wird noch nicht unterstützt: {v}")
+                format!("Diese Aufgabe hat keine Modellparameter: {v}")
+            }
+            Self::ParameterReserved(_) => {
+                format!("Diesen Parameter setzt OpenSpider selbst: {v}")
             }
             Self::ParameterInvalid(_) => format!("Modellparameter hat keinen gültigen Wert: {v}"),
             Self::InvalidLimit => "Inhaltsbegrenzung muss mindestens 1 Zeichen sein".into(),
-            Self::SegmentUnsupported => {
-                "Beschränkung auf ein Segment wird noch nicht unterstützt".into()
+            Self::UnknownSegment(_) => format!("Segment nicht vorhanden: {v}"),
+            Self::SegmentPending(_) => {
+                format!("Prompts mit Segment laufen erst nach dem Crawl und seiner Analyse: {v}")
             }
+            Self::SegmentInAnalysis(_) => format!(
+                "Ein Prompt mit Segment kann nicht Quelle der semantischen Analyse sein: {v}"
+            ),
             Self::ImageInputUnavailable => {
                 "Bilder sind nur für Prompts möglich, die Text schreiben".into()
             }
@@ -602,12 +768,17 @@ impl PromptIssue {
             Self::EmptyPrompt => "Prompt text is empty".into(),
             Self::UnknownPlaceholder(_) => format!("Unknown placeholder: {{{{{v}}}}}"),
             Self::UnknownExtractor(_) => format!("Extractor does not exist: {v}"),
-            Self::ParameterUnsupported(_) => format!("Model parameter is not supported yet: {v}"),
+            Self::ParameterUnsupported(_) => format!("This task has no model parameters: {v}"),
+            Self::ParameterReserved(_) => format!("OpenSpider sets this parameter itself: {v}"),
             Self::ParameterInvalid(_) => format!("Model parameter has no valid value: {v}"),
             Self::InvalidLimit => "Content limit must be at least 1 character".into(),
-            Self::SegmentUnsupported => {
-                "Limiting a prompt to a segment is not supported yet".into()
-            }
+            Self::UnknownSegment(_) => format!("Segment does not exist: {v}"),
+            Self::SegmentPending(_) => format!(
+                "Prompts limited to a segment run only after the crawl and its analysis: {v}"
+            ),
+            Self::SegmentInAnalysis(_) => format!(
+                "A prompt limited to a segment cannot be the source of the semantic analysis: {v}"
+            ),
             Self::ImageInputUnavailable => {
                 "Images are only possible for prompts that write text".into()
             }
@@ -898,20 +1069,95 @@ mod tests {
             codes(&cfg, parameter("max_tokens", json!("300"))),
             ["parameterInvalid"]
         );
-        assert_eq!(
-            codes(&cfg, parameter("reasoning_effort", json!("low"))),
-            ["parameterUnsupported"]
-        );
-        assert_eq!(
-            codes(&cfg, json!({"segment": "Blog"})),
-            ["segmentUnsupported"]
-        );
+        assert_eq!(codes(&cfg, json!({"segment": "Blog"})), ["unknownSegment"]);
         // Bilder sind seit 1.2 Eingabe von Chat-Prompts, sonst nicht (INTEG-163, INTEG-166).
         let image = |category| json!({"input": {"type": "image"}, "category": category});
         assert!(codes(&cfg, image("chat")).is_empty());
         for category in ["embeddings", "moderation"] {
             assert_eq!(codes(&cfg, image(category)), ["imageInputUnavailable"]);
         }
+    }
+
+    // spec: INTEG-175
+    #[test]
+    fn free_parameters_are_allowed_unless_they_replace_what_the_program_sets() {
+        let cfg = CrawlConfig::default();
+        let parameter =
+            |name: &str, value: Value| json!({"parameters": [{"name": name, "value": value}]});
+        for (name, value) in [
+            ("top_p", json!(0.5)),
+            ("reasoning", json!({"effort": "low"})),
+            ("logprobs", json!(false)),
+            ("user", json!("team")),
+            ("max_completion_tokens", json!(50)),
+        ] {
+            assert!(codes(&cfg, parameter(name, value)).is_empty(), "{name}");
+        }
+        for name in [
+            "model",
+            "system_instruction",
+            "previous_response_id",
+            "N",
+            "tools",
+            "x-api-key",
+        ] {
+            let found = codes(&cfg, parameter(name, json!("x")));
+            assert_eq!(found, ["parameterReserved"], "{name}");
+        }
+        for (name, value) in [("top_p", Value::Null), ("", json!(1)), (" top_p", json!(1))] {
+            let found = codes(&cfg, parameter(name, value));
+            assert_eq!(found, ["parameterInvalid"], "{name}");
+        }
+        let twice = |a: &str, b: &str| json!({"parameters": [{"name": a, "value": 1}, {"name": b, "value": 2}]});
+        for (a, b) in [("top_p", "top_p"), ("max_tokens", "num_predict")] {
+            assert_eq!(
+                codes(&cfg, twice(a, b)),
+                ["parameterInvalid", "parameterInvalid"]
+            );
+        }
+        let mut moderation = parameter("top_p", json!(1));
+        moderation["category"] = json!("moderation");
+        assert_eq!(codes(&cfg, moderation), ["parameterUnsupported"]);
+        let def = |patch| serde_json::from_value::<PromptDef>(prompt(patch)).unwrap();
+        let both = def(
+            json!({"parameters": [{"name": "temperature", "value": 0.2}, {"name": "top_p", "value": 0.5}]}),
+        );
+        let extra = both.extra_parameters();
+        assert_eq!((extra.len(), extra[0].name.as_str()), (1, "top_p"));
+        assert_eq!(both.temperature(), Some(0.2));
+    }
+
+    // spec: INTEG-165
+    #[test]
+    fn a_segment_must_exist_in_the_profile() {
+        let mut cfg = CrawlConfig::default();
+        assert_eq!(codes(&cfg, json!({"segment": "Blog"})), ["unknownSegment"]);
+        cfg.segments.list.push(crate::config::SegmentConfig {
+            name: "Blog".into(),
+            ..Default::default()
+        });
+        assert!(codes(&cfg, json!({"segment": "Blog"})).is_empty());
+        assert!(codes(&cfg, json!({"segment": ""})).is_empty());
+    }
+
+    // spec: INTEG-190
+    #[test]
+    fn the_setting_of_a_prompt_comes_before_that_of_its_provider() {
+        let mut cfg = CrawlConfig::default();
+        let sends = |cfg: &CrawlConfig, value: &str| {
+            serde_json::from_value::<PromptDef>(prompt(json!({"sendEmptyInput": value})))
+                .unwrap()
+                .sends_empty(&cfg.ai)
+        };
+        let all = ["inherit", "send", "skip"];
+        assert_eq!(all.map(|v| sends(&cfg, v)), [false, true, false]);
+        let on = crate::config::PromptProvider {
+            send_empty_input: true,
+        };
+        cfg.ai.prompt_providers.insert("openai".into(), on);
+        assert_eq!(all.map(|v| sends(&cfg, v)), [true, true, false]);
+        cfg.ai.prompt_providers = [("gemini".to_string(), on)].into();
+        assert!(!sends(&cfg, "inherit"), "anderer Anbieter");
     }
 
     // spec: INTEG-169

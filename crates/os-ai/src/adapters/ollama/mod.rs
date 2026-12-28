@@ -48,6 +48,8 @@ use os_model::config::AiAppSettings;
 
 /// Anbieterkennung (Schlüssel in `AiAppSettings::provider_endpoints`, Limiter, Protokoll).
 pub const PROVIDER_ID: &str = "ollama";
+/// Modellparameter eines Prompts, die nicht in `options` gehören (04 INTEG-175).
+const OUTSIDE_OPTIONS: &[&str] = &["think", "keep_alive", "format"];
 /// Endpunkt im Protokoll für `/api/chat` (Preisschlüssel-Endpunkt nach AI-010; Ollama hat keine Preistabelle).
 pub const ENDPOINT: &str = "chat-completions";
 /// Endpunkt im Protokoll für `/api/embed`.
@@ -638,7 +640,8 @@ impl OllamaAdapter {
         request: &Request,
         repair: Option<&RepairRequest>,
     ) -> Result<AdapterReply, AttemptFailure> {
-        let body = self.request_body(request, repair);
+        let mut body = self.request_body(request, repair);
+        crate::adapters::extra::within(&mut body, "options", OUTSIDE_OPTIONS);
         let structured = request.response_schema.is_some();
         crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
@@ -874,7 +877,8 @@ impl OllamaAdapter {
         texts: &[String],
         dimensions: Option<u32>,
     ) -> Result<EmbeddingBatchReply, AttemptFailure> {
-        let sent = self.embed_body(model, texts, dimensions);
+        let mut sent = self.embed_body(model, texts, dimensions);
+        crate::adapters::extra::within(&mut sent, "options", OUTSIDE_OPTIONS);
         let started = Instant::now();
         let response = self
             .client

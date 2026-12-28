@@ -222,20 +222,8 @@ fn hold_pending(
     config: &CrawlConfig,
     questions: &mut Vec<ActiveQuestion>,
 ) -> Result<Vec<RunNotice>, StoreError> {
-    if !questions.iter().any(|q| segment_of(q).is_some()) || analysis_completed(file)? {
-        return Ok(Vec::new());
-    }
-    let gate = gate_slot()
-        .read()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone();
-    let Some(gate) = gate else {
-        return Ok(Vec::new());
-    };
-    let pending: BTreeSet<String> = gate(file, config)
-        .map_err(StoreError::InvalidInput)?
-        .into_iter()
-        .collect();
+    let used: BTreeSet<String> = questions.iter().filter_map(segment_of).collect();
+    let pending = pending_segments(file, config, &used)?;
     let mut notices = Vec::new();
     questions.retain(|q| match segment_of(q) {
         Some(segment) if pending.contains(&segment) => {
@@ -248,6 +236,26 @@ fn hold_pending(
         _ => true,
     });
     Ok(notices)
+}
+
+/// Segmente aus `used`, deren Zuordnung noch nicht feststeht.
+pub(crate) fn pending_segments(
+    file: &CrawlFile,
+    config: &CrawlConfig,
+    used: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, StoreError> {
+    if used.is_empty() || analysis_completed(file)? {
+        return Ok(BTreeSet::new());
+    }
+    let gate = gate_slot()
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let Some(gate) = gate else {
+        return Ok(BTreeSet::new());
+    };
+    let pending = gate(file, config).map_err(StoreError::InvalidInput)?;
+    Ok(pending.into_iter().filter(|s| used.contains(s)).collect())
 }
 
 /// Namen der Segmente in der Reihenfolge der gespeicherten Zuordnung (`segment_id` = Position): die Definitionen,
