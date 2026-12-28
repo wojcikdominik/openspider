@@ -18,6 +18,7 @@ test = [
   { name = "acceptance_k11_app", test = false },
   { name = "acceptance_maintenance_teardown", test = false },
   { name = "acceptance_p02a_app", test = false },
+  { name = "acceptance_pb_app", test = false },
   { name = "acceptance_startfix", test = false },
   { name = "acceptance_u01_consent", test = false },
   { name = "acceptance_u01_cost", test = false },

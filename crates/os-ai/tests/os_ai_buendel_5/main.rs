@@ -50,6 +50,9 @@ pub mod acceptance_key_echo_run;
 #[path = "../acceptance_p02a_queue.rs"]
 pub mod acceptance_p02a_queue;
 
+#[path = "../acceptance_pb_tester.rs"]
+pub mod acceptance_pb_tester;
+
 #[path = "../acceptance_v01_mock.rs"]
 pub mod acceptance_v01_mock;
 
