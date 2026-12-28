@@ -3199,6 +3199,8 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - Tabellenzeilen vor der ersten Zeile mit `th` stehen als Absätze vor der Tabelle; Überschriften in Zellen werden Text; leere Listenpunkte entfallen; Links und Bilder in Codeblöcken entfallen, ihr Text bleibt.
   - Maskiert werden zusätzlich `<`, `&`, `~` und `!`, wo Markdown oder HTML sie sonst deuten würde: Text der Seite wird nie zu wirksamem HTML.
   - Hervorhebungen müssen nach CommonMark auch als solche lesbar sein, auch wenn direkt an der Grenze ein Satzzeichen steht (`<b>Preis:</b>10`). Lässt sich das mit Sternchen nicht ausdrücken, entfällt die Hervorhebung; sichtbare Sternchen im Fließtext sind ein Fehler.
+  - Leerzeilen in Codeblöcken bleiben, wie sie im Original stehen; „höchstens eine Leerzeile“ gilt außerhalb davon. `data:`-Links werden wie `javascript:`-Links zu reinem Text.
+  - Die Kommandozeile lehnt den Export vor dem Crawl nur ab, wenn das Profil weder Original- noch gerendertes HTML speichert (gerendertes zählt nur mit JavaScript-Rendering). Enthält ein geladener Crawl kein HTML, gilt das Verhalten der übrigen HTML-Exporte (OUT-045): Hinweis, keine Dateien.
   - Obergrenzen: 64 Verschachtelungsebenen, rund 64 MiB Ausgabe je Seite. Bricht die Ausgabe an der Obergrenze ab, endet sie mit dem eigenen Absatz `[Ausgabe gekürzt]`.
 - **Akzeptanzkriterien:**
   - [ ] Golden-Test: Fixture-Seiten mit Überschriften, verschachtelten Listen, Links (relativ, absolut, `javascript:`, leer mit Bild-Alt), Bildern (mit/ohne Alt, `data:`), Tabellen (mit `th`, `colspan`, einspaltig, verschachtelt), Codeblock mit Sprache, Zitat, Definitionsliste und Sonderzeichen ergeben byte-gleich die erwarteten `.md`-Dateien (macOS, Windows, Linux).
