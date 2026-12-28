@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wojcikdominik/openspider/main/docs/spec/schemas/osconfig.schema.json",
+  "schema_version": 2,
+  "social": {
+    "image_min_px": 0
+  },
+  "dataforseo": {
+    "market": {
+      "language_code": ""
+    },
+    "tasks": {
+      "max_wait_minutes": 4
+    },
+    "cache": {
+      "reuse_from": "gestern"
+    },
+    "labs": {
+      "limit": 1001
+    },
+    "backlinks": {
+      "new_lost_days": 400
+    },
+    "serp": {
+      "depth": 15,
+      "coordinate": "Berlin",
+      "os": "ios",
+      "keywords_per_page": 21
+    },
+    "llm": {
+      "max_pages": 99,
+      "competitors": [
+        "a.test",
+        ""
+      ]
+    }
+  }
+}

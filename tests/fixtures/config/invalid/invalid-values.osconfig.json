@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wojcikdominik/openspider/main/docs/spec/schemas/osconfig.schema.json",
+  "schema_version": 1,
+  "speed": {
+    "threads": 0,
+    "max_urls_per_sec": -1.5
+  },
+  "title": {
+    "min_chars": 100,
+    "max_chars": 60
+  },
+  "scope": {
+    "exclude": [
+      "(offene Klammer"
+    ]
+  },
+  "network": {
+    "resolve": [
+      "staging.example.com"
+    ]
+  }
+}

@@ -47,7 +47,7 @@ export function mainMenuContributions(state: MainMenuState): MenuContribution[] 
       ...configSections.map((s) => action(`config.${s}`, idle)),
       { id: "config.custom", labelKey: "u04-config-custom", items: ["search", "extraction", "js"].map((s) => action(`config.${s}`, idle)) },
       action("config.diff"),
-      { id: "config.profiles", labelKey: "u04-config-profiles", items: ["saveAs", "load", "recent", "setDefault", "resetDefault"].map((s) => action(`profile.${s}`, idle)) },
+      { id: "config.profiles", labelKey: "u04-config-profiles", items: ["saveAs", "load", "recent", "setDefault", "resetDefault"].map((s) => action(`profile.${s}`, idle)).concat(action("profile.exportJson")) },
     ]),
     group("mode", "modes", 10, ["spider", "list", "serp", "apis", "compare"].map((mode) => ({ ...action(`mode.${mode}`, idle), checked: () => state.mode === mode }))),
     group("crawlAnalysis", "analysis", 10, [action("analysis.start", (c) => ready(c) && c.analysisRunning !== true), action("config.analysis")]),

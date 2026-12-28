@@ -19,6 +19,7 @@ pub mod args;
 pub mod auth;
 pub mod browser;
 mod column_headers;
+mod convert;
 pub mod evnxt;
 pub mod exec;
 pub mod exit;
@@ -296,6 +297,14 @@ pub fn run(cli: Cli) -> i32 {
             print_stdout(&help::list_reports(args.json));
         }
         return 0;
+    }
+
+    // OUT-288: reine Dateiumwandlung, ohne Crawl und ohne Netz.
+    if args.convert_config.is_some() {
+        return match convert::run(&args) {
+            Ok(summary) => finish_quiet(&summary, Exit::Ok, args.quiet),
+            Err(e) => fail(&e),
+        };
     }
 
     logging::init(&args);
