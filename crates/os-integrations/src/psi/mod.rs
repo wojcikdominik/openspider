@@ -139,7 +139,7 @@ impl PsiSource {
         self
     }
 
-    /// Zusätzliche Header des lokalen Laufs (z. B. Basic-Auth aus dem Auth-Profil, INTEG-132).
+    /// Zusätzliche Header des lokalen Laufs (z. B. Basic-Auth, INTEG-132); auch sie brauchen `api.psi.send_headers`.
     pub fn with_local_headers(mut self, headers: Vec<(String, String)>) -> PsiSource {
         self.local_headers = headers;
         self
@@ -275,8 +275,10 @@ impl PsiSource {
             .local
             .as_ref()
             .ok_or_else(|| ApiError::NotConnected(local::RUNTIME_MISSING.into()))?;
-        let mut headers = local::config_headers(&ctx.cfg, page);
-        headers.extend(self.local_headers.iter().cloned());
+        let mut headers = local::permitted_headers(&ctx.cfg, page);
+        if ctx.cfg.api.psi.send_headers {
+            headers.extend(self.local_headers.iter().cloned());
+        }
         if mobile::selected(&ctx.cfg) {
             return Ok(runner
                 .run_selected(page, ctx.cfg.api.psi.device, &headers, true)

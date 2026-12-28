@@ -120,6 +120,14 @@ fn ledger_path(path: PathBuf, settings: &std::path::Path) -> PathBuf {
     }
 }
 
+/// Was der Abruf eines Laufs außer den gespeicherten Werten ergab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Collected {
+    /// Lighthouse lief ohne eigene Header, weil `api.psi.send_headers` aus ist (INTEG-132). Wer den Lauf gestartet hat,
+    /// meldet dann einmal [`crate::psi::local::HEADERS_WITHHELD`].
+    pub lighthouse_headers_withheld: bool,
+}
+
 /// Sources live for the whole run so bulk reports are fetched only once.
 pub struct ApiRun {
     ctx: ApiCtx,
@@ -329,7 +337,8 @@ impl ApiRun {
     }
 
     /// Completion barrier: all results and per-URL failures are durable before returning.
-    pub async fn collect(&self, file: &CrawlFile) -> Result<(), ApiError> {
+    pub async fn collect(&self, file: &CrawlFile) -> Result<Collected, ApiError> {
+        let mut collected = Collected::default();
         let urls = urls(file)?;
         let apis = file.get_meta("source_mode").map_err(db)?.as_deref() == Some("apis");
         if !apis {
@@ -361,6 +370,12 @@ impl ApiRun {
                 None
             };
             let source_urls = eligible.as_deref().unwrap_or(&urls);
+            if source.kind() == ApiKind::Psi {
+                collected.lighthouse_headers_withheld = crate::psi::local::headers_withheld(
+                    &self.ctx.cfg,
+                    source_urls.iter().map(|u| u.url.as_str()),
+                );
+            }
             let link_metrics = crate::linkmetrics::is_linkmetrics(source.kind());
             let source = if link_metrics {
                 crate::linkmetrics::batch_source(source.clone(), source_urls.to_vec())
@@ -428,7 +443,7 @@ impl ApiRun {
                 }
             }
         }
-        Ok(())
+        Ok(collected)
     }
 }
 
