@@ -8,7 +8,7 @@ import type { IssueRow } from "../../../ipc/gen/IssueRow";
 import type { IssueTypeDto } from "../../../ipc/gen/IssueTypeDto";
 import type { IssueShowDto } from "../../../ipc/gen/IssueShowDto";
 import { openConfig } from "../../config/frame/store";
-import { disableIssue } from "../../config/pages/issues/disable";
+import { setIssueEnabled } from "../../config/pages/issues/enable";
 import { issueAnchor } from "../../config/pages/issues/model";
 import { ContextMenu, type MenuEntry } from "../../../ui/primitives";
 import type { IssuePriorityDto } from "../../../ipc/gen/IssuePriorityDto";
@@ -109,13 +109,15 @@ function RegularIssues({ needsAnalysis }: { needsAnalysis: boolean }) {
   const label = (row: IssueRow) => issueLabel(t, row, named);
   const rows = sortIssues(query.data ?? [], show !== "found").filter(r => (!type || r.type === type) && (!priority || r.priority === priority) && issueMatches(t, r, named, search));
   const issue = rows.find(r => r.id === selected);
-  const disable = (row: IssueRow) => {
+  const setEnabled = (row: IssueRow, enabled: boolean) => {
     setFailed(null);
-    void disableIssue(row.id).then(() => query.refetch(), setFailed);
+    void setIssueEnabled(row.id, enabled).then(() => query.refetch(), setFailed);
   };
   const menu: MenuEntry[] = menuRow ? [
     { id: "issue-customise", label: t("sidebar-issue-customise"), onAction: () => openConfig({ anchor: issueAnchor(menuRow.id) }) },
-    { id: "issue-disable", label: t("sidebar-issue-disable"), onAction: () => disable(menuRow), ...(menuRow.disabled && { isDisabled: true, disabledReason: t("sidebar-issue-already-off") }) },
+    menuRow.disabled
+      ? { id: "issue-enable", label: t("sidebar-issue-enable"), onAction: () => setEnabled(menuRow, true) }
+      : { id: "issue-disable", label: t("sidebar-issue-disable"), onAction: () => setEnabled(menuRow, false) },
   ] : [];
   const standard = (row: IssueRow) => row.standard && t("sidebar-issue-standard", { type: t(`sidebar-type-${row.standard.issueType}`), priority: t(`sidebar-priority-${row.standard.priority}`) });
   return <>
