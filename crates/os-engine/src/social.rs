@@ -613,14 +613,15 @@ mod pause_tests {
     /// Wann der Wunsch eintrifft.
     #[derive(Clone, Copy, PartialEq)]
     enum At {
-        /// Während des Abrufs dieses Bildes; der Abruf endet noch.
+        /// Während der Prüfung dieses Bildes, die Antwort ist da; sein Ergebnis wird noch gespeichert.
         Fetch(usize),
         /// Unmittelbar vor dem Abruf dieses Bildes; er beginnt nicht mehr.
         Before(usize),
     }
 
     /// Setzt den Wunsch während der Bildprüfung, ohne die Steuerschleife zu wecken: Sie liest ihn erst, wenn die Prüfung
-    /// zu Ende ist. Dafür liegt der Wunsch kurz nach einem Takt (alle 100 ms), dem einzigen anderen Wecker.
+    /// zu Ende ist, wie lange deren Schreiben und Lesen auch dauert. Dafür steht die Uhr von tokio vom Wunsch bis zum Ende
+    /// der Steuerschleife, und mit ihr jeder Takt; dann weckt nur noch die beendete Prüfung.
     struct Interrupting {
         inner: Arc<SimFetcher>,
         at: At,
@@ -637,11 +638,27 @@ mod pause_tests {
                     None => tokio::time::sleep(Duration::from_millis(1)).await,
                 }
             };
+            // Eine angehaltene Uhr springt sonst zum nächsten Takt, sobald nichts zu tun ist; eine laufende Blocking-Aufgabe
+            // verhindert das (Doku zu `tokio::time::pause`).
+            tokio::time::pause();
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            tokio::task::spawn_blocking(move || {
+                let _ = held.recv();
+            });
+            // Die Steuerschleife holt schon fällige Takte nach und wartet wieder: `yield_now` kehrt erst zurück, wenn keine
+            // andere Aufgabe mehr bereit ist.
+            control.notify.notify_one();
+            for _ in 0..3 {
+                tokio::task::yield_now().await;
+            }
             progress.mark_unchanged();
-            progress.changed().await.unwrap();
-            // Die Steuerschleife schließt den Takt ab und wartet wieder.
-            tokio::time::sleep(Duration::from_millis(10)).await;
             control.stop.store(self.request, Ordering::SeqCst);
+            // Ohne Takt meldet die Steuerschleife den Fortschritt erst wieder, wenn das Ende feststeht.
+            tokio::spawn(async move {
+                let _ = progress.changed().await;
+                tokio::time::resume();
+                drop(release);
+            });
         }
     }
 
@@ -663,10 +680,12 @@ mod pause_tests {
             req: FetchRequest,
         ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
             Box::pin(async move {
-                if matches!(self.at, At::Fetch(n) if IMAGES[n] == req.url.as_str()) {
+                let interrupt = matches!(self.at, At::Fetch(n) if IMAGES[n] == req.url.as_str());
+                let result = self.inner.fetch(req).await;
+                if interrupt {
                     self.interrupt().await;
                 }
-                self.inner.fetch(req).await
+                result
             })
         }
     }
