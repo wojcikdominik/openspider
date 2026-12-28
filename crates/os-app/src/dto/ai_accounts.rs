@@ -201,6 +201,9 @@ pub struct ModelView {
     /// Eigener Endpunkt: Weg der strukturierten Ausgabe (`schema` | `json` | `none`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structured_mode: Option<String>,
+    /// Rechnet in Ollamas Cloud statt auf diesem Rechner (08 AI-006).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cloud: bool,
 }
 
 /// Antwort von `ai.accountsList`.

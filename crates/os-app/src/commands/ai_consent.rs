@@ -41,7 +41,7 @@ pub const CONSENT_FILE: &str = "ai-consent.json";
 // Der gemeinsame Teil mit den KI-Werkzeugen des MCP-Servers liegt in `os-ai`.
 pub use os_ai::run::dataflow::{
     add_flow, default_base_url, endpoint_of, flow_of, merge_fields, profile_question_fields,
-    question_fields, routed_question_flows, TaskFields,
+    question_fields, routed_question_flows, with_recipient, TaskFields,
 };
 
 /// Quelle von Feldmengen eines Fachpakets.
@@ -147,7 +147,7 @@ pub struct KeyView {
     pub provider: String,
     pub task: String,
     pub fields: Vec<String>,
-    /// Ursprung eines eigenen Endpunkts; die Einwilligung gilt nur für ihn (AI-018, Nachtrag 22.12.2026).
+    /// Ursprung eines eigenen Endpunkts bzw. `ollama-cloud` (AI-006); die Einwilligung gilt nur für ihn (AI-018, Nachtrag 22.12.2026).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
 }
@@ -186,7 +186,7 @@ impl RowView {
             cells: row.cells().to_vec(),
             pii_notice: row.pii_notice(),
             consent_given: row.consent_given_at_ms.is_some(),
-            custom_endpoint: row.origin.is_some(),
+            custom_endpoint: os_ai::custom::is_custom(&row.provider),
             unencrypted: row.unencrypted(),
         }
     }
@@ -395,12 +395,18 @@ async fn window_flows(
     );
     // M4-U03-N2 (freigegeben 01.12.2026): eine Schlüsselverwaltung je App (Sitzungsschlüssel, AI-009).
     let (_, has) = super::ai_settings::app_key_states(app);
-    let mut flows = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?;
+    // Welche Ollama-Modelle in der Cloud rechnen, kann allein die geladene Modellliste zeigen (AI-006).
+    let ollama = lists.by_provider.get("ollama").into_iter().flatten();
+    let ollama: Vec<_> = ollama.map(|(m, _)| m.clone()).collect();
+    let mut flows: Vec<_> = task_flows(&config, &settings, &fields, &defaults, &lists, &has)?
+        .into_iter()
+        .map(|flow| with_recipient(flow, &ollama))
+        .collect();
     for flow in routed_question_flows(&config, &settings, &defaults) {
-        add_flow(&mut flows, flow);
+        add_flow(&mut flows, with_recipient(flow, &ollama));
     }
     // Eigene Prompts nennen ihr Modell selbst und haben keine Modellwahl je Aufgabe.
-    flows.extend(super::ai_prompts::flows(&config, &settings));
+    flows.extend(super::ai_prompts::flows(&config, &settings, &ollama));
     let recipients: Vec<WindowRecipientSource> = app
         .ext::<WindowRecipientSources>()
         .0
@@ -416,7 +422,7 @@ async fn window_flows(
         .await
         .map_err(|e| internal("ai.consent", e.to_string()))?
     {
-        add_flow(&mut flows, flow);
+        add_flow(&mut flows, with_recipient(flow, &ollama));
     }
     Ok((config, flows))
 }

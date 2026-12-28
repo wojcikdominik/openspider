@@ -90,7 +90,9 @@ fn external_granted(app: &App, cfg: &CrawlConfig) -> Result<bool, CmdError> {
     let key =
         os_ai::policy::ConsentKey::new(&plan.model.provider, Element::Alt.task().as_str(), fields)
             .with_origin(
-                os_ai::custom::find(&settings, &plan.model.provider).map(EndpointExt::origin),
+                os_ai::adapters::ollama::cloud::origin_of(&plan.model).or_else(|| {
+                    os_ai::custom::find(&settings, &plan.model.provider).map(EndpointExt::origin)
+                }),
             );
     let gate = crate::commands::ai_consent::consent_gate(app)?;
     Ok(gate.check(&key).is_granted())
