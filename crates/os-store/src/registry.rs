@@ -24,6 +24,8 @@ use crate::schema;
 /// Verlauf und Journal der Uploads an evnxt (12-evnxt.md, EV-00).
 pub mod evnxt;
 mod index;
+/// Regeln und Ausführung der Verwaltungsaktionen (OUT-228, OUT-287).
+pub mod manage;
 mod management;
 pub use index::MetadataIndex;
 pub(crate) use management::copy_snapshot;

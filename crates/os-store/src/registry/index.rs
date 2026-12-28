@@ -36,6 +36,15 @@ impl MetadataIndex {
         Ok(())
     }
 
+    /// Zählt eine Änderung, die keine Crawl-Datei betrifft (Projekte).
+    pub fn touch(&self) -> Result<(), StoreError> {
+        self.conn.execute(
+            "UPDATE registry_meta SET value=value+1 WHERE key='generation'",
+            [],
+        )?;
+        Ok(())
+    }
+
     /// Anzahl eigener Änderungen, zum Invalidieren höherer Ansichten.
     pub fn generation(&self) -> Result<u64, StoreError> {
         Ok(self.conn.query_row(
