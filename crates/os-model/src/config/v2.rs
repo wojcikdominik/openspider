@@ -717,6 +717,9 @@ pub struct PsiConfig {
     /// Vorhandene Lighthouse-CLI für Quelle Lokal (INTEG-132): ausführbare Datei oder Skript `cli/index.js`.
     /// Leer bedeutet: keine Laufzeit konfiguriert.
     pub lighthouse_path: Option<std::path::PathBuf>,
+    /// Eigene Header an Lighthouse senden (INTEG-132, CRAWL-115), nur bei Quelle Lokal.
+    /// Lighthouse schickt sie an alle Hosts, von denen die Seite etwas lädt, auch an fremde.
+    pub send_headers: bool,
     /// Ausgewählte Metrikgruppen.
     pub metric_groups: Vec<String>,
     /// Konto-Kennung ohne Geheimnis (INTEG-003).

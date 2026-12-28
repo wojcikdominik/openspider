@@ -340,9 +340,11 @@ fn plan(app: &App, window: &WindowId, cfg: Option<CrawlConfig>) {
                 let plans = app.ext::<Planned>();
                 let plans = plans.0.lock().unwrap_or_else(|p| p.into_inner());
                 let settings = app.settings_snapshot().ai_app;
+                // Ein Plan enthält genau einen Prompt. Ob dessen Ollama-Modell in der Cloud rechnet, vermerkt
+                // `ai_consent` mit der geladenen Modellliste an jeder Zeile der Fensterquellen (AI-006).
                 plans
                     .get(window)
-                    .map(|cfg| flows(cfg, &settings))
+                    .map(|cfg| flows(cfg, &settings, &[]))
                     .unwrap_or_default()
             }),
         );

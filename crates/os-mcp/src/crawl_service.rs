@@ -96,6 +96,9 @@ impl CrawlService {
                 Arc::new(SystemClock),
             ),
             on_finished: Some(Arc::new(|summary| {
+                if summary.lighthouse_headers_withheld {
+                    tracing::info!("{}", os_integrations::psi::local::HEADERS_WITHHELD);
+                }
                 if let Err(e) = run_after_crawl(&summary.file, &CancelToken::new()) {
                     tracing::error!(error=%e,"crawl analysis failed");
                 }

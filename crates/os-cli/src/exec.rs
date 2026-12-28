@@ -698,6 +698,12 @@ async fn crawl_phase(
     if let Source::List { originals, .. } = &plan.source {
         crate::upload::restore(&path, originals).map_err(CliError::internal)?;
     }
+    if summary.lighthouse_headers_withheld {
+        rep.info(format!(
+            "Hinweis: {}",
+            os_integrations::psi::local::HEADERS_WITHHELD
+        ));
+    }
     match summary.state {
         CrawlState::Paused if signals.is_interrupted() => return Ok(CrawlEnd::Interrupted { id }),
         CrawlState::Paused => {
