@@ -207,6 +207,44 @@ async fn live_foreign_crawl_is_read_only_and_uses_persisted_progress() {
 /// with `try_lock`: while the loop holds it, `session::poll` returns at once without reading, and if the loop read the
 /// file before the test changed the clock, it has nothing new to publish, so a single `poll` + `assemble_tick` can find
 /// no crawl part (CI windows-x64, 26.11. and 27.11.2026). Poll until a status is published, bounded.
+// spec: CRAWL-130
+#[tokio::test]
+async fn a_foreign_crawl_shows_that_it_is_being_finished_until_its_end_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, clock) = manual_app(dir.path());
+    let now = os_model::Clock::now(clock.as_ref());
+    let f = create(&dir.path().join("finishing.ospider"), cfg());
+    insert(&f, 1, 1);
+    f.set_meta("state", "Running").unwrap();
+    f.set_meta("heartbeat_at", &now.to_db()).unwrap();
+    f.set_meta("owner_pid", "4294967294").unwrap();
+    f.set_meta("owner_kind", "cli").unwrap();
+    let p = serde_json::json!({"state":"Running","end_reason":null,"crawled":12,"queued":0,"percent":100,"rate":2.5,"avg_response_time":0.05,"elapsed_s":30,"eta_s":null,"active_threads":0,"started_at":now,"finishing":true});
+    f.set_meta("progress_snapshot", &p.to_string()).unwrap();
+    open(&app, f.path()).await;
+    let running = next_crawl(&app).await;
+    assert_eq!(running.phase, CrawlPhase::Running);
+    assert_eq!(running.finishing, Some(true));
+
+    // Der Endzustand steht in der Datei; ein alter Fortschritt mit `finishing` zählt dann nicht mehr.
+    f.set_meta("state", "Completed").unwrap();
+    f.set_meta("owner_pid", "").unwrap();
+    clock.advance(Duration::from_secs(1));
+    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let crawl = next_crawl(&app).await;
+            if crawl.phase != CrawlPhase::Running {
+                return crawl;
+            }
+            clock.advance(Duration::from_secs(1));
+        }
+    })
+    .await
+    .expect("der Endzustand erscheint");
+    assert_eq!(ended.phase, CrawlPhase::Completed);
+    assert_eq!(ended.finishing, None);
+}
+
 async fn next_crawl(app: &os_app::App) -> CrawlStatus {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {

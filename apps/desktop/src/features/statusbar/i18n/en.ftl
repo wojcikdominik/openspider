@@ -1,6 +1,8 @@
 status-mode = Mode: { $mode }
 status-idle = Ready
 status-running = Running
+status-finishing = Finishing crawl
+status-finishing-locked = All requests have finished and OpenSpider is only writing the end of the crawl to the crawl file. There is nothing left to pause or stop.
 status-paused = Paused
 status-paused-merging = Paused – merging file
 status-stopped-merging = Stopped – merging file

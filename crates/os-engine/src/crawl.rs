@@ -962,6 +962,33 @@ fn publish<F: Fetch>(sh: &Shared<F>, tx: &watch::Sender<Progress>) {
     tx.send_replace(snapshot);
 }
 
+/// Ende ohne Eingriff: Kein Abruf läuft mehr und es ist keiner mehr zu starten.
+fn natural_end(core: &Core) -> Option<End> {
+    if core.active != 0 {
+        None
+    } else if core.frontier.is_empty() && core.deferred.is_empty() {
+        Some(End::QueueEmpty)
+    } else if core.started >= core.max_urls {
+        Some(End::LimitReached)
+    } else {
+        None
+    }
+}
+
+/// Das Ende, das vor einem Pause- oder Stoppwunsch schon feststand; `None`, wenn der Wunsch noch etwas anhält (auch eine
+/// unterbrochene Sitemap-Aufnahme vor dem ersten Abruf).
+fn end_before_request(core: &Core) -> Option<End> {
+    natural_end(core).filter(|_| core.finished_undisturbed)
+}
+
+/// Der Fortschritt als Metadatum der Crawl-Datei (CRAWL-130).
+fn snapshot_batch(progress: &Progress) -> Result<WriteBatch, EngineError> {
+    let text = serde_json::to_string(progress).map_err(|e| EngineError::Invalid(e.to_string()))?;
+    let mut batch = WriteBatch::default();
+    batch.meta.push(("progress_snapshot".into(), text));
+    Ok(batch)
+}
+
 fn rule_events<F: Fetch>(sh: &Shared<F>, batch: &mut WriteBatch) {
     let pattern_rules = {
         let core = sh.lock_core();
@@ -1048,7 +1075,14 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         if sh.abort.load(Ordering::SeqCst) || sh.writer.failed() {
             break End::Failed;
         }
-        match ctl.stop.load(Ordering::SeqCst) {
+        let requested = ctl.stop.load(Ordering::SeqCst);
+        // CRAWL-130: Eine Pause oder ein Stopp nach dem letzten Abruf ändert das Ende des Crawls nicht.
+        if requested != STOP_NONE {
+            if let Some(end) = end_before_request(&sh.lock_core()) {
+                break end;
+            }
+        }
+        match requested {
             STOP_STOP => break End::Stopped,
             STOP_PAUSE => break End::Paused,
             _ => {}
@@ -1089,13 +1123,8 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
                     Arc::clone(&queue_failures),
                 ));
             }
-            if core.active == 0 {
-                if core.frontier.is_empty() && core.deferred.is_empty() {
-                    break End::QueueEmpty;
-                }
-                if core.started >= core.max_urls {
-                    break End::LimitReached;
-                }
+            if let Some(end) = natural_end(&core) {
+                break end;
             }
         }
         let due = sh
@@ -1132,9 +1161,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
                             ctl.stop.store(STOP_PAUSE, Ordering::SeqCst);
                         }
                     }
-                    let mut batch = WriteBatch::default();
-                    batch.meta.push(("progress_snapshot".into(), serde_json::to_string(&snapshot).map_err(|e| EngineError::Invalid(e.to_string()))?));
-                    if sh.writer.send(batch).await.is_err() { sh.abort.store(true, Ordering::SeqCst); }
+                    if sh.writer.send(snapshot_batch(&snapshot)?).await.is_err() { sh.abort.store(true, Ordering::SeqCst); }
                 }
             },
             _ = heartbeat.tick() => {
@@ -1171,8 +1198,21 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     sh.lock_core().restore_deferred();
     // PERF-003, CRAWL-130: Alle Abrufe sind fertig; ihre Zahl wird jetzt gemeldet, noch als `Running`. Der Endzustand folgt
     // erst nach dem letzten Schreibaufruf (unten), und der baut bei großen Crawls rund eine Minute lang den Linkindex auf.
-    // Ohne diese Meldung blieben die Abrufe seit dem letzten Takt so lange ungemeldet.
+    // Ohne diese Meldung blieben die Abrufe seit dem letzten Takt so lange ungemeldet. Die Meldung trägt `finishing`,
+    // außer beim Pausieren (CRAWL-130, Nachtrag 28.12.2026).
+    if end != End::Paused {
+        sh.progress
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .begin_finishing();
+    }
     publish(&sh, &progress_tx);
+    // Wer den Crawl aus einem anderen Prozess ansieht, liest den Fortschritt aus der Datei. Ein Schreibfehler zeigt sich
+    // unten beim Endzustand.
+    let closing = (end != End::Paused).then(|| progress_tx.borrow().clone());
+    if let Some(progress) = &closing {
+        let _ = sh.writer.send(snapshot_batch(progress)?).await;
+    }
     // CRAWL-146 (Nachtrag 11.12.2026): Mit dem Lauf endet jede Drosselung; ein fortgesetzter Lauf beginnt ungedrosselt.
     sh.host_pacer.report_run_end();
 
@@ -1232,7 +1272,14 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         }
     }
 
-    let mut last = WriteBatch::default();
+    // Mit dem Endzustand gilt `finishing` auch in der Datei nicht mehr; ein fortgesetzter Lauf beginnt ohne.
+    let mut last = match closing {
+        Some(progress) => snapshot_batch(&Progress {
+            finishing: false,
+            ..progress
+        })?,
+        None => WriteBatch::default(),
+    };
     // CRAWL-153: Das Signal `level` entsteht bei jedem Ende durch die Engine, nicht bei Pause oder Fehler.
     if state == CrawlState::Completed && crate::trap_guard::wants_level(&sh.cfg) {
         let written = sh.writer.flush().await.is_ok();
@@ -1690,5 +1737,29 @@ mod future_size_tests {
             bytes <= 16 * 1024,
             "Crawl runner future: {bytes} bytes exceeds 16 KiB"
         );
+    }
+}
+
+#[cfg(test)]
+mod late_request_tests {
+    use super::*;
+
+    // spec: CRAWL-130
+    #[test]
+    fn a_late_request_keeps_the_end_and_an_earlier_one_does_not() {
+        // Noch kein Abruf fertig (z. B. Pause während der Sitemap-Aufnahme): Der Wunsch gilt.
+        let mut core = Core::new(5, None);
+        assert_eq!(end_before_request(&core), None);
+
+        // Der letzte Abruf endete vor dem Wunsch: Das Ende steht fest.
+        core.finished_undisturbed = true;
+        assert_eq!(end_before_request(&core), Some(End::QueueEmpty));
+
+        // Es läuft noch ein Abruf, oder er lief beim Wunsch noch: Der Wunsch gilt.
+        core.start_worker(true);
+        assert_eq!(end_before_request(&core), None);
+        core.finish_worker(true);
+        core.finished_undisturbed = false;
+        assert_eq!(end_before_request(&core), None);
     }
 }

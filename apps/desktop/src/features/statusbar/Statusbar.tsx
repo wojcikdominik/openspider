@@ -1,7 +1,7 @@
 import { loginStatus } from "../config/pages/auth-forms/session";
 import { useEffect, useId, useState } from "react";
 import { currentLanguage, i18n, useFormat, useT } from "../../i18n";
-import { useSession, type SessionState } from "../../state/session";
+import { isFinishing, useSession, type SessionState } from "../../state/session";
 import { McpMenu } from "./McpMenu";
 import { EvnxtStatusItem } from "../evnxt";
 import { AiCostField } from "../ai/cost/CostField";
@@ -28,7 +28,7 @@ export function useStatusSnapshot(): SessionState {
     let painted = Date.now();
     const paint = () => { timer = undefined; painted = Date.now(); setSnapshot(useSession.getState()); };
     const off = useSession.subscribe((next, before) => {
-      if (next.crawl === before.crawl && next.mcp === before.mcp && next.throttled === before.throttled &&
+      if (next.crawl === before.crawl && next.finishingShown === before.finishingShown && next.mcp === before.mcp && next.throttled === before.throttled &&
         next.crawlDelays === before.crawlDelays && next.openingCrawl === before.openingCrawl && next.openError === before.openError &&
         next.analysis === before.analysis && next.analysisStarting === before.analysisStarting && next.analysisResult === before.analysisResult) return;
       if (timer !== undefined) return;
@@ -94,10 +94,15 @@ function ThrottleHint({ hosts }: { hosts: string[] }) {
   </span>;
 }
 
+/** UI-013: text of the crawl phase; CRAWL-130: „Finishing crawl“ instead of „Running“ once that phase has lasted 1 s. */
+export function crawlPhaseText(t: (key: string) => string, crawl: SessionState["crawl"], finishingShown: boolean): string {
+  return t(finishingShown && isFinishing(crawl) ? "status-finishing" : `status-${crawl?.phase ?? "idle"}`);
+}
+
 export function Statusbar() {
   const t = useT();
   const f = useFormat();
-  const { crawl: c, mcp, throttled, crawlDelays, openingCrawl, openError, analysis: storedAnalysis, analysisStarting, analysisResult } = useStatusSnapshot();
+  const { crawl: c, finishingShown, mcp, throttled, crawlDelays, openingCrawl, openError, analysis: storedAnalysis, analysisStarting, analysisResult } = useStatusSnapshot();
   const analysis = analysisStarting ? { steps: [], running: true, current: null, percent: 0 } : storedAnalysis;
   const [sessionLost, setSessionLost] = useState(false);
   useEffect(() => {
@@ -112,7 +117,7 @@ export function Statusbar() {
   const comparing = useComparison((s) => !!s.session);
   // CRAWL-126: "Paused"/"Stopped" are reported at once; the WAL merge may still finish in the background.
   const stopped = c?.endReason === "stopped";
-  const phase = analysis?.running ? t("status-analysis") : stopped && c?.merging ? t("status-stopped-merging") : stopped ? t("n03-status-stopped") : c?.phase === "paused" && c.merging ? t("status-paused-merging") : t(`status-${c?.phase ?? "idle"}`);
+  const phase = analysis?.running ? t("status-analysis") : stopped && c?.merging ? t("status-stopped-merging") : stopped ? t("n03-status-stopped") : c?.phase === "paused" && c.merging ? t("status-paused-merging") : crawlPhaseText(t, c, finishingShown);
   const unknown = "–";
   const current = analysis?.steps.find((s) => s.step === analysis.current);
   const index = current ? analysis!.steps.indexOf(current) + 1 : null;
@@ -134,7 +139,7 @@ export function Statusbar() {
     <span>{t("status-average", { value: f.decimal(c?.avgRate ?? 0) })}</span>
     <span>{t("status-count", { done: f.integer(c?.crawled ?? 0), total: f.integer((c?.crawled ?? 0) + (c?.queued ?? 0)), percent: c?.percent ?? 0 })}</span>
     <span>{t("status-queued", { value: f.integer(c?.queued ?? 0) })}</span>
-    <span>{t("status-eta", { value: c?.etaS == null ? unknown : f.duration(c.etaS) })}</span>
+    <span>{t("status-eta", { value: c?.etaS == null || isFinishing(c) ? unknown : f.duration(c.etaS) })}</span>
     <span>{t("status-threads", { value: c?.activeThreads ?? 0 })}</span>
     <span className={c?.memoryStage === "paused" ? "os-status-danger" : c?.memoryStage === "warning" ? "os-status-warning" : undefined}>
       {t("status-memory", { used: memory(c?.memoryUsedBytes), limit: memory(c?.memoryLimitBytes) })}

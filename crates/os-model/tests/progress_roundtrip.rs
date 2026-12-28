@@ -22,6 +22,7 @@ fn sample() -> Progress {
         discovered: 140,
         memory_stage: None,
         file_bytes: None,
+        finishing: false,
     }
 }
 
@@ -85,4 +86,21 @@ fn progress_memory_stage_and_file_bytes_roundtrip_and_default_to_none() {
     obj.remove("file_bytes");
     let back: Progress = serde_json::from_value(old).unwrap();
     assert_eq!((back.memory_stage, back.file_bytes), (None, None));
+}
+
+// spec: CRAWL-130
+#[test]
+fn progress_finishing_roundtrips_and_defaults_to_false() {
+    let mut p = sample();
+    p.state = CrawlState::Running;
+    p.end_reason = None;
+    p.finishing = true;
+    let mut v = serde_json::to_value(&p).unwrap();
+    assert_eq!(v["finishing"], true);
+    assert_eq!(v["state"], "Running");
+    assert_eq!(serde_json::from_value::<Progress>(v.clone()).unwrap(), p);
+
+    // Ältere Fortschrittsstände (vor dem Nachtrag vom 28.12.2026) ohne das Feld bleiben lesbar.
+    v.as_object_mut().unwrap().remove("finishing");
+    assert!(!serde_json::from_value::<Progress>(v).unwrap().finishing);
 }

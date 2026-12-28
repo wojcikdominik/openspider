@@ -216,16 +216,28 @@ impl Reporter {
                 "percent": p.percent,
                 "rate": (p.rate * 10.0).round() / 10.0,
                 "state": p.state.as_str(),
+                "finishing": p.finishing,
             });
             *self.snapshot.lock().unwrap_or_else(|p| p.into_inner()) = line.clone();
             write_stderr(&self.with_cost(line));
         } else {
-            write_stderr(&format!(
-                "Crawl: {} gecrawlt, {} in der Warteschlange ({:.1} URLs/s, {} s)",
-                p.crawled, p.queued, p.rate, p.elapsed_s
-            ));
+            write_stderr(&progress_text(p));
         }
     }
+}
+
+/// Fortschrittszeile des Crawls ohne `--json-progress`; nach dem letzten Abruf mit dem Text der Statusleiste (CRAWL-130).
+fn progress_text(p: &Progress) -> String {
+    if p.finishing {
+        return format!(
+            "Crawl wird abgeschlossen: {} gecrawlt, {} in der Warteschlange ({} s)",
+            p.crawled, p.queued, p.elapsed_s
+        );
+    }
+    format!(
+        "Crawl: {} gecrawlt, {} in der Warteschlange ({:.1} URLs/s, {} s)",
+        p.crawled, p.queued, p.rate, p.elapsed_s
+    )
 }
 
 #[cfg(test)]
@@ -260,5 +272,39 @@ mod tests {
         rep.cost(MicroUsd(0), None);
         let line = rep.with_cost(json!({}));
         assert!(line.contains(r#""budget_usd":null"#), "{line}");
+    }
+
+    fn running(finishing: bool) -> Progress {
+        serde_json::from_value(json!({
+            "state": "Running", "end_reason": null, "crawled": 1000, "queued": 20, "percent": 98, "rate": 12.5,
+            "avg_response_time": 0.1, "elapsed_s": 80, "eta_s": null, "active_threads": 0,
+            "started_at": "2026-12-28T08:00:00.000Z", "finishing": finishing
+        }))
+        .unwrap()
+    }
+
+    // spec: CRAWL-130
+    #[test]
+    fn the_text_line_says_that_the_crawl_is_being_finished() {
+        assert_eq!(
+            progress_text(&running(false)),
+            "Crawl: 1000 gecrawlt, 20 in der Warteschlange (12.5 URLs/s, 80 s)"
+        );
+        assert_eq!(
+            progress_text(&running(true)),
+            "Crawl wird abgeschlossen: 1000 gecrawlt, 20 in der Warteschlange (80 s)"
+        );
+    }
+
+    // spec: CRAWL-130
+    #[test]
+    fn json_progress_names_finishing_and_keeps_the_running_state() {
+        let rep = Reporter::new(true);
+        for finishing in [false, true] {
+            rep.progress("crawl", &running(finishing), Some(0));
+            let line = rep.snapshot.lock().unwrap().clone();
+            assert_eq!(line["finishing"], json!(finishing));
+            assert_eq!(line["state"], "Running");
+        }
     }
 }

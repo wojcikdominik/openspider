@@ -106,8 +106,15 @@ pub fn from_progress(id: String, m: CrawlModeDto, owner: CrawlOwner, p: &Progres
         memory_used_bytes: p.memory_used_bytes,
         memory_limit_bytes: p.memory_limit_bytes,
         merging: None,
+        finishing: finishing(p),
         start_url: None,
     }
+}
+
+/// CRAWL-130 (addendum 28.12.2026): only the end of the crawl is still being written. A terminal watch value of an engine
+/// that is not joined yet is still shown as running (see [`refresh_aligned`]) and belongs to the same phase.
+fn finishing(p: &Progress) -> Option<bool> {
+    (p.finishing || matches!(p.state, CrawlState::Completed | CrawlState::Failed)).then_some(true)
 }
 
 /// Read metadata on a fixed lane, independent of aggregate readers; never opens a writing connection for foreign crawls.
@@ -326,6 +333,7 @@ pub(super) async fn refresh_aligned(
                         memory_used_bytes: None,
                         memory_limit_bytes: None,
                         merging: None,
+                        finishing: None,
                         start_url: None,
                     });
                     if before.last.is_none() || seq != before.seq {
@@ -361,6 +369,7 @@ pub(super) async fn refresh_aligned(
                 if state != CrawlState::Running {
                     status.active_threads = 0;
                     status.rate = 0.0;
+                    status.finishing = None;
                 }
                 tx.commit()?;
                 if seq != before.seq && ids.len() <= CHANGE_LIMIT as usize {
@@ -550,6 +559,7 @@ pub(super) fn settled(app: &App, s: &SessionInfo, progress: &Progress) {
     );
     status.active_threads = 0;
     status.rate = 0.0;
+    status.finishing = None;
     status.start_url = start_url;
     if progress.state == CrawlState::Completed {
         status.percent = completed_percent(
