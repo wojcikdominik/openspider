@@ -52,7 +52,10 @@ describe("Spider › Rendering explains why JavaScript rendering cannot be chose
     expect(ajax).toBeEnabled(); expect(quiet).toBeDisabled(); expect(quiet).toHaveValue("500");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Until the page is quiet (network idle)" }));
     expect(ajax).toBeDisabled();
-    expect(ajax.closest("[data-setting-anchor]")).toHaveAttribute("title", "No effect: “Until the page is quiet (network idle)” is selected.");
+    const hint = "No effect: “Until the page is quiet (network idle)” is selected.";
+    expect(ajax.closest("[data-setting-anchor]")).toHaveAttribute("title", hint);
+    // Auch am Feld selbst: Ein leeres `title` dort verdeckt den Tooltip des Rahmens.
+    expect(ajax).toHaveAttribute("title", hint);
     for (const name of ["Quiet window", "Wait at most", "Stop counting open requests after"]) expect(within(dialog).getByRole("textbox", { name })).toBeEnabled();
   });
 });
