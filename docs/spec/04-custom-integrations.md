@@ -1960,7 +1960,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Die Gemini-Embedding-Vorlage setzt den Aufgabentyp `SEMANTIC_SIMILARITY`.
   - [ ] Jede Vorlage läuft gegen den Mock fehlerfrei (Status `Success`); die Antwort der `search-intent`-Vorlagen wird gegen die erlaubte Wortliste geprüft.
   - [ ] Jede Vorlage enthält ein Modell; beim Hinzufügen wird es gegen die Live-Modellliste des verbundenen Anbieters geprüft (INTEG-160). Fehlt es dort, erscheint der Hinweis „Vorlagenmodell nicht verfügbar" mit Auswahl eines verfügbaren Modells; ohne Verbindung wird ohne Prüfung übernommen und beim Verbinden nachgeprüft.
-  - [ ] Ein CI-Test validiert `prompt-library.json` gegen ein JSON-Schema (Pflichtfelder, eindeutige IDs je Anbieter, gültige Kategorie-/Eingabe-Kombinationen gemäß INTEG-163/166).
+  - [ ] Ein CI-Test validiert `prompt-library.json` gegen ein JSON-Schema (Pflichtfelder, eindeutige IDs je Anbieter, gültige Kategorie-/Eingabe-Kombinationen gemäß INTEG-163/166). Klarstellung 28.12.2026: `minAppVersion` ist in der mitgelieferten Datei Pflicht; in Dateien von Benutzern (INTEG-169) fehlt es.
 - **Testfixture:** automatischer Test aller Systemvorlagen gegen Mock; Mock-Modellliste ohne das Modell der `alt-text`-Vorlage für den Hinweisfall.
 
 ### INTEG-169 Benutzer-Prompts speichern, Import/Export
@@ -1968,6 +1968,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 - **Beschreibung:** Eigene Prompts können in der Benutzerbibliothek gespeichert, als JSON exportiert/importiert und als Teil eines Konfigurationsprofils (auch als Standardprofil) gespeichert werden. Schlüssel werden nie mitexportiert.
 - **Eingaben/Konfiguration:** Speichern-Symbol; Export/Import.
 - **Ausgabe:** JSON (name, provider, category, model, input, prompt, systemPrompt, ignoreProviderSystemPrompt, parameters, segment, version; auf oberster Ebene je Anbieter `providerSystemPrompt`, INTEG-177).
+- **Klarstellung (28.12.2026):** Prompts mit gleichem Namen und verschiedenem Inhalt bleiben nebeneinander bestehen. Stimmt ein Prompt bis auf die `id` mit einem gespeicherten desselben Anbieters überein, entsteht kein zweiter Eintrag, weder beim Speichern noch beim Import. Parameter, deren Name oder Wert (in jeder Tiefe) ein Feld für Zugangsdaten nennt, sind im Prompt gesperrt und fehlen im Export.
 - **Akzeptanzkriterien:**
   - [ ] Export → Import ergibt identische Prompts.
   - [ ] Die Exportdatei enthält keinen API-Schlüssel und keine geheimen Header.
@@ -1978,6 +1979,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 - **Beschreibung:** Über ▶ öffnet sich ein Tester: URL eingeben, „Testen" zeigt die tatsächlich gesendete Eingabe (nach Platzhalterersetzung, Kürzung) und die Antwort des Modells sowie Tokenverbrauch und Laufzeit, sofern der Anbieter sie liefert.
 - **Eingaben/Konfiguration:** URL-Feld.
 - **Ausgabe:** Eingabe, Antwort, Tokens, ms.
+- **Klarstellung (28.12.2026):** Gezeigt werden die Textteile so aufgeteilt, wie der Anbieter sie bekommt: Nimmt er mehrere Teile an, erscheint jeder für sich; bekommt er einen zusammengesetzten Text (Ollama), erscheint genau dieser.
 - **Akzeptanzkriterien:**
   - [ ] Die angezeigte Eingabe entspricht byte-genau dem Inhalt, den der Mock empfängt.
   - [ ] Fehler des Anbieters (z. B. 400 „context length exceeded") werden im Tester im Klartext angezeigt.
@@ -2030,7 +2032,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 
 ### INTEG-175 Modellparameter
 - **Priorität:** P2
-- **Beschreibung:** Über das Zahnrad eines Modells können beliebige zusätzliche Parameter (Name, Typ Text/Zahl/Boolean/JSON, Wert) in den Request aufgenommen werden, z. B. `temperature`, `max_tokens`, `dimensions` (OpenAI-Embeddings), `outputDimensionality` (Gemini), `reasoning_effort`.
+- **Beschreibung:** Über das Zahnrad eines Modells können beliebige zusätzliche Parameter (Name, Typ Text/Zahl/Boolean/JSON, Wert) in den Request aufgenommen werden, z. B. `temperature`, `max_tokens`, `dimensions` (OpenAI-Embeddings), `outputDimensionality` (Gemini), `reasoning_effort`. Die deutsche Oberfläche nennt den Typ Boolean „Ja/Nein“, wie beim Antworttyp eigener Fragen (Klarstellung 28.12.2026).
 - **Eingaben/Konfiguration:** Parameterliste je Modell.
 - **Ausgabe:** —
 - **Akzeptanzkriterien:**
