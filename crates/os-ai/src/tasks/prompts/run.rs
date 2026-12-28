@@ -690,7 +690,7 @@ impl<'a> Session<'a> {
                 let input = match pages.get(id) {
                     Some(page) => {
                         let p = &self.prompts[i];
-                        input::compose(&p.def, page, &self.tools.redactor, p.send_empty)
+                        input::compose_with(&p.def, page, &self.tools.redactor, p.send_empty)
                     }
                     None => Err(AiStatus::SkippedInputUnavailable),
                 };

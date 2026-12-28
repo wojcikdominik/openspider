@@ -272,7 +272,8 @@ impl Source {
             .collect();
         let mut prepare = |id: &i64| {
             let page = pages.remove(id).ok_or(AiStatus::SkippedInputUnavailable)?;
-            let composed = input::compose(def, &page, redactor, def.sends_empty(&job.config.ai))?;
+            let composed =
+                input::compose_with(def, &page, redactor, def.sends_empty(&job.config.ai))?;
             let text = composed.text();
             Ok(PreparedText {
                 hash: input_hash(&[Input::Text { text: text.clone() }]),

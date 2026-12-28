@@ -162,9 +162,17 @@ impl Reader<'_> {
 
 /// Setzt die Eingabe eines Prompts für eine Seite zusammen. Der Fehler ist der Status des Eintrags, für den nichts gesendet wird:
 /// `Skipped (input unavailable)` ohne gespeichertes HTML, `Skipped (empty input)` bei leerer Inhaltseingabe oder wenn ohne
-/// Inhaltseingabe alle Platzhalter leer sind. Mit `send_empty` (INTEG-190) geht eine leere Eingabe trotzdem hinaus, dann ohne
-/// Inhaltsblock.
+/// Inhaltseingabe alle Platzhalter leer sind.
 pub fn compose(
+    def: &PromptDef,
+    page: &PromptPage,
+    redactor: &Redactor,
+) -> Result<Composed, AiStatus> {
+    compose_with(def, page, redactor, false)
+}
+
+/// Wie [`compose`]; mit `send_empty` (INTEG-190) geht auch eine leere Eingabe hinaus, dann ohne Inhaltsblock.
+pub(crate) fn compose_with(
     def: &PromptDef,
     page: &PromptPage,
     redactor: &Redactor,
@@ -274,7 +282,7 @@ mod tests {
     }
 
     fn parts(patch: Value) -> Result<Vec<String>, AiStatus> {
-        compose(&def(patch), &page(), &off(), false).map(|c| c.parts)
+        compose(&def(patch), &page(), &off()).map(|c| c.parts)
     }
 
     // spec: INTEG-163
@@ -334,7 +342,7 @@ mod tests {
             page_text: Some(text.to_string()),
             ..page()
         };
-        let sent = |patch| compose(&def(patch), &page, &off(), false).unwrap().parts[1].clone();
+        let sent = |patch| compose(&def(patch), &page, &off()).unwrap().parts[1].clone();
         let input = json!({"type": "pageText"});
         let cut = sent(json!({"input": input}));
         assert_eq!(cut.chars().count(), 5_000);
@@ -359,7 +367,7 @@ mod tests {
             ..page()
         };
         let def = def(json!({"input": {"type": "html"}, "prompt": "{{url}} {{extraction:Preis}}"}));
-        let composed = compose(&def, &page, &redactor, false).unwrap();
+        let composed = compose(&def, &page, &redactor).unwrap();
         assert!(!composed.text().contains("info@example.com"));
         assert_eq!(composed.redactions, 1);
         assert_eq!(fields(&def).ids(), ["url", "html", "custom_extraction"]);
@@ -387,7 +395,7 @@ mod tests {
     fn only_chat_prompts_send_the_system_prompt() {
         let system = |category: &str| {
             let def = def(json!({"category": category, "systemPrompt": " Antworte kurz. "}));
-            compose(&def, &page(), &off(), false).unwrap().system
+            compose(&def, &page(), &off()).unwrap().system
         };
         assert_eq!(system("chat"), "Antworte kurz.");
         assert_eq!(system("embeddings"), "");

@@ -241,9 +241,11 @@ async fn a_segment_without_its_assignment_holds_the_prompt() {
 struct Loader;
 
 impl ImageLoader for Loader {
-    fn load<'a>(&'a self, _: &'a str) -> ImageLoad<'a> {
-        Box::pin(async {
-            let pixels = image::RgbImage::from_pixel(64, 64, image::Rgb([10, 90, 30]));
+    fn load<'a>(&'a self, url: &'a str) -> ImageLoad<'a> {
+        // Jede Adresse ein anderes Bild, sonst käme die zweite Antwort aus dem Cache.
+        let shade = url.bytes().fold(0, u8::wrapping_add);
+        Box::pin(async move {
+            let pixels = image::RgbImage::from_pixel(64, 64, image::Rgb([shade, 90, 30]));
             let mut out = std::io::Cursor::new(Vec::new());
             image::DynamicImage::ImageRgb8(pixels)
                 .write_to(&mut out, image::ImageFormat::Png)

@@ -436,6 +436,8 @@ fn chat_model(id: &str) -> os_ai::catalog::AvailableModel {
             id: id.into(),
             endpoint: "responses".into(),
             capabilities,
+            capability_source: os_ai::provider::CapabilitySource::ModelCatalog,
+            reasoning_levels: Vec::new(),
         },
         max_output_tokens: None,
     }

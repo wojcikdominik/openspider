@@ -152,7 +152,7 @@ impl Session<'_> {
             details: BTreeMap::from([(UrlDetail::Address, picture.url.clone())]),
             ..PromptPage::default()
         };
-        input::compose(&p.def, &page, &self.tools.redactor, p.send_empty)
+        input::compose_with(&p.def, &page, &self.tools.redactor, p.send_empty)
     }
 
     /// Tokens eines Bildes und ob der Wert für das Modell belegt ist (AI-010, AI-012).

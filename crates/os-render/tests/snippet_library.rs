@@ -66,7 +66,7 @@ fn every_template_explains_itself_and_asks_for_the_key() {
     }
 }
 
-/// Führt eine Vorlage auf der Fixture `passages.html` aus. Die Seite kommt vom ai-mock selbst, damit die Anfragen dessen Herkunft
+/// Führt eine Vorlage auf der Fixture `passages.html` aus. Die Adresse gehört zum ai-mock, damit die Anfragen dessen Herkunft
 /// haben; ihren Inhalt setzt ein Aktions-Snippet.
 async fn run(renderer: &Renderer, server: &MockServer, code: String) -> SnippetResult {
     let html = std::fs::read_to_string(root().join("tests/fixtures/integ-custom-js/passages.html"))
@@ -102,7 +102,7 @@ async fn run(renderer: &Renderer, server: &MockServer, code: String) -> SnippetR
         ..Default::default()
     };
     let page = renderer
-        .render(&format!("{base}/seite"), &opts)
+        .render(&format!("{base}/openai/v1/models"), &opts)
         .await
         .unwrap();
     let mut results = page.snippets;

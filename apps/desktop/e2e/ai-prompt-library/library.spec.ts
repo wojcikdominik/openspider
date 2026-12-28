@@ -53,6 +53,8 @@ async function axe(page: Page) {
 // spec: INTEG-168
 // spec: INTEG-169
 // spec: INTEG-170
+// spec: INTEG-175
+// spec: INTEG-190
 test("Vorlage hinzufügen, testen, speichern, exportieren und importieren; ohne axe-Befund", async ({ alpha }) => {
   test.setTimeout(180_000);
   const { page } = alpha;
@@ -92,6 +94,23 @@ test("Vorlage hinzufügen, testen, speichern, exportieren und importieren; ohne 
   await tester.getByRole("button", { name: "Close" }).click();
 
   await card.locator(".os-ai-prompt-toggle").click();
+  // INTEG-175, INTEG-190: Parameter und Anbietereinstellung gelten schon im Test des Entwurfs.
+  await card.getByText("Advanced").click();
+  await card.getByRole("button", { name: "Add parameter" }).click();
+  await card.getByRole("textbox", { name: "Parameter name" }).fill("top_p");
+  await card.getByRole("button", { name: /^Type/ }).click();
+  await page.getByRole("option", { name: "Number" }).click();
+  await card.getByRole("textbox", { name: "Value" }).fill("0.5");
+  await config.getByRole("group", { name: "Send prompts even when the input is empty" }).getByRole("checkbox").focus();
+  await page.keyboard.press("Space");
+  await axe(page);
+  await card.getByRole("button", { name: /^Test / }).click();
+  await tester.getByRole("textbox", { name: "URL" }).fill(`${siteUrl}/`);
+  await tester.getByRole("button", { name: "Test", exact: true }).click();
+  await expect.poll(() => asked.length, { timeout: 30_000 }).toBe(2);
+  expect(asked[1]).toMatchObject({ top_p: 0.5 });
+  await tester.getByRole("button", { name: "Close" }).click();
+
   await card.getByRole("button", { name: "Save to library" }).click();
   await expect(card.getByText("Saved to the library.")).toBeVisible();
   await config.getByRole("button", { name: "Add from library…" }).click();
@@ -101,6 +120,7 @@ test("Vorlage hinzufügen, testen, speichern, exportieren und importieren; ohne 
   await library.getByRole("button", { name: "Export…" }).click();
   const text = await library.getByRole("textbox", { name: "Content of the export file" }).inputValue();
   expect(text).toContain('"page-language"');
+  expect(text).toContain("providerSendEmptyInput");
   expect(text).not.toContain("sk-TEST");
   await library.getByRole("button", { name: /^Delete / }).click();
   await expect(library.getByRole("listitem")).toHaveCount(0);
