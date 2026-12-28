@@ -39,3 +39,11 @@
 .os-crawl-status > [role="alert"] { display: flex; flex: none; align-items: center; gap: var(--os-space-8); white-space: nowrap; }
 .os-status-error-detail { position: fixed; bottom: var(--os-statusbar-height); inset-inline-start: var(--os-space-12); z-index: 10; max-width: min(var(--os-size-720), calc(100vw - var(--os-size-24))); max-height: 50vh; margin: 0; padding: var(--os-space-12); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--os-bg-surface); border: var(--os-line) solid var(--os-border-strong); border-radius: var(--os-radius-card); box-shadow: 0 var(--os-size-4) var(--os-size-16) var(--os-shadow-strong); }
 .os-status-error-detail > * { margin: 0; white-space: pre-wrap; }
+
+/* UI-013: at common window widths (1360px, German) the telemetry fits. The list of unavailable actions gives way first
+   (ellipsis, full text as tooltip), the gaps are tighter; only then does the telemetry scroll. */
+.os-crawl-status { flex: 1 1 auto; }
+.os-status-scroll { gap: var(--os-space-12); }
+@media (max-width: 1400px) { .os-status-scroll { gap: var(--os-space-8); } }
+.os-app-status > .os-menu-availability { flex: 0 1000 auto; min-width: var(--os-size-60); margin-inline: var(--os-space-8); }
+.os-app-status > .os-menu-availability > summary { overflow: hidden; text-overflow: ellipsis; }
