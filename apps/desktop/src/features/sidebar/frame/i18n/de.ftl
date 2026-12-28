@@ -20,6 +20,7 @@ sidebar-summary-5 = Interne URLs insgesamt
 sidebar-summary-6 = Externe URLs insgesamt
 sidebar-summary-7 = Interne indexierbare URLs
 sidebar-summary-8 = Interne nicht indexierbare URLs
+sidebar-summary-9 = Durch Positionsregel nicht verfolgt (Links)
 sidebar-type = Befundtyp
 sidebar-priority = Priorität
 sidebar-issue-name = Befundname
