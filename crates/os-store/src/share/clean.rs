@@ -7,18 +7,19 @@ use rusqlite::config::DbConfig;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection};
 
+use super::proof::{self, LinkCredentials};
 use super::userinfo;
-use super::{crawled_with_login, quoted, KnownSecret, ShareError};
+use super::{crawled_with_login, quoted, Ctx, KnownSecret, ShareError};
 use crate::error::StoreError;
 use crate::meta;
 use crate::read_api::MANIFEST_KEYS;
 use crate::schema::{self, Migration};
 
-/// Tabellen, die in der Kopie Zeilen haben dürfen. Jede andere ist leer, auch jede künftige.
+/// Tabellen, die in der Kopie Zeilen haben dürfen. Jede andere ist leer, auch jede künftige. `links` fehlt mit Absicht: Sie
+/// macht oft den größten Teil der Datei aus, und evnxt gewinnt die Links aus dem Quelltext.
 pub const SHARED_TABLES: &[&str] = &[
     "urls",
     "url_counters",
-    "links",
     "canonicals",
     "sitemaps",
     "sitemap_entries",
@@ -214,6 +215,8 @@ pub(super) struct Origin {
     pub(super) header_secrets: Vec<KnownSecret>,
     /// Werte der übrigen eigenen Request-Header, benannt nach dem Header; ein Fund ist ein Hinweis.
     pub(super) plain_headers: Vec<KnownSecret>,
+    /// Zugangsdaten in Linkzielen, geprüft vor dem Leeren von `links`.
+    pub(super) links: LinkCredentials,
 }
 
 /// Konfiguration der Kopie: Übernommen wird nur, was CLOUD-011 nennt; alles andere steht auf dem Standardwert.
@@ -257,7 +260,11 @@ pub(super) fn migrate(
 }
 
 /// Bereinigt den Schnappschuss und legt die Cookie-Werte, nach denen der Nachweis sucht, in `cookies` ab.
-pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareError> {
+pub(super) fn clean(
+    conn: &Connection,
+    cookies: &Path,
+    ctx: &Ctx<'_>,
+) -> Result<Origin, ShareError> {
     let config =
         CrawlConfig::from_toml_str(&meta::raw_config(conn)?.ok_or(ShareError::ConfigUnreadable)?)
             .map_err(|_| ShareError::ConfigUnreadable)?;
@@ -266,16 +273,18 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
         with_login: crawled_with_login(&config),
         header_secrets,
         plain_headers,
+        links: proof::link_credentials(conn, ctx)?,
     };
     collect_cookies(conn, cookies)?;
 
-    // Geleert wird tabellenweise; Fremdschlüssel und Trigger der Datei dürfen dabei nichts mitändern.
+    // Geleert wird tabellenweise; Fremdschlüssel und Trigger der Datei dürfen dabei nichts mitändern. Ohne beide leert SQLite
+    // eine Tabelle samt Indizes am Stück statt Zeile für Zeile (`links` kann über 10 GB haben).
     conn.pragma_update(None, "foreign_keys", false)?;
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)?;
     let tx = conn.unchecked_transaction()?;
     for table in table_names(&tx)? {
         if !SHARED_TABLES.contains(&table.as_str()) {
-            tx.execute(&format!("DELETE FROM {}", quoted(&table)), [])?;
+            tx.execute(&empty_table_sql(&table), [])?;
         }
     }
     tx.execute(
@@ -319,6 +328,11 @@ pub(super) fn clean(conn: &Connection, cookies: &Path) -> Result<Origin, ShareEr
     meta::stamp_writer(&tx)?;
     tx.commit()?;
     Ok(origin)
+}
+
+/// Ohne `WHERE`: Nur so nimmt SQLite den schnellen Weg.
+fn empty_table_sql(table: &str) -> String {
+    format!("DELETE FROM {}", quoted(table))
 }
 
 /// Texte, in deren Adressen die Bereinigung Zugangsdaten ersetzt, neben den Antwort-Headern.
@@ -372,11 +386,11 @@ pub(super) fn table_names(conn: &Connection) -> rusqlite::Result<Vec<String>> {
 
 /// URLs interner Hosts (Regel „Fremde Hosts“): Schema, Host und Port kommen bei mindestens einer internen URL vor. Prüft ein
 /// Crawl externe Links, stehen auch Antworten fremder Hosts in der Datei, womöglich von Rechnern im Netz des Nutzers.
-const INTERNAL_HOST_URLS: &str =
+pub(super) const INTERNAL_HOST_URLS: &str =
     "(SELECT id FROM urls WHERE origin IN (SELECT origin FROM urls WHERE is_internal = 1))";
 
-/// Zeilen, die Inhalte fremder Hosts tragen und deshalb nicht mitgehen: Tabelle und Bedingung. Links und Canonicals sind dabei
-/// die der fremden Seite selbst; Links **auf** fremde Hosts bleiben.
+/// Zeilen, die Inhalte fremder Hosts tragen und deshalb nicht mitgehen: Tabelle und Bedingung. Canonicals sind dabei die
+/// der fremden Seite selbst.
 pub(super) fn foreign_rows() -> Vec<(&'static str, String)> {
     let mut rows = vec![
         (
@@ -392,12 +406,8 @@ pub(super) fn foreign_rows() -> Vec<(&'static str, String)> {
             ),
         ),
     ];
-    for (table, url) in [
-        ("page_html", "url_id"),
-        ("canonicals", "url_id"),
-        ("links", "source_id"),
-    ] {
-        rows.push((table, format!("{url} NOT IN {INTERNAL_HOST_URLS}")));
+    for table in ["page_html", "canonicals"] {
+        rows.push((table, format!("url_id NOT IN {INTERNAL_HOST_URLS}")));
     }
     rows
 }
@@ -542,6 +552,32 @@ fn collect_cookies(conn: &Connection, path: &Path) -> Result<(), ShareError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Zeile für Zeile dauerte das Leeren einer Linktabelle von über 10 GB viel zu lange.
+    // spec: CLOUD-011
+    #[test]
+    fn links_are_emptied_in_one_go() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        schema::migrate(&mut conn, 0, schema::MIGRATIONS).unwrap();
+        conn.pragma_update(None, "foreign_keys", false).unwrap();
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)
+            .unwrap();
+        let steps: Vec<String> = conn
+            .prepare(&format!("EXPLAIN {}", empty_table_sql("links")))
+            .unwrap()
+            .query_map([], |r| r.get(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let indexes: usize = conn
+            .query_row("SELECT COUNT(*) FROM pragma_index_list('links')", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let clears = steps.iter().filter(|s| *s == "Clear").count();
+        assert_eq!(clears, indexes + 1, "{steps:?}");
+        assert!(!steps.iter().any(|s| s == "Delete"), "{steps:?}");
+    }
 
     // spec: CLOUD-011
     #[test]
