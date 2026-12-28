@@ -4,7 +4,8 @@
 `/en/`, jeweils Funktionen, Download/Installation, FAQ, Impressum und Datenschutz und
 404-Seite. Gemeinsames CSS, Bilder und Icons liegen unter `site/assets/`.
 Keine Laufzeitabhängigkeiten. Browser-JavaScript gibt es nur ergänzend: `assets/beta-feedback.js`
-(Versionsvorbelegung im Beta-Formular), `assets/netz.js` (Szene der Startseite), `assets/faden.js` (Spinne am Faden) und
+(Versionsvorbelegung im Beta-Formular), `assets/netz.js` (Szene der Startseite), `assets/faden.js` (Spinne am Faden),
+`assets/inhalt.js` (Leseposition im Inhaltsverzeichnis) und
 `assets/zeitachse.js` (Beispieldaten auf `/enterprise/`); alle Seiten funktionieren ohne.
 Das Formular sendet an `POST /api/feedback`, siehe `api/README.md` (PHP, nicht Teil von `site/`).
 Die Danke-Seiten `/beta/danke/` und `/en/beta/thanks/` sind `noindex` und stehen nicht in der Sitemap.
@@ -48,14 +49,15 @@ der nächsten Version kommen, stehen dort noch nicht.
 
 ## Gestaltung, gemeinsame Teile und Crawl-Szene
 
-Die deutschen Seiten nutzen `assets/openspider.css`, die englischen vorerst noch `assets/site.css`. Kopf und Fuß der neuen
+Die deutschen Seiten nutzen `assets/openspider.css`, alle außer Startseite, Teams und Enterprise dazu `assets/seiten.css`; die englischen vorerst noch `assets/site.css`. Kopf und Fuß der neuen
 Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt einen echten Crawl von openspider.de aus
 `website/demo/openspider-de.json`.
 
 ```sh
 python3 website/build-demo.py <crawl.ospider>    # nur bei einem neuen Crawl; braucht gespeicherten Quelltext und zstd
 python3 website/build-bilder.py <ordner>         # nur bei neuen App-Aufnahmen; braucht cwebp
-python3 website/build-seiten.py                  # setzt Teile, Faden, Bilder und Daten zwischen <!-- bau:… --> ein
+python3 website/build-blog.py                    # Blog, RSS und Sitemap-Einträge aus website/blog/de/*.md
+python3 website/build-seiten.py                  # zuletzt: setzt Teile, Faden, Bilder und Daten zwischen <!-- bau:… --> ein
 ```
 
 `build-seiten.py` erzeugt auch `assets/netz.css` (Lage und Zeiten der Knoten). Die Kontaktadresse auf `/teams/` und `/enterprise/`
@@ -76,9 +78,16 @@ Fließtext der Startseite prüfen (Befunde, Dauer, Aufruf des Agenten); sie steh
 - **Bilder:** Jede Seite, die etwas über die App sagt, zeigt die App: echte Aufnahmen mit openspider.de, nur beschnitten, so groß, dass
   die Schrift bei 1440 px mindestens 12 px hoch wirkt, mit Datum des Crawls in der Unterschrift. 1 px Rand `#2c4267`, Radius 10 px, kein
   Geräterahmen, eigener Hochkant-Ausschnitt fürs Handy. Eine Seite, die nur aus Text und Tabellen besteht, ist noch nicht fertig.
+- **Seitenformen:** Nachschlagen (`.nachschlagen` mit `.inhalt` und `.prosa`) für Handbuch, Fragen und Artikel; Versionen als Knoten am
+  Faden (`.versionen`); zwei große Zeilen als Knöpfe (`.holen`) für den Download; `.allein` für 404 und Danke.
 - **Tabellen:** Nur für Daten, die man vergleicht, und mit echten Werten. Beispieldaten stehen als „Beispieldaten“ dabei.
 - **Technik:** Keine `style`-Attribute, keine `<style>`-Blöcke, keine Inline-Skripte, nichts von fremden Servern. Ohne JavaScript und mit
   reduzierter Bewegung ist alles lesbar. `check-site.mjs` prüft das, dazu Descriptions mit höchstens 155 Zeichen.
+
+### Blogartikel
+
+Eine Datei je Artikel unter `website/blog/de/`, Kopf mit `title`, `description` (höchstens 155 Zeichen), `date` und `slug`. Welches
+Markdown geht, steht in `build-blog.py`; Unbekanntes bricht den Bau ab. Die Adresse ist `/blog/<slug>/` und bleibt danach, wie sie ist.
 
 ## Neue Version eintragen
 
