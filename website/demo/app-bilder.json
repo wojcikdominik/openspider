@@ -4,11 +4,10 @@
   "name": "befund-description-de",
   "breiten": [
    1320,
-   1984,
-   2720
+   1984
   ],
-  "breite": 2720,
-  "hoehe": 1006,
+  "breite": 1984,
+  "hoehe": 734,
   "alt": "OpenSpider zeigt zwei Seiten mit einer Meta-Beschreibung über 155 Zeichen; darunter die Suchergebnis-Vorschau der Startseite mit gekürztem Text",
   "handy": {
    "name": "handy-serp-de-780",
