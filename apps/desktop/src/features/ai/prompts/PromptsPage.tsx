@@ -42,10 +42,16 @@ function modelsFor(settings: SettingsView | null, provider: string, category: st
   return [...new Set(all.map((m) => m.model))].sort();
 }
 
+/** Rechnet das Modell in Ollamas Cloud (08 AI-006)? */
+const isCloud = (settings: SettingsView | null, provider: string, model: string): boolean =>
+  (settings?.tasks ?? []).some((r) => r.models.some((m) => m.cloud && m.provider === provider && m.model === model));
+
 /** Anbieter und Modell eines neuen Prompts: das Modell, das für Vorschläge gilt. */
 function defaultModel(settings: SettingsView | null): { provider: string; model: string } {
   const row = settings?.tasks.find((r) => r.task === "suggest-title");
-  return { provider: row?.effectiveModel?.provider ?? "openai", model: row?.effectiveModel?.model ?? "" };
+  const { provider = "openai", model = "" } = row?.effectiveModel ?? {};
+  // Ein Modell in der Cloud wählt nur der Nutzer selbst.
+  return { provider, model: isCloud(settings, provider, model) ? "" : model };
 }
 
 function PromptCard({ raw, view, open, lists, index, count, disabled, onToggle, onChange, onMove, onRemove }: {
@@ -121,6 +127,7 @@ export function PromptsPage() {
     extractors: check?.extractors ?? lists?.extractors ?? [],
     defaultContentChars: lists?.defaultContentChars ?? 5000,
     modelsFor: (provider, category) => modelsFor(settings, provider, category),
+    isCloud: (provider, model) => isCloud(settings, provider, model),
   };
 
   const add = () => {

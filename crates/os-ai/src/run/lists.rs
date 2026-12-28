@@ -23,6 +23,7 @@ use os_model::ai::AiStatus;
 
 use super::env::{AdapterSet, ProviderSetup, RunEnv};
 use crate::adapters::anthropic::AnthropicModel;
+use crate::adapters::ollama::cloud::OllamaCloud;
 use crate::adapters::openrouter::OpenRouterModel;
 use crate::catalog::{
     validate_assignment, AvailableModel, Endpoint, ModelRef, ProviderState, TaskDefaults,
@@ -265,10 +266,9 @@ impl ModelListLoader {
                     continue;
                 }
                 if !settled.contains(&(provider.clone(), raw)) {
-                    let key = ConsentKey::new(&provider, &need.consent_task, FieldSet::default());
                     let access = access(&env.providers, &provider);
                     let known = self.cache.get(&provider, access).filter(|l| l.serves(raw));
-                    if known.is_none() && !env.consent.check(&key).is_granted() {
+                    if known.is_none() && !may_list(&env, &provider, &need.consent_task) {
                         env.defaults
                             .loaded
                             .errors
@@ -411,18 +411,27 @@ impl ModelListLoader {
     }
 }
 
+/// Darf der Lauf die Modellliste abrufen? Bei Ollama genügt die Einwilligung für ein lokales oder ein Cloud-Modell: Der Abruf
+/// geht an den eingestellten Server, trägt keine Inhalte und zeigt erst, wo ein Modell rechnet.
+fn may_list(env: &RunEnv, provider: &str, task: &str) -> bool {
+    let key = ConsentKey::new(provider, task, FieldSet::default());
+    env.consent.check(&key).is_granted()
+        || provider == OLLAMA && env.consent.any_for(provider, task)
+}
+
 /// Den Preis eines Embedding-Modells von OpenRouter kennt nur die Liste selbst; „Verbinden“ behält davon die Modelle.
 fn needs_raw(provider: &str, model: Option<&ModelRef>) -> bool {
     provider == OPENROUTER && model.is_some_and(|m| m.endpoint == Endpoint::Embeddings)
 }
 
 /// Kandidaten in Reihenfolge; ohne Modell steht am Ende Ollama als Ganzes. Unter einer Richtlinie zählen nur Anbieter, die
-/// sie zulassen kann (AI-019).
+/// sie zulassen kann, und keine Modelle in Ollamas Cloud (AI-019).
 fn steps<'a>(env: &RunEnv, need: &'a ModelNeed) -> Vec<(String, Option<&'a ModelRef>)> {
     let restricted = env.policy.local_only || env.policy.eu_only;
     need.candidates
         .iter()
         .filter(|m| !restricted || m.provider == OLLAMA || is_custom(&m.provider))
+        .filter(|m| !restricted || OllamaCloud::named(&m.provider, &m.model).is_none())
         .filter(|m| !(env.policy.decisions_forbidden && m.endpoint == Endpoint::Decisions))
         .map(|m| (m.provider.clone(), Some(m)))
         .chain(need.any_ollama.then(|| (OLLAMA.to_string(), None)))
@@ -455,6 +464,7 @@ fn merge(state: &mut ProviderState, models: Vec<AvailableModel>) {
 pub fn assumed_model(model: &ModelRef) -> AvailableModel {
     use ReasoningLevel::*;
     let embeddings = model.endpoint == Endpoint::Embeddings;
+    let cloud = OllamaCloud::named(&model.provider, &model.model);
     AvailableModel {
         model: Model {
             provider: model.provider.clone(),
@@ -462,13 +472,18 @@ pub fn assumed_model(model: &ModelRef) -> AvailableModel {
             endpoint: model.endpoint.as_str().to_string(),
             capabilities: Capabilities {
                 text: !embeddings,
-                structured_output: !embeddings,
+                structured_output: !embeddings && cloud.is_none(),
                 vision: !embeddings,
                 embeddings,
-                local: model.provider == OLLAMA,
+                local: model.provider == OLLAMA && cloud.is_none(),
                 ..Capabilities::default()
             },
-            capability_source: CapabilitySource::ModelCatalog,
+            capability_source: match cloud {
+                Some(c) => CapabilitySource::OllamaCloud {
+                    remote_host: c.remote_host,
+                },
+                None => CapabilitySource::ModelCatalog,
+            },
             reasoning_levels: vec![Off, Minimal, Low, Medium, High, XHigh, Max],
         },
         max_output_tokens: None,

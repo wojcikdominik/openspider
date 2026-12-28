@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     preview::PreviewSwitch,
-    provider::{self, AiProvider, Input, Outcome, Request},
+    provider::{self, AiProvider, Input, Model, Outcome, Request},
 };
 use os_model::ai::AiStatus;
 
@@ -55,6 +55,11 @@ impl PreparedInput {
     pub fn consent_key(&self, provider: &str, task: &str) -> ConsentKey {
         ConsentKey::new(provider, task, self.fields.clone())
     }
+}
+
+/// Ursprung im Einwilligungsschlüssel eines Requests (AI-018): die Adresse eines eigenen Endpunkts bzw. Ollamas Cloud.
+pub(crate) fn recipient_origin(provider: &dyn AiProvider, model: &Model) -> Option<String> {
+    crate::adapters::ollama::cloud::origin_of(model).or_else(|| provider.origin())
 }
 
 /// Result of a guarded execution with the redaction count of the request (0 if nothing was sent).
@@ -114,7 +119,7 @@ pub async fn execute_parts(
         };
     }
     let key = ConsentKey::new(&request.model.provider, task, fields.clone())
-        .with_origin(provider.origin());
+        .with_origin(recipient_origin(provider, &request.model));
     if !consent.check(&key).is_granted() {
         return GuardedOutcome {
             outcome: Outcome::Status(AiStatus::PendingConsent),

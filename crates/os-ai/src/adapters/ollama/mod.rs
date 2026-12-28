@@ -8,7 +8,7 @@
 //! * `GET /api/tags` für die Modellliste; Fähigkeiten kommen aus dem Modellkatalog (AI-001, AI-010), ohne Katalog gilt
 //!   [`default_capabilities`].
 //!
-//! Kosten sind 0 ([`rates`]); Tokens werden trotzdem protokolliert (`prompt_eval_count` → Eingabe, `eval_count` →
+//! Kosten lokaler Modelle sind 0 ([`rates`]); Modelle in Ollamas Cloud haben keinen bekannten Preis ([`cloud`]). Tokens werden trotzdem protokolliert (`prompt_eval_count` → Eingabe, `eval_count` →
 //! Ausgabe). Server-URL: die gemeinsame Einstellung des Ollama-Kontos ([`OllamaConfig::from_app_settings`], INTEG-160);
 //! Standard 1 gleichzeitige Anfrage und 300 s Timeout (INTEG-005, INTEG-179) liefern die App-Einstellungen bzw.
 //! [`default_limits`].
@@ -20,7 +20,9 @@
 //! `Error Code = transport/connect`; Zusatztext ist die kanonische Meldung `Server not reachable (<URL>)` mit der URL als
 //! eigenem Feld ([`UnreachableNotice`], Anzeige nach INTEG-160 über i18n der Oberfläche). Gelingt eine Wiederholung,
 //! laufen die wartenden Einträge normal weiter. Andere Anbieter laufen in jedem Fall weiter.
-use std::collections::BTreeMap;
+pub mod cloud;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -43,6 +45,7 @@ use crate::provider::{
     Request, Usage,
 };
 use crate::schema::{RawAnswer, RepairRequest};
+use cloud::OllamaCloud;
 use os_model::ai::AiStatus;
 use os_model::config::AiAppSettings;
 
@@ -251,6 +254,8 @@ pub struct OllamaModel {
     pub quantization_level: Option<String>,
     /// `capabilities` (z. B. `completion`, `embedding`); leer, wenn der Server sie nicht nennt.
     pub capabilities: Vec<String>,
+    /// Rechnet das Modell in Ollamas Cloud (`remote_host`, `remote_model`, Name; [`cloud`])?
+    pub cloud: Option<OllamaCloud>,
 }
 
 impl OllamaModel {
@@ -268,7 +273,9 @@ impl OllamaModel {
                 .and_then(Value::as_str)
                 .map(str::to_string)
         };
+        let remote = |key: &str| entry.get(key).and_then(Value::as_str);
         Some(Self {
+            cloud: OllamaCloud::listed(&name, remote("remote_host"), remote("remote_model")),
             name,
             family: text("family"),
             parameter_size: text("parameter_size"),
@@ -426,6 +433,10 @@ pub struct OllamaAdapter {
     capabilities: BTreeMap<String, Capabilities>,
     latch: UnreachableLatch,
     next_entry: AtomicU64,
+    /// Cloud-Modelle der Modellliste; weitere erkennt der Name.
+    cloud: BTreeSet<String>,
+    /// Die Richtlinie verbietet Cloud-Modelle (AI-019).
+    cloud_forbidden: bool,
 }
 
 impl std::fmt::Debug for OllamaAdapter {
@@ -446,6 +457,25 @@ impl OllamaAdapter {
             capabilities: BTreeMap::new(),
             latch: UnreachableLatch::default(),
             next_entry: AtomicU64::new(1),
+            cloud: BTreeSet::new(),
+            cloud_forbidden: false,
+        }
+    }
+
+    /// Sendet unter einer Richtlinie nie an ein Cloud-Modell (AI-019), auch wenn die Modellwahl eines übersehen hat.
+    /// `listed` sind die laut Modellliste entfernten Modelle, deren Name es nicht verrät.
+    pub(crate) fn without_cloud(mut self, listed: BTreeSet<String>) -> Self {
+        self.cloud = listed;
+        self.cloud_forbidden = true;
+        self
+    }
+
+    /// Fehler vor einem Request, den die Richtlinie verbietet.
+    fn check_cloud(&self, model: &str) -> Result<(), AttemptFailure> {
+        let remote = self.cloud.contains(model) || OllamaCloud::named(PROVIDER_ID, model).is_some();
+        match self.cloud_forbidden && remote {
+            true => Err(ProviderError::Policy.into()),
+            false => Ok(()),
         }
     }
 
@@ -487,23 +517,46 @@ impl OllamaAdapter {
         caps
     }
 
+    /// Ein Cloud-Modell ist nicht lokal und kennt laut Anbieter keine strukturierte Ausgabe (AI-006).
+    fn as_cloud(mut model: Model, cloud: OllamaCloud) -> Model {
+        model.capabilities.local = false;
+        model.capabilities.structured_output = false;
+        model.capability_source = CapabilitySource::OllamaCloud {
+            remote_host: cloud.remote_host,
+        };
+        model
+    }
+
     /// Gemeinsame Modellbeschreibung (AI-001).
     pub fn to_model(&self, name: &str) -> Model {
-        Model {
+        let model = Model {
             provider: PROVIDER_ID.into(),
             id: name.into(),
             endpoint: ENDPOINT.into(),
             capabilities: self.capabilities_of(name),
             capability_source: CapabilitySource::ModelCatalog,
             reasoning_levels: Vec::new(),
+        };
+        match OllamaCloud::named(PROVIDER_ID, name) {
+            Some(cloud) => Self::as_cloud(model, cloud),
+            None => model,
+        }
+    }
+
+    /// Wie [`Self::to_model`], mit den Cloud-Angaben der Modellliste.
+    fn listed_model(&self, listed: &OllamaModel) -> Model {
+        let model = self.to_model(&listed.name);
+        match &listed.cloud {
+            Some(cloud) => Self::as_cloud(model, cloud.clone()),
+            None => model,
         }
     }
 
     /// Einträge der Modellwahl für ein Modell der Liste, je Endpunkt einer: Chat und Embeddings laufen bei Ollama über
-    /// verschiedene Pfade. Nennt der Server keine Fähigkeiten, gilt die Matrix aus AI-001 (Text und Embeddings); aus dem
-    /// Namen wird nichts abgeleitet.
+    /// verschiedene Pfade. Nennt der Server keine Fähigkeiten, gilt die Matrix aus AI-001 (Text und Embeddings). Der Name
+    /// zeigt nur, ob ein Modell in der Cloud rechnet ([`cloud`]).
     pub fn choices(&self, listed: &OllamaModel) -> Vec<Model> {
-        let mut chat = self.to_model(&listed.name);
+        let mut chat = self.listed_model(listed);
         let says = |capability: &str| listed.capabilities.iter().any(|c| c == capability);
         let labelled = !listed.capabilities.is_empty();
         let embeds = if labelled {
@@ -515,7 +568,7 @@ impl OllamaAdapter {
             endpoint: EMBEDDINGS_ENDPOINT.into(),
             capabilities: Capabilities {
                 embeddings: true,
-                local: true,
+                local: chat.capabilities.local,
                 ..Capabilities::default()
             },
             ..chat.clone()
@@ -638,6 +691,7 @@ impl OllamaAdapter {
         request: &Request,
         repair: Option<&RepairRequest>,
     ) -> Result<AdapterReply, AttemptFailure> {
+        self.check_cloud(&request.model.id)?;
         let body = self.request_body(request, repair);
         let structured = request.response_schema.is_some();
         crate::decisions::tester::probe::sent(&body);
@@ -874,6 +928,7 @@ impl OllamaAdapter {
         texts: &[String],
         dimensions: Option<u32>,
     ) -> Result<EmbeddingBatchReply, AttemptFailure> {
+        self.check_cloud(model)?;
         let sent = self.embed_body(model, texts, dimensions);
         let started = Instant::now();
         let response = self
@@ -1013,7 +1068,7 @@ impl AiProvider for OllamaAdapter {
         Box::pin(async move {
             self.list_models()
                 .await
-                .map(|models| models.iter().map(|m| self.to_model(&m.name)).collect())
+                .map(|models| models.iter().map(|m| self.listed_model(m)).collect())
                 .map_err(|failure| failure.error)
         })
     }

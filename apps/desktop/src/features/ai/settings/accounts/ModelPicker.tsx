@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../../../i18n";
 import { Button, Dialog, DialogFooter, SearchField, Select } from "../../../../ui/primitives";
 import { useAiPreview } from "../../preview";
-import type { ModelOption, ModelRef, TaskRow } from "../api";
+import { CLOUD_MARK, type ModelOption, type ModelRef, type TaskRow } from "../api";
 import { modelKey, reloadAccounts, useAccounts, type AccountsView, type ModelView } from "./api";
 import { PROVIDER_NAME, unavailableModels } from "./status";
 
@@ -96,6 +96,7 @@ export function ModelPicker({ row, view, onPick }: { row: TaskRow; view: Account
                       <td>{PROVIDER_NAME[m.provider] ?? m.provider}</td>
                       <th scope="row">
                         {m.model} <span className="os-ai-acc-group">{m.endpoint}</span>
+                        {m.cloud && <span className="os-ai-acc-group" data-ai-cloud> {CLOUD_MARK}</span>}
                         {!m.assignable && (
                           <span className="os-ai-acc-group" data-ai-picker-blocked>
                             {t("ai-acc-picker-blocked", { missing: m.missing.join(", ") })}
@@ -112,7 +113,7 @@ export function ModelPicker({ row, view, onPick }: { row: TaskRow; view: Account
                           <td className="os-ai-acc-num" data-col="Long Context From">{p.longContextFrom ?? "–"}</td>
                         </>
                       ) : (
-                        <td colSpan={5} data-ai-price-unknown>{t("ai-acc-price-unknown")}</td>
+                        <td colSpan={5} data-ai-price-unknown>{t(m.cloud ? "ai-acc-price-ollama-cloud" : "ai-acc-price-unknown")}</td>
                       )}
                       <td data-col="Structured Output">{yesNo(t, info?.capabilities.structuredOutput, known && !!info)}</td>
                       <td data-col="Vision">{yesNo(t, info?.capabilities.vision, known && !!info)}</td>

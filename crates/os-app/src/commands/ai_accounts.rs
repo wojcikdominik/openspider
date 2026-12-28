@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use os_ai::adapters::ollama::cloud::OllamaCloud;
 use os_ai::adapters::ollama::{ConnectionError, DEFAULT_BASE_URL as OLLAMA_DEFAULT_URL};
 use os_ai::adapters::openrouter::{format_micro_usd, KeyBalance, OpenRouterModel, Remaining};
 use os_ai::catalog::{
@@ -556,6 +557,7 @@ struct Known {
     caps_known: bool,
     cap_source: &'static str,
     long_context_from: Option<u64>,
+    cloud: bool,
 }
 
 /// Die vollständige Sicht `ai.accountsList`.
@@ -579,6 +581,7 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
                 caps_known: caps.is_some(),
                 cap_source: "catalog",
                 long_context_from: None,
+                cloud: false,
             },
         );
     }
@@ -601,6 +604,7 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
                     name: m.name.clone(),
                     context: m.context,
                     live: true,
+                    cloud: OllamaCloud::of(&m.model).is_some(),
                     caps: m.model.capabilities,
                     caps_known: m.capabilities_known,
                     cap_source,
@@ -624,6 +628,7 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
             caps_known: false,
             cap_source: "catalog",
             long_context_from: None,
+            cloud: OllamaCloud::named(&key.provider, &key.model).is_some(),
         });
     }
     let models = known
@@ -646,6 +651,7 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
                 capability_source: k.cap_source.to_string(),
                 price,
                 structured_mode: None,
+                cloud: k.cloud,
             })
         })
         .collect::<Result<Vec<_>, CmdError>>()?;

@@ -1665,6 +1665,12 @@ Gemeinsame Regeln: Umschreibungen gelten ausschließlich für URLs, die **währe
   - [ ] Standardmäßig werden eigene Header nicht an externe Hosts gesendet (Schutz von Tokens; OS-Festlegung, siehe Q).
   - [ ] Der Renderer sendet dieselben Header.
   - [ ] [P2] Die Voreinstellungsliste enthält die Header-Namen der Web-Bot-Authentifizierung, mit der Shopify verifizierten Crawlern Zugriff gewährt (Referenzstand): `Signature`, `Signature-Input` und `Signature-Agent` (Namen nach HTTP Message Signatures, RFC 9421, und dem Web-Bot-Auth-Entwurf; die Referenz-Release-Notes nennen die Namen nicht, Abgleich Q38). Die Auswahl der Voreinstellung legt alle drei Zeilen mit leerem Pflicht-Wert an; `/echo-headers` zeigt danach alle drei Header mit den eingetragenen Werten, ein externer Host keinen.
+- **Klarstellung 28.12.2026 (Festlegung des Orchestrators) – fremde Hosts:** Die Regel „extern: nicht senden“ gilt für jeden Abruf des Programms: Seiten, Ressourcen, externe Prüfungen, robots.txt, Sitemaps, verfolgte Canonicals, llms.txt, das Live-Bild und die Anmeldung einer Ressource im Rendering. Bei Weiterleitungen wird jeder Sprung neu beurteilt.
+  1. Intern ist, was zur Crawl-Domain gehört; es zählt der Host, nicht der Startordner (CRAWL-009). Im Listenmodus sind es die Hosts der Liste (CRAWL-028); dazu zählt auch der Host einer Sitemap, die der Nutzer selbst als Quelle der Liste angibt (CRAWL-027).
+  2. CDN-Einträge (CRAWL-108) zählen als intern, ein Eintrag mit Pfad nur für URLs unter diesem Pfad. Die robots.txt des CDN-Hosts liegt außerhalb und bekommt dann keine eigenen Header.
+  3. Die Angabe eines Hosts schränkt nur ein. Nennt sie einen externen Host, wird der Header dort trotzdem nicht gesendet.
+  - [ ] robots.txt, Sitemap, Link, Bild und Canonical auf einem fremden Host: kein eigener Header; dieselben Abrufe auf dem gecrawlten Host: jeder Header genau einmal.
+  - [ ] Weiterleitung intern → extern → intern, auch bei robots.txt und Sitemap: Nur die internen Stationen erhalten die Header.
 - **Testfixture:** `crawl-http-basic/echo-headers`, `other.test/echo-headers`.
 
 ### CRAWL-116 Accept-Language
@@ -1675,6 +1681,7 @@ Gemeinsame Regeln: Umschreibungen gelten ausschließlich für URLs, die **währe
   - [ ] Ohne Konfiguration enthält `/echo-headers` keinen `Accept-Language`.
   - [ ] Mit `de-DE` liefert die Fixture-Route `/lang` die deutsche Fassung (Titel „Startseite“), sonst die englische („Home“).
   - [ ] Im Rendering wird die Browsersprache (`navigator.language`) passend gesetzt.
+- **Klarstellung 28.12.2026:** Bei Abrufen ohne Browser gilt der Wert wie ein eigener Header und wird nicht an fremde Hosts gesendet (CRAWL-115, Klarstellung vom selben Tag). Im Rendering ist er die Sprache des Browsers: Wie in jedem Browser geht er an alle Hosts, von denen die Seite etwas lädt.
 - **Testfixture:** `crawl-http-basic/lang` (wählt Inhalt anhand `Accept-Language`).
 
 ---

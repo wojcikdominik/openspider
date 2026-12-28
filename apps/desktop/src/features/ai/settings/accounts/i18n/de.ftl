@@ -50,6 +50,7 @@ ai-acc-prices-hint = Preise in USD. Eine eigene Eingabe hat Vorrang vor Preistab
 ai-acc-prices-reset = Preise zurücksetzen
 ai-acc-prices-reset-done = Alle eigenen Preise wurden entfernt.
 ai-acc-price-unknown = Preis unbekannt
+ai-acc-price-ollama-cloud = Unbekannt, läuft über dein Ollama-Konto
 ai-acc-price-stale = Preis möglicherweise veraltet
 ai-acc-price-edit = Preis von { $model } ändern
 ai-acc-price-enter = Preis für { $model } eingeben

@@ -41,7 +41,7 @@ fn test<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a
                     .map(|(_, text)| text.clone())
             }) {
             Some(text) => text,
-            None => load_text(app, &cfg, &norm.origin).await?,
+            None => load_text(app, &ctx, &cfg, &norm.origin).await?,
         };
         let txt = os_fetch::robots::parse(&content);
         let path = match norm.url.query() {
@@ -57,7 +57,25 @@ fn test<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a
     })
 }
 
-async fn load_text(app: &App, cfg: &os_model::CrawlConfig, host: &str) -> Result<String, CmdError> {
+/// Interne Ursprünge des offenen Crawls; nur an deren Hosts gehen seine eigenen Header (CRAWL-115).
+async fn internal_origins(app: &App, ctx: &CallCtx) -> Vec<String> {
+    let Some(session) = app.sessions().current(&ctx.window) else {
+        return Vec::new();
+    };
+    app.read_pool()
+        .run(session.key.clone(), |file, _| {
+            os_analyze::ai_search::llms_txt::internal_origins(file.conn())
+        })
+        .await
+        .unwrap_or_default()
+}
+
+async fn load_text(
+    app: &App,
+    ctx: &CallCtx,
+    cfg: &os_model::CrawlConfig,
+    host: &str,
+) -> Result<String, CmdError> {
     let url = os_url::parse_start_url(host)
         .map_err(|e| CmdError::invalid_input("err-url", "host").with_detail(e.to_string()))?
         .url;
@@ -74,8 +92,11 @@ async fn load_text(app: &App, cfg: &os_model::CrawlConfig, host: &str) -> Result
     let mut gate_cfg = os_fetch::robots::RobotsGateConfig::from_crawl_config(cfg);
     gate_cfg.mode = os_model::RobotsMode::Respect;
     gate_cfg.custom_files.clear();
+    let origins = internal_origins(app, ctx).await;
     let check = os_fetch::robots::RobotsGate::new(gate_cfg)
-        .check(&fetcher, &url)
+        .check_scoped(&fetcher, &url, &|hop: &os_fetch::http::FetchUrl| {
+            super::ai_search::foreign(&origins, hop)
+        })
         .await;
     let write = check
         .robots_fetch
@@ -91,7 +112,7 @@ fn load<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a
     Box::pin(async move {
         let args: RobotsLoadArgs = parse_args(args)?;
         let cfg = config(app, &ctx);
-        let body = load_text(app, &cfg, &args.host).await?;
+        let body = load_text(app, &ctx, &cfg, &args.host).await?;
         to_json(&body)
     })
 }

@@ -111,6 +111,13 @@ impl Fetch for ProtectedFetcher {
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
         self.inner.fetch(req)
     }
+
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        self.inner.fetch_foreign(req)
+    }
 }
 
 #[cfg(test)]
@@ -412,5 +419,39 @@ mod tests {
         assert_eq!(reason, "blocked_private_target");
         assert_eq!(status, "Blocked (private target)");
         assert!(site.requests().iter().all(|r| r.host == "public.test"));
+    }
+
+    // spec: CRAWL-115
+    #[tokio::test]
+    async fn foreign_hosts_get_no_own_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "x").unwrap();
+        let site = os_testsite::TestSite::start_dir(dir.path(), 0)
+            .await
+            .unwrap();
+        let test = os_fetch::guard::TestNetwork::new();
+        test.treat_as_public(site.addr().ip());
+        test.answer("extern.test", [site.addr().ip()]);
+        let mut cfg = CrawlConfig::default();
+        cfg.http.headers = vec![os_model::HeaderEntry {
+            name: "X-Fixture".into(),
+            value: "intern".into(),
+            host: None,
+        }];
+        let config =
+            FetchConfig::from_crawl_config(&cfg, &MemorySecretStore::new(), Arc::new(SystemClock))
+                .unwrap();
+        let guard =
+            ProtectedFetcher::with_test_network(config, DomainPolicy::default(), false, test)
+                .unwrap();
+        for foreign in [false, true] {
+            let url = format!("http://extern.test:{}/", site.port());
+            let result = guard
+                .fetch_scoped(request(&url, FetchPurpose::RobotsTxt), foreign)
+                .await;
+            assert!(matches!(result.outcome, FetchOutcome::Response(_)));
+            let seen = site.requests().pop().unwrap();
+            assert_eq!(seen.header("x-fixture").is_none(), foreign);
+        }
     }
 }

@@ -110,7 +110,26 @@ pub async fn ingest<F: Fetch + ?Sized>(
     seeds: Vec<SitemapSeed>,
     max_index_depth: u32,
 ) -> Vec<FetchedSitemap> {
-    let out = ingest_with_warnings(fetcher, seeds, max_index_depth).await;
+    ingest_scoped(fetcher, seeds, max_index_depth, &|_: &url::Url| false).await
+}
+
+/// Wie [`ingest`]; `foreign` sagt je Abruf und je Sprung, ob das Ziel außerhalb der Crawl-Domain liegt und deshalb keine
+/// eigenen Header bekommt (CRAWL-115).
+pub(crate) async fn ingest_scoped<F: Fetch + ?Sized>(
+    fetcher: &F,
+    seeds: Vec<SitemapSeed>,
+    max_index_depth: u32,
+    foreign: &(dyn Fn(&url::Url) -> bool + Sync),
+) -> Vec<FetchedSitemap> {
+    let out = ingest_configured(
+        fetcher,
+        seeds,
+        max_index_depth,
+        &HashSet::new(),
+        &os_model::RewriteConfig::default(),
+        foreign,
+    )
+    .await;
     for w in &out.warnings {
         tracing::warn!(code = w.code, "{}", w.message);
     }
@@ -146,16 +165,19 @@ pub async fn ingest_with_known<F: Fetch + ?Sized>(
         max_index_depth,
         known,
         &os_model::RewriteConfig::default(),
+        &|_: &url::Url| false,
     )
     .await
 }
 
+/// Wie [`ingest_with_known`] mit den Umschreibregeln des Crawls; `foreign` wie bei [`ingest_scoped`].
 pub async fn ingest_configured<F: Fetch + ?Sized>(
     fetcher: &F,
     seeds: Vec<SitemapSeed>,
     max_index_depth: u32,
     known: &HashSet<String>,
     rewrite: &os_model::RewriteConfig,
+    foreign: &(dyn Fn(&url::Url) -> bool + Sync),
 ) -> SitemapIngest {
     struct Todo {
         url: url::Url,
@@ -193,7 +215,7 @@ pub async fn ingest_configured<F: Fetch + ?Sized>(
             });
             continue;
         }
-        let fetch = fetch_following_redirects(fetcher, &todo.url, rewrite).await;
+        let fetch = fetch_following_redirects(fetcher, &todo.url, rewrite, foreign).await;
         let end_key = key(&fetch.url);
         if end_key != requested_key {
             if done.contains(&end_key) {
@@ -280,19 +302,23 @@ async fn fetch_following_redirects<F: Fetch + ?Sized>(
     fetcher: &F,
     start: &url::Url,
     rewrite: &os_model::RewriteConfig,
+    foreign: &(dyn Fn(&url::Url) -> bool + Sync),
 ) -> FetchResult {
     let mut url = start.clone();
     let mut hops = 0;
     loop {
         let result = fetcher
-            .fetch(FetchRequest {
-                url: url.clone(),
-                purpose: FetchPurpose::Sitemap,
-                cookies: None,
-                max_body_bytes: MAX_BODY_BYTES,
-                attempt: 0,
-                body_limit: Default::default(),
-            })
+            .fetch_scoped(
+                FetchRequest {
+                    url: url.clone(),
+                    purpose: FetchPurpose::Sitemap,
+                    cookies: None,
+                    max_body_bytes: MAX_BODY_BYTES,
+                    attempt: 0,
+                    body_limit: Default::default(),
+                },
+                foreign(&url),
+            )
             .await;
         let next = match &result.outcome {
             FetchOutcome::Response(r) if matches!(r.status, 301 | 302 | 303 | 307 | 308) => r

@@ -57,9 +57,7 @@ impl Price {
         if let Some(m) = live {
             return Some(Self::OpenRouter(Box::new(m)));
         }
-        env.prices
-            .rates(&model.provider, &model.id, &model.endpoint)
-            .map(Self::Rates)
+        env.rates(model).map(Self::Rates)
     }
 
     fn basis(&self) -> PriceBasis<'_> {
@@ -191,8 +189,9 @@ pub async fn ask(
         let file = CrawlFile::open(path, OpenMode::ReadOnly)?;
         prepare(env, &file, question, failed, options.samples)?
     };
-    let key = ConsentKey::new(&plan.model.provider, TASK, input.fields.clone())
-        .with_origin(provider.origin());
+    let key = ConsentKey::new(&plan.model.provider, TASK, input.fields.clone()).with_origin(
+        crate::policy::guard::recipient_origin(provider, &plan.model),
+    );
     if !env.consent.check(&key).is_granted() {
         return status(AiStatus::PendingConsent);
     }

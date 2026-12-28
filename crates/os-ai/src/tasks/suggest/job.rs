@@ -47,9 +47,7 @@ fn plan_of(env: &RunEnv, element: Element) -> Result<TaskPlan, AiStatus> {
 }
 
 fn rates_of(env: &RunEnv, plan: &TaskPlan) -> Option<Rates> {
-    let model = &plan.model;
-    env.prices
-        .rates(&model.provider, &model.id, &model.endpoint)
+    env.rates(&plan.model)
 }
 
 /// Schema-Zuschlag der Eingabeschätzung (AI-012).

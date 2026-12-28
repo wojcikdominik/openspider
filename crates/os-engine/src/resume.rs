@@ -139,6 +139,18 @@ impl<F: Fetch> Fetch for PrimedFetch<F> {
         }
         self.inner.fetch(req)
     }
+
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        // Die gespeicherte robots.txt gilt auch für fremde Hosts weiter; sie braucht keine Anfrage.
+        if req.purpose == FetchPurpose::RobotsTxt && self.robots.contains_key(req.url.as_str()) {
+            self.fetch(req)
+        } else {
+            self.inner.fetch_foreign(req)
+        }
+    }
 }
 
 /// Was `restore` aus der Datei aufbaut.

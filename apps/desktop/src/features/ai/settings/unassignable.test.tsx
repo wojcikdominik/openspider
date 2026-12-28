@@ -78,3 +78,18 @@ describe("Nicht zuweisbare Modelle in der Modellwahl je Aufgabe (A4-06)", () => 
     expect(container.querySelector("details[data-ai-unassignable-count]")).toBeNull();
   });
 });
+
+describe("Modelle in Ollamas Cloud", () => {
+  // spec: AI-011 [M4]
+  // spec: AI-006 [M4]
+  it("tragen in Auswahl und Hinweis den Text „Cloud“", () => {
+    const option = (model: string, cloud: boolean, missing: string[]) =>
+      ({ provider: "ollama", model, endpoint: "chat-completions", source: "live", capabilitiesKnown: true, assignable: missing.length === 0, missing, reasoningLevels: [], maxOutputTokens: null, cloud }) as ModelOption;
+    const chosen = { provider: "ollama", model: "alias", endpoint: "chat-completions" } as const;
+    const r = { ...row([option("alias", true, []), option("lokal", false, []), option("gemma4:cloud", true, ["policy"])]), model: chosen, effectiveModel: chosen, plannedModel: chosen } as TaskRow;
+    const { container } = render(<TaskTableView rows={[r]} onSetTask={() => undefined} onReset={() => undefined} />);
+    expect(container.textContent).toContain("ollama · alias (chat-completions) · Cloud");
+    expect(container.querySelector("[data-ai-unassignable]")!.textContent).toBe("Not assignable: gemma4:cloud · Cloud (policy)");
+    expect(container.textContent).not.toContain("lokal (chat-completions) · Cloud");
+  });
+});

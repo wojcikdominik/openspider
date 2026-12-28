@@ -40,3 +40,6 @@ ai-consent-images-not-redacted = Bilder werden nicht geschwärzt; sie können Pe
 ai-consent-images-external = Darunter sind Bilder fremder Hosts („Externe Bilder einbeziehen“).
 ai-consent-images-redirects = „Externe Bilder einbeziehen“ ist eingeschaltet: Bilder deiner Website können auf fremde Hosts weiterleiten.
 ai-consent-unencrypted = unverschlüsselt
+ai-consent-ollama-cloud = Ollama Cloud (über { $server })
+ai-consent-ollama-cloud-host = Ollama Cloud ({ $host } über { $server })
+ai-consent-ollama-cloud-notice = Ein Modell in Ollamas Cloud rechnet nicht auf diesem Rechner: Die genannten Felder gehen über dein Ollama an diesen Empfänger. Die Kosten sind unbekannt und laufen über dein Ollama-Konto.

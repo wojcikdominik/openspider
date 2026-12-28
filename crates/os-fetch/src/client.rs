@@ -420,7 +420,7 @@ impl HttpFetcher {
             return Err(FetchError::Config("empty resolved address set".into()));
         }
         let pinned = self.pinned(host, addresses)?;
-        Ok(pinned.fetch_impl(req, self.limiter.as_ref()).await)
+        Ok(pinned.fetch_impl(req, self.limiter.as_ref(), false).await)
     }
 
     /// Create a reusable client pinned to an approved address set. Shares persistent cookies.
@@ -438,9 +438,19 @@ impl HttpFetcher {
 
     /// Fetch with a cached pinned client, retaining the parent's rate limiter.
     pub async fn fetch_with_pinned(&self, req: FetchRequest, pinned: &Self) -> FetchResult {
+        self.fetch_scoped_with_pinned(req, pinned, false).await
+    }
+
+    /// Like [`Self::fetch_with_pinned`]; `foreign` as in [`Fetch::fetch_scoped`] (CRAWL-115).
+    pub async fn fetch_scoped_with_pinned(
+        &self,
+        req: FetchRequest,
+        pinned: &Self,
+        foreign: bool,
+    ) -> FetchResult {
         // The protected fetch path is polled below the engine and robots state
         // machines. Bound its caller's frame independently of the HTTP future.
-        Box::pin(pinned.fetch_impl(req, self.limiter.as_ref())).await
+        Box::pin(pinned.fetch_impl(req, self.limiter.as_ref(), foreign)).await
     }
 
     /// Die wirksame Konfiguration.
@@ -476,7 +486,13 @@ impl HttpFetcher {
     }
 
     /// Ein Abruf. `limiter` ersetzt das eigene Rate-Limit (festgelegte Clients nutzen das ihres Abrufers).
-    async fn fetch_impl(&self, req: FetchRequest, limiter: Option<&RateLimiter>) -> FetchResult {
+    /// `foreign`: Host außerhalb der Crawl-Domain, keine eigenen Header (CRAWL-115).
+    async fn fetch_impl(
+        &self,
+        req: FetchRequest,
+        limiter: Option<&RateLimiter>,
+        foreign: bool,
+    ) -> FetchResult {
         let clock = &self.cfg.clock;
         let mut url = req.url.clone();
         if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
@@ -562,7 +578,7 @@ impl HttpFetcher {
         let budget = self.cfg.response_timeout + OVERALL_SLACK;
         let exchange = self.exchange(
             &url,
-            req.purpose,
+            (req.purpose, foreign),
             jar.as_deref(),
             max_body,
             req.body_limit.abort_media_after,
@@ -647,7 +663,7 @@ impl HttpFetcher {
     async fn exchange(
         &self,
         url: &url::Url,
-        purpose: FetchPurpose,
+        (purpose, foreign): (FetchPurpose, bool),
         jar: Option<&CookieJar>,
         max_body: u64,
         media_limit: Option<u64>,
@@ -676,7 +692,9 @@ impl HttpFetcher {
                 headers.insert(header::COOKIE, v);
             }
         }
-        self.custom_headers(url, purpose, &mut headers);
+        if !foreign {
+            self.custom_headers(url, purpose, &mut headers);
+        }
         for (name, value) in &headers {
             tracing::trace!(
                 header = %name,
@@ -1290,7 +1308,13 @@ impl Fetch for HttpFetcher {
             .map_or(Duration::ZERO, RateLimiter::pending)
     }
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
-        Box::pin(self.fetch_impl(req, None))
+        Box::pin(self.fetch_impl(req, None, false))
+    }
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        Box::pin(self.fetch_impl(req, None, true))
     }
 }
 

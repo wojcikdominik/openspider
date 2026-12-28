@@ -11,6 +11,9 @@ pub mod acceptance_d01b_first_title;
 #[path = "../acceptance_k11_engine.rs"]
 pub mod acceptance_k11_engine;
 
+#[path = "../acceptance_own_headers.rs"]
+pub mod acceptance_own_headers;
+
 #[path = "../acceptance_p02a_pages.rs"]
 pub mod acceptance_p02a_pages;
 

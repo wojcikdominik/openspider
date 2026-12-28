@@ -88,10 +88,21 @@ fn usd(v: MicroUsd) -> Value {
     Value::Float(v.0 as f64 / 1_000_000.0)
 }
 
+/// `Provider` eines Requests an ein Modell in Ollamas Cloud (08 AI-006, Nachtrag 28.12.2026).
+pub const OLLAMA_CLOUD: &str = "Ollama Cloud";
+
+/// Ging der Request in Ollamas Cloud? Lokale Ollama-Modelle haben immer einen bekannten Preis (0).
+fn in_ollama_cloud(r: &requests::RequestRecord) -> bool {
+    r.provider == "ollama" && r.price_source == requests::PriceSource::Unpriced
+}
+
 /// Zellen einer Protokollzeile in der Reihenfolge von [`requests::COLUMNS`].
 pub fn cells(row: &LoggedRequest) -> Vec<Value> {
     let r = &row.record;
     let d = &row.details;
+    let cloud = in_ollama_cloud(r);
+    // Der Betrag ist unbekannt, nicht 0; abgerechnet wird über das Ollama-Konto.
+    let usd = |v: MicroUsd| if cloud { Value::Null } else { usd(v) };
     vec![
         Value::Text(r.timestamp.clone()),
         // 08 AI-042: Testläufe des Fragentesters heißen „Test“.
@@ -101,7 +112,11 @@ pub fn cells(row: &LoggedRequest) -> Vec<Value> {
             Value::Int(r.run_id)
         },
         Value::Text(r.task.clone()),
-        Value::Text(r.provider.clone()),
+        Value::Text(if cloud {
+            OLLAMA_CLOUD.into()
+        } else {
+            r.provider.clone()
+        }),
         Value::Text(r.model.clone()),
         Value::Text(r.endpoint.clone()),
         text(d.reasoning_level.as_deref()),

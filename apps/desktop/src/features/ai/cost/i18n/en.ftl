@@ -38,4 +38,4 @@ ai-estimate-requests = { $count ->
    *[other] { $count } requests
 }
 ai-estimate-no-limit = The budget does not limit this task
-ai-estimate-unpriced = At least one task runs without a known price. Only the maximum number of requests per run from the endpoint settings applies. No AI request is sent until you choose “Start”.
+ai-estimate-unpriced = At least one task runs without a known price. For custom endpoints, only the maximum number of requests per run from their settings applies. Models in Ollama’s cloud are billed through your Ollama account, without a maximum. No AI request is sent until you choose “Start”.

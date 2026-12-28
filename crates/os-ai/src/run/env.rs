@@ -14,6 +14,7 @@ use os_model::Clock;
 use crate::adapters::anthropic::{AnthropicAdapter, AnthropicConfig};
 use crate::adapters::custom::CustomAdapter;
 use crate::adapters::gemini::{GeminiAdapter, GeminiConfig};
+use crate::adapters::ollama::cloud::{self, OllamaCloud};
 use crate::adapters::ollama::{OllamaAdapter, OllamaConfig};
 use crate::adapters::openai_decisions::OpenAiDecisions;
 use crate::adapters::openai_responses::{OpenAiAccount, OpenAiConfig, OpenAiHttp, OpenAiResponses};
@@ -334,9 +335,13 @@ impl PriceLookup for CustomPrices {
         if crate::custom::is_custom(provider) {
             return crate::custom::rates(&self.settings, provider, model);
         }
-        // Lokale Modelle kosten nichts; in der Preistabelle stehen sie nicht (AI-006).
+        // Lokale Modelle kosten nichts; in der Preistabelle stehen sie nicht (AI-006). Der Preis eines Cloud-Modells ist
+        // unbekannt; eines, das nur die Modellliste verrät, erkennen die Aufgaben am Modell ([`cloud::rates`]).
         if provider == crate::adapters::ollama::PROVIDER_ID {
-            return Some(crate::adapters::ollama::rates());
+            return Some(match OllamaCloud::named(provider, model) {
+                Some(_) => cloud::unpriced(),
+                None => crate::adapters::ollama::rates(),
+            });
         }
         self.inner.rates(provider, model, endpoint)
     }
@@ -404,7 +409,28 @@ impl RunEnv {
         if let Some(models) = &lists.openrouter {
             set.openrouter = set.openrouter.map(|a| a.with_models(models));
         }
+        if self.policy.local_only || self.policy.eu_only {
+            let ollama = self
+                .provider_states
+                .get(crate::adapters::ollama::PROVIDER_ID);
+            let listed = ollama
+                .into_iter()
+                .flat_map(|s| &s.models)
+                .filter(|m| OllamaCloud::of(&m.model).is_some())
+                .map(|m| m.model.id.clone())
+                .collect();
+            set.ollama = set.ollama.map(|a| a.without_cloud(listed));
+        }
         set
+    }
+
+    /// Preis eines Modells. Bei Ollama zählt, wo das Modell rechnet; das kann nur die Modellliste zeigen (AI-006).
+    pub fn rates(&self, model: &crate::provider::Model) -> Option<Rates> {
+        if OllamaCloud::of(model).is_some() {
+            return Some(cloud::unpriced());
+        }
+        self.prices
+            .rates(&model.provider, &model.id, &model.endpoint)
     }
 
     /// Routing-Kontext (AI-035).

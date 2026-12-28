@@ -30,7 +30,7 @@ impl Capabilities {
             && (!required.local || self.local)
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CapabilitySource {
     AnthropicModels,
@@ -40,6 +40,11 @@ pub enum CapabilitySource {
     /// speichert in der EU“ (AI-019).
     CustomEndpoint {
         eu: bool,
+    },
+    /// Ollama-Modell, das in Ollamas Cloud rechnet (AI-006, Nachtrag 28.12.2026); gesetzt und ausgewertet nur von
+    /// [`crate::adapters::ollama::cloud`]. `remote_host` laut Modellliste.
+    OllamaCloud {
+        remote_host: Option<String>,
     },
 }
 /// Reasoning-Stufe einer Aufgabe (AI-011, Nachtrag 24.11.2026, Q00). Ordnung nur über [`ReasoningLevel::rank`]:
