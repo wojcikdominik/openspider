@@ -35,26 +35,27 @@ macro_rules! load_source {
         source::load(stored, which)?
     }};
 }
-/// Markdown der geladenen Fassung (OUT-289), dieselbe Umwandlung wie Bulk-Export und MCP.
-fn source_markdown(
-    file: &os_store::CrawlFile,
-    cfg: &os_model::CrawlConfig,
-    id: i64,
-    which: SourceWhich,
-    html: &str,
-    view: SourceMarkdown,
-) -> Result<String, CmdError> {
-    use os_export::catalog::page_markdown::{convert, Options};
-    let source = match which {
-        SourceWhich::Original => "original",
-        SourceWhich::Rendered => "rendered",
-    };
-    let options = Options {
-        content_area: view.content_area,
-        front_matter: view.front_matter,
-    };
-    convert(file, cfg, UrlId(id), html, source, options)
+/// Markdown der geladenen Fassung (OUT-289), dieselbe Umwandlung wie Bulk-Export und MCP. Makro wie `load_source`, damit der
+/// Command die Crawl-Datei des Lese-Pools nicht als Typ benennt.
+macro_rules! source_markdown {
+    ($file:expr,$cfg:expr,$id:expr,$which:expr,$html:expr,$view:expr $(,)?) => {{
+        let view: SourceMarkdown = $view;
+        os_export::catalog::page_markdown::convert(
+            $file,
+            $cfg,
+            UrlId($id),
+            $html,
+            match $which {
+                SourceWhich::Original => "original",
+                SourceWhich::Rendered => "rendered",
+            },
+            os_export::catalog::page_markdown::Options {
+                content_area: view.content_area,
+                front_matter: view.front_matter,
+            },
+        )
         .map_err(|e| crate::runtime::error::internal("sourceMarkdown", e.to_string()))
+    }};
 }
 fn source_gate(cfg: &os_model::CrawlConfig, which: SourceWhich) -> Result<(), CmdError> {
     match which {
@@ -141,7 +142,7 @@ fn dispatch<'a>(
                             let text = match a.mode {
                                 SourceMode::Html => html,
                                 SourceMode::Text => source::visible_text(&html),
-                                SourceMode::Markdown => source_markdown(
+                                SourceMode::Markdown => source_markdown!(
                                     file,
                                     &s.config,
                                     a.url_id,
@@ -190,7 +191,7 @@ fn dispatch<'a>(
                             let html = load_source!(file, a.url_id, a.which);
                             let text = match a.mode {
                                 SourceMode::Text => source::visible_text(&html),
-                                SourceMode::Markdown => source_markdown(
+                                SourceMode::Markdown => source_markdown!(
                                     file,
                                     &s.config,
                                     a.url_id,
@@ -236,7 +237,7 @@ fn dispatch<'a>(
                                             let new =
                                                 load_source!(file, a.url_id, SourceWhich::Rendered);
                                             let markdown = |which, html: &str, view| {
-                                                source_markdown(
+                                                source_markdown!(
                                                     file, &s.config, a.url_id, which, html, view,
                                                 )
                                             };
