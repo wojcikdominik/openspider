@@ -101,7 +101,8 @@ test("an issue is turned off, turned on again and rated differently without a ne
   await expect(line(page, ALT).getByRole("cell", { name: "High", exact: true })).toBeVisible();
   await expect(line(page, ALT).getByTitle("Default: Issue/Low")).toBeVisible();
   await page.getByRole("tab", { name: "Overview", exact: true }).click();
-  await expect(page.locator('[data-ovc-entry="filter:Images\u001fMissing Alt Text"]')).toContainText("Issue · High");
+  const entry = page.locator('[data-ovc-entry="filter:Images\u001fMissing Alt Text"]');
+  await expect(page.locator("tr").filter({ has: entry })).toContainText("Issue · High");
   expect(requests, "kein neuer Abruf der Website").toBe(fetched);
 });
 
