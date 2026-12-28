@@ -7,12 +7,14 @@ import type { ApiRow } from "../../ipc/gen/ApiRow";
 import type { ApiSetSettingsArgs } from "../../ipc/gen/ApiSetSettingsArgs";
 import type { ApiSourceInfo } from "../../ipc/gen/ApiSourceInfo";
 import type { CmdError } from "../../ipc/gen/CmdError";
+import type { Notice } from "../../ipc/gen/Notice";
 import type { JsonValue } from "../../ipc/gen/serde_json/JsonValue";
 import { MockCore } from "../../ipc/transport/mock";
-import { setLanguage } from "../../i18n";
+import { i18n, setLanguage } from "../../i18n";
 import { useSession } from "../../state/session";
 import { runAction } from "../../ui/actions";
 import { allMenuContributions } from "../../ui/menu/registry";
+import { noticeMessage } from "../notifications/Notifications";
 import { ApiProgress } from "./ApiProgress";
 import { ApiSourceGear, IntegrationsHeaderSlot, IntegrationsHost } from "./IntegrationsHost";
 import { registerPropertyCatalog, type Ga4Account, type GscSite } from "./properties";
@@ -289,6 +291,40 @@ describe("PageSpeed Insights", () => {
     await waitFor(() =>
       expect(calls("api.setSettings")[0]?.args).toMatchObject({ kind: "psi", settings: { values: { local: true, lighthouse_path: "/opt/My Tools/bin/lighthouse" } } }),
     );
+  });
+
+  // spec: INTEG-132
+  it("gibt eigene Header nur bei Lokal und nur ausdrücklich an Lighthouse frei, mit Warnhinweis daneben", async () => {
+    const setting = { name: "Send your own headers to Lighthouse" };
+    renderHost();
+    await openAt("psi");
+    expect(await screen.findByRole("radio", { name: "Remote (PageSpeed Insights API)" })).toBeChecked();
+    expect(screen.queryByRole("switch", setting)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lighthouse sends these headers/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Local (Lighthouse on this computer)" }));
+    // Die geladenen Einstellungen kennen die Angabe nicht (ältere Konfiguration): aus.
+    expect(settings.psi).not.toHaveProperty("send_headers");
+    expect(await screen.findByRole("switch", setting)).not.toBeChecked();
+    expect(screen.getByText(/Lighthouse sends these headers to every host the page loads something from/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", setting));
+    expect(screen.getByRole("switch", setting)).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(calls("api.setSettings")[0]?.args).toMatchObject({ kind: "psi", settings: { values: { local: true, send_headers: true } } }));
+  });
+
+  // spec: INTEG-132
+  it("nennt Einstellung, Warnhinweis und Meldung im Wortlaut der Spec", async () => {
+    await setLanguage("de");
+    settings.psi = { ...(settings.psi as Record<string, JsonValue>), local: true };
+    renderHost();
+    act(() => openApiAccess("psi"));
+    expect(await screen.findByRole("switch", { name: "Eigene Header an Lighthouse senden" })).not.toBeChecked();
+    expect(
+      screen.getByText("Lighthouse schickt diese Header an alle Hosts, von denen die Seite etwas lädt, auch an fremde. Nicht mit Zugangsdaten nutzen, wenn die Seite fremde Inhalte einbindet."),
+    ).toBeInTheDocument();
+    const notice: Notice = { level: "warning", code: "lighthouse-headers-withheld", args: {} };
+    expect(noticeMessage(i18n, "de", notice)).toBe("Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.");
+    expect(noticeMessage(i18n, "en", notice)).toBe("Lighthouse runs without your own headers. Allow them under PageSpeed Insights, source Local.");
   });
 
   // spec: INTEG-130

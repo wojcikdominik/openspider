@@ -1512,6 +1512,16 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Eine Seite, die nie fertig lädt, wird nach dem Timeout je URL abgebrochen (`PSI Error = Timeout`); der Chrome-Prozess dieses Laufs ist danach beendet, und die nächste URL wird normal analysiert.
   - [ ] Stürzt der Lighthouse-Chrome ab (Prozess wird im Test per Signal beendet), erhält nur die betroffene URL einen Fehler; der Crawl und die übrigen Läufe gehen weiter.
   - [ ] Ohne gebündelte oder konfigurierte Lighthouse-Laufzeit ist „Lokal" mit dem Status `Fehler: Lighthouse-Laufzeit nicht gefunden` nicht verbindbar.
+- **Nachtrag 28.12.2026 (Ja des Nutzers) – eigene Header nur mit Erlaubnis:** Lighthouse gibt übergebene Header an Chrome für alle Anfragen der Seite weiter, also auch an fremde Hosts, von denen die Seite etwas lädt; eine Beschränkung auf einen Host kennt es nicht. Eigene Header der Crawl-Konfiguration (CRAWL-115) gehen deshalb nur an Lighthouse, wenn der Nutzer das ausdrücklich erlaubt.
+  1. Einstellung `api.psi.send_headers` (Beschriftung „Eigene Header an Lighthouse senden“), Standard aus. Sie wirkt nur bei Quelle Lokal. Eine Konfiguration ohne diese Angabe gilt als aus, auch eine ältere.
+  2. Neben der Einstellung steht der Warnhinweis: „Lighthouse schickt diese Header an alle Hosts, von denen die Seite etwas lädt, auch an fremde. Nicht mit Zugangsdaten nutzen, wenn die Seite fremde Inhalte einbindet.“
+  3. Ist sie an, bekommt Lighthouse die Header, die für den Host der geprüften Seite gelten (Host-Angabe nach CRAWL-115), und nur, wenn diese Seite im Crawl intern ist.
+  4. Ist sie aus und gelten für den Host der Seite eigene Header, läuft Lighthouse ohne sie. Der Crawl meldet das genau einmal je Lauf als Hinweis: „Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.“ Header-Namen und -Werte stehen nie in der Meldung.
+  5. Das Umstellen löst die Frage „Löschen und neu laden“ (INTEG-010) nicht aus, wie beim Pfad zu Lighthouse. Über MCP lässt sich die Einstellung nicht überschreiben; ein Agent bekommt sie nur über ein Profil, in dem der Nutzer sie eingeschaltet hat.
+  - [ ] Eigener Header gesetzt, Einstellung aus: Der Lighthouse-Aufruf enthält kein `--extra-headers`, es entsteht keine Header-Datei, der Hinweis erscheint einmal.
+  - [ ] Einstellung an: Der Aufruf enthält genau die für den Host der Seite geltenden Header; die Header-Datei ist nach dem Lauf gelöscht.
+  - [ ] Ohne eigene Header kein Hinweis, gleich wie die Einstellung steht. Quelle Remote schickt nie eigene Header an Google.
+  - [ ] Das Kriterium zur Basic-Auth-Seite oben gilt mit eingeschalteter Einstellung.
 - **Testfixture:** `fixtures/integ/psi/auth/` (Basic Auth), `fixtures/integ/psi/heavy.html` (große Bilder, render-blockierendes CSS, unbenutztes JS, Layout-Shift), `fixtures/integ/psi/never-loads.html` (hält eine Ressource-Anfrage endlos offen).
 
 ### INTEG-133 Metrikgruppen-Auswahl

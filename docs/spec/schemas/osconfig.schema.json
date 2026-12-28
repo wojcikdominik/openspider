@@ -482,7 +482,8 @@
               "window_s": 60
             },
             "local": false,
-            "metric_groups": []
+            "metric_groups": [],
+            "send_headers": false
           },
           "description": "PageSpeed Insights."
         }
@@ -3286,6 +3287,11 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "send_headers": {
+          "default": false,
+          "description": "Eigene Header an Lighthouse senden (INTEG-132, CRAWL-115), nur bei Quelle Lokal.\nLighthouse schickt sie an alle Hosts, von denen die Seite etwas lädt, auch an fremde.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -5335,7 +5341,8 @@
             "window_s": 60
           },
           "local": false,
-          "metric_groups": []
+          "metric_groups": [],
+          "send_headers": false
         }
       },
       "description": "API-Quellen (ab v2)."
