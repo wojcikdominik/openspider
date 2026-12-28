@@ -111,7 +111,7 @@ h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
 .akte :is(button,a):hover{text-decoration-thickness:2px}
 
 /* Das Netz klappt zur App auf: Das Fenster steht über der Textspalte, ein Faden kommt vom gewählten Knoten. */
-.fenster{position:absolute;inset:auto auto calc(100% + 14px) 0;width:min(620px,47.5vw - var(--rand));max-width:none;max-height:none;margin:0;padding:0;border:1px solid var(--faden);border-radius:10px;overflow:hidden;background:var(--grund);color:var(--text);font-size:1rem}
+.fenster{position:absolute;inset:auto auto calc(100% + 14px + var(--hoch,0px)) 0;width:min(620px,47.5vw - var(--rand));max-width:none;max-height:none;margin:0;padding:0;border:1px solid var(--faden);border-radius:10px;overflow:hidden;background:var(--grund);color:var(--text);font-size:1rem}
 .fenster img{width:100%}
 .fenster p{display:flex;gap:20px;align-items:center;padding:0 14px;font-size:.9375rem;color:var(--leise)}
 .fenster p>span{margin-right:auto}
@@ -120,7 +120,6 @@ h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
 .leine.an{visibility:visible}
 .fenster::backdrop{background:#060a12e0}
 html:has(.fenster:modal){overflow:hidden}
-@media(max-width:1199px){.fenster img{max-height:calc(100svh - 372px);object-fit:cover;object-position:0 0}}
 @media(prefers-reduced-motion:no-preference){
 .leine.an path{animation:spinnen .26s ease-out}
 .fenster[open]{animation:aufklappen .34s cubic-bezier(.2,.8,.2,1) .08s backwards;transform-origin:100% var(--uy,50%)}
@@ -310,7 +309,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .fuss nav{display:grid;grid-template-columns:1fr 1fr;width:100%}
 .fuss a{min-height:44px}
 }
-@media(max-width:379px){.kopf{column-gap:8px}.kopf-rechts{gap:4px}.marke{gap:7px;font-size:1.0625rem}.akte-taten{gap:11px;font-size:.9375rem}}
+@media(max-width:379px){.kopf nav a{font-size:.875rem}.kopf{column-gap:8px}.kopf-rechts{gap:4px}.marke{gap:7px;font-size:1.0625rem}.akte-taten{gap:11px;font-size:.9375rem}}
 @media(forced-colors:active){.knopf,.frage,.schwarz code{border:1px solid}.knoten li::before,.saeule i{background:CanvasText}}
 
 /* Teams und Enterprise */

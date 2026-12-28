@@ -7,7 +7,7 @@
   const inhalt = akte.querySelector('.akte-inhalt'), anfang = inhalt.innerHTML;
   const spinne = netz.querySelector('.spinne'), pupillen = netz.querySelector('.pupillen');
   const svg = netz.querySelector('.faeden'), wege = [...netz.querySelectorAll('.wege path')];
-  const ruhig = matchMedia('(prefers-reduced-motion: reduce)'), schmal = matchMedia('(max-width: 899px)'), breit = matchMedia('(min-width: 1200px)');
+  const ruhig = matchMedia('(prefers-reduced-motion: reduce)'), schmal = matchMedia('(max-width: 899px)');
   const DAUER = 2939;
   const oeffnen = document.getElementById('oeffnen'), inapp = document.getElementById('inapp'), stil = (e, n) => +getComputedStyle(e).getPropertyValue(n);
   const fenster = document.getElementById('fenster'), bild = fenster.querySelector('img');
@@ -57,14 +57,18 @@
       if (taste === 'ArrowDown') return seiten[n + 1];
       return taste === 'ArrowLeft' ? knoten.get(k.von) : seiten.find((s) => s.von === k.pfad);
     }
-    // Im Netz zählt, was in Pfeilrichtung am nächsten liegt; Abweichung zur Seite wiegt doppelt.
+    // Im Netz zählt, was in Pfeilrichtung am nächsten liegt; Abweichung zur Seite wiegt doppelt. Von einer Seite geht es
+    // zuerst zu Seiten und erst danach zu Dateien, von einer Datei zu den Dateien daneben. So bleibt jede Adresse erreichbar.
     const [dx, dy] = RICHTUNG[taste];
-    let best, wert = Infinity;
-    for (const n of alle) {
-      const x = n.x - k.x, y = n.y - k.y, vor = x * dx + y * dy, quer = Math.abs(x * dy) + Math.abs(y * dx);
-      if (vor > 0.5 && quer <= vor * 1.8 && vor + 2 * quer < wert) { wert = vor + 2 * quer; best = n; }
-    }
-    return best;
+    const naechste = (menge) => {
+      let best, wert = Infinity;
+      for (const n of menge) {
+        const x = n.x - k.x, y = n.y - k.y, vor = x * dx + y * dy, quer = Math.abs(x * dy) + Math.abs(y * dx);
+        if (vor > 0.5 && quer <= vor * 1.8 && vor + 2 * quer < wert) { wert = vor + 2 * quer; best = n; }
+      }
+      return best;
+    };
+    return naechste(alle.filter((n) => !n.title === !k.title)) ?? naechste(alle);
   }
   document.getElementById('knoten').addEventListener('keydown', (e) => {
     if (!(e.key in RICHTUNG) && e.key !== 'Home') return;
@@ -85,13 +89,28 @@
   let ansicht = '';
   function zeige(k, art) {
     ansicht = art;
-    const v = (!breit.matches && k.app.hoch) || k.app[art];
+    const v = (schmal.matches && k.app.hoch) || k.app[art];
     Object.assign(bild, { width: v.width, height: v.height, alt: v.alt, sizes: schmal.matches ? '100vw' : '620px', srcset: v.srcset });
-    wechsel.hidden = !k.app.url || !breit.matches;
+    wechsel.hidden = !k.app.url || schmal.matches;
     wechsel.textContent = NAME[art === 'url' ? 'serp' : 'url'];
   }
+  // Das Fenster steht über der Akte. Schnitte seine Kante eine Textzeile durch, rückt es hoch, bis sie zwischen zwei Zeilen liegt.
+  function rueckeHoch() {
+    fenster.style.setProperty('--hoch', '0px');
+    const oben = akte.getBoundingClientRect().top + fenster.offsetTop + akte.clientTop, h = fenster.offsetHeight, zeilen = [];
+    for (const e of auftakt.querySelectorAll('.auftakt-text h1,.auftakt-text .gross,.auftakt-text .taten')) {
+      const r = e.getBoundingClientRect(), n = e.matches('.taten') ? 1 : Math.round(r.height / parseFloat(getComputedStyle(e).lineHeight));
+      for (let i = 0; i < n; i++) zeilen.push([r.top + r.height * i / n, r.top + r.height * (i + 1) / n, e.matches('h1')]);
+    }
+    const frei = (y, nur) => !zeilen.some(([a, b, titel]) => (titel || !nur) && a + 4 < y && y < b - 4);
+    const platz = oben - auftakt.getBoundingClientRect().top - 72;
+    for (const nur of [false, true]) for (let d = 0; d <= platz; d += 2) if (frei(oben - d, nur) && frei(oben + h - d, nur)) { fenster.style.setProperty('--hoch', `${d}px`); return; }
+  }
   function spanne() {
-    const s = svg.getBoundingClientRect().width / 1200, n = netz.getBoundingClientRect(), f = fenster.getBoundingClientRect();
+    const s = svg.getBoundingClientRect().width / 1200, n = netz.getBoundingClientRect(), a = akte.getBoundingClientRect();
+    // Ohne die Verkleinerung, mit der das Fenster aufklappt.
+    const f = { right: a.left + fenster.offsetLeft + fenster.offsetWidth, top: a.top + akte.clientTop + fenster.offsetTop };
+    f.bottom = f.top + fenster.offsetHeight;
     const x = wahl.x * s, y = wahl.y * s, fx = f.right - n.left, fy = Math.min(Math.max(y, f.top - n.top + 40), f.bottom - n.top - 40);
     leine.firstChild.setAttribute('d', `M${x} ${y}Q${(x + fx) / 2} ${(y + fy) / 2 + Math.abs(x - fx) * 0.09} ${fx} ${fy}`);
     leine.classList.remove('an'); void leine.getBoundingClientRect(); leine.classList.add('an');
@@ -109,6 +128,7 @@
     zeige(k, 'serp');
     if (schmal.matches) { fenster.showModal(); return; }
     if (!fenster.open) fenster.setAttribute('open', ''); // show() würde den Fokus holen und die Seite verschieben
+    rueckeHoch();
     spanne();
   }
   document.getElementById('zu').addEventListener('click', () => schliesse(!schmal.matches));
