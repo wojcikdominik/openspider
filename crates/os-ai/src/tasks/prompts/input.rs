@@ -377,13 +377,8 @@ mod tests {
     #[test]
     fn debug_output_shows_sizes_not_content() {
         let page = page();
-        let composed = compose(
-            &def(json!({"input": {"type": "pageText"}})),
-            &page,
-            &off(),
-            false,
-        )
-        .unwrap();
+        let composed =
+            compose(&def(json!({"input": {"type": "pageText"}})), &page, &off()).unwrap();
         let text = format!("{page:?} {composed:?}");
         for content in ["Schuhe", "a.test", "Prüfe", "\"Text\""] {
             assert!(!text.contains(content), "{text}");

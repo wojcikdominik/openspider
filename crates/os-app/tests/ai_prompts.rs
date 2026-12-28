@@ -528,7 +528,7 @@ async fn own_prompts_are_saved_exported_and_imported() {
 async fn a_draft_is_tested_on_one_url_after_consent() {
     let b = Bench::new(NO_CONFIRMATION).await;
     let draft = json!({"id": "neu", "provider": "openai", "category": "chat", "model": "gpt-6-luna",
-        "prompt": "Titel: {{title}}", "systemPrompt": "Kurz.", "input": {"type": "none"}, "enabled": false});
+        "prompt": "Titel: {{title}} {{h1}}", "systemPrompt": "Kurz.", "input": {"type": "none"}, "enabled": false});
     let url: String = {
         let file = os_store::CrawlFile::open(&b.path, os_store::OpenMode::ReadOnly).unwrap();
         file.conn()
@@ -539,16 +539,19 @@ async fn a_draft_is_tested_on_one_url_after_consent() {
         let op = b.call("ai.promptsTest", args).await;
         wait_op(&b.app, &op).await
     };
-    // Der vorgemerkte Entwurf steht im Einwilligungsdialog, die Prompts des Profils daneben.
+    // Die Felder des vorgemerkten Entwurfs stehen im Einwilligungsdialog; {{h1}} nutzt kein Prompt des Profils.
     let args = json!({"prompt": draft, "url": url, "prepare": true});
     test(args).await;
     let view = b.call("ai.consentStatus", Value::Null).await;
     let keys = view["requests"].as_array().unwrap();
-    assert!(
-        keys.iter()
-            .any(|r| r["row"]["key"]["fields"] == json!(["title"])),
-        "{view}"
-    );
+    let asks = |field: &str| {
+        let mut keys = keys.iter();
+        keys.any(|r| {
+            let fields = r["row"]["key"]["fields"].as_array().unwrap();
+            r["row"]["key"]["task"] == "prompt" && fields.contains(&json!(field))
+        })
+    };
+    assert!(asks("h1") && asks("title"), "{view}");
     b.consent().await;
     assert_eq!(b.mock.log().len(), 0);
 

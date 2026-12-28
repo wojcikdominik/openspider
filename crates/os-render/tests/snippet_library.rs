@@ -143,7 +143,11 @@ async fn requires_chromium_ai_templates_return_their_values() {
         let found = values(&r);
         assert_eq!(found.len(), 1, "{id}: nur das Bild ohne Alternativtext");
         let entry: Value = serde_json::from_str(found[0]).unwrap();
-        assert_eq!(entry["alt"], "A green square.", "{id}");
+        // Der Mock gibt Text als JSON-Zeichenkette aus.
+        assert_eq!(entry["alt"], "\"A green square.\"", "{id}");
+        let requests = mock.requests();
+        let sent = &requests.iter().rfind(|r| r.method == "POST").unwrap().body;
+        assert!(sent.contains("image/png"), "{id}: Bild gesendet");
 
         let id = format!("page-embedding-{provider}");
         let r = run(&renderer, &server, ready(&id)).await;

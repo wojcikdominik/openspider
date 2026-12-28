@@ -401,6 +401,7 @@ const LONG_RUNNING: &[&str] = &[
     "ai.semanticRun",
     "ai.searchRun",
     "ai.promptsRun",
+    "ai.promptsTest",
 ];
 
 fn names() -> Vec<&'static str> {
