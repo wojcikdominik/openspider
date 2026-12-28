@@ -133,7 +133,7 @@ def page(lang, releases):
 <link rel="alternate" hreflang="de" href="{alt['de']}">
 <link rel="alternate" hreflang="en" href="{alt['en']}">
 <link rel="alternate" hreflang="x-default" href="{alt['de']}">
-<link rel="stylesheet" href="/assets/site.css?v=20261104">
+<link rel="stylesheet" href="/assets/site.css?v=20261228">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="{title}">
@@ -153,7 +153,6 @@ def page(lang, releases):
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<style>main code{{overflow-wrap:anywhere}}.changelog ul{{color:var(--muted);padding-left:1.2em;margin:0}}.changelog li{{margin-bottom:8px}}.changelog li strong{{color:var(--text)}}.changelog p{{margin-bottom:16px}}.changelog h2{{margin-bottom:6px}}.changelog .release-meta{{font-size:.875rem}}</style>
 </head>
 <body>
 <a class="skip" href="#main">{p['skip']}</a>
