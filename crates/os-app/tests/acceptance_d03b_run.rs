@@ -133,6 +133,16 @@ async fn language_questions_on_the_fixture_site() {
             run_ai(&h.app, true).await.expect("KI-Lauf");
         }
         let path = crawl_path(&h.app);
+        if auto {
+            // Der Crawl-Zustand ist `Completed`, bevor die KI-Warteschlange leer ist (AI-020).
+            wait_until("KI-Warteschlange leer", Duration::from_secs(90), || {
+                [HTML_LANG, HREFLANG].iter().all(|q| {
+                    let e = entries(&path, q);
+                    e.len() == 25 && e.values().all(|e| e.status != "Pending")
+                })
+            })
+            .await;
+        }
 
         let html = entries(&path, HTML_LANG);
         assert_eq!(html.len(), 25, "auto {auto}: ein Eintrag je URL aus G");
