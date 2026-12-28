@@ -24,4 +24,8 @@ runIfMissed: boolean,
 /**
  * Mit dem vorherigen Crawl der Aufgabe vergleichen (OUT-152).
  */
-autoCompare: boolean, };
+autoCompare: boolean, 
+/**
+ * Pausierte Läufe beenden nach (h); 0 = unbegrenzt, nicht gesetzt = 24 (OUT-286).
+ */
+maxPauseH?: number | null, };

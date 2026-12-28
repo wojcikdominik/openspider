@@ -37,12 +37,12 @@ function useLocalText<T>(value: T, parse: (text: string) => T | undefined, forma
 }
 
 /** Rahmen eines Feldes: Anker für Sprungziele, Sperre mit Tooltip, Hinweis und Meldungen des Kerns. */
-export function FieldFrame({ path, hint, children, showIssues = true }: { path: string; hint?: string; children: ReactNode; showIssues?: boolean }) {
+export function FieldFrame({ path, hint, disabledHint, children, showIssues = true }: { path: string; hint?: string; disabledHint?: string; children: ReactNode; showIssues?: boolean }) {
   const t = useT();
   const { lock, issues } = useConfigValue(path);
   const hintId = useId();
   return (
-    <div className="os-cfg-field" data-setting-anchor={path} data-lock={lock ?? undefined} title={lock ? t(`config-lock-${lock}`) : undefined}>
+    <div className="os-cfg-field" data-setting-anchor={path} data-lock={lock ?? undefined} title={lock ? t(`config-lock-${lock}`) : disabledHint}>
       {children}
       {hint && (
         <p className="os-hint" id={hintId}>
@@ -59,6 +59,9 @@ export function FieldFrame({ path, hint, children, showIssues = true }: { path: 
   );
 }
 
+/** `enabledWhen` ist nicht erfüllt: Das Feld bleibt sichtbar, ist aber ausgegraut. */
+export const isOff = (draft: { get(path: string): unknown }, def: FieldDef): boolean => def.enabledWhen !== undefined && draft.get(def.enabledWhen.path) !== def.enabledWhen.equals;
+
 function rangeHint(t: ReturnType<typeof useT>, meta: FieldMeta | null): string | undefined {
   if (!meta) return undefined;
   if (meta.minimum !== undefined && meta.maximum !== undefined && meta.maximum < 1e9) return t("config-range", { min: meta.minimum, max: meta.maximum });
@@ -69,6 +72,8 @@ function rangeHint(t: ReturnType<typeof useT>, meta: FieldMeta | null): string |
 export function NumberInput({ def, meta }: { def: FieldDef; meta: FieldMeta }) {
   const t = useT();
   const { value, set, lock, issues } = useConfigValue<number | null>(def.path);
+  const { draft } = useConfig();
+  const off = isOff(draft, def);
   const integer = meta.type === "integer";
   const unsigned = meta.unsigned === true;
   const [text, setText] = useLocalText<number | null>(value ?? null, (s) => (s.trim() === "" ? undefined : (parseNumber(s, integer, unsigned) ?? undefined)), (v) => (v === null ? "" : String(v)));
@@ -107,7 +112,7 @@ export function NumberInput({ def, meta }: { def: FieldDef; meta: FieldMeta }) {
         label={label}
         value={text}
         onChange={onText}
-        isDisabled={lock !== null || (nullable && unset)}
+        isDisabled={lock !== null || off || (nullable && unset)}
         inputMode={integer ? "numeric" : "decimal"}
         error={localError ?? (apiError ? issueText(t, apiError) : null)}
         description={def.hintKey ? t(def.hintKey) : rangeHint(t, meta)}
@@ -226,7 +231,7 @@ export function BoolInput({ def }: { def: FieldDef }) {
   const t = useT();
   const { draft } = useConfig();
   const { value, set, lock } = useConfigValue<boolean>(def.path);
-  const disabled = lock !== null || (def.enabledWhen ? draft.get(def.enabledWhen.path) !== def.enabledWhen.equals : false);
+  const disabled = lock !== null || isOff(draft, def);
   return (
     <Switch isSelected={value === true} onChange={set} isDisabled={disabled}>
       {t(def.labelKey ?? fieldLabelKey(def.path))}
@@ -288,7 +293,7 @@ export function ConfigField({ def }: { def: FieldDef }) {
     control = null;
   }
   return (
-    <FieldFrame path={def.path} showIssues={!ownIssues} hint={kind === "bool" || kind === "enum" || kind === "radio" || kind === "storeCrawl" || meta?.choices ? (def.hintKey ? t(def.hintKey) : undefined) : undefined}>
+    <FieldFrame path={def.path} disabledHint={def.disabledHintKey && isOff(draft, def) ? t(def.disabledHintKey) : undefined} showIssues={!ownIssues} hint={kind === "bool" || kind === "enum" || kind === "radio" || kind === "storeCrawl" || meta?.choices ? (def.hintKey ? t(def.hintKey) : undefined) : undefined}>
       {control}
     </FieldFrame>
   );

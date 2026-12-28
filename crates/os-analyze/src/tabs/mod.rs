@@ -749,6 +749,7 @@ pub const M2_FILTERS: &[M2FilterRow] = &[
         &[],
         true,
     ),
+    ("JavaScript", "Render Wait Limit Reached", None, &[], true),
     (
         "Structured Data",
         "All",

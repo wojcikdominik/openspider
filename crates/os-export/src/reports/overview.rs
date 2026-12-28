@@ -284,6 +284,14 @@ fn summary(file: &CrawlFile, rows: &mut Vec<OverviewRow>) -> Result<(), ExportEr
             None,
         ));
     }
+    if os_store::position_rules::relevant(file)? {
+        rows.push(OverviewRow::new(
+            S,
+            os_store::position_rules::COUNTER,
+            Cell::Int(db(os_store::position_rules::total(file.conn()))?),
+            None,
+        ));
+    }
     if file.config()?.auth.form.iter().any(|f| f.profile.is_some()) {
         rows.push(OverviewRow::new(
             S,

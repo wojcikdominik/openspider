@@ -1,4 +1,5 @@
 //! Projekte, Schutz und Dateioperationen. IDs und Crawl-Warteschlangen bleiben außer beim Duplizieren erhalten.
+use super::manage::{mark_unavailable, validate_name};
 use super::*;
 use rusqlite::{params, OptionalExtension};
 use std::collections::HashSet;
@@ -70,7 +71,8 @@ impl Manager {
         Ok(())
     }
 
-    pub fn list(&mut self) -> Result<ListingReport, StoreError> {
+    /// Verwaltungsordner und alle bekannten Speicherorte.
+    pub(super) fn locations(&self) -> Result<Vec<PathBuf>, StoreError> {
         let mut dirs = vec![self.root.clone()];
         dirs.extend(
             self.state
@@ -78,10 +80,15 @@ impl Manager {
                 .query_map([], |r| r.get::<_, String>(0))?
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
-                .map(PathBuf::from),
+                .map(PathBuf::from)
+                .filter(|dir| *dir != self.root),
         );
+        Ok(dirs)
+    }
+
+    pub fn list(&mut self) -> Result<ListingReport, StoreError> {
         let mut paths = Vec::new();
-        for dir in dirs {
+        for dir in self.locations()? {
             paths.extend(candidate_files(&dir)?);
         }
         paths.sort();
@@ -151,8 +158,11 @@ impl Manager {
         // Auch CLI-/Scheduler-Projektnamen erscheinen im Register.
         for l in &report.crawls {
             if !l.meta.project.is_empty() {
+                // Die Kennung kann schon ein umbenanntes Projekt tragen, das früher so hieß; dann eine eigene.
                 self.state.execute(
-                    "INSERT OR IGNORE INTO projects(id,name) VALUES (?1,?1)",
+                    "INSERT OR IGNORE INTO projects(id,name) SELECT CASE WHEN EXISTS(SELECT 1 FROM projects WHERE id=?1) \
+                     THEN ?1 || ' #' || lower(hex(randomblob(8))) ELSE ?1 END, ?1 \
+                     WHERE NOT EXISTS(SELECT 1 FROM projects WHERE name=?1)",
                     [&l.meta.project],
                 )?;
             }
@@ -184,13 +194,14 @@ impl Manager {
 
     pub fn create_project(&mut self, id: &str, name: &str) -> Result<Project, StoreError> {
         validate_name(name)?;
-        if self.projects()?.iter().any(|p| p.name == name) {
+        if self.project_name_taken(name, None)? {
             return Err(StoreError::InvalidInput("Projekt existiert bereits".into()));
         }
         self.state.execute(
             "INSERT INTO projects(id,name) VALUES (?1,?2)",
             params![id, name],
         )?;
+        self.index.touch()?;
         Ok(Project {
             id: id.into(),
             name: name.into(),
@@ -200,9 +211,13 @@ impl Manager {
     }
 
     fn project(&mut self, id: &str) -> Result<Project, StoreError> {
-        self.projects()?
-            .into_iter()
-            .find(|p| p.id == id || p.name == id)
+        let projects = self.projects()?;
+        // Nach einem Umbenennen kann eine Kennung wie der Name eines anderen Projekts lauten; die Kennung geht vor.
+        projects
+            .iter()
+            .find(|p| p.id == id)
+            .or_else(|| projects.iter().find(|p| p.name == id))
+            .cloned()
             .ok_or_else(|| StoreError::InvalidInput("Unbekanntes Projekt".into()))
     }
 
@@ -222,7 +237,7 @@ impl Manager {
             "UPDATE projects SET locked=?1 WHERE id=?2",
             params![locked, p.id],
         )?;
-        Ok(())
+        self.index.touch()
     }
 
     pub fn rename_project(
@@ -239,7 +254,7 @@ impl Manager {
         if p.locked {
             return Err(StoreError::InvalidInput("Projekt ist gesperrt".into()));
         }
-        if self.projects()?.iter().any(|p| p.name == name) {
+        if self.project_name_taken(name, Some(&p.id))? {
             return Err(StoreError::InvalidInput("Projekt existiert bereits".into()));
         }
         let crawls: Vec<_> = self
@@ -255,11 +270,19 @@ impl Manager {
         for l in &crawls {
             self.put(&l.path, "project", name)?;
         }
-        self.state.execute(
-            "UPDATE projects SET name=?1 WHERE id=?2",
-            params![name, p.id],
-        )?;
-        Ok(())
+        self.set_project_name(&p.id, name)
+    }
+
+    pub(super) fn set_project_name(&self, id: &str, name: &str) -> Result<(), StoreError> {
+        self.state
+            .execute("UPDATE projects SET name=?1 WHERE id=?2", params![name, id])?;
+        self.index.touch()
+    }
+
+    pub(super) fn forget_project(&self, id: &str) -> Result<(), StoreError> {
+        self.state
+            .execute("DELETE FROM projects WHERE id=?1", [id])?;
+        self.index.touch()
     }
 
     pub fn rename(&mut self, id: &CrawlId, name: &str, now: Timestamp) -> Result<(), StoreError> {
@@ -286,13 +309,17 @@ impl Manager {
         let l = self.get(id)?;
         guard(&l, now, false)?;
         let name = match project {
-            Some(id) => self.project(id)?.name,
+            // Hier geht der Name vor: Die Oberfläche gibt den eingetippten Namen weiter.
+            Some(id) => match self.project_named(id)? {
+                Some(p) => p.name,
+                None => self.project(id)?.name,
+            },
             None => String::new(),
         };
         self.put(&l.path, "project", &name)
     }
 
-    fn put(&self, path: &Path, key: &str, value: &str) -> Result<(), StoreError> {
+    pub(super) fn put(&self, path: &Path, key: &str, value: &str) -> Result<(), StoreError> {
         let conn = open_raw_write(path)?;
         let found = schema::user_version(&conn)?;
         let supported = schema::latest_version(schema::MIGRATIONS);
@@ -311,6 +338,7 @@ impl Manager {
     pub fn delete(&mut self, id: &CrawlId, now: Timestamp) -> Result<(), StoreError> {
         let l = self.get(id)?;
         guard(&l, now, true)?;
+        let comparisons = self.comparisons_of(id)?;
         // Checkpoint vor dem Löschen: keine Datenbankverbindung der Verwaltung bleibt offen.
         let conn = open_raw_write(&l.path)?;
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -324,11 +352,15 @@ impl Manager {
                 }
             }
         }
+        // OUT-286: Eine liegengebliebene Anforderung an den früheren Besitzer gehört zum Crawl.
+        let _ = std::fs::remove_file(crate::control::path_for(&l.path, id));
         self.index.conn.execute(
             "DELETE FROM entries WHERE path=?1",
             [l.path.to_string_lossy().as_ref()],
         )?;
         self.index.invalidate(&l.path)?;
+        // OUT-150: Der Vergleich ist ohne einen seiner Crawls nicht mehr verfügbar.
+        mark_unavailable(&comparisons);
         evnxt::crawl_deleted(&self.state, id)
     }
 
@@ -515,14 +547,6 @@ fn guard(l: &CrawlListing, now: Timestamp, protect: bool) -> Result<(), StoreErr
     }
     if protect && l.locked {
         return Err(StoreError::InvalidInput("Crawl ist gesperrt".into()));
-    }
-    Ok(())
-}
-fn validate_name(name: &str) -> Result<(), StoreError> {
-    if name.trim().is_empty() || name.chars().any(char::is_control) {
-        return Err(StoreError::InvalidInput(
-            "Name darf nicht leer sein oder Steuerzeichen enthalten".into(),
-        ));
     }
     Ok(())
 }

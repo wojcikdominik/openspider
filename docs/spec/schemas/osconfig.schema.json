@@ -3050,6 +3050,43 @@
       },
       "type": "object"
     },
+    "LinkPositionExclude": {
+      "description": "Eine Regel „Nicht verfolgen“ (INTEG-085). Sie trifft einen Link, wenn seine Position in `positions` steht oder sein\nPfad einen Teilstring aus `path_contains` enthält und das Ziel nicht auf `allow_url` passt.",
+      "properties": {
+        "allow_url": {
+          "default": "",
+          "description": "URL-Muster (Dialekt und Abgleich wie Include); passende Ziele werden trotzdem verfolgt. Leer = keine Ausnahme.",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "description": "Anzeigename, eindeutig; steht in der Spalte `Position Rule`.",
+          "type": "string"
+        },
+        "path_contains": {
+          "default": [],
+          "description": "Teilstrings des Link-Pfads (case-sensitiv), z. B. `div[@class='facets']`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "positions": {
+          "default": [],
+          "description": "Positionsnamen aus `link_positions.rules`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/$defs/LinkPositionScope",
+          "default": "internal",
+          "description": "Interne Ziele (Standard) oder alle."
+        }
+      },
+      "type": "object"
+    },
     "LinkPositionRule": {
       "description": "Eine Regel der Link-Positions-Klassifikation (INTEG-080 … 082).",
       "properties": {
@@ -3069,9 +3106,31 @@
       },
       "type": "object"
     },
+    "LinkPositionScope": {
+      "description": "Geltungsbereich einer Regel „Nicht verfolgen“ (INTEG-085).",
+      "oneOf": [
+        {
+          "const": "internal",
+          "description": "Nur Links auf interne Ziele.",
+          "type": "string"
+        },
+        {
+          "const": "all",
+          "description": "Auch Links auf externe Ziele.",
+          "type": "string"
+        }
+      ]
+    },
     "LinkPositionsConfig": {
       "description": "Link-Positionen: geordnete Regelliste, die erste passende gewinnt (INTEG-081: Standardregeln).",
       "properties": {
+        "exclude": {
+          "description": "„Nicht verfolgen“ (INTEG-085): Links, die eine dieser Regeln trifft, werden gespeichert, dienen aber nicht zur\nEntdeckung. Die erste treffende Regel zählt. Ohne Regeln fehlt der Schlüssel in der Datei.",
+          "items": {
+            "$ref": "#/$defs/LinkPositionExclude"
+          },
+          "type": "array"
+        },
         "rules": {
           "default": [
             {
@@ -3503,6 +3562,13 @@
       },
       "type": "object"
     },
+    "RenderWaitStrategy": {
+      "enum": [
+        "fixed",
+        "network_idle"
+      ],
+      "type": "string"
+    },
     "RenderingConfig": {
       "description": "Rendering (CRAWL-077).",
       "properties": {
@@ -3522,6 +3588,30 @@
             "string",
             "null"
           ]
+        },
+        "idle_ignore_open_s": {
+          "default": 2,
+          "description": "Netzwerkruhe: Anfragen, die länger als so viele Sekunden offen sind, zählen nicht mehr als offen (CRAWL-150).",
+          "format": "uint32",
+          "maximum": 60,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "idle_max_s": {
+          "default": 10,
+          "description": "Netzwerkruhe: spätestens so viele Sekunden nach `load` wird das DOM übernommen (CRAWL-150).",
+          "format": "uint32",
+          "maximum": 60,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "idle_window_ms": {
+          "default": 500,
+          "description": "Netzwerkruhe: so lange muss die Seite ruhig sein, in Millisekunden (CRAWL-150).",
+          "format": "uint32",
+          "maximum": 5000,
+          "minimum": 100,
+          "type": "integer"
         },
         "js_error_reporting": {
           "default": true,
@@ -3592,6 +3682,11 @@
             "width": 411
           },
           "description": "Fenstergröße und Gerät (CRAWL-081, ab v2)."
+        },
+        "wait_strategy": {
+          "$ref": "#/$defs/RenderWaitStrategy",
+          "default": "fixed",
+          "description": "Warten nach `load`: feste Zeit (`fixed`, CRAWL-080) oder bis die Seite ruhig ist (`network_idle`, CRAWL-150)."
         }
       },
       "type": "object"
@@ -5968,6 +6063,9 @@
       "default": {
         "ajax_timeout_s": 5.0,
         "chromium_path": null,
+        "idle_ignore_open_s": 2,
+        "idle_max_s": 10,
+        "idle_window_ms": 500,
         "js_error_reporting": true,
         "mode": "text",
         "page_timeout_s": 60,
@@ -5990,7 +6088,8 @@
           "scale_factor": 1.0,
           "touch": true,
           "width": 411
-        }
+        },
+        "wait_strategy": "fixed"
       },
       "description": "Rendering."
     },

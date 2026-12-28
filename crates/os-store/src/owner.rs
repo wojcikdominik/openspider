@@ -239,6 +239,10 @@ pub fn claim(
         // Unterbrochen (CRAWL-125): ein frischer Heartbeat ließe den Crawl für jeden Leser wieder laufend erscheinen.
         return Err(StoreError::Interrupted);
     }
+    if !is_own_pid(occupancy.owner_pid.as_deref(), own_pid) {
+        // Rest eines abgestürzten Besitzers mit Steuerkanal (OUT-286); ein KI-Lauf nimmt keine Anforderungen an.
+        crate::control::withdraw(&tx)?;
+    }
     set_meta(&tx, "owner_kind", owner_kind)?;
     set_meta(&tx, "owner_pid", &own_pid.to_string())?;
     set_meta(&tx, "heartbeat_at", &now.to_db())?;
@@ -282,6 +286,7 @@ fn beat_inner(
         if let Some(kind) = owner_kind {
             set_meta(&tx, "owner_kind", kind)?;
         }
+        crate::control::withdraw(&tx)?;
         set_meta(&tx, "owner_pid", &own_pid.to_string())?;
     } else if !is_own_pid(occupancy.owner_pid.as_deref(), own_pid) {
         return Ok(false);
@@ -293,12 +298,16 @@ fn beat_inner(
 
 /// Ende des KI-Laufs (AI-020): `heartbeat_at` = `now` und leeres `owner_pid` in einem Commit; `owner_kind` bleibt
 /// (nennt den letzten Besitzer, CRAWL-125). Nur, solange `owner_pid` den eigenen Prozess nennt und `state` nicht
-/// `Running` ist – den Besitz einer laufenden Engine gibt erst ihr letzter Batch frei.
+/// `Running` ist – den Besitz einer laufenden Engine gibt erst ihr letzter Batch frei, den eines auf das Fortsetzen
+/// wartenden Crawls erst der Wartende ([`crate::control`]).
 /// Liefert, ob geschrieben wurde.
 pub fn release(conn: &Connection, own_pid: u32, now: Timestamp) -> Result<bool, StoreError> {
     let tx = immediate(conn)?;
     let (occupancy, stored) = read_occupancy(&tx, now)?;
-    if !is_own_pid(occupancy.owner_pid.as_deref(), own_pid) || stored == CrawlState::Running {
+    if !is_own_pid(occupancy.owner_pid.as_deref(), own_pid)
+        || stored == CrawlState::Running
+        || crate::control::is_waiting(&tx)?
+    {
         return Ok(false);
     }
     set_meta(&tx, "heartbeat_at", &now.to_db())?;

@@ -36,6 +36,15 @@ impl MetadataIndex {
         Ok(())
     }
 
+    /// Zählt eine Änderung, die keine Crawl-Datei betrifft (Projekte).
+    pub fn touch(&self) -> Result<(), StoreError> {
+        self.conn.execute(
+            "UPDATE registry_meta SET value=value+1 WHERE key='generation'",
+            [],
+        )?;
+        Ok(())
+    }
+
     /// Anzahl eigener Änderungen, zum Invalidieren höherer Ansichten.
     pub fn generation(&self) -> Result<u64, StoreError> {
         Ok(self.conn.query_row(
@@ -76,8 +85,8 @@ impl MetadataIndex {
 fn fingerprint(path: &Path) -> Result<String, StoreError> {
     let header = crate::files::probe_header(path)?;
     // Version of the cached payload: `n28` = `url_count` without auxiliary fetches (UI-061). Entries
-    // written before carry no version and are read again once.
-    let mut stamp = String::from("n28;");
+    // written before carry no version and are read again once. `n29` = with `control` (OUT-286).
+    let mut stamp = String::from("n29;");
     for p in [path.to_path_buf(), companion(path, "-wal")] {
         match std::fs::metadata(&p) {
             Ok(m) => stamp.push_str(&format!(
@@ -107,7 +116,7 @@ fn encode(l: &CrawlListing) -> String {
         "owner_pid": l.meta.owner_pid.clone().unwrap_or_default(),
         "schema_version": l.meta.schema_version.to_string(), "url_count": l.url_count.to_string(),
         "locked": l.locked.to_string(), "file_bytes": l.file_bytes.to_string(), "modified_ms": l.modified_ms.to_string(),
-        "created_at": l.created_at.map(|v|v.to_db()).unwrap_or_default(),
+        "created_at": l.created_at.map(|v|v.to_db()).unwrap_or_default(), "control": l.control.to_string(),
         "queued": l.queued.to_string(), "duration_ms": l.duration_ms.map(|v|v.to_string()).unwrap_or_default()
     }).to_string()
 }
@@ -157,5 +166,6 @@ fn decode(path: &Path, payload: &str) -> Result<CrawlListing, StoreError> {
         queued: number(&m, "queued")?,
         duration_ms: m.get("duration_ms").and_then(|v| v.parse().ok()),
         created_at: parse_ts(&m, "created_at")?,
+        control: number(&m, "control")?,
     })
 }
