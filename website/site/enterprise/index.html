@@ -9,7 +9,8 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/enterprise/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/enterprise/">
 <meta name="theme-color" content="#0b1220">
-<link rel="stylesheet" href="/assets/openspider.css?v=20261228">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612282">
+<script src="/assets/zeitachse.js?v=202612282" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="OpenSpider Enterprise: viele Websites, langer Atem">
@@ -41,10 +42,37 @@
 <main id="main" tabindex="-1">
 
 <section class="seite-auftakt" aria-labelledby="titel">
-<h1 id="titel">Dezember neben <br><span class="rueck">Dezember.</span></h1>
+<div class="ent-kopf">
+<h1 id="titel">Dezember neben Dezember.</h1>
+<div>
 <p class="gross">OpenSpider Enterprise ist für alle, die viele oder sehr große Websites betreuen und weiter zurückschauen wollen als bis zum letzten Crawl. Es ist in Vorbereitung.</p>
-<p class="taten"><a class="knopf" href="#kontakt">Gespräch vereinbaren</a></p>
-<ol class="monate" aria-label="Dreizehn Monate, von Dezember bis Dezember"><li class="dez">Dezember <span>letztes Jahr</span></li><li>Jan</li><li>Feb</li><li>Mär</li><li>Apr</li><li>Mai</li><li>Jun</li><li>Jul</li><li>Aug</li><li>Sep</li><li>Okt</li><li>Nov</li><li class="dez">Dezember <span>dieses Jahr</span></li></ol>
+<p class="taten"><a class="knopf" href="#kontakt">Ins Gespräch kommen</a></p>
+</div>
+</div>
+<div class="zeitachse" id="zeitachse">
+<p class="zeit-kopf"><span>Befunde je Monat, eine Website über 13 Monate</span><b>Beispieldaten</b></p>
+<div class="roll">
+<div class="feld" role="group" aria-label="Dreizehn Monate, Beispieldaten">
+<ul class="monate" style="display:contents">
+<li class="saeule gewaehlt" data-monat="Dezember 2025" data-summe="412" data-arten='{"tote Links": 148, "Weiterleitungsketten": 96, "Titles und Descriptions": 168}' style="--h:0.326"><i><b>412</b></i><span class="monat">Dez 25</span></li>
+<li class="saeule dazwischen" data-monat="Januar" data-summe="398" data-arten='{"tote Links": 141, "Weiterleitungsketten": 96, "Titles und Descriptions": 161}' style="--h:0.315"><i><b>398</b></i><span class="monat">Jan</span></li>
+<li class="saeule dazwischen" data-monat="Februar" data-summe="391" data-arten='{"tote Links": 139, "Weiterleitungsketten": 94, "Titles und Descriptions": 158}' style="--h:0.309"><i><b>391</b></i><span class="monat">Feb</span></li>
+<li class="saeule dazwischen" data-monat="März" data-summe="1264" data-arten='{"tote Links": 812, "Weiterleitungsketten": 231, "Titles und Descriptions": 221}' style="--h:1.000"><i><b><em>Relaunch</em>1.264</b></i><span class="monat">Mär</span></li>
+<li class="saeule dazwischen" data-monat="April" data-summe="1082" data-arten='{"tote Links": 640, "Weiterleitungsketten": 228, "Titles und Descriptions": 214}' style="--h:0.856"><i><b>1.082</b></i><span class="monat">Apr</span></li>
+<li class="saeule dazwischen" data-monat="Mai" data-summe="838" data-arten='{"tote Links": 431, "Weiterleitungsketten": 205, "Titles und Descriptions": 202}' style="--h:0.663"><i><b>838</b></i><span class="monat">Mai</span></li>
+<li class="saeule dazwischen" data-monat="Juni" data-summe="644" data-arten='{"tote Links": 298, "Weiterleitungsketten": 166, "Titles und Descriptions": 180}' style="--h:0.509"><i><b>644</b></i><span class="monat">Jun</span></li>
+<li class="saeule dazwischen" data-monat="Juli" data-summe="512" data-arten='{"tote Links": 204, "Weiterleitungsketten": 141, "Titles und Descriptions": 167}' style="--h:0.405"><i><b>512</b></i><span class="monat">Jul</span></li>
+<li class="saeule dazwischen" data-monat="August" data-summe="505" data-arten='{"tote Links": 201, "Weiterleitungsketten": 139, "Titles und Descriptions": 165}' style="--h:0.400"><i><b>505</b></i><span class="monat">Aug</span></li>
+<li class="saeule dazwischen" data-monat="September" data-summe="463" data-arten='{"tote Links": 172, "Weiterleitungsketten": 128, "Titles und Descriptions": 163}' style="--h:0.366"><i><b>463</b></i><span class="monat">Sep</span></li>
+<li class="saeule dazwischen" data-monat="Oktober" data-summe="317" data-arten='{"tote Links": 96, "Weiterleitungsketten": 84, "Titles und Descriptions": 137}' style="--h:0.251"><i><b>317</b></i><span class="monat">Okt</span></li>
+<li class="saeule dazwischen" data-monat="November" data-summe="288" data-arten='{"tote Links": 81, "Weiterleitungsketten": 79, "Titles und Descriptions": 128}' style="--h:0.228"><i><b>288</b></i><span class="monat">Nov</span></li>
+<li class="saeule gewaehlt" data-monat="Dezember 2026" data-summe="241" data-arten='{"tote Links": 52, "Weiterleitungsketten": 71, "Titles und Descriptions": 118}' style="--h:0.191"><i><b>241</b></i><span class="monat">Dez 26</span></li>
+</ul>
+<div class="schiene" hidden><input type="range" min="0" max="12" value="0" aria-label="Erster Monat"><input type="range" min="0" max="12" value="12" aria-label="Zweiter Monat"></div>
+</div>
+</div>
+<p class="unterschied" id="unterschied" aria-live="polite">Dezember 2026 gegen Dezember 2025: 171 Befunde weniger. <span>Am stärksten geändert: tote Links, minus 96.</span></p>
+</div>
 </section>
 
 <section class="teil paar" aria-labelledby="monate-titel">
@@ -55,36 +83,38 @@
 </div>
 </section>
 
-<section class="teil" aria-labelledby="rechte-titel">
-<h2 id="rechte-titel">Kunde A sieht <br><span class="rueck">nur Kunde A.</span></h2>
-<table class="regal">
-<caption>Ein Beispiel. Wer welche Website sieht, legst du je Kunde und Website fest.</caption>
-<thead><tr><th scope="col">Website</th><th scope="col">Technik</th><th scope="col">Redaktion</th><th scope="col">Kunde A</th></tr></thead>
-<tbody><tr><th scope="row">Kunde A, Shop</th><td class="ja" data-spalte="Technik">sieht sie</td><td class="ja" data-spalte="Redaktion">sieht sie</td><td class="ja" data-spalte="Kunde A">sieht sie</td></tr><tr><th scope="row">Kunde A, Magazin</th><td class="ja" data-spalte="Technik">sieht sie</td><td class="ja" data-spalte="Redaktion">sieht sie</td><td class="ja" data-spalte="Kunde A">sieht sie</td></tr><tr><th scope="row">Kunde B, Shop</th><td class="ja" data-spalte="Technik">sieht sie</td><td class="nein" data-spalte="Redaktion">sieht sie nicht</td><td class="nein" data-spalte="Kunde A">sieht sie nicht</td></tr><tr><th scope="row">Kunde C, Portal</th><td class="ja" data-spalte="Technik">sieht sie</td><td class="ja" data-spalte="Redaktion">sieht sie</td><td class="nein" data-spalte="Kunde A">sieht sie nicht</td></tr></tbody>
-</table>
+<div class="teil"></div>
+<section class="flaeche" aria-labelledby="rechte-titel">
+<h2 id="rechte-titel">Kunde A sieht nur Kunde A.</h2>
+<div class="sichten">
+<div><h3>Was deine Technik sieht</h3><ul><li><strong>Kunde A, Shop</strong><span>13 Monate</span></li><li><strong>Kunde A, Magazin</strong><span>13 Monate</span></li><li><strong>Kunde B, Shop</strong><span>13 Monate</span></li><li><strong>Kunde B, Karriere</strong><span>13 Monate</span></li><li><strong>Kunde C, Portal</strong><span>13 Monate</span></li></ul></div>
+<div><h3>Was Kunde A sieht</h3><ul><li><strong>Kunde A, Shop</strong><span>13 Monate</span></li><li><strong>Kunde A, Magazin</strong><span>13 Monate</span></li><li class="fehlt">Dass es drei weitere gibt, steht hier nicht.</li></ul></div>
+</div>
+<p class="randnotiz">Ein Entwurf, keine fertige Oberfläche. Derselbe Bestand, zwei Personen: Wer welche Website sieht, sollst du je Kunde und Website festlegen können.</p>
 </section>
 
-<section class="teil" aria-labelledby="gross-titel">
-<h2 class="nur-vorlesen" id="gross-titel">Große Websites</h2>
-<p class="riesenzahl">5.000.000</p>
-<div class="paar" style="margin-top:40px">
-<p class="gross">So viele Adressen je Crawl erlaubt OpenSpider heute schon, ohne dass du etwas umstellst oder uns fragst. Wer mehr braucht, ändert die Zahl.</p>
-<p class="gross">Auch das geht schon: <a href="/download/">MSI-Paket</a> für die Softwareverteilung, <a href="/handbuch/#cli">Kommandozeile</a> für Linux und CI, <a href="/handbuch/#docker">Dockerfile</a> für den eigenen Server.</p>
-</div>
+<section class="teil" aria-labelledby="menge-titel">
+<h2 class="nur-vorlesen" id="menge-titel">Große Websites</h2>
+<p class="menge">Unsere Website hat 44 Adressen. <span>In einen Crawl passen, so wie OpenSpider heute voreingestellt ist, fünf Millionen. Wer mehr braucht, ändert die Zahl.</span></p>
+<p class="gross" style="margin-top:28px">Auch das geht schon: <a href="/download/">MSI-Paket</a> für die Softwareverteilung, <a href="/handbuch/#cli">Kommandozeile</a> für Linux und CI, <a href="/handbuch/#docker">Dockerfile</a> für den eigenen Server.</p>
 </section>
 
 <section class="teil paar" aria-labelledby="ki-titel">
-<h2 id="ki-titel">Eure KI, <br>euer Endpunkt.</h2>
+<h2 id="ki-titel">Eure KI, euer Endpunkt.</h2>
 <div>
-<p class="gross">Viele Unternehmen lassen KI nur über einen eigenen Zugang laufen. OpenSpider soll genau den ansprechen können: Adresse eintragen, Schlüssel hinterlegen, fertig.</p>
+<p class="gross">Viele Unternehmen lassen KI nur über einen eigenen Endpunkt laufen. OpenSpider soll genau den ansprechen können.</p>
 <p class="gross">Ein Modell auf dem eigenen Rechner geht heute schon, <a href="/handbuch/ki/#ollama">über Ollama</a>.</p>
 </div>
 </section>
 
 <section class="teil kontakt" id="kontakt" aria-labelledby="kontakt-titel">
-<h2 id="kontakt-titel">Erzähl uns von <br><span class="rueck">deinen Websites.</span></h2>
-<p class="gross">Wie viele sind es, wie groß sind sie, und wer muss was sehen? Den Rest klären wir im Gespräch.</p>
-<p><a class="adresse" href="mailto:dominik@wojcik.de?subject=OpenSpider%20Enterprise">dominik@wojcik.de</a></p>
+<h2 id="kontakt-titel">Erzähl uns von deinen Websites.</h2>
+<p class="gross">In der Mail stehen schon drei Fragen. Wenn du sie beantwortest, wissen wir, worüber wir reden.</p>
+<p>
+<!-- bau:kontakt -->
+<a class="adresse" href="mailto:dominik@wojcik.de?subject=OpenSpider%20Enterprise&amp;body=Wie%20viele%20Websites%20betreut%20ihr%2C%20und%20wie%20viele%20Seiten%20hat%20die%20gr%C3%B6%C3%9Fte%3F%0A%0A%0AWer%20soll%20welche%20Website%20sehen%3F%0A%0A%0AWie%20weit%20wollt%20ihr%20zur%C3%BCckschauen%2C%20und%20wof%C3%BCr%3F%0A%0A%0A">dominik@wojcik.de</a>
+<!-- /bau:kontakt -->
+</p>
 <p class="randnotiz">Was mit deinen Daten passiert, steht im <a href="/datenschutz/">Datenschutz</a>.</p>
 </section>
 </main>
