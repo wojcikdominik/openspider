@@ -25,7 +25,7 @@ async function resolve(ref,file,fragment=true){
     if(fragment&&url.hash){const ids=tags(texts.get(target)??'').map(t=>t.a.id);if(!ids.includes(decodeURIComponent(url.hash.slice(1))))fail(file,`missing fragment ${ref}`);}
     return target;
 }
-const contact='dominik@wojcik.de',contactPages=new Set(['/teams/','/enterprise/','/en/teams/','/en/enterprise/']);
+const contact=(await readFile(new URL('./teile/kontakt.txt',import.meta.url),'utf8')).trim(),contactPages=new Set(['/teams/','/enterprise/','/en/teams/','/en/enterprise/']);
 function checkExternal(ref,file,isLink=false){
     if(ref.startsWith('data:')){if(!ref.startsWith('data:image/'))fail(file,'unexpected inline resource');return;}
     let url;try{url=new URL(ref,origin);}catch{fail(file,`invalid resource ${ref}`);return;}
@@ -38,7 +38,7 @@ function checkExternal(ref,file,isLink=false){
 // Dynamic endpoints served by the web server (website/api), not by static files; forms must POST to them.
 const formEndpoints=new Set(['/api/feedback']);
 // Same-origin progressive enhancement only; every page must work without these scripts.
-const allowedScripts=new Set(['/assets/beta-feedback.js','/assets/netz.js']);
+const allowedScripts=new Set(['/assets/beta-feedback.js','/assets/netz.js','/assets/zeitachse.js']);
 // The current stable version has one source: website/changelog/releases.json. build-changelog.py writes it into every
 // element with data-release; any other text that calls a version "current" must not contradict it.
 const {releases}=JSON.parse(await readFile(new URL('./changelog/releases.json',import.meta.url),'utf8'));
