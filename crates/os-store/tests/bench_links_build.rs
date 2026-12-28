@@ -175,15 +175,47 @@ fn create_master() {
     );
 }
 
+/// Versuch: `n` Leser holen die Blätter von `links` in kleinen Abschnitten vor dem Aufbau in den Dateicache.
+fn readahead(path: &std::path::Path, n: i64) -> Vec<std::thread::JoinHandle<f64>> {
+    let next = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
+    (0..n)
+        .map(|_| {
+            let (path, next) = (path.to_path_buf(), next.clone());
+            std::thread::spawn(move || {
+                let t = Instant::now();
+                let conn = rusqlite::Connection::open_with_flags(
+                    &path,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                )
+                .unwrap();
+                conn.pragma_update(None, "cache_size", -1024).unwrap();
+                let max: i64 = conn
+                    .query_row("SELECT MAX(id) FROM links", [], |r| r.get(0))
+                    .unwrap();
+                let mut stmt = conn
+                    .prepare("SELECT COUNT(*) FROM links NOT INDEXED WHERE id > ?1 AND id <= ?2")
+                    .unwrap();
+                loop {
+                    let lo = next.fetch_add(20_000, std::sync::atomic::Ordering::Relaxed);
+                    if lo >= max {
+                        return t.elapsed().as_secs_f64();
+                    }
+                    let _: i64 = stmt.query_row([lo, lo + 20_000], |r| r.get(0)).unwrap();
+                }
+            })
+        })
+        .collect()
+}
+
 #[test]
 #[ignore = "Benchmark (N27): Aufbau von links_target je Einstellung (OS_BENCH_MASTER, OS_BENCH_VARIANTS=threads:cache_kib,...)"]
 fn build_variants() {
     let master = env_path("OS_BENCH_MASTER");
     let variants = std::env::var("OS_BENCH_VARIANTS").unwrap_or_else(|_| "2:4096".to_string());
     for variant in variants.split(',').filter(|v| !v.is_empty()) {
-        let (threads, cache_kib) = variant.split_once(':').expect("threads:cache_kib");
-        let (threads, cache_kib): (i64, i64) =
-            (threads.parse().unwrap(), cache_kib.parse().unwrap());
+        let parts: Vec<i64> = variant.split(':').map(|v| v.parse().unwrap()).collect();
+        let (threads, cache_kib) = (parts[0], parts[1]);
+        let readers = parts.get(2).copied().unwrap_or(0);
         let work = {
             let mut p = master.clone().into_os_string();
             p.push(".work");
@@ -226,18 +258,22 @@ fn build_variants() {
         conn.pragma_update(None, "cache_size", -cache_kib).unwrap();
         conn.pragma_update(None, "threads", threads).unwrap();
         let start = Instant::now();
+        let warm = readahead(&work, readers);
         conn.execute_batch(
             "BEGIN IMMEDIATE; CREATE INDEX links_target ON links(target_id, link_type)",
         )
         .unwrap();
         let built = start.elapsed().as_secs_f64();
+        for h in warm {
+            println!("  Leser fertig nach {:.1} s", h.join().unwrap());
+        }
         conn.execute_batch("COMMIT").unwrap();
         let total = start.elapsed().as_secs_f64();
         let after = usage();
         let cpu_after = cpu_seconds();
         let pageins = vm_pageins().saturating_sub(pageins_before);
         println!(
-            "links_target threads={threads} cache={cache_kib} KiB: Aufbau {built:.1} s, mit Commit {total:.1} s, \
+            "links_target threads={threads} cache={cache_kib} KiB leser={readers}: Aufbau {built:.1} s, mit Commit {total:.1} s, \
              CPU Benutzer {:.1} s System {:.1} s, \
              Spitzen-RSS {} MiB (Zuwachs {} MiB), inblock {}, oublock {}, Seiteneinlesungen des Systems (vm_stat pageins) {pageins}",
             cpu_after.0 - cpu_before.0,

@@ -18,6 +18,7 @@ pub mod counters;
 pub mod error;
 pub mod files;
 pub mod link_index;
+mod link_readahead;
 pub mod meta;
 pub mod open;
 pub mod owner;

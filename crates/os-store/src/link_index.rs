@@ -10,6 +10,7 @@
 //!   Fehler) baut der Writer ihn in der Transaktion dieses Batches sortiert auf (`CREATE INDEX` sortiert die
 //!   Schlüssel und füllt den Baum in einem Zug). Das Crawl-Ende und der Analyse-Hook verschieben sich um diese Zeit
 //!   (Vorprüfung: 37 s bei 30 Mio. Links).
+//!   Bei vielen Links lesen eigene Leser die Tabelle voraus (`link_readahead`).
 //! * [`ensure`] baut ihn bei Bedarf nach; die Crawl-Analyse und die Exporte einer nicht laufenden Datei rufen
 //!   [`ensure_if_idle`] auf.
 //!
@@ -61,7 +62,11 @@ pub fn ensure(conn: &Connection) -> Result<bool, StoreError> {
         return Ok(false);
     }
     let t = std::time::Instant::now();
-    with_build_settings(conn, || conn.execute_batch(CREATE_SQL))?;
+    with_build_settings(conn, || {
+        // Die Leser enden mit dem Aufbau, also vor dem `COMMIT` des Aufrufers.
+        let _readahead = crate::link_readahead::Readahead::start(conn);
+        conn.execute_batch(CREATE_SQL)
+    })?;
     crate::sink::diag::record_link_index(t);
     Ok(true)
 }

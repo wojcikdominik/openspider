@@ -108,6 +108,122 @@ fn the_regular_end_builds_the_index_in_the_last_batch() {
     );
 }
 
+// spec: CRAWL-125
+// spec: PERF-003
+/// Harter Abbruch mitten im Aufbau: Ein Fortschritts-Aufruf auf der Verbindung des Writers kopiert Hauptdatei und WAL, während
+/// `CREATE INDEX` läuft. Die Kopie ist der Stand, den ein `kill -9` in diesem Augenblick hinterließe.
+#[test]
+fn a_kill_during_the_build_loses_nothing_and_the_file_can_be_continued() {
+    use std::os::raw::{c_int, c_void};
+
+    struct Kill {
+        path: std::path::PathBuf,
+        image: std::path::PathBuf,
+        calls: u32,
+    }
+    unsafe extern "C" fn copy_files(kill: *mut c_void) -> c_int {
+        // SAFETY: der Test hält `Kill` bis nach dem Schreibaufruf.
+        let kill = unsafe { &mut *kill.cast::<Kill>() };
+        kill.calls += 1;
+        if kill.calls == 1 {
+            for suffix in ["", "-wal"] {
+                let name = |p: &std::path::Path| {
+                    let mut name = p.as_os_str().to_owned();
+                    name.push(suffix);
+                    name
+                };
+                // das WAL enthält hier nur vollständige Schreibaufrufe des einzigen Writers, der in diesem Aufruf wartet
+                std::fs::copy(name(&kill.path), name(&kill.image)).unwrap();
+            }
+        }
+        0
+    }
+
+    const PAGES: i64 = 1_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = new_crawl(dir.path(), "kill.ospider", StorageProfile::Balanced);
+    let image = dir.path().join("image.ospider");
+    let mut sink = sink(&path, StorageProfile::Balanced);
+    sink.write(batch_with_urls((1..=PAGES).map(|i| (i, true))))
+        .unwrap();
+    let mut batch = state_batch("Running");
+    for i in 1..=PAGES {
+        let links = (0..30).map(|k| hyperlink((i * 31 + i64::from(k) * 97) % PAGES + 1, k));
+        batch.pages.push(page(i, links.collect()));
+    }
+    sink.write(batch).unwrap();
+
+    let mut kill = Kill {
+        path: path.clone(),
+        image: image.clone(),
+        calls: 0,
+    };
+    // 30 000 Links zu je sechs Anweisungen: der erste Aufruf nach 60 000 liegt im ersten Drittel des Aufbaus (der Endbatch
+    // selbst braucht nur wenige hundert).
+    // SAFETY: gültige Verbindung; der Aufruf ist vor dem Ende von `kill` zurückgenommen.
+    unsafe {
+        rusqlite::ffi::sqlite3_progress_handler(
+            sink.file().conn().handle(),
+            60_000,
+            Some(copy_files),
+            std::ptr::from_mut(&mut kill).cast::<c_void>(),
+        );
+    }
+    sink.write(state_batch("Completed")).unwrap();
+    unsafe {
+        rusqlite::ffi::sqlite3_progress_handler(
+            sink.file().conn().handle(),
+            0,
+            None,
+            std::ptr::null_mut(),
+        );
+    }
+    assert!(kill.calls >= 2, "der Aufbau lief nach der Kopie weiter");
+    sink.finish().unwrap();
+    drop(sink);
+
+    // der Stand nach dem Abbruch: nicht beendet, ohne Index, alle Daten der bestätigten Batches
+    let all_links = "SELECT COUNT(*) FROM links";
+    {
+        let file = CrawlFile::open(&image, OpenMode::ReadOnly).unwrap();
+        assert_eq!(file.get_meta("state").unwrap().as_deref(), Some("Running"));
+        assert!(!link_index::present(file.conn()).unwrap());
+        assert_eq!(count(&file, all_links), PAGES * 30);
+        assert_eq!(count(&file, "SELECT COUNT(*) FROM urls"), PAGES);
+        let check: String = file
+            .conn()
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(check, "ok");
+    }
+    // Fortsetzen: ein neuer Writer beendet den Crawl und baut den Index vollständig auf
+    let mut again = SqliteSink::open(&image, StorageProfile::Balanced).unwrap();
+    again.write(state_batch("Completed")).unwrap();
+    again.finish().unwrap();
+    drop(again);
+    let rows = |path: &std::path::Path| -> Vec<(i64, String, i64)> {
+        let file = CrawlFile::open(path, OpenMode::ReadOnly).unwrap();
+        assert_eq!(
+            file.get_meta("state").unwrap().as_deref(),
+            Some("Completed")
+        );
+        let mut stmt = file
+            .conn()
+            .prepare(
+                "SELECT target_id, link_type, id FROM links INDEXED BY links_target \
+                 WHERE target_id > 0 ORDER BY target_id, link_type, id",
+            )
+            .unwrap();
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let continued = rows(&image);
+    assert_eq!(continued.len() as i64, PAGES * 30);
+    assert_eq!(continued, rows(&path), "wie ohne Abbruch");
+}
+
 // spec: PERF-002
 #[test]
 fn only_the_last_state_entry_of_a_merged_batch_counts() {
