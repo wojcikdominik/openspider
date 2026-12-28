@@ -126,7 +126,13 @@ impl Fixture {
 }
 
 /// Bindet eine gespeicherte Vergleichsdatei als `c` ein (die CLI-Tests haben kein eigenes SQLite).
+/// `CrawlFile` legt keine Datenbanken an; eine leere Datei gilt als leere Datenbank.
 fn attach(file: &CrawlFile, path: &Path) {
+    std::fs::File::options()
+        .append(true)
+        .create(true)
+        .open(path)
+        .unwrap();
     file.conn()
         .execute("ATTACH DATABASE ?1 AS c", [path.to_string_lossy()])
         .unwrap();
