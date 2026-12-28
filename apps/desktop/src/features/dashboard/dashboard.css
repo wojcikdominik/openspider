@@ -6,7 +6,8 @@
 .os-dashboard-card h2 { font-size:var(--os-font-body); margin:0 0 var(--os-space-8); }
 .os-dashboard-sections { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--os-space-16); }
 .os-dashboard-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--os-space-8); padding:var(--os-space-8) 0; color:var(--os-text); background:transparent; border:0; border-bottom:var(--os-line) solid var(--os-border); font:inherit; text-align:start; cursor:pointer; }
-.os-dashboard-row > span:first-child { flex:1; min-width:0; overflow-wrap:anywhere; }
+/* The name keeps a readable width; in a narrow pane the badge moves to its own line instead of squeezing the name. */
+.os-dashboard-row > span:first-child { flex:1 1 var(--os-size-160); min-width:0; overflow-wrap:anywhere; }
 .os-dashboard-row progress { width:100%; height:var(--os-space-8); accent-color:var(--os-accent); }
 .os-dashboard-row progress { appearance: none; border: 0; border-radius: var(--os-radius-card); background: var(--os-border); overflow: hidden; }
 .os-dashboard-row progress::-webkit-progress-bar { background: var(--os-border); }

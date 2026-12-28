@@ -19,7 +19,7 @@ import "./toptabs.css";
 export function TopTabs() {
   const active = useComparison(s => !!s.session);
   // OUT-140/K2-77 (B4-CMPUI): the comparison uses the same data tabs, groups and overflow menu as the ordinary mode.
-  return <div className="os-compare-tab-strip"><DataTabs /><ComparisonControls compact={!active} /></div>;
+  return <div className={active ? "os-compare-tab-strip os-compare-tab-strip-open" : "os-compare-tab-strip"}><DataTabs /><ComparisonControls compact={!active} /></div>;
 }
 /** The grouped data tab bar (UI-004, K2-77); in a comparison the core adds Change Detection to the catalog. */
 export function DataTabs() {

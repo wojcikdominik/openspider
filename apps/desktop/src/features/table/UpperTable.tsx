@@ -396,7 +396,7 @@ function RegularUpperTable() {
               return <button key={f.id} type="button" className="os-btn u34-chip" title={`${filterLabel(t, f)}${count}`} aria-pressed={query.filter === f.id} onClick={() => tabs.query({ filter: f.id })}>{filterLabel(t, f)}{count}</button>;
             })}
           </div>
-          <div ref={filterRef}><ComboBox label={t("u10-filter")} selected={query.filter} onSelect={filter => tabs.query({ filter })}
+          <div ref={filterRef} className="u10-filter"><ComboBox label={t("u10-filter")} selected={query.filter} onSelect={filter => tabs.query({ filter })}
             formatCount={n => new Intl.NumberFormat(locale).format(n)} options={liveFilters.map(f => ({ id: f.id,
               label: filterLabel(t, f),
               count: f.state.kind === "needsCrawlAnalysis" ? null : f.count ?? null,

@@ -49,7 +49,14 @@
 
 /* Long accessibility rule names keep the filter trigger inside the first tool row. */
 .u34-chip { display: block; max-width: var(--os-size-180); overflow: hidden; text-overflow: ellipsis; }
-.u10-toolbar .os-combobox { width: var(--os-size-160); }
+.u10-toolbar .os-combobox { width: 100%; }
+/* The filter box takes free space up to 240px so that „Name (count)“ is readable (UI-006); it never pushes other controls. */
+.u10-toolbar > .u10-filter { flex: 1 0 var(--os-size-160); min-width: 0; max-width: var(--os-size-240); }
+.u10-toolbar .os-combobox-group .os-input { text-overflow: ellipsis; }
+/* Icon buttons keep their full 24px for the symbol; the inline padding above is meant for text buttons. */
+.u10-toolbar .os-icon-btn { padding-inline: 0; }
+/* The clear button is hidden while the search is empty: its place belongs to the placeholder. */
+.u10-toolbar .os-search[data-empty] .os-input { padding-right: var(--os-space-8); text-overflow: ellipsis; }
 
 /* Classic native scrollbars must not subtract height from the 32/24px tool row.
    Trackpads, Shift+wheel and keyboard focus continue to scroll to every action. */

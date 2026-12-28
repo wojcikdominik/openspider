@@ -56,7 +56,7 @@ body{font:11pt/1.5 -apple-system,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,sa
 h1{font-size:1.9rem;line-height:1.2}h2{font-size:1.4rem;margin-top:2.2rem;border-bottom:1px solid #ccc;padding-bottom:.2rem}h3{font-size:1.1rem;margin-top:1.6rem}\
 table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #bbb;padding:.3rem .5rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2f2f2}\
 a,li{overflow-wrap:anywhere}.note{color:#555;font-style:italic}.logo{max-height:4rem;max-width:16rem}\
-@page{margin:2cm}@media print{body{margin:0;max-width:none;padding:0}h2,h3{break-after:avoid}tr{break-inside:avoid}}";
+@page{margin:2cm}@media print{body{margin:0;max-width:none;padding:0;font-variant-ligatures:none}h2,h3{break-after:avoid}tr{break-inside:avoid}}";
 
 /// Gibt den Bericht als HTML aus.
 pub fn render(doc: &Document, style: &Style) -> String {

@@ -628,3 +628,15 @@ status-hint-output-limit-reached = Output limit reached – raise max_tokens or 
 status-hint-image-unavailable = Image could not be loaded for the AI run – see the “Status Detail” column for the reason; a new AI run tries again
 status-hint-input-unavailable = Stored page content is missing for this question – crawl the pages again
 status-hint-stored-html-missing = Stored HTML is missing for this prompt – crawl the pages again with “Store HTML” turned on (with JavaScript rendering: “Store rendered HTML”)
+
+## Comparison columns (TECH-300, UI-121): element and suffix
+column-link-change = Link Change
+column-previous-anchor = Previous Anchor
+column-redirect-chain-length = Redirect Chain Length
+column-redirect-target = Redirect Target
+column-unique-type-names = Unique Type Names
+column-canonical = Canonical
+compared-column-current = { $column } (Current)
+compared-column-previous = { $column } (Previous)
+compared-column-change = { $column } Change
+compared-column-change-percent = { $column } Change %

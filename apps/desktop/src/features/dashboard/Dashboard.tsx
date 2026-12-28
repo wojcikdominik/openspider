@@ -8,7 +8,7 @@ import { useIssues, useOverview, useRenderedAnswer } from "../sidebar/frame/useS
 import { OverviewAge } from "../sidebar/overview-age/OverviewAge";
 import { QueryFeedback } from "../sidebar/frame/QueryFeedback";
 import { useSidebarNavigation } from "../sidebar/frame/state";
-import { issueLabel, sortIssues, useIssueConfig } from "../sidebar/issues/Issues";
+import { issueLabel, sortIssues, useIssueNames } from "../sidebar/issues/Issues";
 import { IssueBadge } from "../sidebar/issues/IssueBadge";
 import { hasCount } from "../sidebar/analysis/FilterStatus";
 import { RecheckBar } from "../recheck";
@@ -26,7 +26,7 @@ export function Dashboard() {
   // UI-018 (B4-LAGFIX2): both answers are on screen as soon as they are in the cache; the end barrier sees them.
   useRenderedAnswer(overview, overview.data);
   useRenderedAnswer(issues, issues.data);
-  const issueConfig = useIssueConfig();
+  const issueNames = useIssueNames();
   const navigate = (tab: string, filter: string) => {
     useTabs.getState().select(tab, filter);
     useSidebarNavigation.getState().navigate(tab, filter, true);
@@ -52,7 +52,7 @@ export function Dashboard() {
         </section>
         <section className="os-dashboard-card"><h2>{t("u35-top-issues")}</h2>
           <QueryFeedback error={issues.error} loading={issues.isPending} retry={() => void issues.refetch()} />
-          {top.map(row => <button className="os-dashboard-row" key={row.id} onClick={() => navigate(row.tab, row.filter)}><span>{issueLabel(t, row, issueConfig)}</span><strong>{f.integer(row.count)}</strong><IssueBadge badge={{ issueType: row.type, priority: row.priority }} /></button>)}
+          {top.map(row => <button className="os-dashboard-row" key={row.id} onClick={() => navigate(row.tab, row.filter)}><span>{issueLabel(t, row, issueNames)}</span><strong>{f.integer(row.count)}</strong><IssueBadge badge={{ issueType: row.type, priority: row.priority }} /></button>)}
           {issues.data && !top.length && <p>{t("sidebar-no-issues")}</p>}
         </section>
       </div>
