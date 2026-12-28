@@ -264,7 +264,7 @@ fn tokens(source: &str) -> Vec<Token> {
             out.push(Token::Text(unescape(&rest[..i])));
         }
         rest = &rest[i + 1..];
-        let mut quote = None;
+        let mut quote: Option<char> = None;
         let end = rest
             .char_indices()
             .find(|(_, c)| match quote {
@@ -503,7 +503,7 @@ fn assert_self_contained(html: &str, site: &str) {
                     let external = v.contains("http://") || v.contains("https://");
                     match key.to_lowercase().as_str() {
                         "href" if name == "a" => assert!(
-                            !external && !v.starts_with("//") || value.starts_with(site),
+                            (!external && !v.starts_with("//")) || value.starts_with(site),
                             "Link nach außen: {value}"
                         ),
                         "src" | "srcset" | "href" | "xlink:href" | "data" | "poster" | "action"
@@ -543,7 +543,7 @@ fn unzip(bytes: &[u8]) -> Parts {
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().to_string();
+        let name = entry.name().expect("Name des Teils").into_owned();
         let mut data = Vec::new();
         entry.read_to_end(&mut data).expect("Teil lesbar");
         assert!(parts.insert(name.clone(), data).is_none(), "doppelt {name}");
@@ -637,7 +637,9 @@ fn assert_package(parts: &Parts) {
                     let mut path: Vec<&str> = base.split('/').filter(|p| !p.is_empty()).collect();
                     for step in rel["Target"].split('/') {
                         match step {
-                            ".." => drop(path.pop()),
+                            ".." => {
+                                path.pop();
+                            }
                             "." => {}
                             s => path.push(s),
                         }
@@ -1119,7 +1121,11 @@ async fn document_formats_need_the_action_plan() {
     ];
     for format in DOCUMENTS {
         for other in others {
-            let args = [&["--export-format", format, "--output-folder", &out], other].concat();
+            let args = [
+                &["--export-format", format, "--output-folder", &out][..],
+                other,
+            ]
+            .concat();
             let run = lab.crawl(&args).await;
             lab.assert_nothing_happened(&run, &format!("{format} {other:?}"));
             assert!(run.stderr.contains(format), "{}", run.dump());
@@ -1176,7 +1182,7 @@ async fn unknown_formats_and_sheets_without_account_end_before_the_crawl() {
                 .stderr
                 .split(|c: char| !c.is_ascii_alphanumeric())
                 .collect();
-            for valid in [&["csv", "xls", "xlsx", "gsheet"], &DOCUMENTS].concat() {
+            for valid in [&["csv", "xls", "xlsx", "gsheet"][..], &DOCUMENTS[..]].concat() {
                 assert!(
                     words.contains(valid),
                     "{what}: {valid} fehlt: {}",
