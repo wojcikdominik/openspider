@@ -20,6 +20,9 @@ use crate::ApiError;
 
 /// Status, wenn keine Laufzeit gefunden wird (INTEG-132).
 pub const RUNTIME_MISSING: &str = "Fehler: Lighthouse-Laufzeit nicht gefunden";
+/// Hinweis eines Laufs, in dem Lighthouse eigene Header nicht bekam (INTEG-132); nennt weder Namen noch Werte.
+pub const HEADERS_WITHHELD: &str =
+    "Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.";
 /// Standard-Timeout je URL.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(90);
 /// Erlaubter Bereich des Timeouts je URL in Sekunden.
@@ -275,6 +278,24 @@ pub fn config_headers(cfg: &CrawlConfig, url: &str) -> Vec<(String, String)> {
         })
         .map(|h| (h.name.clone(), h.value.clone()))
         .collect()
+}
+
+/// Header, die Lighthouse für `url` bekommt: die geltenden eigenen Header, aber nur mit der Erlaubnis
+/// `api.psi.send_headers` (INTEG-132, Nachtrag 28.12.2026). Lighthouse gibt sie an alle Hosts weiter, von denen die Seite
+/// etwas lädt. Die geprüften Seiten sind im Crawl intern; dafür sorgt die Auswahl der URLs (`is_internal = 1`).
+pub fn permitted_headers(cfg: &CrawlConfig, url: &str) -> Vec<(String, String)> {
+    if cfg.api.psi.send_headers {
+        config_headers(cfg, url)
+    } else {
+        Vec::new()
+    }
+}
+
+/// Laufen Lighthouse-Prüfungen dieser Seiten ohne eigene Header, die dort gelten, weil die Erlaubnis fehlt (INTEG-132)?
+pub fn headers_withheld<'a>(cfg: &CrawlConfig, mut urls: impl Iterator<Item = &'a str>) -> bool {
+    cfg.api.psi.local
+        && !cfg.api.psi.send_headers
+        && urls.any(|url| !config_headers(cfg, url).is_empty())
 }
 
 /// Header für HTTP-Basic-Auth.
