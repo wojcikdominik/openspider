@@ -158,7 +158,10 @@ async fn a_crawl_of_the_stdio_server_is_paused_and_resumed_by_another_process() 
     assert_eq!(meta(&path, "owner_pid"), Some(owner));
 
     // Ein zweites Mal pausiert; jetzt setzt ihn das Werkzeug des Servers selbst fort.
-    until("erneut erreichbar", reachable).await;
+    until("erneut erreichbar", || {
+        meta(&path, "state").as_deref() == Some("Running") && reachable()
+    })
+    .await;
     ask(&path, Request::Pause).await;
     until("wartet erneut", || waits(&crawls)).await;
     let began = Instant::now();
