@@ -22,13 +22,27 @@ BILDER = {"de": {
     "befund-vorschau": ("detail-start-serp-de", (0, 0, 1392, 578), (760, 1392), 62, "(max-width: 899px) 91vw, 53vw", "handy-serp-de"),
     "uebersicht": ("uebersicht-de", (0, 0, 2720, 1105), (1320, 2620), 72, "91vw", "handy-uebersicht-de"),
     "erklaerung": ("befunde-erklaerung-de", (1978, 937, 1062, 820), (531, 1062), 74, "(max-width: 899px) 86vw, 38vw", None),
+    "links": ("hoch-links-eingehend-de", (0, 0, 964, 511), (482, 964), 78, "(max-width: 899px) 86vw, 40vw", None),
+    "vergleich-schmal": ("hoch-vergleich-seiten-de", (0, 0, 882, 623), (441, 882), 78, "(max-width: 899px) 86vw, 40vw", None),
+    # Ohne Menü, Statusleiste und die Spalten rechts vom Statuscode. Für Teams und Enterprise.
+    "vergleich": ("vergleich-seiten-de", (0, 412, 2080, 1072), (1040, 2080), 74, "91vw", "hoch-vergleich-seiten-de"),
 }, "en": {
-    # Die englische Seite zeigt die englische Startseite im selben Filter. Die Telefonaufnahme zeigt die deutsche Startseite und passt hier nicht.
+    # Die englische Seite zeigt die englische Startseite im selben Filter.
     "befund-tabelle": ("befund-description-seite-en-en", (0, 342, 2096, 238), (1320, 2096), 70, "91vw", None),
-    "befund-vorschau": ("detail-en-serp-en", (0, 0, 1392, 578), (760, 1392), 62, "(max-width: 899px) 91vw, 53vw", None),
+    "befund-vorschau": ("detail-en-serp-en", (0, 0, 1392, 578), (760, 1392), 62, "(max-width: 899px) 91vw, 53vw", "hoch-en-serp-en"),
     "uebersicht": ("uebersicht-en", (0, 0, 2720, 1105), (1320, 2620), 72, "91vw", "handy-uebersicht-en"),
     "erklaerung": ("befunde-erklaerung-en", (1981, 937, 1059, 790), (531, 1059), 74, "(max-width: 899px) 86vw, 38vw", None),
+    "links": ("hoch-links-eingehend-en", (0, 0, 964, 511), (482, 964), 78, "(max-width: 899px) 86vw, 40vw", None),
+    "vergleich-schmal": ("hoch-vergleich-seiten-en", (0, 0, 882, 623), (441, 882), 78, "(max-width: 899px) 86vw, 40vw", None),
 }}
+
+# Wo der Ausschnitt weniger zeigt als die Aufnahme, passt deren Alternativtext aus liste.md nicht.
+ALT = {
+    ("de", "links"): "Die ersten acht von 13 eingehenden Links der Seite /funktionen/ in OpenSpider, mit Ankertext",
+    ("en", "links"): "The first eight of 13 inlinks of the page /funktionen/ in OpenSpider, with anchor text",
+    ("de", "vergleich-schmal"): "Vergleich zweier Crawls in OpenSpider, Ausschnitt mit zehn Adressen: /beta/, /handbuch/ und /neuigkeiten/ sind neu",
+    ("en", "vergleich-schmal"): "Comparison of two crawls in OpenSpider, showing ten addresses: /beta/, /handbuch/ and /neuigkeiten/ are new",
+}
 
 
 def size(png):
@@ -67,7 +81,7 @@ def main():
             ):
                 shot = next((s for s in shots if (src / f"{s}.png").exists()), None)
                 if shot:
-                    views[kind] = convert(lang, shot, shot, crop, widths, 82)
+                    views[kind] = convert(lang, shot, shot, crop, [min(w, size(src / f"{shot}.png")[0]) for w in widths], 82)
             if "serp" in views:
                 nodes[path] = views
         images = {}
@@ -76,10 +90,12 @@ def main():
                 print(f"fehlt noch: {shot}")
                 continue
             images[name] = convert(lang, shot, name + ("" if lang == "de" else "-en"), crop, widths, quality) | {"sizes": sizes}
+            images[name]["alt"] = ALT.get((lang, name), images[name]["alt"])
             if phone:
                 w, h = size(src / f"{phone}.png")
-                p = convert(lang, phone, phone, None, (780,), 75)
-                images[name]["handy"] = {"name": f"{phone}-780", "breite": 780, "hoehe": p["hoehe"]}
+                width = min(780, w)
+                p = convert(lang, phone, phone, None, (width,), 75)
+                images[name]["handy"] = {"name": f"{phone}-{width}", "breite": width, "hoehe": p["hoehe"]}
         result[lang] = {"bilder": images, "knoten": nodes}
     for old in OUT.glob("*.webp"):
         if old.name not in kept:

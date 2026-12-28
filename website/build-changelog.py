@@ -156,8 +156,8 @@ def page(lang, releases):
 <link rel="alternate" hreflang="de" href="{alt['de']}">
 <link rel="alternate" hreflang="en" href="{alt['en']}">
 <link rel="alternate" hreflang="x-default" href="{alt['de']}">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612284">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612284">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612285">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612285">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="{title}">
@@ -177,8 +177,8 @@ def page(lang, releases):
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<script src="/assets/faden.js?v=202612284" defer></script>
-<script src="/assets/inhalt.js?v=202612284" defer></script>
+<script src="/assets/faden.js?v=202612285" defer></script>
+<script src="/assets/inhalt.js?v=202612285" defer></script>
 </head>
 <body>
 <a class="sprung" href="#main">{p['skip']}</a>

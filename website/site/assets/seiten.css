@@ -238,3 +238,6 @@ html:has(.inhalt){scroll-padding-top:64px}
 @media(max-width:1023px){.versionen .alt{padding-left:0}}
 @media(max-width:479px){.versionen summary{gap:16px}.versionen .aeltere h2{min-width:0}}
 .recht .lese-kopf p{margin-top:1.1rem}
+.funktionen~* .im-text figcaption{max-width:none}
+.funktionen~* .paar>div>.im-text{margin-top:32px}
+@media(max-width:899px){.funktionen~* .paar>.im-text{order:1}}
