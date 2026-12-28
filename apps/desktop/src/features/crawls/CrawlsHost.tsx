@@ -21,7 +21,7 @@ import { fileName, recentCrawlTitle, splitPath } from "../../ui/recentCrawl";
 import type { RecentEntry } from "../../ui/menu/contributions/main";
 import { CloudCell, CloudPanel, DeleteNote, useConnected, useSendAction } from "../evnxt";
 import { nativeCrawlDesktop, type CrawlDesktop, type RepairResult } from "./desktop";
-import { clearLegacyRecent, columns, displayCell, openCrawls, permissions, phaseKey, readRecent, sortRows, useCrawlsDialog, type Column } from "./model";
+import { clearLegacyRecent, columns, displayCell, foreignControl, openCrawls, ownerName, permissions, phaseKey, readRecent, sortRows, useCrawlsDialog, type Column } from "./model";
 import "./crawls.css";
 
 type Form = { kind: "rename" | "move" | "projectCreate" | "projectRename"; ids: string[]; projectId?: string; value: string; error?: string };
@@ -193,7 +193,9 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
     if (open) void refresh().catch(e => setError({ text: textError(e) }));
     return () => { requestVersion.current++; };
   }, [open, phase, refresh, textError]);
-  // OUT-287: changes made by the command line appear within 2 s (shared index).
+  // OUT-287: changes made by the command line appear within 2 s (shared index). OUT-286: the state of a crawl that
+  // another process leads is only in its file, so the list is read again as long as there is one.
+  const watching = rows.some(r => foreignControl(r) !== null);
   useEffect(() => {
     if (!open || disabled) return;
     let live = true;
@@ -202,11 +204,11 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
       if (asking) return;
       asking = true;
       void crawls.generation().then(async ({ count }) => {
-        if (live && generation.current !== null && count !== generation.current) await refresh(true);
+        if (live && (watching || generation.current !== null && count !== generation.current)) await refresh(true);
       }).catch(() => undefined).finally(() => { asking = false; });
     }, WATCH_MS);
     return () => { live = false; clearInterval(timer); };
-  }, [open, disabled, refresh]);
+  }, [open, disabled, refresh, watching]);
   useEffect(() => {
     if (active && status && status.state !== "running" && open) void refresh().catch(e => setError({ text: textError(e) }));
   }, [active, status?.state, open, refresh, textError]);
@@ -220,7 +222,15 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
   useEffect(() => { setPage(p => Math.min(p, Math.max(0, Math.ceil(visible.length / 100) - 1))); }, [visible.length]);
   const chosen = visible.filter(r => selected.has(r.crawl.crawlId));
   const ids = chosen.map(r => r.crawl.crawlId);
-  const allowed = permissions(chosen);
+  // OUT-286: a crawl of another process is paused and resumed there, over its control file.
+  const foreign = chosen.length === 1 ? foreignControl(chosen[0]) : null;
+  const own = permissions(chosen);
+  const allowed = foreign ? { ...own, resume: foreign.request === "resume" && foreign.reachable } : own;
+  const controlForeign = () => {
+    if (!foreign?.reachable || disabled) return;
+    const id = chosen[0]!.crawl.crawlId;
+    void attempt(async () => { await crawls.control({ id, request: foreign.request }); await refresh(true); });
+  };
   const selectedProject = projectList.find(p => p.id === project);
   const projectCrawls = (p: ProjectInfo | null | undefined) => p ? rows.filter(r => r.project === p.name) : [];
   const selectedProjectBlocked = !selectedProject || selectedProject.locked || projectCrawls(selectedProject).some(r => !permissions([r]).delete);
@@ -282,10 +292,14 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
   }, [disabled, t]);
   const cloud = useConnected();
   const sendAction = useSendAction(chosen, disabled);
-  const actions: MenuEntry[] = [...(Object.keys(allowed) as (keyof typeof allowed)[]).map(action => ({ id: action, label: t(action === "open" ? "crawls-open-selected" : `crawls-${action}`),
-    isDisabled: disabled || !allowed[action], disabledReason: chosen.some(r => r.crawl.phase === "running") ? t("crawls-running") : t("crawls-selection-reason"),
+  const foreignReason = foreign && !foreign.reachable ? t("err-crawl-owner-unreachable") : null;
+  const actions: MenuEntry[] = [{ id: "pause", label: t("crawls-pause"), isDisabled: disabled || foreign?.request !== "pause" || !foreign.reachable,
+    disabledReason: foreign?.request === "pause" && foreignReason ? foreignReason : t("crawls-pause-reason"), onAction: controlForeign },
+  ...(Object.keys(allowed) as (keyof typeof allowed)[]).map(action => ({ id: action, label: t(action === "open" ? "crawls-open-selected" : `crawls-${action}`),
+    isDisabled: disabled || !allowed[action], disabledReason: action === "resume" && foreign?.request === "resume" && foreignReason ? foreignReason : chosen.some(r => r.crawl.phase === "running") ? t("crawls-running") : t("crawls-selection-reason"),
     onAction: () => {
       if (!allowed[action] || disabled) return;
+      if (action === "resume" && foreign) { controlForeign(); return; }
       if (action === "delete") { setDeletion([...chosen]); return; }
       if (action === "rename" || action === "move") { setForm({ kind: action, ids: [...ids], value: action === "rename" ? chosen[0]!.crawl.name : "" }); return; }
       void attempt(async () => {
@@ -307,6 +321,8 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
       });
     },
   })), ...sendAction];
+  const phaseText = (row: CrawlListing) => row.crawl.owner.waiting
+    ? t("crawls-waiting", { phase: t(phaseKey(row)), kind: ownerName(row.crawl.owner.kind), pid: String(row.crawl.owner.pid ?? "–") }) : t(phaseKey(row));
   const submitForm = () => attempt(async () => {
     if (!form) return;
     const value = form.value.trim();
@@ -377,7 +393,7 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
               </tr></thead><tbody>{visible.slice(page * 100, page * 100 + 100).map(row => <tr key={row.crawl.crawlId} aria-selected={selected.has(row.crawl.crawlId)} onDoubleClick={() => !disabled && void attempt(() => requestOpen({ kind: "id", crawlId: row.crawl.crawlId }))}
                 onContextMenu={() => { if (!selected.has(row.crawl.crawlId)) setSelected(new Set([row.crawl.crawlId])); }}>
                 <td><input type="checkbox" aria-label={t("crawls-select", { name: row.crawl.name })} checked={selected.has(row.crawl.crawlId)} onChange={e => toggle(row.crawl.crawlId, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} /></td>
-                {columns.map(c => <Fragment key={c}><td>{c === "phase" ? t(phaseKey(row)) : c === "locked" ? t(row.locked ? "crawls-yes" : "crawls-no") : displayCell(row, c, fmt)}</td>{cloud && c === "phase" && <td><CloudCell crawlId={row.crawl.crawlId} /></td>}</Fragment>)}
+                {columns.map(c => <Fragment key={c}><td>{c === "phase" ? phaseText(row) : c === "locked" ? t(row.locked ? "crawls-yes" : "crawls-no") : displayCell(row, c, fmt)}</td>{cloud && c === "phase" && <td><CloudCell crawlId={row.crawl.crawlId} /></td>}</Fragment>)}
               </tr>)}</tbody></table>
             </div>
           </ContextMenu>

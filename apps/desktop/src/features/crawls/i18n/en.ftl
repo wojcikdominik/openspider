@@ -92,3 +92,6 @@ crawls-delete-comparisons = These saved comparisons will no longer be available:
 crawls-error-project-locked = The project is locked.
 crawls-error-project-not-empty = The project still contains crawls.
 crawls-error-project-missing = The project no longer exists.
+crawls-pause = Pause
+crawls-pause-reason = Only for a running crawl of another process
+crawls-waiting = { $phase } – waiting to resume ({ $kind }, PID { $pid })
