@@ -222,6 +222,30 @@ pub(crate) fn filter_states_for_file(
             }
         }
     }
+    let mut captured: BTreeMap<&'static str, bool> = BTreeMap::new();
+    for (def, state) in defs.iter().zip(&mut states) {
+        for req in &def.requires {
+            let Requirement::Captured(probe) = req else {
+                continue;
+            };
+            if !state.yields_rows() {
+                break;
+            }
+            let present = match captured.get(probe) {
+                Some(present) => *present,
+                None => {
+                    let present = file
+                        .conn()
+                        .query_row(&format!("SELECT {probe}"), [], |r| r.get(0))?;
+                    captured.insert(probe, present);
+                    present
+                }
+            };
+            if !present {
+                *state = FilterState::NeedsRecrawl;
+            }
+        }
+    }
     let markers: std::collections::BTreeSet<_> = defs
         .iter()
         .zip(&states)

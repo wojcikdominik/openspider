@@ -38,3 +38,8 @@ fix = "Link to the page from a relevant indexable page."
 what = "The page contains stored internal navigation that is not a crawlable hyperlink."
 why = "Search engines may not discover destinations implemented only as scripted navigation."
 fix = "Use an anchor element with a regular href for navigational links."
+
+[issues.links-pages-with-empty-anchor-tags]
+what = "The page contains at least one link that wraps neither text nor an image with alternative text."
+why = "Search engines receive no anchor text, and without extra markup the link has no name for screen readers."
+fix = "Give the link visible text or the image inside it an alternative text. Remove empty links that serve no purpose."

@@ -192,7 +192,7 @@ fn filters_match_the_registry_files_in_id_order_kind_and_requirements() {
                     | Requirement::RenderingOrConfig(key)
                     | Requirement::Coverage { config: key, .. } => Some((*key).to_string()),
                     Requirement::AnyConfig(_) => Some("extraction.structured_data".into()),
-                    Requirement::Rendering => None,
+                    Requirement::Rendering | Requirement::Captured(_) => None,
                 })
                 .collect();
             let actual_rendering = f.requires.contains(&Requirement::Rendering);

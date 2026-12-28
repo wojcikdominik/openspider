@@ -2,7 +2,7 @@
 //! direkten Aufruf unbekannt (05 UI-004, K4-106). Sobald ein Paket `run` ersetzt, führen ihn [`super::bulk_tables`] bzw.
 //! `reports::report_tables`.
 //!
-//! Social (03 TECH-320), Bild-`title` (02 ONPAGE-182), DataForSEO (09 D4S-072; Namen `DataForSEO:<Eintrag>` nach D4S-073).
+//! Social (03 TECH-320), DataForSEO (09 D4S-072; Namen `DataForSEO:<Eintrag>` nach D4S-073).
 
 use super::{is_placeholder, stub_run, TableEntry};
 
@@ -26,16 +26,6 @@ pub const BULK: &[TableEntry] = &[
             "Size",
             "Dimensions (WxH)",
         ],
-        header_fn: None,
-        requires: &[],
-        owner: "M4-R0a",
-        run: stub_run,
-    },
-    TableEntry {
-        name: "Images:Images Missing Title Attribute",
-        aliases: &[],
-        file_stem: "Images:Images Missing Title Attribute",
-        header: super::IMAGE_HEADER,
         header_fn: None,
         requires: &[],
         owner: "M4-R0a",

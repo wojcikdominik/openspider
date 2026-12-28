@@ -53,7 +53,6 @@ fn a_prepared_name_is_rejected_like_an_unknown_one() {
     let env = Env::new();
     for (option, prepared) in [
         ("--export-tabs", "Social:All"),
-        ("--export-tabs", "Images:Missing Title Attribute"),
         ("--bulk-export", "DataForSEO:All Ranked Keywords"),
         ("--save-report", "DataForSEO:Keyword Cannibalization"),
     ] {
@@ -114,14 +113,6 @@ async fn a_crawl_with_every_prepared_key_set_leaves_the_new_tables_empty() {
                 .unwrap();
             assert_eq!(rows, 0, "{table}");
         }
-        let titles: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM image_instances WHERE title_present IS NOT NULL OR title IS NOT NULL",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(titles, 0);
         assert_eq!(file.get_meta("social_captured").unwrap(), None);
     }
     assert!(!requests[0].is_empty());

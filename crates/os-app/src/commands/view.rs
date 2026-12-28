@@ -380,7 +380,8 @@ pub(crate) fn detail_spec(
         } => Some((
             DetailKind::ImageInstances,
             url_ids.iter().copied().map(UrlId).collect(),
-            serde_json::json!({"search":search}),
+            // `Title Attribute` (ONPAGE-182) bietet die App als ausgeblendete Spalte an.
+            serde_json::json!({"search":search,"title":true}),
             sorts(sort),
         )),
         ViewSpec::Inlinks {
@@ -490,6 +491,7 @@ pub(crate) fn link_selection(
             "Images" => selection.link_type = Some("Image".into()),
             "Internal" => selection.internal = Some(true),
             "External" => selection.internal = Some(false),
+            "EmptyAnchor" => selection.empty_anchor = true,
             "Uncrawlable" => selection.uncrawlable_only = true,
             "Without Self Links" => selection.exclude_self = true,
             "Without Nofollow" => selection.exclude_nofollow = true,
@@ -910,7 +912,10 @@ async fn page_query(
                                 c.default_visible = false;
                             }
                             if matches!(spec, ViewSpec::Images { .. }) {
-                                if matches!(n.as_str(), "Alt Text Length" | "Source") {
+                                if matches!(
+                                    n.as_str(),
+                                    "Alt Text Length" | "Source" | "Title Attribute"
+                                ) {
                                     c.extension = true;
                                     c.default_visible = false;
                                 }

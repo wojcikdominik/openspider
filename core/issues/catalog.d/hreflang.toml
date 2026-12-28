@@ -98,3 +98,25 @@ type_rule = "T-I1"
 priority_rule = "P-H2"
 needs_crawl_analysis = false
 doc_key = "hreflang-outside-head"
+
+[[issue]]
+id = "hreflang-self-reference-only"
+tab = "Hreflang"
+filter = "Self Reference Only"
+type = "Warning"
+priority = "Low"
+type_rule = "T-W2"
+priority_rule = "P-L1"
+needs_crawl_analysis = false
+doc_key = "hreflang-self-reference-only"
+
+[[issue]]
+id = "hreflang-hreflang-language-differs-from-html-lang"
+tab = "Hreflang"
+filter = "Hreflang Language Differs From HTML Lang"
+type = "Warning"
+priority = "Medium"
+type_rule = "T-W2"
+priority_rule = "P-M1"
+needs_crawl_analysis = false
+doc_key = "hreflang-hreflang-language-differs-from-html-lang"

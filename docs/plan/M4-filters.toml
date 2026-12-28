@@ -118,6 +118,38 @@ kind = "live"
 id = "Structured Data Only Via JavaScript"
 kind = "live"
 
+# Paket social: ONPAGE-182, TECH-090, TECH-091, TECH-147.
+[[tab]]
+id = "Images"
+module = "images"
+package = "social"
+[[tab.filters]]
+id = "Missing Title Attribute"
+kind = "live"
+issue = true
+
+[[tab]]
+id = "Hreflang"
+module = "hreflang"
+package = "social"
+[[tab.filters]]
+id = "Self Reference Only"
+kind = "live"
+issue = true
+[[tab.filters]]
+id = "Hreflang Language Differs From HTML Lang"
+kind = "live"
+issue = true
+
+[[tab]]
+id = "Links"
+module = "links"
+package = "social"
+[[tab.filters]]
+id = "Pages With Empty Anchor Tags"
+kind = "live"
+issue = true
+
 # Vorbereitete Einträge (M4-R0a, docs/plan/M4.md 4.7.1): Kennungen, die registriert, aber auf keinem Ausgabeweg angeboten
 # werden (05 UI-004, K4-106). Eigener Abschnitt `prepared`, weil `tab` die angebotenen bzw. gebauten Register beschreibt.
 # Setzt ein Paket Grundmenge bzw. Prädikat, erscheint der Eintrag; das Paket zieht ihn dann nach `tab` um.
@@ -211,12 +243,6 @@ issue = true
 
 [[prepared]]
 id = "Images"
-
-[[prepared.filters]]
-id = "Missing Title Attribute"
-package = "M4-R0a"
-kind = "live"
-issue = true
 
 [[prepared.filters]]
 id = "Alt Text Not Describing Image (AI)"

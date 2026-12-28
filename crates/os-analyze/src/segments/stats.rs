@@ -49,7 +49,7 @@ pub fn statistics_with_tabs(
     // baut alle Tabs; je Eintrag wiederholt war sie der größte Teil der Laufzeit von `sidebar.segments`).
     let tabs = visible(crate::tabs::configured_for_file(cfg, file));
     let issues = crate::issues::Issues::new(cfg);
-    for entry in issues.iter() {
+    for entry in issues.iter().filter(|e| e.default_enabled) {
         if cancel.is_cancelled() {
             return Err(SegmentError::Cancelled);
         }

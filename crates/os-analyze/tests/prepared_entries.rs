@@ -183,14 +183,13 @@ fn every_prepared_issue_is_valid_with_texts_in_both_languages() {
             }
         }
     }
-    // Nur ONPAGE-182 ist ab Werk aus; im angebotenen Katalog ist alles an.
-    let off: Vec<&str> = entries
+    // Nur ONPAGE-182 ist ab Werk aus; der Filter ist gebaut und steht im angebotenen Katalog.
+    let off: Vec<&str> = all
         .iter()
         .filter(|e| !e.default_enabled)
         .map(|e| e.id.as_str())
         .collect();
     assert_eq!(off, ["images-missing-title-attribute"]);
-    assert!(issues::catalog().iter().all(|e| e.default_enabled));
 }
 
 // spec: UI-004 [M4]
@@ -206,7 +205,7 @@ fn an_entry_with_content_is_offered_without_further_changes() {
     }
     let images = list.iter_mut().find(|t| t.id == "Images").unwrap();
     for f in images.filters.iter_mut() {
-        if f.id == "Missing Title Attribute" {
+        if f.id == "Alt Text Not Describing Image (AI)" {
             f.predicate = "u.id = 1";
         }
     }
@@ -214,7 +213,7 @@ fn an_entry_with_content_is_offered_without_further_changes() {
     let social = find(&offered, "Social").unwrap();
     let ids: Vec<&str> = social.filters.iter().map(|f| f.id).collect();
     assert_eq!(ids, ["All", "Open Graph Missing"]);
-    assert!(names::resolve_in(&offered, "images:missing title attribute").is_ok());
+    assert!(names::resolve_in(&offered, "images:alt text not describing image (ai)").is_ok());
     assert!(find(&offered, "Rankings").is_none());
     let issues: Vec<String> = issues::prepared_entries(&offered)
         .unwrap()
@@ -225,7 +224,7 @@ fn an_entry_with_content_is_offered_without_further_changes() {
         issues,
         [
             "social-open-graph-missing",
-            "images-missing-title-attribute"
+            "images-alt-text-not-describing-image-ai"
         ]
     );
 }

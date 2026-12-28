@@ -490,12 +490,6 @@ pub const PREPARED_FILES: &[SplitFiles] = &[
         en: include_str!("../../../../core/issues/prepared/social.en.toml"),
     },
     SplitFiles {
-        module: "images",
-        catalog: include_str!("../../../../core/issues/prepared/images.toml"),
-        de: include_str!("../../../../core/issues/prepared/images.de.toml"),
-        en: include_str!("../../../../core/issues/prepared/images.en.toml"),
-    },
-    SplitFiles {
         module: "ai",
         catalog: include_str!("../../../../core/issues/prepared/ai.toml"),
         de: include_str!("../../../../core/issues/prepared/ai.de.toml"),

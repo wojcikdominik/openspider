@@ -117,15 +117,18 @@ impl Issues {
         self.iter().chain(super::conditional()).find(|e| e.id == id)
     }
 
-    /// Wie [`super::entry_for`], mit den Regeln eigener Fragen.
+    /// Wie [`super::entry_for`], mit den Regeln eigener Fragen und ohne ab Werk ausgeschaltete Einträge (UI-151): Ein
+    /// solcher Filter zeigt sich in keiner Issue-Ausgabe und trägt keine Issue-Kennzeichnung.
     pub fn entry_for(&self, tab: &str, filter: &str) -> Option<&CatalogEntry> {
-        super::entry_for(tab, filter).or_else(|| {
-            self.active
-                .iter()
-                .copied()
-                .chain(&self.user)
-                .find(|e| e.tab == tab && e.filter.eq_ignore_ascii_case(filter))
-        })
+        super::entry_for(tab, filter)
+            .or_else(|| {
+                self.active
+                    .iter()
+                    .copied()
+                    .chain(&self.user)
+                    .find(|e| e.tab == tab && e.filter.eq_ignore_ascii_case(filter))
+            })
+            .filter(|e| e.default_enabled)
     }
 
     /// Wie [`super::issues_from_counts`], mit den Regeln eigener Fragen.
