@@ -36,6 +36,7 @@ pub mod bulk_sitemaps;
 pub mod bulk_social;
 pub mod bulk_web;
 pub mod page_content;
+pub mod page_markdown;
 pub mod prepared;
 pub mod reports;
 pub mod reports_ai_plan;

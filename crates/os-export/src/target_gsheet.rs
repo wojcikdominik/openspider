@@ -493,7 +493,10 @@ pub fn stage_batch_in(
     for selection in selections {
         if matches!(
             selection.name.as_str(),
-            "Web:Screenshots" | "Web:All Page Source" | "Web:All Page Text"
+            "Web:Screenshots"
+                | "Web:All Page Source"
+                | "Web:All Page Text"
+                | crate::catalog::bulk_web::MARKDOWN
         ) {
             skipped.push(selection.name.clone());
             warnings.push(format!(
