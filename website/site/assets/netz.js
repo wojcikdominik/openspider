@@ -35,10 +35,11 @@
     knopf.tabIndex = -1;
     knopf.innerHTML = link.innerHTML;
     knopf.setAttribute('aria-pressed', 'false');
-    const k = { li, knopf, href: link.getAttribute('href'), ...link.dataset, x: stil(li, '--x'), y: stil(li, '--y') };
+    const k = { li, knopf, href: link.getAttribute('href'), ...link.dataset,
+      // Erst beim Benutzen lesen: Safari startet das Skript, bevor die Stylesheets da sind.
+      get x() { return stil(li, '--x'); }, get y() { return stil(li, '--y'); }, get zeit() { return stil(li, '--m'); } };
     if (k.app) { k.app = JSON.parse(k.app); li.classList.add('mit-app'); }
     if (k.von) k.faden = wege[i++];
-    k.zeit = stil(li, '--m');
     link.replaceWith(knopf);
     knoten.set(k.pfad, k);
     let warten;
@@ -148,8 +149,8 @@
   inapp.addEventListener('click', () => klappeAuf(wahl));
 
   const wurzel = knoten.get('/');
-  // Zeitpunkte, zu denen eine Antwort da war: eigene Adressen und die Fäden nach draußen.
-  const antworten = [...[...knoten.values()].map((k) => k.li), ...wege.filter((w) => w.matches('.fort'))].map((e) => stil(e, '--t') + stil(e, '--m'));
+  // Alles, was eine Antwort bekam: eigene Adressen und die Fäden nach draußen.
+  const antworten = [...[...knoten.values()].map((k) => k.li), ...wege.filter((w) => w.matches('.fort'))];
   let ort = wurzel, unterwegs = null, stelle = [0, 0];
 
   const ahnen = (k) => { const a = [k]; while (k.von) a.push(k = knoten.get(k.von)); return a; };
@@ -252,11 +253,13 @@
   function zaehle(t0, faktor) {
     const uhr = document.getElementById('uhr'), zahl = document.getElementById('zahl');
     inhalt.setAttribute('aria-live', 'off');
+    let wann;
     const tick = (t) => {
+      wann ??= antworten.map((e) => stil(e, '--t') + stil(e, '--m'));
       const ms = Math.max(0, t - t0) / faktor;
       if (ms >= DAUER) { fertig(); inhalt.setAttribute('aria-live', 'polite'); return; }
       uhr.textContent = sekunden(ms);
-      zahl.textContent = antworten.filter((a) => a <= ms).length;
+      zahl.textContent = wann.filter((a) => a <= ms).length;
       uhrLauf = requestAnimationFrame(tick);
     };
     uhrLauf = requestAnimationFrame(tick);
@@ -268,7 +271,7 @@
   document.getElementById('nochmal').addEventListener('click', () => crawle(1));
   document.getElementById('zeitlupe').addEventListener('click', () => crawle(10));
   addEventListener('resize', () => { schliesse(); if (wahl) { cancelAnimationFrame(lauf); netz.classList.remove('laeuft'); ort = wahl; unterwegs = null; setze(punkt(wahl)); } });
-  if (ruhig.matches) fertig(); else zaehle(document.getAnimations?.()[0]?.startTime ?? performance.now(), 1);
+  if (ruhig.matches) fertig(); else uhrLauf = requestAnimationFrame(() => zaehle(document.getAnimations?.()[0]?.startTime ?? performance.now(), 1));
 })();
 
 // Auf dem Telefon nützt eine .dmg nichts: Der Link lässt sich teilen, sonst kopieren, sonst bleibt er ein Link.

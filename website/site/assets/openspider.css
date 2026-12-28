@@ -117,7 +117,7 @@ h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
 /* Das Netz klappt zur App auf: Das Fenster steht über der Textspalte, ein Faden kommt vom gewählten Knoten. */
 .fenster{position:absolute;inset:auto auto calc(100% + 14px + var(--hoch,0px)) 0;width:min(620px,47.5vw - var(--rand));max-width:none;max-height:none;margin:0;padding:0;border:1px solid var(--faden);border-radius:10px;overflow:hidden;background:var(--grund);color:var(--text);font-size:1rem}
 /* „Your website“ ist breiter als die deutsche Zeile; das Fenster deckt sie ganz ab. */
-@media(min-width:900px){:lang(en) .fenster{width:min(708px,48.5vw - var(--rand))}}
+@media(min-width:900px){:lang(en) .fenster{width:min(714px,49vw - var(--rand))}}
 .fenster img{width:100%}
 .fenster p{display:flex;gap:20px;align-items:center;padding:0 14px;font-size:.9375rem;color:var(--leise)}
 .fenster p>span{margin-right:auto}
