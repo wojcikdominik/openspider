@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>
+<title>OpenSpider Blog</title><link>https://openspider.de/blog/</link><description>Was wir beim Crawlen lernen</description><language>de</language>
+<atom:link href="https://openspider.de/blog/feed.xml" rel="self" type="application/rss+xml"/>
+<item><title>Was die KI von deinem Crawl zu sehen bekommt</title><link>https://openspider.de/blog/was-die-ki-von-deinem-crawl-sieht/</link><guid>https://openspider.de/blog/was-die-ki-von-deinem-crawl-sieht/</guid><pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate><description>Welche Felder OpenSpider an einen KI-Anbieter schickt, was es vorher schwärzt und warum unser eigenes Impressum die Lücke zeigt.</description></item>
+<item><title>Wir haben unsere eigene Website gecrawlt</title><link>https://openspider.de/blog/eigene-website-gecrawlt/</link><guid>https://openspider.de/blog/eigene-website-gecrawlt/</guid><pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate><description>OpenSpider meldet zu lange Descriptions. Auf openspider.de hatten wir vier davon, zwei kamen nach der ersten Meldung dazu.</description></item>
+<item><title>Dein Crawl ist eine Datei</title><link>https://openspider.de/blog/dein-crawl-ist-eine-datei/</link><guid>https://openspider.de/blog/dein-crawl-ist-eine-datei/</guid><pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate><description>Ein Crawl von OpenSpider ist eine SQLite-Datei. Fünf Abfragen an unsere eigene Website, mit Ergebnis und Schönheitsfehlern.</description></item>
+</channel></rss>

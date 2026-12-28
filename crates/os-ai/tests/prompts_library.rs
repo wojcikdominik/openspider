@@ -278,3 +278,32 @@ fn an_exported_file_reads_back_to_the_same_prompts() {
     assert_eq!(read.prompts, prompts);
     assert_eq!(read, library);
 }
+
+// spec: INTEG-169
+#[test]
+fn an_export_leaves_out_every_parameter_that_holds_credentials() {
+    let def: PromptDef = serde_json::from_value(prompt(
+        "eins",
+        json!({"parameters": [
+            {"name": "max_tokens", "value": 50},
+            {"name": "access_token", "value": "geheim-1"},
+            {"name": "metadata", "value": {"team": "a", "x-api-key": "geheim-2"}},
+            {"name": "labels", "value": [{"a": [{"credentials": "geheim-3"}]}]},
+            {"name": "thinking", "value": {"budget_tokens": 1024}},
+        ]}),
+    ))
+    .unwrap();
+    let mut library = PromptLibrary::default();
+    library.add(&def);
+    let names: Vec<&str> = library.prompts[0]
+        .parameters
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    assert_eq!(names, ["max_tokens", "thinking"]);
+    assert!(!library.to_json().contains("geheim"));
+    // Die mitgelieferten Vorlagen behalten alle Parameter.
+    for p in &PromptLibrary::bundled().unwrap().prompts {
+        assert!(!p.parameters.iter().any(|x| x.names_a_secret()), "{}", p.id);
+    }
+}

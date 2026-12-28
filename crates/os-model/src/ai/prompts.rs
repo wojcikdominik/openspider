@@ -206,6 +206,14 @@ pub struct PromptParameter {
     pub value: Value,
 }
 
+impl PromptParameter {
+    /// Klingt der Name oder ein Feld im Wert, gleich wie tief, nach Zugangsdaten (INTEG-169)? Dann ist der ganze Parameter
+    /// gesperrt und fehlt im Export.
+    pub fn names_a_secret(&self) -> bool {
+        names_a_secret(&self.name) || holds_a_secret(&self.value)
+    }
+}
+
 fn yes() -> bool {
     true
 }
@@ -293,12 +301,36 @@ fn plain_name(name: &str) -> String {
     letters.collect::<String>().to_ascii_lowercase()
 }
 
-/// Klingt der Name eines Parameters nach Zugangsdaten? Solche stehen nie in einem Prompt (INTEG-169).
+/// Klingt ein Name nach Zugangsdaten? Solche stehen nie in einem Prompt (INTEG-169).
+///
+/// `token` zählt nur am Ende: `access_token` ist gesperrt, `max_tokens` und `stop_token_ids` bleiben erlaubt.
 pub fn names_a_secret(name: &str) -> bool {
     let plain = plain_name(name);
-    ["apikey", "authorization", "secret", "password", "headers"]
+    plain.ends_with("token")
+        || [
+            "apikey",
+            "authorization",
+            "bearer",
+            "cookie",
+            "credential",
+            "headers",
+            "password",
+            "privatekey",
+            "secret",
+        ]
         .iter()
         .any(|s| plain.contains(s))
+}
+
+/// Steht irgendwo in einem Wert ein Feld, das nach Zugangsdaten klingt?
+fn holds_a_secret(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields
+            .iter()
+            .any(|(name, value)| names_a_secret(name) || holds_a_secret(value)),
+        Value::Array(items) => items.iter().any(holds_a_secret),
+        _ => false,
+    }
 }
 
 /// Ein Prompt im Profil.
@@ -486,9 +518,7 @@ impl PromptDef {
             Some(PromptCategory::Moderation) => {
                 return Some(PromptIssue::ParameterUnsupported(p.name.clone()))
             }
-            _ if RESERVED_PARAMETERS.contains(&plain_name(name).as_str())
-                || names_a_secret(name) =>
-            {
+            _ if RESERVED_PARAMETERS.contains(&plain_name(name).as_str()) || p.names_a_secret() => {
                 return Some(PromptIssue::ParameterReserved(p.name.clone()))
             }
             // Ein unbekannter Name geht hinaus; ob das Modell ihn kennt, sagt der Anbieter.
@@ -1075,6 +1105,72 @@ mod tests {
         assert!(codes(&cfg, image("chat")).is_empty());
         for category in ["embeddings", "moderation"] {
             assert_eq!(codes(&cfg, image(category)), ["imageInputUnavailable"]);
+        }
+    }
+
+    // spec: INTEG-169
+    #[test]
+    fn a_parameter_never_carries_credentials_at_any_depth() {
+        let cfg = CrawlConfig::default();
+        let found = |name: &str, value: &Value| {
+            codes(
+                &cfg,
+                json!({"parameters": [{"name": name, "value": value}]}),
+            )
+        };
+        for name in [
+            "access_token",
+            "token",
+            "Bearer",
+            "credentials",
+            "private_key",
+            "session-cookie",
+            "client_secret",
+            "extra_headers",
+        ] {
+            assert_eq!(found(name, &json!("x")), ["parameterReserved"], "{name}");
+        }
+        for value in [
+            json!({"x-api-key": "x"}),
+            json!({"a": {"b": {"accessToken": "x"}}}),
+            json!([1, ["b", {"credentials": null}]]),
+            json!({"list": [{"ok": 1}, {"Authorization": "x"}]}),
+        ] {
+            assert_eq!(found("metadata", &value), ["parameterReserved"], "{value}");
+        }
+        // Gängige Modellparameter bleiben erlaubt; ein Wert ist kein Name.
+        for (name, value) in [
+            ("max_tokens", json!(50)),
+            ("max_output_tokens", json!(50)),
+            ("maxOutputTokens", json!(50)),
+            ("max_completion_tokens", json!(50)),
+            ("num_predict", json!(50)),
+            ("num_ctx", json!(4096)),
+            ("top_k", json!(20)),
+            ("top_logprobs", json!(2)),
+            ("seed", json!(1)),
+            ("stop", json!(["token", "secret"])),
+            ("stop_token_ids", json!([1, 2])),
+            ("logit_bias", json!({"50256": -100})),
+            ("frequency_penalty", json!(0.5)),
+            ("prompt_cache_key", json!("seiten")),
+            ("safety_identifier", json!("team")),
+            ("reasoning_effort", json!("low")),
+            (
+                "thinking",
+                json!({"type": "enabled", "budget_tokens": 1024}),
+            ),
+            (
+                "thinkingConfig",
+                json!({"thinkingBudget": 0, "includeThoughts": false}),
+            ),
+            (
+                "metadata",
+                json!({"user_id": "team", "tags": ["cookie", "a"]}),
+            ),
+        ] {
+            let found = found(name, &value);
+            assert!(!found.contains(&"parameterReserved"), "{name}: {found:?}");
         }
     }
 

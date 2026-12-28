@@ -458,6 +458,13 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             }),
         },
     );
+    // M4-P03 (INTEG-190): Einstellungen für die Prompts eines Anbieters.
+    c.ai.prompt_providers.insert(
+        "openai".into(),
+        os_model::config::PromptProvider {
+            send_empty_input: true,
+        },
+    );
     // M4-B01 (AI-105): im Profil gespeicherte Abfragen.
     c.ai.queries = vec![os_model::config::SavedQuery {
         name: "Fehlerseiten".into(),

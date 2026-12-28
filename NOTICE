@@ -21,3 +21,14 @@ crates/os-parse/resources/fonts/LICENSE-LiberationSans.txt
 axe-core 4.11.0 — Deque Systems, Inc. (MPL-2.0)
 Unmodified bundle, full license and source attribution:
 crates/os-render/resources/axe/THIRD_PARTY_NOTICES
+
+--------------------------------------------------------------------------------
+Inter, Version 4.1 (nur Website)
+--------------------------------------------------------------------------------
+Verwendet auf openspider.de, nicht im Programm: website/site/assets/schrift/inter-4.1.woff2 ist mit
+website/build-schrift.py auf die benutzten Zeichen verkleinert.
+
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+Lizenz: SIL Open Font License, Version 1.1, Volltext in
+website/site/assets/schrift/LICENSE.txt

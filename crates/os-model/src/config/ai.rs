@@ -39,9 +39,7 @@ pub struct AiConfig {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub routing: BTreeMap<String, QuestionRouting>,
     /// Einstellungen für alle Prompts eines Anbieters (04 INTEG-190), je Anbieterkennung. Leer wird nicht geschrieben.
-    /// Fehlt noch im erzeugten Schema (`docs/spec/schemas/osconfig.schema.json`), weil Pakete `docs/spec` nicht ändern.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    #[schemars(skip)]
     pub prompt_providers: BTreeMap<String, PromptProvider>,
     /// „Lokale Vorprüfung“ der Seitensprache (08 AI-057).
     pub language_check: LanguageCheck,
