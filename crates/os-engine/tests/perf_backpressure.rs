@@ -62,6 +62,67 @@ async fn site() -> TestSite {
         .unwrap()
 }
 
+/// Hält den letzten Schreibaufruf (Zustand `Completed`) an, bis der Test ihn freigibt: so verhält sich ein großer Crawl,
+/// dessen letzter Schreibaufruf den Linkindex aufbaut.
+struct HeldEndSink {
+    inner: SqliteSink,
+    reached: tokio::sync::mpsc::UnboundedSender<()>,
+    release: Arc<std::sync::Mutex<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl CrawlSink for HeldEndSink {
+    fn write(&mut self, batch: WriteBatch) -> Result<(), StoreError> {
+        let ends = batch
+            .meta
+            .iter()
+            .any(|(key, value)| key == "state" && value == CrawlState::Completed.as_str());
+        if ends {
+            let _ = self.reached.send(());
+            // Endet auch, wenn der Test vorher scheitert und den Absender freigibt.
+            let _ = self.release.lock().unwrap().recv();
+        }
+        self.inner.write(batch)
+    }
+
+    fn checkpoint(&mut self) -> Result<(), StoreError> {
+        self.inner.checkpoint()
+    }
+}
+
+// spec: PERF-003, CRAWL-130
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_fetched_url_is_reported_before_the_last_write_of_a_crawl() {
+    let site = site().await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "ende.ospider");
+    let (reached, mut at_end) = tokio::sync::mpsc::unbounded_channel();
+    let (go, release) = std::sync::mpsc::channel();
+    let release = Arc::new(std::sync::Mutex::new(release));
+    let mut d = deps();
+    d.sink_factory = Some(Arc::new(move |path: &Path, profile: StorageProfile| {
+        Ok(Box::new(HeldEndSink {
+            inner: SqliteSink::open(path, profile)?,
+            reached: reached.clone(),
+            release: release.clone(),
+        }) as Box<dyn CrawlSink>)
+    }));
+    let handle = start(config_for(&site, THREADS), &path, d).await;
+
+    at_end.recv().await.expect("der letzte Schreibaufruf");
+    let during = handle.progress();
+    go.send(()).unwrap();
+    let summary = run_to_end(handle).await;
+
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert_eq!(
+        during.crawled, summary.crawled,
+        "während des letzten Schreibaufrufs sind alle Abrufe gemeldet"
+    );
+    // AGENT-020: Der Endzustand erscheint erst, wenn er in der Datei steht.
+    assert_eq!(during.state, CrawlState::Running);
+    assert_eq!(during.end_reason, None);
+}
+
 /// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
 /// (`cargo test -- zeitbudget:: --test-threads=1`); der Hauptlauf überspringt sie mit `--skip zeitbudget::`.
 mod zeitbudget {

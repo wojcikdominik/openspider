@@ -300,6 +300,18 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
     Ok(r)
 }
 
+/// Externe Prüfungen mit versuchtem Abruf. Das `+` vor `state` hält SQLite davon ab, über `urls_state` jede abgerufene
+/// Zeile aus der breiten Tabelle zu lesen (bei 1 Mio. Seiten rund 10 s im letzten Schreibaufruf des Crawls, PERF-003);
+/// gelesen werden so nur die externen Zeilen (`urls_class`) und die mit der Flagge.
+const EXTERNAL_CHECKED_SQL: &str = "SELECT COUNT(*) FROM urls \
+      WHERE +state = 'done' \
+        AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1 AND value IS NULL)) \
+        AND COALESCE(no_response_reason, '') \
+            NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable', 'blocked_private_target') \
+        AND discovered_via <> 'robots_txt' \
+        AND NOT (discovered_via = 'sitemap' \
+                 AND id IN (SELECT url_id FROM sitemaps WHERE url_id IS NOT NULL))";
+
 /// Bildet die Zähler aus CRAWL-156 und CRAWL-157 aus dem aktuellen Stand der Crawl-Datei.
 ///
 /// Eine URL des eigenen Hosts außerhalb des Startordners ist intern gespeichert, aber eine externe Prüfung (Klärung 1 zu
@@ -309,14 +321,7 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
 pub fn compute_skips(conn: &Connection) -> Result<Skips, StoreError> {
     let mut s = Skips {
         external_urls_checked: count(conn.query_row(
-            "SELECT COUNT(*) FROM urls \
-              WHERE state = 'done' \
-                AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1 AND value IS NULL)) \
-                AND COALESCE(no_response_reason, '') \
-                    NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable', 'blocked_private_target') \
-                AND discovered_via <> 'robots_txt' \
-                AND NOT (discovered_via = 'sitemap' \
-                         AND id IN (SELECT url_id FROM sitemaps WHERE url_id IS NOT NULL))",
+            EXTERNAL_CHECKED_SQL,
             [os_model::ext::FLAG_EXTERNAL_CHECK],
             |row| row.get(0),
         )?),
@@ -479,5 +484,43 @@ pub fn on_state(conn: &Connection, state: &str) -> Result<(), StoreError> {
             stamp(conn).map(|_| ())
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use os_model::time::IdSource as _;
+
+    // spec: PERF-003, CRAWL-156
+    #[test]
+    fn counting_the_external_checks_does_not_read_every_fetched_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plan.ospider");
+        let at = os_model::Timestamp::from_db("2026-01-01T00:00:00.000Z").unwrap();
+        let init = crate::CrawlInit {
+            crawl_id: os_model::SeededIds::new(1).new_crawl_id(at),
+            mode: os_model::CrawlMode::Spider,
+            start_url: Some("https://site.test/".into()),
+            list_source: None,
+            project: "Projekt".into(),
+            name: "Plan".into(),
+            config: os_model::CrawlConfig::default(),
+            created_at: at,
+        };
+        let file = crate::CrawlFile::create(&path, &init, crate::StorageProfile::Balanced).unwrap();
+        let mut stmt = file
+            .conn()
+            .prepare(&format!("EXPLAIN QUERY PLAN {EXTERNAL_CHECKED_SQL}"))
+            .unwrap();
+        let plan: Vec<String> = stmt
+            .query_map([os_model::ext::FLAG_EXTERNAL_CHECK], |r| r.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let plan = plan.join(" | ");
+        assert!(plan.contains("urls_class (is_internal=?)"), "{plan}");
+        assert!(!plan.contains("urls_state"), "{plan}");
+        assert!(!plan.contains("SCAN urls"), "{plan}");
     }
 }

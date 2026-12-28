@@ -1169,6 +1169,10 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     }
     // Auch ein beim Pausieren noch laufender Abruf kann eine Wiederholung zurückstellen.
     sh.lock_core().restore_deferred();
+    // PERF-003, CRAWL-130: Alle Abrufe sind fertig; ihre Zahl wird jetzt gemeldet, noch als `Running`. Der Endzustand folgt
+    // erst nach dem letzten Schreibaufruf (unten), und der baut bei großen Crawls rund eine Minute lang den Linkindex auf.
+    // Ohne diese Meldung blieben die Abrufe seit dem letzten Takt so lange ungemeldet.
+    publish(&sh, &progress_tx);
     // CRAWL-146 (Nachtrag 11.12.2026): Mit dem Lauf endet jede Drosselung; ein fortgesetzter Lauf beginnt ungedrosselt.
     sh.host_pacer.report_run_end();
 
