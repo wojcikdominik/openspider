@@ -601,9 +601,11 @@ async fn time_in_a_pause_does_not_count_towards_the_maximum_runtime() {
             assert!(!running.is_finished(), "Pause {round} beendet den Lauf");
             let valid = clock.now().plus(Duration::from_secs(10));
             put_order(&crawl, "resume", &format!("resume-{round}"), valid);
-            until("Historie zeigt Running", || shows(RunResult::Running)).await;
+            until("Lauf crawlt wieder", || {
+                shows(RunResult::Running) && state(&crawl) == CrawlState::Running
+            })
+            .await;
         }
-        assert_eq!(state(&crawl), CrawlState::Running);
         advance(last);
         until("Lauf beendet", || running.is_finished()).await;
         let ended = running.join().unwrap();
