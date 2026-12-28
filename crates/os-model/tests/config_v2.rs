@@ -768,3 +768,72 @@ fn legacy_v2_content_catch_all_remains_loadable() {
     let cfg = CrawlConfig::from_toml_str(&profile).unwrap();
     assert!(cfg.validate().errors.is_empty());
 }
+
+// spec: INTEG-085
+#[test]
+fn link_position_exclude_rules_need_a_unique_name_a_match_and_a_valid_pattern() {
+    let rule = |name: &str, positions: &[&str]| LinkPositionExclude {
+        name: name.into(),
+        positions: positions.iter().map(|p| (*p).to_string()).collect(),
+        ..Default::default()
+    };
+    let mut c = CrawlConfig::default();
+    assert!(c.link_positions.exclude.is_empty());
+    assert_eq!(
+        LinkPositionExclude::default().scope,
+        LinkPositionScope::Internal
+    );
+    c.link_positions.exclude = vec![
+        rule("Fuß", &["Footer"]),
+        rule("Fuß", &["Header"]),
+        rule("", &["Header"]),
+        rule("Leer", &[]),
+        rule("Unbekannt", &["Facets"]),
+        LinkPositionExclude {
+            path_contains: vec![" ".into()],
+            allow_url: "(".into(),
+            ..rule("Muster", &[])
+        },
+    ];
+    assert_eq!(
+        errors_of(&c),
+        [
+            "link_positions.exclude[1].name",
+            "link_positions.exclude[2].name",
+            "link_positions.exclude[3]",
+            "link_positions.exclude[4].positions",
+            "link_positions.exclude[5].path_contains",
+            "link_positions.exclude[5].allow_url",
+        ]
+    );
+    // Eine Position aus der Regelliste ist erlaubt, sobald es sie dort gibt.
+    c.link_positions.exclude = vec![rule("Filter", &["Facets"])];
+    c.link_positions.rules.insert(
+        0,
+        LinkPositionRule {
+            position: "Facets".into(),
+            contains: vec!["facets".into()],
+        },
+    );
+    assert_eq!(errors_of(&c), Vec::<String>::new());
+}
+
+// spec: INTEG-085
+#[test]
+fn a_config_without_exclude_rules_is_written_as_before() {
+    let text = CrawlConfig::default().to_toml_string().unwrap();
+    let section = text.split("[link_positions]").nth(1).unwrap();
+    assert!(!section
+        .split("\n[rewrite")
+        .next()
+        .unwrap()
+        .contains("exclude"));
+    let mut c = CrawlConfig::default();
+    c.link_positions.exclude = vec![LinkPositionExclude {
+        name: "Fuß".into(),
+        positions: vec!["Footer".into()],
+        ..Default::default()
+    }];
+    let back = CrawlConfig::from_toml_str(&c.to_toml_string().unwrap()).unwrap();
+    assert_eq!(back.link_positions, c.link_positions);
+}
