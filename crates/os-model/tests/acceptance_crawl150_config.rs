@@ -44,7 +44,6 @@ fn the_documented_keys_load_and_survive_the_round_trip() {
 // Bereiche: Fenster 100–5.000 ms, Obergrenze 1–60 s, offene Anfragen 1–60 s (Klarstellung 29.12.2026). Die Ränder gelten, knapp daneben
 // nennt die Meldung das Feld, beide Grenzen und den Wert. Das gilt auch, solange `fixed` gewählt ist.
 // spec: CRAWL-150
-// spec: CRAWL-140
 #[test]
 fn values_outside_the_ranges_are_refused_with_field_limits_and_value() {
     for strategy in ["fixed", "network_idle"] {
