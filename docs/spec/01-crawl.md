@@ -1925,9 +1925,9 @@ Gemeinsame Regeln: Umschreibungen gelten ausschließlich für URLs, die **währe
 - **Nachtrag 28.12.2026 (Ja des Nutzers, „Crawl wird abgeschlossen“):** Sind alle Abrufe fertig und schreibt OpenSpider nur noch den Abschluss in die Crawl-Datei (bei sehr großen Crawls rund eine Minute), sagt die Anzeige das, statt ohne Bewegung „Läuft“ zu zeigen.
   - Der Fortschritt trägt dafür das Zusatzfeld `finishing` (Wahrheitswert, Standard `false`). `state` bleibt `running`, bis der Endzustand in der Datei steht (AGENT-020); es gibt keinen neuen Zustand, die Pflichtfelder bleiben unverändert.
   - `finishing` ist `true` vom Ende des letzten Abrufs bis zum Endzustand, auch nach Stopp oder erreichtem Limit. Beim Pausieren und im Endzustand ist es `false`.
-  - Statusleiste und Detailansicht zeigen dann „Crawl wird abgeschlossen“ (en: „Finishing crawl“) statt „Läuft“, die Restzeit „–“. Damit kleine Crawls nicht flackern, erscheint der Text erst, wenn `finishing` seit 1 s gilt.
-  - „Pause“ und „Stopp“ sind in dieser Phase nicht bedienbar, weil es nichts mehr anzuhalten gibt; der Hinweis am Knopf nennt den Grund.
-  - Der CLI-Fortschritt zeigt in der Textausgabe denselben Text, `--json-progress` nennt `finishing`.
+  - Statusleiste und Statuskarte der Kopfleiste zeigen dann „Crawl wird abgeschlossen“ (en: „Finishing crawl“) statt „Läuft“, die Restzeit „–“ (der Kern liefert in dieser Phase kein `eta_s`; die Anzeige zeigt „–“ auch dann, wenn ein Wert käme). Damit kleine Crawls nicht flackern, erscheint der Text erst, wenn `finishing` seit 1 s gilt.
+  - „Pause“ und „Stopp“ sind zusammen mit dem Text gesperrt (also nach 1 s), weil es nichts mehr anzuhalten gibt; der Hinweis am Knopf nennt den Grund. Trifft eine der beiden Anweisungen trotzdem noch nach dem letzten Abruf ein, ändert sie das Ende des Crawls nicht.
+  - Der CLI-Fortschritt zeigt in der Textausgabe denselben Text, dort ohne die Wartezeit von 1 s, `--json-progress` nennt `finishing`.
   - [ ] Letzter Schreibaufruf angehalten → Fortschritt meldet `state = running`, `finishing = true` und alle Abrufe; nach der Freigabe folgt der Endzustand mit `finishing = false`.
   - [ ] Pausieren während des Crawls → zu keiner Zeit `finishing = true`.
   - [ ] Anzeige bei `finishing` seit weniger als 1 s „Läuft“, danach „Crawl wird abgeschlossen“; „Pause“ und „Stopp“ gesperrt.
