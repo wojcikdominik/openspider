@@ -38,6 +38,7 @@ mcp-tool = Werkzeug
 mcp-class = Klasse
 mcp-description = Beschreibung
 mcp-schema = Parameter (JSON-Schema)
+mcp-schema-heading = Parameter
 mcp-no-tools = Keine Werkzeuge verfügbar.
 mcp-token = Zugangstoken
 mcp-token-help = Den Token in den lokalen Client kopieren. Neu erzeugen widerruft den alten Token sofort. Der Token bleibt verborgen, bis „Token anzeigen“ gewählt wird.
