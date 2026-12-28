@@ -136,7 +136,10 @@ async fn every_format_has_the_same_actions_in_the_same_order() {
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(file_names(&out), ["ai_action_plan.html"]);
     let html = std::fs::read_to_string(out.join("ai_action_plan.html")).unwrap();
-    assert_eq!(html, repo("tests/golden/ai/action-plan.html"));
+    // Ohne Logo und Farbe; die Golden-Datei zeigt beides und gehört zu `os-export`.
+    let plan = serde_json::from_str(&repo("tests/fixtures/ai/audit/plan.json")).unwrap();
+    let expected = os_export::ai_report::to_html(&plan, &Default::default());
+    assert_eq!(html, expected);
 
     let (run, out) = s.save("docx", &["--export-format", "docx"]);
     assert_eq!(run.code, 0, "{}", run.dump());
