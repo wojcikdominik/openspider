@@ -47,4 +47,12 @@ delta?: number | null,
 /**
  * `AI` für Issues aus KI-Antworten (08 AI-041), sonst nicht gesetzt.
  */
-detection?: string | null, disabled?: boolean, standard?: IssueBadge | null, };
+detection?: string | null, 
+/**
+ * Im Profil oder ab Werk abgeschaltet (UI-151).
+ */
+disabled?: boolean, 
+/**
+ * Standard-Typ und -Priorität, wenn das Profil das Issue anpasst (UI-151).
+ */
+standard?: IssueBadge | null, };

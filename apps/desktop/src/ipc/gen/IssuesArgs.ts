@@ -28,4 +28,8 @@ segment?: SegmentFilter | null,
 /**
  * Vergleichsklasse.
  */
-compare?: CompareClass | null, show?: IssueShowDto | null, };
+compare?: CompareClass | null, 
+/**
+ * Auswahl „Anzeigen“; ohne Wert `found`.
+ */
+show?: IssueShowDto | null, };
