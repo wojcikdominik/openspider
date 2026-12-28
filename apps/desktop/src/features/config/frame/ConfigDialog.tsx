@@ -9,7 +9,7 @@ import { useT } from "../../../i18n";
 import { crawl as crawlApi } from "../../../ipc/crawl";
 import { toCmdError } from "../../../ipc/errors";
 import { profile as profileApi } from "../../../ipc/profile";
-import { useSession } from "../../../state/session";
+import { finishingShown, useSession } from "../../../state/session";
 import { Banner, Button, DialogFooter, IconButton, SearchField, Select, useTopmostEscape, type BannerKind } from "../../../ui/primitives";
 import { ConfigProvider, messageText, useConfig as useConfigContext, type ConfigContextValue } from "./context";
 import { DiffPanel } from "./DiffPanel";
@@ -301,6 +301,8 @@ function NavButton({ page, current, onSelect }: { page: ResolvedPage; current: b
 function ModeBanners() {
   const t = useT();
   const { runMode, pauseAndEdit, pausing } = useConfigContext();
+  // CRAWL-130: no pause once the status text says that the crawl is being finished.
+  const finishing = useSession(finishingShown);
   if (runMode === "free") return null;
   if (runMode === "foreign") return <Banner kind="warning">{t("config-foreign-note")}</Banner>;
   if (runMode === "running")
@@ -308,9 +310,11 @@ function ModeBanners() {
       <Banner
         kind="info"
         action={
-          <Button variant="secondary" onPress={() => void pauseAndEdit()} isDisabled={pausing} data-testid="config-pause-edit">
-            {t("config-pause-and-edit")}
-          </Button>
+          <span title={finishing ? t("status-finishing-locked") : undefined}>
+            <Button variant="secondary" onPress={() => void pauseAndEdit()} isDisabled={pausing || finishing} data-testid="config-pause-edit">
+              {t("config-pause-and-edit")}
+            </Button>
+          </span>
         }
       >
         {t("config-running-note")}

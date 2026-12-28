@@ -14,6 +14,8 @@
 .os-start-url svg { flex:none; color:var(--os-text-muted); }
 .os-crawl-header input[type=file] { max-width:var(--os-upload-width); }
 .os-crawl-header .os-btn { height:var(--os-toolbar-control); padding-inline:var(--os-space-8); gap:var(--os-space-4); }
+/* Carries the reason of a locked button as its tooltip, without a box of its own. */
+.os-header-control { display:contents; }
 .os-header-settings { width:var(--os-toolbar-control); }
 .os-header-hint { flex-basis:100%; font-size:var(--os-font-small); color:var(--os-text-muted); }
 .os-app-header:has(.os-crawl-header) { min-height:var(--os-space-48); padding-block:var(--os-space-8); }
