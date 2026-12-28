@@ -106,7 +106,7 @@ Der Webserver liefert alle Seiten mit genau diesem Header aus. Die ganze Website
 Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
 ```
 
-`frame-ancestors 'none'` ersetzt `X-Frame-Options`. Kommt eine neue Art von Inhalt dazu (etwa Video), erst hier ergänzen und prüfen.
+Seit dem 28.12.2026 auf dem Server gesetzt. Die Zeile steht dort zweimal, auch in `handle_errors 404`, sonst fehlt sie den 404-Seiten. `frame-ancestors 'none'` ersetzt `X-Frame-Options`. Kommt eine neue Art von Inhalt dazu (etwa Video), erst hier ergänzen und prüfen.
 
 ## Neue Version eintragen
 
