@@ -190,7 +190,15 @@
     "threads": 5,
     "adaptive_throttle": true,
     "auto": false,
-    "connections_per_host": "auto"
+    "connections_per_host": "auto",
+    "unresponsive": {
+      "enabled": true,
+      "after_s": 60,
+      "min_failures": 5,
+      "auto_resume": true,
+      "probe_interval_s": 30,
+      "max_pause_min": 30
+    }
   },
   "user_agent": {
     "preset": "openspider"
@@ -452,7 +460,11 @@
     "show_credentials": false,
     "utf8_bom": true,
     "line_ending": "crlf",
-    "inlinks_for_all_filters": true
+    "inlinks_for_all_filters": true,
+    "markdown": {
+      "content_area": true,
+      "front_matter": true
+    }
   },
   "spelling": {
     "enabled": false,
