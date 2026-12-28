@@ -526,6 +526,7 @@ mod n04_tests {
             discovered: 5000,
             memory_stage: None,
             file_bytes: None,
+            finishing: false,
         };
         let mut config = os_model::CrawlConfig::default();
         config.speed.threads = 4;

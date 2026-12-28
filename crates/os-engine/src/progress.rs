@@ -11,6 +11,7 @@
 //!   geteilt durch die bisherige Laufzeit, damit der Anfang nicht unterschätzt wird).
 //! * `avg_rate` = abgeschlossene Abrufe ÷ Laufzeit ohne Pausen.
 //! * `eta_s` = `queued ÷ rate`, erst nach 30 s Laufzeit **und** mindestens 100 gecrawlten URLs, nie bei Rate 0.
+//! * `finishing` = alle Abrufe fertig, der Endzustand steht noch nicht in der Datei; dann keine Restzeit.
 //! * `percent` = `crawled ÷ (crawled + queued) × 100` abgerundet; bei gesetztem URL-Limit gilt der größere
 //!   Wert aus dieser Formel und `crawled ÷ Limit`; nach Abschluss immer 100.
 
@@ -43,6 +44,8 @@ pub struct ProgressTracker {
     limit: Option<u64>,
     /// Zeitpunkt (monoton), zu dem der Crawl beendet wurde; danach läuft die Uhr nicht weiter.
     finished_at: Option<Duration>,
+    /// Alle Abrufe sind fertig, nur der Abschluss wird noch geschrieben (bis [`finish`](Self::finish)).
+    finishing: bool,
     /// Laufzeit vor dem aktuellen Lauf (Fortsetzen): Pausen eingeschlossen, die Wartezeit bis zum Fortsetzen
     /// gehört zu `paused_total`.
     elapsed_before: Duration,
@@ -66,6 +69,7 @@ impl ProgressTracker {
             paused_since: None,
             limit,
             finished_at: None,
+            finishing: false,
             elapsed_before: Duration::ZERO,
             resource_file: None,
             large_crawl_noted: false,
@@ -134,6 +138,11 @@ impl ProgressTracker {
         }
     }
 
+    /// Der letzte Abruf ist fertig, ab jetzt wird nur noch der Abschluss geschrieben (nicht beim Pausieren).
+    pub fn begin_finishing(&mut self) {
+        self.finishing = true;
+    }
+
     /// Der Crawl ist beendet (Zustand und Grund).
     pub fn finish(&mut self, now: Duration, state: CrawlState, reason: Option<EndReason>) {
         if let Some(since) = self.paused_since.take() {
@@ -142,6 +151,7 @@ impl ProgressTracker {
         self.state = state;
         self.end_reason = reason;
         self.finished_at = Some(now);
+        self.finishing = false;
     }
 
     /// Anzahl abgeschlossener Abrufe.
@@ -187,6 +197,7 @@ impl ProgressTracker {
             self.crawled as f64 / active_elapsed.as_secs_f64()
         };
         let eta_s = if self.state == CrawlState::Running
+            && !self.finishing
             && rate > 0.0
             && active_elapsed >= ETA_MIN_RUNTIME
             && self.crawled >= ETA_MIN_CRAWLED
@@ -230,6 +241,7 @@ impl ProgressTracker {
                 .map(|m| m.len()),
             memory_used_bytes: Some(memory.used()),
             memory_limit_bytes: Some(memory.limit()),
+            finishing: self.finishing,
         }
     }
 
@@ -415,5 +427,34 @@ mod tests {
         assert_eq!(a.elapsed_s, b.elapsed_s);
         assert_eq!(a.avg_rate, b.avg_rate);
         assert_eq!(b.state, CrawlState::Completed);
+    }
+
+    // spec: CRAWL-130
+    #[test]
+    fn finishing_lasts_from_the_last_fetch_to_the_end_state_and_has_no_eta() {
+        let clock = ManualClock::new(start());
+        let mut t = tracker(&clock, Some(150));
+        run(&clock, &mut t, 150, Duration::from_millis(250));
+        let before = t.snapshot(clock.monotonic(), 100, 250, 1);
+        assert!(!before.finishing);
+        assert!(before.eta_s.is_some());
+
+        // Limit erreicht: Die Warteschlange ist nicht leer, abgerufen wird trotzdem nichts mehr.
+        t.begin_finishing();
+        let during = t.snapshot(clock.monotonic(), 100, 250, 0);
+        assert!(during.finishing);
+        assert_eq!(
+            (during.state, during.end_reason, during.eta_s),
+            (CrawlState::Running, None, None)
+        );
+
+        t.finish(
+            clock.monotonic(),
+            CrawlState::Completed,
+            Some(EndReason::LimitReached),
+        );
+        let after = t.snapshot(clock.monotonic(), 100, 250, 0);
+        assert_eq!(after.state, CrawlState::Completed);
+        assert!(!after.finishing);
     }
 }

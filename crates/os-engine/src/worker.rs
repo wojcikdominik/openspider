@@ -162,7 +162,11 @@ struct ActiveGuard<F: Fetch> {
 
 impl<F: Fetch> Drop for ActiveGuard<F> {
     fn drop(&mut self) {
-        self.sh.lock_core().finish_worker(self.page);
+        {
+            let mut core = self.sh.lock_core();
+            core.finish_worker(self.page);
+            core.finished_undisturbed = self.sh.ctl.stop.load(Ordering::SeqCst) == STOP_NONE;
+        }
         self.sh.ctl.notify.notify_one();
     }
 }

@@ -346,6 +346,9 @@ pub struct Core {
     pub active: usize,
     /// Laufende Klasse-0-Worker, die vor Sitemap-URLs Vorrang haben (CRAWL-059).
     pub active_pages: usize,
+    /// Der zuletzt fertige Worker endete ohne Pause- oder Stoppwunsch (CRAWL-130): Ein Wunsch danach kommt, wenn sonst nichts
+    /// mehr wartet, nach dem letzten Abruf.
+    pub(crate) finished_undisturbed: bool,
     /// Cookie-Sitzungen (Index 0 = Sitzung des Spiders).
     pub sessions: Vec<Option<Arc<CookieJar>>>,
     /// Weiterleitungsgraph und Flags.
@@ -444,6 +447,7 @@ impl Core {
             max_urls: if max_urls == 0 { u64::MAX } else { max_urls },
             active: 0,
             active_pages: 0,
+            finished_undisturbed: false,
             sessions: vec![None],
             redirects: RedirectGraph::default(),
             max_depth,
