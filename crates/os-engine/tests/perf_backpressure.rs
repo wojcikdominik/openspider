@@ -126,6 +126,7 @@ async fn every_fetched_url_is_reported_before_the_last_write_of_a_crawl() {
 /// Startet einen Crawl, dessen letzter Schreibaufruf angehalten wird: Handle, Meldung „angehalten“, Freigabe.
 async fn start_held(
     site: &TestSite,
+    threads: u32,
     path: &Path,
     limit: Option<u64>,
     clock: Arc<dyn Clock>,
@@ -146,11 +147,50 @@ async fn start_held(
             release: release.clone(),
         }) as Box<dyn CrawlSink>)
     }));
-    let mut cfg = config_for(site, THREADS);
+    let mut cfg = config_for(site, threads);
     if let Some(limit) = limit {
         cfg.limits.max_urls = limit;
     }
     (start(cfg, path, d).await, at_end, go)
+}
+
+/// Uhr, die der Test vorstellt; sonst läuft sie wie die eingebettete.
+struct ShiftedClock {
+    inner: Arc<dyn Clock>,
+    ahead_s: AtomicU64,
+}
+
+impl Clock for ShiftedClock {
+    fn now(&self) -> os_model::Timestamp {
+        self.inner.now()
+    }
+
+    fn monotonic(&self) -> Duration {
+        self.inner.monotonic() + Duration::from_secs(self.ahead_s.load(Ordering::SeqCst))
+    }
+}
+
+impl ShiftedClock {
+    fn new() -> Arc<Self> {
+        Arc::new(ShiftedClock {
+            inner: deps().clock,
+            ahead_s: AtomicU64::new(0),
+        })
+    }
+
+    /// Stellt die Uhr um 2 s vor und wartet, bis der laufende Crawl den Fortschritt im Takt gespeichert hat.
+    async fn until_stored(&self, handle: &os_engine::CrawlHandle, path: &Path) {
+        until_crawled(handle, 1).await;
+        self.ahead_s.fetch_add(2, Ordering::SeqCst);
+        for _ in 0..4_000 {
+            let stored = open_ro(path).get_meta("progress_snapshot").unwrap();
+            if stored.is_some() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("der Takt speichert den Fortschritt nicht");
+    }
 }
 
 /// Fortschritt, wie ihn ein anderer Prozess aus der Crawl-Datei liest.
@@ -162,18 +202,21 @@ fn stored_progress(path: &Path) -> os_model::Progress {
 // spec: CRAWL-130
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn finishing_is_reported_from_the_last_fetch_until_the_end_state_is_stored() {
-    for (limit, stop, reason) in [
-        (None, false, EndReason::QueueEmpty),
-        (Some(200), false, EndReason::LimitReached),
-        (None, true, EndReason::Stopped),
+    // Stopp und Limit mit einem Thread: Der Crawl ist dann sicher noch nicht fertig, wenn der Test eingreift.
+    for (threads, limit, stop, reason) in [
+        (THREADS, None, false, EndReason::QueueEmpty),
+        (1, Some(200), false, EndReason::LimitReached),
+        (1, None, true, EndReason::Stopped),
     ] {
         let site = site().await;
         let work = tempfile::tempdir().unwrap();
         let path = crawl_file_in(&work, "abschluss.ospider");
-        let (handle, mut at_end, go) = start_held(&site, &path, limit, deps().clock).await;
+        let clock = ShiftedClock::new();
+        let (handle, mut at_end, go) =
+            start_held(&site, threads, &path, limit, clock.clone()).await;
         let watch = handle.watch();
+        clock.until_stored(&handle, &path).await;
         if stop {
-            until_crawled(&handle, 20).await;
             handle.stop();
         }
         at_end.recv().await.expect("der letzte Schreibaufruf");
@@ -214,7 +257,7 @@ async fn pausing_never_reports_finishing() {
     let site = site().await;
     let work = tempfile::tempdir().unwrap();
     let path = crawl_file_in(&work, "pause.ospider");
-    let (handle, mut at_end, go) = start_held(&site, &path, None, deps().clock).await;
+    let (handle, mut at_end, go) = start_held(&site, THREADS, &path, None, deps().clock).await;
     // Jeder gemeldete Stand zählt, nicht nur der letzte.
     let mut watch = handle.watch();
     let seen = tokio::spawn(async move {
@@ -237,22 +280,6 @@ async fn pausing_never_reports_finishing() {
     assert!(!seen.await.unwrap(), "zu keiner Zeit `finishing`");
 }
 
-/// Uhr, die der Test vorstellt; sonst läuft sie wie die eingebettete.
-struct ShiftedClock {
-    inner: Arc<dyn Clock>,
-    ahead_s: AtomicU64,
-}
-
-impl Clock for ShiftedClock {
-    fn now(&self) -> os_model::Timestamp {
-        self.inner.now()
-    }
-
-    fn monotonic(&self) -> Duration {
-        self.inner.monotonic() + Duration::from_secs(self.ahead_s.load(Ordering::SeqCst))
-    }
-}
-
 // spec: CRAWL-130
 // spec: UI-013
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -260,18 +287,16 @@ async fn progress_keeps_ticking_while_the_end_is_written_and_stops_with_the_end_
     let site = site().await;
     let work = tempfile::tempdir().unwrap();
     let path = crawl_file_in(&work, "takt.ospider");
-    let clock = Arc::new(ShiftedClock {
-        inner: deps().clock,
-        ahead_s: AtomicU64::new(0),
-    });
-    let (handle, mut at_end, go) = start_held(&site, &path, None, clock.clone()).await;
+    let clock = ShiftedClock::new();
+    let (handle, mut at_end, go) = start_held(&site, THREADS, &path, None, clock.clone()).await;
+    clock.until_stored(&handle, &path).await;
     at_end.recv().await.expect("der letzte Schreibaufruf");
     let before = handle.progress();
     let stored = stored_progress(&path);
     assert!(before.finishing);
 
     // Eine Minute später ist das Ratenfenster leer; der Schreibaufruf ist weiter angehalten.
-    clock.ahead_s.store(60, Ordering::SeqCst);
+    clock.ahead_s.fetch_add(60, Ordering::SeqCst);
     let mut watch = handle.watch();
     let during = watch
         .wait_for(|p| p.elapsed_s >= before.elapsed_s + 60)
@@ -328,7 +353,7 @@ async fn pause_and_stop_after_the_last_fetch_do_not_change_the_end() {
         let site = site().await;
         let work = tempfile::tempdir().unwrap();
         let path = crawl_file_in(&work, "zu-spaet.ospider");
-        let (handle, mut at_end, go) = start_held(&site, &path, limit, deps().clock).await;
+        let (handle, mut at_end, go) = start_held(&site, THREADS, &path, limit, deps().clock).await;
         at_end.recv().await.expect("der letzte Schreibaufruf");
         if stop {
             handle.stop();
@@ -347,6 +372,78 @@ async fn pause_and_stop_after_the_last_fetch_do_not_change_the_end() {
         let meta = open_ro(&path).meta().unwrap();
         assert_eq!((meta.state, meta.end_reason), expected, "Stopp: {stop}");
     }
+}
+
+/// Stehende Uhr: Der Crawl erreicht nie die Sekunde, nach der er den Fortschritt im Takt speichert.
+fn stopped_clock() -> Arc<dyn Clock> {
+    Arc::new(os_model::FixedClock::new(
+        deps().clock.now(),
+        Duration::ZERO,
+    ))
+}
+
+// spec: CRAWL-130
+// spec: CRAWL-124
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_a_periodic_snapshot_the_end_stores_no_progress() {
+    let site = site().await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "ohne-takt.ospider");
+    let (handle, mut at_end, go) =
+        start_held(&site, THREADS, &path, Some(200), stopped_clock()).await;
+    let stored = || open_ro(&path).get_meta("progress_snapshot").unwrap();
+    at_end.recv().await.expect("der letzte Schreibaufruf");
+    assert!(handle.progress().finishing, "gemeldet wird trotzdem");
+    assert_eq!(stored(), None);
+    go.send(()).unwrap();
+    assert_eq!(run_to_end(handle).await.state, CrawlState::Completed);
+    assert_eq!(stored(), None);
+}
+
+// spec: CRAWL-130
+// spec: CRAWL-125
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn resuming_after_a_crash_while_finishing_clears_the_stored_flag() {
+    let site = site().await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "absturz.ospider");
+    let clock = ShiftedClock::new();
+    let (handle, mut at_end, go) = start_held(&site, 1, &path, None, clock.clone()).await;
+    clock.until_stored(&handle, &path).await;
+    handle.pause();
+    at_end.recv().await.expect("der letzte Schreibaufruf");
+    go.send(()).unwrap();
+    assert_eq!(run_to_end(handle).await.state, CrawlState::Paused);
+
+    // Die Datei, wie sie ein Absturz während des Abschlusses hinterlässt.
+    let mut progress = stored_progress(&path);
+    progress.finishing = true;
+    let file = os_store::CrawlFile::open(&path, os_store::OpenMode::ReadWrite).unwrap();
+    for (key, value) in [
+        ("state", "Running"),
+        ("heartbeat_at", "2025-12-31T00:00:00.000Z"),
+        ("paused_at", ""),
+        ("owner_pid", ""),
+        (
+            "progress_snapshot",
+            &serde_json::to_string(&progress).unwrap(),
+        ),
+    ] {
+        file.set_meta(key, value).unwrap();
+    }
+    drop(file);
+
+    // Mit stehender Uhr speichert der neue Lauf selbst keinen Fortschritt: Es zählt, was das Fortsetzen schreibt.
+    let mut d = deps();
+    d.clock = stopped_clock();
+    let handle = resume(resume_config(&path, &site, |_| {}), &path, d).await;
+    assert_eq!(run_to_end(handle).await.state, CrawlState::Completed);
+    let after = stored_progress(&path);
+    assert!(!after.finishing);
+    assert_eq!(
+        after.crawled, progress.crawled,
+        "vom Fortsetzen, nicht aus dem Lauf"
+    );
 }
 
 /// Zeitbudget-Spur: Wanduhr-Budgets laufen getrennt und ohne parallele Last
