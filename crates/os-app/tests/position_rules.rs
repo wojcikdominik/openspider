@@ -76,20 +76,17 @@ async fn call(app: &App, name: &str, args: Value) -> Value {
 
 /// Spalten der Ansicht (mit Sichtbarkeit) und Zeilen für `To` und `Position Rule`.
 async fn outlinks(fx: &Fx, filter: &str) -> (Option<bool>, Vec<[Value; 2]>) {
-    let open = json!({"spec": {"kind": "outlinks", "urlIds": [fx.start], "filter": {"id": filter}, "search": null, "sort": []}});
-    let mut h = call(&fx.app, "view.open", open.clone()).await;
-    for _ in 0..200 {
-        if h["state"] != "building" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        h = call(&fx.app, "view.open", open.clone()).await;
+    let open = json!({"spec": {"kind": "outlinks", "urlIds": [fx.start], "filter": {"id": filter}, "search": null, "sort": []}, "columns": []});
+    let mut h = call(&fx.app, "view.open", open).await;
+    if h["state"] == "building" {
+        let id = h["op"]["opId"].as_str().unwrap().to_string();
+        h = fx.app.ops().wait(&id).await.unwrap().result.unwrap();
     }
     let visible = h["columns"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|c| c["name"] == "Position Rule")
+        .find(|c| c["key"] == "Position Rule")
         .map(|c| c["defaultVisible"] == true);
     let rows = call(
         &fx.app,
@@ -97,7 +94,7 @@ async fn outlinks(fx: &Fx, filter: &str) -> (Option<bool>, Vec<[Value; 2]>) {
         json!({"viewId": h["viewId"], "version": h["version"], "offset": 0, "limit": 100, "columns": ["To", "Position Rule"]}),
     )
     .await;
-    let rows = rows["rows"]
+    let rows = rows["cells"]
         .as_array()
         .unwrap()
         .iter()
@@ -146,11 +143,12 @@ async fn the_overview_counts_unfollowed_links_only_for_crawls_with_rules() {
 async fn the_preview_counts_matching_links_of_the_open_crawl_with_the_draft() {
     let fx = shop(false).await;
     let ask = |cfg: CrawlConfig| {
-        json!({"config": CrawlConfigDto {
+        serde_json::to_value(CrawlConfigDto {
             schema_version: cfg.schema_version,
             generator: cfg.generator.clone(),
             config: serde_json::to_value(&cfg).unwrap(),
-        }})
+        })
+        .unwrap()
     };
     let mut draft = fx.config.clone();
     draft.link_positions.exclude = vec![

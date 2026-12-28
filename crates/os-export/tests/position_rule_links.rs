@@ -56,12 +56,12 @@ fn overview(fx: &FixtureCrawl) -> String {
 async fn link_exports_name_the_rule_of_every_unfollowed_link() {
     for store in [true, false] {
         let fx = shop(true, store).await;
-        for name in ["All Inlinks", "All Outlinks"] {
+        for name in ["Links:All Inlinks", "Links:All Outlinks"] {
             let (rows, _) = bulk(&fx, name);
             let col = |n: &str| rows[0].iter().position(|h| h == n).unwrap();
             assert_eq!(rows[0].last().unwrap(), "Position Rule", "{name}");
             let (to, follow, rule, path) = (
-                col("To"),
+                col("Destination"),
                 col("Follow"),
                 col("Position Rule"),
                 col("Link Path"),
@@ -124,7 +124,7 @@ async fn detail_export_and_overview_carry_rule_and_link_count() {
 #[tokio::test]
 async fn without_rules_exports_have_neither_column_nor_counter() {
     let fx = shop(false, true).await;
-    let (rows, text) = bulk(&fx, "All Outlinks");
+    let (rows, text) = bulk(&fx, "Links:All Outlinks");
     assert_eq!(rows[0], os_export::links_export::link_header());
     assert!(!text.contains("Position Rule"));
     assert!(!overview(&fx).contains(COUNTER));
