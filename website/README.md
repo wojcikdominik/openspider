@@ -57,8 +57,8 @@ python3 website/build-demo.py <crawl.ospider>   # nur bei einem neuen Crawl; bra
 python3 website/build-seiten.py                 # setzt Teile und Daten zwischen <!-- bau:… --> ein
 ```
 
-`website/demo/app-bilder.json` ordnet Adressen im Netz und dem Fenster im Abschnitt „Befund“ echte App-Bilder zu; ohne
-`datei` steht dort ein Platzhalter. Die Kontaktadresse auf `/teams/` und `/enterprise/` steht nur in
+`website/demo/app-bilder.json` ordnet Adressen im Netz und dem Abschnitt „Uns hat es auch erwischt“ echte App-Bilder aus
+`assets/app/` zu (nur beschnitten und verkleinert, nie retuschiert). Die Kontaktadresse auf `/teams/` und `/enterprise/` steht nur in
 `website/teile/kontakt.txt`. `assets/zeitachse.js` bedient die Zeitachse auf `/enterprise/` (Beispieldaten im HTML).
 
 Nach einem neuen Crawl die Winkel in `build-seiten.py` ergänzen und die Zahlen im Fließtext der Startseite prüfen

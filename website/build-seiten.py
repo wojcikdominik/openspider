@@ -127,8 +127,7 @@ def netz():
             if hint:
                 facts += f' data-befund="{esc(". ".join(hint))}."'
         if e["pfad"] in BILDER["knoten"]:
-            b = BILDER["knoten"][e["pfad"]]
-            facts += f' data-bild="{esc(b["datei"])}" data-breite="{b["breite"]}" data-hoehe="{b["hoehe"]}" data-alt="{esc(b["alt"])}"'
+            facts += f' data-app="{esc(json.dumps(app_views(BILDER["knoten"][e["pfad"]]), ensure_ascii=False))}"'
         nodes.append(
             f'<li class="{cls}" style="--x:{x:.1f};--y:{y:.1f};--d:{e["tiefe"]};--hoch:{up};--t:{e["ab"]};--m:{e["dauer"]}">'
             f'<a href="{esc(e["pfad"])}" data-pfad="{esc(e["pfad"])}"{facts}><span class="pfad">{esc(name)}</span> <span class="ms">{e["dauer"]} ms</span></a></li>')
@@ -173,13 +172,26 @@ def description(cut=False):
     return f"{esc(text[:155])}<del>{esc(text[155:])}</del>" if cut else esc(text)
 
 
+def srcset(name, widths):
+    return ", ".join(f"/assets/app/{name}-{w}.webp {w}w" for w in widths)
+
+
+def app_views(entry):
+    """Die beiden App-Ansichten einer Adresse; netz.js setzt sie erst beim Aufklappen ein."""
+    views = {}
+    for kind in (entry["zuerst"], "url" if entry["zuerst"] == "serp" else "serp"):
+        v = entry[kind]
+        views[kind] = {"srcset": srcset(f'{entry["name"]}-{kind}-de', v["breiten"]), "width": v["breiten"][-1], "height": v["hoehe"], "alt": v["alt"]}
+    return views
+
+
 def app_window():
     b = BILDER["befund"]
-    if b["datei"]:
-        inner = f'<a href="{b["datei"]}"><img src="{b["datei"]}" width="{b["breite"]}" height="{b["hoehe"]}" alt="{esc(b["alt"])}" loading="lazy" decoding="async"></a>'
-    else:
-        inner = f'<div class="platzhalter" style="aspect-ratio:{b["breite"]}/{b["hoehe"]}">Hier steht das App-Fenster mit genau diesem Befund.</div>'
-    return f'<figure class="app">{inner}<figcaption>{esc(b["unterschrift"])}</figcaption></figure>\n'
+    phone, largest = b["handy"], f'/assets/app/{b["name"]}-{b["breiten"][-1]}.webp'
+    return (
+        f'<figure class="app"><picture><source media="(max-width: 599px)" srcset="/assets/app/{phone["name"]}.webp" width="{phone["breite"]}" height="{phone["hoehe"]}">'
+        f'<img src="{largest}" srcset="{srcset(b["name"], b["breiten"])}" sizes="91vw" width="{b["breite"]}" height="{b["hoehe"]}" alt="{esc(b["alt"])}" loading="lazy" decoding="async"></picture>'
+        f'<figcaption>{esc(b["unterschrift"])}</figcaption></figure>\n')
 
 
 def contact(url):

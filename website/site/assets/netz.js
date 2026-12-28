@@ -7,7 +7,7 @@
   const inhalt = akte.querySelector('.akte-inhalt'), anfang = inhalt.innerHTML;
   const spinne = netz.querySelector('.spinne'), pupillen = netz.querySelector('.pupillen');
   const svg = netz.querySelector('.faeden'), wege = [...netz.querySelectorAll('.wege path')];
-  const ruhig = matchMedia('(prefers-reduced-motion: reduce)'), schmal = matchMedia('(max-width: 899px)');
+  const ruhig = matchMedia('(prefers-reduced-motion: reduce)'), schmal = matchMedia('(max-width: 899px)'), breit = matchMedia('(min-width: 1200px)');
   const DAUER = 2939;
   const oeffnen = document.getElementById('oeffnen'), inapp = document.getElementById('inapp'), stil = (e, n) => +e.style.getPropertyValue(n);
   const fenster = document.getElementById('fenster'), bild = fenster.querySelector('img');
@@ -25,6 +25,7 @@
     knopf.innerHTML = link.innerHTML;
     knopf.setAttribute('aria-pressed', 'false');
     const k = { li, knopf, href: link.getAttribute('href'), ...link.dataset, x: stil(li, '--x'), y: stil(li, '--y') };
+    if (k.app) k.app = JSON.parse(k.app);
     if (k.von) k.faden = wege[i++];
     k.zeit = stil(li, '--m');
     link.replaceWith(knopf);
@@ -72,18 +73,27 @@
     nachbar(k, e.key)?.knopf.focus();
   });
 
+  // Je Adresse gibt es zwei Ansichten aus der App, der Knopf im Fenster wechselt zwischen ihnen.
+  const NAME = { url: 'URL-Details', serp: 'Suchergebnis' }, wechsel = document.getElementById('wechsel');
+  let ansicht = '';
+  function zeige(k, art) {
+    ansicht = art;
+    const v = k.app[art];
+    Object.assign(bild, { width: v.width, height: v.height, alt: v.alt, sizes: schmal.matches ? '75svh' : '780px', srcset: v.srcset });
+    wechsel.textContent = NAME[art === 'url' ? 'serp' : 'url'];
+  }
+  wechsel.addEventListener('click', () => zeige(wahl, ansicht === 'url' ? 'serp' : 'url'));
   function klappeAuf(k) {
-    if (!k.bild) return;
-    bild.width = k.breite; bild.height = k.hoehe; bild.alt = k.alt; bild.src = k.bild;
+    if (!k.app) return;
+    zeige(k, Object.keys(k.app)[0]);
     if (fenster.open) return;
-    if (schmal.matches) { fenster.showModal(); return; }
+    if (!breit.matches) { fenster.showModal(); return; } // zu wenig Platz neben dem Text
     fenster.setAttribute('open', ''); // show() würde den Fokus holen und die Seite verschieben
     const f = fenster.getBoundingClientRect(), p = k.knopf.getBoundingClientRect();
     fenster.style.setProperty('--ux', `${p.left + 14 - f.left}px`);
     fenster.style.setProperty('--uy', `${p.top + 14 - f.top}px`);
-    k.knopf.focus({ preventScroll: true });
   }
-  fenster.querySelector('button').addEventListener('click', () => { fenster.close(); if (!schmal.matches) wahl?.knopf.focus({ preventScroll: true }); });
+  document.getElementById('zu').addEventListener('click', () => { fenster.close(); if (!schmal.matches) wahl?.knopf.focus({ preventScroll: true }); });
   fenster.addEventListener('click', (e) => { if (e.target === fenster) fenster.close(); });
   auftakt.addEventListener('keydown', (e) => { if (e.key === 'Escape' && fenster.open) { fenster.close(); wahl?.knopf.focus({ preventScroll: true }); } });
   auftakt.addEventListener('pointerdown', (e) => { if (fenster.open && !fenster.contains(e.target) && !akte.contains(e.target)) fenster.close(); });
@@ -163,7 +173,7 @@
     if (k.befund) teile.push(zeile(k.befund, 'befundzeile'));
     oeffnen.hidden = !k.title || k === wurzel;
     oeffnen.href = k.href;
-    inapp.hidden = !k.bild;
+    inapp.hidden = !k.app;
     stopp(k);
     inhalt.replaceChildren(...teile);
     spinne.classList.toggle('fern', k !== wurzel);

@@ -107,10 +107,13 @@ h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
 .akte :is(button,a):hover{text-decoration-thickness:2px}
 
 /* Das Netz klappt zur App auf: Das Fenster wächst aus dem gewählten Knoten. */
-.fenster{position:absolute;inset:auto;left:44vw;right:24px;top:50%;width:auto;max-width:none;margin:0;padding:0;border:1px solid var(--faden);background:var(--grund);color:var(--text);z-index:5;translate:0 -50%;overflow:visible}
+.fenster{position:absolute;inset:auto;right:24px;top:50%;width:min(56vw - 24px,(100svh - 170px) * 1.56);max-width:none;margin:0;padding:0;border:1px solid var(--faden);background:var(--grund);color:var(--text);z-index:5;translate:0 -50%;overflow:visible}
+.fenster .roll{margin:0;padding:0}
 .fenster img{width:100%}
-.fenster p{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:0 14px;font-size:.9375rem;color:var(--leise)}
+.fenster p{display:flex;gap:20px;align-items:center;padding:0 14px;font-size:.9375rem;color:var(--leise)}
+.fenster p>span{margin-right:auto}
 .fenster button{min-height:44px;padding:0;border:0;background:none;color:var(--akzent);text-decoration:underline;text-underline-offset:.3em;cursor:pointer}
+.fenster:modal{position:fixed;inset:0;margin:auto;width:min(92vw,(100svh - 120px) * 1.56,820px);height:fit-content;translate:none}
 .fenster::backdrop{background:#060a12e0}
 @media(prefers-reduced-motion:no-preference){.fenster[open]{animation:aufklappen .42s cubic-bezier(.2,.8,.2,1);transform-origin:var(--ux,50%) var(--uy,50%)}@keyframes aufklappen{from{transform:scale(.03)}}}
 
@@ -140,9 +143,12 @@ h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
 .fundstueck{margin-top:clamp(36px,4.4vw,64px);max-width:70rem;font-size:var(--mittel);line-height:1.2;letter-spacing:-.025em;font-weight:500;text-wrap:pretty}
 del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:.07em}
 .fundstueck+.randnotiz{margin-top:24px}
-.app a{display:block}
-.app :is(img,.platzhalter){width:100%;border:1px solid var(--faden);background:var(--flaeche)}
-.platzhalter{display:grid;place-items:center;padding:20px;color:var(--leise);text-align:center}
+/* Die App ist neutral grau, die Seite blau: Das Bild steht mit klarer Kante auf einer eigenen blauen Bahn. */
+.app{position:relative;padding:clamp(20px,3.4vw,52px) 0 clamp(18px,2vw,28px)}
+.app::before{content:"";position:absolute;inset:0 calc(var(--rand) * -1);background:var(--flaeche)}
+.app::after{content:"";position:absolute;left:calc(30vw - var(--rand) - .75px);top:0;width:1.5px;height:clamp(20px,3.4vw,52px);background:var(--faden)}
+.app>*{position:relative}
+.app img{width:100%;border:1px solid #6d86ab}
 .app figcaption{margin-top:14px;font-size:.9375rem;color:var(--leise)}
 .ausreden{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px clamp(32px,6vw,96px)}
 .ausreden dl>div{display:grid;grid-template-columns:1fr 1fr;gap:4px 40px;padding:18px 0;border-top:1px solid var(--linie)}
@@ -254,9 +260,10 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .halter{position:absolute;inset:256px calc(var(--rand) * -1) 0;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end}
 .akte{position:sticky;bottom:0;z-index:4;width:auto;max-width:none;height:180px;margin:0;padding:12px var(--rand) 0;background:var(--flaeche);pointer-events:auto}
 .akte-inhalt{height:121px}
-.fenster{position:fixed;inset:0;left:0;right:0;margin:auto;width:100vw;height:fit-content;translate:none;border-width:1px 0}
-.fenster .roll{overflow-x:auto}
-.fenster img{width:auto;max-width:none;height:62svh}
+.fenster:modal{width:100vw;border-width:1px 0}
+.fenster .roll{overflow-x:auto;margin:0;padding:0}
+.fenster img{width:auto;max-width:none;height:47svh}
+.fenster .vorn{display:none}
 .bogen .breit{display:none}.bogen .schmal{display:inline}
 .ausreden,.datei>div,.halb{grid-template-columns:minmax(0,1fr)}
 .ausreden>p{grid-column:1}
@@ -270,7 +277,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 @media(max-width:599px){
 :root{--riesig:clamp(3.1rem,15.4vw,5rem);--gross:clamp(2.3rem,11vw,3.4rem)}
 .ausreden dl>div,.vergleich{grid-template-columns:minmax(0,1fr)}
-.app a,.app .platzhalter{width:auto}
+.app::after{left:calc(50vw - var(--rand) - .75px)}
 .schluss-text{max-width:none}
 .vergleich b{display:block}
 .schluss h2{max-width:78vw}
