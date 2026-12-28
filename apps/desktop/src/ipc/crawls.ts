@@ -1,4 +1,5 @@
 // Generiert von scripts/gen-ipc.mjs aus src/ipc/commands.json – nicht von Hand ändern (npm run gen:ipc).
+import type { CountResult } from "./gen/CountResult";
 import type { CrawlListQuery } from "./gen/CrawlListQuery";
 import type { CrawlListing } from "./gen/CrawlListing";
 import type { CrawlMoveArgs } from "./gen/CrawlMoveArgs";
@@ -15,6 +16,10 @@ export const crawls = {
   checkLocation: (args: PathArgs, signal?: AbortSignal) => client.invoke<string[]>("crawls.checkLocation", args, signal),
   /** `crawls.list` */
   list: (args: CrawlListQuery, signal?: AbortSignal) => client.invoke<CrawlListing[]>("crawls.list", args, signal),
+  /** `crawls.comparisons` */
+  comparisons: (args: IdsArgs, signal?: AbortSignal) => client.invoke<string[]>("crawls.comparisons", args, signal),
+  /** `crawls.generation` */
+  generation: (signal?: AbortSignal) => client.invoke<CountResult>("crawls.generation", undefined, signal),
   /** `crawls.rename` */
   rename: (args: CrawlRenameArgs, signal?: AbortSignal) => client.invoke<void>("crawls.rename", args, signal),
   /** `crawls.move` – lang laufend: liefert sofort `OpHandle`, Ergebnis (CountResult) über `Tick.ops[].result`. */

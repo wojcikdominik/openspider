@@ -612,6 +612,18 @@
     "longRunning": false
   },
   {
+    "name": "crawls.comparisons",
+    "args": "IdsArgs",
+    "ret": "string[]",
+    "longRunning": false
+  },
+  {
+    "name": "crawls.generation",
+    "args": "void",
+    "ret": "CountResult",
+    "longRunning": false
+  },
+  {
     "name": "crawls.rename",
     "args": "CrawlRenameArgs",
     "ret": "void",
@@ -694,6 +706,12 @@
     "args": "ProjectLockArgs",
     "ret": "void",
     "longRunning": false
+  },
+  {
+    "name": "projects.delete",
+    "args": "ProjectDeleteArgs",
+    "ret": "CountResult",
+    "longRunning": true
   },
   {
     "name": "export.catalog",
