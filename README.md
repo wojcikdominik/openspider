@@ -99,14 +99,7 @@ Measured on 4 November 2026 on a Mac mini (Apple M2, 16 GB) with the released Op
 
 Crash safety: 10 of 10 hard kills during a crawl resumed cleanly from the crawl file (development build, October 2026).
 
-**Side by side with a widely used commercial desktop SEO crawler** – same machine, same local test site with 100,000 URLs, both with default settings (5 threads), crawl saved and the internal URL table exported:
-
-| | OpenSpider 1.0.0-beta.2 | Commercial crawler |
-|---|---|---|
-| Total time | **48 s** | 333 s |
-| Peak memory | **0.85 GB** | 2.28 GB |
-
-About 7× faster with roughly a third of the memory. A local test site has no network latency, so on real websites politeness limits and server response times narrow the gap. You can reproduce the OpenSpider side with the released CLI and the test site in `crates/os-testsite` (`os-testsite synthetic:n=100000,links=30`).
+A local test site has no network latency; on real websites politeness limits and server response times determine the speed. You can reproduce the crawl with the released CLI and the test site in `crates/os-testsite` (`os-testsite synthetic:n=100000,links=30`).
 
 **Working with the results – 5,000,000 URLs in one crawl file** (development build, October 2026)
 
