@@ -17,7 +17,7 @@ use os_analyze::{ColumnDef, ColumnKind, FilterKind, Requirement};
 use os_model::{AnalysisStep, CrawlConfig};
 
 /// UI-004 (ohne AMP, AI und die Tabs von M4/M5): Reihenfolge der Tabs im Produkt.
-const UI_ORDER: [&str; 35] = [
+const UI_ORDER: [&str; 36] = [
     "Internal",
     "External",
     "Security",
@@ -37,6 +37,7 @@ const UI_ORDER: [&str; 35] = [
     "JavaScript",
     "Links",
     "Structured Data",
+    "Social",
     "Sitemaps",
     "PageSpeed",
     "Mobile",

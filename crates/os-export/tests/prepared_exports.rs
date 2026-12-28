@@ -27,7 +27,7 @@ fn every_prepared_entry_has_an_owner_a_header_and_a_unique_file_name() {
                 .map(|p| p["id"].as_str().unwrap().to_string()),
         );
     }
-    assert_eq!((BULK.len(), REPORTS.len()), (1 + 4, 8));
+    assert_eq!((BULK.len(), REPORTS.len()), (4, 8));
     for e in BULK.iter().chain(REPORTS) {
         assert!(ids.contains(e.owner), "{}: Paket {}", e.name, e.owner);
         assert!(!e.header.is_empty(), "{}", e.name);
