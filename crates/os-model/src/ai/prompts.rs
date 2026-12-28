@@ -761,9 +761,9 @@ impl PromptIssue {
             Self::ParameterUnsupported(_) => {
                 format!("Diese Aufgabe hat keine Modellparameter: {v}")
             }
-            Self::ParameterReserved(_) => {
-                format!("Diesen Parameter setzt OpenSpider selbst: {v}")
-            }
+            Self::ParameterReserved(_) => format!(
+                "Parameter ist gesperrt, weil OpenSpider ihn selbst setzt oder weil er Zugangsdaten enthält: {v}"
+            ),
             Self::ParameterInvalid(_) => format!("Modellparameter hat keinen gültigen Wert: {v}"),
             Self::InvalidLimit => "Inhaltsbegrenzung muss mindestens 1 Zeichen sein".into(),
             Self::UnknownSegment(_) => format!("Segment nicht vorhanden: {v}"),
@@ -799,7 +799,9 @@ impl PromptIssue {
             Self::UnknownPlaceholder(_) => format!("Unknown placeholder: {{{{{v}}}}}"),
             Self::UnknownExtractor(_) => format!("Extractor does not exist: {v}"),
             Self::ParameterUnsupported(_) => format!("This task has no model parameters: {v}"),
-            Self::ParameterReserved(_) => format!("OpenSpider sets this parameter itself: {v}"),
+            Self::ParameterReserved(_) => format!(
+                "Parameter is blocked because OpenSpider sets it itself or because it contains credentials: {v}"
+            ),
             Self::ParameterInvalid(_) => format!("Model parameter has no valid value: {v}"),
             Self::InvalidLimit => "Content limit must be at least 1 character".into(),
             Self::UnknownSegment(_) => format!("Segment does not exist: {v}"),
@@ -1105,6 +1107,20 @@ mod tests {
         assert!(codes(&cfg, image("chat")).is_empty());
         for category in ["embeddings", "moderation"] {
             assert_eq!(codes(&cfg, image(category)), ["imageInputUnavailable"]);
+        }
+    }
+
+    // spec: INTEG-169
+    // spec: INTEG-175
+    // Ein Hinweis für beide Gründe: vom Programm gesetzt oder Zugangsdaten.
+    #[test]
+    fn the_message_for_a_blocked_parameter_names_both_reasons() {
+        for name in ["model", "access_token"] {
+            let issue = PromptIssue::ParameterReserved(name.into());
+            let (de, en) = (issue.message_de(), issue.message_en());
+            assert!(de.contains("selbst setzt") && de.contains("Zugangsdaten"));
+            assert!(en.contains("sets it itself") && en.contains("credentials"));
+            assert!(de.ends_with(name) && en.ends_with(name));
         }
     }
 
