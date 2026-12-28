@@ -132,8 +132,8 @@ def page(lang, path, pair, title, description, main, kind="article"):
 <link rel="alternate" hreflang="x-default" href="{URL}{urls["de"]}">
 <link rel="alternate" type="application/rss+xml" title="{x["feed"]}" href="{x["pfad"]}feed.xml">
 <link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612286">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612287">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612287">
 <meta property="og:type" content="{kind}">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="{t}">
@@ -152,7 +152,7 @@ def page(lang, path, pair, title, description, main, kind="article"):
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<script src="/assets/inhalt.js?v=202612286" defer></script>
+<script src="/assets/inhalt.js?v=202612287" defer></script>
 </head>
 <body>
 <a class="sprung" href="#main">{x["sprung"]}</a>

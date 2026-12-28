@@ -62,8 +62,8 @@ article .prosa{font-size:1.1875rem}
 .funktionen .gross{margin-top:28px}
 .funktionen .breitwand{margin-top:clamp(36px,4.4vw,64px)}
 .funktionen .breitwand{position:relative}
-.funktionen figcaption{position:relative;max-width:60vw}
-.funktionen figcaption::after{content:"";position:absolute;left:calc(72vw - var(--rand) - .75px);top:-16px;bottom:0;width:1.5px;background:var(--faden)}
+.funktionen figcaption{position:relative;max-width:none;padding-right:calc(40vw - 2 * var(--rand))}
+.funktionen figcaption::after{content:"";position:absolute;left:calc(.72 * (100% + 2 * var(--rand)) - var(--rand) - .75px);top:-16px;bottom:0;width:1.5px;background:var(--faden)}
 .am-faden>:is(.tafel,pre):last-child{margin-bottom:0}
 .am-faden>.prosa{max-width:44rem}
 .erklaert{display:grid;grid-template-columns:minmax(0,38vw) minmax(0,1fr);gap:clamp(40px,6vw,104px);align-items:center}
@@ -167,7 +167,7 @@ article .prosa{font-size:1.1875rem}
 }
 @media(max-width:899px){
 .funktionen figcaption::after{display:none}
-.funktionen figcaption{max-width:none}
+.funktionen figcaption{padding-right:0}
 .erklaert,.rueck,.artikel-liste li{grid-template-columns:minmax(0,1fr)}
 .rueck>.randnotiz{grid-column:1}
 .artikel-liste h2{grid-row:auto}

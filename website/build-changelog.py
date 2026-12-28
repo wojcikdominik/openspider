@@ -157,8 +157,8 @@ def page(lang, releases):
 <link rel="alternate" hreflang="en" href="{alt['en']}">
 <link rel="alternate" hreflang="x-default" href="{alt['de']}">
 <link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612286">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612287">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612287">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="{title}">
@@ -178,8 +178,8 @@ def page(lang, releases):
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<script src="/assets/faden.js?v=202612286" defer></script>
-<script src="/assets/inhalt.js?v=202612286" defer></script>
+<script src="/assets/faden.js?v=202612287" defer></script>
+<script src="/assets/inhalt.js?v=202612287" defer></script>
 </head>
 <body>
 <a class="sprung" href="#main">{p['skip']}</a>

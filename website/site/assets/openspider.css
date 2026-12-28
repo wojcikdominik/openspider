@@ -146,7 +146,8 @@ html:has(.fenster:modal){overflow:hidden}
 /* Der Faden läuft vom Netz durch die ganze Seite bis zur Spinne am Ende.
    Er hängt in den Pausen zwischen den Abschnitten durch und läuft daneben am Rand entlang. */
 .teil{position:relative;padding:var(--luft) var(--rand) 0 var(--rl)}
-.bogen{position:relative;display:block;width:100vw;margin-left:calc(var(--rl) * -1);height:var(--luft);overflow:visible;fill:none;pointer-events:none}
+/* Breiten am Faden nie in 100vw: dort zählt eine sichtbare Bildlaufleiste mit, und der Faden reißt rechts ab. */
+.bogen{position:relative;display:block;width:calc(100% + var(--rl) + var(--rand));margin-left:calc(var(--rl) * -1);height:var(--luft);overflow:visible;fill:none;pointer-events:none}
 .teil>.bogen:first-child{position:absolute;left:0;top:0;width:100%;margin:0}
 .bogen path{stroke:var(--faden);stroke-width:1.5;vector-effect:non-scaling-stroke}
 .bogen .schmal{display:none}
@@ -167,7 +168,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .zelle::after{content:"";position:absolute;left:96.6%;right:-7px;top:56%;height:19%;border:1.5px solid var(--akzent);border-radius:4px}
 .zelle.beide::after{height:41%}
 .app-unten{position:relative;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:clamp(24px,4vw,64px);align-items:end;padding-top:clamp(20px,2.4vw,36px)}
-.app-unten::before{content:"";position:absolute;left:calc(94.3vw - var(--rand) - .75px);top:0;height:100%;width:1.5px;background:var(--faden)}
+.app-unten::before{content:"";position:absolute;left:calc(.943 * (100% + 2 * var(--rand)) - var(--rand) - .75px);top:0;height:100%;width:1.5px;background:var(--faden)}
 .app-unten figcaption{padding-right:clamp(24px,5vw,80px)}
 .sonst h2{max-width:none}
 .sonst dl{margin-top:clamp(32px,4vw,56px)}
@@ -260,7 +261,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .app-unten figcaption{padding-right:0}
 
 /* Der Faden: Das Netz hängt oben, die Adressen hängen untereinander an seinem Faden. */
-.auftakt{height:auto;min-height:0;margin-top:0;padding-top:clamp(20px,5vw,40px);--tx:calc(11vw - var(--rand))}
+.auftakt{height:auto;min-height:0;margin-top:0;padding-top:clamp(20px,5vw,40px);--tx:calc(.11 * (100% + 2 * var(--rand)) - var(--rand))}
 .auftakt h1{font-size:clamp(2.8rem,min(15.4vw,15svh),6rem)}
 .auftakt-text{max-width:none}
 .auftakt .gross{margin-top:16px;max-width:22em}
@@ -351,7 +352,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .wechselfaden{display:none}
 /* Der Faden kommt aus der Säule Dezember 2026 und läuft neben dem Satz herunter. */
 .zeitachse{position:relative}
-.zeitachse.lot::before{content:"";position:absolute;left:calc(var(--rand) * -1 + 91.9vw - .75px);bottom:0;height:calc(clamp(12px,2svh,24px) + 2.7 * clamp(1.2rem,1.9vw,1.75rem));width:1.5px;background:var(--faden)}
+.zeitachse.lot::before{content:"";position:absolute;left:calc(.919 * (100% + 2 * var(--rand)) - var(--rand) - .75px);bottom:0;height:calc(clamp(12px,2svh,24px) + 2.7 * clamp(1.2rem,1.9vw,1.75rem));width:1.5px;background:var(--faden)}
 @media(min-width:700px){.zeitachse .unterschied{max-width:calc(84vw - var(--rand))}}
 @media(max-width:699px){.zeitachse.lot::before{display:none}}
 /* Zeitachse: zwei echte Schieberegler über dreizehn Säulen */
@@ -416,7 +417,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .ent-auftakt .roll{order:3;margin:0;padding:0;overflow:visible}
 .ent-auftakt .ent-text{order:5;padding-left:calc(var(--rl) - var(--rand))}
 .ent-auftakt .wechselfaden{order:4;display:block}
-.wechselfaden .bogen{margin-left:calc(var(--rand) * -1)}
+.wechselfaden .bogen{width:calc(100% + 2 * var(--rand));margin-left:calc(var(--rand) * -1)}
 .ent-text{position:relative}
 .ent-text::before{content:"";position:absolute;left:calc(var(--f) - var(--rand) - .75px);top:0;bottom:0;width:1.5px;background:var(--faden)}
 .feld{min-width:0;grid-template-columns:repeat(13,minmax(0,1fr));gap:5px}
