@@ -761,12 +761,16 @@ async fn target_protection_covers_social_images_directly_and_after_a_redirect() 
     let deps = test_deps();
     let fetch_cfg =
         FetchConfig::from_crawl_config(&cfg, &*deps.secrets, deps.clock.clone()).unwrap();
-    let rule =
-        GuardRule::new(PrivateTargets::Block).with_allow_list(AllowList::parse([HOST]).unwrap());
+    // Ein Eintrag ohne Port erlaubt nur 80 und 443 (OUT-275); die Testsite lauscht auf einem anderen.
+    let allowed = AllowList::parse([HOST.to_string(), format!("{HOST}:{}", site.port())]).unwrap();
+    let rule = GuardRule::new(PrivateTargets::Block).with_allow_list(allowed);
     let guarded =
         ProtectedFetcher::from_fetcher(HttpFetcher::new(fetch_cfg).unwrap(), rule).unwrap();
     let file = work.path().join("geschuetzt.ospider");
     run(Arc::new(guarded), &cfg, &file, deps).await;
+    for page in ["/", "/direct.html", "/redirected.html"] {
+        assert_eq!(site.count(HOST, page), 1, "Seite {page} abgerufen");
+    }
     assert_eq!(
         site.count(HOST, "/go.png"),
         1,
