@@ -24,6 +24,31 @@
     "breite": 780,
     "hoehe": 804
    }
+  },
+  "uebersicht": {
+   "name": "uebersicht",
+   "breiten": [
+    1320,
+    2620
+   ],
+   "hoehe": 1589,
+   "alt": "OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme",
+   "sizes": "91vw",
+   "handy": {
+    "name": "handy-uebersicht-de-780",
+    "breite": 780,
+    "hoehe": 1015
+   }
+  },
+  "erklaerung": {
+   "name": "erklaerung",
+   "breiten": [
+    531,
+    1062
+   ],
+   "hoehe": 1569,
+   "alt": "Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt",
+   "sizes": "(max-width: 899px) 86vw, 38vw"
   }
  },
  "knoten": {

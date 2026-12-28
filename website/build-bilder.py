@@ -20,6 +20,8 @@ KNOTEN = {"/": "start", "/handbuch/": "handbuch", "/download/": "download", "/en
 BILDER = {
     "befund-tabelle": ("befund-description-de", (0, 342, 2086, 238), (1320, 2086), 70, "91vw", None),
     "befund-vorschau": ("detail-start-serp-de", (0, 0, 1392, 578), (760, 1392), 62, "(max-width: 899px) 91vw, 53vw", "handy-serp-de"),
+    "uebersicht": ("uebersicht-de", (0, 0, 2720, 1650), (1320, 2620), 72, "91vw", "handy-uebersicht-de"),
+    "erklaerung": ("befunde-erklaerung-de", (1978, 188, 1062, 1569), (531, 1062), 74, "(max-width: 899px) 86vw, 38vw", None),
 }
 
 

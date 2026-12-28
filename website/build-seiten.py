@@ -230,7 +230,7 @@ def fill(page, path):
         text = (ROOT / "teile" / f"{name}.{lang}.html").read_text(encoding="utf-8")
         # Solange es keine englische Fassung gibt, führt EN auf die englische Startseite und sagt das auch.
         text = text.replace("{{en}}", other[1] if other else "/en/").replace("{{en_label}}", "Read in English" if other else "English home page")
-        return text.replace(f'<a href="{url}"', f'<a href="{url}" aria-current="page"')
+        return re.sub(rf'(<a (?:class="kopf-laden" )?href="{re.escape(url)}")', r'\1 aria-current="page"', text)
 
     new = html.unescape(own_description(page))
     parts = {

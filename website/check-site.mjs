@@ -38,7 +38,7 @@ function checkExternal(ref,file,isLink=false){
 // Dynamic endpoints served by the web server (website/api), not by static files; forms must POST to them.
 const formEndpoints=new Set(['/api/feedback']);
 // Same-origin progressive enhancement only; every page must work without these scripts.
-const allowedScripts=new Set(['/assets/beta-feedback.js','/assets/netz.js','/assets/faden.js','/assets/zeitachse.js']);
+const allowedScripts=new Set(['/assets/beta-feedback.js','/assets/netz.js','/assets/faden.js','/assets/inhalt.js','/assets/zeitachse.js']);
 // The current stable version has one source: website/changelog/releases.json. build-changelog.py writes it into every
 // element with data-release; any other text that calls a version "current" must not contradict it.
 const {releases}=JSON.parse(await readFile(new URL('./changelog/releases.json',import.meta.url),'utf8'));
