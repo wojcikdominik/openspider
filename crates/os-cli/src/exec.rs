@@ -695,6 +695,8 @@ async fn crawl_phase(
     let json_errors = rep.json();
     rep.run_started(id);
     let (requests, mut wanted) = tokio::sync::mpsc::unbounded_channel();
+    // „Fortsetzen“, das noch während des Anhaltens ankam.
+    let mut resume_early = false;
     let listener = Listener::start(&path, id, clock.clone(), move |request| {
         let _ = requests.send(request);
     })
@@ -707,9 +709,17 @@ async fn crawl_phase(
     let mut start_denial = None;
     // OUT-286: Nach einer angeforderten Pause wartet der Prozess und crawlt auf Anforderung weiter.
     let summary = loop {
-        let summary = monitor(handle, signals, rep, &path, json_errors, &mut wanted)
-            .await
-            .map_err(|e| engine_error(e, plan.resume))?;
+        let summary = monitor(
+            handle,
+            signals,
+            rep,
+            &path,
+            json_errors,
+            &mut wanted,
+            &mut resume_early,
+        )
+        .await
+        .map_err(|e| engine_error(e, plan.resume))?;
         start_denial = start_denial.or_else(|| fetcher.watched_denial());
         if summary.state != CrawlState::Paused
             || signals.is_interrupted()
@@ -721,14 +731,18 @@ async fn crawl_phase(
         rep.info(format!(
             "Pausiert (ID {id}) – der Prozess wartet auf „Fortsetzen“"
         ));
-        let end = wait_for_resume(
-            &mut wanted,
-            listener.as_ref(),
-            signals,
-            &*clock,
-            plan.max_pause,
-        )
-        .await;
+        let end = if std::mem::take(&mut resume_early) {
+            PauseEnd::Resume
+        } else {
+            wait_for_resume(
+                &mut wanted,
+                listener.as_ref(),
+                signals,
+                &*clock,
+                plan.max_pause,
+            )
+            .await
+        };
         rep.paused(false);
         let message = match end {
             PauseEnd::Resume => {
@@ -906,6 +920,7 @@ async fn monitor(
     path: &Path,
     count_errors: bool,
     wanted: &mut UnboundedReceiver<Request>,
+    resume_early: &mut bool,
 ) -> Result<CrawlSummary, EngineError> {
     let mut progress = handle.watch();
     let mut first = signals.first_signal();
@@ -932,10 +947,12 @@ async fn monitor(
                         paused_by_signal = true;
                     }
                 }
-                // OUT-286: Nach dem Ende der Abrufe zählt eine Pause nicht mehr; „Fortsetzen“ liest erst der Wartende.
+                // OUT-286: Nach dem Ende der Abrufe zählt eine Pause nicht mehr. „Paused“ steht in der Datei, kurz bevor die
+                // Engine das Ende meldet; ein „Fortsetzen“ aus dieser Zeit gilt für den Wartenden.
                 Some(request) = wanted.recv(), if !paused_by_signal => {
-                    if request == Request::Pause {
-                        handle.pause_and_wait();
+                    match request {
+                        Request::Pause => handle.pause_and_wait(),
+                        Request::Resume => *resume_early = !handle.resume_request(),
                     }
                 }
                 _ = tick.tick() => {

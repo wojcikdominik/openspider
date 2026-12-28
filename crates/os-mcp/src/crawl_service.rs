@@ -175,8 +175,12 @@ impl CrawlService {
                 }
                 // Eigener Thread: Bis die Engine läuft, hält die Annahme den Heartbeat.
                 Request::Resume => drop(std::thread::spawn(move || {
+                    let id = id.to_string();
+                    if service.upgrade().is_some_and(|s| s.resume_live(&id)) {
+                        return;
+                    }
                     let _runtime = runtime.enter();
-                    continue_held(&service, &ctx, &id.to_string());
+                    continue_held(&service, &ctx, &id);
                 })),
             }
         };
@@ -188,6 +192,14 @@ impl CrawlService {
             }
             Err(e) => tracing::warn!("crawl {id} cannot be paused by other processes: {e}"),
         }
+    }
+
+    /// „Fortsetzen“ für einen Lauf, dessen Engine noch arbeitet; `false`, wenn er angehalten ist oder gerade anhält.
+    fn resume_live(&self, id: &str) -> bool {
+        let handles = self.handles.lock().unwrap_or_else(|p| p.into_inner());
+        handles.get(id).is_some_and(|h| {
+            h.progress().state == os_model::CrawlState::Running && h.resume_request()
+        })
     }
 
     /// Hält den Crawl an und bleibt sein Besitzer; ein schon anhaltender oder beendeter Lauf bleibt, wie er ist.

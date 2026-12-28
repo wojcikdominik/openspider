@@ -152,6 +152,12 @@ impl CrawlHandle {
         self.pause();
     }
 
+    /// „Fortsetzen“ aus einem anderen Prozess (OUT-286), solange die Engine noch arbeitet. `false`: Eine Pause oder ein
+    /// Stopp ist schon angefordert, der Lauf endet gleich; fortsetzen muss dann, wer auf sein Ende wartet.
+    pub fn resume_request(&self) -> bool {
+        self.control.stop.load(Ordering::SeqCst) == STOP_NONE
+    }
+
     /// Beendet den Crawl; die Warteschlange bleibt erhalten. Laufende Abrufe werden noch gespeichert.
     pub fn stop(&self) {
         self.control.stop.store(STOP_STOP, Ordering::SeqCst);
