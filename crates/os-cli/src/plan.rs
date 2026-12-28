@@ -202,6 +202,11 @@ fn build_config(
             rep.warn(format!("Konfiguration: {issue}"));
         }
     }
+    // UI-151: unbekannte Issue-Kennungen werden übergangen, das Laden geht weiter.
+    for mut issue in os_analyze::issues::override_warnings(&loaded.config) {
+        (issue.line, issue.column) = loaded.location(&issue.path).unzip();
+        rep.warn(format!("Konfiguration: {issue}"));
+    }
     // OUT-201 / INTEG-017: apply selections before validating and before creating a crawl.
     apply_api_options(&mut loaded.config, args)?;
     let report = loaded.validate();
@@ -412,6 +417,20 @@ pub fn build_with_env(
 fn checked(plan: Result<Plan, CliError>) -> Result<Plan, CliError> {
     let plan = plan?;
     let comparison = plan.compare_with_previous || plan.explicit_previous.is_some();
+    // Ohne gespeichertes HTML entstünde kein einziges Dokument (OUT-289). Ein geladener Crawl kann HTML enthalten, auch wenn
+    // sein Profil es heute nicht mehr speichert; darüber entscheidet der Export an der Datei.
+    let extraction = &plan.config.extraction;
+    if !matches!(plan.source, Source::Load { .. })
+        && !extraction.store_html
+        && plan.exports.iter().any(
+            |e| matches!(e, Resolved::Bulk(name) if name == os_export::catalog::bulk_web::MARKDOWN),
+        )
+    {
+        return Err(CliError::usage(format!(
+            "'{}' braucht gespeichertes HTML: „HTML speichern“ im Profil einschalten oder --set extraction.store_html=true angeben (OUT-289)",
+            os_export::catalog::bulk_web::MARKDOWN
+        )));
+    }
     for item in &plan.exports {
         if let Resolved::CompareTab { tab, filter, class } = item {
             let name = format!("{tab}:{filter}:{}", class.as_str());

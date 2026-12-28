@@ -160,6 +160,16 @@ fn text(file: &CrawlFile, url: &str, metric: &str) -> Option<String> {
     rows.into_iter().flatten().next()
 }
 
+fn score(file: &CrawlFile) -> Option<f64> {
+    file.conn()
+        .query_row(
+            "SELECT v_real FROM api_values WHERE source = 'psi' AND metric = 'Performance Score'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
 fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
@@ -230,45 +240,82 @@ async fn an_external_page_never_gets_own_headers() {
     }
 }
 
-// Letztes Kriterium: Die Basic-Auth-Seite liefert mit eingeschalteter Einstellung und Zugangsdaten ein Ergebnis,
-// ohne Zugangsdaten ERRORED_DOCUMENT_REQUEST.
+/// Base64 von „pruefer:geheim-4711“.
+const AUTHORIZATION: &str = "Basic cHJ1ZWZlcjpnZWhlaW0tNDcxMQ==";
+const PROTECTED: &str = "https://site.test/geschuetzt/";
+
+fn assert_refused(file: &CrawlFile) {
+    assert_eq!(
+        text(file, PROTECTED, "PSI Status").as_deref(),
+        Some("Error")
+    );
+    let error = text(file, PROTECTED, "PSI Error").unwrap_or_default();
+    assert!(error.starts_with("ERRORED_DOCUMENT_REQUEST"), "{error}");
+}
+
+// Erstes Kriterium: Die Basic-Auth-Seite liefert mit eigenem Header `Authorization` und erlaubtem Senden ein
+// Ergebnis; ohne Erlaubnis oder ohne den Header ERRORED_DOCUMENT_REQUEST.
 // spec: INTEG-132
 // acceptance: independent
 #[tokio::test]
-async fn a_basic_auth_page_is_checked_with_the_setting_on() {
-    let url = "https://site.test/geschuetzt/";
-    for with_login in [true, false] {
+async fn a_basic_auth_page_needs_an_own_authorization_header_and_the_setting() {
+    for (own, send) in [(true, true), (true, false), (false, true)] {
         let lab = Lab::new();
-        let mut cfg = lab.config(Vec::new());
-        let secrets = MemorySecretStore::new();
-        if with_login {
-            cfg.auth.basic = vec![BasicAuth {
-                prefix: url.into(),
-                username: "pruefer".into(),
-                secret_ref: "basic-geschuetzt".into(),
-            }];
-            secrets.set("basic-geschuetzt", "geheim");
-        }
-        let file = lab.collect(cfg, secrets, &[(url, true)], None).await;
+        let headers = if own {
+            vec![header("Authorization", AUTHORIZATION, None)]
+        } else {
+            Vec::new()
+        };
+        let mut cfg = lab.config(headers);
+        cfg.api.psi.send_headers = send;
+        let file = lab
+            .collect(cfg, MemorySecretStore::new(), &[(PROTECTED, true)], None)
+            .await;
         let calls = lab.calls();
         assert!(!calls.is_empty());
         for (_, path, headers) in &calls {
-            // Base64 von „pruefer:geheim“.
-            let want: &[(&str, &str)] = if with_login {
-                &[("authorization", "Basic cHJ1ZWZlcjpnZWhlaW0=")]
+            let want = if own && send {
+                map(&[("authorization", AUTHORIZATION)])
             } else {
-                &[]
+                BTreeMap::new()
             };
-            assert_eq!(headers, &map(want));
+            assert_eq!(headers, &want, "eigener Header {own}, an {send}");
             assert!(!path.as_ref().is_some_and(|p| p.exists()), "{path:?}");
         }
-        let status = text(&file, url, "PSI Status");
-        if with_login {
-            assert_eq!(status.as_deref(), Some("Success"));
+        if own && send {
+            assert_eq!(
+                text(&file, PROTECTED, "PSI Status").as_deref(),
+                Some("Success")
+            );
+            // Das Ersatzprogramm meldet 0,97.
+            assert_eq!(score(&file), Some(97.0));
         } else {
-            assert_eq!(status.as_deref(), Some("Error"));
-            let error = text(&file, url, "PSI Error").unwrap_or_default();
-            assert!(error.starts_with("ERRORED_DOCUMENT_REQUEST"), "{error}");
+            assert_refused(&file);
         }
     }
+}
+
+// Regel 6: Zugangsdaten aus einem Anmeldeprofil gehen auch mit eingeschalteter Einstellung nicht an Lighthouse.
+// spec: INTEG-132
+// acceptance: independent
+#[tokio::test]
+async fn stored_login_credentials_never_reach_lighthouse() {
+    let lab = Lab::new();
+    let mut cfg = lab.config(Vec::new());
+    cfg.auth.basic = vec![BasicAuth {
+        prefix: PROTECTED.into(),
+        username: "pruefer".into(),
+        secret_ref: "basic-geschuetzt".into(),
+    }];
+    let secrets = MemorySecretStore::new();
+    secrets.set("basic-geschuetzt", "geheim-4711");
+    let file = lab.collect(cfg, secrets, &[(PROTECTED, true)], None).await;
+    assert!(!lab.calls().is_empty());
+    // Je Lauf eine Zeile mit allen Aufrufparametern und dem Inhalt der Header-Datei.
+    let log = std::fs::read_to_string(lab.dir.path().join("runs.log")).unwrap();
+    let encoded = AUTHORIZATION.trim_start_matches("Basic ");
+    for word in ["pruefer", "geheim-4711", encoded, "uthorization"] {
+        assert!(!log.contains(word), "{word}: {log}");
+    }
+    assert_refused(&file);
 }

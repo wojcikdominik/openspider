@@ -268,3 +268,20 @@ test("the technical tabs have no serious axe violations in the dark theme", asyn
     await noSeriousViolations(page, '[role="tabpanel"]');
   }
 });
+
+// spec: OUT-289, UI-041
+test("Source: Markdown view with switches, line diff and saving as .md", async ({ page }) => {
+  await open(page, { url: "1" });
+  await tab(page, "source", "View Source");
+  await pick(page, "radio", "Markdown");
+  await expect(page.locator('[data-side="left"] .cm-line').first()).toHaveText("# Welcome");
+  await pick(page, "checkbox", "Show differences");
+  await expect(page.getByTestId("diff-summary")).toHaveText("+2 / −0 lines");
+  await noSeriousViolations(page, '[role="tabpanel"]');
+  await pick(page, "checkbox", "Add page details at the top");
+  await expect(page.locator('[data-side="left"] .cm-line').first()).toHaveText("---");
+  await expect.poll(async () => (await calls(page, "detail.sourceOpen")).at(-1)).toMatchObject({ mode: "markdown", markdown: { contentArea: true, frontMatter: true } });
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save as .md" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.md$/);
+});

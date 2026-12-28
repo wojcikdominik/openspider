@@ -302,6 +302,17 @@ async fn version(app: &App, s: &SessionInfo) -> Result<(u64, String), CmdError> 
         .await
 }
 
+/// Whether both configurations give the same counts: adjustments of issues (UI-151) only change how a count is classified,
+/// so they take effect without a new count, also between two counts of a running crawl.
+fn same_counts(a: &os_model::CrawlConfig, b: &os_model::CrawlConfig) -> bool {
+    if a.issues.overrides == b.issues.overrides {
+        return a == b;
+    }
+    let mut a = a.clone();
+    a.issues.overrides.clone_from(&b.issues.overrides);
+    a == *b
+}
+
 /// Facts for Overview, Issues and filter counts: throttled while the crawl runs, exact otherwise.
 pub(crate) async fn shared_facts(
     app: &App,
@@ -333,7 +344,10 @@ async fn live(
         let crawl = crawls.entry(s.key.clone()).or_default();
         // A crawl started or resumed in this app is `Running` before the feed reports it.
         crawl.observed = Some(CrawlState::Running);
-        let last = crawl.last.clone().filter(|l| *l.config == *s.config);
+        let last = crawl
+            .last
+            .clone()
+            .filter(|l| same_counts(&l.config, &s.config));
         match (&crawl.flight, last) {
             (Some(flight), _) => Next::Join(flight.clone()),
             (None, Some(last)) if !crawl.throttle.due(now) => Next::Serve(last),
@@ -373,7 +387,7 @@ async fn exact(
             if let Some(last) = crawl
                 .last
                 .as_ref()
-                .filter(|l| *l.config == *s.config && l.matches(&current))
+                .filter(|l| same_counts(&l.config, &s.config) && l.matches(&current))
             {
                 return Ok(service.answer(last, false));
             }
@@ -389,7 +403,8 @@ async fn exact(
         let snapshot = wait(&flight, cancel).await?;
         // A joined count of an older version (e.g. the last live count before a pause) is followed
         // by one count of the current version; that one answers whatever version it counted.
-        if attempt == 1 || (snapshot.matches(&current) && *snapshot.config == *s.config) {
+        if attempt == 1 || (snapshot.matches(&current) && same_counts(&snapshot.config, &s.config))
+        {
             return Ok(service.answer(&snapshot, false));
         }
     }
@@ -480,7 +495,7 @@ pub(crate) fn forget(app: &App, key: &CrawlKey) -> bool {
 }
 
 /// Bumps the versions of counts, issues and sidebar: the UI reloads them with the next tick.
-fn announce(app: &App) {
+pub(crate) fn announce(app: &App) {
     let service = app.ext::<crate::session::SessionService>();
     let version = service.version.fetch_add(1, Ordering::SeqCst) + 1;
     let mut parts = lock(&service.parts);

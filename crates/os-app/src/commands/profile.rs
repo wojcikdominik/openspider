@@ -85,7 +85,8 @@ fn load<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
 fn save<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         let args: ProfileSaveArgs = parse_args(args)?;
-        let cfg = decode(args.config)?;
+        let mut cfg = decode(args.config)?;
+        os_analyze::issues::normalize_overrides(&mut cfg);
         valid(&cfg)?;
         let store = store(app);
         app.write_queue()

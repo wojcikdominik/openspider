@@ -141,7 +141,7 @@ export function installConfigCore(core: MockCore, initial: ConfigJson = defaultC
       if (bad) throw err("InvalidInput", "err-config-new-crawl-required", bad);
     }
     st.config = structuredClone(next);
-    return { invalidatedSteps: [], deferred: st.mode === "running" ? paths.filter((p) => p !== "speed.threads") : [] };
+    return { invalidatedSteps: [], deferred: st.mode === "running" ? paths.filter((p) => p !== "speed.threads" && p !== "issues.overrides") : [] };
   });
   h.set("config.testRules", (args) => testRules(args as TestRulesArgs));
   h.set("crawl.validateStartUrl", (args) => {

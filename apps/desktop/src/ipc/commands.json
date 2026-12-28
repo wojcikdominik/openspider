@@ -504,6 +504,12 @@
     "longRunning": false
   },
   {
+    "name": "config.issueCatalog",
+    "args": "void",
+    "ret": "IssueCatalogEntry[]",
+    "longRunning": false
+  },
+  {
     "name": "config.testRobots",
     "args": "RobotsTestArgs",
     "ret": "RobotsTestResult",

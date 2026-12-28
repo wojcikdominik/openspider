@@ -3,4 +3,4 @@
 /**
  * Darstellung des Quelltextes.
  */
-export type SourceMode = "html" | "text";
+export type SourceMode = "html" | "text" | "markdown";
