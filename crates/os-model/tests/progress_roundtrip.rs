@@ -22,6 +22,7 @@ fn sample() -> Progress {
         discovered: 140,
         memory_stage: None,
         file_bytes: None,
+        finishing: false,
     }
 }
 
