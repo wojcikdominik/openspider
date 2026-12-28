@@ -147,3 +147,64 @@ async fn with_the_standard_writer_only_the_batch_sequence_depends_on_timing() {
     assert!(da.len() > 500, "{} Zeilen", da.len());
     assert_eq!(da, db);
 }
+
+/// Alle Tabellen der Datei als Text, ohne die gespeicherte Konfiguration.
+fn dump(path: &std::path::Path) -> String {
+    let file = open_ro(path);
+    let conn = file.conn();
+    let mut tables = conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name")
+        .unwrap();
+    let names: Vec<String> = tables
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut out = String::new();
+    for name in names {
+        let mut rows = conn.prepare(&format!("SELECT * FROM \"{name}\"")).unwrap();
+        let columns = rows.column_count();
+        let mut rows = rows.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let cells: Vec<String> = (0..columns)
+                .map(|i| match row.get_ref(i).unwrap().as_str() {
+                    Ok(text) => format!("{text:?}"),
+                    Err(_) => format!("{:?}", row.get_ref(i).unwrap()),
+                })
+                .collect();
+            out.push_str(&format!("{name}|{}\n", cells.join("|")));
+        }
+    }
+    out
+}
+
+// spec: CRAWL-124
+// spec: CRAWL-149
+#[tokio::test]
+async fn without_a_failure_the_host_pause_leaves_no_trace_in_the_file() {
+    let dir = slow_site_dir(0);
+    let site = start_site(dir.path()).await;
+    let work = tempfile::tempdir().unwrap();
+    let mut dumps = Vec::new();
+    for enabled in [true, false] {
+        let path = crawl_file_in(&work, &format!("{enabled}.ospider"));
+        let mut cfg = deterministic_config(&site);
+        cfg.speed.unresponsive.enabled = enabled;
+        run_to_end(start(cfg, &path, checked_deps()).await).await;
+        dumps.push(dump(&path));
+    }
+    let (on, off) = (&dumps[0], &dumps[1]);
+    assert!(on.len() > 50_000);
+    // Verschieden sind nur die gespeicherte Einstellung und ihre Prüfsumme.
+    assert_eq!(on.lines().count(), off.lines().count());
+    let differing: Vec<String> = on
+        .lines()
+        .zip(off.lines())
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| a.chars().take(120).collect())
+        .collect();
+    assert_eq!(differing.len(), 2, "{differing:#?}");
+    assert!(differing[0].starts_with("crawl_config|"), "{differing:#?}");
+    let hash = "crawl_meta|\"config_sha256\"|";
+    assert!(differing[1].starts_with(hash), "{differing:#?}");
+}

@@ -287,6 +287,8 @@ pub struct Frontier {
     spill: Option<Box<Spill>>,
     /// Zurückgestellte Einträge pausierter Hosts (CRAWL-149), je Host.
     parked: BTreeMap<String, Parked>,
+    /// Kennungen aller zurückgestellten Einträge.
+    parked_ids: IdSet,
     /// Aus der Pause entlassene Einträge der Datei, die auf das Ende des laufenden Auftrags warten.
     returning: IdSet,
 }
@@ -500,6 +502,7 @@ impl Frontier {
             .spill
             .as_ref()
             .is_some_and(|s| s.disk.len() > 0 && spillable_item(&item));
+        self.parked_ids.set(item.id.0);
         let parked = match self.parked.get_mut(host) {
             Some(p) => p,
             None => self.parked.entry(host.to_string()).or_default(),
@@ -516,6 +519,7 @@ impl Frontier {
         let parked = self.parked.get_mut(host)?;
         let id = parked.items.values().map(Key::of).min()?.id;
         let item = parked.items.remove(&id);
+        self.parked_ids.clear(id);
         if parked.items.is_empty() && parked.disk.len() == 0 {
             self.parked.remove(host);
         }
@@ -534,10 +538,12 @@ impl Frontier {
         let Some(parked) = self.parked.remove(host) else {
             return;
         };
-        for (_, item) in parked.items {
+        for (id, item) in parked.items {
+            self.parked_ids.clear(id);
             self.insert_ram(item);
         }
         for id in parked.disk.ids() {
+            self.parked_ids.clear(id);
             self.returning.set(id);
         }
         self.settle_returning();
@@ -565,13 +571,6 @@ impl Frontier {
         self.items.len() + self.disk_len() + self.returning.len()
     }
 
-    fn all_parked_len(&self) -> usize {
-        self.parked
-            .values()
-            .map(|p| p.items.len() + p.disk.len())
-            .sum()
-    }
-
     fn starve(&mut self) -> Popped {
         if let Some(s) = self.spill.as_mut() {
             s.starved = true;
@@ -594,6 +593,7 @@ impl Frontier {
         if let Some(item) = self
             .parked
             .values_mut()
+            .filter(|_| self.parked_ids.get(id.0))
             .find_map(|p| p.items.get_mut(&id.0))
         {
             let better = (priority, depth.unwrap_or(NO_DEPTH))
@@ -638,13 +638,14 @@ impl Frontier {
         new_seq: u64,
         hint: &ImproveHint<'_>,
     ) -> Option<QueueItem> {
+        let parked = self.parked_ids.get(id.0);
         if self.items.contains_key(&id.0)
-            || self.parked.values().any(|p| p.items.contains_key(&id.0))
+            || (parked && self.parked.values().any(|p| p.items.contains_key(&id.0)))
         {
             return self.improve(id, priority, depth, new_seq);
         }
         // Ein zurückgestellter Eintrag der Datei bleibt zurückgestellt; der neue Push ersetzt nur seine Zeile.
-        let waits = self.returning.get(id.0) || self.parked.values().any(|p| p.disk.get(id.0));
+        let waits = parked || self.returning.get(id.0);
         let s = self.spill.as_mut()?;
         if !waits && !s.disk.get(id.0) {
             return None;
@@ -680,7 +681,7 @@ impl Frontier {
 
     /// Anzahl wartender URLs (RAM und Datei).
     pub fn len(&self) -> usize {
-        self.ready_len() + self.all_parked_len()
+        self.ready_len() + self.parked_ids.len()
     }
 
     /// Ob nichts wartet.
@@ -693,10 +694,7 @@ impl Frontier {
         self.items.contains_key(&id.0)
             || self.spill.as_ref().is_some_and(|s| s.disk.get(id.0))
             || self.returning.get(id.0)
-            || self
-                .parked
-                .values()
-                .any(|p| p.items.contains_key(&id.0) || p.disk.get(id.0))
+            || self.parked_ids.get(id.0)
     }
 
     /// Einträge, die nur in der Tabelle `queue` stehen.

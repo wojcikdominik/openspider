@@ -6,18 +6,23 @@
 //! [`crate::retry`]; die Zeit kommt als `Clock::monotonic` von außen.
 //!
 //! Ablauf je Host:
-//! 1. **Verdacht.** Ein endgültiger Fehlschlag wird zurückgehalten statt gespeichert. Nach `min_failures` Fehlschlägen
-//!    in Folge startet der Host bis zum Ende des Fensters nur noch einzelne Versuche mit wachsendem Abstand; so bleiben es
-//!    höchstens `min_failures` + Threads zurückgehaltene Abrufe. Jede Antwort beendet den Verdacht, die Fehlschläge werden
-//!    dann gespeichert.
+//! 1. **Verdacht.** Ein endgültiger Fehlschlag wird zurückgehalten statt gespeichert. Bleibt es im Fenster bei weniger als
+//!    `min_failures`, werden die Fehlschläge gespeichert; nur Beginn und Anzahl zählen weiter, damit auch ein langsam
+//!    ausfallender Host auffällt. Schweigt gleichzeitig ein anderer Host, warten sie auf dessen Ausgang (es kann die eigene
+//!    Verbindung sein), insgesamt höchstens [`MAX_FEW_HELD`]. Ab `min_failures` in Folge startet der Host bis zum Ende des
+//!    Fensters nur noch einzelne Versuche mit wachsendem Abstand; so bleiben es höchstens `min_failures` + Threads
+//!    zurückgehaltene Abrufe. Eine Antwort beendet den Verdacht, die Fehlschläge werden dann gespeichert.
 //! 2. **Pause.** Sind Fenster und Mindestzahl erreicht, gehen die Fehlschläge zurück in die Warteschlange des Hosts. Es
 //!    gibt nur noch Prüfabrufe.
 //! 3. **Ende.** Eine Antwort oder „Fortsetzen“ reiht alles wieder ein; der Host beginnt langsam. Nach der Höchstdauer
 //!    oder mit „Host aufgeben“ werden die wartenden URLs ohne Abruf als nicht beantwortet gespeichert.
 //!
+//! Ein Durchlauf betrachtet nur Hosts mit fälligem Schritt: `agenda` (Verdacht und Pause) und `few` (wenige Fehlschläge) sind
+//! nach Fälligkeit geordnet.
+//!
 //! Gemessen wird je Hostname (mit ausdrücklich genanntem Port); http und https zählen zusammen.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,6 +45,9 @@ const PROBE_MAX: Duration = Duration::from_secs(600);
 const CLI_MAX_PAUSE: Duration = Duration::from_secs(60 * 60);
 /// Erster Abstand der einzelnen Versuche während des Verdachts.
 const TRIAL_FIRST: Duration = Duration::from_secs(1);
+
+/// So viele Fehlschläge von Hosts unterhalb von `min_failures` werden insgesamt höchstens zurückgehalten.
+const MAX_FEW_HELD: usize = 1_000;
 
 /// Eingriff des Nutzers bei einem pausierten Host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +179,8 @@ struct Pause {
 struct Watch {
     /// Beginn der Zeit ohne Antwort.
     since: Duration,
+    /// Fehlschläge in Folge, auch schon gespeicherte.
+    failures: usize,
     /// Zurückgehaltene Fehlschläge; ihre Reservierung im URL-Limit bleibt bestehen.
     held: Vec<(QueueItem, FetchResult)>,
     /// Laufender einzelner Versuch bzw. Prüfabruf.
@@ -180,10 +190,39 @@ struct Watch {
     pause: Option<Pause>,
 }
 
-/// Zustand der nicht antwortenden Hosts eines Laufs.
+impl Watch {
+    fn new(since: Duration, failures: usize) -> Self {
+        Watch {
+            since,
+            failures,
+            held: Vec::new(),
+            probe: None,
+            next_trial: Duration::ZERO,
+            trial_step: TRIAL_FIRST,
+            pause: None,
+        }
+    }
+}
+
+/// Zustand der nicht antwortenden Hosts eines Laufs. `watches` ändert sich nur über [`attach`](Self::attach) und
+/// [`detach`](Self::detach), die alle Ordnungen und Zähler mitführen.
 pub(crate) struct HostPauses {
     settings: Settings,
-    watches: BTreeMap<String, Watch>,
+    /// Hosts mit zurückgehaltenen Fehlschlägen oder Pause.
+    watches: HashMap<String, Watch>,
+    /// Hosts, deren wenige Fehlschläge gespeichert sind: Beginn der Zeit ohne Antwort und Fehlschläge in Folge.
+    quiet: HashMap<String, (Duration, usize)>,
+    /// Hosts unterhalb von `min_failures`, nach Beginn (und damit nach Fälligkeit) geordnet.
+    few: BTreeSet<(Duration, String)>,
+    few_held: usize,
+    /// Hosts ohne reguläre Abrufe: Verdacht mit erreichter Mindestzahl oder Pause.
+    blocked: BTreeSet<String>,
+    paused: usize,
+    /// Nächster Schritt der Hosts in `blocked`.
+    agenda: BTreeSet<(Duration, String)>,
+    /// Laufende einzelne Versuche und Prüfabrufe.
+    probing: HashMap<i64, String>,
+    held: usize,
     /// Aufgegebene Hosts mit den letzten Fehlern ihrer URLs. Sie gelten bis zum Ende des Laufs als aufgegeben, sonst
     /// hielte jede später gefundene URL den Crawl erneut auf.
     given_up: BTreeMap<String, HashMap<i64, FetchResult>>,
@@ -219,7 +258,15 @@ impl HostPauses {
                     .min(PROBE_MAX),
                 max_pause,
             },
-            watches: BTreeMap::new(),
+            watches: HashMap::new(),
+            quiet: HashMap::new(),
+            few: BTreeSet::new(),
+            few_held: 0,
+            blocked: BTreeSet::new(),
+            paused: 0,
+            agenda: BTreeSet::new(),
+            probing: HashMap::new(),
+            held: 0,
             given_up: BTreeMap::new(),
             settled: VecDeque::new(),
             storing: HashMap::new(),
@@ -230,12 +277,74 @@ impl HostPauses {
     }
 
     fn blocks(&self, watch: &Watch) -> bool {
-        watch.pause.is_some() || watch.held.len() >= self.settings.min_failures
+        watch.pause.is_some() || watch.failures >= self.settings.min_failures
+    }
+
+    /// Fälligkeit des nächsten Schritts eines Hosts in `blocked`; `None`, wenn nur ein Ereignis weiterführt.
+    fn due(&self, watch: &Watch) -> Option<Duration> {
+        let idle = watch.probe.is_none();
+        match &watch.pause {
+            Some(pause) => {
+                let end = self.settings.max_pause.map(|max| pause.since + max);
+                end.into_iter()
+                    .chain(pause.next_probe.filter(|_| idle))
+                    .min()
+            }
+            None => {
+                let detected = watch.since + self.settings.after;
+                let trial = idle && watch.held.len() < self.settings.max_held;
+                Some(if trial {
+                    detected.min(watch.next_trial)
+                } else {
+                    detected
+                })
+            }
+        }
+    }
+
+    fn attach(&mut self, host: String, watch: Watch) {
+        if self.blocks(&watch) {
+            self.blocked.insert(host.clone());
+            self.paused += usize::from(watch.pause.is_some());
+            if let Some(due) = self.due(&watch) {
+                self.agenda.insert((due, host.clone()));
+            }
+            if let Some(id) = watch.probe {
+                self.probing.insert(id, host.clone());
+            }
+        } else if watch.held.is_empty() {
+            self.quiet.insert(host, (watch.since, watch.failures));
+            return;
+        } else {
+            self.few.insert((watch.since, host.clone()));
+            self.few_held += watch.held.len();
+        }
+        self.held += watch.held.len();
+        self.watches.insert(host, watch);
+    }
+
+    fn detach(&mut self, host: &str) -> Option<Watch> {
+        let watch = self.watches.remove(host)?;
+        self.held -= watch.held.len();
+        if self.blocks(&watch) {
+            self.blocked.remove(host);
+            self.paused -= usize::from(watch.pause.is_some());
+            if let Some(due) = self.due(&watch) {
+                self.agenda.remove(&(due, host.to_string()));
+            }
+            if let Some(id) = watch.probe {
+                self.probing.remove(&id);
+            }
+        } else {
+            self.few.remove(&(watch.since, host.to_string()));
+            self.few_held -= watch.held.len();
+        }
+        Some(watch)
     }
 
     /// Host der Adresse, wenn für ihn keine regulären Abrufe starten.
     fn blocked<'a>(&self, item: &'a QueueItem) -> Option<&'a str> {
-        if self.watches.is_empty() {
+        if self.blocked.is_empty() {
             return None;
         }
         let host = host_of(&item.url);
@@ -244,7 +353,18 @@ impl HostPauses {
     }
 
     fn held(&self) -> usize {
-        self.watches.values().map(|w| w.held.len()).sum::<usize>() + self.settled.len()
+        self.held + self.settled.len()
+    }
+
+    /// Speichert die Fehlschläge des Hosts, der am längsten wartet; Beginn und Anzahl zählen weiter.
+    fn settle_oldest(&mut self) {
+        let Some((_, host)) = self.few.first().cloned() else {
+            return;
+        };
+        if let Some(mut watch) = self.detach(&host) {
+            self.settled.extend(watch.held.drain(..));
+            self.attach(host, watch);
+        }
     }
 }
 
@@ -255,6 +375,8 @@ pub(crate) struct Step {
     pub start: Vec<QueueItem>,
     /// Wann der nächste Schritt fällig ist.
     pub due: Option<Duration>,
+    /// Betrachtete Hosts.
+    pub examined: usize,
 }
 
 impl Core {
@@ -299,7 +421,8 @@ impl Core {
             None => {
                 // Auch ein TLS-Fehler oder eine unlesbare Antwort kommt vom Host: Warten ändert daran nichts. Lief der
                 // Abruf schon vor dem ersten Fehlschlag, sagt seine Antwort nichts über die Zeit danach.
-                let since = pauses.watches.get(host).map(|w| w.since);
+                let watched = pauses.watches.get(host).map(|w| w.since);
+                let since = watched.or_else(|| pauses.quiet.get(host).map(|q| q.0));
                 if since.is_some_and(|since| since < started(result, now)) {
                     self.answered(&mut pauses, host, now);
                 }
@@ -327,42 +450,39 @@ impl Core {
         if pauses.given_up.contains_key(host) {
             return false;
         }
-        if let Some(watch) = pauses.watches.get_mut(host) {
-            if let Some(pause) = &mut watch.pause {
-                if watch.probe.take_if(|id| *id == item.id.0).is_some() {
-                    pause.step = (pause.step * 2).min(PROBE_MAX);
-                    pause.next_probe = pauses.settings.auto_resume.then(|| now + pause.step);
-                }
-                pause.last.insert(item.id.0, result.clone());
-                self.refund();
-                self.frontier.park(host, fresh(item));
-                return true;
-            }
-        }
-        if retry::decide(result, item.attempt, cfg) != RetryDecision::Done {
+        let paused = pauses.watches.get(host).is_some_and(|w| w.pause.is_some());
+        if !paused && retry::decide(result, item.attempt, cfg) != RetryDecision::Done {
             return false;
         }
-        let watch = pauses
-            .watches
-            .entry(host.to_string())
-            .or_insert_with(|| Watch {
-                since: now.saturating_sub(Duration::from_millis(u64::from(elapsed_ms))),
-                held: Vec::new(),
-                probe: None,
-                next_trial: Duration::ZERO,
-                trial_step: TRIAL_FIRST,
-                pause: None,
-            });
-        watch.held.push((item.clone(), result.clone()));
-        if watch.held.len() == pauses.settings.min_failures {
-            watch.next_trial = now + watch.trial_step;
+        let mut watch = pauses.detach(host).unwrap_or_else(|| {
+            let begin = now.saturating_sub(Duration::from_millis(u64::from(elapsed_ms)));
+            let (since, failures) = pauses.quiet.remove(host).unwrap_or((begin, 0));
+            Watch::new(since, failures)
+        });
+        let probed = watch.probe.take_if(|id| *id == item.id.0).is_some();
+        if let Some(pause) = &mut watch.pause {
+            if probed {
+                pause.step = (pause.step * 2).min(PROBE_MAX);
+                pause.next_probe = pauses.settings.auto_resume.then(|| now + pause.step);
+            }
+            pause.last.insert(item.id.0, result.clone());
+            self.refund();
+            self.frontier.park(host, fresh(item));
+        } else {
+            watch.held.push((item.clone(), result.clone()));
+            watch.failures += 1;
+            if watch.failures == pauses.settings.min_failures {
+                watch.next_trial = now + watch.trial_step;
+            }
         }
+        pauses.attach(host.to_string(), watch);
         true
     }
 
     /// Der Host hat geantwortet: zurückgehaltene Fehlschläge gelten, eine Pause endet.
     fn answered(&mut self, pauses: &mut HostPauses, host: &str, now: Duration) {
-        if let Some(watch) = pauses.watches.remove(host) {
+        pauses.quiet.remove(host);
+        if let Some(watch) = pauses.detach(host) {
             pauses.settled.extend(watch.held);
             self.end_pause(pauses, host, watch.pause, now);
         }
@@ -384,23 +504,18 @@ impl Core {
             });
             pauses.restarted.push(host.to_string());
             // War es ein Ausfall der eigenen Verbindung, haben auch die wenigen URLs anderer Hosts einen neuen Versuch.
-            let (min, mut again) = (pauses.settings.min_failures, Vec::new());
-            pauses.watches.retain(|_, w| {
-                let few = w.pause.is_none() && w.held.len() < min;
-                if few {
-                    again.append(&mut w.held);
+            let few: Vec<String> = pauses.few.iter().map(|(_, h)| h.clone()).collect();
+            for watch in few.iter().filter_map(|h| pauses.detach(h)) {
+                for (item, _) in watch.held {
+                    self.requeue(fresh(&item));
                 }
-                !few
-            });
-            for (item, _) in again {
-                self.requeue(fresh(&item));
             }
         }
         self.frontier.unpark(host);
     }
 
     fn give_up(&mut self, pauses: &mut HostPauses, host: &str, now: Duration) {
-        let Some(pause) = pauses.watches.remove(host).and_then(|w| w.pause) else {
+        let Some(pause) = pauses.detach(host).and_then(|w| w.pause) else {
             return;
         };
         pauses.events.push(HostEvent {
@@ -418,22 +533,18 @@ impl Core {
         let Some(mut pauses) = self.host_pauses.take() else {
             return false;
         };
-        let paused = match pauses.watches.get_mut(host) {
-            Some(Watch {
-                pause: Some(pause),
-                probe,
-                ..
-            }) => {
-                if action == HostAction::Check && probe.is_none() {
-                    pause.next_probe = Some(now);
-                }
-                true
-            }
-            _ => false,
-        };
+        let paused = pauses.watches.get(host).is_some_and(|w| w.pause.is_some());
         if paused {
             match action {
-                HostAction::Check => {}
+                HostAction::Check => {
+                    if let Some(mut watch) = pauses.detach(host) {
+                        if let Some(pause) = watch.pause.as_mut().filter(|_| watch.probe.is_none())
+                        {
+                            pause.next_probe = Some(now);
+                        }
+                        pauses.attach(host.to_string(), watch);
+                    }
+                }
                 HostAction::Resume => self.answered(&mut pauses, host, now),
                 HostAction::GiveUp => self.give_up(&mut pauses, host, now),
             }
@@ -447,12 +558,15 @@ impl Core {
         let Some(pauses) = &mut self.host_pauses else {
             return;
         };
-        for watch in pauses.watches.values_mut() {
-            if watch.probe.take_if(|probe| *probe == id).is_some() {
-                if let Some(pause) = &mut watch.pause {
-                    pause.next_probe = Some(Duration::ZERO);
-                }
+        let Some(host) = pauses.probing.get(&id).cloned() else {
+            return;
+        };
+        if let Some(mut watch) = pauses.detach(&host) {
+            watch.probe = None;
+            if let Some(pause) = &mut watch.pause {
+                pause.next_probe = Some(Duration::ZERO);
             }
+            pauses.attach(host, watch);
         }
     }
 
@@ -484,105 +598,114 @@ impl Core {
         free: usize,
         step: &mut Step,
     ) {
+        while let Some((_, host)) = pauses
+            .agenda
+            .first()
+            .filter(|(due, _)| *due <= now)
+            .cloned()
+        {
+            step.examined += 1;
+            // Ohne freien Worker geht es weiter, sobald einer fertig ist.
+            if !self.advance_host(pauses, host, now, free, step) {
+                break;
+            }
+        }
         // Läuft und wartet sonst nichts mehr, erreicht ein Host mit weniger Fehlschlägen die Schwelle nicht mehr.
         let idle = self.active == 0
             && self.deferred.is_empty()
             && (self.frontier.ready_len() == 0 || self.started >= self.max_urls);
-        let any_blocked = pauses.watches.values().any(|w| pauses.blocks(w));
-        let hosts: Vec<String> = pauses.watches.keys().cloned().collect();
-        for host in hosts {
-            let s = &pauses.settings;
-            let (after, min, max_held, max_pause) =
-                (s.after, s.min_failures, s.max_held, s.max_pause);
-            let first = s.auto_resume.then(|| now + s.probe_first);
-            let first_step = s.probe_first;
-            let Some(watch) = pauses.watches.get_mut(&host) else {
-                continue;
-            };
-            if watch.pause.is_none() {
-                if watch.held.len() < min {
-                    // Schweigt auch ein anderer Host, entscheidet dessen Ende mit (siehe `end_pause`).
-                    if idle && !any_blocked {
-                        self.answered(pauses, &host, now);
-                    }
-                    continue;
-                }
-                let detected = watch.since + after;
-                if now < detected {
-                    step.due = earliest(step.due, detected);
-                    if watch.probe.is_none() && watch.held.len() < max_held {
-                        let open = self.frontier.parked_len(&host) > 0;
-                        if open && watch.next_trial <= now {
-                            if self.start_probe(&host, watch, now, free, step) {
-                                watch.next_trial = now + watch.trial_step;
-                                watch.trial_step *= 2;
-                            }
-                        } else if open {
-                            step.due = earliest(step.due, watch.next_trial);
-                        }
-                    }
-                    continue;
-                }
-                let mut last = HashMap::new();
-                for (item, result) in std::mem::take(&mut watch.held) {
-                    last.insert(item.id.0, result);
-                    self.refund();
-                    self.frontier.park(&host, fresh(&item));
-                }
-                watch.pause = Some(Pause {
-                    since: now,
-                    next_probe: first,
-                    step: first_step,
-                    last,
-                });
-                pauses.events.push(HostEvent {
-                    kind: HostEventKind::Paused,
-                    host: host.clone(),
-                    duration: now.saturating_sub(watch.since),
-                    urls: self.frontier.parked_len(&host) as u64,
-                });
+        let after = pauses.settings.after;
+        while let Some(since) = pauses.few.first().map(|(since, _)| *since) {
+            // Schweigt auch ein anderer Host, entscheidet dessen Ende mit (siehe `end_pause`).
+            let over = pauses.blocked.is_empty() && (idle || since + after <= now);
+            if !over && pauses.few_held <= MAX_FEW_HELD {
+                break;
             }
-            let Some(pause) = &mut watch.pause else {
-                continue;
-            };
-            if let Some(end) = max_pause.map(|max| pause.since + max) {
-                if end <= now {
-                    self.give_up(pauses, &host, now);
-                    continue;
-                }
-                step.due = earliest(step.due, end);
-            }
-            if let Some(at) = pause.next_probe.filter(|_| watch.probe.is_none()) {
-                if at > now {
-                    step.due = earliest(step.due, at);
-                } else {
-                    self.start_probe(&host, watch, now, free, step);
-                }
-            }
+            step.examined += 1;
+            pauses.settle_oldest();
         }
+        let agenda = pauses.agenda.first().map(|(due, _)| *due);
+        let few = pauses.few.first().map(|(since, _)| *since + after);
+        step.due = agenda
+            .into_iter()
+            .chain(few.filter(|_| pauses.blocked.is_empty()))
+            .filter(|due| *due > now)
+            .min();
     }
 
-    /// Startet den Abruf der nächsten wartenden URL des Hosts, wenn Threads und URL-Limit es zulassen.
-    fn start_probe(
+    /// Fälliger Schritt eines Hosts in `blocked`; `false`, wenn dafür ein Worker fehlt.
+    fn advance_host(
         &mut self,
-        host: &str,
-        watch: &mut Watch,
+        pauses: &mut HostPauses,
+        host: String,
         now: Duration,
         free: usize,
         step: &mut Step,
     ) -> bool {
-        if step.start.len() >= free || self.started >= self.max_urls {
+        let Some(mut watch) = pauses.detach(&host) else {
+            return false;
+        };
+        let s = &pauses.settings;
+        if watch.pause.is_none() && watch.since + s.after <= now {
+            let mut last = HashMap::new();
+            for (item, result) in std::mem::take(&mut watch.held) {
+                last.insert(item.id.0, result);
+                self.refund();
+                self.frontier.park(&host, fresh(&item));
+            }
+            watch.pause = Some(Pause {
+                since: now,
+                next_probe: s.auto_resume.then(|| now + s.probe_first),
+                step: s.probe_first,
+                last,
+            });
+            pauses.events.push(HostEvent {
+                kind: HostEventKind::Paused,
+                host: host.clone(),
+                duration: now.saturating_sub(watch.since),
+                urls: self.frontier.parked_len(&host) as u64,
+            });
+            pauses.attach(host, watch);
+            return true;
+        }
+        let max = s.max_pause;
+        if watch
+            .pause
+            .as_ref()
+            .is_some_and(|p| max.is_some_and(|max| p.since + max <= now))
+        {
+            pauses.attach(host.clone(), watch);
+            self.give_up(pauses, &host, now);
+            return true;
+        }
+        if step.start.len() >= free {
+            pauses.attach(host, watch);
+            return false;
+        }
+        let started = self.start_probe(&host, &mut watch, step);
+        match &mut watch.pause {
+            Some(pause) => pause.next_probe = (!started).then(|| now + TRIAL_FIRST),
+            None => {
+                watch.next_trial = now + watch.trial_step;
+                if started {
+                    watch.trial_step *= 2;
+                }
+            }
+        }
+        pauses.attach(host, watch);
+        true
+    }
+
+    /// Startet den Abruf der nächsten wartenden URL des Hosts, wenn das URL-Limit es zulässt.
+    fn start_probe(&mut self, host: &str, watch: &mut Watch, step: &mut Step) -> bool {
+        if self.started >= self.max_urls {
             return false;
         }
         let Some(item) = self.frontier.pop_parked(host) else {
             // Alle Einträge im RAM sind verbraucht: neu einreihen, beim nächsten Durchlauf stehen wieder welche bereit.
             self.frontier.unpark(host);
-            step.due = earliest(step.due, now + TRIAL_FIRST);
             return false;
         };
-        if let Some(pause) = &mut watch.pause {
-            pause.next_probe = None;
-        }
         watch.probe = Some(item.id.0);
         self.started += 1;
         self.start_worker(item.priority == 0);
@@ -595,17 +718,10 @@ impl Core {
         let Some(pauses) = &self.host_pauses else {
             return false;
         };
-        let probes = pauses
-            .watches
-            .values()
-            .filter(|w| w.probe.is_some())
-            .count();
-        let min = pauses.settings.min_failures;
-        let mut watches = pauses.watches.values();
-        watches.clone().any(|w| w.pause.is_some())
-            && watches.all(|w| w.pause.is_some() || w.held.len() < min)
+        !pauses.blocked.is_empty()
+            && pauses.paused == pauses.blocked.len()
             && pauses.settled.is_empty()
-            && self.active == probes
+            && self.active == pauses.probing.len()
             && self.deferred.is_empty()
             && self.frontier.ready_len() == 0
     }
@@ -615,7 +731,8 @@ impl Core {
         let Some(pauses) = &self.host_pauses else {
             return Vec::new();
         };
-        let paused = pauses.watches.iter().filter_map(|(host, watch)| {
+        let paused = pauses.blocked.iter().filter_map(|host| {
+            let watch = pauses.watches.get(host)?;
             let pause = watch.pause.as_ref()?;
             Some(PausedHost {
                 host: host.clone(),
@@ -635,9 +752,10 @@ impl Core {
         let Some(pauses) = &mut self.host_pauses else {
             return;
         };
-        let watched = std::mem::take(&mut pauses.watches);
-        let held = watched.into_values().flat_map(|w| w.held);
-        let items: Vec<_> = held.chain(pauses.settled.drain(..)).collect();
+        let hosts: Vec<String> = pauses.watches.keys().cloned().collect();
+        let watched = hosts.iter().filter_map(|h| pauses.detach(h));
+        let held: Vec<_> = watched.flat_map(|w| w.held).collect();
+        let items: Vec<_> = held.into_iter().chain(pauses.settled.drain(..)).collect();
         for (item, _) in items {
             self.requeue(fresh(&item));
         }
@@ -669,10 +787,6 @@ fn fresh(item: &QueueItem) -> QueueItem {
         attempt: 0,
         ..item.clone()
     }
-}
-
-fn earliest(a: Option<Duration>, b: Duration) -> Option<Duration> {
-    Some(a.map_or(b, |a| a.min(b)))
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -720,7 +834,7 @@ pub(crate) fn withhold<F: Fetch>(sh: &Shared<F>, item: &QueueItem, result: &Fetc
     let quiet = core
         .host_pauses
         .as_ref()
-        .is_none_or(|p| p.watches.is_empty());
+        .is_none_or(|p| p.watches.is_empty() && p.quiet.is_empty());
     if quiet && unanswered(result).is_none() {
         return false;
     }
@@ -841,6 +955,135 @@ pub(crate) async fn report<F: Fetch>(sh: &Shared<F>, writer: &WriterThread) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frontier::{Pop, Purpose};
+    use os_model::UrlId;
+
+    fn item(id: i64, url: &str) -> QueueItem {
+        QueueItem {
+            attempt: 0,
+            id: UrlId(id),
+            url: url.into(),
+            depth: Some(1),
+            priority: 0,
+            seq: id as u64,
+            purpose: Purpose::Page,
+            hops: 0,
+            session: 0,
+            replace: false,
+        }
+    }
+
+    fn refused(url: &str) -> FetchResult {
+        FetchResult {
+            url: Url::parse(url).unwrap(),
+            started_at: Timestamp::UNIX_EPOCH,
+            outcome: FetchOutcome::NoResponse {
+                reason: NoResponseReason::ConnectionRefused,
+                detail: String::new(),
+                elapsed_ms: 0,
+            },
+        }
+    }
+
+    /// `Core` mit laufendem Abruf, dem je Host eine unbeantwortete URL gemeldet wird.
+    fn core_with_dead_hosts(hosts: i64, cfg: &CrawlConfig) -> Core {
+        let mut core = Core::new(0, None);
+        core.host_pauses = HostPauses::new(cfg, "app");
+        core.start_worker(true);
+        for id in 1..=hosts {
+            fail(
+                &mut core,
+                id,
+                &format!("http://tot-{id}.test/"),
+                id as u64,
+                cfg,
+            );
+        }
+        core
+    }
+
+    fn fail(core: &mut Core, id: i64, url: &str, ms: u64, cfg: &CrawlConfig) {
+        core.started += 1;
+        let now = Duration::from_millis(ms);
+        assert!(core.judge(&item(id, url), &refused(url), cfg, now));
+    }
+
+    // spec: CRAWL-149
+    #[test]
+    fn dead_hosts_cost_nothing_in_steps_that_are_not_theirs() {
+        let cfg = CrawlConfig::default();
+        for hosts in [10, 900] {
+            let mut core = core_with_dead_hosts(hosts, &cfg);
+            let at = |s: u64, ms: u64| Duration::from_millis(s * 1_000 + ms);
+            let step = core.host_step(at(30, 0), 4);
+            assert_eq!((step.examined, step.start.len()), (0, 0), "{hosts}");
+            assert_eq!(step.due, Some(at(60, 1)), "der erste Host");
+            // Genau die zwei fälligen Hosts, unabhängig von der Gesamtzahl.
+            let step = core.host_step(at(60, 2), 4);
+            assert_eq!((step.examined, step.start.len()), (2, 2), "{hosts}");
+            // Nach dem Speichern bleibt je Host nur der Zähler.
+            core.host_step(at(120, 0), usize::MAX);
+            let pauses = core.host_pauses.as_ref().unwrap();
+            assert_eq!((pauses.watches.len(), pauses.held()), (0, 0));
+            assert_eq!(pauses.quiet.len() as i64, hosts);
+            assert_eq!(core.host_step(at(200, 0), 4).examined, 0);
+        }
+    }
+
+    // spec: CRAWL-149
+    #[test]
+    fn at_most_a_thousand_single_failures_wait_for_another_host() {
+        let cfg = CrawlConfig::default();
+        let mut core = core_with_dead_hosts(1_100, &cfg);
+        for n in 0..5 {
+            fail(
+                &mut core,
+                5_000 + n,
+                &format!("http://down.test/{n}"),
+                2_000,
+                &cfg,
+            );
+        }
+        let step = core.host_step(Duration::from_secs(3), usize::MAX);
+        let ids: Vec<i64> = step.start.iter().map(|i| i.id.0).collect();
+        assert_eq!(ids, (1..=100).collect::<Vec<_>>(), "die ältesten");
+        // Die übrigen warten auch über ihr Fenster hinaus auf den anderen Host.
+        let step = core.host_step(Duration::from_secs(61), usize::MAX);
+        assert!(step.start.is_empty());
+        let step = core.host_step(Duration::from_secs(62), usize::MAX);
+        assert!(step.start.is_empty());
+        assert_eq!(core.paused_hosts(Duration::from_secs(62)).len(), 1);
+        assert_eq!(core.waiting(), 1_005);
+        // Mit seinem Ende bekommen sie einen neuen Versuch.
+        assert!(core.host_action("down.test", HostAction::Resume, Duration::from_secs(70)));
+        assert!(!core.holds_failures());
+        assert_eq!(core.frontier.ready_len(), 1_005);
+        assert!(matches!(core.try_pop(), Pop::Item(_)));
+    }
+
+    // spec: CRAWL-149
+    #[test]
+    fn stored_failures_still_count_towards_the_threshold() {
+        let cfg = CrawlConfig::default();
+        let mut core = core_with_dead_hosts(0, &cfg);
+        for n in 0..5 {
+            let ms = n as u64 * 100_000;
+            fail(&mut core, n + 1, &format!("http://down.test/{n}"), ms, &cfg);
+            core.host_step(Duration::from_millis(ms + 90_000), usize::MAX);
+        }
+        let paused = core.paused_hosts(Duration::from_secs(500));
+        assert_eq!(
+            (paused[0].since_s, paused[0].waiting),
+            (500, 1),
+            "{paused:?}"
+        );
+        assert!(core
+            .host_pauses
+            .as_ref()
+            .unwrap()
+            .blocked
+            .contains("down.test"));
+    }
 
     // spec: CRAWL-149
     #[test]

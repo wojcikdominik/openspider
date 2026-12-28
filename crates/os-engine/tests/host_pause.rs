@@ -188,6 +188,10 @@ fn config() -> CrawlConfig {
 }
 
 async fn launch(cfg: CrawlConfig, outage: Option<Outage>) -> Run {
+    launch_at(cfg, outage, "/").await
+}
+
+async fn launch_at(cfg: CrawlConfig, outage: Option<Outage>, start: &str) -> Run {
     // Der Writer ist ein echter Thread: Ohne kurze echte Pausen liefe die simulierte Uhr ihm beliebig weit voraus.
     tokio::spawn(async {
         loop {
@@ -208,7 +212,7 @@ async fn launch(cfg: CrawlConfig, outage: Option<Outage>) -> Run {
     let request = CrawlRequest {
         config: cfg,
         source: CrawlSource::Spider {
-            start_url: start_url(),
+            start_url: url(start),
         },
         file: file.clone(),
         project: "host-pause".into(),
@@ -344,11 +348,13 @@ async fn a_silent_host_is_paused_without_error_rows_while_the_other_host_goes_on
         let probes = run.net.since(DOWN, at).len();
         assert!(probes <= 1 + (elapsed / 30) as usize, "{probes} Prüfabrufe");
         assert!(run.net.since(HOST, at).len() >= 5);
-        assert_eq!(unanswered(&run.file), 0);
+        // Hängende Verbindungen schlagen so langsam fehl, dass die ersten vor der Mindestzahl aus dem Fenster fallen.
+        let early = if mode == Mode::Hang { 0..5 } else { 0..1 };
+        assert!(early.contains(&unanswered(&run.file)));
 
         run.handle.stop();
         let (_, _, file, _dir) = run.finish().await;
-        assert_eq!(unanswered(&file), 0, "auch nach dem Stoppen");
+        assert!(early.contains(&unanswered(&file)), "auch nach dem Stoppen");
         assert_eq!(codes(&file), ["host_paused"]);
         // 10 beantwortete von den bis dahin bekannten Adressen; alle übrigen stehen noch in der Warteschlange.
         let open = "SELECT COUNT(*) FROM urls u WHERE u.state = 'queued' AND url LIKE 'http://down.site.test/%'";
@@ -543,4 +549,91 @@ async fn too_few_failures_are_stored_without_waiting() {
     assert_eq!(summary.state, CrawlState::Completed);
     assert!(codes(&file).is_empty());
     assert_eq!(unanswered(&file), 3);
+}
+
+/// Statuscodes der vier fremden Einzelhosts.
+fn singles(file: &Path) -> Vec<i64> {
+    let file = open_ro(file);
+    let mut stmt = file
+        .conn()
+        .prepare("SELECT status_code FROM urls WHERE url LIKE 'http://tot-%' AND state = 'done'")
+        .unwrap();
+    let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+const SINGLES: &[&str] = &["tot-1.test", "tot-2.test", "tot-3.test", "tot-4.test"];
+
+/// Ohne robots.txt: Sonst endeten tote fremde Hosts schon als „robots.txt nicht erreichbar“.
+fn config_ignoring_robots() -> CrawlConfig {
+    let mut cfg = config();
+    cfg.robots.mode = os_model::RobotsMode::Ignore;
+    cfg
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn dead_single_hosts_are_stored_after_the_window_while_the_crawl_runs() {
+    let outage = Outage {
+        hosts: SINGLES,
+        after: 0,
+        ..Outage::of_down(None)
+    };
+    let run = launch_at(config_ignoring_robots(), Some(outage), "/tot.html").await;
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    assert!(singles(&run.file).is_empty(), "noch im Fenster");
+    tokio::time::sleep(Duration::from_secs(50)).await;
+    // Der Writer sammelt nach echter Zeit; die simulierte Uhr steht hier so lange.
+    let written = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(50));
+        singles(&run.file) == [0, 0, 0, 0]
+    });
+    assert!(written, "{:?}", singles(&run.file));
+    assert!(!run.handle.is_finished(), "site.test läuft noch");
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert!(codes(&file).is_empty());
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn single_hosts_wait_for_the_end_of_an_outage_and_are_tried_again() {
+    let outage = Outage {
+        hosts: &[DOWN, "tot-1.test", "tot-2.test", "tot-3.test", "tot-4.test"],
+        after: 1,
+        ..Outage::of_down(Some(Duration::from_secs(150)))
+    };
+    let run = launch_at(config_ignoring_robots(), Some(outage), "/tot.html").await;
+    run.paused().await;
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert!(singles(&run.file).is_empty(), "warten auf den anderen Host");
+    let (net, _, file, _dir) = run.finish().await;
+    assert_eq!(singles(&file), [404; 4], "neu versucht und beantwortet");
+    for host in SINGLES {
+        assert_eq!(net.requests(host).len(), 2, "{host}");
+    }
+    assert_eq!(unanswered(&file), 0);
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_slowly_failing_host_is_paused_although_its_first_failures_are_stored() {
+    let mut cfg = config();
+    cfg.speed.threads = 1;
+    let outage = Outage {
+        mode: Mode::Hang,
+        ..Outage::of_down(None)
+    };
+    let run = launch(cfg, Some(outage)).await;
+    run.paused().await;
+    let failed = run.net.requests(DOWN).into_iter().filter(|r| !r.2);
+    let urls: Vec<_> = failed.map(|(_, at, _)| at).collect();
+    // Fünf Fehlschläge brauchten länger als das Fenster von 60 s.
+    assert!(urls[urls.len() - 1] - urls[0] > Duration::from_secs(60));
+    run.handle.stop();
+    let (_, _, file, _dir) = run.finish().await;
+    let stored = unanswered(&file);
+    assert!((1..5).contains(&stored), "{stored} gespeichert");
+    assert_eq!(codes(&file), ["host_paused"]);
 }
