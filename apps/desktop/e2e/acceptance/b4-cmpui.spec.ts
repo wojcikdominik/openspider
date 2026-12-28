@@ -137,7 +137,7 @@ async function openMain(page: Page, context: BrowserContext, bridge: AlphaBridge
 }
 
 const L = {
-  de: { compareOpen: "Crawls vergleichen", run: "Vergleichen", grid: "Vergleichstabelle", swap: "Current / Previous tauschen", close: "Vergleich schließen", mode: "Modus: Vergleich" },
+  de: { compareOpen: "Crawls vergleichen", run: "Vergleichen", grid: "Vergleichstabelle", swap: "Aktuell / Vorher tauschen", close: "Vergleich schließen", mode: "Modus: Vergleich" },
   en: { compareOpen: "Compare crawls", run: "Compare", grid: "Comparison table", swap: "Swap Current / Previous", close: "Close comparison", mode: "Mode: Comparison" },
 };
 

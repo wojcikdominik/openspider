@@ -3,8 +3,10 @@
 `site/` enthält die direkt auslieferbare Website: Deutsch unter `/`, Englisch unter
 `/en/`, jeweils Funktionen, Download/Installation, FAQ, Impressum und Datenschutz und
 404-Seite. Gemeinsames CSS, Bilder und Icons liegen unter `site/assets/`.
-Kein Build-Schritt, keine Laufzeitabhängigkeiten. Einziges Browser-JavaScript ist das optionale
-`assets/beta-feedback.js` (Versionsvorbelegung im Beta-Formular); alle Seiten funktionieren ohne.
+Keine Laufzeitabhängigkeiten. Browser-JavaScript gibt es nur ergänzend: `assets/beta-feedback.js`
+(Versionsvorbelegung im Beta-Formular), `assets/netz.js` (Szene der Startseite), `assets/faden.js` (Spinne am Faden),
+`assets/inhalt.js` (Leseposition im Inhaltsverzeichnis) und
+`assets/zeitachse.js` (Beispieldaten auf `/enterprise/`); alle Seiten funktionieren ohne.
 Das Formular sendet an `POST /api/feedback`, siehe `api/README.md` (PHP, nicht Teil von `site/`).
 Die Danke-Seiten `/beta/danke/` und `/en/beta/thanks/` sind `noindex` und stehen nicht in der Sitemap.
 Das bestehende Verzeichnis `placeholder/` bleibt unverändert.
@@ -45,6 +47,67 @@ unter x64-Emulation, und die aktuelle stabile Version. Keine Leistungszahlen ode
 Veröffentlichungstermine. Alle Seiten beschreiben die aktuelle stabile Version; Funktionen, die erst mit
 der nächsten Version kommen, stehen dort noch nicht.
 
+## Gestaltung, gemeinsame Teile und Crawl-Szene
+
+Alle Seiten nutzen `assets/openspider.css`, alle außer den Startseiten, Teams und Enterprise dazu `assets/seiten.css`. Alle Seiten gibt es auf Deutsch und Englisch. Kopf und Fuß der Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt einen echten Crawl von openspider.de aus
+`website/demo/openspider-de.json`.
+
+```sh
+python3 website/build-demo.py <crawl.ospider>    # nur bei einem neuen Crawl; braucht gespeicherten Quelltext und zstd
+python3 website/build-bilder.py <ordner>         # nur bei neuen App-Aufnahmen; braucht cwebp
+python3 website/build-blog.py                    # Blog, RSS und Sitemap-Einträge aus website/blog/{de,en}/*.md
+python3 website/build-seiten.py                  # zuletzt: setzt Teile, Faden, Bilder und Daten zwischen <!-- bau:… --> ein
+```
+
+`build-seiten.py` erzeugt auch `assets/netz.css` (Lage und Zeiten der Knoten). Die Kontaktadresse auf `/teams/` und `/enterprise/`
+steht nur in `website/teile/kontakt.txt`. Nach einem neuen Crawl die Winkel in `build-seiten.py` ergänzen und die Zahlen im
+Fließtext der Startseite prüfen (Befunde, Dauer, Aufruf des Agenten); sie stehen dort von Hand.
+
+### Regeln für jede Seite
+
+- **Faden:** Eine Linie führt von der ersten Sache auf der Seite (Netz, Dateistapel, Säule) bis zur Spinne am Ende, ohne Lücke. Neben dem
+  Text hängt sie an `.am-faden` (links) oder `.am-faden rechts`, dazwischen zeichnet `<!-- bau:bogen-l-r -->` den Übergang. Schmal
+  läuft sie immer links. Nachschlageseiten (Handbuch, Rechtstexte, Artikel) kommen ohne Faden durch den Text aus.
+- **Spinne:** Es gibt je Seite eine. Sie steht im HTML am Ende (`.abseilen`), `faden.js` lässt sie beim Scrollen mitlaufen. Nicht als
+  Schmuck neben Überschriften, Listen oder Knöpfe setzen. Abstand zum Text: 16 px am Handy, 40 px über Überschriften.
+- **Raster:** Text beginnt am linken Seitenrand (`--rand`) und endet nach 34 em. Tabellen, Bilder und große Sätze nutzen die volle Breite.
+  „Überschrift links, Absatz rechts“ höchstens einmal je Seite, keine Karten, keine Raster aus gleichen Kästen.
+- **Überschriften:** Sie sagen etwas über den Inhalt, in einem Satz. Zwei kurze Schläge („Kostet nichts. Gehört dir.“) gibt es nur
+  einmal, am Schluss der Startseite. Keine Zeilchen in Versalien darüber, keine Nummern davor.
+- **Bilder:** Jede Seite, die etwas über die App sagt, zeigt die App: echte Aufnahmen mit openspider.de, nur beschnitten, so groß, dass
+  die Schrift bei 1440 px mindestens 12 px hoch wirkt, mit Datum des Crawls in der Unterschrift. 1 px Rand `#2c4267`, Radius 10 px, kein
+  Geräterahmen, eigener Hochkant-Ausschnitt fürs Handy. Eine Seite, die nur aus Text und Tabellen besteht, ist noch nicht fertig.
+- **Seitenformen:** Nachschlagen (`.nachschlagen` mit `.inhalt` und `.prosa`) für Handbuch, Fragen und Artikel; Versionen als Knoten am
+  Faden (`.versionen`); zwei große Zeilen als Knöpfe (`.holen`) für den Download; `.allein` für 404 und Danke.
+- **Tabellen:** Nur für Daten, die man vergleicht, und mit echten Werten. Beispieldaten stehen als „Beispieldaten“ dabei.
+- **Technik:** Keine `style`-Attribute, keine `<style>`-Blöcke, keine Inline-Skripte, nichts von fremden Servern. Ohne JavaScript und mit
+  reduzierter Bewegung ist alles lesbar. `check-site.mjs` prüft das, dazu Descriptions mit höchstens 155 Zeichen.
+
+### Blogartikel
+
+Eine Datei je Artikel unter `website/blog/de/`, Kopf mit `title`, `description` (höchstens 155 Zeichen), `date` und `slug`. Welches
+Markdown geht, steht in `build-blog.py`; Unbekanntes bricht den Bau ab. Die Adresse ist `/blog/<slug>/` und bleibt danach, wie sie ist.
+
+Der Text eines Artikels liegt je Sprache in einer Datei, englisch unter `website/blog/en/` mit `de: <slug des deutschen Artikels>` im Kopf. Fehlt
+das Gegenstück, bricht der Bau ab. Feeds: `/blog/feed.xml` und `/en/blog/feed.xml`.
+
+### Schrift
+
+Inter 4.1 (variabel, 400 bis 700) liegt als `site/assets/schrift/inter-4.1.woff2` bei uns, verkleinert auf die benutzten Zeichen; Lizenz
+(SIL OFL 1.1) daneben und in `NOTICE`. Braucht ein neuer Text ein weiteres Zeichen, `build-schrift.py` mit der `InterVariable.ttf` aus dem
+Release von `rsms/inter` laufen lassen (Python-Pakete `fonttools` und `brotli`); es meldet fehlende Zeichen und die Maße der Ersatzschrift.
+Alle Seiten laden die Schrift vor. Ändert sich die Datei, bekommt sie einen neuen Namen.
+
+## Sicherheits-Header
+
+Der Webserver liefert alle Seiten mit genau diesem Header aus. Die ganze Website ist damit geprüft (Chromium und WebKit, 28.12.2026):
+
+```text
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+```
+
+Seit dem 28.12.2026 auf dem Server gesetzt. Die Zeile steht dort zweimal, auch in `handle_errors 404`, sonst fehlt sie den 404-Seiten. `frame-ancestors 'none'` ersetzt `X-Frame-Options`. Kommt eine neue Art von Inhalt dazu (etwa Video), erst hier ergänzen und prüfen.
+
 ## Neue Version eintragen
 
 Die aktuelle Version steht nur an einer Stelle: `website/changelog/releases.json`. Bei einem stabilen Release:
@@ -58,8 +121,8 @@ Die aktuelle Version steht nur an einer Stelle: `website/changelog/releases.json
 Soll eine Seite die aktuelle Version nennen, dann nur so, nie als fester Text; das Datum ist optional:
 
 ```html
-<span data-release="version">1.1.3</span>
-<time data-release="date" datetime="2026-12-25">25. Dezember 2026</time>
+<span data-release="version">1.1.4</span>
+<time data-release="date" datetime="2026-12-28">28. Dezember 2026</time>
 ```
 
 Als aktuell gilt die höchste Version ohne Zusatz wie `-beta.1`; Betas ändern die Angabe nicht.
@@ -78,16 +141,17 @@ mit Datum, neueste zuerst). Notes, die nur deutsch vorliegen, brauchen
 
 ```sh
 python3 website/build-changelog.py --check
+python3 website/build-seiten.py --check
 node website/check-site.mjs
 bash scripts/check-neutral.sh
 ```
 
-Der Node-Check benötigt keine Abhängigkeiten. Er prüft alle 24 HTML-Seiten,
+Der Node-Check benötigt keine Abhängigkeiten. Er prüft alle HTML-Seiten,
 interne Links einschließlich Sprungmarken, Assets, erlaubte externe Links,
 eindeutige Titel/Beschreibungen, Canonicals, gegenseitige hreflang-Paare,
 Sprachwechsel, Überschriften, alt-Attribute, Social-Metadaten, JSON-LD,
 Sitemap (ohne noindex-Seiten), robots.txt, OG-Bildmaße, das Formularziel `/api/feedback`,
-das einzige erlaubte Skript, die als aktuell genannte Version und das Gewicht beider Startseiten.
+die erlaubten Skripte, die als aktuell genannte Version und das Gewicht beider Startseiten.
 Unkomprimiert einschließlich CSS, Logo, Bildern und aller referenzierten Icons muss jede Startseite
 unter 200.000 Byte bleiben; das Skript gibt die Werte aus.
 Das nur in Metadaten referenzierte OG-Bild wird beim Seitenaufruf nicht geladen.

@@ -40,6 +40,8 @@ What makes it different: **AI agents are first-class users.** A built-in MCP ser
 
 ## What's new
 
+**1.1.4** (28 December 2026): AI questions work again after a restart without clicking "Connect", local models through Ollama run at no cost, the AI budget counts every attempt, "Re-crawl" also saves the result of pages that no longer respond, and large tables no longer block starting, opening or deleting a crawl.
+
 **1.1.3** (25 December 2026): "Remove" and "Re-crawl" act on exactly the selected pages, AI suggestions cover all selected pages, content of crawled pages no longer gets into the instruction to the AI, and the size of CSS, JavaScript, PDF and other files is shown with the default settings.
 
 **1.1.2** (23 December 2026): requests to AI providers no longer follow redirects, crawls started over MCP block further private address ranges, and pages on localhost or in the local network render with their scripts and styles.

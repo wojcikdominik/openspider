@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { makeT, setLanguage } from "../../i18n";
@@ -470,4 +472,16 @@ it("warns before an update replaces the user's additions in the own entry, namin
   render(<ConnectPanel client="codex" desktop={desktop} />);
   expect(await screen.findByText(/entry is outdated/)).toBeVisible();
   expect(screen.queryByText(/own additions/)).not.toBeInTheDocument();
+});
+
+// spec: UI-129
+// The widths are measured in e2e/polish/anzeige-2.spec.ts; here: short last heading, columns sized by their headings.
+it("heads the tool table with short names and lets the headings size the columns", async () => {
+  await setLanguage("de");
+  openMcp("tools"); render(<McpHost desktop={desktop} />);
+  const table = await screen.findByRole("table", { name: "Werkzeuge" });
+  expect(within(table).getAllByRole("columnheader").map(h => h.textContent)).toEqual(["Freigegeben", "Werkzeug", "Klasse", "Beschreibung", "Parameter"]);
+  expect(within(table).getAllByText("Parameter (JSON-Schema)").length).toBeGreaterThan(0);
+  const css = readFileSync(resolve("src/features/mcp/mcp.css"), "utf8");
+  expect(css).toMatch(/\.os-mcp-tools-table \{ table-layout: auto; min-width: 0; \}/);
 });

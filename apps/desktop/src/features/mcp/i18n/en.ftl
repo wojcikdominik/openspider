@@ -38,6 +38,7 @@ mcp-tool = Tool
 mcp-class = Class
 mcp-description = Description
 mcp-schema = Parameters (JSON Schema)
+mcp-schema-heading = Parameters
 mcp-no-tools = No tools are available.
 mcp-token = Access token
 mcp-token-help = Copy the token into your local client. Regenerating it revokes the old token immediately. The token stays hidden until you choose Show token.
