@@ -137,7 +137,7 @@ describe("Tab, Filter und Spalten", () => {
     expect(tabLabel(getT(), "Social")).toBe("Social");
     for (const c of COLUMNS) expect(columnLabel(getT(), c)).toBe(c);
     await setLanguage("de");
-    expect(tabLabel(getT(), "Social")).toMatch(/Social/);
+    expect(tabLabel(getT(), "Social")).toBe("Social");
     const german = COLUMNS.map((c) => columnLabel(getT(), c));
     expect(german.every((c) => c.trim() !== "" && !/[{}]|^column-/.test(c))).toBe(true);
     expect(new Set(german).size).toBe(german.length);

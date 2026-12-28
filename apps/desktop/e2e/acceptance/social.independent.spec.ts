@@ -64,7 +64,7 @@ for (const [lang, structured] of [["de", "Strukturierte Daten"], ["en", "Structu
     await crawl(page, lang, true);
     const tabs = page.locator(".u10-top-tabs [role=tab]");
     const names = await tabs.allInnerTexts();
-    const social = names.findIndex((n) => /^Social/.test(n.trim()));
+    const social = names.findIndex((n) => n.trim() === "Social");
     expect(names[social - 1]?.trim()).toBe(structured);
     const table = page.locator("section.u10-table");
     await pick(page, "Open Graph Missing");
