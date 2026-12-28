@@ -14,6 +14,7 @@
 
 mod ai;
 mod catalog;
+mod overrides;
 mod render;
 
 use std::sync::OnceLock;
@@ -28,6 +29,9 @@ pub use catalog::{
     m1_source, override_share, parse_catalog, prepared_entries, texts_m1_source, validate,
     CatalogError, CatalogProblem, SplitFiles, ALLOWED_PLACEHOLDERS, OVERRIDE_REASON_PREFIXES,
     PREPARED_FILES, PRIORITY_RULES, SPLIT_FILES, TYPE_RULES,
+};
+pub use overrides::{
+    normalize as normalize_overrides, warnings as override_warnings, IssueShow, UNKNOWN_ISSUE,
 };
 pub use render::{doc_page, filter_label, matches_filter};
 
@@ -211,7 +215,6 @@ pub fn hits(
         issues
             .entry_for(tab, filter)
             .or_else(|| issues.entry_for(tab, label))
-            .filter(|e| e.default_enabled)
     };
     let cfg_json = serde_json::to_value(&cfg).map_err(|e| text(&e))?;
     for tab in &mut tabs {
@@ -252,22 +255,22 @@ pub fn hits(
 /// (Issue → Warning → Opportunity), Priorität (High → Medium → Low), `count` absteigend, Name (UI-062). Nur der
 /// mitgelieferte Katalog; Ausgabewege mit Konfiguration nehmen [`Issues::from_counts`].
 pub fn issues_from_counts(counts: &[FilterCount]) -> Vec<IssueRow> {
-    rows_from_counts(counts, &|tab, filter| entry_for(tab, filter))
+    rows_from_counts(counts, 1, &|tab, filter| {
+        entry_for(tab, filter).filter(|e| e.default_enabled)
+    })
 }
 
 fn rows_from_counts<'a>(
     counts: &[FilterCount],
+    min: u64,
     entry_for: &dyn Fn(&str, &str) -> Option<&'a CatalogEntry>,
 ) -> Vec<IssueRow> {
     let mut rows: Vec<IssueRow> = counts
         .iter()
         .filter(|c| c.state.yields_rows())
         .filter_map(|c| {
-            let n = c.count.filter(|n| *n > 0)?;
+            let n = c.count.filter(|n| *n >= min)?;
             let entry = entry_for(&c.tab, &c.filter).or_else(|| entry_for(&c.tab, &c.label))?;
-            if !entry.default_enabled {
-                return None;
-            }
             Some(IssueRow {
                 id: entry.id.clone(),
                 tab: c.tab.clone(),
