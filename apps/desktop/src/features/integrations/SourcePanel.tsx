@@ -137,6 +137,15 @@ function AccountTab({ kind, info, conn, values, onChange }: SourcePanelProps) {
           }}
         />
       )}
+      {/* INTEG-132: eigene Header nur mit ausdrücklicher Erlaubnis; der Warnhinweis steht immer daneben. */}
+      {psiLocal && values && (
+        <>
+          <Switch isSelected={bool(values.send_headers)} onChange={(v) => onChange(["send_headers"], v)}>
+            {t("integ-psi-send-headers")}
+          </Switch>
+          <Banner kind="warning">{t("integ-psi-send-headers-warning")}</Banner>
+        </>
+      )}
       {accounts.length > 0 && (oauth || keyNeeded) && (
         <RadioGroup
           label={t(oauth ? "integ-google-accounts" : "integ-saved-keys")}

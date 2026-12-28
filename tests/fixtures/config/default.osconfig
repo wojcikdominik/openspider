@@ -572,6 +572,7 @@ ignore_case = true
 enabled = false
 device = "mobile"
 local = false
+send_headers = false
 metric_groups = []
 
 [api.psi.limits]

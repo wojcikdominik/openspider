@@ -689,6 +689,9 @@ pub async fn settle(app: &App, s: &SessionInfo, action: Option<bool>) -> Result<
         crate::commands::mail::on_failed(app, &s.key);
     }
     let summary = result?;
+    if summary.lighthouse_headers_withheld {
+        app.push_notice(lighthouse_headers_notice());
+    }
     match summary.state {
         CrawlState::Failed => {
             let cause = notify_start_unreachable(app, s).await;
@@ -829,6 +832,16 @@ async fn notify_start_robots(app: &App, s: &SessionInfo) {
         }
         Ok(None) => {}
         Err(error) => tracing::warn!(?error, "Sperre der Start-URL per robots.txt nicht lesbar"),
+    }
+}
+
+/// Hinweis, dass Lighthouse in diesem Lauf ohne die eigenen Header lief (INTEG-132, Nachtrag 28.12.2026). Stufe Warnung, weil
+/// die Oberfläche Meldungen der Stufe Info nicht zeigt; Header-Namen und -Werte stehen nicht darin.
+pub fn lighthouse_headers_notice() -> Notice {
+    Notice {
+        level: NoticeLevel::Warning,
+        code: "lighthouse-headers-withheld".into(),
+        args: Default::default(),
     }
 }
 
@@ -984,10 +997,13 @@ async fn start_apis(
             })
         })
         .await;
-    if let Err(e) = result {
-        app.write_queue().unregister(&key);
-        return Err(e);
-    }
+    let collected = match result {
+        Ok(collected) => collected,
+        Err(e) => {
+            app.write_queue().unregister(&key);
+            return Err(e);
+        }
+    };
     super::close(app, &ctx.window, false);
     app.read_pool().register(key.clone(), path.clone());
     app.sessions().set_current(
@@ -1006,6 +1022,9 @@ async fn start_apis(
         .emit(app, CrawlEvent::Started(key.clone()));
     app.crawl_events()
         .emit(app, CrawlEvent::Completed(key.clone()));
+    if collected.lighthouse_headers_withheld {
+        app.push_notice(lighthouse_headers_notice());
+    }
     remember_crawl(app, path.to_string_lossy().into_owned(), &key.0).await;
     Ok(CrawlRef {
         crawl_id: key.0,

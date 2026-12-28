@@ -995,6 +995,20 @@ proptest! {
 
 // spec: INTEG-132
 #[test]
+fn lighthouse_gets_own_headers_only_when_the_profile_says_so() {
+    // Standard, ein Profil von 1.1 und ein Profil ohne die Angabe gelten als aus.
+    assert!(!CrawlConfig::default().api.psi.send_headers);
+    for rel in ["config/v1.1/default.osconfig", "config/psi-local.osconfig"] {
+        assert!(!load(rel).config.api.psi.send_headers, "{rel}");
+    }
+    let mut on = load("config/psi-local.osconfig").config;
+    on.api.psi.send_headers = true;
+    let back = CrawlConfig::load_str(&on.to_osconfig_string().unwrap()).unwrap();
+    assert_eq!(back.config.api.psi, on.api.psi);
+}
+
+// spec: INTEG-132
+#[test]
 fn psi_lighthouse_path_round_trips_and_defaults_to_empty() {
     let l = load("config/psi-local.osconfig");
     assert!(l.warnings.is_empty(), "{:?}", l.warnings);

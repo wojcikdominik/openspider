@@ -11,6 +11,9 @@ pub mod acceptance_ev03_answers;
 #[path = "../acceptance_ev03_flow.rs"]
 pub mod acceptance_ev03_flow;
 
+#[path = "../acceptance_lighthouse_headers.rs"]
+pub mod acceptance_lighthouse_headers;
+
 #[path = "../api_framework.rs"]
 pub mod api_framework;
 
