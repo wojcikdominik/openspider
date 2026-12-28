@@ -11,6 +11,9 @@ pub mod abweisungszaehler_uebersicht;
 #[path = "../acceptance_d02a_export.rs"]
 pub mod acceptance_d02a_export;
 
+#[path = "../acceptance_social_tags.rs"]
+pub mod acceptance_social_tags;
+
 #[path = "../acceptance_v01_export.rs"]
 pub mod acceptance_v01_export;
 
