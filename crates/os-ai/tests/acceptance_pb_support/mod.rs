@@ -155,6 +155,27 @@ pub fn key_values<'a>(v: &'a Value, name: &str) -> Vec<&'a Value> {
     out
 }
 
+/// Teile der Nutzernachrichten eines Requests, bei jedem der vier Anbieter: ein zusammengesetzter Text (Ollama) ist ein Teil, ein Teil
+/// ohne Text zählt mit seinem JSON.
+pub fn user_parts(body: &Value) -> Vec<String> {
+    let messages = ["input", "messages", "contents"]
+        .iter()
+        .find_map(|k| body[*k].as_array())
+        .unwrap_or_else(|| panic!("keine Nachrichten: {body}"));
+    messages
+        .iter()
+        .filter(|m| m["role"].as_str().is_none_or(|r| r == "user"))
+        .flat_map(|m| match (&m["content"], &m["parts"]) {
+            (Value::String(text), _) => vec![text.clone()],
+            (Value::Array(parts), _) | (_, Value::Array(parts)) => parts
+                .iter()
+                .map(|p| p["text"].as_str().map_or_else(|| p.to_string(), Into::into))
+                .collect(),
+            _ => vec![m.to_string()],
+        })
+        .collect()
+}
+
 /// Schreibt Segmente und ihre Zuordnung so, wie die Crawl-Analyse sie speichert (`segment_id` = Position in der Liste).
 pub fn assign(path: &Path, segments: &[(&str, &[i64])], analysis: &str) {
     let f = CrawlFile::open(path, OpenMode::ReadWrite).unwrap();

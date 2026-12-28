@@ -253,7 +253,7 @@ fn an_export_never_contains_keys_or_secret_headers() {
     cases.insert("extra_headers", p);
 
     for (name, p) in cases {
-        let mut whole = file(&[p.clone()]);
+        let mut whole = file(std::slice::from_ref(&p));
         whole["apiKey"] = json!(SECRET);
         whole["providers"] = json!({"openai": {"providerSendEmptyInput": true, "apiKey": SECRET,
                                                "headers": {"x-api-key": SECRET}}});

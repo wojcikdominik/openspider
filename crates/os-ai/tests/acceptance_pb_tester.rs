@@ -90,15 +90,18 @@ async fn the_shown_input_is_exactly_what_the_provider_receives() {
             );
         }
         let content: String = long.chars().take(5_000).collect();
-        assert_eq!(
-            r.input,
-            [
-                "Titel „MARK-TITLE-1“\nhttps://shop.test/mark-url/1".to_string(),
-                content
-            ],
-            "{}",
-            target.0
-        );
+        let prompt = "Titel „MARK-TITLE-1“\nhttps://shop.test/mark-url/1".to_string();
+        if target.0 == "ollama" {
+            // Klarstellung 28.12.2026: ein zusammengesetzter Text erscheint genau so, wie er gesendet wurde.
+            assert_eq!(r.input.len(), 1, "ollama");
+            assert_eq!(r.input, user_parts(&json_body(&sent[0])), "ollama");
+            assert!(r.input[0].contains(&prompt), "ollama: Prompt fehlt");
+            assert!(r.input[0].contains(&content), "ollama: Inhalt fehlt");
+            let longer: String = long.chars().take(5_001).collect();
+            assert!(!r.input[0].contains(&longer), "ollama: nicht gekürzt");
+        } else {
+            assert_eq!(r.input, [prompt, content], "{}", target.0);
+        }
         assert!(r.truncated, "{}", target.0);
         assert_eq!(r.system, "Antworte auf Deutsch.", "{}", target.0);
         assert!(
