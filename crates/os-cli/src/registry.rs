@@ -279,7 +279,7 @@ fn resolve_any(kind: Kind, input: &str, cfg: &os_model::CrawlConfig) -> Option<R
                 _ => None,
             }
         }
-        // Keine Tabelle, deshalb nicht im Katalog: geschrieben von [`crate::ai::export_action_plan`].
+        // Keine Tabelle, deshalb nicht im Katalog: geschrieben von [`crate::ai::action_plan::export`].
         Kind::Report if normalize(input) == normalize(ACTION_PLAN) => {
             Some(Resolved::Report(ACTION_PLAN.to_string()))
         }

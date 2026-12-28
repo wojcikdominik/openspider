@@ -14,6 +14,7 @@ use os_model::{CrawlConfig, CrawlId, LoadedConfig, SetError, SystemClock};
 use os_store::paths::AppPaths;
 use os_store::{registry, CrawlFile, OpenMode};
 
+use crate::ai::action_plan::PlanFormat;
 use crate::args::RunArgs;
 use crate::exit::CliError;
 use crate::registry::{self as names, Kind, Resolved};
@@ -117,8 +118,9 @@ pub struct Plan {
     pub evnxt: Option<crate::evnxt::SendRequest>,
     /// KI-Auftrag des Aufrufs (AI-022); `None` ohne KI-Optionen.
     pub ai: Option<crate::ai::AiPlan>,
-    /// Maßnahmenplan der KI-Zusammenfassung schreiben (`--save-report "AI:Action Plan"`); steht nicht in `exports`.
-    pub action_plan: bool,
+    /// Maßnahmenplan der KI-Zusammenfassung in diesem Format schreiben (`--save-report "AI:Action Plan"`); steht nicht
+    /// in `exports`.
+    pub action_plan: Option<PlanFormat>,
     /// Gespeicherte Abfrage für `--export-query`.
     pub export_query: Option<crate::ai::query::ExportQuery>,
     /// Testschnittstelle des Zielschutzes (OUT-275 „Testfixture“). [`build`] und alle anderen Bauwege setzen
@@ -138,18 +140,26 @@ fn set_error(e: &SetError) -> CliError {
     CliError::usage(msg)
 }
 
-fn parse_format(args: &RunArgs) -> Result<Format, CliError> {
+/// Werte von `--export-format` für Tabellen (OUT-195).
+const TABLE_FORMATS: &str = "csv, xls, xlsx, gsheet";
+
+/// Format der Tabellen, dazu das des Maßnahmenplans, wenn `--export-format` eines nennt (OUT-194). Die beiden Listen
+/// überschneiden sich nicht: Was für die eine Art nicht gilt, lässt sie bei ihrem Standard.
+fn parse_format(args: &RunArgs) -> Result<(Format, Option<PlanFormat>), CliError> {
     let Some(raw) = args.export_format.as_deref() else {
-        return Ok(Format::Csv);
+        return Ok((Format::Csv, None));
     };
     match raw.trim().to_ascii_lowercase().as_str() {
-        "csv" => Ok(Format::Csv),
-        "xlsx" => Ok(Format::Xlsx),
-        "xls" | "gsheet" => Ok(Format::Csv),
-        other => Err(CliError::usage(format!(
-            "unbekanntes Exportformat '{other}' – gültig: csv, xls, xlsx, gsheet \
-            "
-        ))),
+        "csv" | "xls" | "gsheet" => Ok((Format::Csv, None)),
+        "xlsx" => Ok((Format::Xlsx, None)),
+        other => match PlanFormat::parse(other) {
+            Some(format) => Ok((Format::Csv, Some(format))),
+            None => Err(CliError::usage(format!(
+                "unbekanntes Exportformat '{other}' – gültig: {TABLE_FORMATS}; nur für den Report '{}': {}",
+                names::ACTION_PLAN,
+                PlanFormat::NAMES
+            ))),
+        },
     }
 }
 
@@ -578,7 +588,7 @@ fn build_impl(
     }
     // OUT-275: Zielschutz nur aus Schalter und Umgebung dieses Aufrufs (ungültige Werte → Exit-Code 2).
     let protection = crate::targets::from_invocation(args, env, rep)?;
-    let format = parse_format(args)?;
+    let (format, plan_format) = parse_format(args)?;
     let xls = args
         .export_format
         .as_deref()
@@ -807,6 +817,26 @@ fn build_impl(
     if !task_mode {
         resolve_exports(args, &named, preview, None)?;
     }
+    let is_action_plan =
+        |e: &Resolved| matches!(e, Resolved::Report(name) if name == names::ACTION_PLAN);
+    let action_plan = exports
+        .iter()
+        .any(is_action_plan)
+        .then(|| plan_format.unwrap_or_default());
+    if let Some(format) = plan_format {
+        let (name, format) = (names::ACTION_PLAN, format.extension());
+        if action_plan.is_none() {
+            return Err(CliError::usage(format!(
+                "--export-format {format} gilt nur für den Report '{name}' (--save-report \"{name}\"); \
+                 andere Exporte: {TABLE_FORMATS}"
+            )));
+        }
+        if exports.len() > 1 || !crawl_path_urls.is_empty() || export_query.is_some() {
+            rep.info(format!(
+                "Hinweis: --export-format {format} gilt nur für '{name}'; die übrigen Exporte werden als CSV geschrieben"
+            ));
+        }
+    }
     if batch.is_some_and(|b| b.single_workbook) && xls {
         return Err(CliError::usage(
             "--single-workbook benötigt xlsx oder gsheet",
@@ -860,6 +890,16 @@ fn build_impl(
                 "JavaScript-Rendering: {e}; Chromium installieren: openspider --install-browser"
             ))
         })?;
+    }
+
+    // AI-107: Ohne Chromium kein PDF; das steht vor einem Lauf fest, der Zeit und Geld kostet.
+    if action_plan == Some(PlanFormat::Pdf)
+        && ai
+            .as_ref()
+            .is_some_and(|ai| ai.tasks.contains(&crate::ai::AiTask::Audit))
+    {
+        crate::ai::action_plan::check_pdf(config.rendering.chromium_path.as_deref())
+            .map_err(CliError::usage)?;
     }
 
     // OUT-275: Mit `block` lehnen Host-Auflösung mit Port, eigene Header `Host`/`X-Forwarded-Host` und ein wirksamer
@@ -921,9 +961,7 @@ fn build_impl(
         .or(project_default_name)
         .unwrap_or_default();
 
-    let tables = exports.len();
-    exports.retain(|e| !matches!(e, Resolved::Report(name) if name == names::ACTION_PLAN));
-    let action_plan = exports.len() < tables;
+    exports.retain(|e| !is_action_plan(e));
 
     Ok(Plan {
         api_secrets: None,

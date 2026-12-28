@@ -1277,9 +1277,10 @@ async fn export_phase(
     if signals.is_interrupted() {
         return ExportEnd::Interrupted;
     }
-    if plan.action_plan {
+    if let Some(format) = plan.action_plan {
         let name = crate::registry::ACTION_PLAN;
-        match crate::ai::export_action_plan(&file, out) {
+        let chromium = plan.config.rendering.chromium_path.as_deref();
+        match crate::ai::action_plan::export(&file, out, format, chromium).await {
             Ok(Some(path)) => {
                 rep.note_export(&path);
                 rep.info(format!("Export: {}", path.display()));

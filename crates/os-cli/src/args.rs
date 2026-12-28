@@ -277,7 +277,8 @@ pub struct RunArgs {
     #[arg(long, value_name = "URL[,URL…]", help_heading = "Exporte")]
     pub export_crawl_path: Vec<String>,
 
-    /// Format der Exporte: csv (Standard), xls, xlsx oder gsheet (verbundenes Google-Konto).
+    /// Format der Exporte: csv (Standard), xls, xlsx oder gsheet (verbundenes Google-Konto). Nur für den Report
+    /// `AI:Action Plan`: md (Standard), html, pdf (braucht Chromium) oder docx; andere Exporte bleiben dabei CSV.
     #[arg(long, value_name = "FORMAT", help_heading = "Exporte")]
     pub export_format: Option<String>,
 

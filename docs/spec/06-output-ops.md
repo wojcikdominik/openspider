@@ -1905,6 +1905,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 - **Akzeptanzkriterien:**
   - [ ] `gsheet` ohne Konto → Exit-Code 2 vor dem Crawl.
   - [ ] Unbekanntes Format → Exit-Code 2 mit Liste gültiger Werte.
+- **Klarstellung 28.12.2026 (OS-Festlegung, gemischte Aufrufe):** `md`, `html`, `pdf` und `docx` gelten nur für den Report `AI:Action Plan` (OUT-194), `csv`, `xls`, `xlsx` und `gsheet` nur für alle anderen Exporte. Nennt der Aufruf ein Format der einen Art, bleibt die andere bei ihrem Standard (`md` bzw. `csv`); die Ausgabe weist darauf hin, wenn andere Exporte deshalb als CSV entstehen. Eines der vier Dokumentformate ohne den Report `AI:Action Plan` → Exit-Code 2 vor dem Crawl. Ein PDF braucht Chromium: Soll der Aufruf den Plan erst erstellen (AI-022) und fehlt Chromium, endet er vor dem ersten Abruf mit Exit-Code 2 und dem Hinweis auf `--install-browser`; bei einem vorhandenen Plan ist es ein Exportfehler (Exit-Code 4).
 - **Testfixture:** CLI-Test.
 
 ### OUT-196 Zusätzliche Export-Optionen
