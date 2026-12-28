@@ -48,6 +48,30 @@ pub trait Fetch: Send + Sync + 'static {
 
     /// Ruft die URL ab.
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>>;
+
+    /// Wie [`Fetch::fetch`], aber ohne eigene Header und ohne `Accept-Language`: für Hosts außerhalb der Crawl-Domain
+    /// (CRAWL-115). Zweck, Grenzen, Anmeldung und Cookies bleiben unverändert. Ein Abrufer, der einen anderen umhüllt,
+    /// muss die Methode weiterreichen; der Standard gilt für Abrufer ohne eigene Header.
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        self.fetch(req)
+    }
+
+    /// [`Fetch::fetch_foreign`], wenn `foreign` gesetzt ist, sonst [`Fetch::fetch`]. Ob ein Host fremd ist, entscheidet der
+    /// Aufrufer, je Sprung einer Weiterleitung neu.
+    fn fetch_scoped(
+        &self,
+        req: FetchRequest,
+        foreign: bool,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        if foreign {
+            self.fetch_foreign(req)
+        } else {
+            self.fetch(req)
+        }
+    }
 }
 
 pub use os_model::FetchPurpose;

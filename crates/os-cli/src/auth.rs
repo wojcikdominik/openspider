@@ -239,13 +239,67 @@ impl Fetch for ProfileFetcher {
             Some(self.cookies.clone())
         })
     }
-    fn fetch(
+    fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        self.send(req, false)
+    }
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        self.send(req, true)
+    }
+}
+
+impl ProfileFetcher {
+    fn send(
         &self,
         mut req: FetchRequest,
+        foreign: bool,
     ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
         if !self.cookies.is_empty() {
             req.cookies = Some(self.cookies.clone());
         }
-        self.fetcher.fetch(req)
+        self.fetcher.fetch_scoped(req, foreign)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use os_fetch::{FetchOutcome, FetchPurpose};
+    use os_testsite::TestSite;
+
+    // spec: CRAWL-115
+    #[tokio::test]
+    async fn foreign_hosts_get_no_own_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "x").unwrap();
+        let site = TestSite::start_dir(dir.path(), 0).await.unwrap();
+        let mut cfg = CrawlConfig::default();
+        cfg.http.headers = vec![os_model::HeaderEntry {
+            name: "X-Fixture".into(),
+            value: "intern".into(),
+            host: None,
+        }];
+        cfg.network.resolve = vec![format!("extern.test={}", site.addr())];
+        let fetcher = AuthSession::default()
+            .fetcher(&cfg, Arc::new(SystemClock))
+            .unwrap();
+        for foreign in [false, true] {
+            let request = FetchRequest {
+                url: format!("http://extern.test:{}/", site.port())
+                    .parse()
+                    .unwrap(),
+                purpose: FetchPurpose::RobotsTxt,
+                cookies: None,
+                max_body_bytes: 1024,
+                attempt: 0,
+                body_limit: Default::default(),
+            };
+            let result = fetcher.fetch_scoped(request, foreign).await;
+            assert!(matches!(result.outcome, FetchOutcome::Response(_)));
+            let seen = site.requests().pop().unwrap();
+            assert_eq!(seen.header("x-fixture").is_none(), foreign);
+        }
     }
 }

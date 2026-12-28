@@ -183,25 +183,42 @@ impl Fetch for ProtectedFetcher {
     }
 
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
-        Box::pin(async move {
-            let started_at = SystemClock.now();
-            let failure = match self.addresses(&req).await {
-                Ok(addrs) => match self.client(&req, addrs) {
-                    Ok(client) => return self.inner.fetch_with_pinned(req, &client).await,
-                    Err(e) => (NoResponseReason::ConnectionError, e.to_string()),
-                },
-                Err(failure) => failure,
-            };
-            FetchResult {
-                url: req.url,
-                started_at,
-                outcome: FetchOutcome::NoResponse {
-                    reason: failure.0,
-                    detail: failure.1,
-                    elapsed_ms: 0,
-                },
-            }
-        })
+        Box::pin(self.fetch_guarded(req, false))
+    }
+
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        Box::pin(self.fetch_guarded(req, true))
+    }
+}
+
+impl ProtectedFetcher {
+    /// Abruf nur über geprüfte Adressen; `foreign` wie bei [`Fetch::fetch_scoped`] (CRAWL-115).
+    async fn fetch_guarded(&self, req: FetchRequest, foreign: bool) -> FetchResult {
+        let started_at = SystemClock.now();
+        let failure = match self.addresses(&req).await {
+            Ok(addrs) => match self.client(&req, addrs) {
+                Ok(client) => {
+                    return self
+                        .inner
+                        .fetch_scoped_with_pinned(req, &client, foreign)
+                        .await
+                }
+                Err(e) => (NoResponseReason::ConnectionError, e.to_string()),
+            },
+            Err(failure) => failure,
+        };
+        FetchResult {
+            url: req.url,
+            started_at,
+            outcome: FetchOutcome::NoResponse {
+                reason: failure.0,
+                detail: failure.1,
+                elapsed_ms: 0,
+            },
+        }
     }
 }
 
@@ -478,5 +495,51 @@ mod tests {
         assert_eq!(reason, "blocked_private_target");
         assert_eq!(status, "Blocked (private target)");
         assert!(site.requests().iter().all(|r| r.host == "public.test"));
+    }
+
+    // spec: CRAWL-115
+    #[tokio::test]
+    async fn foreign_hosts_get_no_own_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "x").unwrap();
+        let site = os_testsite::TestSite::start_dir(dir.path(), 0)
+            .await
+            .unwrap();
+        let mut cfg = CrawlConfig::default();
+        cfg.http.headers = vec![os_model::HeaderEntry {
+            name: "X-Fixture".into(),
+            value: "intern".into(),
+            host: None,
+        }];
+        cfg.network.resolve = vec![format!("extern.test={}", site.addr())];
+        let guard = protected(&cfg, true);
+        for foreign in [false, true] {
+            let url = format!("http://extern.test:{}/", site.port());
+            let result = guard
+                .fetch_scoped(request(&url, FetchPurpose::RobotsTxt), foreign)
+                .await;
+            assert!(matches!(result.outcome, FetchOutcome::Response(_)));
+            let seen = site.requests().pop().unwrap();
+            assert_eq!(seen.header("x-fixture").is_none(), foreign);
+        }
+        // Der Zielschutz gilt auf beiden Wegen.
+        let blocking = protected(&cfg, false);
+        let before = site.requests().len();
+        for foreign in [false, true] {
+            let result = blocking
+                .fetch_scoped(
+                    request("http://extern.test/", FetchPurpose::RobotsTxt),
+                    foreign,
+                )
+                .await;
+            assert!(matches!(
+                result.outcome,
+                FetchOutcome::NoResponse {
+                    reason: NoResponseReason::BlockedPrivateTarget,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(site.requests().len(), before);
     }
 }
