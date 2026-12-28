@@ -127,7 +127,7 @@ export-name-request-log = Anfrageprotokoll
 export-name-ai-crawler-access = Zugriff der KI-Crawler
 
 # M4-R0a: vorbereitete Exporte und Reports (docs/plan/M4.md 4.7.1)
-export-name-social = Social Media
+export-name-social = Social
 export-name-all-social-images = Alle Vorschaubilder
 export-name-images-missing-title-attribute = Bilder ohne title-Attribut
 export-name-dataforseo = DataForSEO-Daten

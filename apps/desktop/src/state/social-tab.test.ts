@@ -33,6 +33,7 @@ it("Tab, Filter und Spalten haben Bezeichnungen in Deutsch und Englisch", async 
     const wanted = [canonKey("tab", "Social"), ...filters.map(f => canonKey("filter", f)), ...columns.map(c => canonKey("column", c))];
     expect(wanted.filter(key => !keys.has(key)), lang).toEqual([]);
   }
+  for (const lang of ["de", "en"]) expect(i18n.translate(lang, canonKey("tab", "Social")), lang).toBe("Social");
   const over = { id: "Social Image Over 5 MB", labelTemplate: "Social Image Over {social.image_max_bytes} MB" };
   const label = (lang: string) => filterLabel((key, args, options) => i18n.translate(lang, key, args, options), over).replace(/[\u2066-\u2069]/g, "");
   expect(label("de")).toBe("Vorschaubild über 5 MB");
