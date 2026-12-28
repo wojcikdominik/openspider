@@ -626,7 +626,7 @@ jobs:
           echo "--- Ende ---"
 
   # Weitere Teile der Rust-Tests unter Windows (27.11.2026, s. Schritt "Rust tests" im Job `ci`). 25.12.2026: zwei Teile
-  # statt einem (B: os-analyze, os-app, os-export, os-ai; C: os-cli, os-store), Auswahl und Messwerte in
+  # statt einem, 28.12.2026: drei (B: os-app; C: os-cli, os-store; D: os-ai, os-analyze, os-export), Auswahl und Messwerte in
   # scripts/ci/tests-windows-teile.sh. Gleiche Grenze von 50 min für die reine Testausführung je Teil; Kompilieren in einem
   # eigenen Schritt.
   ci-tests-b:
@@ -636,7 +636,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        teil: [B, C]
+        teil: [B, C, D]
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
@@ -649,7 +649,7 @@ jobs:
           toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: tests-b${{ matrix.teil == 'C' && '-c' || '' }}
+          key: tests-b${{ matrix.teil == 'C' && '-c' || matrix.teil == 'D' && '-d' || '' }}
       - name: Paketauswahl bestimmen und prüfen
         env:
           TEIL: ${{ matrix.teil }}
