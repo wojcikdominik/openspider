@@ -1517,6 +1517,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   2. Neben der Einstellung steht der Warnhinweis: „Lighthouse schickt diese Header an alle Hosts, von denen die Seite etwas lädt, auch an fremde. Nicht mit Zugangsdaten nutzen, wenn die Seite fremde Inhalte einbindet.“
   3. Ist sie an, bekommt Lighthouse die Header, die für den Host der geprüften Seite gelten (Host-Angabe nach CRAWL-115), und nur, wenn diese Seite im Crawl intern ist.
   4. Ist sie aus und gelten für den Host der Seite eigene Header, läuft Lighthouse ohne sie. Der Crawl meldet das genau einmal je Lauf als Hinweis: „Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.“ Header-Namen und -Werte stehen nie in der Meldung.
+  5. Das Umstellen löst die Frage „Löschen und neu laden“ (INTEG-010) nicht aus, wie beim Pfad zu Lighthouse. Über MCP lässt sich die Einstellung nicht überschreiben; ein Agent bekommt sie nur über ein Profil, in dem der Nutzer sie eingeschaltet hat.
   - [ ] Eigener Header gesetzt, Einstellung aus: Der Lighthouse-Aufruf enthält kein `--extra-headers`, es entsteht keine Header-Datei, der Hinweis erscheint einmal.
   - [ ] Einstellung an: Der Aufruf enthält genau die für den Host der Seite geltenden Header; die Header-Datei ist nach dem Lauf gelöscht.
   - [ ] Ohne eigene Header kein Hinweis, gleich wie die Einstellung steht. Quelle Remote schickt nie eigene Header an Google.
