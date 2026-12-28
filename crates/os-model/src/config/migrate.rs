@@ -9,12 +9,14 @@
 //! * **Version 1 → 2** (M2-F01): rein additiv, kein Schlüssel ändert Ort oder Bedeutung. Kommentare der Datei
 //!   gehen beim Neuschreiben verloren (sie bleiben in der Sicherung); unbekannte Schlüssel werden nicht
 //!   übernommen und im Bericht genannt.
+//! * Ein Profil im JSON-Format (OUT-288) bleibt JSON.
 //! * Dateien mit gleicher oder neuerer Version werden nicht verändert.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::config::io::ConfigLoadError;
+use crate::config::json::{parse_document, ProfileFormat};
 use crate::config::{CrawlConfig, CONFIG_SCHEMA_VERSION};
 
 /// Ergebnis einer Migration.
@@ -51,19 +53,24 @@ const V2_SECTIONS: [&str; 15] = [
     "sitemap_gen",
 ];
 
+/// `src` ohne BOM.
 fn file_version(src: &str) -> u32 {
-    let src = src.strip_prefix('\u{feff}').unwrap_or(src);
-    toml::from_str::<toml::Table>(src)
+    parse_document(src)
         .ok()
-        .and_then(|t| t.get("schema_version").and_then(toml::Value::as_integer))
-        .and_then(|v| u32::try_from(v).ok())
+        .and_then(|t| {
+            t.get_ref()
+                .get("schema_version")
+                .and_then(|v| v.get_ref().as_integer())
+                .and_then(|i| u32::from_str_radix(i.as_str(), i.radix()).ok())
+        })
         .unwrap_or(1)
 }
 
 /// Migriert den Text einer `.osconfig` auf die aktuelle Version. Gibt den neuen Text und den Bericht zurück;
 /// bei gleicher oder neuerer Version ist der Text unverändert (`from_version == to_version` bzw. größer).
 pub fn migrate_toml(src: &str) -> Result<(String, MigrationReport), ConfigLoadError> {
-    let from = file_version(src);
+    let body = src.strip_prefix('\u{feff}').unwrap_or(src);
+    let from = file_version(body);
     if from >= CONFIG_SCHEMA_VERSION {
         return Ok((
             src.to_string(),
@@ -77,10 +84,14 @@ pub fn migrate_toml(src: &str) -> Result<(String, MigrationReport), ConfigLoadEr
         ));
     }
     let loaded = CrawlConfig::load_str(src)?;
-    let present: Vec<String> =
-        toml::from_str::<toml::Table>(src.strip_prefix('\u{feff}').unwrap_or(src))
-            .map(|t| t.keys().cloned().collect())
-            .unwrap_or_default();
+    let present: Vec<String> = parse_document(body)
+        .map(|t| {
+            t.get_ref()
+                .keys()
+                .map(|k| k.get_ref().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
     let added_sections = V2_SECTIONS
         .iter()
         .filter(|s| !present.iter().any(|p| p == *s))
@@ -94,7 +105,7 @@ pub fn migrate_toml(src: &str) -> Result<(String, MigrationReport), ConfigLoadEr
         .collect();
     let text = loaded
         .config
-        .to_osconfig_string()
+        .to_profile_string(ProfileFormat::of_text(src))
         .map_err(|e| ConfigLoadError {
             file: None,
             line: None,

@@ -65,7 +65,12 @@ pub struct OpenRequest {
 }
 
 fn classify(path: PathBuf) -> Option<OpenRequest> {
-    let kind = OpenKind::from_extension(path.extension()?.to_str()?)?;
+    // OUT-288: Konfigurationen gibt es auch als `.osconfig.json`; andere `.json`-Dateien gehören nicht OpenSpider.
+    let kind = if os_model::config::is_profile_file_name(&path) {
+        OpenKind::Config
+    } else {
+        OpenKind::from_extension(path.extension()?.to_str()?)?
+    };
     Some(OpenRequest { kind, path })
 }
 

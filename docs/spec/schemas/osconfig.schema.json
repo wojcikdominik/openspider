@@ -2587,13 +2587,78 @@
       },
       "type": "object"
     },
+    "IssueOverride": {
+      "description": "Anpassung eines Issues: nur die Werte, die vom Katalog abweichen (UI-151).",
+      "properties": {
+        "enabled": {
+          "description": "Eingeschaltet; ohne Wert gilt der Katalog.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Kennung im Issue-Katalog, z. B. `page-titles-duplicate`.",
+          "type": "string"
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssuePriority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Priorität; ohne Wert gilt der Katalog."
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssueType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Typ; ohne Wert gilt der Katalog."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "IssuePriority": {
+      "enum": [
+        "High",
+        "Medium",
+        "Low"
+      ],
+      "type": "string"
+    },
+    "IssueType": {
+      "enum": [
+        "Issue",
+        "Warning",
+        "Opportunity"
+      ],
+      "type": "string"
+    },
     "IssuesConfig": {
-      "description": "Issue-Berechnung (CRAWL-089).",
+      "description": "Issue-Berechnung (CRAWL-089) und eigene Einstufung (UI-151).",
       "properties": {
         "ignore_non_indexable": {
           "default": true,
           "description": "Nicht indexierbare URLs aus Problemfiltern ausnehmen.",
           "type": "boolean"
+        },
+        "overrides": {
+          "description": "Abweichungen vom Issue-Katalog (UI-151); ohne Abweichung fehlt der Abschnitt in der Datei.",
+          "items": {
+            "$ref": "#/$defs/IssueOverride"
+          },
+          "type": "array"
         }
       },
       "type": "object"

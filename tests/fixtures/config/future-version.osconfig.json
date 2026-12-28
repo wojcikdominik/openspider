@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wojcikdominik/openspider/main/docs/spec/schemas/osconfig.schema.json",
+  "schema_version": 3,
+  "generator": "openspider 9.9.0",
+  "mode": "list",
+  "speed": {
+    "threads": 12,
+    "adaptive": true
+  },
+  "ai": {
+    "provider": "beispiel"
+  }
+}

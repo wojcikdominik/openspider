@@ -292,6 +292,53 @@ fn all_fixture_configurations_validate_against_the_schema() {
     }
 }
 
+// spec: OUT-288
+#[test]
+fn json_profiles_validate_against_the_schema() {
+    fn json_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let p = entry.unwrap().path();
+            if p.is_dir() {
+                json_files(&p, out);
+            } else if p.to_string_lossy().ends_with(".osconfig.json") {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    json_files(&repo_root().join("tests/fixtures/config"), &mut files);
+    let mut valid = 0;
+    for file in files {
+        // `null` steht für ein fehlendes Feld (OUT-288); das Schema beschreibt die geschriebene Form ohne `null`.
+        if file.ends_with("null-values.osconfig.json") {
+            continue;
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        let raw = serde_json::from_str::<Value>(&text);
+        if is_expected_invalid(&file) {
+            assert!(
+                raw.map_or(true, |v| !schema_errors(&v).is_empty()),
+                "{}",
+                file.display()
+            );
+            continue;
+        }
+        valid += 1;
+        assert_eq!(schema_errors(&raw.unwrap()), Vec::<String>::new());
+        // Was aus der Datei wieder geschrieben wird, ist ebenso gültig.
+        let config = CrawlConfig::load_str(&text).unwrap().config;
+        let written = config.to_profile_string(ProfileFormat::Json).unwrap();
+        let written: Value = serde_json::from_str(&written).unwrap();
+        assert_eq!(
+            schema_errors(&written),
+            Vec::<String>::new(),
+            "{}",
+            file.display()
+        );
+    }
+    assert!(valid >= 8, "{valid}");
+}
+
 // spec: OUT-221, CRAWL-132
 #[test]
 fn schema_covers_every_key_the_writer_emits() {

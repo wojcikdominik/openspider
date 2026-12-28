@@ -199,6 +199,11 @@ fn build_config(
             rep.warn(format!("Konfiguration: {issue}"));
         }
     }
+    // UI-151: unbekannte Issue-Kennungen werden übergangen, das Laden geht weiter.
+    for mut issue in os_analyze::issues::override_warnings(&loaded.config) {
+        (issue.line, issue.column) = loaded.location(&issue.path).unzip();
+        rep.warn(format!("Konfiguration: {issue}"));
+    }
     // OUT-201 / INTEG-017: apply selections before validating and before creating a crawl.
     apply_api_options(&mut loaded.config, args)?;
     let report = loaded.validate();

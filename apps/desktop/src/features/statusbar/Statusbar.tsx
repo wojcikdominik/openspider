@@ -29,7 +29,7 @@ export function useStatusSnapshot(): SessionState {
     const paint = () => { timer = undefined; painted = Date.now(); setSnapshot(useSession.getState()); };
     const off = useSession.subscribe((next, before) => {
       if (next.crawl === before.crawl && next.finishingShown === before.finishingShown && next.mcp === before.mcp && next.throttled === before.throttled &&
-        next.crawlDelays === before.crawlDelays && next.openingCrawl === before.openingCrawl && next.openError === before.openError &&
+        next.crawlDelays === before.crawlDelays && next.rejectedSitemaps === before.rejectedSitemaps && next.openingCrawl === before.openingCrawl && next.openError === before.openError &&
         next.analysis === before.analysis && next.analysisStarting === before.analysisStarting && next.analysisResult === before.analysisResult) return;
       if (timer !== undefined) return;
       const since = Date.now() - painted;
@@ -111,7 +111,7 @@ export function crawlPhaseText(t: (key: string) => string, crawl: SessionState["
 export function Statusbar() {
   const t = useT();
   const f = useFormat();
-  const { crawl: c, finishingShown, mcp, throttled, crawlDelays, openingCrawl, openError, analysis: storedAnalysis, analysisStarting, analysisResult } = useStatusSnapshot();
+  const { crawl: c, finishingShown, mcp, throttled, crawlDelays, rejectedSitemaps, openingCrawl, openError, analysis: storedAnalysis, analysisStarting, analysisResult } = useStatusSnapshot();
   const analysis = analysisStarting ? { steps: [], running: true, current: null, percent: 0 } : storedAnalysis;
   const [sessionLost, setSessionLost] = useState(false);
   useEffect(() => {
@@ -144,6 +144,7 @@ export function Statusbar() {
     <span data-testid="crawl-phase">{phase}{c?.endReason === "limit_reached" && ` (${t("status-limit")})`}</span>
     {throttledHosts(throttled).length > 0 ? <ThrottleHint hosts={throttledHosts(throttled)} /> : MEMORY_THROTTLE in throttled && <span className="os-status-warning">{t("status-throttled")}</span>}
     {c?.phase === "running" && delayEntries(crawlDelays).map(entry => <span key={entry.key} title={entry.hosts.join(", ")}>{t(entry.messageKey, { seconds: f.decimal(entry.seconds), effectiveSeconds: f.decimal(entry.effectiveSeconds) })}</span>)}
+    {rejectedSitemaps.map(({ entry, relative }, i) => <span key={i} className="os-status-warning" data-testid="status-sitemap-rejected">{t(relative ? "status-sitemap-relative" : "status-sitemap-invalid", { entry })}</span>)}
     <span>{t("status-rate", { value: f.decimal(c?.rate ?? 0) })}</span>
     <span>{t("status-average", { value: f.decimal(c?.avgRate ?? 0) })}</span>
     <span>{t("status-count", { done: f.integer(c?.crawled ?? 0), total: f.integer((c?.crawled ?? 0) + (c?.queued ?? 0)), percent: c?.percent ?? 0 })}</span>
