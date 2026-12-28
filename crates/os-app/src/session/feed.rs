@@ -107,6 +107,9 @@ pub fn from_progress(id: String, m: CrawlModeDto, owner: CrawlOwner, p: &Progres
         memory_limit_bytes: p.memory_limit_bytes,
         merging: None,
         finishing: finishing(p),
+        paused_hosts: (p.state == CrawlState::Running && !p.paused_hosts.is_empty())
+            .then(|| p.paused_hosts.iter().map(Into::into).collect()),
+        waiting_for_hosts: (p.state == CrawlState::Running && p.waiting_for_hosts).then_some(true),
         start_url: None,
     }
 }
@@ -334,6 +337,8 @@ pub(super) async fn refresh_aligned(
                         memory_limit_bytes: None,
                         merging: None,
                         finishing: None,
+                        paused_hosts: None,
+                        waiting_for_hosts: None,
                         start_url: None,
                     });
                     if before.last.is_none() || seq != before.seq {
@@ -370,6 +375,8 @@ pub(super) async fn refresh_aligned(
                     status.active_threads = 0;
                     status.rate = 0.0;
                     status.finishing = None;
+                    status.paused_hosts = None;
+                    status.waiting_for_hosts = None;
                 }
                 tx.commit()?;
                 if seq != before.seq && ids.len() <= CHANGE_LIMIT as usize {
@@ -560,6 +567,8 @@ pub(super) fn settled(app: &App, s: &SessionInfo, progress: &Progress) {
     status.active_threads = 0;
     status.rate = 0.0;
     status.finishing = None;
+    status.paused_hosts = None;
+    status.waiting_for_hosts = None;
     status.start_url = start_url;
     if progress.state == CrawlState::Completed {
         status.percent = completed_percent(

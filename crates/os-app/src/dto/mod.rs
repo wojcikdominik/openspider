@@ -38,6 +38,7 @@ pub mod events;
 /// evnxt-Konto und „An die Cloud senden“ (EV-04, additiv).
 pub mod evnxt;
 pub mod export;
+pub mod host_pause;
 pub mod mail;
 pub mod mcp;
 /// Chromium-Bereitstellung (M3-K01, K2-61 additiv).
@@ -66,6 +67,7 @@ pub use error::*;
 pub use events::*;
 pub use evnxt::*;
 pub use export::*;
+pub use host_pause::*;
 pub use mail::*;
 pub use mcp::*;
 pub use render_provision::*;
@@ -497,6 +499,10 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         ErrorRecheckArgs,
         ErrorRecheckPreview,
         ErrorRecheckResult,
+        // CRAWL-149 (28.12.2026, additiv): Host-Pause bei Nichtantwort.
+        PausedHostDto,
+        HostActionDto,
+        HostActionArgs,
     )
 }
 
@@ -952,4 +958,7 @@ pub const TYPE_NAMES: &[&str] = &[
     "ErrorRecheckArgs",
     "ErrorRecheckPreview",
     "ErrorRecheckResult",
+    "PausedHostDto",
+    "HostActionDto",
+    "HostActionArgs",
 ];
