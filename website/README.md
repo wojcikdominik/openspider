@@ -4,8 +4,8 @@
 `/en/`, jeweils Funktionen, Download/Installation, FAQ, Impressum und Datenschutz und
 404-Seite. Gemeinsames CSS, Bilder und Icons liegen unter `site/assets/`.
 Keine Laufzeitabhängigkeiten. Browser-JavaScript gibt es nur ergänzend: `assets/beta-feedback.js`
-(Versionsvorbelegung im Beta-Formular) , `assets/netz.js` (Szene der Startseite) und
-`assets/zeitachse.js`; alle Seiten funktionieren ohne.
+(Versionsvorbelegung im Beta-Formular), `assets/netz.js` (Szene der Startseite), `assets/faden.js` (Spinne am Faden) und
+`assets/zeitachse.js` (Beispieldaten auf `/enterprise/`); alle Seiten funktionieren ohne.
 Das Formular sendet an `POST /api/feedback`, siehe `api/README.md` (PHP, nicht Teil von `site/`).
 Die Danke-Seiten `/beta/danke/` und `/en/beta/thanks/` sind `noindex` und stehen nicht in der Sitemap.
 Das bestehende Verzeichnis `placeholder/` bleibt unverändert.
@@ -46,23 +46,39 @@ unter x64-Emulation, und die aktuelle stabile Version. Keine Leistungszahlen ode
 Veröffentlichungstermine. Alle Seiten beschreiben die aktuelle stabile Version; Funktionen, die erst mit
 der nächsten Version kommen, stehen dort noch nicht.
 
-## Neue Gestaltung, gemeinsame Teile und Crawl-Szene
+## Gestaltung, gemeinsame Teile und Crawl-Szene
 
-Startseite, `/teams/` und `/enterprise/` nutzen `assets/openspider.css` und `assets/netz.js`; alle übrigen Seiten bleiben
-vorerst bei `assets/site.css`. Kopf und Fuß dieser Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt
-einen echten Crawl von openspider.de aus `website/demo/openspider-de.json`.
+Die deutschen Seiten nutzen `assets/openspider.css`, die englischen vorerst noch `assets/site.css`. Kopf und Fuß der neuen
+Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt einen echten Crawl von openspider.de aus
+`website/demo/openspider-de.json`.
 
 ```sh
-python3 website/build-demo.py <crawl.ospider>   # nur bei einem neuen Crawl; braucht gespeicherten Quelltext und zstd
-python3 website/build-seiten.py                 # setzt Teile und Daten zwischen <!-- bau:… --> ein
+python3 website/build-demo.py <crawl.ospider>    # nur bei einem neuen Crawl; braucht gespeicherten Quelltext und zstd
+python3 website/build-bilder.py <ordner>         # nur bei neuen App-Aufnahmen; braucht cwebp
+python3 website/build-seiten.py                  # setzt Teile, Faden, Bilder und Daten zwischen <!-- bau:… --> ein
 ```
 
-`website/demo/app-bilder.json` ordnet Adressen im Netz und dem Abschnitt „Uns hat es auch erwischt“ echte App-Bilder aus
-`assets/app/` zu (nur beschnitten und verkleinert, nie retuschiert). Die Kontaktadresse auf `/teams/` und `/enterprise/` steht nur in
-`website/teile/kontakt.txt`. `assets/zeitachse.js` bedient die Zeitachse auf `/enterprise/` (Beispieldaten im HTML).
+`build-seiten.py` erzeugt auch `assets/netz.css` (Lage und Zeiten der Knoten). Die Kontaktadresse auf `/teams/` und `/enterprise/`
+steht nur in `website/teile/kontakt.txt`. Nach einem neuen Crawl die Winkel in `build-seiten.py` ergänzen und die Zahlen im
+Fließtext der Startseite prüfen (Befunde, Dauer, Aufruf des Agenten); sie stehen dort von Hand.
 
-Nach einem neuen Crawl die Winkel in `build-seiten.py` ergänzen und die Zahlen im Fließtext der Startseite prüfen
-(Befunde, Dauer, Antwort des Agenten); sie stehen dort von Hand.
+### Regeln für jede Seite
+
+- **Faden:** Eine Linie führt von der ersten Sache auf der Seite (Netz, Dateistapel, Säule) bis zur Spinne am Ende, ohne Lücke. Neben dem
+  Text hängt sie an `.am-faden` (links) oder `.am-faden rechts`, dazwischen zeichnet `<!-- bau:bogen-l-r -->` den Übergang. Schmal
+  läuft sie immer links. Nachschlageseiten (Handbuch, Rechtstexte, Artikel) kommen ohne Faden durch den Text aus.
+- **Spinne:** Es gibt je Seite eine. Sie steht im HTML am Ende (`.abseilen`), `faden.js` lässt sie beim Scrollen mitlaufen. Nicht als
+  Schmuck neben Überschriften, Listen oder Knöpfe setzen. Abstand zum Text: 16 px am Handy, 40 px über Überschriften.
+- **Raster:** Text beginnt am linken Seitenrand (`--rand`) und endet nach 34 em. Tabellen, Bilder und große Sätze nutzen die volle Breite.
+  „Überschrift links, Absatz rechts“ höchstens einmal je Seite, keine Karten, keine Raster aus gleichen Kästen.
+- **Überschriften:** Sie sagen etwas über den Inhalt, in einem Satz. Zwei kurze Schläge („Kostet nichts. Gehört dir.“) gibt es nur
+  einmal, am Schluss der Startseite. Keine Zeilchen in Versalien darüber, keine Nummern davor.
+- **Bilder:** Jede Seite, die etwas über die App sagt, zeigt die App: echte Aufnahmen mit openspider.de, nur beschnitten, so groß, dass
+  die Schrift bei 1440 px mindestens 12 px hoch wirkt, mit Datum des Crawls in der Unterschrift. 1 px Rand `#2c4267`, Radius 10 px, kein
+  Geräterahmen, eigener Hochkant-Ausschnitt fürs Handy. Eine Seite, die nur aus Text und Tabellen besteht, ist noch nicht fertig.
+- **Tabellen:** Nur für Daten, die man vergleicht, und mit echten Werten. Beispieldaten stehen als „Beispieldaten“ dabei.
+- **Technik:** Keine `style`-Attribute, keine `<style>`-Blöcke, keine Inline-Skripte, nichts von fremden Servern. Ohne JavaScript und mit
+  reduzierter Bewegung ist alles lesbar. `check-site.mjs` prüft das, dazu Descriptions mit höchstens 155 Zeichen.
 
 ## Neue Version eintragen
 
