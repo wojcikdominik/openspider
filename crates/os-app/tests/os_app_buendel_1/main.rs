@@ -17,6 +17,9 @@ pub mod acceptance_fix_sel_mutations;
 #[path = "../acceptance_g01_gemini_account.rs"]
 pub mod acceptance_g01_gemini_account;
 
+#[path = "../acceptance_lighthouse_headers_settings.rs"]
+pub mod acceptance_lighthouse_headers_settings;
+
 #[path = "../acceptance_pb_app.rs"]
 pub mod acceptance_pb_app;
 
