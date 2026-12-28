@@ -15,7 +15,7 @@ import { CLOUD_CRAWL, CloudStartDialog, openCloudStart, useConnected, useEvnxt }
 import { Checkbox } from "../../ui/primitives/fields";
 import { updateUiState } from "../../state/uistate";
 import { uistate } from "../../ipc/uistate";
-import { useSession } from "../../state/session";
+import { finishingShown, useSession } from "../../state/session";
 import { useAction } from "../../ui/actions";
 import { Button } from "../../ui/primitives/Button";
 import { Dialog, DialogFooter } from "../../ui/primitives/Dialog";
@@ -37,6 +37,8 @@ export function Header() {
     endReason: s.crawl.endReason, activeThreads: s.crawl.activeThreads,
     controllable: s.crawl.owner.controllable, startUrl: s.crawl.startUrl ?? null,
   } : null));
+  // CRAWL-130: nothing is left to pause or stop; locked together with the status text, after 1 s.
+  const finishing = useSession(finishingShown);
   const { mode, url, scope } = useHeader();
   const [history, setHistory] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -59,6 +61,7 @@ export function Header() {
   const sitemapMode = mode === "list" && listKind === "sitemap";
   const validSitemap = normalizedSitemap && /\.xml(?:\.gz)?$/i.test(new URL(normalizedSitemap).pathname);
   const running = status?.phase === "running";
+  const lockedHint = finishing ? t("status-finishing-locked") : undefined;
   const resumable = status?.phase === "paused" || status?.phase === "incomplete";
   const foreign = !!status && !status.controllable;
   const hasResults = !!status && status.phase !== "idle";
@@ -104,8 +107,8 @@ export function Header() {
     if (!pending || !status) return;
     // Natural completion can win the race with a control request. A paused
     // status is only an acknowledgement for Pause, never for Stop from pause.
-    if (pending === "pause" && status.phase !== "running" || pending === "stop" && ["completed", "failed", "idle"].includes(status.phase)) setPending(null);
-  }, [pending, status?.phase, status?.endReason]);
+    if (pending === "pause" && (status.phase !== "running" || finishing) || pending === "stop" && ["completed", "failed", "idle"].includes(status.phase)) setPending(null);
+  }, [pending, status?.phase, status?.endReason, finishing]);
 
   async function perform(action: () => Promise<unknown>) {
     if (busyRef.current) return;
@@ -199,12 +202,12 @@ export function Header() {
   }
 
   const pauseResume = () => {
-    if (!allowed || (!running && !resumable)) return false;
+    if (!allowed || finishing || (!running && !resumable)) return false;
     if (running) setPending("pause");
     void perform(() => running ? crawl.pause() : crawl.resume());
   };
   const stop = () => {
-    if (!allowed || (!running && !resumable)) return false;
+    if (!allowed || finishing || (!running && !resumable)) return false;
     setPending("stop");
     void perform(() => crawl.stop());
   };
@@ -277,9 +280,10 @@ export function Header() {
         </>}
       </>}
       {running || resumable || pending ?
-        <Button variant="primary" isDisabled={!allowed || (!running && !resumable)} onPress={pauseResume}>{resumable ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}{t(pending === "pause" ? "n03-header-pausing" : resumable ? "header-resume" : "header-pause")}</Button> :
+        <span className="os-header-control" title={lockedHint}><Button variant="primary" aria-describedby={finishing ? "os-finishing-hint" : undefined} isDisabled={!allowed || finishing || (!running && !resumable)} onPress={pauseResume}>{resumable ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}{t(pending === "pause" ? "n03-header-pausing" : resumable ? "header-resume" : "header-pause")}</Button></span> :
         <Button variant="primary" type="submit" isDisabled={!canStart}><Play size={16} aria-hidden="true" />{t("header-start")}</Button>}
-      <Button isDisabled={!allowed || (!running && !resumable)} onPress={stop}><Square size={16} aria-hidden="true" />{t(pending === "stop" ? "n03-header-stopping" : "n03-header-stop")}</Button>
+      <span className="os-header-control" title={lockedHint}><Button aria-describedby={finishing ? "os-finishing-hint" : undefined} isDisabled={!allowed || finishing || (!running && !resumable)} onPress={stop}><Square size={16} aria-hidden="true" />{t(pending === "stop" ? "n03-header-stopping" : "n03-header-stop")}</Button></span>
+      {finishing && <span id="os-finishing-hint" className="os-visually-hidden">{lockedHint}</span>}
       <Button isDisabled={!allowed || running || !hasResults} onPress={clear}><Trash2 size={16} aria-hidden="true" />{t("header-clear")}</Button>
       <Button className="os-header-settings" aria-label={t("u35-header-settings")} onPress={() => { runAction("app.settings"); }}><Settings size={16} aria-hidden="true" /></Button>
     </form>

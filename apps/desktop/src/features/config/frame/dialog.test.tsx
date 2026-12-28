@@ -283,6 +283,18 @@ describe("Sperren nach Crawl-Zustand (F-13, F-14, CRAWL-126)", () => {
     expect(within(dialog).queryByTestId("config-pause-edit")).toBeNull();
   });
 
+  // spec: CRAWL-130
+  it("„Pausieren und bearbeiten“ ist gesperrt, sobald der Crawl abgeschlossen wird, und nennt den Grund", async () => {
+    await setup(undefined, "running");
+    const dialog = await open();
+    expect(within(dialog).getByTestId("config-pause-edit")).toBeEnabled();
+    act(() => useSession.setState({ crawl: { ...status("running"), finishing: true }, finishingShown: true }));
+    const button = within(dialog).getByTestId("config-pause-edit");
+    expect(button).toBeDisabled();
+    expect(button.closest("[title]")).toHaveAttribute("title", expect.stringContaining("nothing left to pause"));
+    act(() => useSession.setState({ finishingShown: false }));
+  });
+
   // spec: CRAWL-126 [M2]
   it("Änderungen während „Läuft“ melden, was erst nach der Pause wirkt; speed.threads wirkt live", async () => {
     await setup(undefined, "running");

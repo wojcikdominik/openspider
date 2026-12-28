@@ -1,6 +1,8 @@
 status-mode = Modus: { $mode }
 status-idle = Bereit
 status-running = Läuft
+status-finishing = Crawl wird abgeschlossen
+status-finishing-locked = Alle Abrufe sind beendet, OpenSpider schreibt nur noch den Abschluss in die Crawl-Datei. Es gibt nichts mehr anzuhalten.
 status-paused = Pausiert
 status-paused-merging = Pausiert – Datei wird zusammengeführt
 status-stopped-merging = Gestoppt – Datei wird zusammengeführt

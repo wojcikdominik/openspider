@@ -19,6 +19,8 @@ export interface SessionState {
   openingCrawl: boolean;
   openError: Notice | null;
   crawl: CrawlStatus | null;
+  /** CRAWL-130: the core has reported `finishing` for at least 1 s; only then the status text changes (small crawls do not flicker). */
+  finishingShown: boolean;
   analysis: AnalysisStatus | null;
   analysisStarting: boolean;
   analysisResult: "done" | "cancelled" | "failed" | null;
@@ -77,6 +79,13 @@ async function releaseEnd(apply: (crawl: CrawlStatus, analysis: AnalysisStatus |
   if (crawl) apply(crawl, analysis, notices);
 }
 
+/** CRAWL-130 (addendum 28.12.2026): all fetches are done, only the end of the crawl is still being written. */
+export const isFinishing = (crawl: CrawlStatus | null): boolean => crawl?.phase === "running" && crawl.finishing === true;
+/** The status text says „Finishing crawl“; Pause and Stop are locked together with it. */
+export const finishingShown = (s: Pick<SessionState, "crawl" | "finishingShown">): boolean => s.finishingShown && isFinishing(s.crawl);
+const FINISHING_TEXT_MS = 1000;
+let finishingTimer: ReturnType<typeof setTimeout> | undefined;
+
 export const useSession = create<SessionState>((set, get) => ({
   seq: -1,
   throttled: {},
@@ -84,6 +93,7 @@ export const useSession = create<SessionState>((set, get) => ({
   openingCrawl: false,
   openError: null,
   crawl: null,
+  finishingShown: false,
   analysis: null,
   analysisResult: null,
   analysisStarting: false,
@@ -103,11 +113,17 @@ export const useSession = create<SessionState>((set, get) => ({
       heldAnalysis = tick.analysis ?? heldAnalysis;
       tick = { ...tick, crawl: null, analysis: null };
       if (start) queueMicrotask(() => void releaseEnd((crawl, analysis, notices) => {
-        if (get().crawl?.crawlId === crawl.crawlId) set(s => ({ crawl, throttled: Object.keys(s.throttled).length ? {} : s.throttled,
+        if (get().crawl?.crawlId === crawl.crawlId) set(s => ({ crawl, finishingShown: false, throttled: Object.keys(s.throttled).length ? {} : s.throttled,
           ...(analysis ? { analysis, analysisStarting: false } : {}), analysisResult: reduceAnalysisResult(s.analysisResult, notices) }));
       }));
     } else if (tick.crawl) { heldEnd = null; heldAnalysis = null; heldNotices = []; }
     else if (heldEnd && tick.analysis) { heldAnalysis = tick.analysis; tick = { ...tick, analysis: null }; }
+    const finishes = isFinishing(tick.crawl ?? null);
+    const finishingContinues = finishes && isFinishing(current) && current?.crawlId === tick.crawl?.crawlId;
+    if (tick.crawl && !finishingContinues) {
+      clearTimeout(finishingTimer);
+      if (finishes) finishingTimer = setTimeout(() => { if (isFinishing(get().crawl)) set({ finishingShown: true }); }, FINISHING_TEXT_MS);
+    }
     const holdResult = heldEnd !== null;
     if (holdResult) heldNotices = [...heldNotices, ...tick.notices];
     set((s) => {
@@ -129,6 +145,7 @@ export const useSession = create<SessionState>((set, get) => ({
           : reduceThrottle(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.throttled, tick.notices),
         crawlDelays: reduceDelays(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.crawlDelays, tick.notices),
         crawl: tick.crawl ?? s.crawl,
+        finishingShown: tick.crawl && !finishingContinues ? false : s.finishingShown,
         analysis: tick.analysis ?? (tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? null : s.analysis),
         analysisStarting: tick.analysis || tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? false : s.analysisStarting,
         analysisResult: holdResult ? s.analysisResult : reduceAnalysisResult(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? null : s.analysisResult, tick.notices),

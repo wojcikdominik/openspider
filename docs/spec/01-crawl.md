@@ -1922,6 +1922,17 @@ Gemeinsame Regeln: Umschreibungen gelten ausschließlich für URLs, die **währe
   - [ ] Status wechselt korrekt: Läuft → Pausiert (Pause) → Läuft (Fortsetzen) → Abgeschlossen; bei Erreichen eines Limits „Limit erreicht“; nach Absturz und Neustart „Unterbrochen“.
   - [ ] UI-Aktualisierung höchstens 10× pro Sekunde (Architektur-Vorgabe); kein Einbruch der Crawl-Rate durch die Oberfläche (Crawl mit und ohne geöffnete UI unterscheidet sich < 10 % in der Dauer).
   - [ ] Die Werte der Statusleiste, des Berichts „Crawl-Übersicht“ und des CLI-Fortschritts (`--json-progress`, Felder `crawled`, `queued`, `percent`, `rate`, `avg_response_time`, `elapsed_s`, `eta_s`, `state`) sind zum selben Zeitpunkt identisch.
+- **Nachtrag 28.12.2026 (Ja des Nutzers, „Crawl wird abgeschlossen“):** Sind alle Abrufe fertig und schreibt OpenSpider nur noch den Abschluss in die Crawl-Datei (bei sehr großen Crawls rund eine Minute), sagt die Anzeige das, statt ohne Bewegung „Läuft“ zu zeigen.
+  - Der Fortschritt trägt dafür das Zusatzfeld `finishing` (Wahrheitswert, Standard `false`). `state` bleibt `running`, bis der Endzustand in der Datei steht (AGENT-020); es gibt keinen neuen Zustand, die Pflichtfelder bleiben unverändert.
+  - `finishing` ist `true` vom Ende des letzten Abrufs bis zum Endzustand, auch nach Stopp oder erreichtem Limit. Beim Pausieren und im Endzustand ist es `false`.
+  - Statusleiste und Statuskarte der Kopfleiste zeigen dann „Crawl wird abgeschlossen“ (en: „Finishing crawl“) statt „Läuft“, die Restzeit „–“ (der Kern liefert in dieser Phase kein `eta_s`; die Anzeige zeigt „–“ auch dann, wenn ein Wert käme). Damit kleine Crawls nicht flackern, erscheint der Text erst, wenn `finishing` seit 1 s gilt.
+  - Der Fortschritt wird in dieser Phase weiter im üblichen Takt gemeldet: Die verstrichene Zeit läuft weiter, die aktuelle Rate fällt nach UI-013 auf 0. Nach dem Endzustand kommt keine Meldung mit `finishing = true` mehr.
+  - Bricht der Crawl mit einem Fehler ab, gilt dasselbe bis zum Endzustand. Die Crawl-Liste zeigt weiter „Läuft“; `pause_crawl` und `stop_crawl` über MCP bleiben ohne Fehlermeldung wirkungslos.
+  - „Pause“ und „Stopp“ sind zusammen mit dem Text gesperrt (also nach 1 s), weil es nichts mehr anzuhalten gibt; der Hinweis am Knopf nennt den Grund. Trifft eine der beiden Anweisungen trotzdem noch nach dem letzten Abruf ein, ändert sie das Ende des Crawls nicht.
+  - Der CLI-Fortschritt zeigt in der Textausgabe denselben Text, dort ohne die Wartezeit von 1 s, `--json-progress` nennt `finishing`.
+  - [ ] Letzter Schreibaufruf angehalten → Fortschritt meldet `state = running`, `finishing = true` und alle Abrufe; nach der Freigabe folgt der Endzustand mit `finishing = false`.
+  - [ ] Pausieren während des Crawls → zu keiner Zeit `finishing = true`.
+  - [ ] Anzeige bei `finishing` seit weniger als 1 s „Läuft“, danach „Crawl wird abgeschlossen“; „Pause“ und „Stopp“ gesperrt.
 - **Testfixture:** `crawl-site-100` mit `delay_ms=100`.
 
 ### CRAWL-131 Einzelne URLs neu crawlen, entfernen, hinzufügen

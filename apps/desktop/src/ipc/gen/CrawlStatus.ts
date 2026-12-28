@@ -93,6 +93,10 @@ memoryLimitBytes?: number | null,
  */
 merging?: boolean | null, 
 /**
+ * CRAWL-130: all fetches are done, only the end of the crawl is still being written (`phase` stays `running`).
+ */
+finishing?: boolean | null, 
+/**
  * Start-URL des Crawls (Spider-Modus) aus den Metadaten der Crawl-Datei; die Kopfleiste zeigt sie nach dem
  * Öffnen eines gespeicherten Crawls (UI-003, B3-UI). Im Listen- und SERP-Modus nicht gesetzt.
  */
