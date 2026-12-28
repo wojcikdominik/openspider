@@ -1,4 +1,5 @@
-//! Laden und Speichern von `.osconfig`-Dateien sowie das Standard-Profil (CRAWL-132, OUT-220, OUT-221).
+//! Laden und Speichern von `.osconfig`-Dateien (TOML und JSON) sowie das Standard-Profil (CRAWL-132, OUT-220, OUT-221,
+//! OUT-288; die Eigenheiten des JSON-Formats stehen in [`super::json`]).
 //!
 //! * Laden: fehlende Schlüssel = Standardwert, Kommentare sind erlaubt, unbekannte Schlüssel erzeugen eine
 //!   Warnung mit Feldpfad (Laden geht weiter), Typfehler sind Fehler mit Zeile/Spalte, eine neuere
@@ -21,6 +22,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use toml::de::{DeTable, DeValue};
 
+use crate::config::json::{self, ProfileFormat};
 use crate::config::schema::{array_items, json_schema, object_properties};
 use crate::config::validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 use crate::config::{CrawlConfig, CONFIG_SCHEMA_VERSION};
@@ -106,11 +108,11 @@ impl From<ConfigLoadError> for ModelError {
 }
 
 impl CrawlConfig {
-    /// Lädt eine `.osconfig` aus Text (TOML, Kommentare erlaubt). Siehe Moduldokumentation.
+    /// Lädt ein Profil aus Text: TOML (Kommentare erlaubt) oder JSON, erkannt am Inhalt. Siehe Moduldokumentation.
     pub fn load_str(src: &str) -> Result<LoadedConfig, ConfigLoadError> {
         let src = src.strip_prefix('\u{feff}').unwrap_or(src);
 
-        let doc = DeTable::parse(src).map_err(|e| load_error(src, None, &e))?;
+        let doc = json::parse_document(src)?;
 
         let mut warnings = Vec::new();
         let file_version = doc
@@ -130,9 +132,8 @@ impl CrawlConfig {
             ));
         }
 
-        let mut config = toml::de::Deserializer::parse(src)
-            .and_then(CrawlConfig::deserialize)
-            .map_err(|e| {
+        let mut config =
+            CrawlConfig::deserialize(toml::de::Deserializer::from(doc.clone())).map_err(|e| {
                 let mut err = load_error(src, Some(&doc), &e);
                 if let Some(v) = newer {
                     err.message.push_str(&format!(
@@ -202,9 +203,19 @@ impl CrawlConfig {
         stamped.to_toml_string()
     }
 
-    /// Schreibt die Konfiguration atomar (temporäre Datei, dann Umbenennen); fehlende Ordner werden angelegt.
-    pub fn save_file(&self, path: &Path) -> Result<(), ModelError> {
+    /// Wie [`to_osconfig_string`](Self::to_osconfig_string) im gewünschten Format (OUT-288).
+    pub fn to_profile_string(&self, format: ProfileFormat) -> Result<String, ModelError> {
         let text = self.to_osconfig_string()?;
+        match format {
+            ProfileFormat::Toml => Ok(text),
+            ProfileFormat::Json => json::from_toml(&text).map_err(ModelError::Config),
+        }
+    }
+
+    /// Schreibt die Konfiguration atomar (temporäre Datei, dann Umbenennen); fehlende Ordner werden angelegt. Endet der
+    /// Name auf `.json`, entsteht JSON, sonst TOML (OUT-288).
+    pub fn save_file(&self, path: &Path) -> Result<(), ModelError> {
+        let text = self.to_profile_string(ProfileFormat::for_output(path))?;
         write_atomic(path, text.as_bytes())
     }
 
@@ -261,7 +272,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ModelError> {
 }
 
 /// Zeile und Spalte (1-basiert, Spalte in Zeichen) eines Byte-Offsets.
-fn line_col(src: &str, offset: usize) -> (u32, u32) {
+pub(super) fn line_col(src: &str, offset: usize) -> (u32, u32) {
     let offset = offset.min(src.len());
     let before = src.get(..offset).unwrap_or_default();
     let line = before.matches('\n').count() + 1;
@@ -269,7 +280,7 @@ fn line_col(src: &str, offset: usize) -> (u32, u32) {
     (line as u32, col as u32)
 }
 
-fn load_error(
+pub(super) fn load_error(
     src: &str,
     doc: Option<&toml::Spanned<DeTable<'_>>>,
     e: &toml::de::Error,
