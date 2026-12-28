@@ -4,7 +4,7 @@ color-scheme:dark;
 --grund:#0b1220;--flaeche:#13233f;--linie:#26374f;--faden:#4c678e;--ring:#2b405e;
 --text:#edf3fd;--leise:#a3b4cc;--akzent:#77aeff;
 --schrift:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Roboto,sans-serif;
---mono:"SF Mono",SFMono-Regular,Menlo,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
+--mono:SFMono-Regular,Menlo,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
 --rand:clamp(20px,4.6vw,72px);--luft:clamp(96px,11vw,168px);--kopf:84px;
 --riesig:clamp(3.4rem,8.4vw,8.25rem);--gross:clamp(2.4rem,5.4vw,5rem);--mittel:clamp(1.6rem,3.2vw,3rem);--lese:clamp(1.125rem,1.45vw,1.375rem)}
 *{box-sizing:border-box}
