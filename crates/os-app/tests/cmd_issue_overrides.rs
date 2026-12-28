@@ -10,8 +10,11 @@ const ALT_TEXT: &str = "images-missing-alt-text";
 
 fn world() -> Fx {
     let fx = Fx::new();
-    // Ein Bild mit leerem alt-Attribut: „Images: Missing Alt Text“ hat eine URL.
-    fx.write("UPDATE image_instances SET alt_present = 1, alt_len = 0 WHERE image_id = 5");
+    // Ein Bild mit leerem alt- und ohne title-Attribut: beide Befunde haben eine URL.
+    fx.write(
+        "UPDATE image_instances SET alt_present = 1, alt_len = 0, title_present = 0 \
+         WHERE image_id = 5",
+    );
     fx
 }
 fn custom() -> Value {

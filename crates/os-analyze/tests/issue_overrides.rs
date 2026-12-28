@@ -162,6 +162,8 @@ fn only_deviations_are_written_and_the_file_survives_a_round_trip() {
     );
     assert_eq!(cfg.issues.overrides[2].id, "not-a-known-issue");
     let text = cfg.to_osconfig_string().unwrap();
+    // Beim Schreiben trägt der Kern sich selbst als `generator` ein; alles andere bleibt.
+    cfg.generator = CrawlConfig::default().generator;
     assert_eq!(CrawlConfig::load_str(&text).unwrap().config, cfg);
 
     // Zurück auf den Katalog: Der Eintrag und mit dem letzten der ganze Abschnitt verschwinden.
