@@ -43,8 +43,6 @@ pub struct UploadFacts {
     pub file_bytes: u64,
     /// Gespeicherter Quelltext in Bytes, wie er in der Datei liegt.
     pub source_bytes: u64,
-    /// Zeilen in `links`.
-    pub links: u64,
 }
 
 /// Liest die Angaben; `sensitive` entscheidet je Adresse mit Query (Namensliste OUT-243).
@@ -128,7 +126,6 @@ fn read(
         with_login: crate::share::crawled_with_login(&config),
         file_bytes: len + wal,
         source_bytes: count("SELECT COALESCE(SUM(length(body)), 0) FROM page_html")?,
-        links: count("SELECT COUNT(*) FROM links")?,
     })
 }
 

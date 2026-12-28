@@ -413,7 +413,7 @@ async fn a_crawl_is_sent_after_consent_and_its_report_opens_in_the_browser() {
     let before = crawl.bytes();
     let overview = f.ok("evnxt.consentStatus", Value::Null).await;
     assert_eq!(overview["granted"], false);
-    assert_eq!(overview["dataKinds"].as_array().unwrap().len(), 9);
+    assert_eq!(overview["dataKinds"].as_array().unwrap().len(), 8);
     let id = json!({"crawlId": crawl.id.to_string()});
     let preview = f.ok("evnxt.prepare", id.clone()).await;
     assert_eq!(preview["notSendable"], Value::Null);

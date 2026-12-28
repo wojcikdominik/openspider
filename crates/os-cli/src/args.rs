@@ -401,8 +401,8 @@ pub struct RunArgs {
     pub send_evnxt: Option<String>,
 
     // CLOUD-015
-    /// [OS-Erweiterung] Willigt für diesen Aufruf ein, dass `--send-evnxt` Seitendaten, Links, Quelltext, ausgewählte
-    /// Antwort-Header und Teile der Konfiguration an evnxt überträgt (sonst gilt die Einwilligung aus der App).
+    /// [OS-Erweiterung] Willigt für diesen Aufruf ein, dass `--send-evnxt` Seitendaten, Quelltext samt der Links darin,
+    /// ausgewählte Antwort-Header und Teile der Konfiguration an evnxt überträgt (sonst gilt die Einwilligung aus der App).
     #[arg(long, help_heading = "OS-Erweiterungen")]
     pub evnxt_consent: bool,
 

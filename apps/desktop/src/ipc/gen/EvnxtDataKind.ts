@@ -3,4 +3,4 @@
 /**
  * Datenart, die gesendet wird; die Übersicht nennt jede.
  */
-export type EvnxtDataKind = "pages" | "links" | "canonicals" | "sitemaps" | "robotsFiles" | "pageSource" | "responseHeaders" | "configuration" | "crawlFacts";
+export type EvnxtDataKind = "pages" | "canonicals" | "sitemaps" | "robotsFiles" | "pageSource" | "responseHeaders" | "configuration" | "crawlFacts";

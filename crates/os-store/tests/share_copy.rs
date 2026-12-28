@@ -64,6 +64,8 @@ const NOT_SHARED: &[&str] = &[
     "forms",
     "hreflang",
     "image_instances",
+    // EV-07 (CLOUD-011, Nachtrag 28.12.2026): zu groß; evnxt gewinnt die Links aus dem Quelltext.
+    "links",
     "list_input",
     "minhash",
     "near_duplicates",
@@ -113,11 +115,6 @@ const KEPT_COLUMNS: &[(&str, &str)] = &[
         "url_counters",
         "url_id inlinks unique_inlinks self_inlinks inlinks_all img_inlinks outlinks unique_outlinks self_outlinks \
          external_outlinks unique_external_outlinks html_2xx_sources image_link_inlinks change_seq",
-    ),
-    (
-        "links",
-        "id source_id target_id target_raw link_type anchor alt_text follow rel target_attr path_type link_path \
-         link_position link_origin position in_head crawlable uncrawlable_reason pdf_page",
     ),
     ("canonicals", "url_id source position raw resolved target_id in_head"),
     (
@@ -822,7 +819,7 @@ fn robots_txt_and_headers_of_foreign_hosts_stay_behind() {
         ),
         ["mk-intern-header-km"]
     );
-    // Adresse, Ergebnis und Link bleiben: Daraus meldet evnxt defekte externe Links.
+    // Adresse und Ergebnis bleiben: Daraus meldet evnxt defekte externe Links.
     assert_eq!(
         strings(
             &conn,
@@ -830,16 +827,113 @@ fn robots_txt_and_headers_of_foreign_hosts_stay_behind() {
         ),
         ["http://localhost:8900/a 404 Not Found"]
     );
-    assert_eq!(
-        strings(
-            &conn,
-            "SELECT target_address FROM q_links WHERE target_url_id = 12"
-        ),
-        ["http://localhost:8900/a"]
-    );
     // Was nicht mitgeht, ändert auch die Inhaltskennung nicht.
     edit(&path, "UPDATE robots_files SET body = 'neu' WHERE origin LIKE '%localhost%'; DELETE FROM http_headers WHERE url_id > 11");
     assert_eq!(build(&path, &[]).unwrap().content_sha256, with_foreign);
+}
+
+// spec: CLOUD-011
+#[test]
+fn the_link_table_stays_behind_but_its_counters_travel() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    let anchor = "mk-nur-in-links-km";
+    edit(
+        &path,
+        &format!(
+            "WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 20001)
+             INSERT INTO links (source_id, target_id, target_raw, link_type, position, anchor, follow)
+             SELECT 1, 2, '/alt', 'Hyperlink', i, '{anchor} ' || i, 1 FROM n;
+             INSERT OR REPLACE INTO url_counters
+               (url_id, inlinks, unique_inlinks, self_inlinks, inlinks_all, img_inlinks, outlinks, unique_outlinks,
+                self_outlinks, external_outlinks, unique_external_outlinks)
+             VALUES (1, 1, 1, 1, 1, 0, 20002, 2, 1, 3, 2), (2, 20001, 1, 0, 20001, 4, 0, 0, 0, 0, 0);"
+        ),
+    );
+    let original = Connection::open(&path).unwrap();
+    let link_bytes: i64 = original
+        .query_row(
+            "SELECT SUM(length(target_raw) + length(anchor)) FROM links",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let source = std::fs::read(&path).unwrap();
+    assert!(contains(&source, anchor.as_bytes()));
+
+    let result = built(&path);
+    let conn = result.conn();
+    let bytes = std::fs::read(&result.file).unwrap();
+    assert!(all_rows(&conn, "links").is_empty());
+    assert!(all_rows(&conn, "q_links").is_empty());
+    assert!(!contains(&bytes, anchor.as_bytes()));
+    assert!((bytes.len() as i64) < source.len() as i64 - link_bytes);
+    let counters = "SELECT url_id || ' ' || inlinks || ' ' || unique_inlinks || ' ' || outlinks || ' ' || unique_outlinks \
+                    || ' ' || external_outlinks FROM q_urls ORDER BY url_id";
+    let expected = strings(&original, counters);
+    assert_eq!(expected, ["1 1 1 20002 2 3", "2 20001 1 0 0 0"]);
+    assert_eq!(strings(&conn, counters), expected);
+    // Das Linkziel selbst bleibt in `urls`.
+    assert_eq!(all_rows(&conn, "q_urls"), all_rows(&original, "q_urls"));
+}
+
+// spec: CLOUD-011
+#[test]
+fn credentials_only_in_a_link_target_refuse_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    add_foreign_host(&path);
+    let address = "https://nutzer:kennwort@ziel.test/x";
+    // Links fremder Seiten zählen nicht: Sie gingen auch früher nicht mit.
+    edit(
+        &path,
+        &format!("UPDATE links SET target_raw = '{address}' WHERE source_id = 12"),
+    );
+    build(&path, &[]).unwrap();
+    edit(
+        &path,
+        &format!("UPDATE links SET target_raw = '{address}' WHERE id IN (2, 11)"),
+    );
+    let error = build(&path, &[]).unwrap_err();
+    let shown = format!("{error} {error:?}");
+    assert!(
+        !shown.contains("nutzer") && !shown.contains("kennwort"),
+        "{shown}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "Senden verweigert: Zugangsdaten in Adressen (Verweis von https://site.test/): links.target_raw, Anzahl 2"
+    );
+}
+
+// spec: CLOUD-011
+#[test]
+fn only_an_internal_page_is_named_as_linking_to_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = crawl(dir.path(), "a.ospider", stored());
+    add_foreign_host(&path);
+    // Auf 2 verlinkt zuerst die fremde Seite 12, dann die eigene Subdomain 11.
+    edit(
+        &path,
+        "UPDATE urls SET url = 'https://nutzer:kennwort@site.test/alt' WHERE id = 2;
+         DELETE FROM links;
+         INSERT INTO links (id, source_id, target_id, target_raw, link_type, position, follow)
+         VALUES (1, 12, 2, '/a', 'Hyperlink', 0, 1);",
+    );
+    let source = |path: &Path| match &refused(build(path, &[]))[..] {
+        [Finding {
+            kind: FindingKind::Userinfo { source },
+            ..
+        }] => source.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(source(&path), None);
+    edit(
+        &path,
+        "INSERT INTO links (id, source_id, target_id, target_raw, link_type, position, follow)
+         VALUES (2, 11, 2, '/a', 'Hyperlink', 0, 1);",
+    );
+    assert_eq!(source(&path).as_deref(), Some("https://blog.site.test/"));
 }
 
 // spec: CLOUD-011
@@ -885,6 +979,10 @@ fn compare_read_api(source: &Path, result: &Built) {
         let (a, b) = (all_rows(original.conn(), &view), all_rows(&copy, &view));
         match view.as_str() {
             "q_manifest" | "q_config" => {}
+            "q_links" => {
+                assert!(!a.is_empty());
+                assert!(b.is_empty(), "{view}");
+            }
             "q_response_headers" => {
                 let kept: Vec<_> = a
                     .into_iter()
@@ -1154,7 +1252,6 @@ fn a_known_secret_in_any_text_column_refuses_the_copy() {
     let dir = tempfile::tempdir().unwrap();
     for (table, column) in [
         ("urls", "title_1"),
-        ("links", "anchor"),
         ("canonicals", "raw"),
         ("sitemap_entries", "loc_raw"),
         ("robots_files", "body"),
@@ -1170,6 +1267,13 @@ fn a_known_secret_in_any_text_column_refuses_the_copy() {
         let findings = refused(build(&path, &[KnownSecret::new("Test", PASSWORD)]));
         assert_eq!(places(&findings), [(table, column, rows)]);
     }
+    // Was nur in `links` steht, wird nicht gesendet und verweigert deshalb nichts.
+    let path = crawl(dir.path(), "links.ospider", stored());
+    edit(
+        &path,
+        &format!("UPDATE links SET anchor = 'a {PASSWORD} b'"),
+    );
+    build(&path, &[KnownSecret::new("Test", PASSWORD)]).unwrap();
 }
 
 // spec: CLOUD-011
@@ -1757,8 +1861,8 @@ fn the_content_id_ignores_views_and_program_versions() {
     let second = build(&path, &[]).unwrap();
     assert_eq!(first.content_sha256, second.content_sha256);
     assert_eq!(first.content_sha256.len(), 64);
-    // Andere Zeilenreihenfolge in der Tabelle, gleicher Inhalt.
-    edit(&path, "UPDATE links SET id = id + 10 WHERE id = 1");
+    // Die Linktabelle geht nicht mit und zählt deshalb nicht zum Inhalt.
+    edit(&path, "UPDATE links SET anchor = 'Neu' WHERE id = 1");
     assert_eq!(
         build(&path, &[]).unwrap().content_sha256,
         first.content_sha256
@@ -1787,8 +1891,6 @@ fn every_content_change_gives_another_content_id() {
         "UPDATE http_headers SET value = 'text/html; charset=utf-8'",
     );
     changed("Header");
-    edit(&path, "UPDATE links SET anchor = 'Neu' WHERE id = 1");
-    changed("q_links");
     edit(&path, "UPDATE sitemap_entries SET lastmod = '2026-01-01'");
     changed("q_sitemap_urls");
     edit(
