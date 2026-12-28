@@ -20,6 +20,7 @@ sidebar-summary-5 = Total Internal URLs
 sidebar-summary-6 = Total External URLs
 sidebar-summary-7 = Total Internal Indexable URLs
 sidebar-summary-8 = Total Internal Non-Indexable URLs
+sidebar-summary-9 = Not Followed By Position Rule (Links)
 sidebar-type = Issue Type
 sidebar-priority = Issue Priority
 sidebar-issue-name = Issue Name

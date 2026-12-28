@@ -1,0 +1,14 @@
+﻿Type,Source,Destination,Size (Bytes),Alt Text,Anchor,Status Code,Status,Follow,Target,Rel,Path Type,Link Path,Link Position,Link Origin
+Hyperlink,{BASE}/page.html,{BASE}/aside,13,,Sidebar trotz main,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/aside[1]/main[1]/a[1],Aside,HTML
+Hyperlink,{BASE}/page.html,{BASE}/case,13,,Großschreibung bleibt erhalten,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/div[3][@class='Sidebar']/a[1],Content,HTML
+Hyperlink,{BASE}/page.html,{BASE}/content,13,,Fließtext,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/main[1]/p[1]/a[1],Content,HTML
+Hyperlink,{BASE}/page.html,{BASE}/footer,13,,Footer,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/footer[1]/a[1],Footer,HTML
+Hyperlink,{BASE}/page.html,{BASE}/footer-nav,13,,Navigation im Footer,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/footer[1]/nav[1]/a[1],Navigation,HTML
+Hyperlink,{BASE}/page.html,{BASE}/header,13,,Header,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/header[1]/a[1],Header,HTML
+Hyperlink,{BASE}/page.html,{BASE}/header-nav,13,,Navigation im Header,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/header[1]/nav[1]/a[1],Navigation,HTML
+Hyperlink,{BASE}/page.html,{BASE}/menu,13,,Menü,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/menu[1]/li[1]/a[1],Navigation,HTML
+Hyperlink,{BASE}/page.html,{BASE}/nav,13,,Navigation,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/nav[1]/a[1],Navigation,HTML
+Hyperlink,{BASE}/page.html,{BASE}/quotes,13,,Anführungszeichen,404,Not Found,True,,,Root-Relative,"/html[1]/body[1]/div[4][@id=concat('a',""'"",'b""c')][@class='widget']/a[1]",Content,HTML
+Hyperlink,{BASE}/page.html,{BASE}/sidebar-class,13,,Sidebar über Klasse,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/div[2][@class='widget sidebar']/a[1],Sidebar,HTML
+Hyperlink,{BASE}/page.html,{BASE}/sidebar-id,13,,Sidebar über ID,404,Not Found,True,,,Root-Relative,/html[1]/body[1]/div[1][@id='left-sidebar']/a[1],Sidebar,HTML
+CSS,{BASE}/page.html,{BASE}/style.css,13,,,404,Not Found,True,,stylesheet,Root-Relative,//head/link[1],Head,HTML

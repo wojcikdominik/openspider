@@ -1,5 +1,6 @@
 //! Additive read helpers for the app's paged link tables and overview (K2-61).
 use super::*;
+use crate::position_rules::{self, RULE_SQL};
 use os_model::Value;
 
 /// Restrictions applied before counting and paging. Empty URL selections match no links.
@@ -24,6 +25,8 @@ pub struct LinkSelection {
     pub resource_filter: Option<String>,
     /// TECH-147: nur leere Link-Elemente (`<a href>` ohne Ankertext und ohne Bild mit Alt-Text, kein `<area>`).
     pub empty_anchor: bool,
+    /// INTEG-085: nur Links, die eine Positionsregel nicht verfolgt.
+    pub position_rule: bool,
 }
 
 /// TECH-147: ein leeres Link-Element; `<area>` und PDF-Links sind keine `<a>`-Elemente.
@@ -89,7 +92,8 @@ pub fn selected_links(
         AND (?10 IS NULL OR instr(lower(s.address || ' ' || COALESCE(t.address,l.target_raw) || ' ' || COALESCE(l.anchor,'') || ' ' || COALESCE(l.alt_text,'')),lower(?10))>0)
         AND (?11=0 OR {RESOURCE_LIST}) AND (?12=0 OR NOT ({resource}))
         AND (?13 IS NULL OR l.id IN (SELECT value FROM json_each(?13)))
-        AND (?15=0 OR {EMPTY_ANCHOR})");
+        AND (?15=0 OR {EMPTY_ANCHOR})
+        AND (?16=0 OR ({RULE_SQL}) IS NOT NULL)");
     let params = params![
         ids,
         page.position,
@@ -105,7 +109,8 @@ pub fn selected_links(
         selection.exclude_resources,
         row_ids,
         selection.resource_filter,
-        selection.empty_anchor
+        selection.empty_anchor,
+        selection.position_rule
     ];
     let total = conn.query_row(&format!("SELECT COUNT(*) {base}"), params, |r| r.get(0))?;
     let mut stmt = conn.prepare(&format!(
@@ -213,6 +218,13 @@ pub fn overview_summary(conn: &Connection) -> Result<Vec<(String, u64)>, StoreEr
                 .collect()
         })?;
     rows.insert(0, ("Total URLs Encountered".to_string(), encountered));
+    // INTEG-085: nur bei Crawls mit Positionsregeln; die neun Zähler davor bleiben unverändert.
+    if position_rules::relevant_in(conn)? {
+        rows.push((
+            position_rules::COUNTER.to_string(),
+            position_rules::total(conn)?,
+        ));
+    }
     Ok(rows)
 }
 
@@ -272,6 +284,7 @@ pub fn selected_link_ids(
         AND (?11=0 OR {RESOURCE_LIST}) AND (?12=0 OR NOT ({resource}))
         AND (?13 IS NULL OR l.id IN (SELECT value FROM json_each(?13)))
         AND (?15=0 OR {EMPTY_ANCHOR})
+        AND (?16=0 OR ({RULE_SQL}) IS NOT NULL)
         ORDER BY {order}"))?;
     let keys = stmt
         .query_map(
@@ -290,7 +303,8 @@ pub fn selected_link_ids(
                 selection.exclude_resources,
                 row_ids,
                 selection.resource_filter,
-                selection.empty_anchor
+                selection.empty_anchor,
+                selection.position_rule
             ],
             |r| r.get(0),
         )?

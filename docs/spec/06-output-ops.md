@@ -3093,6 +3093,7 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
 - **Ausgabe:** Schaltflächen „Pausieren“/„Fortsetzen“ für fremde Crawls in der Crawl-Verwaltung (OUT-228), in der Kopfleiste eines geöffneten fremden Crawls (UI-003) und in der Aufgabenliste; Tooltip bei nicht erreichbarem Besitzer „Besitzerprozess nicht erreichbar – Steuerung nicht möglich“. CLI-Lauf: Zeile auf stderr bei Pause und Fortsetzen; `--progress json` (OUT-205) meldet die Phase `paused`.
 - **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
   - Zeit in der Pause zählt nicht zur „Max. Laufzeit (h)“ einer Aufgabe (OUT-171); dafür gibt es die eigene Pause-Höchstdauer.
+  - Die Pause-Höchstdauer gilt je Pause, nicht für alle Pausen zusammen. Kaputte und zu große Steuerdateien löscht der Besitzer wie abgelaufene, ohne sie auszuführen. Ein wartender Crawl ist in der App geschützt wie ein laufender.
   - Ein MCP-Server über STDIO hat keine Pause-Höchstdauer: Er endet mit seinem Client, der Crawl bleibt dann ein gewöhnlicher pausierter Crawl.
   - Umbenennen eines laufenden oder wartenden Crawls ist auf der Kommandozeile erlaubt (OUT-287), in der App bleibt es wie bisher gesperrt.
   - Wartet ein Crawl nur wegen pausierter Hosts (CRAWL-149, Zustand `Paused` ohne angehaltene Engine), hebt „Fortsetzen“ aus einem anderen Prozess alle Host-Pausen auf.
@@ -3131,6 +3132,10 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - Die App-Verwaltung erhält dieselbe Aktion „Projekt löschen“ (bisher nicht vorhanden) mit denselben Regeln.
 - **Ausgabe:** Ohne `--json` eine Zeile je Objekt auf stdout (`deleted <id> <name> (<größe>)`, `refused <id>: <grund>` …). Mit `--json` ein Objekt `{"action", "ok", "results": [{"id"|"project", "result": "done"|"refused"|"failed", "reason", "freed_bytes"?, "comparisons"?}]}`; Gründe als stabile Schlüssel: `not_found`, `locked`, `project_locked`, `running`, `owner_waiting`, `name_exists`, `project_not_found`, `project_not_empty`, `confirmation_required`, `io_error`.
 - **Exit-Codes (nach OUT-204):** `0` alles ausgeführt; `2` Aufruf- oder Prüffehler, nichts geändert (unbekannte ID, gesperrt, laufend, Name vergeben, fehlende Bestätigung); `3` Dateisystemfehler während der Ausführung (Teilausführung möglich, siehe Ausgabe); `1` interner Fehler.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Doppelte IDs in einer Liste zählen einmal. Gesperrte Crawls dürfen verschoben, aber nicht gelöscht oder umbenannt werden. Die Meldung unterscheidet `locked` (Crawl selbst) und `project_locked` (Projekt).
+  - Ein Projekt darf so umbenannt werden, dass sich nur Groß- und Kleinschreibung ändern.
+  - Felder von `--list-projects --json`: `name`, `crawls`, `size_bytes`, `locked`.
 - **Akzeptanzkriterien:**
   - [ ] `--delete-crawl <id> --yes --json` löscht die Datei, gibt `freed_bytes` = Dateigröße aus und Exit-Code 0; `--list-crawls` enthält die ID danach nicht mehr.
   - [ ] `--delete-crawl <gesperrt> --yes` → Exit-Code 2, `reason = locked`, Datei unverändert (übernimmt das Kriterium aus OUT-228).
@@ -3199,6 +3204,8 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - Tabellenzeilen vor der ersten Zeile mit `th` stehen als Absätze vor der Tabelle; Überschriften in Zellen werden Text; leere Listenpunkte entfallen; Links und Bilder in Codeblöcken entfallen, ihr Text bleibt.
   - Maskiert werden zusätzlich `<`, `&`, `~` und `!`, wo Markdown oder HTML sie sonst deuten würde: Text der Seite wird nie zu wirksamem HTML.
   - Hervorhebungen müssen nach CommonMark auch als solche lesbar sein, auch wenn direkt an der Grenze ein Satzzeichen steht (`<b>Preis:</b>10`). Lässt sich das mit Sternchen nicht ausdrücken, entfällt die Hervorhebung; sichtbare Sternchen im Fließtext sind ein Fehler.
+  - Leerzeilen in Codeblöcken bleiben, wie sie im Original stehen; „höchstens eine Leerzeile“ gilt außerhalb davon. `data:`-Links werden wie `javascript:`-Links zu reinem Text.
+  - Die Kommandozeile lehnt den Export vor dem Crawl nur ab, wenn das Profil weder Original- noch gerendertes HTML speichert (gerendertes zählt nur mit JavaScript-Rendering). Enthält ein geladener Crawl kein HTML, gilt das Verhalten der übrigen HTML-Exporte (OUT-045): Hinweis, keine Dateien.
   - Obergrenzen: 64 Verschachtelungsebenen, rund 64 MiB Ausgabe je Seite. Bricht die Ausgabe an der Obergrenze ab, endet sie mit dem eigenen Absatz `[Ausgabe gekürzt]`.
 - **Akzeptanzkriterien:**
   - [ ] Golden-Test: Fixture-Seiten mit Überschriften, verschachtelten Listen, Links (relativ, absolut, `javascript:`, leer mit Bild-Alt), Bildern (mit/ohne Alt, `data:`), Tabellen (mit `th`, `colspan`, einspaltig, verschachtelt), Codeblock mit Sprache, Zitat, Definitionsliste und Sonderzeichen ergeben byte-gleich die erwarteten `.md`-Dateien (macOS, Windows, Linux).

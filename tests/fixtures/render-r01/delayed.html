@@ -1,3 +1,6 @@
 <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><script src="/slow.js"></script><body><div id="status">waiting</div><script>
-addEventListener('load',()=>setTimeout(()=>document.querySelector('#status').textContent='arrived', 2000));
+const ms = new URLSearchParams(location.search).get('ms');
+const arrived = () => { document.querySelector('#status').textContent = 'arrived'; };
+if (ms) addEventListener('load', () => fetch('/after-' + ms).then(arrived));
+else addEventListener('load',()=>setTimeout(arrived, 2000));
 </script></body>

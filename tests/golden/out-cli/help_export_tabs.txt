@@ -237,6 +237,7 @@ JavaScript:Page Title Only In Rendered HTML
 JavaScript:Page Title Updated By JavaScript
 JavaScript:Pages With Blocked Resources
 JavaScript:Pages With JavaScript Errors
+JavaScript:Render Wait Limit Reached
 Link Metrics:All
 Links:All
 Links:Follow & Nofollow Internal Inlinks To Page

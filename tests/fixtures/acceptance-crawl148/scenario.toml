@@ -1,0 +1,213 @@
+# Abnahme CRAWL-148: relative Angaben in `sitemaps.urls`. Jede Sitemap nennt genau eine sonst nirgends verlinkte Seite; so
+# zeigt schon das Request-Log, welche Datei gelesen wurde. `neu.test` ist das Weiterleitungsziel von `alt.test/start/` und
+# hält Sitemaps unter denselben Pfaden bereit: Wer gegen das Ziel auflöst, fällt auf.
+
+[[route]]
+host = "site.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/</title></head><body><h1>/</h1><p><a href='/a.html'>x</a></p><p><a href='/shop/'>x</a></p></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/a.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/a.html</title></head><body><h1>/a.html</h1><p><a href='/b.html'>x</a></p></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/b.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/b.html</title></head><body><h1>/b.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/shop/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/shop/</title></head><body><h1>/shop/</h1><p><a href='/shop/a.html'>x</a></p></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/shop/a.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/shop/a.html</title></head><body><h1>/shop/a.html</h1><p><a href='/shop/b.html'>x</a></p></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/shop/b.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/shop/b.html</title></head><body><h1>/shop/b.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/shop/liste.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/shop/liste.html</title></head><body><h1>/shop/liste.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/sitemap.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://site.test/nur-wurzel.html</loc></url></urlset>'
+
+[[route]]
+host = "site.test"
+path = "/nur-wurzel.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/nur-wurzel.html</title></head><body><h1>/nur-wurzel.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/extra.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://site.test/nur-extra-wurzel.html</loc></url></urlset>'
+
+[[route]]
+host = "site.test"
+path = "/nur-extra-wurzel.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/nur-extra-wurzel.html</title></head><body><h1>/nur-extra-wurzel.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/shop/extra.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://site.test/shop/nur-extra.html</loc></url></urlset>'
+
+[[route]]
+host = "site.test"
+path = "/shop/nur-extra.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/shop/nur-extra.html</title></head><body><h1>/shop/nur-extra.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/shop/sitemaps/news.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://site.test/shop/nur-news.html</loc></url></urlset>'
+
+[[route]]
+host = "site.test"
+path = "/shop/nur-news.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/shop/nur-news.html</title></head><body><h1>/shop/nur-news.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/regeln.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://site.test/erlaubt.html</loc></url><url><loc>http://site.test/privat/x.html</loc></url><url><loc>http://site.test/gesperrt/x.html</loc></url></urlset>'
+
+[[route]]
+host = "site.test"
+path = "/erlaubt.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/erlaubt.html</title></head><body><h1>/erlaubt.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/privat/x.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/privat/x.html</title></head><body><h1>/privat/x.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/gesperrt/x.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>site.test/gesperrt/x.html</title></head><body><h1>/gesperrt/x.html</h1></body></html>"
+
+[[route]]
+host = "site.test"
+path = "/robots.txt"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow: /gesperrt/\nSitemap: http://site.test/sitemap.xml\n"
+
+[[route]]
+host = "andere.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>andere.test/</title></head><body><h1>/</h1></body></html>"
+
+[[route]]
+host = "andere.test"
+path = "/sitemap.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://andere.test/nur-andere.html</loc></url></urlset>'
+
+[[route]]
+host = "andere.test"
+path = "/nur-andere.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>andere.test/nur-andere.html</title></head><body><h1>/nur-andere.html</h1></body></html>"
+
+[[route]]
+host = "cdn.test"
+path = "/karten/seiten.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://cdn.test/nur-cdn.html</loc></url></urlset>'
+
+[[route]]
+host = "cdn.test"
+path = "/sitemap.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://cdn.test/nur-cdn.html</loc></url></urlset>'
+
+[[route]]
+host = "alt.test"
+path = "/start/"
+status = 301
+location = "http://neu.test/ziel/"
+
+[[route]]
+host = "neu.test"
+path = "/ziel/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>neu.test/ziel/</title></head><body><h1>/ziel/</h1></body></html>"
+
+[[route]]
+host = "alt.test"
+path = "/sitemap.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://alt.test/nur-karte.html</loc></url></urlset>'
+
+[[route]]
+host = "alt.test"
+path = "/start/extra.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://alt.test/nur-karte.html</loc></url></urlset>'
+
+[[route]]
+host = "alt.test"
+path = "/ziel/extra.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://alt.test/nur-karte.html</loc></url></urlset>'
+
+[[route]]
+host = "alt.test"
+path = "/nur-karte.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>alt.test/nur-karte.html</title></head><body><h1>/nur-karte.html</h1></body></html>"
+
+[[route]]
+host = "neu.test"
+path = "/sitemap.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://neu.test/nur-karte.html</loc></url></urlset>'
+
+[[route]]
+host = "neu.test"
+path = "/start/extra.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://neu.test/nur-karte.html</loc></url></urlset>'
+
+[[route]]
+host = "neu.test"
+path = "/ziel/extra.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://neu.test/nur-karte.html</loc></url></urlset>'
+
+[[route]]
+host = "neu.test"
+path = "/nur-karte.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>neu.test/nur-karte.html</title></head><body><h1>/nur-karte.html</h1></body></html>"
