@@ -55,6 +55,8 @@ pub struct CrawlSummary {
     pub end_reason: Option<EndReason>,
     /// Anzahl abgeschlossener Abrufe (ohne robots.txt).
     pub crawled: u64,
+    /// Lighthouse lief in diesem Lauf ohne eigene Header, weil die Erlaubnis fehlt (INTEG-132).
+    pub lighthouse_headers_withheld: bool,
 }
 
 /// Quelle der zu crawlenden URLs.

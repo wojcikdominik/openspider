@@ -329,6 +329,17 @@ fn status(ctx: &ToolContext, id: &str) -> Result<Value, ToolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Ein Agent kann Lighthouse die eigenen Header nicht selbst freigeben; das geht nur über ein gespeichertes Profil.
+    // spec: AGENT-020, INTEG-132
+    #[test]
+    fn an_agent_cannot_allow_own_headers_for_lighthouse() {
+        let home = tempfile::tempdir().unwrap();
+        let mut ctx = ToolContext::new(home.path().join("crawls"));
+        ctx.settings_dir = home.path().to_path_buf();
+        let args = json!({"overrides":{"api.psi.send_headers":true}});
+        assert!(matches!(config(&ctx, &args),
+            Err(ToolError::InvalidArguments(message)) if message.starts_with("Unsafe override api.psi.send_headers")));
+    }
     // spec: AGENT-020
     #[test]
     fn missing_profile_directory_and_file_are_invalid_arguments() {

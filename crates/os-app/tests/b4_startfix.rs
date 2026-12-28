@@ -193,6 +193,47 @@ async fn ignoring_robots_crawls_the_start_url_without_a_start_dialog() {
     assert!(start_notices(&notices).is_empty(), "{notices:?}");
 }
 
+// Eigener Header ohne Erlaubnis: Nach dem Lauf meldet die App einmal, dass Lighthouse ohne ihn lief, ohne Namen und Wert.
+// spec: INTEG-132
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_reports_once_that_lighthouse_got_no_own_headers() {
+    use std::os::unix::fs::PermissionsExt;
+    let site = os_testsite::TestSite::start("ui/fx-ui-basic")
+        .await
+        .unwrap();
+    for allowed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        // Ersatz-CLI ohne Bericht: Fehler je Seite, der Lauf geht weiter.
+        let cli = dir.path().join("lighthouse");
+        std::fs::write(&cli, "#!/bin/sh\necho 13.0.0\n").unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let app = app(dir.path());
+        let mut cfg = config(RobotsMode::Ignore);
+        cfg.limits.max_urls = 5;
+        cfg.api.psi.enabled = true;
+        cfg.api.psi.local = true;
+        cfg.api.psi.send_headers = allowed;
+        cfg.api.psi.lighthouse_path = Some(cli);
+        cfg.http.headers = vec![os_model::HeaderEntry {
+            name: "X-Fixture".into(),
+            value: "geheim".into(),
+            host: None,
+        }];
+        let (state, notices) = crawl(&app, &format!("{}/", site.base_url()), cfg).await;
+        assert_eq!(state, CrawlState::Completed, "{notices:?}");
+        let found: Vec<_> = notices
+            .iter()
+            .filter(|n| n.code == "lighthouse-headers-withheld")
+            .collect();
+        assert_eq!(found.len(), usize::from(!allowed), "{notices:?}");
+        for notice in found {
+            assert_eq!(notice.level, NoticeLevel::Warning);
+            assert!(notice.args.is_empty(), "{notice:?}");
+        }
+    }
+}
+
 // Nur eine Sperre per `Disallow` meldet `start-robots`; eine nicht erreichbare robots.txt bleibt ein Fehlschlag (B4-UNREACH).
 // spec: UI-019
 // spec: CRAWL-128
